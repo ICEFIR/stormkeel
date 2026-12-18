@@ -1,0 +1,45 @@
+# Selective Git LFS (an S3 bucket).
+#
+# ONLY heavy studio/authoring, 3D model, HDR, raw audio, and video binaries go to LFS.
+# Public README showcase images (docs/assets/concept/*.{jpg,png}), tiny 16x16/32x32 mod
+# textures (mod/src/main/resources/assets/**/*.png), and JSON Blockbench files (*.bbmodel)
+# stay in plain Git so GitHub renders README.md and public CI runs with zero B2 credentials.
+
+# 3D scenes, high-poly meshes & geometry caches
+*.blend     filter=lfs diff=lfs merge=lfs -text
+*.fbx       filter=lfs diff=lfs merge=lfs -text
+*.glb       filter=lfs diff=lfs merge=lfs -text
+*.obj       filter=lfs diff=lfs merge=lfs -text
+*.dae       filter=lfs diff=lfs merge=lfs -text
+*.stl       filter=lfs diff=lfs merge=lfs -text
+*.usd       filter=lfs diff=lfs merge=lfs -text
+*.usdz      filter=lfs diff=lfs merge=lfs -text
+*.abc       filter=lfs diff=lfs merge=lfs -text
+
+# Cinematics, trailers & video captures
+*.mp4       filter=lfs diff=lfs merge=lfs -text
+*.webm      filter=lfs diff=lfs merge=lfs -text
+*.mov       filter=lfs diff=lfs merge=lfs -text
+*.mkv       filter=lfs diff=lfs merge=lfs -text
+*.avi       filter=lfs diff=lfs merge=lfs -text
+
+# High-bit-depth renders, HDRIs & layered art sources
+*.exr       filter=lfs diff=lfs merge=lfs -text
+*.hdr       filter=lfs diff=lfs merge=lfs -text
+*.ktx2      filter=lfs diff=lfs merge=lfs -text
+*.dds       filter=lfs diff=lfs merge=lfs -text
+*.psd       filter=lfs diff=lfs merge=lfs -text
+*.kra       filter=lfs diff=lfs merge=lfs -text
+*.aseprite  filter=lfs diff=lfs merge=lfs -text
+*.ase       filter=lfs diff=lfs merge=lfs -text
+*.xcf       filter=lfs diff=lfs merge=lfs -text
+*.tif       filter=lfs diff=lfs merge=lfs -text
+*.tiff      filter=lfs diff=lfs merge=lfs -text
+
+# Uncompressed studio audio & binary asset archives
+*.wav       filter=lfs diff=lfs merge=lfs -text
+*.flac      filter=lfs diff=lfs merge=lfs -text
+*.aiff      filter=lfs diff=lfs merge=lfs -text
+*.bin       filter=lfs diff=lfs merge=lfs -text
+*.zip       filter=lfs diff=lfs merge=lfs -text
+*.7z        filter=lfs diff=lfs merge=lfs -text
