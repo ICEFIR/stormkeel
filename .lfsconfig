@@ -1,0 +1,4 @@
+# Public Cloudflare R2 Git LFS endpoint (anonymous downloads, token-authenticated uploads).
+# Maintainer upload credentials are managed from the private workspace.
+[lfs]
+	url = https://stormkeel-lfs-api.icefir1996.workers.dev
