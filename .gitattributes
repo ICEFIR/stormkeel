@@ -1,9 +1,9 @@
-# Selective Git LFS (an S3 bucket).
+# Selective Git LFS (Cloudflare R2 public-read / auth-write Worker via .lfsconfig).
 #
-# ONLY heavy studio/authoring, 3D model, HDR, raw audio, and video binaries go to LFS.
+# ONLY heavy studio/authoring, 3D model, HDR, raw audio, and video binaries go to R2 LFS ($0 egress, anonymous public pull).
 # Public README showcase images (docs/assets/concept/*.{jpg,png}), tiny 16x16/32x32 mod
 # textures (mod/src/main/resources/assets/**/*.png), and JSON Blockbench files (*.bbmodel)
-# stay in plain Git so GitHub renders README.md and public CI runs with zero B2 credentials.
+# stay in plain Git so GitHub renders README.md and public CI runs cleanly.
 
 # 3D scenes, high-poly meshes & geometry caches
 *.blend     filter=lfs diff=lfs merge=lfs -text

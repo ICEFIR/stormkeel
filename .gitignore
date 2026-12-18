@@ -14,9 +14,6 @@ runs/
 *.jar
 !**/gradle/wrapper/gradle-wrapper.jar
 
-# Local Git LFS storage endpoint config (generated from private infra repo)
-scripts/lfs/b2.env
-
 # Generated native staging
 mod/src/main/resources/META-INF/natives/
 
