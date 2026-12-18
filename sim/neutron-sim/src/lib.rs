@@ -5,6 +5,8 @@
 
 pub mod abi;
 pub mod cannon;
+pub mod economy;
+pub mod fleet;
 pub mod fluid;
 pub mod handles;
 pub mod missile;
@@ -355,6 +357,88 @@ mod tests {
         assert_eq!(lev_salvo.barrels_fired, 3);
         assert!(lev_salvo.energy_mj > dread_salvo.energy_mj * 3.0);
         assert!(lev_salvo.muzzle_velocity > dread_salvo.muzzle_velocity * 1.8);
+    }
+
+    #[test]
+    fn economy_market_salvage_and_fleet_broadside_command_work_deterministically() {
+        use crate::economy::{evaluate_salvage_credits, Commodity, FactionId, StationMarket};
+        use crate::fleet::{FleetOrder, FleetUnit, ShipRole};
+
+        // Dynamic supply/demand + faction standing buy/sell spread.
+        let mut market = StationMarket::new(101, FactionId::BrassGuild, 100);
+        let neutral_buy = market.buy_unit_price(Commodity::HoneyFluid, 0);
+        let allied_buy = market.buy_unit_price(Commodity::HoneyFluid, 900);
+        let neutral_sell = market.sell_unit_price(Commodity::HoneyFluid, 0);
+        let allied_sell = market.sell_unit_price(Commodity::HoneyFluid, 900);
+        let hostile_sell = market.sell_unit_price(Commodity::HoneyFluid, -500);
+        assert!(allied_buy < neutral_buy, "allied standing must discount purchases");
+        assert!(allied_sell > neutral_sell, "allied standing must improve sell payouts");
+        assert!(hostile_sell < neutral_sell, "hostile standing must penalize sell payouts");
+        assert!(allied_sell < allied_buy, "bid-ask spread must prevent same-station arbitrage");
+
+        // Bulk buy then immediate sell (even with Allied standing) must never profit.
+        let cost_80 = market
+            .buy_from_station(Commodity::HoneyFluid, 80, 900)
+            .expect("should buy 80 units");
+        let scarce_buy = market.buy_unit_price(Commodity::HoneyFluid, 0);
+        assert!(scarce_buy > neutral_buy, "scarcity must raise subsequent ask price");
+        assert!(market.buy_from_station(Commodity::HoneyFluid, 25, 0).is_none());
+
+        let refund_80 = market.sell_to_station(Commodity::HoneyFluid, 80, 900);
+        assert!(refund_80 < cost_80, "bulk buy+sell round-trip must never yield profit");
+
+        // Single-unit buy then sell (even with cross-player Allied/Hostile collusion) must never profit.
+        let cost_1 = market.buy_from_station(Commodity::HoneyFluid, 1, 900).unwrap();
+        let refund_1 = market.sell_to_station(Commodity::HoneyFluid, 1, 900);
+        assert!(refund_1 < cost_1, "1-unit buy+sell round-trip must never yield profit");
+
+        // Split-order arbitrage across the 0.45 scarcity kink must be mathematically impossible.
+        let mut kink_market = StationMarket::new(102, FactionId::BrassGuild, 100);
+        kink_market.stock[Commodity::HoneyFluid as usize] = 320;
+        let bulk_buy = kink_market
+            .buy_from_station(Commodity::HoneyFluid, 320, 900)
+            .unwrap();
+        let split_sell = kink_market.sell_to_station(Commodity::HoneyFluid, 160, 900)
+            + kink_market.sell_to_station(Commodity::HoneyFluid, 160, 900);
+        assert!(
+            split_sell < bulk_buy,
+            "bulk buy across scarcity kink + split sell back must never yield profit ({split_sell} vs {bulk_buy})"
+        );
+        // Also test sell-first -> bulk-buy -> sell-back cycle from stock=100.
+        let mut cycle_market = StationMarket::new(103, FactionId::BrassGuild, 100);
+        let earned_a = cycle_market.sell_to_station(Commodity::HoneyFluid, 160, 900);
+        let spent = cycle_market
+            .buy_from_station(Commodity::HoneyFluid, 260, 900)
+            .unwrap();
+        let earned_b = cycle_market.sell_to_station(Commodity::HoneyFluid, 100, 900);
+        assert!(
+            earned_a + earned_b < spent,
+            "sell->bulk-buy->sell cycle across kink must never profit"
+        );
+
+        // EMP intact capture pays significantly more salvage than obliterated wreckage, and NaN clamps safely.
+        let emp_capture = evaluate_salvage_credits(10_000, 0.85, true);
+        let obliterated = evaluate_salvage_credits(10_000, 0.15, false);
+        let nan_salvage = evaluate_salvage_credits(10_000, f32::NAN, false);
+        assert!(emp_capture > obliterated * 8);
+        assert_eq!(nan_salvage, evaluate_salvage_credits(10_000, 0.05, false));
+
+        // Fleet broadside orbit steers tangentially when already at preferred range.
+        let dreadnought = FleetUnit {
+            sub_level_id: 7,
+            role: ShipRole::Dreadnought,
+            order: FleetOrder::BroadsideOrbit,
+            pos: Vec3::new(100.0, 120.0, 0.0),
+            vel: Vec3::ZERO,
+            max_speed: 22.0,
+            preferred_range: 100.0,
+            formation_offset: Vec3::ZERO,
+        };
+        let target = Vec3::new(0.0, 120.0, 0.0);
+        let desired = dreadnought.compute_desired_velocity(target);
+        assert!(desired.is_finite());
+        assert!(desired.x.abs() < 0.5, "at exact broadside range radial component should be ~0");
+        assert!(desired.z.abs() > 20.0, "dreadnought should orbit tangentially to bear broadside");
     }
 
     /// Headless battle soak test (`just sim-soak`): 500 swarm missiles, shields, viscous fluid vessels,
