@@ -36,6 +36,7 @@ pub enum CaliberTier {
     Cruiser203mm = 1,
     Battleship380mm = 2,
     Dreadnought460mm = 3,
+    Leviathan800mm = 4,
 }
 
 impl CaliberTier {
@@ -45,6 +46,7 @@ impl CaliberTier {
             CaliberTier::Cruiser203mm => 203,
             CaliberTier::Battleship380mm => 380,
             CaliberTier::Dreadnought460mm => 460,
+            CaliberTier::Leviathan800mm => 800,
         }
     }
 
@@ -54,6 +56,7 @@ impl CaliberTier {
             CaliberTier::Cruiser203mm => 1.0,
             CaliberTier::Battleship380mm => 2.15,
             CaliberTier::Dreadnought460mm => 3.4,
+            CaliberTier::Leviathan800mm => 7.5,
         }
     }
 
@@ -63,6 +66,7 @@ impl CaliberTier {
             CaliberTier::Cruiser203mm => 1.0,
             CaliberTier::Battleship380mm => 2.4,
             CaliberTier::Dreadnought460mm => 3.85,
+            CaliberTier::Leviathan800mm => 9.2,
         }
     }
 }

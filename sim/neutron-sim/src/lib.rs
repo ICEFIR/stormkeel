@@ -341,6 +341,20 @@ mod tests {
         let first = quad_ripple.fire().expect("first staggered barrel fires");
         assert_eq!(first.barrels_fired, 1);
         assert_eq!(quad_ripple.ammo_count(), 3);
+
+        // Ultra-long 32-block Triple Leviathan 800mm super-cannon dwarfs standard dreadnought mounts.
+        let mut leviathan = ModularCannon::new(1, CannonKind::NavalBigCannon, 32, 0)
+            .with_caliber(CaliberTier::Leviathan800mm)
+            .with_barrels(3)
+            .with_fire_mode(FireMode::SynchronizedBroadside);
+        leviathan.charge = 1.0;
+        for _ in 0..3 {
+            assert!(leviathan.load_ammo(AmmoKind::CrystalSabot));
+        }
+        let lev_salvo = leviathan.fire().expect("triple leviathan super-cannon fires");
+        assert_eq!(lev_salvo.barrels_fired, 3);
+        assert!(lev_salvo.energy_mj > dread_salvo.energy_mj * 3.0);
+        assert!(lev_salvo.muzzle_velocity > dread_salvo.muzzle_velocity * 1.8);
     }
 
     /// Headless battle soak test (`just sim-soak`): 500 swarm missiles, shields, viscous fluid vessels,
