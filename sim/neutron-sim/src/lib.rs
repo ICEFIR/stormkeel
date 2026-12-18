@@ -256,6 +256,46 @@ mod tests {
         assert!(hot.fire().is_none(), "quenched cannon must not fire");
     }
 
+    #[test]
+    fn kinetic_railgun_and_rotary_autocannon_require_ammo_and_spread_barrel_heat() {
+        use crate::cannon::{AmmoKind, CannonKind, ModularCannon};
+
+        // Railgun cannot fire without loaded shell from ammo rail / manual crate.
+        let mut railgun = ModularCannon::new(1, CannonKind::KineticRailgun, 10, 0);
+        railgun.charge = 1.0;
+        assert!(railgun.fire().is_none(), "empty railgun must not fire");
+
+        assert!(railgun.load_ammo(AmmoKind::StandardAp));
+        assert!(railgun.load_ammo(AmmoKind::CrystalSabot));
+        assert_eq!(railgun.ammo_count(), 2);
+
+        let ap_shot = railgun.fire().expect("loaded AP shell should fire");
+        assert_eq!(ap_shot.ammo, Some(AmmoKind::StandardAp));
+        railgun.charge = 1.0;
+        let crystal_shot = railgun.fire().expect("loaded CrystalSabot should fire");
+        assert_eq!(crystal_shot.ammo, Some(AmmoKind::CrystalSabot));
+        assert!(crystal_shot.energy_mj > ap_shot.energy_mj * 1.4);
+        assert_eq!(railgun.ammo_count(), 0);
+
+        // Multi-barrel rotary autocannon spreads heat across barrels compared to 1-barrel gun.
+        let mut single = ModularCannon::new(1, CannonKind::RotaryAutocannon, 4, 0).with_barrels(1);
+        let mut gatling = ModularCannon::new(1, CannonKind::RotaryAutocannon, 4, 0).with_barrels(6);
+        single.charge = 1.0;
+        gatling.charge = 1.0;
+        for _ in 0..10 {
+            assert!(single.load_ammo(AmmoKind::FlakAirburst));
+            assert!(gatling.load_ammo(AmmoKind::FlakAirburst));
+        }
+        for _ in 0..10 {
+            assert!(single.fire().is_some());
+            assert!(gatling.fire().is_some());
+        }
+        assert!(
+            gatling.barrel_temp_k < single.barrel_temp_k,
+            "6-barrel rotary gun must stay cooler than 1-barrel gun across a 10-round burst"
+        );
+    }
+
     /// Headless battle soak test (`just sim-soak`): 500 swarm missiles, shields, viscous fluid vessels,
     /// deterministic replay hash check, zero NaNs, and tight tick budget (D-008).
     #[test]
