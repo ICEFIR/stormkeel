@@ -1,0 +1,237 @@
+//! Swarm missile, energy missile, and interception Struct-of-Arrays (SoA) bank (D-007).
+//!
+//! Missiles never exist as vanilla Minecraft `Entity` objects; every active missile lives in
+//! cache-friendly SoA arrays stepped with G-limited Proportional Navigation (PN).
+
+use glam::Vec3;
+
+use crate::handles::SlotHandle;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum MissileKind {
+    KineticDirect = 0,
+    VerticalLoft = 1,
+    SplitCarrier = 2,
+    EnergyPlasma = 3,
+    EmpDisruptor = 4,
+    CounterInterceptor = 5,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum GuidancePhase {
+    EjectBoost = 0,
+    CruiseLoft = 1,
+    TerminalPn = 2,
+    BlindedBallistic = 3,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct MissileSpawn {
+    pub pos: Vec3,
+    pub vel: Vec3,
+    pub target_pos: Vec3,
+    pub target_vel: Vec3,
+    pub kind: MissileKind,
+    pub max_speed: f32,
+    pub max_lateral_accel: f32,
+    pub fuel_seconds: f32,
+    pub boost_seconds: f32,
+}
+
+#[derive(Default, Debug)]
+pub struct MissileBank {
+    pub generations: Vec<u32>,
+    pub active: Vec<bool>,
+    pub kinds: Vec<MissileKind>,
+    pub phases: Vec<GuidancePhase>,
+    pub pos: Vec<Vec3>,
+    pub vel: Vec<Vec3>,
+    pub target_pos: Vec<Vec3>,
+    pub target_vel: Vec<Vec3>,
+    pub max_speed: Vec<f32>,
+    pub max_lateral_accel: Vec<f32>,
+    pub fuel_remaining: Vec<f32>,
+    pub age: Vec<f32>,
+    pub boost_duration: Vec<f32>,
+    free_list: Vec<u32>,
+    active_count: usize,
+}
+
+impl MissileBank {
+    pub fn with_capacity(cap: usize) -> Self {
+        Self {
+            generations: Vec::with_capacity(cap),
+            active: Vec::with_capacity(cap),
+            kinds: Vec::with_capacity(cap),
+            phases: Vec::with_capacity(cap),
+            pos: Vec::with_capacity(cap),
+            vel: Vec::with_capacity(cap),
+            target_pos: Vec::with_capacity(cap),
+            target_vel: Vec::with_capacity(cap),
+            max_speed: Vec::with_capacity(cap),
+            max_lateral_accel: Vec::with_capacity(cap),
+            fuel_remaining: Vec::with_capacity(cap),
+            age: Vec::with_capacity(cap),
+            boost_duration: Vec::with_capacity(cap),
+            free_list: Vec::new(),
+            active_count: 0,
+        }
+    }
+
+    pub fn active_count(&self) -> usize {
+        self.active_count
+    }
+
+    pub fn spawn(&mut self, spec: MissileSpawn) -> SlotHandle {
+        if let Some(idx) = self.free_list.pop() {
+            let i = idx as usize;
+            self.generations[i] = self.generations[i].wrapping_add(1);
+            self.active[i] = true;
+            self.kinds[i] = spec.kind;
+            self.phases[i] = GuidancePhase::EjectBoost;
+            self.pos[i] = spec.pos;
+            self.vel[i] = spec.vel;
+            self.target_pos[i] = spec.target_pos;
+            self.target_vel[i] = spec.target_vel;
+            self.max_speed[i] = spec.max_speed.max(1.0);
+            self.max_lateral_accel[i] = spec.max_lateral_accel.max(1.0);
+            self.fuel_remaining[i] = spec.fuel_seconds.max(0.1);
+            self.age[i] = 0.0;
+            self.boost_duration[i] = spec.boost_seconds.max(0.0);
+            self.active_count += 1;
+            SlotHandle {
+                index: idx,
+                generation: self.generations[i],
+            }
+        } else {
+            let idx = self.pos.len() as u32;
+            self.generations.push(1);
+            self.active.push(true);
+            self.kinds.push(spec.kind);
+            self.phases.push(GuidancePhase::EjectBoost);
+            self.pos.push(spec.pos);
+            self.vel.push(spec.vel);
+            self.target_pos.push(spec.target_pos);
+            self.target_vel.push(spec.target_vel);
+            self.max_speed.push(spec.max_speed.max(1.0));
+            self.max_lateral_accel.push(spec.max_lateral_accel.max(1.0));
+            self.fuel_remaining.push(spec.fuel_seconds.max(0.1));
+            self.age.push(0.0);
+            self.boost_duration.push(spec.boost_seconds.max(0.0));
+            self.active_count += 1;
+            SlotHandle {
+                index: idx,
+                generation: 1,
+            }
+        }
+    }
+
+    pub fn despawn(&mut self, handle: SlotHandle) -> bool {
+        let i = handle.index as usize;
+        if i < self.active.len() && self.active[i] && self.generations[i] == handle.generation {
+            self.active[i] = false;
+            self.free_list.push(handle.index);
+            self.active_count = self.active_count.saturating_sub(1);
+            true
+        } else {
+            false
+        }
+    }
+
+    /// EMP pulse blinds missile seekers within `radius`, forcing them into ballistic drift.
+    pub fn apply_emp_blind(&mut self, origin: Vec3, radius: f32) -> u32 {
+        let r2 = radius * radius;
+        let mut blinded = 0u32;
+        for i in 0..self.active.len() {
+            if self.active[i] && self.pos[i].distance_squared(origin) <= r2 {
+                self.phases[i] = GuidancePhase::BlindedBallistic;
+                blinded += 1;
+            }
+        }
+        blinded
+    }
+
+    /// Step all active missiles with G-limited Proportional Navigation (PN).
+    /// Returns the number of missiles that reached proximity detonation or expired fuel.
+    pub fn step(&mut self, dt: f32, nan_sanitized: &mut u32) -> u32 {
+        const NAV_CONSTANT: f32 = 3.5;
+        const PROXIMITY_RADIUS_SQ: f32 = 2.25; // 1.5 blocks
+        let mut detonated = 0u32;
+
+        for i in 0..self.active.len() {
+            if !self.active[i] {
+                continue;
+            }
+
+            self.age[i] += dt;
+            self.fuel_remaining[i] -= dt;
+            if self.fuel_remaining[i] <= 0.0 {
+                self.active[i] = false;
+                self.free_list.push(i as u32);
+                self.active_count = self.active_count.saturating_sub(1);
+                detonated += 1;
+                continue;
+            }
+
+            // Transition from cold-launch ejection into terminal Proportional Navigation.
+            if self.phases[i] == GuidancePhase::EjectBoost && self.age[i] >= self.boost_duration[i]
+            {
+                self.phases[i] = GuidancePhase::TerminalPn;
+            }
+
+            let mut p = self.pos[i];
+            let mut v = self.vel[i];
+            let tp = self.target_pos[i];
+            let tv = self.target_vel[i];
+
+            let accel = match self.phases[i] {
+                GuidancePhase::EjectBoost => {
+                    // Cold launch clears the ship hull gently before main motor ignition.
+                    Vec3::new(0.0, 4.0, 0.0)
+                }
+                GuidancePhase::CruiseLoft | GuidancePhase::TerminalPn => {
+                    let r = tp - p;
+                    let dist_sq = r.length_squared();
+                    if dist_sq <= PROXIMITY_RADIUS_SQ {
+                        self.active[i] = false;
+                        self.free_list.push(i as u32);
+                        self.active_count = self.active_count.saturating_sub(1);
+                        detonated += 1;
+                        continue;
+                    }
+                    let v_rel = tv - v;
+                    let omega = r.cross(v_rel) / dist_sq.max(1e-4);
+                    let pn_lat = NAV_CONSTANT * v.length().max(10.0) * omega.cross(r.normalize_or_zero());
+                    let forward_pull = r.normalize_or_zero() * self.max_lateral_accel[i];
+                    let desired = pn_lat + forward_pull;
+                    let mag = desired.length();
+                    let cap = self.max_lateral_accel[i];
+                    if mag > cap { desired * (cap / mag) } else { desired }
+                }
+                GuidancePhase::BlindedBallistic => Vec3::new(0.0, -9.81, 0.0),
+            };
+
+            v += accel * dt;
+            let speed = v.length();
+            let max_s = self.max_speed[i];
+            if speed > max_s {
+                v *= max_s / speed;
+            }
+            p += v * dt;
+
+            if !p.is_finite() || !v.is_finite() {
+                *nan_sanitized += 1;
+                self.active[i] = false;
+                self.free_list.push(i as u32);
+                self.active_count = self.active_count.saturating_sub(1);
+                continue;
+            }
+
+            self.pos[i] = p;
+            self.vel[i] = v;
+        }
+        detonated
+    }
+}

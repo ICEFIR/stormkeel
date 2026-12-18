@@ -1,0 +1,16 @@
+[workspace]
+resolver = "2"
+members = [
+    "neutron-sim",
+    "neutron-ffi",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+repository = "https://github.com/ICEFIR/stormkeel"
+
+[workspace.dependencies]
+glam = "0.29"
+jni = "0.21"

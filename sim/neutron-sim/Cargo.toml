@@ -1,0 +1,10 @@
+[package]
+name = "neutron-sim"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Deterministic Rust SIMD simulation core for Stormkeel (fluids, shields, EMP, swarm missiles, interception, reactors)"
+
+[dependencies]
+glam.workspace = true

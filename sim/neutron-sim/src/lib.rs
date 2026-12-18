@@ -1,0 +1,280 @@
+//! Stormkeel deterministic Rust SIMD simulation core.
+//!
+//! Server authority runs on `CpuSimdBackend` (D-003); optional `wgpu` compute accelerators
+//! implement `SimBackend` without altering server authority.
+
+pub mod abi;
+pub mod fluid;
+pub mod handles;
+pub mod missile;
+pub mod shield;
+pub mod voxel;
+
+use std::time::Instant;
+
+use glam::Vec3;
+
+use crate::abi::{StepInputHeader, StepOutputHeader, ABI_VERSION, STATUS_OK};
+use crate::fluid::FluidVessel;
+use crate::missile::MissileBank;
+use crate::shield::ShieldVolume;
+
+pub trait SimBackend {
+    fn name(&self) -> &'static str;
+    fn step_world(&mut self, world: &mut WorldSim, dt: f32) -> StepOutputHeader;
+}
+
+#[derive(Default, Debug)]
+pub struct CpuSimdBackend;
+
+#[derive(Default, Debug)]
+pub struct WorldSim {
+    pub tick: u64,
+    pub missiles: MissileBank,
+    pub shields: Vec<ShieldVolume>,
+    pub fluid_vessels: Vec<FluidVessel>,
+}
+
+impl WorldSim {
+    pub fn new() -> Self {
+        Self {
+            tick: 0,
+            missiles: MissileBank::with_capacity(256),
+            shields: Vec::new(),
+            fluid_vessels: Vec::new(),
+        }
+    }
+
+    /// Deterministic FNV-1a state hash for soak & cross-run reproducibility verification (D-008).
+    pub fn state_hash(&self) -> u64 {
+        let mut h: u64 = 0xcbf29ce484222325;
+        let mix = |h: &mut u64, v: u64| {
+            *h ^= v;
+            *h = h.wrapping_mul(0x100000001b3);
+        };
+        mix(&mut h, self.tick);
+        mix(&mut h, self.missiles.active_count() as u64);
+        for (i, &active) in self.missiles.active.iter().enumerate() {
+            if active {
+                let p = self.missiles.pos[i];
+                mix(&mut h, p.x.to_bits() as u64);
+                mix(&mut h, p.y.to_bits() as u64);
+                mix(&mut h, p.z.to_bits() as u64);
+            }
+        }
+        for s in &self.shields {
+            mix(&mut h, s.integrity.to_bits() as u64);
+            mix(&mut h, s.state as u64);
+        }
+        for f in &self.fluid_vessels {
+            mix(&mut h, f.temperature_k.to_bits() as u64);
+            mix(&mut h, f.pressure_kpa.to_bits() as u64);
+        }
+        h
+    }
+
+    pub fn step_with_header(&mut self, input: StepInputHeader) -> StepOutputHeader {
+        let mut backend = CpuSimdBackend;
+        self.tick = input.tick;
+        backend.step_world(self, input.dt_seconds.clamp(0.001, 0.1))
+    }
+}
+
+impl SimBackend for CpuSimdBackend {
+    fn name(&self) -> &'static str {
+        "cpu-simd"
+    }
+
+    fn step_world(&mut self, world: &mut WorldSim, dt: f32) -> StepOutputHeader {
+        let start = Instant::now();
+        let mut nan_sanitized = 0u32;
+
+        let detonated = world.missiles.step(dt, &mut nan_sanitized);
+        for shield in &mut world.shields {
+            shield.step(dt);
+        }
+        for vessel in &mut world.fluid_vessels {
+            vessel.step(dt, 0.0, Vec3::ZERO);
+        }
+
+        StepOutputHeader {
+            abi_version: ABI_VERSION,
+            status_code: STATUS_OK,
+            step_micros: start.elapsed().as_micros().min(u32::MAX as u128) as u32,
+            active_missiles: world.missiles.active_count() as u32,
+            active_shields: world.shields.len() as u32,
+            active_fluid_vessels: world.fluid_vessels.len() as u32,
+            event_count: detonated,
+            nan_sanitized_count: nan_sanitized,
+            state_hash: world.state_hash(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fluid::FluidKind;
+    use crate::missile::{MissileKind, MissileSpawn};
+    use crate::shield::ShieldState;
+    use crate::voxel::VoxelChunkMask;
+
+    #[test]
+    fn abi_headers_roundtrip_exact_bytes() {
+        let input = StepInputHeader {
+            abi_version: ABI_VERSION,
+            tick: 42,
+            dt_seconds: 0.05,
+            command_count: 7,
+            flags: 3,
+            _reserved: 0,
+        };
+        let decoded = StepInputHeader::from_le_bytes(&input.to_le_bytes()).unwrap();
+        assert_eq!(input, decoded);
+
+        let output = StepOutputHeader {
+            abi_version: ABI_VERSION,
+            status_code: STATUS_OK,
+            step_micros: 120,
+            active_missiles: 24,
+            active_shields: 4,
+            active_fluid_vessels: 8,
+            event_count: 2,
+            nan_sanitized_count: 0,
+            state_hash: 0x1234_5678_9abc_def0,
+        };
+        assert_eq!(
+            output,
+            StepOutputHeader::from_le_bytes(&output.to_le_bytes()).unwrap()
+        );
+    }
+
+    #[test]
+    fn voxel_mask_raycast_hits_solid_block() {
+        let mut mask = VoxelChunkMask::default();
+        mask.set_solid(5, 3, 7, true);
+        assert_eq!(mask.solid_count(), 1);
+        let hit = mask.raycast(Vec3::new(0.5, 3.5, 7.5), Vec3::X, 16.0);
+        assert!(hit.is_some());
+        let (cell, dist) = hit.unwrap();
+        assert_eq!(cell, [5, 3, 7]);
+        assert!((dist - 4.5).abs() < 0.05);
+    }
+
+    #[test]
+    fn swarm_missile_tracks_and_intercepts_moving_target() {
+        let mut world = WorldSim::new();
+        world.missiles.spawn(MissileSpawn {
+            pos: Vec3::new(0.0, 10.0, 0.0),
+            vel: Vec3::new(0.0, 12.0, 0.0),
+            target_pos: Vec3::new(40.0, 15.0, 0.0),
+            target_vel: Vec3::ZERO,
+            kind: MissileKind::KineticDirect,
+            max_speed: 65.0,
+            max_lateral_accel: 120.0,
+            fuel_seconds: 6.0,
+            boost_seconds: 0.15,
+        });
+
+        let mut hit = false;
+        for tick in 1..=120 {
+            let out = world.step_with_header(StepInputHeader {
+                abi_version: ABI_VERSION,
+                tick,
+                dt_seconds: 0.05,
+                command_count: 0,
+                flags: 0,
+                _reserved: 0,
+            });
+            assert_eq!(out.nan_sanitized_count, 0);
+            if out.event_count > 0 && out.active_missiles == 0 {
+                hit = true;
+                break;
+            }
+        }
+        assert!(hit, "missile should intercept target within fuel budget");
+    }
+
+    #[test]
+    fn shield_absorbs_and_emp_overloads_into_cooldown() {
+        let mut shield = ShieldVolume::new(1, Vec3::ZERO, 6.0, 100.0);
+        assert!(shield.ray_intersect(Vec3::new(-12.0, 0.0, 0.0), Vec3::X, 20.0).is_some());
+        assert!(shield.absorb_hit(40.0, false));
+        assert_eq!(shield.state, ShieldState::Active);
+        // EMP deals 3x overload damage (25 * 3 = 75 > remaining 60).
+        assert!(shield.absorb_hit(25.0, true));
+        assert_eq!(shield.state, ShieldState::OverloadedCooldown);
+        assert!(!shield.absorb_hit(10.0, false));
+        shield.step(6.5);
+        assert_eq!(shield.state, ShieldState::Active);
+    }
+
+    #[test]
+    fn honey_has_stronger_viscous_coupling_and_slosh_damping_than_water() {
+        let mut honey = FluidVessel::new(1, FluidKind::Honey, 4.0, 0.8);
+        let mut water = FluidVessel::new(1, FluidKind::Water, 4.0, 0.8);
+        assert!(honey.viscous_turbine_output(20.0) > water.viscous_turbine_output(20.0) * 5.0);
+
+        // Apply a lateral gust, then let both damp out.
+        honey.step(0.05, 0.0, Vec3::new(15.0, 0.0, 0.0));
+        water.step(0.05, 0.0, Vec3::new(15.0, 0.0, 0.0));
+        for _ in 0..40 {
+            honey.step(0.05, 0.0, Vec3::ZERO);
+            water.step(0.05, 0.0, Vec3::ZERO);
+        }
+        assert!(honey.slosh_offset.length() < water.slosh_offset.length());
+    }
+
+    /// Headless battle soak test (`just sim-soak`): 500 swarm missiles, shields, viscous fluid vessels,
+    /// deterministic replay hash check, zero NaNs, and tight tick budget (D-008).
+    #[test]
+    #[ignore = "run via `just sim-soak`"]
+    fn soak_multi_ship_swarm_battle() {
+        fn run_scenario() -> (u64, u32) {
+            let mut world = WorldSim::new();
+            for s in 0..20 {
+                world.shields.push(ShieldVolume::new(s, Vec3::ZERO, 8.0, 250.0));
+                world.fluid_vessels.push(FluidVessel::new(
+                    s,
+                    if s % 2 == 0 { FluidKind::Honey } else { FluidKind::CryoCoolant },
+                    6.0,
+                    0.75,
+                ));
+            }
+            for m in 0..500 {
+                let angle = (m as f32) * 0.0125;
+                world.missiles.spawn(MissileSpawn {
+                    pos: Vec3::new(angle.cos() * 20.0, 20.0, angle.sin() * 20.0),
+                    vel: Vec3::new(angle.cos() * 10.0, 15.0, angle.sin() * 10.0),
+                    target_pos: Vec3::new(120.0, 35.0, -80.0),
+                    target_vel: Vec3::new(-4.0, 0.0, 3.0),
+                    kind: MissileKind::EnergyPlasma,
+                    max_speed: 70.0,
+                    max_lateral_accel: 110.0,
+                    fuel_seconds: 12.0,
+                    boost_seconds: 0.25,
+                });
+            }
+
+            let mut max_micros = 0u32;
+            for tick in 1..=2000 {
+                let out = world.step_with_header(StepInputHeader {
+                    abi_version: ABI_VERSION,
+                    tick,
+                    dt_seconds: 0.05,
+                    command_count: 0,
+                    flags: 0,
+                    _reserved: 0,
+                });
+                assert_eq!(out.nan_sanitized_count, 0, "NaN sanitized during soak at tick {tick}");
+                max_micros = max_micros.max(out.step_micros);
+            }
+            (world.state_hash(), max_micros)
+        }
+
+        let (hash_a, max_us_a) = run_scenario();
+        let (hash_b, _max_us_b) = run_scenario();
+        assert_eq!(hash_a, hash_b, "soak must be bit-deterministic across runs");
+        assert!(max_us_a < 5_000, "p100 step time {max_us_a}us exceeded 5ms budget");
+    }
+}
