@@ -495,92 +495,170 @@ def write_preview_atlas(textures: dict[str, Any], out_path: Path) -> None:
     sheet.save(out_path)
 
 
-def _avg_texture_rgb(img: Any) -> tuple[int, int, int]:
-    small = img.convert("RGBA").resize((1, 1), _pil()[0].Resampling.BOX)
-    r, g, b, _ = small.getpixel((0, 0))
-    return (r, g, b)
+def _draw_textured_quad(
+    canvas: Any,
+    zbuf: list[float],
+    tex: Any,
+    quad_pts: list[tuple[float, float]],
+    quad_depths: list[float],
+    shade: float,
+) -> None:
+    """Affine-map a 16x16 nearest-neighbor pixel texture onto a 3D isometric face with exact Z-buffering."""
+    xs = [p[0] for p in quad_pts]
+    ys = [p[1] for p in quad_pts]
+    min_x = max(0, int(math.floor(min(xs))))
+    max_x = min(canvas.width - 1, int(math.ceil(max(xs))))
+    min_y = max(0, int(math.floor(min(ys))))
+    max_y = min(canvas.height - 1, int(math.ceil(max(ys))))
+    if max_x < min_x or max_y < min_y:
+        return
 
+    p00, p10, _p11, p01 = quad_pts
+    d00, d10, _d11, d01 = quad_depths
+    ux, uy = p10[0] - p00[0], p10[1] - p00[1]
+    vx, vy = p01[0] - p00[0], p01[1] - p00[1]
+    det = ux * vy - uy * vx
+    if abs(det) < 1e-6:
+        return
+    inv_det = 1.0 / det
 
-def _shade(rgb: tuple[int, int, int], factor: float) -> tuple[int, int, int, int]:
-    return (
-        min(255, int(rgb[0] * factor)),
-        min(255, int(rgb[1] * factor)),
-        min(255, int(rgb[2] * factor)),
-        255,
-    )
+    tw, th = tex.size
+    tpx = tex.convert("RGBA").load()
+    cpx = canvas.load()
+    w = canvas.width
+
+    for py in range(min_y, max_y + 1):
+        dy = (py + 0.5) - p00[1]
+        row_off = py * w
+        for px_i in range(min_x, max_x + 1):
+            dx = (px_i + 0.5) - p00[0]
+            u = (dx * vy - dy * vx) * inv_det
+            v = (ux * dy - uy * dx) * inv_det
+            if 0.0 <= u <= 1.0 and 0.0 <= v <= 1.0:
+                depth = d00 + u * (d10 - d00) + v * (d01 - d00)
+                idx = row_off + px_i
+                if depth < zbuf[idx] - 1e-4:
+                    continue
+                tx = min(tw - 1, int(u * tw))
+                ty = min(th - 1, int(v * th))
+                r, g, b, a = tpx[tx, ty]
+                if a == 0:
+                    continue
+                is_emissive = (b > 200 and g > 170) or (r > 190 and b > 210) or (r > 235 and g > 180 and b < 90)
+                f = max(shade, 1.0) if is_emissive else shade
+                sr = min(255, int(r * f))
+                sg = min(255, int(g * f))
+                sb = min(255, int(b * f))
+                if a >= 250:
+                    zbuf[idx] = depth
+                    cpx[px_i, py] = (sr, sg, sb, 255)
+                else:
+                    br, bg, bb, _ = cpx[px_i, py]
+                    af = a / 255.0
+                    zbuf[idx] = depth
+                    cpx[px_i, py] = (
+                        int(sr * af + br * (1.0 - af)),
+                        int(sg * af + bg * (1.0 - af)),
+                        int(sb * af + bb * (1.0 - af)),
+                        255,
+                    )
 
 
 def write_isometric_models_preview(models: dict[str, dict], textures: dict[str, Any], out_path: Path) -> None:
-    """Render clean 3D isometric previews of the multi-element Minecraft JSON block models."""
+    """Real Z-buffered pixel-textured 3D isometric renderer for all multi-element Minecraft JSON block models."""
     Image, ImageDraw = _pil()
     custom = [(k, v) for k, v in models.items() if "elements" in v]
     cols = 3
     rows = math.ceil(len(custom) / cols)
-    cell_w, cell_h = 260, 230
+    cell_w, cell_h = 300, 260
     pad = 24
     w = pad + cols * (cell_w + pad)
-    h = 40 + pad + rows * (cell_h + pad)
+    h = 44 + pad + rows * (cell_h + pad)
 
-    img = Image.new("RGBA", (w, h), (18, 24, 34, 255))
+    img = Image.new("RGBA", (w, h), (16, 20, 28, 255))
     draw = ImageDraw.Draw(img)
-    # Subtle blueprint grid background
     for gx in range(0, w, 24):
-        draw.line([(gx, 0), (gx, h)], fill=(26, 35, 48, 255), width=1)
+        draw.line([(gx, 0), (gx, h)], fill=(24, 31, 44, 255), width=1)
     for gy in range(0, h, 24):
-        draw.line([(0, gy), (w, gy)], fill=(26, 35, 48, 255), width=1)
-    draw.text((pad, 14), "Stormkeel - Generated 3D Block Models & Blockbench (.bbmodel) Geometry Preview", fill=(128, 246, 255, 255))
+        draw.line([(0, gy), (w, gy)], fill=(24, 31, 44, 255), width=1)
+    draw.text((pad, 14), "Stormkeel - Z-Buffered 3D Render of Generated Minecraft JSON & Blockbench (.bbmodel) Blocks", fill=(128, 246, 255, 255))
 
-    tex_colors = {f"neutron:{k}": _avg_texture_rgb(v) for k, v in textures.items()}
+    tex_lookup = {f"neutron:{k}": v for k, v in textures.items()}
+    fallback_tex = Image.new("RGBA", (16, 16), (140, 140, 140, 255))
 
     def proj(x: float, y: float, z: float, ox: float, oy: float, s: float) -> tuple[float, float]:
-        # Isometric projection: +x right-down, +z left-down, +y up
         sx = ox + (x - z) * 0.866 * s
         sy = oy + (x + z) * 0.5 * s - y * s
         return (sx, sy)
+
+    def cam_depth(x: float, y: float, z: float) -> float:
+        # Orthographic camera looks from (+1, +1, +1) toward origin: larger (x + y + z) is closer.
+        return x + y + z
+
+    zbuf = [-1e9] * (w * h)
 
     for idx, (name, model) in enumerate(custom):
         col = idx % cols
         row = idx // cols
         bx = pad + col * (cell_w + pad)
-        by = 44 + pad + row * (cell_h + pad)
-        draw.rectangle([bx, by, bx + cell_w, by + cell_h], outline=(62, 76, 94, 255), fill=(22, 30, 42, 230))
+        by = 48 + pad + row * (cell_h + pad)
+        draw.rectangle([bx, by, bx + cell_w, by + cell_h], outline=(56, 68, 86, 255), fill=(21, 27, 38, 255))
 
         ox = bx + cell_w / 2.0
-        oy = by + cell_h * 0.56
-        scale = 5.4
+        oy = by + cell_h * 0.57
+        scale = 6.2
 
-        # Painter's algorithm sort by depth (x + z + y centroid ascending, back-to-front)
-        elements = sorted(
-            model["elements"],
-            key=lambda e: (e["from"][0] + e["to"][0]) + (e["from"][2] + e["to"][2]) + (e["from"][1] + e["to"][1]) * 0.8,
-        )
+        shadow_poly = [
+            proj(-8.5, 0.0, -8.5, ox, oy + 4, scale),
+            proj(8.5, 0.0, -8.5, ox, oy + 4, scale),
+            proj(8.5, 0.0, 8.5, ox, oy + 4, scale),
+            proj(-8.5, 0.0, 8.5, ox, oy + 4, scale),
+        ]
+        draw.polygon(shadow_poly, fill=(10, 13, 19, 255))
+
         tex_map = model.get("textures", {})
-        for el in elements:
+        for el in model["elements"]:
             x0, y0, z0 = el["from"]
             x1, y1, z1 = el["to"]
-            # Center around 8,8
             x0 -= 8.0
             x1 -= 8.0
             z0 -= 8.0
             z1 -= 8.0
 
-            def face_rgb(face_name: str) -> tuple[int, int, int]:
+            def face_tex(face_name: str) -> Any:
                 ref = el.get("faces", {}).get(face_name, {}).get("texture", "")
-                key = ref.lstrip("#")
-                resolved = tex_map.get(key, "")
-                return tex_colors.get(resolved, (160, 160, 160))
+                resolved = tex_map.get(ref.lstrip("#"), "")
+                return tex_lookup.get(resolved, fallback_tex)
 
-            # Visible isometric faces: +x (east), +z (south), +y (up)
-            p_top = [proj(x0, y1, z0, ox, oy, scale), proj(x1, y1, z0, ox, oy, scale), proj(x1, y1, z1, ox, oy, scale), proj(x0, y1, z1, ox, oy, scale)]
-            p_east = [proj(x1, y0, z0, ox, oy, scale), proj(x1, y1, z0, ox, oy, scale), proj(x1, y1, z1, ox, oy, scale), proj(x1, y0, z1, ox, oy, scale)]
-            p_south = [proj(x0, y0, z1, ox, oy, scale), proj(x1, y0, z1, ox, oy, scale), proj(x1, y1, z1, ox, oy, scale), proj(x0, y1, z1, ox, oy, scale)]
+            p_south = [
+                proj(x0, y1, z1, ox, oy, scale),
+                proj(x1, y1, z1, ox, oy, scale),
+                proj(x1, y0, z1, ox, oy, scale),
+                proj(x0, y0, z1, ox, oy, scale),
+            ]
+            d_south = [cam_depth(x0, y1, z1), cam_depth(x1, y1, z1), cam_depth(x1, y0, z1), cam_depth(x0, y0, z1)]
 
-            outline = (16, 20, 28, 255)
-            draw.polygon(p_south, fill=_shade(face_rgb("south"), 0.78), outline=outline)
-            draw.polygon(p_east, fill=_shade(face_rgb("east"), 0.92), outline=outline)
-            draw.polygon(p_top, fill=_shade(face_rgb("up"), 1.12), outline=outline)
+            p_east = [
+                proj(x1, y1, z1, ox, oy, scale),
+                proj(x1, y1, z0, ox, oy, scale),
+                proj(x1, y0, z0, ox, oy, scale),
+                proj(x1, y0, z1, ox, oy, scale),
+            ]
+            d_east = [cam_depth(x1, y1, z1), cam_depth(x1, y1, z0), cam_depth(x1, y0, z0), cam_depth(x1, y0, z1)]
 
-        draw.text((bx + 12, by + cell_h - 22), f"neutron:{name} ({len(elements)} cubes)", fill=(228, 186, 92, 255))
+            p_top = [
+                proj(x0, y1, z0, ox, oy, scale),
+                proj(x1, y1, z0, ox, oy, scale),
+                proj(x1, y1, z1, ox, oy, scale),
+                proj(x0, y1, z1, ox, oy, scale),
+            ]
+            d_top = [cam_depth(x0, y1, z0), cam_depth(x1, y1, z0), cam_depth(x1, y1, z1), cam_depth(x0, y1, z1)]
+
+            _draw_textured_quad(img, zbuf, face_tex("south"), p_south, d_south, 0.76)
+            _draw_textured_quad(img, zbuf, face_tex("east"), p_east, d_east, 0.92)
+            _draw_textured_quad(img, zbuf, face_tex("up"), p_top, d_top, 1.08)
+
+        draw.text((bx + 12, by + cell_h - 22), f"neutron:{name} ({len(model['elements'])} cubes)", fill=(228, 186, 92, 255))
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
     img.save(out_path)
