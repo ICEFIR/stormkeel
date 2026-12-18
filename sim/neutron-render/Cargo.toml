@@ -1,0 +1,15 @@
+[package]
+name = "neutron-render"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Standalone Rust wgpu live simulation and debug battle renderer for Stormkeel (D-015)"
+
+[dependencies]
+bytemuck.workspace = true
+glam.workspace = true
+neutron-sim = { path = "../neutron-sim" }
+png.workspace = true
+pollster.workspace = true
+wgpu.workspace = true
