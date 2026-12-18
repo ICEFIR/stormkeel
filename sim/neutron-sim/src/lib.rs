@@ -4,6 +4,7 @@
 //! implement `SimBackend` without altering server authority.
 
 pub mod abi;
+pub mod cannon;
 pub mod fluid;
 pub mod handles;
 pub mod missile;
@@ -223,6 +224,36 @@ mod tests {
             water.step(0.05, 0.0, Vec3::ZERO);
         }
         assert!(honey.slosh_offset.length() < water.slosh_offset.length());
+    }
+
+    #[test]
+    fn modular_cannon_scales_with_length_coolant_and_honey_dampers() {
+        use crate::cannon::{CannonKind, CannonState, ModularCannon};
+
+        let mut short_gun = ModularCannon::new(1, CannonKind::ParticleAccelerator, 3, 1);
+        let mut long_gun = ModularCannon::new(1, CannonKind::ParticleAccelerator, 12, 3);
+        long_gun.honey_recoil_dampers = true;
+
+        let mut cryo = FluidVessel::new(1, FluidKind::CryoCoolant, 4.0, 0.9);
+        for _ in 0..80 {
+            short_gun.step_charge_and_cooling(0.05, 25.0, None);
+            long_gun.step_charge_and_cooling(0.05, 40.0, Some(&mut cryo));
+        }
+
+        assert!(cryo.temperature_k > 295.0, "coolant jacket should absorb waste heat");
+        let short_shot = short_gun.fire().expect("short cannon should fire");
+        let long_shot = long_gun.fire().expect("long cannon should fire");
+
+        assert!(long_shot.energy_mj > short_shot.energy_mj * 2.5);
+        assert!(long_shot.muzzle_velocity > short_shot.muzzle_velocity * 1.8);
+
+        // Overheated cannon enters thermal quench until cooled back down.
+        let mut hot = ModularCannon::new(1, CannonKind::EnergyBeamCannon, 8, 2);
+        hot.barrel_temp_k = hot.quench_temp_k + 50.0;
+        hot.charge = 1.0;
+        hot.step_charge_and_cooling(0.05, 0.0, None);
+        assert_eq!(hot.state, CannonState::QuenchedCooldown);
+        assert!(hot.fire().is_none(), "quenched cannon must not fire");
     }
 
     /// Headless battle soak test (`just sim-soak`): 500 swarm missiles, shields, viscous fluid vessels,
