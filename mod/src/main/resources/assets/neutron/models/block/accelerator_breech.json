@@ -1,0 +1,177 @@
+{
+  "parent": "block/block",
+  "textures": {
+    "hull": "neutron:block/andesite_hull",
+    "brass": "neutron:block/brass_casing",
+    "coil": "neutron:block/accelerator_coil",
+    "coolant": "neutron:block/coolant_jacket",
+    "particle": "neutron:block/andesite_hull"
+  },
+  "elements": [
+    {
+      "name": "recoil_brace",
+      "from": [
+        2,
+        0,
+        0
+      ],
+      "to": [
+        14,
+        3,
+        16
+      ],
+      "faces": {
+        "north": {
+          "texture": "#brass"
+        },
+        "south": {
+          "texture": "#brass"
+        },
+        "east": {
+          "texture": "#brass"
+        },
+        "west": {
+          "texture": "#brass"
+        },
+        "up": {
+          "texture": "#brass"
+        },
+        "down": {
+          "texture": "#brass"
+        }
+      }
+    },
+    {
+      "name": "breech_block",
+      "from": [
+        0,
+        3,
+        0
+      ],
+      "to": [
+        16,
+        15,
+        13
+      ],
+      "faces": {
+        "north": {
+          "texture": "#hull"
+        },
+        "south": {
+          "texture": "#hull"
+        },
+        "east": {
+          "texture": "#hull"
+        },
+        "west": {
+          "texture": "#hull"
+        },
+        "up": {
+          "texture": "#hull"
+        },
+        "down": {
+          "texture": "#hull"
+        }
+      }
+    },
+    {
+      "name": "injector_core",
+      "from": [
+        3,
+        4,
+        13
+      ],
+      "to": [
+        13,
+        14,
+        16
+      ],
+      "faces": {
+        "north": {
+          "texture": "#coil"
+        },
+        "south": {
+          "texture": "#coil"
+        },
+        "east": {
+          "texture": "#coil"
+        },
+        "west": {
+          "texture": "#coil"
+        },
+        "up": {
+          "texture": "#coil"
+        },
+        "down": {
+          "texture": "#coil"
+        }
+      }
+    },
+    {
+      "name": "coolant_rail_left",
+      "from": [
+        0,
+        13,
+        1
+      ],
+      "to": [
+        3,
+        16,
+        16
+      ],
+      "faces": {
+        "north": {
+          "texture": "#coolant"
+        },
+        "south": {
+          "texture": "#coolant"
+        },
+        "east": {
+          "texture": "#coolant"
+        },
+        "west": {
+          "texture": "#coolant"
+        },
+        "up": {
+          "texture": "#coolant"
+        },
+        "down": {
+          "texture": "#coolant"
+        }
+      }
+    },
+    {
+      "name": "coolant_rail_right",
+      "from": [
+        13,
+        13,
+        1
+      ],
+      "to": [
+        16,
+        16,
+        16
+      ],
+      "faces": {
+        "north": {
+          "texture": "#coolant"
+        },
+        "south": {
+          "texture": "#coolant"
+        },
+        "east": {
+          "texture": "#coolant"
+        },
+        "west": {
+          "texture": "#coolant"
+        },
+        "up": {
+          "texture": "#coolant"
+        },
+        "down": {
+          "texture": "#coolant"
+        }
+      }
+    }
+  ]
+}

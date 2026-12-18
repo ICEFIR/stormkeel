@@ -1,0 +1,7 @@
+{
+  "variants": {
+    "": {
+      "model": "neutron:block/emp_turret_base"
+    }
+  }
+}

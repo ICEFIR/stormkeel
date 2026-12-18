@@ -1,0 +1,438 @@
+{
+  "meta": {
+    "format_version": "4.10",
+    "model_format": "java_block",
+    "box_uv": false
+  },
+  "name": "accelerator_breech",
+  "model_identifier": "neutron:accelerator_breech",
+  "resolution": {
+    "width": 16,
+    "height": 16
+  },
+  "elements": [
+    {
+      "name": "recoil_brace",
+      "from": [
+        2,
+        0,
+        0
+      ],
+      "to": [
+        14,
+        3,
+        16
+      ],
+      "autouv": 0,
+      "color": 0,
+      "origin": [
+        8.0,
+        1.5,
+        8.0
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 1
+        },
+        "east": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 1
+        },
+        "south": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 1
+        },
+        "west": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 1
+        },
+        "up": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 1
+        },
+        "down": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 1
+        }
+      },
+      "type": "cube",
+      "uuid": "f529c90e-a477-5981-b97a-13b0a8185cea"
+    },
+    {
+      "name": "breech_block",
+      "from": [
+        0,
+        3,
+        0
+      ],
+      "to": [
+        16,
+        15,
+        13
+      ],
+      "autouv": 0,
+      "color": 1,
+      "origin": [
+        8.0,
+        9.0,
+        6.5
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 0
+        },
+        "east": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 0
+        },
+        "south": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 0
+        },
+        "west": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 0
+        },
+        "up": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 0
+        },
+        "down": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 0
+        }
+      },
+      "type": "cube",
+      "uuid": "abd5f2de-5939-5d53-90db-63a1e1cdbcaa"
+    },
+    {
+      "name": "injector_core",
+      "from": [
+        3,
+        4,
+        13
+      ],
+      "to": [
+        13,
+        14,
+        16
+      ],
+      "autouv": 0,
+      "color": 2,
+      "origin": [
+        8.0,
+        9.0,
+        14.5
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 2
+        },
+        "east": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 2
+        },
+        "south": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 2
+        },
+        "west": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 2
+        },
+        "up": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 2
+        },
+        "down": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 2
+        }
+      },
+      "type": "cube",
+      "uuid": "5a3c6715-b3ee-539e-b193-2c6dbefabe17"
+    },
+    {
+      "name": "coolant_rail_left",
+      "from": [
+        0,
+        13,
+        1
+      ],
+      "to": [
+        3,
+        16,
+        16
+      ],
+      "autouv": 0,
+      "color": 3,
+      "origin": [
+        1.5,
+        14.5,
+        8.5
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 3
+        },
+        "east": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 3
+        },
+        "south": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 3
+        },
+        "west": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 3
+        },
+        "up": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 3
+        },
+        "down": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 3
+        }
+      },
+      "type": "cube",
+      "uuid": "bed3873f-04c7-5584-9a5a-eaabb033e9f1"
+    },
+    {
+      "name": "coolant_rail_right",
+      "from": [
+        13,
+        13,
+        1
+      ],
+      "to": [
+        16,
+        16,
+        16
+      ],
+      "autouv": 0,
+      "color": 4,
+      "origin": [
+        14.5,
+        14.5,
+        8.5
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 3
+        },
+        "east": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 3
+        },
+        "south": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 3
+        },
+        "west": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 3
+        },
+        "up": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 3
+        },
+        "down": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 3
+        }
+      },
+      "type": "cube",
+      "uuid": "e1baf4f6-9f19-55c7-bc71-94f9259c6aa2"
+    }
+  ],
+  "outliner": [
+    "f529c90e-a477-5981-b97a-13b0a8185cea",
+    "abd5f2de-5939-5d53-90db-63a1e1cdbcaa",
+    "5a3c6715-b3ee-539e-b193-2c6dbefabe17",
+    "bed3873f-04c7-5584-9a5a-eaabb033e9f1",
+    "e1baf4f6-9f19-55c7-bc71-94f9259c6aa2"
+  ],
+  "textures": [
+    {
+      "name": "andesite_hull.png",
+      "id": "0",
+      "relative_path": "../../mod/src/main/resources/assets/neutron/textures/block/andesite_hull.png",
+      "source": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAA7ElEQVR4nKWTsQqDMBCGf4uj+AAiUkoHcerQKYODU4fShxUHJwcHHyE4iAQJvkY7lAsXmzjUW3Ix+f/7Ti7B7S7eOBAhAIiy+ks89N3XAADapsbj+QIAqHnyis6XK9qmRhxHAIATHeRFATVPGPrOusxXqpoXhdkbA4okzUy+R0IR+g5WvSBJM6x6+fnGwyLgqHSRCyjnppYB9c+NXGReAlFWWPXi7J1MkzSzqCwDNU/emeCm3hZ4tb02vAS82tB3TpNVL/sEap6M0PUvRFm5CUYpLeF2BjjNKKXJzSDFcWSNMUfervQOACA4+pw/bzpkp78kSNsAAAAASUVORK5CYII="
+    },
+    {
+      "name": "brass_casing.png",
+      "id": "1",
+      "relative_path": "../../mod/src/main/resources/assets/neutron/textures/block/brass_casing.png",
+      "source": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAABAklEQVR4nKWTMY7CMBREX9BWHCAHQCmjlYtULnwMxAFcWZyAc6xS5TQuqFJYyKVPkBrRssXKlm1YQDCN9WXN/Pnz7eaw3Vz5AF8ARsu3yON0/BMAUPsT9ucb7wK96PAu3CX1okPtT+zEGYBVvNiJM+N0BEjkXnQ3At4FRr0uRwBQQ1t0iWLPsMqL2NG7kARrF3WdBOy84F3Azgu96LDzUowT69rZzQj5GUn5loyWRcCFg3jGLmpoUUNbEOrtJIHY0WhZBFrj3wzyAO28FI4eIQnk1tTQprmjszzU3EUK8RHy4GpHyYGZLhgt764rd2e0xEyXVDeH7eZqtHz55dVoPv3Ov8nQf1uLEk5nAAAAAElFTkSuQmCC"
+    },
+    {
+      "name": "accelerator_coil.png",
+      "id": "2",
+      "relative_path": "../../mod/src/main/resources/assets/neutron/textures/block/accelerator_coil.png",
+      "source": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAABLklEQVR4nJWTMUvEQBCFP0UsLSWdQSzCcqWFhYjE3koO66vExt7iCP6EK0J+w5La7sIhV6QQq2NJmesOf8I1WsRdZzfxwK1mwszb996+7D2PT7+uzo9JDhUAjWlJVIw9sm9MC0CiYpqt4e39kwM5WJmNW7R1qiK3KGc562oHkKi4Q/4Zfry7GGTkQLbGB7geTQFYPp14g6Ng8XK+BqD4uPcBFqsXAFb6V+cQg4VlQCBB6qzMpudHqiK/vz3yAeSNqYp6uiUT+woewF8e2GO9CD3YH5z+x3EMCj0BYJZ1emUOZF3YhaEchPqlD2Ea7XES8rJ2H+1QY1pX52XdS6vHQGevaGB5s9vEh/kazUCQCj2hMhtmGf03F/3Y9rv+hSHtYd/LgTQnL2vv1pCJTOI3CeWfI2/kiTQAAAAASUVORK5CYII="
+    },
+    {
+      "name": "coolant_jacket.png",
+      "id": "3",
+      "relative_path": "../../mod/src/main/resources/assets/neutron/textures/block/coolant_jacket.png",
+      "source": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAWUlEQVR4nGMss9H6z0ABYHHSkqBEPwOjgYnVfwYGBoaOsH8MGUYr3sAkEqzkURQuOPYQzp5xLkKkYhUTAwMDAwMTRdaPGjBqwKAxgHFHmhNluXHftRcUuQAAiWkS+Z6Frg0AAAAASUVORK5CYII="
+    }
+  ]
+}

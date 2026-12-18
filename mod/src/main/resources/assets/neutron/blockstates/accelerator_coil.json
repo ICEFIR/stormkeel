@@ -1,0 +1,7 @@
+{
+  "variants": {
+    "": {
+      "model": "neutron:block/accelerator_coil"
+    }
+  }
+}

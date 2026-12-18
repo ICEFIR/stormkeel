@@ -1,0 +1,590 @@
+{
+  "meta": {
+    "format_version": "4.10",
+    "model_format": "java_block",
+    "box_uv": false
+  },
+  "name": "viscous_turbine",
+  "model_identifier": "neutron:viscous_turbine",
+  "resolution": {
+    "width": 16,
+    "height": 16
+  },
+  "elements": [
+    {
+      "name": "lower_cap",
+      "from": [
+        0,
+        0,
+        0
+      ],
+      "to": [
+        16,
+        2,
+        16
+      ],
+      "autouv": 0,
+      "color": 0,
+      "origin": [
+        8.0,
+        1.0,
+        8.0
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 0
+        },
+        "east": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 0
+        },
+        "south": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 0
+        },
+        "west": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 0
+        },
+        "up": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 0
+        },
+        "down": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 0
+        }
+      },
+      "type": "cube",
+      "uuid": "59b6707d-51c7-5081-8439-db4f904a91dd"
+    },
+    {
+      "name": "upper_cap",
+      "from": [
+        0,
+        14,
+        0
+      ],
+      "to": [
+        16,
+        16,
+        16
+      ],
+      "autouv": 0,
+      "color": 1,
+      "origin": [
+        8.0,
+        15.0,
+        8.0
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 0
+        },
+        "east": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 0
+        },
+        "south": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 0
+        },
+        "west": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 0
+        },
+        "up": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 0
+        },
+        "down": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 0
+        }
+      },
+      "type": "cube",
+      "uuid": "206e4061-634a-5f6d-b1be-5035f8a406fa"
+    },
+    {
+      "name": "honey_chamber",
+      "from": [
+        2,
+        2,
+        2
+      ],
+      "to": [
+        14,
+        14,
+        14
+      ],
+      "autouv": 0,
+      "color": 2,
+      "origin": [
+        8.0,
+        8.0,
+        8.0
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 1
+        },
+        "east": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 1
+        },
+        "south": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 1
+        },
+        "west": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 1
+        },
+        "up": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 1
+        },
+        "down": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 1
+        }
+      },
+      "type": "cube",
+      "uuid": "7b6828e2-b17e-5447-8ae4-8cf022650f62"
+    },
+    {
+      "name": "strut_nw",
+      "from": [
+        0,
+        2,
+        0
+      ],
+      "to": [
+        2,
+        14,
+        2
+      ],
+      "autouv": 0,
+      "color": 3,
+      "origin": [
+        1.0,
+        8.0,
+        1.0
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 2
+        },
+        "east": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 2
+        },
+        "south": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 2
+        },
+        "west": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 2
+        },
+        "up": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 2
+        },
+        "down": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 2
+        }
+      },
+      "type": "cube",
+      "uuid": "813758ec-777b-5138-92c7-e70f21ae138a"
+    },
+    {
+      "name": "strut_ne",
+      "from": [
+        14,
+        2,
+        0
+      ],
+      "to": [
+        16,
+        14,
+        2
+      ],
+      "autouv": 0,
+      "color": 4,
+      "origin": [
+        15.0,
+        8.0,
+        1.0
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 2
+        },
+        "east": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 2
+        },
+        "south": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 2
+        },
+        "west": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 2
+        },
+        "up": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 2
+        },
+        "down": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 2
+        }
+      },
+      "type": "cube",
+      "uuid": "39cfab44-a58b-5161-a55b-e28478540641"
+    },
+    {
+      "name": "strut_sw",
+      "from": [
+        0,
+        2,
+        14
+      ],
+      "to": [
+        2,
+        14,
+        16
+      ],
+      "autouv": 0,
+      "color": 5,
+      "origin": [
+        1.0,
+        8.0,
+        15.0
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 2
+        },
+        "east": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 2
+        },
+        "south": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 2
+        },
+        "west": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 2
+        },
+        "up": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 2
+        },
+        "down": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 2
+        }
+      },
+      "type": "cube",
+      "uuid": "344d99eb-9931-532d-999f-a1f4c559f1d6"
+    },
+    {
+      "name": "strut_se",
+      "from": [
+        14,
+        2,
+        14
+      ],
+      "to": [
+        16,
+        14,
+        16
+      ],
+      "autouv": 0,
+      "color": 6,
+      "origin": [
+        15.0,
+        8.0,
+        15.0
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 2
+        },
+        "east": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 2
+        },
+        "south": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 2
+        },
+        "west": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 2
+        },
+        "up": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 2
+        },
+        "down": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 2
+        }
+      },
+      "type": "cube",
+      "uuid": "c9654515-5867-5d33-9405-8518f46fca56"
+    }
+  ],
+  "outliner": [
+    "59b6707d-51c7-5081-8439-db4f904a91dd",
+    "206e4061-634a-5f6d-b1be-5035f8a406fa",
+    "7b6828e2-b17e-5447-8ae4-8cf022650f62",
+    "813758ec-777b-5138-92c7-e70f21ae138a",
+    "39cfab44-a58b-5161-a55b-e28478540641",
+    "344d99eb-9931-532d-999f-a1f4c559f1d6",
+    "c9654515-5867-5d33-9405-8518f46fca56"
+  ],
+  "textures": [
+    {
+      "name": "brass_casing.png",
+      "id": "0",
+      "relative_path": "../../mod/src/main/resources/assets/neutron/textures/block/brass_casing.png",
+      "source": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAABAklEQVR4nKWTMY7CMBREX9BWHCAHQCmjlYtULnwMxAFcWZyAc6xS5TQuqFJYyKVPkBrRssXKlm1YQDCN9WXN/Pnz7eaw3Vz5AF8ARsu3yON0/BMAUPsT9ucb7wK96PAu3CX1okPtT+zEGYBVvNiJM+N0BEjkXnQ3At4FRr0uRwBQQ1t0iWLPsMqL2NG7kARrF3WdBOy84F3Azgu96LDzUowT69rZzQj5GUn5loyWRcCFg3jGLmpoUUNbEOrtJIHY0WhZBFrj3wzyAO28FI4eIQnk1tTQprmjszzU3EUK8RHy4GpHyYGZLhgt764rd2e0xEyXVDeH7eZqtHz55dVoPv3Ov8nQf1uLEk5nAAAAAElFTkSuQmCC"
+    },
+    {
+      "name": "viscous_turbine_side.png",
+      "id": "1",
+      "relative_path": "../../mod/src/main/resources/assets/neutron/textures/block/viscous_turbine_side.png",
+      "source": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAz0lEQVR4nGOsClP6z0ABYGFgYGDISrEiS/O0OccgBjAwMDDskuqoJEWz1LaQdgYGBgYmsqxGAnAXOO0zyWRgYGDYc+QbK0zMxYbrt4yNAVzxkyMXGOBqTLQYMFyArhmbjchqMAxAB9hsRwdwA5BNTqiw4ifGdpwueHLkwhtibMdqADF+R1aD1QXYbMflLRZkDl7bjxz7iE0NhguQbWdgYBAh5EK4Adhsf3LkwhtCaQPuhRs/FOQYGBgYbuz5gCStwCBjguDd+AGlkdQwUpqdAffEUQAKd37BAAAAAElFTkSuQmCC"
+    },
+    {
+      "name": "andesite_hull.png",
+      "id": "2",
+      "relative_path": "../../mod/src/main/resources/assets/neutron/textures/block/andesite_hull.png",
+      "source": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAA7ElEQVR4nKWTsQqDMBCGf4uj+AAiUkoHcerQKYODU4fShxUHJwcHHyE4iAQJvkY7lAsXmzjUW3Ix+f/7Ti7B7S7eOBAhAIiy+ks89N3XAADapsbj+QIAqHnyis6XK9qmRhxHAIATHeRFATVPGPrOusxXqpoXhdkbA4okzUy+R0IR+g5WvSBJM6x6+fnGwyLgqHSRCyjnppYB9c+NXGReAlFWWPXi7J1MkzSzqCwDNU/emeCm3hZ4tb02vAS82tB3TpNVL/sEap6M0PUvRFm5CUYpLeF2BjjNKKXJzSDFcWSNMUfervQOACA4+pw/bzpkp78kSNsAAAAASUVORK5CYII="
+    }
+  ]
+}

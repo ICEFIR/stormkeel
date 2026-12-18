@@ -1,0 +1,790 @@
+#!/usr/bin/env python3
+"""Deterministic 2D pixel texture, 3D Minecraft JSON model, and Blockbench (.bbmodel) pipeline (D-006).
+
+    python3 scripts/generate_assets.py --write                 # generate textures, models, blockstates, lang, .bbmodel, preview atlas
+    python3 scripts/generate_assets.py --check                 # validate all asset references, PNG dimensions, and .bbmodel JSON
+    python3 scripts/generate_assets.py --quantize IN OUT --size 16  # quantize concept art onto Stormkeel's Create palette
+"""
+from __future__ import annotations
+
+import argparse
+import base64
+import hashlib
+import json
+import math
+import struct
+import sys
+import uuid
+from pathlib import Path
+from typing import Any
+
+ROOT = Path(__file__).resolve().parent.parent
+MOD_ASSETS = ROOT / "mod" / "src" / "main" / "resources" / "assets" / "neutron"
+BB_DIR = ROOT / "assets-src" / "blockbench"
+PREVIEW_OUT = ROOT / "docs" / "assets" / "concept" / "texture-atlas-preview.png"
+
+# Stormkeel Create-aligned material palette (RGB).
+PALETTE: dict[str, tuple[int, int, int]] = {
+    "andesite_dark": (48, 52, 58),
+    "andesite_mid": (74, 80, 88),
+    "andesite_light": (106, 114, 124),
+    "iron_dark": (34, 38, 46),
+    "iron_mid": (62, 68, 78),
+    "brass_shadow": (122, 86, 34),
+    "brass_mid": (184, 138, 56),
+    "brass_light": (228, 186, 92),
+    "brass_bright": (248, 222, 138),
+    "copper_shadow": (118, 60, 42),
+    "copper_mid": (184, 102, 66),
+    "copper_light": (224, 144, 98),
+    "cyan_deep": (12, 82, 116),
+    "cyan_mid": (32, 188, 224),
+    "cyan_glow": (128, 246, 255),
+    "cyan_core": (228, 255, 255),
+    "violet_deep": (74, 28, 122),
+    "violet_mid": (152, 68, 232),
+    "violet_glow": (214, 152, 255),
+    "honey_deep": (156, 86, 14),
+    "honey_mid": (224, 146, 24),
+    "honey_glow": (252, 206, 72),
+    "glass_tint": (158, 212, 228),
+}
+
+
+def rgba(name: str, alpha: int = 255) -> tuple[int, int, int, int]:
+    r, g, b = PALETTE[name]
+    return (r, g, b, alpha)
+
+
+def det_noise(x: int, y: int, seed: int) -> int:
+    h = hashlib.blake2b(f"{seed}:{x}:{y}".encode(), digest_size=2).digest()
+    return int.from_bytes(h, "little") % 100
+
+
+def _pil() -> tuple[Any, Any]:
+    from PIL import Image, ImageDraw
+    return Image, ImageDraw
+
+
+def make_casing_texture(
+    primary: str, shadow: str, highlight: str, core: str | None, seed: int, rivets: bool = True
+) -> Any:
+    """Generate a 16x16 Create-style framed industrial casing texture."""
+    Image, _ = _pil()
+    img = Image.new("RGBA", (16, 16), rgba(primary))
+    px = img.load()
+    for y in range(16):
+        for x in range(16):
+            border = x in (0, 15) or y in (0, 15)
+            inner = x in (1, 14) or y in (1, 14)
+            if border:
+                px[x, y] = rgba(shadow)
+            elif inner:
+                px[x, y] = rgba(highlight if (x == 1 or y == 1) else shadow)
+            else:
+                n = det_noise(x, y, seed)
+                if n < 14:
+                    px[x, y] = rgba(shadow)
+                elif n > 86:
+                    px[x, y] = rgba(highlight)
+                else:
+                    px[x, y] = rgba(primary)
+    if rivets:
+        for rx, ry in ((2, 2), (13, 2), (2, 13), (13, 13)):
+            px[rx, ry] = rgba("iron_dark")
+            px[rx + (1 if rx == 2 else -1), ry] = rgba(highlight)
+    if core:
+        for y in range(5, 11):
+            for x in range(5, 11):
+                if x in (5, 10) or y in (5, 10):
+                    px[x, y] = rgba("iron_dark")
+                else:
+                    px[x, y] = rgba(core)
+    return img
+
+
+def make_copper_coil_texture(glow: str, glow_mid: str, seed: int) -> Any:
+    """Horizontal electromagnetic / induction copper coil windings with glowing energy slots."""
+    Image, _ = _pil()
+    img = Image.new("RGBA", (16, 16), rgba("iron_dark"))
+    px = img.load()
+    for y in range(16):
+        for x in range(16):
+            if x in (0, 15):
+                px[x, y] = rgba("brass_shadow")
+            elif x in (1, 14):
+                px[x, y] = rgba("brass_mid")
+            elif y in (3, 7, 8, 12):
+                px[x, y] = rgba(glow if 4 <= x <= 11 else glow_mid)
+            elif y % 2 == 0:
+                px[x, y] = rgba("copper_light" if det_noise(x, y, seed) > 30 else "copper_mid")
+            else:
+                px[x, y] = rgba("copper_shadow" if det_noise(x, y, seed) < 40 else "copper_mid")
+    return img
+
+
+def make_crystal_texture(deep: str, mid: str, glow: str, core: str, seed: int) -> Any:
+    """Faceted glowing resonant crystal block texture."""
+    Image, _ = _pil()
+    img = Image.new("RGBA", (16, 16), rgba(deep))
+    px = img.load()
+    for y in range(16):
+        for x in range(16):
+            dist = abs(x - 7.5) + abs(y - 7.5)
+            diag = (x + y) % 5
+            if dist < 3.0:
+                px[x, y] = rgba(core)
+            elif dist < 5.5:
+                px[x, y] = rgba(glow if diag != 0 else core)
+            elif dist < 8.5:
+                px[x, y] = rgba(mid if det_noise(x, y, seed) > 25 else glow)
+            else:
+                px[x, y] = rgba(deep if det_noise(x, y, seed) < 70 else mid)
+    return img
+
+
+def make_honey_chamber_texture() -> Any:
+    """Brass-framed glass chamber filled with viscous glowing golden honey & bubbles."""
+    Image, _ = _pil()
+    img = Image.new("RGBA", (16, 16), rgba("honey_mid", 220))
+    px = img.load()
+    for y in range(16):
+        for x in range(16):
+            if x in (0, 15) or y in (0, 15):
+                px[x, y] = rgba("brass_shadow")
+            elif x in (1, 14) or y in (1, 14):
+                px[x, y] = rgba("brass_light" if (x == 1 or y == 1) else "brass_mid")
+            elif y <= 3:
+                px[x, y] = rgba("glass_tint", 120)
+            else:
+                wave = int(math.sin((x + y * 0.5) * 0.7) * 10)
+                if (x, y) in ((5, 7), (10, 10), (7, 12)):
+                    px[x, y] = rgba("honey_glow", 245)
+                elif wave > 4:
+                    px[x, y] = rgba("honey_glow", 225)
+                elif wave < -4:
+                    px[x, y] = rgba("honey_deep", 230)
+                else:
+                    px[x, y] = rgba("honey_mid", 225)
+    return img
+
+
+def make_coolant_pipe_texture() -> Any:
+    """Frosted glass cryo-coolant jacket pipe with copper flanges."""
+    Image, _ = _pil()
+    img = Image.new("RGBA", (16, 16), rgba("iron_dark"))
+    px = img.load()
+    for y in range(16):
+        for x in range(16):
+            if y in (0, 1, 14, 15):
+                px[x, y] = rgba("copper_mid" if y in (1, 14) else "copper_shadow")
+            elif x in (2, 13):
+                px[x, y] = rgba("brass_mid")
+            elif 3 <= x <= 12:
+                px[x, y] = rgba("cyan_glow" if 6 <= x <= 9 else "cyan_mid", 235)
+            else:
+                px[x, y] = rgba("andesite_dark")
+    return img
+
+
+def make_item_crystal() -> Any:
+    Image, _ = _pil()
+    img = Image.new("RGBA", (16, 16), (0, 0, 0, 0))
+    px = img.load()
+    for y in range(1, 15):
+        half = min(y, 15 - y, 4)
+        for x in range(8 - half, 8 + half):
+            if x == 8 - half or x == 8 + half - 1 or y in (1, 14):
+                px[x, y] = rgba("cyan_deep")
+            elif x <= 7 and y <= 7:
+                px[x, y] = rgba("cyan_core")
+            elif x <= 8:
+                px[x, y] = rgba("cyan_glow")
+            else:
+                px[x, y] = rgba("cyan_mid")
+    return img
+
+
+def make_item_emp_launcher() -> Any:
+    Image, _ = _pil()
+    img = Image.new("RGBA", (16, 16), (0, 0, 0, 0))
+    px = img.load()
+    # Diagonal heavy brass/iron EMP cannon silhouette with violet coils.
+    for i in range(2, 14):
+        x, y = i, 15 - i
+        for dx, dy in ((0, 0), (1, 0), (0, -1), (-1, 0)):
+            nx, ny = x + dx, y + dy
+            if 0 <= nx < 16 and 0 <= ny < 16:
+                if i in (6, 9, 12):
+                    px[nx, ny] = rgba("violet_glow" if (dx == 0 and dy == 0) else "violet_mid")
+                elif i <= 4:
+                    px[nx, ny] = rgba("andesite_dark")
+                else:
+                    px[nx, ny] = rgba("brass_light" if dy == -1 else "brass_mid")
+    return img
+
+
+def make_item_blueprint() -> Any:
+    Image, _ = _pil()
+    img = Image.new("RGBA", (16, 16), (0, 0, 0, 0))
+    px = img.load()
+    for y in range(2, 14):
+        for x in range(2, 14):
+            if y in (2, 13) or x in (2, 13):
+                px[x, y] = rgba("brass_mid")
+            elif (x == 7 and 4 <= y <= 11) or (y == 7 and 4 <= x <= 11) or (x + y == 14 and 4 <= x <= 10):
+                px[x, y] = rgba("cyan_glow")
+            else:
+                px[x, y] = rgba("cyan_deep")
+    return img
+
+
+def build_textures() -> dict[str, Any]:
+    return {
+        "block/andesite_hull": make_casing_texture("andesite_mid", "andesite_dark", "andesite_light", None, 11),
+        "block/brass_casing": make_casing_texture("brass_mid", "brass_shadow", "brass_light", None, 22),
+        "block/shield_projector_side": make_casing_texture("brass_mid", "brass_shadow", "brass_light", "cyan_glow", 33),
+        "block/shield_projector_top": make_casing_texture("iron_mid", "iron_dark", "brass_light", "cyan_core", 34),
+        "block/flux_generator_side": make_copper_coil_texture("cyan_glow", "cyan_mid", 44),
+        "block/viscous_turbine_side": make_honey_chamber_texture(),
+        "block/emp_coil": make_copper_coil_texture("violet_glow", "violet_mid", 55),
+        "block/accelerator_coil": make_copper_coil_texture("cyan_core", "cyan_mid", 66),
+        "block/coolant_jacket": make_coolant_pipe_texture(),
+        "block/neutron_crystal": make_crystal_texture("cyan_deep", "cyan_mid", "cyan_glow", "cyan_core", 77),
+        "item/resonant_crystal": make_item_crystal(),
+        "item/emp_launcher": make_item_emp_launcher(),
+        "item/neutron_blueprint": make_item_blueprint(),
+    }
+
+
+def cube_element(
+    name: str,
+    from_xyz: list[float],
+    to_xyz: list[float],
+    faces_tex: dict[str, str],
+) -> dict:
+    return {
+        "name": name,
+        "from": from_xyz,
+        "to": to_xyz,
+        "faces": {
+            face: {"texture": f"#{tex}"}
+            for face, tex in faces_tex.items()
+        },
+    }
+
+
+def all_faces(tex: str) -> dict[str, str]:
+    return {d: tex for d in ("north", "south", "east", "west", "up", "down")}
+
+
+def build_block_models() -> dict[str, dict]:
+    """3D Blockbench-compatible Minecraft block models for core M1/M2 machines."""
+    return {
+        "shield_projector": {
+            "parent": "block/block",
+            "textures": {
+                "base": "neutron:block/brass_casing",
+                "top": "neutron:block/shield_projector_top",
+                "coil": "neutron:block/flux_generator_side",
+                "crystal": "neutron:block/neutron_crystal",
+                "particle": "neutron:block/brass_casing",
+            },
+            "elements": [
+                cube_element("pedestal_base", [0, 0, 0], [16, 4, 16], {**all_faces("base"), "up": "top"}),
+                cube_element("emitter_collar", [2, 4, 2], [14, 9, 14], all_faces("coil")),
+                cube_element("focus_ring_n", [3, 9, 2], [13, 11, 4], all_faces("base")),
+                cube_element("focus_ring_s", [3, 9, 12], [13, 11, 14], all_faces("base")),
+                cube_element("focus_ring_w", [2, 9, 4], [4, 11, 12], all_faces("base")),
+                cube_element("focus_ring_e", [12, 9, 4], [14, 11, 12], all_faces("base")),
+                cube_element("levitating_crystal", [5, 10, 5], [11, 16, 11], all_faces("crystal")),
+            ],
+        },
+        "kinetic_flux_generator": {
+            "parent": "block/block",
+            "textures": {
+                "frame": "neutron:block/brass_casing",
+                "coil": "neutron:block/flux_generator_side",
+                "core": "neutron:block/neutron_crystal",
+                "particle": "neutron:block/brass_casing",
+            },
+            "elements": [
+                cube_element("bottom_plate", [0, 0, 0], [16, 3, 16], all_faces("frame")),
+                cube_element("top_plate", [0, 13, 0], [16, 16, 16], all_faces("frame")),
+                cube_element("rotor_core", [4, 3, 4], [12, 13, 12], all_faces("core")),
+                cube_element("coil_post_nw", [1, 3, 1], [4, 13, 4], all_faces("coil")),
+                cube_element("coil_post_ne", [12, 3, 1], [15, 13, 4], all_faces("coil")),
+                cube_element("coil_post_sw", [1, 3, 12], [4, 13, 15], all_faces("coil")),
+                cube_element("coil_post_se", [12, 3, 12], [15, 13, 15], all_faces("coil")),
+            ],
+        },
+        "viscous_turbine": {
+            "parent": "block/block",
+            "textures": {
+                "frame": "neutron:block/brass_casing",
+                "honey": "neutron:block/viscous_turbine_side",
+                "hull": "neutron:block/andesite_hull",
+                "particle": "neutron:block/viscous_turbine_side",
+            },
+            "elements": [
+                cube_element("lower_cap", [0, 0, 0], [16, 2, 16], all_faces("frame")),
+                cube_element("upper_cap", [0, 14, 0], [16, 16, 16], all_faces("frame")),
+                cube_element("honey_chamber", [2, 2, 2], [14, 14, 14], all_faces("honey")),
+                cube_element("strut_nw", [0, 2, 0], [2, 14, 2], all_faces("hull")),
+                cube_element("strut_ne", [14, 2, 0], [16, 14, 2], all_faces("hull")),
+                cube_element("strut_sw", [0, 2, 14], [2, 14, 16], all_faces("hull")),
+                cube_element("strut_se", [14, 2, 14], [16, 14, 16], all_faces("hull")),
+            ],
+        },
+        "emp_turret_base": {
+            "parent": "block/block",
+            "textures": {
+                "hull": "neutron:block/andesite_hull",
+                "brass": "neutron:block/brass_casing",
+                "emp": "neutron:block/emp_coil",
+                "particle": "neutron:block/andesite_hull",
+            },
+            "elements": [
+                cube_element("turret_plinth", [0, 0, 0], [16, 5, 16], all_faces("hull")),
+                cube_element("slew_ring", [2, 5, 2], [14, 8, 14], all_faces("brass")),
+                cube_element("capacitor_left", [1, 8, 3], [5, 14, 11], all_faces("emp")),
+                cube_element("capacitor_right", [11, 8, 3], [15, 14, 11], all_faces("emp")),
+                cube_element("emp_barrel", [6, 9, 3], [10, 13, 16], all_faces("emp")),
+            ],
+        },
+        "accelerator_breech": {
+            "parent": "block/block",
+            "textures": {
+                "hull": "neutron:block/andesite_hull",
+                "brass": "neutron:block/brass_casing",
+                "coil": "neutron:block/accelerator_coil",
+                "coolant": "neutron:block/coolant_jacket",
+                "particle": "neutron:block/andesite_hull",
+            },
+            "elements": [
+                cube_element("recoil_brace", [2, 0, 0], [14, 3, 16], all_faces("brass")),
+                cube_element("breech_block", [0, 3, 0], [16, 15, 13], all_faces("hull")),
+                cube_element("injector_core", [3, 4, 13], [13, 14, 16], all_faces("coil")),
+                cube_element("coolant_rail_left", [0, 13, 1], [3, 16, 16], all_faces("coolant")),
+                cube_element("coolant_rail_right", [13, 13, 1], [16, 16, 16], all_faces("coolant")),
+            ],
+        },
+        "accelerator_coil": {
+            "parent": "block/block",
+            "textures": {
+                "brass": "neutron:block/brass_casing",
+                "coil": "neutron:block/accelerator_coil",
+                "coolant": "neutron:block/coolant_jacket",
+                "crystal": "neutron:block/neutron_crystal",
+                "particle": "neutron:block/accelerator_coil",
+            },
+            "elements": [
+                cube_element("coil_ring_front", [1, 1, 0], [15, 15, 3], all_faces("brass")),
+                cube_element("coil_ring_back", [1, 1, 13], [15, 15, 16], all_faces("brass")),
+                cube_element("accelerator_tube", [3, 3, 0], [13, 13, 16], all_faces("coil")),
+                cube_element("beam_conduit", [6, 6, 0], [10, 10, 16], all_faces("crystal")),
+                cube_element("coolant_pipe_top", [6, 13, 0], [10, 16, 16], all_faces("coolant")),
+                cube_element("coolant_pipe_bottom", [6, 0, 0], [10, 3, 16], all_faces("coolant")),
+            ],
+        },
+        "neutron_crystal_block": {
+            "parent": "block/cube_all",
+            "textures": {
+                "all": "neutron:block/neutron_crystal",
+            },
+        },
+    }
+
+
+def build_bbmodel(name: str, model: dict, mod_assets: Path) -> dict:
+    """Convert a Minecraft JSON block model into a valid Blockbench 4.10 `.bbmodel` mockup file."""
+    tex_map = model.get("textures", {})
+    # Collect unique referenced neutron:* textures (excluding `particle`) in stable order.
+    tex_ref_to_idx: dict[str, int] = {}
+    bb_textures: list[dict[str, Any]] = []
+    for key, ref in tex_map.items():
+        if key == "particle" or not ref.startswith("neutron:"):
+            continue
+        if ref not in tex_ref_to_idx:
+            rel_tex = ref.removeprefix("neutron:")
+            tex_file = mod_assets / "textures" / f"{rel_tex}.png"
+            idx = len(bb_textures)
+            tex_ref_to_idx[ref] = idx
+            rel_from_bb = f"../../mod/src/main/resources/assets/neutron/textures/{rel_tex}.png"
+            b64 = base64.b64encode(tex_file.read_bytes()).decode("ascii")
+            bb_textures.append(
+                {
+                    "name": f"{rel_tex.split('/')[-1]}.png",
+                    "id": str(idx),
+                    "relative_path": rel_from_bb,
+                    "source": f"data:image/png;base64,{b64}",
+                }
+            )
+
+    elements = []
+    outliner = []
+    for idx, el in enumerate(model.get("elements", [])):
+        uid = str(uuid.uuid5(uuid.NAMESPACE_DNS, f"neutron.{name}.{idx}.{el['name']}"))
+        f_from = el["from"]
+        f_to = el["to"]
+        bb_faces = {}
+        for face in ("north", "east", "south", "west", "up", "down"):
+            face_ref = el.get("faces", {}).get(face, {}).get("texture", "").lstrip("#")
+            resolved_ref = tex_map.get(face_ref, "")
+            tex_idx = tex_ref_to_idx.get(resolved_ref, 0)
+            bb_faces[face] = {"uv": [0, 0, 16, 16], "texture": tex_idx}
+        elements.append(
+            {
+                "name": el["name"],
+                "from": f_from,
+                "to": f_to,
+                "autouv": 0,
+                "color": idx % 8,
+                "origin": [
+                    (f_from[0] + f_to[0]) / 2.0,
+                    (f_from[1] + f_to[1]) / 2.0,
+                    (f_from[2] + f_to[2]) / 2.0,
+                ],
+                "faces": bb_faces,
+                "type": "cube",
+                "uuid": uid,
+            }
+        )
+        outliner.append(uid)
+
+    return {
+        "meta": {"format_version": "4.10", "model_format": "java_block", "box_uv": False},
+        "name": name,
+        "model_identifier": f"neutron:{name}",
+        "resolution": {"width": 16, "height": 16},
+        "elements": elements,
+        "outliner": outliner,
+        "textures": bb_textures,
+    }
+
+
+def write_preview_atlas(textures: dict[str, Any], out_path: Path) -> None:
+    """Render an 8x nearest-neighbor showcase atlas of all generated 16x16 game textures."""
+    Image, ImageDraw = _pil()
+    scale = 8
+    tile = 16 * scale
+    cols = 5
+    keys = sorted(textures.keys())
+    rows = math.ceil(len(keys) / cols)
+    pad = 24
+    label_h = 26
+    w = pad + cols * (tile + pad)
+    h = pad + rows * (tile + label_h + pad) + 32
+
+    sheet = Image.new("RGBA", (w, h), (22, 26, 34, 255))
+    draw = ImageDraw.Draw(sheet)
+    draw.text((pad, 10), "Stormkeel - Procedural 16x16 Create-Palette Texture Atlas (8x Nearest-Neighbor)", fill=(228, 186, 92, 255))
+
+    for i, key in enumerate(keys):
+        col = i % cols
+        row = i // cols
+        x = pad + col * (tile + pad)
+        y = 36 + pad + row * (tile + label_h + pad)
+        draw.rectangle([x - 2, y - 2, x + tile + 1, y + tile + 1], outline=(74, 80, 88, 255), fill=(34, 38, 46, 255))
+        up = textures[key].resize((tile, tile), Image.Resampling.NEAREST)
+        sheet.alpha_composite(up, (x, y))
+        short_name = key.split("/", 1)[1]
+        draw.text((x, y + tile + 6), short_name, fill=(196, 212, 224, 255))
+
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    sheet.save(out_path)
+
+
+def _avg_texture_rgb(img: Any) -> tuple[int, int, int]:
+    small = img.convert("RGBA").resize((1, 1), _pil()[0].Resampling.BOX)
+    r, g, b, _ = small.getpixel((0, 0))
+    return (r, g, b)
+
+
+def _shade(rgb: tuple[int, int, int], factor: float) -> tuple[int, int, int, int]:
+    return (
+        min(255, int(rgb[0] * factor)),
+        min(255, int(rgb[1] * factor)),
+        min(255, int(rgb[2] * factor)),
+        255,
+    )
+
+
+def write_isometric_models_preview(models: dict[str, dict], textures: dict[str, Any], out_path: Path) -> None:
+    """Render clean 3D isometric previews of the multi-element Minecraft JSON block models."""
+    Image, ImageDraw = _pil()
+    custom = [(k, v) for k, v in models.items() if "elements" in v]
+    cols = 3
+    rows = math.ceil(len(custom) / cols)
+    cell_w, cell_h = 260, 230
+    pad = 24
+    w = pad + cols * (cell_w + pad)
+    h = 40 + pad + rows * (cell_h + pad)
+
+    img = Image.new("RGBA", (w, h), (18, 24, 34, 255))
+    draw = ImageDraw.Draw(img)
+    # Subtle blueprint grid background
+    for gx in range(0, w, 24):
+        draw.line([(gx, 0), (gx, h)], fill=(26, 35, 48, 255), width=1)
+    for gy in range(0, h, 24):
+        draw.line([(0, gy), (w, gy)], fill=(26, 35, 48, 255), width=1)
+    draw.text((pad, 14), "Stormkeel - Generated 3D Block Models & Blockbench (.bbmodel) Geometry Preview", fill=(128, 246, 255, 255))
+
+    tex_colors = {f"neutron:{k}": _avg_texture_rgb(v) for k, v in textures.items()}
+
+    def proj(x: float, y: float, z: float, ox: float, oy: float, s: float) -> tuple[float, float]:
+        # Isometric projection: +x right-down, +z left-down, +y up
+        sx = ox + (x - z) * 0.866 * s
+        sy = oy + (x + z) * 0.5 * s - y * s
+        return (sx, sy)
+
+    for idx, (name, model) in enumerate(custom):
+        col = idx % cols
+        row = idx // cols
+        bx = pad + col * (cell_w + pad)
+        by = 44 + pad + row * (cell_h + pad)
+        draw.rectangle([bx, by, bx + cell_w, by + cell_h], outline=(62, 76, 94, 255), fill=(22, 30, 42, 230))
+
+        ox = bx + cell_w / 2.0
+        oy = by + cell_h * 0.56
+        scale = 5.4
+
+        # Painter's algorithm sort by depth (x + z + y centroid ascending, back-to-front)
+        elements = sorted(
+            model["elements"],
+            key=lambda e: (e["from"][0] + e["to"][0]) + (e["from"][2] + e["to"][2]) + (e["from"][1] + e["to"][1]) * 0.8,
+        )
+        tex_map = model.get("textures", {})
+        for el in elements:
+            x0, y0, z0 = el["from"]
+            x1, y1, z1 = el["to"]
+            # Center around 8,8
+            x0 -= 8.0
+            x1 -= 8.0
+            z0 -= 8.0
+            z1 -= 8.0
+
+            def face_rgb(face_name: str) -> tuple[int, int, int]:
+                ref = el.get("faces", {}).get(face_name, {}).get("texture", "")
+                key = ref.lstrip("#")
+                resolved = tex_map.get(key, "")
+                return tex_colors.get(resolved, (160, 160, 160))
+
+            # Visible isometric faces: +x (east), +z (south), +y (up)
+            p_top = [proj(x0, y1, z0, ox, oy, scale), proj(x1, y1, z0, ox, oy, scale), proj(x1, y1, z1, ox, oy, scale), proj(x0, y1, z1, ox, oy, scale)]
+            p_east = [proj(x1, y0, z0, ox, oy, scale), proj(x1, y1, z0, ox, oy, scale), proj(x1, y1, z1, ox, oy, scale), proj(x1, y0, z1, ox, oy, scale)]
+            p_south = [proj(x0, y0, z1, ox, oy, scale), proj(x1, y0, z1, ox, oy, scale), proj(x1, y1, z1, ox, oy, scale), proj(x0, y1, z1, ox, oy, scale)]
+
+            outline = (16, 20, 28, 255)
+            draw.polygon(p_south, fill=_shade(face_rgb("south"), 0.78), outline=outline)
+            draw.polygon(p_east, fill=_shade(face_rgb("east"), 0.92), outline=outline)
+            draw.polygon(p_top, fill=_shade(face_rgb("up"), 1.12), outline=outline)
+
+        draw.text((bx + 12, by + cell_h - 22), f"neutron:{name} ({len(elements)} cubes)", fill=(228, 186, 92, 255))
+
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    img.save(out_path)
+
+
+def quantize_to_palette(src: Path, dst: Path, size: int) -> None:
+    """Downscale an image with nearest-neighbor / box filtering and snap colors to Create palette."""
+    Image, _ = _pil()
+    img = Image.open(src).convert("RGBA").resize((size, size), Image.Resampling.BOX)
+    palette_rgb = list(PALETTE.values())
+    px = img.load()
+    for y in range(size):
+        for x in range(size):
+            r, g, b, a = px[x, y]
+            if a < 128:
+                px[x, y] = (0, 0, 0, 0)
+                continue
+            best = min(palette_rgb, key=lambda c: (c[0] - r) ** 2 + (c[1] - g) ** 2 + (c[2] - b) ** 2)
+            px[x, y] = (best[0], best[1], best[2], 255)
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    img.save(dst)
+
+
+def generate_all(root: Path) -> None:
+    mod_assets = root / "mod" / "src" / "main" / "resources" / "assets" / "neutron"
+    bb_dir = root / "assets-src" / "blockbench"
+    textures = build_textures()
+    for rel, img in textures.items():
+        path = mod_assets / "textures" / f"{rel}.png"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        img.save(path)
+
+    models = build_block_models()
+    for name, model in models.items():
+        # Block model
+        mpath = mod_assets / "models" / "block" / f"{name}.json"
+        mpath.parent.mkdir(parents=True, exist_ok=True)
+        mpath.write_text(json.dumps(model, indent=2) + "\n", encoding="utf-8")
+
+        # Blockstate
+        bpath = mod_assets / "blockstates" / f"{name}.json"
+        bpath.parent.mkdir(parents=True, exist_ok=True)
+        bstate = {"variants": {"": {"model": f"neutron:block/{name}"}}}
+        bpath.write_text(json.dumps(bstate, indent=2) + "\n", encoding="utf-8")
+
+        # Block item model
+        ipath = mod_assets / "models" / "item" / f"{name}.json"
+        ipath.parent.mkdir(parents=True, exist_ok=True)
+        ipath.write_text(json.dumps({"parent": f"neutron:block/{name}"}, indent=2) + "\n", encoding="utf-8")
+
+        # Blockbench .bbmodel mockup for multi-element custom blocks
+        if "elements" in model:
+            bb_dir.mkdir(parents=True, exist_ok=True)
+            (bb_dir / f"{name}.bbmodel").write_text(
+                json.dumps(build_bbmodel(name, model, mod_assets), indent=2) + "\n", encoding="utf-8"
+            )
+
+    # Standalone item models
+    for item_name in ("resonant_crystal", "emp_launcher", "neutron_blueprint"):
+        ipath = mod_assets / "models" / "item" / f"{item_name}.json"
+        ipath.parent.mkdir(parents=True, exist_ok=True)
+        ipath.write_text(
+            json.dumps(
+                {"parent": "minecraft:item/generated", "textures": {"layer0": f"neutron:item/{item_name}"}},
+                indent=2,
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+
+    # English language file
+    lang = {
+        "itemGroup.neutron": "Stormkeel",
+        "block.neutron.shield_projector": "Energy Shield Projector",
+        "block.neutron.kinetic_flux_generator": "Kinetic Flux Generator",
+        "block.neutron.viscous_turbine": "Honey Viscous Turbine",
+        "block.neutron.emp_turret_base": "EMP Launcher Turret",
+        "block.neutron.accelerator_breech": "Particle Accelerator Breech",
+        "block.neutron.accelerator_coil": "Particle Accelerator Coil Ring",
+        "block.neutron.neutron_crystal_block": "Resonant Neutron Crystal Block",
+        "item.neutron.resonant_crystal": "Resonant Neutron Crystal",
+        "item.neutron.emp_launcher": "EMP Pulse Launcher",
+        "item.neutron.neutron_blueprint": "Neutron Airship Blueprint",
+    }
+    lpath = mod_assets / "lang" / "en_us.json"
+    lpath.parent.mkdir(parents=True, exist_ok=True)
+    lpath.write_text(json.dumps(lang, indent=2) + "\n", encoding="utf-8")
+
+    write_preview_atlas(textures, root / "docs" / "assets" / "concept" / "texture-atlas-preview.png")
+    write_isometric_models_preview(models, textures, root / "docs" / "assets" / "concept" / "models-3d-preview.png")
+
+
+def _png_dimensions(path: Path) -> tuple[int, int]:
+    """Pure-stdlib PNG signature + IHDR width/height reader so `--check` works with zero external deps."""
+    raw = path.read_bytes()
+    if len(raw) < 24 or raw[:8] != b"\x89PNG\r\n\x1a\n" or raw[12:16] != b"IHDR":
+        raise ValueError("not a valid PNG header")
+    return struct.unpack(">II", raw[16:24])
+
+
+def check_all(root: Path) -> list[str]:
+    errors: list[str] = []
+    mod_assets = root / "mod" / "src" / "main" / "resources" / "assets" / "neutron"
+    bb_dir = root / "assets-src" / "blockbench"
+
+    if not mod_assets.is_dir():
+        return [f"missing mod assets directory: {mod_assets}"]
+
+    # 1. Verify every PNG texture is valid power-of-two (16x16 or 32x32)
+    tex_files = sorted((mod_assets / "textures").rglob("*.png"))
+    if not tex_files:
+        errors.append("no PNG textures found under mod assets")
+    for png in tex_files:
+        try:
+            size = _png_dimensions(png)
+            if size not in ((16, 16), (32, 32)):
+                errors.append(f"{png.relative_to(root)}: expected 16x16 or 32x32 texture, got {size}")
+        except Exception as exc:
+            errors.append(f"{png.relative_to(root)}: invalid PNG ({exc})")
+
+    # 2. Verify every blockstate points to a real model
+    for bstate_file in sorted((mod_assets / "blockstates").glob("*.json")):
+        data = json.loads(bstate_file.read_text(encoding="utf-8"))
+        for variant, entry in data.get("variants", {}).items():
+            ref = entry.get("model", "")
+            if ref.startswith("neutron:"):
+                rel = ref.removeprefix("neutron:")
+                target = mod_assets / "models" / f"{rel}.json"
+                if not target.is_file():
+                    errors.append(f"{bstate_file.relative_to(root)} [{variant}]: missing model `{ref}`")
+
+    # 3. Verify every model references real textures and parent models (within neutron namespace)
+    for model_file in sorted((mod_assets / "models").rglob("*.json")):
+        data = json.loads(model_file.read_text(encoding="utf-8"))
+        parent = data.get("parent", "")
+        if parent.startswith("neutron:"):
+            rel = parent.removeprefix("neutron:")
+            if not (mod_assets / "models" / f"{rel}.json").is_file():
+                errors.append(f"{model_file.relative_to(root)}: missing parent `{parent}`")
+        for key, tex_ref in data.get("textures", {}).items():
+            if tex_ref.startswith("neutron:"):
+                rel = tex_ref.removeprefix("neutron:")
+                if not (mod_assets / "textures" / f"{rel}.png").is_file():
+                    errors.append(f"{model_file.relative_to(root)} texture `{key}`: missing `{tex_ref}`")
+
+    # 4. Verify every Blockbench mockup parses cleanly with valid cube elements and texture refs
+    bb_files = sorted(bb_dir.glob("*.bbmodel")) if bb_dir.is_dir() else []
+    if not bb_files:
+        errors.append("no Blockbench .bbmodel mockups found under assets-src/blockbench/")
+    for bb in bb_files:
+        try:
+            data = json.loads(bb.read_text(encoding="utf-8"))
+            elements = data.get("elements", [])
+            textures = data.get("textures", [])
+            if not elements:
+                errors.append(f"{bb.relative_to(root)}: .bbmodel has no elements")
+            if not textures:
+                errors.append(f"{bb.relative_to(root)}: .bbmodel has no textures")
+            for tex in textures:
+                rel_p = tex.get("relative_path", "")
+                if not rel_p or not (bb.parent / rel_p).resolve().is_file():
+                    errors.append(f"{bb.relative_to(root)}: missing texture relative_path `{rel_p}`")
+            for el in elements:
+                for face, fdata in el.get("faces", {}).items():
+                    tidx = fdata.get("texture")
+                    if not isinstance(tidx, int) or tidx < 0 or tidx >= len(textures):
+                        errors.append(
+                            f"{bb.relative_to(root)}: element `{el.get('name')}` face `{face}` has out-of-range texture index `{tidx}`"
+                        )
+        except Exception as exc:
+            errors.append(f"{bb.relative_to(root)}: invalid .bbmodel JSON ({exc})")
+
+    return errors
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--root", type=Path, default=ROOT)
+    parser.add_argument("--write", action="store_true", help="generate textures, models, blockstates, .bbmodel, and preview atlas")
+    parser.add_argument("--check", action="store_true", help="validate all generated assets and references")
+    parser.add_argument("--quantize", nargs=2, metavar=("IN", "OUT"), help="quantize an image onto Stormkeel's Create palette")
+    parser.add_argument("--size", type=int, default=16, help="target pixel size for --quantize (default: 16)")
+    args = parser.parse_args(argv)
+
+    root = args.root.resolve()
+    if args.quantize:
+        quantize_to_palette(Path(args.quantize[0]), Path(args.quantize[1]), args.size)
+        print(f"assets: quantized {args.quantize[0]} -> {args.quantize[1]} ({args.size}x{args.size})")
+        return 0
+
+    if args.write:
+        generate_all(root)
+        print("assets: generated textures, 3D JSON models, blockstates, lang, Blockbench .bbmodel mockups, and preview atlas")
+
+    if args.check or not args.write:
+        errors = check_all(root)
+        for err in errors:
+            print(f"FAIL: {err}")
+        if errors:
+            print(f"assets:check: {len(errors)} error(s)")
+            return 1
+        print("assets:check: OK (textures, models, blockstates, and .bbmodel mockups valid)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

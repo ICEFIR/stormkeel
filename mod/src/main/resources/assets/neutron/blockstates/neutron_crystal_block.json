@@ -1,0 +1,7 @@
+{
+  "variants": {
+    "": {
+      "model": "neutron:block/neutron_crystal_block"
+    }
+  }
+}

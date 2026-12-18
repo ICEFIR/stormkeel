@@ -1,0 +1,176 @@
+{
+  "parent": "block/block",
+  "textures": {
+    "hull": "neutron:block/andesite_hull",
+    "brass": "neutron:block/brass_casing",
+    "emp": "neutron:block/emp_coil",
+    "particle": "neutron:block/andesite_hull"
+  },
+  "elements": [
+    {
+      "name": "turret_plinth",
+      "from": [
+        0,
+        0,
+        0
+      ],
+      "to": [
+        16,
+        5,
+        16
+      ],
+      "faces": {
+        "north": {
+          "texture": "#hull"
+        },
+        "south": {
+          "texture": "#hull"
+        },
+        "east": {
+          "texture": "#hull"
+        },
+        "west": {
+          "texture": "#hull"
+        },
+        "up": {
+          "texture": "#hull"
+        },
+        "down": {
+          "texture": "#hull"
+        }
+      }
+    },
+    {
+      "name": "slew_ring",
+      "from": [
+        2,
+        5,
+        2
+      ],
+      "to": [
+        14,
+        8,
+        14
+      ],
+      "faces": {
+        "north": {
+          "texture": "#brass"
+        },
+        "south": {
+          "texture": "#brass"
+        },
+        "east": {
+          "texture": "#brass"
+        },
+        "west": {
+          "texture": "#brass"
+        },
+        "up": {
+          "texture": "#brass"
+        },
+        "down": {
+          "texture": "#brass"
+        }
+      }
+    },
+    {
+      "name": "capacitor_left",
+      "from": [
+        1,
+        8,
+        3
+      ],
+      "to": [
+        5,
+        14,
+        11
+      ],
+      "faces": {
+        "north": {
+          "texture": "#emp"
+        },
+        "south": {
+          "texture": "#emp"
+        },
+        "east": {
+          "texture": "#emp"
+        },
+        "west": {
+          "texture": "#emp"
+        },
+        "up": {
+          "texture": "#emp"
+        },
+        "down": {
+          "texture": "#emp"
+        }
+      }
+    },
+    {
+      "name": "capacitor_right",
+      "from": [
+        11,
+        8,
+        3
+      ],
+      "to": [
+        15,
+        14,
+        11
+      ],
+      "faces": {
+        "north": {
+          "texture": "#emp"
+        },
+        "south": {
+          "texture": "#emp"
+        },
+        "east": {
+          "texture": "#emp"
+        },
+        "west": {
+          "texture": "#emp"
+        },
+        "up": {
+          "texture": "#emp"
+        },
+        "down": {
+          "texture": "#emp"
+        }
+      }
+    },
+    {
+      "name": "emp_barrel",
+      "from": [
+        6,
+        9,
+        3
+      ],
+      "to": [
+        10,
+        13,
+        16
+      ],
+      "faces": {
+        "north": {
+          "texture": "#emp"
+        },
+        "south": {
+          "texture": "#emp"
+        },
+        "east": {
+          "texture": "#emp"
+        },
+        "west": {
+          "texture": "#emp"
+        },
+        "up": {
+          "texture": "#emp"
+        },
+        "down": {
+          "texture": "#emp"
+        }
+      }
+    }
+  ]
+}

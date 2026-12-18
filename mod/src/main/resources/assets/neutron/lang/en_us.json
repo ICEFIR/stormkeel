@@ -1,0 +1,13 @@
+{
+  "itemGroup.neutron": "Stormkeel",
+  "block.neutron.shield_projector": "Energy Shield Projector",
+  "block.neutron.kinetic_flux_generator": "Kinetic Flux Generator",
+  "block.neutron.viscous_turbine": "Honey Viscous Turbine",
+  "block.neutron.emp_turret_base": "EMP Launcher Turret",
+  "block.neutron.accelerator_breech": "Particle Accelerator Breech",
+  "block.neutron.accelerator_coil": "Particle Accelerator Coil Ring",
+  "block.neutron.neutron_crystal_block": "Resonant Neutron Crystal Block",
+  "item.neutron.resonant_crystal": "Resonant Neutron Crystal",
+  "item.neutron.emp_launcher": "EMP Pulse Launcher",
+  "item.neutron.neutron_blueprint": "Neutron Airship Blueprint"
+}

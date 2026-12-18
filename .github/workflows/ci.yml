@@ -16,6 +16,7 @@ jobs:
           python-version: "3.12"
       - uses: extractions/setup-just@v2
       - run: python3 scripts/docs-check.py
+      - run: python3 scripts/generate_assets.py --check
       - run: python3 -m unittest discover -s scripts/tests -v
 
   rust-sim:

@@ -1,0 +1,210 @@
+{
+  "parent": "block/block",
+  "textures": {
+    "brass": "neutron:block/brass_casing",
+    "coil": "neutron:block/accelerator_coil",
+    "coolant": "neutron:block/coolant_jacket",
+    "crystal": "neutron:block/neutron_crystal",
+    "particle": "neutron:block/accelerator_coil"
+  },
+  "elements": [
+    {
+      "name": "coil_ring_front",
+      "from": [
+        1,
+        1,
+        0
+      ],
+      "to": [
+        15,
+        15,
+        3
+      ],
+      "faces": {
+        "north": {
+          "texture": "#brass"
+        },
+        "south": {
+          "texture": "#brass"
+        },
+        "east": {
+          "texture": "#brass"
+        },
+        "west": {
+          "texture": "#brass"
+        },
+        "up": {
+          "texture": "#brass"
+        },
+        "down": {
+          "texture": "#brass"
+        }
+      }
+    },
+    {
+      "name": "coil_ring_back",
+      "from": [
+        1,
+        1,
+        13
+      ],
+      "to": [
+        15,
+        15,
+        16
+      ],
+      "faces": {
+        "north": {
+          "texture": "#brass"
+        },
+        "south": {
+          "texture": "#brass"
+        },
+        "east": {
+          "texture": "#brass"
+        },
+        "west": {
+          "texture": "#brass"
+        },
+        "up": {
+          "texture": "#brass"
+        },
+        "down": {
+          "texture": "#brass"
+        }
+      }
+    },
+    {
+      "name": "accelerator_tube",
+      "from": [
+        3,
+        3,
+        0
+      ],
+      "to": [
+        13,
+        13,
+        16
+      ],
+      "faces": {
+        "north": {
+          "texture": "#coil"
+        },
+        "south": {
+          "texture": "#coil"
+        },
+        "east": {
+          "texture": "#coil"
+        },
+        "west": {
+          "texture": "#coil"
+        },
+        "up": {
+          "texture": "#coil"
+        },
+        "down": {
+          "texture": "#coil"
+        }
+      }
+    },
+    {
+      "name": "beam_conduit",
+      "from": [
+        6,
+        6,
+        0
+      ],
+      "to": [
+        10,
+        10,
+        16
+      ],
+      "faces": {
+        "north": {
+          "texture": "#crystal"
+        },
+        "south": {
+          "texture": "#crystal"
+        },
+        "east": {
+          "texture": "#crystal"
+        },
+        "west": {
+          "texture": "#crystal"
+        },
+        "up": {
+          "texture": "#crystal"
+        },
+        "down": {
+          "texture": "#crystal"
+        }
+      }
+    },
+    {
+      "name": "coolant_pipe_top",
+      "from": [
+        6,
+        13,
+        0
+      ],
+      "to": [
+        10,
+        16,
+        16
+      ],
+      "faces": {
+        "north": {
+          "texture": "#coolant"
+        },
+        "south": {
+          "texture": "#coolant"
+        },
+        "east": {
+          "texture": "#coolant"
+        },
+        "west": {
+          "texture": "#coolant"
+        },
+        "up": {
+          "texture": "#coolant"
+        },
+        "down": {
+          "texture": "#coolant"
+        }
+      }
+    },
+    {
+      "name": "coolant_pipe_bottom",
+      "from": [
+        6,
+        0,
+        0
+      ],
+      "to": [
+        10,
+        3,
+        16
+      ],
+      "faces": {
+        "north": {
+          "texture": "#coolant"
+        },
+        "south": {
+          "texture": "#coolant"
+        },
+        "east": {
+          "texture": "#coolant"
+        },
+        "west": {
+          "texture": "#coolant"
+        },
+        "up": {
+          "texture": "#coolant"
+        },
+        "down": {
+          "texture": "#coolant"
+        }
+      }
+    }
+  ]
+}

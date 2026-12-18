@@ -1,0 +1,517 @@
+{
+  "meta": {
+    "format_version": "4.10",
+    "model_format": "java_block",
+    "box_uv": false
+  },
+  "name": "accelerator_coil",
+  "model_identifier": "neutron:accelerator_coil",
+  "resolution": {
+    "width": 16,
+    "height": 16
+  },
+  "elements": [
+    {
+      "name": "coil_ring_front",
+      "from": [
+        1,
+        1,
+        0
+      ],
+      "to": [
+        15,
+        15,
+        3
+      ],
+      "autouv": 0,
+      "color": 0,
+      "origin": [
+        8.0,
+        8.0,
+        1.5
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 0
+        },
+        "east": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 0
+        },
+        "south": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 0
+        },
+        "west": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 0
+        },
+        "up": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 0
+        },
+        "down": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 0
+        }
+      },
+      "type": "cube",
+      "uuid": "06dd8a73-35ad-5d7f-a4d4-488ecdd0cd1e"
+    },
+    {
+      "name": "coil_ring_back",
+      "from": [
+        1,
+        1,
+        13
+      ],
+      "to": [
+        15,
+        15,
+        16
+      ],
+      "autouv": 0,
+      "color": 1,
+      "origin": [
+        8.0,
+        8.0,
+        14.5
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 0
+        },
+        "east": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 0
+        },
+        "south": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 0
+        },
+        "west": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 0
+        },
+        "up": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 0
+        },
+        "down": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 0
+        }
+      },
+      "type": "cube",
+      "uuid": "4119ff62-2b78-50bd-9b80-15f98a1d4238"
+    },
+    {
+      "name": "accelerator_tube",
+      "from": [
+        3,
+        3,
+        0
+      ],
+      "to": [
+        13,
+        13,
+        16
+      ],
+      "autouv": 0,
+      "color": 2,
+      "origin": [
+        8.0,
+        8.0,
+        8.0
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 1
+        },
+        "east": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 1
+        },
+        "south": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 1
+        },
+        "west": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 1
+        },
+        "up": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 1
+        },
+        "down": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 1
+        }
+      },
+      "type": "cube",
+      "uuid": "a8ed0e5e-bf93-5c74-a5bc-9d50c651dfdf"
+    },
+    {
+      "name": "beam_conduit",
+      "from": [
+        6,
+        6,
+        0
+      ],
+      "to": [
+        10,
+        10,
+        16
+      ],
+      "autouv": 0,
+      "color": 3,
+      "origin": [
+        8.0,
+        8.0,
+        8.0
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 3
+        },
+        "east": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 3
+        },
+        "south": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 3
+        },
+        "west": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 3
+        },
+        "up": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 3
+        },
+        "down": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 3
+        }
+      },
+      "type": "cube",
+      "uuid": "0fd1e94c-ef25-5779-8a55-67f92a927535"
+    },
+    {
+      "name": "coolant_pipe_top",
+      "from": [
+        6,
+        13,
+        0
+      ],
+      "to": [
+        10,
+        16,
+        16
+      ],
+      "autouv": 0,
+      "color": 4,
+      "origin": [
+        8.0,
+        14.5,
+        8.0
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 2
+        },
+        "east": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 2
+        },
+        "south": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 2
+        },
+        "west": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 2
+        },
+        "up": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 2
+        },
+        "down": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 2
+        }
+      },
+      "type": "cube",
+      "uuid": "95bca10e-71d0-5fc3-9997-04e6d3d0e610"
+    },
+    {
+      "name": "coolant_pipe_bottom",
+      "from": [
+        6,
+        0,
+        0
+      ],
+      "to": [
+        10,
+        3,
+        16
+      ],
+      "autouv": 0,
+      "color": 5,
+      "origin": [
+        8.0,
+        1.5,
+        8.0
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 2
+        },
+        "east": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 2
+        },
+        "south": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 2
+        },
+        "west": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 2
+        },
+        "up": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 2
+        },
+        "down": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": 2
+        }
+      },
+      "type": "cube",
+      "uuid": "2ec403f8-dabe-57af-8150-c2901fd293c5"
+    }
+  ],
+  "outliner": [
+    "06dd8a73-35ad-5d7f-a4d4-488ecdd0cd1e",
+    "4119ff62-2b78-50bd-9b80-15f98a1d4238",
+    "a8ed0e5e-bf93-5c74-a5bc-9d50c651dfdf",
+    "0fd1e94c-ef25-5779-8a55-67f92a927535",
+    "95bca10e-71d0-5fc3-9997-04e6d3d0e610",
+    "2ec403f8-dabe-57af-8150-c2901fd293c5"
+  ],
+  "textures": [
+    {
+      "name": "brass_casing.png",
+      "id": "0",
+      "relative_path": "../../mod/src/main/resources/assets/neutron/textures/block/brass_casing.png",
+      "source": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAABAklEQVR4nKWTMY7CMBREX9BWHCAHQCmjlYtULnwMxAFcWZyAc6xS5TQuqFJYyKVPkBrRssXKlm1YQDCN9WXN/Pnz7eaw3Vz5AF8ARsu3yON0/BMAUPsT9ucb7wK96PAu3CX1okPtT+zEGYBVvNiJM+N0BEjkXnQ3At4FRr0uRwBQQ1t0iWLPsMqL2NG7kARrF3WdBOy84F3Azgu96LDzUowT69rZzQj5GUn5loyWRcCFg3jGLmpoUUNbEOrtJIHY0WhZBFrj3wzyAO28FI4eIQnk1tTQprmjszzU3EUK8RHy4GpHyYGZLhgt764rd2e0xEyXVDeH7eZqtHz55dVoPv3Ov8nQf1uLEk5nAAAAAElFTkSuQmCC"
+    },
+    {
+      "name": "accelerator_coil.png",
+      "id": "1",
+      "relative_path": "../../mod/src/main/resources/assets/neutron/textures/block/accelerator_coil.png",
+      "source": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAABLklEQVR4nJWTMUvEQBCFP0UsLSWdQSzCcqWFhYjE3koO66vExt7iCP6EK0J+w5La7sIhV6QQq2NJmesOf8I1WsRdZzfxwK1mwszb996+7D2PT7+uzo9JDhUAjWlJVIw9sm9MC0CiYpqt4e39kwM5WJmNW7R1qiK3KGc562oHkKi4Q/4Zfry7GGTkQLbGB7geTQFYPp14g6Ng8XK+BqD4uPcBFqsXAFb6V+cQg4VlQCBB6qzMpudHqiK/vz3yAeSNqYp6uiUT+woewF8e2GO9CD3YH5z+x3EMCj0BYJZ1emUOZF3YhaEchPqlD2Ea7XES8rJ2H+1QY1pX52XdS6vHQGevaGB5s9vEh/kazUCQCj2hMhtmGf03F/3Y9rv+hSHtYd/LgTQnL2vv1pCJTOI3CeWfI2/kiTQAAAAASUVORK5CYII="
+    },
+    {
+      "name": "coolant_jacket.png",
+      "id": "2",
+      "relative_path": "../../mod/src/main/resources/assets/neutron/textures/block/coolant_jacket.png",
+      "source": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAWUlEQVR4nGMss9H6z0ABYHHSkqBEPwOjgYnVfwYGBoaOsH8MGUYr3sAkEqzkURQuOPYQzp5xLkKkYhUTAwMDAwMTRdaPGjBqwKAxgHFHmhNluXHftRcUuQAAiWkS+Z6Frg0AAAAASUVORK5CYII="
+    },
+    {
+      "name": "neutron_crystal.png",
+      "id": "3",
+      "relative_path": "../../mod/src/main/resources/assets/neutron/textures/block/neutron_crystal.png",
+      "source": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAABE0lEQVR4nH1TIY7DMBCcRCGRCsPTd0Rl94PigICgyLB5RQMtowKDe8aVnfKOMzcv7IF2t2Or6UqW7NXO7szuutgdT3c8rZkMorPg99C1WPoZW1ZKIABEZ/UuYL8G9XGs3Ks8Y3QWp+8z/BoSPxdhK1gCAAUPXYuxBi436BuAJpZE1TswAAUDUClyX/pZGWkC1vb71SqYfYdr0J4Ig/ITeKxf53KDymBMsf/5uws1pj3WKQNmxA0uBZwHbRknHroWVXQWHiZx5sasDtdX9aWfHwx4tn4NKkUOg/MCSRO3pDDYryEpWDEDD5MsTN5YieUx6iayk8fKS5SDm8k8JOQWnX3bzLxf0dn0L3Bl/pk5WFg0k8E/PeyoBX+FpakAAAAASUVORK5CYII="
+    }
+  ]
+}
