@@ -296,6 +296,53 @@ mod tests {
         );
     }
 
+    #[test]
+    fn naval_multi_barrel_broadside_scales_across_calibers_and_quintuple_mounts() {
+        use crate::cannon::{AmmoKind, CaliberTier, CannonKind, FireMode, ModularCannon};
+
+        let mut twin_light = ModularCannon::new(1, CannonKind::NavalBigCannon, 5, 0)
+            .with_caliber(CaliberTier::Light100mm)
+            .with_barrels(2)
+            .with_fire_mode(FireMode::SynchronizedBroadside);
+        let mut quint_dreadnought = ModularCannon::new(1, CannonKind::NavalBigCannon, 12, 0)
+            .with_caliber(CaliberTier::Dreadnought460mm)
+            .with_barrels(5)
+            .with_fire_mode(FireMode::SynchronizedBroadside);
+
+        twin_light.charge = 1.0;
+        quint_dreadnought.charge = 1.0;
+        for _ in 0..2 {
+            assert!(twin_light.load_ammo(AmmoKind::StandardAp));
+        }
+        for _ in 0..5 {
+            assert!(quint_dreadnought.load_ammo(AmmoKind::HighExplosive));
+        }
+
+        let light_salvo = twin_light.fire().expect("twin light naval salvo should fire");
+        let dread_salvo = quint_dreadnought
+            .fire()
+            .expect("quintuple dreadnought broadside should fire");
+
+        assert_eq!(light_salvo.barrels_fired, 2);
+        assert_eq!(dread_salvo.barrels_fired, 5);
+        assert_eq!(quint_dreadnought.ammo_count(), 0);
+        assert!(dread_salvo.energy_mj > light_salvo.energy_mj * 25.0);
+        assert!(dread_salvo.recoil_impulse_ns > light_salvo.recoil_impulse_ns * 30.0);
+
+        // Staggered ripple mode fires one barrel at a time from a quad turret.
+        let mut quad_ripple = ModularCannon::new(1, CannonKind::NavalBigCannon, 8, 0)
+            .with_caliber(CaliberTier::Battleship380mm)
+            .with_barrels(4)
+            .with_fire_mode(FireMode::StaggeredRipple);
+        quad_ripple.charge = 1.0;
+        for _ in 0..4 {
+            assert!(quad_ripple.load_ammo(AmmoKind::StandardAp));
+        }
+        let first = quad_ripple.fire().expect("first staggered barrel fires");
+        assert_eq!(first.barrels_fired, 1);
+        assert_eq!(quad_ripple.ammo_count(), 3);
+    }
+
     /// Headless battle soak test (`just sim-soak`): 500 swarm missiles, shields, viscous fluid vessels,
     /// deterministic replay hash check, zero NaNs, and tight tick budget (D-008).
     #[test]

@@ -1,6 +1,7 @@
-//! Modular Big Cannons & Customizable Kinetic Weapons: length-scaled Railguns, Multi-Barrel
-//! Rotary Autocannons, Particle Accelerators, and Energy Beam Cannons with rail-fed autoloader
-//! queues, active liquid cooling, and Sable recoil impulse calculation (D-010, D-012).
+//! Modular Big Cannons & Customizable Kinetic Weapons: Naval Multi-Barrel Turrets (Twin, Triple,
+//! Quad, Quintuple, Sextuple+ across calibers & lengths), Railguns, Multi-Barrel Rotary
+//! Autocannons, Particle Accelerators, and Energy Beam Cannons with rail-fed autoloader queues,
+//! active liquid cooling, and Sable recoil impulse calculation (D-010, D-012, D-013).
 
 use std::collections::VecDeque;
 
@@ -15,6 +16,7 @@ pub enum CannonKind {
     ParticleAccelerator = 1,
     EnergyBeamCannon = 2,
     RotaryAutocannon = 3,
+    NavalBigCannon = 4,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -24,6 +26,53 @@ pub enum CannonState {
     Charging = 1,
     Firing = 2,
     QuenchedCooldown = 3,
+}
+
+/// Naval and modular gun caliber tiers scaling shell energy, recoil, and thermal mass (D-013).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum CaliberTier {
+    Light100mm = 0,
+    Cruiser203mm = 1,
+    Battleship380mm = 2,
+    Dreadnought460mm = 3,
+}
+
+impl CaliberTier {
+    pub const fn caliber_mm(self) -> u32 {
+        match self {
+            CaliberTier::Light100mm => 100,
+            CaliberTier::Cruiser203mm => 203,
+            CaliberTier::Battleship380mm => 380,
+            CaliberTier::Dreadnought460mm => 460,
+        }
+    }
+
+    pub const fn energy_scale(self) -> f32 {
+        match self {
+            CaliberTier::Light100mm => 0.55,
+            CaliberTier::Cruiser203mm => 1.0,
+            CaliberTier::Battleship380mm => 2.15,
+            CaliberTier::Dreadnought460mm => 3.4,
+        }
+    }
+
+    pub const fn recoil_scale(self) -> f32 {
+        match self {
+            CaliberTier::Light100mm => 0.45,
+            CaliberTier::Cruiser203mm => 1.0,
+            CaliberTier::Battleship380mm => 2.4,
+            CaliberTier::Dreadnought460mm => 3.85,
+        }
+    }
+}
+
+/// Multi-barrel naval salvo behavior: synchronized full broadside vs staggered ripple fire (D-013).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum FireMode {
+    StaggeredRipple = 0,
+    SynchronizedBroadside = 1,
 }
 
 /// Custom ammunition payloads fabricated in shipboard Create munitions workshops and fed via
@@ -69,13 +118,15 @@ impl AmmoKind {
 
 #[derive(Debug, Clone, Copy)]
 pub struct CannonShotOutput {
-    /// Effective shot kinetic / particle / beam energy in MJ.
+    /// Effective shot kinetic / particle / beam energy in MJ (total across all barrels fired in this salvo).
     pub energy_mj: f32,
     /// Muzzle velocity in blocks/sec (for beams, represents effective range / coherence factor).
     pub muzzle_velocity: f32,
-    /// Recoil impulse magnitude (N·s) to apply opposite the barrel axis on the host Sable rigid body.
+    /// Total recoil impulse magnitude (N·s) to apply opposite the barrel axis on the host Sable rigid body.
     pub recoil_impulse_ns: f32,
-    /// Consumed ammunition payload for kinetic/railgun weapons (`None` for pure energy/particle lances).
+    /// Number of barrels discharged in this firing event (`1` for single/staggered, `2..=8` for naval broadsides).
+    pub barrels_fired: u32,
+    /// Consumed ammunition payload for the lead barrel (`None` for pure energy/particle lances).
     pub ammo: Option<AmmoKind>,
 }
 
@@ -83,14 +134,16 @@ pub struct CannonShotOutput {
 pub struct ModularCannon {
     pub sub_level_id: u64,
     pub kind: CannonKind,
+    pub caliber: CaliberTier,
+    pub fire_mode: FireMode,
     pub state: CannonState,
-    /// Number of modular accelerator coils, rail segments, or beam amplifier barrels.
+    /// Number of modular barrel segments, accelerator coils, rail segments, or beam amplifier chambers.
     pub barrel_length: u32,
-    /// Number of parallel/rotary barrels (`1..=8`; spreads firing heat across rotary clusters).
+    /// Number of parallel/rotary barrels (`1..=8`: single, twin, triple, quad, quintuple, sextuple+).
     pub barrel_count: u32,
     /// Number of focusing lenses / magnetic collars (tightens spread / beam coherence).
     pub lens_count: u32,
-    /// Stored capacitor / cyclotron ring charge in `[0.0, 1.0]`.
+    /// Stored capacitor / breech readiness / rotary spin-up in `[0.0, 1.0]`.
     pub charge: f32,
     /// Barrel core temperature in Kelvin.
     pub barrel_temp_k: f32,
@@ -105,15 +158,31 @@ pub struct ModularCannon {
 
 impl ModularCannon {
     pub fn new(sub_level_id: u64, kind: CannonKind, barrel_length: u32, lens_count: u32) -> Self {
-        let default_barrels = if kind == CannonKind::RotaryAutocannon { 6 } else { 1 };
+        let default_barrels = match kind {
+            CannonKind::RotaryAutocannon => 6,
+            CannonKind::NavalBigCannon => 3, // Classic triple naval turret default
+            _ => 1,
+        };
         let default_cap = match kind {
             CannonKind::RotaryAutocannon => 64,
+            CannonKind::NavalBigCannon => 24,
             CannonKind::KineticRailgun => 8,
             CannonKind::ParticleAccelerator | CannonKind::EnergyBeamCannon => 0,
+        };
+        let default_caliber = match kind {
+            CannonKind::RotaryAutocannon => CaliberTier::Light100mm,
+            CannonKind::NavalBigCannon => CaliberTier::Battleship380mm,
+            _ => CaliberTier::Cruiser203mm,
+        };
+        let default_fire_mode = match kind {
+            CannonKind::NavalBigCannon => FireMode::SynchronizedBroadside,
+            _ => FireMode::StaggeredRipple,
         };
         Self {
             sub_level_id,
             kind,
+            caliber: default_caliber,
+            fire_mode: default_fire_mode,
             state: CannonState::Idle,
             barrel_length: barrel_length.max(1),
             barrel_count: default_barrels,
@@ -125,6 +194,7 @@ impl ModularCannon {
                 CannonKind::EnergyBeamCannon => 950.0,
                 CannonKind::KineticRailgun => 1250.0,
                 CannonKind::RotaryAutocannon => 1050.0,
+                CannonKind::NavalBigCannon => 1350.0,
             },
             honey_recoil_dampers: false,
             autoloader_capacity: default_cap,
@@ -132,15 +202,26 @@ impl ModularCannon {
         }
     }
 
+    /// Configure barrel count (`1..=8`: Single, Twin, Triple, Quad, Quintuple, Sextuple, Septuple, Octuple).
     pub fn with_barrels(mut self, count: u32) -> Self {
         self.barrel_count = count.clamp(1, 8);
+        self
+    }
+
+    pub fn with_caliber(mut self, caliber: CaliberTier) -> Self {
+        self.caliber = caliber;
+        self
+    }
+
+    pub fn with_fire_mode(mut self, mode: FireMode) -> Self {
+        self.fire_mode = mode;
         self
     }
 
     pub fn requires_ammo(&self) -> bool {
         matches!(
             self.kind,
-            CannonKind::KineticRailgun | CannonKind::RotaryAutocannon
+            CannonKind::KineticRailgun | CannonKind::RotaryAutocannon | CannonKind::NavalBigCannon
         )
     }
 
@@ -157,7 +238,7 @@ impl ModularCannon {
         self.autoloader_queue.len()
     }
 
-    /// Charge capacitors / rotary spin-up and exchange convective heat with attached coolant jacket.
+    /// Charge capacitors / breech cycle / rotary spin-up and exchange heat with attached coolant jacket.
     pub fn step_charge_and_cooling(
         &mut self,
         dt: f32,
@@ -169,6 +250,9 @@ impl ModularCannon {
         } else if flux_input_mw > 0.0 {
             let energy_cap = match self.kind {
                 CannonKind::RotaryAutocannon => 2.5 + (self.barrel_count as f32) * 0.4,
+                CannonKind::NavalBigCannon => {
+                    (6.0 + (self.barrel_length as f32) * 1.6) * self.caliber.energy_scale().sqrt()
+                }
                 _ => 10.0 + (self.barrel_length as f32) * 3.5,
             };
             self.charge = (self.charge + (flux_input_mw * dt) / energy_cap).clamp(0.0, 1.0);
@@ -177,11 +261,9 @@ impl ModularCannon {
             } else {
                 CannonState::Idle
             };
-            // Charging accelerator coils generates ohmic waste heat proportional to input power.
-            let charge_heat_factor = if self.kind == CannonKind::RotaryAutocannon {
-                0.08
-            } else {
-                0.45
+            let charge_heat_factor = match self.kind {
+                CannonKind::RotaryAutocannon | CannonKind::NavalBigCannon => 0.08,
+                _ => 0.45,
             };
             self.barrel_temp_k += flux_input_mw * charge_heat_factor * dt;
         }
@@ -204,8 +286,9 @@ impl ModularCannon {
             vessel.step(dt, fluid_transfer_kw, Vec3::ZERO);
         }
 
-        let barrel_thermal_mass =
-            8.0 + (self.barrel_length as f32) * 2.2 * (self.barrel_count as f32).powf(0.65);
+        let barrel_thermal_mass = (8.0 + (self.barrel_length as f32) * 2.2)
+            * (self.barrel_count as f32).powf(0.65)
+            * self.caliber.energy_scale().sqrt();
         self.barrel_temp_k = (self.barrel_temp_k - (heat_removed_kw * dt) / barrel_thermal_mass)
             .clamp(ambient_k, 3500.0);
 
@@ -218,35 +301,72 @@ impl ModularCannon {
         }
     }
 
-    /// Discharge the modular weapon. Returns `None` if quenched, under-charged, or out of ammo.
+    /// Discharge the modular weapon (single shot, staggered ripple, or synchronized multi-barrel broadside).
     pub fn fire(&mut self) -> Option<CannonShotOutput> {
         if self.state == CannonState::QuenchedCooldown || self.charge < 0.25 {
             return None;
         }
 
-        let ammo = if self.requires_ammo() {
-            Some(self.autoloader_queue.pop_front()?)
-        } else {
-            None
+        let requested_barrels = match (self.kind, self.fire_mode) {
+            (CannonKind::NavalBigCannon, FireMode::SynchronizedBroadside)
+            | (CannonKind::KineticRailgun, FireMode::SynchronizedBroadside) => self.barrel_count,
+            _ => 1,
         };
+
+        let mut barrels_fired = 0u32;
+        let mut lead_ammo: Option<AmmoKind> = None;
+        let mut ammo_energy_sum = 0.0f32;
+        let mut ammo_recoil_sum = 0.0f32;
+
+        if self.requires_ammo() {
+            for _ in 0..requested_barrels {
+                if let Some(shell) = self.autoloader_queue.pop_front() {
+                    if lead_ammo.is_none() {
+                        lead_ammo = Some(shell);
+                    }
+                    ammo_energy_sum += shell.energy_multiplier();
+                    ammo_recoil_sum += shell.recoil_multiplier();
+                    barrels_fired += 1;
+                } else {
+                    break;
+                }
+            }
+            if barrels_fired == 0 {
+                return None;
+            }
+        } else {
+            barrels_fired = 1;
+            ammo_energy_sum = 1.0;
+            ammo_recoil_sum = 1.0;
+        }
 
         let len = self.barrel_length as f32;
         let lens_bonus = 1.0 + (self.lens_count as f32) * 0.12;
         let length_scale = len.powf(0.82);
-        let ammo_energy = ammo.map_or(1.0, AmmoKind::energy_multiplier);
-        let ammo_recoil = ammo.map_or(1.0, AmmoKind::recoil_multiplier);
+        let cal_e = self.caliber.energy_scale();
+        let cal_r = self.caliber.recoil_scale();
 
         let (energy_mj, muzzle_velocity, base_recoil, charge_consumed) = match self.kind {
             CannonKind::KineticRailgun => (
-                12.0 * length_scale * self.charge * ammo_energy,
+                12.0 * length_scale * cal_e * self.charge * ammo_energy_sum,
                 85.0 + 28.0 * length_scale * self.charge,
-                420.0 * length_scale * self.charge * ammo_recoil,
+                420.0 * length_scale * cal_r * self.charge * ammo_recoil_sum,
                 self.charge,
             ),
+            CannonKind::NavalBigCannon => (
+                10.5 * length_scale * cal_e * self.charge * ammo_energy_sum,
+                68.0 + 22.0 * length_scale * self.charge,
+                390.0 * length_scale * cal_r * self.charge * ammo_recoil_sum,
+                if self.fire_mode == FireMode::SynchronizedBroadside {
+                    self.charge
+                } else {
+                    (self.charge / (self.barrel_count as f32)).min(self.charge)
+                },
+            ),
             CannonKind::RotaryAutocannon => (
-                2.4 * length_scale * ammo_energy,
+                2.4 * length_scale * ammo_energy_sum,
                 60.0 + 14.0 * length_scale,
-                68.0 * length_scale * ammo_recoil,
+                68.0 * length_scale * ammo_recoil_sum,
                 0.0, // Rotary autocannons stay spun up while Create RPM/SU drives them.
             ),
             CannonKind::ParticleAccelerator => (
@@ -269,7 +389,7 @@ impl ModularCannon {
             base_recoil
         };
 
-        // Multi-barrel rotary assemblies distribute shot heat across barrels.
+        // Multi-barrel assemblies distribute shot heat across barrels.
         let heat_spread = (self.barrel_count as f32).powf(0.65);
         self.barrel_temp_k += (energy_mj * 9.5) / heat_spread;
         self.charge = (self.charge - charge_consumed).max(0.0);
@@ -283,7 +403,8 @@ impl ModularCannon {
             energy_mj,
             muzzle_velocity,
             recoil_impulse_ns,
-            ammo,
+            barrels_fired,
+            ammo: lead_ammo,
         })
     }
 }
