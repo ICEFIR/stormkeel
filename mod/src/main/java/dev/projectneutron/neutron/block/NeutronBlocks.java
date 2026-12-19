@@ -1,0 +1,73 @@
+package dev.projectneutron.neutron.block;
+
+import dev.projectneutron.neutron.NeutronMod;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.SoundType;
+import net.minecraft.world.level.block.state.BlockBehaviour;
+import net.minecraft.world.level.material.MapColor;
+import net.neoforged.bus.api.IEventBus;
+import net.neoforged.neoforge.registries.DeferredBlock;
+import net.neoforged.neoforge.registries.DeferredRegister;
+
+/**
+ * Playable NeoForge 1.21.1 block registry matching `assets/neutron/blockstates/*.json` 1:1.
+ */
+public final class NeutronBlocks {
+    public static final DeferredRegister.Blocks BLOCKS =
+        DeferredRegister.createBlocks(NeutronMod.MOD_ID);
+
+    public static final DeferredBlock<ShieldProjectorBlock> SHIELD_PROJECTOR = BLOCKS.register(
+        "shield_projector",
+        () -> new ShieldProjectorBlock(metalProps(MapColor.COLOR_CYAN, 6.0f, 12.0f).lightLevel(s -> 9))
+    );
+
+    public static final DeferredBlock<Block> KINETIC_FLUX_GENERATOR = BLOCKS.register(
+        "kinetic_flux_generator",
+        () -> new Block(metalProps(MapColor.GOLD, 5.0f, 10.0f))
+    );
+
+    public static final DeferredBlock<ViscousTurbineBlock> VISCOUS_TURBINE = BLOCKS.register(
+        "viscous_turbine",
+        () -> new ViscousTurbineBlock(metalProps(MapColor.COLOR_ORANGE, 5.0f, 10.0f))
+    );
+
+    public static final DeferredBlock<EmpTurretBaseBlock> EMP_TURRET_BASE = BLOCKS.register(
+        "emp_turret_base",
+        () -> new EmpTurretBaseBlock(metalProps(MapColor.METAL, 6.0f, 14.0f))
+    );
+
+    public static final DeferredBlock<AcceleratorBreechBlock> ACCELERATOR_BREECH = BLOCKS.register(
+        "accelerator_breech",
+        () -> new AcceleratorBreechBlock(metalProps(MapColor.DEEPSLATE, 8.0f, 18.0f))
+    );
+
+    public static final DeferredBlock<Block> ACCELERATOR_COIL = BLOCKS.register(
+        "accelerator_coil",
+        () -> new Block(metalProps(MapColor.COLOR_ORANGE, 7.0f, 16.0f).lightLevel(s -> 5))
+    );
+
+    public static final DeferredBlock<Block> NEUTRON_CRYSTAL_BLOCK = BLOCKS.register(
+        "neutron_crystal_block",
+        () -> new Block(BlockBehaviour.Properties.of()
+            .mapColor(MapColor.COLOR_LIGHT_BLUE)
+            .strength(4.5f, 8.0f)
+            .requiresCorrectToolForDrops()
+            .sound(SoundType.AMETHYST)
+            .lightLevel(s -> 12))
+    );
+
+    private NeutronBlocks() {}
+
+    public static void register(IEventBus modEventBus) {
+        BLOCKS.register(modEventBus);
+    }
+
+    private static BlockBehaviour.Properties metalProps(MapColor color, float destroyTime, float explosionResistance) {
+        return BlockBehaviour.Properties.of()
+            .mapColor(color)
+            .strength(destroyTime, explosionResistance)
+            .requiresCorrectToolForDrops()
+            .noOcclusion()
+            .sound(SoundType.METAL);
+    }
+}

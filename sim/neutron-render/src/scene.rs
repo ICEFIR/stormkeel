@@ -241,6 +241,7 @@ pub fn simulate_and_pack_battle(ticks: u64) -> PackedScene {
     for t in 1..=ticks {
         let out = world.step_with_header(StepInputHeader {
             abi_version: ABI_VERSION,
+            _pad0: 0,
             tick: t,
             dt_seconds: 0.05,
             command_count: 0,

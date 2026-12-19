@@ -4,23 +4,65 @@
 //! implement `SimBackend` without altering server authority.
 
 pub mod abi;
+pub mod arena;
+pub mod armor;
+pub mod audio;
+pub mod balance;
 pub mod cannon;
+pub mod carrier;
 pub mod economy;
+pub mod fire_control;
 pub mod fleet;
 pub mod fluid;
 pub mod handles;
+pub mod lag_comp;
 pub mod missile;
+pub mod politics;
 pub mod shield;
+pub mod ship_graph;
+pub mod torpedo;
 pub mod voxel;
+pub mod world_graph;
 
 use std::time::Instant;
 
 use glam::Vec3;
 
-use crate::abi::{StepInputHeader, StepOutputHeader, ABI_VERSION, STATUS_OK};
+use crate::abi::{
+    RawCommand, RawEvent, StepInputHeader, StepOutputHeader, ABI_VERSION, CMD_DRYDOCK_REPAIR_STEP,
+    CMD_EMIT_AUDIO_CUE, CMD_EVAL_AA_ENGAGEMENT, CMD_EVAL_ARMOR_IMPACT, CMD_EVAL_SALVAGE,
+    CMD_EVAL_SHELL_FUSE, CMD_EVAL_TORPEDO_INTERCEPT, CMD_EVAL_TYPED_SHIELD_HIT,
+    CMD_LAG_COMP_RAYCAST, CMD_LAUNCH_STRIKE_WING, CMD_MARKET_TRADE, CMD_PLAYER_BUBBLE_POS,
+    CMD_RECORD_SHIP_POSE, CMD_REGISTER_CANONICAL_SHIP, CMD_SHIP_LOCALIZED_HIT,
+    CMD_SHIP_TOGGLE_VALVE, CMD_SOLVE_FIRE_CONTROL, CMD_STEP_MACRO_HOURS, EVT_AA_ENGAGEMENT_RESULT,
+    EVT_ARMOR_IMPACT_RESULT, EVT_DEHYDRATE_FLEET_ACTOR, EVT_DRYDOCK_PROGRESS,
+    EVT_FIRE_CONTROL_SOLUTION, EVT_HYDRATE_FLEET_ACTOR, EVT_LAG_COMP_HIT_RESULT,
+    EVT_MARKET_TRADE_RESULT, EVT_SALVAGE_RESULT, EVT_SHELL_FUSE_RESULT, EVT_SHIELD_HIT_RESULT,
+    EVT_SHIP_DAMAGE_REPORT, EVT_STRIKE_WING_STATUS, EVT_TORPEDO_STATUS, EVT_VFX_EMIT,
+    FLAG_COMMANDS_ONLY, MAX_SHIPS, MAX_TRADE_QTY, STATUS_OK,
+};
+use crate::armor::{
+    evaluate_armor_impact, ArmorImpactInput, ArmorOutcomeKind, ArmorPlateState, DamageKind,
+    PlateThickness,
+};
+use crate::audio::{
+    shield_strain_pitch, unpack_audio_params, AudioCoalescer, AudioCue, AudioPriority, SoundId,
+};
+use crate::balance::BalanceConfig;
+use crate::carrier::{
+    evaluate_aa_engagement, AaEngagementInput, AaWeaponKind, SquadronPhase, SquadronUpdate,
+    StrikeCraftKind, StrikeSquadronBank,
+};
+use crate::economy::{evaluate_salvage_credits, Commodity};
+use crate::fire_control::{evaluate_shell_fuse, solve_ballistic_intercept};
 use crate::fluid::FluidVessel;
+use crate::lag_comp::PoseHistoryRing;
 use crate::missile::MissileBank;
+use crate::politics::EmpireId;
 use crate::shield::ShieldVolume;
+use crate::ship_graph::{ShipSubsystemGraph, VfxEmission, VfxKind};
+use crate::torpedo::{evaluate_torpedo_intercept, TorpedoStatus};
+use crate::world_graph::{BubbleEvent, BubbleEventKind, MacroWorldSim};
 
 pub trait SimBackend {
     fn name(&self) -> &'static str;
@@ -30,22 +72,71 @@ pub trait SimBackend {
 #[derive(Default, Debug)]
 pub struct CpuSimdBackend;
 
-#[derive(Default, Debug)]
+#[derive(Debug)]
 pub struct WorldSim {
     pub tick: u64,
     pub missiles: MissileBank,
     pub shields: Vec<ShieldVolume>,
     pub fluid_vessels: Vec<FluidVessel>,
+    pub ships: Vec<ShipSubsystemGraph>,
+    pub squadrons: StrikeSquadronBank,
+    pub pose_history: PoseHistoryRing,
+    pub macro_world: MacroWorldSim,
+    pub balance: BalanceConfig,
+    /// Pre-allocated scratch buffers reused across ticks for zero per-tick JNI heap churn.
+    bubble_positions_scratch: Vec<Vec3>,
+    bubble_events_scratch: Vec<BubbleEvent>,
+    vfx_scratch: Vec<VfxEmission>,
+    squadron_updates_scratch: Vec<SquadronUpdate>,
+    audio_coalescer: AudioCoalescer,
+    events_scratch: Vec<RawEvent>,
+}
+
+impl Default for WorldSim {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl WorldSim {
     pub fn new() -> Self {
+        Self::with_seed(2026_1218)
+    }
+
+    pub fn with_seed(seed: u64) -> Self {
+        let cfg = BalanceConfig::embedded_default()
+            .expect("compile-time embedded balance configs must be valid");
         Self {
             tick: 0,
             missiles: MissileBank::with_capacity(256),
             shields: Vec::new(),
             fluid_vessels: Vec::new(),
+            ships: Vec::with_capacity(16),
+            squadrons: StrikeSquadronBank::new(),
+            pose_history: PoseHistoryRing::new(),
+            macro_world: MacroWorldSim::canonical(&cfg, seed),
+            balance: cfg,
+            bubble_positions_scratch: Vec::with_capacity(64),
+            bubble_events_scratch: Vec::with_capacity(64),
+            vfx_scratch: Vec::with_capacity(128),
+            squadron_updates_scratch: Vec::with_capacity(32),
+            audio_coalescer: AudioCoalescer::new(),
+            events_scratch: Vec::with_capacity(128),
         }
+    }
+
+    /// Replace macro world state atomically on `SavedData` import and clear transient ship/scratch state.
+    pub fn replace_macro_world(&mut self, restored: MacroWorldSim) {
+        self.macro_world = restored;
+        self.ships.clear();
+        self.squadrons = StrikeSquadronBank::new();
+        self.pose_history.clear();
+        self.bubble_positions_scratch.clear();
+        self.bubble_events_scratch.clear();
+        self.vfx_scratch.clear();
+        self.squadron_updates_scratch.clear();
+        self.audio_coalescer.clear();
+        self.events_scratch.clear();
     }
 
     /// Deterministic FNV-1a state hash for soak & cross-run reproducibility verification (D-008).
@@ -56,6 +147,7 @@ impl WorldSim {
             *h = h.wrapping_mul(0x100000001b3);
         };
         mix(&mut h, self.tick);
+        mix(&mut h, self.macro_world.state_hash());
         mix(&mut h, self.missiles.active_count() as u64);
         for (i, &active) in self.missiles.active.iter().enumerate() {
             if active {
@@ -73,13 +165,1121 @@ impl WorldSim {
             mix(&mut h, f.temperature_k.to_bits() as u64);
             mix(&mut h, f.pressure_kpa.to_bits() as u64);
         }
+        for ship in &self.ships {
+            mix(&mut h, ship.state_hash());
+        }
+        mix(&mut h, self.squadrons.active_count as u64);
+        for (i, &active) in self.squadrons.active.iter().enumerate() {
+            if active {
+                let p = self.squadrons.pos[i];
+                mix(&mut h, p.x.to_bits() as u64);
+                mix(&mut h, p.y.to_bits() as u64);
+                mix(&mut h, p.z.to_bits() as u64);
+                mix(&mut h, self.squadrons.craft_alive[i] as u64);
+            }
+        }
         h
     }
 
     pub fn step_with_header(&mut self, input: StepInputHeader) -> StepOutputHeader {
         let mut backend = CpuSimdBackend;
         self.tick = input.tick;
-        backend.step_world(self, input.dt_seconds.clamp(0.001, 0.1))
+        let dt = if input.dt_seconds.is_finite() {
+            input.dt_seconds.clamp(0.001, 0.1)
+        } else {
+            0.05
+        };
+        backend.step_world(self, dt)
+    }
+
+    /// Step physics + batched macro/economy/bubble commands in one zero-copy tick.
+    /// Emitted `RawEvent` records are written into `self.events_scratch` and exposed via `last_events()`.
+    pub fn step_with_commands(
+        &mut self,
+        input: StepInputHeader,
+        commands: &[RawCommand],
+    ) -> StepOutputHeader {
+        self.events_scratch.clear();
+        self.bubble_positions_scratch.clear();
+        self.audio_coalescer.clear();
+
+        let mut nan_sanitized_cmds = 0u32;
+        let mut bubble_hydrate_r = 256.0_f32;
+        let mut bubble_dehydrate_r = 384.0_f32;
+
+        for cmd in commands {
+            match cmd.opcode {
+                CMD_STEP_MACRO_HOURS => {
+                    let hours = cmd.p0.min(24);
+                    for _ in 0..hours {
+                        self.macro_world.step_macro_hour();
+                    }
+                }
+                CMD_PLAYER_BUBBLE_POS => {
+                    let x = f32::from_bits(cmd.p0);
+                    let y = f32::from_bits(cmd.p1);
+                    let z = f32::from_bits(cmd.p2);
+                    let hr = f32::from_bits(cmd.p3);
+                    let dr = f32::from_bits(cmd.p4);
+                    if x.is_finite() && y.is_finite() && z.is_finite() {
+                        self.bubble_positions_scratch.push(Vec3::new(x, y, z));
+                        if hr.is_finite() {
+                            if hr >= 32.0 {
+                                bubble_hydrate_r = hr;
+                            }
+                        } else {
+                            nan_sanitized_cmds = nan_sanitized_cmds.saturating_add(1);
+                        }
+                        if dr.is_finite() {
+                            if dr > bubble_hydrate_r {
+                                bubble_dehydrate_r = dr;
+                            }
+                        } else {
+                            nan_sanitized_cmds = nan_sanitized_cmds.saturating_add(1);
+                        }
+                    } else {
+                        nan_sanitized_cmds = nan_sanitized_cmds.saturating_add(1);
+                    }
+                }
+                CMD_MARKET_TRADE => {
+                    let city_idx = cmd.p0 as usize;
+                    let comm_idx = cmd.p1 as usize;
+                    let qty = cmd.p2;
+                    let standing = cmd.p3 as i32;
+                    let is_sell = cmd.p4 != 0;
+
+                    if city_idx < self.macro_world.cities.len()
+                        && comm_idx < Commodity::COUNT
+                        && qty > 0
+                        && qty <= MAX_TRADE_QTY
+                    {
+                        let comm = Commodity::ALL[comm_idx];
+                        let market = &mut self.macro_world.cities[city_idx].market;
+                        let (accepted, total_credits) = if is_sell {
+                            (1u32, market.sell_to_station(comm, qty, standing))
+                        } else {
+                            match market.buy_from_station(comm, qty, standing) {
+                                Some(cost) => (1u32, cost),
+                                None => (0u32, 0u64),
+                            }
+                        };
+                        let remaining = market.stock[comm_idx];
+                        self.events_scratch.push(RawEvent {
+                            opcode: EVT_MARKET_TRADE_RESULT,
+                            tag_or_bloc: cmd.tag,
+                            primary_u64: total_credits,
+                            a: accepted,
+                            b: remaining,
+                            c: u32::from(is_sell),
+                            d: 0,
+                        });
+                    } else {
+                        self.events_scratch.push(RawEvent {
+                            opcode: EVT_MARKET_TRADE_RESULT,
+                            tag_or_bloc: cmd.tag,
+                            primary_u64: 0,
+                            a: 0,
+                            b: 0,
+                            c: u32::from(is_sell),
+                            d: 0,
+                        });
+                    }
+                }
+                CMD_EVAL_SALVAGE => {
+                    let base_val = (cmd.p0 as u64) | ((cmd.p1 as u64) << 32);
+                    let hull_frac = f32::from_bits(cmd.p2);
+                    let emp_disabled = cmd.p3 != 0;
+                    if !hull_frac.is_finite() {
+                        nan_sanitized_cmds = nan_sanitized_cmds.saturating_add(1);
+                    }
+                    let payout = evaluate_salvage_credits(base_val, hull_frac, emp_disabled);
+                    self.events_scratch.push(RawEvent {
+                        opcode: EVT_SALVAGE_RESULT,
+                        tag_or_bloc: cmd.tag,
+                        primary_u64: payout,
+                        a: u32::from(emp_disabled),
+                        b: 0,
+                        c: 0,
+                        d: 0,
+                    });
+                }
+                CMD_REGISTER_CANONICAL_SHIP => {
+                    if self.ships.len() < MAX_SHIPS {
+                        let sub_level_id = (cmd.p0 as u64) | ((cmd.p1 as u64) << 32);
+                        let style = match cmd.p2 {
+                            0 => EmpireId::Solaric,
+                            1 => EmpireId::Koldrun,
+                            2 => EmpireId::Ilora,
+                            _ => EmpireId::Independent,
+                        };
+                        self.ships
+                            .push(ShipSubsystemGraph::canonical_cruiser(sub_level_id, style));
+                    }
+                }
+                CMD_SHIP_LOCALIZED_HIT => {
+                    let ship_idx = cmd.p0 as usize;
+                    let x = f32::from_bits(cmd.p1);
+                    let y = f32::from_bits(cmd.p2);
+                    let z = f32::from_bits(cmd.p3);
+                    let radius = f32::from_bits(cmd.p4);
+                    let damage = f32::from_bits(cmd.p5);
+                    if !(x.is_finite()
+                        && y.is_finite()
+                        && z.is_finite()
+                        && radius.is_finite()
+                        && damage.is_finite())
+                    {
+                        nan_sanitized_cmds = nan_sanitized_cmds.saturating_add(1);
+                    } else if radius > 0.0 && damage >= 0.0 {
+                        if let Some(ship) = self.ships.get_mut(ship_idx) {
+                            self.vfx_scratch.clear();
+                            let rep = ship.apply_localized_hit(
+                                Vec3::new(x, y, z),
+                                radius,
+                                damage,
+                                0.0,
+                                &mut self.vfx_scratch,
+                            );
+                            let sub_id = ship.sub_level_id;
+                            self.events_scratch.push(RawEvent {
+                                opcode: EVT_SHIP_DAMAGE_REPORT,
+                                tag_or_bloc: cmd.tag,
+                                primary_u64: sub_id,
+                                a: ((rep.nodes_destroyed.min(0xFFFF)) << 16)
+                                    | rep.edges_severed.min(0xFFFF),
+                                b: ((rep.turrets_disconnected.min(0xFFFF)) << 16)
+                                    | rep.shields_offline.min(0xFFFF),
+                                c: ((rep.active_leaks.min(0xFFFF)) << 16)
+                                    | rep.ammo_rails_broken.min(0xFFFF),
+                                d: u32::from(rep.became_derelict),
+                            });
+                            for v in &self.vfx_scratch {
+                                self.events_scratch.push(RawEvent {
+                                    opcode: EVT_VFX_EMIT,
+                                    tag_or_bloc: ((v.empire_style as u32) << 8) | (v.kind as u32),
+                                    primary_u64: sub_id,
+                                    a: v.local_pos[0].to_bits(),
+                                    b: v.local_pos[1].to_bits(),
+                                    c: v.local_pos[2].to_bits(),
+                                    d: v.intensity.to_bits(),
+                                });
+                                let audio_mapping = match v.kind {
+                                    VfxKind::SteamVent => {
+                                        Some((SoundId::SteamLeakLoop, AudioPriority::P2ShipLoop))
+                                    }
+                                    VfxKind::HoneyLeak => {
+                                        Some((SoundId::HoneyLeakLoop, AudioPriority::P2ShipLoop))
+                                    }
+                                    VfxKind::BarrelThermalGlow => Some((
+                                        SoundId::BarrelOverheatTick,
+                                        AudioPriority::P2ShipLoop,
+                                    )),
+                                    VfxKind::EmpSpark => {
+                                        Some((SoundId::EmpArcCrackle, AudioPriority::P1Combat))
+                                    }
+                                    _ => None,
+                                };
+                                if let Some((sound_id, priority)) = audio_mapping {
+                                    if self.audio_coalescer.push(AudioCue {
+                                        sound_id,
+                                        priority,
+                                        empire_style: v.empire_style,
+                                        sub_level_id: sub_id,
+                                        local_pos: v.local_pos,
+                                        gain: v.intensity.clamp(0.4, 1.0),
+                                        pitch: 1.0,
+                                        muffle: 0.0,
+                                        delay_ticks: 0,
+                                    }) {
+                                        nan_sanitized_cmds = nan_sanitized_cmds.saturating_add(1);
+                                    }
+                                }
+                            }
+                            if rep.became_derelict
+                                && self.audio_coalescer.push(AudioCue {
+                                    sound_id: SoundId::HullDerelictGroan,
+                                    priority: AudioPriority::P0Critical,
+                                    empire_style: ship.empire_style,
+                                    sub_level_id: sub_id,
+                                    local_pos: [0.0, 0.0, 0.0],
+                                    gain: 1.25,
+                                    pitch: 0.92,
+                                    muffle: 0.0,
+                                    delay_ticks: 0,
+                                })
+                            {
+                                nan_sanitized_cmds = nan_sanitized_cmds.saturating_add(1);
+                            }
+                        }
+                    }
+                }
+                CMD_SHIP_TOGGLE_VALVE => {
+                    let ship_idx = cmd.p0 as usize;
+                    let node_idx = cmd.p1 as usize;
+                    let closed = cmd.p2 != 0;
+                    if let Some(ship) = self.ships.get_mut(ship_idx) {
+                        if ship.set_isolation_valve(node_idx, closed) {
+                            let pos = ship.node_pos(node_idx).unwrap_or([0.0, 0.0, 0.0]);
+                            if self.audio_coalescer.push(AudioCue {
+                                sound_id: SoundId::ValveCrank,
+                                priority: AudioPriority::P0Critical,
+                                empire_style: ship.empire_style,
+                                sub_level_id: ship.sub_level_id,
+                                local_pos: pos,
+                                gain: 1.0,
+                                pitch: if closed { 0.95 } else { 1.08 },
+                                muffle: 0.0,
+                                delay_ticks: 0,
+                            }) {
+                                nan_sanitized_cmds = nan_sanitized_cmds.saturating_add(1);
+                            }
+                        }
+                    }
+                }
+                CMD_DRYDOCK_REPAIR_STEP => {
+                    let ship_idx = cmd.p0 as usize;
+                    let max_ops = cmd.p1;
+                    if let Some(ship) = self.ships.get_mut(ship_idx) {
+                        self.vfx_scratch.clear();
+                        let res = ship.step_blueprint_drydock_repair(max_ops, &mut self.vfx_scratch);
+                        let sub_id = ship.sub_level_id;
+                        let style = ship.empire_style;
+                        self.events_scratch.push(RawEvent {
+                            opcode: EVT_DRYDOCK_PROGRESS,
+                            tag_or_bloc: cmd.tag,
+                            primary_u64: sub_id,
+                            a: res.nodes_repaired,
+                            b: res.edges_repaired,
+                            c: res.progress_fraction.to_bits(),
+                            d: u32::from(res.completed),
+                        });
+                        for v in &self.vfx_scratch {
+                            self.events_scratch.push(RawEvent {
+                                opcode: EVT_VFX_EMIT,
+                                tag_or_bloc: ((v.empire_style as u32) << 8) | (v.kind as u32),
+                                primary_u64: sub_id,
+                                a: v.local_pos[0].to_bits(),
+                                b: v.local_pos[1].to_bits(),
+                                c: v.local_pos[2].to_bits(),
+                                d: v.intensity.to_bits(),
+                            });
+                        }
+                        if res.nodes_repaired > 0 || res.edges_repaired > 0 {
+                            let repair_pos = self
+                                .vfx_scratch
+                                .first()
+                                .map(|v| v.local_pos)
+                                .unwrap_or([0.0, 0.0, 0.0]);
+                            if self.audio_coalescer.push(AudioCue {
+                                sound_id: SoundId::drydock_for_empire(style),
+                                priority: AudioPriority::P2ShipLoop,
+                                empire_style: style,
+                                sub_level_id: sub_id,
+                                local_pos: repair_pos,
+                                gain: 0.9,
+                                pitch: 1.0,
+                                muffle: 0.0,
+                                delay_ticks: 0,
+                            }) {
+                                nan_sanitized_cmds = nan_sanitized_cmds.saturating_add(1);
+                            }
+                        }
+                        if res.completed
+                            && self.audio_coalescer.push(AudioCue {
+                                sound_id: SoundId::DrydockCompleteHorn,
+                                priority: AudioPriority::P0Critical,
+                                empire_style: style,
+                                sub_level_id: sub_id,
+                                local_pos: [0.0, 2.0, 0.0],
+                                gain: 1.35,
+                                pitch: 1.0,
+                                muffle: 0.0,
+                                delay_ticks: 0,
+                            })
+                        {
+                            nan_sanitized_cmds = nan_sanitized_cmds.saturating_add(1);
+                        }
+                    }
+                }
+                CMD_EMIT_AUDIO_CUE => {
+                    let sound_raw = (cmd.tag & 0xFF) as u8;
+                    let empire_raw = ((cmd.tag >> 8) & 0xFF) as u8;
+                    let prio_raw = ((cmd.tag >> 16) & 0xFF) as u8;
+                    if let Some(sound_id) = SoundId::from_u8(sound_raw) {
+                        let empire_style = match empire_raw {
+                            0 => EmpireId::Solaric,
+                            1 => EmpireId::Koldrun,
+                            2 => EmpireId::Ilora,
+                            _ => EmpireId::Independent,
+                        };
+                        let priority = AudioPriority::from_u8(prio_raw);
+                        let sub_level_id = (cmd.p0 as u64) | ((cmd.p1 as u64) << 32);
+                        let x = f32::from_bits(cmd.p2);
+                        let y = f32::from_bits(cmd.p3);
+                        let z = f32::from_bits(cmd.p4);
+                        let (gain, pitch, muffle, delay_ticks) = unpack_audio_params(cmd.p5);
+                        if self.audio_coalescer.push(AudioCue {
+                            sound_id,
+                            priority,
+                            empire_style,
+                            sub_level_id,
+                            local_pos: [x, y, z],
+                            gain,
+                            pitch,
+                            muffle,
+                            delay_ticks,
+                        }) {
+                            nan_sanitized_cmds = nan_sanitized_cmds.saturating_add(1);
+                        } else if sound_id == SoundId::LeviathanCannon && gain > 0.0 {
+                            // Pair audible close Leviathan cannon blasts with a delayed distant thunder tail.
+                            if self.audio_coalescer.push(AudioCue {
+                                sound_id: SoundId::LeviathanDistant,
+                                priority: AudioPriority::P3DistantAmbient,
+                                empire_style,
+                                sub_level_id,
+                                local_pos: [x, y, z],
+                                gain: (gain * 0.72).clamp(0.1, 1.5),
+                                pitch: (pitch * 0.94).clamp(0.5, 2.0),
+                                muffle: 0.65,
+                                delay_ticks: delay_ticks.saturating_add(8),
+                            }) {
+                                nan_sanitized_cmds = nan_sanitized_cmds.saturating_add(1);
+                            }
+                        }
+                    }
+                }
+                CMD_EVAL_ARMOR_IMPACT => {
+                    let material_id = (cmd.p0 & 0xFF) as u8;
+                    let dmg_kind_raw = ((cmd.p0 >> 8) & 0xFF) as u8;
+                    let empire_raw = ((cmd.p0 >> 16) & 0x0F) as u8;
+                    let thickness =
+                        PlateThickness::from_u8(((cmd.p0 >> 20) & 0x03) as u8).unwrap_or(PlateThickness::Full);
+                    let durability = ((cmd.p0 >> 22) & 0x0F) as u8;
+                    let reactive_armed = ((cmd.p0 >> 26) & 1) != 0;
+                    let spall_liner = ((cmd.p0 >> 27) & 1) != 0;
+                    let is_tandem = ((cmd.p0 >> 28) & 1) != 0;
+
+                    let impact_deg = f32::from_bits(cmd.p1);
+                    let caliber_mm = f32::from_bits(cmd.p2);
+                    let penetration = f32::from_bits(cmd.p3);
+                    let raw_damage = f32::from_bits(cmd.p4);
+                    let ship_idx = cmd.p5;
+
+                    if !(impact_deg.is_finite()
+                        && caliber_mm.is_finite()
+                        && penetration.is_finite()
+                        && raw_damage.is_finite())
+                        || impact_deg < 0.0
+                        || impact_deg > 89.0
+                        || caliber_mm < 0.0
+                        || penetration < 0.0
+                        || raw_damage < 0.0
+                    {
+                        nan_sanitized_cmds = nan_sanitized_cmds.saturating_add(1);
+                    } else if let (Some(mat), Some(damage_kind)) = (
+                        self.balance.find_material_by_id(material_id),
+                        DamageKind::from_u8(dmg_kind_raw),
+                    ) {
+                        let fallback_style = match empire_raw {
+                            0 => EmpireId::Solaric,
+                            1 => EmpireId::Koldrun,
+                            2 => EmpireId::Ilora,
+                            _ => EmpireId::Independent,
+                        };
+                        let (sub_level_id, style) = if ship_idx == u32::MAX {
+                            (0u64, fallback_style)
+                        } else if let Some(ship) = self.ships.get(ship_idx as usize) {
+                            (ship.sub_level_id, ship.empire_style)
+                        } else {
+                            (0u64, fallback_style)
+                        };
+
+                        let rad = impact_deg.to_radians();
+                        let incoming_dir = Vec3::new(-rad.cos(), -rad.sin(), 0.0);
+                        let res = evaluate_armor_impact(
+                            mat,
+                            ArmorImpactInput {
+                                incoming_dir,
+                                surface_normal: Vec3::X,
+                                damage_kind,
+                                caliber_mm,
+                                penetration,
+                                raw_damage,
+                                plate: ArmorPlateState {
+                                    thickness,
+                                    durability,
+                                    reactive_armed,
+                                    spall_liner,
+                                },
+                                is_tandem,
+                            },
+                        );
+                        if res.sanitized {
+                            nan_sanitized_cmds = nan_sanitized_cmds.saturating_add(1);
+                        }
+                        self.events_scratch.push(RawEvent {
+                            opcode: EVT_ARMOR_IMPACT_RESULT,
+                            tag_or_bloc: cmd.tag,
+                            primary_u64: (u64::from(res.era_triggered) << 48)
+                                | ((res.durability_loss as u64) << 40)
+                                | ((res.outcome as u64) << 32)
+                                | (material_id as u64),
+                            a: res.hull_damage.to_bits(),
+                            b: res.penetrating_damage.to_bits(),
+                            c: res.spall_damage.to_bits(),
+                            d: res.effective_thickness_mm.to_bits(),
+                        });
+                        if res.era_triggered {
+                            self.events_scratch.push(RawEvent {
+                                opcode: EVT_VFX_EMIT,
+                                tag_or_bloc: ((style as u32) << 8)
+                                    | (VfxKind::EraCounterBlast as u32),
+                                primary_u64: sub_level_id,
+                                a: 0.0_f32.to_bits(),
+                                b: 0.0_f32.to_bits(),
+                                c: 0.0_f32.to_bits(),
+                                d: 1.0_f32.to_bits(),
+                            });
+                            if self.audio_coalescer.push(AudioCue {
+                                sound_id: SoundId::EraDetonate,
+                                priority: AudioPriority::P1Combat,
+                                empire_style: style,
+                                sub_level_id,
+                                local_pos: [0.0, 0.0, 0.0],
+                                gain: 1.10,
+                                pitch: 1.0,
+                                muffle: 0.0,
+                                delay_ticks: 0,
+                            }) {
+                                nan_sanitized_cmds = nan_sanitized_cmds.saturating_add(1);
+                            }
+                        }
+                        if res.outcome == ArmorOutcomeKind::Ricochet {
+                            self.events_scratch.push(RawEvent {
+                                opcode: EVT_VFX_EMIT,
+                                tag_or_bloc: ((style as u32) << 8)
+                                    | (VfxKind::RicochetSparks as u32),
+                                primary_u64: sub_level_id,
+                                a: 0.0_f32.to_bits(),
+                                b: 0.0_f32.to_bits(),
+                                c: 0.0_f32.to_bits(),
+                                d: 1.0_f32.to_bits(),
+                            });
+                            if self.audio_coalescer.push(AudioCue {
+                                sound_id: SoundId::ArmorRicochet,
+                                priority: AudioPriority::P1Combat,
+                                empire_style: style,
+                                sub_level_id,
+                                local_pos: [0.0, 0.0, 0.0],
+                                gain: 1.05,
+                                pitch: (0.95 + (impact_deg / 90.0) * 0.25).clamp(0.5, 2.0),
+                                muffle: 0.0,
+                                delay_ticks: 0,
+                            }) {
+                                nan_sanitized_cmds = nan_sanitized_cmds.saturating_add(1);
+                            }
+                        } else if res.outcome == ArmorOutcomeKind::Reflected {
+                            self.events_scratch.push(RawEvent {
+                                opcode: EVT_VFX_EMIT,
+                                tag_or_bloc: ((style as u32) << 8)
+                                    | (VfxKind::RicochetSparks as u32),
+                                primary_u64: sub_level_id,
+                                a: 0.0_f32.to_bits(),
+                                b: 0.0_f32.to_bits(),
+                                c: 0.0_f32.to_bits(),
+                                d: 0.9_f32.to_bits(),
+                            });
+                        }
+                    }
+                }
+                CMD_EVAL_TYPED_SHIELD_HIT => {
+                    let shield_type_id = (cmd.p0 & 0xFF) as u8;
+                    let dmg_kind_raw = ((cmd.p0 >> 8) & 0xFF) as u8;
+                    let empire_raw = ((cmd.p0 >> 16) & 0xFF) as u8;
+                    let current_integrity = f32::from_bits(cmd.p1);
+                    let max_integrity = f32::from_bits(cmd.p2);
+                    let impact_deg = f32::from_bits(cmd.p3);
+                    let raw_damage = f32::from_bits(cmd.p4);
+                    let ship_idx = cmd.p5;
+
+                    if !(current_integrity.is_finite()
+                        && max_integrity.is_finite()
+                        && impact_deg.is_finite()
+                        && raw_damage.is_finite())
+                        || current_integrity < 0.0
+                        || max_integrity <= 0.0
+                        || impact_deg < 0.0
+                        || impact_deg > 89.0
+                        || raw_damage < 0.0
+                    {
+                        nan_sanitized_cmds = nan_sanitized_cmds.saturating_add(1);
+                    } else if let (Some(spec), Some(damage_kind)) = (
+                        self.balance.find_shield_type_by_id(shield_type_id),
+                        DamageKind::from_u8(dmg_kind_raw),
+                    ) {
+                        let fallback_style = match empire_raw {
+                            0 => EmpireId::Solaric,
+                            1 => EmpireId::Koldrun,
+                            2 => EmpireId::Ilora,
+                            _ => EmpireId::Independent,
+                        };
+                        let (sub_level_id, style) = if ship_idx == u32::MAX {
+                            (0u64, fallback_style)
+                        } else if let Some(ship) = self.ships.get(ship_idx as usize) {
+                            (ship.sub_level_id, ship.empire_style)
+                        } else {
+                            (0u64, fallback_style)
+                        };
+
+                        let mut vol = ShieldVolume::new(sub_level_id, Vec3::ZERO, 8.0, max_integrity);
+                        vol.integrity = current_integrity.min(max_integrity);
+                        let res = vol.absorb_typed_hit(spec, damage_kind, impact_deg, raw_damage);
+                        if res.sanitized {
+                            nan_sanitized_cmds = nan_sanitized_cmds.saturating_add(1);
+                        }
+                        let flags = u32::from(res.absorbed)
+                            | (u32::from(res.deflected) << 1)
+                            | (u32::from(res.reflected) << 2)
+                            | (u32::from(res.overloaded) << 3);
+                        self.events_scratch.push(RawEvent {
+                            opcode: EVT_SHIELD_HIT_RESULT,
+                            tag_or_bloc: cmd.tag,
+                            primary_u64: ((flags as u64) << 32) | (shield_type_id as u64),
+                            a: res.damage_applied.to_bits(),
+                            b: vol.integrity.to_bits(),
+                            c: res.remaining_integrity_frac.to_bits(),
+                            d: 0,
+                        });
+                        if res.overloaded {
+                            if self.audio_coalescer.push(AudioCue {
+                                sound_id: SoundId::ShieldOverloadShatter,
+                                priority: AudioPriority::P0Critical,
+                                empire_style: style,
+                                sub_level_id,
+                                local_pos: [0.0, 0.0, 0.0],
+                                gain: 1.25,
+                                pitch: 1.0,
+                                muffle: 0.0,
+                                delay_ticks: 0,
+                            }) {
+                                nan_sanitized_cmds = nan_sanitized_cmds.saturating_add(1);
+                            }
+                        } else if res.deflected {
+                            self.events_scratch.push(RawEvent {
+                                opcode: EVT_VFX_EMIT,
+                                tag_or_bloc: ((style as u32) << 8)
+                                    | (VfxKind::RicochetSparks as u32),
+                                primary_u64: sub_level_id,
+                                a: 0.0_f32.to_bits(),
+                                b: 0.0_f32.to_bits(),
+                                c: 0.0_f32.to_bits(),
+                                d: 1.0_f32.to_bits(),
+                            });
+                            if self.audio_coalescer.push(AudioCue {
+                                sound_id: SoundId::ArmorRicochet,
+                                priority: AudioPriority::P1Combat,
+                                empire_style: style,
+                                sub_level_id,
+                                local_pos: [0.0, 0.0, 0.0],
+                                gain: 1.0,
+                                pitch: 1.15,
+                                muffle: 0.0,
+                                delay_ticks: 0,
+                            }) {
+                                nan_sanitized_cmds = nan_sanitized_cmds.saturating_add(1);
+                            }
+                        } else if res.reflected {
+                            self.events_scratch.push(RawEvent {
+                                opcode: EVT_VFX_EMIT,
+                                tag_or_bloc: ((style as u32) << 8)
+                                    | (VfxKind::RicochetSparks as u32),
+                                primary_u64: sub_level_id,
+                                a: 0.0_f32.to_bits(),
+                                b: 0.0_f32.to_bits(),
+                                c: 0.0_f32.to_bits(),
+                                d: 0.9_f32.to_bits(),
+                            });
+                            if self.audio_coalescer.push(AudioCue {
+                                sound_id: SoundId::ShieldHexHit,
+                                priority: AudioPriority::P1Combat,
+                                empire_style: style,
+                                sub_level_id,
+                                local_pos: [0.0, 0.0, 0.0],
+                                gain: 0.90,
+                                pitch: shield_strain_pitch(res.remaining_integrity_frac),
+                                muffle: 0.0,
+                                delay_ticks: 0,
+                            }) {
+                                nan_sanitized_cmds = nan_sanitized_cmds.saturating_add(1);
+                            }
+                        } else if res.absorbed {
+                            if self.audio_coalescer.push(AudioCue {
+                                sound_id: SoundId::ShieldHexHit,
+                                priority: AudioPriority::P1Combat,
+                                empire_style: style,
+                                sub_level_id,
+                                local_pos: [0.0, 0.0, 0.0],
+                                gain: 0.95,
+                                pitch: shield_strain_pitch(res.remaining_integrity_frac),
+                                muffle: 0.0,
+                                delay_ticks: 0,
+                            }) {
+                                nan_sanitized_cmds = nan_sanitized_cmds.saturating_add(1);
+                            }
+                        }
+                    }
+                }
+                CMD_SOLVE_FIRE_CONTROL => {
+                    let rel_x = f32::from_bits(cmd.p0);
+                    let rel_y = f32::from_bits(cmd.p1);
+                    let rel_z = f32::from_bits(cmd.p2);
+                    let rel_vx = ((cmd.p3 >> 16) as u16 as i16) as f32 * 0.1;
+                    let rel_vy = ((cmd.p3 & 0xFFFF) as u16 as i16) as f32 * 0.1;
+                    let rel_vz = ((cmd.p4 & 0xFFFF) as u16 as i16) as f32 * 0.1;
+                    let gravity = (((cmd.p4 >> 16) & 0x7FFF) as f32) * 0.01;
+                    let high_arc = (cmd.p4 >> 31) != 0;
+                    let muzzle_speed = f32::from_bits(cmd.p5);
+
+                    let sol = solve_ballistic_intercept(
+                        Vec3::ZERO,
+                        Vec3::ZERO,
+                        Vec3::new(rel_x, rel_y, rel_z),
+                        Vec3::new(rel_vx, rel_vy, rel_vz),
+                        muzzle_speed,
+                        gravity,
+                        high_arc,
+                    );
+                    if sol.sanitized {
+                        nan_sanitized_cmds = nan_sanitized_cmds.saturating_add(1);
+                    } else {
+                        self.events_scratch.push(RawEvent {
+                            opcode: EVT_FIRE_CONTROL_SOLUTION,
+                            tag_or_bloc: cmd.tag,
+                            primary_u64: u64::from(sol.solvable),
+                            a: sol.yaw_rad.to_bits(),
+                            b: sol.pitch_rad.to_bits(),
+                            c: sol.flight_time_sec.to_bits(),
+                            d: 0,
+                        });
+                    }
+                }
+                CMD_EVAL_TORPEDO_INTERCEPT => {
+                    let torp_id = (cmd.p0 & 0xFF) as u8;
+                    let current_hp = f32::from_bits(cmd.p1);
+                    let pd_damage = f32::from_bits(cmd.p2);
+                    let pd_pen = f32::from_bits(cmd.p3);
+                    let dist_m = f32::from_bits(cmd.p4);
+                    let ship_idx = cmd.p5;
+
+                    if !(current_hp.is_finite()
+                        && pd_damage.is_finite()
+                        && pd_pen.is_finite()
+                        && dist_m.is_finite())
+                        || current_hp < 0.0
+                        || pd_damage < 0.0
+                        || pd_pen < 0.0
+                        || dist_m < 0.0
+                    {
+                        nan_sanitized_cmds = nan_sanitized_cmds.saturating_add(1);
+                    } else if let Some(spec) = self.balance.find_torpedo_by_id(torp_id) {
+                        let rep =
+                            evaluate_torpedo_intercept(spec, current_hp, pd_damage, pd_pen, dist_m);
+                        if rep.sanitized {
+                            nan_sanitized_cmds = nan_sanitized_cmds.saturating_add(1);
+                        } else {
+                            let (sub_level_id, style) = if ship_idx == u32::MAX {
+                                (0u64, EmpireId::Solaric)
+                            } else if let Some(ship) = self.ships.get(ship_idx as usize) {
+                                (ship.sub_level_id, ship.empire_style)
+                            } else {
+                                (0u64, EmpireId::Solaric)
+                            };
+                            self.events_scratch.push(RawEvent {
+                                opcode: EVT_TORPEDO_STATUS,
+                                tag_or_bloc: cmd.tag,
+                                primary_u64: ((rep.boarding_troops_delivered.min(0xFF) as u64)
+                                    << 40)
+                                    | ((rep.status as u64) << 32)
+                                    | (torp_id as u64),
+                                a: rep.remaining_hp.to_bits(),
+                                b: rep.remaining_payload_damage.to_bits(),
+                                c: rep.shield_drain_aura.to_bits(),
+                                d: rep.burrow_blocks,
+                            });
+                            if rep.status == TorpedoStatus::InterceptedDestroyed {
+                                if self.audio_coalescer.push(AudioCue {
+                                    sound_id: SoundId::FlakIntercept,
+                                    priority: AudioPriority::P1Combat,
+                                    empire_style: style,
+                                    sub_level_id,
+                                    local_pos: [0.0, 0.0, 0.0],
+                                    gain: 1.0,
+                                    pitch: 1.0,
+                                    muffle: 0.0,
+                                    delay_ticks: 0,
+                                }) {
+                                    nan_sanitized_cmds = nan_sanitized_cmds.saturating_add(1);
+                                }
+                            }
+                        }
+                    }
+                }
+                CMD_EVAL_SHELL_FUSE => {
+                    let shell_id = (cmd.p0 & 0xFF) as u8;
+                    let base_dmg = f32::from_bits(cmd.p1);
+                    let struck_mm = f32::from_bits(cmd.p2);
+                    let approach_m = f32::from_bits(cmd.p3);
+                    let elapsed_s = f32::from_bits(cmd.p4);
+                    let prog_s = f32::from_bits(cmd.p5);
+
+                    if !(base_dmg.is_finite()
+                        && struck_mm.is_finite()
+                        && approach_m.is_finite()
+                        && elapsed_s.is_finite()
+                        && prog_s.is_finite())
+                        || base_dmg < 0.0
+                        || struck_mm < 0.0
+                        || approach_m < 0.0
+                        || elapsed_s < 0.0
+                        || prog_s < 0.0
+                    {
+                        nan_sanitized_cmds = nan_sanitized_cmds.saturating_add(1);
+                    } else if let Some(shell) = self.balance.find_shell_by_id(shell_id) {
+                        let res = evaluate_shell_fuse(
+                            shell, base_dmg, struck_mm, approach_m, elapsed_s, prog_s,
+                        );
+                        if res.sanitized {
+                            nan_sanitized_cmds = nan_sanitized_cmds.saturating_add(1);
+                        } else {
+                            self.events_scratch.push(RawEvent {
+                                opcode: EVT_SHELL_FUSE_RESULT,
+                                tag_or_bloc: cmd.tag,
+                                primary_u64: ((res.outcome as u64) << 32) | (shell_id as u64),
+                                a: res.total_damage.to_bits(),
+                                b: res.internal_blast_damage.to_bits(),
+                                c: 0,
+                                d: 0,
+                            });
+                        }
+                    }
+                }
+                CMD_EVAL_AA_ENGAGEMENT => {
+                    let craft_kind_raw = (cmd.p0 & 0xFF) as u8;
+                    let aa_kind_raw = ((cmd.p0 >> 8) & 0xFF) as u8;
+                    let craft_count = (cmd.p0 >> 16) & 0xFFFF;
+                    let range_m = f32::from_bits(cmd.p1);
+                    let exposure_s = f32::from_bits(cmd.p2);
+                    let ecm = f32::from_bits(cmd.p3);
+                    let radar_range = f32::from_bits(cmd.p4);
+                    let ship_idx = cmd.p5;
+
+                    if !(range_m.is_finite()
+                        && exposure_s.is_finite()
+                        && ecm.is_finite()
+                        && radar_range.is_finite())
+                        || range_m < 0.0
+                        || exposure_s < 0.0
+                        || ecm < 0.0
+                        || radar_range <= 0.0
+                    {
+                        nan_sanitized_cmds = nan_sanitized_cmds.saturating_add(1);
+                    } else if let (Some(craft_kind), Some(aa_kind)) = (
+                        StrikeCraftKind::from_u8(craft_kind_raw),
+                        AaWeaponKind::from_u8(aa_kind_raw),
+                    ) {
+                        let (sub_level_id, style) = if ship_idx == u32::MAX {
+                            (0u64, EmpireId::Koldrun)
+                        } else if let Some(ship) = self.ships.get(ship_idx as usize) {
+                            (ship.sub_level_id, ship.empire_style)
+                        } else {
+                            (0u64, EmpireId::Koldrun)
+                        };
+                        let res = evaluate_aa_engagement(AaEngagementInput {
+                            craft_kind,
+                            craft_count,
+                            aa_kind,
+                            range_m,
+                            exposure_seconds: exposure_s,
+                            ecm_jamming: ecm,
+                            defender_radar_range_m: radar_range,
+                        });
+                        self.events_scratch.push(RawEvent {
+                            opcode: EVT_AA_ENGAGEMENT_RESULT,
+                            tag_or_bloc: cmd.tag,
+                            primary_u64: (u64::from(res.flak_burst_triggered) << 40)
+                                | ((res.craft_surviving.min(0xFF) as u64) << 32)
+                                | ((res.craft_destroyed.min(0xFF) as u64) << 16)
+                                | ((aa_kind as u64) << 8)
+                                | (craft_kind as u64),
+                            a: res.payload_delivered_frac.to_bits(),
+                            b: res.radar_lock_quality.to_bits(),
+                            c: res.craft_destroyed,
+                            d: res.craft_surviving,
+                        });
+                        if res.flak_burst_triggered {
+                            self.events_scratch.push(RawEvent {
+                                opcode: EVT_VFX_EMIT,
+                                tag_or_bloc: ((style as u32) << 8) | (VfxKind::FlakAirburst as u32),
+                                primary_u64: sub_level_id,
+                                a: 0.0_f32.to_bits(),
+                                b: 12.0_f32.to_bits(),
+                                c: 0.0_f32.to_bits(),
+                                d: 1.0_f32.to_bits(),
+                            });
+                            if self.audio_coalescer.push(AudioCue {
+                                sound_id: SoundId::AaFlakAirburst,
+                                priority: AudioPriority::P1Combat,
+                                empire_style: style,
+                                sub_level_id,
+                                local_pos: [0.0, 12.0, 0.0],
+                                gain: 1.0,
+                                pitch: 1.0,
+                                muffle: 0.0,
+                                delay_ticks: 0,
+                            }) {
+                                nan_sanitized_cmds = nan_sanitized_cmds.saturating_add(1);
+                            }
+                        } else if res.craft_destroyed > 0 {
+                            if self.audio_coalescer.push(AudioCue {
+                                sound_id: SoundId::CiwsBurst,
+                                priority: AudioPriority::P1Combat,
+                                empire_style: style,
+                                sub_level_id,
+                                local_pos: [0.0, 4.0, 0.0],
+                                gain: 0.95,
+                                pitch: 1.0,
+                                muffle: 0.0,
+                                delay_ticks: 0,
+                            }) {
+                                nan_sanitized_cmds = nan_sanitized_cmds.saturating_add(1);
+                            }
+                        }
+                    }
+                }
+                CMD_LAUNCH_STRIKE_WING => {
+                    let craft_kind_raw = (cmd.p0 & 0xFF) as u8;
+                    let empire_raw = ((cmd.p0 >> 8) & 0xFF) as u8;
+                    let craft_count = (cmd.p0 >> 16) & 0xFFFF;
+                    let ship_idx = cmd.p1;
+                    let dx = f32::from_bits(cmd.p2);
+                    let dy = f32::from_bits(cmd.p3);
+                    let dz = f32::from_bits(cmd.p4);
+
+                    let target_vec = Vec3::new(dx, dy, dz);
+                    if !(dx.is_finite()
+                        && dy.is_finite()
+                        && dz.is_finite()
+                        && target_vec.length_squared().is_finite()
+                        && target_vec.length() <= 1_000_000.0)
+                    {
+                        nan_sanitized_cmds = nan_sanitized_cmds.saturating_add(1);
+                    } else if let Some(craft_kind) = StrikeCraftKind::from_u8(craft_kind_raw) {
+                        let fallback_style = match empire_raw {
+                            0 => EmpireId::Solaric,
+                            1 => EmpireId::Koldrun,
+                            2 => EmpireId::Ilora,
+                            _ => EmpireId::Independent,
+                        };
+                        let (sub_level_id, style) = if ship_idx == u32::MAX {
+                            (0u64, fallback_style)
+                        } else if let Some(ship) = self.ships.get(ship_idx as usize) {
+                            (ship.sub_level_id, ship.empire_style)
+                        } else {
+                            (0u64, fallback_style)
+                        };
+                        if let Some(slot) = self.squadrons.launch_wing(
+                            sub_level_id,
+                            craft_kind,
+                            craft_count.max(1),
+                            Vec3::ZERO,
+                            target_vec,
+                        ) {
+                            self.events_scratch.push(RawEvent {
+                                opcode: EVT_STRIKE_WING_STATUS,
+                                tag_or_bloc: cmd.tag,
+                                primary_u64: ((SquadronPhase::Outbound as u64) << 48)
+                                    | ((craft_count.clamp(1, 16) as u64) << 40)
+                                    | ((craft_kind as u64) << 32)
+                                    | (slot as u64),
+                                a: 0.0_f32.to_bits(),
+                                b: 0.0_f32.to_bits(),
+                                c: 0.0_f32.to_bits(),
+                                d: 0.0_f32.to_bits(),
+                            });
+                            self.events_scratch.push(RawEvent {
+                                opcode: EVT_VFX_EMIT,
+                                tag_or_bloc: ((style as u32) << 8)
+                                    | (VfxKind::CarrierLaunch as u32),
+                                primary_u64: sub_level_id,
+                                a: 0.0_f32.to_bits(),
+                                b: 2.0_f32.to_bits(),
+                                c: 0.0_f32.to_bits(),
+                                d: 1.0_f32.to_bits(),
+                            });
+                            if self.audio_coalescer.push(AudioCue {
+                                sound_id: SoundId::CarrierCatapult,
+                                priority: AudioPriority::P1Combat,
+                                empire_style: style,
+                                sub_level_id,
+                                local_pos: [0.0, 2.0, 0.0],
+                                gain: 1.05,
+                                pitch: 1.0,
+                                muffle: 0.0,
+                                delay_ticks: 0,
+                            }) {
+                                nan_sanitized_cmds = nan_sanitized_cmds.saturating_add(1);
+                            }
+                        }
+                    }
+                }
+                CMD_RECORD_SHIP_POSE => {
+                    let ship_idx = cmd.p0 as usize;
+                    let x = f32::from_bits(cmd.p1);
+                    let y = f32::from_bits(cmd.p2);
+                    let z = f32::from_bits(cmd.p3);
+                    let radius = f32::from_bits(cmd.p4);
+                    if let Some(ship) = self.ships.get(ship_idx) {
+                        if !self.pose_history.record_pose(
+                            input.tick,
+                            ship.sub_level_id,
+                            Vec3::new(x, y, z),
+                            Vec3::ZERO,
+                            radius,
+                        ) {
+                            nan_sanitized_cmds = nan_sanitized_cmds.saturating_add(1);
+                        }
+                    }
+                }
+                CMD_LAG_COMP_RAYCAST => {
+                    let ship_idx = (cmd.p0 & 0xFFFF) as usize;
+                    let req_rewind = ((cmd.p0 >> 16) & 0xFFFF) as u64;
+                    let ox = f32::from_bits(cmd.p1);
+                    let oy = f32::from_bits(cmd.p2);
+                    let oz = f32::from_bits(cmd.p3);
+                    let q_yaw = ((cmd.p4 >> 16) as u16) as i16;
+                    let q_pitch = (cmd.p4 & 0xFFFF) as u16 as i16;
+                    let yaw = (q_yaw as f32 / 32767.0) * std::f32::consts::PI;
+                    let pitch = (q_pitch as f32 / 32767.0) * std::f32::consts::FRAC_PI_2;
+                    let max_range = f32::from_bits(cmd.p5);
+
+                    let dir = Vec3::new(
+                        yaw.sin() * pitch.cos(),
+                        pitch.sin(),
+                        yaw.cos() * pitch.cos(),
+                    );
+                    if let Some(ship) = self.ships.get(ship_idx) {
+                        let req_tick = input.tick.saturating_sub(req_rewind);
+                        let res = self.pose_history.raycast_clamped(
+                            input.tick,
+                            req_tick,
+                            ship.sub_level_id,
+                            Vec3::new(ox, oy, oz),
+                            dir,
+                            max_range,
+                        );
+                        if res.sanitized {
+                            nan_sanitized_cmds = nan_sanitized_cmds.saturating_add(1);
+                        } else {
+                            let lx = (res.ship_local_hit.x * 64.0)
+                                .clamp(-32767.0, 32767.0)
+                                .round() as i16;
+                            let ly = (res.ship_local_hit.y * 64.0)
+                                .clamp(-32767.0, 32767.0)
+                                .round() as i16;
+                            let lz = (res.ship_local_hit.z * 64.0)
+                                .clamp(-32767.0, 32767.0)
+                                .round() as i16;
+                            self.events_scratch.push(RawEvent {
+                                opcode: EVT_LAG_COMP_HIT_RESULT,
+                                tag_or_bloc: cmd.tag,
+                                primary_u64: ((res.clamped_rewind_ticks as u64) << 32)
+                                    | u64::from(res.hit),
+                                a: res.hit_distance.to_bits(),
+                                b: res.impact_angle_deg.to_bits(),
+                                c: (((lx as u16) as u32) << 16) | ((ly as u16) as u32),
+                                d: (lz as u16) as u32,
+                            });
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+
+        if !self.bubble_positions_scratch.is_empty() {
+            self.macro_world.update_player_bubbles_into(
+                &self.bubble_positions_scratch,
+                bubble_hydrate_r,
+                bubble_dehydrate_r,
+                &mut self.bubble_events_scratch,
+            );
+            for ev in &self.bubble_events_scratch {
+                self.events_scratch.push(RawEvent {
+                    opcode: match ev.kind {
+                        BubbleEventKind::HydrateFleetActor => EVT_HYDRATE_FLEET_ACTOR,
+                        BubbleEventKind::DehydrateFleetActor => EVT_DEHYDRATE_FLEET_ACTOR,
+                    },
+                    tag_or_bloc: ev.owner_bloc as u32,
+                    primary_u64: ev.convoy_id,
+                    a: ev.world_pos[0].to_bits(),
+                    b: ev.world_pos[1].to_bits(),
+                    c: ev.world_pos[2].to_bits(),
+                    d: 0,
+                });
+            }
+        }
+
+        let commands_only = (input.flags & FLAG_COMMANDS_ONLY) != 0;
+        if !commands_only {
+            let dt_safe = if input.dt_seconds.is_finite() {
+                input.dt_seconds.clamp(0.001, 0.1)
+            } else {
+                0.05
+            };
+            self.squadrons
+                .step_into(dt_safe, &mut self.squadron_updates_scratch);
+            for upd in &self.squadron_updates_scratch {
+                self.events_scratch.push(RawEvent {
+                    opcode: EVT_STRIKE_WING_STATUS,
+                    tag_or_bloc: 0,
+                    primary_u64: ((upd.phase as u64) << 48)
+                        | ((upd.craft_alive.min(0xFF) as u64) << 40)
+                        | ((upd.kind as u64) << 32)
+                        | (upd.slot as u64),
+                    a: upd.pos.x.to_bits(),
+                    b: upd.pos.y.to_bits(),
+                    c: upd.pos.z.to_bits(),
+                    d: upd.payload_delivered.to_bits(),
+                });
+            }
+        }
+
+        // Emit priority-budgeted, spatially coalesced audio cues last (P0 -> P1 -> P2 -> P3).
+        self.audio_coalescer
+            .drain_budgeted_into(&mut self.events_scratch);
+
+        let mut out = if commands_only {
+            StepOutputHeader {
+                abi_version: ABI_VERSION,
+                status_code: STATUS_OK,
+                step_micros: 0,
+                active_missiles: self.missiles.active_count() as u32,
+                active_shields: self.shields.len() as u32,
+                active_fluid_vessels: self.fluid_vessels.len() as u32,
+                event_count: 0,
+                nan_sanitized_count: 0,
+                state_hash: self.state_hash(),
+            }
+        } else {
+            self.step_with_header(input)
+        };
+        out.nan_sanitized_count = out.nan_sanitized_count.saturating_add(nan_sanitized_cmds);
+        out.event_count = self.events_scratch.len().min(u32::MAX as usize) as u32;
+        out
+    }
+
+    pub fn last_events(&self) -> &[RawEvent] {
+        &self.events_scratch
     }
 }
 
@@ -98,6 +1298,10 @@ impl SimBackend for CpuSimdBackend {
         }
         for vessel in &mut world.fluid_vessels {
             vessel.step(dt, 0.0, Vec3::ZERO);
+        }
+        world.vfx_scratch.clear();
+        for ship in &mut world.ships {
+            ship.step_timers(dt, &mut world.vfx_scratch);
         }
 
         StepOutputHeader {
@@ -124,8 +1328,10 @@ mod tests {
 
     #[test]
     fn abi_headers_roundtrip_exact_bytes() {
+        assert_eq!(std::mem::size_of::<StepInputHeader>(), StepInputHeader::SIZE);
         let input = StepInputHeader {
             abi_version: ABI_VERSION,
+            _pad0: 0,
             tick: 42,
             dt_seconds: 0.05,
             command_count: 7,
@@ -183,6 +1389,7 @@ mod tests {
         for tick in 1..=120 {
             let out = world.step_with_header(StepInputHeader {
                 abi_version: ABI_VERSION,
+                _pad0: 0,
                 tick,
                 dt_seconds: 0.05,
                 command_count: 0,
@@ -361,11 +1568,12 @@ mod tests {
 
     #[test]
     fn economy_market_salvage_and_fleet_broadside_command_work_deterministically() {
-        use crate::economy::{evaluate_salvage_credits, Commodity, FactionId, StationMarket};
+        use crate::economy::{evaluate_salvage_credits, Commodity, StationMarket};
         use crate::fleet::{FleetOrder, FleetUnit, ShipRole};
+        use crate::politics::PowerBlocId;
 
         // Dynamic supply/demand + faction standing buy/sell spread.
-        let mut market = StationMarket::new(101, FactionId::BrassGuild, 100);
+        let mut market = StationMarket::new(101, PowerBlocId::SolaricTrader, 100);
         let neutral_buy = market.buy_unit_price(Commodity::HoneyFluid, 0);
         let allied_buy = market.buy_unit_price(Commodity::HoneyFluid, 900);
         let neutral_sell = market.sell_unit_price(Commodity::HoneyFluid, 0);
@@ -393,7 +1601,7 @@ mod tests {
         assert!(refund_1 < cost_1, "1-unit buy+sell round-trip must never yield profit");
 
         // Split-order arbitrage across the 0.45 scarcity kink must be mathematically impossible.
-        let mut kink_market = StationMarket::new(102, FactionId::BrassGuild, 100);
+        let mut kink_market = StationMarket::new(102, PowerBlocId::SolaricTrader, 100);
         kink_market.stock[Commodity::HoneyFluid as usize] = 320;
         let bulk_buy = kink_market
             .buy_from_station(Commodity::HoneyFluid, 320, 900)
@@ -405,7 +1613,7 @@ mod tests {
             "bulk buy across scarcity kink + split sell back must never yield profit ({split_sell} vs {bulk_buy})"
         );
         // Also test sell-first -> bulk-buy -> sell-back cycle from stock=100.
-        let mut cycle_market = StationMarket::new(103, FactionId::BrassGuild, 100);
+        let mut cycle_market = StationMarket::new(103, PowerBlocId::SolaricTrader, 100);
         let earned_a = cycle_market.sell_to_station(Commodity::HoneyFluid, 160, 900);
         let spent = cycle_market
             .buy_from_station(Commodity::HoneyFluid, 260, 900)
@@ -439,6 +1647,110 @@ mod tests {
         assert!(desired.is_finite());
         assert!(desired.x.abs() < 0.5, "at exact broadside range radial component should be ~0");
         assert!(desired.z.abs() > 20.0, "dreadnought should orbit tangentially to bear broadside");
+    }
+
+    #[test]
+    fn macro_world_bubble_hydration_politics_and_snapshot_roundtrip() {
+        use crate::balance::BalanceConfig;
+        use crate::politics::PowerBlocId;
+        use crate::world_graph::{BubbleEventKind, MacroWorldSim};
+
+        let cfg = BalanceConfig::embedded_default().expect("embedded balance TOML must validate");
+        let mut world = MacroWorldSim::canonical(&cfg, 999);
+        assert!(
+            world.politics.relation(PowerBlocId::KoldrunHawk, PowerBlocId::IloraHawk) < -500,
+            "Thrundak and Talenis should start in active friction"
+        );
+        assert!(
+            world.politics.relation(PowerBlocId::KoldrunWorks, PowerBlocId::SolaricWorks) > 400,
+            "Dwarven Skoldrim and Human Gantrel should start as industrial allies"
+        );
+
+        // Step 10 macro hours, verify atomic snapshot round-trip AND post-restore step parity!
+        for _ in 0..10 {
+            world.step_macro_hour();
+        }
+        let snap = world.to_snapshot_toml().expect("snapshot encode");
+        let mut restored = MacroWorldSim::from_snapshot_toml(&snap).expect("snapshot decode");
+        assert_eq!(world.state_hash(), restored.state_hash());
+        for _ in 0..5 {
+            world.step_macro_hour();
+            restored.step_macro_hour();
+        }
+        assert_eq!(
+            world.state_hash(),
+            restored.state_hash(),
+            "post-restore macro steps must stay bit-identical"
+        );
+
+        // NaN inputs into politics must never poison harmonic_strain.
+        world.politics.step_hours(1.0, f32::NAN, f32::INFINITY);
+        assert!(world.politics.harmonic_strain.is_finite());
+
+        // Bubble hydration triggers cleanly when player enters convoy range and dehydrates on departure.
+        let convoy_pos = world.convoy_world_pos(&world.convoys[0]);
+        let ev_enter = world.update_player_bubbles(&[convoy_pos], 256.0, 384.0);
+        assert!(ev_enter.iter().any(|e| e.kind == BubbleEventKind::HydrateFleetActor));
+        let ev_leave = world.update_player_bubbles(&[convoy_pos + Vec3::new(1000.0, 0.0, 0.0)], 256.0, 384.0);
+        assert!(ev_leave.iter().any(|e| e.kind == BubbleEventKind::DehydrateFleetActor));
+    }
+
+    #[test]
+    fn ship_partial_failure_isolation_valve_and_animated_drydock_repair() {
+        use crate::politics::EmpireId;
+        use crate::ship_graph::{ShipSubsystemGraph, VfxKind};
+
+        let mut ship = ShipSubsystemGraph::canonical_cruiser(77, EmpireId::Koldrun);
+        let mut vfx = Vec::new();
+        assert!(!ship.derelict);
+        assert!(ship.nodes[7].cooled && ship.nodes[8].cooled);
+
+        // Localized hit right on the Port Turret (7) & Port Coolant Pipe: destroys Port Turret,
+        // triggers a pressurized honey leak at Port Isolation Valve (5), while Starboard (8) stays intact!
+        let rep = ship.apply_localized_hit(Vec3::new(-7.0, 2.0, 5.0), 3.0, 250.0, 0.0, &mut vfx);
+        assert_eq!(rep.nodes_destroyed, 1);
+        assert!(rep.active_leaks >= 1, "severed port honey branch should leak");
+        assert!(ship.nodes[5].leaking, "port valve should vent honey before being closed");
+        assert!(ship.nodes[8].cooled && ship.nodes[8].ammo_fed, "starboard turret must stay fully operational");
+        assert!(ship.leak_mass_shift.length() > 0.1, "asymmetric honey leak must shift Sable center-of-mass");
+        assert!(vfx.iter().any(|e| e.kind == VfxKind::HoneyLeak));
+        assert!(!ship.derelict);
+
+        // NaN hit must never teleport damage to ship core (0, 0, 0).
+        let spine_before = ship.nodes[0].hp;
+        let nan_rep = ship.apply_localized_hit(Vec3::new(f32::NAN, 0.0, 0.0), 4.0, 500.0, 2.0, &mut vfx);
+        assert_eq!(nan_rep.nodes_destroyed, 0);
+        assert_eq!(ship.nodes[0].hp, spine_before);
+
+        // Crewmate cranks red Emergency Isolation Valve (5) closed (`D-016` Tier 1) -> stops leak immediately!
+        assert!(ship.set_isolation_valve(5, true));
+        assert!(!ship.nodes[5].leaking, "closing isolation valve must seal honey leak");
+        assert_eq!(ship.leak_mass_shift, Vec3::ZERO);
+
+        // Animated Blueprint Drydock repair with `max_ops = 1` must keep valve 5 closed until
+        // Port Turret (7) & CoolantPipe are restored (never unsealing leak mid-repair!).
+        vfx.clear();
+        let mut waves = 0;
+        let mut done = false;
+        while waves < 12 && !done {
+            let res = ship.step_blueprint_drydock_repair(1, &mut vfx);
+            assert!(!ship.nodes[5].leaking, "drydock wave {waves} must never reopen valve early and leak");
+            done = res.completed;
+            waves += 1;
+        }
+        assert!(done, "drydock blueprint repair should complete cleanly");
+        assert!(!ship.nodes[5].valve_closed, "completed drydock repair must reopen isolation valve");
+        assert!(ship.nodes[7].is_intact() && ship.nodes[7].cooled && ship.nodes[7].ammo_fed);
+        assert!(vfx.iter().any(|e| e.kind == VfxKind::BlueprintScanWave));
+        assert!(vfx.iter().any(|e| e.kind == VfxKind::BlockMaterialize));
+        assert!(vfx.iter().any(|e| e.kind == VfxKind::WeldingArc));
+
+        // Verify EMP timer decay via step_timers.
+        let mut emp_vfx = Vec::new();
+        ship.apply_localized_hit(Vec3::new(7.0, 2.0, 5.0), 2.5, 0.0, 3.0, &mut emp_vfx);
+        assert!(ship.nodes[8].emp_stun_seconds > 0.0);
+        ship.step_timers(4.0, &mut emp_vfx);
+        assert_eq!(ship.nodes[8].emp_stun_seconds, 0.0);
     }
 
     /// Headless battle soak test (`just sim-soak`): 500 swarm missiles, shields, viscous fluid vessels,
@@ -476,6 +1788,7 @@ mod tests {
             for tick in 1..=2000 {
                 let out = world.step_with_header(StepInputHeader {
                     abi_version: ABI_VERSION,
+                    _pad0: 0,
                     tick,
                     dt_seconds: 0.05,
                     command_count: 0,
@@ -492,5 +1805,97 @@ mod tests {
         let (hash_b, _max_us_b) = run_scenario();
         assert_eq!(hash_a, hash_b, "soak must be bit-deterministic across runs");
         assert!(max_us_a < 5_000, "p100 step time {max_us_a}us exceeded 5ms budget");
+    }
+
+    #[test]
+    fn cmd_eval_armor_impact_sanitizes_bad_abi_and_preserves_64bit_ship_id() {
+        let mut world = WorldSim::new();
+        let high_sub = 0x1234_5678_8000_0055_u64;
+        let cmds = [
+            RawCommand::register_canonical_ship(1, high_sub, EmpireId::Koldrun as u32),
+            // Negative angle & NaN damage must increment nan_sanitized_count and emit nothing.
+            RawCommand::eval_armor_impact(2, 2, 0, 1, 3, 15, false, false, false, -68.0, 380.0, 64.0, 100.0, 0),
+            RawCommand::eval_armor_impact(3, 2, 0, 1, 3, 15, false, false, false, 68.0, 380.0, 64.0, f32::NAN, 0),
+            // Unknown material_id=99 and damage_kind=99 safely ignored.
+            RawCommand::eval_armor_impact(4, 99, 0, 1, 3, 15, false, false, false, 10.0, 380.0, 64.0, 100.0, 0),
+            RawCommand::eval_armor_impact(5, 2, 99, 1, 3, 15, false, false, false, 10.0, 380.0, 64.0, 100.0, 0),
+            // Valid 68-degree ricochet on registered ship 0 -> emits full 64-bit sub_level_id on VFX & Audio!
+            RawCommand::eval_armor_impact(6, 2, 0, 1, 3, 15, false, false, false, 68.0, 380.0, 64.0, 100.0, 0),
+        ];
+        let out = world.step_with_commands(
+            StepInputHeader {
+                abi_version: ABI_VERSION,
+                _pad0: 0,
+                tick: 1,
+                dt_seconds: 0.05,
+                command_count: cmds.len() as u32,
+                flags: 0,
+                _reserved: 0,
+            },
+            &cmds,
+        );
+        assert_eq!(out.nan_sanitized_count, 2);
+        let evs = world.last_events();
+        assert_eq!(evs.len(), 3, "valid ricochet emits RESULT + VFX + AUDIO");
+        assert_eq!(evs[0].opcode, EVT_ARMOR_IMPACT_RESULT);
+        assert_eq!(evs[1].opcode, EVT_VFX_EMIT);
+        assert_eq!(evs[1].primary_u64, high_sub);
+        assert_eq!(evs[2].opcode, crate::abi::EVT_AUDIO_EMIT);
+        assert_eq!(evs[2].primary_u64, high_sub);
+
+        // Verify CMD_EVAL_TYPED_SHIELD_HIT handles sub-unit max, zero damage, f32::MAX overflow, and Prism reflection VFX!
+        let shield_cmds = [
+            RawCommand::eval_typed_shield_hit(10, 2, 3, 2, 1000.0, 1000.0, 40.0, 200.0, 0),
+            RawCommand::eval_typed_shield_hit(11, 0, 5, 0, 500.0, 500.0, 0.0, f32::MAX, 0),
+            RawCommand::eval_typed_shield_hit(12, 1, 0, 1, 0.5, 0.5, 60.0, 0.0, 0),
+        ];
+        let out_sh = world.step_with_commands(
+            StepInputHeader {
+                abi_version: ABI_VERSION,
+                _pad0: 0,
+                tick: 2,
+                dt_seconds: 0.05,
+                command_count: shield_cmds.len() as u32,
+                flags: 0,
+                _reserved: 0,
+            },
+            &shield_cmds,
+        );
+        assert_eq!(out_sh.nan_sanitized_count, 1, "f32::MAX * 2.5x EMP overflow must be counted as sanitized");
+        let sh_evs = world.last_events();
+        assert!(sh_evs.iter().any(|e| e.opcode == EVT_VFX_EMIT && e.primary_u64 == high_sub),
+            "Prism Refractor beam reflection must emit RicochetSparks VFX");
+        let ev_tiny = sh_evs
+            .iter()
+            .find(|e| e.opcode == EVT_SHIELD_HIT_RESULT && e.tag_or_bloc == 12)
+            .expect("zero-damage shield hit result");
+        assert!((f32::from_bits(ev_tiny.c) - 1.0).abs() < 1e-4, "0.5/0.5 max_integrity must report 1.0 fraction");
+        let ev_ovf = sh_evs
+            .iter()
+            .find(|e| e.opcode == EVT_SHIELD_HIT_RESULT && e.tag_or_bloc == 11)
+            .expect("overflow shield hit result");
+        assert!(f32::from_bits(ev_ovf.a).is_finite(), "overflow shield hit must never leak INFINITY");
+
+        // Verify ABI v7 sanitization even on unknown IDs + NaN fire-control + APHE overflow!
+        let v7_bad = [
+            RawCommand::solve_fire_control(20, f32::NAN, 0.0, 0.0, 0.0, 0.0, 0.0, 95.0, 9.81, false),
+            RawCommand::eval_torpedo_intercept(21, 99, f32::NAN, 0.0, 0.0, 10.0, 0),
+            RawCommand::eval_shell_fuse(22, 99, f32::NAN, 100.0, 0.0, 1.0, 1.0),
+            RawCommand::eval_shell_fuse(23, 2, f32::MAX, 260.0, 0.0, 1.0, 1.0),
+        ];
+        let out_v7 = world.step_with_commands(
+            StepInputHeader {
+                abi_version: ABI_VERSION,
+                _pad0: 0,
+                tick: 3,
+                dt_seconds: 0.05,
+                command_count: v7_bad.len() as u32,
+                flags: 0,
+                _reserved: 0,
+            },
+            &v7_bad,
+        );
+        assert_eq!(out_v7.nan_sanitized_count, 4);
+        assert_eq!(world.last_events().len(), 0);
     }
 }

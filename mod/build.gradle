@@ -31,6 +31,9 @@ neoForge {
     version = project.neo_version
 
     runs {
+        configureEach {
+            systemProperty 'neutron.native.dir', rootProject.file('../sim/target/release').absolutePath
+        }
         client {
             client()
         }
@@ -47,6 +50,11 @@ neoForge {
         "${mod_id}" {
             sourceSet(sourceSets.main)
         }
+    }
+
+    unitTest {
+        enable()
+        testedMod = mods."${mod_id}"
     }
 }
 
@@ -73,6 +81,19 @@ tasks.withType(ProcessResources).configureEach {
     inputs.properties replaceProperties
     filesMatching(['META-INF/neoforge.mods.toml']) {
         expand replaceProperties
+    }
+
+    // Bundle host-built Rust native library into META-INF/natives/<platform>/ when available.
+    def osName = System.getProperty('os.name').toLowerCase(Locale.ROOT)
+    def osArch = System.getProperty('os.arch').toLowerCase(Locale.ROOT)
+    def archTag = (osArch == 'amd64' || osArch == 'x86_64') ? 'x86_64' : ((osArch == 'aarch64' || osArch == 'arm64') ? 'aarch64' : osArch)
+    def platformDir = osName.contains('win') ? "windows-${archTag}" : (osName.contains('mac') ? "macos-${archTag}" : "linux-${archTag}")
+    def nativeLibFile = osName.contains('win') ? 'neutron_ffi.dll' : (osName.contains('mac') ? 'libneutron_ffi.dylib' : 'libneutron_ffi.so')
+    def releaseNative = rootProject.file("../sim/target/release/${nativeLibFile}")
+    if (releaseNative.exists()) {
+        from(releaseNative) {
+            into "META-INF/natives/${platformDir}"
+        }
     }
 }
 

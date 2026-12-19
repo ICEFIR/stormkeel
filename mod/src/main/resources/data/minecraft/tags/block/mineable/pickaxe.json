@@ -1,0 +1,12 @@
+{
+  "replace": false,
+  "values": [
+    "neutron:shield_projector",
+    "neutron:kinetic_flux_generator",
+    "neutron:viscous_turbine",
+    "neutron:emp_turret_base",
+    "neutron:accelerator_breech",
+    "neutron:accelerator_coil",
+    "neutron:neutron_crystal_block"
+  ]
+}

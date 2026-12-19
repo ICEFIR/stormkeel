@@ -8,8 +8,12 @@ description = "Standalone Rust wgpu live simulation and debug battle renderer fo
 
 [dependencies]
 bytemuck.workspace = true
+eframe.workspace = true
 glam.workspace = true
 neutron-sim = { path = "../neutron-sim" }
 png.workspace = true
 pollster.workspace = true
 wgpu.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+eframe = { version = "0.31", default-features = false, features = ["default_fonts", "wgpu", "wayland", "x11"] }

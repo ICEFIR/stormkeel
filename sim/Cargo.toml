@@ -14,8 +14,11 @@ repository = "https://github.com/ICEFIR/stormkeel"
 
 [workspace.dependencies]
 bytemuck = { version = "1.21", features = ["derive"] }
+eframe = { version = "0.31", default-features = false, features = ["default_fonts", "wgpu"] }
 glam = "0.29"
 jni = "0.21"
 png = "0.17"
 pollster = "0.4"
+serde = { version = "1.0", features = ["derive"] }
+toml = "0.8"
 wgpu = "24.0"

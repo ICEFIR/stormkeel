@@ -1,17 +1,26 @@
 //! Versioned binary wire layout shared between Rust (`neutron-ffi`) and Java (`NativeSimBridge`).
+//!
+//! ABI v9 appends fixed 32-byte batched `SimCommand` slots after `StepInputHeader` in the reusable
+//! input `ByteBuffer`, and fixed 32-byte `SimEvent` slots after `StepOutputHeader` in the reusable
+//! output `ByteBuffer`—covering macro empire/market/bubble commands, ship subsystem damage/valves,
+//! animated Blueprint Drydock repair, sub-block ERA/durability armor impacts, typed energy fields,
+//! armored sky-torpedoes, APHE/Close/Timed shell fuses, ballistic fire-control, carrier strike wings,
+//! layered AA, bounded `<= 200 ms` server lag compensation, GPU VFX, and priority-budgeted spatial
+//! audio (`EVT_AUDIO_EMIT`) with zero per-entity JNI calls (D-002).
 
-pub const ABI_VERSION: u32 = 1;
+pub const ABI_VERSION: u32 = 9;
 
 /// Fixed 32-byte input header placed at the start of the reusable direct `ByteBuffer` each tick.
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[repr(C)]
 pub struct StepInputHeader {
     pub abi_version: u32,
+    pub _pad0: u32,
     pub tick: u64,
     pub dt_seconds: f32,
     pub command_count: u32,
     pub flags: u32,
-    pub _reserved: u64,
+    pub _reserved: u32,
 }
 
 /// Fixed 40-byte output header written back into the reusable direct `ByteBuffer` each tick.
@@ -34,6 +43,564 @@ pub const STATUS_ABI_MISMATCH: u32 = 1;
 pub const STATUS_BUFFER_TOO_SMALL: u32 = 2;
 pub const STATUS_PANIC_RECOVERED: u32 = 3;
 pub const STATUS_INVALID_WORLD: u32 = 4;
+pub const STATUS_EVENT_OVERFLOW: u32 = 5;
+
+pub const MAX_COMMANDS_PER_TICK: usize = 4096;
+pub const MAX_SNAPSHOT_BYTES: usize = 2 * 1024 * 1024;
+pub const MAX_TRADE_QTY: u32 = 10_000;
+pub const MAX_SHIPS: usize = 256;
+
+/// `StepInputHeader::flags` bit: execute batched commands & emit events without advancing physics time.
+pub const FLAG_COMMANDS_ONLY: u32 = 1;
+
+// --- Batched 32-byte Command Opcodes (Java -> Rust) ---
+pub const CMD_STEP_MACRO_HOURS: u32 = 1;
+pub const CMD_PLAYER_BUBBLE_POS: u32 = 2;
+pub const CMD_MARKET_TRADE: u32 = 3;
+pub const CMD_EVAL_SALVAGE: u32 = 4;
+pub const CMD_REGISTER_CANONICAL_SHIP: u32 = 5;
+pub const CMD_SHIP_LOCALIZED_HIT: u32 = 6;
+pub const CMD_SHIP_TOGGLE_VALVE: u32 = 7;
+pub const CMD_DRYDOCK_REPAIR_STEP: u32 = 8;
+pub const CMD_EMIT_AUDIO_CUE: u32 = 9;
+pub const CMD_EVAL_ARMOR_IMPACT: u32 = 10;
+pub const CMD_EVAL_TYPED_SHIELD_HIT: u32 = 11;
+pub const CMD_SOLVE_FIRE_CONTROL: u32 = 12;
+pub const CMD_EVAL_TORPEDO_INTERCEPT: u32 = 13;
+pub const CMD_EVAL_SHELL_FUSE: u32 = 14;
+pub const CMD_EVAL_AA_ENGAGEMENT: u32 = 15;
+pub const CMD_LAUNCH_STRIKE_WING: u32 = 16;
+pub const CMD_RECORD_SHIP_POSE: u32 = 17;
+pub const CMD_LAG_COMP_RAYCAST: u32 = 18;
+
+// --- Batched 32-byte Event Opcodes (Rust -> Java) ---
+pub const EVT_HYDRATE_FLEET_ACTOR: u32 = 1;
+pub const EVT_DEHYDRATE_FLEET_ACTOR: u32 = 2;
+pub const EVT_MARKET_TRADE_RESULT: u32 = 3;
+pub const EVT_SALVAGE_RESULT: u32 = 4;
+pub const EVT_SHIP_DAMAGE_REPORT: u32 = 5;
+pub const EVT_DRYDOCK_PROGRESS: u32 = 6;
+pub const EVT_VFX_EMIT: u32 = 7;
+pub const EVT_AUDIO_EMIT: u32 = 8;
+pub const EVT_ARMOR_IMPACT_RESULT: u32 = 9;
+pub const EVT_SHIELD_HIT_RESULT: u32 = 10;
+pub const EVT_FIRE_CONTROL_SOLUTION: u32 = 11;
+pub const EVT_TORPEDO_STATUS: u32 = 12;
+pub const EVT_SHELL_FUSE_RESULT: u32 = 13;
+pub const EVT_AA_ENGAGEMENT_RESULT: u32 = 14;
+pub const EVT_STRIKE_WING_STATUS: u32 = 15;
+pub const EVT_LAG_COMP_HIT_RESULT: u32 = 16;
+
+/// Fixed 32-byte command record placed sequentially after `StepInputHeader`.
+/// Layout (all little-endian):
+/// - `[0..4]`: `opcode: u32`
+/// - `[4..8]`: `tag: u32` (caller correlation ID)
+/// - `[8..12]`: `p0: u32`
+/// - `[12..16]`: `p1: u32`
+/// - `[16..20]`: `p2: u32` (or `f32::to_bits`)
+/// - `[20..24]`: `p3: u32` (or `f32::to_bits`)
+/// - `[24..28]`: `p4: u32` (or `f32::to_bits`)
+/// - `[28..32]`: `p5: u32` (or `f32::to_bits`)
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RawCommand {
+    pub opcode: u32,
+    pub tag: u32,
+    pub p0: u32,
+    pub p1: u32,
+    pub p2: u32,
+    pub p3: u32,
+    pub p4: u32,
+    pub p5: u32,
+}
+
+impl RawCommand {
+    pub const SIZE: usize = 32;
+
+    pub fn from_le_bytes(bytes: &[u8]) -> Option<Self> {
+        if bytes.len() < Self::SIZE {
+            return None;
+        }
+        Some(Self {
+            opcode: u32::from_le_bytes(bytes[0..4].try_into().ok()?),
+            tag: u32::from_le_bytes(bytes[4..8].try_into().ok()?),
+            p0: u32::from_le_bytes(bytes[8..12].try_into().ok()?),
+            p1: u32::from_le_bytes(bytes[12..16].try_into().ok()?),
+            p2: u32::from_le_bytes(bytes[16..20].try_into().ok()?),
+            p3: u32::from_le_bytes(bytes[20..24].try_into().ok()?),
+            p4: u32::from_le_bytes(bytes[24..28].try_into().ok()?),
+            p5: u32::from_le_bytes(bytes[28..32].try_into().ok()?),
+        })
+    }
+
+    pub fn to_le_bytes(self) -> [u8; Self::SIZE] {
+        let mut out = [0u8; Self::SIZE];
+        out[0..4].copy_from_slice(&self.opcode.to_le_bytes());
+        out[4..8].copy_from_slice(&self.tag.to_le_bytes());
+        out[8..12].copy_from_slice(&self.p0.to_le_bytes());
+        out[12..16].copy_from_slice(&self.p1.to_le_bytes());
+        out[16..20].copy_from_slice(&self.p2.to_le_bytes());
+        out[20..24].copy_from_slice(&self.p3.to_le_bytes());
+        out[24..28].copy_from_slice(&self.p4.to_le_bytes());
+        out[28..32].copy_from_slice(&self.p5.to_le_bytes());
+        out
+    }
+
+    pub fn step_macro_hours(tag: u32, hours: u32) -> Self {
+        Self {
+            opcode: CMD_STEP_MACRO_HOURS,
+            tag,
+            p0: hours,
+            p1: 0,
+            p2: 0,
+            p3: 0,
+            p4: 0,
+            p5: 0,
+        }
+    }
+
+    pub fn player_bubble_pos(
+        tag: u32,
+        x: f32,
+        y: f32,
+        z: f32,
+        hydrate_radius: f32,
+        dehydrate_radius: f32,
+    ) -> Self {
+        Self {
+            opcode: CMD_PLAYER_BUBBLE_POS,
+            tag,
+            p0: x.to_bits(),
+            p1: y.to_bits(),
+            p2: z.to_bits(),
+            p3: hydrate_radius.to_bits(),
+            p4: dehydrate_radius.to_bits(),
+            p5: 0,
+        }
+    }
+
+    pub fn market_trade(
+        tag: u32,
+        city_idx: u32,
+        commodity_id: u32,
+        qty: u32,
+        player_standing: i32,
+        is_sell: bool,
+    ) -> Self {
+        Self {
+            opcode: CMD_MARKET_TRADE,
+            tag,
+            p0: city_idx,
+            p1: commodity_id,
+            p2: qty,
+            p3: player_standing as u32,
+            p4: u32::from(is_sell),
+            p5: 0,
+        }
+    }
+
+    pub fn eval_salvage(
+        tag: u32,
+        base_ship_value: u64,
+        hull_fraction: f32,
+        emp_disabled: bool,
+    ) -> Self {
+        Self {
+            opcode: CMD_EVAL_SALVAGE,
+            tag,
+            p0: base_ship_value as u32,
+            p1: (base_ship_value >> 32) as u32,
+            p2: hull_fraction.to_bits(),
+            p3: u32::from(emp_disabled),
+            p4: 0,
+            p5: 0,
+        }
+    }
+
+    pub fn register_canonical_ship(tag: u32, sub_level_id: u64, empire_style: u32) -> Self {
+        Self {
+            opcode: CMD_REGISTER_CANONICAL_SHIP,
+            tag,
+            p0: sub_level_id as u32,
+            p1: (sub_level_id >> 32) as u32,
+            p2: empire_style,
+            p3: 0,
+            p4: 0,
+            p5: 0,
+        }
+    }
+
+    pub fn ship_localized_hit(
+        tag: u32,
+        ship_idx: u32,
+        x: f32,
+        y: f32,
+        z: f32,
+        radius: f32,
+        damage: f32,
+    ) -> Self {
+        Self {
+            opcode: CMD_SHIP_LOCALIZED_HIT,
+            tag,
+            p0: ship_idx,
+            p1: x.to_bits(),
+            p2: y.to_bits(),
+            p3: z.to_bits(),
+            p4: radius.to_bits(),
+            p5: damage.to_bits(),
+        }
+    }
+
+    pub fn ship_toggle_valve(tag: u32, ship_idx: u32, node_idx: u32, closed: bool) -> Self {
+        Self {
+            opcode: CMD_SHIP_TOGGLE_VALVE,
+            tag,
+            p0: ship_idx,
+            p1: node_idx,
+            p2: u32::from(closed),
+            p3: 0,
+            p4: 0,
+            p5: 0,
+        }
+    }
+
+    pub fn drydock_repair_step(tag: u32, ship_idx: u32, max_ops: u32) -> Self {
+        Self {
+            opcode: CMD_DRYDOCK_REPAIR_STEP,
+            tag,
+            p0: ship_idx,
+            p1: max_ops,
+            p2: 0,
+            p3: 0,
+            p4: 0,
+            p5: 0,
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn emit_audio_cue(
+        sound_id: u8,
+        priority: u8,
+        empire_style: u8,
+        sub_level_id: u64,
+        x: f32,
+        y: f32,
+        z: f32,
+        packed_params: u32,
+    ) -> Self {
+        Self {
+            opcode: CMD_EMIT_AUDIO_CUE,
+            tag: ((priority as u32) << 16) | ((empire_style as u32) << 8) | (sound_id as u32),
+            p0: sub_level_id as u32,
+            p1: (sub_level_id >> 32) as u32,
+            p2: x.to_bits(),
+            p3: y.to_bits(),
+            p4: z.to_bits(),
+            p5: packed_params,
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn eval_armor_impact(
+        tag: u32,
+        material_id: u8,
+        damage_kind: u8,
+        empire_style: u8,
+        thickness: u8,
+        durability: u8,
+        reactive_armed: bool,
+        spall_liner: bool,
+        is_tandem: bool,
+        impact_angle_deg: f32,
+        caliber_mm: f32,
+        penetration: f32,
+        raw_damage: f32,
+        ship_idx: u32,
+    ) -> Self {
+        let p0 = (material_id as u32)
+            | ((damage_kind as u32) << 8)
+            | (((empire_style & 0x0F) as u32) << 16)
+            | (((thickness & 0x03) as u32) << 20)
+            | (((durability & 0x0F) as u32) << 22)
+            | (u32::from(reactive_armed) << 26)
+            | (u32::from(spall_liner) << 27)
+            | (u32::from(is_tandem) << 28);
+        Self {
+            opcode: CMD_EVAL_ARMOR_IMPACT,
+            tag,
+            p0,
+            p1: impact_angle_deg.to_bits(),
+            p2: caliber_mm.to_bits(),
+            p3: penetration.to_bits(),
+            p4: raw_damage.to_bits(),
+            p5: ship_idx,
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn eval_typed_shield_hit(
+        tag: u32,
+        shield_type_id: u8,
+        damage_kind: u8,
+        empire_style: u8,
+        current_integrity: f32,
+        max_integrity: f32,
+        impact_angle_deg: f32,
+        raw_damage: f32,
+        ship_idx: u32,
+    ) -> Self {
+        Self {
+            opcode: CMD_EVAL_TYPED_SHIELD_HIT,
+            tag,
+            p0: ((empire_style as u32) << 16)
+                | ((damage_kind as u32) << 8)
+                | (shield_type_id as u32),
+            p1: current_integrity.to_bits(),
+            p2: max_integrity.to_bits(),
+            p3: impact_angle_deg.to_bits(),
+            p4: raw_damage.to_bits(),
+            p5: ship_idx,
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn solve_fire_control(
+        tag: u32,
+        rel_x: f32,
+        rel_y: f32,
+        rel_z: f32,
+        rel_vx: f32,
+        rel_vy: f32,
+        rel_vz: f32,
+        muzzle_speed_mps: f32,
+        gravity_mps2: f32,
+        high_arc: bool,
+    ) -> Self {
+        let q10 = |v: f32| -> u16 {
+            if v.is_finite() {
+                (v * 10.0).round().clamp(-32768.0, 32767.0) as i16 as u16
+            } else {
+                0
+            }
+        };
+        let g_cm = if gravity_mps2.is_finite() {
+            (gravity_mps2 * 100.0).round().clamp(0.0, 32767.0) as u32
+        } else {
+            981
+        };
+        let p3 = ((q10(rel_vx) as u32) << 16) | (q10(rel_vy) as u32);
+        let p4 = (u32::from(high_arc) << 31) | ((g_cm & 0x7FFF) << 16) | (q10(rel_vz) as u32);
+        Self {
+            opcode: CMD_SOLVE_FIRE_CONTROL,
+            tag,
+            p0: rel_x.to_bits(),
+            p1: rel_y.to_bits(),
+            p2: rel_z.to_bits(),
+            p3,
+            p4,
+            p5: muzzle_speed_mps.to_bits(),
+        }
+    }
+
+    pub fn eval_torpedo_intercept(
+        tag: u32,
+        torpedo_id: u8,
+        current_hp: f32,
+        pd_damage: f32,
+        pd_pen: f32,
+        distance_to_target_m: f32,
+        ship_idx: u32,
+    ) -> Self {
+        Self {
+            opcode: CMD_EVAL_TORPEDO_INTERCEPT,
+            tag,
+            p0: torpedo_id as u32,
+            p1: current_hp.to_bits(),
+            p2: pd_damage.to_bits(),
+            p3: pd_pen.to_bits(),
+            p4: distance_to_target_m.to_bits(),
+            p5: ship_idx,
+        }
+    }
+
+    pub fn eval_shell_fuse(
+        tag: u32,
+        shell_id: u8,
+        base_damage: f32,
+        struck_thickness_mm: f32,
+        closest_approach_m: f32,
+        elapsed_flight_sec: f32,
+        programmed_fuse_sec: f32,
+    ) -> Self {
+        Self {
+            opcode: CMD_EVAL_SHELL_FUSE,
+            tag,
+            p0: shell_id as u32,
+            p1: base_damage.to_bits(),
+            p2: struck_thickness_mm.to_bits(),
+            p3: closest_approach_m.to_bits(),
+            p4: elapsed_flight_sec.to_bits(),
+            p5: programmed_fuse_sec.to_bits(),
+        }
+    }
+
+    /// Evaluate AA engagement against an incoming carrier strike squadron (`CMD_EVAL_AA_ENGAGEMENT`).
+    /// `p0`: `(craft_count << 16) | (aa_kind << 8) | craft_kind`
+    #[allow(clippy::too_many_arguments)]
+    pub fn eval_aa_engagement(
+        tag: u32,
+        craft_kind: u8,
+        aa_kind: u8,
+        craft_count: u16,
+        range_m: f32,
+        exposure_seconds: f32,
+        ecm_jamming: f32,
+        defender_radar_range_m: f32,
+        ship_idx: u32,
+    ) -> Self {
+        Self {
+            opcode: CMD_EVAL_AA_ENGAGEMENT,
+            tag,
+            p0: ((craft_count as u32) << 16) | ((aa_kind as u32) << 8) | (craft_kind as u32),
+            p1: range_m.to_bits(),
+            p2: exposure_seconds.to_bits(),
+            p3: ecm_jamming.to_bits(),
+            p4: defender_radar_range_m.to_bits(),
+            p5: ship_idx,
+        }
+    }
+
+    /// Launch a zero-GC Carrier Strike Wing (`CMD_LAUNCH_STRIKE_WING`).
+    /// `p0`: `(craft_count << 16) | (empire_style << 8) | craft_kind`
+    #[allow(clippy::too_many_arguments)]
+    pub fn launch_strike_wing(
+        tag: u32,
+        craft_kind: u8,
+        empire_style: u8,
+        craft_count: u16,
+        ship_idx: u32,
+        target_dx: f32,
+        target_dy: f32,
+        target_dz: f32,
+    ) -> Self {
+        Self {
+            opcode: CMD_LAUNCH_STRIKE_WING,
+            tag,
+            p0: ((craft_count as u32) << 16) | ((empire_style as u32) << 8) | (craft_kind as u32),
+            p1: ship_idx,
+            p2: target_dx.to_bits(),
+            p3: target_dy.to_bits(),
+            p4: target_dz.to_bits(),
+            p5: 0,
+        }
+    }
+
+    /// Record authoritative ship pose for tick-indexed lag compensation (`CMD_RECORD_SHIP_POSE`).
+    pub fn record_ship_pose(
+        tag: u32,
+        ship_idx: u32,
+        x: f32,
+        y: f32,
+        z: f32,
+        radius: f32,
+    ) -> Self {
+        Self {
+            opcode: CMD_RECORD_SHIP_POSE,
+            tag,
+            p0: ship_idx,
+            p1: x.to_bits(),
+            p2: y.to_bits(),
+            p3: z.to_bits(),
+            p4: radius.to_bits(),
+            p5: 0,
+        }
+    }
+
+    /// Perform bounded (`<= 200 ms`) server-side lag-compensated raycast (`CMD_LAG_COMP_RAYCAST`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn lag_comp_raycast(
+        tag: u32,
+        ship_idx: u16,
+        requested_rewind_ticks: u16,
+        origin_x: f32,
+        origin_y: f32,
+        origin_z: f32,
+        yaw_rad: f32,
+        pitch_rad: f32,
+        max_range: f32,
+    ) -> Self {
+        let wrapped_yaw = if yaw_rad.is_finite() {
+            (yaw_rad + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU)
+                - std::f32::consts::PI
+        } else {
+            0.0
+        };
+        let safe_pitch = if pitch_rad.is_finite() { pitch_rad } else { 0.0 };
+        let q_yaw = ((wrapped_yaw / std::f32::consts::PI).clamp(-1.0, 1.0) * 32767.0).round() as i16;
+        let q_pitch =
+            ((safe_pitch / std::f32::consts::FRAC_PI_2).clamp(-1.0, 1.0) * 32767.0).round() as i16;
+        Self {
+            opcode: CMD_LAG_COMP_RAYCAST,
+            tag,
+            p0: ((requested_rewind_ticks as u32) << 16) | (ship_idx as u32),
+            p1: origin_x.to_bits(),
+            p2: origin_y.to_bits(),
+            p3: origin_z.to_bits(),
+            p4: (((q_yaw as u16) as u32) << 16) | ((q_pitch as u16) as u32),
+            p5: max_range.to_bits(),
+        }
+    }
+}
+
+/// Fixed 32-byte event record written sequentially after `StepOutputHeader`.
+/// Layout (all little-endian):
+/// - `[0..4]`: `opcode: u32`
+/// - `[4..8]`: `tag_or_bloc: u32` (`tag`, `owner_bloc`, `(empire_style << 8) | vfx_kind`, or `(priority << 16) | (empire_style << 8) | sound_id` for `EVT_AUDIO_EMIT`)
+/// - `[8..16]`: `primary_u64: u64` (`convoy_id`, `sub_level_id`, `total_credits`, `payout_credits`, `(era << 48) | (dur_loss << 40) | (outcome << 32) | mat_id`, `(flags << 32) | shield_id`, `solvable` for `EVT_FIRE_CONTROL_SOLUTION`, `(troops << 40) | (status << 32) | torp_id` for `EVT_TORPEDO_STATUS`, or `(outcome << 32) | shell_id` for `EVT_SHELL_FUSE_RESULT`)
+/// - `[16..20]`: `a: u32` (`x` bits; `hull_damage`; `damage_applied`; `yaw_rad` for `EVT_FIRE_CONTROL_SOLUTION`; `remaining_hp` for `EVT_TORPEDO_STATUS`; `total_damage` for `EVT_SHELL_FUSE_RESULT`)
+/// - `[20..24]`: `b: u32` (`y` bits; `penetrating_damage`; `remaining_integrity`; `pitch_rad` for `EVT_FIRE_CONTROL_SOLUTION`; `payload_damage` for `EVT_TORPEDO_STATUS`; `internal_blast` for `EVT_SHELL_FUSE_RESULT`)
+/// - `[24..28]`: `c: u32` (`z` bits; `spall_damage`; `remaining_integrity_frac`; `flight_time_sec` for `EVT_FIRE_CONTROL_SOLUTION`; `shield_drain_aura` for `EVT_TORPEDO_STATUS`)
+/// - `[28..32]`: `d: u32` (`intensity` bits; packed audio params; `effective_thickness_mm`; `burrow_blocks` for `EVT_TORPEDO_STATUS`; `became_derelict`; `repair_completed`)
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RawEvent {
+    pub opcode: u32,
+    pub tag_or_bloc: u32,
+    pub primary_u64: u64,
+    pub a: u32,
+    pub b: u32,
+    pub c: u32,
+    pub d: u32,
+}
+
+impl RawEvent {
+    pub const SIZE: usize = 32;
+
+    pub fn to_le_bytes(self) -> [u8; Self::SIZE] {
+        let mut out = [0u8; Self::SIZE];
+        out[0..4].copy_from_slice(&self.opcode.to_le_bytes());
+        out[4..8].copy_from_slice(&self.tag_or_bloc.to_le_bytes());
+        out[8..16].copy_from_slice(&self.primary_u64.to_le_bytes());
+        out[16..20].copy_from_slice(&self.a.to_le_bytes());
+        out[20..24].copy_from_slice(&self.b.to_le_bytes());
+        out[24..28].copy_from_slice(&self.c.to_le_bytes());
+        out[28..32].copy_from_slice(&self.d.to_le_bytes());
+        out
+    }
+
+    pub fn from_le_bytes(bytes: &[u8]) -> Option<Self> {
+        if bytes.len() < Self::SIZE {
+            return None;
+        }
+        Some(Self {
+            opcode: u32::from_le_bytes(bytes[0..4].try_into().ok()?),
+            tag_or_bloc: u32::from_le_bytes(bytes[4..8].try_into().ok()?),
+            primary_u64: u64::from_le_bytes(bytes[8..16].try_into().ok()?),
+            a: u32::from_le_bytes(bytes[16..20].try_into().ok()?),
+            b: u32::from_le_bytes(bytes[20..24].try_into().ok()?),
+            c: u32::from_le_bytes(bytes[24..28].try_into().ok()?),
+            d: u32::from_le_bytes(bytes[28..32].try_into().ok()?),
+        })
+    }
+}
 
 impl StepInputHeader {
     pub const SIZE: usize = 32;
@@ -44,6 +611,7 @@ impl StepInputHeader {
         }
         Some(Self {
             abi_version: u32::from_le_bytes(bytes[0..4].try_into().ok()?),
+            _pad0: 0,
             tick: u64::from_le_bytes(bytes[8..16].try_into().ok()?),
             dt_seconds: f32::from_le_bytes(bytes[16..20].try_into().ok()?),
             command_count: u32::from_le_bytes(bytes[20..24].try_into().ok()?),

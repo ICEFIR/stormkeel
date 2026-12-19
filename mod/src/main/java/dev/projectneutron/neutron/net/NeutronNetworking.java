@@ -1,0 +1,90 @@
+package dev.projectneutron.neutron.net;
+
+import dev.projectneutron.neutron.lab.NeutronLabService;
+import net.minecraft.server.level.ServerPlayer;
+import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
+import net.neoforged.neoforge.network.handling.IPayloadContext;
+import net.neoforged.neoforge.network.registration.PayloadRegistrar;
+
+import java.util.function.Consumer;
+
+/**
+ * NeoForge 1.21.1 CustomPacketPayload registration for Stormkeel.
+ *
+ * Strictly free of any `net.minecraft.client.*` imports or class references; `NeutronClientMod`
+ * (`Dist.CLIENT`) registers the concrete client handlers at client startup.
+ */
+public final class NeutronNetworking {
+    public static final String PROTOCOL_VERSION = "3";
+
+    private static volatile Consumer<NeutronSimEventsPayload> clientHandler = payload -> {};
+    private static volatile Consumer<NeutronBattleSnapshotPayload> snapshotHandler = payload -> {};
+    private static volatile Consumer<NeutronOpenLabPayload> openLabHandler = payload -> {};
+
+    private NeutronNetworking() {}
+
+    public static void registerClientHandler(Consumer<NeutronSimEventsPayload> handler) {
+        if (handler != null) {
+            clientHandler = handler;
+        }
+    }
+
+    public static void registerSnapshotHandler(Consumer<NeutronBattleSnapshotPayload> handler) {
+        if (handler != null) {
+            snapshotHandler = handler;
+        }
+    }
+
+    public static void registerOpenLabHandler(Consumer<NeutronOpenLabPayload> handler) {
+        if (handler != null) {
+            openLabHandler = handler;
+        }
+    }
+
+    public static void registerPayloads(RegisterPayloadHandlersEvent event) {
+        PayloadRegistrar registrar = event.registrar(PROTOCOL_VERSION);
+        registrar.playToClient(
+            NeutronSimEventsPayload.TYPE,
+            NeutronSimEventsPayload.STREAM_CODEC,
+            NeutronNetworking::handleSimEventsOnClient
+        );
+        registrar.playToClient(
+            NeutronBattleSnapshotPayload.TYPE,
+            NeutronBattleSnapshotPayload.STREAM_CODEC,
+            NeutronNetworking::handleBattleSnapshotOnClient
+        );
+        registrar.playToClient(
+            NeutronOpenLabPayload.TYPE,
+            NeutronOpenLabPayload.STREAM_CODEC,
+            NeutronNetworking::handleOpenLabOnClient
+        );
+        registrar.playToServer(
+            NeutronLabActionPayload.TYPE,
+            NeutronLabActionPayload.STREAM_CODEC,
+            NeutronNetworking::handleLabActionOnServer
+        );
+    }
+
+    private static void handleSimEventsOnClient(NeutronSimEventsPayload payload, IPayloadContext context) {
+        Consumer<NeutronSimEventsPayload> handler = clientHandler;
+        context.enqueueWork(() -> handler.accept(payload));
+    }
+
+    private static void handleBattleSnapshotOnClient(NeutronBattleSnapshotPayload payload, IPayloadContext context) {
+        Consumer<NeutronBattleSnapshotPayload> handler = snapshotHandler;
+        context.enqueueWork(() -> handler.accept(payload));
+    }
+
+    private static void handleOpenLabOnClient(NeutronOpenLabPayload payload, IPayloadContext context) {
+        Consumer<NeutronOpenLabPayload> handler = openLabHandler;
+        context.enqueueWork(() -> handler.accept(payload));
+    }
+
+    private static void handleLabActionOnServer(NeutronLabActionPayload payload, IPayloadContext context) {
+        context.enqueueWork(() -> {
+            if (context.player() instanceof ServerPlayer serverPlayer) {
+                NeutronLabService.handlePlayerAction(serverPlayer, payload);
+            }
+        });
+    }
+}

@@ -1,0 +1,272 @@
+package dev.projectneutron.neutron.gametest;
+
+import dev.projectneutron.neutron.NeutronMod;
+import dev.projectneutron.neutron.block.NeutronBlocks;
+import dev.projectneutron.neutron.item.NeutronItems;
+import dev.projectneutron.neutron.lab.NeutronLabService;
+import dev.projectneutron.neutron.lab.PremadeShipBlueprints;
+import dev.projectneutron.neutron.net.NeutronBattleSnapshotPayload;
+import dev.projectneutron.neutron.net.NeutronLabActionPayload;
+import dev.projectneutron.neutron.sim.NativeSimBridge;
+import dev.projectneutron.neutron.sim.NeutronSimManager;
+import dev.projectneutron.neutron.sim.NeutronWorldSavedData;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.core.BlockPos;
+import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.event.RegisterGameTestsEvent;
+import net.neoforged.neoforge.gametest.GameTestHolder;
+import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+
+/**
+ * Live headless Minecraft 1.21.1 NeoForge `GameTest` suite (`just mod-gametest`).
+ *
+ * Verifies real block placement, diegetic right-click interactions, live Rust SIMD JNI (`ABI_VERSION = 9`)
+ * inside a running Minecraft server, `/neutron` commands, and Overworld `SavedData` snapshots.
+ */
+@GameTestHolder(NeutronMod.MOD_ID)
+@PrefixGameTestTemplate(false)
+public final class NeutronGameTests {
+    private NeutronGameTests() {}
+
+    public static void registerGameTests(RegisterGameTestsEvent event) {
+        event.register(NeutronGameTests.class);
+    }
+
+    @GameTest(template = "empty")
+    public static void rustSimLiveAndAllBlocksPlaceable(GameTestHelper helper) {
+        NeutronSimManager mgr = NeutronSimManager.getInstance();
+        helper.assertTrue(mgr.isRunning(), "Rust SIMD NativeSimBridge must be live inside GameTest server");
+
+        helper.setBlock(new BlockPos(0, 1, 0), NeutronBlocks.SHIELD_PROJECTOR.get());
+        helper.setBlock(new BlockPos(1, 1, 0), NeutronBlocks.KINETIC_FLUX_GENERATOR.get());
+        helper.setBlock(new BlockPos(2, 1, 0), NeutronBlocks.VISCOUS_TURBINE.get());
+        helper.setBlock(new BlockPos(3, 1, 0), NeutronBlocks.EMP_TURRET_BASE.get());
+        helper.setBlock(new BlockPos(0, 1, 2), NeutronBlocks.ACCELERATOR_BREECH.get());
+        helper.setBlock(new BlockPos(1, 1, 2), NeutronBlocks.ACCELERATOR_COIL.get());
+        helper.setBlock(new BlockPos(2, 1, 2), NeutronBlocks.NEUTRON_CRYSTAL_BLOCK.get());
+
+        helper.assertBlockPresent(NeutronBlocks.SHIELD_PROJECTOR.get(), new BlockPos(0, 1, 0));
+        helper.assertBlockPresent(NeutronBlocks.KINETIC_FLUX_GENERATOR.get(), new BlockPos(1, 1, 0));
+        helper.assertBlockPresent(NeutronBlocks.VISCOUS_TURBINE.get(), new BlockPos(2, 1, 0));
+        helper.assertBlockPresent(NeutronBlocks.EMP_TURRET_BASE.get(), new BlockPos(3, 1, 0));
+        helper.assertBlockPresent(NeutronBlocks.ACCELERATOR_BREECH.get(), new BlockPos(0, 1, 2));
+        helper.assertBlockPresent(NeutronBlocks.ACCELERATOR_COIL.get(), new BlockPos(1, 1, 2));
+        helper.assertBlockPresent(NeutronBlocks.NEUTRON_CRYSTAL_BLOCK.get(), new BlockPos(2, 1, 2));
+
+        // Guard against X-ray neighbor face culling on all 6 non-full-cube machinery models.
+        helper.assertTrue(!NeutronBlocks.SHIELD_PROJECTOR.get().defaultBlockState().canOcclude(), "shield_projector must set noOcclusion()");
+        helper.assertTrue(!NeutronBlocks.KINETIC_FLUX_GENERATOR.get().defaultBlockState().canOcclude(), "kinetic_flux_generator must set noOcclusion()");
+        helper.assertTrue(!NeutronBlocks.VISCOUS_TURBINE.get().defaultBlockState().canOcclude(), "viscous_turbine must set noOcclusion()");
+        helper.assertTrue(!NeutronBlocks.EMP_TURRET_BASE.get().defaultBlockState().canOcclude(), "emp_turret_base must set noOcclusion()");
+        helper.assertTrue(!NeutronBlocks.ACCELERATOR_BREECH.get().defaultBlockState().canOcclude(), "accelerator_breech must set noOcclusion()");
+        helper.assertTrue(!NeutronBlocks.ACCELERATOR_COIL.get().defaultBlockState().canOcclude(), "accelerator_coil must set noOcclusion()");
+        helper.assertTrue(NeutronBlocks.NEUTRON_CRYSTAL_BLOCK.get().defaultBlockState().canOcclude(), "neutron_crystal_block is a full cube");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty")
+    public static void diegeticBlockAndItemInteractionsRunRustSimWithoutAdvancingClock(GameTestHelper helper) {
+        NeutronSimManager mgr = NeutronSimManager.getInstance();
+        helper.assertTrue(mgr.isRunning(), "Rust SIMD NativeSimBridge must be live");
+
+        BlockPos shieldPos = new BlockPos(0, 1, 0);
+        BlockPos breechPos = new BlockPos(1, 1, 0);
+        BlockPos coil1Pos = new BlockPos(2, 1, 0);
+        BlockPos coil2Pos = new BlockPos(3, 1, 0);
+        BlockPos valvePos = new BlockPos(0, 1, 2);
+        BlockPos empPos = new BlockPos(1, 1, 2);
+
+        helper.setBlock(shieldPos, NeutronBlocks.SHIELD_PROJECTOR.get());
+        helper.setBlock(breechPos, NeutronBlocks.ACCELERATOR_BREECH.get());
+        helper.setBlock(coil1Pos, NeutronBlocks.ACCELERATOR_COIL.get());
+        helper.setBlock(coil2Pos, NeutronBlocks.ACCELERATOR_COIL.get());
+        helper.setBlock(valvePos, NeutronBlocks.VISCOUS_TURBINE.get());
+        helper.setBlock(empPos, NeutronBlocks.EMP_TURRET_BASE.get());
+
+        long serverTickBefore = mgr.currentTick();
+        long stepsBefore = mgr.totalSimSteps();
+        // Use distinct mock players so each block click passes server-side per-player cooldown cleanly.
+        helper.useBlock(shieldPos, helper.makeMockPlayer(GameType.SURVIVAL));
+        helper.useBlock(breechPos, helper.makeMockPlayer(GameType.SURVIVAL));
+        helper.useBlock(valvePos, helper.makeMockPlayer(GameType.SURVIVAL));
+        helper.useBlock(empPos, helper.makeMockPlayer(GameType.SURVIVAL));
+
+        // Verify handheld D-016 items (`EmpLauncherItem` & `NeutronBlueprintItem`) execute live Rust commands.
+        var itemPlayer = helper.makeMockPlayer(GameType.SURVIVAL);
+        itemPlayer.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(NeutronItems.EMP_LAUNCHER.get()));
+        NeutronItems.EMP_LAUNCHER.get().use(helper.getLevel(), itemPlayer, InteractionHand.MAIN_HAND);
+        itemPlayer.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(NeutronItems.NEUTRON_BLUEPRINT.get()));
+        NeutronItems.NEUTRON_BLUEPRINT.get().use(helper.getLevel(), itemPlayer, InteractionHand.MAIN_HAND);
+
+        helper.assertTrue(
+            mgr.totalSimSteps() == stepsBefore + 6,
+            "all 4 block clicks + 2 item uses must execute 6 Rust command batches (got "
+                + (mgr.totalSimSteps() - stepsBefore) + ")"
+        );
+        helper.assertTrue(
+            mgr.currentTick() == serverTickBefore,
+            "interactive command batches must NOT accelerate the authoritative 20Hz server tick clock"
+        );
+        NativeSimBridge.StepSummary summary = mgr.lastSummary();
+        helper.assertTrue(
+            summary.abiVersion() == NativeSimBridge.ABI_VERSION,
+            "ABI version mismatch: expected " + NativeSimBridge.ABI_VERSION + " got " + summary.abiVersion()
+        );
+        helper.assertTrue(
+            summary.statusCode() == NativeSimBridge.STATUS_OK,
+            "Rust sim step status must be STATUS_OK (got " + summary.statusCode() + ")"
+        );
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty")
+    public static void neutronCommandsAndOverworldSavedDataWorkLive(GameTestHelper helper) {
+        MinecraftServer server = helper.getLevel().getServer();
+        CommandSourceStack source = server.createCommandSourceStack().withPermission(4).withSuppressedOutput();
+
+        try {
+            int rStatus = server.getCommands().getDispatcher().execute("neutron status", source);
+            int rFire = server.getCommands().getDispatcher().execute("neutron fire-control 240 15 160 false", source);
+            int rAa = server.getCommands().getDispatcher().execute("neutron aa-test 2 6 7 150 0.1", source);
+            int rCarrier = server.getCommands().getDispatcher().execute("neutron carrier 2 6 180", source);
+            int rArmor = server.getCommands().getDispatcher().execute("neutron armor-test 2 0 65 180 60 200 1 true", source);
+
+            helper.assertTrue(rStatus == 1, "/neutron status must succeed");
+            helper.assertTrue(rFire == 1, "/neutron fire-control must solve intercept");
+            helper.assertTrue(rAa == 1, "/neutron aa-test (Honey-Web Flak) must succeed");
+            helper.assertTrue(rCarrier == 1, "/neutron carrier launch must succeed");
+            helper.assertTrue(rArmor == 1, "/neutron armor-test (Half-Plate + ERA) must succeed");
+        } catch (com.mojang.brigadier.exceptions.CommandSyntaxException e) {
+            helper.fail("Command syntax error: " + e.getMessage());
+            return;
+        }
+
+        NeutronWorldSavedData savedData = NeutronWorldSavedData.getOrCreate(server.overworld());
+        helper.assertTrue(savedData != null, "Overworld SavedData must be accessible");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty")
+    public static void survivalRecipesBlockEvictionAndLagCompCommandsWorkLive(GameTestHelper helper) {
+        MinecraftServer server = helper.getLevel().getServer();
+        String[] expectedRecipes = {
+            "resonant_crystal",
+            "neutron_crystal_block",
+            "shield_projector",
+            "kinetic_flux_generator",
+            "viscous_turbine",
+            "emp_turret_base",
+            "accelerator_breech",
+            "accelerator_coil",
+            "emp_launcher",
+            "neutron_blueprint"
+        };
+        for (String r : expectedRecipes) {
+            ResourceLocation id = ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, r);
+            helper.assertTrue(
+                server.getRecipeManager().byKey(id).isPresent(),
+                "Missing Survival crafting recipe: " + id
+            );
+        }
+
+        // Verify ShieldProjectorBlock adds tracked state on click and evicts it cleanly on removal.
+        NeutronSimManager mgr = NeutronSimManager.getInstance();
+        BlockPos pos = new BlockPos(2, 1, 2);
+        helper.setBlock(pos, NeutronBlocks.SHIELD_PROJECTOR.get());
+        helper.useBlock(pos, helper.makeMockPlayer(GameType.SURVIVAL));
+        int trackedAfterClick = mgr.trackedShieldCount();
+        helper.assertTrue(trackedAfterClick >= 1, "shield projector must register on click");
+        helper.setBlock(pos, Blocks.AIR);
+        helper.assertTrue(
+            mgr.trackedShieldCount() < trackedAfterClick,
+            "breaking shield projector must evict tracked state via onRemove"
+        );
+
+        // Verify live /neutron perf & /neutron lagcomp-test against Rust ABI v9.
+        CommandSourceStack source = server.createCommandSourceStack().withPermission(4).withSuppressedOutput();
+        try {
+            helper.assertTrue(
+                server.getCommands().getDispatcher().execute("neutron perf", source) == 1,
+                "/neutron perf must succeed"
+            );
+            helper.assertTrue(
+                server.getCommands().getDispatcher().execute("neutron lagcomp-test 10", source) == 1,
+                "/neutron lagcomp-test must succeed with 200ms clamp"
+            );
+        } catch (com.mojang.brigadier.exceptions.CommandSyntaxException e) {
+            helper.fail("Command syntax error: " + e.getMessage());
+            return;
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty")
+    public static void automatedSurvivalShipJourneyEndToEnd(GameTestHelper helper) {
+        NeutronSimManager mgr = NeutronSimManager.getInstance();
+        helper.assertTrue(mgr.isRunning(), "Rust SIMD bridge must be live for E2E journey");
+
+        BlockPos origin = helper.absolutePos(new BlockPos(0, 2, 0));
+        PremadeShipBlueprints.SpawnResult skiff = PremadeShipBlueprints.spawn(
+            helper.getLevel(), origin, PremadeShipBlueprints.Preset.GUNBOAT_SKIFF, 0
+        );
+        helper.assertTrue(skiff.blocksPlaced() >= 100, "Starter Gunboat Skiff must assemble >= 100 blocks");
+        helper.assertTrue(skiff.shieldsRegistered() == 1, "Skiff must register 1 active 3D shield dome");
+
+        PremadeShipBlueprints.SpawnResult drydock = PremadeShipBlueprints.spawn(
+            helper.getLevel(), origin.offset(18, 0, 0), PremadeShipBlueprints.Preset.DRYDOCK_SLIPWAY, 1
+        );
+        helper.assertTrue(drydock.drydocksRegistered() == 1, "Drydock slipway must register 1 hologram zone");
+
+        NeutronBattleSnapshotPayload snap = mgr.buildDimensionSnapshot(helper.getLevel().dimension());
+        helper.assertTrue(!snap.shieldDomes().isEmpty(), "Battle snapshot must include active shield domes");
+        helper.assertTrue(!snap.drydockHolos().isEmpty(), "Battle snapshot must include active drydock holos");
+
+        int[] labScenarios = {
+            NeutronLabActionPayload.ACTION_DEMO_SWARM_SALVO,
+            NeutronLabActionPayload.ACTION_DEMO_CARRIER_VS_AA,
+            NeutronLabActionPayload.ACTION_DEMO_PIPE_BREACH,
+            NeutronLabActionPayload.ACTION_DEMO_ISOLATION_VALVE,
+            NeutronLabActionPayload.ACTION_DEMO_DRYDOCK_REPAIR,
+            NeutronLabActionPayload.ACTION_DEMO_TORPEDO_CIWS,
+            NeutronLabActionPayload.ACTION_DEMO_ARMOR_RANGE,
+            NeutronLabActionPayload.ACTION_DEMO_LAG_COMP
+        };
+        for (int actionId : labScenarios) {
+            NeutronLabService.LabActionResult res = NeutronLabService.executeAction(
+                helper.getLevel(), origin, actionId, 1
+            );
+            helper.assertTrue(res.success(), "Lab scenario " + actionId + " failed: " + res.summary());
+        }
+
+        // Verify unloaded-chunk guard aborts cleanly without forcing synchronous chunk generation
+        PremadeShipBlueprints.SpawnResult unloaded = PremadeShipBlueprints.spawn(
+            helper.getLevel(), origin.offset(100_000, 0, 100_000), PremadeShipBlueprints.Preset.GUNBOAT_SKIFF, 0
+        );
+        helper.assertTrue(!unloaded.succeeded() && unloaded.blocksPlaced() == 0, "Unloaded chunk spawn must abort cleanly");
+
+        // Verify /neutron spawn command also works live through Brigadier at a loaded position
+        MinecraftServer server = helper.getLevel().getServer();
+        CommandSourceStack source = server.createCommandSourceStack()
+            .withPermission(4)
+            .withPosition(Vec3.atCenterOf(origin))
+            .withSuppressedOutput();
+        try {
+            helper.assertTrue(
+                server.getCommands().getDispatcher().execute("neutron spawn destroyer 1", source) == 1,
+                "/neutron spawn destroyer 1 must succeed at loaded position"
+            );
+        } catch (com.mojang.brigadier.exceptions.CommandSyntaxException e) {
+            helper.fail("Command syntax error: " + e.getMessage());
+            return;
+        }
+        helper.succeed();
+    }
+}

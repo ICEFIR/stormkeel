@@ -1,0 +1,43 @@
+# Stormkeel v0.1 Economy, Commodities, Sinks & Progression Milestones
+# Loaded by `neutron-sim` (`economy.rs`, `world_graph.rs`).
+
+[milestones_credits]
+skiff = 4500
+corvette = 18000
+cruiser = 65000
+dreadnought = 210000
+leviathan = 550000
+
+[soak_targets]
+# Expected healthy bounds after 100 simulated hours across all 5 player archetypes.
+min_faucet_sink_ratio = 0.65
+max_faucet_sink_ratio = 1.65
+min_corvette_hour = 4.0
+max_corvette_hour = 22.0
+min_cruiser_hour = 14.0
+max_cruiser_hour = 50.0
+min_dreadnought_hour = 38.0
+max_dreadnought_hour = 98.0
+min_city_turnover_per_hour = 12.0
+
+[sinks]
+docking_tariff_rate = 0.04
+crew_wage_per_hour_skiff = 45
+crew_wage_per_hour_corvette = 140
+crew_wage_per_hour_cruiser = 420
+crew_wage_per_hour_dreadnought = 1150
+repair_cost_fraction = 0.14
+ammo_burn_credits_per_sortie = 520
+war_attrition_rate_per_hour = 0.08
+
+[commodities]
+resonant_crystal = 240
+honey_fluid = 65
+wild_blossom_honey = 135
+cryo_coolant = 115
+artillery_shells = 95
+physical_missiles = 130
+arcane_charges = 185
+tungsten_ore = 85
+timber_weave = 90
+salvage_scrap = 155

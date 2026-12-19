@@ -1,27 +1,52 @@
 //! Zero-copy batched `ByteBuffer` JNI bridge for Stormkeel (D-002, D-008).
 //!
 //! Every exported FFI symbol wraps in `std::panic::catch_unwind` so a Rust fault never aborts the JVM.
+//! ABI v7 decodes batched 32-byte `RawCommand` records after `StepInputHeader`, writes batched
+//! 32-byte `RawEvent` records after `StepOutputHeader` (macro world, markets, ship subsystem damage,
+//! drydock repair, sub-block ERA/durability armor, typed shields, armored sky-torpedoes, APHE/Close fuses,
+//! ballistic fire-control, GPU VFX, priority-budgeted spatial audio), and exposes atomic `SavedData` snapshot FFI.
 
 use std::collections::HashMap;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Mutex, OnceLock};
 
-use jni::objects::{JByteBuffer, JClass};
-use jni::sys::{jint, jlong};
+use jni::objects::{JByteBuffer, JClass, JString};
+use jni::sys::{jint, jlong, jstring};
 use jni::JNIEnv;
 
 use neutron_sim::abi::{
-    StepInputHeader, StepOutputHeader, ABI_VERSION, STATUS_ABI_MISMATCH, STATUS_BUFFER_TOO_SMALL,
-    STATUS_INVALID_WORLD, STATUS_PANIC_RECOVERED,
+    RawCommand, RawEvent, StepInputHeader, StepOutputHeader, ABI_VERSION, MAX_COMMANDS_PER_TICK,
+    MAX_SNAPSHOT_BYTES, STATUS_ABI_MISMATCH, STATUS_BUFFER_TOO_SMALL, STATUS_EVENT_OVERFLOW,
+    STATUS_INVALID_WORLD, STATUS_OK, STATUS_PANIC_RECOVERED,
 };
+use neutron_sim::world_graph::MacroWorldSim;
 use neutron_sim::WorldSim;
 
-static NEXT_HANDLE: AtomicI64 = AtomicI64::new(1);
-static WORLDS: OnceLock<Mutex<HashMap<i64, WorldSim>>> = OnceLock::new();
+struct FfiWorldEntry {
+    sim: WorldSim,
+    cmd_scratch: Vec<RawCommand>,
+}
 
-fn worlds() -> &'static Mutex<HashMap<i64, WorldSim>> {
+static NEXT_HANDLE: AtomicI64 = AtomicI64::new(1);
+static WORLDS: OnceLock<Mutex<HashMap<i64, FfiWorldEntry>>> = OnceLock::new();
+
+fn worlds() -> &'static Mutex<HashMap<i64, FfiWorldEntry>> {
     WORLDS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// Pure-Rust disjointness check preventing aliasing UB across raw JNI direct ByteBuffers.
+pub fn ranges_disjoint(a_ptr: usize, a_len: usize, b_ptr: usize, b_len: usize) -> bool {
+    if a_len == 0 || b_len == 0 {
+        return true;
+    }
+    let Some(a_end) = a_ptr.checked_add(a_len) else {
+        return false;
+    };
+    let Some(b_end) = b_ptr.checked_add(b_len) else {
+        return false;
+    };
+    a_end <= b_ptr || b_end <= a_ptr
 }
 
 /// Pure-Rust entry point shared by JNI and unit tests.
@@ -38,15 +63,44 @@ pub fn step_world_buffers(world_handle: i64, input: &[u8], output: &mut [u8]) ->
             return write_error(output, STATUS_ABI_MISMATCH);
         }
 
+        let cmd_count = header.command_count as usize;
+        if cmd_count > MAX_COMMANDS_PER_TICK {
+            return write_error(output, STATUS_BUFFER_TOO_SMALL);
+        }
+        let required_in =
+            StepInputHeader::SIZE.saturating_add(cmd_count.saturating_mul(RawCommand::SIZE));
+        if input.len() < required_in {
+            return write_error(output, STATUS_BUFFER_TOO_SMALL);
+        }
+
         let mut guard = match worlds().lock() {
             Ok(g) => g,
             Err(poisoned) => poisoned.into_inner(),
         };
-        let Some(world) = guard.get_mut(&world_handle) else {
+        let Some(entry) = guard.get_mut(&world_handle) else {
             return write_error(output, STATUS_INVALID_WORLD);
         };
 
-        let out_header = world.step_with_header(header);
+        entry.cmd_scratch.clear();
+        for i in 0..cmd_count {
+            let off = StepInputHeader::SIZE + i * RawCommand::SIZE;
+            if let Some(cmd) = RawCommand::from_le_bytes(&input[off..off + RawCommand::SIZE]) {
+                entry.cmd_scratch.push(cmd);
+            }
+        }
+
+        let mut out_header = entry.sim.step_with_commands(header, &entry.cmd_scratch);
+        let events = entry.sim.last_events();
+        let max_events = (output.len() - StepOutputHeader::SIZE) / RawEvent::SIZE;
+        let written_events = events.len().min(max_events);
+        for (i, ev) in events.iter().take(written_events).enumerate() {
+            let off = StepOutputHeader::SIZE + i * RawEvent::SIZE;
+            output[off..off + RawEvent::SIZE].copy_from_slice(&ev.to_le_bytes());
+        }
+        out_header.event_count = written_events as u32;
+        if events.len() > max_events {
+            out_header.status_code = STATUS_EVENT_OVERFLOW;
+        }
         output[..StepOutputHeader::SIZE].copy_from_slice(&out_header.to_le_bytes());
         out_header.status_code
     }));
@@ -55,6 +109,44 @@ pub fn step_world_buffers(world_handle: i64, input: &[u8], output: &mut [u8]) ->
         Ok(status) => status,
         Err(_) => write_error(output, STATUS_PANIC_RECOVERED),
     }
+}
+
+pub fn export_snapshot_inner(world_handle: i64) -> Option<String> {
+    let guard = match worlds().lock() {
+        Ok(g) => g,
+        Err(poisoned) => poisoned.into_inner(),
+    };
+    let entry = guard.get(&world_handle)?;
+    entry.sim.macro_world.to_snapshot_toml().ok()
+}
+
+pub fn import_snapshot_inner(world_handle: i64, snapshot: &str) -> u32 {
+    if snapshot.len() > MAX_SNAPSHOT_BYTES {
+        return STATUS_BUFFER_TOO_SMALL;
+    }
+    // Check handle validity before spending CPU parsing untrusted TOML.
+    {
+        let guard = match worlds().lock() {
+            Ok(g) => g,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        if !guard.contains_key(&world_handle) {
+            return STATUS_INVALID_WORLD;
+        }
+    }
+    let Ok(restored) = MacroWorldSim::from_snapshot_toml(snapshot) else {
+        return STATUS_BUFFER_TOO_SMALL;
+    };
+    let mut guard = match worlds().lock() {
+        Ok(g) => g,
+        Err(poisoned) => poisoned.into_inner(),
+    };
+    let Some(entry) = guard.get_mut(&world_handle) else {
+        return STATUS_INVALID_WORLD;
+    };
+    entry.cmd_scratch.clear();
+    entry.sim.replace_macro_world(restored);
+    STATUS_OK
 }
 
 fn write_error(output: &mut [u8], status_code: u32) -> u32 {
@@ -81,7 +173,13 @@ pub fn create_world_inner() -> i64 {
         Ok(g) => g,
         Err(poisoned) => poisoned.into_inner(),
     };
-    guard.insert(id, WorldSim::new());
+    guard.insert(
+        id,
+        FfiWorldEntry {
+            sim: WorldSim::new(),
+            cmd_scratch: Vec::with_capacity(64),
+        },
+    );
     id
 }
 
@@ -148,7 +246,12 @@ pub extern "system" fn Java_dev_projectneutron_neutron_sim_NativeSimBridge_nativ
         let in_len = (input_len as usize).min(in_cap);
         let out_len = (output_cap as usize).min(out_real_cap);
 
-        // SAFETY: Direct ByteBuffers stay pinned for the duration of the synchronous JNI call.
+        // Guard against aliasing UB if Java passed overlapping or identical direct ByteBuffers.
+        if !ranges_disjoint(in_ptr as usize, in_len, out_ptr as usize, out_len) {
+            return STATUS_BUFFER_TOO_SMALL;
+        }
+
+        // SAFETY: Direct ByteBuffers are verified disjoint and stay pinned for the JNI call.
         let in_slice = unsafe { std::slice::from_raw_parts(in_ptr, in_len) };
         let out_slice = unsafe { std::slice::from_raw_parts_mut(out_ptr, out_len) };
         step_world_buffers(world_handle, in_slice, out_slice)
@@ -158,16 +261,63 @@ pub extern "system" fn Java_dev_projectneutron_neutron_sim_NativeSimBridge_nativ
     status as jint
 }
 
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_projectneutron_neutron_sim_NativeSimBridge_nativeExportSnapshot(
+    env: JNIEnv,
+    _class: JClass,
+    world_handle: jlong,
+) -> jstring {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        let Some(snap) = export_snapshot_inner(world_handle) else {
+            return std::ptr::null_mut();
+        };
+        match env.new_string(snap) {
+            Ok(js) => js.into_raw(),
+            Err(_) => std::ptr::null_mut(),
+        }
+    }));
+    res.unwrap_or(std::ptr::null_mut())
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_projectneutron_neutron_sim_NativeSimBridge_nativeImportSnapshot(
+    mut env: JNIEnv,
+    _class: JClass,
+    world_handle: jlong,
+    snapshot: JString,
+) -> jint {
+    let status = catch_unwind(AssertUnwindSafe(|| {
+        if snapshot.is_null() {
+            return STATUS_BUFFER_TOO_SMALL;
+        }
+        let Ok(raw) = env.get_string(&snapshot) else {
+            return STATUS_BUFFER_TOO_SMALL;
+        };
+        if raw.to_bytes().len() > MAX_SNAPSHOT_BYTES {
+            return STATUS_BUFFER_TOO_SMALL;
+        }
+        let Ok(borrowed) = raw.to_str() else {
+            return STATUS_BUFFER_TOO_SMALL;
+        };
+        import_snapshot_inner(world_handle, borrowed)
+    }))
+    .unwrap_or(STATUS_PANIC_RECOVERED);
+    status as jint
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use neutron_sim::abi::STATUS_OK;
+    use neutron_sim::abi::{
+        EVT_HYDRATE_FLEET_ACTOR, EVT_MARKET_TRADE_RESULT, EVT_SALVAGE_RESULT, STATUS_OK,
+    };
 
     #[test]
     fn ffi_world_lifecycle_and_step_roundtrip() {
         let handle = create_world_inner();
         let input = StepInputHeader {
             abi_version: ABI_VERSION,
+            _pad0: 0,
             tick: 1,
             dt_seconds: 0.05,
             command_count: 0,
@@ -191,10 +341,105 @@ mod tests {
     }
 
     #[test]
-    fn ffi_rejects_mismatched_abi_cleanly() {
+    fn ffi_batched_commands_market_salvage_bubbles_and_snapshots() {
+        let h1 = create_world_inner();
+        let h2 = create_world_inner();
+
+        let cmds = [
+            RawCommand::step_macro_hours(1, 3),
+            RawCommand::market_trade(10, 0, 1, 20, 900, false),
+            RawCommand::market_trade(11, 0, 1, 20, 900, true),
+            RawCommand::eval_salvage(20, 65_000, 0.80, true),
+            RawCommand::eval_salvage(21, 65_000, 0.15, false),
+            RawCommand::player_bubble_pos(30, 0.0, 72.0, 0.0, 4000.0, 4500.0),
+        ];
+
+        let mut in_buf = vec![0u8; StepInputHeader::SIZE + cmds.len() * RawCommand::SIZE];
+        let hdr = StepInputHeader {
+            abi_version: ABI_VERSION,
+            _pad0: 0,
+            tick: 1,
+            dt_seconds: 0.05,
+            command_count: cmds.len() as u32,
+            flags: 0,
+            _reserved: 0,
+        };
+        in_buf[..StepInputHeader::SIZE].copy_from_slice(&hdr.to_le_bytes());
+        for (i, c) in cmds.iter().enumerate() {
+            let off = StepInputHeader::SIZE + i * RawCommand::SIZE;
+            in_buf[off..off + RawCommand::SIZE].copy_from_slice(&c.to_le_bytes());
+        }
+
+        let mut out_buf = vec![0u8; 4096];
+        assert_eq!(step_world_buffers(h1, &in_buf, &mut out_buf), STATUS_OK);
+        let out_hdr = StepOutputHeader::from_le_bytes(&out_buf).unwrap();
+        assert!(out_hdr.event_count >= 5);
+
+        let mut events = Vec::new();
+        for i in 0..(out_hdr.event_count as usize) {
+            let off = StepOutputHeader::SIZE + i * RawEvent::SIZE;
+            events.push(RawEvent::from_le_bytes(&out_buf[off..off + RawEvent::SIZE]).unwrap());
+        }
+
+        let buy_ev = events
+            .iter()
+            .find(|e| e.opcode == EVT_MARKET_TRADE_RESULT && e.tag_or_bloc == 10)
+            .unwrap();
+        let sell_ev = events
+            .iter()
+            .find(|e| e.opcode == EVT_MARKET_TRADE_RESULT && e.tag_or_bloc == 11)
+            .unwrap();
+        assert_eq!(buy_ev.a, 1);
+        assert_eq!(sell_ev.a, 1);
+        assert!(sell_ev.primary_u64 < buy_ev.primary_u64, "zero same-station arbitrage over FFI");
+
+        let emp_ev = events
+            .iter()
+            .find(|e| e.opcode == EVT_SALVAGE_RESULT && e.tag_or_bloc == 20)
+            .unwrap();
+        let vap_ev = events
+            .iter()
+            .find(|e| e.opcode == EVT_SALVAGE_RESULT && e.tag_or_bloc == 21)
+            .unwrap();
+        assert!(emp_ev.primary_u64 > vap_ev.primary_u64 * 8);
+        assert!(events.iter().any(|e| e.opcode == EVT_HYDRATE_FLEET_ACTOR));
+
+        // Atomic snapshot export -> import into h2 -> verify identical post-restore state hash!
+        let snap = export_snapshot_inner(h1).expect("export snapshot");
+        assert_eq!(import_snapshot_inner(h2, &snap), STATUS_OK);
+
+        let empty_step = StepInputHeader {
+            abi_version: ABI_VERSION,
+            _pad0: 0,
+            tick: 2,
+            dt_seconds: 0.05,
+            command_count: 0,
+            flags: 0,
+            _reserved: 0,
+        }
+        .to_le_bytes();
+        let mut o1 = [0u8; StepOutputHeader::SIZE];
+        let mut o2 = [0u8; StepOutputHeader::SIZE];
+        assert_eq!(step_world_buffers(h1, &empty_step, &mut o1), STATUS_OK);
+        assert_eq!(step_world_buffers(h2, &empty_step, &mut o2), STATUS_OK);
+        assert_eq!(
+            StepOutputHeader::from_le_bytes(&o1).unwrap().state_hash,
+            StepOutputHeader::from_le_bytes(&o2).unwrap().state_hash
+        );
+
+        destroy_world_inner(h1);
+        destroy_world_inner(h2);
+    }
+
+    #[test]
+    fn ffi_rejects_overlap_overflow_bad_snapshots_and_mismatched_abi() {
+        assert!(!ranges_disjoint(100, 32, 116, 40));
+        assert!(ranges_disjoint(100, 32, 132, 40));
+
         let handle = create_world_inner();
         let bad_input = StepInputHeader {
             abi_version: ABI_VERSION + 99,
+            _pad0: 0,
             tick: 1,
             dt_seconds: 0.05,
             command_count: 0,
@@ -207,6 +452,41 @@ mod tests {
             step_world_buffers(handle, &bad_input, &mut output),
             STATUS_ABI_MISMATCH
         );
+
+        // Event buffer overflow returns STATUS_EVENT_OVERFLOW explicitly instead of silently dropping events.
+        let cmds = [
+            RawCommand::eval_salvage(1, 10_000, 0.8, true),
+            RawCommand::eval_salvage(2, 10_000, 0.8, true),
+        ];
+        let mut in_buf = vec![0u8; StepInputHeader::SIZE + cmds.len() * RawCommand::SIZE];
+        let hdr = StepInputHeader {
+            abi_version: ABI_VERSION,
+            _pad0: 0,
+            tick: 1,
+            dt_seconds: 0.05,
+            command_count: cmds.len() as u32,
+            flags: 0,
+            _reserved: 0,
+        };
+        in_buf[..StepInputHeader::SIZE].copy_from_slice(&hdr.to_le_bytes());
+        for (i, c) in cmds.iter().enumerate() {
+            let off = StepInputHeader::SIZE + i * RawCommand::SIZE;
+            in_buf[off..off + RawCommand::SIZE].copy_from_slice(&c.to_le_bytes());
+        }
+        // Only room for 1 event (40 + 32 = 72 bytes), while 2 events are emitted.
+        let mut tiny_out = [0u8; StepOutputHeader::SIZE + RawEvent::SIZE];
+        assert_eq!(
+            step_world_buffers(handle, &in_buf, &mut tiny_out),
+            STATUS_EVENT_OVERFLOW
+        );
+        assert_eq!(StepOutputHeader::from_le_bytes(&tiny_out).unwrap().event_count, 1);
+
+        // Bad handle vs malformed/oversized snapshot ordering.
+        assert_eq!(import_snapshot_inner(999_999, "not valid toml"), STATUS_INVALID_WORLD);
+        assert_eq!(import_snapshot_inner(handle, "not valid toml"), STATUS_BUFFER_TOO_SMALL);
+        let huge = "a".repeat(MAX_SNAPSHOT_BYTES + 1);
+        assert_eq!(import_snapshot_inner(handle, &huge), STATUS_BUFFER_TOO_SMALL);
+
         destroy_world_inner(handle);
     }
 }

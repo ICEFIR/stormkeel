@@ -1,8 +1,17 @@
 package dev.projectneutron.neutron;
 
 import com.mojang.logging.LogUtils;
+import dev.projectneutron.neutron.block.NeutronBlocks;
+import dev.projectneutron.neutron.command.NeutronCommands;
+import dev.projectneutron.neutron.gametest.NeutronGameTests;
+import dev.projectneutron.neutron.item.NeutronItems;
+import dev.projectneutron.neutron.net.NeutronNetworking;
+import dev.projectneutron.neutron.sim.NativeSimBridge;
+import dev.projectneutron.neutron.sim.NeutronSimManager;
+import dev.projectneutron.neutron.sound.NeutronSounds;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
+import net.neoforged.neoforge.common.NeoForge;
 import org.slf4j.Logger;
 
 @Mod(NeutronMod.MOD_ID)
@@ -11,6 +20,26 @@ public final class NeutronMod {
     public static final Logger LOGGER = LogUtils.getLogger();
 
     public NeutronMod(IEventBus modEventBus) {
-        LOGGER.info("Stormkeel initializing (1.21.1 NeoForge + Rust SIMD sim bridge)");
+        LOGGER.info(
+            "Stormkeel initializing (1.21.1 NeoForge + Rust SIMD sim bridge ABI v{})",
+            NativeSimBridge.ABI_VERSION
+        );
+
+        // Mod-lifecycle registrations: 7 playable blocks, 10 items + creative tab, 32 SoundEvents & CustomPacketPayloads.
+        NeutronBlocks.register(modEventBus);
+        NeutronItems.register(modEventBus);
+        NeutronSounds.register(modEventBus);
+        modEventBus.addListener(NeutronNetworking::registerPayloads);
+        modEventBus.addListener(NeutronGameTests::registerGameTests);
+
+        // Server-authoritative simulation runtime & /neutron command tree.
+        NeutronSimManager simManager = NeutronSimManager.getInstance();
+        NeoForge.EVENT_BUS.addListener(simManager::onServerStarted);
+        NeoForge.EVENT_BUS.addListener(simManager::onServerTickPost);
+        NeoForge.EVENT_BUS.addListener(simManager::onPlayerLoggedIn);
+        NeoForge.EVENT_BUS.addListener(simManager::onPlayerChangedDimension);
+        NeoForge.EVENT_BUS.addListener(simManager::onPlayerLoggedOut);
+        NeoForge.EVENT_BUS.addListener(simManager::onServerStopping);
+        NeoForge.EVENT_BUS.addListener(NeutronCommands::onRegisterCommands);
     }
 }

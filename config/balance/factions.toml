@@ -1,0 +1,77 @@
+# Stormkeel v0.1 Geopolitical & Faction Balance Configuration
+# Loaded by `neutron-sim` (`politics.rs`, `world_graph.rs`).
+
+[harmonic_strain]
+initial = 0.28
+drill_pressure_per_hour = 0.0045
+ilora_stabilize_per_hour = 0.0032
+crisis_threshold = 0.55
+max_strain = 1.0
+
+# Initial inter-bloc hostility overrides (-1000 war .. +1000 sworn allies).
+# Unlisted same-empire pairs start at +350; different-empire pairs start at 0;
+# Corsairs start at -450 against empire blocs.
+[[hostility_override]]
+a = "koldrun_hawk"
+b = "ilora_hawk"
+relation = -750
+
+[[hostility_override]]
+a = "koldrun_hawk"
+b = "koldrun_guard"
+relation = -180
+
+[[hostility_override]]
+a = "koldrun_guard"
+b = "ilora_fleet"
+relation = -650
+
+[[hostility_override]]
+a = "koldrun_works"
+b = "solaric_works"
+relation = 550
+
+[[hostility_override]]
+a = "koldrun_trader"
+b = "solaric_trader"
+relation = 420
+
+[[hostility_override]]
+a = "solaric_scholars"
+b = "ilora_scholars"
+relation = 220
+
+[[hostility_override]]
+a = "solaric_scholars"
+b = "ilora_hawk"
+relation = -600
+
+[[hostility_override]]
+a = "ilora_trader"
+b = "solaric_trader"
+relation = 340
+
+[[hostility_override]]
+a = "ilora_trader"
+b = "ilora_hawk"
+relation = -160
+
+[[hostility_override]]
+a = "solaric_hawk"
+b = "ilora_fleet"
+relation = -320
+
+[[hostility_override]]
+a = "minor_forest"
+b = "minor_towns"
+relation = 280
+
+[[hostility_override]]
+a = "minor_forest"
+b = "solaric_trader"
+relation = -260
+
+[[hostility_override]]
+a = "minor_raiders"
+b = "solaric_trader"
+relation = -120

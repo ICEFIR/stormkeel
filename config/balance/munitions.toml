@@ -1,0 +1,308 @@
+# Stormkeel v0.6.5 Modular Cannon Shells, Fuses, Missile Warheads & Armored Sky-Torpedoes
+# Forged live on shipboard Create Munitions Workshops and fed via Brass Ammo Rails.
+
+[[shell]]
+id = 1
+key = "ap_capped"
+name = "Armor-Piercing Capped (Solid AP)"
+damage_kind = "ballistic"
+fuse_kind = "impact_instant"
+penetration_mult = 1.20
+shield_mult = 0.85
+spall_mult = 0.85
+burst_damage_mult = 0.0
+arming_thickness_mm = 0.0
+proximity_radius_m = 0.0
+is_tandem = false
+ammo_cost_mult = 1.00
+
+[[shell]]
+id = 2
+key = "aphe_base_fuse"
+name = "Armor-Piercing High-Explosive (APHE Base-Fuse)"
+damage_kind = "ballistic"
+fuse_kind = "base_delay_aphe"
+penetration_mult = 1.05
+shield_mult = 0.90
+spall_mult = 1.35
+burst_damage_mult = 1.65
+arming_thickness_mm = 90.0
+proximity_radius_m = 0.0
+is_tandem = false
+ammo_cost_mult = 1.30
+
+[[shell]]
+id = 3
+key = "railgun_sabot"
+name = "Tungsten APDS / Railgun Sabot"
+damage_kind = "railgun"
+fuse_kind = "impact_instant"
+penetration_mult = 1.55
+shield_mult = 1.05
+spall_mult = 0.50
+burst_damage_mult = 0.0
+arming_thickness_mm = 0.0
+proximity_radius_m = 0.0
+is_tandem = false
+ammo_cost_mult = 1.25
+
+[[shell]]
+id = 4
+key = "he_shell"
+name = "High-Explosive Contact (HE)"
+damage_kind = "physical_missile"
+fuse_kind = "impact_instant"
+penetration_mult = 0.55
+shield_mult = 1.10
+spall_mult = 1.25
+burst_damage_mult = 1.00
+arming_thickness_mm = 0.0
+proximity_radius_m = 0.0
+is_tandem = false
+ammo_cost_mult = 0.95
+
+[[shell]]
+id = 5
+key = "he_vt_proximity"
+name = "High-Explosive Variable-Time Close Fuse (HE-VT)"
+damage_kind = "physical_missile"
+fuse_kind = "proximity_close_fuse"
+penetration_mult = 0.45
+shield_mult = 0.95
+spall_mult = 1.10
+burst_damage_mult = 0.95
+arming_thickness_mm = 0.0
+proximity_radius_m = 9.0
+is_tandem = false
+ammo_cost_mult = 1.20
+
+[[shell]]
+id = 6
+key = "hesh_honey_gel"
+name = "HESH / Honey-Gel Squash-Head"
+damage_kind = "physical_missile"
+fuse_kind = "impact_instant"
+penetration_mult = 0.70
+shield_mult = 0.95
+spall_mult = 2.10
+burst_damage_mult = 0.80
+arming_thickness_mm = 0.0
+proximity_radius_m = 0.0
+is_tandem = false
+ammo_cost_mult = 1.35
+
+[[shell]]
+id = 7
+key = "flak_airburst"
+name = "Radar-Timed Flak Airburst"
+damage_kind = "physical_missile"
+fuse_kind = "radar_timed_airburst"
+penetration_mult = 0.35
+shield_mult = 0.75
+spall_mult = 0.60
+burst_damage_mult = 0.85
+arming_thickness_mm = 0.0
+proximity_radius_m = 12.0
+is_tandem = false
+ammo_cost_mult = 0.85
+
+[[shell]]
+id = 8
+key = "emp_canister"
+name = "EMP Disruption Canister"
+damage_kind = "emp_missile"
+fuse_kind = "proximity_close_fuse"
+penetration_mult = 0.45
+shield_mult = 2.20
+spall_mult = 0.15
+burst_damage_mult = 0.25
+arming_thickness_mm = 0.0
+proximity_radius_m = 6.0
+is_tandem = false
+ammo_cost_mult = 1.45
+
+[[shell]]
+id = 9
+key = "crystal_plasma"
+name = "Resonant Crystal Plasma Shell"
+damage_kind = "arcane_missile"
+fuse_kind = "impact_instant"
+penetration_mult = 0.95
+shield_mult = 1.35
+spall_mult = 0.75
+burst_damage_mult = 1.10
+arming_thickness_mm = 0.0
+proximity_radius_m = 0.0
+is_tandem = false
+ammo_cost_mult = 1.65
+
+[[missile_warhead]]
+id = 1
+key = "he_frag"
+name = "HE Fragmentation Swarm"
+flight_profile = "direct_high_g"
+damage_kind = "physical_missile"
+penetration_mult = 0.70
+shield_mult = 1.10
+top_attack_slope_reduction_deg = 0.0
+is_tandem = false
+interceptable = 0.58
+
+[[missile_warhead]]
+id = 2
+key = "tandem_bunker_buster"
+name = "VLS Tandem Bunker-Buster"
+flight_profile = "vls_top_attack"
+damage_kind = "ballistic"
+penetration_mult = 1.30
+shield_mult = 0.95
+top_attack_slope_reduction_deg = 22.0
+is_tandem = true
+interceptable = 0.50
+
+[[missile_warhead]]
+id = 3
+key = "emp_seeker"
+name = "EMP Overload Seeker"
+flight_profile = "split_mirv"
+damage_kind = "emp_missile"
+penetration_mult = 0.45
+shield_mult = 2.40
+top_attack_slope_reduction_deg = 8.0
+is_tandem = false
+interceptable = 0.45
+
+[[missile_warhead]]
+id = 4
+key = "arcane_weaver"
+name = "Ilora Arcane Plasma Weaver"
+flight_profile = "arcane_weaving"
+damage_kind = "arcane_missile"
+penetration_mult = 0.95
+shield_mult = 1.32
+top_attack_slope_reduction_deg = 12.0
+is_tandem = false
+interceptable = 0.14
+
+[[missile_warhead]]
+id = 5
+key = "counter_abm"
+name = "Agile Counter-Missile (ABM)"
+flight_profile = "direct_high_g"
+damage_kind = "physical_missile"
+penetration_mult = 0.30
+shield_mult = 0.40
+top_attack_slope_reduction_deg = 0.0
+is_tandem = false
+interceptable = 0.10
+
+# --- Armored Sky-Torpedoes (Solaric Empire Best-In-Class Specialty) ---
+
+[[torpedo]]
+id = 1
+key = "light_antiship_300"
+name = "Light Antiship Torpedo (300mm)"
+empire = "solaric"
+damage_kind = "physical_missile"
+caliber_mm = 300.0
+speed_mps = 48.0
+max_turn_g = 1.6
+armor_hp = 35.0
+armor_ac = 16.0
+raw_damage = 420.0
+penetration = 52.0
+is_tandem = false
+burrow_blocks = 0
+boarding_capacity = 0
+shield_drain_aura = 0.0
+
+[[torpedo]]
+id = 2
+key = "heavy_prow_600"
+name = "Imperial Heavy Prow Torpedo (600mm)"
+empire = "solaric"
+damage_kind = "physical_missile"
+caliber_mm = 600.0
+speed_mps = 36.0
+max_turn_g = 0.85
+armor_hp = 120.0
+armor_ac = 34.0
+raw_damage = 1150.0
+penetration = 88.0
+is_tandem = true
+burrow_blocks = 0
+boarding_capacity = 0
+shield_drain_aura = 0.0
+
+[[torpedo]]
+id = 3
+key = "great_siege_2000"
+name = "GREAT Siege Torpedo (2000mm)"
+empire = "solaric"
+damage_kind = "ballistic"
+caliber_mm = 2000.0
+speed_mps = 22.0
+max_turn_g = 0.30
+armor_hp = 480.0
+armor_ac = 58.0
+raw_damage = 3800.0
+penetration = 165.0
+is_tandem = true
+burrow_blocks = 2
+boarding_capacity = 0
+shield_drain_aura = 0.0
+
+[[torpedo]]
+id = 4
+key = "boarding_assault_pod"
+name = "Imperial Boarding Assault Torpedo"
+empire = "solaric"
+damage_kind = "ballistic"
+caliber_mm = 900.0
+speed_mps = 38.0
+max_turn_g = 1.10
+armor_hp = 190.0
+armor_ac = 44.0
+raw_damage = 280.0
+penetration = 95.0
+is_tandem = false
+burrow_blocks = 2
+boarding_capacity = 6
+shield_drain_aura = 0.0
+
+[[torpedo]]
+id = 5
+key = "dwarf_magma_bore"
+name = "Koldrun Magma-Drill Tunnel-Bore Torpedo"
+empire = "koldrun"
+damage_kind = "ballistic"
+caliber_mm = 800.0
+speed_mps = 26.0
+max_turn_g = 0.45
+armor_hp = 310.0
+armor_ac = 54.0
+raw_damage = 2100.0
+penetration = 140.0
+is_tandem = false
+burrow_blocks = 5
+boarding_capacity = 0
+shield_drain_aura = 0.0
+
+[[torpedo]]
+id = 6
+key = "elf_astral_rift"
+name = "Ilora Astral Rift Torpedo"
+empire = "ilora"
+damage_kind = "emp_missile"
+caliber_mm = 500.0
+speed_mps = 42.0
+max_turn_g = 1.35
+armor_hp = 85.0
+armor_ac = 24.0
+raw_damage = 980.0
+penetration = 60.0
+is_tandem = false
+burrow_blocks = 0
+boarding_capacity = 0
+shield_drain_aura = 220.0
+

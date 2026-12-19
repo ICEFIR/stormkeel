@@ -1,0 +1,78 @@
+# Stormkeel v0.6 Typed Energy Fields & Shield Tunings
+# Tuned by seating distinct Resonant Crystals in Shield Projectors (Bubble or Directional Panel).
+# Multipliers are incoming damage scale (lower = stronger defense against that DamageKind).
+
+[[shield_type]]
+id = 0
+key = "balanced_hex"
+name = "Balanced Hex-Aegis (Standard Cyan Crystal)"
+capacity_scale = 1.00
+recharge_scale = 1.10
+kinetic_ap_mult = 1.00
+kinetic_railgun_mult = 1.05
+explosive_he_mult = 0.95
+energy_beam_mult = 1.15
+arcane_energy_mult = 1.25
+emp_pulse_mult = 2.50
+ricochet_angle_deg = 90.0
+beam_reflect_prob = 0.05
+
+[[shield_type]]
+id = 1
+key = "kinetic_deflector"
+name = "Kinetic Deflector Field (Golden Repulsor Quartz)"
+capacity_scale = 0.95
+recharge_scale = 1.00
+kinetic_ap_mult = 0.50
+kinetic_railgun_mult = 0.62
+explosive_he_mult = 0.90
+energy_beam_mult = 1.55
+arcane_energy_mult = 1.35
+emp_pulse_mult = 2.40
+ricochet_angle_deg = 54.0
+beam_reflect_prob = 0.05
+
+[[shield_type]]
+id = 2
+key = "prism_refractor"
+name = "Prism Refractor Field (Ilora Sun-Crystal)"
+capacity_scale = 1.05
+recharge_scale = 1.05
+kinetic_ap_mult = 1.45
+kinetic_railgun_mult = 1.30
+explosive_he_mult = 1.20
+energy_beam_mult = 0.45
+arcane_energy_mult = 0.55
+emp_pulse_mult = 2.55
+ricochet_angle_deg = 90.0
+beam_reflect_prob = 0.65
+
+[[shield_type]]
+id = 3
+key = "blast_dampener"
+name = "Blast Dampener Barrier (Honey-Resonant Amber Field)"
+capacity_scale = 1.00
+recharge_scale = 0.95
+kinetic_ap_mult = 0.95
+kinetic_railgun_mult = 1.48
+explosive_he_mult = 0.45
+energy_beam_mult = 1.15
+arcane_energy_mult = 1.10
+emp_pulse_mult = 2.25
+ricochet_angle_deg = 90.0
+beam_reflect_prob = 0.10
+
+[[shield_type]]
+id = 4
+key = "faraday_ward"
+name = "Faraday Aegis Ward (Empire Brass-Caged Field)"
+capacity_scale = 0.88
+recharge_scale = 0.95
+kinetic_ap_mult = 1.30
+kinetic_railgun_mult = 1.25
+explosive_he_mult = 1.28
+energy_beam_mult = 1.05
+arcane_energy_mult = 0.78
+emp_pulse_mult = 0.35
+ricochet_angle_deg = 90.0
+beam_reflect_prob = 0.15

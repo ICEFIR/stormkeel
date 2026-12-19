@@ -1,0 +1,344 @@
+# Stormkeel v0.6 Cost-Normalized Ship Doctrines (Material Armor + Typed Energy Fields)
+# All cruiser-tier archetypes are normalized around 65,000 Credits (or wings totaling 65,000 Credits)
+# to enforce intransitive Rock-Paper-Scissors diversity without flattening faction identity.
+
+[arena_targets]
+min_overall_win_rate = 0.30
+max_overall_win_rate = 0.68
+min_mean_ttk_seconds = 45.0
+max_mean_ttk_seconds = 180.0
+min_emp_profit_ratio = 1.45
+max_emp_profit_ratio = 2.45
+
+[[doctrine]]
+id = "koldrun_juggernaut"
+name = "Koldrun Forge-Cruiser (Dwarven)"
+empire = "koldrun"
+armor_material = "solid_runic_steel"
+shield_type = "blast_dampener"
+hull_slope_deg = 38.0
+unit_cost_credits = 65000
+unit_count_per_budget = 1
+hull_hp = 5200.0
+shield_hp = 1200.0
+shield_regen_per_sec = 16.0
+ciws_intercept = 0.72
+chaff_evasion = 0.08
+emp_resist = 0.65
+cooling_capacity = 32.0
+speed = 20.0
+preferred_range = 195.0
+emp_capture_doctrine = false
+weapons = ["dwarf_naval_380", "dwarf_naval_380"]
+
+[[doctrine]]
+id = "solaric_cruiser"
+name = "Solaric Missile-Rail Cruiser (Human)"
+empire = "solaric"
+armor_material = "imperial_composite_plate"
+shield_type = "faraday_ward"
+hull_slope_deg = 32.0
+unit_cost_credits = 65000
+unit_count_per_budget = 1
+hull_hp = 4250.0
+shield_hp = 2250.0
+shield_regen_per_sec = 26.0
+ciws_intercept = 0.60
+chaff_evasion = 0.14
+emp_resist = 0.32
+cooling_capacity = 24.0
+speed = 26.0
+preferred_range = 230.0
+emp_capture_doctrine = false
+weapons = ["human_physical_swarm", "human_railgun"]
+
+[[doctrine]]
+id = "ilora_spirecruiser"
+name = "Ilora Arcane Spire-Cruiser (Ilora)"
+empire = "ilora"
+armor_material = "ablative_crystal_ceramic"
+shield_type = "prism_refractor"
+hull_slope_deg = 28.0
+unit_cost_credits = 65000
+unit_count_per_budget = 1
+hull_hp = 2150.0
+shield_hp = 3450.0
+shield_regen_per_sec = 41.0
+ciws_intercept = 0.30
+chaff_evasion = 0.20
+emp_resist = 0.22
+cooling_capacity = 24.0
+speed = 32.0
+preferred_range = 215.0
+emp_capture_doctrine = false
+weapons = ["elf_arcane_missile", "elf_prism_beam"]
+
+[[doctrine]]
+id = "corsair_emp_wing"
+name = "Raskeel EMP Raider Wing (3x Skiffs)"
+empire = "independent"
+armor_material = "light_timber_brass"
+shield_type = "balanced_hex"
+hull_slope_deg = 22.0
+unit_cost_credits = 21600
+unit_count_per_budget = 3
+hull_hp = 1220.0
+shield_hp = 680.0
+shield_regen_per_sec = 13.0
+ciws_intercept = 0.24
+chaff_evasion = 0.35
+emp_resist = 0.40
+cooling_capacity = 14.0
+speed = 42.0
+preferred_range = 155.0
+emp_capture_doctrine = true
+weapons = ["corsair_emp_pod"]
+
+[[doctrine]]
+id = "minor_forest_wing"
+name = "Fernelis Stealth Interceptor Wing (2x Frigate)"
+empire = "independent"
+armor_material = "light_timber_brass"
+shield_type = "kinetic_deflector"
+hull_slope_deg = 30.0
+unit_cost_credits = 32500
+unit_count_per_budget = 2
+hull_hp = 960.0
+shield_hp = 560.0
+shield_regen_per_sec = 18.0
+ciws_intercept = 0.26
+chaff_evasion = 0.36
+emp_resist = 0.32
+cooling_capacity = 18.0
+speed = 46.0
+preferred_range = 175.0
+emp_capture_doctrine = false
+weapons = ["fernelis_light_autocannon", "elf_arcane_missile"]
+
+[[doctrine]]
+id = "player_hybrid_flagship"
+name = "Hybrid Player Flagship (Dwarf+Human+Ilora)"
+empire = "independent"
+armor_material = "spaced_honey_composite"
+shield_type = "balanced_hex"
+hull_slope_deg = 32.0
+unit_cost_credits = 65000
+unit_count_per_budget = 1
+hull_hp = 3550.0
+shield_hp = 2200.0
+shield_regen_per_sec = 28.0
+ciws_intercept = 0.48
+chaff_evasion = 0.20
+emp_resist = 0.52
+cooling_capacity = 26.0
+speed = 27.0
+preferred_range = 205.0
+emp_capture_doctrine = false
+weapons = ["dwarf_naval_380", "human_physical_swarm"]
+
+[[doctrine]]
+id = "solaric_escort_carrier"
+name = "Solaric Escort Sky-Carrier (CVL)"
+empire = "solaric"
+armor_material = "spaced_honey_composite"
+shield_type = "balanced_hex"
+hull_slope_deg = 20.0
+unit_cost_credits = 65000
+unit_count_per_budget = 1
+hull_hp = 3450.0
+shield_hp = 2050.0
+shield_regen_per_sec = 25.0
+ciws_intercept = 0.42
+chaff_evasion = 0.12
+emp_resist = 0.24
+cooling_capacity = 26.0
+speed = 24.0
+preferred_range = 225.0
+emp_capture_doctrine = false
+weapons = ["carrier_torpedo_wing", "aa_ciws_rotary"]
+
+[[doctrine]]
+id = "koldrun_aa_destroyer_pack"
+name = "Koldrun AA Flak Destroyer Screen (2x DD)"
+empire = "koldrun"
+armor_material = "solid_runic_steel"
+shield_type = "blast_dampener"
+hull_slope_deg = 32.0
+unit_cost_credits = 32500
+unit_count_per_budget = 2
+hull_hp = 1950.0
+shield_hp = 950.0
+shield_regen_per_sec = 18.0
+ciws_intercept = 0.80
+chaff_evasion = 0.24
+emp_resist = 0.50
+cooling_capacity = 26.0
+speed = 36.0
+preferred_range = 195.0
+emp_capture_doctrine = false
+weapons = ["aa_flak_hevt", "aa_sam_pod"]
+
+# ---------------------------------------------------------------------------
+# Class-Tiered TTK Hierarchy Benchmarks (v0.7)
+# Enforces clear survivability scaling:
+#   Strike Craft (4-14s) < Destroyer (20-42s) < Cruiser (45-78s)
+#   <= Sky-Carrier unescorted (50-90s) < Battleship (95-155s) < Leviathan (160-260s)
+# ---------------------------------------------------------------------------
+
+[[class_benchmark]]
+ship_class = "strike_craft"
+name = "Strike Squadron (6x Planes vs AA Flak Picket)"
+min_ttk_seconds = 4.0
+max_ttk_seconds = 14.0
+target_archetype = "strike_squadron_6x"
+attacker_archetype = "aa_destroyer_dd"
+
+[[class_benchmark]]
+ship_class = "destroyer"
+name = "Destroyer (DD vs Cruiser)"
+min_ttk_seconds = 20.0
+max_ttk_seconds = 42.0
+target_archetype = "aa_destroyer_dd"
+attacker_archetype = "solaric_cruiser"
+
+[[class_benchmark]]
+ship_class = "cruiser"
+name = "Cruiser (CA vs Cruiser)"
+min_ttk_seconds = 45.0
+max_ttk_seconds = 78.0
+target_archetype = "solaric_cruiser"
+attacker_archetype = "koldrun_juggernaut"
+
+[[class_benchmark]]
+ship_class = "carrier"
+name = "Sky-Carrier (CV unescorted vs Cruiser)"
+min_ttk_seconds = 50.0
+max_ttk_seconds = 90.0
+target_archetype = "sky_carrier_cv"
+attacker_archetype = "solaric_cruiser"
+
+[[class_benchmark]]
+ship_class = "battleship"
+name = "Battleship (BB vs Cruiser Strike Force)"
+min_ttk_seconds = 95.0
+max_ttk_seconds = 155.0
+target_archetype = "battleship_bb"
+attacker_archetype = "solaric_cruiser"
+
+[[class_benchmark]]
+ship_class = "leviathan"
+name = "Leviathan Flagship (LEV vs Battleship Taskforce)"
+min_ttk_seconds = 160.0
+max_ttk_seconds = 260.0
+target_archetype = "leviathan_flagship"
+attacker_archetype = "battleship_bb"
+
+[[class_archetype]]
+id = "strike_squadron_6x"
+name = "Torpedo Bomber Squadron (6x Craft)"
+ship_class = "strike_craft"
+empire = "solaric"
+armor_material = "light_timber_brass"
+shield_type = "balanced_hex"
+hull_slope_deg = 15.0
+unit_cost_credits = 12000
+unit_count_per_budget = 6
+hull_hp = 165.0
+shield_hp = 0.0
+shield_regen_per_sec = 0.0
+ciws_intercept = 0.05
+chaff_evasion = 0.22
+emp_resist = 0.15
+cooling_capacity = 12.0
+speed = 46.0
+preferred_range = 140.0
+emp_capture_doctrine = false
+weapons = ["fernelis_light_autocannon"]
+
+[[class_archetype]]
+id = "aa_destroyer_dd"
+name = "Koldrun Flak Destroyer (DD)"
+ship_class = "destroyer"
+empire = "koldrun"
+armor_material = "solid_runic_steel"
+shield_type = "blast_dampener"
+hull_slope_deg = 30.0
+unit_cost_credits = 32500
+unit_count_per_budget = 1
+hull_hp = 1450.0
+shield_hp = 680.0
+shield_regen_per_sec = 14.0
+ciws_intercept = 0.78
+chaff_evasion = 0.24
+emp_resist = 0.48
+cooling_capacity = 24.0
+speed = 38.0
+preferred_range = 195.0
+emp_capture_doctrine = false
+weapons = ["aa_flak_hevt", "aa_ciws_rotary", "aa_sam_pod"]
+
+[[class_archetype]]
+id = "sky_carrier_cv"
+name = "Solaric Fleet Sky-Carrier (CV)"
+ship_class = "carrier"
+empire = "solaric"
+armor_material = "spaced_honey_composite"
+shield_type = "balanced_hex"
+hull_slope_deg = 16.0
+unit_cost_credits = 130000
+unit_count_per_budget = 1
+hull_hp = 2950.0
+shield_hp = 1450.0
+shield_regen_per_sec = 16.0
+ciws_intercept = 0.45
+chaff_evasion = 0.10
+emp_resist = 0.30
+cooling_capacity = 26.0
+speed = 20.0
+preferred_range = 240.0
+emp_capture_doctrine = false
+weapons = ["carrier_torpedo_wing", "carrier_crystal_wing", "aa_ciws_rotary"]
+
+[[class_archetype]]
+id = "battleship_bb"
+name = "Solaric Dreadnought Battleship (BB)"
+ship_class = "battleship"
+empire = "solaric"
+armor_material = "imperial_composite_plate"
+shield_type = "faraday_ward"
+hull_slope_deg = 36.0
+unit_cost_credits = 185000
+unit_count_per_budget = 1
+hull_hp = 5400.0
+shield_hp = 2650.0
+shield_regen_per_sec = 22.0
+ciws_intercept = 0.52
+chaff_evasion = 0.08
+emp_resist = 0.55
+cooling_capacity = 44.0
+speed = 18.0
+preferred_range = 225.0
+emp_capture_doctrine = false
+weapons = ["dwarf_naval_380", "human_railgun", "human_physical_swarm"]
+
+[[class_archetype]]
+id = "leviathan_flagship"
+name = "Koldrun Leviathan Flagship (LEV)"
+ship_class = "leviathan"
+empire = "koldrun"
+armor_material = "solid_runic_steel"
+shield_type = "blast_dampener"
+hull_slope_deg = 38.0
+unit_cost_credits = 420000
+unit_count_per_budget = 1
+hull_hp = 10800.0
+shield_hp = 4500.0
+shield_regen_per_sec = 28.0
+ciws_intercept = 0.62
+chaff_evasion = 0.04
+emp_resist = 0.68
+cooling_capacity = 68.0
+speed = 14.0
+preferred_range = 235.0
+emp_capture_doctrine = false
+weapons = ["dwarf_leviathan_800", "dwarf_naval_380", "aa_flak_hevt", "carrier_gyro_wing"]

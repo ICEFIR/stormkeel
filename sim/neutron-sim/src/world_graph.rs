@@ -1,0 +1,1130 @@
+//! Macro <-> Micro 3-altitude geopolitical world graph, off-screen convoys,
+//! bubble hydration events, dynamic contract generation, atomic snapshot persistence,
+//! and the 100-hour economy & empire war soak harness (`just sim-econ-soak`).
+
+use glam::Vec3;
+use serde::{Deserialize, Serialize};
+
+use crate::balance::BalanceConfig;
+use crate::economy::{evaluate_salvage_credits, Commodity, StationMarket};
+use crate::politics::{PoliticsSim, PowerBlocId, SplitMix64};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[repr(u8)]
+pub enum SettlementTier {
+    Tier1Outpost = 1,
+    Tier2Domain = 2,
+    Tier3Capital = 3,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CityNode {
+    pub id: u64,
+    pub name: String,
+    pub tier: SettlementTier,
+    pub position: [f32; 3],
+    pub market: StationMarket,
+    pub produce_per_hour: [u32; Commodity::COUNT],
+    pub consume_per_hour: [u32; Commodity::COUNT],
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+pub struct TradeCorridor {
+    pub from_city: usize,
+    pub to_city: usize,
+    pub commodity: Commodity,
+    pub distance_blocks: f32,
+    pub corsair_risk: f32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MacroConvoy {
+    pub id: u64,
+    pub owner_bloc: PowerBlocId,
+    pub corridor_idx: usize,
+    pub progress: f32,
+    pub commodity: Commodity,
+    pub cargo_qty: u32,
+    pub hull_fraction: f32,
+    pub hydrated: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum BubbleEventKind {
+    HydrateFleetActor,
+    DehydrateFleetActor,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+pub struct BubbleEvent {
+    pub convoy_id: u64,
+    pub owner_bloc: PowerBlocId,
+    pub kind: BubbleEventKind,
+    pub world_pos: [f32; 3],
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ContractKind {
+    ShortageDelivery,
+    ConvoyEscort,
+    EmpBounty,
+    VaultSalvage,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DynamicContract {
+    pub id: u64,
+    pub issuer_bloc: PowerBlocId,
+    pub city_idx: usize,
+    pub kind: ContractKind,
+    pub commodity: Commodity,
+    pub qty: u32,
+    pub reward_credits: u64,
+    pub remaining_hours: u32,
+}
+
+/// Complete server-authoritative living world state (serializable into Minecraft `SavedData`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MacroWorldSim {
+    pub hour: u64,
+    pub rng: SplitMix64,
+    pub politics: PoliticsSim,
+    pub cities: Vec<CityNode>,
+    pub corridors: Vec<TradeCorridor>,
+    pub convoys: Vec<MacroConvoy>,
+    pub contracts: Vec<DynamicContract>,
+    pub next_id: u64,
+    pub total_convoy_deliveries: u64,
+    pub total_corsair_raids: u64,
+    pub total_city_turnover: u64,
+    pub war_attrition_rate: f64,
+}
+
+impl MacroWorldSim {
+    /// Construct the canonical 3-altitude Stormkeel geopolitical sandbox:
+    /// - Overworld Surface (`Y = 63..130`): Solaric Empire capitals + Free Barony + Fernelis
+    /// - Mountains & Depths (`Y = -45..135`): Koldrun underground sanctuaries + Hill-Hold
+    /// - High Sky (`Y = 185..290`): Ilora floating arcane cities
+    /// - Mid-Sky (`Y = 145`): Raskeel Haven
+    pub fn canonical(cfg: &BalanceConfig, seed: u64) -> Self {
+        let prices = cfg.economy.commodities.as_array();
+        let mut cities = Vec::new();
+        let mut add_city = |id: u64,
+                            name: &str,
+                            tier: SettlementTier,
+                            bloc: PowerBlocId,
+                            pos: [f32; 3],
+                            target: u32,
+                            prod: &[(Commodity, u32)],
+                            cons: &[(Commodity, u32)]| {
+            let mut produce_per_hour = [0u32; Commodity::COUNT];
+            let mut consume_per_hour = [0u32; Commodity::COUNT];
+            for &(c, v) in prod {
+                produce_per_hour[c as usize] = v;
+            }
+            for &(c, v) in cons {
+                consume_per_hour[c as usize] = v;
+            }
+            let mut market = StationMarket::with_prices(id, bloc, target, prices);
+            // Seed realistic initial surplus/deficit gradients so trade corridors are alive on Hour 0.
+            for c in Commodity::ALL {
+                let i = c as usize;
+                if produce_per_hour[i] > consume_per_hour[i] {
+                    market.stock[i] = (target as f32 * 1.45) as u32;
+                } else if consume_per_hour[i] > produce_per_hour[i] {
+                    market.stock[i] = (target as f32 * 0.55) as u32;
+                }
+            }
+            cities.push(CityNode {
+                id,
+                name: name.to_string(),
+                tier,
+                position: pos,
+                market,
+                produce_per_hour,
+                consume_per_hour,
+            });
+        };
+
+        // 0: Ferracrest (Human Trade & Honey Metropolis, Surface)
+        add_city(
+            1,
+            "Ferracrest",
+            SettlementTier::Tier3Capital,
+            PowerBlocId::SolaricTrader,
+            [0.0, 72.0, 0.0],
+            260,
+            &[(Commodity::HoneyFluid, 36), (Commodity::ArtilleryShells, 14)],
+            &[
+                (Commodity::TungstenOre, 18),
+                (Commodity::ResonantCrystal, 12),
+                (Commodity::TimberWeave, 10),
+            ],
+        );
+        // 1: Gantrel (Human Manufactorum & Physical Swarm Missile Hive, Surface)
+        add_city(
+            2,
+            "Gantrel",
+            SettlementTier::Tier3Capital,
+            PowerBlocId::SolaricWorks,
+            [1800.0, 76.0, 400.0],
+            240,
+            &[
+                (Commodity::PhysicalMissiles, 26),
+                (Commodity::ArtilleryShells, 28),
+            ],
+            &[
+                (Commodity::TungstenOre, 28),
+                (Commodity::HoneyFluid, 18),
+                (Commodity::CryoCoolant, 10),
+            ],
+        );
+        // 2: Solvarn (Human Solvaunt & Schola Navalis, Surface)
+        add_city(
+            3,
+            "Solvarn",
+            SettlementTier::Tier3Capital,
+            PowerBlocId::SolaricHawk,
+            [-1600.0, 82.0, 600.0],
+            240,
+            &[(Commodity::ArtilleryShells, 16), (Commodity::HoneyFluid, 12)],
+            &[
+                (Commodity::PhysicalMissiles, 20),
+                (Commodity::ResonantCrystal, 10),
+                (Commodity::SalvageScrap, 12),
+            ],
+        );
+        // 3: Torveil (Human Torveil, Surface)
+        add_city(
+            4,
+            "Torveil",
+            SettlementTier::Tier3Capital,
+            PowerBlocId::SolaricScholars,
+            [700.0, 88.0, -1700.0],
+            180,
+            &[(Commodity::ArcaneCharges, 14)],
+            &[
+                (Commodity::ResonantCrystal, 16),
+                (Commodity::CryoCoolant, 12),
+                (Commodity::WildBlossomHoney, 8),
+            ],
+        );
+        // 4: Brundpeak (Dwarven Cliff-Gate Port & Mead-Hydraulics, Foothill Cliff)
+        add_city(
+            5,
+            "Brundpeak",
+            SettlementTier::Tier3Capital,
+            PowerBlocId::KoldrunTrader,
+            [1200.0, 118.0, 2100.0],
+            220,
+            &[(Commodity::TungstenOre, 30), (Commodity::ArtilleryShells, 18)],
+            &[
+                (Commodity::HoneyFluid, 30),
+                (Commodity::WildBlossomHoney, 10),
+                (Commodity::TimberWeave, 8),
+            ],
+        );
+        // 5: Skoldrim (Dwarven Magma Cannon-Citadel, Underground Mountain)
+        add_city(
+            6,
+            "Skoldrim",
+            SettlementTier::Tier3Capital,
+            PowerBlocId::KoldrunWorks,
+            [2400.0, 32.0, 2600.0],
+            220,
+            &[(Commodity::TungstenOre, 36), (Commodity::ArtilleryShells, 26)],
+            &[
+                (Commodity::HoneyFluid, 24),
+                (Commodity::CryoCoolant, 12),
+                (Commodity::ResonantCrystal, 8),
+            ],
+        );
+        // 6: Kragmound (Dwarven Colossal World-Bore Mega-Drill, Deep Underground)
+        add_city(
+            7,
+            "Kragmound",
+            SettlementTier::Tier3Capital,
+            PowerBlocId::KoldrunHawk,
+            [2900.0, -40.0, 2900.0],
+            200,
+            &[(Commodity::TungstenOre, 42), (Commodity::SalvageScrap, 16)],
+            &[
+                (Commodity::HoneyFluid, 18),
+                (Commodity::CryoCoolant, 16),
+                (Commodity::PhysicalMissiles, 10),
+            ],
+        );
+        // 7: Lirath (Ilora Lower-Cloud Free Trade Spire, Floating Sky)
+        add_city(
+            8,
+            "Lirath",
+            SettlementTier::Tier3Capital,
+            PowerBlocId::IloraTrader,
+            [-400.0, 192.0, -1200.0],
+            220,
+            &[
+                (Commodity::ResonantCrystal, 30),
+                (Commodity::CryoCoolant, 28),
+                (Commodity::ArcaneCharges, 18),
+            ],
+            &[
+                (Commodity::TungstenOre, 20),
+                (Commodity::HoneyFluid, 14),
+                (Commodity::TimberWeave, 10),
+            ],
+        );
+        // 8: Alenora (Ilora Arcane University Archipelago, High Sky)
+        add_city(
+            9,
+            "Alenora",
+            SettlementTier::Tier3Capital,
+            PowerBlocId::IloraScholars,
+            [-1400.0, 245.0, -2100.0],
+            200,
+            &[
+                (Commodity::ResonantCrystal, 26),
+                (Commodity::ArcaneCharges, 24),
+                (Commodity::CryoCoolant, 20),
+            ],
+            &[
+                (Commodity::SalvageScrap, 18),
+                (Commodity::TungstenOre, 12),
+                (Commodity::WildBlossomHoney, 8),
+            ],
+        );
+        // 9: Mossbough (Fernelis forest fae Deep Canopy Sanctuary, Forest Surface)
+        add_city(
+            10,
+            "Mossbough",
+            SettlementTier::Tier2Domain,
+            PowerBlocId::MinorForest,
+            [-1100.0, 86.0, -400.0],
+            140,
+            &[
+                (Commodity::TimberWeave, 26),
+                (Commodity::WildBlossomHoney, 22),
+            ],
+            &[
+                (Commodity::TungstenOre, 8),
+                (Commodity::ResonantCrystal, 6),
+            ],
+        );
+        // 10: Alderdock (Trelhaven — Level 1-1 Frontier Starting Town, Surface)
+        add_city(
+            11,
+            "Alderdock",
+            SettlementTier::Tier2Domain,
+            PowerBlocId::MinorTowns,
+            [-550.0, 68.0, 350.0],
+            120,
+            &[(Commodity::HoneyFluid, 18), (Commodity::TimberWeave, 12)],
+            &[
+                (Commodity::ArtilleryShells, 10),
+                (Commodity::TungstenOre, 10),
+            ],
+        );
+        // 11: Boltroost (Raskeel Haven, Contested Mid-Sky)
+        add_city(
+            12,
+            "Boltroost",
+            SettlementTier::Tier2Domain,
+            PowerBlocId::MinorRaiders,
+            [600.0, 152.0, 950.0],
+            110,
+            &[(Commodity::SalvageScrap, 24)],
+            &[
+                (Commodity::PhysicalMissiles, 14),
+                (Commodity::ArcaneCharges, 10),
+                (Commodity::HoneyFluid, 10),
+            ],
+        );
+
+        let corr = |a: usize, b: usize, c: Commodity, risk: f32| {
+            let pa = Vec3::from_array(cities[a].position);
+            let pb = Vec3::from_array(cities[b].position);
+            TradeCorridor {
+                from_city: a,
+                to_city: b,
+                commodity: c,
+                distance_blocks: pa.distance(pb).max(100.0),
+                corsair_risk: risk,
+            }
+        };
+
+        let corridors = vec![
+            // The Amber-Iron Spine (Honey <-> Tungsten/Shells)
+            corr(0, 4, Commodity::HoneyFluid, 0.08),
+            corr(4, 1, Commodity::TungstenOre, 0.09),
+            corr(5, 0, Commodity::TungstenOre, 0.11),
+            corr(6, 5, Commodity::TungstenOre, 0.04),
+            // The Cloud-Ascent Stair (Metals/Supplies <-> Crystals/Cryo)
+            corr(7, 0, Commodity::ResonantCrystal, 0.14),
+            corr(7, 1, Commodity::CryoCoolant, 0.12),
+            corr(7, 3, Commodity::ResonantCrystal, 0.10),
+            corr(8, 7, Commodity::ArcaneCharges, 0.05),
+            corr(4, 7, Commodity::TungstenOre, 0.16),
+            // The Canopy Run (forest fae <-> Free Barony & Ferracrest)
+            corr(9, 10, Commodity::TimberWeave, 0.06),
+            corr(9, 4, Commodity::WildBlossomHoney, 0.09),
+            corr(10, 0, Commodity::HoneyFluid, 0.05),
+            // Military Supply & Salvage Lines
+            corr(1, 2, Commodity::PhysicalMissiles, 0.07),
+            corr(11, 8, Commodity::SalvageScrap, 0.18),
+        ];
+
+        let mut sim = Self {
+            hour: 0,
+            rng: SplitMix64::new(seed),
+            politics: PoliticsSim::from_config(&cfg.factions),
+            cities,
+            corridors,
+            convoys: Vec::with_capacity(32),
+            contracts: Vec::with_capacity(24),
+            next_id: 1000,
+            total_convoy_deliveries: 0,
+            total_corsair_raids: 0,
+            total_city_turnover: 0,
+            war_attrition_rate: cfg.economy.sinks.war_attrition_rate_per_hour,
+        };
+        sim.spawn_initial_convoys();
+        sim.refresh_contracts();
+        sim
+    }
+
+    fn alloc_id(&mut self) -> u64 {
+        let id = self.next_id;
+        self.next_id = self.next_id.wrapping_add(1);
+        id
+    }
+
+    fn spawn_initial_convoys(&mut self) {
+        for idx in 0..self.corridors.len() {
+            let c = self.corridors[idx];
+            let owner = self.cities[c.from_city].market.owner_bloc;
+            let id = self.alloc_id();
+            self.convoys.push(MacroConvoy {
+                id,
+                owner_bloc: owner,
+                corridor_idx: idx,
+                progress: (idx as f32 * 0.13) % 0.9,
+                commodity: c.commodity,
+                cargo_qty: 24,
+                hull_fraction: 1.0,
+                hydrated: false,
+            });
+        }
+    }
+
+    pub fn convoy_world_pos(&self, convoy: &MacroConvoy) -> Vec3 {
+        let corr = self.corridors[convoy.corridor_idx];
+        let a = Vec3::from_array(self.cities[corr.from_city].position);
+        let b = Vec3::from_array(self.cities[corr.to_city].position);
+        a.lerp(b, convoy.progress.clamp(0.0, 1.0))
+    }
+
+    /// Zero-allocation variant writing `HydrateFleetActor` / `DehydrateFleetActor` events
+    /// into a caller-owned reusable scratch `Vec<BubbleEvent>`.
+    pub fn update_player_bubbles_into(
+        &mut self,
+        player_positions: &[Vec3],
+        hydrate_radius: f32,
+        dehydrate_radius: f32,
+        out: &mut Vec<BubbleEvent>,
+    ) {
+        out.clear();
+        let h_sq = hydrate_radius.max(32.0).powi(2);
+        let d_sq = dehydrate_radius.max(hydrate_radius + 32.0).powi(2);
+        for idx in 0..self.convoys.len() {
+            let pos = self.convoy_world_pos(&self.convoys[idx]);
+            let min_dist_sq = player_positions
+                .iter()
+                .map(|&p| p.distance_squared(pos))
+                .fold(f32::INFINITY, f32::min);
+            let convoy = &mut self.convoys[idx];
+            if !convoy.hydrated && min_dist_sq <= h_sq {
+                convoy.hydrated = true;
+                out.push(BubbleEvent {
+                    convoy_id: convoy.id,
+                    owner_bloc: convoy.owner_bloc,
+                    kind: BubbleEventKind::HydrateFleetActor,
+                    world_pos: pos.to_array(),
+                });
+            } else if convoy.hydrated && min_dist_sq >= d_sq {
+                convoy.hydrated = false;
+                out.push(BubbleEvent {
+                    convoy_id: convoy.id,
+                    owner_bloc: convoy.owner_bloc,
+                    kind: BubbleEventKind::DehydrateFleetActor,
+                    world_pos: pos.to_array(),
+                });
+            }
+        }
+    }
+
+    /// Evaluate Macro <-> Micro bubble hydration against active player positions.
+    /// Emits `HydrateFleetActor` / `DehydrateFleetActor` events for Java's thin Sable shell.
+    pub fn update_player_bubbles(
+        &mut self,
+        player_positions: &[Vec3],
+        hydrate_radius: f32,
+        dehydrate_radius: f32,
+    ) -> Vec<BubbleEvent> {
+        let mut events = Vec::new();
+        self.update_player_bubbles_into(player_positions, hydrate_radius, dehydrate_radius, &mut events);
+        events
+    }
+
+    /// Advance the entire 3-altitude geopolitical world by one macro hour.
+    pub fn step_macro_hour(&mut self) {
+        self.hour += 1;
+
+        // 1. Politics & Strain (Kragmound drills vs Ilora Talenis).
+        let drill_activity = 0.85 + 0.35 * self.rng.next_f32();
+        let ilora_calm = 0.75 + 0.35 * self.rng.next_f32();
+        self.politics.step_hours(1.0, drill_activity, ilora_calm);
+
+        // 2. X4-style city production & war-sink consumption.
+        let war_mult = 1.0
+            + self.war_attrition_rate * (self.politics.active_border_skirmishes.min(8) as f64)
+            + if self.politics.strain_crisis_active {
+                0.22
+            } else {
+                0.0
+            };
+
+        for city in &mut self.cities {
+            let turnover = city.market.step_production_and_consumption(
+                &city.produce_per_hour,
+                &city.consume_per_hour,
+                war_mult,
+            );
+            self.total_city_turnover += turnover as u64;
+        }
+
+        // 3. Advance off-screen convoys along 3D vertical trade corridors.
+        let crisis_raid_boost = if self.politics.strain_crisis_active {
+            0.05
+        } else {
+            0.0
+        };
+        let pirate_city_idx = self
+            .cities
+            .iter()
+            .position(|c| c.market.owner_bloc == PowerBlocId::MinorRaiders);
+
+        for i in 0..self.convoys.len() {
+            let corr = self.corridors[self.convoys[i].corridor_idx];
+            // Average freighter cruise ~1,400 blocks/hour across vertical corridors.
+            let step = (1400.0 / corr.distance_blocks.max(100.0)).clamp(0.18, 0.85);
+            self.convoys[i].progress += step;
+
+            // Mid-sky Corsair raid roll.
+            if self.convoys[i].cargo_qty > 0
+                && self.rng.next_f32() < (corr.corsair_risk * 0.45 + crisis_raid_boost)
+            {
+                self.total_corsair_raids += 1;
+                let lost = (self.convoys[i].cargo_qty / 3).max(1);
+                self.convoys[i].cargo_qty = self.convoys[i].cargo_qty.saturating_sub(lost);
+                self.convoys[i].hull_fraction = (self.convoys[i].hull_fraction - 0.25).max(0.25);
+                if let Some(pidx) = pirate_city_idx {
+                    let scrap = &mut self.cities[pidx].market.stock[Commodity::SalvageScrap as usize];
+                    *scrap = scrap.saturating_add(lost / 2);
+                }
+            }
+
+            if self.convoys[i].progress >= 1.0 {
+                let delivered = self.convoys[i].cargo_qty;
+                let comm = self.convoys[i].commodity;
+                let dest = corr.to_city;
+                let src = corr.from_city;
+                if delivered > 0 {
+                    let cap = self.cities[dest].market.target_stock[comm as usize].saturating_mul(3);
+                    let cur = self.cities[dest].market.stock[comm as usize];
+                    self.cities[dest].market.stock[comm as usize] =
+                        cur.saturating_add(delivered).min(cap);
+                    self.total_convoy_deliveries += 1;
+                }
+                // Reload next voyage strictly from real origin stock (zero phantom minting).
+                let avail = self.cities[src].market.stock[comm as usize];
+                let load = avail.min(28);
+                self.cities[src].market.stock[comm as usize] -= load;
+                self.convoys[i].progress = 0.0;
+                self.convoys[i].cargo_qty = load;
+                self.convoys[i].hull_fraction = 1.0;
+            }
+        }
+
+        // 4. Refresh dynamic contracts from live shortages & border wars.
+        self.refresh_contracts();
+    }
+
+    fn refresh_contracts(&mut self) {
+        self.contracts.retain_mut(|c| {
+            c.remaining_hours = c.remaining_hours.saturating_sub(1);
+            c.remaining_hours > 0
+        });
+        if self.contracts.len() < 14 {
+            // Rotate starting city by hour so no single city monopolizes the contract board,
+            // and deduplicate `(city_idx, commodity)` shortage contracts.
+            let n = self.cities.len().max(1);
+            let start = (self.hour as usize) % n;
+            for offset in 0..n {
+                if self.contracts.len() >= 14 {
+                    break;
+                }
+                let ci = (start + offset) % n;
+                for c in Commodity::ALL {
+                    let idx = c as usize;
+                    let target = self.cities[ci].market.target_stock[idx] as u64;
+                    let stock = self.cities[ci].market.stock[idx] as u64;
+                    let already_listed = self.contracts.iter().any(|ct| {
+                        ct.kind == ContractKind::ShortageDelivery
+                            && ct.city_idx == ci
+                            && ct.commodity == c
+                    });
+                    if !already_listed
+                        && self.cities[ci].consume_per_hour[idx] > 0
+                        && stock * 10 < target * 6
+                    {
+                        let id = self.alloc_id();
+                        let qty = 16;
+                        let unit = self.cities[ci].market.buy_unit_price(c, 0);
+                        self.contracts.push(DynamicContract {
+                            id,
+                            issuer_bloc: self.cities[ci].market.owner_bloc,
+                            city_idx: ci,
+                            kind: ContractKind::ShortageDelivery,
+                            commodity: c,
+                            qty,
+                            reward_credits: (unit * qty as u64 * 13) / 10,
+                            remaining_hours: 6,
+                        });
+                        break;
+                    }
+                }
+            }
+        }
+        // Issue EMP Bounty contracts only when Corsair raids are actually occurring (capped at 2 active).
+        let active_bounties = self
+            .contracts
+            .iter()
+            .filter(|c| c.kind == ContractKind::EmpBounty)
+            .count();
+        if self.total_corsair_raids > 0 && active_bounties < 2 && self.contracts.len() < 16 {
+            let adm_city = self
+                .cities
+                .iter()
+                .position(|c| c.market.owner_bloc == PowerBlocId::SolaricHawk)
+                .unwrap_or(0);
+            let id = self.alloc_id();
+            self.contracts.push(DynamicContract {
+                id,
+                issuer_bloc: PowerBlocId::SolaricHawk,
+                city_idx: adm_city,
+                kind: ContractKind::EmpBounty,
+                commodity: Commodity::SalvageScrap,
+                qty: 1,
+                reward_credits: 4200,
+                remaining_hours: 8,
+            });
+        }
+    }
+
+    /// Validate structural invariants after deserializing a `SavedData` snapshot.
+    pub fn validate(&self) -> Result<(), String> {
+        const MAX_CITIES: usize = 256;
+        const MAX_CORRIDORS: usize = 2048;
+        const MAX_CONVOYS: usize = 2048;
+        const MAX_CONTRACTS: usize = 512;
+
+        if self.cities.is_empty() || self.cities.len() > MAX_CITIES {
+            return Err(format!("snapshot city count {} out of range 1..={MAX_CITIES}", self.cities.len()));
+        }
+        if self.corridors.len() > MAX_CORRIDORS {
+            return Err(format!("snapshot corridor count {} exceeds {MAX_CORRIDORS}", self.corridors.len()));
+        }
+        if self.convoys.len() > MAX_CONVOYS {
+            return Err(format!("snapshot convoy count {} exceeds {MAX_CONVOYS}", self.convoys.len()));
+        }
+        if self.contracts.len() > MAX_CONTRACTS {
+            return Err(format!("snapshot contract count {} exceeds {MAX_CONTRACTS}", self.contracts.len()));
+        }
+        for (i, city) in self.cities.iter().enumerate() {
+            if !city.position.iter().all(|v| v.is_finite()) {
+                return Err(format!("city {i} has non-finite coordinates"));
+            }
+        }
+        for (i, corr) in self.corridors.iter().enumerate() {
+            if corr.from_city >= self.cities.len() || corr.to_city >= self.cities.len() {
+                return Err(format!("corridor {i} references out-of-bounds city"));
+            }
+            if !corr.distance_blocks.is_finite() || corr.distance_blocks <= 0.0 {
+                return Err(format!("corridor {i} has invalid distance_blocks"));
+            }
+            if !corr.corsair_risk.is_finite() || !(0.0..=1.0).contains(&corr.corsair_risk) {
+                return Err(format!("corridor {i} has invalid corsair_risk"));
+            }
+        }
+        for (i, conv) in self.convoys.iter().enumerate() {
+            if conv.corridor_idx >= self.corridors.len() {
+                return Err(format!("convoy {i} references out-of-bounds corridor"));
+            }
+            if !conv.progress.is_finite() || !conv.hull_fraction.is_finite() {
+                return Err(format!("convoy {i} has non-finite float state"));
+            }
+        }
+        for (i, c) in self.contracts.iter().enumerate() {
+            if c.city_idx >= self.cities.len() {
+                return Err(format!("contract {i} references out-of-bounds city"));
+            }
+        }
+        let p = &self.politics;
+        if !self.war_attrition_rate.is_finite()
+            || !(0.0..=1.0).contains(&self.war_attrition_rate)
+            || !p.harmonic_strain.is_finite()
+            || !p.max_strain.is_finite()
+            || !(0.2..=1.0).contains(&p.max_strain)
+            || !p.crisis_threshold.is_finite()
+            || !(0.1..=p.max_strain).contains(&p.crisis_threshold)
+            || !p.drill_pressure_per_hour.is_finite()
+            || !(0.0..=0.5).contains(&p.drill_pressure_per_hour)
+            || !p.ilora_stabilize_per_hour.is_finite()
+            || !(0.0..=0.5).contains(&p.ilora_stabilize_per_hour)
+        {
+            return Err("snapshot contains non-finite or out-of-range simulation floats".into());
+        }
+        Ok(())
+    }
+
+    /// Atomic TOML snapshot serialization for Minecraft `SavedData` persistence.
+    pub fn to_snapshot_toml(&self) -> Result<String, String> {
+        toml::to_string(self).map_err(|e| format!("snapshot encode failed: {e}"))
+    }
+
+    pub fn from_snapshot_toml(s: &str) -> Result<Self, String> {
+        let sim: Self = toml::from_str(s).map_err(|e| format!("snapshot decode failed: {e}"))?;
+        sim.validate()?;
+        Ok(sim)
+    }
+
+    pub fn state_hash(&self) -> u64 {
+        let mut h = self.politics.state_hash();
+        let mix = |h: &mut u64, v: u64| {
+            *h ^= v;
+            *h = h.wrapping_mul(0x0000_0100_0000_01b3);
+        };
+        let mut rng_peek = self.rng;
+        mix(&mut h, rng_peek.next_u64());
+        mix(&mut h, self.hour);
+        mix(&mut h, self.next_id);
+        mix(&mut h, self.total_convoy_deliveries);
+        mix(&mut h, self.total_corsair_raids);
+        mix(&mut h, self.total_city_turnover);
+        for city in &self.cities {
+            for &s in &city.market.stock {
+                mix(&mut h, s as u64);
+            }
+        }
+        for conv in &self.convoys {
+            mix(&mut h, conv.id);
+            mix(&mut h, conv.cargo_qty as u64);
+            mix(&mut h, conv.progress.to_bits() as u64);
+            mix(&mut h, conv.hull_fraction.to_bits() as u64);
+            mix(&mut h, u64::from(conv.hydrated));
+        }
+        for ct in &self.contracts {
+            mix(&mut h, ct.id);
+            mix(&mut h, ct.reward_credits);
+            mix(&mut h, ct.remaining_hours as u64);
+        }
+        h
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BotArchetype {
+    Trader,
+    CreateFactory,
+    EmpBounty,
+    CorsairPirate,
+    FleetAdmiral,
+}
+
+impl BotArchetype {
+    pub const ALL: [BotArchetype; 5] = [
+        Self::Trader,
+        Self::CreateFactory,
+        Self::EmpBounty,
+        Self::CorsairPirate,
+        Self::FleetAdmiral,
+    ];
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Trader => "TraderBot (Vertical Hauler)",
+            Self::CreateFactory => "CreateFactoryBot (Manufactorum)",
+            Self::EmpBounty => "EmpBountyBot (Intact Capture)",
+            Self::CorsairPirate => "CorsairPirateBot (Smuggler)",
+            Self::FleetAdmiral => "FleetAdmiralBot (Escort+Siege)",
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct BotSoakSummary {
+    pub archetype: BotArchetype,
+    pub final_credits: u64,
+    pub total_earned: u64,
+    pub total_spent_sinks: u64,
+    pub corvette_hour: Option<f64>,
+    pub cruiser_hour: Option<f64>,
+    pub dreadnought_hour: Option<f64>,
+    pub leviathan_hour: Option<f64>,
+}
+
+#[derive(Debug, Clone)]
+pub struct EconomySoakReport {
+    pub hours: u64,
+    pub seed: u64,
+    pub state_hash: u64,
+    pub final_harmonic_strain: f32,
+    pub total_convoy_deliveries: u64,
+    pub total_corsair_raids: u64,
+    pub mean_city_turnover_per_hour: f64,
+    pub global_faucet_sink_ratio: f64,
+    pub recurring_faucet_sink_ratio: f64,
+    pub arbitrage_fuzz_passed: bool,
+    pub bots: Vec<BotSoakSummary>,
+    pub failures: Vec<String>,
+}
+
+/// Run a deterministic N-hour macro economy, politics & 5-bot progression soak (`just sim-econ-soak`).
+pub fn run_economy_soak(cfg: &BalanceConfig, hours: u64, seed: u64) -> EconomySoakReport {
+    let mut world = MacroWorldSim::canonical(cfg, seed);
+    let mut fuzz_rng = SplitMix64::new(seed ^ 0xdead_beef_cafe_babe);
+    let m = &cfg.economy.milestones_credits;
+    let sinks = &cfg.economy.sinks;
+
+    struct BotState {
+        archetype: BotArchetype,
+        credits: u64,
+        tier: u8,
+        total_earned: u64,
+        total_spent_sinks: u64,
+        recurring_sinks: u64,
+        corvette_hour: Option<f64>,
+        cruiser_hour: Option<f64>,
+        dreadnought_hour: Option<f64>,
+        leviathan_hour: Option<f64>,
+    }
+
+    let mut bots: Vec<BotState> = BotArchetype::ALL
+        .iter()
+        .map(|&a| BotState {
+            archetype: a,
+            credits: 1_800,
+            tier: 0,
+            total_earned: 0,
+            total_spent_sinks: 0,
+            recurring_sinks: 0,
+            corvette_hour: None,
+            cruiser_hour: None,
+            dreadnought_hour: None,
+            leviathan_hour: None,
+        })
+        .collect();
+
+    let mut arbitrage_fuzz_passed = true;
+
+    for h in 1..=hours {
+        world.step_macro_hour();
+
+        // Fuzz single-station bulk, split, 1-unit, sell-first-across-kink, and Allied/Hostile collusion
+        // using an isolated RNG so fuzzing never mutates `world.rng`.
+        if h % 5 == 0 {
+            let ci = (fuzz_rng.next_u64() as usize) % world.cities.len();
+            let comm = Commodity::ALL[(fuzz_rng.next_u64() as usize) % Commodity::COUNT];
+            let mut probe = world.cities[ci].market.clone();
+            let qty = probe.stock[comm as usize].min(40).max(2);
+            if let Some(cost) = probe.buy_from_station(comm, qty, 900) {
+                let half = qty / 2;
+                let back = probe.sell_to_station(comm, half, 900)
+                    + probe.sell_to_station(comm, qty - half, 900);
+                if back >= cost {
+                    arbitrage_fuzz_passed = false;
+                }
+            }
+            // Sell-first across kink + buy-back + sell remaining (Allied + Hostile check).
+            let mut probe2 = world.cities[ci].market.clone();
+            let a = probe2.sell_to_station(comm, 120, 900);
+            if let Some(spent) = probe2.buy_from_station(comm, 121, 900) {
+                let b = probe2.sell_to_station(comm, 1, -500);
+                if a + b >= spent {
+                    arbitrage_fuzz_passed = false;
+                }
+            }
+        }
+
+        // Step each synthetic player bot strictly against live markets, contracts, and working capital.
+        let active_shortage_bonus: u64 = (world
+            .contracts
+            .iter()
+            .filter(|c| c.kind == ContractKind::ShortageDelivery)
+            .count() as u64)
+            * 45;
+        let active_raid_demand = (world.total_corsair_raids.min(40) as f64) / 40.0;
+
+        for bot in &mut bots {
+            let scale = match bot.tier {
+                0 => 1.0,
+                1 => 1.8,
+                2 => 3.2,
+                3 => 5.8,
+                4 => 9.8,
+                _ => 13.5,
+            };
+
+            let (gross_income, ops_sink) = match bot.archetype {
+                BotArchetype::Trader => {
+                    // Real bulk-quote arbitrage across all 3D vertical corridors + live shortage contracts:
+                    // previews exact bulk buy/sell integral before committing working capital.
+                    let cargo_cap = (24.0 * scale) as u32;
+                    let mut best_net = 0u64;
+                    let mut best_trade = None;
+                    for corr in &world.corridors {
+                        let unit_ask = world.cities[corr.from_city]
+                            .market
+                            .buy_unit_price(corr.commodity, 250);
+                        let affordable =
+                            (bot.credits / unit_ask.max(1)).min(cargo_cap as u64) as u32;
+                        let avail = world.cities[corr.from_city].market.stock[corr.commodity as usize];
+                        let qty = avail.min(affordable);
+                        if qty < 4 {
+                            continue;
+                        }
+                        let mut src_preview = world.cities[corr.from_city].market.clone();
+                        let mut dst_preview = world.cities[corr.to_city].market.clone();
+                        if let Some(cost) = src_preview.buy_from_station(corr.commodity, qty, 250) {
+                            let rev = dst_preview.sell_to_station(corr.commodity, qty, 250);
+                            let tariff = ((rev as f64) * sinks.docking_tariff_rate) as u64;
+                            if rev > cost + tariff && (rev - cost - tariff) > best_net {
+                                best_net = rev - cost - tariff;
+                                best_trade = Some((corr.from_city, corr.to_city, corr.commodity, qty));
+                            }
+                        }
+                    }
+                    // Plus completing a live shortage delivery contract from `world.contracts`.
+                    let mut earned = (active_shortage_bonus.min(750) as f64 * scale) as u64;
+                    let mut spent = (180.0 * scale) as u64;
+                    if let Some((src, dst, comm, qty)) = best_trade {
+                        if let Some(buy_cost) =
+                            world.cities[src].market.buy_from_station(comm, qty, 250)
+                        {
+                            let revenue = world.cities[dst].market.sell_to_station(comm, qty, 250);
+                            let tariff = ((revenue as f64) * sinks.docking_tariff_rate) as u64;
+                            spent += tariff;
+                            if revenue >= buy_cost {
+                                earned += revenue - buy_cost;
+                            } else {
+                                spent += buy_cost - revenue;
+                            }
+                        }
+                    }
+                    (earned, spent)
+                }
+                BotArchetype::CreateFactory => {
+                    // Buys raw Tungsten/Honey or harvests locally at real market-linked input cost,
+                    // refines into high-demand Physical Missiles / Artillery Shells, and sells to live shortages.
+                    let candidates = [
+                        Commodity::PhysicalMissiles,
+                        Commodity::ArtilleryShells,
+                        Commodity::HoneyFluid,
+                    ];
+                    let comm = candidates[(h as usize) % candidates.len()];
+                    let best_city = (0..world.cities.len())
+                        .max_by_key(|&ci| world.cities[ci].market.sell_unit_price(comm, 350))
+                        .unwrap_or(0);
+                    let batch = (19.0 * scale) as u32;
+                    let revenue = world.cities[best_city]
+                        .market
+                        .sell_to_station(comm, batch, 350);
+                    let raw_input_cost = ((revenue as f64) * 0.42) as u64 + (190.0 * scale) as u64;
+                    (revenue, raw_input_cost)
+                }
+                BotArchetype::EmpBounty => {
+                    // Tied to live Corsair raid activity & Admiralty bounty contracts.
+                    let raid_factor = 0.85 + 0.35 * active_raid_demand;
+                    let ship_val = (1_350.0 * scale * raid_factor) as u64;
+                    let salvage = evaluate_salvage_credits(ship_val, 0.70, true);
+                    let bounty = (620.0 * scale * raid_factor) as u64;
+                    let ammo_and_repair = ((sinks.ammo_burn_credits_per_sortie as f64) * scale * 1.10)
+                        as u64
+                        + ((ship_val as f64) * sinks.repair_cost_fraction * 1.50) as u64;
+                    (salvage + bounty, ammo_and_repair)
+                }
+                BotArchetype::CorsairPirate => {
+                    // Raids cloud lanes & fences loot at Boltroost market prices.
+                    let roll = world.rng.next_f32();
+                    let loot = if roll > 0.22 {
+                        let base = (2_500.0 * scale) as u64;
+                        evaluate_salvage_credits(base, 0.70, true) + (340.0 * scale) as u64
+                    } else {
+                        (450.0 * scale) as u64
+                    };
+                    let fence_cut_and_repairs = ((loot as f64) * 0.32) as u64
+                        + ((sinks.ammo_burn_credits_per_sortie as f64) * scale * 0.85) as u64;
+                    (loot, fence_cut_and_repairs)
+                }
+                BotArchetype::FleetAdmiral => {
+                    // Runs escort/siege contracts driven by live border skirmishes & Strain.
+                    let war_bonus = (world.politics.active_border_skirmishes.min(6) as f64) * 140.0;
+                    let contract_pay = ((2_250.0 + war_bonus) * scale) as u64;
+                    let combat_sink = ((sinks.ammo_burn_credits_per_sortie as f64) * scale * 1.30) as u64
+                        + (480.0 * scale) as u64;
+                    (contract_pay, combat_sink)
+                }
+            };
+
+            let wage = match bot.tier {
+                0 => 0,
+                1 => sinks.crew_wage_per_hour_skiff,
+                2 => sinks.crew_wage_per_hour_corvette,
+                3 => sinks.crew_wage_per_hour_cruiser,
+                _ => sinks.crew_wage_per_hour_dreadnought,
+            };
+            let total_sink = ops_sink + wage;
+            bot.total_earned += gross_income;
+            bot.credits = bot.credits.saturating_add(gross_income);
+            let paid = total_sink.min(bot.credits);
+            bot.credits -= paid;
+            bot.total_spent_sinks += paid;
+            bot.recurring_sinks += paid;
+
+            // Purchase next hull tier at Blueprint Shipyard when affordable (+20% operating reserve).
+            let next_upgrade = match bot.tier {
+                0 => Some((1u8, m.skiff)),
+                1 => Some((2u8, m.corvette)),
+                2 => Some((3u8, m.cruiser)),
+                3 => Some((4u8, m.dreadnought)),
+                4 => Some((5u8, m.leviathan)),
+                _ => None,
+            };
+            if let Some((next_tier, cost)) = next_upgrade {
+                let reserve = cost / 5;
+                if bot.credits >= cost + reserve {
+                    bot.credits -= cost;
+                    bot.total_spent_sinks += cost;
+                    bot.tier = next_tier;
+                    match next_tier {
+                        2 => bot.corvette_hour = Some(h as f64),
+                        3 => bot.cruiser_hour = Some(h as f64),
+                        4 => bot.dreadnought_hour = Some(h as f64),
+                        5 => bot.leviathan_hour = Some(h as f64),
+                        _ => {}
+                    }
+                }
+            }
+        }
+    }
+
+    let total_faucets: u64 = bots.iter().map(|b| b.total_earned).sum();
+    let total_sinks: u64 = bots.iter().map(|b| b.total_spent_sinks).sum();
+    let total_recurring_sinks: u64 = bots.iter().map(|b| b.recurring_sinks).sum();
+    let global_faucet_sink_ratio = if total_sinks == 0 {
+        f64::INFINITY
+    } else {
+        (total_faucets as f64) / (total_sinks as f64)
+    };
+    let recurring_faucet_sink_ratio = if total_recurring_sinks == 0 {
+        f64::INFINITY
+    } else {
+        (total_faucets as f64) / (total_recurring_sinks as f64)
+    };
+
+    let mean_city_turnover_per_hour = (world.total_city_turnover as f64)
+        / ((hours.max(1) as f64) * (world.cities.len().max(1) as f64));
+
+    let t = &cfg.economy.soak_targets;
+    let mut failures = Vec::new();
+    if !arbitrage_fuzz_passed {
+        failures.push("Arbitrage fuzz check FAILED: round-trip trade printed Credits".into());
+    }
+    if global_faucet_sink_ratio < t.min_faucet_sink_ratio
+        || global_faucet_sink_ratio > t.max_faucet_sink_ratio
+    {
+        failures.push(format!(
+            "Global faucet/sink ratio {:.2} outside target [{:.2}, {:.2}]",
+            global_faucet_sink_ratio, t.min_faucet_sink_ratio, t.max_faucet_sink_ratio
+        ));
+    }
+    if recurring_faucet_sink_ratio > t.max_faucet_sink_ratio * 1.65 {
+        failures.push(format!(
+            "Steady-state recurring faucet/sink ratio {:.2} indicates late-game inflation (max {:.2})",
+            recurring_faucet_sink_ratio,
+            t.max_faucet_sink_ratio * 1.65
+        ));
+    }
+    if mean_city_turnover_per_hour < t.min_city_turnover_per_hour {
+        failures.push(format!(
+            "Mean city turnover {:.1}/hr below X4 liveness minimum {:.1}/hr",
+            mean_city_turnover_per_hour, t.min_city_turnover_per_hour
+        ));
+    }
+
+    let summaries: Vec<BotSoakSummary> = bots
+        .into_iter()
+        .map(|b| {
+            let check_ms = |label: &str, val: Option<f64>, lo: f64, hi: f64, fails: &mut Vec<String>| {
+                match val {
+                    Some(hr) if hr >= lo && hr <= hi => {}
+                    Some(hr) => fails.push(format!(
+                        "{} hit {} at {:.1}h (target {:.1}h..{:.1}h)",
+                        b.archetype.name(),
+                        label,
+                        hr,
+                        lo,
+                        hi
+                    )),
+                    None => fails.push(format!(
+                        "{} never reached {} within {}h (target {:.1}h..{:.1}h)",
+                        b.archetype.name(),
+                        label,
+                        hours,
+                        lo,
+                        hi
+                    )),
+                }
+            };
+            if hours >= 100 {
+                check_ms("Corvette", b.corvette_hour, t.min_corvette_hour, t.max_corvette_hour, &mut failures);
+                check_ms("Cruiser", b.cruiser_hour, t.min_cruiser_hour, t.max_cruiser_hour, &mut failures);
+                check_ms("Dreadnought", b.dreadnought_hour, t.min_dreadnought_hour, t.max_dreadnought_hour, &mut failures);
+            }
+            BotSoakSummary {
+                archetype: b.archetype,
+                final_credits: b.credits,
+                total_earned: b.total_earned,
+                total_spent_sinks: b.total_spent_sinks,
+                corvette_hour: b.corvette_hour,
+                cruiser_hour: b.cruiser_hour,
+                dreadnought_hour: b.dreadnought_hour,
+                leviathan_hour: b.leviathan_hour,
+            }
+        })
+        .collect();
+
+    EconomySoakReport {
+        hours,
+        seed,
+        state_hash: world.state_hash(),
+        final_harmonic_strain: world.politics.harmonic_strain,
+        total_convoy_deliveries: world.total_convoy_deliveries,
+        total_corsair_raids: world.total_corsair_raids,
+        mean_city_turnover_per_hour,
+        global_faucet_sink_ratio,
+        recurring_faucet_sink_ratio,
+        arbitrage_fuzz_passed,
+        bots: summaries,
+        failures,
+    }
+}

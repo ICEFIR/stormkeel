@@ -1,0 +1,23 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    " L ",
+    "PCP",
+    " L "
+  ],
+  "key": {
+    "L": {
+      "item": "minecraft:lapis_lazuli"
+    },
+    "P": {
+      "item": "minecraft:paper"
+    },
+    "C": {
+      "item": "neutron:resonant_crystal"
+    }
+  },
+  "result": {
+    "id": "neutron:neutron_blueprint",
+    "count": 1
+  }
+}

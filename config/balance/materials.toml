@@ -1,0 +1,93 @@
+# Stormkeel v0.5 Material-Based Armor, Sloping, Ricochet & Resistance Matrix
+# Balances armor types naturally via mass (kg/m^3 -> Sable thrust/agility), kinetic sloping/ricochet,
+# caliber overmatch, explosive spall damping, energy/beam reflectivity, and EMP shielding.
+
+[[material]]
+id = 1
+key = "light_timber_brass"
+name = "Light Hull (Fernelis Timber-Weave / Riveted Brass)"
+mass_kg_m3 = 520.0
+thickness_mm = 75.0
+kinetic_ac = 18.0
+ricochet_angle_deg = 70.0
+overmatch_ratio = 2.2
+explosive_resist = 0.14
+spall_damping = 0.15
+energy_resist = 0.18
+beam_reflectivity = 0.10
+emp_resist = 0.58
+
+[[material]]
+id = 2
+key = "solid_runic_steel"
+name = "Solid Heavy Armor (Koldrun Runic-Steel)"
+mass_kg_m3 = 7850.0
+thickness_mm = 260.0
+kinetic_ac = 62.0
+ricochet_angle_deg = 58.0
+overmatch_ratio = 2.6
+explosive_resist = 0.48
+spall_damping = 0.35
+energy_resist = 0.20
+beam_reflectivity = 0.14
+emp_resist = 0.35
+
+[[material]]
+id = 3
+key = "spaced_honey_composite"
+name = "Spaced Honey-Composite Bulkhead (Create Fluid-Filled Double Hull)"
+mass_kg_m3 = 3600.0
+thickness_mm = 200.0
+kinetic_ac = 38.0
+ricochet_angle_deg = 64.0
+overmatch_ratio = 2.4
+explosive_resist = 0.72
+spall_damping = 0.80
+energy_resist = 0.42
+beam_reflectivity = 0.22
+emp_resist = 0.40
+
+[[material]]
+id = 4
+key = "ablative_crystal_ceramic"
+name = "Ablative Crystal-Ceramic (Ilora Sun-Quartz / Ceramic)"
+mass_kg_m3 = 2900.0
+thickness_mm = 165.0
+kinetic_ac = 28.0
+ricochet_angle_deg = 68.0
+overmatch_ratio = 2.2
+explosive_resist = 0.36
+spall_damping = 0.40
+energy_resist = 0.68
+beam_reflectivity = 0.62
+emp_resist = 0.30
+
+[[material]]
+id = 5
+key = "faraday_copper_weave"
+name = "Faraday Copper-Weave Cage (Sanctioned EMP Core Shielding)"
+mass_kg_m3 = 4200.0
+thickness_mm = 130.0
+kinetic_ac = 24.0
+ricochet_angle_deg = 68.0
+overmatch_ratio = 2.2
+explosive_resist = 0.28
+spall_damping = 0.30
+energy_resist = 0.34
+beam_reflectivity = 0.30
+emp_resist = 0.85
+
+[[material]]
+id = 6
+key = "imperial_composite_plate"
+name = "Imperial Gothic Composite Plate (Solaric Citadel Armor)"
+mass_kg_m3 = 5600.0
+thickness_mm = 215.0
+kinetic_ac = 46.0
+ricochet_angle_deg = 61.0
+overmatch_ratio = 2.5
+explosive_resist = 0.46
+spall_damping = 0.50
+energy_resist = 0.38
+beam_reflectivity = 0.28
+emp_resist = 0.48

@@ -1,0 +1,254 @@
+# Stormkeel v0.1 Weapon & Countermeasure Balance Table (Iterated Pass 1)
+# Distinct ordnance identity:
+# - Koldrun (Dwarves): heavy multi-barrel & 800mm Leviathan ballistic cannons + flak
+# - Solaric (Human): physical swarm missiles (VLS/split) + railguns + CIWS
+# - Ilora (Ilora): magical/arcane energy missiles + spell-prism beams + EMP
+# - Raskeel / Fernelis: EMP ambush pods + Spore soft-kill chaff
+
+[[weapon]]
+id = "dwarf_naval_380"
+name = "Koldrun 380mm Multi-Barrel"
+kind = "ballistic"
+caliber_mm = 380.0
+penetration = 64.0
+dps = 69.0
+shield_mult = 0.72
+armor_mult = 1.44
+emp_mult = 0.0
+interceptable = 0.0
+range = 250.0
+heat_per_sec = 9.5
+ammo_cost_per_min = 95.0
+
+[[weapon]]
+id = "dwarf_leviathan_800"
+name = "Koldrun 800mm Leviathan"
+kind = "ballistic"
+caliber_mm = 800.0
+penetration = 115.0
+dps = 128.0
+shield_mult = 0.90
+armor_mult = 1.65
+emp_mult = 0.0
+interceptable = 0.0
+range = 330.0
+heat_per_sec = 16.0
+ammo_cost_per_min = 210.0
+
+[[weapon]]
+id = "human_physical_swarm"
+name = "Solaric Physical swarm VLS/Split Pod"
+kind = "physical_missile"
+caliber_mm = 160.0
+penetration = 36.0
+dps = 86.0
+shield_mult = 1.12
+armor_mult = 1.06
+emp_mult = 0.25
+interceptable = 0.58
+range = 265.0
+heat_per_sec = 5.0
+ammo_cost_per_min = 145.0
+
+[[weapon]]
+id = "human_railgun"
+name = "Collegia Electromagnetic Railgun"
+kind = "railgun"
+caliber_mm = 180.0
+penetration = 82.0
+dps = 68.0
+shield_mult = 1.08
+armor_mult = 1.25
+emp_mult = 0.20
+interceptable = 0.0
+range = 285.0
+heat_per_sec = 11.0
+ammo_cost_per_min = 85.0
+
+[[weapon]]
+id = "elf_arcane_missile"
+name = "Ilora Arcane Energy Missile"
+kind = "arcane_missile"
+caliber_mm = 120.0
+penetration = 34.0
+dps = 70.0
+shield_mult = 1.30
+armor_mult = 0.96
+emp_mult = 0.45
+interceptable = 0.14
+range = 255.0
+heat_per_sec = 8.0
+ammo_cost_per_min = 110.0
+
+[[weapon]]
+id = "elf_prism_beam"
+name = "Spell-Prism Continuous Crystal Beam"
+kind = "beam"
+caliber_mm = 0.0
+penetration = 52.0
+dps = 61.0
+shield_mult = 1.24
+armor_mult = 1.02
+emp_mult = 0.25
+interceptable = 0.0
+range = 225.0
+heat_per_sec = 12.0
+ammo_cost_per_min = 70.0
+
+[[weapon]]
+id = "corsair_emp_pod"
+name = "Raskeel EMP Ambush Pod"
+kind = "emp_missile"
+caliber_mm = 140.0
+penetration = 26.0
+dps = 66.0
+shield_mult = 2.60
+armor_mult = 0.82
+emp_mult = 2.90
+interceptable = 0.45
+range = 190.0
+heat_per_sec = 6.0
+ammo_cost_per_min = 90.0
+
+[[weapon]]
+id = "fernelis_light_autocannon"
+name = "Fernelis High-Velocity Dart Autocannon"
+kind = "ballistic"
+caliber_mm = 75.0
+penetration = 34.0
+dps = 54.0
+shield_mult = 0.90
+armor_mult = 1.02
+emp_mult = 0.25
+interceptable = 0.0
+range = 205.0
+heat_per_sec = 4.5
+ammo_cost_per_min = 55.0
+
+[[weapon]]
+id = "aa_ciws_rotary"
+name = "Quad Rotary Point-Defense CIWS"
+kind = "ballistic"
+caliber_mm = 30.0
+penetration = 18.0
+dps = 38.0
+shield_mult = 0.70
+armor_mult = 0.72
+emp_mult = 0.0
+interceptable = 0.0
+range = 160.0
+heat_per_sec = 5.0
+ammo_cost_per_min = 60.0
+aa_rating = 0.85
+
+[[weapon]]
+id = "aa_flak_hevt"
+name = "Dual-Purpose 127mm HE-VT Proximity Flak"
+kind = "physical_missile"
+caliber_mm = 127.0
+penetration = 42.0
+dps = 62.0
+shield_mult = 1.05
+armor_mult = 0.96
+emp_mult = 0.08
+interceptable = 0.0
+range = 245.0
+heat_per_sec = 7.0
+ammo_cost_per_min = 78.0
+aa_rating = 1.0
+
+[[weapon]]
+id = "aa_sam_pod"
+name = "Fleet AA Radar-SAM Battery"
+kind = "physical_missile"
+caliber_mm = 150.0
+penetration = 36.0
+dps = 54.0
+shield_mult = 1.10
+armor_mult = 0.90
+emp_mult = 0.15
+interceptable = 0.15
+range = 300.0
+heat_per_sec = 5.5
+ammo_cost_per_min = 95.0
+aa_rating = 0.95
+
+[[weapon]]
+id = "carrier_torpedo_wing"
+name = "Solaric Armored Torpedo Bomber Wing"
+kind = "physical_missile"
+caliber_mm = 300.0
+penetration = 82.0
+dps = 192.0
+shield_mult = 1.24
+armor_mult = 1.56
+emp_mult = 0.12
+interceptable = 0.80
+range = 270.0
+heat_per_sec = 4.0
+ammo_cost_per_min = 125.0
+is_strike_wing = true
+
+[[weapon]]
+id = "carrier_crystal_wing"
+name = "Ilora Crystal-Lance Strike Squadron"
+kind = "arcane_missile"
+caliber_mm = 120.0
+penetration = 48.0
+dps = 98.0
+shield_mult = 1.38
+armor_mult = 1.08
+emp_mult = 0.35
+interceptable = 0.44
+range = 360.0
+heat_per_sec = 5.5
+ammo_cost_per_min = 135.0
+is_strike_wing = true
+
+[[weapon]]
+id = "carrier_gyro_wing"
+name = "Koldrun Twin-Rotor Steam-Gyro Bombers"
+kind = "ballistic"
+caliber_mm = 420.0
+penetration = 84.0
+dps = 104.0
+shield_mult = 0.88
+armor_mult = 1.52
+emp_mult = 0.0
+interceptable = 0.50
+range = 310.0
+heat_per_sec = 4.5
+ammo_cost_per_min = 115.0
+is_strike_wing = true
+
+[[weapon]]
+id = "aa_prism_pd_beam"
+name = "Ilora Point-Defense Spell-Prism Laser"
+kind = "beam"
+caliber_mm = 0.0
+penetration = 28.0
+dps = 46.0
+shield_mult = 1.15
+armor_mult = 0.78
+emp_mult = 0.05
+interceptable = 0.0
+range = 280.0
+heat_per_sec = 10.5
+ammo_cost_per_min = 50.0
+aa_rating = 0.95
+
+[[weapon]]
+id = "aa_honey_web_flak"
+name = "Koldrun Pressurized Honey-Web Flak Mortar"
+kind = "physical_missile"
+caliber_mm = 110.0
+penetration = 16.0
+dps = 28.0
+shield_mult = 0.65
+armor_mult = 0.70
+emp_mult = 0.0
+interceptable = 0.0
+range = 240.0
+heat_per_sec = 4.0
+ammo_cost_per_min = 55.0
+aa_rating = 0.80
