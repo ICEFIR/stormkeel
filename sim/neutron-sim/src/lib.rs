@@ -21,6 +21,7 @@ pub mod politics;
 pub mod shield;
 pub mod ship_csp;
 pub mod ship_graph;
+pub mod ship_router;
 pub mod torpedo;
 pub mod voxel;
 pub mod world_graph;
