@@ -19,6 +19,7 @@ pub mod lag_comp;
 pub mod missile;
 pub mod politics;
 pub mod shield;
+pub mod ship_csp;
 pub mod ship_graph;
 pub mod torpedo;
 pub mod voxel;
