@@ -268,7 +268,7 @@ def check(root: Path, cfg: dict, today: dt.date) -> tuple[list[Finding], dict[st
             mark = replaced_by.get(f"D-{number:03d}")
             rows.append(f"| D-{number:03d} | {date} | {who} | {title}{f' · **superseded by {mark}**' if mark else ''} |")
         generated["docs/decisions/index.md"] = "\n".join(rows) + "\n"
-    if doc_rows:
+    if doc_rows and "generated" in cfg.get("enforce", []):
         generated["docs/README.md"] = docs_readme(doc_rows)
     for path, want in generated.items():
         have = (root / path).read_text() if (root / path).exists() else None
