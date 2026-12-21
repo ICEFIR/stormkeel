@@ -309,7 +309,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"docs:check: unknown groups in enforce: {sorted(unknown)}", file=sys.stderr)
         return 2
 
-    findings, generated = check(args.root, cfg, args.today)
+    findings, generated = check(args.root, {**cfg, "enforce": enforce}, args.today)
     if args.write and generated:
         for path, content in generated.items():
             (args.root / path).write_text(content)
