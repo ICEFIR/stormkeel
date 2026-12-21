@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""just docs-check: hold Stormkeel docs to docs/agents/docs-format.md.
+"""just docs-check: hold docs to the caps, frontmatter and links in config/docs-check.toml.
 
     python3 scripts/docs-check.py            # report; fail on enforced groups
     python3 scripts/docs-check.py --write    # also regenerate generated docs

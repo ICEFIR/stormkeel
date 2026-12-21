@@ -1,5 +1,12 @@
-# Agent scratch & handoffs
+# Scratch output
 .agent-tmp/
+
+# Agent workspace files live in the private workspace (D-018)
+/.agents/
+/.claude/
+/docs/agents/
+/CLAUDE.md
+/GEMINI.md
 
 # Rust
 target/
