@@ -63,8 +63,15 @@ def world_matrices(nodes: list[Node], pose: Pose) -> dict[str, np.ndarray]:
         m = out[n.parent] @ m if n.parent else m
         out[n.name] = m @ _drive(n, pose.get(n.name, 0.0)) if n.travel else m
     aimed = {n.name: (n.axis or "x", np.linalg.solve(out[n.name], out[n.aim][:, 3]) * n.aim_axis) for n in nodes if n.aim}
-    for name, (axis, d) in aimed.items():
-        out[name] = out[name] @ _turn(axis, float(np.degrees(np.arctan2(-d[1] if axis == "x" else d[0], d[2]))))
+    turned: dict[str, np.ndarray] = {}   # what aiming did to a link, in the ship: whatever rides on it follows
+    for n in nodes:
+        if n.name in aimed:
+            axis, d = aimed[n.name]
+            new = out[n.name] @ _turn(axis, float(np.degrees(np.arctan2(-d[1] if axis == "x" else d[0], d[2]))))
+            turned[n.name], out[n.name] = new @ np.linalg.inv(out[n.name]), new
+        elif n.parent in turned:
+            turned[n.name] = turned[n.parent]
+            out[n.name] = turned[n.name] @ out[n.name]
     return out
 
 
