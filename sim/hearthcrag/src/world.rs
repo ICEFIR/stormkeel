@@ -192,6 +192,7 @@ struct Plan {
 }
 
 /// Outcome of [`World::break_blocks`].
+#[derive(Default)]
 pub struct Broken {
     pub removed: Vec<Block>,
     pub severed: Vec<SlotHandle>,
@@ -346,7 +347,11 @@ impl World {
     /// Breaks blocks given in host coordinates. Severed parts join the world at once; a ship that
     /// loses its last block disappears.
     pub fn break_blocks(&mut self, handle: SlotHandle, cells: &[[i32; 3]]) -> Option<Broken> {
-        self.get(handle)?;
+        let hull = &self.get(handle)?.hull;
+        if !cells.iter().any(|&c| hull.has_block(c)) {
+            // A miss leaves no trace at all.
+            return Some(Broken::default());
+        }
         self.check(self.place_of(handle));
         let mut damage = self.get_mut(handle)?.hull.break_blocks(cells, MIN_PART);
         let removed = std::mem::take(&mut damage.removed);
@@ -365,7 +370,8 @@ impl World {
     /// Breaks blocks like [`World::break_blocks`], but leaves the check for loose parts to the next
     /// ticks, where it runs on the workers. This is the call for weapons.
     pub fn hit(&mut self, handle: SlotHandle, cells: &[[i32; 3]]) -> Vec<Block> {
-        if self.get(handle).is_none() {
+        let has_block = |b: &Body| cells.iter().any(|&c| b.hull.has_block(c));
+        if !self.get(handle).is_some_and(has_block) {
             return Vec::new();
         }
         let at = self.place_of(handle);
@@ -387,7 +393,9 @@ impl World {
         let before = body.kinetic_energy();
         body.after_damage();
         let gone = before - body.kinetic_energy();
+        let limited = body.limit_speed(MAX_SPEED);
         self.ledger.debris += gone;
+        self.ledger.limited += limited;
         for (ids, state) in &mut self.memory {
             if ids.0 == id || ids.1 == id {
                 state.expire(new_brick);
@@ -411,14 +419,18 @@ impl World {
         let id = body.id;
         body.after_damage();
         energy -= body.kinetic_energy();
+        // A new centre of mass can make a ship seem a little faster.
+        let mut limited = body.limit_speed(MAX_SPEED);
         self.forget_contacts(id);
         let mut severed = Vec::new();
-        for part in parts {
+        for mut part in parts {
             energy -= part.kinetic_energy();
+            limited += part.limit_speed(MAX_SPEED);
             let id = self.name_part(handle);
             severed.push(self.admit(id, part));
         }
         self.ledger.debris += energy;
+        self.ledger.limited += limited;
         for i in 0..self.characters.len() {
             if self.characters[i].aboard == Some(handle) {
                 let mut character = self.characters[i].clone();

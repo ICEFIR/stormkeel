@@ -223,10 +223,12 @@ impl Character {
             .bodies()
             .filter(|(_, b)| is_close(b, self.pos, travel.length()));
         ships.extend(close.map(|(h, _)| h));
-        let closing = ships
-            .iter()
-            .filter_map(|&h| world.get(h))
-            .map(|b| (b.velocity_at(self.pos) * TICK - travel).length());
+        // No point of a ship that could touch the character is faster than its fastest block.
+        let speeds = ships.iter().filter_map(|&h| world.get(h));
+        let closing = speeds.map(|b| {
+            let there = b.velocity_at(self.pos).clamp_length_max(b.top_speed());
+            (there * TICK - travel).length()
+        });
         let steps = (closing.fold(travel.length(), f64::max) / 0.2)
             .ceil()
             .max(1.0);
@@ -291,7 +293,7 @@ fn terrain(world: &World) -> Obstacle {
 /// Whether a character at `p` that moves `travel` this tick may meet the ship.
 fn is_close(b: &Body, p: DVec3, travel: f64) -> bool {
     let [lo, hi] = b.aabb();
-    let margin = 4.0 + travel + b.velocity_at(p).length() * TICK;
+    let margin = 4.0 + travel + b.top_speed() * TICK;
     p.cmpge(lo - margin).all() && p.cmple(hi + margin).all()
 }
 

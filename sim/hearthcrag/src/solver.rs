@@ -464,7 +464,7 @@ impl Newton {
                 push(movers, c, c.world_impulse());
             }
             outcome.residual = 0.0;
-            let mut change = 0.0f64;
+            let (mut change, mut parting) = (0.0f64, 0.0f64);
             for (c, last) in contacts.iter().zip(&mut self.last) {
                 let slip = slip(movers, c);
                 change = change.max((slip - *last).length_squared());
@@ -472,21 +472,26 @@ impl Newton {
                 if !c.gave_way() {
                     let closing = c.floor - slip.dot(c.axes.x_axis);
                     outcome.residual = outcome.residual.max(closing);
+                    // A contact that still pushes surfaces apart that part already would do work.
+                    if c.impulse[0] > 0.0 {
+                        parting = parting.max(-closing);
+                    }
                 }
             }
             for (now, m) in self.now.iter_mut().zip(movers.iter()) {
                 *now = [m.vel, m.spin];
             }
-            let solved = outcome.residual <= closed.max(fastest * 1e-6);
+            let wrong = outcome.residual.max(parting);
+            let solved = wrong <= closed.max(fastest * 1e-6);
             let steady = change.sqrt() <= closed.max(fastest * SETTLED);
             // Without friction one good round is enough; with it the limits need a second opinion.
             if solved && (steady || friction == 0.0 || round >= ENOUGH) {
                 break;
             }
-            if !solved && outcome.residual > before * 0.3 {
+            if !solved && wrong > before * 0.3 {
                 stiff = (stiff * STIFFER).min(top);
             }
-            before = outcome.residual;
+            before = wrong;
         }
         outcome
     }

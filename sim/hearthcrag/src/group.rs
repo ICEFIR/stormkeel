@@ -9,10 +9,9 @@
 //! would throw faster is slowed to its limit, which the ledger shows. Terrain is dug in a private overlay
 //! until the tick ends.
 
-use std::cell::RefCell;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
-use glam::DVec3;
+use glam::{DQuat, DVec3};
 use rayon::prelude::*;
 
 use crate::body::{Body, Env};
@@ -211,6 +210,8 @@ pub(crate) struct Group {
 /// Memory reused from step to step and from tick to tick.
 #[derive(Default)]
 struct Buffers {
+    /// One for each pair.
+    searches: Vec<Scratch>,
     solver: Solver,
     contacts: Vec<Contact>,
     /// Pair and held contact behind each solver contact.
@@ -227,15 +228,20 @@ struct Buffers {
     solved: Vec<Mover>,
     /// Velocities to go on with once overlap is pushed apart.
     kept: Vec<(DVec3, DVec3)>,
+    /// Attitudes before the substep.
+    turned: Vec<DQuat>,
     crushed: Vec<usize>,
     /// Which bodies lost blocks in this substep, and which show a brick for the first time.
     hit: Vec<bool>,
     new_brick: Vec<bool>,
 }
 
-thread_local! {
-    /// Touches of the search at hand, during reduction, and as the helpers found them.
-    static SEARCH: RefCell<(Vec<Touch>, Reducer, Vec<Vec<Touch>>)> = RefCell::default();
+/// Memory for one search: the touches found, as the helpers found them, and what reduction needs.
+#[derive(Default)]
+struct Scratch {
+    found: Vec<Touch>,
+    parts: Vec<Vec<Touch>>,
+    reducer: Reducer,
 }
 
 /// Speed that gravity may add within a tick.
@@ -280,6 +286,8 @@ impl Group {
             self.stats.faults += 1;
         }
         for b in &mut self.bodies {
+            // The last turn and the last broken blocks may have shifted speeds a little.
+            self.ledger.limited += b.limit_speed(b.limit);
             b.age += SLICES as u64;
             b.note_pose();
             (b.force, b.torque) = (DVec3::ZERO, DVec3::ZERO);
@@ -327,7 +335,11 @@ impl Group {
     /// Brings brick lists and contacts up to date.
     fn search(&mut self, env: &Env, terrain: &Terrain, parallel: bool) {
         let (bodies, dug) = (&self.bodies, &self.dug);
-        let work = |p: &mut Pair| {
+        let searches = &mut self.work.searches;
+        if searches.len() < self.pairs.len() {
+            searches.resize_with(self.pairs.len(), Scratch::default);
+        }
+        let work = |(p, scratch): (&mut Pair, &mut Scratch)| {
             let bound = (p.speed_bound(bodies).max(p.braced.0) + spare(env)).min(p.limit(bodies));
             let step = bound * step_time(MAX_STEP);
             if p.state.slack < step {
@@ -341,15 +353,16 @@ impl Group {
                 (p.state.travel, p.state.margin) = (f64::INFINITY, f64::NEG_INFINITY);
                 0
             } else if p.state.travel > REUSE || p.state.margin < step {
-                p.search(bodies, terrain, dug, REUSE + 3.0 * step, parallel)
+                p.search(bodies, terrain, dug, REUSE + 3.0 * step, parallel, scratch)
             } else {
                 0
             }
         };
         self.stats.touches += if parallel && self.pairs.len() > 1 {
-            self.pairs.par_iter_mut().map(work).sum::<u64>()
+            let pairs = self.pairs.par_iter_mut().zip(searches);
+            pairs.map(work).sum::<u64>()
         } else {
-            self.pairs.iter_mut().map(work).sum::<u64>()
+            self.pairs.iter_mut().zip(searches).map(work).sum::<u64>()
         };
     }
 
@@ -470,6 +483,7 @@ impl Group {
         let pairs = &self.pairs;
         let push = |&(at, i): &(usize, usize)| pairs[at].state.held[i].push;
         let sunk = |(c, owner)| push(owner) > 0.0 && !Contact::gave_way(c);
+        let mut pushable = true;
         if work.contacts.iter().zip(&work.owners).any(sunk) {
             for (c, owner) in work.contacts.iter().zip(&work.owners) {
                 let (at, i) = *owner;
@@ -496,13 +510,22 @@ impl Group {
                 .solver
                 .solve(pushes, movers, &work.centres, 0.0, ROUGH, tolerance);
             self.stats.newton_steps += pushed.newton_steps;
+            pushable = pushed.stuck == 0;
         }
 
+        // Contact is settled; what pushing does to speeds is taken back below.
+        let mut kept = 0.0;
+        work.turned.clear();
+        work.turned.extend(self.bodies.iter().map(|b| b.rot));
         for (b, m) in self.bodies.iter_mut().zip(&work.movers) {
+            if !work.pushes.is_empty() {
+                kept += b.kinetic_energy();
+            }
             (b.vel, b.spin) = (m.vel, m.spin);
         }
-        if !work.pushes.is_empty() && self.bodies.iter().any(|b| b.top_speed() > b.limit) {
-            // No room left for pushing overlap apart; that can wait.
+        pushable &= self.bodies.iter().all(|b| b.top_speed() <= b.limit);
+        if !work.pushes.is_empty() && !pushable {
+            // No way or no room to push overlap apart; that can wait.
             work.pushes.clear();
             for ((b, m), &(vel, spin)) in
                 self.bodies.iter_mut().zip(&mut work.movers).zip(&work.kept)
@@ -552,6 +575,21 @@ impl Group {
         }
         for (b, m) in self.bodies.iter_mut().zip(&work.movers) {
             (b.vel, b.spin) = (m.vel, m.spin);
+        }
+        if !work.pushes.is_empty() {
+            // Taking a push back where the ships are now keeps momentum exactly, and energy but nearly.
+            // It may cost some. It may not make any: then every ship gets back the speeds it had, turned
+            // with it, and a trace of angular momentum goes missing instead.
+            let energy =
+                |bodies: &[Box<Body>]| bodies.iter().map(|b| b.kinetic_energy()).sum::<f64>();
+            if energy(&self.bodies) > kept {
+                for ((b, &(vel, spin)), &rot) in
+                    self.bodies.iter_mut().zip(&work.kept).zip(&work.turned)
+                {
+                    (b.vel, b.spin) = (vel, b.rot * (rot.conjugate() * spin));
+                }
+            }
+            self.ledger.heat += kept - energy(&self.bodies);
         }
         for (c, &(at, i)) in work.contacts.iter().zip(&work.owners) {
             let state = &mut self.pairs[at].state;
@@ -742,6 +780,7 @@ impl Pair {
         dug: &Dug,
         margin: f64,
         parallel: bool,
+        scratch: &mut Scratch,
     ) -> u64 {
         let (a, b) = self.sides(bodies);
         let (map, shape) = relative(a, b, terrain);
@@ -757,9 +796,11 @@ impl Pair {
         );
         state.margin = margin;
         let target = target(bodies, self.b, terrain, dug);
-        // Taken out rather than borrowed: while this thread waits for its helpers it may be handed the
-        // search of another pair, which then starts with memory of its own.
-        let (mut found, mut reducer, mut parts) = SEARCH.take();
+        let Scratch {
+            found,
+            parts,
+            reducer,
+        } = scratch;
         found.clear();
         if parallel && state.active.len() > SPLIT {
             // Chunks come back in list order, so the result is the same as from one thread.
@@ -776,11 +817,11 @@ impl Pair {
                 .iter()
                 .for_each(|p| found.extend_from_slice(p));
         } else {
-            touches(balls, target, &map, &state.active, &mut found);
+            touches(balls, target, &map, &state.active, found);
         }
         std::mem::swap(&mut state.held, &mut state.old);
         state.held.clear();
-        for &(touch, blocks) in reducer.reduce(&found) {
+        for &(touch, blocks) in reducer.reduce(found) {
             let before = state.old.binary_search_by_key(&touch.key, |h| h.touch.key);
             state.held.push(Held {
                 touch,
@@ -805,9 +846,7 @@ impl Pair {
             state.accounts[b.3 as usize].idle = 0.0;
         }
         state.close_accounts(GRACE);
-        let count = found.len() as u64;
-        SEARCH.set((found, reducer, parts));
-        count
+        found.len() as u64
     }
 
     /// The closing speed that the limits of the two ships leave possible.
