@@ -7,6 +7,7 @@
 use glam::Vec3;
 
 use crate::politics::EmpireId;
+use crate::state_hash::{hashed, hashed_as_number};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
@@ -32,6 +33,8 @@ pub enum LinkKind {
     KineticShaft = 3,
     AmmoFeed = 4,
 }
+
+hashed_as_number!(SubsystemKind, LinkKind);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
@@ -78,6 +81,10 @@ pub struct SubsystemNode {
     pub leaking: bool,
 }
 
+hashed!(SubsystemNode {
+    id, kind, local_pos, hp, max_hp, emp_stun_seconds, valve_closed, is_honey_fluid, powered, cooled, kinetic_fed, ammo_fed, leaking,
+});
+
 impl SubsystemNode {
     pub fn new(id: u16, kind: SubsystemKind, local_pos: Vec3, max_hp: f32) -> Self {
         let mhp = if max_hp.is_finite() {
@@ -123,6 +130,8 @@ pub struct SubsystemEdge {
     pub intact: bool,
 }
 
+hashed!(SubsystemEdge { a, b, kind, intact });
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DamageReport {
     pub nodes_destroyed: u32,
@@ -155,6 +164,9 @@ pub struct ShipSubsystemGraph {
     bfs_queue: Vec<u16>,
     bfs_visited: Vec<bool>,
 }
+
+// The search buffers are filled anew by every search.
+hashed!(ShipSubsystemGraph { sub_level_id, empire_style, nodes, edges, derelict, leak_mass_shift } leaves out { bfs_queue, bfs_visited });
 
 impl ShipSubsystemGraph {
     pub fn new(sub_level_id: u64, empire_style: EmpireId) -> Self {
@@ -727,30 +739,5 @@ impl ShipSubsystemGraph {
             progress_fraction,
             completed,
         }
-    }
-
-    pub fn state_hash(&self) -> u64 {
-        let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-        let mix = |h: &mut u64, v: u64| {
-            *h ^= v;
-            *h = h.wrapping_mul(0x0000_0100_0000_01b3);
-        };
-        mix(&mut h, self.sub_level_id);
-        mix(&mut h, u64::from(self.derelict));
-        for n in &self.nodes {
-            mix(&mut h, n.hp.to_bits() as u64);
-            mix(&mut h, n.emp_stun_seconds.to_bits() as u64);
-            let flags = u64::from(n.valve_closed)
-                | (u64::from(n.powered) << 1)
-                | (u64::from(n.cooled) << 2)
-                | (u64::from(n.kinetic_fed) << 3)
-                | (u64::from(n.ammo_fed) << 4)
-                | (u64::from(n.leaking) << 5);
-            mix(&mut h, flags);
-        }
-        for e in &self.edges {
-            mix(&mut h, u64::from(e.intact));
-        }
-        h
     }
 }
