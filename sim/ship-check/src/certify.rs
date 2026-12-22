@@ -306,7 +306,7 @@ impl Swept {
                     });
                     if !clear {
                         any = true;
-                        out.stray = out.stray.max(reach.stray());
+                        out.stray = out.stray.max(reach.stray(0.0));
                         reach.shares(share);
                     }
                 }
