@@ -1,0 +1,10 @@
+{
+  "type": "minecraft:stonecutting",
+  "ingredient": {
+    "item": "neutron:gold_trim"
+  },
+  "result": {
+    "id": "neutron:gold_trim_stairs",
+    "count": 1
+  }
+}

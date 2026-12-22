@@ -210,7 +210,8 @@ public final class NeutronGameTests {
         helper.succeed();
     }
 
-    @GameTest(template = "empty")
+    /** In a batch of its own: the ships it builds reach far into the space of the tests beside it. */
+    @GameTest(template = "empty", batch = "ship_blueprints")
     public static void automatedSurvivalShipJourneyEndToEnd(GameTestHelper helper) {
         NeutronSimManager mgr = NeutronSimManager.getInstance();
         helper.assertTrue(mgr.isRunning(), "Rust SIMD bridge must be live for E2E journey");

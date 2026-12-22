@@ -153,6 +153,18 @@ public final class SubLevelAdapter {
     }
 
     /**
+     * What a block at {@code levelPos}, the position Minecraft passes to block callbacks, finds at a position beside it:
+     * a block of the same ship, or of the terrain if it stands there, else {@code void_air}.
+     */
+    public static BlockState getNeighborState(Level level, BlockPos levelPos, BlockPos neighborPos) {
+        if (SableCompanion.INSTANCE.getContaining(level, levelPos) instanceof SubLevel subLevel) {
+            LevelChunk chunk = ownChunk(subLevel, neighborPos);
+            return chunk == null ? Blocks.VOID_AIR.defaultBlockState() : chunk.getBlockState(neighborPos);
+        }
+        return getBlockState(level, MAIN_WORLD_SUBLEVEL_ID, neighborPos);
+    }
+
+    /**
      * World position of a local point: at the current physics pose on the server and the interpolated render pose
      * on the client. Null when the sub-level is no longer loaded.
      */
