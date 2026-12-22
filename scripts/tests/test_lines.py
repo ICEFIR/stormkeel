@@ -8,6 +8,7 @@ import unittest
 SCRIPTS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SCRIPTS))
 
+import building_blocks  # noqa: E402
 from ship_parts import lines  # noqa: E402
 
 
@@ -21,7 +22,7 @@ class Lines(unittest.TestCase):
             blocks = scene(case)
             for at, wanted in case["expect"].items():
                 with self.subTest(case["name"], at=at):
-                    got = {s.face: {way: list(arm) for way, arm in arms.items()} for s, arms in lines.joints(blocks, tuple(map(int, at.split(","))))}
+                    got = {s.face: {way: [v for v in arm if v is not None] for way, arm in arms.items()} for s, arms in lines.joints(blocks, tuple(map(int, at.split(","))))}
                     self.assertEqual(wanted, got)
 
     def test_every_joint_is_seen_from_both_ends_and_closed(self) -> None:
@@ -56,6 +57,18 @@ class Lines(unittest.TestCase):
                 with self.subTest(west=west, east=east):
                     blocks = ground | {(0, 1, 0): f"neutron:{west}[face=down,side=east]", (1, 1, 0): f"neutron:{east}[face=down,side=west]"}
                     self.assertEqual(({(1, 1, 0)}, {(0, 1, 0)}) if west == east else (set(), set()), (lines.neighbours(blocks, (0, 1, 0)), lines.neighbours(blocks, (1, 1, 0))))
+
+    def test_a_line_runs_up_to_the_crystal_it_ends_at(self) -> None:
+        self.assertEqual([f"neutron:{name}" for name in building_blocks.CONDUIT_ENDS], list(lines.ENDS["crystal_conduit"]))
+        ground = {(x, 0, 0): "minecraft:stone" for x in range(3)}
+        for crystal, foot in (("neutron:crystal_panel", 0), ("neutron:cut_crystal[facing=up]", 2), ("neutron:crystal_spire[facing=up,part=base]", 3)):
+            with self.subTest(crystal):
+                blocks = ground | {(0, 1, 0): "neutron:crystal_conduit", (1, 1, 0): "neutron:crystal_conduit", (2, 1, 0): crystal}
+                self.assertEqual(({(2, 1, 0)}, set()), (lines.ends(blocks, (1, 1, 0)), lines.ends(blocks, (0, 1, 0))))
+                for solid in lines.solids(blocks, (1, 1, 0)):
+                    self.assertAlmostEqual(2 + foot / 16, max(x for x, _, _ in solid.corners))
+        painted = ground | {(1, 1, 0): "neutron:gold_line", (2, 1, 0): "neutron:crystal_panel"}
+        self.assertEqual((set(), {}), (lines.ends(painted, (1, 1, 0)), lines.joints(painted, (1, 1, 0))[0][1]))
 
     def test_a_line_on_a_slope_lies_on_it(self) -> None:
         blocks = {(0, 0, 0): "neutron:white_ceramic_shallow_slope[facing=east,half=lower]", (0, 1, 0): "neutron:crystal_conduit", (-1, 0, 0): "neutron:crystal_conduit", (1, 1, 0): "neutron:crystal_conduit",

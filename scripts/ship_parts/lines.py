@@ -20,12 +20,15 @@ POSITIVE = ("east", "up", "south")   # by axis
 FAMILIES = {"neutron:crystal_conduit": "crystal_conduit", "neutron:crystal_conduit_half": "crystal_conduit"} | {f"neutron:{metal}_{kind}": f"{metal}_{kind}" for metal in ("vermilion", "gold") for kind in ("line", "border")}
 # Cross-sections: width and height of each layer in sixteenths, and what it is made of.
 LAYERS = {"crystal_conduit": ((12, 1, "bed"), (8, 2, "crystal"), (4, 3, "heart"))} | {f"{metal}_{kind}": ((width, 1, "paint"),) for metal in ("vermilion", "gold") for kind, width in (("line", 6), ("border", 12))}
+# Crystals a line may end at, and how far from the edge of their space their feet stand; the tag `crystal_conduit_ends` in the game.
+ENDS = {"crystal_conduit": {"neutron:crystal_panel": 0, "neutron:petal_glass": 0, "neutron:cut_crystal": 2, "neutron:crystal_spire": 3}}
 OPEN = ("air", "_pane", "_wall", "_fence", "torch", "water", "lava")
 
 
 class Arm(NamedTuple):
     climb: int = 0       # sixteenths it climbs from this edge
     wrap: bool = False   # fills the notch of an outer corner
+    gap: int | None = None   # ends at a crystal, which stands so far behind the edge
 
 
 class Surface(NamedTuple):
@@ -139,7 +142,30 @@ def _arm(blocks: Mapping[Cell, str], port: Port) -> Arm | None:
 
 def joints(blocks: Mapping[Cell, str], at: Cell) -> list[tuple[Strand, dict[str, Arm]]]:
     """The lines in one space, each with the edges where it goes on."""
-    return [(s, {p.toward: arm for p in _ports(at, s) if (arm := _arm(blocks, p))}) for s in strands(blocks, at)]
+    return [(s, {p.toward: arm for p in _ports(at, s) if (arm := _arm(blocks, p))} | {p.toward: Arm(gap=gap) for p, _, gap in _crystals(blocks, at, s)}) for s in strands(blocks, at)]
+
+
+def _crystals(blocks: Mapping[Cell, str], at: Cell, strand: Strand) -> list[tuple[Port, Cell, int]]:
+    """The crystals straight ahead of a line that ends here, and how far each stands behind the edge. Passing one by changes nothing."""
+    ports = list(_ports(at, strand))
+    joined = {p.toward for p in ports if _arm(blocks, p)}
+    out = []
+    for port in ports:
+        if port.end == "flank" or len(joined) > 1 or joined - {BACK[port.toward]}:
+            continue
+        ahead = _step(at, port.toward)
+        space = _step(ahead, strand.face) if strand.surface.at(port.toward) >= 2 else ahead
+        name, state = parse(blocks.get(space, ""))
+        gap = ENDS.get(FAMILIES[parse(blocks[at])[0]], {}).get(name)
+        stands = not gap or state.get("facing", "up") == BACK[strand.face] and state.get("part", "base" if name.endswith("cut_crystal") else "shaft") == "base"
+        if gap is not None and stands and (not gap or space == ahead and not strand.surface.at(port.toward)):
+            out.append((port, space, 0 if strand.surface.deeper else gap))
+    return out
+
+
+def ends(blocks: Mapping[Cell, str], at: Cell) -> set[Cell]:
+    """The crystals at which the lines in one space end."""
+    return {space for strand in strands(blocks, at) for _, space, _ in _crystals(blocks, at, strand)}
 
 
 def neighbours(blocks: Mapping[Cell, str], at: Cell) -> set[Cell]:
@@ -191,7 +217,7 @@ def solids(blocks: Mapping[Cell, str], at: Cell) -> list[Solid]:
                     return tuple(c / 16 for c in p)
                 out.append(Solid(part, tuple(corner(x, y, z) for z in h for x, y in ((a[0], b[0]), (a[1], b[0]), (a[1], b[1]), (a[0], b[1])))))
 
-            end = lambda way: half if way not in arms else 8 + height * arms[way].wrap
+            end = lambda way: half if way not in arms else 8 + height * arms[way].wrap + (arms[way].gap or 0)
             lanes = [i for i in range(3) if i != AXIS[strand.face]]
             if strand.side:
                 run = next(i for i in lanes if i != AXIS[strand.side])

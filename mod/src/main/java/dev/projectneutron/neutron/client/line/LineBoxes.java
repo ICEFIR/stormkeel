@@ -52,17 +52,13 @@ final class LineBoxes {
                 continue;
             }
             Set<Direction> open = EnumSet.of(v, v.getOpposite());
-            if (ahead == null) {
-                open.add(u);
-            } else if (ahead.wrap()) {
+            if (ahead == null || ahead.open()) {
                 open.add(u);
             }
-            if (behind == null) {
-                open.add(u.getOpposite());
-            } else if (behind.wrap()) {
+            if (behind == null || behind.open()) {
                 open.add(u.getOpposite());
             }
-            out.add(new Box(u, v, behind == null ? -half : behind.wrap() ? -8 - height : -8, ahead == null ? half : ahead.wrap() ? 8 + height : 8,
+            out.add(new Box(u, v, behind == null ? -half : -8 - behind.past(height), ahead == null ? half : 8 + ahead.past(height),
                 side == null ? -half : 8 - half, side == null ? half : 8, 0, height, null, open));
         }
         if (side != null && arms.get(side.getOpposite()) != null) {   // across to the whole line beside it
@@ -83,10 +79,10 @@ final class LineBoxes {
 
     private static Box arm(Direction toward, Direction v, double from, double b0, double b1, int height, Arm arm) {
         Set<Direction> open = EnumSet.of(v, v.getOpposite());
-        if (arm.wrap()) {
+        if (arm.open()) {
             open.add(toward);
         }
-        return new Box(toward, v, from, arm.wrap() ? 8 + height : 8, b0, b1, 0, height, null, open);
+        return new Box(toward, v, from, 8 + arm.past(height), b0, b1, 0, height, null, open);
     }
 
     /** The direction that lies in the face and at a right angle to `axis`. */

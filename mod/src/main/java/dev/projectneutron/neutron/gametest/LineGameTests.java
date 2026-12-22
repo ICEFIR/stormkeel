@@ -96,7 +96,7 @@ public final class LineGameTests {
         return new BlockPos(Integer.parseInt(c[0]), Integer.parseInt(c[1]), Integer.parseInt(c[2]));
     }
 
-    /** Face, then edge, then climb and wrap, all in order, so two of them can be compared as text. */
+    /** Face, then edge, then climb, wrap and the gap to a crystal, all in order, so two of them can be compared as text. */
     private static String joints(BlockGetter level, BlockPos pos, UnaryOperator<Direction> turn) {
         Map<String, Map<String, String>> out = new TreeMap<>();
         Joints.of(level, pos, level.getBlockState(pos)).forEach(piece -> out.put(turn.apply(piece.strand().face()).getName(),
@@ -105,7 +105,7 @@ public final class LineGameTests {
     }
 
     private static String text(Arm arm) {
-        return arm.climb() + (arm.wrap() ? " wrap" : "");
+        return arm.climb() + (arm.wrap() ? " wrap" : "") + (arm.gap() != null ? " crystal " + arm.gap() : "");
     }
 
     private static String wanted(JsonObject faces) {
@@ -114,7 +114,7 @@ public final class LineGameTests {
             Map<String, String> arms = new TreeMap<>();
             for (Map.Entry<String, JsonElement> arm : face.getValue().getAsJsonObject().entrySet()) {
                 JsonArray a = arm.getValue().getAsJsonArray();
-                arms.put(arm.getKey(), text(new Arm(a.get(0).getAsInt(), a.get(1).getAsBoolean())));
+                arms.put(arm.getKey(), text(new Arm(a.get(0).getAsInt(), a.get(1).getAsBoolean(), a.size() > 2 ? a.get(2).getAsInt() : null)));
             }
             out.put(face.getKey(), arms);
         });

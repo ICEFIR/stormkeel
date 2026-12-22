@@ -1,5 +1,6 @@
 package dev.projectneutron.neutron.block.line;
 
+import dev.projectneutron.neutron.NeutronMod;
 import dev.projectneutron.neutron.block.line.LineBlock.Strand;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import java.util.ArrayList;
@@ -12,8 +13,13 @@ import java.util.Set;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.Vec3i;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.tags.TagKey;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.VoxelShape;
 import org.jetbrains.annotations.Nullable;
 
 /**
@@ -24,9 +30,26 @@ import org.jetbrains.annotations.Nullable;
  * `scripts/ship_parts/lines.py` follows the same rules for the ship previews; `line_joints.json` holds both to the same cases.
  */
 public final class Joints {
-    /** What a line does at one edge: it runs up to it, and may climb from there or fill the notch of an outer corner. */
-    public record Arm(int climb, boolean wrap) {
+    /**
+     * What a line does at one edge: it runs up to it, and may climb from there or fill the notch of an outer corner. Where it ends
+     * at a crystal instead of another line, `gap` says how far behind the edge the crystal stands; the line runs on over that.
+     */
+    public record Arm(int climb, boolean wrap, @Nullable Integer gap) {
         static final Arm PLAIN = new Arm(0, false);
+
+        public Arm(int climb, boolean wrap) {
+            this(climb, wrap, null);
+        }
+
+        /** Whether its end can be seen, because no other line covers it. */
+        public boolean open() {
+            return wrap || gap != null;
+        }
+
+        /** How far a layer of this height runs over the edge. */
+        public int past(int height) {
+            return wrap ? height : gap != null ? gap : 0;
+        }
     }
 
     /** A line with the edges where it goes on. */
@@ -46,6 +69,9 @@ public final class Joints {
      * more to one that this end may meet instead, and one to the support of that.
      */
     public static final int REACH = 5;
+
+    /** The foot of a crystal may stand this far behind the edge. */
+    private static final int WIDEST_GAP = 3;
 
     private Joints() {}
 
@@ -86,9 +112,38 @@ public final class Joints {
                     arms.put(port.toward, arm);
                 }
             }
+            if (arms.size() < 2) {
+                Set<Direction> joined = Set.copyOf(arms.keySet());
+                for (Port port : ports(pos, strand)) {
+                    Integer gap = port.end != End.FLANK && (joined.isEmpty() || joined.contains(port.toward.getOpposite())) ? crystal(level, line.family(), port) : null;
+                    if (gap != null) {
+                        arms.put(port.toward, new Arm(0, false, gap));
+                    }
+                }
+            }
             pieces.add(new Piece(strand, arms));
         }
         return pieces;
+    }
+
+    /**
+     * How far behind the edge a crystal stands that a line may end at, if there is one straight ahead, on or in the same ground. A line
+     * that only passes a crystal keeps its side closed. Which blocks count is up to the tag named after the family; without one, none do.
+     */
+    private static @Nullable Integer crystal(BlockGetter level, String family, Port port) {
+        Strand strand = port.strand;
+        double height = 1.5 - strand.surface().at(port.toward);   // just above the surface, where the line is
+        BlockPos space = height < 0 ? port.space.relative(port.toward).relative(strand.face()) : port.space.relative(port.toward);
+        BlockState state = SubLevelAdapter.getNeighborState(level, port.space, space);
+        if (!state.is(TagKey.create(Registries.BLOCK, ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, family + "_ends")))) {
+            return null;
+        }
+        Vec3 at = new Vec3(0.5, 0.5, 0.5).relative(strand.face().getOpposite(), (height < 0 ? height + 16 : height) / 16 - 0.5);
+        at = strand.side() == null ? at : at.relative(strand.side(), 0.25);
+        Direction.Axis along = port.toward.getAxis(), a = Direction.Axis.values()[(along.ordinal() + 1) % 3], b = Direction.Axis.values()[(along.ordinal() + 2) % 3];
+        VoxelShape shape = state.getShape(level, space);
+        double gap = 16 * (port.toward.getAxisDirection() == Direction.AxisDirection.POSITIVE ? shape.min(along, at.get(a), at.get(b)) : 1 - shape.max(along, at.get(a), at.get(b)));
+        return gap < 0 || gap > WIDEST_GAP ? null : strand.surface().deeper() == null ? (int) Math.round(gap) : 0;
     }
 
     private static @Nullable Arm arm(BlockGetter level, String family, Port port) {
