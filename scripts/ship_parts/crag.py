@@ -48,7 +48,7 @@ class Crag:
         self.rock = self._rock()
         self.blocks = Blocks()
         self.blocks.place(self.rock)
-        self.blocks.place(self.town)
+        self.blocks.place(self.town, over=True)
 
     def _settle(self) -> None:
         for i in range(len(self.plan.ledges) - 1):
@@ -163,7 +163,7 @@ class Crag:
                 if cz < at[2] + 1:
                     for k in range(max(cz - 12, self.ground(cx, cy)), cz):
                         placed.put(cx, cy, k, "brick")
-        self.town.place(placed)
+        self.town.place(placed, over=True)
         self.counts[name] = self.counts.get(name, 0) + 1
 
     def _towers(self, i: int) -> None:

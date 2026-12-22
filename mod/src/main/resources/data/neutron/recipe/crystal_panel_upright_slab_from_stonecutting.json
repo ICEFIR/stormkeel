@@ -1,0 +1,10 @@
+{
+  "type": "minecraft:stonecutting",
+  "ingredient": {
+    "item": "neutron:crystal_panel"
+  },
+  "result": {
+    "id": "neutron:crystal_panel_upright_slab",
+    "count": 2
+  }
+}
