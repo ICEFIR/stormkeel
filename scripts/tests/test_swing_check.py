@@ -7,8 +7,9 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from ship_parts.block_grid import Blocks
 from ship_parts.motion import Node
-from ship_parts.swing_check import Fixed, certify
+from ship_parts.swing_check import Fixed, certify, mount_contacts
 
 BAR = np.array([(x + 0.5, 0.5, 0.5) for x in range(-20, 0)])
 NODES = [Node("train", None, None, axis="z", travel="train"), Node("lift", "train", None, axis="y", travel="lift"),
@@ -49,6 +50,24 @@ class SwingTest(unittest.TestCase):
         cheeks = Fixed([(-6, y, 0) for y in (-1, 1)])  # the bar slides between them, flush, wherever they are turned
         self.assertEqual(certify(NODES, {"slide": BAR}, {"train": (-20.0, 20.0), "slide": (0.0, 5.0)}, cheeks, "train"), [])
         self.assertTrue(certify(NODES, {"slide": BAR}, {"train": (-20.0, 20.0)}, cheeks))
+
+    def test_a_mount_finds_a_block_between_its_end_poses_and_leaves_far_ones_alone(self) -> None:
+        nodes = [Node("base", at=(100, 0, 10)), Node("yaw", "base", axis="z", travel="yaw"), Node("guns", "yaw", at=(-2, 0, 1), axis="y", travel="elevation")]
+        barrel = {"guns": np.array([[(-20, -0.5, -0.5), (0, 0.5, 0.5)]], float)}  # muzzle towards the bow, 22 from the base
+        ranges = {"yaw": (-90.0, 90.0), "guns": (0.0, 25.0)}
+
+        def ship(*cells: tuple[int, int, int]) -> Blocks:
+            g = Blocks()
+            for c in cells:
+                g.put(*c, "white")
+            return g
+
+        self.assertEqual(mount_contacts(nodes, barrel, ranges, ship((100, 0, 5), (70, 0, 11), (300, 0, 11))), [])
+        self.assertEqual(mount_contacts(nodes, barrel, ranges, Blocks()), [])
+        (_, _, pose), *_ = mount_contacts(nodes, barrel, ranges, ship((100, 18, 14)))  # abeam, over the level guns and under the raised ones
+        self.assertTrue(5 < pose["guns"] < 20 and 70 < abs(pose["yaw"]) <= 90, pose)
+        with self.assertRaisesRegex(ValueError, "guns slides"):
+            mount_contacts([*nodes[:2], Node("guns", "yaw", slide=(1, 0, 0), travel="recoil")], barrel, ranges, ship((90, 0, 11)))
 
     def test_what_is_not_made_of_boxes_is_refused(self) -> None:
         for what in (BAR + 0.1, np.zeros((4, 8, 3)), np.zeros((4, 2, 3)), np.zeros(3)):
