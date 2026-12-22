@@ -6,10 +6,12 @@ use std::io::Read;
 use glam::DVec3;
 
 use crate::input::Numbers;
-use crate::limits::THIN;
+use crate::limits::{ROUND, THIN};
 use crate::tree::{Aabb, Tree};
 
 const AXES: [DVec3; 3] = [DVec3::X, DVec3::Y, DVec3::Z];
+/// Blocks behind a drawn face at which its solid must be found: more than `ROUND` apart from the other side.
+const BEHIND: f64 = 10.0 * ROUND;
 /// A solid that is a plain box along the axes; it needs no lists.
 const BOX: [u32; 4] = [u32::MAX; 4];
 
@@ -95,6 +97,22 @@ impl Solids {
         }
         let [a, b, c, d] = list.map(|k| k as usize);
         Solid { corners: &self.points[a..b], normals: &self.points[b..c], edges: &self.points[c..d] }
+    }
+
+    /// Whether one solid holds this whole outward triangle and the place right behind its middle.
+    pub fn back(&self, triangle: &[DVec3; 3]) -> bool {
+        let [a, b, c] = *triangle;
+        let across = (b - a).cross(c - a);
+        let inward = if across.length() > 1e-9 { across.normalize() * BEHIND } else { DVec3::ZERO }; // without area it shows nothing
+        let held = [a, b, c, (a + b + c) / 3.0 - inward];
+        let mut room = [DVec3::ZERO; 8];
+        !self.tree.search(Aabb::around(*triangle).grown(ROUND), |i, _| {
+            let s = self.get(i, &mut room);
+            !s.normals.iter().all(|&n| {
+                let ((low, high), (from, to)) = (extent(s.corners, n), extent(&held, n));
+                low - ROUND <= from && to <= high + ROUND
+            })
+        })
     }
 }
 

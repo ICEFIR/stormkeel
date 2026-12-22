@@ -23,6 +23,7 @@ mod work;
 use std::io::{BufRead, Write, stdin, stdout};
 use std::process::{ExitCode, exit};
 
+use glam::DVec3;
 use input::{Check, Numbers, Request};
 use joints::{Nodes, Tracks};
 use tree::Aabb;
@@ -49,6 +50,12 @@ struct Found<T> {
     found: Vec<T>,
 }
 
+/// How many drawn triangles have no solid behind them.
+#[derive(serde::Serialize)]
+struct Bare {
+    bare: usize,
+}
+
 /// A request whose numbers have all been read.
 type Job = Box<dyn FnOnce() -> Result<String, String>>;
 
@@ -62,6 +69,16 @@ fn prepare(Request { points, check }: Request, from: &mut impl BufRead, threads:
                 return Err("a pose without solids, which nothing could touch".into());
             }
             Ok(Box::new(move || json(Found { found: work::each(threads, sets.len(), |i| motion::share_volume(&sets[i], &others)) })))
+        }
+        Check::Drawn { solids, triangles } => {
+            let count = needed(solids.iter()).and_then(|n| n.checked_add(triangles.checked_mul(3)?));
+            let mut numbers = Numbers::new(from, points, count)?;
+            let solids = solids::Solids::read(&solids, &mut numbers)?;
+            let drawn = (0..triangles).map(|_| Ok([numbers.point()?, numbers.point()?, numbers.point()?])).collect::<Result<Vec<_>, String>>()?;
+            Ok(Box::new(move || {
+                let parts: Vec<&[[DVec3; 3]]> = drawn.chunks(4096).collect();
+                json(Bare { bare: work::each(threads, parts.len(), |i| parts[i].iter().filter(|t| !solids.back(t)).count()).iter().sum() })
+            }))
         }
         Check::Motion { nodes, tracks, stretches, shown, meshes } => {
             let mut numbers = Numbers::new(from, points, needed(meshes.iter().flat_map(|(_, runs)| runs)))?;

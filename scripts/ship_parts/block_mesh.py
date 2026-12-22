@@ -59,13 +59,12 @@ class BlockMesh:
     """Solids grouped by material key. Quads and triangles are stored as point arrays.
 
     `solids` keeps the same matter as convex pieces, each an array (faces, corners, 3), for tests of shared volume.
-    Faces put into `quads` or `tris` by hand have no matter; `bare` counts them, and the clearance checks refuse such a
-    mesh. Use `blocks` to draw only the visible faces of blocks and still say what they are made of.
+    The clearance checks refuse a mesh that draws a face with none of its solids right behind it. Use `blocks` to draw
+    only the visible faces of blocks and still say what they are made of.
     """
 
     def __init__(self) -> None:
         self.solids: list[np.ndarray] = []
-        self._backed = 0  # drawn faces that came with their solids
         self.quads: dict[str, list[np.ndarray]] = {}
         self.tris: dict[str, list[np.ndarray]] = {}
 
@@ -77,7 +76,6 @@ class BlockMesh:
             q = q[:, ::-1]
         self.quads.setdefault(mat, []).append(q)
         self.solids.append(q)
-        self._backed += len(q)
 
     def blocks(self, boxes: np.ndarray, visible: np.ndarray, mat: str) -> None:
         """Boxes (N, 2, 3), low and high corner, of which only the `visible` quads (M, 4, 3) are drawn."""
@@ -85,13 +83,8 @@ class BlockMesh:
         if not len(lo) or not (lo < hi).all():
             raise ValueError("blocks need at least one box, each with a low and a high corner")
         self.solids += list((lo[:, None] + _BOX * (hi - lo)[:, None])[:, _SOLID_QUADS])
-        self.quads.setdefault(mat, []).append(np.asarray(visible, float).reshape(-1, 4, 3))
-        self._backed += len(self.quads[mat][-1])
-
-    @property
-    def bare(self) -> int:
-        """Drawn faces without matter behind them; anything but 0 means that a check would miss something."""
-        return sum(len(g) for groups in (self.quads, self.tris) for v in groups.values() for g in v) - self._backed
+        if len(visible):
+            self.quads.setdefault(mat, []).append(np.asarray(visible, float).reshape(-1, 4, 3))
 
     def box(self, x: Sequence[float], y: Sequence[float], z: Sequence[float], mat: str) -> None:
         lo = np.array([min(x), min(y), min(z)], float)
@@ -128,7 +121,6 @@ class BlockMesh:
             caps = caps[:, ::-1]
         self.quads.setdefault(mat, []).append(quads)
         self.tris.setdefault(mat, []).append(caps)
-        self._backed += len(quads) + len(caps)
 
     def disc_x(self, x: Sequence[float], center_yz: Sequence[float], r: float, mat: str, sides: int = 16) -> None:
         ang = (np.arange(sides) + 0.5) * 2 * np.pi / sides
@@ -163,12 +155,11 @@ class BlockMesh:
                             for limit, below in ((lo[axis], True), (hi[axis], False)):
                                 left.append(_clip(rest, axis, limit, below))
                                 rest = _clip(rest, axis, limit, not below)
-                    pieces = [x for x in left if x]
+                    pieces = [x for x in left if len(x) > 3]  # a cut along a face leaves a sheet, which is nothing
                 gone.add(g.tobytes())
-                self.solids += [_faces(x) for x in pieces if len(x) > 3]  # a cut along a face leaves flat remains without matter
+                self.solids += [_faces(x) for x in pieces]
                 fans = [np.array([(f[0], f[i], f[i + 1]) for i in range(1, len(f) - 1)]) for x in pieces for f in x]
                 self.tris.setdefault(mat, []).extend(fans)
-                self._backed += sum(map(len, fans)) - len(g)
             self.quads[mat] = keep
         self.solids = [x for x in self.solids if x.tobytes() not in gone]
 
@@ -176,7 +167,7 @@ class BlockMesh:
         """Copy with every face and solid, (..., corners, 3), put through `change`; it must turn, move or mirror them alike."""
         out = BlockMesh()
         out.quads, out.tris = ({k: [change(g) for g in v] for k, v in groups.items()} for groups in (self.quads, self.tris))
-        out.solids, out._backed = [change(g) for g in self.solids], self._backed
+        out.solids = [change(g) for g in self.solids]
         return out
 
     def moved(self, offset: Sequence[float]) -> "BlockMesh":
@@ -198,7 +189,6 @@ class BlockMesh:
             for mat, groups in theirs.items():
                 mine.setdefault(mat, []).extend((g * flip)[:, ::step] for g in groups)
         self.solids += [(g * flip)[:, ::step] for g in other.solids]
-        self._backed += other._backed
 
     def materials(self) -> list[str]:
         return sorted(set(self.quads) | set(self.tris))

@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from ship_parts import ship_check
 from ship_parts.block_grid import Blocks
 from ship_parts.block_mesh import BlockMesh
-from ship_parts.clearance import Matter, Sweep, check_motion, meets, meets_each
+from ship_parts.clearance import Matter, Sweep, check_held, check_motion, meets, meets_each
 from ship_parts.motion import Node, world_matrices
 from ship_parts.swing_check import Fixed, certify
 
@@ -85,31 +85,62 @@ class LimitTests(unittest.TestCase):
             with self.subTest(swap=swap):
                 self.assertEqual(moved(cube, cube, SLIDE, {"a": [(0, 0), (1, 0.2)]}, None, {"a": [(swap, inf)], "b": [(-inf, swap)]}), [])
 
-    def test_blocks_drawn_as_bare_faces_are_refused_until_they_say_what_they_are_made_of(self) -> None:
+    def test_every_block_of_a_grid_is_there_also_the_one_nobody_sees(self) -> None:
         grid = Blocks()
         grid.fill((0, 3), (0, 3), (0, 3), "iron")
-        visible = grid.mesh().quads["iron_plate"][-1]
         grid.put(5, 0, 0, "iron", "slab")
-        whole, faces, mixed = grid.mesh(), BlockMesh(), BlockMesh()
-        self.assertEqual((len(visible), len(whole.solids)), (54, 28))  # the middle cube is not drawn, but it is there
-        faces.quads["stone"] = [visible]
-        mixed.quads["stone"] = [visible]
-        mixed.box((5, 6), (0, 1), (0, 0.5), "stone")  # a slab beside them, which does have a solid
-        inside, far = box((1.2, 1.4), (1.2, 1.4), (1.2, 1.4)), box((9, 10), UNIT, UNIT)
-        for bare in (faces, mixed, mixed.moved((1, 0, 0)), mixed.turned("z", 90)):
-            for ask in (lambda: Matter.of(bare, "the hull"), lambda: moved(inside, bare, SLIDE, {"a": [(0, 0), (1, 1)]}), lambda: moved(bare, inside, SLIDE, {"a": [(0, 0), (1, 1)]}), lambda: Sweep({"a": bare}, SLIDE).matter(["a"], {})):
-                with self.assertRaisesRegex(ValueError, "^(the hull|a|b): .*54 faces"):
+        hull, probe = grid.mesh(), box((0.2, 0.4), (0.2, 0.4), (0.2, 0.4))
+        cells = [(x, y, z) for x in range(-1, 7) for y in range(-1, 4) for z in range(-1, 4)]
+        self.assertEqual({c for c, hit in zip(cells, meets_each([Matter.of(probe.moved(c)) for c in cells], Matter.of(hull))) if hit}, grid.cells.keys())
+        self.assertEqual(moved(box((-3, -2), UNIT, UNIT), hull, SLIDE, {"a": [(0, 0), (4, 4)]}), ["a cuts into b at frame 2"])
+
+    def test_a_drawn_face_without_matter_right_behind_it_is_refused(self) -> None:
+        cube, far = box(UNIT, UNIT, UNIT), box((10, 11), UNIT, UNIT)
+        faces = cube.quads["iron"]
+        swapped, cleared, other, mixed, mirrored, enclosed = (BlockMesh() for _ in range(6))
+        for m in (swapped, cleared, mixed):
+            m.add(far)
+        swapped.quads["iron"] = list(faces)  # drawn here, made of matter over there
+        cleared.quads["iron"].clear()
+        cleared.quads["stone"] = list(faces)
+        other.blocks(np.array([[(10, 0, 0), (11, 1, 1)]]), faces[0], "iron")
+        mixed.quads["stone"] = list(faces)
+        mirrored.add(mixed, "y")
+        for step in np.concatenate([np.eye(3), -np.eye(3)]):
+            enclosed.add(cube.moved(step))
+        self.assertTrue(len(Matter.of(enclosed)))
+        enclosed.quads["stone"] = list(faces)  # each of its faces lies on a neighbour, but on the wrong side of it
+        for what, bare in {"swapped": swapped, "cleared": cleared, "other": other, "mixed": mixed, "moved": mixed.moved((1, 0, 0)), "turned": mixed.turned("z", 90), "mirrored": mirrored, "enclosed": enclosed}.items():
+            for ask in (lambda: Matter.of(bare, "a"), lambda: moved(bare, cube, SLIDE, {"a": [(0, 0), (1, 1)]}), lambda: moved(cube, bare, SLIDE, {"a": [(0, 0), (1, 1)]}), lambda: Sweep({"a": bare}, SLIDE).matter(["a"], {}),
+                        lambda: check_held(Sweep({"a": cube, "b": bare}, [*SLIDE, Node("b", mesh="b")]), {"a": [(0, 0), (1, 0)]}, {"a": {"b": 0.02}}, {"a": "b"})):
+                with self.subTest(what), self.assertRaisesRegex(ValueError, "^(a|b): 12 of .* no solid behind"):
                     ask()
-        both = BlockMesh()
-        both.add(inside)
-        both.add(faces, "y")
-        self.assertEqual((both.bare, whole.bare, whole.moved((1, 0, 0)).bare), (54, 0, 0))
-        upright = whole.mapped(lambda g: g[..., (2, 0, 1)])
-        self.assertEqual((upright.bare, upright.solids[0].max((0, 1)).tolist()), (0, [0.5, 6, 1]))
-        self.assertTrue(meets(Matter.of(inside), Matter.of(whole)) and meets(Matter.of(whole), Matter.of(inside)))
-        self.assertFalse(meets(Matter.of(far), Matter.of(whole)))
-        self.assertTrue(moved(inside, whole, SLIDE, {"a": [(0, 0), (1, 1)]}))
-        self.assertEqual(moved(box((-3, -2), UNIT, UNIT), whole, SLIDE, {"a": [(0, 0), (4, 4)]}), ["a cuts into b at frame 2"])
+        wide = box(UNIT, UNIT, UNIT)
+        wide.tris["stone"] = [np.array([[(-1, -1, 1), (3, 0, 1), (0, 3, 1)]], float)]  # its middle lies on the cube, its corners reach far beyond
+        with self.assertRaisesRegex(ValueError, "1 of 13 "):
+            Matter.of(wide)
+
+    def test_a_sweep_keeps_the_parts_as_they_were_when_it_was_made(self) -> None:
+        cube, a = box(UNIT, UNIT, UNIT), box((10, 11), UNIT, UNIT)
+        s = Sweep({"a": a, "b": cube}, [*SLIDE, Node("b", mesh="b")])
+        for change in (lambda: None, lambda: a.add(cube), lambda: a.solids[0].fill(0)):
+            change()
+            self.assertFalse(meets(s.matter(["a"], {}), Matter.of(cube)))
+            self.assertEqual((check_motion(s, {}), len(s.posed(["a"], {}))), ([], 12))
+
+    def test_what_holds_a_load_needs_volume(self) -> None:
+        load, nodes = box(UNIT, UNIT, UNIT), [*SLIDE, Node("b", mesh="b")]
+        for thick, words in ((0, "thin"), (0.0009, "thin"), (0.0011, "")):
+            plate = BlockMesh()
+            plate.prism([(-1, -1), (2, -1), (2, 2), (-1, 2)], (-thick, 0), "iron")
+            for meshes in ({"a": load, "b": plate}, {"a": plate, "b": load.moved((0, 0, -1 - thick))}):
+                held = lambda: check_held(Sweep(meshes, nodes), {"a": [(0, 0), (1, 0)]}, {"a": {"b": 0.02}}, {"a": "b"})
+                with self.subTest(thick):
+                    if words:
+                        with self.assertRaisesRegex(ship_check.ShipCheckError, f"^(a|b): .*{words}"):
+                            held()
+                    else:
+                        self.assertEqual(held(), [])
 
     def test_nothing_must_be_meant(self) -> None:
         cube, nothing = Matter.of(box(UNIT, UNIT, UNIT)), Matter.nothing()
@@ -118,7 +149,7 @@ class LimitTests(unittest.TestCase):
         self.assertEqual((len(nothing + nothing), len(nothing + cube), len(nothing.moved(np.eye(4)))), (0, 1, 0))
         wells = box((0, 9), (0, 9), (0, 9))
         wells.carve([((3, 5), (1, 3), (2, 10)), ((0, 9), (0, 9), (8, 9))])  # cut, and cut exactly along a face
-        self.assertEqual(wells.bare, 0)
+        self.assertTrue(len(Matter.of(wells)))
 
     def test_an_aimed_link_that_whips_round_is_followed_or_refused(self) -> None:
         link = lambda z, end=1.0: [Node("a", mesh="a", aim="t", aim_axis=end), Node("t", at=(0, 0, z), travel="y", slide=(0.0, 1.0, 0.0))]
