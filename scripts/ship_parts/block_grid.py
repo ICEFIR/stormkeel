@@ -66,7 +66,7 @@ KINDS: dict[str, Kind] = {
     "gilt": Kind("gilt", "neutron:riveted_bronze", "neutron:riveted_bronze_slab", "neutron:riveted_bronze_stairs", "neutron:riveted_bronze_wall", half="neutron:riveted_bronze_upright_slab"),
     "gilt_dk": Kind("gilt_dk", "neutron:riveted_bronze"),
     "rust": Kind("rust", "create:weathered_iron_block"),
-    "hull_lt": _family("hull_lt", "minecraft:deepslate_tile"),
+    "hull_lt": _family("hull_lt", "minecraft:deepslate_tile")._replace(half="neutron:deepslate_tile_upright_slab"),
     "shade": Kind("bore", "minecraft:blackstone"),
     "pane": Kind("window", "neutron:hearth_window"),
     "basalt": _family("basalt", "minecraft:polished_blackstone_brick"),
