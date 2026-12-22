@@ -1,0 +1,10 @@
+{
+  "type": "minecraft:stonecutting",
+  "ingredient": {
+    "item": "neutron:riveted_bronze"
+  },
+  "result": {
+    "id": "neutron:riveted_bronze_slab",
+    "count": 2
+  }
+}

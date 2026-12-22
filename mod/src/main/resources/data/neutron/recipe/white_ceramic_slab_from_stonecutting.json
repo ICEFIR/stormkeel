@@ -1,0 +1,10 @@
+{
+  "type": "minecraft:stonecutting",
+  "ingredient": {
+    "item": "neutron:white_ceramic"
+  },
+  "result": {
+    "id": "neutron:white_ceramic_slab",
+    "count": 2
+  }
+}

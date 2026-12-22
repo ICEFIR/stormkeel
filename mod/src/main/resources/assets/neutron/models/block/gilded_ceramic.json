@@ -1,0 +1,7 @@
+{
+  "parent": "minecraft:block/cube_column",
+  "textures": {
+    "end": "neutron:block/white_ceramic",
+    "side": "neutron:block/gilded_ceramic"
+  }
+}

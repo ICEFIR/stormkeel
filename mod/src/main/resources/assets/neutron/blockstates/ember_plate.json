@@ -1,0 +1,16 @@
+{
+  "variants": {
+    "heat=0": {
+      "model": "neutron:block/ember_plate_0"
+    },
+    "heat=1": {
+      "model": "neutron:block/ember_plate_1"
+    },
+    "heat=2": {
+      "model": "neutron:block/ember_plate_2"
+    },
+    "heat=3": {
+      "model": "neutron:block/ember_plate_3"
+    }
+  }
+}

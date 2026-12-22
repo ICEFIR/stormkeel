@@ -1,0 +1,16 @@
+{
+  "variants": {
+    "axis=x": {
+      "model": "neutron:block/gilded_ceramic_horizontal",
+      "x": 90,
+      "y": 90
+    },
+    "axis=y": {
+      "model": "neutron:block/gilded_ceramic"
+    },
+    "axis=z": {
+      "model": "neutron:block/gilded_ceramic_horizontal",
+      "x": 90
+    }
+  }
+}

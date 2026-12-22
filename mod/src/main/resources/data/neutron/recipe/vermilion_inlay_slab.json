@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "XXX"
+  ],
+  "key": {
+    "X": {
+      "item": "neutron:vermilion_inlay"
+    }
+  },
+  "result": {
+    "id": "neutron:vermilion_inlay_slab",
+    "count": 6
+  }
+}

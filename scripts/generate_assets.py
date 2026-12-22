@@ -18,6 +18,9 @@ import uuid
 from pathlib import Path
 from typing import Any
 
+import building_blocks
+import faction_blocks
+
 ROOT = Path(__file__).resolve().parent.parent
 MOD_ASSETS = ROOT / "mod" / "src" / "main" / "resources" / "assets" / "neutron"
 BB_DIR = ROOT / "assets-src" / "blockbench"
@@ -255,6 +258,124 @@ def build_textures() -> dict[str, Any]:
         "item/emp_launcher": make_item_emp_launcher(),
         "item/neutron_blueprint": make_item_blueprint(),
     }
+
+
+def tile_image(tile: faction_blocks.Tile) -> Any:
+    Image, _ = _pil()
+    img = Image.new("RGBA", (16, 16))
+    for y, row in enumerate(tile.pixels()):
+        for x, color in enumerate(row):
+            img.putpixel((x, y), color)
+    return img
+
+
+def write_tiling_sheet(out_path: Path) -> None:
+    """Every building-block tile laid 3x3 at 4x size, one band per empire."""
+    Image, ImageDraw = _pil()
+    cols, side, cell_w, cell_h, top = 6, 192, 208, 222, 34
+    bands = []
+    for empire, group in faction_blocks.TILES.items():
+        bands.append((empire, {name: tile_image(draw()) for name, draw in group.items()}))
+    height = sum(top + cell_h * math.ceil(len(t) / cols) for _, t in bands) + 8
+    sheet = Image.new("RGBA", (cols * cell_w + 16, height), (22, 26, 34, 255))
+    draw = ImageDraw.Draw(sheet)
+    y = 0
+    for empire, tiles in bands:
+        draw.text((16, y + 12), empire.upper(), fill=(228, 186, 92, 255))
+        y += top
+        for i, (name, tile) in enumerate(tiles.items()):
+            wall = Image.new("RGBA", (48, 48), (92, 112, 138, 255))  # a sky tone shows through glass
+            for a in range(3):
+                for b in range(3):
+                    wall.alpha_composite(tile, (16 * a, 16 * b))
+            at = (16 + i % cols * cell_w, y + i // cols * cell_h)
+            sheet.paste(wall.resize((side, side), Image.Resampling.NEAREST), at)
+            draw.text((at[0], at[1] + side + 4), name, fill=(196, 212, 224, 255))
+        y += cell_h * math.ceil(len(tiles) / cols)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    sheet.save(out_path)
+
+
+OWNED = Path("assets-src") / "building_blocks.json"
+RESOURCES = Path("mod") / "src" / "main" / "resources"
+LANG = "assets/neutron/lang/en_us.json"
+
+
+def owned_by_building_blocks() -> dict[str, Any]:
+    """All that the building blocks put into the mod: whole files, and entries in files shared with other content."""
+    tiles = [f"assets/neutron/textures/block/{name}.png" for name in faction_blocks.shipped_tiles()]
+    return {"files": sorted([*building_blocks.files(), *tiles]), "tags": building_blocks.tags(), "names": sorted(building_blocks.names())}
+
+
+def _member(value: Any) -> str:
+    """Id of a tag member, which may stand alone or in an object such as `{"id": ..., "required": false}`."""
+    return value["id"] if isinstance(value, dict) else value
+
+
+def merged_tag(tag: dict[str, Any], ours: list[str], dropped: set[str]) -> dict[str, Any]:
+    """The tag with our plain members brought up to date; everything else in it stays as it was found."""
+    values = [v for v in tag.get("values", []) if not (isinstance(v, str) and v in dropped)]
+    there = {_member(v) for v in values}
+    return tag | {"values": values + [m for m in ours if m not in there]}
+
+
+def write_building_blocks(root: Path) -> None:
+    """Write the current files and entries, and remove those an earlier run made that are no longer in the list."""
+    base, now = root / RESOURCES, owned_by_building_blocks()
+    record = root / OWNED
+    before = json.loads(record.read_text(encoding="utf-8")) if record.is_file() else {"files": [], "tags": {}, "names": []}
+    for rel in set(before["files"]) - set(now["files"]):
+        path = (base / rel).resolve()
+        if not path.is_relative_to(base.resolve()):
+            raise ValueError(f"{OWNED} names a file outside the resources: {rel}")
+        path.unlink(missing_ok=True)
+
+    def write(rel: str, data: Any) -> None:
+        path = base / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+    for rel, data in building_blocks.files().items():
+        write(rel, data)
+    for name, tile in faction_blocks.shipped_tiles().items():
+        path = base / "assets" / "neutron" / "textures" / "block" / f"{name}.png"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tile_image(tile).save(path)
+    for rel in sorted({*before["tags"], *now["tags"]}):
+        path, ours = base / rel, now["tags"].get(rel, [])
+        found = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+        tag = merged_tag(found or {"replace": False}, ours, set(before["tags"].get(rel, [])) - set(ours))
+        if tag != found and (found or ours):
+            write(rel, tag)
+    lang = json.loads((base / LANG).read_text(encoding="utf-8")) if (base / LANG).is_file() else {}
+    dropped = set(before["names"]) - set(now["names"])
+    named = {k: v for k, v in lang.items() if k not in dropped} | building_blocks.names()
+    if named != lang:
+        write(LANG, named)
+    record.parent.mkdir(parents=True, exist_ok=True)
+    record.write_text(json.dumps(now, indent=1) + "\n", encoding="utf-8")
+
+
+def check_building_blocks(root: Path) -> list[str]:
+    """Differences between the list and the files on disk, leftovers included."""
+    base, now, fix = root / RESOURCES, owned_by_building_blocks(), "run `just assets-gen`"
+    record = root / OWNED
+    if not record.is_file() or json.loads(record.read_text(encoding="utf-8")) != now:
+        return [f"{OWNED} does not match scripts/building_blocks.py; {fix}"]
+    errors = [f"{rel} is missing; {fix}" for rel in now["files"] if not (base / rel).is_file()]
+    errors += [f"{rel} differs from the list; {fix}" for rel, data in building_blocks.files().items() if (base / rel).is_file() and json.loads((base / rel).read_text(encoding="utf-8")) != data]
+    for rel, members in now["tags"].items():
+        there = json.loads((base / rel).read_text(encoding="utf-8")).get("values", []) if (base / rel).is_file() else []
+        lost = set(members) - {_member(v) for v in there}
+        errors += [f"{rel} lacks {m}; {fix}" for m in sorted(lost)]
+    lang = json.loads((base / LANG).read_text(encoding="utf-8"))
+    return errors + [f"{LANG} lacks {k}; {fix}" for k, v in building_blocks.names().items() if lang.get(k) != v]
+
+
+def state_models(blockstate: dict) -> list[str]:
+    """Every model a blockstate can show, through weighted lists and multipart rules."""
+    entries = [*blockstate.get("variants", {}).values(), *(p["apply"] for p in blockstate.get("multipart", []))]
+    return [e["model"] for entry in entries for e in (entry if isinstance(entry, list) else [entry])]
 
 
 def cube_element(
@@ -690,6 +811,7 @@ def generate_all(root: Path) -> None:
         path = mod_assets / "textures" / f"{rel}.png"
         path.parent.mkdir(parents=True, exist_ok=True)
         img.save(path)
+    write_tiling_sheet(root / "docs" / "assets" / "concept" / "faction-blocks-tiles.png")
 
     models = build_block_models()
     for name, model in models.items():
@@ -729,8 +851,10 @@ def generate_all(root: Path) -> None:
             encoding="utf-8",
         )
 
-    # English language file
-    lang = {
+    # English language file. Names of sounds and anything else already in it stay.
+    lpath = mod_assets / "lang" / "en_us.json"
+    lang = json.loads(lpath.read_text(encoding="utf-8")) if lpath.is_file() else {}
+    named = lang | {
         "itemGroup.neutron": "Stormkeel",
         "block.neutron.shield_projector": "Energy Shield Projector",
         "block.neutron.kinetic_flux_generator": "Kinetic Flux Generator",
@@ -743,9 +867,10 @@ def generate_all(root: Path) -> None:
         "item.neutron.emp_launcher": "EMP Pulse Launcher",
         "item.neutron.neutron_blueprint": "Neutron Airship Blueprint",
     }
-    lpath = mod_assets / "lang" / "en_us.json"
-    lpath.parent.mkdir(parents=True, exist_ok=True)
-    lpath.write_text(json.dumps(lang, indent=2) + "\n", encoding="utf-8")
+    if named != lang:
+        lpath.parent.mkdir(parents=True, exist_ok=True)
+        lpath.write_text(json.dumps(named, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    write_building_blocks(root)
 
     write_preview_atlas(textures, root / "docs" / "assets" / "concept" / "texture-atlas-preview.png")
     write_isometric_models_preview(models, textures, root / "docs" / "assets" / "concept" / "models-3d-preview.png")
@@ -782,13 +907,12 @@ def check_all(root: Path) -> list[str]:
     # 2. Verify every blockstate points to a real model
     for bstate_file in sorted((mod_assets / "blockstates").glob("*.json")):
         data = json.loads(bstate_file.read_text(encoding="utf-8"))
-        for variant, entry in data.get("variants", {}).items():
-            ref = entry.get("model", "")
+        for ref in state_models(data):
             if ref.startswith("neutron:"):
                 rel = ref.removeprefix("neutron:")
                 target = mod_assets / "models" / f"{rel}.json"
                 if not target.is_file():
-                    errors.append(f"{bstate_file.relative_to(root)} [{variant}]: missing model `{ref}`")
+                    errors.append(f"{bstate_file.relative_to(root)}: missing model `{ref}`")
 
     # 3. Verify every model references real textures and parent models (within neutron namespace)
     for model_file in sorted((mod_assets / "models").rglob("*.json")):
@@ -803,6 +927,8 @@ def check_all(root: Path) -> list[str]:
                 rel = tex_ref.removeprefix("neutron:")
                 if not (mod_assets / "textures" / f"{rel}.png").is_file():
                     errors.append(f"{model_file.relative_to(root)} texture `{key}`: missing `{tex_ref}`")
+
+    errors += check_building_blocks(root)
 
     # 4. Verify every Blockbench mockup parses cleanly with valid cube elements and texture refs
     bb_files = sorted(bb_dir.glob("*.bbmodel")) if bb_dir.is_dir() else []

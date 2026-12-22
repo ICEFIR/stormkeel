@@ -1,0 +1,11 @@
+{
+  "replace": false,
+  "values": [
+    "neutron:riveted_iron_stairs",
+    "neutron:riveted_bronze_stairs",
+    "neutron:bronze_trim_stairs",
+    "neutron:white_ceramic_stairs",
+    "neutron:dusk_rib_stairs",
+    "neutron:holdstone_brick_stairs"
+  ]
+}
