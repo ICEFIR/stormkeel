@@ -111,6 +111,14 @@ def read(state: str) -> tuple[str, str, dict[str, str]]:
     return plain, kin, dict(sorted(({k: v[0] for k, v in allowed.items()} | dict(pairs)).items()))
 
 
+MELT = {"neutron:forge_lava", "neutron:forge_lava_stream"}   # stays where it is put, but a lake is drained and filled again
+
+
+def melt(state: str) -> bool:
+    """Whether a block is lava that holds nothing: neither ties blocks together nor carries any."""
+    return read(state)[0] in MELT
+
+
 def role(state: str) -> str:
     kin = read(state)[1]
     return SOLID if kin == "cube" else FAMILIES[kin][0]
@@ -262,12 +270,12 @@ def beside(cell: Cell, axis: int, way: int) -> Cell:
 def joined(a: dict[Cell, str], b: dict[Cell, str], cell: Cell, axis: int, way: int) -> bool:
     """Whether the block of `a` in a cell shares a face with the block of `b` on that side."""
     other = b.get(beside(cell, axis, way))
-    return other is not None and (touch(a[cell], other, axis) if way > 0 else touch(other, a[cell], axis))
+    return other is not None and not melt(a[cell]) and not melt(other) and (touch(a[cell], other, axis) if way > 0 else touch(other, a[cell], axis))
 
 
 def pieces(cells: dict[Cell, str]) -> list[set[Cell]]:
-    """What holds together by itself, the largest first. A chain ties what is at its two ends, whichever is the heavier."""
-    left, out = {c for c, s in cells.items() if role(s) in (SOLID, PARTIAL) or read(s)[1] == "chain"}, []
+    """What holds together by itself, the largest first. A chain ties what is at its two ends, whichever is the heavier; lava ties nothing."""
+    left, out = {c for c, s in cells.items() if role(s) in (SOLID, PARTIAL) and not melt(s) or read(s)[1] == "chain"}, []
     while left:
         group, todo = set(), [left.pop()]
         while todo:
@@ -279,6 +287,25 @@ def pieces(cells: dict[Cell, str]) -> list[set[Cell]]:
         if group := {c for c in group if role(cells[c]) != HELD}:  # a chain alone is a matter for `unheld`
             out.append(group)
     return sorted(out, key=lambda g: (-len(g), min(g)))
+
+
+def lakes(cells: dict[Cell, str]) -> list[set[Cell]]:
+    """Bodies of lava that lie on nothing and touch no wall."""
+    left, out = {c for c, s in cells.items() if melt(s)}, []
+    while left:
+        group, todo, held = set(), [left.pop()], False
+        while todo:
+            group.add(cell := todo.pop())
+            for axis, way in product(range(3), (-1, 1)):
+                n = beside(cell, axis, way)
+                if n in left:
+                    left.remove(n)
+                    todo.append(n)
+                elif n in cells and not melt(cells[n]) and role(cells[n]) in (SOLID, PARTIAL):
+                    held = True
+        if not held:
+            out.append(group)
+    return sorted(out, key=min)
 
 
 @lru_cache(maxsize=None)
@@ -371,7 +398,7 @@ def unheld(cells: dict[Cell, str]) -> list[Cell]:
         if n in held:  # only a chain carries another thing, along itself
             s = read(cells[n])
             return not whole and s[1] == "chain" and "xzy"[axis] == s[2]["axis"]
-        face = patch(cells[n], axis, int(way < 0)) if n in cells and role(cells[n]) != HELD else np.zeros((16, 16), bool)
+        face = patch(cells[n], axis, int(way < 0)) if n in cells and role(cells[n]) != HELD and not melt(cells[n]) else np.zeros((16, 16), bool)
         return bool(face.all() if whole else face[7:9, 7:9].all())
 
     def holds(cell: Cell) -> bool:
@@ -411,14 +438,14 @@ class Body:
         self.cells = cells
         self.units = [(m.name, matter, Lumps(matter)) for m in parts for matter in lumps(m.matter)]
 
-    def blocks(self, low: np.ndarray, high: np.ndarray) -> Matter:
-        """The blocks near a box, as solids."""
+    def blocks(self, low: np.ndarray, high: np.ndarray, with_melt: bool = False) -> Matter:
+        """The blocks near a box, as solids: those that can hold something, or all."""
         lo, hi = np.floor(low - 1).astype(int).tolist(), np.ceil(high + 1).astype(int).tolist()
         if np.prod(np.subtract(hi, lo), dtype=float) < len(self.cells):
             cells = [c for c in product(*map(range, lo, hi)) if c in self.cells]
         else:
             cells = [c for c in self.cells if all(a <= v < b for a, v, b in zip(lo, c, hi))]
-        solids = [np.array(c) + (b[:, 0] + CORNERS * (b[:, 1] - b[:, 0])) / 16 for c in cells for b in boxes(self.cells[c])]
+        solids = [np.array(c) + (b[:, 0] + CORNERS * (b[:, 1] - b[:, 0])) / 16 for c in cells if with_melt or not melt(self.cells[c]) for b in boxes(self.cells[c])]
         return Matter({(6, 4): np.array(solids)[:, FACES]}) if solids else Matter.nothing()
 
     def loose(self) -> list[tuple[str, tuple[float, float, float]]]:
@@ -492,6 +519,7 @@ def check(ship: Placed) -> Report:
         groups = pieces(cells)
         apart += [f"{len(g):,} blocks of {owner[min(g)]} touch nothing else of {name}, {spot(min(g))}" for g in groups[1:]] + ([] if groups else [f"{name} has no block that holds"])
         hang += [f"{everything[c]} of {owner[c]} has nothing to hold it, {spot(c)}" for c in unheld(cells)]
+    apart += [f"{len(lake):,} blocks of lava of {owner[min(lake)]} touch nothing that could hold them, {spot(min(lake))}" for lake in lakes(everything)]
     for cell, state in everything.items():
         if role(state) == FLUID:
             for axis, way in ((0, -1), (0, 1), (1, -1), (1, 1), (2, -1)):
@@ -571,7 +599,7 @@ def check(ship: Placed) -> Report:
         cubes = whole(m.matter)
         if cubes > len(m.states):
             unknown.append(f"{m.name}: {cubes} of its solids are whole blocks, and it names {len(m.states)}")
-        if m.states and meets(m.matter, space.blocks(*Lumps(m.matter).box())):
+        if m.states and meets(m.matter, space.blocks(*Lumps(m.matter).box(), True)):
             twice.append(f"{m.name}, made of blocks, and what is placed there")
     drawn = [f"{part}: drawn as an effect, but it is {', '.join(sorted(set(mesh.materials()) - EFFECTS)) or 'made of blocks'}" for part, mesh in ship.effects.items() if mesh.made or set(mesh.materials()) - EFFECTS]
     drawn += [f"{part}: drawn as free geometry" for part, mesh in ship.loose] + ship.wrong

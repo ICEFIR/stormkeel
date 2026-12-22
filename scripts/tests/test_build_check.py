@@ -176,6 +176,21 @@ class BuildCheck(unittest.TestCase):
         p.moving[0].blocks = {(0, 0, 1): IRON, (4, 0, 1): IRON}
         self.one(p, WHOLE, "of gun")
 
+    def test_forge_lava_holds_nothing(self) -> None:
+        """A lake is drained and filled again, so what only lava joins, carries or holds does not count as held."""
+        for lava in ("neutron:forge_lava", "neutron:forge_lava_stream[facing=west]", "neutron:forge_lava[crust=set]"):
+            self.assertTrue(check(ship(((0, 0, 1), lava))).ok)
+            self.one(ship(((0, 0, 1), lava), ((0, 0, 2), IRON)), WHOLE, "1 blocks of more touch nothing else of hull")
+            self.one(ship(((0, 0, 1), lava), ((0, 0, 2), "minecraft:lantern")), HELD, "lantern")
+            p = ship(((5, 1, 1), lava))
+            p.moving.append(Moving("wheel", "hull", "bearing", {}))
+            p.machines = [part("wheel", (5, 1, 2), (6, 2, 2.9), "wheel")]
+            self.one(p, JOINT, "wheel does not touch hull")
+            p.moving[-1] = Moving("block", "hull", "bearing", {(5, 1, 2): IRON})
+            p.machines = []
+            self.one(p, JOINT, "block does not touch hull")
+            self.one(ship(((0, 0, 5), lava), ((0, 0, 6), lava)), WHOLE, "2 blocks of lava of more touch nothing that could hold them")
+
     def test_a_part_of_a_machine_touches_what_it_is_fixed_to(self) -> None:
         """The raft's deck lies at z = 1, its gun from x = 1 to 4 on top of it."""
         for low, high, on, ok in (((4, 1, 1), (5, 2, 1.9), "hull", True), ((4, 1, 1.02), (5, 2, 1.9), "hull", True), ((4, 1, 1.05), (5, 2, 1.9), "hull", False), ((1, 0, 1.5), (2, 0.5, 9), "gun", True), ((4.1, 1, 1), (5, 2, 1.9), "gun", False)):
