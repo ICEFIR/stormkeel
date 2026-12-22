@@ -92,6 +92,13 @@ class GameTextures(unittest.TestCase):
                     if not level:
                         self.assertAlmostEqual(13.5, self._row(block, side, near))
 
+    def test_a_slope_shows_its_picture_on_the_slanted_face(self) -> None:
+        opposite = {"north": "south", "south": "north", "east": "west", "west": "east"}
+        for facing, front in opposite.items():
+            shown = {side: s.texture for side, s in self.files.sides(f"neutron:gallery_window_steep_slope[facing={facing},half=upper,lights=amber]").items()}
+            self.assertEqual({side: "neutron:block/" + ("gallery_window_amber" if side == front else "dusk_plate") for side in SIDES}, shown)
+        self.assertEqual("neutron:block/gallery_window_blue", self.files.sides("neutron:gallery_window_steep_slope")["south"].texture)
+
     def test_a_pillar_runs_along_its_axis(self) -> None:
         for axis, ends, along in (("x", ("east", "west"), 0), ("y", ("up", "down"), 1), ("z", ("north", "south"), 2)):
             for side, shown in self.files.sides(f"neutron:holdstone_pillar[axis={axis}]").items():

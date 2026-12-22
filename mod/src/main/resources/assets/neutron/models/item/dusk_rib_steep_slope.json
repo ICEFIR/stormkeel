@@ -1,0 +1,17 @@
+{
+  "parent": "neutron:block/dusk_rib_steep_slope_lower",
+  "display": {
+    "gui": {
+      "rotation": [
+        30,
+        45,
+        0
+      ],
+      "scale": [
+        0.625,
+        0.625,
+        0.625
+      ]
+    }
+  }
+}
