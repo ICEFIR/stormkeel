@@ -153,6 +153,8 @@
   "minecraft:wheat": {"age": ["0", "1", "2", "3", "4", "5", "6", "7"]},
   "minecraft:white_carpet": {},
   "minecraft:white_wool": {},
+  "neutron:blackened_iron": {},
+  "neutron:blackened_iron_slab": {"type": ["bottom", "double", "top"]},
   "neutron:blossom_lamp": {},
   "neutron:brass_plate": {},
   "neutron:brass_plate_slab": {"type": ["bottom", "double", "top"]},

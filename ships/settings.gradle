@@ -1,0 +1,21 @@
+pluginManagement {
+    def shared = new Properties()
+    new File(settingsDir, '../mod/gradle.properties').withInputStream { shared.load(it) }
+    repositories {
+        gradlePluginPortal()
+        maven {
+            name = 'NeoForged'
+            url = 'https://maven.neoforged.net/releases'
+        }
+    }
+    plugins {
+        id 'net.neoforged.moddev' version shared.moddev_version
+        id 'org.gradle.toolchains.foojay-resolver-convention' version '0.8.0'
+    }
+}
+
+plugins {
+    id 'org.gradle.toolchains.foojay-resolver-convention'
+}
+
+rootProject.name = 'project-neutron-ships'
