@@ -52,11 +52,12 @@ class Module:
         return replace(self, blocks=self.blocks.mirrored(), at=(x, -y, z), about=(i, -j, k), turn=-self.turn, sense=-self.sense)
 
 
-def struck(still: Blocks, module: Module) -> Contacts:
-    """Where a module on a bearing comes into `still` anywhere in its travel, both in the same grid. Touching is allowed."""
+def struck(still: Blocks, module: Module, beside: np.ndarray = np.empty((0, 2, 3))) -> Contacts:
+    """Where a module on a bearing comes into `still`, or a box (low, high) of what lies `beside` its blocks, anywhere in its
+    travel, all in the same grid. Touching is allowed."""
     way = -1 if module.axis == "x" else 1  # about x a joint counts the other way
     turns = sorted(way * (module.turn + module.sense * moved) for moved in module.travel)
     middles = samples(module.blocks) - module.about
-    near = samples(still)
-    near = near[(np.abs(near - module.at) < np.linalg.norm(middles, axis=1).max() + 2).all(1)]
-    return certify([Node("module", at=module.at, axis=module.axis, travel="bearing")], {"module": np.stack([middles - 0.5, middles + 0.5], 1)}, {"module": tuple(turns)}, Fixed(near - 0.5))
+    near, reach = np.concatenate([np.stack([samples(still) - 0.5, samples(still) + 0.5], 1), beside]), np.linalg.norm(middles, axis=1).max() + 2
+    near = near[((near[:, 0] < np.array(module.at) + reach) & (near[:, 1] > np.array(module.at) - reach)).all(1)]
+    return certify([Node("module", at=module.at, axis=module.axis, travel="bearing")], {"module": np.stack([middles - 0.5, middles + 0.5], 1)}, {"module": tuple(turns)}, Fixed(near))

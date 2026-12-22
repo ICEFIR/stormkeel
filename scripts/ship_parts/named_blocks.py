@@ -7,8 +7,36 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+import numpy as np
+
 from ship_parts.block_grid import AIR, SOUTH, Blocks, Cell
 from ship_parts.dwarven_kit import Range
+
+
+def _outside(free: np.ndarray) -> np.ndarray:
+    """The part of the `free` cells that is reached from the edges of the grid, face to face."""
+    out, before = np.zeros_like(free), -1
+    for axis in range(3):
+        for end in (0, -1):
+            np.moveaxis(out, axis, 0)[end] = True
+    out &= free
+    while before != (before := int(out.sum())):
+        for axis in range(3):
+            reached, open_ = np.moveaxis(out, axis, 0), np.moveaxis(free, axis, 0)
+            for order in (range(1, len(reached)), range(len(reached) - 2, -1, -1)):
+                for i in order:
+                    reached[i] |= reached[i - (1 if order.step == 1 else -1)] & open_[i]
+    return out
+
+
+def breaches(before: Blocks, after: Blocks) -> list[Cell]:
+    """Spaces that lay closed in by blocks and stand open to the outside once the blocks are changed. A block of any shape closes its space."""
+    filled = [np.array([c for c, b in g.cells.items() if b is not AIR]).reshape(-1, 3) for g in (before, after)]
+    low = np.concatenate(filled).min(0) - 1
+    free = np.ones((2, *(np.concatenate(filled).max(0) - low + 2)), bool)
+    for grid, cells in zip(free, filled):
+        grid[tuple((cells - low).T)] = False
+    return [tuple(c) for c in (np.argwhere(free[0] & ~_outside(free[0]) & _outside(free[1])) + low).tolist()]
 
 
 @dataclass(frozen=True)
