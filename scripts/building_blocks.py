@@ -70,7 +70,7 @@ BLOCKS: tuple[Material, ...] = (
     Material("crystal_panel", "Crystal Panel", ("block", "slab"), _r(8, "GGG", "GRG", "GGG", G="glass", R=CRYSTAL), "lit"),
     Material("petal_glass", "Petal Glass", ("block", "panel"), _r(8, "RGR", "GGG", "RGR", R=CRYSTAL, G="glass"), "tone", clear=True),
     Material("petal_glass_vein", "Petal Glass Vein", ("block",), _r(8, "PPP", "PLP", "PPP", P=f"{NS}:petal_glass", L="lapis_lazuli"), "vein", clear=True),
-    Material("crystal_window", "Crystal Window", ("block",), _r(8, "CCC", "CGC", "CCC", C=f"{NS}:crystal_panel", G="gold_ingot"), "framed", "white_ceramic", light=10),
+    Material("crystal_window", "Crystal Window", ("block",), _r(8, "CCC", "CGC", "CCC", C=f"{NS}:crystal_panel", G="gold_ingot"), "framed", "white_ceramic", light=7),
     Material("blossom_lamp", "Blossom Lamp", ("block",), _r(4, "NRN", "RGR", "NRN", N="gold_nugget", R=CRYSTAL, G="glowstone"), light=15),
 )
 SHAPE_RECIPES = {"stairs": (("X  ", "XX ", "XXX"), 4), "slab": (("XXX",), 6), "upright_slab": (("X", "X", "X"), 6), "wall": (("XXX", "XXX"), 6), "trapdoor": (("XX", "XX"), 4), "pane": (("XXX", "XXX"), 16), "panel": (("XXX", "XXX"), 16)}
@@ -172,10 +172,17 @@ def _cube(m: Material) -> tuple[Json, dict[str, Json]]:
         variants, models = {}, {}
         for k in range(16):
             opened = ",".join(f"{side}={str(bool(k >> i & 1)).lower()}" for i, side in enumerate(OPENINGS))
-            models[f"{m.id}_{k}"] = _box_model({"front": f"{m.id}_{k}", "back": m.end, "side": m.end}, False)
+            model = models[f"{m.id}_{k}"] = _box_model({"front": f"{m.id}_{k}", "back": m.end, "side": m.end}, False)
+            model["render_type"], model["textures"]["glow"] = "minecraft:cutout", _tex(f"{m.id}_{k}_glow")
+            model["elements"].append({"from": [0, 0, 0], "to": [16, 16, 16], "faces": {"south": {"texture": "#glow", "cullface": "south"}}} | _shining(12))   # the pane is softer than a lamp
             variants |= {f"facing={f},{opened}": _use(f"{m.id}_{k}", 0, y) for f, y in (("south", 0), ("west", 90), ("north", 180), ("east", 270))}
         return {"variants": variants}, models
     return {"variants": {"": _use(m.id)}}, {m.id: _model("cube_all", {"all": m.id}, m.clear)}
+
+
+def _shining(level: int) -> Json:
+    """Extra for a part of a model that is never darker than this light level."""
+    return {"shade": False, "neoforge_data": {"block_light": level, "sky_light": level, "ambient_occlusion": False}}
 
 
 def _box_model(skin: dict[str, str], clear: bool) -> Json:
@@ -192,9 +199,8 @@ def _lamp_model(name: str) -> Json:
     base = cube("#side")
     for f in ("down", "up"):
         base["faces"][f]["texture"] = "#end"
-    bright = {"shade": False, "neoforge_data": {"block_light": 15, "sky_light": 15, "ambient_occlusion": False}}
     return {"parent": "minecraft:block/block", "render_type": "minecraft:cutout", "textures": {"side": _tex(name), "lights": _tex(f"{name}_lights"), "end": _tex("dusk_plate"), "particle": _tex("dusk_plate")},
-            "elements": [base, cube("#lights", **bright)]}
+            "elements": [base, cube("#lights", **_shining(15))]}
 
 
 def _seam_model(m: Material) -> Json:
@@ -203,8 +209,7 @@ def _seam_model(m: Material) -> Json:
         faces = {f: {"texture": "#side", "cullface": f} for f in ("north", "east", "south", "west")}
         faces |= {f: {"texture": "#end", "cullface": f} for f, at in (("down", low == 0), ("up", high == 16)) if at}
         return {"from": [0, low, 0], "to": [16, high, 16], "faces": faces} | extra
-    bright = {"shade": False, "neoforge_data": {"block_light": 15, "sky_light": 15, "ambient_occlusion": False}}
-    return {"parent": "minecraft:block/block", "textures": {"side": _tex(m.id), "end": _tex(m.end), "particle": _tex(m.end)}, "elements": [layer(0, 1), layer(1, 3, **bright), layer(3, 16)]}
+    return {"parent": "minecraft:block/block", "textures": {"side": _tex(m.id), "end": _tex(m.end), "particle": _tex(m.end)}, "elements": [layer(0, 1), layer(1, 3, **_shining(15)), layer(3, 16)]}
 
 
 def _glints(name: str, x: int = 0, y: int = 0) -> list[Json]:

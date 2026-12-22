@@ -383,16 +383,17 @@ def petal_glass_vein(vein: str, tone: str) -> Tile:
     g = Grid()
     g.g = [list(row) for row in base.rows]
     for start, lean in VEINS[vein]:
-        for y in range(N):   # y up from the foot; at the edge of its block the stroke loses one pixel at most
-            left = round(3.5 * (start + lean * (y + 0.5) / N) - 1)
+        for y in range(N):   # y up from the foot; at the edge of its block the stroke thins to half, and the next block takes it up
+            left = round(4 * (start + lean * (y + 0.5) / N) - 2)
             g.box((max(0, left), min(N, left + 4)), (15 - y, 16 - y), "z")
     return Tile(g.rows(), base.inks | {"z": rgba(VEIN[tone], 0.95)})
 
 
-def crystal_window(opened: int) -> Tile:
+def crystal_window(opened: int, glow_only: bool = False) -> Tile:
     """One piece of a framed crystal of any size. `opened` has a bit for each side, up, right, down and left, where the crystal runs on.
 
     Rings follow the closed sides at a fixed distance, and a corner of the frame comes in by two steps.
+    `glow_only` leaves the inner pane alone, for the layer that shines in the dark.
     """
     g = Grid("n")
     up, right, down, left = (bool(opened >> i & 1) for i in range(4))
@@ -402,7 +403,8 @@ def crystal_window(opened: int) -> Tile:
             along = min(99 if up else y, 99 if down else 15 - y)
             depth = min(across, along, (across // 2 + along // 2) * 2 - 6)
             g.dots("w" if depth < 0 else "f" if depth < 1 else "u" if depth < 3 else "v" if depth < 4 else "m" if depth < 9 else "v" if depth < 10 else "n", (x, y))
-    return Tile(g.rows(), {"w": rgba(BASE["ceramic"]), "f": GOLD_LINE["f"], "u": rgba((0.10, 0.40, 0.60)), "v": rgba((0.22, 0.62, 0.82)), "m": rgba((0.40, 0.76, 0.90)), "n": rgba((0.50, 0.83, 0.94))})
+    rows = ["".join(k if k in "vmn" else "-" for k in row) for row in g.rows()] if glow_only else g.rows()
+    return Tile(rows, {"-": (0, 0, 0, 0), "w": rgba(BASE["ceramic"]), "f": GOLD_LINE["f"], "u": rgba((0.10, 0.40, 0.60)), "v": rgba((0.22, 0.62, 0.82)), "m": rgba((0.40, 0.76, 0.90)), "n": rgba((0.50, 0.83, 0.94))})
 
 
 def blossom_lamp() -> Tile:
@@ -510,7 +512,7 @@ TILES: dict[str, dict[str, Callable[[], Tile]]] = {
         **{f"petal_glass_{t}{end}": (lambda t=t, end=end: petal_glass(t, bool(end))) for t in PETAL for end in ("", "_glint")}, "blossom_lamp": blossom_lamp,
         "dusk_plate": dusk_plate, **{f"dusk_window_{k}{end}": (lambda k=k, end=end: dusk_window(k, bool(end))) for k in range(len(_LAMPS)) for end in ("", "_lights")},
         **{f"petal_glass_vein_{v}_{t}": (lambda v=v, t=t: petal_glass_vein(v, t)) for v in VEINS for t in PETAL},
-        **{f"crystal_window_{k}": (lambda k=k: crystal_window(k)) for k in range(16)},
+        **{f"crystal_window_{k}{end}": (lambda k=k, end=end: crystal_window(k, bool(end))) for k in range(16) for end in ("", "_glow")},
     },
     "solaric": {
         "soot_brick": soot_brick, "smoked_brick": smoked_brick, "factory_window": lambda: factory_window(False), "factory_window_lit": lambda: factory_window(True),

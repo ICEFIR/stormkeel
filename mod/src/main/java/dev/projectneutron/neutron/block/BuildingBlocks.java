@@ -94,7 +94,7 @@ public final class BuildingBlocks {
     public static final DeferredBlock<PetalGlassPanelBlock> PETAL_GLASS_PANEL = add("petal_glass_panel", PetalGlassPanelBlock::new, BuildingBlocks::petal);
     public static final DeferredBlock<PetalGlassVeinBlock> PETAL_GLASS_VEIN = add("petal_glass_vein", PetalGlassVeinBlock::new, BuildingBlocks::petal);
     public static final DeferredBlock<CrystalWindowBlock> CRYSTAL_WINDOW =
-        add("crystal_window", CrystalWindowBlock::new, () -> hard(MapColor.COLOR_LIGHT_BLUE, 2, 4, SoundType.AMETHYST).lightLevel(s -> 10));
+        add("crystal_window", CrystalWindowBlock::new, () -> hard(MapColor.COLOR_LIGHT_BLUE, 2, 4, SoundType.AMETHYST).lightLevel(s -> 7));
     public static final DeferredBlock<Block> BLOSSOM_LAMP =
         block("blossom_lamp", () -> Properties.of().mapColor(MapColor.COLOR_LIGHT_BLUE).strength(0.8f).sound(SoundType.GLASS).lightLevel(s -> 15));
 
