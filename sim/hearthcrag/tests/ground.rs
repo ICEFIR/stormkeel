@@ -7,7 +7,7 @@ use hearthcrag::body::{Body, Env, Load};
 use hearthcrag::grid::Shape;
 use hearthcrag::hull::{Hull, Refused};
 use hearthcrag::scenery::{self, flat_ground, palette, solid_box};
-use hearthcrag::world::{Ground, World};
+use hearthcrag::world::{Ground, MAX_CHANGES, World};
 
 fn ship(size: [i32; 3], pos: DVec3, vel: DVec3) -> Box<Body> {
     let hull = Hull::build(&solid_box(size), palette()).unwrap();
@@ -370,12 +370,15 @@ fn many_cells_at_once_are_as_good_as_one_by_one() {
     let mut woken = 0;
     for round in 0..40 {
         let floor = || scenery::terrain([-70, -5, -40], [70, 40, 40], |c| c[1] < 0);
-        let mut worlds = [(); 2].map(|_| scenery::world(floor(), Env::default(), 1));
+        let mut worlds = [1, 8].map(|threads| scenery::world(floor(), Env::default(), threads));
         for i in 0..8 {
             let at = DVec3::new(i as f64 * 16.0 - 56.0, 2.0 + roll(12) as f64, 0.0);
             let vel = DVec3::new(roll(9) as f64 - 4.0, -(roll(20) as f64), 0.0);
+            let turn = DQuat::from_rotation_z(roll(3) as f64 * 0.4);
             for w in &mut worlds {
-                w.insert(i + 1, ship([4; 3], at, vel)).unwrap();
+                let mut body = ship([4; 3], at, vel);
+                body.rot = turn;
+                w.insert(i + 1, body).unwrap();
             }
         }
         for tick in 0..12 {
@@ -418,4 +421,18 @@ fn many_cells_at_once_are_as_good_as_one_by_one() {
         }
     }
     assert!(woken > 0);
+}
+
+/// More changes than any host has are refused as a whole, before anything is done.
+#[test]
+fn too_many_cells_are_refused() {
+    let mut world = scenery::world(flat_ground(8), still(), 1);
+    let mut cells = vec![([0, 1, 0], Ground::Soft); MAX_CHANGES + 1];
+    cells[MAX_CHANGES].0 = [1, 1, 1];
+    let before = world.state_hash();
+    let refused = world.edit_terrain(&cells);
+    assert_eq!(refused, Err(vec![([1, 1, 1], Refused::TooMany)]));
+    assert_eq!(world.state_hash(), before);
+    world.edit_terrain(&cells[1..]).unwrap();
+    assert_eq!(world.terrain().get([1, 1, 1]), Ground::Soft);
 }
