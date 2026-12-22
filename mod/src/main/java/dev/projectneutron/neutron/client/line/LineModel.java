@@ -166,19 +166,19 @@ public record LineModel(List<Layer> layers) implements IUnbakedGeometry<LineMode
             Direction up = strand.face().getOpposite();
             Direction u = x.u(), v = x.v();
             double a0 = x.a0(), a1 = x.a1(), b0 = x.b0(), b1 = x.b1(), h0 = x.h0(), h1 = x.h1();
+            double flank = v == strand.side() ? b1 - SET_BACK * height : b1;   // the layers of a half line end in one plane; the lower one has to win there
             quad(up, x, new double[][] {{a0, b0, h1}, {a1, b0, h1}, {a1, b1, h1}, {a0, b1, h1}}, 0, 1);
             if (x.open().contains(v.getOpposite())) {
                 quad(v.getOpposite(), x, new double[][] {{a0, b0, h0}, {a1, b0, h0}, {a1, b0, h1}, {a0, b0, h1}}, 0, 2);
             }
             if (x.open().contains(v)) {
-                double b = v == strand.side() ? b1 - SET_BACK * height : b1;   // the layers of a half line end in one plane; the lower one has to win there
-                quad(v, x, new double[][] {{a0, b, h0}, {a1, b, h0}, {a1, b, h1}, {a0, b, h1}}, 0, 2);
+                quad(v, x, new double[][] {{a0, flank, h0}, {a1, flank, h0}, {a1, flank, h1}, {a0, flank, h1}}, 0, 2);
             }
             if (x.open().contains(u.getOpposite())) {
-                quad(u.getOpposite(), x, new double[][] {{a0, b0, h0}, {a0, b1, h0}, {a0, b1, h1}, {a0, b0, h1}}, 1, 2);
+                quad(u.getOpposite(), x, new double[][] {{a0, b0, h0}, {a0, flank, h0}, {a0, flank, h1}, {a0, b0, h1}}, 1, 2);
             }
             if (x.open().contains(u)) {
-                quad(u, x, new double[][] {{a1, b0, h0}, {a1, b1, h0}, {a1, b1, h1}, {a1, b0, h1}}, 1, 2);
+                quad(u, x, new double[][] {{a1, b0, h0}, {a1, flank, h0}, {a1, flank, h1}, {a1, b0, h1}}, 1, 2);
             }
         }
 

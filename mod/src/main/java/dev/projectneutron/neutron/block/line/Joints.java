@@ -6,6 +6,7 @@ import java.util.EnumMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -39,7 +40,35 @@ public final class Joints {
         }
     }
 
+    /**
+     * How far away, along each axis, a changed block can still change a joint: two spaces from a line to the end it meets, two
+     * more to one that this end may meet instead, and one to the support of that.
+     */
+    public static final int REACH = 5;
+
     private Joints() {}
+
+    /**
+     * Whether a change of one block can change how lines around it are drawn: it is a line that lies elsewhere now, or the
+     * support of one and its surface moved. A line that only shines differently changes no joint.
+     */
+    public static boolean moved(BlockGetter level, BlockPos pos, BlockState old, BlockState now) {
+        if (!strands(level, pos, old).equals(strands(level, pos, now))) {
+            return true;
+        }
+        for (Direction face : Direction.values()) {   // of the line's space, seen from the line
+            BlockPos space = pos.relative(face.getOpposite());
+            if (strands(level, space, level.getBlockState(space)).stream().anyMatch(strand -> strand.face() == face)
+                && !Objects.equals(Surface.behind(level, space, face, old), Surface.behind(level, space, face, now))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static List<Strand> strands(BlockGetter level, BlockPos pos, BlockState state) {
+        return state.getBlock() instanceof LineBlock line ? line.strands(level, pos, state) : List.of();
+    }
 
     public static List<Piece> of(BlockGetter level, BlockPos pos, BlockState state) {
         List<Piece> pieces = new ArrayList<>();

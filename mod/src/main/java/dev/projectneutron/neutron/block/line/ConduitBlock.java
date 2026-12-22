@@ -19,6 +19,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelAccessor;
 import net.minecraft.world.level.LevelReader;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.Mirror;
 import net.minecraft.world.level.block.PipeBlock;
 import net.minecraft.world.level.block.Rotation;
@@ -78,10 +79,10 @@ public class ConduitBlock extends Block implements LineBlock, SimpleWaterloggedB
         return null;
     }
 
-    /** What is left when the line on `face` is gone. */
+    /** What is left when the line on `face` is gone: air after the last one, because only then the game drops it like a broken block. Its water stays. */
     protected BlockState without(BlockState state, Direction face) {
         BlockState left = state.setValue(FACES.get(face), false);
-        return faces(left).isEmpty() ? left.getFluidState().createLegacyBlock() : left;
+        return faces(left).isEmpty() ? Blocks.AIR.defaultBlockState() : left;
     }
 
     @Override
@@ -239,7 +240,7 @@ public class ConduitBlock extends Block implements LineBlock, SimpleWaterloggedB
 
         @Override
         protected BlockState without(BlockState state, Direction face) {
-            return state.getFluidState().createLegacyBlock();
+            return Blocks.AIR.defaultBlockState();
         }
 
         /** On the clicked surface, against the side of it nearest to the click. */

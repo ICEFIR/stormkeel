@@ -1,0 +1,7 @@
+{
+  "required": true,
+  "package": "dev.projectneutron.neutron.client.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "client": ["ClientLevelMixin"],
+  "injectors": {"defaultRequire": 1}
+}

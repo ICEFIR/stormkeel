@@ -4,6 +4,7 @@ import dev.projectneutron.neutron.block.SlopeBlock;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.minecraft.world.phys.shapes.VoxelShape;
@@ -23,6 +24,9 @@ public record Surface(int depth, @Nullable Direction deeper, int tilt) {
 
     /** The support behind `face` of the space at `pos`, or nothing if there is none in the middle of that face. */
     public static @Nullable Surface behind(BlockGetter level, BlockPos pos, Direction face, BlockState support) {
+        if (support.is(Blocks.PISTON_HEAD) || support.is(Blocks.MOVING_PISTON)) {   // no line hangs on to what is being pushed
+            return null;
+        }
         if (support.getBlock() instanceof SlopeBlock slope) {
             Direction back = support.getValue(SlopeBlock.FACING);
             boolean upper = support.getValue(SlopeBlock.HALF) == DoubleBlockHalf.UPPER;
