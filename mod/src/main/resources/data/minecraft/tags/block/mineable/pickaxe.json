@@ -88,6 +88,7 @@
     "neutron:blackened_iron",
     "neutron:blackened_iron_slab",
     "neutron:aged_bronze",
-    "neutron:aged_bronze_slab"
+    "neutron:aged_bronze_slab",
+    "neutron:dusk_rib_upright_slab"
   ]
 }
