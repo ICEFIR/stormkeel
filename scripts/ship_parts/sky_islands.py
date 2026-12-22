@@ -12,7 +12,7 @@ import numpy as np
 
 from ship_parts.block_mesh import voxel_skin
 
-MATERIALS = ("", "ice", "slate", "bank", "turf", "sod", "moss", "scree", "bark", "needles", "fir", "oak")
+MATERIALS = ("", "ice", "slate", "bank", "turf", "sod", "moss", "scree", "bark", "needles", "fir", "oak", "cut")
 INDEX = {k: i for i, k in enumerate(MATERIALS)}
 SIDES = {"turf": "sod", "moss": "sod"}  # grass shows its fringe on upright faces
 
@@ -38,6 +38,7 @@ class Voxels:
     cells: np.ndarray   # material index per cell, 0 is empty
     origin: np.ndarray  # corner of cell 0, 0, 0
     pitch: float
+    around: np.ndarray | None = None  # cells of the rock this was cut from, one wider on every side
 
     def faces(self) -> dict[str, tuple[np.ndarray, np.ndarray]]:
         """Outer faces as (quads, uv) per material; uv counts cells."""
@@ -47,6 +48,9 @@ class Voxels:
         upright = np.ptp(quads[:, :, 2], axis=1) > 0
         for top, side in SIDES.items():
             mat = np.where(upright & (mat == INDEX[top]), INDEX[side], mat)
+        if self.around is not None:  # a face that used to touch rock is a fresh cut
+            beside = np.round((quads.mean(1) - cell - 0.5) * 2).astype(int) + cell + 1
+            mat = np.where(self.around[tuple(beside.T)] > 0, INDEX["cut"], mat)
         return {MATERIALS[k]: (quads[mat == k] * self.pitch + self.origin, uv[mat == k]) for k in np.unique(mat)}
 
 
