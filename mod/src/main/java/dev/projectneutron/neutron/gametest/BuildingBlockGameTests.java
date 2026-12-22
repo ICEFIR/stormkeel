@@ -7,10 +7,12 @@ import com.google.gson.JsonParser;
 import dev.projectneutron.neutron.NeutronMod;
 import dev.projectneutron.neutron.block.BuildingBlocks;
 import dev.projectneutron.neutron.block.CrystalWindowBlock;
+import dev.projectneutron.neutron.block.GalleryWindow;
 import dev.projectneutron.neutron.block.PetalGlassVeinBlock;
 import dev.projectneutron.neutron.block.RuneInlayBlock;
 import dev.projectneutron.neutron.block.RunePlateBlock;
 import dev.projectneutron.neutron.block.SeamedCanvas;
+import dev.projectneutron.neutron.block.SlopeBlock;
 import dev.projectneutron.neutron.block.UprightSlabBlock;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -33,6 +35,7 @@ import net.minecraft.world.item.crafting.RecipeInput;
 import net.minecraft.world.item.crafting.SingleRecipeInput;
 import net.minecraft.world.item.crafting.StonecutterRecipe;
 import net.minecraft.world.item.context.BlockPlaceContext;
+import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.block.Block;
@@ -43,10 +46,14 @@ import net.minecraft.world.level.block.RotatedPillarBlock;
 import net.minecraft.world.level.block.SlabBlock;
 import net.minecraft.world.level.block.piston.PistonBaseBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.minecraft.world.level.block.state.properties.EnumProperty;
 import net.minecraft.world.level.block.state.properties.SlabType;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.BooleanOp;
+import net.minecraft.world.phys.shapes.Shapes;
+import net.minecraft.world.phys.shapes.VoxelShape;
 import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -112,7 +119,7 @@ public final class BuildingBlockGameTests {
     /** Each block is mined with the tool its list entry names: metal with stone or better, stone with any pickaxe, glass, lamps and cloth by hand too. */
     @GameTest(template = "empty")
     public static void everyBuildingBlockIsMinedWithItsOwnTool(GameTestHelper helper) {
-        Set<String> byHand = Set.of("blossom_lamp", "honeyglass", "honeyglass_pane", "hearth_window_pane", "brass_window_pane", "petal_glass", "petal_glass_panel", "petal_glass_vein",
+        Set<String> byHand = Set.of("blossom_lamp", "honeyglass", "honeyglass_pane", "quenchglass", "quenchglass_pane", "hearth_window_pane", "brass_window_pane", "petal_glass", "petal_glass_panel", "petal_glass_vein",
             "red_canvas", "red_canvas_slab", "red_canvas_upright_slab", "red_canvas_seam", "red_canvas_seam_slab", "red_canvas_seam_upright_slab", "oxblood_panel");
         ItemStack wood = new ItemStack(Items.WOODEN_PICKAXE);
         ItemStack stone = new ItemStack(Items.STONE_PICKAXE);
@@ -209,7 +216,8 @@ public final class BuildingBlockGameTests {
     /** The server sets heat, wing tone and crystal light through plain block states; everything else has one fixed level. */
     @GameTest(template = "empty")
     public static void everyStateGivesItsOwnLight(GameTestHelper helper) {
-        Map<String, Integer> steady = Map.of("honeyglass", 8, "honeyglass_pane", 8, "ember_seam", 3, "hearth_window", 13, "hearth_window_pane", 13, "brass_window", 13, "brass_window_pane", 13, "blossom_lamp", 15, "dusk_window", 6, "crystal_window", 7);
+        Map<String, Integer> steady = new TreeMap<>(Map.of("quenchglass", 5, "quenchglass_pane", 5, "gallery_window", 6, "gallery_window_steep_slope", 6));
+        steady.putAll(Map.of("honeyglass", 8, "honeyglass_pane", 8, "ember_seam", 3, "hearth_window", 13, "hearth_window_pane", 13, "brass_window", 13, "brass_window_pane", 13, "blossom_lamp", 15, "dusk_window", 6, "crystal_window", 7));
         Map<BuildingBlocks.Tone, Integer> tones = Map.of(BuildingBlocks.Tone.CALM, 6, BuildingBlocks.Tone.AMBER, 9, BuildingBlocks.Tone.GOLD, 12);
         for (DeferredBlock<? extends Block> block : BuildingBlocks.all()) {
             for (BlockState state : block.get().getStateDefinition().getPossibleStates()) {
@@ -230,7 +238,7 @@ public final class BuildingBlockGameTests {
     /** Honeyglass is glass to the sky, on every axis, and so is wing glass. */
     @GameTest(template = "empty")
     public static void clearBlocksLetDaylightThrough(GameTestHelper helper) {
-        for (Block block : List.of(BuildingBlocks.HONEYGLASS.get(), BuildingBlocks.PETAL_GLASS.get(), BuildingBlocks.PETAL_GLASS_VEIN.get())) {
+        for (Block block : List.of(BuildingBlocks.HONEYGLASS.get(), BuildingBlocks.QUENCHGLASS.get(), BuildingBlocks.PETAL_GLASS.get(), BuildingBlocks.PETAL_GLASS_VEIN.get())) {
             for (BlockState state : block.getStateDefinition().getPossibleStates()) {
                 helper.setBlock(POS, state);
                 BlockPos at = helper.absolutePos(POS);
@@ -430,6 +438,8 @@ public final class BuildingBlockGameTests {
         Map<BlockState, List<BlockState>> wanted = Map.of(
             plate, List.of(plate.setValue(RunePlateBlock.LIT, true), plate),
             inlay, List.of(inlay.setValue(RuneInlayBlock.GLOW, RuneInlayBlock.Glow.LIT), inlay.setValue(RuneInlayBlock.GLOW, RuneInlayBlock.Glow.DARK), inlay),
+            BuildingBlocks.GALLERY_WINDOW.get().defaultBlockState(), lights(BuildingBlocks.GALLERY_WINDOW.get().defaultBlockState(), GalleryWindow.Lights.BLUE, GalleryWindow.Lights.AMBER, GalleryWindow.Lights.WHITE),
+            named("gallery_window_steep_slope").defaultBlockState(), lights(named("gallery_window_steep_slope").defaultBlockState(), GalleryWindow.Lights.AMBER, GalleryWindow.Lights.WHITE, GalleryWindow.Lights.BLUE),
             line, List.of(line.setValue(RuneInlayBlock.GLOW, RuneInlayBlock.Glow.LIT), line.setValue(RuneInlayBlock.GLOW, RuneInlayBlock.Glow.DARK), line));
         wanted.forEach((first, next) -> {
             helper.setBlock(POS, first);
@@ -449,10 +459,99 @@ public final class BuildingBlockGameTests {
         helper.succeed();
     }
 
+    private static List<BlockState> lights(BlockState window, GalleryWindow.Lights... colors) {
+        return Stream.of(colors).map(color -> window.setValue(GalleryWindow.LIGHTS, color)).toList();
+    }
+
+    private static BlockState slope(Block block, Direction facing, DoubleBlockHalf half) {
+        return block.defaultBlockState().setValue(SlopeBlock.FACING, facing).setValue(SlopeBlock.HALF, half);
+    }
+
+    /** On plain blocks a slope turns as stairs do; on a slope it carries the slant on, whichever way the player looks. */
+    @GameTest(template = "empty")
+    public static void slopesTurnLikeStairsAndCarryOnTheirSlant(GameTestHelper helper) {
+        BlockPos floor = new BlockPos(2, 1, 2);
+        BlockPos above = floor.above();
+        Map<Float, Direction> looks = Map.of(180f, Direction.NORTH, -90f, Direction.EAST, 0f, Direction.SOUTH, 90f, Direction.WEST);
+        for (Block block : List.of(named("white_ceramic_steep_slope"), named("white_ceramic_shallow_slope"))) {
+            boolean steep = block == named("white_ceramic_steep_slope");
+            looks.forEach((yaw, facing) -> {
+                helper.setBlock(floor, Blocks.STONE);
+                BlockState placed = click(helper, block, floor, Direction.UP, new Vec3(0.5, 1, 0.5), yaw);
+                helper.assertTrue(placed.equals(slope(block, facing, DoubleBlockHalf.LOWER)), "on a floor looking " + facing + ", got " + placed);
+                Direction onward = steep ? Direction.UP : facing;
+                placed = click(helper, block, above, onward, new Vec3(0.5, 0.5, 0.5), NORTHWARD);
+                helper.assertTrue(placed.equals(slope(block, facing, DoubleBlockHalf.UPPER)), "the upper half must carry on towards " + onward + ", got " + placed);
+                Direction side = facing.getClockWise();
+                placed = click(helper, block, above, side, new Vec3(0.5, 0.9, 0.5), NORTHWARD);
+                helper.assertTrue(placed.equals(slope(block, facing, DoubleBlockHalf.LOWER)), "beside a lower half comes a lower half, got " + placed);
+                helper.setBlock(above.relative(side), Blocks.AIR);
+                helper.setBlock(above, Blocks.AIR);
+                placed = click(helper, block, above.relative(onward), onward.getOpposite(), new Vec3(0.5, 0.5, 0.5), NORTHWARD);
+                helper.assertTrue(placed.equals(slope(block, facing, DoubleBlockHalf.LOWER)), "before an upper half comes the lower half, got " + placed);
+                helper.setBlock(above.relative(onward), Blocks.AIR);
+                helper.setBlock(above, Blocks.AIR);
+                Direction near = facing.getOpposite();   // the side of the floor block the player sees
+                for (boolean high : new boolean[] {false, true}) {
+                    placed = click(helper, block, floor, near, new Vec3(0.5 + 0.5 * near.getStepX(), high ? 0.8 : 0.2, 0.5 + 0.5 * near.getStepZ()), yaw);
+                    helper.assertTrue(placed.equals(slope(block, facing, high ? DoubleBlockHalf.UPPER : DoubleBlockHalf.LOWER)), "against a wall, high " + high + ", got " + placed);
+                    helper.setBlock(floor.relative(near), Blocks.AIR);
+                }
+            });
+        }
+        Block window = named("gallery_window_steep_slope");
+        BlockState low = click(helper, window, floor, Direction.UP, new Vec3(0.5, 1, 0.5), NORTHWARD);
+        BlockState high = click(helper, window, above, Direction.UP, new Vec3(0.5, 0.5, 0.5), NORTHWARD);
+        helper.assertTrue(low.getValue(GalleryWindow.LIGHTS) == GalleryWindow.Lights.BLUE && high.getValue(GalleryWindow.LIGHTS) == GalleryWindow.Lights.WHITE, "blue below and white above, got " + low + " and " + high);
+        helper.succeed();
+    }
+
+    /**
+     * A slope stops bodies along its slant and hides of its neighbours only what it covers: its cover stays within the
+     * slant, and the two halves meet without a gap.
+     */
+    @GameTest(template = "empty")
+    public static void slopesFillAndHideWhatTheyShow(GameTestHelper helper) {
+        BlockPos pos = helper.absolutePos(POS);
+        BlockGetter level = helper.getLevel();
+        for (Block block : List.of(named("white_ceramic_steep_slope"), named("white_ceramic_shallow_slope"))) {
+            boolean steep = block == named("white_ceramic_steep_slope");
+            for (BlockState state : block.getStateDefinition().getPossibleStates()) {
+                Direction back = state.getValue(SlopeBlock.FACING);
+                boolean upper = state.getValue(SlopeBlock.HALF) == DoubleBlockHalf.UPPER;
+                VoxelShape body = state.getCollisionShape(level, pos);
+                VoxelShape cover = state.getOcclusionShape(level, pos);
+                for (int i = 0; i < 16; i++) {
+                    for (int j = 0; j < 16; j++) {
+                        double depth = (i + 0.5) / 16, height = (j + 0.5) / 16;
+                        Vec3 at = new Vec3(0.5 + (0.5 - depth) * back.getStepX(), height, 0.5 + (0.5 - depth) * back.getStepZ());
+                        double inside = steep ? (upper ? 0.5 : 1) - height / 2 - depth : (upper ? 1 : 0.5) - depth / 2 - height;   // distance to the slant along its short way
+                        boolean solid = holds(body, at);
+                        helper.assertTrue(Math.abs(inside) < 0.07 || solid == inside > 0, state + ": body at depth " + depth + ", height " + height + " is " + solid);
+                        boolean hides = holds(cover, at);
+                        helper.assertTrue(hides ? inside > -0.01 : inside < 0.07, state + ": cover at depth " + depth + ", height " + height + " is " + hides);
+                    }
+                }
+                helper.assertTrue(Block.isFaceFull(cover, back) == (steep || upper) && Block.isFaceFull(cover, Direction.DOWN) == !(steep && upper), state + " must close its full sides to light");
+                BlockState other = state.setValue(SlopeBlock.HALF, state.getValue(SlopeBlock.HALF).getOtherHalf());
+                Direction onward = steep ? Direction.UP : back;
+                if (!upper) {
+                    helper.assertTrue(!Shapes.joinIsNotEmpty(cover.getFaceShape(onward), other.getOcclusionShape(level, pos).getFaceShape(onward.getOpposite()), BooleanOp.NOT_SAME), state + " and its upper half must meet exactly");
+                }
+                helper.assertTrue(state.getFluidState().isSource() == state.getValue(SlopeBlock.WATERLOGGED), state + " and its water");
+            }
+        }
+        helper.succeed();
+    }
+
+    private static boolean holds(VoxelShape shape, Vec3 at) {
+        return shape.toAabbs().stream().anyMatch(box -> box.contains(at));
+    }
+
     /** Four quarter turns, or the same mirror twice, bring every picture back; two quarter turns make a half turn. */
     @GameTest(template = "empty")
     public static void picturesTurnWithTheirShip(GameTestHelper helper) {
-        for (Block block : List.of(BuildingBlocks.PETAL_GLASS_VEIN.get(), BuildingBlocks.CRYSTAL_WINDOW.get())) {
+        for (Block block : List.of(BuildingBlocks.PETAL_GLASS_VEIN.get(), BuildingBlocks.CRYSTAL_WINDOW.get(), named("white_ceramic_steep_slope"), named("gallery_window_steep_slope"))) {
             for (BlockState state : block.getStateDefinition().getPossibleStates()) {
                 BlockPos pos = helper.absolutePos(POS);
                 BlockState half = state.rotate(helper.getLevel(), pos, Rotation.CLOCKWISE_90).rotate(helper.getLevel(), pos, Rotation.CLOCKWISE_90);
