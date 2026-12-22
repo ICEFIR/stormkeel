@@ -124,7 +124,7 @@ class BuildingBlocks(unittest.TestCase):
         for key, s in SURFACES.items():
             self.assertTrue(s.cube or s.other, key)
             for name in filter(None, s):
-                space, _, path = name.partition(":")
+                space, _, path = name.partition("[")[0].partition(":")
                 self.assertIn(space, ("minecraft", "create", "neutron"), key)
                 self.assertTrue(space != "neutron" or path in ours, f"{key}: {name} is not registered")
 
@@ -143,6 +143,42 @@ class AssetGenerator(unittest.TestCase):
             names = json.loads(lang.read_text(encoding="utf-8"))
             self.assertEqual("A sound", names["subtitles.neutron.test"])
             self.assertIn("itemGroup.neutron", names)
+
+    def test_shared_files_keep_everything_that_is_not_ours(self) -> None:
+        try:
+            import PIL  # noqa: F401
+        except ImportError:
+            self.skipTest("Pillow is not installed")
+        optional = {"id": "other:optional", "required": False}
+        ours_as_object = {"id": "neutron:riveted_iron", "required": False}
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            base = root / gen.RESOURCES
+            pickaxe, slabs = (base / f"data/minecraft/tags/block/{n}.json" for n in ("mineable/pickaxe", "slabs"))
+            pickaxe.parent.mkdir(parents=True)
+            pickaxe.write_text(json.dumps({"replace": True, "remove": ["other:gone"], "values": [optional, "#other:tag", "other:block", "other:block", ours_as_object]}), encoding="utf-8")
+            slabs.write_text('{"values": ["other:slab"], "note": "Mühle"}', encoding="utf-8")
+            lang = base / gen.LANG
+            lang.parent.mkdir(parents=True)
+            lang.write_text('{"block.other.mill": "Mühle"}', encoding="utf-8")
+            gen.write_building_blocks(root)
+            self.assertEqual([], gen.check_building_blocks(root))
+            tag = json.loads(pickaxe.read_text(encoding="utf-8"))
+            self.assertEqual((True, ["other:gone"]), (tag["replace"], tag["remove"]))
+            self.assertEqual([optional, "#other:tag", "other:block", "other:block", ours_as_object], tag["values"][:5])
+            self.assertNotIn("neutron:riveted_iron", tag["values"])   # already there, as an object
+            self.assertNotIn("replace", json.loads(slabs.read_text(encoding="utf-8")))
+            self.assertIn("Mühle", slabs.read_text(encoding="utf-8"))
+            self.assertIn("Mühle", lang.read_text(encoding="utf-8"))
+            text = pickaxe.read_text(encoding="utf-8").replace("\n", "\n ")   # someone's own layout
+            pickaxe.write_text(text, encoding="utf-8")
+            gen.write_building_blocks(root)
+            self.assertEqual(text, pickaxe.read_text(encoding="utf-8"))
+            with mock.patch.object(bb, "BLOCKS", bb.BLOCKS[1:]):
+                gen.write_building_blocks(root)
+            tag = json.loads(pickaxe.read_text(encoding="utf-8"))
+            self.assertEqual([optional, "#other:tag", "other:block", "other:block", ours_as_object], tag["values"][:5])
+            self.assertFalse([v for v in tag["values"] if isinstance(v, str) and "riveted_iron" in v])
 
     def test_generating_removes_its_own_leftovers_only(self) -> None:
         try:

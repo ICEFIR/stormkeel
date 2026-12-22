@@ -307,6 +307,18 @@ def owned_by_building_blocks() -> dict[str, Any]:
     return {"files": sorted([*building_blocks.files(), *tiles]), "tags": building_blocks.tags(), "names": sorted(building_blocks.names())}
 
 
+def _member(value: Any) -> str:
+    """Id of a tag member, which may stand alone or in an object such as `{"id": ..., "required": false}`."""
+    return value["id"] if isinstance(value, dict) else value
+
+
+def merged_tag(tag: dict[str, Any], ours: list[str], dropped: set[str]) -> dict[str, Any]:
+    """The tag with our plain members brought up to date; everything else in it stays as it was found."""
+    values = [v for v in tag.get("values", []) if not (isinstance(v, str) and v in dropped)]
+    there = {_member(v) for v in values}
+    return tag | {"values": values + [m for m in ours if m not in there]}
+
+
 def write_building_blocks(root: Path) -> None:
     """Write the current files and entries, and remove those an earlier run made that are no longer in the list."""
     base, now = root / RESOURCES, owned_by_building_blocks()
@@ -321,7 +333,7 @@ def write_building_blocks(root: Path) -> None:
     def write(rel: str, data: Any) -> None:
         path = base / rel
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+        path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
     for rel, data in building_blocks.files().items():
         write(rel, data)
@@ -331,16 +343,17 @@ def write_building_blocks(root: Path) -> None:
         tile_image(tile).save(path)
     for rel in sorted({*before["tags"], *now["tags"]}):
         path, ours = base / rel, now["tags"].get(rel, [])
-        dropped = set(before["tags"].get(rel, [])) - set(ours)
-        values = [v for v in json.loads(path.read_text(encoding="utf-8"))["values"] if v not in dropped] if path.is_file() else []
-        values += [m for m in ours if m not in values]
-        if values:
-            write(rel, {"replace": False, "values": values})
-        else:
+        found = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
+        tag = merged_tag(found or {"replace": False}, ours, set(before["tags"].get(rel, [])) - set(ours))
+        if tag == {"replace": False, "values": []}:   # says nothing, so nobody needs the file
             path.unlink(missing_ok=True)
+        elif tag != found:
+            write(rel, tag)
     lang = json.loads((base / LANG).read_text(encoding="utf-8")) if (base / LANG).is_file() else {}
     dropped = set(before["names"]) - set(now["names"])
-    write(LANG, {k: v for k, v in lang.items() if k not in dropped} | building_blocks.names())
+    named = {k: v for k, v in lang.items() if k not in dropped} | building_blocks.names()
+    if named != lang:
+        write(LANG, named)
     record.parent.mkdir(parents=True, exist_ok=True)
     record.write_text(json.dumps(now, indent=1) + "\n", encoding="utf-8")
 
@@ -354,7 +367,8 @@ def check_building_blocks(root: Path) -> list[str]:
     errors = [f"{rel} is missing; {fix}" for rel in now["files"] if not (base / rel).is_file()]
     errors += [f"{rel} differs from the list; {fix}" for rel, data in building_blocks.files().items() if (base / rel).is_file() and json.loads((base / rel).read_text(encoding="utf-8")) != data]
     for rel, members in now["tags"].items():
-        lost = set(members) - set(json.loads((base / rel).read_text(encoding="utf-8"))["values"]) if (base / rel).is_file() else set(members)
+        there = json.loads((base / rel).read_text(encoding="utf-8")).get("values", []) if (base / rel).is_file() else []
+        lost = set(members) - {_member(v) for v in there}
         errors += [f"{rel} lacks {m}; {fix}" for m in sorted(lost)]
     lang = json.loads((base / LANG).read_text(encoding="utf-8"))
     return errors + [f"{LANG} lacks {k}; {fix}" for k, v in building_blocks.names().items() if lang.get(k) != v]
@@ -842,7 +856,7 @@ def generate_all(root: Path) -> None:
     # English language file. Names of sounds and anything else already in it stay.
     lpath = mod_assets / "lang" / "en_us.json"
     lang = json.loads(lpath.read_text(encoding="utf-8")) if lpath.is_file() else {}
-    lang |= {
+    named = lang | {
         "itemGroup.neutron": "Stormkeel",
         "block.neutron.shield_projector": "Energy Shield Projector",
         "block.neutron.kinetic_flux_generator": "Kinetic Flux Generator",
@@ -855,8 +869,9 @@ def generate_all(root: Path) -> None:
         "item.neutron.emp_launcher": "EMP Pulse Launcher",
         "item.neutron.neutron_blueprint": "Neutron Airship Blueprint",
     }
-    lpath.parent.mkdir(parents=True, exist_ok=True)
-    lpath.write_text(json.dumps(lang, indent=2) + "\n", encoding="utf-8")
+    if named != lang:
+        lpath.parent.mkdir(parents=True, exist_ok=True)
+        lpath.write_text(json.dumps(named, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     write_building_blocks(root)
 
     write_preview_atlas(textures, root / "docs" / "assets" / "concept" / "texture-atlas-preview.png")
