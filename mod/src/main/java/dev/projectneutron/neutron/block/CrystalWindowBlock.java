@@ -1,10 +1,11 @@
 package dev.projectneutron.neutron.block;
 
 import com.mojang.serialization.MapCodec;
+import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.item.context.BlockPlaceContext;
-import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelAccessor;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.HorizontalDirectionalBlock;
@@ -45,27 +46,26 @@ public class CrystalWindowBlock extends HorizontalDirectionalBlock {
     @Override
     public BlockState getStateForPlacement(BlockPlaceContext context) {
         BlockPos pos = context.getClickedPos();
-        BlockState clicked = context.getLevel().getBlockState(pos.relative(context.getClickedFace().getOpposite()));
+        BlockState clicked = SubLevelAdapter.getNeighborState(context.getLevel(), pos, pos.relative(context.getClickedFace().getOpposite()));
         Direction facing = clicked.is(this) && clicked.getValue(FACING).getAxis() != context.getClickedFace().getAxis() ? clicked.getValue(FACING) : context.getHorizontalDirection().getOpposite();
         BlockState state = defaultBlockState().setValue(FACING, facing);
         for (Direction side : Direction.values()) {
-            state = joined(state, side, context.getLevel(), pos);
+            state = joined(state, side, SubLevelAdapter.getNeighborState(context.getLevel(), pos, pos.relative(side)));
         }
         return state;
     }
 
     @Override
     protected BlockState updateShape(BlockState state, Direction direction, BlockState neighbor, LevelAccessor level, BlockPos pos, BlockPos neighborPos) {
-        return joined(state, direction, level, pos);
+        return joined(state, direction, level instanceof Level ship ? SubLevelAdapter.getNeighborState(ship, pos, neighborPos) : neighbor);
     }
 
-    private BlockState joined(BlockState state, Direction side, BlockGetter level, BlockPos pos) {
+    private BlockState joined(BlockState state, Direction side, BlockState neighbor) {
         Direction facing = state.getValue(FACING);
         if (side.getAxis() == facing.getAxis()) {
             return state;
         }
         BooleanProperty opening = side == Direction.UP ? UP : side == Direction.DOWN ? DOWN : side == facing.getClockWise() ? LEFT : RIGHT;
-        BlockState neighbor = level.getBlockState(pos.relative(side));
         return state.setValue(opening, neighbor.is(this) && neighbor.getValue(FACING) == facing);
     }
 

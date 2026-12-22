@@ -277,6 +277,49 @@ public final class BuildingBlockGameTests {
         helper.succeed();
     }
 
+    /** What each turn and mirror makes of a picture that is not symmetric. */
+    @GameTest(template = "empty")
+    public static void everyTurnAndMirrorMovesAPictureAsWritten(GameTestHelper helper) {
+        BlockState window = BuildingBlocks.CRYSTAL_WINDOW.get().defaultBlockState();
+        BlockState vein = BuildingBlocks.PETAL_GLASS_VEIN.get().defaultBlockState();
+        Map<BlockState, List<BlockState>> wanted = Map.of(   // quarter turn clockwise, half turn, quarter turn back, mirrored north to south, mirrored east to west
+            openLeft(window, Direction.SOUTH), List.of(openLeft(window, Direction.WEST), openLeft(window, Direction.NORTH), openLeft(window, Direction.EAST), openRight(window, Direction.NORTH), openRight(window, Direction.SOUTH)),
+            openLeft(window, Direction.EAST), List.of(openLeft(window, Direction.SOUTH), openLeft(window, Direction.WEST), openLeft(window, Direction.NORTH), openRight(window, Direction.EAST), openRight(window, Direction.WEST)),
+            piece(vein, Direction.Axis.Z, PetalGlassVeinBlock.Vein.LEFT_1), List.of(
+                piece(vein, Direction.Axis.X, PetalGlassVeinBlock.Vein.LEFT_1), piece(vein, Direction.Axis.Z, PetalGlassVeinBlock.Vein.RIGHT_1), piece(vein, Direction.Axis.X, PetalGlassVeinBlock.Vein.RIGHT_1),
+                piece(vein, Direction.Axis.Z, PetalGlassVeinBlock.Vein.LEFT_1), piece(vein, Direction.Axis.Z, PetalGlassVeinBlock.Vein.RIGHT_1)),
+            piece(vein, Direction.Axis.X, PetalGlassVeinBlock.Vein.LEFT_1), List.of(
+                piece(vein, Direction.Axis.Z, PetalGlassVeinBlock.Vein.RIGHT_1), piece(vein, Direction.Axis.X, PetalGlassVeinBlock.Vein.RIGHT_1), piece(vein, Direction.Axis.Z, PetalGlassVeinBlock.Vein.LEFT_1),
+                piece(vein, Direction.Axis.X, PetalGlassVeinBlock.Vein.RIGHT_1), piece(vein, Direction.Axis.X, PetalGlassVeinBlock.Vein.LEFT_1)),
+            upright(UprightSlabBlock.Side.NORTH), List.of(upright(UprightSlabBlock.Side.EAST), upright(UprightSlabBlock.Side.SOUTH), upright(UprightSlabBlock.Side.WEST), upright(UprightSlabBlock.Side.SOUTH), upright(UprightSlabBlock.Side.NORTH)),
+            upright(UprightSlabBlock.Side.EAST), List.of(upright(UprightSlabBlock.Side.SOUTH), upright(UprightSlabBlock.Side.WEST), upright(UprightSlabBlock.Side.NORTH), upright(UprightSlabBlock.Side.EAST), upright(UprightSlabBlock.Side.WEST))
+        );
+        BlockPos pos = helper.absolutePos(POS);
+        wanted.forEach((state, list) -> {
+            List<BlockState> got = List.of(
+                state.rotate(helper.getLevel(), pos, Rotation.CLOCKWISE_90), state.rotate(helper.getLevel(), pos, Rotation.CLOCKWISE_180), state.rotate(helper.getLevel(), pos, Rotation.COUNTERCLOCKWISE_90),
+                state.mirror(Mirror.LEFT_RIGHT), state.mirror(Mirror.FRONT_BACK));
+            helper.assertTrue(got.equals(list), state + " became " + got + ", wanted " + list);
+        });
+        helper.succeed();
+    }
+
+    private static BlockState openLeft(BlockState window, Direction facing) {
+        return window.setValue(CrystalWindowBlock.FACING, facing).setValue(CrystalWindowBlock.LEFT, true);
+    }
+
+    private static BlockState openRight(BlockState window, Direction facing) {
+        return window.setValue(CrystalWindowBlock.FACING, facing).setValue(CrystalWindowBlock.RIGHT, true);
+    }
+
+    private static BlockState piece(BlockState vein, Direction.Axis axis, PetalGlassVeinBlock.Vein piece) {
+        return vein.setValue(PetalGlassVeinBlock.AXIS, axis).setValue(PetalGlassVeinBlock.VEIN, piece);
+    }
+
+    private static BlockState upright(UprightSlabBlock.Side side) {
+        return BuiltInRegistries.BLOCK.get(ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, "white_ceramic_upright_slab")).defaultBlockState().setValue(UprightSlabBlock.SIDE, side);
+    }
+
     /** Four quarter turns, or the same mirror twice, bring every picture back; two quarter turns make a half turn. */
     @GameTest(template = "empty")
     public static void picturesTurnWithTheirShip(GameTestHelper helper) {

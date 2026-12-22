@@ -1,5 +1,6 @@
 package dev.projectneutron.neutron.block;
 
+import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.sounds.SoundEvents;
@@ -8,7 +9,6 @@ import net.minecraft.util.StringRepresentable;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.context.BlockPlaceContext;
-import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Mirror;
@@ -105,21 +105,26 @@ public class PetalGlassVeinBlock extends BuildingBlocks.PetalGlassBlock {
     }
 
     /** The piece that best carries on what is around; with nothing around, a point in the middle of the block and a stroke at its sides. */
-    private Vein choose(BlockGetter level, BlockPos pos, Direction.Axis axis, double across, double up) {
-        Vein best = across < 1 / 3.0 ? Vein.LEFT_1 : across > 2 / 3.0 ? Vein.RIGHT_1 : up < 0.5 ? Vein.POINT_DOWN : Vein.POINT_UP;
-        int most = 0;
-        for (Vein vein : Vein.values()) {
-            int score = 0;
-            for (int dx = -1; dx <= 1; dx++) {
-                for (int dy = -1; dy <= 1; dy++) {
-                    BlockState near = level.getBlockState(axis == Direction.Axis.Z ? pos.offset(dx, dy, 0) : pos.offset(0, dy, dx));
-                    if (near.is(this) && near.getValue(AXIS) == axis && (dx != 0 || dy != 0)) {
-                        score += vein.meets(near.getValue(VEIN), dx, dy);
+    private Vein choose(Level level, BlockPos pos, Direction.Axis axis, double across, double up) {
+        int[] scores = new int[Vein.values().length];
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dy = -1; dy <= 1; dy++) {
+                if (dx == 0 && dy == 0) {
+                    continue;
+                }
+                BlockState near = SubLevelAdapter.getNeighborState(level, pos, axis == Direction.Axis.Z ? pos.offset(dx, dy, 0) : pos.offset(0, dy, dx));
+                if (near.is(this) && near.getValue(AXIS) == axis) {
+                    for (Vein vein : Vein.values()) {
+                        scores[vein.ordinal()] += vein.meets(near.getValue(VEIN), dx, dy);
                     }
                 }
             }
-            if (score > most) {
-                most = score;
+        }
+        Vein best = across < 1 / 3.0 ? Vein.LEFT_1 : across > 2 / 3.0 ? Vein.RIGHT_1 : up < 0.5 ? Vein.POINT_DOWN : Vein.POINT_UP;
+        int most = 0;
+        for (Vein vein : Vein.values()) {
+            if (scores[vein.ordinal()] > most) {
+                most = scores[vein.ordinal()];
                 best = vein;
             }
         }
