@@ -1432,6 +1432,19 @@ impl PairState {
         self.held.clear();
     }
 
+    /// Takes note that a cell of the ground changed `away` from the ship. A new block may be missing from
+    /// lists that reach that far. Contacts keep their forces, so that a ship at rest stays at rest.
+    pub fn ground_changed(&mut self, away: f64, new: bool) {
+        // Brick lists are made with a margin of a ball and what it looks ahead.
+        const NEAR: f64 = 3.0;
+        if new && away <= self.slack + NEAR {
+            self.slack = f64::NEG_INFINITY;
+        }
+        if away <= NEAR + self.travel.min(1.0) {
+            self.travel = f64::INFINITY;
+        }
+    }
+
     pub fn find_bricks(&mut self, a: &Body, b: Option<&Body>, terrain: &Terrain, travel: f64) {
         let (map, target) = relative(a, b, terrain);
         let mut bricks = std::mem::take(&mut self.bricks);

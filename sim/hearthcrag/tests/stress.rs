@@ -14,7 +14,7 @@ use hearthcrag::scenery::{
     self, canyon, empty_sky, flat_ground, palette, solid_box, terrain, test_hull,
 };
 use hearthcrag::snapshot::Snapshot;
-use hearthcrag::world::{MAX_SPEED, TICK, Terrain, World};
+use hearthcrag::world::{Ground, MAX_SPEED, TICK, Terrain, World};
 use neutron_sim::handles::SlotHandle;
 
 /// Splitmix: enough randomness for shapes and dice.
@@ -354,7 +354,7 @@ fn run(seed: u64, ticks: u64, totals: &Totals) {
         }
         if !closed && !ids.is_empty() && dice.one_in(4) {
             let id = dice.pick(&ids);
-            let action = dice.below(16);
+            let action = dice.below(17);
             if trace {
                 println!("tick {tick}: {action} on {id}");
             }
@@ -464,6 +464,29 @@ fn run(seed: u64, ticks: u64, totals: &Totals) {
                         faults[i] += (ship.pos.x.is_nan() || ship.pos.x.abs() > 1e8) as u32;
                     }
                     10 => drop(world.remove(h)),
+                    // Ground comes and goes under and around the ship.
+                    16 => {
+                        let near = ship
+                            .body()
+                            .pos
+                            .clamp(DVec3::splat(-50.0), DVec3::splat(50.0));
+                        let mut cells: Vec<_> = (0..dice.below(60))
+                            .map(|_| {
+                                let at = (near + dice.vector(9.0)).floor().to_array();
+                                let ground = [Ground::Empty, Ground::Soft, Ground::Hard];
+                                (at.map(|v| v as i32), dice.pick(&ground))
+                            })
+                            .collect();
+                        cells.sort_unstable_by_key(|c| c.0);
+                        cells.dedup_by_key(|c| c.0);
+                        if i == 1 {
+                            cells.reverse();
+                        }
+                        let done = world.edit_terrain(&cells).is_ok();
+                        for (at, ground) in cells.iter().filter(|_| done) {
+                            assert_eq!(world.terrain().get(*at), *ground);
+                        }
+                    }
                     _ => {
                         let c = &mut world.characters[0];
                         c.jump = true;

@@ -37,6 +37,16 @@ pub const MIN_PART: u64 = 64;
 /// A ship crushed down to fewer blocks than this is gone.
 const REMNANT: u64 = 8;
 
+/// What is in a cell of the terrain.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ground {
+    Empty,
+    /// Breaks under enough force.
+    Soft,
+    /// Never breaks.
+    Hard,
+}
+
 /// Fixed blocks.
 #[derive(Clone)]
 pub struct Terrain {
@@ -95,6 +105,44 @@ impl Terrain {
 
     pub fn shape(&self) -> &Shape {
         &self.shape
+    }
+
+    /// The cell of the shape at a world cell, if it can hold a block.
+    fn cell(&self, at: [i32; 3]) -> Option<[i32; 3]> {
+        let origin = self.origin.to_array().map(|v| v.floor() as i64);
+        let c = [0, 1, 2].map(|a| at[a] as i64 - origin[a]);
+        // As with ships, contact looks at the neighbours of every block.
+        let rim = BRICK as i64;
+        let inside = |a: usize| c[a] >= rim && c[a] < self.shape.solid.dims[a] as i64 - rim;
+        (0..3).all(inside).then(|| c.map(|v| v as i32))
+    }
+
+    /// What a world cell holds. Outside the grid there is nothing.
+    pub fn get(&self, at: [i32; 3]) -> Ground {
+        match self.cell(at) {
+            Some(c) if !self.shape.solid.get(c) => Ground::Empty,
+            Some(c) if self.hard.as_ref().is_some_and(|h| h.get(c)) => Ground::Hard,
+            Some(_) => Ground::Soft,
+            None => Ground::Empty,
+        }
+    }
+
+    /// Changes a cell of the shape.
+    fn set(&mut self, c: [i32; 3], to: Ground) {
+        match (self.shape.solid.get(c), to != Ground::Empty) {
+            (true, false) => drop(self.shape.remove(c)),
+            (false, true) => drop(self.shape.add(c)),
+            _ => {}
+        }
+        if to == Ground::Hard && self.hard.is_none() {
+            self.hard = Some(BitGrid::new(self.shape.solid.dims));
+        }
+        if let Some(hard) = &mut self.hard {
+            hard.set(c, to == Ground::Hard);
+        }
+        let mut hash = Digest(self.hash);
+        (c, to as u8).digest(&mut hash);
+        self.hash = hash.0;
     }
 
     pub fn frame(&self) -> Rigid {
@@ -412,7 +460,39 @@ impl World {
         &self.terrain
     }
 
-    /// Replaces the ground, for instance after the host changed it.
+    /// Sets cells of the ground, by their place in the world, to what the host has there now. The last
+    /// entry for a cell counts. Either all of it happens or nothing: then every cell outside the box the
+    /// terrain was made for is named. Ships that are not near notice nothing.
+    pub fn edit_terrain(&mut self, cells: &[([i32; 3], Ground)]) -> Result<(), BadCells> {
+        let outside = cells
+            .iter()
+            .filter(|(at, _)| self.terrain.cell(*at).is_none());
+        let outside: BadCells = outside.map(|(at, _)| (*at, Refused::Outside)).collect();
+        if !outside.is_empty() {
+            return Err(outside);
+        }
+        let mut last: Vec<(usize, ([i32; 3], Ground))> =
+            cells.iter().copied().enumerate().collect();
+        last.sort_unstable_by_key(|(i, (at, _))| (*at, std::cmp::Reverse(*i)));
+        last.dedup_by_key(|(_, (at, _))| *at);
+        last.retain(|(_, (at, to))| self.terrain.get(*at) != *to);
+        for &(_, (at, to)) in &last {
+            let new = self.terrain.get(at) == Ground::Empty;
+            let c = self.terrain.cell(at).expect("checked above");
+            self.terrain.set(c, to);
+            let low = DVec3::from_array(at.map(f64::from));
+            for (ids, state) in self.memory.iter_mut().filter(|(ids, _)| ids.1 == GROUND) {
+                let place = self.live.binary_search_by_key(&ids.0, |l| l.0);
+                let slot = self.live[place.expect("only ships in the world are remembered")].1;
+                let [lo, hi] = self.slots[slot].body.as_ref().unwrap().aabb();
+                let away = (low - hi).max(lo - low - 1.0).max(DVec3::ZERO).length();
+                state.ground_changed(away, new);
+            }
+        }
+        Ok(())
+    }
+
+    /// Replaces the ground as a whole, for instance by one with another box.
     pub fn set_terrain(&mut self, terrain: Terrain) {
         self.terrain = terrain;
         self.forget_contacts(GROUND);
