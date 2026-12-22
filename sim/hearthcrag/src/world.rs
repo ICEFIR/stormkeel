@@ -34,6 +34,8 @@ const SCRAP: u64 = 512;
 const SCRAP_SPIN: f64 = 60.0;
 /// Severed parts smaller than this become debris.
 pub const MIN_PART: u64 = 64;
+/// Room for debris that is kept from tick to tick.
+const KEPT_DEBRIS: usize = 1 << 14;
 /// A ship crushed down to fewer blocks than this is gone.
 const REMNANT: u64 = 8;
 
@@ -264,7 +266,8 @@ pub struct Wreckage {
     /// Ships that broke, with the parts that came off.
     pub splits: Vec<(SlotHandle, Vec<SlotHandle>)>,
     /// Fragments too small to live on, also in host coordinates of their ship: every block of this tick,
-    /// however many. First those of ships that broke, by id, then those of ships that ended.
+    /// however many. First what fell off ships that broke, in rising order of id, each by z, then y, then x.
+    /// Then what was left of ships that ended, in falling order of id. A ship can be in both.
     pub debris: Vec<(SlotHandle, Block)>,
     /// Ships that ended, with their ids. None of their blocks is left.
     pub gone: Vec<(SlotHandle, u64)>,
@@ -957,6 +960,8 @@ impl World {
         self.wreckage.terrain.clear();
         self.wreckage.splits.clear();
         self.wreckage.debris.clear();
+        // An unusual tick should not cost memory for good.
+        self.wreckage.debris.shrink_to(KEPT_DEBRIS);
         self.wreckage.gone.clear();
         self.stats.groups = plan.count as u32;
         self.stats.pairs = plan.met.len() as u32;

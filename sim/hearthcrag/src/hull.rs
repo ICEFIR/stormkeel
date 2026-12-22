@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use crate::digest::{Digest, digested};
+use crate::digest::digested;
 use crate::grid::{BRICK, BitGrid, Shape, face_neighbours};
 use crate::label::{Labels, MOST_LOST, Run, label, still_joined};
 use crate::mass::MassSums;
@@ -96,19 +96,27 @@ pub const MAX_CELLS: i64 = 1 << 27;
 /// coordinates. The fingerprint of a ship is the sum of the marks of its blocks, modulo 2^64, so a host can
 /// keep the same sum: add a block's mark when it comes, subtract it when it goes.
 ///
-/// With all numbers 64 bits wide and wrapping, `x`, `y` and `z` as 32-bit two's complement, and
-/// `mix(h, v) = rotate_left((h ^ v) * 0x9e3779b97f4a7c15, 29)`:
-/// `h = mix(mix(key, x | y << 32), z)`, and the mark is `h ^ (h >> 31)`.
+/// All numbers are 64 bits wide and wrap; `x`, `y` and `z` are taken as 32-bit two's complement. Starting
+/// from `h = 0`, for each `v` of `key`, `x | y << 32` and `z` in this order:
 ///
-/// A key of 0 is a poor choice: its mark at cell 0, 0, 0 is 0, so nobody would miss that block.
+/// ```text
+/// h = h + 0x9e3779b97f4a7c15 + v
+/// h = (h ^ (h >> 30)) * 0xbf58476d1ce4e5b9
+/// h = (h ^ (h >> 27)) * 0x94d049bb133111eb
+/// h = h ^ (h >> 31)
+/// ```
 ///
-/// Stored ships depend on it. If it changes, [`crate::record::VERSION`] has to change too.
+/// Two ships may have the same sum by chance, about once in 2^64. It is a check against mistakes, not
+/// against someone who looks for such a pair. Stored ships depend on it. If it changes,
+/// [`crate::record::VERSION`] has to change too.
 pub fn block_mark(key: u64, at: [i32; 3]) -> u64 {
     let [x, y, z] = at.map(|v| v as u32 as u64);
-    let mut mark = Digest(key);
-    mark.mix(x | y << 32);
-    mark.mix(z);
-    mark.0 ^ mark.0 >> 31
+    [key, x | y << 32, z].into_iter().fold(0u64, |h, v| {
+        let h = h.wrapping_add(0x9e37_79b9_7f4a_7c15).wrapping_add(v);
+        let h = (h ^ h >> 30).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        let h = (h ^ h >> 27).wrapping_mul(0x94d0_49bb_1331_11eb);
+        h ^ h >> 31
+    })
 }
 
 /// What a batch of broken blocks did to a hull.
