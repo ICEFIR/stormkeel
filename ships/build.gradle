@@ -1,0 +1,111 @@
+plugins {
+    id 'java-library'
+    id 'net.neoforged.moddev'
+}
+
+def shared = new Properties()
+file('../mod/gradle.properties').withInputStream { shared.load(it) }
+
+version = shared.mod_version
+group = shared.mod_group_id
+
+base {
+    archivesName = mod_id
+}
+
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+
+repositories {
+    mavenCentral()
+    maven {
+        name = "Create Maven"
+        url = "https://maven.createmod.net"
+    }
+    maven {
+        name = "Registrate Maven"
+        url = "https://maven.ithundxr.dev/snapshots"
+        content {
+            includeGroup "com.tterrag.registrate"
+        }
+    }
+}
+
+neoForge {
+    version = shared.neo_version
+
+    runs {
+        client {
+            client()
+        }
+        server {
+            server()
+            programArgument '--nogui'
+        }
+        gameTestServer {
+            type = 'gameTestServer'
+            systemProperty 'neoforge.enabledGameTestNamespaces', mod_id
+        }
+    }
+
+    mods {
+        "${mod_id}" {
+            sourceSet(sourceSets.main)
+        }
+    }
+}
+
+dependencies {
+    // Never Sable, nor anything built on it. checkNoSable below catches it by name.
+    implementation("com.simibubi.create:create-${shared.minecraft_version}:${shared.create_version}:slim") { transitive = false }
+    implementation "net.createmod.ponder:ponder-neoforge:${shared.ponder_version}"
+    implementation "com.tterrag.registrate:Registrate:${shared.registrate_version}"
+    compileOnly "dev.engine-room.flywheel:flywheel-neoforge-api-${shared.minecraft_version}:${shared.flywheel_version}"
+    runtimeOnly "dev.engine-room.flywheel:flywheel-neoforge-${shared.minecraft_version}:${shared.flywheel_version}"
+}
+
+/**
+ * This module is written without sight of Sable, so Sable may not be on any class path, not even through another library.
+ * The check goes by the names of libraries and files. A library that was compiled against Sable, but neither says so in
+ * its name nor brings Sable along, is not found: whoever adds a dependency must look.
+ */
+abstract class CheckNoSable extends DefaultTask {
+    @Input
+    abstract ListProperty<String> getLibraries()
+
+    @OutputFile
+    abstract RegularFileProperty getReport()
+
+    @TaskAction
+    void check() {
+        def found = libraries.get().findAll { it =~ /(?i)sable|aeronautics|simulated/ }
+        if (found) {
+            throw new GradleException("Sable must stay out of this module, but a class path has ${found.join(', ')}")
+        }
+        report.get().asFile.text = libraries.get().join('\n')
+    }
+}
+
+def checkNoSable = tasks.register('checkNoSable', CheckNoSable) {
+    report = layout.buildDirectory.file('no-sable.txt')
+}
+configurations.matching { it.canBeResolved && it.name.toLowerCase().endsWith('classpath') }.configureEach { path ->
+    checkNoSable.configure {
+        libraries.addAll(path.incoming.artifacts.resolvedArtifacts.map { all ->
+            all.collect { "${path.name}: ${it.id.componentIdentifier} ${it.file.name}".toString() }
+        })
+    }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    dependsOn checkNoSable // Every build, test and game run compiles first.
+    options.encoding = 'UTF-8'
+}
+
+tasks.withType(ProcessResources).configureEach {
+    def values = shared.collectEntries { key, value -> [key.toString(), value.toString()] } +
+        [mod_id: mod_id, mod_name: mod_name, mod_description: mod_description]
+    inputs.properties values
+    filesMatching('META-INF/neoforge.mods.toml') {
+        expand values
+    }
+}

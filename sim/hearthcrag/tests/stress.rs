@@ -14,7 +14,7 @@ use hearthcrag::scenery::{
     self, canyon, empty_sky, flat_ground, palette, solid_box, terrain, test_hull,
 };
 use hearthcrag::snapshot::Snapshot;
-use hearthcrag::world::{Cells, Ground, MAX_SPEED, TICK, Terrain, World};
+use hearthcrag::world::{Cells, Ground, MAX_SPEED, TICK, Terrain, Waits, World};
 use neutron_sim::handles::SlotHandle;
 
 /// Splitmix: enough randomness for shapes and dice.
@@ -870,4 +870,102 @@ fn nothing_touches_ships_that_stop_at_the_border() {
     let stopped = stopped.into_inner();
     println!("{stopped} stopped");
     assert!(stopped > 80, "{stopped}");
+}
+
+/// A ship that is stuck in the ground, often by a hair, while the host changes things around it. Its twin has
+/// to look afresh in every tick, and nothing tells the two apart. Returns for how many ticks they were stuck.
+fn stuck(seed: u64) -> u32 {
+    let mut dice = Dice(seed ^ 0x57c4);
+    let env = Env {
+        air_density: 0.0,
+        crushing: dice.one_in(2),
+        ..Env::default()
+    };
+    let sent: Vec<_> = (-12..12)
+        .flat_map(|x| (-12..12).map(move |z| [x, 0, z]))
+        .map(|at| (at, Some(Cells::All(Ground::Empty))))
+        .collect();
+    let cells = |dice: &mut Dice| -> Vec<_> {
+        let n = 1 + dice.below(3);
+        let cell = |dice: &mut Dice| [0; 3].map(|_| 6 + dice.below(5) as i32);
+        (0..n).map(|_| (cell(dice), Ground::Hard)).collect()
+    };
+    let rocks = cells(&mut dice);
+    let size = [0; 3].map(|_| 1 + dice.below(4) as i32);
+    let hull = Hull::build(&solid_box(size), palette()).unwrap();
+    // On top of the first rock, sunk in by what is just allowed.
+    let mut corner = DVec3::from_array(rocks[0].0.map(f64::from));
+    corner.y += dice.pick(&[0.9, 0.9, 0.5]);
+    let rot = if dice.one_in(3) {
+        dice.turn()
+    } else {
+        DQuat::IDENTITY
+    };
+    let mut worlds = [0; 2].map(|_| {
+        let mut world = World::new(Terrain::unknown(0..2, 1e6).unwrap(), env, 1);
+        world.send_ground(&sent).unwrap();
+        let above: Vec<_> = sent
+            .iter()
+            .map(|(at, c)| ([at[0], 1, at[2]], c.clone()))
+            .collect();
+        world.send_ground(&above).unwrap();
+        world.edit_terrain(&rocks).unwrap();
+        world
+    });
+    let handles = worlds.each_mut().map(|w| {
+        let body = Body::new(hull.clone(), corner, rot);
+        w.insert(1, Box::new(body)).unwrap()
+    });
+    for tick in 0..12 {
+        let action = dice.below(8);
+        let state = dice.clone();
+        for (world, h) in worlds.iter_mut().zip(handles) {
+            dice = state.clone();
+            let mut ship = world.get_mut(h).unwrap();
+            match action {
+                0 | 1 => ship.vel = dice.vector(700.0),
+                2 => ship.pos.y += dice.pick(&[0.01, -0.01, 1e-15]),
+                3 => {
+                    world.edit_terrain(&cells(&mut dice)).unwrap();
+                }
+                4 => {
+                    let at = [0; 3].map(|_| dice.below(3) as i32);
+                    let material = dice.pick(&[0, 1]);
+                    let _ = world.edit(h, &[Block { at, material }]);
+                }
+                5 => {
+                    let load = Load {
+                        key: 1,
+                        at: DVec3::splat(0.5),
+                        on: [0; 3],
+                        kg: 5e3,
+                    };
+                    ship.set_load(load);
+                }
+                _ => {}
+            }
+        }
+        for ground in [Ground::Hard, Ground::Empty] {
+            worlds[1].edit_terrain(&[([3, 14, 3], ground)]).unwrap();
+        }
+        let same = |worlds: &[World; 2], when: &str| {
+            let [a, b] = worlds.each_ref().map(World::state_hash);
+            assert_eq!(a, b, "seed {seed} tick {tick} {when}, action {action}");
+        };
+        same(&worlds, "before");
+        worlds.iter_mut().for_each(|w| w.step().unwrap());
+        same(&worlds, "after");
+        let waits = |b: &Body| matches!(b.waits(), Some(Waits::Inside(_)));
+        if !worlds[0].get(handles[0]).is_some_and(waits) {
+            return tick;
+        }
+    }
+    12
+}
+
+#[test]
+fn a_stuck_ship_remembers_only_what_it_would_find() {
+    let ticks: u32 = (0..400).map(stuck).sum();
+    println!("{ticks} ticks");
+    assert!(ticks > 1000, "{ticks}");
 }

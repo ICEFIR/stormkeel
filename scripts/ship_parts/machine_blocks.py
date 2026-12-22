@@ -102,11 +102,13 @@ class Part:
 
     def states(self) -> list[str]:
         """Every block as written in a command, on the part's own grid. Refused when the game has no such block or state."""
-        g = Blocks()
-        for n, (kind, half) in enumerate([*self.cells.values(), *((kind, "") for _, kind in self.teeth)]):
-            shape = "own" if half in SLIM else "slab" if half in ("-z", "+z") else "half" if half else "cube"
-            g.put(n, 0, 0, kind, shape, OPEN.get(half, EAST), half in ("+z", LANTERN))  # glass lies along x, as every part does
-        return list(g.states().values())
+        return list(_placed({(n, 0, 0): what for n, what in enumerate([*self.cells.values(), *((kind, "") for _, kind in self.teeth)])}).states().values())
+
+    def blocks(self) -> Blocks:
+        """The part as blocks that a ship can place. Refused for one with teeth, which stand in no grid."""
+        if self.teeth:
+            raise ValueError("teeth cannot be placed as blocks")
+        return _placed(self.cells)
 
     def prisms(self) -> tuple[np.ndarray, np.ndarray]:
         """Every block as seen along y, its four corners (x, z), and its two ends in y: the cells first, then the teeth."""
@@ -143,6 +145,14 @@ class Part:
             m.loft(list(corners), (0, 2), KINDS[kind].tile)
         m.made = made
         return m
+
+
+def _placed(cells: dict[tuple[int, int, int], tuple[str, str]]) -> Blocks:
+    g = Blocks()
+    for cell, (kind, half) in cells.items():
+        shape = "own" if half in SLIM else "slab" if half in ("-z", "+z") else "half" if half else "cube"
+        g.put(*cell, kind, shape, OPEN.get(half, EAST), half in ("+z", LANTERN))  # glass lies along x, as every part does
+    return g
 
 
 class _Prisms:
@@ -206,7 +216,7 @@ def pitch_radius(teeth: int) -> float:
     return PITCH * teeth / (2 * math.pi)
 
 
-def gear(teeth: int, phase: float = 0.0, rim: int = 2, spokes: bool = True, width: int = 2) -> Part:
+def gear(teeth: int, phase: float = 0.0, rim: int = 2, spokes: bool = True, width: int = 2, arms: str = "gilt", hub: str = "casing") -> Part:
     """Gear about the y axis: tyre, cross of spokes and hub, all in whole blocks, `width` blocks thick.
 
     `phase` is the angle of the first tooth in degrees, from +x towards +z. The disc ends where the teeth begin. Each
@@ -223,12 +233,12 @@ def gear(teeth: int, phase: float = 0.0, rim: int = 2, spokes: bool = True, widt
             near = math.hypot(x + 0.5, z + 0.5)
             if far > root:
                 continue
-            tyre, hub, arm = near > root - rim - 0.6, near < 2.3, spokes and (x in (-1, 0) or z in (-1, 0))
+            tyre, middle, arm = near > root - rim - 0.6, near < 2.3, spokes and (x in (-1, 0) or z in (-1, 0))
             if far > tip - 2:  # the feet need this place
                 g.fill((x, x + 1), (0, 1), (z, z + 1), "gilt", "-y")
                 g.fill((x, x + 1), (width - 1, width), (z, z + 1), "gilt", "+y")
-            elif tyre or hub or arm or not spokes:
-                g.fill((x, x + 1), (0, width), (z, z + 1), "casing" if hub else "gilt")
+            elif tyre or middle or arm or not spokes:
+                g.fill((x, x + 1), (0, width), (z, z + 1), hub if middle else "gilt" if tyre else arms)
     for k in range(teeth):
         a = math.radians(phase + 360 * k / teeth)
         c, s = math.cos(a), math.sin(a)

@@ -1,6 +1,6 @@
 //! The world: ships, terrain, characters and the 20 Hz tick.
 
-use std::cell::LazyCell;
+use std::cmp::Reverse;
 use std::collections::VecDeque;
 use std::ops::Range;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -15,9 +15,9 @@ use crate::contact::{Sample, cell_at, near_bricks, touches};
 use crate::digest::{Digest, Digested};
 use crate::grid::{BRICK, Shape};
 pub use crate::ground::{Bits, Cells, Ground, Terrain, Waits};
-use crate::ground::{Changed, Piece};
+use crate::ground::{Changed, KEPT, Piece};
 pub use crate::group::GROUND;
-use crate::group::{BUDGET, Group, Ledger, NEAR, Pair, PairState, relative};
+use crate::group::{BUDGET, Group, Ledger, NEAR, Pair, PairState};
 use crate::hull::{BIG_PART, Block, Damage, Hull, MAX_PARTS, Refused, SECTION};
 use crate::solver::FIXED;
 
@@ -83,8 +83,8 @@ fn limit(speed: f64) -> f64 {
 
 /// A cell of the ground that reaches into a ship, if its copy of the ground has one. Lying on it or beside it
 /// is no overlap, and neither is a rounding or the little that a ship at rest sinks in.
-fn ground_inside(body: &Body) -> Option<[i32; 3]> {
-    let (map, target) = relative(body, None);
+fn ground_inside(body: &Body, ground: &Piece) -> Option<[i32; 3]> {
+    let (map, target) = (body.frame().relative_to(&ground.frame()), &ground.shape);
     // Every block counts, not only those at the surface: something may be shut in.
     let solid = &body.hull.shape.solid;
     let mut balls = Shape::with_surface(solid.clone(), solid.clone());
@@ -120,7 +120,7 @@ fn ground_inside(body: &Body) -> Option<[i32; 3]> {
         let into = found.iter().filter(|t| t.gap < -0.1);
         deep = into.map(|t| cell_at(target, t.cell)).min();
     }
-    deep.map(|cell| body.ground.to_world(cell))
+    deep.map(|cell| ground.to_world(cell))
 }
 
 /// Work done in the last tick, for profiling and tests.
@@ -238,6 +238,34 @@ pub struct World {
     reported: f64,
     /// Memory for moving characters.
     near: Near,
+    news: News,
+}
+
+/// Memory for changes of the ground, empty in between.
+#[derive(Default)]
+struct News {
+    /// Cells and sections in the order in which they are carried out.
+    cells: Vec<u128>,
+    sections: Vec<usize>,
+    changed: Changed,
+    moved: Vec<Moved>,
+    /// Boxes around neighbouring ones of `moved`.
+    around: Vec<[DVec3; 2]>,
+}
+
+impl News {
+    /// Keeps the memory for the next time, unless it is very much.
+    fn clear(&mut self) {
+        self.changed.clear();
+        fn clear<T>(list: &mut Vec<T>) {
+            list.clear();
+            list.shrink_to(KEPT);
+        }
+        clear(&mut self.cells);
+        clear(&mut self.sections);
+        clear(&mut self.moved);
+        clear(&mut self.around);
+    }
 }
 
 /// Memory for planning a tick, reused from tick to tick.
@@ -305,6 +333,7 @@ impl World {
             bad_states: 0,
             reported: 0.0,
             near: Near::default(),
+            news: News::default(),
             pool: (threads > 1).then(build).and_then(Result::ok),
         }
     }
@@ -430,7 +459,8 @@ impl World {
         }
         // Sorted by section, then by x, y and z in it, and of equal cells the last entry first, all in one
         // number. So neighbours lie together.
-        let mut order: Vec<u128> = Vec::with_capacity(cells.len());
+        let mut news = std::mem::take(&mut self.news);
+        let order = &mut news.cells;
         let mut outside: BadCells = Vec::new();
         for (i, (at, _)) in cells.iter().enumerate() {
             let section = at.map(|v| v.div_euclid(SECTION));
@@ -445,11 +475,12 @@ impl World {
             order.push(key << 32 | (u32::MAX - i as u32) as u128);
         }
         if !outside.is_empty() {
+            news.clear();
+            self.news = news;
             return Err(outside);
         }
         order.sort_unstable();
         order.dedup_by_key(|k| *k >> 32);
-        let (mut changed, mut moved) = (Changed::default(), Vec::new());
         for part in order.chunk_by(|a, b| a >> 44 == b >> 44) {
             let entry = |k: &u128| cells[(u32::MAX - *k as u32) as usize];
             let section = entry(&part[0]).0.map(|v| v.div_euclid(SECTION));
@@ -457,13 +488,14 @@ impl World {
                 let (at, to) = entry(k);
                 (at.map(|v| v.rem_euclid(SECTION)), to)
             });
-            self.terrain.set(section, cells, &mut changed, |c, new| {
-                let at = [0, 1, 2].map(|a| section[a] * SECTION + c[a]);
-                let (first, last) = (at, at);
-                moved.push(Moved { first, last, new });
-            });
+            self.terrain
+                .set(section, cells, &mut news.changed, |c, new| {
+                    let at = [0, 1, 2].map(|a| section[a] * SECTION + c[a]);
+                    let (first, last) = (at, at);
+                    news.moved.push(Moved { first, last, new });
+                });
         }
-        self.follow_ground(&mut changed, &moved);
+        self.follow_ground(news);
         Ok(())
     }
 
@@ -482,29 +514,42 @@ impl World {
         if !outside.is_empty() {
             return Err(outside);
         }
+        let mut news = std::mem::take(&mut self.news);
         // By place, and of equal ones the last first.
-        let mut order: Vec<usize> = (0..sections.len()).rev().collect();
-        order.sort_by_key(|&i| sections[i].0);
+        let order = &mut news.sections;
+        order.extend(0..sections.len());
+        order.sort_unstable_by_key(|&i| (sections[i].0, Reverse(i)));
         order.dedup_by_key(|i| sections[*i].0);
-        let mut changed = Changed::default();
-        let mut moved = Vec::with_capacity(order.len());
         for (at, cells) in order.iter().map(|&i| &sections[i]) {
             let different = match cells {
-                Some(cells) => self.terrain.send(*at, cells, &mut changed),
-                None => self.terrain.forget(*at, &mut changed),
+                Some(cells) => self.terrain.send(*at, cells, &mut news.changed),
+                None => self.terrain.forget(*at, &mut news.changed),
             };
             if different {
                 let (first, last) = (first(*at), first(*at).map(|v| v + SECTION - 1));
                 let new = cells.is_some();
-                moved.push(Moved { first, last, new });
+                news.moved.push(Moved { first, last, new });
             }
         }
-        self.follow_ground(&mut changed, &moved);
+        self.follow_ground(news);
         Ok(())
     }
 
     /// Makes the copies that ships have of the ground follow it, and tells those that remember contacts.
-    fn follow_ground(&mut self, changed: &mut Changed, moved: &[Moved]) {
+    fn follow_ground(&mut self, mut news: News) {
+        self.tell_ships(&mut news);
+        news.clear();
+        self.news = news;
+    }
+
+    fn tell_ships(&mut self, news: &mut News) {
+        let News {
+            changed,
+            moved,
+            around,
+            ..
+        } = news;
+        let moved = &moved[..];
         self.terrain.make_ready(changed);
         for body in self.slots.iter_mut().filter_map(|s| s.body.as_mut()) {
             body.ground.follow(&self.terrain, changed);
@@ -530,8 +575,6 @@ impl World {
             [lo, hi].map(place)
         };
         // Neighbours come together, so a box around a few of them rules out many.
-        let some = |some| (bounds(some), some);
-        let near = LazyCell::new(|| moved.chunks(64).map(some).collect::<Vec<_>>());
         let [first, last] = bounds(moved);
         let any_new = moved.iter().any(|m| m.new);
         self.memory.retain_mut(|(ids, state)| {
@@ -559,9 +602,12 @@ impl World {
             if !state.minds_ground(away(first, last), any_new) {
                 return true;
             }
-            for ([first, last], some) in near.iter() {
+            if around.is_empty() {
+                around.extend(moved.chunks(64).map(bounds));
+            }
+            for ([first, last], some) in around.iter().zip(moved.chunks(64)) {
                 if state.minds_ground(away(*first, *last), any_new) {
-                    for m in *some {
+                    for m in some {
                         state.ground_changed(away(place(m.first), place(m.last)), m.new);
                     }
                 }
@@ -609,7 +655,10 @@ impl World {
                 if !body.ground.covers(lo, hi) {
                     body.ground.cut(terrain, lo - SPARE, hi + SPARE);
                 }
-                ground_inside(body).map(Waits::Inside)
+                let mut ground = std::mem::take(&mut body.ground);
+                let cell = ground.inside(body.frame(), |ground| ground_inside(body, ground));
+                body.ground = ground;
+                cell.map(Waits::Inside)
             };
             body.entered |= body.waits.is_none();
             if body.waits.is_some() {
@@ -1029,7 +1078,7 @@ impl World {
         if self.wreckage.terrain.is_empty() {
             return;
         }
-        let mut changed = Changed::default();
+        let mut news = std::mem::take(&mut self.news);
         let section = |c: &[i32; 3]| c.map(|v| v.div_euclid(SECTION));
         for part in self
             .wreckage
@@ -1040,9 +1089,9 @@ impl World {
                 .iter()
                 .map(|c| (c.map(|v| v.rem_euclid(SECTION)), Ground::Empty));
             self.terrain
-                .set(section(&part[0]), cells, &mut changed, |_, _| {});
+                .set(section(&part[0]), cells, &mut news.changed, |_, _| {});
         }
-        self.follow_ground(&mut changed, &[]);
+        self.follow_ground(news);
     }
 
     /// Ends ships that contact left next to nothing of.
@@ -1281,6 +1330,7 @@ impl World {
             plan: _,
             pool: _,
             near: _,
+            news: _,
         } = self;
         let d = &mut Digest::default();
         (*tick, terrain).digest(d);

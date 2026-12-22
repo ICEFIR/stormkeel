@@ -56,13 +56,16 @@ enum Layer {
 }
 
 impl Layer {
-    fn new(bits: &Bits) -> Self {
+    /// Takes memory only if the bits were all the same before and are not now.
+    fn set(&mut self, bits: &Bits) {
         if *bits == [0; 64] {
-            Self::None
+            *self = Self::None;
         } else if *bits == [u64::MAX; 64] {
-            Self::All
+            *self = Self::All;
+        } else if let Self::Some(old) = self {
+            **old = *bits;
         } else {
-            Self::Some(Box::new(*bits))
+            *self = Self::Some(Box::new(*bits));
         }
     }
 
@@ -162,6 +165,10 @@ impl Hasher for Quick {
     }
 }
 
+/// Most entries that lists for changes of the ground keep room for. That is enough for all sections that
+/// 9,000 others border on.
+pub(crate) const KEPT: usize = 1 << 18;
+
 /// Sections whose layers have to be derived again, because of what changed.
 #[derive(Default)]
 pub struct Changed(Vec<[i32; 3]>);
@@ -209,6 +216,7 @@ const FARTHEST: i32 = FAR as i32 / SECTION + 64;
 impl Changed {
     pub fn clear(&mut self) {
         self.0.clear();
+        self.0.shrink_to(KEPT);
     }
 
     /// Which sections see a difference between two states of one: itself, and those it borders on with a
@@ -303,7 +311,7 @@ impl Terrain {
     }
 
     /// Whether the host may say what a section holds.
-    pub(crate) fn takes(&self, at: [i32; 3]) -> bool {
+    pub fn takes(&self, at: [i32; 3]) -> bool {
         let high = match &self.unsent {
             Unsent::Empty => true,
             Unsent::Unknown(height) => height.contains(&at[1]),
@@ -339,8 +347,8 @@ impl Terrain {
         let before = section.mark(at, sky);
         changed.note(at, section.solid.bits(), solid);
         section.sent = true;
-        section.solid = Layer::new(solid);
-        section.hard = hard.map_or(Layer::None, Layer::new);
+        section.solid.set(solid);
+        section.hard.set(hard.unwrap_or(&[0; 64]));
         let after = section.mark(at, sky);
         self.hash = self.hash.wrapping_sub(before).wrapping_add(after);
     }
@@ -416,13 +424,14 @@ impl Terrain {
         changed.0.dedup();
         for &at in &changed.0 {
             let (near, coarse) = self.reach(at);
-            let empty = near == Layer::None;
+            let empty = coarse == 0;
             let section = match self.sections.get_mut(&Key(at)) {
                 Some(section) => section,
                 None if empty => continue,
                 None => self.sections.entry(Key(at)).or_insert(Section::NOTHING),
             };
-            (section.near, section.coarse) = (near, coarse);
+            section.near.set(&near);
+            section.coarse = coarse;
             if empty && (!section.sent || self.unsent == Unsent::Empty) {
                 self.sections.remove(&Key(at));
             }
@@ -430,9 +439,9 @@ impl Terrain {
     }
 
     /// The cells of a section within one step of a solid one, and the same in boxes of four.
-    fn reach(&self, at: [i32; 3]) -> (Layer, u64) {
+    fn reach(&self, at: [i32; 3]) -> (Bits, u64) {
         if self.section(at).solid == Layer::All {
-            return (Layer::All, u64::MAX);
+            return ([u64::MAX; 64], u64::MAX);
         }
         let around: [&Layer; 27] = std::array::from_fn(|i| {
             let i = i as i32;
@@ -441,7 +450,7 @@ impl Terrain {
                 .solid
         });
         if around.iter().all(|&l| *l == Layer::None) {
-            return (Layer::None, 0);
+            return ([0; 64], 0);
         }
         let around = around.map(Layer::bits);
         // A word holds four rows along x, one for each z. Along x first, with one more plane on either side
@@ -484,7 +493,7 @@ impl Terrain {
                 coarse |= four << ((y + z) * 4);
             }
         }
-        (Layer::new(&near), coarse)
+        (near, coarse)
     }
 
     /// A box around all blocks: its first cell and the one past its last, to whole sections.
@@ -571,12 +580,17 @@ pub struct Piece {
     hollow: bool,
     /// Every section in it is known. If not, that has to be looked at again.
     whole: bool,
+    /// The last cell that was found inside the ship, and how the ship lay then. Whatever changes the copy or
+    /// the ship's blocks drops it, so it is always what a fresh look would find. Even the same ground in a
+    /// copy that begins elsewhere may give another answer, by a rounding.
+    inside: Option<(Rigid, [i32; 3])>,
 }
 
 digested!(Piece { extent } skip {
     shape: "follows from the terrain",
     hollow: "only saves memory",
     whole: "only shortens a look",
+    inside: "what a fresh look would find",
 });
 
 impl Default for Piece {
@@ -586,6 +600,7 @@ impl Default for Piece {
             shape: Shape::target([0; 3]),
             hollow: true,
             whole: false,
+            inside: None,
         }
     }
 }
@@ -625,9 +640,11 @@ impl Piece {
             size: [0, 1, 2].map(|a| last[a] - first[a] + 1),
         };
         self.shape.clear_target([0; 3]);
-        (self.hollow, self.whole) = (true, true);
+        (self.hollow, self.whole, self.inside) = (true, true, None);
         for at in boxed(first, last) {
-            if let Some(section) = terrain.sections.get(&Key(at)) {
+            // The grid is empty already, and most of a box is air.
+            let section = terrain.section(at);
+            if section.near != Layer::None {
                 self.copy(at, section);
             }
             self.whole &= terrain.knows(at);
@@ -649,6 +666,7 @@ impl Piece {
     }
 
     fn copy(&mut self, at: [i32; 3], section: &Section) {
+        self.inside = None;
         if self.hollow {
             if section.near == Layer::None {
                 return;
@@ -691,7 +709,32 @@ impl Piece {
             && self.shape.solid.get(c)
         {
             self.shape.dig(c);
+            self.inside = None;
         }
+    }
+
+    /// To be called whenever the ship's blocks change. No sum over them would do instead: it can stay the
+    /// same when a block goes.
+    pub(crate) fn forget_inside(&mut self) {
+        self.inside = None;
+    }
+
+    /// The cell of this ground that is inside a ship that lies like this, by `look`, or as it was found
+    /// before.
+    pub(crate) fn inside(
+        &mut self,
+        ship: Rigid,
+        look: impl Fn(&Self) -> Option<[i32; 3]>,
+    ) -> Option<[i32; 3]> {
+        if let Some((was, cell)) = self.inside
+            && was == ship
+        {
+            debug_assert_eq!(look(self), Some(cell), "remembered something else");
+            return Some(cell);
+        }
+        let cell = look(self);
+        self.inside = cell.map(|cell| (ship, cell));
+        cell
     }
 }
 

@@ -6,6 +6,7 @@ import dev.projectneutron.neutron.ship.EngineWorld.State;
 import org.joml.Quaterniond;
 import org.joml.Vector3d;
 import org.joml.Vector3dc;
+import org.joml.Vector3i;
 import org.junit.jupiter.api.Test;
 
 import java.nio.ByteBuffer;
@@ -83,7 +84,7 @@ class EngineWorldFieldsTest {
         Quaterniond attitude = new Quaterniond(0.1, -0.2, 0.3, 0.9).normalize();
         Vector3d velocity = new Vector3d(4, -5, 6);
         Vector3d spin = new Vector3d(0.07, 0.08, -0.09);
-        try (EngineWorld world = EngineWorld.open(1)) {
+        try (EngineWorld world = EngineWorld.open(1, 0, 0)) {
             EngineWorld.Inserted inserted = world.insert(77, materials, blocks, position, attitude, velocity, spin);
             assertEquals(72, inserted.blocks());
             assertEquals(marks, inserted.fingerprint());
@@ -117,7 +118,7 @@ class EngineWorldFieldsTest {
     /** Cubes at rest, each asked for something else. A cube turns equally easily around every axis. */
     @Test
     void everyNumberOfACommandDoesItsOwn() throws EngineFault {
-        try (EngineWorld world = EngineWorld.open(1)) {
+        try (EngineWorld world = EngineWorld.open(1, 0, 0)) {
             for (long id = 1; id <= 4; id++) {
                 Blocks cube = new Blocks();
                 for (int i = 0; i < SIDE * SIDE * SIDE; i++) {
@@ -155,6 +156,34 @@ class EngineWorldFieldsTest {
         }
     }
 
+    /** A single block of the ground, found by a ship that is put around it. Every place of it is a number of its own. */
+    @Test
+    void aCellAndABitArriveAtTheirPlace() throws EngineFault {
+        for (boolean asSection : new boolean[] {true, false}) {
+            try (EngineWorld world = EngineWorld.open(1, -1, 5)) {
+                for (int i = 0; i < 6 * 6 * 6; i++) {
+                    world.sendSection(i % 6 - 5, i / 36 - 1, i / 6 % 6 + 1, EngineWorld.Ground.EMPTY);
+                }
+                // Section (-3, 1, 4), and in it x 5, y 9, z 14.
+                if (asSection) {
+                    long[] bits = new long[64];
+                    int bit = 9 << 8 | 14 << 4 | 5;
+                    bits[bit >> 6] = 1L << bit;
+                    world.sendSection(-3, 1, 4, bits);
+                } else {
+                    world.setCell(-43, 25, 78, EngineWorld.Ground.SOFT);
+                }
+                world.insert(
+                    1, List.of(new Material(5, KG, 1e6)), new Blocks().add(0, 0, 0, 1).add(1, 0, 0, 1), new Vector3d(-43, 25, 78),
+                    new Quaterniond(), NONE, NONE
+                );
+                EngineWorld.Ships ships = world.tick();
+                assertEquals(EngineWorld.Waits.INSIDE_GROUND, ships.waits(0));
+                assertEquals(new Vector3i(-43, 25, 78), ships.inside(0, new Vector3i()));
+            }
+        }
+    }
+
     @Test
     void theSizesAreThoseOfTheLayout() {
         Map<String, Integer> sizes = new HashMap<>();
@@ -175,6 +204,8 @@ class EngineWorldFieldsTest {
         assertEquals(EngineWorld.COMMAND_BYTES - 16, sizes.get("helm"));
         assertEquals(EngineWorld.COMMAND_BYTES - 16, sizes.get("push"));
         assertEquals(EngineWorld.SHIP_BYTES, sizes.get("ship"));
+        assertEquals(EngineWorld.GROUND_BYTES, sizes.get("ground"));
+        assertEquals(EngineWorld.ROUGH_BYTES, sizes.get("rough"));
         assertEquals(EngineWorld.RECORDS_HEADER, sizes.get("records"));
         assertEquals(EngineWorld.RECORD_BYTES + 8, sizes.get("stored"));
     }

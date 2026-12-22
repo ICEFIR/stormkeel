@@ -5,6 +5,7 @@ import org.joml.Quaterniond;
 import org.joml.Quaterniondc;
 import org.joml.Vector3d;
 import org.joml.Vector3dc;
+import org.joml.Vector3i;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -17,8 +18,7 @@ import java.util.List;
  * opened it may use it. When to call what within a server tick is written in
  * {@code docs/design/hearthcrag-host-contract.md}; the layout of the buffers in {@code sim/neutron-ffi/src/ships.rs}.
  *
- * <p>Metres, seconds, kilograms. Positions of a ship are those of its own (0, 0, 0) in the world. Damage is off, and
- * there is no ground yet.
+ * <p>Metres, seconds, kilograms. Positions of a ship are those of its own (0, 0, 0) in the world. Damage is off.
  *
  * <p>A mistake of the caller throws {@link IllegalArgumentException} or {@link IllegalStateException} and changes
  * nothing: what was asked for this tick before stays. A mistake of the engine throws {@link EngineFault}, and then the
@@ -31,6 +31,11 @@ public final class EngineWorld implements AutoCloseable {
     public static final int MAX_COMMANDS = 1024;
     public static final int MAX_BLOCKS = 1 << 20;
     public static final int MAX_MATERIALS = 255;
+    /** Rough sections in one tick, and all other entries about the ground. */
+    public static final int MAX_ROUGH = 64;
+    public static final int MAX_PLAIN = 8192;
+    /** Farthest section that can hold ground, along x and z. */
+    public static final int MAX_SECTION = 6_250_000;
     public static final double MAX_SPEED = 1000;
     public static final double MAX_ACCEL = 1000;
     /** Farthest point from a ship's own origin that can be pushed, and the largest push, per axis. */
@@ -49,8 +54,10 @@ public final class EngineWorld implements AutoCloseable {
             + "command: ship u64, kind u32, zero u32, numbers 10f64; "
             + "helm: velocity 3f64, facing 4f64, accel f64, turn f64, lift f64; "
             + "push: point 3f64, impulse 3f64, zero 4f64; "
+            + "ground: at 3i32, what u32; "
+            + "rough: bits 64u64; "
             + "ticked: abi u32, ships u32, tick u64, micros u32, zero 3u32; "
-            + "ship: id u64, blocks u64, mass f64, position 3f64, attitude 4f64, centre 3f64, velocity 3f64, spin 3f64, zero u64; "
+            + "ship: id u64, blocks u64, mass f64, position 3f64, attitude 4f64, centre 3f64, velocity 3f64, spin 3f64, waits u32, inside 3i32; "
             + "fault: abi u32, ships u32; "
             + "records: abi u32, ships u32, tick u64; "
             + "stored: id u64, record 200u8";
@@ -61,7 +68,9 @@ public final class EngineWorld implements AutoCloseable {
     static final int INSERTED_BYTES = 16;
     static final int TICK_HEADER = 32;
     static final int COMMAND_BYTES = 96;
-    static final int SHIP_BYTES = 160;
+    static final int SHIP_BYTES = 168;
+    static final int GROUND_BYTES = 16;
+    static final int ROUGH_BYTES = 512;
     static final int RECORDS_HEADER = 16;
     static final int RECORD_BYTES = 200;
 
@@ -73,9 +82,15 @@ public final class EngineWorld implements AutoCloseable {
     private static final int CENTRE = 80;
     private static final int VELOCITY = 104;
     private static final int SPIN = 128;
+    private static final int WAITS = 152;
+    private static final int INSIDE = 156;
 
     private static final int HELM = 1;
     private static final int PUSH = 2;
+
+    private static final int SECTION = 4;
+    private static final int ROUGH = 8;
+    private static final int FORGET = 9;
 
     private static final int OK = 0;
     private static final int FAULT = 3;
@@ -86,11 +101,13 @@ public final class EngineWorld implements AutoCloseable {
         "no such ship", "the id is taken", "more than the engine takes", "unknown command, or a second helm for a ship",
         "there are no blocks", "the box around the blocks is too large", "bad material", "two blocks are in one cell",
         "the blocks are in more than one piece", "the attitude is no rotation, or the place is beyond the world",
+        "an entry about the ground makes no sense",
     };
 
     private final Thread owner = Thread.currentThread();
     private final ByteBuffer commands = buffer(TICK_HEADER + MAX_COMMANDS * COMMAND_BYTES);
     private final ByteBuffer results = buffer(TICK_HEADER + MAX_SHIPS * SHIP_BYTES);
+    private final ByteBuffer ground = buffer(MAX_ROUGH * (GROUND_BYTES + ROUGH_BYTES) + MAX_PLAIN * GROUND_BYTES);
     private final Ships view = new Ships();
     /** The ships in the world, by rising id, and which of them have a helm for the next tick. */
     private final long[] ids = new long[MAX_SHIPS];
@@ -98,6 +115,11 @@ public final class EngineWorld implements AutoCloseable {
     private int ships;
     /** Commands for the next tick. */
     private int count;
+    /** Entries in {@link #ground}. */
+    private int rough;
+    private int plain;
+    private final int low;
+    private final int high;
     /** Ships in {@link #results}. */
     private int seen;
     private long tick;
@@ -116,6 +138,27 @@ public final class EngineWorld implements AutoCloseable {
     /** What the engine made of a list of blocks: how many, and the sum of their marks. */
     public record Inserted(long blocks, long fingerprint) {}
 
+    /** What a cell of the ground holds. By number, as on the other side. */
+    public enum Ground {
+        EMPTY,
+        /** Will break under enough force, once there is damage. */
+        SOFT,
+        /** Never breaks. */
+        HARD
+    }
+
+    /** Whether a ship moves. By number, as on the other side. */
+    public enum Waits {
+        /** It moved. */
+        NO,
+        /** Something within its reach is not known: send the sections around it. */
+        FOR_GROUND,
+        /** It has never moved here, and ground is inside it, see {@link Ships#inside}. */
+        INSIDE_GROUND;
+
+        private static final Waits[] ALL = values();
+    }
+
     /** What to store of a ship besides its blocks. */
     public record Stored(long id, byte[] record) {}
 
@@ -126,9 +169,11 @@ public final class EngineWorld implements AutoCloseable {
      * @param centre   centre of mass in ship coordinates; the ship turns around it
      * @param velocity of the centre of mass, along world axes
      * @param spin     radians per second around world axes
+     * @param waits    whether it stood still for the ground's sake
      */
     public record State(
-        long id, long blocks, double mass, Vector3dc position, Quaterniondc attitude, Vector3dc centre, Vector3dc velocity, Vector3dc spin
+        long id, long blocks, double mass, Vector3dc position, Quaterniondc attitude, Vector3dc centre, Vector3dc velocity, Vector3dc spin,
+        Waits waits
     ) {}
 
     /**
@@ -182,11 +227,22 @@ public final class EngineWorld implements AutoCloseable {
             return vector(at(i) + SPIN, into);
         }
 
+        /** Whether the ship stood still in this tick. It keeps its motion meanwhile. */
+        public Waits waits(int i) {
+            return Waits.ALL[results.getInt(at(i) + WAITS)];
+        }
+
+        /** The world cell that is inside a ship which waits for that reason. */
+        public Vector3i inside(int i, Vector3i into) {
+            int at = at(i) + INSIDE;
+            return into.set(results.getInt(at), results.getInt(at + 4), results.getInt(at + 8));
+        }
+
         /** A copy to keep. */
         public State state(int i) {
             return new State(
                 id(i), blocks(i), mass(i), position(i, new Vector3d()), attitude(i, new Quaterniond()), centre(i, new Vector3d()),
-                velocity(i, new Vector3d()), spin(i, new Vector3d())
+                velocity(i, new Vector3d()), spin(i, new Vector3d()), waits(i)
             );
         }
 
@@ -228,8 +284,10 @@ public final class EngineWorld implements AutoCloseable {
         }
     }
 
-    private EngineWorld(int threads) {
-        handle = nativeCreate(threads);
+    private EngineWorld(int threads, int low, int high) {
+        this.low = low;
+        this.high = high;
+        handle = nativeCreate(threads, low, high);
         if (handle == 0) {
             throw new IllegalStateException("Too many worlds are open, or the engine could not start");
         }
@@ -238,10 +296,17 @@ public final class EngineWorld implements AutoCloseable {
     /**
      * Opens a world for the calling thread. That has to be a platform thread, because a virtual one moves from one to
      * another. The number of threads the engine uses changes nothing but speed.
+     *
+     * @param low  lowest section with ground, by its place in sections of 16 blocks
+     * @param high the one above the highest. If it is the same, there is only sky. Otherwise ships wait until the sections
+     *             around them are sent.
      */
-    public static EngineWorld open(int threads) {
+    public static EngineWorld open(int threads, int low, int high) {
         if (threads < 1 || threads > 64) {
             throw new IllegalArgumentException("Between 1 and 64 threads, not " + threads);
+        }
+        if (low > high || low < -(1 << 20) || high > 1 << 20) {
+            throw new IllegalArgumentException("No heights for ground: " + low + " to " + high);
         }
         if (Thread.currentThread().isVirtual()) {
             throw new IllegalStateException("A virtual thread cannot own a world of the ship engine");
@@ -254,7 +319,7 @@ public final class EngineWorld implements AutoCloseable {
             throw new IllegalStateException("The native library is older than this mod: it has no ship engine", e);
         }
         checkLayout(layout);
-        return new EngineWorld(threads);
+        return new EngineWorld(threads, low, high);
     }
 
     static void checkLayout(int theirs) {
@@ -409,9 +474,84 @@ public final class EngineWorld implements AutoCloseable {
         commands.putLong(id).putInt(kind).putInt(0);
     }
 
+    /** How many rough sections, and how many other entries about the ground, still fit into this tick. */
+    public int roughLeft() {
+        check();
+        return MAX_ROUGH - rough;
+    }
+
+    public int plainLeft() {
+        check();
+        return MAX_PLAIN - plain;
+    }
+
     /**
-     * Moves every ship by one tick of a twentieth of a second. What it
-     * gives is always the same view, and shows this tick until the next.
+     * Says what a section holds, by its place in sections of 16 blocks. In a tick, sections count before single cells, so
+     * read a section when you send it, and go on reporting every change with {@link #setCell}.
+     *
+     * @param bits 64 words with one bit for each cell, {@code y << 8 | z << 4 | x}; they are copied
+     */
+    public void sendSection(int x, int y, int z, long[] bits) {
+        if (bits.length != 64) {
+            throw new IllegalArgumentException("A section has 64 words, not " + bits.length);
+        }
+        long any = 0;
+        long all = -1;
+        for (long word : bits) {
+            any |= word;
+            all &= word;
+        }
+        if (any == 0 || all == -1) {
+            sendSection(x, y, z, any == 0 ? Ground.EMPTY : Ground.SOFT);
+            return;
+        }
+        checkSection(x, y, z);
+        if (rough == MAX_ROUGH) {
+            throw new IllegalStateException("More than " + MAX_ROUGH + " rough sections in one tick");
+        }
+        rough++;
+        ground.putInt(x).putInt(y).putInt(z).putInt(ROUGH);
+        for (long word : bits) {
+            ground.putLong(word);
+        }
+    }
+
+    /** The same for a section that holds the same everywhere. */
+    public void sendSection(int x, int y, int z, Ground everywhere) {
+        checkSection(x, y, z);
+        plain(x, y, z, SECTION + everywhere.ordinal());
+    }
+
+    /** A section is no longer kept up to date. Ships near it wait. */
+    public void forgetSection(int x, int y, int z) {
+        checkSection(x, y, z);
+        plain(x, y, z, FORGET);
+    }
+
+    /** A world cell holds something else now. If its section was not sent, this is left out: the section will have it. */
+    public void setCell(int x, int y, int z, Ground now) {
+        checkSection(x >> 4, y >> 4, z >> 4);
+        plain(x, y, z, now.ordinal());
+    }
+
+    private void checkSection(int x, int y, int z) {
+        check();
+        if (y < low || y >= high || Math.abs((long) x) > MAX_SECTION || Math.abs((long) z) > MAX_SECTION) {
+            throw new IllegalArgumentException("There is no ground in section " + x + ", " + y + ", " + z);
+        }
+    }
+
+    private void plain(int x, int y, int z, int what) {
+        if (plain == MAX_PLAIN) {
+            throw new IllegalStateException("More than " + MAX_PLAIN + " entries about the ground in one tick");
+        }
+        plain++;
+        ground.putInt(x).putInt(y).putInt(z).putInt(what);
+    }
+
+    /**
+     * Moves every ship by one tick of a twentieth of a second, over the ground as it was last told. What it gives is always
+     * the same view, and shows this tick until the next.
      *
      * @throws EngineFault if the engine failed. Then this world can only be closed, and the poses of the tick before are the
      *                     last good ones.
@@ -419,12 +559,16 @@ public final class EngineWorld implements AutoCloseable {
     public Ships tick() throws EngineFault {
         check();
         commands.putInt(0, ABI).putInt(4, count);
-        long status = nativeTick(handle, commands, TICK_HEADER + count * COMMAND_BYTES, results, results.capacity());
+        int length = TICK_HEADER + count * COMMAND_BYTES;
+        long status = nativeTick(handle, commands, length, ground, ground.position(), results, results.capacity());
         if ((int) status == FAULT) {
             throw fault(results);
         }
         judge("Tick ", tick, status);
         count = 0;
+        rough = 0;
+        plain = 0;
+        ground.clear();
         Arrays.fill(steered, 0, ships, false);
         seen = results.getInt(4);
         tick = results.getLong(8);
@@ -465,10 +609,10 @@ public final class EngineWorld implements AutoCloseable {
     /** Closes the world, also a spent one. A second time does nothing. */
     @Override
     public void close() {
+        checkThread();
         if (closed) {
             return;
         }
-        checkThread();
         long status = nativeClose(handle);
         if (status != OK) {
             throw refused("Closing after tick ", tick, status);
@@ -539,13 +683,15 @@ public final class EngineWorld implements AutoCloseable {
 
     private static native int nativeLayout();
 
-    private static native long nativeCreate(int threads);
+    private static native long nativeCreate(int threads, int low, int high);
 
     private static native long nativeClose(long world);
 
     private static native long nativeInsert(long world, ByteBuffer in, int inLength, ByteBuffer out, int outLength);
 
-    private static native long nativeTick(long world, ByteBuffer in, int inLength, ByteBuffer out, int outLength);
+    private static native long nativeTick(
+        long world, ByteBuffer in, int inLength, ByteBuffer ground, int groundLength, ByteBuffer out, int outLength
+    );
 
     private static native long nativeRemove(long world, long ship);
 
