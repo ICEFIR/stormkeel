@@ -946,6 +946,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "735eaa21a6a5ffb2e84362faaeb90c05ba8e19797ca30428478cb6ea3a4921bc"
 
 [[package]]
+name = "hearthcrag"
+version = "0.1.0"
+dependencies = [
+ "glam",
+ "neutron-sim",
+ "png 0.17.16",
+ "rayon",
+]
+
+[[package]]
 name = "heck"
 version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2165,16 +2175,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "bf41e0cfaf7226dca15e8197172c295a782857fcb97fad1808a166870dee75a3"
 dependencies = [
  "serde",
-]
-
-[[package]]
-name = "ship-engine"
-version = "0.1.0"
-dependencies = [
- "glam",
- "neutron-sim",
- "png 0.17.16",
- "rayon",
 ]
 
 [[package]]

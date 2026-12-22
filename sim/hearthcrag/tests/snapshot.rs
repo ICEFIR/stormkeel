@@ -2,9 +2,9 @@
 
 use std::collections::BTreeMap;
 
-use ship_engine::hull::{Block, Hull};
-use ship_engine::scenery::{palette, test_hull};
-use ship_engine::snapshot::{Cells, Snapshot};
+use hearthcrag::hull::{Block, Hull};
+use hearthcrag::scenery::{palette, test_hull};
+use hearthcrag::snapshot::{Cells, Snapshot};
 
 /// A host world: every block by position.
 type Live = BTreeMap<[i32; 3], u8>;

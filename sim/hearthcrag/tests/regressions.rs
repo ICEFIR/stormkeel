@@ -1,14 +1,14 @@
 //! One compact test per defect found in review, each checking the rule that was broken.
 
 use glam::{DQuat, DVec3};
-use neutron_sim::handles::SlotHandle;
-use ship_engine::body::{Body, Engine, Env, Push};
-use ship_engine::character::Character;
-use ship_engine::hull::{Block, Hull, Refused};
-use ship_engine::scenery::{
+use hearthcrag::body::{Body, Engine, Env, Push};
+use hearthcrag::character::Character;
+use hearthcrag::hull::{Block, Hull, Refused};
+use hearthcrag::scenery::{
     DECK, PLATE, empty_sky, flat_ground, palette, solid_box, terrain, test_hull,
 };
-use ship_engine::world::{GROUND, Unwelcome, World};
+use hearthcrag::world::{GROUND, Unwelcome, World};
+use neutron_sim::handles::SlotHandle;
 
 /// Adds a ship under the next free id.
 fn add(world: &mut World, ship: Box<Body>) -> SlotHandle {
@@ -403,7 +403,7 @@ fn bad_input_is_refused_before_it_does_harm() {
     );
     assert_eq!(build(&[at([i32::MIN; 3])]), Err(Refused::TooLarge));
     assert_eq!(build(&[at([0; 3]), at([1; 3])]), Err(Refused::Pieces(2)));
-    let mut weightless = ship_engine::hull::Materials {
+    let mut weightless = hearthcrag::hull::Materials {
         kg: [0; 256],
         strength: [1.0; 256],
     };

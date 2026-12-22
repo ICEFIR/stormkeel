@@ -4,16 +4,16 @@
 use std::path::{Path, PathBuf};
 
 use glam::{DQuat, DVec3, Vec3};
+use hearthcrag::body::{Body, Env};
+use hearthcrag::character::Character;
+use hearthcrag::contact::Rigid;
+use hearthcrag::helm::Helm;
+use hearthcrag::hull::Hull;
+use hearthcrag::mesh::{DrawGrid, Quad, Section};
+use hearthcrag::scenery::{PLATE, canyon, empty_sky, load_shape, palette};
+use hearthcrag::world::{TICK, Terrain, World};
 use neutron_sim::handles::SlotHandle;
 use rayon::prelude::*;
-use ship_engine::body::{Body, Env};
-use ship_engine::character::Character;
-use ship_engine::contact::Rigid;
-use ship_engine::helm::Helm;
-use ship_engine::hull::Hull;
-use ship_engine::mesh::{DrawGrid, Quad, Section};
-use ship_engine::scenery::{PLATE, canyon, empty_sky, load_shape, palette};
-use ship_engine::world::{TICK, Terrain, World};
 
 const W: usize = 960;
 const H: usize = 540;
@@ -198,7 +198,7 @@ impl Film {
                 .aboard
                 .and_then(|h| world.get(h))
                 .map_or(DQuat::IDENTITY, |b| b.rot);
-            let blocks = ship_engine::scenery::solid_box([1, 1, 1]);
+            let blocks = hearthcrag::scenery::solid_box([1, 1, 1]);
             let hull = Hull::build(&blocks, palette()).unwrap();
             let mesh = patches(&DrawGrid::full(&hull).mesh(), |_, _| {
                 Vec3::new(0.95, 0.1, 0.1)

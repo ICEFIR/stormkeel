@@ -1,13 +1,13 @@
 //! Physical behaviour against analytic answers and conservation laws.
 
 use glam::{DMat3, DQuat, DVec3};
+use hearthcrag::body::{Body, Engine, Env, Push};
+use hearthcrag::character::Character;
+use hearthcrag::hull::{Block, Hull};
+use hearthcrag::mesh::{DrawGrid, Quad};
+use hearthcrag::scenery::{empty_sky, flat_ground, palette, solid_box, terrain, test_hull};
+use hearthcrag::world::{TICK, World};
 use neutron_sim::handles::SlotHandle;
-use ship_engine::body::{Body, Engine, Env, Push};
-use ship_engine::character::Character;
-use ship_engine::hull::{Block, Hull};
-use ship_engine::mesh::{DrawGrid, Quad};
-use ship_engine::scenery::{empty_sky, flat_ground, palette, solid_box, terrain, test_hull};
-use ship_engine::world::{TICK, World};
 
 /// Adds a ship under the next free id.
 fn add(world: &mut World, ship: Box<Body>) -> SlotHandle {
@@ -410,7 +410,7 @@ fn local_split_test_agrees_with_full_labelling() {
         if i % 3 == 0 {
             parts += hull.break_blocks(&[at], 1).severed.len();
             assert_eq!(
-                ship_engine::label::label(&hull.shape.solid).sizes.len(),
+                hearthcrag::label::label(&hull.shape.solid).sizes.len(),
                 1,
                 "after hit {i}"
             );

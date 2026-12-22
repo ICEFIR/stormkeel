@@ -10,15 +10,15 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use glam::{DQuat, DVec3};
+use hearthcrag::body::{Body, Engine, Env, Push};
+use hearthcrag::character::Character;
+use hearthcrag::helm::Helm;
+use hearthcrag::hull::{Block, Hull};
+use hearthcrag::mesh::{DrawGrid, SECTION_BYTES, Section};
+use hearthcrag::scenery::{canyon, empty_sky, flat_ground, load_shape, palette};
+use hearthcrag::snapshot::{Cells, Snapshot};
+use hearthcrag::world::{TICK, Terrain, World};
 use neutron_sim::handles::SlotHandle;
-use ship_engine::body::{Body, Engine, Env, Push};
-use ship_engine::character::Character;
-use ship_engine::helm::Helm;
-use ship_engine::hull::{Block, Hull};
-use ship_engine::mesh::{DrawGrid, SECTION_BYTES, Section};
-use ship_engine::scenery::{canyon, empty_sky, flat_ground, load_shape, palette};
-use ship_engine::snapshot::{Cells, Snapshot};
-use ship_engine::world::{TICK, Terrain, World};
 
 const FLAGSHIP: &str = "real233k";
 const RUNS: usize = 5;

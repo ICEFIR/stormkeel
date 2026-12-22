@@ -4,10 +4,10 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use glam::{DQuat, DVec3};
-use ship_engine::body::{Body, Env};
-use ship_engine::hull::Hull;
-use ship_engine::scenery::{flat_ground, palette, test_hull};
-use ship_engine::world::World;
+use hearthcrag::body::{Body, Env};
+use hearthcrag::hull::Hull;
+use hearthcrag::scenery::{flat_ground, palette, test_hull};
+use hearthcrag::world::World;
 
 struct Counting;
 

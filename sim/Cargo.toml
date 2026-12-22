@@ -4,7 +4,7 @@ members = [
     "neutron-sim",
     "neutron-ffi",
     "neutron-render",
-    "ship-engine",
+    "hearthcrag",
 ]
 
 [workspace.package]
@@ -26,5 +26,5 @@ toml = "0.8"
 wgpu = "24.0"
 
 # Voxel physics is too slow to test without optimisation; debug assertions stay on.
-[profile.dev.package.ship-engine]
+[profile.dev.package.hearthcrag]
 opt-level = 2

@@ -1,4 +1,4 @@
-//! Voxel ship engine experiment (D-019): rigid ships made of blocks, with no dependency on Minecraft.
+//! Hearthcrag, our voxel ship engine (D-019): rigid ships made of blocks, with no dependency on Minecraft.
 //!
 //! A tick runs in four stages. [`world::World::step`] sorts ships that could touch into groups; each
 //! [`group`] takes short substeps of contact search ([`contact`]), solving ([`solver`]) and crushing;
