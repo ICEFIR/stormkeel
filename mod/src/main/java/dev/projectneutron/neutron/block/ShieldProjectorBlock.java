@@ -3,7 +3,7 @@ package dev.projectneutron.neutron.block;
 import com.simibubi.create.content.kinetics.base.KineticBlock;
 import com.simibubi.create.foundation.block.IBE;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
-import dev.projectneutron.neutron.net.NeutronBattleSnapshotPayload;
+import dev.projectneutron.neutron.net.NeutronShieldsPayload;
 import dev.projectneutron.neutron.sim.NativeSimBridge;
 import dev.projectneutron.neutron.sim.NeutronSimManager;
 import net.minecraft.core.BlockPos;
@@ -100,7 +100,7 @@ public final class ShieldProjectorBlock extends KineticBlock implements IBE<Shie
 
         Component message = Component.literal("[Shield Projector] " + name);
         if (mgr.isShieldRefused(projector)) {
-            message = Component.translatable("neutron.shield.no_room", NeutronBattleSnapshotPayload.MAX_SHIELD_DOMES);
+            message = Component.translatable("neutron.shield.no_room", NeutronShieldsPayload.MAX_SHIELDS);
         } else if (projector.power() == 0.0f) {
             message = Component.translatable("neutron.shield.no_power", name);
         }

@@ -194,8 +194,8 @@ pub fn simulate_and_pack_battle(ticks: u64) -> PackedScene {
     let friendly_pos = Vec3::new(-32.0, 14.0, 0.0);
     let enemy_pos = Vec3::new(34.0, 18.0, -4.0);
 
-    world.shields.add(1, ShieldVolume::new(1, friendly_pos, 15.5, 400.0));
-    world.shields.add(1, ShieldVolume::new(2, enemy_pos, 14.0, 350.0));
+    world.shields.add(ShieldVolume::new(1, friendly_pos, 15.5, 400.0));
+    world.shields.add(ShieldVolume::new(2, enemy_pos, 14.0, 350.0));
     world.fluid_vessels.push(FluidVessel::new(1, FluidKind::Honey, 6.0, 0.85));
     world.fluid_vessels.push(FluidVessel::new(2, FluidKind::CryoCoolant, 6.0, 0.85));
 

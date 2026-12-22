@@ -5,21 +5,37 @@
 [rules]
 # Seconds without a hit before a shield recharges.
 quiet_seconds = 3.0
-# Seconds a broken shield stays down. It comes back with 35% of its strength.
+# Seconds a broken shield stays down, and the share of its strength it comes back with.
 break_seconds = 6.0
+return_share = 0.35
 # Share of its full strength an unpowered shield loses per second.
 fade_share_per_sec = 0.02
 # Other blocks together can make a shield recharge this much faster at most (1.0 doubles it).
 max_bonus = 1.0
 # A block on the ground helps shields up to this many blocks away. On a ship it helps every shield of the ship.
 ground_reach = 16.0
-# What half a heart of Minecraft damage takes from a shield. A full-draw arrow is about 7 half hearts, TNT up to 57.
-per_half_heart = 4.0
 
 [projector]
 radius = 7.5
 strength = 600.0
 recharge_per_sec = 20.0
+
+[minecraft]
+# What half a heart of Minecraft damage takes from a shield. A full-draw arrow is about 7 half hearts, TNT up to 57.
+per_half_heart = 4.0
+# A projector needs this many turns per minute to recharge at full rate, and takes this much stress for each of them.
+full_speed_rpm = 64.0
+stress_per_rpm = 8.0
+# Share of its speed an arrow keeps when it bounces off.
+bounce_speed = 0.6
+# Half hearts in the middle of an explosion for each block of its radius, and one more; Minecraft's own rule.
+blast_per_block = 14.0
+# Half hearts of a direct hit. A fireball that explodes adds its explosion.
+small_fireball = 5.0
+large_fireball = 6.0
+wither_skull = 8.0
+wind_charge = 1.0
+other_fireball = 6.0
 
 [[shield_type]]
 id = 0

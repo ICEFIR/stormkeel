@@ -8,11 +8,6 @@ use crate::armor::DamageKind;
 use crate::balance::{ShieldRules, ShieldTypeSpec};
 use crate::state_hash::{hashed, hashed_as_number, HEALTH, PLACE, SECONDS, SHARE};
 
-/// Share of its strength with which a broken shield comes back.
-pub const RETURN_SHARE: f32 = 0.35;
-/// How far inside a shot still counts as coming in, in blocks. A ship that turns can carry its shield past the front of a shot.
-const SKIN: f32 = 0.25;
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(u8)]
 pub enum ShieldState {
@@ -74,6 +69,8 @@ pub struct ShieldVolume {
     pub quiet_timer: f32,
     pub overload_timer: f32,
     pub overload_cooldown: f32,
+    /// Share of its strength with which it comes back.
+    pub return_share: f32,
     /// Share of the power it needs. Without any it fades, and once broken it stays down.
     pub power: f32,
     /// How much faster other blocks make it recharge; `1` doubles it.
@@ -84,7 +81,7 @@ pub struct ShieldVolume {
 hashed!(ShieldVolume {
     sub_level_id, local_center in PLACE, radius in 0.0..=1e6, field_type, integrity in HEALTH, max_integrity in HEALTH,
     recharge_per_sec in HEALTH, fade_per_sec in HEALTH, quiet_seconds in SECONDS, quiet_timer in SECONDS,
-    overload_timer in SECONDS, overload_cooldown in SECONDS, power in SHARE, bonus in 0.0..=100.0, state,
+    overload_timer in SECONDS, overload_cooldown in SECONDS, return_share in SHARE, power in SHARE, bonus in 0.0..=100.0, state,
 });
 
 impl ShieldVolume {
@@ -117,6 +114,7 @@ impl ShieldVolume {
             quiet_timer: 0.0,
             overload_timer: 0.0,
             overload_cooldown: 6.0,
+            return_share: 0.35,
             power: 1.0,
             bonus: 0.0,
             state: ShieldState::Active,
@@ -150,6 +148,7 @@ impl ShieldVolume {
         vol.fade_per_sec = max_int * rules.fade_share_per_sec;
         vol.quiet_seconds = rules.quiet_seconds;
         vol.overload_cooldown = rules.break_seconds;
+        vol.return_share = rules.return_share;
         vol
     }
 
@@ -281,7 +280,7 @@ impl ShieldVolume {
             ShieldState::OverloadedCooldown => {
                 self.overload_timer = (self.overload_timer - dt).max(0.0);
                 if self.overload_timer == 0.0 && powered {
-                    self.integrity = self.max_integrity * RETURN_SHARE;
+                    self.integrity = self.max_integrity * self.return_share;
                     self.quiet_timer = 0.0;
                     self.state = ShieldState::Active;
                 }
@@ -296,18 +295,18 @@ impl ShieldVolume {
         if self.state != ShieldState::Active || self.integrity <= 0.0 {
             return None;
         }
-        let (way, start) = (to - from, from - self.local_center);
-        let (a, b) = (way.length_squared(), start.dot(way));
-        if !(a > 1e-9 && b < 0.0) {
+        // Twice as exact as the input: a long way squared would swallow the radius.
+        let (start, radius) = (from.as_dvec3() - self.local_center.as_dvec3(), f64::from(self.radius));
+        let way = to.as_dvec3() - from.as_dvec3();
+        let (length, inward) = (way.length_squared(), -start.dot(way));
+        // What rounds to the surface is outside, so that no shot slips in between two ticks.
+        if inward <= 0.0 || start.length() < radius * (1.0 - 1e-6) {
             return None;
         }
-        let outside = start.length() - self.radius;
-        if outside <= 0.0 {
-            return (outside > -SKIN).then_some(0.0);
-        }
-        let root = b * b - a * (start.length_squared() - self.radius * self.radius);
-        let t = if root >= 0.0 { (-b - root.sqrt()) / a } else { f32::INFINITY };
-        (t <= 1.0).then_some(t.max(0.0))
+        let miss = start.cross(way).length_squared() / length;
+        let half = (radius * radius - miss) / length;
+        let t = if half > 0.0 { (inward / length - half.sqrt()).max(0.0) } else { return None };
+        (t <= 1.0).then_some(t as f32)
     }
 }
 

@@ -73,22 +73,28 @@ pub const CMD_RECORD_SHIP_POSE: u32 = 17;
 pub const CMD_LAG_COMP_RAYCAST: u32 = 18;
 /// Where the rest of the batch emits effects that belong to no mounted ship.
 pub const CMD_SET_EFFECT_ORIGIN: u32 = 19;
-/// The space the shields, helpers, shots and blasts that follow in the batch belong to, and the block their positions
-/// count from. With a block near by they stay exact however far from the origin of the world they are.
-pub const CMD_HIT_FRAME: u32 = 20;
-pub const CMD_SHIELD_PLACE: u32 = 21;
-pub const CMD_SHIELD_RESTORE: u32 = 22;
-pub const CMD_SHIELD_POWER: u32 = 23;
-pub const CMD_SHIELD_TUNE: u32 = 24;
-pub const CMD_SHIELD_REMOVE: u32 = 25;
+// Shields. A batch first says what changed about projectors, then what is shot, then what explodes. Every position counts
+// from the corner of the shield's own block, so it is as exact at the border of the world as at its origin.
+/// Id; space, block (3 words), `type | aboard a ship << 8`. A space is one ship or the ground of one dimension.
+pub const CMD_SHIELD_PLACE: u32 = 20;
+pub const CMD_SHIELD_RESTORE: u32 = 21;
+pub const CMD_SHIELD_POWER: u32 = 22;
+pub const CMD_SHIELD_TUNE: u32 = 23;
+pub const CMD_SHIELD_REMOVE: u32 = 24;
 /// Forgets every shield and helper. The blocks that are loaded place theirs again.
-pub const CMD_SHIELDS_CLEAR: u32 = 26;
-pub const CMD_SHIELD_HELPER: u32 = 27;
-/// Where the shot of the next `CMD_SHOT_TO` starts.
-pub const CMD_SHOT_FROM: u32 = 28;
-/// Damage counts in the simulation's own unit, or in Minecraft's half hearts with [`IN_HALF_HEARTS`].
-pub const CMD_SHOT_TO: u32 = 29;
-pub const CMD_BLAST: u32 = 30;
+pub const CMD_SHIELDS_CLEAR: u32 = 25;
+/// Id; space, block (3 words), bonus, aboard a ship.
+pub const CMD_SHIELD_HELPER: u32 = 26;
+/// Opens a shot: tag; kind of damage, damage, unit, share of the way after which something else stops it. The paths that
+/// follow are the same flight as seen from each shield it may meet. The first shield it enters takes all of it.
+pub const CMD_SHOT: u32 = 27;
+/// Shield id; from, to.
+pub const CMD_SHOT_PATH: u32 = 28;
+/// Opens an explosion: tag; reach, damage in its middle, unit.
+pub const CMD_BLAST: u32 = 29;
+/// Shield id; middle of the explosion.
+pub const CMD_BLAST_AT: u32 = 30;
+/// Damage counts in Minecraft's half hearts instead of the simulation's own unit.
 pub const IN_HALF_HEARTS: u32 = 1;
 
 // --- Batched 32-byte Event Opcodes (Rust -> Java) ---
@@ -107,14 +113,18 @@ pub const EVT_SHELL_FUSE_RESULT: u32 = 13;
 pub const EVT_AA_ENGAGEMENT_RESULT: u32 = 14;
 pub const EVT_STRIKE_WING_STATUS: u32 = 15;
 pub const EVT_LAG_COMP_HIT_RESULT: u32 = 16;
-/// `tag` of the shot or blast; `(flags << 32) | shield id` with bounced 1, reflected 2, broke 4; the point, from
-/// the block of the frame; damage.
+/// Tag of the shot or blast; `flags << 32 | shield id` with bounced 1, reflected 2, broke 4; where it was hit, from the
+/// shield's block; share of the shot's way.
 pub const EVT_SHIELD_HIT: u32 = 17;
-/// Shield id; `(radius bits << 32) | step of strength`; share of strength; seconds until it recharges; seconds until it
-/// comes back.
+/// Shield id; its step of strength. The exact values are in the mirror.
 pub const EVT_SHIELD_STATE: u32 = 18;
 /// Id of a shield (`a` = 0) or helper (`a` = 1) there is no room for; how many there can be.
 pub const EVT_SHIELD_REFUSED: u32 = 19;
+
+/// The exact state of every shield, sorted by id, behind a header with their number. The caller keeps it to save blocks.
+pub const MIRROR_HEADER: usize = 8;
+/// Id; share of strength; seconds until it recharges; seconds until it comes back; broken.
+pub const MIRROR_ENTRY: usize = 20;
 
 /// Fixed 32-byte command record placed sequentially after `StepInputHeader`.
 /// Layout (all little-endian):
@@ -374,58 +384,68 @@ impl RawCommand {
         }
     }
 
-    fn at(opcode: u32, tag: u32, first: [u32; 3], pos: glam::Vec3) -> Self {
-        Self { opcode, tag, p0: first[0], p1: first[1], p2: first[2], p3: pos.x.to_bits(), p4: pos.y.to_bits(), p5: pos.z.to_bits() }
+    fn with(opcode: u32, tag: u32, [p0, p1, p2, p3, p4, p5]: [u32; 6]) -> Self {
+        Self { opcode, tag, p0, p1, p2, p3, p4, p5 }
     }
 
-    /// The last three words as a position.
-    pub(crate) fn pos(&self) -> glam::Vec3 {
-        glam::Vec3::new(f32::from_bits(self.p3), f32::from_bits(self.p4), f32::from_bits(self.p5))
+    pub(crate) fn first_pos(&self) -> glam::Vec3 {
+        glam::Vec3::from_array([self.p0, self.p1, self.p2].map(f32::from_bits))
     }
 
-    pub fn hit_frame(space: u32, sub_level_id: u64, block: [i32; 3]) -> Self {
-        let [p2, p3, p4] = block.map(|v| v as u32);
-        Self { opcode: CMD_HIT_FRAME, tag: space, p0: sub_level_id as u32, p1: (sub_level_id >> 32) as u32, p2, p3, p4, p5: 0 }
+    pub(crate) fn last_pos(&self) -> glam::Vec3 {
+        glam::Vec3::from_array([self.p3, self.p4, self.p5].map(f32::from_bits))
     }
 
-    pub fn shield_place(id: u32, center: glam::Vec3, shield_type: u32) -> Self {
-        Self::at(CMD_SHIELD_PLACE, id, [shield_type, 0, 0], center)
+    pub(crate) fn block(&self) -> [i32; 3] {
+        [self.p1, self.p2, self.p3].map(|v| v as i32)
+    }
+
+    pub fn shield_place(id: u32, space: u32, aboard: bool, block: [i32; 3], shield_type: u32) -> Self {
+        let [x, y, z] = block.map(|v| v as u32);
+        Self::with(CMD_SHIELD_PLACE, id, [space, x, y, z, shield_type | u32::from(aboard) << 8, 0])
     }
 
     pub fn shield_restore(id: u32, share: f32, quiet_timer: f32, overload_timer: f32, broken: bool) -> Self {
-        Self::at(CMD_SHIELD_RESTORE, id, [u32::from(broken), 0, 0], glam::Vec3::new(share, quiet_timer, overload_timer))
+        Self::with(CMD_SHIELD_RESTORE, id, [u32::from(broken), 0, 0, share.to_bits(), quiet_timer.to_bits(), overload_timer.to_bits()])
     }
 
     pub fn shield_power(id: u32, power: f32) -> Self {
-        Self::at(CMD_SHIELD_POWER, id, [power.to_bits(), 0, 0], glam::Vec3::ZERO)
+        Self::with(CMD_SHIELD_POWER, id, [power.to_bits(), 0, 0, 0, 0, 0])
     }
 
     pub fn shield_tune(id: u32, shield_type: u32) -> Self {
-        Self::at(CMD_SHIELD_TUNE, id, [shield_type, 0, 0], glam::Vec3::ZERO)
+        Self::with(CMD_SHIELD_TUNE, id, [shield_type, 0, 0, 0, 0, 0])
     }
 
     pub fn shield_remove(id: u32) -> Self {
-        Self::at(CMD_SHIELD_REMOVE, id, [0; 3], glam::Vec3::ZERO)
+        Self::with(CMD_SHIELD_REMOVE, id, [0; 6])
     }
 
     pub fn shields_clear() -> Self {
-        Self::at(CMD_SHIELDS_CLEAR, 0, [0; 3], glam::Vec3::ZERO)
+        Self::with(CMD_SHIELDS_CLEAR, 0, [0; 6])
     }
 
-    pub fn shield_helper(id: u32, local_pos: glam::Vec3, bonus: f32) -> Self {
-        Self::at(CMD_SHIELD_HELPER, id, [bonus.to_bits(), 0, 0], local_pos)
+    pub fn shield_helper(id: u32, space: u32, aboard: bool, block: [i32; 3], bonus: f32) -> Self {
+        let [x, y, z] = block.map(|v| v as u32);
+        Self::with(CMD_SHIELD_HELPER, id, [space, x, y, z, bonus.to_bits(), u32::from(aboard)])
     }
 
-    pub fn shot_from(from: glam::Vec3) -> Self {
-        Self::at(CMD_SHOT_FROM, 0, [0; 3], from)
+    pub fn shot(tag: u32, damage_kind: u32, damage: f32, unit: u32, limit: f32) -> Self {
+        Self::with(CMD_SHOT, tag, [damage_kind, damage.to_bits(), unit, limit.to_bits(), 0, 0])
     }
 
-    pub fn shot_to(tag: u32, to: glam::Vec3, damage_kind: u32, damage: f32, unit: u32) -> Self {
-        Self::at(CMD_SHOT_TO, tag, [damage_kind, damage.to_bits(), unit], to)
+    pub fn shot_path(id: u32, from: glam::Vec3, to: glam::Vec3) -> Self {
+        let ([a, b, c], [d, e, f]) = (from.to_array().map(f32::to_bits), to.to_array().map(f32::to_bits));
+        Self::with(CMD_SHOT_PATH, id, [a, b, c, d, e, f])
     }
 
-    pub fn blast(tag: u32, center: glam::Vec3, reach: f32, damage: f32, unit: u32) -> Self {
-        Self::at(CMD_BLAST, tag, [reach.to_bits(), damage.to_bits(), unit], center)
+    pub fn blast(tag: u32, reach: f32, damage: f32, unit: u32) -> Self {
+        Self::with(CMD_BLAST, tag, [reach.to_bits(), damage.to_bits(), unit, 0, 0, 0])
+    }
+
+    pub fn blast_at(id: u32, middle: glam::Vec3) -> Self {
+        let [a, b, c] = middle.to_array().map(f32::to_bits);
+        Self::with(CMD_BLAST_AT, id, [a, b, c, 0, 0, 0])
     }
 
     #[allow(clippy::too_many_arguments)]

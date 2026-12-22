@@ -54,9 +54,7 @@ public final class SubLevelAdapter {
     private static final Map<Long, UUID> CLIENT_SHIP_IDS = new HashMap<>();
 
     /** Where a block belongs: its sub-level and its position in that sub-level's local frame. */
-    public record Anchor(long subLevelId, BlockPos localPos) {
-        public static final Anchor WORLD_ORIGIN = new Anchor(MAIN_WORLD_SUBLEVEL_ID, BlockPos.ZERO);
-    }
+    public record Anchor(long subLevelId, BlockPos localPos) {}
 
     private SubLevelAdapter() {}
 
@@ -200,16 +198,53 @@ public final class SubLevelAdapter {
             return worldPos;
         }
         SubLevel subLevel = resolve(level, subLevelId);
-        return subLevel == null ? null : toLocal(subLevel, subLevel.logicalPose(), worldPos);
+        return subLevel == null ? null : subLevel.logicalPose().transformPositionInverse(worldPos).subtract(Vec3.atLowerCornerOf(subLevel.getPlot().getCenterBlock()));
     }
 
-    /** How far a point that rests in the world moved in the last tick as seen from the ship. Nothing on terrain. */
-    public static Vec3 localDrift(ServerLevel level, long subLevelId, Vec3 worldPos) {
-        SubLevel subLevel = subLevelId == MAIN_WORLD_SUBLEVEL_ID ? null : resolve(level, subLevelId);
-        if (subLevel == null) {
-            return Vec3.ZERO;
+    /**
+     * One ship over the tick that begins: where it is now, and where it will be if it goes on moving and turning as in
+     * the tick before. Terrain rests.
+     */
+    public static final class Motion {
+        private static final Motion REST = new Motion(null, null, Vec3.ZERO);
+
+        private final @Nullable Pose3dc now;
+        private final @Nullable Pose3dc before;
+        private final Vec3 plot;
+
+        Motion(@Nullable Pose3dc now, @Nullable Pose3dc before, Vec3 plot) {
+            this.now = now;
+            this.before = before;
+            this.plot = plot;
         }
-        return toLocal(subLevel, subLevel.logicalPose(), worldPos).subtract(toLocal(subLevel, subLevel.lastPose(), worldPos));
+
+        /** What is at this place in the world now, in the ship's coordinates. */
+        public Vec3 localNow(Vec3 world) {
+            return now == null ? world : now.transformPositionInverse(world).subtract(plot);
+        }
+
+        /** What is at this place at the end of the tick, in the coordinates of the ship as it will then stand. */
+        public Vec3 localNext(Vec3 world) {
+            return now == null ? world : now.transformPositionInverse(before.transformPosition(now.transformPositionInverse(world))).subtract(plot);
+        }
+
+        /** Where a point of the ship is in the world, from the beginning of the tick (0) to its end (1). */
+        public Vec3 worldAt(Vec3 local, double time) {
+            if (now == null) {
+                return local;
+            }
+            Vec3 start = now.transformPosition(local.add(plot));
+            return start.lerp(now.transformPosition(before.transformPositionInverse(start)), time);
+        }
+    }
+
+    /** Null if the ship is not loaded. */
+    public static @Nullable Motion motionOf(ServerLevel level, long subLevelId) {
+        if (subLevelId == MAIN_WORLD_SUBLEVEL_ID) {
+            return Motion.REST;
+        }
+        SubLevel subLevel = resolve(level, subLevelId);
+        return subLevel == null ? null : new Motion(subLevel.logicalPose(), subLevel.lastPose(), Vec3.atLowerCornerOf(subLevel.getPlot().getCenterBlock()));
     }
 
     /** Where a position in the level is in the world: on a ship if it lies in the ship's plot, else where it says. */
@@ -217,8 +252,35 @@ public final class SubLevelAdapter {
         return SableCompanion.INSTANCE.projectOutOfSubLevel(level, levelPos);
     }
 
-    private static Vec3 toLocal(SubLevel subLevel, Pose3dc pose, Vec3 worldPos) {
-        return pose.transformPositionInverse(worldPos).subtract(Vec3.atLowerCornerOf(subLevel.getPlot().getCenterBlock()));
+    /**
+     * Where many positions of a level are in the world, such as all blocks of one explosion. Only for use at once, as ships
+     * move: it remembers the ship of the position before, so that a crowd of blocks costs one search and not one each.
+     */
+    public static final class Places {
+        /** Plots lie about 20 million blocks out, so what is this near to a place in the world is in the world too. */
+        private static final double SAME_WORLD = 1024.0;
+
+        private final ServerLevel level;
+        private final Vec3 near;
+        private @Nullable SubLevel last;
+
+        /** @param near a place in the world, not in a plot */
+        public Places(ServerLevel level, Vec3 near) {
+            this.level = level;
+            this.near = near;
+        }
+
+        /** Whether this position is surely not in a plot, so that it is where it says. */
+        public boolean isInWorld(double x, double z) {
+            return Math.abs(x - near.x) < SAME_WORLD && Math.abs(z - near.z) < SAME_WORLD;
+        }
+
+        public Vec3 outOfPlot(Vec3 levelPos) {
+            if (last == null || !last.getPlot().contains(levelPos)) {
+                last = SableCompanion.INSTANCE.getContaining(level, levelPos) instanceof SubLevel subLevel ? subLevel : null;
+            }
+            return last == null ? levelPos : last.logicalPose().transformPosition(levelPos);
+        }
     }
 
     /**

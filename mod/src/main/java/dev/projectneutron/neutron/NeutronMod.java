@@ -53,6 +53,9 @@ public final class NeutronMod {
         NeoForge.EVENT_BUS.addListener(simManager::onEntityJoin);
         NeoForge.EVENT_BUS.addListener(simManager::onEntityLeave);
         NeoForge.EVENT_BUS.addListener(simManager::onExplosion);
+        NeoForge.EVENT_BUS.addListener(simManager::onEntityTickPre);
+        NeoForge.EVENT_BUS.addListener(simManager::onChunkUnload);
+        NeoForge.EVENT_BUS.addListener(simManager::onServerStopping);
         NeoForge.EVENT_BUS.addListener(simManager::onPlayerLoggedIn);
         NeoForge.EVENT_BUS.addListener(simManager::onPlayerLoggedOut);
         NeoForge.EVENT_BUS.addListener(simManager::onServerStopped);

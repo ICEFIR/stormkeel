@@ -648,58 +648,60 @@ class FfiRoundTripTest {
     @Test
     void shieldsTakeHitsAndTellTheirStateOverJni() {
         try (NativeSimBridge bridge = new NativeSimBridge(8192, 8192)) {
-            final long ship = 0x0001_0002_8000_0099L;
-            int room = bridge.room();
-            assertTrue(bridge.queueShieldsClear());
-            assertTrue(bridge.queueHitFrame(5, ship, new BlockPos(20_000_000, 0, 0)));
-            assertTrue(bridge.queueShieldPlace(7, new Vec3(1.0, 2.0, 3.0), NativeSimBridge.SHIELD_TYPE_KINETIC_DEFLECTOR));
-            assertTrue(bridge.queueShieldRestore(7, 0.5f, 1.5f, 0.0f, false));
-            assertTrue(bridge.queueShieldPower(7, 1.0f));
-            assertTrue(bridge.queueShieldHelper(8, Vec3.ZERO, 0.5f));
-            // Along the edge of the dome, so that gold makes it bounce; then a blast beside it.
-            assertTrue(bridge.queueShotFrom(new Vec3(-19.0, 9.0, 3.0)));
-            assertTrue(bridge.queueShotTo(11, new Vec3(21.0, 9.0, 3.0), NativeSimBridge.DMG_KINETIC_AP, 10.0f));
-            assertTrue(bridge.queueBlast(12, new Vec3(1.0, 2.0, 11.5), 8.0f, 57.0f));
-            assertEquals(room - 9, bridge.room());
+            BlockPos block = new BlockPos(20_000_001, 2, -19_999_997);
+            Vec3 center = Vec3.atCenterOf(block);
+            ShieldCommands out = bridge.shields();
+            int room = out.room();
+            assertTrue(out.clearAll());
+            assertTrue(out.place(7, 5, true, block, NativeSimBridge.SHIELD_TYPE_KINETIC_DEFLECTOR));
+            assertTrue(out.restore(7, 0.5f, 1.5f, 0.0f, false));
+            assertTrue(out.power(7, 1.0f));
+            assertTrue(out.helper(8, 5, true, BlockPos.ZERO, 0.5f));
+            // Along the edge of the dome, so that gold makes it bounce.
+            assertTrue(out.shot(11, NativeSimBridge.DMG_KINETIC_AP, 10.0f, 1.0f));
+            assertTrue(out.path(7, block, center.add(-20.0, 7.0, 0.0), center.add(20.0, 7.0, 0.0)));
+            assertEquals(room - 7, out.room());
+            assertEquals(-1, bridge.mirrorIndex(7));
             NativeSimBridge.StepSummary step = bridge.stepTick(1L, 0.0f, NativeSimBridge.FLAG_COMMANDS_ONLY);
             assertEquals(0, step.nanSanitizedCount());
             assertEquals(1, step.activeShields());
 
-            Map<Integer, NativeSimBridge.SimEvent> hits = new HashMap<>();
-            NativeSimBridge.SimEvent state = null;
-            for (int i = 0; i < bridge.lastEventCount(); i++) {
-                NativeSimBridge.SimEvent ev = bridge.readEvent(i);
-                if (ev.opcode() == NativeSimBridge.EVT_SHIELD_HIT) {
-                    hits.put(ev.tagOrBloc(), ev);
-                } else if (ev.opcode() == NativeSimBridge.EVT_SHIELD_STATE) {
-                    state = ev;
-                } else if (ev.opcode() == NativeSimBridge.EVT_AUDIO_EMIT || ev.opcode() == NativeSimBridge.EVT_VFX_EMIT) {
-                    assertEquals(ship, ev.primaryU64(), "effects belong to the ship");
-                }
-            }
-            assertEquals(Set.of(11, 12), hits.keySet());
-            assertEquals(7, hits.get(11).shieldId());
-            assertTrue(hits.get(11).shieldBounced() && !hits.get(11).shieldBroke());
-            assertEquals(5.0f, hits.get(11).shieldDamageTaken(), 0.01f);
-            assertEquals(9.0f, hits.get(11).posY(), 0.01f);
-            assertFalse(hits.get(12).shieldBounced());
-            assertEquals(10.5f, hits.get(12).posZ(), 0.01f);
-            assertNotNull(state);
-            assertEquals(7, state.tagOrBloc());
-            assertEquals(7.5f, state.shieldRadius());
-            assertTrue(state.shieldShare() > 0.0f && state.shieldShare() < 0.5f, "share " + state.shieldShare());
-            assertEquals((int) Math.ceil(state.shieldShare() * 32), state.shieldStep());
-            assertEquals(3.0f, state.shieldQuietSeconds());
-            assertEquals(0.0f, state.shieldBrokenSeconds());
+            NativeSimBridge.SimEvent hit = bridge.readEvent(0);
+            assertEquals(NativeSimBridge.EVT_SHIELD_HIT, hit.opcode(), "what was decided comes first");
+            assertEquals(11, hit.tagOrBloc());
+            assertEquals(7, hit.shieldId());
+            assertTrue(hit.shieldBounced());
+            assertEquals(7.5f, hit.posY(), 0.001f);
+            assertEquals(0.5f - Math.sqrt(7.5 * 7.5 - 49.0) / 40.0, hit.shieldHitTime(), 0.0001f);
+            int at = bridge.mirrorIndex(7);
+            assertEquals(0.5f - 5.0f / 570.0f, bridge.mirrorShare(at), 1.0e-5f);
+            assertEquals(3.0f, bridge.mirrorQuietSeconds(at));
+            assertFalse(bridge.mirrorBroken(at));
 
-            bridge.queueShieldRestore(7, 0.0f, 0.0f, 4.0f, true);
-            bridge.queueShieldTune(7, NativeSimBridge.SHIELD_TYPE_FARADAY_WARD);
-            bridge.stepTick(1L, 0.0f, NativeSimBridge.FLAG_COMMANDS_ONLY);
-            assertEquals(255, bridge.readEvent(0).shieldStep());
-            assertEquals(4.0f, bridge.readEvent(0).shieldBrokenSeconds());
-            bridge.queueShieldRemove(7);
-            assertEquals(0, bridge.stepTick(1L, 0.0f, NativeSimBridge.FLAG_COMMANDS_ONLY).activeShields());
+            // An explosion beside it, by the narrow way.
+            ShieldCommands now = bridge.shieldsNow();
+            assertTrue(now.blast(12, 8.0f, 1.0e6f));
+            assertTrue(now.blastAt(7, block, center.add(0.0, 0.0, 8.5)));
+            assertEquals(1, bridge.sendShieldsNow());
+            assertEquals(NativeSimBridge.EVT_SHIELD_HIT, bridge.factOpcode(0));
+            assertEquals(12, bridge.factTag(0));
+            assertEquals(7, bridge.factShield(0));
+            assertEquals(NativeSimBridge.SHIELD_BROKE, bridge.factFlags(0));
+            assertEquals(8.0f, bridge.factZ(0), 0.001f);
+            assertTrue(bridge.mirrorBroken(at));
+            assertEquals(6.0f, bridge.mirrorBrokenSeconds(at));
+            assertEquals(0, bridge.sendShieldsNow(), "nothing is asked twice");
+
+            now.remove(7);
+            bridge.sendShieldsNow();
+            assertEquals(-1, bridge.mirrorIndex(7));
         }
+    }
+
+    @Test
+    void theGameReadsTheNumbersRustHas() {
+        ShieldTuning tuning = ShieldTuning.SHIPPED;
+        assertTrue(tuning.radius() > 0.0f && tuning.fullSpeedRpm() > 0.0f && tuning.stressPerRpm() > 0.0f && tuning.blastPerBlock() > 0.0f);
     }
 
     @Test

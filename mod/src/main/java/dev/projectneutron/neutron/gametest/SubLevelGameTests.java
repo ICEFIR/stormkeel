@@ -12,7 +12,7 @@ import dev.projectneutron.neutron.block.ViscousTurbineBlockEntity;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import dev.projectneutron.neutron.net.NeutronBattleSnapshotPayload;
 import dev.projectneutron.neutron.net.NeutronBattleSnapshotPayload.DrydockHoloDto;
-import dev.projectneutron.neutron.net.NeutronBattleSnapshotPayload.ShieldDomeDto;
+import dev.projectneutron.neutron.net.NeutronShieldsPayload;
 import dev.projectneutron.neutron.net.NeutronShipIdsPayload;
 import dev.projectneutron.neutron.net.NeutronSimEventsPayload;
 import dev.projectneutron.neutron.sim.NativeSimBridge;
@@ -316,7 +316,7 @@ public final class SubLevelGameTests {
         private final EmbeddedChannel channel;
         private final Map<Long, UUID> ships = new HashMap<>();
         private final Set<Long> cuesFrom = new HashSet<>();
-        private List<ShieldDomeDto> domes = List.of();
+        private final List<NeutronShieldsPayload.Dome> domes = new ArrayList<>();
 
         ClientReplay(GameTestHelper helper, ServerPlayer player) {
             this.helper = helper;
@@ -336,9 +336,15 @@ public final class SubLevelGameTests {
                         ids.ships().forEach(ship -> ships.put(ship.id(), ship.shipUuid()));
                     }
                     case NeutronBattleSnapshotPayload snapshot -> {
-                        domes = snapshot.shieldDomes();
-                        domes.forEach(dome -> assertKnown(dome.subLevelId(), "shield"));
                         snapshot.drydockHolos().forEach(holo -> assertKnown(holo.subLevelId(), "hologram"));
+                    }
+                    case NeutronShieldsPayload shields -> {
+                        if (shields.reset()) {
+                            domes.clear();
+                        }
+                        domes.removeIf(dome -> shields.gone().contains(dome.id()) || shields.placed().stream().anyMatch(now -> now.id() == dome.id()));
+                        domes.addAll(shields.placed());
+                        shields.placed().forEach(dome -> assertKnown(dome.subLevelId(), "shield"));
                     }
                     case NeutronSimEventsPayload events -> {
                         events.audioCues().forEach(cue -> assertKnown(cue.subLevelId(), "sound"));
@@ -374,7 +380,7 @@ public final class SubLevelGameTests {
     }
 
     private static void assertDome(GameTestHelper helper, ServerLevel level, BlockPos projector, int type, String when) {
-        List<ShieldDomeDto> domes = domesOn(level, SubLevelAdapter.anchorOf(level, projector).subLevelId());
+        List<NeutronShieldsPayload.Dome> domes = domesOn(level, SubLevelAdapter.anchorOf(level, projector).subLevelId());
         helper.assertTrue(domes.size() == 1 && domes.getFirst().shieldType() == type, "expected one mode " + type + " shield " + when + ", got " + domes);
     }
 
@@ -560,7 +566,7 @@ public final class SubLevelGameTests {
     }
 
     private static void assertSettings(GameTestHelper helper, ServerLevel level, long id, String when) {
-        List<ShieldDomeDto> domes = domesOn(level, id);
+        List<NeutronShieldsPayload.Dome> domes = domesOn(level, id);
         helper.assertTrue(domes.size() == 1 && domes.getFirst().shieldType() == 3, "shield mode 3 lost " + when + ": " + domes);
         List<DrydockHoloDto> holos = holosOn(level, id);
         helper.assertTrue(
@@ -580,9 +586,9 @@ public final class SubLevelGameTests {
     ) {
         use(helper, level, plotPos);
 
-        List<ShieldDomeDto> domes = domesOn(level, shield.subLevelId());
+        List<NeutronShieldsPayload.Dome> domes = domesOn(level, shield.subLevelId());
         helper.assertTrue(domes.size() == 1, "one ship shield must be tracked, got " + domes);
-        ShieldDomeDto dome = domes.getFirst();
+        NeutronShieldsPayload.Dome dome = domes.getFirst();
         assertNear(
             helper, "shield dome", new Vec3(dome.x(), dome.y(), dome.z()), Vec3.atCenterOf(shield.localPos()), 1.0e-6
         );
@@ -642,8 +648,8 @@ public final class SubLevelGameTests {
         return SubLevelAssemblyHelper.assembleBlocks(level, dock, blocks, bounds);
     }
 
-    private static List<ShieldDomeDto> domesOn(ServerLevel level, long subLevelId) {
-        return NeutronSimManager.getInstance().buildDimensionSnapshot(level.dimension(), ship -> true).shieldDomes().stream()
+    private static List<NeutronShieldsPayload.Dome> domesOn(ServerLevel level, long subLevelId) {
+        return NeutronSimManager.getInstance().shieldDomes(level.dimension(), ship -> true).stream()
             .filter(dome -> dome.subLevelId() == subLevelId)
             .toList();
     }

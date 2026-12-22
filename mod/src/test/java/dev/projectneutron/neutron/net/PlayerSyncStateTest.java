@@ -84,15 +84,15 @@ class PlayerSyncStateTest {
     void snapshotsGoOutOnlyWhenTheyChange() {
         PlayerSyncState sync = new PlayerSyncState();
         sync.beginTick(BUDGET);
-        var dome = new NeutronBattleSnapshotPayload.ShieldDomeDto(1, 0L, 1f, 2f, 3f, 7.5f, 1, 32);
-        var snapshot = new NeutronBattleSnapshotPayload(1L, true, List.of(dome), List.of());
+        var holo = new NeutronBattleSnapshotPayload.DrydockHoloDto(0L, 1f, 2f, 3f, 0.5f, 1);
+        var snapshot = new NeutronBattleSnapshotPayload(1L, true, List.of(holo));
         FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
         NeutronBattleSnapshotPayload.encode(buf, snapshot);
         assertTrue(buf.readableBytes() <= snapshot.wireBytes(), "the budget must cover the encoded size");
 
         assertTrue(sync.updateSnapshot(snapshot));
         assertEquals(BUDGET - snapshot.wireBytes(), sync.remainingBytes());
-        assertFalse(sync.updateSnapshot(new NeutronBattleSnapshotPayload(2L, true, List.of(dome), List.of())));
-        assertTrue(sync.updateSnapshot(new NeutronBattleSnapshotPayload(3L, true, List.of(), List.of())));
+        assertFalse(sync.updateSnapshot(new NeutronBattleSnapshotPayload(2L, true, List.of(holo))));
+        assertTrue(sync.updateSnapshot(new NeutronBattleSnapshotPayload(3L, true, List.of())));
     }
 }

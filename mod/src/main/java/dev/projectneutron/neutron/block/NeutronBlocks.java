@@ -2,6 +2,7 @@ package dev.projectneutron.neutron.block;
 
 import com.simibubi.create.api.stress.BlockStressValues;
 import dev.projectneutron.neutron.NeutronMod;
+import dev.projectneutron.neutron.sim.ShieldTuning;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.SoundType;
@@ -86,7 +87,7 @@ public final class NeutronBlocks {
 
     /** What our machines take from a Create shaft, in stress units for each turn per minute. */
     public static void registerStress() {
-        BlockStressValues.IMPACTS.register(SHIELD_PROJECTOR.get(), () -> 8.0);
+        BlockStressValues.IMPACTS.register(SHIELD_PROJECTOR.get(), ShieldTuning.SHIPPED::stressPerRpm);
     }
 
     private static BlockBehaviour.Properties metalProps(MapColor color, float destroyTime, float explosionResistance) {

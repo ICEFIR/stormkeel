@@ -5,6 +5,8 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
 use neutron_ffi::ships::*;
+use neutron_ffi::{create_world_inner, destroy_world_inner, shield_batch_buffers, MIRROR_ROOM};
+use neutron_sim::abi::{RawCommand, RawEvent};
 
 struct Counting;
 
@@ -215,4 +217,24 @@ fn news_beside_a_ship_at_rest_takes_no_memory() {
     let waits = &out[TICK_HEADER + 152..][..4];
     assert_eq!(waits, [0; 4], "it lies on the floor");
     close(world).unwrap();
+}
+
+/// D-062: explosions ask shields outside the one call per tick, so asking has to be next to free.
+#[test]
+fn an_explosion_at_shields_allocates_nothing() {
+    let world = create_world_inner();
+    let slab = |cmds: &[RawCommand]| cmds.iter().flat_map(|c| c.to_le_bytes()).collect::<Vec<u8>>();
+    let (mut facts, mut mirror) = (vec![0; 64 * RawEvent::SIZE], vec![0; MIRROR_ROOM]);
+    let place: Vec<_> = (1..=16).flat_map(|id| [RawCommand::shield_place(id, 1, false, [0; 3], 0), RawCommand::shield_restore(id, 1.0, 0.0, 0.0, false)]).collect();
+    let mut blast = vec![RawCommand::blast(1, 8.0, 0.01, 0)];
+    blast.extend((1..=16).map(|id| RawCommand::blast_at(id, glam::Vec3::new(9.5, 0.5, 0.5))));
+    let (place, blast) = (slab(&place), slab(&blast));
+    shield_batch_buffers(world, &place, &mut facts, &mut mirror);
+    shield_batch_buffers(world, &blast, &mut facts, &mut mirror);
+    let before = COUNT.get();
+    for _ in 0..1000 {
+        assert_eq!(shield_batch_buffers(world, &blast, &mut facts, &mut mirror), 16);
+    }
+    assert_eq!(COUNT.get(), before);
+    destroy_world_inner(world);
 }

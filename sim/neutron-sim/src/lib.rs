@@ -41,8 +41,7 @@ use serde::{Deserialize, Serialize};
 use crate::abi::{
     RawCommand, RawEvent, StepInputHeader, StepOutputHeader, ABI_VERSION, CMD_DRYDOCK_REPAIR_STEP,
     CMD_EMIT_AUDIO_CUE, CMD_EVAL_AA_ENGAGEMENT, CMD_EVAL_ARMOR_IMPACT, CMD_EVAL_SALVAGE,
-    CMD_EVAL_SHELL_FUSE, CMD_EVAL_TORPEDO_INTERCEPT, CMD_BLAST, CMD_HIT_FRAME, CMD_SHIELDS_CLEAR, CMD_SHIELD_HELPER, CMD_SHIELD_PLACE,
-    CMD_SHIELD_POWER, CMD_SHIELD_REMOVE, CMD_SHIELD_RESTORE, CMD_SHIELD_TUNE, CMD_SHOT_FROM, CMD_SHOT_TO, IN_HALF_HEARTS,
+    CMD_EVAL_SHELL_FUSE, CMD_EVAL_TORPEDO_INTERCEPT,
     CMD_LAG_COMP_RAYCAST, CMD_LAUNCH_STRIKE_WING, CMD_MARKET_TRADE, CMD_PLAYER_BUBBLE_POS,
     CMD_RECORD_SHIP_POSE, CMD_REGISTER_CANONICAL_SHIP, CMD_SET_EFFECT_ORIGIN,
     CMD_SHIP_LOCALIZED_HIT, CMD_SHIP_TOGGLE_VALVE, CMD_SOLVE_FIRE_CONTROL, CMD_STEP_MACRO_HOURS,
@@ -71,7 +70,7 @@ use crate::fluid::FluidVessel;
 use crate::lag_comp::PoseHistoryRing;
 use crate::missile::MissileBank;
 use crate::politics::EmpireId;
-use crate::shield_bank::{HitFrame, Outlet, ShieldBank};
+use crate::shield_bank::{ShieldBank, ShieldBatch};
 use crate::ship_graph::{ShipSubsystemGraph, VfxEmission, VfxKind};
 use crate::state_hash::{hashed, must, StateHash};
 use crate::torpedo::{evaluate_torpedo_intercept, TorpedoStatus};
@@ -134,6 +133,14 @@ pub struct WorldSim {
     audio_coalescer: AudioCoalescer,
     #[serde(skip)]
     events_scratch: Vec<RawEvent>,
+    #[serde(skip)]
+    facts_scratch: Vec<RawEvent>,
+    #[serde(skip, default = "any_number")]
+    event_room: usize,
+}
+
+fn any_number() -> usize {
+    usize::MAX
 }
 
 // Not in the hash: `balance` is built into the program, private and never changed, and every buffer is emptied before
@@ -141,7 +148,7 @@ pub struct WorldSim {
 hashed!(WorldSim {
     tick, missiles, shields, fluid_vessels, ships, squadrons, pose_history, macro_world,
 } leaves out {
-    balance, bubble_positions_scratch, bubble_events_scratch, vfx_scratch, squadron_updates_scratch, audio_coalescer, events_scratch,
+    balance, bubble_positions_scratch, bubble_events_scratch, vfx_scratch, squadron_updates_scratch, audio_coalescer, events_scratch, facts_scratch, event_room,
 } if Self::fits);
 
 fn rules() -> BalanceConfig {
@@ -177,6 +184,8 @@ impl WorldSim {
             squadron_updates_scratch: Vec::with_capacity(32),
             audio_coalescer: AudioCoalescer::new(),
             events_scratch: Vec::with_capacity(128),
+            facts_scratch: Vec::with_capacity(128),
+            event_room: any_number(),
         }
     }
 
@@ -216,10 +225,13 @@ impl WorldSim {
         let mut bubble_hydrate_r = 256.0_f32;
         let mut bubble_dehydrate_r = 384.0_f32;
         let mut effect_origin = EffectFrame::default();
-        let mut hit_frame = HitFrame::default();
-        let mut shot_from = Vec3::ZERO;
+        self.facts_scratch.clear();
+        let mut shields = ShieldBatch::new(&self.balance.shields, &mut self.facts_scratch);
 
         for cmd in commands {
+            if self.shields.command(cmd, &mut shields) {
+                continue;
+            }
             match cmd.opcode {
                 CMD_STEP_MACRO_HOURS => {
                     let hours = cmd.p0.min(24);
@@ -716,28 +728,6 @@ impl WorldSim {
                         }
                     }
                 }
-                CMD_HIT_FRAME => hit_frame = HitFrame { space: cmd.tag, sub_level_id: u64::from(cmd.p0) | u64::from(cmd.p1) << 32, block: [cmd.p2, cmd.p3, cmd.p4].map(|v| v as i32) },
-                CMD_SHOT_FROM => shot_from = cmd.pos(),
-                CMD_SHIELDS_CLEAR => self.shields = ShieldBank::default(),
-                CMD_SHIELD_REMOVE => self.shields.remove(cmd.tag),
-                CMD_SHIELD_PLACE | CMD_SHIELD_RESTORE | CMD_SHIELD_POWER | CMD_SHIELD_TUNE | CMD_SHIELD_HELPER | CMD_SHOT_TO | CMD_BLAST => {
-                    let config = &self.balance.shields;
-                    let out = &mut Outlet { events: &mut self.events_scratch, audio: &mut self.audio_coalescer, refused_numbers: &mut nan_sanitized_cmds };
-                    let (id, p0, p1) = (cmd.tag, f32::from_bits(cmd.p0), f32::from_bits(cmd.p1));
-                    let damage = p1 * if cmd.p2 == IN_HALF_HEARTS { config.rules.per_half_heart } else { 1.0 };
-                    match cmd.opcode {
-                        CMD_SHIELD_PLACE => self.shields.place(id, hit_frame, cmd.pos(), cmd.p0, config, out),
-                        CMD_SHIELD_RESTORE => {
-                            let Vec3 { x: share, y: quiet, z: overload } = cmd.pos();
-                            self.shields.restore(id, share, quiet, overload, cmd.p0 != 0, out);
-                        }
-                        CMD_SHIELD_POWER => self.shields.set_power(id, p0, out),
-                        CMD_SHIELD_TUNE => self.shields.retune(id, cmd.p0, config, out),
-                        CMD_SHIELD_HELPER => self.shields.report_helper(id, hit_frame, cmd.pos(), p0, &config.rules, out),
-                        CMD_SHOT_TO => self.shields.shot(id, hit_frame, shot_from, cmd.pos(), cmd.p0, damage, config, out),
-                        _ => self.shields.blast(id, hit_frame, cmd.pos(), p0, damage, config, out),
-                    }
-                }
                 CMD_SOLVE_FIRE_CONTROL => {
                     let rel_x = f32::from_bits(cmd.p0);
                     let rel_y = f32::from_bits(cmd.p1);
@@ -1155,8 +1145,11 @@ impl WorldSim {
         self.audio_coalescer
             .drain_budgeted_into(&mut self.events_scratch);
 
-        // Before time passes: what is told is part of the state the hash covers.
-        self.shields.tell(&mut self.events_scratch);
+        // Before time passes: what is told is part of the state the hash covers. Facts and everything else go first.
+        self.shields.finish(&mut shields);
+        nan_sanitized_cmds = nan_sanitized_cmds.saturating_add(shields.refused_numbers);
+        let room = self.event_room.saturating_sub(self.facts_scratch.len() + self.events_scratch.len());
+        self.shields.tell(room, &mut self.events_scratch);
 
         let mut out = if commands_only {
             StepOutputHeader {
@@ -1174,12 +1167,36 @@ impl WorldSim {
             self.step_with_header(input)
         };
         out.nan_sanitized_count = out.nan_sanitized_count.saturating_add(nan_sanitized_cmds);
-        out.event_count = self.events_scratch.len().min(u32::MAX as usize) as u32;
+        out.event_count = (self.facts_scratch.len() + self.events_scratch.len()).min(u32::MAX as usize) as u32;
         out
     }
 
     pub fn last_events(&self) -> &[RawEvent] {
         &self.events_scratch
+    }
+
+    /// What the last batch decided about shields. It has to reach the caller whole, before all other events.
+    pub fn last_facts(&self) -> &[RawEvent] {
+        &self.facts_scratch
+    }
+
+    /// How many events and facts the caller can take. News that only show wait if there is no room.
+    pub fn set_event_room(&mut self, room: usize) {
+        self.event_room = room;
+    }
+
+    /// The narrow way for explosions, which need their answer while the game's tick runs: only commands about shields, no
+    /// time, no hash, nothing else of the world. The facts are in [`Self::last_facts`]. Says whether shields came or went.
+    pub fn shield_batch(&mut self, commands: impl Iterator<Item = RawCommand>) -> bool {
+        self.facts_scratch.clear();
+        let mut batch = ShieldBatch::new(&self.balance.shields, &mut self.facts_scratch);
+        let mut moved = false;
+        for cmd in commands {
+            moved |= !matches!(cmd.opcode, abi::CMD_BLAST | abi::CMD_BLAST_AT | abi::CMD_SHOT | abi::CMD_SHOT_PATH);
+            self.shields.command(&cmd, &mut batch);
+        }
+        self.shields.finish(&mut batch);
+        moved
     }
 }
 
@@ -1651,7 +1668,7 @@ mod tests {
         fn run_scenario() -> (Vec<u64>, Vec<u32>) {
             let mut world = WorldSim::new();
             for s in 0..20 {
-                world.shields.add(1, ShieldVolume::new(s, Vec3::ZERO, 8.0, 250.0));
+                world.shields.add(ShieldVolume::new(s, Vec3::ZERO, 8.0, 250.0));
                 world.fluid_vessels.push(FluidVessel::new(
                     s,
                     if s % 2 == 0 { FluidKind::Honey } else { FluidKind::CryoCoolant },

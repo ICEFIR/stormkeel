@@ -126,6 +126,11 @@ tasks.withType(ProcessResources).configureEach {
         expand replaceProperties
     }
 
+    // The numbers of shields that the game itself needs. Rust has the same file built in.
+    from(rootProject.file('../config/balance/shields.toml')) {
+        into 'neutron/balance'
+    }
+
     // Bundle host-built Rust native library into META-INF/natives/<platform>/ when available.
     def osName = System.getProperty('os.name').toLowerCase(Locale.ROOT)
     def osArch = System.getProperty('os.arch').toLowerCase(Locale.ROOT)

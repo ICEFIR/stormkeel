@@ -18,11 +18,16 @@ use jni::sys::{jbyteArray, jint, jlong, jlongArray};
 use jni::JNIEnv;
 
 use neutron_sim::abi::{
+    CMD_BLAST_AT, CMD_SHIELD_PLACE, MIRROR_ENTRY, MIRROR_HEADER,
     RawCommand, RawEvent, StepInputHeader, StepOutputHeader, ABI_VERSION, MAX_COMMANDS_PER_TICK, MAX_SNAPSHOT_BYTES,
     STATUS_ABI_MISMATCH, STATUS_BUFFER_TOO_SMALL, STATUS_EVENT_OVERFLOW,
     STATUS_INVALID_WORLD, STATUS_PANIC_RECOVERED,
 };
+use neutron_sim::shield_bank::MAX_SHIELDS;
 use neutron_sim::WorldSim;
+
+/// A mirror has room for every shield there can be, so it never has to grow.
+pub const MIRROR_ROOM: usize = MIRROR_HEADER + MAX_SHIELDS * MIRROR_ENTRY;
 
 struct FfiWorldEntry {
     sim: WorldSim,
@@ -50,8 +55,47 @@ pub fn ranges_disjoint(a_ptr: usize, a_len: usize, b_ptr: usize, b_len: usize) -
     a_end <= b_ptr || b_end <= a_ptr
 }
 
-/// Pure-Rust entry point shared by JNI and unit tests.
-pub fn step_world_buffers(world_handle: i64, input: &[u8], output: &mut [u8]) -> u32 {
+/// The commands in a slab that holds nothing else.
+fn commands(slab: &[u8]) -> impl ExactSizeIterator<Item = RawCommand> + '_ {
+    slab.as_chunks::<{ RawCommand::SIZE }>().0.iter().map(|bytes| RawCommand::from_le_bytes(bytes).expect("it is as long as a command"))
+}
+
+fn write_events(events: &[RawEvent], out: &mut [u8]) {
+    for (out, ev) in out.as_chunks_mut::<{ RawEvent::SIZE }>().0.iter_mut().zip(events) {
+        *out = ev.to_le_bytes();
+    }
+}
+
+/// Shields come out of a batch as at most one fact for each command. With less room than that nothing is done at all,
+/// so what was decided always arrives.
+fn facts_fit(cmds: impl Iterator<Item = RawCommand>, room: usize) -> bool {
+    cmds.filter(|c| (CMD_SHIELD_PLACE..=CMD_BLAST_AT).contains(&c.opcode)).count() <= room
+}
+
+/// The narrow way for explosions: `input` holds only commands about shields. Writes their facts and what these changed in
+/// the mirror. Returns the number of facts, or less than 0 if nothing was done.
+pub fn shield_batch_buffers(world_handle: i64, input: &[u8], output: &mut [u8], mirror: &mut [u8]) -> i32 {
+    catch_unwind(AssertUnwindSafe(|| {
+        let mut guard = worlds().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let Some(entry) = guard.get_mut(&world_handle) else { return -(STATUS_INVALID_WORLD as i32) };
+        if !facts_fit(commands(input), output.len() / RawEvent::SIZE) || mirror.len() < MIRROR_ROOM {
+            return -(STATUS_BUFFER_TOO_SMALL as i32);
+        }
+        let moved = entry.sim.shield_batch(commands(input));
+        let facts = entry.sim.last_facts();
+        write_events(facts, output);
+        if moved {
+            entry.sim.shields.mirror(mirror);
+        } else {
+            entry.sim.shields.mirror_hits(facts, mirror);
+        }
+        facts.len() as i32
+    }))
+    .unwrap_or(-(STATUS_PANIC_RECOVERED as i32))
+}
+
+/// Pure-Rust entry point shared by JNI and unit tests. `mirror` gets the exact state of every shield, if there is one.
+pub fn step_world_buffers(world_handle: i64, input: &[u8], output: &mut [u8], mirror: Option<&mut [u8]>) -> u32 {
     if output.len() < StepOutputHeader::SIZE {
         return STATUS_BUFFER_TOO_SMALL;
     }
@@ -90,17 +134,22 @@ pub fn step_world_buffers(world_handle: i64, input: &[u8], output: &mut [u8]) ->
             }
         }
 
-        let mut out_header = entry.sim.step_with_commands(header, &entry.cmd_scratch);
-        let events = entry.sim.last_events();
         let max_events = (output.len() - StepOutputHeader::SIZE) / RawEvent::SIZE;
-        let written_events = events.len().min(max_events);
-        for (i, ev) in events.iter().take(written_events).enumerate() {
-            let off = StepOutputHeader::SIZE + i * RawEvent::SIZE;
-            output[off..off + RawEvent::SIZE].copy_from_slice(&ev.to_le_bytes());
+        if !facts_fit(entry.cmd_scratch.iter().copied(), max_events) || mirror.as_ref().is_some_and(|m| m.len() < MIRROR_ROOM) {
+            return write_error(output, STATUS_BUFFER_TOO_SMALL);
         }
-        out_header.event_count = written_events as u32;
-        if events.len() > max_events {
+        entry.sim.set_event_room(max_events);
+        let mut out_header = entry.sim.step_with_commands(header, &entry.cmd_scratch);
+        let (facts, events) = (entry.sim.last_facts(), entry.sim.last_events());
+        let (first, rest) = output[StepOutputHeader::SIZE..].split_at_mut(facts.len() * RawEvent::SIZE);
+        write_events(facts, first);
+        write_events(events, rest);
+        out_header.event_count = (facts.len() + events.len()).min(max_events) as u32;
+        if facts.len() + events.len() > max_events {
             out_header.status_code = STATUS_EVENT_OVERFLOW;
+        }
+        if let Some(mirror) = mirror {
+            entry.sim.shields.mirror(mirror);
         }
         output[..StepOutputHeader::SIZE].copy_from_slice(&out_header.to_le_bytes());
         out_header.status_code
@@ -206,49 +255,66 @@ pub extern "system" fn Java_dev_projectneutron_neutron_sim_NativeSimBridge_nativ
     let _ = catch_unwind(|| destroy_world_inner(world_handle));
 }
 
+/// Three direct buffers of Java's as slices, if they are what they should be and none overlaps another.
+///
+/// # Safety
+/// The slices must not outlive the call Java made, which keeps the buffers alive, and Java must not use them meanwhile.
+unsafe fn slabs<'a>(env: &JNIEnv, [(input, input_len), (output, output_cap), (mirror, mirror_cap)]: [(&JByteBuffer, jint); 3]) -> Option<(&'a [u8], &'a mut [u8], &'a mut [u8])> {
+    let slab = |buffer: &JByteBuffer, len: jint| {
+        let (address, room) = (env.get_direct_buffer_address(buffer).ok()?, env.get_direct_buffer_capacity(buffer).ok()?);
+        Some((address, usize::try_from(len).ok()?.min(room)))
+    };
+    let (a, b, c) = (slab(input, input_len)?, slab(output, output_cap)?, slab(mirror, mirror_cap)?);
+    let apart = |x: (*mut u8, usize), y: (*mut u8, usize)| ranges_disjoint(x.0 as usize, x.1, y.0 as usize, y.1);
+    // Overlapping slices of which one can be written would be undefined behaviour.
+    (apart(a, b) && apart(a, c) && apart(b, c)).then(|| unsafe {
+        (std::slice::from_raw_parts(a.0, a.1), std::slice::from_raw_parts_mut(b.0, b.1), std::slice::from_raw_parts_mut(c.0, c.1))
+    })
+}
+
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_projectneutron_neutron_sim_NativeSimBridge_nativeStepWorld(
     env: JNIEnv,
     _class: JClass,
     world_handle: jlong,
-    input_buf: JByteBuffer,
+    input: JByteBuffer,
     input_len: jint,
-    output_buf: JByteBuffer,
+    output: JByteBuffer,
     output_cap: jint,
+    mirror: JByteBuffer,
+    mirror_cap: jint,
 ) -> jint {
-    let status = catch_unwind(AssertUnwindSafe(|| {
-        if input_len < 0 || output_cap < 0 {
-            return STATUS_BUFFER_TOO_SMALL;
+    catch_unwind(AssertUnwindSafe(|| {
+        // SAFETY: they are used only within this call.
+        match unsafe { slabs(&env, [(&input, input_len), (&output, output_cap), (&mirror, mirror_cap)]) } {
+            Some((input, output, mirror)) => step_world_buffers(world_handle, input, output, Some(mirror)),
+            None => STATUS_BUFFER_TOO_SMALL,
         }
-        let Ok(in_ptr) = env.get_direct_buffer_address(&input_buf) else {
-            return STATUS_BUFFER_TOO_SMALL;
-        };
-        let Ok(out_ptr) = env.get_direct_buffer_address(&output_buf) else {
-            return STATUS_BUFFER_TOO_SMALL;
-        };
-        let Ok(in_cap) = env.get_direct_buffer_capacity(&input_buf) else {
-            return STATUS_BUFFER_TOO_SMALL;
-        };
-        let Ok(out_real_cap) = env.get_direct_buffer_capacity(&output_buf) else {
-            return STATUS_BUFFER_TOO_SMALL;
-        };
-
-        let in_len = (input_len as usize).min(in_cap);
-        let out_len = (output_cap as usize).min(out_real_cap);
-
-        // Guard against aliasing UB if Java passed overlapping or identical direct ByteBuffers.
-        if !ranges_disjoint(in_ptr as usize, in_len, out_ptr as usize, out_len) {
-            return STATUS_BUFFER_TOO_SMALL;
-        }
-
-        // SAFETY: Direct ByteBuffers are verified disjoint and stay pinned for the JNI call.
-        let in_slice = unsafe { std::slice::from_raw_parts(in_ptr, in_len) };
-        let out_slice = unsafe { std::slice::from_raw_parts_mut(out_ptr, out_len) };
-        step_world_buffers(world_handle, in_slice, out_slice)
     }))
-    .unwrap_or(STATUS_PANIC_RECOVERED);
+    .unwrap_or(STATUS_PANIC_RECOVERED) as jint
+}
 
-    status as jint
+/// The exception to one call per tick, for explosions: see [`shield_batch_buffers`].
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_projectneutron_neutron_sim_NativeSimBridge_nativeShieldBatch(
+    env: JNIEnv,
+    _class: JClass,
+    world_handle: jlong,
+    input: JByteBuffer,
+    input_len: jint,
+    output: JByteBuffer,
+    output_cap: jint,
+    mirror: JByteBuffer,
+    mirror_cap: jint,
+) -> jint {
+    catch_unwind(AssertUnwindSafe(|| {
+        // SAFETY: they are used only within this call.
+        match unsafe { slabs(&env, [(&input, input_len), (&output, output_cap), (&mirror, mirror_cap)]) } {
+            Some((input, output, mirror)) => shield_batch_buffers(world_handle, input, output, mirror),
+            None => -(STATUS_BUFFER_TOO_SMALL as jint),
+        }
+    }))
+    .unwrap_or(-(STATUS_PANIC_RECOVERED as jint))
 }
 
 /// Throws an `IllegalStateException` that says what went wrong.
@@ -337,7 +403,7 @@ mod tests {
         .to_le_bytes();
         let mut output = [0u8; StepOutputHeader::SIZE];
 
-        let status = step_world_buffers(handle, &input, &mut output);
+        let status = step_world_buffers(handle, &input, &mut output, None);
         assert_eq!(status, STATUS_OK);
         let out_header = StepOutputHeader::from_le_bytes(&output).unwrap();
         assert_eq!(out_header.abi_version, ABI_VERSION);
@@ -345,7 +411,7 @@ mod tests {
 
         assert!(destroy_world_inner(handle));
         assert_eq!(
-            step_world_buffers(handle, &input, &mut output),
+            step_world_buffers(handle, &input, &mut output, None),
             STATUS_INVALID_WORLD
         );
     }
@@ -381,7 +447,7 @@ mod tests {
         }
 
         let mut out_buf = vec![0u8; 4096];
-        assert_eq!(step_world_buffers(h1, &in_buf, &mut out_buf), STATUS_OK);
+        assert_eq!(step_world_buffers(h1, &in_buf, &mut out_buf, None), STATUS_OK);
         let out_hdr = StepOutputHeader::from_le_bytes(&out_buf).unwrap();
         assert!(out_hdr.event_count >= 5);
 
@@ -430,8 +496,8 @@ mod tests {
         .to_le_bytes();
         let mut o1 = [0u8; StepOutputHeader::SIZE];
         let mut o2 = [0u8; StepOutputHeader::SIZE];
-        assert_eq!(step_world_buffers(h1, &empty_step, &mut o1), STATUS_OK);
-        assert_eq!(step_world_buffers(h2, &empty_step, &mut o2), STATUS_OK);
+        assert_eq!(step_world_buffers(h1, &empty_step, &mut o1, None), STATUS_OK);
+        assert_eq!(step_world_buffers(h2, &empty_step, &mut o2, None), STATUS_OK);
         assert_eq!(
             StepOutputHeader::from_le_bytes(&o1).unwrap().state_hash,
             StepOutputHeader::from_le_bytes(&o2).unwrap().state_hash
@@ -459,7 +525,7 @@ mod tests {
         .to_le_bytes();
         let mut output = [0u8; StepOutputHeader::SIZE];
         assert_eq!(
-            step_world_buffers(handle, &bad_input, &mut output),
+            step_world_buffers(handle, &bad_input, &mut output, None),
             STATUS_ABI_MISMATCH
         );
 
@@ -486,7 +552,7 @@ mod tests {
         // Only room for 1 event (40 + 32 = 72 bytes), while 2 events are emitted.
         let mut tiny_out = [0u8; StepOutputHeader::SIZE + RawEvent::SIZE];
         assert_eq!(
-            step_world_buffers(handle, &in_buf, &mut tiny_out),
+            step_world_buffers(handle, &in_buf, &mut tiny_out, None),
             STATUS_EVENT_OVERFLOW
         );
         assert_eq!(StepOutputHeader::from_le_bytes(&tiny_out).unwrap().event_count, 1);
@@ -501,5 +567,47 @@ mod tests {
         assert_eq!(export_snapshot_inner(handle).unwrap(), snapshot);
 
         destroy_world_inner(handle);
+    }
+
+    /// What was decided about shields arrives whole or nothing happens, on both ways, however small the buffer is.
+    #[test]
+    fn facts_about_shields_are_never_cut() {
+        let handle = create_world_inner();
+        let count = MAX_SHIELDS as u32;
+        let slab = |cmds: &[RawCommand]| cmds.iter().flat_map(|c| c.to_le_bytes()).collect::<Vec<u8>>();
+        let mut mirror = vec![0; MIRROR_ROOM];
+        let mut out = vec![0; (count as usize + 1) * RawEvent::SIZE];
+        for ids in [1..=count / 2, count / 2 + 1..=count] {
+            let place = slab(&ids.flat_map(|id| [RawCommand::shield_place(id, 1, false, [id as i32, 0, 0], 0), RawCommand::shield_restore(id, 1.0, 0.0, 0.0, false)]).collect::<Vec<_>>());
+            assert_eq!(shield_batch_buffers(handle, &place, &mut out, &mut mirror), 0);
+        }
+        assert_eq!(mirror[..4], count.to_le_bytes());
+        let mut blast = vec![RawCommand::blast(1, 8.0, 5.0, 0)];
+        blast.extend((1..=count).map(|id| RawCommand::blast_at(id, neutron_sim_vec(9.0))));
+        let blast = slab(&blast);
+        let before = mirror.clone();
+        let little = out.len() - RawEvent::SIZE;
+        assert_eq!(shield_batch_buffers(handle, &blast, &mut out[..little], &mut mirror), -(STATUS_BUFFER_TOO_SMALL as i32));
+        assert_eq!(mirror, before, "nothing happened");
+        assert_eq!(shield_batch_buffers(handle, &blast, &mut out, &mut mirror), count as i32);
+        assert_eq!(shield_batch_buffers(handle, &blast, &mut out, &mut mirror[..100]), -(STATUS_BUFFER_TOO_SMALL as i32));
+        assert_eq!(shield_batch_buffers(-1, &blast, &mut out, &mut mirror), -(STATUS_INVALID_WORLD as i32));
+
+        // In a tick the facts come first, and news take what room is left.
+        let cmds = 1000;
+        let mut input = StepInputHeader { abi_version: ABI_VERSION, _pad0: 0, tick: 1, dt_seconds: 0.05, command_count: cmds, flags: 0, _reserved: 0 }.to_le_bytes().to_vec();
+        input.extend_from_slice(&blast[..cmds as usize * RawCommand::SIZE]);
+        let mut small = vec![0; StepOutputHeader::SIZE + 1100 * RawEvent::SIZE];
+        let short = StepOutputHeader::SIZE + 999 * RawEvent::SIZE;
+        assert_eq!(step_world_buffers(handle, &input, &mut small[..short], Some(&mut mirror)), STATUS_BUFFER_TOO_SMALL);
+        assert_eq!(step_world_buffers(handle, &input, &mut small, Some(&mut mirror)), STATUS_OK);
+        let opcodes: Vec<_> = small[StepOutputHeader::SIZE..].as_chunks::<{ RawEvent::SIZE }>().0.iter().map(|e| RawEvent::from_le_bytes(e).unwrap().opcode).collect();
+        assert!(opcodes[..999].iter().all(|o| *o == neutron_sim::abi::EVT_SHIELD_HIT));
+        assert!(opcodes[999..].iter().all(|o| *o == neutron_sim::abi::EVT_SHIELD_STATE), "101 of the news fit, the rest wait");
+        destroy_world_inner(handle);
+    }
+
+    fn neutron_sim_vec(x: f32) -> glam::Vec3 {
+        glam::Vec3::new(x + 0.5, 0.5, 0.5)
     }
 }

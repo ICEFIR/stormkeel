@@ -145,7 +145,7 @@ mod tests {
             "integrity: NaN" w.shields.placed[0].volume.integrity = f32::NAN;
             "out of order" w.shields.placed.push(w.shields.placed[0].clone());
             "out of order" w.shields.helpers.push(w.shields.helpers[0].clone());
-            "4097 shields" while w.shields.placed.len() <= crate::shield_bank::MAX_SHIELDS { w.shields.add(1, ShieldVolume::new(1, Vec3::ZERO, 8.0, 250.0)) };
+            "4097 shields" while w.shields.placed.len() <= crate::shield_bank::MAX_SHIELDS { w.shields.add(ShieldVolume::new(1, Vec3::ZERO, 8.0, 250.0)) };
             "4097 helpers" w.shields.helpers = vec![w.shields.helpers[0].clone(); 4097];
             "slosh_vel: " w.fluid_vessels[0].slosh_vel.y = f32::NEG_INFINITY;
             "tick" w.tick = u64::MAX;
@@ -297,7 +297,7 @@ mod tests {
         let mut one = world();
         for i in 2..4 {
             one.ships.push(ShipSubsystemGraph::canonical_cruiser(i, EmpireId::Solaric));
-            one.shields.add(1, ShieldVolume::new(i, Vec3::ZERO, 8.0, 250.0));
+            one.shields.add(ShieldVolume::new(i, Vec3::ZERO, 8.0, 250.0));
             one.fluid_vessels.push(FluidVessel::new(i, FluidKind::CryoCoolant, 6.0, 0.5));
         }
         let mut twin = reloaded(&one);
