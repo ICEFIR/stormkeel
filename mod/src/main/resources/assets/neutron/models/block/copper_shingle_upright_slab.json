@@ -2,6 +2,7 @@
   "parent": "minecraft:block/block",
   "textures": {
     "all": "create:block/copper/copper_shingles",
+    "end": "create:block/copper/copper_roof_top",
     "particle": "create:block/copper/copper_shingles"
   },
   "elements": [
@@ -18,11 +19,11 @@
       ],
       "faces": {
         "down": {
-          "texture": "#all",
+          "texture": "#end",
           "cullface": "down"
         },
         "up": {
-          "texture": "#all",
+          "texture": "#end",
           "cullface": "up"
         },
         "north": {

@@ -4,6 +4,7 @@ members = [
     "neutron-sim",
     "neutron-ffi",
     "neutron-render",
+    "hearthcrag",
     "ship-check",
 ]
 
@@ -20,10 +21,15 @@ glam = "0.29"
 jni = "0.21"
 png = "0.17"
 pollster = "0.4"
+rayon = "1.10"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = { version = "1.0", features = ["float_roundtrip"] }
 toml = "0.8"
 wgpu = "24.0"
+
+# Voxel physics is too slow to test without optimisation; debug assertions stay on.
+[profile.dev.package.hearthcrag]
+opt-level = 2
 
 # Its tests compare against dense searches, which take long without this.
 [profile.dev.package.ship-check]
