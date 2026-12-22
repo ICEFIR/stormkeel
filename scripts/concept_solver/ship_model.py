@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import ast
 from dataclasses import dataclass
+import hashlib
 import json
 import math
 from pathlib import Path
@@ -58,7 +59,9 @@ class Mesh:
 class ShipSpec:
     def __init__(self, path: Path):
         self.path = Path(path)
-        self.data = json.loads(self.path.read_text())
+        raw = self.path.read_bytes()
+        self.sha256 = hashlib.sha256(raw).hexdigest()
+        self.data = json.loads(raw)
         self.param_names = list(self.data["params"])
         self.views = self.data["views"]
 
