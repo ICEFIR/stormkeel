@@ -10,8 +10,9 @@ starts as a direct child process, not under the Gradle daemon. So a later build 
 stopping this command stops the game.
 
 Each copy gets a fresh folder, mod/runs/<port>, with its own world, config and logs. It is emptied when the next
-copy takes the same port. `--dir` uses a folder you prepared instead and deletes nothing in it. Game tests keep
-their fresh world in memory and drop it at the end: writing it to a busy disk took longer than the tests.
+copy takes the same port. `--from` fills the fresh folder with a copy of one you prepared. `--keep` plays in the one
+lasting folder of the checkout, mod/run, instead. Game tests take neither, keep their world in memory and drop it at
+the end: writing it to a busy disk took longer than the tests.
 Environment: MINECRAFT_PORT sets the port, MINECRAFT_THREADS limits the threads the game thinks it has.
 
 A game test run succeeds only if the game says that all required tests passed, and names at least as many as the
@@ -54,8 +55,8 @@ def fail(why: str):
 
 # --- locks: open files that the game inherits, so they last exactly as long as the game ---
 
-def take(path: Path, flags: int, wait: bool = False) -> int | None:
-    lock = os.open(path, flags, 0o600)
+def take_file(path: Path, wait: bool = False) -> int | None:
+    lock = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
     except BlockingIOError:
@@ -63,10 +64,6 @@ def take(path: Path, flags: int, wait: bool = False) -> int | None:
         return None
     os.set_inheritable(lock, True)
     return lock
-
-
-def take_file(path: Path, wait: bool = False) -> int | None:
-    return take(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, wait)
 
 
 def runtime_folder() -> Path:
@@ -127,6 +124,14 @@ def make_fresh(folder: Path) -> None:
     remove(folder)
     folder.mkdir()
     (folder / MARK).write_text(mark_of(folder))
+
+
+def replace_file(path: Path, text: str) -> None:
+    """Put a new file in place of the old one. A link there is replaced, never followed."""
+    with tempfile.NamedTemporaryFile("w", dir=path.parent, delete=False) as new:
+        new.write(text)
+    os.chmod(new.name, 0o644)
+    os.replace(new.name, path)
 
 
 # --- build ---
@@ -207,19 +212,21 @@ def main(argv: list[str]) -> None:
                                      allow_abbrev=False)
     parser.add_argument("run", help="a run from mod/build.gradle: gameTestServer, server or client")
     parser.add_argument("--port", type=int, default=int(os.environ.get("MINECRAFT_PORT") or 0))
-    parser.add_argument("--dir", type=Path, help="game folder to use as it is, instead of a fresh one")
+    where = parser.add_mutually_exclusive_group()
+    where.add_argument("--keep", action="store_true", help="play in mod/run, which keeps its world and settings")
+    where.add_argument("--from", type=Path, dest="source", metavar="DIR", help="start with a copy of this game folder")
     parser.add_argument("--gradle", action="append", default=[], metavar="ARG", help="extra Gradle argument, e.g. -Pname=value")
     parser.add_argument("--jvm", action="append", default=[], metavar="ARG", help="extra Java argument")
-    parser.add_argument("--root", type=Path, default=ROOT, help=argparse.SUPPRESS)
     options, game_args = parser.parse_args(argv[:split]), argv[split + 1:]
-    root, run = options.root.resolve(), options.run
+    root, run = ROOT, options.run
     if not re.fullmatch(r"[a-z]\w*", run):
         fail(f"'{run}' is not a run")
     if run == TESTS:
         refused = [a for a in options.gradle if not SAFE_GRADLE.fullmatch(a)]
         refused += [a for a in options.jvm if not SAFE_JVM.fullmatch(a)] + game_args
+        refused += ["--keep"] * options.keep + ["--from"] * bool(options.source)
         if refused:
-            fail(f"game tests do not accept {' '.join(refused)}: it could skip or replace what is tested")
+            fail(f"game tests do not accept {' '.join(refused)}: it could skip or change what is tested")
         for name in ("JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS"):  # the same options through a side door
             os.environ.pop(name, None)
 
@@ -227,25 +234,28 @@ def main(argv: list[str]) -> None:
     runs.mkdir(parents=True, exist_ok=True)
     if runs.resolve() != runs:
         fail(f"{runs} is a link")
-    prepared = options.dir.resolve() if options.dir else None
-    if prepared and (prepared.is_relative_to(runs) or runs.is_relative_to(prepared)):
-        fail(f"--dir {prepared} overlaps {runs}, which holds the folders that are deleted")
+    source = options.source.resolve() if options.source else None
+    if source and (not source.is_dir() or source.is_relative_to(runs) or runs.is_relative_to(source)):
+        fail(f"--from needs a folder outside {runs}, not {source}")
 
     ports = [options.port] if options.port else PORTS
     port, claimed = next(((p, c) for p in ports if (c := take_port(p, run, runs))), (0, None))
     if not claimed:
         fail(f"port {options.port} is in use by another copy or program" if options.port else "no free port left")
     copy, locks = claimed
-    if prepared:
-        prepared.mkdir(parents=True, exist_ok=True)
-        locks.append(take(prepared, os.O_RDONLY | os.O_DIRECTORY))
+    if options.keep:
+        locks.append(take_file(runs / "keep.lock"))
         if locks[-1] is None:
-            fail(f"another copy is using {prepared}")
+            fail("another copy is using mod/run")
     memory = MEMORY_DISK / f"minecraft-copy-{os.getuid()}-{hashlib.sha256(str(copy).encode()).hexdigest()[:16]}"
     remove(memory)  # left behind if an earlier run was killed; its game has ended, or we would not hold the port
     make_fresh(copy)
-    folder = prepared or copy / "game"
+    folder = root / "mod/run" if options.keep else copy / "game"
+    if source:
+        shutil.copytree(source, folder)  # links become real files, so the game never writes outside its folder
     folder.mkdir(exist_ok=True)
+    if folder.resolve() != folder:
+        fail(f"{folder} is a link")
 
     build_lock = root / ".agent-tmp/gates/mod.lock"
     build_lock.parent.mkdir(parents=True, exist_ok=True)
@@ -259,10 +269,10 @@ def main(argv: list[str]) -> None:
         properties = folder / "server.properties"
         lines = properties.read_text().splitlines() if properties.exists() else []
         kept = [line for line in lines if not line.startswith(("server-port=", "query.port="))]
-        properties.write_text("\n".join([*kept, f"server-port={port}", f"query.port={port}"]) + "\n")
+        replace_file(properties, "\n".join([*kept, f"server-port={port}", f"query.port={port}"]) + "\n")
         eula = root / "mod/run/eula.txt"  # accepted once per checkout, by a person
-        if eula.exists() and not (folder / "eula.txt").exists():
-            shutil.copy2(eula, folder)
+        if eula.is_file() and not (folder / "eula.txt").exists():
+            replace_file(folder / "eula.txt", eula.read_text())
     java = [f"-Xmx{HEAP.get(run, '2G')}"]
     if threads := os.environ.get("MINECRAFT_THREADS"):
         java.append(f"-XX:ActiveProcessorCount={threads}")
@@ -274,7 +284,7 @@ def main(argv: list[str]) -> None:
     if run != TESTS:
         end_with_parent()
         os.execv(command[0], command)
-    in_memory = not prepared and MEMORY_DISK.is_dir()
+    in_memory = MEMORY_DISK.is_dir()
     if in_memory:
         make_fresh(memory)
         (memory / "world").mkdir()
