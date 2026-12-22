@@ -10,7 +10,7 @@ from typing import NamedTuple
 
 
 class Surface(NamedTuple):
-    """Block ids by shape; empty when the material does not come in that shape."""
+    """Block ids by shape, written as in a command; empty when the material does not come in that shape."""
 
     cube: str = ""
     stairs: str = ""
@@ -60,7 +60,8 @@ ILORA: dict[str, Surface] = {
     "steel_lt": _family("create:cut_andesite"), "slate_rib": _family("neutron:dusk_rib", wall=False), "gunmetal": Surface("minecraft:smooth_basalt"),
     "obsidian": _family("minecraft:polished_blackstone_bricks", "minecraft:polished_blackstone_brick"),
     "crimson": Surface("neutron:vermilion_inlay", slab="neutron:vermilion_inlay_slab"), "gold": _GOLD, "gold_dk": _GOLD, "gold_line": Surface("neutron:gilded_ceramic"),
-    "sapphire": _CRYSTAL, "sapphire_hot": _CRYSTAL, "sapphire_dk": _CRYSTAL, "crystal_off": _CRYSTAL,   # the last one with lit=false
+    "sapphire": _CRYSTAL, "sapphire_hot": _CRYSTAL, "sapphire_dk": _CRYSTAL,
+    "crystal_off": Surface("neutron:crystal_panel[lit=false]", slab="neutron:crystal_panel_slab[lit=false]"),
     "petal": Surface("neutron:petal_glass", other="neutron:petal_glass_panel"), "lamp": Surface("neutron:blossom_lamp"),
 }
 # Palette keys that no placed block stands for, and why.
