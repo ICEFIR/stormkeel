@@ -301,7 +301,10 @@ def _item(m: Material, shape: str) -> Json:
     if shape == "pane":
         return {"parent": "minecraft:item/generated", "textures": {"layer0": _tex(m.id)}} | ({"render_type": "minecraft:translucent"} if m.clear else {})
     look = {"heat": "_2", "tone": "_calm", "lamps": "_0", "vein": "_point_down_calm", "framed": "_0"}.get(m.cube, "")
-    return {"parent": _tex(block_id(m, shape) + {"wall": "_inventory", "trapdoor": "_bottom"}.get(shape, "") + (look if shape in ("block", "panel") else ""))}
+    out = {"parent": _tex(block_id(m, shape) + {"wall": "_inventory", "trapdoor": "_bottom"}.get(shape, "") + (look if shape in ("block", "panel") else ""))}
+    if m.cube == "framed":   # an icon shows the north and east sides, and the picture is on the south
+        out["display"] = {"gui": {"rotation": [30, 45, 0], "scale": [0.625, 0.625, 0.625]}}
+    return out
 
 
 # --- Drops, recipes, tags and names -------------------------------------------------------------------
