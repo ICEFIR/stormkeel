@@ -25,7 +25,7 @@ SIDE = ("side", "all", "texture", "wall", "pane", "north", "front", "bars", "edg
 TOP = ("top", "up", "end", "all", "texture", "wall", "side", "edge", "pane", "particle")
 # How strongly a block's own light shows. Ours go by material, with the inks of its tile that shine, and only in states that give light.
 GLOW = {"hearth_window": (0.75, "opq"), "blossom_lamp": (0.9, "lmns"), "crystal_panel": (0.5, "abcde"), "honeyglass": (0.35, "hijk"), "petal_glass": (0.3, "uvwx"),
-        "ember_plate": (0.9, "st"), "ember_seam": (0.9, "st")}
+        "ember_plate": (0.9, "st"), "ember_seam": (0.9, "st"), "dusk_window": (0.9, "wl"), "petal_glass_vein": (0.3, "uvwx"), "crystal_window": (0.3, "uvmn")}
 OTHER_GLOW = {f"minecraft:{k}": v for k, v in {
     "glowstone": 0.8, "sea_lantern": 0.8, "shroomlight": 0.8, "ochre_froglight": 0.8, "verdant_froglight": 0.8, "pearlescent_froglight": 0.8, "jack_o_lantern": 0.5, "beacon": 0.8,
     "lantern": 0.8, "soul_lantern": 0.6, "campfire": 0.6, "soul_campfire": 0.5, "end_rod": 0.8, "torch": 0.8, "soul_torch": 0.6, "crying_obsidian": 0.4, "magma_block": 0.35,
@@ -192,6 +192,11 @@ class GameFiles:
 
         return pick(SIDE), pick(TOP)
 
+    def patterns(self, block: str) -> list[str]:
+        """Side textures of a block that the game draws in several patterns, as likely as each other, by position; one for any other block."""
+        entry = self._entry(*self.resolve(block))
+        return [self._skin(e)[0] for e in entry if entry[0].get("weight", 1) == e.get("weight", 1)] if isinstance(entry, list) else [self._skin(entry)[0]]
+
     def sides(self, block: str) -> dict[str, Side]:
         """What each side of a placed block shows, turned as its state turns the model."""
         plain, state = self.resolve(block)
@@ -255,35 +260,39 @@ def find_jars() -> list[Path]:
 # --- Blender -----------------------------------------------------------------------------------------
 
 
-def load_tile(files: GameFiles, texture: str, inks: str = "") -> tuple[Any, Any | None]:
-    """16x16 image of a texture, and the part drawn in `inks` if it is one of our tiles.
+def load_tile(files: GameFiles, textures: list[str], inks: str = "") -> tuple[Any, Any | None]:
+    """16x16 image of a texture, or of several side by side, and the part drawn in `inks` if they are tiles of ours.
 
     Only the first frame of an animated texture is used.
     """
     import bpy
     import numpy as np
-    space, name = _split(texture)
-    with tempfile.TemporaryDirectory() as td:
-        file = Path(td) / "tile.png"
-        file.write_bytes(files.read(f"assets/{space}/textures/{name}.png"))
-        source = bpy.data.images.load(str(file))
-        w, h = source.size
-        px = np.array(source.pixels[:], dtype=np.float32).reshape(h, w, 4)[h - w:]
-        bpy.data.images.remove(source)
+
+    def pixels(texture: str) -> Any:
+        space, name = _split(texture)
+        with tempfile.TemporaryDirectory() as td:
+            file = Path(td) / "tile.png"
+            file.write_bytes(files.read(f"assets/{space}/textures/{name}.png"))
+            source = bpy.data.images.load(str(file))
+            w, h = source.size
+            px = np.array(source.pixels[:], dtype=np.float32).reshape(h, w, 4)[h - w:]
+            bpy.data.images.remove(source)
+        return px
 
     def image(label: str, data: Any) -> Any:
-        im = bpy.data.images.new(label, w, w, alpha=True)
+        im = bpy.data.images.new(label, data.shape[1], data.shape[0], alpha=True)
         im.alpha_mode = "CHANNEL_PACKED"
         im.pixels.foreach_set(data.ravel())
         im.update()
         return im
 
+    px = np.concatenate([pixels(t) for t in textures], 1)
     glow = None
     if inks:
-        rows = faction_blocks.shipped_tiles()[name.removeprefix("block/")].rows
-        lit = np.array([[k in inks for k in row] for row in reversed(rows)], dtype=np.float32)[..., None]
-        glow = image(f"{texture} glow", px * np.concatenate([lit, lit, lit, np.ones_like(lit)], -1))
-    return image(texture, px), glow
+        drawn = [faction_blocks.shipped_tiles()[_split(t)[1].removeprefix("block/")].rows for t in textures]
+        lit = np.concatenate([np.array([[k in inks for k in row] for row in reversed(rows)], dtype=np.float32) for rows in drawn], 1)[..., None]
+        glow = image(f"{textures[0]} glow", px * np.concatenate([lit, lit, lit, np.ones_like(lit)], -1))
+    return image(textures[0], px), glow
 
 
 def real_material(files: GameFiles, block: str) -> Any:
@@ -305,14 +314,15 @@ def real_material(files: GameFiles, block: str) -> Any:
         for texture, im in images.items():
             tex = nt.nodes.new("ShaderNodeTexImage")
             tex.image, tex.interpolation = im, "Closest"
-            link(uv, tex.inputs["Vector"])
+            link(_one_of(nt, uv, len(patterns)) if texture == patterns[0] and len(patterns) > 1 else uv, tex.inputs["Vector"])
             here = facing[texture]
             color = _mix(nt, here, color, tex.outputs["Color"]) if color else tex.outputs["Color"]
             alpha = _mix(nt, here, alpha, tex.outputs["Alpha"]) if alpha else tex.outputs["Alpha"]
         return [color, alpha]
 
     strength, inks = glow_of(files, block)
-    tiles = {texture: load_tile(files, texture, inks) for texture in facing}
+    patterns = files.patterns(block)
+    tiles = {texture: load_tile(files, patterns if texture == patterns[0] else [texture], inks) for texture in facing}
     images = {texture: im for texture, (im, _) in tiles.items()}
     modeled = files.resolve(block)[0].endswith(MODELED_ENDS) and "glass" not in block
     see_through = not modeled and any(_pixels(im)[:, 3].min() < 0.99 for im in images.values())
@@ -379,6 +389,26 @@ def _uv(nt: Any, sides: dict[str, Side]) -> tuple[Any, dict[str, Any]]:
     for socket, row in zip(point.inputs, rows[:2]):
         link(vector("DOT_PRODUCT", coord.outputs["Object"], row), socket)
     return vector("ADD", point.outputs[0], rows[2]), shows
+
+
+def _one_of(nt: Any, uv: Any, count: int) -> Any:
+    """The coordinate moved into one of `count` tiles that lie side by side in an image; every block of object space draws its own."""
+    new, link = nt.nodes.new, nt.links.new
+
+    def vector(operation: str, *inputs: Any) -> Any:
+        node = new("ShaderNodeVectorMath")
+        node.operation = operation
+        for socket, value in zip(node.inputs, inputs):
+            if isinstance(value, tuple):
+                socket.default_value = value
+            else:
+                link(value, socket)
+        return node.outputs["Vector"]
+
+    coord, noise = new("ShaderNodeTexCoord"), new("ShaderNodeTexWhiteNoise")
+    link(vector("FLOOR", vector("MULTIPLY_ADD", coord.outputs["Normal"], (-0.25,) * 3, coord.outputs["Object"])), noise.inputs["Vector"])
+    pick = vector("FLOOR", vector("MULTIPLY", noise.outputs["Value"], (count, 0.0, 0.0)))
+    return vector("MULTIPLY", vector("ADD", vector("FRACTION", uv), pick), (1 / count, 1.0, 1.0))
 
 
 def glow_of(files: GameFiles, block: str) -> tuple[float, str]:

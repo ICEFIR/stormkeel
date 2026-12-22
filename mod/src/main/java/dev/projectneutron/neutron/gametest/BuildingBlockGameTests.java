@@ -4,13 +4,19 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import dev.projectneutron.neutron.NeutronMod;
 import dev.projectneutron.neutron.block.BuildingBlocks;
+import dev.projectneutron.neutron.block.CrystalWindowBlock;
+import dev.projectneutron.neutron.block.PetalGlassVeinBlock;
+import dev.projectneutron.neutron.block.UprightSlabBlock;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.BlockTags;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -21,12 +27,18 @@ import net.minecraft.world.item.crafting.RecipeHolder;
 import net.minecraft.world.item.crafting.RecipeInput;
 import net.minecraft.world.item.crafting.SingleRecipeInput;
 import net.minecraft.world.item.crafting.StonecutterRecipe;
+import net.minecraft.world.item.context.BlockPlaceContext;
+import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.Mirror;
+import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.SlabBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.SlabType;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import net.neoforged.neoforge.registries.DeferredBlock;
@@ -75,7 +87,7 @@ public final class BuildingBlockGameTests {
             helper.assertTrue(block.asItem() instanceof BlockItem, deferred.getId() + " has no item");
             for (BlockState state : block.getStateDefinition().getPossibleStates()) {
                 helper.assertTrue(state.is(BlockTags.MINEABLE_WITH_PICKAXE) && pickaxe.isCorrectToolForDrops(state), state + " must be mineable with a pickaxe");
-                int count = block instanceof SlabBlock && state.getValue(SlabBlock.TYPE) == SlabType.DOUBLE ? 2 : 1;
+                int count = block instanceof SlabBlock && state.getValue(SlabBlock.TYPE) == SlabType.DOUBLE || block instanceof UprightSlabBlock && state.getValue(UprightSlabBlock.SIDE) == UprightSlabBlock.Side.DOUBLE ? 2 : 1;
                 List<ItemStack> drops = Block.getDrops(state, helper.getLevel(), helper.absolutePos(POS), null, null, pickaxe);
                 helper.assertTrue(
                     drops.size() == 1 && drops.getFirst().is(block.asItem()) && drops.getFirst().getCount() == count,
@@ -152,7 +164,7 @@ public final class BuildingBlockGameTests {
     /** The server sets heat, wing tone and crystal light through plain block states; everything else has one fixed level. */
     @GameTest(template = "empty")
     public static void everyStateGivesItsOwnLight(GameTestHelper helper) {
-        Map<String, Integer> steady = Map.of("honeyglass", 8, "honeyglass_pane", 8, "ember_seam", 3, "hearth_window", 13, "hearth_window_pane", 13, "blossom_lamp", 15);
+        Map<String, Integer> steady = Map.of("honeyglass", 8, "honeyglass_pane", 8, "ember_seam", 3, "hearth_window", 13, "hearth_window_pane", 13, "blossom_lamp", 15, "dusk_window", 6, "crystal_window", 10);
         Map<BuildingBlocks.Tone, Integer> tones = Map.of(BuildingBlocks.Tone.CALM, 6, BuildingBlocks.Tone.AMBER, 9, BuildingBlocks.Tone.GOLD, 12);
         for (DeferredBlock<? extends Block> block : BuildingBlocks.all()) {
             for (BlockState state : block.get().getStateDefinition().getPossibleStates()) {
@@ -171,7 +183,7 @@ public final class BuildingBlockGameTests {
     /** Honeyglass is glass to the sky, on every axis, and so is wing glass. */
     @GameTest(template = "empty")
     public static void clearBlocksLetDaylightThrough(GameTestHelper helper) {
-        for (Block block : List.of(BuildingBlocks.HONEYGLASS.get(), BuildingBlocks.PETAL_GLASS.get())) {
+        for (Block block : List.of(BuildingBlocks.HONEYGLASS.get(), BuildingBlocks.PETAL_GLASS.get(), BuildingBlocks.PETAL_GLASS_VEIN.get())) {
             for (BlockState state : block.getStateDefinition().getPossibleStates()) {
                 helper.setBlock(POS, state);
                 BlockPos at = helper.absolutePos(POS);
@@ -202,6 +214,113 @@ public final class BuildingBlockGameTests {
             }
             helper.succeed();
         });
+    }
+
+    /**
+     * A player clicks `face` of the block at `clicked`, `at` within that block, looking `yaw`.
+     *
+     * Leaves out the check for creatures in the way: players of other tests stand around here.
+     */
+    private static BlockState click(GameTestHelper helper, Block block, BlockPos clicked, Direction face, Vec3 at, float yaw) {
+        Player player = helper.makeMockPlayer(GameType.CREATIVE);
+        player.setYRot(yaw);
+        ItemStack stack = new ItemStack(block);
+        player.setItemInHand(InteractionHand.MAIN_HAND, stack);
+        BlockPos pos = helper.absolutePos(clicked);
+        BlockHitResult hit = new BlockHitResult(Vec3.atLowerCornerOf(pos).add(at), face, pos, false);
+        BlockPlaceContext context = new BlockPlaceContext(player, InteractionHand.MAIN_HAND, stack, hit);
+        helper.assertTrue(context.canPlace(), "no room for " + block + " in " + helper.getLevel().getBlockState(context.getClickedPos()));
+        helper.getLevel().setBlockAndUpdate(context.getClickedPos(), block.getStateForPlacement(context));
+        return helper.getLevel().getBlockState(context.getClickedPos());
+    }
+
+    private static final float NORTHWARD = 180;
+
+    @GameTest(template = "empty")
+    public static void uprightSlabsStandWhereClickedAndTwoFillTheSpace(GameTestHelper helper) {
+        Block slab = BuiltInRegistries.BLOCK.get(ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, "white_ceramic_upright_slab"));
+        BlockPos floor = new BlockPos(2, 1, 2);
+        BlockPos above = floor.above();
+        helper.setBlock(floor, Blocks.STONE);
+        for (Direction side : Direction.Plane.HORIZONTAL) {   // on a floor, along the nearest edge
+            helper.setBlock(above, Blocks.AIR);
+            Vec3 at = new Vec3(0.5 + 0.4 * side.getStepX(), 1, 0.5 + 0.4 * side.getStepZ());
+            BlockState placed = click(helper, slab, floor, Direction.UP, at, NORTHWARD);
+            helper.assertTrue(placed.getValue(UprightSlabBlock.SIDE).getSerializedName().equals(side.getSerializedName()), "clicked the " + side + " edge, got " + placed);
+            Direction open = side.getOpposite();   // the open face takes the second half
+            placed = click(helper, slab, above, open, new Vec3(0.5, 0.5, 0.5), NORTHWARD);
+            helper.assertTrue(placed.getValue(UprightSlabBlock.SIDE) == UprightSlabBlock.Side.DOUBLE, "two halves gave " + placed);
+        }
+        helper.setBlock(above, Blocks.AIR);
+        BlockState wall = click(helper, slab, floor, Direction.WEST, new Vec3(0, 0.5, 0.5), NORTHWARD);
+        helper.assertTrue(wall.getValue(UprightSlabBlock.SIDE) == UprightSlabBlock.Side.EAST, "against a wall to the east, got " + wall);
+        helper.succeed();
+    }
+
+    /** Clicking block after block draws a V: the point first, then upwards. */
+    @GameTest(template = "empty")
+    public static void veinsCarryOnTheLineTheyTouch(GameTestHelper helper) {
+        Block vein = BuildingBlocks.PETAL_GLASS_VEIN.get();
+        int[][] cells = {{2, 1}, {2, 2}, {1, 3}, {3, 3}, {1, 4}, {3, 4}};
+        String[] wanted = {"point_down", "arms_down", "left_1", "right_1", "left_2", "right_2"};
+        for (float yaw : new float[] {NORTHWARD, -90}) {   // looking north, then east
+            for (int i = 0; i < cells.length; i++) {
+                BlockPos at = yaw == NORTHWARD ? new BlockPos(cells[i][0], cells[i][1], 2) : new BlockPos(2, cells[i][1], cells[i][0]);
+                helper.setBlock(at.below(), helper.getBlockState(at.below()).isAir() ? Blocks.GLASS.defaultBlockState() : helper.getBlockState(at.below()));
+                BlockState placed = click(helper, vein, at.below(), Direction.UP, new Vec3(0.5, 1, 0.5), yaw);
+                helper.assertTrue(placed.getValue(PetalGlassVeinBlock.VEIN).getSerializedName().equals(wanted[i]), "piece " + i + " looking " + yaw + ": wanted " + wanted[i] + ", got " + placed);
+            }
+            for (int x = 1; x <= 3; x++) {
+                for (int y = 0; y <= 4; y++) {
+                    for (int z = 1; z <= 3; z++) {
+                        helper.setBlock(new BlockPos(x, y, z), Blocks.AIR);
+                    }
+                }
+            }
+        }
+        helper.succeed();
+    }
+
+    /** Four quarter turns, or the same mirror twice, bring every picture back; two quarter turns make a half turn. */
+    @GameTest(template = "empty")
+    public static void picturesTurnWithTheirShip(GameTestHelper helper) {
+        for (Block block : List.of(BuildingBlocks.PETAL_GLASS_VEIN.get(), BuildingBlocks.CRYSTAL_WINDOW.get())) {
+            for (BlockState state : block.getStateDefinition().getPossibleStates()) {
+                BlockPos pos = helper.absolutePos(POS);
+                BlockState half = state.rotate(helper.getLevel(), pos, Rotation.CLOCKWISE_90).rotate(helper.getLevel(), pos, Rotation.CLOCKWISE_90);
+                helper.assertTrue(half == state.rotate(helper.getLevel(), pos, Rotation.CLOCKWISE_180), state + " after two quarter turns: " + half);
+                helper.assertTrue(half.rotate(helper.getLevel(), pos, Rotation.CLOCKWISE_180) == state, state + " does not come back");
+                for (Mirror mirror : Mirror.values()) {
+                    helper.assertTrue(state.mirror(mirror).mirror(mirror) == state, state + " mirrored twice");
+                }
+                helper.assertTrue(state.mirror(Mirror.LEFT_RIGHT).mirror(Mirror.FRONT_BACK) == half, state + ": two mirrors make a half turn");
+            }
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty")
+    public static void crystalWindowsFrameThemselves(GameTestHelper helper) {
+        Block window = BuildingBlocks.CRYSTAL_WINDOW.get();
+        for (int y = 1; y <= 3; y++) {
+            for (int x = 1; x <= 3; x++) {
+                BlockPos below = new BlockPos(x, y - 1, 2);
+                if (y == 1) {
+                    helper.setBlock(below, Blocks.STONE);
+                }
+                click(helper, window, below, Direction.UP, new Vec3(0.5, 1, 0.5), NORTHWARD);
+            }
+        }
+        for (int y = 1; y <= 3; y++) {
+            for (int x = 1; x <= 3; x++) {   // the player looks north at the south side, so left is west
+                BlockState state = helper.getBlockState(new BlockPos(x, y, 2));
+                boolean right = state.getValue(CrystalWindowBlock.LEFT) == x > 1 && state.getValue(CrystalWindowBlock.RIGHT) == x < 3 && state.getValue(CrystalWindowBlock.DOWN) == y > 1 && state.getValue(CrystalWindowBlock.UP) == y < 3;
+                helper.assertTrue(right && state.getValue(CrystalWindowBlock.FACING) == Direction.SOUTH, "at " + x + ", " + y + ": " + state);
+            }
+        }
+        helper.setBlock(new BlockPos(2, 3, 2), Blocks.AIR);
+        helper.assertTrue(!helper.getBlockState(new BlockPos(2, 2, 2)).getValue(CrystalWindowBlock.UP), "the frame must close where a block is taken out");
+        helper.succeed();
     }
 
     private static JsonObject catalogue() {
