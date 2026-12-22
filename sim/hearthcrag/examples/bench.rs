@@ -15,7 +15,7 @@ use hearthcrag::character::Character;
 use hearthcrag::helm::Helm;
 use hearthcrag::hull::{Block, Hull};
 use hearthcrag::mesh::{DrawGrid, SECTION_BYTES, Section};
-use hearthcrag::scenery::{canyon, empty_sky, flat_ground, load_shape, palette};
+use hearthcrag::scenery::{canyon, empty_sky, flat_ground, load_shape, palette, test_hull};
 use hearthcrag::snapshot::{Cells, Snapshot};
 use hearthcrag::world::{TICK, Terrain, World};
 use neutron_sim::handles::SlotHandle;
@@ -32,7 +32,7 @@ struct Quality {
     limited: f64,
     capped: u32,
     yielded: u32,
-    calmed: u32,
+    coarse: u32,
     work: u64,
 }
 
@@ -117,7 +117,7 @@ impl Bench {
         q.limited += s.limited;
         q.capped += s.capped;
         q.yielded += s.yielded;
-        q.calmed += s.calmed;
+        q.coarse += s.coarse;
         q.work = q.work.max(s.work);
     }
 
@@ -141,7 +141,7 @@ impl Bench {
             );
             if let Some(q) = self.quality.remove(&name) {
                 println!(
-                    "  {:<46} worst residual {:.1e} m/s, {} substeps stuck, {} faults, {} blows capped, {:.1e} J limited, {} yielded, {} calmed, work {}",
+                    "  {:<46} worst residual {:.1e} m/s, {} substeps stuck, {} faults, {} blows capped, {:.1e} J limited, {} yielded, {} coarse, work {}",
                     "",
                     q.residual,
                     q.stuck,
@@ -149,7 +149,7 @@ impl Bench {
                     q.capped,
                     q.limited,
                     q.yielded,
-                    q.calmed,
+                    q.coarse,
                     q.work
                 );
             }
@@ -725,6 +725,87 @@ fn breakup(b: &mut Bench) {
     }
 }
 
+/// Flagships of one shape in growing sizes, up to the largest the game wants, to see what grows faster than
+/// the number of blocks.
+fn sizes(b: &mut Bench) {
+    println!("\n== sizes: one shape, up to 500,000 blocks ==");
+    for [length, height, beam] in [[215, 40, 48], [272, 51, 60], [350, 66, 78]] {
+        let blocks = test_hull(length, height, beam);
+        let hull = Hull::build(&blocks, palette()).unwrap();
+        let k = hull.blocks() / 1000;
+        let name = |what: &str| format!("sizes/{k:03}k/{what}");
+        let record = placed(&hull, DVec3::ZERO, DQuat::IDENTITY).record(0);
+        println!(
+            "  {k}k: {length} x {height} x {beam}, {} surface blocks, {:.1} MB in the engine, record {} bytes, block list {:.1} MB",
+            hull.surface_blocks(),
+            (hull.shape().bytes() + hull.material().len()) as f64 / 1e6,
+            record.to_bytes().len(),
+            std::mem::size_of_val(&blocks[..]) as f64 / 1e6,
+        );
+        for run in 0..RUNS {
+            let built = b.time(&name("load_build"), run, 0, || {
+                Hull::build_in(record.room, &blocks, palette()).unwrap()
+            });
+            b.time(&name("load_restore"), run, 0, || {
+                record.restore(built, &[]).unwrap()
+            });
+        }
+        let env = Env::default();
+        for run in 0..RUNS {
+            let mut world = World::new(empty_sky(), env, 1);
+            let mut ship = placed(&hull, DVec3::Y * 200.0, DQuat::IDENTITY);
+            fit_engines(&mut ship, 1e8);
+            ship.vel = DVec3::X * 20.0;
+            let ship = b.time(&name("insert"), run, 0, || add(&mut world, ship));
+            for tick in 0..200 {
+                b.step(&name("cruise"), run, tick, &mut world);
+            }
+            // Cut through the middle.
+            let [lo, hi] = hull.bounds().map(|c| hull.to_host(c));
+            let at = (lo[0] + hi[0]) / 2;
+            let cut = (lo[2]..hi[2]).flat_map(|z| (lo[1]..hi[1]).map(move |y| [at, y, z]));
+            let cut: Vec<_> = cut.collect();
+            b.time(&name("cut_hit"), run, 0, || world.hit(ship, &cut));
+            b.step(&name("cut_step"), run, 0, &mut world);
+            assert_eq!(world.bodies().count(), 2);
+        }
+        for run in 0..RUNS {
+            // Falls three blocks onto rock.
+            let mut world = World::new(flat_ground(200), env, 1);
+            let up = DVec3::Y * (height as f64 * 0.5 + 3.0);
+            add(&mut world, placed(&hull, up, DQuat::IDENTITY));
+            for tick in 0..200 {
+                b.step(&name("landing"), run, tick, &mut world);
+            }
+        }
+        for run in 0..RUNS {
+            // Bow first into the side of another one.
+            let mut world = World::new(
+                empty_sky(),
+                Env {
+                    gravity: 0.0,
+                    ..env
+                },
+                1,
+            );
+            let gap = (length + beam) as f64 * 0.5 + 2.0;
+            let mut ram = placed(&hull, -DVec3::X * gap, DQuat::IDENTITY);
+            ram.vel = DVec3::X * 60.0;
+            add(&mut world, ram);
+            let side = yaw(std::f64::consts::FRAC_PI_2);
+            add(&mut world, placed(&hull, DVec3::Y * 0.3, side));
+            let mut lost = 0;
+            for tick in 0..100 {
+                b.step(&name("ram"), run, tick, &mut world);
+                lost += world.wreckage.blocks.len();
+            }
+            if run == 0 {
+                println!("  {k}k: the ram breaks {lost} blocks");
+            }
+        }
+    }
+}
+
 fn draw(b: &mut Bench) {
     println!("\n== draw data ==");
     let size = |s: &[Section]| {
@@ -960,7 +1041,7 @@ fn main() {
         std::process::exit(2);
     };
     type Scenario = fn(&mut Bench);
-    let all: [(&str, Scenario); 12] = [
+    let all: [(&str, Scenario); 13] = [
         ("create", create),
         ("snapshot", snapshot),
         ("cruise", cruise),
@@ -970,6 +1051,7 @@ fn main() {
         ("ram", ram),
         ("damage", damage),
         ("breakup", breakup),
+        ("sizes", sizes),
         ("draw", draw),
         ("fleet", fleets),
         ("soak", soak),
