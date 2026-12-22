@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import numpy as np
 
-from ship_parts.forge_lava import EMIT, FLAKES, LOOKS, PX, RUN, SHADES, SHEETS, _waves, flaked, flakes, lane, picture, pour
+from ship_parts.forge_lava import EMIT, FALL, FLAKES, LOOKS, PX, RUN, SHADES, SHEETS, fall_lane, flaked, flakes, lane, picture, pour, _waves
 
 
 class ForgeLavaTest(unittest.TestCase):
@@ -46,6 +46,15 @@ class ForgeLavaTest(unittest.TestCase):
         self.assertLess(max(heat[0], heat[-1]), heat.max() - 0.35)
         white = (picture("run") == len(SHADES) - 1).any(0).reshape(RUN, PX).any(1).nonzero()[0]
         self.assertTrue(len(white) and white.min() >= RUN // 2 - 3 and white.max() < RUN // 2 + 3, white)
+
+    def test_a_narrow_fall_keeps_its_core_and_both_sides(self):
+        for half in range(2, FALL // 2 + 1):
+            kinds = [fall_lane(y, half) for y in range(-half, half)]
+            self.assertEqual((kinds[0], kinds[half - 1], kinds[half], kinds[-1]), ("melt_fall_0", f"melt_fall_{FALL // 2 - 1}", f"melt_fall_{FALL // 2}", f"melt_fall_{FALL - 1}"))
+            self.assertTrue(set(kinds) <= set(LOOKS) and len(set(kinds)) == 2 * half)
+        for y, half, word in ((0, 1, "1 blocks wide"), (0, FALL // 2 + 1, "blocks wide"), (3, 3, "place 3")):
+            with self.subTest(y=y, half=half), self.assertRaisesRegex(ValueError, word):
+                fall_lane(y, half)
 
     def test_flakes_melt_before_their_repeat_ends_and_come_in_no_row(self):
         for t in np.linspace(0, 1, 9):

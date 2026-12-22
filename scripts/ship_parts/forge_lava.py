@@ -165,3 +165,12 @@ def lane(y: int, half: int) -> str:
     if not -half <= y < half:
         raise ValueError(f"place {y} lies outside a stream from {-half} to {half - 1}")
     return f"melt_run_{y + half if y < 2 - half else RUN - half + y if y >= half - 2 else y + RUN // 2}"
+
+
+def fall_lane(y: int, half: int) -> str:
+    """The same for a fall of up to `FALL` blocks: one cooled lane on each side, and its core."""
+    if not 2 <= half <= FALL // 2:
+        raise ValueError(f"a fall {half} blocks wide on each side must have 2 to {FALL // 2}, for its sides and its core")
+    if not -half <= y < half:
+        raise ValueError(f"place {y} lies outside a fall from {-half} to {half - 1}")
+    return f"melt_fall_{0 if y == -half else FALL - 1 if y == half - 1 else y + FALL // 2}"
