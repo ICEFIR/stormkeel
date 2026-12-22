@@ -869,6 +869,51 @@
       },
       "tool": "pickaxe",
       "stone_tool": true
+    },
+    "neutron:weathered_copper_shingle_upright_slab": {
+      "default": {
+        "side": "north"
+      },
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": true
+    },
+    "neutron:clock_face": {
+      "default": {
+        "facing": "north",
+        "hour": "0",
+        "quarter": "0"
+      },
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": false
+    },
+    "neutron:great_clock_face": {
+      "default": {
+        "facing": "north",
+        "hour": "0",
+        "quarter": "0"
+      },
+      "light": {
+        "": 9
+      },
+      "tool": "pickaxe",
+      "stone_tool": false
+    },
+    "neutron:fishing_net": {
+      "default": {
+        "facing": "north",
+        "form": "heap"
+      },
+      "light": {
+        "": 0
+      },
+      "tool": "axe",
+      "stone_tool": false
     }
   },
   "recipes": {
@@ -2317,11 +2362,79 @@
       ],
       "result": "neutron:copper_shingle_upright_slab",
       "count": 2
+    },
+    "neutron:weathered_copper_shingle_upright_slab": {
+      "width": 1,
+      "grid": [
+        "create:waxed_weathered_copper_shingles",
+        "create:waxed_weathered_copper_shingles",
+        "create:waxed_weathered_copper_shingles"
+      ],
+      "result": "neutron:weathered_copper_shingle_upright_slab",
+      "count": 6
+    },
+    "neutron:weathered_copper_shingle_upright_slab_from_stonecutting": {
+      "width": 0,
+      "grid": [
+        "create:waxed_weathered_copper_shingles"
+      ],
+      "result": "neutron:weathered_copper_shingle_upright_slab",
+      "count": 2
+    },
+    "neutron:clock_face": {
+      "width": 3,
+      "grid": [
+        "minecraft:air",
+        "neutron:riveted_bronze",
+        "minecraft:air",
+        "neutron:riveted_bronze",
+        "minecraft:clock",
+        "neutron:riveted_bronze",
+        "minecraft:air",
+        "neutron:riveted_bronze",
+        "minecraft:air"
+      ],
+      "result": "neutron:clock_face",
+      "count": 1
+    },
+    "neutron:great_clock_face": {
+      "width": 3,
+      "grid": [
+        "neutron:clock_face",
+        "neutron:clock_face",
+        "neutron:clock_face",
+        "neutron:clock_face",
+        "minecraft:glowstone",
+        "neutron:clock_face",
+        "neutron:clock_face",
+        "neutron:clock_face",
+        "neutron:clock_face"
+      ],
+      "result": "neutron:great_clock_face",
+      "count": 1
+    },
+    "neutron:fishing_net": {
+      "width": 3,
+      "grid": [
+        "minecraft:string",
+        "minecraft:red_dye",
+        "minecraft:string",
+        "minecraft:string",
+        "minecraft:string",
+        "minecraft:string",
+        "minecraft:string",
+        "minecraft:string",
+        "minecraft:string"
+      ],
+      "result": "neutron:fishing_net",
+      "count": 4
     }
   },
   "borrowed_textures": [
     "create:block/copper/copper_roof_top",
     "create:block/copper/copper_shingles",
+    "create:block/copper/weathered_copper_roof_top",
+    "create:block/copper/weathered_copper_shingles",
     "minecraft:block/deepslate_tiles"
   ]
 }

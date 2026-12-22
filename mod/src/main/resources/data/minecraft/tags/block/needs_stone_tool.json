@@ -35,6 +35,7 @@
     "neutron:ember_line",
     "neutron:dusk_plate_steep_slope",
     "neutron:gallery_window",
-    "neutron:gallery_window_steep_slope"
+    "neutron:gallery_window_steep_slope",
+    "neutron:weathered_copper_shingle_upright_slab"
   ]
 }

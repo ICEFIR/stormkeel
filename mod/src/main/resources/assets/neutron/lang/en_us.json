@@ -123,5 +123,9 @@
   "block.neutron.gallery_window": "Gallery Window",
   "block.neutron.gallery_window_steep_slope": "Gallery Window Steep Slope",
   "block.neutron.quenchglass": "Quenchglass",
-  "block.neutron.quenchglass_pane": "Quenchglass Pane"
+  "block.neutron.quenchglass_pane": "Quenchglass Pane",
+  "block.neutron.weathered_copper_shingle_upright_slab": "Weathered Copper Shingle Upright Slab",
+  "block.neutron.clock_face": "Clock Face",
+  "block.neutron.great_clock_face": "Great Clock Face",
+  "block.neutron.fishing_net": "Fishing Net"
 }

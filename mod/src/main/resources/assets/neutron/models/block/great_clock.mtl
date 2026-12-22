@@ -1,0 +1,12 @@
+newmtl rim
+Ka 0 0 0
+Kd 1 1 1
+map_Kd #rim
+newmtl dial
+Ka 1 1 1
+Kd 1 1 1
+map_Kd #dial
+newmtl hand
+Ka 0 0 0
+Kd 1 1 1
+map_Kd #hand

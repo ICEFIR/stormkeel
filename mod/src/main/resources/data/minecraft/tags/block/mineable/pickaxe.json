@@ -81,6 +81,9 @@
     "neutron:gallery_window",
     "neutron:gallery_window_steep_slope",
     "neutron:quenchglass",
-    "neutron:quenchglass_pane"
+    "neutron:quenchglass_pane",
+    "neutron:weathered_copper_shingle_upright_slab",
+    "neutron:clock_face",
+    "neutron:great_clock_face"
   ]
 }

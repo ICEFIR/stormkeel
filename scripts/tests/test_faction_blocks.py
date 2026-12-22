@@ -201,6 +201,24 @@ class BuildingBlocks(unittest.TestCase):
                 self.assertAlmostEqual(volume, size)
                 self.assertTrue(all(n == 1 and edges.get((b, a)) == 1 for (a, b), n in edges.items()))
 
+    def test_clock_faces_have_four_corners_each_and_stay_in_their_space(self) -> None:
+        """The game draws only four corners of a face, and a hand must point where its state says."""
+        for size, (wide, _) in bb.CLOCKS.items():
+            for hour, quarter in ((None, None), (0, None), (3, None), (None, 1), (10, 3)):
+                points = []
+                for line in bb.clock_mesh(size, hour, quarter, face=hour is None and quarter is None).splitlines():
+                    kind, _, rest = line.partition(" ")
+                    if kind == "v":
+                        points.append(tuple(map(float, rest.split())))
+                    elif kind == "f":
+                        self.assertEqual(4, len(rest.split()))
+                self.assertTrue(all(abs(x - 0.5) <= wide + 1e-4 and abs(y - 0.5) <= wide + 1e-4 and 0.5 < z <= 1 for x, y, z in points))
+                if (hour, quarter) == (0, None):
+                    self.assertGreater(max(y for _, y, _ in points) - 0.5, 0.4 * wide)
+                if (hour, quarter) in ((3, None), (None, 1)):   # three o'clock is on the right of a viewer, who looks south: the west
+                    self.assertGreater(0.5 - min(x for x, _, _ in points), 0.4 * wide)
+                    self.assertLess(max(x for x, _, _ in points) - 0.5, 0.2 * wide)
+
     def test_every_tile_is_used_and_every_used_tile_is_drawn(self) -> None:
         used = {v.removeprefix("neutron:block/") for r in bb.resources().values() for v in r.get("textures", {}).values() if v.startswith("neutron:")}
         self.assertEqual(set(fb.shipped_tiles()), used)
