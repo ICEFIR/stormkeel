@@ -1,8 +1,9 @@
 package dev.projectneutron.neutron.lab;
 
 import dev.projectneutron.neutron.block.NeutronBlocks;
+import dev.projectneutron.neutron.block.ShieldProjectorBlockEntity;
+import dev.projectneutron.neutron.block.ViscousTurbineBlockEntity;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
-import dev.projectneutron.neutron.sim.NeutronSimManager;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -198,7 +199,6 @@ public final class PremadeShipBlueprints {
 
         placeShield(level, origin.offset(0, 2, 2), 0, stats);
 
-        NeutronSimManager.getInstance().broadcastDimensionSnapshot(level);
         return new SpawnResult(Preset.GUNBOAT_SKIFF, origin, stats[0], stats[1], stats[2], null);
     }
 
@@ -235,7 +235,6 @@ public final class PremadeShipBlueprints {
 
         placeShield(level, origin.offset(0, 3, 11), 3, stats);
 
-        NeutronSimManager.getInstance().broadcastDimensionSnapshot(level);
         return new SpawnResult(Preset.AA_FLAK_DESTROYER, origin, stats[0], stats[1], stats[2], null);
     }
 
@@ -272,7 +271,6 @@ public final class PremadeShipBlueprints {
         placeShield(level, origin.offset(0, 3, 4), 2, stats);
         placeShield(level, origin.offset(0, 3, 18), 1, stats);
 
-        NeutronSimManager.getInstance().broadcastDimensionSnapshot(level);
         return new SpawnResult(Preset.BEAM_CRUISER, origin, stats[0], stats[1], stats[2], null);
     }
 
@@ -304,18 +302,11 @@ public final class PremadeShipBlueprints {
         place(level, origin.offset(0, 1, 1), NeutronBlocks.NEUTRON_CRYSTAL_BLOCK.get().defaultBlockState(), stats);
 
         // Anchor hologram directly to the placed ViscousTurbineBlock so breaking it evicts the wireframe cleanly.
-        if (turbinePlaced) {
-            NeutronSimManager.getInstance().registerDrydockHolo(
-                level.dimension(),
-                SubLevelAdapter.MAIN_WORLD_SUBLEVEL_ID,
-                anchorTurbinePos,
-                0.35f,
-                empireStyle
-            );
+        if (turbinePlaced && level.getBlockEntity(anchorTurbinePos) instanceof ViscousTurbineBlockEntity turbine) {
+            turbine.setDrydockHolo(new ViscousTurbineBlockEntity.DrydockHolo(0.35f, empireStyle));
             stats[2]++;
         }
 
-        NeutronSimManager.getInstance().broadcastDimensionSnapshot(level);
         return new SpawnResult(Preset.DRYDOCK_SLIPWAY, origin, stats[0], stats[1], stats[2], null);
     }
 
@@ -348,13 +339,9 @@ public final class PremadeShipBlueprints {
     }
 
     private static void placeShield(ServerLevel level, BlockPos pos, int shieldType, int[] stats) {
-        if (place(level, pos, NeutronBlocks.SHIELD_PROJECTOR.get().defaultBlockState(), stats)) {
-            NeutronSimManager.getInstance().registerShieldProjector(
-                level.dimension(),
-                SubLevelAdapter.MAIN_WORLD_SUBLEVEL_ID,
-                pos,
-                shieldType
-            );
+        if (place(level, pos, NeutronBlocks.SHIELD_PROJECTOR.get().defaultBlockState(), stats)
+            && level.getBlockEntity(pos) instanceof ShieldProjectorBlockEntity projector) {
+            projector.setShieldType(shieldType);
             stats[1]++;
         }
     }

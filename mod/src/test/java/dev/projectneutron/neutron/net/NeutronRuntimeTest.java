@@ -23,6 +23,9 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 
+import java.util.HashMap;
+import java.util.Map;
+import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
@@ -178,5 +181,40 @@ final class NeutronRuntimeTest {
         NeutronWorldSavedData restored = NeutronWorldSavedData.load(reloadedNbt, null);
         assertEquals(largeToml, restored.snapshotToml());
         assertEquals(NativeSimBridge.ABI_VERSION, restored.savedAbiVersion());
+    }
+
+    @Test
+    void shipIdsSurviveSavesAndAreNeverReused() {
+        UUID first = new UUID(1L, 1L);
+        UUID second = new UUID(1L, 2L);
+        NeutronWorldSavedData saved = new NeutronWorldSavedData();
+        long firstId = saved.assignShipId(first);
+        long secondId = saved.assignShipId(second);
+        saved.removeShipId(second);
+
+        NeutronWorldSavedData restored = NeutronWorldSavedData.load(saved.save(new CompoundTag(), null), null);
+        assertEquals(Map.of(first, firstId), restored.shipIds());
+        assertEquals(first, restored.shipUuid(firstId));
+        assertNull(restored.shipUuid(secondId));
+        assertTrue(restored.assignShipId(second) > secondId, "a removed ship's id must stay retired across saves");
+    }
+
+    @Test
+    void shipIdsPayloadSplitsAndRoundTrips() {
+        Map<UUID, Long> ids = new HashMap<>();
+        for (long i = 1; i <= NeutronShipIdsPayload.MAX_ENTRIES + 1; i++) {
+            ids.put(new UUID(i, -i), i);
+        }
+        List<NeutronShipIdsPayload> packets = NeutronShipIdsPayload.allOf(ids);
+        assertEquals(2, packets.size());
+
+        Map<UUID, Long> received = new HashMap<>();
+        for (NeutronShipIdsPayload packet : packets) {
+            FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
+            NeutronShipIdsPayload.STREAM_CODEC.encode(buf, packet);
+            NeutronShipIdsPayload.STREAM_CODEC.decode(buf).ships().forEach(ship -> received.put(ship.subLevel(), ship.id()));
+            assertEquals(0, buf.readableBytes());
+        }
+        assertEquals(ids, received);
     }
 }

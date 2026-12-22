@@ -156,9 +156,11 @@ public final class NeutronLabService {
         float ay = anchor.getY() + 2.0f;
         float az = anchor.getZ() + 0.5f;
 
+        SubLevelAdapter.Anchor origin = SubLevelAdapter.anchorOf(level, anchor);
+
         return switch (actionId) {
             case NeutronLabActionPayload.ACTION_DEMO_SWARM_SALVO -> {
-                List<NativeSimBridge.SimEvent> events = mgr.executeCommandBatch(level, b -> {
+                List<NativeSimBridge.SimEvent> events = mgr.executeCommandBatch(level, origin, b -> {
                     b.queueEmitAudioCue(
                         NativeSimBridge.SOUND_SWARM_MISSILE_LAUNCH,
                         NativeSimBridge.AUDIO_PRIORITY_P1_COMBAT,
@@ -183,9 +185,9 @@ public final class NeutronLabService {
             case NeutronLabActionPayload.ACTION_DEMO_CARRIER_VS_AA -> {
                 int launchTag = mgr.nextTag();
                 int aaTag = mgr.nextTag();
-                List<NativeSimBridge.SimEvent> events = mgr.executeCommandBatch(level, b -> {
-                    b.queueLaunchStrikeWing(launchTag, NativeSimBridge.CRAFT_TORPEDO_BOMBER, style, 6, 0, 260.0f, 12.0f, 0.0f);
-                    b.queueEvalAaEngagement(aaTag, NativeSimBridge.CRAFT_TORPEDO_BOMBER, NativeSimBridge.AA_FLAK_HEVT, 6, 180.0f, 5.0f, 0.15f, 450.0f, 0);
+                List<NativeSimBridge.SimEvent> events = mgr.executeCommandBatch(level, origin, b -> {
+                    b.queueLaunchStrikeWing(launchTag, NativeSimBridge.CRAFT_TORPEDO_BOMBER, style, 6, NativeSimBridge.NO_SHIP, 260.0f, 12.0f, 0.0f);
+                    b.queueEvalAaEngagement(aaTag, NativeSimBridge.CRAFT_TORPEDO_BOMBER, NativeSimBridge.AA_FLAK_HEVT, 6, 180.0f, 5.0f, 0.15f, 450.0f, NativeSimBridge.NO_SHIP);
                 });
                 int destroyed = 0;
                 int surviving = 6;
@@ -203,7 +205,7 @@ public final class NeutronLabService {
             case NeutronLabActionPayload.ACTION_DEMO_PIPE_BREACH -> {
                 mgr.ensureCanonicalShipRegistered(SubLevelAdapter.MAIN_WORLD_SUBLEVEL_ID, style);
                 int hitTag = mgr.nextTag();
-                List<NativeSimBridge.SimEvent> events = mgr.executeCommandBatch(level, b ->
+                List<NativeSimBridge.SimEvent> events = mgr.executeCommandBatch(level, origin, b ->
                     b.queueShipLocalizedHit(hitTag, 0, 2.0f, 0.0f, 0.0f, 3.0f, 45.0f)
                 );
                 int leaks = 0;
@@ -220,7 +222,7 @@ public final class NeutronLabService {
             case NeutronLabActionPayload.ACTION_DEMO_ISOLATION_VALVE -> {
                 mgr.ensureCanonicalShipRegistered(SubLevelAdapter.MAIN_WORLD_SUBLEVEL_ID, style);
                 int tag = mgr.nextTag();
-                List<NativeSimBridge.SimEvent> events = mgr.executeCommandBatch(level, b ->
+                List<NativeSimBridge.SimEvent> events = mgr.executeCommandBatch(level, origin, b ->
                     b.queueShipToggleValve(tag, 0, 1, true)
                 );
                 yield new LabActionResult(
@@ -231,7 +233,7 @@ public final class NeutronLabService {
             case NeutronLabActionPayload.ACTION_DEMO_DRYDOCK_REPAIR -> {
                 mgr.ensureCanonicalShipRegistered(SubLevelAdapter.MAIN_WORLD_SUBLEVEL_ID, style);
                 int tag = mgr.nextTag();
-                List<NativeSimBridge.SimEvent> events = mgr.executeCommandBatch(level, b ->
+                List<NativeSimBridge.SimEvent> events = mgr.executeCommandBatch(level, origin, b ->
                     b.queueDrydockRepairStep(tag, 0, 12)
                 );
                 float pct = 0.0f;
@@ -250,8 +252,8 @@ public final class NeutronLabService {
             }
             case NeutronLabActionPayload.ACTION_DEMO_TORPEDO_CIWS -> {
                 int tag = mgr.nextTag();
-                List<NativeSimBridge.SimEvent> events = mgr.executeCommandBatch(level, b ->
-                    b.queueEvalTorpedoIntercept(tag, NativeSimBridge.TORPEDO_GREAT_SIEGE_2000, 2000.0f, 450.0f, 40.0f, 18.0f, 0)
+                List<NativeSimBridge.SimEvent> events = mgr.executeCommandBatch(level, origin, b ->
+                    b.queueEvalTorpedoIntercept(tag, NativeSimBridge.TORPEDO_GREAT_SIEGE_2000, 2000.0f, 450.0f, 40.0f, 18.0f, NativeSimBridge.NO_SHIP)
                 );
                 float remHp = 0.0f;
                 float payloadDmg = 0.0f;
@@ -268,11 +270,11 @@ public final class NeutronLabService {
             }
             case NeutronLabActionPayload.ACTION_DEMO_ARMOR_RANGE -> {
                 int tag = mgr.nextTag();
-                List<NativeSimBridge.SimEvent> events = mgr.executeCommandBatch(level, b ->
+                List<NativeSimBridge.SimEvent> events = mgr.executeCommandBatch(level, origin, b ->
                     b.queueEvalArmorPlateImpact(
                         tag, NativeSimBridge.MATERIAL_SOLID_RUNIC_STEEL, NativeSimBridge.DMG_KINETIC_AP,
                         style, NativeSimBridge.PLATE_FULL, 15, true, true, false,
-                        55.0f, 400.0f, 320.0f, 1800.0f, 0
+                        55.0f, 400.0f, 320.0f, 1800.0f, NativeSimBridge.NO_SHIP
                     )
                 );
                 float effMm = 0.0f;
@@ -292,7 +294,7 @@ public final class NeutronLabService {
             }
             case NeutronLabActionPayload.ACTION_DEMO_LAG_COMP -> {
                 int rayTag = mgr.nextTag();
-                List<NativeSimBridge.SimEvent> events = mgr.executeCommandBatch(level, b -> {
+                List<NativeSimBridge.SimEvent> events = mgr.executeCommandBatch(level, origin, b -> {
                     b.queueRecordShipPose(mgr.nextTag(), 0, 0.0f, 120.0f, 50.0f, 6.0f);
                     b.queueLagCompRaycast(rayTag, 0, 3, 0.0f, 120.0f, 0.0f, 0.0f, 0.0f, 200.0f);
                 });

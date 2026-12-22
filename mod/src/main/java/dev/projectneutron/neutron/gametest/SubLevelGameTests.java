@@ -3,8 +3,12 @@ package dev.projectneutron.neutron.gametest;
 import com.simibubi.create.AllBlocks;
 import dev.projectneutron.neutron.NeutronMod;
 import dev.projectneutron.neutron.block.NeutronBlocks;
+import dev.projectneutron.neutron.block.ViscousTurbineBlockEntity;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
+import dev.projectneutron.neutron.net.NeutronBattleSnapshotPayload;
+import dev.projectneutron.neutron.net.NeutronBattleSnapshotPayload.DrydockHoloDto;
 import dev.projectneutron.neutron.net.NeutronBattleSnapshotPayload.ShieldDomeDto;
+import dev.projectneutron.neutron.sim.NativeSimBridge;
 import dev.projectneutron.neutron.sim.NeutronSimManager;
 import dev.ryanhcode.sable.api.SubLevelAssemblyHelper;
 import dev.ryanhcode.sable.api.physics.handle.RigidBodyHandle;
@@ -13,10 +17,13 @@ import dev.ryanhcode.sable.companion.SableCompanion;
 import dev.ryanhcode.sable.companion.math.BoundingBox3i;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import dev.ryanhcode.sable.sublevel.storage.SubLevelRemovalReason;
+import dev.ryanhcode.sable.sublevel.storage.serialization.SubLevelData;
+import dev.ryanhcode.sable.sublevel.storage.serialization.SubLevelSerializer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.gametest.framework.GameTestSequence;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Block;
@@ -30,11 +37,12 @@ import org.joml.Vector3d;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 
 /**
  * `SubLevelAdapter` against a real Sable rigid body that falls, drifts and yaws in the GameTest server (D-001).
  *
- * The test runs in its own batch, 40 blocks up, so ships that other tests spawn cannot touch the body.
+ * Each test runs in its own batch, 40 blocks up, so no other ship touches the body or takes its plot.
  */
 @GameTestHolder(NeutronMod.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -45,10 +53,12 @@ public final class SubLevelGameTests {
     /** The ship is a row of blocks along +X; index 1 is the breech and index 4 the shield projector. */
     private static final int BREECH = 1;
     private static final int SHIELD = 4;
+    /** The tallest effect a block starts, a flak burst, is 12 blocks above it. */
+    private static final double EFFECT_REACH = 16.0;
 
     private SubLevelGameTests() {}
 
-    @GameTest(template = "empty", batch = "sable")
+    @GameTest(template = "empty", batch = "sable_flight")
     public static void adapterFollowsMovingSubLevel(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos dock = helper.absolutePos(new BlockPos(0, 40, 0));
@@ -119,12 +129,176 @@ public final class SubLevelGameTests {
         }).thenSucceed();
     }
 
+    /** Shields of removed ships must not fill the snapshot and hide a live one. */
+    @GameTest(template = "empty", batch = "sable_removal", timeoutTicks = 200)
+    public static void removedShipsReleaseTheirShields(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos dock = helper.absolutePos(new BlockPos(0, 40, 0));
+        SubLevelContainer container = SubLevelContainer.getContainer(level);
+        int before = NeutronSimManager.getInstance().trackedShieldCount();
+        ServerSubLevel[] ship = new ServerSubLevel[1];
+
+        // One ship per tick: Minecraft caches chunks within a tick, and these ships all use the same plot.
+        GameTestSequence sequence = helper.startSequence();
+        for (int i = 0; i <= NeutronBattleSnapshotPayload.MAX_SHIELD_DOMES; i++) {
+            sequence.thenExecuteAfter(1, () -> {
+                if (ship[0] != null) {
+                    container.removeSubLevel(ship[0], SubLevelRemovalReason.REMOVED);
+                }
+            }).thenExecuteAfter(1, () -> {
+                ship[0] = assembleShip(level, dock, shipRow());
+                use(helper, level, ship[0].getPlot().getCenterBlock().east(SHIELD));
+            });
+        }
+        sequence.thenExecuteAfter(1, () -> {
+            int added = NeutronSimManager.getInstance().trackedShieldCount() - before;
+            helper.assertTrue(added == 1, "only the live ship's shield may be tracked, got " + added);
+            long id = SubLevelAdapter.anchorOf(level, ship[0].getPlot().getCenterBlock()).subLevelId();
+            helper.assertTrue(domesOn(level, id).size() == 1, "the live ship's shield must be in the snapshot");
+            container.removeSubLevel(ship[0], SubLevelRemovalReason.REMOVED);
+        }).thenSucceed();
+    }
+
+    /** Settings chosen on the ground survive assembly, unloading and reloading, under one sub-level id. */
+    @GameTest(template = "empty", batch = "sable_settings")
+    public static void blockSettingsFollowTheShip(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos dock = helper.absolutePos(new BlockPos(0, 40, 0));
+        SubLevelContainer container = SubLevelContainer.getContainer(level);
+        List<BlockState> row = List.of(
+            NeutronBlocks.VISCOUS_TURBINE.get().defaultBlockState(),
+            NeutronBlocks.SHIELD_PROJECTOR.get().defaultBlockState()
+        );
+        layRow(level, dock, row);
+        for (int i = 0; i < 3; i++) {
+            use(helper, level, dock.east());
+        }
+        ((ViscousTurbineBlockEntity) level.getBlockEntity(dock)).setDrydockHolo(new ViscousTurbineBlockEntity.DrydockHolo(0.35f, 2));
+        ServerSubLevel ship = assembleRow(level, dock, row);
+        BlockPos plotOrigin = ship.getPlot().getCenterBlock();
+        long id = SubLevelAdapter.anchorOf(level, plotOrigin).subLevelId();
+        SubLevelData[] saved = new SubLevelData[1];
+        ServerSubLevel[] reloaded = new ServerSubLevel[1];
+
+        helper.startSequence().thenExecuteAfter(SETTLE_TICKS, () -> {
+            assertSettings(helper, level, id, "after assembly");
+            saved[0] = SubLevelSerializer.toData(ship, List.of());
+            container.removeSubLevel(ship, SubLevelRemovalReason.UNLOADED);
+            helper.assertTrue(domesOn(level, id).isEmpty(), "an unloaded ship must have no active shield");
+            helper.assertTrue(holosOn(level, id).isEmpty(), "an unloaded ship must have no active hologram");
+            reloaded[0] = SubLevelSerializer.fullyLoad(level, SubLevelSerializer.fromData(saved[0].fullTag()));
+        }).thenExecuteAfter(SETTLE_TICKS, () -> {
+            helper.assertTrue(SubLevelAdapter.anchorOf(level, plotOrigin).subLevelId() == id, "a reloaded ship must keep its id");
+            assertSettings(helper, level, id, "after reload");
+            container.removeSubLevel(reloaded[0], SubLevelRemovalReason.REMOVED);
+        }).thenSucceed();
+    }
+
+    /** Two ships on one plot get different ids however similar their UUIDs are; these differ in two bits. */
+    @GameTest(template = "empty", batch = "sable_ids")
+    public static void similarUuidsDoNotShareAnId(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos dock = helper.absolutePos(new BlockPos(0, 40, 0));
+        SubLevelContainer container = SubLevelContainer.getContainer(level);
+        ServerSubLevel first = assembleShip(level, dock, shipRow());
+        BlockPos plotOrigin = first.getPlot().getCenterBlock();
+        long staleId = SubLevelAdapter.anchorOf(level, plotOrigin).subLevelId();
+        UUID uuid = first.getUniqueId();
+        SubLevelData data = SubLevelSerializer.toData(first, List.of());
+        container.removeSubLevel(first, SubLevelRemovalReason.REMOVED);
+
+        data.fullTag().putUUID(
+            "uuid", new UUID(uuid.getMostSignificantBits() ^ 1L, uuid.getLeastSignificantBits() ^ (1L << 21))
+        );
+        ServerSubLevel second = SubLevelSerializer.fullyLoad(level, SubLevelSerializer.fromData(data.fullTag()));
+        helper.assertTrue(second.getPlot().getCenterBlock().equals(plotOrigin), "both ships must use one plot");
+        helper.assertTrue(SubLevelAdapter.anchorOf(level, plotOrigin).subLevelId() != staleId, "ships must not share an id");
+        helper.assertTrue(
+            !SubLevelAdapter.applyImpulse(level, staleId, Vec3.ZERO, new Vec3(1, 0, 0)), "a stale id must not move the new ship"
+        );
+        container.removeSubLevel(second, SubLevelRemovalReason.REMOVED);
+        helper.succeed();
+    }
+
+    /** A lookup that runs past the plot's edge must not read the ship in the next plot. */
+    @GameTest(template = "empty", batch = "sable_edge")
+    public static void lookupsStopAtThePlotEdge(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos dock = helper.absolutePos(new BlockPos(0, 40, 0));
+        SubLevelContainer container = SubLevelContainer.getContainer(level);
+        ServerSubLevel ship = assembleShip(level, dock, shipRow());
+        ServerSubLevel neighbor = assembleShip(level, dock, shipRow());
+        BlockPos offset = neighbor.getPlot().getCenterBlock().subtract(ship.getPlot().getCenterBlock());
+        long id = SubLevelAdapter.anchorOf(level, ship.getPlot().getCenterBlock()).subLevelId();
+
+        BlockState found = SubLevelAdapter.getBlockState(level, id, offset);
+        helper.assertTrue(found.is(Blocks.VOID_AIR), "a lookup in the next plot must find nothing, got " + found);
+        container.removeSubLevel(ship, SubLevelRemovalReason.REMOVED);
+        container.removeSubLevel(neighbor, SubLevelRemovalReason.REMOVED);
+        helper.succeed();
+    }
+
+    /** Every sound and particle from using a block starts at that block, on terrain and on a ship. */
+    @GameTest(template = "empty", batch = "sable_effects")
+    public static void blockEffectsStartAtTheBlock(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos dock = helper.absolutePos(new BlockPos(0, 40, 0));
+        List<BlockState> row = List.of(
+            NeutronBlocks.SHIELD_PROJECTOR.get().defaultBlockState(),
+            NeutronBlocks.EMP_TURRET_BASE.get().defaultBlockState(),
+            NeutronBlocks.VISCOUS_TURBINE.get().defaultBlockState()
+        );
+        layRow(level, dock, row);
+        for (int i = 0; i < row.size(); i++) {
+            assertEffectsAt(helper, level, dock.east(i));
+        }
+        ServerSubLevel ship = assembleRow(level, dock, row);
+        for (int i = 0; i < row.size(); i++) {
+            assertEffectsAt(helper, level, ship.getPlot().getCenterBlock().east(i));
+        }
+        SubLevelContainer.getContainer(level).removeSubLevel(ship, SubLevelRemovalReason.REMOVED);
+        helper.succeed();
+    }
+
+    private static void assertEffectsAt(GameTestHelper helper, ServerLevel level, BlockPos pos) {
+        use(helper, level, pos);
+        SubLevelAdapter.Anchor anchor = SubLevelAdapter.anchorOf(level, pos);
+        Vec3 center = Vec3.atCenterOf(anchor.localPos());
+        String block = level.getBlockState(pos).toString();
+        int effects = 0;
+        for (NativeSimBridge.SimEvent ev : NeutronSimManager.getInstance().lastEvents()) {
+            if (ev.opcode() != NativeSimBridge.EVT_AUDIO_EMIT && ev.opcode() != NativeSimBridge.EVT_VFX_EMIT) {
+                continue;
+            }
+            effects++;
+            String cue = block + " effect " + ev.opcode() + " on " + ev.primaryU64() + " at "
+                + ev.posX() + ", " + ev.posY() + ", " + ev.posZ() + ", expected near " + anchor;
+            helper.assertTrue(ev.primaryU64() == anchor.subLevelId(), cue);
+            helper.assertTrue(center.distanceTo(new Vec3(ev.posX(), ev.posY(), ev.posZ())) < EFFECT_REACH, cue);
+        }
+        helper.assertTrue(effects > 0, block + " must emit an effect");
+    }
+
+    private static void assertSettings(GameTestHelper helper, ServerLevel level, long id, String when) {
+        List<ShieldDomeDto> domes = domesOn(level, id);
+        helper.assertTrue(domes.size() == 1 && domes.getFirst().shieldType() == 3, "shield mode 3 lost " + when + ": " + domes);
+        List<DrydockHoloDto> holos = holosOn(level, id);
+        helper.assertTrue(
+            holos.size() == 1 && holos.getFirst().empireStyle() == 2 && holos.getFirst().progressFrac() == 0.35f,
+            "drydock hologram lost " + when + ": " + holos
+        );
+    }
+
+    private static void use(GameTestHelper helper, ServerLevel level, BlockPos pos) {
+        BlockHitResult hit = new BlockHitResult(Vec3.atCenterOf(pos), Direction.UP, pos, false);
+        level.getBlockState(pos).useWithoutItem(level, helper.makeMockPlayer(GameType.SURVIVAL), hit);
+    }
+
     /** A projector used and broken on the flying ship is tracked, sent and evicted by its ship-local anchor. */
     private static void shieldStateIsShipLocal(
         GameTestHelper helper, ServerLevel level, SubLevelAdapter.Anchor shield, BlockPos plotPos
     ) {
-        BlockHitResult hit = new BlockHitResult(Vec3.atCenterOf(plotPos), Direction.UP, plotPos, false);
-        level.getBlockState(plotPos).useWithoutItem(level, helper.makeMockPlayer(GameType.SURVIVAL), hit);
+        use(helper, level, plotPos);
 
         List<ShieldDomeDto> domes = domesOn(level, shield.subLevelId());
         helper.assertTrue(domes.size() == 1, "one ship shield must be tracked, got " + domes);
@@ -168,10 +342,20 @@ public final class SubLevelGameTests {
 
     /** Build the row in the world and hand it to Sable's assembler, as a player's ship is assembled. */
     private static ServerSubLevel assembleShip(ServerLevel level, BlockPos dock, List<BlockState> row) {
+        layRow(level, dock, row);
+        return assembleRow(level, dock, row);
+    }
+
+    private static void layRow(ServerLevel level, BlockPos dock, List<BlockState> row) {
+        for (int i = 0; i < row.size(); i++) {
+            level.setBlock(dock.east(i), row.get(i), Block.UPDATE_ALL);
+        }
+    }
+
+    private static ServerSubLevel assembleRow(ServerLevel level, BlockPos dock, List<BlockState> row) {
         List<BlockPos> blocks = new ArrayList<>();
         for (int i = 0; i < row.size(); i++) {
             blocks.add(dock.east(i));
-            level.setBlock(dock.east(i), row.get(i), Block.UPDATE_ALL);
         }
         BlockPos end = dock.east(row.size() - 1);
         BoundingBox3i bounds = new BoundingBox3i(dock.getX(), dock.getY(), dock.getZ(), end.getX(), end.getY(), end.getZ());
@@ -181,6 +365,12 @@ public final class SubLevelGameTests {
     private static List<ShieldDomeDto> domesOn(ServerLevel level, long subLevelId) {
         return NeutronSimManager.getInstance().buildDimensionSnapshot(level.dimension()).shieldDomes().stream()
             .filter(dome -> dome.subLevelId() == subLevelId)
+            .toList();
+    }
+
+    private static List<DrydockHoloDto> holosOn(ServerLevel level, long subLevelId) {
+        return NeutronSimManager.getInstance().buildDimensionSnapshot(level.dimension()).drydockHolos().stream()
+            .filter(holo -> holo.subLevelId() == subLevelId)
             .toList();
     }
 

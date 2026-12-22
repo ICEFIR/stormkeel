@@ -49,11 +49,12 @@ public final class EmpTurretBaseBlock extends Block {
             return InteractionResult.CONSUME;
         }
 
-        SubLevelAdapter.Anchor anchor = SubLevelAdapter.anchorOf(level, pos);
+        SubLevelAdapter.Anchor anchor = SubLevelAdapter.anchorOf(serverLevel, pos);
         BlockPos local = anchor.localPos();
         int tag = mgr.nextTag();
         List<NativeSimBridge.SimEvent> events = mgr.executeCommandBatch(
             serverLevel,
+            anchor,
             b -> {
                 b.queueEmitAudioCue(
                     NativeSimBridge.SOUND_RADAR_PING,
@@ -72,7 +73,7 @@ public final class EmpTurretBaseBlock extends Block {
                     4.0f,
                     0.10f,
                     450.0f,
-                    0
+                    NativeSimBridge.NO_SHIP
                 );
             }
         );

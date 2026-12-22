@@ -1,6 +1,8 @@
 package dev.projectneutron.neutron.sim;
 
 import dev.projectneutron.neutron.NeutronMod;
+import dev.projectneutron.neutron.block.ShieldProjectorBlockEntity;
+import dev.projectneutron.neutron.block.ViscousTurbineBlockEntity;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import dev.projectneutron.neutron.net.NetworkBudgetManager;
 import dev.projectneutron.neutron.net.NeutronBattleSnapshotPayload;
@@ -11,6 +13,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.server.ServerStartedEvent;
 import net.neoforged.neoforge.event.server.ServerStoppingEvent;
@@ -19,13 +22,15 @@ import net.neoforged.neoforge.network.PacketDistributor;
 
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /**
- * Server-authoritative runtime host for the Rust SIMD simulation bridge (`ABI_VERSION = 9`).
+ * Server-authoritative runtime host for the Rust SIMD simulation bridge (`ABI_VERSION = 10`).
  *
  * Manages lifecycle (`ServerStartedEvent` -> `ServerTickEvent.Post` -> `ServerStoppingEvent`),
  * atomic Overworld `SavedData` UTF-8 TOML snapshots, Overworld player bubble hydration, bounded
@@ -34,7 +39,6 @@ import java.util.UUID;
  */
 public final class NeutronSimManager {
     public static final int DEFAULT_PLAYER_BYTES_PER_TICK = 4096;
-    public static final int MAX_TRACKED_BLOCKS = 4096;
     public static final int BLOCK_INTERACT_COOLDOWN_TICKS = 4;
     private static final int INPUT_BUFFER_BYTES = 131_072;
     private static final int OUTPUT_BUFFER_BYTES = 131_072;
@@ -48,12 +52,6 @@ public final class NeutronSimManager {
     private static final NeutronSimManager INSTANCE = new NeutronSimManager();
 
     public record BudgetedBatch(NeutronSimEventsPayload payload, int shedCount) {}
-
-    public record BlockKey(ResourceKey<Level> dimension, long subLevelId, BlockPos pos) {
-        public BlockKey {
-            pos = pos.immutable();
-        }
-    }
 
     private NativeSimBridge bridge;
     private NeutronWorldSavedData savedData;
@@ -72,27 +70,17 @@ public final class NeutronSimManager {
     private final List<NeutronSimEventsPayload.VfxCueDto> tickVfxStaging = new ArrayList<>(64);
     private final List<NativeSimBridge.SimEvent> lastTickEvents = new ArrayList<>(64);
 
-    public record DrydockHoloState(float progressFrac, int empireStyle) {}
-
-    private final Map<BlockKey, Integer> shieldProjectorModes = createBoundedLruMap(MAX_TRACKED_BLOCKS);
-    private final Map<BlockKey, Boolean> turbineValveStates = createBoundedLruMap(MAX_TRACKED_BLOCKS);
-    private final Map<BlockKey, DrydockHoloState> drydockHoloZones =
-        createBoundedLruMap(NeutronBattleSnapshotPayload.MAX_DRYDOCK_HOLOS);
+    /** Loaded blocks with synced state. Their block entities add and remove themselves. */
+    private final Set<ShieldProjectorBlockEntity> shieldProjectors = new LinkedHashSet<>();
+    private final Set<ViscousTurbineBlockEntity> turbines = new LinkedHashSet<>();
+    /** Dimensions whose snapshot changed since the last tick. */
+    private final Set<ResourceKey<Level>> staleSnapshots = new HashSet<>();
     private final Map<UUID, Long> playerLastInteractTick = new HashMap<>();
 
     private NeutronSimManager() {}
 
     public static NeutronSimManager getInstance() {
         return INSTANCE;
-    }
-
-    private static <V> Map<BlockKey, V> createBoundedLruMap(int maxEntries) {
-        return new LinkedHashMap<>(Math.min(64, maxEntries), 0.75f, true) {
-            @Override
-            protected boolean removeEldestEntry(Map.Entry<BlockKey, V> eldest) {
-                return size() > maxEntries;
-            }
-        };
     }
 
     public boolean isRunning() {
@@ -119,6 +107,11 @@ public final class NeutronSimManager {
         return lastSummary;
     }
 
+    /** Events of the last tick or command batch. */
+    public List<NativeSimBridge.SimEvent> lastEvents() {
+        return List.copyOf(lastTickEvents);
+    }
+
     public long totalDroppedCosmeticPackets() {
         return totalShedCues;
     }
@@ -139,49 +132,33 @@ public final class NeutronSimManager {
         return true;
     }
 
-    public int cycleShieldType(ResourceKey<Level> dimension, long subLevelId, BlockPos pos) {
-        BlockKey key = new BlockKey(dimension, subLevelId, pos);
-        int next = (shieldProjectorModes.getOrDefault(key, 0) + 1) % 5;
-        shieldProjectorModes.put(key, next);
-        return next;
+    public void trackShield(ShieldProjectorBlockEntity projector) {
+        track(shieldProjectors, projector);
     }
 
-    public void registerShieldProjector(ResourceKey<Level> dimension, long subLevelId, BlockPos pos, int shieldType) {
-        int clamped = Math.max(0, Math.min(4, shieldType));
-        shieldProjectorModes.put(new BlockKey(dimension, subLevelId, pos), clamped);
+    public void untrackShield(ShieldProjectorBlockEntity projector) {
+        untrack(shieldProjectors, projector);
     }
 
-    public void removeShieldProjector(ResourceKey<Level> dimension, long subLevelId, BlockPos pos) {
-        shieldProjectorModes.remove(new BlockKey(dimension, subLevelId, pos));
+    public void trackTurbine(ViscousTurbineBlockEntity turbine) {
+        track(turbines, turbine);
     }
 
-    public void registerDrydockHolo(
-        ResourceKey<Level> dimension,
-        long subLevelId,
-        BlockPos pos,
-        float progressFrac,
-        int empireStyle
-    ) {
-        float clampedProg = Float.isFinite(progressFrac) ? Math.max(0.0f, Math.min(1.0f, progressFrac)) : 0.0f;
-        int clampedEmp = Math.max(0, Math.min(3, empireStyle));
-        drydockHoloZones.put(new BlockKey(dimension, subLevelId, pos), new DrydockHoloState(clampedProg, clampedEmp));
+    public void untrackTurbine(ViscousTurbineBlockEntity turbine) {
+        untrack(turbines, turbine);
     }
 
-    public void removeDrydockHolo(ResourceKey<Level> dimension, long subLevelId, BlockPos pos) {
-        drydockHoloZones.remove(new BlockKey(dimension, subLevelId, pos));
+    private <T extends BlockEntity> void track(Set<T> tracked, T blockEntity) {
+        if (blockEntity.getLevel() instanceof ServerLevel level) {
+            tracked.add(blockEntity);
+            staleSnapshots.add(level.dimension());
+        }
     }
 
-    public boolean toggleValveClosed(ResourceKey<Level> dimension, long subLevelId, BlockPos pos) {
-        BlockKey key = new BlockKey(dimension, subLevelId, pos);
-        boolean next = !turbineValveStates.getOrDefault(key, false);
-        turbineValveStates.put(key, next);
-        return next;
-    }
-
-    public boolean removeTurbineValve(ResourceKey<Level> dimension, long subLevelId, BlockPos pos) {
-        BlockKey key = new BlockKey(dimension, subLevelId, pos);
-        turbineValveStates.remove(key);
-        return drydockHoloZones.remove(key) != null;
+    private <T extends BlockEntity> void untrack(Set<T> tracked, T blockEntity) {
+        if (blockEntity.getLevel() instanceof ServerLevel level && tracked.remove(blockEntity)) {
+            staleSnapshots.add(level.dimension());
+        }
     }
 
     public int ensureCanonicalShipRegistered(long subLevelId, int empireStyle) {
@@ -238,10 +215,14 @@ public final class NeutronSimManager {
     public void onServerTickPost(ServerTickEvent.Post event) {
         serverTickCounter++;
         remainingTickBytes = DEFAULT_PLAYER_BYTES_PER_TICK;
+        MinecraftServer server = event.getServer();
+        for (ResourceKey<Level> dimension : staleSnapshots) {
+            broadcastDimensionSnapshot(server.getLevel(dimension));
+        }
+        staleSnapshots.clear();
         if (bridge == null) {
             return;
         }
-        MinecraftServer server = event.getServer();
 
         if (serverTickCounter % BUBBLE_UPDATE_INTERVAL_TICKS == 0) {
             // Strictly scope Overworld macro-world bubble hydration to Overworld players (no Nether/End bleed).
@@ -266,6 +247,7 @@ public final class NeutronSimManager {
 
     public void onPlayerLoggedIn(PlayerEvent.PlayerLoggedInEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
+            SubLevelAdapter.sendShipIds(player);
             sendDimensionSnapshotToPlayer(player);
         }
     }
@@ -276,8 +258,8 @@ public final class NeutronSimManager {
         }
     }
 
-    public void broadcastDimensionSnapshot(ServerLevel level) {
-        if (level == null || level.players().isEmpty()) {
+    private void broadcastDimensionSnapshot(ServerLevel level) {
+        if (level.players().isEmpty()) {
             return;
         }
         NeutronBattleSnapshotPayload snap = buildDimensionSnapshot(level.dimension());
@@ -296,58 +278,61 @@ public final class NeutronSimManager {
 
     public NeutronBattleSnapshotPayload buildDimensionSnapshot(ResourceKey<Level> dimension) {
         List<NeutronBattleSnapshotPayload.ShieldDomeDto> domes = new ArrayList<>();
-        for (Map.Entry<BlockKey, Integer> entry : shieldProjectorModes.entrySet()) {
-            BlockKey key = entry.getKey();
-            if (!key.dimension().equals(dimension)) {
-                continue;
-            }
+        for (ShieldProjectorBlockEntity projector : shieldProjectors) {
             if (domes.size() >= NeutronBattleSnapshotPayload.MAX_SHIELD_DOMES) {
                 break;
             }
-            BlockPos p = key.pos();
+            ServerLevel level = (ServerLevel) projector.getLevel();
+            if (!projector.isActive() || !level.dimension().equals(dimension)) {
+                continue;
+            }
+            SubLevelAdapter.Anchor anchor = SubLevelAdapter.anchorOf(level, projector.getBlockPos());
+            BlockPos p = anchor.localPos();
             domes.add(new NeutronBattleSnapshotPayload.ShieldDomeDto(
-                key.subLevelId(),
+                anchor.subLevelId(),
                 p.getX() + 0.5f,
                 p.getY() + 0.5f,
                 p.getZ() + 0.5f,
                 7.5f,
-                entry.getValue(),
+                projector.shieldType(),
                 1.0f
             ));
         }
         List<NeutronBattleSnapshotPayload.DrydockHoloDto> holos = new ArrayList<>();
-        for (Map.Entry<BlockKey, DrydockHoloState> entry : drydockHoloZones.entrySet()) {
-            BlockKey key = entry.getKey();
-            if (!key.dimension().equals(dimension)) {
-                continue;
-            }
+        for (ViscousTurbineBlockEntity turbine : turbines) {
             if (holos.size() >= NeutronBattleSnapshotPayload.MAX_DRYDOCK_HOLOS) {
                 break;
             }
-            BlockPos p = key.pos();
-            DrydockHoloState st = entry.getValue();
+            ServerLevel level = (ServerLevel) turbine.getLevel();
+            ViscousTurbineBlockEntity.DrydockHolo holo = turbine.drydockHolo();
+            if (holo == null || !level.dimension().equals(dimension)) {
+                continue;
+            }
+            SubLevelAdapter.Anchor anchor = SubLevelAdapter.anchorOf(level, turbine.getBlockPos());
+            BlockPos p = anchor.localPos();
             holos.add(new NeutronBattleSnapshotPayload.DrydockHoloDto(
-                key.subLevelId(),
+                anchor.subLevelId(),
                 p.getX() + 0.5f,
                 p.getY() + 0.5f,
                 p.getZ() + 0.5f,
-                st.progressFrac(),
-                st.empireStyle()
+                holo.progressFrac(),
+                holo.empireStyle()
             ));
         }
         return new NeutronBattleSnapshotPayload(serverTickCounter, true, domes, holos);
     }
 
+    /** Loaded projectors with a raised shield. */
     public int trackedShieldCount() {
-        return shieldProjectorModes.size();
+        return (int) shieldProjectors.stream().filter(ShieldProjectorBlockEntity::isActive).count();
     }
 
-    public int trackedValveCount() {
-        return turbineValveStates.size();
+    public int trackedTurbineCount() {
+        return turbines.size();
     }
 
     public int trackedDrydockCount() {
-        return drydockHoloZones.size();
+        return (int) turbines.stream().filter(turbine -> turbine.drydockHolo() != null).count();
     }
 
     public void onPlayerLoggedOut(PlayerEvent.PlayerLoggedOutEvent event) {
@@ -367,15 +352,18 @@ public final class NeutronSimManager {
      * Execute a server-thread synchronous command batch immediately (used by `/neutron` commands
      * and diegetic blocks/items) with `FLAG_COMMANDS_ONLY` so global physics time is NOT accelerated,
      * broadcasting any emitted VFX/Audio cues ONLY to players in `targetLevel` within the shared
-     * per-tick byte budget.
+     * per-tick byte budget. Effects that belong to no mounted ship start at the centre of the `origin` block.
      */
     public List<NativeSimBridge.SimEvent> executeCommandBatch(
         ServerLevel targetLevel,
+        SubLevelAdapter.Anchor origin,
         java.util.function.Consumer<NativeSimBridge> commandWriter
     ) {
         if (bridge == null || targetLevel == null) {
             return List.of();
         }
+        BlockPos at = origin.localPos();
+        bridge.queueSetEffectOrigin(origin.subLevelId(), at.getX() + 0.5f, at.getY() + 0.5f, at.getZ() + 0.5f);
         commandWriter.accept(bridge);
         stepAndDispatch(targetLevel, 0.0f, NativeSimBridge.FLAG_COMMANDS_ONLY);
         return List.copyOf(lastTickEvents);
@@ -544,9 +532,9 @@ public final class NeutronSimManager {
         tickAudioStaging.clear();
         tickVfxStaging.clear();
         lastTickEvents.clear();
-        shieldProjectorModes.clear();
-        turbineValveStates.clear();
-        drydockHoloZones.clear();
+        shieldProjectors.clear();
+        turbines.clear();
+        staleSnapshots.clear();
         playerLastInteractTick.clear();
     }
 }

@@ -35,8 +35,9 @@ use crate::abi::{
     CMD_EMIT_AUDIO_CUE, CMD_EVAL_AA_ENGAGEMENT, CMD_EVAL_ARMOR_IMPACT, CMD_EVAL_SALVAGE,
     CMD_EVAL_SHELL_FUSE, CMD_EVAL_TORPEDO_INTERCEPT, CMD_EVAL_TYPED_SHIELD_HIT,
     CMD_LAG_COMP_RAYCAST, CMD_LAUNCH_STRIKE_WING, CMD_MARKET_TRADE, CMD_PLAYER_BUBBLE_POS,
-    CMD_RECORD_SHIP_POSE, CMD_REGISTER_CANONICAL_SHIP, CMD_SHIP_LOCALIZED_HIT,
-    CMD_SHIP_TOGGLE_VALVE, CMD_SOLVE_FIRE_CONTROL, CMD_STEP_MACRO_HOURS, EVT_AA_ENGAGEMENT_RESULT,
+    CMD_RECORD_SHIP_POSE, CMD_REGISTER_CANONICAL_SHIP, CMD_SET_EFFECT_ORIGIN,
+    CMD_SHIP_LOCALIZED_HIT, CMD_SHIP_TOGGLE_VALVE, CMD_SOLVE_FIRE_CONTROL, CMD_STEP_MACRO_HOURS,
+    EVT_AA_ENGAGEMENT_RESULT,
     EVT_ARMOR_IMPACT_RESULT, EVT_DEHYDRATE_FLEET_ACTOR, EVT_DRYDOCK_PROGRESS,
     EVT_FIRE_CONTROL_SOLUTION, EVT_HYDRATE_FLEET_ACTOR, EVT_LAG_COMP_HIT_RESULT,
     EVT_MARKET_TRADE_RESULT, EVT_SALVAGE_RESULT, EVT_SHELL_FUSE_RESULT, EVT_SHIELD_HIT_RESULT,
@@ -65,6 +66,30 @@ use crate::shield::ShieldVolume;
 use crate::ship_graph::{ShipSubsystemGraph, VfxEmission, VfxKind};
 use crate::torpedo::{evaluate_torpedo_intercept, TorpedoStatus};
 use crate::world_graph::{BubbleEvent, BubbleEventKind, MacroWorldSim};
+
+/// Sub-level and local point that a command's sounds and particles are placed relative to.
+#[derive(Clone, Copy, Default)]
+struct EffectFrame {
+    sub_level_id: u64,
+    pos: [f32; 3],
+}
+
+impl EffectFrame {
+    /// A mounted ship emits in its own sub-level. Without one there is no pose, so the batch's origin applies.
+    fn of(ship: Option<&ShipSubsystemGraph>, origin: Self) -> Self {
+        match ship {
+            Some(ship) if ship.sub_level_id != 0 => Self {
+                sub_level_id: ship.sub_level_id,
+                pos: [0.0; 3],
+            },
+            _ => origin,
+        }
+    }
+
+    fn at(&self, offset: [f32; 3]) -> [f32; 3] {
+        std::array::from_fn(|i| self.pos[i] + offset[i])
+    }
+}
 
 pub trait SimBackend {
     fn name(&self) -> &'static str;
@@ -208,6 +233,7 @@ impl WorldSim {
         let mut nan_sanitized_cmds = 0u32;
         let mut bubble_hydrate_r = 256.0_f32;
         let mut bubble_dehydrate_r = 384.0_f32;
+        let mut effect_origin = EffectFrame::default();
 
         for cmd in commands {
             match cmd.opcode {
@@ -343,6 +369,7 @@ impl WorldSim {
                                 &mut self.vfx_scratch,
                             );
                             let sub_id = ship.sub_level_id;
+                            let frame = EffectFrame::of(Some(ship), effect_origin);
                             self.events_scratch.push(RawEvent {
                                 opcode: EVT_SHIP_DAMAGE_REPORT,
                                 tag_or_bloc: cmd.tag,
@@ -356,13 +383,14 @@ impl WorldSim {
                                 d: u32::from(rep.became_derelict),
                             });
                             for v in &self.vfx_scratch {
+                                let pos = frame.at(v.local_pos);
                                 self.events_scratch.push(RawEvent {
                                     opcode: EVT_VFX_EMIT,
                                     tag_or_bloc: ((v.empire_style as u32) << 8) | (v.kind as u32),
-                                    primary_u64: sub_id,
-                                    a: v.local_pos[0].to_bits(),
-                                    b: v.local_pos[1].to_bits(),
-                                    c: v.local_pos[2].to_bits(),
+                                    primary_u64: frame.sub_level_id,
+                                    a: pos[0].to_bits(),
+                                    b: pos[1].to_bits(),
+                                    c: pos[2].to_bits(),
                                     d: v.intensity.to_bits(),
                                 });
                                 let audio_mapping = match v.kind {
@@ -386,8 +414,8 @@ impl WorldSim {
                                         sound_id,
                                         priority,
                                         empire_style: v.empire_style,
-                                        sub_level_id: sub_id,
-                                        local_pos: v.local_pos,
+                                        sub_level_id: frame.sub_level_id,
+                                        local_pos: pos,
                                         gain: v.intensity.clamp(0.4, 1.0),
                                         pitch: 1.0,
                                         muffle: 0.0,
@@ -402,8 +430,8 @@ impl WorldSim {
                                     sound_id: SoundId::HullDerelictGroan,
                                     priority: AudioPriority::P0Critical,
                                     empire_style: ship.empire_style,
-                                    sub_level_id: sub_id,
-                                    local_pos: [0.0, 0.0, 0.0],
+                                    sub_level_id: frame.sub_level_id,
+                                    local_pos: frame.pos,
                                     gain: 1.25,
                                     pitch: 0.92,
                                     muffle: 0.0,
@@ -421,12 +449,13 @@ impl WorldSim {
                     let closed = cmd.p2 != 0;
                     if let Some(ship) = self.ships.get_mut(ship_idx) {
                         if ship.set_isolation_valve(node_idx, closed) {
-                            let pos = ship.node_pos(node_idx).unwrap_or([0.0, 0.0, 0.0]);
+                            let frame = EffectFrame::of(Some(ship), effect_origin);
+                            let pos = frame.at(ship.node_pos(node_idx).unwrap_or([0.0, 0.0, 0.0]));
                             if self.audio_coalescer.push(AudioCue {
                                 sound_id: SoundId::ValveCrank,
                                 priority: AudioPriority::P0Critical,
                                 empire_style: ship.empire_style,
-                                sub_level_id: ship.sub_level_id,
+                                sub_level_id: frame.sub_level_id,
                                 local_pos: pos,
                                 gain: 1.0,
                                 pitch: if closed { 0.95 } else { 1.08 },
@@ -445,6 +474,7 @@ impl WorldSim {
                         self.vfx_scratch.clear();
                         let res = ship.step_blueprint_drydock_repair(max_ops, &mut self.vfx_scratch);
                         let sub_id = ship.sub_level_id;
+                        let frame = EffectFrame::of(Some(ship), effect_origin);
                         let style = ship.empire_style;
                         self.events_scratch.push(RawEvent {
                             opcode: EVT_DRYDOCK_PROGRESS,
@@ -456,13 +486,14 @@ impl WorldSim {
                             d: u32::from(res.completed),
                         });
                         for v in &self.vfx_scratch {
+                            let pos = frame.at(v.local_pos);
                             self.events_scratch.push(RawEvent {
                                 opcode: EVT_VFX_EMIT,
                                 tag_or_bloc: ((v.empire_style as u32) << 8) | (v.kind as u32),
-                                primary_u64: sub_id,
-                                a: v.local_pos[0].to_bits(),
-                                b: v.local_pos[1].to_bits(),
-                                c: v.local_pos[2].to_bits(),
+                                primary_u64: frame.sub_level_id,
+                                a: pos[0].to_bits(),
+                                b: pos[1].to_bits(),
+                                c: pos[2].to_bits(),
                                 d: v.intensity.to_bits(),
                             });
                         }
@@ -476,8 +507,8 @@ impl WorldSim {
                                 sound_id: SoundId::drydock_for_empire(style),
                                 priority: AudioPriority::P2ShipLoop,
                                 empire_style: style,
-                                sub_level_id: sub_id,
-                                local_pos: repair_pos,
+                                sub_level_id: frame.sub_level_id,
+                                local_pos: frame.at(repair_pos),
                                 gain: 0.9,
                                 pitch: 1.0,
                                 muffle: 0.0,
@@ -491,8 +522,8 @@ impl WorldSim {
                                 sound_id: SoundId::DrydockCompleteHorn,
                                 priority: AudioPriority::P0Critical,
                                 empire_style: style,
-                                sub_level_id: sub_id,
-                                local_pos: [0.0, 2.0, 0.0],
+                                sub_level_id: frame.sub_level_id,
+                                local_pos: frame.at([0.0, 2.0, 0.0]),
                                 gain: 1.35,
                                 pitch: 1.0,
                                 muffle: 0.0,
@@ -501,6 +532,17 @@ impl WorldSim {
                         {
                             nan_sanitized_cmds = nan_sanitized_cmds.saturating_add(1);
                         }
+                    }
+                }
+                CMD_SET_EFFECT_ORIGIN => {
+                    let pos = [cmd.p2, cmd.p3, cmd.p4].map(f32::from_bits);
+                    if pos.iter().all(|v| v.is_finite()) {
+                        effect_origin = EffectFrame {
+                            sub_level_id: (cmd.p0 as u64) | ((cmd.p1 as u64) << 32),
+                            pos,
+                        };
+                    } else {
+                        nan_sanitized_cmds = nan_sanitized_cmds.saturating_add(1);
                     }
                 }
                 CMD_EMIT_AUDIO_CUE => {
@@ -588,13 +630,9 @@ impl WorldSim {
                             2 => EmpireId::Ilora,
                             _ => EmpireId::Independent,
                         };
-                        let (sub_level_id, style) = if ship_idx == u32::MAX {
-                            (0u64, fallback_style)
-                        } else if let Some(ship) = self.ships.get(ship_idx as usize) {
-                            (ship.sub_level_id, ship.empire_style)
-                        } else {
-                            (0u64, fallback_style)
-                        };
+                        let ship = self.ships.get(ship_idx as usize);
+                        let style = ship.map_or(fallback_style, |s| s.empire_style);
+                        let frame = EffectFrame::of(ship, effect_origin);
 
                         let rad = impact_deg.to_radians();
                         let incoming_dir = Vec3::new(-rad.cos(), -rad.sin(), 0.0);
@@ -636,18 +674,18 @@ impl WorldSim {
                                 opcode: EVT_VFX_EMIT,
                                 tag_or_bloc: ((style as u32) << 8)
                                     | (VfxKind::EraCounterBlast as u32),
-                                primary_u64: sub_level_id,
-                                a: 0.0_f32.to_bits(),
-                                b: 0.0_f32.to_bits(),
-                                c: 0.0_f32.to_bits(),
+                                primary_u64: frame.sub_level_id,
+                                a: frame.pos[0].to_bits(),
+                                b: frame.pos[1].to_bits(),
+                                c: frame.pos[2].to_bits(),
                                 d: 1.0_f32.to_bits(),
                             });
                             if self.audio_coalescer.push(AudioCue {
                                 sound_id: SoundId::EraDetonate,
                                 priority: AudioPriority::P1Combat,
                                 empire_style: style,
-                                sub_level_id,
-                                local_pos: [0.0, 0.0, 0.0],
+                                sub_level_id: frame.sub_level_id,
+                                local_pos: frame.pos,
                                 gain: 1.10,
                                 pitch: 1.0,
                                 muffle: 0.0,
@@ -661,18 +699,18 @@ impl WorldSim {
                                 opcode: EVT_VFX_EMIT,
                                 tag_or_bloc: ((style as u32) << 8)
                                     | (VfxKind::RicochetSparks as u32),
-                                primary_u64: sub_level_id,
-                                a: 0.0_f32.to_bits(),
-                                b: 0.0_f32.to_bits(),
-                                c: 0.0_f32.to_bits(),
+                                primary_u64: frame.sub_level_id,
+                                a: frame.pos[0].to_bits(),
+                                b: frame.pos[1].to_bits(),
+                                c: frame.pos[2].to_bits(),
                                 d: 1.0_f32.to_bits(),
                             });
                             if self.audio_coalescer.push(AudioCue {
                                 sound_id: SoundId::ArmorRicochet,
                                 priority: AudioPriority::P1Combat,
                                 empire_style: style,
-                                sub_level_id,
-                                local_pos: [0.0, 0.0, 0.0],
+                                sub_level_id: frame.sub_level_id,
+                                local_pos: frame.pos,
                                 gain: 1.05,
                                 pitch: (0.95 + (impact_deg / 90.0) * 0.25).clamp(0.5, 2.0),
                                 muffle: 0.0,
@@ -685,10 +723,10 @@ impl WorldSim {
                                 opcode: EVT_VFX_EMIT,
                                 tag_or_bloc: ((style as u32) << 8)
                                     | (VfxKind::RicochetSparks as u32),
-                                primary_u64: sub_level_id,
-                                a: 0.0_f32.to_bits(),
-                                b: 0.0_f32.to_bits(),
-                                c: 0.0_f32.to_bits(),
+                                primary_u64: frame.sub_level_id,
+                                a: frame.pos[0].to_bits(),
+                                b: frame.pos[1].to_bits(),
+                                c: frame.pos[2].to_bits(),
                                 d: 0.9_f32.to_bits(),
                             });
                         }
@@ -725,15 +763,11 @@ impl WorldSim {
                             2 => EmpireId::Ilora,
                             _ => EmpireId::Independent,
                         };
-                        let (sub_level_id, style) = if ship_idx == u32::MAX {
-                            (0u64, fallback_style)
-                        } else if let Some(ship) = self.ships.get(ship_idx as usize) {
-                            (ship.sub_level_id, ship.empire_style)
-                        } else {
-                            (0u64, fallback_style)
-                        };
+                        let ship = self.ships.get(ship_idx as usize);
+                        let style = ship.map_or(fallback_style, |s| s.empire_style);
+                        let frame = EffectFrame::of(ship, effect_origin);
 
-                        let mut vol = ShieldVolume::new(sub_level_id, Vec3::ZERO, 8.0, max_integrity);
+                        let mut vol = ShieldVolume::new(frame.sub_level_id, Vec3::ZERO, 8.0, max_integrity);
                         vol.integrity = current_integrity.min(max_integrity);
                         let res = vol.absorb_typed_hit(spec, damage_kind, impact_deg, raw_damage);
                         if res.sanitized {
@@ -757,8 +791,8 @@ impl WorldSim {
                                 sound_id: SoundId::ShieldOverloadShatter,
                                 priority: AudioPriority::P0Critical,
                                 empire_style: style,
-                                sub_level_id,
-                                local_pos: [0.0, 0.0, 0.0],
+                                sub_level_id: frame.sub_level_id,
+                                local_pos: frame.pos,
                                 gain: 1.25,
                                 pitch: 1.0,
                                 muffle: 0.0,
@@ -771,18 +805,18 @@ impl WorldSim {
                                 opcode: EVT_VFX_EMIT,
                                 tag_or_bloc: ((style as u32) << 8)
                                     | (VfxKind::RicochetSparks as u32),
-                                primary_u64: sub_level_id,
-                                a: 0.0_f32.to_bits(),
-                                b: 0.0_f32.to_bits(),
-                                c: 0.0_f32.to_bits(),
+                                primary_u64: frame.sub_level_id,
+                                a: frame.pos[0].to_bits(),
+                                b: frame.pos[1].to_bits(),
+                                c: frame.pos[2].to_bits(),
                                 d: 1.0_f32.to_bits(),
                             });
                             if self.audio_coalescer.push(AudioCue {
                                 sound_id: SoundId::ArmorRicochet,
                                 priority: AudioPriority::P1Combat,
                                 empire_style: style,
-                                sub_level_id,
-                                local_pos: [0.0, 0.0, 0.0],
+                                sub_level_id: frame.sub_level_id,
+                                local_pos: frame.pos,
                                 gain: 1.0,
                                 pitch: 1.15,
                                 muffle: 0.0,
@@ -795,18 +829,18 @@ impl WorldSim {
                                 opcode: EVT_VFX_EMIT,
                                 tag_or_bloc: ((style as u32) << 8)
                                     | (VfxKind::RicochetSparks as u32),
-                                primary_u64: sub_level_id,
-                                a: 0.0_f32.to_bits(),
-                                b: 0.0_f32.to_bits(),
-                                c: 0.0_f32.to_bits(),
+                                primary_u64: frame.sub_level_id,
+                                a: frame.pos[0].to_bits(),
+                                b: frame.pos[1].to_bits(),
+                                c: frame.pos[2].to_bits(),
                                 d: 0.9_f32.to_bits(),
                             });
                             if self.audio_coalescer.push(AudioCue {
                                 sound_id: SoundId::ShieldHexHit,
                                 priority: AudioPriority::P1Combat,
                                 empire_style: style,
-                                sub_level_id,
-                                local_pos: [0.0, 0.0, 0.0],
+                                sub_level_id: frame.sub_level_id,
+                                local_pos: frame.pos,
                                 gain: 0.90,
                                 pitch: shield_strain_pitch(res.remaining_integrity_frac),
                                 muffle: 0.0,
@@ -819,8 +853,8 @@ impl WorldSim {
                                 sound_id: SoundId::ShieldHexHit,
                                 priority: AudioPriority::P1Combat,
                                 empire_style: style,
-                                sub_level_id,
-                                local_pos: [0.0, 0.0, 0.0],
+                                sub_level_id: frame.sub_level_id,
+                                local_pos: frame.pos,
                                 gain: 0.95,
                                 pitch: shield_strain_pitch(res.remaining_integrity_frac),
                                 muffle: 0.0,
@@ -889,13 +923,9 @@ impl WorldSim {
                         if rep.sanitized {
                             nan_sanitized_cmds = nan_sanitized_cmds.saturating_add(1);
                         } else {
-                            let (sub_level_id, style) = if ship_idx == u32::MAX {
-                                (0u64, EmpireId::Solaric)
-                            } else if let Some(ship) = self.ships.get(ship_idx as usize) {
-                                (ship.sub_level_id, ship.empire_style)
-                            } else {
-                                (0u64, EmpireId::Solaric)
-                            };
+                            let ship = self.ships.get(ship_idx as usize);
+                            let style = ship.map_or(EmpireId::Solaric, |s| s.empire_style);
+                            let frame = EffectFrame::of(ship, effect_origin);
                             self.events_scratch.push(RawEvent {
                                 opcode: EVT_TORPEDO_STATUS,
                                 tag_or_bloc: cmd.tag,
@@ -913,8 +943,8 @@ impl WorldSim {
                                     sound_id: SoundId::FlakIntercept,
                                     priority: AudioPriority::P1Combat,
                                     empire_style: style,
-                                    sub_level_id,
-                                    local_pos: [0.0, 0.0, 0.0],
+                                    sub_level_id: frame.sub_level_id,
+                                    local_pos: frame.pos,
                                     gain: 1.0,
                                     pitch: 1.0,
                                     muffle: 0.0,
@@ -989,13 +1019,9 @@ impl WorldSim {
                         StrikeCraftKind::from_u8(craft_kind_raw),
                         AaWeaponKind::from_u8(aa_kind_raw),
                     ) {
-                        let (sub_level_id, style) = if ship_idx == u32::MAX {
-                            (0u64, EmpireId::Koldrun)
-                        } else if let Some(ship) = self.ships.get(ship_idx as usize) {
-                            (ship.sub_level_id, ship.empire_style)
-                        } else {
-                            (0u64, EmpireId::Koldrun)
-                        };
+                        let ship = self.ships.get(ship_idx as usize);
+                        let style = ship.map_or(EmpireId::Koldrun, |s| s.empire_style);
+                        let frame = EffectFrame::of(ship, effect_origin);
                         let res = evaluate_aa_engagement(AaEngagementInput {
                             craft_kind,
                             craft_count,
@@ -1022,18 +1048,18 @@ impl WorldSim {
                             self.events_scratch.push(RawEvent {
                                 opcode: EVT_VFX_EMIT,
                                 tag_or_bloc: ((style as u32) << 8) | (VfxKind::FlakAirburst as u32),
-                                primary_u64: sub_level_id,
-                                a: 0.0_f32.to_bits(),
-                                b: 12.0_f32.to_bits(),
-                                c: 0.0_f32.to_bits(),
+                                primary_u64: frame.sub_level_id,
+                                a: frame.pos[0].to_bits(),
+                                b: (frame.pos[1] + 12.0).to_bits(),
+                                c: frame.pos[2].to_bits(),
                                 d: 1.0_f32.to_bits(),
                             });
                             if self.audio_coalescer.push(AudioCue {
                                 sound_id: SoundId::AaFlakAirburst,
                                 priority: AudioPriority::P1Combat,
                                 empire_style: style,
-                                sub_level_id,
-                                local_pos: [0.0, 12.0, 0.0],
+                                sub_level_id: frame.sub_level_id,
+                                local_pos: frame.at([0.0, 12.0, 0.0]),
                                 gain: 1.0,
                                 pitch: 1.0,
                                 muffle: 0.0,
@@ -1046,8 +1072,8 @@ impl WorldSim {
                                 sound_id: SoundId::CiwsBurst,
                                 priority: AudioPriority::P1Combat,
                                 empire_style: style,
-                                sub_level_id,
-                                local_pos: [0.0, 4.0, 0.0],
+                                sub_level_id: frame.sub_level_id,
+                                local_pos: frame.at([0.0, 4.0, 0.0]),
                                 gain: 0.95,
                                 pitch: 1.0,
                                 muffle: 0.0,
@@ -1082,15 +1108,11 @@ impl WorldSim {
                             2 => EmpireId::Ilora,
                             _ => EmpireId::Independent,
                         };
-                        let (sub_level_id, style) = if ship_idx == u32::MAX {
-                            (0u64, fallback_style)
-                        } else if let Some(ship) = self.ships.get(ship_idx as usize) {
-                            (ship.sub_level_id, ship.empire_style)
-                        } else {
-                            (0u64, fallback_style)
-                        };
+                        let ship = self.ships.get(ship_idx as usize);
+                        let style = ship.map_or(fallback_style, |s| s.empire_style);
+                        let frame = EffectFrame::of(ship, effect_origin);
                         if let Some(slot) = self.squadrons.launch_wing(
-                            sub_level_id,
+                            ship.map_or(0, |s| s.sub_level_id),
                             craft_kind,
                             craft_count.max(1),
                             Vec3::ZERO,
@@ -1112,18 +1134,18 @@ impl WorldSim {
                                 opcode: EVT_VFX_EMIT,
                                 tag_or_bloc: ((style as u32) << 8)
                                     | (VfxKind::CarrierLaunch as u32),
-                                primary_u64: sub_level_id,
-                                a: 0.0_f32.to_bits(),
-                                b: 2.0_f32.to_bits(),
-                                c: 0.0_f32.to_bits(),
+                                primary_u64: frame.sub_level_id,
+                                a: frame.pos[0].to_bits(),
+                                b: (frame.pos[1] + 2.0).to_bits(),
+                                c: frame.pos[2].to_bits(),
                                 d: 1.0_f32.to_bits(),
                             });
                             if self.audio_coalescer.push(AudioCue {
                                 sound_id: SoundId::CarrierCatapult,
                                 priority: AudioPriority::P1Combat,
                                 empire_style: style,
-                                sub_level_id,
-                                local_pos: [0.0, 2.0, 0.0],
+                                sub_level_id: frame.sub_level_id,
+                                local_pos: frame.at([0.0, 2.0, 0.0]),
                                 gain: 1.05,
                                 pitch: 1.0,
                                 muffle: 0.0,
@@ -1899,5 +1921,48 @@ mod tests {
         );
         assert_eq!(out_v7.nan_sanitized_count, 4);
         assert_eq!(world.last_events().len(), 0);
+    }
+
+    #[test]
+    fn unmounted_effects_start_at_the_batch_origin() {
+        let input = StepInputHeader {
+            abi_version: ABI_VERSION,
+            _pad0: 0,
+            tick: 1,
+            dt_seconds: 0.05,
+            command_count: 0,
+            flags: FLAG_COMMANDS_ONLY,
+            _reserved: 0,
+        };
+        let hit = |ship_idx| {
+            RawCommand::eval_typed_shield_hit(1, 1, 0, 0, 2000.0, 2000.0, 60.0, 150.0, ship_idx)
+        };
+        let effects = |world: &mut WorldSim, commands: &[RawCommand]| {
+            world.step_with_commands(input, commands);
+            world
+                .last_events()
+                .iter()
+                .filter(|ev| ev.opcode == EVT_VFX_EMIT || ev.opcode == crate::abi::EVT_AUDIO_EMIT)
+                .map(|ev| (ev.primary_u64, [ev.a, ev.b, ev.c].map(f32::from_bits)))
+                .collect::<Vec<_>>()
+        };
+        let origin = RawCommand::set_effect_origin(1 << 40, 4.5, 0.5, -3.5);
+        let at_origin = (1 << 40, [4.5, 0.5, -3.5]);
+
+        let mut world = WorldSim::new();
+        world.step_with_commands(
+            input,
+            &[
+                RawCommand::register_canonical_ship(1, 0, 0),
+                RawCommand::register_canonical_ship(2, 77, 0),
+            ],
+        );
+
+        // No ship, and a ship without a sub-level, both use the origin. A mounted ship keeps its own frame.
+        assert_eq!(effects(&mut world, &[origin, hit(u32::MAX)]), vec![at_origin; 2]);
+        assert_eq!(effects(&mut world, &[origin, hit(0)]), vec![at_origin; 2]);
+        assert_eq!(effects(&mut world, &[origin, hit(1)]), vec![(77, [0.0; 3]); 2]);
+        // The origin ends with its batch.
+        assert_eq!(effects(&mut world, &[hit(u32::MAX)]), vec![(0, [0.0; 3]); 2]);
     }
 }

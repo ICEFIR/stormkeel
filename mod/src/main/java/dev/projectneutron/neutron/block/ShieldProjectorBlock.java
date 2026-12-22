@@ -10,6 +10,8 @@ import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.EntityBlock;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
 
@@ -22,7 +24,7 @@ import java.util.List;
  * `Prism Refractor` -> `Blast Dampener` -> `Faraday Ward`), tests the tuned field live in the
  * Rust `neutron-sim` solver (`CMD_EVAL_TYPED_SHIELD_HIT`), and emits `diegetic.crystal_socket` SFX.
  */
-public final class ShieldProjectorBlock extends Block {
+public final class ShieldProjectorBlock extends Block implements EntityBlock {
     private static final String[] SHIELD_NAMES = {
         "Balanced Hex",
         "Kinetic Deflector (AP Ricochet)",
@@ -36,14 +38,8 @@ public final class ShieldProjectorBlock extends Block {
     }
 
     @Override
-    protected void onRemove(BlockState state, Level level, BlockPos pos, BlockState newState, boolean movedByPiston) {
-        if (!level.isClientSide && !state.is(newState.getBlock()) && level instanceof ServerLevel serverLevel) {
-            NeutronSimManager mgr = NeutronSimManager.getInstance();
-            SubLevelAdapter.Anchor anchor = SubLevelAdapter.anchorOf(level, pos);
-            mgr.removeShieldProjector(serverLevel.dimension(), anchor.subLevelId(), anchor.localPos());
-            mgr.broadcastDimensionSnapshot(serverLevel);
-        }
-        super.onRemove(state, level, pos, newState, movedByPiston);
+    public BlockEntity newBlockEntity(BlockPos pos, BlockState state) {
+        return new ShieldProjectorBlockEntity(pos, state);
     }
 
     @Override
@@ -57,18 +53,17 @@ public final class ShieldProjectorBlock extends Block {
         if (level.isClientSide) {
             return InteractionResult.SUCCESS;
         }
-        if (!(level instanceof ServerLevel serverLevel)) {
+        if (!(level instanceof ServerLevel serverLevel) || !(level.getBlockEntity(pos) instanceof ShieldProjectorBlockEntity projector)) {
             return InteractionResult.PASS;
         }
         NeutronSimManager mgr = NeutronSimManager.getInstance();
         if (!mgr.allowPlayerInteraction(player.getUUID(), NeutronSimManager.BLOCK_INTERACT_COOLDOWN_TICKS)) {
             return InteractionResult.CONSUME;
         }
-        SubLevelAdapter.Anchor anchor = SubLevelAdapter.anchorOf(level, pos);
+        SubLevelAdapter.Anchor anchor = SubLevelAdapter.anchorOf(serverLevel, pos);
         BlockPos local = anchor.localPos();
-        int shieldType = mgr.cycleShieldType(serverLevel.dimension(), anchor.subLevelId(), local);
-        mgr.broadcastDimensionSnapshot(serverLevel);
-        String name = SHIELD_NAMES[Math.floorMod(shieldType, SHIELD_NAMES.length)];
+        int shieldType = projector.cycleShieldType();
+        String name = SHIELD_NAMES[shieldType];
 
         if (!mgr.isRunning()) {
             player.displayClientMessage(Component.literal("[Shield Projector] Tuned: " + name + " (sim offline)"), true);
@@ -78,6 +73,7 @@ public final class ShieldProjectorBlock extends Block {
         int tag = mgr.nextTag();
         List<NativeSimBridge.SimEvent> events = mgr.executeCommandBatch(
             serverLevel,
+            anchor,
             b -> {
                 b.queueEmitAudioCue(
                     NativeSimBridge.SOUND_CRYSTAL_SOCKET,
@@ -89,7 +85,7 @@ public final class ShieldProjectorBlock extends Block {
                 );
                 b.queueEvalTypedShieldHit(
                     tag, shieldType, NativeSimBridge.DMG_KINETIC_AP, 2,
-                    2000.0f, 2000.0f, 60.0f, 150.0f, 0
+                    2000.0f, 2000.0f, 60.0f, 150.0f, NativeSimBridge.NO_SHIP
                 );
             }
         );

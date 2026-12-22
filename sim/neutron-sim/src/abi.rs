@@ -1,6 +1,6 @@
 //! Versioned binary wire layout shared between Rust (`neutron-ffi`) and Java (`NativeSimBridge`).
 //!
-//! ABI v9 appends fixed 32-byte batched `SimCommand` slots after `StepInputHeader` in the reusable
+//! ABI v10 appends fixed 32-byte batched `SimCommand` slots after `StepInputHeader` in the reusable
 //! input `ByteBuffer`, and fixed 32-byte `SimEvent` slots after `StepOutputHeader` in the reusable
 //! output `ByteBuffer`—covering macro empire/market/bubble commands, ship subsystem damage/valves,
 //! animated Blueprint Drydock repair, sub-block ERA/durability armor impacts, typed energy fields,
@@ -8,7 +8,7 @@
 //! layered AA, bounded `<= 200 ms` server lag compensation, GPU VFX, and priority-budgeted spatial
 //! audio (`EVT_AUDIO_EMIT`) with zero per-entity JNI calls (D-002).
 
-pub const ABI_VERSION: u32 = 9;
+pub const ABI_VERSION: u32 = 10;
 
 /// Fixed 32-byte input header placed at the start of the reusable direct `ByteBuffer` each tick.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -72,6 +72,8 @@ pub const CMD_EVAL_AA_ENGAGEMENT: u32 = 15;
 pub const CMD_LAUNCH_STRIKE_WING: u32 = 16;
 pub const CMD_RECORD_SHIP_POSE: u32 = 17;
 pub const CMD_LAG_COMP_RAYCAST: u32 = 18;
+/// Where the rest of the batch emits effects that belong to no mounted ship.
+pub const CMD_SET_EFFECT_ORIGIN: u32 = 19;
 
 // --- Batched 32-byte Event Opcodes (Rust -> Java) ---
 pub const EVT_HYDRATE_FLEET_ACTOR: u32 = 1;
@@ -296,6 +298,19 @@ impl RawCommand {
             p3: y.to_bits(),
             p4: z.to_bits(),
             p5: packed_params,
+        }
+    }
+
+    pub fn set_effect_origin(sub_level_id: u64, x: f32, y: f32, z: f32) -> Self {
+        Self {
+            opcode: CMD_SET_EFFECT_ORIGIN,
+            tag: 0,
+            p0: sub_level_id as u32,
+            p1: (sub_level_id >> 32) as u32,
+            p2: x.to_bits(),
+            p3: y.to_bits(),
+            p4: z.to_bits(),
+            p5: 0,
         }
     }
 

@@ -47,7 +47,7 @@ public final class AcceleratorBreechBlock extends Block {
         if (!mgr.allowPlayerInteraction(player.getUUID(), NeutronSimManager.BLOCK_INTERACT_COOLDOWN_TICKS)) {
             return InteractionResult.CONSUME;
         }
-        SubLevelAdapter.Anchor anchor = SubLevelAdapter.anchorOf(level, pos);
+        SubLevelAdapter.Anchor anchor = SubLevelAdapter.anchorOf(serverLevel, pos);
         BlockPos local = anchor.localPos();
         int coils = countAdjacentCoils(level, anchor);
         float muzzleVel = 95.0f + coils * 18.0f;
@@ -63,6 +63,7 @@ public final class AcceleratorBreechBlock extends Block {
         int tag = mgr.nextTag();
         List<NativeSimBridge.SimEvent> events = mgr.executeCommandBatch(
             serverLevel,
+            anchor,
             b -> {
                 b.queueEmitAudioCue(
                     NativeSimBridge.SOUND_BREECH_LOCK,

@@ -3,6 +3,7 @@ package dev.projectneutron.neutron;
 import com.mojang.logging.LogUtils;
 import dev.projectneutron.neutron.block.NeutronBlocks;
 import dev.projectneutron.neutron.command.NeutronCommands;
+import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import dev.projectneutron.neutron.gametest.NeutronGameTests;
 import dev.projectneutron.neutron.item.NeutronItems;
 import dev.projectneutron.neutron.net.NeutronNetworking;
@@ -31,6 +32,8 @@ public final class NeutronMod {
         NeutronSounds.register(modEventBus);
         modEventBus.addListener(NeutronNetworking::registerPayloads);
         modEventBus.addListener(NeutronGameTests::registerGameTests);
+
+        SubLevelAdapter.registerSableListeners();
 
         // Server-authoritative simulation runtime & /neutron command tree.
         NeutronSimManager simManager = NeutronSimManager.getInstance();
