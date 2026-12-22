@@ -1,0 +1,20 @@
+{
+  "replace": false,
+  "values": [
+    "neutron:riveted_iron",
+    "neutron:riveted_iron_stairs",
+    "neutron:riveted_iron_slab",
+    "neutron:riveted_iron_wall",
+    "neutron:riveted_iron_trapdoor",
+    "neutron:riveted_bronze",
+    "neutron:riveted_bronze_stairs",
+    "neutron:riveted_bronze_slab",
+    "neutron:bronze_trim",
+    "neutron:bronze_trim_stairs",
+    "neutron:bronze_trim_slab",
+    "neutron:ember_plate",
+    "neutron:gold_trim",
+    "neutron:riveted_bronze_wall",
+    "neutron:ember_seam"
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "TD",
+    "DT"
+  ],
+  "key": {
+    "T": {
+      "item": "minecraft:tuff"
+    },
+    "D": {
+      "item": "minecraft:dripstone_block"
+    }
+  },
+  "result": {
+    "id": "neutron:holdstone",
+    "count": 4
+  }
+}

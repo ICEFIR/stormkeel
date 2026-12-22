@@ -1,5 +1,6 @@
 package dev.projectneutron.neutron.item;
 
+import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import dev.projectneutron.neutron.sim.NativeSimBridge;
 import dev.projectneutron.neutron.sim.NeutronSimManager;
 import net.minecraft.network.chat.Component;
@@ -46,6 +47,7 @@ public final class EmpLauncherItem extends Item {
         int tag = mgr.nextTag();
         List<NativeSimBridge.SimEvent> events = mgr.executeCommandBatch(
             serverLevel,
+            SubLevelAdapter.anchorOf(serverLevel, player.blockPosition()),
             b -> {
                 b.queueEmitAudioCue(
                     NativeSimBridge.SOUND_SHIELD_EMP_DISCHARGE,
@@ -64,7 +66,7 @@ public final class EmpLauncherItem extends Item {
                     3.0f,
                     0.15f,
                     380.0f,
-                    0
+                    NativeSimBridge.NO_SHIP
                 );
             }
         );

@@ -1,0 +1,365 @@
+package dev.projectneutron.neutron.block;
+
+import com.mojang.serialization.MapCodec;
+import dev.projectneutron.neutron.item.NeutronItems;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.util.StringRepresentable;
+import net.minecraft.world.item.context.BlockPlaceContext;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.DirectionalBlock;
+import net.minecraft.world.level.block.IronBarsBlock;
+import net.minecraft.world.level.block.Mirror;
+import net.minecraft.world.level.block.RotatedPillarBlock;
+import net.minecraft.world.level.block.Rotation;
+import net.minecraft.world.level.block.SlabBlock;
+import net.minecraft.world.level.block.SoundType;
+import net.minecraft.world.level.block.StairBlock;
+import net.minecraft.world.level.block.TransparentBlock;
+import net.minecraft.world.level.block.TrapDoorBlock;
+import net.minecraft.world.level.block.WallBlock;
+import net.minecraft.world.level.block.state.BlockBehaviour.Properties;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.StateDefinition;
+import net.minecraft.world.level.block.state.properties.BlockSetType;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.BooleanProperty;
+import net.minecraft.world.level.block.state.properties.EnumProperty;
+import net.minecraft.world.level.block.state.properties.IntegerProperty;
+import net.minecraft.world.level.material.MapColor;
+import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraft.world.phys.shapes.VoxelShape;
+import net.neoforged.neoforge.registries.DeferredBlock;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.function.Function;
+import java.util.function.Supplier;
+
+/**
+ * Building blocks of the empires. Ids, models, tags, drops and recipes come from `scripts/building_blocks.py`.
+ *
+ * `HEAT`, `TONE` and `LIT` are plain block states the server sets; no ship system drives them yet.
+ */
+public final class BuildingBlocks {
+    /** How hot an ember plate is: 0 cold, 3 white hot. */
+    public static final IntegerProperty HEAT = IntegerProperty.create("heat", 0, 3);
+    public static final EnumProperty<Tone> TONE = EnumProperty.create("tone", Tone.class);
+    public static final BooleanProperty LIT = BlockStateProperties.LIT;
+
+    /** What a wing crystal shows: cyan at rest, amber while heat gathers, gold when hot. */
+    public enum Tone implements StringRepresentable {
+        CALM("calm", 6), AMBER("amber", 9), GOLD("gold", 12);
+
+        private final String id;
+        private final int light;
+
+        Tone(String id, int light) {
+            this.id = id;
+            this.light = light;
+        }
+
+        @Override
+        public String getSerializedName() {
+            return id;
+        }
+    }
+
+    private static final List<DeferredBlock<? extends Block>> ALL = new ArrayList<>();
+
+    public static final DeferredBlock<Block> RIVETED_IRON = block("riveted_iron", BuildingBlocks::iron);
+    public static final DeferredBlock<Block> RIVETED_BRONZE = block("riveted_bronze", BuildingBlocks::bronze);
+    public static final DeferredBlock<Block> BRONZE_TRIM = block("bronze_trim", BuildingBlocks::bronze);
+    public static final DeferredBlock<Block> HOLDSTONE = block("holdstone", BuildingBlocks::holdstone);
+    public static final DeferredBlock<Block> HOLDSTONE_BRICKS = block("holdstone_bricks", BuildingBlocks::holdstone);
+    public static final DeferredBlock<RotatedPillarBlock> HOLDSTONE_PILLAR = add("holdstone_pillar", RotatedPillarBlock::new, BuildingBlocks::holdstone);
+    public static final DeferredBlock<HoneyglassBlock> HONEYGLASS =
+        add("honeyglass", HoneyglassBlock::new, () -> glass(MapColor.COLOR_ORANGE).lightLevel(s -> 8));
+    public static final DeferredBlock<EmberPlateBlock> EMBER_PLATE =
+        add("ember_plate", EmberPlateBlock::new, () -> metal(MapColor.COLOR_BLACK, 4, 9).lightLevel(s -> 4 * s.getValue(HEAT)));
+    public static final DeferredBlock<EmberSeamBlock> EMBER_SEAM =
+        add("ember_seam", EmberSeamBlock::new, () -> metal(MapColor.COLOR_BLACK, 4, 9).lightLevel(s -> 3));
+    public static final DeferredBlock<Block> HEARTH_WINDOW = block("hearth_window", BuildingBlocks::hearth);
+    public static final DeferredBlock<Block> WHITE_CERAMIC = block("white_ceramic", BuildingBlocks::ceramic);
+    public static final DeferredBlock<RotatedPillarBlock> GILDED_CERAMIC = add("gilded_ceramic", RotatedPillarBlock::new, BuildingBlocks::ceramic);
+    public static final DeferredBlock<RotatedPillarBlock> GOLD_TRIM = add("gold_trim", RotatedPillarBlock::new, () -> metal(MapColor.GOLD, 3, 6));
+    public static final DeferredBlock<Block> VERMILION_INLAY = block("vermilion_inlay", BuildingBlocks::inlay);
+    public static final DeferredBlock<Block> DUSK_RIB = block("dusk_rib", BuildingBlocks::rib);
+    public static final DeferredBlock<CrystalPanelBlock> CRYSTAL_PANEL = add("crystal_panel", CrystalPanelBlock::new, BuildingBlocks::crystal);
+    public static final DeferredBlock<PetalGlassBlock> PETAL_GLASS = add("petal_glass", PetalGlassBlock::new, BuildingBlocks::petal);
+    public static final DeferredBlock<PetalGlassPanelBlock> PETAL_GLASS_PANEL = add("petal_glass_panel", PetalGlassPanelBlock::new, BuildingBlocks::petal);
+    public static final DeferredBlock<Block> BLOSSOM_LAMP =
+        block("blossom_lamp", () -> Properties.of().mapColor(MapColor.COLOR_LIGHT_BLUE).strength(0.8f).sound(SoundType.GLASS).lightLevel(s -> 15));
+
+    static {
+        stairsAndSlab(RIVETED_IRON, BuildingBlocks::iron);
+        add("riveted_iron_wall", WallBlock::new, () -> iron().forceSolidOn());
+        add("riveted_iron_trapdoor", p -> new TrapDoorBlock(BlockSetType.COPPER, p), () -> iron().noOcclusion().isValidSpawn((s, l, p, e) -> false));
+        stairsAndSlab(RIVETED_BRONZE, BuildingBlocks::bronze);
+        add("riveted_bronze_wall", WallBlock::new, () -> bronze().forceSolidOn());
+        stairsAndSlab(BRONZE_TRIM, BuildingBlocks::bronze);
+        stairsAndSlab(HOLDSTONE_BRICKS, BuildingBlocks::holdstone);
+        add("holdstone_brick_wall", WallBlock::new, () -> holdstone().forceSolidOn());
+        add("honeyglass_pane", PaneBlock::new, () -> pane(MapColor.COLOR_ORANGE).lightLevel(s -> 8));
+        add("hearth_window_pane", PaneBlock::new, () -> pane(MapColor.COLOR_ORANGE).lightLevel(s -> 13));
+        stairsAndSlab(WHITE_CERAMIC, BuildingBlocks::ceramic);
+        add("white_ceramic_wall", WallBlock::new, () -> ceramic().forceSolidOn());
+        add("vermilion_inlay_slab", SlabBlock::new, BuildingBlocks::inlay);
+        stairsAndSlab(DUSK_RIB, BuildingBlocks::rib);
+        add("crystal_panel_slab", CrystalPanelSlabBlock::new, BuildingBlocks::crystal);
+    }
+
+    private BuildingBlocks() {}
+
+    /** Runs the registrations above; call before the deferred registers go on the bus. */
+    static void load() {}
+
+    public static List<DeferredBlock<? extends Block>> all() {
+        return Collections.unmodifiableList(ALL);
+    }
+
+    private static <B extends Block> DeferredBlock<B> add(String id, Function<Properties, B> make, Supplier<Properties> properties) {
+        DeferredBlock<B> block = NeutronBlocks.BLOCKS.register(id, () -> make.apply(properties.get()));
+        NeutronItems.ITEMS.registerSimpleBlockItem(block);
+        ALL.add(block);
+        return block;
+    }
+
+    private static DeferredBlock<Block> block(String id, Supplier<Properties> properties) {
+        return add(id, Block::new, properties);
+    }
+
+    private static void stairsAndSlab(DeferredBlock<Block> base, Supplier<Properties> properties) {
+        String id = base.getId().getPath().replaceFirst("bricks$", "brick");
+        add(id + "_stairs", p -> new StairBlock(base.get().defaultBlockState(), p), properties);
+        add(id + "_slab", SlabBlock::new, properties);
+    }
+
+    // --- Materials ---------------------------------------------------------------------------------
+
+    private static Properties hard(MapColor color, float hardness, float blast, SoundType sound) {
+        return Properties.of().mapColor(color).strength(hardness, blast).requiresCorrectToolForDrops().sound(sound);
+    }
+
+    private static Properties metal(MapColor color, float hardness, float blast) {
+        return hard(color, hardness, blast, SoundType.COPPER);
+    }
+
+    private static Properties iron() {
+        return hard(MapColor.METAL, 5, 9, SoundType.NETHERITE_BLOCK);
+    }
+
+    private static Properties bronze() {
+        return metal(MapColor.COLOR_BROWN, 4, 8);
+    }
+
+    private static Properties holdstone() {
+        return hard(MapColor.TERRACOTTA_LIGHT_GRAY, 2.5f, 7, SoundType.DEEPSLATE_BRICKS);
+    }
+
+    private static Properties hearth() {
+        return hard(MapColor.COLOR_ORANGE, 1.5f, 3, SoundType.GLASS).lightLevel(s -> 13);
+    }
+
+    private static Properties ceramic() {
+        return hard(MapColor.QUARTZ, 2.5f, 7, SoundType.CALCITE);
+    }
+
+    private static Properties inlay() {
+        return hard(MapColor.COLOR_RED, 2, 6, SoundType.CALCITE);
+    }
+
+    private static Properties rib() {
+        return hard(MapColor.TERRACOTTA_BLUE, 2.5f, 7, SoundType.POLISHED_DEEPSLATE);
+    }
+
+    private static Properties crystal() {
+        return hard(MapColor.COLOR_LIGHT_BLUE, 2, 4, SoundType.AMETHYST).lightLevel(s -> s.getValue(LIT) ? 10 : 0);
+    }
+
+    private static Properties glass(MapColor color) {
+        return pane(color).isValidSpawn((s, l, p, e) -> false).isRedstoneConductor((s, l, p) -> false)
+            .isSuffocating((s, l, p) -> false).isViewBlocking((s, l, p) -> false);
+    }
+
+    private static Properties pane(MapColor color) {
+        return Properties.of().mapColor(color).strength(0.6f, 1.5f).sound(SoundType.GLASS).noOcclusion();
+    }
+
+    private static Properties petal() {
+        return glass(MapColor.COLOR_LIGHT_BLUE).sound(SoundType.AMETHYST).lightLevel(s -> s.getValue(TONE).light);
+    }
+
+    // --- Blocks with a form or state of their own ----------------------------------------------------
+
+    /** Tube wall: hoops cross the axis, and blocks of one tank show no faces between them. */
+    public static class HoneyglassBlock extends RotatedPillarBlock {
+        HoneyglassBlock(Properties properties) {
+            super(properties);
+        }
+
+        @Override
+        protected boolean skipRendering(BlockState state, BlockState neighbor, Direction side) {
+            return neighbor.is(this) || super.skipRendering(state, neighbor, side);
+        }
+
+        /** Daylight passes as through plain glass, whichever way the tube runs. */
+        @Override
+        protected boolean propagatesSkylightDown(BlockState state, BlockGetter level, BlockPos pos) {
+            return true;
+        }
+
+        @Override
+        protected float getShadeBrightness(BlockState state, BlockGetter level, BlockPos pos) {
+            return 1.0f;
+        }
+    }
+
+    public static class EmberPlateBlock extends Block {
+        EmberPlateBlock(Properties properties) {
+            super(properties);
+            registerDefaultState(defaultBlockState().setValue(HEAT, 0));
+        }
+
+        @Override
+        protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
+            builder.add(HEAT);
+        }
+    }
+
+    /** Plate whose line of heat runs around the four sides next to its foot; `FACING` points at the foot. */
+    public static class EmberSeamBlock extends DirectionalBlock {
+        private static final MapCodec<EmberSeamBlock> CODEC = simpleCodec(EmberSeamBlock::new);
+
+        EmberSeamBlock(Properties properties) {
+            super(properties);
+            registerDefaultState(defaultBlockState().setValue(FACING, Direction.DOWN));
+        }
+
+        @Override
+        protected MapCodec<EmberSeamBlock> codec() {
+            return CODEC;
+        }
+
+        @Override
+        protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
+            builder.add(FACING);
+        }
+
+        /** The foot stands against the block it is placed on. */
+        @Override
+        public BlockState getStateForPlacement(BlockPlaceContext context) {
+            return defaultBlockState().setValue(FACING, context.getClickedFace().getOpposite());
+        }
+
+        @Override
+        protected BlockState rotate(BlockState state, Rotation rotation) {
+            return state.setValue(FACING, rotation.rotate(state.getValue(FACING)));
+        }
+
+        @Override
+        protected BlockState mirror(BlockState state, Mirror mirror) {
+            return state.setValue(FACING, mirror.mirror(state.getValue(FACING)));
+        }
+    }
+
+    public static class CrystalPanelBlock extends Block {
+        CrystalPanelBlock(Properties properties) {
+            super(properties);
+            registerDefaultState(defaultBlockState().setValue(LIT, true));
+        }
+
+        @Override
+        protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
+            builder.add(LIT);
+        }
+    }
+
+    public static class CrystalPanelSlabBlock extends SlabBlock {
+        CrystalPanelSlabBlock(Properties properties) {
+            super(properties);
+            registerDefaultState(defaultBlockState().setValue(LIT, true));
+        }
+
+        @Override
+        protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
+            super.createBlockStateDefinition(builder);
+            builder.add(LIT);
+        }
+    }
+
+    public static class PetalGlassBlock extends TransparentBlock {
+        PetalGlassBlock(Properties properties) {
+            super(properties);
+            registerDefaultState(defaultBlockState().setValue(TONE, Tone.CALM));
+        }
+
+        @Override
+        protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
+            builder.add(TONE);
+        }
+    }
+
+    /** A blade of wing glass three pixels thick, standing against the side it is placed on. */
+    public static class PetalGlassPanelBlock extends DirectionalBlock {
+        private static final MapCodec<PetalGlassPanelBlock> CODEC = simpleCodec(PetalGlassPanelBlock::new);
+
+        PetalGlassPanelBlock(Properties properties) {
+            super(properties);
+            registerDefaultState(defaultBlockState().setValue(FACING, Direction.NORTH).setValue(TONE, Tone.CALM));
+        }
+
+        @Override
+        protected MapCodec<PetalGlassPanelBlock> codec() {
+            return CODEC;
+        }
+
+        @Override
+        protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
+            builder.add(FACING, TONE);
+        }
+
+        @Override
+        public BlockState getStateForPlacement(BlockPlaceContext context) {
+            return defaultBlockState().setValue(FACING, context.getClickedFace());
+        }
+
+        @Override
+        protected VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
+            return switch (state.getValue(FACING)) {
+                case NORTH -> box(0, 0, 13, 16, 16, 16);
+                case SOUTH -> box(0, 0, 0, 16, 16, 3);
+                case WEST -> box(13, 0, 0, 16, 16, 16);
+                case EAST -> box(0, 0, 0, 3, 16, 16);
+                case UP -> box(0, 0, 0, 16, 3, 16);
+                case DOWN -> box(0, 13, 0, 16, 16, 16);
+            };
+        }
+
+        /** Blades side by side read as one sheet. */
+        @Override
+        protected boolean skipRendering(BlockState state, BlockState neighbor, Direction side) {
+            Direction facing = state.getValue(FACING);
+            return neighbor.is(this) && neighbor.getValue(FACING) == facing && side.getAxis() != facing.getAxis();
+        }
+
+        @Override
+        protected BlockState rotate(BlockState state, Rotation rotation) {
+            return state.setValue(FACING, rotation.rotate(state.getValue(FACING)));
+        }
+
+        @Override
+        protected BlockState mirror(BlockState state, Mirror mirror) {
+            return state.setValue(FACING, mirror.mirror(state.getValue(FACING)));
+        }
+    }
+
+    /** Vanilla keeps the pane constructor to itself. */
+    public static class PaneBlock extends IronBarsBlock {
+        PaneBlock(Properties properties) {
+            super(properties);
+        }
+    }
+}

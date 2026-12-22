@@ -29,6 +29,10 @@ public record NeutronBattleSnapshotPayload(
     public static final StreamCodec<FriendlyByteBuf, NeutronBattleSnapshotPayload> STREAM_CODEC =
         StreamCodec.of(NeutronBattleSnapshotPayload::encode, NeutronBattleSnapshotPayload::decode);
 
+    private static final int SHIELD_DOME_WIRE_BYTES = 29;
+    private static final int DRYDOCK_HOLO_WIRE_BYTES = 25;
+    private static final int HEADER_WIRE_BYTES = 12;
+
     public record ShieldDomeDto(
         long subLevelId,
         float x,
@@ -47,6 +51,10 @@ public record NeutronBattleSnapshotPayload(
         float progressFrac,
         int empireStyle
     ) {}
+
+    public int wireBytes() {
+        return HEADER_WIRE_BYTES + shieldDomes.size() * SHIELD_DOME_WIRE_BYTES + drydockHolos.size() * DRYDOCK_HOLO_WIRE_BYTES;
+    }
 
     @Override
     public Type<? extends CustomPacketPayload> type() {

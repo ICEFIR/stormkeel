@@ -20,15 +20,7 @@ import net.minecraft.world.phys.Vec3;
  * Create: Aeronautics / Sable airships (D-001).
  */
 public final class NeutronClientEventDispatcher {
-    private static volatile SubLevelAdapter subLevelAdapter = SubLevelAdapter.VANILLA_FALLBACK;
-
     private NeutronClientEventDispatcher() {}
-
-    public static void setSubLevelAdapter(SubLevelAdapter adapter) {
-        if (adapter != null) {
-            subLevelAdapter = adapter;
-        }
-    }
 
     public static void dispatch(NeutronSimEventsPayload payload) {
         Minecraft mc = Minecraft.getInstance();
@@ -42,11 +34,14 @@ public final class NeutronClientEventDispatcher {
             if (event == null) {
                 continue;
             }
-            Vec3 worldPos = subLevelAdapter.toWorldPos(
+            Vec3 worldPos = SubLevelAdapter.toWorldPos(
                 level,
                 cue.subLevelId(),
                 new Vec3(cue.localX(), cue.localY(), cue.localZ())
             );
+            if (worldPos == null) {
+                continue;
+            }
             // Distance-muffled thunder cues slightly darken pitch and lower dry gain.
             float effectiveVol = Math.max(0.05f, Math.min(2.0f, cue.gain() * (1.0f - 0.35f * cue.muffle())));
             float effectivePitch = Math.max(0.5f, Math.min(2.0f, cue.pitch() * (1.0f - 0.12f * cue.muffle())));
@@ -68,11 +63,14 @@ public final class NeutronClientEventDispatcher {
         }
 
         for (NeutronSimEventsPayload.VfxCueDto vfx : payload.vfxCues()) {
-            Vec3 worldPos = subLevelAdapter.toWorldPos(
+            Vec3 worldPos = SubLevelAdapter.toWorldPos(
                 level,
                 vfx.subLevelId(),
                 new Vec3(vfx.localX(), vfx.localY(), vfx.localZ())
             );
+            if (worldPos == null) {
+                continue;
+            }
             ParticleOptions particle = particleForVfx(vfx.vfxKind());
             int count = Math.max(1, Math.min(16, Math.round(4.0f * Math.max(0.25f, vfx.intensity()))));
             for (int i = 0; i < count; i++) {

@@ -1,0 +1,214 @@
+{
+  "variants": {
+    "facing=down,tone=calm": [
+      {
+        "model": "neutron:block/petal_glass_panel_calm",
+        "x": 90,
+        "weight": 10
+      },
+      {
+        "model": "neutron:block/petal_glass_panel_calm_glint",
+        "x": 90,
+        "weight": 1
+      }
+    ],
+    "facing=up,tone=calm": [
+      {
+        "model": "neutron:block/petal_glass_panel_calm",
+        "x": 270,
+        "weight": 10
+      },
+      {
+        "model": "neutron:block/petal_glass_panel_calm_glint",
+        "x": 270,
+        "weight": 1
+      }
+    ],
+    "facing=north,tone=calm": [
+      {
+        "model": "neutron:block/petal_glass_panel_calm",
+        "weight": 10
+      },
+      {
+        "model": "neutron:block/petal_glass_panel_calm_glint",
+        "weight": 1
+      }
+    ],
+    "facing=south,tone=calm": [
+      {
+        "model": "neutron:block/petal_glass_panel_calm",
+        "y": 180,
+        "weight": 10
+      },
+      {
+        "model": "neutron:block/petal_glass_panel_calm_glint",
+        "y": 180,
+        "weight": 1
+      }
+    ],
+    "facing=west,tone=calm": [
+      {
+        "model": "neutron:block/petal_glass_panel_calm",
+        "y": 270,
+        "weight": 10
+      },
+      {
+        "model": "neutron:block/petal_glass_panel_calm_glint",
+        "y": 270,
+        "weight": 1
+      }
+    ],
+    "facing=east,tone=calm": [
+      {
+        "model": "neutron:block/petal_glass_panel_calm",
+        "y": 90,
+        "weight": 10
+      },
+      {
+        "model": "neutron:block/petal_glass_panel_calm_glint",
+        "y": 90,
+        "weight": 1
+      }
+    ],
+    "facing=down,tone=amber": [
+      {
+        "model": "neutron:block/petal_glass_panel_amber",
+        "x": 90,
+        "weight": 10
+      },
+      {
+        "model": "neutron:block/petal_glass_panel_amber_glint",
+        "x": 90,
+        "weight": 1
+      }
+    ],
+    "facing=up,tone=amber": [
+      {
+        "model": "neutron:block/petal_glass_panel_amber",
+        "x": 270,
+        "weight": 10
+      },
+      {
+        "model": "neutron:block/petal_glass_panel_amber_glint",
+        "x": 270,
+        "weight": 1
+      }
+    ],
+    "facing=north,tone=amber": [
+      {
+        "model": "neutron:block/petal_glass_panel_amber",
+        "weight": 10
+      },
+      {
+        "model": "neutron:block/petal_glass_panel_amber_glint",
+        "weight": 1
+      }
+    ],
+    "facing=south,tone=amber": [
+      {
+        "model": "neutron:block/petal_glass_panel_amber",
+        "y": 180,
+        "weight": 10
+      },
+      {
+        "model": "neutron:block/petal_glass_panel_amber_glint",
+        "y": 180,
+        "weight": 1
+      }
+    ],
+    "facing=west,tone=amber": [
+      {
+        "model": "neutron:block/petal_glass_panel_amber",
+        "y": 270,
+        "weight": 10
+      },
+      {
+        "model": "neutron:block/petal_glass_panel_amber_glint",
+        "y": 270,
+        "weight": 1
+      }
+    ],
+    "facing=east,tone=amber": [
+      {
+        "model": "neutron:block/petal_glass_panel_amber",
+        "y": 90,
+        "weight": 10
+      },
+      {
+        "model": "neutron:block/petal_glass_panel_amber_glint",
+        "y": 90,
+        "weight": 1
+      }
+    ],
+    "facing=down,tone=gold": [
+      {
+        "model": "neutron:block/petal_glass_panel_gold",
+        "x": 90,
+        "weight": 10
+      },
+      {
+        "model": "neutron:block/petal_glass_panel_gold_glint",
+        "x": 90,
+        "weight": 1
+      }
+    ],
+    "facing=up,tone=gold": [
+      {
+        "model": "neutron:block/petal_glass_panel_gold",
+        "x": 270,
+        "weight": 10
+      },
+      {
+        "model": "neutron:block/petal_glass_panel_gold_glint",
+        "x": 270,
+        "weight": 1
+      }
+    ],
+    "facing=north,tone=gold": [
+      {
+        "model": "neutron:block/petal_glass_panel_gold",
+        "weight": 10
+      },
+      {
+        "model": "neutron:block/petal_glass_panel_gold_glint",
+        "weight": 1
+      }
+    ],
+    "facing=south,tone=gold": [
+      {
+        "model": "neutron:block/petal_glass_panel_gold",
+        "y": 180,
+        "weight": 10
+      },
+      {
+        "model": "neutron:block/petal_glass_panel_gold_glint",
+        "y": 180,
+        "weight": 1
+      }
+    ],
+    "facing=west,tone=gold": [
+      {
+        "model": "neutron:block/petal_glass_panel_gold",
+        "y": 270,
+        "weight": 10
+      },
+      {
+        "model": "neutron:block/petal_glass_panel_gold_glint",
+        "y": 270,
+        "weight": 1
+      }
+    ],
+    "facing=east,tone=gold": [
+      {
+        "model": "neutron:block/petal_glass_panel_gold",
+        "y": 90,
+        "weight": 10
+      },
+      {
+        "model": "neutron:block/petal_glass_panel_gold_glint",
+        "y": 90,
+        "weight": 1
+      }
+    ]
+  }
+}

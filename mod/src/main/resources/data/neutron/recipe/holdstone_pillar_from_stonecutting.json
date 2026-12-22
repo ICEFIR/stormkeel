@@ -1,0 +1,10 @@
+{
+  "type": "minecraft:stonecutting",
+  "ingredient": {
+    "item": "neutron:holdstone"
+  },
+  "result": {
+    "id": "neutron:holdstone_pillar",
+    "count": 1
+  }
+}

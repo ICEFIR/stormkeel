@@ -1,13 +1,17 @@
 package dev.projectneutron.neutron.block;
 
 import dev.projectneutron.neutron.NeutronMod;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.SoundType;
+import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.material.MapColor;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.registries.DeferredBlock;
 import net.neoforged.neoforge.registries.DeferredRegister;
+
+import java.util.function.Supplier;
 
 /**
  * Playable NeoForge 1.21.1 block registry matching `assets/neutron/blockstates/*.json` 1:1.
@@ -56,10 +60,27 @@ public final class NeutronBlocks {
             .lightLevel(s -> 12))
     );
 
+    private static final DeferredRegister<BlockEntityType<?>> BLOCK_ENTITIES =
+        DeferredRegister.create(Registries.BLOCK_ENTITY_TYPE, NeutronMod.MOD_ID);
+
+    public static final Supplier<BlockEntityType<ShieldProjectorBlockEntity>> SHIELD_PROJECTOR_ENTITY =
+        BLOCK_ENTITIES.register(
+            "shield_projector",
+            () -> BlockEntityType.Builder.of(ShieldProjectorBlockEntity::new, SHIELD_PROJECTOR.get()).build(null)
+        );
+
+    public static final Supplier<BlockEntityType<ViscousTurbineBlockEntity>> VISCOUS_TURBINE_ENTITY =
+        BLOCK_ENTITIES.register(
+            "viscous_turbine",
+            () -> BlockEntityType.Builder.of(ViscousTurbineBlockEntity::new, VISCOUS_TURBINE.get()).build(null)
+        );
+
     private NeutronBlocks() {}
 
     public static void register(IEventBus modEventBus) {
+        BuildingBlocks.load();
         BLOCKS.register(modEventBus);
+        BLOCK_ENTITIES.register(modEventBus);
     }
 
     private static BlockBehaviour.Properties metalProps(MapColor color, float destroyTime, float explosionResistance) {

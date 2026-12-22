@@ -23,6 +23,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 
+import java.util.Map;
+import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
@@ -178,5 +180,21 @@ final class NeutronRuntimeTest {
         NeutronWorldSavedData restored = NeutronWorldSavedData.load(reloadedNbt, null);
         assertEquals(largeToml, restored.snapshotToml());
         assertEquals(NativeSimBridge.ABI_VERSION, restored.savedAbiVersion());
+    }
+
+    @Test
+    void shipIdsSurviveSavesAndAreNeverReused() {
+        UUID first = new UUID(1L, 1L);
+        UUID second = new UUID(1L, 2L);
+        NeutronWorldSavedData saved = new NeutronWorldSavedData();
+        long firstId = saved.assignShipId(first);
+        long secondId = saved.assignShipId(second);
+        saved.removeShipId(second);
+
+        NeutronWorldSavedData restored = NeutronWorldSavedData.load(saved.save(new CompoundTag(), null), null);
+        assertEquals(Map.of(first, firstId), restored.shipIds());
+        assertEquals(first, restored.shipUuid(firstId));
+        assertNull(restored.shipUuid(secondId));
+        assertTrue(restored.assignShipId(second) > secondId, "a removed ship's id must stay retired in the same save history");
     }
 }

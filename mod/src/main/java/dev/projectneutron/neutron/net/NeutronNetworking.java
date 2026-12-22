@@ -1,5 +1,6 @@
 package dev.projectneutron.neutron.net;
 
+import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import dev.projectneutron.neutron.lab.NeutronLabService;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
@@ -15,7 +16,7 @@ import java.util.function.Consumer;
  * (`Dist.CLIENT`) registers the concrete client handlers at client startup.
  */
 public final class NeutronNetworking {
-    public static final String PROTOCOL_VERSION = "3";
+    public static final String PROTOCOL_VERSION = "5";
 
     private static volatile Consumer<NeutronSimEventsPayload> clientHandler = payload -> {};
     private static volatile Consumer<NeutronBattleSnapshotPayload> snapshotHandler = payload -> {};
@@ -47,6 +48,11 @@ public final class NeutronNetworking {
             NeutronSimEventsPayload.TYPE,
             NeutronSimEventsPayload.STREAM_CODEC,
             NeutronNetworking::handleSimEventsOnClient
+        );
+        registrar.playToClient(
+            NeutronShipIdsPayload.TYPE,
+            NeutronShipIdsPayload.STREAM_CODEC,
+            (payload, context) -> context.enqueueWork(() -> SubLevelAdapter.acceptShipIds(payload))
         );
         registrar.playToClient(
             NeutronBattleSnapshotPayload.TYPE,

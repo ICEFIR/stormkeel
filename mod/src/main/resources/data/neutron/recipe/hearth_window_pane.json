@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "XXX",
+    "XXX"
+  ],
+  "key": {
+    "X": {
+      "item": "neutron:hearth_window"
+    }
+  },
+  "result": {
+    "id": "neutron:hearth_window_pane",
+    "count": 16
+  }
+}

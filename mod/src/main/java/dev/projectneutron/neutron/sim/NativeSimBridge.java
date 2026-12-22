@@ -7,10 +7,10 @@ import java.nio.charset.StandardCharsets;
 /**
  * Zero-copy batched direct-ByteBuffer bridge to the Rust `neutron-ffi` simulation engine (D-002, D-008).
  *
- * All byte offsets mirror `sim/neutron-sim/src/abi.rs` (`ABI_VERSION = 9`).
+ * All byte offsets mirror `sim/neutron-sim/src/abi.rs` (`ABI_VERSION = 10`).
  */
 public final class NativeSimBridge implements AutoCloseable {
-    public static final int ABI_VERSION = 9;
+    public static final int ABI_VERSION = 10;
     public static final int INPUT_HEADER_SIZE = 32;
     public static final int OUTPUT_HEADER_SIZE = 40;
     public static final int COMMAND_SIZE = 32;
@@ -48,6 +48,9 @@ public final class NativeSimBridge implements AutoCloseable {
     public static final int CMD_LAUNCH_STRIKE_WING = 16;
     public static final int CMD_RECORD_SHIP_POSE = 17;
     public static final int CMD_LAG_COMP_RAYCAST = 18;
+    public static final int CMD_SET_EFFECT_ORIGIN = 19;
+    /** Ship index of an evaluation that no registered ship takes part in. */
+    public static final int NO_SHIP = -1;
 
     // Batched event opcodes (Rust -> Java)
     public static final int EVT_HYDRATE_FLEET_ACTOR = 1;
@@ -664,6 +667,20 @@ public final class NativeSimBridge implements AutoCloseable {
             : 0;
         int d = Math.max(0, Math.min(255, delayTicks)) & 0xFF;
         return (g << 24) | (p << 16) | (m << 8) | d;
+    }
+
+    /** Place the rest of the batch's effects at a local point, unless a mounted ship emits them. */
+    public boolean queueSetEffectOrigin(long subLevelId, float x, float y, float z) {
+        return pushRawCommand(
+            CMD_SET_EFFECT_ORIGIN,
+            0,
+            (int) subLevelId,
+            (int) (subLevelId >>> 32),
+            Float.floatToRawIntBits(x),
+            Float.floatToRawIntBits(y),
+            Float.floatToRawIntBits(z),
+            0
+        );
     }
 
     public boolean queueEmitAudioCue(
