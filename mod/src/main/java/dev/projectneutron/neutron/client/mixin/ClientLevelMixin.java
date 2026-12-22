@@ -1,0 +1,33 @@
+package dev.projectneutron.neutron.client.mixin;
+
+import dev.projectneutron.neutron.block.line.Joints;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.renderer.LevelRenderer;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.block.state.BlockState;
+import org.spongepowered.asm.mixin.Final;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
+/**
+ * Redraws the lines whose joints a changed block can reach; for any other block it does nothing. The game redraws only one block
+ * around a change, so a line two blocks away in the next chunk section would keep its old end. This has to be a mixin: NeoForge's
+ * block events fire on the server only, and on the client a block hears of its own arrival but not of its removal.
+ */
+@Mixin(ClientLevel.class)
+abstract class ClientLevelMixin {
+    @Shadow
+    @Final
+    private LevelRenderer levelRenderer;
+
+    @Inject(method = "setBlocksDirty", at = @At("TAIL"))
+    private void neutron$redrawLines(BlockPos pos, BlockState old, BlockState now, CallbackInfo info) {
+        if (Joints.moved((ClientLevel) (Object) this, pos, old, now)) {
+            int far = Joints.REACH - 1;   // the renderer adds one
+            levelRenderer.setBlocksDirty(pos.getX() - far, pos.getY() - far, pos.getZ() - far, pos.getX() + far, pos.getY() + far, pos.getZ() + far);
+        }
+    }
+}
