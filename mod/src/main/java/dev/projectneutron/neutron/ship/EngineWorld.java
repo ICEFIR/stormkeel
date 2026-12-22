@@ -18,7 +18,8 @@ import java.util.List;
  * opened it may use it. When to call what within a server tick is written in
  * {@code docs/design/hearthcrag-host-contract.md}; the layout of the buffers in {@code sim/neutron-ffi/src/ships.rs}.
  *
- * <p>Metres, seconds, kilograms. Positions of a ship are those of its own (0, 0, 0) in the world. Damage is off.
+ * <p>Metres, seconds, kilograms. Positions of a ship are those of its own (0, 0, 0) in the world. Collisions break
+ * nothing yet; blocks are lost only to {@link #damage} and {@link #edit}.
  *
  * <p>A mistake of the caller throws {@link IllegalArgumentException} or {@link IllegalStateException} and changes
  * nothing: what was asked for this tick before stays. A mistake of the engine throws {@link EngineFault}, and then the
@@ -145,6 +146,8 @@ public final class EngineWorld implements AutoCloseable {
     private final ByteBuffer ground = buffer(MAX_ROUGH * (GROUND_BYTES + ROUGH_BYTES) + MAX_PLAIN * GROUND_BYTES);
     /** For what is asked now and then. If it does not fit, it gets a buffer of its own. */
     private final ByteBuffer more = buffer(CELLS_HEADER + 64 * SECTION_BYTES);
+    /** Somebody is being told what is in {@link #more}, and may ask for something else meanwhile. */
+    private boolean telling;
     private final Ships view = new Ships();
     /** The ships in the world, by rising id, and which of them have a helm for the next tick. */
     private final long[] ids = new long[MAX_BODIES];
@@ -626,7 +629,7 @@ public final class EngineWorld implements AutoCloseable {
     public void cells(long id, Sections to) throws EngineFault {
         check();
         known(id);
-        ByteBuffer out = more;
+        ByteBuffer out = telling ? buffer(more.capacity()) : more;
         long status = nativeCells(handle, id, out, out.capacity());
         if ((int) status == SIZE) {
             out = buffer(CELLS_HEADER + (int) (status >>> 32) * SECTION_BYTES);
@@ -635,12 +638,18 @@ public final class EngineWorld implements AutoCloseable {
         judge("Cells of ship ", id, status);
         long[] bits = new long[64];
         int at = CELLS_HEADER;
-        for (int left = out.getInt(4); left > 0; left--) {
-            for (int i = 0; i < 64; i++) {
-                bits[i] = out.getLong(at + 16 + i * 8);
+        boolean outer = telling;
+        telling = true;
+        try {
+            for (int left = out.getInt(4); left > 0; left--) {
+                for (int i = 0; i < 64; i++) {
+                    bits[i] = out.getLong(at + 16 + i * 8);
+                }
+                to.accept(out.getInt(at), out.getInt(at + 4), out.getInt(at + 8), bits);
+                at += SECTION_BYTES;
             }
-            to.accept(out.getInt(at), out.getInt(at + 4), out.getInt(at + 8), bits);
-            at += SECTION_BYTES;
+        } finally {
+            telling = outer;
         }
     }
 
@@ -651,10 +660,16 @@ public final class EngineWorld implements AutoCloseable {
             return;
         }
         int bytes = lost * LOST_BYTES;
-        ByteBuffer out = bytes <= more.capacity() ? more : buffer(bytes);
+        ByteBuffer out = !telling && bytes <= more.capacity() ? more : buffer(bytes);
         judge("Lost blocks of tick ", tick, nativeLost(handle, out, bytes));
-        for (int at = 0; at < bytes; at += LOST_BYTES) {
-            to.accept(out.getLong(at), out.getInt(at + 8), out.getInt(at + 12), out.getInt(at + 16), out.getInt(at + 20));
+        boolean outer = telling;
+        telling = true;
+        try {
+            for (int at = 0; at < bytes; at += LOST_BYTES) {
+                to.accept(out.getLong(at), out.getInt(at + 8), out.getInt(at + 12), out.getInt(at + 16), out.getInt(at + 20));
+            }
+        } finally {
+            telling = outer;
         }
     }
 

@@ -281,4 +281,86 @@ class EngineWorldChangesTest {
         assertThrows(IllegalStateException.class, broken::take);
         assertThrows(IllegalArgumentException.class, () -> new ShipIds(-1, end -> { }));
     }
+
+    /** Whoever stores the number cannot ask for one meanwhile, or two ships would get the same. */
+    @Test
+    void theCounterIsNotAskedWhileItIsStored() throws EngineFault {
+        try (EngineWorld world = EngineWorld.open(1, 0, 0)) {
+            ShipIds[] ids = new ShipIds[1];
+            List<Class<?>> thrown = new ArrayList<>();
+            ids[0] = new ShipIds(0, end -> {
+                thrown.add(assertThrows(IllegalStateException.class, () -> ids[0].take()).getClass());
+                thrown.add(assertThrows(IllegalStateException.class, () -> ids[0].topUp(world)).getClass());
+                if (end == 2 * ShipIds.BLOCK && thrown.size() < 6) {
+                    throw new ArithmeticException("the disk is full");
+                }
+            });
+            assertEquals(0, ids[0].take());
+            assertEquals(1, ids[0].take());
+            assertThrows(ArithmeticException.class, () -> ids[0].topUp(world));
+            assertEquals(0, world.idsLeft());
+            assertEquals(2, ids[0].take(), "it works again after that");
+            ids[0].topUp(world);
+            assertEquals(ShipIds.BLOCK, world.idsLeft());
+            assertEquals(6, thrown.size());
+        }
+    }
+
+    /** Whoever is being told about one ship may ask for another, or for the lost blocks, or even make the next tick. */
+    @Test
+    void oneReadWithinAnother() throws EngineFault {
+        try (EngineWorld world = EngineWorld.open(1, 0, 0)) {
+            for (int id = 1; id <= 2; id++) {
+                Blocks rod = new Blocks();
+                for (int i = 0; i < 32; i++) {
+                    rod.add((id - 1) * 32 + i, 0, 0, 1);
+                }
+                world.insert(id, MATERIALS, rod, new Vector3d(0, 100 * id, 0), new Quaterniond(), NONE, NONE);
+            }
+            launch(world, 3);
+            world.grant(50, 60);
+            world.damage(3, rod().set(X + 10, Y, Z, 0));
+            assertEquals(63, world.tick().lost());
+            List<Integer> outer = new ArrayList<>();
+            List<Integer> inner = new ArrayList<>();
+            List<Long> lost = new ArrayList<>();
+            world.cells(1, (x, y, z, bits) -> {
+                outer.add(x);
+                try {
+                    world.lost((ship, bx, by, bz, material) -> lost.add(ship));
+                    world.cells(2, (x2, y2, z2, bits2) -> inner.add(x2));
+                } catch (EngineFault e) {
+                    throw new AssertionError(e);
+                }
+                assertEquals(0xffffL, bits[0]);
+            });
+            assertEquals(List.of(0, 1), outer);
+            assertEquals(List.of(2, 3, 2, 3), inner);
+            assertEquals(2 * 63, lost.size());
+
+            List<String> all = new ArrayList<>();
+            List<String> disturbed = new ArrayList<>();
+            world.lost((ship, x, y, z, material) -> all.add(x + " " + y + " " + z));
+            world.lost((ship, x, y, z, material) -> {
+                disturbed.add(x + " " + y + " " + z);
+                try {
+                    world.cells(2, (x2, y2, z2, bits2) -> inner.add(x2));
+                    world.tick();
+                } catch (EngineFault e) {
+                    throw new AssertionError(e);
+                }
+            });
+            assertEquals(all, disturbed);
+            assertEquals(63, disturbed.size());
+            assertEquals(0, world.tick().lost());
+
+            // If the one who is told throws, the next read is as good as any.
+            assertThrows(ArithmeticException.class, () -> world.cells(1, (x, y, z, bits) -> {
+                throw new ArithmeticException();
+            }));
+            outer.clear();
+            world.cells(2, (x, y, z, bits) -> outer.add(x));
+            assertEquals(List.of(2, 3), outer);
+        }
+    }
 }

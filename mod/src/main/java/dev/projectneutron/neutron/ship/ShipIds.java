@@ -21,10 +21,12 @@ public final class ShipIds {
     private long next;
     private long end;
     private long stored;
+    /** The host is storing a number right now. */
+    private boolean storing;
 
     /**
      * @param stored what was stored last, or 0 for a new server
-     * @param store  stores a number for good before it returns. If it throws, no id is given.
+     * @param store  stores a number for good before it returns. If it throws, no id is given. It must not ask for ids itself.
      */
     public ShipIds(long stored, LongConsumer store) {
         if (stored < 0) {
@@ -38,6 +40,7 @@ public final class ShipIds {
 
     /** An id for a new ship. */
     public long take() {
+        checkNotStoring();
         if (next == end) {
             next = block();
             end = stored;
@@ -47,6 +50,7 @@ public final class ShipIds {
 
     /** Sees to it that a world has ids for the parts of its ships. Call it before every tick. */
     public void topUp(EngineWorld world) throws EngineFault {
+        checkNotStoring();
         if (world.idsLeft() >= LOW) {
             return;
         }
@@ -58,8 +62,19 @@ public final class ShipIds {
     private long block() {
         long from = stored;
         long until = Math.addExact(from, BLOCK);
-        store.accept(until);
+        storing = true;
+        try {
+            store.accept(until);
+        } finally {
+            storing = false;
+        }
         stored = until;
         return from;
+    }
+
+    private void checkNotStoring() {
+        if (storing) {
+            throw new IllegalStateException("Ids cannot be asked for while their number is being stored");
+        }
     }
 }
