@@ -1,4 +1,5 @@
 """The swing proof on a made-up gun: it passes with room, says how much, and finds a post that no end pose touches."""
+import math
 from pathlib import Path
 import sys
 import unittest
@@ -8,8 +9,8 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from ship_parts.block_grid import Blocks
-from ship_parts.motion import Node
-from ship_parts.swing_check import Fixed, boxes_of, certify, mount_contacts
+from ship_parts.motion import Node, world_matrices
+from ship_parts.swing_check import Fixed, boxes_of, certify, mount_contacts, swept, turned
 
 BAR = np.array([(x + 0.5, 0.5, 0.5) for x in range(-20, 0)])
 NODES = [Node("train", None, None, axis="z", travel="train"), Node("lift", "train", None, axis="y", travel="lift"),
@@ -105,6 +106,50 @@ class SwingTest(unittest.TestCase):
                 certify(NODES, {"slide": what}, RANGES, Fixed([(0, 0, 9)]))
         thin = np.array([[(-20.0, 0.0, 0.0), (0.0, 0.2, 0.2)]])  # any box will do, whole blocks or not
         self.assertEqual(certify(NODES, {"slide": thin}, RANGES, Fixed([(9, 0, 0)])), [])
+
+
+class SweptTest(unittest.TestCase):
+    """The room of a moving part, tried against the part itself in places between those that were given."""
+
+    BODY = np.array([[[0.0, -0.5, -0.5], [6.0, 0.5, 0.5]], [[5.0, -0.5, 0.5], [6.0, 0.5, 2.0]]])
+
+    @staticmethod
+    def turn(axis: str, degrees: float) -> np.ndarray:
+        return world_matrices([Node("it", axis=axis, travel="it")], {"it": degrees})["it"]
+
+    def holds(self, room: np.ndarray, places: list[np.ndarray]) -> None:
+        rng = np.random.default_rng(3)
+        for m in places:
+            for low, high in self.BODY:
+                p = rng.uniform(low, high, (60, 3)) @ m[:3, :3].T + m[:3, 3]
+                inside = ((p[:, None] >= room[None, :, 0]) & (p[:, None] <= room[None, :, 1])).all(2).any(1)
+                self.assertTrue(inside.all())
+
+    def test_a_swept_part_is_held_everywhere_and_the_room_is_tight(self) -> None:
+        lifts, turns = np.linspace(0, 40, 12), np.linspace(-50, 50, 26)
+        room = swept(self.BODY, np.array([self.turn("y", a) for a in lifts]), np.array([self.turn("z", a) for a in turns]))
+        self.holds(room, [self.turn("z", b) @ self.turn("y", a) for a in (0, 1.9, 21.3, 40) for b in (-50, -13.7, 3.1, 50)])
+        self.assertLess(np.linalg.norm(room, axis=-1).max(), 6.4 + 2)
+        self.assertLess(room[..., 0].max(), 6.4 + 1)
+
+    def test_a_whole_turn_is_exact_at_its_foot(self) -> None:
+        room = turned([np.stack(np.meshgrid(*b.T, indexing="ij"), -1).reshape(-1, 3) for b in self.BODY], "y")
+        self.holds(room, [self.turn("y", a) for a in range(0, 360, 17)])
+        self.assertAlmostEqual(room[..., 2].min(), -math.hypot(6, 2), 6)
+
+    def test_a_thin_long_axle_does_not_make_the_whole_wheel_long(self) -> None:
+        box = lambda x, y, z: np.stack(np.meshgrid(x, y, z, indexing="ij"), -1).reshape(-1, 3).astype(float)
+        room = turned([box((-5, 5), (0, 1), (-1, 1)), box((-1, 1), (-4, 4), (-1, 1))], "y")
+        beyond = room[(room[:, 0, 1] < -0.5)]
+        self.assertAlmostEqual(beyond[..., 0].max(), math.sqrt(2), 6)
+
+    def test_places_too_far_apart_and_far_away_are_refused(self) -> None:
+        with self.assertRaisesRegex(ValueError, "between two places"):
+            swept(self.BODY, np.array([self.turn("y", a) for a in (0, 30)]))
+        far = np.eye(4)
+        far[0, 3] = 5000
+        with self.assertRaisesRegex(ValueError, "4,096 blocks around the origin"):
+            swept(self.BODY, far[None])
 
 
 if __name__ == "__main__":
