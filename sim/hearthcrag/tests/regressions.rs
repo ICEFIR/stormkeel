@@ -75,7 +75,7 @@ fn a_breakup_adds_few_bodies_and_loses_no_block() {
         world.bodies().count()
     );
     let kept: u64 = world.bodies().map(|(_, b)| b.hull().blocks()).sum();
-    let counted = kept as usize + broken.debris_count as usize + broken.removed.len();
+    let counted = kept as usize + broken.debris.len() as usize + broken.removed.len();
     assert_eq!(counted, blocks.len());
 }
 

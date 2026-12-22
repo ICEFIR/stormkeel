@@ -12,6 +12,9 @@ pub const EMBEDDED_FACTIONS: &str = include_str!("../../../config/balance/factio
 
 /// Two factions are at war at this relation or lower. The docs page reads the number from this line.
 pub const WAR_AT: i16 = -500;
+/// Limits of the relief settings, in the file and in a saved world.
+pub const MOST_RELIEF_STEP: f32 = 0.1;
+pub const MOST_RELIEF_LOADS: u32 = 100;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -159,6 +162,23 @@ pub struct HarmonicStrainConfig {
     pub ilora_stabilize_per_hour: f32,
     pub crisis_threshold: f32,
     pub max_strain: f32,
+    /// What one delivery of relief takes off a town.
+    pub relief_step: f32,
+    /// A town above this asks for relief.
+    pub relief_from: f32,
+    /// Loads on their way to one town at the same time.
+    pub relief_loads_at_once: u32,
+    pub rest: RestingStrain,
+}
+
+/// Where the Strain of a town comes to rest when nobody helps.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RestingStrain {
+    /// Towns that dig ore.
+    pub mines: f32,
+    pub towns: f32,
+    pub fae: f32,
 }
 
 /// Start relation of pairs without their own entry, on the `[-1000, 1000]` scale.
@@ -322,6 +342,14 @@ impl FactionsConfig {
         check_f32("harmonic_strain.crisis_threshold", hs.crisis_threshold, 0.1, hs.max_strain)?;
         check_f32("harmonic_strain.drill_pressure_per_hour", hs.drill_pressure_per_hour, 0.0, 0.5)?;
         check_f32("harmonic_strain.ilora_stabilize_per_hour", hs.ilora_stabilize_per_hour, 0.0, 0.5)?;
+        check_f32("harmonic_strain.relief_step", hs.relief_step, 0.0, MOST_RELIEF_STEP)?;
+        if hs.relief_loads_at_once > MOST_RELIEF_LOADS {
+            return Err(format!("factions.toml harmonic_strain.relief_loads_at_once = {} is more than {MOST_RELIEF_LOADS}", hs.relief_loads_at_once));
+        }
+        check_f32("harmonic_strain.relief_from", hs.relief_from, 0.0, 1.0)?;
+        for (kind, level) in [("mines", hs.rest.mines), ("towns", hs.rest.towns), ("fae", hs.rest.fae)] {
+            check_f32(&format!("harmonic_strain.rest.{kind}"), level, 0.05, hs.max_strain)?;
+        }
         let defaults = &self.default_relation;
         for (key, relation) in [
             ("raiders", defaults.raiders),
@@ -464,6 +492,15 @@ mod tests {
             assert!(cfg.validate().is_err(), "{why}");
         };
         rejects(|f| f.faction.push(f.faction[0].clone()), "faction listed twice");
+        rejects(|f| f.harmonic_strain.relief_step = 0.2, "relief that calms a town at once");
+        rejects(|f| f.harmonic_strain.relief_step = -0.01, "relief that makes it worse");
+        rejects(|f| f.harmonic_strain.relief_loads_at_once = 101, "a crowd on its way to one town");
+        rejects(|f| f.harmonic_strain.relief_from = f32::NAN, "no limit for relief");
+        rejects(|f| f.harmonic_strain.rest.mines = 1.1, "mines above the most Strain there is");
+        rejects(|f| f.harmonic_strain.rest.fae = 0.0, "a town calmer than any can be");
+        let mut off = base.clone();
+        off.harmonic_strain.relief_step = 0.0;
+        assert_eq!(off.validate(), Ok(()));
         rejects(|f| drop(f.faction.pop()), "missing faction");
         rejects(|f| faction(f, SolaricHawk).name.clear(), "empty name");
         rejects(|f| faction(f, SolaricHawk).town = Some(" ".into()), "empty town");

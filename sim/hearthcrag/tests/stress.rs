@@ -557,7 +557,7 @@ fn run(seed: u64, ticks: u64, totals: &Totals) {
         );
         let stats = world.stats;
         let w = &world.wreckage;
-        let accounted = blocks(world) + w.blocks.len() as u64 + w.debris_count;
+        let accounted = blocks(world) + w.blocks.len() as u64 + w.debris.len() as u64;
         assert_eq!(accounted, whole, "{at}: blocks went missing");
         if trace {
             let l = world.ledger;
@@ -579,7 +579,7 @@ fn run(seed: u64, ticks: u64, totals: &Totals) {
             }
         }
         // Debris takes its momentum along.
-        if floating && world.wreckage.debris_count == 0 {
+        if floating && world.wreckage.debris.is_empty() {
             let gone = (momentum(world) - pushed).length();
             assert!(gone <= moving * 1e-9, "{at}: {gone:e} of {moving:e}");
         }
