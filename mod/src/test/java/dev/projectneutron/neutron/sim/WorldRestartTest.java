@@ -126,7 +126,7 @@ final class WorldRestartTest {
             save();
             // A crash: nothing more is saved, and the next server finds the state of the last save.
             try (NativeSimBridge next = new NativeSimBridge(4096, 65536)) {
-                next.importWorldSnapshot(NeutronWorldSavedData.read(file("a")));
+                next.importWorldSnapshot(NeutronWorldSavedData.read(file("a")).world());
                 assertEquals(now, next.worldState());
             }
         }
@@ -213,6 +213,9 @@ final class WorldRestartTest {
             Map.entry("never given", data -> data.putLong("last_ship_id", id - 1)),
             Map.entry("list of ship ids", data -> data.putLong("last_ship_id", Long.MAX_VALUE)),
             Map.entry("list of ship ids is", data -> data.putLongArray("ship_ids", new long[] {most, 1})),
+            Map.entry("its world clock is damaged", data -> data.putString("world_clock", "noon")),
+            Map.entry("its world clock stands at -1", data -> data.putLong("world_clock", -1)),
+            Map.entry("world clock stands at 7200000", data -> data.putLong("world_clock", WorldClock.FULL_HOUR)),
             Map.entry("ship id 0", data -> data.putLongArray("ship_ids", new long[] {most, 1, 0})),
             Map.entry("there twice", data -> data.putLongArray("ship_ids", new long[] {most, 1, id, most, 2, id})),
             Map.entry("its ship is there twice", data -> {
@@ -241,6 +244,87 @@ final class WorldRestartTest {
         assertNull(NeutronSimManager.check(file("no such world")));
         assertEquals(id, start("a").shipIds().get(SHIP));
         assertEquals(last, state());
+    }
+
+    /** Somebody plays for this many ticks. */
+    private void play(long from, long ticks, int speedPercent) {
+        for (long tick = from; tick < from + ticks; tick++) {
+            manager.tickWorldClock(speedPercent);
+            assertEquals(NativeSimBridge.STATUS_OK, manager.bridge().stepTick(tick, 0.0f, NativeSimBridge.FLAG_COMMANDS_ONLY).statusCode());
+        }
+    }
+
+    /** The state after this many hours of the world, counted from what the manager runs now. */
+    private NativeSimBridge.WorldState after(int hours, long lastTick) {
+        try (NativeSimBridge other = new NativeSimBridge(4096, 65536)) {
+            other.importWorldSnapshot(manager.bridge().exportWorldSnapshot());
+            for (int hour = 0; hour < hours; hour++) {
+                assertTrue(other.queueStepMacroHours(tag++, 1));
+                other.stepTick(lastTick, 0.0f, NativeSimBridge.FLAG_COMMANDS_ONLY);
+            }
+            other.stepTick(lastTick, 0.0f, NativeSimBridge.FLAG_COMMANDS_ONLY);
+            return other.worldState();
+        }
+    }
+
+    @Test
+    void theWorldMovesOneHourForAnHourPlayedAcrossARestart() throws IOException {
+        start("a");
+        // The ship of a new world is there from the first step on.
+        manager.bridge().stepTick(0, 0.0f, NativeSimBridge.FLAG_COMMANDS_ONLY);
+        long hour = WorldClock.TICKS_PER_HOUR;
+        NativeSimBridge.WorldState still = after(0, hour - 1);
+        NativeSimBridge.WorldState moved = after(1, hour);
+        assertNotEquals(still.hash(), after(1, hour - 1).hash(), "an hour must show");
+        play(1, hour - 1, 100);
+        assertEquals(still, state(), "one tick is missing");
+        saveAndStop();
+
+        start("a");
+        assertEquals(100 * (hour - 1), manager.worldClockProgress());
+        play(hour, 1, 100);
+        assertEquals(moved, state(), "the hour began before the restart");
+        assertEquals(0, manager.worldClockProgress());
+    }
+
+    /** What was played after the last save is gone as a whole: neither the hour nor the way to it is there twice. */
+    @Test
+    void aCrashLetsNoTimeRunTwice() throws IOException {
+        start("a");
+        play(1, WorldClock.TICKS_PER_HOUR - 10, 100);
+        save();
+        NativeSimBridge.WorldState saved = state();
+        NativeSimBridge.WorldState nextHour = after(1, WorldClock.TICKS_PER_HOUR);
+        play(WorldClock.TICKS_PER_HOUR - 9, 20, 100);
+        assertNotEquals(saved.hash(), state().hash());
+        // The server dies here, without a save.
+        manager.close();
+
+        start("a");
+        assertEquals(saved, state());
+        assertEquals(WorldClock.FULL_HOUR - 1000, manager.worldClockProgress());
+        play(WorldClock.TICKS_PER_HOUR - 9, 10, 100);
+        assertEquals(nextHour, state());
+    }
+
+    @Test
+    void aWorldFromBeforeTheClockGoesOn() throws IOException {
+        start("a");
+        fight(manager.bridge(), 1, 40);
+        NativeSimBridge.WorldState last = saveAndStop();
+        Files.write(file("a"), with(Files.readAllBytes(file("a")), data -> data.remove("world_clock")));
+        start("a");
+        assertEquals(last, state());
+        assertEquals(0, manager.worldClockProgress());
+    }
+
+    @Test
+    void anotherWorldHasItsOwnClock() throws IOException {
+        start("a");
+        play(1, 50, 100);
+        saveAndStop();
+        start("b");
+        assertEquals(0, manager.worldClockProgress());
     }
 
     /** Never a new world, and never another one than was saved. */
@@ -329,13 +413,13 @@ final class WorldRestartTest {
     @Test
     void aFileThatCouldNotBeReadAgainIsNotWritten() throws IOException {
         NeutronWorldSavedData data = start("a");
-        data.follow(() -> new byte[NativeSimBridge.MAX_SNAPSHOT_BYTES]);
+        data.follow(() -> new NeutronWorldSavedData.Stored(new byte[NativeSimBridge.MAX_SNAPSHOT_BYTES], 0));
         int most = (NeutronWorldSavedData.MAX_FILE_BYTES - NativeSimBridge.MAX_SNAPSHOT_BYTES - 1024) / 24;
         for (int i = 0; i < most; i++) {
             data.assignShipId(new UUID(1, i));
         }
         save();
-        assertEquals(NativeSimBridge.MAX_SNAPSHOT_BYTES, NeutronWorldSavedData.read(file("a")).length);
+        assertEquals(NativeSimBridge.MAX_SNAPSHOT_BYTES, NeutronWorldSavedData.read(file("a")).world().length);
         byte[] last = Files.readAllBytes(file("a"));
         data.assignShipId(SHIP);
         save();

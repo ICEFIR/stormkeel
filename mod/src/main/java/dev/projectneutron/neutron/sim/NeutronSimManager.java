@@ -1,5 +1,6 @@
 package dev.projectneutron.neutron.sim;
 
+import dev.projectneutron.neutron.NeutronConfig;
 import dev.projectneutron.neutron.NeutronMod;
 import dev.projectneutron.neutron.block.ShieldProjectorBlockEntity;
 import dev.projectneutron.neutron.block.ViscousTurbineBlockEntity;
@@ -73,6 +74,7 @@ public final class NeutronSimManager {
 
     private NativeSimBridge bridge;
     private NeutronWorldSavedData savedData;
+    private final WorldClock worldClock = new WorldClock();
     /** Strictly monotonic 20 Hz server tick counter (never incremented by command batches). */
     private long serverTickCounter = 0L;
     /** Total command/physics step sequence counter for diagnostics. */
@@ -226,7 +228,7 @@ public final class NeutronSimManager {
 
     /** Go on with the stored simulation, or start a new one if there is no file. */
     void load(Path file, Supplier<NativeSimBridge> library) {
-        bridge = open(file, library);
+        bridge = open(file, library, worldClock);
         if (bridge == null) {
             return;
         }
@@ -254,7 +256,7 @@ public final class NeutronSimManager {
         if (Files.notExists(file)) {
             return null;
         }
-        try (NativeSimBridge fine = open(file, NeutronSimManager::newBridge)) {
+        try (NativeSimBridge fine = open(file, NeutronSimManager::newBridge, new WorldClock())) {
             return null;
         } catch (Refused e) {
             return e;
@@ -268,9 +270,10 @@ public final class NeutronSimManager {
     /**
      * The stored simulation, a new one if there is no file, or `null` for a new world without the library. Throws if
      * there is a file that cannot go on, whatever the reason, because the next save would otherwise replace it.
+     * The clock is set to where the stored world stands in its hour.
      */
-    private static @Nullable NativeSimBridge open(Path file, Supplier<NativeSimBridge> library) {
-        byte[] stored;
+    private static @Nullable NativeSimBridge open(Path file, Supplier<NativeSimBridge> library, WorldClock clock) {
+        NeutronWorldSavedData.Stored stored;
         try {
             stored = NeutronWorldSavedData.read(file);
         } catch (IOException | RuntimeException e) {
@@ -288,7 +291,8 @@ public final class NeutronSimManager {
         }
         try {
             if (stored != null) {
-                opened.importWorldSnapshot(stored);
+                opened.importWorldSnapshot(stored.world());
+                clock.set(stored.clock());
             }
             return opened;
         } catch (RuntimeException | LinkageError e) {
@@ -356,7 +360,7 @@ public final class NeutronSimManager {
     void saveWith(NeutronWorldSavedData data) {
         if (bridge != null) {
             savedData = data;
-            data.follow(bridge::exportWorldSnapshot);
+            data.follow(() -> new NeutronWorldSavedData.Stored(bridge.exportWorldSnapshot(), worldClock.progress()));
         }
     }
 
@@ -369,6 +373,11 @@ public final class NeutronSimManager {
         staleSnapshots.clear();
         if (bridge == null) {
             return;
+        }
+
+        // No war begins while everyone is away.
+        if (server.getPlayerCount() > 0 && server.tickRateManager().runsNormally()) {
+            tickWorldClock(NeutronConfig.WORLD_SPEED_PERCENT.get());
         }
 
         if (serverTickCounter % BUBBLE_UPDATE_INTERVAL_TICKS == 0) {
@@ -386,6 +395,18 @@ public final class NeutronSimManager {
         }
 
         stepAndDispatch(server.overworld(), FIXED_TICK_DT, 0);
+    }
+
+    /** One tick with somebody on the server. The next step moves the living world if an hour is full. */
+    void tickWorldClock(int speedPercent) {
+        if (worldClock.tick(speedPercent) && !bridge.queueStepMacroHours(nextTag(), 1)) {
+            NeutronMod.LOGGER.warn("An hour of the living world was lost: too many commands in one tick");
+        }
+    }
+
+    /** How far the living world is into its next hour. */
+    public long worldClockProgress() {
+        return worldClock.progress();
     }
 
     /** A new connection knows nothing. The next tick sends what it needs. */
@@ -696,6 +717,7 @@ public final class NeutronSimManager {
         }
         closeBridge();
         lastSummary = NO_SUMMARY;
+        worldClock.set(0L);
         serverTickCounter = 0L;
         simStepCounter = 0L;
         playerSync.clear();
