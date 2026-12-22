@@ -6,7 +6,7 @@ use glam::{DMat3, DQuat, DVec3};
 
 use crate::contact::Rigid;
 use crate::digest::{Digest, Digested, digested};
-use crate::hull::Hull;
+use crate::hull::{Hull, MAX_LENGTH};
 use crate::mesh::Section;
 use crate::record::Record;
 use crate::world::{FAR, TICK};
@@ -15,6 +15,9 @@ use crate::world::{FAR, TICK};
 const MAX_TURN: f64 = 0.05;
 /// Largest force in newtons, or torque, that counts as a load; anything beyond is a host error.
 const MAX_LOAD: f64 = 1e18;
+
+/// How far the squared length of an attitude may be from one.
+const ROUNDED: f64 = 1e-3;
 
 /// Surroundings shared by every ship.
 #[derive(Clone, Copy, Debug)]
@@ -162,9 +165,6 @@ pub struct Body {
     pub(crate) id: u64,
     /// Parts split off so far, for naming the next one.
     pub(crate) parts: u64,
-    /// Loose blocks are dealt with next tick rather than in turn: the ship is new in the world and may
-    /// have arrived in pieces, or a breakup left more fragments than one tick clears.
-    pub(crate) fresh: bool,
     /// Lost blocks since the world last looked whether enough is left.
     pub(crate) worn: bool,
     /// Fastest any point of the ship may move this tick, m/s.
@@ -178,7 +178,7 @@ pub struct Body {
 }
 
 digested!(Body {
-    hull, loads, motion, com, mass, drag, spin_drag, radius, extent, id, parts, fresh, worn, sound, seen,
+    hull, loads, motion, com, mass, drag, spin_drag, radius, extent, id, parts, worn, sound, seen,
 } skip {
     inertia: "follows from hull",
     inv_inertia: "follows from hull",
@@ -193,6 +193,7 @@ digested!(Body {
 impl Body {
     /// Places a hull so that hull space is turned by `rot` and its host origin sits at `origin`.
     pub fn new(hull: Hull, origin: DVec3, rot: DQuat) -> Self {
+        let rot = unit(rot);
         let mut body = Self {
             hull,
             loads: Vec::new(),
@@ -219,7 +220,6 @@ impl Body {
             lift_arm: DVec3::ZERO,
             id: 0,
             parts: 0,
-            fresh: true,
             worn: false,
             limit: 0.0,
             age: 0,
@@ -232,6 +232,7 @@ impl Body {
 
     /// Re-reads mass and extent from the hull. The caller keeps `pos` on the centre of mass.
     fn refresh(&mut self) {
+        self.hull.tighten();
         let mut props = self.hull.mass.props();
         for load in &self.loads {
             props.add_point(self.host_to_hull(load.at), load.kg);
@@ -287,16 +288,15 @@ impl Body {
     }
 
     /// Sets a load, replacing the one with the same key; 0 kg takes it away. The ship keeps its motion.
-    /// Returns false and changes nothing if the weight is no number from 0 to [`MAX_LOAD_KG`] or the
-    /// point is not in the box around the ship.
+    /// Returns false and changes nothing if the weight is no number from 0 to [`MAX_LOAD_KG`], the cell
+    /// that carries it is not in [`Hull::room`], or it acts further than [`MAX_LENGTH`] from that cell.
+    /// Whatever becomes of the ship, a load that was taken once passes this again.
     pub fn set_load(&mut self, load: Load) -> bool {
-        let p = self.host_to_hull(load.at);
-        let [lo, hi] = self
-            .hull
-            .bounds
-            .map(|b| DVec3::from_array(b.map(f64::from)));
-        let inside = p.cmpge(lo).all() && p.cmple(hi).all();
-        if !(inside && load.kg >= 0.0 && load.kg <= MAX_LOAD_KG) {
+        let far = (load.at - DVec3::from_array(load.on.map(f64::from))).abs();
+        // The point may be anywhere in the cell.
+        let near = far.is_finite() && far.max_element() <= MAX_LENGTH as f64 + 1.0;
+        let carried = self.hull.is_inside(self.hull.to_hull(load.on));
+        if !(near && carried && load.kg >= 0.0 && load.kg <= MAX_LOAD_KG) {
             return false;
         }
         let at = self.loads.partition_point(|l| l.key < load.key);
@@ -312,17 +312,23 @@ impl Body {
 
     /// The ship as the host stores it.
     pub fn record(&self, tick: u64) -> Record {
-        let origin = self.host_to_world(DVec3::ZERO);
         Record {
             id: self.id,
             parts: self.parts,
-            origin,
-            vel: self.velocity_at(origin),
+            room: self.hull.room(),
+            centre: self.centre(),
+            pos: self.motion.pos,
+            vel: self.motion.vel,
             rot: self.motion.rot,
             spin: self.motion.spin,
             fingerprint: self.hull.fingerprint(),
             tick,
         }
+    }
+
+    /// The centre of mass in host coordinates.
+    pub fn centre(&self) -> DVec3 {
+        self.com + DVec3::from_array(self.hull.origin.map(f64::from))
     }
 
     pub fn hull(&self) -> &Hull {
@@ -669,7 +675,7 @@ impl Body {
             .max_element();
         self.is_finite()
             && self.motion.pos.abs().max_element() <= FAR
-            && (self.motion.rot.length_squared() - 1.0).abs() < 1e-3
+            && (self.motion.rot.length_squared() - 1.0).abs() < ROUNDED
             && speeds <= 1e12
     }
 
@@ -678,7 +684,7 @@ impl Body {
         let known = self.seen == (self.motion.pos, self.motion.rot);
         if !known {
             // An attitude from the host may be rounded. Only a unit quaternion is a pure rotation.
-            self.motion.rot = self.motion.rot.normalize();
+            self.motion.rot = unit(self.motion.rot);
         }
         self.seen = (self.motion.pos, self.motion.rot);
         known
@@ -751,6 +757,17 @@ impl Deref for ShipMut<'_> {
 impl DerefMut for ShipMut<'_> {
     fn deref_mut(&mut self) -> &mut Motion {
         &mut self.0.motion
+    }
+}
+
+/// Takes the rounding out of an attitude. One that is as exact as numbers get stays as it is, so that a
+/// stored ship comes back the same; one that is no rotation stays wrong, and is refused.
+pub(crate) fn unit(rot: DQuat) -> DQuat {
+    let off = (rot.length_squared() - 1.0).abs();
+    if off > 1e-14 && off < ROUNDED {
+        rot.normalize()
+    } else {
+        rot
     }
 }
 

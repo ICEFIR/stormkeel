@@ -445,7 +445,7 @@ fn a_stored_ship_comes_back() {
     let record = Record::from_bytes(&stored).unwrap();
     assert_eq!((record.id, record.tick), (77, 5));
     let mut again = World::new(empty_sky(), SPACE, 1);
-    let k = again.insert(record.id, record.restore(hull.clone()).unwrap());
+    let k = again.insert(record.id, record.restore(hull.clone(), &[]).unwrap());
     let k = k.unwrap();
     for _ in 0..100 {
         world.step().unwrap();
@@ -457,9 +457,15 @@ fn a_stored_ship_comes_back() {
     // Other blocks, another version or half a record are noticed.
     let mut other = hull.block_list();
     other[3].material = hearthcrag::scenery::DECK;
-    let other = Hull::build(&other, palette()).unwrap();
-    assert_eq!(record.restore(other.clone()).err(), Some(Stale::Blocks));
-    assert_eq!(record.restore_anyway(other).hull().blocks(), hull.blocks());
+    let other = Hull::build_in(hull.room(), &other, palette()).unwrap();
+    assert_eq!(
+        record.restore(other.clone(), &[]).err(),
+        Some(Stale::Blocks)
+    );
+    assert_eq!(
+        record.restore_anyway(other, &[]).unwrap().hull().blocks(),
+        hull.blocks()
+    );
     let mut newer = stored;
     newer[0] = 9;
     assert_eq!(Record::from_bytes(&newer), Err(Stale::Version(9)));
@@ -472,8 +478,9 @@ fn a_stored_ship_comes_back() {
         key: palette().key,
     };
     heavy.kg[PLATE as usize] *= 3;
-    let heavy = Hull::build(&hull.block_list(), std::sync::Arc::new(heavy)).unwrap();
-    assert!(record.restore(heavy).is_ok());
+    let heavy = std::sync::Arc::new(heavy);
+    let heavy = Hull::build_in(hull.room(), &hull.block_list(), heavy).unwrap();
+    assert!(record.restore(heavy, &[]).is_ok());
 }
 
 /// A parked ship keeps still and safe, keeps its id, and goes on as it was.
@@ -570,33 +577,23 @@ fn unbreakable_ground_holds() {
     assert!(dug.is_empty() && lost > 0, "{} {lost}", dug.len());
 }
 
-/// A group that has spent its budget slows its fast ships, passes their momentum on, and leaves the slow
-/// ones alone. Without the ceiling this tick takes 256 steps.
+/// A ship that skims over a pile of slabs costs the group many short steps. It keeps its speed all the
+/// same, and the pile is not searched again in each of them.
 #[test]
-fn a_group_that_costs_too_much_is_slowed() {
+fn many_steps_do_not_cost_many_searches() {
     let mut world = World::new(empty_sky(), SPACE, 1);
     for i in 0..4 {
         let at = DVec3::Y * (10.0 * i as f64);
         let slab = ship([120, 10, 100], at, DVec3::Z * 0.5);
         world.insert(1 + i, slab).unwrap();
     }
-    // Skims over the pile without touching it.
     let fast = ship([10; 3], DVec3::new(-20.0, 42.0, 0.0), DVec3::X * 950.0);
     let fast = world.insert(9, fast).unwrap();
-    let (before, _, energy) = totals(&world);
     world.step().unwrap();
     let stats = world.stats;
-    assert_eq!(stats.calmed, 1);
-    let one_step = 48_000 * 4 * 2;
-    assert!(stats.work < 100_000 + 17 * one_step, "{stats:?}");
-    assert!(stats.substeps <= 40, "{stats:?}");
-    let (after, _, left) = totals(&world);
-    assert!((after - before).length() < before.length() * 1e-9);
-    assert!(((left + world.ledger.limited + world.ledger.heat) / energy - 1.0).abs() < 1e-9);
-    let slowed = world.get(fast).unwrap().vel.length();
-    assert!(slowed < 70.0, "{slowed}");
+    assert!(stats.work < 300_000, "{stats:?}");
+    assert_eq!(world.get(fast).unwrap().vel, DVec3::X * 950.0);
     for (_, b) in world.bodies().take(4) {
-        let change = b.vel - DVec3::Z * 0.5;
-        assert!(change.length() < 5.0, "{}", b.vel);
+        assert!((b.vel - DVec3::Z * 0.5).length() < 1e-3, "{}", b.vel);
     }
 }

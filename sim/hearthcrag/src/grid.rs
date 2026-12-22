@@ -294,8 +294,7 @@ impl BitGrid {
 pub struct Shape {
     pub solid: BitGrid,
     pub surface: BitGrid,
-    /// At least every cell within one step of a solid one. Breaking blocks leaves extra cells marked,
-    /// which costs a little time and never an answer.
+    /// Every cell within one step of a solid one.
     pub near: BitGrid,
     /// `near` in cells of four blocks, for discarding whole groups of blocks at once.
     pub coarse: BitGrid,
@@ -391,6 +390,24 @@ impl Shape {
         for n in face_neighbours(c) {
             if self.solid.get(n) {
                 change += self.set_surface(n, true);
+            }
+        }
+        let mut emptied = false;
+        for i in 0..27 {
+            let n = [c[0] + i % 3 - 1, c[1] + i / 3 % 3 - 1, c[2] + i / 9 - 1];
+            if self.solid.around(n) == 0 {
+                self.near.set(n, false);
+                emptied = true;
+            }
+        }
+        if emptied {
+            let (lo, hi) = (c.map(|v| (v - 1) / 4), c.map(|v| (v + 1) / 4));
+            for i in 0..8 {
+                let at = [0, 1, 2].map(|a| if i >> a & 1 == 0 { lo[a] } else { hi[a] });
+                let from = at.map(|v| v * 4);
+                if !self.near.any_in(from, from.map(|v| v + 3)) {
+                    self.coarse.set(at, false);
+                }
             }
         }
         change

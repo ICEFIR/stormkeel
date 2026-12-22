@@ -8,9 +8,15 @@
 //! ships at [`MAX_SPEED`] to close in on each other within the contact look-ahead. If an impact would
 //! throw a ship faster, the impact is made weaker, so that no momentum is lost.
 //!
-//! The work of a tick is counted, and there is a [`BUDGET`]. A group that has spent it slows down: all
-//! motion within it is cut to [`CALM`], which the rest of the tick needs few substeps for. Counting
-//! instead of timing makes every machine decide alike.
+//! Fast ships need short steps, slow ones do not. So within a quarter tick, ships that nothing fast touches
+//! have their contacts solved once, for the whole of it, and then coast while the others take short steps.
+//! Whoever is touched by something fast meanwhile joins it.
+//!
+//! The work of a tick is counted, and there is a [`BUDGET`]. Once it is spent, results get coarser, never
+//! kinder: nobody is slowed, and blocks still break. A search looks at some of the surface only, each
+//! block standing for its neighbours, and contacts that no exact solution can be paid for are estimated,
+//! those at rest first. A pair that breaks more blocks than one tick can handle holds still for the rest
+//! of it and gets its motion back at the end. Counting instead of timing makes every machine decide alike.
 //!
 //! Terrain is dug in a private overlay until the tick ends. If anything goes wrong in here, nothing of
 //! the tick counts, see [`crate::world::Fault`].
@@ -22,8 +28,8 @@ use rayon::prelude::*;
 
 use crate::body::{Body, Env};
 use crate::contact::{
-    DIRECTIONS, Dug, LOOKAHEAD, Reducer, Rigid, Target, Touch, any_near, cell_at, direction,
-    near_bricks, touches,
+    DIRECTIONS, Dug, LOOKAHEAD, Reducer, Rigid, Sample, Target, Touch, any_near, cell_at,
+    direction, near_bricks, touches,
 };
 use crate::digest::digested;
 use crate::grid::{BRICK, Shape};
@@ -49,7 +55,7 @@ const DEEP: f64 = 0.05;
 /// Touches up to this gap bear load and may break once enough work was done on them.
 const BEARING: f64 = 0.02;
 /// Most blocks one pair may crush per tick.
-pub const MAX_CRUSH: usize = 2000;
+pub const MAX_CRUSH: usize = 4000;
 /// Overlap left alone, in blocks, so that resting contacts stay in contact.
 const SLOP: f64 = 0.005;
 /// Share of the overlap pushed out per substep, and the fastest push, m/s.
@@ -62,18 +68,19 @@ const MAX_INTRUSION: f64 = 0.002;
 const MAX_RETRIES: u32 = 4;
 /// Steps a group may redo in one tick. After that it takes only steps that need no second try.
 const MAX_REDONE: u32 = 24;
-/// Work a group may do in one tick before it has to slow down. A unit took 0.07 to 0.1 microseconds
-/// where this was measured, so the budget is about 8 ms. A strike at 600 m/s on a ship of 230,000 blocks
-/// takes 83,000.
+/// Work a group may do in one tick before it makes do with less, once for searches and once for solving,
+/// unless the host sets another [`crate::world::World::budget`].
+/// A unit took 0.07 to 0.1 microseconds where this was measured, so each is about 8 ms. A strike at 600
+/// m/s on a ship of 230,000 blocks takes 83,000 in all.
 pub const BUDGET: u64 = 100_000;
-/// Work after which contacts are no longer solved: ships that touch move on as one piece for the rest
-/// of the tick, unless the last known impulses still hold. That takes next to no work.
-const SOLVE_BUDGET: u64 = 2 * BUDGET;
 /// Units of work per touch found and per brick searched. A contact in a Newton step counts one.
 const PER_TOUCH: u64 = 2;
-/// Fastest any block may move as seen from its group once the budget is spent, m/s. Any two then close
-/// in by at most [`MAX_TRAVEL`] in a sixteenth of a tick.
-pub const CALM: f64 = 64.0;
+/// What every search may do even so: touches to find, and bricks to look at.
+const LEAST_TOUCHES: u64 = 512;
+const LEAST_BRICKS: usize = 512;
+/// Rounds of an estimate in a substep of [`MAX_STEP`]. Shorter ones take fewer, but at least two: what is
+/// left to do carries over.
+const ROUNDS: u32 = 12;
 /// Blocks that surfaces may slide on without bearing before the contact counts as over. A broken block
 /// leaves a gap of one until the next bears.
 const GRACE: f64 = 1.5;
@@ -131,6 +138,8 @@ pub(crate) struct PairState {
     pub meets: bool,
     /// The bricks among them that matter for the next `margin` blocks of travel.
     active: Vec<u32>,
+    /// The box around them in the hull space of `a`.
+    around: [DVec3; 2],
     margin: f64,
     /// Sorted by touch key.
     pub held: Vec<Held>,
@@ -141,11 +150,17 @@ pub(crate) struct PairState {
     /// Bearing touches from the last search as (gap, ball cell, target cell, direction), deepest first.
     bearing: Vec<(f64, u32, u32, u8)>,
     accounts: [Account; DIRECTIONS],
+    /// Searches that looked at some of the surface only, so that each looks at another part.
+    turn: u32,
+    /// What the pair owes itself for holding still, see [`Owed`].
+    owed: Owed,
     /// Work left on accounts that were closed since the ledger last looked: unused and unpaid.
     closed: (f64, f64),
 }
 
-digested!(PairState { bricks, slack, active, margin, held, travel, bearing, accounts } skip {
+digested!(PairState { bricks, slack, active, margin, held, travel, bearing, accounts, turn } skip {
+    around: "follows from active",
+    owed: "paid back before the tick ends",
     meets: "decided again before use",
     old: "kept for its memory",
     closed: "on its way to the ledger",
@@ -158,15 +173,30 @@ impl Default for PairState {
             slack: f64::NEG_INFINITY,
             meets: false,
             active: Vec::new(),
+            around: [DVec3::ZERO; 2],
             margin: f64::NEG_INFINITY,
             held: Vec::new(),
             old: Vec::new(),
             travel: f64::INFINITY,
             bearing: Vec::new(),
             accounts: Default::default(),
+            turn: 0,
+            owed: Owed::default(),
             closed: (0.0, 0.0),
         }
     }
+}
+
+/// What a pair took from the motion of its ships because it had broken [`MAX_CRUSH`] blocks already and had
+/// to hold still. All of it goes back before the tick ends, so the blow goes on in the next.
+#[derive(Clone, Copy, Default)]
+struct Owed {
+    /// Impulse on `a`, and what it did to the angular momentum of `a` and of `b` about their centres. On
+    /// the hull axes of `a`, because the two turn as one while they hold still.
+    impulse: DVec3,
+    turns: [DVec3; 2],
+    /// The energy it took.
+    energy: f64,
 }
 
 pub(crate) struct Pair {
@@ -209,6 +239,27 @@ impl std::ops::AddAssign for Ledger {
     }
 }
 
+/// What a body does in the substep at hand.
+#[derive(Clone, Copy, PartialEq)]
+enum Role {
+    /// Takes short steps, because something near it is fast.
+    Fast,
+    /// Has its contacts solved for the rest of the quarter tick.
+    Calm,
+    /// Had that done, and moves on as it does.
+    Coasts,
+}
+
+type Speeds = (DVec3, f64, f64);
+
+/// How a body moves until its contacts are solved again.
+#[derive(Clone, Copy, Default)]
+struct Glide {
+    linear: DVec3,
+    /// Spin that pushes overlap apart. Like the push in `linear` it moves the body and is no speed of it.
+    turn: DVec3,
+}
+
 #[derive(Default)]
 pub(crate) struct Group {
     /// Bodies by slot, in order of their ids.
@@ -226,9 +277,17 @@ pub(crate) struct Group {
     pub crushed: Vec<(usize, Block)>,
     /// Something went wrong, and the group is not to be used.
     pub failed: bool,
-    /// Velocity that motion within the group is seen from, and how fast that motion may be.
-    frame: DVec3,
-    calm: f64,
+    /// Velocity and rim speed of each body, and how much faster it moves while it is pushed apart from
+    /// others, for quick bounds.
+    speeds: Vec<Speeds>,
+    roles: Vec<Role>,
+    /// The slice up to which each body has had its forces and contacts.
+    until: Vec<u32>,
+    glides: Vec<Glide>,
+    /// Work it may do, and work spent on searches and on solving.
+    pub budget: u64,
+    searched: u64,
+    solved: u64,
     work: Buffers,
 }
 
@@ -253,9 +312,17 @@ struct Buffers {
     solved: Vec<Mover>,
     /// Velocities to go on with once overlap is pushed apart.
     kept: Vec<(DVec3, DVec3)>,
+    /// Their energy at those.
+    energy: f64,
     /// Attitudes before the substep.
     turned: Vec<DQuat>,
     crushed: Vec<usize>,
+    /// Longest step for each pair, sets of bodies in contact, their number of contacts, and whether they
+    /// take short steps.
+    fits: Vec<u32>,
+    root: Vec<usize>,
+    weight: Vec<usize>,
+    fast: Vec<bool>,
     /// Which bodies lost blocks in this substep, and which show a brick for the first time.
     hit: Vec<bool>,
     new_brick: Vec<bool>,
@@ -267,6 +334,8 @@ struct Scratch {
     found: Vec<Touch>,
     parts: Vec<Vec<Touch>>,
     reducer: Reducer,
+    /// All touches of the bricks in which blocks are about to break.
+    deep: Vec<Touch>,
 }
 
 /// Speed that gravity may add within a tick.
@@ -295,7 +364,7 @@ impl Group {
         self.dug.clear();
         self.crushed.clear();
         self.failed = false;
-        (self.frame, self.calm) = (DVec3::ZERO, f64::INFINITY);
+        (self.searched, self.solved) = (0, 0);
     }
 
     /// Advances one tick, or fails as a whole.
@@ -324,17 +393,25 @@ impl Group {
         self.moved.resize(n, (DVec3::ZERO, 0.0));
         self.work.crushed.clear();
         self.work.crushed.resize(self.pairs.len(), 0);
-        let mut left = SLICES;
+        self.roles.clear();
+        self.roles.resize(n, Role::Fast);
+        self.until.clear();
+        self.until.resize(n, 0);
+        self.glides.clear();
+        self.glides.resize(n, Glide::default());
+        let mut now = 0;
         let (mut retries, mut redone) = (0, 0);
-        while left > 0 {
-            self.search(env, terrain, parallel);
-            if self.stats.work > BUDGET && self.calm == f64::INFINITY {
-                self.calm_down();
-            }
-            let slices = self.next_step(env).min(left);
+        while now < SLICES {
+            let rest = MAX_STEP - now % MAX_STEP;
+            Self::note_speeds(&mut self.speeds, &self.bodies, &self.glides, &self.roles);
+            self.search(env, terrain, now, parallel);
+            let slices = self.choose(env, now, rest);
+            let anyway = retries > MAX_RETRIES;
             // An impact may throw a body further than was searched for. Then the step is not taken; the
             // speeds it would have led to are known now, so search wider and step shorter.
-            if !self.substep(env, terrain, slices, retries > MAX_RETRIES) {
+            let taken = self.press(env, terrain, now, rest, Role::Calm, anyway)
+                && self.press(env, terrain, now, slices, Role::Fast, anyway);
+            if !taken {
                 (retries, redone) = (retries + 1, redone + 1);
                 if retries == MAX_RETRIES || redone == MAX_REDONE {
                     retries = MAX_RETRIES;
@@ -350,7 +427,8 @@ impl Group {
                 }
                 retries = 0;
             }
-            left -= slices;
+            self.travel(slices);
+            now += slices;
             self.stats.substeps += 1;
             if env.crushing {
                 self.crush(terrain);
@@ -360,65 +438,101 @@ impl Group {
         }
         let full = |&&n: &&usize| n >= MAX_CRUSH;
         self.stats.capped = self.work.crushed.iter().filter(full).count() as u32;
+        self.stats.work = self.searched + self.solved;
+        self.pay_back();
     }
 
-    /// Cuts all motion within the group to [`CALM`]. Fast ships lose spin first, then speed, and the
-    /// momentum they lose goes to the whole group; near the ground it goes into the ground.
-    fn calm_down(&mut self) {
-        let grounded = |p: &Pair| p.b == FIXED && !p.state.bricks.is_empty();
-        let grounded = self.pairs.iter().any(grounded);
-        let mass: f64 = self.bodies.iter().map(|b| b.mass()).sum();
-        if !grounded {
-            let momentum: DVec3 = self.bodies.iter().map(|b| b.momentum()).sum();
-            self.frame = momentum / mass;
-        }
-        self.calm = CALM;
-        self.stats.calmed = 1;
-        let frame = self.frame;
-        let total = |bodies: &[Box<Body>]| bodies.iter().map(|b| b.kinetic_energy()).sum::<f64>();
-        let before = total(&self.bodies);
-        // Passing momentum on can push another ship over the line, by less each time.
-        for _ in 0..8 {
-            let mut lost = DVec3::ZERO;
-            let mut any = false;
-            for b in &mut self.bodies {
-                if b.speed_against(b.vel - frame, b.spin, CALM) > CALM {
-                    let old = b.momentum();
-                    b.limit_speed(frame, CALM * 0.9);
-                    lost += old - b.momentum();
-                    any = true;
+    /// Gives pairs that held still the motion back that this took from them.
+    fn pay_back(&mut self) {
+        for p in &mut self.pairs {
+            let owed = std::mem::take(&mut p.state.owed);
+            if owed.impulse == DVec3::ZERO {
+                continue;
+            }
+            let rot = self.bodies[p.a].rot;
+            let impulse = rot * owed.impulse;
+            let sides = [
+                (p.a, -impulse, rot * -owed.turns[0]),
+                (p.b, impulse, rot * -owed.turns[1]),
+            ];
+            // Energy that a share `s` of it brings: `linear * s + square * s * s`.
+            let (mut linear, mut square) = (0.0, 0.0);
+            for (i, push, turn) in sides {
+                if let Some(b) = self.bodies.get(i) {
+                    linear += push.dot(b.vel) + turn.dot(b.spin);
+                    square += push.length_squared() / b.mass();
+                    square += turn.dot(b.inv_world_inertia() * turn);
                 }
             }
-            if !any {
-                break;
+            square *= 0.5;
+            // Others may have pushed since. It brings no more energy than it took.
+            let energy = owed.energy.max(0.0);
+            let mut share = if linear + square > energy {
+                let root = (linear * linear + 4.0 * square * energy).sqrt();
+                ((root - linear) / (2.0 * square)).clamp(0.0, 1.0)
+            } else {
+                1.0
+            };
+            // Nor does it make anyone too fast. Speeds are convex in the share.
+            for (i, push, turn) in sides {
+                if let Some(b) = self.bodies.get(i) {
+                    let vel = b.vel + push / b.mass() * share;
+                    let turn = b.inv_world_inertia() * turn;
+                    let pace = |vel, spin| b.speed_against(vel, spin, b.limit) / b.limit;
+                    let (now, then) = (pace(b.vel, b.spin), pace(vel, b.spin + turn * share));
+                    if then > 1.0 {
+                        share *= ((1.0 - now) / (then - now) * (1.0 - 1e-12)).clamp(0.0, 1.0);
+                    }
+                }
             }
-            if !grounded {
-                self.bodies.iter_mut().for_each(|b| b.vel += lost / mass);
+            for (i, push, turn) in sides {
+                if let Some(b) = self.bodies.get_mut(i) {
+                    let turn = b.inv_world_inertia() * turn;
+                    let mass = b.mass();
+                    b.vel += push / mass * share;
+                    b.spin += turn * share;
+                }
             }
+            self.ledger.heat -= linear * share + square * share * share;
         }
-        // Slowing all alike keeps momentum too, and settles whatever is left.
-        let pace = |b: &Body| b.speed_against(b.vel - frame, b.spin, CALM) / CALM;
-        let top = self.bodies.iter().map(|b| pace(b)).fold(1.0, f64::max);
-        if top > 1.0 {
-            for b in &mut self.bodies {
-                b.vel = frame + (b.vel - frame) / top;
-                b.spin /= top;
-            }
-        }
-        self.ledger.limited += before - total(&self.bodies);
     }
 
     /// Brings brick lists and contacts up to date.
-    fn search(&mut self, env: &Env, terrain: &Terrain, parallel: bool) {
-        let (bodies, dug) = (&self.bodies, &self.dug);
-        let calm = (self.calm, self.frame);
+    fn search(&mut self, env: &Env, terrain: &Terrain, now: u32, parallel: bool) {
+        let (bodies, dug, speeds) = (&self.bodies, &self.dug, &self.speeds);
+        let (roles, until) = (&self.roles, &self.until);
+        // Contacts of ships that coast are good until these are solved again.
+        let looks = |i: usize| {
+            until
+                .get(i)
+                .is_some_and(|&u| u <= now || roles[i] == Role::Fast)
+        };
         let searches = &mut self.work.searches;
         if searches.len() < self.pairs.len() {
             searches.resize_with(self.pairs.len(), Scratch::default);
         }
+        let expect =
+            |p: &Pair| (p.speed_bound(speeds).max(p.braced.0) + spare(env)).min(p.limit(bodies));
+        // What is left is shared by those that have to look, and everyone may do a little.
+        let due = |p: &&Pair| {
+            if !looks(p.a) && !looks(p.b) {
+                return false;
+            }
+            let step = expect(p) * step_time(MAX_STEP);
+            let stale = p.state.travel > REUSE || p.state.margin < step;
+            p.state.slack < step || stale && !p.state.bricks.is_empty()
+        };
+        let due = self.pairs.iter().filter(due).count().max(1) as u64;
+        let share = self.budget.saturating_sub(self.searched) / due;
+        let allowed = (
+            (share / PER_TOUCH).max(LEAST_TOUCHES),
+            (share as usize).max(LEAST_BRICKS),
+        );
         let work = |(p, scratch): (&mut Pair, &mut Scratch)| {
-            let bound =
-                (p.speed_bound(bodies).max(p.braced.0) + spare(env)).min(p.limit(bodies, calm));
+            if !looks(p.a) && !looks(p.b) {
+                return [0; 3];
+            }
+            let bound = expect(p);
             let step = bound * step_time(MAX_STEP);
             if p.state.slack < step {
                 p.find_bricks(bodies, terrain, bound * TICK * 1.25);
@@ -429,53 +543,160 @@ impl Group {
                 p.state.active.clear();
                 p.state.close_accounts(0.0);
                 (p.state.travel, p.state.margin) = (f64::INFINITY, f64::NEG_INFINITY);
-                0
+                [0; 3]
             } else if p.state.travel > REUSE || p.state.margin < step {
-                p.search(bodies, terrain, dug, REUSE + 3.0 * step, parallel, scratch)
+                let margin = REUSE + 3.0 * step;
+                p.search(bodies, terrain, dug, (margin, allowed), parallel, scratch)
             } else {
-                0
+                [0; 3]
             }
         };
-        let found = if parallel && self.pairs.len() > 1 {
+        let add = |x: [u64; 3], y: [u64; 3]| [0, 1, 2].map(|i| x[i] + y[i]);
+        let [looked, touches, coarse] = if parallel && self.pairs.len() > 1 {
             let pairs = self.pairs.par_iter_mut().zip(searches);
-            pairs.map(work).sum::<u64>()
+            pairs.map(work).reduce(<_>::default, add)
         } else {
-            self.pairs.iter_mut().zip(searches).map(work).sum::<u64>()
+            let pairs = self.pairs.iter_mut().zip(searches);
+            pairs.map(work).fold(<_>::default(), add)
         };
-        self.stats.touches += found;
-        let bricks: usize = self.pairs.iter().map(|p| p.state.active.len()).sum();
-        self.stats.work += found * PER_TOUCH + bricks as u64;
+        self.stats.touches += touches;
+        self.stats.coarse += coarse as u32;
+        self.searched += looked;
     }
 
-    /// The longest step in which nothing near moves past the look-ahead.
-    fn next_step(&self, env: &Env) -> u32 {
+    fn note_speeds(out: &mut Vec<Speeds>, bodies: &[Box<Body>], glides: &[Glide], roles: &[Role]) {
+        let speeds = bodies
+            .iter()
+            .zip(glides)
+            .zip(roles)
+            .map(|((b, glide), role)| {
+                let push = if *role == Role::Fast {
+                    0.0
+                } else {
+                    (glide.linear - b.vel).length() + glide.turn.length() * b.radius()
+                };
+                (b.vel, b.rim_speed(), push)
+            });
+        out.clear();
+        out.extend(speeds);
+    }
+
+    /// Decides who takes short steps and who coasts, and returns the longest step in which nothing near a
+    /// fast body moves past the look-ahead. `rest` is what is left of the quarter tick.
+    fn choose(&mut self, env: &Env, now: u32, rest: u32) -> u32 {
+        let n = self.bodies.len();
+        let work = &mut self.work;
+        let (bodies, speeds) = (&self.bodies, &self.speeds);
         let fits = |p: &Pair| {
             let mut slices = MAX_STEP;
             if !p.state.active.is_empty() {
-                let speed = p.near_speed(&self.bodies).max(p.braced.1) + spare(env);
-                let speed = speed.min(p.limit(&self.bodies, (self.calm, self.frame)));
+                let speed = p.near_speed(bodies, speeds).max(p.braced.1) + spare(env);
+                let speed = speed.min(p.limit(bodies));
                 while slices > 1 && speed * step_time(slices) > MAX_TRAVEL {
                     slices /= 2;
                 }
             }
-            slices
+            slices.min(rest)
         };
-        self.pairs.iter().map(fits).min().unwrap_or(MAX_STEP)
+        work.fits.clear();
+        work.fits.extend(self.pairs.iter().map(fits));
+        // Ships in contact do the same.
+        work.root.clear();
+        work.root.extend(0..n);
+        fn root(tree: &mut [usize], mut i: usize) -> usize {
+            while tree[i] != i {
+                tree[i] = tree[tree[i]];
+                i = tree[i];
+            }
+            i
+        }
+        for p in self
+            .pairs
+            .iter()
+            .filter(|p| p.b != FIXED && !p.state.held.is_empty())
+        {
+            let (a, b) = (root(&mut work.root, p.a), root(&mut work.root, p.b));
+            work.root[a.max(b)] = a.min(b);
+        }
+        (0..n).for_each(|i| work.root[i] = root(&mut work.root, i));
+        let root = &work.root;
+        work.weight.clear();
+        work.weight.resize(n, 0);
+        for p in &self.pairs {
+            work.weight[root[p.a]] += p.state.held.len();
+        }
+        work.fast.clear();
+        work.fast.resize(n, false);
+        let tight = || {
+            self.pairs
+                .iter()
+                .zip(&work.fits)
+                .filter(|(_, f)| **f < rest)
+        };
+        for (p, _) in tight() {
+            if p.b == FIXED || root[p.a] == root[p.b] {
+                work.fast[root[p.a]] = true;
+            }
+        }
+        // Of two that only pass each other, one watching out is enough: the one with less to carry along.
+        for (p, _) in tight().filter(|(p, _)| p.b != FIXED) {
+            let (a, b) = (root[p.a], root[p.b]);
+            if !work.fast[a] && !work.fast[b] {
+                let lighter = (work.weight[a], a) < (work.weight[b], b);
+                work.fast[if lighter { a } else { b }] = true;
+            }
+        }
+        let any = work.fast.contains(&true);
+        // Contacts have to be solved for the whole set if they have to be for one.
+        let due = &mut work.weight;
+        due.fill(0);
+        for (i, &u) in self.until.iter().enumerate() {
+            due[root[i]] += (u <= now) as usize;
+        }
+        for i in 0..n {
+            let r = root[i];
+            self.roles[i] = match (work.fast[r], due[r] > 0) {
+                (true, _) => Role::Fast,
+                (false, true) if any => Role::Calm,
+                (false, true) => Role::Fast,
+                (false, false) => Role::Coasts,
+            };
+        }
+        let fast = |i: usize| self.roles.get(i) == Some(&Role::Fast);
+        let mine = |(p, f): (&Pair, &u32)| if fast(p.a) || fast(p.b) { *f } else { rest };
+        let slices = self.pairs.iter().zip(&work.fits).map(mine).min();
+        slices.unwrap_or(rest)
     }
 
-    /// Takes one substep, or returns false and changes nothing but the expected speeds. With `anyway` it
-    /// takes the step whatever the speeds.
-    fn substep(&mut self, env: &Env, terrain: &Terrain, slices: u32, anyway: bool) -> bool {
+    /// Applies forces and contacts for a step to all bodies of a role, or returns false and changes nothing
+    /// but the expected speeds. With `anyway` it goes on whatever the speeds.
+    fn press(
+        &mut self,
+        env: &Env,
+        terrain: &Terrain,
+        now: u32,
+        slices: u32,
+        role: Role,
+        anyway: bool,
+    ) -> bool {
+        if !self.roles.contains(&role) {
+            self.work.contacts.clear();
+            self.work.pushes.clear();
+            return true;
+        }
         let h = step_time(slices);
+        let (roles, until) = (&self.roles, &self.until);
         let work = &mut self.work;
         let mut shed = 0.0;
         work.before.clear();
         work.before
             .extend(self.bodies.iter().map(|b| (b.vel, b.spin)));
-        for b in &mut self.bodies {
-            b.push_velocity(env, h);
-            shed += b.limit_speed(DVec3::ZERO, b.limit);
-            shed += b.limit_speed(self.frame, self.calm);
+        for (i, b) in self.bodies.iter_mut().enumerate() {
+            // Forces may have been applied ahead, before it was touched.
+            if roles[i] == role && until[i] <= now {
+                b.push_velocity(env, h);
+                shed += b.limit_speed(DVec3::ZERO, b.limit);
+            }
         }
         work.movers.clear();
         work.movers.extend(self.bodies.iter().map(|b| Mover {
@@ -492,7 +713,7 @@ impl Group {
         work.pushes.clear();
         work.pushed.clear();
         for (at, p) in self.pairs.iter_mut().enumerate() {
-            if p.state.held.is_empty() {
+            if p.state.held.is_empty() || roles[p.a] != role {
                 continue;
             }
             let (a, b) = (&*self.bodies[p.a], self.bodies.get(p.b).map(|b| &**b));
@@ -505,8 +726,7 @@ impl Group {
                 let (on_a, on_b) = (own.apply(held.anchor), frame.apply(held.touch.point));
                 let normal = frame.rot * held.touch.normal;
                 let gap = held.touch.gap + (on_a - on_b).dot(normal);
-                // Beyond the most a tick may crush, blocks hold until the next one.
-                let strength = if env.crushing && work.crushed[at] < MAX_CRUSH {
+                let strength = if env.crushing {
                     let hull = &a.hull;
                     let own = hull.strength(cell_at(&hull.shape, held.touch.ball()));
                     let target = b.map_or(&terrain.shape, |b| &b.hull.shape);
@@ -517,16 +737,21 @@ impl Group {
                 } else {
                     f64::INFINITY
                 };
+                // A pair that broke all it may holds still, see [`Owed`].
+                let full = work.crushed[at] >= MAX_CRUSH;
+                let limit = if full { f64::INFINITY } else { strength * h };
                 let point = (on_a + on_b) * 0.5;
-                work.contacts.push(Contact::new(
+                let mut contact = Contact::new(
                     &work.movers,
                     (p.a, p.b),
                     (point - a.pos, point - centre),
                     normal,
                     -gap.max(0.0) / h,
-                    strength * h,
+                    limit,
                     held.force.map(|f| f * h),
-                ));
+                );
+                contact.soft = strength.is_finite();
+                work.contacts.push(contact);
                 work.owners.push((at, i));
                 // Overlap is pushed apart in a separate pass that leaves no speed behind, but for dents.
                 // Edges turn from one direction to another while they crush, so all of them count.
@@ -548,15 +773,15 @@ impl Group {
         work.centres.extend(self.bodies.iter().map(|b| b.pos));
         let tolerance = MAX_INTRUSION / h;
         let free = energy(&work.movers);
-        let (bodies, frame, calm) = (&self.bodies, self.frame, self.calm);
+        let bodies = &self.bodies;
         let pace = |i: usize, vel: DVec3, spin: DVec3| {
             let b = &bodies[i];
-            let mut share = b.speed_against(vel, spin, b.limit) / b.limit;
-            if calm.is_finite() {
-                share = share.max(b.speed_against(vel - frame, spin, calm) / calm);
-            }
-            share
+            b.speed_against(vel, spin, b.limit) / b.limit
         };
+        // No single step may take all that is left.
+        let budget = self.budget;
+        let allowance = |solved: u64| budget.saturating_sub(solved) / 4;
+        let rounds = (ROUNDS * slices / MAX_STEP).max(2);
         let outcome = work.solver.solve(
             &mut work.contacts,
             &mut work.movers,
@@ -565,10 +790,13 @@ impl Group {
                 friction: env.friction,
                 closed: EXACT,
                 tolerance,
-                allowance: SOLVE_BUDGET.saturating_sub(self.stats.work),
+                allowance: allowance(self.solved),
+                rounds,
+                strict: true,
                 pace: Some(&pace),
             },
         );
+        self.solved += outcome.work;
         work.solved.clone_from(&work.movers);
         // Where ships had to stick together, impulses do not tell the whole loss.
         let mut stuck_heat = 0.0;
@@ -585,12 +813,12 @@ impl Group {
 
         let pairs = &self.pairs;
         let push = |&(at, i): &(usize, usize)| pairs[at].state.held[i].push;
-        let sunk = |(c, owner)| push(owner) > 0.0 && !Contact::gave_way(c);
+        let sunk = |(c, owner): (&Contact, _)| push(owner) > 0.0 && !c.gave;
         let mut pushable = true;
         if work.contacts.iter().zip(&work.owners).any(sunk) {
             for (c, owner) in work.contacts.iter().zip(&work.owners) {
                 let (at, i) = *owner;
-                let floor = if c.gave_way() {
+                let floor = if c.gave {
                     f64::NEG_INFINITY
                 } else {
                     push(owner)
@@ -617,22 +845,25 @@ impl Group {
                     friction: 0.0,
                     closed: ROUGH,
                     tolerance,
-                    allowance: SOLVE_BUDGET.saturating_sub(self.stats.work + outcome.work),
+                    allowance: allowance(self.solved),
+                    rounds,
+                    strict: false,
                     pace: None,
                 },
             );
             self.stats.newton_steps += pushed.newton_steps;
-            self.stats.work += pushed.work;
+            self.solved += pushed.work;
             pushable = pushed.stuck == 0;
         }
 
         // Contact is settled; what pushing does to speeds is taken back below.
-        let mut kept = 0.0;
+        work.energy = 0.0;
         work.turned.clear();
         work.turned.extend(self.bodies.iter().map(|b| b.rot));
-        for (b, m) in self.bodies.iter_mut().zip(&work.movers) {
+        let bodies = self.bodies.iter_mut().zip(&work.movers).zip(roles);
+        for ((b, m), _) in bodies.filter(|(_, r)| **r == role) {
             if !work.pushes.is_empty() {
-                kept += b.kinetic_energy();
+                work.energy += b.kinetic_energy();
             }
             (b.vel, b.spin) = (m.vel, m.spin);
         }
@@ -647,8 +878,22 @@ impl Group {
                 (b.vel, b.spin, m.vel, m.spin) = (vel, spin, vel, spin);
             }
         }
-        self.stats.work += outcome.work;
-        if !Self::is_covered(&self.bodies, &mut self.pairs, h) && !anyway {
+        for (i, b) in self
+            .bodies
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| roles[*i] == role)
+        {
+            self.speeds[i] = (b.vel, b.rim_speed(), 0.0);
+        }
+        let fast = |i: usize| roles.get(i) == Some(&Role::Fast);
+        let calm = |i: usize| roles.get(i) == Some(&Role::Calm);
+        let concerned = |p: &Pair| match role {
+            Role::Fast => fast(p.a) || fast(p.b),
+            _ => !fast(p.a) && !fast(p.b) && (calm(p.a) || calm(p.b)),
+        };
+        let pairs = self.pairs.iter_mut().filter(|p| concerned(p));
+        if !Self::is_covered(&self.bodies, &self.speeds, pairs, h) && !anyway {
             for (b, before) in self.bodies.iter_mut().zip(&work.before) {
                 (b.vel, b.spin) = *before;
             }
@@ -657,60 +902,14 @@ impl Group {
         self.ledger.limited += shed;
         self.ledger.heat += stuck_heat;
         self.stats.stuck += outcome.stuck;
+        self.stats.rough += outcome.rough;
         self.stats.damped += outcome.damped;
         self.stats.yielded += outcome.yielded;
         self.stats.residual = self.stats.residual.max(outcome.residual);
         self.stats.newton_steps += outcome.newton_steps;
         self.stats.contacts += work.contacts.len() as u64;
-        work.shift.clear();
-        for (i, b) in self.bodies.iter_mut().enumerate() {
-            // Without contact the mean of old and new speed makes a constant pull exact.
-            let linear = if work.touching[i] {
-                b.vel
-            } else {
-                (work.before[i].0 + b.vel) * 0.5
-            };
-            b.move_by(linear, h);
-            b.age += slices as u64;
-            work.shift.push(linear * h);
-            self.moved[i].0 += linear * h;
-            self.moved[i].1 += b.rim_speed() * h;
-            let m = &mut work.movers[i];
-            (m.spin, m.inertia, m.inv_inertia) = (b.spin, b.world_inertia(), b.inv_world_inertia());
-        }
-        for p in &mut self.pairs {
-            let bound = p.speed_bound(&self.bodies) * h;
-            p.state.slack -= bound;
-            p.state.margin -= bound;
-            if !p.state.active.is_empty() {
-                let travel = p.near_speed(&self.bodies) * h;
-                p.state.travel += travel;
-                p.state.accounts.iter_mut().for_each(|a| a.idle += travel);
-            }
-        }
-        for (c, &(at, i)) in work.pushes.iter().zip(&work.pushed) {
-            c.undo(&mut work.movers, &work.shift);
-            self.pairs[at].state.held[i].push_force = c.impulse[0] / h;
-        }
-        for (b, m) in self.bodies.iter_mut().zip(&work.movers) {
-            (b.vel, b.spin) = (m.vel, m.spin);
-        }
-        if !work.pushes.is_empty() {
-            // Taking a push back where the ships are now keeps momentum exactly, and energy but nearly.
-            // It may cost some. It may not make any: then every ship gets back the speeds it had, turned
-            // with it, and a trace of angular momentum goes missing instead.
-            let total =
-                |bodies: &[Box<Body>]| bodies.iter().map(|b| b.kinetic_energy()).sum::<f64>();
-            if total(&self.bodies) > kept {
-                for ((b, &(vel, spin)), &rot) in
-                    self.bodies.iter_mut().zip(&work.kept).zip(&work.turned)
-                {
-                    (b.vel, b.spin) = (vel, b.rot * (rot.conjugate() * spin));
-                }
-            }
-            self.ledger.heat += kept - total(&self.bodies);
-        }
         for (c, &(at, i)) in work.contacts.iter().zip(&work.owners) {
+            let a = self.pairs[at].a;
             let state = &mut self.pairs[at].state;
             state.held[i].force = c.impulse.map(|v| v / h);
             if c.impulse == [0.0; 3] {
@@ -718,24 +917,126 @@ impl Group {
             }
             let (normal, friction) = c.absorbed(&work.solved);
             self.ledger.heat += friction;
-            if c.gave_way() {
+            if c.gave {
                 self.ledger.crushing += normal;
                 let account = &mut state.accounts[state.held[i].direction()];
                 account.work += normal;
                 account.gave = true;
-            } else {
-                self.ledger.heat += normal;
+                continue;
             }
+            self.ledger.heat += normal;
+            if work.crushed[at] >= MAX_CRUSH {
+                let back = self.bodies[a].rot.conjugate();
+                let impulse = c.world_impulse();
+                let owed = &mut state.owed;
+                owed.impulse += back * impulse;
+                owed.turns[0] += back * c.ra.cross(impulse);
+                owed.turns[1] -= back * c.rb.cross(impulse);
+                owed.energy += normal + friction;
+            }
+        }
+        for (c, &(at, i)) in work.pushes.iter().zip(&work.pushed) {
+            self.pairs[at].state.held[i].push_force = c.impulse[0] / h;
+        }
+        for i in (0..self.bodies.len()).filter(|&i| roles[i] == role) {
+            let b = &mut self.bodies[i];
+            // Without contact the mean of old and new speed makes a constant pull exact.
+            if work.touching[i] {
+                self.glides[i].linear = b.vel;
+            } else if self.until[i] <= now {
+                self.glides[i].linear = (work.before[i].0 + b.vel) * 0.5;
+            }
+            self.glides[i].turn = DVec3::ZERO;
+            if role == Role::Calm && !work.pushes.is_empty() {
+                self.glides[i].turn = b.spin - work.kept[i].1;
+                (b.vel, b.spin) = work.kept[i];
+            }
+            self.until[i] = self.until[i].max(now + slices);
         }
         true
     }
 
+    /// Moves all bodies for a step, and takes back what pushing apart did to the speeds of fast ones.
+    /// Coasting ones never got such a speed.
+    fn travel(&mut self, slices: u32) {
+        let h = step_time(slices);
+        let work = &mut self.work;
+        work.shift.clear();
+        for (i, b) in self.bodies.iter_mut().enumerate() {
+            let linear = self.glides[i].linear;
+            b.move_by(linear, h);
+            b.age += slices as u64;
+            work.shift.push(linear * h);
+            self.moved[i].0 += linear * h;
+            let turn = self.glides[i].turn;
+            self.moved[i].1 += (b.rim_speed() + turn.length() * b.radius()) * h;
+            if turn != DVec3::ZERO {
+                // Turning the spin along keeps the energy; a trace of angular momentum goes missing.
+                let turn = DQuat::from_scaled_axis(turn * h);
+                b.rot = (turn * b.rot).normalize();
+                b.spin = turn * b.spin;
+            }
+            if self.roles[i] != Role::Fast {
+                continue;
+            }
+            let m = &mut work.movers[i];
+            (m.spin, m.inertia, m.inv_inertia) = (b.spin, b.world_inertia(), b.inv_world_inertia());
+        }
+        Self::note_speeds(&mut self.speeds, &self.bodies, &self.glides, &self.roles);
+        for p in &mut self.pairs {
+            let bound = p.speed_bound(&self.speeds) * h;
+            p.state.slack -= bound;
+            p.state.margin -= bound;
+            if !p.state.active.is_empty() {
+                let travel = p.near_speed(&self.bodies, &self.speeds) * h;
+                p.state.travel += travel;
+                p.state.accounts.iter_mut().for_each(|a| a.idle += travel);
+            }
+        }
+        if !work.pushes.is_empty() {
+            for c in &work.pushes {
+                c.undo(&mut work.movers, &work.shift);
+            }
+            let fast = |i: &usize| self.roles[*i] == Role::Fast;
+            for i in (0..self.bodies.len()).filter(fast) {
+                let m = &work.movers[i];
+                (self.bodies[i].vel, self.bodies[i].spin) = (m.vel, m.spin);
+            }
+            // Taking a push back where the ships are now keeps momentum exactly, and energy but nearly.
+            // It may cost some. It may not make any: then every ship gets back the speeds it had, turned
+            // with it, and a trace of angular momentum goes missing instead.
+            let total = |bodies: &[Box<Body>]| {
+                let fast = (0..bodies.len()).filter(fast);
+                fast.map(|i| bodies[i].kinetic_energy()).sum::<f64>()
+            };
+            let kept = work.energy;
+            if total(&self.bodies) > kept {
+                for i in (0..self.bodies.len()).filter(fast) {
+                    let ((vel, spin), rot) = (work.kept[i], work.turned[i]);
+                    let b = &mut self.bodies[i];
+                    (b.vel, b.spin) = (vel, b.rot * (rot.conjugate() * spin));
+                }
+            }
+            self.ledger.heat += kept - total(&self.bodies);
+        }
+        for (i, b) in self.bodies.iter().enumerate() {
+            if self.roles[i] == Role::Fast && work.touching[i] {
+                self.glides[i].linear = b.vel;
+            }
+        }
+    }
+
     /// Whether the speeds after the impacts stay within what was searched. If not, notes the speeds to
     /// expect.
-    fn is_covered(bodies: &[Box<Body>], pairs: &mut [Pair], h: f64) -> bool {
+    fn is_covered<'p>(
+        bodies: &[Box<Body>],
+        speeds: &[Speeds],
+        pairs: impl Iterator<Item = &'p mut Pair>,
+        h: f64,
+    ) -> bool {
         let mut covered = true;
         for p in pairs {
-            let far = p.speed_bound(bodies);
+            let far = p.speed_bound(speeds);
             let reach = if p.state.bricks.is_empty() {
                 p.state.slack
             } else {
@@ -746,7 +1047,7 @@ impl Group {
                 covered = false;
             }
             if !p.state.active.is_empty() {
-                let near = p.near_speed(bodies);
+                let near = p.near_speed(bodies, speeds);
                 if p.state.travel + near * h > LOOKAHEAD {
                     p.braced.1 = p.braced.1.max(near * 1.1);
                     covered = false;
@@ -890,54 +1191,86 @@ impl Pair {
         self.state.find_bricks(a, b, terrain, travel);
     }
 
-    /// Searches contacts afresh, keeping the force of those that were there before. Returns how many
-    /// touches there were before reduction.
+    /// Searches contacts afresh, keeping the force of those that were there before. Beyond the touches
+    /// and bricks `allowed` it looks at a sample, in which each touch stands for its neighbours too.
+    /// Returns the work this took, the touches in it, and one if it was a sample.
     fn search(
         &mut self,
         bodies: &[Box<Body>],
         terrain: &Terrain,
         dug: &Dug,
-        margin: f64,
+        (margin, allowed): (f64, (u64, usize)),
         parallel: bool,
         scratch: &mut Scratch,
-    ) -> u64 {
+    ) -> [u64; 3] {
         let (a, b) = self.sides(bodies);
         let (map, shape) = relative(a, b, terrain);
         let balls = &a.hull.shape;
         let state = &mut self.state;
-        near_bricks(
-            balls,
-            shape,
-            &map,
-            margin,
-            Some(&state.bricks),
-            &mut state.active,
-        );
+        let mut sample = Sample {
+            turn: state.turn,
+            ..Sample::ALL
+        };
+        if state.bricks.len() > allowed.1 {
+            // Odd, so that it does not keep step with the rows of bricks in a box.
+            sample.bricks = state.bricks.len().div_ceil(allowed.1) | 1;
+        }
+        let from = Some((&state.bricks[..], sample));
+        near_bricks(balls, shape, &map, margin, from, &mut state.active);
         state.margin = margin;
+        let bricks = (state.bricks.len() / sample.bricks) as u64;
+        let (mut lo, mut hi) = ([i32::MAX; 3], [0; 3]);
+        for &i in &state.active {
+            let brick = balls.brick_at(i);
+            for a in 0..3 {
+                (lo[a], hi[a]) = (lo[a].min(brick[a]), hi[a].max(brick[a] + 1));
+            }
+        }
+        state.around = [lo, hi].map(|c| DVec3::from_array(c.map(|v| v as f64 * BRICK as f64)));
         let target = target(bodies, self.b, terrain, dug);
         let Scratch {
             found,
             parts,
             reducer,
+            deep,
         } = scratch;
-        found.clear();
-        if parallel && state.active.len() > SPLIT {
+        let active = &state.active;
+        let mut find = |sample: Sample, found: &mut Vec<Touch>| {
+            found.clear();
+            if !(parallel && active.len() > SPLIT) {
+                touches(balls, target, &map, active, sample, found);
+                return;
+            }
             // Chunks come back in list order, so the result is the same as from one thread.
-            let count = state.active.len().div_ceil(SPLIT / 2);
+            let count = active.len().div_ceil(SPLIT / 2);
             if parts.len() < count {
                 parts.resize_with(count, Vec::new);
             }
-            let chunks = state.active.par_chunks(SPLIT / 2);
+            let chunks = active.par_chunks(SPLIT / 2);
             chunks.zip(&mut parts[..count]).for_each(|(bricks, out)| {
                 out.clear();
-                touches(balls, target, &map, bricks, out);
+                touches(balls, target, &map, bricks, sample, out);
             });
             parts[..count]
                 .iter()
                 .for_each(|p| found.extend_from_slice(p));
-        } else {
-            touches(balls, target, &map, &state.active, found);
+        };
+        // A flat face has 64 blocks a brick. Most listed bricks turn out to be out of reach, so where that
+        // would be too much, a sample tells how much there really is.
+        let rate = |blocks: u64| blocks.div_ceil(allowed.0).next_power_of_two() as u32;
+        sample.every = rate(active.len() as u64 * 64);
+        find(sample, found);
+        let seen = found.len() as u64;
+        let mut count = seen;
+        let needed = rate(seen * sample.every as u64);
+        if needed < sample.every {
+            sample.every = needed;
+            find(sample, found);
+            count += found.len() as u64;
         }
+        let weight = sample.weight();
+        let coarse = weight > 1.0;
+        state.turn = state.turn.wrapping_add(coarse as u32);
         std::mem::swap(&mut state.held, &mut state.old);
         state.held.clear();
         for &(touch, blocks) in reducer.reduce(found) {
@@ -948,11 +1281,34 @@ impl Pair {
                 force: before.map_or([0.0; 3], |i| state.old[i].force),
                 push: 0.0,
                 push_force: before.map_or(0.0, |i| state.old[i].push_force),
-                blocks,
+                blocks: blocks * weight,
             });
         }
         state.travel = 0.0;
         state.bearing.clear();
+        for t in found.iter().filter(|t| t.gap < BEARING) {
+            state.accounts[direction(t.normal)].idle = 0.0;
+        }
+        // Blocks break one by one, so where some are about to, all around them are needed.
+        let breaks = |t: &&Touch| {
+            t.gap < -DEEP || t.gap < BEARING && state.accounts[direction(t.normal)].work > 0.0
+        };
+        if coarse && found.iter().any(|t| breaks(&t)) {
+            let brick = |t: &Touch| {
+                let c = cell_at(balls, t.ball());
+                balls.brick_index(c.map(|v| v / BRICK)) as u32
+            };
+            let mut near: Vec<u32> = found.iter().filter(breaks).map(brick).collect();
+            near.sort_unstable();
+            near.dedup();
+            let first = state.turn as usize % near.len();
+            near.rotate_left(first);
+            near.truncate(2 * MAX_CRUSH / 64);
+            deep.clear();
+            touches(balls, target, &map, &near, Sample::ALL, deep);
+            count += deep.len() as u64;
+            std::mem::swap(found, deep);
+        }
         let bearing = found.iter().filter(|t| t.gap < BEARING);
         state
             .bearing
@@ -961,48 +1317,42 @@ impl Pair {
             x.0.total_cmp(&y.0)
                 .then((x.1, x.2, x.3).cmp(&(y.1, y.2, y.3)))
         });
-        for b in &state.bearing {
-            state.accounts[b.3 as usize].idle = 0.0;
-        }
         state.close_accounts(GRACE);
-        found.len() as u64
+        [bricks + count * PER_TOUCH, count, coarse as u64]
     }
 
     /// The closing speed that the limits of the two ships leave possible.
-    fn limit(&self, bodies: &[Box<Body>], (calm, frame): (f64, DVec3)) -> f64 {
+    fn limit(&self, bodies: &[Box<Body>]) -> f64 {
         let (a, b) = self.sides(bodies);
-        let apart = calm + b.map_or(frame.length(), |_| calm);
-        (a.limit + b.map_or(0.0, |b| b.limit)).min(apart)
+        a.limit + b.map_or(0.0, |b| b.limit)
     }
 
     /// Bound on the closing speed of any two points of the pair.
-    fn speed_bound(&self, bodies: &[Box<Body>]) -> f64 {
-        let (a, b) = self.sides(bodies);
-        let (vel, rim) = b.map_or((DVec3::ZERO, 0.0), |b| (b.vel, b.rim_speed()));
-        (a.vel - vel).length() + a.rim_speed() + rim
+    fn speed_bound(&self, speeds: &[Speeds]) -> f64 {
+        let (vel, rim, push) = speeds[self.a];
+        let other = speeds.get(self.b).copied().unwrap_or_default();
+        (vel - other.0).length() + rim + other.1 + push + other.2
     }
 
     /// The same bound over the active bricks only. A long ship turns fast at its ends, but only the part
     /// near the other body limits the substep.
-    fn near_speed(&self, bodies: &[Box<Body>]) -> f64 {
+    fn near_speed(&self, bodies: &[Box<Body>], speeds: &[Speeds]) -> f64 {
         let (a, b) = self.sides(bodies);
         let (vel, spin, centre) = b.map_or_else(Default::default, |b| (b.vel, b.spin, b.pos));
         let frame = a.frame();
         // Speed difference at p is `base + turn x p`.
         let turn = a.spin - spin;
         let base = a.vel - vel - a.spin.cross(a.pos) + spin.cross(centre);
-        let half = BRICK as f64 / 2.0;
-        let at = |&i: &u32| {
-            let corner = DVec3::from_array(a.hull.shape.brick_at(i).map(|v| (v * BRICK) as f64));
-            (base + turn.cross(frame.apply(corner + half))).length_squared()
+        // The speed of a rigid motion grows outwards on every line, so a corner of the box is fastest.
+        let [lo, hi] = self.state.around;
+        let at = |i: usize| {
+            let side = |a: usize| if i >> a & 1 == 0 { lo[a] } else { hi[a] };
+            let corner = frame.apply(DVec3::new(side(0), side(1), side(2)));
+            (base + turn.cross(corner)).length_squared()
         };
-        let fastest = self
-            .state
-            .active
-            .iter()
-            .map(at)
-            .fold(0.0, |m, s| if s > m { s } else { m });
-        (fastest.sqrt() + turn.length() * half * 1.7321).min(self.speed_bound(bodies))
+        let fastest = (0..8).map(at).fold(0.0, f64::max);
+        let push = speeds[self.a].2 + speeds.get(self.b).map_or(0.0, |s| s.2);
+        (fastest.sqrt() + push).min(self.speed_bound(speeds))
     }
 }
 

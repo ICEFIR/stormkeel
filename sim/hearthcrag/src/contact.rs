@@ -293,13 +293,52 @@ impl<'a> Cull<'a> {
     }
 }
 
+/// Which part of the surface a search looks at, if all of it would take too long.
+#[derive(Clone, Copy)]
+pub struct Sample {
+    /// One block in so many, a power of two. They are spread evenly over a face in any direction.
+    pub every: u32,
+    /// One listed brick in so many.
+    pub bricks: usize,
+    /// Which of them: searches in turn see all.
+    pub turn: u32,
+}
+
+impl Sample {
+    pub const ALL: Self = Self {
+        every: 1,
+        bricks: 1,
+        turn: 0,
+    };
+
+    /// How many blocks each one that is looked at stands for.
+    pub fn weight(&self) -> f64 {
+        self.every as f64 * self.bricks as f64
+    }
+
+    /// Bits of the eight blocks from `x` on along a row that are looked at.
+    #[inline]
+    fn row(&self, x: i32, y: i32, z: i32) -> u8 {
+        let at = (x + 89 * y + 101 * z) as u32;
+        // The first one is this many blocks on.
+        let first = at.wrapping_add(self.turn.wrapping_mul(37)).wrapping_neg() & (self.every - 1);
+        let bits = match self.every {
+            1 => 0xff,
+            2 => 0x55,
+            4 => 0x11,
+            _ => 1u32,
+        };
+        if first < 8 { (bits << first) as u8 } else { 0 }
+    }
+}
+
 /// Bricks of `balls` that could come within [`LOOKAHEAD`] of `target` after moving `travel`.
 pub fn near_bricks(
     balls: &Shape,
     target: &Shape,
     map: &Rigid,
     travel: f64,
-    from: Option<&[u32]>,
+    from: Option<(&[u32], Sample)>,
     out: &mut Vec<u32>,
 ) {
     out.clear();
@@ -314,7 +353,11 @@ pub fn near_bricks(
         }
     };
     match from {
-        Some(list) => list.iter().copied().for_each(&mut test),
+        Some((list, sample)) => {
+            let first = sample.turn as usize % sample.bricks;
+            let some = list.iter().skip(first).step_by(sample.bricks);
+            some.copied().for_each(&mut test)
+        }
         None => (0..balls.brick_count.len() as u32).for_each(&mut test),
     }
 }
@@ -329,8 +372,15 @@ pub fn any_near(balls: &Shape, target: &Shape, map: &Rigid, travel: f64, bricks:
     })
 }
 
-/// Adds all touches between the listed bricks and `target`.
-pub fn touches(balls: &Shape, target: Target, map: &Rigid, bricks: &[u32], out: &mut Vec<Touch>) {
+/// Adds the touches between the listed bricks and `target`.
+pub fn touches(
+    balls: &Shape,
+    target: Target,
+    map: &Rigid,
+    bricks: &[u32],
+    sample: Sample,
+    out: &mut Vec<Touch>,
+) {
     let [nx, ny, _] = balls.solid.dims;
     let cull = Cull::new(target.shape, map);
     for &brick in bricks {
@@ -348,7 +398,8 @@ pub fn touches(balls: &Shape, target: Target, map: &Rigid, bricks: &[u32], out: 
             }
             for z in bz..bz + 4 {
                 for y in by..by + 4 {
-                    let bits = balls.surface.byte(corner[0], y, z) >> (bx - corner[0]);
+                    let bits = balls.surface.byte(corner[0], y, z) & sample.row(corner[0], y, z);
+                    let bits = bits >> (bx - corner[0]);
                     let mut bits = bits & 15;
                     if bits == 0 {
                         continue;

@@ -395,7 +395,7 @@ fn bad_input_is_refused_before_it_does_harm() {
         Err(Refused::TooLarge)
     );
     assert_eq!(build(&[at([i32::MIN; 3])]), Err(Refused::TooLarge));
-    assert_eq!(build(&[at([0; 3]), at([1; 3])]), Err(Refused::Pieces(2)));
+    assert_eq!(build(&[at([0; 3]), at([1; 3])]), Ok(2), "parts later");
     let mut weightless = hearthcrag::hull::Materials {
         kg: [0; 256],
         strength: [1.0; 256],

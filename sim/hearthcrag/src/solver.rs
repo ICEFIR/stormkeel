@@ -60,6 +60,10 @@ pub struct Contact {
     pub floor: f64,
     /// Most normal impulse the blocks can take before they crush.
     pub limit: f64,
+    /// Whether they crush at all. Such blocks may sink in for a moment, because deep enough they break.
+    pub soft: bool,
+    /// Whether the solution had them bear all they can and give way.
+    pub gave: bool,
     pub impulse: Impulse,
     /// Relative velocity before any impulse of this substep.
     start: DVec3,
@@ -111,6 +115,8 @@ impl Contact {
             axes: frame(normal),
             floor,
             limit,
+            soft: limit.is_finite(),
+            gave: false,
             impulse,
             start: DVec3::ZERO,
         };
@@ -118,7 +124,7 @@ impl Contact {
         c
     }
 
-    fn world_impulse(&self) -> DVec3 {
+    pub fn world_impulse(&self) -> DVec3 {
         self.axes * DVec3::from_array(self.impulse)
     }
 
@@ -127,8 +133,8 @@ impl Contact {
         self.floor - slip(movers, self).dot(self.axes.x_axis)
     }
 
-    /// Whether the blocks bear all they can and give way.
-    pub fn gave_way(&self) -> bool {
+    /// Whether the blocks bear all they can.
+    fn is_full(&self) -> bool {
         self.impulse[0] > 0.0 && self.impulse[0] >= self.limit * (1.0 - 1e-6)
     }
 
@@ -161,11 +167,13 @@ pub struct Outcome {
     pub newton_steps: u32,
     /// Islands that could not be solved and stuck together instead.
     pub stuck: u32,
+    /// Islands that were only estimated, see [`Solver::estimate`].
+    pub rough: u32,
     /// Islands whose solution would have added energy and was drawn towards sticking together.
     pub damped: u32,
     /// Islands whose solution would have thrown some body beyond its speed limit.
     pub yielded: u32,
-    /// Work done: contacts times Newton steps, and contacts of islands that stuck together.
+    /// Work done: contacts times Newton steps or rounds of an estimate.
     pub work: u64,
 }
 
@@ -174,10 +182,16 @@ pub struct Rules<'a> {
     pub friction: f64,
     /// The closing speed that counts as solved, [`EXACT`] or [`ROUGH`].
     pub closed: f64,
-    /// Islands that still close faster than this stick together, see [`stick_together`].
+    /// Islands that still close faster than this are estimated, or stick together, see
+    /// [`stick_together`].
     pub tolerance: f64,
-    /// Most work to put into a solution. Islands it does not suffice for stick together.
+    /// Most work to put into exact solutions. The islands that close fastest come first.
     pub allowance: u64,
+    /// Rounds of an estimate for islands without a solution.
+    pub rounds: u32,
+    /// Whether there has to be an answer. Then an island in which blocks that never break still close after
+    /// an estimate sticks together. Otherwise it is only counted as stuck, and not to be used.
+    pub strict: bool,
     /// How fast a body is at a velocity and spin, as a share of what it may be. Convex in both, and at
     /// most one before contact.
     pub pace: Option<&'a dyn Fn(usize, DVec3, DVec3) -> f64>,
@@ -197,12 +211,15 @@ pub struct Solver {
     root: Vec<usize>,
     /// Contacts of all islands, island by island, as (island, contact).
     order: Vec<(usize, usize)>,
+    /// Closing speed and place in `order` of each island.
+    queue: Vec<(f64, usize, usize)>,
     /// The island at hand: its bodies, their index there, and copies of its movers and contacts.
     bodies: Vec<usize>,
     index: Vec<usize>,
     movers: Vec<Mover>,
     contacts: Vec<Contact>,
-    centres: Vec<DVec3>,
+    /// Inverse resistance of each contact to an impulse along each axis, for estimates.
+    yielding: Vec<DVec3>,
 }
 
 /// Times islands may grow because a contact outside them would close.
@@ -225,9 +242,6 @@ impl Solver {
         positions: &[DVec3],
         rules: &Rules,
     ) -> Outcome {
-        let Rules {
-            closed, tolerance, ..
-        } = *rules;
         let mut outcome = Outcome::default();
         let n = movers.len();
         self.free.clear();
@@ -277,7 +291,20 @@ impl Solver {
             }
             self.order.sort_unstable();
             let order = std::mem::take(&mut self.order);
+            let mut queue = std::mem::take(&mut self.queue);
+            queue.clear();
+            let mut from = 0;
             for island in order.chunk_by(|x, y| x.0 == y.0) {
+                let closing = |c: &Contact| c.floor - c.start.dot(c.axes.x_axis);
+                let closing = island.iter().map(|&(_, i)| closing(&contacts[i]));
+                let to = from + island.len();
+                queue.push((closing.fold(0.0, f64::max), from, to));
+                from = to;
+            }
+            // What hits hardest is solved first. If something has to be estimated, then ships at rest.
+            queue.sort_unstable_by(|x, y| y.0.total_cmp(&x.0).then(x.1.cmp(&y.1)));
+            for &(_, from, to) in &queue {
+                let island = &order[from..to];
                 let rules = Rules {
                     allowance: rules.allowance.saturating_sub(outcome.work),
                     ..*rules
@@ -286,37 +313,40 @@ impl Solver {
                 outcome.newton_steps += one.newton_steps;
                 outcome.residual = outcome.residual.max(one.residual);
                 outcome.stuck += one.stuck;
+                outcome.rough += one.rough;
                 outcome.damped += one.damped;
                 outcome.yielded += one.yielded;
                 outcome.work += one.work;
             }
-            self.order = order;
+            (self.order, self.queue) = (order, queue);
             self.stale.fill(false);
 
             // Idle contacts that the solution would close have to take part after all.
             let mut grown = false;
-            let last = pass + 1 == PASSES;
+            // In the end all take part, so that nothing is left to be added.
+            let last = pass + 2 >= PASSES || outcome.work >= rules.allowance;
             for (i, c) in contacts.iter().enumerate() {
                 let closing = if self.working[i] {
                     0.0
                 } else {
                     c.closing(movers)
                 };
-                if closing > closed {
+                grown |= closing > rules.closed;
+                if closing > rules.closed {
                     self.working[i] = true;
                     self.mark(c);
-                    grown = true;
-                    if last && closing > tolerance {
-                        outcome.stuck += 1;
-                    }
                 }
             }
             if !grown {
-                return outcome;
+                break;
             }
-        }
-        if outcome.stuck > 0 {
-            stick_together(contacts, movers, positions);
+            if last {
+                for (i, c) in contacts.iter().enumerate() {
+                    if !std::mem::replace(&mut self.working[i], true) {
+                        self.mark(c);
+                    }
+                }
+            }
         }
         outcome
     }
@@ -365,29 +395,41 @@ impl Solver {
             .solve(&mut self.contacts, &mut self.movers, rules);
         let size = self.contacts.len() as u64;
         outcome.work = outcome.newton_steps as u64 * size;
-        if outcome.residual > rules.tolerance {
-            outcome.work += size;
-            self.centres.clear();
-            self.centres
-                .extend(self.bodies.iter().map(|&b| positions[b]));
-            for (m, &b) in self.movers.iter_mut().zip(&self.bodies) {
-                (m.vel, m.spin) = self.free[b];
+        if outcome.rough > 0 || outcome.residual > rules.tolerance {
+            // Blocks that never break get a second chance, with more rounds.
+            for rounds in [rules.rounds, 4 * rules.rounds] {
+                outcome.residual = self.estimate(rules.friction, rounds);
+                outcome.work += rounds as u64 * size;
+                if outcome.residual <= rules.tolerance || !rules.strict {
+                    break;
+                }
             }
-            stick_together(&mut self.contacts, &mut self.movers, &self.centres);
+            outcome.rough = 1;
+        }
+        for c in &mut self.contacts {
+            c.gave = c.is_full();
+        }
+        let before = self.movers.iter().zip(&self.bodies);
+        let before: f64 = before.map(|(m, &b)| energy(&[self.free(m, b)])).sum();
+        let mut drawn = true;
+        if outcome.residual > rules.tolerance && !rules.strict {
+            (outcome.stuck, drawn) = (1, false);
+        } else if outcome.residual > rules.tolerance {
+            self.movers = self.stuck_together(positions);
             (outcome.residual, outcome.stuck) = (0.0, 1);
-        } else if self.contacts.iter().all(|c| c.floor <= 0.0) {
+        } else if self.contacts.iter().all(|c| c.floor <= 0.0)
+            && energy(&self.movers) > before * (1.0 + 1e-9)
+        {
             // Nothing here pushes on its own, so contact can only take energy. Friction that did not
             // settle in the rounds it had may still give some.
-            let before = self.movers.iter().zip(&self.bodies);
-            let before: f64 = before.map(|(m, &b)| energy(&[self.free(m, b)])).sum();
             let solved = energy(&self.movers);
-            if solved > before * (1.0 + 1e-9) {
-                let stuck = self.stuck_together(positions);
-                // Both keep momentum and close no gap, and so does every mixture. Energy is convex, so
-                // this one has no more than there was before.
-                self.draw_towards(&stuck, (solved - before) / (solved - energy(&stuck)));
-                outcome.damped = 1;
-            }
+            let stuck = self.stuck_together(positions);
+            // Both keep momentum and close no gap, and so does every mixture. Energy is convex, so
+            // this one has no more than there was before.
+            self.draw_towards(&stuck, (solved - before) / (solved - energy(&stuck)));
+            outcome.damped = 1;
+        } else {
+            drawn = false;
         }
         if let Some(pace) = rules.pace {
             let of = |movers: &[Mover]| {
@@ -396,38 +438,114 @@ impl Solver {
             };
             let now = of(&self.movers);
             if now > 1.0 {
-                // Cutting down one body alone would take momentum out of the world. What the bodies do
-                // to each other is changed instead: they move on together if that is slow enough, else
-                // they push less and sink in a little, to be pushed apart later.
-                let stuck = self.stuck_together(positions);
-                let free = self.untouched();
-                let (goal, there) = match of(&stuck) {
-                    share if share <= 1.0 => (&stuck, share),
-                    _ => (&free, of(&free)),
-                };
-                let share = ((now - 1.0) / (now - there) * (1.0 + 1e-12)).clamp(0.0, 1.0);
-                self.draw_towards(goal, share);
-                for c in &mut self.contacts {
-                    c.impulse = c.impulse.map(|p| p * (1.0 - share));
+                // Cutting down one body alone would take momentum out of the world. All are drawn towards
+                // moving on as one piece, which closes no gap either, so nothing passes through anything.
+                // A piece that would turn too fast turns slower: without any spin it moves at the mean
+                // velocity, and nobody was faster than allowed before.
+                let mut goal = self.stuck_together(positions);
+                let turning = of(&goal);
+                if turning > 1.0 {
+                    let mass: f64 = goal.iter().map(|m| m.mass).sum();
+                    let mean = goal.iter().map(|m| m.vel * m.mass).sum::<DVec3>() / mass;
+                    let straight: Vec<Mover> = goal
+                        .iter()
+                        .map(|m| Mover {
+                            vel: mean,
+                            spin: DVec3::ZERO,
+                            ..*m
+                        })
+                        .collect();
+                    let share = part_way(turning, of(&straight));
+                    self.movers.clone_from(&goal);
+                    self.draw_towards(&straight, share);
+                    goal.clone_from(&self.movers);
+                } else {
+                    let share = part_way(now, turning);
+                    self.draw_towards(&goal, share);
+                    goal.clone_from(&self.movers);
                 }
+                self.movers = goal;
+                drawn = true;
                 outcome.yielded = 1;
+            }
+        }
+        if drawn {
+            // The blocks felt the blow all the same. What it did to them is worth no more than what the
+            // ships lost.
+            let lost = before - energy(&self.movers);
+            let told: f64 = self
+                .contacts
+                .iter()
+                .map(|c| c.absorbed(&self.movers))
+                .map(|(n, f)| n + f)
+                .sum();
+            let share = if told > lost {
+                (lost / told).max(0.0)
+            } else {
+                1.0
+            };
+            for c in &mut self.contacts {
+                c.impulse = c.impulse.map(|p| p * share);
             }
         }
         for (m, &b) in self.movers.iter().zip(&self.bodies) {
             movers[b] = *m;
         }
         for (c, &(_, i)) in self.contacts.iter().zip(island) {
-            contacts[i].impulse = c.impulse;
+            (contacts[i].impulse, contacts[i].gave) = (c.impulse, c.gave);
         }
         outcome
     }
 
-    /// The bodies of the island as they would move without contact.
-    fn untouched(&self) -> Vec<Mover> {
-        let bodies = self.movers.iter().zip(&self.bodies);
-        bodies.map(|(m, &b)| self.free(m, b)).collect()
+    /// Improves the impulses of the island one contact at a time, for a fixed number of rounds. Whatever
+    /// comes out keeps momentum and asks no more of a block than it can bear. What still closes sinks in;
+    /// that is no way through, because blocks that are pushed in too deep break. Returns how fast blocks
+    /// close that never break.
+    fn estimate(&mut self, friction: f64, rounds: u32) -> f64 {
+        let (contacts, movers) = (&mut self.contacts, &mut self.movers);
+        self.yielding.clear();
+        self.yielding.extend(contacts.iter().map(|c| {
+            let along = |axis: DVec3| {
+                let side = |i: usize, r: DVec3| {
+                    let part = |m: &Mover| {
+                        let arm = r.cross(axis);
+                        1.0 / m.mass + arm.dot(m.inv_inertia * arm)
+                    };
+                    movers.get(i).map_or(0.0, part)
+                };
+                1.0 / (side(c.a, c.ra) + side(c.b, c.rb))
+            };
+            DVec3::new(
+                along(c.axes.x_axis),
+                along(c.axes.y_axis),
+                along(c.axes.z_axis),
+            )
+        }));
+        for _ in 0..rounds {
+            // Those that never break have the last word.
+            for hard in [false, true] {
+                for (c, k) in contacts.iter_mut().zip(&self.yielding) {
+                    if c.soft == hard {
+                        continue;
+                    }
+                    let old = c.impulse;
+                    let v = c.axes.transpose() * slip(movers, c);
+                    let n = (old[0] + (c.floor - v.x) * k.x).clamp(0.0, c.limit);
+                    let (t, u) = (old[1] - v.y * k.y, old[2] - v.z * k.z);
+                    let share = (n * friction / (t * t + u * u).sqrt()).min(1.0);
+                    let share = if share.is_nan() { 0.0 } else { share };
+                    c.impulse = [n, t * share, u * share];
+                    let [n, t, u] = [0, 1, 2].map(|i| c.impulse[i] - old[i]);
+                    let change = c.axes * DVec3::new(n, t, u);
+                    push(movers, c, change);
+                }
+            }
+        }
+        let hard = contacts.iter().filter(|c| !c.soft);
+        hard.fold(0.0, |m: f64, c| m.max(c.closing(movers)))
     }
 
+    /// A body of the island as it would move without contact.
     fn free(&self, m: &Mover, body: usize) -> Mover {
         let (vel, spin) = self.free[body];
         Mover { vel, spin, ..*m }
@@ -435,9 +553,10 @@ impl Solver {
 
     /// The same bodies if they moved on as one piece.
     fn stuck_together(&self, positions: &[DVec3]) -> Vec<Mover> {
-        let mut stuck = self.untouched();
+        let bodies = self.movers.iter().zip(&self.bodies);
+        let mut stuck: Vec<Mover> = bodies.map(|(m, &b)| self.free(m, b)).collect();
         let centres: Vec<DVec3> = self.bodies.iter().map(|&b| positions[b]).collect();
-        stick_together(&mut self.contacts.clone(), &mut stuck, &centres);
+        stick_together(&self.contacts, &mut stuck, &centres);
         stuck
     }
 
@@ -448,6 +567,11 @@ impl Solver {
             m.spin = m.spin.lerp(g.spin, share);
         }
     }
+}
+
+/// The share of the way from `now`, which is above one, to `there`, where a convex measure is down to one.
+fn part_way(now: f64, there: f64) -> f64 {
+    ((now - 1.0) / (now - there) * (1.0 + 1e-12)).clamp(0.0, 1.0)
 }
 
 /// Reusable buffers for solving one island.
@@ -529,7 +653,9 @@ impl Newton {
             let (steps, found) = self.minimise(contacts, movers, stiff, fine, most);
             outcome.newton_steps += steps;
             if !found && most < STEPS as u32 {
-                // Out of work: what the last whole round found has to do.
+                // Out of work. Remembered impulses may hold everything apart and still be wrong about
+                // friction, so whatever there is has to be improved in another way.
+                outcome.rough = 1;
                 break;
             }
             if !found {
@@ -561,7 +687,7 @@ impl Newton {
                 change = change.max((slip - *last).length_squared());
                 *last = slip;
                 let closing = c.floor - slip.dot(c.axes.x_axis);
-                if !c.gave_way() {
+                if !c.is_full() {
                     outcome.residual = outcome.residual.max(closing);
                 }
                 // A contact that still pushes surfaces apart that part already would do work.
@@ -976,7 +1102,7 @@ pub fn energy(movers: &[Mover]) -> f64 {
 /// Last resort for contacts that could not be solved: every cluster of touching bodies moves on as if it
 /// were one rigid piece. Nothing closes, momentum stays, and the lost energy is what sticking costs.
 /// Clusters that touch the terrain stop.
-pub fn stick_together(contacts: &mut [Contact], movers: &mut [Mover], positions: &[DVec3]) {
+pub fn stick_together(contacts: &[Contact], movers: &mut [Mover], positions: &[DVec3]) {
     let mut cluster: Vec<usize> = (0..movers.len()).collect();
     fn root(cluster: &[usize], mut i: usize) -> usize {
         while cluster[i] != i {
@@ -1025,7 +1151,6 @@ pub fn stick_together(contacts: &mut [Contact], movers: &mut [Mover], positions:
             movers[i].vel = if still { DVec3::ZERO } else { moving };
         }
     }
-    contacts.iter_mut().for_each(|c| c.impulse = [0.0; 3]);
 }
 
 #[cfg(test)]
@@ -1180,7 +1305,7 @@ mod tests {
         };
         let arms = (v(5.0, 0.5, 0.0), v(-1.0, -0.5, 1.0));
         let ends = (0, 1);
-        let mut contacts = [Contact::new(
+        let contacts = [Contact::new(
             &movers,
             ends,
             arms,
@@ -1190,7 +1315,7 @@ mod tests {
             [0.0; 3],
         )];
         let before = totals(&movers);
-        stick_together(&mut contacts, &mut movers, &positions);
+        stick_together(&contacts, &mut movers, &positions);
         let after = totals(&movers);
         assert!(slip(&movers, &contacts[0]).length() < 1e-12);
         assert!((after.0 - before.0).length() < 1e-9 && (after.1 - before.1).length() < 1e-9);

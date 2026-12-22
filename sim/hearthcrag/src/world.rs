@@ -12,7 +12,7 @@ use crate::contact::Rigid;
 use crate::digest::{Digest, Digested};
 use crate::grid::{BRICK, BitGrid, Shape};
 pub use crate::group::GROUND;
-use crate::group::{Group, Ledger, Pair, PairState};
+use crate::group::{BUDGET, Group, Ledger, Pair, PairState};
 use crate::hull::{Block, Damage, Hull, MAX_DEBRIS, Refused, SECTION};
 use crate::solver::FIXED;
 
@@ -36,8 +36,6 @@ pub const PART_ID: u64 = 1 << 63;
 pub const MIN_PART: u64 = 64;
 /// A ship crushed down to fewer blocks than this is gone.
 const REMNANT: u64 = 8;
-/// Crushed ships are checked for loose parts every so many ticks, each in its turn.
-const SPLIT_EVERY: u64 = 4;
 
 /// Fixed blocks.
 #[derive(Clone)]
@@ -138,16 +136,19 @@ pub struct StepStats {
     /// Sets of ships whose solution was drawn towards sticking together, because it would have added
     /// energy.
     pub damped: u32,
-    /// Sets of ships that pushed each other less than contact asks for, because one of them would have
-    /// been thrown beyond its speed limit. They sink into each other a little and part again.
+    /// Sets of ships whose contact would have thrown one of them beyond its speed limit. They were drawn
+    /// towards moving on together instead.
     pub yielded: u32,
-    /// Groups that spent their budget of work and were slowed down, see [`crate::group`].
-    pub calmed: u32,
+    /// Searches that looked at a sample of the surface, and sets of ships whose contacts were estimated,
+    /// because there was too much to do, see [`crate::group::BUDGET`].
+    pub coarse: u32,
+    pub rough: u32,
     /// Work of the busiest group, in units of the budget.
     pub work: u64,
     /// Energy taken from ships for being too fast since the end of the last step.
     pub limited: f64,
-    /// Pairs that crushed as many blocks as one tick may; the rest of the blow met unyielding blocks.
+    /// Pairs that crushed as many blocks as one tick may. They held still for the rest of it, and the blow
+    /// goes on in the next.
     pub capped: u32,
     /// Ships that the host gave a state that is not a number or no rotation. They went on from the end
     /// of the last tick.
@@ -203,6 +204,9 @@ pub struct World {
     pub env: Env,
     pub(crate) terrain: Terrain,
     pub characters: Vec<Character>,
+    /// Work that ships close to each other may take together in a tick, see [`BUDGET`]. Beyond it results
+    /// get coarser. It is part of the state: the same input gives the same result only for the same budget.
+    pub budget: u64,
     pub stats: StepStats,
     pub wreckage: Wreckage,
     /// Energy taken by contacts since the world began.
@@ -276,6 +280,7 @@ impl World {
         Self {
             env,
             terrain,
+            budget: BUDGET,
             characters: Vec::new(),
             stats: StepStats::default(),
             wreckage: Wreckage::default(),
@@ -353,8 +358,6 @@ impl World {
     /// Adds a sound ship under an id that is free.
     fn admit(&mut self, id: u64, mut body: Box<Body>) -> SlotHandle {
         body.id = id;
-        body.fresh = true;
-        body.rot = body.rot.normalize();
         body.note_pose();
         body.mark_sound();
         let index = self.free.pop().unwrap_or_else(|| {
@@ -459,8 +462,7 @@ impl World {
     }
 
     /// Breaks blocks given in host coordinates. Severed parts join the world at once; a ship that
-    /// loses its last block disappears. Fragments go at once too, or over the next ticks if there are
-    /// very many.
+    /// loses its last block disappears.
     pub fn break_blocks(&mut self, handle: SlotHandle, cells: &[[i32; 3]]) -> Option<Broken> {
         let hull = &self.get(handle)?.hull;
         if !cells.iter().any(|&c| hull.has_block(c)) {
@@ -488,7 +490,7 @@ impl World {
     /// Sets blocks of a ship to what the host has now, material 0 for none, anywhere in the box the ship
     /// was built for. The last entry for a cell counts. Either all of it happens or nothing: then every
     /// cell that cannot be is named with the reason, or [`Refused::Empty`] with the first cell if no block
-    /// would be left. What an edit cuts loose parts within the next ticks.
+    /// would be left. What an edit cuts loose parts in the next step.
     pub fn edit(&mut self, handle: SlotHandle, blocks: &[Block]) -> Option<Result<(), BadCells>> {
         let hull = &self.get(handle)?.hull;
         let refusal = |b: &Block| hull.check_block(*b).err().map(|why| (b.at, why));
@@ -532,7 +534,7 @@ impl World {
     }
 
     /// Breaks blocks like [`World::break_blocks`], but leaves the check for loose parts to the next
-    /// ticks, where it runs on the workers. This is the call for weapons. Returns the blocks that are
+    /// step, where it runs on the workers. This is the call for weapons. Returns the blocks that are
     /// gone. The last block of a ship is not among them; if it was hit, the ship ends in the next step.
     pub fn hit(&mut self, handle: SlotHandle, cells: &[[i32; 3]]) -> Vec<Block> {
         let has_block = |b: &Body| cells.iter().any(|&c| b.hull.has_block(c));
@@ -548,7 +550,7 @@ impl World {
             if body.hull.blocks == 1 {
                 // It stays, so that the body keeps a mass until the next tick clears it away.
                 body.worn |= body.hull.has_block(host);
-                break;
+                continue;
             }
             let (block, first) = body.hull.crush(body.hull.to_hull(host));
             lost.extend(block);
@@ -587,6 +589,7 @@ impl World {
         energy -= body.kinetic_energy();
         // A new centre of mass can make a ship seem a little faster.
         let mut limited = body.limit_speed(DVec3::ZERO, MAX_SPEED);
+        body.mark_sound();
         self.forget_contacts(id);
         let mut severed = Vec::new();
         for mut part in parts {
@@ -629,6 +632,7 @@ impl World {
         if let Some(fault) = &self.fault {
             return Err(fault.clone());
         }
+        let ledger = self.ledger;
         // The pool leaves the world while it is in use, because the closure borrows the world.
         let pool = self.pool.take();
         let run = AssertUnwindSafe(|| match &pool {
@@ -648,6 +652,7 @@ impl World {
             self.characters.clear();
             self.plan = Plan::default();
             (self.stats, self.wreckage) = (StepStats::default(), Wreckage::default());
+            self.ledger = ledger;
         }
         outcome
     }
@@ -686,8 +691,8 @@ impl World {
             return Err(Fault { ships });
         }
         self.collect(&mut plan);
-        self.clear_remnants();
         self.split_loose(parallel);
+        self.clear_remnants();
         self.tick += 1;
         let mut characters = std::mem::take(&mut self.characters);
         let mut near = std::mem::take(&mut self.near);
@@ -725,7 +730,8 @@ impl World {
             all.damped += one.damped;
             all.capped += one.capped;
             all.yielded += one.yielded;
-            all.calmed += one.calmed;
+            all.coarse += one.coarse;
+            all.rough += one.rough;
             all.work = all.work.max(one.work);
             self.ledger += group.ledger;
             for &(i, block) in &group.crushed {
@@ -791,19 +797,10 @@ impl World {
         self.wreckage.debris_count += count;
     }
 
-    /// Separates crushed ships whose turn it is into the parts that still hang together.
+    /// Separates ships that lost blocks into the parts that still hang together, so that no ship ends a
+    /// step in pieces.
     fn split_loose(&mut self, parallel: bool) {
-        let tick = self.tick;
-        let due = |slot: &Slot| {
-            let b = slot.body.as_ref();
-            b.is_some_and(|b| {
-                let turn = b.fresh || tick.wrapping_add(b.id).is_multiple_of(SPLIT_EVERY);
-                b.hull.clearing() || b.hull.loose && turn
-            })
-        };
-        for body in self.slots.iter_mut().filter_map(|s| s.body.as_mut()) {
-            body.fresh &= body.hull.loose;
-        }
+        let due = |slot: &Slot| slot.body.as_ref().is_some_and(|b| b.hull.loose);
         if !self.slots.iter().any(due) {
             return;
         }
@@ -812,7 +809,6 @@ impl World {
                 return None;
             }
             let body = slot.body.as_mut()?;
-            body.fresh = false;
             let mut damage = Damage::default();
             body.hull.separate(MIN_PART, &mut damage);
             let whole = damage.severed.is_empty() && damage.debris_count == 0;
@@ -930,6 +926,7 @@ impl World {
                     plan.groups.push(Group::default());
                 }
                 plan.groups[plan.count].reset();
+                plan.groups[plan.count].budget = self.budget;
                 plan.count += 1;
                 plan.count - 1
             } else {
@@ -973,6 +970,7 @@ impl World {
         let Self {
             env,
             terrain,
+            budget,
             characters,
             tick,
             memory,
@@ -1005,7 +1003,7 @@ impl World {
         env.digest(d);
         live.len().digest(d);
         self.bodies().for_each(|(_, b)| b.digest(d));
-        (parked.len(), fault.is_some()).digest(d);
+        (parked.len(), fault.is_some(), *budget).digest(d);
         parked.iter().for_each(|(_, b)| b.digest(d));
         memory.digest(d);
         for c in characters {
@@ -1123,7 +1121,7 @@ mod tests {
         // From what the host has, the crash happens in full, and the books balance.
         let mut world = World::new(empty_sky(), env, 1);
         for (record, hull) in last {
-            let body = record.restore(hull).unwrap();
+            let body = record.restore(hull, &[]).unwrap();
             world.insert(record.id, body).unwrap();
         }
         let energy = |w: &World| w.bodies().map(|(_, b)| b.kinetic_energy()).sum::<f64>();

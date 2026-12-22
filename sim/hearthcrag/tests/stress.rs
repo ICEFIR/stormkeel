@@ -228,6 +228,23 @@ fn overlap(world: &World) -> f64 {
     worst
 }
 
+fn mark(b: &Body) -> u64 {
+    let mut d = hearthcrag::digest::Digest::default();
+    hearthcrag::digest::Digested::digest(b, &mut d);
+    d.0
+}
+
+/// The ship after a trip through what a host stores.
+fn stored(b: &Body, tick: u64) -> Box<Body> {
+    let record = Record::from_bytes(&b.record(tick).to_bytes()).unwrap();
+    let hull = Hull::build_in(record.room, &b.hull().block_list(), materials()).unwrap();
+    let mut body = record.restore(hull, b.loads()).unwrap();
+    body.engines = b.engines.clone();
+    let mut world = World::new(empty_sky(), Env::default(), 1);
+    let h = world.insert(record.id, body).unwrap();
+    world.remove(h).unwrap()
+}
+
 fn energy(world: &World) -> f64 {
     world.bodies().map(|(_, b)| b.kinetic_energy()).sum()
 }
@@ -243,7 +260,7 @@ struct Totals {
     stuck: AtomicU64,
     substeps: AtomicU64,
     yielded: AtomicU64,
-    calmed: AtomicU64,
+    coarse: AtomicU64,
     /// Most work of a group in one tick.
     work: AtomicU64,
     /// Worst error of the energy books in closed worlds, in parts per billion of the energy at the start.
@@ -279,6 +296,10 @@ fn run(seed: u64, ticks: u64, totals: &Totals) {
         World::new(ground.clone(), env, 1),
         World::new(ground, env, twin_threads),
     ];
+    // Every other world has no budget at all, so that whatever is left out when there is too much to do is
+    // left out all the time.
+    let budget = if seed.is_multiple_of(2) { BUDGET } else { 0 };
+    worlds.iter_mut().for_each(|w| w.budget = budget);
     let speed = dice.pick(&[1.0, 20.0, 200.0, 900.0, 5000.0]);
     let spin = dice.pick(&[0.0, 1.0, 30.0, 1e4]);
     let mut fleet: Vec<(u64, Maker)> = Vec::new();
@@ -428,11 +449,10 @@ fn run(seed: u64, ticks: u64, totals: &Totals) {
                         } else {
                             let record = Record::from_bytes(&stored).unwrap();
                             let old = world.remove(h).unwrap();
-                            let body = record.restore(old.hull().clone()).unwrap();
+                            let body = record.restore(old.hull().clone(), old.loads()).unwrap();
                             let moved = (body.pos - old.pos).length();
-                            assert!(
-                                moved <= 1e-6 * (1.0 + old.pos.length()) || !old.loads().is_empty()
-                            );
+                            // The host may just have set the ship somewhere.
+                            assert!(moved <= 1e-6 * (1.0 + old.pos.length()));
                             world.insert(id, body).unwrap();
                         }
                     }
@@ -556,6 +576,14 @@ fn run(seed: u64, ticks: u64, totals: &Totals) {
         }
         for (_, b) in world.bodies() {
             assert!(b.is_finite(), "{at}");
+            if (seed + tick + b.id()).is_multiple_of(4) {
+                assert_eq!(
+                    mark(b),
+                    mark(&stored(b, tick)),
+                    "{at}: {} is not itself",
+                    b.id()
+                );
+            }
             assert!(
                 b.top_speed() <= MAX_SPEED * (1.0 + 1e-9),
                 "{at}: {}",
@@ -600,10 +628,11 @@ fn run(seed: u64, ticks: u64, totals: &Totals) {
         add(&totals.capped, stats.capped as u64);
         add(&totals.stuck, stats.stuck as u64);
         add(&totals.yielded, stats.yielded as u64);
-        add(&totals.calmed, stats.calmed as u64);
+        add(&totals.coarse, stats.coarse as u64);
         totals.work.fetch_max(stats.work, Ordering::Relaxed);
-        // Solving stops at twice the budget. What is left is searching, which is little in worlds this small.
-        assert!(stats.work < 5 * BUDGET / 2, "{at}: {stats:?}");
+        // One budget each for searching and solving, and beyond that a little for every pair and substep.
+        let most = 2 * BUDGET + 4 * stats.substeps as u64 * stats.pairs.max(4) as u64 * 1000;
+        assert!(stats.work <= most, "{at}: {stats:?}");
         add(&totals.substeps, stats.substeps as u64);
     }
     totals.ships.fetch_add(next_id, Ordering::Relaxed);
@@ -637,7 +666,7 @@ fn storm(seeds: std::ops::Range<u64>, ticks: u64) {
     let of = |v: &AtomicU64| v.load(Ordering::Relaxed);
     println!(
         "{} ticks, {} ships, {} blocks crushed, {} splits, {} ticks with a speed limit, {} capped, {} stuck, \
-         {} yielded, {} calmed, most work {}, {} substeps, books within {:.1e}, gain {:.1e}, overlap {:.3}, {:.0} s",
+         {} yielded, {} coarse, most work {}, {} substeps, books within {:.1e}, gain {:.1e}, overlap {:.3}, {:.0} s",
         of(&totals.ticks),
         of(&totals.ships),
         of(&totals.broken),
@@ -646,7 +675,7 @@ fn storm(seeds: std::ops::Range<u64>, ticks: u64) {
         of(&totals.capped),
         of(&totals.stuck),
         of(&totals.yielded),
-        of(&totals.calmed),
+        of(&totals.coarse),
         of(&totals.work),
         of(&totals.substeps),
         of(&totals.books) as f64 * 1e-9,

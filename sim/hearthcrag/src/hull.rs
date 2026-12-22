@@ -15,8 +15,6 @@ pub const BIG_PART: u64 = 4096;
 pub const MAX_PARTS: usize = 2;
 /// Most blocks listed one by one when fragments fall off. All of them are counted.
 pub const MAX_DEBRIS: usize = 4096;
-/// Most blocks of fragments removed at a time. The rest hangs on until the next tick, but it is decided.
-const MAX_CLEARED: u64 = 60_000;
 
 /// Properties by material id. Id 0 is air.
 pub struct Materials {
@@ -49,16 +47,14 @@ pub struct Hull {
     pub(crate) mass: MassSums,
     pub(crate) blocks: u64,
     pub(crate) surface_blocks: u64,
-    /// Extent of the blocks when the hull was built or last split; single breaks do not shrink it.
+    /// Extent of the blocks.
     pub(crate) bounds: [[i32; 3]; 2],
+    /// A block at its edge is gone, so the extent may have shrunk.
+    frayed: bool,
     /// Draw sections whose faces may have changed since the host last took them.
     pub(crate) dirty: Vec<bool>,
-    /// Blocks were crushed since the hull was last known to hang together.
+    /// The blocks may not all hang together. No ship is in that state once a step has ended.
     pub(crate) loose: bool,
-    /// Fragments of a break that are debris already but still hang where they were, as runs of blocks,
-    /// and the box around what stays when they are gone.
-    crumbs: Vec<Run>,
-    kept: [[i32; 3]; 2],
     palette: Palette,
     /// Materials that may enter this hull. Every way in asks here.
     allowed: [bool; 256],
@@ -66,7 +62,7 @@ pub struct Hull {
     refused: Option<u8>,
 }
 
-digested!(Hull { shape, origin, material, mass, bounds, loose, crumbs, kept, palette } skip {
+digested!(Hull { shape, origin, material, mass, bounds, frayed, loose, palette } skip {
     blocks: "follows from material",
     surface_blocks: "follows from shape",
     dirty: "only tells the host what to draw",
@@ -84,8 +80,6 @@ pub enum Refused {
     /// Some block weighs nothing or too much for a ship of this size (16 t in the largest, far more in
     /// any other), or its strength is not a positive number.
     BadMaterial(u8),
-    /// The blocks form this many pieces that do not touch face to face.
-    Pieces(usize),
     /// The cell is not in the box the hull was built for.
     Outside,
 }
@@ -112,7 +106,8 @@ pub struct Damage {
 
 impl Hull {
     /// Builds a hull from host blocks. Touches no world state, so it can run on any thread.
-    /// If a cell is listed twice, the first entry counts.
+    /// If a cell is listed twice, the first entry counts. Blocks in several pieces are fine: the ship
+    /// parts in its first step.
     pub fn build(blocks: &[Block], palette: Palette) -> Result<Self, Refused> {
         let mut bounds = [[i32::MAX; 3], [i32::MIN; 3]];
         for b in blocks.iter().filter(|b| b.material != 0) {
@@ -121,11 +116,38 @@ impl Hull {
                 bounds[1][a] = bounds[1][a].max(b.at[a].saturating_add(1));
             }
         }
-        let mut hull = Self::try_empty(bounds, palette)?;
+        Self::build_in(bounds, blocks, palette)
+    }
+
+    /// The same in a box with room for blocks to come, see [`Hull::room`].
+    pub fn build_in(
+        room: [[i32; 3]; 2],
+        blocks: &[Block],
+        palette: Palette,
+    ) -> Result<Self, Refused> {
+        let mut hull = Self::try_empty(room, palette)?;
         for b in blocks.iter().filter(|b| b.material != 0) {
-            hull.fill(hull.to_hull(b.at), b.material);
+            let c = hull.to_hull(b.at);
+            if !hull.is_inside(c) {
+                return Err(Refused::Outside);
+            }
+            hull.fill(c, b.material);
         }
         hull.finish()
+    }
+
+    /// The box in which blocks can be set, in host cells: from the first cell to past the last. It is the
+    /// box the hull was built for, made larger to whole bricks. A hull built again in it is the same.
+    pub fn room(&self) -> [[i32; 3]; 2] {
+        let dims = self.shape.solid.dims;
+        [
+            self.origin.map(|v| v + BRICK),
+            [0, 1, 2].map(|a| self.origin[a] + dims[a] - BRICK),
+        ]
+    }
+
+    pub(crate) fn is_inside(&self, c: [i32; 3]) -> bool {
+        (0..3).all(|a| c[a] >= BRICK && c[a] < self.shape.solid.dims[a] - BRICK)
     }
 
     /// Checks a box before any memory is taken for it.
@@ -135,16 +157,20 @@ impl Hull {
         if sides.iter().any(|&s| s <= 0) {
             return Err(Refused::Empty);
         }
+        // Boxes grow to whole bricks. A box that has grown must pass again.
+        let sides = sides.map(|s| (s + BRICK as i64 - 1) / BRICK as i64 * BRICK as i64);
+        let ends = [0, 1, 2].map(|a| bounds[0][a] as i64 + sides[a]);
         // Room for the empty rim must exist in host coordinates too.
         let rim = 4 * BRICK as i64;
-        let near_end = |v: &i32| (*v as i64).abs() > i32::MAX as i64 - rim;
+        let near_end = |v: i64| v.abs() > i32::MAX as i64 - rim;
         let cells = sides
             .iter()
             .map(|s| s.min(&MAX_LENGTH) + rim)
             .product::<i64>();
         if sides.iter().any(|&s| s > MAX_LENGTH)
             || cells > MAX_CELLS
-            || bounds.iter().flatten().any(near_end)
+            || ends.into_iter().any(near_end)
+            || bounds[0].into_iter().any(|v| near_end(v as i64))
         {
             return Err(Refused::TooLarge);
         }
@@ -175,11 +201,12 @@ impl Hull {
         if let Some(m) = self.refused {
             return Err(Refused::BadMaterial(m));
         }
-        match label(&self.shape.solid).sizes.len() {
-            0 => return Err(Refused::Empty),
-            1 => {}
-            n => return Err(Refused::Pieces(n)),
+        if self.blocks == 0 {
+            return Err(Refused::Empty);
         }
+        self.loose = label(&self.shape.solid).sizes.len() > 1;
+        self.frayed = true;
+        self.tighten();
         self.shape = Shape::new(self.shape.solid);
         self.surface_blocks = self.shape.surface.count();
         Ok(self)
@@ -208,9 +235,8 @@ impl Hull {
             surface_blocks: 0,
             bounds: bounds.map(|b| [b[0] - origin[0], b[1] - origin[1], b[2] - origin[2]]),
             dirty: vec![true; sections.iter().product::<i32>() as usize],
+            frayed: false,
             loose: false,
-            crumbs: Vec::new(),
-            kept: [[0; 3]; 2],
             palette,
             allowed,
             refused: None,
@@ -364,14 +390,45 @@ impl Hull {
         let change = self.shape.remove(c);
         self.surface_blocks = self.surface_blocks.wrapping_add_signed(change.surface);
         self.mark_around(c);
+        let [lo, hi] = self.bounds;
+        self.frayed |= (0..3).any(|a| c[a] == lo[a] || c[a] == hi[a] - 1);
         change.new_brick
+    }
+
+    /// Moves the bounds in to where the outermost blocks are.
+    pub(crate) fn tighten(&mut self) {
+        if !std::mem::take(&mut self.frayed) || self.blocks == 0 {
+            return;
+        }
+        for a in 0..3 {
+            for side in 0..2 {
+                loop {
+                    let [mut lo, mut hi] = self.bounds;
+                    // The outermost layer on this side.
+                    if side == 0 {
+                        hi[a] = lo[a] + 1;
+                    } else {
+                        lo[a] = hi[a] - 1;
+                    }
+                    // The grid answers exactly for up to 63 blocks along x.
+                    let last = hi.map(|v| v - 1);
+                    let part = |x: i32| {
+                        let end = [last[0].min(x + 62), last[1], last[2]];
+                        self.shape.solid.any_in([x, lo[1], lo[2]], end)
+                    };
+                    if (lo[0]..hi[0]).step_by(63).any(part) {
+                        break;
+                    }
+                    self.bounds[side][a] += 1 - 2 * side as i32;
+                }
+            }
+        }
     }
 
     /// Whether [`Hull::set_block`] would take a block.
     pub(crate) fn check_block(&self, block: Block) -> Result<(), Refused> {
         let c = self.to_hull(block.at);
-        let inside = |a: usize| c[a] >= BRICK && c[a] < self.shape.solid.dims[a] - BRICK;
-        if !(0..3).all(inside) {
+        if !self.is_inside(c) {
             return Err(Refused::Outside);
         }
         if block.material != 0 && !self.allowed[block.material as usize] {
@@ -429,19 +486,8 @@ impl Hull {
         self.dirty[((s[2] * sy + s[1]) * sx + s[0]) as usize] = true;
     }
 
-    /// Whether fragments of the last break still wait to be removed.
-    pub(crate) fn clearing(&self) -> bool {
-        !self.crumbs.is_empty()
-    }
-
-    /// Splits off loose parts, if blocks were lost that could have held some. What becomes of each
-    /// fragment is decided once; very many take several calls to remove, and until the last is gone
-    /// newer damage waits.
+    /// Splits off loose parts, if blocks were lost that could have held some.
     pub fn separate(&mut self, min_part: u64, damage: &mut Damage) {
-        if self.clearing() {
-            self.clear_crumbs(damage);
-            return;
-        }
         if !std::mem::take(&mut self.loose) || self.blocks == 0 {
             return;
         }
@@ -465,14 +511,16 @@ impl Hull {
         let is_part = |i: usize| by_size.contains(&i);
         let make = |(i, &b): (usize, &_)| is_part(i).then(|| Hull::empty(b, self.palette.clone()));
         let mut parts: Vec<Option<Hull>> = bounds.iter().enumerate().map(make).collect();
-        self.kept = bounds[keep as usize].map(|b| self.to_hull(b));
+        self.bounds = bounds[keep as usize].map(|b| self.to_hull(b));
+        self.frayed = false;
+        let mut crumbs = Vec::new();
         for (run, &component) in labels.runs.iter().zip(&labels.component) {
             if component == keep {
                 continue;
             }
             self.mark_run(run);
             let Some(part) = &mut parts[component as usize] else {
-                self.crumbs.push(*run);
+                crumbs.push(*run);
                 continue;
             };
             // Parts never touch face to face, so every surface bit stays right and moves over as it is.
@@ -499,16 +547,7 @@ impl Hull {
             part.surface_blocks = part.shape.surface.count();
             damage.severed.push(part);
         }
-        // The last ones first, so that the list can be cut from its end.
-        self.crumbs.reverse();
-        self.clear_crumbs(damage);
-    }
-
-    /// Removes fragments that are debris, up to a limit.
-    fn clear_crumbs(&mut self, damage: &mut Damage) {
-        while damage.debris_count < MAX_CLEARED {
-            let Some(run) = self.crumbs.pop() else { break };
-            self.mark_run(&run);
+        for run in crumbs {
             for x in (run.x0..run.x1)
                 .step_by(SECTION as usize)
                 .chain([run.x1 - 1])
@@ -522,12 +561,8 @@ impl Hull {
             }
             for x in run.x0..run.x1 {
                 let c = [x, run.y, run.z];
-                // Contact or a shot may have been faster.
                 let i = self.cell(c);
                 let material = std::mem::take(&mut self.material[i]);
-                if material == 0 {
-                    continue;
-                }
                 self.mass.remove(c, self.weigh(c, material));
                 self.blocks -= 1;
                 damage.debris_count += 1;
@@ -540,10 +575,7 @@ impl Hull {
             self.shape.solid.clear_run(&run);
             self.shape.surface.clear_run(&run);
         }
-        if self.crumbs.is_empty() {
-            self.bounds = self.kept;
-        }
-        self.shape.count_bricks();
+        self.shape.finish();
         self.surface_blocks = self.shape.surface.count();
     }
 
