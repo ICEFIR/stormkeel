@@ -82,7 +82,9 @@ def island(radius: float, peak: float, seed: int, snowy: float, trees: int, crow
     fold = 1 - np.abs(2 * noise(x * scale * 5 + 21, y * scale * 5 + 21, seed + 5, 3) - 1) * 1.6
     hill = np.maximum(1 - off / 0.46, 0) ** 1.1 * peak * (0.45 + 0.75 * fold)
     hill = np.maximum(hill, np.maximum(1 - np.hypot(x * scale + 0.34, y * scale - 0.1 * np.cos(seed * 2)) / 0.26, 0) * 0.45 * peak * (0.5 + 0.7 * fold))
-    ledge = 4 * pitch
+    slope = np.hypot(*np.gradient(hill / pitch))
+    slope = sum(np.roll(slope, (a, b), (0, 1)) for a in (-1, 0, 1) for b in (-1, 0, 1)) / 9
+    ledge = 3 * pitch
     hill = ledge * (np.floor(hill / ledge) + np.clip((hill / ledge % 1) * 2.2 - 0.6, 0, 1))
     low = np.minimum(inward * 2.4, 1) * radius * 0.13 * (0.4 + 1.2 * rough)
     top = np.round((hill + low) / pitch).astype(int)
@@ -91,7 +93,7 @@ def island(radius: float, peak: float, seed: int, snowy: float, trees: int, crow
     zz = z[None, None]
     filled = land[..., None] & (zz <= top[..., None]) & (zz >= np.maximum(base, -down + 1)[..., None])
     strata = (zz * 1.0 + 3 * noise(x * scale * 4, y * scale * 4, seed + 3)[..., None]) % 9
-    cells = np.where(filled, np.where(strata < 4.2, INDEX["bank"], np.where(strata < 5.4, INDEX["scree"], INDEX["slate"])), 0)
+    cells = np.where(filled, np.where(strata < 1.9, INDEX["bank"], np.where(strata < 3.2, INDEX["scree"], INDEX["slate"])), 0)
     steep = np.zeros(land.shape, int)
     for axis in (0, 1):
         for step in (-1, 1):
@@ -100,7 +102,7 @@ def island(radius: float, peak: float, seed: int, snowy: float, trees: int, crow
     snow = cover > np.quantile(cover[land], 1 - snowy) if snowy > 0 else np.zeros(land.shape, bool)
     i, j = np.nonzero(land)
     surface = np.where(snow, INDEX["ice"], np.where(rough < 0.45, INDEX["moss"], INDEX["turf"]))
-    bare = steep >= 4
+    bare = slope > np.where(hill > 0.45 * peak, 1.15, 1.9)  # whole crags stay rock, whole shoulders keep their snow
     ok = ~bare[i, j]
     cells[i[ok], j[ok], (top + down)[i[ok], j[ok]]] = surface[i[ok], j[ok]]
     ok &= ~snow[i, j]
@@ -123,40 +125,32 @@ def island(radius: float, peak: float, seed: int, snowy: float, trees: int, crow
             for p in range(a - 2, a + 3):
                 for q in range(b - 2, b + 3):
                     column = np.flatnonzero(cells[p, q])
-                    if snow[a, b] and len(column) and MATERIALS[cells[p, q, column[-1]]] in ("needles", "fir") and rng.random() < 0.45:
+                    if snow[a, b] and len(column) and MATERIALS[cells[p, q, column[-1]]] in ("needles", "fir") and rng.random() < 0.35:
                         cells[p, q, column[-1]] = INDEX["ice"]
     return Voxels(cells, np.array([-n - 0.5, -n - 0.5, -down], float) * pitch, pitch)
 
 
-def cloud_bank(x: tuple[float, float], y: tuple[float, float], cover, seed: int, pitch: float = 6.0, spacing: float = 95.0) -> Voxels:
-    """Cumulus over a rectangle: heaps of round lobes on a flat base, stepped into blocks.
+def cloud_bank(x: tuple[float, float], y: tuple[float, float], cover, seed: int, pitch: float = 9.0, spacing: float = 260.0) -> Voxels:
+    """Separate banks of cumulus over a rectangle: round heaps in rows on one flat base, in a few large steps.
 
-    `cover(x, y)` gives the share of places, from 0 to 1, where a heap stands; heaps grow with it.
+    `cover(x, y)` gives the share of places, from 0 to 1, where a bank lies.
     """
     rng = np.random.default_rng(seed)
     gx, gy = (np.arange(*r, pitch) + pitch / 2 for r in (x, y))
-    top, low = (np.zeros((len(gx), len(gy))) for _ in range(2))
+    top = np.zeros((len(gx), len(gy)))
     spots = np.stack(np.meshgrid(np.arange(*x, spacing), np.arange(*y, spacing), indexing="ij"), -1).reshape(-1, 2)
-    spots = spots + rng.uniform(-0.5, 0.5, spots.shape) * spacing
-    share = cover(spots[:, 0], spots[:, 1])
-    stand = rng.random(len(spots)) < share
-    for (cx, cy), c in zip(spots[stand], share[stand]):
-        heap = spacing * rng.uniform(0.35, 0.85) * (0.6 + 0.6 * c)
-        stretch = rng.uniform(1.2, 2.4)
-        for k in range(int(rng.integers(12, 22))):
-            away = heap * rng.random() ** 0.7
-            turn = rng.uniform(0, 2 * np.pi)
-            px, py = cx + away * stretch * np.cos(turn), cy + away * np.sin(turn)
-            r = heap * rng.uniform(0.20, 0.50) * (1.2 - 0.6 * away / heap)
+    spots = spots + rng.uniform(-0.35, 0.35, spots.shape) * spacing
+    for cx, cy in spots[rng.random(len(spots)) < cover(spots[:, 0], spots[:, 1])]:
+        long, wide, turn = spacing * rng.uniform(0.38, 0.70), spacing * rng.uniform(0.16, 0.30), rng.uniform(-0.5, 0.5) - 0.8
+        for _ in range(int(rng.integers(10, 18))):
+            a, b = rng.normal(0, 0.5, 2).clip(-1, 1)
+            px, py = cx + a * long * np.cos(turn) - b * wide * np.sin(turn), cy + a * long * np.sin(turn) + b * wide * np.cos(turn)
+            r = spacing * rng.uniform(0.09, 0.21) * (1.15 - 0.6 * max(abs(a), abs(b)))
             i0, i1 = np.searchsorted(gx, (px - r, px + r))
             j0, j1 = np.searchsorted(gy, (py - r, py + r))
-            if i0 == i1 or j0 == j1:
-                continue
-            round_ = np.sqrt(np.maximum(1 - ((gx[i0:i1, None] - px) ** 2 + (gy[None, j0:j1] - py) ** 2) / r ** 2, 0))
-            top[i0:i1, j0:j1] = np.maximum(top[i0:i1, j0:j1], r * round_ * 0.95 + (round_ > 0) * heap * 0.16 * (1 - away / heap))
-            low[i0:i1, j0:j1] = np.maximum(low[i0:i1, j0:j1], r * round_ * 0.30)
-    up, down = np.round(top / pitch).astype(int), np.round(low / pitch).astype(int)
-    deep = int(down.max()) + 1
-    z = np.arange(-deep, int(up.max()) + 1)[None, None]
-    cells = ((up > 0)[..., None] & (z < up[..., None]) & (z >= -down[..., None])).astype(np.int8)
-    return Voxels(cells, np.array([x[0], y[0], -deep * pitch]), pitch)
+            if i0 < i1 and j0 < j1:
+                dome = np.sqrt(np.maximum(1 - ((gx[i0:i1, None] - px) ** 2 + (gy[None, j0:j1] - py) ** 2) / r ** 2, 0))
+                top[i0:i1, j0:j1] = np.maximum(top[i0:i1, j0:j1], r * dome)
+    up = np.round(top / pitch).astype(int)
+    cells = (np.arange(int(up.max()))[None, None] < up[..., None]).astype(np.int8)
+    return Voxels(cells, np.array([x[0], y[0], 0.0]), pitch)
