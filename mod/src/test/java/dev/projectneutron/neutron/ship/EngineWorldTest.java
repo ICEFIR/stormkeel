@@ -1,6 +1,7 @@
 package dev.projectneutron.neutron.ship;
 
 import dev.projectneutron.neutron.ship.EngineWorld.Blocks;
+import dev.projectneutron.neutron.ship.EngineWorld.Edits;
 import dev.projectneutron.neutron.ship.EngineWorld.Ground;
 import dev.projectneutron.neutron.ship.EngineWorld.Inserted;
 import dev.projectneutron.neutron.ship.EngineWorld.Material;
@@ -224,36 +225,44 @@ class EngineWorldTest {
     @Test
     void theLibraryRefusesWrongBuffersByItself() throws Exception {
         NativeSimLoader.ensureLoaded();
+        int room = EngineWorld.RESULT_BYTES;
         long world = raw("Create", 1, 0, 0);
-        ByteBuffer in = ByteBuffer.allocateDirect(256).order(ByteOrder.LITTLE_ENDIAN).putInt(0, EngineWorld.nameOf(EngineWorld.LAYOUT));
-        ByteBuffer out = ByteBuffer.allocateDirect(256).order(ByteOrder.LITTLE_ENDIAN);
+        ByteBuffer in = ByteBuffer.allocateDirect(room).order(ByteOrder.LITTLE_ENDIAN).putInt(0, EngineWorld.nameOf(EngineWorld.LAYOUT));
+        ByteBuffer out = ByteBuffer.allocateDirect(room).order(ByteOrder.LITTLE_ENDIAN);
         ByteBuffer none = ByteBuffer.allocateDirect(16).order(ByteOrder.LITTLE_ENDIAN);
         long size = 2;
-        assertEquals(0L, raw("Tick", world, in, 32, none, 0, out, 256));
+        assertEquals(0L, raw("Tick", world, in, 32, none, 0, none, 0, out, room));
         assertEquals(1, out.getLong(8));
-        assertEquals(size, raw("Tick", world, in, 31, none, 0, out, 256));
-        assertEquals(size, raw("Tick", world, in, 32, none, 0, out, 31));
-        assertEquals(size, raw("Tick", world, in, -1, none, 0, out, 256));
-        assertEquals(size, raw("Tick", world, in, 32, none, 0, out, 257), "longer than the buffer is");
-        assertEquals(size, raw("Tick", world, in, 32, none, 0, in, 256), "one buffer for both");
-        assertEquals(size, raw("Tick", world, ByteBuffer.allocate(256), 32, none, 0, out, 256), "a buffer on the heap");
-        assertEquals(size, raw("Tick", world, null, 32, none, 0, out, 256));
-        assertEquals(size, raw("Tick", world, in, 32, none, 0, null, 256));
-        assertEquals(size, raw("Tick", world, in, 32, none, 0, out.asReadOnlyBuffer(), 256), "a buffer that may only be read");
-        assertEquals(size, raw("Records", world, out.asReadOnlyBuffer(), 256));
-        assertEquals(0L, raw("Tick", world, in.asReadOnlyBuffer(), 32, none, 0, out, 256), "for input that is enough");
-        assertEquals(size, raw("Tick", world, in, 32, none, 17, out, 256), "longer than the buffer is");
-        assertEquals(size, raw("Tick", world, in, 32, null, 0, out, 256));
-        assertEquals(size, raw("Tick", world, in, 32, out, 16, out, 256), "ground and results in one buffer");
+        assertEquals(size, raw("Tick", world, in, 31, none, 0, none, 0, out, room));
+        assertEquals(size, raw("Tick", world, in, 32, none, 0, none, 0, out, 31));
+        assertEquals(size, raw("Tick", world, in, -1, none, 0, none, 0, out, room));
+        assertEquals(size, raw("Tick", world, in, 32, none, 0, none, 0, out, room + 1), "longer than the buffer is");
+        assertEquals(size, raw("Tick", world, in, 32, none, 0, none, 0, in, room), "one buffer for both");
+        assertEquals(size, raw("Tick", world, ByteBuffer.allocate(256), 32, none, 0, none, 0, out, room), "a buffer on the heap");
+        assertEquals(size, raw("Tick", world, null, 32, none, 0, none, 0, out, room));
+        assertEquals(size, raw("Tick", world, in, 32, none, 0, none, 0, null, room));
+        assertEquals(size, raw("Tick", world, in, 32, none, 0, none, 0, out.asReadOnlyBuffer(), room), "a buffer that may only be read");
+        assertEquals(size, raw("Records", world, out.asReadOnlyBuffer(), room));
+        assertEquals(0L, raw("Tick", world, in.asReadOnlyBuffer(), 32, none, 0, none, 0, out, room), "for input that is enough");
+        assertEquals(size, raw("Tick", world, in, 32, none, 17, none, 0, out, room), "longer than the buffer is");
+        assertEquals(size, raw("Tick", world, in, 32, null, 0, none, 0, out, room));
+        assertEquals(size, raw("Tick", world, in, 32, out, 16, none, 0, out, room), "ground and results in one buffer");
+        assertEquals(size, raw("Tick", world, in, 32, none, 0, none, 17, out, room), "longer than the buffer is");
+        assertEquals(size, raw("Tick", world, in, 32, none, 0, null, 0, out, room));
+        assertEquals(size, raw("Tick", world, in, 32, none, 0, out, 16, out, room), "changes and results in one buffer");
+        assertEquals(size, raw("Tick", world, in, 32, none, 0, none, 0, out, room - 1), "room for less than there may be");
+        assertEquals(size, raw("Lost", world, out.asReadOnlyBuffer(), room));
+        assertEquals(size, raw("Lost", world, null, 0));
+        assertEquals(size, raw("Cells", world, 1L, out.asReadOnlyBuffer(), room));
         assertEquals(size, raw("Insert", world, in, 127, out, 16));
         assertEquals(size, raw("Records", world, out, 15));
         in.putInt(0, in.getInt(0) + 1);
-        assertEquals(1L, raw("Tick", world, in, 32, none, 0, out, 256), "another layout");
+        assertEquals(1L, raw("Tick", world, in, 32, none, 0, none, 0, out, room), "another layout");
         in.putInt(0, in.getInt(0) - 1);
-        assertEquals(0L, raw("Tick", world, in, 32, none, 0, out, 256));
+        assertEquals(0L, raw("Tick", world, in, 32, none, 0, none, 0, out, room));
         assertEquals(3, out.getLong(8), "nothing of all that was a tick");
         assertEquals(0L, raw("Close", world));
-        assertEquals(4L, raw("Tick", world, in, 32, none, 0, out, 256));
+        assertEquals(4L, raw("Tick", world, in, 32, none, 0, none, 0, out, room));
         assertEquals(4L, raw("Close", world));
         long next = raw("Create", 1, 0, 0);
         assertNotEquals(world, next, "a handle names one world for good");
@@ -301,7 +310,8 @@ class EngineWorldTest {
     /** Something of each type that a method may ask for, good enough to get past every other check. */
     private static Object any(Class<?> type) {
         Object[] some = {
-            1L, 0, 0.5, NONE, LEVEL, new Vector3d(), new Vector3i(), Ground.SOFT, new long[64], MATERIALS, deck(2, 2)
+            1L, 0, 0.5, NONE, LEVEL, new Vector3d(), new Vector3i(), Ground.SOFT, new long[64], MATERIALS, deck(2, 2), new Edits(),
+            (EngineWorld.Sections) (x, y, z, bits) -> { }, (EngineWorld.Lost) (ship, x, y, z, material) -> { }
         };
         Class<?> boxed = MethodType.methodType(type).wrap().returnType();
         return Arrays.stream(some).filter(boxed::isInstance).findFirst().orElseThrow(() -> new AssertionError("Nothing to give for a " + type));
@@ -359,7 +369,7 @@ class EngineWorldTest {
             // Closes it too, somewhere in between, and that alone is no mistake.
             allThrow(IllegalStateException.class, thrownByAll(world), "close[");
             allThrow(IllegalStateException.class, thrownByAll(world), "close[");
-            allThrow(IndexOutOfBoundsException.class, thrownByAll(ships), "count[");
+            allThrow(IndexOutOfBoundsException.class, thrownByAll(ships), "count[", "refused[", "splits[", "ended[", "lost[");
             assertEquals(0, ships.count());
 
             Thread late = new Thread(() -> elsewhere.set(0, thrownByAll(world)));
@@ -385,7 +395,7 @@ class EngineWorldTest {
     }
 
     /**
-     * As many ships as may be, each with a helm and a push, news about the ground far above them, and every number of the
+     * As many ships as may be, each with a helm and a push, news about the ground far above them, an edit, and every number of the
      * result read. Java itself takes some
      * memory while it gets warm, and when that ends is chance. So this waits for five rounds in a row without a single
      * byte, but not for ever: a tick that makes garbage never gets there.
@@ -402,11 +412,12 @@ class EngineWorldTest {
             Quaterniond turn = new Quaterniond();
             Vector3i cell = new Vector3i();
             long[] section = new long[64];
+            Edits edits = new Edits();
             long[] bytes = new long[40];
             int clean = 0;
             for (int round = 0; round < bytes.length && clean < 5; round++) {
                 long before = threads.getCurrentThreadAllocatedBytes();
-                assertTrue(steerAndReadAll(world, 50, into, turn, cell, section) > 0);
+                assertTrue(steerAndReadAll(world, 50, into, turn, cell, section, edits) > 0);
                 bytes[round] = threads.getCurrentThreadAllocatedBytes() - before;
                 clean = bytes[round] == 0 ? clean + 1 : 0;
             }
@@ -415,7 +426,7 @@ class EngineWorldTest {
     }
 
     private static double steerAndReadAll(
-        EngineWorld world, int ticks, Vector3d into, Quaterniond turn, Vector3i cell, long[] section
+        EngineWorld world, int ticks, Vector3d into, Quaterniond turn, Vector3i cell, long[] section, Edits edits
     ) throws EngineFault {
         double sum = 0;
         for (int tick = 0; tick < ticks; tick++) {
@@ -428,8 +439,10 @@ class EngineWorldTest {
             world.sendSection(5, 100, 3, Ground.SOFT);
             world.setCell(50, 1605, 50, tick % 2 == 0 ? Ground.HARD : Ground.EMPTY);
             world.forgetSection(7, 100, 3);
-            sum += world.roughLeft() + world.plainLeft();
+            world.edit(tick, edits.clear().set(0, 0, 0, 1 + tick % 2).helm(0, 0, 0));
+            sum += world.roughLeft() + world.plainLeft() + world.setsLeft() + world.batchesLeft() + world.idsLeft();
             EngineWorld.Ships ships = world.tick();
+            sum += ships.refused().size() + ships.splits().size() + ships.ended().size() + ships.lost();
             for (int i = 0; i < ships.count(); i++) {
                 sum += ships.id(i) + ships.blocks(i) + ships.mass(i) + ships.position(i, into).x + ships.attitude(i, turn).w
                     + ships.centre(i, into).x + ships.velocity(i, into).x + ships.spin(i, into).x
