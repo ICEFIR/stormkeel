@@ -1,7 +1,7 @@
 //! Connected components over x runs. A ship has far fewer runs than blocks, so a full pass is cheap
 //! enough to run inside the tick whenever a break might have cut something loose.
 
-use crate::grid::BitGrid;
+use crate::grid::{BitGrid, face_neighbours};
 
 #[derive(Clone, Copy, Debug)]
 pub struct Run {
@@ -87,6 +87,117 @@ pub fn label(grid: &BitGrid) -> Labels {
         component,
         sizes,
     }
+}
+
+/// More lost cells than this are not looked at one by one.
+pub const MOST_LOST: usize = 2048;
+
+/// Whether a grid that was in one piece still is after it lost these cells, as far as that shows close by.
+///
+/// Lost cells that touch belong to one hole. If all cells around a hole still join up without it, then every
+/// way that led through the hole can go around it. If that holds for every hole, nothing came loose. It is
+/// only looked for in a window around each hole, so `false` means no more than that it did not show.
+pub fn still_joined(grid: &BitGrid, lost: &[[i32; 3]]) -> bool {
+    /// Cells around a hole in which the ways around it are looked for.
+    const MARGIN: i32 = 8;
+    const MOST_HOLES: usize = 32;
+    /// Longest side of a hole. With the margin it fits a word, and giving up stays cheap.
+    const LONGEST: i32 = 24;
+    type Box = [[i32; 3]; 2];
+    let touch = |a: &Box, b: &Box| (0..3).all(|i| a[0][i] <= b[1][i] + 1 && b[0][i] <= a[1][i] + 1);
+    let join = |a: Box, b: Box| -> Box {
+        let lo = [0, 1, 2].map(|i| a[0][i].min(b[0][i]));
+        [lo, [0, 1, 2].map(|i| a[1][i].max(b[1][i]))]
+    };
+    if lost.len() > MOST_LOST {
+        return false;
+    }
+    // Boxes around the holes. Two that touch become one, so no hole is ever taken for two.
+    let mut holes: Vec<Box> = Vec::new();
+    for &c in lost {
+        let mut new = [c, c];
+        if let Some(last) = holes.last_mut()
+            && touch(last, &new)
+        {
+            new = join(*last, new);
+            if *last == new {
+                continue;
+            }
+            holes.pop();
+        }
+        while let Some(i) = holes.iter().position(|h| touch(h, &new)) {
+            new = join(holes.swap_remove(i), new);
+        }
+        holes.push(new);
+        // Nothing close by helps against a cut through the whole ship.
+        let long = (0..3).any(|a| new[1][a] - new[0][a] >= LONGEST);
+        if long || holes.len() > MOST_HOLES {
+            return false;
+        }
+    }
+    let (mut solid, mut reached, mut around) = (Vec::new(), Vec::new(), Vec::new());
+    holes.iter().all(|hole| {
+        let lo = hole[0].map(|v| (v - MARGIN).max(0));
+        let hi = [0, 1, 2].map(|a| (hole[1][a] + MARGIN).min(grid.dims[a] - 1));
+        let [wide, ny, nz] = [0, 1, 2].map(|a| (hi[a] - lo[a] + 1) as usize);
+        let place = |c: [i32; 3]| {
+            let [x, y, z] = [0, 1, 2].map(|a| (c[a] - lo[a]) as usize);
+            (z * ny + y, 1u64 << x)
+        };
+        solid.clear();
+        for z in lo[2]..=hi[2] {
+            for y in lo[1]..=hi[1] {
+                solid.push(grid.bits(lo[0], y, z) & (u64::MAX >> (64 - wide)));
+            }
+        }
+        around.clear();
+        around.resize(ny * nz, 0u64);
+        let mut start = None;
+        let inside = |c: &&[i32; 3]| (0..3).all(|a| c[a] >= hole[0][a] && c[a] <= hole[1][a]);
+        for &c in lost.iter().filter(inside) {
+            for n in face_neighbours(c).into_iter().filter(|&n| grid.get(n)) {
+                let (row, bit) = place(n);
+                around[row] |= bit;
+                start = Some((row, bit));
+            }
+        }
+        let Some((row, bit)) = start else {
+            // Nothing is left beside it. Whether that was all there was is for others to say.
+            return false;
+        };
+        reached.clear();
+        reached.resize(ny * nz, 0u64);
+        reached[row] = bit;
+        loop {
+            let mut grown = false;
+            let mut spread = |i: usize, reached: &mut [u64]| {
+                let (y, z) = (i % ny, i / ny);
+                let mut near = reached[i];
+                near |= if y > 0 { reached[i - 1] } else { 0 };
+                near |= if y + 1 < ny { reached[i + 1] } else { 0 };
+                near |= if z > 0 { reached[i - ny] } else { 0 };
+                near |= if z + 1 < nz { reached[i + ny] } else { 0 };
+                let new = fill(solid[i], near);
+                grown |= new != reached[i];
+                reached[i] = new;
+            };
+            (0..ny * nz).for_each(|i| spread(i, &mut reached));
+            (0..ny * nz).rev().for_each(|i| spread(i, &mut reached));
+            if around.iter().zip(&reached).all(|(a, r)| a & !r == 0) {
+                return true;
+            }
+            if !grown {
+                return false;
+            }
+        }
+    })
+}
+
+/// All bits of the runs in `runs` that `from` touches.
+fn fill(runs: u64, from: u64) -> u64 {
+    // Adding a bit of a run carries through to its end.
+    let up = |runs: u64, from: u64| (runs.wrapping_add(from & runs) ^ runs | from) & runs;
+    up(runs, from) | up(runs.reverse_bits(), from.reverse_bits()).reverse_bits()
 }
 
 fn push_runs(row: &[u64], nx: i32, y: i32, z: i32, out: &mut Vec<Run>) {
