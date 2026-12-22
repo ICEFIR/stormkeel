@@ -1452,11 +1452,6 @@ impl PairState {
         lists || self.travel != f64::INFINITY && away <= NEAR + self.travel.min(1.0)
     }
 
-    /// Changes of the ground further away than this never make a difference.
-    pub fn ground_reach(&self) -> f64 {
-        NEAR + self.slack.max(1.0)
-    }
-
     pub fn find_bricks(&mut self, a: &Body, b: Option<&Body>, terrain: &Terrain, travel: f64) {
         let (map, target) = relative(a, b, terrain);
         let mut bricks = std::mem::take(&mut self.bricks);

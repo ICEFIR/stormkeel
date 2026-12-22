@@ -117,10 +117,13 @@ ILORA_KINDS: dict[str, Kind] = {  # the fae fleet
 }
 
 
+LINES = ("neutron:crystal_conduit", "neutron:crystal_conduit_half")  # thin lines on a surface, see `lines`
+
+
 def used_ids() -> set[str]:
     """Every block our builds may place, whichever parts of them are loaded."""
     from ship_parts.solaric_kit import THINGS   # adds the kinds of the harbour
-    return {f"minecraft:{name}" if ":" not in name else name for name in THINGS} | {name.partition("[")[0] for k in KINDS.values() for name in k[1:] if name}
+    return {*LINES} | {f"minecraft:{name}" if ":" not in name else name for name in THINGS} | {name.partition("[")[0] for k in KINDS.values() for name in k[1:] if name}
 
 
 class Block(NamedTuple):

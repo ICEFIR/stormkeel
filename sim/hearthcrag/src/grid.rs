@@ -124,6 +124,15 @@ impl BitGrid {
         out
     }
 
+    /// The 64 cells of a row from `x` on, which has to lie in the grid, as the row does. Those beyond its end
+    /// are empty.
+    #[inline]
+    pub(crate) fn bits(&self, x: i32, y: i32, z: i32) -> u64 {
+        let (row, w) = (self.row(y, z), x as usize >> 6);
+        let next = row.get(w + 1).map_or(0, |n| n << 1 << (63 - (x & 63)));
+        row[w] >> (x & 63) | next
+    }
+
     /// Eight bits of a brick row; `x` must be a multiple of eight.
     #[inline]
     pub fn byte(&self, x: i32, y: i32, z: i32) -> u8 {
