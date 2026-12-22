@@ -1,4 +1,4 @@
-//! Server-authoritative world economy, regional supply/demand markets,
+//! Server-authoritative economy, regional supply/demand markets,
 //! salvage valuation (with EMP intact-capture bonuses), and power-bloc standing (D-014).
 
 use serde::{Deserialize, Serialize};
@@ -61,7 +61,7 @@ impl Commodity {
             Commodity::WildBlossomHoney => "Wild Blossom Honey",
             Commodity::CryoCoolant => "Cryo Coolant",
             Commodity::ArtilleryShells => "Artillery Shells",
-            Commodity::PhysicalMissiles => "Physical Swarm Missiles",
+            Commodity::PhysicalMissiles => "Rack Missiles",
             Commodity::ArcaneCharges => "Arcane Charges",
             Commodity::TungstenOre => "Tungsten Ore",
             Commodity::TimberWeave => "Timber-Weave",
@@ -259,7 +259,7 @@ impl StationMarket {
     }
 
     /// Step local production & war/civil consumption for one macro hour.
-    /// Returns total physical units produced + consumed (for X4 warehouse liveness telemetry).
+    /// Returns total physical units produced + consumed (for warehouse liveness telemetry).
     pub fn step_production_and_consumption(
         &mut self,
         produce_per_hour: &[u32; Commodity::COUNT],

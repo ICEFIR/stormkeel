@@ -179,7 +179,7 @@ public final class NeutronLabService {
                 });
                 yield new LabActionResult(
                     true,
-                    String.format("[Neutron Lab] swarm 8-Missile Curving Salvo fired (%d sim events emitted).", events.size())
+                    String.format("[Neutron Lab] Curving Salvo of 8 Missiles fired (%d sim events emitted).", events.size())
                 );
             }
             case NeutronLabActionPayload.ACTION_DEMO_CARRIER_VS_AA -> {

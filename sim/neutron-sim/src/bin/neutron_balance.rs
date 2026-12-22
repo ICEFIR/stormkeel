@@ -8,6 +8,7 @@ use std::process::ExitCode;
 
 use neutron_sim::arena::run_combat_arena;
 use neutron_sim::balance::BalanceConfig;
+use neutron_sim::factions::EmpireId;
 use neutron_sim::world_graph::run_economy_soak;
 
 fn load_cfg(config_dir: Option<PathBuf>) -> Result<BalanceConfig, String> {
@@ -168,12 +169,14 @@ fn main() -> ExitCode {
                 rep.total_corsair_raids
             );
             println!(
-                "Lifetime Faucet/Sink: {:.2} | Recurring Faucet/Sink: {:.2} | Mean City Turnover: {:.1} units/hr | Arbitrage Fuzz: {}\n",
+                "Lifetime Faucet/Sink: {:.2} | Recurring Faucet/Sink: {:.2} | Mean City Turnover: {:.1} units/hr | Arbitrage Fuzz: {}",
                 rep.global_faucet_sink_ratio,
                 rep.recurring_faucet_sink_ratio,
                 rep.mean_city_turnover_per_hour,
                 if rep.arbitrage_fuzz_passed { "PASS" } else { "FAIL" }
             );
+            let crisis = rep.crisis_hour.map_or("never".into(), |h| format!("hour {h}"));
+            println!("Drill crisis: {crisis} | Wars at the end: {} | Relief delivered: {}\n", rep.final_wars, rep.relief_delivered);
             println!("| Bot Archetype | Final Cr | Earned | Sinks | Corvette | Cruiser | Dreadnought | Leviathan |");
             println!("|---|---:|---:|---:|---:|---:|---:|---:|");
             let fmt_hr = |o: Option<f64>| o.map(|h| format!("{h:.0}h")).unwrap_or_else(|| "-".into());
@@ -255,11 +258,13 @@ fn main() -> ExitCode {
                 if !ok {
                     failures += 1;
                 }
+                let empire: Result<EmpireId, _> = toml::Value::from(ship.empire.as_str()).try_into();
+                let empire = empire.map_or(ship.empire.as_str(), |id| cfg.factions.empire_name(id));
                 println!(
                     "| {} | {} | {} | {:.1}t | {} Cr | {:.1}/{:.1} ({:.2}x) | {} | {} |",
                     ship.name,
                     ship.ship_class,
-                    ship.empire,
+                    empire,
                     est_mass_tons,
                     ship.unit_cost_credits,
                     heat_load,

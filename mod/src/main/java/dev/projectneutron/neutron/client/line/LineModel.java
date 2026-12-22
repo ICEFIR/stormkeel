@@ -200,14 +200,14 @@ public record LineModel(List<Layer> layers) implements IUnbakedGeometry<LineMode
             for (int i = 0; i < 4; i++) {
                 int k = back ? 3 - i : i;
                 quad.addVertex(at[k].x, at[k].y, at[k].z).setColor(-1)
-                    .setUv(sprite.getU(texture(corners[k][s], s)), sprite.getV(texture(corners[k][t], t)))
+                    .setUv(sprite.getU(texture(box, corners[k][s], s)), sprite.getV(texture(box, corners[k][t], t)))
                     .setLight(LightTexture.pack(light, light)).setNormal(normal.x, normal.y, normal.z);
             }
             quads.add(quad.bakeQuad());
         }
 
-        private static float texture(double at, int which) {
-            return (float) Math.clamp((which == 2 ? 16 - at : at + 8) / 16, 0, 1);
+        private static float texture(LineBoxes.Box box, double at, int which) {
+            return (float) (which == 0 ? box.column(at) / 16 : Math.clamp((which == 2 ? 16 - at : at + 8) / 16, 0, 1));
         }
     }
 }

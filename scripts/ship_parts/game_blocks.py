@@ -22,16 +22,25 @@ def listed() -> States:
     return json.loads(LIST.read_text())
 
 
+def parse(block: str) -> tuple[str, dict[str, str]]:
+    """Id and properties of a block written as in a command. Nothing may be said twice, for only one of the two would count."""
+    plain, _, rest = block.partition("[")
+    pairs = [tuple(pair.split("=", 1)) for pair in rest.removesuffix("]").split(",")] if rest else []
+    state = dict(pairs)
+    if len(state) < len(pairs):
+        raise KeyError(f"{block} gives a property twice")
+    return plain, state
+
+
 @lru_cache(maxsize=None)
 def real(block: str) -> str:
     """The block, written as in a command, if the game has it in that state."""
-    plain, _, rest = block.partition("[")
+    plain, state = parse(block)
     if plain not in listed():
         raise KeyError(f"{block}: no block {plain} in {LIST.name}")
-    for pair in rest.removesuffix("]").split(",") if rest else ():
-        key, _, value = pair.partition("=")
+    for key, value in state.items():
         if value not in listed()[plain].get(key, ()):
-            raise KeyError(f"{block}: {plain} has no state {pair}")
+            raise KeyError(f"{block}: {plain} has no state {key}={value}")
     return block
 
 

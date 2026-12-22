@@ -128,6 +128,12 @@ public final class BuildingBlocks {
     public static final DeferredBlock<Block> OXBLOOD_PANEL =
         block("oxblood_panel", () -> Properties.of().mapColor(MapColor.COLOR_RED).strength(2, 3).sound(SoundType.WOOD).ignitedByLava());
 
+    public static final DeferredBlock<ClockFaceBlock> CLOCK_FACE = add("clock_face", ClockFaceBlock::new, BuildingBlocks::clock);
+    public static final DeferredBlock<GreatClockBlock> GREAT_CLOCK_FACE =
+        add("great_clock_face", GreatClockBlock::new, () -> clock().lightLevel(s -> s.getValue(GreatClockBlock.PART) == GreatClockBlock.MIDDLE ? 9 : 0).pushReaction(PushReaction.BLOCK));
+    public static final DeferredBlock<FishingNetBlock> FISHING_NET =
+        add("fishing_net", FishingNetBlock::new, () -> Properties.of().mapColor(MapColor.WOOD).strength(0.3f).sound(SoundType.WOOL).noCollission().noOcclusion().ignitedByLava());
+
     static {
         stairsAndSlab(RIVETED_IRON, BuildingBlocks::iron);
         add("riveted_iron_upright_slab", UprightSlabBlock::new, BuildingBlocks::iron);
@@ -171,6 +177,7 @@ public final class BuildingBlocks {
         add("cream_plaster_upright_slab", UprightSlabBlock::new, BuildingBlocks::plaster);
         add("deepslate_tile_upright_slab", UprightSlabBlock::new, () -> hard(MapColor.DEEPSLATE, 3.5f, 6, SoundType.DEEPSLATE_TILES));
         add("copper_shingle_upright_slab", UprightSlabBlock::new, () -> metal(MapColor.COLOR_ORANGE, 3, 6));
+        add("weathered_copper_shingle_upright_slab", UprightSlabBlock::new, () -> metal(MapColor.WARPED_STEM, 3, 6));
     }
 
     private BuildingBlocks() {}
@@ -219,6 +226,10 @@ public final class BuildingBlocks {
 
     private static Properties brass() {
         return metal(MapColor.COLOR_ORANGE, 3.5f, 7);
+    }
+
+    private static Properties clock() {
+        return metal(MapColor.COLOR_BROWN, 2, 6).noCollission().noOcclusion();
     }
 
     private static Properties plaster() {

@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import numpy as np
 
 from ship_parts import solaric_blocks  # noqa: F401  (the list holds its kinds too)
-from ship_parts.block_grid import AIR, KINDS, Blocks, Overlap, join, used_ids
+from ship_parts.block_grid import AIR, KINDS, Blocks, Overlap, floating, join, used_ids
 from ship_parts.block_mesh import BlockMesh
 from ship_parts.clearance import Matter, meets_each
 from ship_parts.crag import Crag, demo_plan
@@ -27,24 +27,6 @@ def game_is_here() -> bool:
         return bool(find_jars())
     except FileNotFoundError:
         return False
-
-
-def floating(g: Blocks) -> set:
-    """Cells with no chain of neighbours to the largest connected piece."""
-    left = {c for c, b in g.cells.items() if b is not AIR}
-    groups = []
-    while left:
-        stack = [left.pop()]
-        group = set(stack)
-        while stack:
-            x, y, z = stack.pop()
-            for c in ((x + 1, y, z), (x - 1, y, z), (x, y + 1, z), (x, y - 1, z), (x, y, z + 1), (x, y, z - 1)):
-                if c in left:
-                    left.remove(c)
-                    group.add(c)
-                    stack.append(c)
-        groups.append(group)
-    return set().union(*sorted(groups, key=len)[:-1])
 
 
 class DwarvenBuildingsTest(unittest.TestCase):

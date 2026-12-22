@@ -26,7 +26,7 @@ from ship_parts import game_textures
 from ship_parts.block_models import Models
 
 TINT = {"leaves": (0.30, 0.46, 0.13), "grass": (0.36, 0.55, 0.20), "water": (0.10, 0.27, 0.42)}
-LIGHT = {"lantern": 60.0, "campfire": 60.0, "shroomlight": 60.0, "torch": 40.0, "wall_torch": 40.0, "candle": 15.0, "copper_bulb": 60.0, "brass_window": 14.0, "brass_window_pane": 9.0, "redstone_lamp": 60.0}
+LIGHT = {"lantern": 60.0, "campfire": 60.0, "shroomlight": 60.0, "torch": 40.0, "wall_torch": 40.0, "candle": 15.0, "copper_bulb": 60.0, "brass_window": 14.0, "brass_window_pane": 9.0, "redstone_lamp": 60.0, "great_clock_face": 12.0}
 WARM = (1.0, 0.62, 0.28)
 SKIES = {   # sun strength, colour, sky at the horizon and above, strength, exposure, glow of lamps
     "day": dict(sun=3.6, warm=(1.0, 0.93, 0.80), low=(0.78, 0.86, 0.94), high=(0.30, 0.52, 0.85), sky=0.85, exposure=0.35, lamps=0.12, glow=1.2),
@@ -67,7 +67,7 @@ def material(models: Models, texture: str, tint: str, plain: str, look: dict) ->
     elif px[..., 3].min() < 0.99:
         nt.links.new(tex.outputs["Alpha"], bsdf.inputs["Alpha"])
     name = base(plain)
-    if name in LIGHT and not ("campfire" in name and "log" in texture and "lit" not in texture):
+    if name in LIGHT and not ("campfire" in name and "log" in texture and "lit" not in texture) and not ("clock" in name and "dial" not in texture):
         lum = px[..., :3] @ np.array([0.3, 0.59, 0.11], np.float32)
         bright = lum > (0.55 if "window" in name else 0.45)
         shine = np.concatenate([px[..., :3] * bright[..., None], np.ones_like(px[..., 3:])], -1).astype(np.float32)
@@ -77,7 +77,7 @@ def material(models: Models, texture: str, tint: str, plain: str, look: dict) ->
         light = nt.nodes.new("ShaderNodeTexImage")
         light.image, light.interpolation = em, "Closest"
         nt.links.new(light.outputs["Color"], bsdf.inputs["Emission Color"])
-        bsdf.inputs["Emission Strength"].default_value = look["glow"] * (0.55 if "window" in name else 1.0)
+        bsdf.inputs["Emission Strength"].default_value = look["glow"] * (0.55 if "window" in name else 0.16 if "clock" in name else 1.0)
         m.cycles.emission_sampling = "NONE"   # the lamps placed beside them do the lighting
     return m
 
@@ -98,7 +98,7 @@ def add_lamps(scene: bpy.types.Scene, states: dict, look: dict) -> None:
     shared: dict[float, bpy.types.Light] = {}
     for (x, y, z), state in states.items():
         watts = LIGHT.get(base(state.partition("[")[0]))
-        if not watts or "lit=false" in state:
+        if not watts or "lit=false" in state or "part=" in state and "part=4" not in state and "clock" in state:   # a great clock has its light in the middle
             continue
         if watts not in shared:
             lamp = shared[watts] = bpy.data.lights.new("lamp", "POINT")

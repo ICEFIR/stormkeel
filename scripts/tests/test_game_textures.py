@@ -8,9 +8,12 @@ import tempfile
 import unittest
 import zipfile
 
+import numpy as np
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import building_blocks as bb  # noqa: E402
+from ship_parts.block_models import Models  # noqa: E402
 from ship_parts.game_textures import SIDES, GameFiles, glow_of  # noqa: E402
 
 FILES = {
@@ -99,6 +102,19 @@ class GameTextures(unittest.TestCase):
             self.assertEqual({side: "neutron:block/" + ("gallery_window_amber" if side == front else "dusk_plate") for side in SIDES}, shown)
         self.assertEqual("neutron:block/gallery_window_blue", self.files.sides("neutron:gallery_window_steep_slope")["south"].texture)
 
+    def test_a_mesh_turns_with_its_block(self) -> None:
+        """A clock lies against the wall behind it, with its dial on the side it faces, and every hour has a hand of its own."""
+        for facing, away in {"north": (0, 1), "south": (0, -1), "west": (-1, 0), "east": (1, 0)}.items():   # x east, y north
+            faces = Models(self.files).faces(f"neutron:clock_face[facing={facing},hour=3,quarter=0]")
+            self.assertEqual({"neutron:block/clock_dial", "neutron:block/clock_hand", "neutron:block/riveted_bronze"}, {f.texture for f in faces})
+            points = np.concatenate([f.corners for f in faces])[:, :2] - 0.5
+            self.assertTrue((points @ np.array(away) < 0).all(), facing)
+            dial = next(f.corners for f in faces if f.texture.endswith("dial"))
+            looks = np.cross(dial[1] - dial[0], dial[2] - dial[1])
+            self.assertGreater(looks[:2] @ np.array(away), 0, facing)
+        hands = {tuple(np.concatenate([f.corners for f in Models(self.files).faces(f"neutron:great_clock_face[hour={h}]")]).round(4).ravel()) for h in range(12)}
+        self.assertEqual(12, len(hands))
+
     def test_a_pillar_runs_along_its_axis(self) -> None:
         for axis, ends, along in (("x", ("east", "west"), 0), ("y", ("up", "down"), 1), ("z", ("north", "south"), 2)):
             for side, shown in self.files.sides(f"neutron:holdstone_pillar[axis={axis}]").items():
@@ -128,3 +144,5 @@ class GameTextures(unittest.TestCase):
     def test_unknown_blocks_are_an_error(self) -> None:
         with self.assertRaises(FileNotFoundError):
             self.files.faces("create:no_such_block")
+        with self.assertRaisesRegex(KeyError, "gives a property twice"):
+            self.files.resolve("neutron:quenchglass[axis=bad,axis=x]")
