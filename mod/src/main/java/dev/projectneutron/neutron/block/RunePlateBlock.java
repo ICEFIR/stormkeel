@@ -63,7 +63,7 @@ public class RunePlateBlock extends Block {
             return InteractionResult.PASS;
         }
         if (!level.isClientSide) {
-            level.setBlock(pos, state.cycle(player.isSecondaryUseActive() ? LIT : SIGN), Block.UPDATE_ALL);
+            level.setBlock(pos, player.isSecondaryUseActive() ? state.cycle(LIT) : state.cycle(SIGN), Block.UPDATE_ALL);
             level.playSound(null, pos, SoundEvents.CHISELED_BOOKSHELF_INSERT, SoundSource.BLOCKS, 1, 0.7f);
         }
         return InteractionResult.sidedSuccess(level.isClientSide);
