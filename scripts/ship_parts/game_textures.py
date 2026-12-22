@@ -229,7 +229,7 @@ class GameFiles:
         if kind != "neoforge:obj" or (more := {"transform", "visibility"} & data.keys()):
             raise ValueError(f"model {name}: {kind if kind != 'neoforge:obj' else ' and '.join(more)} is not drawn here")
         space, path = _split(data["model"])
-        return faces(lambda file: self.read(f"assets/{file}"), f"{space}/{path}", data.get("mtl_override"))
+        return faces(lambda file: self.read(f"assets/{file}"), f"{space}/{path}", data.get("mtl_override"), data.get("flip_v", False))
 
     def _skin(self, entry: Any) -> tuple[str, str]:
         skin, _ = self._model((entry[0] if isinstance(entry, list) else entry)["model"])
