@@ -9,7 +9,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from ship_parts.block_grid import AIR, SOUTH, Blocks, Cell
+from ship_parts.block_grid import AIR, FITTED, SOUTH, Block, Blocks, Cell
 from ship_parts.dwarven_kit import Range
 
 
@@ -79,6 +79,8 @@ class Named(Blocks):
         self.exclusive = exclusive
         self.owner: dict[Cell, str] = {}
         self.needed: set[str] = set()
+        self.whole: set[str] = set()
+        self.standing: set[str] = set()
 
     def cell(self, x: int, d: int, z: int) -> Cell:
         return x, d, z
@@ -88,6 +90,14 @@ class Named(Blocks):
         if needed:
             self.needed.add(name)
         return Pen(self, name)
+
+    def fitting(self, name: str, stands: bool = True) -> Pen:
+        """The pen for a small thing that is only right when all of it is there: a crystal, a mast, the gold it stands on. It also
+        needs a firm face under every block, unless it lies in the ship and does not stand. See `check_fittings`."""
+        self.whole.add(name)
+        if stands:
+            self.standing.add(name)
+        return self.pen(name)
 
     def pens(self, *names: str) -> tuple[Pen, ...]:
         return tuple(self.pen(name) for name in names)
@@ -104,26 +114,33 @@ class Named(Blocks):
                 self.owner[cell] = other.owner[x, y, z]
         if isinstance(other, Named):
             self.needed |= other.needed
+            self.whole |= other.whole
+            self.standing |= other.standing
 
     def mirrored(self) -> "Named":
         g = Named(self.exclusive)
         g.cells = super().mirrored().cells
         g.owner = {(x, -y - 1, z): name for (x, y, z), name in self.owner.items()}
-        g.needed = set(self.needed)
+        g.needed, g.whole, g.standing = set(self.needed), set(self.whole), set(self.standing)
         return g
 
     def said(self, where: str) -> "Named":
         """The same blocks with `where` behind the name of every feature, for one of several alike."""
         g = Named(self.exclusive)
         g.cells, g.owner, g.needed = dict(self.cells), {c: f"{n} {where}" for c, n in self.owner.items()}, {f"{n} {where}" for n in self.needed}
+        g.whole, g.standing = ({f"{n} {where}" for n in names} for names in (self.whole, self.standing))
         return g
 
     def check(self, within: Blocks | None = None) -> None:
-        """Refuse a size at which a needed feature has no block left, here or `within` the ship this was placed into."""
+        """Refuse a size at which a needed feature has no block left, or a fitting not all of them, here or `within` the ship
+        this was placed into."""
         whole = within or self
         left = {self.owner[c] for c, b in self.cells.items() if c in self.owner and b is not AIR and whole.cells.get(c, AIR) == b}
         if gone := sorted(self.needed - left):
             raise ValueError(f"no blocks in the {', '.join(gone)}")
+        for c, name in self.owner.items():
+            if name in self.whole and whole.cells.get(c, AIR) != self.cells[c]:
+                raise ValueError(f"the {name} is not whole: a {self.cells[c].kind} is missing at {c}")
 
 
 class Side(Named):
@@ -138,3 +155,37 @@ class Side(Named):
         g.place(self)
         g.place(self.mirrored())
         return g
+
+
+def check_fittings(ship: Blocks, sides: list[tuple[Side, bool]]) -> None:
+    """Refuse a finished ship on which a small thing is missing, hangs in the air or belongs to no part.
+
+    `sides` are the port sides it was built from, each with whether it stands below as well, upside down. Every block of a
+    fitting has to be there on both sides, and what stands needs a whole face under it; the upper pieces of a mast stand on
+    the piece before them. No small model may stand anywhere that no pen has drawn it."""
+    known = set()
+    for port, below in sides:
+        for (x, y, z), b in port.cells.items():
+            name = port.owner.get((x, y, z), "")
+            if b is AIR or name not in port.whole:
+                continue
+            for side, j in (("port", y), ("starboard", -y - 1)):
+                for under in (False, True) if below else (False,):
+                    at, where = (x, j, -z - 1 if under else z), f"the {name} to {side}{' under the ship' if under else ''}"
+                    have, hangs = ship.cells.get(at, AIR), b.top != under
+                    if (have.kind, have.shape) != (b.kind, b.shape) or b.kind in FITTED and have.top != hangs:
+                        raise ValueError(f"{where} is not whole: a {b.kind} is missing at {at}")
+                    known.add(at)
+                    foot = x, j, at[2] + (1 if hangs else -1)
+                    if name in port.standing and not (_follows(ship.cells.get(foot, AIR), have) if have.kind in UPPER else ship.firm(foot, hangs)):
+                        raise ValueError(f"{where} has nothing firm {'over' if hangs else 'under'} it at {at}")
+    for c, b in ship.cells.items():
+        if b.kind in FITTED and c not in known:
+            raise ValueError(f"a {b.kind} stands at {c} that no part of the ship has named")
+
+
+UPPER = {"spire_shaft": ("spire_base", "spire_shaft"), "spire_tip": ("spire_base", "spire_shaft")}   # on what each piece of a mast stands
+
+
+def _follows(foot: Block, piece: Block) -> bool:
+    return foot.kind in UPPER[piece.kind] and foot.top == piece.top

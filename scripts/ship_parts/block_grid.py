@@ -80,10 +80,10 @@ KINDS: dict[str, Kind] = {
     "lava": Kind("lava", "minecraft:magma_block"),
     **{look: Kind(look, "minecraft:lava") for look in LOOKS},  # forge lava: a lake, falls and streams
     "crack": Kind("crack", "neutron:ember_seam[facing=down]"),      # a dark plate with one glowing line along its foot
-    "crack_x": Kind("crack_x", "neutron:ember_seam[facing=east]"),  # the same block with its glowing foot towards the stern, for rings round an engine
+    "crack_x": Kind("crack_x", "neutron:ember_seam[facing=?]"),  # the same block with its glowing foot towards its facing: the stern, for rings round an engine
     "ember": Kind("ember", "neutron:ember_line[glow=dull]"),
     "honey": Kind("honey", "neutron:honeyglass"),
-    "cyan": Kind("cyan", "neutron:quenchglass[axis=x]"),
+    "cyan": Kind("cyan", "neutron:quenchglass[axis=?]"),
     "seam": Kind("seam", "neutron:ember_line[glow=lit]"),
     "bars": Kind("iron_dk", other="create:andesite_bars"),
     "joist": Kind("oak_dk", "minecraft:dark_oak_planks", "minecraft:dark_oak_slab", "minecraft:dark_oak_stairs"),
@@ -113,14 +113,14 @@ ILORA_KINDS: dict[str, Kind] = {  # the fae fleet
     "focus": _PANE,  # glows softly at rest, dimmer than the conduit that leads to it
     "cut_crystal": Kind("sapphire_hot", other="neutron:cut_crystal"),
     **{f"spire_{part}": Kind("ivory", other=f"neutron:crystal_spire[part={part}]") for part in ("base", "shaft", "tip")},
-    **{f"hinge_{part}": Kind("gold", other=f"neutron:petal_hinge[axis=x,part={part}]") for part in ("axle", "drum")},
+    **{f"hinge_{part}": Kind("gold", other=f"neutron:petal_hinge[axis=?,part={part}]") for part in ("axle", "drum")},
     "collector": _PANE, "collector_lamp": _LAMP,
     "drive": _PANE, "drive_lamp": _LAMP,
 }
 
 
 LINES = ("neutron:crystal_conduit", "neutron:crystal_conduit_half", "neutron:vermilion_line", "neutron:gold_line")  # thin lines on a surface, see `lines`
-# Small models with a form of their own, by the block and the part `block_meshes` draws. They stand, or hang when `top`; a hinge lies along x.
+# Small models with a form of their own, by the block and the part `block_meshes` draws. They stand, or hang when `top`; a hinge lies along its facing.
 FITTED = {"cut_crystal": ("cut_crystal", ""), **{f"spire_{part}": ("crystal_spire", part) for part in ("base", "shaft", "tip")}, **{f"hinge_{part}": ("petal_hinge", part) for part in ("axle", "drum")}}
 PAINT = {"white": "ivory", "gold": "gold", "crystal": "sapphire_hot", "heart": "lamp"}   # what the palette calls their materials
 
@@ -237,6 +237,8 @@ class Blocks:
         """The same build on the other side of the plane z = 0, for shapes that have an upper and a lower form or need none."""
         g = Blocks()
         for (x, y, z), b in self.cells.items():
+            if b is not AIR and ("facing=down" in b.id or "facing=up" in b.id):
+                raise ValueError(f"{b.id} has no form upside down")
             fitted = b.shape == "own" and b.kind in FITTED
             if not fitted and b.shape not in ("cube", "half", "slab", "stairs", "corner"):
                 raise ValueError(f"a {b.shape} of {b.kind} has no form upside down")
@@ -253,9 +255,14 @@ class Blocks:
         b = self.cells.get(cell)
         return b is not None and b.shape == "cube" and b is not AIR
 
+    def firm(self, cell: Cell, below: bool = False) -> bool:
+        """Whether a block has a whole face on top, or `below`, on which something can stand or from which it can hang."""
+        b = self.cells.get(cell, AIR)
+        return self.solid(cell) or b.shape in ("slab", "stairs", "corner") and b.top != below
+
     def ids(self) -> Counter:
         """Weight of the build: how many of each block it takes. A door fills two cells and counts as two."""
-        return Counter(real(b.id) for b in self.cells.values() if b is not AIR)
+        return Counter(real(b.id.partition("[")[0] if "?" in b.id else b.id) for b in self.cells.values() if b is not AIR)
 
     def weight(self) -> int:
         return sum(self.ids().values())
@@ -451,7 +458,7 @@ def _fitting(m: BlockMesh, b: Block, cell: Cell, state: str) -> None:
     name, part = FITTED[b.kind]
     for solid in FITTINGS[name][part].solids:
         x, up, z = np.array([f.corners for f in solid]).transpose(2, 0, 1) / 16
-        faces = np.stack([up, -z + 0.5, -x + 0.5] if name == "petal_hinge" else [x + 0.5, -z + 0.5, 1 - up if b.top else up], -1) + cell
+        faces = np.stack(([up, -z + 0.5, -x + 0.5] if b.facing in (EAST, WEST) else [z + 0.5, up, -x + 0.5]) if name == "petal_hinge" else [x + 0.5, -z + 0.5, 1 - up if b.top else up], -1) + cell
         faces = faces[:, ::-1] if b.top and name != "petal_hinge" else faces   # turned over, a face runs the other way round
         m.solids.append(faces)
         material = solid[0].material
