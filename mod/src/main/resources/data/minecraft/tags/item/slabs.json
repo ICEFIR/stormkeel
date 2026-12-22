@@ -8,6 +8,8 @@
     "neutron:vermilion_inlay_slab",
     "neutron:dusk_rib_slab",
     "neutron:crystal_panel_slab",
-    "neutron:holdstone_brick_slab"
+    "neutron:holdstone_brick_slab",
+    "neutron:gold_trim_slab",
+    "neutron:dusk_plate_slab"
   ]
 }

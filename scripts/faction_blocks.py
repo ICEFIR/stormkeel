@@ -22,8 +22,8 @@ STEPS = "abcde"
 BASE: dict[str, RGB] = {
     "bronze": (0.46, 0.33, 0.165), "bronze_dark": (0.25, 0.17, 0.095), "warm_iron": (0.235, 0.21, 0.19), "iron": (0.27, 0.28, 0.305), "iron_dark": (0.17, 0.165, 0.18), "basalt": (0.125, 0.125, 0.15),
     "holdstone": (0.43, 0.408, 0.385), "copper": (0.53, 0.325, 0.245),
-    "ceramic": (0.85, 0.835, 0.815), "court_gold": (0.88, 0.66, 0.21), "vermilion": (0.66, 0.18, 0.11), "dusk": (0.38, 0.40, 0.46),
-    "sapphire": (0.17, 0.56, 0.74), "sapphire_off": (0.10, 0.15, 0.25),
+    "ceramic": (0.85, 0.835, 0.815), "court_gold": (0.88, 0.66, 0.21), "vermilion": (0.66, 0.18, 0.11), "dusk": (0.38, 0.40, 0.46), "dusk_dark": (0.19, 0.215, 0.275),
+    "sapphire": (0.17, 0.56, 0.74), "sapphire_off": (0.10, 0.15, 0.25), "crystal_amber": (0.82, 0.38, 0.05), "crystal_gold": (0.84, 0.70, 0.26),
     "soot": (0.215, 0.185, 0.18), "deck": (0.335, 0.335, 0.35),
 }
 
@@ -260,6 +260,13 @@ def gold_trim_end() -> Tile:
     return solid(g, "court_gold", (0.72, 0.92, 1.0, 1.04, 1.12))
 
 
+def gold_trim_cut() -> Tile:
+    """Plain polished plate for stairs and slabs, which would cut the beam apart."""
+    g = Grid().box((0, 16), (0, 1), "e").box((0, 16), (15, 16), "b").box((0, 16), (7, 8), "b").box((0, 16), (8, 9), "e")
+    g.dots("e", *((9 + i, 5 - i) for i in range(3)), *((3 + i, 13 - i) for i in range(3))).dots("d", *((10 + i, 5 - i) for i in range(3)), *((4 + i, 13 - i) for i in range(3)))
+    return solid(g, "court_gold", (0.66, 0.88, 1.0, 1.05, 1.12))
+
+
 def vermilion_inlay() -> Tile:
     """Red lacquer between two gold lines, with plain lozenges in the lacquer's own color."""
     g = Grid("c").box((0, 16), (0, 1), "g").box((0, 16), (1, 2), "b").box((0, 16), (14, 15), "b").box((0, 16), (15, 16), "f")
@@ -286,6 +293,29 @@ def dusk_rib() -> Tile:
         g.box((0, 16), (y, y + 1), "e").box((0, 16), (y + 1, y + 2), "d").box((0, 16), (y + 6, y + 7), "b").box((0, 16), (y + 7, y + 8), "a")
     g.box((3, 4), (1, 7), "b").box((11, 12), (9, 15), "b")
     return solid(g, "dusk", (0.70, 0.88, 1.0, 1.08, 1.20))
+
+
+def dusk_plate() -> Tile:
+    """Dark hull plate, quieter than the rib: one joint per block and two short marks."""
+    g = Grid().plate((0, 16), (0, 16)).box((3, 8), (4, 5), "d").box((8, 13), (11, 12), "b")
+    return solid(g, "dusk_dark", (0.74, 0.90, 1.0, 1.08, 1.20))
+
+
+# Lights of a dark window by pattern: deck, slot and color (w white, l blue, g warm gold, o unlit). Decks and slots line up from block to block.
+_LAMPS = ("ll/..", "../wl", "gg/..", "oo/ll", "../oo", "lw/..")
+_LAMP_INKS = {"w": (0.90, 0.98, 1.0), "l": (0.36, 0.76, 0.94), "g": (1.0, 0.80, 0.42), "o": (0.09, 0.16, 0.24)}
+
+
+def dusk_window(pattern: int, lights_only: bool = False) -> Tile:
+    """Dark plate with lights side by side on two decks; or those lights alone, for the layer that shines in the dark."""
+    g = Grid("-") if lights_only else Grid().box((0, 16), (7, 8), "b").box((0, 16), (8, 9), "d").box((0, 16), (15, 16), "a").box((0, 16), (0, 1), "d")
+    for row, deck in enumerate(_LAMPS[pattern].split("/")):
+        for slot, ink in enumerate(deck):
+            if ink != "." and not (lights_only and ink == "o"):
+                x, y = 1 + 8 * slot, 2 + 8 * row
+                g.box((x, x + 6), (y, y + 4), ink)
+    inks = {k: rgba(v) for k, v in _LAMP_INKS.items()} | {"-": (0, 0, 0, 0)}
+    return Tile(g.rows(), inks) if lights_only else solid(g, "dusk_dark", (0.74, 0.90, 1.0, 1.08, 1.20), inks)
 
 
 def _cut_gem() -> Grid:
@@ -319,6 +349,16 @@ def crystal_panel_off() -> Tile:
     return solid(_cut_gem(), "sapphire_off", GEM)
 
 
+def crystal_panel_hot(tone: str) -> Tile:
+    return solid(_cut_gem(), f"crystal_{tone}", (0.70, 0.86, 1.0, 1.08, 1.15))
+
+
+def crystal_panel_half(lit: bool) -> Tile:
+    """The same stone moved half a block aside, for the narrow sides of upright slabs."""
+    whole = crystal_panel() if lit else crystal_panel_off()
+    return Tile([row[8:] + row[:8] for row in whole.rows], whole.inks)
+
+
 PETAL = {"calm": ((0.10, 0.45, 0.66), (0.22, 0.70, 0.88), (0.52, 0.90, 0.98), (0.86, 1.0, 1.0)),
          "amber": ((0.62, 0.22, 0.01), (0.92, 0.42, 0.02), (1.0, 0.62, 0.14), (1.0, 0.90, 0.60)),
          "gold": ((0.84, 0.50, 0.03), (0.99, 0.72, 0.07), (1.0, 0.90, 0.40), (1.0, 1.0, 0.86))}
@@ -337,6 +377,44 @@ def petal_glass(tone: str, glint: bool = False) -> Tile:
             g.dots("x", (6 + i, 9 - i)).dots("w", (6 + i, 10 - i))
     deep, body, light, white = PETAL[tone]
     return Tile(g.rows(), {"u": rgba(deep, 0.90), "v": rgba(body, 0.78), "w": rgba(light, 0.90), "x": rgba(white, 0.92)})
+
+
+VEIN = {"calm": (0.02, 0.21, 0.36), "amber": (0.40, 0.09, 0.0), "gold": (0.62, 0.27, 0.0)}
+# Strokes of each piece of a vein: where one starts at the foot of the block, in quarters of its width, and which way it leans.
+VEINS: dict[str, tuple[tuple[int, int], ...]] = {
+    **{f"left_{k}": ((5 - k, -1),) for k in range(1, 5)}, **{f"right_{k}": ((k - 1, 1),) for k in range(1, 5)},
+    "point_down": ((2, -1), (2, 1)), "arms_down": ((1, -1), (3, 1)), "point_up": ((1, 1), (3, -1)), "arms_up": ((0, 1), (4, -1)),
+}
+
+
+def petal_glass_vein(vein: str, tone: str) -> Tile:
+    """Petal glass with a dark stroke that climbs four blocks for each one it goes across, so stacked blocks draw one line."""
+    base = petal_glass(tone)
+    g = Grid()
+    g.g = [list(row) for row in base.rows]
+    for start, lean in VEINS[vein]:
+        for y in range(N):   # y up from the foot; at the edge of its block the stroke thins to half, and the next block takes it up
+            left = round(4 * (start + lean * (y + 0.5) / N) - 2)
+            g.box((max(0, left), min(N, left + 4)), (15 - y, 16 - y), "z")
+    return Tile(g.rows(), base.inks | {"z": rgba(VEIN[tone], 0.95)})
+
+
+def crystal_window(opened: int, glow_only: bool = False) -> Tile:
+    """One piece of a framed crystal of any size. `opened` has a bit for each side, up, right, down and left, where the crystal runs on.
+
+    Rings follow the closed sides at a fixed distance, and a corner of the frame comes in by two steps.
+    `glow_only` leaves the inner pane alone, for the layer that shines in the dark.
+    """
+    g = Grid("n")
+    up, right, down, left = (bool(opened >> i & 1) for i in range(4))
+    for y in range(N):
+        for x in range(N):
+            across = min(99 if left else x, 99 if right else 15 - x)
+            along = min(99 if up else y, 99 if down else 15 - y)
+            depth = min(across, along, (across // 2 + along // 2) * 2 - 6)
+            g.dots("w" if depth < 0 else "f" if depth < 1 else "u" if depth < 3 else "v" if depth < 4 else "m" if depth < 9 else "v" if depth < 10 else "n", (x, y))
+    rows = ["".join(k if k in "vmn" else "-" for k in row) for row in g.rows()] if glow_only else g.rows()
+    return Tile(rows, {"-": (0, 0, 0, 0), "w": rgba(BASE["ceramic"]), "f": GOLD_LINE["f"], "u": rgba((0.10, 0.40, 0.60)), "v": rgba((0.22, 0.62, 0.82)), "m": rgba((0.40, 0.76, 0.90)), "n": rgba((0.50, 0.83, 0.94))})
 
 
 def blossom_lamp() -> Tile:
@@ -438,10 +516,14 @@ TILES: dict[str, dict[str, Callable[[], Tile]]] = {
         "ember_seam": ember_seam, "ember_seam_end": ember_seam_end,
     },
     "ilora": {
-        "white_ceramic": white_ceramic, "gilded_ceramic": gilded_ceramic, "gold_trim": gold_trim, "gold_trim_end": gold_trim_end,
+        "white_ceramic": white_ceramic, "gilded_ceramic": gilded_ceramic, "gold_trim": gold_trim, "gold_trim_end": gold_trim_end, "gold_trim_cut": gold_trim_cut,
         "vermilion_inlay": vermilion_inlay, "vermilion_inlay_slab": vermilion_inlay_slab, "dusk_rib": dusk_rib, "crystal_panel": crystal_panel, "crystal_panel_off": crystal_panel_off,
+        **{f"crystal_panel_{t}": (lambda t=t: crystal_panel_hot(t)) for t in ("amber", "gold")}, "crystal_panel_half": lambda: crystal_panel_half(True), "crystal_panel_half_off": lambda: crystal_panel_half(False),
         "crystal_panel_slab": lambda: crystal_panel_slab(True), "crystal_panel_slab_off": lambda: crystal_panel_slab(False),
         **{f"petal_glass_{t}{end}": (lambda t=t, end=end: petal_glass(t, bool(end))) for t in PETAL for end in ("", "_glint")}, "blossom_lamp": blossom_lamp,
+        "dusk_plate": dusk_plate, **{f"dusk_window_{k}{end}": (lambda k=k, end=end: dusk_window(k, bool(end))) for k in range(len(_LAMPS)) for end in ("", "_lights")},
+        **{f"petal_glass_vein_{v}_{t}": (lambda v=v, t=t: petal_glass_vein(v, t)) for v in VEINS for t in PETAL},
+        **{f"crystal_window_{k}{end}": (lambda k=k, end=end: crystal_window(k, bool(end))) for k in range(16) for end in ("", "_glow")},
     },
     "solaric": {
         "soot_brick": soot_brick, "smoked_brick": smoked_brick, "factory_window": lambda: factory_window(False), "factory_window_lit": lambda: factory_window(True),
