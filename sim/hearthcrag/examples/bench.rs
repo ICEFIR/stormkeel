@@ -734,7 +734,9 @@ fn sizes(b: &mut Bench) {
         let hull = Hull::build(&blocks, palette()).unwrap();
         let k = hull.blocks() / 1000;
         let name = |what: &str| format!("sizes/{k:03}k/{what}");
-        let record = placed(&hull, DVec3::ZERO, DQuat::IDENTITY).record(0);
+        let record = placed(&hull, DVec3::ZERO, DQuat::IDENTITY)
+            .record(0)
+            .unwrap();
         println!(
             "  {k}k: {length} x {height} x {beam}, {} surface blocks, {:.1} MB in the engine, record {} bytes, block list {:.1} MB",
             hull.surface_blocks(),

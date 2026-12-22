@@ -422,7 +422,9 @@ impl World {
         self.get(handle)?;
         // What the host set last has to be put right first, as before a step.
         self.check(self.place_of(handle));
-        let body = self.remove(handle)?;
+        let mut body = self.remove(handle)?;
+        // It can be stored from now on, though no step comes.
+        body.hull.settle();
         let id = body.id;
         let at = self.parked.partition_point(|p| p.0 < id);
         self.parked.insert(at, (id, body));
@@ -1149,8 +1151,7 @@ impl World {
         for &(id, slot) in &self.live {
             let body = self.slots[slot].body.as_deref_mut().unwrap();
             body.parts = false;
-            if body.hull.is_in_doubt() {
-                body.hull.forget_trace();
+            if body.hull.settle() {
                 let waited = body.waited.map_or(0, |w| w.saturating_add(1));
                 body.waited = Some(waited);
                 self.queue.push((Reverse(waited), id, slot));
@@ -1519,7 +1520,7 @@ mod tests {
         let fault = loop {
             last.clear();
             for (_, b) in world.bodies() {
-                last.push((b.record(world.tick()), b.hull().clone()));
+                last.push((b.record(world.tick()).unwrap(), b.hull().clone()));
             }
             if let Err(fault) = world.step() {
                 break fault;

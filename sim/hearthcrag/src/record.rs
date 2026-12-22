@@ -43,6 +43,11 @@ pub struct Record {
     pub waited: Option<u32>,
 }
 
+/// Blocks of the ship have changed and no step has come since, so there is no record of it now. After the step
+/// there is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Unsettled;
+
 /// Why a stored record cannot be used.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stale {

@@ -4,10 +4,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use glam::{DQuat, DVec3};
-use hearthcrag::body::{Body, Env};
+use hearthcrag::body::{Body, Env, Load};
 use hearthcrag::digest::{Digest, Digested};
 use hearthcrag::hull::{Block, Hull, MIN_HELM_PART};
-use hearthcrag::record::Record;
+use hearthcrag::record::{Record, Unsettled};
 use hearthcrag::scenery::{empty_sky, palette, solid_box};
 use hearthcrag::world::{Ground, Terrain, Waits, World};
 use neutron_sim::handles::SlotHandle;
@@ -475,6 +475,48 @@ fn equal_hashes_break_alike() {
     assert!(one == other || before[0] != before[1]);
 }
 
+/// Two ships are cut, and one is mended before anybody has looked. In between there is nothing to store, for what was
+/// lost is needed to see at once that it is whole again. After the step there is, and parking a ship is enough too.
+#[test]
+fn nobody_stores_a_ship_between_two_edits() {
+    let mut world = space(1);
+    let rod = || cells([0; 3], [129, 1, 1]);
+    let ships = [1, 2].map(|id| {
+        let ship = body(rod(), DVec3::Y * 200.0 * id as f64);
+        world.insert(id, ship).unwrap()
+    });
+    assert!(world.grant(100..102));
+    let record = |world: &World, i: usize| world.get(ships[i]).unwrap().record(world.tick());
+    assert!(record(&world, 0).is_ok());
+    for h in ships {
+        world.edit(h, &away(&[[64, 0, 0]])).unwrap().unwrap();
+    }
+    assert_eq!([0, 1].map(|i| record(&world, i)), [Err(Unsettled); 2]);
+    let back = Block {
+        at: [64, 0, 0],
+        material: 1,
+    };
+    world.edit(ships[0], &[back]).unwrap().unwrap();
+    assert_eq!(record(&world, 0), Err(Unsettled));
+    world.step().unwrap();
+    assert_eq!(ids(&world), [(1, 129), (2, 64), (100, 64)]);
+    assert!([0, 1].iter().all(|&i| record(&world, i).is_ok()));
+    // Hits count, misses do not, and neither does a load.
+    world.hit(ships[0], &[[300, 0, 0]]);
+    let load = Load {
+        key: 1,
+        at: DVec3::ZERO,
+        on: [0; 3],
+        kg: 5.0,
+    };
+    assert!(world.get_mut(ships[0]).unwrap().set_load(load));
+    assert!(record(&world, 0).is_ok());
+    world.hit(ships[0], &[[0, 0, 0]]);
+    assert_eq!(record(&world, 0), Err(Unsettled));
+    world.park(ships[0]).unwrap();
+    assert!(world.parked(1).unwrap().record(0).is_ok());
+}
+
 // ---- The rule for all of them.
 
 /// What decides how a ship goes on, as a number.
@@ -491,7 +533,7 @@ fn restored(old: &World, granted: u64) -> World {
     let mut all: Vec<_> = old.bodies().map(|b| b.1).collect();
     all.reverse();
     for b in all {
-        let bytes = b.record(old.tick()).to_bytes();
+        let bytes = b.record(old.tick()).unwrap().to_bytes();
         let record = Record::from_bytes(&bytes).unwrap();
         let blocks = b.hull().block_list();
         let hull = Hull::build_in(record.room, &blocks, palette()).unwrap();
@@ -540,7 +582,7 @@ fn everybody_gets_a_turn_and_a_save_changes_nothing() {
 
 /// How many broke, the longest that one waited while there was room, and the ticks in which there was none.
 fn crowd(seed: u64) -> (usize, usize, u32) {
-    let (mut broke, mut longest, mut full) = (0, 0, 0);
+    let (mut broke, mut longest, mut full, mut refusals) = (0, 0, 0, 0);
     {
         let mut roll = dice(seed + 7000);
         let mut world = space(1);
@@ -582,7 +624,6 @@ fn crowd(seed: u64) -> (usize, usize, u32) {
             }
             let gone = (names.len() > 24).then(|| names[roll(names.len() as i32) as usize]);
             let mut told = Vec::new();
-            let before_step = roll(2) == 0;
             for part in 0..2 {
                 for world in &mut worlds {
                     let at = |w: &World, id| w.bodies().find(|b| b.1.id() == id).map(|b| b.0);
@@ -630,7 +671,11 @@ fn crowd(seed: u64) -> (usize, usize, u32) {
                     let all = (tick - stored_at) % 20 == 1;
                     let seen = world.bodies().map(|b| b.1);
                     let ships: Vec<_> = seen
-                        .map(|b| (b.id(), if all || small(b) { mark(b) } else { 0 }))
+                        .map(|b| {
+                            let r = b.record(0).unwrap();
+                            let queue = (r.doubt, r.waited);
+                            (b.id(), queue, if all || small(b) { mark(b) } else { 0 })
+                        })
                         .collect();
                     broke += splits.len();
                     let parts = world.wreckage.splits.iter().flat_map(|s| s.1.clone());
@@ -644,8 +689,16 @@ fn crowd(seed: u64) -> (usize, usize, u32) {
                 if part == 0 {
                     granted += grants;
                 }
-                // Right after the edits, or after the step.
-                if tick == stored_at && (part == 0) == before_step {
+                if part == 0 {
+                    // Whoever was changed cannot be stored now.
+                    let changed: BTreeSet<_> = edits.iter().map(|e| e.0).collect();
+                    for (_, b) in worlds[0].bodies() {
+                        let refused = b.record(0) == Err(Unsettled);
+                        assert!(!refused || changed.contains(&b.id()));
+                        refusals += refused as u32;
+                    }
+                }
+                if tick == stored_at && part == 1 {
                     let twin = restored(&worlds[0], granted);
                     worlds.push(twin);
                 }
@@ -673,5 +726,6 @@ fn crowd(seed: u64) -> (usize, usize, u32) {
             }
         }
     }
+    assert!(refusals > 100, "{refusals}");
     (broke, longest, full)
 }

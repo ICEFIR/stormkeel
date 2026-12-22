@@ -9,7 +9,7 @@ use crate::digest::{Digest, Digested, digested};
 use crate::ground::{Piece, Waits};
 use crate::hull::{Hull, MAX_SIDES};
 use crate::mesh::Section;
-use crate::record::Record;
+use crate::record::{Record, Unsettled};
 use crate::world::{FAR, TICK};
 
 /// Largest turn in one step of the rotation, in radians.
@@ -244,8 +244,9 @@ digested!(Body {
 
 impl Body {
     /// Places a hull so that hull space is turned by `rot` and its host origin sits at `origin`.
-    pub fn new(hull: Hull, origin: DVec3, rot: DQuat) -> Self {
+    pub fn new(mut hull: Hull, origin: DVec3, rot: DQuat) -> Self {
         let rot = unit(rot);
+        hull.settle();
         let mut body = Self {
             hull,
             ground: Piece::default(),
@@ -375,7 +376,13 @@ impl Body {
 
     /// The ship as the host stores it. If the host has just set a state that cannot be, this is the last
     /// one that can, as it would be after the next step. A ship that was never in a world is told as it is.
-    pub fn record(&self, tick: u64) -> Record {
+    ///
+    /// Refused between a change of its blocks and the next step. Whether they still hang together is only looked
+    /// at then, by the cells that were lost, and a record does not hold those.
+    pub fn record(&self, tick: u64) -> Result<Record, Unsettled> {
+        if self.hull.is_unsettled() {
+            return Err(Unsettled);
+        }
         let motion = &self.motion;
         let (pos, rot, vel, spin) = match self.fit() {
             Some((pos, rot)) => (pos, rot, motion.vel, motion.spin),
@@ -384,7 +391,7 @@ impl Body {
                 (s.pos, s.rot, s.vel, s.spin)
             }
         };
-        Record {
+        Ok(Record {
             id: self.id,
             loads: Record::mark(&self.loads),
             room: self.hull.room(),
@@ -399,7 +406,7 @@ impl Body {
             entered: self.entered,
             doubt: self.hull.doubt(),
             waited: self.waited,
-        }
+        })
     }
 
     /// The centre of mass in host coordinates.

@@ -57,6 +57,8 @@ pub struct Hull {
     pub(crate) loose: bool,
     /// It was looked at and is in pieces, and nothing has changed since.
     parted: bool,
+    /// Blocks came or went, and nobody has looked yet whether they still hang together.
+    unsettled: bool,
     /// Whether `lost` tells all cells that were lost since the hull was last known to be in one piece. What
     /// was added since hung together with the rest when it came. Kept from the first doubt on.
     traced: bool,
@@ -72,6 +74,7 @@ digested!(Hull { shape, origin, material, mass, bounds, frayed, loose, parted, p
     blocks: "follows from material",
     surface_blocks: "follows from shape",
     dirty: "only tells the host what to draw",
+    unsettled: "only tells whether a record can be made",
     traced: "the world hashes it, see `Hull::trace`",
     lost: "the world hashes it, see `Hull::trace`",
     allowed: "follows from palette and size",
@@ -285,6 +288,7 @@ impl Hull {
             frayed: false,
             loose: false,
             parted: false,
+            unsettled: false,
             traced: false,
             lost: Vec::new(),
             palette,
@@ -434,7 +438,7 @@ impl Hull {
             self.traced = self.loose;
             self.lost.clear();
         }
-        self.parted = false;
+        (self.parted, self.unsettled) = (false, true);
         if self.traced {
             self.lost.push(c);
             self.traced = self.lost.len() <= MOST_LOST;
@@ -513,6 +517,7 @@ impl Hull {
             self.mass.add(c, self.weigh(c, block.material));
             self.material[i] = block.material;
             self.mark_around(c);
+            self.unsettled = true;
             return Ok(());
         }
         self.crush(c);
@@ -535,7 +540,7 @@ impl Hull {
             self.bounds[0][a] = self.bounds[0][a].min(c[a]);
             self.bounds[1][a] = self.bounds[1][a].max(c[a] + 1);
         }
-        self.parted = false;
+        (self.parted, self.unsettled) = (false, true);
         let holds = |n: [i32; 3]| self.shape.solid.get(n);
         face_neighbours(c).into_iter().any(holds)
     }
@@ -620,17 +625,23 @@ impl Hull {
         if traced { &self.lost } else { &[] }
     }
 
-    /// A look close by did not help, and will not later.
-    pub(crate) fn forget_trace(&mut self) {
-        self.traced = false;
+    /// Looks close to the blocks that were lost, once for all changes up to now, and forgets them. Tells whether
+    /// it still takes a search through the whole hull.
+    pub(crate) fn settle(&mut self) -> bool {
+        let doubt = self.is_in_doubt();
+        (self.traced, self.unsettled) = (false, false);
+        doubt
     }
 
-    /// What there is to know about loose parts.
+    pub(crate) fn is_unsettled(&self) -> bool {
+        self.unsettled
+    }
+
+    /// What there is to know about loose parts, once it is settled.
     pub(crate) fn doubt(&self) -> Doubt {
         match (self.loose, self.parted) {
             (false, _) => Doubt::None,
             (true, true) => Doubt::Parted,
-            (true, false) if self.is_joined() => Doubt::None,
             (true, false) => Doubt::Open,
         }
     }
@@ -670,7 +681,7 @@ impl Hull {
     /// Splits off loose parts, if blocks were lost that could have held some. The piece with the cell `helm`
     /// stays here if it is large enough to live on, else the largest one.
     pub fn separate(&mut self, min_part: u64, helm: Option<[i32; 3]>, damage: &mut Damage) {
-        let doubt = self.is_in_doubt();
+        let doubt = self.settle();
         (self.loose, self.parted) = (false, false);
         if !doubt {
             return;

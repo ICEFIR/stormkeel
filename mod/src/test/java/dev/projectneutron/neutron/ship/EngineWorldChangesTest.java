@@ -11,6 +11,7 @@ import org.joml.Vector3dc;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -362,5 +363,42 @@ class EngineWorldChangesTest {
             world.cells(2, (x, y, z, bits) -> outer.add(x));
             assertEquals(List.of(2, 3), outer);
         }
+    }
+
+    /**
+     * The engine has no record of a ship between a change of its blocks and the next step. Nobody can ask for one here:
+     * changes wait in the buffer until the tick, which ends with the step. So the records before it are those of the tick
+     * before, whatever was asked for since.
+     */
+    @Test
+    void recordsAreAlwaysThoseOfTheNewestTick() throws EngineFault {
+        try (EngineWorld world = EngineWorld.open(1, 0, 0)) {
+            launch(world, 1);
+            launch(world, 2);
+            world.tick();
+            List<String> before = records(world);
+            world.damage(1, rod());
+            world.edit(2, rod());
+            assertEquals(before, records(world));
+            Edits mended = new Edits();
+            for (int i = 0; i < 4; i++) {
+                mended.set(X + 6 + i, Y, Z, 2);
+            }
+            world.edit(2, mended);
+            assertEquals(before, records(world));
+            assertEquals(Map.of(1L, 280L, 2L, 284L), blocks(world.tick()));
+            // The first one waits in pieces, for nobody gave ids, and there is a record of that too.
+            List<String> after = records(world);
+            assertEquals(2, after.size());
+            assertFalse(after.contains(before.getFirst()));
+            assertEquals(after, records(world));
+            world.grant(50, 60);
+            assertEquals(List.of(new Split(1, 50)), world.tick().splits());
+            assertEquals(3, records(world).size());
+        }
+    }
+
+    private static List<String> records(EngineWorld world) throws EngineFault {
+        return world.records().stream().map(stored -> stored.id() + ": " + HexFormat.of().formatHex(stored.record())).toList();
     }
 }

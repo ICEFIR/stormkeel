@@ -975,7 +975,9 @@ pub fn records(handle: i64, out: &mut [u8]) -> Outcome {
         write.put(&ships.world.tick().to_le_bytes());
         for (_, body) in ships.world.bodies() {
             write.put(&body.id().to_le_bytes());
-            write.put(&body.record(ships.world.tick()).to_bytes());
+            // Blocks only change within a tick, which ends with a step.
+            let record = body.record(ships.world.tick()).unwrap();
+            write.put(&record.to_bytes());
         }
         Ok(())
     })
