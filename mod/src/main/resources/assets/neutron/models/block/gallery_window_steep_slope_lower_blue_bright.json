@@ -1,0 +1,12 @@
+{
+  "parent": "minecraft:block/block",
+  "render_type": "minecraft:cutout",
+  "loader": "neoforge:obj",
+  "model": "neutron:models/block/steep_slope_lower_lights.obj",
+  "textures": {
+    "side": "neutron:block/dusk_plate",
+    "slant": "neutron:block/gallery_window_blue_bright",
+    "lights": "neutron:block/gallery_window_blue_bright_lights",
+    "particle": "neutron:block/dusk_plate"
+  }
+}

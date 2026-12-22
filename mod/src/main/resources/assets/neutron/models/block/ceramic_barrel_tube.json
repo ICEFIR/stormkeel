@@ -1,0 +1,9 @@
+{
+  "parent": "minecraft:block/block",
+  "loader": "neoforge:obj",
+  "model": "neutron:models/block/ceramic_barrel_tube.obj",
+  "textures": {
+    "white": "neutron:block/ceramic_plain",
+    "particle": "neutron:block/ceramic_plain"
+  }
+}
