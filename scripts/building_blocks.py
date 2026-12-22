@@ -24,10 +24,9 @@ class Material(NamedTuple):
 
     id: str
     title: str
-    empire: str
     shapes: tuple[str, ...]
     recipe: Recipe
-    cube: str = "all"          # all, column, heat, lit or tone: how the full block picks its textures
+    cube: str = "all"          # all, column, foot, heat, lit or tone: how the full block picks its textures
     end: str = ""              # texture of a column's ends
     pane_edge: str = ""
     clear: bool = False        # see-through
@@ -49,23 +48,24 @@ def _r(count: int, *pattern: str, **key: str) -> Recipe:
 CRYSTAL = f"{NS}:resonant_crystal"
 FAMILY = ("block", "stairs", "slab")
 BLOCKS: tuple[Material, ...] = (
-    Material("riveted_iron", "Riveted Iron", "shared", (*FAMILY, "wall", "trapdoor"), _r(16, "DID", "IDI", "DID", D="polished_deepslate", I="iron_ingot"), stone_tool=True),
-    Material("riveted_bronze", "Riveted Bronze", "koldrun", FAMILY, _r(16, "CNC", "NCN", "CNC", C="copper_ingot", N="iron_nugget"), stone_tool=True),
-    Material("bronze_trim", "Bronze Trim", "koldrun", FAMILY, _r(4, "BB", "BB", B=f"{NS}:riveted_bronze"), stone_tool=True),
-    Material("holdstone", "Holdstone", "koldrun", ("block",), _r(4, "TD", "DT", T="tuff", D="dripstone_block")),
-    Material("holdstone_bricks", "Holdstone Bricks", "koldrun", (*FAMILY, "wall"), _r(4, "HH", "HH", H=f"{NS}:holdstone"), cut_from="holdstone"),
-    Material("holdstone_pillar", "Holdstone Pillar", "koldrun", ("block",), _r(2, "H", "H", H=f"{NS}:holdstone"), "column", "holdstone_pillar_end", cut_from="holdstone"),
-    Material("honeyglass", "Honeyglass", "koldrun", ("block", "pane"), _r(8, "GCG", "GHG", "GCG", G="glass", C="copper_ingot", H="honey_block"), "column", "honeyglass_end", "bronze_trim", True, light=8),
-    Material("ember_plate", "Ember Plate", "koldrun", ("block",), _r(8, "PMP", "MPM", "PMP", P="polished_blackstone", M="magma_block"), "heat", stone_tool=True),
-    Material("hearth_window", "Hearth Window", "koldrun", ("block", "pane"), _r(8, "NGN", "GSG", "NGN", N="iron_nugget", G="glass", S="shroomlight"), pane_edge="riveted_iron", light=13),
-    Material("white_ceramic", "White Ceramic", "ilora", (*FAMILY, "wall"), _r(16, "TQT", "QTQ", "TQT", T="white_terracotta", Q="quartz")),
-    Material("gilded_ceramic", "Gilded Ceramic", "ilora", ("block",), _r(8, "CCC", "CGC", "CCC", C=f"{NS}:white_ceramic", G="gold_ingot"), "column", "white_ceramic"),
-    Material("gold_trim", "Gold Trim", "ilora", ("block",), _r(16, "CGC", "CGC", "CGC", C="copper_ingot", G="gold_ingot"), "column", "gold_trim_end", stone_tool=True),
-    Material("vermilion_inlay", "Vermilion Inlay", "ilora", ("block", "slab"), _r(6, "NNN", "RRR", "NNN", N="gold_nugget", R="red_terracotta")),
-    Material("dusk_rib", "Dusk Rib", "ilora", FAMILY, _r(8, "DDD", "DLD", "DDD", D="polished_deepslate", L="lapis_lazuli")),
-    Material("crystal_panel", "Crystal Panel", "ilora", ("block", "slab"), _r(8, "GGG", "GRG", "GGG", G="glass", R=CRYSTAL), "lit"),
-    Material("petal_glass", "Petal Glass", "ilora", ("block", "panel"), _r(8, "RGR", "GGG", "RGR", R=CRYSTAL, G="glass"), "tone", clear=True),
-    Material("blossom_lamp", "Blossom Lamp", "ilora", ("block",), _r(4, "NRN", "RGR", "NRN", N="gold_nugget", R=CRYSTAL, G="glowstone"), light=15),
+    Material("riveted_iron", "Riveted Iron", (*FAMILY, "wall", "trapdoor"), _r(16, "DID", "IDI", "DID", D="polished_deepslate", I="iron_ingot"), stone_tool=True),
+    Material("riveted_bronze", "Riveted Bronze", (*FAMILY, "wall"), _r(16, "CNC", "NCN", "CNC", C="copper_ingot", N="iron_nugget"), stone_tool=True),
+    Material("bronze_trim", "Bronze Trim", FAMILY, _r(4, "BB", "BB", B=f"{NS}:riveted_bronze"), stone_tool=True),
+    Material("holdstone", "Holdstone", ("block",), _r(4, "TD", "DT", T="tuff", D="dripstone_block")),
+    Material("holdstone_bricks", "Holdstone Bricks", (*FAMILY, "wall"), _r(4, "HH", "HH", H=f"{NS}:holdstone"), cut_from="holdstone"),
+    Material("holdstone_pillar", "Holdstone Pillar", ("block",), _r(2, "H", "H", H=f"{NS}:holdstone"), "column", "holdstone_pillar_end", cut_from="holdstone"),
+    Material("honeyglass", "Honeyglass", ("block", "pane"), _r(8, "GCG", "GHG", "GCG", G="glass", C="copper_ingot", H="honey_block"), "column", "honeyglass_end", "bronze_trim", True, light=8),
+    Material("ember_plate", "Ember Plate", ("block",), _r(8, "PMP", "MPM", "PMP", P="polished_blackstone", M="magma_block"), "heat", stone_tool=True),
+    Material("ember_seam", "Ember Seam", ("block",), _r(8, "PPP", "PPP", "MMM", P="polished_blackstone", M="magma_block"), "foot", "ember_seam_end", stone_tool=True, light=3),
+    Material("hearth_window", "Hearth Window", ("block", "pane"), _r(8, "NGN", "GSG", "NGN", N="iron_nugget", G="glass", S="shroomlight"), pane_edge="riveted_iron", light=13),
+    Material("white_ceramic", "White Ceramic", (*FAMILY, "wall"), _r(16, "TQT", "QTQ", "TQT", T="white_terracotta", Q="quartz")),
+    Material("gilded_ceramic", "Gilded Ceramic", ("block",), _r(8, "CCC", "CGC", "CCC", C=f"{NS}:white_ceramic", G="gold_ingot"), "column", "white_ceramic"),
+    Material("gold_trim", "Gold Trim", ("block",), _r(16, "CGC", "CGC", "CGC", C="copper_ingot", G="gold_ingot"), "column", "gold_trim_end", stone_tool=True),
+    Material("vermilion_inlay", "Vermilion Inlay", ("block", "slab"), _r(6, "NNN", "RRR", "NNN", N="gold_nugget", R="red_terracotta")),
+    Material("dusk_rib", "Dusk Rib", FAMILY, _r(8, "DDD", "DLD", "DDD", D="polished_deepslate", L="lapis_lazuli")),
+    Material("crystal_panel", "Crystal Panel", ("block", "slab"), _r(8, "GGG", "GRG", "GGG", G="glass", R=CRYSTAL), "lit"),
+    Material("petal_glass", "Petal Glass", ("block", "panel"), _r(8, "RGR", "GGG", "RGR", R=CRYSTAL, G="glass"), "tone", clear=True),
+    Material("blossom_lamp", "Blossom Lamp", ("block",), _r(4, "NRN", "RGR", "NRN", N="gold_nugget", R=CRYSTAL, G="glowstone"), light=15),
 )
 SHAPE_RECIPES = {"stairs": (("X  ", "XX ", "XXX"), 4), "slab": (("XXX",), 6), "wall": (("XXX", "XXX"), 6), "trapdoor": (("XX", "XX"), 4), "pane": (("XXX", "XXX"), 16), "panel": (("XXX", "XXX"), 16)}
 CUT = {"stairs": 1, "slab": 2, "wall": 1, "trapdoor": 1}   # shapes a stonecutter also makes
@@ -102,7 +102,7 @@ SHAPE_DEFAULTS: dict[str, dict[str, str]] = {
 
 def default_state(m: Material, shape: str) -> dict[str, str]:
     """All properties of a newly placed block, water aside. A GameTest holds this against the registry."""
-    look = {STATES[m.cube][0]: STATES[m.cube][2]} if m.cube in STATES else {"axis": "y"} if m.cube == "column" and shape == "block" else {}
+    look = {STATES[m.cube][0]: STATES[m.cube][2]} if m.cube in STATES else {"column": {"axis": "y"}, "foot": {"facing": "down"}}.get(m.cube, {}) if shape == "block" else {}
     return SHAPE_DEFAULTS[shape] | look
 
 
@@ -135,6 +135,9 @@ def _cube(m: Material) -> tuple[Json, dict[str, Json]]:
         skin = {"end": m.end, "side": m.id}
         models = {m.id: _model("cube_column", skin, m.clear), f"{m.id}_horizontal": _model("cube_column_horizontal", skin, m.clear)}
         return {"variants": {"axis=x": _use(f"{m.id}_horizontal", 90, 90), "axis=y": _use(m.id), "axis=z": _use(f"{m.id}_horizontal", 90)}}, models
+    if m.cube == "foot":   # drawn standing on its foot, then turned towards `facing`
+        turns = {"down": (0, 0), "up": (180, 0), "north": (270, 0), "east": (270, 90), "south": (270, 180), "west": (270, 270)}
+        return {"variants": {f"facing={f}": _use(m.id, x, y) for f, (x, y) in turns.items()}}, {m.id: _seam_model(m)}
     if m.cube == "heat":
         return {"variants": {f"heat={h}": _use(f"{m.id}_{h}") for h in range(4)}}, {f"{m.id}_{h}": _model("cube_all", {"all": f"{m.id}_{h}"}) for h in range(4)}
     if m.cube == "lit":
@@ -143,6 +146,16 @@ def _cube(m: Material) -> tuple[Json, dict[str, Json]]:
         names = [f"{m.id}_{t}{g}" for t in TONES for g in ("", "_glint")]
         return {"variants": {f"tone={t}": _glints(f"{m.id}_{t}") for t in TONES}}, {n: _model("cube_all", {"all": n}, m.clear) for n in names}
     return {"variants": {"": _use(m.id)}}, {m.id: _model("cube_all", {"all": m.id}, m.clear)}
+
+
+def _seam_model(m: Material) -> Json:
+    """Full block in three layers; the one with the line of heat (pixel rows 13 and 14) shines at full strength in the dark."""
+    def layer(low: int, high: int, **extra: Any) -> Json:
+        faces = {f: {"texture": "#side", "cullface": f} for f in ("north", "east", "south", "west")}
+        faces |= {f: {"texture": "#end", "cullface": f} for f, at in (("down", low == 0), ("up", high == 16)) if at}
+        return {"from": [0, low, 0], "to": [16, high, 16], "faces": faces} | extra
+    bright = {"shade": False, "neoforge_data": {"block_light": 15, "sky_light": 15, "ambient_occlusion": False}}
+    return {"parent": "minecraft:block/block", "textures": {"side": _tex(m.id), "end": _tex(m.end), "particle": _tex(m.end)}, "elements": [layer(0, 1), layer(1, 3, **bright), layer(3, 16)]}
 
 
 def _glints(name: str, x: int = 0, y: int = 0) -> list[Json]:

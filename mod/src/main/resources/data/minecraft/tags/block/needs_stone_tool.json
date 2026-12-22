@@ -13,6 +13,8 @@
     "neutron:bronze_trim_stairs",
     "neutron:bronze_trim_slab",
     "neutron:ember_plate",
-    "neutron:gold_trim"
+    "neutron:gold_trim",
+    "neutron:riveted_bronze_wall",
+    "neutron:ember_seam"
   ]
 }

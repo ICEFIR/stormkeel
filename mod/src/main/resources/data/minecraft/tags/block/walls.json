@@ -3,6 +3,7 @@
   "values": [
     "neutron:riveted_iron_wall",
     "neutron:white_ceramic_wall",
-    "neutron:holdstone_brick_wall"
+    "neutron:holdstone_brick_wall",
+    "neutron:riveted_bronze_wall"
   ]
 }
