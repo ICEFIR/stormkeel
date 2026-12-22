@@ -12,7 +12,7 @@ max_emp_profit_ratio = 2.45
 
 [[doctrine]]
 id = "koldrun_juggernaut"
-name = "Koldrun Forge-Cruiser (Dwarven)"
+name = "Koldrun Forge Cruiser"
 empire = "koldrun"
 armor_material = "solid_runic_steel"
 shield_type = "blast_dampener"
@@ -33,7 +33,7 @@ weapons = ["dwarf_naval_380", "dwarf_naval_380"]
 
 [[doctrine]]
 id = "solaric_cruiser"
-name = "Solaric Missile-Rail Cruiser (Human)"
+name = "Solaric Missile and Rail Cruiser"
 empire = "solaric"
 armor_material = "imperial_composite_plate"
 shield_type = "faraday_ward"
@@ -54,7 +54,7 @@ weapons = ["human_physical_swarm", "human_railgun"]
 
 [[doctrine]]
 id = "ilora_spirecruiser"
-name = "Ilora Arcane Spire-Cruiser (Ilora)"
+name = "Ilora Crystal Cruiser"
 empire = "ilora"
 armor_material = "ablative_crystal_ceramic"
 shield_type = "prism_refractor"
@@ -75,7 +75,7 @@ weapons = ["elf_arcane_missile", "elf_prism_beam"]
 
 [[doctrine]]
 id = "corsair_emp_wing"
-name = "Raskeel EMP Raider Wing (3x Skiffs)"
+name = "Outlaw EMP Raider Wing (3x Skiffs)"
 empire = "independent"
 armor_material = "light_timber_brass"
 shield_type = "balanced_hex"
@@ -96,7 +96,7 @@ weapons = ["corsair_emp_pod"]
 
 [[doctrine]]
 id = "minor_forest_wing"
-name = "Fernelis Stealth Interceptor Wing (2x Frigate)"
+name = "Forest Fae Stealth Interceptor Wing (2x Frigate)"
 empire = "independent"
 armor_material = "light_timber_brass"
 shield_type = "kinetic_deflector"
@@ -117,7 +117,7 @@ weapons = ["fernelis_light_autocannon", "elf_arcane_missile"]
 
 [[doctrine]]
 id = "player_hybrid_flagship"
-name = "Hybrid Player Flagship (Dwarf+Human+Ilora)"
+name = "Hybrid Player Flagship (Dwarf+Human+Fae)"
 empire = "independent"
 armor_material = "spaced_honey_composite"
 shield_type = "balanced_hex"

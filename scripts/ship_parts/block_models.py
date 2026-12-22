@@ -111,12 +111,15 @@ class Models:
             skin, elements = self.files._model(e["model"])
             for el in elements:
                 out += self._element(el, e, skin, name)
+            turn = _turn(e)
+            for part, corners, uv in self.files.mesh(e["model"]):
+                out.append(Face(_blender((np.array(corners) - 0.5) @ turn + 0.5), _up(np.array(uv)), _texture(skin, "#" + part), "", "", True))
         return out
 
     def _element(self, el: dict[str, Any], e: dict[str, Any], skin: dict[str, str], name: str) -> Iterator[Face]:
         lo, hi = np.array(el["from"], float) * P, np.array(el["to"], float) * P
         x, y = e.get("x", 0), e.get("y", 0)
-        turn = np.array([_turned(v, x, y) for v in ((1, 0, 0), (0, 1, 0), (0, 0, 1))], float)
+        turn = _turn(e)
         world = {side: next(n for n, (o, _, _) in SIDES.items() if o == _turned(out, x, y)) for side, (out, _, _) in SIDES.items()}
         flat = {"xyz"[i] for i in range(3) if lo[i] == hi[i]}
         for side, f in el.get("faces", {}).items():
@@ -202,6 +205,10 @@ class Models:
                 at.append(f.corners + cell)
                 uv.append(f.uv)
         return {k: (np.array(a), np.array(b)) for k, (a, b) in quads.items()}
+
+
+def _turn(e: dict[str, Any]) -> np.ndarray:
+    return np.array([_turned(v, e.get("x", 0), e.get("y", 0)) for v in ((1, 0, 0), (0, 1, 0), (0, 0, 1))], float)
 
 
 def _blender(c: np.ndarray) -> np.ndarray:

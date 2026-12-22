@@ -20,7 +20,7 @@ public final class NeutronLabScreen extends Screen {
     private static final String[] EMPIRE_NAMES = {
         "Empire: Solaric (Human)",
         "Empire: Koldrun (Dwarf)",
-        "Empire: Ilora (Ilora)"
+        "Empire: Ilora (Fae)"
     };
 
     private final NeutronOpenLabPayload snapshot;
@@ -71,7 +71,7 @@ public final class NeutronLabScreen extends Screen {
         addActionButton(leftX, y + rowH * 5 + 6, colW, "Scenario: Isolation Valve", NeutronLabActionPayload.ACTION_DEMO_ISOLATION_VALVE);
 
         // Right column: Live Combat & Sim Demos
-        addActionButton(rightX, y, colW, "Demo: Swarm Missile Salvo", NeutronLabActionPayload.ACTION_DEMO_SWARM_SALVO);
+        addActionButton(rightX, y, colW, "Demo: Missile Salvo", NeutronLabActionPayload.ACTION_DEMO_SWARM_SALVO);
         addActionButton(rightX, y + rowH, colW, "Demo: Carrier Wing vs AA", NeutronLabActionPayload.ACTION_DEMO_CARRIER_VS_AA);
         addActionButton(rightX, y + rowH * 2, colW, "Demo: 2000mm Torp vs CIWS", NeutronLabActionPayload.ACTION_DEMO_TORPEDO_CIWS);
         addActionButton(rightX, y + rowH * 3, colW, "Demo: 400mm AP vs ERA", NeutronLabActionPayload.ACTION_DEMO_ARMOR_RANGE);

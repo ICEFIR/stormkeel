@@ -25,7 +25,7 @@ BASE: dict[str, RGB] = {
     "holdstone": (0.43, 0.408, 0.385),
     "ceramic": (0.85, 0.835, 0.815), "court_gold": (0.88, 0.66, 0.21), "vermilion": (0.66, 0.18, 0.11), "dusk": (0.38, 0.40, 0.46), "dusk_dark": (0.19, 0.215, 0.275),
     "sapphire": (0.17, 0.56, 0.74), "sapphire_off": (0.10, 0.15, 0.25), "crystal_amber": (0.82, 0.38, 0.05), "crystal_gold": (0.84, 0.70, 0.26),
-    "brass": (0.73, 0.535, 0.255), "canvas": (0.47, 0.085, 0.08), "crimson": (0.302, 0.027, 0.020), "cream": (0.86, 0.785, 0.65), "oxblood": (0.40, 0.08, 0.065),
+    "brass": (0.73, 0.535, 0.255), "canvas": (0.47, 0.085, 0.08), "crimson": (0.302, 0.027, 0.020), "rope": (0.67, 0.56, 0.39), "enamel": (0.93, 0.89, 0.79), "cream": (0.86, 0.785, 0.65), "oxblood": (0.40, 0.08, 0.065),
 }
 
 
@@ -750,6 +750,47 @@ def oxblood_panel() -> Tile:
     return solid(g, "oxblood", (0.60, 0.84, 1.0, 1.12, 1.38))
 
 
+def clock_dial() -> Tile:
+    """Warm white enamel with a faint sheen, calm behind the hands."""
+    return solid(Grid().box((2, 7), (3, 4), "d").box((9, 14), (11, 12), "b"), "enamel", (0.9, 0.97, 1.0, 1.03, 1.05))
+
+
+def clock_hand() -> Tile:
+    """Blued iron, lighter along one edge."""
+    return solid(Grid().box((0, 16), (0, 2), "d").box((0, 2), (0, 16), "d"), "iron_dark")
+
+
+CLEAR = {".": (0, 0, 0, 0)}
+
+
+def fishing_net() -> Tile:
+    """Thin rope in diamonds, a light knot where two cross."""
+    g = Grid(".")
+    for y in range(N):
+        for x in range(N):
+            if (x + y) % 8 == 0 or (x - y) % 8 == 0:
+                g.dots("d" if (x + y) % 8 == (x - y) % 8 else "c" if (x + y) % 8 == 0 else "b", (x, y))
+    return solid(g, "rope", extra=CLEAR)
+
+
+def fishing_net_heap() -> Tile:
+    """Many layers of the same net: strands over strands, dark between them."""
+    g = Grid("a")
+    for y in range(N):
+        for x in range(N):
+            if (x + y) % 4 == 0:
+                g.dots("c", (x, y))
+            if (x - 2 * y) % 8 == 1 or (x - y) % 8 == 3:
+                g.dots("d" if (x + y) % 4 else "e", (x, y))
+    return solid(g, "rope")
+
+
+def fishing_net_float() -> Tile:
+    """Cork, painted red above and left pale below; the net's floats show its first pixels."""
+    g = Grid("c").box((0, 16), (0, 2), "r").box((0, 1), (0, 2), "R")
+    return solid(g, "enamel", (0.6, 0.86, 1.0, 1.05, 1.1), {"r": rgba((0.70, 0.13, 0.10)), "R": rgba((0.82, 0.22, 0.16))})
+
+
 TILES: dict[str, dict[str, Callable[[], Tile]]] = {
     "koldrun": {
         "riveted_bronze": riveted_bronze, "bronze_trim": bronze_trim, "riveted_iron": riveted_iron, "holdstone": holdstone, "holdstone_bricks": holdstone_bricks, "holdstone_pillar": holdstone_pillar, "holdstone_pillar_end": holdstone_pillar_end,
@@ -772,7 +813,8 @@ TILES: dict[str, dict[str, Callable[[], Tile]]] = {
         **{f"petal_glass_vein_{v}_{t}": (lambda v=v, t=t: petal_glass_vein(v, t)) for v in VEINS for t in PETAL},
         "crystal_window": lambda: crystal_window(0), "crystal_window_glow": lambda: crystal_window(0, True),
     },
-    "solaric": {"brass_plate": brass_plate, "brass_window": brass_window, "red_canvas": lambda: red_canvas(False), "crimson_canvas": lambda: red_canvas(False, "crimson"), "red_canvas_seam": lambda: red_canvas(True), "cream_plaster": cream_plaster, "oxblood_panel": oxblood_panel},
+    "solaric": {"brass_plate": brass_plate, "brass_window": brass_window, "red_canvas": lambda: red_canvas(False), "crimson_canvas": lambda: red_canvas(False, "crimson"), "red_canvas_seam": lambda: red_canvas(True), "cream_plaster": cream_plaster, "oxblood_panel": oxblood_panel,
+                "clock_dial": clock_dial, "clock_hand": clock_hand, "fishing_net": fishing_net, "fishing_net_heap": fishing_net_heap, "fishing_net_float": fishing_net_float},
 }
 
 

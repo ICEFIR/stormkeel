@@ -551,7 +551,7 @@ impl MacroWorldSim {
         let digging = self.drill_towns().next().map_or(average, |i| self.cities[i].strain);
         self.politics.step_hours(1.0, average, digging);
 
-        // 2. X4-style city production & war-sink consumption.
+        // 2. Living-city production & war-sink consumption.
         let war_mult = 1.0
             + self.war_attrition_rate * (self.politics.active_border_skirmishes.min(8) as f64)
             + if self.politics.strain_crisis_active {
@@ -1033,7 +1033,7 @@ pub fn run_economy_soak_with(cfg: &BalanceConfig, hours: u64, seed: u64, helpers
                     (salvage + bounty, ammo_and_repair)
                 }
                 BotArchetype::CorsairPirate => {
-                    // Raids cloud lanes & fences loot at Boltroost market prices.
+                    // Raids cloud lanes & fences loot at outlaw market prices.
                     let roll = world.rng.next_f32();
                     let loot = if roll > 0.22 {
                         let base = (2_500.0 * scale) as u64;
@@ -1153,7 +1153,7 @@ pub fn run_economy_soak_with(cfg: &BalanceConfig, hours: u64, seed: u64, helpers
     }
     if mean_city_turnover_per_hour < t.min_city_turnover_per_hour {
         failures.push(format!(
-            "Mean city turnover {:.1}/hr below X4 liveness minimum {:.1}/hr",
+            "Mean city turnover {:.1}/hr below liveness minimum {:.1}/hr",
             mean_city_turnover_per_hour, t.min_city_turnover_per_hour
         ));
     }

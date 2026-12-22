@@ -4,7 +4,7 @@ import re
 import unittest
 
 BLOCKS = Path(__file__).resolve().parents[2] / "mod/src/main/java/dev/projectneutron/neutron/block"
-READ = re.compile(r"(?<!SubLevelAdapter)\s*\.\s*(?:getBlockState|getBlockEntity|getFluidState|isEmptyBlock)\s*\(\s*(?!\)|(?:pos|state|context\.getClickedPos\(\))\s*[,)])")
+READ = re.compile(r"::\s*(?:getBlockState|getBlockEntity|getFluidState|isEmptyBlock)\b|(?<!SubLevelAdapter)\s*\.\s*(?:getBlockState|getBlockEntity|getFluidState|isEmptyBlock)\s*\(\s*(?!\)|(?:pos|state|context\.getClickedPos\(\))\s*[,)])")
 
 
 def raw_reads(java: str) -> list[int]:
@@ -19,7 +19,7 @@ class BlockReads(unittest.TestCase):
         self.assertEqual([], [f"{file.relative_to(BLOCKS)}:{line}: use SubLevelAdapter.getNeighborState" for file in files for line in raw_reads(file.read_text())])
 
     def test_the_check_finds_a_raw_read(self) -> None:
-        for raw in ("level.getBlockState(pos.relative(face))", "context.getLevel().getBlockState(context.getClickedPos().relative(face))", "level\n    .getBlockState(space)", "level.getBlockEntity(other)"):
+        for raw in ("level.getBlockState(pos.relative(face))", "context.getLevel().getBlockState(context.getClickedPos().relative(face))", "level\n    .getBlockState(space)", "level.getBlockEntity(other)", "spaces.map(level::getBlockState)"):
             self.assertEqual(1, len(raw_reads(raw)), raw)
         for own in ("level.getBlockState(pos)", "context.getLevel().getFluidState(context.getClickedPos())", "there.getFluidState()", "SubLevelAdapter.getBlockState(level, id, space)"):
             self.assertEqual([], raw_reads(own), own)

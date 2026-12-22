@@ -156,7 +156,7 @@ class FfiRoundTripTest {
             assertFalse(bridge.queueDrydockRepairStep(3, 0, 0));
             assertFalse(bridge.queueDrydockRepairStep(3, 0, 33));
 
-            // Register Dwarven (Koldrun = 1) canonical cruiser, then strike Port Turret (7) & honey pipe.
+            // Register Koldrun (= 1) canonical cruiser, then strike Port Turret (7) & honey pipe.
             assertTrue(bridge.queueRegisterCanonicalShip(1, 77L, 1));
             assertTrue(bridge.queueShipLocalizedHit(2, 0, -7.0f, 2.0f, 5.0f, 3.0f, 250.0f));
             NativeSimBridge.StepSummary dmgStep = bridge.stepTick(1L, 0.05f, 0);
