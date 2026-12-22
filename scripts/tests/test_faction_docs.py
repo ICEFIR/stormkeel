@@ -27,6 +27,13 @@ class FactionDocsTest(unittest.TestCase):
             self.assertIn(faction["name"], labels)
             self.assertIn(f"| {faction['name']} | {faction['rank'].capitalize()} |", page)
 
+    def test_craft_numbers_follow_the_file(self):
+        page = faction_docs.generate(SOURCE)[faction_docs.CRAFTS_PAGE]
+        self.assertIn("| **Machines** | **`1.30×`** | `0.60×` | `0.60×` | `1.00×` |", page)
+        self.assertIn("| Fastest shaft | `256 RPM` | `128 RPM` | `128 RPM` | `192 RPM` |", page)
+        changed = faction_docs.generate(SOURCE.replace("own = 1.30", "own = 1.40"))[faction_docs.CRAFTS_PAGE]
+        self.assertEqual(changed.count("**`1.40×`**"), 3)
+
     def test_a_changed_number_changes_the_page(self):
         changed = SOURCE.replace("start = -750", "start = -740")
         self.assertNotEqual(SOURCE, changed)
