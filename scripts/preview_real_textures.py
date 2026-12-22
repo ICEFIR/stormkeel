@@ -72,7 +72,7 @@ def main() -> None:
     scene = bpy.context.scene
     if args.camera:
         scene.camera = bpy.data.objects[args.camera]
-    swap(GameFiles(args.jars))
+    swap(GameFiles(args.jars or None))
     if args.size:
         scene.render.resolution_x, scene.render.resolution_y = map(int, args.size.split("x"))
         scene.render.resolution_percentage = 100

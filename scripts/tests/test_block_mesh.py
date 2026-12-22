@@ -53,6 +53,13 @@ class BlockMeshTest(unittest.TestCase):
         flat = m.triangles()
         np.testing.assert_allclose(np.cross(flat[:, 1] - flat[:, 0], flat[:, 2] - flat[:, 0]).sum(0), 0, atol=1e-9)
 
+    def test_blocks_nobody_sees_do_not_stop_a_well(self):
+        m = BlockMesh()
+        m.box((0, 4), (0, 4), (0, 4), "a")
+        m.blocks(np.array([[(1, 1, 1), (2, 2, 2)]]), np.empty((0, 4, 3)), "core")
+        m.carve([((3, 5), (1, 3), (2, 9))])
+        self.assertEqual((m.materials(), len(m.solids)), (["a"], 5))
+
     def test_mirroring_keeps_faces_outward(self):
         m = BlockMesh()
         m.box((0, 2), (1, 2), (3, 6), "a")

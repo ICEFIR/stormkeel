@@ -24,8 +24,8 @@ RESOURCES = Path(__file__).resolve().parents[2] / "mod" / "src" / "main" / "reso
 SIDE = ("side", "all", "texture", "wall", "pane", "north", "front", "bars", "edge", "particle")
 TOP = ("top", "up", "end", "all", "texture", "wall", "side", "edge", "pane", "particle")
 # How strongly a block's own light shows. Ours go by material, with the inks of its tile that shine, and only in states that give light.
-GLOW = {"hearth_window": (0.75, "opq"), "blossom_lamp": (0.9, "lmns"), "crystal_panel": (0.5, "abcde"), "honeyglass": (0.35, "hijk"), "petal_glass": (0.3, "uvwx"),
-        "ember_plate": (0.9, "st"), "ember_seam": (0.9, "st"), "dusk_window": (0.9, "wlg"), "petal_glass_vein": (0.3, "uvwx"), "crystal_window": (0.3, "uvmn")}
+GLOW = {"hearth_window": (0.75, "opq"), "blossom_lamp": (0.9, "lmns"), "crystal_panel": (0.5, "abcde"), "honeyglass": (0.35, "hijk"), "quenchglass": (0.15, "hijk"), "petal_glass": (0.3, "uvwx"),
+        "ember_plate": (0.9, "st"), "ember_seam": (0.9, "st"), "cut_crystal": (0.5, ""), "crystal_spire": (0.5, ""), "crystal_conduit": (0.5, ""), "crystal_conduit_half": (0.5, ""), "rune_plate": (0.9, "z"), "rune_inlay": (0.3, "abcdefghi"), "ember_line": (0.3, "abc"), "dusk_window": (0.9, "wlg"), "gallery_window": (0.9, "wlg"), "brass_window": (0.75, "opq"), "petal_glass_vein": (0.3, "uvwx"), "crystal_window": (0.3, "uvmn")}
 OTHER_GLOW = {f"minecraft:{k}": v for k, v in {
     "glowstone": 0.8, "sea_lantern": 0.8, "shroomlight": 0.8, "ochre_froglight": 0.8, "verdant_froglight": 0.8, "pearlescent_froglight": 0.8, "jack_o_lantern": 0.5, "beacon": 0.8,
     "lantern": 0.8, "soul_lantern": 0.6, "campfire": 0.6, "soul_campfire": 0.5, "end_rod": 0.8, "torch": 0.8, "soul_torch": 0.6, "crying_obsidian": 0.4, "magma_block": 0.35,
@@ -38,6 +38,11 @@ DEFAULTS = {"axis": "y", "facing": "north", "half": ("bottom", "lower"), "type":
 DEFAULTS |= dict.fromkeys(("north", "east", "south", "west"), ("none", "false"))
 UNUSUAL: dict[str, dict[str, str]] = {f"minecraft:{k}": {"lit": "true"} for k in ("campfire", "soul_campfire", "redstone_torch", "redstone_wall_torch")} | {
     "minecraft:light": {"level": "15"}, "create:smart_chute": {"powered": "true"}}
+# States the game has but its files do not name, because they do not change a model or because code draws the block.
+_SIDEWAYS = {"north", "east", "south", "west"}
+UNNAMED = {"_leaves": {"distance": set("1234567"), "persistent": {"true", "false"}}, ":chest": {"facing": _SIDEWAYS}, "_bed": {"facing": _SIDEWAYS, "part": {"head", "foot"}},
+           "_oak_hanging_sign": {"rotation": {str(k) for k in range(16)}},
+           "_conduit_half": {way: {"down", "up", "north", "south", "west", "east"} for way in ("face", "side")}}   # the client draws it
 MODELED = ("minecraft:lantern", "minecraft:chain")   # no flat texture fits their outline; they keep the painted colors
 MODELED_ENDS = ("_bars", "_door", "_trapdoor", "_ladder", "_scaffolding")   # drawn as solid parts, so holes in the texture are not glass
 
@@ -80,8 +85,9 @@ def _turned(v: Vec, x: int, y: int) -> Vec:
 class GameFiles:
     """Read-only view of the installed game: the jars, and this repository for our own blocks."""
 
-    def __init__(self, jars: Iterable[Path] = ()) -> None:
-        self.jars = [zipfile.ZipFile(p) for p in (list(jars) or find_jars())]
+    def __init__(self, jars: Iterable[Path] | None = None) -> None:
+        """Without `jars` they are looked for; an empty list leaves only our own blocks."""
+        self.jars = [zipfile.ZipFile(p) for p in (find_jars() if jars is None else jars)]
 
     def read(self, path: str) -> bytes:
         """Our own namespace comes from this repository and nowhere else, everything else from the jars."""
@@ -97,20 +103,30 @@ class GameFiles:
     def _json(self, space: str, kind: str, name: str) -> dict[str, Any]:
         return json.loads(self.read(f"assets/{space}/{kind}/{name}.json"))
 
+    def choices(self, block: str) -> dict[str, set[str]]:
+        """Every property of a block with the values its files know."""
+        space, name = _split(block)
+        out: dict[str, set[str]] = {}
+        for key, value in self._pairs(self._json(space, "blockstates", name)):
+            out.setdefault(key, set()).add(value)
+        for end, states in UNNAMED.items():
+            if f"{space}:{name}".endswith(end):
+                out |= states
+        if space == "neutron" and (ours := building_blocks.find(name)):
+            for key, value in building_blocks.default_state(*ours).items():
+                out.setdefault(key, {value})
+        return {k: v | {"true", "false"} if v & {"true", "false"} else v for k, v in out.items()}  # files name a switch only where it shows
+
     def resolve(self, block: str) -> tuple[str, dict[str, str]]:
         """Plain id and full state of a block such as `neutron:crystal_panel[lit=false]`, with defaults for what is not given."""
         plain, _, rest = block.partition("[")
         given = dict(pair.split("=", 1) for pair in rest.removesuffix("]").split(",")) if rest else {}
         space, name = _split(plain)
         plain = f"{space}:{name}"
-        choices: dict[str, set[str]] = {}
-        for key, value in self._pairs(self._json(space, "blockstates", name)):
-            choices.setdefault(key, set()).add(value)
+        choices = self.choices(plain)
         ours = building_blocks.find(name) if space == "neutron" else None
         if ours:
             state = building_blocks.default_state(*ours)
-            for key, value in state.items():
-                choices.setdefault(key, {value})
         else:
             state = {}
             for key, values in choices.items():
@@ -211,6 +227,8 @@ class GameFiles:
                                  for e in elements if name in e.get("faces", {}) and "rotation" not in e), key=lambda c: c[0], default=(0, {}))
             if area >= 128 and not plain.endswith(MODELED_ENDS):   # smaller parts say little about a whole side
                 shown = _drawn(element, element["faces"][name], shown, skin)
+            if "slant" in skin and name == ("up" if "_shallow_slope" in entry["model"] else "south"):   # its texture runs evenly along this axis too
+                shown = shown._replace(texture=_texture(skin, "#slant"))
             x, y = entry.get("x", 0), entry.get("y", 0)
             world = next(n for n, (o, _, _) in SIDES.items() if o == _turned(outward, x, y))
             if entry.get("uvlock"):

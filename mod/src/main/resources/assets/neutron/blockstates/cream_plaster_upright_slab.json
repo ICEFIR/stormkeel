@@ -1,0 +1,25 @@
+{
+  "variants": {
+    "side=north": {
+      "model": "neutron:block/cream_plaster_upright_slab"
+    },
+    "side=east": {
+      "model": "neutron:block/cream_plaster_upright_slab",
+      "y": 90,
+      "uvlock": true
+    },
+    "side=south": {
+      "model": "neutron:block/cream_plaster_upright_slab",
+      "y": 180,
+      "uvlock": true
+    },
+    "side=west": {
+      "model": "neutron:block/cream_plaster_upright_slab",
+      "y": 270,
+      "uvlock": true
+    },
+    "side=double": {
+      "model": "neutron:block/cream_plaster"
+    }
+  }
+}

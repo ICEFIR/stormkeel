@@ -2,11 +2,13 @@
 //! Blast Dampening, Faraday EMP Hardening, and overload recharge state machine (D-001, D-016).
 
 use glam::Vec3;
+use serde::{Deserialize, Serialize};
 
 use crate::armor::DamageKind;
 use crate::balance::ShieldTypeSpec;
+use crate::state_hash::{hashed, hashed_as_number, HEALTH, PLACE, SECONDS};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(u8)]
 pub enum ShieldState {
     Active = 0,
@@ -14,7 +16,7 @@ pub enum ShieldState {
     Offline = 2,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[repr(u8)]
 pub enum ShieldFieldType {
     BalancedHex = 0,
@@ -23,6 +25,8 @@ pub enum ShieldFieldType {
     BlastDampener = 3,
     FaradayWard = 4,
 }
+
+hashed_as_number!(ShieldState, ShieldFieldType);
 
 impl ShieldFieldType {
     pub fn from_u8(v: u8) -> Option<Self> {
@@ -48,7 +52,7 @@ pub struct ShieldHitResult {
     pub sanitized: bool,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ShieldVolume {
     pub sub_level_id: u64,
     pub local_center: Vec3,
@@ -61,6 +65,11 @@ pub struct ShieldVolume {
     pub overload_cooldown: f32,
     pub state: ShieldState,
 }
+
+hashed!(ShieldVolume {
+    sub_level_id, local_center in PLACE, radius in 0.0..=1e6, field_type, integrity in HEALTH, max_integrity in HEALTH,
+    recharge_per_sec in HEALTH, overload_timer in SECONDS, overload_cooldown in SECONDS, state,
+});
 
 impl ShieldVolume {
     pub fn new(sub_level_id: u64, local_center: Vec3, radius: f32, max_integrity: f32) -> Self {

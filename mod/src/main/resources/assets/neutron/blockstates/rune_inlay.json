@@ -1,0 +1,13 @@
+{
+  "variants": {
+    "glow=dark": {
+      "model": "neutron:block/rune_inlay_dark"
+    },
+    "glow=dull": {
+      "model": "neutron:block/rune_inlay_dull"
+    },
+    "glow=lit": {
+      "model": "neutron:block/rune_inlay_lit"
+    }
+  }
+}

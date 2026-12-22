@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "X  ",
+    "XXX"
+  ],
+  "key": {
+    "X": {
+      "item": "neutron:white_ceramic"
+    }
+  },
+  "result": {
+    "id": "neutron:white_ceramic_shallow_slope",
+    "count": 8
+  }
+}

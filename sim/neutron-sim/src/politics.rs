@@ -5,7 +5,9 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::balance::FactionsConfig;
+use crate::factions::{FactionsConfig, WAR_AT};
+pub use crate::factions::{EmpireId, PowerBlocId};
+use crate::state_hash::{hashed, hashed_as_number, must, SHARE};
 
 /// Deterministic, zero-dependency 64-bit PRNG for bit-identical replay across platforms (D-003).
 /// Stores state as `(lo, hi)` `u32` halves so TOML/JSON serializers (which cap integers at `i64::MAX`)
@@ -15,6 +17,8 @@ pub struct SplitMix64 {
     state_lo: u32,
     state_hi: u32,
 }
+
+hashed!(SplitMix64 { state_lo, state_hi });
 
 impl SplitMix64 {
     pub const fn new(seed: u64) -> Self {
@@ -41,137 +45,7 @@ impl SplitMix64 {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-#[repr(u8)]
-pub enum EmpireId {
-    /// Human Gothic-Industrial Overworld Surface Metropolises (`Y = 63..130`).
-    Solaric = 0,
-    /// Dwarven Runic-Brass Mountains & Underground Sanctuary Holds (`Y = -64..140`).
-    Koldrun = 1,
-    /// Ilora Mystical Arcane Floating Sky-Cities (`Y = 180..320`).
-    Ilora = 2,
-    /// Minor branches & independent frontier actors.
-    Independent = 3,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-#[repr(u8)]
-pub enum PowerBlocId {
-    // Solaric Empire (Human — Gothic-Industrial)
-    SolaricHawk = 0,
-    SolaricWorks = 1,
-    SolaricScholars = 2,
-    SolaricTrader = 3,
-    // Koldrun Confederation (Dwarven — Mountains & Underground Mega-Drills)
-    KoldrunHawk = 4,
-    KoldrunWorks = 5,
-    KoldrunTrader = 6,
-    KoldrunGuard = 7,
-    // Ilora Dominion (Ilora — Arcane Floating Sky-Cities)
-    IloraHawk = 8,
-    IloraScholars = 9,
-    IloraFleet = 10,
-    IloraTrader = 11,
-    // Minor Factions & Frontier Wildcards
-    MinorForest = 12,
-    MinorTowns = 13,
-    MinorHills = 14,
-    MinorRaiders = 15,
-    MinorNomads = 16,
-}
-
-impl PowerBlocId {
-    pub const COUNT: usize = 17;
-
-    pub const ALL: [PowerBlocId; Self::COUNT] = [
-        Self::SolaricHawk,
-        Self::SolaricWorks,
-        Self::SolaricScholars,
-        Self::SolaricTrader,
-        Self::KoldrunHawk,
-        Self::KoldrunWorks,
-        Self::KoldrunTrader,
-        Self::KoldrunGuard,
-        Self::IloraHawk,
-        Self::IloraScholars,
-        Self::IloraFleet,
-        Self::IloraTrader,
-        Self::MinorForest,
-        Self::MinorTowns,
-        Self::MinorHills,
-        Self::MinorRaiders,
-        Self::MinorNomads,
-    ];
-
-    pub const fn empire(self) -> EmpireId {
-        match self {
-            Self::SolaricHawk
-            | Self::SolaricWorks
-            | Self::SolaricScholars
-            | Self::SolaricTrader => EmpireId::Solaric,
-            Self::KoldrunHawk
-            | Self::KoldrunWorks
-            | Self::KoldrunTrader
-            | Self::KoldrunGuard => EmpireId::Koldrun,
-            Self::IloraHawk
-            | Self::IloraScholars
-            | Self::IloraFleet
-            | Self::IloraTrader => EmpireId::Ilora,
-            Self::MinorForest
-            | Self::MinorTowns
-            | Self::MinorHills
-            | Self::MinorRaiders
-            | Self::MinorNomads => EmpireId::Independent,
-        }
-    }
-
-    pub const fn display_name(self) -> &'static str {
-        match self {
-            Self::SolaricHawk => "Solvaunt (Solvarn)",
-            Self::SolaricWorks => "Gantrel (Gantrel)",
-            Self::SolaricScholars => "Torveil (Torveil)",
-            Self::SolaricTrader => "Auremark (Ferracrest)",
-            Self::KoldrunHawk => "Thrundak (Kragmound)",
-            Self::KoldrunWorks => "Skoldrim (Skoldrim)",
-            Self::KoldrunTrader => "Ambrund (Brundpeak)",
-            Self::KoldrunGuard => "Galdward (Galdward)",
-            Self::IloraHawk => "Talenis (Alenora)",
-            Self::IloraScholars => "Vesperil (Alenora)",
-            Self::IloraFleet => "Danelor (Danelor)",
-            Self::IloraTrader => "Nirelen (Lirath)",
-            Self::MinorForest => "Fernelis (Mossbough)",
-            Self::MinorTowns => "Trelhaven (Alderdock)",
-            Self::MinorHills => "Bramscree (Shalecut)",
-            Self::MinorRaiders => "Raskeel (Boltroost)",
-            Self::MinorNomads => "Sorendel",
-        }
-    }
-
-    pub fn from_key(key: &str) -> Option<Self> {
-        match key {
-            "solaric_hawk" => Some(Self::SolaricHawk),
-            "solaric_works" => Some(Self::SolaricWorks),
-            "solaric_scholars" => Some(Self::SolaricScholars),
-            "solaric_trader" => Some(Self::SolaricTrader),
-            "koldrun_hawk" => Some(Self::KoldrunHawk),
-            "koldrun_works" => Some(Self::KoldrunWorks),
-            "koldrun_trader" => Some(Self::KoldrunTrader),
-            "koldrun_guard" => Some(Self::KoldrunGuard),
-            "ilora_hawk" => Some(Self::IloraHawk),
-            "ilora_scholars" => Some(Self::IloraScholars),
-            "ilora_fleet" => Some(Self::IloraFleet),
-            "ilora_trader" => Some(Self::IloraTrader),
-            "minor_forest" => Some(Self::MinorForest),
-            "minor_towns" => Some(Self::MinorTowns),
-            "minor_hills" => Some(Self::MinorHills),
-            "minor_raiders" => Some(Self::MinorRaiders),
-            "minor_nomads" => Some(Self::MinorNomads),
-            _ => None,
-        }
-    }
-}
+hashed_as_number!(EmpireId, PowerBlocId);
 
 fn sanitize_clamp(v: f32, lo: f32, hi: f32, fallback: f32) -> f32 {
     if v.is_finite() {
@@ -185,47 +59,52 @@ fn sanitize_clamp(v: f32, lo: f32, hi: f32, fallback: f32) -> f32 {
 pub struct PoliticsSim {
     /// Symmetric inter-bloc hostility/affinity matrix in `[-1000, 1000]`.
     pub relations: [[i16; PowerBlocId::COUNT]; PowerBlocId::COUNT],
-    /// Planetary lift-vein strain `[0.0, max_strain]` driven by Kragmound mega-drills vs Ilora stabilization.
+    /// Average lift-vein strain of all towns, `[0.0, max_strain]`.
     pub harmonic_strain: f32,
     pub max_strain: f32,
     pub crisis_threshold: f32,
     pub drill_pressure_per_hour: f32,
     pub ilora_stabilize_per_hour: f32,
     pub strain_crisis_active: bool,
+    /// Which of [`CRISIS_PAIRS`] the drill crisis has driven into a war. Calm drills do not end it.
+    pub crisis_wars: [bool; 2],
     pub active_border_skirmishes: u32,
 }
 
+/// Who the drill crisis sets against each other: those who drill and those who guard the Lift-Rings, and their fleets.
+const CRISIS_PAIRS: [(PowerBlocId, PowerBlocId); 2] = [(PowerBlocId::KoldrunHawk, PowerBlocId::IloraHawk), (PowerBlocId::KoldrunGuard, PowerBlocId::IloraFleet)];
+
+hashed!(PoliticsSim {
+    relations, harmonic_strain in SHARE, max_strain in 0.2..=1.0, crisis_threshold in 0.1..=1.0, drill_pressure_per_hour in 0.0..=0.5,
+    ilora_stabilize_per_hour in 0.0..=0.5,
+    strain_crisis_active, crisis_wars, active_border_skirmishes,
+} if Self::fits);
+
 impl PoliticsSim {
     pub fn from_config(cfg: &FactionsConfig) -> Self {
+        let start = |relation: i32| relation.clamp(-1000, 1000) as i16;
         let mut relations = [[0i16; PowerBlocId::COUNT]; PowerBlocId::COUNT];
         for a in PowerBlocId::ALL {
             for b in PowerBlocId::ALL {
                 let val = if a == b {
                     1000
-                } else if a == PowerBlocId::MinorRaiders
-                    || b == PowerBlocId::MinorRaiders
+                } else if a == PowerBlocId::MinorRaiders || b == PowerBlocId::MinorRaiders {
+                    start(cfg.default_relation.raiders)
+                } else if a.empire() == b.empire() && a.empire() != EmpireId::Independent
                 {
-                    -450
-                } else if a.empire() == b.empire() && a.empire() != EmpireId::Independent {
-                    350
+                    start(cfg.default_relation.same_empire)
                 } else if a == PowerBlocId::MinorNomads || b == PowerBlocId::MinorNomads {
-                    120
+                    start(cfg.default_relation.nomads)
                 } else {
-                    0
+                    start(cfg.default_relation.others)
                 };
                 relations[a as usize][b as usize] = val;
             }
         }
-        for ov in &cfg.hostility_override {
-            if let (Some(a), Some(b)) = (PowerBlocId::from_key(&ov.a), PowerBlocId::from_key(&ov.b))
-            {
-                if a == b {
-                    continue;
-                }
-                let clamped = ov.relation.clamp(-1000, 1000) as i16;
-                relations[a as usize][b as usize] = clamped;
-                relations[b as usize][a as usize] = clamped;
-            }
+        for tie in &cfg.tie {
+            let [a, b] = tie.between;
+            relations[a as usize][b as usize] = start(tie.start);
+            relations[b as usize][a as usize] = start(tie.start);
         }
 
         let max_strain = sanitize_clamp(cfg.harmonic_strain.max_strain, 0.2, 1.0, 1.0);
@@ -239,6 +118,7 @@ impl PoliticsSim {
             drill_pressure_per_hour: sanitize_clamp(cfg.harmonic_strain.drill_pressure_per_hour, 0.0, 0.5, 0.004),
             ilora_stabilize_per_hour: sanitize_clamp(cfg.harmonic_strain.ilora_stabilize_per_hour, 0.0, 0.5, 0.003),
             strain_crisis_active: initial_strain >= threshold,
+            crisis_wars: [false; 2],
             active_border_skirmishes: 0,
         };
         sim.recompute_skirmish_count();
@@ -254,51 +134,60 @@ impl PoliticsSim {
             return;
         }
         let cur = self.relations[a as usize][b as usize] as i32;
-        let next = (cur + delta as i32).clamp(-1000, 1000) as i16;
+        let mut next = (cur + delta as i32).clamp(-1000, 1000) as i16;
+        if let Some(i) = CRISIS_PAIRS.iter().position(|&pair| pair == (a, b) || pair == (b, a)) {
+            if self.crisis_wars[i] {
+                next = next.min(WAR_AT);
+            } else if self.strain_crisis_active && cur > i32::from(WAR_AT) && next <= WAR_AT {
+                self.crisis_wars[i] = true;
+            }
+        }
         self.relations[a as usize][b as usize] = next;
         self.relations[b as usize][a as usize] = next;
     }
 
-    /// Advance macro geopolitical state by `hours` (e.g. `1.0` per macro hour tick).
-    pub fn step_hours(&mut self, hours: f32, drill_activity: f32, ilora_calm: f32) {
-        if !hours.is_finite() || hours <= 0.0 {
-            return;
-        }
-        let h = hours.clamp(0.0, 24.0);
+    fn fits(&self) -> Result<(), String> {
+        let over = CRISIS_PAIRS.iter().zip(self.crisis_wars).find(|((a, b), war)| *war && self.relation(*a, *b) > WAR_AT);
+        must(over.is_none(), || "a war of the drill crisis is over, but it cannot end".into())
+    }
+
+    /// The Strain of a town after `hours`. It climbs with the drills, the fae calm it, and it comes to rest at `rest`.
+    pub fn town_strain(&self, strain: f32, rest: f32, hours: f32, drill_activity: f32, ilora_calm: f32) -> f32 {
+        let h = sanitize_clamp(hours, 0.0, 24.0, 0.0);
         let d = sanitize_clamp(drill_activity, 0.0, 2.0, 1.0);
         let e = sanitize_clamp(ilora_calm, 0.0, 2.0, 1.0);
         let upper = sanitize_clamp(self.max_strain, 0.2, 1.0, 1.0);
-        let cur = sanitize_clamp(self.harmonic_strain, 0.05, upper, 0.25);
+        let cur = sanitize_clamp(strain, 0.05, upper, 0.25);
         let net = (self.drill_pressure_per_hour * d - self.ilora_stabilize_per_hour * e) * h;
-        // Mean-revert gently near upper/lower extremes so long servers oscillate organically.
-        let relief = if cur > upper * 0.78 {
+        let back = if cur > rest {
             -0.015 * h
         } else if cur < 0.22 {
             0.008 * h
         } else {
             0.0
         };
-        self.harmonic_strain = sanitize_clamp(cur + net + relief, 0.05, upper.min(0.98), cur);
-        self.strain_crisis_active = self.harmonic_strain >= self.crisis_threshold;
+        sanitize_clamp(cur + net + back, 0.05, upper.min(0.98), cur)
+    }
+
+    /// Advance macro geopolitical state by `hours` (e.g. `1.0` per macro hour tick). `average` is the Strain of all
+    /// towns together, `digging` that of the town with the mega-drills, which decides about the crisis.
+    pub fn step_hours(&mut self, hours: f32, average: f32, digging: f32) {
+        if !hours.is_finite() || hours <= 0.0 {
+            return;
+        }
+        let h = hours.clamp(0.0, 24.0);
+        self.harmonic_strain = sanitize_clamp(average, 0.0, 1.0, self.harmonic_strain);
+        let digging = sanitize_clamp(digging, 0.0, 1.0, self.harmonic_strain);
+        self.strain_crisis_active = digging >= self.crisis_threshold;
 
         let step_units = h.round().max(1.0) as i16;
         if self.strain_crisis_active {
-            self.shift_relation(
-                PowerBlocId::KoldrunHawk,
-                PowerBlocId::IloraHawk,
-                -3_i16.saturating_mul(step_units),
-            );
-            self.shift_relation(
-                PowerBlocId::KoldrunGuard,
-                PowerBlocId::IloraFleet,
-                -2_i16.saturating_mul(step_units),
-            );
+            for ((a, b), worse) in CRISIS_PAIRS.into_iter().zip([-3_i16, -2]) {
+                self.shift_relation(a, b, worse.saturating_mul(step_units));
+            }
         } else {
-            self.shift_relation(
-                PowerBlocId::KoldrunHawk,
-                PowerBlocId::IloraHawk,
-                step_units,
-            );
+            let (a, b) = CRISIS_PAIRS[0];
+            self.shift_relation(a, b, step_units);
         }
         self.recompute_skirmish_count();
     }
@@ -307,28 +196,11 @@ impl PoliticsSim {
         let mut count = 0u32;
         for i in 0..PowerBlocId::COUNT {
             for j in (i + 1)..PowerBlocId::COUNT {
-                if self.relations[i][j] <= -500 {
+                if self.relations[i][j] <= WAR_AT {
                     count += 1;
                 }
             }
         }
         self.active_border_skirmishes = count;
-    }
-
-    /// Deterministic FNV-1a state hash for soak parity.
-    pub fn state_hash(&self) -> u64 {
-        let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-        let mix = |h: &mut u64, v: u64| {
-            *h ^= v;
-            *h = h.wrapping_mul(0x0000_0100_0000_01b3);
-        };
-        mix(&mut h, self.harmonic_strain.to_bits() as u64);
-        mix(&mut h, self.active_border_skirmishes as u64);
-        for row in &self.relations {
-            for &v in row {
-                mix(&mut h, (v as u16) as u64);
-            }
-        }
-        h
     }
 }

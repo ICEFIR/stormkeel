@@ -18,13 +18,13 @@ N = 16
 STEPS = "abcde"
 
 # Base colors in sRGB, those of the ship models. Bronze, gold and red are stronger than theirs, which pale at ship
-# scale; warm iron, holdstone, brick, glass and deck colors are new. Plain "iron" stays with the tiles of the human set.
+# scale; warm iron, holdstone, glass, brass and canvas colors are new.
 BASE: dict[str, RGB] = {
-    "bronze": (0.46, 0.33, 0.165), "bronze_dark": (0.25, 0.17, 0.095), "warm_iron": (0.235, 0.21, 0.19), "iron": (0.27, 0.28, 0.305), "iron_dark": (0.17, 0.165, 0.18), "basalt": (0.125, 0.125, 0.15),
-    "holdstone": (0.43, 0.408, 0.385), "copper": (0.53, 0.325, 0.245),
+    "bronze": (0.485, 0.315, 0.145), "bronze_dark": (0.39, 0.212, 0.12), "warm_iron": (0.235, 0.21, 0.19), "iron_dark": (0.17, 0.165, 0.18), "basalt": (0.125, 0.125, 0.15),
+    "holdstone": (0.43, 0.408, 0.385),
     "ceramic": (0.85, 0.835, 0.815), "court_gold": (0.88, 0.66, 0.21), "vermilion": (0.66, 0.18, 0.11), "dusk": (0.38, 0.40, 0.46), "dusk_dark": (0.19, 0.215, 0.275),
     "sapphire": (0.17, 0.56, 0.74), "sapphire_off": (0.10, 0.15, 0.25), "crystal_amber": (0.82, 0.38, 0.05), "crystal_gold": (0.84, 0.70, 0.26),
-    "soot": (0.215, 0.185, 0.18), "deck": (0.335, 0.335, 0.35),
+    "brass": (0.73, 0.535, 0.255), "canvas": (0.47, 0.085, 0.08), "cream": (0.86, 0.785, 0.65), "oxblood": (0.40, 0.08, 0.065),
 }
 
 
@@ -175,6 +175,29 @@ def honeyglass_end() -> Tile:
     return solid(g, "bronze_dark", METAL, {k: rgba(v, 0.72) for k, v in HONEY.items()})
 
 
+QUENCH = {"h": (0.03, 0.31, 0.36), "j": (0.05, 0.42, 0.46), "i": (0.10, 0.55, 0.57), "k": (0.38, 0.78, 0.74)}
+
+
+def _still_water(g: Grid) -> Grid:
+    """Slow swells that run on across the tile's sides, each with a short glint on its back."""
+    for x in range(N):
+        for y, start in ((4, 0), (11, 8)):
+            rise = y - (0, 1, 1, 1, 0, 0, -1, -1)[(x - start) % N // 2]
+            g.dots("i", (x, rise)).dots("h", (x, rise + 2))
+    return g.box((3, 6), (3, 4), "k").box((11, 14), (10, 11), "k").dots("i", (8, 8), (9, 8), (0, 14), (1, 14))
+
+
+def quenchglass() -> Tile:
+    """Cold sister of honeyglass: quench water behind the same hoops."""
+    g = _still_water(Grid("j")).box((0, 16), (0, 1), "d").box((0, 16), (1, 2), "b").dots("e", (3, 0), (11, 0))
+    return solid(g, "bronze_dark", METAL, {k: rgba(v, 0.78) for k, v in QUENCH.items()})
+
+
+def quenchglass_end() -> Tile:
+    g = _still_water(Grid("j")).box((0, 16), (0, 2), "d").box((0, 16), (14, 16), "b").box((0, 2), (0, 16), "d").box((14, 16), (1, 16), "b").dots("e", (1, 1), (14, 1), (1, 14), (14, 14))
+    return solid(g, "bronze_dark", METAL, {k: rgba(v, 0.78) for k, v in QUENCH.items()})
+
+
 def ember_plate(heat: int) -> Tile:
     """Dark plate split by lava seams. Heat 0 is cold, 1 dull red, 2 orange, 3 white hot.
 
@@ -207,6 +230,63 @@ def ember_seam() -> Tile:
 
 def ember_seam_end() -> Tile:
     return solid(Grid().plate((0, 16), (0, 16)).rivets((2, 2), (12, 2), (2, 12), (12, 12)).box((5, 11), (6, 7), "d").box((6, 12), (9, 10), "b"), "basalt")
+
+
+# The eight signs of the dwarves, six squares wide and high; a square is two pixels.
+RUNES: dict[str, tuple[str, ...]] = {
+    "flame": ("..#...", "..##..", ".####.", ".#####", "######", ".####."),
+    "helm": ("#....#", "##..##", "######", "######", ".####.", "..##.."),
+    "shield": ("######", "######", "######", "######", ".####.", "..##.."),
+    "keep": ("#.##.#", "######", "######", ".####.", ".####.", "######"),
+    "gear": ("..##..", ".####.", "##..##", "##..##", ".####.", "..##.."),
+    "mountain": ("..##..", "..##..", ".####.", ".####.", "######", "######"),
+    "pickaxe": (".####.", "######", "#.##.#", "..##..", "..##..", "..##.."),
+    "bell": ("..##..", ".####.", ".####.", ".####.", "######", "..##.."),
+}
+RUNE_DARK, RUNE_LIT = (14 / 255, 12 / 255, 12 / 255), (1.0, 0.55, 0.12)
+
+
+def rune_plate(sign: str = "", lit: bool = False, glow_only: bool = False) -> Tile:
+    """Dark iron plate with a thin bronze edge and a sign cut into it; without a sign for the other sides, or the lit sign alone for the layer that shines."""
+    g = Grid("-") if glow_only else Grid().plate((1, 15), (1, 15)).box((0, 16), (0, 1), "t").box((0, 1), (0, 16), "t").box((15, 16), (0, 16), "u").box((1, 16), (15, 16), "u")
+    for y, row in enumerate(RUNES.get(sign, ())):
+        for x, square in enumerate(row):
+            if square == "#":
+                g.box((2 + 2 * x, 4 + 2 * x), (2 + 2 * y, 4 + 2 * y), "z")
+    r, green, b = BASE["bronze"]
+    inks = {"-": (0, 0, 0, 0), "t": rgba((1.15 * r, 1.15 * green, 1.15 * b)), "u": rgba((0.75 * r, 0.75 * green, 0.75 * b)), "z": rgba(RUNE_LIT if lit else RUNE_DARK)}
+    return Tile(g.rows(), inks) if glow_only else solid(g, "warm_iron", METAL, inks)
+
+
+SLAG = {"a": (31, 27, 25, 255), "b": (28, 24, 23, 255), "c": (37, 32, 29, 255), "e": (22, 19, 18, 255), "d": (20, 17, 16, 255), "i": (18, 15, 15, 255)}   # half as light as the hull's iron
+
+
+def _slag() -> Grid:
+    """Slow grain in broad patches that run on across the edge."""
+    g = Grid("a")
+    for x, y, w, h, ink in ((2, 1, 6, 2, "b"), (12, 3, 7, 3, "c"), (5, 7, 5, 2, "c"), (13, 9, 6, 2, "b"), (3, 12, 6, 3, "b"), (9, 14, 5, 3, "c")):
+        g.box((x, x + w), (y, y + h), ink)
+    return g
+
+
+def rune_inlay(glow: str) -> Tile:
+    """Hot from the heart outwards in hard steps, inside a dark seam that keeps the blocks of a large sign apart. At rest only the seam shows, faintly; dark, it is cold slag."""
+    g = (_slag() if glow == "dark" else Grid("a")).box((0, 16), (0, 1), "e").box((0, 1), (0, 16), "e").box((15, 16), (0, 16), "d").box((0, 16), (15, 16), "d").dots("i", (15, 15))
+    if glow == "dark":
+        return Tile(g.rows(), SLAG)
+    if glow == "dull":
+        return Tile(g.rows(), {k: tuple(v) + (255,) for k, v in {"a": (102, 19, 11), "e": (88, 16, 10), "d": (80, 15, 9), "i": (76, 14, 9)}.items()})
+    g.box((3, 13), (3, 13), "b").box((5, 11), (5, 11), "c")
+    g.dots("f", (11, 2), (13, 6), (2, 9), (5, 13)).dots("g", (4, 3), (8, 4), (12, 11), (9, 12)).dots("h", (6, 6), (9, 7), (10, 8), (7, 9))
+    colors = {"e": (150, 48, 8), "d": (120, 38, 6), "i": (96, 30, 5), "a": (214, 88, 14), "b": (244, 120, 24), "c": (255, 152, 44), "f": (184, 75, 12), "g": (209, 103, 20), "h": (255, 186, 84)}
+    return Tile(g.rows(), {k: v + (255,) for k, v in colors.items()})
+
+
+def ember_line(glow: str) -> Tile:
+    """The inlay without its seam: lit, only a slow grain that runs on across the edge, so blocks in a row are one unbroken line."""
+    if glow == "dull":
+        return Tile(Grid("a").rows(), {"a": (102, 19, 11, 255)})
+    return Tile(_slag().rows(), SLAG if glow == "dark" else {"a": (255, 140, 30, 255), "b": (250, 132, 27, 255), "c": (255, 148, 38, 255)})
 
 
 def hearth_window() -> Tile:
@@ -316,6 +396,38 @@ def dusk_window(pattern: int, lights_only: bool = False) -> Tile:
                 g.box((x, x + 6), (y, y + 4), ink)
     inks = {k: rgba(v) for k, v in _LAMP_INKS.items()} | {"-": (0, 0, 0, 0)}
     return Tile(g.rows(), inks) if lights_only else solid(g, "dusk_dark", (0.74, 0.90, 1.0, 1.08, 1.20), inks)
+
+
+def gallery_window(lights: str, kind: str = "", lights_only: bool = False) -> Tile:
+    """Calm dark plate with two small lights in a row; the row runs on evenly from block to block. In some the `left` or `right` one is out, or one is `bright`."""
+    g = Grid("-") if lights_only else Grid().plate((0, 16), (0, 16))
+    ink = {"white": "w", "blue": "l", "amber": "g"}[lights]
+    out = "-" if lights_only else "o"
+    g.box((2, 7), (6, 10), out if kind == "left" else ink).box((9, 14), (6, 10), out if kind == "right" else "h" if kind == "bright" else ink)
+    warm = tuple(1 - 0.45 * (1 - c) for c in _LAMP_INKS[ink])
+    inks = {ink: rgba(_LAMP_INKS[ink]), "o": rgba(_LAMP_INKS["o"]), "h": rgba(warm), "-": (0, 0, 0, 0)}
+    return Tile(g.rows(), inks) if lights_only else solid(g, "dusk_dark", (0.74, 0.90, 1.0, 1.08, 1.20), inks)
+
+
+# From dark to full: the crystal of a conduit, and the bright heart along its back.
+CONDUIT = (((0.07, 0.13, 0.22), (0.10, 0.18, 0.29)), ((0.10, 0.32, 0.48), (0.17, 0.47, 0.64)), ((0.15, 0.55, 0.76), (0.42, 0.82, 0.95)), ((0.30, 0.76, 0.94), (0.84, 0.98, 1.0)))
+
+
+def crystal_facet() -> Tile:
+    """Cut crystal seen close: clear bands from edge to edge."""
+    g = Grid("c")
+    for y in range(N):
+        g.dots("d", ((y + 2) % N, y), ((y + 3) % N, y), ((y + 10) % N, y)).dots("e", ((y + 4) % N, y)).dots("b", ((y + 12) % N, y), ((y + 13) % N, y))
+    return solid(g, "sapphire", GEM)
+
+
+def conduit_bed() -> Tile:
+    return solid(Grid(), "dusk_dark")
+
+
+def conduit(glow: int, heart: bool) -> Tile:
+    """Plain, so that the pieces of a line meet without a mark; its form comes from the model."""
+    return Tile(Grid("u").rows(), {"u": rgba(CONDUIT[glow][heart])})
 
 
 def _cut_gem() -> Grid:
@@ -429,91 +541,64 @@ def blossom_lamp() -> Tile:
 # --- Solaric ---------------------------------------------------------------------------------------
 
 
-def _bricks(stained: Callable[[int, int], str]) -> Grid:
-    """Vanilla's brick size and lap, so a chimney can darken from one block to the next."""
-    g = Grid("a")
-    for r in range(4):
-        for k in range(2):
-            x, y, ink = 8 * k + 4 * (r % 2), 4 * r, stained(r, k)
-            light = {"b": "c", "c": "d", "d": "e", "r": "o", "q": "r"}[ink]
-            g.box((x, x + 7), (y, y + 3), ink).box((x, x + 7), (y, y + 1), light)
-    return g
+def brass_plate() -> Tile:
+    """Broad polished plate: a bright bevel all round, a faint band of light across it, and a rivet at the middle of its head and foot."""
+    g = Grid().plate((0, 16), (0, 16)).box((1, 15), (1, 2), "d").box((1, 2), (1, 15), "d").box((14, 15), (2, 15), "b").box((2, 15), (14, 15), "b")
+    for y in range(3, 13):
+        g.box((max(2, 13 - y), min(14, 16 - y)), (y, y + 1), "s")
+    for x, y in ((7, 2), (7, 13)):
+        g.dots("e", (x, y), (x + 1, y)).dots("a", (x, y + 1), (x + 1, y + 1))
+    r, green, b = BASE["brass"]
+    return solid(g, "brass", (0.62, 0.86, 1.0, 1.10, 1.30), {"s": rgba((1.06 * r, 1.06 * green, 1.06 * b))})
 
 
-def soot_brick() -> Tile:
-    return solid(_bricks(lambda r, k: ("c", "b", "d", "c", "b", "c", "c", "d")[2 * r + k]), "soot", (0.62, 0.86, 1.0, 1.18, 1.40))
+def brass_window() -> Tile:
+    """Four small lights in a brass frame."""
+    g = Grid("p").box((0, 16), (0, 2), "d").box((0, 16), (14, 16), "b").box((0, 2), (0, 16), "d").box((14, 16), (1, 16), "b")
+    g.box((7, 9), (2, 14), "c").box((8, 9), (2, 14), "a").box((2, 14), (7, 8), "b").box((0, 16), (0, 1), "e").box((0, 16), (15, 16), "a")
+    for x in (2, 9):
+        for y, h in ((2, 5), (8, 6)):
+            g.box((x, x + 5), (y, y + 1), "o").box((x + 1, x + 4), (y + 2, y + h - 1), "q")
+    return solid(g, "brass", METAL, {"o": rgba((0.84, 0.42, 0.08)), "p": rgba((0.98, 0.64, 0.20)), "q": rgba((1.0, 0.80, 0.42))})
 
 
-def smoked_brick() -> Tile:
-    warm = {"q": rgba((0.44, 0.27, 0.225)), "r": rgba((0.56, 0.345, 0.285)), "o": rgba((0.65, 0.42, 0.35))}
-    return solid(_bricks(lambda r, k: ("r", "c", "q", "r", "c", "q", "r", "d")[2 * r + k]), "soot", (0.95, 1.05, 1.2, 1.45, 1.7), warm)
+def red_canvas(seam: bool) -> Tile:
+    """Plain weave of threads two pixels wide; a seam is a stitched band along the middle, alike from either side."""
+    g = Grid()
+    for y in range(N):
+        for x in range(N):
+            over = (x // 2 + y // 2) % 2
+            g.dots("d" if over and y % 2 == 0 else "b" if not over and x % 2 else "c", (x, y))
+    if seam:
+        g.box((0, 16), (6, 7), "a").box((0, 16), (7, 9), "e").box((0, 16), (9, 10), "a")
+        for x in (1, 5, 10, 14):
+            g.dots("b", (x, 7), (x, 8))
+    return solid(g, "canvas", (0.62, 0.90, 1.0, 1.10, 1.34))
 
 
-def factory_window(lit: bool) -> Tile:
-    """Four lights per block. Thin bars here, heavy bars only where a window ends (`factory_window_frame`)."""
-    g = Grid("v")
-    for y in (0, 8):
-        for x in (0, 8):
-            g.box((x, x + 8), (y + 7, y + 8), "b").box((x + 7, x + 8), (y, y + 8), "b").dots("x", (x + 1, y + 2), (x + 2, y + 1))
-    g.box((8, 15), (0, 7), "w").dots("x", (9, 2), (10, 1))
-    glass = ((1.0, 0.70, 0.30), (1.0, 0.80, 0.44), (1.0, 0.93, 0.70)) if lit else ((0.46, 0.56, 0.58), (0.55, 0.65, 0.66), (0.84, 0.92, 0.92))
-    alpha = (0.95, 0.95, 1.0) if lit else (0.50, 0.58, 0.85)
-    return solid(g, "iron_dark", METAL, {k: rgba(c, a) for k, c, a in zip("vwx", glass, alpha)})
+def cream_plaster() -> Tile:
+    """Lime plaster, almost flat: a few long trowel marks and no joint, so a wall stays calm."""
+    g = Grid()
+    for x, y, w, ink in ((1, 2, 6, "d"), (9, 4, 5, "b"), (12, 7, 6, "d"), (3, 8, 5, "b"), (6, 11, 7, "d"), (13, 13, 5, "b"), (2, 14, 4, "d")):
+        g.box((x, x + w), (y, y + 1), ink)
+    return solid(g, "cream", (0.88, 0.925, 1.0, 1.045, 1.07))
 
 
-def factory_window_frame() -> Tile:
-    """Heavy bar for the rim of a window; the model shows the two pixels at each open edge."""
-    g = Grid("c").box((0, 16), (0, 1), "e").box((0, 1), (0, 16), "e").box((15, 16), (0, 16), "a").box((0, 16), (15, 16), "a")
-    return solid(g.dots("e", (1, 5), (1, 11), (14, 5), (14, 11), (5, 1), (11, 1), (5, 14), (11, 14)), "iron")
-
-
-def saw_glass() -> Tile:
-    """Roof glazing: long panes between iron bars, lapped once per block like shingles."""
-    g = Grid("v")
-    for x in (0, 8):
-        g.box((x, x + 1), (0, 16), "c").box((x + 1, x + 2), (0, 16), "w")
-    g.box((0, 16), (15, 16), "a").dots("c", (0, 15), (8, 15))
-    g.dots("x", (4, 5), (5, 4), (6, 3), (12, 11), (13, 10), (14, 9))
-    return solid(g, "iron_dark", METAL, {"v": rgba((0.48, 0.60, 0.61), 0.55), "w": rgba((0.66, 0.78, 0.77), 0.72), "x": rgba((0.86, 0.94, 0.93), 0.9)})
-
-
-def _tread(g: Grid) -> Grid:
-    """Raised dashes leaning left and right by turns."""
-    for y in range(0, N, 4):
-        for x in range(0, N, 8):
-            a, b = x + 1 + (y // 4 % 2) * 4, y + 1
-            lean = 1 if y // 4 % 2 else -1
-            g.dots("d", (a, b + (lean < 0)), (a + 1, b + (lean > 0))).dots("b", (a, b + 1 + (lean < 0)), (a + 1, b + 1 + (lean > 0)))
-    return g
-
-
-def deck_plate() -> Tile:
-    return solid(_tread(Grid()).box((0, 16), (15, 16), "a").box((15, 16), (0, 16), "a"), "deck")
-
-
-def rail_deck() -> Tile:
-    """Deck plate with a worn rail let into it, running up the tile."""
-    g = _tread(Grid()).box((0, 16), (15, 16), "a").box((15, 16), (0, 16), "a").box((4, 12), (0, 16), "a").box((6, 10), (0, 16), "e").box((9, 10), (0, 16), "d")
-    return solid(g.box((5, 6), (0, 16), "b"), "deck")
-
-
-def pipe_trim() -> Tile:
-    """Two copper pipes over dark iron, clamped once per block."""
-    g = Grid("s")
-    for x in (1, 9):
-        g.box((x, x + 6), (0, 16), "c").box((x + 1, x + 2), (0, 16), "e").box((x + 2, x + 3), (0, 16), "d").box((x + 4, x + 5), (0, 16), "b").box((x + 5, x + 6), (0, 16), "a")
-    g.box((0, 16), (6, 7), "t").box((0, 16), (7, 9), "r").box((0, 16), (9, 10), "s")
-    g.dots("t", (0, 7), (8, 7), (15, 7))
-    iron = {"s": rgba((0.12, 0.115, 0.13)), "r": rgba(BASE["iron"]), "t": rgba((0.42, 0.41, 0.42))}
-    return solid(g, "copper", (0.62, 0.82, 1.0, 1.15, 1.36), iron)
+def oxblood_panel() -> Tile:
+    """Painted timber: a frame around one sunk panel, dark under its upper edge and light along its lower one."""
+    g = Grid("d").box((0, 16), (0, 1), "e").box((15, 16), (0, 16), "a").box((0, 16), (15, 16), "a")
+    g.box((3, 13), (3, 13), "c").box((3, 13), (3, 4), "a").box((3, 4), (3, 13), "b").box((12, 13), (4, 13), "e").box((4, 13), (12, 13), "e")
+    return solid(g, "oxblood", (0.60, 0.84, 1.0, 1.12, 1.38))
 
 
 TILES: dict[str, dict[str, Callable[[], Tile]]] = {
     "koldrun": {
         "riveted_bronze": riveted_bronze, "bronze_trim": bronze_trim, "riveted_iron": riveted_iron, "holdstone": holdstone, "holdstone_bricks": holdstone_bricks, "holdstone_pillar": holdstone_pillar, "holdstone_pillar_end": holdstone_pillar_end,
-        "honeyglass": honeyglass, "honeyglass_end": honeyglass_end, "hearth_window": hearth_window,
+        "honeyglass": honeyglass, "honeyglass_end": honeyglass_end, "quenchglass": quenchglass, "quenchglass_end": quenchglass_end, "hearth_window": hearth_window,
         **{f"ember_plate_{h}": (lambda h=h: ember_plate(h)) for h in range(4)},
         "ember_seam": ember_seam, "ember_seam_end": ember_seam_end,
+        "rune_plate": rune_plate, **{f"rune_plate_{sign}{end}": (lambda sign=sign, end=end: rune_plate(sign, bool(end), end == "_glow")) for sign in RUNES for end in ("", "_lit", "_glow")},
+        **{f"{name}_{glow}": (lambda draw=draw, glow=glow: draw(glow)) for name, draw in (("rune_inlay", rune_inlay), ("ember_line", ember_line)) for glow in ("dark", "dull", "lit")},
     },
     "ilora": {
         "white_ceramic": white_ceramic, "gilded_ceramic": gilded_ceramic, "gold_trim": gold_trim, "gold_trim_end": gold_trim_end, "gold_trim_cut": gold_trim_cut,
@@ -521,24 +606,17 @@ TILES: dict[str, dict[str, Callable[[], Tile]]] = {
         **{f"crystal_panel_{t}": (lambda t=t: crystal_panel_hot(t)) for t in ("amber", "gold")}, "crystal_panel_half": lambda: crystal_panel_half(True), "crystal_panel_half_off": lambda: crystal_panel_half(False),
         "crystal_panel_slab": lambda: crystal_panel_slab(True), "crystal_panel_slab_off": lambda: crystal_panel_slab(False),
         **{f"petal_glass_{t}{end}": (lambda t=t, end=end: petal_glass(t, bool(end))) for t in PETAL for end in ("", "_glint")}, "blossom_lamp": blossom_lamp,
+        "conduit_bed": conduit_bed, **{f"conduit_{part}_{k}": (lambda k=k, part=part: conduit(k, part == "heart")) for part in ("crystal", "heart") for k in range(4)},
         "dusk_plate": dusk_plate, **{f"dusk_window_{k}{end}": (lambda k=k, end=end: dusk_window(k, bool(end))) for k in range(len(_LAMPS)) for end in ("", "_lights")},
+        **{f"gallery_window_{k}{v and '_'}{v}{end}": (lambda k=k, v=v, end=end: gallery_window(k, v, bool(end))) for k in ("white", "blue", "amber") for v in ("", "left", "right", "bright") for end in ("", "_lights")},
+        "ceramic_plain": lambda: solid(Grid(), "ceramic", CERAMIC), "gold_plain": lambda: solid(Grid(), "court_gold"), "vermilion_plain": lambda: solid(Grid(), "vermilion"), "bore": lambda: Tile(Grid("u").rows(), {"u": rgba((0.05, 0.06, 0.08))}), "crystal_facet": crystal_facet,
         **{f"petal_glass_vein_{v}_{t}": (lambda v=v, t=t: petal_glass_vein(v, t)) for v in VEINS for t in PETAL},
         **{f"crystal_window_{k}{end}": (lambda k=k, end=end: crystal_window(k, bool(end))) for k in range(16) for end in ("", "_glow")},
     },
-    "solaric": {
-        "soot_brick": soot_brick, "smoked_brick": smoked_brick, "factory_window": lambda: factory_window(False), "factory_window_lit": lambda: factory_window(True),
-        "factory_window_frame": factory_window_frame, "saw_glass": saw_glass, "deck_plate": deck_plate, "rail_deck": rail_deck, "pipe_trim": pipe_trim,
-    },
+    "solaric": {"brass_plate": brass_plate, "brass_window": brass_window, "red_canvas": lambda: red_canvas(False), "red_canvas_seam": lambda: red_canvas(True), "cream_plaster": cream_plaster, "oxblood_panel": oxblood_panel},
 }
 
 
-UNREGISTERED = ("solaric",)   # drawn for review only: their blocks wait for the human flagship's design
-
-
 def shipped_tiles() -> dict[str, Tile]:
-    """Tiles whose blocks are registered, the only ones written into the mod."""
-    return {name: draw() for empire, group in TILES.items() if empire not in UNREGISTERED for name, draw in group.items()}
-
-
-def all_tiles() -> dict[str, Tile]:
+    """Every tile, by its texture's name."""
     return {name: draw() for group in TILES.values() for name, draw in group.items()}

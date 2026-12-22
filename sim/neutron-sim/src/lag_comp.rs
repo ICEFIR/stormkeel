@@ -6,13 +6,16 @@
 //! to block lag-switch exploits and NEVER rewinding global physics or Create/Sable contraptions.
 
 use glam::Vec3;
+use serde::{Deserialize, Serialize};
+
+use crate::state_hash::{hashed, Fractional, PLACE, SPEED};
 
 pub const POSE_HISTORY_TICKS: usize = 16;
 pub const MAX_TRACKED_SHIPS: usize = 64;
 /// Hard anti-lag-switch clamp: `4` ticks at 20 Hz = `200 ms` maximum rewind.
 pub const MAX_LAG_COMP_TICKS: u64 = 4;
 
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
 pub struct ShipPoseSample {
     pub valid: bool,
     pub tick: u64,
@@ -21,6 +24,9 @@ pub struct ShipPoseSample {
     pub vel: Vec3,
     pub radius: f32,
 }
+
+// An empty slot counts as empty only: nothing reads the rest.
+hashed!(ShipPoseSample { tick, sub_level_id, pos in PLACE, vel in SPEED, radius in 0.0..=500.0 } when valid);
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LagCompRayHit {
@@ -35,11 +41,15 @@ pub struct LagCompRayHit {
     pub sanitized: bool,
 }
 
-/// Fixed-size zero-GC 16-tick ship pose history ring (~40 KiB, zero heap allocation).
-#[derive(Debug)]
+/// Fixed-size zero-GC 16-tick ship pose history ring: about 57 KiB, allocated once. Not kept in the struct itself, or
+/// every move of a world would copy it over the stack.
+#[derive(Debug, Serialize, Deserialize)]
 pub struct PoseHistoryRing {
-    slots: [[ShipPoseSample; MAX_TRACKED_SHIPS]; POSE_HISTORY_TICKS],
+    #[serde(with = "crate::snapshot::grid")]
+    slots: Box<[[ShipPoseSample; MAX_TRACKED_SHIPS]; POSE_HISTORY_TICKS]>,
 }
+
+hashed!(PoseHistoryRing { slots });
 
 impl Default for PoseHistoryRing {
     fn default() -> Self {
@@ -50,19 +60,19 @@ impl Default for PoseHistoryRing {
 impl PoseHistoryRing {
     pub fn new() -> Self {
         Self {
-            slots: [[ShipPoseSample::default(); MAX_TRACKED_SHIPS]; POSE_HISTORY_TICKS],
+            slots: Box::new([[ShipPoseSample::default(); MAX_TRACKED_SHIPS]; POSE_HISTORY_TICKS]),
         }
     }
 
     pub fn clear(&mut self) {
-        for tick_row in &mut self.slots {
+        for tick_row in self.slots.iter_mut() {
             for sample in tick_row.iter_mut() {
                 sample.valid = false;
             }
         }
     }
 
-    /// Record or update a ship's authoritative pose for `tick`. Returns `false` if inputs were non-finite.
+    /// Record or update a ship's authoritative pose for `tick`. Returns `false` if inputs cannot be.
     pub fn record_pose(
         &mut self,
         tick: u64,
@@ -71,7 +81,7 @@ impl PoseHistoryRing {
         vel: Vec3,
         radius: f32,
     ) -> bool {
-        if !(pos.is_finite() && vel.is_finite() && radius.is_finite())
+        if !(pos.is_finite() && vel.within(&SPEED).is_ok() && radius.is_finite())
             || radius <= 0.1
             || radius > 500.0
             || pos.length_squared() > 1.0e14

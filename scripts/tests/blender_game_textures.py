@@ -64,6 +64,9 @@ class RealTextures(unittest.TestCase):
                 z.writestr(f"assets/create/textures/block/{name}.png", png(px))
                 z.writestr(f"assets/create/models/block/{name}.json", json.dumps({"textures": {"all": f"create:block/{name}"}}))
                 z.writestr(f"assets/create/blockstates/{name}.json", json.dumps({"variants": {"": {"model": f"create:block/{name}"}}}))
+            for texture in bb.catalogue()["borrowed_textures"]:   # shapes of ours in another game's texture
+                space, path = texture.split(":")
+                z.writestr(f"assets/{space}/textures/{path}.png", png(self.stone))
             for parent in {r["parent"].removeprefix("minecraft:") for r in bb.resources().values() if str(r.get("parent", "")).startswith("minecraft:block/")}:
                 z.writestr(f"assets/minecraft/models/{parent}.json", "{}")   # only their names matter here
         self.files = gt.GameFiles([self.jar])

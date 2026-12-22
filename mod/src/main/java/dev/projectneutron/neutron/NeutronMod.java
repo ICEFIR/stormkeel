@@ -2,6 +2,7 @@ package dev.projectneutron.neutron;
 
 import com.mojang.logging.LogUtils;
 import dev.projectneutron.neutron.block.NeutronBlocks;
+import dev.projectneutron.neutron.block.line.LineMovement;
 import dev.projectneutron.neutron.command.NeutronCommands;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import dev.projectneutron.neutron.gametest.NeutronGameTests;
@@ -30,17 +31,19 @@ public final class NeutronMod {
         NeutronBlocks.register(modEventBus);
         NeutronItems.register(modEventBus);
         NeutronSounds.register(modEventBus);
+        LineMovement.register();
         modEventBus.addListener(NeutronNetworking::registerPayloads);
         modEventBus.addListener(NeutronGameTests::registerGameTests);
 
         // Server-authoritative simulation runtime & /neutron command tree.
         NeutronSimManager simManager = NeutronSimManager.getInstance();
         SubLevelAdapter.registerShipListener(simManager::releaseShip);
+        NeoForge.EVENT_BUS.addListener(simManager::onServerAboutToStart);
         NeoForge.EVENT_BUS.addListener(simManager::onServerStarted);
         NeoForge.EVENT_BUS.addListener(simManager::onServerTickPost);
         NeoForge.EVENT_BUS.addListener(simManager::onPlayerLoggedIn);
         NeoForge.EVENT_BUS.addListener(simManager::onPlayerLoggedOut);
-        NeoForge.EVENT_BUS.addListener(simManager::onServerStopping);
+        NeoForge.EVENT_BUS.addListener(simManager::onServerStopped);
         NeoForge.EVENT_BUS.addListener(NeutronCommands::onRegisterCommands);
     }
 }

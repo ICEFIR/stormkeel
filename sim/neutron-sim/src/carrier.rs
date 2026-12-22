@@ -6,12 +6,14 @@
 //! proximity/timed airburst fuses so AA Destroyers and Cruisers reliably screen Carriers.
 
 use glam::Vec3;
+use serde::{Deserialize, Serialize};
 
 use crate::fire_control::evaluate_radar_lock;
+use crate::state_hash::{hashed, hashed_as_number, must, sound_in, Fractional, Hashed, Sound, StateHash, PLACE, SECONDS};
 
 pub const MAX_SQUADRONS: usize = 128;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[repr(u8)]
 pub enum StrikeCraftKind {
     /// Ilora / CAP high-speed crystal-lance interceptor (low RCS, high evasion, light hull).
@@ -343,7 +345,7 @@ pub fn evaluate_multi_ring_aa(
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(u8)]
 pub enum SquadronPhase {
     Outbound = 0,
@@ -351,6 +353,8 @@ pub enum SquadronPhase {
     Returning = 2,
     Destroyed = 3,
 }
+
+hashed_as_number!(StrikeCraftKind, SquadronPhase);
 
 #[derive(Debug, Clone, Copy)]
 pub struct SquadronUpdate {
@@ -363,18 +367,86 @@ pub struct SquadronUpdate {
 }
 
 /// Zero-GC SoA Strike Squadron bank managed inside `SimWorld`.
-#[derive(Debug)]
+#[derive(Debug, Serialize, Deserialize)]
 pub struct StrikeSquadronBank {
+    #[serde(with = "crate::snapshot::array")]
     pub active: [bool; MAX_SQUADRONS],
+    #[serde(with = "crate::snapshot::array")]
     pub kind: [StrikeCraftKind; MAX_SQUADRONS],
+    #[serde(with = "crate::snapshot::array")]
     pub phase: [SquadronPhase; MAX_SQUADRONS],
+    #[serde(with = "crate::snapshot::array")]
     pub carrier_sub_level: [u64; MAX_SQUADRONS],
+    #[serde(with = "crate::snapshot::array")]
     pub craft_alive: [u32; MAX_SQUADRONS],
+    #[serde(with = "crate::snapshot::array")]
     pub pos: [Vec3; MAX_SQUADRONS],
+    #[serde(with = "crate::snapshot::array")]
     pub home_pos: [Vec3; MAX_SQUADRONS],
+    #[serde(with = "crate::snapshot::array")]
     pub target_pos: [Vec3; MAX_SQUADRONS],
+    #[serde(with = "crate::snapshot::array")]
     pub fuel_remaining: [f32; MAX_SQUADRONS],
     pub active_count: u32,
+}
+
+/// The fields of one squadron that count.
+struct Squadron {
+    kind: StrikeCraftKind,
+    phase: SquadronPhase,
+    carrier_sub_level: u64,
+    craft_alive: u32,
+    pos: Vec3,
+    home_pos: Vec3,
+    target_pos: Vec3,
+    fuel_remaining: f32,
+}
+
+hashed!(Squadron {
+    kind, phase, carrier_sub_level, craft_alive, pos in PLACE, home_pos in PLACE, target_pos in PLACE, fuel_remaining in SECONDS,
+});
+
+impl StrikeSquadronBank {
+    fn at(&self, i: usize) -> Squadron {
+        let Self { active: _, kind, phase, carrier_sub_level, craft_alive, pos, home_pos, target_pos, fuel_remaining, active_count: _ } = self;
+        Squadron {
+            kind: kind[i],
+            phase: phase[i],
+            carrier_sub_level: carrier_sub_level[i],
+            craft_alive: craft_alive[i],
+            pos: pos[i],
+            home_pos: home_pos[i],
+            target_pos: target_pos[i],
+            fuel_remaining: fuel_remaining[i],
+        }
+    }
+}
+
+impl Hashed for StrikeSquadronBank {
+    /// A free slot counts as free only: the rest is what its last squadron left, and the next overwrites it.
+    fn add_to(&self, hash: &mut StateHash) {
+        (&self.active, self.active_count).add_to(hash);
+        for i in (0..MAX_SQUADRONS).filter(|&i| self.active[i]) {
+            self.at(i).add_to(hash);
+        }
+    }
+}
+
+impl Sound for StrikeSquadronBank {
+    fn sound(&self) -> Result<(), String> {
+        let used = self.active.iter().filter(|a| **a).count();
+        must(used == self.active_count as usize, || format!("{used} are flying, but {} are counted", self.active_count))?;
+        (0..MAX_SQUADRONS).filter(|&i| self.active[i]).try_for_each(|i| sound_in(i, &self.at(i)))
+    }
+
+    #[cfg(test)]
+    fn numbers(&mut self, see: &mut crate::state_hash::See) {
+        for i in (0..MAX_SQUADRONS).filter(|&i| self.active[i]).collect::<Vec<_>>() {
+            let mut one = self.at(i);
+            one.numbers(see);
+            (self.pos[i], self.home_pos[i], self.target_pos[i], self.fuel_remaining[i]) = (one.pos, one.home_pos, one.target_pos, one.fuel_remaining);
+        }
+    }
 }
 
 impl Default for StrikeSquadronBank {
@@ -408,7 +480,7 @@ impl StrikeSquadronBank {
         target_pos: Vec3,
     ) -> Option<usize> {
         let count = craft_count.clamp(1, 16);
-        if !home_pos.is_finite() || !target_pos.is_finite() {
+        if home_pos.within(&PLACE).is_err() || target_pos.within(&PLACE).is_err() {
             return None;
         }
         let delta = target_pos - home_pos;

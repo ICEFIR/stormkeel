@@ -1,0 +1,10 @@
+{
+  "type": "minecraft:stonecutting",
+  "ingredient": {
+    "item": "neutron:gallery_window"
+  },
+  "result": {
+    "id": "neutron:gallery_window_steep_slope",
+    "count": 2
+  }
+}

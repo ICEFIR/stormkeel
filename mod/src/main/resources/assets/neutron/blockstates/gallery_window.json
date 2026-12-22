@@ -1,0 +1,100 @@
+{
+  "variants": {
+    "lights=white": [
+      {
+        "model": "neutron:block/gallery_window_white"
+      },
+      {
+        "model": "neutron:block/gallery_window_white"
+      },
+      {
+        "model": "neutron:block/gallery_window_white"
+      },
+      {
+        "model": "neutron:block/gallery_window_white"
+      },
+      {
+        "model": "neutron:block/gallery_window_white"
+      },
+      {
+        "model": "neutron:block/gallery_window_white"
+      },
+      {
+        "model": "neutron:block/gallery_window_white"
+      },
+      {
+        "model": "neutron:block/gallery_window_white_left"
+      },
+      {
+        "model": "neutron:block/gallery_window_white_right"
+      },
+      {
+        "model": "neutron:block/gallery_window_white_bright"
+      }
+    ],
+    "lights=blue": [
+      {
+        "model": "neutron:block/gallery_window_blue"
+      },
+      {
+        "model": "neutron:block/gallery_window_blue"
+      },
+      {
+        "model": "neutron:block/gallery_window_blue"
+      },
+      {
+        "model": "neutron:block/gallery_window_blue"
+      },
+      {
+        "model": "neutron:block/gallery_window_blue"
+      },
+      {
+        "model": "neutron:block/gallery_window_blue"
+      },
+      {
+        "model": "neutron:block/gallery_window_blue"
+      },
+      {
+        "model": "neutron:block/gallery_window_blue_left"
+      },
+      {
+        "model": "neutron:block/gallery_window_blue_right"
+      },
+      {
+        "model": "neutron:block/gallery_window_blue_bright"
+      }
+    ],
+    "lights=amber": [
+      {
+        "model": "neutron:block/gallery_window_amber"
+      },
+      {
+        "model": "neutron:block/gallery_window_amber"
+      },
+      {
+        "model": "neutron:block/gallery_window_amber"
+      },
+      {
+        "model": "neutron:block/gallery_window_amber"
+      },
+      {
+        "model": "neutron:block/gallery_window_amber"
+      },
+      {
+        "model": "neutron:block/gallery_window_amber"
+      },
+      {
+        "model": "neutron:block/gallery_window_amber"
+      },
+      {
+        "model": "neutron:block/gallery_window_amber_left"
+      },
+      {
+        "model": "neutron:block/gallery_window_amber_right"
+      },
+      {
+        "model": "neutron:block/gallery_window_amber_bright"
+      }
+    ]
+  }
+}

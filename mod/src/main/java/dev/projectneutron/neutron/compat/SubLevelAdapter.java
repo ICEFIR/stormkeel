@@ -17,6 +17,7 @@ import dev.ryanhcode.sable.sublevel.storage.SubLevelRemovalReason;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
@@ -155,6 +156,9 @@ public final class SubLevelAdapter {
     /**
      * What a block at {@code levelPos}, the position Minecraft passes to block callbacks, finds at a position beside it:
      * a block of the same ship, or of the terrain if it stands there, else {@code void_air}.
+     *
+     * <p>Reads terrain as vanilla does, even if that loads the chunk next door: a block that keeps what it saw in its
+     * state would otherwise keep a wrong picture for good.
      */
     public static BlockState getNeighborState(Level level, BlockPos levelPos, BlockPos neighborPos) {
         if (SableCompanion.INSTANCE.getContaining(level, levelPos) instanceof SubLevel subLevel) {
@@ -162,6 +166,11 @@ public final class SubLevelAdapter {
             return chunk == null ? Blocks.VOID_AIR.defaultBlockState() : chunk.getBlockState(neighborPos);
         }
         return getBlockState(level, MAIN_WORLD_SUBLEVEL_ID, neighborPos);
+    }
+
+    /** The same for code that is also given copies of blocks, such as a moving contraption or a section being drawn; those are read as they are. */
+    public static BlockState getNeighborState(BlockGetter blocks, BlockPos levelPos, BlockPos neighborPos) {
+        return blocks instanceof Level level ? getNeighborState(level, levelPos, neighborPos) : blocks.getBlockState(neighborPos);
     }
 
     /**
