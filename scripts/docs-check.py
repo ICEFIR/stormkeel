@@ -21,7 +21,8 @@ import faction_docs
 ROOT = Path(__file__).resolve().parent.parent
 CONFIG = ROOT / "config" / "docs-check.toml"
 
-READABLE = ("*.md", "*.html", "*.toml", "*.json", "*.properties", "*.py", "*.rs", "*.java", "justfile")
+READABLE = ("*.md", "*.html", "*.toml", "*.json", "*.properties", "*.py", "*.rs", "*.java", "*.wgsl", "*.svg", "*.gradle", "*.sh", "*.yml", "*.cfg",
+            "justfile")
 GROUPS = ("size", "links", "retired", "frontmatter", "plans", "decisions", "generated", "tool-files", "repeats")
 KINDS = {"rule", "design", "howto", "reference", "plan", "decision"}
 AREAS = {"platform", "sim", "mod", "assets", "gameplay", "multiplayer", "ops"}
@@ -133,7 +134,9 @@ def other_games(root: Path, words: list[str]) -> list[Finding]:
     if not words:
         return []
     listed = subprocess.run(["git", "-C", str(root), "ls-files", "-z", *READABLE], capture_output=True, text=True, check=True)
-    word = re.compile(rf"(?<!\w)(?:{'|'.join(map(re.escape, words))})(?!\w)")
+    # Captions are in capitals. Other spellings stay free: some are command words.
+    spellings = [re.escape(s) for w in words for s in (w, w.upper())]
+    word = re.compile(rf"(?<!\w)(?:{'|'.join(spellings)})(?!\w)")
     return [Finding("retired", "fail", path, f"line {n} says `{hit[0]}`, a name from another game")
             for path in listed.stdout.split("\0") if path and (root / path).is_file()
             and not path.startswith("docs/decisions/") and path != "config/docs-check.toml"
