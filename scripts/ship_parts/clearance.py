@@ -299,7 +299,8 @@ def check_motion(s: Sweep, tracks: Tracks, stretches: list[tuple[float, float]] 
     0.0002 blocks without lying flush cannot be told from contact and are reported.
 
     Without `stretches` the whole time from the first key of any joint to the last is looked at. A call with `shapes` or
-    `surfaces` must name them, because those change also while no joint moves.
+    `surfaces` must name them, because those change also while no joint moves, and so must one in which `there` lets a
+    part come or go outside that time.
 
     Joints without a track stand at 0, and parts at rest are looked at like all others. Not compared: parts without
     a joint between them, which are built as one piece, nodes that are only an effect, and a part while `there` says it
@@ -333,6 +334,9 @@ def check_motion(s: Sweep, tracks: Tracks, stretches: list[tuple[float, float]] 
         if shapes or surfaces:
             raise ValueError("name the stretches to look at: shapes and surfaces change also while no joint moves")
         ends = corners(tracks) or [0.0]
+        for name, times in there.items():
+            for t in (t for pair in times for t in pair if abs(t) != inf and not ends[0] <= t <= ends[-1]):
+                raise ValueError(f"{name}: comes or goes at frame {t:g}, but only frames {ends[0]:g} to {ends[-1]:g} would be looked at; name the stretches")
         stretches = list(zip(ends, ends[1:])) or [(ends[0], ends[0])]
     if not stretches:
         raise ValueError("no stretch of frames to look at")

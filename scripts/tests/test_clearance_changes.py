@@ -56,6 +56,17 @@ class ShapeTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "name the stretches"):
                     check(low, lid, track=[(0, 0)], stretches=None, joint=joint, **more)
 
+    def test_a_part_that_comes_or_goes_outside_the_time_looked_at_needs_that_time_named(self) -> None:
+        cube, inf = box(UNIT, UNIT, UNIT), float("inf")
+        self.assertEqual(check(cube, cube, stretches=[(0, 9)], there={"a": [(5, 9)]}), ["a cuts into b at frame 5"])
+        for times, frame in (([(5, 9)], 5), ([(1.5, inf)], 1.5), ([(-inf, -2)], -2), ([(-3, 0.5)], -3), ([(0.2, 0.4), (0.6, 2)], 2)):
+            with self.subTest(times), self.assertRaisesRegex(ValueError, f"^a: comes or goes at frame {frame:g}, .*name the stretches"):
+                check(cube, cube, stretches=None, there={"a": times})
+        with self.assertRaisesRegex(ValueError, "frame 5"):
+            check(cube, cube, track=[], stretches=None, joint=False, there={"a": [(5, inf)]}, allowed=[])
+        for times, found in (([(1, inf)], ["a cuts into b at frame 1"]), ([(-inf, 0)], []), ([], []), ([(0, 1)], ["a cuts into b at frame 0"])):
+            self.assertEqual(check(cube, cube, stretches=None, there={"a": times}), found)
+
     def test_two_parts_may_change_at_once(self) -> None:
         up = lambda top: box(UNIT, UNIT, (0, top))
         down = lambda low: box(UNIT, UNIT, (low, 9))
