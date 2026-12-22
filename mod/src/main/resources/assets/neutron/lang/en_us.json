@@ -82,5 +82,17 @@
   "block.neutron.holdstone_brick_wall": "Holdstone Brick Wall",
   "block.neutron.holdstone_pillar": "Holdstone Pillar",
   "block.neutron.riveted_bronze_wall": "Riveted Bronze Wall",
-  "block.neutron.ember_seam": "Ember Seam"
+  "block.neutron.ember_seam": "Ember Seam",
+  "block.neutron.white_ceramic_upright_slab": "White Ceramic Upright Slab",
+  "block.neutron.gold_trim_stairs": "Gold Trim Stairs",
+  "block.neutron.gold_trim_slab": "Gold Trim Slab",
+  "block.neutron.gold_trim_upright_slab": "Gold Trim Upright Slab",
+  "block.neutron.dusk_plate": "Dusk Plate",
+  "block.neutron.dusk_plate_stairs": "Dusk Plate Stairs",
+  "block.neutron.dusk_plate_slab": "Dusk Plate Slab",
+  "block.neutron.dusk_plate_upright_slab": "Dusk Plate Upright Slab",
+  "block.neutron.dusk_window": "Dusk Window",
+  "block.neutron.petal_glass_vein": "Petal Glass Vein",
+  "block.neutron.crystal_window": "Crystal Window",
+  "block.neutron.crystal_panel_upright_slab": "Crystal Panel Upright Slab"
 }

@@ -3,8 +3,14 @@
     "lit=false": {
       "model": "neutron:block/crystal_panel_off"
     },
-    "lit=true": {
+    "lit=true,tone=calm": {
       "model": "neutron:block/crystal_panel"
+    },
+    "lit=true,tone=amber": {
+      "model": "neutron:block/crystal_panel_amber"
+    },
+    "lit=true,tone=gold": {
+      "model": "neutron:block/crystal_panel_gold"
     }
   }
 }
