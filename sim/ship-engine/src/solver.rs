@@ -303,6 +303,7 @@ impl Solver {
         }
     }
 
+    #[expect(clippy::too_many_arguments)]
     fn solve_island(
         &mut self,
         island: &[(usize, usize)],

@@ -286,7 +286,7 @@ fn snapshot(b: &mut Bench) {
         for run in 0..RUNS {
             let mut snapshot = Snapshot::new([[0; 3], end]);
             let mut ticks = 0;
-            let mut change = |live: &mut [Cells], snapshot: &mut Snapshot, tick: usize| {
+            let change = |live: &mut [Cells], snapshot: &mut Snapshot, tick: usize| {
                 for i in 0..50 {
                     let at = blocks[(tick * 50 + i) * 7919 % blocks.len()].at;
                     let material = 1 + (i % 2) as u8;

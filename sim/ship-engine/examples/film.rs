@@ -1,9 +1,10 @@
-//! Renders a short film of the engine at work: `film <shape dir> <out dir>` writes numbered PNG frames.
+//! Renders a short film of the engine at work: `film <shape dir> <out dir> [scene...]` writes numbered PNG frames.
 //! A plain CPU rasteriser draws the packed quads from `mesh`, so the pictures also check the draw data.
 
 use std::path::{Path, PathBuf};
 
 use glam::{DQuat, DVec3, Vec3};
+use neutron_sim::handles::SlotHandle;
 use rayon::prelude::*;
 use ship_engine::body::{Body, Env};
 use ship_engine::character::Character;
@@ -240,6 +241,16 @@ fn placed(hull: &Hull, middle: DVec3, rot: DQuat) -> Box<Body> {
     ))
 }
 
+/// Adds a ship under the next free id.
+fn add(world: &mut World, ship: Box<Body>) -> SlotHandle {
+    let id = world
+        .bodies()
+        .map(|(_, b)| b.id())
+        .max()
+        .map_or(1, |id| id + 1);
+    world.insert(id, ship).unwrap()
+}
+
 fn yaw(a: f64) -> DQuat {
     DQuat::from_rotation_y(a)
 }
@@ -248,15 +259,14 @@ fn fly(film: &mut Film, big: &Hull, small: &Hull) {
     let terrain = canyon(450, 160, 3.0);
     film.set_ground(&terrain);
     let mut world = World::new(terrain, Env::default(), 8);
-    let ship = world.insert(placed(
-        big,
-        DVec3::new(-120.0, 150.0, 40.0),
-        DQuat::IDENTITY,
-    ));
+    let ship = add(
+        &mut world,
+        placed(big, DVec3::new(-120.0, 150.0, 40.0), DQuat::IDENTITY),
+    );
     let escorts: Vec<_> = (0..4)
         .map(|i| {
             let at = DVec3::new(-150.0 + 60.0 * i as f64, 200.0, -40.0 + 40.0 * i as f64);
-            world.insert(placed(small, at, DQuat::IDENTITY))
+            add(&mut world, placed(small, at, DQuat::IDENTITY))
         })
         .collect();
     for tick in 0..180 {
@@ -308,7 +318,7 @@ fn walk(film: &mut Film, big: &Hull) {
         crushing: true,
     };
     let mut world = World::new(empty_sky(), calm, 1);
-    let ship = world.insert(placed(big, DVec3::ZERO, DQuat::IDENTITY));
+    let ship = add(&mut world, placed(big, DVec3::ZERO, DQuat::IDENTITY));
     // The longest walkable stretch: find the tallest block under a start point and stand on it.
     let blocks = big.block_list();
     let top = |x: i32, z: i32| {
@@ -377,114 +387,110 @@ fn walk(film: &mut Film, big: &Hull) {
     );
 }
 
-fn scrape(film: &mut Film, big: &Hull) {
-    let terrain = canyon(450, 160, 0.0);
-    film.set_ground(&terrain);
-    let mut world = World::new(terrain, Env::default(), 1);
-    let ship = world.insert(placed(big, DVec3::new(-200.0, 62.0, 78.0), yaw(-0.12)));
-    for _ in 0..200 {
+/// Along a rough cliff at full power: ledges are carved away as far as the ship's energy reaches.
+fn grind(film: &mut Film, big: &Hull) {
+    let mut world = World::new(canyon(450, 160, 5.0), Env::default(), 8);
+    film.set_ground(&world.terrain);
+    let ship = add(
+        &mut world,
+        placed(big, DVec3::new(-200.0, 62.0, 84.0), yaw(-0.1)),
+    );
+    world.get_mut(ship).unwrap().vel = DVec3::X * 28.0;
+    let (mut rock, mut plate) = (0, 0);
+    for tick in 0..260 {
         let env = world.env;
         let s = world.get_mut(ship).unwrap();
-        let velocity = DVec3::new(26.0, 0.0, 6.0);
+        let velocity = DVec3::new(28.0, 0.0, 6.0);
         Helm {
             velocity,
-            facing: yaw(-0.03),
+            facing: yaw(-0.06),
             max_accel: 5.0,
             max_turn: 0.1,
         }
         .steer(s, &env, 1.0);
         world.step();
-        let target = world.get(ship).unwrap().pos;
-        film.shoot(
-            &world,
-            &Camera {
-                eye: target + DVec3::new(170.0, 110.0, -190.0),
-                target,
-            },
-        );
+        rock += world.wreckage.terrain.len();
+        plate += world.wreckage.blocks.len();
+        if !world.wreckage.terrain.is_empty() {
+            film.set_ground(&world.terrain);
+        }
+        let ship = world.get(ship).unwrap().pos;
+        // After a while the camera flies close behind, along the wall at what is left of it.
+        let (eye, target) = if tick < 110 {
+            let target = ship + DVec3::new(20.0, 0.0, 30.0);
+            (target + DVec3::new(170.0, 110.0, -190.0), target)
+        } else {
+            (
+                DVec3::new(ship.x - 230.0, 84.0, 122.0),
+                DVec3::new(ship.x - 110.0, 62.0, 160.0),
+            )
+        };
+        film.shoot(&world, &Camera { eye, target });
     }
+    let x = world.get(ship).unwrap().pos.x + 200.0;
+    println!("grind: {x:.0} m, {rock} blocks of rock and {plate} of the ship crushed");
 }
 
-fn ram_and_split(film: &mut Film, big: &Hull) {
-    let terrain = canyon(450, 300, 3.0);
-    film.set_ground(&terrain);
-    let mut world = World::new(terrain, Env::default(), 8);
-    let a = world.insert(placed(
-        big,
-        DVec3::new(-250.0, 130.0, 60.0),
-        DQuat::IDENTITY,
-    ));
-    let b = world.insert(placed(big, DVec3::new(20.0, 130.0, 60.0), yaw(1.45)));
-    world.get_mut(a).unwrap().vel = DVec3::X * 32.0;
-    let mut part = None;
-    for tick in 0..320 {
+/// Two flagships at 60 m/s; whatever breaks, breaks by contact alone.
+fn ram(film: &mut Film, big: &Hull) {
+    let mut world = World::new(canyon(450, 300, 3.0), Env::default(), 8);
+    film.set_ground(&world.terrain);
+    let a = add(
+        &mut world,
+        placed(big, DVec3::new(-260.0, 135.0, 60.0), DQuat::IDENTITY),
+    );
+    let b = add(
+        &mut world,
+        placed(big, DVec3::new(10.0, 130.0, 60.0), yaw(1.45)),
+    );
+    world.get_mut(a).unwrap().vel = DVec3::X * 60.0;
+    let mut lost = [0, 0];
+    for tick in 0..380 {
         let env = world.env;
-        if tick < 110 {
-            for (h, velocity, facing) in [
-                (a, DVec3::X * 32.0, DQuat::IDENTITY),
-                (b, DVec3::ZERO, yaw(1.45)),
-            ] {
-                let s = world.get_mut(h).unwrap();
-                // The rammed ship drifts and turns freely; its helm only carries the weight.
-                let grip = if h == a { 2.0 } else { 0.0 };
-                Helm {
-                    velocity,
-                    facing,
-                    max_accel: grip,
-                    max_turn: 0.05 * grip,
-                }
-                .steer(s, &env, 1.0);
-            }
-        } else {
-            if tick == 110 {
-                let blocks = world.get(b).unwrap().hull.block_list();
-                let cut: Vec<[i32; 3]> = blocks
-                    .iter()
-                    .map(|k| k.at)
-                    .filter(|c| (150..154).contains(&c[0]))
-                    .collect();
-                let broken = world.break_blocks(b, &cut).unwrap();
-                println!(
-                    "split: {} blocks cut, {} parts",
-                    broken.removed.len(),
-                    broken.severed.len()
-                );
-                part = broken.severed.first().copied();
-            }
-            // The ram backs off, half of the other ship keeps flying and the severed half falls.
-            let s = world.get_mut(a).unwrap();
+        for h in [a, b] {
+            let Some(s) = world.get_mut(h) else { continue };
+            // The ram pushes for three seconds, then backs off; the other one only carries its weight.
+            let (velocity, power) = match (h == a, tick < 60) {
+                (true, true) => (DVec3::X * 60.0, 6.0),
+                (true, false) => (DVec3::X * -25.0, 12.0),
+                _ => (DVec3::ZERO, 0.5),
+            };
+            let facing = s.rot;
             Helm {
-                velocity: DVec3::X * -12.0,
-                facing: DQuat::IDENTITY,
-                max_accel: 4.0,
-                max_turn: 0.05,
-            }
-            .steer(s, &env, 1.0);
-            let s = world.get_mut(b).unwrap();
-            Helm {
-                velocity: DVec3::ZERO,
-                facing: yaw(1.45),
-                max_accel: 2.0,
+                velocity,
+                facing,
+                max_accel: power,
                 max_turn: 0.05,
             }
             .steer(s, &env, 1.0);
         }
         world.step();
-        let target = DVec3::new(-10.0, if part.is_some() { 85.0 } else { 115.0 }, 60.0);
-        film.shoot(
-            &world,
-            &Camera {
-                eye: DVec3::new(-120.0, 250.0, -330.0),
-                target,
-            },
-        );
+        for (ship, _) in &world.wreckage.blocks {
+            lost[(*ship == b) as usize] += 1;
+        }
+        let (eye, target) = if tick < 60 {
+            (
+                DVec3::new(-150.0, 260.0, -260.0),
+                DVec3::new(-40.0, 125.0, 40.0),
+            )
+        } else {
+            // Close to the struck flank, moving with the struck ship.
+            let struck = world.get(b).unwrap();
+            let target = struck.pos + DVec3::new(-35.0, 0.0, 0.0);
+            (target + DVec3::new(-75.0, 48.0, -70.0), target)
+        };
+        film.shoot(&world, &Camera { eye, target });
     }
+    println!(
+        "ram: {lost:?} blocks crushed, {} ships at the end",
+        world.bodies().count()
+    );
 }
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let [shapes, out] = args.as_slice() else {
-        eprintln!("usage: film <shape dir> <out dir>");
+    let [shapes, out, only @ ..] = args.as_slice() else {
+        eprintln!("usage: film <shape dir> <out dir> [scene...]");
         std::process::exit(2);
     };
     rayon::ThreadPoolBuilder::new()
@@ -505,13 +511,16 @@ fn main() {
         next: 0,
         ground: Vec::new(),
     };
-    for (name, scene) in [("fly", 0), ("walk", 1), ("scrape", 2), ("ram and split", 3)] {
+    for (name, scene) in [("fly", 0), ("walk", 1), ("grind", 2), ("ram", 3)]
+        .into_iter()
+        .filter(|(name, _)| only.is_empty() || only.iter().any(|o| o == name))
+    {
         println!("{name}: frames from {:05}", film.next);
         match scene {
             0 => fly(&mut film, &big, &small),
             1 => walk(&mut film, &big),
-            2 => scrape(&mut film, &big),
-            _ => ram_and_split(&mut film, &big),
+            2 => grind(&mut film, &big),
+            _ => ram(&mut film, &big),
         }
     }
 }
