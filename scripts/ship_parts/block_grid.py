@@ -258,7 +258,10 @@ class Blocks:
         """The same build on the other side of the plane z = 0, for shapes that have an upper and a lower form or need none."""
         g = Blocks()
         for (x, y, z), b in self.cells.items():
-            if b is not AIR and ("facing=down" in b.id or "facing=up" in b.id):
+            if b is AIR:
+                g.cells[x, y, -z - 1] = b
+                continue
+            if "facing=down" in b.id or "facing=up" in b.id:
                 raise ValueError(f"{b.id} has no form upside down")
             fitted = b.shape == "own" and b.kind in FITTED
             if not fitted and b.shape not in ("cube", "half", "slab", "stairs", "corner"):
