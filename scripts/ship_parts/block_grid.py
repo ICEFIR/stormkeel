@@ -78,7 +78,7 @@ KINDS: dict[str, Kind] = {
     "crack_x": Kind("crack_x", "neutron:ember_seam[facing=east]"),  # the same block with its glowing foot towards the stern, for rings round an engine
     "ember": Kind("ember", "minecraft:magma_block"),
     "honey": Kind("honey", "neutron:honeyglass"),
-    "cyan": Kind("cyan", "minecraft:sea_lantern"),
+    "cyan": Kind("cyan", "neutron:quenchglass[axis=x]"),  # cooling water, its streaks along a barrel that lies along x
     "seam": Kind("seam", "neutron:ember_plate[heat=3]"),
     "bars": Kind("iron_dk", other="create:andesite_bars"),
     "joist": Kind("oak_dk", "minecraft:dark_oak_planks", "minecraft:dark_oak_slab", "minecraft:dark_oak_stairs"),
