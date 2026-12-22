@@ -105,6 +105,9 @@ pub enum Refused {
     Outside,
     /// The call has more entries than [`crate::world::MAX_CHANGES`]. The first one beyond is named.
     TooMany,
+    /// A load with a weight or a place that cannot be, see [`crate::body::ShipMut::set_load`]. The cell that
+    /// should carry it is named.
+    BadLoad,
 }
 
 /// Most that the three sides of a hull may add up to, in blocks, after each is rounded up to whole bricks. A

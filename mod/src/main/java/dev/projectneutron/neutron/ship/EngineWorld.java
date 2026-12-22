@@ -34,6 +34,11 @@ public final class EngineWorld implements AutoCloseable {
     /** Changes of ships in one tick: batches, and cells in all of them. */
     public static final int MAX_BATCHES = 64;
     public static final int MAX_SETS = 8192;
+    /** Loads in all batches of a tick. */
+    public static final int MAX_LOADS = 1024;
+    /** Heaviest single load, and the farthest that it may be from the cell that carries it, per axis. */
+    public static final double MAX_LOAD_KG = 1e9;
+    public static final double MAX_LOAD_REACH = 1280;
     public static final int MAX_COMMANDS = 1024;
     public static final int MAX_BLOCKS = 1 << 20;
     public static final int MAX_MATERIALS = 255;
@@ -62,8 +67,9 @@ public final class EngineWorld implements AutoCloseable {
             + "push: point 3f64, impulse 3f64, zero 4f64; "
             + "ground: at 3i32, what u32; "
             + "rough: bits 64u64; "
-            + "batch: ship u64, kind u32, sets u32, helm u32, at 3i32; "
+            + "batch: ship u64, kind u32, sets u32, helm u32, at 3i32, loads u32, zero u32; "
             + "set: at 3i32, material u32; "
+            + "load: key u64, kg f64, point 3f64, on 3i32, zero u32; "
             + "ticked: abi u32, ships u32, tick u64, micros u32, refused u32, splits u32, ended u32, lost u32, zero u32, ids u64; "
             + "refused: batch u32, status u32, ship u64, at 3i32, zero u32; "
             + "split: ship u64, part u64; "
@@ -85,8 +91,9 @@ public final class EngineWorld implements AutoCloseable {
     static final int SHIP_BYTES = 168;
     static final int GROUND_BYTES = 16;
     static final int ROUGH_BYTES = 512;
-    static final int BATCH_BYTES = 32;
+    static final int BATCH_BYTES = 40;
     static final int SET_BYTES = 16;
+    static final int LOAD_BYTES = 56;
     static final int TICKED_HEADER = 48;
     static final int REFUSED_BYTES = 32;
     static final int SPLIT_BYTES = 16;
@@ -136,13 +143,15 @@ public final class EngineWorld implements AutoCloseable {
         "the blocks are in more than one piece", "the attitude is no rotation, or the place is beyond the world",
         "an entry about the ground makes no sense", "the cell is outside of the box that the ship was built for",
         "there is no block in the cell of the helm", "a batch makes no sense",
-        "the ids do not lie above all that were granted or used before",
+        "the ids do not lie above all that were granted or used before", "a load cannot be on this ship",
     };
 
     private final Thread owner = Thread.currentThread();
     private final ByteBuffer commands = buffer(TICK_HEADER + MAX_COMMANDS * COMMAND_BYTES);
     private final ByteBuffer results = buffer(RESULT_BYTES);
-    private final ByteBuffer changes = buffer(MAX_BATCHES * BATCH_BYTES + MAX_SETS * SET_BYTES);
+    private final ByteBuffer changes = buffer(
+        MAX_BATCHES * BATCH_BYTES + MAX_SETS * SET_BYTES + MAX_LOADS * LOAD_BYTES
+    );
     private final ByteBuffer ground = buffer(MAX_ROUGH * (GROUND_BYTES + ROUGH_BYTES) + MAX_PLAIN * GROUND_BYTES);
     /** For what is asked now and then. If it does not fit, it gets a buffer of its own. */
     private final ByteBuffer more = buffer(CELLS_HEADER + 64 * SECTION_BYTES);
@@ -161,6 +170,7 @@ public final class EngineWorld implements AutoCloseable {
     /** Batches in {@link #changes}, and cells in all of them. */
     private int batches;
     private int sets;
+    private int loads;
     private final int low;
     private final int high;
     /** Ships in {@link #results}. */
@@ -356,8 +366,9 @@ public final class EngineWorld implements AutoCloseable {
     }
 
     /**
-     * Cells of a ship that are something else now, by its own coordinates, and where its helm is. All of it happens or
-     * nothing. The last entry for a cell counts. It can be used again after {@link #clear}.
+     * Cells of a ship that are something else now, by its own coordinates, where its helm is, and weights that move along
+     * with it. All of it happens in the same moment or nothing, so blocks that become a load leave the ship as heavy and as
+     * balanced as it was. The last entry for a cell or a load counts. It can be used again after {@link #clear}.
      */
     public static final class Edits {
         private int[] numbers = new int[64];
@@ -366,6 +377,11 @@ public final class EngineWorld implements AutoCloseable {
         private int helmX;
         private int helmY;
         private int helmZ;
+        private long[] keys = new long[4];
+        /** Weight and place of each load. */
+        private double[] weights = new double[16];
+        private int[] carriers = new int[12];
+        private int loads;
 
         /** @param material place in the list of materials that came with the ship, from 1, or 0 for no block */
         public Edits set(int x, int y, int z, int material) {
@@ -400,8 +416,58 @@ public final class EngineWorld implements AutoCloseable {
             return this;
         }
 
+        /**
+         * Something that moves with the ship and is no block: a petal while it opens, cargo, fuel. It replaces the load with
+         * the same key and stays until it is replaced or taken away.
+         *
+         * @param key   your name for it, one of its own on this ship
+         * @param at    where its middle is, in ship coordinates
+         * @param x     the cell that carries it, with y and z: the piece with this cell keeps the load if the ship breaks
+         */
+        public Edits load(long key, double kg, Vector3dc at, int x, int y, int z) {
+            double atX = at.x();
+            double atY = at.y();
+            double atZ = at.z();
+            // Not a number is not above anything.
+            if (!(kg > 0 && kg <= MAX_LOAD_KG)) {
+                throw new IllegalArgumentException("A load weighs more than 0 and up to " + MAX_LOAD_KG + " kg, not " + kg);
+            }
+            if (!(Math.abs(atX - x - 0.5) <= MAX_LOAD_REACH && Math.abs(atY - y - 0.5) <= MAX_LOAD_REACH
+                && Math.abs(atZ - z - 0.5) <= MAX_LOAD_REACH)) {
+                throw new IllegalArgumentException("A load is too far from the cell that carries it: " + atX + ", " + atY + ", " + atZ);
+            }
+            return addLoad(key, kg, atX, atY, atZ, x, y, z);
+        }
+
+        /** Takes a load away. Name the cell that carried it, or any other in the box of the ship. */
+        public Edits noLoad(long key, int x, int y, int z) {
+            return addLoad(key, 0, x + 0.5, y + 0.5, z + 0.5, x, y, z);
+        }
+
+        private Edits addLoad(long key, double kg, double atX, double atY, double atZ, int x, int y, int z) {
+            if (loads == MAX_LOADS) {
+                throw new IllegalStateException("More than " + MAX_LOADS + " loads");
+            }
+            if (loads == keys.length) {
+                keys = Arrays.copyOf(keys, loads * 2);
+                weights = Arrays.copyOf(weights, loads * 8);
+                carriers = Arrays.copyOf(carriers, loads * 6);
+            }
+            keys[loads] = key;
+            weights[loads * 4] = kg;
+            weights[loads * 4 + 1] = atX;
+            weights[loads * 4 + 2] = atY;
+            weights[loads * 4 + 3] = atZ;
+            carriers[loads * 3] = x;
+            carriers[loads * 3 + 1] = y;
+            carriers[loads * 3 + 2] = z;
+            loads++;
+            return this;
+        }
+
         public Edits clear() {
             size = 0;
+            loads = 0;
             helm = SAME_HELM;
             helmX = helmY = helmZ = 0;
             return this;
@@ -495,12 +561,18 @@ public final class EngineWorld implements AutoCloseable {
     /**
      * Puts a ship into the world. The id must never have named another ship.
      *
+     * @param table    its materials; blocks name them by their place in it, from 1
      * @param position of the ship's own (0, 0, 0)
      * @param velocity of its centre of mass
      */
     public Inserted insert(
-        long id, List<Material> materials, Blocks blocks, Vector3dc position, Quaterniondc attitude, Vector3dc velocity, Vector3dc spin
+        long id, List<Material> table, Blocks blocks, Vector3dc position, Quaterniondc attitude, Vector3dc velocity, Vector3dc spin
     ) throws EngineFault {
+        List<Material> materials = List.copyOf(table);
+        Vector3d place = new Vector3d(position);
+        Quaterniond turn = new Quaterniond(attitude);
+        Vector3d speed = new Vector3d(velocity);
+        Vector3d turning = new Vector3d(spin);
         check();
         if (id < 0) {
             throw new IllegalArgumentException("Ship ids start at 0, not at " + id);
@@ -517,10 +589,10 @@ public final class EngineWorld implements AutoCloseable {
         }
         ByteBuffer in = buffer(INSERT_HEADER + materials.size() * MATERIAL_BYTES + blocks.count() * BLOCK_BYTES);
         in.putInt(ABI).putInt(0).putLong(id);
-        put(in, position);
-        put(in, attitude);
-        put(in, velocity);
-        put(in, spin);
+        put(in, place);
+        put(in, turn);
+        put(in, speed);
+        put(in, turning);
         in.putInt(materials.size()).putInt(blocks.count());
         for (Material m : materials) {
             in.putInt(m.kg).putInt(0).putDouble(m.strength).putLong(m.key);
@@ -559,7 +631,7 @@ public final class EngineWorld implements AutoCloseable {
             if (changes.getLong(from) == id) {
                 changes.putInt(from + 8, NOTHING);
             }
-            from += BATCH_BYTES + changes.getInt(from + 12) * SET_BYTES;
+            from += BATCH_BYTES + changes.getInt(from + 12) * SET_BYTES + changes.getInt(from + 32) * LOAD_BYTES;
         }
     }
 
@@ -577,13 +649,13 @@ public final class EngineWorld implements AutoCloseable {
      * fewer than 8 blocks are left ends.
      */
     public void damage(long id, Edits edits) {
-        if (edits.helm != SAME_HELM) {
-            throw new IllegalArgumentException("Damage does not move the helm");
+        if (edits.helm != SAME_HELM || edits.loads > 0) {
+            throw new IllegalArgumentException("Damage moves neither the helm nor loads");
         }
         batch(id, DAMAGE, edits);
     }
 
-    /** How many batches, and how many cells in all, still fit into this tick. */
+    /** How many batches, and how many cells and loads in all, still fit into this tick. */
     public int batchesLeft() {
         check();
         return MAX_BATCHES - batches;
@@ -594,19 +666,38 @@ public final class EngineWorld implements AutoCloseable {
         return MAX_SETS - sets;
     }
 
+    public int loadsLeft() {
+        check();
+        return MAX_LOADS - loads;
+    }
+
     private void batch(long id, int kind, Edits edits) {
         check();
         known(id);
-        if (batches == MAX_BATCHES || edits.count() > MAX_SETS - sets) {
-            throw new IllegalStateException("More than " + MAX_BATCHES + " batches or " + MAX_SETS + " cells in one tick");
+        if (batches == MAX_BATCHES || edits.count() > MAX_SETS - sets || edits.loads > MAX_LOADS - loads) {
+            throw new IllegalStateException(
+                "More than " + MAX_BATCHES + " batches, " + MAX_SETS + " cells or " + MAX_LOADS + " loads in one tick"
+            );
         }
         changes.putLong(id).putInt(kind).putInt(edits.count());
         changes.putInt(edits.helm).putInt(edits.helmX).putInt(edits.helmY).putInt(edits.helmZ);
+        changes.putInt(edits.loads).putInt(0);
         for (int i = 0; i < edits.size; i++) {
             changes.putInt(edits.numbers[i]);
         }
+        for (int i = 0; i < edits.loads; i++) {
+            changes.putLong(edits.keys[i]);
+            for (int k = 0; k < 4; k++) {
+                changes.putDouble(edits.weights[i * 4 + k]);
+            }
+            for (int k = 0; k < 3; k++) {
+                changes.putInt(edits.carriers[i * 3 + k]);
+            }
+            changes.putInt(0);
+        }
         batches++;
         sets += edits.count();
+        loads += edits.loads;
     }
 
     /**
@@ -688,12 +779,20 @@ public final class EngineWorld implements AutoCloseable {
      * @param lift     share of the weight that is carried, 0 to 1
      */
     public void steer(long id, Vector3dc velocity, Quaterniondc facing, double maxAccel, double maxTurn, double lift) {
+        // All numbers are read once and first. Whose vector it is may do anything meanwhile, even call this world.
+        double vx = velocity.x();
+        double vy = velocity.y();
+        double vz = velocity.z();
+        double qx = facing.x();
+        double qy = facing.y();
+        double qz = facing.z();
+        double qw = facing.w();
         check();
-        within("velocity", velocity, MAX_SPEED);
-        double length = facing.x() * facing.x() + facing.y() * facing.y() + facing.z() * facing.z() + facing.w() * facing.w();
+        within("velocity", vx, vy, vz, MAX_SPEED);
+        double length = qx * qx + qy * qy + qz * qz + qw * qw;
         // Written so that something that is not a number fails too.
         if (!(Math.abs(length - 1) < 1e-3)) {
-            throw new IllegalArgumentException("The attitude to hold is no rotation: " + facing);
+            throw new IllegalArgumentException("The attitude to hold is no rotation: " + qx + ", " + qy + ", " + qz + ", " + qw);
         }
         if (!(maxAccel >= 0 && maxAccel <= MAX_ACCEL && maxTurn >= 0 && maxTurn <= MAX_ACCEL)) {
             throw new IllegalArgumentException("Bad acceleration " + maxAccel + " or turn " + maxTurn);
@@ -706,8 +805,8 @@ public final class EngineWorld implements AutoCloseable {
             throw new IllegalArgumentException("There is a helm for this ship already: " + id);
         }
         command(id, HELM);
-        put(commands, velocity);
-        put(commands, facing);
+        commands.putDouble(vx).putDouble(vy).putDouble(vz);
+        commands.putDouble(qx).putDouble(qy).putDouble(qz).putDouble(qw);
         commands.putDouble(maxAccel).putDouble(maxTurn).putDouble(lift);
         steered[ship] = true;
         count++;
@@ -715,13 +814,19 @@ public final class EngineWorld implements AutoCloseable {
 
     /** Pushes a ship during the next tick, in newton seconds along its own axes, at a point in its own coordinates. */
     public void push(long id, Vector3dc point, Vector3dc impulse) {
+        double px = point.x();
+        double py = point.y();
+        double pz = point.z();
+        double ix = impulse.x();
+        double iy = impulse.y();
+        double iz = impulse.z();
         check();
-        within("point", point, MAX_REACH);
-        within("impulse", impulse, MAX_IMPULSE);
+        within("point", px, py, pz, MAX_REACH);
+        within("impulse", ix, iy, iz, MAX_IMPULSE);
         known(id);
         command(id, PUSH);
-        put(commands, point);
-        put(commands, impulse);
+        commands.putDouble(px).putDouble(py).putDouble(pz);
+        commands.putDouble(ix).putDouble(iy).putDouble(iz);
         commands.putDouble(0).putDouble(0).putDouble(0).putDouble(0);
         count++;
     }
@@ -842,6 +947,7 @@ public final class EngineWorld implements AutoCloseable {
         ground.clear();
         batches = 0;
         sets = 0;
+        loads = 0;
         changes.clear();
         Arrays.fill(steered, 0, ships, false);
         seen = results.getInt(4);
@@ -974,10 +1080,10 @@ public final class EngineWorld implements AutoCloseable {
         return code >= 0 && code < REASONS.length ? REASONS[code] : "status " + code;
     }
 
-    private static void within(String name, Vector3dc v, double most) {
+    private static void within(String name, double x, double y, double z, double most) {
         // Not a number is not below anything.
-        if (!(Math.abs(v.x()) <= most && Math.abs(v.y()) <= most && Math.abs(v.z()) <= most)) {
-            throw new IllegalArgumentException("Bad " + name + ": " + v);
+        if (!(Math.abs(x) <= most && Math.abs(y) <= most && Math.abs(z) <= most)) {
+            throw new IllegalArgumentException("Bad " + name + ": " + x + ", " + y + ", " + z);
         }
     }
 

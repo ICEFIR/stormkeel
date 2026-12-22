@@ -625,6 +625,7 @@ fn the_layout_adds_up() {
         ("rough", ROUGH_BYTES),
         ("batch", BATCH_BYTES),
         ("set", SET_BYTES),
+        ("load", LOAD_BYTES),
         ("ticked", TICKED_HEADER),
         ("refused", REFUSED_BYTES),
         ("split", SPLIT_BYTES),
@@ -809,9 +810,23 @@ fn bytes(batches: &[Batch]) -> Vec<u8> {
         out.extend_from_slice(&helm.to_le_bytes());
         at.iter()
             .for_each(|v| out.extend_from_slice(&v.to_le_bytes()));
+        out.extend_from_slice(&[0; 8]);
         for &(at, material) in sets {
             out.extend_from_slice(&entry(at, material));
         }
+    }
+    out
+}
+
+/// The same for one batch with loads: name, weight, place, and the cell that carries it.
+fn loaded(batch: Batch, loads: &[(u64, f64, [f64; 3], [i32; 3])]) -> Vec<u8> {
+    let mut out = bytes(&[batch]);
+    out[32..36].copy_from_slice(&(loads.len() as u32).to_le_bytes());
+    for (key, kg, at, on) in loads {
+        out.extend_from_slice(&key.to_le_bytes());
+        put(&mut out, &[*kg]);
+        put(&mut out, at);
+        out.extend_from_slice(&entry(*on, 0));
     }
     out
 }
@@ -1118,5 +1133,75 @@ fn a_ship_that_ended_never_comes_back() {
     // One that was only taken out may come again.
     remove(world, 2).unwrap();
     enter(world, &dumbbell(2)).unwrap();
+    close(world).unwrap();
+}
+
+/// Weights that move with a ship come with its blocks or not at all.
+#[test]
+fn loads_belong_to_their_batch() {
+    let world = create(1, 0, 0);
+    enter(world, &plan(1, [4, 3, 3])).unwrap();
+    let seen = |changes: &[u8]| {
+        let mut out = vec![0; ROOM];
+        tick(world, &tick_bytes(&[]), &[], changes, &mut out).unwrap();
+        let word = |at: usize| u64::from_le_bytes(out[at..at + 8].try_into().unwrap());
+        let half = |at: usize| u32::from_le_bytes(out[at..at + 4].try_into().unwrap());
+        let ship = |k: usize| f64::from_bits(word(TICKED_HEADER + 8 * k));
+        let first = TICKED_HEADER + SHIP_BYTES;
+        let cell = [16, 20, 24].map(|k| half(first + k) as i32);
+        let refused = (half(20) > 0).then(|| (half(first + 4), cell));
+        (ship(2), [10, 11, 12].map(ship), refused)
+    };
+    let (empty, middle, _) = seen(&[]);
+    assert_eq!(middle, [2.0, 1.5, 1.5]);
+    let take = |material| Batch(1, BUILD, SAME, vec![([1, 2, 0], material)]);
+    let one = plan(1, [4, 3, 3]).materials[0].0 as f64;
+    let on = [2, 1, 1];
+    // As heavy as the ship, one block further along x, three along y, and five along z.
+    let far = [3.0, 4.5, 6.5];
+    let nothing = Batch(1, BUILD, SAME, vec![]);
+    let (mass, centre, refused) = seen(&loaded(nothing.clone(), &[(7, empty, far, on)]));
+    assert_eq!(
+        (mass, centre, refused),
+        (2.0 * empty, [2.5, 3.0, 4.0], None)
+    );
+    // The block that goes and the load that comes for it cancel, and the other load moves to the middle.
+    let both = [(9, one, [1.5, 2.5, 0.5], on), (7, empty, middle, on)];
+    let (mass, centre, refused) = seen(&loaded(take(0), &both));
+    assert_eq!((mass, refused), (2.0 * empty, None));
+    assert!((DVec3::from(centre) - DVec3::from(middle)).length() < 1e-12);
+    let bad = [
+        (9, -1.0, middle, on),
+        (9, f64::NAN, middle, on),
+        (9, 2e9, middle, on),
+        (9, 1.0, [f64::INFINITY, 0.0, 0.0], on),
+        (9, 1.0, [2e3, 0.0, 0.0], on),
+        (9, 1.0, middle, [2, 1, 8]),
+    ];
+    for (i, load) in bad.into_iter().enumerate() {
+        let (mass, now, refused) = seen(&loaded(take(1), &[(7, 0.0, middle, on), load]));
+        assert_eq!((mass, now), (2.0 * empty, centre), "{i}");
+        assert_eq!(refused, Some((Status::Load as u32, load.3)), "{i}");
+    }
+    let gone = [(9, 0.0, middle, on), (7, 0.0, middle, on)];
+    let (mass, centre, _) = seen(&loaded(take(1), &gone));
+    assert_eq!((mass, centre), (empty, middle));
+
+    // What does not hold together refuses the tick.
+    let damage = Batch(1, DAMAGE, SAME, vec![]);
+    let many = vec![(9, 1.0, middle, on); MAX_LOADS + 1];
+    let whole = loaded(nothing.clone(), &gone);
+    let mut odd = whole.clone();
+    odd[36] = 1;
+    for (bytes, status) in [
+        (loaded(damage, &gone), Status::Batch),
+        (loaded(nothing.clone(), &many), Status::TooMany),
+        (whole[..whole.len() - 1].to_vec(), Status::Size),
+        (odd, Status::Batch),
+    ] {
+        assert_eq!(change(world, &[], &bytes).err(), no(status, 0));
+    }
+    let most = loaded(nothing, &many[1..]);
+    assert_eq!(change(world, &[], &most).unwrap().refused, []);
     close(world).unwrap();
 }

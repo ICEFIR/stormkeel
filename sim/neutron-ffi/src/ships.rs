@@ -14,7 +14,7 @@ use std::thread::ThreadId;
 use std::time::Instant;
 
 use glam::{DQuat, DVec3};
-use hearthcrag::body::{Body, Env};
+use hearthcrag::body::{Body, Env, Load};
 use hearthcrag::helm::Helm;
 use hearthcrag::hull::{Block, Hull, Materials, Refused as Unfit, SECTION as SIDE};
 use hearthcrag::record::RECORD_BYTES;
@@ -33,7 +33,7 @@ use crate::ranges_disjoint;
 /// `insert` is followed by its materials and blocks, `tick` by its commands, `ticked` and `records` by their
 /// ships, and `fault` by ids. The numbers of a command are those of `helm` or `push`. The ground comes in a
 /// buffer of its own: any number of `ground`, each followed by `rough` if it is a [`ROUGH`] section. So do
-/// changes of ships: any number of `batch`, each followed by its `set`s. After the ships of `ticked` come its
+/// changes of ships: any number of `batch`, each followed by its `set`s and then its `load`s. After the ships of `ticked` come its
 /// `refused`, then its `split`s, then its `ended`. `cells` is followed by its `section`s.
 pub const LAYOUT: &str = "\
 insert: abi u32, zero u32, id u64, position 3f64, attitude 4f64, velocity 3f64, spin 3f64, materials u32, blocks u32; \
@@ -46,8 +46,9 @@ helm: velocity 3f64, facing 4f64, accel f64, turn f64, lift f64; \
 push: point 3f64, impulse 3f64, zero 4f64; \
 ground: at 3i32, what u32; \
 rough: bits 64u64; \
-batch: ship u64, kind u32, sets u32, helm u32, at 3i32; \
+batch: ship u64, kind u32, sets u32, helm u32, at 3i32, loads u32, zero u32; \
 set: at 3i32, material u32; \
+load: key u64, kg f64, point 3f64, on 3i32, zero u32; \
 ticked: abi u32, ships u32, tick u64, micros u32, refused u32, splits u32, ended u32, lost u32, zero u32, ids u64; \
 refused: batch u32, status u32, ship u64, at 3i32, zero u32; \
 split: ship u64, part u64; \
@@ -79,6 +80,8 @@ pub const MAX_BODIES: usize = 1024;
 /// Changes of ships in one tick: batches, and cells in all of them.
 pub const MAX_BATCHES: usize = 64;
 pub const MAX_SETS: usize = 8192;
+/// Loads in all batches of a tick.
+pub const MAX_LOADS: usize = 1024;
 pub const MAX_COMMANDS: usize = 1024;
 pub const MAX_BLOCKS: usize = 1 << 20;
 /// Rough sections in one tick, and all other entries about the ground.
@@ -95,8 +98,9 @@ pub const SHIP_BYTES: usize = 168;
 pub const GROUND_BYTES: usize = 16;
 pub const ROUGH_BYTES: usize = 512;
 pub const RECORDS_HEADER: usize = 16;
-pub const BATCH_BYTES: usize = 32;
+pub const BATCH_BYTES: usize = 40;
 pub const SET_BYTES: usize = 16;
+pub const LOAD_BYTES: usize = 56;
 pub const TICKED_HEADER: usize = 48;
 pub const REFUSED_BYTES: usize = 32;
 pub const SPLIT_BYTES: usize = 16;
@@ -118,7 +122,8 @@ pub const PUSH: u32 = 2;
 
 /// A batch of which nothing is done. The ship was taken out after the host had asked for it.
 pub const NOTHING: u32 = 0;
-/// Sets cells to what the host has there now, material 0 for no block. Everything happens or nothing.
+/// Sets cells to what the host has there now, material 0 for no block, and loads, 0 kg for none. Everything
+/// happens or nothing.
 pub const BUILD: u32 = 1;
 /// Shoots cells away. Whatever is named as their material is not looked at. A ship of which too little is left ends.
 pub const DAMAGE: u32 = 2;
@@ -192,10 +197,13 @@ pub enum Status {
     Outside = 18,
     /// There is no block in the cell of the helm.
     NoHelm = 19,
-    /// Detail: which batch. A kind that does not exist, or something about the helm that does not.
+    /// Detail: which batch. A kind that does not exist, something about the helm that does not, or damage with
+    /// a load.
     Batch = 20,
     /// The ids are none, or do not lie above all that were granted, or a ship has one of them.
     Ids = 21,
+    /// A load with a weight or a place that cannot be. The cell that should carry it is named.
+    Load = 22,
 }
 
 /// Why a call was refused, and where.
@@ -235,6 +243,7 @@ struct Ships {
     /// The cells of a batch.
     sets: Vec<Block>,
     cut: Vec<[i32; 3]>,
+    loads: Vec<Load>,
     /// What came of the newest tick: batches that were refused, ships that are no more, and the blocks of
     /// fragments.
     refused: Vec<Refused>,
@@ -304,6 +313,7 @@ pub fn create(threads: i32, low: i32, high: i32) -> i64 {
             spare: Vec::new(),
             sets: Vec::new(),
             cut: Vec::new(),
+            loads: Vec::new(),
             refused: Vec::new(),
             ended: Vec::new(),
             lost: Vec::new(),
@@ -490,7 +500,9 @@ pub fn insert(handle: i64, input: &[u8], out: &mut [u8]) -> Outcome {
         let hull = Hull::build(&list, Arc::new(palette)).map_err(|why| match why {
             Unfit::Empty => Refusal(Status::NoBlocks, 0),
             Unfit::BadMaterial(m) => Refusal(Status::Material, u32::from(m)),
-            Unfit::TooLarge | Unfit::Outside | Unfit::TooMany => Refusal(Status::TooLarge, 0),
+            Unfit::TooLarge | Unfit::Outside | Unfit::TooMany | Unfit::BadLoad => {
+                Refusal(Status::TooLarge, 0)
+            }
         })?;
         if hull.blocks() != blocks as u64 {
             return refuse(Status::CellTwice);
@@ -614,11 +626,12 @@ struct Batch<'a> {
     helm: u32,
     at: [i32; 3],
     sets: &'a [u8],
+    loads: &'a [u8],
 }
 
 /// All batches of a buffer, by their number. Stops at what does not hold together.
 fn batches(bytes: &[u8]) -> impl Iterator<Item = Result<(u32, Batch<'_>), Refusal>> {
-    let (mut rest, mut number, mut sets) = (bytes, 0, 0);
+    let (mut rest, mut number, mut sets, mut loads) = (bytes, 0, 0, 0);
     std::iter::from_fn(move || {
         if rest.is_empty() {
             return None;
@@ -630,14 +643,23 @@ fn batches(bytes: &[u8]) -> impl Iterator<Item = Result<(u32, Batch<'_>), Refusa
         let mut read = Reader(head);
         let (ship, kind, count, helm) = (read.u64(), read.u32(), read.u32() as usize, read.u32());
         let at = [read.u32(), read.u32(), read.u32()].map(|v| v as i32);
+        let (more, zero) = (read.u32() as usize, read.u32());
         sets += count.min(MAX_SETS + 1);
-        if number as usize == MAX_BATCHES || sets > MAX_SETS {
+        loads += more.min(MAX_LOADS + 1);
+        if number as usize == MAX_BATCHES || sets > MAX_SETS || loads > MAX_LOADS {
             return Some(refuse(Status::TooMany));
         }
-        let Some((sets, after)) = body.split_at_checked(count * SET_BYTES) else {
+        let parts = body.split_at_checked(count * SET_BYTES);
+        let parts =
+            parts.and_then(|(sets, body)| Some((sets, body.split_at_checked(more * LOAD_BYTES)?)));
+        let Some((sets, (loads, after))) = parts else {
             return Some(refuse(Status::Size));
         };
-        if kind > DAMAGE || helm > NO_HELM || kind == DAMAGE && helm != SAME_HELM {
+        if kind > DAMAGE
+            || helm > NO_HELM
+            || kind == DAMAGE && (helm != SAME_HELM || more > 0)
+            || zero != 0
+        {
             return Some(Err(Refusal(Status::Batch, number)));
         }
         (rest, number) = (after, number + 1);
@@ -647,6 +669,7 @@ fn batches(bytes: &[u8]) -> impl Iterator<Item = Result<(u32, Batch<'_>), Refusa
             helm,
             at,
             sets,
+            loads,
         };
         Some(Ok((number - 1, batch)))
     })
@@ -688,12 +711,24 @@ impl Ships {
                 return Err((Status::NoHelm, batch.at));
             }
         }
-        if !self.sets.is_empty() {
-            let done = self.world.edit(handle, &self.sets).unwrap();
+        self.loads.clear();
+        self.loads
+            .extend(batch.loads.as_chunks::<LOAD_BYTES>().0.iter().map(|load| {
+                let mut read = Reader(load);
+                Load {
+                    key: read.u64(),
+                    kg: read.f64(),
+                    at: DVec3::new(read.f64(), read.f64(), read.f64()),
+                    on: [read.u32(), read.u32(), read.u32()].map(|v| v as i32),
+                }
+            }));
+        if !self.sets.is_empty() || !self.loads.is_empty() {
+            let done = self.world.change(handle, &self.sets, &self.loads).unwrap();
             done.map_err(|bad| {
                 let status = match bad[0].1 {
                     Unfit::Empty => Status::NoBlocks,
                     Unfit::BadMaterial(_) => Status::Material,
+                    Unfit::BadLoad => Status::Load,
                     _ => Status::Outside,
                 };
                 (status, bad[0].0)

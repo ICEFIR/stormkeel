@@ -439,8 +439,8 @@ class EngineWorldTest {
             world.sendSection(5, 100, 3, Ground.SOFT);
             world.setCell(50, 1605, 50, tick % 2 == 0 ? Ground.HARD : Ground.EMPTY);
             world.forgetSection(7, 100, 3);
-            world.edit(tick, edits.clear().set(0, 0, 0, 1 + tick % 2).helm(0, 0, 0));
-            sum += world.roughLeft() + world.plainLeft() + world.setsLeft() + world.batchesLeft() + world.idsLeft();
+            world.edit(tick, edits.clear().set(0, 0, 0, 1 + tick % 2).helm(0, 0, 0).load(3, 10, into.set(tick, 0, 0), 0, 0, 0));
+            sum += world.roughLeft() + world.plainLeft() + world.setsLeft() + world.batchesLeft() + world.loadsLeft() + world.idsLeft();
             EngineWorld.Ships ships = world.tick();
             sum += ships.refused().size() + ships.splits().size() + ships.ended().size() + ships.lost();
             for (int i = 0; i < ships.count(); i++) {

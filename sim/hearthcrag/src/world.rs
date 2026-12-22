@@ -9,7 +9,7 @@ use glam::{DQuat, DVec3};
 use neutron_sim::handles::SlotHandle;
 use rayon::prelude::*;
 
-use crate::body::{Body, Env, ShipMut};
+use crate::body::{Body, Env, Load, ShipMut};
 use crate::character::{Character, Near};
 use crate::contact::{Sample, cell_at, near_bricks, touches};
 use crate::digest::{Digest, Digested};
@@ -815,9 +815,23 @@ impl World {
     /// cell that cannot be is named with the reason, or [`Refused::Empty`] with the first cell if no block
     /// would be left. What an edit cuts loose parts in the next step.
     pub fn edit(&mut self, handle: SlotHandle, blocks: &[Block]) -> Option<Result<(), BadCells>> {
-        let hull = &self.get(handle)?.hull;
+        self.change(handle, blocks, &[])
+    }
+
+    /// Like [`World::edit`], and sets loads in the same moment, 0 kg to take one away. So what moves from
+    /// blocks to a load or back leaves the weight of the ship and its middle where they were.
+    pub fn change(
+        &mut self,
+        handle: SlotHandle,
+        blocks: &[Block],
+        loads: &[Load],
+    ) -> Option<Result<(), BadCells>> {
+        let body = self.get(handle)?;
+        let hull = &body.hull;
         let refusal = |b: &Block| hull.check_block(*b).err().map(|why| (b.at, why));
-        let refused: Vec<_> = blocks.iter().filter_map(refusal).collect();
+        let bad = loads.iter().filter(|l| !body.takes_load(l));
+        let bad = bad.map(|l| (l.on, Refused::BadLoad));
+        let refused: Vec<_> = blocks.iter().filter_map(refusal).chain(bad).collect();
         if !refused.is_empty() {
             return Some(Err(refused));
         }
@@ -842,13 +856,16 @@ impl World {
         changes.blocks.clear();
         changes.blocks.extend(changes.order.iter().map(|o| o.1));
         body.hull.set_blocks(&changes.blocks, &mut changes.added);
+        loads.iter().for_each(|&l| body.put_load(l));
         body.follow_hull();
-        // Blocks come and go with the motion of the ship.
+        // Blocks and loads come and go with the motion of the ship.
         let brought = body.kinetic_energy() - before;
         let limited = body.limit_speed(DVec3::ZERO, MAX_SPEED);
         self.ledger.debris -= brought;
         self.ledger.limited += limited;
-        self.refresh_contacts(id, true);
+        if !blocks.is_empty() {
+            self.refresh_contacts(id, true);
+        }
         self.changes = changes;
         Some(Ok(()))
     }

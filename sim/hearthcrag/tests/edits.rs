@@ -550,6 +550,91 @@ fn the_hash_knows_who_can_be_stored() {
     assert!(stores(&worlds[0]));
 }
 
+/// A petal that opens leaves the hull and is a load while it swings out and back. Weight and middle stay where they
+/// are when it changes from one to the other, and after a hundred times everything is as in the beginning.
+#[test]
+fn a_petal_that_opens_and_closes_leaves_no_trace() {
+    let deck = cells([0; 3], [60, 3, 30]);
+    let petal = cells([10, 3, 15], [33, 20, 1]);
+    let all: Vec<_> = deck.iter().chain(&petal).copied().collect();
+    let closed: Vec<_> = petal.iter().map(|&at| Block { at, material: 1 }).collect();
+    let open = away(&petal);
+    let kg = palette().kg[1] as f64 * petal.len() as f64;
+    let (hinge, middle) = (DVec3::new(26.5, 3.0, 15.5), DVec3::new(26.5, 13.0, 15.5));
+    let load = |at: DVec3, kg: f64| Load {
+        key: 5,
+        at,
+        on: [26, 2, 15],
+        kg,
+    };
+    // One flies straight on, one turns around all axes, and each has a twin that never opens.
+    for spin in [DVec3::ZERO, DVec3::new(0.03, 0.05, -0.02)] {
+        let [mut world, mut twin] = [0; 2].map(|_| {
+            let mut ship = body(all.iter().copied(), DVec3::new(1000.0, 500.0, -300.0));
+            (ship.vel, ship.spin) = (DVec3::new(12.0, -3.0, 5.0), spin);
+            let mut world = space(1);
+            world.insert(1, ship).unwrap();
+            world
+        });
+        let h = world.bodies().next().unwrap().0;
+        let told = |world: &World| {
+            let b = world.get(h).unwrap();
+            (
+                b.mass(),
+                b.centre(),
+                b.vel,
+                b.spin,
+                b.host_to_world(DVec3::ZERO),
+            )
+        };
+        let start = told(&world);
+        let mut most = 0.0f64;
+        for round in 0..100 {
+            let before = told(&world);
+            let same = |world: &World| {
+                let now = told(world);
+                assert_eq!((now.0, now.3), (before.0, before.3), "weight and spin");
+                assert!((now.1 - before.1).length() < 1e-12, "{round}");
+                assert!((now.2 - before.2).length() < 1e-12, "{round}");
+                assert!((now.4 - before.4).length() < 1e-9, "{round}");
+            };
+            let done = world.change(h, &open, &[load(middle, kg)]);
+            done.unwrap().unwrap();
+            same(&world);
+            // Out and back again.
+            for step in 0..=10 {
+                let angle = f64::from(step.min(10 - step)) * 0.3;
+                let arm = DQuat::from_rotation_x(angle) * (middle - hinge);
+                let done = world.change(h, &[], &[load(hinge + arm, kg)]);
+                done.unwrap().unwrap();
+                most = most.max((told(&world).1 - before.1).length());
+                world.step().unwrap();
+                twin.step().unwrap();
+                assert_eq!(told(&world).0, start.0);
+                assert!(world.wreckage.splits.is_empty());
+                if step < 10 {
+                    continue;
+                }
+                let back = told(&world);
+                let done = world.change(h, &closed, &[load(middle, 0.0)]);
+                done.unwrap().unwrap();
+                let now = told(&world);
+                assert_eq!((now.0, now.1, now.3), (start.0, start.1, back.3));
+            }
+        }
+        assert!(most > 0.5, "the middle moved while it was out: {most}");
+        let [now, twin] = [&world, &twin].map(told);
+        assert!(world.get(h).unwrap().loads().is_empty());
+        if spin == DVec3::ZERO {
+            assert_eq!(now.3, DVec3::ZERO);
+            assert!((now.2 - twin.2).length() < 1e-12 && (now.4 - twin.4).length() < 1e-9);
+        } else {
+            println!("spin {} twin {}", now.3, twin.3);
+            assert!((now.3.length() - twin.3.length()).abs() < 0.05 * twin.3.length());
+        }
+    }
+}
+
 // ---- The rule for all of them.
 
 /// What decides how a ship goes on, as a number.

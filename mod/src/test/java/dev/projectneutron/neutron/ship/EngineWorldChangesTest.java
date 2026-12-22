@@ -401,4 +401,152 @@ class EngineWorldChangesTest {
     private static List<String> records(EngineWorld world) throws EngineFault {
         return world.records().stream().map(stored -> stored.id() + ": " + HexFormat.of().formatHex(stored.record())).toList();
     }
+
+    /** A vector of somebody who calls the world while it is being read. */
+    private static Vector3d meddler(Runnable call) {
+        return new Vector3d(1, 2, 3) {
+            private boolean busy;
+
+            @Override
+            public double x() {
+                if (!busy) {
+                    busy = true;
+                    call.run();
+                    busy = false;
+                }
+                return super.x();
+            }
+        };
+    }
+
+    /** Whatever a vector does while it is read, every command arrives as it was given. */
+    @Test
+    void aVectorMayCallTheWorldWhileItIsRead() throws EngineFault {
+        List<Map<Long, Vector3d>> speeds = new ArrayList<>();
+        for (boolean meddles : new boolean[] {true, false}) {
+            try (EngineWorld world = EngineWorld.open(1, 0, 0)) {
+                Vector3d push = new Vector3d(2e5, -1e5, 3e5);
+                Vector3d wish = new Vector3d(1, 2, 3);
+                Runnable third = () -> {
+                    try {
+                        launch(world, 3);
+                    } catch (EngineFault e) {
+                        throw new AssertionError(e);
+                    }
+                };
+                launch(world, 1);
+                if (meddles) {
+                    world.insert(2, MATERIALS, dumbbell(), new Vector3d(400, 0, 0), new Quaterniond(), NONE, NONE);
+                    third.run();
+                    world.push(1, meddler(() -> world.push(2, NONE, push)), push);
+                    world.steer(3, meddler(() -> world.push(1, NONE, push)), new Quaterniond(), 5, 0.5, 1);
+                } else {
+                    launch(world, 2);
+                    third.run();
+                    world.push(2, NONE, push);
+                    world.push(1, new Vector3d(1, 2, 3), push);
+                    world.push(1, NONE, push);
+                    world.steer(3, wish, new Quaterniond(), 5, 0.5, 1);
+                }
+                EngineWorld.Ships ships = world.tick();
+                Map<Long, Vector3d> seen = new TreeMap<>();
+                for (int i = 0; i < ships.count(); i++) {
+                    seen.put(ships.id(i), ships.velocity(i, new Vector3d()).add(ships.spin(i, new Vector3d())));
+                }
+                speeds.add(seen);
+            }
+        }
+        assertEquals(3, speeds.getFirst().size());
+        assertEquals(speeds.get(1), speeds.get(0));
+        // The same for a ship that comes in: another one comes in between.
+        try (EngineWorld world = EngineWorld.open(1, 0, 0)) {
+            Vector3d position = meddler(() -> {
+                try {
+                    launch(world, 1);
+                } catch (EngineFault e) {
+                    throw new AssertionError(e);
+                }
+            });
+            world.insert(2, MATERIALS, dumbbell(), position, new Quaterniond(), NONE, NONE);
+            EngineWorld.Ships ships = world.tick();
+            assertEquals(2, ships.count());
+            assertEquals(1, ships.position(1, new Vector3d()).x, 1e-9);
+        }
+    }
+
+    /** A petal becomes a load and comes back, a hundred times. Weight, middle and spin are as before, each time. */
+    @Test
+    void aPetalOpensAHundredTimes() throws EngineFault {
+        try (EngineWorld world = EngineWorld.open(1, 0, 0)) {
+            launch(world, 1);
+            // One wall of the large box, without its corners' neighbours to the rod.
+            Edits out = new Edits();
+            Edits back = new Edits();
+            for (int i = 0; i < 25; i++) {
+                out.set(X + i % 5, Y + 1 + i / 5, Z + 5, 0);
+                back.set(X + i % 5, Y + 1 + i / 5, Z + 5, 1);
+            }
+            Vector3d middle = new Vector3d(X + 2.5, Y + 3.5, Z + 5.5);
+            out.load(-7, 25 * 700, middle, X, Y, Z + 5);
+            back.noLoad(-7, X, Y, Z + 5);
+            EngineWorld.Ships ships = world.tick();
+            double mass = ships.mass(0);
+            Vector3d centre = ships.centre(0, new Vector3d());
+            Edits moves = new Edits();
+            double most = 0;
+            for (int round = 0; round < 100; round++) {
+                world.edit(1, out);
+                world.tick();
+                assertEquals(259, ships.blocks(0));
+                assertEquals(mass, ships.mass(0));
+                assertEquals(0, centre.distance(ships.centre(0, new Vector3d())), 1e-12);
+                assertEquals(new Vector3d(), ships.spin(0, new Vector3d()));
+                for (int step = 1; step <= 3; step++) {
+                    world.edit(1, moves.clear().load(-7, 25 * 700, new Vector3d(middle).add(0, 0, step), X, Y, Z + 5));
+                    world.tick();
+                    most = Math.max(most, centre.distance(ships.centre(0, new Vector3d())));
+                    assertEquals(mass, ships.mass(0));
+                }
+                world.edit(1, back);
+                world.tick();
+                assertEquals(List.of(), ships.refused());
+                assertEquals(284, ships.blocks(0));
+                assertEquals(mass, ships.mass(0));
+                assertEquals(centre, ships.centre(0, new Vector3d()));
+                assertEquals(new Vector3d(), ships.spin(0, new Vector3d()));
+            }
+            assertTrue(most > 0.1);
+        }
+    }
+
+    @Test
+    void aLoadThatCannotBeIsRefused() throws EngineFault {
+        try (EngineWorld world = EngineWorld.open(1, 0, 0)) {
+            launch(world, 1);
+            Edits edits = new Edits();
+            Vector3d here = new Vector3d(X, Y, Z);
+            for (double kg : new double[] {0, -1, 1.1e9, Double.NaN, Double.POSITIVE_INFINITY}) {
+                assertThrows(IllegalArgumentException.class, () -> edits.load(1, kg, here, X, Y, Z));
+            }
+            assertThrows(IllegalArgumentException.class, () -> edits.load(1, 1, new Vector3d(Double.NaN, Y, Z), X, Y, Z));
+            assertThrows(IllegalArgumentException.class, () -> edits.load(1, 1, here, X, Y, Z + 1300));
+            assertThrows(IllegalArgumentException.class, () -> world.damage(1, new Edits().noLoad(1, X, Y, Z)));
+            // Outside of the box, which only the engine knows. The block in the same batch stays.
+            world.edit(1, edits.set(X, Y, Z, 0).load(1, 1, here, X, Y - 1, Z));
+            List<Refused> refused = world.tick().refused();
+            assertEquals(List.of(new Refused(0, 1, "a load cannot be on this ship", X, Y - 1, Z)), refused);
+            edits.clear();
+            for (int i = 0; i < EngineWorld.MAX_LOADS; i++) {
+                edits.load(i, 1, here, X, Y, Z);
+            }
+            assertThrows(IllegalStateException.class, () -> edits.load(5, 1, here, X, Y, Z));
+            world.edit(1, edits);
+            assertEquals(0, world.loadsLeft());
+            assertThrows(IllegalStateException.class, () -> world.edit(1, new Edits().noLoad(1, X, Y, Z)));
+            double before = world.tick().mass(0);
+            assertEquals(EngineWorld.MAX_LOADS, world.loadsLeft());
+            world.edit(1, new Edits().noLoad(3, X, Y, Z).noLoad(4, X, Y, Z));
+            assertEquals(before - 2, world.tick().mass(0), 1e-6);
+        }
+    }
 }

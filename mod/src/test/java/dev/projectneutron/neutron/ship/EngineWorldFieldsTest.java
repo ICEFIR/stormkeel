@@ -202,6 +202,7 @@ class EngineWorldFieldsTest {
         assertEquals(EngineWorld.TICKED_HEADER, sizes.get("ticked"));
         assertEquals(EngineWorld.BATCH_BYTES, sizes.get("batch"));
         assertEquals(EngineWorld.SET_BYTES, sizes.get("set"));
+        assertEquals(EngineWorld.LOAD_BYTES, sizes.get("load"));
         assertEquals(EngineWorld.REFUSED_BYTES, sizes.get("refused"));
         assertEquals(EngineWorld.SPLIT_BYTES, sizes.get("split"));
         assertEquals(EngineWorld.ENDED_BYTES, sizes.get("ended"));

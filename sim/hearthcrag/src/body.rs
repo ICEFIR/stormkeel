@@ -356,13 +356,24 @@ impl Body {
     /// along some axis.
     /// Whatever becomes of the ship, a load that was taken once passes this again.
     pub fn set_load(&mut self, load: Load) -> bool {
-        let far = (load.at - DVec3::from_array(load.on.map(|v| v as f64 + 0.5))).abs();
-        let near = far.is_finite() && far.max_element() <= MAX_SIDES as f64 + 0.5;
-        let carried = self.hull.is_inside(self.hull.to_hull(load.on));
-        if !(near && carried && load.kg >= 0.0 && load.kg <= MAX_LOAD_KG) {
+        if !self.takes_load(&load) {
             return false;
         }
         self.enter();
+        self.put_load(load);
+        self.follow_hull();
+        true
+    }
+
+    pub(crate) fn takes_load(&self, load: &Load) -> bool {
+        let far = (load.at - DVec3::from_array(load.on.map(|v| v as f64 + 0.5))).abs();
+        let near = far.is_finite() && far.max_element() <= MAX_SIDES as f64 + 0.5;
+        let carried = self.hull.is_inside(self.hull.to_hull(load.on));
+        near && carried && load.kg >= 0.0 && load.kg <= MAX_LOAD_KG
+    }
+
+    /// Notes a load that was checked. [`Body::follow_hull`] has to come after.
+    pub(crate) fn put_load(&mut self, load: Load) {
         let at = self.loads.partition_point(|l| l.key < load.key);
         if self.loads.get(at).is_some_and(|l| l.key == load.key) {
             self.loads.remove(at);
@@ -370,8 +381,6 @@ impl Body {
         if load.kg > 0.0 {
             self.loads.insert(at, load);
         }
-        self.follow_hull();
-        true
     }
 
     /// The ship as the host stores it. If the host has just set a state that cannot be, this is the last
