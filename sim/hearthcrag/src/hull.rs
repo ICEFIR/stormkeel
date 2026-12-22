@@ -779,4 +779,98 @@ mod tests {
             "{proven} of {whole}, {parted}"
         );
     }
+
+    fn built(cells: impl IntoIterator<Item = [i32; 3]>) -> Hull {
+        let block = |at| Block { at, material: 1 };
+        let blocks: Vec<Block> = cells.into_iter().map(block).collect();
+        Hull::build(&blocks, palette()).unwrap()
+    }
+
+    fn lose(hull: &mut Hull, cells: &[[i32; 3]]) {
+        for &c in cells {
+            assert!(hull.crush(hull.to_hull(c)).0.is_some());
+        }
+    }
+
+    /// The number of pieces it comes apart into, debris left out.
+    fn pieces(hull: &mut Hull) -> usize {
+        let mut damage = Damage::default();
+        hull.separate(8, &mut damage);
+        1 + damage.severed.len()
+    }
+
+    /// One cut leaves a ring whole, a second one opposite does not, however close together they come. Each
+    /// hole on its own looks harmless from its other side.
+    #[test]
+    fn a_ring_cut_twice_comes_apart() {
+        for side in [9, 40] {
+            let edge = |v: i32| v == 0 || v == side - 1;
+            let ring = (0..side * side).map(|i| [i % side, i / side, 0]);
+            let ring: Vec<_> = ring.filter(|c| edge(c[0]) || edge(c[1])).collect();
+            let mut hull = built(ring.iter().copied());
+            lose(&mut hull, &[[side / 2, 0, 0]]);
+            // For the small ring that shows close by.
+            assert_eq!(hull.is_joined(), side == 9);
+            let mut once = hull.clone();
+            assert_eq!(pieces(&mut once), 1);
+            for again in [&mut hull, &mut once] {
+                lose(again, &[[side / 2, side - 1, 0]]);
+                assert!(!again.is_joined());
+                assert_eq!(pieces(again), 2);
+            }
+        }
+    }
+
+    /// Two blocks joined by a bridge that ends where one word of a row ends and the next begins. Without it
+    /// they touch along an edge only, and that does not hold.
+    #[test]
+    fn an_edge_across_two_words_does_not_hold() {
+        for last in 60..68 {
+            // In hull space the first cell is a brick from the side.
+            let x = last - BRICK;
+            let left = (0..64).map(|i| [x - i % 4, i / 4 % 4, i / 16]);
+            let right = (0..64).map(|i| [x + 1 + i % 4, 4 + i / 4 % 4, i / 16]);
+            let far = [[0, 0, 0]].into_iter().chain((1..x - 3).map(|x| [x, 0, 0]));
+            let bridge = [x + 1, 3, 0];
+            let mut hull = built(far.chain(left).chain(right).chain([bridge]));
+            assert_eq!(hull.to_hull([x, 0, 0])[0], last);
+            assert!(!hull.loose);
+            lose(&mut hull, &[bridge]);
+            assert!(hull.loose && !hull.is_joined());
+            assert_eq!(pieces(&mut hull), 2, "{last}");
+        }
+    }
+
+    /// The only way around a hole winds to and fro through everything near it. The look close by gives up
+    /// after a fixed amount of work, though it would find the way in the end.
+    #[test]
+    fn a_winding_passage_is_left_to_the_whole_search() {
+        const SIDE: i32 = 22;
+        let mut grid = BitGrid::new([48; 3]);
+        let mut set = |c: [i32; 3]| grid.set(c.map(|v| v + 12), true);
+        // To and fro along y on every other z, then back again two further along x.
+        let (mut y, mut z, mut up, mut along) = (0, 0, 1, 1);
+        for x in (0..SIDE).step_by(2) {
+            loop {
+                set([x, y, z]);
+                if (0..SIDE).contains(&(y + along)) {
+                    y += along;
+                } else if (0..SIDE).contains(&(z + 2 * up)) {
+                    set([x, y, z + up]);
+                    (z, along) = (z + 2 * up, -along);
+                } else {
+                    break;
+                }
+            }
+            set([x + 1, y, z]);
+            (up, along) = (-up, -along);
+        }
+        assert_eq!(label(&grid).sizes.len(), 1);
+        // The hole runs along three edges of all this and touches many of its turns.
+        let lost = (0..SIDE).flat_map(|i| [[i, -1, 0], [0, -1, i], [-1, i, 0]]);
+        let lost: Vec<_> = lost.map(|c| c.map(|v| v + 12)).collect();
+        assert!(!still_joined(&grid, &lost), "it did not give up");
+        // A short way it finds.
+        assert!(still_joined(&grid, &lost[..1]));
+    }
 }

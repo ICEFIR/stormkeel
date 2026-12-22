@@ -406,3 +406,50 @@ fn the_order_of_debris_when_ships_end() {
     let should: Vec<_> = first.chain(run(2, 0..4)).chain(run(1, 0..4)).collect();
     assert_eq!(lists, [should.clone(), should]);
 }
+
+/// Several ships are cut in the same tick and saved before the step. After loading they part into the same
+/// ships under the same ids, on one thread and on many.
+#[test]
+fn many_ships_saved_between_a_hit_and_the_step_part_alike() {
+    let env = Env {
+        gravity: 0.0,
+        ..Env::default()
+    };
+    let blocks = test_hull(60, 14, 14);
+    let mut world = scenery::world(empty_sky(), env, 1);
+    let ids = [9, 2, 7, 4, 11];
+    for (i, id) in ids.into_iter().enumerate() {
+        let hull = Hull::build(&blocks, palette()).unwrap();
+        let body = Body::new(hull, DVec3::X * 200.0 * i as f64, DQuat::IDENTITY);
+        world.insert(id, Box::new(body)).unwrap();
+    }
+    world.step().unwrap();
+    let ships: Vec<_> = world.bodies().map(|(h, b)| (h, b.id())).collect();
+    for (h, id) in ships {
+        let through = |x: i32| blocks.iter().map(|b| b.at).filter(move |c| c[0] == x);
+        // Ship 4 only gets a hole, and stays one.
+        let cut: Vec<_> = if id == 4 {
+            through(20).filter(|c| c[1] < 4).collect()
+        } else {
+            through(12 + id as i32).chain(through(40)).collect()
+        };
+        assert_eq!(world.hit(h, &cut).removed.len(), cut.len());
+    }
+    let saved: Vec<_> = world
+        .bodies()
+        .map(|(_, b)| (b.record(1), b.hull().block_list()))
+        .collect();
+    world.step().unwrap();
+    let after = told(&world);
+    assert_eq!(after.len(), ids.len() + 2 * (ids.len() - 1));
+    for threads in [1, 8] {
+        let mut again = scenery::world(empty_sky(), env, threads);
+        for (record, blocks) in saved.iter().rev() {
+            let hull = Hull::build_in(record.room, blocks, palette()).unwrap();
+            let body = record.restore(hull, &[]).unwrap();
+            again.insert(record.id, body).unwrap();
+        }
+        again.step().unwrap();
+        assert_eq!(told(&again), after, "{threads} threads");
+    }
+}

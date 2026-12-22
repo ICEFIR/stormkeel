@@ -103,6 +103,9 @@ pub fn still_joined(grid: &BitGrid, lost: &[[i32; 3]]) -> bool {
     const MOST_HOLES: usize = 32;
     /// Longest side of a hole. With the margin it fits a word, and giving up stays cheap.
     const LONGEST: i32 = 24;
+    /// Rows looked at for all holes together. Counted, not timed, so that every machine gives up at the
+    /// same place. Beyond it, as in a winding passage, the whole ship is cheaper.
+    const MOST_ROWS: usize = 1 << 15;
     type Box = [[i32; 3]; 2];
     let touch = |a: &Box, b: &Box| (0..3).all(|i| a[0][i] <= b[1][i] + 1 && b[0][i] <= a[1][i] + 1);
     let join = |a: Box, b: Box| -> Box {
@@ -135,6 +138,7 @@ pub fn still_joined(grid: &BitGrid, lost: &[[i32; 3]]) -> bool {
             return false;
         }
     }
+    let mut rows = 0;
     let (mut solid, mut reached, mut around) = (Vec::new(), Vec::new(), Vec::new());
     holes.iter().all(|hole| {
         let lo = hole[0].map(|v| (v - MARGIN).max(0));
@@ -169,6 +173,10 @@ pub fn still_joined(grid: &BitGrid, lost: &[[i32; 3]]) -> bool {
         reached.resize(ny * nz, 0u64);
         reached[row] = bit;
         loop {
+            rows += 2 * ny * nz;
+            if rows > MOST_ROWS {
+                return false;
+            }
             let mut grown = false;
             let mut spread = |i: usize, reached: &mut [u64]| {
                 let (y, z) = (i % ny, i / ny);
