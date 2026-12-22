@@ -155,11 +155,17 @@ class _Prisms:
         others = others[others != n]
         a, b = np.broadcast_to(self.rings[n], (len(others), 4, 2)), self.rings[others]
         edges = np.concatenate([r[:, 1:3] - r[:, 0:2] for r in (a, b)], 1)
-        (pa, pb) = (np.einsum("mkd,med->mek", r, edges / np.linalg.norm(edges, axis=-1, keepdims=True)) for r in (a, b))
-        across = np.maximum(pa.min(-1) - pb.max(-1), pb.min(-1) - pa.max(-1)).max(-1)
+        edges = edges / np.linalg.norm(edges, axis=-1, keepdims=True)
+        ways, sides = np.concatenate([edges, -edges], 1), np.concatenate([edges[..., ::-1] * (1, -1)] * 2, 1)
+        pa, pb, sa, sb = (np.einsum("mkd,med->mek", r, e) for e in (ways, sides) for r in (a, b))
+        gaps = pb.min(-1) - pa.max(-1)
+        across = gaps.max(-1)
+        rows = [(np.where(on, s, np.inf).min(-1), np.where(on, s, -np.inf).max(-1)) for on, s in ((pa > pa.max(-1, keepdims=True) - SLACK, sa), (pb < pb.min(-1, keepdims=True) + SLACK, sb))]
+        shared = np.minimum(rows[0][1], rows[1][1]) - np.maximum(rows[0][0], rows[1][0])  # length of side that lies on side, in each direction
+        side = ((abs(gaps) <= SLACK) & (shared > SLACK)).any(-1)
         along = np.maximum(self.ends[others, 0] - self.ends[n, 1], self.ends[n, 0] - self.ends[others, 1])
-        wide, narrow = np.maximum(across, along), np.minimum(across, along)
-        return others[wide < -SLACK], others[(abs(wide) <= SLACK) & (narrow < -SLACK)]
+        faces = (across < -SLACK) & (abs(along) <= SLACK) | (abs(across) <= SLACK) & side & (along < -SLACK)
+        return others[np.maximum(across, along) < -SLACK], others[faces]
 
 
 def loose(parts: dict[str, Part], nodes: list[Node]) -> list[str]:
