@@ -1,7 +1,8 @@
 """Clearance of moving parts: posed triangles that pass through each other.
 
-Surfaces are tested as crossing triangles, so designed running gaps must stay open; parts that only
-touch are not reported. `check_motion` follows whole tables of moves, between the frames as well as on them.
+`crossings` tests single poses for surfaces that cut each other. `check_motion` follows whole tables of moves,
+between the frames as well as on them, and looks for volume that two solids share. Parts that only touch are
+not reported by either.
 """
 from __future__ import annotations
 
@@ -17,18 +18,18 @@ NUDGE = np.array([0.0021, 0.0017, 0.0013])  # breaks exact alignment, where a cr
 EPS = 1e-6
 
 
-def _pierce(p: np.ndarray, q: np.ndarray, t: np.ndarray, inset: float = EPS, ends: bool = False) -> np.ndarray:
-    """Whether segments p-q pass through triangles t, pairwise; with `ends`, also when they start or stop on one."""
+def _pierce(p: np.ndarray, q: np.ndarray, t: np.ndarray) -> np.ndarray:
+    """Whether segments p-q pass through triangles t, pairwise."""
     a, u, v = t[:, 0], t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]
     n = np.cross(u, v)
     dp, dq = ((p - a) * n).sum(1), ((q - a) * n).sum(1)
-    cross = (dp * dq <= 0) & (dp != dq) if ends else dp * dq < 0
+    cross = dp * dq < 0
     s = dp / np.where(cross, dp - dq, 1.0)
     w = p + (q - p) * s[:, None] - a
     nn = np.maximum((n * n).sum(1), 1e-18)
     b = (np.cross(u, w) * n).sum(1) / nn
     c = (np.cross(w, v) * n).sum(1) / nn
-    return cross & (b > inset) & (c > inset) & (b + c < 1 - inset)
+    return cross & (b > EPS) & (c > EPS) & (b + c < 1 - EPS)
 
 
 def crossings(moving: np.ndarray, fixed: np.ndarray) -> int:
@@ -72,6 +73,7 @@ class Sweep:
         self.tris = {k: m.triangles() for k, m in meshes.items()}
         self.by_name = {n.name: n for n in nodes}
         self.found: list[str] = []
+        self.meshes = meshes
 
     def posed(self, names: list[str], pose: Pose) -> np.ndarray:
         world = world_matrices(self.nodes, pose)
@@ -102,9 +104,9 @@ class Sweep:
 Track = list[tuple[float, float]]  # (frame, value) corners with a constant push between them
 Tracks = dict[str, Track]
 FINE = 0.05      # blocks to which the moment of a hit is narrowed down
-SLOP = 0.005     # blocks a turning part may leave the straight path it is tested along; straight moves leave it by none
+SLOP = 0.005     # blocks a turning solid may leave the straight path it is tested along; straight moves leave it by none
 TURN = 10.0      # degrees a pair may turn before its boxes are renewed
-TOUCH = 1e-4     # boxes must overlap by more than this; flush faces do not
+TOUCH = 1e-4     # solids must share more depth than this; flush faces do not
 
 
 def pose_from(tracks: Tracks, frame: float) -> Pose:
@@ -135,21 +137,70 @@ def _meet(a: np.ndarray, b: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     return ka[i], kb[j]
 
 
-def _sweeps_through(a0: np.ndarray, a1: np.ndarray, b0: np.ndarray, b1: np.ndarray, a: np.ndarray, b: np.ndarray) -> bool:
-    """Whether triangles moving straight from a0 to a1 meet still triangles b, pairwise and at any moment.
+def _apart(directions: np.ndarray) -> list[np.ndarray]:
+    """Unit directions that differ by more than their sign."""
+    out: list[np.ndarray] = []
+    for d in directions:
+        size = np.linalg.norm(d)
+        if size > 1e-9 and all(abs(d @ e) < (1 - 1e-12) * size for e in out):
+            out.append(d / size)
+    return out
 
-    b0 to b1 is the same move seen from triangles `a`. First contact is always a corner reaching a face
-    or an edge reaching an edge, so no thickness is needed to see it.
+
+class _Solids:
+    """Convex pieces of one mesh: corners, face normals and edge directions, padded to equal length."""
+
+    def __init__(self, pieces: list[np.ndarray]):
+        corners, normals, edges = [], [], []
+        for f in pieces:
+            along = np.roll(f, -1, 1) - f
+            normals.append(_apart(np.cross(f, np.roll(f, -1, 1)).sum(1)))
+            edges.append(_apart(along.reshape(-1, 3)))
+            corners.append(np.unique(f.reshape(-1, 3), axis=0))
+        pad = lambda rows, last: np.array([[*r, *([r[-1] if last else np.zeros(3)] * (max(map(len, rows)) - len(r)))] for r in rows]).reshape(len(rows), -1, 3)
+        self.corners, self.normals, self.edges = pad(corners, True), pad(normals, False), pad(edges, False)
+        self.boxes = np.stack([self.corners.min(1), self.corners.max(1)], 1)
+
+
+def _shared(a: np.ndarray, step: np.ndarray, b: np.ndarray, axes: np.ndarray, span: np.ndarray, depth: float) -> np.ndarray:
+    """Part (from, to) of `span` in which solids `a`, moving by `step`, overlap still solids `b` along every axis, pairwise."""
+    here = np.linalg.norm(axes, axis=-1) > 0.5
+    pa, pb, v = np.einsum("nvk,nak->nav", a, axes), np.einsum("nvk,nak->nav", b, axes), np.einsum("nk,nak->na", step, axes)
+    lo, hi = span[:, 0].copy(), span[:, 1].copy()
+    for gap, rate in ((pa.max(2) - pb.min(2) - depth, v), (pb.max(2) - pa.min(2) - depth, -v)):  # overlap while gap + s rate > 0
+        still = np.abs(rate) < 1e-12
+        at = -gap / np.where(still, 1.0, rate)
+        lo = np.maximum(lo, np.where(here & (rate > 0) & ~still, at, -np.inf).max(1))
+        hi = np.minimum(hi, np.where(here & (rate < 0) & ~still, at, np.inf).min(1))
+        hi = np.where((here & still & (gap <= 0)).any(1), -np.inf, hi)
+    return np.stack([lo, hi], 1)
+
+
+def _first_shared(a: _Solids, i: np.ndarray, start: np.ndarray, step: np.ndarray, turn: np.ndarray, b: _Solids, j: np.ndarray, depth: float) -> float | None:
+    """Moment 0 to 1 at which any pair of convex solids first shares volume while `a` moves straight.
+
+    Convex solids are apart exactly when some face normal, or some product of two edges, separates them; for
+    a straight move each of these axes leaves one stretch of overlap, and they meet where all stretches do.
     """
-    for k in range(3):
-        n = (k + 1) % 3
-        if _pierce(a0[:, k], a1[:, k], b, -EPS, True).any() or _pierce(b0[:, k], b1[:, k], a, -EPS, True).any():
-            return True
-        for half in ((a0[:, k], a0[:, n], a1[:, n]), (a0[:, k], a1[:, n], a1[:, k])):  # the strip an edge sweeps
-            strip = np.stack(half, 1)
-            if any(_pierce(b[:, m], b[:, (m + 1) % 3], strip, -EPS, True).any() for m in range(3)):
-                return True
-    return False
+    first = None
+    for k in range(0, len(i), 4096):
+        ii, jj, from_, by = (x[k:k + 4096] for x in (i, j, start, step))
+        span = np.tile((0.0, 1.0), (len(ii), 1))
+        for axes in (lambda: b.normals[jj], lambda: a.normals[ii] @ turn.T, lambda: _products(a.edges[ii] @ turn.T, b.edges[jj])):
+            span = _shared(from_, by, b.corners[jj], axes(), span, depth)
+            live = span[:, 0] < span[:, 1]
+            ii, jj, from_, by, span = ii[live], jj[live], from_[live], by[live], span[live]
+            if not len(ii):
+                break
+        else:
+            first = min(span[:, 0].min(), 1.0 if first is None else first)
+    return first
+
+
+def _products(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    c = np.cross(a[:, :, None], b[:, None]).reshape(len(a), -1, 3)
+    size = np.linalg.norm(c, axis=-1, keepdims=True)
+    return np.where(size > 1e-6, c / np.maximum(size, 1e-6), 0.0)
 
 
 class _Moves:
@@ -157,7 +208,7 @@ class _Moves:
 
     def __init__(self, s: Sweep, tracks: Tracks, gone: Callable[[float], set[str]]):
         self.s, self.tracks, self.gone = s, tracks, gone
-        self.boxes = {k: np.stack([t.min(1), t.max(1)], 1) for k, t in s.tris.items()}
+        self.solids = {k: _Solids(m.solids) for k, m in s.meshes.items() if m.solids}
         self.worlds: dict[float, dict[str, np.ndarray]] = {}
         self.hidden: dict[float, set[str]] = {}
 
@@ -181,23 +232,26 @@ class _Moves:
         m0, m, m1 = (self.between(t, a, b) for t in (t0, tm, t1))
         if max(np.abs(m0 - m1).max(), np.abs(m0 - m).max()) < 1e-9:
             return None  # they travel together; their contact was seen when they last moved
-        ta, tb = self.s.tris[self.s.by_name[a].mesh], self.s.tris[self.s.by_name[b].mesh]
-        p0, p, p1 = (moved(ta[ka], x) for x in (m0, m, m1))
-        bend = np.abs(p - (p0 + p1) / 2).max(1)
-        swept = np.stack([np.minimum(p0, p1).min(1) - 1.5 * bend, np.maximum(p0, p1).max(1) + 1.5 * bend], 1)
-        i, j = _meet(swept, self.boxes[self.s.by_name[b].mesh][kb])
+        sa, sb = (self.solids[self.s.by_name[n].mesh] for n in (a, b))
+        p0, p, p1 = (moved(sa.corners[ka], x) for x in (m0, m, m1))
+        step = p1.mean(1) - p0.mean(1)
+        start = p - step[:, None] / 2  # as it stands halfway, slid back to the beginning
+        stray = np.maximum(np.abs(p0 - start), np.abs(p1 - start - step[:, None])).max((1, 2))
+        swept = np.stack([np.minimum(start, start + step[:, None]).min(1), np.maximum(start, start + step[:, None]).max(1)], 1)
+        i, j = _meet(swept + 1.5 * stray[:, None, None] * ((-1,), (1,)), sb.boxes[kb])
         if not len(i):
             return None
         u, v = np.unique(i), np.unique(j)
-        step = p1[u] - p0[u]
-        twist = np.abs(step - np.roll(step, 1, 1)).max() / 4  # how far a swept edge strip is from flat
-        if bend[u].max() + twist <= SLOP:
-            still = tb[kb[j]]
-            back = [moved(still - NUDGE, np.linalg.inv(x)) for x in (m0, m1)]
-            if not (crossings(p0[u], tb[kb[v]]) or _sweeps_through(p0[i] + NUDGE, p1[i] + NUDGE, *back, ta[ka[i]], still)):
+        if stray[u].max() <= SLOP:
+            depth = TOUCH if stray[u].max() < 1e-9 else SLOP
+            at = _first_shared(sa, ka[i], start[i], step[i], m[:3, :3], sb, kb[j], depth)
+            if at is None:
                 return None
-            if np.linalg.norm(step, axis=-1).max() <= FINE:
-                return next((t for t in (t0, t1) if self.shown(a, t) and self.shown(b, t)), None)
+            t = t0 + (t1 - t0) * float(at)
+            if self.shown(a, t) and self.shown(b, t):
+                return t
+            if np.linalg.norm(step[u], axis=-1).max() <= FINE:
+                return None
         first = self.first_hit(a, b, t0, tm, ka[u], kb[v])
         return first if first is not None else self.first_hit(a, b, tm, t1, ka[u], kb[v])
 
@@ -215,11 +269,11 @@ class _Moves:
         return pivots, float(degrees), float(blocks)
 
     def run(self, t0: float, t1: float) -> list[tuple[str, str, float]]:
-        names = [n.name for n in self.s.nodes if n.mesh and not n.effect and len(self.s.tris[n.mesh]) and (self.shown(n.name, t0) or self.shown(n.name, t1))]
+        names = [n.name for n in self.s.nodes if n.mesh and not n.effect and n.mesh in self.solids and (self.shown(n.name, t0) or self.shown(n.name, t1))]
         turn = {}
         bounds = []
         for n in names:
-            box = self.boxes[self.s.by_name[n].mesh]
+            box = self.solids[self.s.by_name[n].mesh].boxes
             lo, hi = box[:, 0].min(0), box[:, 1].max(0)
             ends = np.array([[(lo, hi)[i][0], (lo, hi)[j][1], (lo, hi)[k][2]] for i in (0, 1) for j in (0, 1) for k in (0, 1)])
             pivots, turn[n], blocks = self.drivers(n, t0, t1)
@@ -234,9 +288,9 @@ class _Moves:
         close = ((bounds[:, None, 1] > bounds[None, :, 0] + TOUCH) & (bounds[:, None, 0] < bounds[None, :, 1] - TOUCH)).all(2)
         hits = []
         for i, j in np.argwhere(np.triu(close, 1)):
-            a, b = sorted((names[i], names[j]), key=lambda n: len(self.s.tris[self.s.by_name[n].mesh]))
+            a, b = sorted((names[i], names[j]), key=lambda n: len(self.solids[self.s.by_name[n].mesh].boxes))
             times = np.linspace(t0, t1, max(1, ceil((turn[a] + turn[b]) / TURN)) + 1)
-            ka, kb = (np.arange(len(self.s.tris[self.s.by_name[n].mesh])) for n in (a, b))
+            ka, kb = (np.arange(len(self.solids[self.s.by_name[n].mesh].boxes)) for n in (a, b))
             hit = next((h for u, v in zip(times, times[1:]) if (h := self.first_hit(a, b, u, v, ka, kb)) is not None), None)
             if hit is not None:
                 hits.append((a, b, float(hit)))
@@ -246,10 +300,11 @@ class _Moves:
 def check_motion(s: Sweep, tracks: Tracks, stretches: list[tuple[float, float]] | None = None, gone: Callable[[float], set[str]] = lambda t: set()) -> list[str]:
     """Every part of the tree against every part that moves relative to it, both sides of the ship on their own.
 
-    Straight moves are tested exactly along their whole path, however thin the parts. A turn is cut into chords
-    that leave its arc by at most SLOP, so a graze shallower than about twice that can pass. Not compared: parts
-    fixed to each other, a part wholly inside another from the start, and what `gone` hides, which must not come
-    and go again within one stretch.
+    Every pair of convex solids is tested for shared volume, so faces on the same grid lines and solids inside
+    one another count, and faces that only touch do not. Straight moves are exact along their whole path. A turn
+    is cut into chords that leave its arc by at most SLOP, so contact shallower than twice that, or between solids
+    thinner than that, can pass. Not compared: parts fixed to each other, and what `gone` hides, which must not
+    come and go again within one stretch.
     """
     ends = corners(tracks)
     found: dict[tuple[str, str], list[float]] = {}
