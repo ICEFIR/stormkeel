@@ -64,6 +64,7 @@ KINDS: dict[str, Kind] = {
     "basalt": _family("basalt", "minecraft:polished_blackstone_brick"),
     "basalt_worn": Kind("basalt_lt", "minecraft:cracked_polished_blackstone_bricks"),
     "basalt_dk": _family("basalt_dk", "minecraft:blackstone", "minecraft:blackstone"),
+    "banner": Kind("banner", "minecraft:red_nether_bricks"),
     "brass": Kind("trim", "neutron:riveted_bronze", "neutron:riveted_bronze_slab", "neutron:riveted_bronze_stairs", "neutron:riveted_bronze_wall", half="neutron:riveted_bronze_upright_slab"),
     "casing": Kind("trim_dk", "neutron:bronze_trim", "neutron:bronze_trim_slab", "neutron:bronze_trim_stairs", half="neutron:bronze_trim_upright_slab"),
     "hoop": Kind("hoop", "neutron:riveted_bronze", "neutron:riveted_bronze_slab"),
@@ -116,10 +117,13 @@ ILORA_KINDS: dict[str, Kind] = {  # the fae fleet
 }
 
 
+LINES = ("neutron:crystal_conduit", "neutron:crystal_conduit_half")  # thin lines on a surface, see `lines`
+
+
 def used_ids() -> set[str]:
     """Every block our builds may place, whichever parts of them are loaded."""
     from ship_parts.solaric_kit import THINGS   # adds the kinds of the harbour
-    return {f"minecraft:{name}" if ":" not in name else name for name in THINGS} | {name.partition("[")[0] for k in KINDS.values() for name in k[1:] if name}
+    return {*LINES} | {f"minecraft:{name}" if ":" not in name else name for name in THINGS} | {name.partition("[")[0] for k in KINDS.values() for name in k[1:] if name}
 
 
 class Block(NamedTuple):
@@ -365,6 +369,21 @@ class Blocks:
         if b.shape == "half":
             return back == 0
         return b.shape == "cube" or b.kind in ("door", "shutter") and back == 0
+
+    def firm(self, cell: Cell, f: int) -> bool:
+        """Whether something can be fixed to side f of a block: it fills part of that side, joined to its neighbours as it is. Lava holds nothing."""
+        b = self._at(cell)
+        if b is AIR or b.kind in LOOKS:
+            return False
+        if b.shape == "cube":
+            return True
+        dx, dy = STEP[f % 4]
+        axis, edge = (0, dx) if dx else (1, dy)
+        if b.shape in SLOPES:
+            on = _slope(b).reshape(-1, 3)
+            on = on[np.abs(on[:, axis] - max(edge, 0)) < 1e-6]
+            return len(on) > 2 and bool(np.ptp(on[:, 2]) > 0)
+        return any(abs(box[axis][edge > 0] - max(edge, 0)) < 1e-6 for box, _ in _outline(b, self.links(cell)))
 
     def _covers(self, cell: Cell, f: int | None) -> bool:
         """Whether the block above a wall rests on its arm on side f, or on its post."""
