@@ -98,6 +98,14 @@ public final class BuildingBlocks {
     public static final DeferredBlock<Block> BLOSSOM_LAMP =
         block("blossom_lamp", () -> Properties.of().mapColor(MapColor.COLOR_LIGHT_BLUE).strength(0.8f).sound(SoundType.GLASS).lightLevel(s -> 15));
 
+    public static final DeferredBlock<Block> BRASS_PLATE = block("brass_plate", BuildingBlocks::brass);
+    public static final DeferredBlock<Block> BRASS_WINDOW = block("brass_window", BuildingBlocks::hearth);
+    public static final DeferredBlock<Block> RED_CANVAS = block("red_canvas", BuildingBlocks::canvas);
+    public static final DeferredBlock<RotatedPillarBlock> RED_CANVAS_SEAM = add("red_canvas_seam", RotatedPillarBlock::new, BuildingBlocks::canvas);
+    public static final DeferredBlock<Block> CREAM_PLASTER = block("cream_plaster", BuildingBlocks::plaster);
+    public static final DeferredBlock<Block> OXBLOOD_PANEL =
+        block("oxblood_panel", () -> Properties.of().mapColor(MapColor.COLOR_RED).strength(2, 3).sound(SoundType.WOOD).ignitedByLava());
+
     static {
         stairsAndSlab(RIVETED_IRON, BuildingBlocks::iron);
         add("riveted_iron_wall", WallBlock::new, () -> iron().forceSolidOn());
@@ -120,6 +128,17 @@ public final class BuildingBlocks {
         add("dusk_plate_upright_slab", UprightSlabBlock::new, BuildingBlocks::dusk);
         add("crystal_panel_slab", CrystalPanelSlabBlock::new, BuildingBlocks::crystal);
         add("crystal_panel_upright_slab", CrystalPanelUprightSlabBlock::new, BuildingBlocks::crystal);
+        stairsAndSlab(BRASS_PLATE, BuildingBlocks::brass);
+        add("brass_plate_upright_slab", UprightSlabBlock::new, BuildingBlocks::brass);
+        add("brass_plate_wall", WallBlock::new, () -> brass().forceSolidOn());
+        add("brass_window_pane", PaneBlock::new, () -> pane(MapColor.COLOR_ORANGE).lightLevel(s -> 13));
+        add("red_canvas_slab", SlabBlock::new, BuildingBlocks::canvas);
+        add("red_canvas_upright_slab", UprightSlabBlock::new, BuildingBlocks::canvas);
+        add("red_canvas_seam_slab", SeamedCanvas.Slab::new, BuildingBlocks::canvas);
+        add("red_canvas_seam_upright_slab", SeamedCanvas.UprightSlab::new, BuildingBlocks::canvas);
+        add("cream_plaster_upright_slab", UprightSlabBlock::new, BuildingBlocks::plaster);
+        add("deepslate_tile_upright_slab", UprightSlabBlock::new, () -> hard(MapColor.DEEPSLATE, 3.5f, 6, SoundType.DEEPSLATE_TILES));
+        add("copper_shingle_upright_slab", UprightSlabBlock::new, () -> metal(MapColor.COLOR_ORANGE, 3, 6));
     }
 
     private BuildingBlocks() {}
@@ -164,6 +183,18 @@ public final class BuildingBlocks {
 
     private static Properties bronze() {
         return metal(MapColor.COLOR_BROWN, 4, 8);
+    }
+
+    private static Properties brass() {
+        return metal(MapColor.COLOR_ORANGE, 3.5f, 7);
+    }
+
+    private static Properties plaster() {
+        return hard(MapColor.SAND, 1.5f, 4, SoundType.CALCITE);
+    }
+
+    private static Properties canvas() {
+        return Properties.of().mapColor(MapColor.COLOR_RED).strength(0.8f).sound(SoundType.WOOL).ignitedByLava();
     }
 
     private static Properties holdstone() {

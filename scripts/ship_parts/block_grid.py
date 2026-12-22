@@ -11,7 +11,7 @@ from typing import NamedTuple
 
 import numpy as np
 
-from ship_parts.block_mesh import _BOX, _SOLID_QUADS, BlockMesh
+from ship_parts.block_mesh import BlockMesh
 from ship_parts.dwarven_kit import Range, noise
 from ship_parts.game_blocks import real
 
@@ -215,33 +215,22 @@ class Blocks:
         self.states()
         m = BlockMesh()
         faces: dict[str, list[np.ndarray]] = {}
+        cubes: dict[str, list[Cell]] = {}
         for cell, b in self.cells.items():
             if b is AIR:
                 continue
             if b.shape == "cube":
+                cubes.setdefault(KINDS[b.kind].tile, []).append(cell)
                 for step, corners in _FACES:
                     if not self.solid((cell[0] + step[0], cell[1] + step[1], cell[2] + step[2])):
                         faces.setdefault(KINDS[b.kind].tile, []).append(corners + cell)
             else:
                 for (x, y, z), tile in _outline(b, self.links(cell)):
                     m.box(*((lo + c, hi + c) for (lo, hi), c in zip((x, y, z), cell)), tile)
-        for tile, quads in faces.items():
-            m.quads.setdefault(tile, []).append(np.stack(quads))
-        m.solids += self.solids()
+        for tile, cells in cubes.items():  # every cube has its matter, also where no face of it is seen
+            low = np.array(cells, float)
+            m.blocks(np.stack([low, low + 1], 1), np.array(faces.get(tile, [])), tile)
         return m
-
-    def solids(self) -> list[np.ndarray]:
-        """The matter of the full cubes, joined in rows along x, for tests of shared volume. `mesh` holds them too:
-        its faces alone are only what is seen."""
-        runs: list[list[int]] = []
-        for x, y, z in sorted((c for c in self.cells if self.solid(c)), key=lambda c: (c[2], c[1], c[0])):
-            if runs and runs[-1][1:] == [x, y, z]:
-                runs[-1][1] = x + 1
-            else:
-                runs.append([x, x + 1, y, z])
-        low = np.array([(a, y, z) for a, _, y, z in runs], float).reshape(-1, 1, 3)
-        size = np.array([(b - a, 1, 1) for a, b, _, _ in runs], float).reshape(-1, 1, 3)
-        return list((low + _BOX * size)[:, _SOLID_QUADS])
 
     # --- How the game joins neighbours -------------------------------------------------------------
 

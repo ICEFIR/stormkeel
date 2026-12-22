@@ -144,7 +144,6 @@ class DwarvenBuildingsTest(unittest.TestCase):
         house = Matter.of(g.mesh())
         self.assertEqual(meets_each([Matter.of(probe.moved(c)) for c in whole[::3]], house), [True] * len(whole[::3]))
         self.assertEqual(meets_each([Matter.of(probe.moved(c)) for c in free], house), [False] * len(free))
-        self.assertEqual(sum(np.ptp(s, axis=(0, 1)).prod() for s in g.solids()), sum(b.shape == "cube" and b is not AIR for b in g.cells.values()))
 
     def test_every_placement_has_a_block_and_turning_keeps_them_all(self):
         for name, make in SAMPLES.items():
