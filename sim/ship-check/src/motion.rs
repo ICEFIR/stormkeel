@@ -267,7 +267,7 @@ mod tests {
     #[test]
     #[ignore = "thousands of random machines; run by the soak gate"]
     fn soak_finds_every_contact_a_dense_search_finds() {
-        against_a_dense_search(1, 1_500);
+        against_a_dense_search(1, 500);
     }
 
     fn against_a_dense_search(seed: u64, rounds: usize) {

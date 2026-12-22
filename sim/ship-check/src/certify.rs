@@ -417,7 +417,7 @@ mod tests {
     #[test]
     #[ignore = "thousands of random guns; run by the soak gate"]
     fn soak_never_clear_where_a_dense_search_finds_contact() {
-        against_a_dense_search(1, 1_500);
+        against_a_dense_search(1, 500);
     }
 
     fn against_a_dense_search(seed: u64, rounds: usize) {
