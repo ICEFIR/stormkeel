@@ -18,9 +18,9 @@ N = 16
 STEPS = "abcde"
 
 # Base colors in sRGB, those of the ship models. Bronze, gold and red are stronger than theirs, which pale at ship
-# scale; holdstone, brick, glass and deck colors are new.
+# scale; warm iron, holdstone, brick, glass and deck colors are new. Plain "iron" stays with the tiles of the human set.
 BASE: dict[str, RGB] = {
-    "bronze": (0.46, 0.33, 0.165), "bronze_dark": (0.25, 0.17, 0.095), "iron": (0.27, 0.28, 0.305), "iron_dark": (0.17, 0.165, 0.18), "basalt": (0.125, 0.125, 0.15),
+    "bronze": (0.46, 0.33, 0.165), "bronze_dark": (0.25, 0.17, 0.095), "warm_iron": (0.235, 0.21, 0.19), "iron": (0.27, 0.28, 0.305), "iron_dark": (0.17, 0.165, 0.18), "basalt": (0.125, 0.125, 0.15),
     "holdstone": (0.43, 0.408, 0.385), "copper": (0.53, 0.325, 0.245),
     "ceramic": (0.85, 0.835, 0.815), "court_gold": (0.88, 0.66, 0.21), "vermilion": (0.66, 0.18, 0.11), "dusk": (0.38, 0.40, 0.46), "dusk_dark": (0.19, 0.215, 0.275),
     "sapphire": (0.17, 0.56, 0.74), "sapphire_off": (0.10, 0.15, 0.25),
@@ -114,7 +114,7 @@ def riveted_iron() -> Tile:
     g = Grid().plate((0, 16), (0, 16))
     for x in (2, 6, 10, 13):
         g.dots("e", (x, 2), (x, 12)).dots("a", (x, 3), (x, 13))
-    return solid(g.box((3, 8), (6, 7), "d").box((8, 13), (9, 10), "b"), "iron")
+    return solid(g.box((3, 8), (6, 7), "d").box((8, 13), (9, 10), "b"), "warm_iron")
 
 
 STONE = (0.70, 0.88, 1.0, 1.08, 1.20)
