@@ -13,6 +13,7 @@ Each copy gets a fresh folder, mod/runs/<port>, with its own world, config and l
 copy takes the same port. `--from` fills the fresh folder with a copy of one you prepared. `--keep` plays in the one
 lasting folder of the checkout, mod/run, instead. Game tests take neither, keep their world in memory and drop it at
 the end: writing it to a busy disk took longer than the tests.
+`--project ships` starts the ship module in ships/ instead of the mod in mod/; its folders and build are its own.
 Environment: MINECRAFT_PORT sets the port, MINECRAFT_THREADS limits the threads the game thinks it has.
 
 A game test run succeeds only if the game says that all required tests passed, and names at least as many as the
@@ -136,18 +137,18 @@ def replace_file(path: Path, text: str) -> None:
 
 # --- build ---
 
-def compile_mod(root: Path, run: str, gradle_args: list[str], lock: int) -> None:
+def compile_mod(project: Path, run: str, gradle_args: list[str], lock: int) -> None:
     task = run[0].upper() + run[1:]
-    (root / f"mod/build/moddev/run{task}.sh").unlink(missing_ok=True)  # so an old one can never be used
-    command = ["./gradlew", "-q", "classes", f"prepare{task}Run", f"create{task}LaunchScript", *gradle_args]
-    code = subprocess.run(command, cwd=root / "mod", pass_fds=[lock], preexec_fn=end_with_parent).returncode
+    (project / f"build/moddev/run{task}.sh").unlink(missing_ok=True)  # so an old one can never be used
+    command = [str(project.parent / "mod/gradlew"), "-q", "classes", f"prepare{task}Run", f"create{task}LaunchScript", *gradle_args]
+    code = subprocess.run(command, cwd=project, pass_fds=[lock], preexec_fn=end_with_parent).returncode
     if code:
         sys.exit(code if code > 0 else 128 - code)
 
 
-def snapshot(root: Path, run: str, to: Path) -> list[str]:
+def snapshot(project: Path, run: str, to: Path) -> list[str]:
     """Copy what a later build could replace, and return the command that starts the game from the copy."""
-    build, native = root / "mod/build", root / "sim/target/release"
+    build, native = project / "build", project.parent / "sim/target/release"
     (to / "moddev/artifacts").mkdir(parents=True)
     (to / "native").mkdir()
     for part in ("classes/java/main", "resources/main"):
@@ -173,9 +174,9 @@ def snapshot(root: Path, run: str, to: Path) -> list[str]:
     return shlex.split(start[start.index("exec ") + 5:].rstrip().removesuffix(")"))
 
 
-def tests_in_source(root: Path) -> int:
+def tests_in_source(project: Path) -> int:
     return sum(len(re.findall(r"^\s*@GameTest\b", path.read_text(), re.MULTILINE))
-               for path in (root / "mod/src").rglob("*.java"))
+               for path in (project / "src").rglob("*.java"))
 
 
 # --- run ---
@@ -210,7 +211,8 @@ def main(argv: list[str]) -> None:
     split = argv.index("--") if "--" in argv else len(argv)
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter,
                                      allow_abbrev=False)
-    parser.add_argument("run", help="a run from mod/build.gradle: gameTestServer, server or client")
+    parser.add_argument("run", help="a run from build.gradle: gameTestServer, server or client")
+    parser.add_argument("--project", choices=("mod", "ships"), action="append", help="the Gradle project to start (default mod)")
     parser.add_argument("--port", type=int, default=int(os.environ.get("MINECRAFT_PORT") or 0))
     where = parser.add_mutually_exclusive_group()
     where.add_argument("--keep", action="store_true", help="play in mod/run, which keeps its world and settings")
@@ -218,7 +220,12 @@ def main(argv: list[str]) -> None:
     parser.add_argument("--gradle", action="append", default=[], metavar="ARG", help="extra Gradle argument, e.g. -Pname=value")
     parser.add_argument("--jvm", action="append", default=[], metavar="ARG", help="extra Java argument")
     options, game_args = parser.parse_args(argv[:split]), argv[split + 1:]
-    root, run = ROOT, options.run
+    if len(options.project or []) > 1:  # each recipe names its own, so its name says what ran
+        fail("the project is chosen already; use the recipe of the other project")
+    # "check:gameTestServer" only checks the options. It is part of the first word, which the recipe writes, so that no
+    # option of a caller can turn a test run into a mere check.
+    run, only_check = options.run.removeprefix("check:"), options.run.startswith("check:")
+    project = ROOT / (options.project or ["mod"])[0]
     if not re.fullmatch(r"[a-z]\w*", run):
         fail(f"'{run}' is not a run")
     if run == TESTS:
@@ -227,10 +234,13 @@ def main(argv: list[str]) -> None:
         refused += ["--keep"] * options.keep + ["--from"] * bool(options.source)
         if refused:
             fail(f"game tests do not accept {' '.join(refused)}: it could skip or change what is tested")
-        for name in ("JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS"):  # the same options through a side door
-            os.environ.pop(name, None)
+        for variable in ("JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS"):  # the same options through a side door
+            os.environ.pop(variable, None)
 
-    runs = root / "mod/runs"
+    if only_check:
+        return
+
+    runs = project / "runs"
     runs.mkdir(parents=True, exist_ok=True)
     if runs.resolve() != runs:
         fail(f"{runs} is a link")
@@ -246,23 +256,23 @@ def main(argv: list[str]) -> None:
     if options.keep:
         locks.append(take_file(runs / "keep.lock"))
         if locks[-1] is None:
-            fail("another copy is using mod/run")
+            fail(f"another copy is using {project.name}/run")
     memory = MEMORY_DISK / f"minecraft-copy-{os.getuid()}-{hashlib.sha256(str(copy).encode()).hexdigest()[:16]}"
     remove(memory)  # left behind if an earlier run was killed; its game has ended, or we would not hold the port
     make_fresh(copy)
-    folder = root / "mod/run" if options.keep else copy / "game"
+    folder = project / "run" if options.keep else copy / "game"
     if source:
         shutil.copytree(source, folder)  # links become real files, so the game never writes outside its folder
     folder.mkdir(exist_ok=True)
     if folder.resolve() != folder:
         fail(f"{folder} is a link")
 
-    build_lock = root / ".agent-tmp/gates/mod.lock"
+    build_lock = ROOT / f".agent-tmp/gates/{project.name}.lock"
     build_lock.parent.mkdir(parents=True, exist_ok=True)
     building = take_file(build_lock, wait=True)
-    compile_mod(root, run, options.gradle, building)
-    command = snapshot(root, run, copy / "build")
-    expected = tests_in_source(root)
+    compile_mod(project, run, options.gradle, building)
+    command = snapshot(project, run, copy / "build")
+    expected = tests_in_source(project)
     os.close(building)
 
     if run == "server":
@@ -270,7 +280,7 @@ def main(argv: list[str]) -> None:
         lines = properties.read_text().splitlines() if properties.exists() else []
         kept = [line for line in lines if not line.startswith(("server-port=", "query.port="))]
         replace_file(properties, "\n".join([*kept, f"server-port={port}", f"query.port={port}"]) + "\n")
-        eula = root / "mod/run/eula.txt"  # accepted once per checkout, by a person
+        eula = project / "run/eula.txt"  # accepted once per checkout, by a person
         if eula.is_file() and not (folder / "eula.txt").exists():
             replace_file(folder / "eula.txt", eula.read_text())
     java = [f"-Xmx{HEAP.get(run, '2G')}"]
