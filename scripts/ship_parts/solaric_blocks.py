@@ -8,6 +8,8 @@ from ship_parts.block_grid import KINDS, Kind
 SOLARIC = {
     "plate": Kind("plate", "create:brass_block", "neutron:riveted_bronze_slab", "neutron:riveted_bronze_stairs", "neutron:riveted_bronze_wall"),
     "storey": Kind("storey", "minecraft:oak_planks", "minecraft:oak_slab", "minecraft:oak_stairs"),   # tower walls
+    "glass": Kind("glass", "create:framed_glass"),
+    "old_copper": Kind("old_copper", "minecraft:waxed_exposed_cut_copper"),   # large faces; bright copper is for pipes
     "enamel": Kind("enamel", "minecraft:red_concrete"),   # painted spokes
     "dial": Kind("dial", "minecraft:smooth_quartz"),
     "bright": Kind("bright", "create:brass_block"),   # light brass, only where the eye should go
