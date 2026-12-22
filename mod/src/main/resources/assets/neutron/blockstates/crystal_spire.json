@@ -1,0 +1,82 @@
+{
+  "variants": {
+    "facing=up,part=base": {
+      "model": "neutron:block/crystal_spire_base"
+    },
+    "facing=up,part=shaft": {
+      "model": "neutron:block/crystal_spire_shaft"
+    },
+    "facing=up,part=tip": {
+      "model": "neutron:block/crystal_spire_tip"
+    },
+    "facing=down,part=base": {
+      "model": "neutron:block/crystal_spire_base",
+      "x": 180
+    },
+    "facing=down,part=shaft": {
+      "model": "neutron:block/crystal_spire_shaft",
+      "x": 180
+    },
+    "facing=down,part=tip": {
+      "model": "neutron:block/crystal_spire_tip",
+      "x": 180
+    },
+    "facing=north,part=base": {
+      "model": "neutron:block/crystal_spire_base",
+      "x": 90
+    },
+    "facing=north,part=shaft": {
+      "model": "neutron:block/crystal_spire_shaft",
+      "x": 90
+    },
+    "facing=north,part=tip": {
+      "model": "neutron:block/crystal_spire_tip",
+      "x": 90
+    },
+    "facing=east,part=base": {
+      "model": "neutron:block/crystal_spire_base",
+      "x": 90,
+      "y": 90
+    },
+    "facing=east,part=shaft": {
+      "model": "neutron:block/crystal_spire_shaft",
+      "x": 90,
+      "y": 90
+    },
+    "facing=east,part=tip": {
+      "model": "neutron:block/crystal_spire_tip",
+      "x": 90,
+      "y": 90
+    },
+    "facing=south,part=base": {
+      "model": "neutron:block/crystal_spire_base",
+      "x": 90,
+      "y": 180
+    },
+    "facing=south,part=shaft": {
+      "model": "neutron:block/crystal_spire_shaft",
+      "x": 90,
+      "y": 180
+    },
+    "facing=south,part=tip": {
+      "model": "neutron:block/crystal_spire_tip",
+      "x": 90,
+      "y": 180
+    },
+    "facing=west,part=base": {
+      "model": "neutron:block/crystal_spire_base",
+      "x": 90,
+      "y": 270
+    },
+    "facing=west,part=shaft": {
+      "model": "neutron:block/crystal_spire_shaft",
+      "x": 90,
+      "y": 270
+    },
+    "facing=west,part=tip": {
+      "model": "neutron:block/crystal_spire_tip",
+      "x": 90,
+      "y": 270
+    }
+  }
+}

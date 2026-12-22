@@ -17,6 +17,7 @@ import dev.ryanhcode.sable.sublevel.storage.SubLevelRemovalReason;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
@@ -165,6 +166,11 @@ public final class SubLevelAdapter {
             return chunk == null ? Blocks.VOID_AIR.defaultBlockState() : chunk.getBlockState(neighborPos);
         }
         return getBlockState(level, MAIN_WORLD_SUBLEVEL_ID, neighborPos);
+    }
+
+    /** The same for code that is also given copies of blocks, such as a moving contraption or a section being drawn; those are read as they are. */
+    public static BlockState getNeighborState(BlockGetter blocks, BlockPos levelPos, BlockPos neighborPos) {
+        return blocks instanceof Level level ? getNeighborState(level, levelPos, neighborPos) : blocks.getBlockState(neighborPos);
     }
 
     /**
