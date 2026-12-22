@@ -513,10 +513,6 @@ fn run(seed: u64, ticks: u64, totals: &Totals) {
         let w = &world.wreckage;
         let accounted = blocks(world) + w.blocks.len() as u64 + w.debris_count;
         assert_eq!(accounted, whole, "{at}: blocks went missing");
-        if floating {
-            let gone = (momentum(world) - pushed).length();
-            assert!(gone <= moving * 1e-9, "{at}: {gone:e} of {moving:e}");
-        }
         if trace {
             let l = world.ledger;
             let now = energy(world) + l.crushing + l.heat + l.debris + l.limited;
@@ -535,6 +531,11 @@ fn run(seed: u64, ticks: u64, totals: &Totals) {
                     b.radius()
                 );
             }
+        }
+        // Debris takes its momentum along.
+        if floating && world.wreckage.debris_count == 0 {
+            let gone = (momentum(world) - pushed).length();
+            assert!(gone <= moving * 1e-9, "{at}: {gone:e} of {moving:e}");
         }
         // A second fault may only come from the host's own numbers.
         assert!(stats.bad_states <= expect_faults, "{at}: {stats:?}");
