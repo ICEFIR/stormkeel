@@ -160,4 +160,8 @@ def picture(sheet: str, t: float = 0.0, hotter: int = 0) -> np.ndarray:
 def lane(y: int, half: int) -> str:
     """Kind of block for one place across a stream that is `half` blocks wide on each side: the core stays in the middle, and
     a narrow stream has cooled sides as well."""
+    if not 3 <= half <= RUN // 2:
+        raise ValueError(f"a stream {half} blocks wide on each side must have 3 to {RUN // 2}, for two cooled lanes and its core")
+    if not -half <= y < half:
+        raise ValueError(f"place {y} lies outside a stream from {-half} to {half - 1}")
     return f"melt_run_{y + half if y < 2 - half else RUN - half + y if y >= half - 2 else y + RUN // 2}"
