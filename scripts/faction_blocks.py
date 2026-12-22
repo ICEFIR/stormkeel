@@ -20,7 +20,7 @@ STEPS = "abcde"
 # Base colors in sRGB, those of the ship models. Bronze, gold and red are stronger than theirs, which pale at ship
 # scale; warm iron, holdstone, glass, brass and canvas colors are new.
 BASE: dict[str, RGB] = {
-    "bronze": (0.46, 0.33, 0.165), "bronze_dark": (0.25, 0.17, 0.095), "warm_iron": (0.235, 0.21, 0.19), "iron_dark": (0.17, 0.165, 0.18), "basalt": (0.125, 0.125, 0.15),
+    "bronze": (0.485, 0.315, 0.145), "bronze_dark": (0.39, 0.212, 0.12), "warm_iron": (0.235, 0.21, 0.19), "iron_dark": (0.17, 0.165, 0.18), "basalt": (0.125, 0.125, 0.15),
     "holdstone": (0.43, 0.408, 0.385),
     "ceramic": (0.85, 0.835, 0.815), "court_gold": (0.88, 0.66, 0.21), "vermilion": (0.66, 0.18, 0.11), "dusk": (0.38, 0.40, 0.46), "dusk_dark": (0.19, 0.215, 0.275),
     "sapphire": (0.17, 0.56, 0.74), "sapphire_off": (0.10, 0.15, 0.25), "crystal_amber": (0.82, 0.38, 0.05), "crystal_gold": (0.84, 0.70, 0.26),
@@ -207,6 +207,63 @@ def ember_seam() -> Tile:
 
 def ember_seam_end() -> Tile:
     return solid(Grid().plate((0, 16), (0, 16)).rivets((2, 2), (12, 2), (2, 12), (12, 12)).box((5, 11), (6, 7), "d").box((6, 12), (9, 10), "b"), "basalt")
+
+
+# The eight signs of the dwarves, six squares wide and high; a square is two pixels.
+RUNES: dict[str, tuple[str, ...]] = {
+    "flame": ("..#...", "..##..", ".####.", ".#####", "######", ".####."),
+    "helm": ("#....#", "##..##", "######", "######", ".####.", "..##.."),
+    "shield": ("######", "######", "######", "######", ".####.", "..##.."),
+    "keep": ("#.##.#", "######", "######", ".####.", ".####.", "######"),
+    "gear": ("..##..", ".####.", "##..##", "##..##", ".####.", "..##.."),
+    "mountain": ("..##..", "..##..", ".####.", ".####.", "######", "######"),
+    "pickaxe": (".####.", "######", "#.##.#", "..##..", "..##..", "..##.."),
+    "bell": ("..##..", ".####.", ".####.", ".####.", "######", "..##.."),
+}
+RUNE_DARK, RUNE_LIT = (14 / 255, 12 / 255, 12 / 255), (1.0, 0.55, 0.12)
+
+
+def rune_plate(sign: str = "", lit: bool = False, glow_only: bool = False) -> Tile:
+    """Dark iron plate with a thin bronze edge and a sign cut into it; without a sign for the other sides, or the lit sign alone for the layer that shines."""
+    g = Grid("-") if glow_only else Grid().plate((1, 15), (1, 15)).box((0, 16), (0, 1), "t").box((0, 1), (0, 16), "t").box((15, 16), (0, 16), "u").box((1, 16), (15, 16), "u")
+    for y, row in enumerate(RUNES.get(sign, ())):
+        for x, square in enumerate(row):
+            if square == "#":
+                g.box((2 + 2 * x, 4 + 2 * x), (2 + 2 * y, 4 + 2 * y), "z")
+    r, green, b = BASE["bronze"]
+    inks = {"-": (0, 0, 0, 0), "t": rgba((1.15 * r, 1.15 * green, 1.15 * b)), "u": rgba((0.75 * r, 0.75 * green, 0.75 * b)), "z": rgba(RUNE_LIT if lit else RUNE_DARK)}
+    return Tile(g.rows(), inks) if glow_only else solid(g, "warm_iron", METAL, inks)
+
+
+SLAG = {"a": (31, 27, 25, 255), "b": (28, 24, 23, 255), "c": (37, 32, 29, 255), "e": (22, 19, 18, 255), "d": (20, 17, 16, 255), "i": (18, 15, 15, 255)}   # half as light as the hull's iron
+
+
+def _slag() -> Grid:
+    """Slow grain in broad patches that run on across the edge."""
+    g = Grid("a")
+    for x, y, w, h, ink in ((2, 1, 6, 2, "b"), (12, 3, 7, 3, "c"), (5, 7, 5, 2, "c"), (13, 9, 6, 2, "b"), (3, 12, 6, 3, "b"), (9, 14, 5, 3, "c")):
+        g.box((x, x + w), (y, y + h), ink)
+    return g
+
+
+def rune_inlay(glow: str) -> Tile:
+    """Hot from the heart outwards in hard steps, inside a dark seam that keeps the blocks of a large sign apart. At rest only the seam shows, faintly; dark, it is cold slag."""
+    g = (_slag() if glow == "dark" else Grid("a")).box((0, 16), (0, 1), "e").box((0, 1), (0, 16), "e").box((15, 16), (0, 16), "d").box((0, 16), (15, 16), "d").dots("i", (15, 15))
+    if glow == "dark":
+        return Tile(g.rows(), SLAG)
+    if glow == "dull":
+        return Tile(g.rows(), {k: tuple(v) + (255,) for k, v in {"a": (102, 19, 11), "e": (88, 16, 10), "d": (80, 15, 9), "i": (76, 14, 9)}.items()})
+    g.box((3, 13), (3, 13), "b").box((5, 11), (5, 11), "c")
+    g.dots("f", (11, 2), (13, 6), (2, 9), (5, 13)).dots("g", (4, 3), (8, 4), (12, 11), (9, 12)).dots("h", (6, 6), (9, 7), (10, 8), (7, 9))
+    colors = {"e": (150, 48, 8), "d": (120, 38, 6), "i": (96, 30, 5), "a": (214, 88, 14), "b": (244, 120, 24), "c": (255, 152, 44), "f": (184, 75, 12), "g": (209, 103, 20), "h": (255, 186, 84)}
+    return Tile(g.rows(), {k: v + (255,) for k, v in colors.items()})
+
+
+def ember_line(glow: str) -> Tile:
+    """The inlay without its seam: lit, only a slow grain that runs on across the edge, so blocks in a row are one unbroken line."""
+    if glow == "dull":
+        return Tile(Grid("a").rows(), {"a": (102, 19, 11, 255)})
+    return Tile(_slag().rows(), SLAG if glow == "dark" else {"a": (255, 140, 30, 255), "b": (250, 132, 27, 255), "c": (255, 148, 38, 255)})
 
 
 def hearth_window() -> Tile:
@@ -485,6 +542,8 @@ TILES: dict[str, dict[str, Callable[[], Tile]]] = {
         "honeyglass": honeyglass, "honeyglass_end": honeyglass_end, "hearth_window": hearth_window,
         **{f"ember_plate_{h}": (lambda h=h: ember_plate(h)) for h in range(4)},
         "ember_seam": ember_seam, "ember_seam_end": ember_seam_end,
+        "rune_plate": rune_plate, **{f"rune_plate_{sign}{end}": (lambda sign=sign, end=end: rune_plate(sign, bool(end), end == "_glow")) for sign in RUNES for end in ("", "_lit", "_glow")},
+        **{f"{name}_{glow}": (lambda draw=draw, glow=glow: draw(glow)) for name, draw in (("rune_inlay", rune_inlay), ("ember_line", ember_line)) for glow in ("dark", "dull", "lit")},
     },
     "ilora": {
         "white_ceramic": white_ceramic, "gilded_ceramic": gilded_ceramic, "gold_trim": gold_trim, "gold_trim_end": gold_trim_end, "gold_trim_cut": gold_trim_cut,

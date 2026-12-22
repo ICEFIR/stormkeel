@@ -1,11 +1,15 @@
 package dev.projectneutron.neutron.gametest;
 
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import dev.projectneutron.neutron.NeutronMod;
 import dev.projectneutron.neutron.block.BuildingBlocks;
 import dev.projectneutron.neutron.block.CrystalWindowBlock;
 import dev.projectneutron.neutron.block.PetalGlassVeinBlock;
+import dev.projectneutron.neutron.block.RuneInlayBlock;
+import dev.projectneutron.neutron.block.RunePlateBlock;
 import dev.projectneutron.neutron.block.SeamedCanvas;
 import dev.projectneutron.neutron.block.UprightSlabBlock;
 import net.minecraft.core.BlockPos;
@@ -43,6 +47,7 @@ import net.minecraft.world.level.block.state.properties.EnumProperty;
 import net.minecraft.world.level.block.state.properties.SlabType;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import net.neoforged.neoforge.registries.DeferredBlock;
@@ -52,6 +57,8 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -136,6 +143,19 @@ public final class BuildingBlockGameTests {
         helper.succeed();
     }
 
+    /** Blocks that point to a texture of Minecraft or Create would show the missing-texture pattern if its path were wrong. */
+    @GameTest(template = "empty")
+    public static void everyBorrowedTextureExists(GameTestHelper helper) {
+        JsonArray borrowed = catalogue().getAsJsonArray("borrowed_textures");
+        helper.assertTrue(!borrowed.isEmpty(), "the list names no borrowed texture");
+        for (JsonElement each : borrowed) {
+            ResourceLocation texture = ResourceLocation.parse(each.getAsString());
+            Path file = ModList.get().getModFileById(texture.getNamespace()).getFile().findResource("assets", texture.getNamespace(), "textures", texture.getPath() + ".png");
+            helper.assertTrue(Files.exists(file), texture + " is not in " + texture.getNamespace());
+        }
+        helper.succeed();
+    }
+
     /** Lays out every listed recipe and checks what comes out of it. */
     @GameTest(template = "empty")
     public static void everyListedRecipeWorks(GameTestHelper helper) {
@@ -193,7 +213,9 @@ public final class BuildingBlockGameTests {
         Map<BuildingBlocks.Tone, Integer> tones = Map.of(BuildingBlocks.Tone.CALM, 6, BuildingBlocks.Tone.AMBER, 9, BuildingBlocks.Tone.GOLD, 12);
         for (DeferredBlock<? extends Block> block : BuildingBlocks.all()) {
             for (BlockState state : block.get().getStateDefinition().getPossibleStates()) {
-                int wanted = state.hasProperty(BuildingBlocks.HEAT) ? List.of(0, 4, 8, 12).get(state.getValue(BuildingBlocks.HEAT))
+                int wanted = state.is(BuildingBlocks.RUNE_PLATE.get()) ? (state.getValue(RunePlateBlock.LIT) ? 7 : 0)
+                    : state.hasProperty(RuneInlayBlock.GLOW) ? Map.of(RuneInlayBlock.Glow.DARK, 0, RuneInlayBlock.Glow.DULL, 2, RuneInlayBlock.Glow.LIT, 7).get(state.getValue(RuneInlayBlock.GLOW))
+                    : state.hasProperty(BuildingBlocks.HEAT) ? List.of(0, 4, 8, 12).get(state.getValue(BuildingBlocks.HEAT))
                     : state.hasProperty(BuildingBlocks.LIT) ? (state.getValue(BuildingBlocks.LIT) ? 10 : 0)
                     : state.hasProperty(BuildingBlocks.TONE) ? tones.get(state.getValue(BuildingBlocks.TONE))
                     : steady.getOrDefault(block.getId().getPath(), 0);
@@ -359,6 +381,72 @@ public final class BuildingBlockGameTests {
 
     private static BlockState upright(UprightSlabBlock.Side side) {
         return named("white_ceramic_upright_slab").defaultBlockState().setValue(UprightSlabBlock.SIDE, side);
+    }
+
+    /** A sign faces its player and stands upright on every side; turns and mirrors move the plate, an empty hand picks the next sign. */
+    @GameTest(template = "empty")
+    public static void runePlatesFaceThePlayerAndKeepTheirSign(GameTestHelper helper) {
+        RunePlateBlock plate = BuildingBlocks.RUNE_PLATE.get();
+        Map<String, float[]> looks = Map.of("south_up", new float[] {180, 0}, "west_up", new float[] {-90, 0}, "up_north", new float[] {180, 90}, "up_east", new float[] {-90, 90}, "down_south", new float[] {180, -90}, "down_west", new float[] {-90, -90});
+        looks.forEach((wanted, look) -> {
+            Player player = helper.makeMockPlayer(GameType.CREATIVE);
+            player.setYRot(look[0]);
+            player.setYHeadRot(look[0]);
+            player.setXRot(look[1]);
+            BlockPos pos = helper.absolutePos(POS);
+            BlockState placed = plate.getStateForPlacement(new BlockPlaceContext(player, InteractionHand.MAIN_HAND, new ItemStack(plate), new BlockHitResult(Vec3.atCenterOf(pos), Direction.UP, pos, false)));
+            helper.assertTrue(placed.getValue(RunePlateBlock.ORIENTATION).getSerializedName().equals(wanted), "looking " + look[0] + ", " + look[1] + ": wanted " + wanted + ", got " + placed);
+        });
+        // Quarter turn clockwise, half turn, quarter turn back, mirrored north to south, mirrored east to west.
+        Map<String, List<String>> wanted = Map.of(
+            "north_up", List.of("east_up", "south_up", "west_up", "south_up", "north_up"),
+            "east_up", List.of("south_up", "west_up", "north_up", "east_up", "west_up"),
+            "up_north", List.of("up_east", "up_south", "up_west", "up_south", "up_north"),
+            "down_east", List.of("down_south", "down_west", "down_north", "down_east", "down_west"));
+        BlockPos at = helper.absolutePos(POS);
+        for (BlockState state : plate.getStateDefinition().getPossibleStates()) {
+            List<String> list = wanted.get(state.getValue(RunePlateBlock.ORIENTATION).getSerializedName());
+            if (list != null) {
+                List<BlockState> got = List.of(state.rotate(helper.getLevel(), at, Rotation.CLOCKWISE_90), state.rotate(helper.getLevel(), at, Rotation.CLOCKWISE_180), state.rotate(helper.getLevel(), at, Rotation.COUNTERCLOCKWISE_90), state.mirror(Mirror.LEFT_RIGHT), state.mirror(Mirror.FRONT_BACK));
+                helper.assertTrue(got.stream().map(s -> s.getValue(RunePlateBlock.ORIENTATION).getSerializedName()).toList().equals(list), state + " became " + got + ", wanted " + list);
+                helper.assertTrue(got.stream().allMatch(s -> s.getValue(RunePlateBlock.SIGN) == state.getValue(RunePlateBlock.SIGN) && s.getValue(RunePlateBlock.LIT) == state.getValue(RunePlateBlock.LIT)), state + " must keep its sign and its light");
+            }
+        }
+        helper.setBlock(POS, plate);
+        for (RunePlateBlock.Sign sign : RunePlateBlock.Sign.values()) {
+            helper.assertTrue(helper.getBlockState(POS).getValue(RunePlateBlock.SIGN) == sign, "wanted " + sign + ", got " + helper.getBlockState(POS));
+            helper.useBlock(POS, helper.makeMockPlayer(GameType.CREATIVE));
+        }
+        helper.assertTrue(helper.getBlockState(POS).getValue(RunePlateBlock.SIGN) == RunePlateBlock.Sign.FLAME, "after the last sign comes the first");
+        helper.succeed();
+    }
+
+    /** Sneaking with an empty hand changes the glow of a rune, for whoever may build here and for nobody else. */
+    @GameTest(template = "empty")
+    public static void aSneakingPlayerLightsRunes(GameTestHelper helper) {
+        BlockState plate = BuildingBlocks.RUNE_PLATE.get().defaultBlockState();
+        BlockState inlay = BuildingBlocks.RUNE_INLAY.get().defaultBlockState();
+        BlockState line = BuildingBlocks.EMBER_LINE.get().defaultBlockState();
+        Map<BlockState, List<BlockState>> wanted = Map.of(
+            plate, List.of(plate.setValue(RunePlateBlock.LIT, true), plate),
+            inlay, List.of(inlay.setValue(RuneInlayBlock.GLOW, RuneInlayBlock.Glow.LIT), inlay.setValue(RuneInlayBlock.GLOW, RuneInlayBlock.Glow.DARK), inlay),
+            line, List.of(line.setValue(RuneInlayBlock.GLOW, RuneInlayBlock.Glow.LIT), line.setValue(RuneInlayBlock.GLOW, RuneInlayBlock.Glow.DARK), line));
+        wanted.forEach((first, next) -> {
+            helper.setBlock(POS, first);
+            Player player = helper.makeMockPlayer(GameType.CREATIVE);
+            player.setShiftKeyDown(true);
+            for (BlockState state : next) {
+                helper.useBlock(POS, player);
+                helper.assertTrue(helper.getBlockState(POS).equals(state), "wanted " + state + ", got " + helper.getBlockState(POS));
+            }
+            player.getAbilities().mayBuild = false;
+            helper.useBlock(POS, player);
+            helper.assertTrue(helper.getBlockState(POS).equals(first), "a player who may not build must not change " + first);
+        });
+        helper.setBlock(POS, inlay);
+        helper.useBlock(POS, helper.makeMockPlayer(GameType.CREATIVE));
+        helper.assertTrue(helper.getBlockState(POS).equals(inlay), "an upright player must not change an inlay");
+        helper.succeed();
     }
 
     /** Four quarter turns, or the same mirror twice, bring every picture back; two quarter turns make a half turn. */
