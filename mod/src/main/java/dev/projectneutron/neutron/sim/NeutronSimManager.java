@@ -6,6 +6,7 @@ import dev.projectneutron.neutron.block.ViscousTurbineBlockEntity;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import dev.projectneutron.neutron.net.NetworkBudgetManager;
 import dev.projectneutron.neutron.net.NeutronBattleSnapshotPayload;
+import dev.projectneutron.neutron.net.NeutronShieldStrengthPayload;
 import dev.projectneutron.neutron.net.NeutronShipIdsPayload;
 import dev.projectneutron.neutron.net.NeutronSimEventsPayload;
 import dev.projectneutron.neutron.net.PlayerSyncState;
@@ -21,7 +22,10 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.storage.LevelResource;
 import net.minecraft.world.level.storage.LevelStorageSource;
+import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
+import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.level.ExplosionEvent;
 import net.neoforged.neoforge.event.server.ServerAboutToStartEvent;
 import net.neoforged.neoforge.event.server.ServerStartedEvent;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
@@ -92,7 +96,7 @@ public final class NeutronSimManager {
      * Loaded blocks with synced state and the anchor each had when it was added. The anchor names the owning ship, so
      * a block stays that ship's until it is removed, whoever takes over its plot.
      */
-    private final Map<ShieldProjectorBlockEntity, SubLevelAdapter.Anchor> shieldProjectors = new LinkedHashMap<>();
+    private final ShieldSystem shields = new ShieldSystem(this);
     private final Map<ViscousTurbineBlockEntity, SubLevelAdapter.Anchor> turbines = new LinkedHashMap<>();
     /** Dimensions whose snapshot changed since the last tick. */
     private final Set<ResourceKey<Level>> staleSnapshots = new HashSet<>();
@@ -159,12 +163,53 @@ public final class NeutronSimManager {
         return true;
     }
 
-    public void trackShield(ShieldProjectorBlockEntity projector) {
-        track(shieldProjectors, projector);
+    /** A projector was loaded, tuned, or got another speed. */
+    public void updateShield(ShieldProjectorBlockEntity projector) {
+        shields.update(projector);
     }
 
-    public void untrackShield(ShieldProjectorBlockEntity projector) {
-        untrack(shieldProjectors, projector);
+    public void removeShield(ShieldProjectorBlockEntity projector) {
+        shields.remove(projector);
+    }
+
+    /** Whether the server already holds as many shields as it can. */
+    public boolean isShieldRefused(ShieldProjectorBlockEntity projector) {
+        return shields.isRefused(projector);
+    }
+
+    /**
+     * The one way for a block to influence shields: while it stands, they recharge faster by this share ({@code 0.5} is
+     * half as fast again). On a ship it helps every shield of that ship, on the ground those near by. All bonuses add up
+     * to the limit in {@code shields.toml}; there is no way to make a shield weaker.
+     *
+     * <p>Report again when the block is loaded or its bonus changes, and 0 when it goes. A ship that goes takes its
+     * blocks' reports along.
+     */
+    public void reportShieldBonus(BlockEntity block, float bonus) {
+        shields.report(block, bonus);
+    }
+
+    void snapshotChanged(ResourceKey<Level> dimension) {
+        staleSnapshots.add(dimension);
+    }
+
+    /** Before anything moves in this tick. */
+    public void onServerTickPre(ServerTickEvent.Pre event) {
+        shields.stopShots();
+    }
+
+    public void onEntityJoin(EntityJoinLevelEvent event) {
+        shields.track(event.getEntity());
+    }
+
+    public void onEntityLeave(EntityLeaveLevelEvent event) {
+        shields.untrack(event.getEntity());
+    }
+
+    public void onExplosion(ExplosionEvent.Detonate event) {
+        if (event.getLevel() instanceof ServerLevel level) {
+            shields.shelter(level, event.getExplosion(), event.getAffectedBlocks(), event.getAffectedEntities());
+        }
     }
 
     public void trackTurbine(ViscousTurbineBlockEntity turbine) {
@@ -177,15 +222,14 @@ public final class NeutronSimManager {
 
     /** Drop everything tracked for a ship that is being removed or unloaded. */
     public void releaseShip(long shipId) {
-        for (Map<? extends BlockEntity, SubLevelAdapter.Anchor> tracked : List.of(shieldProjectors, turbines)) {
-            tracked.entrySet().removeIf(entry -> {
-                boolean released = entry.getValue().subLevelId() == shipId;
-                if (released) {
-                    staleSnapshots.add(entry.getKey().getLevel().dimension());
-                }
-                return released;
-            });
-        }
+        shields.releaseShip(shipId);
+        turbines.entrySet().removeIf(entry -> {
+            boolean released = entry.getValue().subLevelId() == shipId;
+            if (released) {
+                staleSnapshots.add(entry.getKey().getLevel().dimension());
+            }
+            return released;
+        });
     }
 
     private <T extends BlockEntity> void track(Map<T, SubLevelAdapter.Anchor> tracked, T blockEntity) {
@@ -230,6 +274,7 @@ public final class NeutronSimManager {
         if (bridge == null) {
             return;
         }
+        shields.start();
         NativeSimBridge.WorldState state = bridge.worldState();
         serverTickCounter = state.tick();
         registeredCanonicalShips = state.ships();
@@ -367,6 +412,7 @@ public final class NeutronSimManager {
             syncPlayer(player);
         }
         staleSnapshots.clear();
+        shields.endNews();
         if (bridge == null) {
             return;
         }
@@ -410,6 +456,12 @@ public final class NeutronSimManager {
                 PacketDistributor.sendToPlayer(player, snapshot);
             }
         }
+        // Rust tells of 512 shields a tick at most, so this always fits: no break is ever held back.
+        NeutronShieldStrengthPayload news = shields.newsFor(dimension, sync::knows);
+        if (news != null) {
+            sync.spend(news.wireBytes());
+            PacketDistributor.sendToPlayer(player, news);
+        }
     }
 
     private static void sendShipIds(ServerPlayer player, NeutronShipIdsPayload payload) {
@@ -420,29 +472,7 @@ public final class NeutronSimManager {
 
     /** Raised shields and drydock holograms in a dimension, on terrain and on the ships that pass the filter. */
     public NeutronBattleSnapshotPayload buildDimensionSnapshot(ResourceKey<Level> dimension, LongPredicate visibleShips) {
-        List<NeutronBattleSnapshotPayload.ShieldDomeDto> domes = new ArrayList<>();
-        for (Map.Entry<ShieldProjectorBlockEntity, SubLevelAdapter.Anchor> entry : shieldProjectors.entrySet()) {
-            if (domes.size() >= NeutronBattleSnapshotPayload.MAX_SHIELD_DOMES) {
-                break;
-            }
-            ShieldProjectorBlockEntity projector = entry.getKey();
-            SubLevelAdapter.Anchor anchor = entry.getValue();
-            if (!projector.isActive()
-                || !projector.getLevel().dimension().equals(dimension)
-                || !visibleShips.test(anchor.subLevelId())) {
-                continue;
-            }
-            BlockPos p = anchor.localPos();
-            domes.add(new NeutronBattleSnapshotPayload.ShieldDomeDto(
-                anchor.subLevelId(),
-                p.getX() + 0.5f,
-                p.getY() + 0.5f,
-                p.getZ() + 0.5f,
-                7.5f,
-                projector.shieldType(),
-                1.0f
-            ));
-        }
+        List<NeutronBattleSnapshotPayload.ShieldDomeDto> domes = shields.domes(dimension, visibleShips);
         List<NeutronBattleSnapshotPayload.DrydockHoloDto> holos = new ArrayList<>();
         for (Map.Entry<ViscousTurbineBlockEntity, SubLevelAdapter.Anchor> entry : turbines.entrySet()) {
             if (holos.size() >= NeutronBattleSnapshotPayload.MAX_DRYDOCK_HOLOS) {
@@ -470,7 +500,7 @@ public final class NeutronSimManager {
 
     /** Loaded projectors with a raised shield. */
     public int trackedShieldCount() {
-        return (int) shieldProjectors.keySet().stream().filter(ShieldProjectorBlockEntity::isActive).count();
+        return shields.count();
     }
 
     public int trackedTurbineCount() {
@@ -516,6 +546,7 @@ public final class NeutronSimManager {
 
     private void stepAndDispatch(ServerLevel targetLevel, float dtSeconds, int flags) {
         simStepCounter++;
+        shields.queueChanges(bridge);
         lastSummary = bridge.stepTick(serverTickCounter, dtSeconds, flags);
         lastTickEvents.clear();
         tickAudioStaging.clear();
@@ -549,6 +580,10 @@ public final class NeutronSimManager {
                     ev.posZ(),
                     ev.vfxIntensity()
                 ));
+            } else if (ev.opcode() == NativeSimBridge.EVT_SHIELD_STATE) {
+                shields.acceptState(ev);
+            } else if (ev.opcode() == NativeSimBridge.EVT_SHIELD_REFUSED) {
+                shields.acceptRefusal(ev);
             }
         }
 
@@ -704,7 +739,7 @@ public final class NeutronSimManager {
         tickAudioStaging.clear();
         tickVfxStaging.clear();
         lastTickEvents.clear();
-        shieldProjectors.clear();
+        shields.clear();
         turbines.clear();
         staleSnapshots.clear();
         playerLastInteractTick.clear();

@@ -187,6 +187,7 @@ pub struct ShieldRules {
     pub fade_share_per_sec: f32,
     pub max_bonus: f32,
     pub ground_reach: f32,
+    pub per_half_heart: f32,
 }
 
 /// The shield of one projector before its crystal changes it.
@@ -480,6 +481,7 @@ impl BalanceConfig {
         check_f32("shield rules.fade_share_per_sec", rules.fade_share_per_sec, 0.0, 1.0)?;
         check_f32("shield rules.max_bonus", rules.max_bonus, 0.0, 10.0)?;
         check_f32("shield rules.ground_reach", rules.ground_reach, 1.0, 128.0)?;
+        check_f32("shield rules.per_half_heart", rules.per_half_heart, 0.01, 1_000.0)?;
         check_f32("shield projector.radius", projector.radius, 1.0, 64.0)?;
         check_f32("shield projector.strength", projector.strength, 1.0, 1_000_000.0)?;
         check_f32("shield projector.recharge_per_sec", projector.recharge_per_sec, 0.0, 100_000.0)?;

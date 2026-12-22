@@ -42,7 +42,7 @@ use crate::abi::{
     RawCommand, RawEvent, StepInputHeader, StepOutputHeader, ABI_VERSION, CMD_DRYDOCK_REPAIR_STEP,
     CMD_EMIT_AUDIO_CUE, CMD_EVAL_AA_ENGAGEMENT, CMD_EVAL_ARMOR_IMPACT, CMD_EVAL_SALVAGE,
     CMD_EVAL_SHELL_FUSE, CMD_EVAL_TORPEDO_INTERCEPT, CMD_BLAST, CMD_HIT_FRAME, CMD_SHIELDS_CLEAR, CMD_SHIELD_HELPER, CMD_SHIELD_PLACE,
-    CMD_SHIELD_POWER, CMD_SHIELD_REMOVE, CMD_SHIELD_RESTORE, CMD_SHIELD_TUNE, CMD_SHOT_FROM, CMD_SHOT_TO,
+    CMD_SHIELD_POWER, CMD_SHIELD_REMOVE, CMD_SHIELD_RESTORE, CMD_SHIELD_TUNE, CMD_SHOT_FROM, CMD_SHOT_TO, IN_HALF_HEARTS,
     CMD_LAG_COMP_RAYCAST, CMD_LAUNCH_STRIKE_WING, CMD_MARKET_TRADE, CMD_PLAYER_BUBBLE_POS,
     CMD_RECORD_SHIP_POSE, CMD_REGISTER_CANONICAL_SHIP, CMD_SET_EFFECT_ORIGIN,
     CMD_SHIP_LOCALIZED_HIT, CMD_SHIP_TOGGLE_VALVE, CMD_SOLVE_FIRE_CONTROL, CMD_STEP_MACRO_HOURS,
@@ -724,6 +724,7 @@ impl WorldSim {
                     let config = &self.balance.shields;
                     let out = &mut Outlet { events: &mut self.events_scratch, audio: &mut self.audio_coalescer, refused_numbers: &mut nan_sanitized_cmds };
                     let (id, p0, p1) = (cmd.tag, f32::from_bits(cmd.p0), f32::from_bits(cmd.p1));
+                    let damage = p1 * if cmd.p2 == IN_HALF_HEARTS { config.rules.per_half_heart } else { 1.0 };
                     match cmd.opcode {
                         CMD_SHIELD_PLACE => self.shields.place(id, hit_frame, cmd.pos(), cmd.p0, config, out),
                         CMD_SHIELD_RESTORE => {
@@ -733,8 +734,8 @@ impl WorldSim {
                         CMD_SHIELD_POWER => self.shields.set_power(id, p0, out),
                         CMD_SHIELD_TUNE => self.shields.retune(id, cmd.p0, config, out),
                         CMD_SHIELD_HELPER => self.shields.report_helper(id, cmd.p0, cmd.pos(), p1, &config.rules, out),
-                        CMD_SHOT_TO => self.shields.shot(id, hit_frame, shot_from, cmd.pos(), cmd.p0, p1, config, out),
-                        _ => self.shields.blast(id, hit_frame, cmd.pos(), p0, p1, config, out),
+                        CMD_SHOT_TO => self.shields.shot(id, hit_frame, shot_from, cmd.pos(), cmd.p0, damage, config, out),
+                        _ => self.shields.blast(id, hit_frame, cmd.pos(), p0, damage, config, out),
                     }
                 }
                 CMD_SOLVE_FIRE_CONTROL => {

@@ -1,5 +1,9 @@
 package dev.projectneutron.neutron.sim;
 
+import java.util.Set;
+import java.util.Map;
+import java.util.HashMap;
+import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.Test;
 
 import java.nio.charset.StandardCharsets;
@@ -7,6 +11,7 @@ import java.util.Arrays;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -549,13 +554,8 @@ class FfiRoundTripTest {
     }
 
     @Test
-    void typedEnergyFieldsSubBlockPlatesEraReactiveAndTandemCounterplayOverJni() {
+    void subBlockPlatesEraReactiveAndTandemCounterplayOverJni() {
         try (NativeSimBridge bridge = new NativeSimBridge(8192, 8192)) {
-            assertFalse(bridge.queueEvalTypedShieldHit(1, 99, NativeSimBridge.DMG_KINETIC_AP, 0, 500f, 500f, 0f, 100f, -1));
-            assertFalse(bridge.queueEvalTypedShieldHit(1, 0, NativeSimBridge.DMG_KINETIC_AP, 0, 500f, 0f, 0f, 100f, -1));
-            assertFalse(bridge.queueEvalTypedShieldHit(1, 0, NativeSimBridge.DMG_KINETIC_AP, 0, -1f, 500f, 0f, 100f, -1));
-            assertFalse(bridge.queueEvalTypedShieldHit(1, 0, NativeSimBridge.DMG_KINETIC_AP, 0, 500f, 500f, 95f, 100f, -1));
-            assertFalse(bridge.queueEvalTypedShieldHit(1, 0, NativeSimBridge.DMG_KINETIC_AP, 0, 500f, 500f, 0f, -5f, -1));
             assertFalse(bridge.queueEvalArmorPlateImpact(
                 1, NativeSimBridge.MATERIAL_SOLID_RUNIC_STEEL, NativeSimBridge.DMG_KINETIC_AP, 1,
                 99, 15, true, false, false, 0f, 380f, 64f, 100f, -1
@@ -587,29 +587,6 @@ class FfiRoundTripTest {
                 NativeSimBridge.PLATE_FULL, 0, true, false, false,
                 0.0f, 120.0f, 40.0f, 80.0f, 0
             ));
-            // 4) Golden Kinetic Deflector Field bounces 60-deg AP shell; Prism Refractor reflects 40-deg Beam; Blast Dampener halves HE!
-            assertTrue(bridge.queueEvalTypedShieldHit(
-                204, NativeSimBridge.SHIELD_TYPE_KINETIC_DEFLECTOR, NativeSimBridge.DMG_KINETIC_AP, 2,
-                1000.0f, 1000.0f, 60.0f, 200.0f, 0
-            ));
-            assertTrue(bridge.queueEvalTypedShieldHit(
-                208, NativeSimBridge.SHIELD_TYPE_PRISM_REFRACTOR, NativeSimBridge.DMG_ENERGY_BEAM, 2,
-                1000.0f, 1000.0f, 40.0f, 200.0f, 0
-            ));
-            assertTrue(bridge.queueEvalTypedShieldHit(
-                209, NativeSimBridge.SHIELD_TYPE_BLAST_DAMPENER, NativeSimBridge.DMG_EXPLOSIVE_HE, 1,
-                1000.0f, 1000.0f, 0.0f, 200.0f, 0
-            ));
-            // 5) Emerald Faraday Ward survives EMP pulse that overloads Balanced Hex!
-            assertTrue(bridge.queueEvalTypedShieldHit(
-                205, NativeSimBridge.SHIELD_TYPE_FARADAY_WARD, NativeSimBridge.DMG_EMP_PULSE, 0,
-                500.0f, 500.0f, 0.0f, 250.0f, 0
-            ));
-            assertTrue(bridge.queueEvalTypedShieldHit(
-                206, NativeSimBridge.SHIELD_TYPE_BALANCED_HEX, NativeSimBridge.DMG_EMP_PULSE, 0,
-                500.0f, 500.0f, 0.0f, 250.0f, 0
-            ));
-
             NativeSimBridge.StepSummary step = bridge.stepTick(1L, 0.05f, 0);
             assertEquals(NativeSimBridge.STATUS_OK, step.statusCode());
             assertEquals(0, step.nanSanitizedCount());
@@ -620,12 +597,6 @@ class FfiRoundTripTest {
             boolean sawBreachedPass = false;
             boolean sawEraVfx = false;
             boolean sawEraAudio = false;
-            boolean sawKineticDeflect = false;
-            boolean sawPrismReflect = false;
-            boolean sawBlastDampen = false;
-            boolean sawFaradaySurvive = false;
-            boolean sawHexOverload = false;
-            boolean sawShatterAudio = false;
 
             for (int i = 0; i < bridge.lastEventCount(); i++) {
                 NativeSimBridge.SimEvent ev = bridge.readEvent(i);
@@ -653,34 +624,6 @@ class FfiRoundTripTest {
                             sawBreachedPass = true;
                         }
                     }
-                } else if (ev.opcode() == NativeSimBridge.EVT_SHIELD_HIT_RESULT) {
-                    switch (ev.tagOrBloc()) {
-                        case 204 -> {
-                            assertTrue(ev.shieldAbsorbed() && ev.shieldDeflected() && !ev.shieldOverloaded());
-                            assertTrue(ev.shieldDamageApplied() < 30.0f);
-                            sawKineticDeflect = true;
-                        }
-                        case 208 -> {
-                            assertTrue(ev.shieldAbsorbed() && ev.shieldReflected() && !ev.shieldOverloaded());
-                            assertTrue(ev.shieldDamageApplied() < 70.0f);
-                            sawPrismReflect = true;
-                        }
-                        case 209 -> {
-                            assertTrue(ev.shieldAbsorbed() && !ev.shieldOverloaded());
-                            assertEquals(90.0f, ev.shieldDamageApplied(), 1.0f);
-                            sawBlastDampen = true;
-                        }
-                        case 205 -> {
-                            assertTrue(ev.shieldAbsorbed() && !ev.shieldOverloaded());
-                            assertTrue(ev.shieldRemainingIntegrity() > 400.0f);
-                            sawFaradaySurvive = true;
-                        }
-                        case 206 -> {
-                            assertTrue(ev.shieldAbsorbed() && ev.shieldOverloaded());
-                            assertEquals(0.0f, ev.shieldRemainingIntegrity(), 0.001f);
-                            sawHexOverload = true;
-                        }
-                    }
                 } else if (ev.opcode() == NativeSimBridge.EVT_VFX_EMIT
                     && ev.vfxKind() == NativeSimBridge.VFX_ERA_COUNTER_BLAST
                     && ev.primaryU64() == shipSub) {
@@ -688,8 +631,6 @@ class FfiRoundTripTest {
                 } else if (ev.opcode() == NativeSimBridge.EVT_AUDIO_EMIT && ev.primaryU64() == shipSub) {
                     if (ev.audioSoundId() == NativeSimBridge.SOUND_ERA_DETONATE) {
                         sawEraAudio = true;
-                    } else if (ev.audioSoundId() == NativeSimBridge.SOUND_SHIELD_OVERLOAD_SHATTER) {
-                        sawShatterAudio = true;
                     }
                 }
             }
@@ -700,11 +641,63 @@ class FfiRoundTripTest {
             assertTrue(sawBreachedPass, "breached durability=0 plate must pass damage cleanly without triggering ERA");
             assertTrue(sawEraVfx, "ERA detonation must emit EraCounterBlast VFX with full 64-bit subLevelId");
             assertTrue(sawEraAudio, "ERA detonation must emit EraDetonate audio with full 64-bit subLevelId");
-            assertTrue(sawKineticDeflect, "Golden Kinetic Deflector must bounce 60-deg AP shell");
-            assertTrue(sawPrismReflect, "Violet Prism Refractor must reflect oblique Spell-Prism beam");
-            assertTrue(sawBlastDampen, "Amber Blast Dampener must halve HE blast damage");
-            assertTrue(sawFaradaySurvive, "Emerald Faraday Ward must survive EMP pulse");
-            assertTrue(sawHexOverload && sawShatterAudio, "Balanced Hex must overload on EMP & emit P0 shatter audio");
+        }
+    }
+
+    @Test
+    void shieldsTakeHitsAndTellTheirStateOverJni() {
+        try (NativeSimBridge bridge = new NativeSimBridge(8192, 8192)) {
+            final long ship = 0x0001_0002_8000_0099L;
+            int room = bridge.room();
+            assertTrue(bridge.queueShieldsClear());
+            assertTrue(bridge.queueHitFrame(5, ship));
+            assertTrue(bridge.queueShieldPlace(7, new Vec3(1.0, 2.0, 3.0), NativeSimBridge.SHIELD_TYPE_KINETIC_DEFLECTOR));
+            assertTrue(bridge.queueShieldRestore(7, 0.5f, 1.5f, 0.0f, false));
+            assertTrue(bridge.queueShieldPower(7, 1.0f));
+            assertTrue(bridge.queueShieldHelper(8, 5, Vec3.ZERO, 0.5f));
+            // Along the edge of the dome, so that gold makes it bounce; then a blast beside it.
+            assertTrue(bridge.queueShotFrom(new Vec3(-19.0, 9.0, 3.0)));
+            assertTrue(bridge.queueShotTo(11, new Vec3(21.0, 9.0, 3.0), NativeSimBridge.DMG_KINETIC_AP, 10.0f));
+            assertTrue(bridge.queueBlast(12, new Vec3(1.0, 2.0, 11.5), 8.0f, 57.0f));
+            assertEquals(room - 9, bridge.room());
+            NativeSimBridge.StepSummary step = bridge.stepTick(1L, 0.0f, NativeSimBridge.FLAG_COMMANDS_ONLY);
+            assertEquals(0, step.nanSanitizedCount());
+            assertEquals(1, step.activeShields());
+
+            Map<Integer, NativeSimBridge.SimEvent> hits = new HashMap<>();
+            NativeSimBridge.SimEvent state = null;
+            for (int i = 0; i < bridge.lastEventCount(); i++) {
+                NativeSimBridge.SimEvent ev = bridge.readEvent(i);
+                if (ev.opcode() == NativeSimBridge.EVT_SHIELD_HIT) {
+                    hits.put(ev.tagOrBloc(), ev);
+                } else if (ev.opcode() == NativeSimBridge.EVT_SHIELD_STATE) {
+                    state = ev;
+                } else if (ev.opcode() == NativeSimBridge.EVT_AUDIO_EMIT || ev.opcode() == NativeSimBridge.EVT_VFX_EMIT) {
+                    assertEquals(ship, ev.primaryU64(), "effects belong to the ship");
+                }
+            }
+            assertEquals(Set.of(11, 12), hits.keySet());
+            assertEquals(7, hits.get(11).shieldId());
+            assertTrue(hits.get(11).shieldBounced() && !hits.get(11).shieldBroke());
+            assertEquals(5.0f, hits.get(11).shieldDamageTaken(), 0.01f);
+            assertEquals(9.0f, hits.get(11).posY(), 0.01f);
+            assertFalse(hits.get(12).shieldBounced());
+            assertEquals(10.5f, hits.get(12).posZ(), 0.01f);
+            assertNotNull(state);
+            assertEquals(7, state.tagOrBloc());
+            assertEquals(7.5f, state.shieldRadius());
+            assertTrue(state.shieldShare() > 0.0f && state.shieldShare() < 0.5f, "share " + state.shieldShare());
+            assertEquals((int) Math.ceil(state.shieldShare() * 32), state.shieldStep());
+            assertEquals(3.0f, state.shieldQuietSeconds());
+            assertEquals(0.0f, state.shieldBrokenSeconds());
+
+            bridge.queueShieldRestore(7, 0.0f, 0.0f, 4.0f, true);
+            bridge.queueShieldTune(7, NativeSimBridge.SHIELD_TYPE_FARADAY_WARD);
+            bridge.stepTick(1L, 0.0f, NativeSimBridge.FLAG_COMMANDS_ONLY);
+            assertEquals(255, bridge.readEvent(0).shieldStep());
+            assertEquals(4.0f, bridge.readEvent(0).shieldBrokenSeconds());
+            bridge.queueShieldRemove(7);
+            assertEquals(0, bridge.stepTick(1L, 0.0f, NativeSimBridge.FLAG_COMMANDS_ONLY).activeShields());
         }
     }
 

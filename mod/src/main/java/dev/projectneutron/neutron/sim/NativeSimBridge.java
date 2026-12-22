@@ -1,5 +1,7 @@
 package dev.projectneutron.neutron.sim;
 
+import net.minecraft.world.phys.Vec3;
+
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 
@@ -9,7 +11,7 @@ import java.nio.ByteOrder;
  * All byte offsets mirror `sim/neutron-sim/src/abi.rs`.
  */
 public final class NativeSimBridge implements AutoCloseable {
-    public static final int ABI_VERSION = 11;
+    public static final int ABI_VERSION = 12;
     /** Largest world that can be stored, as in `abi.rs`. */
     public static final int MAX_SNAPSHOT_BYTES = 16 * 1024 * 1024;
     public static final int INPUT_HEADER_SIZE = 32;
@@ -40,7 +42,6 @@ public final class NativeSimBridge implements AutoCloseable {
     public static final int CMD_DRYDOCK_REPAIR_STEP = 8;
     public static final int CMD_EMIT_AUDIO_CUE = 9;
     public static final int CMD_EVAL_ARMOR_IMPACT = 10;
-    public static final int CMD_EVAL_TYPED_SHIELD_HIT = 11;
     public static final int CMD_SOLVE_FIRE_CONTROL = 12;
     public static final int CMD_EVAL_TORPEDO_INTERCEPT = 13;
     public static final int CMD_EVAL_SHELL_FUSE = 14;
@@ -49,6 +50,18 @@ public final class NativeSimBridge implements AutoCloseable {
     public static final int CMD_RECORD_SHIP_POSE = 17;
     public static final int CMD_LAG_COMP_RAYCAST = 18;
     public static final int CMD_SET_EFFECT_ORIGIN = 19;
+    public static final int CMD_HIT_FRAME = 20;
+    public static final int CMD_SHIELD_PLACE = 21;
+    public static final int CMD_SHIELD_RESTORE = 22;
+    public static final int CMD_SHIELD_POWER = 23;
+    public static final int CMD_SHIELD_TUNE = 24;
+    public static final int CMD_SHIELD_REMOVE = 25;
+    public static final int CMD_SHIELDS_CLEAR = 26;
+    public static final int CMD_SHIELD_HELPER = 27;
+    public static final int CMD_SHOT_FROM = 28;
+    public static final int CMD_SHOT_TO = 29;
+    public static final int CMD_BLAST = 30;
+    private static final int IN_HALF_HEARTS = 1;
     /** Ship index of an evaluation that no registered ship takes part in. */
     public static final int NO_SHIP = -1;
 
@@ -62,13 +75,15 @@ public final class NativeSimBridge implements AutoCloseable {
     public static final int EVT_VFX_EMIT = 7;
     public static final int EVT_AUDIO_EMIT = 8;
     public static final int EVT_ARMOR_IMPACT_RESULT = 9;
-    public static final int EVT_SHIELD_HIT_RESULT = 10;
     public static final int EVT_FIRE_CONTROL_SOLUTION = 11;
     public static final int EVT_TORPEDO_STATUS = 12;
     public static final int EVT_SHELL_FUSE_RESULT = 13;
     public static final int EVT_AA_ENGAGEMENT_RESULT = 14;
     public static final int EVT_STRIKE_WING_STATUS = 15;
     public static final int EVT_LAG_COMP_HIT_RESULT = 16;
+    public static final int EVT_SHIELD_HIT = 17;
+    public static final int EVT_SHIELD_STATE = 18;
+    public static final int EVT_SHIELD_REFUSED = 19;
 
     // Carrier strike craft & AA weapon IDs (`sim/neutron-sim/src/carrier.rs`)
     public static final int CRAFT_INTERCEPTOR = 1;
@@ -358,36 +373,46 @@ public final class NativeSimBridge implements AutoCloseable {
             return Float.intBitsToFloat(d);
         }
 
-        public int shieldTypeId() {
-            return (int) (primaryU64 & 0xFFL);
+        /** {@code EVT_SHIELD_HIT}: which shield; the position is where it was hit. */
+        public int shieldId() {
+            return (int) primaryU64;
         }
 
-        public boolean shieldAbsorbed() {
+        public boolean shieldBounced() {
             return ((primaryU64 >>> 32) & 1L) != 0L;
         }
 
-        public boolean shieldDeflected() {
-            return ((primaryU64 >>> 33) & 1L) != 0L;
-        }
-
-        public boolean shieldReflected() {
+        public boolean shieldBroke() {
             return ((primaryU64 >>> 34) & 1L) != 0L;
         }
 
-        public boolean shieldOverloaded() {
-            return ((primaryU64 >>> 35) & 1L) != 0L;
+        public float shieldDamageTaken() {
+            return Float.intBitsToFloat(d);
         }
 
-        public float shieldDamageApplied() {
+        /** {@code EVT_SHIELD_STATE}, with the shield in {@code tagOrBloc}. */
+        public int shieldStep() {
+            return (int) (primaryU64 & 0xFFL);
+        }
+
+        public float shieldRadius() {
+            return Float.intBitsToFloat((int) (primaryU64 >>> 32));
+        }
+
+        public float shieldShare() {
             return Float.intBitsToFloat(a);
         }
 
-        public float shieldRemainingIntegrity() {
+        public float shieldQuietSeconds() {
             return Float.intBitsToFloat(b);
         }
 
-        public float shieldRemainingFraction() {
+        public float shieldBrokenSeconds() {
             return Float.intBitsToFloat(c);
+        }
+
+        public boolean shieldRefusedIsHelper() {
+            return a != 0;
         }
 
         public boolean fireControlSolvable() {
@@ -783,39 +808,65 @@ public final class NativeSimBridge implements AutoCloseable {
         );
     }
 
-    public boolean queueEvalTypedShieldHit(
-        int tag,
-        int shieldTypeId,
-        int damageKind,
-        int empireStyle,
-        float currentIntegrity,
-        float maxIntegrity,
-        float impactAngleDeg,
-        float rawDamage,
-        int shipIdx
-    ) {
-        if (shieldTypeId < SHIELD_TYPE_BALANCED_HEX || shieldTypeId > SHIELD_TYPE_FARADAY_WARD
-            || damageKind < DMG_KINETIC_AP || damageKind > DMG_EMP_PULSE
-            || empireStyle < 0 || empireStyle > 3
-            || shipIdx < -1 || shipIdx >= MAX_SHIPS
-            || !Float.isFinite(currentIntegrity) || currentIntegrity < 0.0f
-            || !Float.isFinite(maxIntegrity) || maxIntegrity <= 0.0f
-            || !Float.isFinite(impactAngleDeg) || impactAngleDeg < 0.0f || impactAngleDeg > 89.0f
-            || !Float.isFinite(rawDamage) || rawDamage < 0.0f) {
-            return false;
-        }
-        int packedP0 = ((empireStyle & 0xFF) << 16) | ((damageKind & 0xFF) << 8) | (shieldTypeId & 0xFF);
-        int encodedShipIdx = (shipIdx < 0) ? -1 : shipIdx;
+    /** How many more commands fit into this batch. */
+    public int room() {
+        return maxCommands - queuedCommands;
+    }
+
+    private boolean pushAt(int opcode, int tag, int p0, int p1, int p2, double x, double y, double z) {
         return pushRawCommand(
-            CMD_EVAL_TYPED_SHIELD_HIT,
-            tag,
-            packedP0,
-            Float.floatToRawIntBits(currentIntegrity),
-            Float.floatToRawIntBits(maxIntegrity),
-            Float.floatToRawIntBits(impactAngleDeg),
-            Float.floatToRawIntBits(rawDamage),
-            encodedShipIdx
+            opcode, tag, p0, p1, p2,
+            Float.floatToRawIntBits((float) x), Float.floatToRawIntBits((float) y), Float.floatToRawIntBits((float) z)
         );
+    }
+
+    /** The space that shields, shots and blasts after it belong to: a number of its own for each ship and each ground. */
+    public boolean queueHitFrame(int space, long subLevelId) {
+        return pushRawCommand(CMD_HIT_FRAME, space, (int) subLevelId, (int) (subLevelId >>> 32), 0, 0, 0, 0);
+    }
+
+    /** A new, empty shield without power in the space of the last {@link #queueHitFrame}. */
+    public boolean queueShieldPlace(int id, Vec3 localCenter, int shieldType) {
+        return pushAt(CMD_SHIELD_PLACE, id, shieldType, 0, 0, localCenter.x, localCenter.y, localCenter.z);
+    }
+
+    public boolean queueShieldRestore(int id, float share, float quietSeconds, float brokenSeconds, boolean broken) {
+        return pushAt(CMD_SHIELD_RESTORE, id, broken ? 1 : 0, 0, 0, share, quietSeconds, brokenSeconds);
+    }
+
+    public boolean queueShieldPower(int id, float share) {
+        return pushRawCommand(CMD_SHIELD_POWER, id, Float.floatToRawIntBits(share), 0, 0, 0, 0, 0);
+    }
+
+    public boolean queueShieldTune(int id, int shieldType) {
+        return pushRawCommand(CMD_SHIELD_TUNE, id, shieldType, 0, 0, 0, 0, 0);
+    }
+
+    public boolean queueShieldRemove(int id) {
+        return pushRawCommand(CMD_SHIELD_REMOVE, id, 0, 0, 0, 0, 0, 0);
+    }
+
+    public boolean queueShieldsClear() {
+        return pushRawCommand(CMD_SHIELDS_CLEAR, 0, 0, 0, 0, 0, 0, 0);
+    }
+
+    /** A block that makes shields of its space recharge faster by this share; 0 takes it back. */
+    public boolean queueShieldHelper(int id, int space, Vec3 localPos, float bonus) {
+        return pushAt(CMD_SHIELD_HELPER, id, space, Float.floatToRawIntBits(bonus), 0, localPos.x, localPos.y, localPos.z);
+    }
+
+    public boolean queueShotFrom(Vec3 localPos) {
+        return pushAt(CMD_SHOT_FROM, 0, 0, 0, 0, localPos.x, localPos.y, localPos.z);
+    }
+
+    /** The shot flies here from the last {@link #queueShotFrom}. The first shield it enters answers with an event. */
+    public boolean queueShotTo(int tag, Vec3 localPos, int damageKind, float halfHearts) {
+        return pushAt(CMD_SHOT_TO, tag, damageKind, Float.floatToRawIntBits(halfHearts), IN_HALF_HEARTS, localPos.x, localPos.y, localPos.z);
+    }
+
+    /** An explosion whose damage falls to nothing at {@code reach}. Every shield it is outside of answers. */
+    public boolean queueBlast(int tag, Vec3 localPos, float reach, float halfHearts) {
+        return pushAt(CMD_BLAST, tag, Float.floatToRawIntBits(reach), Float.floatToRawIntBits(halfHearts), IN_HALF_HEARTS, localPos.x, localPos.y, localPos.z);
     }
 
     public boolean queueSolveFireControl(

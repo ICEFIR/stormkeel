@@ -142,7 +142,7 @@ class NetStabilityTest {
         NeutronBattleSnapshotPayload snap = new NeutronBattleSnapshotPayload(
             888L,
             true,
-            List.of(new NeutronBattleSnapshotPayload.ShieldDomeDto(42L, 10.5f, 120.0f, -5.5f, 7.5f, 2, 0.85f)),
+            List.of(new NeutronBattleSnapshotPayload.ShieldDomeDto(3, 42L, 10.5f, 120.0f, -5.5f, 7.5f, 2, 27)),
             List.of(new NeutronBattleSnapshotPayload.DrydockHoloDto(42L, 10.5f, 118.0f, -5.5f, 0.60f, 1))
         );
         FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
@@ -152,15 +152,40 @@ class NetStabilityTest {
         assertEquals(888L, decoded.serverTick());
         assertTrue(decoded.replaceExisting());
         assertEquals(1, decoded.shieldDomes().size());
-        assertEquals(2, decoded.shieldDomes().get(0).shieldType());
+        assertEquals(snap.shieldDomes(), decoded.shieldDomes());
         assertEquals(1, decoded.drydockHolos().size());
         assertEquals(1, decoded.drydockHolos().get(0).empireStyle());
 
         FriendlyByteBuf hostile = new FriendlyByteBuf(Unpooled.buffer());
         hostile.writeVarLong(1L);
         hostile.writeBoolean(true);
-        hostile.writeVarInt(999);
+        hostile.writeVarInt(NeutronBattleSnapshotPayload.MAX_SHIELD_DOMES + 1);
         assertThrows(IllegalArgumentException.class, () -> NeutronBattleSnapshotPayload.STREAM_CODEC.decode(hostile));
+    }
+
+    @Test
+    void everyShieldAServerCanHoldFitsIntoOneMessage() {
+        List<NeutronBattleSnapshotPayload.ShieldDomeDto> domes = new java.util.ArrayList<>();
+        List<NeutronShieldStrengthPayload.Entry> entries = new java.util.ArrayList<>();
+        for (int i = 0; i < NeutronBattleSnapshotPayload.MAX_SHIELD_DOMES; i++) {
+            int step = i % 34 == 33 ? NeutronBattleSnapshotPayload.STEP_BROKEN : i % 34;
+            domes.add(new NeutronBattleSnapshotPayload.ShieldDomeDto(i, i, i, 64.0f, -i, 7.5f, i % 5, step));
+            entries.add(new NeutronShieldStrengthPayload.Entry(i, step));
+        }
+        FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
+        NeutronBattleSnapshotPayload.encode(buf, new NeutronBattleSnapshotPayload(1L, true, domes, List.of()));
+        assertTrue(buf.readableBytes() < 1 << 20, "Minecraft refuses messages over a megabyte");
+        assertEquals(domes, NeutronBattleSnapshotPayload.decode(buf).shieldDomes());
+
+        NeutronShieldStrengthPayload strength = new NeutronShieldStrengthPayload(entries);
+        FriendlyByteBuf small = new FriendlyByteBuf(Unpooled.buffer());
+        NeutronShieldStrengthPayload.encode(small, strength);
+        assertTrue(small.readableBytes() <= strength.wireBytes());
+        assertEquals(strength, NeutronShieldStrengthPayload.decode(small));
+
+        FriendlyByteBuf hostile = new FriendlyByteBuf(Unpooled.buffer());
+        hostile.writeVarInt(NeutronBattleSnapshotPayload.MAX_SHIELD_DOMES + 1);
+        assertThrows(IllegalArgumentException.class, () -> NeutronShieldStrengthPayload.decode(hostile));
     }
 
     @Test

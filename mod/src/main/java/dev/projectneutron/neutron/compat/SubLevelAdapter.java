@@ -54,7 +54,9 @@ public final class SubLevelAdapter {
     private static final Map<Long, UUID> CLIENT_SHIP_IDS = new HashMap<>();
 
     /** Where a block belongs: its sub-level and its position in that sub-level's local frame. */
-    public record Anchor(long subLevelId, BlockPos localPos) {}
+    public record Anchor(long subLevelId, BlockPos localPos) {
+        public static final Anchor WORLD_ORIGIN = new Anchor(MAIN_WORLD_SUBLEVEL_ID, BlockPos.ZERO);
+    }
 
     private SubLevelAdapter() {}
 
@@ -190,6 +192,33 @@ public final class SubLevelAdapter {
         }
         Pose3dc pose = subLevel instanceof ClientSubLevelAccess client ? client.renderPose() : subLevel.logicalPose();
         return pose.transformPosition(toPlotPos(subLevel, localPos));
+    }
+
+    /** Local point of a world position, at the current physics pose. Null when the sub-level is no longer loaded. */
+    public static @Nullable Vec3 toLocalPos(ServerLevel level, long subLevelId, Vec3 worldPos) {
+        if (subLevelId == MAIN_WORLD_SUBLEVEL_ID) {
+            return worldPos;
+        }
+        SubLevel subLevel = resolve(level, subLevelId);
+        return subLevel == null ? null : toLocal(subLevel, subLevel.logicalPose(), worldPos);
+    }
+
+    /** How far a point that rests in the world moved in the last tick as seen from the ship. Nothing on terrain. */
+    public static Vec3 localDrift(ServerLevel level, long subLevelId, Vec3 worldPos) {
+        SubLevel subLevel = subLevelId == MAIN_WORLD_SUBLEVEL_ID ? null : resolve(level, subLevelId);
+        if (subLevel == null) {
+            return Vec3.ZERO;
+        }
+        return toLocal(subLevel, subLevel.logicalPose(), worldPos).subtract(toLocal(subLevel, subLevel.lastPose(), worldPos));
+    }
+
+    /** Where a position in the level is in the world: on a ship if it lies in the ship's plot, else where it says. */
+    public static Vec3 outOfPlot(ServerLevel level, Vec3 levelPos) {
+        return SableCompanion.INSTANCE.projectOutOfSubLevel(level, levelPos);
+    }
+
+    private static Vec3 toLocal(SubLevel subLevel, Pose3dc pose, Vec3 worldPos) {
+        return pose.transformPositionInverse(worldPos).subtract(Vec3.atLowerCornerOf(subLevel.getPlot().getCenterBlock()));
     }
 
     /**

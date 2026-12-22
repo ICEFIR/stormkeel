@@ -13,6 +13,8 @@ fade_share_per_sec = 0.02
 max_bonus = 1.0
 # A block on the ground helps shields up to this many blocks away. On a ship it helps every shield of the ship.
 ground_reach = 16.0
+# What half a heart of Minecraft damage takes from a shield. A full-draw arrow is about 7 half hearts, TNT up to 57.
+per_half_heart = 4.0
 
 [projector]
 radius = 7.5

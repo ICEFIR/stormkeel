@@ -20,7 +20,12 @@ public record NeutronBattleSnapshotPayload(
     List<DrydockHoloDto> drydockHolos
 ) implements CustomPacketPayload {
 
-    public static final int MAX_SHIELD_DOMES = 64;
+    /** As many as Rust holds at once, so none is ever left out. */
+    public static final int MAX_SHIELD_DOMES = 4096;
+    /** Steps between an empty shield and a full one. */
+    public static final int STRENGTH_STEPS = 32;
+    /** The step of a broken shield. */
+    public static final int STEP_BROKEN = 255;
     public static final int MAX_DRYDOCK_HOLOS = 16;
 
     public static final CustomPacketPayload.Type<NeutronBattleSnapshotPayload> TYPE =
@@ -29,19 +34,25 @@ public record NeutronBattleSnapshotPayload(
     public static final StreamCodec<FriendlyByteBuf, NeutronBattleSnapshotPayload> STREAM_CODEC =
         StreamCodec.of(NeutronBattleSnapshotPayload::encode, NeutronBattleSnapshotPayload::decode);
 
-    private static final int SHIELD_DOME_WIRE_BYTES = 29;
+    private static final int SHIELD_DOME_WIRE_BYTES = 30;
     private static final int DRYDOCK_HOLO_WIRE_BYTES = 25;
-    private static final int HEADER_WIRE_BYTES = 12;
+    private static final int HEADER_WIRE_BYTES = 13;
 
+    /** {@code id} names the shield in {@link NeutronShieldStrengthPayload}. */
     public record ShieldDomeDto(
+        int id,
         long subLevelId,
         float x,
         float y,
         float z,
         float radius,
         int shieldType,
-        float integrityFrac
+        int strengthStep
     ) {}
+
+    static int soundStep(int step) {
+        return step == STEP_BROKEN ? step : Math.max(0, Math.min(STRENGTH_STEPS, step));
+    }
 
     public record DrydockHoloDto(
         long subLevelId,
@@ -69,13 +80,14 @@ public record NeutronBattleSnapshotPayload(
         buf.writeVarInt(sCount);
         for (int i = 0; i < sCount; i++) {
             ShieldDomeDto d = payload.shieldDomes.get(i);
+            buf.writeInt(d.id);
             buf.writeLong(d.subLevelId);
             buf.writeFloat(sanitizeCoord(d.x));
             buf.writeFloat(sanitizeCoord(d.y));
             buf.writeFloat(sanitizeCoord(d.z));
             buf.writeFloat(sanitizeUnit(d.radius, 1.0f, 64.0f));
             buf.writeByte(Math.max(0, Math.min(4, d.shieldType)));
-            buf.writeFloat(sanitizeUnit(d.integrityFrac, 0.0f, 1.0f));
+            buf.writeByte(d.strengthStep);
         }
 
         int hCount = Math.min(payload.drydockHolos.size(), MAX_DRYDOCK_HOLOS);
@@ -101,14 +113,14 @@ public record NeutronBattleSnapshotPayload(
         }
         List<ShieldDomeDto> domes = new ArrayList<>(sCount);
         for (int i = 0; i < sCount; i++) {
+            int id = buf.readInt();
             long subId = buf.readLong();
             float x = sanitizeCoord(buf.readFloat());
             float y = sanitizeCoord(buf.readFloat());
             float z = sanitizeCoord(buf.readFloat());
             float radius = sanitizeUnit(buf.readFloat(), 1.0f, 64.0f);
             int shieldType = Math.max(0, Math.min(4, buf.readUnsignedByte()));
-            float integrity = sanitizeUnit(buf.readFloat(), 0.0f, 1.0f);
-            domes.add(new ShieldDomeDto(subId, x, y, z, radius, shieldType, integrity));
+            domes.add(new ShieldDomeDto(id, subId, x, y, z, radius, shieldType, soundStep(buf.readUnsignedByte())));
         }
 
         int hCount = buf.readVarInt();

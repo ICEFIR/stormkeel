@@ -165,7 +165,7 @@ public final class SubLevelGameTests {
         SubLevelContainer container = SubLevelContainer.getContainer(level);
         int before = NeutronSimManager.getInstance().trackedShieldCount();
 
-        for (int i = 0; i < NeutronBattleSnapshotPayload.MAX_SHIELD_DOMES; i++) {
+        for (int i = 0; i < 64; i++) {
             ServerSubLevel ship = assembleShip(level, dock, shipRow());
             use(helper, level, ship.getPlot().getCenterBlock().east(SHIELD));
             container.removeSubLevel(ship, SubLevelRemovalReason.REMOVED);

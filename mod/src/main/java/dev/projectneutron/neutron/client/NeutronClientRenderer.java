@@ -4,6 +4,7 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import dev.projectneutron.neutron.net.ClientTrajectoryInterpolator;
 import dev.projectneutron.neutron.net.NeutronBattleSnapshotPayload;
+import dev.projectneutron.neutron.net.NeutronShieldStrengthPayload;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.MultiBufferSource;
@@ -14,7 +15,9 @@ import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import org.joml.Matrix4f;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Client-only 3D world-space renderer for Stormkeel's active Energy Shield Domes,
@@ -28,7 +31,7 @@ public final class NeutronClientRenderer {
     private record ActorSnapshot(long subLevelId, float x, float y, float z, float vx, float vy, float vz) {}
 
     private static final Object STATE_LOCK = new Object();
-    private static final List<NeutronBattleSnapshotPayload.ShieldDomeDto> ACTIVE_SHIELDS = new ArrayList<>();
+    private static final Map<Integer, NeutronBattleSnapshotPayload.ShieldDomeDto> ACTIVE_SHIELDS = new LinkedHashMap<>();
     private static final List<NeutronBattleSnapshotPayload.DrydockHoloDto> ACTIVE_DRYDOCKS = new ArrayList<>();
     private static final ClientTrajectoryInterpolator INTERPOLATOR = new ClientTrajectoryInterpolator();
 
@@ -43,16 +46,23 @@ public final class NeutronClientRenderer {
                 ACTIVE_DRYDOCKS.clear();
             }
             for (NeutronBattleSnapshotPayload.ShieldDomeDto d : payload.shieldDomes()) {
-                if (ACTIVE_SHIELDS.size() >= NeutronBattleSnapshotPayload.MAX_SHIELD_DOMES) {
-                    ACTIVE_SHIELDS.remove(0);
-                }
-                ACTIVE_SHIELDS.add(d);
+                ACTIVE_SHIELDS.put(d.id(), d);
             }
             for (NeutronBattleSnapshotPayload.DrydockHoloDto h : payload.drydockHolos()) {
                 if (ACTIVE_DRYDOCKS.size() >= NeutronBattleSnapshotPayload.MAX_DRYDOCK_HOLOS) {
                     ACTIVE_DRYDOCKS.remove(0);
                 }
                 ACTIVE_DRYDOCKS.add(h);
+            }
+        }
+    }
+
+    public static void applyShieldStrength(NeutronShieldStrengthPayload payload) {
+        synchronized (STATE_LOCK) {
+            for (NeutronShieldStrengthPayload.Entry entry : payload.shields()) {
+                ACTIVE_SHIELDS.computeIfPresent(entry.id(), (id, d) -> new NeutronBattleSnapshotPayload.ShieldDomeDto(
+                    id, d.subLevelId(), d.x(), d.y(), d.z(), d.radius(), d.shieldType(), entry.step()
+                ));
             }
         }
     }
@@ -128,7 +138,7 @@ public final class NeutronClientRenderer {
             if (ACTIVE_SHIELDS.isEmpty() && ACTIVE_DRYDOCKS.isEmpty() && INTERPOLATOR.activeCount() == 0) {
                 return;
             }
-            shieldsCopy = ACTIVE_SHIELDS.isEmpty() ? List.of() : new ArrayList<>(ACTIVE_SHIELDS);
+            shieldsCopy = ACTIVE_SHIELDS.isEmpty() ? List.of() : new ArrayList<>(ACTIVE_SHIELDS.values());
             drydocksCopy = ACTIVE_DRYDOCKS.isEmpty() ? List.of() : new ArrayList<>(ACTIVE_DRYDOCKS);
             if (INTERPOLATOR.activeCount() == 0) {
                 actorSnapshots = List.of();
@@ -157,7 +167,7 @@ public final class NeutronClientRenderer {
             if (lines == null) {
                 lines = bufferSource.getBuffer(RenderType.lines());
             }
-            float[] rgba = colorForShieldType(dome.shieldType(), dome.integrityFrac(), timeSec);
+            float[] rgba = colorForShieldType(dome.shieldType(), dome.strengthStep(), timeSec);
             drawHexShieldCage(lines, mat, center, cam, dome.radius(), rgba);
         }
 
@@ -193,9 +203,19 @@ public final class NeutronClientRenderer {
         }
     }
 
-    private static float[] colorForShieldType(int shieldType, float integrityFrac, float timeSec) {
-        float pulse = 0.72f + 0.20f * (float) Math.sin(timeSec * 3.0f);
-        float alpha = Math.max(0.20f, Math.min(0.95f, (0.35f + 0.55f * integrityFrac) * pulse));
+    /** Full is bright and calm. The weaker it is, the darker and the more restless. Down or empty it is hardly there. */
+    static float brightness(int strengthStep, float timeSec) {
+        if (strengthStep <= 0 || strengthStep == NeutronBattleSnapshotPayload.STEP_BROKEN) {
+            return 0.07f;
+        }
+        float strength = (float) strengthStep / NeutronBattleSnapshotPayload.STRENGTH_STEPS;
+        float unrest = 0.05f + 0.35f * (1.0f - strength);
+        float speed = 2.0f + 14.0f * (1.0f - strength);
+        return (0.25f + 0.65f * strength) * (1.0f - unrest * (0.5f + 0.5f * (float) Math.sin(timeSec * speed)));
+    }
+
+    private static float[] colorForShieldType(int shieldType, int strengthStep, float timeSec) {
+        float alpha = brightness(strengthStep, timeSec);
         return switch (shieldType) {
             case 1 -> new float[]{1.00f, 0.80f, 0.22f, alpha};
             case 2 -> new float[]{0.76f, 0.32f, 1.00f, alpha};

@@ -1,6 +1,14 @@
 # Stormkeel v0.6 Cost-Normalized Ship Doctrines (Material Armor + Typed Energy Fields)
 # All cruiser-tier archetypes are normalized around 65,000 Credits (or wings totaling 65,000 Credits)
 # to enforce intransitive Rock-Paper-Scissors diversity without flattening faction identity.
+#
+# Where every shield_hp comes from: the strength it had when shields recharged under fire, plus 25 seconds of its own
+# shield_regen_per_sec, rounded to 10. For the Ilora cruiser it is 50 seconds (3450 + 50 * 41 = 5500).
+# Why: since a shield waits 3 seconds after every hit (quiet_seconds in shields.toml), a ship under steady fire gets
+# nothing back. Without this, fights ended 11% sooner and four doctrines left the win rates below. The Ilora cruiser lived
+# from her recharge more than any other and needs twice as much to beat the Koldrun cruiser again; a strong shield over a
+# thin hull is what fae ships shall be.
+# So whoever changes shield_regen_per_sec also changes shield_hp by 25 (50) times the difference, and runs `just sim-arena`.
 
 [arena_targets]
 min_overall_win_rate = 0.30
@@ -20,7 +28,7 @@ hull_slope_deg = 38.0
 unit_cost_credits = 65000
 unit_count_per_budget = 1
 hull_hp = 5200.0
-shield_hp = 1200.0
+shield_hp = 1600.0
 shield_regen_per_sec = 16.0
 ciws_intercept = 0.72
 chaff_evasion = 0.08
@@ -41,7 +49,7 @@ hull_slope_deg = 32.0
 unit_cost_credits = 65000
 unit_count_per_budget = 1
 hull_hp = 4250.0
-shield_hp = 2250.0
+shield_hp = 2900.0
 shield_regen_per_sec = 26.0
 ciws_intercept = 0.60
 chaff_evasion = 0.14
@@ -62,7 +70,7 @@ hull_slope_deg = 28.0
 unit_cost_credits = 65000
 unit_count_per_budget = 1
 hull_hp = 2150.0
-shield_hp = 3450.0
+shield_hp = 5500.0
 shield_regen_per_sec = 41.0
 ciws_intercept = 0.30
 chaff_evasion = 0.20
@@ -83,7 +91,7 @@ hull_slope_deg = 22.0
 unit_cost_credits = 21600
 unit_count_per_budget = 3
 hull_hp = 1220.0
-shield_hp = 680.0
+shield_hp = 1000.0
 shield_regen_per_sec = 13.0
 ciws_intercept = 0.24
 chaff_evasion = 0.35
@@ -104,7 +112,7 @@ hull_slope_deg = 30.0
 unit_cost_credits = 32500
 unit_count_per_budget = 2
 hull_hp = 960.0
-shield_hp = 560.0
+shield_hp = 1010.0
 shield_regen_per_sec = 18.0
 ciws_intercept = 0.26
 chaff_evasion = 0.36
@@ -125,7 +133,7 @@ hull_slope_deg = 32.0
 unit_cost_credits = 65000
 unit_count_per_budget = 1
 hull_hp = 3550.0
-shield_hp = 2200.0
+shield_hp = 2900.0
 shield_regen_per_sec = 28.0
 ciws_intercept = 0.48
 chaff_evasion = 0.20
@@ -146,7 +154,7 @@ hull_slope_deg = 20.0
 unit_cost_credits = 65000
 unit_count_per_budget = 1
 hull_hp = 3450.0
-shield_hp = 2050.0
+shield_hp = 2680.0
 shield_regen_per_sec = 25.0
 ciws_intercept = 0.42
 chaff_evasion = 0.12
@@ -167,7 +175,7 @@ hull_slope_deg = 32.0
 unit_cost_credits = 32500
 unit_count_per_budget = 2
 hull_hp = 1950.0
-shield_hp = 950.0
+shield_hp = 1400.0
 shield_regen_per_sec = 18.0
 ciws_intercept = 0.80
 chaff_evasion = 0.24
@@ -266,7 +274,7 @@ hull_slope_deg = 30.0
 unit_cost_credits = 32500
 unit_count_per_budget = 1
 hull_hp = 1450.0
-shield_hp = 680.0
+shield_hp = 1030.0
 shield_regen_per_sec = 14.0
 ciws_intercept = 0.78
 chaff_evasion = 0.24
@@ -288,7 +296,7 @@ hull_slope_deg = 16.0
 unit_cost_credits = 130000
 unit_count_per_budget = 1
 hull_hp = 2950.0
-shield_hp = 1450.0
+shield_hp = 1850.0
 shield_regen_per_sec = 16.0
 ciws_intercept = 0.45
 chaff_evasion = 0.10
@@ -310,7 +318,7 @@ hull_slope_deg = 36.0
 unit_cost_credits = 185000
 unit_count_per_budget = 1
 hull_hp = 5400.0
-shield_hp = 2650.0
+shield_hp = 3200.0
 shield_regen_per_sec = 22.0
 ciws_intercept = 0.52
 chaff_evasion = 0.08
@@ -332,7 +340,7 @@ hull_slope_deg = 38.0
 unit_cost_credits = 420000
 unit_count_per_budget = 1
 hull_hp = 10800.0
-shield_hp = 4500.0
+shield_hp = 5200.0
 shield_regen_per_sec = 28.0
 ciws_intercept = 0.62
 chaff_evasion = 0.04

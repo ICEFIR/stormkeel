@@ -1,5 +1,6 @@
 package dev.projectneutron.neutron.block;
 
+import com.simibubi.create.api.stress.BlockStressValues;
 import dev.projectneutron.neutron.NeutronMod;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.world.level.block.Block;
@@ -81,6 +82,11 @@ public final class NeutronBlocks {
         BuildingBlocks.load();
         BLOCKS.register(modEventBus);
         BLOCK_ENTITIES.register(modEventBus);
+    }
+
+    /** What our machines take from a Create shaft, in stress units for each turn per minute. */
+    public static void registerStress() {
+        BlockStressValues.IMPACTS.register(SHIELD_PROJECTOR.get(), () -> 8.0);
     }
 
     private static BlockBehaviour.Properties metalProps(MapColor color, float destroyTime, float explosionResistance) {

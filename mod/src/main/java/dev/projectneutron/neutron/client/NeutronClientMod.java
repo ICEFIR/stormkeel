@@ -23,6 +23,7 @@ public final class NeutronClientMod {
         modEventBus.addListener((ModelEvent.RegisterGeometryLoaders event) -> event.register(ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, "line"), LineModel.Loader.INSTANCE));
         NeutronNetworking.registerClientHandler(NeutronClientEventDispatcher::dispatch);
         NeutronNetworking.registerSnapshotHandler(NeutronClientRenderer::applyBattleSnapshot);
+        NeutronNetworking.registerShieldStrengthHandler(NeutronClientRenderer::applyShieldStrength);
         NeutronNetworking.registerOpenLabHandler(NeutronLabScreen::openFromPayload);
         NeoForge.EVENT_BUS.addListener(NeutronClientRenderer::onRenderLevelStage);
         NeoForge.EVENT_BUS.addListener(NeutronClientRenderer::onClientLoggingOut);

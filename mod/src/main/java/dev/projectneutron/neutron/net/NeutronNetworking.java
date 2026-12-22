@@ -16,10 +16,11 @@ import java.util.function.Consumer;
  * (`Dist.CLIENT`) registers the concrete client handlers at client startup.
  */
 public final class NeutronNetworking {
-    public static final String PROTOCOL_VERSION = "5";
+    public static final String PROTOCOL_VERSION = "6";
 
     private static volatile Consumer<NeutronSimEventsPayload> clientHandler = payload -> {};
     private static volatile Consumer<NeutronBattleSnapshotPayload> snapshotHandler = payload -> {};
+    private static volatile Consumer<NeutronShieldStrengthPayload> shieldStrengthHandler = payload -> {};
     private static volatile Consumer<NeutronOpenLabPayload> openLabHandler = payload -> {};
 
     private NeutronNetworking() {}
@@ -33,6 +34,12 @@ public final class NeutronNetworking {
     public static void registerSnapshotHandler(Consumer<NeutronBattleSnapshotPayload> handler) {
         if (handler != null) {
             snapshotHandler = handler;
+        }
+    }
+
+    public static void registerShieldStrengthHandler(Consumer<NeutronShieldStrengthPayload> handler) {
+        if (handler != null) {
+            shieldStrengthHandler = handler;
         }
     }
 
@@ -58,6 +65,11 @@ public final class NeutronNetworking {
             NeutronBattleSnapshotPayload.TYPE,
             NeutronBattleSnapshotPayload.STREAM_CODEC,
             NeutronNetworking::handleBattleSnapshotOnClient
+        );
+        registrar.playToClient(
+            NeutronShieldStrengthPayload.TYPE,
+            NeutronShieldStrengthPayload.STREAM_CODEC,
+            (payload, context) -> context.enqueueWork(() -> shieldStrengthHandler.accept(payload))
         );
         registrar.playToClient(
             NeutronOpenLabPayload.TYPE,

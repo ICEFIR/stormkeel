@@ -275,7 +275,7 @@ impl ShieldBank {
             events.push(RawEvent {
                 opcode: EVT_SHIELD_STATE,
                 tag_or_bloc: s.id,
-                primary_u64: u64::from(s.told),
+                primary_u64: u64::from(s.volume.radius.to_bits()) << 32 | u64::from(s.told),
                 a: s.volume.integrity_fraction().to_bits(),
                 b: s.volume.quiet_timer.to_bits(),
                 c: s.volume.overload_timer.to_bits(),
@@ -350,7 +350,7 @@ mod tests {
     }
 
     fn shot(at: (u32, u64), from: Vec3, to: Vec3, kind: u32, damage: f32) -> [RawCommand; 3] {
-        [RawCommand::hit_frame(at.0, at.1), RawCommand::shot_from(from), RawCommand::shot_to(9, to, kind, damage)]
+        [RawCommand::hit_frame(at.0, at.1), RawCommand::shot_from(from), RawCommand::shot_to(9, to, kind, damage, 0)]
     }
 
     fn share(w: &WorldSim, id: u32) -> f32 {
@@ -377,7 +377,7 @@ mod tests {
 
         let events = run(&mut w, 0.0, &shot(GROUND, FAR, NEAR, AP, 1e6));
         assert_eq!(hits(&events), [(1, 4)], "the shot that breaks it is stopped");
-        assert!(events.iter().any(|e| e.opcode == EVT_SHIELD_STATE && e.primary_u64 == u64::from(STEP_BROKEN)));
+        assert!(events.iter().any(|e| e.opcode == EVT_SHIELD_STATE && e.primary_u64 as u32 == u32::from(STEP_BROKEN)));
         assert!(events.iter().any(|e| e.opcode == EVT_AUDIO_EMIT && e.tag_or_bloc & 0xFF == SoundId::ShieldOverloadShatter as u32));
         assert_eq!(hits(&run(&mut w, 0.0, &shot(GROUND, FAR, NEAR, AP, 1.0))), [], "a broken shield stops nothing");
         run(&mut w, 5.9, &[]);
@@ -437,11 +437,19 @@ mod tests {
     }
 
     #[test]
+    fn minecraft_damage_is_counted_in_its_own_unit() {
+        let mut w = WorldSim::new();
+        run(&mut w, 0.0, &placed(1, GROUND, Vec3::ZERO, 0));
+        run(&mut w, 0.0, &[RawCommand::hit_frame(1, 0), RawCommand::shot_from(FAR), RawCommand::shot_to(9, NEAR, AP, 10.0, crate::abi::IN_HALF_HEARTS)]);
+        assert!((share(&w, 1) - (1.0 - 40.0 / 600.0)).abs() < 1e-5);
+    }
+
+    #[test]
     fn a_blast_drains_every_shield_it_is_outside_of_and_weakens_with_distance() {
         let mut w = WorldSim::new();
         let near = Vec3::new(0.0, 0.0, 9.0);
         run(&mut w, 0.0, &[placed(1, GROUND, Vec3::ZERO, 0), placed(2, GROUND, Vec3::new(20.0, 0.0, 9.0), 0), placed(3, GROUND, near, 0), placed(4, SHIP, Vec3::ZERO, 0)].concat());
-        let events = run(&mut w, 0.0, &[RawCommand::hit_frame(GROUND.0, GROUND.1), RawCommand::blast(9, near, 16.0, 200.0)]);
+        let events = run(&mut w, 0.0, &[RawCommand::hit_frame(GROUND.0, GROUND.1), RawCommand::blast(9, near, 16.0, 200.0, 0)]);
         assert_eq!(hits(&events), [(1, 0), (2, 0)], "not the one around it, nor the one on a ship");
         assert!(share(&w, 1) < share(&w, 2) && share(&w, 2) < 1.0 && share(&w, 3) == 1.0);
     }
@@ -519,7 +527,7 @@ mod tests {
         let mut bad = vec![
             RawCommand::hit_frame(1, 0), RawCommand::shield_place(2, nan, 0), RawCommand::shield_place(2, Vec3::ZERO, 9), RawCommand::shield_place(2, Vec3::splat(1e30), 0),
             RawCommand::shield_restore(1, f32::NAN, 0.0, 0.0, false), RawCommand::shield_power(1, f32::INFINITY), RawCommand::shield_tune(1, 300),
-            RawCommand::shield_helper(5, 1, nan, 0.5), RawCommand::blast(1, nan, 9.0, 9.0), RawCommand::blast(1, Vec3::X * 9.0, 9.0, f32::NAN),
+            RawCommand::shield_helper(5, 1, nan, 0.5), RawCommand::blast(1, nan, 9.0, 9.0, 0), RawCommand::blast(1, Vec3::X * 9.0, 9.0, f32::NAN, 0),
         ];
         bad.extend(shot(GROUND, nan, NEAR, AP, 5.0));
         bad.extend(shot(GROUND, FAR, NEAR, 99, 5.0));

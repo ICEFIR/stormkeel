@@ -84,7 +84,7 @@ class PlayerSyncStateTest {
     void snapshotsGoOutOnlyWhenTheyChange() {
         PlayerSyncState sync = new PlayerSyncState();
         sync.beginTick(BUDGET);
-        var dome = new NeutronBattleSnapshotPayload.ShieldDomeDto(0L, 1f, 2f, 3f, 7.5f, 1, 1f);
+        var dome = new NeutronBattleSnapshotPayload.ShieldDomeDto(1, 0L, 1f, 2f, 3f, 7.5f, 1, 32);
         var snapshot = new NeutronBattleSnapshotPayload(1L, true, List.of(dome), List.of());
         FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
         NeutronBattleSnapshotPayload.encode(buf, snapshot);

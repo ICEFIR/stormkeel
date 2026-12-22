@@ -85,8 +85,10 @@ pub const CMD_SHIELDS_CLEAR: u32 = 26;
 pub const CMD_SHIELD_HELPER: u32 = 27;
 /// Where the shot of the next `CMD_SHOT_TO` starts.
 pub const CMD_SHOT_FROM: u32 = 28;
+/// Damage counts in the simulation's own unit, or in Minecraft's half hearts with [`IN_HALF_HEARTS`].
 pub const CMD_SHOT_TO: u32 = 29;
 pub const CMD_BLAST: u32 = 30;
+pub const IN_HALF_HEARTS: u32 = 1;
 
 // --- Batched 32-byte Event Opcodes (Rust -> Java) ---
 pub const EVT_HYDRATE_FLEET_ACTOR: u32 = 1;
@@ -106,7 +108,8 @@ pub const EVT_STRIKE_WING_STATUS: u32 = 15;
 pub const EVT_LAG_COMP_HIT_RESULT: u32 = 16;
 /// `tag` of the shot or blast; `(flags << 32) | shield id` with bounced 1, reflected 2, broke 4; local point; damage.
 pub const EVT_SHIELD_HIT: u32 = 17;
-/// Shield id; its step of strength; share of strength; seconds until it recharges; seconds until it comes back.
+/// Shield id; `(radius bits << 32) | step of strength`; share of strength; seconds until it recharges; seconds until it
+/// comes back.
 pub const EVT_SHIELD_STATE: u32 = 18;
 /// Id of a shield (`a` = 0) or helper (`a` = 1) there is no room for; how many there can be.
 pub const EVT_SHIELD_REFUSED: u32 = 19;
@@ -414,12 +417,12 @@ impl RawCommand {
         Self::at(CMD_SHOT_FROM, 0, [0; 3], from)
     }
 
-    pub fn shot_to(tag: u32, to: glam::Vec3, damage_kind: u32, damage: f32) -> Self {
-        Self::at(CMD_SHOT_TO, tag, [damage_kind, damage.to_bits(), 0], to)
+    pub fn shot_to(tag: u32, to: glam::Vec3, damage_kind: u32, damage: f32, unit: u32) -> Self {
+        Self::at(CMD_SHOT_TO, tag, [damage_kind, damage.to_bits(), unit], to)
     }
 
-    pub fn blast(tag: u32, center: glam::Vec3, reach: f32, damage: f32) -> Self {
-        Self::at(CMD_BLAST, tag, [reach.to_bits(), damage.to_bits(), 0], center)
+    pub fn blast(tag: u32, center: glam::Vec3, reach: f32, damage: f32, unit: u32) -> Self {
+        Self::at(CMD_BLAST, tag, [reach.to_bits(), damage.to_bits(), unit], center)
     }
 
     #[allow(clippy::too_many_arguments)]
