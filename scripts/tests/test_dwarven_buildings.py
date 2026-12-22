@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import numpy as np
 
-from ship_parts.block_grid import AIR, KINDS, Blocks, Overlap, join
+from ship_parts.block_grid import AIR, EAST, KINDS, SOUTH, STEP, WEST, Blocks, Overlap, join
 from ship_parts.crag import Crag, demo_plan
 from ship_parts.dwarven_buildings import SAMPLES
 from ship_parts.game_textures import GameFiles, find_jars
@@ -73,14 +73,45 @@ class DwarvenBuildingsTest(unittest.TestCase):
                 files.resolve(wrong)
 
     def test_mirrored_shapes_fill_the_mirrored_boxes(self):
-        for shape in ("stairs", "corner", "slab", "wall"):
+        for shape in ("stairs", "corner", "slab", "wall", "sail"):
             for facing in range(4):
                 for top in (False, True):
                     g = Blocks()
+                    if shape == "sail":
+                        g.put(3, -5, 2, "sail", "own", facing, top)
+                        g.put(3, -8, 2, "bars", "own", facing)
+                        g.put(4, -8, 2, "iron")
+                        self.assert_mirrored(g, (shape, facing, top))
+                        continue
+                    if shape == "corner":  # corners form where a neighbour stands across
+                        for f in (facing, (facing + 1) % 4):
+                            g.put(3 + STEP[f][0], -5 + STEP[f][1], 2, "red", "stairs", (facing + 1) % 4 if f == facing else facing, top)
                     g.put(3, -5, 2, "red" if shape in ("stairs", "corner") else "brick", shape, facing, top)
-                    one, two = (m.mesh() for m in (g, g.mirrored()))
-                    corners = lambda m, sign: {tuple(np.round(p * (1, sign, 1), 4).tolist()) for k in m.materials() for f in m.faces(k) for p in f.reshape(-1, 3)}
-                    self.assertEqual(corners(one, -1), corners(two, 1), (shape, facing, top))
+                    self.assert_mirrored(g, (shape, facing, top))
+
+    def assert_mirrored(self, g: Blocks, case: tuple) -> None:
+        one, two = (m.mesh() for m in (g, g.mirrored()))
+        corners = lambda m, sign: {tuple(np.round(p * (1, sign, 1), 4).tolist()) for k in m.materials() for f in m.faces(k) for p in f.reshape(-1, 3)}
+        self.assertEqual(corners(one, -1), corners(two, 1), case)
+
+    def test_blocks_join_their_neighbours_as_the_game_does(self):
+        g = Blocks()
+        g.fill((0, 3), (0, 1), (0, 1), "brick", "wall")
+        g.fill((0, 3), (0, 1), (1, 2), "iron")
+        g.put(6, 0, 0, "bars", "own", EAST)
+        g.put(7, 0, 0, "iron")
+        g.put(6, 1, 0, "brick", "stairs", SOUTH)  # its low side faces the bars
+        g.put(6, -1, 0, "brick", "stairs", SOUTH)  # its high side does
+        self.assertEqual(g.links((1, 0, 0)), {"east": "tall", "west": "tall", "up": "false"})
+        self.assertEqual(g.links((0, 0, 0)), {"east": "tall", "up": "true"})
+        self.assertEqual(g.links((6, 0, 0)), {"east": "true", "south": "true"})
+        for a, b, shape in ((SOUTH, WEST, "outer_right"), (SOUTH, EAST, "outer_left")):
+            bent = Blocks()
+            bent.put(0, 0, 0, "brick", "stairs", a)
+            bent.put(0, 1, 0, "brick", "stairs", b)
+            self.assertEqual(bent.links((0, 0, 0)), {"shape": shape})
+            bent.cells[0, -1, 0] = bent.cells.pop((0, 1, 0))
+            self.assertEqual(bent.links((0, 0, 0)), {"shape": shape.replace("outer", "inner")})
 
     def test_a_part_takes_a_filled_cell_only_when_told_to(self):
         a, b = Blocks(), Blocks()

@@ -119,7 +119,8 @@ class GameFiles:
                 if hit is not None or key in given:
                     state[key] = given.get(key, hit)
         for key, value in given.items():
-            if value not in choices.get(key, ()):
+            known = choices.get(key, set())
+            if value not in known and not (value in ("true", "false") and known & {"true", "false"}):  # files name a switch only where it shows
                 raise KeyError(f"{plain} has no state {key}={value}")
         return plain, state | given
 
