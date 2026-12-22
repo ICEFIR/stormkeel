@@ -91,6 +91,7 @@ neoForge {
 dependencies {
     // Separate mods players install themselves; never bundled into the Neutron JAR.
     implementation("com.simibubi.create:create-${minecraft_version}:${create_version}:slim") { transitive = false }
+    // Create brings Ponder along for players. Its model for joined blocks, which JoinedBlocks uses, does not compile without it.
     implementation "net.createmod.ponder:ponder-neoforge:${ponder_version}"
     runtimeOnly "dev.engine-room.flywheel:flywheel-neoforge-${minecraft_version}:${flywheel_version}"
     implementation "com.tterrag.registrate:Registrate:${registrate_version}"
