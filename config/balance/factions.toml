@@ -1,5 +1,6 @@
-# Single source for the names, empires, towns and starting relations of all 17 factions.
-# Loaded by `neutron-sim` (`politics.rs`, `world_graph.rs`). Who they are: docs/design/world-bible.md.
+# Single source for the empires with the crafts and limits of their ships, and for the names, towns and
+# starting relations of all 17 factions.
+# Loaded by `neutron-sim` (`politics.rs`, `world_graph.rs`, `ship_csp.rs`). Who they are: docs/design/world-bible.md.
 
 [harmonic_strain]
 initial = 0.28
@@ -16,23 +17,46 @@ same_empire = 350
 nomads = 120
 others = 0
 
+# What a power source delivers, as a share of what it is built for: in the ship's own craft, and in a borrowed one.
+# The rule behind it is in docs/design/ship-architecture-and-verifier.md, section 8.
+[craft_factor]
+own = 1.30
+borrowed = 0.60
+
+# Ships of no empire: one factor for every craft.
+[independent_ships]
+craft_factor = 1.00
+max_rpm = 192
+pump_reach_b = 16
+
 # The three empires, the great powers above all factions. A `ruler` is no faction: no market, relations or
-# reputation. Leave it out while an empire has none or it is undecided.
+# reputation. Leave it out while an empire has none or it is undecided. `first_craft` is the craft its ships are
+# built in, `max_rpm` the fastest shaft and `pump_reach_b` how far one pump reaches, in blocks.
 [[empire]]
 id = "solaric"
 name = "Solaric Empire"
 flagship = "Cinder Monarch"
+first_craft = "machines"
+max_rpm = 256
+pump_reach_b = 24
 
 [[empire]]
 id = "koldrun"
 name = "Koldrun Confederation"
 ruler = "Mountain King"
 flagship = "Kraganvil"
+first_craft = "runes_and_forge"
+max_rpm = 128
+pump_reach_b = 16
 
 [[empire]]
 id = "ilora"
 name = "Ilora Court"
 flagship = "Fae Queen"
+first_craft = "crystal_magic"
+max_rpm = 128
+pump_reach_b = 16
+wireless_relays = true
 
 # All 17 factions, each exactly once. An `id` says what a faction is and never changes. Rename one with
 # `just faction-rename <id> "<new name>"`, which also updates the written pages.

@@ -5,11 +5,13 @@
 
 use std::fs;
 use std::path::Path;
+use std::sync::LazyLock;
 
 use serde::{Deserialize, Serialize};
 
 use crate::economy::Commodity;
 use crate::politics::{EmpireId, PowerBlocId};
+use crate::ship_csp::Craft;
 
 const EMBEDDED_FACTIONS: &str = include_str!("../../../config/balance/factions.toml");
 const EMBEDDED_ECONOMY: &str = include_str!("../../../config/balance/economy.toml");
@@ -110,7 +112,26 @@ pub struct TieConfig {
     pub reason: String,
 }
 
-/// A great power above the factions. Read by the docs only; nothing here changes the simulation.
+/// Output of a power source as a share of its built size.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CraftFactorConfig {
+    /// In the ship's own craft.
+    pub own: f32,
+    /// In a borrowed craft.
+    pub borrowed: f32,
+}
+
+/// Ships that belong to no empire and master no craft.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct IndependentShipsConfig {
+    pub craft_factor: f32,
+    pub max_rpm: f32,
+    pub pump_reach_b: f32,
+}
+
+/// A great power above the factions. Name, ruler and flagship are for the docs; the rest shapes its ships.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct EmpireConfig {
@@ -120,6 +141,14 @@ pub struct EmpireConfig {
     #[serde(default)]
     pub ruler: Option<String>,
     pub flagship: String,
+    pub first_craft: Craft,
+    /// Fastest shaft.
+    pub max_rpm: f32,
+    /// How far one pump reaches, in blocks.
+    pub pump_reach_b: f32,
+    /// Can send flux through the air, crystal to crystal.
+    #[serde(default)]
+    pub wireless_relays: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -127,12 +156,21 @@ pub struct EmpireConfig {
 pub struct FactionsConfig {
     pub harmonic_strain: HarmonicStrainConfig,
     pub default_relation: DefaultRelationConfig,
+    pub craft_factor: CraftFactorConfig,
+    pub independent_ships: IndependentShipsConfig,
     pub empire: Vec<EmpireConfig>,
     pub faction: Vec<FactionConfig>,
     pub tie: Vec<TieConfig>,
 }
 
 impl FactionsConfig {
+    /// The factions file this build was made with. Ship design uses it, so a design is judged the same everywhere.
+    pub fn embedded() -> &'static Self {
+        static FILE: LazyLock<FactionsConfig> =
+            LazyLock::new(|| toml::from_str(EMBEDDED_FACTIONS).expect("the embedded factions.toml is checked by tests"));
+        &FILE
+    }
+
     /// Name of a faction's market: its town, or the faction itself when it has no town.
     pub fn market_name(&self, bloc: PowerBlocId) -> String {
         self.faction
@@ -553,6 +591,21 @@ impl BalanceConfig {
             }
             hosts.push(home);
         }
+        let craft = &self.factions.craft_factor;
+        check_f32("craft_factor.own", craft.own, 1.0, 3.0)?;
+        check_f32("craft_factor.borrowed", craft.borrowed, 0.1, 1.0)?;
+        let free = &self.factions.independent_ships;
+        check_f32("independent_ships.craft_factor", free.craft_factor, craft.borrowed, craft.own)?;
+        let ships = self.factions.empire.iter().map(|e| (e.name.as_str(), e.max_rpm, e.pump_reach_b));
+        for (who, rpm, pump) in ships.chain([("independent_ships", free.max_rpm, free.pump_reach_b)]) {
+            check_f32(&format!("{who} max_rpm"), rpm, 16.0, 256.0)?;
+            check_f32(&format!("{who} pump_reach_b"), pump, 4.0, 64.0)?;
+        }
+        for craft in [Craft::Machines, Craft::RunesAndForge, Craft::CrystalMagic] {
+            if self.factions.empire.iter().filter(|e| e.first_craft == craft).count() != 1 {
+                return Err(format!("factions.toml: exactly one empire must master {}", craft.slug()));
+            }
+        }
         let empty = |text: &str| text.trim().is_empty();
         for e in &self.factions.empire {
             if e.id == EmpireId::Independent || empty(&e.name) || empty(&e.flagship) || e.ruler.as_deref().is_some_and(empty) {
@@ -931,6 +984,12 @@ mod tests {
         rejects(|f| f.empire.push(f.empire[0].clone()), "empire listed twice");
         rejects(|f| f.empire[0].id = EmpireId::Independent, "the free peoples are no great power");
         rejects(|f| f.empire[1].ruler = Some(" ".into()), "empty ruler");
+        rejects(|f| f.empire[1].first_craft = Craft::Machines, "two empires with one craft");
+        rejects(|f| f.empire[0].max_rpm = 512.0, "faster than Create allows");
+        rejects(|f| f.empire[0].pump_reach_b = f32::NAN, "pump reach that is no number");
+        rejects(|f| f.craft_factor.own = 0.9, "own craft weaker than plain work");
+        rejects(|f| f.craft_factor.borrowed = 1.1, "borrowed craft stronger than plain work");
+        rejects(|f| f.independent_ships.craft_factor = 0.5, "independent ships below a borrowed craft");
         // The first faction is a major hawk, the second a mid, the last a minor.
         rejects(|f| f.faction[0].rank = FactionRank::Minor, "minor inside an empire");
         rejects(|f| f.faction[0].town = None, "major without a capital");
