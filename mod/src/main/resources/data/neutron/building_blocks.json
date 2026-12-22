@@ -30,6 +30,16 @@
       "tool": "pickaxe",
       "stone_tool": true
     },
+    "neutron:riveted_iron_upright_slab": {
+      "default": {
+        "side": "north"
+      },
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": true
+    },
     "neutron:riveted_iron_wall": {
       "default": {
         "north": "none",
@@ -87,6 +97,16 @@
       "tool": "pickaxe",
       "stone_tool": true
     },
+    "neutron:riveted_bronze_upright_slab": {
+      "default": {
+        "side": "north"
+      },
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": true
+    },
     "neutron:riveted_bronze_wall": {
       "default": {
         "north": "none",
@@ -124,6 +144,16 @@
     "neutron:bronze_trim_slab": {
       "default": {
         "type": "bottom"
+      },
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": true
+    },
+    "neutron:bronze_trim_upright_slab": {
+      "default": {
+        "side": "north"
       },
       "light": {
         "": 0
@@ -940,6 +970,24 @@
       "result": "neutron:riveted_iron_slab",
       "count": 2
     },
+    "neutron:riveted_iron_upright_slab": {
+      "width": 1,
+      "grid": [
+        "neutron:riveted_iron",
+        "neutron:riveted_iron",
+        "neutron:riveted_iron"
+      ],
+      "result": "neutron:riveted_iron_upright_slab",
+      "count": 6
+    },
+    "neutron:riveted_iron_upright_slab_from_stonecutting": {
+      "width": 0,
+      "grid": [
+        "neutron:riveted_iron"
+      ],
+      "result": "neutron:riveted_iron_upright_slab",
+      "count": 2
+    },
     "neutron:riveted_iron_wall": {
       "width": 3,
       "grid": [
@@ -1038,6 +1086,24 @@
       "result": "neutron:riveted_bronze_slab",
       "count": 2
     },
+    "neutron:riveted_bronze_upright_slab": {
+      "width": 1,
+      "grid": [
+        "neutron:riveted_bronze",
+        "neutron:riveted_bronze",
+        "neutron:riveted_bronze"
+      ],
+      "result": "neutron:riveted_bronze_upright_slab",
+      "count": 6
+    },
+    "neutron:riveted_bronze_upright_slab_from_stonecutting": {
+      "width": 0,
+      "grid": [
+        "neutron:riveted_bronze"
+      ],
+      "result": "neutron:riveted_bronze_upright_slab",
+      "count": 2
+    },
     "neutron:riveted_bronze_wall": {
       "width": 3,
       "grid": [
@@ -1110,6 +1176,24 @@
         "neutron:bronze_trim"
       ],
       "result": "neutron:bronze_trim_slab",
+      "count": 2
+    },
+    "neutron:bronze_trim_upright_slab": {
+      "width": 1,
+      "grid": [
+        "neutron:bronze_trim",
+        "neutron:bronze_trim",
+        "neutron:bronze_trim"
+      ],
+      "result": "neutron:bronze_trim_upright_slab",
+      "count": 6
+    },
+    "neutron:bronze_trim_upright_slab_from_stonecutting": {
+      "width": 0,
+      "grid": [
+        "neutron:bronze_trim"
+      ],
+      "result": "neutron:bronze_trim_upright_slab",
       "count": 2
     },
     "neutron:holdstone": {

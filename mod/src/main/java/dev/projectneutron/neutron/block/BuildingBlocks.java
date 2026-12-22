@@ -116,11 +116,14 @@ public final class BuildingBlocks {
 
     static {
         stairsAndSlab(RIVETED_IRON, BuildingBlocks::iron);
+        add("riveted_iron_upright_slab", UprightSlabBlock::new, BuildingBlocks::iron);
         add("riveted_iron_wall", WallBlock::new, () -> iron().forceSolidOn());
         add("riveted_iron_trapdoor", p -> new TrapDoorBlock(BlockSetType.COPPER, p), () -> iron().noOcclusion().isValidSpawn((s, l, p, e) -> false));
         stairsAndSlab(RIVETED_BRONZE, BuildingBlocks::bronze);
+        add("riveted_bronze_upright_slab", UprightSlabBlock::new, BuildingBlocks::bronze);
         add("riveted_bronze_wall", WallBlock::new, () -> bronze().forceSolidOn());
         stairsAndSlab(BRONZE_TRIM, BuildingBlocks::bronze);
+        add("bronze_trim_upright_slab", UprightSlabBlock::new, BuildingBlocks::bronze);
         stairsAndSlab(HOLDSTONE_BRICKS, BuildingBlocks::holdstone);
         add("holdstone_brick_wall", WallBlock::new, () -> holdstone().forceSolidOn());
         add("honeyglass_pane", PaneBlock::new, () -> pane(MapColor.COLOR_ORANGE).lightLevel(s -> 8));
