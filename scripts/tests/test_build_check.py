@@ -267,6 +267,13 @@ class BuildCheck(unittest.TestCase):
         self.assertTrue(check(ship(machines=[replace(cube, states=[IRON])])).ok)
         self.one(ship(machines=[replace(part("cube", (4, 1, 0), (5, 2, 1)), states=[IRON])]), TWICE, "cube, made of blocks, and what is placed there")
 
+    def test_a_cube_is_counted_whatever_hangs_on_it(self) -> None:
+        """From the review: a brace two blocks long in the same mesh."""
+        m = BlockMesh()
+        m.box((0, 1), (0, 1), (1, 2), "iron")
+        m.box((0, 2), (0, 0.2), (2, 2.2), "iron")
+        self.one(Placed("cube", [((0, 0, 0), IRON, "hull")], machines=[Machine("arm", "It turns.", Matter.of(m))]), KNOWN, "arm: 1 of its solids are whole blocks, and it names 0")
+
     def test_effects_are_fire_smoke_and_light(self) -> None:
         def effect(kind: str, made: tuple = ()) -> Placed:
             m = BlockMesh()
@@ -364,6 +371,11 @@ class BuildCheck(unittest.TestCase):
         for half, holds in (("top", True), ("bottom", False)):
             for side in SIDES:   # from any side the upper half has it
                 self.assertEqual(surface(f"minecraft:spruce_slab[type={half}]", side), holds, (half, side))
+
+    def test_no_line_lies_on_top_of_a_fence_or_a_wall(self) -> None:
+        for post in ("minecraft:dark_oak_fence", "minecraft:cobbled_deepslate_wall"):
+            self.one(ship(((5, 1, 1), post), ((5, 1, 2), "neutron:gold_line")), HELD)
+            self.assertEqual([face for face in WAYS if surface(post, face)], [face for face in WAYS if face != "down"], post)   # beside and under it one holds
 
     def test_what_a_line_lies_on_is_the_same_after_a_quarter_turn(self) -> None:
         """Every support but those whose edge runs exactly through the middle, seen from every side."""

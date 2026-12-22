@@ -355,6 +355,8 @@ def surface(state: str, face: str) -> bool:
         return False
     if kin == "steep" and face == s["facing"] or kin == "shallow" and face == "down":
         return True
+    if kin in ("fence", "wall") and face == "down":  # to a body they stand half a block higher than they look, so the space above has no floor
+        return False
     across = [a for a in range(3) if a != WAYS[face][0]]
     return any(all(box[a][0] < 8 <= box[a][1] if a == 1 else box[a][0] <= 8 < box[a][1] for a in across) for box in boxes(state))
 
@@ -439,10 +441,10 @@ class Body:
 
 
 def whole(m: Matter) -> int:
-    """How many of its solids are cubes with sides of one block, however they stand."""
-    cubes = m.groups.get((6, 4), np.zeros((0, 6, 4, 3)))
-    sides = np.linalg.norm(np.roll(cubes, -1, 2) - cubes, axis=-1)
-    return int((abs(sides - 1) < 1e-6).all((1, 2)).sum() - (np.linalg.norm(cubes[:, :, 0] - cubes[:, :, 2], axis=-1) - 2 ** 0.5 > 1e-6).any(1).sum())
+    """How many of its solids are cubes with sides of one block, however they stand: six faces with sides of 1 and a diagonal of the root of 2."""
+    faces = m.groups.get((6, 4), np.zeros((0, 6, 4, 3)))
+    sides, across = np.linalg.norm(np.roll(faces, -1, 2) - faces, axis=-1), np.linalg.norm(faces[:, :, 0] - faces[:, :, 2], axis=-1)
+    return int(((abs(sides - 1) < 1e-6).all(2) & (abs(across - 2 ** 0.5) < 1e-6)).all(1).sum())
 
 
 def check(ship: Placed) -> Report:

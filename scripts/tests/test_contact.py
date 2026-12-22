@@ -110,11 +110,38 @@ class Eyes(unittest.TestCase):
         self.assertFalse(self.ok(long, short(-2, 0.8)))
         self.assertFalse(self.ok(long, short(1, 3)))
 
+    def test_the_ends_are_exact(self) -> None:
+        """From the review: a pin wholly in its eye by a hair on both sides, one at exactly the least depth, and one in by exactly its width."""
+        eye, short = self.eye(0.7), lambda y0, y1: boxes(((-0.5, y0, -0.5), (0.5, y1, 0.5)))
+        for ends in ((0.04, 0.98), (0.001, 0.999), (0.04, 0.96), (0, 0.98)):
+            self.assertFalse(self.ok(eye, short(*ends)), ends)
+        self.assertTrue(self.ok(eye, short(0, 1)))                        # flush on both faces
+        self.assertTrue(self.ok(self.eye(0.7, thick=0.125)))
+        self.assertFalse(self.ok(self.eye(0.7, thick=0.1249)))
+        deep = self.eye(0.7, thick=4)
+        self.assertTrue(self.ok(deep, short(-2, 1)))
+        self.assertFalse(self.ok(deep, short(-2, 0.9999)))
+        for a in (0.01, 0.37, 2.0):                                       # wherever along the line it is
+            at = np.eye(4)
+            at[1, 3] = a
+            np.testing.assert_allclose(through(self.PIN.moved(at), eye.moved(at), np.zeros(3), np.array((0.0, 1, 0)))[0][:, 1], (a, a + 1), atol=1e-5)
+
+    def test_a_cone_fits_only_where_it_is_thick_enough(self) -> None:
+        cone, size = BlockMesh(), lambda r: [(-r, -r), (r, -r), (r, r), (-r, r)]
+        cone.prism(size(0.6), (-3, 3), "iron", top=size(0.0001))
+        eye = BlockMesh()
+        for x, y in (((0.65, 2), (-2, 2)), ((-2, -0.65), (-2, 2)), ((-0.65, 0.65), (0.65, 2)), ((-0.65, 0.65), (-2, -0.65))):
+            eye.box(x, y, (-3, 3), "iron")
+        found = through(Matter.of(cone), Matter.of(eye), np.zeros(3), np.array((0.0, 0, 1)))
+        self.assertEqual(1, len(found))
+        # Across the corners it may stand CLEARANCE off: 0.65 - r <= CLEARANCE / sqrt(2), and r falls by 0.1 a block.
+        np.testing.assert_allclose(found[0][:, 2], (-3, -3 + (0.6 - (0.65 - CLEARANCE / 2 ** 0.5)) * 10), atol=2e-3)
+
     def test_the_place_is_where_the_pin_fits_not_where_the_line_is_said_to_begin(self) -> None:
         for at in ((0, 0, 0), (0, 50, 0), (0, -50, 0)):
             found = through(self.PIN, self.eye(0.7), np.array(at, float), np.array((0.0, 1, 0)))
             self.assertEqual(1, len(found))
-            np.testing.assert_allclose(found[0], ((0, 0, 0), (0, 1, 0)), atol=0.13)
+            np.testing.assert_allclose(found[0], ((0, 0, 0), (0, 1, 0)), atol=1e-5)
 
     def test_a_round_pin_and_a_slanted_eye(self) -> None:
         def ring(r: float, n: int = 16) -> list[tuple[float, float]]:
