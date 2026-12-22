@@ -4,10 +4,11 @@
 use glam::{DQuat, DVec3};
 
 use crate::body::{Body, Load};
+use crate::digest::{Digest, Digested};
 use crate::hull::Hull;
 
 /// Version of the stored form. Older ones are refused, not guessed at.
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 3;
 
 /// Length of the stored form in bytes.
 pub const RECORD_BYTES: usize = 4 + 6 * 4 + 20 * 8;
@@ -20,9 +21,6 @@ pub const RECORD_BYTES: usize = 4 + 6 * 4 + 20 * 8;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Record {
     pub id: u64,
-    /// Parts that have come off so far. Their ids follow from this, so losing it could name two ships
-    /// alike.
-    pub parts: u64,
     /// The box the ship can be built in, see [`Hull::room`].
     pub room: [[i32; 3]; 2],
     /// Centre of mass in host coordinates, where that is in the world, and its velocity.
@@ -31,8 +29,9 @@ pub struct Record {
     pub vel: DVec3,
     pub rot: DQuat,
     pub spin: DVec3,
-    /// [`Hull::fingerprint`] of the blocks this belongs to.
+    /// [`Hull::fingerprint`] of the blocks this belongs to, and [`Record::mark`] of the loads.
     pub fingerprint: u64,
+    pub loads: u64,
     /// The tick of its world.
     pub tick: u64,
 }
@@ -48,8 +47,12 @@ pub enum Stale {
     Blocks,
     /// The hull was built in another box.
     Room,
-    /// The load with this key cannot be on this ship.
+    /// The loads are not those that it was made with.
+    Loads,
+    /// The load with this key cannot be on this ship, weighs nothing, or is there twice.
     Load(u64),
+    /// It places the ship where none can be: beyond the edge of the world, or nowhere.
+    Place,
 }
 
 impl Record {
@@ -62,7 +65,18 @@ impl Record {
         if hull.room() != self.room {
             return Err(Stale::Room);
         }
-        self.restore_anyway(hull, loads)
+        let body = self.restore_anyway(hull, loads)?;
+        if Self::mark(&body.loads) != self.loads {
+            return Err(Stale::Loads);
+        }
+        Ok(body)
+    }
+
+    /// A number that names a ship's loads.
+    pub(crate) fn mark(loads: &[Load]) -> u64 {
+        let mut d = Digest::default();
+        loads.digest(&mut d);
+        d.0
     }
 
     /// The same with whatever blocks the ship has now, and in any box. They are where they would be if
@@ -70,7 +84,8 @@ impl Record {
     pub fn restore_anyway(&self, hull: Hull, loads: &[Load]) -> Result<Box<Body>, Stale> {
         let mut body = Body::new(hull, DVec3::ZERO, self.rot);
         for &load in loads {
-            if !body.set_load(load) {
+            let twice = body.loads.iter().any(|l| l.key == load.key);
+            if twice || load.kg <= 0.0 || !body.set_load(load) {
                 return Err(Stale::Load(load.key));
             }
         }
@@ -80,11 +95,13 @@ impl Record {
             body.pos += shift;
             body.vel += self.spin.cross(shift);
         }
-        body.parts = self.parts;
+        if !body.is_sound() {
+            return Err(Stale::Place);
+        }
         Ok(Box::new(body))
     }
 
-    /// Little-endian: the version, `room`, the four whole numbers `id`, `parts`, `fingerprint` and `tick`,
+    /// Little-endian: the version, `room`, the four whole numbers `id`, `loads`, `fingerprint` and `tick`,
     /// then `centre`, `pos`, `vel`, `spin` and `rot`.
     pub fn to_bytes(&self) -> [u8; RECORD_BYTES] {
         let mut out = [0; RECORD_BYTES];
@@ -101,7 +118,7 @@ impl Record {
         let vectors = [self.centre, self.pos, self.vel, self.spin];
         let floats = vectors.into_iter().flat_map(|v| v.to_array());
         let floats = floats.chain(self.rot.to_array()).map(f64::to_bits);
-        let all = [self.id, self.parts, self.fingerprint, self.tick];
+        let all = [self.id, self.loads, self.fingerprint, self.tick];
         for (to, word) in words
             .as_chunks_mut::<8>()
             .0
@@ -131,7 +148,7 @@ impl Record {
         let vector = |i: usize| DVec3::new(float(i), float(i + 1), float(i + 2));
         Ok(Self {
             id: word(0),
-            parts: word(1),
+            loads: word(1),
             fingerprint: word(2),
             tick: word(3),
             room: [corner(0), corner(3)],

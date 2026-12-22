@@ -1,0 +1,383 @@
+//! Who lives, who is dead, and under which name: through parking, saving, splitting and crashes.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use glam::{DQuat, DVec3};
+use hearthcrag::body::{Body, Engine, Env, Load, Push};
+use hearthcrag::hull::{Block, Hull};
+use hearthcrag::record::{Record, Stale};
+use hearthcrag::scenery::{self, PLATE, empty_sky, palette, solid_box};
+use hearthcrag::world::{FAR, World};
+
+const SPACE: Env = Env {
+    gravity: 0.0,
+    air_density: 0.0,
+    friction: 0.5,
+    crushing: false,
+};
+
+fn ship(size: [i32; 3], pos: DVec3) -> Box<Body> {
+    let hull = Hull::build(&solid_box(size), palette()).unwrap();
+    let mut body = Body::new(hull, DVec3::ZERO, DQuat::IDENTITY);
+    body.pos = pos;
+    Box::new(body)
+}
+
+fn stored(b: &Body) -> Box<Body> {
+    let record = b.record(0);
+    let hull = Hull::build_in(record.room, &b.hull().block_list(), palette()).unwrap();
+    record.restore(hull, b.loads()).unwrap()
+}
+
+/// A ship that lost its last block is gone at once, so nobody can park or save it.
+#[test]
+fn the_dead_cannot_be_parked() {
+    let mut world = scenery::world(empty_sky(), SPACE, 1);
+    let h = world.insert(1, ship([1; 3], DVec3::ZERO)).unwrap();
+    world.hit(h, &[[i32::MAX; 3], [0; 3], [0; 3], [i32::MIN; 3]]);
+    world.park(h);
+    assert!(world.parked(1).is_none() && world.get(h).is_none());
+}
+
+/// Whatever comes off a ship at the edge of the world can be stored and brought back.
+#[test]
+fn parts_at_the_edge_can_be_stored() {
+    let mut world = scenery::world(empty_sky(), SPACE, 1);
+    let mut blocks = solid_box([24, 4, 4]);
+    for (id, at, first) in [
+        (1, FAR - 13.0, 0),
+        (2, -FAR + 13.0, 0),
+        (3, 0.0, i32::MAX - 56),
+    ] {
+        for b in &mut blocks {
+            b.at[0] = b.at[0] % 1000 + first;
+        }
+        let hull = Hull::build(&blocks, palette()).unwrap();
+        let mut body = Body::new(hull, DVec3::ZERO, DQuat::IDENTITY);
+        body.pos = DVec3::new(at, 40.0 * id as f64, 0.0);
+        let h = world.insert(id, Box::new(body)).unwrap();
+        let cut: Vec<_> = (0..16).map(|i| [first + 12, i % 4, i / 4]).collect();
+        world.hit(h, &cut);
+        for b in &mut blocks {
+            b.at[0] -= first;
+        }
+    }
+    world.step().unwrap();
+    assert_eq!(world.bodies().count(), 6);
+    let mut again = World::new(empty_sky(), SPACE, 1);
+    for (_, b) in world.bodies() {
+        again.insert(b.id(), stored(b)).unwrap();
+    }
+}
+
+/// Calls for a ship that has ended do nothing, so a host may go on with the rest of its list.
+#[test]
+fn calls_for_the_dead_are_harmless() {
+    let mut world = scenery::world(empty_sky(), SPACE, 1);
+    let h = world.insert(1, ship([2, 1, 1], DVec3::ZERO)).unwrap();
+    let k = world.insert(2, ship([9; 3], DVec3::Y * 40.0)).unwrap();
+    let broken = world.hit(h, &[[0; 3]]);
+    // One block is left of it, which is not enough.
+    assert!(broken.gone && broken.removed.len() == 1 && broken.debris_count == 1);
+    let hash = world.state_hash();
+    assert!(world.get_mut(h).is_none() && world.remove(h).is_none());
+    assert!(world.hit(h, &[[1, 0, 0]]).removed.is_empty());
+    assert!(world.break_blocks(h, &[[1, 0, 0]]).is_none());
+    assert!(world.edit(h, &[]).is_none() && world.park(h).is_none());
+    assert_eq!(world.state_hash(), hash);
+    world.step().unwrap();
+    assert!(world.get(k).is_some());
+}
+
+/// Without ids a ship cannot part. It waits, in one piece for all purposes, also on disk.
+#[test]
+fn a_split_waits_for_ids() {
+    let mut world = World::new(empty_sky(), SPACE, 1);
+    let h = world.insert(5, ship([17, 4, 4], DVec3::ZERO)).unwrap();
+    let cut: Vec<_> = (0..16).map(|i| [8, i % 4, i / 4]).collect();
+    assert!(world.break_blocks(h, &cut).unwrap().severed.is_empty());
+    world.step().unwrap();
+    let body = stored(world.get(h).unwrap());
+    let mut again = World::new(empty_sky(), SPACE, 1);
+    again.insert(5, body).unwrap();
+    for w in [&mut world, &mut again] {
+        assert_eq!(w.bodies().count(), 1);
+        assert!(!w.grant(0..9), "holds the id of a ship");
+        assert!(w.grant(100..102) && w.grant(200..300));
+        assert!(!w.grant(150..160), "below the last one");
+        assert!(w.insert(201, ship([1; 3], DVec3::Y * 99.0)).is_err());
+        w.step().unwrap();
+        let ids: Vec<u64> = w.bodies().map(|(_, b)| b.id()).collect();
+        assert_eq!((ids, w.ids_left()), (vec![5, 100], 101));
+    }
+    let bytes = |w: &World| -> Vec<_> { w.bodies().map(|(_, b)| b.record(0).to_bytes()).collect() };
+    assert_eq!(bytes(&world), bytes(&again));
+}
+
+/// A list of loads that is not the ship's own is refused.
+#[test]
+fn loads_come_back_whole_or_not_at_all() {
+    let mut b = ship([4; 3], DVec3::ZERO);
+    let load = |key, kg| Load {
+        key,
+        at: DVec3::splat(2.0),
+        on: [1; 3],
+        kg,
+    };
+    let all = [load(1, 1e9), load(2, 5.0)];
+    assert!(all.iter().all(|&l| b.set_load(l)));
+    let record = b.record(0);
+    let back = |loads: &[Load]| record.restore(b.hull().clone(), loads).map(|b| b.mass());
+    let anyway = |loads: &[Load]| {
+        record
+            .restore_anyway(b.hull().clone(), loads)
+            .map(|b| b.mass())
+    };
+    assert_eq!(back(&all), Ok(b.mass()));
+    assert_eq!(back(&[all[1], all[0]]), Ok(b.mass()), "in any order");
+    assert_eq!(back(&all[..1]), Err(Stale::Loads));
+    for wrong in [load(1, 2.0), load(1, 0.0), load(3, 0.0), load(3, f64::NAN)] {
+        let list = [all[0], all[1], wrong];
+        assert_eq!(back(&list), Err(Stale::Load(wrong.key)), "{wrong:?}");
+        assert_eq!(anyway(&list), Err(Stale::Load(wrong.key)), "{wrong:?}");
+    }
+}
+
+/// What a host has on disk about one ship.
+#[derive(Clone)]
+struct Stored {
+    record: [u8; hearthcrag::record::RECORD_BYTES],
+    blocks: Vec<Block>,
+    loads: Vec<Load>,
+    engines: Vec<Engine>,
+    parked: bool,
+}
+
+/// A save: all ships of one moment, and who had died by then.
+#[derive(Clone, Default)]
+struct Save {
+    ships: BTreeMap<u64, Stored>,
+    dead: BTreeSet<u64>,
+}
+
+/// The host: a counter that is stored before ids are given away, and saves.
+struct Host {
+    /// The end of what was given away, as it is on disk. It never goes back.
+    counter: u64,
+    save: Save,
+    dead: BTreeSet<u64>,
+    /// Every id that ever named a ship, in worlds long gone too.
+    named: BTreeSet<u64>,
+}
+
+impl Host {
+    fn block(&mut self, size: u64) -> std::ops::Range<u64> {
+        self.counter += size;
+        self.counter - size..self.counter
+    }
+
+    fn save(&mut self, world: &World, parked: &BTreeSet<u64>) {
+        let live = world.bodies().map(|(_, b)| (b, false));
+        let away = parked.iter().map(|&id| (world.parked(id).unwrap(), true));
+        let ships = live.chain(away).map(|(b, parked)| {
+            let stored = Stored {
+                record: b.record(world.tick()).to_bytes(),
+                blocks: b.hull().block_list(),
+                loads: b.loads().to_vec(),
+                engines: b.engines.clone(),
+                parked,
+            };
+            (b.id(), stored)
+        });
+        self.save = Save {
+            ships: ships.collect(),
+            dead: self.dead.clone(),
+        };
+    }
+
+    /// A new world from the last save, whatever happened since.
+    fn load(&mut self, env: Env) -> (World, BTreeSet<u64>) {
+        let mut world = World::new(empty_sky(), env, 1);
+        assert!(world.grant(self.block(5)));
+        let mut parked = BTreeSet::new();
+        for (&id, s) in &self.save.ships {
+            let record = Record::from_bytes(&s.record).unwrap();
+            let hull = Hull::build_in(record.room, &s.blocks, palette()).unwrap();
+            let mut body = record.restore(hull, &s.loads).unwrap();
+            body.engines = s.engines.clone();
+            let h = world.insert(id, body).unwrap();
+            assert_eq!(
+                world.get(h).unwrap().record(record.tick).to_bytes(),
+                s.record
+            );
+            if s.parked {
+                assert_eq!(world.park(h), Some(id));
+                parked.insert(id);
+            }
+        }
+        self.dead = self.save.dead.clone();
+        (world, parked)
+    }
+
+    fn name(&mut self, id: u64) {
+        assert!(self.named.insert(id), "{id} was given twice");
+    }
+}
+
+/// Ships are hit, mined, rammed, split, parked and saved in any order, and the server crashes in between.
+/// No id is ever given twice, nothing dead comes back, and every save can be loaded.
+#[test]
+fn names_and_deaths_survive_crashes() {
+    let env = Env {
+        crushing: true,
+        ..SPACE
+    };
+    let (mut parts, mut deaths, mut crashes, mut waits) = (0, 0, 0, 0);
+    for seed in 0..250u64 {
+        let mut state = seed;
+        let mut roll = move |n: u64| {
+            state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
+            let z = (state ^ state >> 30).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+            let z = (z ^ z >> 27).wrapping_mul(0x94d0_49bb_1331_11eb);
+            (z ^ z >> 31) % n
+        };
+        let mut host = Host {
+            counter: 1 + roll(1 << 40),
+            save: Save::default(),
+            dead: BTreeSet::new(),
+            named: BTreeSet::new(),
+        };
+        // Some of these worlds lie at the very edge.
+        let edge = if roll(3) == 0 { FAR - 60.0 } else { 0.0 };
+        let (mut world, mut parked) = host.load(env);
+        for _ in 0..80 {
+            let live: Vec<_> = world.bodies().map(|(h, b)| (h, b.id())).collect();
+            if live.len() < 4 || roll(12) == 0 {
+                let size = [1 + roll(50), 1 + roll(9), 1 + roll(9)].map(|v| v as i32);
+                let at = |n: u64| n as f64 - 30.0;
+                let pos = DVec3::new(edge + at(roll(60)), at(roll(60)), at(roll(60)));
+                let mut b = ship(size, pos);
+                b.vel = DVec3::new(at(roll(60)), at(roll(60)), at(roll(60))) * 6.0;
+                b.spin = DVec3::Y * roll(3) as f64;
+                let on = size.map(|v| v / 2);
+                let at = DVec3::new(roll(40) as f64, 0.5, 0.5);
+                assert!(b.set_load(Load {
+                    key: roll(9),
+                    at,
+                    on,
+                    kg: 1.0 + roll(9000) as f64
+                }));
+                b.engines.push(Engine {
+                    at: on,
+                    push: Push::Lift(1e4),
+                });
+                let id = host.block(1).start;
+                // A block of parts above it may be in the engine already; both come from one counter.
+                if world.insert(id, b).is_ok() {
+                    host.name(id);
+                }
+            } else {
+                let (h, id) = live[roll(live.len() as u64) as usize];
+                let list = world.get(h).unwrap().hull().block_list();
+                let mut cells: Vec<_> = match roll(6).saturating_sub(3) {
+                    // A cut across, all but some, or a few.
+                    0 => {
+                        let x = list[roll(list.len() as u64) as usize].at[0];
+                        list.iter().map(|b| b.at).filter(|at| at[0] == x).collect()
+                    }
+                    1 => {
+                        let few = roll(30) as usize;
+                        list.iter().map(|b| b.at).skip(few).collect()
+                    }
+                    _ => (0..1 + roll(9))
+                        .map(|_| list[roll(list.len() as u64) as usize].at)
+                        .collect(),
+                };
+                cells.insert(roll(cells.len() as u64 + 1) as usize, [i32::MAX; 3]);
+                let broken = match roll(6) {
+                    0 | 1 => world.hit(h, &cells),
+                    2 => world.break_blocks(h, &cells).unwrap(),
+                    3 => {
+                        let edits: Vec<_> = cells
+                            .iter()
+                            .filter(|at| at[0] != i32::MAX)
+                            .enumerate()
+                            .map(|(i, &at)| Block {
+                                at,
+                                material: if i % 4 == 0 { PLATE } else { 0 },
+                            })
+                            .collect();
+                        let _ = world.edit(h, &edits).unwrap();
+                        Default::default()
+                    }
+                    _ => Default::default(),
+                };
+                for &part in &broken.severed {
+                    host.name(world.get(part).unwrap().id());
+                    parts += 1;
+                }
+                if broken.gone {
+                    host.dead.insert(id);
+                    deaths += 1;
+                }
+                if roll(6) == 0 && world.park(h).is_some() {
+                    assert!(!broken.gone);
+                    parked.insert(id);
+                }
+            }
+            if roll(5) == 0
+                && let Some(&id) = parked.iter().next()
+            {
+                parked.remove(&id);
+                world.unpark(id).unwrap();
+            }
+            // Saves happen between any two calls, not only after a step.
+            if roll(6) == 0 {
+                host.save(&world, &parked);
+            }
+            if roll(3) > 0 {
+                let ids: BTreeMap<_, _> = world.bodies().map(|(h, b)| (h.index, b.id())).collect();
+                world.step().unwrap();
+                for (h, severed) in &world.wreckage.splits {
+                    assert!(ids.contains_key(&h.index));
+                    for &part in severed {
+                        if let Some(b) = world.get(part) {
+                            host.name(b.id());
+                        }
+                        parts += 1;
+                    }
+                }
+                for &(_, id) in &world.wreckage.gone {
+                    host.dead.insert(id);
+                    deaths += 1;
+                }
+                waits += world
+                    .bodies()
+                    .filter(|(_, b)| {
+                        Hull::build(&b.hull().block_list(), palette())
+                            .unwrap()
+                            .in_pieces()
+                    })
+                    .count();
+            }
+            // Often too late.
+            if world.ids_left() < 5 && roll(8) == 0 {
+                assert!(world.grant(host.block(6)));
+            }
+            if roll(12) == 0 {
+                (world, parked) = host.load(env);
+                crashes += 1;
+            }
+            let all = world
+                .bodies()
+                .map(|(_, b)| b.id())
+                .chain(parked.iter().copied());
+            for id in all {
+                assert!(!host.dead.contains(&id), "seed {seed}: {id} is dead");
+                assert!(host.named.contains(&id), "seed {seed}: who is {id}?");
+            }
+        }
+    }
+    println!("{parts} parts, {deaths} deaths, {crashes} crashes, {waits} waits for ids");
+    assert!(parts > 500 && deaths > 500 && crashes > 500 && waits > 100);
+}

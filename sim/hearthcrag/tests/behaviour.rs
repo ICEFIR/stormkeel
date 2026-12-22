@@ -5,7 +5,7 @@ use hearthcrag::body::{Body, Engine, Env, Push};
 use hearthcrag::character::Character;
 use hearthcrag::hull::{Block, Hull};
 use hearthcrag::mesh::{DrawGrid, Quad};
-use hearthcrag::scenery::{empty_sky, flat_ground, palette, solid_box, terrain, test_hull};
+use hearthcrag::scenery::{self, empty_sky, flat_ground, palette, solid_box, terrain, test_hull};
 use hearthcrag::world::{TICK, World};
 use neutron_sim::handles::SlotHandle;
 
@@ -62,7 +62,7 @@ fn mass_and_inertia_match_a_solid_box() {
 
 #[test]
 fn free_fall_matches_half_g_t_squared() {
-    let mut world = World::new(
+    let mut world = scenery::world(
         empty_sky(),
         Env {
             air_density: 0.0,
@@ -88,7 +88,7 @@ fn free_fall_matches_half_g_t_squared() {
 /// momentum at `|L| / I_side`.
 #[test]
 fn torque_free_spin_precesses_at_the_analytic_rate() {
-    let mut world = World::new(empty_sky(), VACUUM, 1);
+    let mut world = scenery::world(empty_sky(), VACUUM, 1);
     let ship = add(
         &mut world,
         body(&solid_box([12, 4, 4]), DVec3::ZERO, DQuat::IDENTITY),
@@ -116,7 +116,7 @@ fn torque_free_spin_precesses_at_the_analytic_rate() {
 
 #[test]
 fn collision_conserves_momentum_and_loses_energy() {
-    let mut world = World::new(empty_sky(), VACUUM, 1);
+    let mut world = scenery::world(empty_sky(), VACUUM, 1);
     let a = add(
         &mut world,
         body(&test_hull(40, 9, 12), DVec3::ZERO, tilt(0.2, 0.3, 0.1)),
@@ -152,7 +152,7 @@ fn collision_conserves_momentum_and_loses_energy() {
 
 #[test]
 fn a_tilted_ship_settles_and_stays_put() {
-    let mut world = World::new(flat_ground(64), Env::default(), 1);
+    let mut world = scenery::world(flat_ground(64), Env::default(), 1);
     let ship = add(
         &mut world,
         body(
@@ -196,7 +196,7 @@ fn a_tilted_ship_settles_and_stays_put() {
 fn friction_decides_whether_a_box_slides() {
     // On a slope of angle a, a box holds when tan(a) < mu; tilting gravity is the same as tilting the floor.
     for (slope, slides) in [(0.4, false), (0.6, true)] {
-        let mut world = World::new(
+        let mut world = scenery::world(
             flat_ground(64),
             Env {
                 air_density: 0.0,
@@ -235,7 +235,7 @@ fn friction_decides_whether_a_box_slides() {
 /// `top * tanh(t / tau)`, with `tau = m * top / thrust`.
 #[test]
 fn engines_hover_the_ship_and_drive_it_against_drag() {
-    let mut world = World::new(empty_sky(), Env::default(), 1);
+    let mut world = scenery::world(empty_sky(), Env::default(), 1);
     // Symmetric about its centre, so engines on the centre line make no torque.
     let ship = add(
         &mut world,
@@ -277,7 +277,7 @@ fn fast_escort_does_not_tunnel() {
     let wall: Vec<Block> = solid_box([1, 40, 40]);
     for speed in [30.0, 120.0, 400.0] {
         for angle in [0.0, 0.5] {
-            let mut world = World::new(empty_sky(), VACUUM, 1);
+            let mut world = scenery::world(empty_sky(), VACUUM, 1);
             let target = add(
                 &mut world,
                 body(&wall, DVec3::new(60.0, -20.0, -20.0), DQuat::IDENTITY),
@@ -302,7 +302,7 @@ fn fast_escort_does_not_tunnel() {
 
 #[test]
 fn damage_keeps_mass_connectivity_and_momentum_exact() {
-    let mut world = World::new(empty_sky(), VACUUM, 1);
+    let mut world = scenery::world(empty_sky(), VACUUM, 1);
     let ship = add(
         &mut world,
         body(&test_hull(64, 13, 18), DVec3::ZERO, tilt(0.3, 0.2, 0.1)),
@@ -379,7 +379,7 @@ fn damage_keeps_mass_connectivity_and_momentum_exact() {
     assert!(own[0] != other[0]);
     let part = &world.get(cutaway.severed[0]).unwrap().hull();
     assert_eq!(part.mass(), part.recount());
-    let fresh = Hull::build(&part.block_list(), palette()).unwrap();
+    let fresh = Hull::build_in(part.room(), &part.block_list(), palette()).unwrap();
     assert_eq!(
         (part.surface_blocks(), &part.shape().brick_count),
         (fresh.surface_blocks(), &fresh.shape().brick_count)
@@ -445,7 +445,7 @@ fn deck_ship(world: &mut World) -> SlotHandle {
 
 /// Drives the deck ship through rolls, turns and climbs, and returns the character's path on deck.
 fn walk_on_deck(moving: bool, walk: DVec3, ticks: u32) -> Vec<DVec3> {
-    let mut world = World::new(empty_sky(), VACUUM, 1);
+    let mut world = scenery::world(empty_sky(), VACUUM, 1);
     let ship = deck_ship(&mut world);
     world
         .characters
@@ -500,7 +500,7 @@ fn a_character_stands_still_and_walks_steps_on_a_moving_deck() {
 
 #[test]
 fn a_character_jumps_falls_off_and_lands() {
-    let mut world = World::new(flat_ground(64), Env::default(), 1);
+    let mut world = scenery::world(flat_ground(64), Env::default(), 1);
     let ship = add(
         &mut world,
         body(&solid_box([10, 3, 10]), DVec3::ZERO, DQuat::IDENTITY),
@@ -535,7 +535,7 @@ fn a_character_jumps_falls_off_and_lands() {
 
 #[test]
 fn a_character_goes_with_the_part_under_its_feet() {
-    let mut world = World::new(empty_sky(), VACUUM, 1);
+    let mut world = scenery::world(empty_sky(), VACUUM, 1);
     let ship = add(
         &mut world,
         body(&solid_box([40, 2, 7]), DVec3::ZERO, DQuat::IDENTITY),
@@ -570,7 +570,7 @@ fn a_ram_spends_its_energy_on_blocks() {
         crushing: true,
         ..VACUUM
     };
-    let mut world = World::new(empty_sky(), env, 1);
+    let mut world = scenery::world(empty_sky(), env, 1);
     let hull = test_hull(60, 13, 18);
     let a = add(&mut world, body(&hull, DVec3::ZERO, DQuat::IDENTITY));
     let b = add(
@@ -615,7 +615,7 @@ fn equal_inputs_give_equal_hashes_on_any_thread_count() {
         let ground = terrain([-80, -4, -80], [80, 12, 80], |[x, y, z]| {
             y < 0 || (x * 7 + z * 3) % 41 < 2 && y < 5
         });
-        let mut world = World::new(ground, Env::default(), threads);
+        let mut world = scenery::world(ground, Env::default(), threads);
         let hull = test_hull(24, 7, 9);
         let ships: Vec<SlotHandle> = (0..6)
             .map(|i| {
@@ -704,7 +704,7 @@ fn soak_ten_minutes_stays_finite() {
     let arena = terrain([-124, -4, -124], [124, 80, 124], |[x, y, z]| {
         y < 0 || x.abs() > 120 || z.abs() > 120
     });
-    let mut world = World::new(arena, Env::default(), 4);
+    let mut world = scenery::world(arena, Env::default(), 4);
     let hull = test_hull(32, 9, 11);
     let mut ships: Vec<SlotHandle> = (0..8)
         .map(|i| {

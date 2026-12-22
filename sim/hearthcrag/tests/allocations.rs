@@ -8,8 +8,7 @@ use glam::{DQuat, DVec3};
 use hearthcrag::body::{Body, Env};
 use hearthcrag::character::Character;
 use hearthcrag::hull::Hull;
-use hearthcrag::scenery::{flat_ground, palette, solid_box, test_hull};
-use hearthcrag::world::World;
+use hearthcrag::scenery::{self, flat_ground, palette, solid_box, test_hull};
 
 struct Counting;
 
@@ -37,7 +36,7 @@ fn a_warm_tick_allocates_nothing() {
         crushing: false,
         ..Env::default()
     };
-    let mut world = World::new(flat_ground(64), env, 1);
+    let mut world = scenery::world(flat_ground(64), env, 1);
     let hull = Hull::build(&test_hull(32, 9, 11), palette()).unwrap();
     for (id, at) in [(1, -40.0), (2, 0.0), (3, 34.0)] {
         let at = DVec3::new(at, 0.1, 0.0);
@@ -78,7 +77,7 @@ fn a_warm_tick_allocates_nothing() {
         friction: 0.0,
         ..env
     };
-    let mut world = World::new(flat_ground(150), env, 8);
+    let mut world = scenery::world(flat_ground(150), env, 8);
     let hull = Hull::build(&solid_box([120, 10, 100]), palette()).unwrap();
     let start = DVec3::new(-60.0, 0.0, -50.0);
     let mut ship = Box::new(Body::new(hull, start, DQuat::IDENTITY));

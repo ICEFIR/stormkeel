@@ -372,18 +372,39 @@ pub fn any_near(balls: &Shape, target: &Shape, map: &Rigid, travel: f64, bricks:
     })
 }
 
-/// Adds the touches between the listed bricks and `target`.
+/// All numbers below `n` in an order in which any first few are spread evenly.
+pub fn spread(n: usize) -> impl Iterator<Item = usize> {
+    let gcd = |mut a: usize, mut b: usize| {
+        while b != 0 {
+            (a, b) = (b, a % b);
+        }
+        a
+    };
+    // Steps of the golden section never crowd.
+    let near = n * 618 / 1000 + 1;
+    let step = (near..).find(|&s| gcd(s, n.max(1)) == 1).unwrap();
+    (0..n).map(move |i| i * step % n)
+}
+
+/// Adds the touches between the listed bricks and `target`, until there are `most` in `out`. Returns how
+/// many bricks it looked at.
 pub fn touches(
     balls: &Shape,
     target: Target,
     map: &Rigid,
-    bricks: &[u32],
+    bricks: impl Iterator<Item = u32>,
     sample: Sample,
+    most: usize,
     out: &mut Vec<Touch>,
-) {
+) -> usize {
     let [nx, ny, _] = balls.solid.dims;
     let cull = Cull::new(target.shape, map);
-    for &brick in bricks {
+    let mut looked = 0;
+    for brick in bricks {
+        if out.len() >= most {
+            break;
+        }
+        looked += 1;
         let corner = balls.brick_at(brick).map(|v| v * BRICK);
         // Eighths of a brick: most of a brick near a surface is still too far from it.
         for part in 0..8 {
@@ -412,6 +433,9 @@ pub fn touches(
                         let p = row + map.rot.x_axis * i as f64;
                         let id = ((z * ny + y) * nx + bx + i) as u64;
                         ball_touches(target, p, BALL, LOOKAHEAD, |feature, normal, gap| {
+                            if out.len() >= most {
+                                return;
+                            }
                             let mut c = cell_of(&target.shape.solid, p).unwrap();
                             if feature < 27 {
                                 let f = feature as i32;
@@ -430,6 +454,7 @@ pub fn touches(
             }
         }
     }
+    looked
 }
 
 /// Kinds of normals that [`direction`] tells apart.

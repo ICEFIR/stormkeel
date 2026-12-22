@@ -7,8 +7,8 @@ use glam::{DQuat, DVec3};
 use hearthcrag::body::{Body, Env, Load};
 use hearthcrag::hull::{Block, Hull, Refused};
 use hearthcrag::record::{RECORD_BYTES, Record, Stale};
-use hearthcrag::scenery::{PLATE, empty_sky, flat_ground, palette, solid_box, terrain};
-use hearthcrag::world::{PART_ID, Unwelcome, World};
+use hearthcrag::scenery::{self, PLATE, empty_sky, flat_ground, palette, solid_box, terrain};
+use hearthcrag::world::{Unwelcome, World};
 
 const SPACE: Env = Env {
     gravity: 0.0,
@@ -43,8 +43,8 @@ fn a_replacement_lands_like_a_new_ship() {
         gravity: 9.81,
         ..SPACE
     };
-    let mut world = World::new(flat_ground(40), env, 1);
-    let mut other = World::new(empty_sky(), SPACE, 1);
+    let mut world = scenery::world(flat_ground(40), env, 1);
+    let mut other = scenery::world(empty_sky(), SPACE, 1);
     let size = [6, 2, 6];
     let h = world.insert(1, ship(size, DVec3::Y * 100.0, DVec3::X * 500.0));
     let k = other.insert(1, ship(size, DVec3::Y, DVec3::ZERO)).unwrap();
@@ -71,10 +71,10 @@ fn one_break_makes_at_most_two_ships() {
     }));
     let whole = blocks.len();
     let hull = Hull::build(&blocks, palette()).unwrap();
-    let mut world = World::new(empty_sky(), SPACE, 1);
+    let mut world = scenery::world(empty_sky(), SPACE, 1);
     let body = Body::new(hull, DVec3::ZERO, DQuat::IDENTITY);
     let h = world.insert(4, Box::new(body)).unwrap();
-    let mut gone = world.hit(h, &feet).len();
+    let mut gone = world.hit(h, &feet).removed.len();
     for _ in 0..10 {
         world.step().unwrap();
         gone += world.wreckage.debris_count as usize;
@@ -89,7 +89,7 @@ fn one_break_makes_at_most_two_ships() {
 fn a_crash_at_the_speed_limit_keeps_momentum() {
     for size in [[3, 6, 4], [3, 2, 2], [12, 4, 2], [20, 8, 4]] {
         for offset in [0.5, 2.5, 5.5] {
-            let mut world = World::new(empty_sky(), SPACE, 1);
+            let mut world = scenery::world(empty_sky(), SPACE, 1);
             let mut a = ship([10, 6, 4], -DVec3::X * 5.055, DVec3::ZERO);
             let at = DVec3::new(size[0] as f64 * 0.5, offset, 0.0);
             let mut b = ship(size, at, DVec3::ZERO);
@@ -119,7 +119,7 @@ fn a_crash_at_the_speed_limit_keeps_momentum() {
 #[test]
 fn a_spinning_ship_under_the_limit_keeps_its_speed() {
     for (size, spin) in [([18, 1, 1], 1200.0), ([18, 4, 4], 300.0)] {
-        let mut world = World::new(empty_sky(), SPACE, 1);
+        let mut world = scenery::world(empty_sky(), SPACE, 1);
         let mut b = ship(size, DVec3::ZERO, DVec3::X * 450.0);
         b.spin = DVec3::X * spin;
         let h = world.insert(1, b).unwrap();
@@ -135,7 +135,7 @@ fn a_spinning_ship_under_the_limit_keeps_its_speed() {
             crushing: true,
             ..SPACE
         };
-        let mut world = World::new(rock, env, 1);
+        let mut world = scenery::world(rock, env, 1);
         let mut b = ship([18, 1, 1], DVec3::new(-10.0, 0.5, 0.5), DVec3::X * 450.0);
         b.spin = DVec3::X * spin;
         world.insert(1, b).unwrap();
@@ -154,7 +154,7 @@ fn a_spinning_ship_under_the_limit_keeps_its_speed() {
 #[test]
 fn attitudes_are_made_unit_length() {
     for length in [0.9996, 1.0, 1.0004] {
-        let mut world = World::new(empty_sky(), SPACE, 1);
+        let mut world = scenery::world(empty_sky(), SPACE, 1);
         let mut a = ship([8, 3, 4], DVec3::ZERO, DVec3::ZERO);
         a.spin = DVec3::new(0.5, 1.0, 2.0);
         a.rot = DQuat::from_xyzw(0.0, 0.0, 0.0, length);
@@ -174,10 +174,10 @@ fn attitudes_are_made_unit_length() {
 /// The last block of a ship can be shot away like any other.
 #[test]
 fn a_single_block_can_be_shot() {
-    let mut world = World::new(empty_sky(), SPACE, 1);
+    let mut world = scenery::world(empty_sky(), SPACE, 1);
     let h = world.insert(3, ship([1; 3], DVec3::ZERO, DVec3::ZERO));
     let h = h.unwrap();
-    let mut lost = world.hit(h, &[[0; 3]]).len();
+    let mut lost = world.hit(h, &[[0; 3]]).removed.len();
     world.step().unwrap();
     lost += world.wreckage.debris_count as usize;
     assert_eq!((lost, world.bodies().count()), (1, 0));
@@ -186,7 +186,7 @@ fn a_single_block_can_be_shot() {
 /// A piece of scrap that spins near a stack of large ships must not make all of them expensive.
 #[test]
 fn spinning_scrap_does_not_slow_everyone_down() {
-    let mut world = World::new(flat_ground(80), Env::default(), 1);
+    let mut world = scenery::world(flat_ground(80), Env::default(), 1);
     for i in 0..3 {
         let at = DVec3::Y * (5.0 + 10.0 * i as f64);
         world
@@ -235,7 +235,7 @@ fn a_host_can_follow_every_block() {
         crushing: true,
         ..SPACE
     };
-    let mut world = World::new(empty_sky(), env, 1);
+    let mut world = scenery::world(empty_sky(), env, 1);
     let mut body = Body::new(hull, DVec3::ZERO, DQuat::IDENTITY);
     body.spin = DVec3::new(0.1, 0.3, 0.0);
     let h = world.insert(9, Box::new(body)).unwrap();
@@ -255,7 +255,7 @@ fn a_host_can_follow_every_block() {
             let post = |i: i32, y: i32| [i % 30 * 2, y, i / 30 * 2];
             let cut = (0..600).map(|i| post(i, 2));
             let cut: Vec<_> = cut.chain((40..600).map(|i| post(i, 19))).collect();
-            for lost in world.hit(h, &cut) {
+            for lost in world.hit(h, &cut).removed {
                 assert_eq!(mirror.get_mut(&9).unwrap().remove(&lost.at), Some(PLATE));
             }
         }
@@ -271,7 +271,7 @@ fn a_host_can_follow_every_block() {
         for (parent, severed) in &w.splits {
             for part in severed {
                 let part = world.get(*part).unwrap();
-                assert!(part.id() & PART_ID != 0);
+                assert!(part.id() >= 1 << 40, "from the block for parts");
                 let took = cells(part);
                 let old = mirror.get_mut(&name(*parent)).unwrap();
                 assert!(took.iter().all(|(at, m)| old.remove(at) == Some(*m)));
@@ -317,7 +317,7 @@ fn large_pieces_all_live_on() {
     };
     blocks.extend(joints.map(joint));
     let hull = Hull::build(&blocks, palette()).unwrap();
-    let mut world = World::new(empty_sky(), SPACE, 1);
+    let mut world = scenery::world(empty_sky(), SPACE, 1);
     let body = Body::new(hull, DVec3::ZERO, DQuat::IDENTITY);
     let h = world.insert(1, Box::new(body)).unwrap();
     let broken = world.break_blocks(h, &joints).unwrap();
@@ -351,7 +351,7 @@ fn equal_pieces_are_told_apart_by_their_lowest_cell() {
     blocks.extend(arms.iter().copied().map(arm));
     assert!(arms.contains(&hub));
     let hull = Hull::build(&blocks, palette()).unwrap();
-    let mut world = World::new(empty_sky(), SPACE, 1);
+    let mut world = scenery::world(empty_sky(), SPACE, 1);
     let body = Body::new(hull, DVec3::ZERO, DQuat::IDENTITY);
     let h = world.insert(1, Box::new(body)).unwrap();
     let broken = world.break_blocks(h, &arms).unwrap();
@@ -369,7 +369,7 @@ fn edits_happen_whole_or_not_at_all() {
         gravity: 9.81,
         ..SPACE
     };
-    let mut world = World::new(flat_ground(40), env, 1);
+    let mut world = scenery::world(flat_ground(40), env, 1);
     // A deck in a box with room for four more layers underneath.
     let mut snapshot = hearthcrag::snapshot::Snapshot::new([[0; 3], [8, 6, 8]]).unwrap();
     snapshot.copy(1, |_, cells| {
@@ -431,7 +431,7 @@ fn edits_happen_whole_or_not_at_all() {
 /// What the host stores brings the ship back where it was, moving as it did, and knows its blocks.
 #[test]
 fn a_stored_ship_comes_back() {
-    let mut world = World::new(empty_sky(), SPACE, 1);
+    let mut world = scenery::world(empty_sky(), SPACE, 1);
     let mut b = ship([12, 5, 7], DVec3::new(50.0, 80.0, -3.0), DVec3::X * 20.0);
     b.spin = DVec3::new(0.3, 1.0, -0.2);
     let h = world.insert(77, b).unwrap();
@@ -444,7 +444,7 @@ fn a_stored_ship_comes_back() {
 
     let record = Record::from_bytes(&stored).unwrap();
     assert_eq!((record.id, record.tick), (77, 5));
-    let mut again = World::new(empty_sky(), SPACE, 1);
+    let mut again = scenery::world(empty_sky(), SPACE, 1);
     let k = again.insert(record.id, record.restore(hull.clone(), &[]).unwrap());
     let k = k.unwrap();
     for _ in 0..100 {
@@ -486,7 +486,7 @@ fn a_stored_ship_comes_back() {
 /// A parked ship keeps still and safe, keeps its id, and goes on as it was.
 #[test]
 fn a_parked_ship_waits_unharmed() {
-    let mut world = World::new(empty_sky(), SPACE, 1);
+    let mut world = scenery::world(empty_sky(), SPACE, 1);
     let h = world.insert(5, ship([6, 3, 6], DVec3::ZERO, DVec3::X * 9.0));
     let id = world.park(h.unwrap()).unwrap();
     world.step().unwrap();
@@ -502,7 +502,7 @@ fn a_parked_ship_waits_unharmed() {
 /// Cargo weighs the ship down where it stands, and goes with the piece it stands on.
 #[test]
 fn loads_shift_the_balance_and_follow_their_block() {
-    let mut world = World::new(empty_sky(), SPACE, 1);
+    let mut world = scenery::world(empty_sky(), SPACE, 1);
     let mut b = ship([20, 2, 10], DVec3::ZERO, DVec3::ZERO);
     b.spin = DVec3::Y * 0.5;
     let load = |key, x, kg| Load {
@@ -555,7 +555,7 @@ fn unbreakable_ground_holds() {
             crushing: true,
             ..SPACE
         };
-        let mut world = World::new(rock(hard), env, 1);
+        let mut world = scenery::world(rock(hard), env, 1);
         let body = ship([8; 3], DVec3::Y * 5.0, -DVec3::Y * 80.0);
         world.insert(1, body).unwrap();
         let (mut dug, mut lost) = (Vec::new(), 0);
@@ -581,7 +581,7 @@ fn unbreakable_ground_holds() {
 /// same, and the pile is not searched again in each of them.
 #[test]
 fn many_steps_do_not_cost_many_searches() {
-    let mut world = World::new(empty_sky(), SPACE, 1);
+    let mut world = scenery::world(empty_sky(), SPACE, 1);
     for i in 0..4 {
         let at = DVec3::Y * (10.0 * i as f64);
         let slab = ship([120, 10, 100], at, DVec3::Z * 0.5);

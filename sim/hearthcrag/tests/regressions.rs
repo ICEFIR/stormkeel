@@ -4,7 +4,9 @@ use glam::{DQuat, DVec3};
 use hearthcrag::body::{Body, Engine, Env, Push};
 use hearthcrag::character::Character;
 use hearthcrag::hull::{Block, Hull, Refused};
-use hearthcrag::scenery::{PLATE, empty_sky, flat_ground, palette, solid_box, terrain, test_hull};
+use hearthcrag::scenery::{
+    self, PLATE, empty_sky, flat_ground, palette, solid_box, terrain, test_hull,
+};
 use hearthcrag::world::{GROUND, Unwelcome, World};
 use neutron_sim::handles::SlotHandle;
 
@@ -59,7 +61,7 @@ fn a_breakup_adds_few_bodies_and_loses_no_block() {
         .map(|at| Block { at, material: 1 })
         .collect();
     let hull = Hull::build(&blocks, palette()).unwrap();
-    let mut world = World::new(empty_sky(), VACUUM, 1);
+    let mut world = scenery::world(empty_sky(), VACUUM, 1);
     let ship = add(
         &mut world,
         Box::new(Body::new(hull, DVec3::ZERO, DQuat::IDENTITY)),
@@ -86,7 +88,7 @@ fn a_struck_body_does_not_pass_through_the_next() {
         (2, 2.2, 80.0),
         (3, 6.0, 300.0),
     ] {
-        let mut world = World::new(empty_sky(), VACUUM, 1);
+        let mut world = scenery::world(empty_sky(), VACUUM, 1);
         let (ram, small) = ([100, 40, 40], [n; 3]);
         let a = add(
             &mut world,
@@ -119,7 +121,7 @@ fn a_struck_body_does_not_pass_through_the_next() {
 /// Two boxes that stick after a face-on ram turn with the spin that momentum alone prescribes.
 #[test]
 fn a_plastic_ram_ends_with_the_analytic_spin() {
-    let mut world = World::new(empty_sky(), VACUUM, 1);
+    let mut world = scenery::world(empty_sky(), VACUUM, 1);
     let a = add(&mut world, solid([12, 6, 6], DVec3::ZERO, DQuat::IDENTITY));
     let b = add(
         &mut world,
@@ -143,7 +145,7 @@ fn a_plastic_ram_ends_with_the_analytic_spin() {
 #[test]
 fn a_small_box_between_two_ships_is_not_squeezed_flat() {
     for (n, speed) in [(2, 5.0), (2, 20.0), (5, 20.0), (10, 20.0)] {
-        let mut world = World::new(empty_sky(), VACUUM, 1);
+        let mut world = scenery::world(empty_sky(), VACUUM, 1);
         let ship = [100, 40, 40];
         let apart = 51.0 + n as f64 / 2.0;
         let a = add(&mut world, solid(ship, DVec3::X * -apart, DQuat::IDENTITY));
@@ -176,7 +178,7 @@ fn free_spin_never_gains_energy() {
             air_density: air,
             ..VACUUM
         };
-        let mut world = World::new(empty_sky(), env, 1);
+        let mut world = scenery::world(empty_sky(), env, 1);
         let ship = add(&mut world, solid(size, DVec3::ZERO, DQuat::IDENTITY));
         world.get_mut(ship).unwrap().spin = DVec3::new(rate, rate, 0.0);
         let start = world.get(ship).unwrap();
@@ -204,7 +206,7 @@ fn free_spin_never_gains_energy() {
 /// Walking from one deck to the next changes ship; so does everything the new deck does afterwards.
 #[test]
 fn a_character_walks_from_ship_to_ship() {
-    let mut world = World::new(empty_sky(), VACUUM, 1);
+    let mut world = scenery::world(empty_sky(), VACUUM, 1);
     let a = add(
         &mut world,
         solid([10, 2, 6], DVec3::new(5.0, 0.0, 0.0), DQuat::IDENTITY),
@@ -237,7 +239,7 @@ fn a_character_walks_from_ship_to_ship() {
 #[test]
 fn a_fast_fall_lands_on_a_thin_deck() {
     for speed in [30.0, 140.0, 900.0] {
-        let mut world = World::new(empty_sky(), VACUUM, 1);
+        let mut world = scenery::world(empty_sky(), VACUUM, 1);
         let deck = add(&mut world, solid([10, 1, 10], DVec3::ZERO, DQuat::IDENTITY));
         world
             .characters
@@ -259,7 +261,7 @@ fn a_fast_fall_lands_on_a_thin_deck() {
 fn resting_depth_does_not_depend_on_terrain_padding() {
     let depth = |floor: i32, half: i32| {
         let ground = terrain([-half, -floor, -half], [half, 0, half], |_| true);
-        let mut world = World::new(
+        let mut world = scenery::world(
             ground,
             Env {
                 crushing: false,
@@ -287,7 +289,7 @@ fn resting_depth_does_not_depend_on_terrain_padding() {
 fn a_shot_does_not_sink_into_a_wall() {
     for speed in [30.0, 300.0, 900.0] {
         for angle in [0.0, 0.4, 0.8] {
-            let mut world = World::new(empty_sky(), VACUUM, 1);
+            let mut world = scenery::world(empty_sky(), VACUUM, 1);
             let (wall, shot) = ([1, 40, 40], [5, 2, 3]);
             let w = add(&mut world, solid(wall, DVec3::X * 60.0, DQuat::IDENTITY));
             let rot = DQuat::from_rotation_y(angle);
@@ -310,7 +312,7 @@ fn creation_order_does_not_matter() {
             crushing: true,
             ..Env::default()
         };
-        let mut world = World::new(flat_ground(64), env, 1);
+        let mut world = scenery::world(flat_ground(64), env, 1);
         // An early removal leaves a free slot, so slots differ too.
         let spare = world
             .insert(99, solid([2; 3], DVec3::Y * 50.0, DQuat::IDENTITY))
@@ -347,7 +349,7 @@ fn creation_order_does_not_matter() {
 #[test]
 fn the_hash_covers_everything_that_decides_the_future() {
     let world = |change: &dyn Fn(&mut World, SlotHandle)| {
-        let mut world = World::new(flat_ground(16), VACUUM, 1);
+        let mut world = scenery::world(flat_ground(16), VACUUM, 1);
         let ship = add(
             &mut world,
             solid([4, 2, 4], DVec3::Y * 5.0, DQuat::IDENTITY),
@@ -362,7 +364,7 @@ fn the_hash_covers_everything_that_decides_the_future() {
     assert_eq!(plain, world(&|_, _| {}));
     type Change = dyn Fn(&mut World, SlotHandle);
     let changes: [&Change; 9] = [
-        &|w, s| assert_eq!(w.hit(s, &[[1, 1, 1]]).len(), 1),
+        &|w, s| assert_eq!(w.hit(s, &[[1, 1, 1]]).removed.len(), 1),
         &|w, s| w.get_mut(s).unwrap().force.x = 1.0,
         &|w, s| {
             w.get_mut(s).unwrap().engines.push(Engine {
@@ -405,7 +407,7 @@ fn bad_input_is_refused_before_it_does_harm() {
     weightless.kg[7] = 1;
     assert_eq!(hull(weightless), Err(Refused::BadMaterial(PLATE)));
 
-    let mut world = World::new(flat_ground(16), Env::default(), 1);
+    let mut world = scenery::world(flat_ground(16), Env::default(), 1);
     let ship = world
         .insert(5, solid([4, 2, 4], DVec3::Y * 1.0, DQuat::IDENTITY))
         .unwrap();
@@ -446,7 +448,7 @@ fn bad_input_is_refused_before_it_does_harm() {
 /// Work per tick grows with the neighbours a ship has, not with the square of the fleet.
 #[test]
 fn far_ships_are_not_compared() {
-    let mut world = World::new(empty_sky(), VACUUM, 1);
+    let mut world = scenery::world(empty_sky(), VACUUM, 1);
     let hull = Hull::build(&test_hull(24, 7, 9), palette()).unwrap();
     for i in 0..1000 {
         let at = DVec3::new((i % 100) as f64 * 40.0, 0.0, (i / 100) as f64 * 60.0);
@@ -468,7 +470,7 @@ fn split_searches_do_not_disturb_each_other() {
             crushing: true,
             ..Env::default()
         };
-        let mut world = World::new(flat_ground(140), env, threads);
+        let mut world = scenery::world(flat_ground(140), env, threads);
         for level in 0..4 {
             let at = DVec3::new(
                 3.0 * level as f64,

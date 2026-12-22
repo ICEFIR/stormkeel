@@ -6,9 +6,10 @@ use std::sync::Arc;
 
 use glam::DVec3;
 
+use crate::body::Env;
 use crate::grid::BitGrid;
 use crate::hull::{Block, Materials, Palette};
-use crate::world::Terrain;
+use crate::world::{Terrain, World};
 
 pub const PLATE: u8 = 1;
 pub const DECK: u8 = 2;
@@ -177,4 +178,11 @@ pub fn canyon(half_length: i32, wall: i32, rough: f64) -> Terrain {
             y < 110 && z as f64 + 0.5 > face - shelf
         },
     )
+}
+
+/// A world for tests: it has ids for more parts than will ever come off.
+pub fn world(terrain: Terrain, env: Env, threads: usize) -> World {
+    let mut world = World::new(terrain, env, threads);
+    assert!(world.grant(1 << 40..1 << 50));
+    world
 }

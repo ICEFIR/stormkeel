@@ -15,7 +15,7 @@ use hearthcrag::character::Character;
 use hearthcrag::helm::Helm;
 use hearthcrag::hull::{Block, Hull};
 use hearthcrag::mesh::{DrawGrid, SECTION_BYTES, Section};
-use hearthcrag::scenery::{canyon, empty_sky, flat_ground, load_shape, palette, test_hull};
+use hearthcrag::scenery::{self, canyon, empty_sky, flat_ground, load_shape, palette, test_hull};
 use hearthcrag::snapshot::{Cells, Snapshot};
 use hearthcrag::world::{TICK, Terrain, World};
 use neutron_sim::handles::SlotHandle;
@@ -256,7 +256,7 @@ fn create(b: &mut Bench) {
                     DQuat::IDENTITY,
                 ))
             });
-            let mut world = World::new(empty_sky(), Env::default(), 1);
+            let mut world = scenery::world(empty_sky(), Env::default(), 1);
             let ship = b.time(&format!("create/{name}/tick_insert"), run, 0, || {
                 add(&mut world, body)
             });
@@ -348,7 +348,7 @@ fn cruise(b: &mut Bench) {
     for run in 0..RUNS {
         // High over the canyon, and down in it 20 blocks above the floor, where terrain search runs.
         for (name, height) in [("cruise/high", 260.0), ("cruise/low_over_ground", 52.0)] {
-            let mut world = World::new(b.canyon(500, 160, 0.0), Env::default(), 1);
+            let mut world = scenery::world(b.canyon(500, 160, 0.0), Env::default(), 1);
             let mut ship = placed(&hull, DVec3::new(-250.0, height, 40.0), DQuat::IDENTITY);
             fit_engines(&mut ship, 2e8);
             let ship = add(&mut world, ship);
@@ -397,7 +397,7 @@ fn rest(b: &mut Bench) {
     let hull = b.ship(FLAGSHIP);
     for run in 0..RUNS.min(3) {
         for (name, tilted) in [("rest/level_drop", false), ("rest/tilted_drop", true)] {
-            let mut world = World::new(flat_ground(256), Env::default(), 1);
+            let mut world = scenery::world(flat_ground(256), Env::default(), 1);
             let rot = if tilted {
                 DQuat::from_rotation_x(0.12) * DQuat::from_rotation_z(0.06)
             } else {
@@ -451,7 +451,7 @@ fn worst(b: &mut Bench) {
     for (threads, run) in [1, 8].into_iter().flat_map(|t| (0..3).map(move |r| (t, r))) {
         let case = |name: &str| format!("worst/{name}/{threads}_threads");
         // Dropped on hills, tilted, with sideways speed.
-        let mut world = World::new(b.canyon(300, 60, 3.0), Env::default(), threads);
+        let mut world = scenery::world(b.canyon(300, 60, 3.0), Env::default(), threads);
         let ship = add(
             &mut world,
             placed(
@@ -465,7 +465,7 @@ fn worst(b: &mut Bench) {
             b.step(&case("slam_into_hills"), run, tick, &mut world);
         }
         // Two box ships landing flush on top of each other and sliding, on flat ground.
-        let mut world = World::new(flat_ground(256), Env::default(), threads);
+        let mut world = scenery::world(flat_ground(256), Env::default(), threads);
         for level in 0..3 {
             let ship = add(
                 &mut world,
@@ -481,7 +481,7 @@ fn worst(b: &mut Bench) {
             b.step(&case("three_box_ships_flush"), run, tick, &mut world);
         }
         // Flagship driven bow first into another while both lie on the ground.
-        let mut world = World::new(flat_ground(400), Env::default(), threads);
+        let mut world = scenery::world(flat_ground(400), Env::default(), threads);
         let a = add(
             &mut world,
             placed(&hull, DVec3::new(-170.0, 33.0, 0.0), DQuat::IDENTITY),
@@ -504,7 +504,7 @@ fn scrape(b: &mut Bench) {
     let hull = b.ship(FLAGSHIP);
     for (name, rough) in [("scrape/smooth_cliff", 0.0), ("scrape/rough_cliff", 3.0)] {
         for run in 0..RUNS.min(3) {
-            let mut world = World::new(b.canyon(500, 160, rough), Env::default(), 1);
+            let mut world = scenery::world(b.canyon(500, 160, rough), Env::default(), 1);
             let ship = add(
                 &mut world,
                 placed(&hull, DVec3::new(-250.0, 60.0, 90.0), DQuat::IDENTITY),
@@ -562,7 +562,7 @@ fn ram(b: &mut Bench) {
         ("ram/stacked_hulls", 0.0, 0.0),
     ] {
         for run in 0..RUNS.min(3) {
-            let mut world = World::new(empty_sky(), calm, 1);
+            let mut world = scenery::world(empty_sky(), calm, 1);
             let a = add(&mut world, placed(&hull, DVec3::ZERO, DQuat::IDENTITY));
             let away = if name == "ram/stacked_hulls" {
                 DVec3::new(10.0, 75.0, 8.0)
@@ -594,7 +594,7 @@ fn ram(b: &mut Bench) {
     let escort = b.ship("hull1k");
     for speed in [50.0, 200.0, 600.0] {
         for run in 0..RUNS.min(3) {
-            let mut world = World::new(empty_sky(), calm, 1);
+            let mut world = scenery::world(empty_sky(), calm, 1);
             let big = add(&mut world, placed(&hull, DVec3::ZERO, DQuat::IDENTITY));
             let small = add(
                 &mut world,
@@ -667,7 +667,7 @@ fn damage(b: &mut Bench) {
         ];
         for (name, cells) in &cases {
             for run in 0..RUNS * 4 {
-                let mut world = World::new(empty_sky(), Env::default(), 1);
+                let mut world = scenery::world(empty_sky(), Env::default(), 1);
                 let ship = add(&mut world, placed(&hull, DVec3::ZERO, DQuat::IDENTITY));
                 let full = format!("damage/{ship_name}/{name}");
                 let out = b.time(&full, run, 0, || world.break_blocks(ship, cells).unwrap());
@@ -709,7 +709,7 @@ fn breakup(b: &mut Bench) {
     let hull = Hull::build(&blocks, palette()).unwrap();
     let feet: Vec<[i32; 3]> = (0..5000).map(|i| [i % 125 * 2, 5, i / 125 * 2]).collect();
     for run in 0..RUNS * 2 {
-        let mut world = World::new(empty_sky(), Env::default(), 1);
+        let mut world = scenery::world(empty_sky(), Env::default(), 1);
         let ship = add(&mut world, placed(&hull, DVec3::ZERO, DQuat::IDENTITY));
         let out = b.time("breakup/break", run, 0, || {
             world.break_blocks(ship, &feet).unwrap()
@@ -752,7 +752,7 @@ fn sizes(b: &mut Bench) {
         }
         let env = Env::default();
         for run in 0..RUNS {
-            let mut world = World::new(empty_sky(), env, 1);
+            let mut world = scenery::world(empty_sky(), env, 1);
             let mut ship = placed(&hull, DVec3::Y * 200.0, DQuat::IDENTITY);
             fit_engines(&mut ship, 1e8);
             ship.vel = DVec3::X * 20.0;
@@ -771,7 +771,7 @@ fn sizes(b: &mut Bench) {
         }
         for run in 0..RUNS {
             // Falls three blocks onto rock.
-            let mut world = World::new(flat_ground(200), env, 1);
+            let mut world = scenery::world(flat_ground(200), env, 1);
             let up = DVec3::Y * (height as f64 * 0.5 + 3.0);
             add(&mut world, placed(&hull, up, DQuat::IDENTITY));
             for tick in 0..200 {
@@ -780,7 +780,7 @@ fn sizes(b: &mut Bench) {
         }
         for run in 0..RUNS {
             // Bow first into the side of another one.
-            let mut world = World::new(
+            let mut world = scenery::world(
                 empty_sky(),
                 Env {
                     gravity: 0.0,
@@ -849,7 +849,7 @@ fn draw(b: &mut Bench) {
 /// at a closing speed of 30 m/s while the escorts dive on them.
 fn fleet(b: &mut Bench, threads: usize, battle: bool) -> (World, Vec<SlotHandle>) {
     let (big, small) = (b.ship(FLAGSHIP), b.ship("hull1k"));
-    let mut world = World::new(b.canyon(700, 460, 0.0), Env::default(), threads);
+    let mut world = scenery::world(b.canyon(700, 460, 0.0), Env::default(), threads);
     let mut ships = Vec::new();
     for i in 0..8 {
         let (col, row) = (i % 4, i / 4);
@@ -967,7 +967,7 @@ fn soak(b: &mut Bench) {
     let (big, small) = (b.ship(FLAGSHIP), b.ship("hull1k"));
     let mut reference: Option<Vec<u64>> = None;
     for threads in [1, 2, 8] {
-        let mut world = World::new(b.canyon(400, 160, 2.0), Env::default(), threads);
+        let mut world = scenery::world(b.canyon(400, 160, 2.0), Env::default(), threads);
         let flagship = add(
             &mut world,
             placed(&big, DVec3::new(0.0, 60.0, 80.0), DQuat::IDENTITY),

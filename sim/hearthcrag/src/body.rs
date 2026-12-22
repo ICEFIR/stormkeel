@@ -163,8 +163,8 @@ pub struct Body {
     lift_arm: DVec3,
     /// Names the ship in every ordering decision; the world sets it.
     pub(crate) id: u64,
-    /// Parts split off so far, for naming the next one.
-    pub(crate) parts: u64,
+    /// Whether it may part at the end of this step.
+    pub(crate) parts: bool,
     /// Lost blocks since the world last looked whether enough is left.
     pub(crate) worn: bool,
     /// Fastest any point of the ship may move this tick, m/s.
@@ -178,7 +178,7 @@ pub struct Body {
 }
 
 digested!(Body {
-    hull, loads, motion, com, mass, drag, spin_drag, radius, extent, id, parts, worn, sound, seen,
+    hull, loads, motion, com, mass, drag, spin_drag, radius, extent, id, worn, sound, seen,
 } skip {
     inertia: "follows from hull",
     inv_inertia: "follows from hull",
@@ -187,6 +187,7 @@ digested!(Body {
     lift: "summed again before use",
     lift_arm: "summed again before use",
     limit: "set again before use",
+    parts: "set again before use",
     age: "nothing reads it but the host",
 });
 
@@ -219,7 +220,7 @@ impl Body {
             lift: 0.0,
             lift_arm: DVec3::ZERO,
             id: 0,
-            parts: 0,
+            parts: false,
             worn: false,
             limit: 0.0,
             age: 0,
@@ -289,12 +290,12 @@ impl Body {
 
     /// Sets a load, replacing the one with the same key; 0 kg takes it away. The ship keeps its motion.
     /// Returns false and changes nothing if the weight is no number from 0 to [`MAX_LOAD_KG`], the cell
-    /// that carries it is not in [`Hull::room`], or it acts further than [`MAX_LENGTH`] from that cell.
+    /// that carries it is not in [`Hull::room`], or it acts more than [`MAX_LENGTH`] blocks from that cell
+    /// along some axis.
     /// Whatever becomes of the ship, a load that was taken once passes this again.
     pub fn set_load(&mut self, load: Load) -> bool {
-        let far = (load.at - DVec3::from_array(load.on.map(f64::from))).abs();
-        // The point may be anywhere in the cell.
-        let near = far.is_finite() && far.max_element() <= MAX_LENGTH as f64 + 1.0;
+        let far = (load.at - DVec3::from_array(load.on.map(|v| v as f64 + 0.5))).abs();
+        let near = far.is_finite() && far.max_element() <= MAX_LENGTH as f64 + 0.5;
         let carried = self.hull.is_inside(self.hull.to_hull(load.on));
         if !(near && carried && load.kg >= 0.0 && load.kg <= MAX_LOAD_KG) {
             return false;
@@ -314,7 +315,7 @@ impl Body {
     pub fn record(&self, tick: u64) -> Record {
         Record {
             id: self.id,
-            parts: self.parts,
+            loads: Record::mark(&self.loads),
             room: self.hull.room(),
             centre: self.centre(),
             pos: self.motion.pos,
@@ -590,9 +591,32 @@ impl Body {
     }
 
     pub(crate) fn move_by(&mut self, linear: DVec3, h: f64) {
-        self.motion.pos =
-            (self.motion.pos + linear * h).clamp(DVec3::splat(-FAR), DVec3::splat(FAR));
+        self.motion.pos += linear * h;
         self.turn(h);
+    }
+
+    /// The world box around all cells the ship may ever have. Whatever breaks off has its own inside.
+    fn reach(&self) -> [DVec3; 2] {
+        let f = self.frame();
+        let [lo, hi] = self.hull.room();
+        let [lo, hi] = [lo, hi].map(|c| DVec3::from_array(self.hull.to_hull(c).map(f64::from)));
+        let (centre, h) = (f.apply((lo + hi) * 0.5), (hi - lo) * 0.5);
+        let half = f.rot.x_axis.abs() * h.x + f.rot.y_axis.abs() * h.y + f.rot.z_axis.abs() * h.z;
+        [centre - half, centre + half]
+    }
+
+    /// Keeps the ship in the world.
+    pub(crate) fn hold_back(&mut self) {
+        // No cell and no load is further than this from the centre of mass.
+        const NEAR: f64 = 8.0 * MAX_LENGTH as f64;
+        if self.motion.pos.abs().max_element() > FAR - NEAR {
+            let [lo, hi] = self.reach();
+            let over = (hi - FAR).max(DVec3::ZERO) + (lo + FAR).min(DVec3::ZERO);
+            // A hair is rounding. A ship that was held back once is not moved again.
+            if over.abs().max_element() > 1e-3 {
+                self.motion.pos -= over;
+            }
+        }
     }
 
     /// Free rotation by the implicit midpoint rule in the turning frame. Energy and momentum are both
@@ -664,8 +688,9 @@ impl Body {
             && self.motion.rot.is_finite()
     }
 
-    /// Whether the state is one the engine can go on from. Speed is not checked, because too much of it
-    /// is only cut down.
+    /// Whether the state is one the engine can go on from. This is the one check for ships that enter, come
+    /// back or live. A part passes if its ship does: it moves as that did, and its box lies inside. Speed is
+    /// not checked, because too much of it is only cut down.
     pub(crate) fn is_sound(&self) -> bool {
         let speeds = self
             .motion
@@ -674,7 +699,8 @@ impl Body {
             .max(self.motion.spin.abs())
             .max_element();
         self.is_finite()
-            && self.motion.pos.abs().max_element() <= FAR
+            // Rounding may put a corner a hair outside.
+            && self.reach().iter().all(|c| c.abs().max_element() <= FAR + 1.0)
             && (self.motion.rot.length_squared() - 1.0).abs() < ROUNDED
             && speeds <= 1e12
     }

@@ -3,7 +3,7 @@
 use glam::{DQuat, DVec3};
 use hearthcrag::body::{Body, Env};
 use hearthcrag::hull::{Block, Hull, Refused};
-use hearthcrag::scenery::{DECK, PLATE, empty_sky, palette, solid_box, terrain};
+use hearthcrag::scenery::{self, DECK, PLATE, empty_sky, palette, solid_box, terrain};
 use hearthcrag::snapshot::Snapshot;
 use hearthcrag::world::{TICK, World};
 
@@ -35,7 +35,7 @@ fn time_passes_for_everyone() {
             ([10, 80, 10], 580.0, 3.0),
             ([10, 10, 10], 990.0, 0.0),
         ] {
-            let mut world = World::new(empty_sky(), Env { crushing, ..SPACE }, 1);
+            let mut world = scenery::world(empty_sky(), Env { crushing, ..SPACE }, 1);
             let mut a = ship(size, PLATE, -DVec3::X * 10.0, DVec3::X * speed);
             a.spin = DVec3::Z * spin;
             let b = ship(size, PLATE, DVec3::X * 10.0, -DVec3::X * speed);
@@ -62,7 +62,7 @@ fn time_passes_for_everyone() {
             crushing: false,
             ..SPACE
         };
-        let mut world = World::new(wall, env, 1);
+        let mut world = scenery::world(wall, env, 1);
         let turn = 0.8f64;
         let vel = DVec3::new(turn.cos(), 0.0, turn.sin()) * speed;
         let mut b = ship([3, 2, 2], PLATE, -DVec3::X * 10.0, vel);
@@ -106,7 +106,7 @@ fn late_edits_are_checked_and_split_at_once() {
             continue;
         }
         let hull = hull.unwrap();
-        let mut world = World::new(empty_sky(), SPACE, 1);
+        let mut world = scenery::world(empty_sky(), SPACE, 1);
         let body = Body::new(hull, DVec3::ZERO, DQuat::IDENTITY);
         world.insert(id, Box::new(body)).unwrap();
         world.step().unwrap();
@@ -119,7 +119,7 @@ fn late_edits_are_checked_and_split_at_once() {
 fn damage_stays_where_it_was_done() {
     for speed in [150.0, 250.0] {
         let floors = terrain([-24, -124, -24], [24, 0, 24], |c| c[1] >= -4 || c[1] < -120);
-        let mut world = World::new(floors, SPACE, 1);
+        let mut world = scenery::world(floors, SPACE, 1);
         let b = ship([10, 20, 10], PLATE, DVec3::Y * 10.01, -DVec3::Y * speed);
         let h = world.insert(1, b).unwrap();
         while world.get(h).unwrap().pos.y > -40.0 {
@@ -142,11 +142,11 @@ fn damage_stays_where_it_was_done() {
 #[test]
 fn equal_hashes_mean_equal_futures_after_a_miss() {
     let run = |shoot: bool| {
-        let mut world = World::new(empty_sky(), SPACE, 1);
+        let mut world = scenery::world(empty_sky(), SPACE, 1);
         let small = ship([2, 2, 1], PLATE, DVec3::ZERO, DVec3::ZERO);
         let h = world.insert(1, small).unwrap();
         if shoot {
-            assert!(world.hit(h, &[[999; 3]]).is_empty());
+            assert!(world.hit(h, &[[999; 3]]).removed.is_empty());
         }
         let before = world.state_hash();
         world.step().unwrap();
@@ -159,7 +159,7 @@ fn equal_hashes_mean_equal_futures_after_a_miss() {
 #[test]
 fn fragments_take_their_energy_out_of_the_books() {
     for common in [0.0, 300.0] {
-        let mut world = World::new(empty_sky(), SPACE, 1);
+        let mut world = scenery::world(empty_sky(), SPACE, 1);
         let vel = DVec3::X * (200.0 + common);
         let a = ship([2; 3], DECK, -DVec3::X * 9.0, vel);
         world.insert(4, a).unwrap();
@@ -187,10 +187,10 @@ fn a_flood_of_fragments_is_counted_in_full() {
         })
     }));
     let hull = Hull::build(&blocks, palette()).unwrap();
-    let mut world = World::new(empty_sky(), SPACE, 1);
+    let mut world = scenery::world(empty_sky(), SPACE, 1);
     let body = Body::new(hull, DVec3::ZERO, DQuat::IDENTITY);
     let h = world.insert(1, Box::new(body)).unwrap();
-    assert_eq!(world.hit(h, &feet).len(), feet.len());
+    assert_eq!(world.hit(h, &feet).removed.len(), feet.len());
     world.step().unwrap();
     assert_eq!(world.wreckage.debris.len(), 4096);
     assert_eq!(world.wreckage.debris_count, 3200 * 39);
@@ -202,7 +202,7 @@ fn a_flood_of_fragments_is_counted_in_full() {
 /// Bad numbers cost the ship nothing but themselves: it flies on from where it was, at the speed it had.
 #[test]
 fn a_ship_given_nonsense_flies_on_without_a_jump() {
-    let mut world = World::new(empty_sky(), SPACE, 1);
+    let mut world = scenery::world(empty_sky(), SPACE, 1);
     let ship = ship([3; 3], PLATE, DVec3::ZERO, DVec3::X * 900.0);
     let h = world.insert(1, ship).unwrap();
     (0..5).for_each(|_| world.step().unwrap());

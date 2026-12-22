@@ -52,10 +52,16 @@ impl<T: Digested, const N: usize> Digested for [T; N] {
     }
 }
 
-impl<T: Digested> Digested for Vec<T> {
+impl<T: Digested> Digested for [T] {
     fn digest(&self, d: &mut Digest) {
         self.len().digest(d);
         self.iter().for_each(|v| v.digest(d));
+    }
+}
+
+impl<T: Digested> Digested for Vec<T> {
+    fn digest(&self, d: &mut Digest) {
+        self[..].digest(d);
     }
 }
 

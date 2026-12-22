@@ -7,7 +7,7 @@ use hearthcrag::digest::{Digest, Digested};
 use hearthcrag::group::BUDGET;
 use hearthcrag::hull::{Block, Hull};
 use hearthcrag::record::Record;
-use hearthcrag::scenery::{PLATE, empty_sky, flat_ground, palette, solid_box};
+use hearthcrag::scenery::{self, PLATE, empty_sky, flat_ground, palette, solid_box};
 use hearthcrag::world::World;
 use neutron_sim::handles::SlotHandle;
 
@@ -43,7 +43,7 @@ fn plates_do_not_cross_at_any_speed() {
     };
     for speed in [600.0, 950.0, 999.0, 1000.0] {
         for off in 0..12 {
-            let mut world = World::new(empty_sky(), env, 1);
+            let mut world = scenery::world(empty_sky(), env, 1);
             let plate = |side: f64| {
                 let at = DVec3::new(0.55, off as f64 * 0.5, 0.0) * side;
                 ship([1, 12, 4], at, DVec3::X * -speed * side)
@@ -68,7 +68,7 @@ fn plates_do_not_cross_at_any_speed() {
 
 /// A ram at 600 m/s, with or without a stack of slabs that press on each other nearby.
 fn ram_beside_slabs(slabs: u64, side: i32, touching: bool, budget: u64) -> (usize, World) {
-    let mut world = World::new(empty_sky(), SPACE, 1);
+    let mut world = scenery::world(empty_sky(), SPACE, 1);
     world.budget = budget;
     for i in 0..slabs {
         let speed = (slabs as f64 - 1.0 - 2.0 * i as f64) * 0.5;
@@ -121,7 +121,7 @@ fn a_crowd_does_not_slow_a_bystander() {
         friction: 0.0,
         ..SPACE
     };
-    let mut world = World::new(flat_ground(200), env, 1);
+    let mut world = scenery::world(flat_ground(200), env, 1);
     for i in 0..8 {
         let at = DVec3::new(-84.0, 1.0 + 2.0 * i as f64, 0.0);
         let slab = ship([160, 2, 160], at, DVec3::ZERO);
@@ -143,7 +143,7 @@ fn a_crowd_does_not_slow_a_bystander() {
 #[test]
 fn a_search_has_an_end() {
     for slabs in [8, 32] {
-        let mut world = World::new(empty_sky(), SPACE, 1);
+        let mut world = scenery::world(empty_sky(), SPACE, 1);
         for i in 0..slabs {
             let speed = (slabs as f64 - 1.0 - 2.0 * i as f64) * 0.5;
             let at = DVec3::Y * (2.0 * i as f64);
@@ -168,7 +168,7 @@ fn a_search_has_an_end() {
 /// A weapon lists its cells in any order.
 #[test]
 fn a_miss_does_not_protect_the_last_block() {
-    let mut world = World::new(empty_sky(), SPACE, 1);
+    let mut world = scenery::world(empty_sky(), SPACE, 1);
     let fresh = |id, world: &mut World| -> SlotHandle {
         world
             .insert(id, ship([1; 3], DVec3::Y * 9.0 * id as f64, DVec3::ZERO))
@@ -201,6 +201,8 @@ fn marks(world: &World) -> Vec<(u64, u64)> {
 /// A new world from nothing but what a host stores: blocks, engines, loads and the bytes of the records.
 fn reload(world: &World) -> World {
     let mut again = World::new(empty_sky(), world.env, 1);
+    // The rest of the ids, so that both name their parts alike.
+    assert!(again.grant((1 << 50) - world.ids_left()..1 << 50));
     for (_, b) in world.bodies() {
         let record = Record::from_bytes(&b.record(world.tick()).to_bytes()).unwrap();
         let hull = Hull::build_in(record.room, &b.hull().block_list(), palette()).unwrap();
@@ -259,7 +261,7 @@ fn a_stored_world_goes_on_as_if_nothing_had_happened() {
             crushing: false,
             ..SPACE
         };
-        let mut world = World::new(empty_sky(), env, 1);
+        let mut world = scenery::world(empty_sky(), env, 1);
         world.insert(7, Box::new(body)).unwrap();
         let mut twin = reload(&world);
         for tick in 0..12 {
@@ -338,7 +340,7 @@ fn a_stored_world_goes_on_as_if_nothing_had_happened() {
 #[test]
 fn a_blow_too_large_for_a_tick_goes_on_in_the_next() {
     let layers = |side: i32| {
-        let mut world = World::new(empty_sky(), SPACE, 1);
+        let mut world = scenery::world(empty_sky(), SPACE, 1);
         let at = DVec3::new(15.1, 0.15, 0.0);
         let a = ship([30, side, side], -at, DVec3::X * 600.0);
         let b = ship([30, side, side], at, DVec3::ZERO);
@@ -362,4 +364,41 @@ fn a_blow_too_large_for_a_tick_goes_on_in_the_next() {
     let (small, large) = (layers(12), layers(44));
     assert!(small.1 == 0 && large.1 > 5, "{small:?} {large:?}");
     assert!(large.0 > small.0 * 0.9, "{small:?} {large:?}");
+}
+
+/// Without any budget a search still finds 512 touches, and never one more, however rough the surface is.
+#[test]
+fn the_least_a_search_may_do_is_also_the_most() {
+    type Keep = fn([i32; 3]) -> bool;
+    let shapes: [(&str, Keep); 4] = [
+        ("flat", |_| true),
+        ("stripes", |c| c[1] != 2 || c[0] % 2 == 0),
+        ("studs", |c| c[1] != 2 || (c[0] + c[2]) % 2 == 0),
+        ("few studs", |c| c[1] != 2 || c[0] % 9 == 0 && c[2] % 7 == 0),
+    ];
+    for (name, keep) in shapes {
+        for side in [6, 20, 40, 100, 190] {
+            let mut world = scenery::world(empty_sky(), SPACE, 1);
+            world.budget = 0;
+            let mut blocks = solid_box([side, 3, side]);
+            blocks.retain(|b| keep(b.at));
+            let hull = Hull::build(&blocks, palette()).unwrap();
+            for (id, turn) in [(1, 0.0), (2, std::f64::consts::PI)] {
+                let rot = DQuat::from_rotation_x(turn);
+                let at = DVec3::new(0.0, 0.0, if id == 1 { 0.0 } else { side as f64 });
+                let at = at + DVec3::Y * if id == 1 { 0.0 } else { 6.05 };
+                world
+                    .insert(id, Box::new(Body::new(hull.clone(), at, rot)))
+                    .unwrap();
+            }
+            world.step().unwrap();
+            // At rest there is one search in a tick.
+            let found = world.stats.touches;
+            assert!(found <= 512, "{name} {side}: {found}");
+            assert!(
+                found > 100 || side < 20 || name == "few studs",
+                "{name} {side}: {found}"
+            );
+        }
+    }
 }

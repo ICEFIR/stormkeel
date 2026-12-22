@@ -53,7 +53,7 @@ pub struct Hull {
     frayed: bool,
     /// Draw sections whose faces may have changed since the host last took them.
     pub(crate) dirty: Vec<bool>,
-    /// The blocks may not all hang together. No ship is in that state once a step has ended.
+    /// See [`Hull::in_pieces`].
     pub(crate) loose: bool,
     palette: Palette,
     /// Materials that may enter this hull. Every way in asks here.
@@ -93,7 +93,7 @@ pub const MAX_CELLS: i64 = 1 << 27;
 pub struct Damage {
     /// Blocks actually removed by the batch; cells that were already empty are ignored.
     pub removed: Vec<Block>,
-    /// Sections large enough to live on as ships.
+    /// Sections large enough to live on as ships, the largest first.
     pub severed: Vec<Hull>,
     /// Blocks of smaller fragments, for the host to turn into effects or items: the first
     /// [`MAX_DEBRIS`] of them. What is left of a ship tells its dirty sections.
@@ -258,6 +258,12 @@ impl Hull {
 
     pub fn mass(&self) -> MassSums {
         self.mass
+    }
+
+    /// Whether the blocks may not all hang together. After a step only a ship that waits for ids for its
+    /// parts is like that.
+    pub fn in_pieces(&self) -> bool {
+        self.loose
     }
 
     pub fn blocks(&self) -> u64 {
@@ -474,6 +480,11 @@ impl Hull {
         self.palette.strength[self.material[self.cell(c)] as usize]
     }
 
+    /// Looks whether the blocks really are in pieces.
+    pub(crate) fn recheck(&mut self) {
+        self.loose = self.loose && label(&self.shape.solid).sizes.len() > 1;
+    }
+
     fn mark_around(&mut self, c: [i32; 3]) {
         for n in face_neighbours(c).into_iter().chain([c]) {
             self.mark_dirty(n);
@@ -509,7 +520,16 @@ impl Hull {
         let big = by_size.partition_point(|&i| labels.sizes[i] >= BIG_PART);
         by_size.truncate(big + MAX_PARTS);
         let is_part = |i: usize| by_size.contains(&i);
-        let make = |(i, &b): (usize, &_)| is_part(i).then(|| Hull::empty(b, self.palette.clone()));
+        // The box of a part begins on a brick of this one, so it ends inside it: what fits into this hull's
+        // limits fits into those of its parts.
+        let make = |(i, b): (usize, &[[i32; 3]; 2])| {
+            let lo = self.to_hull(b[0]).map(|v| v / BRICK * BRICK);
+            is_part(i).then(|| {
+                let mut part = Hull::empty([self.to_host(lo), b[1]], self.palette.clone());
+                part.bounds = b.map(|c| part.to_hull(c));
+                part
+            })
+        };
         let mut parts: Vec<Option<Hull>> = bounds.iter().enumerate().map(make).collect();
         self.bounds = bounds[keep as usize].map(|b| self.to_hull(b));
         self.frayed = false;
@@ -542,7 +562,8 @@ impl Hull {
             part.blocks += len as u64;
             self.blocks -= len as u64;
         }
-        for mut part in parts.into_iter().flatten() {
+        for i in by_size {
+            let mut part = parts[i].take().unwrap();
             part.shape.finish();
             part.surface_blocks = part.shape.surface.count();
             damage.severed.push(part);

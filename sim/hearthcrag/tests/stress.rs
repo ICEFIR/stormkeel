@@ -10,7 +10,9 @@ use hearthcrag::character::Character;
 use hearthcrag::group::BUDGET;
 use hearthcrag::hull::{Block, Hull, Materials, Palette};
 use hearthcrag::record::Record;
-use hearthcrag::scenery::{canyon, empty_sky, flat_ground, palette, solid_box, terrain, test_hull};
+use hearthcrag::scenery::{
+    self, canyon, empty_sky, flat_ground, palette, solid_box, terrain, test_hull,
+};
 use hearthcrag::snapshot::Snapshot;
 use hearthcrag::world::{MAX_SPEED, TICK, Terrain, World};
 use neutron_sim::handles::SlotHandle;
@@ -293,8 +295,8 @@ fn run(seed: u64, ticks: u64, totals: &Totals) {
     let floating = closed && !env.crushing && ground.shape().solid.count() == 0;
     let twin_threads = if seed.is_multiple_of(50) { 2 } else { 1 };
     let mut worlds = [
-        World::new(ground.clone(), env, 1),
-        World::new(ground, env, twin_threads),
+        scenery::world(ground.clone(), env, 1),
+        scenery::world(ground, env, twin_threads),
     ];
     // Every other world has no budget at all, so that whatever is left out when there is too much to do is
     // left out all the time.

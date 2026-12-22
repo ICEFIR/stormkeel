@@ -10,7 +10,7 @@ use hearthcrag::contact::Rigid;
 use hearthcrag::helm::Helm;
 use hearthcrag::hull::Hull;
 use hearthcrag::mesh::{DrawGrid, Quad, Section};
-use hearthcrag::scenery::{PLATE, canyon, empty_sky, load_shape, palette};
+use hearthcrag::scenery::{self, PLATE, canyon, empty_sky, load_shape, palette};
 use hearthcrag::world::{TICK, Terrain, World};
 use neutron_sim::handles::SlotHandle;
 use rayon::prelude::*;
@@ -258,7 +258,7 @@ fn yaw(a: f64) -> DQuat {
 fn fly(film: &mut Film, big: &Hull, small: &Hull) {
     let terrain = canyon(450, 160, 3.0);
     film.set_ground(&terrain);
-    let mut world = World::new(terrain, Env::default(), 8);
+    let mut world = scenery::world(terrain, Env::default(), 8);
     let ship = add(
         &mut world,
         placed(big, DVec3::new(-120.0, 150.0, 40.0), DQuat::IDENTITY),
@@ -317,7 +317,7 @@ fn walk(film: &mut Film, big: &Hull) {
         friction: 0.5,
         crushing: true,
     };
-    let mut world = World::new(empty_sky(), calm, 1);
+    let mut world = scenery::world(empty_sky(), calm, 1);
     let ship = add(&mut world, placed(big, DVec3::ZERO, DQuat::IDENTITY));
     // The longest walkable stretch: find the tallest block under a start point and stand on it.
     let blocks = big.block_list();
@@ -389,7 +389,7 @@ fn walk(film: &mut Film, big: &Hull) {
 
 /// Along a rough cliff at full power: ledges are carved away as far as the ship's energy reaches.
 fn grind(film: &mut Film, big: &Hull) {
-    let mut world = World::new(canyon(450, 160, 5.0), Env::default(), 8);
+    let mut world = scenery::world(canyon(450, 160, 5.0), Env::default(), 8);
     film.set_ground(world.terrain());
     let ship = add(
         &mut world,
@@ -433,7 +433,7 @@ fn grind(film: &mut Film, big: &Hull) {
 
 /// Two flagships at 60 m/s; whatever breaks, breaks by contact alone.
 fn ram(film: &mut Film, big: &Hull) {
-    let mut world = World::new(canyon(450, 300, 3.0), Env::default(), 8);
+    let mut world = scenery::world(canyon(450, 300, 3.0), Env::default(), 8);
     film.set_ground(world.terrain());
     let a = add(
         &mut world,

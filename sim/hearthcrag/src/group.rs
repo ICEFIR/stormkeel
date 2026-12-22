@@ -29,7 +29,7 @@ use rayon::prelude::*;
 use crate::body::{Body, Env};
 use crate::contact::{
     DIRECTIONS, Dug, LOOKAHEAD, Reducer, Rigid, Sample, Target, Touch, any_near, cell_at,
-    direction, near_bricks, touches,
+    direction, near_bricks, spread, touches,
 };
 use crate::digest::digested;
 use crate::grid::{BRICK, Shape};
@@ -976,6 +976,7 @@ impl Group {
                 b.rot = (turn * b.rot).normalize();
                 b.spin = turn * b.spin;
             }
+            b.hold_back();
             if self.roles[i] != Role::Fast {
                 continue;
             }
@@ -1235,40 +1236,58 @@ impl Pair {
             deep,
         } = scratch;
         let active = &state.active;
-        let mut find = |sample: Sample, found: &mut Vec<Touch>| {
-            found.clear();
-            if !(parallel && active.len() > SPLIT) {
-                touches(balls, target, &map, active, sample, found);
-                return;
-            }
-            // Chunks come back in list order, so the result is the same as from one thread.
-            let count = active.len().div_ceil(SPLIT / 2);
-            if parts.len() < count {
-                parts.resize_with(count, Vec::new);
-            }
-            let chunks = active.par_chunks(SPLIT / 2);
-            chunks.zip(&mut parts[..count]).for_each(|(bricks, out)| {
-                out.clear();
-                touches(balls, target, &map, bricks, sample, out);
-            });
-            parts[..count]
-                .iter()
-                .for_each(|p| found.extend_from_slice(p));
-        };
         // A flat face has 64 blocks a brick. Most listed bricks turn out to be out of reach, so where that
         // would be too much, a sample tells how much there really is.
-        let rate = |blocks: u64| blocks.div_ceil(allowed.0).next_power_of_two() as u32;
-        sample.every = rate(active.len() as u64 * 64);
-        find(sample, found);
-        let seen = found.len() as u64;
-        let mut count = seen;
-        let needed = rate(seen * sample.every as u64);
-        if needed < sample.every {
-            sample.every = needed;
-            find(sample, found);
-            count += found.len() as u64;
+        let rate = |blocks: u64, room: u64| blocks.div_ceil(room).next_power_of_two() as u32;
+        sample.every = rate(active.len() as u64 * 64, allowed.0);
+        let least = allowed.0 <= LEAST_TOUCHES;
+        let mut unseen = 1.0;
+        found.clear();
+        let mut count;
+        if sample.every == 1 && !least {
+            // A surface rougher than that may overdraw the budget, once.
+            if parallel && active.len() > SPLIT {
+                // Chunks come back in list order, so the result is the same as from one thread.
+                let chunks = active.len().div_ceil(SPLIT / 2);
+                if parts.len() < chunks {
+                    parts.resize_with(chunks, Vec::new);
+                }
+                let each = active.par_chunks(SPLIT / 2).zip(&mut parts[..chunks]);
+                each.for_each(|(bricks, out)| {
+                    out.clear();
+                    let bricks = bricks.iter().copied();
+                    touches(balls, target, &map, bricks, sample, usize::MAX, out);
+                });
+                let parts = parts[..chunks].iter();
+                parts.for_each(|p| found.extend_from_slice(p));
+            } else {
+                let bricks = active.iter().copied();
+                touches(balls, target, &map, bricks, sample, usize::MAX, found);
+            }
+            count = found.len() as u64;
+        } else {
+            // What is allowed is a ceiling here. Bricks come in an order in which any number of them is an
+            // even sample, so it does no harm to stop, and those that were seen stand for the others.
+            let n = active.len();
+            let order = || spread(n).map(|i| active[i]);
+            let most = allowed.0 as usize;
+            let looked = touches(balls, target, &map, order(), sample, most, found);
+            count = found.len() as u64;
+            unseen = n as f64 / looked.max(1) as f64;
+            let room = allowed.0 - count;
+            if looked == n && room > 0 && sample.every > 1 {
+                let finer = rate(count * sample.every as u64, room);
+                if finer < sample.every {
+                    sample.every = finer;
+                    found.clear();
+                    let most = room as usize;
+                    let looked = touches(balls, target, &map, order(), sample, most, found);
+                    count += found.len() as u64;
+                    unseen = n as f64 / looked.max(1) as f64;
+                }
+            }
         }
-        let weight = sample.weight();
+        let weight = sample.weight() * unseen;
         let coarse = weight > 1.0;
         state.turn = state.turn.wrapping_add(coarse as u32);
         std::mem::swap(&mut state.held, &mut state.old);
@@ -1305,7 +1324,16 @@ impl Pair {
             near.rotate_left(first);
             near.truncate(2 * MAX_CRUSH / 64);
             deep.clear();
-            touches(balls, target, &map, &near, Sample::ALL, deep);
+            let most = 2 * MAX_CRUSH;
+            touches(
+                balls,
+                target,
+                &map,
+                near.into_iter(),
+                Sample::ALL,
+                most,
+                deep,
+            );
             count += deep.len() as u64;
             std::mem::swap(found, deep);
         }
