@@ -35,7 +35,7 @@ beam_reflect_prob = 0.05
 [[shield_type]]
 id = 2
 key = "prism_refractor"
-name = "Prism Refractor Field (Ilora Sun-Crystal)"
+name = "Prism Refractor Field (Ilora sun crystal)"
 capacity_scale = 1.05
 recharge_scale = 1.05
 kinetic_ap_mult = 1.45
@@ -65,7 +65,7 @@ beam_reflect_prob = 0.10
 [[shield_type]]
 id = 4
 key = "faraday_ward"
-name = "Faraday Aegis Ward (Empire Brass-Caged Field)"
+name = "Faraday Aegis Ward (Solaric copper cage)"
 capacity_scale = 0.88
 recharge_scale = 0.95
 kinetic_ap_mult = 1.30

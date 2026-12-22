@@ -1,6 +1,6 @@
 //! Standalone Rust `wgpu` live simulation & debug battle renderer (D-015).
 //!
-//! Renders live `neutron-sim` battles (swarm missile curves, Energy Shield domes, exact-aim beams,
+//! Renders live `neutron-sim` battles (curving missiles, Energy Shield domes, exact-aim beams,
 //! voxel dreadnoughts) directly on the host Vulkan/DX12/Metal GPU into crisp headless PNGs.
 
 mod scene;
