@@ -166,7 +166,12 @@ class RealTextures(unittest.TestCase):
 
     def test_a_long_wall_shows_every_pattern_of_a_block(self) -> None:
         """Each block shows one whole pattern, and neighbors differ."""
-        tiles = [np.array(fb.dusk_window(k).pixels(), dtype=float)[..., :3].repeat(2, 0).repeat(2, 1) / 255 for k in range(bb.WINDOW_PATTERNS)]
+        strength, inks = gt.GLOW["dusk_window"]
+        tiles = []
+        for tile in (fb.dusk_window(k) for k in range(bb.WINDOW_PATTERNS)):   # as drawn, the lights brighter by their own glow
+            lit = np.array([[ink in inks for ink in row] for row in tile.rows], dtype=float)[..., None]
+            linear = (np.array(tile.pixels(), dtype=float)[..., :3] / 255) ** 2.2 * (1 + strength * lit)
+            tiles.append((linear.clip(0, 1) ** (1 / 2.2)).repeat(2, 0).repeat(2, 1))
         blend = self._scene("neutron:dusk_window")
         me = bpy.data.objects["KD_rib"].data
         me.vertices[1].co.x = me.vertices[2].co.x = 33
@@ -179,10 +184,11 @@ class RealTextures(unittest.TestCase):
         got = np.array(im.pixels[:]).reshape(32, 1024, 4)[::-1, :, :3]
         seen = []
         for x in range(0, 1024, 32):
-            fits = [np.corrcoef(got[:, x:x + 32].ravel(), t.ravel())[0, 1] for t in tiles]
-            self.assertGreater(max(fits), 0.8)   # the lights shine, so they are brighter than drawn
-            self.assertGreater(max(fits), sorted(fits)[-2] + 0.1)
-            seen.append(int(np.argmax(fits)))
+            plate = lambda px: px - np.median(px, (0, 1))   # against the plain plate, whatever the light of the scene
+            off = [np.abs(plate(got[:, x:x + 32]) - plate(t)).mean() for t in tiles]
+            self.assertLess(min(off), 0.04)
+            self.assertLess(1.4 * min(off), sorted(off)[1])
+            seen.append(int(np.argmin(off)))
         self.assertEqual(set(range(bb.WINDOW_PATTERNS)), set(seen))
 
     def test_an_error_leaves_nothing_behind(self) -> None:

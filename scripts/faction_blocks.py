@@ -301,19 +301,19 @@ def dusk_plate() -> Tile:
     return solid(g, "dusk_dark", (0.74, 0.90, 1.0, 1.08, 1.20))
 
 
-# Lights of a dark window by pattern: deck, slot and color (w white, l blue, o unlit). Decks and slots line up from block to block.
-_LAMPS = ("w.l/...", "..l/lw.", "l../..w", ".../ol.", ".wl/...", "o../...")
-_LAMP_INKS = {"w": (0.90, 0.98, 1.0), "l": (0.36, 0.76, 0.94), "o": (0.09, 0.16, 0.24)}
+# Lights of a dark window by pattern: deck, slot and color (w white, l blue, g warm gold, o unlit). Decks and slots line up from block to block.
+_LAMPS = ("ll/..", "../wl", "gg/..", "oo/ll", "../oo", "lw/..")
+_LAMP_INKS = {"w": (0.90, 0.98, 1.0), "l": (0.36, 0.76, 0.94), "g": (1.0, 0.80, 0.42), "o": (0.09, 0.16, 0.24)}
 
 
 def dusk_window(pattern: int, lights_only: bool = False) -> Tile:
-    """Dark plate with a few small lights on two decks; or those lights alone, for the layer that shines in the dark."""
+    """Dark plate with lights side by side on two decks; or those lights alone, for the layer that shines in the dark."""
     g = Grid("-") if lights_only else Grid().box((0, 16), (7, 8), "b").box((0, 16), (8, 9), "d").box((0, 16), (15, 16), "a").box((0, 16), (0, 1), "d")
     for row, deck in enumerate(_LAMPS[pattern].split("/")):
         for slot, ink in enumerate(deck):
             if ink != "." and not (lights_only and ink == "o"):
-                x, y = 1 + 5 * slot, 3 + 8 * row
-                g.box((x, x + 4), (y, y + 2), ink)
+                x, y = 1 + 8 * slot, 2 + 8 * row
+                g.box((x, x + 6), (y, y + 4), ink)
     inks = {k: rgba(v) for k, v in _LAMP_INKS.items()} | {"-": (0, 0, 0, 0)}
     return Tile(g.rows(), inks) if lights_only else solid(g, "dusk_dark", (0.74, 0.90, 1.0, 1.08, 1.20), inks)
 
