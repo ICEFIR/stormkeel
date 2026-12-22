@@ -35,6 +35,14 @@ class BlockMeshTest(unittest.TestCase):
                     m.loft(rings, axes, "a")
                     self.assertAlmostEqual(volume(m), 24)
 
+    def test_staves_close_a_ring_of_the_right_size(self):
+        m = BlockMesh()
+        sides = 64
+        for i in range(sides):
+            m.stave_x((2, 5), (1, -1), (i + 0.5) * 2 * np.pi / sides, np.pi / sides, (3, 4), "a")
+        self.assertAlmostEqual(volume(m), 3 * np.pi * (16 - 9), delta=0.2)
+        np.testing.assert_allclose(m.moved((1, 2, 3)).triangles().min((0, 1)), m.triangles().min((0, 1)) + (1, 2, 3))
+
     def test_mirroring_keeps_faces_outward(self):
         m = BlockMesh()
         m.box((0, 2), (1, 2), (3, 6), "a")

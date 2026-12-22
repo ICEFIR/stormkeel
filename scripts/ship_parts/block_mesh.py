@@ -68,6 +68,17 @@ class BlockMesh:
         ring = np.column_stack([np.zeros(sides), center_yz[0] + r * np.cos(ang), center_yz[1] + r * np.sin(ang)])
         self.loft([ring + np.array([v, 0, 0]) for v in x], (1, 2), mat)
 
+    def stave_x(self, x: Sequence[float], center_yz: Sequence[float], angle: float, half_angle: float, r: Sequence[float], mat: str) -> None:
+        """One segment of a hollow cylinder along x, between radii r[0] and r[1]."""
+        ring = [(radius * np.cos(a) + center_yz[0], radius * np.sin(a) + center_yz[1]) for radius, a in ((r[0], angle - half_angle), (r[1], angle - half_angle), (r[1], angle + half_angle), (r[0], angle + half_angle))]
+        self.solid([(v, *p) for v in x for p in ring], mat)
+
+    def moved(self, offset: Sequence[float]) -> "BlockMesh":
+        out = BlockMesh()
+        out.quads = {k: [g + np.asarray(offset) for g in v] for k, v in self.quads.items()}
+        out.tris = {k: [g + np.asarray(offset) for g in v] for k, v in self.tris.items()}
+        return out
+
     def add(self, other: "BlockMesh", mirror: str = "") -> None:
         """Append another mesh, optionally reflected across y and/or z (for example `"yz"`)."""
         flip = np.array([1.0, -1.0 if "y" in mirror else 1.0, -1.0 if "z" in mirror else 1.0])
@@ -90,6 +101,11 @@ class BlockMesh:
             q, t = self.faces(mat)
             out += [q[:, (0, 1, 2)], q[:, (0, 2, 3)], t]
         return np.concatenate(out) if out else np.empty((0, 3, 3))
+
+
+def disc_ring(r: float, sides: int) -> np.ndarray:
+    ang = (np.arange(sides) + 0.5) * 2 * np.pi / sides
+    return np.column_stack([r * np.cos(ang), r * np.sin(ang)])
 
 
 def edge_frames(poly: Sequence[Sequence[float]]) -> list[tuple[np.ndarray, np.ndarray, np.ndarray, float]]:
