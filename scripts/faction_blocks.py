@@ -232,7 +232,7 @@ def rune_plate(sign: str = "", lit: bool = False, glow_only: bool = False) -> Ti
                 g.box((2 + 2 * x, 4 + 2 * x), (2 + 2 * y, 4 + 2 * y), "z")
     r, green, b = BASE["bronze"]
     inks = {"-": (0, 0, 0, 0), "t": rgba((1.15 * r, 1.15 * green, 1.15 * b)), "u": rgba((0.75 * r, 0.75 * green, 0.75 * b)), "z": rgba(RUNE_LIT if lit else RUNE_DARK)}
-    return Tile(g.rows(), inks) if glow_only else solid(g, "iron_dark", METAL, inks)
+    return Tile(g.rows(), inks) if glow_only else solid(g, "warm_iron", METAL, inks)
 
 
 def rune_inlay(glow: str) -> Tile:
