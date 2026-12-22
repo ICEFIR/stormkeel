@@ -5,7 +5,6 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvents;
-import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.StringRepresentable;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.InteractionResult;
@@ -105,14 +104,7 @@ public class FishingNetBlock extends OrnamentBlock {
 
     @Override
     protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player, BlockHitResult hit) {
-        if (!player.isSecondaryUseActive() || !player.getMainHandItem().isEmpty() || !player.mayBuild()) {
-            return InteractionResult.PASS;
-        }
-        if (!level.isClientSide) {
-            level.setBlock(pos, state.cycle(FORM), Block.UPDATE_ALL);
-            level.playSound(null, pos, SoundEvents.WOOL_PLACE, SoundSource.BLOCKS, 0.7f, 1.1f);
-        }
-        return InteractionResult.sidedSuccess(level.isClientSide);
+        return ByHand.cycle(state, FORM, level, pos, player, SoundEvents.WOOL_PLACE, 0.7f, 1.1f);
     }
 
     @Override

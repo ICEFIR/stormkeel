@@ -12,5 +12,6 @@ toml.workspace = true
 
 [dependencies]
 glam.workspace = true
+postcard.workspace = true
 serde.workspace = true
 toml.workspace = true

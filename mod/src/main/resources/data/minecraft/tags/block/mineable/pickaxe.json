@@ -90,6 +90,14 @@
     "neutron:dusk_rib_upright_slab",
     "neutron:riveted_iron_upright_slab",
     "neutron:riveted_bronze_upright_slab",
-    "neutron:bronze_trim_upright_slab"
+    "neutron:bronze_trim_upright_slab",
+    "neutron:vermilion_line",
+    "neutron:vermilion_border",
+    "neutron:gold_line",
+    "neutron:gold_border",
+    "neutron:crystal_spire",
+    "neutron:cut_crystal",
+    "neutron:ceramic_barrel",
+    "neutron:petal_hinge"
   ]
 }

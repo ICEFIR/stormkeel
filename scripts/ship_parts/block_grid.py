@@ -30,6 +30,8 @@ class Kind(NamedTuple):
     wall: str = ""
     other: str = ""
     half: str = ""   # upright slab
+    steep: str = ""    # slope two blocks high for one deep, in two pieces
+    shallow: str = ""  # slope two blocks long for one high, in two pieces
 
 
 def _family(tile: str, stem: str, cube: str = "") -> Kind:
@@ -94,14 +96,16 @@ KINDS: dict[str, Kind] = {
 _WHITE, _DUSK, _GOLD, _CRYSTAL = (f"neutron:{name}" for name in ("white_ceramic", "dusk_plate", "gold_trim", "crystal_panel"))
 _PANE, _LAMP = Kind("sapphire", _CRYSTAL, f"{_CRYSTAL}_slab", half=f"{_CRYSTAL}_upright_slab"), Kind("lamp", "neutron:blossom_lamp")
 ILORA_KINDS: dict[str, Kind] = {  # the fae fleet
-    "white": Kind("ivory", _WHITE, f"{_WHITE}_slab", f"{_WHITE}_stairs", f"{_WHITE}_wall", half=f"{_WHITE}_upright_slab"),
+    "white": Kind("ivory", _WHITE, f"{_WHITE}_slab", f"{_WHITE}_stairs", f"{_WHITE}_wall", half=f"{_WHITE}_upright_slab", steep=f"{_WHITE}_steep_slope", shallow=f"{_WHITE}_shallow_slope"),
     "quartz": Kind("ivory_hi", "minecraft:smooth_quartz", "minecraft:smooth_quartz_slab", "minecraft:smooth_quartz_stairs"),
-    "dusk": Kind("slate_rib", "neutron:dusk_rib", "neutron:dusk_rib_slab", "neutron:dusk_rib_stairs"),
-    "night": Kind("gunmetal", _DUSK, f"{_DUSK}_slab", f"{_DUSK}_stairs", half=f"{_DUSK}_upright_slab"),
+    "dusk": Kind("slate_rib", "neutron:dusk_rib", "neutron:dusk_rib_slab", "neutron:dusk_rib_stairs", half="neutron:dusk_rib_upright_slab", steep="neutron:dusk_rib_steep_slope"),
+    "night": Kind("gunmetal", _DUSK, f"{_DUSK}_slab", f"{_DUSK}_stairs", half=f"{_DUSK}_upright_slab", steep=f"{_DUSK}_steep_slope"),
     "gold": Kind("gold", _GOLD, f"{_GOLD}_slab", f"{_GOLD}_stairs", half=f"{_GOLD}_upright_slab"),
     "inlay": Kind("crimson", "neutron:vermilion_inlay", "neutron:vermilion_inlay_slab"),
     # Everything that shines is named by its job, so that each job can get a block of its own.
-    "window": _PANE, "window_lamp": _LAMP, "window_dark": Kind("lamp", "neutron:dusk_window"),
+    "window": _PANE, "window_lamp": _LAMP,
+    **{f"pane_{c}": Kind(tile, f"neutron:gallery_window[lights={c}]", steep=f"neutron:gallery_window_steep_slope[lights={c}]")  # dark, with two small lights
+       for c, tile in (("white", "lamp"), ("blue", "sapphire"), ("amber", "gilt"))},
     "channel": _PANE,  # carries energy; never a window
     "focus": Kind("crystal_off", f"{_CRYSTAL}[lit=false]", f"{_CRYSTAL}_slab[lit=false]"),
     "emitter": _PANE,
@@ -118,14 +122,14 @@ def used_ids() -> set[str]:
 
 class Block(NamedTuple):
     kind: str
-    shape: str = "cube"   # cube, slab, half (upright slab, open towards its facing), stairs, corner, wall, or the kind's own form ("own")
+    shape: str = "cube"   # cube, slab, half (upright slab, open towards its facing), stairs, corner, steep, shallow, wall, or the kind's own form ("own")
     facing: int = SOUTH
-    top: bool = False     # upper half: raised slab, upside-down stair, hanging lantern, upper door
+    top: bool = False     # upper half: raised slab, upside-down stair, hanging lantern, upper door, upper piece of a slope
 
     @property
     def id(self) -> str:
         k = KINDS[self.kind]
-        name = {"cube": k.cube, "slab": k.slab, "half": k.half, "stairs": k.stairs, "corner": k.stairs, "wall": k.wall, "own": k.other}[self.shape]
+        name = {"cube": k.cube, "slab": k.slab, "half": k.half, "stairs": k.stairs, "corner": k.stairs, "steep": k.steep, "shallow": k.shallow, "wall": k.wall, "own": k.other}[self.shape]
         if not name:
             raise KeyError(f"no {self.shape} of {self.kind}")
         return name
@@ -263,6 +267,8 @@ class Blocks:
                 for step, corners in _FACES:
                     if not self.solid((cell[0] + step[0], cell[1] + step[1], cell[2] + step[2])):
                         faces.setdefault(key, []).append(corners + cell)
+            elif b.shape in SLOPES:
+                m.loft(_slope(b) + cell, (1, 2) if b.facing % 2 == 0 else (0, 2), states[cell] if exact else KINDS[b.kind].tile)
             else:
                 for (x, y, z), tile in _outline(b, self.links(cell)):
                     m.box(*((lo + c, hi + c) for (lo, hi), c in zip((x, y, z), cell)), states[cell] if exact else tile)
@@ -370,6 +376,8 @@ def _state(b: Block, links: dict[str, str]) -> str:
         s["side"] = COMPASS[(b.facing + 2) % 4]
     elif b.shape in ("stairs", "corner"):  # the game names the high side
         s |= {"facing": COMPASS[(b.facing + 2) % 4], "half": "top" if b.top else "bottom"}
+    elif b.shape in SLOPES:  # named by its high side too
+        s |= {"facing": COMPASS[(b.facing + 2) % 4], "half": "upper" if b.top else "lower"}
     elif b.kind == "door":
         s |= {"facing": COMPASS[b.facing], "half": "upper" if b.top else "lower"}
     elif b.kind == "shutter":
@@ -405,6 +413,21 @@ def _turned(box: Box, facing: int) -> Box:
     for _ in range(facing):
         x0, x1, y0, y1 = 1 - y1, 1 - y0, x0, x1
     return (x0, x1), (y0, y1), z
+
+
+# Profile of the lower and the upper piece of each slope: how far it reaches from its back, and how high.
+SLOPES = {
+    "steep": (((0, 0), (1, 0), (0.5, 1), (0, 1)), ((0, 0), (0.5, 0), (0, 1))),
+    "shallow": (((0, 0), (1, 0), (0, 0.5)), ((0, 0), (1, 0), (1, 0.5), (0, 1))),
+}
+
+
+def _slope(b: Block) -> np.ndarray:
+    """Both ends of a slope inside its unit cell, low towards its facing."""
+    ends = np.array([[(x, 1 - out, up) for out, up in SLOPES[b.shape][b.top]] for x in (0, 1)], float)
+    for _ in range(b.facing):
+        ends = np.stack([1 - ends[..., 1], ends[..., 0], ends[..., 2]], -1)
+    return ends
 
 
 def _outline(b: Block, links: dict[str, str]) -> list[tuple[Box, str]]:

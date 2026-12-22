@@ -1,0 +1,11 @@
+{
+  "parent": "minecraft:block/block",
+  "loader": "neoforge:obj",
+  "model": "neutron:models/block/ceramic_barrel_muzzle.obj",
+  "textures": {
+    "white": "neutron:block/ceramic_plain",
+    "dark": "neutron:block/conduit_bed",
+    "bore": "neutron:block/bore",
+    "particle": "neutron:block/ceramic_plain"
+  }
+}

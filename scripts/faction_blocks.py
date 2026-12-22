@@ -398,17 +398,27 @@ def dusk_window(pattern: int, lights_only: bool = False) -> Tile:
     return Tile(g.rows(), inks) if lights_only else solid(g, "dusk_dark", (0.74, 0.90, 1.0, 1.08, 1.20), inks)
 
 
-def gallery_window(lights: str, lights_only: bool = False) -> Tile:
-    """Calm dark plate with two small lights in a row; the row runs on evenly from block to block."""
+def gallery_window(lights: str, kind: str = "", lights_only: bool = False) -> Tile:
+    """Calm dark plate with two small lights in a row; the row runs on evenly from block to block. In some the `left` or `right` one is out, or one is `bright`."""
     g = Grid("-") if lights_only else Grid().plate((0, 16), (0, 16))
     ink = {"white": "w", "blue": "l", "amber": "g"}[lights]
-    g.box((2, 7), (6, 10), ink).box((9, 14), (6, 10), ink)
-    inks = {ink: rgba(_LAMP_INKS[ink]), "-": (0, 0, 0, 0)}
+    out = "-" if lights_only else "o"
+    g.box((2, 7), (6, 10), out if kind == "left" else ink).box((9, 14), (6, 10), out if kind == "right" else "h" if kind == "bright" else ink)
+    warm = tuple(1 - 0.45 * (1 - c) for c in _LAMP_INKS[ink])
+    inks = {ink: rgba(_LAMP_INKS[ink]), "o": rgba(_LAMP_INKS["o"]), "h": rgba(warm), "-": (0, 0, 0, 0)}
     return Tile(g.rows(), inks) if lights_only else solid(g, "dusk_dark", (0.74, 0.90, 1.0, 1.08, 1.20), inks)
 
 
 # From dark to full: the crystal of a conduit, and the bright heart along its back.
 CONDUIT = (((0.07, 0.13, 0.22), (0.10, 0.18, 0.29)), ((0.10, 0.32, 0.48), (0.17, 0.47, 0.64)), ((0.15, 0.55, 0.76), (0.42, 0.82, 0.95)), ((0.30, 0.76, 0.94), (0.84, 0.98, 1.0)))
+
+
+def crystal_facet() -> Tile:
+    """Cut crystal seen close: clear bands from edge to edge."""
+    g = Grid("c")
+    for y in range(N):
+        g.dots("d", ((y + 2) % N, y), ((y + 3) % N, y), ((y + 10) % N, y)).dots("e", ((y + 4) % N, y)).dots("b", ((y + 12) % N, y), ((y + 13) % N, y))
+    return solid(g, "sapphire", GEM)
 
 
 def conduit_bed() -> Tile:
@@ -639,7 +649,8 @@ TILES: dict[str, dict[str, Callable[[], Tile]]] = {
         **{f"petal_glass_{t}{end}": (lambda t=t, end=end: petal_glass(t, bool(end))) for t in PETAL for end in ("", "_glint")}, "blossom_lamp": blossom_lamp,
         "conduit_bed": conduit_bed, **{f"conduit_{part}_{k}": (lambda k=k, part=part: conduit(k, part == "heart")) for part in ("crystal", "heart") for k in range(4)},
         "dusk_plate": dusk_plate, **{f"dusk_window_{k}{end}": (lambda k=k, end=end: dusk_window(k, bool(end))) for k in range(len(_LAMPS)) for end in ("", "_lights")},
-        **{f"gallery_window_{k}{end}": (lambda k=k, end=end: gallery_window(k, bool(end))) for k in ("white", "blue", "amber") for end in ("", "_lights")},
+        **{f"gallery_window_{k}{v and '_'}{v}{end}": (lambda k=k, v=v, end=end: gallery_window(k, v, bool(end))) for k in ("white", "blue", "amber") for v in ("", "left", "right", "bright") for end in ("", "_lights")},
+        "ceramic_plain": lambda: solid(Grid(), "ceramic", CERAMIC), "gold_plain": lambda: solid(Grid(), "court_gold"), "vermilion_plain": lambda: solid(Grid(), "vermilion"), "bore": lambda: Tile(Grid("u").rows(), {"u": rgba((0.05, 0.06, 0.08))}), "crystal_facet": crystal_facet,
         **{f"petal_glass_vein_{v}_{t}": (lambda v=v, t=t: petal_glass_vein(v, t)) for v in VEINS for t in PETAL},
         **{f"crystal_window_{k}{end}": (lambda k=k, end=end: crystal_window(k, bool(end))) for k in range(16) for end in ("", "_glow")},
     },

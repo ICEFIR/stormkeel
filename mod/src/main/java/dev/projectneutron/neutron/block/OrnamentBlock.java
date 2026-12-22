@@ -32,6 +32,7 @@ public abstract class OrnamentBlock extends Block implements SimpleWaterloggedBl
     /** Create takes an ornament off before the blocks of a moving structure, puts it back after them, and carries it along with what it belongs to. */
     public static void registerMovement() {
         BlockMovementChecks.registerBrittleCheck(state -> state.getBlock() instanceof OrnamentBlock ? CheckResult.SUCCESS : CheckResult.PASS);
+        BlockMovementChecks.registerMovementAllowedCheck((state, level, pos) -> state.getBlock() instanceof OrnamentBlock ? CheckResult.SUCCESS : CheckResult.PASS);   // also what no piston may push
         BlockMovementChecks.registerAttachedCheck((state, level, pos, way) -> state.getBlock() instanceof OrnamentBlock ornament ? CheckResult.of(ornament.belongsTo(level, pos, state, way)) : CheckResult.PASS);
     }
 

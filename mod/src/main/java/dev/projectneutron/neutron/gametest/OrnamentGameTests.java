@@ -294,18 +294,13 @@ public final class OrnamentGameTests {
             }
             checkGone(helper, Set.of(alone), "only the middle");
             check(helper, whole, "a whole one stays");
-            put(level, clockOfAir(whole));
             int count = drops(level, base, GREAT);
             helper.assertTrue(count == 9, "nine of ten had their middle, got " + count + " items");
+            whole.keySet().forEach(at -> level.setBlock(at, Blocks.AIR.defaultBlockState(), QUIET));
+            drops(level, base, GREAT);
             helper.assertTrue(ItemRequirement.of(GREAT.defaultBlockState(), null).isInvalid(), "a schematic cannon must leave clocks out, not pay nine for one");
             helper.succeed();
         });
-    }
-
-    private static Map<BlockPos, BlockState> clockOfAir(Map<BlockPos, BlockState> parts) {
-        Map<BlockPos, BlockState> out = new LinkedHashMap<>(parts);
-        out.replaceAll((at, state) -> Blocks.AIR.defaultBlockState());
-        return out;
     }
 
     // --- Turning and riding along ------------------------------------------------------------------------
@@ -394,9 +389,9 @@ public final class OrnamentGameTests {
                         }
                         put(level, scene);
                     }).thenIdle(3).thenExecute(() -> {
-                        BearingContraption load = new BearingContraption(false, Direction.UP);
+                        BearingContraption load = new BearingContraption(false, Direction.NORTH);
                         try {
-                            helper.assertTrue(load.assemble(level, stone.below()), how + ": nothing to lift");
+                            helper.assertTrue(load.assemble(level, stone.south()), how + ": nothing to lift");
                         } catch (AssemblyException e) {
                             helper.fail(how + ": " + e.getMessage());
                         }
