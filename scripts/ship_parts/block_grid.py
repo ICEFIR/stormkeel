@@ -163,7 +163,7 @@ def reaches(b: Block) -> str:
     return "fence" if name.endswith("_fence") else "pane" if name.endswith(("_pane", "_bars")) else ""
 
 
-AIR = Block("air")
+AIR = Block("air", "none")   # a cell that was emptied on purpose: no cube, so nothing takes it for a block to stand on
 
 
 class Overlap(ValueError):
@@ -264,7 +264,10 @@ class Blocks:
         """The same build on the other side of the plane z = 0, for shapes that have an upper and a lower form or need none."""
         g = Blocks()
         for (x, y, z), b in self.cells.items():
-            if b is not AIR and ("facing=down" in b.id or "facing=up" in b.id):
+            if b is AIR:
+                g.cells[x, y, -z - 1] = b
+                continue
+            if "facing=down" in b.id or "facing=up" in b.id:
                 raise ValueError(f"{b.id} has no form upside down")
             fitted = b.shape == "own" and b.kind in FITTED
             if not fitted and b.shape not in ("cube", "half", "slab", "stairs", "corner"):
@@ -279,8 +282,8 @@ class Blocks:
         return {c: real(_state(b, self.links(c))) for c, b in self.cells.items() if b is not AIR}
 
     def solid(self, cell: Cell) -> bool:
-        b = self.cells.get(cell)
-        return b is not None and b.shape == "cube" and b is not AIR
+        """Whether a whole block stands there."""
+        return self.cells.get(cell, AIR).shape == "cube"
 
     def bears(self, cell: Cell, below: bool = False) -> bool:
         """Whether a block has a whole face on top, or `below`, on which something can stand or from which it can hang."""
