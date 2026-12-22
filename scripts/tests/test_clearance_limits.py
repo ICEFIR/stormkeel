@@ -13,6 +13,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from ship_parts import ship_check
+from ship_parts.block_grid import Blocks
 from ship_parts.block_mesh import BlockMesh
 from ship_parts.clearance import Matter, Sweep, check_motion, meets, meets_each
 from ship_parts.motion import Node, world_matrices
@@ -85,18 +86,15 @@ class LimitTests(unittest.TestCase):
                 self.assertEqual(moved(cube, cube, SLIDE, {"a": [(0, 0), (1, 0.2)]}, None, {"a": [(swap, inf)], "b": [(-inf, swap)]}), [])
 
     def test_blocks_drawn_as_bare_faces_are_refused_until_they_say_what_they_are_made_of(self) -> None:
-        cells = [(x, y, z) for x in range(3) for y in range(3) for z in range(3)]
-        sides = [((1, 0, 0), [(1, 0, 0), (1, 1, 0), (1, 1, 1), (1, 0, 1)]), ((-1, 0, 0), [(0, 0, 0), (0, 0, 1), (0, 1, 1), (0, 1, 0)]), ((0, 1, 0), [(0, 1, 0), (0, 1, 1), (1, 1, 1), (1, 1, 0)]),
-                 ((0, -1, 0), [(0, 0, 0), (1, 0, 0), (1, 0, 1), (0, 0, 1)]), ((0, 0, 1), [(0, 0, 1), (1, 0, 1), (1, 1, 1), (0, 1, 1)]), ((0, 0, -1), [(0, 0, 0), (0, 1, 0), (1, 1, 0), (1, 0, 0)])]
-        visible = np.array([np.add(corners, c) for c in cells for step, corners in sides if tuple(np.add(c, step)) not in cells], float)  # as a grid of blocks draws itself
-        self.assertEqual(len(visible), 54)
-        boxes = np.array([(c, np.add(c, 1)) for c in cells], float)
-        faces, mixed, whole = BlockMesh(), BlockMesh(), BlockMesh()
+        grid = Blocks()
+        grid.fill((0, 3), (0, 3), (0, 3), "iron")
+        visible = grid.mesh().quads["iron_plate"][-1]
+        grid.put(5, 0, 0, "iron", "slab")
+        whole, faces, mixed = grid.mesh(), BlockMesh(), BlockMesh()
+        self.assertEqual((len(visible), len(whole.solids)), (54, 28))  # the middle cube is not drawn, but it is there
         faces.quads["stone"] = [visible]
         mixed.quads["stone"] = [visible]
         mixed.box((5, 6), (0, 1), (0, 0.5), "stone")  # a slab beside them, which does have a solid
-        whole.blocks(boxes, visible, "stone")
-        whole.box((5, 6), (0, 1), (0, 0.5), "stone")
         inside, far = box((1.2, 1.4), (1.2, 1.4), (1.2, 1.4)), box((9, 10), UNIT, UNIT)
         for bare in (faces, mixed, mixed.moved((1, 0, 0)), mixed.turned("z", 90)):
             for ask in (lambda: Matter.of(bare, "the hull"), lambda: moved(inside, bare, SLIDE, {"a": [(0, 0), (1, 1)]}), lambda: moved(bare, inside, SLIDE, {"a": [(0, 0), (1, 1)]}), lambda: Sweep({"a": bare}, SLIDE).matter(["a"], {})):
@@ -107,10 +105,11 @@ class LimitTests(unittest.TestCase):
         both.add(faces, "y")
         self.assertEqual((both.bare, whole.bare, whole.moved((1, 0, 0)).bare), (54, 0, 0))
         upright = whole.mapped(lambda g: g[..., (2, 0, 1)])
-        self.assertEqual((upright.bare, upright.solids[-1].max((0, 1)).tolist()), (0, [0.5, 6, 1]))
+        self.assertEqual((upright.bare, upright.solids[0].max((0, 1)).tolist()), (0, [0.5, 6, 1]))
         self.assertTrue(meets(Matter.of(inside), Matter.of(whole)) and meets(Matter.of(whole), Matter.of(inside)))
         self.assertFalse(meets(Matter.of(far), Matter.of(whole)))
         self.assertTrue(moved(inside, whole, SLIDE, {"a": [(0, 0), (1, 1)]}))
+        self.assertEqual(moved(box((-3, -2), UNIT, UNIT), whole, SLIDE, {"a": [(0, 0), (4, 4)]}), ["a cuts into b at frame 2"])
 
     def test_nothing_must_be_meant(self) -> None:
         cube, nothing = Matter.of(box(UNIT, UNIT, UNIT)), Matter.nothing()
