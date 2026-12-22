@@ -674,6 +674,8 @@ impl Group {
         for i in 0..n {
             let r = root[i];
             self.roles[i] = match (work.fast[r], due[r] > 0) {
+                // Nothing acts on a ship that has stopped, neither forces nor impacts.
+                _ if self.stopped[i] => Role::Coasts,
                 (true, _) => Role::Fast,
                 (false, true) if any => Role::Calm,
                 (false, true) => Role::Fast,

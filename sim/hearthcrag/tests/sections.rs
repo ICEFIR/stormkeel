@@ -579,3 +579,46 @@ fn what_breaks_is_where_the_ship_is() {
         b.pos
     );
 }
+
+/// A ship that has stopped at the border takes no part in the rest of the tick, however many short steps
+/// others need: no pull, no push and no rounding. It waits with the speed it had when it stopped.
+#[test]
+fn nothing_acts_on_a_ship_that_has_stopped() {
+    // The fall speed that it has after the quarter tick in which it stops: by gravity alone, or thrown
+    // down by a ram that hits it above the middle.
+    for (bottom, falls) in [(7.0, -0.122_625), (9.0, -7.641_880_08)] {
+        let mut world = one_layer(env());
+        let sent = (-12..12).flat_map(|x| (-10..10).map(move |z| air([x, 0, z])));
+        world.send_ground(&sent.collect::<Sent>()).unwrap();
+        let mut frame = solid_box([160, 3, 1]);
+        frame.retain(|b| b.at[1] != 1 || b.at[0] == 0 || b.at[0] == 159);
+        let hull = Hull::build(&frame, palette()).unwrap();
+        let frame = Body::new(hull, DVec3::new(24.0, 7.0, 8.0), DQuat::IDENTITY);
+        let frame = world.insert(1, Box::new(frame)).unwrap();
+        let mut heavy = palette();
+        std::sync::Arc::get_mut(&mut heavy).unwrap().kg[1] = 100_000;
+        let hull = Hull::build(&solid_box([20, 3, 3]), heavy).unwrap();
+        let corner = DVec3::new(4.0, bottom, 7.0);
+        let mut ram = Body::new(hull, corner, DQuat::IDENTITY);
+        ram.vel.x = 700.0;
+        world.insert(2, Box::new(ram)).unwrap();
+        // One close behind keeps the others in short steps.
+        let behind = DVec3::new(3.0, 8.0, 8.0);
+        world
+            .insert(3, ship([1; 3], behind, DVec3::X * 701.0))
+            .unwrap();
+        world.step().unwrap();
+        let b = world.get(frame).unwrap();
+        let (vel, spin) = (b.vel, b.spin);
+        assert!(b.aabb()[1].x < 192.0 && vel.x > 300.0, "{vel}");
+        assert!((vel.y - falls).abs() < 1e-6, "{} instead of {falls}", vel.y);
+        for _ in 0..2 {
+            world.step().unwrap();
+            let b = world.get(frame).unwrap();
+            assert_eq!(
+                (b.waits(), b.vel, b.spin),
+                (Some(Waits::Unknown), vel, spin)
+            );
+        }
+    }
+}
