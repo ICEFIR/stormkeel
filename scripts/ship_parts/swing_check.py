@@ -88,3 +88,25 @@ def certify(nodes: list[Node], points: Mapping[str, np.ndarray], ranges: Range, 
         out.closest = Closest(near["part"], np.array(near["at"]), near["pose"], near["gap"])
     out.proven = answer["proven"]
     return out
+
+
+def mount_contacts(nodes: list[Node], pieces: Mapping[str, np.ndarray], ranges: Range, still: Any) -> Contacts:
+    """Where a mount, such as a gun turret, meets the still blocks around it, for every turn and elevation at once.
+
+    `nodes` are the mount's own, its base first, and `pieces` the boxes (N, 2, 3) each of them carries; let the box of a
+    barrel reach over its recoil too. Only what stands within reach of the base in `still` (`block_grid.Blocks`) is looked
+    at, and every block there counts as a whole one. A mount inside its own house is a matter for `clearance.check_motion`."""
+    tree = {n.name: n for n in nodes}
+
+    def span(name: str) -> float:
+        """How far the boxes on a joint can get from the base, whatever the joints do."""
+        n, out = tree[name], float(np.linalg.norm(np.abs(pieces[name]).max((0, 1))))
+        while n is not nodes[0]:
+            if n.slide is not None:
+                raise ValueError(f"{n.name} slides; let the boxes it carries cover its way instead")
+            out, n = out + float(np.linalg.norm(n.at)), tree[n.parent]
+        return out
+
+    reach, middles = max(map(span, pieces)) + 1, samples(still)
+    near = middles[(np.abs(middles - nodes[0].at) < reach).all(1)]
+    return certify(nodes, pieces, ranges, Fixed(near - 0.5)) if len(near) else Contacts()
