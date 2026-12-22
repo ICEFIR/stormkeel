@@ -52,19 +52,39 @@ def _drive(n: Node, value: float) -> np.ndarray:
 
 
 def world_matrices(nodes: list[Node], pose: Pose) -> dict[str, np.ndarray]:
-    """Node name to 4x4 matrix. Parents must precede children; links are aimed once all pivots are known."""
+    """Node name to 4x4 matrix. A link is aimed once its own parents and those of its target stand where the pose puts
+    them, and whatever rides on it turns along. Two links may aim at each other: aiming never moves a pivot."""
     unknown = set(pose) - {n.name for n in nodes if n.travel}
     if unknown:
         raise KeyError(f"pose names that are not joints: {sorted(unknown)}")
+    by = {n.name: n for n in nodes}
+    placed: dict[str, np.ndarray] = {}   # each pivot in the ship, before a link is aimed
     out: dict[str, np.ndarray] = {}
+    aiming: list[str] = []
+
+    def place(n: Node) -> np.ndarray:
+        if n.name not in placed:
+            m = np.diag([*n.scale, 1.0])
+            m[:3, 3] = n.at
+            m = finish(by[n.parent]) @ m if n.parent else m
+            placed[n.name] = m @ _drive(n, pose.get(n.name, 0.0)) if n.travel else m
+        return placed[n.name]
+
+    def finish(n: Node) -> np.ndarray:
+        if n.name not in out:
+            if n.name in aiming:
+                raise ValueError(f"links cannot aim at what rides on them: {' -> '.join([*aiming[aiming.index(n.name):], n.name])}")
+            m = place(n)
+            if n.aim:
+                aiming.append(n.name)
+                axis, d = n.axis or "x", np.linalg.solve(m, place(by[n.aim])[:, 3]) * n.aim_axis
+                aiming.pop()
+                m = m @ _turn(axis, float(np.degrees(np.arctan2(-d[1] if axis == "x" else d[0], d[2]))))
+            out[n.name] = m
+        return out[n.name]
+
     for n in nodes:
-        m = np.diag([*n.scale, 1.0])
-        m[:3, 3] = n.at
-        m = out[n.parent] @ m if n.parent else m
-        out[n.name] = m @ _drive(n, pose.get(n.name, 0.0)) if n.travel else m
-    aimed = {n.name: (n.axis or "x", np.linalg.solve(out[n.name], out[n.aim][:, 3]) * n.aim_axis) for n in nodes if n.aim}
-    for name, (axis, d) in aimed.items():
-        out[name] = out[name] @ _turn(axis, float(np.degrees(np.arctan2(-d[1] if axis == "x" else d[0], d[2]))))
+        finish(n)
     return out
 
 

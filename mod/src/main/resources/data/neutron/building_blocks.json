@@ -30,6 +30,16 @@
       "tool": "pickaxe",
       "stone_tool": true
     },
+    "neutron:riveted_iron_upright_slab": {
+      "default": {
+        "side": "north"
+      },
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": true
+    },
     "neutron:riveted_iron_wall": {
       "default": {
         "north": "none",
@@ -87,6 +97,16 @@
       "tool": "pickaxe",
       "stone_tool": true
     },
+    "neutron:riveted_bronze_upright_slab": {
+      "default": {
+        "side": "north"
+      },
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": true
+    },
     "neutron:riveted_bronze_wall": {
       "default": {
         "north": "none",
@@ -124,6 +144,16 @@
     "neutron:bronze_trim_slab": {
       "default": {
         "type": "bottom"
+      },
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": true
+    },
+    "neutron:bronze_trim_upright_slab": {
+      "default": {
+        "side": "north"
       },
       "light": {
         "": 0
@@ -212,6 +242,29 @@
       },
       "light": {
         "": 8
+      },
+      "tool": "pickaxe",
+      "stone_tool": false
+    },
+    "neutron:quenchglass": {
+      "default": {
+        "axis": "y"
+      },
+      "light": {
+        "": 5
+      },
+      "tool": "pickaxe",
+      "stone_tool": false
+    },
+    "neutron:quenchglass_pane": {
+      "default": {
+        "north": "false",
+        "east": "false",
+        "south": "false",
+        "west": "false"
+      },
+      "light": {
+        "": 5
       },
       "tool": "pickaxe",
       "stone_tool": false
@@ -351,6 +404,28 @@
       "tool": "pickaxe",
       "stone_tool": false
     },
+    "neutron:white_ceramic_steep_slope": {
+      "default": {
+        "facing": "north",
+        "half": "lower"
+      },
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": false
+    },
+    "neutron:white_ceramic_shallow_slope": {
+      "default": {
+        "facing": "north",
+        "half": "lower"
+      },
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": false
+    },
     "neutron:gilded_ceramic": {
       "default": {
         "axis": "y"
@@ -451,6 +526,27 @@
       "tool": "pickaxe",
       "stone_tool": false
     },
+    "neutron:dusk_rib_upright_slab": {
+      "default": {
+        "side": "north"
+      },
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": false
+    },
+    "neutron:dusk_rib_steep_slope": {
+      "default": {
+        "facing": "north",
+        "half": "lower"
+      },
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": false
+    },
     "neutron:dusk_plate": {
       "default": {},
       "light": {
@@ -491,10 +587,47 @@
       "tool": "pickaxe",
       "stone_tool": true
     },
+    "neutron:dusk_plate_steep_slope": {
+      "default": {
+        "facing": "north",
+        "half": "lower"
+      },
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": true
+    },
     "neutron:dusk_window": {
       "default": {},
       "light": {
         "": 6
+      },
+      "tool": "pickaxe",
+      "stone_tool": true
+    },
+    "neutron:gallery_window": {
+      "default": {
+        "lights": "white"
+      },
+      "light": {
+        "lights=white": 6,
+        "lights=blue": 6,
+        "lights=amber": 6
+      },
+      "tool": "pickaxe",
+      "stone_tool": true
+    },
+    "neutron:gallery_window_steep_slope": {
+      "default": {
+        "facing": "north",
+        "half": "lower",
+        "lights": "blue"
+      },
+      "light": {
+        "lights=white": 6,
+        "lights=blue": 6,
+        "lights=amber": 6
       },
       "tool": "pickaxe",
       "stone_tool": true
@@ -837,6 +970,24 @@
       "result": "neutron:riveted_iron_slab",
       "count": 2
     },
+    "neutron:riveted_iron_upright_slab": {
+      "width": 1,
+      "grid": [
+        "neutron:riveted_iron",
+        "neutron:riveted_iron",
+        "neutron:riveted_iron"
+      ],
+      "result": "neutron:riveted_iron_upright_slab",
+      "count": 6
+    },
+    "neutron:riveted_iron_upright_slab_from_stonecutting": {
+      "width": 0,
+      "grid": [
+        "neutron:riveted_iron"
+      ],
+      "result": "neutron:riveted_iron_upright_slab",
+      "count": 2
+    },
     "neutron:riveted_iron_wall": {
       "width": 3,
       "grid": [
@@ -935,6 +1086,24 @@
       "result": "neutron:riveted_bronze_slab",
       "count": 2
     },
+    "neutron:riveted_bronze_upright_slab": {
+      "width": 1,
+      "grid": [
+        "neutron:riveted_bronze",
+        "neutron:riveted_bronze",
+        "neutron:riveted_bronze"
+      ],
+      "result": "neutron:riveted_bronze_upright_slab",
+      "count": 6
+    },
+    "neutron:riveted_bronze_upright_slab_from_stonecutting": {
+      "width": 0,
+      "grid": [
+        "neutron:riveted_bronze"
+      ],
+      "result": "neutron:riveted_bronze_upright_slab",
+      "count": 2
+    },
     "neutron:riveted_bronze_wall": {
       "width": 3,
       "grid": [
@@ -1007,6 +1176,24 @@
         "neutron:bronze_trim"
       ],
       "result": "neutron:bronze_trim_slab",
+      "count": 2
+    },
+    "neutron:bronze_trim_upright_slab": {
+      "width": 1,
+      "grid": [
+        "neutron:bronze_trim",
+        "neutron:bronze_trim",
+        "neutron:bronze_trim"
+      ],
+      "result": "neutron:bronze_trim_upright_slab",
+      "count": 6
+    },
+    "neutron:bronze_trim_upright_slab_from_stonecutting": {
+      "width": 0,
+      "grid": [
+        "neutron:bronze_trim"
+      ],
+      "result": "neutron:bronze_trim_upright_slab",
       "count": 2
     },
     "neutron:holdstone": {
@@ -1146,6 +1333,35 @@
         "neutron:honeyglass"
       ],
       "result": "neutron:honeyglass_pane",
+      "count": 16
+    },
+    "neutron:quenchglass": {
+      "width": 3,
+      "grid": [
+        "minecraft:glass",
+        "minecraft:copper_ingot",
+        "minecraft:glass",
+        "minecraft:glass",
+        "minecraft:water_bucket",
+        "minecraft:glass",
+        "minecraft:glass",
+        "minecraft:copper_ingot",
+        "minecraft:glass"
+      ],
+      "result": "neutron:quenchglass",
+      "count": 8
+    },
+    "neutron:quenchglass_pane": {
+      "width": 3,
+      "grid": [
+        "neutron:quenchglass",
+        "neutron:quenchglass",
+        "neutron:quenchglass",
+        "neutron:quenchglass",
+        "neutron:quenchglass",
+        "neutron:quenchglass"
+      ],
+      "result": "neutron:quenchglass_pane",
       "count": 16
     },
     "neutron:ember_plate": {
@@ -1354,6 +1570,48 @@
       "result": "neutron:white_ceramic_wall",
       "count": 1
     },
+    "neutron:white_ceramic_steep_slope": {
+      "width": 2,
+      "grid": [
+        "neutron:white_ceramic",
+        "minecraft:air",
+        "neutron:white_ceramic",
+        "minecraft:air",
+        "neutron:white_ceramic",
+        "neutron:white_ceramic"
+      ],
+      "result": "neutron:white_ceramic_steep_slope",
+      "count": 8
+    },
+    "neutron:white_ceramic_steep_slope_from_stonecutting": {
+      "width": 0,
+      "grid": [
+        "neutron:white_ceramic"
+      ],
+      "result": "neutron:white_ceramic_steep_slope",
+      "count": 2
+    },
+    "neutron:white_ceramic_shallow_slope": {
+      "width": 3,
+      "grid": [
+        "neutron:white_ceramic",
+        "minecraft:air",
+        "minecraft:air",
+        "neutron:white_ceramic",
+        "neutron:white_ceramic",
+        "neutron:white_ceramic"
+      ],
+      "result": "neutron:white_ceramic_shallow_slope",
+      "count": 8
+    },
+    "neutron:white_ceramic_shallow_slope_from_stonecutting": {
+      "width": 0,
+      "grid": [
+        "neutron:white_ceramic"
+      ],
+      "result": "neutron:white_ceramic_shallow_slope",
+      "count": 2
+    },
     "neutron:gilded_ceramic": {
       "width": 3,
       "grid": [
@@ -1538,6 +1796,45 @@
       "result": "neutron:dusk_rib_slab",
       "count": 2
     },
+    "neutron:dusk_rib_upright_slab": {
+      "width": 1,
+      "grid": [
+        "neutron:dusk_rib",
+        "neutron:dusk_rib",
+        "neutron:dusk_rib"
+      ],
+      "result": "neutron:dusk_rib_upright_slab",
+      "count": 6
+    },
+    "neutron:dusk_rib_upright_slab_from_stonecutting": {
+      "width": 0,
+      "grid": [
+        "neutron:dusk_rib"
+      ],
+      "result": "neutron:dusk_rib_upright_slab",
+      "count": 2
+    },
+    "neutron:dusk_rib_steep_slope": {
+      "width": 2,
+      "grid": [
+        "neutron:dusk_rib",
+        "minecraft:air",
+        "neutron:dusk_rib",
+        "minecraft:air",
+        "neutron:dusk_rib",
+        "neutron:dusk_rib"
+      ],
+      "result": "neutron:dusk_rib_steep_slope",
+      "count": 8
+    },
+    "neutron:dusk_rib_steep_slope_from_stonecutting": {
+      "width": 0,
+      "grid": [
+        "neutron:dusk_rib"
+      ],
+      "result": "neutron:dusk_rib_steep_slope",
+      "count": 2
+    },
     "neutron:dusk_plate": {
       "width": 3,
       "grid": [
@@ -1614,6 +1911,27 @@
       "result": "neutron:dusk_plate_upright_slab",
       "count": 2
     },
+    "neutron:dusk_plate_steep_slope": {
+      "width": 2,
+      "grid": [
+        "neutron:dusk_plate",
+        "minecraft:air",
+        "neutron:dusk_plate",
+        "minecraft:air",
+        "neutron:dusk_plate",
+        "neutron:dusk_plate"
+      ],
+      "result": "neutron:dusk_plate_steep_slope",
+      "count": 8
+    },
+    "neutron:dusk_plate_steep_slope_from_stonecutting": {
+      "width": 0,
+      "grid": [
+        "neutron:dusk_plate"
+      ],
+      "result": "neutron:dusk_plate_steep_slope",
+      "count": 2
+    },
     "neutron:dusk_window": {
       "width": 3,
       "grid": [
@@ -1629,6 +1947,43 @@
       ],
       "result": "neutron:dusk_window",
       "count": 4
+    },
+    "neutron:gallery_window": {
+      "width": 3,
+      "grid": [
+        "neutron:dusk_plate",
+        "neutron:dusk_plate",
+        "neutron:dusk_plate",
+        "minecraft:glass",
+        "minecraft:glowstone_dust",
+        "minecraft:glass",
+        "neutron:dusk_plate",
+        "neutron:dusk_plate",
+        "neutron:dusk_plate"
+      ],
+      "result": "neutron:gallery_window",
+      "count": 6
+    },
+    "neutron:gallery_window_steep_slope": {
+      "width": 2,
+      "grid": [
+        "neutron:gallery_window",
+        "minecraft:air",
+        "neutron:gallery_window",
+        "minecraft:air",
+        "neutron:gallery_window",
+        "neutron:gallery_window"
+      ],
+      "result": "neutron:gallery_window_steep_slope",
+      "count": 8
+    },
+    "neutron:gallery_window_steep_slope_from_stonecutting": {
+      "width": 0,
+      "grid": [
+        "neutron:gallery_window"
+      ],
+      "result": "neutron:gallery_window_steep_slope",
+      "count": 2
     },
     "neutron:crystal_panel": {
       "width": 3,

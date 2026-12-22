@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "X ",
+    "X ",
+    "XX"
+  ],
+  "key": {
+    "X": {
+      "item": "neutron:gallery_window"
+    }
+  },
+  "result": {
+    "id": "neutron:gallery_window_steep_slope",
+    "count": 8
+  }
+}
