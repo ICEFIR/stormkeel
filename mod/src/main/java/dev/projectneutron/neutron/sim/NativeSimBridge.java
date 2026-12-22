@@ -573,7 +573,7 @@ public final class NativeSimBridge implements AutoCloseable {
     }
 
     /**
-     * The one exception to a single call for each tick (D-002): what explosions ask of shields. It touches nothing but
+     * The one exception to a single call for each tick (D-062): what explosions ask of shields. It touches nothing but
      * those shields, takes no hash of the world and passes no time.
      *
      * @return how many facts there are to read
