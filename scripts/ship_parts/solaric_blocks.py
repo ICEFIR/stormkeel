@@ -7,6 +7,7 @@ from ship_parts.block_grid import KINDS, Kind
 
 SOLARIC = {
     "plate": Kind("plate", "create:brass_block", "neutron:riveted_bronze_slab", "neutron:riveted_bronze_stairs", "neutron:riveted_bronze_wall"),
+    "storey": Kind("storey", "minecraft:oak_planks", "minecraft:oak_slab", "minecraft:oak_stairs"),   # tower walls
     "bright": Kind("bright", "create:brass_block"),   # light brass, only where the eye should go
     "aged": Kind("aged", "neutron:riveted_bronze", "neutron:riveted_bronze_slab", "neutron:riveted_bronze_stairs", "neutron:riveted_bronze_wall"),
     "canvas": Kind("canvas", "minecraft:red_wool"),
