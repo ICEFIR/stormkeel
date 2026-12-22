@@ -70,6 +70,9 @@
     "neutron:cream_plaster",
     "neutron:cream_plaster_upright_slab",
     "neutron:deepslate_tile_upright_slab",
-    "neutron:copper_shingle_upright_slab"
+    "neutron:copper_shingle_upright_slab",
+    "neutron:rune_plate",
+    "neutron:rune_inlay",
+    "neutron:ember_line"
   ]
 }

@@ -20,6 +20,7 @@ mod sources;
 mod tree;
 mod work;
 
+use std::collections::HashMap;
 use std::io::{BufRead, Write, stdin, stdout};
 use std::process::{ExitCode, exit};
 
@@ -80,14 +81,21 @@ fn prepare(Request { points, check }: Request, from: &mut impl BufRead, threads:
                 json(Bare { bare: work::each(threads, parts.len(), |i| parts[i].iter().filter(|t| !solids.back(t)).count()).iter().sum() })
             }))
         }
-        Check::Motion { nodes, tracks, stretches, shown, meshes } => {
+        Check::Motion { nodes, tracks, stretches, shown, meshes, shapes, allowed, liquids } => {
             let mut numbers = Numbers::new(from, points, needed(meshes.iter().flat_map(|(_, runs)| runs)))?;
-            let meshes = meshes.into_iter().map(|(name, runs)| Ok((name, solids::Solids::read(&runs, &mut numbers)?))).collect::<Result<_, String>>()?;
+            let mut meshes = meshes.into_iter().map(|(name, runs)| Ok((name, solids::Solids::read(&runs, &mut numbers)?))).collect::<Result<HashMap<_, _>, String>>()?;
             let nodes = Nodes::new(nodes)?;
             let tracks = Tracks::new(&nodes, tracks)?;
             let shown = shown.into_iter().map(|(node, times)| Ok((nodes.find(&node)?, times))).collect::<Result<_, String>>()?;
-            let moves = motion::Moves { nodes, tracks, meshes, stretches, shown };
-            Ok(Box::new(move || json(Found { found: moves.check(threads)? })))
+            let shapes = shapes.into_iter().map(|(node, keys)| {
+                let keys = keys.into_iter().map(|(t, mesh)| Ok((t, meshes.remove(&mesh).ok_or_else(|| format!("shape {mesh:?} is missing or used twice"))?))).collect::<Result<_, String>>()?;
+                Ok((nodes.find(&node)?, solids::Solids::changing(keys).map_err(|why| format!("part {node:?}: {why}"))?))
+            });
+            let shapes = shapes.collect::<Result<_, String>>()?;
+            let allowed = allowed.into_iter().map(|(a, b, from, to, deep)| Ok(motion::Allowed { parts: [nodes.find(&a)?, nodes.find(&b)?], from, to, deep })).collect::<Result<_, String>>()?;
+            let liquids = liquids.into_iter().map(|(node, dips)| Ok((nodes.find(&node)?, dips.iter().map(|n| nodes.find(n)).collect::<Result<_, String>>()?))).collect::<Result<_, String>>()?;
+            let moves = motion::Moves { nodes, tracks, meshes, stretches, shown, shapes, allowed, liquids };
+            Ok(Box::new(move || json(moves.check(threads)?)))
         }
         Check::Certify { nodes, ranges, parts, fixed, frame, gap } => {
             let mut numbers = Numbers::new(from, points, total(parts.iter().map(|p| p.1).chain([fixed]), 2))?;
