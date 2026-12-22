@@ -37,8 +37,12 @@ def add_nodes(nodes: list[Node], data: dict[str, list[bpy.types.Mesh]], root: bp
     """One empty per pivot, children under parents, with travel limits and ram aiming as constraints."""
     pivots: dict[str, bpy.types.Object] = {}
     for n in nodes:
-        pivot = pivots[n.name] = add_empty(n.name, n.at, pivots[n.parent] if n.parent else root, col)
-        pivot.scale = n.scale
+        parent, at, scale = pivots[n.parent] if n.parent else root, n.at, n.scale
+        if n.mirror and n.travel and not n.slide:  # Blender's limit on a turn forgets that its pivot is mirrored, so the mirror gets a pivot of its own
+            parent = add_empty(f"{n.name} mirror", at, parent, col)
+            parent.scale, at, scale = scale, (0.0, 0.0, 0.0), (1.0, 1.0, 1.0)
+        pivot = pivots[n.name] = add_empty(n.name, at, parent, col)
+        pivot.scale = scale
         for me in data.get(n.mesh, []):  # repeated pieces share their mesh data
             ob = bpy.data.objects.new(f"{n.name} {me.name}", me)
             ob.parent = pivot
