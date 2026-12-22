@@ -1,0 +1,422 @@
+"""Draw placed blocks with the textures the game really uses.
+
+Block ids are followed the way the game does it, from blockstate to model to texture, in the Minecraft and Create
+jars that the mod's own build has downloaded and in this repository's resources. A block may carry a state, written as
+in a command: `neutron:crystal_panel[lit=false]`. Without one it has the state of a newly placed block.
+
+This repository is public and must not carry another game's pixels: use the Blender part only in a process that never
+saves, as `scripts/preview_real_textures.py` does.
+"""
+from __future__ import annotations
+
+from collections.abc import Iterable, Iterator
+import json
+import os
+from pathlib import Path
+import tempfile
+from typing import Any, NamedTuple
+import zipfile
+
+import building_blocks
+import faction_blocks
+
+RESOURCES = Path(__file__).resolve().parents[2] / "mod" / "src" / "main" / "resources"
+SIDE = ("side", "all", "texture", "wall", "pane", "north", "front", "bars", "edge", "particle")
+TOP = ("top", "up", "end", "all", "texture", "wall", "side", "edge", "pane", "particle")
+# How strongly a block's own light shows. Ours go by material, with the inks of its tile that shine, and only in states that give light.
+GLOW = {"hearth_window": (0.75, "opq"), "blossom_lamp": (0.9, "lmns"), "crystal_panel": (0.5, "abcde"), "honeyglass": (0.35, "hijk"), "petal_glass": (0.3, "uvwx"),
+        "ember_plate": (0.9, "st"), "ember_seam": (0.9, "st")}
+OTHER_GLOW = {f"minecraft:{k}": v for k, v in {
+    "glowstone": 0.8, "sea_lantern": 0.8, "shroomlight": 0.8, "ochre_froglight": 0.8, "verdant_froglight": 0.8, "pearlescent_froglight": 0.8, "jack_o_lantern": 0.5, "beacon": 0.8,
+    "lantern": 0.8, "soul_lantern": 0.6, "campfire": 0.6, "soul_campfire": 0.5, "end_rod": 0.8, "torch": 0.8, "soul_torch": 0.6, "crying_obsidian": 0.4, "magma_block": 0.35,
+    "lava": 0.9, "wall_torch": 0.8, "soul_wall_torch": 0.6, "redstone_lamp": 0.8, "copper_bulb": 0.8, "waxed_copper_bulb": 0.8}.items()}
+OTHER_GLOW |= {"create:experience_block": 0.8, "create:refined_radiance_casing": 0.5, "neutron:neutron_crystal_block": 0.6}
+# Newly placed vanilla and Create blocks. The jars do not say, so these come from the running game; a property that is
+# not here, and that changes the look, has to be given.
+DEFAULTS = {"axis": "y", "facing": "north", "half": ("bottom", "lower"), "type": ("bottom", "single", "normal"), "shape": ("straight", "north_south"), "hinge": "left", "open": "false",
+            "powered": "false", "lit": "false", "snowy": "false", "waterlogged": "false", "up": ("true", "false"), "part": "foot", "level": "0", "age": "0", "face": "wall"}
+DEFAULTS |= dict.fromkeys(("north", "east", "south", "west"), ("none", "false"))
+UNUSUAL: dict[str, dict[str, str]] = {f"minecraft:{k}": {"lit": "true"} for k in ("campfire", "soul_campfire", "redstone_torch", "redstone_wall_torch")} | {
+    "minecraft:light": {"level": "15"}, "create:smart_chute": {"powered": "true"}}
+MODELED = ("minecraft:lantern", "minecraft:chain")   # no flat texture fits their outline; they keep the painted colors
+MODELED_ENDS = ("_bars", "_door", "_trapdoor", "_ladder", "_scaffolding")   # drawn as solid parts, so holes in the texture are not glass
+
+
+Vec = tuple[float, float, float]
+# Sides of a block in the game's axes (x east, y up, z south): outward direction, and which way a texture's right and
+# down run across it when nothing is turned.
+SIDES: dict[str, tuple[Vec, Vec, Vec]] = {
+    "down": ((0, -1, 0), (1, 0, 0), (0, 0, -1)), "up": ((0, 1, 0), (1, 0, 0), (0, 0, 1)), "north": ((0, 0, -1), (-1, 0, 0), (0, -1, 0)),
+    "south": ((0, 0, 1), (1, 0, 0), (0, -1, 0)), "west": ((-1, 0, 0), (0, 0, 1), (0, -1, 0)), "east": ((1, 0, 0), (0, 0, -1), (0, -1, 0)),
+}
+
+
+class Side(NamedTuple):
+    """Texture on one side of a placed block. At point `p`, in blocks, it shows `u = right.p + offset[0]`, `v = down.p + offset[1]`."""
+
+    texture: str
+    right: Vec
+    down: Vec
+    offset: tuple[float, float] = (0.0, 0.0)
+
+
+def _dot(a: Iterable[float], b: Iterable[float]) -> float:
+    return sum(x * y for x, y in zip(a, b))
+
+
+def _times(v: Vec, k: float) -> Vec:
+    return tuple(k * c for c in v)
+
+
+def _turned(v: Vec, x: int, y: int) -> Vec:
+    """Direction after a blockstate's `x` and `y` turns: x takes up to north, y takes north to east."""
+    for _ in range(x // 90):
+        v = (v[0], v[2], -v[1])
+    for _ in range(y // 90):
+        v = (-v[2], v[1], v[0])
+    return v
+
+
+class GameFiles:
+    """Read-only view of the installed game: the jars, and this repository for our own blocks."""
+
+    def __init__(self, jars: Iterable[Path] = ()) -> None:
+        self.jars = [zipfile.ZipFile(p) for p in (list(jars) or find_jars())]
+
+    def read(self, path: str) -> bytes:
+        """Our own namespace comes from this repository and nowhere else, everything else from the jars."""
+        if path.startswith("assets/neutron/"):
+            return (RESOURCES / path).read_bytes()
+        for jar in self.jars:
+            try:
+                return jar.read(path)
+            except KeyError:
+                pass
+        raise FileNotFoundError(f"{path} is in none of the game jars")
+
+    def _json(self, space: str, kind: str, name: str) -> dict[str, Any]:
+        return json.loads(self.read(f"assets/{space}/{kind}/{name}.json"))
+
+    def resolve(self, block: str) -> tuple[str, dict[str, str]]:
+        """Plain id and full state of a block such as `neutron:crystal_panel[lit=false]`, with defaults for what is not given."""
+        plain, _, rest = block.partition("[")
+        given = dict(pair.split("=", 1) for pair in rest.removesuffix("]").split(",")) if rest else {}
+        space, name = _split(plain)
+        plain = f"{space}:{name}"
+        choices: dict[str, set[str]] = {}
+        for key, value in self._pairs(self._json(space, "blockstates", name)):
+            choices.setdefault(key, set()).add(value)
+        ours = building_blocks.find(name) if space == "neutron" else None
+        if ours:
+            state = building_blocks.default_state(*ours)
+            for key, value in state.items():
+                choices.setdefault(key, {value})
+        else:
+            state = {}
+            for key, values in choices.items():
+                usual = UNUSUAL.get(plain, {}).get(key) or DEFAULTS.get(key, ())
+                hit = next((v for v in ((usual,) if isinstance(usual, str) else usual) if v in values), None)
+                if hit is not None or key in given:
+                    state[key] = given.get(key, hit)
+        for key, value in given.items():
+            if value not in choices.get(key, ()):
+                raise KeyError(f"{plain} has no state {key}={value}")
+        return plain, state | given
+
+    @staticmethod
+    def _pairs(data: dict[str, Any]) -> Iterator[tuple[str, str]]:
+        """Every property and value a blockstate file mentions."""
+        for key in data.get("variants", {}):
+            yield from (tuple(p.split("=", 1)) for p in key.split(",") if p)
+        stack = [p["when"] for p in data.get("multipart", []) if "when" in p]
+        while stack:
+            for key, value in stack.pop().items():
+                if key in ("OR", "AND"):
+                    stack += value
+                else:
+                    yield from ((key, v) for v in str(value).lower().split("|"))
+
+    def _entry(self, block: str, state: dict[str, str]) -> Any:
+        """What the blockstate file shows for a state: the matching variant, or the first part that applies."""
+        data = self._json(*_split(block)[:1], "blockstates", _split(block)[1])
+        if "variants" in data:
+            fits = [v for k, v in data["variants"].items() if all(state.get(a, b) == b for a, b in (p.split("=", 1) for p in k.split(",") if p))]
+            if not fits:
+                raise KeyError(f"{block} is never {state}")
+            if len(fits) > 1 and len({self._skin(v) for v in fits}) > 1:
+                raise KeyError(f"{block}: its look hangs on a state that has to be given, one of {list(data['variants'])[:6]}")
+            return fits[0]
+
+        def applies(when: dict[str, Any]) -> bool:
+            if "OR" in when:
+                return any(applies(w) for w in when["OR"])
+            if "AND" in when:
+                return all(applies(w) for w in when["AND"])
+            return all(state.get(k) in str(v).lower().split("|") for k, v in when.items())
+
+        parts = data["multipart"]
+        return next((p for p in parts if applies(p.get("when", {}))), parts[0])["apply"]
+
+    def faces(self, block: str) -> tuple[str, str]:
+        """Texture ids of a block's side and top, as `namespace:block/name`."""
+        plain, state = self.resolve(block)
+        return self._skin(self._entry(plain, state))
+
+    def key(self, block: str) -> str:
+        """One name for a block in one state: the plain id for a newly placed one, else with what differs from that."""
+        plain, state = self.resolve(block)
+        _, usual = self.resolve(plain)
+        extra = ",".join(f"{k}={v}" for k, v in sorted(state.items()) if usual.get(k) != v)
+        return f"{plain}[{extra}]" if extra else plain
+
+    def _model(self, name: str) -> tuple[dict[str, str], list[dict[str, Any]]]:
+        """Textures and elements of a model with all its parents."""
+        skin: dict[str, str] = {}
+        elements: list[dict[str, Any]] = []
+        while name and not _split(name)[1].startswith("builtin/"):
+            space, path = _split(name)
+            data = self._json(space, "models", path)
+            skin = data.get("textures", {}) | skin
+            elements = elements or data.get("elements", [])
+            name = data.get("parent", "")
+        return skin, elements
+
+    def _skin(self, entry: Any) -> tuple[str, str]:
+        skin, _ = self._model((entry[0] if isinstance(entry, list) else entry)["model"])
+
+        def pick(keys: tuple[str, ...]) -> str:
+            ref = _texture(skin, next((skin[k] for k in keys if k in skin), ""))
+            if not ref:
+                raise KeyError(f"no texture among {sorted(skin)}")
+            return ref
+
+        return pick(SIDE), pick(TOP)
+
+    def sides(self, block: str) -> dict[str, Side]:
+        """What each side of a placed block shows, turned as its state turns the model."""
+        plain, state = self.resolve(block)
+        entry = self._entry(plain, state)
+        entry = entry[0] if isinstance(entry, list) else entry
+        skin, elements = self._model(entry["model"])
+        side, top = self._skin(entry)
+        out = {}
+        for name, (outward, right, down) in SIDES.items():
+            shown = Side(top if name in ("up", "down") else side, right, down)
+            area, element = max(((abs(_dot(right, e["to"]) - _dot(right, e["from"])) * abs(_dot(down, e["to"]) - _dot(down, e["from"])), e)
+                                 for e in elements if name in e.get("faces", {}) and "rotation" not in e), key=lambda c: c[0], default=(0, {}))
+            if area >= 128 and not plain.endswith(MODELED_ENDS):   # smaller parts say little about a whole side
+                shown = _drawn(element, element["faces"][name], shown, skin)
+            x, y = entry.get("x", 0), entry.get("y", 0)
+            world = next(n for n, (o, _, _) in SIDES.items() if o == _turned(outward, x, y))
+            if entry.get("uvlock"):
+                out[world] = Side(shown.texture, *SIDES[world][1:])
+            else:
+                out[world] = shown._replace(right=_turned(shown.right, x, y), down=_turned(shown.down, x, y))
+        return out
+
+
+def _texture(skin: dict[str, str], ref: str) -> str:
+    while ref.startswith("#"):
+        ref = skin.get(ref[1:], "")
+    return ":".join(_split(ref)) if ref else ""
+
+
+def _drawn(element: dict[str, Any], face: dict[str, Any], plain: Side, skin: dict[str, str]) -> Side:
+    """A side as a model's own face draws it, with the face's turn, mirroring and place in the texture; never stretched."""
+    middle = [(a + b) / 32 for a, b in zip(element["from"], element["to"])]
+    right, down = plain.right, plain.down
+    at = _dot(right, middle), _dot(down, middle)
+    for _ in range(face.get("rotation", 0) // 90):   # clockwise
+        right, down = down, _times(right, -1)
+    if "uv" in face:
+        u0, v0, u1, v1 = face["uv"]
+        right, down, at = _times(right, 1 if u1 >= u0 else -1), _times(down, 1 if v1 >= v0 else -1), ((u0 + u1) / 32, (v0 + v1) / 32)
+    return Side(_texture(skin, face["texture"]) or plain.texture, right, down, ((at[0] - _dot(right, middle)) % 1, (at[1] - _dot(down, middle)) % 1))
+
+
+def _split(name: str) -> tuple[str, str]:
+    space, _, path = name.rpartition(":")
+    return space or "minecraft", path
+
+
+def find_jars() -> list[Path]:
+    """The Minecraft client and Create, from the Gradle cache that `just mod-build` fills."""
+    versions = dict(line.split("=", 1) for line in (RESOURCES.parents[2] / "gradle.properties").read_text(encoding="utf-8").splitlines() if "=" in line and not line.startswith("#"))
+    caches = Path(os.environ.get("GRADLE_USER_HOME") or Path.home() / ".gradle") / "caches"
+    mc, create = versions["minecraft_version"].strip(), versions["create_version"].strip()
+    client = caches / "neoformruntime" / "artifacts" / f"minecraft_{mc}_client.jar"
+    found = [client] if client.is_file() else []
+    found += sorted((caches / "modules-2" / "files-2.1" / "com.simibubi.create" / f"create-{mc}").glob(f"{create}/*/create-{mc}-{create}-slim.jar"))[:1]
+    if len(found) < 2:
+        raise FileNotFoundError(f"Minecraft {mc} and Create {create} are not under {caches}; run `just mod-build` once")
+    return found
+
+
+# --- Blender -----------------------------------------------------------------------------------------
+
+
+def load_tile(files: GameFiles, texture: str, inks: str = "") -> tuple[Any, Any | None]:
+    """16x16 image of a texture, and the part drawn in `inks` if it is one of our tiles.
+
+    Only the first frame of an animated texture is used.
+    """
+    import bpy
+    import numpy as np
+    space, name = _split(texture)
+    with tempfile.TemporaryDirectory() as td:
+        file = Path(td) / "tile.png"
+        file.write_bytes(files.read(f"assets/{space}/textures/{name}.png"))
+        source = bpy.data.images.load(str(file))
+        w, h = source.size
+        px = np.array(source.pixels[:], dtype=np.float32).reshape(h, w, 4)[h - w:]
+        bpy.data.images.remove(source)
+
+    def image(label: str, data: Any) -> Any:
+        im = bpy.data.images.new(label, w, w, alpha=True)
+        im.alpha_mode = "CHANNEL_PACKED"
+        im.pixels.foreach_set(data.ravel())
+        im.update()
+        return im
+
+    glow = None
+    if inks:
+        rows = faction_blocks.shipped_tiles()[name.removeprefix("block/")].rows
+        lit = np.array([[k in inks for k in row] for row in reversed(rows)], dtype=np.float32)[..., None]
+        glow = image(f"{texture} glow", px * np.concatenate([lit, lit, lit, np.ones_like(lit)], -1))
+    return image(texture, px), glow
+
+
+def real_material(files: GameFiles, block: str) -> Any:
+    """The ships' clean matte response around a block's real side and top, one texture per whole block of object space."""
+    import bpy
+    sides = files.sides(block)
+    m = bpy.data.materials.new(files.key(block))
+    m.use_nodes = True
+    nt = m.node_tree
+    link = nt.links.new
+    bsdf = nt.nodes["Principled BSDF"]
+    for key, value in (("Metallic", 0.0), ("Roughness", 0.86), ("Specular IOR Level", 0.14)):
+        bsdf.inputs[key].default_value = value
+    uv, facing = _uv(nt, sides)
+
+    def sample(images: dict[str, Any]) -> list[Any]:
+        """Color and alpha of the texture on the side being drawn."""
+        color = alpha = None
+        for texture, im in images.items():
+            tex = nt.nodes.new("ShaderNodeTexImage")
+            tex.image, tex.interpolation = im, "Closest"
+            link(uv, tex.inputs["Vector"])
+            here = facing[texture]
+            color = _mix(nt, here, color, tex.outputs["Color"]) if color else tex.outputs["Color"]
+            alpha = _mix(nt, here, alpha, tex.outputs["Alpha"]) if alpha else tex.outputs["Alpha"]
+        return [color, alpha]
+
+    strength, inks = glow_of(files, block)
+    tiles = {texture: load_tile(files, texture, inks) for texture in facing}
+    images = {texture: im for texture, (im, _) in tiles.items()}
+    modeled = files.resolve(block)[0].endswith(MODELED_ENDS) and "glass" not in block
+    see_through = not modeled and any(_pixels(im)[:, 3].min() < 0.99 for im in images.values())
+    if modeled:  # their holes take the metal's own color
+        for im in images.values():
+            _fill_holes(im)
+    color, alpha = sample(images)
+    link(color, bsdf.inputs["Base Color"])
+    if see_through:
+        link(alpha, bsdf.inputs["Alpha"])
+    if strength:
+        link(sample({texture: glow or im for texture, (im, glow) in tiles.items()})[0], bsdf.inputs["Emission Color"])
+        bsdf.inputs["Emission Strength"].default_value = strength
+    m.diffuse_color = (*_mean(_pixels(images[sides["south"].texture])), 1.0)
+    return m
+
+
+def _uv(nt: Any, sides: dict[str, Side]) -> tuple[Any, dict[str, Any]]:
+    """Texture coordinate of the side a surface faces, in object space where one unit is a block, and for each texture where it shows."""
+    new, link = nt.nodes.new, nt.links.new
+
+    def math(operation: str, a: Any, b: Any = 0.0) -> Any:
+        node = new("ShaderNodeMath")
+        node.operation = operation
+        for socket, value in zip(node.inputs, (a, b)):
+            if isinstance(value, (int, float)):
+                socket.default_value = value
+            else:
+                link(value, socket)
+        return node.outputs[0]
+
+    def vector(operation: str, a: Any, b: Any) -> Any:
+        node = new("ShaderNodeVectorMath")
+        node.operation = operation
+        for socket, value in ((node.inputs[0], a), (node.inputs["Scale" if operation == "SCALE" else 1], b)):
+            if isinstance(value, tuple):
+                socket.default_value = value
+            else:
+                link(value, socket)
+        return node.outputs["Value" if operation == "DOT_PRODUCT" else "Vector"]
+
+    coord, normal = new("ShaderNodeTexCoord"), new("ShaderNodeSeparateXYZ")
+    link(coord.outputs["Normal"], normal.inputs["Vector"])
+    x, y, z = normal.outputs
+    level = math("GREATER_THAN", math("ABSOLUTE", z), 0.7)
+    upright = math("SUBTRACT", 1.0, level)
+    along_x = math("MULTIPLY", upright, math("GREATER_THAN", math("ABSOLUTE", x), math("ABSOLUTE", y)))
+    along_y = math("SUBTRACT", upright, along_x)
+    here = {}
+    for ahead, behind, axis, value in (("up", "down", level, z), ("east", "west", along_x, x), ("north", "south", along_y, y)):
+        here[ahead] = math("MULTIPLY", axis, math("GREATER_THAN", value, 0.0))
+        here[behind] = math("SUBTRACT", axis, here[ahead])
+
+    blender = lambda v: (float(v[0]), float(-v[2]), float(v[1]))   # y runs north and z up; images are read from the bottom
+    rows: list[Any] = [None, None, None]
+    shows: dict[str, Any] = {}
+    for name, side in sides.items():
+        values = blender(side.right), blender(_times(side.down, -1)), (float(side.offset[0]), float(-side.offset[1]), 0.0)
+        for i, value in enumerate(values):
+            part = vector("SCALE", value, here[name])
+            rows[i] = vector("ADD", rows[i], part) if rows[i] else part
+        shows[side.texture] = math("ADD", shows[side.texture], here[name]) if side.texture in shows else here[name]
+    point = new("ShaderNodeCombineXYZ")
+    for socket, row in zip(point.inputs, rows[:2]):
+        link(vector("DOT_PRODUCT", coord.outputs["Object"], row), socket)
+    return vector("ADD", point.outputs[0], rows[2]), shows
+
+
+def glow_of(files: GameFiles, block: str) -> tuple[float, str]:
+    """Strength of a block's own light in its state, 0 if it gives none, and the inks that shine if it is ours."""
+    plain, state = files.resolve(block)
+    space, name = _split(plain)
+    ours = building_blocks.find(name) if space == "neutron" else None
+    if not ours:
+        return 0.0 if state.get("lit") == "false" else OTHER_GLOW.get(plain, 0.0), ""
+    m = ours[0]
+    level = next(v for k, v in building_blocks.lights(m).items() if not k or state.get(k.split("=")[0]) == k.split("=")[1])
+    return GLOW[m.id] if level else (0.0, "")
+
+
+def _mix(nt: Any, factor: Any, a: Any, b: Any) -> Any:
+    mix = nt.nodes.new("ShaderNodeMix")
+    mix.data_type = "RGBA"
+    nt.links.new(factor, mix.inputs["Factor"])
+    for name, value in (("A", a), ("B", b)):
+        nt.links.new(value, next(s for s in mix.inputs if s.name == name and s.type == "RGBA"))
+    return next(s for s in mix.outputs if s.type == "RGBA")
+
+
+def _pixels(im: Any) -> Any:
+    import numpy as np
+    return np.array(im.pixels[:], dtype=np.float32).reshape(-1, 4)
+
+
+def _mean(px: Any) -> list[float]:
+    seen = px[px[:, 3] > 0.5]
+    return seen[:, :3].mean(0).tolist() if len(seen) else [0.5] * 3
+
+
+def _fill_holes(im: Any) -> None:
+    px = _pixels(im)
+    holes = px[:, 3] < 0.5
+    if holes.any():
+        px[holes, :3] = _mean(px)
+        px[:, 3] = 1.0
+        im.pixels.foreach_set(px.ravel())
+        im.update()
