@@ -10,6 +10,7 @@ import dev.projectneutron.neutron.block.line.SurfaceLine;
 import dev.projectneutron.neutron.block.BuildingBlocks;
 import dev.projectneutron.neutron.block.CrystalWindowBlock;
 import dev.projectneutron.neutron.block.Fitting;
+import dev.projectneutron.neutron.block.Flush;
 import dev.projectneutron.neutron.block.GalleryWindow;
 import dev.projectneutron.neutron.block.PetalGlassVeinBlock;
 import dev.projectneutron.neutron.block.RuneInlayBlock;
@@ -48,6 +49,7 @@ import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.RotatedPillarBlock;
 import net.minecraft.world.level.block.SlabBlock;
 import net.minecraft.world.level.block.piston.PistonBaseBlock;
+import net.minecraft.world.level.block.StairBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
@@ -71,6 +73,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -568,6 +571,28 @@ public final class BuildingBlockGameTests {
             helper.setBlock(middle.relative(face), Blocks.AIR);
             helper.assertTrue(crystal.getValue(BlockStateProperties.FACING) == face && barrel.getValue(BlockStateProperties.FACING) == face && hinge.getValue(Fitting.Hinge.AXIS) == face.getAxis(), "on the " + face + " side: " + crystal + ", " + barrel + ", " + hinge);
         }
+        helper.succeed();
+    }
+
+    /** A plate runs on within one flat face, also over part of a block, and ends where the next surface is half a block lower. */
+    @GameTest(template = "empty")
+    public static void platesEndAtEveryStep(GameTestHelper helper) {
+        BlockPos plate = new BlockPos(2, 2, 2), east = plate.east();
+        helper.setBlock(plate, BuildingBlocks.WHITE_CERAMIC.get());
+        BlockState slab = named("white_ceramic_slab").defaultBlockState(), stairs = named("white_ceramic_stairs").defaultBlockState();
+        Map<BlockState, List<Boolean>> wanted = new LinkedHashMap<>();   // whether top, south side and underside run on to the east
+        wanted.put(BuildingBlocks.WHITE_CERAMIC.get().defaultBlockState(), List.of(true, true, true));
+        wanted.put(slab.setValue(SlabBlock.TYPE, SlabType.BOTTOM), List.of(false, true, true));
+        wanted.put(slab.setValue(SlabBlock.TYPE, SlabType.TOP), List.of(true, true, false));
+        wanted.put(slab.setValue(SlabBlock.TYPE, SlabType.DOUBLE), List.of(true, true, true));
+        wanted.put(stairs.setValue(StairBlock.FACING, Direction.WEST), List.of(true, true, true));    // its high side touches the plate
+        wanted.put(stairs.setValue(StairBlock.FACING, Direction.EAST), List.of(false, true, true));
+        wanted.put(Blocks.AIR.defaultBlockState(), List.of(false, false, false));
+        wanted.forEach((other, runs) -> {
+            helper.getLevel().setBlock(helper.absolutePos(east), other, Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
+            List<Boolean> got = Stream.of(Direction.UP, Direction.SOUTH, Direction.DOWN).map(face -> Flush.runsOn(helper.getLevel(), helper.absolutePos(plate), helper.absolutePos(east), face)).toList();
+            helper.assertTrue(got.equals(runs), "onto " + other + ": wanted " + runs + ", got " + got);
+        });
         helper.succeed();
     }
 

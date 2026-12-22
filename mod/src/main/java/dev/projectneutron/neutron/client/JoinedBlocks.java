@@ -12,6 +12,7 @@ import com.simibubi.create.foundation.block.connected.ConnectedTextureBehaviour.
 import com.simibubi.create.foundation.block.connected.ConnectedTextureBehaviour.ContextRequirement;
 import dev.projectneutron.neutron.NeutronMod;
 import dev.projectneutron.neutron.block.BuildingBlocks;
+import dev.projectneutron.neutron.block.Flush;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -124,10 +125,10 @@ final class JoinedBlocks {
             return Neighbors.TYPE;
         }
 
-        /** Never past a block that stands in front of the neighbour, where the plate goes out of sight. */
+        /** Only within one flat face: never past a block that stands in front of the neighbour, nor onto one whose surface lies lower. */
         @Override
         public boolean connectsTo(BlockState state, BlockState other, BlockAndTintGetter level, BlockPos pos, BlockPos otherPos, Direction face) {
-            return joins.test(state, other) && !isBeingBlocked(state, level, pos, otherPos, face);
+            return joins.test(state, other) && Flush.runsOn(level, pos, otherPos, face) && !isBeingBlocked(state, level, pos, otherPos, face);
         }
     }
 
