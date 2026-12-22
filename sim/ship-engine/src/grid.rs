@@ -127,6 +127,21 @@ impl BitGrid {
         out
     }
 
+    /// The same cells with [`BRICK`] empty cells around them and sides rounded up to whole bricks.
+    pub fn padded(&self) -> BitGrid {
+        let mut out = BitGrid::new(self.dims.map(|d| (d + 3 * BRICK - 1) / BRICK * BRICK));
+        for z in 0..self.dims[2] {
+            for y in 0..self.dims[1] {
+                let start = out.row_start(y + BRICK, z + BRICK);
+                for (w, &bits) in self.row(y, z).iter().enumerate().filter(|(_, b)| **b != 0) {
+                    out.words[start + w] |= bits << BRICK;
+                    out.words[start + w + 1] |= bits >> (64 - BRICK);
+                }
+            }
+        }
+        out
+    }
+
     /// Every cell within one step of a set cell, diagonals included.
     pub fn dilated(&self) -> BitGrid {
         let mut out = self.clone();

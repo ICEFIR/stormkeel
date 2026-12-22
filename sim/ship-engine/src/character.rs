@@ -7,7 +7,7 @@ use neutron_sim::handles::SlotHandle;
 use crate::body::Body;
 use crate::contact::{Rigid, ball_touches};
 use crate::grid::Shape;
-use crate::world::{TICK, World};
+use crate::world::{MAX_SPEED, TICK, World};
 
 const RADIUS: f64 = 0.3;
 const HEIGHT: f64 = 1.8;
@@ -16,6 +16,8 @@ const BALLS: usize = 5;
 const STEP: f64 = 1.01;
 /// Cosine of the steepest footing, about 50 degrees.
 const FOOTING: f64 = 0.64;
+/// Fastest walk that is taken seriously, m/s.
+const MAX_WALK: f64 = 50.0;
 /// Jump that clears one and a quarter blocks at normal gravity, m/s.
 const JUMP: f64 = 4.95;
 
@@ -111,8 +113,16 @@ impl Character {
         let deck_up = ship.map_or(1.0, |b| (b.rot * DVec3::Y).y);
         let around = obstacles(world, ship, self.world_pos(world));
         let mut p = self.pos;
-        let mut footing = deck_up >= FOOTING && ground_below(&around, p, 0.1).is_some();
-        let stride = DVec3::new(self.wish.x, 0.0, self.wish.z) * TICK;
+        let below = ground_below(&around, p, 0.1).filter(|_| deck_up >= FOOTING);
+        let mut footing = below.is_some();
+        let mut support = below.map_or(self.aboard, |(_, i)| around[i].owner);
+        let wish = DVec3::new(self.wish.x, 0.0, self.wish.z);
+        let wish = if wish.is_finite() {
+            wish.clamp_length_max(MAX_WALK)
+        } else {
+            DVec3::ZERO
+        };
+        let stride = wish * TICK;
         if footing && !self.jump && stride != DVec3::ZERO {
             let steps = (stride.length() / 0.25).ceil();
             let (d, along) = (stride / steps, stride.normalize());
@@ -128,7 +138,10 @@ impl Character {
                     }
                 }
                 match ground_below(&around, next, STEP + 0.05 + (next.y - p.y).max(0.0)) {
-                    Some(drop) => p = next - DVec3::Y * drop,
+                    Some((drop, i)) => {
+                        p = next - DVec3::Y * drop;
+                        support = around[i].owner;
+                    }
                     None => {
                         (p, footing) = (next, false);
                         break;
@@ -141,12 +154,18 @@ impl Character {
             p = push_out(&around, p);
         }
         self.pos = p;
-        if !footing || self.jump {
+        if footing && !self.jump && support != self.aboard {
+            // Another ship holds the feet now, so its motion is what counts from here on.
+            let world_pos = ship.map_or(p, |b| b.host_to_world(p));
+            let onto = support.and_then(|h| world.get(h));
+            self.pos = onto.map_or(world_pos, |b| b.world_to_host(world_pos));
+            self.aboard = support;
+        } else if !footing || self.jump {
             let (rot, base) = ship.map_or((DQuat::IDENTITY, DVec3::ZERO), |b| {
                 (b.rot, b.velocity_at(b.host_to_world(p)))
             });
             self.pos = ship.map_or(p, |b| b.host_to_world(p));
-            self.vel = base + rot * DVec3::new(self.wish.x, 0.0, self.wish.z);
+            self.vel = base + rot * wish;
             if self.jump && footing {
                 self.vel += rot * DVec3::Y * JUMP;
             }
@@ -156,19 +175,23 @@ impl Character {
 
     /// Flies through world space, following moving hulls between their old and new pose.
     fn fall(&mut self, world: &World, before: Poses) {
+        if !self.vel.is_finite() {
+            self.vel = DVec3::ZERO;
+        }
+        self.vel = self.vel.clamp_length_max(MAX_SPEED);
         let start_vel = self.vel;
         self.vel.y -= world.env.gravity * TICK;
         let travel = (start_vel + self.vel) * 0.5 * TICK;
         let near: Vec<(SlotHandle, &Body)> = world
             .bodies()
-            .filter(|(_, b)| is_close(b, self.pos))
+            .filter(|(_, b)| is_close(b, self.pos, travel.length()))
             .collect();
         let closing = near
             .iter()
             .map(|(_, b)| (b.velocity_at(self.pos) * TICK - travel).length());
         let steps = (closing.fold(travel.length(), f64::max) / 0.2)
             .ceil()
-            .clamp(1.0, 64.0);
+            .max(1.0);
         for k in 1..=steps as u32 {
             let s = k as f64 / steps;
             self.pos += travel / steps;
@@ -225,16 +248,19 @@ fn terrain(world: &World) -> Obstacle<'_> {
     }
 }
 
-fn is_close(b: &Body, p: DVec3) -> bool {
+/// Whether a character at `p` that moves `travel` this tick may meet the ship.
+fn is_close(b: &Body, p: DVec3, travel: f64) -> bool {
     let [lo, hi] = b.aabb();
-    let margin = 4.0 + b.velocity_at(p).length() * TICK;
+    let margin = 4.0 + travel + b.velocity_at(p).length() * TICK;
     p.cmpge(lo - margin).all() && p.cmple(hi + margin).all()
 }
 
 /// Everything near `at`, in the host coordinates of `ship`, or in world space without one.
 fn obstacles<'w>(world: &'w World, ship: Option<&Body>, at: DVec3) -> Vec<Obstacle<'w>> {
     let mut list = vec![terrain(world)];
-    let near = world.bodies().filter(|(_, b)| is_close(b, at));
+    let near = world
+        .bodies()
+        .filter(|(_, b)| is_close(b, at, MAX_WALK * TICK));
     list.extend(near.map(|(h, b)| Obstacle {
         owner: Some(h),
         shape: &b.hull.shape,
@@ -293,22 +319,26 @@ fn push_out(around: &[Obstacle], mut p: DVec3) -> DVec3 {
     p
 }
 
-/// Distance down to footing within `reach`.
-fn ground_below(around: &[Obstacle], p: DVec3, reach: f64) -> Option<f64> {
+/// Distance down to footing within `reach`, and the obstacle that offers it. Of equally high ones the
+/// first counts.
+fn ground_below(around: &[Obstacle], p: DVec3, reach: f64) -> Option<(f64, usize)> {
     let mut down = 0.0;
     while down <= reach {
-        let mut best = f64::INFINITY;
-        for o in around {
+        let (mut best, mut owner) = (f64::INFINITY, 0);
+        for (i, o) in around.iter().enumerate() {
             let ball = o.frame.invert(p - DVec3::Y * down);
             ball_touches(o.shape.into(), ball, RADIUS, 0.1, |_, normal, gap| {
                 let up = (o.frame.rot * normal).y;
                 if up >= FOOTING {
-                    best = best.min(gap / up);
+                    let drop = gap / up;
+                    if drop < best - 1e-9 {
+                        (best, owner) = (drop, i);
+                    }
                 }
             });
         }
         if best <= 0.1 {
-            return (down + best <= reach).then_some(down + best);
+            return (down + best <= reach).then_some((down + best, owner));
         }
         down += 0.1;
     }

@@ -9,6 +9,16 @@ use ship_engine::mesh::{DrawGrid, Quad};
 use ship_engine::scenery::{empty_sky, flat_ground, palette, solid_box, terrain, test_hull};
 use ship_engine::world::{TICK, World};
 
+/// Adds a ship under the next free id.
+fn add(world: &mut World, ship: Box<Body>) -> SlotHandle {
+    let id = world
+        .bodies()
+        .map(|(_, b)| b.id())
+        .max()
+        .map_or(1, |id| id + 1);
+    world.insert(id, ship).unwrap()
+}
+
 const VACUUM: Env = Env {
     gravity: 0.0,
     air_density: 0.0,
@@ -60,7 +70,10 @@ fn free_fall_matches_half_g_t_squared() {
         },
         1,
     );
-    let ship = world.insert(body(&solid_box([5, 3, 4]), DVec3::ZERO, DQuat::IDENTITY));
+    let ship = add(
+        &mut world,
+        body(&solid_box([5, 3, 4]), DVec3::ZERO, DQuat::IDENTITY),
+    );
     let start = world.get(ship).unwrap().pos;
     world.get_mut(ship).unwrap().vel = DVec3::new(3.0, 20.0, -1.0);
     for _ in 0..200 {
@@ -76,7 +89,10 @@ fn free_fall_matches_half_g_t_squared() {
 #[test]
 fn torque_free_spin_precesses_at_the_analytic_rate() {
     let mut world = World::new(empty_sky(), VACUUM, 1);
-    let ship = world.insert(body(&solid_box([12, 4, 4]), DVec3::ZERO, DQuat::IDENTITY));
+    let ship = add(
+        &mut world,
+        body(&solid_box([12, 4, 4]), DVec3::ZERO, DQuat::IDENTITY),
+    );
     let b = world.get_mut(ship).unwrap();
     b.spin = DVec3::new(1.0, 0.6, 0.0);
     let (momentum, energy) = (b.world_inertia() * b.spin, b.kinetic_energy());
@@ -101,16 +117,18 @@ fn torque_free_spin_precesses_at_the_analytic_rate() {
 #[test]
 fn collision_conserves_momentum_and_loses_energy() {
     let mut world = World::new(empty_sky(), VACUUM, 1);
-    let a = world.insert(body(
-        &test_hull(40, 9, 12),
-        DVec3::ZERO,
-        tilt(0.2, 0.3, 0.1),
-    ));
-    let b = world.insert(body(
-        &test_hull(30, 9, 10),
-        DVec3::new(52.0, 3.0, -4.0),
-        tilt(-0.3, 1.4, 0.2),
-    ));
+    let a = add(
+        &mut world,
+        body(&test_hull(40, 9, 12), DVec3::ZERO, tilt(0.2, 0.3, 0.1)),
+    );
+    let b = add(
+        &mut world,
+        body(
+            &test_hull(30, 9, 10),
+            DVec3::new(52.0, 3.0, -4.0),
+            tilt(-0.3, 1.4, 0.2),
+        ),
+    );
     world.get_mut(a).unwrap().vel = DVec3::new(20.0, 0.0, 0.0);
     world.get_mut(b).unwrap().spin = DVec3::new(0.0, 0.4, 0.1);
     let before = momentum(&world);
@@ -135,11 +153,14 @@ fn collision_conserves_momentum_and_loses_energy() {
 #[test]
 fn a_tilted_ship_settles_and_stays_put() {
     let mut world = World::new(flat_ground(64), Env::default(), 1);
-    let ship = world.insert(body(
-        &test_hull(48, 9, 14),
-        DVec3::new(-20.0, 3.0, -5.0),
-        tilt(0.15, 0.5, 0.1),
-    ));
+    let ship = add(
+        &mut world,
+        body(
+            &test_hull(48, 9, 14),
+            DVec3::new(-20.0, 3.0, -5.0),
+            tilt(0.15, 0.5, 0.1),
+        ),
+    );
     for _ in 0..400 {
         world.step();
     }
@@ -183,11 +204,14 @@ fn friction_decides_whether_a_box_slides() {
             },
             1,
         );
-        let ship = world.insert(body(
-            &solid_box([8, 3, 8]),
-            DVec3::new(-60.0, 0.0, 0.0),
-            DQuat::IDENTITY,
-        ));
+        let ship = add(
+            &mut world,
+            body(
+                &solid_box([8, 3, 8]),
+                DVec3::new(-60.0, 0.0, 0.0),
+                DQuat::IDENTITY,
+            ),
+        );
         let start = world.get(ship).unwrap().pos.x;
         for _ in 0..60 {
             let b = world.get_mut(ship).unwrap();
@@ -213,7 +237,10 @@ fn friction_decides_whether_a_box_slides() {
 fn engines_hover_the_ship_and_drive_it_against_drag() {
     let mut world = World::new(empty_sky(), Env::default(), 1);
     // Symmetric about its centre, so engines on the centre line make no torque.
-    let ship = world.insert(body(&solid_box([31, 5, 5]), DVec3::ZERO, DQuat::IDENTITY));
+    let ship = add(
+        &mut world,
+        body(&solid_box([31, 5, 5]), DVec3::ZERO, DQuat::IDENTITY),
+    );
     let b = world.get_mut(ship).unwrap();
     let (weight, thrust) = (b.mass() * 9.81, 4e6);
     b.engines = vec![
@@ -251,12 +278,14 @@ fn fast_escort_does_not_tunnel() {
     for speed in [30.0, 120.0, 400.0] {
         for angle in [0.0, 0.5] {
             let mut world = World::new(empty_sky(), VACUUM, 1);
-            let target = world.insert(body(&wall, DVec3::new(60.0, -20.0, -20.0), DQuat::IDENTITY));
-            let escort = world.insert(body(
-                &solid_box([5, 2, 3]),
-                DVec3::ZERO,
-                tilt(angle, angle, 0.0),
-            ));
+            let target = add(
+                &mut world,
+                body(&wall, DVec3::new(60.0, -20.0, -20.0), DQuat::IDENTITY),
+            );
+            let escort = add(
+                &mut world,
+                body(&solid_box([5, 2, 3]), DVec3::ZERO, tilt(angle, angle, 0.0)),
+            );
             world.get_mut(escort).unwrap().vel = DVec3::X * speed;
             for _ in 0..80 {
                 world.step();
@@ -274,11 +303,10 @@ fn fast_escort_does_not_tunnel() {
 #[test]
 fn damage_keeps_mass_connectivity_and_momentum_exact() {
     let mut world = World::new(empty_sky(), VACUUM, 1);
-    let ship = world.insert(body(
-        &test_hull(64, 13, 18),
-        DVec3::ZERO,
-        tilt(0.3, 0.2, 0.1),
-    ));
+    let ship = add(
+        &mut world,
+        body(&test_hull(64, 13, 18), DVec3::ZERO, tilt(0.3, 0.2, 0.1)),
+    );
     let b = world.get_mut(ship).unwrap();
     b.vel = DVec3::new(12.0, 1.0, -3.0);
     b.spin = DVec3::new(0.2, 0.5, -0.1);
@@ -330,7 +358,7 @@ fn damage_keeps_mass_connectivity_and_momentum_exact() {
     let cut: Vec<[i32; 3]> = slice.iter().map(|k| k.at).collect();
     let ship_before = world.remove(ship).unwrap();
     let lost: Vec<(DVec3, DVec3)> = slice.iter().map(|k| cell_motion(&ship_before, k)).collect();
-    let ship = world.insert(ship_before);
+    let ship = add(&mut world, ship_before);
     let cutaway = world.break_blocks(ship, &cut).unwrap();
     assert_eq!(cutaway.severed.len(), 1);
     let whole = world.get(ship).unwrap();
@@ -409,7 +437,10 @@ fn deck_ship(world: &mut World) -> SlotHandle {
             material: 1,
         })
     }));
-    world.insert(body(&blocks, DVec3::new(0.0, 50.0, 0.0), DQuat::IDENTITY))
+    add(
+        world,
+        body(&blocks, DVec3::new(0.0, 50.0, 0.0), DQuat::IDENTITY),
+    )
 }
 
 /// Drives the deck ship through rolls, turns and climbs, and returns the character's path on deck.
@@ -470,7 +501,10 @@ fn a_character_stands_still_and_walks_steps_on_a_moving_deck() {
 #[test]
 fn a_character_jumps_falls_off_and_lands() {
     let mut world = World::new(flat_ground(64), Env::default(), 1);
-    let ship = world.insert(body(&solid_box([10, 3, 10]), DVec3::ZERO, DQuat::IDENTITY));
+    let ship = add(
+        &mut world,
+        body(&solid_box([10, 3, 10]), DVec3::ZERO, DQuat::IDENTITY),
+    );
     world
         .characters
         .push(Character::new(DVec3::new(5.0, 6.0, 5.0)));
@@ -502,7 +536,10 @@ fn a_character_jumps_falls_off_and_lands() {
 #[test]
 fn a_character_goes_with_the_part_under_its_feet() {
     let mut world = World::new(empty_sky(), VACUUM, 1);
-    let ship = world.insert(body(&solid_box([40, 2, 7]), DVec3::ZERO, DQuat::IDENTITY));
+    let ship = add(
+        &mut world,
+        body(&solid_box([40, 2, 7]), DVec3::ZERO, DQuat::IDENTITY),
+    );
     for x in [4.5, 35.5] {
         world
             .characters
@@ -535,12 +572,11 @@ fn a_ram_spends_its_energy_on_blocks() {
     };
     let mut world = World::new(empty_sky(), env, 1);
     let hull = test_hull(60, 13, 18);
-    let a = world.insert(body(&hull, DVec3::ZERO, DQuat::IDENTITY));
-    let b = world.insert(body(
-        &hull,
-        DVec3::new(75.0, 2.0, 20.0),
-        tilt(0.0, 1.5, 0.0),
-    ));
+    let a = add(&mut world, body(&hull, DVec3::ZERO, DQuat::IDENTITY));
+    let b = add(
+        &mut world,
+        body(&hull, DVec3::new(75.0, 2.0, 20.0), tilt(0.0, 1.5, 0.0)),
+    );
     world.get_mut(a).unwrap().vel = DVec3::X * 100.0;
     let energy = |w: &World| w.bodies().map(|(_, b)| b.kinetic_energy()).sum::<f64>();
     let start = energy(&world);
@@ -588,7 +624,10 @@ fn equal_inputs_give_equal_hashes_on_any_thread_count() {
                     8.0 + (i % 3) as f64 * 6.0,
                     (i % 2) as f64 * 9.0,
                 );
-                world.insert(body(&hull, at, tilt(0.1 * i as f64, 0.7 * i as f64, 0.2)))
+                add(
+                    &mut world,
+                    body(&hull, at, tilt(0.1 * i as f64, 0.7 * i as f64, 0.2)),
+                )
             })
             .collect();
         let mut hashes = Vec::new();
@@ -670,7 +709,7 @@ fn soak_ten_minutes_stays_finite() {
     let mut ships: Vec<SlotHandle> = (0..8)
         .map(|i| {
             let at = DVec3::new(-90.0 + 24.0 * i as f64, 10.0 + 5.0 * (i % 2) as f64, 0.0);
-            world.insert(body(&hull, at, tilt(0.0, i as f64, 0.1)))
+            add(&mut world, body(&hull, at, tilt(0.0, i as f64, 0.1)))
         })
         .collect();
     for tick in 0..12_000u32 {

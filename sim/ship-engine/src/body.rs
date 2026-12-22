@@ -5,6 +5,11 @@ use glam::{DMat3, DQuat, DVec3};
 use crate::contact::Rigid;
 use crate::hull::Hull;
 
+/// Largest turn in one step of the rotation, in radians.
+const MAX_TURN: f64 = 0.05;
+/// Fastest spin, rad/s. Only slivers turning about their long axis ever come near it.
+const MAX_SPIN: f64 = 2000.0;
+
 /// Surroundings shared by every ship.
 #[derive(Clone, Copy, Debug)]
 pub struct Env {
@@ -68,6 +73,14 @@ pub struct Body {
     engine_torque: DVec3,
     lift: f64,
     lift_arm: DVec3,
+    /// Names the ship in every ordering decision; the world sets it.
+    pub(crate) id: u64,
+    /// Parts split off so far, for naming the next one.
+    pub(crate) parts: u64,
+    /// Speed an impact is about to give the ship, if the last tick had to stop because of it.
+    pub(crate) braced: f64,
+    /// Host origin, attitude, velocity and spin when they were last known to be sound.
+    sound: (DVec3, DQuat, DVec3, DVec3),
 }
 
 impl Body {
@@ -93,10 +106,12 @@ impl Body {
             engine_torque: DVec3::ZERO,
             lift: 0.0,
             lift_arm: DVec3::ZERO,
+            id: 0,
+            parts: 0,
+            braced: 0.0,
+            sound: (origin, rot, DVec3::ZERO, DVec3::ZERO),
         };
-        body.refresh();
-        let host_zero = DVec3::from_array(body.hull.origin.map(|v| -v as f64));
-        body.pos = origin - rot * (host_zero - body.com);
+        body.place(origin, rot);
         body
     }
 
@@ -133,6 +148,14 @@ impl Body {
         self.engines.retain(|e| self.hull.has_block(e.at));
     }
 
+    /// Puts the hull where its host origin is at `origin`.
+    pub(crate) fn place(&mut self, origin: DVec3, rot: DQuat) {
+        self.refresh();
+        let host_zero = DVec3::from_array(self.hull.origin.map(|v| -v as f64));
+        self.rot = rot;
+        self.pos = origin - rot * (host_zero - self.com);
+    }
+
     /// The body of a part that broke off this one, moving exactly as it did while attached.
     /// Call before [`Body::after_damage`].
     pub fn severed(&self, hull: Hull) -> Body {
@@ -146,6 +169,11 @@ impl Body {
             .filter(|e| part.hull.has_block(e.at))
             .collect();
         part
+    }
+
+    /// The identity the host gave the ship, or that was derived when it broke off.
+    pub fn id(&self) -> u64 {
+        self.id
     }
 
     pub fn mass(&self) -> f64 {
@@ -173,6 +201,12 @@ impl Body {
 
     pub fn host_to_world(&self, p: DVec3) -> DVec3 {
         self.pos + self.rot * (p - DVec3::from_array(self.hull.origin.map(f64::from)) - self.com)
+    }
+
+    pub fn world_to_host(&self, p: DVec3) -> DVec3 {
+        self.rot.conjugate() * (p - self.pos)
+            + self.com
+            + DVec3::from_array(self.hull.origin.map(f64::from))
     }
 
     pub fn velocity_at(&self, world: DVec3) -> DVec3 {
@@ -254,26 +288,75 @@ impl Body {
             let v = back * self.vel;
             let k = self.drag * (env.air_density * v.length() * h / self.mass);
             self.vel = self.rot * (v / (DVec3::ONE + k));
+            // Spin slows as a whole by the power that drag takes, so that no axis can gain from it.
             let w = back * self.spin;
-            let moment = DVec3::new(
-                self.inertia.x_axis.x,
-                self.inertia.y_axis.y,
-                self.inertia.z_axis.z,
-            );
-            let k = self.spin_drag * (env.air_density * w.length() * h) / moment;
-            self.spin = self.rot * (w / (DVec3::ONE + k));
+            let power = env.air_density * w.length() * (self.spin_drag * w).dot(w);
+            let twice_energy = w.dot(self.inertia * w);
+            if twice_energy > 0.0 {
+                self.spin /= 1.0 + power * h / twice_energy;
+            }
         }
+        self.spin = self.spin.clamp_length_max(MAX_SPIN);
     }
 
     pub fn move_by(&mut self, linear: DVec3, h: f64) {
         self.pos += linear * h;
-        // Midpoint step that carries angular momentum over unchanged, so free spin cannot gain or lose it.
-        let momentum = self.world_inertia() * self.spin;
-        let start = self.rot;
-        self.rot = turned(start, self.spin * (h * 0.5));
-        let mid_spin = self.inv_world_inertia() * momentum;
-        self.rot = turned(start, mid_spin * h);
-        self.spin = self.inv_world_inertia() * momentum;
+        self.turn(h);
+    }
+
+    /// Free rotation by the implicit midpoint rule in the turning frame. Energy and momentum are both
+    /// quadratic in the angular momentum there, and this rule keeps every quadratic quantity exactly,
+    /// however slender the ship and however long the step; only the timing of the motion is approximate.
+    fn turn(&mut self, h: f64) {
+        let mut local = self.inertia * (self.rot.conjugate() * self.spin);
+        let steps = (self.spin.length() * h / MAX_TURN).ceil().clamp(1.0, 256.0);
+        for _ in 0..steps as u32 {
+            // Stretches the step so that the turn about a steady axis has the right angle, to fourth order.
+            let angle = (self.inv_inertia * local).length_squared() * (h / steps) * (h / steps);
+            let half = 0.5 * h / steps * (1.0 + angle / 12.0);
+            let mut mid = local;
+            for _ in 0..8 {
+                let spin = self.inv_inertia * mid;
+                let off = mid - local - mid.cross(spin) * half;
+                if off.length_squared() <= local.length_squared() * 1e-32 {
+                    break;
+                }
+                let slope = DMat3::IDENTITY - (cross(mid) * self.inv_inertia - cross(spin)) * half;
+                mid -= slope.inverse() * off;
+            }
+            let v = self.inv_inertia * mid * half;
+            self.rot = (self.rot * DQuat::from_xyzw(v.x, v.y, v.z, 1.0)).normalize();
+            local = mid * 2.0 - local;
+        }
+        self.spin = self.rot * (self.inv_inertia * local);
+    }
+
+    /// Remembers the present state as one to return to.
+    pub(crate) fn mark_sound(&mut self) {
+        let origin = self.host_to_world(DVec3::ZERO);
+        self.sound = (origin, self.rot, self.vel, self.spin);
+    }
+
+    /// Returns to the last sound state.
+    pub(crate) fn recover(&mut self) {
+        let (origin, rot, vel, spin) = self.sound;
+        self.place(origin, rot);
+        (self.vel, self.spin) = (vel, spin);
+    }
+
+    /// Forgets loads that are not numbers. Returns whether there were any.
+    pub(crate) fn drop_bad_loads(&mut self) -> bool {
+        let good = |e: &Engine| match e.push {
+            Push::Thrust(f) => f.is_finite(),
+            Push::Lift(f) => f.is_finite(),
+        };
+        let engines = self.engines.len();
+        self.engines.retain(good);
+        let bad = !self.force.is_finite() || !self.torque.is_finite();
+        if bad {
+            (self.force, self.torque) = (DVec3::ZERO, DVec3::ZERO);
+        }
+        bad || self.engines.len() != engines
     }
 
     pub fn is_finite(&self) -> bool {
@@ -284,11 +367,11 @@ impl Body {
     }
 }
 
-/// `rot` turned by a world rotation vector. Uses only basic arithmetic and square roots, which are
-/// rounded the same way on every platform; library sine and cosine are not.
-fn turned(rot: DQuat, by: DVec3) -> DQuat {
-    // tan(a/2) / a, good to 1e-9 for the small angles of one substep.
-    let q = by.length_squared();
-    let half_tan = by * (0.5 + q * (1.0 / 24.0 + q * (1.0 / 240.0 + q * 17.0 / 40320.0)));
-    (DQuat::from_xyzw(half_tan.x, half_tan.y, half_tan.z, 1.0) * rot).normalize()
+/// Matrix that takes the cross product with `v` from the left.
+fn cross(v: DVec3) -> DMat3 {
+    DMat3::from_cols(
+        DVec3::new(0.0, v.z, -v.y),
+        DVec3::new(-v.z, 0.0, v.x),
+        DVec3::new(v.y, -v.x, 0.0),
+    )
 }

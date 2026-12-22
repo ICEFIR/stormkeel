@@ -46,6 +46,23 @@ pub struct Hull {
     palette: Palette,
 }
 
+/// Why a list of blocks cannot become a ship.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refused {
+    /// No block, or only air.
+    Empty,
+    /// The box around the blocks is longer than [`MAX_LENGTH`] or larger than [`MAX_CELLS`].
+    TooLarge,
+    /// Some block weighs nothing, or its strength is not a positive number.
+    BadMaterial(u8),
+    /// The blocks form this many pieces that do not touch face to face.
+    Pieces(usize),
+}
+
+/// Longest side and largest box of a hull, in blocks.
+pub const MAX_LENGTH: i64 = 2048;
+pub const MAX_CELLS: i64 = 1 << 27;
+
 /// What a batch of broken blocks did to a hull.
 #[derive(Default)]
 pub struct Damage {
@@ -59,32 +76,76 @@ pub struct Damage {
 
 impl Hull {
     /// Builds a hull from host blocks. Touches no world state, so it can run on any thread.
-    pub fn build(blocks: &[Block], palette: Palette) -> Option<Self> {
+    /// If a cell is listed twice, the first entry counts.
+    pub fn build(blocks: &[Block], palette: Palette) -> Result<Self, Refused> {
         let mut bounds = [[i32::MAX; 3], [i32::MIN; 3]];
         for b in blocks.iter().filter(|b| b.material != 0) {
             for a in 0..3 {
                 bounds[0][a] = bounds[0][a].min(b.at[a]);
-                bounds[1][a] = bounds[1][a].max(b.at[a] + 1);
+                bounds[1][a] = bounds[1][a].max(b.at[a].saturating_add(1));
             }
         }
-        if bounds[0][0] > bounds[1][0] {
-            return None;
-        }
-        let mut hull = Self::empty(bounds, palette);
+        let mut hull = Self::try_empty(bounds, palette)?;
         for b in blocks.iter().filter(|b| b.material != 0) {
-            let c = hull.to_hull(b.at);
-            let i = hull.cell(c);
-            if hull.material[i] == 0 {
-                hull.material[i] = b.material;
-                hull.shape.solid.set(c, true);
-                hull.mass
-                    .add(c, hull.palette.kg[b.material as usize] as i64);
-                hull.blocks += 1;
-            }
+            hull.fill(hull.to_hull(b.at), b.material);
         }
-        hull.shape = Shape::new(hull.shape.solid);
-        hull.surface_blocks = hull.shape.surface.count();
-        Some(hull)
+        hull.finish()
+    }
+
+    /// Checks a box before any memory is taken for it.
+    pub(crate) fn try_empty(bounds: [[i32; 3]; 2], palette: Palette) -> Result<Self, Refused> {
+        let side = |a: usize| bounds[1][a] as i64 - bounds[0][a] as i64;
+        let sides = [side(0), side(1), side(2)];
+        if sides.iter().any(|&s| s <= 0) {
+            return Err(Refused::Empty);
+        }
+        // Room for the empty rim must exist in host coordinates too.
+        let rim = 4 * BRICK as i64;
+        let near_end = |v: &i32| (*v as i64).abs() > i32::MAX as i64 - rim;
+        let cells = sides
+            .iter()
+            .map(|s| s.min(&MAX_LENGTH) + rim)
+            .product::<i64>();
+        if sides.iter().any(|&s| s > MAX_LENGTH)
+            || cells > MAX_CELLS
+            || bounds.iter().flatten().any(near_end)
+        {
+            return Err(Refused::TooLarge);
+        }
+        Ok(Self::empty(bounds, palette))
+    }
+
+    /// Puts a block into an empty cell while the hull is being built.
+    #[inline]
+    pub(crate) fn fill(&mut self, c: [i32; 3], material: u8) {
+        let i = self.cell(c);
+        if self.material[i] == 0 {
+            self.material[i] = material;
+            self.shape.solid.set(c, true);
+            self.mass.add(c, self.palette.kg[material as usize] as i64);
+            self.blocks += 1;
+        }
+    }
+
+    /// Checks the filled hull and derives the rest.
+    pub(crate) fn finish(mut self) -> Result<Self, Refused> {
+        let mut used = [false; 256];
+        self.material.iter().for_each(|&m| used[m as usize] = true);
+        let bad = |m: &usize| {
+            let strong = self.palette.strength[*m];
+            used[*m] && (self.palette.kg[*m] == 0 || strong.is_nan() || strong <= 0.0)
+        };
+        if let Some(m) = (1..256).find(bad) {
+            return Err(Refused::BadMaterial(m as u8));
+        }
+        match label(&self.shape.solid).sizes.len() {
+            0 => return Err(Refused::Empty),
+            1 => {}
+            n => return Err(Refused::Pieces(n)),
+        }
+        self.shape = Shape::new(self.shape.solid);
+        self.surface_blocks = self.shape.surface.count();
+        Ok(self)
     }
 
     /// An empty hull with room for host cells `bounds[0]..bounds[1]`.
@@ -229,6 +290,23 @@ impl Hull {
             self.loose = true;
         }
         true
+    }
+
+    /// Feeds everything that later ticks depend on to a hash.
+    pub(crate) fn hash(&self, mix: &mut impl FnMut(u64)) {
+        let ints = self.origin.iter().chain(self.bounds.iter().flatten());
+        ints.for_each(|&v| mix(v as u64));
+        self.shape.solid.dims.iter().for_each(|&v| mix(v as u64));
+        mix(self.loose as u64);
+        let (words, rest) = self.material.as_chunks::<8>();
+        words.iter().for_each(|w| mix(u64::from_le_bytes(*w)));
+        rest.iter().for_each(|&b| mix(b as u64));
+        // Damage leaves extra cells marked here, and they steer the search.
+        self.shape.near.words().iter().for_each(|&w| mix(w));
+        for (&kg, strength) in self.palette.kg.iter().zip(&self.palette.strength) {
+            mix(kg as u64);
+            mix(strength.to_bits());
+        }
     }
 
     /// Newtons that crush the block in a hull cell.

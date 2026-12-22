@@ -1,221 +1,1053 @@
-//! Contact solver for one island: small substeps, soft contacts and a relax pass, so that overlap is
-//! pushed out without adding energy. Impulses act equally and oppositely at one shared point, which
-//! conserves linear and angular momentum exactly.
-
-use std::f64::consts::TAU;
+//! Contact solver for a few bodies of very different mass with many contacts between them.
+//!
+//! Passing impulses from contact to contact converges slowly when a light body sits between heavy ones.
+//! This solver looks for the body velocities instead. They minimise a convex energy: distance from the
+//! force-free motion, weighted by mass, plus a stiff one-sided spring per contact. Newton's method finds
+//! the minimum in a few steps whatever the mass ratio, because each step solves all bodies together with
+//! an exact sparse factorisation. The springs are then re-centred on the impulses found, which takes the
+//! remaining give out of them, and friction is limited by the normal impulses of the round before.
+//!
+//! Final velocities are always computed from the impulses, which act equally and oppositely at one
+//! point, so linear and angular momentum are conserved however well or badly the search went. How far
+//! contacts still close is measured from those velocities and reported.
 
 use glam::{DMat3, DVec3};
 
-/// Overlap left alone, in blocks, so resting contacts stay in contact.
-const SLOP: f64 = 0.005;
-/// Fastest speed at which overlap is pushed apart, m/s.
-const MAX_PUSH: f64 = 4.0;
-const DAMPING: f64 = 10.0;
-const PUSH_ROUNDS: usize = 6;
-const RELAX_ROUNDS: usize = 3;
-
 /// Index of a contact side that never moves.
 pub const FIXED: usize = usize::MAX;
+/// Stiffness of the contact springs in masses of the heaviest body: at first, by how much it grows when
+/// a round brings too little, and at most. Soft springs keep Newton's method from flickering between
+/// touching and free; accuracy comes from re-centring them, not from stiffness.
+const STIFF: f64 = 30.0;
+const STIFFER: f64 = 10.0;
+const STIFFEST: f64 = 1e5;
+/// Rounds of re-centring springs and friction limits.
+const ROUNDS: usize = 30;
+/// Newton steps per round.
+const STEPS: usize = 25;
+/// Closing speed that counts as solved, m/s: a hundredth of a millimetre per second.
+const CLOSED: f64 = 1e-5;
+/// Change of contact speeds between rounds that counts as settled, relative to the fastest contact.
+/// Redundant contacts can pass friction among each other for long without moving anything.
+const SETTLED: f64 = 1e-4;
 
 #[derive(Clone, Copy)]
 pub struct Mover {
     pub vel: DVec3,
     pub spin: DVec3,
-    pub inv_mass: f64,
+    pub mass: f64,
+    pub inertia: DMat3,
     pub inv_inertia: DMat3,
 }
 
-const WALL: Mover = Mover {
-    vel: DVec3::ZERO,
-    spin: DVec3::ZERO,
-    inv_mass: 0.0,
-    inv_inertia: DMat3::ZERO,
-};
-
-/// Impulses remembered between substeps, along the normal and the two tangents.
+/// Impulse along the normal and the two tangents.
 pub type Impulse = [f64; 3];
 
+#[derive(Clone, Copy)]
 pub struct Contact {
-    a: usize,
-    b: usize,
-    ra: DVec3,
-    rb: DVec3,
-    axes: [DVec3; 3],
-    mass: [f64; 3],
-    gap: f64,
+    pub a: usize,
+    pub b: usize,
+    /// The contact point relative to each centre of mass.
+    pub ra: DVec3,
+    pub rb: DVec3,
+    /// Unit normal from `b` to `a`, then two tangents.
+    pub axes: DMat3,
+    /// Least normal velocity allowed: negative while the gap is open, positive to push overlap apart.
+    pub floor: f64,
     /// Most normal impulse the blocks can take before they crush.
-    limit: f64,
+    pub limit: f64,
+    pub impulse: Impulse,
     /// Relative velocity before any impulse of this substep.
     start: DVec3,
-    pub impulse: Impulse,
 }
 
 /// Unit vectors that complete `n` to a frame.
-fn tangents(n: DVec3) -> [DVec3; 2] {
+fn frame(n: DVec3) -> DMat3 {
     let side = if n.x.abs() < 0.6 { DVec3::X } else { DVec3::Y };
     let t = n.cross(side).normalize();
-    [t, n.cross(t)]
+    DMat3::from_cols(n, t, n.cross(t))
 }
 
-fn pair<'m>(movers: &'m [Mover], c: &Contact) -> (&'m Mover, &'m Mover) {
-    (
-        movers.get(c.a).unwrap_or(&WALL),
-        movers.get(c.b).unwrap_or(&WALL),
-    )
+fn slip(movers: &[Mover], c: &Contact) -> DVec3 {
+    let at = |i: usize, r: DVec3| {
+        movers
+            .get(i)
+            .map_or(DVec3::ZERO, |m| m.vel + m.spin.cross(r))
+    };
+    at(c.a, c.ra) - at(c.b, c.rb)
+}
+
+/// Changes velocities by a world impulse at the contact point: `p` on `a`, `-p` on `b`.
+fn push(movers: &mut [Mover], c: &Contact, p: DVec3) {
+    if let Some(a) = movers.get_mut(c.a) {
+        a.vel += p / a.mass;
+        a.spin += a.inv_inertia * c.ra.cross(p);
+    }
+    if let Some(b) = movers.get_mut(c.b) {
+        b.vel -= p / b.mass;
+        b.spin -= b.inv_inertia * c.rb.cross(p);
+    }
 }
 
 impl Contact {
-    /// `normal` points from `b` to `a`; `ra` and `rb` are the point relative to each centre of mass.
-    /// `strength` is the greatest normal force, `h` the step length.
-    #[expect(clippy::too_many_arguments)]
     pub fn new(
         movers: &[Mover],
         (a, b): (usize, usize),
-        ra: DVec3,
-        rb: DVec3,
+        (ra, rb): (DVec3, DVec3),
         normal: DVec3,
-        gap: f64,
-        force: Impulse,
-        strength: f64,
-        h: f64,
+        floor: f64,
+        limit: f64,
+        impulse: Impulse,
     ) -> Self {
-        let [t, u] = tangents(normal);
         let mut c = Self {
             a,
             b,
             ra,
             rb,
-            axes: [normal, t, u],
-            mass: [0.0; 3],
-            gap,
-            limit: strength * h,
+            axes: frame(normal),
+            floor,
+            limit,
+            impulse,
             start: DVec3::ZERO,
-            impulse: force.map(|f| f * h),
         };
-        c.start = c.slip(movers);
-        let (ma, mb) = pair(movers, &c);
-        c.mass = c.axes.map(|axis| {
-            let (ta, tb) = (ra.cross(axis), rb.cross(axis));
-            let give = ma.inv_mass
-                + mb.inv_mass
-                + ta.dot(ma.inv_inertia * ta)
-                + tb.dot(mb.inv_inertia * tb);
-            1.0 / give
-        });
+        c.start = slip(movers, &c);
         c
     }
 
-    fn slip(&self, movers: &[Mover]) -> DVec3 {
-        let (a, b) = pair(movers, self);
-        a.vel + a.spin.cross(self.ra) - b.vel - b.spin.cross(self.rb)
+    fn world_impulse(&self) -> DVec3 {
+        self.axes * DVec3::from_array(self.impulse)
     }
 
-    /// Energy the contact took out of the ships this substep, as (normal, friction), and whether the
-    /// blocks gave way. An impulse changes kinetic energy by itself times the mean relative velocity
-    /// before and after, so summed over all contacts this is the exact loss.
-    pub fn absorbed(&self, movers: &[Mover]) -> (f64, f64, bool) {
-        let mean = (self.start + self.slip(movers)) * 0.5;
-        let normal = -self.impulse[0] * mean.dot(self.axes[0]);
-        let slide = self.axes[1] * self.impulse[1] + self.axes[2] * self.impulse[2];
-        let gave_way = self.impulse[0] > 0.0 && self.impulse[0] >= self.limit * 0.999;
-        (normal, -slide.dot(mean), gave_way)
+    /// How much faster the contact closes than it may, m/s.
+    fn closing(&self, movers: &[Mover]) -> f64 {
+        self.floor - slip(movers, self).dot(self.axes.x_axis)
     }
 
-    fn push(&self, movers: &mut [Mover], p: DVec3) {
-        if let Some(a) = movers.get_mut(self.a) {
-            a.vel += p * a.inv_mass;
-            a.spin += a.inv_inertia * self.ra.cross(p);
-        }
-        if let Some(b) = movers.get_mut(self.b) {
-            b.vel -= p * b.inv_mass;
-            b.spin -= b.inv_inertia * self.rb.cross(p);
-        }
+    /// Whether the blocks bear all they can and give way.
+    pub fn gave_way(&self) -> bool {
+        self.impulse[0] > 0.0 && self.impulse[0] >= self.limit * (1.0 - 1e-6)
+    }
+
+    /// Energy the contact took out of the ships this substep, as (normal, friction). An impulse changes
+    /// kinetic energy by itself times the mean relative velocity before and after, so summed over all
+    /// contacts this is the exact loss.
+    pub fn absorbed(&self, movers: &[Mover]) -> (f64, f64) {
+        let mean = self.axes.transpose() * ((self.start + slip(movers, self)) * 0.5);
+        let [n, t, u] = self.impulse;
+        (-n * mean.x, -(t * mean.y + u * mean.z))
+    }
+
+    /// Takes the impulse back at the same point in space after the bodies moved.
+    pub fn undo(&self, movers: &mut [Mover], moved: &[DVec3]) {
+        let travel = |i: usize| moved.get(i).copied().unwrap_or(DVec3::ZERO);
+        let shifted = Contact {
+            ra: self.ra - travel(self.a),
+            rb: self.rb - travel(self.b),
+            ..*self
+        };
+        push(movers, &shifted, -self.world_impulse());
     }
 }
 
-/// Applies last substep's impulses and stops all approaching contacts, pushing overlap apart.
-pub fn solve(contacts: &mut [Contact], movers: &mut [Mover], friction: f64, h: f64) {
-    for c in contacts.iter() {
-        c.push(
-            movers,
-            c.axes[0] * c.impulse[0] + c.axes[1] * c.impulse[1] + c.axes[2] * c.impulse[2],
-        );
+/// How well a set of contacts was solved.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Outcome {
+    /// Fastest speed at which some contact that should hold still closes, m/s.
+    pub residual: f64,
+    pub newton_steps: u32,
+    /// Islands that could not be solved and stuck together instead.
+    pub stuck: u32,
+}
+
+type Block = [[f64; 6]; 6];
+
+/// Solves all contacts of a group by splitting them into islands: sets of bodies that really press on
+/// each other. Most candidate contacts turn out idle, so they only join when a solution would close them.
+#[derive(Default)]
+pub struct Solver {
+    newton: Newton,
+    free: Vec<(DVec3, DVec3)>,
+    /// Which contacts take part, and which islands have to be solved again.
+    working: Vec<bool>,
+    stale: Vec<bool>,
+    root: Vec<usize>,
+    /// Contacts of all islands, island by island, as (island, contact).
+    order: Vec<(usize, usize)>,
+    /// The island at hand: its bodies, their index there, and copies of its movers and contacts.
+    bodies: Vec<usize>,
+    index: Vec<usize>,
+    movers: Vec<Mover>,
+    contacts: Vec<Contact>,
+    centres: Vec<DVec3>,
+}
+
+/// Times islands may grow because a contact outside them would close.
+const PASSES: usize = 12;
+
+fn root(tree: &mut [usize], mut i: usize) -> usize {
+    while tree[i] != i {
+        tree[i] = tree[tree[i]];
+        i = tree[i];
     }
-    let omega = TAU * (0.25 / h).min(30.0);
-    let a1 = 2.0 * DAMPING + h * omega;
-    let a2 = h * omega * a1;
-    let soft = Soft {
-        rate: omega / a1,
-        mass: a2 / (1.0 + a2),
-        leak: 1.0 / (1.0 + a2),
+    i
+}
+
+impl Solver {
+    /// Finds impulses for all contacts and applies them. Contacts bring their last impulses as a guess.
+    /// Islands that still close faster than `tolerance` stick together, see [`stick_together`].
+    pub fn solve(
+        &mut self,
+        contacts: &mut [Contact],
+        movers: &mut [Mover],
+        positions: &[DVec3],
+        friction: f64,
+        tolerance: f64,
+    ) -> Outcome {
+        let mut outcome = Outcome::default();
+        let n = movers.len();
+        self.free.clear();
+        self.free.extend(movers.iter().map(|m| (m.vel, m.spin)));
+        self.stale.clear();
+        self.stale.resize(n, false);
+        self.working.clear();
+        for c in contacts.iter() {
+            let works = c.impulse[0] > 0.0 || c.closing(movers) > 0.0;
+            self.working.push(works);
+            if works {
+                self.mark(c);
+            }
+        }
+        for c in contacts.iter_mut().zip(&self.working).filter(|c| !c.1) {
+            c.0.impulse = [0.0; 3];
+        }
+        for pass in 0..PASSES {
+            self.root.clear();
+            self.root.extend(0..n);
+            for (c, _) in contacts.iter().zip(&self.working).filter(|c| *c.1) {
+                if c.a != FIXED && c.b != FIXED {
+                    let (a, b) = (root(&mut self.root, c.a), root(&mut self.root, c.b));
+                    self.root[a.max(b)] = a.min(b);
+                }
+            }
+            // One stale body makes its whole island stale.
+            for i in 0..n {
+                let r = root(&mut self.root, i);
+                self.stale[r] |= self.stale[i];
+            }
+            self.order.clear();
+            for (i, c) in contacts
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| self.working[*i])
+            {
+                let island = root(&mut self.root, if c.a == FIXED { c.b } else { c.a });
+                if self.stale[island] {
+                    self.order.push((island, i));
+                }
+            }
+            self.order.sort_unstable();
+            let order = std::mem::take(&mut self.order);
+            for island in order.chunk_by(|x, y| x.0 == y.0) {
+                let one =
+                    self.solve_island(island, contacts, movers, positions, friction, tolerance);
+                outcome.newton_steps += one.newton_steps;
+                outcome.residual = outcome.residual.max(one.residual);
+                outcome.stuck += one.stuck;
+            }
+            self.order = order;
+            self.stale.fill(false);
+
+            // Idle contacts that the solution would close have to take part after all.
+            let mut grown = false;
+            let last = pass + 1 == PASSES;
+            for (i, c) in contacts.iter().enumerate() {
+                let closing = if self.working[i] {
+                    0.0
+                } else {
+                    c.closing(movers)
+                };
+                if closing > CLOSED {
+                    self.working[i] = true;
+                    self.mark(c);
+                    grown = true;
+                    if last && closing > tolerance {
+                        outcome.stuck += 1;
+                    }
+                }
+            }
+            if !grown {
+                return outcome;
+            }
+        }
+        if outcome.stuck > 0 {
+            stick_together(contacts, movers, positions);
+        }
+        outcome
+    }
+
+    fn mark(&mut self, c: &Contact) {
+        for i in [c.a, c.b].into_iter().filter(|&i| i != FIXED) {
+            self.stale[i] = true;
+        }
+    }
+
+    fn solve_island(
+        &mut self,
+        island: &[(usize, usize)],
+        contacts: &mut [Contact],
+        movers: &mut [Mover],
+        positions: &[DVec3],
+        friction: f64,
+        tolerance: f64,
+    ) -> Outcome {
+        self.bodies.clear();
+        for &(_, i) in island {
+            self.bodies.extend([contacts[i].a, contacts[i].b]);
+        }
+        self.bodies.retain(|&b| b != FIXED);
+        self.bodies.sort_unstable();
+        self.bodies.dedup();
+        self.index.resize(movers.len().max(self.index.len()), 0);
+        self.movers.clear();
+        for (at, &b) in self.bodies.iter().enumerate() {
+            self.index[b] = at;
+            let (vel, spin) = self.free[b];
+            self.movers.push(Mover {
+                vel,
+                spin,
+                ..movers[b]
+            });
+        }
+        let local = |b: usize| if b == FIXED { FIXED } else { self.index[b] };
+        self.contacts.clear();
+        self.contacts.extend(island.iter().map(|&(_, i)| Contact {
+            a: local(contacts[i].a),
+            b: local(contacts[i].b),
+            ..contacts[i]
+        }));
+        let mut outcome = self
+            .newton
+            .solve(&mut self.contacts, &mut self.movers, friction);
+        if outcome.residual > tolerance {
+            self.centres.clear();
+            self.centres
+                .extend(self.bodies.iter().map(|&b| positions[b]));
+            for (m, &b) in self.movers.iter_mut().zip(&self.bodies) {
+                (m.vel, m.spin) = self.free[b];
+            }
+            stick_together(&mut self.contacts, &mut self.movers, &self.centres);
+            (outcome.residual, outcome.stuck) = (0.0, 1);
+        }
+        for (m, &b) in self.movers.iter().zip(&self.bodies) {
+            movers[b] = *m;
+        }
+        for (c, &(_, i)) in self.contacts.iter().zip(island) {
+            contacts[i].impulse = c.impulse;
+        }
+        outcome
+    }
+}
+
+/// Reusable buffers for solving one island.
+#[derive(Default)]
+struct Newton {
+    /// Velocities without contact, and the current guess.
+    free: Vec<[DVec3; 2]>,
+    now: Vec<[DVec3; 2]>,
+    step: Vec<[DVec3; 2]>,
+    /// Impulses the springs are centred on, and the friction limits.
+    centre: Vec<Impulse>,
+    cone: Vec<f64>,
+    /// Slip at the current guess and its change along the Newton step.
+    slip: Vec<DVec3>,
+    turn: Vec<DVec3>,
+    /// Slips at the end of the round before.
+    last: Vec<DVec3>,
+    matrix: SparseBlocks,
+}
+
+impl Newton {
+    /// Finds impulses for all contacts and applies them.
+    fn solve(&mut self, contacts: &mut [Contact], movers: &mut [Mover], friction: f64) -> Outcome {
+        let mut outcome = Outcome::default();
+        if contacts.is_empty() {
+            return outcome;
+        }
+        self.free.clear();
+        self.free.extend(movers.iter().map(|m| [m.vel, m.spin]));
+        let heaviest = movers.iter().fold(0.0, |m: f64, b| m.max(b.mass));
+        let lightest = movers.iter().fold(f64::INFINITY, |m: f64, b| m.min(b.mass));
+        let mut stiff = heaviest * STIFF;
+        let fastest = contacts
+            .iter()
+            .fold(0.0, |m: f64, c| m.max(c.start.length()));
+        self.matrix.shape(movers.len(), contacts);
+
+        self.centre.clear();
+        self.centre.extend(contacts.iter().map(|c| {
+            let [n, t, u] = c.impulse;
+            [n.min(c.limit), t, u]
+        }));
+        self.cone.clear();
+        self.cone
+            .extend(self.centre.iter().map(|p| p[0] * friction));
+        for (c, p) in contacts.iter_mut().zip(&self.centre) {
+            c.impulse = *p;
+            push(movers, c, c.world_impulse());
+        }
+        self.now.clear();
+        self.now.extend(movers.iter().map(|m| [m.vel, m.spin]));
+        self.last.clear();
+        self.last.resize(contacts.len(), DVec3::INFINITY);
+        let mut before = f64::INFINITY;
+        for _ in 0..ROUNDS {
+            // Newton may stop when its error in any impulse hardly moves the lightest body, or drowns in
+            // rounding. An impulse error e costs e * e / stiff of energy.
+            let error = (lightest * CLOSED * 0.1).max(heaviest * fastest * 1e-13);
+            let fine = error * error / stiff;
+            outcome.newton_steps += self.minimise(contacts, movers, stiff, fine);
+            // The impulses decide: velocities follow from them exactly.
+            for (m, free) in movers.iter_mut().zip(&self.free) {
+                [m.vel, m.spin] = *free;
+            }
+            for (i, c) in contacts.iter_mut().enumerate() {
+                let (p, _) = respond(c, self.slip[i], stiff, &self.centre[i], self.cone[i]);
+                c.impulse = p;
+                self.centre[i] = p;
+                self.cone[i] = p[0] * friction;
+                push(movers, c, c.world_impulse());
+            }
+            outcome.residual = 0.0;
+            let mut change = 0.0f64;
+            for (c, last) in contacts.iter().zip(&mut self.last) {
+                let slip = slip(movers, c);
+                change = change.max((slip - *last).length_squared());
+                *last = slip;
+                if !c.gave_way() {
+                    let closing = c.floor - slip.dot(c.axes.x_axis);
+                    outcome.residual = outcome.residual.max(closing);
+                }
+            }
+            for (now, m) in self.now.iter_mut().zip(movers.iter()) {
+                *now = [m.vel, m.spin];
+            }
+            let solved = outcome.residual <= CLOSED.max(fastest * 1e-6);
+            let steady = change.sqrt() <= CLOSED.max(fastest * SETTLED);
+            // Without friction one good round is enough; with it the limits need a second opinion.
+            if solved && (steady || friction == 0.0) {
+                break;
+            }
+            if !solved && outcome.residual > before * 0.3 {
+                stiff = (stiff * STIFFER).min(heaviest * STIFFEST);
+            }
+            before = outcome.residual;
+        }
+        outcome
+    }
+
+    /// Newton's method with an exact line search on the current springs. Leaves the slips up to date.
+    fn minimise(&mut self, contacts: &[Contact], movers: &[Mover], stiff: f64, fine: f64) -> u32 {
+        let at = |v: &[[DVec3; 2]], c: &Contact| {
+            let side = |i: usize, r: DVec3| v.get(i).map_or(DVec3::ZERO, |v| v[0] + v[1].cross(r));
+            side(c.a, c.ra) - side(c.b, c.rb)
+        };
+        self.slip.clear();
+        self.slip.extend(contacts.iter().map(|c| at(&self.now, c)));
+        for steps in 1..=STEPS as u32 {
+            self.matrix.reset(movers);
+            for (i, m) in movers.iter().enumerate() {
+                let [v, w] = self.now[i];
+                let [v0, w0] = self.free[i];
+                self.matrix.rhs[i] = join((v0 - v) * m.mass, m.inertia * (w0 - w));
+            }
+            for (i, c) in contacts.iter().enumerate() {
+                let (p, k) = respond(c, self.slip[i], stiff, &self.centre[i], self.cone[i]);
+                self.matrix
+                    .add_contact(i, c, c.axes * DVec3::from_array(p), &k);
+            }
+            // Slope of the energy along the step; twice the energy still to gain.
+            let gain = self.matrix.solve(&mut self.step);
+            self.turn.clear();
+            self.turn.extend(contacts.iter().map(|c| at(&self.step, c)));
+            let length = self.line_search(contacts, movers, stiff, gain);
+            for (now, step) in self.now.iter_mut().zip(&self.step) {
+                now[0] += step[0] * length;
+                now[1] += step[1] * length;
+            }
+            for (slip, turn) in self.slip.iter_mut().zip(&self.turn) {
+                *slip += *turn * length;
+            }
+            // The step just taken made this gain; once springs stop switching, one step is exact.
+            if gain <= fine {
+                return steps;
+            }
+        }
+        STEPS as u32
+    }
+
+    /// The step length where the energy stops falling. Its slope only ever rises along the way.
+    fn line_search(&self, contacts: &[Contact], movers: &[Mover], stiff: f64, gain: f64) -> f64 {
+        let (mut linear, mut square) = (0.0, 0.0);
+        for (i, m) in movers.iter().enumerate() {
+            let ([v, w], [v0, w0], [dv, dw]) = (self.now[i], self.free[i], self.step[i]);
+            let heavy = m.inertia * dw;
+            linear += m.mass * (v - v0).dot(dv) + (w - w0).dot(heavy);
+            square += m.mass * dv.length_squared() + dw.dot(heavy);
+        }
+        let slope = |t: f64| {
+            let mut sum = linear + square * t;
+            for (i, c) in contacts.iter().enumerate() {
+                let slip = self.slip[i] + self.turn[i] * t;
+                let (p, _) = respond(c, slip, stiff, &self.centre[i], self.cone[i]);
+                sum -= (c.axes * DVec3::from_array(p)).dot(self.turn[i]);
+            }
+            sum
+        };
+        let (mut lo, mut hi) = (0.0, 1.0);
+        let (mut at_lo, mut at_hi) = (-gain, slope(1.0));
+        if at_hi <= gain * 0.1 {
+            return 1.0;
+        }
+        // Regula falsi with bisection as a safeguard.
+        for round in 0..40 {
+            let mut t = lo - at_lo * (hi - lo) / (at_hi - at_lo);
+            if round % 2 == 1 {
+                t = (lo + hi) * 0.5;
+            }
+            let s = slope(t);
+            if s.abs() <= gain * 0.1 {
+                return t;
+            }
+            if s < 0.0 {
+                (lo, at_lo) = (t, s);
+            } else {
+                (hi, at_hi) = (t, s);
+            }
+        }
+        lo
+    }
+}
+
+/// How springs and friction answer a slip: the impulse on the contact axes, and its stiffness there as
+/// (normal, tangent matrix entries tt, uu, tu).
+#[inline]
+fn respond(
+    c: &Contact,
+    slip: DVec3,
+    stiff: f64,
+    centre: &Impulse,
+    cone: f64,
+) -> (Impulse, [f64; 4]) {
+    let v = c.axes.transpose() * slip;
+    let n = centre[0] + stiff * (c.floor - v.x);
+    let (normal, kn) = if n <= 0.0 {
+        (0.0, 0.0)
+    } else if n >= c.limit {
+        (c.limit, 0.0)
+    } else {
+        (n, stiff)
     };
-    for _ in 0..PUSH_ROUNDS {
-        round(contacts, movers, friction, h, Some(&soft));
+    if cone <= 0.0 {
+        return ([normal, 0.0, 0.0], [kn, 0.0, 0.0, 0.0]);
     }
+    let (t, u) = (centre[1] - stiff * v.y, centre[2] - stiff * v.z);
+    let size = (t * t + u * u).sqrt();
+    if size <= cone {
+        return ([normal, t, u], [kn, stiff, stiff, 0.0]);
+    }
+    let (x, y, k) = (t / size, u / size, stiff * cone / size);
+    let k = [kn, k * y * y, k * x * x, -k * x * y];
+    ([normal, x * cone, y * cone], k)
 }
 
-/// Removes the speed that pushing overlap apart added. Run after positions moved; `moved` is how far
-/// each centre of mass went.
-pub fn relax(
-    contacts: &mut [Contact],
-    movers: &mut [Mover],
-    moved: &[DVec3],
-    friction: f64,
-    h: f64,
-) {
-    let travel = |i: usize| moved.get(i).copied().unwrap_or(DVec3::ZERO);
-    for c in contacts.iter_mut() {
-        c.gap += c.slip(movers).dot(c.axes[0]) * h;
-        // Both sides keep pushing at the same point in space, or angular momentum would leak.
-        c.ra -= travel(c.a);
-        c.rb -= travel(c.b);
-    }
-    for _ in 0..RELAX_ROUNDS {
-        round(contacts, movers, friction, h, None);
-    }
+fn join(a: DVec3, b: DVec3) -> [f64; 6] {
+    [a.x, a.y, a.z, b.x, b.y, b.z]
 }
 
-struct Soft {
-    rate: f64,
-    mass: f64,
-    leak: f64,
+/// A symmetric matrix of 6x6 blocks, one row per body, factored in an order that keeps it sparse.
+#[derive(Default)]
+struct SparseBlocks {
+    /// Place of each body in the elimination order, and the inverse.
+    place: Vec<usize>,
+    order: Vec<usize>,
+    /// Blocks below the diagonal by column: (row place, block index), rows ascending.
+    columns: Vec<Vec<(usize, usize)>>,
+    diagonal: Vec<Block>,
+    lower: Vec<Block>,
+    /// Block index of each contact, if it joins two bodies, and whether `a` is the lower row.
+    joint: Vec<Option<(usize, bool)>>,
+    rhs: Vec<[f64; 6]>,
+    links: Vec<Vec<usize>>,
 }
 
-fn round(
-    contacts: &mut [Contact],
-    movers: &mut [Mover],
-    friction: f64,
-    h: f64,
-    soft: Option<&Soft>,
-) {
-    for c in contacts.iter_mut() {
-        let slip = c.slip(movers);
-        let (mut bias, mut stiff, mut leak) = (0.0, 1.0, 0.0);
-        if c.gap > 0.0 {
-            bias = c.gap / h;
-        } else if let Some(s) = soft {
-            bias = (s.rate * (c.gap + SLOP).min(0.0)).max(-MAX_PUSH);
-            (stiff, leak) = (s.mass, s.leak);
+impl SparseBlocks {
+    /// Plans the elimination: bodies with the fewest neighbours first, which for ships around a few
+    /// large ones adds next to no blocks.
+    fn shape(&mut self, n: usize, contacts: &[Contact]) {
+        self.links.resize_with(n.max(self.links.len()), Vec::new);
+        self.columns
+            .resize_with(n.max(self.columns.len()), Vec::new);
+        self.links.iter_mut().for_each(Vec::clear);
+        self.columns.iter_mut().for_each(Vec::clear);
+        let joined = |c: &Contact| c.a != FIXED && c.b != FIXED;
+        for c in contacts.iter().filter(|c| joined(c)) {
+            for (x, y) in [(c.a, c.b), (c.b, c.a)] {
+                if let Err(at) = self.links[x].binary_search(&y) {
+                    self.links[x].insert(at, y);
+                }
+            }
         }
-        let step = -c.mass[0] * stiff * (slip.dot(c.axes[0]) + bias) - leak * c.impulse[0];
-        let normal = (c.impulse[0] + step).max(0.0).min(c.limit);
-        if normal == 0.0 && c.impulse == [0.0; 3] {
-            // Most contacts are only predicted and carry nothing; there is no friction to work out either.
+        self.place.clear();
+        self.place.resize(n, FIXED);
+        self.order.clear();
+        let mut blocks = 0;
+        for k in 0..n {
+            let left = (0..n).filter(|&i| self.place[i] == FIXED);
+            let next = left.min_by_key(|&i| self.links[i].len()).unwrap();
+            self.place[next] = k;
+            self.order.push(next);
+            let around = std::mem::take(&mut self.links[next]);
+            for &x in &around {
+                self.links[x].retain(|&y| y != next);
+                for &y in &around {
+                    if x != y
+                        && let Err(at) = self.links[x].binary_search(&y)
+                    {
+                        self.links[x].insert(at, y);
+                    }
+                }
+                self.columns[k].push((x, blocks));
+                blocks += 1;
+            }
+            self.links[next] = around;
+        }
+        for column in &mut self.columns[..n] {
+            for entry in column.iter_mut() {
+                entry.0 = self.place[entry.0];
+            }
+            column.sort_unstable();
+        }
+        self.lower.resize(blocks, [[0.0; 6]; 6]);
+        self.diagonal.resize(n, [[0.0; 6]; 6]);
+        self.rhs.resize(n, [0.0; 6]);
+        self.joint.clear();
+        for c in contacts {
+            let block = joined(c).then(|| {
+                let (a, b) = (self.place[c.a], self.place[c.b]);
+                let column = &self.columns[a.min(b)];
+                let at = column.binary_search_by_key(&a.max(b), |e| e.0).unwrap();
+                (column[at].1, a > b)
+            });
+            self.joint.push(block);
+        }
+    }
+
+    /// Starts over with the masses alone. Diagonal and right side are indexed by body.
+    fn reset(&mut self, movers: &[Mover]) {
+        self.lower.fill([[0.0; 6]; 6]);
+        for (d, m) in self.diagonal.iter_mut().zip(movers) {
+            *d = [[0.0; 6]; 6];
+            for i in 0..3 {
+                d[i][i] = m.mass;
+                for j in 0..3 {
+                    d[i + 3][j + 3] = m.inertia.col(j)[i];
+                }
+            }
+        }
+    }
+
+    /// Adds the pull `p` and stiffness of one contact.
+    fn add_contact(&mut self, i: usize, c: &Contact, p: DVec3, k: &[f64; 4]) {
+        for (body, r, sign) in [(c.a, c.ra, 1.0), (c.b, c.rb, -1.0)] {
+            if body != FIXED && p != DVec3::ZERO {
+                let part = join(p * sign, r.cross(p) * sign);
+                (0..6).for_each(|j| self.rhs[body][j] += part[j]);
+            }
+        }
+        if *k == [0.0; 4] {
+            return;
+        }
+        // Stiffness on world axes.
+        let [n, tt, uu, tu] = *k;
+        let on_axes = DMat3::from_cols(
+            DVec3::new(n, 0.0, 0.0),
+            DVec3::new(0.0, tt, tu),
+            DVec3::new(0.0, tu, uu),
+        );
+        let world = c.axes * on_axes * c.axes.transpose();
+        // A point at r moves by v + w x r = v - [r]w, so its rows are (1, -[r]).
+        let cross = |r: DVec3| {
+            DMat3::from_cols(
+                DVec3::new(0.0, r.z, -r.y),
+                DVec3::new(-r.z, 0.0, r.x),
+                DVec3::new(r.y, -r.x, 0.0),
+            )
+        };
+        let (ra, rb) = (cross(c.ra), cross(c.rb));
+        let add = |to: &mut Block, left: DMat3, right: DMat3, sign: f64| {
+            // (1, -[left])' * world * (1, -[right])
+            let turned = world * right * -1.0;
+            let lower = left * world;
+            let corner = left * turned;
+            for i in 0..3 {
+                for j in 0..3 {
+                    to[i][j] += sign * world.col(j)[i];
+                    to[i][j + 3] += sign * turned.col(j)[i];
+                    to[i + 3][j] += sign * lower.col(j)[i];
+                    to[i + 3][j + 3] += sign * corner.col(j)[i];
+                }
+            }
+        };
+        if c.a != FIXED {
+            add(&mut self.diagonal[c.a], ra, ra, 1.0);
+        }
+        if c.b != FIXED {
+            add(&mut self.diagonal[c.b], rb, rb, 1.0);
+        }
+        if let Some((block, a_is_row)) = self.joint[i] {
+            let (row, column) = if a_is_row { (ra, rb) } else { (rb, ra) };
+            add(&mut self.lower[block], row, column, -1.0);
+        }
+    }
+
+    /// Factors the matrix and solves for the step. Returns right side times step.
+    fn solve(&mut self, out: &mut Vec<[DVec3; 2]>) -> f64 {
+        let n = self.order.len();
+        out.clear();
+        out.resize(n, [DVec3::ZERO; 2]);
+        for k in 0..n {
+            let body = self.order[k];
+            factor(&mut self.diagonal[body]);
+            let pivot = self.diagonal[body];
+            let column = &self.columns[k];
+            for &(_, block) in column {
+                divide(&mut self.lower[block], &pivot);
+            }
+            for (i, &(row, x)) in column.iter().enumerate() {
+                let x = self.lower[x];
+                subtract(&mut self.diagonal[self.order[row]], &x, &x);
+                for &(below, y) in &column[i + 1..] {
+                    let place = self.columns[row].binary_search_by_key(&below, |e| e.0);
+                    let target = self.columns[row][place.unwrap()].1;
+                    let y = self.lower[y];
+                    subtract(&mut self.lower[target], &y, &x);
+                }
+            }
+        }
+        // Forward and back substitution on a copy, because the right side is needed once more.
+        for k in 0..n {
+            let body = self.order[k];
+            let mut x = self.rhs[body];
+            // Entries already hold the contributions of earlier columns through `out`.
+            let done = join(out[body][0], out[body][1]);
+            (0..6).for_each(|i| x[i] -= done[i]);
+            let l = &self.diagonal[body];
+            for i in 0..6 {
+                for j in 0..i {
+                    x[i] -= l[i][j] * x[j];
+                }
+                x[i] /= l[i][i];
+            }
+            for &(row, block) in &self.columns[k] {
+                let mut sum = [0.0; 6];
+                for (i, s) in sum.iter_mut().enumerate() {
+                    *s = (0..6).map(|j| self.lower[block][i][j] * x[j]).sum();
+                }
+                let to = &mut out[self.order[row]];
+                to[0] += DVec3::new(sum[0], sum[1], sum[2]);
+                to[1] += DVec3::new(sum[3], sum[4], sum[5]);
+            }
+            out[body] = [DVec3::new(x[0], x[1], x[2]), DVec3::new(x[3], x[4], x[5])];
+        }
+        for k in (0..n).rev() {
+            let body = self.order[k];
+            let mut x = join(out[body][0], out[body][1]);
+            for &(row, block) in &self.columns[k] {
+                let y = out[self.order[row]];
+                let y = join(y[0], y[1]);
+                for (j, x) in x.iter_mut().enumerate() {
+                    *x -= (0..6).map(|i| self.lower[block][i][j] * y[i]).sum::<f64>();
+                }
+            }
+            let l = &self.diagonal[body];
+            for i in (0..6).rev() {
+                for j in i + 1..6 {
+                    x[i] -= l[j][i] * x[j];
+                }
+                x[i] /= l[i][i];
+            }
+            out[body] = [DVec3::new(x[0], x[1], x[2]), DVec3::new(x[3], x[4], x[5])];
+        }
+        let work = |(r, x): (&[f64; 6], &[DVec3; 2])| {
+            let x = join(x[0], x[1]);
+            (0..6).map(|i| r[i] * x[i]).sum::<f64>()
+        };
+        self.rhs.iter().zip(out.iter()).map(work).sum()
+    }
+}
+
+/// Replaces a symmetric positive block by its Cholesky factor.
+fn factor(a: &mut Block) {
+    for i in 0..6 {
+        for j in 0..=i {
+            let mut sum = a[i][j];
+            for k in 0..j {
+                sum -= a[i][k] * a[j][k];
+            }
+            a[i][j] = if i == j {
+                // Rounding must not turn a tiny pivot negative.
+                sum.max(a[i][i].abs() * 1e-14).sqrt()
+            } else {
+                sum / a[j][j]
+            };
+        }
+    }
+}
+
+/// `x = x * inverse(l')` for a lower factor `l`.
+fn divide(x: &mut Block, l: &Block) {
+    for row in x {
+        for j in 0..6 {
+            for k in 0..j {
+                row[j] -= row[k] * l[j][k];
+            }
+            row[j] /= l[j][j];
+        }
+    }
+}
+
+/// `a -= x * y'`.
+fn subtract(a: &mut Block, x: &Block, y: &Block) {
+    for (a, x) in a.iter_mut().zip(x) {
+        for (a, y) in a.iter_mut().zip(y) {
+            *a -= (0..6).map(|k| x[k] * y[k]).sum::<f64>();
+        }
+    }
+}
+
+/// Last resort for contacts that could not be solved: every cluster of touching bodies moves on as if it
+/// were one rigid piece. Nothing closes, momentum stays, and the lost energy is what sticking costs.
+/// Clusters that touch the terrain stop.
+pub fn stick_together(contacts: &mut [Contact], movers: &mut [Mover], positions: &[DVec3]) {
+    let mut cluster: Vec<usize> = (0..movers.len()).collect();
+    fn root(cluster: &[usize], mut i: usize) -> usize {
+        while cluster[i] != i {
+            i = cluster[i];
+        }
+        i
+    }
+    let mut grounded = vec![false; movers.len()];
+    for c in contacts.iter().filter(|c| c.a != FIXED && c.b != FIXED) {
+        let (a, b) = (root(&cluster, c.a), root(&cluster, c.b));
+        cluster[a.max(b)] = a.min(b);
+    }
+    for c in contacts.iter() {
+        if c.b == FIXED {
+            let r = root(&cluster, c.a);
+            grounded[r] = true;
+        }
+    }
+    for r in 0..movers.len() {
+        let members: Vec<usize> = (0..movers.len())
+            .filter(|&i| root(&cluster, i) == r)
+            .collect();
+        if members.len() < 2 && !members.iter().any(|&i| grounded[i]) {
             continue;
         }
-        let p = c.axes[0] * (normal - c.impulse[0]);
-        c.impulse[0] = normal;
-        c.push(movers, p);
-
-        let slip = c.slip(movers);
-        let mut t = c.impulse[1] - c.mass[1] * slip.dot(c.axes[1]);
-        let mut u = c.impulse[2] - c.mass[2] * slip.dot(c.axes[2]);
-        let (size, limit) = ((t * t + u * u).sqrt(), friction * normal);
-        if size > limit {
-            (t, u) = (t * limit / size, u * limit / size);
+        let mass: f64 = members.iter().map(|&i| movers[i].mass).sum();
+        let sum = |f: &dyn Fn(usize) -> DVec3| members.iter().map(|&i| f(i)).sum::<DVec3>();
+        let centre = sum(&|i| positions[i] * movers[i].mass) / mass;
+        let vel = sum(&|i| movers[i].vel * movers[i].mass) / mass;
+        let mut inertia = DMat3::ZERO;
+        for &i in &members {
+            let r = positions[i] - centre;
+            let outer = DMat3::from_cols(r * r.x, r * r.y, r * r.z);
+            let point = DMat3::from_diagonal(DVec3::splat(r.length_squared())) - outer;
+            inertia += movers[i].inertia + point * movers[i].mass;
         }
-        let p = c.axes[1] * (t - c.impulse[1]) + c.axes[2] * (u - c.impulse[2]);
-        (c.impulse[1], c.impulse[2]) = (t, u);
-        c.push(movers, p);
+        let momentum = sum(&|i| {
+            let m = &movers[i];
+            m.inertia * m.spin + (positions[i] - centre).cross((m.vel - vel) * m.mass)
+        });
+        let spin = inertia.inverse() * momentum;
+        for &i in &members {
+            let still = grounded[r];
+            movers[i].spin = if still { DVec3::ZERO } else { spin };
+            let moving = vel + spin.cross(positions[i] - centre);
+            movers[i].vel = if still { DVec3::ZERO } else { moving };
+        }
+    }
+    contacts.iter_mut().for_each(|c| c.impulse = [0.0; 3]);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The Newton step from the factored matrix must cancel the change of the force it was built from.
+    #[test]
+    fn newton_matrix_is_the_slope_of_the_forces() {
+        let inertia = |x, y, z| DMat3::from_diagonal(DVec3::new(x, y, z));
+        let mover = |mass: f64, i: DMat3| Mover {
+            vel: DVec3::ZERO,
+            spin: DVec3::ZERO,
+            mass,
+            inertia: i,
+            inv_inertia: i.inverse(),
+        };
+        let mut movers = vec![
+            mover(3.0, inertia(2.0, 5.0, 6.0)),
+            mover(40.0, inertia(90.0, 70.0, 50.0)),
+            mover(7.0, inertia(4.0, 3.0, 5.0)),
+        ];
+        movers[0].vel = DVec3::new(1.0, -2.0, 0.5);
+        movers[2].spin = DVec3::new(0.3, 0.2, -0.7);
+        let v = DVec3::new;
+        let contacts: Vec<Contact> = [
+            (
+                (0, 1),
+                v(1.0, 0.5, -0.3),
+                v(-2.0, 1.0, 0.7),
+                v(0.0, 1.0, 0.0),
+            ),
+            (
+                (2, 1),
+                v(-0.4, 0.8, 0.9),
+                v(1.0, -3.0, 0.2),
+                v(0.6, 0.0, 0.8),
+            ),
+            (
+                (0, 2),
+                v(0.2, -0.6, 0.4),
+                v(0.5, 0.1, -1.0),
+                v(1.0, 0.0, 0.0),
+            ),
+            (
+                (1, FIXED),
+                v(2.0, -1.0, 1.0),
+                v(0.0, 0.0, 0.0),
+                v(0.0, 1.0, 0.0),
+            ),
+        ]
+        .into_iter()
+        .map(|(ends, ra, rb, n)| {
+            Contact::new(
+                &movers,
+                ends,
+                (ra, rb),
+                n,
+                0.1,
+                f64::INFINITY,
+                [50.0, 1.0, -2.0],
+            )
+        })
+        .collect();
+        let stiff = 30.0;
+        let centre = [50.0, 1.0, -2.0];
+        let force = |now: &[[DVec3; 2]]| -> Vec<[f64; 6]> {
+            let mut out: Vec<[f64; 6]> = (0..3)
+                .map(|i| {
+                    join(
+                        (movers[i].vel - now[i][0]) * movers[i].mass,
+                        movers[i].inertia * (movers[i].spin - now[i][1]),
+                    )
+                })
+                .collect();
+            for c in &contacts {
+                let at =
+                    |i: usize, r: DVec3| now.get(i).map_or(DVec3::ZERO, |m| m[0] + m[1].cross(r));
+                let (p, _) = respond(c, at(c.a, c.ra) - at(c.b, c.rb), stiff, &centre, 1e9);
+                let p = c.axes * DVec3::from_array(p);
+                for (i, r, sign) in [(c.a, c.ra, 1.0), (c.b, c.rb, -1.0)] {
+                    if i != FIXED {
+                        let part = join(p * sign, r.cross(p) * sign);
+                        (0..6).for_each(|j| out[i][j] += part[j]);
+                    }
+                }
+            }
+            out
+        };
+        let now: Vec<[DVec3; 2]> = movers.iter().map(|m| [m.vel, m.spin]).collect();
+        let mut matrix = SparseBlocks::default();
+        matrix.shape(3, &contacts);
+        matrix.reset(&movers);
+        for (i, c) in contacts.iter().enumerate() {
+            let at = |i: usize, r: DVec3| now.get(i).map_or(DVec3::ZERO, |m| m[0] + m[1].cross(r));
+            let (p, k) = respond(c, at(c.a, c.ra) - at(c.b, c.rb), stiff, &centre, 1e9);
+            matrix.add_contact(i, c, c.axes * DVec3::from_array(p), &k);
+        }
+        matrix.rhs[..3].copy_from_slice(&force(&now));
+        let mut step = Vec::new();
+        matrix.solve(&mut step);
+        // All springs stay in contact and stick, so the forces are linear and one step ends at rest.
+        let next: Vec<[DVec3; 2]> = now
+            .iter()
+            .zip(&step)
+            .map(|(a, b)| [a[0] + b[0], a[1] + b[1]])
+            .collect();
+        for (i, f) in force(&next).iter().enumerate() {
+            assert!(f.iter().all(|f| f.abs() < 1e-9), "body {i}: {f:?}");
+        }
+    }
+
+    /// The last resort may lose energy, but neither momentum nor its promise that nothing closes.
+    #[test]
+    fn sticking_together_stops_all_closing_and_keeps_momentum() {
+        let inertia = |x, y, z| DMat3::from_diagonal(DVec3::new(x, y, z));
+        let mover = |vel: DVec3, spin: DVec3, mass: f64, inertia: DMat3| Mover {
+            vel,
+            spin,
+            mass,
+            inertia,
+            inv_inertia: inertia.inverse(),
+        };
+        let v = DVec3::new;
+        let mut movers = [
+            mover(
+                v(5.0, 1.0, 0.0),
+                v(0.1, 0.0, 0.3),
+                300.0,
+                inertia(200.0, 500.0, 400.0),
+            ),
+            mover(
+                v(-2.0, 0.0, 1.0),
+                v(0.0, -0.4, 0.0),
+                2.0,
+                inertia(1.0, 2.0, 2.0),
+            ),
+            mover(v(9.0, 9.0, 9.0), DVec3::ZERO, 5.0, inertia(1.0, 1.0, 1.0)),
+        ];
+        let positions = [DVec3::ZERO, v(6.0, 1.0, -1.0), v(50.0, 0.0, 0.0)];
+        let totals = |m: &[Mover]| {
+            m.iter()
+                .zip(&positions)
+                .fold((DVec3::ZERO, DVec3::ZERO), |(p, l), (m, r)| {
+                    (
+                        p + m.vel * m.mass,
+                        l + m.inertia * m.spin + r.cross(m.vel * m.mass),
+                    )
+                })
+        };
+        let arms = (v(5.0, 0.5, 0.0), v(-1.0, -0.5, 1.0));
+        let ends = (0, 1);
+        let mut contacts = [Contact::new(
+            &movers,
+            ends,
+            arms,
+            -DVec3::X,
+            0.0,
+            1e9,
+            [0.0; 3],
+        )];
+        let before = totals(&movers);
+        stick_together(&mut contacts, &mut movers, &positions);
+        let after = totals(&movers);
+        assert!(slip(&movers, &contacts[0]).length() < 1e-12);
+        assert!((after.0 - before.0).length() < 1e-9 && (after.1 - before.1).length() < 1e-9);
+        assert_eq!(
+            movers[2].vel,
+            v(9.0, 9.0, 9.0),
+            "a ship without contact was dragged along"
+        );
     }
 }

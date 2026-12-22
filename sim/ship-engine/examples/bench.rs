@@ -22,7 +22,35 @@ use ship_engine::world::{TICK, Terrain, World};
 const FLAGSHIP: &str = "real233k";
 const RUNS: usize = 5;
 
+/// Totals over all runs of a case.
+#[derive(Default)]
+struct Quality {
+    residual: f64,
+    stuck: u32,
+    faults: u32,
+    held_back: f64,
+}
+
+/// The work columns of the CSV.
+fn work_done(world: &World) -> String {
+    let s = world.stats;
+    let crushed = world.wreckage.blocks.len() + world.wreckage.terrain.len();
+    format!(
+        "{},{},{},{},{crushed},{:.2},{},{:.1e},{},{}",
+        s.substeps,
+        s.touches,
+        s.contacts,
+        s.groups,
+        s.held_back,
+        s.newton_steps,
+        s.residual,
+        s.stuck,
+        s.faults
+    )
+}
+
 struct Bench {
+    quality: BTreeMap<String, Quality>,
     shapes: PathBuf,
     csv: BufWriter<File>,
     samples: BTreeMap<String, Vec<(usize, f64)>>,
@@ -64,14 +92,20 @@ impl Bench {
         let start = Instant::now();
         world.step();
         let us = start.elapsed().as_secs_f64() * 1e6;
-        let s = world.stats;
-        self.record(
-            name,
-            run,
-            tick,
-            us,
-            &format!("{},{},{}", s.substeps, s.touches, s.contacts),
+        self.record(name, run, tick, us, &work_done(world));
+        self.judge(name, world);
+    }
+
+    /// Keeps the worst solver error next to the timings, because a fast wrong answer is worth nothing.
+    fn judge(&mut self, name: &str, world: &World) {
+        let (s, q) = (
+            world.stats,
+            self.quality.entry(name.to_string()).or_default(),
         );
+        q.residual = q.residual.max(s.residual);
+        q.stuck += s.stuck;
+        q.faults += s.faults;
+        q.held_back += s.held_back;
     }
 
     fn report(&mut self) {
@@ -92,6 +126,12 @@ impl Bench {
                 at(0.95),
                 at(1.0)
             );
+            if let Some(q) = self.quality.remove(&name) {
+                println!(
+                    "  {:<46} worst residual {:.1e} m/s, {} substeps stuck, {} faults, {:.2} ticks put off",
+                    "", q.residual, q.stuck, q.faults, q.held_back
+                );
+            }
         }
     }
 
@@ -111,6 +151,16 @@ impl Bench {
     fn ship(&self, name: &str) -> Hull {
         Hull::build(&self.blocks(name), palette()).unwrap()
     }
+}
+
+/// Adds a ship under the next free id.
+fn add(world: &mut World, ship: Box<Body>) -> SlotHandle {
+    let id = world
+        .bodies()
+        .map(|(_, b)| b.id())
+        .max()
+        .map_or(1, |id| id + 1);
+    world.insert(id, ship).unwrap()
 }
 
 fn yaw(angle: f64) -> DQuat {
@@ -187,7 +237,7 @@ fn create(b: &mut Bench) {
             });
             let mut world = World::new(empty_sky(), Env::default(), 1);
             let ship = b.time(&format!("create/{name}/tick_insert"), run, 0, || {
-                world.insert(body)
+                add(&mut world, body)
             });
             b.time(&format!("create/{name}/tick_first_step"), run, 0, || {
                 world.step()
@@ -223,7 +273,7 @@ fn cruise(b: &mut Bench) {
             let mut world = World::new(b.canyon(500, 160, 0.0), Env::default(), 1);
             let mut ship = placed(&hull, DVec3::new(-250.0, height, 40.0), DQuat::IDENTITY);
             fit_engines(&mut ship, 2e8);
-            let ship = world.insert(ship);
+            let ship = add(&mut world, ship);
             for tick in 0..600 {
                 let env = world.env;
                 let body = world.get_mut(ship).unwrap();
@@ -275,7 +325,7 @@ fn rest(b: &mut Bench) {
             } else {
                 DQuat::IDENTITY
             };
-            let ship = world.insert(placed(&hull, DVec3::new(0.0, 48.0, 0.0), rot));
+            let ship = add(&mut world, placed(&hull, DVec3::new(0.0, 48.0, 0.0), rot));
             for tick in 0..1200 {
                 b.step(&format!("{name}/landing"), run, tick, &mut world);
             }
@@ -323,11 +373,14 @@ fn worst(b: &mut Bench) {
     for run in 0..RUNS {
         // Dropped on hills, tilted, with sideways speed.
         let mut world = World::new(b.canyon(300, 60, 3.0), Env::default(), 1);
-        let ship = world.insert(placed(
-            &hull,
-            DVec3::new(0.0, 95.0, -70.0),
-            DQuat::from_rotation_z(0.1),
-        ));
+        let ship = add(
+            &mut world,
+            placed(
+                &hull,
+                DVec3::new(0.0, 95.0, -70.0),
+                DQuat::from_rotation_z(0.1),
+            ),
+        );
         world.get_mut(ship).unwrap().vel = DVec3::new(10.0, -15.0, -5.0);
         for tick in 0..600 {
             b.step("worst/slam_into_hills", run, tick, &mut world);
@@ -335,11 +388,14 @@ fn worst(b: &mut Bench) {
         // Two box ships landing flush on top of each other and sliding, on flat ground.
         let mut world = World::new(flat_ground(256), Env::default(), 1);
         for level in 0..3 {
-            let ship = world.insert(placed(
-                &boxy,
-                DVec3::new(0.3 * level as f64, 21.0 + 42.0 * level as f64, 0.0),
-                DQuat::IDENTITY,
-            ));
+            let ship = add(
+                &mut world,
+                placed(
+                    &boxy,
+                    DVec3::new(0.3 * level as f64, 21.0 + 42.0 * level as f64, 0.0),
+                    DQuat::IDENTITY,
+                ),
+            );
             world.get_mut(ship).unwrap().vel = DVec3::new(4.0 * level as f64, 0.0, 1.0);
         }
         for tick in 0..400 {
@@ -347,12 +403,14 @@ fn worst(b: &mut Bench) {
         }
         // Flagship driven bow first into another while both lie on the ground.
         let mut world = World::new(flat_ground(400), Env::default(), 1);
-        let a = world.insert(placed(
-            &hull,
-            DVec3::new(-170.0, 33.0, 0.0),
-            DQuat::IDENTITY,
-        ));
-        world.insert(placed(&hull, DVec3::new(100.0, 33.0, 20.0), yaw(1.2)));
+        let a = add(
+            &mut world,
+            placed(&hull, DVec3::new(-170.0, 33.0, 0.0), DQuat::IDENTITY),
+        );
+        add(
+            &mut world,
+            placed(&hull, DVec3::new(100.0, 33.0, 20.0), yaw(1.2)),
+        );
         world.get_mut(a).unwrap().vel = DVec3::X * 30.0;
         for tick in 0..400 {
             let s = world.get_mut(a).unwrap();
@@ -368,11 +426,10 @@ fn scrape(b: &mut Bench) {
     for (name, rough) in [("scrape/smooth_cliff", 0.0), ("scrape/rough_cliff", 3.0)] {
         for run in 0..RUNS.min(3) {
             let mut world = World::new(b.canyon(500, 160, rough), Env::default(), 1);
-            let ship = world.insert(placed(
-                &hull,
-                DVec3::new(-250.0, 60.0, 90.0),
-                DQuat::IDENTITY,
-            ));
+            let ship = add(
+                &mut world,
+                placed(&hull, DVec3::new(-250.0, 60.0, 90.0), DQuat::IDENTITY),
+            );
             world.get_mut(ship).unwrap().vel = DVec3::X * 15.0;
             let mut touching = 0;
             for tick in 0..600 {
@@ -427,13 +484,13 @@ fn ram(b: &mut Bench) {
     ] {
         for run in 0..RUNS.min(3) {
             let mut world = World::new(empty_sky(), calm, 1);
-            let a = world.insert(placed(&hull, DVec3::ZERO, DQuat::IDENTITY));
+            let a = add(&mut world, placed(&hull, DVec3::ZERO, DQuat::IDENTITY));
             let away = if name == "ram/stacked_hulls" {
                 DVec3::new(10.0, 75.0, 8.0)
             } else {
                 DVec3::new(330.0, 0.0, offset)
             };
-            let _ = world.insert(placed(&hull, away, yaw(angle)));
+            let _ = add(&mut world, placed(&hull, away, yaw(angle)));
             world.get_mut(a).unwrap().vel = if name == "ram/stacked_hulls" {
                 DVec3::Y * 10.0
             } else {
@@ -459,8 +516,11 @@ fn ram(b: &mut Bench) {
     for speed in [50.0, 200.0, 600.0] {
         for run in 0..RUNS.min(3) {
             let mut world = World::new(empty_sky(), calm, 1);
-            let big = world.insert(placed(&hull, DVec3::ZERO, DQuat::IDENTITY));
-            let small = world.insert(placed(&escort, DVec3::new(3.0, 0.0, -150.0), yaw(1.2)));
+            let big = add(&mut world, placed(&hull, DVec3::ZERO, DQuat::IDENTITY));
+            let small = add(
+                &mut world,
+                placed(&escort, DVec3::new(3.0, 0.0, -150.0), yaw(1.2)),
+            );
             world.get_mut(small).unwrap().vel = DVec3::Z * speed;
             for tick in 0..100 {
                 b.step(&format!("escort/{speed}"), run, tick, &mut world);
@@ -504,7 +564,9 @@ fn slab(blocks: &[Block], want: usize) -> Vec<[i32; 3]> {
 fn damage(b: &mut Bench) {
     println!("\n== damage: blocks broken in one tick, mass and connectivity included ==");
     for ship_name in [FLAGSHIP, "real391k"] {
-        let hull = b.ship(ship_name);
+        let mut hull = b.ship(ship_name);
+        // The intact ship has been drawn already.
+        hull.dirty.fill(false);
         let blocks = b.blocks(ship_name);
         // A crater: the blocks nearest to a point on the flank.
         let spot = blocks[blocks.len() / 3].at;
@@ -527,15 +589,12 @@ fn damage(b: &mut Bench) {
         for (name, cells) in &cases {
             for run in 0..RUNS * 4 {
                 let mut world = World::new(empty_sky(), Env::default(), 1);
-                let ship = world.insert(placed(&hull, DVec3::ZERO, DQuat::IDENTITY));
+                let ship = add(&mut world, placed(&hull, DVec3::ZERO, DQuat::IDENTITY));
                 let full = format!("damage/{ship_name}/{name}");
                 let out = b.time(&full, run, 0, || world.break_blocks(ship, cells).unwrap());
-                let s = world.get_mut(ship).unwrap();
-                assert_eq!(s.hull.mass, s.hull.recount());
-                s.hull.dirty.fill(false);
-                let (_, parts) = (s.hull.blocks, out.severed.len());
                 let mut touched = world.remove(ship).unwrap();
-                mark(&mut touched.hull, cells);
+                assert_eq!(touched.hull.mass, touched.hull.recount());
+                let parts = out.severed.len();
                 let sections = b.time(&format!("{full}/redraw_sections"), run, 0, || {
                     touched.hull.take_dirty_sections()
                 });
@@ -558,16 +617,30 @@ fn damage(b: &mut Bench) {
     }
 }
 
-/// Marks the sections around broken cells, leaving out those that only changed owner in a split.
-fn mark(hull: &mut Hull, cells: &[[i32; 3]]) {
-    let [sx, sy, _] = hull.section_dims();
-    for &c in cells {
-        let c = hull.to_hull(c);
-        for (a, d) in [(0, -1), (0, 1), (1, -1), (1, 1), (2, -1), (2, 1)] {
-            let mut n = c;
-            n[a] += d;
-            let s = n.map(|v| v / 16);
-            hull.dirty[((s[2] * sy + s[1]) * sx + s[0]) as usize] = true;
+/// Five thousand posts cut from a plate at once, and the tick after.
+fn breakup(b: &mut Bench) {
+    println!("\n== breakup: 5000 fragments from one ship ==");
+    let base = (0..250 * 5 * 80).map(|i| [i % 250, i / 250 % 5, i / 1250]);
+    let posts = (0..5000).flat_map(|i| (5..14).map(move |y| [i % 125 * 2, y, i / 125 * 2]));
+    let blocks: Vec<Block> = base
+        .chain(posts)
+        .map(|at| Block { at, material: 1 })
+        .collect();
+    let hull = Hull::build(&blocks, palette()).unwrap();
+    let feet: Vec<[i32; 3]> = (0..5000).map(|i| [i % 125 * 2, 5, i / 125 * 2]).collect();
+    for run in 0..RUNS * 2 {
+        let mut world = World::new(empty_sky(), Env::default(), 1);
+        let ship = add(&mut world, placed(&hull, DVec3::ZERO, DQuat::IDENTITY));
+        let out = b.time("breakup/break", run, 0, || {
+            world.break_blocks(ship, &feet).unwrap()
+        });
+        b.step("breakup/next_tick", run, 0, &mut world);
+        if run == 0 {
+            println!(
+                "  {} bodies, {} debris blocks",
+                world.bodies().count(),
+                out.debris.len()
+            );
         }
     }
 }
@@ -629,10 +702,10 @@ fn fleet(b: &mut Bench, threads: usize, battle: bool) -> (World, Vec<SlotHandle>
         } else {
             DVec3::X * 10.0
         };
-        ships.push(world.insert(ship));
+        ships.push(add(&mut world, ship));
     }
     for i in 0..40 {
-        let height = if battle { 150.0 } else { 220.0 };
+        let height = if battle { 150.0 } else { 300.0 };
         let at = DVec3::new(
             -500.0 + 25.0 * i as f64,
             height,
@@ -644,7 +717,7 @@ fn fleet(b: &mut Bench, threads: usize, battle: bool) -> (World, Vec<SlotHandle>
         } else {
             DVec3::ZERO
         };
-        ships.push(world.insert(ship));
+        ships.push(add(&mut world, ship));
     }
     (world, ships)
 }
@@ -691,8 +764,8 @@ fn fleets(b: &mut Bench) {
                 let mut crushed = 0;
                 let mut put_off = 0.0;
                 for tick in 0..300 {
-                    steer_fleet(&mut world, &ships, tick, battle);
                     let start = Instant::now();
+                    steer_fleet(&mut world, &ships, tick, battle);
                     if battle {
                         // Every tick eight shells each blow a hole of about 30 blocks into a flagship.
                         for shell in 0..8 {
@@ -711,17 +784,10 @@ fn fleets(b: &mut Bench) {
                     let now = world.wreckage.blocks.len() + world.wreckage.terrain.len();
                     crushed += now;
                     put_off += s.held_back;
-                    let extra = format!(
-                        "{},{},{},{},{now},{:.2}",
-                        s.substeps, s.touches, s.contacts, s.groups, s.held_back
-                    );
-                    b.record(
-                        &format!("fleet/{label}/{threads}_threads"),
-                        run,
-                        tick,
-                        us,
-                        &extra,
-                    );
+                    assert!(tick > 0 || s.touches == 0, "ships must start apart");
+                    let name = format!("fleet/{label}/{threads}_threads");
+                    b.judge(&name, &world);
+                    b.record(&name, run, tick, us, &work_done(&world));
                 }
                 assert!(world.bodies().all(|(_, b)| b.is_finite()));
                 if run == 0 {
@@ -743,14 +809,20 @@ fn soak(b: &mut Bench) {
     let mut reference: Option<Vec<u64>> = None;
     for threads in [1, 2, 8] {
         let mut world = World::new(b.canyon(400, 160, 2.0), Env::default(), threads);
-        let flagship = world.insert(placed(&big, DVec3::new(0.0, 60.0, 80.0), DQuat::IDENTITY));
+        let flagship = add(
+            &mut world,
+            placed(&big, DVec3::new(0.0, 60.0, 80.0), DQuat::IDENTITY),
+        );
         let mut ships = vec![flagship];
         for i in 0..12 {
-            ships.push(world.insert(placed(
-                &small,
-                DVec3::new(-150.0 + 25.0 * i as f64, 110.0, 80.0),
-                yaw(i as f64),
-            )));
+            ships.push(add(
+                &mut world,
+                placed(
+                    &small,
+                    DVec3::new(-150.0 + 25.0 * i as f64, 110.0, 80.0),
+                    yaw(i as f64),
+                ),
+            ));
         }
         world
             .characters
@@ -788,6 +860,7 @@ fn soak(b: &mut Bench) {
                 );
             }
             b.step(&format!("soak/{threads}_threads"), 0, tick, &mut world);
+            ships.extend(world.wreckage.splits.iter().flat_map(|s| &s.1));
             bad += world.bodies().filter(|(_, s)| !s.is_finite()).count();
             deepest = world.bodies().map(|(_, s)| s.pos.y).fold(deepest, f64::min);
             hashes.push(world.state_hash());
@@ -809,7 +882,7 @@ fn main() {
         std::process::exit(2);
     };
     type Scenario = fn(&mut Bench);
-    let all: [(&str, Scenario); 10] = [
+    let all: [(&str, Scenario); 11] = [
         ("create", create),
         ("cruise", cruise),
         ("rest", rest),
@@ -817,6 +890,7 @@ fn main() {
         ("worst", worst),
         ("ram", ram),
         ("damage", damage),
+        ("breakup", breakup),
         ("draw", draw),
         ("fleet", fleets),
         ("soak", soak),
@@ -834,6 +908,7 @@ fn main() {
             samples: BTreeMap::new(),
             load: load_average(),
             canyons: HashMap::new(),
+            quality: BTreeMap::new(),
         };
         run(&mut bench);
         println!(

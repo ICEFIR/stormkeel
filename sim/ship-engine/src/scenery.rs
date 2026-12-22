@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use glam::DVec3;
 
-use crate::grid::{BitGrid, Shape};
+use crate::grid::BitGrid;
 use crate::hull::{Block, Materials, Palette};
 use crate::world::Terrain;
 
@@ -112,21 +112,17 @@ pub fn test_hull(length: i32, height: i32, beam: i32) -> Vec<Block> {
 
 /// Terrain from a rule over world cells `lo..hi`.
 pub fn terrain(lo: [i32; 3], hi: [i32; 3], solid: impl Fn([i32; 3]) -> bool) -> Terrain {
-    let mut grid = BitGrid::new([0, 1, 2].map(|a| (hi[a] - lo[a] + 2 + 7) / 8 * 8));
+    let mut grid = BitGrid::new([0, 1, 2].map(|a| hi[a] - lo[a]));
     for z in lo[2]..hi[2] {
         for y in lo[1]..hi[1] {
             for x in lo[0]..hi[0] {
                 if solid([x, y, z]) {
-                    grid.set([x - lo[0] + 1, y - lo[1] + 1, z - lo[2] + 1], true);
+                    grid.set([x - lo[0], y - lo[1], z - lo[2]], true);
                 }
             }
         }
     }
-    Terrain {
-        shape: Shape::new(grid),
-        origin: DVec3::from_array(lo.map(|v| v as f64 - 1.0)),
-        strength: ROCK,
-    }
+    Terrain::new(&grid, DVec3::from_array(lo.map(f64::from)), ROCK)
 }
 
 pub fn flat_ground(half: i32) -> Terrain {

@@ -2,11 +2,9 @@
 //! body is the exact union of its unit cubes. A ball has one clear closest point on that union, so
 //! seams between coplanar blocks never produce a false normal.
 
-use glam::{DMat3, DVec3};
+use glam::{DMat3, DVec3, IVec3};
 
-use std::collections::BTreeMap;
-
-use crate::grid::{BRICK, Shape};
+use crate::grid::{BRICK, BitGrid, Shape};
 
 /// Contacts are reported this far ahead of touching, so the solver stops motion before overlap.
 pub const LOOKAHEAD: f64 = 0.5;
@@ -46,28 +44,45 @@ impl Rigid {
 /// only changes when the tick ends.
 #[derive(Default)]
 pub struct Dug {
-    /// Bits by brick, eight cells to a byte along x.
-    bricks: BTreeMap<usize, [u64; 8]>,
+    /// As large as the terrain, but memory is only taken where something was dug.
+    gone: Option<BitGrid>,
     pub cells: Vec<[i32; 3]>,
+    /// Smallest box around the cells.
+    lo: IVec3,
+    hi: IVec3,
 }
 
 impl Dug {
-    fn bit(c: [i32; 3]) -> (usize, u64) {
-        let [x, y, z] = c.map(|v| v & (BRICK - 1));
-        (z as usize, 1 << (y * 8 + x))
-    }
-
     pub fn add(&mut self, shape: &Shape, c: [i32; 3]) {
-        let (word, bit) = Self::bit(c);
-        let brick = shape.brick_index(c.map(|v| v / BRICK));
-        self.bricks.entry(brick).or_default()[word] |= bit;
+        let dims = shape.solid.dims;
+        let gone = self.gone.take().filter(|g| g.dims == dims);
+        let mut gone = gone.unwrap_or_else(|| BitGrid::new(dims));
+        gone.set(c, true);
+        self.gone = Some(gone);
+        let at = IVec3::from_array(c);
+        (self.lo, self.hi) = if self.cells.is_empty() {
+            (at, at)
+        } else {
+            (self.lo.min(at), self.hi.max(at))
+        };
         self.cells.push(c);
     }
 
-    fn has(&self, shape: &Shape, c: [i32; 3]) -> bool {
-        let (word, bit) = Self::bit(c);
-        let brick = self.bricks.get(&shape.brick_index(c.map(|v| v / BRICK)));
-        brick.is_some_and(|b| b[word] & bit != 0)
+    pub fn clear(&mut self) {
+        for c in self.cells.drain(..) {
+            self.gone.as_mut().unwrap().set(c, false);
+        }
+    }
+
+    /// The dug ones among the 27 cells around `c`, in the order of [`BitGrid::around`].
+    #[inline]
+    fn around(&self, c: [i32; 3]) -> u32 {
+        let at = IVec3::from_array(c);
+        let far = at.cmplt(self.lo - 1).any() || at.cmpgt(self.hi + 1).any();
+        match &self.gone {
+            Some(gone) if !self.cells.is_empty() && !far => gone.around(c),
+            _ => 0,
+        }
     }
 }
 
@@ -87,23 +102,13 @@ impl<'a> From<&'a Shape> for Target<'a> {
 impl Target<'_> {
     #[inline]
     pub fn solid(&self, c: [i32; 3]) -> bool {
-        self.shape.solid.get(c) && !self.dug.is_some_and(|d| d.has(self.shape, c))
+        let gone = |d: &Dug| d.gone.as_ref().is_some_and(|g| g.get(c));
+        self.shape.solid.get(c) && !self.dug.is_some_and(gone)
     }
 
     #[inline]
     fn around(&self, c: [i32; 3]) -> u32 {
-        let near = self.shape.solid.around(c);
-        match self.dug {
-            Some(dug) if !dug.cells.is_empty() => {
-                let gone = |i: &u32| {
-                    let i = *i as i32;
-                    let n = [c[0] + i % 3 - 1, c[1] + i / 3 % 3 - 1, c[2] + i / 9 - 1];
-                    near >> i & 1 != 0 && dug.has(self.shape, n)
-                };
-                (0..27).filter(gone).fold(near, |near, i| near & !(1 << i))
-            }
-            _ => near,
-        }
+        self.shape.solid.around(c) & !self.dug.map_or(0, |d| d.around(c))
     }
 }
 
@@ -350,70 +355,82 @@ const KEEP_ALL: usize = 24;
 /// Touches this close to the deepest one share the load with it, as do all that overlap.
 const LEVEL: f64 = 0.02;
 
-/// Keeps the touches that decide the motion, each with the number of blocks it stands for. For touches
-/// with one normal the approach speed is linear in position, so stopping the outermost ones also stops
-/// everything between them.
-pub fn reduce(all: &[Touch]) -> Vec<(Touch, f64)> {
-    if all.len() <= KEEP_ALL {
-        let mut out: Vec<(Touch, f64)> = all.iter().map(|&t| (t, 1.0)).collect();
-        out.sort_unstable_by_key(|t| t.0.key);
-        return out;
-    }
-    // One bucket per normal direction, by the sign of each clearly non-zero component.
-    let bucket = |n: DVec3| {
-        let digit = |v: f64| (v > 0.35) as usize * 2 + (v.abs() <= 0.35) as usize;
-        digit(n.x) + digit(n.y) * 3 + digit(n.z) * 9
-    };
-    let mut buckets: [Vec<u32>; 27] = Default::default();
-    for (i, t) in all.iter().enumerate() {
-        buckets[bucket(t.normal)].push(i as u32);
-    }
-    let mut kept: Vec<(u32, f64)> = Vec::new();
-    let (mut gaps, mut us, mut vs) = (Vec::new(), Vec::new(), Vec::new());
-    for ids in buckets.iter().filter(|b| !b.is_empty()) {
-        // Flat arrays: the scans below are the hot part when whole decks touch.
-        let n = all[ids[0] as usize].normal.abs();
-        let (u, v) = if n.x >= n.y && n.x >= n.z {
-            (DVec3::Y, DVec3::Z)
-        } else if n.y >= n.z {
-            (DVec3::Z, DVec3::X)
-        } else {
-            (DVec3::X, DVec3::Y)
+/// Reduces touches to few, reusing its memory.
+#[derive(Default)]
+pub struct Reducer {
+    buckets: [Vec<u32>; 27],
+    /// Flat arrays of one bucket: the scans over them are the hot part when whole decks touch.
+    gaps: Vec<f64>,
+    us: Vec<f64>,
+    vs: Vec<f64>,
+    out: Vec<(Touch, f64)>,
+}
+
+impl Reducer {
+    /// Keeps the touches that decide the motion, each with the number of blocks it stands for, sorted by
+    /// key. For touches with one normal the approach speed is linear in position, so stopping the
+    /// outermost ones also stops everything between them.
+    pub fn reduce(&mut self, all: &[Touch]) -> &[(Touch, f64)] {
+        self.out.clear();
+        if all.len() <= KEEP_ALL {
+            self.out.extend(all.iter().map(|&t| (t, 1.0)));
+            self.out.sort_unstable_by_key(|t| t.0.key);
+            return &self.out;
+        }
+        // One bucket per normal direction, by the sign of each clearly non-zero component.
+        let bucket = |n: DVec3| {
+            let digit = |v: f64| (v > 0.35) as usize * 2 + (v.abs() <= 0.35) as usize;
+            digit(n.x) + digit(n.y) * 3 + digit(n.z) * 9
         };
-        gaps.clear();
-        us.clear();
-        vs.clear();
-        for t in ids.iter().map(|&i| &all[i as usize]) {
-            gaps.push(t.gap);
-            us.push(t.point.dot(u));
-            vs.push(t.point.dot(v));
+        self.buckets.iter_mut().for_each(Vec::clear);
+        for (i, t) in all.iter().enumerate() {
+            self.buckets[bucket(t.normal)].push(i as u32);
         }
-        // The deepest touch, then the outermost of the level ones, then the outermost of all.
-        let deepest = gaps
-            .iter()
-            .fold(f64::INFINITY, |a, &b| if b < a { b } else { a });
-        // Overlapping touches all carry load while blocks crush, however uneven the overlap is.
-        let level = (deepest + LEVEL).max(0.0);
-        let mut picked = vec![gaps.iter().position(|&g| g == deepest).unwrap()];
-        for limit in [level, f64::INFINITY] {
-            for (a, b) in OUTWARD {
-                picked.push(farthest(&gaps, &us, &vs, limit, a, b));
+        let (gaps, us, vs) = (&mut self.gaps, &mut self.us, &mut self.vs);
+        for ids in self.buckets.iter().filter(|b| !b.is_empty()) {
+            let n = all[ids[0] as usize].normal.abs();
+            let (u, v) = if n.x >= n.y && n.x >= n.z {
+                (DVec3::Y, DVec3::Z)
+            } else if n.y >= n.z {
+                (DVec3::Z, DVec3::X)
+            } else {
+                (DVec3::X, DVec3::Y)
+            };
+            gaps.clear();
+            us.clear();
+            vs.clear();
+            for t in ids.iter().map(|&i| &all[i as usize]) {
+                gaps.push(t.gap);
+                us.push(t.point.dot(u));
+                vs.push(t.point.dot(v));
             }
-        }
-        picked.sort_unstable();
-        picked.dedup();
-        let loaded = gaps.iter().filter(|&&g| g <= level).count();
-        let bearing = picked.iter().filter(|&&i| gaps[i] <= level).count();
-        let share = loaded as f64 / bearing as f64;
-        kept.extend(
-            picked
+            // The deepest touch, then the outermost of the level ones, then the outermost of all.
+            let least = |a, &b| if b < a { b } else { a };
+            let deepest = gaps.iter().fold(f64::INFINITY, least);
+            // Overlapping touches all carry load while blocks crush, however uneven the overlap is.
+            let level = (deepest + LEVEL).max(0.0);
+            let mut picked = [0; 1 + 2 * OUTWARD.len()];
+            picked[0] = gaps.iter().position(|&g| g == deepest).unwrap();
+            let limits = [level, f64::INFINITY];
+            let wanted = limits
                 .iter()
-                .map(|&i| (ids[i], if gaps[i] <= level { share } else { 1.0 })),
-        );
+                .flat_map(|l| OUTWARD.iter().map(move |d| (l, d)));
+            for (slot, (&limit, &(a, b))) in picked[1..].iter_mut().zip(wanted) {
+                *slot = farthest(gaps, us, vs, limit, a, b);
+            }
+            picked.sort_unstable();
+            let first = |k: usize| k == 0 || picked[k] != picked[k - 1];
+            let distinct = || (0..picked.len()).filter(|&k| first(k)).map(|k| picked[k]);
+            let loaded = gaps.iter().filter(|&&g| g <= level).count();
+            let bearing = distinct().filter(|&i| gaps[i] <= level).count();
+            let share = loaded as f64 / bearing as f64;
+            let weight = |i: usize| if gaps[i] <= level { share } else { 1.0 };
+            self.out
+                .extend(distinct().map(|i| (all[ids[i] as usize], weight(i))));
+        }
+        self.out.sort_unstable_by_key(|t| t.0.key);
+        &self.out
     }
-    let mut out: Vec<(Touch, f64)> = kept.iter().map(|&(i, n)| (all[i as usize], n)).collect();
-    out.sort_unstable_by_key(|t| t.0.key);
-    out
 }
 
 /// Directions in which the outermost touches are kept.
