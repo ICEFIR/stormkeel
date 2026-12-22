@@ -65,6 +65,12 @@ impl<T: Digested> Digested for Vec<T> {
     }
 }
 
+impl<T: Digested> Digested for Option<T> {
+    fn digest(&self, d: &mut Digest) {
+        self.as_slice().digest(d);
+    }
+}
+
 impl<T: Digested + ?Sized> Digested for &T {
     fn digest(&self, d: &mut Digest) {
         (**self).digest(d);

@@ -204,8 +204,9 @@ pub struct Body {
     pub(crate) limit: f64,
     /// Substep slices the ship was moved through.
     pub(crate) age: u64,
-    /// The last state known to be sound, and the centre of mass in hull space that it is about.
-    sound: (State, DVec3),
+    /// The last state known to be sound, and the centre of mass in hull space that it is about. A ship that
+    /// was never in a world has none.
+    sound: Option<(State, DVec3)>,
     /// A state that cannot be was put right, and the world has not counted it yet.
     pub(crate) repaired: bool,
     /// Pose at the end of the last tick. Any other pose means that the host moved the ship.
@@ -231,12 +232,6 @@ impl Body {
     /// Places a hull so that hull space is turned by `rot` and its host origin sits at `origin`.
     pub fn new(hull: Hull, origin: DVec3, rot: DQuat) -> Self {
         let rot = unit(rot);
-        let still = State {
-            pos: origin,
-            rot,
-            vel: DVec3::ZERO,
-            spin: DVec3::ZERO,
-        };
         let mut body = Self {
             hull,
             loads: Vec::new(),
@@ -266,12 +261,11 @@ impl Body {
             worn: false,
             limit: 0.0,
             age: 0,
-            sound: (still, DVec3::ZERO),
+            sound: None,
             repaired: false,
             seen: (origin, rot),
         };
         body.place(origin, rot);
-        body.mark_sound();
         body
     }
 
@@ -359,13 +353,13 @@ impl Body {
     }
 
     /// The ship as the host stores it. If the host has just set a state that cannot be, this is the last
-    /// one that can, as it would be after the next step.
+    /// one that can, as it would be after the next step. A ship that was never in a world is told as it is.
     pub fn record(&self, tick: u64) -> Record {
         let motion = &self.motion;
         let (pos, rot, vel, spin) = match self.fit() {
             Some((pos, rot)) => (pos, rot, motion.vel, motion.spin),
             None => {
-                let s = self.last_sound();
+                let s = self.last_sound().unwrap_or_else(|| self.state());
                 (s.pos, s.rot, s.vel, s.spin)
             }
         };
@@ -719,13 +713,13 @@ impl Body {
 
     /// Remembers the present state as one to return to.
     pub(crate) fn mark_sound(&mut self) {
-        self.sound = (self.state(), self.com);
+        self.sound = Some((self.state(), self.com));
     }
 
     /// The last sound state, about the centre of mass that the ship has now.
-    fn last_sound(&self) -> State {
-        let (state, com) = self.sound;
-        state.about(self.com - com)
+    fn last_sound(&self) -> Option<State> {
+        let (state, com) = self.sound?;
+        Some(state.about(self.com - com))
     }
 
     pub(crate) fn state(&self) -> State {
@@ -746,9 +740,17 @@ impl Body {
     /// The one door for what the host wrote into [`Motion`]: everything that uses or changes the state goes
     /// through here first. Afterwards the attitude is a rotation and all numbers are sound. What cannot be
     /// is replaced by the last sound state as a whole.
+    ///
+    /// A ship that was never in a world is not judged here, only its attitude is rounded: it may still be on
+    /// its way to its place, and there is nothing to return to. [`crate::world::World::insert`] and
+    /// [`Record::restore`] judge it once it is finished.
     pub(crate) fn enter(&mut self) {
-        if !self.settle() {
-            self.set_state(self.last_sound());
+        if self.sound.is_none() {
+            self.motion.rot = unit(self.motion.rot);
+        } else if !self.settle()
+            && let Some(sound) = self.last_sound()
+        {
+            self.set_state(sound);
             self.repaired = true;
         }
     }

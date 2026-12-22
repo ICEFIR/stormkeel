@@ -706,3 +706,70 @@ fn nonsense_leaves_no_trace_in_any_order() {
     }
     println!("at most {worst:.1e}");
 }
+
+/// The cells of a ship may have any numbers: only its place in the world has bounds. Until a ship is
+/// finished it may be anywhere, and it does not matter whether its loads or its place come first.
+#[test]
+fn a_ship_is_judged_when_it_is_finished() {
+    let still = Env {
+        gravity: 0.0,
+        air_density: 0.0,
+        ..Env::default()
+    };
+    let place = DVec3::new(0.0, 30.0, 0.0);
+    for x in [0, 200_000_000] {
+        let mut blocks = solid_box([4; 3]);
+        blocks.iter_mut().for_each(|b| b.at[0] += x);
+        let load = Load {
+            key: 1,
+            at: DVec3::new(x as f64 + 1.5, 1.5, 1.5),
+            on: [x + 1, 1, 1],
+            kg: 100.0,
+        };
+        let mut seen = Vec::new();
+        for load_first in [false, true] {
+            let hull = Hull::build(&blocks, palette()).unwrap();
+            let mut new = Box::new(Body::new(hull, DVec3::ZERO, DQuat::IDENTITY));
+            if load_first {
+                assert!(new.set_load(load));
+            }
+            // The corner of the ship goes to the same place in either order.
+            let corner = new.host_to_world(blocks[0].at.map(f64::from).into());
+            new.pos += place - corner;
+            if !load_first {
+                assert!(new.set_load(load));
+            }
+            let mut world = World::new(empty_sky(), still, 1);
+            let h = world.insert(1, new).expect("a new ship");
+            world.step().unwrap();
+            let there = stored(world.get(h).unwrap());
+            seen.push(there.pos);
+            let mut world = World::new(empty_sky(), still, 1);
+            let h = world.insert(1, there).expect("a stored ship");
+            world.step().unwrap();
+            assert_eq!(world.stats.bad_states, 0);
+            let b = world.get(h).unwrap();
+            let corner = b.host_to_world(blocks[0].at.map(f64::from).into());
+            assert!((corner - place).length() < 1e-6, "{x}: {corner}");
+        }
+        assert!((seen[0] - seen[1]).length() < 1e-6, "{seen:?}");
+    }
+}
+
+/// A ship that stands where none can be is refused, new or stored, even if a load came aboard there.
+#[test]
+fn a_ship_beyond_the_edge_is_refused_either_way() {
+    let load = Load {
+        key: 1,
+        at: DVec3::splat(1.5),
+        on: [1; 3],
+        kg: 100.0,
+    };
+    let mut lost = ship([4; 3], DVec3::X * 2.0 * FAR);
+    assert!(lost.set_load(load));
+    let record = lost.record(0);
+    let hull = Hull::build_in(record.room, &solid_box([4; 3]), palette()).unwrap();
+    assert!(matches!(record.restore(hull, &[load]), Err(Stale::Place)));
+    let mut world = scenery::world(empty_sky(), Env::default(), 1);
+    assert!(world.insert(1, lost).is_err());
+}
