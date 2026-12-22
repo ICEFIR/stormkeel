@@ -3,8 +3,8 @@
   "loader": "neoforge:obj",
   "model": "neutron:models/block/steep_slope_upper.obj",
   "textures": {
-    "side": "neutron:block/white_ceramic_faint",
-    "slant": "neutron:block/white_ceramic_faint",
-    "particle": "neutron:block/white_ceramic_faint"
+    "side": "neutron:block/white_ceramic",
+    "slant": "neutron:block/white_ceramic",
+    "particle": "neutron:block/white_ceramic"
   }
 }

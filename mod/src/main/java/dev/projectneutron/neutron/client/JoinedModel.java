@@ -1,13 +1,11 @@
 package dev.projectneutron.neutron.client;
 
-import dev.projectneutron.neutron.block.Flush;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.function.BiPredicate;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.block.model.BakedQuad;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
@@ -17,7 +15,6 @@ import net.minecraft.core.Direction;
 import net.minecraft.core.Vec3i;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.BlockAndTintGetter;
-import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.neoforged.neoforge.client.model.BakedModelWrapper;
 import net.neoforged.neoforge.client.model.IQuadTransformer;
@@ -28,8 +25,8 @@ import org.jetbrains.annotations.Nullable;
 /**
  * Full block that takes each side from a sheet of 16 by 16 tiles, one for every set of the eight neighbours in that side's plane.
  *
- * It is built for large hulls: neighbours are asked for only when a side is really drawn, corners only where both sides beside them
- * join, and every finished side is kept, since a hull shows the same few thousands of times.
+ * A side runs on only into the same block in the same state. To stay cheap, neighbours are asked for only when a side is really
+ * drawn, corners only where both sides beside them join, and every finished side is kept, since a ship shows the same few again and again.
  */
 class JoinedModel extends BakedModelWrapper<BakedModel> {
     static final int UP = 1, RIGHT = 2, DOWN = 4, LEFT = 8, UP_RIGHT = 16, DOWN_RIGHT = 32, DOWN_LEFT = 64, UP_LEFT = 128;
@@ -64,13 +61,11 @@ class JoinedModel extends BakedModelWrapper<BakedModel> {
     private record Pieces(@Nullable TextureAtlasSprite sheet, BakedQuad[] byTile) {}
 
     private final Map<TextureAtlasSprite, TextureAtlasSprite> sheets;
-    private final BiPredicate<BlockState, BlockState> joins;
     private final Map<BakedQuad, Pieces> drawn = new ConcurrentHashMap<>();
 
-    JoinedModel(BakedModel plain, Map<TextureAtlasSprite, TextureAtlasSprite> sheets, BiPredicate<BlockState, BlockState> joins) {
+    JoinedModel(BakedModel plain, Map<TextureAtlasSprite, TextureAtlasSprite> sheets) {
         super(plain);
         this.sheets = sheets;
-        this.joins = joins;
     }
 
     @Override
@@ -154,15 +149,7 @@ class JoinedModel extends BakedModelWrapper<BakedModel> {
         if (then != null) {
             at.move(then);
         }
-        BlockState other = SubLevelAdapter.getNeighborState(place.level, place.pos, at);
-        if (!joins(place.state, other) || other.getBlock() != place.state.getBlock() && !Flush.runsOn(place.level, place.pos, at, other, face)) {
-            return false;
-        }
-        BlockState front = SubLevelAdapter.getNeighborState(place.level, place.pos, at.move(face));
-        return front.isAir() || !joins(place.state, front) || !Block.isFaceFull(front.getShape(place.level, at), face.getOpposite());
-    }
-
-    private boolean joins(BlockState mine, BlockState other) {
-        return mine == other || joins.test(mine, other);
+        return SubLevelAdapter.getNeighborState(place.level, place.pos, at) == place.state
+            && SubLevelAdapter.getNeighborState(place.level, place.pos, at.move(face)) != place.state;
     }
 }

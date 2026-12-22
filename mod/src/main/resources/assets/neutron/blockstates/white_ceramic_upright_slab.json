@@ -19,7 +19,7 @@
       "uvlock": true
     },
     "side=double": {
-      "model": "neutron:block/white_ceramic_faint"
+      "model": "neutron:block/white_ceramic"
     }
   }
 }

@@ -170,7 +170,7 @@ public final class SubLevelAdapter {
 
     /**
      * The same for code that is also given copies of blocks, such as a moving contraption or a section being drawn; those are read as they are.
-     * A copy does not say which ship a block belongs to, so at the very edge of a plot a line or plate may be drawn joined to a neighbouring plot.
+     * A copy does not say which ship a block belongs to, so at the very edge of a plot a line or pane may be drawn joined to a neighbouring plot.
      */
     public static BlockState getNeighborState(BlockGetter blocks, BlockPos levelPos, BlockPos neighborPos) {
         return blocks instanceof Level level ? getNeighborState(level, levelPos, neighborPos) : blocks.getBlockState(neighborPos);
