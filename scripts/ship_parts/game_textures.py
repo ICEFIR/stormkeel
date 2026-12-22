@@ -25,7 +25,7 @@ SIDE = ("side", "all", "texture", "wall", "pane", "north", "front", "bars", "edg
 TOP = ("top", "up", "end", "all", "texture", "wall", "side", "edge", "pane", "particle")
 # How strongly a block's own light shows. Ours go by material, with the inks of its tile that shine, and only in states that give light.
 GLOW = {"hearth_window": (0.75, "opq"), "blossom_lamp": (0.9, "lmns"), "crystal_panel": (0.5, "abcde"), "honeyglass": (0.35, "hijk"), "quenchglass": (0.15, "hijk"), "petal_glass": (0.3, "uvwx"),
-        "ember_plate": (0.9, "st"), "ember_seam": (0.9, "st"), "cut_crystal": (0.5, ""), "crystal_spire": (0.5, ""), "crystal_conduit": (0.5, ""), "crystal_conduit_half": (0.5, ""), "rune_plate": (0.9, "z"), "rune_inlay": (0.3, "abcdefghi"), "ember_line": (0.3, "abc"), "dusk_window": (0.9, "wlg"), "gallery_window": (0.9, "wlg"), "brass_window": (0.75, "opq"), "petal_glass_vein": (0.3, "uvwx"), "crystal_window": (0.3, "uvmn")}
+        "ember_plate": (0.9, "st"), "ember_seam": (0.9, "st"), "cut_crystal": (0.5, ""), "crystal_spire": (0.5, ""), "crystal_conduit": (0.5, ""), "crystal_conduit_half": (0.5, ""), "rune_plate": (0.9, "z"), "rune_inlay": (0.3, "abcdefghi"), "ember_line": (0.3, "abc"), "dusk_window": (0.9, "wlg"), "gallery_window": (0.9, "wlg"), "brass_window": (0.75, "opq"), "petal_glass_vein": (0.3, "uvwx"), "crystal_window": (0.3, "uvmn"), "great_clock_face": (0.25, "abcde")}
 OTHER_GLOW = {f"minecraft:{k}": v for k, v in {
     "glowstone": 0.8, "sea_lantern": 0.8, "shroomlight": 0.8, "ochre_froglight": 0.8, "verdant_froglight": 0.8, "pearlescent_froglight": 0.8, "jack_o_lantern": 0.5, "beacon": 0.8,
     "lantern": 0.8, "soul_lantern": 0.6, "campfire": 0.6, "soul_campfire": 0.5, "end_rod": 0.8, "torch": 0.8, "soul_torch": 0.6, "crying_obsidian": 0.4, "magma_block": 0.35,
@@ -196,6 +196,27 @@ class GameFiles:
             elements = elements or data.get("elements", [])
             name = data.get("parent", "")
         return skin, elements
+
+    def mesh(self, name: str) -> list[tuple[str, list[tuple[float, ...]], list[tuple[float, ...]]]]:
+        """Faces of a model that is a mesh: material, corners in game axes and texture coordinates downwards. Empty for a model of boxes."""
+        space, path = _split(name)
+        data = self._json(space, "models", path)
+        if data.get("loader") != "neoforge:obj":
+            return []
+        space, path = _split(data["model"])
+        points, texture, faces, part = [], [], [], ""
+        for line in self.read(f"assets/{space}/{path}").decode().splitlines():
+            kind, *rest = line.split()
+            if kind == "v":
+                points.append(tuple(map(float, rest)))
+            elif kind == "vt":
+                texture.append(tuple(map(float, rest)))
+            elif kind == "usemtl":
+                part = rest[0]
+            elif kind == "f":
+                at = [tuple(int(k) - 1 for k in c.split("/")[:2]) for c in rest]
+                faces.append((part, [points[p] for p, _ in at], [texture[t] for _, t in at]))
+        return faces
 
     def _skin(self, entry: Any) -> tuple[str, str]:
         skin, _ = self._model((entry[0] if isinstance(entry, list) else entry)["model"])
