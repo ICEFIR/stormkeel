@@ -7,6 +7,7 @@
     "run": "neutron:block/forge_lava_stream_run",
     "fall": "neutron:block/forge_lava_stream_fall",
     "thread": "neutron:block/forge_lava_stream_thread",
+    "flakes": "neutron:block/forge_lava_stream_flakes",
     "particle": "neutron:block/forge_lava_stream_thread"
   }
 }

@@ -69,7 +69,7 @@ def lake(t: float = 0.0, cold: float = 0.0) -> np.ndarray:
 
 def pour(t: float = 0.0, lanes: int = RUN) -> np.ndarray:
     """Heat of a fall or stream over its whole width, running down the picture: one white-hot core in the middle, ribbons that
-    join it and part again, long flakes of crust, and sides that are half cooled where they lie against the stone."""
+    join it and part again, and sides that are half cooled where they lie against the stone."""
     wide = lanes * PX
     y, x = np.mgrid[0:TALL, 0:wide].astype(float)
     down, still, grain = y + TALL * t, np.zeros((TALL, wide)), _grain(TALL, wide, 71)
@@ -83,12 +83,32 @@ def pour(t: float = 0.0, lanes: int = RUN) -> np.ndarray:
     right = glow(0.40 + 0.060 * _waves(still, down, 0, 34, (1, 1)), 0.060, 0.12 + 0.004 * _waves(still, down, 0, 36, (1, 3)))
     ribbon = np.maximum(core, np.maximum(left, right))  # where ribbons meet they are one, not twice as hot
     heat = 0.66 - 0.17 * np.abs(s) ** 1.6 + ribbon + 0.034 * streak * (1 - 0.8 * np.minimum(1, ribbon / 0.12)) + 0.012 * grain  # they run even
-    for at, high, half, tall in ((-0.25, 30, 2.6, 17), (0.25, 88, 3.0, 22)):  # in lanes that a narrow stream keeps too
-        a, b = x + 0.5 - (at + 1) * wide / 2 + 0.7 * _waves(still, down, 0, 60, (3, 7)), (down - high + TALL / 2) % TALL - TALL / 2
-        far = (a / half) ** 2 + (b / tall) ** 2
-        heat = np.where(far < 1, 0.10 + 0.05 * grain, heat - 0.10 * np.exp(-np.maximum(far - 1, 0) / 0.8))
     side = np.minimum(x + 0.5, wide - x - 0.5) + 2.0 * _waves(still + (x > wide / 2) * 40, down, 0, 26, (1, 4)) + 0.8 * grain
     return np.clip(heat - 0.42 * np.exp(-(np.maximum(side, 0) / (0.55 * PX if lanes > 10 else 0.3 * PX)) ** 1.5), 0, 1)
+
+
+FLAKES = ((7, 30, 2.6, 17), (12, 88, 3.0, 22))  # lane of a broad stream, where in the loop, half width, half height
+SHOWN = {7: (0, 3, 10), 12: (5, 9, 15)}           # repeats that show it, of every sixteen
+
+
+def flakes(t: float = 0.0) -> np.ndarray:
+    """The lanes of a broad stream that can carry a long flake of crust, side by side, each with its flake. It forms, slides
+    down and melts again within one repeat, so any repeat may show it or not; `flaked` picks them."""
+    y, x = np.mgrid[0:TALL, 0:PX].astype(float)
+    stream, out = pour(t, RUN), []
+    for lane_, high, half, tall in FLAKES:
+        at = (high - TALL * t) % TALL
+        size = np.clip(min(at, TALL - at) / (2.0 * tall), 0, 1)
+        a, b = x + 0.5 - PX / 2 + 0.7 * _waves(np.zeros_like(x), y + TALL * t, 0, 60, (3, 7)), y - at
+        far = (a / half) ** 2 + (b / tall) ** 2 + 1.15 * (1 - size)  # gone before its tip reaches the end
+        heat = stream[:, lane_ * PX:(lane_ + 1) * PX]
+        out.append(np.where(far < 1, 0.10, heat - 0.10 * size * np.exp(-np.maximum(far - 1, 0) / 0.8)))
+    return np.concatenate(out, 1)
+
+
+def flaked(lane_: int, repeat: int) -> bool:
+    """Whether a lane shows its flake in one repeat along the stream: a few of every sixteen, with uneven gaps."""
+    return repeat % 16 in SHOWN[lane_]
 
 
 def thread(t: float = 0.0) -> np.ndarray:
@@ -126,7 +146,7 @@ class Look(NamedTuple):
 
 # Every picture, with the seconds of its loop: the lake is slow, a pour quick.
 SHEETS = {"lake": (lake, 8.0), "rim": (lambda t=0.0: lake(t, 0.45), 8.0), "set": (lambda t=0.0: lake(t, 0.9), 8.0),
-          "run": (lambda t=0.0: pour(t, RUN), 2.0), "fall": (lambda t=0.0: pour(t, FALL), 2.0), "thread": (thread, 2.0), "furnace": (furnace, 8.0)}
+          "run": (lambda t=0.0: pour(t, RUN), 2.0), "flakes": (flakes, 2.0), "fall": (lambda t=0.0: pour(t, FALL), 2.0), "thread": (thread, 2.0), "furnace": (furnace, 8.0)}
 LOOKS = {"melt": Look("lake"), "melt_hot": Look("lake", hotter=1), "melt_fire": Look("furnace", hotter=1), "melt_blaze": Look("furnace", hotter=2),
          "melt_cool": Look("rim"), "melt_cold": Look("set"), "melt_thread": Look("thread", "x")}
 LOOKS |= {f"melt_fall_{k}": Look("fall", "x", k) for k in range(FALL)} | {f"melt_run_{k}": Look("run", "y", k) for k in range(RUN)}

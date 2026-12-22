@@ -300,7 +300,7 @@ def write_tiling_sheet(out_path: Path) -> None:
 
 # Pictures of forge lava, and how many the game keeps of one loop; in the slow ones it blends from each to the next.
 LAVA = {"forge_lava_lake": ("lake", 40), "forge_lava_rim": ("rim", 40), "forge_lava_set": ("set", 1), "forge_lava_furnace": ("furnace", 40), "forge_lava_blaze": ("furnace", 40),
-        **{f"forge_lava_stream_{k}": (k, 40) for k in ("run", "fall", "thread")}}
+        **{f"forge_lava_stream_{k}": (k, 40) for k in ("run", "fall", "thread", "flakes")}}
 HOTTER = {"forge_lava_furnace": 1, "forge_lava_blaze": 2}   # shades above the picture as drawn
 LAVA_FILES = [f"{name}.png" for name in LAVA] + [f"{name}.png.mcmeta" for name, (_, frames) in LAVA.items() if frames > 1]
 
