@@ -115,6 +115,11 @@ class LimitTests(unittest.TestCase):
                         lambda: check_held(Sweep({"a": cube, "b": bare}, [*SLIDE, Node("b", mesh="b")]), {"a": [(0, 0), (1, 0)]}, {"a": {"b": 0.02}}, {"a": "b"})):
                 with self.subTest(what), self.assertRaisesRegex(ValueError, "^(a|b): 12 of .* no solid behind"):
                     ask()
+        ways = [getattr(Matter, name) for name, way in vars(Matter).items() if isinstance(way, classmethod) and not name.startswith("_")]
+        for bare in (mixed, other):  # no public way leads from such a mesh to matter that could be the fixed side of a check
+            for way in ways:
+                with self.subTest(way.__name__), self.assertRaises((ValueError, TypeError)):
+                    meets(Matter.of(cube), way(bare).near(np.zeros(3), 2.0))
         wide = box(UNIT, UNIT, UNIT)
         wide.tris["stone"] = [np.array([[(-1, -1, 1), (3, 0, 1), (0, 3, 1)]], float)]  # its middle lies on the cube, its corners reach far beyond
         with self.assertRaisesRegex(ValueError, "1 of 13 "):

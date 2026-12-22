@@ -33,32 +33,8 @@ class Matter:
 
     @classmethod
     def of(cls, mesh: BlockMesh, name: str = "this mesh") -> Matter:
-        return cls.copied(mesh).behind(mesh.triangles(), name)
-
-    @classmethod
-    def copied(cls, mesh: BlockMesh) -> Matter:
-        """The solids as they are now. What the mesh draws may be something else until `behind` has looked."""
-        shapes: dict[tuple[int, int], list[np.ndarray]] = {}
-        for f in mesh.solids:
-            shapes.setdefault(f.shape[:2], []).append(f)
-        out = cls.nothing()
-        out.groups = {k: np.stack(v) for k, v in shapes.items()}
-        for v in out.groups.values():
-            v.flags.writeable = False
-        return out
-
-    def behind(self, drawn: np.ndarray, name: str) -> Matter:
-        """These solids, once each of the triangles that `name` draws is proved to have one of them right behind it."""
-        if not len(self):
-            raise ValueError(f"{name}: has no solids, so nothing could touch it")
-        numbers = [ship_check.points(f"{name}: {what}", v, *shape) for what, shape, arrays in (("solids", (None, None, None, 3), self.groups.values()), ("faces", (None, 3, 3), [drawn])) for v in arrays]
-        try:
-            bare = ship_check.ask({"check": "drawn", "solids": self.runs(), "triangles": len(drawn)}, numbers, bare=lambda n: type(n) is int and 0 <= n <= len(drawn))["bare"]
-        except ship_check.ShipCheckError as e:
-            raise ship_check.ShipCheckError(f"{name}: {e}") from None
-        if bare:
-            raise ValueError(f"{name}: {bare} of {len(drawn)} drawn triangles have no solid behind them, so a check would miss what they show; draw blocks with `BlockMesh.blocks`")
-        return self
+        """All the matter of a mesh, proved to be behind everything that it draws: the only way from a mesh to matter."""
+        return _proved(_copied(mesh), mesh.triangles(), name)
 
     @classmethod
     def join(cls, parts: Iterable[Matter]) -> Matter:
@@ -92,6 +68,32 @@ class Matter:
         return [v.shape[:3] for v in self.groups.values()]
 
 
+def _copied(mesh: BlockMesh) -> dict[tuple[int, int], np.ndarray]:
+    """The solids of a mesh as they are now, grouped as in `Matter`. What the mesh draws may be something else."""
+    shapes: dict[tuple[int, int], list[np.ndarray]] = {}
+    for f in mesh.solids:
+        shapes.setdefault(f.shape[:2], []).append(f)
+    out = {k: np.stack(v) for k, v in shapes.items()}
+    for v in out.values():
+        v.flags.writeable = False
+    return out
+
+
+def _proved(solids: dict[tuple[int, int], np.ndarray], drawn: np.ndarray, name: str) -> Matter:
+    """The matter of `name`, once each triangle it draws is proved to have one of its solids right behind it."""
+    if not solids:
+        raise ValueError(f"{name}: has no solids, so nothing could touch it")
+    out = Matter(solids)
+    numbers = [*(ship_check.points(f"{name}: solids", v, None, None, None, 3) for v in solids.values()), ship_check.points(f"{name}: faces", drawn, None, 3, 3)]
+    try:
+        bare = ship_check.ask({"check": "drawn", "solids": out.runs(), "triangles": len(drawn)}, numbers, bare=lambda n: type(n) is int and 0 <= n <= len(drawn))["bare"]
+    except ship_check.ShipCheckError as e:
+        raise ship_check.ShipCheckError(f"{name}: {e}") from None
+    if bare:
+        raise ValueError(f"{name}: {bare} of {len(drawn)} drawn triangles have no solid behind them, so a check would miss what they show; draw blocks with `BlockMesh.blocks`")
+    return out
+
+
 def meets_each(moving: list[Matter], fixed: Matter) -> list[bool]:
     """For every set of solids, whether any of them shares volume with a `fixed` one. Only `fixed` may be `nothing`."""
     if not moving or not all(map(len, moving)):
@@ -121,15 +123,14 @@ class Sweep:
         self.tris = {k: m.triangles() for k, m in meshes.items()}
         self.by_name = {n.name: n for n in nodes}
         self.found: list[str] = []
-        self._copies = {k: Matter.copied(m) for k, m in meshes.items()}  # what happens to a mesh later is not half seen
-        self._sound: set[str] = set()
+        self._copies = {k: _copied(m) for k, m in meshes.items()}  # what happens to a mesh later is not half seen
+        self._built: dict[str, Matter] = {}
 
     def built(self, mesh: str, name: str = "") -> Matter:
         """Solids of a mesh as it is built, proved once to be behind all that it draws. `name` is the part to blame."""
-        if mesh not in self._sound:
-            self._copies[mesh].behind(self.tris[mesh], name or mesh)
-            self._sound.add(mesh)
-        return self._copies[mesh]
+        if mesh not in self._built:
+            self._built[mesh] = _proved(self._copies[mesh], self.tris[mesh], name or mesh)
+        return self._built[mesh]
 
     def carriers(self, names: list[str]) -> list[Node]:
         """The nodes that decide where `names` stand."""
@@ -298,7 +299,8 @@ def check_held(s: Sweep, tracks: Tracks, loads: dict[str, dict[str, float]], pus
     must bear the load on both sides of its middle, along and across. From one look to the next one holder must
     stay, so hand-overs overlap, and a load that moves at all, up and down included, must move exactly as a holder
     does, or straight along x with its pusher touching it from behind. The play is for touching, not for drifting.
-    Loads, holders and pushers must stand square to the ship.
+    Loads, holders and pushers must stand square to the ship. Each of their solids counts as the box around it, so a
+    slope or a round part bears as if it were filled up to that box.
     """
     needed = {*loads, *pushers.values(), *(n for holders in loads.values() for n in holders)}
     for n in reversed(s.nodes):  # parents come first in the tree, so this gathers every carrier of a carrier
