@@ -10,6 +10,7 @@ SOLARIC = {
     "bright": Kind("bright", "create:brass_block"),   # light brass, only where the eye should go
     "aged": Kind("aged", "neutron:riveted_bronze", "neutron:riveted_bronze_slab", "neutron:riveted_bronze_stairs", "neutron:riveted_bronze_wall"),
     "canvas": Kind("canvas", "minecraft:red_wool"),
+    "canvas_seam": Kind("canvas_seam", "minecraft:red_wool"),   # every third row of a sail
     "amber": Kind("amber", "neutron:hearth_window"),
 }
 KINDS.update(SOLARIC)
