@@ -131,5 +131,8 @@
   "block.neutron.blackened_iron_slab": "Blackened Iron Slab",
   "block.neutron.aged_bronze": "Aged Bronze",
   "block.neutron.aged_bronze_slab": "Aged Bronze Slab",
-  "block.neutron.dusk_rib_upright_slab": "Dusk Rib Upright Slab"
+  "block.neutron.dusk_rib_upright_slab": "Dusk Rib Upright Slab",
+  "block.neutron.riveted_iron_upright_slab": "Riveted Iron Upright Slab",
+  "block.neutron.riveted_bronze_upright_slab": "Riveted Bronze Upright Slab",
+  "block.neutron.bronze_trim_upright_slab": "Bronze Trim Upright Slab"
 }
