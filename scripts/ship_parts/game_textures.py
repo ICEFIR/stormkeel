@@ -13,7 +13,6 @@ from collections.abc import Iterable, Iterator
 import json
 import os
 from pathlib import Path
-import posixpath
 import tempfile
 from typing import Any, NamedTuple
 import zipfile
@@ -21,8 +20,10 @@ import zipfile
 import building_blocks
 import faction_blocks
 from ship_parts.game_blocks import parse
+from ship_parts.game_mesh import MeshFace, faces
 from ship_parts.pictures import refuse_pointer
 
+LINE = "neutron:line"  # thin lines join their neighbours; `lines` draws them
 RESOURCES = Path(__file__).resolve().parents[2] / "mod" / "src" / "main" / "resources"
 SIDE = ("side", "all", "texture", "wall", "pane", "north", "front", "bars", "edge", "particle")
 TOP = ("top", "up", "end", "all", "texture", "wall", "side", "edge", "pane", "particle")
@@ -216,38 +217,19 @@ class GameFiles:
             name = data.get("parent", "")
         return skin, elements
 
-    def mesh(self, name: str) -> list[tuple[str, list[tuple[float, ...]], list[tuple[float, ...]]]]:
-        """Faces of a model that is a mesh: the texture its material names, as `#key`, corners in game axes and texture coordinates downwards. Empty for a model of boxes."""
+    def mesh(self, name: str) -> list[MeshFace]:
+        """Faces of a model that is a mesh, in game axes; empty for a model of boxes. A model takes the mesh of its parent."""
         space, path = _split(name)
         data = self._json(space, "models", path)
-        if data.get("loader") != "neoforge:obj":
+        kind = data.get("loader", "")
+        if not kind and "elements" not in data and "parent" in data and not _split(data["parent"])[1].startswith("builtin/"):
+            return self.mesh(data["parent"])
+        if kind in ("", LINE):
             return []
+        if kind != "neoforge:obj" or (more := {"transform", "visibility"} & data.keys()):
+            raise ValueError(f"model {name}: {kind if kind != 'neoforge:obj' else ' and '.join(more)} is not drawn here")
         space, path = _split(data["model"])
-        points, texture, faces, part, skins = [], [], [], "", {}
-        for kind, *rest in filter(None, map(str.split, self.read(f"assets/{space}/{path}").decode().splitlines())):
-            if kind == "v":
-                points.append(tuple(map(float, rest)))
-            elif kind == "vt":
-                texture.append(tuple(map(float, rest)))
-            elif kind == "mtllib":
-                skins |= self._materials(posixpath.normpath(f"assets/{space}/{path}/../{' '.join(rest)}"))
-            elif kind == "usemtl":
-                if not (part := skins.get(rest[0], "")):
-                    raise KeyError(f"model {name}: its material {rest[0]} names no texture, it has {sorted(skins)}")
-            elif kind == "f" and part:  # the game leaves out what has no material yet
-                at = [tuple(int(k) - 1 for k in c.split("/")[:2]) for c in rest]
-                faces.append((part, [points[p] for p, _ in at], [texture[t] for _, t in at]))
-        return faces
-
-    def _materials(self, path: str) -> dict[str, str]:
-        """The texture reference of each material in the file beside a mesh."""
-        out, name = {}, ""
-        for kind, *rest in filter(None, map(str.split, self.read(path).decode().splitlines())):
-            if kind == "newmtl":
-                name = rest[0]
-            elif kind == "map_Kd":
-                out[name] = rest[-1]  # options stand before it
-        return out
+        return faces(lambda file: self.read(f"assets/{file}"), f"{space}/{path}", data.get("mtl_override"))
 
     def _skin(self, entry: Any) -> tuple[str, str]:
         skin, _ = self._model((entry[0] if isinstance(entry, list) else entry)["model"])

@@ -138,18 +138,6 @@ class GameModels(Refusals):
         self.addCleanup(files.jars[0].close)
         self.refuses(KeyError, lambda: files._model("block/a"), "block/a -> block/b -> block/a")
 
-    def test_a_mesh_finds_the_material_file_beside_it(self) -> None:
-        jar = self.dir / "mesh.jar"
-        with zipfile.ZipFile(jar, "w") as z:
-            for n, library in enumerate(("a.mtl", "./a.mtl", "../b.mtl", "../../models/b.mtl")):
-                z.writestr(f"assets/minecraft/models/block/m{n}.json", json.dumps({"loader": "neoforge:obj", "model": f"minecraft:models/sub/m{n}.obj"}))
-                z.writestr(f"assets/minecraft/models/sub/m{n}.obj", f"mtllib {library}\n\n  \nv 0 0 0\nv 1 0 0\nv 1 1 0\nvt 0 0\nf 3/1 2/1 1/1\nusemtl\tskin\nf 1/1 2/1 3/1\n")
-            z.writestr("assets/minecraft/models/sub/a.mtl", "\nnewmtl\tskin\n\tKd 1 1 1\n  map_Kd\t#a\n")
-            z.writestr("assets/minecraft/models/b.mtl", "newmtl skin\nmap_Kd #b\n")
-        files = GameFiles([jar])
-        self.addCleanup(files.jars[0].close)
-        self.assertEqual(["#a", "#a", "#b", "#b"], [ref for n in range(4) for ref, _, _ in files.mesh(f"block/m{n}")])
-
     def test_a_texture_file_that_is_missing_or_a_pointer(self) -> None:
         files = self.files(crate=POINTER.encode(), oven=b"nothing")
         for name, error in (("crate", ValueError), ("oven", ValueError), ("lamp", FileNotFoundError)):
