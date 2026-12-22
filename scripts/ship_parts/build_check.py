@@ -19,6 +19,8 @@ import numpy as np
 
 from ship_parts.block_grid import KINDS, LINES, SLOPES
 from ship_parts.block_mesh import BlockMesh
+from ship_parts.clearance import Matter, meets
+from ship_parts.contact import CLEARANCE, Lumps, lumps, places, through, touch as meet
 from ship_parts.game_blocks import listed
 from ship_parts.solaric_blocks import SOLARIC
 from ship_parts.solaric_kit import HUMAN
@@ -185,18 +187,32 @@ class Moving:
     """An assembly that moves as a whole, at rest in the ship's cells."""
 
     name: str
-    parent: str              # the assembly that carries it, or "hull"
-    joint: str               # "bearing" or "piston"
+    parent: str              # what carries it: "hull", an assembly, or a joint, which stands for all that it moves
+    joint: str               # "bearing", "piston", or "link" for a rod between two assemblies
     blocks: dict[Cell, str]
+    far: str = ""            # what a link holds with its other end
+    by: str = ""             # the joint that moves it, if that has a name of its own
 
 
 @dataclass
 class Machine:
-    """Exception to the rule of blocks: one animated machine like a Create part, with the reason it is one."""
+    """Exception to the rule of blocks: a part of an animated machine, like Create's, with the reason it is one."""
 
     name: str
     reason: str
-    at: tuple[float, float, float]
+    matter: Matter                                  # its solids at rest, in the ship
+    on: str = "hull"                                # the assembly it is fixed to, or "hull"
+    states: list[str] = field(default_factory=list) # the whole blocks it is made of, if any: they stand turned, but count
+
+
+@dataclass
+class Pin:
+    """A pin with play: a machine part that goes through an eye in another one, or in the blocks of an assembly."""
+
+    pin: str
+    eye: str
+    at: tuple[float, float, float]     # a point of the line it turns about, and the way that line runs
+    axis: tuple[float, float, float]
 
 
 @dataclass
@@ -205,9 +221,12 @@ class Placed:
     blocks: list[tuple[Cell, str, str]] = field(default_factory=list)  # cell, id with state, part
     moving: list[Moving] = field(default_factory=list)
     machines: list[Machine] = field(default_factory=list)
+    pins: list[Pin] = field(default_factory=list)
+    drawn: list[str] = field(default_factory=list)                     # every piece the ship draws; each has to turn up below
+    judged: list[str] = field(default_factory=list)                    # the pieces that became blocks of an assembly
     loose: list[tuple[str, BlockMesh]] = field(default_factory=list)   # drawn, but placed by nobody
     wrong: list[str] = field(default_factory=list)                     # where the drawing and the blocks part ways
-    effects: dict[str, str] = field(default_factory=dict)              # weather and fire drawn round her, and why they are no part of her
+    effects: dict[str, BlockMesh] = field(default_factory=dict)        # fire, smoke and light, by the node that draws it
     planned: int = 0                                                   # floors and walls inside that nobody has placed yet
     cap: int = CAP
 
@@ -219,13 +238,17 @@ class Report:
     notes: list[str]
     shopping: Counter
     total: int
+    standing: int  # with those planned inside
+    moving: int    # in assemblies and machines
+    parts: int     # machine parts, each held or named under a fault
+    planned: int   # of the standing ones, floors and walls inside that nobody has placed yet
 
     @property
     def ok(self) -> bool:
         return not any(self.faults.values())
 
     def text(self, rows: int = 12) -> str:
-        out = [f"{self.name}: block check {'passed' if self.ok else 'FAILED'}, {self.total:,} blocks with those planned inside"]
+        out = [f"{self.name}: block check {'passed' if self.ok else 'FAILED'}, {self.total:,} blocks", f"  {self.standing:>8,}  standing blocks, {self.planned:,} of them only planned inside", f"  {self.moving:>8,}  blocks in moving parts"]
         for title, found in self.faults.items():
             out += ["", f"{title}: {len(found):,} against" if found else f"{title}: ok"] + [f"  - {f}" for f in found[:rows]]
             out += [f"  - and {len(found) - rows:,} more"] if len(found) > rows else []
@@ -376,6 +399,55 @@ def spot(p: tuple) -> str:
     return f"at x {x:g}, y {y:g}, z {z:g}"
 
 
+EFFECTS = {"flame", "smoke", "glow", "light"}   # materials of what is no matter; a ship cannot add to them
+CORNERS = np.array([(0, 0, 0), (1, 0, 0), (0, 1, 0), (1, 1, 0), (0, 0, 1), (1, 0, 1), (0, 1, 1), (1, 1, 1)])
+FACES = np.array([(0, 2, 3, 1), (4, 5, 7, 6), (0, 1, 5, 4), (2, 6, 7, 3), (0, 4, 6, 2), (1, 3, 7, 5)])  # each seen from outside
+
+
+class Body:
+    """The hull or one assembly: its blocks, and the pieces that its machine parts fall into, each with the name of its part."""
+
+    def __init__(self, cells: dict[Cell, str], parts: list[Machine]) -> None:
+        self.cells = cells
+        self.units = [(m.name, matter, Lumps(matter)) for m in parts for matter in lumps(m.matter)]
+
+    def blocks(self, low: np.ndarray, high: np.ndarray) -> Matter:
+        """The blocks near a box, as solids."""
+        lo, hi = np.floor(low - 1).astype(int).tolist(), np.ceil(high + 1).astype(int).tolist()
+        if np.prod(np.subtract(hi, lo), dtype=float) < len(self.cells):
+            cells = [c for c in product(*map(range, lo, hi)) if c in self.cells]
+        else:
+            cells = [c for c in self.cells if all(a <= v < b for a, v, b in zip(lo, c, hi))]
+        solids = [np.array(c) + (b[:, 0] + CORNERS * (b[:, 1] - b[:, 0])) / 16 for c in cells for b in boxes(self.cells[c])]
+        return Matter({(6, 4): np.array(solids)[:, FACES]}) if solids else Matter.nothing()
+
+    def loose(self) -> list[tuple[str, tuple[float, float, float]]]:
+        """Pieces of machine parts that nothing ties to the blocks of the body or, where it has none, to its first piece."""
+        left = list(self.units)
+        front = [left.pop(0)] if left and not self.cells else [u for u in left if meet(u[2], Lumps(self.blocks(*u[2].box())))]
+        left = [u for u in left if not any(u is t for t in front)]
+        while front and left:
+            front = [u for u in left if any(meet(u[2], t[2]) for t in front)]
+            left = [u for u in left if not any(u is t for t in front)]
+        return [(name, tuple(np.round(np.mean(shape.box(), 0), 1).tolist())) for name, _, shape in left]
+
+    def meets(self, other: Body) -> list[np.ndarray]:
+        """Where its machine parts, or those of the other one, touch it: corners of each such place."""
+        out = []
+        for one, two in ((self, other), (other, self)):
+            for _, _, shape in one.units:
+                near = [Lumps(two.blocks(*shape.box()))] + ([t for _, _, t in two.units] if one is self else [])
+                out += [places(shape, n) for n in near if meet(shape, n)]
+        return out
+
+
+def whole(m: Matter) -> int:
+    """How many of its solids are cubes with sides of one block, however they stand: six faces with sides of 1 and a diagonal of the root of 2."""
+    faces = m.groups.get((6, 4), np.zeros((0, 6, 4, 3)))
+    sides, across = np.linalg.norm(np.roll(faces, -1, 2) - faces, axis=-1), np.linalg.norm(faces[:, :, 0] - faces[:, :, 2], axis=-1)
+    return int(((abs(sides - 1) < 1e-6).all(2) & (abs(across - 2 ** 0.5) < 1e-6)).all(1).sum())
+
+
 def check(ship: Placed) -> Report:
     unknown, twice, apart, hang, spill, joints = [], [], [], [], [], []
     owner: dict[Cell, str] = {}
@@ -395,9 +467,28 @@ def check(ship: Placed) -> Report:
         else:
             owner[cell] = part
             bodies.setdefault(body, {})[cell] = state
+    turned: Counter = Counter()
+    for m in ship.machines:
+        for state, n in Counter(m.states).items():
+            try:
+                read(state)
+                turned[state] += n
+            except KeyError as e:
+                unknown.append(f"{m.name}: {state}: {e.args[0]}")
     unknown += [f"{fault}, {len(at)} times, first {spot(at[0])}" for fault, at in sorted(bad.items())]
     everything = {c: s for cells in bodies.values() for c, s in cells.items()}
-    for name, cells in bodies.items():
+    names = [m.name for m in ship.moving]
+    fixed: dict[str, list[Machine]] = {name: [] for name in ("hull", *names)}
+    for m in ship.machines:
+        if m.on in fixed:
+            fixed[m.on].append(m)
+        else:
+            joints.append(f"{m.name}, a machine, is fixed to {m.on}, which does not exist")
+    joints += [f"{m.name}, a machine, has no reason" for m in ship.machines if not m.reason]
+    for name in ("hull", *names):
+        cells = bodies.setdefault(name, {})
+        if not cells and fixed[name] and name != "hull":
+            continue  # a wheel or rod, all machine
         groups = pieces(cells)
         apart += [f"{len(g):,} blocks of {owner[min(g)]} touch nothing else of {name}, {spot(min(g))}" for g in groups[1:]] + ([] if groups else [f"{name} has no block that holds"])
         hang += [f"{everything[c]} of {owner[c]} has nothing to hold it, {spot(c)}" for c in unheld(cells)]
@@ -408,39 +499,100 @@ def check(ship: Placed) -> Report:
                 if n is None or n != state and read(n) != read(state) and not patch(n, axis, int(way < 0)).all():
                     spill.append(f"{state} of {owner[cell]} runs out, {spot(cell)}")
                     break
-    parents = {m.name: m.parent for m in ship.moving}
-    if len(parents) < len(ship.moving) or "hull" in parents:
+    held = {name: Body(bodies[name], parts) for name, parts in fixed.items()}
+    joints += [f"{part}, a machine, does not touch {name if body.cells else 'the rest of ' + name}, {spot(at)}" for name, body in held.items() for part, at in body.loose()]
+    if len(set(names)) < len(names) or "hull" in names:
         joints.append("two assemblies have one name")
+    by_name = {m.name: m for m in ship.moving}
+
+    def carriers(name: str) -> list[str]:
+        """The assemblies that a parent stands for."""
+        return [name] if name in held else [m.name for m in ship.moving if m.by == name]
+
+    def leads(name: str, without: str = "") -> bool:
+        """Whether an assembly is carried by the hull, however far down, and not by way of another one."""
+        seen, todo = {without}, [name]
+        while todo:
+            if (n := todo.pop()) == "hull":
+                return True
+            if n not in seen:
+                seen.add(n)
+                todo += carriers(by_name[n].parent) if n in by_name else []
+        return False
+
+    where = {m.name: m for m in ship.machines}
+    pinned: dict[frozenset[str], list[np.ndarray]] = {}   # where each pin fits in its eye, as drawn
+    for p in ship.pins:
+        eye = where[p.eye].on if p.eye in where else p.eye
+        if p.pin not in where or eye not in held or where[p.pin].on == eye:
+            joints.append(f"{p.pin} is no machine part with an eye in {p.eye}, another assembly")
+        else:
+            box = Lumps(where[p.pin].matter).box()
+            fits = through(where[p.pin].matter, where[p.eye].matter if p.eye in where else held[eye].blocks(*box), np.array(p.at), np.array(p.axis))
+            if len(fits):
+                pinned.setdefault(frozenset((where[p.pin].on, eye)), []).append(fits.reshape(-1, 3))
+            else:
+                joints.append(f"{p.pin} is not caught in {p.eye}: it goes through no eye that closes round it with at most {CLEARANCE:g} blocks of play")
+
+    def hung(name: str, to: str) -> list[np.ndarray]:
+        """The places at which an assembly is held by another: block on block, by a machine part on either side, or by a pin."""
+        mine, theirs = held[name], held[to]
+        out = [np.array([c], float) for c in mine.cells if any(joined(mine.cells, theirs.cells, c, axis, way) for axis, way in product(range(3), (-1, 1)))]
+        return out + mine.meets(theirs) + pinned.get(frozenset((name, to)), [])
+
     for m in ship.moving:
-        up, seen = m.parent, {m.name}
-        while up in parents and up not in seen:
-            seen.add(up)
-            up = parents[up]
-        mine, theirs = bodies.get(m.name, {}), bodies.get(m.parent, {})
-        if m.joint not in ("bearing", "piston"):
+        link = m.joint == "link"
+        if m.joint not in ("bearing", "piston", "link"):
             joints.append(f"{m.name} has no bearing or piston")
-        elif up != "hull":
+        elif not leads(m.name):
             joints.append(f"{m.name} does not lead back to the hull")
-        elif not any(joined(mine, theirs, c, axis, way) for c in mine for axis, way in product(range(3), (-1, 1))):
-            joints.append(f"{m.name} does not touch {m.parent}, which carries it")
-    for m in ship.machines:
-        near = product(*(range(int(np.ceil(v)) - 2, int(np.floor(v)) + 2) for v in m.at))  # alike on both sides when it lies between two blocks
-        if not m.reason or not any(c in everything and role(everything[c]) in (SOLID, PARTIAL) for c in near):
-            joints.append(f"{m.name}, a machine, has no {'mount within a block of its axle' if m.reason else 'reason'}, {spot(m.at)}")
+        elif link != bool(m.far) or link and (m.far not in held or m.far in (m.name, *carriers(m.parent))):
+            joints.append(f"{m.name} {'is a link, but its far end holds ' + (m.far or 'nothing') if link else 'has a far end, but is no link'}")
+        elif link and not leads(m.far, m.name):
+            joints.append(f"{m.far}, at the far end of {m.name}, is carried by nothing else")
+        else:
+            near, far = ([at for name in names for at in hung(m.name, name)] for names in (carriers(m.parent), [m.far] if link else []))
+            joints += [f"{m.name} does not touch {to}, which carries it" for to, at in ((m.parent, near), (m.far, far)) if to and not at]
+            if near and far:   # with two holds at one end the other end hangs free
+                shape = [u[2].box() for u in held[m.name].units] + [(np.array(c, float), np.array(c, float) + 1) for c in bodies[m.name]]
+                long = np.linalg.norm(np.max([b for _, b in shape], 0) - np.min([a for a, _ in shape], 0))
+                a, b = np.concatenate(near), np.concatenate(far)
+                if max(np.linalg.norm(b - p, axis=1).max() for p in a) < long / 2:
+                    joints.append(f"{m.name} is held at one end only, by {m.parent} and {m.far}")
     shopping: Counter = Counter()
-    for state, n in Counter(everything.values()).items():
+    for state, n in (Counter(everything.values()) + turned).items():
         plain, kin, s = read(state)
         shopping[plain] += 0 if kin == "door" and s["half"] == "upper" else 2 * n if "double" in (s.get("type"), s.get("side")) else n
-    total = len(placed) + ship.planned
-    drawn = [f"{part}: drawn as free geometry" for part, mesh in ship.loose if mesh.materials()] + ship.wrong
+    standing = len(ship.blocks) + ship.planned
+    moving = len(placed) - len(ship.blocks) + turned.total()
+    total = standing + moving
+    space = Body(everything, [])
+    for m in ship.machines:   # what is made of blocks may stand turned, but not in a place that is taken
+        cubes = whole(m.matter)
+        if cubes > len(m.states):
+            unknown.append(f"{m.name}: {cubes} of its solids are whole blocks, and it names {len(m.states)}")
+        if m.states and meets(m.matter, space.blocks(*Lumps(m.matter).box())):
+            twice.append(f"{m.name}, made of blocks, and what is placed there")
+    drawn = [f"{part}: drawn as an effect, but it is {', '.join(sorted(set(mesh.materials()) - EFFECTS)) or 'made of blocks'}" for part, mesh in ship.effects.items() if mesh.made or set(mesh.materials()) - EFFECTS]
+    drawn += [f"{part}: drawn as free geometry" for part, mesh in ship.loose] + ship.wrong
+    known = Counter([*ship.judged, *(m.name for m in ship.machines), *(part for part, _ in ship.loose), *ship.effects])
+    drawn += [f"{part}: drawn, but judged {known[part]} times" for part in ship.drawn if known[part] != 1] + [f"{part}: judged, but not drawn" for part in known if ship.drawn and part not in ship.drawn]
     faults = {"Everything drawn is a placed block": drawn, "Every block is known, in a known state, on the grid": unknown, "No block in two places": twice, "Neighbours are joined as the game joins them": [f"{everything[c]} of {owner[c]} would become {game}, {spot(c)}" for c, game in misjoined(everything)],
               "The hull and each assembly are one piece": apart, "Doors, lanterns, chains and lines are held": hang, "Fluids are enclosed": spill,
               "Every assembly hangs on a joint": joints, "Within the block limit": [f"{total:,} of {ship.cap:,}"] if total > ship.cap else []}
-    return Report(ship.name, faults, [f"{m.name}: {m.reason}" for m in ship.machines] + [f"{k}: {v}" for k, v in ship.effects.items()], +shopping, total)
+    alike: dict[str, list[str]] = {}   # one line for each reason; what turns with a wheel is one with it
+    for m in ship.machines:
+        alike.setdefault(m.reason, []).append(m.name if m.on == "hull" or bodies.get(m.on) else m.on)
+    notes = [f"{who[0]}{f' and {len(who) - 1} more' if len(who) > 1 else ''}: {reason}" for reason, who in ((r, list(dict.fromkeys(n))) for r, n in alike.items())]
+    notes += [f"{len(ship.effects)} pieces of fire, smoke and light"] if ship.effects else []
+    return Report(ship.name, faults, notes, +shopping, total, standing, moving, len(ship.machines), ship.planned)
 
 
 def structure(ship: Placed) -> bytes:
-    """The ship at rest as a Minecraft structure file, every state written in full. The game's south is -y here."""
+    """The ship at rest as a Minecraft structure file, every state written in full. The game's south is -y here. What stands turned is
+    not in it: the game has no place for that but a contraption."""
+    if not ship.blocks:
+        raise ValueError(f"{ship.name} has no block to stand on")
     at = {(x, z, -y - 1): read(s) for (x, y, z), s in [(c, s) for c, s, _ in ship.blocks] + [b for m in ship.moving for b in m.blocks.items()]}
     low = [min(c[a] for c in at) for a in range(3)]
     text = lambda s: struct.pack(">H", len(s.encode())) + s.encode()
