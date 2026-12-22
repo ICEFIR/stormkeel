@@ -1,0 +1,16 @@
+{
+  "variants": {
+    "glow=0": {
+      "model": "neutron:block/crystal_conduit_0"
+    },
+    "glow=1": {
+      "model": "neutron:block/crystal_conduit_1"
+    },
+    "glow=2": {
+      "model": "neutron:block/crystal_conduit_2"
+    },
+    "glow=3": {
+      "model": "neutron:block/crystal_conduit_3"
+    }
+  }
+}

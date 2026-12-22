@@ -2,6 +2,7 @@ package dev.projectneutron.neutron;
 
 import com.mojang.logging.LogUtils;
 import dev.projectneutron.neutron.block.NeutronBlocks;
+import dev.projectneutron.neutron.block.line.LineMovement;
 import dev.projectneutron.neutron.command.NeutronCommands;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import dev.projectneutron.neutron.gametest.NeutronGameTests;
@@ -30,6 +31,7 @@ public final class NeutronMod {
         NeutronBlocks.register(modEventBus);
         NeutronItems.register(modEventBus);
         NeutronSounds.register(modEventBus);
+        LineMovement.register();
         modEventBus.addListener(NeutronNetworking::registerPayloads);
         modEventBus.addListener(NeutronGameTests::registerGameTests);
 
