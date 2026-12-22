@@ -10,7 +10,7 @@ from math import floor
 
 from ship_parts.block_grid import AIR, COMPASS, STEP, Block, Blocks, Cell, reaches
 
-SOFT = ("carpet", "_door", "_sign", "potted_", "pressure_plate", "lantern", "chain", "_rod", "torch", "candle", "flower_pot", "sail", "rail", "button", "ladder", "vine", "short_grass", "poppy", "daisy", "wheat", "carrots", "water")
+SOFT = ("carpet", "_door", "_sign", "potted_", "pressure_plate", "chain", "_rod", "torch", "candle", "flower_pot", "sail", "rail", "button", "ladder", "vine", "short_grass", "poppy", "daisy", "wheat", "carrots", "water")
 Spot = tuple[int, int, float]    # column and height of the feet
 Quarter = tuple[int, int]        # counted in half blocks
 Span = tuple[float, float]

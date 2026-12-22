@@ -200,7 +200,8 @@ class Side:
                     continue   # the cut corners make it round
                 if u in (0, 4) or k in (0, 4):
                     self.put(u, 0, z + k, "brasswork")
-        self.lay(2, 1, z + 2, f"neutron:great_clock_face[facing=?,hour={hour % 12},quarter={quarter}]")
+        for part in range(9):   # from the upper left to the lower right
+            self.lay(1 + part % 3, 1, z + 3 - part // 3, f"neutron:great_clock_face[facing=?,hour={hour % 12},part={part},quarter={quarter}]")
 
 
 # --- Roofs --------------------------------------------------------------------------------------------

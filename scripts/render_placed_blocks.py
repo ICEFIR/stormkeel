@@ -98,7 +98,7 @@ def add_lamps(scene: bpy.types.Scene, states: dict, look: dict) -> None:
     shared: dict[float, bpy.types.Light] = {}
     for (x, y, z), state in states.items():
         watts = LIGHT.get(base(state.partition("[")[0]))
-        if not watts or "lit=false" in state:
+        if not watts or "lit=false" in state or "part=" in state and "part=4" not in state and "clock" in state:   # a great clock has its light in the middle
             continue
         if watts not in shared:
             lamp = shared[watts] = bpy.data.lights.new("lamp", "POINT")
