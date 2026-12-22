@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "XXX",
+    "XXX"
+  ],
+  "key": {
+    "X": {
+      "item": "neutron:petal_glass"
+    }
+  },
+  "result": {
+    "id": "neutron:petal_glass_panel",
+    "count": 16
+  }
+}

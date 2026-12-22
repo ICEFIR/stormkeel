@@ -1,0 +1,22 @@
+{
+  "variants": {
+    "lit=false,type=bottom": {
+      "model": "neutron:block/crystal_panel_slab_off"
+    },
+    "lit=false,type=double": {
+      "model": "neutron:block/crystal_panel_off"
+    },
+    "lit=false,type=top": {
+      "model": "neutron:block/crystal_panel_slab_top_off"
+    },
+    "lit=true,type=bottom": {
+      "model": "neutron:block/crystal_panel_slab"
+    },
+    "lit=true,type=double": {
+      "model": "neutron:block/crystal_panel"
+    },
+    "lit=true,type=top": {
+      "model": "neutron:block/crystal_panel_slab_top"
+    }
+  }
+}

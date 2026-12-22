@@ -1,0 +1,34 @@
+{
+  "variants": {
+    "tone=calm": [
+      {
+        "model": "neutron:block/petal_glass_calm",
+        "weight": 10
+      },
+      {
+        "model": "neutron:block/petal_glass_calm_glint",
+        "weight": 1
+      }
+    ],
+    "tone=amber": [
+      {
+        "model": "neutron:block/petal_glass_amber",
+        "weight": 10
+      },
+      {
+        "model": "neutron:block/petal_glass_amber_glint",
+        "weight": 1
+      }
+    ],
+    "tone=gold": [
+      {
+        "model": "neutron:block/petal_glass_gold",
+        "weight": 10
+      },
+      {
+        "model": "neutron:block/petal_glass_gold_glint",
+        "weight": 1
+      }
+    ]
+  }
+}
