@@ -730,6 +730,52 @@
       },
       "tool": "axe",
       "stone_tool": false
+    },
+    "neutron:cream_plaster": {
+      "default": {},
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": false
+    },
+    "neutron:cream_plaster_upright_slab": {
+      "default": {
+        "side": "north"
+      },
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": false
+    },
+    "neutron:oxblood_panel": {
+      "default": {},
+      "light": {
+        "": 0
+      },
+      "tool": "axe",
+      "stone_tool": false
+    },
+    "neutron:deepslate_tile_upright_slab": {
+      "default": {
+        "side": "north"
+      },
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": false
+    },
+    "neutron:copper_shingle_upright_slab": {
+      "default": {
+        "side": "north"
+      },
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": true
     }
   },
   "recipes": {
@@ -1941,6 +1987,92 @@
         "neutron:red_canvas_seam"
       ],
       "result": "neutron:red_canvas_seam_upright_slab",
+      "count": 2
+    },
+    "neutron:cream_plaster": {
+      "width": 3,
+      "grid": [
+        "minecraft:calcite",
+        "minecraft:smooth_sandstone",
+        "minecraft:calcite",
+        "minecraft:smooth_sandstone",
+        "minecraft:calcite",
+        "minecraft:smooth_sandstone",
+        "minecraft:calcite",
+        "minecraft:smooth_sandstone",
+        "minecraft:calcite"
+      ],
+      "result": "neutron:cream_plaster",
+      "count": 8
+    },
+    "neutron:cream_plaster_upright_slab": {
+      "width": 1,
+      "grid": [
+        "neutron:cream_plaster",
+        "neutron:cream_plaster",
+        "neutron:cream_plaster"
+      ],
+      "result": "neutron:cream_plaster_upright_slab",
+      "count": 6
+    },
+    "neutron:cream_plaster_upright_slab_from_stonecutting": {
+      "width": 0,
+      "grid": [
+        "neutron:cream_plaster"
+      ],
+      "result": "neutron:cream_plaster_upright_slab",
+      "count": 2
+    },
+    "neutron:oxblood_panel": {
+      "width": 3,
+      "grid": [
+        "minecraft:dark_oak_planks",
+        "minecraft:dark_oak_planks",
+        "minecraft:dark_oak_planks",
+        "minecraft:dark_oak_planks",
+        "minecraft:red_dye",
+        "minecraft:dark_oak_planks",
+        "minecraft:dark_oak_planks",
+        "minecraft:dark_oak_planks",
+        "minecraft:dark_oak_planks"
+      ],
+      "result": "neutron:oxblood_panel",
+      "count": 8
+    },
+    "neutron:deepslate_tile_upright_slab": {
+      "width": 1,
+      "grid": [
+        "minecraft:deepslate_tiles",
+        "minecraft:deepslate_tiles",
+        "minecraft:deepslate_tiles"
+      ],
+      "result": "neutron:deepslate_tile_upright_slab",
+      "count": 6
+    },
+    "neutron:deepslate_tile_upright_slab_from_stonecutting": {
+      "width": 0,
+      "grid": [
+        "minecraft:deepslate_tiles"
+      ],
+      "result": "neutron:deepslate_tile_upright_slab",
+      "count": 2
+    },
+    "neutron:copper_shingle_upright_slab": {
+      "width": 1,
+      "grid": [
+        "create:waxed_copper_shingles",
+        "create:waxed_copper_shingles",
+        "create:waxed_copper_shingles"
+      ],
+      "result": "neutron:copper_shingle_upright_slab",
+      "count": 6
+    },
+    "neutron:copper_shingle_upright_slab_from_stonecutting": {
+      "width": 0,
+      "grid": [
+        "create:waxed_copper_shingles"
+      ],
+      "result": "neutron:copper_shingle_upright_slab",
       "count": 2
     }
   }

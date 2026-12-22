@@ -108,6 +108,11 @@
   "block.neutron.red_canvas_seam": "Red Canvas Seam",
   "block.neutron.red_canvas_seam_slab": "Red Canvas Seam Slab",
   "block.neutron.red_canvas_seam_upright_slab": "Red Canvas Seam Upright Slab",
+  "block.neutron.cream_plaster": "Cream Plaster",
+  "block.neutron.cream_plaster_upright_slab": "Cream Plaster Upright Slab",
+  "block.neutron.oxblood_panel": "Oxblood Panel",
+  "block.neutron.deepslate_tile_upright_slab": "Deepslate Tile Upright Slab",
+  "block.neutron.copper_shingle_upright_slab": "Copper Shingle Upright Slab",
   "block.neutron.rune_plate": "Rune Plate",
   "block.neutron.rune_inlay": "Rune Inlay",
   "block.neutron.ember_line": "Ember Line"
