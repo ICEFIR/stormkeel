@@ -117,7 +117,7 @@ hashed!(MacroWorldSim {
 });
 
 impl MacroWorldSim {
-    /// Build the standard world: twelve markets on the surface, in the mountains, in mid-sky and in the high sky.
+    /// Build the standard world: fourteen markets on the surface, in the mountains, in mid-sky and in the high sky.
     /// Town names come from `config/balance/factions.toml`.
     pub fn canonical(cfg: &BalanceConfig, seed: u64) -> Self {
         let prices = cfg.economy.commodities.as_array();
@@ -338,6 +338,36 @@ impl MacroWorldSim {
                 (Commodity::HoneyFluid, 10),
             ],
         );
+        // 12: home of the fae guard above the clouds; Danelor's fleet buys here too
+        add_city(
+            13,
+            SettlementTier::Tier3Capital,
+            PowerBlocId::IloraHawk,
+            [-2200.0, 260.0, -1500.0],
+            180,
+            &[
+                (Commodity::ResonantCrystal, 14),
+                (Commodity::CryoCoolant, 12),
+            ],
+            &[
+                (Commodity::ArcaneCharges, 22),
+                (Commodity::TungstenOre, 10),
+                (Commodity::WildBlossomHoney, 6),
+            ],
+        );
+        // 13: small hill camp that patches skiffs and sells starter guns, foothills; the smallest market of all
+        add_city(
+            14,
+            SettlementTier::Tier2Domain,
+            PowerBlocId::MinorHills,
+            [1700.0, 96.0, 1500.0],
+            70,
+            &[
+                (Commodity::ArtilleryShells, 9),
+                (Commodity::SalvageScrap, 3),
+            ],
+            &[(Commodity::TimberWeave, 14), (Commodity::HoneyFluid, 6)],
+        );
 
         let corr = |a: usize, b: usize, c: Commodity, risk: f32| {
             let pa = Vec3::from_array(cities[a].position);
@@ -363,10 +393,16 @@ impl MacroWorldSim {
             corr(7, 3, Commodity::ResonantCrystal, 0.10),
             corr(8, 7, Commodity::ArcaneCharges, 0.05),
             corr(4, 7, Commodity::TungstenOre, 0.16),
+            // The fae guard: metal that Lirath imported, and charges for its missiles
+            corr(7, 12, Commodity::TungstenOre, 0.05),
+            corr(8, 12, Commodity::ArcaneCharges, 0.04),
             // The Canopy Run (forest <-> free towns & trade capital)
             corr(9, 10, Commodity::TimberWeave, 0.06),
             corr(9, 4, Commodity::WildBlossomHoney, 0.09),
             corr(10, 0, Commodity::HoneyFluid, 0.05),
+            // River timber and bread for starter guns (free towns <-> hill camps)
+            corr(10, 13, Commodity::TimberWeave, 0.06),
+            corr(13, 10, Commodity::ArtilleryShells, 0.06),
             // Military Supply & Salvage Lines
             corr(1, 2, Commodity::PhysicalMissiles, 0.07),
             corr(11, 8, Commodity::SalvageScrap, 0.18),
@@ -1160,6 +1196,62 @@ mod tests {
                     // `failures` holds the earned-per-spent limit of 1.65 and the hours of the first ships.
                     let report = run_economy_soak(&cfg, hours, seed);
                     assert!(report.failures.is_empty(), "{wars} wars, {hours} h, seed {seed}: {:?}", report.failures);
+                }
+            }
+        }
+    }
+
+    /// Best profit of one voyage with a hold of `hold` units: any load, and no captain sails for a loss.
+    fn voyage(world: &MacroWorldSim, lane: &TradeCorridor, hold: u32, tariff: f64) -> f64 {
+        let (from, to) = (&world.cities[lane.from_city].market, &world.cities[lane.to_city].market);
+        let profit = |load: u32| {
+            let cost = from.clone().buy_from_station(lane.commodity, load, 250)?;
+            Some(to.clone().sell_to_station(lane.commodity, load, 250) as f64 * (1.0 - tariff) - cost as f64)
+        };
+        (1..=8).filter_map(|part| profit(hold * part / 8)).fold(0.0, f64::max)
+    }
+
+    #[test]
+    fn alenora_and_the_small_hill_camp_trade_without_a_gold_mine() {
+        let cfg = BalanceConfig::embedded_default().unwrap();
+        let tariff = cfg.economy.sinks.docking_tariff_rate;
+        let world = MacroWorldSim::canonical(&cfg, 42);
+        let at = |bloc| world.cities.iter().position(|c| c.market.owner_bloc == bloc).unwrap();
+        let (guard, camp) = (at(PowerBlocId::IloraHawk), at(PowerBlocId::MinorHills));
+        assert_eq!((world.cities[guard].name.as_str(), world.cities[camp].name.as_str()), ("Alenora", "Shalecut"));
+
+        // The hill camp stays clearly smaller than every other market, in stock and in goods moved.
+        let size = |c: &CityNode| {
+            let moved: u32 = c.produce_per_hour.iter().chain(&c.consume_per_hour).sum();
+            (c.market.target_stock.iter().sum::<u32>(), moved)
+        };
+        let small = size(&world.cities[camp]);
+        for city in world.cities.iter().filter(|c| c.id != world.cities[camp].id) {
+            let (stock, moved) = size(city);
+            assert!(small.0 * 3 <= stock * 2 && small.1 * 3 <= moved * 2, "{} is as small as Shalecut", city.name);
+        }
+
+        // With a small and a big hold, no lane of the two new markets beats the best lane between the others,
+        // neither in the first hour nor over the first hundred.
+        for hold in [24, 77, 324] {
+            for seed in SEEDS {
+                let mut world = MacroWorldSim::canonical(&cfg, seed);
+                let mut sum = vec![0.0; world.corridors.len()];
+                for hour in 0..100 {
+                    for (total, lane) in sum.iter_mut().zip(&world.corridors) {
+                        *total += voyage(&world, lane, hold, tariff);
+                    }
+                    if hour == 0 || hour == 99 {
+                        let best = |new: bool| {
+                            let lanes = sum.iter().zip(&world.corridors);
+                            lanes
+                                .filter(|(_, l)| [l.from_city, l.to_city].iter().any(|c| [guard, camp].contains(c)) == new)
+                                .map(|(total, _)| *total)
+                                .fold(f64::MIN, f64::max)
+                        };
+                        assert!(0.0 < best(true) && best(true) < best(false), "hold {hold}, seed {seed}, hour {hour}");
+                    }
+                    world.step_macro_hour();
                 }
             }
         }
