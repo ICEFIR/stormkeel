@@ -60,8 +60,6 @@ class BlockMesh:
             quads = quads[:, ::-1]
         if along < 0:
             caps = caps[:, ::-1]
-        if (a, b) == (0, 2):
-            caps = caps[:, ::-1]
         self.quads.setdefault(mat, []).append(quads)
         self.tris.setdefault(mat, []).append(caps)
 
