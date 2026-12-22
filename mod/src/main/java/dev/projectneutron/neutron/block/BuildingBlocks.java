@@ -87,6 +87,7 @@ public final class BuildingBlocks {
     public static final DeferredBlock<Block> DUSK_RIB = block("dusk_rib", BuildingBlocks::rib);
     public static final DeferredBlock<CrystalPanelBlock> CRYSTAL_PANEL = add("crystal_panel", CrystalPanelBlock::new, BuildingBlocks::crystal);
     public static final DeferredBlock<PetalGlassBlock> PETAL_GLASS = add("petal_glass", PetalGlassBlock::new, BuildingBlocks::petal);
+    public static final DeferredBlock<PetalGlassPanelBlock> PETAL_GLASS_PANEL = add("petal_glass_panel", PetalGlassPanelBlock::new, BuildingBlocks::petal);
     public static final DeferredBlock<Block> BLOSSOM_LAMP =
         block("blossom_lamp", () -> Properties.of().mapColor(MapColor.COLOR_LIGHT_BLUE).strength(0.8f).sound(SoundType.GLASS).lightLevel(s -> 15));
 
@@ -105,7 +106,6 @@ public final class BuildingBlocks {
         add("vermilion_inlay_slab", SlabBlock::new, BuildingBlocks::inlay);
         stairsAndSlab(DUSK_RIB, BuildingBlocks::rib);
         add("crystal_panel_slab", CrystalPanelSlabBlock::new, BuildingBlocks::crystal);
-        add("petal_glass_panel", PetalGlassPanelBlock::new, BuildingBlocks::petal);
     }
 
     private BuildingBlocks() {}

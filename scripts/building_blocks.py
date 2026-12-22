@@ -30,9 +30,16 @@ class Material(NamedTuple):
     cube: str = "all"          # all, column, heat, lit or tone: how the full block picks its textures
     end: str = ""              # texture of a column's ends
     pane_edge: str = ""
-    clear: bool = False
+    clear: bool = False        # see-through
+    light: int = 0             # light level, where it does not hang on a state (see `STATES`)
     stone_tool: bool = False   # needs at least a stone pickaxe
     cut_from: str = ""         # material a stonecutter also makes the full block from
+
+
+# Look of a block that the server sets: the property, its light level by value, and the value of a new block.
+STATES: dict[str, tuple[str, dict[str, int], str]] = {
+    "heat": ("heat", {"0": 0, "1": 4, "2": 8, "3": 12}, "0"), "lit": ("lit", {"false": 0, "true": 10}, "true"), "tone": ("tone", {"calm": 6, "amber": 9, "gold": 12}, "calm"),
+}
 
 
 def _r(count: int, *pattern: str, **key: str) -> Recipe:
@@ -48,9 +55,9 @@ BLOCKS: tuple[Material, ...] = (
     Material("holdstone", "Holdstone", "koldrun", ("block",), _r(4, "TD", "DT", T="tuff", D="dripstone_block")),
     Material("holdstone_bricks", "Holdstone Bricks", "koldrun", (*FAMILY, "wall"), _r(4, "HH", "HH", H=f"{NS}:holdstone"), cut_from="holdstone"),
     Material("holdstone_pillar", "Holdstone Pillar", "koldrun", ("block",), _r(2, "H", "H", H=f"{NS}:holdstone"), "column", "holdstone_pillar_end", cut_from="holdstone"),
-    Material("honeyglass", "Honeyglass", "koldrun", ("block", "pane"), _r(8, "GCG", "GHG", "GCG", G="glass", C="copper_ingot", H="honey_block"), "column", "honeyglass_end", "bronze_trim", True),
+    Material("honeyglass", "Honeyglass", "koldrun", ("block", "pane"), _r(8, "GCG", "GHG", "GCG", G="glass", C="copper_ingot", H="honey_block"), "column", "honeyglass_end", "bronze_trim", True, light=8),
     Material("ember_plate", "Ember Plate", "koldrun", ("block",), _r(8, "PMP", "MPM", "PMP", P="polished_blackstone", M="magma_block"), "heat", stone_tool=True),
-    Material("hearth_window", "Hearth Window", "koldrun", ("block", "pane"), _r(8, "NGN", "GSG", "NGN", N="iron_nugget", G="glass", S="shroomlight"), pane_edge="riveted_iron"),
+    Material("hearth_window", "Hearth Window", "koldrun", ("block", "pane"), _r(8, "NGN", "GSG", "NGN", N="iron_nugget", G="glass", S="shroomlight"), pane_edge="riveted_iron", light=13),
     Material("white_ceramic", "White Ceramic", "ilora", (*FAMILY, "wall"), _r(16, "TQT", "QTQ", "TQT", T="white_terracotta", Q="quartz")),
     Material("gilded_ceramic", "Gilded Ceramic", "ilora", ("block",), _r(8, "CCC", "CGC", "CCC", C=f"{NS}:white_ceramic", G="gold_ingot"), "column", "white_ceramic"),
     Material("gold_trim", "Gold Trim", "ilora", ("block",), _r(16, "CGC", "CGC", "CGC", C="copper_ingot", G="gold_ingot"), "column", "gold_trim_end", stone_tool=True),
@@ -58,7 +65,7 @@ BLOCKS: tuple[Material, ...] = (
     Material("dusk_rib", "Dusk Rib", "ilora", FAMILY, _r(8, "DDD", "DLD", "DDD", D="polished_deepslate", L="lapis_lazuli")),
     Material("crystal_panel", "Crystal Panel", "ilora", ("block", "slab"), _r(8, "GGG", "GRG", "GGG", G="glass", R=CRYSTAL), "lit"),
     Material("petal_glass", "Petal Glass", "ilora", ("block", "panel"), _r(8, "RGR", "GGG", "RGR", R=CRYSTAL, G="glass"), "tone", clear=True),
-    Material("blossom_lamp", "Blossom Lamp", "ilora", ("block",), _r(4, "NRN", "RGR", "NRN", N="gold_nugget", R=CRYSTAL, G="glowstone")),
+    Material("blossom_lamp", "Blossom Lamp", "ilora", ("block",), _r(4, "NRN", "RGR", "NRN", N="gold_nugget", R=CRYSTAL, G="glowstone"), light=15),
 )
 SHAPE_RECIPES = {"stairs": (("X  ", "XX ", "XXX"), 4), "slab": (("XXX",), 6), "wall": (("XXX", "XXX"), 6), "trapdoor": (("XX", "XX"), 4), "pane": (("XXX", "XXX"), 16), "panel": (("XXX", "XXX"), 16)}
 CUT = {"stairs": 1, "slab": 2, "wall": 1, "trapdoor": 1}   # shapes a stonecutter also makes
@@ -76,6 +83,32 @@ def _one(name: str) -> str:
 
 def ids() -> list[str]:
     return [block_id(m, s) for m in BLOCKS for s in m.shapes]
+
+
+def lights(m: Material) -> dict[str, int]:
+    """Light level by state, such as `heat=2`; one entry without a name if it never changes."""
+    if m.cube in STATES:
+        name, levels, _ = STATES[m.cube]
+        return {f"{name}={value}": level for value, level in levels.items()}
+    return {"": m.light}
+
+
+_SIDES = ("north", "east", "south", "west")
+SHAPE_DEFAULTS: dict[str, dict[str, str]] = {
+    "block": {}, "stairs": {"facing": "north", "half": "bottom", "shape": "straight"}, "slab": {"type": "bottom"}, "wall": dict.fromkeys(_SIDES, "none") | {"up": "true"},
+    "pane": dict.fromkeys(_SIDES, "false"), "trapdoor": {"facing": "north", "half": "bottom", "open": "false", "powered": "false"}, "panel": {"facing": "north"},
+}
+
+
+def default_state(m: Material, shape: str) -> dict[str, str]:
+    """All properties of a newly placed block, water aside. A GameTest holds this against the registry."""
+    look = {STATES[m.cube][0]: STATES[m.cube][2]} if m.cube in STATES else {"axis": "y"} if m.cube == "column" and shape == "block" else {}
+    return SHAPE_DEFAULTS[shape] | look
+
+
+def find(name: str) -> tuple[Material, str] | None:
+    """Material and shape of one of these ids, given without its namespace; nothing for our machines."""
+    return next(((m, s) for m in BLOCKS for s in m.shapes if block_id(m, s) == name), None)
 
 
 def _tex(name: str) -> str:
@@ -260,7 +293,8 @@ def recipes() -> dict[str, Json]:
 
 def catalogue() -> Json:
     """The list the mod carries, so a GameTest can hold the registry and this file against each other."""
-    return {"blocks": [f"{NS}:{i}" for i in ids()], "recipes": recipes()}
+    blocks = {f"{NS}:{block_id(m, s)}": {"default": default_state(m, s), "light": lights(m)} for m in BLOCKS for s in m.shapes}
+    return {"blocks": blocks, "recipes": recipes()}
 
 
 def tags() -> dict[str, list[str]]:

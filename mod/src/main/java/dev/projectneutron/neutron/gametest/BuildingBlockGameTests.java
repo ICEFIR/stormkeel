@@ -21,6 +21,7 @@ import net.minecraft.world.item.crafting.RecipeHolder;
 import net.minecraft.world.item.crafting.RecipeInput;
 import net.minecraft.world.item.crafting.SingleRecipeInput;
 import net.minecraft.world.item.crafting.StonecutterRecipe;
+import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.SlabBlock;
@@ -37,8 +38,10 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
 
@@ -87,7 +90,7 @@ public final class BuildingBlockGameTests {
     @GameTest(template = "empty")
     public static void theCatalogueAndTheRegistryAgree(GameTestHelper helper) {
         Set<String> listed = new TreeSet<>();
-        catalogue().getAsJsonArray("blocks").forEach(id -> listed.add(id.getAsString()));
+        listed.addAll(catalogue().getAsJsonObject("blocks").keySet());
         Set<String> registered = BuildingBlocks.all().stream().map(b -> b.getId().toString()).collect(Collectors.toCollection(TreeSet::new));
         helper.assertTrue(listed.equals(registered), "listed " + listed + " but registered " + registered);
         for (String id : listed) {
@@ -122,6 +125,30 @@ public final class BuildingBlockGameTests {
         return recipe.matches(input, level) ? recipe.assemble(input, level.registryAccess()) : ItemStack.EMPTY;
     }
 
+    /** The list also says how a new block looks and how bright each state is; pictures of ships rely on it. */
+    @GameTest(template = "empty")
+    public static void defaultStatesAndLightMatchTheCatalogue(GameTestHelper helper) {
+        JsonObject blocks = catalogue().getAsJsonObject("blocks");
+        for (DeferredBlock<? extends Block> block : BuildingBlocks.all()) {
+            JsonObject wanted = blocks.getAsJsonObject(block.getId().toString());
+            Map<String, String> state = new TreeMap<>(properties(block.get().defaultBlockState()));
+            state.remove("waterlogged");
+            Map<String, String> listed = new TreeMap<>();
+            wanted.getAsJsonObject("default").entrySet().forEach(e -> listed.put(e.getKey(), e.getValue().getAsString()));
+            helper.assertTrue(state.equals(listed), block.getId() + " starts as " + state + ", listed as " + listed);
+            JsonObject light = wanted.getAsJsonObject("light");
+            for (BlockState each : block.get().getStateDefinition().getPossibleStates()) {
+                String key = light.keySet().stream().filter(k -> k.isEmpty() || k.equals(k.split("=")[0] + "=" + properties(each).get(k.split("=")[0]))).findFirst().orElseThrow();
+                helper.assertTrue(each.getLightEmission() == light.get(key).getAsInt(), each + " gives light " + each.getLightEmission() + ", listed as " + light.get(key));
+            }
+        }
+        helper.succeed();
+    }
+
+    private static Map<String, String> properties(BlockState state) {
+        return state.getValues().entrySet().stream().collect(Collectors.toMap(e -> e.getKey().getName(), e -> e.getValue().toString().toLowerCase(Locale.ROOT)));
+    }
+
     /** The server sets heat, wing tone and crystal light through plain block states; everything else has one fixed level. */
     @GameTest(template = "empty")
     public static void everyStateGivesItsOwnLight(GameTestHelper helper) {
@@ -153,6 +180,39 @@ public final class BuildingBlockGameTests {
         }
         helper.setBlock(POS, Blocks.AIR);
         helper.succeed();
+    }
+
+    /** Tall wings cross from one 16-block section of the world into the next; once light has settled both parts are lit alike. */
+    @GameTest(template = "empty", timeoutTicks = 200)
+    public static void tallWingsAreLitAlikeAboveASectionBorder(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos foot = helper.absolutePos(POS);
+        int border = (foot.getY() + 15) / 16 * 16 + 16;
+        List<BlockState> columns = List.of(
+            BuildingBlocks.PETAL_GLASS_PANEL.get().defaultBlockState(), BuildingBlocks.PETAL_GLASS.get().defaultBlockState(),
+            BuildingBlocks.GOLD_TRIM.get().defaultBlockState(), Blocks.WHITE_CONCRETE.defaultBlockState());
+        for (int i = 0; i < columns.size(); i++) {
+            for (int y = foot.getY(); y < border + 8; y++) {
+                level.setBlockAndUpdate(new BlockPos(foot.getX() + i, y, foot.getZ()), columns.get(i));
+            }
+        }
+        helper.runAfterDelay(60, () -> {
+            for (int i = 0; i < columns.size(); i++) {
+                BlockPos low = new BlockPos(foot.getX() + i, border - 5, foot.getZ() - 1);
+                BlockPos high = low.atY(border + 4);
+                String seen = columns.get(i) + ": sky " + level.getBrightness(LightLayer.SKY, low) + " and " + level.getBrightness(LightLayer.SKY, high)
+                    + ", block " + level.getBrightness(LightLayer.BLOCK, low) + " and " + level.getBrightness(LightLayer.BLOCK, high);
+                NeutronMod.LOGGER.info("Wing light below and above y={}: {}", border, seen);
+                helper.assertTrue(level.getBrightness(LightLayer.SKY, low) == 15 && level.getBrightness(LightLayer.SKY, high) == 15, seen);
+                helper.assertTrue(level.getBrightness(LightLayer.BLOCK, low) == level.getBrightness(LightLayer.BLOCK, high), seen);
+            }
+            for (int i = 0; i < columns.size(); i++) {
+                for (int y = foot.getY(); y < border + 8; y++) {
+                    level.setBlockAndUpdate(new BlockPos(foot.getX() + i, y, foot.getZ()), Blocks.AIR.defaultBlockState());
+                }
+            }
+            helper.succeed();
+        });
     }
 
     private static JsonObject catalogue() {

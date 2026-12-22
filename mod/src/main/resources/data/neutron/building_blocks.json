@@ -1,44 +1,334 @@
 {
-  "blocks": [
-    "neutron:riveted_iron",
-    "neutron:riveted_iron_stairs",
-    "neutron:riveted_iron_slab",
-    "neutron:riveted_iron_wall",
-    "neutron:riveted_iron_trapdoor",
-    "neutron:riveted_bronze",
-    "neutron:riveted_bronze_stairs",
-    "neutron:riveted_bronze_slab",
-    "neutron:bronze_trim",
-    "neutron:bronze_trim_stairs",
-    "neutron:bronze_trim_slab",
-    "neutron:holdstone",
-    "neutron:holdstone_bricks",
-    "neutron:holdstone_brick_stairs",
-    "neutron:holdstone_brick_slab",
-    "neutron:holdstone_brick_wall",
-    "neutron:holdstone_pillar",
-    "neutron:honeyglass",
-    "neutron:honeyglass_pane",
-    "neutron:ember_plate",
-    "neutron:hearth_window",
-    "neutron:hearth_window_pane",
-    "neutron:white_ceramic",
-    "neutron:white_ceramic_stairs",
-    "neutron:white_ceramic_slab",
-    "neutron:white_ceramic_wall",
-    "neutron:gilded_ceramic",
-    "neutron:gold_trim",
-    "neutron:vermilion_inlay",
-    "neutron:vermilion_inlay_slab",
-    "neutron:dusk_rib",
-    "neutron:dusk_rib_stairs",
-    "neutron:dusk_rib_slab",
-    "neutron:crystal_panel",
-    "neutron:crystal_panel_slab",
-    "neutron:petal_glass",
-    "neutron:petal_glass_panel",
-    "neutron:blossom_lamp"
-  ],
+  "blocks": {
+    "neutron:riveted_iron": {
+      "default": {},
+      "light": {
+        "": 0
+      }
+    },
+    "neutron:riveted_iron_stairs": {
+      "default": {
+        "facing": "north",
+        "half": "bottom",
+        "shape": "straight"
+      },
+      "light": {
+        "": 0
+      }
+    },
+    "neutron:riveted_iron_slab": {
+      "default": {
+        "type": "bottom"
+      },
+      "light": {
+        "": 0
+      }
+    },
+    "neutron:riveted_iron_wall": {
+      "default": {
+        "north": "none",
+        "east": "none",
+        "south": "none",
+        "west": "none",
+        "up": "true"
+      },
+      "light": {
+        "": 0
+      }
+    },
+    "neutron:riveted_iron_trapdoor": {
+      "default": {
+        "facing": "north",
+        "half": "bottom",
+        "open": "false",
+        "powered": "false"
+      },
+      "light": {
+        "": 0
+      }
+    },
+    "neutron:riveted_bronze": {
+      "default": {},
+      "light": {
+        "": 0
+      }
+    },
+    "neutron:riveted_bronze_stairs": {
+      "default": {
+        "facing": "north",
+        "half": "bottom",
+        "shape": "straight"
+      },
+      "light": {
+        "": 0
+      }
+    },
+    "neutron:riveted_bronze_slab": {
+      "default": {
+        "type": "bottom"
+      },
+      "light": {
+        "": 0
+      }
+    },
+    "neutron:bronze_trim": {
+      "default": {},
+      "light": {
+        "": 0
+      }
+    },
+    "neutron:bronze_trim_stairs": {
+      "default": {
+        "facing": "north",
+        "half": "bottom",
+        "shape": "straight"
+      },
+      "light": {
+        "": 0
+      }
+    },
+    "neutron:bronze_trim_slab": {
+      "default": {
+        "type": "bottom"
+      },
+      "light": {
+        "": 0
+      }
+    },
+    "neutron:holdstone": {
+      "default": {},
+      "light": {
+        "": 0
+      }
+    },
+    "neutron:holdstone_bricks": {
+      "default": {},
+      "light": {
+        "": 0
+      }
+    },
+    "neutron:holdstone_brick_stairs": {
+      "default": {
+        "facing": "north",
+        "half": "bottom",
+        "shape": "straight"
+      },
+      "light": {
+        "": 0
+      }
+    },
+    "neutron:holdstone_brick_slab": {
+      "default": {
+        "type": "bottom"
+      },
+      "light": {
+        "": 0
+      }
+    },
+    "neutron:holdstone_brick_wall": {
+      "default": {
+        "north": "none",
+        "east": "none",
+        "south": "none",
+        "west": "none",
+        "up": "true"
+      },
+      "light": {
+        "": 0
+      }
+    },
+    "neutron:holdstone_pillar": {
+      "default": {
+        "axis": "y"
+      },
+      "light": {
+        "": 0
+      }
+    },
+    "neutron:honeyglass": {
+      "default": {
+        "axis": "y"
+      },
+      "light": {
+        "": 8
+      }
+    },
+    "neutron:honeyglass_pane": {
+      "default": {
+        "north": "false",
+        "east": "false",
+        "south": "false",
+        "west": "false"
+      },
+      "light": {
+        "": 8
+      }
+    },
+    "neutron:ember_plate": {
+      "default": {
+        "heat": "0"
+      },
+      "light": {
+        "heat=0": 0,
+        "heat=1": 4,
+        "heat=2": 8,
+        "heat=3": 12
+      }
+    },
+    "neutron:hearth_window": {
+      "default": {},
+      "light": {
+        "": 13
+      }
+    },
+    "neutron:hearth_window_pane": {
+      "default": {
+        "north": "false",
+        "east": "false",
+        "south": "false",
+        "west": "false"
+      },
+      "light": {
+        "": 13
+      }
+    },
+    "neutron:white_ceramic": {
+      "default": {},
+      "light": {
+        "": 0
+      }
+    },
+    "neutron:white_ceramic_stairs": {
+      "default": {
+        "facing": "north",
+        "half": "bottom",
+        "shape": "straight"
+      },
+      "light": {
+        "": 0
+      }
+    },
+    "neutron:white_ceramic_slab": {
+      "default": {
+        "type": "bottom"
+      },
+      "light": {
+        "": 0
+      }
+    },
+    "neutron:white_ceramic_wall": {
+      "default": {
+        "north": "none",
+        "east": "none",
+        "south": "none",
+        "west": "none",
+        "up": "true"
+      },
+      "light": {
+        "": 0
+      }
+    },
+    "neutron:gilded_ceramic": {
+      "default": {
+        "axis": "y"
+      },
+      "light": {
+        "": 0
+      }
+    },
+    "neutron:gold_trim": {
+      "default": {
+        "axis": "y"
+      },
+      "light": {
+        "": 0
+      }
+    },
+    "neutron:vermilion_inlay": {
+      "default": {},
+      "light": {
+        "": 0
+      }
+    },
+    "neutron:vermilion_inlay_slab": {
+      "default": {
+        "type": "bottom"
+      },
+      "light": {
+        "": 0
+      }
+    },
+    "neutron:dusk_rib": {
+      "default": {},
+      "light": {
+        "": 0
+      }
+    },
+    "neutron:dusk_rib_stairs": {
+      "default": {
+        "facing": "north",
+        "half": "bottom",
+        "shape": "straight"
+      },
+      "light": {
+        "": 0
+      }
+    },
+    "neutron:dusk_rib_slab": {
+      "default": {
+        "type": "bottom"
+      },
+      "light": {
+        "": 0
+      }
+    },
+    "neutron:crystal_panel": {
+      "default": {
+        "lit": "true"
+      },
+      "light": {
+        "lit=false": 0,
+        "lit=true": 10
+      }
+    },
+    "neutron:crystal_panel_slab": {
+      "default": {
+        "type": "bottom",
+        "lit": "true"
+      },
+      "light": {
+        "lit=false": 0,
+        "lit=true": 10
+      }
+    },
+    "neutron:petal_glass": {
+      "default": {
+        "tone": "calm"
+      },
+      "light": {
+        "tone=calm": 6,
+        "tone=amber": 9,
+        "tone=gold": 12
+      }
+    },
+    "neutron:petal_glass_panel": {
+      "default": {
+        "facing": "north",
+        "tone": "calm"
+      },
+      "light": {
+        "tone=calm": 6,
+        "tone=amber": 9,
+        "tone=gold": 12
+      }
+    },
+    "neutron:blossom_lamp": {
+      "default": {},
+      "light": {
+        "": 15
+      }
+    }
+  },
   "recipes": {
     "neutron:riveted_iron": {
       "width": 3,
