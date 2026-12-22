@@ -10,6 +10,13 @@ from ship_parts.motion import Node
 from ship_parts.swing_check import Contacts, Fixed, certify, samples
 
 
+def check_travel(what: str, travel: tuple[float, float]) -> None:
+    """Refuse limits that run backwards, leave out the pose at rest or are no numbers."""
+    low, high = travel
+    if not (np.isfinite([low, high]).all() and low <= 0 <= high):
+        raise ValueError(f"{what} travels from {low:g} to {high:g} degrees: the lower limit comes first, and rest, 0, lies between them")
+
+
 @dataclass(frozen=True)
 class Module:
     """Blocks that keep to one grid of their own. `at` is where the point `about` of that grid lies in the ship, and where a
@@ -22,6 +29,9 @@ class Module:
     travel: tuple[float, float] = (0.0, 0.0)  # degrees it may turn from there, counted by `sense`
     axis: str = "x"
     sense: int = 1
+
+    def __post_init__(self) -> None:
+        check_travel("a module", self.travel)
 
     def matrix(self, moved: float = 0.0) -> np.ndarray:
         """4x4 from its own grid to the ship, turned `moved` degrees from rest."""
