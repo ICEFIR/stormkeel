@@ -3,7 +3,10 @@ package dev.projectneutron.neutron.gametest;
 import com.mojang.authlib.GameProfile;
 import com.simibubi.create.AllBlocks;
 import dev.projectneutron.neutron.NeutronMod;
+import dev.projectneutron.neutron.block.BuildingBlocks;
+import dev.projectneutron.neutron.block.CrystalWindowBlock;
 import dev.projectneutron.neutron.block.NeutronBlocks;
+import dev.projectneutron.neutron.block.PetalGlassVeinBlock;
 import dev.projectneutron.neutron.block.ViscousTurbineBlockEntity;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import dev.projectneutron.neutron.net.NeutronBattleSnapshotPayload;
@@ -34,7 +37,11 @@ import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
@@ -450,6 +457,42 @@ public final class SubLevelGameTests {
         helper.assertTrue(found.is(Blocks.VOID_AIR), "a lookup in the next plot must find nothing, got " + found);
         container.removeSubLevel(ship, SubLevelRemovalReason.REMOVED);
         container.removeSubLevel(neighbor, SubLevelRemovalReason.REMOVED);
+        helper.succeed();
+    }
+
+    /** Windows and veins join on a ship as on the ground, and never with the ship in the next plot. */
+    @GameTest(template = "empty", batch = "sable_pictures")
+    public static void picturesJoinWithinTheirOwnShipOnly(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos dock = helper.absolutePos(new BlockPos(0, 40, 0));
+        SubLevelContainer container = SubLevelContainer.getContainer(level);
+        BlockState window = BuildingBlocks.CRYSTAL_WINDOW.get().defaultBlockState().setValue(CrystalWindowBlock.FACING, Direction.SOUTH);
+        List<BlockState> row = List.of(window.setValue(CrystalWindowBlock.RIGHT, true), window.setValue(CrystalWindowBlock.LEFT, true));
+        ServerSubLevel ship = assembleShip(level, dock, row);
+        ServerSubLevel other = assembleShip(level, dock, row);
+        BlockPos west = ship.getPlot().getCenterBlock();
+        BlockPos stranger = other.getPlot().getCenterBlock();
+
+        helper.assertTrue(level.getBlockState(west).equals(row.getFirst()), "a window must stay joined when its ship is assembled, got " + level.getBlockState(west));
+        level.setBlockAndUpdate(west.east(), Blocks.STONE.defaultBlockState());
+        helper.assertTrue(level.getBlockState(west).equals(window), "the frame must close on a ship too, got " + level.getBlockState(west));
+        level.setBlockAndUpdate(west.east(), window);
+        helper.assertTrue(level.getBlockState(west).equals(row.getFirst()), "and open again, got " + level.getBlockState(west));
+
+        BlockState beside = window.updateShape(Direction.EAST, level.getBlockState(stranger), level, west, stranger);
+        helper.assertTrue(level.getBlockState(stranger).is(window.getBlock()) && beside.equals(window), "a window must not join one on another ship, got " + beside);
+        helper.assertTrue(SubLevelAdapter.getNeighborState(level, west, stranger).is(Blocks.VOID_AIR), "a ship must not see the ship in the next plot");
+        helper.assertTrue(SubLevelAdapter.getNeighborState(level, dock, west).is(Blocks.VOID_AIR), "terrain must not see a ship's plot");
+
+        BlockState point = BuildingBlocks.PETAL_GLASS_VEIN.get().defaultBlockState();
+        level.setBlockAndUpdate(west.above(), point);
+        Player player = helper.makeMockPlayer(GameType.CREATIVE);
+        player.setYRot(180);
+        BlockHitResult hit = new BlockHitResult(Vec3.atCenterOf(west.above()), Direction.UP, west.above(), false);
+        BlockState next = point.getBlock().getStateForPlacement(new BlockPlaceContext(player, InteractionHand.MAIN_HAND, new ItemStack(point.getBlock()), hit));
+        helper.assertTrue(next.getValue(PetalGlassVeinBlock.VEIN) == PetalGlassVeinBlock.Vein.ARMS_DOWN, "a vein must carry on aboard a ship, got " + next);
+        container.removeSubLevel(ship, SubLevelRemovalReason.REMOVED);
+        container.removeSubLevel(other, SubLevelRemovalReason.REMOVED);
         helper.succeed();
     }
 

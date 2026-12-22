@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "X  ",
+    "XX ",
+    "XXX"
+  ],
+  "key": {
+    "X": {
+      "item": "neutron:gold_trim"
+    }
+  },
+  "result": {
+    "id": "neutron:gold_trim_stairs",
+    "count": 4
+  }
+}

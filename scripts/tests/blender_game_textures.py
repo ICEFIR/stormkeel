@@ -21,6 +21,7 @@ import bpy
 import numpy as np
 
 import building_blocks as bb
+import faction_blocks as fb
 from ship_parts import game_textures as gt
 
 PREVIEW = Path(__file__).resolve().parents[1] / "preview_real_textures.py"
@@ -63,6 +64,9 @@ class RealTextures(unittest.TestCase):
                 z.writestr(f"assets/create/textures/block/{name}.png", png(px))
                 z.writestr(f"assets/create/models/block/{name}.json", json.dumps({"textures": {"all": f"create:block/{name}"}}))
                 z.writestr(f"assets/create/blockstates/{name}.json", json.dumps({"variants": {"": {"model": f"create:block/{name}"}}}))
+            for texture in {m.cut_skin for m in bb.BLOCKS if m.base}:   # shapes of ours in another game's texture
+                space, path = texture.split(":")
+                z.writestr(f"assets/{space}/textures/{path}.png", png(self.stone))
             for parent in {r["parent"].removeprefix("minecraft:") for r in bb.resources().values() if str(r.get("parent", "")).startswith("minecraft:block/")}:
                 z.writestr(f"assets/minecraft/models/{parent}.json", "{}")   # only their names matter here
         self.files = gt.GameFiles([self.jar])
@@ -115,11 +119,11 @@ class RealTextures(unittest.TestCase):
         bpy.ops.wm.save_as_mainfile(filepath=str(blend))
         return blend
 
-    def _preview(self, blend: Path) -> tuple[subprocess.CompletedProcess, set[str]]:
+    def _preview(self, blend: Path, size: str = "64x32") -> tuple[subprocess.CompletedProcess, set[str]]:
         """Run the tool on a scene; returns its result and the files it left, the picture apart. The scene must not change."""
         before, bytes_before = set(self.dir.rglob("*")), blend.read_bytes()
         done = subprocess.run([bpy.app.binary_path, "--background", "--factory-startup", "--python-exit-code", "1", "--python", str(PREVIEW), "--", str(blend), "--camera", "front",
-                               "--out", str(self.dir / "still.png"), "--size", "64x32", "--samples", "4", "--jars", str(self.jar)], capture_output=True, text=True, env=os.environ | {"TMPDIR": str(self.dir)})
+                               "--out", str(self.dir / "still.png"), "--size", size, "--samples", "4", "--jars", str(self.jar)], capture_output=True, text=True, env=os.environ | {"TMPDIR": str(self.dir)})
         self.assertEqual(bytes_before, blend.read_bytes())
         return done, {p.name for p in set(self.dir.rglob("*")) - before} - {"still.png"}
 
@@ -162,6 +166,33 @@ class RealTextures(unittest.TestCase):
                 bpy.data.images.remove(im)
                 for other, there in edges.items():
                     self.assertEqual(other == facing, red[there].mean() > 0.6, f"{other}: {red[there].mean():.2f}")
+
+    def test_a_long_wall_shows_every_pattern_of_a_block(self) -> None:
+        """Each block shows one whole pattern, and neighbors differ."""
+        strength, inks = gt.GLOW["dusk_window"]
+        tiles = []
+        for tile in (fb.dusk_window(k) for k in range(bb.WINDOW_PATTERNS)):   # as drawn, the lights brighter by their own glow
+            lit = np.array([[ink in inks for ink in row] for row in tile.rows], dtype=float)[..., None]
+            linear = (np.array(tile.pixels(), dtype=float)[..., :3] / 255) ** 2.2 * (1 + strength * lit)
+            tiles.append((linear.clip(0, 1) ** (1 / 2.2)).repeat(2, 0).repeat(2, 1))
+        blend = self._scene("neutron:dusk_window")
+        me = bpy.data.objects["KD_rib"].data
+        me.vertices[1].co.x = me.vertices[2].co.x = 33
+        cam = bpy.data.objects["front"]
+        cam.location.x, cam.data.ortho_scale = 17, 32
+        bpy.ops.wm.save_as_mainfile(filepath=str(blend))
+        done, _ = self._preview(blend, "1024x32")
+        self.assertEqual(0, done.returncode, done.stderr)
+        im = bpy.data.images.load(str(self.dir / "still.png"))
+        got = np.array(im.pixels[:]).reshape(32, 1024, 4)[::-1, :, :3]
+        seen = []
+        for x in range(0, 1024, 32):
+            plate = lambda px: px - np.median(px, (0, 1))   # against the plain plate, whatever the light of the scene
+            off = [np.abs(plate(got[:, x:x + 32]) - plate(t)).mean() for t in tiles]
+            self.assertLess(min(off), 0.04)
+            self.assertLess(1.4 * min(off), sorted(off)[1])
+            seen.append(int(np.argmin(off)))
+        self.assertEqual(set(range(bb.WINDOW_PATTERNS)), set(seen))
 
     def test_an_error_leaves_nothing_behind(self) -> None:
         done, left = self._preview(self._scene("create:no_such_block"))

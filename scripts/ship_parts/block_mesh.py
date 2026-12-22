@@ -5,7 +5,7 @@ measured against a painting and turned into Blender objects. Axes follow `concep
 """
 from __future__ import annotations
 
-from typing import Sequence
+from typing import Callable, Sequence
 
 import numpy as np
 
@@ -59,6 +59,8 @@ class BlockMesh:
     """Solids grouped by material key. Quads and triangles are stored as point arrays.
 
     `solids` keeps the same matter as convex pieces, each an array (faces, corners, 3), for tests of shared volume.
+    The clearance checks refuse a mesh that draws a face with none of its solids right behind it. Use `blocks` to draw
+    only the visible faces of blocks and still say what they are made of.
     """
 
     def __init__(self) -> None:
@@ -74,6 +76,15 @@ class BlockMesh:
             q = q[:, ::-1]
         self.quads.setdefault(mat, []).append(q)
         self.solids.append(q)
+
+    def blocks(self, boxes: np.ndarray, visible: np.ndarray, mat: str) -> None:
+        """Boxes (N, 2, 3), low and high corner, of which only the `visible` quads (M, 4, 3) are drawn."""
+        lo, hi = np.asarray(boxes, float).transpose(1, 0, 2)
+        if not len(lo) or not (lo < hi).all():
+            raise ValueError("blocks need at least one box, each with a low and a high corner")
+        self.solids += list((lo[:, None] + _BOX * (hi - lo)[:, None])[:, _SOLID_QUADS])
+        if len(visible):
+            self.quads.setdefault(mat, []).append(np.asarray(visible, float).reshape(-1, 4, 3))
 
     def box(self, x: Sequence[float], y: Sequence[float], z: Sequence[float], mat: str) -> None:
         lo = np.array([min(x), min(y), min(z)], float)
@@ -144,7 +155,7 @@ class BlockMesh:
                             for limit, below in ((lo[axis], True), (hi[axis], False)):
                                 left.append(_clip(rest, axis, limit, below))
                                 rest = _clip(rest, axis, limit, not below)
-                    pieces = [x for x in left if x]
+                    pieces = [x for x in left if len(x) > 3]  # a cut along a face leaves a sheet, which is nothing
                 gone.add(g.tobytes())
                 self.solids += [_faces(x) for x in pieces]
                 fans = [np.array([(f[0], f[i], f[i + 1]) for i in range(1, len(f) - 1)]) for x in pieces for f in x]
@@ -152,12 +163,15 @@ class BlockMesh:
             self.quads[mat] = keep
         self.solids = [x for x in self.solids if x.tobytes() not in gone]
 
-    def moved(self, offset: Sequence[float]) -> "BlockMesh":
+    def mapped(self, change: Callable[[np.ndarray], np.ndarray]) -> "BlockMesh":
+        """Copy with every face and solid, (..., corners, 3), put through `change`; it must turn, move or mirror them alike."""
         out = BlockMesh()
-        out.quads = {k: [g + np.asarray(offset) for g in v] for k, v in self.quads.items()}
-        out.tris = {k: [g + np.asarray(offset) for g in v] for k, v in self.tris.items()}
-        out.solids = [g + np.asarray(offset) for g in self.solids]
+        out.quads, out.tris = ({k: [change(g) for g in v] for k, v in groups.items()} for groups in (self.quads, self.tris))
+        out.solids = [change(g) for g in self.solids]
         return out
+
+    def moved(self, offset: Sequence[float]) -> "BlockMesh":
+        return self.mapped(lambda g: g + np.asarray(offset))
 
     def turned(self, axis: str, degrees: float) -> "BlockMesh":
         """Copy turned right-handed about a main axis through the origin."""
@@ -165,11 +179,7 @@ class BlockMesh:
         m = np.eye(3)
         c, s = np.cos(np.radians(degrees)), np.sin(np.radians(degrees))
         m[i, i], m[i, j], m[j, i], m[j, j] = c, -s, s, c
-        out = BlockMesh()
-        out.quads = {k: [g @ m.T for g in v] for k, v in self.quads.items()}
-        out.tris = {k: [g @ m.T for g in v] for k, v in self.tris.items()}
-        out.solids = [g @ m.T for g in self.solids]
-        return out
+        return self.mapped(lambda g: g @ m.T)
 
     def add(self, other: "BlockMesh", mirror: str = "") -> None:
         """Append another mesh, optionally reflected across y and/or z (for example `"yz"`)."""

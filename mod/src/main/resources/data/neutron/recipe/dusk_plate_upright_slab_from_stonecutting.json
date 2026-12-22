@@ -1,0 +1,10 @@
+{
+  "type": "minecraft:stonecutting",
+  "ingredient": {
+    "item": "neutron:dusk_plate"
+  },
+  "result": {
+    "id": "neutron:dusk_plate_upright_slab",
+    "count": 2
+  }
+}

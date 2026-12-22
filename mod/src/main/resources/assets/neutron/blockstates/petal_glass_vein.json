@@ -1,0 +1,256 @@
+{
+  "variants": {
+    "axis=z,tone=calm,vein=left_1": {
+      "model": "neutron:block/petal_glass_vein_left_1_calm"
+    },
+    "axis=z,tone=amber,vein=left_1": {
+      "model": "neutron:block/petal_glass_vein_left_1_amber"
+    },
+    "axis=z,tone=gold,vein=left_1": {
+      "model": "neutron:block/petal_glass_vein_left_1_gold"
+    },
+    "axis=z,tone=calm,vein=left_2": {
+      "model": "neutron:block/petal_glass_vein_left_2_calm"
+    },
+    "axis=z,tone=amber,vein=left_2": {
+      "model": "neutron:block/petal_glass_vein_left_2_amber"
+    },
+    "axis=z,tone=gold,vein=left_2": {
+      "model": "neutron:block/petal_glass_vein_left_2_gold"
+    },
+    "axis=z,tone=calm,vein=left_3": {
+      "model": "neutron:block/petal_glass_vein_left_3_calm"
+    },
+    "axis=z,tone=amber,vein=left_3": {
+      "model": "neutron:block/petal_glass_vein_left_3_amber"
+    },
+    "axis=z,tone=gold,vein=left_3": {
+      "model": "neutron:block/petal_glass_vein_left_3_gold"
+    },
+    "axis=z,tone=calm,vein=left_4": {
+      "model": "neutron:block/petal_glass_vein_left_4_calm"
+    },
+    "axis=z,tone=amber,vein=left_4": {
+      "model": "neutron:block/petal_glass_vein_left_4_amber"
+    },
+    "axis=z,tone=gold,vein=left_4": {
+      "model": "neutron:block/petal_glass_vein_left_4_gold"
+    },
+    "axis=z,tone=calm,vein=right_1": {
+      "model": "neutron:block/petal_glass_vein_right_1_calm"
+    },
+    "axis=z,tone=amber,vein=right_1": {
+      "model": "neutron:block/petal_glass_vein_right_1_amber"
+    },
+    "axis=z,tone=gold,vein=right_1": {
+      "model": "neutron:block/petal_glass_vein_right_1_gold"
+    },
+    "axis=z,tone=calm,vein=right_2": {
+      "model": "neutron:block/petal_glass_vein_right_2_calm"
+    },
+    "axis=z,tone=amber,vein=right_2": {
+      "model": "neutron:block/petal_glass_vein_right_2_amber"
+    },
+    "axis=z,tone=gold,vein=right_2": {
+      "model": "neutron:block/petal_glass_vein_right_2_gold"
+    },
+    "axis=z,tone=calm,vein=right_3": {
+      "model": "neutron:block/petal_glass_vein_right_3_calm"
+    },
+    "axis=z,tone=amber,vein=right_3": {
+      "model": "neutron:block/petal_glass_vein_right_3_amber"
+    },
+    "axis=z,tone=gold,vein=right_3": {
+      "model": "neutron:block/petal_glass_vein_right_3_gold"
+    },
+    "axis=z,tone=calm,vein=right_4": {
+      "model": "neutron:block/petal_glass_vein_right_4_calm"
+    },
+    "axis=z,tone=amber,vein=right_4": {
+      "model": "neutron:block/petal_glass_vein_right_4_amber"
+    },
+    "axis=z,tone=gold,vein=right_4": {
+      "model": "neutron:block/petal_glass_vein_right_4_gold"
+    },
+    "axis=z,tone=calm,vein=point_down": {
+      "model": "neutron:block/petal_glass_vein_point_down_calm"
+    },
+    "axis=z,tone=amber,vein=point_down": {
+      "model": "neutron:block/petal_glass_vein_point_down_amber"
+    },
+    "axis=z,tone=gold,vein=point_down": {
+      "model": "neutron:block/petal_glass_vein_point_down_gold"
+    },
+    "axis=z,tone=calm,vein=arms_down": {
+      "model": "neutron:block/petal_glass_vein_arms_down_calm"
+    },
+    "axis=z,tone=amber,vein=arms_down": {
+      "model": "neutron:block/petal_glass_vein_arms_down_amber"
+    },
+    "axis=z,tone=gold,vein=arms_down": {
+      "model": "neutron:block/petal_glass_vein_arms_down_gold"
+    },
+    "axis=z,tone=calm,vein=point_up": {
+      "model": "neutron:block/petal_glass_vein_point_up_calm"
+    },
+    "axis=z,tone=amber,vein=point_up": {
+      "model": "neutron:block/petal_glass_vein_point_up_amber"
+    },
+    "axis=z,tone=gold,vein=point_up": {
+      "model": "neutron:block/petal_glass_vein_point_up_gold"
+    },
+    "axis=z,tone=calm,vein=arms_up": {
+      "model": "neutron:block/petal_glass_vein_arms_up_calm"
+    },
+    "axis=z,tone=amber,vein=arms_up": {
+      "model": "neutron:block/petal_glass_vein_arms_up_amber"
+    },
+    "axis=z,tone=gold,vein=arms_up": {
+      "model": "neutron:block/petal_glass_vein_arms_up_gold"
+    },
+    "axis=x,tone=calm,vein=left_1": {
+      "model": "neutron:block/petal_glass_vein_left_1_calm",
+      "y": 90
+    },
+    "axis=x,tone=amber,vein=left_1": {
+      "model": "neutron:block/petal_glass_vein_left_1_amber",
+      "y": 90
+    },
+    "axis=x,tone=gold,vein=left_1": {
+      "model": "neutron:block/petal_glass_vein_left_1_gold",
+      "y": 90
+    },
+    "axis=x,tone=calm,vein=left_2": {
+      "model": "neutron:block/petal_glass_vein_left_2_calm",
+      "y": 90
+    },
+    "axis=x,tone=amber,vein=left_2": {
+      "model": "neutron:block/petal_glass_vein_left_2_amber",
+      "y": 90
+    },
+    "axis=x,tone=gold,vein=left_2": {
+      "model": "neutron:block/petal_glass_vein_left_2_gold",
+      "y": 90
+    },
+    "axis=x,tone=calm,vein=left_3": {
+      "model": "neutron:block/petal_glass_vein_left_3_calm",
+      "y": 90
+    },
+    "axis=x,tone=amber,vein=left_3": {
+      "model": "neutron:block/petal_glass_vein_left_3_amber",
+      "y": 90
+    },
+    "axis=x,tone=gold,vein=left_3": {
+      "model": "neutron:block/petal_glass_vein_left_3_gold",
+      "y": 90
+    },
+    "axis=x,tone=calm,vein=left_4": {
+      "model": "neutron:block/petal_glass_vein_left_4_calm",
+      "y": 90
+    },
+    "axis=x,tone=amber,vein=left_4": {
+      "model": "neutron:block/petal_glass_vein_left_4_amber",
+      "y": 90
+    },
+    "axis=x,tone=gold,vein=left_4": {
+      "model": "neutron:block/petal_glass_vein_left_4_gold",
+      "y": 90
+    },
+    "axis=x,tone=calm,vein=right_1": {
+      "model": "neutron:block/petal_glass_vein_right_1_calm",
+      "y": 90
+    },
+    "axis=x,tone=amber,vein=right_1": {
+      "model": "neutron:block/petal_glass_vein_right_1_amber",
+      "y": 90
+    },
+    "axis=x,tone=gold,vein=right_1": {
+      "model": "neutron:block/petal_glass_vein_right_1_gold",
+      "y": 90
+    },
+    "axis=x,tone=calm,vein=right_2": {
+      "model": "neutron:block/petal_glass_vein_right_2_calm",
+      "y": 90
+    },
+    "axis=x,tone=amber,vein=right_2": {
+      "model": "neutron:block/petal_glass_vein_right_2_amber",
+      "y": 90
+    },
+    "axis=x,tone=gold,vein=right_2": {
+      "model": "neutron:block/petal_glass_vein_right_2_gold",
+      "y": 90
+    },
+    "axis=x,tone=calm,vein=right_3": {
+      "model": "neutron:block/petal_glass_vein_right_3_calm",
+      "y": 90
+    },
+    "axis=x,tone=amber,vein=right_3": {
+      "model": "neutron:block/petal_glass_vein_right_3_amber",
+      "y": 90
+    },
+    "axis=x,tone=gold,vein=right_3": {
+      "model": "neutron:block/petal_glass_vein_right_3_gold",
+      "y": 90
+    },
+    "axis=x,tone=calm,vein=right_4": {
+      "model": "neutron:block/petal_glass_vein_right_4_calm",
+      "y": 90
+    },
+    "axis=x,tone=amber,vein=right_4": {
+      "model": "neutron:block/petal_glass_vein_right_4_amber",
+      "y": 90
+    },
+    "axis=x,tone=gold,vein=right_4": {
+      "model": "neutron:block/petal_glass_vein_right_4_gold",
+      "y": 90
+    },
+    "axis=x,tone=calm,vein=point_down": {
+      "model": "neutron:block/petal_glass_vein_point_down_calm",
+      "y": 90
+    },
+    "axis=x,tone=amber,vein=point_down": {
+      "model": "neutron:block/petal_glass_vein_point_down_amber",
+      "y": 90
+    },
+    "axis=x,tone=gold,vein=point_down": {
+      "model": "neutron:block/petal_glass_vein_point_down_gold",
+      "y": 90
+    },
+    "axis=x,tone=calm,vein=arms_down": {
+      "model": "neutron:block/petal_glass_vein_arms_down_calm",
+      "y": 90
+    },
+    "axis=x,tone=amber,vein=arms_down": {
+      "model": "neutron:block/petal_glass_vein_arms_down_amber",
+      "y": 90
+    },
+    "axis=x,tone=gold,vein=arms_down": {
+      "model": "neutron:block/petal_glass_vein_arms_down_gold",
+      "y": 90
+    },
+    "axis=x,tone=calm,vein=point_up": {
+      "model": "neutron:block/petal_glass_vein_point_up_calm",
+      "y": 90
+    },
+    "axis=x,tone=amber,vein=point_up": {
+      "model": "neutron:block/petal_glass_vein_point_up_amber",
+      "y": 90
+    },
+    "axis=x,tone=gold,vein=point_up": {
+      "model": "neutron:block/petal_glass_vein_point_up_gold",
+      "y": 90
+    },
+    "axis=x,tone=calm,vein=arms_up": {
+      "model": "neutron:block/petal_glass_vein_arms_up_calm",
+      "y": 90
+    },
+    "axis=x,tone=amber,vein=arms_up": {
+      "model": "neutron:block/petal_glass_vein_arms_up_amber",
+      "y": 90
+    },
+    "axis=x,tone=gold,vein=arms_up": {
+      "model": "neutron:block/petal_glass_vein_arms_up_gold",
+      "y": 90
+    }
+  }
+}

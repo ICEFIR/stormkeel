@@ -1,0 +1,48 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "all": "neutron:block/red_canvas",
+    "seam": "neutron:block/red_canvas_seam",
+    "particle": "neutron:block/red_canvas"
+  },
+  "elements": [
+    {
+      "from": [
+        0,
+        0,
+        0
+      ],
+      "to": [
+        16,
+        16,
+        16
+      ],
+      "faces": {
+        "down": {
+          "texture": "#seam",
+          "cullface": "down"
+        },
+        "up": {
+          "texture": "#seam",
+          "cullface": "up"
+        },
+        "north": {
+          "texture": "#seam",
+          "cullface": "north"
+        },
+        "east": {
+          "texture": "#all",
+          "cullface": "east"
+        },
+        "south": {
+          "texture": "#seam",
+          "cullface": "south"
+        },
+        "west": {
+          "texture": "#all",
+          "cullface": "west"
+        }
+      }
+    }
+  ]
+}
