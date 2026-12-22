@@ -1169,6 +1169,9 @@ mod tests {
 
     const SEEDS: [u64; 5] = [1, 7, 42, 1337, 90210];
 
+    /// The agreed limit of Credits earned per Credit spent. It stands here too, so that a higher value in the file does not raise it.
+    const MOST_EARNED_PER_SPENT: f64 = 1.65;
+
     /// The standard world, but the `wars` bitterest pairs start at war.
     fn world_with_wars(wars: usize) -> BalanceConfig {
         let mut cfg = BalanceConfig::embedded_default().unwrap();
@@ -1189,14 +1192,16 @@ mod tests {
     }
 
     #[test]
-    fn the_economy_holds_through_peace_and_war() {
+    fn the_economy_holds_with_three_four_and_seven_wars() {
         for wars in [3, 4, 7] {
             let cfg = world_with_wars(wars);
             for hours in [100, 500] {
                 for seed in SEEDS {
-                    // `failures` holds the earned-per-spent limit of 1.65 and the hours of the first ships.
+                    // `failures` holds the limits of the file, such as the hours of the first ships.
                     let report = run_economy_soak(&cfg, hours, seed);
                     assert!(report.failures.is_empty(), "{wars} wars, {hours} h, seed {seed}: {:?}", report.failures);
+                    let ratio = report.global_faucet_sink_ratio;
+                    assert!(ratio <= MOST_EARNED_PER_SPENT, "{wars} wars, {hours} h, seed {seed}: {ratio:.3}");
                 }
             }
         }
@@ -1276,6 +1281,6 @@ mod tests {
         }
         // Switched off, the drift this is made for comes back.
         let drift = run_economy_soak(&free_of_charge(calm), 500, 42).global_faucet_sink_ratio;
-        assert!(drift > 1.65, "{drift:.2}");
+        assert!(drift > MOST_EARNED_PER_SPENT, "{drift:.2}");
     }
 }
