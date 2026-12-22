@@ -17,6 +17,7 @@ from typing import Any, NamedTuple
 import numpy as np
 
 from ship_parts import ship_check
+from ship_parts.block_mesh import BlockMesh
 from ship_parts.motion import Node
 
 Range = dict[str, tuple[float, float]]
@@ -88,3 +89,34 @@ def certify(nodes: list[Node], points: Mapping[str, np.ndarray], ranges: Range, 
         out.closest = Closest(near["part"], np.array(near["at"]), near["pose"], near["gap"])
     out.proven = answer["proven"]
     return out
+
+
+def boxes_of(mesh: BlockMesh) -> np.ndarray:
+    """The box (low, high) around every solid of a mesh: exact for all that is built of boxes."""
+    return np.array([(f.min((0, 1)), f.max((0, 1))) for f in mesh.solids]).reshape(-1, 2, 3)
+
+
+def mount_contacts(nodes: list[Node], pieces: Mapping[str, np.ndarray], ranges: Range, still: np.ndarray) -> Contacts:
+    """Where a mount, such as a gun turret, meets the still blocks around it, for every turn and elevation at once.
+
+    `nodes` are the mount's own, its base first, and `pieces` the boxes (N, 2, 3) each of them carries; let the box of a
+    barrel reach over its recoil too, or give the recoil its own range. `still` is `boxes_of` the mesh of the whole ship:
+    a wall or stair takes its shape from its neighbours, so never cut the blocks down first. Only boxes within reach of
+    the base are looked at. A mount inside its own house is a matter for `clearance.check_motion`."""
+    tree = {n.name: n for n in nodes}
+
+    def span(name: str) -> float:
+        """How far the boxes on a joint can get from where the base is built, whatever the joints do."""
+        n, out = tree[name], float(np.linalg.norm(np.abs(pieces[name]).max((0, 1))))
+        while True:
+            if n.slide is not None:
+                if n.name not in ranges:
+                    raise ValueError(f"{n.name} slides; give its range, or let the boxes it carries cover its way instead")
+                out += float(np.linalg.norm(n.slide)) * max(map(abs, ranges[n.name]))
+            if n is nodes[0]:
+                return out
+            out, n = out + float(np.linalg.norm(n.at)), tree[n.parent]
+
+    reach, at = max(map(span, pieces)) + 1, np.array(nodes[0].at)
+    near = still[((still[:, 0] < at + reach) & (still[:, 1] > at - reach)).all(1)] if len(still) else still
+    return certify(nodes, pieces, ranges, Fixed(near)) if len(near) else Contacts()

@@ -2,7 +2,6 @@ package dev.projectneutron.neutron.block;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.sounds.SoundEvents;
-import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.StringRepresentable;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.player.Player;
@@ -50,14 +49,7 @@ public class GalleryWindow extends Block {
     }
 
     private static InteractionResult nextLights(BlockState state, Level level, BlockPos pos, Player player) {
-        if (!player.isSecondaryUseActive() || !player.getMainHandItem().isEmpty() || !player.mayBuild()) {
-            return InteractionResult.PASS;
-        }
-        if (!level.isClientSide) {
-            level.setBlock(pos, state.cycle(LIGHTS), Block.UPDATE_ALL);
-            level.playSound(null, pos, SoundEvents.CHISELED_BOOKSHELF_INSERT, SoundSource.BLOCKS, 1, 0.7f);
-        }
-        return InteractionResult.sidedSuccess(level.isClientSide);
+        return ByHand.cycle(state, LIGHTS, level, pos, player, SoundEvents.CHISELED_BOOKSHELF_INSERT, 1, 0.7f);
     }
 
     /** In a slanted band the upper row starts white and the lower row blue. */

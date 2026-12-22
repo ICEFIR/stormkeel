@@ -7,8 +7,9 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from ship_parts.block_grid import Blocks
 from ship_parts.motion import Node
-from ship_parts.swing_check import Fixed, certify
+from ship_parts.swing_check import Fixed, boxes_of, certify, mount_contacts
 
 BAR = np.array([(x + 0.5, 0.5, 0.5) for x in range(-20, 0)])
 NODES = [Node("train", None, None, axis="z", travel="train"), Node("lift", "train", None, axis="y", travel="lift"),
@@ -49,6 +50,54 @@ class SwingTest(unittest.TestCase):
         cheeks = Fixed([(-6, y, 0) for y in (-1, 1)])  # the bar slides between them, flush, wherever they are turned
         self.assertEqual(certify(NODES, {"slide": BAR}, {"train": (-20.0, 20.0), "slide": (0.0, 5.0)}, cheeks, "train"), [])
         self.assertTrue(certify(NODES, {"slide": BAR}, {"train": (-20.0, 20.0)}, cheeks))
+
+    def test_a_mount_finds_a_block_between_its_end_poses_and_leaves_far_ones_alone(self) -> None:
+        nodes = [Node("base", at=(100, 0, 10)), Node("yaw", "base", axis="z", travel="yaw"), Node("guns", "yaw", at=(-2, 0, 1), axis="y", travel="elevation")]
+        barrel = {"guns": np.array([[(-20, -0.5, -0.5), (0, 0.5, 0.5)]], float)}  # muzzle towards the bow, 22 from the base
+        ranges = {"yaw": (-90.0, 90.0), "guns": (0.0, 25.0)}
+
+        def ship(*cells: tuple[int, int, int]) -> np.ndarray:
+            g = Blocks()
+            for c in cells:
+                g.put(*c, "white")
+            return boxes_of(g.mesh())
+
+        self.assertEqual(mount_contacts(nodes, barrel, ranges, ship((100, 0, 5), (70, 0, 11), (300, 0, 11))), [])
+        self.assertEqual(mount_contacts(nodes, barrel, ranges, ship()), [])
+        (_, _, pose), *_ = mount_contacts(nodes, barrel, ranges, ship((100, 18, 14)))  # abeam, over the level guns and under the raised ones
+        self.assertTrue(5 < pose["guns"] < 20 and 70 < abs(pose["yaw"]) <= 90, pose)
+        for shape, hit in (("slab", False), ("cube", True)):  # the barrel passes flush over a slab, and only the slab's own half counts
+            under = Blocks()
+            under.put(88, 0, 10, "iron", shape)
+            self.assertEqual(bool(mount_contacts(nodes, barrel, {"yaw": (0.0, 0.0), "guns": (0.0, 0.0)}, boxes_of(under.mesh()))), hit)
+        long = [*nodes, Node("barrel", "guns", slide=(-1, 0, 0), travel="run out")]
+        for out, hit in ((3.0, False), (5.0, True)):
+            self.assertEqual(bool(mount_contacts(long, {"barrel": barrel["guns"]}, {"barrel": (0.0, out)}, ship((73, 0, 11), (74, 0, 11)))), hit)
+        with self.assertRaisesRegex(ValueError, "guns slides"):
+            mount_contacts([*nodes[:2], Node("guns", "yaw", slide=(1, 0, 0), travel="recoil")], barrel, {"yaw": (-90.0, 90.0)}, ship((90, 0, 11)))
+
+    def test_a_wall_keeps_the_post_that_a_block_out_of_reach_gives_it(self) -> None:
+        walls = Blocks()
+        for x, z in ((x, z) for z in (1, 2) for x in (-1, 0, 1)):
+            walls.put(x, 0, z, "iron", "wall")
+        door, turn = {"train": np.array([[(0, -0.7, 1), (1, 0.3, 2)]])}, {"train": (-30.0, 0.0)}
+        found = {}
+        for crowned in (False, True):  # the wall on top gives a post to all below it, however far down
+            if crowned:
+                walls.put(0, 0, 3, "iron", "wall")
+            still = boxes_of(walls.mesh())
+            found[crowned] = bool(mount_contacts([Node("train", axis="z", travel="train")], door, turn, still))
+            self.assertEqual(found[crowned], bool(certify([Node("train", axis="z", travel="train")], door, turn, Fixed(still))))
+        self.assertEqual(found, {False: False, True: True})
+
+    def test_a_mount_on_rails_is_followed_all_along_them(self) -> None:
+        nodes, post = [Node("carriage", axis="", slide=(1, 0, 0), travel="rail"), Node("turret", "carriage", axis="z", travel="train")], Blocks()
+        post.put(8, 0, 0, "iron")
+        box, still = {"turret": np.array([[(0, 0, 0), (1, 1, 1)]], float)}, boxes_of(post.mesh())
+        for far, hit in ((5.0, False), (8.0, True)):
+            self.assertEqual(bool(mount_contacts(nodes, box, {"carriage": (0.0, far), "turret": (0.0, 30.0)}, still)), hit)
+        with self.assertRaisesRegex(ValueError, "carriage slides"):
+            mount_contacts(nodes, box, {"turret": (0.0, 30.0)}, still)
 
     def test_what_is_not_made_of_boxes_is_refused(self) -> None:
         for what in (BAR + 0.1, np.zeros((4, 8, 3)), np.zeros((4, 2, 3)), np.zeros(3)):
