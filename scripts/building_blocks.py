@@ -27,7 +27,7 @@ class Material(NamedTuple):
     title: str
     shapes: tuple[str, ...]
     recipe: Recipe = Recipe((), {}, 0)   # of the full block
-    cube: str = "all"          # all, column, foot, heat, lit, tone, lamps, vein, framed, seam, rune, inlay, lights, clock, great_clock or net: how the full block picks its textures
+    cube: str = "all"          # all, column, foot, heat, lit, tone, lamps, vein, framed, seam, rune, inlay, lights, line, half_line, clock, great_clock or net: how the full block picks its textures
     end: str = ""              # texture of a column's ends, or of the top and bottom of shapes with a `base`
     pane_edge: str = ""
     clear: bool = False        # see-through
@@ -44,7 +44,8 @@ STATES: dict[str, tuple[str, dict[str, int], str]] = {
     "heat": ("heat", {"0": 0, "1": 4, "2": 8, "3": 12}, "0"), "lit": ("lit", {"false": 0, "true": 10}, "true"), "tone": ("tone", {"calm": 6, "amber": 9, "gold": 12}, "calm"),
 }
 STATES["vein"] = STATES["tone"]
-STATES |= {"rune": ("lit", {"false": 0, "true": 7}, "false"), "inlay": ("glow", {"dark": 0, "dull": 2, "lit": 7}, "dull"), "lights": ("lights", {"white": 6, "blue": 6, "amber": 6}, "white")}
+STATES |= {"rune": ("lit", {"false": 0, "true": 7}, "false"), "inlay": ("glow", {"dark": 0, "dull": 2, "lit": 7}, "dull"), "line": ("glow", {"0": 0, "1": 3, "2": 6, "3": 10}, "2"), "lights": ("lights", {"white": 6, "blue": 6, "amber": 6}, "white")}
+STATES["half_line"] = STATES["line"]
 
 
 def _r(count: int, *pattern: str, **key: str) -> Recipe:
@@ -80,6 +81,8 @@ BLOCKS: tuple[Material, ...] = (
     Material("petal_glass", "Petal Glass", ("block", "panel"), _r(8, "RGR", "GGG", "RGR", R=CRYSTAL, G="glass"), "tone", clear=True),
     Material("petal_glass_vein", "Petal Glass Vein", ("block",), _r(8, "PPP", "PLP", "PPP", P=f"{NS}:petal_glass", L="lapis_lazuli"), "vein", clear=True),
     Material("crystal_window", "Crystal Window", ("block",), _r(8, "CCC", "CGC", "CCC", C=f"{NS}:crystal_panel", G="gold_ingot"), "framed", "white_ceramic", light=7),
+    Material("crystal_conduit", "Crystal Conduit", ("block",), _r(16, "PPP", "RRR", "PPP", P=f"{NS}:dusk_plate", R=CRYSTAL), "line", "conduit_bed"),
+    Material("crystal_conduit_half", "Crystal Conduit Half", ("block",), Recipe(("C",), {"C": f"{NS}:crystal_conduit"}, 2), "half_line", "conduit_bed"),
     Material("blossom_lamp", "Blossom Lamp", ("block",), _r(4, "NRN", "RGR", "NRN", N="gold_nugget", R=CRYSTAL, G="glowstone"), light=15),
     Material("brass_plate", "Brass Plate", (*FAMILY, "upright_slab", "wall"), _r(8, "CCC", "CNC", "CCC", C="copper_ingot", N="gold_nugget"), stone_tool=True),
     Material("brass_window", "Brass Window", ("block", "pane"), _r(4, "PGP", "GLG", "PGP", P=f"{NS}:brass_plate", G="glass", L="glowstone_dust"), pane_edge="brass_plate", light=13),
@@ -144,6 +147,10 @@ def default_state(m: Material, shape: str) -> dict[str, str]:
     look = {STATES[m.cube][0]: STATES[m.cube][2]} if m.cube in STATES else {"column": {"axis": "y"}, "foot": {"facing": "down"}, "framed": {"facing": "north"} | dict.fromkeys(OPENINGS, "false")}.get(m.cube, {}) if shape == "block" else {}
     if m.cube == "vein":
         look |= {"axis": "z", "vein": "point_down"}
+    if m.cube == "line":
+        look |= dict.fromkeys(("up", *_SIDES), "false") | {"down": "true"}
+    if m.cube == "half_line":
+        look |= {"face": "down", "side": "north"}
     if m.cube == "rune":
         look |= {"orientation": "north_up", "sign": "flame"}
     if m.cube == "lit" and shape == "block":
@@ -213,6 +220,9 @@ def _cube(m: Material) -> tuple[Json, dict[str, Json]]:
     if m.cube == "lamps":   # the game picks a pattern by position, so a long wall shows no repeats
         names = [f"{m.id}_{k}" for k in range(WINDOW_PATTERNS)]
         return {"variants": {"": [_use(n) for n in names]}}, {n: _lamp_model(n) for n in names}
+    if m.cube in ("line", "half_line"):   # the model itself looks at the state and the neighbours; see `client/line`
+        levels = STATES[m.cube][1]
+        return {"variants": {f"glow={g}": _use(f"crystal_conduit_{g}") for g in levels}}, {f"crystal_conduit_{g}": _line_model(g) for g in levels} if m.cube == "line" else {}
     if m.cube == "lights":
         return {"variants": {f"lights={c}": _use(f"{m.id}_{c}") for c in STATES["lights"][1]}}, {f"{m.id}_{c}": _lamp_model(f"{m.id}_{c}") for c in STATES["lights"][1]}
     if m.cube == "vein":
@@ -270,6 +280,13 @@ def _lamp_model(name: str) -> Json:
         base["faces"][f]["texture"] = "#end"
     return {"parent": "minecraft:block/block", "render_type": "minecraft:cutout", "textures": {"side": _tex(name), "lights": _tex(f"{name}_lights"), "end": _tex("dusk_plate"), "particle": _tex("dusk_plate")},
             "elements": [base, cube("#lights", **_shining(15))]}
+
+
+def _line_model(glow: str) -> Json:
+    """Cross-section of a conduit: a dark bed, a crystal on it and a bright heart along its back."""
+    shine = {"light": 5 * int(glow)} if int(glow) else {}
+    layers = [{"width": 12, "height": 1, "texture": "bed"}, {"width": 8, "height": 2, "texture": "crystal"} | shine, {"width": 4, "height": 3, "texture": "heart"} | shine]
+    return {"parent": "minecraft:block/block", "loader": f"{NS}:line", "layers": layers, "textures": {"bed": _tex("conduit_bed"), "crystal": _tex(f"conduit_crystal_{glow}"), "heart": _tex(f"conduit_heart_{glow}"), "particle": _tex("conduit_bed")}}
 
 
 def _seam_model(m: Material) -> Json:
@@ -569,8 +586,11 @@ SHAPES = {"block": _cube, "stairs": _stairs, "slab": _slab, "upright_slab": _upr
 def _item(m: Material, shape: str) -> Json:
     if shape == "pane":
         return {"parent": "minecraft:item/generated", "textures": {"layer0": _tex(m.id)}} | ({"render_type": "minecraft:translucent"} if m.clear else {})
-    look = {"heat": "_2", "tone": "_calm", "lamps": "_0", "vein": "_point_down_calm", "framed": "_0", "rune": "_flame", "inlay": "_dull", "lights": "_white", "clock": "_whole", "great_clock": "_whole", "net": "_heap"}.get(m.cube, "")
-    out = {"parent": _tex(block_id(m, shape) + {"wall": "_inventory", "trapdoor": "_bottom", "steep_slope": "_lower", "shallow_slope": "_lower"}.get(shape, "") + (look if shape in ("block", "panel") else ""))}
+    look = {"heat": "_2", "tone": "_calm", "lamps": "_0", "vein": "_point_down_calm", "framed": "_0", "rune": "_flame", "inlay": "_dull", "line": "_2", "half_line": "_2", "lights": "_white", "clock": "_whole", "great_clock": "_whole", "net": "_heap"}.get(m.cube, "")
+    out: Json = {"parent": _tex((m.id if m.cube != "half_line" else "crystal_conduit") + look)} if m.cube in ("line", "half_line") else {"parent": _tex(block_id(m, shape) + {"wall": "_inventory", "trapdoor": "_bottom", "steep_slope": "_lower", "shallow_slope": "_lower"}.get(shape, "") + (look if shape in ("block", "panel") else ""))}
+    if m.cube in ("line", "half_line"):   # seen from above, as large as a block's icon
+        size = 1.0 if m.cube == "line" else 0.6
+        out["display"] = {"gui": {"rotation": [45, 45, 0], "translation": [0, 4, 0], "scale": [size, size, size]}}
     if m.cube == "lights" and shape in SLOPES:
         out["parent"] += "_blue"
     if m.cube in CLOCKS:
@@ -589,6 +609,10 @@ def _drops(name: str, shape: str) -> Json:
     if shape in ("slab", "upright_slab"):  # a double slab gives both halves back
         entry["functions"] = [{"function": "minecraft:set_count", "count": 2.0, "add": False, "conditions": [
             {"condition": "minecraft:block_state_property", "block": f"{NS}:{name}", "properties": {"type" if shape == "slab" else "side": "double"}}]}, {"function": "minecraft:explosion_decay"}]
+        return {"type": "minecraft:block", "pools": [{"rolls": 1.0, "bonus_rolls": 0.0, "entries": [entry]}], "random_sequence": f"{NS}:blocks/{name}"}
+    if find(name)[0].cube == "line":   # one for each face it lies on
+        sides = [{"function": "minecraft:set_count", "count": 1.0, "add": True, "conditions": [{"condition": "minecraft:block_state_property", "block": f"{NS}:{name}", "properties": {f: "true"}}]} for f in ("down", "up", *_SIDES)]
+        entry["functions"] = [{"function": "minecraft:set_count", "count": 0.0, "add": False}, *sides, {"function": "minecraft:explosion_decay"}]
         return {"type": "minecraft:block", "pools": [{"rolls": 1.0, "bonus_rolls": 0.0, "entries": [entry]}], "random_sequence": f"{NS}:blocks/{name}"}
     pool = {"rolls": 1.0, "bonus_rolls": 0.0, "entries": [entry], "conditions": [{"condition": "minecraft:survives_explosion"}]}
     return {"type": "minecraft:block", "pools": [pool], "random_sequence": f"{NS}:blocks/{name}"}

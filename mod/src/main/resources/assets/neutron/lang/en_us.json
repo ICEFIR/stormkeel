@@ -128,6 +128,8 @@
   "block.neutron.clock_face": "Clock Face",
   "block.neutron.great_clock_face": "Great Clock Face",
   "block.neutron.fishing_net": "Fishing Net",
+  "block.neutron.crystal_conduit": "Crystal Conduit",
+  "block.neutron.crystal_conduit_half": "Crystal Conduit Half",
   "block.neutron.dusk_rib_upright_slab": "Dusk Rib Upright Slab",
   "block.neutron.riveted_iron_upright_slab": "Riveted Iron Upright Slab",
   "block.neutron.riveted_bronze_upright_slab": "Riveted Bronze Upright Slab",
