@@ -1,0 +1,852 @@
+{
+  "variants": {
+    "lit=false,orientation=north_up,sign=flame": {
+      "model": "neutron:block/rune_plate_flame"
+    },
+    "lit=true,orientation=north_up,sign=flame": {
+      "model": "neutron:block/rune_plate_flame_lit"
+    },
+    "lit=false,orientation=north_up,sign=helm": {
+      "model": "neutron:block/rune_plate_helm"
+    },
+    "lit=true,orientation=north_up,sign=helm": {
+      "model": "neutron:block/rune_plate_helm_lit"
+    },
+    "lit=false,orientation=north_up,sign=shield": {
+      "model": "neutron:block/rune_plate_shield"
+    },
+    "lit=true,orientation=north_up,sign=shield": {
+      "model": "neutron:block/rune_plate_shield_lit"
+    },
+    "lit=false,orientation=north_up,sign=keep": {
+      "model": "neutron:block/rune_plate_keep"
+    },
+    "lit=true,orientation=north_up,sign=keep": {
+      "model": "neutron:block/rune_plate_keep_lit"
+    },
+    "lit=false,orientation=north_up,sign=gear": {
+      "model": "neutron:block/rune_plate_gear"
+    },
+    "lit=true,orientation=north_up,sign=gear": {
+      "model": "neutron:block/rune_plate_gear_lit"
+    },
+    "lit=false,orientation=north_up,sign=mountain": {
+      "model": "neutron:block/rune_plate_mountain"
+    },
+    "lit=true,orientation=north_up,sign=mountain": {
+      "model": "neutron:block/rune_plate_mountain_lit"
+    },
+    "lit=false,orientation=north_up,sign=pickaxe": {
+      "model": "neutron:block/rune_plate_pickaxe"
+    },
+    "lit=true,orientation=north_up,sign=pickaxe": {
+      "model": "neutron:block/rune_plate_pickaxe_lit"
+    },
+    "lit=false,orientation=north_up,sign=bell": {
+      "model": "neutron:block/rune_plate_bell"
+    },
+    "lit=true,orientation=north_up,sign=bell": {
+      "model": "neutron:block/rune_plate_bell_lit"
+    },
+    "lit=false,orientation=east_up,sign=flame": {
+      "model": "neutron:block/rune_plate_flame",
+      "y": 90
+    },
+    "lit=true,orientation=east_up,sign=flame": {
+      "model": "neutron:block/rune_plate_flame_lit",
+      "y": 90
+    },
+    "lit=false,orientation=east_up,sign=helm": {
+      "model": "neutron:block/rune_plate_helm",
+      "y": 90
+    },
+    "lit=true,orientation=east_up,sign=helm": {
+      "model": "neutron:block/rune_plate_helm_lit",
+      "y": 90
+    },
+    "lit=false,orientation=east_up,sign=shield": {
+      "model": "neutron:block/rune_plate_shield",
+      "y": 90
+    },
+    "lit=true,orientation=east_up,sign=shield": {
+      "model": "neutron:block/rune_plate_shield_lit",
+      "y": 90
+    },
+    "lit=false,orientation=east_up,sign=keep": {
+      "model": "neutron:block/rune_plate_keep",
+      "y": 90
+    },
+    "lit=true,orientation=east_up,sign=keep": {
+      "model": "neutron:block/rune_plate_keep_lit",
+      "y": 90
+    },
+    "lit=false,orientation=east_up,sign=gear": {
+      "model": "neutron:block/rune_plate_gear",
+      "y": 90
+    },
+    "lit=true,orientation=east_up,sign=gear": {
+      "model": "neutron:block/rune_plate_gear_lit",
+      "y": 90
+    },
+    "lit=false,orientation=east_up,sign=mountain": {
+      "model": "neutron:block/rune_plate_mountain",
+      "y": 90
+    },
+    "lit=true,orientation=east_up,sign=mountain": {
+      "model": "neutron:block/rune_plate_mountain_lit",
+      "y": 90
+    },
+    "lit=false,orientation=east_up,sign=pickaxe": {
+      "model": "neutron:block/rune_plate_pickaxe",
+      "y": 90
+    },
+    "lit=true,orientation=east_up,sign=pickaxe": {
+      "model": "neutron:block/rune_plate_pickaxe_lit",
+      "y": 90
+    },
+    "lit=false,orientation=east_up,sign=bell": {
+      "model": "neutron:block/rune_plate_bell",
+      "y": 90
+    },
+    "lit=true,orientation=east_up,sign=bell": {
+      "model": "neutron:block/rune_plate_bell_lit",
+      "y": 90
+    },
+    "lit=false,orientation=south_up,sign=flame": {
+      "model": "neutron:block/rune_plate_flame",
+      "y": 180
+    },
+    "lit=true,orientation=south_up,sign=flame": {
+      "model": "neutron:block/rune_plate_flame_lit",
+      "y": 180
+    },
+    "lit=false,orientation=south_up,sign=helm": {
+      "model": "neutron:block/rune_plate_helm",
+      "y": 180
+    },
+    "lit=true,orientation=south_up,sign=helm": {
+      "model": "neutron:block/rune_plate_helm_lit",
+      "y": 180
+    },
+    "lit=false,orientation=south_up,sign=shield": {
+      "model": "neutron:block/rune_plate_shield",
+      "y": 180
+    },
+    "lit=true,orientation=south_up,sign=shield": {
+      "model": "neutron:block/rune_plate_shield_lit",
+      "y": 180
+    },
+    "lit=false,orientation=south_up,sign=keep": {
+      "model": "neutron:block/rune_plate_keep",
+      "y": 180
+    },
+    "lit=true,orientation=south_up,sign=keep": {
+      "model": "neutron:block/rune_plate_keep_lit",
+      "y": 180
+    },
+    "lit=false,orientation=south_up,sign=gear": {
+      "model": "neutron:block/rune_plate_gear",
+      "y": 180
+    },
+    "lit=true,orientation=south_up,sign=gear": {
+      "model": "neutron:block/rune_plate_gear_lit",
+      "y": 180
+    },
+    "lit=false,orientation=south_up,sign=mountain": {
+      "model": "neutron:block/rune_plate_mountain",
+      "y": 180
+    },
+    "lit=true,orientation=south_up,sign=mountain": {
+      "model": "neutron:block/rune_plate_mountain_lit",
+      "y": 180
+    },
+    "lit=false,orientation=south_up,sign=pickaxe": {
+      "model": "neutron:block/rune_plate_pickaxe",
+      "y": 180
+    },
+    "lit=true,orientation=south_up,sign=pickaxe": {
+      "model": "neutron:block/rune_plate_pickaxe_lit",
+      "y": 180
+    },
+    "lit=false,orientation=south_up,sign=bell": {
+      "model": "neutron:block/rune_plate_bell",
+      "y": 180
+    },
+    "lit=true,orientation=south_up,sign=bell": {
+      "model": "neutron:block/rune_plate_bell_lit",
+      "y": 180
+    },
+    "lit=false,orientation=west_up,sign=flame": {
+      "model": "neutron:block/rune_plate_flame",
+      "y": 270
+    },
+    "lit=true,orientation=west_up,sign=flame": {
+      "model": "neutron:block/rune_plate_flame_lit",
+      "y": 270
+    },
+    "lit=false,orientation=west_up,sign=helm": {
+      "model": "neutron:block/rune_plate_helm",
+      "y": 270
+    },
+    "lit=true,orientation=west_up,sign=helm": {
+      "model": "neutron:block/rune_plate_helm_lit",
+      "y": 270
+    },
+    "lit=false,orientation=west_up,sign=shield": {
+      "model": "neutron:block/rune_plate_shield",
+      "y": 270
+    },
+    "lit=true,orientation=west_up,sign=shield": {
+      "model": "neutron:block/rune_plate_shield_lit",
+      "y": 270
+    },
+    "lit=false,orientation=west_up,sign=keep": {
+      "model": "neutron:block/rune_plate_keep",
+      "y": 270
+    },
+    "lit=true,orientation=west_up,sign=keep": {
+      "model": "neutron:block/rune_plate_keep_lit",
+      "y": 270
+    },
+    "lit=false,orientation=west_up,sign=gear": {
+      "model": "neutron:block/rune_plate_gear",
+      "y": 270
+    },
+    "lit=true,orientation=west_up,sign=gear": {
+      "model": "neutron:block/rune_plate_gear_lit",
+      "y": 270
+    },
+    "lit=false,orientation=west_up,sign=mountain": {
+      "model": "neutron:block/rune_plate_mountain",
+      "y": 270
+    },
+    "lit=true,orientation=west_up,sign=mountain": {
+      "model": "neutron:block/rune_plate_mountain_lit",
+      "y": 270
+    },
+    "lit=false,orientation=west_up,sign=pickaxe": {
+      "model": "neutron:block/rune_plate_pickaxe",
+      "y": 270
+    },
+    "lit=true,orientation=west_up,sign=pickaxe": {
+      "model": "neutron:block/rune_plate_pickaxe_lit",
+      "y": 270
+    },
+    "lit=false,orientation=west_up,sign=bell": {
+      "model": "neutron:block/rune_plate_bell",
+      "y": 270
+    },
+    "lit=true,orientation=west_up,sign=bell": {
+      "model": "neutron:block/rune_plate_bell_lit",
+      "y": 270
+    },
+    "lit=false,orientation=down_north,sign=flame": {
+      "model": "neutron:block/rune_plate_flame",
+      "x": 90
+    },
+    "lit=true,orientation=down_north,sign=flame": {
+      "model": "neutron:block/rune_plate_flame_lit",
+      "x": 90
+    },
+    "lit=false,orientation=down_north,sign=helm": {
+      "model": "neutron:block/rune_plate_helm",
+      "x": 90
+    },
+    "lit=true,orientation=down_north,sign=helm": {
+      "model": "neutron:block/rune_plate_helm_lit",
+      "x": 90
+    },
+    "lit=false,orientation=down_north,sign=shield": {
+      "model": "neutron:block/rune_plate_shield",
+      "x": 90
+    },
+    "lit=true,orientation=down_north,sign=shield": {
+      "model": "neutron:block/rune_plate_shield_lit",
+      "x": 90
+    },
+    "lit=false,orientation=down_north,sign=keep": {
+      "model": "neutron:block/rune_plate_keep",
+      "x": 90
+    },
+    "lit=true,orientation=down_north,sign=keep": {
+      "model": "neutron:block/rune_plate_keep_lit",
+      "x": 90
+    },
+    "lit=false,orientation=down_north,sign=gear": {
+      "model": "neutron:block/rune_plate_gear",
+      "x": 90
+    },
+    "lit=true,orientation=down_north,sign=gear": {
+      "model": "neutron:block/rune_plate_gear_lit",
+      "x": 90
+    },
+    "lit=false,orientation=down_north,sign=mountain": {
+      "model": "neutron:block/rune_plate_mountain",
+      "x": 90
+    },
+    "lit=true,orientation=down_north,sign=mountain": {
+      "model": "neutron:block/rune_plate_mountain_lit",
+      "x": 90
+    },
+    "lit=false,orientation=down_north,sign=pickaxe": {
+      "model": "neutron:block/rune_plate_pickaxe",
+      "x": 90
+    },
+    "lit=true,orientation=down_north,sign=pickaxe": {
+      "model": "neutron:block/rune_plate_pickaxe_lit",
+      "x": 90
+    },
+    "lit=false,orientation=down_north,sign=bell": {
+      "model": "neutron:block/rune_plate_bell",
+      "x": 90
+    },
+    "lit=true,orientation=down_north,sign=bell": {
+      "model": "neutron:block/rune_plate_bell_lit",
+      "x": 90
+    },
+    "lit=false,orientation=down_east,sign=flame": {
+      "model": "neutron:block/rune_plate_flame",
+      "x": 90,
+      "y": 90
+    },
+    "lit=true,orientation=down_east,sign=flame": {
+      "model": "neutron:block/rune_plate_flame_lit",
+      "x": 90,
+      "y": 90
+    },
+    "lit=false,orientation=down_east,sign=helm": {
+      "model": "neutron:block/rune_plate_helm",
+      "x": 90,
+      "y": 90
+    },
+    "lit=true,orientation=down_east,sign=helm": {
+      "model": "neutron:block/rune_plate_helm_lit",
+      "x": 90,
+      "y": 90
+    },
+    "lit=false,orientation=down_east,sign=shield": {
+      "model": "neutron:block/rune_plate_shield",
+      "x": 90,
+      "y": 90
+    },
+    "lit=true,orientation=down_east,sign=shield": {
+      "model": "neutron:block/rune_plate_shield_lit",
+      "x": 90,
+      "y": 90
+    },
+    "lit=false,orientation=down_east,sign=keep": {
+      "model": "neutron:block/rune_plate_keep",
+      "x": 90,
+      "y": 90
+    },
+    "lit=true,orientation=down_east,sign=keep": {
+      "model": "neutron:block/rune_plate_keep_lit",
+      "x": 90,
+      "y": 90
+    },
+    "lit=false,orientation=down_east,sign=gear": {
+      "model": "neutron:block/rune_plate_gear",
+      "x": 90,
+      "y": 90
+    },
+    "lit=true,orientation=down_east,sign=gear": {
+      "model": "neutron:block/rune_plate_gear_lit",
+      "x": 90,
+      "y": 90
+    },
+    "lit=false,orientation=down_east,sign=mountain": {
+      "model": "neutron:block/rune_plate_mountain",
+      "x": 90,
+      "y": 90
+    },
+    "lit=true,orientation=down_east,sign=mountain": {
+      "model": "neutron:block/rune_plate_mountain_lit",
+      "x": 90,
+      "y": 90
+    },
+    "lit=false,orientation=down_east,sign=pickaxe": {
+      "model": "neutron:block/rune_plate_pickaxe",
+      "x": 90,
+      "y": 90
+    },
+    "lit=true,orientation=down_east,sign=pickaxe": {
+      "model": "neutron:block/rune_plate_pickaxe_lit",
+      "x": 90,
+      "y": 90
+    },
+    "lit=false,orientation=down_east,sign=bell": {
+      "model": "neutron:block/rune_plate_bell",
+      "x": 90,
+      "y": 90
+    },
+    "lit=true,orientation=down_east,sign=bell": {
+      "model": "neutron:block/rune_plate_bell_lit",
+      "x": 90,
+      "y": 90
+    },
+    "lit=false,orientation=down_south,sign=flame": {
+      "model": "neutron:block/rune_plate_flame",
+      "x": 90,
+      "y": 180
+    },
+    "lit=true,orientation=down_south,sign=flame": {
+      "model": "neutron:block/rune_plate_flame_lit",
+      "x": 90,
+      "y": 180
+    },
+    "lit=false,orientation=down_south,sign=helm": {
+      "model": "neutron:block/rune_plate_helm",
+      "x": 90,
+      "y": 180
+    },
+    "lit=true,orientation=down_south,sign=helm": {
+      "model": "neutron:block/rune_plate_helm_lit",
+      "x": 90,
+      "y": 180
+    },
+    "lit=false,orientation=down_south,sign=shield": {
+      "model": "neutron:block/rune_plate_shield",
+      "x": 90,
+      "y": 180
+    },
+    "lit=true,orientation=down_south,sign=shield": {
+      "model": "neutron:block/rune_plate_shield_lit",
+      "x": 90,
+      "y": 180
+    },
+    "lit=false,orientation=down_south,sign=keep": {
+      "model": "neutron:block/rune_plate_keep",
+      "x": 90,
+      "y": 180
+    },
+    "lit=true,orientation=down_south,sign=keep": {
+      "model": "neutron:block/rune_plate_keep_lit",
+      "x": 90,
+      "y": 180
+    },
+    "lit=false,orientation=down_south,sign=gear": {
+      "model": "neutron:block/rune_plate_gear",
+      "x": 90,
+      "y": 180
+    },
+    "lit=true,orientation=down_south,sign=gear": {
+      "model": "neutron:block/rune_plate_gear_lit",
+      "x": 90,
+      "y": 180
+    },
+    "lit=false,orientation=down_south,sign=mountain": {
+      "model": "neutron:block/rune_plate_mountain",
+      "x": 90,
+      "y": 180
+    },
+    "lit=true,orientation=down_south,sign=mountain": {
+      "model": "neutron:block/rune_plate_mountain_lit",
+      "x": 90,
+      "y": 180
+    },
+    "lit=false,orientation=down_south,sign=pickaxe": {
+      "model": "neutron:block/rune_plate_pickaxe",
+      "x": 90,
+      "y": 180
+    },
+    "lit=true,orientation=down_south,sign=pickaxe": {
+      "model": "neutron:block/rune_plate_pickaxe_lit",
+      "x": 90,
+      "y": 180
+    },
+    "lit=false,orientation=down_south,sign=bell": {
+      "model": "neutron:block/rune_plate_bell",
+      "x": 90,
+      "y": 180
+    },
+    "lit=true,orientation=down_south,sign=bell": {
+      "model": "neutron:block/rune_plate_bell_lit",
+      "x": 90,
+      "y": 180
+    },
+    "lit=false,orientation=down_west,sign=flame": {
+      "model": "neutron:block/rune_plate_flame",
+      "x": 90,
+      "y": 270
+    },
+    "lit=true,orientation=down_west,sign=flame": {
+      "model": "neutron:block/rune_plate_flame_lit",
+      "x": 90,
+      "y": 270
+    },
+    "lit=false,orientation=down_west,sign=helm": {
+      "model": "neutron:block/rune_plate_helm",
+      "x": 90,
+      "y": 270
+    },
+    "lit=true,orientation=down_west,sign=helm": {
+      "model": "neutron:block/rune_plate_helm_lit",
+      "x": 90,
+      "y": 270
+    },
+    "lit=false,orientation=down_west,sign=shield": {
+      "model": "neutron:block/rune_plate_shield",
+      "x": 90,
+      "y": 270
+    },
+    "lit=true,orientation=down_west,sign=shield": {
+      "model": "neutron:block/rune_plate_shield_lit",
+      "x": 90,
+      "y": 270
+    },
+    "lit=false,orientation=down_west,sign=keep": {
+      "model": "neutron:block/rune_plate_keep",
+      "x": 90,
+      "y": 270
+    },
+    "lit=true,orientation=down_west,sign=keep": {
+      "model": "neutron:block/rune_plate_keep_lit",
+      "x": 90,
+      "y": 270
+    },
+    "lit=false,orientation=down_west,sign=gear": {
+      "model": "neutron:block/rune_plate_gear",
+      "x": 90,
+      "y": 270
+    },
+    "lit=true,orientation=down_west,sign=gear": {
+      "model": "neutron:block/rune_plate_gear_lit",
+      "x": 90,
+      "y": 270
+    },
+    "lit=false,orientation=down_west,sign=mountain": {
+      "model": "neutron:block/rune_plate_mountain",
+      "x": 90,
+      "y": 270
+    },
+    "lit=true,orientation=down_west,sign=mountain": {
+      "model": "neutron:block/rune_plate_mountain_lit",
+      "x": 90,
+      "y": 270
+    },
+    "lit=false,orientation=down_west,sign=pickaxe": {
+      "model": "neutron:block/rune_plate_pickaxe",
+      "x": 90,
+      "y": 270
+    },
+    "lit=true,orientation=down_west,sign=pickaxe": {
+      "model": "neutron:block/rune_plate_pickaxe_lit",
+      "x": 90,
+      "y": 270
+    },
+    "lit=false,orientation=down_west,sign=bell": {
+      "model": "neutron:block/rune_plate_bell",
+      "x": 90,
+      "y": 270
+    },
+    "lit=true,orientation=down_west,sign=bell": {
+      "model": "neutron:block/rune_plate_bell_lit",
+      "x": 90,
+      "y": 270
+    },
+    "lit=false,orientation=up_north,sign=flame": {
+      "model": "neutron:block/rune_plate_flame",
+      "x": 270,
+      "y": 180
+    },
+    "lit=true,orientation=up_north,sign=flame": {
+      "model": "neutron:block/rune_plate_flame_lit",
+      "x": 270,
+      "y": 180
+    },
+    "lit=false,orientation=up_north,sign=helm": {
+      "model": "neutron:block/rune_plate_helm",
+      "x": 270,
+      "y": 180
+    },
+    "lit=true,orientation=up_north,sign=helm": {
+      "model": "neutron:block/rune_plate_helm_lit",
+      "x": 270,
+      "y": 180
+    },
+    "lit=false,orientation=up_north,sign=shield": {
+      "model": "neutron:block/rune_plate_shield",
+      "x": 270,
+      "y": 180
+    },
+    "lit=true,orientation=up_north,sign=shield": {
+      "model": "neutron:block/rune_plate_shield_lit",
+      "x": 270,
+      "y": 180
+    },
+    "lit=false,orientation=up_north,sign=keep": {
+      "model": "neutron:block/rune_plate_keep",
+      "x": 270,
+      "y": 180
+    },
+    "lit=true,orientation=up_north,sign=keep": {
+      "model": "neutron:block/rune_plate_keep_lit",
+      "x": 270,
+      "y": 180
+    },
+    "lit=false,orientation=up_north,sign=gear": {
+      "model": "neutron:block/rune_plate_gear",
+      "x": 270,
+      "y": 180
+    },
+    "lit=true,orientation=up_north,sign=gear": {
+      "model": "neutron:block/rune_plate_gear_lit",
+      "x": 270,
+      "y": 180
+    },
+    "lit=false,orientation=up_north,sign=mountain": {
+      "model": "neutron:block/rune_plate_mountain",
+      "x": 270,
+      "y": 180
+    },
+    "lit=true,orientation=up_north,sign=mountain": {
+      "model": "neutron:block/rune_plate_mountain_lit",
+      "x": 270,
+      "y": 180
+    },
+    "lit=false,orientation=up_north,sign=pickaxe": {
+      "model": "neutron:block/rune_plate_pickaxe",
+      "x": 270,
+      "y": 180
+    },
+    "lit=true,orientation=up_north,sign=pickaxe": {
+      "model": "neutron:block/rune_plate_pickaxe_lit",
+      "x": 270,
+      "y": 180
+    },
+    "lit=false,orientation=up_north,sign=bell": {
+      "model": "neutron:block/rune_plate_bell",
+      "x": 270,
+      "y": 180
+    },
+    "lit=true,orientation=up_north,sign=bell": {
+      "model": "neutron:block/rune_plate_bell_lit",
+      "x": 270,
+      "y": 180
+    },
+    "lit=false,orientation=up_east,sign=flame": {
+      "model": "neutron:block/rune_plate_flame",
+      "x": 270,
+      "y": 270
+    },
+    "lit=true,orientation=up_east,sign=flame": {
+      "model": "neutron:block/rune_plate_flame_lit",
+      "x": 270,
+      "y": 270
+    },
+    "lit=false,orientation=up_east,sign=helm": {
+      "model": "neutron:block/rune_plate_helm",
+      "x": 270,
+      "y": 270
+    },
+    "lit=true,orientation=up_east,sign=helm": {
+      "model": "neutron:block/rune_plate_helm_lit",
+      "x": 270,
+      "y": 270
+    },
+    "lit=false,orientation=up_east,sign=shield": {
+      "model": "neutron:block/rune_plate_shield",
+      "x": 270,
+      "y": 270
+    },
+    "lit=true,orientation=up_east,sign=shield": {
+      "model": "neutron:block/rune_plate_shield_lit",
+      "x": 270,
+      "y": 270
+    },
+    "lit=false,orientation=up_east,sign=keep": {
+      "model": "neutron:block/rune_plate_keep",
+      "x": 270,
+      "y": 270
+    },
+    "lit=true,orientation=up_east,sign=keep": {
+      "model": "neutron:block/rune_plate_keep_lit",
+      "x": 270,
+      "y": 270
+    },
+    "lit=false,orientation=up_east,sign=gear": {
+      "model": "neutron:block/rune_plate_gear",
+      "x": 270,
+      "y": 270
+    },
+    "lit=true,orientation=up_east,sign=gear": {
+      "model": "neutron:block/rune_plate_gear_lit",
+      "x": 270,
+      "y": 270
+    },
+    "lit=false,orientation=up_east,sign=mountain": {
+      "model": "neutron:block/rune_plate_mountain",
+      "x": 270,
+      "y": 270
+    },
+    "lit=true,orientation=up_east,sign=mountain": {
+      "model": "neutron:block/rune_plate_mountain_lit",
+      "x": 270,
+      "y": 270
+    },
+    "lit=false,orientation=up_east,sign=pickaxe": {
+      "model": "neutron:block/rune_plate_pickaxe",
+      "x": 270,
+      "y": 270
+    },
+    "lit=true,orientation=up_east,sign=pickaxe": {
+      "model": "neutron:block/rune_plate_pickaxe_lit",
+      "x": 270,
+      "y": 270
+    },
+    "lit=false,orientation=up_east,sign=bell": {
+      "model": "neutron:block/rune_plate_bell",
+      "x": 270,
+      "y": 270
+    },
+    "lit=true,orientation=up_east,sign=bell": {
+      "model": "neutron:block/rune_plate_bell_lit",
+      "x": 270,
+      "y": 270
+    },
+    "lit=false,orientation=up_south,sign=flame": {
+      "model": "neutron:block/rune_plate_flame",
+      "x": 270
+    },
+    "lit=true,orientation=up_south,sign=flame": {
+      "model": "neutron:block/rune_plate_flame_lit",
+      "x": 270
+    },
+    "lit=false,orientation=up_south,sign=helm": {
+      "model": "neutron:block/rune_plate_helm",
+      "x": 270
+    },
+    "lit=true,orientation=up_south,sign=helm": {
+      "model": "neutron:block/rune_plate_helm_lit",
+      "x": 270
+    },
+    "lit=false,orientation=up_south,sign=shield": {
+      "model": "neutron:block/rune_plate_shield",
+      "x": 270
+    },
+    "lit=true,orientation=up_south,sign=shield": {
+      "model": "neutron:block/rune_plate_shield_lit",
+      "x": 270
+    },
+    "lit=false,orientation=up_south,sign=keep": {
+      "model": "neutron:block/rune_plate_keep",
+      "x": 270
+    },
+    "lit=true,orientation=up_south,sign=keep": {
+      "model": "neutron:block/rune_plate_keep_lit",
+      "x": 270
+    },
+    "lit=false,orientation=up_south,sign=gear": {
+      "model": "neutron:block/rune_plate_gear",
+      "x": 270
+    },
+    "lit=true,orientation=up_south,sign=gear": {
+      "model": "neutron:block/rune_plate_gear_lit",
+      "x": 270
+    },
+    "lit=false,orientation=up_south,sign=mountain": {
+      "model": "neutron:block/rune_plate_mountain",
+      "x": 270
+    },
+    "lit=true,orientation=up_south,sign=mountain": {
+      "model": "neutron:block/rune_plate_mountain_lit",
+      "x": 270
+    },
+    "lit=false,orientation=up_south,sign=pickaxe": {
+      "model": "neutron:block/rune_plate_pickaxe",
+      "x": 270
+    },
+    "lit=true,orientation=up_south,sign=pickaxe": {
+      "model": "neutron:block/rune_plate_pickaxe_lit",
+      "x": 270
+    },
+    "lit=false,orientation=up_south,sign=bell": {
+      "model": "neutron:block/rune_plate_bell",
+      "x": 270
+    },
+    "lit=true,orientation=up_south,sign=bell": {
+      "model": "neutron:block/rune_plate_bell_lit",
+      "x": 270
+    },
+    "lit=false,orientation=up_west,sign=flame": {
+      "model": "neutron:block/rune_plate_flame",
+      "x": 270,
+      "y": 90
+    },
+    "lit=true,orientation=up_west,sign=flame": {
+      "model": "neutron:block/rune_plate_flame_lit",
+      "x": 270,
+      "y": 90
+    },
+    "lit=false,orientation=up_west,sign=helm": {
+      "model": "neutron:block/rune_plate_helm",
+      "x": 270,
+      "y": 90
+    },
+    "lit=true,orientation=up_west,sign=helm": {
+      "model": "neutron:block/rune_plate_helm_lit",
+      "x": 270,
+      "y": 90
+    },
+    "lit=false,orientation=up_west,sign=shield": {
+      "model": "neutron:block/rune_plate_shield",
+      "x": 270,
+      "y": 90
+    },
+    "lit=true,orientation=up_west,sign=shield": {
+      "model": "neutron:block/rune_plate_shield_lit",
+      "x": 270,
+      "y": 90
+    },
+    "lit=false,orientation=up_west,sign=keep": {
+      "model": "neutron:block/rune_plate_keep",
+      "x": 270,
+      "y": 90
+    },
+    "lit=true,orientation=up_west,sign=keep": {
+      "model": "neutron:block/rune_plate_keep_lit",
+      "x": 270,
+      "y": 90
+    },
+    "lit=false,orientation=up_west,sign=gear": {
+      "model": "neutron:block/rune_plate_gear",
+      "x": 270,
+      "y": 90
+    },
+    "lit=true,orientation=up_west,sign=gear": {
+      "model": "neutron:block/rune_plate_gear_lit",
+      "x": 270,
+      "y": 90
+    },
+    "lit=false,orientation=up_west,sign=mountain": {
+      "model": "neutron:block/rune_plate_mountain",
+      "x": 270,
+      "y": 90
+    },
+    "lit=true,orientation=up_west,sign=mountain": {
+      "model": "neutron:block/rune_plate_mountain_lit",
+      "x": 270,
+      "y": 90
+    },
+    "lit=false,orientation=up_west,sign=pickaxe": {
+      "model": "neutron:block/rune_plate_pickaxe",
+      "x": 270,
+      "y": 90
+    },
+    "lit=true,orientation=up_west,sign=pickaxe": {
+      "model": "neutron:block/rune_plate_pickaxe_lit",
+      "x": 270,
+      "y": 90
+    },
+    "lit=false,orientation=up_west,sign=bell": {
+      "model": "neutron:block/rune_plate_bell",
+      "x": 270,
+      "y": 90
+    },
+    "lit=true,orientation=up_west,sign=bell": {
+      "model": "neutron:block/rune_plate_bell_lit",
+      "x": 270,
+      "y": 90
+    }
+  }
+}
