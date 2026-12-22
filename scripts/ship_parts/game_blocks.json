@@ -82,7 +82,6 @@
   "minecraft:loom": {"facing": ["east", "north", "south", "west"]},
   "minecraft:magma_block": {},
   "minecraft:mangrove_door": {"facing": ["east", "north", "south", "west"], "half": ["lower", "upper"], "hinge": ["left", "right"], "open": ["false", "true"]},
-  "minecraft:mangrove_roots": {},
   "minecraft:moss_block": {},
   "minecraft:mossy_cobblestone": {},
   "minecraft:oak_leaves": {"distance": ["1", "2", "3", "4", "5", "6", "7"], "persistent": ["false", "true"]},
@@ -117,7 +116,6 @@
   "minecraft:shroomlight": {},
   "minecraft:smithing_table": {},
   "minecraft:smoker": {"facing": ["east", "north", "south", "west"], "lit": ["false", "true"]},
-  "minecraft:smooth_quartz": {},
   "minecraft:smooth_quartz_slab": {"type": ["bottom", "double", "top"]},
   "minecraft:spruce_door": {"facing": ["east", "north", "south", "west"], "half": ["lower", "upper"], "hinge": ["left", "right"], "open": ["false", "true"]},
   "minecraft:spruce_fence": {"east": ["false", "true"], "north": ["false", "true"], "south": ["false", "true"], "west": ["false", "true"]},
@@ -166,6 +164,8 @@
   "neutron:deepslate_tile_upright_slab": {"side": ["double", "east", "north", "south", "west"]},
   "neutron:ember_plate": {"heat": ["0", "1", "2", "3"]},
   "neutron:ember_seam": {"facing": ["down", "east", "north", "south", "up", "west"]},
+  "neutron:fishing_net": {"facing": ["east", "north", "south", "west"], "form": ["draped", "hanging", "heap"]},
+  "neutron:great_clock_face": {"facing": ["east", "north", "south", "west"], "hour": ["0", "1", "10", "11", "2", "3", "4", "5", "6", "7", "8", "9"], "quarter": ["0", "1", "2", "3"]},
   "neutron:hearth_window": {},
   "neutron:holdstone": {},
   "neutron:holdstone_brick_slab": {"type": ["bottom", "double", "top"]},
@@ -186,5 +186,6 @@
   "neutron:riveted_iron_slab": {"type": ["bottom", "double", "top"]},
   "neutron:riveted_iron_stairs": {"facing": ["east", "north", "south", "west"], "half": ["bottom", "top"], "shape": ["inner_left", "inner_right", "outer_left", "outer_right", "straight"]},
   "neutron:riveted_iron_trapdoor": {"facing": ["east", "north", "south", "west"], "half": ["bottom", "top"], "open": ["false", "true"], "powered": ["false", "true"]},
-  "neutron:riveted_iron_wall": {"east": ["low", "tall"], "north": ["low", "tall"], "south": ["low", "tall"], "up": ["false", "true"], "west": ["low", "tall"]}
+  "neutron:riveted_iron_wall": {"east": ["low", "tall"], "north": ["low", "tall"], "south": ["low", "tall"], "up": ["false", "true"], "west": ["low", "tall"]},
+  "neutron:weathered_copper_shingle_upright_slab": {"side": ["double", "east", "north", "south", "west"]}
 }
