@@ -245,11 +245,32 @@ impl CommodityPrices {
     }
 }
 
+/// Care for a Leviathan: coal, food and parts, in Credits per hour on top of wages.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UpkeepConfig {
+    pub leviathan_fighting: u64,
+    pub leviathan_trading: u64,
+}
+
+/// What each war changes for captains.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WarConfig {
+    /// Extra share of a fighting captain's running costs per war.
+    pub running_cost_per_war: f64,
+    /// Credits per hour and war, times the size of the ship.
+    pub bounty_hunter_pay: u64,
+    pub privateer_pay: u64,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EconomyConfig {
     pub milestones_credits: MilestonesCredits,
     pub soak_targets: SoakTargets,
     pub sinks: EconomySinks,
+    pub upkeep: UpkeepConfig,
+    pub war: WarConfig,
     pub commodities: CommodityPrices,
 }
 
@@ -665,6 +686,18 @@ impl BalanceConfig {
         // Validate economy.toml
         let s = &self.economy.sinks;
         check_f64("sinks.docking_tariff_rate", s.docking_tariff_rate, 0.0, 0.5)?;
+        let (upkeep, war) = (&self.economy.upkeep, &self.economy.war);
+        check_f64("war.running_cost_per_war", war.running_cost_per_war, 0.0, 0.5)?;
+        for (name, credits, most) in [
+            ("upkeep.leviathan_fighting", upkeep.leviathan_fighting, 100_000),
+            ("upkeep.leviathan_trading", upkeep.leviathan_trading, 100_000),
+            ("war.bounty_hunter_pay", war.bounty_hunter_pay, 2_000),
+            ("war.privateer_pay", war.privateer_pay, 2_000),
+        ] {
+            if credits > most {
+                return Err(format!("economy.toml {name} = {credits} is more than {most} Credits per hour"));
+            }
+        }
         check_f64("sinks.repair_cost_fraction", s.repair_cost_fraction, 0.0, 1.0)?;
         check_f64("sinks.war_attrition_rate_per_hour", s.war_attrition_rate_per_hour, 0.0, 1.0)?;
         for &p in &self.economy.commodities.as_array() {
@@ -966,6 +999,23 @@ impl BalanceConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn upkeep_and_war_costs_have_limits_and_an_off_switch() {
+        let base = BalanceConfig::embedded_default().unwrap();
+        let valid = |change: fn(&mut EconomyConfig)| {
+            let mut cfg = base.clone();
+            change(&mut cfg.economy);
+            cfg.validate().is_ok()
+        };
+        assert!(valid(|e| (e.upkeep.leviathan_fighting, e.upkeep.leviathan_trading) = (0, 0)));
+        assert!(valid(|e| (e.war.running_cost_per_war, e.war.bounty_hunter_pay, e.war.privateer_pay) = (0.0, 0, 0)));
+        assert!(!valid(|e| e.upkeep.leviathan_fighting = 100_001));
+        assert!(!valid(|e| e.war.running_cost_per_war = -0.05));
+        assert!(!valid(|e| e.war.running_cost_per_war = f64::NAN));
+        assert!(!valid(|e| e.war.privateer_pay = 2_001));
+        assert!(toml::from_str::<UpkeepConfig>("leviathan_fighting = 1\nleviathan_tradding = 1").is_err());
+    }
 
     #[test]
     fn factions_file_must_list_every_faction_once_with_a_name() {
