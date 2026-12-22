@@ -1,7 +1,38 @@
 {
-  "parent": "minecraft:block/template_glass_pane_noside_alt",
+  "parent": "minecraft:block/block",
   "render_type": "minecraft:translucent",
   "textures": {
-    "pane": "neutron:block/amberglass_pane"
-  }
+    "pane": "neutron:block/amberglass_pane",
+    "edge": "neutron:block/amberglass_edge",
+    "particle": "neutron:block/amberglass_pane"
+  },
+  "elements": [
+    {
+      "from": [
+        7,
+        0,
+        7
+      ],
+      "to": [
+        9,
+        16,
+        9
+      ],
+      "faces": {
+        "east": {
+          "uv": [
+            7,
+            0,
+            9,
+            16
+          ],
+          "texture": "#pane"
+        }
+      },
+      "neoforge_data": {
+        "block_light": 10,
+        "ambient_occlusion": false
+      }
+    }
+  ]
 }
