@@ -1,0 +1,736 @@
+//! The bridge to Hearthcrag, our ship engine: one call per server tick for all ships of a dimension.
+//!
+//! Two kinds of trouble are kept apart. Input that is *refused* changes nothing, and the world goes on. A
+//! *fault* is a panic or a bug: the world is spent, and only closing it still works. All numbers are
+//! little-endian and lie in the order of [`LAYOUT`], without gaps. Ships come by rising id.
+//!
+//! Positions are those of the ship's own (0, 0, 0). Velocities are those of the centre of mass, and
+//! `centre` says where it is in ship coordinates.
+
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::thread::ThreadId;
+use std::time::Instant;
+
+use glam::{DQuat, DVec3};
+use hearthcrag::body::{Body, Env};
+use hearthcrag::helm::Helm;
+use hearthcrag::hull::{Block, Hull, Materials, Refused};
+use hearthcrag::record::RECORD_BYTES;
+use hearthcrag::scenery::empty_sky;
+use hearthcrag::world::{Fault, MAX_SPEED, Unwelcome, World};
+use jni::JNIEnv;
+use jni::objects::{JByteBuffer, JClass, JMethodID};
+use jni::signature::{Primitive, ReturnType};
+use jni::sys::{jint, jlong};
+use neutron_sim::handles::SlotHandle;
+
+use crate::ranges_disjoint;
+
+/// Every field of every buffer, in order. `EngineWorld.java` has the same text. The calls below read and
+/// write one field after the other, so whoever changes their order changes the text as well.
+///
+/// `insert` is followed by its materials and blocks, `tick` by its commands, `ticked` and `records` by their
+/// ships, and `fault` by ids. The numbers of a command are those of `helm` or `push`.
+pub const LAYOUT: &str = "\
+insert: abi u32, zero u32, id u64, position 3f64, attitude 4f64, velocity 3f64, spin 3f64, materials u32, blocks u32; \
+material: kg u32, zero u32, strength f64, key u64; \
+block: cell 3i32, material u32; \
+inserted: blocks u64, fingerprint u64; \
+tick: abi u32, commands u32, zero 3u64; \
+command: ship u64, kind u32, zero u32, numbers 10f64; \
+helm: velocity 3f64, facing 4f64, accel f64, turn f64, lift f64; \
+push: point 3f64, impulse 3f64, zero 4f64; \
+ticked: abi u32, ships u32, tick u64, micros u32, zero 3u32; \
+ship: id u64, blocks u64, mass f64, position 3f64, attitude 4f64, centre 3f64, velocity 3f64, spin 3f64, zero u64; \
+fault: abi u32, ships u32; \
+records: abi u32, ships u32, tick u64; \
+stored: id u64, record 196u8";
+
+/// Names the layout: FNV-1a of the text. It stands at the front of every buffer, and Java compares it when
+/// a world opens.
+pub const SHIP_ABI: u32 = {
+    let (text, mut hash, mut i) = (LAYOUT.as_bytes(), 0x811c_9dc5u32, 0);
+    while i < text.len() {
+        hash = (hash ^ text[i] as u32).wrapping_mul(0x0100_0193);
+        i += 1;
+    }
+    hash
+};
+pub const MAX_WORLDS: usize = 64;
+pub const MAX_THREADS: i32 = 64;
+pub const MAX_SHIPS: usize = 256;
+pub const MAX_COMMANDS: usize = 1024;
+pub const MAX_BLOCKS: usize = 1 << 20;
+
+pub const INSERT_HEADER: usize = 128;
+pub const MATERIAL_BYTES: usize = 24;
+pub const BLOCK_BYTES: usize = 16;
+pub const INSERTED_BYTES: usize = 16;
+pub const TICK_HEADER: usize = 32;
+pub const COMMAND_BYTES: usize = 96;
+pub const SHIP_BYTES: usize = 160;
+pub const RECORDS_HEADER: usize = 16;
+pub const STORED_BYTES: usize = 8 + RECORD_BYTES;
+
+/// Steers towards velocity[3] and attitude[4] with at most so much acceleration and turn; the last number
+/// is the share of the weight that it carries.
+pub const HELM: u32 = 1;
+/// Pushes at a point[3] with an impulse[3] in newton seconds, both in ship coordinates; then four zeros.
+pub const PUSH: u32 = 2;
+
+/// Farthest point from the ship's own origin at which something may push, and the largest push along an
+/// axis. As many of them as fit one tick stay far below what the engine takes for a mistake.
+const MAX_REACH: f64 = 4096.0;
+const MAX_IMPULSE: f64 = 1e9;
+const MAX_ACCEL: f64 = 1000.0;
+const MAX_SPIN: f64 = 1000.0;
+/// How far the squared length of an attitude may be from one.
+const ROUNDED: f64 = 1e-3;
+
+/// How a call ended. All but [`Status::Fault`] leave the world as it was.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u32)]
+pub enum Status {
+    Ok = 0,
+    /// The caller was built for another layout.
+    Abi = 1,
+    /// A buffer is no direct one, is too short, or does not have the length its counts call for. Also:
+    /// two buffers overlap, or the one for results is read-only.
+    Size = 2,
+    /// The world is spent.
+    Fault = 3,
+    /// No open world has this handle.
+    Closed = 4,
+    WrongThread = 5,
+    /// A number is not finite, out of range, or not 0 where it has to be. Detail: which command, or 0.
+    Number = 6,
+    /// Detail: which command.
+    UnknownShip = 7,
+    IdTaken = 8,
+    /// More ships, blocks, materials or commands than may be. Nothing is ever cut off.
+    TooMany = 9,
+    /// Detail: which command. A kind that does not exist, or a second helm for a ship.
+    Command = 10,
+    NoBlocks = 11,
+    TooLarge = 12,
+    /// Detail: the number of the material.
+    Material = 13,
+    /// Two blocks are in one cell.
+    CellTwice = 14,
+    InPieces = 15,
+    /// The attitude is no rotation, or the ship would reach beyond the edge of the world.
+    Place = 16,
+}
+
+/// Why a call was refused, and where.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Refusal(pub Status, pub u32);
+
+type Outcome = Result<(), Refusal>;
+
+fn refuse<T>(status: Status) -> Result<T, Refusal> {
+    Err(Refusal(status, 0))
+}
+
+/// The status in the lower half, the detail in the upper.
+fn told(outcome: Outcome) -> jlong {
+    let Refusal(status, detail) = outcome.err().unwrap_or(Refusal(Status::Ok, 0));
+    (u64::from(detail) << 32 | u64::from(status as u32)) as jlong
+}
+
+// ---- Worlds and their handles.
+
+struct Ships {
+    world: World,
+    spent: bool,
+    fail_next: bool,
+    /// Ships by id, and the ones that have a helm this tick. Reused from tick to tick.
+    known: Vec<(u64, SlotHandle)>,
+    steered: Vec<bool>,
+}
+
+struct Open {
+    owner: ThreadId,
+    ships: Mutex<Ships>,
+}
+
+struct Slot {
+    generation: u32,
+    open: Option<Arc<Open>>,
+}
+
+/// Held only to find a world, never while one works, so dimensions do not wait for each other.
+static WORLDS: Mutex<Vec<Slot>> = Mutex::new(Vec::new());
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Opens a world of its own for the calling thread. Gives 0 if there are too many, or the number of
+/// threads makes no sense.
+pub fn create(threads: i32) -> i64 {
+    if !(1..=MAX_THREADS).contains(&threads) {
+        return 0;
+    }
+    let env = Env {
+        // Lost blocks cannot be reported yet, so none may be lost.
+        crushing: false,
+        ..Env::default()
+    };
+    let open = Arc::new(Open {
+        owner: std::thread::current().id(),
+        ships: Mutex::new(Ships {
+            world: World::new(empty_sky(), env, threads as usize),
+            spent: false,
+            fail_next: false,
+            known: Vec::with_capacity(MAX_SHIPS),
+            steered: Vec::with_capacity(MAX_SHIPS),
+        }),
+    });
+    let mut slots = lock(&WORLDS);
+    let usable = |s: &Slot| s.open.is_none() && s.generation < i32::MAX as u32;
+    let index = slots.iter().position(usable).unwrap_or(slots.len());
+    if index == slots.len() {
+        if slots.iter().filter(|s| s.open.is_some()).count() >= MAX_WORLDS {
+            return 0;
+        }
+        slots.push(Slot {
+            generation: 0,
+            open: None,
+        });
+    }
+    let slot = &mut slots[index];
+    slot.generation += 1;
+    slot.open = Some(open);
+    let handle = SlotHandle {
+        index: index as u32,
+        generation: slot.generation,
+    };
+    handle.pack() as i64
+}
+
+fn find(slots: &mut [Slot], handle: i64) -> Result<&mut Slot, Refusal> {
+    let handle = SlotHandle::unpack(handle as u64);
+    let slot = slots.get_mut(handle.index as usize);
+    let slot = slot.filter(|s| s.generation == handle.generation);
+    let slot = slot.ok_or(Refusal(Status::Closed, 0))?;
+    match &slot.open {
+        None => refuse(Status::Closed),
+        Some(open) if open.owner != std::thread::current().id() => refuse(Status::WrongThread),
+        Some(_) => Ok(slot),
+    }
+}
+
+/// Closes a world, also a spent one.
+pub fn close(handle: i64) -> Outcome {
+    let open = find(&mut lock(&WORLDS), handle)?.open.take();
+    // Freed after the lock is back.
+    drop(open);
+    Ok(())
+}
+
+/// Runs a call on a world. A panic in it spends the world.
+fn with(handle: i64, call: impl FnOnce(&mut Ships) -> Outcome) -> Outcome {
+    let open = find(&mut lock(&WORLDS), handle)?.open.clone();
+    let open = open.ok_or(Refusal(Status::Closed, 0))?;
+    let ships = &mut *lock(&open.ships);
+    if ships.spent {
+        return refuse(Status::Fault);
+    }
+    let outcome = catch_unwind(AssertUnwindSafe(|| call(ships)));
+    let outcome = outcome.unwrap_or_else(|_| refuse(Status::Fault));
+    ships.spent = outcome == refuse(Status::Fault);
+    outcome
+}
+
+// ---- Reading and writing buffers.
+
+/// Reads numbers one after the other. Whoever makes one has checked the length.
+struct Reader<'a>(&'a [u8]);
+
+impl Reader<'_> {
+    fn take<const N: usize>(&mut self) -> [u8; N] {
+        let (head, rest) = self.0.split_first_chunk::<N>().unwrap();
+        self.0 = rest;
+        *head
+    }
+
+    fn u32(&mut self) -> u32 {
+        u32::from_le_bytes(self.take())
+    }
+
+    fn u64(&mut self) -> u64 {
+        u64::from_le_bytes(self.take())
+    }
+
+    fn f64(&mut self) -> f64 {
+        f64::from_le_bytes(self.take())
+    }
+
+    /// Three numbers of at most `most` each, whatever their sign.
+    fn vector(&mut self, most: f64) -> Option<DVec3> {
+        let v = DVec3::new(self.f64(), self.f64(), self.f64());
+        // Not a number is not below anything.
+        v.to_array().iter().all(|n| n.abs() <= most).then_some(v)
+    }
+
+    fn rotation(&mut self) -> Option<DQuat> {
+        let q = DQuat::from_xyzw(self.f64(), self.f64(), self.f64(), self.f64());
+        ((q.length_squared() - 1.0).abs() < ROUNDED).then_some(q)
+    }
+
+    /// A number from 0 to `most`.
+    fn share(&mut self, most: f64) -> Option<f64> {
+        Some(self.f64()).filter(|v| (0.0..=most).contains(v))
+    }
+
+    fn zeros<const N: usize>(&mut self) -> Option<()> {
+        (self.take::<N>() == [0; N]).then_some(())
+    }
+}
+
+struct Writer<'a>(&'a mut [u8]);
+
+impl Writer<'_> {
+    fn put(&mut self, bytes: &[u8]) {
+        let (head, rest) = std::mem::take(&mut self.0).split_at_mut(bytes.len());
+        head.copy_from_slice(bytes);
+        self.0 = rest;
+    }
+
+    fn floats(&mut self, numbers: &[f64]) {
+        numbers.iter().for_each(|v| self.put(&v.to_le_bytes()));
+    }
+}
+
+// ---- What can be asked of a world.
+
+/// Puts a ship into the world.
+pub fn insert(handle: i64, input: &[u8], out: &mut [u8]) -> Outcome {
+    with(handle, |ships| {
+        if input.len() < INSERT_HEADER || out.len() < INSERTED_BYTES {
+            return refuse(Status::Size);
+        }
+        let mut read = Reader(input);
+        if read.u32() != SHIP_ABI {
+            return refuse(Status::Abi);
+        }
+        let number = Refusal(Status::Number, 0);
+        read.zeros::<4>().ok_or(number)?;
+        let id = read.u64();
+        let position = read.vector(f64::MAX).ok_or(number)?;
+        let rotation = read.rotation().ok_or(Refusal(Status::Place, 0))?;
+        // The engine cuts what is too fast. A ship that was read a moment ago always passes.
+        let velocity = read.vector(2.0 * MAX_SPEED).ok_or(number)?;
+        let spin = read.vector(MAX_SPIN).ok_or(number)?;
+        let (materials, blocks) = (read.u32() as usize, read.u32() as usize);
+        if materials > 255 || blocks > MAX_BLOCKS {
+            return refuse(Status::TooMany);
+        }
+        if input.len() != INSERT_HEADER + materials * MATERIAL_BYTES + blocks * BLOCK_BYTES {
+            return refuse(Status::Size);
+        }
+        if ships.world.bodies().count() >= MAX_SHIPS {
+            return refuse(Status::TooMany);
+        }
+        let mut palette = Materials {
+            kg: [0; 256],
+            strength: [0.0; 256],
+            key: [0; 256],
+        };
+        for m in 1..=materials {
+            let bad = Refusal(Status::Material, m as u32);
+            palette.kg[m] = read.u32();
+            read.zeros::<4>().ok_or(bad)?;
+            palette.strength[m] = read.share(f64::MAX).ok_or(bad)?;
+            palette.key[m] = read.u64();
+            // Java has no unsigned numbers, so what is beyond theirs was a negative weight.
+            if palette.kg[m] == 0 || palette.kg[m] > i32::MAX as u32 || palette.strength[m] == 0.0 {
+                return Err(bad);
+            }
+        }
+        let mut list = Vec::with_capacity(blocks);
+        for _ in 0..blocks {
+            let at = [read.u32(), read.u32(), read.u32()].map(|v| v as i32);
+            let material = read.u32();
+            if material == 0 || material as usize > materials {
+                return Err(Refusal(Status::Material, material));
+            }
+            list.push(Block {
+                at,
+                material: material as u8,
+            });
+        }
+        let hull = Hull::build(&list, Arc::new(palette)).map_err(|why| match why {
+            Refused::Empty => Refusal(Status::NoBlocks, 0),
+            Refused::BadMaterial(m) => Refusal(Status::Material, u32::from(m)),
+            Refused::TooLarge | Refused::Outside | Refused::TooMany => Refusal(Status::TooLarge, 0),
+        })?;
+        if hull.blocks() != blocks as u64 {
+            return refuse(Status::CellTwice);
+        }
+        if hull.in_pieces() {
+            return refuse(Status::InPieces);
+        }
+        let (count, fingerprint) = (hull.blocks(), hull.fingerprint());
+        let mut body = Box::new(Body::new(hull, position, rotation));
+        (body.vel, body.spin) = (velocity, spin);
+        ships.world.insert(id, body).map_err(|why| match why {
+            Unwelcome::IdTaken => Refusal(Status::IdTaken, 0),
+            Unwelcome::NotFinite => Refusal(Status::Place, 0),
+            Unwelcome::Spent => Refusal(Status::Fault, 0),
+        })?;
+        let mut write = Writer(out);
+        write.put(&count.to_le_bytes());
+        write.put(&fingerprint.to_le_bytes());
+        Ok(())
+    })
+}
+
+enum Order {
+    Helm(Helm, f64),
+    Push(DVec3, DVec3),
+}
+
+/// Ship, kind and numbers of a command that has the right length.
+fn order(bytes: &[u8], at: u32) -> Result<(u64, Order), Refusal> {
+    let mut read = Reader(bytes);
+    let (ship, kind) = (read.u64(), read.u32());
+    let mut numbers = || {
+        read.zeros::<4>()?;
+        Some(match kind {
+            HELM => {
+                let helm = Helm {
+                    velocity: read.vector(MAX_SPEED)?,
+                    facing: read.rotation()?,
+                    max_accel: read.share(MAX_ACCEL)?,
+                    max_turn: read.share(MAX_ACCEL)?,
+                };
+                Order::Helm(helm, read.share(1.0)?)
+            }
+            _ => {
+                let push = Order::Push(read.vector(MAX_REACH)?, read.vector(MAX_IMPULSE)?);
+                read.zeros::<32>()?;
+                push
+            }
+        })
+    };
+    if kind != HELM && kind != PUSH {
+        return Err(Refusal(Status::Command, at));
+    }
+    let order = numbers().ok_or(Refusal(Status::Number, at))?;
+    Ok((ship, order))
+}
+
+/// Carries out all commands and moves every ship by one tick, or refuses all of it.
+pub fn tick(handle: i64, input: &[u8], out: &mut [u8]) -> Outcome {
+    with(handle, |ships| {
+        if input.len() < TICK_HEADER {
+            return refuse(Status::Size);
+        }
+        let mut read = Reader(input);
+        if read.u32() != SHIP_ABI {
+            return refuse(Status::Abi);
+        }
+        let commands = read.u32() as usize;
+        read.zeros::<24>().ok_or(Refusal(Status::Number, 0))?;
+        if commands > MAX_COMMANDS {
+            return refuse(Status::TooMany);
+        }
+        if input.len() != TICK_HEADER + commands * COMMAND_BYTES {
+            return refuse(Status::Size);
+        }
+        ships.known.clear();
+        let all = ships.world.bodies().map(|(h, b)| (b.id(), h));
+        ships.known.extend(all);
+        if out.len() < TICK_HEADER + ships.known.len() * SHIP_BYTES {
+            return refuse(Status::Size);
+        }
+        ships.steered.clear();
+        ships.steered.resize(ships.known.len(), false);
+        // Everything is looked at before anything happens.
+        let orders = || {
+            let commands = input[TICK_HEADER..].as_chunks::<COMMAND_BYTES>().0;
+            commands.iter().zip(0u32..)
+        };
+        let place = |known: &[(u64, SlotHandle)], ship: u64, at: u32| {
+            let found = known.binary_search_by_key(&ship, |k| k.0);
+            found.map_err(|_| Refusal(Status::UnknownShip, at))
+        };
+        for (bytes, at) in orders() {
+            let (ship, order) = order(bytes, at)?;
+            let i = place(&ships.known, ship, at)?;
+            let helm = matches!(order, Order::Helm(..));
+            if helm && std::mem::replace(&mut ships.steered[i], true) {
+                return Err(Refusal(Status::Command, at));
+            }
+        }
+        // If something panics from here on, no ship is to blame that was named in an older buffer.
+        let _ = tell_fault(&Fault { ships: Vec::new() }, out);
+        let env = ships.world.env;
+        for (bytes, at) in orders() {
+            let (ship, order) = order(bytes, at)?;
+            let handle = ships.known[place(&ships.known, ship, at)?].1;
+            let mut ship = ships.world.get_mut(handle).unwrap();
+            match order {
+                Order::Helm(helm, lift) => helm.steer(ship, &env, lift),
+                Order::Push(point, impulse) => ship.push(point, impulse),
+            }
+        }
+        assert!(!ships.fail_next, "a panic on purpose, see fail_next_tick");
+        let start = Instant::now();
+        if let Err(fault) = ships.world.step() {
+            return tell_fault(&fault, out);
+        }
+        let micros = start.elapsed().as_micros().min(u128::from(u32::MAX)) as u32;
+        let sound = |b: &Body| b.is_finite() && b.mass().is_finite() && b.centre().is_finite();
+        let broken = ships.world.bodies().filter(|(_, b)| !sound(b));
+        let broken: Vec<u64> = broken.map(|(_, b)| b.id()).collect();
+        if !broken.is_empty() {
+            return tell_fault(&Fault { ships: broken }, out);
+        }
+        let mut write = Writer(out);
+        write.put(&SHIP_ABI.to_le_bytes());
+        write.put(&(ships.world.bodies().count() as u32).to_le_bytes());
+        write.put(&ships.world.tick().to_le_bytes());
+        write.put(&micros.to_le_bytes());
+        write.put(&[0; 12]);
+        for (_, body) in ships.world.bodies() {
+            write.put(&body.id().to_le_bytes());
+            write.put(&body.hull().blocks().to_le_bytes());
+            write.floats(&[body.mass()]);
+            write.floats(&body.host_to_world(DVec3::ZERO).to_array());
+            write.floats(&body.rot.to_array());
+            for v in [body.centre(), body.vel, body.spin] {
+                write.floats(&v.to_array());
+            }
+            write.put(&[0; 8]);
+        }
+        Ok(())
+    })
+}
+
+/// Names the ships of a fault, as many as there is room for.
+fn tell_fault(fault: &Fault, out: &mut [u8]) -> Outcome {
+    let room = (out.len() - 8) / 8;
+    let ships = &fault.ships[..fault.ships.len().min(room)];
+    let mut write = Writer(out);
+    write.put(&SHIP_ABI.to_le_bytes());
+    write.put(&(ships.len() as u32).to_le_bytes());
+    ships.iter().for_each(|id| write.put(&id.to_le_bytes()));
+    refuse(Status::Fault)
+}
+
+pub fn remove(handle: i64, id: u64) -> Outcome {
+    with(handle, |ships| {
+        let ship = ships.world.bodies().find(|(_, b)| b.id() == id);
+        let ship = ship.ok_or(Refusal(Status::UnknownShip, 0))?.0;
+        ships.world.remove(ship);
+        Ok(())
+    })
+}
+
+/// What to store of every ship besides its blocks.
+pub fn records(handle: i64, out: &mut [u8]) -> Outcome {
+    with(handle, |ships| {
+        let count = ships.world.bodies().count();
+        if out.len() < RECORDS_HEADER + count * STORED_BYTES {
+            return refuse(Status::Size);
+        }
+        let mut write = Writer(out);
+        write.put(&SHIP_ABI.to_le_bytes());
+        write.put(&(count as u32).to_le_bytes());
+        write.put(&ships.world.tick().to_le_bytes());
+        for (_, body) in ships.world.bodies() {
+            write.put(&body.id().to_le_bytes());
+            write.put(&body.record(ships.world.tick()).to_bytes());
+        }
+        Ok(())
+    })
+}
+
+/// Makes the next tick panic inside the engine call, so that a host can test what it does then.
+pub fn fail_next_tick(handle: i64) -> Outcome {
+    with(handle, |ships| {
+        ships.fail_next = true;
+        Ok(())
+    })
+}
+
+// ---- The entries for Java. Each is one of the functions above.
+
+/// Catches what is left to catch: panics outside of a world's own call.
+fn guarded(call: impl FnOnce() -> Outcome) -> jlong {
+    let outcome = catch_unwind(AssertUnwindSafe(call));
+    told(outcome.unwrap_or_else(|_| refuse(Status::Fault)))
+}
+
+/// Address and length of the first `len` bytes of a direct buffer.
+fn direct(env: &JNIEnv, buffer: &JByteBuffer, len: jint) -> Result<(*mut u8, usize), Refusal> {
+    let size = Refusal(Status::Size, 0);
+    let len = usize::try_from(len).map_err(|_| size)?;
+    let start = env.get_direct_buffer_address(buffer).map_err(|_| size)?;
+    let room = env.get_direct_buffer_capacity(buffer).map_err(|_| size)?;
+    if start.is_null() || len > room {
+        return Err(size);
+    }
+    Ok((start, len))
+}
+
+/// Refuses a buffer that Java may only read. Asks without taking any memory after the first time.
+fn writable(env: &mut JNIEnv, buffer: &JByteBuffer) -> Outcome {
+    static READ_ONLY: OnceLock<JMethodID> = OnceLock::new();
+    let size = Refusal(Status::Size, 0);
+    if buffer.is_null() {
+        return Err(size);
+    }
+    let method = match READ_ONLY.get() {
+        Some(method) => *method,
+        None => {
+            let found = env.get_method_id("java/nio/Buffer", "isReadOnly", "()Z");
+            *READ_ONLY.get_or_init(|| found.expect("java.nio.Buffer has isReadOnly"))
+        }
+    };
+    let boolean = ReturnType::Primitive(Primitive::Boolean);
+    // SAFETY: the method belongs to java.nio.Buffer, which is never unloaded and which every byte buffer is.
+    // It takes nothing and gives a boolean.
+    let answer = unsafe { env.call_method_unchecked(buffer, method, boolean, &[]) };
+    match answer.and_then(|v| v.z()) {
+        Ok(false) => Ok(()),
+        _ => Err(size),
+    }
+}
+
+fn with_buffers(
+    env: &mut JNIEnv,
+    (input, input_len): (&JByteBuffer, jint),
+    (out, out_len): (&JByteBuffer, jint),
+    call: impl FnOnce(&[u8], &mut [u8]) -> Outcome,
+) -> Outcome {
+    let (input, input_len) = direct(env, input, input_len)?;
+    writable(env, out)?;
+    let (out, out_len) = direct(env, out, out_len)?;
+    if !ranges_disjoint(input as usize, input_len, out as usize, out_len) {
+        return refuse(Status::Size);
+    }
+    // SAFETY: both ranges lie in direct buffers that live through the call, they do not overlap, and `out` may
+    // be written. The native methods are private to `EngineWorld`, which uses its buffers on this thread only.
+    let (input, out) = unsafe {
+        (
+            std::slice::from_raw_parts(input, input_len),
+            std::slice::from_raw_parts_mut(out, out_len),
+        )
+    };
+    call(input, out)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_projectneutron_neutron_ship_EngineWorld_nativeLayout(
+    _env: JNIEnv,
+    _class: JClass,
+) -> jint {
+    SHIP_ABI as jint
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_projectneutron_neutron_ship_EngineWorld_nativeCreate(
+    _env: JNIEnv,
+    _class: JClass,
+    threads: jint,
+) -> jlong {
+    catch_unwind(|| create(threads)).unwrap_or(0)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_projectneutron_neutron_ship_EngineWorld_nativeClose(
+    _env: JNIEnv,
+    _class: JClass,
+    world: jlong,
+) -> jlong {
+    guarded(|| close(world))
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_projectneutron_neutron_ship_EngineWorld_nativeInsert(
+    mut env: JNIEnv,
+    _class: JClass,
+    world: jlong,
+    input: JByteBuffer,
+    input_len: jint,
+    out: JByteBuffer,
+    out_len: jint,
+) -> jlong {
+    let call = |input: &[u8], out: &mut [u8]| insert(world, input, out);
+    guarded(|| with_buffers(&mut env, (&input, input_len), (&out, out_len), call))
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_projectneutron_neutron_ship_EngineWorld_nativeTick(
+    mut env: JNIEnv,
+    _class: JClass,
+    world: jlong,
+    input: JByteBuffer,
+    input_len: jint,
+    out: JByteBuffer,
+    out_len: jint,
+) -> jlong {
+    let call = |input: &[u8], out: &mut [u8]| tick(world, input, out);
+    guarded(|| with_buffers(&mut env, (&input, input_len), (&out, out_len), call))
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_projectneutron_neutron_ship_EngineWorld_nativeRemove(
+    _env: JNIEnv,
+    _class: JClass,
+    world: jlong,
+    ship: jlong,
+) -> jlong {
+    guarded(|| remove(world, ship as u64))
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_projectneutron_neutron_ship_EngineWorld_nativeRecords(
+    mut env: JNIEnv,
+    _class: JClass,
+    world: jlong,
+    out: JByteBuffer,
+    out_len: jint,
+) -> jlong {
+    guarded(|| {
+        writable(&mut env, &out)?;
+        let (out, out_len) = direct(&env, &out, out_len)?;
+        // SAFETY: the range lies in a direct buffer that lives through the call and that Java uses on this
+        // thread only.
+        records(world, unsafe {
+            std::slice::from_raw_parts_mut(out, out_len)
+        })
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_projectneutron_neutron_ship_EngineWorld_nativeFailNextTick(
+    _env: JNIEnv,
+    _class: JClass,
+    world: jlong,
+) -> jlong {
+    guarded(|| fail_next_tick(world))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The engine has no fault on demand, so what is told about one is tested by itself.
+    #[test]
+    fn a_fault_names_its_ships_as_far_as_there_is_room() {
+        let fault = Fault {
+            ships: vec![3, 9, 27, 81],
+        };
+        let mut out = [0xff; TICK_HEADER];
+        assert_eq!(tell_fault(&fault, &mut out), refuse(Status::Fault));
+        let mut read = Reader(&out);
+        assert_eq!((read.u32(), read.u32()), (SHIP_ABI, 3));
+        assert_eq!([read.u64(), read.u64(), read.u64()], [3, 9, 27]);
+    }
+}

@@ -9,6 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import numpy as np
 
+from ship_parts import solaric_blocks  # noqa: F401  (the list holds its kinds too)
 from ship_parts.block_grid import AIR, EAST, KINDS, SOUTH, WEST, Blocks, Overlap, floating, join, used_ids
 from ship_parts.block_mesh import BlockMesh
 from ship_parts.clearance import Matter, meets_each
