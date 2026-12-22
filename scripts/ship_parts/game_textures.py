@@ -13,6 +13,7 @@ from collections.abc import Iterable, Iterator
 import json
 import os
 from pathlib import Path
+import posixpath
 import tempfile
 from typing import Any, NamedTuple
 import zipfile
@@ -203,7 +204,11 @@ class GameFiles:
         """Textures and elements of a model with all its parents."""
         skin: dict[str, str] = {}
         elements: list[dict[str, Any]] = []
+        seen: list[str] = []
         while name and not _split(name)[1].startswith("builtin/"):
+            if name in seen:
+                raise KeyError(f"models {' -> '.join([*seen[seen.index(name):], name])} are each other's parents")
+            seen.append(name)
             space, path = _split(name)
             data = self._json(space, "models", path)
             skin = data.get("textures", {}) | skin
@@ -219,18 +224,17 @@ class GameFiles:
             return []
         space, path = _split(data["model"])
         points, texture, faces, part, skins = [], [], [], "", {}
-        for line in self.read(f"assets/{space}/{path}").decode().splitlines():
-            kind, *rest = line.split()
+        for kind, *rest in filter(None, map(str.split, self.read(f"assets/{space}/{path}").decode().splitlines())):
             if kind == "v":
                 points.append(tuple(map(float, rest)))
             elif kind == "vt":
                 texture.append(tuple(map(float, rest)))
             elif kind == "mtllib":
-                skins |= self._materials(f"assets/{space}/{path.rpartition('/')[0]}/{rest[0]}")
+                skins |= self._materials(posixpath.normpath(f"assets/{space}/{path}/../{' '.join(rest)}"))
             elif kind == "usemtl":
                 if not (part := skins.get(rest[0], "")):
                     raise KeyError(f"model {name}: its material {rest[0]} names no texture, it has {sorted(skins)}")
-            elif kind == "f":
+            elif kind == "f" and part:  # the game leaves out what has no material yet
                 at = [tuple(int(k) - 1 for k in c.split("/")[:2]) for c in rest]
                 faces.append((part, [points[p] for p, _ in at], [texture[t] for _, t in at]))
         return faces
@@ -238,12 +242,11 @@ class GameFiles:
     def _materials(self, path: str) -> dict[str, str]:
         """The texture reference of each material in the file beside a mesh."""
         out, name = {}, ""
-        for line in self.read(path).decode().splitlines():
-            kind, _, rest = line.strip().partition(" ")
+        for kind, *rest in filter(None, map(str.split, self.read(path).decode().splitlines())):
             if kind == "newmtl":
-                name = rest.strip()
+                name = rest[0]
             elif kind == "map_Kd":
-                out[name] = rest.strip()
+                out[name] = rest[-1]  # options stand before it
         return out
 
     def _skin(self, entry: Any) -> tuple[str, str]:
@@ -288,14 +291,22 @@ class GameFiles:
 
 
 def _texture(skin: dict[str, str], ref: str) -> str:
+    seen: list[str] = []
     while ref.startswith("#"):
+        if ref in seen:
+            raise KeyError(f"{' -> '.join([*seen[seen.index(ref):], ref])} goes in a circle")
+        seen.append(ref)
         ref = skin.get(ref[1:], "")
     return ":".join(_split(ref)) if ref else ""
 
 
 def shown_texture(skin: dict[str, str], ref: str, model: str, face: str) -> str:
     """The texture that a face of a model names. One that leads nowhere is an error, never another picture."""
-    if not (texture := _texture(skin, ref)):
+    try:
+        texture = _texture(skin, ref)
+    except KeyError as e:
+        raise KeyError(f"model {model}, {face} face: {e.args[0]}") from None
+    if not texture:
         raise KeyError(f"model {model}, {face} face: {ref or 'no texture'} leads to no picture, it has {sorted(skin)}")
     return texture
 
