@@ -18,13 +18,13 @@ N = 16
 STEPS = "abcde"
 
 # Base colors in sRGB, those of the ship models. Bronze, gold and red are stronger than theirs, which pale at ship
-# scale; warm iron, holdstone, brick, glass and deck colors are new. Plain "iron" stays with the tiles of the human set.
+# scale; warm iron, holdstone, glass, brass and canvas colors are new.
 BASE: dict[str, RGB] = {
-    "bronze": (0.46, 0.33, 0.165), "bronze_dark": (0.25, 0.17, 0.095), "warm_iron": (0.235, 0.21, 0.19), "iron": (0.27, 0.28, 0.305), "iron_dark": (0.17, 0.165, 0.18), "basalt": (0.125, 0.125, 0.15),
-    "holdstone": (0.43, 0.408, 0.385), "copper": (0.53, 0.325, 0.245),
+    "bronze": (0.46, 0.33, 0.165), "bronze_dark": (0.25, 0.17, 0.095), "warm_iron": (0.235, 0.21, 0.19), "iron_dark": (0.17, 0.165, 0.18), "basalt": (0.125, 0.125, 0.15),
+    "holdstone": (0.43, 0.408, 0.385),
     "ceramic": (0.85, 0.835, 0.815), "court_gold": (0.88, 0.66, 0.21), "vermilion": (0.66, 0.18, 0.11), "dusk": (0.38, 0.40, 0.46), "dusk_dark": (0.19, 0.215, 0.275),
     "sapphire": (0.17, 0.56, 0.74), "sapphire_off": (0.10, 0.15, 0.25), "crystal_amber": (0.82, 0.38, 0.05), "crystal_gold": (0.84, 0.70, 0.26),
-    "soot": (0.215, 0.185, 0.18), "deck": (0.335, 0.335, 0.35),
+    "brass": (0.73, 0.535, 0.255), "canvas": (0.47, 0.085, 0.08),
 }
 
 
@@ -429,83 +429,39 @@ def blossom_lamp() -> Tile:
 # --- Solaric ---------------------------------------------------------------------------------------
 
 
-def _bricks(stained: Callable[[int, int], str]) -> Grid:
-    """Vanilla's brick size and lap, so a chimney can darken from one block to the next."""
-    g = Grid("a")
-    for r in range(4):
-        for k in range(2):
-            x, y, ink = 8 * k + 4 * (r % 2), 4 * r, stained(r, k)
-            light = {"b": "c", "c": "d", "d": "e", "r": "o", "q": "r"}[ink]
-            g.box((x, x + 7), (y, y + 3), ink).box((x, x + 7), (y, y + 1), light)
-    return g
+def brass_plate() -> Tile:
+    """Broad polished plate: a bright bevel all round, a faint band of light across it, and a rivet at the middle of its head and foot."""
+    g = Grid().plate((0, 16), (0, 16)).box((1, 15), (1, 2), "d").box((1, 2), (1, 15), "d").box((14, 15), (2, 15), "b").box((2, 15), (14, 15), "b")
+    for y in range(3, 13):
+        g.box((max(2, 13 - y), min(14, 16 - y)), (y, y + 1), "s")
+    for x, y in ((7, 2), (7, 13)):
+        g.dots("e", (x, y), (x + 1, y)).dots("a", (x, y + 1), (x + 1, y + 1))
+    r, green, b = BASE["brass"]
+    return solid(g, "brass", (0.62, 0.86, 1.0, 1.10, 1.30), {"s": rgba((1.06 * r, 1.06 * green, 1.06 * b))})
 
 
-def soot_brick() -> Tile:
-    return solid(_bricks(lambda r, k: ("c", "b", "d", "c", "b", "c", "c", "d")[2 * r + k]), "soot", (0.62, 0.86, 1.0, 1.18, 1.40))
+def brass_window() -> Tile:
+    """Four small lights in a brass frame."""
+    g = Grid("p").box((0, 16), (0, 2), "d").box((0, 16), (14, 16), "b").box((0, 2), (0, 16), "d").box((14, 16), (1, 16), "b")
+    g.box((7, 9), (2, 14), "c").box((8, 9), (2, 14), "a").box((2, 14), (7, 8), "b").box((0, 16), (0, 1), "e").box((0, 16), (15, 16), "a")
+    for x in (2, 9):
+        for y, h in ((2, 5), (8, 6)):
+            g.box((x, x + 5), (y, y + 1), "o").box((x + 1, x + 4), (y + 2, y + h - 1), "q")
+    return solid(g, "brass", METAL, {"o": rgba((0.84, 0.42, 0.08)), "p": rgba((0.98, 0.64, 0.20)), "q": rgba((1.0, 0.80, 0.42))})
 
 
-def smoked_brick() -> Tile:
-    warm = {"q": rgba((0.44, 0.27, 0.225)), "r": rgba((0.56, 0.345, 0.285)), "o": rgba((0.65, 0.42, 0.35))}
-    return solid(_bricks(lambda r, k: ("r", "c", "q", "r", "c", "q", "r", "d")[2 * r + k]), "soot", (0.95, 1.05, 1.2, 1.45, 1.7), warm)
-
-
-def factory_window(lit: bool) -> Tile:
-    """Four lights per block. Thin bars here, heavy bars only where a window ends (`factory_window_frame`)."""
-    g = Grid("v")
-    for y in (0, 8):
-        for x in (0, 8):
-            g.box((x, x + 8), (y + 7, y + 8), "b").box((x + 7, x + 8), (y, y + 8), "b").dots("x", (x + 1, y + 2), (x + 2, y + 1))
-    g.box((8, 15), (0, 7), "w").dots("x", (9, 2), (10, 1))
-    glass = ((1.0, 0.70, 0.30), (1.0, 0.80, 0.44), (1.0, 0.93, 0.70)) if lit else ((0.46, 0.56, 0.58), (0.55, 0.65, 0.66), (0.84, 0.92, 0.92))
-    alpha = (0.95, 0.95, 1.0) if lit else (0.50, 0.58, 0.85)
-    return solid(g, "iron_dark", METAL, {k: rgba(c, a) for k, c, a in zip("vwx", glass, alpha)})
-
-
-def factory_window_frame() -> Tile:
-    """Heavy bar for the rim of a window; the model shows the two pixels at each open edge."""
-    g = Grid("c").box((0, 16), (0, 1), "e").box((0, 1), (0, 16), "e").box((15, 16), (0, 16), "a").box((0, 16), (15, 16), "a")
-    return solid(g.dots("e", (1, 5), (1, 11), (14, 5), (14, 11), (5, 1), (11, 1), (5, 14), (11, 14)), "iron")
-
-
-def saw_glass() -> Tile:
-    """Roof glazing: long panes between iron bars, lapped once per block like shingles."""
-    g = Grid("v")
-    for x in (0, 8):
-        g.box((x, x + 1), (0, 16), "c").box((x + 1, x + 2), (0, 16), "w")
-    g.box((0, 16), (15, 16), "a").dots("c", (0, 15), (8, 15))
-    g.dots("x", (4, 5), (5, 4), (6, 3), (12, 11), (13, 10), (14, 9))
-    return solid(g, "iron_dark", METAL, {"v": rgba((0.48, 0.60, 0.61), 0.55), "w": rgba((0.66, 0.78, 0.77), 0.72), "x": rgba((0.86, 0.94, 0.93), 0.9)})
-
-
-def _tread(g: Grid) -> Grid:
-    """Raised dashes leaning left and right by turns."""
-    for y in range(0, N, 4):
-        for x in range(0, N, 8):
-            a, b = x + 1 + (y // 4 % 2) * 4, y + 1
-            lean = 1 if y // 4 % 2 else -1
-            g.dots("d", (a, b + (lean < 0)), (a + 1, b + (lean > 0))).dots("b", (a, b + 1 + (lean < 0)), (a + 1, b + 1 + (lean > 0)))
-    return g
-
-
-def deck_plate() -> Tile:
-    return solid(_tread(Grid()).box((0, 16), (15, 16), "a").box((15, 16), (0, 16), "a"), "deck")
-
-
-def rail_deck() -> Tile:
-    """Deck plate with a worn rail let into it, running up the tile."""
-    g = _tread(Grid()).box((0, 16), (15, 16), "a").box((15, 16), (0, 16), "a").box((4, 12), (0, 16), "a").box((6, 10), (0, 16), "e").box((9, 10), (0, 16), "d")
-    return solid(g.box((5, 6), (0, 16), "b"), "deck")
-
-
-def pipe_trim() -> Tile:
-    """Two copper pipes over dark iron, clamped once per block."""
-    g = Grid("s")
-    for x in (1, 9):
-        g.box((x, x + 6), (0, 16), "c").box((x + 1, x + 2), (0, 16), "e").box((x + 2, x + 3), (0, 16), "d").box((x + 4, x + 5), (0, 16), "b").box((x + 5, x + 6), (0, 16), "a")
-    g.box((0, 16), (6, 7), "t").box((0, 16), (7, 9), "r").box((0, 16), (9, 10), "s")
-    g.dots("t", (0, 7), (8, 7), (15, 7))
-    iron = {"s": rgba((0.12, 0.115, 0.13)), "r": rgba(BASE["iron"]), "t": rgba((0.42, 0.41, 0.42))}
-    return solid(g, "copper", (0.62, 0.82, 1.0, 1.15, 1.36), iron)
+def red_canvas(seam: bool) -> Tile:
+    """Plain weave of threads two pixels wide; a seam is a stitched band along the middle, alike from either side."""
+    g = Grid()
+    for y in range(N):
+        for x in range(N):
+            over = (x // 2 + y // 2) % 2
+            g.dots("d" if over and y % 2 == 0 else "b" if not over and x % 2 else "c", (x, y))
+    if seam:
+        g.box((0, 16), (6, 7), "a").box((0, 16), (7, 9), "e").box((0, 16), (9, 10), "a")
+        for x in (1, 5, 10, 14):
+            g.dots("b", (x, 7), (x, 8))
+    return solid(g, "canvas", (0.62, 0.90, 1.0, 1.10, 1.34))
 
 
 TILES: dict[str, dict[str, Callable[[], Tile]]] = {
@@ -525,20 +481,10 @@ TILES: dict[str, dict[str, Callable[[], Tile]]] = {
         **{f"petal_glass_vein_{v}_{t}": (lambda v=v, t=t: petal_glass_vein(v, t)) for v in VEINS for t in PETAL},
         **{f"crystal_window_{k}{end}": (lambda k=k, end=end: crystal_window(k, bool(end))) for k in range(16) for end in ("", "_glow")},
     },
-    "solaric": {
-        "soot_brick": soot_brick, "smoked_brick": smoked_brick, "factory_window": lambda: factory_window(False), "factory_window_lit": lambda: factory_window(True),
-        "factory_window_frame": factory_window_frame, "saw_glass": saw_glass, "deck_plate": deck_plate, "rail_deck": rail_deck, "pipe_trim": pipe_trim,
-    },
+    "solaric": {"brass_plate": brass_plate, "brass_window": brass_window, "red_canvas": lambda: red_canvas(False), "red_canvas_seam": lambda: red_canvas(True)},
 }
 
 
-UNREGISTERED = ("solaric",)   # drawn for review only: their blocks wait for the human flagship's design
-
-
 def shipped_tiles() -> dict[str, Tile]:
-    """Tiles whose blocks are registered, the only ones written into the mod."""
-    return {name: draw() for empire, group in TILES.items() if empire not in UNREGISTERED for name, draw in group.items()}
-
-
-def all_tiles() -> dict[str, Tile]:
+    """Every tile, by its texture's name."""
     return {name: draw() for group in TILES.values() for name, draw in group.items()}
