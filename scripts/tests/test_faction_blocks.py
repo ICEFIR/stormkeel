@@ -21,8 +21,8 @@ from ship_parts.surface_blocks import ILORA, KOLDRUN, NOT_BLOCKS, SCENERY, SURFA
 
 TEXTURES = SCRIPTS.parent / "mod/src/main/resources/assets/neutron/textures/block"
 # Tiles made of one material, and the ship color each must average.
-PLAIN = {"riveted_bronze": "bronze", "bronze_trim": "bronze_dark", "riveted_iron": "iron", "holdstone": "holdstone", "holdstone_bricks": "holdstone", "holdstone_pillar": "holdstone", "white_ceramic": "ceramic", "gold_trim": "court_gold",
-         "dusk_rib": "dusk", "crystal_panel": "sapphire", "crystal_panel_off": "sapphire_off", "soot_brick": "soot", "deck_plate": "deck", "rail_deck": "deck"}
+PLAIN = {"riveted_bronze": "bronze", "bronze_trim": "bronze_dark", "riveted_iron": "warm_iron", "holdstone": "holdstone", "holdstone_bricks": "holdstone", "holdstone_pillar": "holdstone", "white_ceramic": "ceramic", "gold_trim": "court_gold",
+         "dusk_rib": "dusk", "dusk_plate": "dusk_dark", "gold_trim_cut": "court_gold", "crystal_panel": "sapphire", "crystal_panel_off": "sapphire_off", "crystal_panel_amber": "crystal_amber", "crystal_panel_gold": "crystal_gold", "soot_brick": "soot", "deck_plate": "deck", "rail_deck": "deck"}
 
 
 def light(p: tuple[int, ...]) -> float:
@@ -82,6 +82,24 @@ class FactionBlockTiles(unittest.TestCase):
     def test_the_seam_runs_on_from_block_to_block(self) -> None:
         self.assertEqual(["t" * 16, "s" * 16], fb.ember_seam().rows[13:15])
 
+    def test_a_vein_runs_on_from_block_to_block(self) -> None:
+        """Pieces of a V, foot first: each stroke leaves its block where the next one takes it up."""
+        ink = lambda vein, row, shift=0: {16 * shift + x for x, k in enumerate(fb.petal_glass_vein(vein, "calm").rows[row]) if k == "z"}
+        for one, other, shift in (("point_down", "arms_down", 0), *((f"{s}_{k}", f"{s}_{k + 1}", 0) for s in ("left", "right") for k in (1, 2, 3)), ("left_4", "left_1", -1), ("right_4", "right_1", 1), ("arms_up", "point_up", 0)):
+            head, foot = ink(one, 0), ink(other, 15, shift)
+            self.assertLessEqual(min(abs(a - b) for a in head for b in foot), 1, (one, other))
+        self.assertEqual(set(fb.VEINS), set(bb.VEINS))
+
+    def test_two_crystal_halves_across_a_border_show_one_whole_stone(self) -> None:
+        for lit, whole in ((True, fb.crystal_panel()), (False, fb.crystal_panel_off())):
+            half = fb.crystal_panel_half(lit)
+            self.assertEqual(whole.rows, [row[8:] + row[:8] for row in half.rows])
+
+    def test_window_rings_run_on_and_the_middle_is_clear(self) -> None:
+        both = fb.crystal_window(0b1010).rows
+        self.assertTrue(all(len(set(row)) == 1 for row in both))
+        self.assertEqual({"n"}, set("".join(fb.crystal_window(15).rows)))
+
     def test_committed_textures_match_the_drawings(self) -> None:
         try:
             from PIL import Image
@@ -112,7 +130,7 @@ class BuildingBlocks(unittest.TestCase):
 
     def test_shapes_cost_and_give_what_vanilla_players_expect(self) -> None:
         made = bb.recipes()
-        for shape, cells, count, cut in (("stairs", 6, 4, 1), ("slab", 3, 6, 2), ("wall", 6, 6, 1), ("pane", 6, 16, 0), ("panel", 6, 16, 0), ("trapdoor", 4, 4, 1)):
+        for shape, cells, count, cut in (("stairs", 6, 4, 1), ("slab", 3, 6, 2), ("upright_slab", 3, 6, 2), ("wall", 6, 6, 1), ("pane", 6, 16, 0), ("panel", 6, 16, 0), ("trapdoor", 4, 4, 1)):
             for m in (m for m in bb.BLOCKS if shape in m.shapes):
                 r = made[f"neutron:{bb.block_id(m, shape)}"]
                 self.assertEqual((cells, count), (r["grid"].count(f"neutron:{m.id}"), r["count"]), r)
