@@ -45,7 +45,7 @@ ticked: abi u32, ships u32, tick u64, micros u32, zero 3u32; \
 ship: id u64, blocks u64, mass f64, position 3f64, attitude 4f64, centre 3f64, velocity 3f64, spin 3f64, zero u64; \
 fault: abi u32, ships u32; \
 records: abi u32, ships u32, tick u64; \
-stored: id u64, record 196u8";
+stored: id u64, record 200u8";
 
 /// Names the layout: FNV-1a of the text. It stands at the front of every buffer, and Java compares it when
 /// a world opens.

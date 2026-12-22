@@ -11,7 +11,7 @@ use hearthcrag::helm::Helm;
 use hearthcrag::hull::Hull;
 use hearthcrag::mesh::{DrawGrid, Quad, Section};
 use hearthcrag::scenery::{self, PLATE, canyon, empty_sky, load_shape, palette};
-use hearthcrag::world::{TICK, Terrain, World};
+use hearthcrag::world::{Ground, TICK, Terrain, World};
 use neutron_sim::handles::SlotHandle;
 use rayon::prelude::*;
 
@@ -150,14 +150,25 @@ struct Film {
     out: PathBuf,
     next: usize,
     ground: Vec<Patch>,
+    /// The world cell at which the ground begins.
+    corner: [i32; 3],
 }
 
 impl Film {
     fn set_ground(&mut self, terrain: &Terrain) {
-        let grid = &terrain.shape().solid;
+        let [lo, hi] = terrain.bounds().unwrap_or_default();
+        let dims = [0, 1, 2].map(|a| hi[a] - lo[a]);
+        let mut grid = hearthcrag::grid::BitGrid::new(dims);
+        for i in 0..dims.iter().map(|&d| d as i64).product::<i64>() {
+            let ([nx, ny, _], i) = (dims.map(i64::from), i);
+            let c = [i % nx, i / nx % ny, i / (nx * ny)].map(|v| v as i32);
+            let at = [0, 1, 2].map(|a| lo[a] + c[a]);
+            grid.set(c, terrain.get(at) != Ground::Empty);
+        }
+        self.corner = lo;
         let material = vec![1u8; grid.dims.iter().map(|&d| d as usize).product()];
         let sections = DrawGrid {
-            solid: std::borrow::Cow::Borrowed(grid),
+            solid: std::borrow::Cow::Borrowed(&grid),
             material: material.into(),
         }
         .mesh();
@@ -173,7 +184,11 @@ impl Film {
 
     fn shoot(&mut self, world: &World, cam: &Camera) {
         let mut tris = Vec::new();
-        project(&self.ground, &world.terrain().frame(), cam, &mut tris);
+        let frame = Rigid {
+            rot: glam::DMat3::IDENTITY,
+            shift: DVec3::from_array(self.corner.map(f64::from)),
+        };
+        project(&self.ground, &frame, cam, &mut tris);
         let paints = [
             Vec3::new(0.62, 0.64, 0.70),
             Vec3::new(0.74, 0.55, 0.38),
@@ -510,6 +525,7 @@ fn main() {
         out: out.into(),
         next: 0,
         ground: Vec::new(),
+        corner: [0; 3],
     };
     for (name, scene) in [("fly", 0), ("walk", 1), ("grind", 2), ("ram", 3)]
         .into_iter()

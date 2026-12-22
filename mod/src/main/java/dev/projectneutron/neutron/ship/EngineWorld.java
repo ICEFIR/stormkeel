@@ -53,7 +53,7 @@ public final class EngineWorld implements AutoCloseable {
             + "ship: id u64, blocks u64, mass f64, position 3f64, attitude 4f64, centre 3f64, velocity 3f64, spin 3f64, zero u64; "
             + "fault: abi u32, ships u32; "
             + "records: abi u32, ships u32, tick u64; "
-            + "stored: id u64, record 196u8";
+            + "stored: id u64, record 200u8";
     private static final int ABI = nameOf(LAYOUT);
     static final int INSERT_HEADER = 128;
     static final int MATERIAL_BYTES = 24;
@@ -63,7 +63,7 @@ public final class EngineWorld implements AutoCloseable {
     static final int COMMAND_BYTES = 96;
     static final int SHIP_BYTES = 160;
     static final int RECORDS_HEADER = 16;
-    static final int RECORD_BYTES = 196;
+    static final int RECORD_BYTES = 200;
 
     /** Where the numbers of a ship begin. */
     private static final int BLOCKS = 8;

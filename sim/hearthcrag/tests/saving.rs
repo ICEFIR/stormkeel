@@ -20,7 +20,7 @@ fn dice(seed: u64) -> impl FnMut(usize) -> usize {
 /// has to change, so does the version of the record.
 #[test]
 fn the_mark_of_a_block_is_fixed() {
-    assert_eq!(hearthcrag::record::VERSION, 4);
+    assert_eq!(hearthcrag::record::VERSION, 5);
     for (key, at, mark) in [
         (0, [0, 0, 0], 0x2382_75bc_38fc_be91),
         (1, [1, 0, 0], 0xd515_9b73_432a_2795),
