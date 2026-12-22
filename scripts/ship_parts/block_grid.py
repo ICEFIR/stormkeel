@@ -13,6 +13,7 @@ import numpy as np
 
 from ship_parts.block_mesh import BlockMesh
 from ship_parts.dwarven_kit import Range, noise
+from ship_parts.game_blocks import real
 
 SOUTH, EAST, NORTH, WEST = range(4)
 STEP = ((0, -1), (1, 0), (0, 1), (-1, 0))
@@ -89,6 +90,10 @@ KINDS: dict[str, Kind] = {
 }
 
 
+def used_ids() -> set[str]:
+    return {name.partition("[")[0] for k in KINDS.values() for name in k[1:] if name}
+
+
 class Block(NamedTuple):
     kind: str
     shape: str = "cube"   # cube, slab, stairs, corner, wall, or the kind's own form ("own")
@@ -108,7 +113,14 @@ AIR = Block("air")
 
 
 class Overlap(ValueError):
-    """Two parts claim the same cell and nobody said that one may."""
+    """Two parts claim the same cell or the same name and nobody said that one may."""
+
+
+def once(table: dict, name: str, value: object) -> None:
+    """Enter something under a name that must not be taken yet."""
+    if name in table:
+        raise Overlap(f"{name} is already there")
+    table[name] = value
 
 
 def join(parts: dict[str, "Blocks"], over: dict[str, set[str]] | None = None) -> "Blocks":
@@ -116,10 +128,11 @@ def join(parts: dict[str, "Blocks"], over: dict[str, set[str]] | None = None) ->
     g, owner = Blocks(), {}
     for name, part in parts.items():
         allowed = (over or {}).get(name, set())
+        for cell in part.cells:
+            if cell in owner and owner[cell] not in allowed:
+                raise Overlap(f"{name} would take the cell {tuple(map(int, cell))} of {owner[cell]}")
+        g.place(part, over=True)
         for cell, b in part.cells.items():
-            if (other := owner.get(cell)) and other not in allowed:
-                raise Overlap(f"{name} would take the cell {tuple(map(int, cell))} of {other}")
-            g.cells[cell] = b
             if b is AIR:
                 owner.pop(cell, None)
             else:
@@ -128,7 +141,9 @@ def join(parts: dict[str, "Blocks"], over: dict[str, set[str]] | None = None) ->
 
 
 class Blocks:
-    """Placements by cell. Air is kept, so a module can open a wall it is placed into."""
+    """Placements by cell. Air is kept, so a module can open a wall it is placed into.
+
+    `put` and `fill` draw within one module, stroke over stroke. Modules come together only through `place`."""
 
     def __init__(self) -> None:
         self.cells: dict[Cell, Block] = {}
@@ -150,12 +165,17 @@ class Blocks:
                     n = noise(i, j, k, seed)
                     self.put(i, j, k, "brick" if n < 0.80 else "worn" if n < 0.90 else "ashlar" if n < 0.96 else "tile")
 
-    def place(self, other: "Blocks", at: Cell = (0, 0, 0), turns: int = 0) -> None:
-        """Add a module, turned `turns` quarters to the left about its own origin."""
+    def place(self, other: "Blocks", at: Cell = (0, 0, 0), turns: int = 0, over: bool = False) -> None:
+        """Add a module, turned `turns` quarters to the left about its own origin.
+
+        It is refused where it would take or cut a filled cell, unless it is laid `over` what is there."""
         for (x, y, z), b in other.cells.items():
             for _ in range(turns % 4):
                 x, y = -y - 1, x
-            self.cells[x + at[0], y + at[1], z + at[2]] = b if b is AIR else b._replace(facing=(b.facing + turns) % 4)
+            cell = x + at[0], y + at[1], z + at[2]
+            if not over and self.cells.get(cell, AIR) is not AIR:
+                raise Overlap(f"a {b.kind} block would take the cell {tuple(map(int, cell))} of a {self.cells[cell].kind} block")
+            self.cells[cell] = b if b is AIR else b._replace(facing=(b.facing + turns) % 4)
 
     def mirrored(self) -> "Blocks":
         """The same build on the other side of the plane y = 0."""
@@ -165,8 +185,10 @@ class Blocks:
         return g
 
     def states(self) -> dict[Cell, str]:
-        """Every placed block as written in a command, with the state that looks the way it is drawn."""
-        return {c: _state(b, self._joins(c, b)) for c, b in self.cells.items() if b is not AIR}
+        """Every placed block as written in a command, with the state that looks the way it is drawn.
+
+        Refused when the game has no such block or state."""
+        return {c: real(_state(b, self._joins(c, b))) for c, b in self.cells.items() if b is not AIR}
 
     def solid(self, cell: Cell) -> bool:
         b = self.cells.get(cell)
@@ -174,7 +196,7 @@ class Blocks:
 
     def ids(self) -> Counter:
         """Weight of the build: how many of each block it takes. A door fills two cells and counts as two."""
-        return Counter(b.id for b in self.cells.values() if b is not AIR)
+        return Counter(real(b.id) for b in self.cells.values() if b is not AIR)
 
     def weight(self) -> int:
         return sum(self.ids().values())

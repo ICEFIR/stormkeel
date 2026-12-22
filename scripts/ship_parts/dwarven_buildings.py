@@ -229,13 +229,13 @@ def _wall_windows(g: Blocks, seed: int, w: int, d: int, z: int, door_at: int = -
     """Front windows in a mirrored rhythm, leaving the door free, and one every three blocks down the sides."""
     if w >= 9:
         for x in (1, w - 3):
-            g.place(window(seed + x, w=2), (x, 0, z))
+            g.place(window(seed + x, w=2), (x, 0, z), over=True)
     for x in range(1, w - 1, 2) if w < 9 else (w // 2,):
         if abs(x - door_at) > 1 or door_at < 0:
-            g.place(window(seed + x), (x, 0, z))
+            g.place(window(seed + x), (x, 0, z), over=True)
     for y in range(2, d - 2, 3) if d > 4 else (d // 2,):
-        g.place(window(seed + 31 + y, shutters=False), (0, y + 1, z), turns=3)
-        g.place(window(seed + 57 + y, shutters=False), (w, y, z), turns=1)
+        g.place(window(seed + 31 + y, shutters=False), (0, y + 1, z), turns=3, over=True)
+        g.place(window(seed + 57 + y, shutters=False), (w, y, z), turns=1, over=True)
 
 
 def house(seed: int = 0, w: int = 7, d: int = 6, floors: int = 1, roof: str = "") -> Blocks:
@@ -249,7 +249,7 @@ def house(seed: int = 0, w: int = 7, d: int = 6, floors: int = 1, roof: str = ""
             g.fill((1, w - 1), (1, d - 1), (4 * f - 1, 4 * f), "timber")
             g.fill((0, w), (-1, 0), (4 * f - 1, 4 * f), "tile", "slab", top=True)
         _wall_windows(g, seed + 11 * f, w, d, 4 * f + 1, -1 if f else entry)
-    g.place(door(seed), (entry, 0, 0))
+    g.place(door(seed), (entry, 0, 0), over=True)
     kind = roof or ("slate" if pick(seed, 5) < 0.8 else "red")
     if pick(seed, 6) < 0.6 or w > d + 2:
         g.place(gable_roof(w, d, kind, seed), (0, 0, top))
@@ -275,7 +275,7 @@ def watchtower(seed: int = 0, w: int = 7, h: int = 14, roof: str = "red") -> Blo
         side.put(-1, -1, h - 1, "tile")
         side.masonry((-1, 0), (-1, 0), (h, h + 1), seed)
         side.put(-1, -1, h + 1, "tile", "slab")
-        g.place(side, at, turns)
+        g.place(side, at, turns, over=True)
     g.fill((0, w), (0, w), (h - 1, h), "ashlar")
     c = w // 2
     for x in (c - 2, c + 2):
