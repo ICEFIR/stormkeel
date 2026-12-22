@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, HashMap};
 use glam::{DAffine3, DMat3, DVec3};
 
 use crate::input::NodeSpec;
-use crate::limits::{LATEST, WIDE};
+use crate::limits::{LATEST, NESTED, WIDE};
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Drive {
@@ -30,6 +30,7 @@ pub struct Node {
 pub struct Nodes {
     pub all: Vec<Node>,
     names: HashMap<String, usize>,
+    aims: Vec<usize>,
 }
 
 fn axis(letter: &str) -> Option<DVec3> {
@@ -103,31 +104,37 @@ impl Nodes {
             let place = DAffine3 { matrix3: DMat3::from_diagonal(s.scale.into()), translation: s.at.into() };
             all.push(Node { name: s.name, parent, mesh: s.mesh, place, drive, effect: s.effect, aim });
         }
-        let nodes = Nodes { all, names };
-        nodes.aims_end()?;
+        let mut nodes = Nodes { all, names, aims: vec![] };
+        nodes.aims = nodes.count_aims()?;
         Ok(nodes)
     }
 
-    /// Refuses links whose aim depends on itself. Where a node stands in the end hangs on its parent and, if it aims,
-    /// on the parent of its target; this follows both from every node.
-    fn aims_end(&self) -> Result<(), String> {
-        let mut settled = vec![false; self.all.len()];
+    /// For every node how many aims, each waiting for the next, decide where it stands in the end; 0 when nothing that
+    /// carries it aims. Where a node stands hangs on its parent and, if it aims, on the parent of its target; this
+    /// follows both. Refuses links whose aim depends on itself, and more than `NESTED` levels.
+    fn count_aims(&self) -> Result<Vec<usize>, String> {
+        let mut aims: Vec<Option<usize>> = vec![None; self.all.len()];
         let mut open: Vec<(usize, usize)> = vec![];
         for start in 0..self.all.len() {
             open.push((start, 0));
             while let Some((n, looked)) = open.last_mut() {
                 let (n, node) = (*n, &self.all[*n]);
-                let next = [node.parent, node.aim.and_then(|(target, ..)| self.all[target].parent)].get(*looked).copied();
+                let next = [node.parent, node.aim.and_then(|(target, ..)| self.all[target].parent)];
+                let step = next.get(*looked).copied();
                 *looked += 1;
-                match next {
+                match step {
                     None => {
-                        settled[n] = true;
+                        let most = next.iter().flatten().filter_map(|&k| aims[k]).max().unwrap_or(0) + usize::from(node.aim.is_some());
+                        if most > NESTED {
+                            return Err(format!("link {:?}: more than {NESTED} links in a row wait for one another's aim", node.name));
+                        }
+                        aims[n] = Some(most);
                         open.pop();
                     }
-                    Some(Some(k)) if !settled[k] => {
+                    Some(Some(k)) if aims[k].is_none() => {
                         if let Some(from) = open.iter().position(|o| o.0 == k) {
-                            let round: Vec<&str> = open[from..].iter().map(|o| o.0).chain([k]).map(|n| self.all[n].name.as_str()).collect();
-                            return Err(format!("links cannot aim at what rides on them: {}", round.join(" -> ")));
+                            let links: Vec<&str> = open[from..].iter().map(|o| &self.all[o.0]).filter(|n| n.aim.is_some()).map(|n| n.name.as_str()).collect();
+                            return Err(format!("links cannot aim at what rides on them: {} -> {}", links.join(" -> "), links[0]));
                         }
                         open.push((k, 0));
                     }
@@ -135,11 +142,16 @@ impl Nodes {
                 }
             }
         }
-        Ok(())
+        Ok(aims.into_iter().flatten().collect())
     }
 
     pub fn find(&self, name: &str) -> Result<usize, String> {
         self.names.get(name).copied().ok_or_else(|| format!("there is no node {name:?}"))
+    }
+
+    /// Whether a node aims or rides on a link that does.
+    pub fn follows_an_aim(&self, node: usize) -> bool {
+        self.aims[node] > 0
     }
 
     /// The node and everything that carries it, inside out.
@@ -246,7 +258,22 @@ pub mod tests {
         assert!(refused(vec![aimed("link", None, "tip"), spec("tip", Some("link"))]).ends_with("link -> link"));
         let two = |at: &str| vec![aimed("one", None, at), spec("on one", Some("one")), aimed("other", None, "on one"), spec("on other", Some("other"))];
         assert!(refused(two("on other")).ends_with("one -> other -> one"));
+        let long = vec![aimed("link", None, "tip"), spec("mid", Some("link")), spec("tip", Some("mid"))];
+        assert!(refused(long).ends_with(": link -> link")); // only the links are named
         assert!(Nodes::new(two("other")).is_ok()); // the pivot of the other does not wait for its aim
+    }
+
+    /// Every level multiplies the steps of a chain; at 25 they would fill the memory.
+    #[test]
+    fn too_many_aims_in_a_row_are_refused() {
+        let row = |count: usize| {
+            let links = (0..count).map(|k| NodeSpec { at: [0.0, 0.0, 1.0], aim: "goal".into(), parent: k.checked_sub(1).map(|p| format!("link {p}")), ..spec(&format!("link {k}"), None) });
+            Nodes::new([NodeSpec { at: [0.0, 0.0, 100.0], ..spec("goal", None) }].into_iter().chain(links).collect())
+        };
+        assert!(row(NESTED).is_ok());
+        for count in [NESTED + 1, 25, 60] {
+            assert!(row(count).err().unwrap().contains("link \"link 4\": more than 4 links in a row"));
+        }
     }
 
     #[test]

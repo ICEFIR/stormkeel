@@ -82,11 +82,6 @@ impl Chain {
         }
     }
 
-    /// Whether a link that aims stands anywhere between the part and its frame.
-    pub fn aims(&self) -> bool {
-        self.steps.iter().any(|s| matches!(s.joint, Joint::Aimed { .. }))
-    }
-
     /// Whether `moves` holds for any joint in the chain, those that move a target included.
     pub fn any(&self, moves: &impl Fn(usize) -> bool) -> bool {
         self.steps.iter().any(|s| match &s.joint {
@@ -141,7 +136,7 @@ impl Chain {
                     let far = s_.hypot(c);
                     let least = far - stray - ROUND;
                     if far < NEAREST || (least < NEAREST && stray < NEAREST / 100.0) {
-                        return Err(format!("the target of link {:?} comes nearer than {NEAREST} blocks to the pivot of the link", nodes.all[*node].name));
+                        return Err(format!("the target of link {:?} comes nearer than {NEAREST} blocks to the axis the link turns about", nodes.all[*node].name));
                     }
                     if least < NEAREST || far < CALM * stray {
                         return Ok(None);
