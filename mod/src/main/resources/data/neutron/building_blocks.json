@@ -709,11 +709,7 @@
     },
     "neutron:crystal_window": {
       "default": {
-        "facing": "north",
-        "up": "false",
-        "right": "false",
-        "down": "false",
-        "left": "false"
+        "facing": "north"
       },
       "light": {
         "": 7
@@ -959,6 +955,14 @@
       "default": {
         "side": "north"
       },
+      "light": {
+        "": 0
+      },
+      "tool": "axe",
+      "stone_tool": false
+    },
+    "neutron:crimson_canvas": {
+      "default": {},
       "light": {
         "": 0
       },
@@ -2585,6 +2589,22 @@
       ],
       "result": "neutron:red_canvas_upright_slab",
       "count": 2
+    },
+    "neutron:crimson_canvas": {
+      "width": 3,
+      "grid": [
+        "neutron:red_canvas",
+        "neutron:red_canvas",
+        "neutron:red_canvas",
+        "neutron:red_canvas",
+        "minecraft:black_dye",
+        "neutron:red_canvas",
+        "neutron:red_canvas",
+        "neutron:red_canvas",
+        "neutron:red_canvas"
+      ],
+      "result": "neutron:crimson_canvas",
+      "count": 8
     },
     "neutron:red_canvas_seam": {
       "width": 3,
