@@ -17,7 +17,7 @@ import struct
 
 import numpy as np
 
-from ship_parts.block_grid import KINDS
+from ship_parts.block_grid import KINDS, SLOPES
 from ship_parts.block_mesh import BlockMesh
 from ship_parts.game_blocks import listed
 
@@ -36,6 +36,7 @@ FAMILIES: dict[str, tuple[str, dict[str, tuple[str, ...]]]] = {
     "fence": (PARTIAL, _ARMS | _DRY),
     "bars": (PARTIAL, _ARMS | _DRY),
     "trapdoor": (PARTIAL, _FLAT | {"half": ("bottom", "top"), "open": _OFF, "powered": ("false",)} | _DRY),
+    **dict.fromkeys(SLOPES, (PARTIAL, _FLAT | {"half": ("lower", "upper")} | _DRY)),
     "sail": (PARTIAL, {"facing": (*SIDES, "up", "down")}),
     "door": (HELD, _FLAT | {"half": ("lower", "upper"), "hinge": ("left", "right"), "open": _OFF, "powered": ("false",)}),
     "lantern": (HELD, {"hanging": _OFF} | _DRY),
@@ -43,8 +44,9 @@ FAMILIES: dict[str, tuple[str, dict[str, tuple[str, ...]]]] = {
     "fluid": (FLUID, {"level": ("0",)}),
 }
 CUBES = {"neutron:honeyglass": {"axis": ("y", "x", "z")}, "neutron:holdstone_pillar": {"axis": ("y", "x", "z")}, "neutron:ember_plate": {"heat": ("0", "1", "2", "3")},
-         "neutron:ember_seam": {"facing": ("down", "up", *SIDES)}, "neutron:gold_trim": {"axis": ("y", "x", "z")}, "neutron:crystal_panel": {"lit": ("true", "false"), "tone": ("calm", "amber", "gold")}, "minecraft:barrel": {"facing": (*SIDES, "up", "down"), "open": _OFF}}
-LIT = {f"neutron:crystal_panel{shape}": {"lit": ("true", "false")} for shape in ("_slab", "_upright_slab")}  # these shine as well
+         "neutron:ember_seam": {"facing": ("down", "up", *SIDES)}, "neutron:gold_trim": {"axis": ("y", "x", "z")}, "neutron:crystal_panel": {"lit": ("true", "false"), "tone": ("calm", "amber", "gold")}, "neutron:ember_line": {"glow": ("dull", "dark", "lit")}, "neutron:quenchglass": {"axis": ("y", "x", "z")},
+         "neutron:gallery_window": {"lights": ("white", "blue", "amber")}, "minecraft:barrel": {"facing": (*SIDES, "up", "down"), "open": _OFF}}
+LIT = {f"neutron:crystal_panel{shape}": {"lit": ("true", "false")} for shape in ("_slab", "_upright_slab")} | {"neutron:gallery_window_steep_slope": {"lights": ("blue", "white", "amber")}}  # these shine as well
 FLUIDS = ("minecraft:lava", "minecraft:water")
 _FULL = {n.partition("[")[0] for k in KINDS.values() for n in (k.cube,) if n}
 _WRITTEN = re.compile(r"([a-z0-9_]+:[a-z0-9_]+)(?:\[([a-z_]+=[a-z0-9_]+(?:,[a-z_]+=[a-z0-9_]+)*)\])?")
@@ -61,6 +63,7 @@ def family(plain: str) -> str:
             raise KeyError(f"nobody has listed the states of {plain}")
         return "cube"
     end = "upright" if plain.endswith("_upright_slab") else plain.rpartition("_")[2].rpartition(":")[2]
+    end = plain.split("_")[-2] if end == "slope" else end
     if end not in FAMILIES:
         raise KeyError(f"nobody has said what kind of block {plain} is")
     return end
@@ -115,6 +118,11 @@ def boxes(state: str) -> list[np.ndarray]:
         out = [(0, (7, 9), (7, 9), flat)] + [(n, (7, 9), (8, 16), flat) for n, _ in arms]
     elif kin == "trapdoor":
         out = [(turns, flat, (0, 3), flat)] if s["open"] == "true" else [(0, flat, flat, (13, 16) if up else (0, 3))]
+    elif kin in SLOPES:  # a stack of steps inside it, one sixteenth high
+        profile, out = np.array([*(q := SLOPES[kin][s["half"] == "upper"]), q[0]], float) * 16, []
+        for h in range(16):  # how far it reaches from its back at the foot and at the top of each step
+            ends = [max((a[0] + (b[0] - a[0]) * (z - a[1]) / (b[1] - a[1]) if a[1] != b[1] else max(a[0], b[0]) for a, b in zip(profile, profile[1:]) if min(a[1], b[1]) <= z <= max(a[1], b[1])), default=0) for z in (h, h + 1)]
+            out += [(turns, flat, (16 - int(min(ends)), 16), (h, h + 1))] if min(ends) >= 1 else []
     elif kin == "sail":
         out = [(turns, flat, (6, 10), flat)] if s["facing"] in SIDES else [(0, flat, flat, (6, 10))]
     else:
@@ -206,7 +214,7 @@ def joined(a: dict[Cell, str], b: dict[Cell, str], cell: Cell, axis: int, way: i
 
 
 def pieces(cells: dict[Cell, str]) -> list[set[Cell]]:
-    """What holds together by itself, the largest first."""
+    """What holds together by itself, the largest first. What hangs on a chain belongs to what the chain hangs from."""
     left, out = {c for c, s in cells.items() if role(s) in (SOLID, PARTIAL)}, []
     while left:
         group, todo = set(), [left.pop()]
@@ -217,7 +225,23 @@ def pieces(cells: dict[Cell, str]) -> list[set[Cell]]:
                     left.remove(n)
                     todo.append(n)
         out.append(group)
-    return sorted(out, key=len, reverse=True)
+    out.sort(key=len, reverse=True)
+
+    def hook(group: set[Cell]) -> Cell | None:
+        """The block over the chain that this hangs on."""
+        for x, y, z in group:
+            top = z + 1
+            while read(cells.get((x, y, top), "minecraft:lava"))[1:] == ("chain", {"axis": "y", "waterlogged": "false"}):
+                top += 1
+            if top > z + 1 and all(patch(cells[c], 2, side)[7:9, 7:9].all() if c in cells else False for c, side in (((x, y, z), 1), ((x, y, top), 0))):
+                return x, y, top
+        return None
+
+    for group in out[:0:-1]:
+        if (up := hook(group)) and (holder := next((g for g in out if up in g and g is not group), None)):
+            out.remove(group)
+            holder |= group
+    return out
 
 
 def unheld(cells: dict[Cell, str]) -> list[Cell]:
@@ -302,7 +326,7 @@ def check(ship: Placed) -> Report:
         elif not any(joined(mine, theirs, c, axis, way) for c in mine for axis, way in product(range(3), (-1, 1))):
             joints.append(f"{m.name} does not touch {m.parent}, which carries it")
     for m in ship.machines:
-        near = (tuple(int(np.floor(v)) + d for v, d in zip(m.at, step)) for step in product((-1, 0, 1), repeat=3))
+        near = product(*(range(int(np.ceil(v)) - 2, int(np.floor(v)) + 2) for v in m.at))  # alike on both sides when it lies between two blocks
         if not m.reason or not any(c in everything and role(everything[c]) in (SOLID, PARTIAL) for c in near):
             joints.append(f"{m.name}, a machine, has no {'mount within a block of its axle' if m.reason else 'reason'}, {spot(m.at)}")
     shopping: Counter = Counter()

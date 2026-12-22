@@ -1,0 +1,9 @@
+{
+  "parent": "minecraft:block/block",
+  "loader": "neoforge:obj",
+  "model": "neutron:models/block/petal_hinge_drum.obj",
+  "textures": {
+    "gold": "neutron:block/gold_plain",
+    "particle": "neutron:block/gold_plain"
+  }
+}

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from collections import Counter
 import gzip
+import importlib.util
 from pathlib import Path
 import sys
 import unittest
@@ -11,10 +12,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import numpy as np
 
+from ship_parts import block_grid
 from ship_parts.block_grid import KINDS, Blocks, _outline
 from ship_parts.block_mesh import BlockMesh
 from ship_parts.build_check import PARTIAL, SOLID, Machine, Moving, Placed, boxes, check, family, read, role, structure
-from ship_parts.game_blocks import listed
 from ship_parts.koldrun_escort import escort
 
 IRON, LAVA = "neutron:riveted_iron", "minecraft:lava"
@@ -63,6 +64,9 @@ class BuildCheck(unittest.TestCase):
         gap = [((0, 0, 1), IRON), ((0, 0, 3), IRON)]
         self.assertTrue(check(ship(*gap, ((0, 0, 2), IRON))).ok)
         self.one(ship(*gap, ((0, 0, 2), "minecraft:chain")), WHOLE)  # a chain hangs, it does not carry
+        crane = [((0, 0, z), IRON) for z in range(1, 6)] + [((-1, 0, 5), IRON), ((-1, 0, 4), "minecraft:chain"), ((-1, 0, 3), "minecraft:chain"), ((-1, 0, 2), IRON)]
+        self.assertTrue(check(ship(*[c if c[0][0] == 0 else ((c[0][0] - 1, *c[0][1:]), c[1]) for c in crane], ((-1, 0, 5), IRON))).ok)  # but its hook belongs to the crane
+        self.one(ship(*[c for c in crane if c[0] != (-1, 0, 3)][:-1], ((-3, 0, 2), IRON)), WHOLE)
         self.assertIn("1 blocks", check(ship(*gap, ((0, 0, 2), LAVA))).faults[WHOLE][0])
         self.assertTrue(check(Placed("nothing")).faults[WHOLE])
 
@@ -83,6 +87,8 @@ class BuildCheck(unittest.TestCase):
         self.one(ship(machines=[Machine("wheel", "", (2.0, 0.0, 1.0))]), JOINT, "no reason")
         self.one(ship(machines=[Machine("wheel", "It turns.", (2.0, 0.0, 9.0))]), JOINT, "no mount")
         self.assertTrue(check(ship(machines=[Machine("wheel", "It turns.", (2.0, 0.0, 2.0))])).ok)
+        for side in (-3.0, 3.0):  # on the line between two blocks, one beyond the raft's edge
+            self.assertTrue(check(ship(machines=[Machine("wheel", "It turns.", (0.5, side, 0.5))])).ok, side)
 
     def test_what_hangs_is_held(self) -> None:
         up, door = "minecraft:lantern[hanging=true]", "minecraft:spruce_door"
@@ -111,10 +117,13 @@ class BuildCheck(unittest.TestCase):
 
     def test_every_block_of_the_table_has_a_kind_and_fills_what_is_drawn(self) -> None:
         """A block carries only where the drawing shows it: its boxes and the drawn ones reach the same sides."""
-        for name in listed():
+        spec = importlib.util.spec_from_file_location("ship_kinds", block_grid.__file__)  # as it is before the houses add theirs
+        spec.loader.exec_module(ships := importlib.util.module_from_spec(spec))
+        table = {name: k for name, k in KINDS.items() if name in ships.KINDS}
+        for name in {n.partition("[")[0] for k in table.values() for n in k[1:] if n}:
             family(name)
         g = Blocks()
-        for i, (kind, k) in enumerate(KINDS.items()):
+        for i, (kind, k) in enumerate(table.items()):
             for j, shape in enumerate([s for s, name in (("cube", k.cube), ("slab", k.slab), ("half", k.half), ("stairs", k.stairs), ("wall", k.wall), ("own", k.other)) if name]):
                 for facing in range(4):
                     g.put(4 * i, 4 * j, 4 * facing, kind, shape, facing, facing % 2 == 1)
@@ -134,7 +143,7 @@ class BuildCheck(unittest.TestCase):
                 for side in (0, 1):
                     end = lambda a: bool((np.abs(a[:, axis, side] - 16 * side) < 1e-6).any())
                     self.assertEqual(end(drawn), end(filled), (state, axis, side))
-        self.assertEqual({"solid", "partial", "needs support"}, set(seen))
+        self.assertEqual({"solid", "partial", "needs support", "fluid"}, set(seen))
 
     def test_the_structure_file_holds_every_block_with_its_full_state(self) -> None:
         raw = gzip.decompress(structure(ship(((0, 0, 1), "minecraft:spruce_slab"))))
