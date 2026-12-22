@@ -83,6 +83,38 @@ class Eyes(unittest.TestCase):
     def ok(self, eye: Matter, pin: Matter | None = None, axis: tuple = (0, 1, 0), at: tuple = (0, 0, 0)) -> bool:
         return len(through(pin or self.PIN, eye, np.array(at, float), np.array(axis, float))) > 0
 
+    def test_a_pin_that_turns_is_as_thick_as_the_circle_it_sweeps(self) -> None:
+        """The corners of the pin run on a circle of 0.707."""
+        def turning(eye: Matter, pin: Matter = self.PIN, at: tuple = (0, 0, 0)) -> bool:
+            return len(through(pin, eye, np.array(at, float), np.array((0.0, 1, 0)), turns=True)) > 0
+        self.assertTrue(turning(self.eye(0.95)))       # its sides are 0.45 away, but it can shift by 0.24 to the sides and 0.34 across
+        self.assertFalse(self.ok(self.eye(0.95)))
+        self.assertFalse(turning(self.eye(1.0)))       # 0.41 across
+        self.assertFalse(turning(self.eye(0.6)))       # it lies there well, but could not turn
+        self.assertTrue(self.ok(self.eye(0.6)))
+        for n in range(4):
+            self.assertFalse(turning(self.eye(0.95, leave=(n,))), n)
+        off = boxes(((-0.3, -2, -0.5), (0.7, 2, 0.5)))   # it turns about a line beside its middle: 0.86
+        self.assertTrue(turning(self.eye(0.95), off))
+        self.assertFalse(turning(self.eye(0.8), off))
+        self.assertTrue(turning(self.eye(0.8)))
+        stepped = boxes(((-0.5, -1, -0.5), (0.5, 0.5, 0.5)), ((-0.7, 0.5, -0.7), (0.7, 2, 0.7)))
+        self.assertFalse(turning(self.eye(0.95), stepped))   # its thin half fits, its thick half sweeps 0.99
+        self.assertTrue(turning(self.eye(0.95), boxes(((-0.5, -1, -0.5), (0.5, 1, 0.5)), ((-0.7, 1, -0.7), (0.7, 2, 0.7)))))   # a head beside the eye may be wider than the hole
+        for wide in (0.95, 2.2, 9.0):   # a second eye, low enough to be hit, however wide it is
+            low = boxes(((-wide - 1, 1, 0.65), (wide + 1, 2, 1.65)), ((-wide - 1, 1, -1.65), (wide + 1, 2, -0.65)), ((wide, 1, -0.65), (wide + 1, 2, 0.65)), ((-wide - 1, 1, -0.65), (-wide, 2, 0.65)))
+            both = Matter({k: np.concatenate([self.eye(0.95).groups[k], low.groups[k]]) for k in low.groups})
+            self.assertFalse(turning(both), wide)
+        for degrees in (0.25, 7.3, 45):   # no corner hides between two directions
+            c, s, m = np.cos(np.radians(degrees)), np.sin(np.radians(degrees)), np.eye(4)
+            m[0, 0], m[0, 2], m[2, 0], m[2, 2] = c, s, -s, c
+            self.assertFalse(turning(self.eye(0.706), self.PIN.moved(m)), degrees)
+            self.assertTrue(turning(self.eye(0.95), self.PIN.moved(m)), degrees)
+            self.assertFalse(turning(self.eye(0.974), self.PIN.moved(m)), degrees)
+        self.assertTrue(turning(self.eye(0.7072)))
+        self.assertTrue(turning(self.eye(0.97)))       # 0.3718 across
+        self.assertFalse(turning(self.eye(0.974)))     # 0.3774 across
+
     def test_a_closed_eye_holds_up_to_its_clearance(self) -> None:
         self.assertTrue(self.ok(self.eye(0.5)))
         self.assertTrue(self.ok(self.eye(0.75)))       # a quarter on the sides, 0.35 across the corners

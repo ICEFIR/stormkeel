@@ -223,6 +223,7 @@ class Pin:
     eye: str
     at: tuple[float, float, float]     # a point of the line it turns about, and the way that line runs
     axis: tuple[float, float, float]
+    turns: bool = False                # whether its joint turns it about that line, in this eye
 
 
 @dataclass
@@ -554,11 +555,11 @@ def check(ship: Placed) -> Report:
             joints.append(f"{p.pin} is no machine part with an eye in {p.eye}, another assembly")
         else:
             box = Lumps(where[p.pin].matter).box()
-            fits = through(where[p.pin].matter, where[p.eye].matter if p.eye in where else held[eye].blocks(*box), np.array(p.at), np.array(p.axis))
+            fits = through(where[p.pin].matter, where[p.eye].matter if p.eye in where else held[eye].blocks(*box), np.array(p.at), np.array(p.axis), p.turns)
             if len(fits):
                 pinned.setdefault(frozenset((where[p.pin].on, eye)), []).append(fits.reshape(-1, 3))
             else:
-                joints.append(f"{p.pin} is not caught in {p.eye}: it goes through no eye that closes round it with at most {CLEARANCE:g} blocks of play")
+                joints.append(f"{p.pin} is not caught in {p.eye}: it goes through no eye that closes round it with at most {CLEARANCE:g} blocks of play{', and that is clear of the circle it sweeps' if p.turns else ''}")
 
     def hung(name: str, to: str) -> list[np.ndarray]:
         """The places at which an assembly is held by another: block on block, by a machine part on either side, or by a pin."""
@@ -568,7 +569,7 @@ def check(ship: Placed) -> Report:
 
     for m in ship.moving:
         link = m.joint == "link"
-        if m.joint not in ("bearing", "piston", "link"):
+        if m.joint not in ("bearing", "piston", "link", "load"):
             joints.append(f"{m.name} has no bearing or piston")
         elif not leads(m.name):
             joints.append(f"{m.name} does not lead back to the hull")
@@ -578,7 +579,9 @@ def check(ship: Placed) -> Report:
             joints.append(f"{m.far}, at the far end of {m.name}, is carried by nothing else")
         else:
             near, far = ([at for name in names for at in hung(m.name, name)] for names in (carriers(m.parent), [m.far] if link else []))
-            joints += [f"{m.name} does not touch {to}, which carries it" for to, at in ((m.parent, near), (m.far, far)) if to and not at]
+            if m.joint == "load":  # nothing holds it but its weight
+                near = [np.array([c], float) for name in carriers(m.parent) for c in held[m.name].cells if joined(held[m.name].cells, held[name].cells, c, 2, -1)]
+            joints += [f"{m.name} does not {'lie on' if m.joint == 'load' else 'touch'} {to}, which carries it" for to, at in ((m.parent, near), (m.far, far)) if to and not at]
             if near and far:   # with two holds at one end the other end hangs free
                 shape = [u[2].box() for u in held[m.name].units] + [(np.array(c, float), np.array(c, float) + 1) for c in bodies[m.name]]
                 long = np.linalg.norm(np.max([b for _, b in shape], 0) - np.min([a for a, _ in shape], 0))
