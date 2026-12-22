@@ -91,8 +91,8 @@ class FactionDocsTest(unittest.TestCase):
         data = faction_docs.tomllib.loads(SOURCE)
         self.assertEqual(faction_docs.wars(data), 3)
         data["default_relation"]["raiders"] = faction_docs.WAR_AT  # the Rust test in factions.rs expects the same
-        self.assertEqual(faction_docs.wars(data), 18)
-        self.assertIn("18 pairs start at war", faction_docs.page(data))
+        self.assertEqual(faction_docs.wars(data), 17)
+        self.assertIn("17 pairs start at war", faction_docs.page(data))
 
     def test_one_rename_reaches_every_page_and_the_map(self):
         with tempfile.TemporaryDirectory() as td:

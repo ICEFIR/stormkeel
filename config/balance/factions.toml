@@ -170,34 +170,58 @@ rank = "minor"
 #   friends 300 to 1000, uneasy_trade and secret_deal -299 to 299, hostile -1000 to -300.
 # At -500 or lower a pair is at war: every such pair raises what all cities consume.
 [[tie]]
-between = ["koldrun_hawk", "ilora_hawk"]
-kind = "hostile"
-start = -750
-reason = "Mega-drills shake the Lift-Rings, and {ilora_hawk} answers with missile strikes."
-
-[[tie]]
-between = ["koldrun_hawk", "koldrun_guard"]
+between = ["solaric_hawk", "solaric_trader"]
 kind = "uneasy_trade"
-start = -180
-reason = "They share one mountain, but {koldrun_guard} blocks the deepest drills and guards the Vaults."
+start = 50
+reason = "{solaric_hawk} needs the traders' taxes and honey; {solaric_trader} fights every war tax and gate tariff."
 
 [[tie]]
-between = ["koldrun_guard", "ilora_fleet"]
+between = ["solaric_hawk", "koldrun_hawk"]
+kind = "uneasy_trade"
+start = -100
+reason = "{solaric_hawk} buys deep alloy from the same hawks it faces across the border."
+
+[[tie]]
+between = ["solaric_hawk", "ilora_hawk"]
 kind = "hostile"
-start = -650
-reason = "The flak guns of {koldrun_guard} fire on every fae fleet that strikes at the mountains."
+start = -450
+reason = "{ilora_hawk} wants no human guns near its Lift-Rings; {solaric_hawk} garrisons the Sky-Gates."
 
 [[tie]]
-between = ["koldrun_works", "solaric_works"]
-kind = "friends"
-start = 550
-reason = "Heavy metal workers who respect each other's craft."
+between = ["solaric_hawk", "ilora_fleet"]
+kind = "hostile"
+start = -320
+reason = "Two war fleets claim the same sky."
 
 [[tie]]
-between = ["koldrun_trader", "solaric_trader"]
-kind = "friends"
-start = 420
+between = ["solaric_hawk", "minor_towns"]
+kind = "uneasy_trade"
+start = 50
+reason = "The free docks dodge imperial taxes, yet count on {solaric_hawk} patrols when raiders come."
+
+[[tie]]
+between = ["solaric_trader", "koldrun_trader"]
+kind = "uneasy_trade"
+start = 150
 reason = "Partners on the Amber-Iron Spine who haggle forever over honey and tungsten."
+
+[[tie]]
+between = ["solaric_trader", "ilora_trader"]
+kind = "uneasy_trade"
+start = 100
+reason = "Copper and grain for cut crystal and ice, at prices {solaric_trader} keeps squeezing."
+
+[[tie]]
+between = ["solaric_trader", "minor_raiders"]
+kind = "secret_deal"
+start = -120
+reason = "Rival trade houses quietly pay {minor_raiders} crews to raid each other's convoys."
+
+[[tie]]
+between = ["solaric_trader", "minor_forest"]
+kind = "uneasy_trade"
+start = -260
+reason = "{solaric_trader} wants forest timber; {minor_forest} resents its smoke."
 
 [[tie]]
 between = ["solaric_scholars", "ilora_scholars"]
@@ -212,37 +236,85 @@ start = -600
 reason = "{ilora_hawk} hunts the crystal smuggling that feeds the cages of {solaric_scholars}."
 
 [[tie]]
-between = ["ilora_trader", "solaric_trader"]
-kind = "friends"
-start = 340
-reason = "Copper and grain go up, cut crystal and ice come down."
+between = ["solaric_scholars", "minor_nomads"]
+kind = "secret_deal"
+start = 150
+reason = "{minor_nomads} sells Vault charts and odd parts before the war fleet's inspectors see them."
 
 [[tie]]
-between = ["ilora_trader", "ilora_hawk"]
+between = ["solaric_works", "koldrun_works"]
+kind = "friends"
+start = 550
+reason = "Heavy metal workers who respect each other's craft."
+
+[[tie]]
+between = ["koldrun_hawk", "ilora_hawk"]
+kind = "hostile"
+start = -750
+reason = "Mega-drills shake the Lift-Rings, and {ilora_hawk} answers with missile strikes."
+
+[[tie]]
+between = ["koldrun_hawk", "koldrun_guard"]
+kind = "hostile"
+start = -350
+reason = "{koldrun_guard} blocks the deep drills and keeps {koldrun_hawk} out of the Vaults."
+
+[[tie]]
+between = ["koldrun_hawk", "minor_hills"]
+kind = "uneasy_trade"
+start = -50
+reason = "The hill camps sell ore to {koldrun_hawk}, but its drills bring down their shafts."
+
+[[tie]]
+between = ["koldrun_guard", "ilora_fleet"]
+kind = "hostile"
+start = -650
+reason = "The flak guns of {koldrun_guard} fire on every fae fleet that strikes at the mountains."
+
+[[tie]]
+between = ["koldrun_trader", "minor_towns"]
+kind = "friends"
+start = 350
+reason = "Free towns send honest grain and honey into the mountain passes."
+
+[[tie]]
+between = ["ilora_hawk", "ilora_trader"]
 kind = "uneasy_trade"
 start = -160
 reason = "{ilora_hawk} calls the open port careless and threatens it with sanctions."
 
 [[tie]]
-between = ["solaric_hawk", "ilora_fleet"]
+between = ["ilora_hawk", "minor_forest"]
 kind = "hostile"
-start = -320
-reason = "Two war fleets claim the same sky."
+start = -350
+reason = "{minor_forest} stayed on the ground when the islands rose, and never forgave the court's pride."
+
+[[tie]]
+between = ["ilora_trader", "minor_forest"]
+kind = "uneasy_trade"
+start = 50
+reason = "Wild honey goes up and sweets come down, but court ships stay out of the trees."
 
 [[tie]]
 between = ["minor_forest", "minor_towns"]
-kind = "uneasy_trade"
-start = 280
+kind = "friends"
+start = 400
 reason = "The quiet Canopy Run: light timber and wild honey, with hardly any tolls."
 
 [[tie]]
-between = ["minor_forest", "solaric_trader"]
-kind = "uneasy_trade"
-start = -260
-reason = "{solaric_trader} wants forest timber; {minor_forest} resents its smoke."
+between = ["minor_towns", "minor_hills"]
+kind = "friends"
+start = 400
+reason = "The hill camps patch starter skiffs in return for river timber and bread."
 
 [[tie]]
-between = ["minor_raiders", "solaric_trader"]
-kind = "secret_deal"
-start = -120
-reason = "Rival trade houses quietly pay {minor_raiders} crews to raid each other's convoys."
+between = ["minor_hills", "minor_nomads"]
+kind = "friends"
+start = 400
+reason = "Spare gears and cave charts for a safe winter anchorage."
+
+[[tie]]
+between = ["minor_raiders", "minor_nomads"]
+kind = "uneasy_trade"
+start = -50
+reason = "The nomads pay a toll in old brass, and {minor_raiders} leaves their trains alone."
