@@ -16,7 +16,7 @@ import numpy as np
 import joins_table
 from ship_parts.block_grid import FITTED, LINES, Blocks, Kind, _outline
 from ship_parts.block_mesh import BlockMesh
-from ship_parts.build_check import PARTIAL, SOLID, TABLE, Machine, Moving, Placed, boxes, check, family, links, read, role, structure
+from ship_parts.build_check import PARTIAL, SIDES, SOLID, TABLE, WAYS, Machine, Moving, Placed, boxes, check, family, links, read, role, structure, surface
 from ship_parts.koldrun_escort import escort
 from ship_parts.koldrun_parts import Ship
 from ship_parts.koldrun_ship import placed
@@ -194,6 +194,32 @@ class BuildCheck(unittest.TestCase):
             self.one(ship(*bad), HELD)
         self.one(ship(((2, 0, 2), way("down"))), HELD)   # what turns with the gun is no part of the hull's lines
         self.one(ship(((0, 0, 1), way("down")), ((0, 0, 2), IRON)), WHOLE)   # and no line carries a block
+
+    def test_a_line_over_half_a_block_holds_where_the_game_counts_the_middle(self) -> None:
+        """The middle belongs to the half above, east or south of it, so of four uprights turned round only two hold a line across them."""
+        for half, holds in (("south", True), ("east", True), ("north", False), ("west", False)):
+            for line in ("neutron:gold_line", "neutron:crystal_conduit_half[face=down]"):
+                p = ship(((0, 0, 1), f"neutron:weathered_copper_shingle_upright_slab[side={half}]"), ((0, 0, 2), line))
+                with self.subTest(half, line=line):
+                    self.assertEqual(check(p).ok, True) if holds else self.one(p, HELD)
+        for half, holds in (("top", True), ("bottom", False)):
+            for side in SIDES:   # from any side the upper half has it
+                self.assertEqual(surface(f"minecraft:spruce_slab[type={half}]", side), holds, (half, side))
+
+    def test_what_a_line_lies_on_is_the_same_after_a_quarter_turn(self) -> None:
+        """Every support but those whose edge runs exactly through the middle, seen from every side."""
+        turn = dict(zip(SIDES, SIDES[1:] + SIDES[:1])) | {"up": "up", "down": "down"}
+        middle, seen = lambda state, face: any(8 in box[a] for box in boxes(state) for a in (0, 1) if a != WAYS[face][0]), 0
+        for plain in ("minecraft:spruce_slab", "minecraft:spruce_stairs", "minecraft:spruce_trapdoor", "neutron:white_ceramic_steep_slope", "neutron:white_ceramic_shallow_slope",
+                      "neutron:white_ceramic_upright_slab", "neutron:crystal_spire", "neutron:cut_crystal", "neutron:petal_hinge"):
+            for state in joins_table.states(plain):
+                s = read(state)[2]
+                other = f"{plain}[{','.join(f'{k}={turn.get(v, v) if k in ('facing', 'side') else {'x': 'z', 'z': 'x'}.get(v, v) if k == 'axis' else v}' for k, v in s.items())}]"
+                for face in WAYS:
+                    if not middle(state, face):
+                        seen += 1
+                        self.assertEqual(surface(state, face), surface(other, turn[face]), (state, face))
+        self.assertGreater(seen, 300)
 
     def test_small_models_stand_on_each_other_and_carry(self) -> None:
         spire = lambda part, facing="up": f"neutron:crystal_spire[part={part},facing={facing}]"
