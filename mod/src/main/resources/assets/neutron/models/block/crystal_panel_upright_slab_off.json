@@ -1,0 +1,61 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "all": "neutron:block/crystal_panel_off",
+    "half": "neutron:block/crystal_panel_half_off",
+    "particle": "neutron:block/crystal_panel_off"
+  },
+  "elements": [
+    {
+      "from": [
+        0,
+        0,
+        0
+      ],
+      "to": [
+        16,
+        16,
+        8
+      ],
+      "faces": {
+        "down": {
+          "texture": "#half",
+          "cullface": "down",
+          "uv": [
+            8,
+            0,
+            16,
+            16
+          ],
+          "rotation": 90
+        },
+        "up": {
+          "texture": "#half",
+          "cullface": "up",
+          "uv": [
+            0,
+            0,
+            8,
+            16
+          ],
+          "rotation": 90
+        },
+        "north": {
+          "texture": "#all",
+          "cullface": "north"
+        },
+        "south": {
+          "texture": "#all"
+        },
+        "west": {
+          "texture": "#half",
+          "cullface": "west"
+        },
+        "east": {
+          "texture": "#half",
+          "cullface": "east"
+        }
+      }
+    }
+  ]
+}
