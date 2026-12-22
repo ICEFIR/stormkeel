@@ -17,11 +17,15 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.server.ServerAboutToStartEvent;
 import net.neoforged.neoforge.event.server.ServerStartedEvent;
-import net.neoforged.neoforge.event.server.ServerStoppingEvent;
+import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
+import org.jetbrains.annotations.Nullable;
 
+import java.io.IOException;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -29,15 +33,17 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.LongPredicate;
+import java.util.function.Supplier;
 
 /**
- * Server-authoritative runtime host for the Rust SIMD simulation bridge (`ABI_VERSION = 10`).
+ * Server-authoritative runtime host for the Rust SIMD simulation bridge.
  *
- * Manages lifecycle (`ServerStartedEvent` -> `ServerTickEvent.Post` -> `ServerStoppingEvent`),
- * atomic Overworld `SavedData` UTF-8 TOML snapshots, Overworld player bubble hydration, the
+ * Manages lifecycle (`ServerAboutToStartEvent` -> `ServerTickEvent.Post` -> `ServerStoppedEvent`),
+ * the simulation's part of the level's save, Overworld player bubble hydration, the
  * loaded blocks with synced state, per-player interaction throttling, and a per-player
  * per-tick 4-tier byte budget (`P0` critical always preserved, `P3` shed first, D-004, D-008).
  */
@@ -48,7 +54,6 @@ public final class NeutronSimManager {
     private static final int OUTPUT_BUFFER_BYTES = 131_072;
     private static final int PAYLOAD_HEADER_BYTES = 12;
     private static final int BUBBLE_UPDATE_INTERVAL_TICKS = 10;
-    private static final int SNAPSHOT_FLUSH_INTERVAL_TICKS = 600;
     private static final float BUBBLE_HYDRATE_RADIUS = 256.0f;
     private static final float BUBBLE_DEHYDRATE_RADIUS = 320.0f;
     private static final float FIXED_TICK_DT = 0.05f;
@@ -66,8 +71,9 @@ public final class NeutronSimManager {
     private int nextCommandTag = 1;
     private int registeredCanonicalShips = 0;
     private long totalShedCues = 0L;
-    private NativeSimBridge.StepSummary lastSummary =
+    private static final NativeSimBridge.StepSummary NO_SUMMARY =
         new NativeSimBridge.StepSummary(NativeSimBridge.ABI_VERSION, NativeSimBridge.STATUS_INVALID_WORLD, 0, 0, 0, 0, 0, 0, 0L);
+    private NativeSimBridge.StepSummary lastSummary = NO_SUMMARY;
 
     private final List<NeutronSimEventsPayload.AudioCueDto> tickAudioStaging = new ArrayList<>(48);
     private final List<NeutronSimEventsPayload.VfxCueDto> tickVfxStaging = new ArrayList<>(64);
@@ -88,6 +94,11 @@ public final class NeutronSimManager {
 
     public static NeutronSimManager getInstance() {
         return INSTANCE;
+    }
+
+    /** The running simulation. */
+    public @Nullable NativeSimBridge bridge() {
+        return bridge;
     }
 
     public boolean isRunning() {
@@ -195,43 +206,72 @@ public final class NeutronSimManager {
         return 0;
     }
 
-    public void onServerStarted(ServerStartedEvent event) {
-        closeInternal();
-        MinecraftServer server = event.getServer();
-        ServerLevel overworld = server.overworld();
-        this.savedData = NeutronWorldSavedData.getOrCreate(overworld);
+    /** Before any level is loaded, so that a world whose simulation is refused stays exactly as it is. */
+    public void onServerAboutToStart(ServerAboutToStartEvent event) {
+        load(NeutronWorldSavedData.file(event.getServer()));
+    }
 
+    void load(Path file) {
+        load(file, () -> new NativeSimBridge(INPUT_BUFFER_BYTES, OUTPUT_BUFFER_BYTES));
+    }
+
+    /**
+     * Go on with the stored simulation; start a new one only if there is no file. Throws if there is one that cannot
+     * go on, whatever the reason, because the next save would otherwise replace it.
+     */
+    void load(Path file, Supplier<NativeSimBridge> library) {
+        byte[] stored;
         try {
-            this.bridge = new NativeSimBridge(INPUT_BUFFER_BYTES, OUTPUT_BUFFER_BYTES);
-            String existingToml = savedData.snapshotToml();
-            if (existingToml != null && !existingToml.isEmpty()) {
-                int status = bridge.importWorldSnapshot(existingToml);
-                if (status == NativeSimBridge.STATUS_OK) {
-                    NeutronMod.LOGGER.info(
-                        "Restored Stormkeel Rust macro-world snapshot ({} UTF-8 bytes, ABI v{})",
-                        savedData.snapshotByteLength(),
-                        NativeSimBridge.ABI_VERSION
-                    );
-                } else {
-                    NeutronMod.LOGGER.warn(
-                        "Stored Neutron snapshot returned status {}; starting fresh canonical world",
-                        status
-                    );
-                }
-            } else {
-                NeutronMod.LOGGER.info(
-                    "Initialized fresh Stormkeel Rust SIMD world (ABI v{})",
-                    NativeSimBridge.ABI_VERSION
-                );
+            stored = NeutronWorldSavedData.read(file);
+        } catch (IOException | RuntimeException e) {
+            throw refused(file, e);
+        }
+        try {
+            bridge = library.get();
+            if (stored != null) {
+                bridge.importWorldSnapshot(stored);
             }
-            // Register default canonical flagship graph slot 0 for immediate drydock/damage testing.
-            ensureCanonicalShipRegistered(SubLevelAdapter.MAIN_WORLD_SUBLEVEL_ID, 0);
-        } catch (Throwable t) {
-            NeutronMod.LOGGER.error(
-                "Failed to initialize Stormkeel Rust native sim bridge; running in degraded no-sim mode",
-                t
-            );
-            closeInternal();
+        } catch (RuntimeException | LinkageError e) {
+            closeBridge();
+            if (stored != null) {
+                throw refused(file, e);
+            }
+            NeutronMod.LOGGER.error("The native simulation cannot start; this new world runs without it", e);
+            return;
+        }
+        NativeSimBridge.WorldState state = bridge.worldState();
+        serverTickCounter = state.tick();
+        registeredCanonicalShips = state.ships();
+        NeutronMod.LOGGER.info(
+            "Simulation runs from tick {} with {} ships, hash {} (ABI v{})",
+            state.tick(), state.ships(), Long.toHexString(state.hash()), NativeSimBridge.ABI_VERSION
+        );
+        // Register default canonical flagship graph slot 0 for immediate drydock/damage testing.
+        ensureCanonicalShipRegistered(SubLevelAdapter.MAIN_WORLD_SUBLEVEL_ID, 0);
+    }
+
+    private static IllegalStateException refused(Path file, Throwable why) {
+        Throwable root = why;
+        while (root.getCause() != null) {
+            root = root.getCause();
+        }
+        return new IllegalStateException(
+            "The saved simulation in " + file.toAbsolutePath().normalize() + " cannot be used: " + Objects.requireNonNullElse(root.getMessage(), root.toString())
+                + ". The world does not start, and nothing in it was changed. Without this file the simulation starts"
+                + " anew: cities, politics and ship damage are then lost. To do that, move the file away.",
+            why
+        );
+    }
+
+    public void onServerStarted(ServerStartedEvent event) {
+        saveWith(NeutronWorldSavedData.getOrCreate(event.getServer().overworld()));
+    }
+
+    /** From now on every save of the level holds the state of the simulation. */
+    void saveWith(NeutronWorldSavedData data) {
+        if (bridge != null) {
+            savedData = data;
+            data.follow(bridge::exportWorldSnapshot);
         }
     }
 
@@ -261,10 +301,6 @@ public final class NeutronSimManager {
         }
 
         stepAndDispatch(server.overworld(), FIXED_TICK_DT, 0);
-
-        if (serverTickCounter % SNAPSHOT_FLUSH_INTERVAL_TICKS == 0 && savedData != null) {
-            flushSnapshotSafe();
-        }
     }
 
     /** A new connection knows nothing. The next tick sends what it needs. */
@@ -367,11 +403,9 @@ public final class NeutronSimManager {
         }
     }
 
-    public void onServerStopping(ServerStoppingEvent event) {
-        if (bridge != null && savedData != null) {
-            flushSnapshotSafe();
-        }
-        closeInternal();
+    /** The server's last save comes after `ServerStoppingEvent`, so the simulation has to live until this one. */
+    public void onServerStopped(ServerStoppedEvent event) {
+        close();
     }
 
     /**
@@ -552,16 +586,11 @@ public final class NeutronSimManager {
         };
     }
 
-    private void flushSnapshotSafe() {
-        try {
-            String snap = bridge.exportWorldSnapshot();
-            savedData.updateSnapshot(snap);
-        } catch (Throwable t) {
-            NeutronMod.LOGGER.error("Failed to export Stormkeel macro-world snapshot", t);
+    private void closeBridge() {
+        if (savedData != null) {
+            savedData.follow(null);
+            savedData = null;
         }
-    }
-
-    private void closeInternal() {
         if (bridge != null) {
             try {
                 bridge.close();
@@ -570,7 +599,18 @@ public final class NeutronSimManager {
             }
             bridge = null;
         }
-        savedData = null;
+    }
+
+    /** Forget everything of this server. In single player the next world starts in the same process. */
+    void close() {
+        if (bridge != null) {
+            NativeSimBridge.WorldState state = bridge.worldState();
+            NeutronMod.LOGGER.info(
+                "Simulation ends at tick {} with {} ships, hash {}", state.tick(), state.ships(), Long.toHexString(state.hash())
+            );
+        }
+        closeBridge();
+        lastSummary = NO_SUMMARY;
         serverTickCounter = 0L;
         simStepCounter = 0L;
         playerSync.clear();
