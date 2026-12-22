@@ -24,12 +24,16 @@ const STIFFEST: f64 = 1e5;
 /// Rounds of re-centring springs and friction limits.
 const ROUNDS: usize = 30;
 /// Newton steps per round.
-const STEPS: usize = 25;
-/// Closing speed that counts as solved, m/s: a hundredth of a millimetre per second.
-const CLOSED: f64 = 1e-5;
+const STEPS: usize = 20;
+/// Closing speed that counts as solved, m/s. For ships that move: less than a thousandth of a
+/// millimetre per substep. For pushing overlap apart, which adds no speed: a tenth of one.
+pub const EXACT: f64 = 5e-5;
+pub const ROUGH: f64 = 5e-3;
 /// Change of contact speeds between rounds that counts as settled, relative to the fastest contact.
 /// Redundant contacts can pass friction among each other for long without moving anything.
-const SETTLED: f64 = 1e-4;
+const SETTLED: f64 = 3e-4;
+/// Rounds after which friction may stay as it is, provided that nothing closes.
+const ENOUGH: usize = 5;
 
 #[derive(Clone, Copy)]
 pub struct Mover {
@@ -194,6 +198,7 @@ fn root(tree: &mut [usize], mut i: usize) -> usize {
 
 impl Solver {
     /// Finds impulses for all contacts and applies them. Contacts bring their last impulses as a guess.
+    /// `closed` is the closing speed that counts as solved, [`EXACT`] or [`ROUGH`].
     /// Islands that still close faster than `tolerance` stick together, see [`stick_together`].
     pub fn solve(
         &mut self,
@@ -201,6 +206,7 @@ impl Solver {
         movers: &mut [Mover],
         positions: &[DVec3],
         friction: f64,
+        closed: f64,
         tolerance: f64,
     ) -> Outcome {
         let mut outcome = Outcome::default();
@@ -210,8 +216,13 @@ impl Solver {
         self.stale.clear();
         self.stale.resize(n, false);
         self.working.clear();
+        // Contacts that almost close join at once: growing an island later means solving it again.
+        let fastest = contacts
+            .iter()
+            .fold(0.0, |m: f64, c| m.max(c.start.length()));
+        let almost = -0.05 * fastest;
         for c in contacts.iter() {
-            let works = c.impulse[0] > 0.0 || c.closing(movers) > 0.0;
+            let works = c.impulse[0] > 0.0 || c.closing(movers) > almost;
             self.working.push(works);
             if works {
                 self.mark(c);
@@ -248,8 +259,9 @@ impl Solver {
             self.order.sort_unstable();
             let order = std::mem::take(&mut self.order);
             for island in order.chunk_by(|x, y| x.0 == y.0) {
-                let one =
-                    self.solve_island(island, contacts, movers, positions, friction, tolerance);
+                let one = self.solve_island(
+                    island, contacts, movers, positions, friction, closed, tolerance,
+                );
                 outcome.newton_steps += one.newton_steps;
                 outcome.residual = outcome.residual.max(one.residual);
                 outcome.stuck += one.stuck;
@@ -266,7 +278,7 @@ impl Solver {
                 } else {
                     c.closing(movers)
                 };
-                if closing > CLOSED {
+                if closing > closed {
                     self.working[i] = true;
                     self.mark(c);
                     grown = true;
@@ -298,6 +310,7 @@ impl Solver {
         movers: &mut [Mover],
         positions: &[DVec3],
         friction: f64,
+        closed: f64,
         tolerance: f64,
     ) -> Outcome {
         self.bodies.clear();
@@ -327,7 +340,7 @@ impl Solver {
         }));
         let mut outcome = self
             .newton
-            .solve(&mut self.contacts, &mut self.movers, friction);
+            .solve(&mut self.contacts, &mut self.movers, friction, closed);
         if outcome.residual > tolerance {
             self.centres.clear();
             self.centres
@@ -354,6 +367,8 @@ struct Newton {
     /// Velocities without contact, and the current guess.
     free: Vec<[DVec3; 2]>,
     now: Vec<[DVec3; 2]>,
+    /// The guess before the round at hand.
+    good: Vec<[DVec3; 2]>,
     step: Vec<[DVec3; 2]>,
     /// Impulses the springs are centred on, and the friction limits.
     centre: Vec<Impulse>,
@@ -368,7 +383,13 @@ struct Newton {
 
 impl Newton {
     /// Finds impulses for all contacts and applies them.
-    fn solve(&mut self, contacts: &mut [Contact], movers: &mut [Mover], friction: f64) -> Outcome {
+    fn solve(
+        &mut self,
+        contacts: &mut [Contact],
+        movers: &mut [Mover],
+        friction: f64,
+        closed: f64,
+    ) -> Outcome {
         let mut outcome = Outcome::default();
         if contacts.is_empty() {
             return outcome;
@@ -377,7 +398,6 @@ impl Newton {
         self.free.extend(movers.iter().map(|m| [m.vel, m.spin]));
         let heaviest = movers.iter().fold(0.0, |m: f64, b| m.max(b.mass));
         let lightest = movers.iter().fold(f64::INFINITY, |m: f64, b| m.min(b.mass));
-        let mut stiff = heaviest * STIFF;
         let fastest = contacts
             .iter()
             .fold(0.0, |m: f64, c| m.max(c.start.length()));
@@ -395,6 +415,17 @@ impl Newton {
             c.impulse = *p;
             push(movers, c, c.world_impulse());
         }
+        // A spring that reaches the crushing limit within a hair's breadth is as good as a jump, and
+        // jumps are what Newton's method cannot see coming. So the limit is spread over the speeds at hand.
+        let weakest = contacts
+            .iter()
+            .fold(f64::INFINITY, |m: f64, c| m.min(c.limit));
+        // Measured with the remembered impulses in place, because in a steady press they are nearly right.
+        let worst = contacts
+            .iter()
+            .fold(0.0, |m: f64, c| m.max(c.closing(movers)));
+        let mut stiff = (heaviest * STIFF).min(weakest / worst.max(closed * 100.0));
+        let mut top = heaviest * STIFFEST;
         self.now.clear();
         self.now.extend(movers.iter().map(|m| [m.vel, m.spin]));
         self.last.clear();
@@ -403,9 +434,20 @@ impl Newton {
         for round in 0..ROUNDS {
             // Newton may stop when its error in any impulse hardly moves the lightest body, or drowns in
             // rounding. An impulse error e costs e * e / stiff of energy.
-            let error = (lightest * CLOSED * 0.1).max(heaviest * fastest * 1e-13);
+            let error = (lightest * closed * 0.1).max(heaviest * fastest * 1e-13);
             let fine = error * error / stiff;
-            outcome.newton_steps += self.minimise(contacts, movers, stiff, fine);
+            self.good.clone_from(&self.now);
+            let (steps, found) = self.minimise(contacts, movers, stiff, fine);
+            outcome.newton_steps += steps;
+            if !found {
+                // Too stiff to find a way from here. Centring springs on an unfinished search would only
+                // carry its error on, so go back and try with softer ones.
+                std::mem::swap(&mut self.good, &mut self.now);
+                top = stiff * 0.5;
+                stiff *= 0.1;
+                outcome.residual = outcome.residual.max(worst);
+                continue;
+            }
             // The impulses decide: velocities follow from them exactly.
             for (m, free) in movers.iter_mut().zip(&self.free) {
                 [m.vel, m.spin] = *free;
@@ -434,14 +476,14 @@ impl Newton {
             for (now, m) in self.now.iter_mut().zip(movers.iter()) {
                 *now = [m.vel, m.spin];
             }
-            let solved = outcome.residual <= CLOSED.max(fastest * 1e-6);
-            let steady = change.sqrt() <= CLOSED.max(fastest * SETTLED);
+            let solved = outcome.residual <= closed.max(fastest * 1e-6);
+            let steady = change.sqrt() <= closed.max(fastest * SETTLED);
             // Without friction one good round is enough; with it the limits need a second opinion.
-            if solved && (steady || friction == 0.0) {
+            if solved && (steady || friction == 0.0 || round >= ENOUGH) {
                 break;
             }
             if !solved && outcome.residual > before * 0.3 {
-                stiff = (stiff * STIFFER).min(heaviest * STIFFEST);
+                stiff = (stiff * STIFFER).min(top);
             }
             before = outcome.residual;
         }
@@ -449,7 +491,14 @@ impl Newton {
     }
 
     /// Newton's method with an exact line search on the current springs. Leaves the slips up to date.
-    fn minimise(&mut self, contacts: &[Contact], movers: &[Mover], stiff: f64, fine: f64) -> u32 {
+    /// Returns the steps taken and whether they reached the minimum.
+    fn minimise(
+        &mut self,
+        contacts: &[Contact],
+        movers: &[Mover],
+        stiff: f64,
+        fine: f64,
+    ) -> (u32, bool) {
         let at = |v: &[[DVec3; 2]], c: &Contact| {
             let side = |i: usize, r: DVec3| v.get(i).map_or(DVec3::ZERO, |v| v[0] + v[1].cross(r));
             c.axes.transpose() * (side(c.a, c.ra) - side(c.b, c.rb))
@@ -482,10 +531,10 @@ impl Newton {
             }
             // The step just taken made this gain; once springs stop switching, one step is exact.
             if gain <= fine {
-                return steps;
+                return (steps, true);
             }
         }
-        STEPS as u32
+        (STEPS as u32, false)
     }
 
     /// The step length where the energy stops falling. Its slope only ever rises along the way.

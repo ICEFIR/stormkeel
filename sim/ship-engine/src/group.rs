@@ -18,7 +18,7 @@ use crate::contact::{
 };
 use crate::grid::{BRICK, Shape};
 use crate::hull::Block;
-use crate::solver::{Contact, FIXED, Impulse, Mover, Solver};
+use crate::solver::{Contact, EXACT, FIXED, Impulse, Mover, ROUGH, Solver};
 use crate::world::{MAX_SPEED, StepStats, TICK, Terrain};
 
 /// Substep lengths are whole multiples of this fraction of a tick.
@@ -57,8 +57,9 @@ pub(crate) struct Held {
     anchor: DVec3,
     /// Force along the solver axes. Not an impulse, because substeps vary in length.
     pub force: Impulse,
-    /// Speed at which overlap is being pushed apart.
+    /// Speed at which overlap is being pushed apart, and the force that took last time.
     push: f64,
+    push_force: f64,
     /// Blocks that share this contact's load.
     blocks: f64,
 }
@@ -170,6 +171,7 @@ struct Buffers {
     /// Pair and held contact behind each solver contact.
     owners: Vec<(usize, usize)>,
     pushes: Vec<Contact>,
+    pushed: Vec<(usize, usize)>,
     movers: Vec<Mover>,
     /// Velocities before the substep.
     before: Vec<(DVec3, DVec3)>,
@@ -340,6 +342,7 @@ impl Group {
         work.contacts.clear();
         work.owners.clear();
         work.pushes.clear();
+        work.pushed.clear();
         for (at, p) in self.pairs.iter_mut().enumerate() {
             if p.state.held.is_empty() {
                 continue;
@@ -395,6 +398,7 @@ impl Group {
             &mut work.movers,
             &work.centres,
             env.friction,
+            EXACT,
             tolerance,
         );
 
@@ -403,6 +407,7 @@ impl Group {
         let sunk = |(c, owner)| push(owner) > 0.0 && !Contact::gave_way(c);
         if work.contacts.iter().zip(&work.owners).any(sunk) {
             for (c, owner) in work.contacts.iter().zip(&work.owners) {
+                let (at, i) = *owner;
                 let floor = if c.gave_way() {
                     f64::NEG_INFINITY
                 } else {
@@ -414,15 +419,17 @@ impl Group {
                     let normal = c.axes.x_axis;
                     let arms = (c.ra, c.rb);
                     let ends = (c.a, c.b);
-                    let new =
-                        Contact::new(&work.movers, ends, arms, normal, floor, c.limit, [0.0; 3]);
+                    let guess = [pairs[at].state.held[i].push_force * h, 0.0, 0.0];
+                    let movers = &work.movers;
+                    let new = Contact::new(movers, ends, arms, normal, floor, c.limit, guess);
                     work.pushes.push(new);
+                    work.pushed.push((at, i));
                 }
             }
             let (pushes, movers) = (&mut work.pushes, &mut work.movers);
             let pushed = work
                 .solver
-                .solve(pushes, movers, &work.centres, 0.0, tolerance);
+                .solve(pushes, movers, &work.centres, 0.0, ROUGH, tolerance);
             self.stats.newton_steps += pushed.newton_steps;
         }
 
@@ -469,8 +476,9 @@ impl Group {
                 p.state.travel += p.near_speed(&self.bodies) * h;
             }
         }
-        for c in &work.pushes {
+        for (c, &(at, i)) in work.pushes.iter().zip(&work.pushed) {
             c.undo(&mut work.movers, &work.shift);
+            self.pairs[at].state.held[i].push_force = c.impulse[0] / h;
         }
         for (b, m) in self.bodies.iter_mut().zip(&work.movers) {
             (b.vel, b.spin) = (m.vel, m.spin);
@@ -714,6 +722,7 @@ impl Pair {
                 anchor: map.invert(touch.point),
                 force: before.map_or([0.0; 3], |i| state.old[i].force),
                 push: 0.0,
+                push_force: before.map_or(0.0, |i| state.old[i].push_force),
                 blocks,
             });
         }
@@ -786,7 +795,7 @@ impl PairState {
             for v in [h.touch.point, h.touch.normal, h.anchor] {
                 v.to_array().iter().for_each(|v| mix(v.to_bits()));
             }
-            let rest = [h.touch.gap, h.blocks];
+            let rest = [h.touch.gap, h.blocks, h.push_force];
             rest.iter().chain(&h.force).for_each(|v| mix(v.to_bits()));
         }
         for &(gap, ball, cell) in &self.bearing {
