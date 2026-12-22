@@ -150,6 +150,21 @@ class MinecraftCopyTest(unittest.TestCase):
             self.assertNotEqual(just(recipe, "check:gameTestServer").returncode, 0)
         self.assertEqual([trace for trace in traces if trace.exists()], [])  # all refused before anything is built
 
+    def test_game_tests_and_another_start_of_a_project_build_one_after_the_other(self) -> None:
+        ships = self.root / "ships"
+        (ships / "src").mkdir(parents=True)
+        (ships / "src/Tests.java").write_text("    @GameTest\n" * 2)
+        (ships / "source").write_text("class of the ships")
+        shutil.copy2(self.mod / "java", ships / "java")
+        for number, project in enumerate((self.mod, ships)):
+            with self.subTest(project=project.name):
+                ports = [str(25701 + 10 * number + i) for i in range(3)]
+                runs = [self.start(run, "--project", project.name, MINECRAFT_PORT=port, TESTS="2", CODE="0")
+                        for run, port in zip(("gameTestServer", "server", "gameTestServer"), ports)]
+                self.assertEqual([run.wait(30) for run in runs], [0, 0, 0])
+                self.assertEqual((project / "builds").read_text().split(), ["start", "end"] * 3)
+        self.assertEqual(sorted(p.name for p in (self.root / ".agent-tmp/gates").iterdir()), ["mod.lock", "ships.lock"])
+
     def test_a_later_build_does_not_change_a_running_copy(self) -> None:
         old = self.start("server", MINECRAFT_PORT="25701")
         self.said(self.folder("25701"), old)

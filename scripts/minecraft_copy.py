@@ -222,11 +222,10 @@ def main(argv: list[str]) -> None:
     options, game_args = parser.parse_args(argv[:split]), argv[split + 1:]
     if len(options.project or []) > 1:  # each recipe names its own, so its name says what ran
         fail("the project is chosen already; use the recipe of the other project")
-    name = (options.project or ["mod"])[0]
     # "check:gameTestServer" only checks the options. It is part of the first word, which the recipe writes, so that no
     # option of a caller can turn a test run into a mere check.
     run, only_check = options.run.removeprefix("check:"), options.run.startswith("check:")
-    project = ROOT / name
+    project = ROOT / (options.project or ["mod"])[0]
     if not re.fullmatch(r"[a-z]\w*", run):
         fail(f"'{run}' is not a run")
     if run == TESTS:
@@ -235,8 +234,8 @@ def main(argv: list[str]) -> None:
         refused += ["--keep"] * options.keep + ["--from"] * bool(options.source)
         if refused:
             fail(f"game tests do not accept {' '.join(refused)}: it could skip or change what is tested")
-        for name in ("JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS"):  # the same options through a side door
-            os.environ.pop(name, None)
+        for variable in ("JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS"):  # the same options through a side door
+            os.environ.pop(variable, None)
 
     if only_check:
         return
@@ -257,7 +256,7 @@ def main(argv: list[str]) -> None:
     if options.keep:
         locks.append(take_file(runs / "keep.lock"))
         if locks[-1] is None:
-            fail(f"another copy is using {name}/run")
+            fail(f"another copy is using {project.name}/run")
     memory = MEMORY_DISK / f"minecraft-copy-{os.getuid()}-{hashlib.sha256(str(copy).encode()).hexdigest()[:16]}"
     remove(memory)  # left behind if an earlier run was killed; its game has ended, or we would not hold the port
     make_fresh(copy)
@@ -268,7 +267,7 @@ def main(argv: list[str]) -> None:
     if folder.resolve() != folder:
         fail(f"{folder} is a link")
 
-    build_lock = ROOT / f".agent-tmp/gates/{name}.lock"
+    build_lock = ROOT / f".agent-tmp/gates/{project.name}.lock"
     build_lock.parent.mkdir(parents=True, exist_ok=True)
     building = take_file(build_lock, wait=True)
     compile_mod(project, run, options.gradle, building)
