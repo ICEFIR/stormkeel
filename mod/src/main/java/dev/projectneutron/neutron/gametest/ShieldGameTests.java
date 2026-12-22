@@ -232,7 +232,7 @@ public final class ShieldGameTests {
                 blocks.add(dock.above().east(i));
             }
             built[0] = SubLevelAssemblyHelper.assembleBlocks(level, dock, blocks, new BoundingBox3i(dock.getX(), dock.getY(), dock.getZ(), dock.getX() + 9, dock.getY() + 1, dock.getZ()));
-        }).thenExecuteAfter(2, () -> { // Sable finds a new ship only once it has moved
+        }).thenExecuteAfter(2, () -> { // in the tick that assembles it, no explosion finds its blocks
             ServerSubLevel ship = built[0];
             BlockPos projector = ship.getPlot().getCenterBlock().above();
             Vec3 blast = SubLevelAdapter.outOfPlot(level, Vec3.atCenterOf(projector).add(8.0, 0.0, 1.0));
