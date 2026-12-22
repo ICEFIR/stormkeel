@@ -365,9 +365,8 @@ public final class LineGameTests {
                 if (load == null || moving.getY() == Math.rint(moving.getY())) {
                     continue;
                 }
-                BlockPos anchor = helper.relativePos(load.anchor);
                 lines.forEach(p -> {
-                    String got = joints(load.getContraptionWorld(), p.subtract(anchor), d -> d);
+                    String got = joints(load.getContraptionWorld(), helper.absolutePos(p).subtract(load.anchor), d -> d);
                     helper.assertTrue(got.equals(wanted.get(p)), "on the way, the line at " + p + " joins " + got + ", wanted " + wanted.get(p));
                 });
                 seen[0] = true;
