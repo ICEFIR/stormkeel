@@ -46,6 +46,7 @@ import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -59,6 +60,7 @@ import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.CollisionContext;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import org.jetbrains.annotations.Nullable;
@@ -305,6 +307,32 @@ public final class LineGameTests {
         helper.setBlock(new BlockPos(1, 1, 1), BuildingBlocks.CRYSTAL_CONDUIT.get());
         helper.assertTrue(!Joints.moved(level, helper.absolutePos(new BlockPos(3, 1, 1)), Blocks.AIR.defaultBlockState(), Blocks.STONE.defaultBlockState()), "a block that is neither a line nor its support redraws nothing");
         helper.assertTrue(!Joints.moved(level, helper.absolutePos(new BlockPos(1, 2, 1)), Blocks.AIR.defaultBlockState(), Blocks.STONE.defaultBlockState()), "nor does one beside a line that does not lie on it");
+        clear(helper);
+        helper.succeed();
+    }
+
+    /** The end that runs up to a crystal can be clicked like the rest of the line, and still nothing bumps into it. */
+    @GameTest(template = "empty", batch = "lines")
+    public static void theEndAtACrystalCanBeSelected(GameTestHelper helper) {
+        BlockPos pos = new BlockPos(2, 2, 2), at = helper.absolutePos(pos);
+        ServerLevel level = helper.getLevel();
+        for (Block line : List.of(BuildingBlocks.CRYSTAL_CONDUIT.get(), BuildingBlocks.CRYSTAL_CONDUIT_HALF.get())) {
+            for (boolean crystal : new boolean[] {true, false}) {
+                clear(helper);
+                level.setBlock(at.below(), Blocks.STONE.defaultBlockState(), QUIET);
+                level.setBlock(at.east(), (crystal ? BuildingBlocks.CRYSTAL_PANEL.get() : Blocks.STONE).defaultBlockState(), QUIET);
+                level.setBlock(at, line.defaultBlockState(), QUIET);   // the half one lies against the north side
+                double z = line == BuildingBlocks.CRYSTAL_CONDUIT.get() ? 0.5 : 0.2;
+                Vec3 above = Vec3.atLowerCornerOf(at).add(15 / 16.0, 0.9, z);
+                BlockHitResult hit = level.clip(new ClipContext(above, above.add(0, -1.5, 0), ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, CollisionContext.empty()));
+                boolean whole = line == BuildingBlocks.CRYSTAL_CONDUIT.get();
+                helper.assertTrue(hit.getBlockPos().equals(crystal || !whole ? at : at.below()), line + (crystal ? " at a crystal" : " at a stone") + ": hit " + level.getBlockState(hit.getBlockPos()));
+                helper.assertTrue(level.getBlockState(at).getCollisionShape(level, at).isEmpty(), line + " must not be bumped into");
+            }
+        }
+        level.setBlock(at.east(), BuildingBlocks.CUT_CRYSTAL.get().defaultBlockState(), QUIET);
+        double end = level.getBlockState(at).getShape(level, at).max(Direction.Axis.X);
+        helper.assertTrue(Math.abs(end - 18 / 16.0) < 1e-6, "the outline must reach the foot of a cut crystal, ends at " + end);
         clear(helper);
         helper.succeed();
     }

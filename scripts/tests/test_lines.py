@@ -1,6 +1,7 @@
 """Lines that join by themselves: the shared cases, and that the solids of a joint touch without a gap."""
 from __future__ import annotations
 
+import itertools
 from pathlib import Path
 import sys
 import unittest
@@ -61,12 +62,16 @@ class Lines(unittest.TestCase):
     def test_a_line_runs_up_to_the_crystal_it_ends_at(self) -> None:
         self.assertEqual([f"neutron:{name}" for name in building_blocks.CONDUIT_ENDS], list(lines.ENDS["crystal_conduit"]))
         ground = {(x, 0, 0): "minecraft:stone" for x in range(3)}
-        for crystal, foot in (("neutron:crystal_panel", 0), ("neutron:cut_crystal[facing=up]", 2), ("neutron:crystal_spire[facing=up,part=base]", 3)):
-            with self.subTest(crystal):
-                blocks = ground | {(0, 1, 0): "neutron:crystal_conduit", (1, 1, 0): "neutron:crystal_conduit", (2, 1, 0): crystal}
+        feet = (("neutron:crystal_panel", 0), ("neutron:cut_crystal[facing=up]", 2), ("neutron:crystal_spire[facing=up,part=base]", 3))
+        for (crystal, foot), below in itertools.product(feet, ("minecraft:stone", "neutron:white_ceramic_shallow_slope[facing=east,half=upper]")):
+            with self.subTest(crystal, below=below):
+                blocks = ground | {(0, 0, 0): below.replace("upper", "lower"), (1, 0, 0): below, (0, 1, 0): "neutron:crystal_conduit", (1, 1, 0): "neutron:crystal_conduit", (2, 1, 0): crystal}
                 self.assertEqual(({(2, 1, 0)}, set()), (lines.ends(blocks, (1, 1, 0)), lines.ends(blocks, (0, 1, 0))))
-                for solid in lines.solids(blocks, (1, 1, 0)):
-                    self.assertAlmostEqual(2 + foot / 16, max(x for x, _, _ in solid.corners))
+                reach = {part: max(c for s in lines.solids(blocks, (1, 1, 0)) if s.part == part for c in s.corners) for part in ("bed", "crystal", "heart")}
+                self.assertAlmostEqual(2 + foot / 16, reach["bed"][0])
+                self.assertTrue(reach["bed"][0] > reach["crystal"][0] > reach["heart"][0] > reach["bed"][0] - 0.2 / 16)   # no two ends in one plane
+                tip = [y for s in lines.solids(blocks, (1, 1, 0)) if s.part == "bed" for x, y, _ in s.corners if abs(x - reach["bed"][0]) < 1e-9]
+                self.assertEqual([1, 1 + 1 / 16], sorted(set(tip)))   # on the ground the crystal stands on
         painted = ground | {(1, 1, 0): "neutron:gold_line", (2, 1, 0): "neutron:crystal_panel"}
         self.assertEqual((set(), {}), (lines.ends(painted, (1, 1, 0)), lines.joints(painted, (1, 1, 0))[0][1]))
 

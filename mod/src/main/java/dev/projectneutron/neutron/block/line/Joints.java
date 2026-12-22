@@ -41,15 +41,6 @@ public final class Joints {
             this(climb, wrap, null);
         }
 
-        /** Whether its end can be seen, because no other line covers it. */
-        public boolean open() {
-            return wrap || gap != null;
-        }
-
-        /** How far a layer of this height runs over the edge. */
-        public int past(int height) {
-            return wrap ? height : gap != null ? gap : 0;
-        }
     }
 
     /** A line with the edges where it goes on. */
@@ -112,18 +103,31 @@ public final class Joints {
                     arms.put(port.toward, arm);
                 }
             }
-            if (arms.size() < 2) {
-                Set<Direction> joined = Set.copyOf(arms.keySet());
-                for (Port port : ports(pos, strand)) {
-                    Integer gap = port.end != End.FLANK && (joined.isEmpty() || joined.contains(port.toward.getOpposite())) ? crystal(level, line.family(), port) : null;
-                    if (gap != null) {
-                        arms.put(port.toward, new Arm(0, false, gap));
-                    }
+            Map<Direction, Arm> joined = Map.copyOf(arms);
+            crystals(level, line.family(), pos, strand).forEach((toward, gap) -> {
+                if (joined.isEmpty() || joined.size() == 1 && joined.containsKey(toward.getOpposite())) {
+                    arms.put(toward, new Arm(0, false, gap));
                 }
-            }
+            });
             pieces.add(new Piece(strand, arms));
         }
         return pieces;
+    }
+
+    /** Whether there is a crystal ahead of any line in this space: a quick look, before asking `of` which of them end there. */
+    static boolean nearCrystal(BlockGetter level, String family, BlockPos pos, List<Strand> strands) {
+        return strands.stream().anyMatch(strand -> !crystals(level, family, pos, strand).isEmpty());
+    }
+
+    private static Map<Direction, Integer> crystals(BlockGetter level, String family, BlockPos pos, Strand strand) {
+        Map<Direction, Integer> out = new EnumMap<>(Direction.class);
+        for (Port port : ports(pos, strand)) {
+            Integer gap = port.end == End.FLANK ? null : crystal(level, family, port);
+            if (gap != null) {
+                out.put(port.toward, gap);
+            }
+        }
+        return out;
     }
 
     /**
@@ -139,11 +143,11 @@ public final class Joints {
             return null;
         }
         Vec3 at = new Vec3(0.5, 0.5, 0.5).relative(strand.face().getOpposite(), (height < 0 ? height + 16 : height) / 16 - 0.5);
-        at = strand.side() == null ? at : at.relative(strand.side(), 0.25);
+        at = strand.side() == null ? at : at.relative(strand.side(), 4.5 / 16);   // within the half, and on no edge of a foot
         Direction.Axis along = port.toward.getAxis(), a = Direction.Axis.values()[(along.ordinal() + 1) % 3], b = Direction.Axis.values()[(along.ordinal() + 2) % 3];
         VoxelShape shape = state.getShape(level, space);
         double gap = 16 * (port.toward.getAxisDirection() == Direction.AxisDirection.POSITIVE ? shape.min(along, at.get(a), at.get(b)) : 1 - shape.max(along, at.get(a), at.get(b)));
-        return gap < 0 || gap > WIDEST_GAP ? null : strand.surface().deeper() == null ? (int) Math.round(gap) : 0;
+        return gap < 0 || gap > WIDEST_GAP ? null : (Integer) (int) Math.round(gap);
     }
 
     private static @Nullable Arm arm(BlockGetter level, String family, Port port) {
