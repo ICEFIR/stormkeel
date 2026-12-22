@@ -23,8 +23,8 @@ from ship_parts.surface_blocks import HOLD, ILORA, KOLDRUN, NOT_BLOCKS, SCENERY,
 
 TEXTURES = SCRIPTS.parent / "mod/src/main/resources/assets/neutron/textures/block"
 # Tiles made of one material, and the ship color each must average.
-PLAIN = {"riveted_bronze": "bronze", "bronze_trim": "bronze_dark", "riveted_iron": "warm_iron", "holdstone": "holdstone", "holdstone_bricks": "holdstone", "holdstone_pillar": "holdstone", "white_ceramic": "ceramic", "gold_trim": "court_gold",
-         "dusk_rib": "dusk", "dusk_plate": "dusk_dark", "gold_trim_cut": "court_gold", "crystal_panel": "sapphire", "crystal_panel_off": "sapphire_off", "crystal_panel_amber": "crystal_amber", "crystal_panel_gold": "crystal_gold", "brass_plate": "brass", "red_canvas": "canvas", "cream_plaster": "cream", "oxblood_panel": "oxblood"}
+PLAIN = {"blackened_iron": "black_iron", "blackened_iron_slab": "black_iron", "aged_bronze": "bronze_aged", "aged_bronze_slab": "bronze_aged", "riveted_bronze": "bronze", "bronze_trim": "bronze_dark", "riveted_iron": "warm_iron", "holdstone": "holdstone", "holdstone_bricks": "holdstone", "holdstone_pillar": "holdstone", "white_ceramic": "ceramic", "gold_trim": "court_gold",
+         "dusk_rib": "dusk", "dusk_plate": "dusk_dark", "gold_trim_cut": "court_gold", "crystal_panel": "sapphire", "crystal_panel_off": "sapphire_off", "crystal_panel_amber": "crystal_amber", "crystal_panel_gold": "crystal_gold", "brass_plate": "brass", "red_canvas": "canvas", "crimson_canvas": "crimson", "cream_plaster": "cream", "oxblood_panel": "oxblood"}
 
 
 def light(p: tuple[int, ...]) -> float:
@@ -143,7 +143,27 @@ class FactionBlockTiles(unittest.TestCase):
     def test_window_rings_run_on_and_the_middle_is_clear(self) -> None:
         both = fb.crystal_window(0b1010).rows
         self.assertTrue(all(len(set(row)) == 1 for row in both))
-        self.assertEqual({"n"}, set("".join(fb.crystal_window(15).rows)))
+        self.assertEqual({"n"}, set("".join(fb.crystal_window(255).rows)))
+
+    def test_joined_tiles_draw_one_plate_of_any_outline(self) -> None:
+        """An L of blocks: one alone looks as before, the edge around all of them has no gap, and far inside every block shows the same middle."""
+        shape = {(x, y) for x in range(4) for y in range(5)} - {(x, y) for x in (2, 3) for y in (0, 1)}
+        near = [(0, -1), (1, 0), (0, 1), (-1, 0), (1, -1), (1, 1), (-1, 1), (-1, -1)]
+        mask = {(x, y): sum(1 << i for i, (dx, dy) in enumerate(near) if (x + dx, y + dy) in shape) for x, y in shape}
+        for name, draw in fb.JOINED.items():
+            with self.subTest(name):
+                if name in self.tiles and not name.endswith("_window") and not name.startswith("petal"):   # these are framed when alone too
+                    self.assertEqual(draw(0).pixels(), self.tiles[name].pixels())
+                middle = draw(255).pixels()
+                wall = {(16 * x + i, 16 * y + j): ink for (x, y), k in mask.items() for j, row in enumerate(draw(k).pixels()) for i, ink in enumerate(row)}
+                rim = {p for p in wall if any((p[0] + dx, p[1] + dy) not in wall for dx, dy in near)}
+                same = [p for p in rim if wall[p] == middle[p[1] % 16][p[0] % 16]]
+                self.assertTrue(not same or name.endswith("_glow") or name in ("hearth_window", "brass_window") and len(same) < len(rim) / 2, f"the edge has a gap at {same[:3]}")
+                self.assertEqual([], [p for p in wall if self._depth(p, wall, near) > 13 and wall[p] != middle[p[1] % 16][p[0] % 16]][:3], "a mark lies far inside")
+
+    @staticmethod
+    def _depth(p: tuple[int, int], wall: dict[tuple[int, int], object], near: list[tuple[int, int]]) -> int:
+        return next(d for d in range(1, 99) if any((p[0] + d * dx, p[1] + d * dy) not in wall for dx, dy in near)) - 1
 
     def test_committed_textures_match_the_drawings(self) -> None:
         try:
@@ -155,6 +175,25 @@ class FactionBlockTiles(unittest.TestCase):
                 rgba = im.convert("RGBA")
                 got = [[rgba.getpixel((x, y)) for x in range(16)] for y in range(16)]
             self.assertEqual(t.pixels(), got, f"{name}: run `just assets-gen`")
+        for name, sheet in fb.joined_sheets().items():
+            with Image.open(TEXTURES / f"{name}.png") as im:
+                self.assertEqual(gen.sheet_image(sheet).tobytes(), im.convert("RGBA").tobytes(), f"{name}: run `just assets-gen`")
+
+
+    def test_committed_lava_matches_the_drawing(self) -> None:
+        """Three moments of each loop; the lake and its rim run in step, so that they line up."""
+        from PIL import Image
+        from ship_parts import forge_lava
+        for name, (sheet, frames) in gen.LAVA.items():
+            with Image.open(TEXTURES / f"{name}.png") as im:
+                self.assertEqual(gen.lava_size(name), im.size)
+                picture = im.convert("RGB")
+            for i in sorted({0, frames // 3, frames - 1}):
+                want = forge_lava.SHADES[gen.lava_frame(sheet, i / frames, gen.HOTTER.get(name, 0))]
+                high = len(want)
+                self.assertEqual(want.tobytes(), picture.crop((0, high * i, picture.width, high * (i + 1))).tobytes(), f"{name}, frame {i}: run `just assets-gen`")
+        loops = {json.loads((TEXTURES / f"forge_lava_{k}.png.mcmeta").read_text(encoding="utf-8"))["animation"]["frametime"] * gen.LAVA[f"forge_lava_{k}"][1] for k in ("lake", "rim")}
+        self.assertEqual({160}, loops)
 
 
 class CommittedScenes(unittest.TestCase):
@@ -271,7 +310,7 @@ class BuildingBlocks(unittest.TestCase):
 
     def test_every_tile_is_used_and_every_used_tile_is_drawn(self) -> None:
         used = {v.removeprefix("neutron:block/") for r in bb.resources().values() for v in r.get("textures", {}).values() if v.startswith("neutron:")}
-        self.assertEqual(set(fb.shipped_tiles()), used)
+        self.assertEqual(set(fb.shipped_tiles()) | set(gen.LAVA), used)
 
     def test_copper_slabs_have_the_roof_top_of_their_full_block(self) -> None:
         models = {p.rsplit("/", 1)[1].removesuffix(".json"): r for p, r in bb.resources().items() if "/models/block/copper_shingle" in p}

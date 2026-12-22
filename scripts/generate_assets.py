@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import argparse
 import base64
+import functools
 import hashlib
+import io
 import json
 import math
 import struct
@@ -269,6 +271,15 @@ def tile_image(tile: faction_blocks.Tile) -> Any:
     return img
 
 
+def sheet_image(tiles: list[faction_blocks.Tile]) -> Any:
+    """Tiles side by side, 16 to a row."""
+    Image, _ = _pil()
+    img = Image.new("RGBA", (256, 16 * (len(tiles) // 16)))
+    for i, tile in enumerate(tiles):
+        img.paste(tile_image(tile), (16 * (i % 16), 16 * (i // 16)))
+    return img
+
+
 def write_tiling_sheet(out_path: Path) -> None:
     """Every building-block tile laid 3x3 at 4x size, one band per empire."""
     Image, ImageDraw = _pil()
@@ -296,6 +307,45 @@ def write_tiling_sheet(out_path: Path) -> None:
     sheet.save(out_path)
 
 
+# Pictures of forge lava, and how many the game keeps of one loop; in the slow ones it blends from each to the next.
+LAVA = {"forge_lava_lake": ("lake", 40), "forge_lava_rim": ("rim", 40), "forge_lava_set": ("set", 1), "forge_lava_furnace": ("furnace", 40), "forge_lava_blaze": ("furnace", 40),
+        **{f"forge_lava_stream_{k}": (k, 40) for k in ("run", "fall", "thread", "flakes")}}
+HOTTER = {"forge_lava_furnace": 1, "forge_lava_blaze": 2}   # shades above the picture as drawn
+LAVA_FILES = [f"{name}.png" for name in LAVA] + [f"{name}.png.mcmeta" for name, (_, frames) in LAVA.items() if frames > 1]
+
+
+def lava_frame(sheet: str, moment: float, hotter: int = 0) -> Any:
+    """One picture as numbers of its colors, first row on top."""
+    from ship_parts import forge_lava
+    return forge_lava.picture(sheet, moment, hotter)[::-1]
+
+
+@functools.cache
+def lava_size(name: str) -> tuple[int, int]:
+    sheet, frames = LAVA[name]
+    rows, columns = lava_frame(sheet, 0).shape
+    return columns, rows * frames
+
+
+@functools.cache
+def lava_files() -> dict[str, bytes]:
+    """All files of the lava's pictures, by name. Drawing the loops takes seconds, so it is done once."""
+    from ship_parts import forge_lava
+    import numpy as np
+    Image, _ = _pil()
+    out = {}
+    for name, (sheet, frames) in LAVA.items():
+        img = Image.fromarray(np.concatenate([lava_frame(sheet, i / frames, HOTTER.get(name, 0)) for i in range(frames)]).astype(np.uint8), "P")
+        img.putpalette(forge_lava.SHADES.tobytes())
+        file = io.BytesIO()
+        img.save(file, "PNG", optimize=True)
+        out[f"{name}.png"] = file.getvalue()
+        if frames > 1:
+            ticks = round(20 * forge_lava.SHEETS[sheet][1] / frames)
+            out[f"{name}.png.mcmeta"] = (json.dumps({"animation": {"frametime": ticks, "interpolate": ticks > 1, "width": img.width, "height": img.height // frames}}, indent=2) + "\n").encode()
+    return out
+
+
 OWNED = Path("assets-src") / "building_blocks.json"
 RESOURCES = Path("mod") / "src" / "main" / "resources"
 LANG = "assets/neutron/lang/en_us.json"
@@ -304,7 +354,7 @@ LANG = "assets/neutron/lang/en_us.json"
 def owned_by_building_blocks() -> dict[str, Any]:
     """All that the building blocks put into the mod: whole files, and entries in files shared with other content."""
     tiles = [f"assets/neutron/textures/block/{name}.png" for name in faction_blocks.shipped_tiles()]
-    return {"files": sorted([*building_blocks.files(), *building_blocks.meshes(), *tiles]), "tags": building_blocks.tags(), "names": sorted(building_blocks.names())}
+    return {"files": sorted([*building_blocks.files(), *building_blocks.meshes(), *tiles, *(f"assets/neutron/textures/block/{n}.png" for n in faction_blocks.joined_names()), *(f"assets/neutron/textures/block/{f}" for f in LAVA_FILES)]), "tags": building_blocks.tags(), "names": sorted(building_blocks.names())}
 
 
 def _member(value: Any) -> str:
@@ -343,6 +393,10 @@ def write_building_blocks(root: Path) -> None:
         path = base / "assets" / "neutron" / "textures" / "block" / f"{name}.png"
         path.parent.mkdir(parents=True, exist_ok=True)
         tile_image(tile).save(path)
+    for name, data in lava_files().items():
+        (base / "assets" / "neutron" / "textures" / "block" / name).write_bytes(data)
+    for name, tiles in faction_blocks.joined_sheets().items():
+        sheet_image(tiles).save(base / "assets" / "neutron" / "textures" / "block" / f"{name}.png")
     for rel in sorted({*before["tags"], *now["tags"]}):
         path, ours = base / rel, now["tags"].get(rel, [])
         found = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
@@ -708,7 +762,6 @@ def write_isometric_models_preview(models: dict[str, dict], textures: dict[str, 
     draw.text((pad, 14), "Stormkeel - Z-Buffered 3D Render of Generated Minecraft JSON & Blockbench (.bbmodel) Blocks", fill=(128, 246, 255, 255))
 
     tex_lookup = {f"neutron:{k}": v for k, v in textures.items()}
-    fallback_tex = Image.new("RGBA", (16, 16), (140, 140, 140, 255))
 
     def proj(x: float, y: float, z: float, ox: float, oy: float, s: float) -> tuple[float, float]:
         sx = ox + (x - z) * 0.866 * s
@@ -752,7 +805,9 @@ def write_isometric_models_preview(models: dict[str, dict], textures: dict[str, 
             def face_tex(face_name: str) -> Any:
                 ref = el.get("faces", {}).get(face_name, {}).get("texture", "")
                 resolved = tex_map.get(ref.lstrip("#"), "")
-                return tex_lookup.get(resolved, fallback_tex)
+                if resolved not in tex_lookup:
+                    raise KeyError(f"no picture for {name}, {face_name} face: looked for {resolved or ref or 'a texture'} among the generated ones")
+                return tex_lookup[resolved]
 
             p_south = [
                 proj(x0, y1, z1, ox, oy, scale),
@@ -902,8 +957,9 @@ def check_all(root: Path) -> list[str]:
     for png in tex_files:
         try:
             size = _png_dimensions(png)
-            if size not in ((16, 16), (32, 32)):
-                errors.append(f"{png.relative_to(root)}: expected 16x16 or 32x32 texture, got {size}")
+            allowed = (lava_size(png.stem),) if png.stem in LAVA else ((256, 256),) if png.stem in faction_blocks.joined_names() else ((16, 16), (32, 32))
+            if size not in allowed:
+                errors.append(f"{png.relative_to(root)}: expected {' or '.join(f'{w}x{h}' for w, h in allowed)} texture, got {size}")
         except Exception as exc:
             errors.append(f"{png.relative_to(root)}: invalid PNG ({exc})")
 

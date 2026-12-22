@@ -10,5 +10,7 @@ description = "Zero-copy batched ByteBuffer JNI bridge for Stormkeel's Rust simu
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+glam.workspace = true
+hearthcrag = { path = "../hearthcrag" }
 jni.workspace = true
 neutron-sim = { path = "../neutron-sim" }

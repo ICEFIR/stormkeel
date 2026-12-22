@@ -1,0 +1,10 @@
+{
+  "parent": "minecraft:block/block",
+  "loader": "neutron:picture",
+  "blocks": 4,
+  "light": 15,
+  "textures": {
+    "all": "neutron:block/forge_lava_furnace",
+    "particle": "neutron:block/forge_lava_furnace"
+  }
+}
