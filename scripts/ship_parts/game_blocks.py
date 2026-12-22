@@ -41,6 +41,7 @@ def installed(names: set[str], files) -> States:
 
 
 if __name__ == "__main__":
+    from ship_parts import solaric_blocks  # noqa: F401  (its kinds are listed too)
     from ship_parts.block_grid import used_ids
     from ship_parts.game_textures import GameFiles
 
