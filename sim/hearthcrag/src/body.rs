@@ -130,10 +130,12 @@ pub struct Load {
     pub key: u64,
     /// Where it acts, in host coordinates.
     pub at: DVec3,
+    /// The cell that carries it: after a split the load goes where this cell goes.
+    pub on: [i32; 3],
     pub kg: f64,
 }
 
-digested!(Load { key, at, kg });
+digested!(Load { key, at, on, kg });
 
 /// Heaviest single load, kg.
 pub const MAX_LOAD_KG: f64 = 1e9;
@@ -352,10 +354,7 @@ impl Body {
             .copied()
             .filter(|e| part.hull.has_block(e.at))
             .collect();
-        let on_part = |l: &Load| {
-            part.hull
-                .has_block(l.at.floor().to_array().map(|v| v as i32))
-        };
+        let on_part = |l: &Load| part.hull.has_block(l.on);
         let loads: Vec<Load> = self.loads.iter().copied().filter(on_part).collect();
         if !loads.is_empty() {
             part.loads = loads;

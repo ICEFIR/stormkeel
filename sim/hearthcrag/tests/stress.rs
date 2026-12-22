@@ -409,7 +409,12 @@ fn run(seed: u64, ticks: u64, totals: &Totals) {
                     14 => {
                         let kg = dice.number(1e6);
                         let at = dice.vector(6.0) + 3.0;
-                        ship.set_load(Load { key: 1, at, kg });
+                        ship.set_load(Load {
+                            key: 1,
+                            at,
+                            on: dice.cell(9),
+                            kg,
+                        });
                         ship.push(at, dice.vector(1e6));
                     }
                     // Out and in again: parked, or through what the host stores.

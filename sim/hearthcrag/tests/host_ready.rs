@@ -324,6 +324,44 @@ fn large_pieces_all_live_on() {
     assert_eq!((broken.severed.len(), broken.debris_count), (3, 0));
 }
 
+/// Which pieces live on does not depend on where a search begins: the largest, and of equal ones that
+/// with the lowest cell by y, then z, then x.
+#[test]
+fn equal_pieces_are_told_apart_by_their_lowest_cell() {
+    // Five equal cubes around a hub. The hub is the smallest piece.
+    let corners = [[8, 4, 0], [0, 4, 8], [16, 4, 8], [8, 0, 8], [8, 4, 16]];
+    let mut blocks = Vec::new();
+    for corner in corners {
+        for mut b in solid_box([5; 3]) {
+            (0..3).for_each(|a| b.at[a] += corner[a]);
+            blocks.push(b);
+        }
+    }
+    let arm = |at| Block {
+        at,
+        material: PLATE,
+    };
+    let hub = [10, 6, 10];
+    let arms = (5..16).flat_map(|i| [[10, 6, i], [i, 6, 10]]);
+    let known: std::collections::HashSet<_> = blocks.iter().map(|b| b.at).collect();
+    let mut arms: Vec<_> = arms.chain([[10, 5, 10]]).collect();
+    arms.sort_unstable();
+    arms.dedup();
+    arms.retain(|at| !known.contains(at));
+    blocks.extend(arms.iter().copied().map(arm));
+    assert!(arms.contains(&hub));
+    let hull = Hull::build(&blocks, palette()).unwrap();
+    let mut world = World::new(empty_sky(), SPACE, 1);
+    let body = Body::new(hull, DVec3::ZERO, DQuat::IDENTITY);
+    let h = world.insert(1, Box::new(body)).unwrap();
+    let broken = world.break_blocks(h, &arms).unwrap();
+    let lives = |h, at: [i32; 3]| world.get(h).unwrap().hull().has_block(at);
+    assert!(lives(h, corners[3]), "lowest y keeps the id");
+    assert_eq!(broken.severed.len(), 2);
+    assert!(lives(broken.severed[0], corners[0]), "then lowest z");
+    assert!(lives(broken.severed[1], corners[1]), "then lowest x");
+}
+
 /// Building on a ship: placed blocks weigh and collide, and a bad edit changes nothing at all.
 #[test]
 fn edits_happen_whole_or_not_at_all() {
@@ -462,7 +500,9 @@ fn loads_shift_the_balance_and_follow_their_block() {
     b.spin = DVec3::Y * 0.5;
     let load = |key, x, kg| Load {
         key,
-        at: DVec3::new(x, 1.5, 5.0),
+        // Each hangs over the other half and is carried from its own.
+        at: DVec3::new(20.0 - x, 1.5, 5.0),
+        on: [x as i32, 1, 5],
         kg,
     };
     let (mass, start) = (b.mass(), b.host_to_world(DVec3::ZERO));

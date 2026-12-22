@@ -580,7 +580,7 @@ impl World {
         let parts = severed.into_iter();
         let parts: Vec<Box<Body>> = parts.map(|h| Box::new(body.severed(h))).collect();
         let id = body.id;
-        // A load belongs to the block it is in, and to the ship if that block is lost.
+        // A load belongs to the block that carries it, and to the ship if that block is lost.
         body.loads
             .retain(|l| !parts.iter().any(|p| p.loads.contains(l)));
         body.after_damage();

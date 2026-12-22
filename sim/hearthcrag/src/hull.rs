@@ -449,14 +449,17 @@ impl Hull {
         if labels.sizes.len() < 2 {
             return;
         }
-        let largest = *labels.sizes.iter().max().unwrap();
-        let keep = labels.sizes.iter().position(|&s| s == largest).unwrap() as u32;
         let bounds = self.part_bounds(&labels);
-        // The largest first; equal ones in scan order.
-        let mut by_size: Vec<usize> = (0..labels.sizes.len())
-            .filter(|&i| i as u32 != keep && labels.sizes[i] >= min_part)
-            .collect();
-        by_size.sort_by_key(|&i| std::cmp::Reverse(labels.sizes[i]));
+        // The largest first; of equal ones that with the lowest cell by y, then z, then x.
+        let mut lowest = vec![(i32::MAX, 0, 0); labels.sizes.len()];
+        for (run, &component) in labels.runs.iter().zip(&labels.component) {
+            let low = &mut lowest[component as usize];
+            *low = (*low).min((run.y, run.z, run.x0));
+        }
+        let mut by_size: Vec<usize> = (0..labels.sizes.len()).collect();
+        by_size.sort_by_key(|&i| (std::cmp::Reverse(labels.sizes[i]), lowest[i]));
+        let keep = by_size.remove(0) as u32;
+        by_size.retain(|&i| labels.sizes[i] >= min_part);
         let big = by_size.partition_point(|&i| labels.sizes[i] >= BIG_PART);
         by_size.truncate(big + MAX_PARTS);
         let is_part = |i: usize| by_size.contains(&i);
