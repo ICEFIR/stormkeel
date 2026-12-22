@@ -464,3 +464,38 @@ fn far_ships_are_not_compared() {
     world.step();
     assert_eq!((world.stats.pairs, world.stats.groups), (0, 1000));
 }
+
+/// Searches large enough to be split between threads, several at a time in one group: no worker may
+/// trip over another's memory, and the result may not depend on how many there are.
+#[test]
+fn split_searches_do_not_disturb_each_other() {
+    let run = |threads: usize| {
+        let env = Env {
+            crushing: true,
+            ..Env::default()
+        };
+        let mut world = World::new(flat_ground(140), env, threads);
+        for level in 0..4 {
+            let at = DVec3::new(
+                3.0 * level as f64,
+                4.0 + 8.02 * level as f64,
+                2.0 * level as f64,
+            );
+            let mut slab = solid([200, 8, 100], at, DQuat::IDENTITY);
+            slab.vel = DVec3::new(5.0 * level as f64, -4.0, 0.0);
+            world.insert(level, slab).unwrap();
+        }
+        let mut touches = 0;
+        for _ in 0..30 {
+            world.step();
+            assert_eq!(world.stats.faults, 0);
+            touches += world.stats.touches;
+        }
+        assert!(touches > 100_000);
+        world.state_hash()
+    };
+    let one = run(1);
+    for _ in 0..3 {
+        assert_eq!(one, run(8));
+    }
+}

@@ -688,45 +688,48 @@ impl Pair {
         );
         state.margin = margin;
         let target = target(bodies, self.b, terrain, dug);
-        SEARCH.with_borrow_mut(|(found, reducer)| {
-            found.clear();
-            if parallel && state.active.len() > SPLIT {
-                // Chunks come back in list order, so the result is the same as from one thread.
-                let part = |bricks: &[u32]| {
-                    let mut out = Vec::new();
-                    touches(balls, target, &map, bricks, &mut out);
-                    out
-                };
-                let chunks = state.active.par_chunks(SPLIT / 2);
-                let parts: Vec<Vec<Touch>> = chunks.map(part).collect();
-                found.extend(parts.into_iter().flatten());
-            } else {
-                touches(balls, target, &map, &state.active, found);
-            }
-            std::mem::swap(&mut state.held, &mut state.old);
-            state.held.clear();
-            for &(touch, blocks) in reducer.reduce(found) {
-                let before = state.old.binary_search_by_key(&touch.key, |h| h.touch.key);
-                state.held.push(Held {
-                    touch,
-                    anchor: map.invert(touch.point),
-                    force: before.map_or([0.0; 3], |i| state.old[i].force),
-                    push: 0.0,
-                    blocks,
-                });
-            }
-            state.dented &= !state.held.is_empty();
-            state.travel = 0.0;
-            state.bearing.clear();
-            let bearing = found.iter().filter(|t| t.gap < BEARING);
-            state
-                .bearing
-                .extend(bearing.map(|t| (t.gap, t.ball(), t.cell)));
-            state
-                .bearing
-                .sort_unstable_by(|x, y| x.0.total_cmp(&y.0).then((x.1, x.2).cmp(&(y.1, y.2))));
-            found.len() as u64
-        })
+        // Taken out rather than borrowed: while this thread waits for its helpers it may be handed the
+        // search of another pair, which then starts with memory of its own.
+        let (mut found, mut reducer) = SEARCH.take();
+        found.clear();
+        if parallel && state.active.len() > SPLIT {
+            // Chunks come back in list order, so the result is the same as from one thread.
+            let part = |bricks: &[u32]| {
+                let mut out = Vec::new();
+                touches(balls, target, &map, bricks, &mut out);
+                out
+            };
+            let chunks = state.active.par_chunks(SPLIT / 2);
+            let parts: Vec<Vec<Touch>> = chunks.map(part).collect();
+            found.extend(parts.into_iter().flatten());
+        } else {
+            touches(balls, target, &map, &state.active, &mut found);
+        }
+        std::mem::swap(&mut state.held, &mut state.old);
+        state.held.clear();
+        for &(touch, blocks) in reducer.reduce(&found) {
+            let before = state.old.binary_search_by_key(&touch.key, |h| h.touch.key);
+            state.held.push(Held {
+                touch,
+                anchor: map.invert(touch.point),
+                force: before.map_or([0.0; 3], |i| state.old[i].force),
+                push: 0.0,
+                blocks,
+            });
+        }
+        state.dented &= !state.held.is_empty();
+        state.travel = 0.0;
+        state.bearing.clear();
+        let bearing = found.iter().filter(|t| t.gap < BEARING);
+        state
+            .bearing
+            .extend(bearing.map(|t| (t.gap, t.ball(), t.cell)));
+        state
+            .bearing
+            .sort_unstable_by(|x, y| x.0.total_cmp(&y.0).then((x.1, x.2).cmp(&(y.1, y.2))));
+        let count = found.len() as u64;
+        SEARCH.set((found, reducer));
+        count
     }
 
     /// Bound on the closing speed of any two points of the pair.

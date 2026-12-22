@@ -105,6 +105,7 @@ impl Bench {
         q.residual = q.residual.max(s.residual);
         q.stuck += s.stuck;
         q.faults += s.faults;
+        assert_eq!(s.faults, 0, "{name}: a tick had to be undone");
         q.held_back += s.held_back;
     }
 
@@ -370,9 +371,10 @@ fn worst(b: &mut Bench) {
     }
     let boxy = Hull::build(&boxy, palette()).unwrap();
     println!("  flat-sided box ship: {} blocks", boxy.blocks);
-    for run in 0..RUNS {
+    for (threads, run) in [1, 8].into_iter().flat_map(|t| (0..3).map(move |r| (t, r))) {
+        let case = |name: &str| format!("worst/{name}/{threads}_threads");
         // Dropped on hills, tilted, with sideways speed.
-        let mut world = World::new(b.canyon(300, 60, 3.0), Env::default(), 1);
+        let mut world = World::new(b.canyon(300, 60, 3.0), Env::default(), threads);
         let ship = add(
             &mut world,
             placed(
@@ -383,10 +385,10 @@ fn worst(b: &mut Bench) {
         );
         world.get_mut(ship).unwrap().vel = DVec3::new(10.0, -15.0, -5.0);
         for tick in 0..600 {
-            b.step("worst/slam_into_hills", run, tick, &mut world);
+            b.step(&case("slam_into_hills"), run, tick, &mut world);
         }
         // Two box ships landing flush on top of each other and sliding, on flat ground.
-        let mut world = World::new(flat_ground(256), Env::default(), 1);
+        let mut world = World::new(flat_ground(256), Env::default(), threads);
         for level in 0..3 {
             let ship = add(
                 &mut world,
@@ -399,10 +401,10 @@ fn worst(b: &mut Bench) {
             world.get_mut(ship).unwrap().vel = DVec3::new(4.0 * level as f64, 0.0, 1.0);
         }
         for tick in 0..400 {
-            b.step("worst/three_box_ships_flush", run, tick, &mut world);
+            b.step(&case("three_box_ships_flush"), run, tick, &mut world);
         }
         // Flagship driven bow first into another while both lie on the ground.
-        let mut world = World::new(flat_ground(400), Env::default(), 1);
+        let mut world = World::new(flat_ground(400), Env::default(), threads);
         let a = add(
             &mut world,
             placed(&hull, DVec3::new(-170.0, 33.0, 0.0), DQuat::IDENTITY),
@@ -415,7 +417,7 @@ fn worst(b: &mut Bench) {
         for tick in 0..400 {
             let s = world.get_mut(a).unwrap();
             s.force = DVec3::X * s.mass() * 15.0;
-            b.step("worst/pushed_ram_on_ground", run, tick, &mut world);
+            b.step(&case("pushed_ram_on_ground"), run, tick, &mut world);
         }
     }
 }
