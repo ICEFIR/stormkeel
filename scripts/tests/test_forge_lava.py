@@ -61,10 +61,14 @@ class ForgeLavaTest(unittest.TestCase):
         self.assertFalse(any(all(flaked(at, k) for at, *_ in FLAKES) for k in range(16)))
 
     def test_a_narrow_stream_keeps_its_core_and_both_sides(self):
-        for half in (4, 7, RUN // 2):
+        for half in range(3, RUN // 2 + 1):
             kinds = [lane(y, half) for y in range(-half, half)]
             self.assertEqual((kinds[0], kinds[half], kinds[-1]), ("melt_run_0", f"melt_run_{RUN // 2}", f"melt_run_{RUN - 1}"))
+            self.assertIn(f"melt_run_{RUN // 2 - 1}", kinds)
             self.assertTrue(set(kinds) <= set(LOOKS) and len(set(kinds)) == 2 * half)
+        for y, half, word in ((0, 2, "2 blocks wide"), (0, RUN // 2 + 1, "blocks wide"), (4, 4, "place 4"), (-5, 4, "place -5")):
+            with self.subTest(y=y, half=half), self.assertRaisesRegex(ValueError, word):
+                lane(y, half)
 
 
 if __name__ == "__main__":
