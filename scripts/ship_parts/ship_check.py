@@ -9,6 +9,8 @@ Accepted, far beyond any real ship; the rest is refused by name (reasons in `sim
 - nodes mirrored but not stretched; links that aim about x or y, with `aim_axis` 1 or -1 and their target never nearer
   to their pivot than 0.01 blocks;
 - closed convex solids and boxes at least 0.001 blocks thick;
+- meshes that draw nothing but outward faces with one of their own solids right behind them;
+- shapes of a part that hold the same solids, each only stretched along the axes and shifted;
 - tracks whose frames rise without jumps, at least one stretch, and at least two parts, all with solids.
 """
 from __future__ import annotations

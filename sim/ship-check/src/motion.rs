@@ -3,8 +3,12 @@
 //! A pair counts as clear only when that is proved. Over a step of time every corner of a moving solid runs along a
 //! straight line, bent by no more than `reach` allows. So each axis that can separate two solids does so for one
 //! stretch of the step at least; when the stretches of all axes cover the step, the pair is clear in it. A straight
-//! move is settled at once and exactly. What is left of a turn goes on to the two halves of the step, until the
+//! move of rigid parts is settled at once and exactly. What is left of a turn goes on to the two halves of the step, until the
 //! solids move less than `FINEST` in it. What is undecided then lies that close to contact and is called contact.
+//!
+//! The same proof answers for parts that may enter one another to some depth, with that depth in place of `TOUCH`, and
+//! whether two parts come near each other at all, with a depth below zero. A part that changes its shape moves its
+//! corners straight, as if each were on a slide of its own. A liquid is such a part, which only rises and falls.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -13,9 +17,9 @@ use serde::Serialize;
 
 use crate::chain::{Chain, Stand};
 use crate::joints::{Nodes, Tracks};
-use crate::limits::{ROUND, TOUCH, WIDE};
+use crate::limits::{LATEST, MOST_LOOKS, NEAR, ROUND, TOUCH, WIDE};
 use crate::reach::{Reach, Swing, bend, speed};
-use crate::solids::{Solid, Solids, extent};
+use crate::solids::{Room, Solid, Solids, extent};
 use crate::tree::Aabb;
 use crate::work;
 
@@ -31,6 +35,37 @@ pub struct Moves {
     pub stretches: Vec<[f64; 2]>,
     /// For nodes that are not always there, the first and last frame of every time that they are.
     pub shown: BTreeMap<usize, Vec<[f64; 2]>>,
+    /// Nodes that change their shape, in place of their mesh.
+    pub shapes: BTreeMap<usize, Solids>,
+    pub allowed: Vec<Allowed>,
+    /// Nodes that are liquid, each with the parts that may dip into it. Other parts must stay out if they move.
+    pub liquids: BTreeMap<usize, BTreeSet<usize>>,
+}
+
+/// Two parts that must touch, and may enter one another by `deep` blocks from one frame to another.
+#[derive(Clone, Copy)]
+pub struct Allowed {
+    pub parts: [usize; 2],
+    pub from: f64,
+    pub to: f64,
+    pub deep: f64,
+}
+
+impl Allowed {
+    fn joins(&self, a: usize, b: usize) -> bool {
+        self.parts == [a, b] || self.parts == [b, a]
+    }
+
+    fn covers(&self, from: f64, to: f64) -> bool {
+        self.from <= from && to <= self.to
+    }
+}
+
+#[derive(Serialize, Debug, PartialEq)]
+pub struct Answer {
+    pub found: Vec<Hit>,
+    /// Pairs that were allowed to touch, were watched all that time and never did.
+    pub untouched: Vec<[String; 2]>,
 }
 
 /// The first moment in a stretch at which one part cuts into another.
@@ -40,6 +75,8 @@ pub struct Hit {
     pub part: String,
     pub into: String,
     pub at: f64,
+    /// Blocks that it may enter then, `TOUCH` included.
+    pub deep: f64,
 }
 
 /// A part of a stretch in which every joint keeps its rate.
@@ -56,6 +93,8 @@ struct Pair {
     b: usize,
     from: f64,
     to: f64,
+    /// Blocks they may share, or below zero the gap they must keep.
+    deep: f64,
 }
 
 #[derive(Clone, Copy)]
@@ -74,6 +113,19 @@ fn wild(joints: &[Swing]) -> bool {
     joints.iter().any(|j| j.turns && j.half > WIDEST)
 }
 
+/// Shortens the part of a step in which `u * rate <= room`.
+fn hold(stretch: &mut [f64; 2], room: f64, rate: f64) {
+    if rate.abs() < 1e-15 {
+        if room < 0.0 {
+            stretch[1] = f64::NEG_INFINITY;
+        }
+    } else if rate > 0.0 {
+        stretch[1] = stretch[1].min(room / rate);
+    } else {
+        stretch[0] = stretch[0].max(room / rate);
+    }
+}
+
 /// One moving solid during a step, seen from the still one.
 struct Path<'a> {
     joints: &'a [Swing],
@@ -83,6 +135,12 @@ struct Path<'a> {
     at: &'a [DVec3],
     speed: &'a [DVec3],
     straight: bool,
+    deep: f64,
+}
+
+/// Directions of the shortest way between two solids that ends on a corner of one and on a corner or an edge of the other.
+fn from_corners(a: &[DVec3], b: &[DVec3], edges: &[DVec3]) -> impl Iterator<Item = DVec3> {
+    a.iter().flat_map(move |&p| b.iter().map(move |&q| p - q)).flat_map(move |d| [d].into_iter().chain(edges.iter().map(move |&e| d.reject_from(e)))).filter(|d| d.length() > 1e-6).map(DVec3::normalize)
 }
 
 impl Path<'_> {
@@ -96,6 +154,13 @@ impl Path<'_> {
         });
         for n in b.normals.iter().copied().chain(self.solid.normals.iter().map(|&n| *turned * n)).chain(own) {
             if self.apart(b, n, &mut clear) {
+                return None;
+            }
+        }
+        if self.deep < 0.0 {
+            // Only shared volume shows along faces and edges alone; a gap may be widest from a corner.
+            let edges: Vec<DVec3> = self.solid.edges.iter().map(|&e| *turned * e).chain(b.edges.iter().copied()).collect();
+            if from_corners(self.at, b.corners, &edges).any(|n| self.apart(b, n, &mut clear)) {
                 return None;
             }
         }
@@ -113,21 +178,21 @@ impl Path<'_> {
     /// Adds the stretches in which direction `n` separates the two. Returns whether one of them is the whole step.
     fn apart(&self, b: &Solid, n: DVec3, clear: &mut Vec<[f64; 2]>) -> bool {
         let (low, high) = extent(b.corners, n);
+        let turned = &self.place.matrix3;
         let (mut below, mut above) = ([-1.0f64, 1.0f64], [-1.0f64, 1.0f64]);
-        for (&p, &v) in self.at.iter().zip(self.speed) {
+        for (i, (&p, &v)) in self.at.iter().zip(self.speed).enumerate() {
             let (at, rate) = (p.dot(n), v.dot(n));
-            let off = ROUND - TOUCH + if self.straight { 0.0 } else { bend(self.joints, p, n) / 2.0 };
-            for (stretch, room, rate) in [(&mut below, low - off - at, rate), (&mut above, at - off - high, -rate)] {
-                // This corner is on the right side while u * rate <= room.
-                if rate.abs() < 1e-15 {
-                    if room < 0.0 {
-                        stretch[1] = f64::NEG_INFINITY;
-                    }
-                } else if rate > 0.0 {
-                    stretch[1] = stretch[1].min(room / rate);
-                } else {
-                    stretch[0] = stretch[0].max(room / rate);
-                }
+            let own = self.solid.shift.get(i).map_or(DVec3::ZERO, |&s| *turned * s);
+            let rate = rate + own.dot(n);
+            let off = ROUND - self.deep + if self.straight { 0.0 } else { bend(self.joints, p, n, own.length()) / 2.0 };
+            if b.shift.is_empty() {
+                hold(&mut below, low - off - at, rate);
+                hold(&mut above, at - off - high, -rate);
+            }
+            for (q, s) in b.corners.iter().zip(b.shift) {
+                let (still, other) = (q.dot(n), s.dot(n));
+                hold(&mut below, still - off - at, rate - other);
+                hold(&mut above, at - off - still, other - rate);
             }
         }
         for s in [below, above] {
@@ -144,19 +209,24 @@ impl Path<'_> {
 
 /// Whether any solid of `a` shares volume with one of `b`, all standing where they are: a move that goes nowhere.
 pub fn share_volume(a: &Solids, b: &Solids) -> bool {
-    let (mut room_a, mut room_b) = ([DVec3::ZERO; 8], [DVec3::ZERO; 8]);
+    let (mut room_a, mut room_b) = (Room::default(), Room::default());
     let still = [DVec3::ZERO; 8];
     (0..a.boxes.len() as u32).any(|i| {
         let near = a.boxes[i as usize].grown(ROUND - TOUCH);
         let solid = a.get(i, &mut room_a);
         let speeds = if solid.corners.len() <= 8 { &still[..solid.corners.len()] } else { &vec![DVec3::ZERO; solid.corners.len()] };
-        let path = Path { joints: &[], place: &DAffine3::IDENTITY, solid: &solid, at: solid.corners, speed: speeds, straight: true };
+        let path = Path { joints: &[], place: &DAffine3::IDENTITY, solid: &solid, at: solid.corners, speed: speeds, straight: true, deep: TOUCH };
         !b.tree.search(near, |j, _| !b.boxes[j as usize].meets(&near) || path.open(&b.get(j, &mut room_b)).is_none())
     })
 }
 
 impl Moves {
-    pub fn check(&self, threads: usize) -> Result<Vec<Hit>, String> {
+    pub fn check(&self, threads: usize) -> Result<Answer, String> {
+        let spans = self.stretches.iter().chain(self.shown.values().flatten()).flatten().copied();
+        let events = self.shapes.values().flat_map(|s| s.keys().iter().copied()).chain(self.allowed.iter().flat_map(|a| [a.from, a.to]));
+        if let Some(t) = spans.chain(events).find(|t| !(-LATEST..=LATEST).contains(t)) {
+            return Err(format!("frame {t} is not within {LATEST} of 0"));
+        }
         for &[a, b] in &self.stretches {
             if a > b {
                 return Err(format!("a stretch runs backwards, from {a} to {b}"));
@@ -173,16 +243,22 @@ impl Moves {
                 return Err(format!("part {:?} has no solids, so nothing could touch it", self.nodes.all[n].name));
             }
         }
-        let corners = self.tracks.corners();
-        let cuts: Vec<Cut> = (self.stretches.iter().enumerate())
-            .flat_map(|(stretch, &[from, to])| {
-                let inside = corners.iter().copied().filter(|&c| from < c && c < to);
-                let ends: Vec<f64> = [from].into_iter().chain(inside).chain([to]).collect();
-                ends.windows(2).map(|w| Cut { stretch, from: w[0], to: w[1] }).collect::<Vec<_>>()
-            })
-            .collect();
-        let pairs: Vec<Pair> = work::each(threads, cuts.len(), |i| self.pairs(&cuts[i])).into_iter().collect::<Result<Vec<_>, _>>()?.into_iter().flatten().collect();
-        let found = work::each(threads, pairs.len(), |i| self.hit(&pairs[i])).into_iter().collect::<Result<Vec<_>, _>>()?;
+        for a in &self.allowed {
+            let [x, y] = a.parts;
+            if x == y || !self.compared(x) || !self.compared(y) || !self.related(x, y) {
+                return Err(format!("{:?} and {:?} may touch, but are not compared: both must be parts, with a joint between them", self.nodes.all[x].name, self.nodes.all[y].name));
+            }
+            if !(a.from <= a.to && a.deep >= 0.0) {
+                return Err(format!("{:?} and {:?} may touch from {} to {} and {} deep, which makes no sense", self.nodes.all[x].name, self.nodes.all[y].name, a.from, a.to, a.deep));
+            }
+        }
+        let cuts = self.cuts()?;
+        let look = |wanted: &(dyn Fn([f64; 2], usize, usize) -> Option<f64> + Sync)| -> Result<(Vec<Pair>, Vec<Option<Found>>), String> {
+            let pairs: Vec<Pair> = work::each(threads, cuts.len(), |i| self.pairs(&cuts[i], wanted)).into_iter().collect::<Result<Vec<_>, _>>()?.into_iter().flatten().collect();
+            let found = work::each(threads, pairs.len(), |i| self.hit(&pairs[i])).into_iter().collect::<Result<_, _>>()?;
+            Ok((pairs, found))
+        };
+        let (pairs, found) = look(&|[from, to], a, b| self.related(a, b).then(|| self.allowed.iter().filter(|w| w.joins(a, b) && w.covers(from, to)).map(|w| w.deep + TOUCH).fold(TOUCH, f64::max)))?;
         // The first contact of each pair in each stretch, in the order of the nodes.
         let mut first = BTreeMap::new();
         for (p, f) in pairs.iter().zip(found) {
@@ -196,16 +272,85 @@ impl Moves {
         // Parts that stay in contact at rest are told once: where they came to it, or here if they began that way.
         let mut told = BTreeSet::new();
         let hits = first.into_iter().filter(|(k, (_, f))| told.insert((k.1, k.2)) || f.moving);
-        Ok(hits.map(|(_, (p, f))| Hit { stretch: p.stretch, part: self.nodes.all[p.a].name.clone(), into: self.nodes.all[p.b].name.clone(), at: f.at }).collect())
+        let name = |n: usize| self.nodes.all[n].name.clone();
+        let found = hits.map(|(_, (p, f))| Hit { stretch: p.stretch, part: name(p.a), into: name(p.b), at: f.at, deep: p.deep }).collect();
+        let mut due = self.due();
+        if !due.is_empty() {
+            let (pairs, near) = look(&|[from, to], a, b| (due.contains(&[a.min(b), a.max(b)]) && self.allowed.iter().any(|w| w.joins(a, b) && w.covers(from, to))).then_some(-NEAR))?;
+            for (p, _) in pairs.iter().zip(near).filter(|(_, f)| f.is_some()) {
+                due.remove(&[p.a.min(p.b), p.a.max(p.b)]);
+            }
+        }
+        Ok(Answer { found, untouched: due.into_iter().map(|p| p.map(name)).collect() })
+    }
+
+    /// The stretches, cut wherever anything begins or ends: a rate, a shape, an allowance or the presence of a part.
+    /// An allowance for a single moment is a cut that takes no time.
+    fn cuts(&self) -> Result<Vec<Cut>, String> {
+        let mut events = self.tracks.corners();
+        events.extend(self.shapes.values().flat_map(|s| s.keys()));
+        events.extend(self.shown.values().flatten().flatten());
+        events.extend(self.allowed.iter().flat_map(|a| [a.from, a.to]));
+        let mut moments: Vec<f64> = self.allowed.iter().filter(|a| a.from == a.to).map(|a| a.from).collect();
+        for times in [&mut events, &mut moments] {
+            times.sort_by(f64::total_cmp);
+            times.dedup();
+        }
+        let within = |times: &[f64], [from, to]: [f64; 2]| times.partition_point(|t| *t < from)..times.partition_point(|t| *t <= to);
+        let count: usize = self.stretches.iter().map(|&s| 1 + within(&events, s).len() + within(&moments, s).len()).sum();
+        let parts = (0..self.nodes.all.len()).filter(|&n| self.compared(n)).count();
+        if count.saturating_mul(parts * (parts - 1) / 2) > MOST_LOOKS {
+            return Err(format!("too much for one check: about {count} cuts of the time and {parts} parts; at most {MOST_LOOKS} cuts times pairs. Check fewer stretches at once"));
+        }
+        let mut cuts = Vec::with_capacity(count);
+        for (stretch, &[from, to]) in self.stretches.iter().enumerate() {
+            let inside = events[within(&events, [from, to])].iter().copied().filter(|&t| from < t && t < to);
+            let ends: Vec<f64> = [from].into_iter().chain(inside).chain([to]).collect();
+            cuts.extend(ends.windows(2).map(|w| Cut { stretch, from: w[0], to: w[1] }));
+            cuts.extend(moments[within(&moments, [from, to])].iter().map(|&t| Cut { stretch, from: t, to: t }));
+        }
+        Ok(cuts)
+    }
+
+    /// Pairs that must have touched by the end: all their times that were looked at at all were looked at in full.
+    fn due(&self) -> BTreeSet<[usize; 2]> {
+        let mut stretches = self.stretches.clone();
+        stretches.sort_by(|a, b| a[0].total_cmp(&b[0]));
+        let (mut due, mut open) = (BTreeSet::new(), BTreeSet::new());
+        for a in &self.allowed {
+            let pair = [a.parts[0].min(a.parts[1]), a.parts[0].max(a.parts[1])];
+            if !stretches.iter().any(|s| s[0] <= a.to && a.from <= s[1]) {
+                continue;
+            }
+            let mut done = a.from;
+            for s in &stretches {
+                if s[0] <= done {
+                    done = done.max(s[1]);
+                }
+            }
+            if done >= a.to && stretches.iter().any(|s| s[0] <= a.from && a.from <= s[1]) { due.insert(pair) } else { open.insert(pair) };
+        }
+        &due - &open
+    }
+
+    /// Whether two parts can move against each other, so that they are looked at.
+    fn related(&self, a: usize, b: usize) -> bool {
+        let joint = || self.chain(a, Some(b)).any(&|_| true);
+        let changes = |n: usize| self.shapes.contains_key(&n);
+        let (liquid, part) = if self.liquids.contains_key(&a) { (a, b) } else { (b, a) };
+        match self.liquids.get(&liquid) {
+            None => changes(a) || changes(b) || joint(),
+            Some(dips) => !self.liquids.contains_key(&part) && !dips.contains(&part) && (changes(part) || joint()),
+        }
     }
 
     /// Whether a node is a part: it has a mesh and is not just smoke or light.
     fn compared(&self, node: usize) -> bool {
-        self.nodes.all[node].mesh.is_some() && !self.nodes.all[node].effect
+        (self.nodes.all[node].mesh.is_some() || self.shapes.contains_key(&node)) && !self.nodes.all[node].effect
     }
 
     fn solids(&self, node: usize) -> Option<&Solids> {
-        self.nodes.all[node].mesh.as_ref().and_then(|m| self.meshes.get(m)).filter(|s| !s.boxes.is_empty())
+        self.shapes.get(&node).or_else(|| self.meshes.get(self.nodes.all[node].mesh.as_ref()?)).filter(|s| !s.boxes.is_empty())
     }
 
     /// Every time the node is there during a cut, first and last frame.
@@ -236,7 +381,8 @@ impl Moves {
         Ok(self.room(chain, part, t0, tm)?.join(self.room(chain, part, tm, t1)?))
     }
 
-    fn pairs(&self, cut: &Cut) -> Result<Vec<Pair>, String> {
+    /// What may meet during a cut, of the pairs for which `wanted` tells how deep, given the time when both are there.
+    fn pairs(&self, cut: &Cut, wanted: &dyn Fn([f64; 2], usize, usize) -> Option<f64>) -> Result<Vec<Pair>, String> {
         let mut parts = vec![];
         for n in 0..self.nodes.all.len() {
             if !self.compared(n) {
@@ -255,9 +401,12 @@ impl Moves {
         for (i, &(a, a0, a1, ref room, size)) in parts.iter().enumerate() {
             for &(b, b0, b1, ref other, more) in &parts[i + 1..] {
                 let (from, to) = (a0.max(b0), a1.min(b1));
-                if a != b && from <= to && room.meets(other) {
+                if a == b || from > to || !room.grown(NEAR).meets(other) {
+                    continue;
+                }
+                if let Some(deep) = wanted([from, to], a, b) {
                     let (a, b) = if size <= more { (a, b) } else { (b, a) };
-                    out.push(Pair { stretch: cut.stretch, a, b, from, to });
+                    out.push(Pair { stretch: cut.stretch, a, b, from, to, deep });
                 }
             }
         }
@@ -267,28 +416,27 @@ impl Moves {
     fn hit(&self, p: &Pair) -> Result<Option<Found>, String> {
         let (Some(sa), Some(sb)) = (self.solids(p.a), self.solids(p.b)) else { return Err("a part lost its solids".into()) };
         let chain = self.chain(p.a, Some(p.b));
-        if !chain.any(&|_| true) {
-            return Ok(None); // no joint between them: they are built as one piece
-        }
         let [t0, t1] = self.stretches[p.stretch];
-        let moving = chain.any(&|n| self.tracks.moves(n, t0, t1));
+        let moving = chain.any(&|n| self.tracks.moves(n, t0, t1)) || sa.changes(t0, t1) || sb.changes(t0, t1);
         let all: Vec<u32> = (0..sa.boxes.len() as u32).collect();
         // At rest one look is enough.
         let to = if moving { p.to } else { p.from };
-        Ok(self.first_hit(&chain, sa, sb, p.from, to, &all)?.map(|at| Found { at, moving }))
+        Ok(self.first_hit(&chain, [sa, sb], p.deep, p.from, to, &all)?.map(|at| Found { at, moving }))
     }
 
-    /// Frame at which any of `some` solids of `a` first cuts into `b`. All is seen from `b`, where its solids stand still.
-    fn first_hit(&self, chain: &Chain, sa: &Solids, sb: &Solids, t0: f64, t1: f64, some: &[u32]) -> Result<Option<f64>, String> {
+    /// Frame at which any of `some` solids of `a` first enters `b` by more than `deep`. All is seen from `b`, where its solids stand still.
+    fn first_hit(&self, chain: &Chain, [sa, sb]: [&Solids; 2], deep: f64, t0: f64, t1: f64, some: &[u32]) -> Result<Option<f64>, String> {
         let stand = self.stand(chain, t0, t1)?;
         let (mut first, mut open) = (None::<f64>, vec![]);
         if let Some(Stand { place, joints }) = stand.filter(|s| !wild(&s.joints)) {
             let straight = joints.iter().all(|j| !j.turns || j.half == 0.0);
-            let (mut room_a, mut room_b) = ([DVec3::ZERO; 8], [DVec3::ZERO; 8]);
+            // A gap runs from other points at every moment, and the faces of a part that changes turn.
+            let settled = straight && deep >= 0.0 && !sa.changes(t0, t1) && !sb.changes(t0, t1);
+            let (mut room_a, mut room_b) = (Room::default(), Room::default());
             let (mut at, mut speeds, mut near) = (vec![], vec![], vec![]);
             for &i in some {
                 let reach = Reach::new(&joints, sa.boxes[i as usize].corners().map(|c| place.transform_point3(c)));
-                let swept = reach.bounds().grown(-TOUCH);
+                let swept = reach.bounds().grown(-deep);
                 near.clear();
                 sb.tree.search(swept, |j, _| {
                     if sb.boxes[j as usize].meets(&swept) {
@@ -299,14 +447,23 @@ impl Moves {
                 if near.is_empty() {
                     continue;
                 }
-                let solid = sa.get(i, &mut room_a);
+                let solid = sa.during(i, t0, t1, &mut room_a);
                 at.clear();
                 at.extend(solid.corners.iter().map(|&c| place.transform_point3(c)));
                 speeds.clear();
                 speeds.extend(at.iter().map(|&p| speed(&joints, p)));
-                let path = Path { joints: &joints, place: &place, solid: &solid, at: &at, speed: &speeds, straight };
-                let Some(u) = near.iter().filter_map(|&j| path.open(&sb.get(j, &mut room_b))).reduce(f64::min) else { continue };
-                if straight || reach.stray() < FINEST || halves(t0, t1).is_none() {
+                let path = Path { joints: &joints, place: &place, solid: &solid, at: &at, speed: &speeds, straight, deep };
+                let far = |s: &Solid| s.shift.iter().map(|d| d.length()).fold(0.0, f64::max);
+                let (mut u, mut other) = (None::<f64>, 0.0f64);
+                for &j in &near {
+                    let b = sb.during(j, t0, t1, &mut room_b);
+                    if let Some(from) = path.open(&b) {
+                        u = Some(u.map_or(from, |u| u.min(from)));
+                        other = other.max(far(&b));
+                    }
+                }
+                let Some(u) = u else { continue };
+                if settled || reach.stray(far(&solid)) + other < FINEST || halves(t0, t1).is_none() {
                     let t = (t0 + (t1 - t0) * (u + 1.0) / 2.0).clamp(t0, t1);
                     first = Some(first.map_or(t, |f| f.min(t)));
                 } else {
@@ -318,9 +475,9 @@ impl Moves {
         }
         if !open.is_empty() {
             let Some(tm) = halves(t0, t1) else { return Err(format!("frame {t0}: a part moves too fast to follow")) };
-            let mut later = self.first_hit(chain, sa, sb, t0, tm, &open)?;
+            let mut later = self.first_hit(chain, [sa, sb], deep, t0, tm, &open)?;
             if later.is_none() && first.is_none_or(|f| f > tm) {
-                later = self.first_hit(chain, sa, sb, tm, t1, &open)?;
+                later = self.first_hit(chain, [sa, sb], deep, tm, t1, &open)?;
             }
             first = first.into_iter().chain(later).reduce(f64::min);
         }
@@ -374,9 +531,14 @@ mod tests {
         fn gap(&self, a: usize, b: usize, t: f64) -> f64 {
             let m = self.seen_from(a, b, t);
             let mut least = f64::INFINITY;
-            for own in &self.solids(a).unwrap().boxes {
+            let boxes = |n: usize| {
+                let s = self.solids(n).unwrap();
+                (0..s.boxes.len() as u32).map(|i| Aabb::around(s.during(i, t, t, &mut Room::default()).corners.iter().copied())).collect::<Vec<_>>()
+            };
+            let others = boxes(b);
+            for own in boxes(a) {
                 let corners = own.corners().map(|c| m.transform_point3(c));
-                for other in &self.solids(b).unwrap().boxes {
+                for other in &others {
                     least = least.min(match stand(&corners, &m, other, 0.0, least.clamp(1e-9, 1.0)) {
                         Where::Overlap(deep) => -deep,
                         Where::Apart(gap, _) => gap,
@@ -399,11 +561,16 @@ mod tests {
         against_a_dense_search(1, 500);
     }
 
+    /// Frames at which much begins and ends at once in the random search.
+    const TOGETHER: [f64; 6] = [0.0, 0.5, 0.7, 1.0, 1.4, 2.0];
+
     /// Random machines: a turning part with a sliding one on it, and a link that aims at the slide. Some have thin
-    /// plates, some parts that are there for a moment only, and some a target that passes close by its link.
+    /// plates, some parts that are there for a moment only, some a target that passes close by its link, some parts
+    /// that change their shape, and some pairs that may or must touch. Some of these times begin and end together.
     fn against_a_dense_search(seed: u64, rounds: usize) {
         let mut r = Random(seed);
         let (mut found, mut clear, mut refused, mut brief, mut close) = (0, 0, 0, 0, 0);
+        let (mut deeper, mut changed, mut untouched, mut touched) = (0, 0, 0, 0);
         for round in 0..rounds {
             let joint = |name: &str, parent: Option<&str>, axis: &str, at: DVec3| NodeSpec { axis: axis.into(), travel: true, at: at.to_array(), mesh: Some(name.into()), ..spec(name, parent) };
             let (turn, push) = (r.point(6.0).round(), r.point(4.0).round());
@@ -418,19 +585,45 @@ mod tests {
                 NodeSpec { mesh: Some("link".into()), at: beside.to_array(), axis: ["x", "y"][round % 2].into(), aim: "push".into(), aim_axis: [1.0, -1.0][round / 2 % 2], scale: [1.0, 1.0, if round % 5 == 0 { -1.0 } else { 1.0 }], ..spec("link", None) },
             ])
             .unwrap();
-            let meshes = ["hull", "turn", "push", "link"].map(|n| (n.to_string(), mesh(&some(&mut r, 4, round % 4 == 1)))).into();
+            let parts = ["hull", "turn", "push", "link"].map(|n| (n, some(&mut r, 4, round % 4 == 1)));
+            let mut shapes = BTreeMap::new();
+            for (n, (_, boxes)) in parts.iter().enumerate().filter(|(n, _)| round % 4 == 2 && (round / 4 + n) % 3 == 0) {
+                let mut keys = vec![(r.within(-0.2, 0.3), mesh(boxes))];
+                for t in [r.within(0.4, 1.0), r.within(1.1, 2.2)] {
+                    keys.push((t, mesh(&boxes.iter().map(|b| { let lo = b.lo + r.point(0.8); Aabb { lo, hi: lo + (b.hi - b.lo) * (r.point(0.9) + 1.1) } }).collect::<Vec<_>>())));
+                }
+                shapes.insert(n, Solids::changing(keys).unwrap());
+            }
+            let mut allowed = vec![];
+            if round % 5 < 2 {
+                for parts in [[0, 1], [2, 0], [1, 2], [3, 2], [0, 3]] {
+                    let (mut from, mut to) = (r.within(0.0, 1.0), r.within(1.0, 2.0));
+                    if round % 2 == 0 {
+                        let k = (r.unit() * 4.0) as usize;
+                        (from, to) = (TOGETHER[k], TOGETHER[k + (r.unit() * 3.0) as usize]);
+                    }
+                    allowed.push(Allowed { parts, from, to, deep: [0.0, 0.05, 0.4][(r.unit() * 3.0) as usize] });
+                }
+                allowed.push(Allowed { from: 0.3, to: 0.6, deep: 0.2, ..allowed[0] });
+            }
+            let meshes = parts.map(|(n, boxes)| (n.to_string(), mesh(&boxes))).into();
             let mut shown = BTreeMap::new();
             if round % 3 == 0 {
                 let from = r.within(1.0, 2.0);
                 shown.insert(2, vec![[0.1, 0.1 + r.within(0.0, 0.2)], [from, from + [0.3, 1e-3, 1e-9, 0.0][round / 3 % 4]]]);
                 shown.insert(1, [vec![[0.0, 1e-10], [0.2, 0.25], [1.0, 1.9]], vec![[0.7, 0.7], [1.2, 1.3]], vec![]][round / 3 % 3].clone());
             }
+            if round % 5 == 1 {
+                let [a, b, c, d, e, f] = TOGETHER;
+                shown.insert(2, vec![[b, c], [d, d], [e, f]]);
+                shown.insert(1, vec![[a, b], [c, d]]); // shares no more than two instants with the other
+            }
             let stretches = if round % 7 == 0 { vec![[0.0, 1.0], [1.0, 2.0]] } else { vec![[0.0, 0.7], [0.7, 2.0]] };
-            let moves = Moves { tracks: Tracks::new(&nodes, tracks).unwrap(), nodes, meshes, stretches, shown };
+            let moves = Moves { tracks: Tracks::new(&nodes, tracks).unwrap(), nodes, meshes, stretches, shown, shapes, allowed, liquids: BTreeMap::new() };
             let hits = moves.check(1);
             assert_eq!(hits, moves.check(3));
-            let hits = match hits {
-                Ok(hits) => hits,
+            let (hits, never) = match hits {
+                Ok(hits) => (hits.found, hits.untouched),
                 Err(why) => {
                     assert!(why.contains("comes nearer than 0.01"), "{why}");
                     refused += 1;
@@ -438,12 +631,47 @@ mod tests {
                 }
             };
             let of = |h: &Hit| [&h.part, &h.into].map(|n| moves.nodes.find(n).unwrap());
+            let deep = |a: usize, b: usize, t: f64| moves.allowed.iter().filter(|w| w.joins(a, b) && w.from <= t && t <= w.to).map(|w| w.deep + TOUCH).fold(TOUCH, f64::max);
+            let there = |n: usize, t: f64| moves.shown.get(&n).is_none_or(|w| w.iter().any(|w| w[0] <= t && t <= w[1]));
             for h in &hits {
                 let [a, b] = of(h);
                 let gap = moves.gap(a, b, h.at);
-                assert!(gap < 3.0 * FINEST, "round {round}: {h:?} is no contact but {gap} away");
+                // Forbidden at that moment, or right beside it where an allowance begins or ends.
+                let beside = [h.at, h.at - 1e-7, h.at + 1e-7].into_iter().filter(|&t| (0.0..=2.0).contains(&t) && there(a, t) && there(b, t));
+                assert!(beside.into_iter().any(|t| moves.gap(a, b, t) < 4.0 * FINEST - deep(a, b, t)), "round {round}: {h:?} was allowed");
+                assert!(gap < 4.0 * FINEST - h.deep, "round {round}: {h:?} is no contact but {gap} away");
+                deeper += usize::from(h.deep > TOUCH);
+                changed += usize::from(moves.shapes.contains_key(&a) || moves.shapes.contains_key(&b));
             }
             found += hits.len();
+            for pair in moves.due() {
+                let [a, b] = pair;
+                // All times at which both are there and may touch.
+                let mut times = vec![];
+                for w in moves.allowed.iter().filter(|w| w.joins(a, b)) {
+                    let cut = Cut { stretch: 0, from: w.from.max(0.0), to: w.to.min(2.0) };
+                    for (a0, a1) in moves.seen(&cut, a) {
+                        times.extend(moves.seen(&cut, b).into_iter().map(|(b0, b1)| (a0.max(b0), a1.min(b1))).filter(|(from, to)| from <= to));
+                    }
+                }
+                let look = |from: f64, to: f64, count: usize| (0..=count).map(move |k| from + (to - from) * k as f64 / count as f64).map(|t| moves.gap(a, b, t)).fold(f64::INFINITY, f64::min);
+                let least = times.iter().map(|&(from, to)| look(from, to, 300)).fold(f64::INFINITY, f64::min);
+                let names = pair.map(|n| moves.nodes.all[n].name.clone());
+                if never.contains(&names) {
+                    untouched += 1;
+                    assert!(least > NEAR, "round {round}: {names:?} are {least} apart, but called untouched");
+                } else {
+                    touched += 1;
+                    // A link that whips round may come close for a ten-thousandth of a frame: look into every dip.
+                    let dips = times.iter().flat_map(|&(from, to)| {
+                        let at = move |k: usize| from + (to - from) * k.min(300) as f64 / 300.0;
+                        let gaps: Vec<f64> = (0..=300).map(|k| moves.gap(a, b, at(k))).collect();
+                        (0..=300usize).filter(|&k| gaps[k] <= gaps[k.saturating_sub(1)] && gaps[k] <= gaps[(k + 1).min(300)] && gaps[k].is_finite()).map(|k| look(at(k.saturating_sub(1)), at(k + 1), 2000)).collect::<Vec<_>>()
+                    });
+                    let gap = if least < NEAR { least } else { dips.fold(least, f64::min) };
+                    assert!(gap < NEAR + 4.0 * FINEST, "round {round}: {names:?} are {gap} apart, but called touching");
+                }
+            }
             for (stretch, &[t0, t1]) in moves.stretches.iter().enumerate() {
                 for (a, b) in [(0, 1), (0, 2), (1, 2), (0, 3), (1, 3), (2, 3)] {
                     let of_pair: Vec<&Hit> = hits.iter().filter(|h| of(h) == [a, b] || of(h) == [b, a]).collect();
@@ -453,10 +681,10 @@ mod tests {
                         let (from, to) = (a0.max(b0), a1.min(b1));
                         if from <= to {
                             brief += usize::from(to - from < 1e-3);
-                            first = first.or_else(|| (0..=150).map(|k| from + (to - from) * k as f64 / 150.0).find(|&t| moves.gap(a, b, t) < -1.1 * TOUCH));
+                            first = first.or_else(|| (0..=150).map(|k| from + (to - from) * k as f64 / 150.0).find(|&t| moves.gap(a, b, t) < -1.1 * deep(a, b, t)));
                         }
                     }
-                    let rests = !moves.chain(a, Some(b)).any(&|n| moves.tracks.moves(n, t0, t1));
+                    let rests = !moves.chain(a, Some(b)).any(&|n| moves.tracks.moves(n, t0, t1)) && ![a, b].iter().any(|n| moves.solids(*n).unwrap().changes(t0, t1));
                     match (first, of_pair.iter().find(|h| h.stretch == stretch || (rests && h.stretch < stretch))) {
                         (Some(t), None) => panic!("round {round}: {a} and {b} meet at {t}, but {of_pair:?}"),
                         (Some(t), Some(h)) => assert!(h.at <= t + 1e-9, "round {round}: contact at {t}, reported {}", h.at),
@@ -467,6 +695,7 @@ mod tests {
             }
         }
         assert!(found > rounds / 2 && clear > rounds / 2 && brief > rounds / 20 && refused < rounds / 20, "{found} {clear} {brief} {close} {refused}");
+        assert!(deeper > rounds / 40 && changed > rounds / 10 && untouched > rounds / 40 && touched > rounds / 10, "{deeper} {changed} {untouched} {touched}");
     }
 
     #[test]
@@ -509,8 +738,8 @@ mod tests {
             let tracks = Tracks::new(&nodes, BTreeMap::from([("bar".into(), vec![[0.0, -40.0], [1.0, 50.0]])])).unwrap();
             let bar = Aabb { lo: DVec3::ZERO, hi: DVec3::new((81.0f64 - 1.0).sqrt(), 1.0, 1.0) };
             let post = Aabb { lo: DVec3::new(far, -0.5, 0.0), hi: DVec3::new(far + 1.0, 0.5, 1.0) };
-            let moves = Moves { nodes, tracks, meshes: [("bar".into(), mesh(&[bar])), ("post".into(), mesh(&[post]))].into(), stretches: vec![[0.0, 1.0]], shown: BTreeMap::new() };
-            assert_eq!(!moves.check(1).unwrap().is_empty(), scrapes, "{far}");
+            let moves = Moves { nodes, tracks, meshes: [("bar".into(), mesh(&[bar])), ("post".into(), mesh(&[post]))].into(), stretches: vec![[0.0, 1.0]], shown: BTreeMap::new(), shapes: BTreeMap::new(), allowed: vec![], liquids: BTreeMap::new() };
+            assert_eq!(!moves.check(1).unwrap().found.is_empty(), scrapes, "{far}");
         }
     }
 
@@ -534,8 +763,8 @@ mod tests {
                     };
                     let nodes = Nodes::new(nodes.into_iter().chain([NodeSpec { mesh: Some("post".into()), ..spec("post", None) }]).collect()).unwrap();
                     let tracks = Tracks::new(&nodes, BTreeMap::from([(track.0.to_string(), vec![[0.0, track.1], [1.0, track.2]])])).unwrap();
-                    let moves = Moves { nodes, tracks, meshes: [("arm".into(), mesh(&[block])), ("post".into(), mesh(&[post]))].into(), stretches: vec![[0.0, 1.0]], shown: BTreeMap::new() };
-                    assert_eq!(!moves.check(1).unwrap().is_empty(), cut, "corner at {angle}, {far} out, aimed {aimed}");
+                    let moves = Moves { nodes, tracks, meshes: [("arm".into(), mesh(&[block])), ("post".into(), mesh(&[post]))].into(), stretches: vec![[0.0, 1.0]], shown: BTreeMap::new(), shapes: BTreeMap::new(), allowed: vec![], liquids: BTreeMap::new() };
+                    assert_eq!(!moves.check(1).unwrap().found.is_empty(), cut, "corner at {angle}, {far} out, aimed {aimed}");
                 }
             }
         }
