@@ -2,6 +2,8 @@
 
 use glam::Vec3;
 
+use crate::state_hash::{hashed, hashed_as_number};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum FluidKind {
@@ -11,6 +13,8 @@ pub enum FluidKind {
     Steam = 3,
     MoltenModerator = 4,
 }
+
+hashed_as_number!(FluidKind);
 
 #[derive(Debug, Clone, Copy)]
 pub struct FluidProperties {
@@ -73,6 +77,8 @@ pub struct FluidVessel {
     pub slosh_offset: Vec3,
     pub slosh_vel: Vec3,
 }
+
+hashed!(FluidVessel { sub_level_id, fluid, fill_fraction, volume_m3, temperature_k, pressure_kpa, slosh_offset, slosh_vel });
 
 impl FluidVessel {
     pub fn new(sub_level_id: u64, fluid: FluidKind, volume_m3: f32, fill_fraction: f32) -> Self {
