@@ -6,6 +6,7 @@ use glam::{DMat3, DQuat, DVec3};
 
 use crate::contact::Rigid;
 use crate::digest::{Digest, Digested, digested};
+use crate::ground::{Piece, Waits};
 use crate::hull::{Hull, MAX_LENGTH};
 use crate::mesh::Section;
 use crate::record::Record;
@@ -178,6 +179,11 @@ pub const MAX_LOAD_KG: f64 = 1e9;
 
 pub struct Body {
     pub(crate) hull: Hull,
+    /// The ground around it.
+    pub(crate) ground: Piece,
+    /// Whether it has moved in its world, or comes from a ship that has, and why it does not move now.
+    pub(crate) entered: bool,
+    pub(crate) waits: Option<Waits>,
     /// By key.
     pub(crate) loads: Vec<Load>,
     motion: Motion,
@@ -217,6 +223,8 @@ digested!(Body {
     hull, loads, motion, com, mass, drag, spin_drag, radius, extent, id, worn, sound, repaired,
     seen,
 } skip {
+    ground: "belongs to the world, which looks at it itself",
+    entered: "the same",
     inertia: "follows from hull",
     inv_inertia: "follows from hull",
     engine_force: "summed again before use",
@@ -225,6 +233,7 @@ digested!(Body {
     lift_arm: "summed again before use",
     limit: "set again before use",
     parts: "set again before use",
+    waits: "decided again every tick",
     age: "nothing reads it but the host",
 });
 
@@ -234,6 +243,9 @@ impl Body {
         let rot = unit(rot);
         let mut body = Self {
             hull,
+            ground: Piece::default(),
+            entered: true,
+            waits: None,
             loads: Vec::new(),
             motion: Motion {
                 engines: Vec::new(),
@@ -385,6 +397,11 @@ impl Body {
 
     pub fn hull(&self) -> &Hull {
         &self.hull
+    }
+
+    /// Why the ship did not move in the last tick, if it had to wait for the ground.
+    pub fn waits(&self) -> Option<Waits> {
+        self.waits
     }
 
     /// Rebuilds the draw sections touched by damage since the last call.

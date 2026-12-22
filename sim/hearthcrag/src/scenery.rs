@@ -4,8 +4,6 @@ use std::io;
 use std::path::Path;
 use std::sync::Arc;
 
-use glam::DVec3;
-
 use crate::body::Env;
 use crate::grid::BitGrid;
 use crate::hull::{Block, Materials, Palette};
@@ -124,7 +122,7 @@ pub fn terrain(lo: [i32; 3], hi: [i32; 3], solid: impl Fn([i32; 3]) -> bool) -> 
             }
         }
     }
-    Terrain::new(&grid, DVec3::from_array(lo.map(f64::from)), ROCK).expect("scenery fits")
+    Terrain::new(&grid, lo, ROCK).expect("scenery fits")
 }
 
 pub fn flat_ground(half: i32) -> Terrain {

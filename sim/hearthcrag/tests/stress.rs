@@ -292,7 +292,7 @@ fn run(seed: u64, ticks: u64, totals: &Totals) {
     };
     let ground = ground(&mut dice);
     // With nothing to push against and nothing lost, momentum can go nowhere.
-    let floating = closed && !env.crushing && ground.shape().solid.count() == 0;
+    let floating = closed && !env.crushing && ground.bounds().is_none();
     let twin_threads = if seed.is_multiple_of(50) { 2 } else { 1 };
     let mut worlds = [
         scenery::world(ground.clone(), env, 1),

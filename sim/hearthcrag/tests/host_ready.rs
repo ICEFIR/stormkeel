@@ -8,7 +8,7 @@ use hearthcrag::body::{Body, Env, Load};
 use hearthcrag::hull::{Block, Hull, Refused};
 use hearthcrag::record::{RECORD_BYTES, Record, Stale};
 use hearthcrag::scenery::{self, PLATE, empty_sky, flat_ground, palette, solid_box, terrain};
-use hearthcrag::world::{Unwelcome, World};
+use hearthcrag::world::{Ground, Unwelcome, World};
 
 const SPACE: Env = Env {
     gravity: 0.0,
@@ -530,25 +530,21 @@ fn loads_shift_the_balance_and_follow_their_block() {
 /// Ground that is marked so does not break, and the ship pays for it.
 #[test]
 fn unbreakable_ground_holds() {
-    let rock = |hard: bool| {
-        let mut grid = hearthcrag::grid::BitGrid::new([40, 4, 40]);
-        for i in 0..6400 {
-            grid.set([i % 40, i / 1600, i / 40 % 40], true);
-        }
-        let ground = hearthcrag::world::Terrain::new(&grid, DVec3::new(-20.0, -4.0, -20.0), 1e6);
-        let ground = ground.unwrap();
-        if hard {
-            ground.with_unbreakable(&grid)
-        } else {
-            ground
-        }
-    };
     let crash = |hard: bool| {
         let env = Env {
             crushing: true,
             ..SPACE
         };
-        let mut world = scenery::world(rock(hard), env, 1);
+        let mut grid = hearthcrag::grid::BitGrid::new([40, 4, 40]);
+        let cells = (0..6400).map(|i| [i % 40, i / 1600, i / 40 % 40]);
+        cells.clone().for_each(|c| grid.set(c, true));
+        let corner = [-20, -4, -20];
+        let ground = hearthcrag::world::Terrain::new(&grid, corner, 1e6).unwrap();
+        let mut world = scenery::world(ground, env, 1);
+        if hard {
+            let hard = cells.map(|c| ([0, 1, 2].map(|a| c[a] + corner[a]), Ground::Hard));
+            world.edit_terrain(&hard.collect::<Vec<_>>()).unwrap();
+        }
         let body = ship([8; 3], DVec3::Y * 5.0, -DVec3::Y * 80.0);
         world.insert(1, body).unwrap();
         let (mut dug, mut lost) = (Vec::new(), 0);

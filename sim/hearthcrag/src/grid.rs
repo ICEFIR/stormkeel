@@ -81,6 +81,41 @@ impl BitGrid {
         }
     }
 
+    /// Makes all cells empty and changes the size, in the memory there is.
+    fn reset(&mut self, dims: [i32; 3]) {
+        let mut words = std::mem::take(&mut self.words);
+        words.clear();
+        *self = Self::new([0; 3]);
+        (self.dims, self.stride) = (dims, dims[0] as usize / 64 + 2);
+        words.resize(self.stride * dims[1] as usize * dims[2] as usize, 0);
+        self.words = words;
+    }
+
+    /// Sets `n` cells of a row from `x` on to the lowest of `bits`.
+    #[inline]
+    pub(crate) fn put(&mut self, [x, y, z]: [i32; 3], n: i32, bits: u64) {
+        let (i, shift) = (self.row_start(y, z) + (x as usize >> 6), x & 63);
+        let mask = u64::MAX >> (64 - n);
+        self.words[i] = self.words[i] & !(mask << shift) | bits << shift;
+        if shift + n > 64 {
+            let done = 64 - shift;
+            self.words[i + 1] = self.words[i + 1] & !(mask >> done) | bits >> done;
+        }
+    }
+
+    /// Sixteen cells of a row from `x` on. They may lie outside, where there is nothing.
+    pub(crate) fn sixteen(&self, [x, y, z]: [i32; 3]) -> u64 {
+        let on = |i: i32| (self.get([x + i, y, z]) as u64) << i;
+        let inside = |v: i32, a: usize| v >= 0 && v < self.dims[a];
+        if !inside(y, 1) || !inside(z, 2) {
+            0
+        } else if inside(x, 0) && inside(x + 15, 0) {
+            self.bits(x, y, z) & 0xffff
+        } else {
+            (0..16).map(on).sum()
+        }
+    }
+
     /// Clears the cells of a run.
     pub fn clear_run(&mut self, run: &Run) {
         let start = self.row_start(run.y, run.z);
@@ -166,21 +201,6 @@ impl BitGrid {
                         };
                     let buried = sides.iter().fold(below & above, |m, s| m & s[w]);
                     out.words[start + w] = bits & !buried;
-                }
-            }
-        }
-        out
-    }
-
-    /// The same cells with [`BRICK`] empty cells around them and sides rounded up to whole bricks.
-    pub fn padded(&self) -> BitGrid {
-        let mut out = BitGrid::new(self.dims.map(|d| (d + 3 * BRICK - 1) / BRICK * BRICK));
-        for z in 0..self.dims[2] {
-            for y in 0..self.dims[1] {
-                let start = out.row_start(y + BRICK, z + BRICK);
-                for (w, &bits) in self.row(y, z).iter().enumerate().filter(|(_, b)| **b != 0) {
-                    out.words[start + w] |= bits << BRICK;
-                    out.words[start + w + 1] |= bits >> (64 - BRICK);
                 }
             }
         }
@@ -303,9 +323,6 @@ fn squeezed(bits: u64) -> u64 {
     (b | b >> 24) & 0xffff
 }
 
-/// Side of the boxes in which [`Shape::derive`] works, along y and z.
-pub const TILE: i32 = 16;
-
 /// Occupancy prepared for contact: solid bits, surface bits and surface blocks per brick.
 #[derive(Clone)]
 pub struct Shape {
@@ -346,6 +363,20 @@ impl Shape {
             brick_dims,
             brick_count,
         }
+    }
+
+    /// Something that is only ever a target: without a surface, and with nothing in it yet.
+    pub(crate) fn target(dims: [i32; 3]) -> Self {
+        let mut new = Self::with_surface(BitGrid::new([0; 3]), BitGrid::new([0; 3]));
+        new.clear_target(dims);
+        new
+    }
+
+    /// Empties it and changes its size, in the memory there is.
+    pub(crate) fn clear_target(&mut self, dims: [i32; 3]) {
+        self.solid.reset(dims);
+        self.near.reset(dims);
+        self.coarse.reset(dims.map(|d| (d + 3) / 4));
     }
 
     /// Derives everything that follows from the solid and surface bits.
@@ -409,6 +440,12 @@ impl Shape {
                 change += self.set_surface(n, true);
             }
         }
+        self.leave(c);
+        change
+    }
+
+    /// Follows in `near` and `coarse` that a cell is empty now.
+    fn leave(&mut self, c: [i32; 3]) {
         let mut emptied = false;
         for i in 0..27 {
             let n = [c[0] + i % 3 - 1, c[1] + i / 3 % 3 - 1, c[2] + i / 9 - 1];
@@ -427,7 +464,12 @@ impl Shape {
                 }
             }
         }
-        change
+    }
+
+    /// Empties a solid cell of a target.
+    pub(crate) fn dig(&mut self, c: [i32; 3]) {
+        self.solid.set(c, false);
+        self.leave(c);
     }
 
     /// Fills an empty cell that is at least two cells inside the border.
@@ -446,74 +488,6 @@ impl Shape {
             }
         }
         change
-    }
-
-    /// Derives everything again that follows from the solid cells in `lo..=hi`, whole words at a time. For
-    /// many changes at once: the solid bits come first, all of them, then this for boxes around them of at
-    /// most [`TILE`] cells along y and z. They must lie two cells inside the border.
-    pub fn derive(&mut self, lo: [i32; 3], hi: [i32; 3]) {
-        const ROWS: usize = TILE as usize + 4;
-        // What follows from a cell reaches one further.
-        let (lo, hi) = (lo.map(|v| v - 1), hi.map(|v| v + 1));
-        let size = |a: usize| (hi[a] - lo[a] + 1) as usize;
-        let (ny, nz) = (size(1), size(2));
-        for w in (lo[0] >> 6) as usize..=(hi[0] >> 6) as usize {
-            // Solid cells and their neighbours along x, with one more row on every side.
-            let mut solid = [[0u64; ROWS]; ROWS];
-            let mut wide = [[0u64; ROWS]; ROWS];
-            let mut inner = [[0u64; ROWS]; ROWS];
-            for z in 0..nz + 2 {
-                for y in 0..ny + 2 {
-                    let row = self.solid.row(lo[1] + y as i32 - 1, lo[2] + z as i32 - 1);
-                    let bits = row[w];
-                    let before = if w > 0 { row[w - 1] >> 63 } else { 0 };
-                    let after = row.get(w + 1).map_or(0, |n| n << 63);
-                    let (up, down) = (bits << 1 | before, bits >> 1 | after);
-                    solid[z][y] = bits;
-                    wide[z][y] = bits | up | down;
-                    inner[z][y] = up & down;
-                }
-            }
-            let mut flat = [[0u64; ROWS]; ROWS];
-            for z in 0..nz + 2 {
-                for y in 1..=ny {
-                    flat[z][y] = wide[z][y - 1] | wide[z][y] | wide[z][y + 1];
-                }
-            }
-            for z in 1..=nz {
-                for y in 1..=ny {
-                    let (cy, cz) = (lo[1] + y as i32 - 1, lo[2] + z as i32 - 1);
-                    let at = self.near.row_start(cy, cz) + w;
-                    self.near.words[at] = flat[z - 1][y] | flat[z][y] | flat[z + 1][y];
-                    let sides =
-                        solid[z][y - 1] & solid[z][y + 1] & solid[z - 1][y] & solid[z + 1][y];
-                    let new = solid[z][y] & !(inner[z][y] & sides);
-                    let old = std::mem::replace(&mut self.surface.words[at], new);
-                    let first = self.brick_index([0, cy / BRICK, cz / BRICK]) + w * 8;
-                    let mut changed = old ^ new;
-                    while changed != 0 {
-                        let b = changed.trailing_zeros() / 8;
-                        let mask = 0xff << (b * 8);
-                        let count = &mut self.brick_count[first + b as usize];
-                        *count += (new & mask).count_ones() as u16;
-                        *count -= (old & mask).count_ones() as u16;
-                        changed &= !mask;
-                    }
-                }
-            }
-            for z in lo[2] / 4..=hi[2] / 4 {
-                for y in lo[1] / 4..=hi[1] / 4 {
-                    let mut any = 0;
-                    for i in 0..16 {
-                        any |= self.near.row(y * 4 + i % 4, z * 4 + i / 4)[w];
-                    }
-                    let at = self.coarse.row_start(y, z) + w / 4;
-                    let place = w % 4 * 16;
-                    let word = &mut self.coarse.words[at];
-                    *word = *word & !(0xffff << place) | squeezed(any) << place;
-                }
-            }
-        }
     }
 
     pub fn bytes(&self) -> usize {
