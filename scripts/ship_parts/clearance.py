@@ -1,9 +1,12 @@
 """Clearance of moving parts: posed triangles that pass through each other.
 
 Surfaces are tested as crossing triangles, so designed running gaps must stay open; parts that only
-touch are not reported.
+touch are not reported. `check_motion` follows whole tables of moves, between the frames as well as on them.
 """
 from __future__ import annotations
+
+from collections.abc import Callable
+from math import ceil
 
 import numpy as np
 
@@ -92,3 +95,136 @@ class Sweep:
     def report(self, what: str, angles: list[str]) -> None:
         if angles:
             self.found.append(f"{what}: {len(angles)} poses collide, {angles[0]} to {angles[-1]}")
+
+
+# --- Whole tables of moves -----------------------------------------------------------------------------
+
+Track = list[tuple[float, float]]  # (frame, value) corners with a constant push between them
+Tracks = dict[str, Track]
+FINE = 0.05      # blocks a part may travel between two exact tests once anything is close
+TURN = 10.0      # degrees a pair may turn before its boxes are renewed
+TOUCH = 1e-4     # boxes must overlap by more than this; flush faces do not
+
+
+def pose_from(tracks: Tracks, frame: float) -> Pose:
+    return {name: float(np.interp(frame, *zip(*track))) for name, track in tracks.items()}
+
+
+def corners(tracks: Tracks) -> list[float]:
+    return sorted({float(f) for track in tracks.values() for f, _ in track})
+
+
+def _meet(a: np.ndarray, b: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Which boxes (low, high) of `a` overlap any of `b`, and the reverse."""
+    ka, kb = np.arange(len(a)), np.arange(len(b))
+    for _ in range(2):
+        if not len(ka) or not len(kb):
+            return ka[:0], kb[:0]
+        ka = ka[((a[ka, 1] > b[kb, 0].min(0) + TOUCH) & (a[ka, 0] < b[kb, 1].max(0) - TOUCH)).all(1)]
+        if len(ka):
+            kb = kb[((b[kb, 1] > a[ka, 0].min(0) + TOUCH) & (b[kb, 0] < a[ka, 1].max(0) - TOUCH)).all(1)]
+    keep_a, keep_b = np.zeros(len(ka), bool), np.zeros(len(kb), bool)
+    for i in range(0, len(ka), 512):
+        part = a[ka[i:i + 512]]
+        hit = np.ones((len(part), len(kb)), bool)
+        for k in range(3):
+            hit &= (part[:, None, 1, k] > b[None, kb, 0, k] + TOUCH) & (part[:, None, 0, k] < b[None, kb, 1, k] - TOUCH)
+        keep_a[i:i + 512] = hit.any(1)
+        keep_b |= hit.any(0)
+    return ka[keep_a], kb[keep_b]
+
+
+class _Moves:
+    """One stretch of a table in which every joint moves at a constant rate."""
+
+    def __init__(self, s: Sweep, tracks: Tracks, gone: Callable[[float], set[str]]):
+        self.s, self.tracks, self.gone = s, tracks, gone
+        self.boxes = {k: np.stack([t.min(1), t.max(1)], 1) for k, t in s.tris.items()}
+        self.worlds: dict[float, dict[str, np.ndarray]] = {}
+        self.hidden: dict[float, set[str]] = {}
+
+    def world(self, t: float) -> dict[str, np.ndarray]:
+        if t not in self.worlds:
+            self.worlds[t], self.hidden[t] = world_matrices(self.s.nodes, pose_from(self.tracks, t)), self.gone(t)
+        return self.worlds[t]
+
+    def shown(self, name: str, t: float) -> bool:
+        self.world(t)
+        return name not in self.hidden[t]
+
+    def between(self, t: float, a: str, b: str) -> np.ndarray:
+        """`a` in the frame of `b`, where the parts of `b` stand still and square."""
+        w = self.world(t)
+        return np.linalg.solve(w[b], w[a])
+
+    def first_hit(self, a: str, b: str, t0: float, t1: float, ka: np.ndarray, kb: np.ndarray) -> float | None:
+        """Frame at which `a` cuts into `b`. Stretches whose swept boxes stay apart need no finer look."""
+        tm = (t0 + t1) / 2
+        m0, m, m1 = (self.between(t, a, b) for t in (t0, tm, t1))
+        if max(np.abs(m0 - m1).max(), np.abs(m0 - m).max()) < 1e-9:
+            return None  # they travel together; their contact was seen when they last moved
+        ta, tb = self.s.tris[self.s.by_name[a].mesh], self.s.tris[self.s.by_name[b].mesh]
+        p0, p, p1 = (moved(ta[ka], x) for x in (m0, m, m1))
+        bend = 1.5 * np.abs(p - (p0 + p1) / 2).max(1)
+        swept = np.stack([np.minimum(p0, p1).min(1) - bend, np.maximum(p0, p1).max(1) + bend], 1)
+        i, j = _meet(swept, self.boxes[self.s.by_name[b].mesh][kb])
+        if not len(i):
+            return None
+        if np.linalg.norm(p1[i] - p0[i], axis=-1).max() <= FINE:
+            for t, q in ((t0, p0), (t1, p1)):
+                if self.shown(a, t) and self.shown(b, t) and crossings(q[i], tb[kb[j]]):
+                    return t
+            return None
+        first = self.first_hit(a, b, t0, tm, ka[i], kb[j])
+        return first if first is not None else self.first_hit(a, b, tm, t1, ka[i], kb[j])
+
+    def turned(self, name: str, t0: float, t1: float) -> float:
+        """Degrees `name` turns through, its carriers included."""
+        total, n = 0.0, self.s.by_name[name]
+        while n:
+            if n.travel and n.slide is None and n.name in self.tracks:
+                total += abs(np.interp(t1, *zip(*self.tracks[n.name])) - np.interp(t0, *zip(*self.tracks[n.name])))
+            elif n.aim:
+                total += TURN
+            n = self.s.by_name.get(n.parent)
+        return float(total)
+
+    def run(self, t0: float, t1: float, allowed: Callable[[str, str], bool]) -> list[tuple[str, str, float]]:
+        names = [n.name for n in self.s.nodes if n.mesh and not n.effect and len(self.s.tris[n.mesh]) and (self.shown(n.name, t0) or self.shown(n.name, t1))]
+        turn = {n: self.turned(n, t0, t1) for n in names}
+        bounds = []
+        for n in names:
+            box = self.boxes[self.s.by_name[n].mesh]
+            lo, hi = box[:, 0].min(0), box[:, 1].max(0)
+            ends = np.array([[(lo, hi)[i][0], (lo, hi)[j][1], (lo, hi)[k][2]] for i in (0, 1) for j in (0, 1) for k in (0, 1)])
+            times = np.linspace(t0, t1, ceil(turn[n] / TURN) + 1 + (turn[n] == 0))
+            at = np.concatenate([moved(ends, self.world(t)[n]) for t in times])
+            slack = 0.01 * np.linalg.norm(hi - lo) if turn[n] else 0.0
+            bounds.append((at.min(0) - slack, at.max(0) + slack))
+        bounds = np.array(bounds)
+        close = ((bounds[:, None, 1] > bounds[None, :, 0] + TOUCH) & (bounds[:, None, 0] < bounds[None, :, 1] - TOUCH)).all(2)
+        hits = []
+        for i, j in np.argwhere(np.triu(close, 1)):
+            a, b = sorted((names[i], names[j]), key=lambda n: len(self.s.tris[self.s.by_name[n].mesh]))
+            if not allowed(a, b):
+                continue
+            times = np.linspace(t0, t1, max(1, ceil((turn[a] + turn[b]) / TURN)) + 1)
+            ka, kb = (np.arange(len(self.s.tris[self.s.by_name[n].mesh])) for n in (a, b))
+            hit = next((h for u, v in zip(times, times[1:]) if (h := self.first_hit(a, b, u, v, ka, kb)) is not None), None)
+            if hit is not None:
+                hits.append((a, b, float(hit)))
+        return hits
+
+
+def check_motion(s: Sweep, tracks: Tracks, stretches: list[tuple[float, float]] | None = None, gone: Callable[[float], set[str]] = lambda t: set(), allowed: Callable[[str, str], bool] = lambda a, b: True) -> list[str]:
+    """Every part of the tree against every part that moves relative to it, both sides of the ship on their own.
+
+    Between two corners of the table each pair is halved in time until its swept boxes part or it moves less
+    than FINE, so nothing deeper than that slips between two tests. Parts fixed to each other are not compared.
+    """
+    ends = corners(tracks)
+    found: dict[tuple[str, str], list[float]] = {}
+    for t0, t1 in stretches if stretches is not None else list(zip(ends, ends[1:])):
+        for a, b, t in _Moves(s, tracks, gone).run(t0, t1, allowed):
+            found.setdefault((a, b), []).append(t)
+    return [f"{a} cuts into {b} at frame {', '.join(f'{t:.4g}' for t in at[:4])}" for (a, b), at in found.items()]
