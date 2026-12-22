@@ -5,7 +5,8 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::balance::FactionsConfig;
+use crate::factions::{FactionsConfig, WAR_AT};
+pub use crate::factions::{EmpireId, PowerBlocId};
 use crate::state_hash::{hashed, hashed_as_number};
 
 /// Deterministic, zero-dependency 64-bit PRNG for bit-identical replay across platforms (D-003).
@@ -44,103 +45,7 @@ impl SplitMix64 {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-#[repr(u8)]
-pub enum EmpireId {
-    /// Solaric Empire: humans on the surface (`Y = 63..130`). `solaric` in `factions.toml`.
-    #[serde(alias = "solaric")]
-    Solaric = 0,
-    /// Koldrun Confederation: dwarves in and under the mountains (`Y = -64..140`). `koldrun` in `factions.toml`.
-    #[serde(alias = "koldrun")]
-    Koldrun = 1,
-    /// Ilora Court: tall fae on floating islands (`Y = 180..320`). `ilora` in `factions.toml`.
-    #[serde(alias = "ilora")]
-    Ilora = 2,
-    /// Minor branches & independent frontier actors.
-    Independent = 3,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-#[repr(u8)]
-pub enum PowerBlocId {
-    // Solaric Empire
-    SolaricHawk = 0,
-    SolaricWorks = 1,
-    SolaricScholars = 2,
-    SolaricTrader = 3,
-    // Koldrun Confederation
-    KoldrunHawk = 4,
-    KoldrunWorks = 5,
-    KoldrunTrader = 6,
-    KoldrunGuard = 7,
-    // Ilora Court
-    IloraHawk = 8,
-    IloraScholars = 9,
-    IloraFleet = 10,
-    IloraTrader = 11,
-    // Minor factions
-    MinorForest = 12,
-    MinorTowns = 13,
-    MinorHills = 14,
-    MinorRaiders = 15,
-    MinorNomads = 16,
-}
-
 hashed_as_number!(EmpireId, PowerBlocId);
-
-impl PowerBlocId {
-    pub const COUNT: usize = 17;
-
-    pub const ALL: [PowerBlocId; Self::COUNT] = [
-        Self::SolaricHawk,
-        Self::SolaricWorks,
-        Self::SolaricScholars,
-        Self::SolaricTrader,
-        Self::KoldrunHawk,
-        Self::KoldrunWorks,
-        Self::KoldrunTrader,
-        Self::KoldrunGuard,
-        Self::IloraHawk,
-        Self::IloraScholars,
-        Self::IloraFleet,
-        Self::IloraTrader,
-        Self::MinorForest,
-        Self::MinorTowns,
-        Self::MinorHills,
-        Self::MinorRaiders,
-        Self::MinorNomads,
-    ];
-
-    /// The faction's id in `config/balance/factions.toml`. It says what the faction is; its name lives only in
-    /// that file, so a rename never touches the code.
-    pub const fn key(self) -> &'static str {
-        match self {
-            Self::SolaricHawk => "solaric_hawk",
-            Self::SolaricWorks => "solaric_works",
-            Self::SolaricScholars => "solaric_scholars",
-            Self::SolaricTrader => "solaric_trader",
-            Self::KoldrunHawk => "koldrun_hawk",
-            Self::KoldrunWorks => "koldrun_works",
-            Self::KoldrunTrader => "koldrun_trader",
-            Self::KoldrunGuard => "koldrun_guard",
-            Self::IloraHawk => "ilora_hawk",
-            Self::IloraScholars => "ilora_scholars",
-            Self::IloraFleet => "ilora_fleet",
-            Self::IloraTrader => "ilora_trader",
-            Self::MinorForest => "minor_forest",
-            Self::MinorTowns => "minor_towns",
-            Self::MinorHills => "minor_hills",
-            Self::MinorRaiders => "minor_raiders",
-            Self::MinorNomads => "minor_nomads",
-        }
-    }
-
-    pub fn from_key(key: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|bloc| bloc.key() == key)
-    }
-}
 
 fn sanitize_clamp(v: f32, lo: f32, hi: f32, fallback: f32) -> f32 {
     if v.is_finite() {
@@ -172,12 +77,6 @@ hashed!(PoliticsSim {
 impl PoliticsSim {
     pub fn from_config(cfg: &FactionsConfig) -> Self {
         let start = |relation: i32| relation.clamp(-1000, 1000) as i16;
-        let mut empires = [EmpireId::Independent; PowerBlocId::COUNT];
-        for f in &cfg.faction {
-            if let Some(bloc) = PowerBlocId::from_key(&f.id) {
-                empires[bloc as usize] = f.empire;
-            }
-        }
         let mut relations = [[0i16; PowerBlocId::COUNT]; PowerBlocId::COUNT];
         for a in PowerBlocId::ALL {
             for b in PowerBlocId::ALL {
@@ -185,8 +84,7 @@ impl PoliticsSim {
                     1000
                 } else if a == PowerBlocId::MinorRaiders || b == PowerBlocId::MinorRaiders {
                     start(cfg.default_relation.raiders)
-                } else if empires[a as usize] == empires[b as usize]
-                    && empires[a as usize] != EmpireId::Independent
+                } else if a.empire() == b.empire() && a.empire() != EmpireId::Independent
                 {
                     start(cfg.default_relation.same_empire)
                 } else if a == PowerBlocId::MinorNomads || b == PowerBlocId::MinorNomads {
@@ -198,13 +96,9 @@ impl PoliticsSim {
             }
         }
         for tie in &cfg.tie {
-            let [a, b] = [&tie.between[0], &tie.between[1]].map(|id| PowerBlocId::from_key(id));
-            if let (Some(a), Some(b)) = (a, b) {
-                if a != b {
-                    relations[a as usize][b as usize] = start(tie.start);
-                    relations[b as usize][a as usize] = start(tie.start);
-                }
-            }
+            let [a, b] = tie.between;
+            relations[a as usize][b as usize] = start(tie.start);
+            relations[b as usize][a as usize] = start(tie.start);
         }
 
         let max_strain = sanitize_clamp(cfg.harmonic_strain.max_strain, 0.2, 1.0, 1.0);
@@ -286,7 +180,7 @@ impl PoliticsSim {
         let mut count = 0u32;
         for i in 0..PowerBlocId::COUNT {
             for j in (i + 1)..PowerBlocId::COUNT {
-                if self.relations[i][j] <= -500 {
+                if self.relations[i][j] <= WAR_AT {
                     count += 1;
                 }
             }

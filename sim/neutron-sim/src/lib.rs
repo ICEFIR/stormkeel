@@ -11,6 +11,7 @@ pub mod balance;
 pub mod cannon;
 pub mod carrier;
 pub mod economy;
+pub mod factions;
 pub mod fire_control;
 pub mod fleet;
 pub mod fluid;

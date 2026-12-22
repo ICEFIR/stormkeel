@@ -149,7 +149,7 @@ impl MacroWorldSim {
             }
             cities.push(CityNode {
                 id,
-                name: cfg.factions.market_name(bloc),
+                name: cfg.factions.market_name(bloc).to_string(),
                 tier,
                 position: pos,
                 market,

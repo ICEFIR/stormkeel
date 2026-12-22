@@ -5,180 +5,18 @@
 
 use std::fs;
 use std::path::Path;
-use std::sync::LazyLock;
 
 use serde::{Deserialize, Serialize};
 
 use crate::economy::Commodity;
-use crate::politics::{EmpireId, PowerBlocId};
-use crate::ship_csp::Craft;
+use crate::factions::{FactionsConfig, EMBEDDED_FACTIONS};
 
-const EMBEDDED_FACTIONS: &str = include_str!("../../../config/balance/factions.toml");
 const EMBEDDED_ECONOMY: &str = include_str!("../../../config/balance/economy.toml");
 const EMBEDDED_WEAPONS: &str = include_str!("../../../config/balance/weapons.toml");
 const EMBEDDED_SHIPS: &str = include_str!("../../../config/balance/ships.toml");
 const EMBEDDED_MATERIALS: &str = include_str!("../../../config/balance/materials.toml");
 const EMBEDDED_SHIELDS: &str = include_str!("../../../config/balance/shields.toml");
 const EMBEDDED_MUNITIONS: &str = include_str!("../../../config/balance/munitions.toml");
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct HarmonicStrainConfig {
-    pub initial: f32,
-    pub drill_pressure_per_hour: f32,
-    pub ilora_stabilize_per_hour: f32,
-    pub crisis_threshold: f32,
-    pub max_strain: f32,
-}
-
-/// Start relation of pairs without their own entry, on the `[-1000, 1000]` scale.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct DefaultRelationConfig {
-    /// Any pair with the outlaws (`minor_raiders`).
-    pub raiders: i32,
-    /// Two factions of the same empire.
-    pub same_empire: i32,
-    /// Any pair with the sky nomads (`minor_nomads`).
-    pub nomads: i32,
-    pub others: i32,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum FactionRank {
-    /// Leads its empire's war or trade from its own capital. Two per empire.
-    Major,
-    /// No capital, but one craft nobody can replace. Two per empire.
-    Mid,
-    /// A free people outside the empires.
-    Minor,
-}
-
-/// What a major faction leads for its empire.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum FactionRole {
-    /// War.
-    Hawk,
-    /// Trade.
-    Trader,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct FactionConfig {
-    pub id: String,
-    pub name: String,
-    pub empire: EmpireId,
-    pub rank: FactionRank,
-    /// Majors only: one hawk and one trader per empire.
-    #[serde(default)]
-    pub role: Option<FactionRole>,
-    /// Mids only: id of the major in whose capital they have their district or yard.
-    #[serde(default)]
-    pub home: Option<String>,
-    /// The capital of a major, the first town of a minor. Factions without one leave this out.
-    #[serde(default)]
-    pub town: Option<String>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum TieKind {
-    Friends,
-    UneasyTrade,
-    SecretDeal,
-    Hostile,
-}
-
-impl TieKind {
-    /// Start numbers that fit this kind of tie.
-    pub const fn start_range(self) -> std::ops::RangeInclusive<i32> {
-        match self {
-            Self::Friends => 300..=1000,
-            Self::UneasyTrade | Self::SecretDeal => -299..=299,
-            Self::Hostile => -1000..=-300,
-        }
-    }
-}
-
-/// A pair of factions with its own start relation and the reason for it.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct TieConfig {
-    pub between: [String; 2],
-    pub kind: TieKind,
-    pub start: i32,
-    pub reason: String,
-}
-
-/// Output of a power source as a share of its built size.
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct CraftFactorConfig {
-    /// In the ship's own craft.
-    pub own: f32,
-    /// In a borrowed craft.
-    pub borrowed: f32,
-}
-
-/// Ships that belong to no empire and master no craft.
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct IndependentShipsConfig {
-    pub craft_factor: f32,
-    pub max_rpm: f32,
-    pub pump_reach_b: f32,
-}
-
-/// A great power above the factions. Name, ruler and flagship are for the docs; the rest shapes its ships.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct EmpireConfig {
-    pub id: EmpireId,
-    pub name: String,
-    /// Not a faction. Left out while the empire has no ruler or it is undecided.
-    #[serde(default)]
-    pub ruler: Option<String>,
-    pub flagship: String,
-    pub first_craft: Craft,
-    /// Fastest shaft.
-    pub max_rpm: f32,
-    /// How far one pump reaches, in blocks.
-    pub pump_reach_b: f32,
-    /// Can send flux through the air, crystal to crystal.
-    #[serde(default)]
-    pub wireless_relays: bool,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct FactionsConfig {
-    pub harmonic_strain: HarmonicStrainConfig,
-    pub default_relation: DefaultRelationConfig,
-    pub craft_factor: CraftFactorConfig,
-    pub independent_ships: IndependentShipsConfig,
-    pub empire: Vec<EmpireConfig>,
-    pub faction: Vec<FactionConfig>,
-    pub tie: Vec<TieConfig>,
-}
-
-impl FactionsConfig {
-    /// The factions file this build was made with. Ship design uses it, so a design is judged the same everywhere.
-    pub fn embedded() -> &'static Self {
-        static FILE: LazyLock<FactionsConfig> =
-            LazyLock::new(|| toml::from_str(EMBEDDED_FACTIONS).expect("the embedded factions.toml is checked by tests"));
-        &FILE
-    }
-
-    /// Name of a faction's market: its town, or the faction itself when it has no town.
-    pub fn market_name(&self, bloc: PowerBlocId) -> String {
-        self.faction
-            .iter()
-            .find(|f| f.id == bloc.key())
-            .map_or_else(|| bloc.key().to_string(), |f| f.town.clone().unwrap_or_else(|| f.name.clone()))
-    }
-}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MilestonesCredits {
@@ -490,8 +328,7 @@ impl BalanceConfig {
         shields_s: &str,
         munitions_s: &str,
     ) -> Result<Self, String> {
-        let factions: FactionsConfig =
-            toml::from_str(factions_s).map_err(|e| format!("factions.toml parse error: {e}"))?;
+        let factions = FactionsConfig::parse(factions_s)?;
         let economy: EconomyConfig =
             toml::from_str(economy_s).map_err(|e| format!("economy.toml parse error: {e}"))?;
         let weapons: WeaponsConfig =
@@ -535,132 +372,7 @@ impl BalanceConfig {
             }
         };
 
-        // Validate factions.toml
-        let hs = &self.factions.harmonic_strain;
-        check_f32("harmonic_strain.max_strain", hs.max_strain, 0.2, 1.0)?;
-        check_f32("harmonic_strain.initial", hs.initial, 0.0, hs.max_strain)?;
-        check_f32("harmonic_strain.crisis_threshold", hs.crisis_threshold, 0.1, hs.max_strain)?;
-        check_f32("harmonic_strain.drill_pressure_per_hour", hs.drill_pressure_per_hour, 0.0, 0.5)?;
-        check_f32("harmonic_strain.ilora_stabilize_per_hour", hs.ilora_stabilize_per_hour, 0.0, 0.5)?;
-        let defaults = &self.factions.default_relation;
-        for (key, relation) in [
-            ("raiders", defaults.raiders),
-            ("same_empire", defaults.same_empire),
-            ("nomads", defaults.nomads),
-            ("others", defaults.others),
-        ] {
-            if !(-1000..=1000).contains(&relation) {
-                return Err(format!("factions.toml default_relation.{key} = {relation} is outside -1000..=1000"));
-            }
-        }
-        let mut listed = [false; PowerBlocId::COUNT];
-        for f in &self.factions.faction {
-            let bloc =
-                PowerBlocId::from_key(&f.id).ok_or_else(|| format!("factions.toml unknown faction id '{}'", f.id))?;
-            if std::mem::replace(&mut listed[bloc as usize], true) {
-                return Err(format!("factions.toml lists faction '{}' twice", f.id));
-            }
-            if f.name.trim().is_empty() || f.town.as_ref().is_some_and(|t| t.trim().is_empty()) {
-                return Err(format!("factions.toml faction '{}' has an empty name or town", f.id));
-            }
-            let in_empire = f.empire != EmpireId::Independent;
-            let fits = match f.rank {
-                FactionRank::Major => in_empire && f.role.is_some() && f.town.is_some() && f.home.is_none(),
-                FactionRank::Mid => in_empire && f.role.is_none() && f.town.is_none() && f.home.is_some(),
-                FactionRank::Minor => !in_empire && f.role.is_none() && f.home.is_none(),
-            };
-            if !fits {
-                return Err(format!(
-                    "factions.toml faction '{}' breaks the rules of its rank: a major has an empire, a role and a \
-                     capital; a mid has an empire and a home but no role and no capital; a minor has no empire, no role and no home",
-                    f.id
-                ));
-            }
-        }
-        if let Some(bloc) = PowerBlocId::ALL.into_iter().find(|&b| !listed[b as usize]) {
-            return Err(format!("factions.toml does not list faction '{}'", bloc.key()));
-        }
-        let mut hosts: Vec<&str> = Vec::new();
-        for (f, home) in self.factions.faction.iter().filter_map(|f| Some((f, f.home.as_deref()?))) {
-            let is_capital = |m: &FactionConfig| m.id == home && m.rank == FactionRank::Major && m.empire == f.empire;
-            if !self.factions.faction.iter().any(is_capital) {
-                return Err(format!("factions.toml faction '{}': home '{home}' is no major of its empire", f.id));
-            }
-            if hosts.contains(&home) {
-                return Err(format!("factions.toml: two mids live in the capital of '{home}'"));
-            }
-            hosts.push(home);
-        }
-        let craft = &self.factions.craft_factor;
-        check_f32("craft_factor.own", craft.own, 1.0, 3.0)?;
-        check_f32("craft_factor.borrowed", craft.borrowed, 0.1, 1.0)?;
-        let free = &self.factions.independent_ships;
-        check_f32("independent_ships.craft_factor", free.craft_factor, craft.borrowed, craft.own)?;
-        let ships = self.factions.empire.iter().map(|e| (e.name.as_str(), e.max_rpm, e.pump_reach_b));
-        for (who, rpm, pump) in ships.chain([("independent_ships", free.max_rpm, free.pump_reach_b)]) {
-            check_f32(&format!("{who} max_rpm"), rpm, 16.0, 256.0)?;
-            check_f32(&format!("{who} pump_reach_b"), pump, 4.0, 64.0)?;
-        }
-        for craft in [Craft::Machines, Craft::RunesAndForge, Craft::CrystalMagic] {
-            if self.factions.empire.iter().filter(|e| e.first_craft == craft).count() != 1 {
-                return Err(format!("factions.toml: exactly one empire must master {}", craft.slug()));
-            }
-        }
-        let empty = |text: &str| text.trim().is_empty();
-        for e in &self.factions.empire {
-            if e.id == EmpireId::Independent || empty(&e.name) || empty(&e.flagship) || e.ruler.as_deref().is_some_and(empty) {
-                return Err(format!("factions.toml empire {:?} is no great power or has an empty field", e.id));
-            }
-        }
-        for empire in [EmpireId::Solaric, EmpireId::Koldrun, EmpireId::Ilora] {
-            if self.factions.empire.iter().filter(|e| e.id == empire).count() != 1 {
-                return Err(format!("factions.toml must list the empire {empire:?} exactly once"));
-            }
-            let count = |rank, role| {
-                let factions = &self.factions.faction;
-                factions.iter().filter(|f| f.empire == empire && f.rank == rank && f.role == role).count()
-            };
-            let hawks = count(FactionRank::Major, Some(FactionRole::Hawk));
-            let traders = count(FactionRank::Major, Some(FactionRole::Trader));
-            let mids = count(FactionRank::Mid, None);
-            if (hawks, traders, mids) != (1, 1, 2) {
-                return Err(format!(
-                    "factions.toml {empire:?} needs two majors (one hawk, one trader) and two mids, \
-                     but has {hawks} hawks, {traders} traders and {mids} mids"
-                ));
-            }
-        }
-        let mut tied = [[false; PowerBlocId::COUNT]; PowerBlocId::COUNT];
-        for tie in &self.factions.tie {
-            let [a_id, b_id] = &tie.between;
-            let bloc =
-                |id: &str| PowerBlocId::from_key(id).ok_or_else(|| format!("factions.toml tie: unknown faction '{id}'"));
-            let (a, b) = (bloc(a_id)? as usize, bloc(b_id)? as usize);
-            if a == b {
-                return Err(format!("factions.toml ties '{a_id}' to itself"));
-            }
-            if std::mem::replace(&mut tied[a.min(b)][a.max(b)], true) {
-                return Err(format!("factions.toml lists the tie '{a_id}' - '{b_id}' twice"));
-            }
-            if tie.reason.trim().is_empty() {
-                return Err(format!("factions.toml tie '{a_id}' - '{b_id}' has no reason"));
-            }
-            // Names appear in a reason as {id}, so that renaming a faction never touches the ties.
-            for part in tie.reason.split('{').skip(1) {
-                let id = part.split_once('}').map_or(part, |(id, _)| id);
-                bloc(id)?;
-            }
-            let range = tie.kind.start_range();
-            if !range.contains(&tie.start) {
-                return Err(format!(
-                    "factions.toml tie '{a_id}' - '{b_id}': start {} does not fit {:?} ({} to {})",
-                    tie.start,
-                    tie.kind,
-                    range.start(),
-                    range.end()
-                ));
-            }
-        }
+        self.factions.validate()?;
 
         // Validate economy.toml
         let s = &self.economy.sinks;
@@ -966,76 +678,6 @@ impl BalanceConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn factions_file_must_list_every_faction_once_with_a_name() {
-        let base = BalanceConfig::embedded_default().unwrap();
-        let rejects = |change: fn(&mut FactionsConfig), why: &str| {
-            let mut cfg = base.clone();
-            change(&mut cfg.factions);
-            assert!(cfg.validate().is_err(), "{why}");
-        };
-        rejects(|f| f.faction[0].id = "solaric_hwak".into(), "unknown faction id");
-        rejects(|f| f.faction.push(f.faction[0].clone()), "faction listed twice");
-        rejects(|f| drop(f.faction.pop()), "missing faction");
-        rejects(|f| f.faction[0].name.clear(), "empty name");
-        rejects(|f| f.faction[0].town = Some(" ".into()), "empty town");
-        rejects(|f| drop(f.empire.pop()), "missing empire");
-        rejects(|f| f.empire.push(f.empire[0].clone()), "empire listed twice");
-        rejects(|f| f.empire[0].id = EmpireId::Independent, "the free peoples are no great power");
-        rejects(|f| f.empire[1].ruler = Some(" ".into()), "empty ruler");
-        rejects(|f| f.empire[1].first_craft = Craft::Machines, "two empires with one craft");
-        rejects(|f| f.empire[0].max_rpm = 512.0, "faster than Create allows");
-        rejects(|f| f.empire[0].pump_reach_b = f32::NAN, "pump reach that is no number");
-        rejects(|f| f.craft_factor.own = 0.9, "own craft weaker than plain work");
-        rejects(|f| f.craft_factor.borrowed = 1.1, "borrowed craft stronger than plain work");
-        rejects(|f| f.independent_ships.craft_factor = 0.5, "independent ships below a borrowed craft");
-        // The first faction is a major hawk, the second a mid, the last a minor.
-        rejects(|f| f.faction[0].rank = FactionRank::Minor, "minor inside an empire");
-        rejects(|f| f.faction[0].town = None, "major without a capital");
-        rejects(|f| f.faction[0].role = None, "major that leads nothing");
-        rejects(|f| f.faction[0].role = Some(FactionRole::Trader), "two traders and no hawk");
-        rejects(|f| f.faction[1].town = Some("A".into()), "mid with a capital");
-        rejects(|f| f.faction[1].home = None, "mid without a home");
-        rejects(|f| f.faction[1].home = Some("koldrun_hawk".into()), "home in another empire");
-        rejects(|f| f.faction[1].home = Some("solaric_scholars".into()), "home with a mid");
-        rejects(|f| f.faction[1].home = f.faction[2].home.clone(), "two mids in one capital");
-        rejects(|f| f.faction[0].home = Some("solaric_trader".into()), "major with a home elsewhere");
-        rejects(|f| f.faction[1].empire = EmpireId::Koldrun, "three mids in one empire, one in another");
-        rejects(|f| f.faction[16].empire = EmpireId::Solaric, "minor that belongs to an empire");
-        rejects(|f| f.default_relation.same_empire = 1001, "default relation off the scale");
-        rejects(|f| f.tie[0].between[1] = "nobody".into(), "unknown id in a tie");
-        rejects(|f| f.tie[0].between[1] = f.tie[0].between[0].clone(), "tie of a faction to itself");
-        rejects(
-            |f| {
-                let mut again = f.tie[0].clone();
-                again.between.reverse();
-                f.tie.push(again);
-            },
-            "same pair twice, the other way round",
-        );
-        rejects(|f| f.tie[0].reason = " ".into(), "tie without a reason");
-        rejects(|f| f.tie[0].reason = "The {nobody} did it.".into(), "unknown id in a reason");
-        rejects(
-            |f| {
-                f.tie[0].kind = TieKind::Friends;
-                f.tie[0].start = -10;
-            },
-            "start number that does not fit the kind",
-        );
-
-        // A new name or town in the file is all it takes.
-        let mut renamed = base.factions.clone();
-        renamed.faction[0].town = Some("Newtown".into());
-        renamed.faction[1].name = "New Works".into();
-        assert_eq!(renamed.market_name(PowerBlocId::SolaricHawk), "Newtown");
-        assert_eq!(renamed.market_name(PowerBlocId::SolaricWorks), "New Works", "no town: the faction's name");
-        assert!(toml::from_str::<FactionConfig>("id = 'a'\nname = 'A'\nempire = 'independent'").is_err(), "no rank");
-        assert!(toml::from_str::<FactionConfig>(
-            "id = 'minor_forest'\nname = 'A'\nempire = 'independent'\nrank = 'minor'\ntwon = 'B'"
-        )
-        .is_err());
-    }
 
     #[test]
     fn balance_validator_rejects_duplicate_keys_unknown_weapon_kind_and_bad_targets() {
