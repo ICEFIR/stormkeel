@@ -128,3 +128,5 @@ class GameTextures(unittest.TestCase):
     def test_unknown_blocks_are_an_error(self) -> None:
         with self.assertRaises(FileNotFoundError):
             self.files.faces("create:no_such_block")
+        with self.assertRaisesRegex(KeyError, "gives a property twice"):
+            self.files.resolve("neutron:quenchglass[axis=bad,axis=x]")

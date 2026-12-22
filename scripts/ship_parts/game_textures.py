@@ -120,7 +120,10 @@ class GameFiles:
     def resolve(self, block: str) -> tuple[str, dict[str, str]]:
         """Plain id and full state of a block such as `neutron:crystal_panel[lit=false]`, with defaults for what is not given."""
         plain, _, rest = block.partition("[")
-        given = dict(pair.split("=", 1) for pair in rest.removesuffix("]").split(",")) if rest else {}
+        pairs = [pair.split("=", 1) for pair in rest.removesuffix("]").split(",")] if rest else []
+        given = dict(pairs)
+        if len(given) < len(pairs):
+            raise KeyError(f"{block} gives a property twice")
         space, name = _split(plain)
         plain = f"{space}:{name}"
         choices = self.choices(plain)

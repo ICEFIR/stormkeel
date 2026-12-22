@@ -7,6 +7,7 @@ faces its low side.
 from __future__ import annotations
 
 from collections import Counter
+import re
 from typing import NamedTuple
 
 import numpy as np
@@ -136,6 +137,7 @@ class Block(NamedTuple):
     shape: str = "cube"   # cube, slab, half (upright slab, open towards its facing), stairs, corner, steep, shallow, wall, or the kind's own form ("own")
     facing: int = SOUTH
     top: bool = False     # upper half: raised slab, upside-down stair, hanging lantern, upper door, upper piece of a slope
+    flipped: bool = False  # mirrored: what its state calls left is right, and the other way round. Only on blocks that know the difference
 
     @property
     def id(self) -> str:
@@ -248,7 +250,7 @@ class Blocks:
         """The same build on the other side of the plane y = 0."""
         g, flip, corner = Blocks(), (NORTH, EAST, SOUTH, WEST), (EAST, SOUTH, WEST, NORTH)  # a corner is low on two sides
         for (x, y, z), b in self.cells.items():
-            g.cells[x, -y - 1, z] = b if b is AIR else b._replace(facing=(corner if b.shape == "corner" else flip)[b.facing])
+            g.cells[x, -y - 1, z] = b if b is AIR else b._replace(facing=(corner if b.shape == "corner" else flip)[b.facing], flipped=b.flipped != (b.kind == "door" or bool(_HANDED.search(b.id))))
         return g
 
     def upended(self) -> "Blocks":
@@ -405,6 +407,10 @@ _OPEN = {"facing": lambda b: COMPASS[b.facing], "axis": lambda b: "x" if b.facin
          "hanging": lambda b: str(b.top).lower(), "rotation": lambda b: str((0, 12, 8, 4)[b.facing])}
 
 
+_HANDED = re.compile(r"=((?:inner_|outer_)?)(left|right)\b")   # a hinge, a half of a double chest, a corner of stairs
+_OTHER = {"left": "right", "right": "left"}
+
+
 def written(name: str) -> list[str]:
     """A block id with its open places filled in every way a placement can fill them."""
     plain, _, rest = name.partition("[")
@@ -427,7 +433,7 @@ def _state(b: Block, links: dict[str, str]) -> str:
     elif b.kind in FITTED and "axis" not in s:
         s["facing"] = "down" if b.top else "up"
     elif b.kind == "door":
-        s |= {"facing": COMPASS[b.facing], "half": "upper" if b.top else "lower"}
+        s |= {"facing": COMPASS[b.facing], "half": "upper" if b.top else "lower"} | ({"hinge": "left"} if b.flipped else {})   # as the game has it when nothing is said
     elif b.kind == "shutter":
         s |= {"facing": COMPASS[b.facing], "open": "true"}
     elif b.kind == "grate":
@@ -439,6 +445,8 @@ def _state(b: Block, links: dict[str, str]) -> str:
     if s.pop("back", ""):   # a creeper: it holds on to the block behind it
         s[COMPASS[(b.facing + 2) % 4]] = "true"
     s |= {k: _OPEN[k](b) for k, v in s.items() if v == "?"}
+    if b.flipped:
+        s = {k: _HANDED.sub(lambda m: f"={m[1]}{_OTHER[m[2]]}", f"={v}")[1:] for k, v in s.items()}
     return f"{plain}[{','.join(f'{k}={v}' for k, v in sorted(s.items()))}]" if s else plain
 
 
