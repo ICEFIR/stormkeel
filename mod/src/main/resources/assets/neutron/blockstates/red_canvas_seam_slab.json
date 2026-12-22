@@ -1,0 +1,25 @@
+{
+  "variants": {
+    "axis=x,type=bottom": {
+      "model": "neutron:block/red_canvas_seam_slab"
+    },
+    "axis=x,type=top": {
+      "model": "neutron:block/red_canvas_seam_slab_top"
+    },
+    "axis=x,type=double": {
+      "model": "neutron:block/red_canvas_seam_slab_double"
+    },
+    "axis=z,type=bottom": {
+      "model": "neutron:block/red_canvas_seam_slab",
+      "y": 90
+    },
+    "axis=z,type=top": {
+      "model": "neutron:block/red_canvas_seam_slab_top",
+      "y": 90
+    },
+    "axis=z,type=double": {
+      "model": "neutron:block/red_canvas_seam_slab_double",
+      "y": 90
+    }
+  }
+}

@@ -1,0 +1,40 @@
+{
+  "variants": {
+    "seam=level,side=north": {
+      "model": "neutron:block/red_canvas_seam_upright_slab"
+    },
+    "seam=level,side=east": {
+      "model": "neutron:block/red_canvas_seam_upright_slab",
+      "y": 90
+    },
+    "seam=level,side=south": {
+      "model": "neutron:block/red_canvas_seam_upright_slab",
+      "y": 180
+    },
+    "seam=level,side=west": {
+      "model": "neutron:block/red_canvas_seam_upright_slab",
+      "y": 270
+    },
+    "seam=upright,side=north": {
+      "model": "neutron:block/red_canvas_seam_upright_slab_upright"
+    },
+    "seam=upright,side=east": {
+      "model": "neutron:block/red_canvas_seam_upright_slab_upright",
+      "y": 90
+    },
+    "seam=upright,side=south": {
+      "model": "neutron:block/red_canvas_seam_upright_slab_upright",
+      "y": 180
+    },
+    "seam=upright,side=west": {
+      "model": "neutron:block/red_canvas_seam_upright_slab_upright",
+      "y": 270
+    },
+    "seam=level,side=double": {
+      "model": "neutron:block/red_canvas_seam_upright_slab_double"
+    },
+    "seam=upright,side=double": {
+      "model": "neutron:block/red_canvas_seam_upright"
+    }
+  }
+}

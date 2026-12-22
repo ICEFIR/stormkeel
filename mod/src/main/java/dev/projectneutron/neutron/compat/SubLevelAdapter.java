@@ -155,6 +155,9 @@ public final class SubLevelAdapter {
     /**
      * What a block at {@code levelPos}, the position Minecraft passes to block callbacks, finds at a position beside it:
      * a block of the same ship, or of the terrain if it stands there, else {@code void_air}.
+     *
+     * <p>Reads terrain as vanilla does, even if that loads the chunk next door: a block that keeps what it saw in its
+     * state would otherwise keep a wrong picture for good.
      */
     public static BlockState getNeighborState(Level level, BlockPos levelPos, BlockPos neighborPos) {
         if (SableCompanion.INSTANCE.getContaining(level, levelPos) instanceof SubLevel subLevel) {
