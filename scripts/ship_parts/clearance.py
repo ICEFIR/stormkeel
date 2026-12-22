@@ -17,18 +17,18 @@ NUDGE = np.array([0.0021, 0.0017, 0.0013])  # breaks exact alignment, where a cr
 EPS = 1e-6
 
 
-def _pierce(p: np.ndarray, q: np.ndarray, t: np.ndarray) -> np.ndarray:
-    """Whether segments p-q pass through triangles t, pairwise."""
+def _pierce(p: np.ndarray, q: np.ndarray, t: np.ndarray, inset: float = EPS, ends: bool = False) -> np.ndarray:
+    """Whether segments p-q pass through triangles t, pairwise; with `ends`, also when they start or stop on one."""
     a, u, v = t[:, 0], t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]
     n = np.cross(u, v)
     dp, dq = ((p - a) * n).sum(1), ((q - a) * n).sum(1)
-    cross = dp * dq < 0
+    cross = (dp * dq <= 0) & (dp != dq) if ends else dp * dq < 0
     s = dp / np.where(cross, dp - dq, 1.0)
     w = p + (q - p) * s[:, None] - a
     nn = np.maximum((n * n).sum(1), 1e-18)
     b = (np.cross(u, w) * n).sum(1) / nn
     c = (np.cross(w, v) * n).sum(1) / nn
-    return cross & (b > EPS) & (c > EPS) & (b + c < 1 - EPS)
+    return cross & (b > inset) & (c > inset) & (b + c < 1 - inset)
 
 
 def crossings(moving: np.ndarray, fixed: np.ndarray) -> int:
@@ -101,7 +101,8 @@ class Sweep:
 
 Track = list[tuple[float, float]]  # (frame, value) corners with a constant push between them
 Tracks = dict[str, Track]
-FINE = 0.05      # blocks a part may travel between two exact tests once anything is close
+FINE = 0.05      # blocks to which the moment of a hit is narrowed down
+SLOP = 0.005     # blocks a turning part may leave the straight path it is tested along; straight moves leave it by none
 TURN = 10.0      # degrees a pair may turn before its boxes are renewed
 TOUCH = 1e-4     # boxes must overlap by more than this; flush faces do not
 
@@ -115,7 +116,7 @@ def corners(tracks: Tracks) -> list[float]:
 
 
 def _meet(a: np.ndarray, b: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """Which boxes (low, high) of `a` overlap any of `b`, and the reverse."""
+    """Every pair (i, j) of boxes (low, high) of `a` and `b` that overlap."""
     ka, kb = np.arange(len(a)), np.arange(len(b))
     for _ in range(2):
         if not len(ka) or not len(kb):
@@ -123,15 +124,32 @@ def _meet(a: np.ndarray, b: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         ka = ka[((a[ka, 1] > b[kb, 0].min(0) + TOUCH) & (a[ka, 0] < b[kb, 1].max(0) - TOUCH)).all(1)]
         if len(ka):
             kb = kb[((b[kb, 1] > a[ka, 0].min(0) + TOUCH) & (b[kb, 0] < a[ka, 1].max(0) - TOUCH)).all(1)]
-    keep_a, keep_b = np.zeros(len(ka), bool), np.zeros(len(kb), bool)
+    pairs = [np.empty((0, 2), int)]
     for i in range(0, len(ka), 512):
         part = a[ka[i:i + 512]]
         hit = np.ones((len(part), len(kb)), bool)
         for k in range(3):
             hit &= (part[:, None, 1, k] > b[None, kb, 0, k] + TOUCH) & (part[:, None, 0, k] < b[None, kb, 1, k] - TOUCH)
-        keep_a[i:i + 512] = hit.any(1)
-        keep_b |= hit.any(0)
-    return ka[keep_a], kb[keep_b]
+        pairs.append(np.argwhere(hit) + (i, 0))
+    i, j = np.concatenate(pairs).T
+    return ka[i], kb[j]
+
+
+def _sweeps_through(a0: np.ndarray, a1: np.ndarray, b0: np.ndarray, b1: np.ndarray, a: np.ndarray, b: np.ndarray) -> bool:
+    """Whether triangles moving straight from a0 to a1 meet still triangles b, pairwise and at any moment.
+
+    b0 to b1 is the same move seen from triangles `a`. First contact is always a corner reaching a face
+    or an edge reaching an edge, so no thickness is needed to see it.
+    """
+    for k in range(3):
+        n = (k + 1) % 3
+        if _pierce(a0[:, k], a1[:, k], b, -EPS, True).any() or _pierce(b0[:, k], b1[:, k], a, -EPS, True).any():
+            return True
+        for half in ((a0[:, k], a0[:, n], a1[:, n]), (a0[:, k], a1[:, n], a1[:, k])):  # the strip an edge sweeps
+            strip = np.stack(half, 1)
+            if any(_pierce(b[:, m], b[:, (m + 1) % 3], strip, -EPS, True).any() for m in range(3)):
+                return True
+    return False
 
 
 class _Moves:
@@ -158,56 +176,65 @@ class _Moves:
         return np.linalg.solve(w[b], w[a])
 
     def first_hit(self, a: str, b: str, t0: float, t1: float, ka: np.ndarray, kb: np.ndarray) -> float | None:
-        """Frame at which `a` cuts into `b`. Stretches whose swept boxes stay apart need no finer look."""
+        """Frame at which `a` cuts into `b`, or None when nothing of `a` meets `b` on the way."""
         tm = (t0 + t1) / 2
         m0, m, m1 = (self.between(t, a, b) for t in (t0, tm, t1))
         if max(np.abs(m0 - m1).max(), np.abs(m0 - m).max()) < 1e-9:
             return None  # they travel together; their contact was seen when they last moved
         ta, tb = self.s.tris[self.s.by_name[a].mesh], self.s.tris[self.s.by_name[b].mesh]
         p0, p, p1 = (moved(ta[ka], x) for x in (m0, m, m1))
-        bend = 1.5 * np.abs(p - (p0 + p1) / 2).max(1)
-        swept = np.stack([np.minimum(p0, p1).min(1) - bend, np.maximum(p0, p1).max(1) + bend], 1)
+        bend = np.abs(p - (p0 + p1) / 2).max(1)
+        swept = np.stack([np.minimum(p0, p1).min(1) - 1.5 * bend, np.maximum(p0, p1).max(1) + 1.5 * bend], 1)
         i, j = _meet(swept, self.boxes[self.s.by_name[b].mesh][kb])
         if not len(i):
             return None
-        if np.linalg.norm(p1[i] - p0[i], axis=-1).max() <= FINE:
-            for t, q in ((t0, p0), (t1, p1)):
-                if self.shown(a, t) and self.shown(b, t) and crossings(q[i], tb[kb[j]]):
-                    return t
-            return None
-        first = self.first_hit(a, b, t0, tm, ka[i], kb[j])
-        return first if first is not None else self.first_hit(a, b, tm, t1, ka[i], kb[j])
+        u, v = np.unique(i), np.unique(j)
+        step = p1[u] - p0[u]
+        twist = np.abs(step - np.roll(step, 1, 1)).max() / 4  # how far a swept edge strip is from flat
+        if bend[u].max() + twist <= SLOP:
+            still = tb[kb[j]]
+            back = [moved(still - NUDGE, np.linalg.inv(x)) for x in (m0, m1)]
+            if not (crossings(p0[u], tb[kb[v]]) or _sweeps_through(p0[i] + NUDGE, p1[i] + NUDGE, *back, ta[ka[i]], still)):
+                return None
+            if np.linalg.norm(step, axis=-1).max() <= FINE:
+                return next((t for t in (t0, t1) if self.shown(a, t) and self.shown(b, t)), None)
+        first = self.first_hit(a, b, t0, tm, ka[u], kb[v])
+        return first if first is not None else self.first_hit(a, b, tm, t1, ka[u], kb[v])
 
-    def turned(self, name: str, t0: float, t1: float) -> float:
-        """Degrees `name` turns through, its carriers included."""
-        total, n = 0.0, self.s.by_name[name]
+    def drivers(self, name: str, t0: float, t1: float) -> tuple[list[str], float, float]:
+        """Nodes that turn `name`, itself and its carriers included, with the degrees turned and blocks slid between them."""
+        pivots, degrees, blocks, n = [], 0.0, 0.0, self.s.by_name[name]
         while n:
-            if n.travel and n.slide is None and n.name in self.tracks:
-                total += abs(np.interp(t1, *zip(*self.tracks[n.name])) - np.interp(t0, *zip(*self.tracks[n.name])))
-            elif n.aim:
-                total += TURN
+            push = abs(np.subtract(*(np.interp(t, *zip(*self.tracks[n.name])) for t in (t0, t1)))) if n.travel and n.name in self.tracks else 0.0
+            if n.travel and n.slide is not None:
+                blocks += push * float(np.linalg.norm(n.slide))
+            elif push or n.aim:
+                pivots.append(n.name)
+                degrees += push if n.travel else 90.0  # an aimed link follows its target, never through a right angle
             n = self.s.by_name.get(n.parent)
-        return float(total)
+        return pivots, float(degrees), float(blocks)
 
-    def run(self, t0: float, t1: float, allowed: Callable[[str, str], bool]) -> list[tuple[str, str, float]]:
+    def run(self, t0: float, t1: float) -> list[tuple[str, str, float]]:
         names = [n.name for n in self.s.nodes if n.mesh and not n.effect and len(self.s.tris[n.mesh]) and (self.shown(n.name, t0) or self.shown(n.name, t1))]
-        turn = {n: self.turned(n, t0, t1) for n in names}
+        turn = {}
         bounds = []
         for n in names:
             box = self.boxes[self.s.by_name[n].mesh]
             lo, hi = box[:, 0].min(0), box[:, 1].max(0)
             ends = np.array([[(lo, hi)[i][0], (lo, hi)[j][1], (lo, hi)[k][2]] for i in (0, 1) for j in (0, 1) for k in (0, 1)])
-            times = np.linspace(t0, t1, ceil(turn[n] / TURN) + 1 + (turn[n] == 0))
-            at = np.concatenate([moved(ends, self.world(t)[n]) for t in times])
-            slack = 0.01 * np.linalg.norm(hi - lo) if turn[n] else 0.0
-            bounds.append((at.min(0) - slack, at.max(0) + slack))
+            pivots, turn[n], blocks = self.drivers(n, t0, t1)
+            parts = max(1, ceil(turn[n] / TURN))
+            times = np.linspace(t0, t1, parts + 1)
+            at = np.stack([moved(ends, self.world(t)[n]) for t in times])
+            arm = max((np.linalg.norm(at[k] - self.world(t)[p][:3, 3], axis=-1).max() for k, t in enumerate(times) for p in pivots), default=0.0)
+            w = np.radians(turn[n] / parts)
+            slack = (arm * w * w + 2 * w * blocks / parts) / 8  # an arc leaves its chord by no more
+            bounds.append((at.min((0, 1)) - slack, at.max((0, 1)) + slack))
         bounds = np.array(bounds)
         close = ((bounds[:, None, 1] > bounds[None, :, 0] + TOUCH) & (bounds[:, None, 0] < bounds[None, :, 1] - TOUCH)).all(2)
         hits = []
         for i, j in np.argwhere(np.triu(close, 1)):
             a, b = sorted((names[i], names[j]), key=lambda n: len(self.s.tris[self.s.by_name[n].mesh]))
-            if not allowed(a, b):
-                continue
             times = np.linspace(t0, t1, max(1, ceil((turn[a] + turn[b]) / TURN)) + 1)
             ka, kb = (np.arange(len(self.s.tris[self.s.by_name[n].mesh])) for n in (a, b))
             hit = next((h for u, v in zip(times, times[1:]) if (h := self.first_hit(a, b, u, v, ka, kb)) is not None), None)
@@ -216,15 +243,17 @@ class _Moves:
         return hits
 
 
-def check_motion(s: Sweep, tracks: Tracks, stretches: list[tuple[float, float]] | None = None, gone: Callable[[float], set[str]] = lambda t: set(), allowed: Callable[[str, str], bool] = lambda a, b: True) -> list[str]:
+def check_motion(s: Sweep, tracks: Tracks, stretches: list[tuple[float, float]] | None = None, gone: Callable[[float], set[str]] = lambda t: set()) -> list[str]:
     """Every part of the tree against every part that moves relative to it, both sides of the ship on their own.
 
-    Between two corners of the table each pair is halved in time until its swept boxes part or it moves less
-    than FINE, so nothing deeper than that slips between two tests. Parts fixed to each other are not compared.
+    Straight moves are tested exactly along their whole path, however thin the parts. A turn is cut into chords
+    that leave its arc by at most SLOP, so a graze shallower than about twice that can pass. Not compared: parts
+    fixed to each other, a part wholly inside another from the start, and what `gone` hides, which must not come
+    and go again within one stretch.
     """
     ends = corners(tracks)
     found: dict[tuple[str, str], list[float]] = {}
     for t0, t1 in stretches if stretches is not None else list(zip(ends, ends[1:])):
-        for a, b, t in _Moves(s, tracks, gone).run(t0, t1, allowed):
+        for a, b, t in _Moves(s, tracks, gone).run(t0, t1):
             found.setdefault((a, b), []).append(t)
     return [f"{a} cuts into {b} at frame {', '.join(f'{t:.4g}' for t in at[:4])}" for (a, b), at in found.items()]
