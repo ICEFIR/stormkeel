@@ -488,20 +488,49 @@ public final class BuildingBlockGameTests {
         helper.succeed();
     }
 
-    /** A net hangs from a wall and lies on a floor; an empty hand changes the form, and nobody bumps into it. */
+    /** A net hangs from a wall and lies on a floor; sneaking with an empty hand changes the form, and nobody bumps into it. */
     @GameTest(template = "empty")
     public static void netsHangOrLieAndNeverBlockTheWay(GameTestHelper helper) {
         FishingNetBlock net = BuildingBlocks.FISHING_NET.get();
         helper.assertTrue(clickedOn(helper, net, Direction.UP).getValue(FishingNetBlock.FORM) == FishingNetBlock.Form.HEAP, "on a floor a net is a heap");
-        helper.assertTrue(clickedOn(helper, net, Direction.WEST).getValue(FishingNetBlock.FORM) == FishingNetBlock.Form.HANGING, "on a wall a net hangs");
+        helper.assertTrue(clickedOn(helper, net, Direction.WEST).getValue(FishingNetBlock.FORM) == FishingNetBlock.Form.WALL, "on a wall a net hangs");
+        helper.assertTrue(clickedOn(helper, net, Direction.WEST).getValue(FishingNetBlock.FACING) == Direction.WEST, "a net lies against the wall it is put on");
+        helper.assertTrue(clickedOn(helper, net, Direction.DOWN).getValue(FishingNetBlock.FORM) == FishingNetBlock.Form.HANGING, "under a ceiling a net hangs free");
         helper.setBlock(POS, net.defaultBlockState());
         Player player = helper.makeMockPlayer(GameType.CREATIVE);
-        for (FishingNetBlock.Form form : List.of(FishingNetBlock.Form.HANGING, FishingNetBlock.Form.DRAPED, FishingNetBlock.Form.HEAP)) {
+        helper.useBlock(POS, player);
+        helper.assertTrue(helper.getBlockState(POS).equals(net.defaultBlockState()), "an upright player must not change a net");
+        player.setShiftKeyDown(true);
+        for (FishingNetBlock.Form form : List.of(FishingNetBlock.Form.WALL, FishingNetBlock.Form.HANGING, FishingNetBlock.Form.DRAPED, FishingNetBlock.Form.HEAP)) {
             helper.useBlock(POS, player);
             helper.assertTrue(helper.getBlockState(POS).getValue(FishingNetBlock.FORM) == form, "wanted " + form + ", got " + helper.getBlockState(POS));
             helper.assertTrue(helper.getBlockState(POS).getCollisionShape(helper.getLevel(), helper.absolutePos(POS)).isEmpty(), form + " must not block the way");
         }
         helper.succeed();
+    }
+
+    /** Put into water, a clock or a net keeps the water; a stream beside it flows round it. */
+    @GameTest(template = "empty", timeoutTicks = 60)
+    public static void waterWashesNeitherClockNorNetAway(GameTestHelper helper) {
+        List<Block> things = List.of(BuildingBlocks.CLOCK_FACE.get(), BuildingBlocks.GREAT_CLOCK_FACE.get(), BuildingBlocks.FISHING_NET.get());
+        for (Block thing : things) {
+            helper.setBlock(POS, Blocks.WATER);
+            BlockState wet = clickedOn(helper, thing, Direction.UP);
+            helper.assertTrue(wet.getFluidState().isSource() && !thing.defaultBlockState().getFluidState().isSource(), wet + " must keep its water");
+        }
+        helper.setBlock(POS, Blocks.AIR);
+        BlockPos.betweenClosed(new BlockPos(0, 0, 0), new BlockPos(3, 1, 4)).forEach(at -> helper.setBlock(at, Blocks.STONE));   // a tub, so that no water runs out
+        for (int i = 0; i < things.size(); i++) {
+            helper.setBlock(new BlockPos(2, 1, 1 + i), things.get(i));
+            helper.setBlock(new BlockPos(1, 1, 1 + i), Blocks.WATER);
+        }
+        helper.runAfterDelay(40, () -> {
+            for (int i = 0; i < things.size(); i++) {
+                helper.assertBlockPresent(things.get(i), new BlockPos(2, 1, 1 + i));
+                helper.setBlock(new BlockPos(1, 1, 1 + i), Blocks.AIR);
+            }
+            helper.succeed();
+        });
     }
 
     private static BlockState clickedOn(GameTestHelper helper, Block block, Direction side) {
@@ -601,7 +630,7 @@ public final class BuildingBlockGameTests {
     /** Four quarter turns, or the same mirror twice, bring every picture back; two quarter turns make a half turn. */
     @GameTest(template = "empty")
     public static void picturesTurnWithTheirShip(GameTestHelper helper) {
-        for (Block block : List.of(BuildingBlocks.PETAL_GLASS_VEIN.get(), BuildingBlocks.CRYSTAL_WINDOW.get(), named("white_ceramic_steep_slope"), named("gallery_window_steep_slope"))) {
+        for (Block block : List.of(BuildingBlocks.PETAL_GLASS_VEIN.get(), BuildingBlocks.CRYSTAL_WINDOW.get(), BuildingBlocks.RUNE_PLATE.get(), named("white_ceramic_steep_slope"), named("gallery_window_steep_slope"))) {
             for (BlockState state : block.getStateDefinition().getPossibleStates()) {
                 BlockPos pos = helper.absolutePos(POS);
                 BlockState half = state.rotate(helper.getLevel(), pos, Rotation.CLOCKWISE_90).rotate(helper.getLevel(), pos, Rotation.CLOCKWISE_90);

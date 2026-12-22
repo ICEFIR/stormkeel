@@ -1,5 +1,8 @@
 {
   "variants": {
+    "facing=north,form=wall": {
+      "model": "neutron:block/fishing_net_wall"
+    },
     "facing=north,form=hanging": {
       "model": "neutron:block/fishing_net_hanging"
     },
@@ -8,6 +11,10 @@
     },
     "facing=north,form=heap": {
       "model": "neutron:block/fishing_net_heap"
+    },
+    "facing=east,form=wall": {
+      "model": "neutron:block/fishing_net_wall",
+      "y": 90
     },
     "facing=east,form=hanging": {
       "model": "neutron:block/fishing_net_hanging",
@@ -21,6 +28,10 @@
       "model": "neutron:block/fishing_net_heap",
       "y": 90
     },
+    "facing=south,form=wall": {
+      "model": "neutron:block/fishing_net_wall",
+      "y": 180
+    },
     "facing=south,form=hanging": {
       "model": "neutron:block/fishing_net_hanging",
       "y": 180
@@ -32,6 +43,10 @@
     "facing=south,form=heap": {
       "model": "neutron:block/fishing_net_heap",
       "y": 180
+    },
+    "facing=west,form=wall": {
+      "model": "neutron:block/fishing_net_wall",
+      "y": 270
     },
     "facing=west,form=hanging": {
       "model": "neutron:block/fishing_net_hanging",

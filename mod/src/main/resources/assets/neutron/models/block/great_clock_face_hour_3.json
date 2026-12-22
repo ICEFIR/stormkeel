@@ -1,5 +1,6 @@
 {
   "parent": "minecraft:block/block",
+  "ambientocclusion": false,
   "loader": "neoforge:obj",
   "model": "neutron:models/block/great_clock_face_hour_3.obj",
   "textures": {

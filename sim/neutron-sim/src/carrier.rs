@@ -8,6 +8,7 @@
 use glam::Vec3;
 
 use crate::fire_control::evaluate_radar_lock;
+use crate::state_hash::{hashed_as_number, Hashed, StateHash};
 
 pub const MAX_SQUADRONS: usize = 128;
 
@@ -352,6 +353,8 @@ pub enum SquadronPhase {
     Destroyed = 3,
 }
 
+hashed_as_number!(StrikeCraftKind, SquadronPhase);
+
 #[derive(Debug, Clone, Copy)]
 pub struct SquadronUpdate {
     pub slot: u32,
@@ -375,6 +378,20 @@ pub struct StrikeSquadronBank {
     pub target_pos: [Vec3; MAX_SQUADRONS],
     pub fuel_remaining: [f32; MAX_SQUADRONS],
     pub active_count: u32,
+}
+
+impl Hashed for StrikeSquadronBank {
+    /// A free slot counts as free only: the rest is what its last squadron left, and the next overwrites it.
+    fn add_to(&self, hash: &mut StateHash) {
+        let Self { active, kind, phase, carrier_sub_level, craft_alive, pos, home_pos, target_pos, fuel_remaining, active_count } = self;
+        (active, active_count).add_to(hash);
+        for i in (0..MAX_SQUADRONS).filter(|&i| active[i]) {
+            (kind[i], phase[i]).add_to(hash);
+            (carrier_sub_level[i], craft_alive[i]).add_to(hash);
+            [pos[i], home_pos[i], target_pos[i]].add_to(hash);
+            fuel_remaining[i].add_to(hash);
+        }
+    }
 }
 
 impl Default for StrikeSquadronBank {

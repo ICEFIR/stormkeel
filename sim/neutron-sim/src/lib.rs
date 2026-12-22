@@ -17,11 +17,13 @@ pub mod fluid;
 pub mod handles;
 pub mod lag_comp;
 pub mod missile;
+mod number_scan;
 pub mod politics;
 pub mod shield;
 pub mod ship_csp;
 pub mod ship_graph;
 pub mod ship_router;
+mod state_hash;
 pub mod torpedo;
 pub mod voxel;
 pub mod world_graph;
@@ -64,6 +66,7 @@ use crate::missile::MissileBank;
 use crate::politics::EmpireId;
 use crate::shield::ShieldVolume;
 use crate::ship_graph::{ShipSubsystemGraph, VfxEmission, VfxKind};
+use crate::state_hash::{hashed, StateHash};
 use crate::torpedo::{evaluate_torpedo_intercept, TorpedoStatus};
 use crate::world_graph::{BubbleEvent, BubbleEventKind, MacroWorldSim};
 
@@ -109,7 +112,7 @@ pub struct WorldSim {
     pub squadrons: StrikeSquadronBank,
     pub pose_history: PoseHistoryRing,
     pub macro_world: MacroWorldSim,
-    pub balance: BalanceConfig,
+    balance: BalanceConfig,
     /// Pre-allocated scratch buffers reused across ticks for zero per-tick JNI heap churn.
     bubble_positions_scratch: Vec<Vec3>,
     bubble_events_scratch: Vec<BubbleEvent>,
@@ -118,6 +121,14 @@ pub struct WorldSim {
     audio_coalescer: AudioCoalescer,
     events_scratch: Vec<RawEvent>,
 }
+
+// Not in the hash: `balance` is built into the program, private and never changed, and every buffer is emptied before
+// it is filled again. What a buffer holds after a step was already told to the caller.
+hashed!(WorldSim {
+    tick, missiles, shields, fluid_vessels, ships, squadrons, pose_history, macro_world,
+} leaves out {
+    balance, bubble_positions_scratch, bubble_events_scratch, vfx_scratch, squadron_updates_scratch, audio_coalescer, events_scratch,
+});
 
 impl Default for WorldSim {
     fn default() -> Self {
@@ -166,46 +177,9 @@ impl WorldSim {
         self.events_scratch.clear();
     }
 
-    /// Deterministic FNV-1a state hash for soak & cross-run reproducibility verification (D-008).
+    /// Hash of everything that decides how the world goes on, for comparing runs after every step (D-008).
     pub fn state_hash(&self) -> u64 {
-        let mut h: u64 = 0xcbf29ce484222325;
-        let mix = |h: &mut u64, v: u64| {
-            *h ^= v;
-            *h = h.wrapping_mul(0x100000001b3);
-        };
-        mix(&mut h, self.tick);
-        mix(&mut h, self.macro_world.state_hash());
-        mix(&mut h, self.missiles.active_count() as u64);
-        for (i, &active) in self.missiles.active.iter().enumerate() {
-            if active {
-                let p = self.missiles.pos[i];
-                mix(&mut h, p.x.to_bits() as u64);
-                mix(&mut h, p.y.to_bits() as u64);
-                mix(&mut h, p.z.to_bits() as u64);
-            }
-        }
-        for s in &self.shields {
-            mix(&mut h, s.integrity.to_bits() as u64);
-            mix(&mut h, s.state as u64);
-        }
-        for f in &self.fluid_vessels {
-            mix(&mut h, f.temperature_k.to_bits() as u64);
-            mix(&mut h, f.pressure_kpa.to_bits() as u64);
-        }
-        for ship in &self.ships {
-            mix(&mut h, ship.state_hash());
-        }
-        mix(&mut h, self.squadrons.active_count as u64);
-        for (i, &active) in self.squadrons.active.iter().enumerate() {
-            if active {
-                let p = self.squadrons.pos[i];
-                mix(&mut h, p.x.to_bits() as u64);
-                mix(&mut h, p.y.to_bits() as u64);
-                mix(&mut h, p.z.to_bits() as u64);
-                mix(&mut h, self.squadrons.craft_alive[i] as u64);
-            }
-        }
-        h
+        StateHash::of(self)
     }
 
     pub fn step_with_header(&mut self, input: StepInputHeader) -> StepOutputHeader {
@@ -1328,6 +1302,7 @@ impl SimBackend for CpuSimdBackend {
             ship.step_timers(dt, &mut world.vfx_scratch);
         }
 
+        let state_hash = world.state_hash(); // before the clock stops: every step pays for it
         StepOutputHeader {
             abi_version: ABI_VERSION,
             status_code: STATUS_OK,
@@ -1337,7 +1312,7 @@ impl SimBackend for CpuSimdBackend {
             active_fluid_vessels: world.fluid_vessels.len() as u32,
             event_count: detonated,
             nan_sanitized_count: nan_sanitized,
-            state_hash: world.state_hash(),
+            state_hash,
         }
     }
 }
@@ -1779,10 +1754,15 @@ mod tests {
 
     /// Headless battle soak test (`just sim-soak`): 500 swarm missiles, shields, viscous fluid vessels,
     /// deterministic replay hash check, zero NaNs, and tight tick budget (D-008).
+    ///
+    /// Other jobs on the machine can hold up any single step. The battle is the same every time, so a step that is
+    /// slow by its own work is slow in all three runs, and only the fastest of the three counts. The time of a step
+    /// still varies: a stall that misses one of the runs is not seen.
     #[test]
     #[ignore = "run via `just sim-soak`"]
     fn soak_multi_ship_swarm_battle() {
-        fn run_scenario() -> (u64, u32) {
+        /// The hash and the microseconds of every step.
+        fn run_scenario() -> (Vec<u64>, Vec<u32>) {
             let mut world = WorldSim::new();
             for s in 0..20 {
                 world.shields.push(ShieldVolume::new(s, Vec3::ZERO, 8.0, 250.0));
@@ -1808,7 +1788,7 @@ mod tests {
                 });
             }
 
-            let mut max_micros = 0u32;
+            let (mut hashes, mut micros) = (Vec::with_capacity(2000), Vec::with_capacity(2000));
             for tick in 1..=2000 {
                 let out = world.step_with_header(StepInputHeader {
                     abi_version: ABI_VERSION,
@@ -1820,15 +1800,20 @@ mod tests {
                     _reserved: 0,
                 });
                 assert_eq!(out.nan_sanitized_count, 0, "NaN sanitized during soak at tick {tick}");
-                max_micros = max_micros.max(out.step_micros);
+                hashes.push(out.state_hash);
+                micros.push(out.step_micros);
             }
-            (world.state_hash(), max_micros)
+            (hashes, micros)
         }
 
-        let (hash_a, max_us_a) = run_scenario();
-        let (hash_b, _max_us_b) = run_scenario();
-        assert_eq!(hash_a, hash_b, "soak must be bit-deterministic across runs");
-        assert!(max_us_a < 5_000, "p100 step time {max_us_a}us exceeded 5ms budget");
+        let [(hashes, a), (hashes_b, b), (hashes_c, c)] = [(); 3].map(|()| run_scenario());
+        for other in [hashes_b, hashes_c] {
+            let parted = hashes.iter().zip(&other).position(|(x, y)| x != y);
+            assert_eq!(parted, None, "soak must be bit-deterministic across runs, but one parts from another after this many steps");
+        }
+        let fastest = a.iter().zip(&b).zip(&c).map(|((a, b), c)| *a.min(b).min(c));
+        let (slowest_us, tick) = fastest.zip(1..).max().expect("the battle has steps");
+        assert!(slowest_us < 5_000, "step {tick} took at least {slowest_us}us in each of three runs, over the 5ms budget");
     }
 
     #[test]

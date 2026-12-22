@@ -1,5 +1,6 @@
 {
   "parent": "minecraft:block/block",
+  "ambientocclusion": false,
   "loader": "neoforge:obj",
   "model": "neutron:models/block/clock_face_hour_5.obj",
   "textures": {
