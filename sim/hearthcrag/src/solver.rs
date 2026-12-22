@@ -833,6 +833,20 @@ fn join(a: DVec3, b: DVec3) -> [f64; 6] {
     [a.x, a.y, a.z, b.x, b.y, b.z]
 }
 
+fn is_minus_zero(v: f64) -> bool {
+    v.to_bits() == (-0.0f64).to_bits()
+}
+
+/// `[r]' * axes * k * axes' * [r]` as a plain product of matrices, for the signs of its zeros.
+#[cold]
+fn plain_corner(c: &Contact, k: &[f64; 4], r: DVec3) -> DMat3 {
+    let [n, tt, uu, tu] = *k;
+    let on_axes = DMat3::from_cols_array(&[n, 0.0, 0.0, 0.0, tt, tu, 0.0, tu, uu]);
+    let cross = DMat3::from_cols_array(&[0.0, r.z, -r.y, -r.z, 0.0, r.x, r.y, -r.x, 0.0]);
+    let world = c.axes * on_axes * c.axes.transpose();
+    cross * (world * cross * -1.0)
+}
+
 /// A symmetric matrix of 6x6 blocks, one row per body, factored in an order that keeps it sparse.
 #[derive(Default)]
 struct SparseBlocks {
@@ -846,6 +860,8 @@ struct SparseBlocks {
     /// Block index of each contact, if it joins two bodies, and whether `a` is the lower row.
     joint: Vec<Option<(usize, bool)>>,
     rhs: Vec<[f64; 6]>,
+    /// Whether an inertia has an entry of minus zero, whose sign takes care to keep.
+    signed: bool,
     links: Vec<Vec<usize>>,
 }
 
@@ -914,6 +930,7 @@ impl SparseBlocks {
     /// Starts over with the masses alone. Diagonal and right side are indexed by body.
     fn reset(&mut self, movers: &[Mover]) {
         self.lower.fill([[0.0; 6]; 6]);
+        self.signed = false;
         for (d, m) in self.diagonal.iter_mut().zip(movers) {
             *d = [[0.0; 6]; 6];
             for i in 0..3 {
@@ -921,12 +938,30 @@ impl SparseBlocks {
                 for j in 0..3 {
                     d[i + 3][j + 3] = m.inertia.col(j)[i];
                 }
+                for j in 0..i {
+                    self.signed |= is_minus_zero(d[i + 3][j + 3]);
+                }
             }
         }
     }
 
     /// Adds the pull `p` and stiffness of one contact.
+    #[inline]
     fn add_contact(&mut self, i: usize, c: &Contact, p: DVec3, k: &[f64; 4]) {
+        if self.signed {
+            self.add_signed(i, c, p, k);
+        } else {
+            self.add::<false>(i, c, p, k);
+        }
+    }
+
+    #[cold]
+    fn add_signed(&mut self, i: usize, c: &Contact, p: DVec3, k: &[f64; 4]) {
+        self.add::<true>(i, c, p, k);
+    }
+
+    #[inline(always)]
+    fn add<const SIGNED: bool>(&mut self, i: usize, c: &Contact, p: DVec3, k: &[f64; 4]) {
         for (body, r, sign) in [(c.a, c.ra, 1.0), (c.b, c.rb, -1.0)] {
             if body != FIXED && p != DVec3::ZERO {
                 let part = join(p * sign, r.cross(p) * sign);
@@ -964,7 +999,14 @@ impl SparseBlocks {
                 }
                 for i in j..3 {
                     to[i][j] += world[j][i];
-                    to[i + 3][j + 3] += corner[i];
+                    let inertia = &mut to[i + 3][j + 3];
+                    // Only inertia can start at minus zero, and then a zero may decide the sign.
+                    let sign = SIGNED && corner[i] == 0.0 && is_minus_zero(*inertia);
+                    *inertia += if sign {
+                        plain_corner(c, k, r).col(j)[i]
+                    } else {
+                        corner[i]
+                    };
                 }
             }
         }
@@ -1162,6 +1204,28 @@ pub fn stick_together(contacts: &[Contact], movers: &mut [Mover], positions: &[D
 mod tests {
     use super::*;
 
+    /// A contact found in review: the zero it adds to an inertia of minus zero has to be the old one.
+    #[test]
+    fn a_contact_keeps_the_sign_of_zero() {
+        let mut inertia = DMat3::IDENTITY;
+        (inertia.y_axis.z, inertia.z_axis.y) = (-0.0, -0.0);
+        let mover = Mover {
+            vel: DVec3::ZERO,
+            spin: DVec3::ZERO,
+            mass: 1.0,
+            inertia,
+            inv_inertia: DMat3::IDENTITY,
+        };
+        let arms = (DVec3::new(-1.0, 0.0, 1.0), DVec3::ZERO);
+        let contact = Contact::new(&[mover], (0, FIXED), arms, DVec3::X, 0.0, 1.0, [0.0; 3]);
+        let mut matrix = SparseBlocks::default();
+        matrix.shape(1, &[contact]);
+        matrix.reset(&[mover]);
+        assert_eq!(matrix.diagonal[0][5][4].to_bits(), (-0.0f64).to_bits());
+        matrix.add_contact(0, &contact, DVec3::ZERO, &[30.0, 0.0, 0.0, 0.0]);
+        assert_eq!(matrix.diagonal[0][5][4].to_bits(), 0.0f64.to_bits());
+    }
+
     /// What a contact adds is written out by hand. It has to be the plain product of matrices to the last
     /// bit, or worlds would run differently.
     #[test]
@@ -1198,14 +1262,34 @@ mod tests {
                 }
             }
         };
-        for (a, b) in [(0, 1), (1, 0), (0, FIXED), (FIXED, 1)] {
-            let contacts: Vec<Contact> = (0..500)
+        // One contact alone shows the sign of every zero, many show the order of the sums.
+        for (n, (a, b)) in (0..4000).flat_map(|n| {
+            let pairs = [(0, 1), (1, 0), (0, FIXED), (FIXED, 1)];
+            pairs.map(|pair| (if n == 0 { 500 } else { 1 + n % 2 }, pair))
+        }) {
+            let mut movers = movers;
+            for m in &mut movers {
+                for (i, j) in [(0, 1), (0, 2), (1, 2)] {
+                    let v = [0.0, -0.0, -0.0, 1e7][(roll().abs() * 3.999) as usize];
+                    (m.inertia.col_mut(i)[j], m.inertia.col_mut(j)[i]) = (v, v);
+                }
+            }
+            let contacts: Vec<Contact> = (0..n)
                 .map(|n| {
-                    let mut v = || DVec3::new(roll(), roll(), roll());
+                    // Zeros of both signs are common where ships lie straight.
+                    let mut one = || {
+                        let v = roll();
+                        if v.abs() < 0.4 { v.signum() * 0.0 } else { v }
+                    };
+                    let mut v = || DVec3::new(one(), one(), one());
                     let arms = (v() * 150.0, v() * 150.0);
                     // Most normals of real contacts lie along an axis of a ship.
-                    let normal = if n % 3 == 0 { DVec3::Y } else { v() };
-                    let normal = normal.normalize();
+                    let normal = v();
+                    let normal = if n % 3 == 0 || normal == DVec3::ZERO {
+                        DVec3::Y
+                    } else {
+                        normal.normalize()
+                    };
                     Contact::new(&movers, (a, b), arms, normal, 0.0, 1.0, [0.0; 3])
                 })
                 .collect();
