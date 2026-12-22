@@ -142,7 +142,27 @@ class FactionBlockTiles(unittest.TestCase):
     def test_window_rings_run_on_and_the_middle_is_clear(self) -> None:
         both = fb.crystal_window(0b1010).rows
         self.assertTrue(all(len(set(row)) == 1 for row in both))
-        self.assertEqual({"n"}, set("".join(fb.crystal_window(15).rows)))
+        self.assertEqual({"n"}, set("".join(fb.crystal_window(255).rows)))
+
+    def test_joined_tiles_draw_one_plate_of_any_outline(self) -> None:
+        """An L of blocks: one alone looks as before, the edge around all of them has no gap, and far inside every block shows the same middle."""
+        shape = {(x, y) for x in range(4) for y in range(5)} - {(x, y) for x in (2, 3) for y in (0, 1)}
+        near = [(0, -1), (1, 0), (0, 1), (-1, 0), (1, -1), (1, 1), (-1, 1), (-1, -1)]
+        mask = {(x, y): sum(1 << i for i, (dx, dy) in enumerate(near) if (x + dx, y + dy) in shape) for x, y in shape}
+        for name, draw in fb.JOINED.items():
+            with self.subTest(name):
+                if name in self.tiles and not name.endswith("_window") and not name.startswith("petal"):   # these are framed when alone too
+                    self.assertEqual(draw(0).pixels(), self.tiles[name].pixels())
+                middle = draw(255).pixels()
+                wall = {(16 * x + i, 16 * y + j): ink for (x, y), k in mask.items() for j, row in enumerate(draw(k).pixels()) for i, ink in enumerate(row)}
+                rim = {p for p in wall if any((p[0] + dx, p[1] + dy) not in wall for dx, dy in near)}
+                same = [p for p in rim if wall[p] == middle[p[1] % 16][p[0] % 16]]
+                self.assertTrue(not same or name.endswith("_glow") or name in ("hearth_window", "brass_window") and len(same) < len(rim) / 2, f"the edge has a gap at {same[:3]}")
+                self.assertEqual([], [p for p in wall if self._depth(p, wall, near) > 13 and wall[p] != middle[p[1] % 16][p[0] % 16]][:3], "a mark lies far inside")
+
+    @staticmethod
+    def _depth(p: tuple[int, int], wall: dict[tuple[int, int], object], near: list[tuple[int, int]]) -> int:
+        return next(d for d in range(1, 99) if any((p[0] + d * dx, p[1] + d * dy) not in wall for dx, dy in near)) - 1
 
     def test_committed_textures_match_the_drawings(self) -> None:
         try:
@@ -154,6 +174,9 @@ class FactionBlockTiles(unittest.TestCase):
                 rgba = im.convert("RGBA")
                 got = [[rgba.getpixel((x, y)) for x in range(16)] for y in range(16)]
             self.assertEqual(t.pixels(), got, f"{name}: run `just assets-gen`")
+        for name, sheet in fb.joined_sheets().items():
+            with Image.open(TEXTURES / f"{name}.png") as im:
+                self.assertEqual(gen.sheet_image(sheet).tobytes(), im.convert("RGBA").tobytes(), f"{name}: run `just assets-gen`")
 
 
     def test_committed_lava_matches_the_drawing(self) -> None:
@@ -216,6 +239,24 @@ class BuildingBlocks(unittest.TestCase):
                             size += (a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0])) / 6
                 self.assertAlmostEqual(volume, size)
                 self.assertTrue(all(n == 1 and edges.get((b, a)) == 1 for (a, b), n in edges.items()))
+
+    def test_fittings_are_closed_solids_within_their_block(self) -> None:
+        """Every edge of every solid is walked once each way, so no face is missing or inside out."""
+        for name, parts in bb.block_meshes.FITTINGS.items():
+            for part, mesh in parts.items():
+                for i, solid in enumerate(mesh.solids):
+                    with self.subTest(name, part=part, solid=i):
+                        edges: dict[tuple, int] = {}
+                        size = 0.0
+                        for face in solid:
+                            for a, b in zip(face.corners, face.corners[1:] + face.corners[:1]):
+                                edges[a, b] = edges.get((a, b), 0) + 1
+                            a = face.corners[0]
+                            for b, c in zip(face.corners[1:], face.corners[2:]):
+                                size += a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0])
+                        self.assertTrue(all(n == 1 and edges.get((b, a)) == 1 for (a, b), n in edges.items()))
+                        self.assertGreater(size, 0)
+                        self.assertTrue(all(-8 <= x <= 8 and 0 <= y <= 16 and -8 <= z <= 8 for face in solid for x, y, z in face.corners))
 
     def test_every_tile_is_used_and_every_used_tile_is_drawn(self) -> None:
         used = {v.removeprefix("neutron:block/") for r in bb.resources().values() for v in r.get("textures", {}).values() if v.startswith("neutron:")}

@@ -69,7 +69,7 @@ public class ForgeStreamBlock extends Block {
     /** Blocks of the same stream beside this one, at the same height and flowing the same way. */
     private static int count(BlockGetter level, BlockPos pos, BlockState state, Direction way) {
         for (int n = 1; n <= SIGHT; n++) {
-            if (level.getBlockState(pos.relative(way, n)) != state) {
+            if (SubLevelAdapter.getNeighborState(level, pos, pos.relative(way, n)) != state) {
                 return n - 1;
             }
         }

@@ -769,11 +769,7 @@
     },
     "neutron:crystal_window": {
       "default": {
-        "facing": "north",
-        "up": "false",
-        "right": "false",
-        "down": "false",
-        "left": "false"
+        "facing": "north"
       },
       "light": {
         "": 7
@@ -811,6 +807,105 @@
         "glow=1": 3,
         "glow=2": 6,
         "glow=3": 10
+      },
+      "tool": "pickaxe",
+      "stone_tool": false
+    },
+    "neutron:vermilion_line": {
+      "default": {
+        "up": "false",
+        "north": "false",
+        "east": "false",
+        "south": "false",
+        "west": "false",
+        "down": "true"
+      },
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": false
+    },
+    "neutron:vermilion_border": {
+      "default": {
+        "face": "down",
+        "side": "north"
+      },
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": false
+    },
+    "neutron:gold_line": {
+      "default": {
+        "up": "false",
+        "north": "false",
+        "east": "false",
+        "south": "false",
+        "west": "false",
+        "down": "true"
+      },
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": false
+    },
+    "neutron:gold_border": {
+      "default": {
+        "face": "down",
+        "side": "north"
+      },
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": false
+    },
+    "neutron:crystal_spire": {
+      "default": {
+        "facing": "up",
+        "part": "shaft"
+      },
+      "light": {
+        "part=base": 0,
+        "part=shaft": 0,
+        "part=tip": 6
+      },
+      "tool": "pickaxe",
+      "stone_tool": false
+    },
+    "neutron:cut_crystal": {
+      "default": {
+        "facing": "up"
+      },
+      "light": {
+        "": 6
+      },
+      "tool": "pickaxe",
+      "stone_tool": false
+    },
+    "neutron:ceramic_barrel": {
+      "default": {
+        "facing": "north",
+        "part": "tube"
+      },
+      "light": {
+        "part=tube": 0,
+        "part=muzzle": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": false
+    },
+    "neutron:petal_hinge": {
+      "default": {
+        "axis": "y",
+        "part": "axle"
+      },
+      "light": {
+        "part=axle": 0,
+        "part=drum": 0
       },
       "tool": "pickaxe",
       "stone_tool": false
@@ -2310,6 +2405,88 @@
       ],
       "result": "neutron:crystal_conduit_half",
       "count": 2
+    },
+    "neutron:vermilion_line": {
+      "width": 1,
+      "grid": [
+        "neutron:vermilion_inlay_slab"
+      ],
+      "result": "neutron:vermilion_line",
+      "count": 16
+    },
+    "neutron:vermilion_border": {
+      "width": 1,
+      "grid": [
+        "neutron:vermilion_inlay_slab",
+        "neutron:vermilion_inlay_slab"
+      ],
+      "result": "neutron:vermilion_border",
+      "count": 16
+    },
+    "neutron:gold_line": {
+      "width": 1,
+      "grid": [
+        "neutron:gold_trim_slab"
+      ],
+      "result": "neutron:gold_line",
+      "count": 16
+    },
+    "neutron:gold_border": {
+      "width": 1,
+      "grid": [
+        "neutron:gold_trim_slab",
+        "neutron:gold_trim_slab"
+      ],
+      "result": "neutron:gold_border",
+      "count": 16
+    },
+    "neutron:crystal_spire": {
+      "width": 1,
+      "grid": [
+        "neutron:resonant_crystal",
+        "neutron:white_ceramic",
+        "minecraft:gold_nugget"
+      ],
+      "result": "neutron:crystal_spire",
+      "count": 6
+    },
+    "neutron:cut_crystal": {
+      "width": 1,
+      "grid": [
+        "neutron:resonant_crystal",
+        "minecraft:gold_nugget"
+      ],
+      "result": "neutron:cut_crystal",
+      "count": 2
+    },
+    "neutron:ceramic_barrel": {
+      "width": 2,
+      "grid": [
+        "neutron:white_ceramic_slab",
+        "neutron:white_ceramic_slab",
+        "neutron:white_ceramic_slab",
+        "neutron:white_ceramic_slab",
+        "neutron:white_ceramic_slab",
+        "neutron:white_ceramic_slab"
+      ],
+      "result": "neutron:ceramic_barrel",
+      "count": 6
+    },
+    "neutron:petal_hinge": {
+      "width": 3,
+      "grid": [
+        "minecraft:gold_nugget",
+        "minecraft:gold_nugget",
+        "minecraft:gold_nugget",
+        "minecraft:gold_nugget",
+        "minecraft:iron_ingot",
+        "minecraft:gold_nugget",
+        "minecraft:gold_nugget",
+        "minecraft:gold_nugget",
+        "minecraft:gold_nugget"
+      ],
+      "result": "neutron:petal_hinge",
+      "count": 4
     },
     "neutron:blossom_lamp": {
       "width": 3,

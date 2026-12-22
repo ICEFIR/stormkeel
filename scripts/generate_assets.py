@@ -271,6 +271,15 @@ def tile_image(tile: faction_blocks.Tile) -> Any:
     return img
 
 
+def sheet_image(tiles: list[faction_blocks.Tile]) -> Any:
+    """Tiles side by side, 16 to a row."""
+    Image, _ = _pil()
+    img = Image.new("RGBA", (256, 16 * (len(tiles) // 16)))
+    for i, tile in enumerate(tiles):
+        img.paste(tile_image(tile), (16 * (i % 16), 16 * (i // 16)))
+    return img
+
+
 def write_tiling_sheet(out_path: Path) -> None:
     """Every building-block tile laid 3x3 at 4x size, one band per empire."""
     Image, ImageDraw = _pil()
@@ -345,7 +354,7 @@ LANG = "assets/neutron/lang/en_us.json"
 def owned_by_building_blocks() -> dict[str, Any]:
     """All that the building blocks put into the mod: whole files, and entries in files shared with other content."""
     tiles = [f"assets/neutron/textures/block/{name}.png" for name in faction_blocks.shipped_tiles()]
-    return {"files": sorted([*building_blocks.files(), *building_blocks.meshes(), *tiles, *(f"assets/neutron/textures/block/{f}" for f in LAVA_FILES)]), "tags": building_blocks.tags(), "names": sorted(building_blocks.names())}
+    return {"files": sorted([*building_blocks.files(), *building_blocks.meshes(), *tiles, *(f"assets/neutron/textures/block/{n}.png" for n in faction_blocks.joined_names()), *(f"assets/neutron/textures/block/{f}" for f in LAVA_FILES)]), "tags": building_blocks.tags(), "names": sorted(building_blocks.names())}
 
 
 def _member(value: Any) -> str:
@@ -386,6 +395,8 @@ def write_building_blocks(root: Path) -> None:
         tile_image(tile).save(path)
     for name, data in lava_files().items():
         (base / "assets" / "neutron" / "textures" / "block" / name).write_bytes(data)
+    for name, tiles in faction_blocks.joined_sheets().items():
+        sheet_image(tiles).save(base / "assets" / "neutron" / "textures" / "block" / f"{name}.png")
     for rel in sorted({*before["tags"], *now["tags"]}):
         path, ours = base / rel, now["tags"].get(rel, [])
         found = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
@@ -945,7 +956,7 @@ def check_all(root: Path) -> list[str]:
     for png in tex_files:
         try:
             size = _png_dimensions(png)
-            allowed = (lava_size(png.stem),) if png.stem in LAVA else ((16, 16), (32, 32))
+            allowed = (lava_size(png.stem),) if png.stem in LAVA else ((256, 256),) if png.stem in faction_blocks.joined_names() else ((16, 16), (32, 32))
             if size not in allowed:
                 errors.append(f"{png.relative_to(root)}: expected {' or '.join(f'{w}x{h}' for w, h in allowed)} texture, got {size}")
         except Exception as exc:

@@ -135,5 +135,13 @@
   "block.neutron.riveted_iron_upright_slab": "Riveted Iron Upright Slab",
   "block.neutron.riveted_bronze_upright_slab": "Riveted Bronze Upright Slab",
   "block.neutron.bronze_trim_upright_slab": "Bronze Trim Upright Slab",
-  "block.neutron.forge_lava_stream": "Forge Lava Stream"
+  "block.neutron.forge_lava_stream": "Forge Lava Stream",
+  "block.neutron.vermilion_line": "Vermilion Line",
+  "block.neutron.vermilion_border": "Vermilion Border",
+  "block.neutron.gold_line": "Gold Line",
+  "block.neutron.gold_border": "Gold Border",
+  "block.neutron.crystal_spire": "Crystal Spire",
+  "block.neutron.cut_crystal": "Cut Crystal",
+  "block.neutron.ceramic_barrel": "Ceramic Barrel",
+  "block.neutron.petal_hinge": "Petal Hinge"
 }

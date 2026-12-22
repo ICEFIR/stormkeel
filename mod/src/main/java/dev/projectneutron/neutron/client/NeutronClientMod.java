@@ -19,6 +19,7 @@ import net.neoforged.neoforge.common.NeoForge;
 @Mod(value = NeutronMod.MOD_ID, dist = Dist.CLIENT)
 public final class NeutronClientMod {
     public NeutronClientMod(IEventBus modEventBus) {
+        modEventBus.addListener(JoinedBlocks::join);
         modEventBus.addListener((ModelEvent.RegisterGeometryLoaders event) -> {
             event.register(ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, "line"), LineModel.Loader.INSTANCE);
             event.register(ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, "stream"), StreamModel.Loader.INSTANCE);
