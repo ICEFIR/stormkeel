@@ -184,6 +184,14 @@ class BuildingBlocks(unittest.TestCase):
         used = {v.removeprefix("neutron:block/") for r in bb.resources().values() for v in r.get("textures", {}).values() if v.startswith("neutron:")}
         self.assertEqual(set(fb.shipped_tiles()), used)
 
+    def test_copper_slabs_have_the_roof_top_of_their_full_block(self) -> None:
+        models = {p.rsplit("/", 1)[1].removesuffix(".json"): r for p, r in bb.resources().items() if "/models/block/copper_shingle" in p}
+        faces = models["copper_shingle_upright_slab"]["elements"][0]["faces"]
+        self.assertEqual({"up", "down"}, {f for f, v in faces.items() if v["texture"] == "#end"})
+        for model in models.values():
+            self.assertEqual("create:block/copper/copper_roof_top", model["textures"]["end"])
+        self.assertIn("create:block/copper/copper_roof_top", bb.catalogue()["borrowed_textures"])
+
     def test_every_palette_key_has_a_block(self) -> None:
         parts = SCRIPTS / "ship_parts"
         self.assertIn("deck", palette_keys(parts / "common.py"))

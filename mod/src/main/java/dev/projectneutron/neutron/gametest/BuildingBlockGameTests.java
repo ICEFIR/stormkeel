@@ -1,5 +1,7 @@
 package dev.projectneutron.neutron.gametest;
 
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import dev.projectneutron.neutron.NeutronMod;
@@ -45,6 +47,7 @@ import net.minecraft.world.level.block.state.properties.EnumProperty;
 import net.minecraft.world.level.block.state.properties.SlabType;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import net.neoforged.neoforge.registries.DeferredBlock;
@@ -54,6 +57,8 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -134,6 +139,19 @@ public final class BuildingBlockGameTests {
         helper.assertTrue(listed.equals(registered), "listed " + listed + " but registered " + registered);
         for (String id : listed) {
             helper.assertTrue(BuiltInRegistries.BLOCK.containsKey(ResourceLocation.parse(id)), id + " is listed but not in the game");
+        }
+        helper.succeed();
+    }
+
+    /** Blocks that point to a texture of Minecraft or Create would show the missing-texture pattern if its path were wrong. */
+    @GameTest(template = "empty")
+    public static void everyBorrowedTextureExists(GameTestHelper helper) {
+        JsonArray borrowed = catalogue().getAsJsonArray("borrowed_textures");
+        helper.assertTrue(!borrowed.isEmpty(), "the list names no borrowed texture");
+        for (JsonElement each : borrowed) {
+            ResourceLocation texture = ResourceLocation.parse(each.getAsString());
+            Path file = ModList.get().getModFileById(texture.getNamespace()).getFile().findResource("assets", texture.getNamespace(), "textures", texture.getPath() + ".png");
+            helper.assertTrue(Files.exists(file), texture + " is not in " + texture.getNamespace());
         }
         helper.succeed();
     }

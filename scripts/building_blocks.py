@@ -27,7 +27,7 @@ class Material(NamedTuple):
     shapes: tuple[str, ...]
     recipe: Recipe = Recipe((), {}, 0)   # of the full block
     cube: str = "all"          # all, column, foot, heat, lit, tone, lamps, vein, framed, seam, rune or inlay: how the full block picks its textures
-    end: str = ""              # texture of a column's ends
+    end: str = ""              # texture of a column's ends, or of the top and bottom of shapes with a `base`
     pane_edge: str = ""
     clear: bool = False        # see-through
     light: int = 0             # light level, where it does not hang on a state (see `STATES`)
@@ -85,7 +85,7 @@ BLOCKS: tuple[Material, ...] = (
     Material("cream_plaster", "Cream Plaster", ("block", "upright_slab"), _r(8, "CSC", "SCS", "CSC", C="calcite", S="smooth_sandstone")),
     Material("oxblood_panel", "Oxblood Panel", ("block",), _r(8, "PPP", "PDP", "PPP", P="dark_oak_planks", D="red_dye"), tool="axe"),
     Material("deepslate_tile", "Deepslate Tile", ("upright_slab",), base="minecraft:deepslate_tiles", cut_skin="minecraft:block/deepslate_tiles"),
-    Material("copper_shingle", "Copper Shingle", ("upright_slab",), stone_tool=True, base="create:waxed_copper_shingles", cut_skin="create:block/copper/copper_shingles"),
+    Material("copper_shingle", "Copper Shingle", ("upright_slab",), end="create:block/copper/copper_roof_top", stone_tool=True, base="create:waxed_copper_shingles", cut_skin="create:block/copper/copper_shingles"),
 )
 SHAPE_RECIPES = {"stairs": (("X  ", "XX ", "XXX"), 4), "slab": (("XXX",), 6), "upright_slab": (("X", "X", "X"), 6), "wall": (("XXX", "XXX"), 6), "trapdoor": (("XX", "XX"), 4), "pane": (("XXX", "XXX"), 16), "panel": (("XXX", "XXX"), 16)}
 CUT = {"stairs": 1, "slab": 2, "upright_slab": 2, "wall": 1, "trapdoor": 1}   # shapes a stonecutter also makes
@@ -295,7 +295,9 @@ def _slab(m: Material) -> tuple[Json, dict[str, Json]]:
 
 def _whole(m: Material) -> dict[str, Json]:
     """Two halves of a material with its own cut texture make a block in that texture."""
-    return {block_id(m, "upright_slab") + "_double" if m.base else m.cut_skin: _model("cube_all", {"all": m.cut_skin})} if m.cut_skin else {}
+    if m.base:
+        return {block_id(m, "upright_slab") + "_double": _model("cube_column", {"end": m.end or m.cut_skin, "side": m.cut_skin})}
+    return {m.cut_skin: _model("cube_all", {"all": m.cut_skin})} if m.cut_skin else {}
 
 
 def _upright_model(skin: dict[str, str], faces: Json) -> Json:
@@ -321,6 +323,8 @@ def _upright_slab(m: Material) -> tuple[Json, dict[str, Json]]:
         variants |= {"seam=level,side=double": _use(f"{name}_double"), "seam=upright,side=double": _use(f"{m.id}_upright")}
         return {"variants": variants}, {name: striped({}), f"{name}_upright": striped({"rotation": 90}), f"{name}_double": _model("cube_bottom_top", {"side": m.id, "top": plain, "bottom": plain})}
     model = _upright_model({"all": skin}, faces)
+    if m.base and m.end:
+        model = _upright_model({"all": skin, "end": m.end}, faces | {f: faces[f] | {"texture": "#end"} for f in ("up", "down")})
     variants = {f"side={side}": _use(name, 0, 90 * i, lock=True) for i, side in enumerate(_SIDES)} | {"side=double": _use(f"{name}_double" if m.base else skin)}
     return {"variants": variants}, {name: model} | _whole(m)
 
@@ -445,7 +449,8 @@ def recipes() -> dict[str, Json]:
 def catalogue() -> Json:
     """The list the mod carries, so a GameTest can hold the registry and this file against each other."""
     blocks = {f"{NS}:{block_id(m, s)}": {"default": default_state(m, s), "light": lights(m), "tool": m.tool, "stone_tool": m.stone_tool} for m in BLOCKS for s in m.shapes}
-    return {"blocks": blocks, "recipes": recipes()}
+    borrowed = {t for r in resources().values() for t in r.get("textures", {}).values() if not t.startswith(f"{NS}:")}
+    return {"blocks": blocks, "recipes": recipes(), "borrowed_textures": sorted(borrowed)}
 
 
 def tags() -> dict[str, list[str]]:

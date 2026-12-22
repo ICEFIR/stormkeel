@@ -2075,5 +2075,10 @@
       "result": "neutron:copper_shingle_upright_slab",
       "count": 2
     }
-  }
+  },
+  "borrowed_textures": [
+    "create:block/copper/copper_roof_top",
+    "create:block/copper/copper_shingles",
+    "minecraft:block/deepslate_tiles"
+  ]
 }
