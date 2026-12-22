@@ -62,7 +62,9 @@ const MAX_INTRUSION: f64 = 0.002;
 const MAX_RETRIES: u32 = 4;
 /// Steps a group may redo in one tick. After that it takes only steps that need no second try.
 const MAX_REDONE: u32 = 24;
-/// Work a group may do in one tick before it has to slow down, in units of roughly 0.1 microseconds.
+/// Work a group may do in one tick before it has to slow down. A unit took 0.07 to 0.1 microseconds
+/// where this was measured, so the budget is about 8 ms. A strike at 600 m/s on a ship of 230,000 blocks
+/// takes 83,000.
 pub const BUDGET: u64 = 100_000;
 /// Units of work per touch found and per brick searched. A contact in a Newton step counts one.
 const PER_TOUCH: u64 = 2;
