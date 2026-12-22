@@ -866,9 +866,8 @@ pub fn run_economy_soak(cfg: &BalanceConfig, hours: u64, seed: u64) -> EconomySo
                     let hold = (24.0 * scale) as u32;
                     // A quarter of the hold is for a building site, and full until the parts are there.
                     let reward = bot.parts.as_ref().and_then(|load| world.hand_over_parts(load.id));
-                    if reward.is_some() {
-                        bot.parts = None;
-                    }
+                    // Paid, or given up by the town.
+                    bot.parts.take_if(|load| world.works.loads.iter().all(|l| l.id != load.id));
                     if bot.parts.is_none() {
                         let sites: Vec<u64> = world.works.sites.iter().map(|s| s.id).collect();
                         bot.parts = sites.into_iter().find_map(|site| world.take_parts(site, hold / 4, false));

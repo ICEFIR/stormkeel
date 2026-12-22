@@ -2,7 +2,8 @@
 //!
 //! A site needs a fixed number of parts and has a fixed budget. Factory owners make parts, captains carry them from the
 //! workshop to the site, and the site is gone when the building stands. With no war three sites can be open, with one
-//! war two, with two wars one. From three wars on no work is given out; what is already under way still arrives.
+//! war two, with two wars one. When a war begins, the oldest sites go on and the others rest until there is peace again.
+//! From three wars on all of them rest. What is already under way still arrives.
 //!
 //! The town owns the parts, so no goods leave a market and no price moves.
 
@@ -85,6 +86,13 @@ pub struct PartsLoad {
     pub at_cost: bool,
 }
 
+impl PartsLoad {
+    /// Whether the town still waits for it. Only such a load is paid, and only such a load can be in a saved world.
+    fn on_time(&self, hour: u64) -> bool {
+        hour <= self.arrives_at_hour.saturating_add(LATE_AFTER_HOURS)
+    }
+}
+
 hashed!(PartsLoad { id, site_id, parts, arrives_at_hour, at_cost });
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -117,16 +125,21 @@ impl GreatWorks {
     pub(crate) fn fits(&self, cities: usize, hour: u64) -> Result<(), String> {
         must(self.sites.len() <= NO_WORK_AT_WARS as usize, || format!("{} building sites are too many", self.sites.len()))?;
         must(self.loads.len() <= MOST_LOADS, || format!("{} loads of parts are too many", self.loads.len()))?;
-        for s in &self.sites {
+        must(self.finished <= self.opened && self.opened <= hour && self.opened - self.finished == self.sites.len() as u64, || {
+            format!("{} building sites opened and {} finished by hour {hour}, but {} are open", self.opened, self.finished, self.sites.len())
+        })?;
+        must(self.next_site_at_hour <= hour.saturating_add(u64::from(self.rules.hours_between_sites)), || format!("no building site may open before hour {}", self.next_site_at_hour))?;
+        for (i, s) in self.sites.iter().enumerate() {
             must(s.city_idx < cities && s.workshop_idx < cities, || format!("building site {} is in a city that is not there", s.id))?;
+            must(s.city_idx != s.workshop_idx && self.sites[..i].iter().all(|o| o.city_idx != s.city_idx), || format!("building site {} is where something else is", s.id))?;
             let under_way = self.loads.iter().filter(|l| l.site_id == s.id).map(|l| u64::from(l.parts)).sum::<u64>();
-            let counts = s.delivered <= s.taken && s.taken <= s.made && s.made <= s.needed && s.needed <= self.rules.parts_per_site;
+            let counts = s.delivered <= s.taken && s.taken <= s.made && s.made <= s.needed && s.delivered < s.needed && s.needed == self.rules.parts_per_site;
             must(counts && under_way == u64::from(s.taken - s.delivered), || format!("the parts of building site {} do not add up", s.id))?;
             let owed = u64::from(s.needed - s.made) * u64::from(self.rules.make_pay) + u64::from(s.needed - s.delivered) * u64::from(self.rules.carry_pay);
             must(owed <= s.budget && s.budget <= self.budget(), || format!("building site {} cannot pay for its parts", s.id))?;
         }
-        let stray = self.loads.iter().find(|l| l.parts == 0 || self.sites.iter().all(|s| s.id != l.site_id) || l.arrives_at_hour > hour.saturating_add(LONGEST_VOYAGE_HOURS));
-        must(stray.is_none(), || format!("load {} goes to no building site", stray.map_or(0, |l| l.id)))
+        let stray = self.loads.iter().find(|l| l.parts == 0 || self.sites.iter().all(|s| s.id != l.site_id) || !l.on_time(hour) || l.arrives_at_hour > hour.saturating_add(LONGEST_VOYAGE_HOURS));
+        must(stray.is_none(), || format!("load {} goes to no building site or is not on time", stray.map_or(0, |l| l.id)))
     }
 
     /// Everything a site can ever pay.
@@ -140,11 +153,16 @@ impl MacroWorldSim {
         NO_WORK_AT_WARS.saturating_sub(self.politics.active_border_skirmishes) as usize
     }
 
+    /// The place of a site in the list if it works now. The list is in the order in which they opened.
+    fn working_site(&self, site_id: u64) -> Option<usize> {
+        self.works.sites.iter().take(self.works_wanted()).position(|s| s.id == site_id)
+    }
+
     pub(crate) fn step_great_works(&mut self) {
         let hour = self.hour;
         let GreatWorks { sites, loads, .. } = &mut self.works;
         loads.retain(|l| {
-            let on_time = hour <= l.arrives_at_hour.saturating_add(LATE_AFTER_HOURS);
+            let on_time = l.on_time(hour);
             if !on_time && let Some(site) = sites.iter_mut().find(|s| s.id == l.site_id) {
                 site.taken -= l.parts; // the parts are found and lie in the workshop again
             }
@@ -154,7 +172,7 @@ impl MacroWorldSim {
         if wanted == 0 || self.works.rules.parts_per_site == 0 {
             return;
         }
-        for site in &mut self.works.sites {
+        for site in self.works.sites.iter_mut().take(wanted) {
             site.made = (site.made + self.works.rules.yard_parts_per_hour).min(site.needed);
         }
         if self.works.sites.len() < wanted && hour >= self.works.next_site_at_hour {
@@ -192,13 +210,11 @@ impl MacroWorldSim {
 
     /// A factory owner makes up to `most` parts for a site and is paid at once. Returns the parts and the Credits.
     pub fn make_parts(&mut self, site_id: u64, most: u32) -> (u32, u64) {
-        if self.works_wanted() == 0 {
-            return (0, 0);
-        }
-        let pay = self.works.rules.make_pay;
-        let Some(site) = self.works.sites.iter_mut().find(|s| s.id == site_id) else {
+        let Some(i) = self.working_site(site_id) else {
             return (0, 0);
         };
+        let pay = self.works.rules.make_pay;
+        let site = &mut self.works.sites[i];
         let parts = most.min(site.needed - site.made);
         let credits = u64::from(parts) * u64::from(pay);
         site.made += parts;
@@ -209,10 +225,10 @@ impl MacroWorldSim {
     /// A captain loads up to `most` parts, for full pay or at cost. They fill that much of the hold until
     /// [`Self::hand_over_parts`]. The voyage goes to the workshop and on to the site.
     pub fn take_parts(&mut self, site_id: u64, most: u32, at_cost: bool) -> Option<PartsLoad> {
-        if self.works_wanted() == 0 || self.works.loads.len() >= MOST_LOADS {
+        if self.works.loads.len() >= MOST_LOADS {
             return None;
         }
-        let site = self.works.sites.iter().position(|s| s.id == site_id)?;
+        let site = self.working_site(site_id)?;
         let BuildingSite { city_idx, workshop_idx, made, taken, .. } = self.works.sites[site];
         let parts = most.min(made - taken);
         if parts == 0 {
@@ -225,11 +241,11 @@ impl MacroWorldSim {
         Some(load)
     }
 
-    /// Hands a load over once the voyage is done. The last one finishes the building; what is left of the budget stays
+    /// Hands a load over once the voyage is done and before the town gives it up. The last one finishes the building; what is left of the budget stays
     /// with the town.
     pub fn hand_over_parts(&mut self, load_id: u64) -> Option<Reward> {
         let works = &mut self.works;
-        let at = works.loads.iter().position(|l| l.id == load_id && l.arrives_at_hour <= self.hour)?;
+        let at = works.loads.iter().position(|l| l.id == load_id && l.arrives_at_hour <= self.hour && l.on_time(self.hour))?;
         let load = works.loads.remove(at);
         let i = works.sites.iter().position(|s| s.id == load.site_id)?;
         let site = &mut works.sites[i];
@@ -259,6 +275,7 @@ pub(crate) mod tests {
 
     /// A site with parts of every state and a load on its way, whatever the wars.
     pub(crate) fn start_building(world: &mut MacroWorldSim) {
+        world.step_macro_hour(); // none opens before the first hour is over
         world.open_site();
         let ids = [world.alloc_id(), world.alloc_id()];
         let arrives_at_hour = world.hour + 2;
@@ -355,7 +372,7 @@ pub(crate) mod tests {
         let id = w.works.sites[0].id;
         w.make_parts(id, 80);
         w.take_parts(id, 40, false).unwrap();
-        w.hour += 100;
+        w.hour = w.works.loads[0].arrives_at_hour;
         let load = w.works.loads[0].id;
         w.hand_over_parts(load).unwrap();
         assert_eq!(before, stocks(&w));
@@ -374,6 +391,45 @@ pub(crate) mod tests {
         let hours = load.arrives_at_hour - w.hour;
         wait(&mut w, hours);
         assert!(w.hand_over_parts(load.id).is_some());
+    }
+
+    #[test]
+    fn a_new_war_lets_the_oldest_sites_go_on_and_the_others_rest() {
+        let mut w = world(&world_at_peace());
+        wait(&mut w, 60);
+        let ids: Vec<u64> = w.works.sites.iter().map(|s| s.id).collect();
+        assert_eq!(ids.len(), 3);
+        for wars in [0, 1, 2, 3, 2, 1, 0] {
+            w.politics = world(&world_with_wars(wars)).politics;
+            let made = |w: &MacroWorldSim| w.works.sites.iter().map(|s| s.made).collect::<Vec<_>>();
+            let before = made(&w);
+            wait(&mut w, 1);
+            let by_the_yard = made(&w);
+            for (i, &id) in ids.iter().enumerate() {
+                let works = i < 3 - wars;
+                assert_eq!(by_the_yard[i] > before[i], works, "{wars} wars, site {i}");
+                assert_eq!(w.make_parts(id, 5).0 == 5, works, "{wars} wars, site {i}");
+                let load = w.take_parts(id, 1, false);
+                assert_eq!(load.is_some(), works, "{wars} wars, site {i}");
+            }
+        }
+        let still_there: Vec<u64> = w.works.sites.iter().map(|s| s.id).collect();
+        assert_eq!(ids, still_there);
+    }
+
+    #[test]
+    fn a_late_load_is_neither_paid_nor_saved() {
+        let mut w = world(&world_at_peace());
+        wait(&mut w, 1);
+        let id = w.works.sites[0].id;
+        w.make_parts(id, 80);
+        let load = w.take_parts(id, 40, false).unwrap();
+        w.hour = load.arrives_at_hour + LATE_AFTER_HOURS;
+        assert_eq!(w.sound(), Ok(()));
+        assert!(w.clone().hand_over_parts(load.id).is_some(), "the last hour still counts");
+        w.hour += 1;
+        assert_eq!(w.hand_over_parts(load.id), None);
+        assert!(w.sound().unwrap_err().contains("not on time"));
     }
 
     #[test]

@@ -154,6 +154,18 @@ mod tests {
             "do not add up" w.macro_world.works.sites[0].taken += 1;
             "do not add up" w.macro_world.works.sites[0].needed = 0;
             "cannot pay" w.macro_world.works.sites[0].budget = 0;
+            "are open" w.macro_world.works.opened = u64::MAX;
+            "are open" w.macro_world.works.finished += 1;
+            "are open" (w.macro_world.works.opened, w.macro_world.works.finished) = (u64::MAX, u64::MAX - 1);
+            "no building site may open" w.macro_world.works.next_site_at_hour = u64::MAX;
+            "where something else is" w.macro_world.works.sites[0].workshop_idx = w.macro_world.works.sites[0].city_idx;
+            "do not add up" {
+                let works = &mut w.macro_world.works;
+                works.loads.clear();
+                let all = works.sites[0].needed;
+                (works.sites[0].made, works.sites[0].taken, works.sites[0].delivered) = (all, all, all);
+            };
+            "not on time" w.macro_world.hour += 1000;
             "goes to no building site" w.macro_world.works.loads[0].arrives_at_hour = u64::MAX;
             "at_cost_percent = 101" w.macro_world.works.rules.at_cost_percent = 101;
             "share an id" w.macro_world.works.loads[0].id = w.macro_world.works.sites[0].id;
