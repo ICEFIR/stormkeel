@@ -77,9 +77,9 @@ digested!(Hull { shape, origin, material, mass, bounds, frayed, loose, palette }
 pub enum Refused {
     /// No block, or only air.
     Empty,
-    /// The box around the blocks is longer than [`MAX_LENGTH`] or larger than [`MAX_CELLS`].
+    /// The sides of the box around the blocks add up to more than [`MAX_SIDES`].
     TooLarge,
-    /// Some block weighs nothing or too much for a ship of this size (16 t in the largest, far more in
+    /// Some block weighs nothing or too much for a ship of this size (200 t in the largest, far more in
     /// any other), or its strength is not a positive number.
     BadMaterial(u8),
     /// The cell is not in the box the hull was built for.
@@ -88,9 +88,10 @@ pub enum Refused {
     TooMany,
 }
 
-/// Longest side and largest box of a hull, in blocks.
-pub const MAX_LENGTH: i64 = 2048;
-pub const MAX_CELLS: i64 = 1 << 27;
+/// Most that the three sides of a hull may add up to, in blocks, after each is rounded up to whole bricks. A
+/// ship may lie across all axes, and then a box around it is far larger than the ship. With this limit the
+/// ground around it always fits into [`crate::ground::MOST_CELLS`].
+pub const MAX_SIDES: i64 = 1280;
 
 /// The mark of one block in [`Hull::fingerprint`], by the stable key of its material and its cell in host
 /// coordinates. The fingerprint of a ship is the sum of the marks of its blocks, modulo 2^64, so a host can
@@ -189,12 +190,7 @@ impl Hull {
         // Room for the empty rim must exist in host coordinates too.
         let rim = 4 * BRICK as i64;
         let near_end = |v: i64| v.abs() > i32::MAX as i64 - rim;
-        let cells = sides
-            .iter()
-            .map(|s| s.min(&MAX_LENGTH) + rim)
-            .product::<i64>();
-        if sides.iter().any(|&s| s > MAX_LENGTH)
-            || cells > MAX_CELLS
+        if sides.iter().sum::<i64>() > MAX_SIDES
             || ends.into_iter().any(near_end)
             || bounds[0].into_iter().any(|v| near_end(v as i64))
         {

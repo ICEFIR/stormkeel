@@ -65,7 +65,7 @@ public record LineModel(List<Layer> layers) implements IUnbakedGeometry<LineMode
         return new Baked(layers, layers.stream().map(layer -> sprites.apply(context.getMaterial(layer.texture))).toList(), sprites.apply(context.getMaterial("particle")), context.getTransforms());
     }
 
-    private static final class Baked implements IDynamicBakedModel {
+    static final class Baked implements IDynamicBakedModel {
         private static final ModelProperty<List<Piece>> PIECES = new ModelProperty<>();
         /** What an item shows: a short straight run. */
         private static final List<Piece> SAMPLE = List.of(new Piece(new Strand(Direction.DOWN, null, Surface.FULL), Map.of(Direction.NORTH, new Arm(0, false), Direction.SOUTH, new Arm(0, false))));
@@ -102,7 +102,7 @@ public record LineModel(List<Layer> layers) implements IUnbakedGeometry<LineMode
             return quads;
         }
 
-        private List<BakedQuad> draw(Piece piece) {
+        List<BakedQuad> draw(Piece piece) {
             List<BakedQuad> quads = new ArrayList<>();
             for (int i = 0; i < layers.size(); i++) {
                 Layer layer = layers.get(i);

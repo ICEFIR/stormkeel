@@ -1,6 +1,6 @@
 //! The world: ships, terrain, characters and the 20 Hz tick.
 
-use std::cell::LazyCell;
+use std::cmp::Reverse;
 use std::collections::VecDeque;
 use std::ops::Range;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -11,12 +11,14 @@ use rayon::prelude::*;
 
 use crate::body::{Body, Env, ShipMut};
 use crate::character::{Character, Near};
-use crate::contact::Rigid;
+use crate::contact::{Sample, cell_at, near_bricks, touches};
 use crate::digest::{Digest, Digested};
-use crate::grid::{BRICK, BitGrid, Shape, TILE};
+use crate::grid::{BRICK, Shape};
+pub use crate::ground::{Bits, Cells, Ground, Terrain, Waits};
+use crate::ground::{Changed, KEPT, Piece};
 pub use crate::group::GROUND;
-use crate::group::{BUDGET, Group, Ledger, Pair, PairState};
-use crate::hull::{BIG_PART, Block, Damage, Hull, MAX_PARTS, Refused};
+use crate::group::{BUDGET, Group, Ledger, NEAR, Pair, PairState};
+use crate::hull::{BIG_PART, Block, Damage, Hull, MAX_PARTS, Refused, SECTION};
 use crate::solver::FIXED;
 
 /// Seconds per tick.
@@ -45,179 +47,80 @@ const REMNANT: u64 = 8;
 /// takes several calls.
 pub const MAX_CHANGES: usize = 1 << 24;
 
-/// What is in a cell of the terrain.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Ground {
-    Empty,
-    /// Breaks under enough force.
-    Soft,
-    /// Never breaks.
-    Hard,
-}
+/// Most sections in one call of [`World::send_ground`].
+pub const MAX_SECTIONS: usize = 1 << 16;
 
-/// Fixed blocks.
-#[derive(Clone)]
-pub struct Terrain {
-    pub(crate) shape: Shape,
-    /// World position of cell zero of `shape`.
-    pub(crate) origin: DVec3,
-    /// Force in newtons that crushes one block.
-    pub(crate) strength: f64,
-    /// Cells that nothing breaks.
-    hard: Option<BitGrid>,
-    /// Follows every change to the blocks.
-    hash: u64,
-}
-
-/// A change of a cell of the ground.
-struct Cell {
-    /// Its place in the shape.
-    c: [i32; 3],
-    to: Ground,
-    /// It was empty before.
+/// Cells of the ground that changed: the first and the last of a box, and whether one was empty before.
+#[derive(Clone, Copy)]
+struct Moved {
+    first: [i32; 3],
+    last: [i32; 3],
     new: bool,
 }
 
-impl Terrain {
-    /// Terrain from blocks whose cell zero lies at `origin`.
-    pub fn new(solid: &BitGrid, origin: DVec3, strength: f64) -> Result<Self, Refused> {
-        let cells = solid.dims.map(|d| d as i64 + 3 * BRICK as i64);
-        let many = cells.iter().try_fold(1i64, |n, &d| n.checked_mul(d));
-        let near = origin.is_finite() && origin.abs().max_element() <= FAR;
-        if !near || many.is_none_or(|n| n > i32::MAX as i64) {
-            return Err(Refused::TooLarge);
-        }
-        if strength.is_nan() || strength <= 0.0 {
-            return Err(Refused::BadMaterial(0));
-        }
-        // Contact looks at the neighbours of every block, so there has to be room around all of them.
-        let shape = Shape::new(solid.padded());
-        let mut hash = Digest::default();
-        shape.solid.digest(&mut hash);
-        Ok(Self {
-            shape,
-            origin: origin - BRICK as f64,
-            strength,
-            hard: None,
-            hash: hash.0,
-        })
-    }
-
-    /// Makes the cells of a grid like the one the terrain was made from unbreakable.
-    pub fn with_unbreakable(mut self, hard: &BitGrid) -> Self {
-        let hard = hard.padded();
-        let mut hash = Digest(self.hash);
-        hard.digest(&mut hash);
-        (self.hash, self.hard) = (hash.0, Some(hard));
-        self
-    }
-
-    /// Newtons that crush the block in a cell of the shape.
-    pub(crate) fn strength_at(&self, c: [i32; 3]) -> f64 {
-        match &self.hard {
-            Some(hard) if hard.get(c) => f64::INFINITY,
-            _ => self.strength,
-        }
-    }
-
-    pub fn shape(&self) -> &Shape {
-        &self.shape
-    }
-
-    /// The cell of the shape at a world cell, if it can hold a block.
-    fn cell(&self, at: [i32; 3]) -> Option<[i32; 3]> {
-        self.cells()(at)
-    }
-
-    /// The same for many cells.
-    fn cells(&self) -> impl Fn([i32; 3]) -> Option<[i32; 3]> + use<> {
-        let origin = self.origin.to_array().map(|v| v.floor() as i64);
-        // As with ships, contact looks at the neighbours of every block.
-        let rim = BRICK as i64;
-        let end = self.shape.solid.dims.map(|d| d as i64 - rim);
-        move |at| {
-            let c = [0, 1, 2].map(|a| at[a] as i64 - origin[a]);
-            let inside = |a: usize| c[a] >= rim && c[a] < end[a];
-            (0..3).all(inside).then(|| c.map(|v| v as i32))
-        }
-    }
-
-    /// What a world cell holds. Outside the grid there is nothing.
-    pub fn get(&self, at: [i32; 3]) -> Ground {
-        self.cell(at).map_or(Ground::Empty, |c| self.holds(c))
-    }
-
-    /// What a cell of the shape holds.
-    fn holds(&self, c: [i32; 3]) -> Ground {
-        match &self.hard {
-            _ if !self.shape.solid.get(c) => Ground::Empty,
-            Some(hard) if hard.get(c) => Ground::Hard,
-            _ => Ground::Soft,
-        }
-    }
-
-    /// Changes cells of the shape, each at most once and sorted by x, y and z.
-    fn set(&mut self, cells: &[Cell]) {
-        if self.hard.is_none() && cells.iter().any(|c| c.to == Ground::Hard) {
-            self.hard = Some(BitGrid::new(self.shape.solid.dims));
-        }
-        let mut hash = Digest(self.hash);
-        for &Cell { c, to, .. } in cells {
-            self.shape.solid.set(c, to != Ground::Empty);
-            if let Some(hard) = &mut self.hard {
-                hard.set(c, to == Ground::Hard);
-            }
-            (c, to as u8).digest(&mut hash);
-        }
-        self.hash = hash.0;
-        // The rest follows from the solid cells, a word along x and a tile along y and z at a time.
-        let mut boxes: Vec<[[i32; 3]; 2]> = Vec::new();
-        for part in cells.chunk_by(|p, q| p.c[0] >> 6 == q.c[0] >> 6) {
-            let tile = |c: [i32; 3]| [c[1] / TILE, c[2] / TILE];
-            let (mut lo, mut hi) = ([i32::MAX; 2], [0; 2]);
-            for t in part.iter().map(|p| tile(p.c)) {
-                (lo, hi) = (
-                    [0, 1].map(|a| lo[a].min(t[a])),
-                    [0, 1].map(|a| hi[a].max(t[a])),
-                );
-            }
-            let wide = (hi[0] - lo[0] + 1) as usize;
-            boxes.clear();
-            boxes.resize(
-                wide * (hi[1] - lo[1] + 1) as usize,
-                [[i32::MAX; 3], [i32::MIN; 3]],
-            );
-            for p in part {
-                let [y, z] = tile(p.c);
-                let b = &mut boxes[(z - lo[1]) as usize * wide + (y - lo[0]) as usize];
-                b[0] = [0, 1, 2].map(|a| b[0][a].min(p.c[a]));
-                b[1] = [0, 1, 2].map(|a| b[1][a].max(p.c[a]));
-            }
-            for [lo, hi] in boxes.iter().filter(|b| b[0][0] <= b[1][0]) {
-                self.shape.derive(*lo, *hi);
-            }
-        }
-    }
-
-    pub fn frame(&self) -> Rigid {
-        Rigid {
-            rot: glam::DMat3::IDENTITY,
-            shift: self.origin,
-        }
-    }
-
-    fn dig(&mut self, c: [i32; 3]) {
-        self.shape.remove(c);
-        let mut hash = Digest(self.hash);
-        c.digest(&mut hash);
-        self.hash = hash.0;
-    }
+/// How far from a ship the ground may matter within a tick, for one that is never faster than `limit`: it
+/// moves, and then looks for what comes within reach of the rest of the tick and a half.
+const fn reach(limit: f64) -> f64 {
+    limit * TICK * 2.6 + NEAR + 1.0
 }
+
+/// The farthest that a copy of the ground has to reach from a ship.
+pub(crate) const FARTHEST_LOOK: f64 = reach(MAX_SPEED) + SPARE;
 
 #[derive(Default)]
 struct Slot {
     generation: u32,
     body: Option<Box<Body>>,
+}
+
+/// How much further than it has to a copy of the ground reaches, in blocks, so that it lasts for a while.
+const SPARE: f64 = 16.0;
+
+/// Fastest a ship may become in a tick, by the speed of the fastest one that it could touch.
+fn limit(speed: f64) -> f64 {
+    (speed * LEVERAGE + SHOVE / TICK).min(MAX_SPEED)
+}
+
+/// A cell of the ground that reaches into a ship, if its copy of the ground has one. Lying on it or beside it
+/// is no overlap, and neither is a rounding or the little that a ship at rest sinks in.
+fn ground_inside(body: &Body, ground: &Piece) -> Option<[i32; 3]> {
+    let (map, target) = (body.frame().relative_to(&ground.frame()), &ground.shape);
+    // Every block counts, not only those at the surface: something may be shut in.
+    let solid = &body.hull.shape.solid;
+    let mut balls = Shape::with_surface(solid.clone(), solid.clone());
+    balls.count_bricks();
+    let (mut bricks, mut found) = (Vec::new(), Vec::new());
+    near_bricks(&balls, target, &map, 0.0, None, &mut bricks);
+    // First whether the middle of a block is in solid ground. That shows no contact if there is no way out
+    // close by.
+    let mut deep: Option<[i32; 3]> = None;
+    for corner in bricks.iter().map(|&b| balls.brick_at(b).map(|v| v * BRICK)) {
+        for i in 0..BRICK * BRICK * BRICK {
+            let at = [i % BRICK, i / BRICK % BRICK, i / (BRICK * BRICK)];
+            let c = [0, 1, 2].map(|a| corner[a] + at[a]);
+            let middle = map.apply(DVec3::from_array(c.map(|v| v as f64 + 0.5)));
+            let there = middle.floor().to_array().map(|v| v as i32);
+            if solid.get(c) && target.solid.get(there) {
+                deep = Some(deep.map_or(there, |d| d.min(there)));
+            }
+        }
+    }
+    // Then whether one reaches into some from the side.
+    if deep.is_none() {
+        let bricks = bricks.into_iter();
+        touches(
+            &balls,
+            target,
+            &map,
+            bricks,
+            Sample::ALL,
+            usize::MAX,
+            &mut found,
+        );
+        let into = found.iter().filter(|t| t.gap < -0.1);
+        deep = into.map(|t| cell_at(target, t.cell)).min();
+    }
+    deep.map(|cell| ground.to_world(cell))
 }
 
 /// Work done in the last tick, for profiling and tests.
@@ -245,6 +148,8 @@ pub struct StepStats {
     /// because there was too much to do, see [`crate::group::BUDGET`].
     pub coarse: u32,
     pub rough: u32,
+    /// Ships that waited for the ground, see [`Waits`].
+    pub waiting: u32,
     /// Work of the busiest group, in units of the budget.
     pub work: u64,
     /// Energy taken from ships for being too fast since the end of the last step.
@@ -316,6 +221,8 @@ pub struct World {
     /// Ids and slots of all ships, by id. The id decides every order in the world, so neither the slot
     /// nor the moment a ship was made has any influence.
     live: Vec<(u64, usize)>,
+    /// Those of them that sit out the tick at hand, see [`Waits`].
+    waiting: Vec<(u64, usize)>,
     /// What pairs of ships remember, by ids; [`GROUND`] stands for the terrain.
     memory: Vec<((u64, u64), PairState)>,
     plan: Plan,
@@ -331,6 +238,34 @@ pub struct World {
     reported: f64,
     /// Memory for moving characters.
     near: Near,
+    news: News,
+}
+
+/// Memory for changes of the ground, empty in between.
+#[derive(Default)]
+struct News {
+    /// Cells and sections in the order in which they are carried out.
+    cells: Vec<u128>,
+    sections: Vec<usize>,
+    changed: Changed,
+    moved: Vec<Moved>,
+    /// Boxes around neighbouring ones of `moved`.
+    around: Vec<[DVec3; 2]>,
+}
+
+impl News {
+    /// Keeps the memory for the next time, unless it is very much.
+    fn clear(&mut self) {
+        self.changed.clear();
+        fn clear<T>(list: &mut Vec<T>) {
+            list.clear();
+            list.shrink_to(KEPT);
+        }
+        clear(&mut self.cells);
+        clear(&mut self.sections);
+        clear(&mut self.moved);
+        clear(&mut self.around);
+    }
 }
 
 /// Memory for planning a tick, reused from tick to tick.
@@ -388,6 +323,7 @@ impl World {
             slots: Vec::new(),
             free: Vec::new(),
             live: Vec::new(),
+            waiting: Vec::new(),
             memory: Vec::new(),
             plan: Plan::default(),
             ids: VecDeque::new(),
@@ -397,6 +333,7 @@ impl World {
             bad_states: 0,
             reported: 0.0,
             near: Near::default(),
+            news: News::default(),
             pool: (threads > 1).then(build).and_then(Result::ok),
         }
     }
@@ -492,6 +429,7 @@ impl World {
     /// Adds a sound ship under an id that is free.
     fn admit(&mut self, id: u64, mut body: Box<Body>) -> SlotHandle {
         body.id = id;
+        (body.ground, body.waits) = (Piece::default(), None);
         body.note_pose();
         body.mark_sound();
         let index = self.free.pop().unwrap_or_else(|| {
@@ -509,9 +447,9 @@ impl World {
     }
 
     /// Sets cells of the ground, by their place in the world, to what the host has there now. The last
-    /// entry for a cell counts. Either all of it happens or nothing: then every cell outside the box the
-    /// terrain was made for is named. Ships that are not near notice nothing. More than [`MAX_CHANGES`]
-    /// entries are refused.
+    /// entry for a cell counts. Either all of it happens or nothing: then every cell too far out is named.
+    /// Cells of a section that was not sent yet are left out, because they will be in it. Ships that are
+    /// not near notice nothing. More than [`MAX_CHANGES`] entries are refused.
     ///
     /// A ship whose pose the host has changed since the last step, if only for a moment, looks for contacts
     /// again however far the change is. That does no harm; a ship at rest may drift by a hair.
@@ -519,35 +457,105 @@ impl World {
         if let Some((at, _)) = cells.get(MAX_CHANGES) {
             return Err(vec![(*at, Refused::TooMany)]);
         }
-        // Sorted by x, y and z, and of equal cells the last entry first, all in one number.
-        let [_, ny, nz] = self.terrain.shape.solid.dims.map(|d| d as u64);
-        let mut order: Vec<u64> = Vec::with_capacity(cells.len());
+        // Sorted by section, then by x, y and z in it, and of equal cells the last entry first, all in one
+        // number. So neighbours lie together.
+        let mut news = std::mem::take(&mut self.news);
+        let order = &mut news.cells;
         let mut outside: BadCells = Vec::new();
-        let cell = self.terrain.cells();
         for (i, (at, _)) in cells.iter().enumerate() {
-            match cell(*at) {
-                Some(c) => {
-                    let [x, y, z] = c.map(|v| v as u64);
-                    order.push(((x * ny + y) * nz + z) << 32 | (u32::MAX - i as u32) as u64);
-                }
-                None => outside.push((*at, Refused::Outside)),
+            let section = at.map(|v| v.div_euclid(SECTION));
+            if !self.terrain.takes(section) {
+                outside.push((*at, Refused::Outside));
+                continue;
             }
+            let [x, y, z] = section.map(|v| (v + (1 << 23)) as u128);
+            let [cx, cy, cz] = at.map(|v| v.rem_euclid(SECTION) as u128);
+            let cell = cx << 8 | cy << 4 | cz;
+            let key = ((x << 24 | y) << 24 | z) << 12 | cell;
+            order.push(key << 32 | (u32::MAX - i as u32) as u128);
         }
         if !outside.is_empty() {
+            news.clear();
+            self.news = news;
             return Err(outside);
         }
         order.sort_unstable();
         order.dedup_by_key(|k| *k >> 32);
-        let mut changes: Vec<Cell> = Vec::with_capacity(order.len());
-        changes.extend(order.iter().filter_map(|k| {
-            let (at, to) = cells[(u32::MAX - *k as u32) as usize];
-            let c = cell(at).expect("checked above");
-            let was = self.terrain.holds(c);
-            let new = was == Ground::Empty;
-            (was != to).then_some(Cell { c, to, new })
-        }));
-        if changes.is_empty() {
-            return Ok(());
+        for part in order.chunk_by(|a, b| a >> 44 == b >> 44) {
+            let entry = |k: &u128| cells[(u32::MAX - *k as u32) as usize];
+            let section = entry(&part[0]).0.map(|v| v.div_euclid(SECTION));
+            let cells = part.iter().map(|k| {
+                let (at, to) = entry(k);
+                (at.map(|v| v.rem_euclid(SECTION)), to)
+            });
+            self.terrain
+                .set(section, cells, &mut news.changed, |c, new| {
+                    let at = [0, 1, 2].map(|a| section[a] * SECTION + c[a]);
+                    let (first, last) = (at, at);
+                    news.moved.push(Moved { first, last, new });
+                });
+        }
+        self.follow_ground(news);
+        Ok(())
+    }
+
+    /// Says what whole sections hold now, or with nothing that this is no longer known, for a section that
+    /// the host unloads. Either all of it happens or nothing: then every section is named that cannot hold
+    /// anything, by its first cell. Of two entries for a section the last counts.
+    pub fn send_ground(&mut self, sections: &[([i32; 3], Option<Cells>)]) -> Result<(), BadCells> {
+        let first = |at: [i32; 3]| at.map(|v| v.saturating_mul(SECTION));
+        if let Some((at, _)) = sections.get(MAX_SECTIONS) {
+            return Err(vec![(first(*at), Refused::TooMany)]);
+        }
+        let outside = sections.iter().filter(|(at, _)| !self.terrain.takes(*at));
+        let outside: BadCells = outside
+            .map(|(at, _)| (first(*at), Refused::Outside))
+            .collect();
+        if !outside.is_empty() {
+            return Err(outside);
+        }
+        let mut news = std::mem::take(&mut self.news);
+        // By place, and of equal ones the last first.
+        let order = &mut news.sections;
+        order.extend(0..sections.len());
+        order.sort_unstable_by_key(|&i| (sections[i].0, Reverse(i)));
+        order.dedup_by_key(|i| sections[*i].0);
+        for (at, cells) in order.iter().map(|&i| &sections[i]) {
+            let different = match cells {
+                Some(cells) => self.terrain.send(*at, cells, &mut news.changed),
+                None => self.terrain.forget(*at, &mut news.changed),
+            };
+            if different {
+                let (first, last) = (first(*at), first(*at).map(|v| v + SECTION - 1));
+                let new = cells.is_some();
+                news.moved.push(Moved { first, last, new });
+            }
+        }
+        self.follow_ground(news);
+        Ok(())
+    }
+
+    /// Makes the copies that ships have of the ground follow it, and tells those that remember contacts.
+    fn follow_ground(&mut self, mut news: News) {
+        self.tell_ships(&mut news);
+        news.clear();
+        self.news = news;
+    }
+
+    fn tell_ships(&mut self, news: &mut News) {
+        let News {
+            changed,
+            moved,
+            around,
+            ..
+        } = news;
+        let moved = &moved[..];
+        self.terrain.make_ready(changed);
+        for body in self.slots.iter_mut().filter_map(|s| s.body.as_mut()) {
+            body.ground.follow(&self.terrain, changed);
+        }
+        if moved.is_empty() {
+            return;
         }
         // What a ship remembers of the ground belongs to the pose it was found at. If the host has put it
         // elsewhere, it may well be back before the step, so where it is now says nothing.
@@ -557,22 +565,18 @@ impl World {
             let slot = live[at.expect("only ships in the world are remembered")].1;
             slots[slot].body.as_deref().unwrap()
         };
-        self.terrain.set(&changes);
-        let corner = self.terrain.origin.floor();
-        let place = |c: [i32; 3]| corner + DVec3::from_array(c.map(f64::from));
-        let bounds = |cells: &[Cell]| {
+        let place = |c: [i32; 3]| DVec3::from_array(c.map(f64::from));
+        let bounds = |some: &[Moved]| {
             let (mut lo, mut hi) = ([i32::MAX; 3], [i32::MIN; 3]);
-            for c in cells {
-                lo = [0, 1, 2].map(|a| lo[a].min(c.c[a]));
-                hi = [0, 1, 2].map(|a| hi[a].max(c.c[a]));
+            for m in some {
+                lo = [0, 1, 2].map(|a| lo[a].min(m.first[a]));
+                hi = [0, 1, 2].map(|a| hi[a].max(m.last[a]));
             }
             [lo, hi].map(place)
         };
-        // Sorted cells next to each other lie close together, so a box around a few of them rules out many.
-        let some = |cells| (bounds(cells), cells);
-        let near = LazyCell::new(|| changes.chunks(64).map(some).collect::<Vec<_>>());
-        let [first, last] = bounds(&changes);
-        let any_new = changes.iter().any(|c| c.new);
+        // Neighbours come together, so a box around a few of them rules out many.
+        let [first, last] = bounds(moved);
+        let any_new = moved.iter().any(|m| m.new);
         self.memory.retain_mut(|(ids, state)| {
             if ids.1 != GROUND {
                 return true;
@@ -598,23 +602,71 @@ impl World {
             if !state.minds_ground(away(first, last), any_new) {
                 return true;
             }
-            for ([first, last], cells) in near.iter() {
+            if around.is_empty() {
+                around.extend(moved.chunks(64).map(bounds));
+            }
+            for ([first, last], some) in around.iter().zip(moved.chunks(64)) {
                 if state.minds_ground(away(*first, *last), any_new) {
-                    for c in *cells {
-                        let at = place(c.c);
-                        state.ground_changed(away(at, at), c.new);
+                    for m in some {
+                        state.ground_changed(away(place(m.first), place(m.last)), m.new);
                     }
                 }
             }
             true
         });
-        Ok(())
     }
 
-    /// Replaces the ground as a whole, for instance by one with another box.
+    /// Replaces the ground as a whole.
     pub fn set_terrain(&mut self, terrain: Terrain) {
         self.terrain = terrain;
+        for slot in &mut self.slots {
+            if let Some(body) = &mut slot.body {
+                body.ground = Piece::default();
+            }
+        }
         self.forget_contacts(GROUND);
+    }
+
+    /// Lets ships sit out this tick that could by themselves reach ground nobody knows, and those that have never moved
+    /// here and have ground inside them. Their motion stays; forces for this tick are lost.
+    fn hold_back(&mut self, env: &Env) {
+        let Self {
+            terrain,
+            slots,
+            live,
+            waiting,
+            ..
+        } = self;
+        let gaps = terrain.has_gaps();
+        live.retain(|&(id, slot)| {
+            let body = slots[slot].body.as_deref_mut().unwrap();
+            if !gaps {
+                (body.entered, body.waits) = (true, None);
+                return true;
+            }
+            let far = reach(limit(body.expected_speed(env).min(MAX_SPEED)));
+            let [lo, hi] = body.aabb();
+            let (lo, hi) = (lo - far, hi + far);
+            body.waits = if !body.ground.is_known(terrain, lo, hi) {
+                Some(Waits::Unknown)
+            } else if body.entered {
+                None
+            } else {
+                if !body.ground.covers(lo, hi) {
+                    body.ground.cut(terrain, lo - SPARE, hi + SPARE);
+                }
+                let mut ground = std::mem::take(&mut body.ground);
+                let cell = ground.inside(body.frame(), |ground| ground_inside(body, ground));
+                body.ground = ground;
+                cell.map(Waits::Inside)
+            };
+            body.entered |= body.waits.is_none();
+            if body.waits.is_some() {
+                (body.force, body.torque, body.parts) = (DVec3::ZERO, DVec3::ZERO, false);
+                waiting.push((id, slot));
+            }
+            body.waits.is_none()
+        });
     }
 
     /// Takes a ship out. The host may drop it on a worker.
@@ -626,7 +678,9 @@ impl World {
         let slot = &mut self.slots[handle.index as usize];
         slot.generation += 1;
         self.free.push(handle.index);
-        let body = slot.body.take()?;
+        let mut body = slot.body.take()?;
+        // It belongs to this place.
+        body.ground = Piece::default();
         for c in &mut self.characters {
             if c.aboard == Some(handle) {
                 c.step_off(&body);
@@ -895,6 +949,7 @@ impl World {
         if let Err(fault) = &outcome {
             self.fault = Some(fault.clone());
             self.live.clear();
+            self.waiting.clear();
             self.slots.clear();
             self.free.clear();
             self.parked.clear();
@@ -915,12 +970,17 @@ impl World {
             self.check(at);
             let body = self.slots[self.live[at].1].body.as_deref_mut().unwrap();
             self.stats.bad_loads += body.drop_bad_loads() as u32;
-            if body.hull.blocks < SCRAP {
-                self.ledger.limited += body.limit_spin(SCRAP_SPIN);
-            }
             body.gather_engines();
         }
         self.stats.bad_states = std::mem::take(&mut self.bad_states);
+        self.hold_back(&env);
+        self.stats.waiting = self.waiting.len() as u32;
+        for &(_, slot) in &self.live {
+            let body = self.slots[slot].body.as_deref_mut().unwrap();
+            if body.hull.blocks < SCRAP {
+                self.ledger.limited += body.limit_spin(SCRAP_SPIN);
+            }
+        }
         let mut plan = std::mem::take(&mut self.plan);
         plan.before.clear();
         let pose = |s: &Slot| s.body.as_ref().map(|b| (b.pos, b.rot));
@@ -944,6 +1004,8 @@ impl World {
         self.collect(&mut plan);
         self.split_loose(parallel);
         self.clear_remnants();
+        self.live.append(&mut self.waiting);
+        self.live.sort_unstable();
         self.tick += 1;
         let mut characters = std::mem::take(&mut self.characters);
         let mut near = std::mem::take(&mut self.near);
@@ -997,12 +1059,9 @@ impl World {
             }
             self.memory
                 .extend(group.pairs.drain(..).map(|p| (p.ids, p.state)));
-            group.dug.cells.iter().for_each(|&c| self.terrain.dig(c));
-            let [x, y, z] = self.terrain.origin.to_array().map(|v| v.floor() as i32);
-            let cells = group.dug.cells.iter();
-            let cells = cells.map(|c| [c[0] + x, c[1] + y, c[2] + z]);
-            self.wreckage.terrain.extend(cells);
+            self.wreckage.terrain.append(&mut group.dug);
         }
+        self.dig();
         // Pairs that belonged to two groups only lost some distance.
         for (a, b, mut state) in plan.near.drain(..) {
             let ((da, ra), (db, rb)) = (plan.moved[a], plan.moved[b]);
@@ -1012,6 +1071,27 @@ impl World {
             self.memory.push((ids, state));
         }
         self.memory.sort_unstable_by_key(|m| m.0);
+    }
+
+    /// Takes the crushed cells out of the ground, and out of the copies that other ships have of it.
+    fn dig(&mut self) {
+        if self.wreckage.terrain.is_empty() {
+            return;
+        }
+        let mut news = std::mem::take(&mut self.news);
+        let section = |c: &[i32; 3]| c.map(|v| v.div_euclid(SECTION));
+        for part in self
+            .wreckage
+            .terrain
+            .chunk_by(|a, b| section(a) == section(b))
+        {
+            let cells = part
+                .iter()
+                .map(|c| (c.map(|v| v.rem_euclid(SECTION)), Ground::Empty));
+            self.terrain
+                .set(section(&part[0]), cells, &mut news.changed, |_, _| {});
+        }
+        self.follow_ground(news);
     }
 
     /// Ends ships that contact left next to nothing of.
@@ -1084,8 +1164,7 @@ impl World {
     /// Takes the bodies out of their slots into groups, so that no two groups can touch this tick.
     /// Pairs that are close but belong to different groups stay in `plan.near`.
     fn group(&mut self, plan: &mut Plan, env: &Env, parallel: bool) {
-        let (live, slots) = (&self.live, &self.slots);
-        let body = |i: usize| slots[live[i].1].body.as_deref().unwrap();
+        let (live, slots, terrain) = (&self.live, &mut self.slots, &self.terrain);
         let memory = &mut self.memory;
         let mut recall = |ids: (u64, u64)| {
             let at = memory.binary_search_by_key(&ids, |m| m.0).ok()?;
@@ -1095,11 +1174,11 @@ impl World {
         plan.met.clear();
         plan.speed.clear();
         plan.limit.clear();
-        let limit = |speed: f64| (speed * LEVERAGE + SHOVE / TICK).min(MAX_SPEED);
         for (i, &(id, _)) in live.iter().enumerate() {
             let state = recall((id, GROUND)).unwrap_or_default();
             plan.near.push((i, FIXED, state));
-            let speed = body(i).expected_speed(env).min(MAX_SPEED);
+            let body = slots[live[i].1].body.as_deref().unwrap();
+            let speed = body.expected_speed(env).min(MAX_SPEED);
             plan.speed.push(speed);
             plan.limit.push(limit(speed));
         }
@@ -1107,6 +1186,16 @@ impl World {
         plan.root.extend(0..live.len());
         // Ships that can meet share their fastest speed, which may bring more ships within reach.
         loop {
+            for ((&(_, slot), near), &limit) in live.iter().zip(&mut plan.near).zip(&plan.limit) {
+                let body = slots[slot].body.as_deref_mut().unwrap();
+                let [lo, hi] = body.aabb();
+                let (lo, hi) = (lo - reach(limit), hi + reach(limit));
+                if !body.ground.covers(lo, hi) {
+                    body.ground.cut(terrain, lo - SPARE, hi + SPARE);
+                    near.2.new_copy();
+                }
+            }
+            let body = |i: usize| slots[live[i].1].body.as_deref().unwrap();
             plan.sweep_boxes(|i| body(i).aabb());
             for at in 0..plan.fresh.len() {
                 let (i, j) = plan.fresh[at];
@@ -1131,10 +1220,10 @@ impl World {
                 let needed = (limits[*a] + limits.get(*b).unwrap_or(&0.0)) * TICK * 1.01;
                 let other = (*b != FIXED).then(|| body(*b));
                 if state.slack < needed {
-                    state.find_bricks(body(*a), other, &self.terrain, needed * 1.5);
+                    state.find_bricks(body(*a), other, needed * 1.5);
                 }
                 state.meets = !state.bricks.is_empty()
-                    && other.is_some_and(|b| state.can_meet(body(*a), b, &self.terrain, needed));
+                    && other.is_some_and(|b| state.can_meet(body(*a), b, needed));
             };
             if parallel {
                 plan.near.par_iter_mut().for_each(refresh);
@@ -1195,6 +1284,7 @@ impl World {
                 b,
                 state: std::mem::take(state),
                 braced: (0.0, 0.0),
+                crushed: 0,
             });
             false
         });
@@ -1205,6 +1295,8 @@ impl World {
             let slots = &mut self.slots;
             let take = |&i: &usize| slots[i].body.take().unwrap();
             group.bodies.extend(group.slots.iter().map(take));
+            let edges = group.bodies.iter().map(|b| !b.ground.is_whole());
+            group.edge.extend(edges);
         }
     }
 
@@ -1219,6 +1311,8 @@ impl World {
             tick,
             memory,
             live,
+            // Empty between ticks.
+            waiting: _,
             ids,
             granted,
             parked,
@@ -1236,19 +1330,13 @@ impl World {
             plan: _,
             pool: _,
             near: _,
+            news: _,
         } = self;
-        let Terrain {
-            shape: _, // `hash` follows its blocks
-            origin,
-            strength,
-            hard: _, // so does it follow these
-            hash,
-        } = terrain;
         let d = &mut Digest::default();
-        (*tick, *hash, *origin, *strength).digest(d);
+        (*tick, terrain).digest(d);
         env.digest(d);
         live.len().digest(d);
-        self.bodies().for_each(|(_, b)| b.digest(d));
+        self.bodies().for_each(|(_, b)| (b, &b.ground).digest(d));
         (parked.len(), fault.is_some(), *budget).digest(d);
         parked.iter().for_each(|(_, b)| b.digest(d));
         granted.digest(d);
@@ -1501,5 +1589,83 @@ mod tests {
             assert_eq!(remembered(&world), should, "round {round}");
         }
         assert!(edges > 1000, "{edges}");
+    }
+
+    /// Ships crash, ground is dug, changed, sent and taken away, and some have to wait. After every tick the
+    /// copy that each ship has of the ground is the ground, those of ships that wait included.
+    #[test]
+    fn every_ship_has_the_ground_as_it_is() {
+        let mut state = 9u64;
+        let mut roll = move |n: i32| {
+            state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
+            let x = (state ^ state >> 30).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+            ((x ^ x >> 27) % n as u64) as i32
+        };
+        let (mut dug, mut waited, mut both) = (0, 0, 0);
+        for round in 0..3 {
+            let mut world = World::new(Terrain::unknown(-1..3, 1e6).unwrap(), Env::default(), 1);
+            let slab =
+                |at: [i32; 3]| Cells::All([Ground::Soft, Ground::Empty][(at[1] >= 0) as usize]);
+            let mut all = Vec::new();
+            for x in -4..4 {
+                for y in -1..3 {
+                    for z in -3..3 {
+                        all.push(([x, y, z], Some(slab([x, y, z]))));
+                    }
+                }
+            }
+            world.send_ground(&all).unwrap();
+            for id in 1..=4 {
+                let at = [roll(60) - 30, 4 + roll(12), roll(30) - 15];
+                let at = DVec3::from_array(at.map(f64::from));
+                let down = DVec3::new(roll(40) as f64 - 20.0, -(roll(90) as f64), 0.0);
+                world.insert(id, ship([4, 3, 4], at, down)).unwrap();
+            }
+            for tick in 0..25 {
+                if roll(3) == 0 {
+                    // Close to where the ships are.
+                    let at = [roll(4) - 2, roll(3) - 1, roll(4) - 2];
+                    let gone = roll(3) == 0;
+                    let entry = (at, (!gone).then(|| slab(at)));
+                    world.send_ground(&[entry]).unwrap();
+                }
+                let cells: Vec<_> = (0..roll(4))
+                    .map(|_| {
+                        let at = [roll(60) - 30, roll(6) - 3, roll(30) - 15];
+                        (
+                            at,
+                            [Ground::Empty, Ground::Soft, Ground::Hard][roll(3) as usize],
+                        )
+                    })
+                    .collect();
+                world.edit_terrain(&cells).unwrap();
+                // Now and then a blow that nobody could foresee.
+                if roll(3) == 0 {
+                    let (_, b) = world.bodies().next().unwrap();
+                    let corner = b.aabb()[0] - DVec3::X * 8.0;
+                    let ram = ship([6; 3], corner, DVec3::X * 600.0);
+                    world.insert(100 + tick, ram).unwrap();
+                }
+                let place = |b: &Body| (b.id(), b.pos, b.rot);
+                let before: Vec<_> = world.bodies().map(|(_, b)| place(b)).collect();
+                world.step().unwrap();
+                for (_, b) in world.bodies().filter(|(_, b)| !before.contains(&place(b))) {
+                    let [lo, hi] = b.aabb();
+                    let known = b.ground.is_known(&world.terrain, lo, hi);
+                    assert!(known, "round {round}, tick {tick}: {} is at {lo}", b.id());
+                }
+                dug += world.wreckage.terrain.len();
+                waited += world.stats.waiting;
+                both += (world.stats.waiting > 0 && !world.wreckage.terrain.is_empty()) as u32;
+                for (_, body) in world.bodies() {
+                    let when = format!("round {round}, tick {tick}, ship {}", body.id());
+                    crate::ground::tests::check(&body.ground, &world.terrain, &when);
+                }
+            }
+        }
+        assert!(
+            dug > 100 && waited > 20 && both > 2,
+            "{dug} {waited} {both}"
+        );
     }
 }

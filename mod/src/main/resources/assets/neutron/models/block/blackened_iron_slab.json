@@ -1,0 +1,8 @@
+{
+  "parent": "minecraft:block/slab",
+  "textures": {
+    "bottom": "neutron:block/blackened_iron",
+    "side": "neutron:block/blackened_iron_slab",
+    "top": "neutron:block/blackened_iron"
+  }
+}

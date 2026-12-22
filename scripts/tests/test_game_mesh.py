@@ -146,7 +146,9 @@ class Models(unittest.TestCase):
                     z.writestr(f"assets/minecraft/models/block/{name}.json", json.dumps(data))
                 z.writestr("assets/minecraft/models/block/m.obj", f"mtllib m.mtl\n{SQUARE}usemtl a\n{FACE}")
                 z.writestr("assets/minecraft/models/block/m.mtl", SKINS)
+                z.writestr("assets/minecraft/models/block/up.json", json.dumps(obj | {"flip_v": True}))
             files = GameFiles([jar])
+            self.assertEqual([((0, 0), (1, 0), (1, 1), (0, 1)), ((0, 1), (1, 1), (1, 0), (0, 0))], [files.mesh(f"block/{n}")[0].uv for n in ("own", "up")])   # `flip_v` counts them upwards
             self.assertEqual({"own": 1, "child": 1, "boxes": 0, "box": 0, "bare": 0, "line": 0}, {n: len(files.mesh(f"block/{n}")) for n in ("own", "child", "boxes", "box", "bare", "line")})
             for name, what in (("pieces", "neoforge:composite"), ("moved", "transform"), ("hidden", "visibility")):
                 with self.assertRaisesRegex(ValueError, f"block/{name}: {what} is not drawn here"):

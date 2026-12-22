@@ -19,7 +19,7 @@ UNUSED = ("map_Ka", "Ks", "map_Ks", "Ns", "d", "Tr")  # the game reads these of 
 class MeshFace(NamedTuple):
     texture: str                                  # as its material names it: `#key` or an id
     corners: tuple[tuple[float, float, float], ...]  # four, a triangle repeats its last
-    uv: tuple[tuple[float, float], ...]
+    uv: tuple[tuple[float, float], ...]           # downwards
 
 
 def lines(text: str) -> Iterator[list[str]]:
@@ -83,8 +83,9 @@ def materials(read: Read, path: str) -> dict[str, str]:
     return out
 
 
-def faces(read: Read, model: str, library: str | None = None) -> list[MeshFace]:
-    """What a mesh draws. `library` is the material file that its JSON model may set over the mesh's own."""
+def faces(read: Read, model: str, library: str | None = None, flip: bool = False) -> list[MeshFace]:
+    """What a mesh draws. `library` is the material file that its JSON model may set over the mesh's own, and `flip` its word
+    that the mesh counts its texture coordinates upwards."""
     points: list[tuple[float, float, float]] = []
     places: list[tuple[float, float]] = []
     out: list[MeshFace] = []
@@ -127,6 +128,6 @@ def faces(read: Read, model: str, library: str | None = None) -> list[MeshFace]:
             if not texture:
                 raise KeyError(f"{model}: its material {skin} names no texture")
             four = [corners[min(i, len(corners) - 1)] for i in range(4)]   # the game draws no more than four
-            out.append(MeshFace(texture, tuple(points[index(c[0], len(points), "corner")] for c in four),
-                                tuple(places[index(c[1], len(places), "texture corner")] if len(c) > 1 and places else CORNERS[i] for i, c in enumerate(four))))
+            uv = [places[index(c[1], len(places), "texture corner")] if len(c) > 1 and places else CORNERS[i] for i, c in enumerate(four)]
+            out.append(MeshFace(texture, tuple(points[index(c[0], len(points), "corner")] for c in four), tuple((u, 1 - v if flip else v) for u, v in uv)))
     return out

@@ -25,6 +25,7 @@ class Ship:
     built: dict[str, tuple[Blocks, Cell]] = field(default_factory=dict)  # the blocks behind a mesh, and how far they were moved to its pivot
     machines: dict[str, str] = field(default_factory=dict)     # meshes that are parts of a machine, and why
     hung: dict[str, tuple[str, str]] = field(default_factory=dict)  # nodes held by two others where `aim` does not say so, as a chain is
+    loads: dict[str, str] = field(default_factory=dict)        # nodes that nothing holds, and the node each lies on: a shell on its lift
     pins: list[tuple[str, str, str]] = field(default_factory=list)  # a pin or slider with play: its node, the node whose eye it goes through, and which of its own axes it runs along
     lines: dict[Cell, str] = field(default_factory=dict)       # thin lines on her surface, each as written in a command
     travel: Travel = field(default_factory=dict)  # least and most of a joint, by its `travel`

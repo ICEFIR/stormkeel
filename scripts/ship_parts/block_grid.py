@@ -15,7 +15,7 @@ import numpy as np
 from block_meshes import FITTINGS
 from ship_parts.block_mesh import BlockMesh
 from ship_parts.dwarven_kit import Range, noise
-from ship_parts.forge_lava import LOOKS
+from ship_parts.forge_lava import LOOKS, Look
 from ship_parts.game_blocks import parse, real
 
 SOUTH, EAST, NORTH, WEST = range(4)
@@ -41,6 +41,12 @@ def _family(tile: str, stem: str, cube: str = "") -> Kind:
     return Kind(tile, cube or f"{stem}s", f"{stem}_slab", f"{stem}_stairs", f"{stem}_wall")
 
 
+def _forge_lava(look: Look) -> str:
+    """Our own forge lava for each picture of it: a lake with its crust, the fire of a furnace, or a stream, which finds its lanes by itself."""
+    crust = "blaze" if (look.sheet, look.hotter) == ("furnace", 2) else look.sheet
+    return "neutron:forge_lava_stream[facing=?]" if look.axis else f"neutron:forge_lava[crust={crust}]"
+
+
 KINDS: dict[str, Kind] = {
     "brick": _family("wall", "neutron:holdstone_brick"),  # our own taupe stone
     "worn": Kind("wall", "neutron:holdstone_bricks"),
@@ -60,7 +66,7 @@ KINDS: dict[str, Kind] = {
     "gilt": Kind("gilt", "neutron:riveted_bronze", "neutron:riveted_bronze_slab", "neutron:riveted_bronze_stairs", "neutron:riveted_bronze_wall", half="neutron:riveted_bronze_upright_slab"),
     "gilt_dk": Kind("gilt_dk", "neutron:riveted_bronze"),
     "rust": Kind("rust", "create:weathered_iron_block"),
-    "hull_lt": _family("hull_lt", "minecraft:deepslate_tile"),
+    "hull_lt": _family("hull_lt", "minecraft:deepslate_tile")._replace(half="neutron:deepslate_tile_upright_slab"),
     "shade": Kind("bore", "minecraft:blackstone"),
     "pane": Kind("window", "neutron:hearth_window"),
     "basalt": _family("basalt", "minecraft:polished_blackstone_brick"),
@@ -73,6 +79,7 @@ KINDS: dict[str, Kind] = {
     "hoop_dk": Kind("hoop_dk", "neutron:bronze_trim", "neutron:bronze_trim_slab"),
     "barrel": Kind("crate", "minecraft:barrel"),
     "iron": Kind("iron_plate", "neutron:riveted_iron", "neutron:riveted_iron_slab", "neutron:riveted_iron_stairs", "neutron:riveted_iron_wall", half="neutron:riveted_iron_upright_slab"),
+    "black": Kind("iron_black", "neutron:blackened_iron", "neutron:blackened_iron_slab"),   # the skin of old guns
     "iron_worn": Kind("iron_worn", "neutron:riveted_iron", "neutron:riveted_iron_slab", "neutron:riveted_iron_stairs", half="neutron:riveted_iron_upright_slab"),
     "copper": Kind("trim_dk", "neutron:bronze_trim", "neutron:bronze_trim_slab", "neutron:bronze_trim_stairs"),  # pipes: the game's copper turns pink in evening light
     "plank": Kind("plank", "minecraft:spruce_planks", "minecraft:spruce_slab", "minecraft:spruce_stairs"),
@@ -80,7 +87,7 @@ KINDS: dict[str, Kind] = {
     "glow": Kind("window", "minecraft:shroomlight"),
     "core": Kind("core", "minecraft:shroomlight"),
     "lava": Kind("lava", "minecraft:magma_block"),
-    **{look: Kind(look, "minecraft:lava") for look in LOOKS},  # forge lava: a lake, falls and streams
+    **{name: Kind(name, _forge_lava(look)) for name, look in LOOKS.items()},
     "crack": Kind("crack", "neutron:ember_seam[facing=down]"),      # a dark plate with one glowing line along its foot
     "crack_x": Kind("crack_x", "neutron:ember_seam[facing=?]"),  # the same block with its glowing foot towards its facing: the stern, for rings round an engine
     "ember": Kind("ember", "neutron:ember_line[glow=dull]"),
@@ -218,10 +225,13 @@ class Blocks:
     def __init__(self) -> None:
         self.cells: dict[Cell, Block] = {}
 
-    def put(self, x: int, y: int, z: int, kind: str, shape: str = "cube", facing: int = SOUTH, top: bool = False) -> None:
-        self.cells[x, y, z] = AIR if kind == "air" else Block(kind, shape, facing, top)
+    def put(self, x: int, y: int, z: int, kind: str, shape: str = "cube", facing: int | None = None, top: bool = False) -> None:
+        """One block, facing south unless told otherwise. A stream has to be told: nobody sees a forgotten direction in the numbers."""
+        if facing is None and kind in LOOKS and LOOKS[kind].axis:
+            raise ValueError(f"the {kind} at {(x, y, z)} does not say which way it flows")
+        self.cells[x, y, z] = AIR if kind == "air" else Block(kind, shape, SOUTH if facing is None else facing, top)
 
-    def fill(self, x: Range, y: Range, z: Range, kind: str, shape: str = "cube", facing: int = SOUTH, top: bool = False) -> None:
+    def fill(self, x: Range, y: Range, z: Range, kind: str, shape: str = "cube", facing: int | None = None, top: bool = False) -> None:
         for i in range(*x):
             for j in range(*y):
                 for k in range(*z):

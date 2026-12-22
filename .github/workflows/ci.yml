@@ -54,3 +54,6 @@ jobs:
       - name: Build & test NeoForge mod (including FFI round-trip & netcode stability)
         working-directory: mod
         run: ./gradlew test build --no-daemon
+      - name: Build the ship module (fails if Sable is on a class path)
+        working-directory: ships
+        run: ../mod/gradlew build --no-daemon

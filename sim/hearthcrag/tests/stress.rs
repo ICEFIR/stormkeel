@@ -14,7 +14,7 @@ use hearthcrag::scenery::{
     self, canyon, empty_sky, flat_ground, palette, solid_box, terrain, test_hull,
 };
 use hearthcrag::snapshot::Snapshot;
-use hearthcrag::world::{Ground, MAX_SPEED, TICK, Terrain, World};
+use hearthcrag::world::{Cells, Ground, MAX_SPEED, TICK, Terrain, Waits, World};
 use neutron_sim::handles::SlotHandle;
 
 /// Splitmix: enough randomness for shapes and dice.
@@ -292,7 +292,7 @@ fn run(seed: u64, ticks: u64, totals: &Totals) {
     };
     let ground = ground(&mut dice);
     // With nothing to push against and nothing lost, momentum can go nowhere.
-    let floating = closed && !env.crushing && ground.shape().solid.count() == 0;
+    let floating = closed && !env.crushing && ground.bounds().is_none();
     let twin_threads = if seed.is_multiple_of(50) { 2 } else { 1 };
     let mut worlds = [
         scenery::world(ground.clone(), env, 1),
@@ -727,4 +727,245 @@ fn soak_random_worlds_keep_every_promise() {
     let seeds = std::env::var("HEARTHCRAG_SEEDS").unwrap_or("1000..1200".into());
     let (from, to) = seeds.split_once("..").expect("from..to");
     storm(from.parse().unwrap()..to.parse().unwrap(), 200);
+}
+
+/// Long hollow ships close to where the known ground ends, rammed from behind among scattered blocks, so
+/// that they stop within a tick while others go on and break. Debug builds check in every tick that nothing
+/// touched a ship after it stopped. Returns how many stopped.
+fn border(seed: u64) -> u32 {
+    const END: i32 = 192;
+    let mut dice = Dice(seed ^ 0xb0de);
+    let env = Env {
+        gravity: dice.pick(&[0.0, 9.81]),
+        air_density: dice.pick(&[0.0, 1.2]),
+        friction: dice.pick(&[0.0, 0.5]),
+        crushing: !dice.one_in(4),
+    };
+    let sections = (-12..END / 16).flat_map(|x| (-12..12).map(move |z| [x, 0, z]));
+    let sent: Vec<_> = sections
+        .map(|at| (at, Some(Cells::All(Ground::Empty))))
+        .collect();
+    let mut rocks: Vec<_> = (0..dice.below(80))
+        .map(|_| {
+            let [x, y, z] = [40, 15, 36].map(|n| dice.below(n) as i32);
+            ([x + 28, y, z], dice.pick(&[Ground::Soft, Ground::Hard]))
+        })
+        .collect();
+    rocks.sort_unstable_by_key(|r| r.0);
+    rocks.dedup_by_key(|r| r.0);
+    let mut fleet = Vec::new();
+    let mut add = |blocks: &[Block], kg: u32, pos: DVec3, vel: DVec3, spin: DVec3| {
+        let mut m = materials();
+        let own = std::sync::Arc::get_mut(&mut m).unwrap();
+        own.kg[1] = kg;
+        (own.strength[2], own.kg[2]) = (1.0, kg);
+        let hull = Hull::build(blocks, m).unwrap();
+        fleet.push((pos, vel, spin, hull));
+    };
+    let tail = 24.0 + dice.unit() * 3.0;
+    for n in 0..1 + dice.below(2) {
+        let beside = n as f64 * 20.0;
+        let side = dice.pick(&[17, 17, 3, 5, 9, 14]);
+        let long = END - 8 - 24 - dice.below(8) as i32;
+        let mut pipe = solid_box([long, side, side]);
+        pipe.retain(|b| b.at[1..].iter().any(|&v| v == 0 || v == side - 1));
+        let main = dice.pick(&[1, 6]);
+        for b in &mut pipe {
+            b.material = if dice.one_in(50) { 2 } else { main };
+        }
+        let at = DVec3::new(tail, dice.unit(), beside + dice.unit());
+        // A ship that starts in the ground would only wait. Inside the pipe there is room.
+        rocks.retain(|(rock, _)| {
+            let clear = |a: usize| {
+                let v = rock[a] as f64 - at[a];
+                (1.5..side as f64 - 2.5).contains(&v)
+            };
+            let beyond = |a: usize| {
+                let v = rock[a] as f64 - at[a];
+                !(-1.5..side as f64 + 0.5).contains(&v)
+            };
+            clear(1) && clear(2) || beyond(1) || beyond(2)
+        });
+        add(&pipe, 800, at, dice.vector(3.0), DVec3::ZERO);
+    }
+    for n in 0..1 + dice.below(4) {
+        let beside = (n % 2) as f64 * 20.0;
+        // Thick ones have a core that shows only once a block over it is gone.
+        let thick = dice.one_in(2);
+        let size = if thick {
+            [17; 3]
+        } else {
+            [4 + dice.below(14), 2 + dice.below(12), 2 + dice.below(12)]
+        };
+        let mut ram = solid_box(size.map(|v| v as i32));
+        let main = dice.pick(&[1, 6]);
+        for b in &mut ram {
+            b.material = if dice.one_in(if thick { 3 } else { 20 }) {
+                2
+            } else {
+                main
+            };
+        }
+        let far = size[0] as f64 + dice.pick(&[0.0, 0.0, 6.0, 20.0]);
+        let at = DVec3::new(tail - far, dice.unit() * 3.0, beside + dice.unit() * 3.0);
+        let vel = DVec3::X * (500.0 + 200.0 * dice.unit()) + dice.vector(5.0);
+        add(&ram, 100_000, at, vel, dice.vector(0.5));
+    }
+    let mut worlds = [1, 2].map(|threads| {
+        let mut world = World::new(Terrain::unknown(0..1, 1e6).unwrap(), env, threads);
+        world.send_ground(&sent).unwrap();
+        world.edit_terrain(&rocks).unwrap();
+        let mut order: Vec<_> = fleet.iter().zip(1..).collect();
+        if threads == 2 {
+            order.reverse();
+        }
+        for ((pos, vel, spin, hull), id) in order {
+            let mut b = Body::new(hull.clone(), *pos, DQuat::IDENTITY);
+            (b.vel, b.spin) = (*vel, *spin);
+            world.insert(id, Box::new(b)).unwrap();
+        }
+        world
+    });
+    let mut stopped = 0;
+    for tick in 0..4 {
+        let before: Vec<_> = worlds[0]
+            .bodies()
+            .map(|(h, b)| (h, b.waits(), b.vel, b.spin, b.pos, b.aabb()[1].x))
+            .collect();
+        worlds.iter_mut().for_each(|w| w.step().unwrap());
+        let world = &worlds[0];
+        assert_eq!(world.state_hash(), worlds[1].state_hash(), "{seed} {tick}");
+        for (h, waited, vel, spin, pos, bow) in before {
+            let Some(b) = world.get(h) else { continue };
+            let known = b.aabb()[1].x < END as f64;
+            assert!(known, "{seed} {tick}: in unknown ground");
+            if b.waits().is_some() {
+                assert_eq!((b.vel, b.spin, b.pos), (vel, spin, pos), "{seed} {tick}");
+            } else if waited.is_none() && vel.x < 10.0 {
+                // Thrown so fast in this tick that it would be past the end by now.
+                stopped += (b.vel.x * TICK * 0.7 > END as f64 - bow) as u32;
+            }
+        }
+    }
+    stopped
+}
+
+#[test]
+fn nothing_touches_ships_that_stop_at_the_border() {
+    let next = AtomicU64::new(0);
+    let stopped = AtomicU64::new(0);
+    std::thread::scope(|scope| {
+        for _ in 0..8 {
+            scope.spawn(|| {
+                loop {
+                    let seed = next.fetch_add(1, Ordering::Relaxed);
+                    if seed >= 300 {
+                        break;
+                    }
+                    stopped.fetch_add(border(seed) as u64, Ordering::Relaxed);
+                }
+            });
+        }
+    });
+    let stopped = stopped.into_inner();
+    println!("{stopped} stopped");
+    assert!(stopped > 80, "{stopped}");
+}
+
+/// A ship that is stuck in the ground, often by a hair, while the host changes things around it. Its twin has
+/// to look afresh in every tick, and nothing tells the two apart. Returns for how many ticks they were stuck.
+fn stuck(seed: u64) -> u32 {
+    let mut dice = Dice(seed ^ 0x57c4);
+    let env = Env {
+        air_density: 0.0,
+        crushing: dice.one_in(2),
+        ..Env::default()
+    };
+    let sent: Vec<_> = (-12..12)
+        .flat_map(|x| (-12..12).map(move |z| [x, 0, z]))
+        .map(|at| (at, Some(Cells::All(Ground::Empty))))
+        .collect();
+    let cells = |dice: &mut Dice| -> Vec<_> {
+        let n = 1 + dice.below(3);
+        let cell = |dice: &mut Dice| [0; 3].map(|_| 6 + dice.below(5) as i32);
+        (0..n).map(|_| (cell(dice), Ground::Hard)).collect()
+    };
+    let rocks = cells(&mut dice);
+    let size = [0; 3].map(|_| 1 + dice.below(4) as i32);
+    let hull = Hull::build(&solid_box(size), palette()).unwrap();
+    // On top of the first rock, sunk in by what is just allowed.
+    let mut corner = DVec3::from_array(rocks[0].0.map(f64::from));
+    corner.y += dice.pick(&[0.9, 0.9, 0.5]);
+    let rot = if dice.one_in(3) {
+        dice.turn()
+    } else {
+        DQuat::IDENTITY
+    };
+    let mut worlds = [0; 2].map(|_| {
+        let mut world = World::new(Terrain::unknown(0..2, 1e6).unwrap(), env, 1);
+        world.send_ground(&sent).unwrap();
+        let above: Vec<_> = sent
+            .iter()
+            .map(|(at, c)| ([at[0], 1, at[2]], c.clone()))
+            .collect();
+        world.send_ground(&above).unwrap();
+        world.edit_terrain(&rocks).unwrap();
+        world
+    });
+    let handles = worlds.each_mut().map(|w| {
+        let body = Body::new(hull.clone(), corner, rot);
+        w.insert(1, Box::new(body)).unwrap()
+    });
+    for tick in 0..12 {
+        let action = dice.below(8);
+        let state = dice.clone();
+        for (world, h) in worlds.iter_mut().zip(handles) {
+            dice = state.clone();
+            let mut ship = world.get_mut(h).unwrap();
+            match action {
+                0 | 1 => ship.vel = dice.vector(700.0),
+                2 => ship.pos.y += dice.pick(&[0.01, -0.01, 1e-15]),
+                3 => {
+                    world.edit_terrain(&cells(&mut dice)).unwrap();
+                }
+                4 => {
+                    let at = [0; 3].map(|_| dice.below(3) as i32);
+                    let material = dice.pick(&[0, 1]);
+                    let _ = world.edit(h, &[Block { at, material }]);
+                }
+                5 => {
+                    let load = Load {
+                        key: 1,
+                        at: DVec3::splat(0.5),
+                        on: [0; 3],
+                        kg: 5e3,
+                    };
+                    ship.set_load(load);
+                }
+                _ => {}
+            }
+        }
+        for ground in [Ground::Hard, Ground::Empty] {
+            worlds[1].edit_terrain(&[([3, 14, 3], ground)]).unwrap();
+        }
+        let same = |worlds: &[World; 2], when: &str| {
+            let [a, b] = worlds.each_ref().map(World::state_hash);
+            assert_eq!(a, b, "seed {seed} tick {tick} {when}, action {action}");
+        };
+        same(&worlds, "before");
+        worlds.iter_mut().for_each(|w| w.step().unwrap());
+        same(&worlds, "after");
+        let waits = |b: &Body| matches!(b.waits(), Some(Waits::Inside(_)));
+        if !worlds[0].get(handles[0]).is_some_and(waits) {
+            return tick;
+        }
+    }
+    12
+}
+
+#[test]
+fn a_stuck_ship_remembers_only_what_it_would_find() {
+    let ticks: u32 = (0..400).map(stuck).sum();
+    println!("{ticks} ticks");
+    assert!(ticks > 1000, "{ticks}");
 }
