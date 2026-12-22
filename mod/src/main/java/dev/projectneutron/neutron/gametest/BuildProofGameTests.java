@@ -123,5 +123,6 @@ public final class BuildProofGameTests {
         changed.forEach((what, count) -> LOG.info("build proof: {} times {}", count, what));
         LOG.info("build proof: {} of {} blocks of {} are unchanged after {} ticks, {} blocks appeared round them", ship.size() - wrong, ship.size(), file, SETTLE, spilt.size());
         helper.assertTrue(wrong == 0 && spilt.isEmpty(), wrong + " blocks changed and " + spilt.size() + " appeared");
+        LOG.info("build proof: PASSED");  // `just prove-build` waits for this line
     }
 }
