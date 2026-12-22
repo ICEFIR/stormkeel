@@ -2,6 +2,23 @@
 # Tuned by seating distinct Resonant Crystals in Shield Projectors (Bubble or Directional Panel).
 # Multipliers are incoming damage scale (lower = stronger defense against that DamageKind).
 
+[rules]
+# Seconds without a hit before a shield recharges.
+quiet_seconds = 3.0
+# Seconds a broken shield stays down. It comes back with 35% of its strength.
+break_seconds = 6.0
+# Share of its full strength an unpowered shield loses per second.
+fade_share_per_sec = 0.02
+# Other blocks together can make a shield recharge this much faster at most (1.0 doubles it).
+max_bonus = 1.0
+# A block on the ground helps shields up to this many blocks away. On a ship it helps every shield of the ship.
+ground_reach = 16.0
+
+[projector]
+radius = 7.5
+strength = 600.0
+recharge_per_sec = 20.0
+
 [[shield_type]]
 id = 0
 key = "balanced_hex"

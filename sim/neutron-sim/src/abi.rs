@@ -8,7 +8,7 @@
 //! layered AA, bounded `<= 200 ms` server lag compensation, GPU VFX, and priority-budgeted spatial
 //! audio (`EVT_AUDIO_EMIT`) with zero per-entity JNI calls (D-002).
 
-pub const ABI_VERSION: u32 = 11;
+pub const ABI_VERSION: u32 = 12;
 
 /// Fixed 32-byte input header placed at the start of the reusable direct `ByteBuffer` each tick.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -64,7 +64,6 @@ pub const CMD_SHIP_TOGGLE_VALVE: u32 = 7;
 pub const CMD_DRYDOCK_REPAIR_STEP: u32 = 8;
 pub const CMD_EMIT_AUDIO_CUE: u32 = 9;
 pub const CMD_EVAL_ARMOR_IMPACT: u32 = 10;
-pub const CMD_EVAL_TYPED_SHIELD_HIT: u32 = 11;
 pub const CMD_SOLVE_FIRE_CONTROL: u32 = 12;
 pub const CMD_EVAL_TORPEDO_INTERCEPT: u32 = 13;
 pub const CMD_EVAL_SHELL_FUSE: u32 = 14;
@@ -74,6 +73,20 @@ pub const CMD_RECORD_SHIP_POSE: u32 = 17;
 pub const CMD_LAG_COMP_RAYCAST: u32 = 18;
 /// Where the rest of the batch emits effects that belong to no mounted ship.
 pub const CMD_SET_EFFECT_ORIGIN: u32 = 19;
+/// The space the shields, shots and blasts that follow in the batch belong to.
+pub const CMD_HIT_FRAME: u32 = 20;
+pub const CMD_SHIELD_PLACE: u32 = 21;
+pub const CMD_SHIELD_RESTORE: u32 = 22;
+pub const CMD_SHIELD_POWER: u32 = 23;
+pub const CMD_SHIELD_TUNE: u32 = 24;
+pub const CMD_SHIELD_REMOVE: u32 = 25;
+/// Forgets every shield and helper. The blocks that are loaded place theirs again.
+pub const CMD_SHIELDS_CLEAR: u32 = 26;
+pub const CMD_SHIELD_HELPER: u32 = 27;
+/// Where the shot of the next `CMD_SHOT_TO` starts.
+pub const CMD_SHOT_FROM: u32 = 28;
+pub const CMD_SHOT_TO: u32 = 29;
+pub const CMD_BLAST: u32 = 30;
 
 // --- Batched 32-byte Event Opcodes (Rust -> Java) ---
 pub const EVT_HYDRATE_FLEET_ACTOR: u32 = 1;
@@ -85,13 +98,18 @@ pub const EVT_DRYDOCK_PROGRESS: u32 = 6;
 pub const EVT_VFX_EMIT: u32 = 7;
 pub const EVT_AUDIO_EMIT: u32 = 8;
 pub const EVT_ARMOR_IMPACT_RESULT: u32 = 9;
-pub const EVT_SHIELD_HIT_RESULT: u32 = 10;
 pub const EVT_FIRE_CONTROL_SOLUTION: u32 = 11;
 pub const EVT_TORPEDO_STATUS: u32 = 12;
 pub const EVT_SHELL_FUSE_RESULT: u32 = 13;
 pub const EVT_AA_ENGAGEMENT_RESULT: u32 = 14;
 pub const EVT_STRIKE_WING_STATUS: u32 = 15;
 pub const EVT_LAG_COMP_HIT_RESULT: u32 = 16;
+/// `tag` of the shot or blast; `(flags << 32) | shield id` with bounced 1, reflected 2, broke 4; local point; damage.
+pub const EVT_SHIELD_HIT: u32 = 17;
+/// Shield id; its step of strength; share of strength; seconds until it recharges; seconds until it comes back.
+pub const EVT_SHIELD_STATE: u32 = 18;
+/// Id of a shield (`a` = 0) or helper (`a` = 1) there is no room for; how many there can be.
+pub const EVT_SHIELD_REFUSED: u32 = 19;
 
 /// Fixed 32-byte command record placed sequentially after `StepInputHeader`.
 /// Layout (all little-endian):
@@ -351,30 +369,57 @@ impl RawCommand {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
-    pub fn eval_typed_shield_hit(
-        tag: u32,
-        shield_type_id: u8,
-        damage_kind: u8,
-        empire_style: u8,
-        current_integrity: f32,
-        max_integrity: f32,
-        impact_angle_deg: f32,
-        raw_damage: f32,
-        ship_idx: u32,
-    ) -> Self {
-        Self {
-            opcode: CMD_EVAL_TYPED_SHIELD_HIT,
-            tag,
-            p0: ((empire_style as u32) << 16)
-                | ((damage_kind as u32) << 8)
-                | (shield_type_id as u32),
-            p1: current_integrity.to_bits(),
-            p2: max_integrity.to_bits(),
-            p3: impact_angle_deg.to_bits(),
-            p4: raw_damage.to_bits(),
-            p5: ship_idx,
-        }
+    fn at(opcode: u32, tag: u32, first: [u32; 3], pos: glam::Vec3) -> Self {
+        Self { opcode, tag, p0: first[0], p1: first[1], p2: first[2], p3: pos.x.to_bits(), p4: pos.y.to_bits(), p5: pos.z.to_bits() }
+    }
+
+    /// The last three words as a position.
+    pub(crate) fn pos(&self) -> glam::Vec3 {
+        glam::Vec3::new(f32::from_bits(self.p3), f32::from_bits(self.p4), f32::from_bits(self.p5))
+    }
+
+    pub fn hit_frame(space: u32, sub_level_id: u64) -> Self {
+        Self::at(CMD_HIT_FRAME, space, [sub_level_id as u32, (sub_level_id >> 32) as u32, 0], glam::Vec3::ZERO)
+    }
+
+    pub fn shield_place(id: u32, center: glam::Vec3, shield_type: u32) -> Self {
+        Self::at(CMD_SHIELD_PLACE, id, [shield_type, 0, 0], center)
+    }
+
+    pub fn shield_restore(id: u32, share: f32, quiet_timer: f32, overload_timer: f32, broken: bool) -> Self {
+        Self::at(CMD_SHIELD_RESTORE, id, [u32::from(broken), 0, 0], glam::Vec3::new(share, quiet_timer, overload_timer))
+    }
+
+    pub fn shield_power(id: u32, power: f32) -> Self {
+        Self::at(CMD_SHIELD_POWER, id, [power.to_bits(), 0, 0], glam::Vec3::ZERO)
+    }
+
+    pub fn shield_tune(id: u32, shield_type: u32) -> Self {
+        Self::at(CMD_SHIELD_TUNE, id, [shield_type, 0, 0], glam::Vec3::ZERO)
+    }
+
+    pub fn shield_remove(id: u32) -> Self {
+        Self::at(CMD_SHIELD_REMOVE, id, [0; 3], glam::Vec3::ZERO)
+    }
+
+    pub fn shields_clear() -> Self {
+        Self::at(CMD_SHIELDS_CLEAR, 0, [0; 3], glam::Vec3::ZERO)
+    }
+
+    pub fn shield_helper(id: u32, space: u32, local_pos: glam::Vec3, bonus: f32) -> Self {
+        Self::at(CMD_SHIELD_HELPER, id, [space, bonus.to_bits(), 0], local_pos)
+    }
+
+    pub fn shot_from(from: glam::Vec3) -> Self {
+        Self::at(CMD_SHOT_FROM, 0, [0; 3], from)
+    }
+
+    pub fn shot_to(tag: u32, to: glam::Vec3, damage_kind: u32, damage: f32) -> Self {
+        Self::at(CMD_SHOT_TO, tag, [damage_kind, damage.to_bits(), 0], to)
+    }
+
+    pub fn blast(tag: u32, center: glam::Vec3, reach: f32, damage: f32) -> Self {
+        Self::at(CMD_BLAST, tag, [reach.to_bits(), damage.to_bits(), 0], center)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -570,10 +615,10 @@ impl RawCommand {
 /// Layout (all little-endian):
 /// - `[0..4]`: `opcode: u32`
 /// - `[4..8]`: `tag_or_bloc: u32` (`tag`, `owner_bloc`, `(empire_style << 8) | vfx_kind`, or `(priority << 16) | (empire_style << 8) | sound_id` for `EVT_AUDIO_EMIT`)
-/// - `[8..16]`: `primary_u64: u64` (`convoy_id`, `sub_level_id`, `total_credits`, `payout_credits`, `(era << 48) | (dur_loss << 40) | (outcome << 32) | mat_id`, `(flags << 32) | shield_id`, `solvable` for `EVT_FIRE_CONTROL_SOLUTION`, `(troops << 40) | (status << 32) | torp_id` for `EVT_TORPEDO_STATUS`, or `(outcome << 32) | shell_id` for `EVT_SHELL_FUSE_RESULT`)
+/// - `[8..16]`: `primary_u64: u64` (`convoy_id`, `sub_level_id`, `total_credits`, `payout_credits`, `(era << 48) | (dur_loss << 40) | (outcome << 32) | mat_id`, `solvable` for `EVT_FIRE_CONTROL_SOLUTION`, `(troops << 40) | (status << 32) | torp_id` for `EVT_TORPEDO_STATUS`, or `(outcome << 32) | shell_id` for `EVT_SHELL_FUSE_RESULT`)
 /// - `[16..20]`: `a: u32` (`x` bits; `hull_damage`; `damage_applied`; `yaw_rad` for `EVT_FIRE_CONTROL_SOLUTION`; `remaining_hp` for `EVT_TORPEDO_STATUS`; `total_damage` for `EVT_SHELL_FUSE_RESULT`)
-/// - `[20..24]`: `b: u32` (`y` bits; `penetrating_damage`; `remaining_integrity`; `pitch_rad` for `EVT_FIRE_CONTROL_SOLUTION`; `payload_damage` for `EVT_TORPEDO_STATUS`; `internal_blast` for `EVT_SHELL_FUSE_RESULT`)
-/// - `[24..28]`: `c: u32` (`z` bits; `spall_damage`; `remaining_integrity_frac`; `flight_time_sec` for `EVT_FIRE_CONTROL_SOLUTION`; `shield_drain_aura` for `EVT_TORPEDO_STATUS`)
+/// - `[20..24]`: `b: u32` (`y` bits; `penetrating_damage`; `pitch_rad` for `EVT_FIRE_CONTROL_SOLUTION`; `payload_damage` for `EVT_TORPEDO_STATUS`; `internal_blast` for `EVT_SHELL_FUSE_RESULT`)
+/// - `[24..28]`: `c: u32` (`z` bits; `spall_damage`; `flight_time_sec` for `EVT_FIRE_CONTROL_SOLUTION`; `shield_drain_aura` for `EVT_TORPEDO_STATUS`)
 /// - `[28..32]`: `d: u32` (`intensity` bits; packed audio params; `effective_thickness_mm`; `burrow_blocks` for `EVT_TORPEDO_STATUS`; `became_derelict`; `repair_completed`)
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RawEvent {
