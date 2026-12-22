@@ -43,7 +43,32 @@ sys.exit(int(os.environ.get("CODE", 4)))
 """
 
 
+def free_ports(count: int = 40) -> list[str]:
+    """A block of free ports that no other run of these tests takes. Real games use 25700 and up, so it lies below."""
+    folder = Path(os.environ.get("XDG_RUNTIME_DIR") or tempfile.gettempdir()) / f"minecraft-copy-tests-{os.getuid()}"
+    folder.mkdir(mode=0o700, exist_ok=True)
+    for base in range(20000, 25600, count):
+        lock = (folder / f"{base}.lock").open("w")
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            for port in range(base, base + count):
+                with socket.socket() as s:
+                    s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                    s.bind(("", port))
+        except OSError:  # somebody has it, or one of its ports
+            lock.close()
+            continue
+        free_ports.lock = lock  # until this process ends
+        return [str(port) for port in range(base, base + count)]
+    raise RuntimeError("no free block of ports")
+
+
 class MinecraftCopyTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        global P
+        P = free_ports()
+
     def setUp(self) -> None:
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -94,11 +119,11 @@ class MinecraftCopyTest(unittest.TestCase):
         return self.mod / "runs" / name / "game"
 
     def test_two_copies_run_at_once_with_their_own_folder_port_and_build(self) -> None:
-        a, b = self.start("server", MINECRAFT_PORT="25701"), self.start("server", MINECRAFT_PORT="25711")
-        one, two = self.said(self.folder("25701"), a), self.said(self.folder("25711"), b)
-        self.assertIn("server-port=25711", (self.folder("25711") / "server.properties").read_text())
+        a, b = self.start("server", MINECRAFT_PORT=P[1]), self.start("server", MINECRAFT_PORT=P[11])
+        one, two = self.said(self.folder(P[1]), a), self.said(self.folder(P[11]), b)
+        self.assertIn(f"server-port={P[11]}", (self.folder(P[11]) / "server.properties").read_text())
         self.assertEqual((self.mod / "builds").read_text().split(), ["start", "end"] * 2)  # never two builds at once
-        for said, port in ((one, "25701"), (two, "25711")):
+        for said, port in ((one, P[1]), (two, P[11])):
             build = self.mod / "runs" / port / "build"
             self.assertIn(f"-Dfml.modFolders=neutron%%{build}/classes/java/main", said["args"])
             self.assertEqual((build / "native/libneutron_ffi.so").read_text(), "native 1")
@@ -109,13 +134,13 @@ class MinecraftCopyTest(unittest.TestCase):
         (ships / "src/Tests.java").write_text("    @GameTest\n" * 3)
         (ships / "source").write_text("class of the ships")
         shutil.copy2(self.mod / "java", ships / "java")
-        copy = self.start("server", "--project", "ships", MINECRAFT_PORT="25701")
-        said = self.said(ships / "runs/25701/game", copy)
-        self.assertIn(f"-Dfml.modFolders=neutron_ships%%{ships}/runs/25701/build/classes/java/main", said["args"])
-        self.assertEqual((ships / "runs/25701/build/classes/java/main/Mod.class").read_text(), "class of the ships")
+        copy = self.start("server", "--project", "ships", MINECRAFT_PORT=P[1])
+        said = self.said(ships / f"runs/{P[1]}/game", copy)
+        self.assertIn(f"-Dfml.modFolders=neutron_ships%%{ships}/runs/{P[1]}/build/classes/java/main", said["args"])
+        self.assertEqual((ships / f"runs/{P[1]}/build/classes/java/main/Mod.class").read_text(), "class of the ships")
         self.assertEqual(sorted(p.name for p in self.mod.iterdir()), ["gradlew", "java", "run", "source", "src"])  # the mod is untouched
         for tests, result in (("2", 1), ("3", 0)):  # counts the tests of the ships, not of the mod
-            run = self.start("gameTestServer", "--project", "ships", MINECRAFT_PORT="25711", TESTS=tests, CODE="0")
+            run = self.start("gameTestServer", "--project", "ships", MINECRAFT_PORT=P[11], TESTS=tests, CODE="0")
             self.assertEqual(run.wait(30), result)
 
     @unittest.skipUnless(shutil.which("just"), "needs just")
@@ -132,7 +157,7 @@ class MinecraftCopyTest(unittest.TestCase):
         shutil.copy2(self.mod / "java", ships / "java")
 
         def just(*args: str) -> subprocess.CompletedProcess:
-            env = self.env | {"PATH": f"{tools}:{os.environ['PATH']}", "TESTS": "2", "CODE": "0", "MINECRAFT_PORT": "25701"}
+            env = self.env | {"PATH": f"{tools}:{os.environ['PATH']}", "TESTS": "2", "CODE": "0", "MINECRAFT_PORT": P[1]}
             return subprocess.run(["just", "--justfile", self.root / "justfile", *args], env=env, capture_output=True, text=True, timeout=30)
 
         self.assertEqual(just("mod-gametest").returncode, 0)  # two tests passed, the mod has two
@@ -158,7 +183,7 @@ class MinecraftCopyTest(unittest.TestCase):
         shutil.copy2(self.mod / "java", ships / "java")
         for number, project in enumerate((self.mod, ships)):
             with self.subTest(project=project.name):
-                ports = [str(25701 + 10 * number + i) for i in range(3)]
+                ports = P[1 + 10 * number:4 + 10 * number]
                 runs = [self.start(run, "--project", project.name, MINECRAFT_PORT=port, TESTS="2", CODE="0")
                         for run, port in zip(("gameTestServer", "server", "gameTestServer"), ports)]
                 self.assertEqual([run.wait(30) for run in runs], [0, 0, 0])
@@ -166,31 +191,31 @@ class MinecraftCopyTest(unittest.TestCase):
         self.assertEqual(sorted(p.name for p in (self.root / ".agent-tmp/gates").iterdir()), ["mod.lock", "ships.lock"])
 
     def test_a_later_build_does_not_change_a_running_copy(self) -> None:
-        old = self.start("server", MINECRAFT_PORT="25701")
-        self.said(self.folder("25701"), old)
+        old = self.start("server", MINECRAFT_PORT=P[1])
+        self.said(self.folder(P[1]), old)
         (self.mod / "source").write_text("class 2")
-        self.said(self.folder("25711"), self.start("server", MINECRAFT_PORT="25711"))
+        self.said(self.folder(P[11]), self.start("server", MINECRAFT_PORT=P[11]))
         classes = "build/classes/java/main/Mod.class"
-        self.assertEqual((self.folder("25701").parent / classes).read_text(), "class 1")
-        self.assertEqual((self.folder("25711").parent / classes).read_text(), "class 2")
+        self.assertEqual((self.folder(P[1]).parent / classes).read_text(), "class 1")
+        self.assertEqual((self.folder(P[11]).parent / classes).read_text(), "class 2")
 
     def test_exit_code_and_a_crash_reach_the_caller_and_free_the_folder(self) -> None:
-        game = self.start("server", MINECRAFT_PORT="25701")
-        self.said(self.folder("25701"), game)
-        (self.folder("25701") / "stop").touch()
+        game = self.start("server", MINECRAFT_PORT=P[1])
+        self.said(self.folder(P[1]), game)
+        (self.folder(P[1]) / "stop").touch()
         self.assertEqual(game.wait(30), 4)
         (self.mod / "run/crash").touch()
-        self.assertEqual(self.start("server", "--keep", MINECRAFT_PORT="25701").wait(30), -signal.SIGKILL)
+        self.assertEqual(self.start("server", "--keep", MINECRAFT_PORT=P[1]).wait(30), -signal.SIGKILL)
         (self.mod / "run/crash").unlink()
-        self.said(self.mod / "run", self.start("server", "--keep", MINECRAFT_PORT="25701"))
+        self.said(self.mod / "run", self.start("server", "--keep", MINECRAFT_PORT=P[1]))
 
     def test_stopping_the_command_stops_the_game(self) -> None:
-        game = self.start("server", MINECRAFT_PORT="25701")
-        self.assertEqual(self.said(self.folder("25701"), game)["pid"], game.pid)  # one and the same process
+        game = self.start("server", MINECRAFT_PORT=P[1])
+        self.assertEqual(self.said(self.folder(P[1]), game)["pid"], game.pid)  # one and the same process
 
     @unittest.skipUnless(Path("/dev/shm").is_dir(), "no memory disk")
     def test_a_game_test_world_lives_in_memory_and_is_dropped(self) -> None:
-        for end, port in (("stop", "25701"), ("signal", "25711")):
+        for end, port in (("stop", P[1]), ("signal", P[11])):
             game = self.start("gameTestServer", MINECRAFT_PORT=port)
             pid = self.said(self.folder(port), game)["pid"]
             world = (self.folder(port) / "world").resolve()
@@ -204,8 +229,8 @@ class MinecraftCopyTest(unittest.TestCase):
             self.assertFalse(world.exists() or Path(f"/proc/{pid}").exists())
 
     def test_a_folder_in_use_is_refused_and_the_next_port_is_chosen(self) -> None:
-        self.said(self.folder("25701"), self.start("server", MINECRAFT_PORT="25701"))
-        second = self.start("server", MINECRAFT_PORT="25701")
+        self.said(self.folder(P[1]), self.start("server", MINECRAFT_PORT=P[1]))
+        second = self.start("server", MINECRAFT_PORT=P[1])
         self.assertEqual(second.wait(30), 1)
         self.assertIn("in use by another copy or program", second.stderr.read())
         self.start("client")
@@ -217,13 +242,13 @@ class MinecraftCopyTest(unittest.TestCase):
 
     def test_a_fresh_folder_is_empty(self) -> None:
         for _ in range(2):
-            game = self.start("server", MINECRAFT_PORT="25701")
-            self.said(self.folder("25701"), game)
-            self.assertFalse((self.folder("25701") / "world").exists())
-            (self.folder("25701") / "world").mkdir()
-            (self.folder("25701") / "stop").touch()
+            game = self.start("server", MINECRAFT_PORT=P[1])
+            self.said(self.folder(P[1]), game)
+            self.assertFalse((self.folder(P[1]) / "world").exists())
+            (self.folder(P[1]) / "world").mkdir()
+            (self.folder(P[1]) / "stop").touch()
             game.wait(30)
-            (self.folder("25701") / "said.json").unlink()  # so the next round waits for the next game
+            (self.folder(P[1]) / "said.json").unlink()  # so the next round waits for the next game
 
     def test_a_prepared_folder_is_copied_and_never_used_itself(self) -> None:
         prepared, outside = self.tmp / "prepared", self.tmp / "outside.txt"
@@ -231,7 +256,7 @@ class MinecraftCopyTest(unittest.TestCase):
         (prepared / "world/level.dat").write_text("mine")
         outside.write_text("motd=x")
         (prepared / "server.properties").symlink_to(outside)
-        games = {port: self.start("server", "--from", str(prepared), MINECRAFT_PORT=port) for port in ("25701", "25711")}
+        games = {port: self.start("server", "--from", str(prepared), MINECRAFT_PORT=port) for port in (P[1], P[11])}
         for port, game in games.items():  # two copies of one prepared folder at the same time
             self.said(self.folder(port), game)
             self.assertEqual((self.folder(port) / "world/level.dat").read_text(), "mine")
@@ -245,20 +270,20 @@ class MinecraftCopyTest(unittest.TestCase):
         outside.write_text("motd=x")
         (run / "world").mkdir()
         (run / "server.properties").symlink_to(outside)
-        self.said(run, self.start("server", "--keep", MINECRAFT_PORT="25701"))
+        self.said(run, self.start("server", "--keep", MINECRAFT_PORT=P[1]))
         self.assertTrue((run / "world").is_dir())
         self.assertEqual(outside.read_text(), "motd=x")
-        self.assertIn("server-port=25701", (run / "server.properties").read_text())
-        self.refused("another copy is using mod/run", "client", "--keep", MINECRAFT_PORT="25711")
+        self.assertIn(f"server-port={P[1]}", (run / "server.properties").read_text())
+        self.refused("another copy is using mod/run", "client", "--keep", MINECRAFT_PORT=P[11])
 
     def test_the_eula_is_carried_over_and_a_dangling_link_writes_nothing(self) -> None:
         prepared = self.tmp / "prepared"
         prepared.mkdir()
         (self.mod / "run/eula.txt").write_text("eula=true")
-        self.said(self.folder("25701"), self.start("server", "--from", str(prepared), MINECRAFT_PORT="25701"))
-        self.assertEqual((self.folder("25701") / "eula.txt").read_text(), "eula=true")
+        self.said(self.folder(P[1]), self.start("server", "--from", str(prepared), MINECRAFT_PORT=P[1]))
+        self.assertEqual((self.folder(P[1]) / "eula.txt").read_text(), "eula=true")
         (prepared / "eula.txt").symlink_to(self.tmp / "nowhere")
-        self.assertEqual(self.start("server", "--from", str(prepared), MINECRAFT_PORT="25711").wait(30), 1)
+        self.assertEqual(self.start("server", "--from", str(prepared), MINECRAFT_PORT=P[11]).wait(30), 1)
         self.assertFalse((self.tmp / "nowhere").exists())
 
     def refused(self, why: str, *args: str, **env: str) -> None:
@@ -268,37 +293,37 @@ class MinecraftCopyTest(unittest.TestCase):
 
     def test_only_folders_made_by_the_script_are_deleted(self) -> None:
         runs, outside = self.mod / "runs", self.tmp / "outside"
-        for folder in (runs / "25701/game", outside / "build"):
+        for folder in (runs / f"{P[1]}/game", outside / "build"):
             folder.mkdir(parents=True)
             (folder / "precious").touch()
-        (runs / "25702").symlink_to(outside)
-        self.refused("was not made by this script", "server", MINECRAFT_PORT="25701")
-        self.refused("was not made by this script", "server", MINECRAFT_PORT="25702")
-        self.refused("needs a folder outside", "server", "--from", str(runs / "25701/game"), MINECRAFT_PORT="25701")
-        self.refused("needs a folder outside", "server", "--from", str(self.mod), MINECRAFT_PORT="25703")
+        (runs / P[2]).symlink_to(outside)
+        self.refused("was not made by this script", "server", MINECRAFT_PORT=P[1])
+        self.refused("was not made by this script", "server", MINECRAFT_PORT=P[2])
+        self.refused("needs a folder outside", "server", "--from", str(runs / f"{P[1]}/game"), MINECRAFT_PORT=P[1])
+        self.refused("needs a folder outside", "server", "--from", str(self.mod), MINECRAFT_PORT=P[3])
         # A mark that came along with a copied folder is not enough.
-        game = self.start("server", MINECRAFT_PORT="25704")
-        self.said(self.folder("25704"), game)
-        (runs / "25705").mkdir()
-        (runs / "25705/.minecraft-copy").write_text((runs / "25704/.minecraft-copy").read_text())
-        self.refused("was not made by this script", "server", MINECRAFT_PORT="25705")
-        self.assertTrue((runs / "25701/game/precious").exists() and (outside / "build/precious").exists())
+        game = self.start("server", MINECRAFT_PORT=P[4])
+        self.said(self.folder(P[4]), game)
+        (runs / P[5]).mkdir()
+        (runs / f"{P[5]}/.minecraft-copy").write_text((runs / f"{P[4]}/.minecraft-copy").read_text())
+        self.refused("was not made by this script", "server", MINECRAFT_PORT=P[5])
+        self.assertTrue((runs / f"{P[1]}/game/precious").exists() and (outside / "build/precious").exists())
 
     def test_a_folder_that_cannot_be_emptied_ends_the_run(self) -> None:
-        game = self.start("server", MINECRAFT_PORT="25701")
-        self.said(self.folder("25701"), game)
-        (self.folder("25701") / "stop").touch()
+        game = self.start("server", MINECRAFT_PORT=P[1])
+        self.said(self.folder(P[1]), game)
+        (self.folder(P[1]) / "stop").touch()
         game.wait(30)
-        self.folder("25701").chmod(0o500)
-        self.addCleanup(self.folder("25701").chmod, 0o700)
-        again = self.start("server", MINECRAFT_PORT="25701")
+        self.folder(P[1]).chmod(0o500)
+        self.addCleanup(self.folder(P[1]).chmod, 0o700)
+        again = self.start("server", MINECRAFT_PORT=P[1])
         self.assertEqual(again.wait(30), 1)
         self.assertIn("Permission denied", again.stderr.read())
 
     def test_two_checkouts_never_share_a_port(self) -> None:
         other = self.checkout("two")
-        self.said(self.folder("25701"), self.start("server", MINECRAFT_PORT="25701"))
-        self.refused("in use by another copy", "server", root=other, MINECRAFT_PORT="25701")
+        self.said(self.folder(P[1]), self.start("server", MINECRAFT_PORT=P[1]))
+        self.refused("in use by another copy", "server", root=other, MINECRAFT_PORT=P[1])
         ports = set()
         for root in (self.root, other):
             game = self.start("server", root=root)
@@ -317,8 +342,8 @@ class MinecraftCopyTest(unittest.TestCase):
             self.refused("in use by another copy or program", "server", MINECRAFT_PORT=str(s.getsockname()[1]))
 
     def test_a_killed_wrapper_keeps_port_and_folder_until_its_game_has_ended(self) -> None:
-        wrapper = self.start("gameTestServer", MINECRAFT_PORT="25701", STUBBORN="1")
-        pid, folder = self.said(self.folder("25701"), wrapper)["pid"], self.folder("25701")
+        wrapper = self.start("gameTestServer", MINECRAFT_PORT=P[1], STUBBORN="1")
+        pid, folder = self.said(self.folder(P[1]), wrapper)["pid"], self.folder(P[1])
         world = (folder / "world").resolve()
         wrapper.kill()
         wrapper.wait(30)
@@ -326,18 +351,18 @@ class MinecraftCopyTest(unittest.TestCase):
         while not (folder / "asked").exists():  # the game was told to stop, and takes its time
             self.assertLess(time.monotonic(), end)
             time.sleep(0.02)
-        self.refused("in use by another copy", "gameTestServer", MINECRAFT_PORT="25701")
+        self.refused("in use by another copy", "gameTestServer", MINECRAFT_PORT=P[1])
         self.assertTrue((folder / "said.json").exists() and world.is_dir())
         os.kill(pid, signal.SIGKILL)
         while Path(f"/proc/{pid}").exists() and "State:\tZ" not in Path(f"/proc/{pid}/status").read_text():
             time.sleep(0.02)
-        again = self.start("gameTestServer", MINECRAFT_PORT="25701", TESTS="2", CODE="0")
+        again = self.start("gameTestServer", MINECRAFT_PORT=P[1], TESTS="2", CODE="0")
         self.assertEqual(again.wait(30), 0)
         self.assertFalse(world.exists())  # what the killed run left in memory is gone too
 
     def test_a_killed_wrapper_keeps_the_build_lock_until_gradle_has_ended(self) -> None:
         (self.mod / "gradlew").write_text("#!/bin/sh\ntrap '' TERM\necho $$ > building.new; mv building.new building; exec sleep 60\n")
-        wrapper = self.start("server", MINECRAFT_PORT="25701")
+        wrapper = self.start("server", MINECRAFT_PORT=P[1])
         end = time.monotonic() + 30
         while not (self.mod / "building").exists():
             self.assertLess(time.monotonic(), end)
@@ -353,10 +378,10 @@ class MinecraftCopyTest(unittest.TestCase):
     def test_game_tests_need_proof(self) -> None:
         for tests, code, result in (("", "0", 1), ("0", "0", 1), ("1", "0", 1), ("2", "0", 0), ("3", "0", 0), ("2", "5", 5)):
             with self.subTest(tests=tests, code=code):
-                run = self.start("gameTestServer", MINECRAFT_PORT="25701", TESTS=tests, CODE=code)
+                run = self.start("gameTestServer", MINECRAFT_PORT=P[1], TESTS=tests, CODE=code)
                 self.assertEqual(run.wait(30), result)
         (self.mod / "src/Tests.java").unlink()  # nothing in the source: still not a success without a test
-        self.assertEqual(self.start("gameTestServer", MINECRAFT_PORT="25701", TESTS="0", CODE="0").wait(30), 1)
+        self.assertEqual(self.start("gameTestServer", MINECRAFT_PORT=P[1], TESTS="0", CODE="0").wait(30), 1)
 
     def test_game_tests_refuse_ways_around_the_build_or_the_game(self) -> None:
         for args in (["--gradle=--dry-run"], ["--gradle=-x"], ["--gradle=classes"], ["--jvm=-version"], ["--", "--help"],
@@ -374,15 +399,15 @@ class MinecraftCopyTest(unittest.TestCase):
         self.refused("the build did not write", "gameTestServer", TESTS="2", CODE="0")
 
     def test_thread_limit_and_extra_arguments(self) -> None:
-        game = self.start("client", "--jvm=-Xmx1G", "--", "--username", "Bob", MINECRAFT_PORT="25701", MINECRAFT_THREADS="3")
-        args = self.said(self.folder("25701-client"), game)["args"]
+        game = self.start("client", "--jvm=-Xmx1G", "--", "--username", "Bob", MINECRAFT_PORT=P[1], MINECRAFT_THREADS="3")
+        args = self.said(self.folder(f"{P[1]}-client"), game)["args"]
         self.assertIn("-XX:ActiveProcessorCount=3", args)
         self.assertLess(args.index("-Xmx3G"), args.index("-Xmx1G"))
         self.assertEqual(args[-3:], ["args", "--username", "Bob"])
 
     def test_a_failed_build_starts_nothing(self) -> None:
         (self.mod / "fail").touch()
-        self.assertEqual(self.start("server", MINECRAFT_PORT="25701").wait(30), 3)
+        self.assertEqual(self.start("server", MINECRAFT_PORT=P[1]).wait(30), 3)
 
 
 if __name__ == "__main__":
