@@ -209,6 +209,8 @@ class EngineWorldFieldsTest {
         assertEquals(EngineWorld.CELLS_HEADER, sizes.get("cells"));
         assertEquals(EngineWorld.SECTION_BYTES, sizes.get("section"));
         assertEquals(EngineWorld.LOST_BYTES, sizes.get("lost"));
+        assertEquals(EngineWorld.TIE_BYTES, sizes.get("tie"));
+        assertEquals(EngineWorld.FALLEN_BYTES, sizes.get("fallen"));
         assertEquals(EngineWorld.COMMAND_BYTES, sizes.get("command"));
         assertEquals(EngineWorld.COMMAND_BYTES - 16, sizes.get("helm"));
         assertEquals(EngineWorld.COMMAND_BYTES - 16, sizes.get("push"));

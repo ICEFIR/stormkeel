@@ -9,7 +9,7 @@ use hearthcrag::digest::{Digest, Digested};
 use hearthcrag::hull::{Block, Hull, MIN_HELM_PART};
 use hearthcrag::record::{Record, Unsettled};
 use hearthcrag::scenery::{empty_sky, palette, solid_box};
-use hearthcrag::world::{Ground, Terrain, Waits, World};
+use hearthcrag::world::{Ground, Terrain, Tie, Waits, World};
 use neutron_sim::handles::SlotHandle;
 
 fn still() -> Env {
@@ -633,7 +633,7 @@ fn a_turret_and_a_petal_turn_like_their_blocks() {
         };
         let weight = kg * moves.len() as f64;
         world
-            .change(h, &away(moves), &[load(middle, own, weight)])
+            .change(h, &away(moves), &[load(middle, own, weight)], &[])
             .unwrap()
             .unwrap();
         let out = told(&mut world, h);
@@ -642,7 +642,7 @@ fn a_turret_and_a_petal_turn_like_their_blocks() {
         assert!(close(out.1, inertia, 1e-11), "{i}: {} {inertia}", out.1);
         // A point instead would be far off, so this would tell.
         world
-            .change(h, &[], &[load(middle, DMat3::ZERO, weight)])
+            .change(h, &[], &[load(middle, DMat3::ZERO, weight)], &[])
             .unwrap()
             .unwrap();
         assert!(!close(told(&mut world, h).1, inertia, 0.01), "{i}");
@@ -654,7 +654,7 @@ fn a_turret_and_a_petal_turn_like_their_blocks() {
         let own = r * own * r.transpose();
         let middle = spread(&turned, kg).0;
         world
-            .change(h, &[], &[load(middle, own, weight)])
+            .change(h, &[], &[load(middle, own, weight)], &[])
             .unwrap()
             .unwrap();
         let now = told(&mut world, h);
@@ -664,7 +664,7 @@ fn a_turret_and_a_petal_turn_like_their_blocks() {
         // Back as blocks it is that ship.
         let blocks: Vec<_> = turned.iter().map(|&at| Block { at, material: 1 }).collect();
         world
-            .change(h, &blocks, &[load(middle, DMat3::ZERO, 0.0)])
+            .change(h, &blocks, &[load(middle, DMat3::ZERO, 0.0)], &[])
             .unwrap()
             .unwrap();
         assert_eq!(told(&mut world, h).1, should.1, "{i}");
@@ -690,9 +690,12 @@ fn the_inertia_of_a_load_is_part_of_it() {
     let h = world.insert(7, body(all, DVec3::ZERO)).unwrap();
     world.grant(100..200);
     let before = mark(world.get(h).unwrap());
-    world.change(h, &[], &[load(own * 0.5)]).unwrap().unwrap();
+    world
+        .change(h, &[], &[load(own * 0.5)], &[])
+        .unwrap()
+        .unwrap();
     let half = mark(world.get(h).unwrap());
-    world.change(h, &[], &[load(own)]).unwrap().unwrap();
+    world.change(h, &[], &[load(own)], &[]).unwrap().unwrap();
     let whole = mark(world.get(h).unwrap());
     assert!(before != half && half != whole);
     world
@@ -853,14 +856,14 @@ fn a_petal_that_opens_and_closes_leaves_no_trace() {
                 assert!((now.2 - before.2).length() < 1e-12, "{round}");
                 assert!((now.4 - before.4).length() < 1e-9, "{round}");
             };
-            let done = world.change(h, &open, &[load(middle, kg, 0.0)]);
+            let done = world.change(h, &open, &[load(middle, kg, 0.0)], &[]);
             done.unwrap().unwrap();
             same(&world);
             // Out and back again.
             for step in 0..=10 {
                 let angle = f64::from(step.min(10 - step)) * 0.3;
                 let arm = DQuat::from_rotation_x(angle) * (middle - hinge);
-                let done = world.change(h, &[], &[load(hinge + arm, kg, angle)]);
+                let done = world.change(h, &[], &[load(hinge + arm, kg, angle)], &[]);
                 done.unwrap().unwrap();
                 most = most.max((told(&world).1 - before.1).length());
                 world.step().unwrap();
@@ -871,7 +874,7 @@ fn a_petal_that_opens_and_closes_leaves_no_trace() {
                     continue;
                 }
                 let back = told(&world);
-                let done = world.change(h, &closed, &[load(middle, 0.0, 0.0)]);
+                let done = world.change(h, &closed, &[load(middle, 0.0, 0.0)], &[]);
                 done.unwrap().unwrap();
                 let now = told(&world);
                 assert_eq!((now.0, now.1, now.3), (start.0, start.1, back.3));
@@ -888,6 +891,329 @@ fn a_petal_that_opens_and_closes_leaves_no_trace() {
             assert!((now.3.length() - twin.3.length()).abs() < 0.05 * twin.3.length());
         }
     }
+}
+
+// ---- What hangs on a block.
+
+/// Two boxes with a rod between them, a plate of 6 by 6 in front of the small one, and one that spans the rod
+/// and touches both boxes. The first hangs on `[9, 4, 6]`, the other on `[2, 2, 3]`.
+fn plated() -> (World, SlotHandle, [Vec<[i32; 3]>; 2]) {
+    let mut all = cells([0; 3], [4, 4, 4]);
+    all.extend(cells([4, 0, 0], [4, 1, 1]));
+    all.extend(cells([8, 0, 0], [6, 6, 6]));
+    let mut plates = [cells([8, 0, 6], [6, 6, 1]), cells([2, 1, 4], [6, 2, 1])];
+    all.extend(plates.concat());
+    plates.iter_mut().for_each(|p| p.sort_unstable());
+    let mut world = space(1);
+    let mut ship = body(all, DVec3::ZERO);
+    ship.vel = DVec3::new(1.0, 2.0, 3.0);
+    ship.spin = DVec3::new(0.1, 0.0, 0.2);
+    let h = world.insert(7, ship).unwrap();
+    assert!(world.grant(100..200));
+    let ties = [tie(1, [9, 4, 5], &plates[0]), tie(2, [2, 2, 3], &plates[1])];
+    world.change(h, &[], &[], &ties).unwrap().unwrap();
+    (world, h, plates)
+}
+
+fn tie(key: u64, to: [i32; 3], cells: &[[i32; 3]]) -> Tie<'_> {
+    let to = Some(to);
+    Tie { key, to, cells }
+}
+
+fn no_tie(key: u64) -> Tie<'static> {
+    let (to, cells) = (None, &[][..]);
+    Tie { key, to, cells }
+}
+
+/// Ties that fell in the newest step: ship, key and cells.
+fn fell(world: &World) -> Vec<(SlotHandle, u64, Vec<[i32; 3]>)> {
+    let sorted = |blocks: &Vec<Block>| {
+        let mut cells: Vec<_> = blocks.iter().map(|b| b.at).collect();
+        cells.sort_unstable();
+        cells
+    };
+    let fallen = world.wreckage.fallen.iter();
+    fallen.map(|(h, key, b)| (*h, *key, sorted(b))).collect()
+}
+
+#[test]
+fn a_plate_falls_with_its_block_in_the_same_step() {
+    for shot in [false, true] {
+        let (mut world, h, plates) = plated();
+        world.step().unwrap();
+        assert_eq!((ids(&world), fell(&world)), (vec![(7, 332)], vec![]));
+        if shot {
+            let broken = world.hit(h, &[[9, 4, 5]]);
+            assert_eq!((broken.removed.len(), broken.debris.len()), (1, 0));
+        } else {
+            world.edit(h, &away(&[[9, 4, 5]])).unwrap().unwrap();
+        }
+        let speed = world.get(h).unwrap().vel;
+        world.step().unwrap();
+        assert_eq!(fell(&world), [(h, 1, plates[0].clone())]);
+        assert_eq!(ids(&world), [(7, 332 - 1 - 36)]);
+        assert!(world.wreckage.debris.is_empty() && world.wreckage.splits.is_empty());
+        let ship = world.get(h).unwrap();
+        // It weighs what is left, and what fell took its share of the motion along.
+        let anew = Hull::build(&ship.hull().block_list(), palette()).unwrap();
+        assert_eq!(
+            ship.mass(),
+            Body::new(anew, DVec3::ZERO, DQuat::IDENTITY).mass()
+        );
+        assert!((ship.vel - speed).length() < 2.0, "{} {speed}", ship.vel);
+        world.step().unwrap();
+        assert_eq!(fell(&world), []);
+    }
+}
+
+/// The plate over the rod touches both boxes, and still they part when the rod goes. Each takes its own plate.
+#[test]
+fn a_plate_holds_nothing_together() {
+    let (mut world, h, plates) = plated();
+    world
+        .edit(h, &away(&cells([4, 0, 0], [4, 1, 1])))
+        .unwrap()
+        .unwrap();
+    world.step().unwrap();
+    assert_eq!(ids(&world), [(7, 216 + 36), (100, 64 + 12)]);
+    assert_eq!(fell(&world), []);
+    let part = world.wreckage.splits[0].1[0];
+    let ties = |world: &World, h| world.get(h).unwrap().hull().ties().collect::<Vec<_>>();
+    assert_eq!(ties(&world, h), [(1, [9, 4, 5])]);
+    assert_eq!(ties(&world, part), [(2, [2, 2, 3])]);
+    // It still falls there, under the same key.
+    world.hit(part, &[[2, 2, 3]]);
+    world.step().unwrap();
+    assert_eq!(fell(&world), [(part, 2, plates[1].clone())]);
+}
+
+/// Another block in the cell, or another cell for the tie, keeps the plate, in any order within the tick.
+#[test]
+fn a_plate_stays_if_it_gets_a_hold_in_time() {
+    let gone = away(&[[9, 4, 5]]);
+    let back = [Block {
+        at: [9, 4, 5],
+        material: 2,
+    }];
+    for way in 0..5 {
+        let (mut world, h, plates) = plated();
+        let other = [tie(1, [10, 4, 5], &plates[0])];
+        let mut go =
+            |blocks: &[Block], ties: &[Tie]| world.change(h, blocks, &[], ties).unwrap().unwrap();
+        match way {
+            0 => (go(&gone, &[]), go(&back, &[])).0,
+            1 => go(&back, &[]),
+            2 => (go(&gone, &[]), go(&[], &other)).0,
+            3 => (go(&[], &other), go(&gone, &[])).0,
+            _ => go(&gone, &other),
+        }
+        world.step().unwrap();
+        assert_eq!(fell(&world), [], "{way}");
+        let left = 332 - (way > 1) as u64;
+        assert_eq!(ids(&world), [(7, left)], "{way}");
+    }
+    // One tick too late it can still be set again under the same key.
+    let (mut world, h, plates) = plated();
+    world.edit(h, &gone).unwrap().unwrap();
+    world.step().unwrap();
+    let blocks: Vec<Block> = plates[0]
+        .iter()
+        .map(|&at| Block { at, material: 1 })
+        .collect();
+    let other = [tie(1, [10, 4, 5], &plates[0])];
+    world.change(h, &blocks, &[], &other).unwrap().unwrap();
+    world.step().unwrap();
+    assert_eq!((ids(&world), fell(&world)), (vec![(7, 331)], vec![]));
+}
+
+/// Nothing of a change happens if one of its ties cannot be. An end to a tie always can.
+#[test]
+fn a_tie_that_cannot_be_is_refused() {
+    let (mut world, h, plates) = plated();
+    let before = mark(world.get(h).unwrap());
+    let new = [Block {
+        at: [0, 0, 0],
+        material: 0,
+    }];
+    let one = [[13, 5, 0]];
+    let (air, hung) = ([[7, 5, 5]], [plates[0][3]]);
+    for (bad, at) in [
+        (tie(3, air[0], &one), air[0]),
+        (tie(3, [8, 0, 0], &air), air[0]),
+        (tie(3, [0, 0, 0], &one), [0, 0, 0]),
+        (tie(3, hung[0], &one), hung[0]),
+        (tie(3, one[0], &one), one[0]),
+        (tie(3, [8, 0, 0], &[[2, 2, 3]]), [2, 2, 3]),
+        (tie(3, [i32::MAX; 3], &one), [i32::MAX; 3]),
+        (tie(3, [8, 0, 0], &[[i32::MIN; 3]]), [i32::MIN; 3]),
+    ] {
+        let refused = world.change(h, &new, &[], &[bad]).unwrap().unwrap_err();
+        assert_eq!(refused, [(at, hearthcrag::hull::Refused::BadTie)]);
+        assert_eq!(mark(world.get(h).unwrap()), before);
+    }
+    let ends = [no_tie(9), no_tie(1)];
+    world.change(h, &[], &[], &ends).unwrap().unwrap();
+    // It is hull now, and nothing falls with its block.
+    world.hit(h, &[[9, 4, 5]]);
+    world.step().unwrap();
+    assert_eq!((ids(&world), fell(&world)), (vec![(7, 331)], vec![]));
+}
+
+/// A plate whose neighbours have all of its blocks, or that lost its own, still hangs on its block. When that goes
+/// it is told, once, also on a part, on a ship that was stored, and on a fragment.
+#[test]
+fn a_plate_without_blocks_is_told_once() {
+    let mut told = 0;
+    for way in 0..5 {
+        let (mut world, mut h, plates) = plated();
+        let bare = |to| tie(5, to, &[]);
+        let mut on = [9, 4, 5];
+        match way {
+            // It never had any, or its neighbour took them.
+            0 => world.change(h, &[], &[], &[bare(on)]).unwrap().unwrap(),
+            1 => {
+                let ties = [tie(5, on, &plates[0]), tie(1, [10, 4, 5], &plates[0])];
+                world.change(h, &[], &[], &ties).unwrap().unwrap();
+            }
+            // They were shot away one after the other.
+            2 => {
+                let own = [tie(5, on, &plates[0][..3])];
+                world.change(h, &[], &[], &own).unwrap().unwrap();
+                for c in &plates[0][..3] {
+                    world.hit(h, &[*c]);
+                    world.step().unwrap();
+                    assert_eq!(fell(&world), []);
+                }
+            }
+            // It leaves with a part, or with a fragment.
+            _ => {
+                on = [3, 3, 3];
+                world.change(h, &[], &[], &[bare(on)]).unwrap().unwrap();
+                let mut gone = cells([4, 0, 0], [4, 1, 1]);
+                if way == 4 {
+                    gone.extend(cells([0, 0, 0], [4, 4, 2]));
+                }
+                world.hit(h, &gone);
+                world.step().unwrap();
+                if way == 4 {
+                    assert_eq!(ids(&world), [(7, 216 + 36)]);
+                    let keys: Vec<_> = fell(&world).iter().map(|f| (f.1, f.2.len())).collect();
+                    assert_eq!(keys, [(2, 12), (5, 0)]);
+                    world.step().unwrap();
+                    assert_eq!(fell(&world), []);
+                    told += 1;
+                    continue;
+                }
+                h = world.wreckage.splits[0].1[0];
+            }
+        }
+        world.step().unwrap();
+        assert_eq!(fell(&world), [], "{way}");
+        // The same once more as a host brings it back.
+        let id = world.get(h).unwrap().id();
+        let ties: Vec<_> = world.get(h).unwrap().hull().ties().collect();
+        assert!(ties.contains(&(5, on)), "{way}");
+        let mut again = restored(&world, 200);
+        let a = again.bodies().find(|b| b.1.id() == id).unwrap().0;
+        again.change(a, &[], &[], &[bare(on)]).unwrap().unwrap();
+        for (world, h) in [(&mut world, h), (&mut again, a)] {
+            let before = world.get(h).unwrap().hull().blocks();
+            world.hit(h, &[on]);
+            world.step().unwrap();
+            let bare: Vec<_> = fell(world).into_iter().filter(|f| f.1 == 5).collect();
+            assert_eq!(bare, [(h, 5, vec![])], "{way}");
+            let others: usize = fell(world).iter().map(|f| f.2.len()).sum();
+            let left = world.get(h).unwrap().hull().blocks();
+            assert_eq!(left, before - 1 - others as u64, "{way}");
+            world.step().unwrap();
+            assert_eq!(fell(world), [], "{way}");
+            told += 1;
+        }
+    }
+    assert_eq!(told, 9);
+}
+
+/// A plate of two ties: the cells they share go with the one that named them last.
+#[test]
+fn a_shared_block_belongs_to_the_last_tie() {
+    for last in [1, 2] {
+        let mut all = cells([0; 3], [9, 4, 4]);
+        let (left, right) = (cells([0, 4, 0], [5, 1, 4]), cells([4, 4, 0], [5, 1, 4]));
+        all.extend(cells([0, 4, 0], [9, 1, 4]));
+        let mut world = space(1);
+        let h = world.insert(7, body(all, DVec3::ZERO)).unwrap();
+        let mut ties = [tie(1, [1, 3, 1], &left), tie(2, [7, 3, 1], &right)];
+        if last == 1 {
+            ties.reverse();
+        }
+        world.change(h, &[], &[], &ties).unwrap().unwrap();
+        world.hit(h, &[[1, 3, 1]]);
+        world.step().unwrap();
+        let count = if last == 1 { 20 } else { 16 };
+        assert_eq!(fell(&world)[0].2.len(), count);
+        assert_eq!(ids(&world), [(7, 180 - 1 - count as u64)]);
+    }
+}
+
+/// The last blocks of a ship are debris, those that hung on it too. And a ship can be put away right after a hit.
+#[test]
+fn what_hangs_on_a_ship_that_ends() {
+    let launch = || {
+        let mut world = space(1);
+        let all = [cells([0; 3], [5, 1, 1]), cells([0, 1, 0], [5, 1, 1])].concat();
+        let h = world.insert(7, body(all.clone(), DVec3::ZERO)).unwrap();
+        let ties = [tie(1, [0, 0, 0], &all[5..])];
+        world.change(h, &[], &[], &ties).unwrap().unwrap();
+        (world, h)
+    };
+    let (mut world, h) = launch();
+    let broken = world.hit(h, &[[4, 0, 0], [3, 0, 0], [2, 0, 0]]);
+    assert_eq!((broken.gone, broken.debris.len()), (true, 7));
+    world.step().unwrap();
+    assert_eq!(fell(&world), []);
+    // Here so little is left only once the plate is off.
+    let (mut world, h) = launch();
+    assert!(!world.hit(h, &[[0, 0, 0]]).gone);
+    world.step().unwrap();
+    assert_eq!(fell(&world)[0].2.len(), 5);
+    assert_eq!(world.wreckage.gone, [(h, 7)]);
+    assert_eq!(world.wreckage.debris.len(), 4);
+    assert_eq!(ids(&world), []);
+
+    let (mut world, h, _) = plated();
+    world.hit(h, &[[9, 4, 5]]);
+    assert_eq!(world.park(h), Some(7));
+    assert_eq!(fell(&world).len(), 1);
+}
+
+/// The hash tells ships apart that will break in different ways, and a stored ship that got its ties again goes
+/// on as before.
+#[test]
+fn ties_are_in_the_hash_and_survive_a_save() {
+    let (mut world, _, plates) = plated();
+    let (mut other, o, _) = plated();
+    let hash = |w: &World| w.bodies().map(|b| mark(b.1)).collect::<Vec<_>>();
+    assert_eq!(hash(&world), hash(&other));
+    other
+        .change(o, &[], &[], &[tie(1, [10, 4, 5], &plates[0])])
+        .unwrap()
+        .unwrap();
+    assert_ne!(hash(&world), hash(&other));
+    world.step().unwrap();
+    let mut again = restored(&world, 200);
+    let a = again.bodies().next().unwrap().0;
+    let ties = [tie(2, [2, 2, 3], &plates[1]), tie(1, [9, 4, 5], &plates[0])];
+    again.change(a, &[], &[], &ties).unwrap().unwrap();
+    for world in [&mut world, &mut again] {
+        let h = world.bodies().next().unwrap().0;
+        world.step().unwrap();
+        world.hit(h, &[[9, 4, 5], [5, 0, 0]]);
+        world.step().unwrap();
+    }
+    assert_eq!(ids(&world), ids(&again));
+    assert_eq!(fell(&world).len(), 1);
+    let marks = |w: &World| w.bodies().map(|b| mark(b.1)).collect::<Vec<_>>();
+    assert_eq!(marks(&world), marks(&again));
 }
 
 // ---- The rule for all of them.

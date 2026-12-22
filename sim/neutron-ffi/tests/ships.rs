@@ -598,6 +598,115 @@ fn worlds_on_threads_of_their_own_run_side_by_side() {
     });
 }
 
+/// Instead of how many cells: the tie ends.
+const ENDS: u32 = u32::MAX;
+
+/// Ties behind a batch or a ship: name, carrier, first cell and how many.
+fn tied(mut bytes: Vec<u8>, count_at: usize, ties: &[(u64, [i32; 3], u32, u32)]) -> Vec<u8> {
+    bytes[count_at..count_at + 4].copy_from_slice(&(ties.len() as u32).to_le_bytes());
+    for (key, to, first, count) in ties {
+        bytes.extend_from_slice(&key.to_le_bytes());
+        bytes.extend_from_slice(&entry(*to, *first));
+        let (count, ends) = if *count == ENDS {
+            (0, 1u32)
+        } else {
+            (*count, 0)
+        };
+        bytes.extend_from_slice(&count.to_le_bytes());
+        bytes.extend_from_slice(&ends.to_le_bytes());
+    }
+    bytes
+}
+
+/// Ties that fell in the newest tick, and how many of them it said.
+fn fell(world: i64) -> Vec<(u64, u64)> {
+    let mut out = vec![0; 100 * FALLEN_BYTES];
+    fallen(world, &mut out).unwrap();
+    let word = |b: &[u8]| u64::from_le_bytes(b.try_into().unwrap());
+    let all = out
+        .chunks(FALLEN_BYTES)
+        .map(|f| (word(&f[..8]), word(&f[8..])));
+    all.take_while(|f| f.0 != 0).collect()
+}
+
+/// A plate comes with its ship, falls when its block is shot in the same tick, and is told by its name.
+#[test]
+fn a_plate_falls_and_is_named() {
+    let world = create(1, 0, 0);
+    let on = |x: i32| [x, 0, 1];
+    let mut ship = plan(1, [9, 3, 3]);
+    let hull = ship.blocks.len() as u32;
+    let plate: Vec<_> = (0..9).map(|i| ([i % 9, 3, 1], 1)).collect();
+    ship.blocks.extend(&plate);
+    let bytes_of = |ties: &[_]| tied(ship.bytes(), 4, ties);
+    let mut out = [0; INSERTED_BYTES];
+    // Each half hangs on a block of its own. The number of a tie at fault is told.
+    let good = [(5, on(1), hull, 4), (u64::MAX, on(8), hull + 4, 5)];
+    for (bad, status, detail) in [
+        ((6, [0, 9, 0], hull, 4), Status::Tie, 1),
+        ((6, [1, 3, 1], hull, 4), Status::Tie, 1),
+        ((6, on(2), hull, 10), Status::Tie, 1),
+        ((6, on(2), u32::MAX, u32::MAX - 1), Status::Tie, 1),
+    ] {
+        let input = bytes_of(&[good[1], bad]);
+        assert_eq!(
+            insert(world, &input, &mut out).err(),
+            no(status, detail),
+            "{bad:?}"
+        );
+    }
+    let mut odd = bytes_of(&good);
+    *odd.last_mut().unwrap() = 1;
+    assert_eq!(insert(world, &odd, &mut out).err(), no(Status::Tie, 1));
+    let short = &odd[..odd.len() - 1];
+    assert_eq!(insert(world, short, &mut out).err(), no(Status::Size, 0));
+    insert(world, &bytes_of(&good), &mut out).unwrap();
+
+    let shot = |x| bytes(&[Batch(1, DAMAGE, SAME, vec![(on(x), 0)])]);
+    let all = u64::from(hull) + 9;
+    let came = change(world, &[], &shot(8)).unwrap();
+    assert_eq!((came.ships, came.lost), (vec![(1, all - 6)], 0));
+    assert_eq!(fell(world), [(1, u64::MAX)]);
+    assert_eq!(fallen(world, &mut [0; 15]).err(), no(Status::Size, 0));
+
+    // It comes back in one batch, on another block, and both are gone from the list.
+    let half = Batch(1, BUILD, SAME, plate[4..].to_vec());
+    let back = |ties: &[_]| tied(bytes(std::slice::from_ref(&half)), 36, ties);
+    let refused = |changes: &[u8]| change(world, &[], changes).unwrap().refused;
+    let bad = [(9, on(8), 0, 5)];
+    assert_eq!(refused(&back(&bad)), [(0, Status::Tie as u32, 1, on(8))]);
+    let bad = [(9, on(7), 3, 3)];
+    assert_eq!(refused(&back(&bad)), [(0, Status::Tie as u32, 1, [0; 3])]);
+    let came = change(world, &[], &back(&[(9, on(7), 0, 5)])).unwrap();
+    assert_eq!((came.ships, came.refused), (vec![(1, all - 1)], vec![]));
+    assert_eq!(fell(world), []);
+    // An end to a tie, and to one that never was.
+    let ends = [(9, [0; 3], 0, ENDS), (77, [i32::MIN; 3], 0, ENDS)];
+    let nothing = bytes(&[Batch(1, BUILD, SAME, vec![])]);
+    let came = change(world, &[], &tied(nothing.clone(), 36, &ends)).unwrap();
+    assert_eq!(came.refused, []);
+    let came = change(world, &[], &shot(7)).unwrap();
+    assert_eq!((came.ships, fell(world)), (vec![(1, all - 2)], vec![]));
+
+    // A plate without blocks hangs on its block like any other.
+    let bare = tied(nothing.clone(), 36, &[(50, on(5), 0, 0)]);
+    assert_eq!(change(world, &[], &bare).unwrap().refused, []);
+    let came = change(world, &[], &shot(5)).unwrap();
+    assert_eq!(
+        (came.ships, fell(world)),
+        (vec![(1, all - 3)], vec![(1, 50)])
+    );
+    change(world, &[], &[]).unwrap();
+    assert_eq!(fell(world), []);
+
+    let many = vec![ends[0]; MAX_TIES + 1];
+    let too_many = tied(nothing.clone(), 36, &many);
+    assert_eq!(change(world, &[], &too_many).err(), no(Status::TooMany, 0));
+    let most = tied(nothing, 36, &many[1..]);
+    assert_eq!(change(world, &[], &most).unwrap().refused, []);
+    close(world).unwrap();
+}
+
 /// The sizes that the code works with are those of the text.
 #[test]
 fn the_layout_adds_up() {
@@ -616,6 +725,7 @@ fn the_layout_adds_up() {
         ("insert", INSERT_HEADER),
         ("material", MATERIAL_BYTES),
         ("block", BLOCK_BYTES),
+        ("tie", TIE_BYTES),
         ("inserted", INSERTED_BYTES),
         ("tick", TICK_HEADER),
         ("command", COMMAND_BYTES),
@@ -633,6 +743,7 @@ fn the_layout_adds_up() {
         ("cells", CELLS_HEADER),
         ("section", SECTION_BYTES),
         ("lost", LOST_BYTES),
+        ("fallen", FALLEN_BYTES),
         ("ship", SHIP_BYTES),
         ("fault", 8),
         ("records", RECORDS_HEADER),
@@ -1205,13 +1316,14 @@ fn loads_belong_to_their_batch() {
     let damage = Batch(1, DAMAGE, SAME, vec![]);
     let many = vec![(9, 1.0, middle, on); MAX_LOADS + 1];
     let whole = loaded(nothing.clone(), &gone);
-    let mut odd = whole.clone();
-    odd[36] = 1;
+    let mut tied = loaded(Batch(1, DAMAGE, SAME, vec![]), &[]);
+    tied[36] = 1;
+    tied.extend([0; TIE_BYTES]);
     for (bytes, status) in [
         (loaded(damage, &gone), Status::Batch),
         (loaded(nothing.clone(), &many), Status::TooMany),
         (whole[..whole.len() - 1].to_vec(), Status::Size),
-        (odd, Status::Batch),
+        (tied, Status::Batch),
     ] {
         assert_eq!(change(world, &[], &bytes).err(), no(status, 0));
     }

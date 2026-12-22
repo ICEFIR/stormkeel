@@ -217,7 +217,7 @@ fn news_beside_a_ship_at_rest_takes_no_memory() {
     close(world).unwrap();
 }
 
-/// A plate of 660 blocks that goes and comes takes no memory once that has happened before.
+/// A petal of 660 blocks that goes and comes takes no memory once that has happened before.
 #[test]
 fn a_petal_that_opens_and_closes_takes_no_memory() {
     let world = create(1, 0, 0);
@@ -236,6 +236,13 @@ fn a_petal_that_opens_and_closes_takes_no_memory() {
             .collect()
     };
     ship.extend(sets(&blocks, 1));
+    // Some of the deck are plates that hang on it.
+    ship[4..8].copy_from_slice(&2u32.to_le_bytes());
+    for (key, first) in [(3u64, 0u32), (4, 1700)] {
+        ship.extend_from_slice(&key.to_le_bytes());
+        let numbers = [30, 0, 2, first, 49, 0];
+        ship.extend(numbers.into_iter().flat_map(u32::to_le_bytes));
+    }
     insert(world, &ship, &mut [0; INSERTED_BYTES]).unwrap();
     // While it is out it is a load, at three places one after the other.
     let batch = |petal: &[[i32; 3]], material, kg: f64, x: f64| {

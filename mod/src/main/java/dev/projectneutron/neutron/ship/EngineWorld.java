@@ -37,6 +37,9 @@ public final class EngineWorld implements AutoCloseable {
     public static final int MAX_SETS = 8192;
     /** Loads in all batches of a tick. */
     public static final int MAX_LOADS = 1024;
+    /** Ties in all batches of a tick, and those of a ship that is put in. */
+    public static final int MAX_TIES = 1024;
+    public static final int MAX_SHIP_TIES = 1 << 16;
     /** Heaviest single load, and the farthest that it may be from the cell that carries it, per axis. */
     public static final double MAX_LOAD_KG = 1e9;
     public static final double MAX_LOAD_REACH = 1280;
@@ -58,9 +61,10 @@ public final class EngineWorld implements AutoCloseable {
 
     /** Every field of every buffer, in order: the same text as in {@code ships.rs}. Change it there and here with the code. */
     static final String LAYOUT =
-        "insert: abi u32, zero u32, id u64, position 3f64, attitude 4f64, velocity 3f64, spin 3f64, materials u32, blocks u32; "
+        "insert: abi u32, ties u32, id u64, position 3f64, attitude 4f64, velocity 3f64, spin 3f64, materials u32, blocks u32; "
             + "material: kg u32, zero u32, strength f64, key u64; "
             + "block: cell 3i32, material u32; "
+            + "tie: key u64, to 3i32, first u32, count u32, ends u32; "
             + "inserted: blocks u64, fingerprint u64; "
             + "tick: abi u32, commands u32, zero 3u64; "
             + "command: ship u64, kind u32, zero u32, numbers 10f64; "
@@ -68,16 +72,17 @@ public final class EngineWorld implements AutoCloseable {
             + "push: point 3f64, impulse 3f64, zero 4f64; "
             + "ground: at 3i32, what u32; "
             + "rough: bits 64u64; "
-            + "batch: ship u64, kind u32, sets u32, helm u32, at 3i32, loads u32, zero u32; "
+            + "batch: ship u64, kind u32, sets u32, helm u32, at 3i32, loads u32, ties u32; "
             + "set: at 3i32, material u32; "
             + "load: key u64, kg f64, point 3f64, own 6f64, on 3i32, zero u32; "
-            + "ticked: abi u32, ships u32, tick u64, micros u32, refused u32, splits u32, ended u32, lost u32, zero u32, ids u64; "
+            + "ticked: abi u32, ships u32, tick u64, micros u32, refused u32, splits u32, ended u32, lost u32, fallen u32, ids u64; "
             + "refused: batch u32, status u32, ship u64, at 3i32, zero u32; "
             + "split: ship u64, part u64; "
             + "ended: ship u64; "
             + "cells: abi u32, sections u32; "
             + "section: at 3i32, zero u32, bits 64u64; "
             + "lost: ship u64, at 3i32, material u32; "
+            + "fallen: ship u64, key u64; "
             + "ship: id u64, blocks u64, mass f64, position 3f64, attitude 4f64, centre 3f64, velocity 3f64, spin 3f64, waits u32, inside 3i32; "
             + "fault: abi u32, ships u32; "
             + "records: abi u32, ships u32, tick u64; "
@@ -95,6 +100,7 @@ public final class EngineWorld implements AutoCloseable {
     static final int BATCH_BYTES = 40;
     static final int SET_BYTES = 16;
     static final int LOAD_BYTES = 104;
+    static final int TIE_BYTES = 32;
     static final int TICKED_HEADER = 48;
     static final int REFUSED_BYTES = 32;
     static final int SPLIT_BYTES = 16;
@@ -102,6 +108,7 @@ public final class EngineWorld implements AutoCloseable {
     static final int CELLS_HEADER = 8;
     static final int SECTION_BYTES = 528;
     static final int LOST_BYTES = 24;
+    static final int FALLEN_BYTES = 16;
     static final int RESULT_BYTES =
         TICKED_HEADER + MAX_BODIES * (SHIP_BYTES + SPLIT_BYTES + ENDED_BYTES) + MAX_BATCHES * REFUSED_BYTES;
     static final int RECORDS_HEADER = 16;
@@ -145,6 +152,7 @@ public final class EngineWorld implements AutoCloseable {
         "an entry about the ground makes no sense", "the cell is outside of the box that the ship was built for",
         "there is no block in the cell of the helm", "a batch makes no sense",
         "the ids do not lie above all that were granted or used before", "a load cannot be on this ship",
+        "a tie needs blocks that are there, on one that is there and hangs on none",
     };
 
     private final Thread owner = Thread.currentThread();
@@ -152,6 +160,7 @@ public final class EngineWorld implements AutoCloseable {
     private final ByteBuffer results = buffer(RESULT_BYTES);
     private final ByteBuffer changes = buffer(
         MAX_BATCHES * BATCH_BYTES + MAX_SETS * SET_BYTES + MAX_LOADS * LOAD_BYTES
+            + MAX_TIES * TIE_BYTES
     );
     private final ByteBuffer ground = buffer(MAX_ROUGH * (GROUND_BYTES + ROUGH_BYTES) + MAX_PLAIN * GROUND_BYTES);
     /** For what is asked now and then. If it does not fit, it gets a buffer of its own. */
@@ -172,6 +181,7 @@ public final class EngineWorld implements AutoCloseable {
     private int batches;
     private int sets;
     private int loads;
+    private int ties;
     private final int low;
     private final int high;
     /** Ships in {@link #results}. */
@@ -180,6 +190,7 @@ public final class EngineWorld implements AutoCloseable {
     private List<Refused> refused = List.of();
     private List<Split> splits = List.of();
     private List<Long> ended = List.of();
+    private List<Fallen> fallen = List.of();
     private int lost;
     private long idsLeft;
     private long tick;
@@ -322,6 +333,15 @@ public final class EngineWorld implements AutoCloseable {
             return lost;
         }
 
+        /**
+         * Ties whose blocks fell off because the one they hung on is gone, by the ship they were on. Those blocks are not
+         * among the {@link EngineWorld#lost}.
+         */
+        public List<Fallen> fallen() {
+            checkThread();
+            return fallen;
+        }
+
         /** A copy to keep. */
         public State state(int i) {
             return new State(
@@ -354,6 +374,9 @@ public final class EngineWorld implements AutoCloseable {
     /** A part that broke off a ship. It has the cells it had there, at the same place in the world, and moves on as it did. */
     public record Split(long ship, long part) {}
 
+    /** What hung on a block of a ship and fell with it, by the key it got. It comes once, also if it had no blocks. */
+    public record Fallen(long ship, long key) {}
+
     /** Takes sections of a ship. The array is used again for the next one. */
     @FunctionalInterface
     public interface Sections {
@@ -364,6 +387,45 @@ public final class EngineWorld implements AutoCloseable {
     @FunctionalInterface
     public interface Lost {
         void accept(long ship, int x, int y, int z, int material);
+    }
+
+    /** Blocks that hang on another, by their place among those added before. */
+    private static final class Ties {
+        private long[] keys = new long[4];
+        /** The cell that carries them, the first of them, how many, and 1 if the tie ends. */
+        private int[] numbers = new int[24];
+        private int count;
+
+        void add(long key, int x, int y, int z, int from, int until, boolean ends, int most) {
+            if (from < 0 || from > until) {
+                throw new IllegalArgumentException("There is no block " + from + " of " + until);
+            }
+            if (count == most) {
+                throw new IllegalStateException("More than " + most + " ties");
+            }
+            if (count == keys.length) {
+                keys = Arrays.copyOf(keys, count * 2);
+                numbers = Arrays.copyOf(numbers, count * 12);
+            }
+            keys[count] = key;
+            int at = count * 6;
+            numbers[at] = x;
+            numbers[at + 1] = y;
+            numbers[at + 2] = z;
+            numbers[at + 3] = from;
+            numbers[at + 4] = until - from;
+            numbers[at + 5] = ends ? 1 : 0;
+            count++;
+        }
+
+        void put(ByteBuffer to) {
+            for (int i = 0; i < count; i++) {
+                to.putLong(keys[i]);
+                for (int k = 0; k < 6; k++) {
+                    to.putInt(numbers[i * 6 + k]);
+                }
+            }
+        }
     }
 
     /**
@@ -385,6 +447,7 @@ public final class EngineWorld implements AutoCloseable {
         private final Matrix3d turn = new Matrix3d();
         private int[] carriers = new int[12];
         private int loads;
+        private final Ties ties = new Ties();
 
         /** @param material place in the list of materials that came with the ship, from 1, or 0 for no block */
         public Edits set(int x, int y, int z, int material) {
@@ -514,9 +577,38 @@ public final class EngineWorld implements AutoCloseable {
             return this;
         }
 
+        /**
+         * Hangs blocks on another one, like a plate on the hull. They weigh, collide and break like others, but hold nothing
+         * together. When the block they hang on goes, they fall in the same tick, see {@link Ships#fallen}, unless another is
+         * in its cell by then. When it breaks off with a part, they do too, under the same key.
+         *
+         * <p>A block belongs to the tie that named it last. A tie with the same key is replaced, and blocks of the old one
+         * that are not named again are part of the hull. So to move it to another block, set all of its blocks again; if
+         * that comes in the tick in which the old block goes, they stay.
+         *
+         * <p>The tie itself lives until the block it hangs on goes or {@link #untie} ends it. It may have no blocks of its
+         * own, because others named them all, or lose them all. It still falls and is told like any other. So when you take
+         * such a thing away yourself, end its tie too.
+         *
+         * @param key  your name for it, one of its own on this ship. Loads have names of their own.
+         * @param x    the cell of the block they hang on, with y and z. It must not hang on another itself.
+         * @param from {@link #count} before the first of them was set. All that were set since then hang on it, or none.
+         */
+        public Edits tie(long key, int x, int y, int z, int from) {
+            ties.add(key, x, y, z, from, count(), false, MAX_TIES);
+            return this;
+        }
+
+        /** Ends a tie. Its blocks stay and are part of the hull. If there is none with that key, nothing happens. */
+        public Edits untie(long key) {
+            ties.add(key, 0, 0, 0, count(), count(), true, MAX_TIES);
+            return this;
+        }
+
         public Edits clear() {
             size = 0;
             loads = 0;
+            ties.count = 0;
             helm = SAME_HELM;
             helmX = helmY = helmZ = 0;
             return this;
@@ -609,6 +701,13 @@ public final class EngineWorld implements AutoCloseable {
     public static final class Blocks {
         private int[] numbers = new int[1024];
         private int size;
+        private final Ties ties = new Ties();
+
+        /** Hangs all blocks that were added since number {@code from} on the one at x, y, z, like {@link Edits#tie}. No cell may be added twice. */
+        public Blocks tie(long key, int x, int y, int z, int from) {
+            ties.add(key, x, y, z, from, count(), false, MAX_SHIP_TIES);
+            return this;
+        }
 
         /** @param material place in the list of materials, from 1 */
         public Blocks add(int x, int y, int z, int material) {
@@ -714,8 +813,10 @@ public final class EngineWorld implements AutoCloseable {
                 throw new IllegalArgumentException("Material " + (i + 1) + " needs a weight and a strength above 0: " + m);
             }
         }
-        ByteBuffer in = buffer(INSERT_HEADER + materials.size() * MATERIAL_BYTES + blocks.count() * BLOCK_BYTES);
-        in.putInt(ABI).putInt(0).putLong(id);
+        ByteBuffer in = buffer(
+            INSERT_HEADER + materials.size() * MATERIAL_BYTES + blocks.count() * BLOCK_BYTES + blocks.ties.count * TIE_BYTES
+        );
+        in.putInt(ABI).putInt(blocks.ties.count).putLong(id);
         put(in, place);
         put(in, turn);
         put(in, speed);
@@ -727,6 +828,7 @@ public final class EngineWorld implements AutoCloseable {
         for (int i = 0; i < blocks.size; i++) {
             in.putInt(blocks.numbers[i]);
         }
+        blocks.ties.put(in);
         ByteBuffer out = buffer(INSERTED_BYTES);
         judge("Ship ", id, nativeInsert(handle, in, in.position(), out, INSERTED_BYTES));
         int at = -1 - find(id);
@@ -758,7 +860,8 @@ public final class EngineWorld implements AutoCloseable {
             if (changes.getLong(from) == id) {
                 changes.putInt(from + 8, NOTHING);
             }
-            from += BATCH_BYTES + changes.getInt(from + 12) * SET_BYTES + changes.getInt(from + 32) * LOAD_BYTES;
+            from += BATCH_BYTES + changes.getInt(from + 12) * SET_BYTES + changes.getInt(from + 32) * LOAD_BYTES
+                + changes.getInt(from + 36) * TIE_BYTES;
         }
     }
 
@@ -776,13 +879,13 @@ public final class EngineWorld implements AutoCloseable {
      * fewer than 8 blocks are left ends.
      */
     public void damage(long id, Edits edits) {
-        if (edits.helm != SAME_HELM || edits.loads > 0) {
-            throw new IllegalArgumentException("Damage moves neither the helm nor loads");
+        if (edits.helm != SAME_HELM || edits.loads > 0 || edits.ties.count > 0) {
+            throw new IllegalArgumentException("Damage moves neither the helm nor loads nor ties");
         }
         batch(id, DAMAGE, edits);
     }
 
-    /** How many batches, and how many cells and loads in all, still fit into this tick. */
+    /** How many batches, and how many cells, loads and ties in all, still fit into this tick. */
     public int batchesLeft() {
         check();
         return MAX_BATCHES - batches;
@@ -798,17 +901,23 @@ public final class EngineWorld implements AutoCloseable {
         return MAX_LOADS - loads;
     }
 
+    public int tiesLeft() {
+        check();
+        return MAX_TIES - ties;
+    }
+
     private void batch(long id, int kind, Edits edits) {
         check();
         known(id);
-        if (batches == MAX_BATCHES || edits.count() > MAX_SETS - sets || edits.loads > MAX_LOADS - loads) {
+        if (batches == MAX_BATCHES || edits.count() > MAX_SETS - sets || edits.loads > MAX_LOADS - loads
+            || edits.ties.count > MAX_TIES - ties) {
             throw new IllegalStateException(
-                "More than " + MAX_BATCHES + " batches, " + MAX_SETS + " cells or " + MAX_LOADS + " loads in one tick"
+                "More than " + MAX_BATCHES + " batches, " + MAX_SETS + " cells, " + MAX_LOADS + " loads or " + MAX_TIES + " ties in one tick"
             );
         }
         changes.putLong(id).putInt(kind).putInt(edits.count());
         changes.putInt(edits.helm).putInt(edits.helmX).putInt(edits.helmY).putInt(edits.helmZ);
-        changes.putInt(edits.loads).putInt(0);
+        changes.putInt(edits.loads).putInt(edits.ties.count);
         for (int i = 0; i < edits.size; i++) {
             changes.putInt(edits.numbers[i]);
         }
@@ -822,6 +931,8 @@ public final class EngineWorld implements AutoCloseable {
             }
             changes.putInt(0);
         }
+        edits.ties.put(changes);
+        ties += edits.ties.count;
         batches++;
         sets += edits.count();
         loads += edits.loads;
@@ -1075,6 +1186,7 @@ public final class EngineWorld implements AutoCloseable {
         batches = 0;
         sets = 0;
         loads = 0;
+        ties = 0;
         changes.clear();
         Arrays.fill(steered, 0, ships, false);
         seen = results.getInt(4);
@@ -1084,7 +1196,7 @@ public final class EngineWorld implements AutoCloseable {
     }
 
     /** Reads what came besides the ships. In most ticks that is nothing. */
-    private void readNews() {
+    private void readNews() throws EngineFault {
         ships = seen;
         for (int i = 0; i < ships; i++) {
             ids[i] = results.getLong(TICKED_HEADER + i * SHIP_BYTES);
@@ -1093,6 +1205,7 @@ public final class EngineWorld implements AutoCloseable {
         int parts = results.getInt(24);
         int ends = results.getInt(28);
         lost = results.getInt(32);
+        int fell = results.getInt(36);
         idsLeft = results.getLong(40);
         int at = TICKED_HEADER + seen * SHIP_BYTES;
         refused = refusals == 0 ? List.of() : new ArrayList<>();
@@ -1110,6 +1223,18 @@ public final class EngineWorld implements AutoCloseable {
         for (int i = 0; i < ends; i++, at += ENDED_BYTES) {
             ended.add(results.getLong(at));
         }
+        fallen = fell == 0 ? List.of() : readFallen(fell);
+    }
+
+    private List<Fallen> readFallen(int fell) throws EngineFault {
+        int bytes = fell * FALLEN_BYTES;
+        ByteBuffer out = !telling && bytes <= more.capacity() ? more : buffer(bytes);
+        judge("Fallen ties of tick ", tick, nativeFallen(handle, out, bytes));
+        List<Fallen> ties = new ArrayList<>(fell);
+        for (int at = 0; at < bytes; at += FALLEN_BYTES) {
+            ties.add(new Fallen(out.getLong(at), out.getLong(at + 8)));
+        }
+        return ties;
     }
 
     private void forgetNews() {
@@ -1118,6 +1243,7 @@ public final class EngineWorld implements AutoCloseable {
         refused = List.of();
         splits = List.of();
         ended = List.of();
+        fallen = List.of();
     }
 
     /** Ticks since the world was opened. */
@@ -1246,6 +1372,8 @@ public final class EngineWorld implements AutoCloseable {
     private static native long nativeCells(long world, long ship, ByteBuffer out, int outLength);
 
     private static native long nativeLost(long world, ByteBuffer out, int outLength);
+
+    private static native long nativeFallen(long world, ByteBuffer out, int outLength);
 
     private static native long nativeRemove(long world, long ship);
 

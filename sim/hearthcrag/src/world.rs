@@ -20,6 +20,7 @@ pub use crate::group::GROUND;
 use crate::group::{BUDGET, Group, Ledger, NEAR, Pair, PairState};
 use crate::hull::{Added, BIG_PART, Block, Damage, Hull, MAX_PARTS, Refused, SECTION};
 use crate::solver::FIXED;
+pub use crate::tie::Tie;
 
 /// Seconds per tick.
 pub const TICK: f64 = 0.05;
@@ -180,6 +181,9 @@ pub struct Wreckage {
     /// however many. First what fell off ships that broke, in rising order of id, each by z, then y, then x.
     /// Then what was left of ships that ended, in falling order of id. A ship can be in both.
     pub debris: Vec<(SlotHandle, Block)>,
+    /// Ties that lost the block they hung on, or hung on a fragment, by key within each ship, and their blocks.
+    /// Those are not in `debris`.
+    pub fallen: Vec<(SlotHandle, u64, Vec<Block>)>,
     /// Ships that ended, with their ids. None of their blocks is left.
     pub gone: Vec<(SlotHandle, u64)>,
 }
@@ -319,6 +323,8 @@ pub struct Broken {
     pub debris: Vec<Block>,
     /// So little was left that the ship has ended. Its last blocks are among those removed or debris.
     pub gone: bool,
+    /// Ties that fell, see [`Wreckage::fallen`]. After [`World::hit`] they come with the next step.
+    pub fallen: Vec<(u64, Vec<Block>)>,
 }
 
 impl World {
@@ -422,10 +428,11 @@ impl World {
         self.get(handle)?;
         // What the host set last has to be put right first, as before a step.
         self.check(self.place_of(handle));
+        let id = self.get(handle)?.id;
+        self.let_fall(id, handle);
         let mut body = self.remove(handle)?;
         // It can be stored from now on, though no step comes.
         body.hull.settle();
-        let id = body.id;
         let at = self.parked.partition_point(|p| p.0 < id);
         self.parked.insert(at, (id, body));
         Some(id)
@@ -793,6 +800,7 @@ impl World {
         for &c in cells {
             damage.removed.extend(hull.crush(hull.to_hull(c)).0);
         }
+        hull.drop_fallen(&mut damage);
         if Self::most_parts(hull) <= left {
             hull.separate(MIN_PART, helm, &mut damage);
         }
@@ -802,6 +810,7 @@ impl World {
             severed: Vec::new(),
             removed,
             gone: false,
+            fallen: std::mem::take(&mut damage.fallen),
         };
         if !broken.removed.is_empty() || !broken.debris.is_empty() || !damage.severed.is_empty() {
             broken.severed = self.take_damage(handle, damage.severed);
@@ -815,16 +824,18 @@ impl World {
     /// cell that cannot be is named with the reason, or [`Refused::Empty`] with the first cell if no block
     /// would be left. What an edit cuts loose parts in the next step.
     pub fn edit(&mut self, handle: SlotHandle, blocks: &[Block]) -> Option<Result<(), BadCells>> {
-        self.change(handle, blocks, &[])
+        self.change(handle, blocks, &[], &[])
     }
 
     /// Like [`World::edit`], and sets loads in the same moment, 0 kg to take one away. So what moves from
-    /// blocks to a load or back leaves the weight of the ship and its middle where they were.
+    /// blocks to a load or back leaves the weight of the ship and its middle where they were. Ties are made with
+    /// the blocks that are there then.
     pub fn change(
         &mut self,
         handle: SlotHandle,
         blocks: &[Block],
         loads: &[Load],
+        ties: &[Tie],
     ) -> Option<Result<(), BadCells>> {
         let body = self.get(handle)?;
         let hull = &body.hull;
@@ -843,6 +854,13 @@ impl World {
         last.sort_unstable_by_key(|(i, b)| (b.at, std::cmp::Reverse(*i)));
         last.dedup_by_key(|(_, b)| b.at);
         let more = |b: &Block| (b.material != 0) as i64 - hull.has_block(b.at) as i64;
+        changes.blocks.clear();
+        changes.blocks.extend(changes.order.iter().map(|o| o.1));
+        if let Some(at) = hull.check_ties(&changes.blocks, ties, &mut changes.added) {
+            self.changes = changes;
+            return Some(Err(vec![(at, Refused::BadTie)]));
+        }
+        let last = &changes.order;
         let change: i64 = last.iter().map(|(_, b)| more(b)).sum();
         if hull.blocks as i64 + change <= 0 {
             self.changes = changes;
@@ -853,9 +871,8 @@ impl World {
         let id = self.live[at].0;
         let body = self.body_mut(handle).unwrap();
         let before = body.kinetic_energy();
-        changes.blocks.clear();
-        changes.blocks.extend(changes.order.iter().map(|o| o.1));
-        body.hull.set_blocks(&changes.blocks, &mut changes.added);
+        body.hull
+            .set_blocks(&changes.blocks, ties, &mut changes.added);
         loads.iter().for_each(|&l| body.put_load(l));
         body.follow_hull();
         // Blocks and loads come and go with the motion of the ship.
@@ -1079,6 +1096,7 @@ impl World {
         // An unusual tick should not cost memory for good.
         self.wreckage.debris.shrink_to(KEPT_DEBRIS);
         self.wreckage.gone.clear();
+        self.wreckage.fallen.clear();
         self.stats.groups = plan.count as u32;
         self.stats.pairs = plan.met.len() as u32;
         plan.moved.clear();
@@ -1160,9 +1178,36 @@ impl World {
         }
     }
 
+    /// Takes off a ship what hangs on blocks that are gone.
+    fn let_fall(&mut self, id: u64, handle: SlotHandle) {
+        let hull = &mut self.body_mut(handle).unwrap().hull;
+        let mut damage = Damage::default();
+        hull.drop_fallen(&mut damage);
+        if damage.fallen.is_empty() {
+            return;
+        }
+        self.take_damage(handle, Vec::new());
+        let fallen = damage.fallen.into_iter();
+        self.wreckage
+            .fallen
+            .extend(fallen.map(|(key, blocks)| (handle, key, blocks)));
+        if self.get(handle).is_none() {
+            self.wreckage.gone.push((handle, id));
+        }
+    }
+
     /// Separates ships that lost blocks into the parts that still hang together. So no ship ends a step in
     /// pieces, unless it waits for its turn, for ids or for room.
     fn split_loose(&mut self, parallel: bool) {
+        // First falls what hangs on nothing any more.
+        let shaken = |l: &&(u64, usize)| {
+            let body = self.slots[l.1].body.as_ref();
+            body.is_some_and(|b| b.hull.is_shaken())
+        };
+        let shaken: Vec<(u64, usize)> = self.live.iter().filter(shaken).copied().collect();
+        for (id, slot) in shaken {
+            self.let_fall(id, self.handle(slot));
+        }
         // Most doubts end close to where blocks were lost.
         self.queue.clear();
         for &(id, slot) in &self.live {
@@ -1226,7 +1271,8 @@ impl World {
             let mut damage = Damage::default();
             let helm = body.helm;
             body.hull.separate(MIN_PART, helm, &mut damage);
-            let whole = damage.severed.is_empty() && damage.debris.is_empty();
+            let whole =
+                damage.severed.is_empty() && damage.debris.is_empty() && damage.fallen.is_empty();
             (!whole).then_some((body.id, damage))
         };
         let mut split: Vec<(u64, Damage)> = if parallel {
@@ -1241,6 +1287,10 @@ impl World {
             let parts = self.take_damage(handle, damage.severed);
             let debris = damage.debris.into_iter().map(|b| (handle, b));
             self.wreckage.debris.extend(debris);
+            let fallen = damage.fallen.into_iter();
+            self.wreckage
+                .fallen
+                .extend(fallen.map(|(key, blocks)| (handle, key, blocks)));
             if !parts.is_empty() {
                 self.wreckage.splits.push((handle, parts));
             }

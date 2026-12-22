@@ -369,7 +369,7 @@ class EngineWorldTest {
             // Closes it too, somewhere in between, and that alone is no mistake.
             allThrow(IllegalStateException.class, thrownByAll(world), "close[");
             allThrow(IllegalStateException.class, thrownByAll(world), "close[");
-            allThrow(IndexOutOfBoundsException.class, thrownByAll(ships), "count[", "refused[", "splits[", "ended[", "lost[");
+            allThrow(IndexOutOfBoundsException.class, thrownByAll(ships), "count[", "refused[", "splits[", "ended[", "lost[", "fallen[");
             assertEquals(0, ships.count());
 
             Thread late = new Thread(() -> elsewhere.set(0, thrownByAll(world)));
@@ -442,7 +442,7 @@ class EngineWorldTest {
             world.edit(tick, edits.clear().set(0, 0, 0, 1 + tick % 2).helm(0, 0, 0).load(3, 10, into.set(tick, 0, 0), 0, 0, 0));
             sum += world.roughLeft() + world.plainLeft() + world.setsLeft() + world.batchesLeft() + world.loadsLeft() + world.idsLeft();
             EngineWorld.Ships ships = world.tick();
-            sum += ships.refused().size() + ships.splits().size() + ships.ended().size() + ships.lost();
+            sum += ships.refused().size() + ships.splits().size() + ships.ended().size() + ships.lost() + ships.fallen().size();
             for (int i = 0; i < ships.count(); i++) {
                 sum += ships.id(i) + ships.blocks(i) + ships.mass(i) + ships.position(i, into).x + ships.attitude(i, turn).w
                     + ships.centre(i, into).x + ships.velocity(i, into).x + ships.spin(i, into).x

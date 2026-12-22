@@ -1,11 +1,16 @@
 //! A ship's blocks: occupancy, materials, mass, damage and splitting.
 
+use std::collections::HashMap;
+use std::hash::BuildHasherDefault;
 use std::sync::Arc;
 
+use crate::contact::cell_in;
 use crate::digest::digested;
 use crate::grid::{BRICK, BitGrid, Shape, face_neighbours};
+use crate::ground::Quick;
 use crate::label::{Labels, MOST_LOST, Run, label, still_joined};
 use crate::mass::MassSums;
+use crate::tie::{Tie, Ties};
 
 /// Side of a draw section in blocks.
 pub const SECTION: i32 = 16;
@@ -63,6 +68,8 @@ pub struct Hull {
     /// was added since hung together with the rest when it came. Kept from the first doubt on.
     traced: bool,
     lost: Vec<[i32; 3]>,
+    /// Blocks that hang on others, if there are any.
+    ties: Option<Box<Ties>>,
     palette: Palette,
     /// Materials that may enter this hull. Every way in asks here.
     allowed: [bool; 256],
@@ -70,7 +77,7 @@ pub struct Hull {
     refused: Option<u8>,
 }
 
-digested!(Hull { shape, origin, material, mass, bounds, frayed, loose, parted, unsettled, palette } skip {
+digested!(Hull { shape, origin, material, mass, bounds, frayed, loose, parted, unsettled, ties, palette } skip {
     blocks: "follows from material",
     surface_blocks: "follows from shape",
     dirty: "only tells the host what to draw",
@@ -105,6 +112,9 @@ pub enum Refused {
     Outside,
     /// The call has more entries than [`crate::world::MAX_CHANGES`]. The first one beyond is named.
     TooMany,
+    /// A tie that cannot be, see [`Tie`]. Named is a cell of it without a block, or one that should carry blocks
+    /// and hang on another as well.
+    BadTie,
     /// A load with a weight or a place that cannot be, see [`crate::body::ShipMut::set_load`]. The cell that
     /// should carry it is named.
     BadLoad,
@@ -148,6 +158,8 @@ pub(crate) struct Added {
     cells: Vec<[i32; 3]>,
     held: Vec<bool>,
     next: Vec<usize>,
+    /// Cells that hang on others from now on.
+    tied: Vec<[i32; 3]>,
 }
 
 /// What a batch of broken blocks did to a hull.
@@ -159,6 +171,8 @@ pub struct Damage {
     pub severed: Vec<Hull>,
     /// All blocks of smaller fragments, by z, then y, then x.
     pub debris: Vec<Block>,
+    /// Ties that lost the block they hung on or that hung on a smaller fragment, with their blocks.
+    pub fallen: Vec<(u64, Vec<Block>)>,
 }
 
 impl Hull {
@@ -293,6 +307,7 @@ impl Hull {
             unsettled: false,
             traced: false,
             lost: Vec::new(),
+            ties: None,
             palette,
             allowed,
             refused: None,
@@ -435,21 +450,146 @@ impl Hull {
         // Removing a block cannot split the ship while its neighbours still join up around it.
         // Only when that local proof fails does the whole ship have to be labelled.
         // From then on the lost cells are remembered, so that a wider look can still prove it.
+        let i = self.cell(c);
+        self.unsettled = true;
+        let tied = self.ties.as_mut();
+        if tied.is_some_and(|t| t.release(i as u32)) {
+            self.end_ties();
+        } else {
+            self.lose_hold(c);
+        }
+        let block = Block {
+            at: self.to_host(c),
+            material: self.material[i],
+        };
+        (Some(block), self.remove(c))
+    }
+
+    /// A block of the frame does not hold others together any more, because it is gone or hangs on another.
+    fn lose_hold(&mut self, c: [i32; 3]) {
         if !self.loose {
-            self.loose = !neighbours_stay_joined(self.shape.solid.around(c));
+            self.loose = !neighbours_stay_joined(self.frame().around(c));
             self.traced = self.loose;
             self.lost.clear();
         }
-        (self.parted, self.unsettled) = (false, true);
+        self.parted = false;
         if self.traced {
             self.lost.push(c);
             self.traced = self.lost.len() <= MOST_LOST;
         }
-        let block = Block {
-            at: self.to_host(c),
-            material: self.material[self.cell(c)],
+        let i = self.cell(c) as u32;
+        if let Some(ties) = &mut self.ties {
+            ties.frame.set(c, false);
+            ties.lose(i);
+        }
+    }
+
+    /// The blocks that hold the ship together: all that do not hang on another.
+    fn frame(&self) -> &BitGrid {
+        self.ties
+            .as_ref()
+            .map_or(&self.shape.solid, |ties| &ties.frame)
+    }
+
+    /// Without ties the frame is the whole hull.
+    fn end_ties(&mut self) {
+        if self.ties.as_ref().is_some_and(|t| t.list.is_empty()) {
+            self.ties = None;
+        }
+    }
+
+    fn cell_at(&self, i: u32) -> [i32; 3] {
+        cell_in(self.shape.solid.dims, i)
+    }
+
+    /// The keys of all ties, with the cell that carries each, in host coordinates.
+    pub fn ties(&self) -> impl Iterator<Item = (u64, [i32; 3])> + '_ {
+        let list = self.ties.iter().flat_map(|t| &t.list);
+        list.map(|(key, held)| (*key, self.to_host(self.cell_at(held.to))))
+    }
+
+    /// Names the first cell that keeps ties from being what they shall, given all blocks that change with them,
+    /// once each and by rising cells.
+    pub(crate) fn check_ties(
+        &self,
+        blocks: &[Block],
+        ties: &[Tie],
+        added: &mut Added,
+    ) -> Option<[i32; 3]> {
+        added.tied.clear();
+        added
+            .tied
+            .extend(ties.iter().filter(|t| t.to.is_some()).flat_map(|t| t.cells));
+        added.tied.sort_unstable();
+        added.tied.dedup();
+        let there = |at: &[i32; 3]| {
+            let new = blocks.binary_search_by_key(at, |b| b.at);
+            new.map_or_else(|_| self.has_block(*at), |i| blocks[i].material != 0)
         };
-        (Some(block), self.remove(c))
+        let tied = |at: &[i32; 3]| added.tied.binary_search(at).is_ok();
+        let old = self.ties.as_ref();
+        let number = |at: &[i32; 3]| self.cell(self.to_hull(*at)) as u32;
+        let carries = |at: &[i32; 3]| old.is_some_and(|t| t.carries(number(at)));
+        let hangs = |at: &[i32; 3]| old.is_some_and(|t| t.is_tied(number(at)));
+        let bad = added.tied.iter().find(|at| !there(at) || carries(at));
+        let carriers = ties.iter().filter_map(|t| t.to.as_ref());
+        let mut bad_carriers = carriers.filter(|at| !there(at) || tied(at) || hangs(at));
+        bad.or_else(|| bad_carriers.next()).copied()
+    }
+
+    /// Lets blocks hang on others. For a ship that is not in a world yet; later that comes with
+    /// [`crate::world::World::change`].
+    pub fn tie(&mut self, ties: &[Tie]) -> Result<(), [i32; 3]> {
+        let mut added = Added::default();
+        if let Some(at) = self.check_ties(&[], ties, &mut added) {
+            return Err(at);
+        }
+        self.set_blocks(&[], ties, &mut added);
+        self.recheck();
+        Ok(())
+    }
+
+    /// Whether some block that carried others was lost since the last step.
+    pub(crate) fn is_shaken(&self) -> bool {
+        self.ties.as_ref().is_some_and(|t| t.is_shaken())
+    }
+
+    /// Takes off what hangs on blocks that are gone.
+    pub(crate) fn drop_fallen(&mut self, damage: &mut Damage) {
+        let Some(ties) = &mut self.ties else {
+            return;
+        };
+        for key in ties.take_shaken() {
+            let to = self
+                .ties
+                .as_ref()
+                .and_then(|t| t.list.get(&key))
+                .map(|h| h.to);
+            // Another block may be there now.
+            if to.is_none_or(|to| self.frame().get(self.cell_at(to))) {
+                continue;
+            }
+            let blocks = self.lift(key).1;
+            damage.fallen.push((key, blocks));
+        }
+        self.end_ties();
+    }
+
+    /// Takes a tie and its blocks out. Gives the cell that carried it, by its number, and the blocks.
+    fn lift(&mut self, key: u64) -> (u32, Vec<Block>) {
+        let ties = self.ties.as_mut().expect("it has this tie");
+        let (to, mut cells) = ties.take(key).expect("it has this tie");
+        cells.sort_unstable();
+        let take = |i: u32| {
+            let c = self.cell_at(i);
+            let material = self.material[i as usize];
+            self.remove(c);
+            Block {
+                at: self.to_host(c),
+                material,
+            }
+        };
+        (to, cells.into_iter().map(take).collect())
     }
 
     fn remove(&mut self, c: [i32; 3]) -> bool {
@@ -523,14 +663,24 @@ impl Hull {
             return Ok(());
         }
         self.crush(c);
-        if block.material != 0 && !self.add(c, block.material) {
+        if block.material != 0 && !self.add_to_frame(c, block.material) {
             (self.loose, self.traced) = (true, false);
         }
         Ok(())
     }
 
     /// Puts a block into an empty cell. Tells whether it touches one that is there.
-    fn add(&mut self, c: [i32; 3], material: u8) -> bool {
+    fn add_to_frame(&mut self, c: [i32; 3], material: u8) -> bool {
+        self.fill_in(c, material);
+        if let Some(ties) = &mut self.ties {
+            ties.frame.set(c, true);
+        }
+        self.parted = false;
+        let holds = |n: [i32; 3]| self.frame().get(n);
+        face_neighbours(c).into_iter().any(holds)
+    }
+
+    fn fill_in(&mut self, c: [i32; 3], material: u8) {
         let i = self.cell(c);
         self.material[i] = material;
         self.mass.add(c, self.weigh(c, material));
@@ -542,20 +692,33 @@ impl Hull {
             self.bounds[0][a] = self.bounds[0][a].min(c[a]);
             self.bounds[1][a] = self.bounds[1][a].max(c[a] + 1);
         }
-        (self.parted, self.unsettled) = (false, true);
-        let holds = |n: [i32; 3]| self.shape.solid.get(n);
-        face_neighbours(c).into_iter().any(holds)
+        self.unsettled = true;
     }
 
     /// Sets blocks that were checked, once each and in rising order of their cells. First goes what goes, so
-    /// what is new may hold on to anything that is there in the end.
-    pub(crate) fn set_blocks(&mut self, blocks: &[Block], added: &mut Added) {
-        let Added { cells, held, next } = added;
+    /// what is new may hold on to anything that is there in the end. Ties come last, and [`Hull::check_ties`]
+    /// has to have found nothing wrong with them.
+    pub(crate) fn set_blocks(&mut self, blocks: &[Block], ties: &[Tie], added: &mut Added) {
+        let Added {
+            cells,
+            held,
+            next,
+            tied,
+        } = added;
         cells.clear();
+        if !ties.is_empty() {
+            let solid = &self.shape.solid;
+            self.ties.get_or_insert_with(|| Box::new(Ties::new(solid)));
+        }
+        let hangs = |at: &[i32; 3]| !ties.is_empty() && tied.binary_search(at).is_ok();
         for b in blocks {
             let c = self.to_hull(b.at);
             if b.material != 0 && !self.shape.solid.get(c) {
-                cells.push(c);
+                if hangs(&b.at) {
+                    self.fill_in(c, b.material);
+                } else {
+                    cells.push(c);
+                }
             } else if b.material != 0 {
                 self.set_block(*b).expect("it was checked");
             } else {
@@ -569,18 +732,62 @@ impl Hull {
             let c = self.to_hull(b.at);
             if cells.get(at) == Some(&c) {
                 at += 1;
-                holds &= self.add(c, b.material);
+                holds &= self.add_to_frame(c, b.material);
             }
         }
-        if holds {
-            return;
+        if !holds {
+            self.find_hold(cells, held, next);
         }
+        for tie in ties {
+            self.set_tie(tie);
+        }
+        self.end_ties();
+    }
+
+    fn set_tie(&mut self, tie: &Tie) {
+        self.unsettled = true;
+        // The last tie may have ended a moment ago.
+        let solid = &self.shape.solid;
+        let ties = self.ties.get_or_insert_with(|| Box::new(Ties::new(solid)));
+        let old = ties.take(tie.key);
+        let cells = tie.to.map_or(&[][..], |_| tie.cells);
+        let new = cells.iter().map(|&at| self.to_hull(at));
+        let new: Vec<[i32; 3]> = new.collect();
+        for &c in &new {
+            if self.frame().get(c) {
+                self.lose_hold(c);
+            }
+        }
+        let numbers: Vec<u32> = new.iter().map(|&c| self.cell(c) as u32).collect();
+        if let Some(to) = tie.to {
+            let to = self.cell(self.to_hull(to)) as u32;
+            let ties = self.ties.as_mut().expect("just made");
+            ties.put(tie.key, to, numbers);
+        }
+        // What hung on it before and does not hang on anything now holds like other blocks.
+        for i in old.into_iter().flat_map(|o| o.1) {
+            let c = self.cell_at(i);
+            let ties = self.ties.as_mut().expect("just made");
+            if ties.is_tied(i) {
+                continue;
+            }
+            ties.frame.set(c, true);
+            self.parted = false;
+            let holds = |n: [i32; 3]| self.frame().get(n);
+            if !face_neighbours(c).into_iter().any(holds) {
+                (self.loose, self.traced) = (true, false);
+            }
+        }
+    }
+
+    /// Looks whether all of the new cells hold on to older ones.
+    fn find_hold(&mut self, cells: &[[i32; 3]], held: &mut Vec<bool>, next: &mut Vec<usize>) {
         // One came before what it holds on to. So go from those that touch older blocks to all they reach.
         held.clear();
         held.resize(cells.len(), false);
         next.clear();
         for (i, &c) in cells.iter().enumerate() {
-            let old = |n: &[i32; 3]| self.shape.solid.get(*n) && cells.binary_search(n).is_err();
+            let old = |n: &[i32; 3]| self.frame().get(*n) && cells.binary_search(n).is_err();
             if face_neighbours(c).iter().any(old) {
                 held[i] = true;
                 next.push(i);
@@ -609,7 +816,7 @@ impl Hull {
     /// Looks whether the blocks really are in pieces, and remembers it.
     pub(crate) fn recheck(&mut self) {
         if self.is_in_doubt() && !self.parted {
-            self.parted = label(&self.shape.solid).sizes.len() > 1;
+            self.parted = label(self.frame()).sizes.len() > 1;
             self.loose = self.parted;
         }
     }
@@ -660,7 +867,7 @@ impl Hull {
 
     /// Whether the cells around everything that was lost prove that nothing came loose.
     fn is_joined(&self) -> bool {
-        self.traced && still_joined(&self.shape.solid, &self.lost)
+        self.traced && still_joined(self.frame(), &self.lost)
     }
 
     /// Cells of the grid, which is what a search through the whole hull goes by.
@@ -688,11 +895,11 @@ impl Hull {
         if !doubt {
             return;
         }
-        let labels = label(&self.shape.solid);
+        let labels = label(self.frame());
         if labels.sizes.len() < 2 {
             return;
         }
-        let bounds = self.part_bounds(&labels);
+        let mut bounds = self.part_bounds(&labels);
         // The largest first; of equal ones that with the lowest cell by y, then z, then x.
         let mut lowest = vec![(i32::MAX, 0, 0); labels.sizes.len()];
         for (run, &component) in labels.runs.iter().zip(&labels.component) {
@@ -713,6 +920,7 @@ impl Hull {
         let big = by_size.partition_point(|&i| labels.sizes[i] >= BIG_PART);
         by_size.truncate(big + MAX_PARTS);
         let is_part = |i: usize| by_size.contains(&i);
+        let leaving = self.leaving_ties(&labels, keep, &mut bounds);
         // The box of a part begins on a brick of this one, so it ends inside it: what fits into this hull's
         // limits fits into those of its parts.
         let make = |(i, b): (usize, &[[i32; 3]; 2])| {
@@ -731,29 +939,34 @@ impl Hull {
             if component == keep {
                 continue;
             }
-            self.mark_run(run);
-            let Some(part) = &mut parts[component as usize] else {
-                crumbs.push(*run);
+            // Parts never touch face to face, and what hangs between them is surface already. So every
+            // surface bit is right and moves over as it is.
+            match &mut parts[component as usize] {
+                Some(part) => self.move_over(part, run),
+                None => crumbs.push(*run),
+            }
+        }
+        // The frames of the parts are complete now.
+        for tie in leaving {
+            let runs = tie.cells.chunk_by(|a, b| a + 1 == *b).map(|cells| {
+                let [x0, y, z] = self.cell_at(cells[0]);
+                let x1 = x0 + cells.len() as i32;
+                Run { x0, x1, y, z }
+            });
+            let runs: Vec<Run> = runs.collect();
+            let Some(part) = &mut parts[tie.component as usize] else {
+                let mut blocks = Vec::with_capacity(tie.cells.len());
+                runs.iter().for_each(|r| self.crumble(r, &mut blocks));
+                damage.fallen.push((tie.key, blocks));
                 continue;
             };
-            // Parts never touch face to face, so every surface bit stays right and moves over as it is.
-            let to = part.to_hull(self.to_host([run.x0, run.y, run.z]));
-            let len = (run.x1 - run.x0) as usize;
-            let (from_cell, to_cell) = (self.cell([run.x0, run.y, run.z]), part.cell(to));
-            part.shape.solid.move_run(to, &mut self.shape.solid, run);
-            part.shape
-                .surface
-                .move_run(to, &mut self.shape.surface, run);
-            for i in 0..len {
-                let material = std::mem::take(&mut self.material[from_cell + i]);
-                part.material[to_cell + i] = material;
-                let c = [run.x0 + i as i32, run.y, run.z];
-                let weight = self.weigh(c, material);
-                self.mass.remove(c, weight);
-                part.mass.add([to[0] + i as i32, to[1], to[2]], weight);
-            }
-            part.blocks += len as u64;
-            self.blocks -= len as u64;
+            let solid = &part.shape.solid;
+            part.ties.get_or_insert_with(|| Box::new(Ties::new(solid)));
+            runs.iter().for_each(|r| self.move_over(part, r));
+            let there = |c: [i32; 3]| part.cell(part.to_hull(self.to_host(c))) as u32;
+            let cells = tie.cells.iter().map(|&i| there(self.cell_at(i))).collect();
+            let to = there(self.cell_at(tie.to));
+            part.ties.as_mut().unwrap().put(tie.key, to, cells);
         }
         for i in by_size {
             let mut part = parts[i].take().unwrap();
@@ -761,22 +974,141 @@ impl Hull {
             part.surface_blocks = part.shape.surface.count();
             damage.severed.push(part);
         }
-        for run in crumbs {
-            for x in run.x0..run.x1 {
-                let c = [x, run.y, run.z];
-                let i = self.cell(c);
-                let material = std::mem::take(&mut self.material[i]);
-                self.mass.remove(c, self.weigh(c, material));
-                self.blocks -= 1;
-                let at = self.to_host(c);
-                damage.debris.push(Block { at, material });
-            }
-            // Fragments touch nothing that stays, so no surface but their own changes.
-            self.shape.solid.clear_run(&run);
-            self.shape.surface.clear_run(&run);
-        }
+        crumbs
+            .iter()
+            .for_each(|r| self.crumble(r, &mut damage.debris));
         self.shape.finish();
         self.surface_blocks = self.shape.surface.count();
+        damage.fallen.sort_unstable_by_key(|f| f.0);
+        self.end_ties();
+        // All of this only moved blocks that had been looked at.
+        self.unsettled = false;
+    }
+
+    /// Moves blocks over to a part, with their surface bits as they are.
+    fn move_over(&mut self, part: &mut Hull, run: &Run) {
+        self.mark_run(run);
+        let to = part.to_hull(self.to_host([run.x0, run.y, run.z]));
+        let len = (run.x1 - run.x0) as usize;
+        let (from_cell, to_cell) = (self.cell([run.x0, run.y, run.z]), part.cell(to));
+        let (ours, theirs) = (&mut self.shape, &mut part.shape);
+        theirs.solid.move_run(to, &mut ours.solid, run);
+        theirs.surface.move_run(to, &mut ours.surface, run);
+        for i in 0..len {
+            let material = std::mem::take(&mut self.material[from_cell + i]);
+            part.material[to_cell + i] = material;
+            let c = [run.x0 + i as i32, run.y, run.z];
+            let weight = self.weigh(c, material);
+            self.mass.remove(c, weight);
+            part.mass.add([to[0] + i as i32, to[1], to[2]], weight);
+        }
+        part.blocks += len as u64;
+        self.blocks -= len as u64;
+    }
+
+    /// Takes blocks out whose neighbours all go too or are surface already.
+    fn crumble(&mut self, run: &Run, blocks: &mut Vec<Block>) {
+        self.mark_run(run);
+        for x in run.x0..run.x1 {
+            let c = [x, run.y, run.z];
+            let i = self.cell(c);
+            let material = std::mem::take(&mut self.material[i]);
+            self.mass.remove(c, self.weigh(c, material));
+            self.blocks -= 1;
+            let at = self.to_host(c);
+            blocks.push(Block { at, material });
+        }
+        self.shape.solid.clear_run(run);
+        self.shape.surface.clear_run(run);
+    }
+
+    /// Takes the ties out that leave with a part, but not their blocks. Where one of two blocks that touch
+    /// leaves without the other, both become surface. Widens the bounds of the components by all that hangs
+    /// on them.
+    fn leaving_ties(
+        &mut self,
+        labels: &Labels,
+        keep: u32,
+        bounds: &mut [[[i32; 3]; 2]],
+    ) -> Vec<Leaving> {
+        let Some(ties) = &self.ties else {
+            return Vec::new();
+        };
+        // Runs come by z, then y, then x.
+        let component = |c: [i32; 3]| {
+            let place = |r: &Run| (r.z, r.y, r.x0) <= (c[2], c[1], c[0]);
+            labels.component[labels.runs.partition_point(place) - 1]
+        };
+        let homes = ties
+            .list
+            .iter()
+            .map(|(&key, held)| (key, component(self.cell_at(held.to))));
+        let homes: HashMap<u64, u32, BuildHasherDefault<Quick>> = homes.collect();
+        let runs = labels.runs.iter().zip(&labels.component);
+        let runs = runs.filter(|r| *r.1 != keep).map(|r| r.0);
+        let mut leaves = BitGrid::new(self.shape.solid.dims);
+        for run in runs.clone() {
+            (run.x0..run.x1).for_each(|x| leaves.set([x, run.y, run.z], true));
+        }
+        for (key, held) in &ties.list {
+            let home = homes[key];
+            let b = &mut bounds[home as usize];
+            for i in ties.cells(*key, held) {
+                let c = self.cell_at(i);
+                let at = self.to_host(c);
+                for a in 0..3 {
+                    b[0][a] = b[0][a].min(at[a]);
+                    b[1][a] = b[1][a].max(at[a] + 1);
+                }
+                if home != keep {
+                    leaves.set(c, true);
+                }
+            }
+        }
+        // Blocks of the frame that part never touch, so one of the two hangs on something.
+        let solid = &self.shape.solid;
+        let several = labels.sizes.len() > 2;
+        let mut seams = Vec::new();
+        for (key, held) in &ties.list {
+            let home = homes[key];
+            for i in ties.cells(*key, held) {
+                let c = self.cell_at(i);
+                let (around, leave) = (solid.around(c) & FACES, leaves.around(c) & FACES);
+                let apart = if home == keep {
+                    leave != 0
+                } else {
+                    leave != around || several
+                };
+                if !apart {
+                    continue;
+                }
+                for n in face_neighbours(c).into_iter().filter(|&n| solid.get(n)) {
+                    let other = ties.key(self.cell(n) as u32);
+                    if other.map_or_else(|| component(n), |k| homes[&k]) != home {
+                        seams.extend([c, n]);
+                    }
+                }
+            }
+        }
+        for c in seams {
+            self.shape.surface.set(c, true);
+            self.mark_around(c);
+        }
+        let ties = self.ties.as_mut().expect("it had some");
+        runs.for_each(|run| ties.frame.clear_run(run));
+        let mut leaving: Vec<(u64, u32)> = homes.into_iter().filter(|h| h.1 != keep).collect();
+        leaving.sort_unstable();
+        let take = |(key, component)| {
+            let (to, mut cells) = ties.take(key).expect("it is in the list");
+            cells.sort_unstable();
+            Leaving {
+                key,
+                to,
+                component,
+                cells,
+            }
+        };
+        leaving.into_iter().map(take).collect()
     }
 
     fn mark_run(&mut self, run: &Run) {
@@ -804,9 +1136,19 @@ impl Hull {
     }
 }
 
+/// The face neighbours of the centre in a 3x3x3 patch.
+const FACES: u32 = 1 << 4 | 1 << 10 | 1 << 12 | 1 << 14 | 1 << 16 | 1 << 22;
+
+/// A tie that leaves with a component, its carrier and cells by their numbers in the old hull.
+struct Leaving {
+    key: u64,
+    to: u32,
+    component: u32,
+    cells: Vec<u32>,
+}
+
 /// Whether the face neighbours of the centre of a 3x3x3 patch connect to each other without the centre.
 fn neighbours_stay_joined(patch: u32) -> bool {
-    const FACES: u32 = 1 << 4 | 1 << 10 | 1 << 12 | 1 << 14 | 1 << 16 | 1 << 22;
     /// Cells of the patch with dx = 0, dx = 2, dy = 0, dy = 2.
     const X0: u32 = 0o111_111_111;
     const X2: u32 = X0 << 2;
@@ -836,6 +1178,8 @@ fn neighbours_stay_joined(patch: u32) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::{BTreeMap, BTreeSet};
+
     use super::*;
     use crate::digest::{Digest, Digested};
     use crate::scenery::palette;
@@ -1022,5 +1366,350 @@ mod tests {
         assert!(!still_joined(&grid, &lost), "it did not give up");
         // A short way it finds.
         assert!(still_joined(&grid, &lost[..1]));
+    }
+
+    // ---- Ties.
+
+    type Cell = [i32; 3];
+
+    /// What a hull with ties should be: blocks with their material and the tie they hang on, and the carriers.
+    #[derive(Clone, Default)]
+    struct Model {
+        blocks: BTreeMap<Cell, (u8, Option<u64>)>,
+        ties: BTreeMap<u64, Cell>,
+    }
+
+    impl Model {
+        fn is_frame(&self, c: &Cell) -> bool {
+            self.blocks.get(c).is_some_and(|b| b.1.is_none())
+        }
+
+        /// The blocks of a tie, which goes with them.
+        fn take(&mut self, key: u64) -> BTreeMap<Cell, u8> {
+            self.ties.remove(&key);
+            let all = self.blocks.iter().filter(|b| b.1.1 == Some(key));
+            let all: BTreeMap<Cell, u8> = all.map(|(c, b)| (*c, b.0)).collect();
+            all.keys().for_each(|c| _ = self.blocks.remove(c));
+            all
+        }
+
+        /// Splits into what hangs together, the first being what `keeps`.
+        fn pieces(&self) -> Vec<Model> {
+            let mut left: BTreeSet<Cell> = self.blocks.keys().copied().collect();
+            left.retain(|c| self.is_frame(c));
+            let mut out = Vec::new();
+            while let Some(first) = left.pop_first() {
+                let (mut piece, mut next) = (BTreeSet::from([first]), vec![first]);
+                while let Some(c) = next.pop() {
+                    for n in face_neighbours(c) {
+                        if left.remove(&n) {
+                            piece.insert(n);
+                            next.push(n);
+                        }
+                    }
+                }
+                let ties = self.ties.iter().filter(|t| piece.contains(t.1));
+                let ties: BTreeMap<u64, Cell> = ties.map(|(k, c)| (*k, *c)).collect();
+                let ours = |c: &Cell, b: &(u8, Option<u64>)| {
+                    b.1.map_or(piece.contains(c), |k| ties.contains_key(&k))
+                };
+                let blocks = self.blocks.iter().filter(|(c, b)| ours(c, b));
+                let blocks = blocks.map(|(c, b)| (*c, *b)).collect();
+                out.push(Model { blocks, ties });
+            }
+            out
+        }
+
+        /// Compares with a hull, and that with one built anew from its blocks.
+        fn is(&self, hull: &Hull, when: &str) {
+            let list = hull.block_list();
+            let blocks: BTreeMap<Cell, u8> = list.iter().map(|b| (b.at, b.material)).collect();
+            let own: BTreeMap<Cell, u8> = self.blocks.iter().map(|(c, b)| (*c, b.0)).collect();
+            assert_eq!(blocks, own, "{when}");
+            assert_eq!(hull.ties().collect::<BTreeMap<_, _>>(), self.ties, "{when}");
+            for (c, b) in &self.blocks {
+                let c = hull.to_hull(*c);
+                assert_eq!(hull.frame().get(c), b.1.is_none(), "{when} {c:?}");
+                let key = hull.ties.as_ref().and_then(|t| t.key(hull.cell(c) as u32));
+                assert_eq!(key, b.1, "{when} {c:?}");
+            }
+            assert_eq!(
+                hull.frame().count(),
+                self.blocks.values().filter(|b| b.1.is_none()).count() as u64
+            );
+            let mut tight = hull.clone();
+            tight.tighten();
+            let new = Hull::build_in(hull.room(), &list, hull.palette.clone()).unwrap();
+            let told = |h: &Hull| {
+                let mut d = Digest::default();
+                h.shape.digest(&mut d);
+                h.material.digest(&mut d);
+                h.mass.digest(&mut d);
+                h.shape.surface.digest(&mut d);
+                h.shape.coarse.digest(&mut d);
+                (
+                    d.0,
+                    h.bounds,
+                    h.blocks,
+                    h.surface_blocks,
+                    h.shape.brick_count.clone(),
+                )
+            };
+            assert!(told(&tight) == told(&new), "{when}: another hull");
+        }
+    }
+
+    /// Random ships whose blocks and ties come and go, are shot and break. Always the same as a slow model that
+    /// knows nothing of grids, and as a hull that is built anew.
+    #[test]
+    fn what_hangs_on_a_block_goes_with_it() {
+        let all = std::thread::scope(|scope| {
+            let some =
+                |i: u64| scope.spawn(move || (0..40).map(|n| hang_and_break(i * 40 + n)).collect());
+            let all: Vec<_> = (0..8).map(some).collect();
+            let all: Vec<Vec<[usize; 6]>> = all.into_iter().map(|t| t.join().unwrap()).collect();
+            all.concat()
+        });
+        let sum = |k: usize| all.iter().map(|a| a[k]).sum::<usize>();
+        let [fell, moved, stayed, crumbled, refused, bare] = [0, 1, 2, 3, 4, 5].map(sum);
+        println!(
+            "{fell} fell, {moved} left with a part, {stayed} stayed, {crumbled} on crumbs, {refused} refused, {bare} fell without blocks"
+        );
+        assert!(fell > 50 && moved > 100 && stayed > 1000 && crumbled > 10 && refused > 100);
+        assert!(bare > 20);
+    }
+
+    /// Ties that fell, left with a part, stayed at a break and hung on crumbs, and changes that were refused.
+    /// Last, how many of those that fell had no blocks.
+    fn hang_and_break(seed: u64) -> [usize; 6] {
+        let mut state = seed;
+        let mut roll = |n: i32| {
+            state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
+            let x = (state ^ state >> 30).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+            ((x ^ x >> 27) % n as u64) as i32
+        };
+        let (mut fell, mut moved, mut stayed, mut refused, mut crumbled) = (0, 0, 0, 0, 0);
+        let mut bare = 0;
+        {
+            let size = [30 + roll(50), 9, 9];
+            let floor =
+                (0..size[0] * 27).map(|i| [i % size[0], 3 + i / size[0] % 3, i / (size[0] * 3)]);
+            let start: Vec<Block> = floor.map(|at| Block { at, material: 1 }).collect();
+            let room = [[-2, 0, -2], [size[0] + 2, size[1], size[2] + 2]];
+            let mut hull = Hull::build_in(room, &start, palette()).unwrap();
+            let mut model = Model::default();
+            model
+                .blocks
+                .extend(start.iter().map(|b| (b.at, (b.material, None))));
+            let mut added = Added::default();
+            for step in 0..40 {
+                let when = format!("{seed} {step}");
+                let any = |roll: &mut dyn FnMut(i32) -> i32| {
+                    [0, 1, 2].map(|a| room[0][a] + roll(room[1][a] - room[0][a]))
+                };
+                let plate = |roll: &mut dyn FnMut(i32) -> i32| -> Vec<Cell> {
+                    let from = any(roll);
+                    let mut size = [0; 3].map(|_| 1 + roll(6));
+                    size[roll(3) as usize] = 1;
+                    let all = (0..size.iter().product::<i32>()).map(|i| {
+                        let c = [i % size[0], i / size[0] % size[1], i / (size[0] * size[1])];
+                        [0, 1, 2].map(|a| from[a] + c[a])
+                    });
+                    // Plates are often not joined by faces.
+                    let thin = roll(3);
+                    all.filter(|c| (0..3).all(|a| c[a] < room[1][a]))
+                        .filter(|c| thin > 0 || (c[0] + c[1] + c[2]) % 2 == 0)
+                        .collect()
+                };
+                match roll(8) {
+                    // A cut, or a hit somewhere.
+                    0 | 1 => {
+                        let x = roll(size[0]);
+                        let ball = roll(3) > 0;
+                        let at = any(&mut roll);
+                        let far = |c: &Cell| (0..3).map(|a| (c[a] - at[a]).pow(2)).sum::<i32>();
+                        let gone = |c: &Cell| if ball { far(c) < 9 } else { c[0] == x };
+                        let cells: Vec<Cell> = model.blocks.keys().copied().filter(gone).collect();
+                        for c in cells {
+                            assert!(hull.crush(hull.to_hull(c)).0.is_some());
+                            model.blocks.remove(&c);
+                        }
+                    }
+                    // Blocks and ties at once.
+                    _ => {
+                        let mut blocks: BTreeMap<Cell, u8> = BTreeMap::new();
+                        for _ in 0..roll(3) {
+                            let material = roll(3) as u8;
+                            blocks.extend(plate(&mut roll).into_iter().map(|c| (c, material)));
+                        }
+                        let mut cells = Vec::new();
+                        for _ in 0..roll(4) {
+                            let hung = if roll(6) == 0 {
+                                Vec::new()
+                            } else {
+                                plate(&mut roll)
+                            };
+                            if roll(8) > 0 {
+                                blocks.extend(hung.iter().map(|&c| (c, 2)));
+                            }
+                            let frame: Vec<Cell> = model
+                                .blocks
+                                .keys()
+                                .copied()
+                                .filter(|c| model.is_frame(c))
+                                .collect();
+                            let to = if roll(9) == 0 || frame.is_empty() {
+                                any(&mut roll)
+                            } else {
+                                frame[roll(frame.len() as i32) as usize]
+                            };
+                            cells.push((roll(12) as u64, to, hung));
+                        }
+                        let blocks: Vec<Block> = blocks
+                            .into_iter()
+                            .map(|(at, material)| Block { at, material })
+                            .collect();
+                        let ties: Vec<Tie> = cells
+                            .iter()
+                            .map(|(key, to, cells)| Tie {
+                                key: *key,
+                                // Some end, with cells or without.
+                                to: ((key + cells.len() as u64) % 7 > 0).then_some(*to),
+                                cells,
+                            })
+                            .collect();
+                        let mut then = model.clone();
+                        for b in &blocks {
+                            let hangs = then.blocks.get(&b.at).and_then(|b| b.1);
+                            then.blocks.remove(&b.at);
+                            if b.material != 0 {
+                                then.blocks.insert(b.at, (b.material, hangs));
+                            }
+                        }
+                        // What the call has to refuse, said in another way.
+                        let all: BTreeSet<Cell> = ties
+                            .iter()
+                            .filter(|t| t.to.is_some())
+                            .flat_map(|t| t.cells)
+                            .copied()
+                            .collect();
+                        let carries = |c: &Cell| model.ties.values().any(|t| t == c);
+                        let hangs = |c: &Cell| model.blocks.get(c).is_some_and(|b| b.1.is_some());
+                        let good = all
+                            .iter()
+                            .all(|c| then.blocks.contains_key(c) && !carries(c))
+                            && ties.iter().filter_map(|t| t.to).all(|to| {
+                                then.blocks.contains_key(&to) && !all.contains(&to) && !hangs(&to)
+                            });
+                        let bad = hull.check_ties(&blocks, &ties, &mut added);
+                        assert_eq!(bad.is_none(), good, "{when}");
+                        if !good {
+                            refused += 1;
+                            continue;
+                        }
+                        hull.set_blocks(&blocks, &ties, &mut added);
+                        for t in &ties {
+                            for b in then.blocks.values_mut().filter(|b| b.1 == Some(t.key)) {
+                                b.1 = None;
+                            }
+                            then.ties.remove(&t.key);
+                            let Some(to) = t.to else {
+                                continue;
+                            };
+                            for c in t.cells {
+                                then.blocks.get_mut(c).unwrap().1 = Some(t.key);
+                            }
+                            then.ties.insert(t.key, to);
+                        }
+                        model = then;
+                    }
+                }
+                if hull.blocks == 0 {
+                    break;
+                }
+                model.is(&hull, &when);
+                if roll(2) == 0 {
+                    continue;
+                }
+                // The step looks.
+                let mut damage = Damage::default();
+                hull.drop_fallen(&mut damage);
+                let gone: Vec<u64> = model
+                    .ties
+                    .iter()
+                    .filter(|t| !model.is_frame(t.1))
+                    .map(|t| *t.0)
+                    .collect();
+                let told = |fallen: &[(u64, Vec<Block>)]| -> Vec<(u64, BTreeMap<Cell, u8>)> {
+                    fallen
+                        .iter()
+                        .map(|(k, b)| (*k, b.iter().map(|b| (b.at, b.material)).collect()))
+                        .collect()
+                };
+                let should: Vec<_> = gone.iter().map(|&k| (k, model.take(k))).collect();
+                assert_eq!(told(&damage.fallen), should, "{when}");
+                fell += should.len();
+                bare += should.iter().filter(|f| f.1.is_empty()).count();
+                if hull.blocks == 0 {
+                    break;
+                }
+                model.is(&hull, &when);
+                let all = model.pieces();
+                assert!(
+                    hull.is_in_doubt() || all.len() <= 1,
+                    "{when}: it missed a cut"
+                );
+                let mut damage = Damage::default();
+                hull.dirty.fill(false);
+                let before = hull.shape.surface.clone();
+                hull.separate(40, None, &mut damage);
+                // A section where some surface came or went is drawn again.
+                for i in 0..hull.material.len() as u32 {
+                    let c = hull.cell_at(i);
+                    if before.get(c) != hull.shape.surface.get(c) {
+                        let [sx, sy, _] = hull.section_dims();
+                        let s = c.map(|v| v / SECTION);
+                        let section = ((s[2] * sy + s[1]) * sx + s[0]) as usize;
+                        assert!(hull.dirty[section], "{when}: {c:?}");
+                    }
+                }
+                assert!(!hull.is_unsettled());
+                let mut fallen = BTreeMap::new();
+                let mut debris = BTreeSet::new();
+                for piece in all {
+                    let first = piece.blocks.iter().find(|b| b.1.1.is_none()).unwrap().0;
+                    let home = [&hull]
+                        .into_iter()
+                        .chain(&damage.severed)
+                        .find(|h| h.has_block(*first));
+                    if let Some(home) = home {
+                        piece.is(home, &when);
+                        let main = std::ptr::eq(home, &hull);
+                        *if main { &mut stayed } else { &mut moved } += piece.ties.len();
+                        if main {
+                            model = piece;
+                        }
+                        continue;
+                    }
+                    let mut piece = piece;
+                    for key in piece.ties.clone().into_keys() {
+                        fallen.insert(key, piece.take(key));
+                    }
+                    debris.extend(piece.blocks.keys().copied());
+                }
+                crumbled += fallen.len();
+                assert_eq!(
+                    told(&damage.fallen),
+                    fallen.into_iter().collect::<Vec<_>>(),
+                    "{when}"
+                );
+                assert_eq!(
+                    damage.debris.iter().map(|b| b.at).collect::<BTreeSet<_>>(),
+                    debris,
+                    "{when}"
+                );
+            }
+        }
+        [fell, moved, stayed, crumbled, refused, bare]
     }
 }

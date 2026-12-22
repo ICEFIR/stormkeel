@@ -2,6 +2,7 @@ package dev.projectneutron.neutron.ship;
 
 import dev.projectneutron.neutron.ship.EngineWorld.Blocks;
 import dev.projectneutron.neutron.ship.EngineWorld.Edits;
+import dev.projectneutron.neutron.ship.EngineWorld.Fallen;
 import dev.projectneutron.neutron.ship.EngineWorld.Material;
 import dev.projectneutron.neutron.ship.EngineWorld.Moving;
 import dev.projectneutron.neutron.ship.EngineWorld.Refused;
@@ -620,6 +621,130 @@ class EngineWorldChangesTest {
             assertEquals(EngineWorld.MAX_LOADS, world.loadsLeft());
             world.edit(1, new Edits().noLoad(3, X, Y, Z).noLoad(4, X, Y, Z));
             assertEquals(before - 2, world.tick().mass(0), 1e-6);
+        }
+    }
+
+    /** The dumbbell with a plate in front of each box. Their keys are 7 and -8, on the lowest corner of each box's front. */
+    private static Blocks plated() {
+        Blocks blocks = dumbbell();
+        int from = blocks.count();
+        for (int i = 0; i < 36; i++) {
+            blocks.add(X + i % 6, Y + i / 6, Z - 1, 2);
+        }
+        blocks.tie(7, X, Y, Z, from);
+        from = blocks.count();
+        for (int i = 0; i < 16; i++) {
+            blocks.add(X + 10 + i % 4, Y + i / 4, Z - 1, 2);
+        }
+        return blocks.tie(-8, X + 10, Y, Z, from);
+    }
+
+    private static Edits plate(int on) {
+        Edits edits = new Edits().set(X, Y, Z, 1);
+        int from = edits.count();
+        for (int i = 0; i < 36; i++) {
+            edits.set(X + i % 6, Y + i / 6, Z - 1, 2);
+        }
+        return edits.tie(7, X + on, Y, Z, from);
+    }
+
+    @Test
+    void platesFallAndAreNamed() throws EngineFault {
+        try (EngineWorld world = EngineWorld.open(1, 0, 0)) {
+            world.insert(1, MATERIALS, plated(), new Vector3d(), new Quaterniond(), NONE, NONE);
+            world.grant(100, 110);
+            EngineWorld.Ships ships = world.tick();
+            assertEquals(Map.of(1L, 336L), blocks(ships));
+            assertEquals(List.of(), ships.fallen());
+            // The plate leaves with its box, and still has its name there.
+            world.edit(1, rod());
+            world.tick();
+            assertEquals(List.of(new Split(1, 100)), ships.splits());
+            assertEquals(Map.of(1L, 252L, 100L, 80L), blocks(ships));
+            assertEquals(List.of(), ships.fallen());
+            world.damage(1, new Edits().set(X, Y, Z, 0));
+            world.damage(100, new Edits().set(X + 10, Y, Z, 0));
+            world.tick();
+            assertEquals(List.of(new Fallen(1, 7), new Fallen(100, -8)), ships.fallen());
+            assertEquals(0, ships.lost());
+            assertEquals(Map.of(1L, 215L, 100L, 63L), blocks(ships));
+            assertFalse(cells(world, 1).contains(X + " " + Y + " " + (Z - 1)));
+            // Set again under the same key, on the block that came back and then on another.
+            world.edit(1, plate(0));
+            world.tick();
+            assertEquals(List.of(), ships.fallen());
+            world.edit(1, plate(3));
+            world.damage(1, new Edits().set(X, Y, Z, 0));
+            world.tick();
+            assertEquals(List.of(), ships.fallen());
+            assertEquals(List.of(), ships.refused());
+            assertEquals(251, ships.blocks(0));
+            world.edit(1, new Edits().untie(7).untie(12345));
+            world.damage(1, new Edits().set(X + 3, Y, Z, 0));
+            world.tick();
+            assertEquals(List.of(), ships.fallen());
+            assertEquals(List.of(), ships.refused());
+            assertEquals(250, ships.blocks(0));
+        }
+    }
+
+    /** Its neighbours have all of its blocks. When its own block goes, it is told once, also after a save. */
+    @Test
+    void aPlateWithoutBlocksIsNamedOnce() throws EngineFault {
+        for (boolean loaded : new boolean[] {false, true}) {
+            try (EngineWorld world = EngineWorld.open(1, 0, 0)) {
+                Blocks blocks = plated();
+                if (loaded) {
+                    blocks.tie(50, X + 2, Y, Z, blocks.count());
+                }
+                world.insert(1, MATERIALS, blocks, new Vector3d(), new Quaterniond(), NONE, NONE);
+                if (!loaded) {
+                    world.edit(1, new Edits().tie(50, X + 2, Y, Z, 0));
+                }
+                EngineWorld.Ships ships = world.tick();
+                assertEquals(List.of(), ships.refused());
+                assertEquals(List.of(), ships.fallen());
+                world.damage(1, new Edits().set(X + 2, Y, Z, 0));
+                world.tick();
+                assertEquals(List.of(new Fallen(1, 50)), ships.fallen());
+                assertEquals(335, ships.blocks(0));
+                world.tick();
+                assertEquals(List.of(), ships.fallen());
+            }
+        }
+    }
+
+    @Test
+    void aTieThatCannotBeIsRefused() throws EngineFault {
+        try (EngineWorld world = EngineWorld.open(1, 0, 0)) {
+            launch(world, 1);
+            Edits edits = new Edits().set(X, Y, Z, 1);
+            assertThrows(IllegalArgumentException.class, () -> edits.tie(1, X + 1, Y, Z, 2));
+            assertThrows(IllegalArgumentException.class, () -> edits.tie(1, X + 1, Y, Z, -1));
+            assertThrows(IllegalArgumentException.class, () -> new Blocks().tie(1, X, Y, Z, 1));
+            assertThrows(IllegalArgumentException.class, () -> world.damage(1, new Edits().untie(1)));
+            world.edit(1, edits.tie(1, X, Y - 1, Z, 0));
+            String reason = "a tie needs blocks that are there, on one that is there and hangs on none";
+            assertEquals(List.of(new Refused(0, 1, reason, X, Y - 1, Z)), world.tick().refused());
+            Blocks bad = dumbbell().tie(1, X, Y, Z, 0);
+            assertThrows(IllegalArgumentException.class,
+                () -> world.insert(2, MATERIALS, bad, new Vector3d(500, 0, 0), new Quaterniond(), NONE, NONE));
+            edits.clear();
+            for (int i = 0; i < EngineWorld.MAX_TIES; i++) {
+                edits.untie(i);
+            }
+            assertThrows(IllegalStateException.class, () -> edits.untie(5));
+            world.edit(1, edits);
+            assertEquals(0, world.tiesLeft());
+            assertThrows(IllegalStateException.class, () -> world.edit(1, new Edits().untie(1)));
+            // With the ship goes what was asked for it, and the batch behind is still found.
+            launch(world, 3);
+            world.edit(3, new Edits().set(X, Y, Z, 0));
+            world.remove(1);
+            EngineWorld.Ships ships = world.tick();
+            assertEquals(List.of(), ships.refused());
+            assertEquals(Map.of(3L, 283L), blocks(ships));
+            assertEquals(EngineWorld.MAX_TIES, world.tiesLeft());
         }
     }
 }
