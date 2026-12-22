@@ -13,6 +13,7 @@ const VACUUM: Env = Env {
     gravity: 0.0,
     air_density: 0.0,
     friction: 0.5,
+    crushing: false,
 };
 
 fn body(blocks: &[Block], origin: DVec3, rot: DQuat) -> Box<Body> {
@@ -363,7 +364,7 @@ fn cell_momentum(b: &Body, k: &Block) -> DVec3 {
 
 /// Linear and angular momentum of one block carried by a ship, including the block's own spin.
 fn cell_motion(b: &Body, k: &Block) -> (DVec3, DVec3) {
-    let kg = palette()[k.material as usize] as f64;
+    let kg = palette().kg[k.material as usize] as f64;
     let at = b.host_to_world(DVec3::from_array(k.at.map(|v| v as f64 + 0.5)));
     let p = b.velocity_at(at) * kg;
     (p, at.cross(p) + b.spin * kg / 6.0)
@@ -522,6 +523,53 @@ fn a_character_goes_with_the_part_under_its_feet() {
         [Some(part), Some(ship)]
     );
     assert_eq!(world.characters[0].pos, DVec3::new(4.5, 2.3, 3.5));
+}
+
+/// The energy a ram takes out of the ships is the energy that the ledger says went into blocks,
+/// friction and debris, and both ships are damaged.
+#[test]
+fn a_ram_spends_its_energy_on_blocks() {
+    let env = Env {
+        crushing: true,
+        ..VACUUM
+    };
+    let mut world = World::new(empty_sky(), env, 1);
+    let hull = test_hull(60, 13, 18);
+    let a = world.insert(body(&hull, DVec3::ZERO, DQuat::IDENTITY));
+    let b = world.insert(body(
+        &hull,
+        DVec3::new(75.0, 2.0, 20.0),
+        tilt(0.0, 1.5, 0.0),
+    ));
+    world.get_mut(a).unwrap().vel = DVec3::X * 100.0;
+    let energy = |w: &World| w.bodies().map(|(_, b)| b.kinetic_energy()).sum::<f64>();
+    let start = energy(&world);
+    let (mut lost, mut debris) = ([0, 0], 0.0);
+    for _ in 0..60 {
+        let before = energy(&world);
+        world.step();
+        // Free spin alone rounds a few joules up or down.
+        assert!(energy(&world) <= before * (1.0 + 1e-8));
+        for (ship, _) in &world.wreckage.blocks {
+            lost[(*ship == b) as usize] += 1;
+        }
+        // Whatever leaves as debris fragments takes its motion along without passing the ledger.
+        debris += world.wreckage.debris.len() as f64;
+    }
+    let (spent, l) = (start - energy(&world), world.ledger);
+    println!("lost {lost:?} blocks, {debris} fragments, spent {spent:.3e} J, {l:?}");
+    assert!(lost[0] > 5 && lost[1] > 5, "{lost:?}");
+    let accounted = l.crushing + l.heat + l.debris;
+    assert!(
+        (accounted / spent - 1.0).abs() < 0.05,
+        "{accounted:e} of {spent:e}"
+    );
+    // What is left over is work on blocks that have not given way yet.
+    let price = 0.5 * 2e8;
+    assert!(
+        (l.crushing - l.broken).abs() < 5.0 * price,
+        "blocks do not match the work done"
+    );
 }
 
 /// Two escorts, a ram and a break, hashed every tick for one, two and eight threads.

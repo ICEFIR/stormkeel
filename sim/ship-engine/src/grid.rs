@@ -174,6 +174,57 @@ impl BitGrid {
         out
     }
 
+    /// One bit per 4x4x4 block of cells: set when any of them is.
+    pub fn coarse(&self) -> BitGrid {
+        let mut out = BitGrid::new(self.dims.map(|d| (d + 3) / 4));
+        for z in 0..self.dims[2] {
+            for y in 0..self.dims[1] {
+                let start = out.row_start(y / 4, z / 4);
+                for (w, &bits) in self.row(y, z).iter().enumerate() {
+                    if bits == 0 {
+                        continue;
+                    }
+                    let pairs = bits | bits >> 1;
+                    let nibbles = (pairs | pairs >> 2) & 0x1111_1111_1111_1111;
+                    // Squeeze every fourth bit together.
+                    let b = (nibbles | nibbles >> 3) & 0x0303_0303_0303_0303;
+                    let b = (b | b >> 6) & 0x000f_000f_000f_000f;
+                    let b = (b | b >> 12) & 0x0000_00ff_0000_00ff;
+                    let b = (b | b >> 24) & 0xffff;
+                    out.words[start + w / 4] |= b << (w % 4 * 16);
+                }
+            }
+        }
+        out
+    }
+
+    /// Whether any cell of the box `lo..=hi` is set. The box may reach outside the grid.
+    #[inline]
+    pub fn any_in(&self, lo: [i32; 3], hi: [i32; 3]) -> bool {
+        let lo = lo.map(|v| v.max(0));
+        let hi = [0, 1, 2].map(|a| hi[a].min(self.dims[a] - 1));
+        let width = hi[0] - lo[0];
+        if width < 0 {
+            return false;
+        }
+        // Boxes wider than a word are only asked about by huge steps; answering yes is always safe.
+        if width > 62 {
+            return true;
+        }
+        let (word, shift) = (lo[0] as usize >> 6, lo[0] & 63);
+        let mask = (1u64 << (width + 1)) - 1;
+        for z in lo[2]..=hi[2] {
+            for y in lo[1]..=hi[1] {
+                let i = self.row_start(y, z) + word;
+                let bits = (self.words[i] >> shift) | (self.words[i + 1] << 1 << (63 - shift));
+                if bits & mask != 0 {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
     pub fn count(&self) -> u64 {
         self.words.iter().map(|w| w.count_ones() as u64).sum()
     }
@@ -195,6 +246,8 @@ pub struct Shape {
     /// At least every cell within one step of a solid one. Breaking blocks leaves extra cells marked,
     /// which costs a little time and never an answer.
     pub near: BitGrid,
+    /// `near` in cells of four blocks, for discarding whole groups of blocks at once.
+    pub coarse: BitGrid,
     pub brick_dims: [i32; 3],
     pub brick_count: Vec<u16>,
 }
@@ -213,6 +266,7 @@ impl Shape {
         let brick_count = vec![0; brick_dims.iter().product::<i32>() as usize];
         Self {
             near: BitGrid::new([0; 3]),
+            coarse: BitGrid::new([0; 3]),
             solid,
             surface,
             brick_dims,
@@ -223,6 +277,7 @@ impl Shape {
     /// Derives everything that follows from the solid and surface bits.
     pub fn finish(&mut self) {
         self.near = self.solid.dilated();
+        self.coarse = self.near.coarse();
         self.count_bricks();
     }
 
@@ -254,19 +309,86 @@ impl Shape {
         [i % x, i / x % y, i / (x * y)]
     }
 
-    pub fn set_surface(&mut self, c: [i32; 3], on: bool) {
-        if self.surface.get(c) != on {
-            self.surface.set(c, on);
-            let i = self.brick_index(c.map(|v| v / BRICK));
-            self.brick_count[i] = if on {
-                self.brick_count[i] + 1
-            } else {
-                self.brick_count[i] - 1
-            };
+    fn set_surface(&mut self, c: [i32; 3], on: bool) -> Change {
+        if self.surface.get(c) == on {
+            return Change::default();
+        }
+        self.surface.set(c, on);
+        let i = self.brick_index(c.map(|v| v / BRICK));
+        if on {
+            self.brick_count[i] += 1;
+        } else {
+            self.brick_count[i] -= 1;
+        }
+        Change {
+            surface: if on { 1 } else { -1 },
+            new_brick: on && self.brick_count[i] == 1,
         }
     }
 
-    pub fn bytes(&self) -> usize {
-        self.solid.bytes() + self.surface.bytes() + self.near.bytes() + self.brick_count.len() * 2
+    /// Empties a solid cell and lays its neighbours bare.
+    pub fn remove(&mut self, c: [i32; 3]) -> Change {
+        self.solid.set(c, false);
+        let mut change = self.set_surface(c, false);
+        for n in face_neighbours(c) {
+            if self.solid.get(n) {
+                change += self.set_surface(n, true);
+            }
+        }
+        change
     }
+
+    /// Fills an empty cell that is at least two cells inside the border.
+    pub fn add(&mut self, c: [i32; 3]) -> Change {
+        self.solid.set(c, true);
+        for i in 0..27 {
+            let n = [c[0] + i % 3 - 1, c[1] + i / 3 % 3 - 1, c[2] + i / 9 - 1];
+            self.near.set(n, true);
+            self.coarse.set(n.map(|v| v / 4), true);
+        }
+        let mut change = Change::default();
+        for n in face_neighbours(c).into_iter().chain([c]) {
+            if self.solid.get(n) {
+                let open = face_neighbours(n).iter().any(|&m| !self.solid.get(m));
+                change += self.set_surface(n, open);
+            }
+        }
+        change
+    }
+
+    pub fn bytes(&self) -> usize {
+        self.solid.bytes()
+            + self.surface.bytes()
+            + self.near.bytes()
+            + self.coarse.bytes()
+            + self.brick_count.len() * 2
+    }
+}
+
+/// What one edit did to the surface.
+#[derive(Clone, Copy, Default)]
+pub struct Change {
+    /// Surface blocks gained or lost.
+    pub surface: i64,
+    /// A brick without surface blocks got its first one, so lists of bricks are out of date.
+    pub new_brick: bool,
+}
+
+impl std::ops::AddAssign for Change {
+    fn add_assign(&mut self, other: Self) {
+        self.surface += other.surface;
+        self.new_brick |= other.new_brick;
+    }
+}
+
+pub fn face_neighbours(c: [i32; 3]) -> [[i32; 3]; 6] {
+    let [x, y, z] = c;
+    [
+        [x - 1, y, z],
+        [x + 1, y, z],
+        [x, y - 1, z],
+        [x, y + 1, z],
+        [x, y, z - 1],
+        [x, y, z + 1],
+    ]
 }

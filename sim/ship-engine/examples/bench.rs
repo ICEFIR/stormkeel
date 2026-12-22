@@ -418,6 +418,7 @@ fn ram(b: &mut Bench) {
         gravity: 0.0,
         air_density: 0.0,
         friction: 0.5,
+        crushing: true,
     };
     for (name, angle, offset) in [
         ("ram/side", 1.571, 0.0),
@@ -610,56 +611,58 @@ fn draw(b: &mut Bench) {
     }
 }
 
-/// Eight flagships and forty escorts over ground. `clash` sends them at each other.
-fn fleet(b: &mut Bench, threads: usize, clash: bool) -> (World, Vec<SlotHandle>) {
+/// Eight flagships and forty escorts over ground. In a battle two rows of flagships charge each other
+/// at a closing speed of 30 m/s while the escorts dive on them.
+fn fleet(b: &mut Bench, threads: usize, battle: bool) -> (World, Vec<SlotHandle>) {
     let (big, small) = (b.ship(FLAGSHIP), b.ship("hull1k"));
-    let mut world = World::new(b.canyon(700, 300, 0.0), Env::default(), threads);
+    let mut world = World::new(b.canyon(700, 460, 0.0), Env::default(), threads);
     let mut ships = Vec::new();
     for i in 0..8 {
         let (col, row) = (i % 4, i / 4);
         let side = if row == 0 { 1.0 } else { -1.0 };
-        let gap = if clash { 100.0 } else { 260.0 };
-        let at = DVec3::new(
-            -480.0 + 320.0 * col as f64,
-            if clash { 60.0 } else { 160.0 },
-            90.0 + gap * row as f64,
-        );
+        let gap = if battle { 160.0 } else { 260.0 };
+        let height = if battle { 60.0 } else { 160.0 };
+        let at = DVec3::new(-480.0 + 320.0 * col as f64, height, 90.0 + gap * row as f64);
         let mut ship = placed(&big, at, DQuat::IDENTITY);
-        ship.vel = if clash {
-            DVec3::new(0.0, 0.0, 8.0 * side)
+        ship.vel = if battle {
+            DVec3::Z * 15.0 * side
         } else {
             DVec3::X * 10.0
         };
         ships.push(world.insert(ship));
     }
     for i in 0..40 {
+        let height = if battle { 150.0 } else { 220.0 };
         let at = DVec3::new(
             -500.0 + 25.0 * i as f64,
-            if clash { 100.0 } else { 220.0 },
-            60.0 + 30.0 * (i % 5) as f64,
+            height,
+            60.0 + 45.0 * (i % 5) as f64,
         );
         let mut ship = placed(&small, at, yaw(i as f64));
-        ship.vel = DVec3::new(0.0, if clash { -20.0 } else { 0.0 }, 0.0);
+        ship.vel = if battle {
+            DVec3::Y * -40.0
+        } else {
+            DVec3::ZERO
+        };
         ships.push(world.insert(ship));
     }
     (world, ships)
 }
 
-fn steer_fleet(world: &mut World, ships: &[SlotHandle], tick: usize, clash: bool) {
+fn steer_fleet(world: &mut World, ships: &[SlotHandle], tick: usize, battle: bool) {
     let env = world.env;
     for (i, &h) in ships.iter().enumerate() {
         let Some(s) = world.get_mut(h) else { continue };
-        let velocity = match (clash, i < 8) {
-            (true, true) => DVec3::new(0.0, 0.0, if i < 4 { 8.0 } else { -8.0 }),
-            (true, false) => DVec3::new(
-                0.0,
-                if (tick / 100 + i).is_multiple_of(2) {
-                    -20.0
-                } else {
-                    20.0
-                },
-                0.0,
-            ),
+        let velocity = match (battle, i < 8) {
+            (true, true) => DVec3::Z * if i < 4 { 15.0 } else { -15.0 },
+            (true, false) => {
+                DVec3::Y
+                    * if (tick / 100 + i).is_multiple_of(2) {
+                        -40.0
+                    } else {
+                        40.0
+                    }
+            }
             (false, true) => DVec3::X * 10.0,
             (false, false) => s.rot * DVec3::X * 30.0,
         };
@@ -680,20 +683,54 @@ fn steer_fleet(world: &mut World, ships: &[SlotHandle], tick: usize, clash: bool
 
 fn fleets(b: &mut Bench) {
     println!("\n== fleet: 8 flagships and 40 escorts of 1k blocks ==");
-    for (label, clash) in [("fly", false), ("clash", true)] {
+    let blocks = b.blocks(FLAGSHIP);
+    for (label, battle) in [("battle", true), ("fly", false)] {
         for threads in [1, 8] {
-            for run in 0..2 {
-                let (mut world, ships) = fleet(b, threads, clash);
-                for tick in 0..400 {
-                    steer_fleet(&mut world, &ships, tick, clash);
-                    b.step(
+            for run in 0..3 {
+                let (mut world, ships) = fleet(b, threads, battle);
+                let mut crushed = 0;
+                let mut put_off = 0.0;
+                for tick in 0..300 {
+                    steer_fleet(&mut world, &ships, tick, battle);
+                    let start = Instant::now();
+                    if battle {
+                        // Every tick eight shells each blow a hole of about 30 blocks into a flagship.
+                        for shell in 0..8 {
+                            let at = blocks[(tick * 8 + shell) * 7919 % blocks.len()].at;
+                            let hole: Vec<[i32; 3]> = (0..125)
+                                .map(|i| [i % 5 - 2, i / 5 % 5 - 2, i / 25 - 2])
+                                .filter(|d| d.iter().map(|v| v * v).sum::<i32>() <= 4)
+                                .map(|d| [at[0] + d[0], at[1] + d[1], at[2] + d[2]])
+                                .collect();
+                            world.hit(ships[shell], &hole);
+                        }
+                    }
+                    world.step();
+                    let us = start.elapsed().as_secs_f64() * 1e6;
+                    let s = world.stats;
+                    let now = world.wreckage.blocks.len() + world.wreckage.terrain.len();
+                    crushed += now;
+                    put_off += s.held_back;
+                    let extra = format!(
+                        "{},{},{},{},{now},{:.2}",
+                        s.substeps, s.touches, s.contacts, s.groups, s.held_back
+                    );
+                    b.record(
                         &format!("fleet/{label}/{threads}_threads"),
                         run,
                         tick,
-                        &mut world,
+                        us,
+                        &extra,
                     );
                 }
                 assert!(world.bodies().all(|(_, b)| b.is_finite()));
+                if run == 0 {
+                    println!(
+                        "  {label}, {threads} threads: {crushed} blocks crushed, {} bodies, {put_off:.2} ticks put off, hash {:016x}",
+                        world.bodies().count(),
+                        world.state_hash()
+                    );
+                }
             }
         }
     }

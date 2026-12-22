@@ -305,6 +305,7 @@ fn walk(film: &mut Film, big: &Hull) {
         gravity: 9.81,
         air_density: 0.0,
         friction: 0.5,
+        crushing: true,
     };
     let mut world = World::new(empty_sky(), calm, 1);
     let ship = world.insert(placed(big, DVec3::ZERO, DQuat::IDENTITY));

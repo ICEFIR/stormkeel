@@ -43,6 +43,10 @@ pub struct Contact {
     axes: [DVec3; 3],
     mass: [f64; 3],
     gap: f64,
+    /// Most normal impulse the blocks can take before they crush.
+    limit: f64,
+    /// Relative velocity before any impulse of this substep.
+    start: DVec3,
     pub impulse: Impulse,
 }
 
@@ -62,6 +66,8 @@ fn pair<'m>(movers: &'m [Mover], c: &Contact) -> (&'m Mover, &'m Mover) {
 
 impl Contact {
     /// `normal` points from `b` to `a`; `ra` and `rb` are the point relative to each centre of mass.
+    /// `strength` is the greatest normal force, `h` the step length.
+    #[expect(clippy::too_many_arguments)]
     pub fn new(
         movers: &[Mover],
         (a, b): (usize, usize),
@@ -69,7 +75,9 @@ impl Contact {
         rb: DVec3,
         normal: DVec3,
         gap: f64,
-        impulse: Impulse,
+        force: Impulse,
+        strength: f64,
+        h: f64,
     ) -> Self {
         let [t, u] = tangents(normal);
         let mut c = Self {
@@ -80,8 +88,11 @@ impl Contact {
             axes: [normal, t, u],
             mass: [0.0; 3],
             gap,
-            impulse,
+            limit: strength * h,
+            start: DVec3::ZERO,
+            impulse: force.map(|f| f * h),
         };
+        c.start = c.slip(movers);
         let (ma, mb) = pair(movers, &c);
         c.mass = c.axes.map(|axis| {
             let (ta, tb) = (ra.cross(axis), rb.cross(axis));
@@ -97,6 +108,17 @@ impl Contact {
     fn slip(&self, movers: &[Mover]) -> DVec3 {
         let (a, b) = pair(movers, self);
         a.vel + a.spin.cross(self.ra) - b.vel - b.spin.cross(self.rb)
+    }
+
+    /// Energy the contact took out of the ships this substep, as (normal, friction), and whether the
+    /// blocks gave way. An impulse changes kinetic energy by itself times the mean relative velocity
+    /// before and after, so summed over all contacts this is the exact loss.
+    pub fn absorbed(&self, movers: &[Mover]) -> (f64, f64, bool) {
+        let mean = (self.start + self.slip(movers)) * 0.5;
+        let normal = -self.impulse[0] * mean.dot(self.axes[0]);
+        let slide = self.axes[1] * self.impulse[1] + self.axes[2] * self.impulse[2];
+        let gave_way = self.impulse[0] > 0.0 && self.impulse[0] >= self.limit * 0.999;
+        (normal, -slide.dot(mean), gave_way)
     }
 
     fn push(&self, movers: &mut [Mover], p: DVec3) {
@@ -176,7 +198,7 @@ fn round(
             (stiff, leak) = (s.mass, s.leak);
         }
         let step = -c.mass[0] * stiff * (slip.dot(c.axes[0]) + bias) - leak * c.impulse[0];
-        let normal = (c.impulse[0] + step).max(0.0);
+        let normal = (c.impulse[0] + step).max(0.0).min(c.limit);
         if normal == 0.0 && c.impulse == [0.0; 3] {
             // Most contacts are only predicted and carry nothing; there is no friction to work out either.
             continue;

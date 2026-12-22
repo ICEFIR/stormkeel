@@ -264,7 +264,7 @@ fn deepest(around: &[Obstacle], p: DVec3) -> Option<(DVec3, f64, usize)> {
         for k in 0..BALLS {
             let ball = p + DVec3::Y * ((HEIGHT - 2.0 * RADIUS) * k as f64 / (BALLS - 1) as f64);
             ball_touches(
-                o.shape,
+                o.shape.into(),
                 o.frame.invert(ball),
                 RADIUS,
                 0.0,
@@ -300,7 +300,7 @@ fn ground_below(around: &[Obstacle], p: DVec3, reach: f64) -> Option<f64> {
         let mut best = f64::INFINITY;
         for o in around {
             let ball = o.frame.invert(p - DVec3::Y * down);
-            ball_touches(o.shape, ball, RADIUS, 0.1, |_, normal, gap| {
+            ball_touches(o.shape.into(), ball, RADIUS, 0.1, |_, normal, gap| {
                 let up = (o.frame.rot * normal).y;
                 if up >= FOOTING {
                     best = best.min(gap / up);

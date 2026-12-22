@@ -7,18 +7,31 @@ use std::sync::Arc;
 use glam::DVec3;
 
 use crate::grid::{BitGrid, Shape};
-use crate::hull::{Block, Palette};
+use crate::hull::{Block, Materials, Palette};
 use crate::world::Terrain;
 
 pub const PLATE: u8 = 1;
 pub const DECK: u8 = 2;
 
-/// Steel-like armour plate and light interior structure, in kg per block.
+/// Newtons that crush a block of rock: 40 MPa, a fissured cliff rather than a flawless sample.
+pub const ROCK: f64 = 4e7;
+
+/// Steel-like armour plate, five times as strong as rock, and light interior structure a little stronger
+/// than it.
 pub fn palette() -> Palette {
-    let mut kg = [1000; 256];
-    kg[PLATE as usize] = 1500;
-    kg[DECK as usize] = 500;
-    Arc::new(kg)
+    let mut materials = Materials {
+        kg: [1000; 256],
+        strength: [ROCK; 256],
+    };
+    (
+        materials.kg[PLATE as usize],
+        materials.strength[PLATE as usize],
+    ) = (1500, 2e8);
+    (
+        materials.kg[DECK as usize],
+        materials.strength[DECK as usize],
+    ) = (500, 5e7);
+    Arc::new(materials)
 }
 
 /// Reads a hull file: a big-endian i32 count, then four i16 per block: length, up, beam, kind. The file
@@ -112,6 +125,7 @@ pub fn terrain(lo: [i32; 3], hi: [i32; 3], solid: impl Fn([i32; 3]) -> bool) -> 
     Terrain {
         shape: Shape::new(grid),
         origin: DVec3::from_array(lo.map(|v| v as f64 - 1.0)),
+        strength: ROCK,
     }
 }
 

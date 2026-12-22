@@ -13,6 +13,8 @@ pub struct Env {
     /// kg/m^3. Zero switches drag off.
     pub air_density: f64,
     pub friction: f64,
+    /// Whether contact can crush blocks. Without it ships and terrain are perfectly rigid.
+    pub crushing: bool,
 }
 
 impl Default for Env {
@@ -21,6 +23,7 @@ impl Default for Env {
             gravity: 9.81,
             air_density: 1.2,
             friction: 0.5,
+            crushing: true,
         }
     }
 }

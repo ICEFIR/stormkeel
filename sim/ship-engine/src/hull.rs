@@ -2,14 +2,23 @@
 
 use std::sync::Arc;
 
-use crate::grid::{BRICK, BitGrid, Shape};
+use crate::grid::{BRICK, BitGrid, Shape, face_neighbours};
 use crate::label::{Labels, label};
 use crate::mass::MassSums;
 
 /// Side of a draw section in blocks.
 pub const SECTION: i32 = 16;
-/// Kilograms per material id. Id 0 is air.
-pub type Palette = Arc<[u32; 256]>;
+/// Most parts one breakup may add to the world. Whatever else came loose turns to debris.
+pub const MAX_PARTS: usize = 2;
+
+/// Properties by material id. Id 0 is air.
+pub struct Materials {
+    pub kg: [u32; 256],
+    /// Force in newtons that crushes one block.
+    pub strength: [f64; 256],
+}
+
+pub type Palette = Arc<Materials>;
 
 /// A block in host coordinates.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -32,6 +41,8 @@ pub struct Hull {
     pub bounds: [[i32; 3]; 2],
     /// Draw sections whose faces may have changed since the host last took them.
     pub dirty: Vec<bool>,
+    /// Blocks were crushed since the hull was last known to hang together.
+    pub loose: bool,
     palette: Palette,
 }
 
@@ -66,7 +77,8 @@ impl Hull {
             if hull.material[i] == 0 {
                 hull.material[i] = b.material;
                 hull.shape.solid.set(c, true);
-                hull.mass.add(c, hull.palette[b.material as usize] as i64);
+                hull.mass
+                    .add(c, hull.palette.kg[b.material as usize] as i64);
                 hull.blocks += 1;
             }
         }
@@ -91,6 +103,7 @@ impl Hull {
             surface_blocks: 0,
             bounds: bounds.map(|b| [b[0] - origin[0], b[1] - origin[1], b[2] - origin[2]]),
             dirty: vec![true; sections.iter().product::<i32>() as usize],
+            loose: false,
             palette,
         }
     }
@@ -144,56 +157,88 @@ impl Hull {
     pub fn recount(&self) -> MassSums {
         let mut sums = MassSums::default();
         for b in self.block_list() {
-            sums.add(self.to_hull(b.at), self.palette[b.material as usize] as i64);
+            sums.add(
+                self.to_hull(b.at),
+                self.palette.kg[b.material as usize] as i64,
+            );
         }
         sums
     }
 
-    /// Removes host cells, then separates whatever no longer hangs together. The largest part stays here.
-    /// Parts under `min_part` blocks become debris.
+    /// Removes host cells, then separates whatever no longer hangs together. The largest part stays here,
+    /// up to [`MAX_PARTS`] more of at least `min_part` blocks become hulls, and the rest is debris.
     pub fn break_blocks(&mut self, host_cells: &[[i32; 3]], min_part: u64) -> Damage {
         let mut damage = Damage::default();
-        let mut whole = true;
         for &host in host_cells {
-            let c = self.to_hull(host);
-            if !self.shape.solid.get(c) {
-                continue;
-            }
-            // Removing a block cannot split the ship while its neighbours still join up around it.
-            // Only when that local proof fails is the whole ship labelled.
-            whole = whole && neighbours_stay_joined(self.shape.solid.around(c));
-            damage.removed.push(Block {
-                at: host,
-                material: self.material[self.cell(c)],
-            });
-            self.remove(c);
+            damage.removed.extend(self.crush(self.to_hull(host)).0);
         }
-        if !whole && self.blocks > 0 {
-            self.separate(min_part, &mut damage);
-        }
+        self.separate(min_part, &mut damage);
         damage
     }
 
-    fn remove(&mut self, c: [i32; 3]) {
+    /// Removes one cell in hull space without checking for loose parts. Also tells whether a brick of
+    /// the hull got its first surface block.
+    pub fn crush(&mut self, c: [i32; 3]) -> (Option<Block>, bool) {
+        if !self.shape.solid.get(c) {
+            return (None, false);
+        }
+        // Removing a block cannot split the ship while its neighbours still join up around it.
+        // Only when that local proof fails does the whole ship have to be labelled.
+        self.loose = self.loose || !neighbours_stay_joined(self.shape.solid.around(c));
+        let block = Block {
+            at: self.to_host(c),
+            material: self.material[self.cell(c)],
+        };
+        (Some(block), self.remove(c))
+    }
+
+    fn remove(&mut self, c: [i32; 3]) -> bool {
         let i = self.cell(c);
         self.mass
-            .remove(c, self.palette[self.material[i] as usize] as i64);
+            .remove(c, self.palette.kg[self.material[i] as usize] as i64);
         self.material[i] = 0;
         self.blocks -= 1;
-        self.shape.solid.set(c, false);
-        self.surface_blocks -= self.shape.surface.get(c) as u64;
-        self.shape.set_surface(c, false);
-        self.mark_dirty(c);
-        for a in 0..3 {
-            for step in [-1, 1] {
-                let mut n = c;
-                n[a] += step;
-                self.mark_dirty(n);
-                if self.shape.solid.get(n) && !self.shape.surface.get(n) {
-                    self.shape.set_surface(n, true);
-                    self.surface_blocks += 1;
-                }
+        let change = self.shape.remove(c);
+        self.surface_blocks = self.surface_blocks.wrapping_add_signed(change.surface);
+        self.mark_around(c);
+        change.new_brick
+    }
+
+    /// Sets one block, or clears it with material 0. Returns false for a cell outside the box the hull
+    /// was built for. Late edits to a ship under construction use this.
+    pub fn set_block(&mut self, block: Block) -> bool {
+        let c = self.to_hull(block.at);
+        let inside = |a: usize| c[a] >= BRICK && c[a] < self.shape.solid.dims[a] - BRICK;
+        if !(0..3).all(inside) {
+            return false;
+        }
+        self.crush(c);
+        if block.material != 0 {
+            let i = self.cell(c);
+            self.material[i] = block.material;
+            self.mass
+                .add(c, self.palette.kg[block.material as usize] as i64);
+            self.blocks += 1;
+            let change = self.shape.add(c);
+            self.surface_blocks = self.surface_blocks.wrapping_add_signed(change.surface);
+            self.mark_around(c);
+            for a in 0..3 {
+                self.bounds[0][a] = self.bounds[0][a].min(c[a]);
+                self.bounds[1][a] = self.bounds[1][a].max(c[a] + 1);
             }
+            self.loose = true;
+        }
+        true
+    }
+
+    /// Newtons that crush the block in a hull cell.
+    pub fn strength(&self, c: [i32; 3]) -> f64 {
+        self.palette.strength[self.material[self.cell(c)] as usize]
+    }
+
+    fn mark_around(&mut self, c: [i32; 3]) {
+        for n in face_neighbours(c).into_iter().chain([c]) {
+            self.mark_dirty(n);
         }
     }
 
@@ -203,7 +248,11 @@ impl Hull {
         self.dirty[((s[2] * sy + s[1]) * sx + s[0]) as usize] = true;
     }
 
-    fn separate(&mut self, min_part: u64, damage: &mut Damage) {
+    /// Splits off loose parts, if blocks were lost that could have held some.
+    pub fn separate(&mut self, min_part: u64, damage: &mut Damage) {
+        if !std::mem::take(&mut self.loose) || self.blocks == 0 {
+            return;
+        }
         let labels = label(&self.shape.solid);
         if labels.sizes.len() < 2 {
             return;
@@ -211,7 +260,13 @@ impl Hull {
         let largest = *labels.sizes.iter().max().unwrap();
         let keep = labels.sizes.iter().position(|&s| s == largest).unwrap() as u32;
         let bounds = self.part_bounds(&labels);
-        let is_part = |i: usize| i as u32 != keep && labels.sizes[i] >= min_part;
+        // The largest first; equal ones in scan order.
+        let mut by_size: Vec<usize> = (0..labels.sizes.len())
+            .filter(|&i| i as u32 != keep && labels.sizes[i] >= min_part)
+            .collect();
+        by_size.sort_by_key(|&i| std::cmp::Reverse(labels.sizes[i]));
+        by_size.truncate(MAX_PARTS);
+        let is_part = |i: usize| by_size.contains(&i);
         let make = |(i, &b): (usize, &_)| is_part(i).then(|| Hull::empty(b, self.palette.clone()));
         let mut parts: Vec<Option<Hull>> = bounds.iter().enumerate().map(make).collect();
         self.bounds = bounds[keep as usize].map(|b| self.to_hull(b));
@@ -244,7 +299,7 @@ impl Hull {
             for i in 0..len {
                 let material = std::mem::take(&mut self.material[from_cell + i]);
                 part.material[to_cell + i] = material;
-                let kg = self.palette[material as usize] as i64;
+                let kg = self.palette.kg[material as usize] as i64;
                 self.mass.remove([run.x0 + i as i32, run.y, run.z], kg);
                 part.mass.add([to[0] + i as i32, to[1], to[2]], kg);
             }

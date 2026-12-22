@@ -8,29 +8,30 @@ use rayon::prelude::*;
 
 use crate::body::{Body, Env};
 use crate::character::Character;
-use crate::contact::{LOOKAHEAD, Rigid, Touch, near_bricks, reduce, touches};
-use crate::grid::{BRICK, Shape};
-use crate::hull::Block;
-use crate::solver::{self, Contact, FIXED, Impulse, Mover};
+use crate::contact::Rigid;
+use crate::grid::Shape;
+use crate::group::{Group, Ledger, Pair, PairState, spare};
+use crate::hull::{Block, Damage};
+use crate::solver::FIXED;
 
 /// Seconds per tick.
 pub const TICK: f64 = 0.05;
-/// Substep lengths are whole multiples of this fraction of a tick.
-const SLICES: u32 = 128;
-/// Substeps are never longer than a quarter tick.
-const MAX_STEP: u32 = SLICES / 4;
-/// Blocks that two surfaces may close in one substep. Below the contact look-ahead, so nothing tunnels.
-const MAX_TRAVEL: f64 = 0.4;
 /// Contact stays gap-free up to this speed; faster ships are slowed to it.
 pub const MAX_SPEED: f64 = 1000.0;
 /// Severed parts smaller than this become debris.
-pub const MIN_PART: u64 = 8;
+pub const MIN_PART: u64 = 64;
+/// A ship crushed down to fewer blocks than this is gone.
+const REMNANT: u64 = 8;
+/// Crushed ships are checked for loose parts every so many ticks, each in its turn.
+const SPLIT_EVERY: u64 = 4;
 
 /// Fixed blocks. `origin` is the world position of cell zero; the outermost cell layer must be empty.
 #[derive(Clone)]
 pub struct Terrain {
     pub shape: Shape,
     pub origin: DVec3,
+    /// Force in newtons that crushes one block.
+    pub strength: f64,
 }
 
 impl Terrain {
@@ -42,40 +43,8 @@ impl Terrain {
     }
 }
 
-/// Contacts are searched again once a pair has moved this far; until then the old ones are carried along.
-const REUSE: f64 = LOOKAHEAD - MAX_TRAVEL;
-
-/// A contact carried from substep to substep and from tick to tick.
-#[derive(Clone, Copy)]
-struct Held {
-    touch: Touch,
-    /// The contact point in the hull space of the body that supplied the ball.
-    anchor: DVec3,
-    /// Force along the solver axes. Not an impulse, because substeps vary in length.
-    force: Impulse,
-}
-
-/// What a pair of bodies remembers. A pair at rest searches nothing at all.
-struct PairState {
-    /// Sorted by touch key.
-    held: Vec<Held>,
-    /// Blocks the surfaces may have moved since `held` was searched.
-    travel: f64,
-    /// Bricks of `a` that could touch `b`, good for `slack` more blocks of travel.
-    bricks: Vec<u32>,
-    slack: f64,
-}
-
-impl Default for PairState {
-    fn default() -> Self {
-        Self {
-            held: Vec::new(),
-            travel: f64::INFINITY,
-            bricks: Vec::new(),
-            slack: f64::NEG_INFINITY,
-        }
-    }
-}
+/// A pair by slot that is close but belongs to two groups.
+type Idle = ((usize, usize), PairState);
 
 #[derive(Default)]
 struct Slot {
@@ -84,11 +53,28 @@ struct Slot {
 }
 
 /// Work done in the last tick, for profiling and tests.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct StepStats {
+    pub groups: u32,
+    /// Substeps of the group that took most.
     pub substeps: u32,
     pub touches: u64,
     pub contacts: u64,
+    /// Largest part of the tick that some group put off, see [`crate::group`].
+    pub held_back: f64,
+}
+
+/// What contact destroyed in one tick, for the host to show and to mirror.
+#[derive(Default)]
+pub struct Wreckage {
+    /// Crushed blocks in host coordinates of the ship that had them.
+    pub blocks: Vec<(SlotHandle, Block)>,
+    /// Crushed terrain, in terrain cells.
+    pub terrain: Vec<[i32; 3]>,
+    /// Ships that broke, with the parts that came off.
+    pub splits: Vec<(SlotHandle, Vec<SlotHandle>)>,
+    /// Fragments too small to live on, also in host coordinates of their ship.
+    pub debris: Vec<(SlotHandle, Block)>,
 }
 
 pub struct World {
@@ -96,6 +82,14 @@ pub struct World {
     pub terrain: Terrain,
     pub characters: Vec<Character>,
     pub stats: StepStats,
+    pub wreckage: Wreckage,
+    /// Energy taken by contacts since the world began.
+    pub ledger: Ledger,
+    tick: u64,
+    /// Ships that lost blocks to weapons since the last tick.
+    worn: Vec<SlotHandle>,
+    /// Changes whenever terrain is dug.
+    terrain_hash: u64,
     slots: Vec<Slot>,
     free: Vec<u32>,
     /// Contacts by body pair; `FIXED` stands for the terrain.
@@ -110,27 +104,9 @@ pub struct Broken {
     pub debris: Vec<Block>,
 }
 
-struct Pair {
-    ids: (usize, usize),
-    /// Island indices: balls come from `a`, cubes from `b`.
-    a: usize,
-    b: usize,
-    state: PairState,
-}
-
-#[derive(Default)]
-struct Island {
-    ids: Vec<usize>,
-    /// Boxed so that moving a ship in and out of an island moves one pointer.
-    #[expect(clippy::vec_box)]
-    bodies: Vec<Box<Body>>,
-    pairs: Vec<Pair>,
-    stats: StepStats,
-}
-
 impl World {
-    /// `threads` only changes speed: islands share nothing, and inside one only the contact search of
-    /// separate pairs runs at the same time, so results do not depend on it.
+    /// `threads` only changes speed: contact groups share nothing, and inside one only searches that
+    /// write to separate places run at the same time, so results do not depend on it.
     pub fn new(terrain: Terrain, env: Env, threads: usize) -> Self {
         let pool = (threads > 1).then(|| {
             rayon::ThreadPoolBuilder::new()
@@ -143,6 +119,11 @@ impl World {
             terrain,
             characters: Vec::new(),
             stats: StepStats::default(),
+            wreckage: Wreckage::default(),
+            ledger: Ledger::default(),
+            tick: 0,
+            worn: Vec::new(),
+            terrain_hash: 0,
             slots: Vec::new(),
             free: Vec::new(),
             memory: BTreeMap::new(),
@@ -217,21 +198,52 @@ impl World {
     pub fn break_blocks(&mut self, handle: SlotHandle, cells: &[[i32; 3]]) -> Option<Broken> {
         let body = self.get_mut(handle)?;
         let damage = body.hull.break_blocks(cells, MIN_PART);
+        let removed = damage.removed.clone();
+        let (severed, debris) = self.take_damage(handle, damage);
+        Some(Broken {
+            removed,
+            severed,
+            debris,
+        })
+    }
+
+    /// Breaks blocks like [`World::break_blocks`], but leaves the check for loose parts to the next
+    /// ticks, where it runs on the workers. This is the call for weapons.
+    pub fn hit(&mut self, handle: SlotHandle, cells: &[[i32; 3]]) -> Vec<Block> {
+        let Some(body) = self.get_mut(handle) else {
+            return Vec::new();
+        };
+        let (mut lost, mut new_brick) = (Vec::new(), false);
+        for &host in cells {
+            // The last block stays, so that the body keeps a mass until the next tick clears it away.
+            if body.hull.blocks > 1 {
+                let (block, first) = body.hull.crush(body.hull.to_hull(host));
+                lost.extend(block);
+                new_brick |= first;
+            }
+        }
+        body.after_damage();
+        self.worn.push(handle);
+        let id = handle.index as usize;
+        for (ids, state) in &mut self.memory {
+            if ids.0 == id || ids.1 == id {
+                state.expire(new_brick);
+            }
+        }
+        lost
+    }
+
+    /// Brings the world in line with a hull that lost blocks and perhaps came apart.
+    fn take_damage(&mut self, handle: SlotHandle, damage: Damage) -> (Vec<SlotHandle>, Vec<Block>) {
+        self.forget_contacts(handle.index as usize);
+        let body = self.get_mut(handle).unwrap();
         if body.hull.blocks == 0 {
             self.remove(handle);
-            return Some(Broken {
-                removed: damage.removed,
-                severed: Vec::new(),
-                debris: damage.debris,
-            });
+            return (Vec::new(), damage.debris);
         }
-        let parts: Vec<Box<Body>> = damage
-            .severed
-            .into_iter()
-            .map(|h| Box::new(body.severed(h)))
-            .collect();
+        let parts = damage.severed.into_iter();
+        let parts: Vec<Box<Body>> = parts.map(|h| Box::new(body.severed(h))).collect();
         body.after_damage();
-        self.forget_contacts(handle.index as usize);
         let severed: Vec<SlotHandle> = parts.into_iter().map(|p| self.insert(p)).collect();
         for i in 0..self.characters.len() {
             if self.characters[i].aboard == Some(handle) {
@@ -240,43 +252,86 @@ impl World {
                 self.characters[i] = character;
             }
         }
-        Some(Broken {
-            removed: damage.removed,
-            severed,
-            debris: damage.debris,
-        })
+        (severed, damage.debris)
+    }
+
+    fn handle(&self, index: usize) -> SlotHandle {
+        SlotHandle {
+            index: index as u32,
+            generation: self.slots[index].generation,
+        }
     }
 
     /// Advances one tick.
     pub fn step(&mut self) {
-        let before: Vec<Option<(DVec3, DQuat)>> = self
-            .slots
-            .iter()
-            .map(|s| s.body.as_ref().map(|b| (b.pos, b.rot)))
-            .collect();
-        let mut islands = self.islands();
-        let (env, terrain) = (self.env, &self.terrain);
-        match &self.pool {
-            Some(pool) => pool.install(|| {
-                islands
-                    .par_iter_mut()
-                    .for_each(|i| i.step(&env, terrain, true))
-            }),
-            None => islands
-                .iter_mut()
-                .for_each(|i| i.step(&env, terrain, false)),
-        }
-        self.stats = StepStats::default();
-        for island in islands {
-            self.stats.substeps = self.stats.substeps.max(island.stats.substeps);
-            self.stats.touches += island.stats.touches;
-            self.stats.contacts += island.stats.contacts;
-            for (id, body) in island.ids.into_iter().zip(island.bodies) {
-                self.slots[id].body = Some(body);
+        // The pool leaves the world while it is in use, because the closure borrows the world.
+        match self.pool.take() {
+            Some(pool) => {
+                pool.install(|| self.advance(true));
+                self.pool = Some(pool);
             }
-            self.memory
-                .extend(island.pairs.into_iter().map(|p| (p.ids, p.state)));
+            None => self.advance(false),
         }
+    }
+
+    fn advance(&mut self, parallel: bool) {
+        let pose = |s: &Slot| s.body.as_ref().map(|b| (b.pos, b.rot));
+        let before: Vec<Option<(DVec3, DQuat)>> = self.slots.iter().map(pose).collect();
+        let (mut groups, idle) = self.groups(parallel);
+        let (env, terrain) = (self.env, &self.terrain);
+        if parallel {
+            let step = |g: &mut Group| g.step(&env, terrain, true);
+            groups.par_iter_mut().for_each(step);
+        } else {
+            groups.iter_mut().for_each(|g| g.step(&env, terrain, false));
+        }
+        self.wreckage = Wreckage::default();
+        self.stats = StepStats {
+            groups: groups.len() as u32,
+            ..StepStats::default()
+        };
+        let mut moved = vec![(DVec3::ZERO, 0.0); self.slots.len()];
+        let mut hurt = Vec::new();
+        for group in groups {
+            self.stats.substeps = self.stats.substeps.max(group.stats.substeps);
+            self.stats.touches += group.stats.touches;
+            self.stats.contacts += group.stats.contacts;
+            self.stats.held_back = self.stats.held_back.max(group.stats.held_back);
+            self.ledger += group.ledger;
+            for ((&id, body), m) in group.ids.iter().zip(group.bodies).zip(group.moved) {
+                self.slots[id].body = Some(body);
+                moved[id] = m;
+            }
+            let states = group.pairs.into_iter().map(|p| (p.ids, p.state));
+            self.memory.extend(states);
+            for (id, block) in group.crushed {
+                self.wreckage.blocks.push((self.handle(id), block));
+            }
+            for &c in &group.dug.cells {
+                self.terrain.shape.remove(c);
+                let cell = c.iter().fold(0u64, |h, &v| h << 20 | v as u64);
+                self.terrain_hash = (self.terrain_hash ^ cell).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+            }
+            hurt.extend(group.dug.cells);
+        }
+        self.wreckage.terrain = hurt;
+        let mut worn = std::mem::take(&mut self.worn);
+        worn.extend(self.wreckage.blocks.iter().map(|b| b.0));
+        worn.dedup();
+        for handle in worn {
+            if self.get(handle).is_some_and(|b| b.hull.blocks < REMNANT) {
+                let gone = self.remove(handle).unwrap();
+                let rest = gone.hull.block_list().into_iter().map(|b| (handle, b));
+                self.wreckage.debris.extend(rest);
+            }
+        }
+        for (ids, mut state) in idle {
+            let ((da, ra), (db, rb)) = (moved[ids.0], moved[ids.1]);
+            state.slack -= (da - db).length() + ra + rb;
+            self.memory.insert(ids, state);
+        }
+        self.split_loose(parallel);
+        self.tick += 1;
         let mut characters = std::mem::take(&mut self.characters);
         for c in &mut characters {
             c.step(self, &before);
@@ -284,21 +339,91 @@ impl World {
         self.characters = characters;
     }
 
-    /// Takes the bodies out of their slots, grouped so that no two groups can touch this tick.
-    fn islands(&mut self) -> Vec<Island> {
+    /// Separates crushed ships whose turn it is into the parts that still hang together.
+    fn split_loose(&mut self, parallel: bool) {
+        let tick = self.tick;
+        let turn = |(i, slot): (usize, &mut Slot)| {
+            let hull = &mut slot.body.as_mut()?.hull;
+            if !hull.loose || !(tick + i as u64).is_multiple_of(SPLIT_EVERY) {
+                return None;
+            }
+            let mut damage = Damage::default();
+            hull.separate(MIN_PART, &mut damage);
+            let whole = damage.severed.is_empty() && damage.debris.is_empty();
+            (!whole).then_some((i, damage))
+        };
+        let split: Vec<Option<(usize, Damage)>> = if parallel {
+            self.slots.par_iter_mut().enumerate().map(turn).collect()
+        } else {
+            self.slots.iter_mut().enumerate().map(turn).collect()
+        };
+        for (i, damage) in split.into_iter().flatten() {
+            let handle = self.handle(i);
+            let (parts, debris) = self.take_damage(handle, damage);
+            self.wreckage
+                .debris
+                .extend(debris.into_iter().map(|b| (handle, b)));
+            if !parts.is_empty() {
+                self.wreckage.splits.push((handle, parts));
+            }
+        }
+    }
+
+    /// Takes the bodies out of their slots, grouped so that no two groups can touch this tick. Also
+    /// returns pairs that are close but belong to different groups.
+    fn groups(&mut self, parallel: bool) -> (Vec<Group>, Vec<Idle>) {
         let mut memory = std::mem::take(&mut self.memory);
         let live: Vec<usize> = (0..self.slots.len())
             .filter(|&i| self.slots[i].body.is_some())
             .collect();
         let body = |i: usize| self.slots[live[i]].body.as_deref().unwrap();
-        let boxes: Vec<[DVec3; 2]> = (0..live.len())
+        // Room for the present speed and for a good shove on top.
+        let allowance: Vec<f64> = (0..live.len())
             .map(|i| {
-                let (b, [lo, hi]) = (body(i), body(i).aabb());
-                let reach =
-                    (b.vel.length() + b.rim_speed() + self.env.gravity * TICK) * TICK * 1.5 + 1.0;
-                [lo - reach, hi + reach]
+                let b = body(i);
+                (b.vel.length() + b.rim_speed() + spare(&self.env)) * TICK * 1.25 + 1.0
             })
             .collect();
+        let boxes: Vec<[DVec3; 2]> = (0..live.len())
+            .map(|i| {
+                let [lo, hi] = body(i).aabb();
+                [lo - allowance[i] - 1.0, hi + allowance[i] + 1.0]
+            })
+            .collect();
+        // Every pair is tested: fleets are tens of ships, and the test is two vector compares.
+        let mut near = Vec::new();
+        for i in 0..live.len() {
+            near.push((
+                i,
+                FIXED,
+                memory.remove(&(live[i], FIXED)).unwrap_or_default(),
+            ));
+            for j in i + 1..live.len() {
+                if boxes[i][0].cmple(boxes[j][1]).all() && boxes[j][0].cmple(boxes[i][1]).all() {
+                    // The body with fewer surface blocks supplies the balls: less work for the same
+                    // answer. A pair that met before keeps its order, and with it its contacts.
+                    let known = |i: usize, j: usize| memory.contains_key(&(live[i], live[j]));
+                    let fewer = body(j).hull.surface_blocks < body(i).hull.surface_blocks;
+                    let swap = known(j, i) || fewer && !known(i, j);
+                    let (a, b) = if swap { (j, i) } else { (i, j) };
+                    let state = memory.remove(&(live[a], live[b])).unwrap_or_default();
+                    near.push((a, b, state));
+                }
+            }
+        }
+        let refresh = |(a, b, state): &mut (usize, usize, PairState)| {
+            let needed = allowance[*a] + allowance.get(*b).unwrap_or(&0.0);
+            if state.slack < needed {
+                let other = (*b != FIXED).then(|| body(*b));
+                state.find_bricks(body(*a), other, &self.terrain, needed * 1.5);
+            }
+        };
+        if parallel {
+            near.par_iter_mut().for_each(refresh);
+        } else {
+            near.iter_mut().for_each(refresh);
+        }
+
         let mut group: Vec<usize> = (0..live.len()).collect();
         fn root(group: &mut [usize], mut i: usize) -> usize {
             while group[i] != i {
@@ -307,51 +432,45 @@ impl World {
             }
             i
         }
-        // Every pair is tested: fleets are tens of ships, and the test is two vector compares.
-        let mut found = Vec::new();
-        for i in 0..live.len() {
-            for j in i + 1..live.len() {
-                if boxes[i][0].cmple(boxes[j][1]).all() && boxes[j][0].cmple(boxes[i][1]).all() {
-                    let (a, b) = (root(&mut group, i), root(&mut group, j));
-                    group[a.max(b)] = a.min(b);
-                    // The body with fewer surface blocks supplies the balls: less work for the same answer.
-                    let swap = body(j).hull.surface_blocks < body(i).hull.surface_blocks;
-                    found.push(if swap { (j, i) } else { (i, j) });
-                }
+        for (a, b, state) in &near {
+            if *b != FIXED && !state.bricks.is_empty() {
+                let (a, b) = (root(&mut group, *a), root(&mut group, *b));
+                group[a.max(b)] = a.min(b);
             }
         }
-        let mut islands: Vec<Island> = Vec::new();
+        let mut groups: Vec<Group> = Vec::new();
         let mut place = vec![(0, 0); live.len()];
         for i in 0..live.len() {
             let r = root(&mut group, i);
             let at = if r == i {
-                islands.push(Island::default());
-                islands.len() - 1
+                groups.push(Group::default());
+                groups.len() - 1
             } else {
                 place[r].0
             };
-            place[i] = (at, islands[at].ids.len());
-            islands[at].ids.push(live[i]);
+            place[i] = (at, groups[at].ids.len());
+            groups[at].ids.push(live[i]);
+            groups[at].allowance.push(allowance[i]);
         }
-        let mut link = |island: usize, ids: (usize, usize), a: usize, b: usize| {
-            let state = memory.remove(&ids).unwrap_or_default();
-            islands[island].pairs.push(Pair { ids, a, b, state });
-        };
-        for (i, &(island, at)) in place.iter().enumerate() {
-            link(island, (live[i], FIXED), at, FIXED);
+        let mut idle = Vec::new();
+        for (a, b, state) in near {
+            let ids = (live[a], live.get(b).copied().unwrap_or(FIXED));
+            let (at, a) = place[a];
+            match place.get(b) {
+                Some(&(other, _)) if other != at => idle.push((ids, state)),
+                b => groups[at].pairs.push(Pair {
+                    ids,
+                    a,
+                    b: b.map_or(FIXED, |b| b.1),
+                    state,
+                }),
+            }
         }
-        for (i, j) in found {
-            link(place[i].0, (live[i], live[j]), place[i].1, place[j].1);
+        for group in &mut groups {
+            let take = |&id: &usize| self.slots[id].body.take().unwrap();
+            group.bodies = group.ids.iter().map(take).collect();
         }
-        for island in &mut islands {
-            island.bodies.extend(
-                island
-                    .ids
-                    .iter()
-                    .map(|&id| self.slots[id].body.take().unwrap()),
-            );
-        }
-        islands
+        (groups, idle)
     }
 
     /// Hash of everything that decides the future. Equal hashes mean equal worlds.
@@ -362,8 +481,11 @@ impl World {
                 .wrapping_mul(0x9e37_79b9_7f4a_7c15)
                 .rotate_left(29)
         };
+        mix(self.tick);
+        mix(self.terrain_hash);
         for (handle, b) in self.bodies() {
             mix(handle.pack());
+            mix(b.hull.loose as u64);
             for v in [b.pos, b.vel, b.spin]
                 .iter()
                 .flat_map(|v| v.to_array())
@@ -374,14 +496,11 @@ impl World {
             b.hull.shape.solid.words().iter().for_each(|&w| mix(w));
         }
         for (ids, state) in &self.memory {
-            [
-                ids.0 as u64,
-                ids.1 as u64,
-                state.travel.to_bits(),
-                state.slack.to_bits(),
-            ]
-            .into_iter()
-            .for_each(&mut mix);
+            let floats = [state.travel, state.slack, state.work].map(f64::to_bits);
+            [ids.0 as u64, ids.1 as u64]
+                .into_iter()
+                .chain(floats)
+                .for_each(&mut mix);
             for h in &state.held {
                 mix(h.touch.key);
                 h.force
@@ -398,236 +517,5 @@ impl World {
                 .for_each(|v| mix(v.to_bits()));
         }
         hash
-    }
-}
-
-impl Island {
-    fn step(&mut self, env: &Env, terrain: &Terrain, parallel: bool) {
-        self.bodies.iter_mut().for_each(|b| b.gather_engines());
-        let mut left = SLICES;
-        while left > 0 {
-            let slices = self.next_step(env, terrain, parallel).min(left);
-            left -= slices;
-            self.substep(env, terrain, step_time(slices), parallel);
-            self.stats.substeps += 1;
-        }
-        for b in &mut self.bodies {
-            (b.force, b.torque) = (DVec3::ZERO, DVec3::ZERO);
-        }
-    }
-
-    /// Refreshes the brick lists and picks a substep short enough that nothing near moves past the look-ahead.
-    fn next_step(&mut self, env: &Env, terrain: &Terrain, parallel: bool) -> u32 {
-        let bodies = &self.bodies;
-        let slices = |p: &mut Pair| {
-            // Forces may still speed things up within the step.
-            let spare = env.gravity * TICK;
-            let bound = p.speed_bound(bodies) + spare;
-            if p.state.slack < bound * step_time(MAX_STEP) {
-                let reach = bound * TICK * 1.25;
-                let (map, target) = p.map(bodies, terrain);
-                let balls = &bodies[p.a].hull.shape;
-                near_bricks(
-                    balls,
-                    target,
-                    &map,
-                    LOOKAHEAD + reach,
-                    None,
-                    &mut p.state.bricks,
-                );
-                p.state.slack = reach;
-            }
-            let mut slices = MAX_STEP;
-            if !p.state.bricks.is_empty() {
-                let speed = p.near_speed(bodies) + spare;
-                while slices > 1 && speed * step_time(slices) > MAX_TRAVEL {
-                    slices /= 2;
-                }
-            }
-            slices
-        };
-        if parallel {
-            self.pairs
-                .par_iter_mut()
-                .map(slices)
-                .min()
-                .unwrap_or(MAX_STEP)
-        } else {
-            self.pairs.iter_mut().map(slices).min().unwrap_or(MAX_STEP)
-        }
-    }
-
-    fn substep(&mut self, env: &Env, terrain: &Terrain, h: f64, parallel: bool) {
-        let before: Vec<DVec3> = self.bodies.iter().map(|b| b.vel).collect();
-        for b in &mut self.bodies {
-            b.push_velocity(env, h);
-            b.vel = b.vel.clamp_length_max(MAX_SPEED);
-        }
-        let mut movers: Vec<Mover> = self
-            .bodies
-            .iter()
-            .map(|b| Mover {
-                vel: b.vel,
-                spin: b.spin,
-                inv_mass: 1.0 / b.mass(),
-                inv_inertia: b.inv_world_inertia(),
-            })
-            .collect();
-        let mut touching = vec![false; self.bodies.len()];
-        let mut contacts = Vec::new();
-        let bodies = &self.bodies;
-        let search = |p: &mut Pair| {
-            if p.state.bricks.is_empty() {
-                p.state.held.clear();
-                p.state.travel = f64::INFINITY;
-                0
-            } else if p.state.travel > REUSE {
-                p.search(bodies, terrain)
-            } else {
-                0
-            }
-        };
-        self.stats.touches += if parallel {
-            self.pairs.par_iter_mut().map(search).sum::<u64>()
-        } else {
-            self.pairs.iter_mut().map(search).sum::<u64>()
-        };
-        for p in &mut self.pairs {
-            self.stats.contacts += p.state.held.len() as u64;
-            let own = self.bodies[p.a].frame();
-            let frame = self.bodies.get(p.b).map_or(terrain.frame(), |b| b.frame());
-            let (ca, cb) = (
-                self.bodies[p.a].pos,
-                self.bodies.get(p.b).map_or(DVec3::ZERO, |b| b.pos),
-            );
-            for held in &p.state.held {
-                let (on_a, on_b) = (own.apply(held.anchor), frame.apply(held.touch.point));
-                let normal = frame.rot * held.touch.normal;
-                let gap = held.touch.gap + (on_a - on_b).dot(normal);
-                let point = (on_a + on_b) * 0.5;
-                let impulse = held.force.map(|f| f * h);
-                contacts.push(Contact::new(
-                    &movers,
-                    (p.a, p.b),
-                    point - ca,
-                    point - cb,
-                    normal,
-                    gap,
-                    impulse,
-                ));
-            }
-            if !p.state.held.is_empty() {
-                touching[p.a] = true;
-                if let Some(b) = touching.get_mut(p.b) {
-                    *b = true;
-                }
-            }
-        }
-        solver::solve(&mut contacts, &mut movers, env.friction, h);
-        let mut moved = Vec::with_capacity(movers.len());
-        for (i, b) in self.bodies.iter_mut().enumerate() {
-            (b.vel, b.spin) = (movers[i].vel, movers[i].spin);
-            // Without contact the mean of old and new speed makes a constant pull exact.
-            let linear = if touching[i] {
-                b.vel
-            } else {
-                (before[i] + b.vel) * 0.5
-            };
-            b.move_by(linear, h);
-            moved.push(linear * h);
-            (movers[i].spin, movers[i].inv_inertia) = (b.spin, b.inv_world_inertia());
-        }
-        for p in &mut self.pairs {
-            p.state.travel += p.near_speed(&self.bodies) * h;
-            p.state.slack -= p.speed_bound(&self.bodies) * h;
-        }
-        solver::relax(&mut contacts, &mut movers, &moved, env.friction, h);
-        for (b, m) in self.bodies.iter_mut().zip(&movers) {
-            (b.vel, b.spin) = (m.vel, m.spin);
-        }
-        let solved = self
-            .pairs
-            .iter_mut()
-            .flat_map(|p| &mut p.state.held)
-            .zip(&contacts);
-        solved.for_each(|(held, c)| held.force = c.impulse.map(|v| v / h));
-    }
-}
-
-fn step_time(slices: u32) -> f64 {
-    TICK * slices as f64 / SLICES as f64
-}
-
-impl Pair {
-    /// Map from the balls' hull space into the target's, and the target.
-    fn map<'w>(&self, bodies: &'w [Box<Body>], terrain: &'w Terrain) -> (Rigid, &'w Shape) {
-        let (frame, shape) = match bodies.get(self.b) {
-            Some(b) => (b.frame(), &b.hull.shape),
-            None => (terrain.frame(), &terrain.shape),
-        };
-        (bodies[self.a].frame().relative_to(&frame), shape)
-    }
-
-    /// Searches contacts afresh, keeping the force of those that were there before. Returns how many
-    /// touches there were before reduction.
-    fn search(&mut self, bodies: &[Box<Body>], terrain: &Terrain) -> u64 {
-        let (mut bricks, mut found, mut kept) = (Vec::new(), Vec::new(), Vec::new());
-        let (map, target) = self.map(bodies, terrain);
-        let balls = &bodies[self.a].hull.shape;
-        near_bricks(
-            balls,
-            target,
-            &map,
-            LOOKAHEAD,
-            Some(&self.state.bricks),
-            &mut bricks,
-        );
-        touches(balls, target, &map, &bricks, &mut found);
-        reduce(&found, &mut kept);
-        let old = std::mem::take(&mut self.state.held);
-        self.state.held.extend(kept.iter().map(|&touch| {
-            let before = old.binary_search_by_key(&touch.key, |h| h.touch.key);
-            Held {
-                touch,
-                anchor: map.invert(touch.point),
-                force: before.map_or([0.0; 3], |i| old[i].force),
-            }
-        }));
-        self.state.travel = 0.0;
-        found.len() as u64
-    }
-
-    /// Bound on the closing speed of any two points of the pair.
-    fn speed_bound(&self, bodies: &[Box<Body>]) -> f64 {
-        let a = &bodies[self.a];
-        let (vel, rim) = bodies
-            .get(self.b)
-            .map_or((DVec3::ZERO, 0.0), |b| (b.vel, b.rim_speed()));
-        (a.vel - vel).length() + a.rim_speed() + rim
-    }
-
-    /// The same bound over the listed bricks only. A long ship turns fast at its ends, but only the part
-    /// near the other body limits the substep.
-    fn near_speed(&self, bodies: &[Box<Body>]) -> f64 {
-        let a = &bodies[self.a];
-        let (vel, spin, centre) = bodies
-            .get(self.b)
-            .map_or_else(Default::default, |b| (b.vel, b.spin, b.pos));
-        let frame = a.frame();
-        // Speed difference at p is `base + turn x p`.
-        let turn = a.spin - spin;
-        let base = a.vel - vel - a.spin.cross(a.pos) + spin.cross(centre);
-        let half = BRICK as f64 / 2.0;
-        let at = |&i: &u32| {
-            let corner = DVec3::from_array(a.hull.shape.brick_at(i).map(|v| (v * BRICK) as f64));
-            (base + turn.cross(frame.apply(corner + half))).length_squared()
-        };
-        let fastest = self
-            .state
-            .bricks
-            .iter()
-            .map(at)
-            .fold(0.0, |m, s| if s > m { s } else { m });
-        fastest.sqrt() + turn.length() * half * 1.7321
     }
 }
