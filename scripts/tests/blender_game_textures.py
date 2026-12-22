@@ -4,6 +4,8 @@ Needs Blender but no game: run `just test-texture-checks`.
 """
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
@@ -94,8 +96,10 @@ class RealTextures(unittest.TestCase):
         kinds = {"on": Kind("a", "neutron:crystal_panel"), "also_on": Kind("b", "neutron:crystal_panel[lit=true]"), "off": Kind("c", "neutron:crystal_panel[lit=false]"),
                  "hot": Kind("d", "neutron:ember_plate[heat=3]"), "cold": Kind("e", "neutron:ember_plate"), "thin": Kind("f", other="neutron:petal_glass_panel[tone=gold]")}
         mats: dict[str, bpy.types.Material] = {}
-        gt.use_real_textures(kinds, mats, [self.jar])
-        look = {k: mats[v.tile] for k, v in kinds.items()}
+        with gt.real_textures(kinds, mats, [self.jar]):
+            self._check_states({k: mats[v.tile] for k, v in kinds.items()}, mats)
+
+    def _check_states(self, look: dict[str, bpy.types.Material], mats: dict[str, bpy.types.Material]) -> None:
         self.assertIs(look["on"], look["also_on"])
         self.assertEqual(5, len(mats))
         self.assertEqual({"on": True, "off": False, "hot": True, "cold": False, "thin": True}, {k: emission(look[k]) > 0 for k in ("on", "off", "hot", "cold", "thin")})
@@ -106,68 +110,56 @@ class RealTextures(unittest.TestCase):
         self.assertTrue(clear(gt.real_material(self.files, "create:window")))
         self.assertFalse(clear(gt.real_material(self.files, "create:andesite_bars")))
 
-    def _scene(self) -> None:
-        mats: dict[str, bpy.types.Material] = {}
-        gt.use_real_textures({"a": Kind("", "create:stone"), "b": Kind("", other="create:andesite_bars"), "c": Kind("", "neutron:riveted_iron")}, mats, [self.jar])
-        for name, m in mats.items():
-            me = bpy.data.meshes.new(name)
-            me.materials.append(m)
-            bpy.context.scene.collection.objects.link(bpy.data.objects.new(name, me))
-        bpy.context.scene.render.filepath = str(self.dir / "still.png")
+    @contextmanager
+    def _scene(self) -> Iterator[bpy.types.Mesh]:
+        """A mesh in foreign stone; the painted palette holds one plain material."""
+        self.kinds, self.mats = {"a": Kind("painted", "create:stone"), "b": Kind("painted", other="create:andesite_bars")}, {"painted": bpy.data.materials.new("painted")}
+        with gt.real_textures(self.kinds, self.mats, [self.jar]):
+            me = bpy.data.meshes.new("wall")
+            me.materials.append(self.mats[self.kinds["a"].tile])
+            bpy.context.scene.collection.objects.link(bpy.data.objects.new("wall", me))
+            yield me
 
-    def _assert_clean(self, blend: Path) -> None:
+    def _assert_no_foreign_pixels(self, blend: Path) -> None:
         raw = blend.read_bytes()
-        for path in (self.jar.parent, self.dir, Path.home(), gt.RESOURCES.parents[3]):
-            self.assertNotIn(str(path).encode(), raw)
+        self.assertNotIn(str(self.jar.parent).encode(), raw)
         for px in (self.stone, self.bars):
             self.assertNotIn(png(px)[33:], raw)
-            self.assertNotIn((px[::-1].astype(np.float32) / 255).tobytes()[:256], raw)
         bpy.ops.wm.open_mainfile(filepath=str(blend))
         wanted = {tuple(c) for c in self.stone[..., :3].reshape(-1, 3).tolist()}
-        kept_ours = False
         for im in bpy.data.images:
-            if im.name.startswith("neutron:"):
-                kept_ours |= im.packed_file is not None
-                continue
             self.assertIsNone(im.packed_file, im.name)
-            self.assertEqual("", im.filepath)
-            if im.size[0]:
-                got = {tuple(c) for c in (np.array(im.pixels[:]).reshape(-1, 4)[:, :3] * 255).round().astype(int).tolist()}
-                self.assertLessEqual(len(got & wanted), 1, im.name)
-        self.assertTrue(kept_ours, "our own tiles are ours to save")
+            got = {tuple(c) for c in (np.array(im.pixels[:]).reshape(-1, 4)[:, :3] * 255).round().astype(int).tolist()}
+            self.assertFalse(got & wanted, im.name)
 
-    def test_a_saved_scene_holds_no_foreign_pixel_and_no_path(self) -> None:
-        def pack_each() -> None:
-            for im in bpy.data.images:
-                im.pack()
+    def test_textures_are_right_inside_and_gone_afterwards_even_after_an_error(self) -> None:
+        with self.assertRaises(ZeroDivisionError), self._scene() as me:
+            got = np.array(bpy.data.images["create:block/stone"].pixels[:]).reshape(16, 16, 4)[::-1]
+            np.testing.assert_array_equal(self.stone, (got * 255).round().astype(np.uint8))
+            1 / 0
+        self.assertEqual(["painted"], [m.name for m in bpy.data.objects["wall"].data.materials])
+        self.assertEqual((["painted"], ["painted"] * 2, []), (list(self.mats), [k.tile for k in self.kinds.values()], [im.name for im in bpy.data.images if im.name.startswith("create:")]))
 
-        def copy_and_pack() -> None:
-            for im in list(bpy.data.images):
-                im.copy().pack()
+    def test_a_saved_scene_holds_no_foreign_pixel(self) -> None:
+        inside, after = self.dir / "inside.blend", self.dir / "after.blend"
+        with self._scene():
+            bpy.ops.file.pack_all()
+            bpy.ops.wm.save_as_mainfile(filepath=str(inside), copy=True, compress=False)
+        bpy.ops.wm.save_as_mainfile(filepath=str(after), compress=False)
+        for blend in (inside, after):
+            self._assert_no_foreign_pixels(blend)
 
-        tries = {"plain": lambda: None, "pack_all": lambda: bpy.ops.file.pack_all(), "each": pack_each, "copies": copy_and_pack, "autopack": lambda: bpy.ops.file.autopack_toggle()}
-        for how, spoil in tries.items():
-            with self.subTest(how):
-                bpy.ops.wm.read_factory_settings(use_empty=True)
-                self._scene()
-                spoil()
-                blend = self.dir / f"{how}.blend"
-                bpy.ops.wm.save_as_mainfile(filepath=str(blend), compress=False)
-                self.assertEqual(str(self.dir / "still.png"), bpy.context.scene.render.filepath)   # the open scene keeps its settings
-                self._assert_clean(blend)
-
-    def test_data_written_as_a_library_is_clean_too(self) -> None:
-        self._scene()
-        bpy.context.scene.render.filepath = ""   # the caller's own setting; no hook runs for a library
-        blend = self.dir / "library.blend"
-        bpy.data.libraries.write(str(blend), {bpy.context.scene}, compress=False)
-        self._assert_clean(blend)
-
-    def test_a_render_still_sees_the_texture(self) -> None:
-        self._scene()
-        im = next(i for i in bpy.data.images if i.name == "create:block/stone")
-        got = (np.array(im.pixels[:]).reshape(16, 16, 4)[::-1] * 255).round().astype(np.uint8)
-        np.testing.assert_array_equal(self.stone, got)
+    def test_nothing_global_stays_behind(self) -> None:
+        hooks = lambda: {n: list(getattr(bpy.app.handlers, n)) for n in dir(bpy.app.handlers) if isinstance(getattr(bpy.app.handlers, n), list)}
+        before = hooks()
+        bpy.context.scene.render.filepath = "//renders/take/frame_"
+        with self._scene():
+            pass
+        blend = self.dir / "other.blend"
+        bpy.ops.wm.save_as_mainfile(filepath=str(blend))
+        bpy.ops.wm.open_mainfile(filepath=str(blend))
+        self.assertEqual("//renders/take/frame_", bpy.context.scene.render.filepath)
+        self.assertEqual(before, hooks())
 
 
 if __name__ == "__main__":

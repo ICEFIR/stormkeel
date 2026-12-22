@@ -11,7 +11,7 @@ import zipfile
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import building_blocks as bb  # noqa: E402
-from ship_parts.game_textures import GameFiles  # noqa: E402
+from ship_parts.game_textures import GameFiles, glow_of  # noqa: E402
 
 FILES = {
     "blockstates/post": {"variants": {"axis=y": {"model": "minecraft:block/post"}, "axis=x": {"model": "minecraft:block/post", "x": 90}}},
@@ -19,7 +19,8 @@ FILES = {
     "blockstates/oven": {"variants": {"heat=0,lit=false": {"model": "block/cold"}, "heat=1,lit=true": {"model": "block/hot"}}},
     "blockstates/oak_log": {"variants": {"axis=x": {"model": "block/hot"}, "axis=y": {"model": "block/cold"}}},
     "blockstates/lamp": {"variants": {"lit=true": {"model": "block/hot"}, "lit=false": {"model": "block/cold"}}},
-    "blockstates/campfire": {"variants": {"lit=false": {"model": "block/cold"}, "lit=true": {"model": "block/hot"}}},
+    "blockstates/campfire": {"variants": {"facing=east,lit=false": {"model": "block/cold"}, "facing=east,lit=true": {"model": "block/hot"}, "facing=north,lit=true": {"model": "block/hot"}}},
+    "blockstates/copper_bulb": {"variants": {"lit=false,powered=false": {"model": "block/cold"}, "lit=true,powered=true": {"model": "block/hot"}}},
     "blockstates/riddle": {"variants": {"mood=glad": {"model": "block/hot"}, "mood=sad": {"model": "block/cold"}}},
     "blockstates/gate": {"multipart": [{"when": {"up": "false"}, "apply": {"model": "block/hot"}}, {"when": {"up": "true"}, "apply": {"model": "block/cold"}}]},
     "models/block/post": {"parent": "minecraft:block/column", "textures": {"end": "minecraft:block/post_top", "side": "minecraft:block/post_side"}},
@@ -71,6 +72,10 @@ class GameTextures(unittest.TestCase):
         for block in ("riddle", "oven[heat=1]", "lamp[lit=maybe]", "lamp[heat=1]", "neutron:riveted_iron[lit=true]"):
             with self.subTest(block), self.assertRaises(KeyError):
                 self.files.faces(block)
+
+    def test_only_the_lit_state_of_a_light_counts(self) -> None:
+        for block, glows in (("campfire", True), ("campfire[facing=east,lit=true]", True), ("campfire[lit=false]", False), ("copper_bulb", False), ("copper_bulb[lit=true,powered=true]", True)):
+            self.assertEqual(glows, glow_of(self.files, block) > 0, block)
 
     def test_our_own_blocks_come_from_this_repository(self) -> None:
         self.assertEqual(("neutron:block/honeyglass", "neutron:block/honeyglass_end"), self.files.faces("neutron:honeyglass"))

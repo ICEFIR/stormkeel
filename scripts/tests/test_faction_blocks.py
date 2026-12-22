@@ -4,6 +4,7 @@ from __future__ import annotations
 import ast
 import json
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -89,6 +90,18 @@ class FactionBlockTiles(unittest.TestCase):
                 rgba = im.convert("RGBA")
                 got = [[rgba.getpixel((x, y)) for x in range(16)] for y in range(16)]
             self.assertEqual(t.pixels(), got, f"{name}: run `just assets-gen`")
+
+
+class CommittedScenes(unittest.TestCase):
+    def test_no_scene_holds_images_of_other_games(self) -> None:
+        """Goes by the names `game_textures.py` gives them; a file Git LFS has not fetched is passed over."""
+        if not shutil.which("zstd"):
+            self.skipTest("zstd is not installed")
+        for name in subprocess.run(["git", "ls-files", "*.blend"], cwd=SCRIPTS.parent, capture_output=True, text=True, check=True).stdout.split("\n"):
+            path = SCRIPTS.parent / name
+            if name and path.read_bytes()[:4] == b"\x28\xb5\x2f\xfd":
+                raw = subprocess.run(["zstd", "-dc", path], capture_output=True, check=True).stdout
+                self.assertFalse(b"IMminecraft:" in raw or b"IMcreate:" in raw, name)
 
 
 class BuildingBlocks(unittest.TestCase):
@@ -204,7 +217,7 @@ class AssetGenerator(unittest.TestCase):
                 self.assertEqual([], gen.check_building_blocks(root))
             left = [str(p) for p in base.rglob("*") if p.is_file() and "riveted_iron_trapdoor" in p.name + p.read_bytes().decode("latin-1")]
             self.assertEqual([], left)
-            self.assertFalse(trapdoors.exists())
+            self.assertEqual({"replace": False, "values": []}, json.loads(trapdoors.read_text(encoding="utf-8")))   # git shows it, nobody loses a file
             self.assertTrue(other.exists())
             for path in (pickaxe, theirs):
                 self.assertIn("neutron:shield_projector", json.loads(path.read_text(encoding="utf-8"))["values"])

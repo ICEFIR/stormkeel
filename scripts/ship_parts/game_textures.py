@@ -4,15 +4,17 @@ Block ids are followed the way the game does it, from blockstate to model to tex
 jars that the mod's own build has downloaded and in this repository's resources. A block may carry a state, written as
 in a command: `neutron:crystal_panel[lit=false]`. Without one it has the state of a newly placed block.
 
-Foreign textures live in memory only. They are never packed, and a save hook strips them from any .blend, where a flat
-color takes their place; this repository is public and must not carry another game's pixels.
+This repository is public and must not carry another game's pixels, so the textures exist only inside the `with` block
+below: they are never packed, and at its end the painted materials are back.
 
     mats = make_koldrun_palette()
-    use_real_textures(KINDS, mats)      # before any `Blocks.mesh()`; then build and show as always
+    with real_textures(KINDS, mats):
+        ...                         # build the meshes, then render
 """
 from __future__ import annotations
 
 from collections.abc import Iterable, Iterator, MutableMapping
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
@@ -31,7 +33,7 @@ GLOW = {"hearth_window": 0.75, "blossom_lamp": 0.9, "crystal_panel": 0.5, "honey
 OTHER_GLOW = {f"minecraft:{k}": v for k, v in {
     "glowstone": 0.8, "sea_lantern": 0.8, "shroomlight": 0.8, "ochre_froglight": 0.8, "verdant_froglight": 0.8, "pearlescent_froglight": 0.8, "jack_o_lantern": 0.5, "beacon": 0.8,
     "lantern": 0.8, "soul_lantern": 0.6, "campfire": 0.6, "soul_campfire": 0.5, "end_rod": 0.8, "torch": 0.8, "soul_torch": 0.6, "crying_obsidian": 0.4, "magma_block": 0.35,
-    "lava": 0.9, "wall_torch": 0.8, "soul_wall_torch": 0.6, "redstone_lamp[lit=true]": 0.8, "copper_bulb[lit=true]": 0.8, "waxed_copper_bulb[lit=true]": 0.8}.items()}
+    "lava": 0.9, "wall_torch": 0.8, "soul_wall_torch": 0.6, "redstone_lamp": 0.8, "copper_bulb": 0.8, "waxed_copper_bulb": 0.8}.items()}
 OTHER_GLOW |= {"create:experience_block": 0.8, "create:refined_radiance_casing": 0.5, "neutron:neutron_crystal_block": 0.6}
 # Newly placed vanilla and Create blocks. The jars do not say, so these come from the running game; a property that is
 # not here, and that changes the look, has to be given.
@@ -179,48 +181,10 @@ def find_jars() -> list[Path]:
 # --- Blender -----------------------------------------------------------------------------------------
 
 
-def _save_clean() -> None:
-    """Hook into saving, once: no foreign pixels and no folder of this computer in the file."""
-    import bpy
-    from bpy.app.handlers import persistent
-    if any(h.__name__ == "_strip_foreign" for h in bpy.app.handlers.save_pre):
-        return
-    kept: list[tuple[Any, str, Any]] = []
-
-    @persistent
-    def _strip_foreign(*_: Any) -> None:
-        for im in bpy.data.images:
-            if im.get(FOREIGN) and im.packed_file:   # someone packed it after us
-                im.unpack(method="REMOVE")
-                im.source = "GENERATED"
-        kept.clear()
-        for screen in bpy.data.screens:   # Blender's file browser remembers the home folder
-            for params in (s.params for a in screen.areas for s in a.spaces if s.type == "FILE_BROWSER" and s.params):
-                kept.append((params, "directory", params.directory))
-                params.directory = b"//"
-        for scene in bpy.data.scenes:
-            if Path(scene.render.filepath).is_absolute():
-                kept.append((scene.render, "filepath", scene.render.filepath))
-                scene.render.filepath = "//" + Path(scene.render.filepath).name
-
-    @persistent
-    def _restore(*_: Any) -> None:
-        for owner, name, value in kept:
-            setattr(owner, name, value)
-        kept.clear()
-
-    bpy.app.handlers.save_pre.append(_strip_foreign)
-    bpy.app.handlers.save_post.append(_restore)
-    bpy.app.handlers.save_post_fail.append(_restore)
-
-
-FOREIGN = "foreign_texture"   # marks an image, and every copy of it, whose pixels are not ours
-
-
 def load_tile(files: GameFiles, texture: str) -> tuple[Any, Any | None]:
     """16x16 image of a texture, and the part that gives light if it is one of our glowing tiles.
 
-    Only the first frame of an animated texture is used. Our own tiles are packed; foreign ones stay in memory.
+    Only the first frame of an animated texture is used.
     """
     import bpy
     import numpy as np
@@ -236,17 +200,9 @@ def load_tile(files: GameFiles, texture: str) -> tuple[Any, Any | None]:
     def image(label: str, data: Any) -> Any:
         im = bpy.data.images.new(label, w, w, alpha=True)
         im.alpha_mode = "CHANNEL_PACKED"
-        if space != "neutron":
-            im[FOREIGN] = True
-            im.generated_color = (*_mean(data), 1.0)   # all that a saved scene keeps of it
         im.pixels.foreach_set(data.ravel())
         im.update()
-        if space == "neutron":
-            im.pack()
         return im
-
-    if space != "neutron":
-        _save_clean()
 
     tile = faction_blocks.shipped_tiles().get(name.removeprefix("block/")) if space == "neutron" else None
     glow = None
@@ -308,7 +264,7 @@ def glow_of(files: GameFiles, block: str) -> float:
     space, name = _split(plain)
     ours = building_blocks.find(name) if space == "neutron" else None
     if not ours:
-        return OTHER_GLOW.get(files.key(block), 0.0)
+        return 0.0 if state.get("lit") == "false" else OTHER_GLOW.get(plain, 0.0)
     m = ours[0]
     level = next(v for k, v in building_blocks.lights(m).items() if not k or state.get(k.split("=")[0]) == k.split("=")[1])
     return GLOW[m.id] if level else 0.0
@@ -329,7 +285,6 @@ def _pixels(im: Any) -> Any:
 
 
 def _mean(px: Any) -> list[float]:
-    px = px.reshape(-1, 4)
     seen = px[px[:, 3] > 0.5]
     return seen[:, :3].mean(0).tolist() if len(seen) else [0.5] * 3
 
@@ -342,24 +297,35 @@ def _fill_holes(im: Any) -> None:
         px[:, 3] = 1.0
         im.pixels.foreach_set(px.ravel())
         im.update()
-        if not im.get(FOREIGN):
-            im.pack()
 
 
-def use_real_textures(kinds: MutableMapping[str, Any], mats: MutableMapping[str, Any], jars: Iterable[Path] = ()) -> list[str]:
-    """Point every kind of a `block_grid` table at its real block and add the materials; returns what is now drawn for real.
+@contextmanager
+def real_textures(kinds: MutableMapping[str, Any], mats: MutableMapping[str, Any], jars: Iterable[Path] = ()) -> Iterator[None]:
+    """Draw every kind of a `block_grid` table as its real block; afterwards, also after an error, all is as it was.
 
-    Kinds are named tuples with `tile`, `cube` and `other`; a block may carry a state, and each state gets its own material. Call it before a mesh is built, because meshes are sorted by tile.
+    Kinds are named tuples with `tile`, `cube` and `other`; a block may carry a state, and each state gets its own material.
+    Build meshes inside, because they are sorted by tile. They stay, and go back to the painted material.
     """
-    files = GameFiles(jars)
-    done = []
-    for key, kind in list(kinds.items()):
-        block = kind.cube or kind.other
-        if not block or block in MODELED:
-            continue
-        name = files.key(block)
-        if name not in mats:
-            mats[name] = real_material(files, name)
-            done.append(name)
-        kinds[key] = kind._replace(tile=name)
-    return done
+    import bpy
+    files, before, painted = GameFiles(jars), dict(kinds), {}
+    try:
+        for key, kind in before.items():
+            block = kind.cube or kind.other
+            if not block or block in MODELED:
+                continue
+            name = files.key(block)
+            if name not in mats:
+                mats[name] = real_material(files, name)
+                painted[name] = mats.get(kind.tile)
+            kinds[key] = kind._replace(tile=name)
+        yield
+    finally:
+        kinds.update(before)
+        for name, original in painted.items():
+            real = mats.pop(name)
+            images = {n.image for n in real.node_tree.nodes if n.type == "TEX_IMAGE"}
+            if original:
+                real.user_remap(original)
+            bpy.data.materials.remove(real)
+            for im in images:
+                bpy.data.images.remove(im)

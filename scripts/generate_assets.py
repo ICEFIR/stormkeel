@@ -343,11 +343,9 @@ def write_building_blocks(root: Path) -> None:
         tile_image(tile).save(path)
     for rel in sorted({*before["tags"], *now["tags"]}):
         path, ours = base / rel, now["tags"].get(rel, [])
-        found = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
+        found = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
         tag = merged_tag(found or {"replace": False}, ours, set(before["tags"].get(rel, [])) - set(ours))
-        if tag == {"replace": False, "values": []}:   # says nothing, so nobody needs the file
-            path.unlink(missing_ok=True)
-        elif tag != found:
+        if tag != found and (found or ours):
             write(rel, tag)
     lang = json.loads((base / LANG).read_text(encoding="utf-8")) if (base / LANG).is_file() else {}
     dropped = set(before["names"]) - set(now["names"])

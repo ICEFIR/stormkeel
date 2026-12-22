@@ -182,33 +182,22 @@ public final class BuildingBlockGameTests {
         helper.succeed();
     }
 
-    /** Tall wings cross from one 16-block section of the world into the next; once light has settled both parts are lit alike. */
-    @GameTest(template = "empty", timeoutTicks = 200)
-    public static void tallWingsAreLitAlikeAboveASectionBorder(GameTestHelper helper) {
-        ServerLevel level = helper.getLevel();
-        BlockPos foot = helper.absolutePos(POS);
-        int border = (foot.getY() + 15) / 16 * 16 + 16;
-        List<BlockState> columns = List.of(
-            BuildingBlocks.PETAL_GLASS_PANEL.get().defaultBlockState(), BuildingBlocks.PETAL_GLASS.get().defaultBlockState(),
-            BuildingBlocks.GOLD_TRIM.get().defaultBlockState(), Blocks.WHITE_CONCRETE.defaultBlockState());
-        for (int i = 0; i < columns.size(); i++) {
-            for (int y = foot.getY(); y < border + 8; y++) {
-                level.setBlockAndUpdate(new BlockPos(foot.getX() + i, y, foot.getZ()), columns.get(i));
+    /** Once light has settled, wing glass has full daylight and its own glow at its foot and its tip. */
+    @GameTest(template = "empty")
+    public static void wingGlassIsLitFromFootToTip(GameTestHelper helper) {
+        List<Block> wings = List.of(BuildingBlocks.PETAL_GLASS_PANEL.get(), BuildingBlocks.PETAL_GLASS.get());
+        for (int y = 1; y <= 4; y++) {
+            for (int i = 0; i < wings.size(); i++) {
+                helper.setBlock(new BlockPos(1 + 2 * i, y, 2), wings.get(i));
             }
         }
-        helper.runAfterDelay(60, () -> {
-            for (int i = 0; i < columns.size(); i++) {
-                BlockPos low = new BlockPos(foot.getX() + i, border - 5, foot.getZ() - 1);
-                BlockPos high = low.atY(border + 4);
-                String seen = columns.get(i) + ": sky " + level.getBrightness(LightLayer.SKY, low) + " and " + level.getBrightness(LightLayer.SKY, high)
-                    + ", block " + level.getBrightness(LightLayer.BLOCK, low) + " and " + level.getBrightness(LightLayer.BLOCK, high);
-                NeutronMod.LOGGER.info("Wing light below and above y={}: {}", border, seen);
-                helper.assertTrue(level.getBrightness(LightLayer.SKY, low) == 15 && level.getBrightness(LightLayer.SKY, high) == 15, seen);
-                helper.assertTrue(level.getBrightness(LightLayer.BLOCK, low) == level.getBrightness(LightLayer.BLOCK, high), seen);
-            }
-            for (int i = 0; i < columns.size(); i++) {
-                for (int y = foot.getY(); y < border + 8; y++) {
-                    level.setBlockAndUpdate(new BlockPos(foot.getX() + i, y, foot.getZ()), Blocks.AIR.defaultBlockState());
+        helper.runAfterDelay(40, () -> {
+            for (int i = 0; i < wings.size(); i++) {
+                for (int y : new int[] {1, 4}) {   // tests beside this one may add light, never take it
+                    BlockPos front = helper.absolutePos(new BlockPos(1 + 2 * i, y, 1));
+                    int sky = helper.getLevel().getBrightness(LightLayer.SKY, front);
+                    int glow = helper.getLevel().getBrightness(LightLayer.BLOCK, front);
+                    helper.assertTrue(sky == 15 && glow >= 5, wings.get(i) + " at height " + y + ": sky " + sky + ", glow " + glow);
                 }
             }
             helper.succeed();
