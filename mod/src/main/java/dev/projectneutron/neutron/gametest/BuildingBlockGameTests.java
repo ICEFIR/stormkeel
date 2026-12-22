@@ -11,6 +11,7 @@ import dev.projectneutron.neutron.block.ClockFaceBlock;
 import dev.projectneutron.neutron.block.CrystalWindowBlock;
 import dev.projectneutron.neutron.block.FishingNetBlock;
 import dev.projectneutron.neutron.block.GalleryWindow;
+import dev.projectneutron.neutron.block.GreatClockBlock;
 import dev.projectneutron.neutron.block.PetalGlassVeinBlock;
 import dev.projectneutron.neutron.block.RuneInlayBlock;
 import dev.projectneutron.neutron.block.RunePlateBlock;
@@ -109,6 +110,7 @@ public final class BuildingBlockGameTests {
             helper.assertTrue(block.asItem() instanceof BlockItem, deferred.getId() + " has no item");
             for (BlockState state : block.getStateDefinition().getPossibleStates()) {
                 int count = block instanceof SlabBlock && state.getValue(SlabBlock.TYPE) == SlabType.DOUBLE || block instanceof UprightSlabBlock && state.getValue(UprightSlabBlock.SIDE) == UprightSlabBlock.Side.DOUBLE ? 2
+                    : state.hasProperty(GreatClockBlock.PART) && state.getValue(GreatClockBlock.PART) != GreatClockBlock.MIDDLE ? 0
                     : state.is(BuildingBlocks.CRYSTAL_CONDUIT.get()) ? (int) ConduitBlock.FACES.values().stream().filter(state::getValue).count() : 1;
                 List<ItemStack> drops = Block.getDrops(state, helper.getLevel(), helper.absolutePos(POS), null, null, pickaxe);
                 helper.assertTrue(
@@ -222,11 +224,11 @@ public final class BuildingBlockGameTests {
     public static void everyStateGivesItsOwnLight(GameTestHelper helper) {
         Map<String, Integer> steady = new TreeMap<>(Map.of("quenchglass", 5, "quenchglass_pane", 5, "gallery_window", 6, "gallery_window_steep_slope", 6));
         steady.putAll(Map.of("honeyglass", 8, "honeyglass_pane", 8, "ember_seam", 3, "hearth_window", 13, "hearth_window_pane", 13, "brass_window", 13, "brass_window_pane", 13, "blossom_lamp", 15, "dusk_window", 6, "crystal_window", 7));
-        steady.put("great_clock_face", 9);
         Map<BuildingBlocks.Tone, Integer> tones = Map.of(BuildingBlocks.Tone.CALM, 6, BuildingBlocks.Tone.AMBER, 9, BuildingBlocks.Tone.GOLD, 12);
         for (DeferredBlock<? extends Block> block : BuildingBlocks.all()) {
             for (BlockState state : block.get().getStateDefinition().getPossibleStates()) {
-                int wanted = state.is(BuildingBlocks.RUNE_PLATE.get()) ? (state.getValue(RunePlateBlock.LIT) ? 7 : 0)
+                int wanted = state.hasProperty(GreatClockBlock.PART) ? (state.getValue(GreatClockBlock.PART) == GreatClockBlock.MIDDLE ? 9 : 0)
+                    : state.is(BuildingBlocks.RUNE_PLATE.get()) ? (state.getValue(RunePlateBlock.LIT) ? 7 : 0)
                     : state.hasProperty(ConduitBlock.GLOW) ? List.of(0, 3, 6, 10).get(state.getValue(ConduitBlock.GLOW))
                     : state.hasProperty(RuneInlayBlock.GLOW) ? Map.of(RuneInlayBlock.Glow.DARK, 0, RuneInlayBlock.Glow.DULL, 2, RuneInlayBlock.Glow.LIT, 7).get(state.getValue(RuneInlayBlock.GLOW))
                     : state.hasProperty(BuildingBlocks.HEAT) ? List.of(0, 4, 8, 12).get(state.getValue(BuildingBlocks.HEAT))
@@ -465,29 +467,28 @@ public final class BuildingBlockGameTests {
         helper.succeed();
     }
 
-    /** A clock looks away from its wall; an empty hand runs it through all 48 quarters of its day, and sneaking skips an hour. */
+    /** A small clock looks away from its wall; an empty hand runs it through all 48 quarters of its day, and sneaking skips an hour. */
     @GameTest(template = "empty")
     public static void clocksLookAwayFromTheirWallAndCanBeSet(GameTestHelper helper) {
-        for (ClockFaceBlock clock : List.of(BuildingBlocks.CLOCK_FACE.get(), BuildingBlocks.GREAT_CLOCK_FACE.get())) {
-            for (Direction side : Direction.Plane.HORIZONTAL) {
-                helper.assertTrue(clickedOn(helper, clock, side).getValue(ClockFaceBlock.FACING) == side, clock + " must look " + side);
-            }
-            BlockState start = clock.defaultBlockState();
-            helper.setBlock(POS, start);
-            Player player = helper.makeMockPlayer(GameType.CREATIVE);
-            for (int i = 1; i <= 48; i++) {
-                helper.useBlock(POS, player);
-                BlockState wanted = start.setValue(ClockFaceBlock.HOUR, i / 4 % 12).setValue(ClockFaceBlock.QUARTER, i % 4);
-                helper.assertTrue(helper.getBlockState(POS).equals(wanted), "wanted " + wanted + ", got " + helper.getBlockState(POS));
-            }
-            player.setShiftKeyDown(true);
-            helper.useBlock(POS, player);
-            BlockState later = start.setValue(ClockFaceBlock.HOUR, 1);
-            helper.assertTrue(helper.getBlockState(POS).equals(later), "sneaking must skip an hour, got " + helper.getBlockState(POS));
-            player.getAbilities().mayBuild = false;
-            helper.useBlock(POS, player);
-            helper.assertTrue(helper.getBlockState(POS).equals(later), "a player who may not build must not set a clock");
+        ClockFaceBlock clock = BuildingBlocks.CLOCK_FACE.get();
+        for (Direction side : Direction.Plane.HORIZONTAL) {
+            helper.assertTrue(clickedOn(helper, clock, side).getValue(ClockFaceBlock.FACING) == side, clock + " must look " + side);
         }
+        BlockState start = clock.defaultBlockState();
+        helper.setBlock(POS, start);
+        Player player = helper.makeMockPlayer(GameType.CREATIVE);
+        for (int i = 1; i <= 48; i++) {
+            helper.useBlock(POS, player);
+            BlockState wanted = start.setValue(ClockFaceBlock.HOUR, i / 4 % 12).setValue(ClockFaceBlock.QUARTER, i % 4);
+            helper.assertTrue(helper.getBlockState(POS).equals(wanted), "wanted " + wanted + ", got " + helper.getBlockState(POS));
+        }
+        player.setShiftKeyDown(true);
+        helper.useBlock(POS, player);
+        BlockState later = start.setValue(ClockFaceBlock.HOUR, 1);
+        helper.assertTrue(helper.getBlockState(POS).equals(later), "sneaking must skip an hour, got " + helper.getBlockState(POS));
+        player.getAbilities().mayBuild = false;
+        helper.useBlock(POS, player);
+        helper.assertTrue(helper.getBlockState(POS).equals(later), "a player who may not build must not set a clock");
         helper.succeed();
     }
 
@@ -515,7 +516,7 @@ public final class BuildingBlockGameTests {
     /** Put into water, a clock or a net keeps the water; a stream beside it flows round it. */
     @GameTest(template = "empty", timeoutTicks = 60)
     public static void waterWashesNeitherClockNorNetAway(GameTestHelper helper) {
-        List<Block> things = List.of(BuildingBlocks.CLOCK_FACE.get(), BuildingBlocks.GREAT_CLOCK_FACE.get(), BuildingBlocks.FISHING_NET.get());
+        List<Block> things = List.of(BuildingBlocks.CLOCK_FACE.get(), BuildingBlocks.FISHING_NET.get());
         for (Block thing : things) {
             helper.setBlock(POS, Blocks.WATER);
             BlockState wet = clickedOn(helper, thing, Direction.UP);

@@ -970,10 +970,19 @@
       "default": {
         "facing": "north",
         "hour": "0",
-        "quarter": "0"
+        "quarter": "0",
+        "part": "4"
       },
       "light": {
-        "": 9
+        "part=0": 0,
+        "part=1": 0,
+        "part=2": 0,
+        "part=3": 0,
+        "part=4": 9,
+        "part=5": 0,
+        "part=6": 0,
+        "part=7": 0,
+        "part=8": 0
       },
       "tool": "pickaxe",
       "stone_tool": false
@@ -981,7 +990,8 @@
     "neutron:fishing_net": {
       "default": {
         "facing": "north",
-        "form": "heap"
+        "form": "heap",
+        "loose": "false"
       },
       "light": {
         "": 0

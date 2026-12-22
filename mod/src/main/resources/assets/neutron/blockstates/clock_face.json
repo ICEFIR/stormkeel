@@ -37,6 +37,25 @@
     },
     {
       "apply": {
+        "model": "neutron:block/clock_face",
+        "x": 270,
+        "y": 180
+      },
+      "when": {
+        "facing": "up"
+      }
+    },
+    {
+      "apply": {
+        "model": "neutron:block/clock_face",
+        "x": 90
+      },
+      "when": {
+        "facing": "down"
+      }
+    },
+    {
+      "apply": {
         "model": "neutron:block/clock_face_hour_0"
       },
       "when": {
@@ -71,6 +90,27 @@
       },
       "when": {
         "facing": "west",
+        "hour": "0"
+      }
+    },
+    {
+      "apply": {
+        "model": "neutron:block/clock_face_hour_0",
+        "x": 270,
+        "y": 180
+      },
+      "when": {
+        "facing": "up",
+        "hour": "0"
+      }
+    },
+    {
+      "apply": {
+        "model": "neutron:block/clock_face_hour_0",
+        "x": 90
+      },
+      "when": {
+        "facing": "down",
         "hour": "0"
       }
     },
@@ -115,6 +155,27 @@
     },
     {
       "apply": {
+        "model": "neutron:block/clock_face_hour_1",
+        "x": 270,
+        "y": 180
+      },
+      "when": {
+        "facing": "up",
+        "hour": "1"
+      }
+    },
+    {
+      "apply": {
+        "model": "neutron:block/clock_face_hour_1",
+        "x": 90
+      },
+      "when": {
+        "facing": "down",
+        "hour": "1"
+      }
+    },
+    {
+      "apply": {
         "model": "neutron:block/clock_face_hour_2"
       },
       "when": {
@@ -149,6 +210,27 @@
       },
       "when": {
         "facing": "west",
+        "hour": "2"
+      }
+    },
+    {
+      "apply": {
+        "model": "neutron:block/clock_face_hour_2",
+        "x": 270,
+        "y": 180
+      },
+      "when": {
+        "facing": "up",
+        "hour": "2"
+      }
+    },
+    {
+      "apply": {
+        "model": "neutron:block/clock_face_hour_2",
+        "x": 90
+      },
+      "when": {
+        "facing": "down",
         "hour": "2"
       }
     },
@@ -193,6 +275,27 @@
     },
     {
       "apply": {
+        "model": "neutron:block/clock_face_hour_3",
+        "x": 270,
+        "y": 180
+      },
+      "when": {
+        "facing": "up",
+        "hour": "3"
+      }
+    },
+    {
+      "apply": {
+        "model": "neutron:block/clock_face_hour_3",
+        "x": 90
+      },
+      "when": {
+        "facing": "down",
+        "hour": "3"
+      }
+    },
+    {
+      "apply": {
         "model": "neutron:block/clock_face_hour_4"
       },
       "when": {
@@ -227,6 +330,27 @@
       },
       "when": {
         "facing": "west",
+        "hour": "4"
+      }
+    },
+    {
+      "apply": {
+        "model": "neutron:block/clock_face_hour_4",
+        "x": 270,
+        "y": 180
+      },
+      "when": {
+        "facing": "up",
+        "hour": "4"
+      }
+    },
+    {
+      "apply": {
+        "model": "neutron:block/clock_face_hour_4",
+        "x": 90
+      },
+      "when": {
+        "facing": "down",
         "hour": "4"
       }
     },
@@ -271,6 +395,27 @@
     },
     {
       "apply": {
+        "model": "neutron:block/clock_face_hour_5",
+        "x": 270,
+        "y": 180
+      },
+      "when": {
+        "facing": "up",
+        "hour": "5"
+      }
+    },
+    {
+      "apply": {
+        "model": "neutron:block/clock_face_hour_5",
+        "x": 90
+      },
+      "when": {
+        "facing": "down",
+        "hour": "5"
+      }
+    },
+    {
+      "apply": {
         "model": "neutron:block/clock_face_hour_6"
       },
       "when": {
@@ -305,6 +450,27 @@
       },
       "when": {
         "facing": "west",
+        "hour": "6"
+      }
+    },
+    {
+      "apply": {
+        "model": "neutron:block/clock_face_hour_6",
+        "x": 270,
+        "y": 180
+      },
+      "when": {
+        "facing": "up",
+        "hour": "6"
+      }
+    },
+    {
+      "apply": {
+        "model": "neutron:block/clock_face_hour_6",
+        "x": 90
+      },
+      "when": {
+        "facing": "down",
         "hour": "6"
       }
     },
@@ -349,6 +515,27 @@
     },
     {
       "apply": {
+        "model": "neutron:block/clock_face_hour_7",
+        "x": 270,
+        "y": 180
+      },
+      "when": {
+        "facing": "up",
+        "hour": "7"
+      }
+    },
+    {
+      "apply": {
+        "model": "neutron:block/clock_face_hour_7",
+        "x": 90
+      },
+      "when": {
+        "facing": "down",
+        "hour": "7"
+      }
+    },
+    {
+      "apply": {
         "model": "neutron:block/clock_face_hour_8"
       },
       "when": {
@@ -383,6 +570,27 @@
       },
       "when": {
         "facing": "west",
+        "hour": "8"
+      }
+    },
+    {
+      "apply": {
+        "model": "neutron:block/clock_face_hour_8",
+        "x": 270,
+        "y": 180
+      },
+      "when": {
+        "facing": "up",
+        "hour": "8"
+      }
+    },
+    {
+      "apply": {
+        "model": "neutron:block/clock_face_hour_8",
+        "x": 90
+      },
+      "when": {
+        "facing": "down",
         "hour": "8"
       }
     },
@@ -427,6 +635,27 @@
     },
     {
       "apply": {
+        "model": "neutron:block/clock_face_hour_9",
+        "x": 270,
+        "y": 180
+      },
+      "when": {
+        "facing": "up",
+        "hour": "9"
+      }
+    },
+    {
+      "apply": {
+        "model": "neutron:block/clock_face_hour_9",
+        "x": 90
+      },
+      "when": {
+        "facing": "down",
+        "hour": "9"
+      }
+    },
+    {
+      "apply": {
         "model": "neutron:block/clock_face_hour_10"
       },
       "when": {
@@ -461,6 +690,27 @@
       },
       "when": {
         "facing": "west",
+        "hour": "10"
+      }
+    },
+    {
+      "apply": {
+        "model": "neutron:block/clock_face_hour_10",
+        "x": 270,
+        "y": 180
+      },
+      "when": {
+        "facing": "up",
+        "hour": "10"
+      }
+    },
+    {
+      "apply": {
+        "model": "neutron:block/clock_face_hour_10",
+        "x": 90
+      },
+      "when": {
+        "facing": "down",
         "hour": "10"
       }
     },
@@ -505,6 +755,27 @@
     },
     {
       "apply": {
+        "model": "neutron:block/clock_face_hour_11",
+        "x": 270,
+        "y": 180
+      },
+      "when": {
+        "facing": "up",
+        "hour": "11"
+      }
+    },
+    {
+      "apply": {
+        "model": "neutron:block/clock_face_hour_11",
+        "x": 90
+      },
+      "when": {
+        "facing": "down",
+        "hour": "11"
+      }
+    },
+    {
+      "apply": {
         "model": "neutron:block/clock_face_quarter_0"
       },
       "when": {
@@ -539,6 +810,27 @@
       },
       "when": {
         "facing": "west",
+        "quarter": "0"
+      }
+    },
+    {
+      "apply": {
+        "model": "neutron:block/clock_face_quarter_0",
+        "x": 270,
+        "y": 180
+      },
+      "when": {
+        "facing": "up",
+        "quarter": "0"
+      }
+    },
+    {
+      "apply": {
+        "model": "neutron:block/clock_face_quarter_0",
+        "x": 90
+      },
+      "when": {
+        "facing": "down",
         "quarter": "0"
       }
     },
@@ -583,6 +875,27 @@
     },
     {
       "apply": {
+        "model": "neutron:block/clock_face_quarter_1",
+        "x": 270,
+        "y": 180
+      },
+      "when": {
+        "facing": "up",
+        "quarter": "1"
+      }
+    },
+    {
+      "apply": {
+        "model": "neutron:block/clock_face_quarter_1",
+        "x": 90
+      },
+      "when": {
+        "facing": "down",
+        "quarter": "1"
+      }
+    },
+    {
+      "apply": {
         "model": "neutron:block/clock_face_quarter_2"
       },
       "when": {
@@ -622,6 +935,27 @@
     },
     {
       "apply": {
+        "model": "neutron:block/clock_face_quarter_2",
+        "x": 270,
+        "y": 180
+      },
+      "when": {
+        "facing": "up",
+        "quarter": "2"
+      }
+    },
+    {
+      "apply": {
+        "model": "neutron:block/clock_face_quarter_2",
+        "x": 90
+      },
+      "when": {
+        "facing": "down",
+        "quarter": "2"
+      }
+    },
+    {
+      "apply": {
         "model": "neutron:block/clock_face_quarter_3"
       },
       "when": {
@@ -656,6 +990,27 @@
       },
       "when": {
         "facing": "west",
+        "quarter": "3"
+      }
+    },
+    {
+      "apply": {
+        "model": "neutron:block/clock_face_quarter_3",
+        "x": 270,
+        "y": 180
+      },
+      "when": {
+        "facing": "up",
+        "quarter": "3"
+      }
+    },
+    {
+      "apply": {
+        "model": "neutron:block/clock_face_quarter_3",
+        "x": 90
+      },
+      "when": {
+        "facing": "down",
         "quarter": "3"
       }
     }
