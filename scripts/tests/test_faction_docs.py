@@ -39,16 +39,41 @@ class FactionDocsTest(unittest.TestCase):
         self.assertNotEqual(SOURCE, changed)
         self.assertNotEqual(faction_docs.generate(SOURCE)[faction_docs.PAGE], faction_docs.generate(changed)[faction_docs.PAGE])
 
+    def copy_pages(self, root: Path) -> list[str]:
+        listed = subprocess.run(["git", "-C", str(ROOT), "ls-files", "*.md", "config/balance/factions.toml", "config/docs-check.toml"],
+                                capture_output=True, text=True, check=True).stdout.split()
+        for path in listed:
+            (root / path).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(ROOT / path, root / path)
+        subprocess.run(["git", "init", "-q", str(root)], check=True)
+        subprocess.run(["git", "-C", str(root), "add", "-A"], check=True)
+        return listed
+
+    def test_a_name_in_use_is_refused_and_nothing_is_written(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            listed = self.copy_pages(root)
+            before = {p: (root / p).read_text() for p in listed}
+            data = faction_docs.tomllib.loads(SOURCE)
+            other = next(f for f in data["faction"] if f["id"] == "solaric_trader")
+            retired = faction_docs.tomllib.loads(before["config/docs-check.toml"])["retired"][0]
+            for taken in (other["name"], other["name"].lower(), other["town"], "Kraganvil", "Sapperch", retired):
+                for field in ("name", "town"):
+                    with self.assertRaises(SystemExit, msg=taken):
+                        faction_docs.rename(root, "solaric_hawk", taken, field)
+            self.assertEqual(before, {p: (root / p).read_text() for p in listed})
+
+    def test_wars_are_counted_over_all_pairs(self):
+        data = faction_docs.tomllib.loads(SOURCE)
+        self.assertEqual(faction_docs.wars(data), 3)
+        data["default_relation"]["raiders"] = faction_docs.WAR_AT  # the Rust test in factions.rs expects the same
+        self.assertEqual(faction_docs.wars(data), 18)
+        self.assertIn("18 pairs start at war", faction_docs.page(data))
+
     def test_one_rename_reaches_every_page_and_the_map(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
-            listed = subprocess.run(["git", "-C", str(ROOT), "ls-files", "*.md", "config/balance/factions.toml", "config/docs-check.toml"],
-                                    capture_output=True, text=True, check=True).stdout.split()
-            for path in listed:
-                (root / path).parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy(ROOT / path, root / path)
-            subprocess.run(["git", "init", "-q", td], check=True)
-            subprocess.run(["git", "-C", td, "add", "-A"], check=True)
+            listed = self.copy_pages(root)
             for faction in faction_docs.tomllib.loads(SOURCE)["faction"]:
                 faction_docs.rename(root, faction["id"], f"Zz{faction['id'].title().replace('_', '')}")
             source = (root / faction_docs.SOURCE).read_text()

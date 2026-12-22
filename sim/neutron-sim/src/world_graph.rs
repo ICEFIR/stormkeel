@@ -149,7 +149,7 @@ impl MacroWorldSim {
             }
             cities.push(CityNode {
                 id,
-                name: cfg.factions.market_name(bloc),
+                name: cfg.factions.market_name(bloc).to_string(),
                 tier,
                 position: pos,
                 market,
@@ -1128,7 +1128,7 @@ pub fn run_economy_soak(cfg: &BalanceConfig, hours: u64, seed: u64) -> EconomySo
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::balance::TieKind;
+    use crate::factions::TieKind;
 
     const SEEDS: [u64; 5] = [1, 7, 42, 1337, 90210];
 

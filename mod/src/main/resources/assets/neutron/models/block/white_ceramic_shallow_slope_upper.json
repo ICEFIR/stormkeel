@@ -1,0 +1,10 @@
+{
+  "parent": "minecraft:block/block",
+  "loader": "neoforge:obj",
+  "model": "neutron:models/block/shallow_slope_upper.obj",
+  "textures": {
+    "side": "neutron:block/white_ceramic",
+    "slant": "neutron:block/white_ceramic",
+    "particle": "neutron:block/white_ceramic"
+  }
+}
