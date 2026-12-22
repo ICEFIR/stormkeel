@@ -45,6 +45,8 @@
     "neutron:holdstone_brick_stairs",
     "neutron:holdstone_brick_slab",
     "neutron:holdstone_brick_wall",
-    "neutron:holdstone_pillar"
+    "neutron:holdstone_pillar",
+    "neutron:riveted_bronze_wall",
+    "neutron:ember_seam"
   ]
 }
