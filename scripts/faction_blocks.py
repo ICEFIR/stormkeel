@@ -146,6 +146,83 @@ def plate_joined(alone: Tile, frame: int, joined: int) -> Tile:
     return _drawn(out)
 
 
+def _inner_corners(g: Grid, joined: int, gold: str, shade: str) -> None:
+    """Closes a line around a band where the band turns: a pixel of it, and its shade beside, in each corner without a block between two joined sides."""
+    for bit, sides, x, y in ((16, 3, 15, 0), (32, 6, 15, 15), (64, 12, 0, 15), (128, 9, 0, 0)):
+        if joined & sides == sides and not joined & bit:
+            inwards_x, inwards_y = (1 if x == 0 else -1), (1 if y == 0 else -1)
+            g.dots(shade, (x + inwards_x, y), (x, y + inwards_y), (x + inwards_x, y + inwards_y)).dots(gold, (x, y))
+
+
+def bronze_trim_joined(joined: int) -> Tile:
+    """A band of any width: the cast frame runs around all of it, and in the long sunk channel each block keeps its raised boss."""
+    channel = Grid("b").box((6, 10), (6, 10), "c").box((6, 9), (6, 7), "d").box((6, 7), (6, 9), "d").box((6, 10), (9, 10), "a").box((9, 10), (6, 10), "a")
+    alone = bronze_trim()
+    if not joined & 15:
+        return alone
+    old, out = alone.pixels(), Tile(channel.rows(), alone.inks).pixels()
+    for y in range(N):
+        for x in range(N):
+            depth, side = _edge(joined, x, y)
+            if depth < 4:   # the frame's profile, taken where no corner is near
+                out[y][x] = {"up": old[depth][8], "down": old[N - 1 - depth][8], "left": old[8][depth], "right": old[8][N - 1 - depth]}[side]
+    return _drawn(out)
+
+
+# A thin glint runs along a gold beam through three blocks. Its pieces, from the lowest up, lie where the sheet has a set of neighbours
+# that never shows: a corner without the side next to it. By the set they are drawn for, the bit they start from; `client/JoinedBlocks.java` knows the same.
+BEAM_GLINTS = {255: (0, 16), 5: (5, 16), 205: (205, 16), 55: (55, 64)}
+GLINT_ROWS = (((0, 10), (0, 4)), ((0, 16), (0, 16)), ((6, 16), (11, 16)))   # of the long line and of the short one beside it
+
+
+def gold_trim_joined(joined: int) -> Tile:
+    """One forged beam of any width: a lip along its outer sides only, a fine line where two beams lie together, and bright cut ends."""
+    shine = next(((whole, k) for whole, (base, first) in BEAM_GLINTS.items() for k in range(3) if joined == base | first * (k + 1)), None)
+    if shine:
+        joined = shine[0]
+    if not joined & 15:
+        return gold_trim()
+    up, right, down, left = (bool(joined >> i & 1) for i in range(4))
+    g = Grid("c")
+    for shut, x in ((not left, 0), (not right, 12)):
+        if shut:
+            g.box((x, x + 1), (0, 16), "e").box((x + 1, x + 3), (0, 16), "d").box((x + 3, x + 4), (0, 16), "a")
+    if left:
+        g.box((0, 1), (0, 16), "d")
+    g.box((15, 16), (0, 16), "b") if right else g.box((11, 12), (0, 16), "b")
+    if not up:
+        g.box((0, 16), (0, 1), "e")
+    if not down:
+        g.box((0, 16), (15, 16), "a")
+    _inner_corners(g, joined, "e", "a")
+    inks = gold_trim().inks
+    if shine:
+        for x, rows in zip((6, 8), GLINT_ROWS[shine[1]]):
+            g.box((x, x + 1), rows, "h")
+    return Tile(g.rows(), inks | {"h": _mix(inks["c"], inks["e"], 0.7)})
+
+
+def vermilion_inlay_joined(joined: int) -> Tile:
+    """A lacquered band of any height between two gold lines, closed by gold at its ends; the lozenges run on inside."""
+    if not joined & 15:
+        return vermilion_inlay()
+    up, right, down, left = (bool(joined >> i & 1) for i in range(4))
+    g = Grid("c")
+    for x in (4, 12):
+        for j, half in enumerate((1, 2, 3, 3, 2, 1)):
+            g.box((x - half, x + half), (5 + j, 6 + j), "d")
+    if not left:
+        g.box((0, 1), (0, 16), "g").box((1, 2), (0, 16), "b")
+    if not right:
+        g.box((14, 15), (0, 16), "b").box((15, 16), (0, 16), "f")
+    if not up:
+        g.box((0, 16), (0, 1), "g").box((0 if left else 1, 16 if right else 15), (1, 2), "b")
+    if not down:
+        g.box((0 if left else 1, 16 if right else 15), (14, 15), "b").box((0, 16), (15, 16), "f")
+    _inner_corners(g, joined, "g", "b")
+    return Tile(g.rows(), vermilion_inlay().inks)
+
+
 def outlined(alone: Tile, joined: int) -> Tile:
     """Riveted metal and brass keep every plate's own relief, seams and small parts; only the edge around all of them is stronger."""
     if not joined & 15:
@@ -750,6 +827,7 @@ JOINED: dict[str, Callable[[int], Tile]] = {
     "white_ceramic": lambda k: plate_joined(white_ceramic(), 1, k), "dusk_plate": lambda k: plate_joined(dusk_plate(), 1, k),
     **{name: (lambda k, name=name: outlined(shipped_tile(name), k)) for name in ("riveted_iron", "riveted_bronze", "brass_plate", "brass_window")},
     "hearth_window": hearth_window_joined,
+    "bronze_trim": bronze_trim_joined, "gold_trim": gold_trim_joined, "vermilion_inlay": vermilion_inlay_joined,
     **{f"petal_glass_{t}{end}": (lambda k, t=t, end=end: petal_glass_joined(t, bool(end), k)) for t in PETAL for end in ("", "_glint")},
     **{f"crystal_panel{end}": (lambda k, end=end: crystal_panel_joined(shipped_tile(f"crystal_panel{end}"), k)) for end in ("", "_off", "_amber", "_gold")},
     "crystal_window": crystal_window, "crystal_window_glow": lambda k: crystal_window(k, True),
