@@ -956,10 +956,11 @@ pub fn run_economy_soak(cfg: &BalanceConfig, hours: u64, seed: u64) -> EconomySo
                         Commodity::HoneyFluid,
                     ];
                     let comm = candidates[(h as usize) % candidates.len()];
-                    let best_city = (0..world.cities.len())
-                        .max_by_key(|&ci| world.cities[ci].market.sell_unit_price(comm, 350))
-                        .unwrap_or(0);
+                    // Sells where the whole load brings most: a small market pays well for the first pieces only.
                     let batch = (19.0 * scale) as u32;
+                    let best_city = (0..world.cities.len())
+                        .max_by_key(|&ci| world.cities[ci].market.clone().sell_to_station(comm, batch, 350))
+                        .unwrap_or(0);
                     let revenue = world.cities[best_city]
                         .market
                         .sell_to_station(comm, batch, 350);
