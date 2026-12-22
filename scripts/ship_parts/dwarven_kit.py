@@ -64,7 +64,8 @@ def plate(m: BlockMesh, face: str, at: float, u: Range, v: Range, mat: str, pitc
             pu, pv = (a[0] + gap, a[1] - gap), (b[0] + gap, b[1] - gap)
             on_face(m, face, at, (0, proud), pu, pv, tone)
             if min(pu[1] - pu[0], pv[1] - pv[0]) > 0.8:
-                rivets(m, face, at + (proud if face[0] == "+" else -proud), pu, pv)
+                small = min(a[1] - a[0], b[1] - b[0]) < 1.3
+                rivets(m, face, at + (proud if face[0] == "+" else -proud), pu, pv, inset=0.15 if small else 0.28, size=0.1 if small else 0.2)
 
 
 def plated_box(m: BlockMesh, x: Range, y: Range, z: Range, mat: str = "iron", core: str = "iron_dk", faces: Iterable[str] = ("-x", "+x", "-y", "+y", "+z"), pitch: tuple[float, float] = (3, 3), proud: float = 0.12, tones: Sequence[str] = ("iron_lt",)) -> None:
@@ -143,10 +144,9 @@ def lattice_lamp(m: BlockMesh, face: str, at: float, u: float, v: float, size: f
         r.insert(axis, at + sign * 0.16)
         return np.array(r)
 
-    for p, q in (((0.12, 0.5), (0.5, 0.88)), ((0.5, 0.88), (0.88, 0.5)), ((0.88, 0.5), (0.5, 0.12)), ((0.5, 0.12), (0.12, 0.5))):
-        bar(m, point(*p), point(*q), (0.1 * size, 0.1), n, "red_dk")
-    for p, q in (((0.1, 0.1), (0.9, 0.9)), ((0.1, 0.9), (0.9, 0.1))):
-        bar(m, point(*p), point(*q), (0.07 * size, 0.08), n, "red_dk")
+    bars = (((0.12, 0.5), (0.5, 0.88)), ((0.5, 0.88), (0.88, 0.5)), ((0.88, 0.5), (0.5, 0.12)), ((0.5, 0.12), (0.12, 0.5)), ((0.1, 0.1), (0.9, 0.9)), ((0.1, 0.9), (0.9, 0.1)))
+    for i, (p, q) in enumerate(bars):  # the cross lies a little below the diamond
+        bar(m, point(*p), point(*q), ((0.1 if i < 4 else 0.07) * size, 0.14 if i < 4 else 0.11), n, "red_dk")
 
 
 def caged_glass(m: BlockMesh, x: Range, y: Range, z: Range, fill: str = "honey", cage: str = "bronze_dk", rib: float = 2.0, rail: float = 0.3) -> None:
