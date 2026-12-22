@@ -9,37 +9,14 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use crate::economy::Commodity;
+use crate::factions::{FactionsConfig, EMBEDDED_FACTIONS};
 
-const EMBEDDED_FACTIONS: &str = include_str!("../../../config/balance/factions.toml");
 const EMBEDDED_ECONOMY: &str = include_str!("../../../config/balance/economy.toml");
 const EMBEDDED_WEAPONS: &str = include_str!("../../../config/balance/weapons.toml");
 const EMBEDDED_SHIPS: &str = include_str!("../../../config/balance/ships.toml");
 const EMBEDDED_MATERIALS: &str = include_str!("../../../config/balance/materials.toml");
 const EMBEDDED_SHIELDS: &str = include_str!("../../../config/balance/shields.toml");
 const EMBEDDED_MUNITIONS: &str = include_str!("../../../config/balance/munitions.toml");
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct HarmonicStrainConfig {
-    pub initial: f32,
-    pub drill_pressure_per_hour: f32,
-    pub ilora_stabilize_per_hour: f32,
-    pub crisis_threshold: f32,
-    pub max_strain: f32,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct HostilityOverride {
-    pub a: String,
-    pub b: String,
-    pub relation: i32,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct FactionsConfig {
-    pub harmonic_strain: HarmonicStrainConfig,
-    #[serde(default)]
-    pub hostility_override: Vec<HostilityOverride>,
-}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MilestonesCredits {
@@ -351,8 +328,7 @@ impl BalanceConfig {
         shields_s: &str,
         munitions_s: &str,
     ) -> Result<Self, String> {
-        let factions: FactionsConfig =
-            toml::from_str(factions_s).map_err(|e| format!("factions.toml parse error: {e}"))?;
+        let factions = FactionsConfig::parse(factions_s)?;
         let economy: EconomyConfig =
             toml::from_str(economy_s).map_err(|e| format!("economy.toml parse error: {e}"))?;
         let weapons: WeaponsConfig =
@@ -380,7 +356,6 @@ impl BalanceConfig {
     }
 
     pub fn validate(&self) -> Result<(), String> {
-        use crate::politics::PowerBlocId;
 
         let check_f32 = |name: &str, v: f32, lo: f32, hi: f32| -> Result<(), String> {
             if !v.is_finite() || v < lo || v > hi {
@@ -397,22 +372,7 @@ impl BalanceConfig {
             }
         };
 
-        // Validate factions.toml
-        let hs = &self.factions.harmonic_strain;
-        check_f32("harmonic_strain.max_strain", hs.max_strain, 0.2, 1.0)?;
-        check_f32("harmonic_strain.initial", hs.initial, 0.0, hs.max_strain)?;
-        check_f32("harmonic_strain.crisis_threshold", hs.crisis_threshold, 0.1, hs.max_strain)?;
-        check_f32("harmonic_strain.drill_pressure_per_hour", hs.drill_pressure_per_hour, 0.0, 0.5)?;
-        check_f32("harmonic_strain.ilora_stabilize_per_hour", hs.ilora_stabilize_per_hour, 0.0, 0.5)?;
-        for ov in &self.factions.hostility_override {
-            let a = PowerBlocId::from_key(&ov.a)
-                .ok_or_else(|| format!("factions.toml unknown power bloc key '{}'", ov.a))?;
-            let b = PowerBlocId::from_key(&ov.b)
-                .ok_or_else(|| format!("factions.toml unknown power bloc key '{}'", ov.b))?;
-            if a == b {
-                return Err(format!("factions.toml self-hostility override for '{}'", ov.a));
-            }
-        }
+        self.factions.validate()?;
 
         // Validate economy.toml
         let s = &self.economy.sinks;
