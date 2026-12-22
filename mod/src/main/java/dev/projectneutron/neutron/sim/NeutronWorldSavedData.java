@@ -75,12 +75,14 @@ public final class NeutronWorldSavedData extends SavedData {
      * Minecraft's own storage would log an unreadable file, take it for a missing one and write a new one over it.
      */
     public static byte @Nullable [] read(Path file) throws IOException {
-        if (Files.notExists(file)) {
-            return null;
-        }
+        return Files.notExists(file) ? null : read(Files.newInputStream(file));
+    }
+
+    /** Closes the stream in every case: an open file could not be replaced by a backup on Windows. */
+    static byte[] read(InputStream file) throws IOException {
         byte[] whole;
         // To its end, because only there is the checksum, and Minecraft's reader stops before it.
-        try (InputStream in = new GZIPInputStream(Files.newInputStream(file))) {
+        try (file; InputStream in = new GZIPInputStream(file)) {
             whole = in.readNBytes(MAX_FILE_BYTES + 1);
         }
         must(whole.length <= MAX_FILE_BYTES, "it is larger than any can be");

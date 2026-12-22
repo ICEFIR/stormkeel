@@ -9,13 +9,18 @@ import dev.projectneutron.neutron.net.NeutronBattleSnapshotPayload;
 import dev.projectneutron.neutron.net.NeutronShipIdsPayload;
 import dev.projectneutron.neutron.net.NeutronSimEventsPayload;
 import dev.projectneutron.neutron.net.PlayerSyncState;
+import net.minecraft.ReportedException;
 import net.minecraft.core.BlockPos;
+import net.minecraft.nbt.NbtException;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.storage.LevelResource;
+import net.minecraft.world.level.storage.LevelStorageSource;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.server.ServerAboutToStartEvent;
 import net.neoforged.neoforge.event.server.ServerStartedEvent;
@@ -34,12 +39,14 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.LongPredicate;
 import java.util.function.Supplier;
+import java.util.zip.ZipException;
 
 /**
  * Server-authoritative runtime host for the Rust SIMD simulation bridge.
@@ -234,8 +241,16 @@ public final class NeutronSimManager {
         ensureCanonicalShipRegistered(SubLevelAdapter.MAIN_WORLD_SUBLEVEL_ID, 0);
     }
 
-    /** Why a server would not start with this file, or `null` if it would. Changes nothing. */
-    public static @Nullable Refused check(Path file) {
+    /** Why a server would not start with this world, or `null` if it would. Lets go of a refused world, so that its folder is free. */
+    public static @Nullable Refused check(LevelStorageSource.LevelStorageAccess world) {
+        Refused refused = check(NeutronWorldSavedData.file(world.getLevelPath(LevelResource.ROOT)));
+        if (refused != null) {
+            world.safeClose();
+        }
+        return refused;
+    }
+
+    static @Nullable Refused check(Path file) {
         if (Files.notExists(file)) {
             return null;
         }
@@ -259,53 +274,77 @@ public final class NeutronSimManager {
         try {
             stored = NeutronWorldSavedData.read(file);
         } catch (IOException | RuntimeException e) {
-            throw new Refused(file, e);
+            throw new Refused(file, Reason.of(e), e);
         }
-        NativeSimBridge opened = null;
+        NativeSimBridge opened;
         try {
             opened = library.get();
+        } catch (RuntimeException | LinkageError e) {
+            if (stored != null) {
+                throw new Refused(file, Reason.NO_LIBRARY, e);
+            }
+            NeutronMod.LOGGER.error("The native simulation cannot start; this new world runs without it", e);
+            return null;
+        }
+        try {
             if (stored != null) {
                 opened.importWorldSnapshot(stored);
             }
             return opened;
         } catch (RuntimeException | LinkageError e) {
-            if (opened != null) {
-                opened.close();
-            }
-            if (stored != null) {
-                throw new Refused(file, e);
-            }
-            NeutronMod.LOGGER.error("The native simulation cannot start; this new world runs without it", e);
-            return null;
+            opened.close();
+            throw new Refused(file, e instanceof LinkageError ? Reason.NO_LIBRARY : Reason.DAMAGED, e);
         }
     }
 
-    /** A stored simulation that cannot go on. The message is for the log of a server. */
-    public static final class Refused extends IllegalStateException {
-        public final Path file;
-        public final String reason;
+    /** What a player is told. Only these, because players show such screens to others and an exception can name private folders. */
+    public enum Reason {
+        CUT_OFF, DAMAGED, NO_LIBRARY, UNREADABLE;
 
-        private Refused(Path file, Throwable why) {
-            this(file.toAbsolutePath().normalize(), reason(why), why);
+        private static Reason of(Exception why) {
+            return switch (why) {
+                case EOFException e -> CUT_OFF;
+                case ZipException e -> DAMAGED;
+                case IllegalArgumentException e -> DAMAGED;
+                case ReportedException e -> DAMAGED;
+                case NbtException e -> DAMAGED;
+                default -> UNREADABLE;
+            };
         }
 
-        private Refused(Path file, String reason, Throwable why) {
+        public Component text() {
+            return Component.translatable("neutron.world_refused." + name().toLowerCase(Locale.ROOT));
+        }
+    }
+
+    /** A stored simulation that cannot go on. The message says everything and is for the log only. */
+    public static final class Refused extends IllegalStateException {
+        private final Path file;
+        public final Reason reason;
+
+        private Refused(Path file, Reason reason, Throwable why) {
             super(
-                "The saved simulation in " + file + " cannot be used: " + reason
+                "The saved simulation in " + file.toAbsolutePath().normalize() + " cannot be used: " + rootMessage(why)
                     + ". The world does not start, and nothing in it was changed. Without this file the simulation starts"
                     + " anew: cities, politics and ship damage are then lost. To do that, move the file away.",
                 why
             );
-            this.file = file;
+            this.file = file.toAbsolutePath().normalize();
             this.reason = reason;
         }
 
-        private static String reason(Throwable why) {
+        /** The file as seen from the game's folder, or only its name if it lies elsewhere. */
+        public String fileIn(Path gameFolder) {
+            Path folder = gameFolder.toAbsolutePath().normalize();
+            return (file.startsWith(folder) ? folder.relativize(file) : file.getFileName()).toString();
+        }
+
+        private static String rootMessage(Throwable why) {
             Throwable root = why;
             while (root.getCause() != null) {
                 root = root.getCause();
             }
-            return root instanceof EOFException ? "it is empty or cut off" : Objects.requireNonNullElse(root.getMessage(), root.toString());
+            return Objects.requireNonNullElse(root.getMessage(), root.toString());
         }
     }
 

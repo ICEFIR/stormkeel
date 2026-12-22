@@ -4,7 +4,10 @@ import net.minecraft.SharedConstants;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtAccounter;
 import net.minecraft.nbt.NbtIo;
+import net.minecraft.network.chat.contents.TranslatableContents;
+import net.minecraft.util.DirectoryLock;
 import net.minecraft.world.level.storage.DimensionDataStorage;
+import net.minecraft.world.level.storage.LevelStorageSource;
 import net.neoforged.neoforge.common.IOUtilities;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -15,6 +18,8 @@ import org.junit.jupiter.api.io.TempDir;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.nio.channels.OverlappingFileLockException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -154,7 +159,7 @@ final class WorldRestartTest {
 
     /** The start fails with this reason, says what to do, and neither the file nor its folder changes. */
     /** What a single player is told before the world is opened. */
-    private String refusesToo(byte[] content) throws IOException {
+    private NeutronSimManager.Reason refusesToo(byte[] content) throws IOException {
         NeutronSimManager.Refused refused = NeutronSimManager.check(file("a"));
         assertNotNull(refused);
         assertArrayEquals(content, Files.readAllBytes(file("a")));
@@ -193,7 +198,7 @@ final class WorldRestartTest {
 
         for (byte[] bad : new byte[][] {Arrays.copyOf(whole, whole.length / 2), new byte[0], "<html>".getBytes(StandardCharsets.UTF_8)}) {
             refuses(bad, () -> start("a"));
-            refusesToo(bad);
+            assertEquals(bad.length > 0 && bad[0] == '<' ? NeutronSimManager.Reason.DAMAGED : NeutronSimManager.Reason.CUT_OFF, refusesToo(bad));
         }
         long most = SHIP.getMostSignificantBits();
         Map<String, Consumer<CompoundTag>> wrong = Map.ofEntries(
@@ -218,7 +223,7 @@ final class WorldRestartTest {
         for (var entry : wrong.entrySet()) {
             byte[] bad = with(whole, entry.getValue());
             String said = refuses(bad, () -> start("a"));
-            assertTrue(said.contains(refusesToo(bad)), said);
+            assertEquals(NeutronSimManager.Reason.DAMAGED, refusesToo(bad), said);
             assertTrue(said.contains(entry.getKey()), "expected '" + entry.getKey() + "', but it says: " + said);
         }
         String said = refuses(whole, () -> manager.load(file("a"), () -> {
@@ -335,5 +340,58 @@ final class WorldRestartTest {
         data.assignShipId(SHIP);
         save();
         assertArrayEquals(last, Files.readAllBytes(file("a")));
+    }
+
+    /** Players show this screen to others, and folders often carry their name. */
+    @Test
+    void aPlayerIsToldNoPrivateFolder() throws IOException {
+        Files.createDirectories(file("a"));   // a folder instead of a file: the system's own error, which can name the path
+        NeutronSimManager.Refused refused = NeutronSimManager.check(file("a"));
+        assertEquals(NeutronSimManager.Reason.UNREADABLE, refused.reason);
+        assertEquals(Path.of("a", "neutron_sim_world.dat").toString(), refused.fileIn(folder));
+        assertEquals("neutron_sim_world.dat", refused.fileIn(folder.resolve("elsewhere")));
+
+        Path named = folder.resolve("saves").resolve(file("a").toAbsolutePath());   // a world given to Quick Play by its full path
+        assertEquals("neutron_sim_world.dat", NeutronSimManager.check(named).fileIn(folder.resolve("saves")));
+        String words;
+        try (InputStream in = getClass().getResourceAsStream("/assets/neutron/lang/en_us.json")) {
+            words = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        }
+        for (NeutronSimManager.Reason reason : NeutronSimManager.Reason.values()) {
+            assertTrue(words.contains('"' + ((TranslatableContents) reason.text().getContents()).getKey() + '"'), reason.toString());
+        }
+    }
+
+    /** On Windows an open file cannot be replaced by a backup. */
+    @Test
+    void aFileIsClosedWhateverIsInIt() {
+        for (byte[] bad : new byte[][] {{}, "<html>".getBytes(StandardCharsets.UTF_8), {31, (byte) 139, 8, 0, 0, 0, 0, 0, 0, 0, 7}}) {
+            boolean[] closed = {false};
+            assertThrows(IOException.class, () -> NeutronWorldSavedData.read(new ByteArrayInputStream(bad) {
+                @Override
+                public void close() {
+                    closed[0] = true;
+                }
+            }));
+            assertTrue(closed[0], Arrays.toString(bad));
+        }
+    }
+
+    @Test
+    void aRefusedWorldIsLetGo() throws IOException {
+        start("a");
+        saveAndStop();
+        Path stored = NeutronWorldSavedData.file(folder.resolve("a"));
+        Files.createDirectories(stored.getParent());
+        Files.copy(file("a"), stored);
+        LevelStorageSource worlds = LevelStorageSource.createDefault(folder);
+        try (LevelStorageSource.LevelStorageAccess world = worlds.createAccess("a")) {
+            assertNull(NeutronSimManager.check(world));
+            assertThrows(OverlappingFileLockException.class, () -> DirectoryLock.isLocked(folder.resolve("a")), "a good world stays taken, by this very process");
+        }
+        Files.write(stored, new byte[0]);
+        LevelStorageSource.LevelStorageAccess world = worlds.createAccess("a");
+        assertNotNull(NeutronSimManager.check(world));
+        assertFalse(DirectoryLock.isLocked(folder.resolve("a")));
     }
 }
