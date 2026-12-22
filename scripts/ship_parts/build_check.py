@@ -323,14 +323,16 @@ def misjoined(cells: dict[Cell, str]) -> list[tuple[Cell, str]]:
 
 @lru_cache(maxsize=None)
 def surface(state: str, face: str) -> bool:
-    """Whether a line on `face` of the space beside a block has something to lie on: matter in the middle of that side, however deep."""
+    """Whether a line on `face` of the space beside a block has something to lie on: matter in the middle of that side, however deep.
+
+    The game counts the exact middle to the half above, east or south of it. South is towards the low end of y here."""
     _, kin, s = read(state)
     if role(state) in (HELD, FLUID):
         return False
     if kin == "steep" and face == s["facing"] or kin == "shallow" and face == "down":
         return True
     across = [a for a in range(3) if a != WAYS[face][0]]
-    return any(all(box[a][0] <= 8 < box[a][1] for a in across) for box in boxes(state))
+    return any(all(box[a][0] < 8 <= box[a][1] if a == 1 else box[a][0] <= 8 < box[a][1] for a in across) for box in boxes(state))
 
 
 def unheld(cells: dict[Cell, str]) -> list[Cell]:
