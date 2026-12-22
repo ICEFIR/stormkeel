@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, HashMap};
 use glam::{DAffine3, DMat3, DVec3};
 
 use crate::input::NodeSpec;
-use crate::limits::WIDE;
+use crate::limits::{LATEST, WIDE};
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Drive {
@@ -130,7 +130,7 @@ impl Tracks {
             if track.is_empty() || track.windows(2).any(|w| w[0][0] >= w[1][0]) {
                 return Err(format!("track of {name:?}: needs at least one corner, and its frames must rise, without jumps"));
             }
-            if track.iter().flatten().any(|v| v.abs() > 1e6) {
+            if track.iter().flatten().any(|v| !(-LATEST..=LATEST).contains(v)) {
                 return Err(format!("track of {name:?}: frames and values must stay within a million; blocks and degrees even less"));
             }
             out[n] = Some(track);

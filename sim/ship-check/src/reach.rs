@@ -56,8 +56,9 @@ pub fn speed(joints: &[Swing], at: DVec3) -> DVec3 {
 }
 
 /// The most the path of `corner` can bend along unit direction `n`, twice its distance from a straight one at the end.
-pub fn bend(joints: &[Swing], corner: DVec3, n: DVec3) -> f64 {
-    let (mut inner, mut most) = ([0.0; 3], 0.0);
+/// `own` is how far the corner itself moves in its part per unit of the step, as if on a slide inside all joints.
+pub fn bend(joints: &[Swing], corner: DVec3, n: DVec3, own: f64) -> f64 {
+    let (mut inner, mut most) = ([own, own, 0.0], 0.0);
     for j in joints {
         if j.turns {
             let r = corner - j.pivot;
@@ -80,13 +81,13 @@ impl<'a> Reach<'a> {
         speed(self.joints, self.corners[corner])
     }
 
-    pub fn limits(&self, corner: usize) -> Limits {
-        self.joints.iter().fold([0.0; 3], |inner, j| outward(j, self.corners[corner], inner))
+    pub fn limits(&self, corner: usize, own: f64) -> Limits {
+        self.joints.iter().fold([own, own, 0.0], |inner, j| outward(j, self.corners[corner], inner))
     }
 
-    /// Furthest any point of the box can stray from its place in the middle.
-    pub fn stray(&self) -> f64 {
-        (0..8).map(|c| self.limits(c)[0]).fold(0.0, f64::max)
+    /// Furthest any point of the box can stray from its place in the middle, if it moves by up to `own` in the box.
+    pub fn stray(&self, own: f64) -> f64 {
+        (0..8).map(|c| self.limits(c, own)[0]).fold(0.0, f64::max)
     }
 
     /// Adds to `share` how much each joint moves the box.
@@ -269,7 +270,7 @@ mod tests {
             let swings = chain.swings();
             let middle = chain.pose(|_| 0.0);
             let reach = Reach::new(&swings, own.map(|c| middle.transform_point3(c)));
-            let (n, stray) = (r.point(1.0).normalize(), reach.stray());
+            let (n, stray) = (r.point(1.0).normalize(), reach.stray(0.0));
             let (lo, hi) = reach.extent(n);
             for _ in 0..200 {
                 let f: Vec<f64> = (0..3).map(|_| r.within(-1.3, 1.3).clamp(-1.0, 1.0)).collect();
@@ -287,7 +288,7 @@ mod tests {
                 let m = chain.pose(|_| u);
                 for (corner, at) in own.iter().zip(reach.corners) {
                     let off = (m.transform_point3(*corner) - at - speed(&swings, at) * u).dot(n).abs();
-                    let limit = bend(&swings, at, n) * u * u / 2.0;
+                    let limit = bend(&swings, at, n, 0.0) * u * u / 2.0;
                     assert!(off <= limit + 1e-9, "{off} {limit}");
                     if limit > 1e-3 && u.abs() > 0.05 {
                         fullest = fullest.max(off / limit);
@@ -306,7 +307,7 @@ mod tests {
         let joints = [turn, slide];
         let reach = Reach::new(&joints, Aabb { lo: DVec3::ZERO, hi: DVec3::ONE }.corners());
         assert_eq!(reach.extent(DVec3::Z), (-ROUND, 1.0 + ROUND));
-        assert_eq!(bend(&joints, DVec3::ONE, DVec3::Z), 0.0);
+        assert_eq!(bend(&joints, DVec3::ONE, DVec3::Z, 0.0), 0.0);
     }
 
     #[test]
