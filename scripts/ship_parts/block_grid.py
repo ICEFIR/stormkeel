@@ -11,7 +11,7 @@ from typing import NamedTuple
 
 import numpy as np
 
-from ship_parts.block_mesh import BlockMesh
+from ship_parts.block_mesh import _BOX, _SOLID_QUADS, BlockMesh
 from ship_parts.dwarven_kit import Range, noise
 from ship_parts.game_blocks import real
 
@@ -220,7 +220,21 @@ class Blocks:
                     m.box(*((lo + c, hi + c) for (lo, hi), c in zip((x, y, z), cell)), tile)
         for tile, quads in faces.items():
             m.quads.setdefault(tile, []).append(np.stack(quads))
+        m.solids += self.solids()
         return m
+
+    def solids(self) -> list[np.ndarray]:
+        """The matter of the full cubes, joined in rows along x, for tests of shared volume. `mesh` holds them too:
+        its faces alone are only what is seen."""
+        runs: list[list[int]] = []
+        for x, y, z in sorted((c for c in self.cells if self.solid(c)), key=lambda c: (c[2], c[1], c[0])):
+            if runs and runs[-1][1:] == [x, y, z]:
+                runs[-1][1] = x + 1
+            else:
+                runs.append([x, x + 1, y, z])
+        low = np.array([(a, y, z) for a, _, y, z in runs], float).reshape(-1, 1, 3)
+        size = np.array([(b - a, 1, 1) for a, b, _, _ in runs], float).reshape(-1, 1, 3)
+        return list((low + _BOX * size)[:, _SOLID_QUADS])
 
     def _joins(self, cell: Cell, b: Block) -> list[int]:
         if b.shape != "wall" and b.kind != "fence":

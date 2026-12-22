@@ -10,6 +10,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import numpy as np
 
 from ship_parts.block_grid import AIR, KINDS, Blocks, Overlap, join, used_ids
+from ship_parts.block_mesh import BlockMesh
+from ship_parts.clearance import Matter, meets_each
 from ship_parts.crag import Crag, demo_plan
 from ship_parts.dwarven_buildings import SAMPLES
 from ship_parts.game_blocks import installed, listed
@@ -100,6 +102,18 @@ class DwarvenBuildingsTest(unittest.TestCase):
         with self.assertRaises(Overlap):
             join({"deck": a, "well": cut})
         self.assertEqual(join({"deck": a, "well": cut, "lid": b}, {"well": {"deck"}}).weight(), 3)
+
+    def test_a_mesh_holds_all_the_matter_it_shows(self):
+        """Contact tests ask the solids. Every filled place must be found, whether it holds a cube, a stair or a wall."""
+        g, probe = SAMPLES["small house"](), BlockMesh()
+        probe.box((0.4, 0.6), (0.4, 0.6), (0.05, 0.2), "iron")  # low in the cell, where every shape but a raised one is solid
+        whole = [c for c, b in g.cells.items() if b is not AIR and (b.shape == "cube" or b.shape in ("slab", "stairs", "wall") and not b.top)]
+        free = [c for c, b in g.cells.items() if b is AIR][:20] + [(-9, 0, 0)]
+        self.assertGreater(len({g.cells[c].shape for c in whole}), 2)
+        house = Matter.of(g.mesh())
+        self.assertEqual(meets_each([Matter.of(probe.moved(c)) for c in whole[::3]], house), [True] * len(whole[::3]))
+        self.assertEqual(meets_each([Matter.of(probe.moved(c)) for c in free], house), [False] * len(free))
+        self.assertEqual(sum(np.ptp(s, axis=(0, 1)).prod() for s in g.solids()), sum(b.shape == "cube" and b is not AIR for b in g.cells.values()))
 
     def test_every_placement_has_a_block_and_turning_keeps_them_all(self):
         for name, make in SAMPLES.items():
