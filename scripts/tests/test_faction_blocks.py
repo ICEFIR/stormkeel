@@ -23,7 +23,7 @@ from ship_parts.surface_blocks import HOLD, ILORA, KOLDRUN, NOT_BLOCKS, SCENERY,
 TEXTURES = SCRIPTS.parent / "mod/src/main/resources/assets/neutron/textures/block"
 # Tiles made of one material, and the ship color each must average.
 PLAIN = {"riveted_bronze": "bronze", "bronze_trim": "bronze_dark", "riveted_iron": "warm_iron", "holdstone": "holdstone", "holdstone_bricks": "holdstone", "holdstone_pillar": "holdstone", "white_ceramic": "ceramic", "gold_trim": "court_gold",
-         "dusk_rib": "dusk", "dusk_plate": "dusk_dark", "gold_trim_cut": "court_gold", "crystal_panel": "sapphire", "crystal_panel_off": "sapphire_off", "crystal_panel_amber": "crystal_amber", "crystal_panel_gold": "crystal_gold", "brass_plate": "brass", "red_canvas": "canvas"}
+         "dusk_rib": "dusk", "dusk_plate": "dusk_dark", "gold_trim_cut": "court_gold", "crystal_panel": "sapphire", "crystal_panel_off": "sapphire_off", "crystal_panel_amber": "crystal_amber", "crystal_panel_gold": "crystal_gold", "brass_plate": "brass", "red_canvas": "canvas", "cream_plaster": "cream", "oxblood_panel": "oxblood"}
 
 
 def light(p: tuple[int, ...]) -> float:
@@ -144,11 +144,11 @@ class BuildingBlocks(unittest.TestCase):
         for shape, cells, count, cut in (("stairs", 6, 4, 1), ("slab", 3, 6, 2), ("upright_slab", 3, 6, 2), ("wall", 6, 6, 1), ("pane", 6, 16, 0), ("panel", 6, 16, 0), ("trapdoor", 4, 4, 1)):
             for m in (m for m in bb.BLOCKS if shape in m.shapes):
                 r = made[f"neutron:{bb.block_id(m, shape)}"]
-                self.assertEqual((cells, count), (r["grid"].count(f"neutron:{m.id}"), r["count"]), r)
+                self.assertEqual((cells, count), (r["grid"].count(bb.full_block(m)), r["count"]), r)
                 self.assertEqual(cut, made.get(f"neutron:{bb.block_id(m, shape)}_from_stonecutting", {"count": 0})["count"])
 
     def test_every_tile_is_used_and_every_used_tile_is_drawn(self) -> None:
-        used = {v.removeprefix("neutron:block/") for r in bb.resources().values() for v in r.get("textures", {}).values()}
+        used = {v.removeprefix("neutron:block/") for r in bb.resources().values() for v in r.get("textures", {}).values() if v.startswith("neutron:")}
         self.assertEqual(set(fb.shipped_tiles()), used)
 
     def test_every_palette_key_has_a_block(self) -> None:

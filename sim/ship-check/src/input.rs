@@ -27,6 +27,8 @@ pub enum Check {
     /// `sets` of solids, each against the same `others`, all standing where they are. Solids come as runs of equal
     /// ones: (how many, faces, corners per face).
     Poses { sets: Vec<Vec<[usize; 3]>>, others: Vec<[usize; 3]> },
+    /// Outward `triangles` that a mesh draws, and the solids it says are behind them.
+    Drawn { solids: Vec<[usize; 3]>, triangles: usize },
     Motion {
         nodes: Vec<NodeSpec>,
         tracks: BTreeMap<String, Vec<[f64; 2]>>,
@@ -34,6 +36,12 @@ pub enum Check {
         /// A node that is not always there: the first and last frame of every time that it is.
         shown: BTreeMap<String, Vec<[f64; 2]>>,
         meshes: Vec<(String, Vec<[usize; 3]>)>,
+        /// Nodes that change their shape: at rising frames the mesh they are then, straight in between.
+        shapes: BTreeMap<String, Vec<(f64, String)>>,
+        /// Two parts that must touch, first and last frame, and how deep they may enter one another then.
+        allowed: Vec<(String, String, f64, f64, f64)>,
+        /// Nodes that are liquid, and the parts that may dip into each.
+        liquids: BTreeMap<String, Vec<String>>,
     },
     /// Boxes carried by nodes against `fixed` boxes, over every pose inside `ranges`.
     Certify {

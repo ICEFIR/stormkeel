@@ -129,7 +129,7 @@ impl Chain {
                     let Some(to) = target.stand(nodes, values)? else { return Ok(None) };
                     let reach = Reach::new(&to.joints, [to.place.translation; 8]);
                     let (d, v) = (to.place.translation * *end, reach.speed(0) * *end);
-                    let [stray, speed, bend] = reach.limits(0);
+                    let [stray, speed, bend] = reach.limits(0, 0.0);
                     // Across the axis the link must point at (c, s) of its target.
                     let ((s_, c), (vs, vc)) = if *axis == DVec3::X { ((-d.y, d.z), (-v.y, v.z)) } else { ((d.x, d.z), (v.x, v.z)) };
                     let far = s_.hypot(c);
@@ -193,7 +193,7 @@ mod tests {
                 steps += 1;
                 let (own, n) = (r.point(6.0), r.point(1.0).normalize());
                 let at = stand.place.transform_point3(own);
-                let (speed, limit) = (speed(&stand.joints, at), bend(&stand.joints, at, n));
+                let (speed, limit) = (speed(&stand.joints, at), bend(&stand.joints, at, n, 0.0));
                 let reach = Reach::new(&stand.joints, [at; 8]);
                 for k in 0..=20 {
                     let u = k as f64 / 10.0 - 1.0;
@@ -201,7 +201,7 @@ mod tests {
                     let p = back(&nodes.world(b, &now)).transform_point3(nodes.world(a, &now).transform_point3(own));
                     let off = (p - at - speed * u).dot(n).abs();
                     assert!(off <= limit * u * u / 2.0 + ROUND, "{off} off the path, {} allowed", limit * u * u / 2.0);
-                    assert!(p.distance(at) <= reach.stray() + ROUND);
+                    assert!(p.distance(at) <= reach.stray(0.0) + ROUND);
                     if u.abs() > 0.5 && limit > 1e-2 {
                         fullest = fullest.max(off / (limit * u * u / 2.0));
                     }

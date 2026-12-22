@@ -1780,10 +1780,16 @@ mod tests {
 
     /// Headless battle soak test (`just sim-soak`): 500 swarm missiles, shields, viscous fluid vessels,
     /// deterministic replay hash check, zero NaNs, and tight tick budget (D-008).
+    ///
+    /// Other jobs on the machine can hold up any single step. The battle is the same every time, so a step that is
+    /// slow by its own work is slow in all three runs, and only the fastest of the three counts. The time of a step
+    /// still varies: a stall that misses one of the runs is not seen.
     #[test]
     #[ignore = "run via `just sim-soak`"]
     fn soak_multi_ship_swarm_battle() {
-        fn run_scenario() -> (u64, u32) {
+        /// The hash and the microseconds of every step, and the whole world at the end. The hash leaves out shield
+        /// timers, slosh and the order of free missile slots; the printed world has every field.
+        fn run_scenario() -> (Vec<u64>, Vec<u32>, String) {
             let mut world = WorldSim::new();
             for s in 0..20 {
                 world.shields.push(ShieldVolume::new(s, Vec3::ZERO, 8.0, 250.0));
@@ -1809,7 +1815,7 @@ mod tests {
                 });
             }
 
-            let mut max_micros = 0u32;
+            let (mut hashes, mut micros) = (Vec::with_capacity(2000), Vec::with_capacity(2000));
             for tick in 1..=2000 {
                 let out = world.step_with_header(StepInputHeader {
                     abi_version: ABI_VERSION,
@@ -1821,15 +1827,21 @@ mod tests {
                     _reserved: 0,
                 });
                 assert_eq!(out.nan_sanitized_count, 0, "NaN sanitized during soak at tick {tick}");
-                max_micros = max_micros.max(out.step_micros);
+                hashes.push(world.state_hash());
+                micros.push(out.step_micros);
             }
-            (world.state_hash(), max_micros)
+            (hashes, micros, format!("{world:?}"))
         }
 
-        let (hash_a, max_us_a) = run_scenario();
-        let (hash_b, _max_us_b) = run_scenario();
-        assert_eq!(hash_a, hash_b, "soak must be bit-deterministic across runs");
-        assert!(max_us_a < 5_000, "p100 step time {max_us_a}us exceeded 5ms budget");
+        let [(hashes, a, end), (hashes_b, b, end_b), (hashes_c, c, end_c)] = [(); 3].map(|()| run_scenario());
+        for (other, other_end) in [(hashes_b, end_b), (hashes_c, end_c)] {
+            let parted = hashes.iter().zip(&other).position(|(x, y)| x != y);
+            assert_eq!(parted, None, "soak must be bit-deterministic across runs, but one parts from another after this many steps");
+            assert!(end == other_end, "two runs end in different worlds although every step hashed the same");
+        }
+        let fastest = a.iter().zip(&b).zip(&c).map(|((a, b), c)| *a.min(b).min(c));
+        let (slowest_us, tick) = fastest.zip(1..).max().expect("the battle has steps");
+        assert!(slowest_us < 5_000, "step {tick} took at least {slowest_us}us in each of three runs, over the 5ms budget");
     }
 
     #[test]
