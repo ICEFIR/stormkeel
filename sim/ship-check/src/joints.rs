@@ -103,7 +103,39 @@ impl Nodes {
             let place = DAffine3 { matrix3: DMat3::from_diagonal(s.scale.into()), translation: s.at.into() };
             all.push(Node { name: s.name, parent, mesh: s.mesh, place, drive, effect: s.effect, aim });
         }
-        Ok(Nodes { all, names })
+        let nodes = Nodes { all, names };
+        nodes.aims_end()?;
+        Ok(nodes)
+    }
+
+    /// Refuses links whose aim depends on itself. Where a node stands in the end hangs on its parent and, if it aims,
+    /// on the parent of its target; this follows both from every node.
+    fn aims_end(&self) -> Result<(), String> {
+        let mut settled = vec![false; self.all.len()];
+        let mut open: Vec<(usize, usize)> = vec![];
+        for start in 0..self.all.len() {
+            open.push((start, 0));
+            while let Some((n, looked)) = open.last_mut() {
+                let (n, node) = (*n, &self.all[*n]);
+                let next = [node.parent, node.aim.and_then(|(target, ..)| self.all[target].parent)].get(*looked).copied();
+                *looked += 1;
+                match next {
+                    None => {
+                        settled[n] = true;
+                        open.pop();
+                    }
+                    Some(Some(k)) if !settled[k] => {
+                        if let Some(from) = open.iter().position(|o| o.0 == k) {
+                            let round: Vec<&str> = open[from..].iter().map(|o| o.0).chain([k]).map(|n| self.all[n].name.as_str()).collect();
+                            return Err(format!("links cannot aim at what rides on them: {}", round.join(" -> ")));
+                        }
+                        open.push((k, 0));
+                    }
+                    Some(_) => {}
+                }
+            }
+        }
+        Ok(())
     }
 
     pub fn find(&self, name: &str) -> Result<usize, String> {
@@ -172,18 +204,16 @@ pub mod tests {
 
     /// Places by plain multiplication, to hold the chains of the checks against.
     impl Nodes {
-        /// Where a node stands before links are aimed; what a link carries does not follow its aim.
-        fn unaimed(&self, node: usize, value: &impl Fn(usize) -> f64) -> DAffine3 {
-            self.carriers(node).fold(DAffine3::IDENTITY, |inner, n| {
-                let n_ = &self.all[n];
-                n_.place * n_.drive.map_or(DAffine3::IDENTITY, |d| d.at(value(n))) * inner
-            })
+        /// Where a node stands before it is aimed itself.
+        fn placed(&self, node: usize, value: &impl Fn(usize) -> f64) -> DAffine3 {
+            let n = &self.all[node];
+            n.parent.map_or(DAffine3::IDENTITY, |p| self.world(p, value)) * n.place * n.drive.map_or(DAffine3::IDENTITY, |d| d.at(value(node)))
         }
 
         pub fn world(&self, node: usize, value: &impl Fn(usize) -> f64) -> DAffine3 {
-            let m = self.unaimed(node, value);
+            let m = self.placed(node, value);
             let Some((target, axis, end)) = self.all[node].aim else { return m };
-            let d = back(&m).transform_point3(self.unaimed(target, value).translation) * end;
+            let d = back(&m).transform_point3(self.placed(target, value).translation) * end;
             m * turn(axis, if axis == DVec3::X { -d.y } else { d.x }.atan2(d.z))
         }
     }
@@ -207,6 +237,16 @@ pub mod tests {
         let nodes = Nodes::new(vec![link, NodeSpec { at: [1.0, 5.0, -2.0], ..spec("hook", None) }]).unwrap();
         let tip = nodes.world(0, &|_| 0.0).transform_point3(DVec3::Z * 5.0);
         assert!((tip - DVec3::new(1.0, 5.0, -2.0)).length() < 1e-12);
+    }
+
+    #[test]
+    fn a_link_that_waits_for_its_own_aim_is_refused() {
+        let aimed = |name: &str, parent, at: &str| NodeSpec { aim: at.into(), ..spec(name, parent) };
+        let refused = |specs| Nodes::new(specs).err().unwrap_or_default();
+        assert!(refused(vec![aimed("link", None, "tip"), spec("tip", Some("link"))]).ends_with("link -> link"));
+        let two = |at: &str| vec![aimed("one", None, at), spec("on one", Some("one")), aimed("other", None, "on one"), spec("on other", Some("other"))];
+        assert!(refused(two("on other")).ends_with("one -> other -> one"));
+        assert!(Nodes::new(two("other")).is_ok()); // the pivot of the other does not wait for its aim
     }
 
     #[test]

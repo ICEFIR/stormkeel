@@ -125,10 +125,11 @@ impl Swept {
             .into_iter()
             .map(|(name, boxes)| {
                 let node = nodes.find(&name)?;
-                if nodes.all[node].aim.is_some() || frame.is_some_and(|f| nodes.all[f].aim.is_some()) {
-                    return Err(format!("{name:?}: a link that aims at another part has no range of its own"));
+                let chain = Chain::new(&nodes, node, frame, &|n| joints.contains_key(&n));
+                if chain.aims() {
+                    return Err(format!("{name:?}: a link that aims at another part has no range of its own, nor has what rides on it"));
                 }
-                Ok(Part { name, boxes, chain: Chain::new(&nodes, node, frame, &|n| joints.contains_key(&n)) })
+                Ok(Part { name, boxes, chain })
             })
             .collect::<Result<_, String>>()?;
         let swept = Swept { nodes, joints, parts: out, fixed, names, least };
