@@ -1,0 +1,10 @@
+{
+  "parent": "minecraft:block/block",
+  "loader": "neutron:sash",
+  "textures": {
+    "frame": "neutron:block/sash_brass",
+    "glass": "neutron:block/sash_glass",
+    "particle": "neutron:block/sash_brass",
+    "curtain": "neutron:block/curtain_white"
+  }
+}

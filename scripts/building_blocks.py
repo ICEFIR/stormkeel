@@ -29,7 +29,7 @@ class Material(NamedTuple):
     title: str
     shapes: tuple[str, ...]
     recipe: Recipe = Recipe((), {}, 0)   # of the full block
-    cube: str = "all"          # all, column, foot, heat, lit, tone, lamps, vein, framed, seam, rune, inlay, lights, line, half_line, trim, half_trim, stream, crust, fitting, clock, great_clock or net: how the full block picks its textures
+    cube: str = "all"          # all, column, foot, heat, lit, tone, lamps, vein, framed, seam, rune, inlay, lights, line, half_line, trim, half_trim, stream, crust, fitting, clock, great_clock, net or sash: how the full block picks its textures
     end: str = ""              # texture of a column's ends, or of the top and bottom of shapes with a `base`
     pane_edge: str = ""
     clear: bool = False        # see-through
@@ -98,6 +98,8 @@ BLOCKS: tuple[Material, ...] = (
     Material("blossom_lamp", "Blossom Lamp", ("block",), _r(4, "NRN", "RGR", "NRN", N="gold_nugget", R=CRYSTAL, G="glowstone"), light=15),
     Material("brass_plate", "Brass Plate", (*FAMILY, "upright_slab", "wall"), _r(8, "CCC", "CNC", "CCC", C="copper_ingot", N="gold_nugget"), stone_tool=True),
     Material("brass_window", "Brass Window", ("block", "pane"), _r(4, "PGP", "GLG", "PGP", P=f"{NS}:brass_plate", G="glass", L="glowstone_dust"), pane_edge="brass_plate", light=13),
+    Material("sash_window", "Sash Window", ("block",), _r(6, "PGP", "GGG", "PGP", P="stripped_birch_log", G="glass"), "sash", tool="axe", clear=True),
+    Material("brass_sash_window", "Brass Sash Window", ("block",), _r(6, "PGP", "GGG", "PGP", P=f"{NS}:brass_plate", G="glass"), "sash", clear=True),
     Material("red_canvas", "Red Canvas", ("block", "slab", "upright_slab"), _r(8, "WWW", "WSW", "WWW", W="red_wool", S="string"), tool="axe"),
     Material("crimson_canvas", "Crimson Canvas", ("block",), _r(8, "CCC", "CDC", "CCC", C=f"{NS}:red_canvas", D="black_dye"), tool="axe"),
     Material("red_canvas_seam", "Red Canvas Seam", ("block", "slab", "upright_slab"), _r(8, "CCC", "CSC", "CCC", C=f"{NS}:red_canvas", S="string"), "seam", tool="axe"),
@@ -185,6 +187,8 @@ def default_state(m: Material, shape: str) -> dict[str, str]:
         look = {"facing": "north", "hour": "0", "quarter": "0"} | ({"part": "4"} if m.cube == "great_clock" else {})
     if m.cube == "net":
         look = {"facing": "north", "form": "heap", "loose": "false"}
+    if m.cube == "sash":
+        look = {"facing": "north", "curtain": "none"}
     return SHAPE_DEFAULTS[shape] | look
 
 
@@ -275,6 +279,10 @@ def _cube(m: Material) -> tuple[Json, dict[str, Json]]:
         return _clock(m)
     if m.cube == "net":
         return {"variants": {f"facing={side},form={form}": _use(f"{m.id}_{form}", 0, 90 * i) for i, side in enumerate(_SIDES) for form in NET_FORMS}}, {f"{m.id}_{form}": _net_model(form) for form in NET_FORMS}
+    if m.cube == "sash":   # the model turns with `facing` and joins its neighbours; see `client/SashModel.java`
+        frame = _tex("sash_paint" if m.id == "sash_window" else "sash_brass")
+        skin = lambda c: {"frame": frame, "glass": _tex("sash_glass"), "particle": frame} | ({} if c == "none" else {"curtain": _tex(f"curtain_{c}")})
+        return {"variants": {f"curtain={c}": _use(f"{m.id}_{c}") for c in CURTAINS}}, {f"{m.id}_{c}": {"parent": "minecraft:block/block", "loader": f"{NS}:sash", "textures": skin(c)} for c in CURTAINS}
     if m.cube == "rune":
         models = {}
         for sign in RUNES:
@@ -626,6 +634,7 @@ def _clock_meshes() -> dict[str, str]:
 # --- Fishing net -------------------------------------------------------------------------------------------
 
 
+CURTAINS = ("none", "white", "red", "blue")
 NET_FORMS = ("wall", "hanging", "draped", "heap")
 
 
@@ -665,7 +674,7 @@ SHAPES = {"block": _cube, "stairs": _stairs, "slab": _slab, "upright_slab": _upr
 def _item(m: Material, shape: str) -> Json:
     if shape == "pane":
         return {"parent": "minecraft:item/generated", "textures": {"layer0": _tex(m.id)}} | ({"render_type": "minecraft:translucent"} if m.clear else {})
-    look = {"heat": "_2", "tone": "_calm", "lamps": "_0", "vein": "_point_down_calm", "rune": "_flame", "inlay": "_dull", "crust": "_lake", "fitting": {"crystal_spire": "_tip", "ceramic_barrel": "_muzzle", "petal_hinge": "_drum"}.get(m.id, ""), "line": "_2", "half_line": "_2", "lights": "_white", "clock": "_whole", "great_clock": "_whole", "net": "_heap"}.get(m.cube, "")
+    look = {"heat": "_2", "tone": "_calm", "lamps": "_0", "vein": "_point_down_calm", "rune": "_flame", "inlay": "_dull", "crust": "_lake", "fitting": {"crystal_spire": "_tip", "ceramic_barrel": "_muzzle", "petal_hinge": "_drum"}.get(m.id, ""), "line": "_2", "half_line": "_2", "lights": "_white", "clock": "_whole", "great_clock": "_whole", "net": "_heap", "sash": "_none"}.get(m.cube, "")
     out: Json = {"parent": _tex((m.id if m.cube != "half_line" else "crystal_conduit") + look)} if m.cube in ("line", "half_line") else {"parent": _tex(block_id(m, shape) + {"wall": "_inventory", "trapdoor": "_bottom", "steep_slope": "_lower", "shallow_slope": "_lower"}.get(shape, "") + (look if shape in ("block", "panel") else ""))}
     if m.cube in ("line", "half_line", "trim", "half_trim"):   # seen from above, as large as a block's icon
         size = 0.6 if m.cube.startswith("half") else 1.0

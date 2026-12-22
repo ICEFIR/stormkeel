@@ -1011,6 +1011,28 @@
       "tool": "pickaxe",
       "stone_tool": false
     },
+    "neutron:sash_window": {
+      "default": {
+        "facing": "north",
+        "curtain": "none"
+      },
+      "light": {
+        "": 0
+      },
+      "tool": "axe",
+      "stone_tool": false
+    },
+    "neutron:brass_sash_window": {
+      "default": {
+        "facing": "north",
+        "curtain": "none"
+      },
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": false
+    },
     "neutron:red_canvas": {
       "default": {},
       "light": {
@@ -2744,6 +2766,38 @@
       ],
       "result": "neutron:brass_window_pane",
       "count": 16
+    },
+    "neutron:sash_window": {
+      "width": 3,
+      "grid": [
+        "minecraft:stripped_birch_log",
+        "minecraft:glass",
+        "minecraft:stripped_birch_log",
+        "minecraft:glass",
+        "minecraft:glass",
+        "minecraft:glass",
+        "minecraft:stripped_birch_log",
+        "minecraft:glass",
+        "minecraft:stripped_birch_log"
+      ],
+      "result": "neutron:sash_window",
+      "count": 6
+    },
+    "neutron:brass_sash_window": {
+      "width": 3,
+      "grid": [
+        "neutron:brass_plate",
+        "minecraft:glass",
+        "neutron:brass_plate",
+        "minecraft:glass",
+        "minecraft:glass",
+        "minecraft:glass",
+        "neutron:brass_plate",
+        "minecraft:glass",
+        "neutron:brass_plate"
+      ],
+      "result": "neutron:brass_sash_window",
+      "count": 6
     },
     "neutron:red_canvas": {
       "width": 3,

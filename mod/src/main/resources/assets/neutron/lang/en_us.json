@@ -156,5 +156,7 @@
   "block.neutron.petal_hinge": "Petal Hinge",
   "block.neutron.crimson_canvas": "Crimson Canvas",
   "block.neutron.vermilion_lacquer": "Vermilion Lacquer",
-  "block.neutron.vermilion_lacquer_slab": "Vermilion Lacquer Slab"
+  "block.neutron.vermilion_lacquer_slab": "Vermilion Lacquer Slab",
+  "block.neutron.sash_window": "Sash Window",
+  "block.neutron.brass_sash_window": "Brass Sash Window"
 }

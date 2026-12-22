@@ -21,6 +21,7 @@ import dev.projectneutron.neutron.block.PetalGlassVeinBlock;
 import dev.projectneutron.neutron.block.RuneInlayBlock;
 import dev.projectneutron.neutron.block.RunePlateBlock;
 import dev.projectneutron.neutron.block.SeamedCanvas;
+import dev.projectneutron.neutron.block.SashWindowBlock;
 import dev.projectneutron.neutron.block.SlopeBlock;
 import dev.projectneutron.neutron.block.UprightSlabBlock;
 import net.minecraft.core.BlockPos;
@@ -133,7 +134,7 @@ public final class BuildingBlockGameTests {
     @GameTest(template = "empty")
     public static void everyBuildingBlockIsMinedWithItsOwnTool(GameTestHelper helper) {
         Set<String> byHand = Set.of("blossom_lamp", "crystal_conduit", "crystal_conduit_half", "vermilion_line", "vermilion_border", "gold_line", "gold_border", "honeyglass", "honeyglass_pane", "quenchglass", "quenchglass_pane", "hearth_window_pane", "brass_window_pane", "petal_glass", "petal_glass_panel", "petal_glass_vein",
-            "red_canvas", "red_canvas_slab", "red_canvas_upright_slab", "crimson_canvas", "red_canvas_seam", "red_canvas_seam_slab", "red_canvas_seam_upright_slab", "oxblood_panel", "fishing_net");
+            "red_canvas", "red_canvas_slab", "red_canvas_upright_slab", "crimson_canvas", "red_canvas_seam", "red_canvas_seam_slab", "red_canvas_seam_upright_slab", "oxblood_panel", "fishing_net", "sash_window", "brass_sash_window");
         ItemStack wood = new ItemStack(Items.WOODEN_PICKAXE);
         ItemStack stone = new ItemStack(Items.STONE_PICKAXE);
         for (DeferredBlock<? extends Block> block : BuildingBlocks.all()) {
@@ -302,6 +303,23 @@ public final class BuildingBlockGameTests {
     }
 
     private static final float NORTHWARD = 180;
+
+    /** A window looks at whoever places it; the next one beside it looks the same way with the same curtains, whatever way the player looks. */
+    @GameTest(template = "empty")
+    public static void windowsRunOnBesideEachOtherAndTurn(GameTestHelper helper) {
+        BlockPos floor = new BlockPos(1, 1, 1), first = floor.above();
+        helper.setBlock(floor, Blocks.STONE);
+        BlockState one = click(helper, named("sash_window"), floor, Direction.UP, new Vec3(0.5, 1, 0.5), NORTHWARD);
+        helper.assertTrue(one.getValue(SashWindowBlock.FACING) == Direction.SOUTH, "must look at the player, got " + one);
+        BlockState red = one.setValue(SashWindowBlock.CURTAIN, SashWindowBlock.Curtain.RED);
+        helper.setBlock(first, red);
+        BlockState next = click(helper, named("sash_window"), first, Direction.EAST, new Vec3(1, 0.5, 0.5), 90);
+        helper.assertTrue(next == red && SashWindowBlock.joins(red, next), "must run on like " + red + ", got " + next);
+        helper.assertTrue(!SashWindowBlock.joins(red, named("brass_sash_window").defaultBlockState().setValue(SashWindowBlock.FACING, Direction.SOUTH)), "cream and brass are two windows");
+        helper.assertTrue(red.rotate(helper.getLevel(), helper.absolutePos(first), Rotation.CLOCKWISE_90).getValue(SashWindowBlock.FACING) == Direction.WEST, "must turn with a ship");
+        helper.assertTrue(red.mirror(Mirror.LEFT_RIGHT).getValue(SashWindowBlock.FACING) == Direction.NORTH, "must turn in a mirror");
+        helper.succeed();
+    }
 
     @GameTest(template = "empty")
     public static void uprightSlabsStandWhereClickedAndTwoFillTheSpace(GameTestHelper helper) {
