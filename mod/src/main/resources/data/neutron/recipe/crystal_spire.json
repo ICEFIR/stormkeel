@@ -1,0 +1,24 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "R",
+    "C",
+    "G"
+  ],
+  "key": {
+    "R": {
+      "item": "neutron:resonant_crystal"
+    },
+    "C": {
+      "item": "neutron:white_ceramic"
+    },
+    "G": {
+      "item": "minecraft:gold_nugget"
+    }
+  },
+  "result": {
+    "id": "neutron:crystal_spire",
+    "count": 6
+  }
+}

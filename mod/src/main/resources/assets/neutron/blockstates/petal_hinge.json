@@ -1,0 +1,28 @@
+{
+  "variants": {
+    "axis=x,part=axle": {
+      "model": "neutron:block/petal_hinge_axle",
+      "x": 90,
+      "y": 90
+    },
+    "axis=x,part=drum": {
+      "model": "neutron:block/petal_hinge_drum",
+      "x": 90,
+      "y": 90
+    },
+    "axis=y,part=axle": {
+      "model": "neutron:block/petal_hinge_axle"
+    },
+    "axis=y,part=drum": {
+      "model": "neutron:block/petal_hinge_drum"
+    },
+    "axis=z,part=axle": {
+      "model": "neutron:block/petal_hinge_axle",
+      "x": 90
+    },
+    "axis=z,part=drum": {
+      "model": "neutron:block/petal_hinge_drum",
+      "x": 90
+    }
+  }
+}

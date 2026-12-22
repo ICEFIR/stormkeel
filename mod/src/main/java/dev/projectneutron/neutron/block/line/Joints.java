@@ -1,6 +1,7 @@
 package dev.projectneutron.neutron.block.line;
 
 import dev.projectneutron.neutron.block.line.LineBlock.Strand;
+import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.LinkedHashSet;
@@ -49,16 +50,17 @@ public final class Joints {
     private Joints() {}
 
     /**
-     * Whether a change of one block can change how lines around it are drawn: it is a line that lies elsewhere now, or the
+     * Whether a change of one block can change how lines around it are drawn: it is a line that lies elsewhere now or is of another family, or the
      * support of one and its surface moved. A line that only shines differently changes no joint.
      */
     public static boolean moved(BlockGetter level, BlockPos pos, BlockState old, BlockState now) {
-        if ((old.getBlock() instanceof LineBlock || now.getBlock() instanceof LineBlock) && !strands(level, pos, old).equals(strands(level, pos, now))) {
+        LineBlock was = old.getBlock() instanceof LineBlock line ? line : null, is = now.getBlock() instanceof LineBlock line ? line : null;
+        if (was != null && is != null && !was.family().equals(is.family()) || (was != null || is != null) && !strands(level, pos, old).equals(strands(level, pos, now))) {
             return true;
         }
         for (Direction face : Direction.values()) {   // of the line's space, seen from the line
             BlockPos space = pos.relative(face.getOpposite());
-            BlockState near = level.getBlockState(space);
+            BlockState near = SubLevelAdapter.getNeighborState(level, pos, space);
             if (near.getBlock() instanceof LineBlock line && line.strands(level, space, near).stream().anyMatch(strand -> strand.face() == face)
                 && !Objects.equals(Surface.behind(level, space, face, old), Surface.behind(level, space, face, now))) {
                 return true;
@@ -137,7 +139,7 @@ public final class Joints {
         spaces.add(next.relative(port.toward).relative(face));
         List<Port> out = new ArrayList<>();
         for (BlockPos space : spaces) {
-            BlockState state = level.getBlockState(space);
+            BlockState state = SubLevelAdapter.getNeighborState(level, pos, space);
             if (state.getBlock() instanceof LineBlock line && line.family().equals(family)) {
                 line.strands(level, space, state).forEach(strand -> out.addAll(ports(space, strand)));
             }
