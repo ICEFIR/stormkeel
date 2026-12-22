@@ -537,3 +537,19 @@ fn a_mended_ship_does_not_hold_up_another() {
         assert_eq!((ids, w.ids_left()), (vec![1, 2, 50], 1));
     }
 }
+
+/// Blocks that a ship lost while it was away do not move the rest, however its attitude was rounded.
+#[test]
+fn what_is_left_comes_back_where_it_was() {
+    let whole = ship([2048, 4, 4], DVec3::ZERO);
+    let mut record = whole.record(0);
+    record.rot = DQuat::from_xyzw(0.0, 0.0, 0.99955, 0.0);
+    let left = Hull::build_in(record.room, &solid_box([4; 3]), palette()).unwrap();
+    let body = record.restore_anyway(left, &[]).unwrap();
+    // Turned half around, the host origin lies half a ship ahead of the old centre.
+    let origin = body.host_to_world(DVec3::ZERO);
+    assert!(
+        (origin - DVec3::new(1024.0, 2.0, -2.0)).length() < 1e-6,
+        "{origin}"
+    );
+}

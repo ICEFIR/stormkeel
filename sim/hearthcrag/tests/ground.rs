@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use glam::{DQuat, DVec3};
-use hearthcrag::body::{Body, Env};
+use hearthcrag::body::{Body, Env, Load};
 use hearthcrag::hull::{Hull, Refused};
 use hearthcrag::scenery::{self, flat_ground, palette, solid_box};
 use hearthcrag::world::{Ground, World};
@@ -176,4 +176,182 @@ fn edits_of_the_ground_are_whole() {
     assert!(world.state_hash() != hash);
     assert_eq!(world.terrain().get([0, -1, 0]), Ground::Hard);
     assert_eq!(world.terrain().get(far), Ground::Empty);
+}
+
+fn space() -> Env {
+    Env {
+        gravity: 0.0,
+        ..still()
+    }
+}
+
+/// Everything over an area of the flat ground, down to its bottom.
+fn floor(half: i32, to: Ground) -> Vec<([i32; 3], Ground)> {
+    let side = half * 2;
+    let cell = |i: i32| {
+        [
+            i % side - half,
+            i / (side * side) - 4,
+            i / side % side - half,
+        ]
+    };
+    (0..side * side * 4).map(|i| (cell(i), to)).collect()
+}
+
+/// The ground changes while the host has a ship somewhere else for a moment. When the ship is back before
+/// the step, by the host's hand or because it was somewhere impossible, what it remembers of the ground is
+/// out of date.
+#[test]
+fn ground_changes_behind_a_ships_back() {
+    for away in [DVec3::Y * 1e4, DVec3::X * f64::INFINITY, DVec3::NAN] {
+        for by_hand in [true, false] {
+            // The host cannot undo what it never says, so only impossible places are put right.
+            if !by_hand && away.is_finite() {
+                continue;
+            }
+            // The floor goes.
+            let mut world = scenery::world(flat_ground(24), still(), 1);
+            let h = world
+                .insert(1, ship([4; 3], DVec3::Y * 2.0, DVec3::ZERO))
+                .unwrap();
+            (0..80).for_each(|_| world.step().unwrap());
+            let home = world.get(h).unwrap().pos;
+            world.get_mut(h).unwrap().pos += away;
+            world.edit_terrain(&floor(5, Ground::Empty)).unwrap();
+            if by_hand {
+                world.get_mut(h).unwrap().pos = home;
+            }
+            (0..20).for_each(|_| world.step().unwrap());
+            let y = world.get(h).unwrap().pos.y;
+            assert!(y < -2.0, "{away}, by hand {by_hand}: hangs at {y}");
+
+            // A block appears inside the ship.
+            let mut world =
+                scenery::world(scenery::terrain([-16; 3], [16; 3], |_| false), space(), 1);
+            let h = world
+                .insert(1, ship([4; 3], DVec3::ZERO, DVec3::ZERO))
+                .unwrap();
+            world.step().unwrap();
+            world.get_mut(h).unwrap().pos += away;
+            world.edit_terrain(&[([1; 3], Ground::Hard)]).unwrap();
+            if by_hand {
+                world.get_mut(h).unwrap().pos = DVec3::ZERO;
+            }
+            world.step().unwrap();
+            assert!(
+                world.stats.touches > 0,
+                "{away}, by hand {by_hand}: missed the block"
+            );
+        }
+    }
+}
+
+/// A load moves the centre of mass, and with it what a position means. Writing the old position back after
+/// that puts the hull elsewhere, although the number is the one from before.
+#[test]
+fn an_old_position_with_a_new_balance_is_a_new_place() {
+    let block = |c: [i32; 3]| c == [1, 30, 1];
+    let ground = scenery::terrain([-16, -16, -16], [16, 48, 16], block);
+    let mut world = scenery::world(ground, space(), 1);
+    let h = world
+        .insert(1, ship([4, 24, 4], DVec3::new(2.0, 12.0, 2.0), DVec3::ZERO))
+        .unwrap();
+    // The block is six above the ship, which is known to be near nothing.
+    world.step().unwrap();
+    assert_eq!(world.stats.touches, 0);
+    let mut b = world.get_mut(h).unwrap();
+    let home = b.pos;
+    b.pos.x += 3.0;
+    let load = Load {
+        key: 1,
+        at: DVec3::new(2.0, 1.0, 2.0),
+        on: [1, 1, 1],
+        kg: 1e7,
+    };
+    assert!(b.set_load(load));
+    b.pos = home;
+    // The centre is near the keel now, so the hull reaches over the block.
+    let keel = world.get(h).unwrap().host_to_world(DVec3::ZERO).y;
+    assert!(keel > 8.0, "{keel}");
+    world.step().unwrap();
+    assert!(world.stats.touches > 0, "went through it");
+}
+
+/// Whatever a host does between two steps, a ship finds the ground as if it looked for the first time: a
+/// second world forgets all contacts before every step, and its ships end up in the same places.
+#[test]
+fn memory_of_the_ground_is_never_wrong() {
+    let mut worst = 0.0f64;
+    for seed in 0..300u64 {
+        let mut state = seed;
+        let mut roll = move |n: u64| {
+            state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
+            let z = (state ^ state >> 30).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+            let z = (z ^ z >> 27).wrapping_mul(0x94d0_49bb_1331_11eb);
+            (z ^ z >> 31) % n
+        };
+        let env = Env {
+            crushing: false,
+            ..still()
+        };
+        let mut worlds = [0, 1].map(|_| {
+            let mut w = scenery::world(flat_ground(24), env, 1);
+            let h = w
+                .insert(1, ship([6, 4, 6], DVec3::Y * 2.0, DVec3::ZERO))
+                .unwrap();
+            (w, h)
+        });
+        for _ in 0..12 {
+            let calls: Vec<(u64, u64)> = (0..roll(5)).map(|_| (roll(6), roll(1000))).collect();
+            let home = worlds.each_ref().map(|(w, h)| {
+                let b = w.get(*h).unwrap();
+                (b.pos, b.rot)
+            });
+            for (i, (w, h)) in worlds.iter_mut().enumerate() {
+                for &(call, n) in &calls {
+                    let at = n as f64 / 100.0 - 5.0;
+                    let mut b = w.get_mut(*h).unwrap();
+                    match call {
+                        0 => b.pos.y += 500.0,
+                        1 => b.pos.x = f64::NAN,
+                        2 => (b.pos, b.rot) = home[i],
+                        3 => drop(b.set_load(Load {
+                            key: 1,
+                            at: DVec3::new(3.0, at.abs(), 3.0),
+                            on: [3, 2, 3],
+                            kg: 1e6,
+                        })),
+                        // The whole floor, or a layer on top of it, comes or goes.
+                        4 => {
+                            let to = if n % 2 == 0 {
+                                Ground::Empty
+                            } else {
+                                Ground::Hard
+                            };
+                            w.edit_terrain(&floor(12, to)).unwrap();
+                        }
+                        _ => {
+                            let to = if n % 2 == 0 {
+                                Ground::Empty
+                            } else {
+                                Ground::Soft
+                            };
+                            let top = (0..576).map(|i| ([i % 24 - 12, 0, i / 24 - 12], to));
+                            w.edit_terrain(&top.collect::<Vec<_>>()).unwrap();
+                        }
+                    }
+                }
+            }
+            let ground = worlds[1].0.terrain().clone();
+            worlds[1].0.set_terrain(ground);
+            worlds.iter_mut().for_each(|(w, _)| w.step().unwrap());
+            let [a, b] = worlds.each_ref().map(|(w, h)| w.get(*h).unwrap().pos);
+            worst = worst.max((a - b).length());
+            assert!(
+                (a - b).length() < 0.05,
+                "seed {seed}: {a} and {b} after {calls:?}"
+            );
+        }
+    }
+    println!("at most {worst:.4} blocks apart");
 }

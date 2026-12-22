@@ -268,14 +268,17 @@ impl Body {
     /// Follows a change of blocks or loads. Every point of the ship keeps its velocity.
     pub(crate) fn follow_hull(&mut self) {
         let old = self.com;
-        let untouched = self.seen == (self.motion.pos, self.motion.rot);
+        let untouched = self.is_where_seen();
         self.refresh();
         let shift = self.motion.rot * (self.com - old);
         self.motion.pos += shift;
         self.motion.vel += self.motion.spin.cross(shift);
-        if untouched {
-            self.seen = (self.motion.pos, self.motion.rot);
-        }
+        self.seen = if untouched {
+            (self.motion.pos, self.motion.rot)
+        } else {
+            // The same position means another place now, so none counts as the one from before.
+            (DVec3::NAN, DQuat::NAN)
+        };
         self.motion.engines.retain(|e| self.hull.has_block(e.at));
         self.gather_engines();
     }
@@ -739,6 +742,12 @@ impl Body {
             (self.motion.pos, self.motion.rot) = pose;
         }
         fit.is_some()
+    }
+
+    /// Whether the pose is the one that everything remembered about the ship was found at. Between two
+    /// calls the host may have set any other.
+    pub(crate) fn is_where_seen(&self) -> bool {
+        self.seen == (self.motion.pos, self.motion.rot)
     }
 
     /// Makes the present pose the one the engine knows about. Returns whether it already was.

@@ -476,15 +476,31 @@ impl World {
         last.sort_unstable_by_key(|(i, (at, _))| (*at, std::cmp::Reverse(*i)));
         last.dedup_by_key(|(_, (at, _))| *at);
         last.retain(|(_, (at, to))| self.terrain.get(*at) != *to);
+        if last.is_empty() {
+            return Ok(());
+        }
+        // What a ship remembers of the ground belongs to the pose it was found at. If the host has put it
+        // elsewhere, it may well be back before the step, so where it is now says nothing.
+        let (live, slots, ledger) = (&self.live, &self.slots, &mut self.ledger);
+        let body = |id: u64| {
+            let at = live.binary_search_by_key(&id, |l| l.0);
+            let slot = live[at.expect("only ships in the world are remembered")].1;
+            slots[slot].body.as_deref().unwrap()
+        };
+        self.memory.retain_mut(|(ids, state)| {
+            let gone = ids.1 == GROUND && !body(ids.0).is_where_seen();
+            if gone {
+                state.end(ledger);
+            }
+            !gone
+        });
         for &(_, (at, to)) in &last {
             let new = self.terrain.get(at) == Ground::Empty;
             let c = self.terrain.cell(at).expect("checked above");
             self.terrain.set(c, to);
             let low = DVec3::from_array(at.map(f64::from));
             for (ids, state) in self.memory.iter_mut().filter(|(ids, _)| ids.1 == GROUND) {
-                let place = self.live.binary_search_by_key(&ids.0, |l| l.0);
-                let slot = self.live[place.expect("only ships in the world are remembered")].1;
-                let [lo, hi] = self.slots[slot].body.as_ref().unwrap().aabb();
+                let [lo, hi] = body(ids.0).aabb();
                 let away = (low - hi).max(lo - low - 1.0).max(DVec3::ZERO).length();
                 state.ground_changed(away, new);
             }

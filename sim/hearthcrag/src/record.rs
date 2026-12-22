@@ -91,7 +91,8 @@ impl Record {
         }
         (body.pos, body.vel, body.spin) = (self.pos, self.vel, self.spin);
         if body.centre() != self.centre {
-            let shift = self.rot * (body.centre() - self.centre);
+            // The attitude may have been rounded; this is the one that is kept.
+            let shift = body.rot * (body.centre() - self.centre);
             body.pos += shift;
             body.vel += self.spin.cross(shift);
         }
