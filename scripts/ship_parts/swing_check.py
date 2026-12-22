@@ -17,7 +17,6 @@ from typing import Any, NamedTuple
 import numpy as np
 
 from ship_parts import ship_check
-from ship_parts.block_grid import Blocks
 from ship_parts.block_mesh import BlockMesh
 from ship_parts.motion import Node
 
@@ -94,31 +93,30 @@ def certify(nodes: list[Node], points: Mapping[str, np.ndarray], ranges: Range, 
 
 def boxes_of(mesh: BlockMesh) -> np.ndarray:
     """The box (low, high) around every solid of a mesh: exact for all that is built of boxes."""
-    return np.array([(f.min((0, 1)), f.max((0, 1))) for f in mesh.solids])
+    return np.array([(f.min((0, 1)), f.max((0, 1))) for f in mesh.solids]).reshape(-1, 2, 3)
 
 
-def mount_contacts(nodes: list[Node], pieces: Mapping[str, np.ndarray], ranges: Range, still: Blocks) -> Contacts:
+def mount_contacts(nodes: list[Node], pieces: Mapping[str, np.ndarray], ranges: Range, still: np.ndarray) -> Contacts:
     """Where a mount, such as a gun turret, meets the still blocks around it, for every turn and elevation at once.
 
     `nodes` are the mount's own, its base first, and `pieces` the boxes (N, 2, 3) each of them carries; let the box of a
-    barrel reach over its recoil too, or give the recoil its own range. Only what stands within reach of the base in `still` (`block_grid.Blocks`) is looked
-    at: slabs, stairs and rails with their own boxes, slanted blocks as the box around them. A mount inside its own house is a matter for `clearance.check_motion`."""
+    barrel reach over its recoil too, or give the recoil its own range. `still` is `boxes_of` the mesh of the whole ship:
+    a wall or stair takes its shape from its neighbours, so never cut the blocks down first. Only boxes within reach of
+    the base are looked at. A mount inside its own house is a matter for `clearance.check_motion`."""
     tree = {n.name: n for n in nodes}
 
     def span(name: str) -> float:
-        """How far the boxes on a joint can get from the base, whatever the joints do."""
+        """How far the boxes on a joint can get from where the base is built, whatever the joints do."""
         n, out = tree[name], float(np.linalg.norm(np.abs(pieces[name]).max((0, 1))))
-        while n is not nodes[0]:
+        while True:
             if n.slide is not None:
                 if n.name not in ranges:
                     raise ValueError(f"{n.name} slides; give its range, or let the boxes it carries cover its way instead")
                 out += float(np.linalg.norm(n.slide)) * max(map(abs, ranges[n.name]))
+            if n is nodes[0]:
+                return out
             out, n = out + float(np.linalg.norm(n.at)), tree[n.parent]
-        return out
 
-    reach = max(map(span, pieces)) + 1
-    filled = [c for c, b in still.cells.items() if b.kind != "air"]
-    middles = np.array(filled, float).reshape(-1, 3) + 0.5
-    near = Blocks()
-    near.cells = {filled[k]: still.cells[filled[k]] for k in np.flatnonzero((np.abs(middles - nodes[0].at) < reach).all(1))}
-    return certify(nodes, pieces, ranges, Fixed(boxes_of(near.mesh()))) if near.cells else Contacts()
+    reach, at = max(map(span, pieces)) + 1, np.array(nodes[0].at)
+    near = still[((still[:, 0] < at + reach) & (still[:, 1] > at - reach)).all(1)] if len(still) else still
+    return certify(nodes, pieces, ranges, Fixed(near)) if len(near) else Contacts()
