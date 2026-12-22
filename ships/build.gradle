@@ -30,10 +30,24 @@ repositories {
     }
 }
 
+def nativeDir = file('../sim/target/release')
+
+// The loader of the native library is the mod's own, compiled from there and not copied.
+def sharedSources = tasks.register('sharedSources', Sync) {
+    from('../mod/src/main/java') {
+        include 'dev/projectneutron/neutron/sim/NativeSimLoader.java'
+    }
+    into layout.buildDirectory.dir('shared-sources')
+}
+sourceSets.main.java.srcDir sharedSources
+
 neoForge {
     version = shared.neo_version
 
     runs {
+        configureEach {
+            systemProperty 'neutron.native.dir', nativeDir.absolutePath
+        }
         client {
             client()
         }
@@ -44,6 +58,7 @@ neoForge {
         gameTestServer {
             type = 'gameTestServer'
             systemProperty 'neoforge.enabledGameTestNamespaces', mod_id
+            systemProperty 'neutron.ship.testFaults', 'true' // One test lets the engine fail on purpose.
         }
     }
 
@@ -51,6 +66,11 @@ neoForge {
         "${mod_id}" {
             sourceSet(sourceSets.main)
         }
+    }
+
+    unitTest {
+        enable()
+        testedMod = mods."${mod_id}"
     }
 }
 
@@ -61,6 +81,10 @@ dependencies {
     implementation "com.tterrag.registrate:Registrate:${shared.registrate_version}"
     compileOnly "dev.engine-room.flywheel:flywheel-neoforge-api-${shared.minecraft_version}:${shared.flywheel_version}"
     runtimeOnly "dev.engine-room.flywheel:flywheel-neoforge-${shared.minecraft_version}:${shared.flywheel_version}"
+
+    testImplementation platform('org.junit:junit-bom:5.11.4')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 
 /**
@@ -108,4 +132,9 @@ tasks.withType(ProcessResources).configureEach {
     filesMatching('META-INF/neoforge.mods.toml') {
         expand values
     }
+}
+
+tasks.named('test', Test) {
+    useJUnitPlatform()
+    systemProperty 'neutron.native.dir', nativeDir.absolutePath
 }

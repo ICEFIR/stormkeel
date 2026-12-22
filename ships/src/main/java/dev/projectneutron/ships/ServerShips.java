@@ -22,6 +22,7 @@ import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NbtAccounter;
 import net.minecraft.nbt.NbtIo;
 import net.minecraft.nbt.Tag;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
@@ -34,6 +35,7 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.neoforge.common.IOUtilities;
 import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerContainerEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.level.LevelEvent;
@@ -60,12 +62,15 @@ public final class ServerShips {
     private static final int TICKET_DISTANCE = 3;
     private static final TicketType<Integer> TICKET = TicketType.create("neutron_ship", Integer::compare);
 
+
     @Nullable
     private static ServerShips instance;
 
     private final Map<Integer, ServerShip> ships = new LinkedHashMap<>();
     /** By identity: a player who respawns is a new object that equals the old one. */
     private final Map<ServerPlayer, ShipPlayer> players = new IdentityHashMap<>();
+    /** The engine worlds, one per dimension in which a ship has been launched. */
+    private final Map<ResourceKey<Level>, ShipFleet> fleets = new LinkedHashMap<>();
     private final MinecraftServer server;
     private ShipHostLevel host;
     private Registry registry;
@@ -78,7 +83,14 @@ public final class ServerShips {
 
     public static void register() {
         NeoForge.EVENT_BUS.addListener(ServerShips::onStarting);
-        NeoForge.EVENT_BUS.addListener((ServerStoppedEvent event) -> instance = null);
+        NeoForge.EVENT_BUS.addListener((ServerStoppedEvent event) -> {
+            ServerShips stopped = instance;
+            instance = null;
+            if (stopped != null) { // Null if the server never came as far as starting.
+                stopped.fleets.values().forEach(ShipFleet::close);
+            }
+        });
+        NeoForge.EVENT_BUS.addListener((RegisterCommandsEvent event) -> FlightCommand.register(event.getDispatcher()));
         NeoForge.EVENT_BUS.addListener((ServerTickEvent.Pre event) -> get().advance());
         NeoForge.EVENT_BUS.addListener((ServerTickEvent.Post event) -> get().sync());
         NeoForge.EVENT_BUS.addListener(EntityTraffic::onJoinWorld);
@@ -243,6 +255,7 @@ public final class ServerShips {
             return;
         }
         ship.removal = new ShipRemoval(ship, false);
+        land(ship);
         registry.setDirty();
         List.copyOf(players.values()).forEach(player -> player.shipRemoved(ship));
         for (ServerPlayer watcher : ship.watchers) {
@@ -284,7 +297,49 @@ public final class ServerShips {
         return server.overworld().getGameTime();
     }
 
+    /** Lets the engine move the ship from the next tick on. Gives the reason if the engine refuses it; then it stands still. */
+    @Nullable
+    public String launch(ServerShip ship, Course course) {
+        if (ships.get(ship.id) != ship || ship.removal != null) {
+            return "this ship is gone"; // Or on its way out: nobody sees it any more.
+        }
+        ShipFleet fleet;
+        try {
+            fleet = fleets.computeIfAbsent(ship.world, world -> new ShipFleet());
+        } catch (LinkageError | IllegalStateException | UnsupportedOperationException missing) { // No library for this machine, or an old one.
+            NeutronShips.LOGGER.error("The ship engine cannot start", missing);
+            return "the ship engine cannot start: " + missing.getMessage();
+        }
+        return fleet.launch(ship, course);
+    }
+
+    /** False if the ship is not flying. */
+    public boolean steer(ServerShip ship, Course course) {
+        ShipFleet fleet = fleets.get(ship.world);
+        return fleet != null && fleet.steer(ship, course);
+    }
+
+    /** Takes the ship out of the engine, if it is in it. It stands where it is. */
+    private void land(ServerShip ship) {
+        ShipFleet fleet = fleets.get(ship.world);
+        if (fleet != null) {
+            fleet.remove(ship);
+        }
+    }
+
+    @Nullable
+    ShipFleet fleet(ResourceKey<Level> world) {
+        return fleets.get(world);
+    }
+
     private void advance() {
+        for (ShipFleet fleet : fleets.values()) {
+            String failure = fleet.step();
+            if (failure != null) {
+                server.getPlayerList().getPlayers().stream().filter(player -> server.getPlayerList().isOp(player.getGameProfile()))
+                    .forEach(player -> player.sendSystemMessage(Component.literal(failure)));
+            }
+        }
         for (ServerShip ship : ships.values()) {
             advance(ship);
         }
@@ -392,6 +447,7 @@ public final class ServerShips {
 
     /** For tests: what a stop of the server does to a ship, without the saving. */
     void drop(ServerShip ship) {
+        land(ship);
         ships.remove(ship.id);
         host.forget(ship);
         unload(ship);
@@ -435,7 +491,7 @@ public final class ServerShips {
         tag.put(name, list);
     }
 
-    /** A loaded ship stands where it was saved. */
+    /** A loaded ship stands where it was saved until somebody launches it again. */
     private static ShipPose readPose(CompoundTag tag) {
         ListTag at = tag.getList("Position", Tag.TAG_DOUBLE);
         ListTag turn = tag.getList("Rotation", Tag.TAG_DOUBLE);
