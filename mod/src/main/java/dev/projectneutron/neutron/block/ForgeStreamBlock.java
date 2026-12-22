@@ -79,11 +79,12 @@ public class ForgeStreamBlock extends Block {
     /**
      * The lane for a block with so many others to its left and right. A narrow stream leaves out lanes between side and core,
      * never the sides or the core. One wider than its picture parts into several pours, laid out by its place `along` the row.
+     * Near an edge the far one can be out of sight, so whether the row is wider stays open; there the lanes are counted from the near edge.
      */
     public static Lane lane(int left, int right, int along) {
         int width = left + right + 1;
         Picture picture = width == 1 ? Picture.THREAD : width <= Picture.FALL.lanes ? Picture.FALL : Picture.RUN;
-        int sides = width < 4 ? 1 : 2;
+        int sides = width < 4 ? 1 : width <= picture.lanes ? 2 : picture.lanes - SIGHT;
         if (left < sides) {
             return new Lane(picture, left);
         }
