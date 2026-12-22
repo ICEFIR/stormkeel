@@ -1,5 +1,5 @@
 """Materials of Solaric ships, added to the shared list of block kinds."""
-from ship_parts.block_grid import KINDS, SOUTH, Kind
+from ship_parts.block_grid import AIR, KINDS, SOUTH, Block, Blocks, Cell, Kind
 from ship_parts.named_blocks import Named
 
 SOLARIC = {
@@ -25,19 +25,99 @@ def least(what: str, low: int = 1, **sizes: float) -> None:
             raise ValueError(f"{what}: {name} is {size}, and must be at least {low}")
 
 
+SEEN_THROUGH = {"fence", "lantern", "chain", "bars"}
+
+
 class Drawn(Named):
     """Named blocks with one feature at a time in hand: whatever is put belongs to it, until the next one is taken up.
 
-    Every feature must leave a block that can be seen. Take it up before the loop that draws it, so that a loop which
-    runs zero times is noticed too."""
+    Every feature must leave a block that can be seen; take it up before the loop that draws it, so that a loop which runs
+    zero times is noticed too. A `whole` feature, such as a door or a flight of steps, must keep every block of it. Glass
+    that is given a `view` must have air before it, and a lantern something that holds it. `check` proves all four, in the
+    drawing and again in the finished ship, where both sides are there."""
 
     now = ""
 
-    def feature(self, name: str) -> "Drawn":
+    def __init__(self, exclusive: bool = False) -> None:
+        super().__init__(exclusive)
+        self.entire: set[str] = set()
+        self.kept: dict[Cell, tuple[str, Block]] = {}      # what was drawn of whole features, whatever happened to it later
+        self.views: dict[Cell, tuple[str, Cell, int]] = {}   # glass: its feature, the way out and how many cells must be free
+
+    def feature(self, name: str, whole: bool = False) -> "Drawn":
         self.needed.add(name)
         self.now = name
+        if whole:
+            self.entire.add(name)
         return self
 
     def put(self, x: int, y: int, z: int, kind: str, shape: str = "cube", facing: int = SOUTH, top: bool = False) -> None:
         super().put(x, y, z, kind, shape, facing, top)
         self.owner[x, y, z] = self.now
+        if self.now in self.entire and kind != "air":
+            self.kept[x, y, z] = self.now, self.cells[x, y, z]
+
+    def view(self, glass: Cell, way: Cell, far: int = 2) -> None:
+        self.views[glass] = self.now, way, far
+
+    def place(self, other: Blocks, at: Cell = (0, 0, 0), turns: int = 0, over: bool = False) -> None:
+        super().place(other, at, turns, over)
+        if isinstance(other, Drawn):
+            if turns % 4 and (other.kept or other.views):
+                raise ValueError("a drawing with whole features or views is placed as it is, not turned")
+            move = lambda c: (c[0] + at[0], c[1] + at[1], c[2] + at[2])
+            self.entire |= other.entire
+            self.kept |= {move(c): k for c, k in other.kept.items()}
+            self.views |= {move(c): v for c, v in other.views.items()}
+
+    def mirrored(self) -> "Drawn":
+        named, g = super().mirrored(), Drawn(self.exclusive)
+        g.cells, g.owner, g.needed, g.entire = named.cells, named.owner, named.needed, set(self.entire)
+        over = lambda c: (c[0], -c[1] - 1, c[2])
+        g.kept = {over(c): k for c, k in self.kept.items()}
+        g.views = {over(c): (name, (way[0], -way[1], way[2]), far) for c, (name, way, far) in self.views.items()}
+        return g
+
+    def check(self, within: Blocks | None = None) -> None:
+        super().check(within)
+        cells, wrong = (within or self).cells, []
+        there = lambda c: cells.get(c, AIR)
+        lost: dict[str, list[Cell]] = {}
+        for c, (name, b) in self.kept.items():
+            if (there(c) is AIR) or (there(c).kind, there(c).shape, there(c).top) != (b.kind, b.shape, b.top):
+                lost.setdefault(name, []).append(c)
+        wrong += [f"{name} has lost {len(at)} of its blocks, such as the one at {at[0]}" for name, at in lost.items()]
+        for c, (name, way, far) in self.views.items():
+            for n in range(1, far + 1):
+                b = there(tuple(p + n * q for p, q in zip(c, way)))
+                if b is not AIR and b.kind not in SEEN_THROUGH:
+                    wrong.append(f"{name}: the glass at {c} looks at {b.kind}")
+                    break
+        for (x, y, z), b in self.cells.items():
+            if b is not AIR and b.kind == "lantern" and there((x, y, z)) == b and there((x, y, z + 1 if b.top else z - 1)) is AIR:
+                wrong.append(f"the lantern at {(x, y, z)} {'hangs' if b.top else 'stands'} on nothing")
+        if wrong:
+            raise ValueError("; ".join(wrong[:4]))
+
+
+def adrift(g: Blocks) -> set[Cell]:
+    """Blocks that no chain of neighbours joins to the largest piece."""
+    left, pieces = {c for c, b in g.cells.items() if b is not AIR}, []
+    while left:
+        todo = [left.pop()]
+        piece = set(todo)
+        while todo:
+            x, y, z = todo.pop()
+            for n in ((x + 1, y, z), (x - 1, y, z), (x, y + 1, z), (x, y - 1, z), (x, y, z + 1), (x, y, z - 1)):
+                if n in left:
+                    left.remove(n)
+                    piece.add(n)
+                    todo.append(n)
+        pieces.append(piece)
+    return set().union(*sorted(pieces, key=len)[:-1])
+
+
+def both(g: Blocks, x: tuple[int, int], d: tuple[int, int], z: tuple[int, int], kind: str, shape: str = "cube", top: bool = False) -> None:
+    """A box to port and its image to starboard; d counts blocks from the centreline."""
+    g.fill(x, (-d[1], -d[0]), z, kind, shape, top=top)
+    g.fill(x, d, z, kind, shape, top=top)
