@@ -63,6 +63,30 @@ class FactionDocsTest(unittest.TestCase):
                         faction_docs.rename(root, "solaric_hawk", taken, field)
             self.assertEqual(before, {p: (root / p).read_text() for p in listed})
 
+    def test_a_name_that_holds_another_name_is_refused_in_both_orders(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            listed = self.copy_pages(root)
+            before = {p: (root / p).read_text() for p in listed}
+            for held in ("Auremark", "Ferracrest"):  # another faction's name and its town
+                for new in (f"North {held}", f"{held} North", f"{held}-North", f"North-{held}", f"{held}'s Rest", f"{held.lower()}s", held[:5]):
+                    for field in ("name", "town"):
+                        with self.assertRaises(SystemExit, msg=new):
+                            faction_docs.rename(root, "solaric_hawk", new, field)
+            self.assertEqual(before, {p: (root / p).read_text() for p in listed})
+
+            # An overlap typed into the file by hand: the shorter name is held back until the longer one has changed.
+            by_hand = SOURCE.replace('name = "Solvaunt"', 'name = "North-Auremark"')
+            page = root / "docs/design/world-bible.md"
+            (root / faction_docs.SOURCE).write_text(by_hand)
+            page.write_text("Auremark, North-Auremark's fleet and Auremark's fleet.\n")
+            with self.assertRaises(SystemExit):
+                faction_docs.rename(root, "solaric_trader", "Newmark")
+            self.assertEqual(by_hand, (root / faction_docs.SOURCE).read_text())
+            faction_docs.rename(root, "solaric_hawk", "Hawkhold")
+            faction_docs.rename(root, "solaric_trader", "Newmark")
+            self.assertEqual("Newmark, Hawkhold's fleet and Newmark's fleet.\n", page.read_text())
+
     def test_wars_are_counted_over_all_pairs(self):
         data = faction_docs.tomllib.loads(SOURCE)
         self.assertEqual(faction_docs.wars(data), 3)
@@ -74,16 +98,26 @@ class FactionDocsTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
             listed = self.copy_pages(root)
+            pages = [p for p in listed if p.endswith(".md") and not p.startswith("docs/decisions/") and p != faction_docs.PAGE]
+            before = {p: (root / p).read_text() for p in pages}
+            new_names = {}
             for faction in faction_docs.tomllib.loads(SOURCE)["faction"]:
-                faction_docs.rename(root, faction["id"], f"Zz{faction['id'].title().replace('_', '')}")
+                for field in ("name", "town"):
+                    if field in faction:
+                        new = f"Zz{field.title()}{faction['id'].title().replace('_', '')}"
+                        faction_docs.rename(root, faction["id"], new, field)
+                        new_names[faction[field]] = new
             source = (root / faction_docs.SOURCE).read_text()
-            texts = [*faction_docs.generate(source).values(), source]
-            texts += [(root / p).read_text() for p in listed
-                      if p.endswith(".md") and not p.startswith("docs/decisions/") and p != faction_docs.PAGE]
-            for faction in faction_docs.tomllib.loads(SOURCE)["faction"]:
-                whole = re.compile(rf"(?<!\w){re.escape(faction['name'])}(?!\w)")
-                self.assertFalse([t[:60] for t in texts if whole.search(t)], faction["name"])
-            self.assertEqual(faction_docs.tomllib.loads(source)["tie"], faction_docs.tomllib.loads(SOURCE)["tie"])
+            renamed = faction_docs.tomllib.loads(source)
+            in_file = {f[field] for f in renamed["faction"] for field in ("name", "town") if field in f}
+            self.assertEqual(in_file, set(new_names.values()))
+            # Every page holds the names of the file, each where its old name stood, and nothing else has changed.
+            whole = re.compile(r"(?<!\w)(?:" + "|".join(map(re.escape, new_names)) + r")(?!\w)")
+            for page, text in before.items():
+                self.assertEqual(whole.sub(lambda m: new_names[m[0]], text), (root / page).read_text(), page)
+            for text in [*faction_docs.generate(source).values(), source]:
+                self.assertIsNone(whole.search(text))
+            self.assertEqual(renamed["tie"], faction_docs.tomllib.loads(SOURCE)["tie"])
 
     def test_ids_and_reasons_hold_no_names(self):
         data = faction_docs.tomllib.loads(SOURCE)
