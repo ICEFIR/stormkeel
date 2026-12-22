@@ -13,6 +13,8 @@ pub const SECTION: i32 = 16;
 /// largest first; whatever else came loose turns to debris.
 pub const BIG_PART: u64 = 4096;
 pub const MAX_PARTS: usize = 2;
+/// Smallest piece that stays the ship because the helm is on it. A smaller one could not live on.
+pub const MIN_HELM_PART: u64 = 64;
 
 /// Properties by material id. Id 0 is air.
 pub struct Materials {
@@ -53,9 +55,14 @@ pub struct Hull {
     pub(crate) dirty: Vec<bool>,
     /// See [`Hull::in_pieces`].
     pub(crate) loose: bool,
-    /// Cells lost since the hull was last known to be in one piece, if it was and nothing was added since.
-    /// Kept from the first doubt on.
-    lost: Option<Vec<[i32; 3]>>,
+    /// It was looked at and is in pieces, and nothing has changed since.
+    parted: bool,
+    /// Blocks came or went, and nobody has looked yet whether they still hang together.
+    unsettled: bool,
+    /// Whether `lost` tells all cells that were lost since the hull was last known to be in one piece. What
+    /// was added since hung together with the rest when it came. Kept from the first doubt on.
+    traced: bool,
+    lost: Vec<[i32; 3]>,
     palette: Palette,
     /// Materials that may enter this hull. Every way in asks here.
     allowed: [bool; 256],
@@ -63,14 +70,26 @@ pub struct Hull {
     refused: Option<u8>,
 }
 
-digested!(Hull { shape, origin, material, mass, bounds, frayed, loose, palette } skip {
+digested!(Hull { shape, origin, material, mass, bounds, frayed, loose, parted, unsettled, palette } skip {
     blocks: "follows from material",
     surface_blocks: "follows from shape",
     dirty: "only tells the host what to draw",
-    lost: "only shortens the search for loose parts",
+    traced: "the world hashes it, see `Hull::trace`",
+    lost: "the world hashes it, see `Hull::trace`",
     allowed: "follows from palette and size",
     refused: "always empty in a finished hull",
 });
+
+/// Whether the blocks of a ship hang together.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u32)]
+pub enum Doubt {
+    None = 0,
+    /// Only a search through the whole ship can tell.
+    Open = 1,
+    /// They do not.
+    Parted = 2,
+}
 
 /// Why a list of blocks cannot become a ship.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -118,6 +137,14 @@ pub fn block_mark(key: u64, at: [i32; 3]) -> u64 {
         let h = (h ^ h >> 27).wrapping_mul(0x94d0_49bb_1331_11eb);
         h ^ h >> 31
     })
+}
+
+/// Memory for [`Hull::set_blocks`]: the cells that are new, which of them hold on, and where to go on from.
+#[derive(Default)]
+pub(crate) struct Added {
+    cells: Vec<[i32; 3]>,
+    held: Vec<bool>,
+    next: Vec<usize>,
 }
 
 /// What a batch of broken blocks did to a hull.
@@ -259,7 +286,10 @@ impl Hull {
             dirty: vec![true; sections.iter().product::<i32>() as usize],
             frayed: false,
             loose: false,
-            lost: None,
+            parted: false,
+            unsettled: false,
+            traced: false,
+            lost: Vec::new(),
             palette,
             allowed,
             refused: None,
@@ -318,10 +348,14 @@ impl Hull {
     pub fn section(&self, section: [i32; 3]) -> [u64; 64] {
         let mut out = [0; 64];
         let base = section.map(|v| v.saturating_mul(SECTION));
-        for i in 0..4096 {
-            let at = [i & 15, i >> 8, i >> 4 & 15];
-            let host = [0, 1, 2].map(|a| base[a].saturating_add(at[a]));
-            out[i as usize >> 6] |= (self.has_block(host) as u64) << (i & 63);
+        for i in 0..256 {
+            let (y, z) = (i >> 4, i & 15);
+            let host = [0, y, z];
+            let c = self.to_hull([0, 1, 2].map(|a| base[a].saturating_add(host[a])));
+            // Nothing is this far out, and the row ends in range.
+            if c[0] > -SECTION && c[0] < self.shape.solid.dims[0] {
+                out[i as usize >> 2] |= self.shape.solid.sixteen(c) << (z % 4 * 16);
+            }
         }
         out
     }
@@ -385,7 +419,7 @@ impl Hull {
         for &host in host_cells {
             damage.removed.extend(self.crush(self.to_hull(host)).0);
         }
-        self.separate(min_part, &mut damage);
+        self.separate(min_part, None, &mut damage);
         damage
     }
 
@@ -400,13 +434,13 @@ impl Hull {
         // From then on the lost cells are remembered, so that a wider look can still prove it.
         if !self.loose {
             self.loose = !neighbours_stay_joined(self.shape.solid.around(c));
-            self.lost = self.loose.then(Vec::new);
+            self.traced = self.loose;
+            self.lost.clear();
         }
-        if let Some(lost) = &mut self.lost {
-            lost.push(c);
-            if lost.len() > MOST_LOST {
-                self.lost = None;
-            }
+        (self.parted, self.unsettled) = (false, true);
+        if self.traced {
+            self.lost.push(c);
+            self.traced = self.lost.len() <= MOST_LOST;
         }
         let block = Block {
             at: self.to_host(c),
@@ -482,25 +516,86 @@ impl Hull {
             self.mass.add(c, self.weigh(c, block.material));
             self.material[i] = block.material;
             self.mark_around(c);
+            self.unsettled = true;
             return Ok(());
         }
         self.crush(c);
-        if block.material != 0 {
-            self.material[i] = block.material;
-            self.mass.add(c, self.weigh(c, block.material));
-            self.blocks += 1;
-            let change = self.shape.add(c);
-            self.surface_blocks = self.surface_blocks.wrapping_add_signed(change.surface);
-            self.mark_around(c);
-            for a in 0..3 {
-                self.bounds[0][a] = self.bounds[0][a].min(c[a]);
-                self.bounds[1][a] = self.bounds[1][a].max(c[a] + 1);
-            }
-            let holds = |n: [i32; 3]| self.shape.solid.get(n);
-            self.loose |= !face_neighbours(c).into_iter().any(holds);
-            self.lost = None;
+        if block.material != 0 && !self.add(c, block.material) {
+            (self.loose, self.traced) = (true, false);
         }
         Ok(())
+    }
+
+    /// Puts a block into an empty cell. Tells whether it touches one that is there.
+    fn add(&mut self, c: [i32; 3], material: u8) -> bool {
+        let i = self.cell(c);
+        self.material[i] = material;
+        self.mass.add(c, self.weigh(c, material));
+        self.blocks += 1;
+        let change = self.shape.add(c);
+        self.surface_blocks = self.surface_blocks.wrapping_add_signed(change.surface);
+        self.mark_around(c);
+        for a in 0..3 {
+            self.bounds[0][a] = self.bounds[0][a].min(c[a]);
+            self.bounds[1][a] = self.bounds[1][a].max(c[a] + 1);
+        }
+        (self.parted, self.unsettled) = (false, true);
+        let holds = |n: [i32; 3]| self.shape.solid.get(n);
+        face_neighbours(c).into_iter().any(holds)
+    }
+
+    /// Sets blocks that were checked, once each and in rising order of their cells. First goes what goes, so
+    /// what is new may hold on to anything that is there in the end.
+    pub(crate) fn set_blocks(&mut self, blocks: &[Block], added: &mut Added) {
+        let Added { cells, held, next } = added;
+        cells.clear();
+        for b in blocks {
+            let c = self.to_hull(b.at);
+            if b.material != 0 && !self.shape.solid.get(c) {
+                cells.push(c);
+            } else if b.material != 0 {
+                self.set_block(*b).expect("it was checked");
+            } else {
+                self.crush(c);
+            }
+        }
+        let mut holds = true;
+        let new = blocks.iter().filter(|b| b.material != 0);
+        let mut at = 0;
+        for b in new {
+            let c = self.to_hull(b.at);
+            if cells.get(at) == Some(&c) {
+                at += 1;
+                holds &= self.add(c, b.material);
+            }
+        }
+        if holds {
+            return;
+        }
+        // One came before what it holds on to. So go from those that touch older blocks to all they reach.
+        held.clear();
+        held.resize(cells.len(), false);
+        next.clear();
+        for (i, &c) in cells.iter().enumerate() {
+            let old = |n: &[i32; 3]| self.shape.solid.get(*n) && cells.binary_search(n).is_err();
+            if face_neighbours(c).iter().any(old) {
+                held[i] = true;
+                next.push(i);
+            }
+        }
+        while let Some(i) = next.pop() {
+            for n in face_neighbours(cells[i]) {
+                if let Ok(j) = cells.binary_search(&n)
+                    && !held[j]
+                {
+                    held[j] = true;
+                    next.push(j);
+                }
+            }
+        }
+        if held.contains(&false) {
+            (self.loose, self.traced) = (true, false);
+        }
     }
 
     /// Newtons that crush the block in a hull cell.
@@ -508,15 +603,66 @@ impl Hull {
         self.palette.strength[self.material[self.cell(c)] as usize]
     }
 
-    /// Looks whether the blocks really are in pieces.
+    /// Looks whether the blocks really are in pieces, and remembers it.
     pub(crate) fn recheck(&mut self) {
-        self.loose = self.loose && !self.is_joined() && label(&self.shape.solid).sizes.len() > 1;
+        if self.is_in_doubt() && !self.parted {
+            self.parted = label(&self.shape.solid).sizes.len() > 1;
+            self.loose = self.parted;
+        }
+    }
+
+    /// Whether it takes a search through the whole hull to tell if the blocks hang together.
+    pub(crate) fn is_in_doubt(&mut self) -> bool {
+        self.loose = self.loose && self.blocks > 0 && (self.parted || !self.is_joined());
+        self.loose
+    }
+
+    /// The cells that a look close by would go by. They decide whether it takes a search, and so who has to
+    /// wait for one. After a step there are none.
+    pub(crate) fn trace(&self) -> &[[i32; 3]] {
+        let traced = self.loose && self.traced && !self.parted;
+        if traced { &self.lost } else { &[] }
+    }
+
+    /// Looks close to the blocks that were lost, once for all changes up to now, and forgets them. Tells whether
+    /// it still takes a search through the whole hull.
+    pub(crate) fn settle(&mut self) -> bool {
+        let doubt = self.is_in_doubt();
+        (self.traced, self.unsettled) = (false, false);
+        doubt
+    }
+
+    pub(crate) fn is_unsettled(&self) -> bool {
+        self.unsettled
+    }
+
+    /// What there is to know about loose parts, once it is settled.
+    pub(crate) fn doubt(&self) -> Doubt {
+        match (self.loose, self.parted) {
+            (false, _) => Doubt::None,
+            (true, true) => Doubt::Parted,
+            (true, false) => Doubt::Open,
+        }
+    }
+
+    pub(crate) fn set_doubt(&mut self, doubt: Doubt) {
+        (self.loose, self.parted) = (doubt != Doubt::None, doubt == Doubt::Parted);
+        self.traced = false;
+    }
+
+    /// It is known to be in pieces.
+    pub(crate) fn is_parted(&self) -> bool {
+        self.parted
     }
 
     /// Whether the cells around everything that was lost prove that nothing came loose.
     fn is_joined(&self) -> bool {
-        let lost = self.lost.as_ref();
-        lost.is_some_and(|lost| still_joined(&self.shape.solid, lost))
+        self.traced && still_joined(&self.shape.solid, &self.lost)
+    }
+
+    /// Cells of the grid, which is what a search through the whole hull goes by.
+    pub(crate) fn cells(&self) -> u64 {
+        self.material.len() as u64
     }
 
     fn mark_around(&mut self, c: [i32; 3]) {
@@ -531,14 +677,12 @@ impl Hull {
         self.dirty[((s[2] * sy + s[1]) * sx + s[0]) as usize] = true;
     }
 
-    /// Splits off loose parts, if blocks were lost that could have held some.
-    pub fn separate(&mut self, min_part: u64, damage: &mut Damage) {
-        if !std::mem::take(&mut self.loose) || self.blocks == 0 {
-            return;
-        }
-        let joined = self.is_joined();
-        self.lost = None;
-        if joined {
+    /// Splits off loose parts, if blocks were lost that could have held some. The piece with the cell `helm`
+    /// stays here if it is large enough to live on, else the largest one.
+    pub fn separate(&mut self, min_part: u64, helm: Option<[i32; 3]>, damage: &mut Damage) {
+        let doubt = self.settle();
+        (self.loose, self.parted) = (false, false);
+        if !doubt {
             return;
         }
         let labels = label(&self.shape.solid);
@@ -554,7 +698,14 @@ impl Hull {
         }
         let mut by_size: Vec<usize> = (0..labels.sizes.len()).collect();
         by_size.sort_by_key(|&i| (std::cmp::Reverse(labels.sizes[i]), lowest[i]));
-        let keep = by_size.remove(0) as u32;
+        let piece_of = |helm: [i32; 3]| {
+            let [x, y, z] = self.to_hull(helm);
+            let has = |r: &Run| (r.y, r.z) == (y, z) && (r.x0..r.x1).contains(&x);
+            let piece = labels.component[labels.runs.iter().position(has)?] as usize;
+            let large = labels.sizes[piece] >= MIN_HELM_PART;
+            large.then(|| by_size.iter().position(|&i| i == piece))?
+        };
+        let keep = by_size.remove(helm.and_then(piece_of).unwrap_or(0)) as u32;
         by_size.retain(|&i| labels.sizes[i] >= min_part);
         let big = by_size.partition_point(|&i| labels.sizes[i] >= BIG_PART);
         by_size.truncate(big + MAX_PARTS);
@@ -748,7 +899,7 @@ mod tests {
                     continue;
                 }
                 let mut twin = hull.clone();
-                twin.lost = None;
+                twin.traced = false;
                 if hull.loose {
                     let pieces = label(&hull.shape.solid).sizes.len();
                     assert!(!hull.is_joined() || pieces == 1);
@@ -762,8 +913,8 @@ mod tests {
                     continue;
                 }
                 let (mut a, mut b) = (Damage::default(), Damage::default());
-                hull.separate(64, &mut a);
-                twin.separate(64, &mut b);
+                hull.separate(64, None, &mut a);
+                twin.separate(64, None, &mut b);
                 assert_eq!(told(&hull, &a), told(&twin, &b));
                 assert_eq!(label(&hull.shape.solid).sizes.len(), 1);
                 parted += (!a.debris.is_empty() || !a.severed.is_empty()) as u32;
@@ -791,7 +942,7 @@ mod tests {
     /// The number of pieces it comes apart into, debris left out.
     fn pieces(hull: &mut Hull) -> usize {
         let mut damage = Damage::default();
-        hull.separate(8, &mut damage);
+        hull.separate(8, None, &mut damage);
         1 + damage.severed.len()
     }
 

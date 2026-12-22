@@ -18,7 +18,8 @@ import java.util.List;
  * opened it may use it. When to call what within a server tick is written in
  * {@code docs/design/hearthcrag-host-contract.md}; the layout of the buffers in {@code sim/neutron-ffi/src/ships.rs}.
  *
- * <p>Metres, seconds, kilograms. Positions of a ship are those of its own (0, 0, 0) in the world. Damage is off.
+ * <p>Metres, seconds, kilograms. Positions of a ship are those of its own (0, 0, 0) in the world. Collisions break
+ * nothing yet; blocks are lost only to {@link #damage} and {@link #edit}.
  *
  * <p>A mistake of the caller throws {@link IllegalArgumentException} or {@link IllegalStateException} and changes
  * nothing: what was asked for this tick before stays. A mistake of the engine throws {@link EngineFault}, and then the
@@ -27,7 +28,12 @@ import java.util.List;
  * <p>A tick makes no garbage: commands go straight into a buffer, and {@link Ships} reads the results out of one.
  */
 public final class EngineWorld implements AutoCloseable {
+    /** Most ships that can be put in, and most of all with the parts that come off them. */
     public static final int MAX_SHIPS = 256;
+    public static final int MAX_BODIES = 1024;
+    /** Changes of ships in one tick: batches, and cells in all of them. */
+    public static final int MAX_BATCHES = 64;
+    public static final int MAX_SETS = 8192;
     public static final int MAX_COMMANDS = 1024;
     public static final int MAX_BLOCKS = 1 << 20;
     public static final int MAX_MATERIALS = 255;
@@ -56,11 +62,19 @@ public final class EngineWorld implements AutoCloseable {
             + "push: point 3f64, impulse 3f64, zero 4f64; "
             + "ground: at 3i32, what u32; "
             + "rough: bits 64u64; "
-            + "ticked: abi u32, ships u32, tick u64, micros u32, zero 3u32; "
+            + "batch: ship u64, kind u32, sets u32, helm u32, at 3i32; "
+            + "set: at 3i32, material u32; "
+            + "ticked: abi u32, ships u32, tick u64, micros u32, refused u32, splits u32, ended u32, lost u32, zero u32, ids u64; "
+            + "refused: batch u32, status u32, ship u64, at 3i32, zero u32; "
+            + "split: ship u64, part u64; "
+            + "ended: ship u64; "
+            + "cells: abi u32, sections u32; "
+            + "section: at 3i32, zero u32, bits 64u64; "
+            + "lost: ship u64, at 3i32, material u32; "
             + "ship: id u64, blocks u64, mass f64, position 3f64, attitude 4f64, centre 3f64, velocity 3f64, spin 3f64, waits u32, inside 3i32; "
             + "fault: abi u32, ships u32; "
             + "records: abi u32, ships u32, tick u64; "
-            + "stored: id u64, record 200u8";
+            + "stored: id u64, record 208u8";
     private static final int ABI = nameOf(LAYOUT);
     static final int INSERT_HEADER = 128;
     static final int MATERIAL_BYTES = 24;
@@ -71,8 +85,19 @@ public final class EngineWorld implements AutoCloseable {
     static final int SHIP_BYTES = 168;
     static final int GROUND_BYTES = 16;
     static final int ROUGH_BYTES = 512;
+    static final int BATCH_BYTES = 32;
+    static final int SET_BYTES = 16;
+    static final int TICKED_HEADER = 48;
+    static final int REFUSED_BYTES = 32;
+    static final int SPLIT_BYTES = 16;
+    static final int ENDED_BYTES = 8;
+    static final int CELLS_HEADER = 8;
+    static final int SECTION_BYTES = 528;
+    static final int LOST_BYTES = 24;
+    static final int RESULT_BYTES =
+        TICKED_HEADER + MAX_BODIES * (SHIP_BYTES + SPLIT_BYTES + ENDED_BYTES) + MAX_BATCHES * REFUSED_BYTES;
     static final int RECORDS_HEADER = 16;
-    static final int RECORD_BYTES = 200;
+    static final int RECORD_BYTES = 208;
 
     /** Where the numbers of a ship begin. */
     private static final int BLOCKS = 8;
@@ -88,11 +113,19 @@ public final class EngineWorld implements AutoCloseable {
     private static final int HELM = 1;
     private static final int PUSH = 2;
 
+    private static final int NOTHING = 0;
+    private static final int BUILD = 1;
+    private static final int DAMAGE = 2;
+    private static final int SAME_HELM = 0;
+    private static final int HELM_AT = 1;
+    private static final int NO_HELM = 2;
+
     private static final int SECTION = 4;
     private static final int ROUGH = 8;
     private static final int FORGET = 9;
 
     private static final int OK = 0;
+    private static final int SIZE = 2;
     private static final int FAULT = 3;
     /** By number, as in {@code Status} on the other side. */
     private static final String[] REASONS = {
@@ -101,27 +134,43 @@ public final class EngineWorld implements AutoCloseable {
         "no such ship", "the id is taken", "more than the engine takes", "unknown command, or a second helm for a ship",
         "there are no blocks", "the box around the blocks is too large", "bad material", "two blocks are in one cell",
         "the blocks are in more than one piece", "the attitude is no rotation, or the place is beyond the world",
-        "an entry about the ground makes no sense",
+        "an entry about the ground makes no sense", "the cell is outside of the box that the ship was built for",
+        "there is no block in the cell of the helm", "a batch makes no sense",
+        "the ids do not lie above all that were granted or used before",
     };
 
     private final Thread owner = Thread.currentThread();
     private final ByteBuffer commands = buffer(TICK_HEADER + MAX_COMMANDS * COMMAND_BYTES);
-    private final ByteBuffer results = buffer(TICK_HEADER + MAX_SHIPS * SHIP_BYTES);
+    private final ByteBuffer results = buffer(RESULT_BYTES);
+    private final ByteBuffer changes = buffer(MAX_BATCHES * BATCH_BYTES + MAX_SETS * SET_BYTES);
     private final ByteBuffer ground = buffer(MAX_ROUGH * (GROUND_BYTES + ROUGH_BYTES) + MAX_PLAIN * GROUND_BYTES);
+    /** For what is asked now and then. If it does not fit, it gets a buffer of its own. */
+    private final ByteBuffer more = buffer(CELLS_HEADER + 64 * SECTION_BYTES);
+    /** Somebody is being told what is in {@link #more}, and may ask for something else meanwhile. */
+    private boolean telling;
     private final Ships view = new Ships();
     /** The ships in the world, by rising id, and which of them have a helm for the next tick. */
-    private final long[] ids = new long[MAX_SHIPS];
-    private final boolean[] steered = new boolean[MAX_SHIPS];
+    private final long[] ids = new long[MAX_BODIES];
+    private final boolean[] steered = new boolean[MAX_BODIES];
     private int ships;
     /** Commands for the next tick. */
     private int count;
     /** Entries in {@link #ground}. */
     private int rough;
     private int plain;
+    /** Batches in {@link #changes}, and cells in all of them. */
+    private int batches;
+    private int sets;
     private final int low;
     private final int high;
     /** Ships in {@link #results}. */
     private int seen;
+    /** What else came of the newest tick. */
+    private List<Refused> refused = List.of();
+    private List<Split> splits = List.of();
+    private List<Long> ended = List.of();
+    private int lost;
+    private long idsLeft;
     private long tick;
     private boolean spent;
     private boolean closed;
@@ -238,6 +287,30 @@ public final class EngineWorld implements AutoCloseable {
             return into.set(results.getInt(at), results.getInt(at + 4), results.getInt(at + 8));
         }
 
+        /** Batches that were refused, each as a whole. The rest of the tick went on. */
+        public List<Refused> refused() {
+            checkThread();
+            return refused;
+        }
+
+        /** What broke off, by rising id of the ship it came from, its largest part first. */
+        public List<Split> splits() {
+            checkThread();
+            return splits;
+        }
+
+        /** Ships that are no more. Their last blocks are among those of {@link EngineWorld#lost}. */
+        public List<Long> ended() {
+            checkThread();
+            return ended;
+        }
+
+        /** How many blocks fell off as crumbs or were left of ships that ended. Those that a batch named do not count. */
+        public int lost() {
+            checkThread();
+            return lost;
+        }
+
         /** A copy to keep. */
         public State state(int i) {
             return new State(
@@ -251,11 +324,91 @@ public final class EngineWorld implements AutoCloseable {
             if (i < 0 || i >= seen) {
                 throw new IndexOutOfBoundsException("Ship " + i + " of " + seen);
             }
-            return TICK_HEADER + i * SHIP_BYTES;
+            return TICKED_HEADER + i * SHIP_BYTES;
         }
 
         private Vector3d vector(int at, Vector3d into) {
             return into.set(results.getDouble(at), results.getDouble(at + 8), results.getDouble(at + 16));
+        }
+    }
+
+    /**
+     * A batch that was refused. Nothing of it happened, so the level has to be put right.
+     *
+     * @param batch its number in the tick, from 0
+     * @param x     the first cell at fault, in ship coordinates, if it is about one
+     */
+    public record Refused(int batch, long ship, String reason, int x, int y, int z) {}
+
+    /** A part that broke off a ship. It has the cells it had there, at the same place in the world, and moves on as it did. */
+    public record Split(long ship, long part) {}
+
+    /** Takes sections of a ship. The array is used again for the next one. */
+    @FunctionalInterface
+    public interface Sections {
+        /** @param bits 64 words with one bit for each cell, {@code y << 8 | z << 4 | x} */
+        void accept(int x, int y, int z, long[] bits);
+    }
+
+    @FunctionalInterface
+    public interface Lost {
+        void accept(long ship, int x, int y, int z, int material);
+    }
+
+    /**
+     * Cells of a ship that are something else now, by its own coordinates, and where its helm is. All of it happens or
+     * nothing. The last entry for a cell counts. It can be used again after {@link #clear}.
+     */
+    public static final class Edits {
+        private int[] numbers = new int[64];
+        private int size;
+        private int helm = SAME_HELM;
+        private int helmX;
+        private int helmY;
+        private int helmZ;
+
+        /** @param material place in the list of materials that came with the ship, from 1, or 0 for no block */
+        public Edits set(int x, int y, int z, int material) {
+            if (material < 0 || material > MAX_MATERIALS) {
+                throw new IllegalArgumentException("There is no material " + material);
+            }
+            if (size == MAX_SETS * 4) {
+                throw new IllegalStateException("More than " + MAX_SETS + " cells");
+            }
+            if (size == numbers.length) {
+                numbers = Arrays.copyOf(numbers, size * 2);
+            }
+            numbers[size++] = x;
+            numbers[size++] = y;
+            numbers[size++] = z;
+            numbers[size++] = material;
+            return this;
+        }
+
+        /** The helm is in this cell now. If the ship breaks, the piece with it stays the ship if it has at least 64 blocks. */
+        public Edits helm(int x, int y, int z) {
+            helm = HELM_AT;
+            helmX = x;
+            helmY = y;
+            helmZ = z;
+            return this;
+        }
+
+        public Edits noHelm() {
+            helm = NO_HELM;
+            helmX = helmY = helmZ = 0;
+            return this;
+        }
+
+        public Edits clear() {
+            size = 0;
+            helm = SAME_HELM;
+            helmX = helmY = helmZ = 0;
+            return this;
+        }
+
+        public int count() {
+            return size / 4;
         }
     }
 
@@ -402,6 +555,122 @@ public final class EngineWorld implements AutoCloseable {
             }
         }
         count = kept;
+        for (int i = 0, from = 0; i < batches; i++) {
+            if (changes.getLong(from) == id) {
+                changes.putInt(from + 8, NOTHING);
+            }
+            from += BATCH_BYTES + changes.getInt(from + 12) * SET_BYTES;
+        }
+    }
+
+    /**
+     * Sets cells of a ship to what the level has there now, in the next tick, before anything is steered or pushed. If that
+     * cannot be, {@link Ships#refused} says so after the tick. What it cuts loose breaks off in the same tick, or in one of
+     * the next if much breaks at once or too few ids are left.
+     */
+    public void edit(long id, Edits edits) {
+        batch(id, BUILD, edits);
+    }
+
+    /**
+     * Shoots cells of a ship away; the materials do not matter, and a cell without a block does no harm. A ship of which
+     * fewer than 8 blocks are left ends.
+     */
+    public void damage(long id, Edits edits) {
+        if (edits.helm != SAME_HELM) {
+            throw new IllegalArgumentException("Damage does not move the helm");
+        }
+        batch(id, DAMAGE, edits);
+    }
+
+    /** How many batches, and how many cells in all, still fit into this tick. */
+    public int batchesLeft() {
+        check();
+        return MAX_BATCHES - batches;
+    }
+
+    public int setsLeft() {
+        check();
+        return MAX_SETS - sets;
+    }
+
+    private void batch(long id, int kind, Edits edits) {
+        check();
+        known(id);
+        if (batches == MAX_BATCHES || edits.count() > MAX_SETS - sets) {
+            throw new IllegalStateException("More than " + MAX_BATCHES + " batches or " + MAX_SETS + " cells in one tick");
+        }
+        changes.putLong(id).putInt(kind).putInt(edits.count());
+        changes.putInt(edits.helm).putInt(edits.helmX).putInt(edits.helmY).putInt(edits.helmZ);
+        for (int i = 0; i < edits.size; i++) {
+            changes.putInt(edits.numbers[i]);
+        }
+        batches++;
+        sets += edits.count();
+    }
+
+    /**
+     * Gives the engine ids for parts, from the first up to {@code until}, that one excluded. They lie above all it got before.
+     * Nobody else may ever use them, so they are stored as gone before this is called; {@link ShipIds} does that.
+     */
+    public void grant(long from, long until) throws EngineFault {
+        check();
+        judge("Granting ids from ", from, nativeGrant(handle, from, until));
+        idsLeft += until - from;
+    }
+
+    /** Ids that no part has taken yet. A ship that may need more than there are stays whole until there are enough. */
+    public long idsLeft() {
+        check();
+        return idsLeft;
+    }
+
+    /** Tells which cells of a ship hold a block now, section by section, leaving out empty ones. */
+    public void cells(long id, Sections to) throws EngineFault {
+        check();
+        known(id);
+        ByteBuffer out = telling ? buffer(more.capacity()) : more;
+        long status = nativeCells(handle, id, out, out.capacity());
+        if ((int) status == SIZE) {
+            out = buffer(CELLS_HEADER + (int) (status >>> 32) * SECTION_BYTES);
+            status = nativeCells(handle, id, out, out.capacity());
+        }
+        judge("Cells of ship ", id, status);
+        long[] bits = new long[64];
+        int at = CELLS_HEADER;
+        boolean outer = telling;
+        telling = true;
+        try {
+            for (int left = out.getInt(4); left > 0; left--) {
+                for (int i = 0; i < 64; i++) {
+                    bits[i] = out.getLong(at + 16 + i * 8);
+                }
+                to.accept(out.getInt(at), out.getInt(at + 4), out.getInt(at + 8), bits);
+                at += SECTION_BYTES;
+            }
+        } finally {
+            telling = outer;
+        }
+    }
+
+    /** Names the blocks that {@link Ships#lost} counts, each once, by the ship they belonged to. Good until the next tick. */
+    public void lost(Lost to) throws EngineFault {
+        check();
+        if (lost == 0) {
+            return;
+        }
+        int bytes = lost * LOST_BYTES;
+        ByteBuffer out = !telling && bytes <= more.capacity() ? more : buffer(bytes);
+        judge("Lost blocks of tick ", tick, nativeLost(handle, out, bytes));
+        boolean outer = telling;
+        telling = true;
+        try {
+            for (int at = 0; at < bytes; at += LOST_BYTES) {
+                to.accept(out.getLong(at), out.getInt(at + 8), out.getInt(at + 12), out.getInt(at + 16), out.getInt(at + 20));
+            }
+        } finally {
+            telling = outer;
+        }
     }
 
     /** Place of a ship in {@link #ids}, or where it would be, as {@link Arrays#binarySearch} tells it. */
@@ -560,7 +829,9 @@ public final class EngineWorld implements AutoCloseable {
         check();
         commands.putInt(0, ABI).putInt(4, count);
         int length = TICK_HEADER + count * COMMAND_BYTES;
-        long status = nativeTick(handle, commands, length, ground, ground.position(), results, results.capacity());
+        long status = nativeTick(
+            handle, commands, length, ground, ground.position(), changes, changes.position(), results, results.capacity()
+        );
         if ((int) status == FAULT) {
             throw fault(results);
         }
@@ -569,10 +840,51 @@ public final class EngineWorld implements AutoCloseable {
         rough = 0;
         plain = 0;
         ground.clear();
+        batches = 0;
+        sets = 0;
+        changes.clear();
         Arrays.fill(steered, 0, ships, false);
         seen = results.getInt(4);
         tick = results.getLong(8);
+        readNews();
         return view;
+    }
+
+    /** Reads what came besides the ships. In most ticks that is nothing. */
+    private void readNews() {
+        ships = seen;
+        for (int i = 0; i < ships; i++) {
+            ids[i] = results.getLong(TICKED_HEADER + i * SHIP_BYTES);
+        }
+        int refusals = results.getInt(20);
+        int parts = results.getInt(24);
+        int ends = results.getInt(28);
+        lost = results.getInt(32);
+        idsLeft = results.getLong(40);
+        int at = TICKED_HEADER + seen * SHIP_BYTES;
+        refused = refusals == 0 ? List.of() : new ArrayList<>();
+        for (int i = 0; i < refusals; i++, at += REFUSED_BYTES) {
+            refused.add(new Refused(
+                results.getInt(at), results.getLong(at + 8), reason(results.getInt(at + 4)), results.getInt(at + 16), results.getInt(at + 20),
+                results.getInt(at + 24)
+            ));
+        }
+        splits = parts == 0 ? List.of() : new ArrayList<>();
+        for (int i = 0; i < parts; i++, at += SPLIT_BYTES) {
+            splits.add(new Split(results.getLong(at), results.getLong(at + 8)));
+        }
+        ended = ends == 0 ? List.of() : new ArrayList<>();
+        for (int i = 0; i < ends; i++, at += ENDED_BYTES) {
+            ended.add(results.getLong(at));
+        }
+    }
+
+    private void forgetNews() {
+        seen = 0;
+        lost = 0;
+        refused = List.of();
+        splits = List.of();
+        ended = List.of();
     }
 
     /** Ticks since the world was opened. */
@@ -618,7 +930,7 @@ public final class EngineWorld implements AutoCloseable {
             throw refused("Closing after tick ", tick, status);
         }
         closed = true;
-        seen = 0;
+        forgetNews();
     }
 
     private void checkThread() {
@@ -637,7 +949,7 @@ public final class EngineWorld implements AutoCloseable {
     /** Takes note of a fault, with the ships that a tick may have named. */
     private EngineFault fault(ByteBuffer named) {
         spent = true;
-        seen = 0;
+        forgetNews();
         List<Long> among = new ArrayList<>();
         for (int i = 0; named != null && i < named.getInt(4); i++) {
             among.add(named.getLong(8 + 8 * i));
@@ -655,9 +967,11 @@ public final class EngineWorld implements AutoCloseable {
     }
 
     private static IllegalArgumentException refused(String what, long which, long status) {
-        int code = (int) status;
-        String reason = code >= 0 && code < REASONS.length ? REASONS[code] : "status " + code;
-        return new IllegalArgumentException(what + which + " was refused: " + reason + " (" + (status >>> 32) + ")");
+        return new IllegalArgumentException(what + which + " was refused: " + reason((int) status) + " (" + (status >>> 32) + ")");
+    }
+
+    private static String reason(int code) {
+        return code >= 0 && code < REASONS.length ? REASONS[code] : "status " + code;
     }
 
     private static void within(String name, Vector3dc v, double most) {
@@ -690,8 +1004,15 @@ public final class EngineWorld implements AutoCloseable {
     private static native long nativeInsert(long world, ByteBuffer in, int inLength, ByteBuffer out, int outLength);
 
     private static native long nativeTick(
-        long world, ByteBuffer in, int inLength, ByteBuffer ground, int groundLength, ByteBuffer out, int outLength
+        long world, ByteBuffer in, int inLength, ByteBuffer ground, int groundLength, ByteBuffer changes, int changesLength, ByteBuffer out,
+        int outLength
     );
+
+    private static native long nativeGrant(long world, long from, long until);
+
+    private static native long nativeCells(long world, long ship, ByteBuffer out, int outLength);
+
+    private static native long nativeLost(long world, ByteBuffer out, int outLength);
 
     private static native long nativeRemove(long world, long ship);
 
