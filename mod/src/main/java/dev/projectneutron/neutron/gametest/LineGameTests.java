@@ -331,9 +331,11 @@ public final class LineGameTests {
             helper.assertBlockPresent(Blocks.PISTON_HEAD, inTheWay);
             helper.assertBlockPresent(Blocks.STONE, aloft.below().east());
             helper.assertBlockPresent(Blocks.AIR, aloft);
-            for (BlockPos where : List.of(inTheWay, aloft)) {   // four blocks apart, so no item can be counted twice
-                int count = helper.getLevel().getEntitiesOfClass(ItemEntity.class, new AABB(helper.absolutePos(where)).inflate(1.4), i -> i.getItem().is(line.asItem())).stream().mapToInt(i -> i.getItem().getCount()).sum();
-                helper.assertTrue(count == 1, "the line at " + where + " must drop one item, got " + count);
+            AABB all = new AABB(helper.absolutePos(new BlockPos(2, 1, 2))).inflate(6);
+            double middle = helper.absolutePos(new BlockPos(0, 0, 2)).getZ() + 0.5;
+            for (boolean far : new boolean[] {false, true}) {   // each line has its own half; its item may roll or fall there
+                int count = helper.getLevel().getEntitiesOfClass(ItemEntity.class, all, i -> i.getItem().is(line.asItem()) && i.getZ() > middle == far).stream().mapToInt(i -> i.getItem().getCount()).sum();
+                helper.assertTrue(count == 1, "the line at " + (far ? aloft : inTheWay) + " must drop one item, got " + count);
             }
             drops(helper, line);
             clear(helper);
