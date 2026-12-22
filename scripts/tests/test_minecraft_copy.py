@@ -19,10 +19,12 @@ GRADLE = """#!/bin/sh
 echo start >> builds; [ -e fail ] && exit 3; sleep 0.2; echo end >> builds
 B="$PWD/build"; mkdir -p "$B/classes/java/main" "$B/resources/main" "$B/moddev"
 cp source "$B/classes/java/main/Mod.class"
-for r in gameTestServer server client; do echo "-Dneutron.native.dir=$PWD/../sim/target/release" > "$B/moddev/${r}RunVmArgs.txt"; done
+id=neutron; native="-Dneutron.native.dir=$PWD/../sim/target/release"
+[ "$(basename "$PWD")" = ships ] && id=neutron_ships && native=-Dships=true
+for r in gameTestServer server client; do echo "$native" > "$B/moddev/${r}RunVmArgs.txt"; done
 for r in GameTestServer Server Client; do
   l=$(echo "$r" | cut -c1 | tr 'A-Z' 'a-z')$(echo "$r" | cut -c2-)
-  echo "(cd '$PWD/run'; exec '$PWD/java' '@$B/moddev/${l}RunVmArgs.txt' '-Dfml.modFolders=neutron%%$B/classes/java/main' 'net.neoforged.devlaunch.Main' 'args')" > "$B/moddev/run$r.sh"
+  echo "(cd '$PWD/run'; exec '$PWD/java' '@$B/moddev/${l}RunVmArgs.txt' '-Dfml.modFolders=$id%%$B/classes/java/main' 'net.neoforged.devlaunch.Main' 'args')" > "$B/moddev/run$r.sh"
 done
 """
 
@@ -109,13 +111,41 @@ class MinecraftCopyTest(unittest.TestCase):
         shutil.copy2(self.mod / "java", ships / "java")
         copy = self.start("server", "--project", "ships", MINECRAFT_PORT="25701")
         said = self.said(ships / "runs/25701/game", copy)
-        self.assertIn(f"-Dfml.modFolders=neutron%%{ships}/runs/25701/build/classes/java/main", said["args"])
+        self.assertIn(f"-Dfml.modFolders=neutron_ships%%{ships}/runs/25701/build/classes/java/main", said["args"])
         self.assertEqual((ships / "runs/25701/build/classes/java/main/Mod.class").read_text(), "class of the ships")
-        self.assertEqual((ships / "runs/25701/build/native/libneutron_ffi.so").read_text(), "native 1")
         self.assertEqual(sorted(p.name for p in self.mod.iterdir()), ["gradlew", "java", "run", "source", "src"])  # the mod is untouched
         for tests, result in (("2", 1), ("3", 0)):  # counts the tests of the ships, not of the mod
             run = self.start("gameTestServer", "--project", "ships", MINECRAFT_PORT="25711", TESTS=tests, CODE="0")
             self.assertEqual(run.wait(30), result)
+
+    @unittest.skipUnless(shutil.which("just"), "needs just")
+    def test_a_recipe_tests_the_project_it_is_named_after(self) -> None:
+        shutil.copy2(SCRIPT.parents[1] / "justfile", self.root)
+        tools = self.tmp / "tools"
+        tools.mkdir()
+        (tools / "cargo").write_text("#!/bin/sh\n")
+        (tools / "cargo").chmod(0o755)
+        ships = self.root / "ships"
+        (ships / "src").mkdir(parents=True)
+        (ships / "src/Tests.java").write_text("    @GameTest\n" * 3)
+        (ships / "source").write_text("class of the ships")
+        shutil.copy2(self.mod / "java", ships / "java")
+
+        def just(*args: str) -> subprocess.CompletedProcess:
+            env = self.env | {"PATH": f"{tools}:{os.environ['PATH']}", "TESTS": "2", "CODE": "0", "MINECRAFT_PORT": "25701"}
+            return subprocess.run(["just", "--justfile", self.root / "justfile", *args], env=env, capture_output=True, text=True, timeout=30)
+
+        self.assertEqual(just("mod-gametest").returncode, 0)  # two tests passed, the mod has two
+        self.assertNotEqual(just("ships-gametest").returncode, 0)  # but the ships have three
+        for built in (self.mod / "builds", ships / "builds"):
+            built.unlink()
+        for recipe in ("mod-gametest", "ships-gametest", "run-client", "run-server"):
+            for other in (["--project", "mod"], ["--project=ships"]):
+                with self.subTest(recipe=recipe, other=other):
+                    result = just(recipe, *other)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("the project is chosen already", result.stderr)
+        self.assertFalse((self.mod / "builds").exists() or (ships / "builds").exists())  # refused before anything is built
 
     def test_a_later_build_does_not_change_a_running_copy(self) -> None:
         old = self.start("server", MINECRAFT_PORT="25701")

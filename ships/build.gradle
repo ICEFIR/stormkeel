@@ -55,7 +55,7 @@ neoForge {
 }
 
 dependencies {
-    // Never Sable or anything built on it: checkNoSable below fails the build.
+    // Never Sable, nor anything built on it. checkNoSable below catches it by name.
     implementation("com.simibubi.create:create-${shared.minecraft_version}:${shared.create_version}:slim") { transitive = false }
     implementation "net.createmod.ponder:ponder-neoforge:${shared.ponder_version}"
     implementation "com.tterrag.registrate:Registrate:${shared.registrate_version}"
@@ -63,7 +63,11 @@ dependencies {
     runtimeOnly "dev.engine-room.flywheel:flywheel-neoforge-${shared.minecraft_version}:${shared.flywheel_version}"
 }
 
-/** This module is written without sight of Sable, so Sable may not be on any class path, not even through another library. */
+/**
+ * This module is written without sight of Sable, so Sable may not be on any class path, not even through another library.
+ * The check goes by the names of libraries and files. A library that was compiled against Sable, but neither says so in
+ * its name nor brings Sable along, is not found: whoever adds a dependency must look.
+ */
 abstract class CheckNoSable extends DefaultTask {
     @Input
     abstract ListProperty<String> getLibraries()
@@ -93,7 +97,7 @@ configurations.matching { it.canBeResolved && it.name.toLowerCase().endsWith('cl
 }
 
 tasks.withType(JavaCompile).configureEach {
-    dependsOn checkNoSable // So that no build, test or game run gets past it.
+    dependsOn checkNoSable // Every build, test and game run compiles first.
     options.encoding = 'UTF-8'
 }
 

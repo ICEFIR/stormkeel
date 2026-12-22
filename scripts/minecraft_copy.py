@@ -212,7 +212,7 @@ def main(argv: list[str]) -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter,
                                      allow_abbrev=False)
     parser.add_argument("run", help="a run from build.gradle: gameTestServer, server or client")
-    parser.add_argument("--project", choices=("mod", "ships"), default="mod", help="the Gradle project to start")
+    parser.add_argument("--project", choices=("mod", "ships"), action="append", help="the Gradle project to start (default mod)")
     parser.add_argument("--port", type=int, default=int(os.environ.get("MINECRAFT_PORT") or 0))
     where = parser.add_mutually_exclusive_group()
     where.add_argument("--keep", action="store_true", help="play in mod/run, which keeps its world and settings")
@@ -220,7 +220,10 @@ def main(argv: list[str]) -> None:
     parser.add_argument("--gradle", action="append", default=[], metavar="ARG", help="extra Gradle argument, e.g. -Pname=value")
     parser.add_argument("--jvm", action="append", default=[], metavar="ARG", help="extra Java argument")
     options, game_args = parser.parse_args(argv[:split]), argv[split + 1:]
-    project, run = ROOT / options.project, options.run
+    if len(options.project or []) > 1:  # each recipe names its own, so its name says what ran
+        fail("the project is chosen already; use the recipe of the other project")
+    name, run = (options.project or ["mod"])[0], options.run
+    project = ROOT / name
     if not re.fullmatch(r"[a-z]\w*", run):
         fail(f"'{run}' is not a run")
     if run == TESTS:
@@ -248,7 +251,7 @@ def main(argv: list[str]) -> None:
     if options.keep:
         locks.append(take_file(runs / "keep.lock"))
         if locks[-1] is None:
-            fail(f"another copy is using {options.project}/run")
+            fail(f"another copy is using {name}/run")
     memory = MEMORY_DISK / f"minecraft-copy-{os.getuid()}-{hashlib.sha256(str(copy).encode()).hexdigest()[:16]}"
     remove(memory)  # left behind if an earlier run was killed; its game has ended, or we would not hold the port
     make_fresh(copy)
@@ -259,7 +262,7 @@ def main(argv: list[str]) -> None:
     if folder.resolve() != folder:
         fail(f"{folder} is a link")
 
-    build_lock = ROOT / f".agent-tmp/gates/{options.project}.lock"
+    build_lock = ROOT / f".agent-tmp/gates/{name}.lock"
     build_lock.parent.mkdir(parents=True, exist_ok=True)
     building = take_file(build_lock, wait=True)
     compile_mod(project, run, options.gradle, building)
