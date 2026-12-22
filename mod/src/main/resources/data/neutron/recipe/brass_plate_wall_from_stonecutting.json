@@ -1,0 +1,10 @@
+{
+  "type": "minecraft:stonecutting",
+  "ingredient": {
+    "item": "neutron:brass_plate"
+  },
+  "result": {
+    "id": "neutron:brass_plate_wall",
+    "count": 1
+  }
+}

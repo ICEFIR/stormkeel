@@ -84,14 +84,27 @@ public final class BuildingBlocks {
     public static final DeferredBlock<Block> HEARTH_WINDOW = block("hearth_window", BuildingBlocks::hearth);
     public static final DeferredBlock<Block> WHITE_CERAMIC = block("white_ceramic", BuildingBlocks::ceramic);
     public static final DeferredBlock<RotatedPillarBlock> GILDED_CERAMIC = add("gilded_ceramic", RotatedPillarBlock::new, BuildingBlocks::ceramic);
-    public static final DeferredBlock<RotatedPillarBlock> GOLD_TRIM = add("gold_trim", RotatedPillarBlock::new, () -> metal(MapColor.GOLD, 3, 6));
+    public static final DeferredBlock<RotatedPillarBlock> GOLD_TRIM = add("gold_trim", RotatedPillarBlock::new, BuildingBlocks::gold);
     public static final DeferredBlock<Block> VERMILION_INLAY = block("vermilion_inlay", BuildingBlocks::inlay);
     public static final DeferredBlock<Block> DUSK_RIB = block("dusk_rib", BuildingBlocks::rib);
+    public static final DeferredBlock<Block> DUSK_PLATE = block("dusk_plate", BuildingBlocks::dusk);
+    public static final DeferredBlock<Block> DUSK_WINDOW = block("dusk_window", () -> dusk().lightLevel(s -> 6));
     public static final DeferredBlock<CrystalPanelBlock> CRYSTAL_PANEL = add("crystal_panel", CrystalPanelBlock::new, BuildingBlocks::crystal);
     public static final DeferredBlock<PetalGlassBlock> PETAL_GLASS = add("petal_glass", PetalGlassBlock::new, BuildingBlocks::petal);
     public static final DeferredBlock<PetalGlassPanelBlock> PETAL_GLASS_PANEL = add("petal_glass_panel", PetalGlassPanelBlock::new, BuildingBlocks::petal);
+    public static final DeferredBlock<PetalGlassVeinBlock> PETAL_GLASS_VEIN = add("petal_glass_vein", PetalGlassVeinBlock::new, BuildingBlocks::petal);
+    public static final DeferredBlock<CrystalWindowBlock> CRYSTAL_WINDOW =
+        add("crystal_window", CrystalWindowBlock::new, () -> hard(MapColor.COLOR_LIGHT_BLUE, 2, 4, SoundType.AMETHYST).lightLevel(s -> 7));
     public static final DeferredBlock<Block> BLOSSOM_LAMP =
         block("blossom_lamp", () -> Properties.of().mapColor(MapColor.COLOR_LIGHT_BLUE).strength(0.8f).sound(SoundType.GLASS).lightLevel(s -> 15));
+
+    public static final DeferredBlock<Block> BRASS_PLATE = block("brass_plate", BuildingBlocks::brass);
+    public static final DeferredBlock<Block> BRASS_WINDOW = block("brass_window", BuildingBlocks::hearth);
+    public static final DeferredBlock<Block> RED_CANVAS = block("red_canvas", BuildingBlocks::canvas);
+    public static final DeferredBlock<RotatedPillarBlock> RED_CANVAS_SEAM = add("red_canvas_seam", RotatedPillarBlock::new, BuildingBlocks::canvas);
+    public static final DeferredBlock<Block> CREAM_PLASTER = block("cream_plaster", BuildingBlocks::plaster);
+    public static final DeferredBlock<Block> OXBLOOD_PANEL =
+        block("oxblood_panel", () -> Properties.of().mapColor(MapColor.COLOR_RED).strength(2, 3).sound(SoundType.WOOD).ignitedByLava());
 
     static {
         stairsAndSlab(RIVETED_IRON, BuildingBlocks::iron);
@@ -105,10 +118,27 @@ public final class BuildingBlocks {
         add("honeyglass_pane", PaneBlock::new, () -> pane(MapColor.COLOR_ORANGE).lightLevel(s -> 8));
         add("hearth_window_pane", PaneBlock::new, () -> pane(MapColor.COLOR_ORANGE).lightLevel(s -> 13));
         stairsAndSlab(WHITE_CERAMIC, BuildingBlocks::ceramic);
+        add("white_ceramic_upright_slab", UprightSlabBlock::new, BuildingBlocks::ceramic);
         add("white_ceramic_wall", WallBlock::new, () -> ceramic().forceSolidOn());
         add("vermilion_inlay_slab", SlabBlock::new, BuildingBlocks::inlay);
+        stairsAndSlab(GOLD_TRIM, BuildingBlocks::gold);
+        add("gold_trim_upright_slab", UprightSlabBlock::new, BuildingBlocks::gold);
         stairsAndSlab(DUSK_RIB, BuildingBlocks::rib);
+        stairsAndSlab(DUSK_PLATE, BuildingBlocks::dusk);
+        add("dusk_plate_upright_slab", UprightSlabBlock::new, BuildingBlocks::dusk);
         add("crystal_panel_slab", CrystalPanelSlabBlock::new, BuildingBlocks::crystal);
+        add("crystal_panel_upright_slab", CrystalPanelUprightSlabBlock::new, BuildingBlocks::crystal);
+        stairsAndSlab(BRASS_PLATE, BuildingBlocks::brass);
+        add("brass_plate_upright_slab", UprightSlabBlock::new, BuildingBlocks::brass);
+        add("brass_plate_wall", WallBlock::new, () -> brass().forceSolidOn());
+        add("brass_window_pane", PaneBlock::new, () -> pane(MapColor.COLOR_ORANGE).lightLevel(s -> 13));
+        add("red_canvas_slab", SlabBlock::new, BuildingBlocks::canvas);
+        add("red_canvas_upright_slab", UprightSlabBlock::new, BuildingBlocks::canvas);
+        add("red_canvas_seam_slab", SeamedCanvas.Slab::new, BuildingBlocks::canvas);
+        add("red_canvas_seam_upright_slab", SeamedCanvas.UprightSlab::new, BuildingBlocks::canvas);
+        add("cream_plaster_upright_slab", UprightSlabBlock::new, BuildingBlocks::plaster);
+        add("deepslate_tile_upright_slab", UprightSlabBlock::new, () -> hard(MapColor.DEEPSLATE, 3.5f, 6, SoundType.DEEPSLATE_TILES));
+        add("copper_shingle_upright_slab", UprightSlabBlock::new, () -> metal(MapColor.COLOR_ORANGE, 3, 6));
     }
 
     private BuildingBlocks() {}
@@ -131,7 +161,7 @@ public final class BuildingBlocks {
         return add(id, Block::new, properties);
     }
 
-    private static void stairsAndSlab(DeferredBlock<Block> base, Supplier<Properties> properties) {
+    private static void stairsAndSlab(DeferredBlock<? extends Block> base, Supplier<Properties> properties) {
         String id = base.getId().getPath().replaceFirst("bricks$", "brick");
         add(id + "_stairs", p -> new StairBlock(base.get().defaultBlockState(), p), properties);
         add(id + "_slab", SlabBlock::new, properties);
@@ -155,6 +185,18 @@ public final class BuildingBlocks {
         return metal(MapColor.COLOR_BROWN, 4, 8);
     }
 
+    private static Properties brass() {
+        return metal(MapColor.COLOR_ORANGE, 3.5f, 7);
+    }
+
+    private static Properties plaster() {
+        return hard(MapColor.SAND, 1.5f, 4, SoundType.CALCITE);
+    }
+
+    private static Properties canvas() {
+        return Properties.of().mapColor(MapColor.COLOR_RED).strength(0.8f).sound(SoundType.WOOL).ignitedByLava();
+    }
+
     private static Properties holdstone() {
         return hard(MapColor.TERRACOTTA_LIGHT_GRAY, 2.5f, 7, SoundType.DEEPSLATE_BRICKS);
     }
@@ -167,12 +209,20 @@ public final class BuildingBlocks {
         return hard(MapColor.QUARTZ, 2.5f, 7, SoundType.CALCITE);
     }
 
+    private static Properties gold() {
+        return metal(MapColor.GOLD, 3, 6);
+    }
+
     private static Properties inlay() {
         return hard(MapColor.COLOR_RED, 2, 6, SoundType.CALCITE);
     }
 
     private static Properties rib() {
         return hard(MapColor.TERRACOTTA_BLUE, 2.5f, 7, SoundType.POLISHED_DEEPSLATE);
+    }
+
+    private static Properties dusk() {
+        return hard(MapColor.TERRACOTTA_BLUE, 4, 9, SoundType.NETHERITE_BLOCK);
     }
 
     private static Properties crystal() {
@@ -268,11 +318,24 @@ public final class BuildingBlocks {
     public static class CrystalPanelBlock extends Block {
         CrystalPanelBlock(Properties properties) {
             super(properties);
+            registerDefaultState(defaultBlockState().setValue(LIT, true).setValue(TONE, Tone.CALM));
+        }
+
+        @Override
+        protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
+            builder.add(LIT, TONE);
+        }
+    }
+
+    public static class CrystalPanelUprightSlabBlock extends UprightSlabBlock {
+        CrystalPanelUprightSlabBlock(Properties properties) {
+            super(properties);
             registerDefaultState(defaultBlockState().setValue(LIT, true));
         }
 
         @Override
         protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
+            super.createBlockStateDefinition(builder);
             builder.add(LIT);
         }
     }
@@ -299,6 +362,12 @@ public final class BuildingBlocks {
         @Override
         protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
             builder.add(TONE);
+        }
+
+        /** Plain and veined blocks read as one crystal. */
+        @Override
+        protected boolean skipRendering(BlockState state, BlockState neighbor, Direction side) {
+            return neighbor.getBlock() instanceof PetalGlassBlock;
         }
     }
 

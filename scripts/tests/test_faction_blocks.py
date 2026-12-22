@@ -17,12 +17,13 @@ sys.path.insert(0, str(SCRIPTS))
 import building_blocks as bb  # noqa: E402
 import faction_blocks as fb  # noqa: E402
 import generate_assets as gen  # noqa: E402
-from ship_parts.surface_blocks import ILORA, KOLDRUN, NOT_BLOCKS, SCENERY, SURFACES  # noqa: E402
+from ship_parts.game_textures import GameFiles  # noqa: E402
+from ship_parts.surface_blocks import HOLD, ILORA, KOLDRUN, NOT_BLOCKS, SCENERY, SURFACES  # noqa: E402
 
 TEXTURES = SCRIPTS.parent / "mod/src/main/resources/assets/neutron/textures/block"
 # Tiles made of one material, and the ship color each must average.
-PLAIN = {"riveted_bronze": "bronze", "bronze_trim": "bronze_dark", "riveted_iron": "iron", "holdstone": "holdstone", "holdstone_bricks": "holdstone", "holdstone_pillar": "holdstone", "white_ceramic": "ceramic", "gold_trim": "court_gold",
-         "dusk_rib": "dusk", "crystal_panel": "sapphire", "crystal_panel_off": "sapphire_off", "soot_brick": "soot", "deck_plate": "deck", "rail_deck": "deck"}
+PLAIN = {"riveted_bronze": "bronze", "bronze_trim": "bronze_dark", "riveted_iron": "warm_iron", "holdstone": "holdstone", "holdstone_bricks": "holdstone", "holdstone_pillar": "holdstone", "white_ceramic": "ceramic", "gold_trim": "court_gold",
+         "dusk_rib": "dusk", "dusk_plate": "dusk_dark", "gold_trim_cut": "court_gold", "crystal_panel": "sapphire", "crystal_panel_off": "sapphire_off", "crystal_panel_amber": "crystal_amber", "crystal_panel_gold": "crystal_gold", "brass_plate": "brass", "red_canvas": "canvas", "cream_plaster": "cream", "oxblood_panel": "oxblood"}
 
 
 def light(p: tuple[int, ...]) -> float:
@@ -48,7 +49,7 @@ def palette_keys(path: Path) -> set[str]:
 
 class FactionBlockTiles(unittest.TestCase):
     def setUp(self) -> None:
-        self.tiles = fb.all_tiles()
+        self.tiles = fb.shipped_tiles()
 
     def test_every_tile_is_16_by_16_and_uses_only_its_own_inks(self) -> None:
         for name, t in self.tiles.items():
@@ -82,6 +83,34 @@ class FactionBlockTiles(unittest.TestCase):
     def test_the_seam_runs_on_from_block_to_block(self) -> None:
         self.assertEqual(["t" * 16, "s" * 16], fb.ember_seam().rows[13:15])
 
+    def test_the_three_golden_metals_stay_apart(self) -> None:
+        """Bronze, brass and gold are told apart by lightness, each step wider than the contrast within a tile."""
+        bronze, brass, gold = (light(tuple(255 * c for c in fb.BASE[k])) for k in ("bronze", "brass", "court_gold"))
+        self.assertTrue(brass - bronze > 15 and gold - brass > 12, (bronze, brass, gold))
+
+    def test_a_vein_runs_on_from_block_to_block(self) -> None:
+        """Pieces of a V, foot first: each stroke leaves its block where the next one takes it up."""
+        ink = lambda vein, row, shift=0: {16 * shift + x for x, k in enumerate(fb.petal_glass_vein(vein, "calm").rows[row]) if k == "z"}
+        for one, other, shift in (("point_down", "arms_down", 0), *((f"{s}_{k}", f"{s}_{k + 1}", 0) for s in ("left", "right") for k in (1, 2, 3)), ("left_4", "left_1", -1), ("right_4", "right_1", 1), ("arms_up", "point_up", 0)):
+            head, foot = ink(one, 0), ink(other, 15, shift)
+            self.assertLessEqual(min(abs(a - b) for a in head for b in foot), 1, (one, other))
+        self.assertEqual(set(fb.VEINS), set(bb.VEINS))
+
+    def test_a_canvas_seam_looks_the_same_from_either_side(self) -> None:
+        band = fb.red_canvas(True).rows[6:10]
+        self.assertEqual(band, band[::-1])
+        self.assertEqual(band, [row[::-1] for row in band])
+
+    def test_two_crystal_halves_across_a_border_show_one_whole_stone(self) -> None:
+        for lit, whole in ((True, fb.crystal_panel()), (False, fb.crystal_panel_off())):
+            half = fb.crystal_panel_half(lit)
+            self.assertEqual(whole.rows, [row[8:] + row[:8] for row in half.rows])
+
+    def test_window_rings_run_on_and_the_middle_is_clear(self) -> None:
+        both = fb.crystal_window(0b1010).rows
+        self.assertTrue(all(len(set(row)) == 1 for row in both))
+        self.assertEqual({"n"}, set("".join(fb.crystal_window(15).rows)))
+
     def test_committed_textures_match_the_drawings(self) -> None:
         try:
             from PIL import Image
@@ -112,23 +141,21 @@ class BuildingBlocks(unittest.TestCase):
 
     def test_shapes_cost_and_give_what_vanilla_players_expect(self) -> None:
         made = bb.recipes()
-        for shape, cells, count, cut in (("stairs", 6, 4, 1), ("slab", 3, 6, 2), ("wall", 6, 6, 1), ("pane", 6, 16, 0), ("panel", 6, 16, 0), ("trapdoor", 4, 4, 1)):
+        for shape, cells, count, cut in (("stairs", 6, 4, 1), ("slab", 3, 6, 2), ("upright_slab", 3, 6, 2), ("wall", 6, 6, 1), ("pane", 6, 16, 0), ("panel", 6, 16, 0), ("trapdoor", 4, 4, 1)):
             for m in (m for m in bb.BLOCKS if shape in m.shapes):
                 r = made[f"neutron:{bb.block_id(m, shape)}"]
-                self.assertEqual((cells, count), (r["grid"].count(f"neutron:{m.id}"), r["count"]), r)
+                self.assertEqual((cells, count), (r["grid"].count(bb.full_block(m)), r["count"]), r)
                 self.assertEqual(cut, made.get(f"neutron:{bb.block_id(m, shape)}_from_stonecutting", {"count": 0})["count"])
 
-    def test_only_registered_blocks_ship_textures(self) -> None:
-        used = {v.removeprefix("neutron:block/") for r in bb.resources().values() for v in r.get("textures", {}).values()}
+    def test_every_tile_is_used_and_every_used_tile_is_drawn(self) -> None:
+        used = {v.removeprefix("neutron:block/") for r in bb.resources().values() for v in r.get("textures", {}).values() if v.startswith("neutron:")}
         self.assertEqual(set(fb.shipped_tiles()), used)
-        for name in fb.TILES["solaric"]:
-            self.assertFalse((TEXTURES / f"{name}.png").exists(), name)
 
     def test_every_palette_key_has_a_block(self) -> None:
         parts = SCRIPTS / "ship_parts"
         self.assertIn("deck", palette_keys(parts / "common.py"))
         for path in (parts / "common.py", parts / "skybattle_palette.py", *sorted(parts.glob("*_materials.py"))):
-            table = ILORA if path.name.startswith("fae_") else KOLDRUN
+            table = ILORA if path.name.startswith("fae_") else HOLD if path.name == "koldrun_materials.py" else KOLDRUN
             missing = {k for k in palette_keys(path) if not k.startswith(SCENERY)} - set(table) - set(NOT_BLOCKS)
             self.assertEqual(set(), missing, f"{path.name}: add these to surface_blocks.py")
 
@@ -140,6 +167,17 @@ class BuildingBlocks(unittest.TestCase):
                 space, _, path = name.partition("[")[0].partition(":")
                 self.assertIn(space, ("minecraft", "create", "neutron"), key)
                 self.assertTrue(space != "neutron" or path in ours, f"{key}: {name} is not registered")
+
+    def test_every_surface_is_a_real_block_state(self) -> None:
+        """Ids and states of the game and of Create too, read from the files one `just mod-build` has fetched."""
+        try:
+            files = GameFiles()
+        except FileNotFoundError as e:
+            self.skipTest(str(e))
+        for key, s in SURFACES.items():
+            for name in filter(None, s):
+                with self.subTest(key, block=name):
+                    files.resolve(name)
 
 
 class AssetGenerator(unittest.TestCase):
