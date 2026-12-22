@@ -165,7 +165,7 @@ pub struct Outcome {
     pub damped: u32,
     /// Islands whose solution would have thrown some body beyond its speed limit.
     pub yielded: u32,
-    /// Work done: contacts times Newton steps.
+    /// Work done: contacts times Newton steps, and contacts of islands that stuck together.
     pub work: u64,
 }
 
@@ -176,6 +176,8 @@ pub struct Rules<'a> {
     pub closed: f64,
     /// Islands that still close faster than this stick together, see [`stick_together`].
     pub tolerance: f64,
+    /// Most work to put into a solution. Islands it does not suffice for stick together.
+    pub allowance: u64,
     /// How fast a body is at a velocity and spin, as a share of what it may be. Convex in both, and at
     /// most one before contact.
     pub pace: Option<&'a dyn Fn(usize, DVec3, DVec3) -> f64>,
@@ -276,7 +278,11 @@ impl Solver {
             self.order.sort_unstable();
             let order = std::mem::take(&mut self.order);
             for island in order.chunk_by(|x, y| x.0 == y.0) {
-                let one = self.solve_island(island, contacts, movers, positions, rules);
+                let rules = Rules {
+                    allowance: rules.allowance.saturating_sub(outcome.work),
+                    ..*rules
+                };
+                let one = self.solve_island(island, contacts, movers, positions, &rules);
                 outcome.newton_steps += one.newton_steps;
                 outcome.residual = outcome.residual.max(one.residual);
                 outcome.stuck += one.stuck;
@@ -354,14 +360,13 @@ impl Solver {
             b: local(contacts[i].b),
             ..contacts[i]
         }));
-        let mut outcome = self.newton.solve(
-            &mut self.contacts,
-            &mut self.movers,
-            rules.friction,
-            rules.closed,
-        );
-        outcome.work = outcome.newton_steps as u64 * self.contacts.len() as u64;
+        let mut outcome = self
+            .newton
+            .solve(&mut self.contacts, &mut self.movers, rules);
+        let size = self.contacts.len() as u64;
+        outcome.work = outcome.newton_steps as u64 * size;
         if outcome.residual > rules.tolerance {
+            outcome.work += size;
             self.centres.clear();
             self.centres
                 .extend(self.bodies.iter().map(|&b| positions[b]));
@@ -467,17 +472,13 @@ struct Newton {
 
 impl Newton {
     /// Finds impulses for all contacts and applies them.
-    fn solve(
-        &mut self,
-        contacts: &mut [Contact],
-        movers: &mut [Mover],
-        friction: f64,
-        closed: f64,
-    ) -> Outcome {
+    fn solve(&mut self, contacts: &mut [Contact], movers: &mut [Mover], rules: &Rules) -> Outcome {
+        let (friction, closed) = (rules.friction, rules.closed);
         let mut outcome = Outcome::default();
         if contacts.is_empty() {
             return outcome;
         }
+        let affordable = rules.allowance / contacts.len() as u64;
         self.free.clear();
         self.free.extend(movers.iter().map(|m| [m.vel, m.spin]));
         let heaviest = movers.iter().fold(0.0, |m: f64, b| m.max(b.mass));
@@ -515,21 +516,28 @@ impl Newton {
         self.last.clear();
         self.last.resize(contacts.len(), DVec3::INFINITY);
         let mut before = f64::INFINITY;
+        // Until a round succeeds, the remembered impulses are all there is.
+        outcome.residual = worst;
         for round in 0..ROUNDS {
             // Newton may stop when its error in any impulse hardly moves the lightest body, or drowns in
             // rounding. An impulse error e costs e * e / stiff of energy.
             let error = (lightest * closed * 0.1).max(heaviest * fastest * 1e-13);
             let fine = error * error / stiff;
             self.good.clone_from(&self.now);
-            let (steps, found) = self.minimise(contacts, movers, stiff, fine);
+            let left = affordable - outcome.newton_steps as u64;
+            let most = left.min(STEPS as u64) as u32;
+            let (steps, found) = self.minimise(contacts, movers, stiff, fine, most);
             outcome.newton_steps += steps;
+            if !found && most < STEPS as u32 {
+                // Out of work: what the last whole round found has to do.
+                break;
+            }
             if !found {
                 // Too stiff to find a way from here. Centring springs on an unfinished search would only
                 // carry its error on, so go back and try with softer ones.
                 std::mem::swap(&mut self.good, &mut self.now);
                 top = stiff * 0.5;
                 stiff *= 0.1;
-                outcome.residual = outcome.residual.max(worst);
                 continue;
             }
             // The impulses decide: velocities follow from them exactly.
@@ -580,13 +588,14 @@ impl Newton {
     }
 
     /// Newton's method with an exact line search on the current springs. Leaves the slips up to date.
-    /// Returns the steps taken and whether they reached the minimum.
+    /// Returns the steps taken, at most `most`, and whether they reached the minimum.
     fn minimise(
         &mut self,
         contacts: &[Contact],
         movers: &[Mover],
         stiff: f64,
         fine: f64,
+        most: u32,
     ) -> (u32, bool) {
         let at = |v: &[[DVec3; 2]], c: &Contact| {
             let side = |i: usize, r: DVec3| v.get(i).map_or(DVec3::ZERO, |v| v[0] + v[1].cross(r));
@@ -594,7 +603,7 @@ impl Newton {
         };
         self.slip.clear();
         self.slip.extend(contacts.iter().map(|c| at(&self.now, c)));
-        for steps in 1..=STEPS as u32 {
+        for steps in 1..=most {
             self.matrix.reset(movers);
             for (i, m) in movers.iter().enumerate() {
                 let [v, w] = self.now[i];
@@ -623,7 +632,7 @@ impl Newton {
                 return (steps, true);
             }
         }
-        (STEPS as u32, false)
+        (most, false)
     }
 
     /// The step length where the energy stops falling. Its slope only ever rises along the way.

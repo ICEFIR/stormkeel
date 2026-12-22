@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use glam::{DQuat, DVec3};
 use hearthcrag::body::{Body, Engine, Env, Load, Push};
 use hearthcrag::character::Character;
+use hearthcrag::group::BUDGET;
 use hearthcrag::hull::{Block, Hull, Materials, Palette};
 use hearthcrag::record::Record;
 use hearthcrag::scenery::{canyon, empty_sky, flat_ground, palette, solid_box, terrain, test_hull};
@@ -601,6 +602,8 @@ fn run(seed: u64, ticks: u64, totals: &Totals) {
         add(&totals.yielded, stats.yielded as u64);
         add(&totals.calmed, stats.calmed as u64);
         totals.work.fetch_max(stats.work, Ordering::Relaxed);
+        // Solving stops at twice the budget. What is left is searching, which is little in worlds this small.
+        assert!(stats.work < 5 * BUDGET / 2, "{at}: {stats:?}");
         add(&totals.substeps, stats.substeps as u64);
     }
     totals.ships.fetch_add(next_id, Ordering::Relaxed);
@@ -659,6 +662,8 @@ fn random_worlds_keep_every_promise() {
     // Worlds in which friction that did not settle once added energy.
     storm(16075..16076, 10);
     storm(18408..18409, 25);
+    // Contacts that took eight times the budget to solve in one tick.
+    storm(10789..10790, 190);
 }
 
 /// `HEARTHCRAG_SEEDS=from..to` picks the worlds.

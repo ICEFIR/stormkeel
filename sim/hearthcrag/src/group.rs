@@ -66,6 +66,9 @@ const MAX_REDONE: u32 = 24;
 /// where this was measured, so the budget is about 8 ms. A strike at 600 m/s on a ship of 230,000 blocks
 /// takes 83,000.
 pub const BUDGET: u64 = 100_000;
+/// Work after which contacts are no longer solved: ships that touch move on as one piece for the rest
+/// of the tick, unless the last known impulses still hold. That takes next to no work.
+const SOLVE_BUDGET: u64 = 2 * BUDGET;
 /// Units of work per touch found and per brick searched. A contact in a Newton step counts one.
 const PER_TOUCH: u64 = 2;
 /// Fastest any block may move as seen from its group once the budget is spent, m/s. Any two then close
@@ -562,6 +565,7 @@ impl Group {
                 friction: env.friction,
                 closed: EXACT,
                 tolerance,
+                allowance: SOLVE_BUDGET.saturating_sub(self.stats.work),
                 pace: Some(&pace),
             },
         );
@@ -613,6 +617,7 @@ impl Group {
                     friction: 0.0,
                     closed: ROUGH,
                     tolerance,
+                    allowance: SOLVE_BUDGET.saturating_sub(self.stats.work + outcome.work),
                     pace: None,
                 },
             );
