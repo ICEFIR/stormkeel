@@ -17,6 +17,7 @@ use ship_engine::helm::Helm;
 use ship_engine::hull::{Block, Hull};
 use ship_engine::mesh::{DrawGrid, SECTION_BYTES, Section};
 use ship_engine::scenery::{canyon, empty_sky, flat_ground, load_shape, palette};
+use ship_engine::snapshot::{Cells, Snapshot};
 use ship_engine::world::{TICK, Terrain, World};
 
 const FLAGSHIP: &str = "real233k";
@@ -262,6 +263,63 @@ fn create(b: &mut Bench) {
             hull.surface_blocks,
             bytes as f64 / 1e6
         );
+    }
+}
+
+/// The same creation spread over ticks, from a live world in 16-block sections that changes all along.
+fn snapshot(b: &mut Bench) {
+    const PER_TICK: usize = 64;
+    println!("\n== snapshot: {PER_TICK} sections a tick while 50 blocks change every tick ==");
+    for name in [FLAGSHIP, "real391k"] {
+        let blocks = b.blocks(name);
+        let mut end = [0; 3];
+        blocks
+            .iter()
+            .for_each(|k| (0..3).for_each(|a| end[a] = end[a].max(k.at[a] + 1)));
+        let size = end.map(|v| (v + 15) / 16);
+        let index = |s: [i32; 3]| ((s[2] * size[1] + s[1]) * size[0] + s[0]) as usize;
+        let mut live: Vec<Cells> = vec![[0; 4096]; size.iter().product::<i32>() as usize];
+        let cell = |c: [i32; 3]| ((c[2] % 16 * 16 + c[1] % 16) * 16 + c[0] % 16) as usize;
+        for k in &blocks {
+            live[index(k.at.map(|v| v / 16))][cell(k.at)] = k.material;
+        }
+        for run in 0..RUNS {
+            let mut snapshot = Snapshot::new([[0; 3], end]);
+            let mut ticks = 0;
+            let mut change = |live: &mut [Cells], snapshot: &mut Snapshot, tick: usize| {
+                for i in 0..50 {
+                    let at = blocks[(tick * 50 + i) * 7919 % blocks.len()].at;
+                    let material = 1 + (i % 2) as u8;
+                    live[index(at.map(|v| v / 16))][cell(at)] = material;
+                    snapshot.changed(Block { at, material });
+                }
+            };
+            loop {
+                let done = b.time(&format!("snapshot/{name}/copy_tick"), run, ticks, || {
+                    change(&mut live, &mut snapshot, ticks);
+                    snapshot.copy(PER_TICK, |s, cells| cells.copy_from_slice(&live[index(s)]))
+                });
+                ticks += 1;
+                if done {
+                    break;
+                }
+            }
+            let copied = snapshot.finish().unwrap();
+            let mut hull = b.time(&format!("snapshot/{name}/worker_build"), run, 0, || {
+                copied.build(palette()).unwrap()
+            });
+            for late in 0..3 {
+                change(&mut live, &mut snapshot, ticks + late);
+            }
+            b.time(&format!("snapshot/{name}/tick_hand_over"), run, 0, || {
+                snapshot.catch_up(&mut hull);
+                let body = Body::new(hull, DVec3::ZERO, DQuat::IDENTITY);
+                std::hint::black_box(Box::new(body))
+            });
+            if run == 0 {
+                println!("  {name}: {} sections in {ticks} ticks", live.len());
+            }
+        }
     }
 }
 
@@ -884,8 +942,9 @@ fn main() {
         std::process::exit(2);
     };
     type Scenario = fn(&mut Bench);
-    let all: [(&str, Scenario); 11] = [
+    let all: [(&str, Scenario); 12] = [
         ("create", create),
+        ("snapshot", snapshot),
         ("cruise", cruise),
         ("rest", rest),
         ("scrape", scrape),

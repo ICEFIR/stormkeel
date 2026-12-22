@@ -15,5 +15,6 @@ pub mod label;
 pub mod mass;
 pub mod mesh;
 pub mod scenery;
+pub mod snapshot;
 pub mod solver;
 pub mod world;
