@@ -18,6 +18,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.gametest.framework.GameTestSequence;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.projectile.AbstractArrow;
@@ -55,7 +56,7 @@ public final class ShieldGameTests {
         Arrow[] shot = new Arrow[2];
         float[] seen = new float[1];
 
-        helper.startSequence().thenExecuteAfter(3, () -> {
+        ticking(helper, motor, 32).thenExecuteAfter(3, () -> {
             helper.assertTrue(shield.power() == 1.0f, "the motor must feed the projector, power " + shield.power());
             assertShare(helper, shield, 0.8f, 0.03f, "after loading");
             shot[0] = arrow(level, center.add(-12.0, 0.0, 0.0), new Vec3(2.5, 0.0, 0.0));
@@ -73,14 +74,14 @@ public final class ShieldGameTests {
             }).thenSucceed();
     }
 
-    @GameTest(template = "empty", batch = "shield_bounce")
+    @GameTest(template = "empty", batch = "shield_bounce", timeoutTicks = 200)
     public static void goldBouncesAGlancingArrow(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos motor = helper.absolutePos(new BlockPos(0, 60, 0));
         powered(level, motor, GOLD, 1.0f, FULL_SPEED);
         Vec3 center = Vec3.atCenterOf(motor.above());
         Arrow[] shot = new Arrow[1];
-        helper.startSequence()
+        ticking(helper, motor, 32)
             .thenExecuteAfter(3, () -> shot[0] = arrow(level, center.add(-9.0, 6.8, 0.0), new Vec3(2.0, 0.0, 0.0)))
             .thenExecuteAfter(6, () -> {
                 helper.assertTrue(!shot[0].isRemoved() && shot[0].getDeltaMovement().y > 0.5, "it must bounce up, it flies " + shot[0].getDeltaMovement());
@@ -124,19 +125,21 @@ public final class ShieldGameTests {
     public static void aFlyingShipCarriesItsShieldAndMeetsAShot(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos dock = helper.absolutePos(new BlockPos(0, 120, 0));
-        powered(level, dock, BALANCED, 0.6f, FULL_SPEED);
+        // So slowly that it hardly recharges on the way.
+        powered(level, dock, BALANCED, 0.6f, 1);
         ServerSubLevel[] ship = new ServerSubLevel[1];
         Arrow[] shot = new Arrow[2];
         float[] seen = new float[1];
-        helper.startSequence().thenExecuteAfter(3, () -> {
+        ticking(helper, dock, 32).thenExecuteAfter(3, () -> {
             ship[0] = SubLevelAssemblyHelper.assembleBlocks(level, dock, List.of(dock, dock.above()), new BoundingBox3i(dock.getX(), dock.getY(), dock.getZ(), dock.getX(), dock.getY() + 1, dock.getZ()));
         }).thenExecuteAfter(10, () -> {
             ShieldProjectorBlockEntity shield = aboard(helper, level, ship[0]);
             assertShare(helper, shield, 0.6f, 0.05f, "after assembly");
-            helper.assertTrue(shield.power() == 1.0f, "the motor must feed it aboard as well");
+            helper.assertTrue(shield.power() > 0.0f, "the motor must feed it aboard as well");
             seen[0] = shield.strength();
             Vec3 center = center(level, ship[0]);
             shot[0] = arrow(level, center.add(0.0, -12.0, 0.0), new Vec3(0.0, 0.02, 0.0));
+            shot[0].setBaseDamage(1000.0);
             shot[1] = arrow(level, center.add(0.0, -2.0, 0.0), new Vec3(2.5, 0.0, 0.0));
         }).thenWaitUntil(() -> {
             double gap = center(level, ship[0]).distanceTo(shot[0].position());
@@ -145,7 +148,7 @@ public final class ShieldGameTests {
             double gap = center(level, ship[0]).distanceTo(shot[0].position());
             helper.assertTrue(gap > 6.0, "it must be stopped at the shield, not " + gap + " blocks from the middle");
             helper.assertTrue(!shot[1].isRemoved(), "a shot from aboard must leave the ship");
-            helper.assertTrue(aboard(helper, level, ship[0]).strength() <= seen[0], "strength " + aboard(helper, level, ship[0]).strength());
+            helper.assertTrue(aboard(helper, level, ship[0]).strength() < seen[0] - 0.05f, "the arrow must cost strength, it is " + aboard(helper, level, ship[0]).strength());
             shot[1].discard();
             SubLevelContainer.getContainer(level).removeSubLevel(ship[0], SubLevelRemovalReason.REMOVED);
         }).thenSucceed();
@@ -164,9 +167,13 @@ public final class ShieldGameTests {
         BlockPos beside = helped.above(2);
         level.setBlockAndUpdate(beside, Blocks.CHEST.defaultBlockState());
         NeutronSimManager.getInstance().reportShieldBonus(level.getBlockEntity(beside), 50.0f);
-        helper.startSequence().thenExecuteAfter(200, () -> {
-            float gained = shields[0].strength() - 0.3f;
-            float gainedMore = shields[1].strength() - 0.3f;
+        float[] before = new float[2];
+        ticking(helper, helped, 64).thenExecuteAfter(3, () -> {
+            before[0] = shields[0].strength();
+            before[1] = shields[1].strength();
+        }).thenExecuteAfter(200, () -> {
+            float gained = shields[0].strength() - before[0];
+            float gainedMore = shields[1].strength() - before[1];
             NeutronMod.LOGGER.info("Recharged in 200 ticks: {} alone, {} with help; {} is left without power", gained, gainedMore, shields[2].strength());
             helper.assertTrue(gained > 0.25f, "a powered shield must recharge, gained " + gained);
             helper.assertTrue(gainedMore > 1.8f * gained && gainedMore < 2.2f * gained, "help must double it at most, " + gainedMore + " against " + gained);
@@ -180,7 +187,7 @@ public final class ShieldGameTests {
     }
 
     /** A saved projector that is set again goes on as it was; a new one has to charge first. */
-    @GameTest(template = "empty", batch = "shield_saved")
+    @GameTest(template = "empty", batch = "shield_saved", timeoutTicks = 300)
     public static void aBrokenShieldStaysBrokenWhenItIsLoadedAgain(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos motor = helper.absolutePos(new BlockPos(0, 60, 0));
@@ -202,6 +209,16 @@ public final class ShieldGameTests {
                 helper.assertTrue(fresh.strength() == 0.0f, "a new shield must be empty");
                 clear(level, motor);
             }).thenSucceed();
+    }
+
+    /** Arrows and motors stand still where chunks do not tick, and a test's own chunks are few. */
+    private static GameTestSequence ticking(GameTestHelper helper, BlockPos around, int reach) {
+        ServerLevel level = helper.getLevel();
+        BlockPos.betweenClosedStream(-reach / 16, 0, -reach / 16, reach / 16, 0, reach / 16)
+            .forEach(at -> level.setChunkForced((around.getX() >> 4) + at.getX(), (around.getZ() >> 4) + at.getZ(), true));
+        return helper.startSequence().thenWaitUntil(() -> helper.assertTrue(
+            level.isPositionEntityTicking(around.offset(-reach + 16, 0, 0)) && level.isPositionEntityTicking(around.offset(reach - 16, 0, 0)), "the chunks around must tick"
+        ));
     }
 
     private static ShieldProjectorBlockEntity powered(ServerLevel level, BlockPos motor, int type, float strength, int speed) {

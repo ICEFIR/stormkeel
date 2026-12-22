@@ -168,7 +168,7 @@ macro_rules! hashed_as_number {
 
 pub(crate) use {field, hashed, hashed_as_number};
 
-hashed_as_number!(bool, u8, u32, u16, i16);
+hashed_as_number!(bool, u8, u32, u16, i16, i32);
 
 impl Hashed for u64 {
     #[inline]
@@ -382,7 +382,7 @@ pub(crate) mod tests {
         crate::great_works::tests::start_building(&mut w.macro_world);
         crate::relief::tests::send_relief(&mut w.macro_world);
         w.shields.add(1, ShieldVolume::new(1, Vec3::ZERO, 8.0, 250.0));
-        w.shields.helpers.push(ShieldHelper { id: 1, space: 1, local_pos: Vec3::ONE, bonus: 0.5 });
+        w.shields.helpers.push(ShieldHelper { id: 1, space: 1, block: [0; 3], local_pos: Vec3::ONE, bonus: 0.5 });
         w.fluid_vessels
             .push(FluidVessel::new(1, FluidKind::Honey, 6.0, 0.75));
         w.ships.push(ShipSubsystemGraph::canonical_cruiser(
@@ -410,10 +410,12 @@ pub(crate) mod tests {
             w.shields.placed.clear();
             w.shields.placed[0].id += 1;
             w.shields.placed[0].space += 1;
+            w.shields.placed[0].block[1] -= 1;
             w.shields.tell(&mut vec![]);
             w.shields.helpers.clear();
             w.shields.helpers[0].id += 1;
             w.shields.helpers[0].space += 1;
+            w.shields.helpers[0].block[1] -= 1;
             w.shields.helpers[0].local_pos.x += 1.0;
             w.shields.helpers[0].bonus += 0.1;
             w.shields.placed[0].volume.sub_level_id += 1;

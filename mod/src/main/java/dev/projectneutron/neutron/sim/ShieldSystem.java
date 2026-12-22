@@ -107,7 +107,12 @@ final class ShieldSystem {
     private boolean clearFirst;
     private int lastNumber;
 
-    private final List<Projectile> shots = new ArrayList<>();
+    private static final Vec3 MIDDLE = new Vec3(0.5, 0.5, 0.5);
+
+    /** A projectile, and the block its path was sent from. */
+    private record Shot(Projectile projectile, BlockPos block) {}
+
+    private final List<Shot> shots = new ArrayList<>();
     private final NeutronSimManager manager;
 
     ShieldSystem(NeutronSimManager manager) {
@@ -234,12 +239,13 @@ final class ShieldSystem {
         while (!removed.isEmpty() && bridge.queueShieldRemove(removed.topInt())) {
             removed.popInt();
         }
-        while (!removedHelpers.isEmpty() && bridge.queueShieldHelper(removedHelpers.topInt(), 0, Vec3.ZERO, 0.0f)) {
+        while (!removedHelpers.isEmpty() && bridge.queueShieldHelper(removedHelpers.topInt(), Vec3.ZERO, 0.0f)) {
             removedHelpers.popInt();
         }
-        for (var it = changedHelpers.iterator(); it.hasNext() && bridge.room() > 0; it.remove()) {
+        for (var it = changedHelpers.iterator(); it.hasNext() && bridge.room() >= ROOM; it.remove()) {
             Helper h = it.next();
-            bridge.queueShieldHelper(h.id, h.space.number, Vec3.atCenterOf(h.anchor.localPos()), h.bonus);
+            bridge.queueHitFrame(h.space.number, h.space.shipId, h.anchor.localPos());
+            bridge.queueShieldHelper(h.id, MIDDLE, h.bonus);
         }
         for (var it = changed.iterator(); it.hasNext() && bridge.room() >= ROOM; it.remove()) {
             queue(bridge, it.next());
@@ -252,8 +258,8 @@ final class ShieldSystem {
             return;
         }
         if (!shield.placed) {
-            bridge.queueHitFrame(shield.space.number, shield.space.shipId);
-            bridge.queueShieldPlace(shield.id, shield.center, projector.shieldType());
+            bridge.queueHitFrame(shield.space.number, shield.space.shipId, shield.anchor.localPos());
+            bridge.queueShieldPlace(shield.id, MIDDLE, projector.shieldType());
             bridge.queueShieldRestore(shield.id, projector.strength(), projector.quietSeconds(), projector.brokenSeconds(), projector.isBroken());
             shield.placed = true;
             shield.type = projector.shieldType();
@@ -384,7 +390,6 @@ final class ShieldSystem {
     }
 
     private void aimAt(NativeSimBridge bridge, Space space, List<Projectile> flying) {
-        boolean framed = false;
         AABB bounds = boundsOf(space);
         for (Projectile shot : flying) {
             Vec3 way = shot.getDeltaMovement();
@@ -404,15 +409,13 @@ final class ShieldSystem {
             }
             if (bridge.room() < ROOM) {
                 shoot(space.level);
-                framed = false;
             }
-            if (!framed) {
-                bridge.queueHitFrame(space.number, space.shipId);
-                framed = true;
-            }
-            bridge.queueShotFrom(from);
-            bridge.queueShotTo(shots.size(), to, shot instanceof AbstractArrow ? NativeSimBridge.DMG_KINETIC_AP : NativeSimBridge.DMG_EXPLOSIVE_HE, damageOf(shot, speed));
-            shots.add(shot);
+            BlockPos block = BlockPos.containing(from);
+            Vec3 corner = Vec3.atLowerCornerOf(block);
+            bridge.queueHitFrame(space.number, space.shipId, block);
+            bridge.queueShotFrom(from.subtract(corner));
+            bridge.queueShotTo(shots.size(), to.subtract(corner), shot instanceof AbstractArrow ? NativeSimBridge.DMG_KINETIC_AP : NativeSimBridge.DMG_EXPLOSIVE_HE, damageOf(shot, speed));
+            shots.add(new Shot(shot, block));
         }
     }
 
@@ -422,9 +425,10 @@ final class ShieldSystem {
         }
         for (NativeSimBridge.SimEvent event : manager.executeCommandBatch(level, SubLevelAdapter.Anchor.WORLD_ORIGIN, b -> { })) {
             if (event.opcode() == NativeSimBridge.EVT_SHIELD_HIT && byId.get(event.shieldId()) instanceof Shield shield) {
-                Projectile shot = shots.get(event.tagOrBloc());
-                if (!shot.isRemoved()) {
-                    stop(shot, shield, new Vec3(event.posX(), event.posY(), event.posZ()), event.shieldBounced());
+                Shot shot = shots.get(event.tagOrBloc());
+                if (!shot.projectile.isRemoved()) {
+                    Vec3 point = Vec3.atLowerCornerOf(shot.block).add(event.posX(), event.posY(), event.posZ());
+                    stop(shot.projectile, shield, point, event.shieldBounced());
                 }
             }
         }
@@ -481,8 +485,9 @@ final class ShieldSystem {
             }
             Vec3 local = SubLevelAdapter.toLocalPos(level, space.shipId, center);
             if (local != null && boundsOf(space).inflate(reach).contains(local)) {
-                bridge.queueHitFrame(space.number, space.shipId);
-                bridge.queueBlast(0, local, reach, 1.0f + BLAST_DAMAGE * explosion.radius());
+                BlockPos block = BlockPos.containing(local);
+                bridge.queueHitFrame(space.number, space.shipId, block);
+                bridge.queueBlast(0, local.subtract(Vec3.atLowerCornerOf(block)), reach, 1.0f + BLAST_DAMAGE * explosion.radius());
                 any = true;
             }
         }

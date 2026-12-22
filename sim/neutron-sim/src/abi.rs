@@ -73,7 +73,8 @@ pub const CMD_RECORD_SHIP_POSE: u32 = 17;
 pub const CMD_LAG_COMP_RAYCAST: u32 = 18;
 /// Where the rest of the batch emits effects that belong to no mounted ship.
 pub const CMD_SET_EFFECT_ORIGIN: u32 = 19;
-/// The space the shields, shots and blasts that follow in the batch belong to.
+/// The space the shields, helpers, shots and blasts that follow in the batch belong to, and the block their positions
+/// count from. With a block near by they stay exact however far from the origin of the world they are.
 pub const CMD_HIT_FRAME: u32 = 20;
 pub const CMD_SHIELD_PLACE: u32 = 21;
 pub const CMD_SHIELD_RESTORE: u32 = 22;
@@ -106,7 +107,8 @@ pub const EVT_SHELL_FUSE_RESULT: u32 = 13;
 pub const EVT_AA_ENGAGEMENT_RESULT: u32 = 14;
 pub const EVT_STRIKE_WING_STATUS: u32 = 15;
 pub const EVT_LAG_COMP_HIT_RESULT: u32 = 16;
-/// `tag` of the shot or blast; `(flags << 32) | shield id` with bounced 1, reflected 2, broke 4; local point; damage.
+/// `tag` of the shot or blast; `(flags << 32) | shield id` with bounced 1, reflected 2, broke 4; the point, from
+/// the block of the frame; damage.
 pub const EVT_SHIELD_HIT: u32 = 17;
 /// Shield id; `(radius bits << 32) | step of strength`; share of strength; seconds until it recharges; seconds until it
 /// comes back.
@@ -381,8 +383,9 @@ impl RawCommand {
         glam::Vec3::new(f32::from_bits(self.p3), f32::from_bits(self.p4), f32::from_bits(self.p5))
     }
 
-    pub fn hit_frame(space: u32, sub_level_id: u64) -> Self {
-        Self::at(CMD_HIT_FRAME, space, [sub_level_id as u32, (sub_level_id >> 32) as u32, 0], glam::Vec3::ZERO)
+    pub fn hit_frame(space: u32, sub_level_id: u64, block: [i32; 3]) -> Self {
+        let [p2, p3, p4] = block.map(|v| v as u32);
+        Self { opcode: CMD_HIT_FRAME, tag: space, p0: sub_level_id as u32, p1: (sub_level_id >> 32) as u32, p2, p3, p4, p5: 0 }
     }
 
     pub fn shield_place(id: u32, center: glam::Vec3, shield_type: u32) -> Self {
@@ -409,8 +412,8 @@ impl RawCommand {
         Self::at(CMD_SHIELDS_CLEAR, 0, [0; 3], glam::Vec3::ZERO)
     }
 
-    pub fn shield_helper(id: u32, space: u32, local_pos: glam::Vec3, bonus: f32) -> Self {
-        Self::at(CMD_SHIELD_HELPER, id, [space, bonus.to_bits(), 0], local_pos)
+    pub fn shield_helper(id: u32, local_pos: glam::Vec3, bonus: f32) -> Self {
+        Self::at(CMD_SHIELD_HELPER, id, [bonus.to_bits(), 0, 0], local_pos)
     }
 
     pub fn shot_from(from: glam::Vec3) -> Self {

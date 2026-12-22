@@ -3,6 +3,7 @@ package dev.projectneutron.neutron.sim;
 import java.util.Set;
 import java.util.Map;
 import java.util.HashMap;
+import net.minecraft.core.BlockPos;
 import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.Test;
 
@@ -650,11 +651,11 @@ class FfiRoundTripTest {
             final long ship = 0x0001_0002_8000_0099L;
             int room = bridge.room();
             assertTrue(bridge.queueShieldsClear());
-            assertTrue(bridge.queueHitFrame(5, ship));
+            assertTrue(bridge.queueHitFrame(5, ship, new BlockPos(20_000_000, 0, 0)));
             assertTrue(bridge.queueShieldPlace(7, new Vec3(1.0, 2.0, 3.0), NativeSimBridge.SHIELD_TYPE_KINETIC_DEFLECTOR));
             assertTrue(bridge.queueShieldRestore(7, 0.5f, 1.5f, 0.0f, false));
             assertTrue(bridge.queueShieldPower(7, 1.0f));
-            assertTrue(bridge.queueShieldHelper(8, 5, Vec3.ZERO, 0.5f));
+            assertTrue(bridge.queueShieldHelper(8, Vec3.ZERO, 0.5f));
             // Along the edge of the dome, so that gold makes it bounce; then a blast beside it.
             assertTrue(bridge.queueShotFrom(new Vec3(-19.0, 9.0, 3.0)));
             assertTrue(bridge.queueShotTo(11, new Vec3(21.0, 9.0, 3.0), NativeSimBridge.DMG_KINETIC_AP, 10.0f));

@@ -32,23 +32,27 @@ const MAX_NEWS: usize = 512;
 pub struct PlacedShield {
     pub id: u32,
     pub space: u32,
+    /// The block its centre counts from.
+    pub block: [i32; 3],
     /// The step the caller knows.
     told: u8,
     pub volume: ShieldVolume,
 }
 
-hashed!(PlacedShield { id, space, told, volume });
+hashed!(PlacedShield { id, space, block, told, volume });
 
 /// A block that makes shields recharge faster.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ShieldHelper {
     pub id: u32,
     pub space: u32,
+    /// The block its position counts from.
+    pub block: [i32; 3],
     pub local_pos: Vec3,
     pub bonus: f32,
 }
 
-hashed!(ShieldHelper { id, space, local_pos in PLACE, bonus in 0.0..=100.0 });
+hashed!(ShieldHelper { id, space, block, local_pos in PLACE, bonus in 0.0..=100.0 });
 
 /// Both lists are sorted by id.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -64,6 +68,8 @@ hashed!(ShieldBank { placed, helpers } if Self::fits);
 pub struct HitFrame {
     pub space: u32,
     pub sub_level_id: u64,
+    /// The block their positions count from.
+    pub block: [i32; 3],
 }
 
 /// What the bank needs from the rest of the simulation.
@@ -84,6 +90,11 @@ fn spec_of(config: &ShieldsConfig, kind: ShieldFieldType) -> &ShieldTypeSpec {
     config.shield_type.iter().find(|s| s.id == kind as u8).unwrap_or(&config.shield_type[0])
 }
 
+/// The way from one block to another. It is worked out in whole numbers, so it is exact wherever the two are.
+fn way(from: [i32; 3], to: [i32; 3]) -> Vec3 {
+    Vec3::from_array(std::array::from_fn(|i| (i64::from(to[i]) - i64::from(from[i])) as f32))
+}
+
 impl ShieldBank {
     fn fits(&self) -> Result<(), String> {
         must(self.placed.len() <= MAX_SHIELDS, || format!("{} shields are more than the {MAX_SHIELDS} allowed", self.placed.len()))?;
@@ -95,7 +106,7 @@ impl ShieldBank {
     /// A shield with values of its own, with the next free number.
     pub fn add(&mut self, space: u32, volume: ShieldVolume) {
         let id = self.placed.last().map_or(1, |s| s.id + 1);
-        self.placed.push(PlacedShield { id, space, told: STEP_UNKNOWN, volume });
+        self.placed.push(PlacedShield { id, space, block: [0; 3], told: STEP_UNKNOWN, volume });
     }
 
     fn get(&mut self, id: u32) -> Option<&mut PlacedShield> {
@@ -120,7 +131,7 @@ impl ShieldBank {
         );
         volume.integrity = 0.0;
         volume.power = 0.0;
-        self.placed.insert(at, PlacedShield { id, space: frame.space, told: STEP_UNKNOWN, volume });
+        self.placed.insert(at, PlacedShield { id, space: frame.space, block: frame.block, told: STEP_UNKNOWN, volume });
         self.add_up_bonuses(&config.rules);
     }
 
@@ -174,11 +185,11 @@ impl ShieldBank {
 
     /// The one way a block influences shields: how much faster it makes them recharge. It can only help; nothing makes
     /// it a disadvantage. A bonus of 0 takes the report back.
-    pub fn report_helper(&mut self, id: u32, space: u32, local_pos: Vec3, bonus: f32, rules: &ShieldRules, out: &mut Outlet) {
+    pub fn report_helper(&mut self, id: u32, frame: HitFrame, local_pos: Vec3, bonus: f32, rules: &ShieldRules, out: &mut Outlet) {
         if !local_pos.is_finite() || local_pos.abs().max_element() > *PLACE.end() as f32 || !bonus.is_finite() || bonus < 0.0 {
             return out.number_refused();
         }
-        let helper = ShieldHelper { id, space, local_pos, bonus: bonus.min(rules.max_bonus) };
+        let helper = ShieldHelper { id, space: frame.space, block: frame.block, local_pos, bonus: bonus.min(rules.max_bonus) };
         match self.helpers.binary_search_by_key(&id, |h| h.id) {
             Ok(at) if bonus == 0.0 => _ = self.helpers.remove(at),
             Ok(at) => self.helpers[at] = helper,
@@ -193,8 +204,8 @@ impl ShieldBank {
     }
 
     fn add_up_bonuses(&mut self, rules: &ShieldRules) {
-        for PlacedShield { space, volume, .. } in &mut self.placed {
-            let near = |h: &&ShieldHelper| h.space == *space && (volume.sub_level_id != 0 || h.local_pos.distance(volume.local_center) <= rules.ground_reach);
+        for PlacedShield { space, block, volume, .. } in &mut self.placed {
+            let near = |h: &&ShieldHelper| h.space == *space && (volume.sub_level_id != 0 || (way(*block, h.block) + h.local_pos).distance(volume.local_center) <= rules.ground_reach);
             volume.bonus = self.helpers.iter().filter(near).map(|h| h.bonus).sum::<f32>().min(rules.max_bonus);
         }
     }
@@ -208,7 +219,8 @@ impl ShieldBank {
         };
         let mut first: Option<(f32, usize)> = None;
         for (i, s) in self.placed.iter().enumerate().filter(|(_, s)| s.space == frame.space) {
-            if let Some(t) = s.volume.entry(from, to) {
+            let shift = way(s.block, frame.block);
+            if let Some(t) = s.volume.entry(from + shift, to + shift) {
                 if first.is_none_or(|(best, _)| t < best) {
                     first = Some((t, i));
                 }
@@ -216,9 +228,10 @@ impl ShieldBank {
         }
         if let Some((t, i)) = first {
             let point = from.lerp(to, t);
-            let outward = (point - self.placed[i].volume.local_center).normalize_or(Vec3::Y);
+            let shift = way(self.placed[i].block, frame.block);
+            let outward = (point + shift - self.placed[i].volume.local_center).normalize_or(Vec3::Y);
             let angle = outward.dot((from - to).normalize_or_zero()).clamp(0.0, 1.0).acos().to_degrees();
-            self.absorb(i, tag, point, kind, angle, damage, config, out);
+            self.absorb(i, tag, frame, point, kind, angle, damage, config, out);
         }
     }
 
@@ -229,19 +242,20 @@ impl ShieldBank {
             return out.number_refused();
         }
         for i in 0..self.placed.len() {
-            let PlacedShield { space, volume, .. } = &self.placed[i];
-            let away = center - volume.local_center;
+            let PlacedShield { space, block, volume, .. } = &self.placed[i];
+            let middle = volume.local_center - way(*block, frame.block);
+            let away = center - middle;
             let gap = away.length() - volume.radius;
             if *space != frame.space || gap <= 0.0 || gap >= reach || volume.state != ShieldState::Active || volume.integrity <= 0.0 {
                 continue;
             }
-            let point = volume.local_center + away.normalize_or(Vec3::Y) * volume.radius;
-            self.absorb(i, tag, point, DamageKind::ExplosiveHe, 0.0, damage * (1.0 - gap / reach), config, out);
+            let point = middle + away.normalize_or(Vec3::Y) * volume.radius;
+            self.absorb(i, tag, frame, point, DamageKind::ExplosiveHe, 0.0, damage * (1.0 - gap / reach), config, out);
         }
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn absorb(&mut self, i: usize, tag: u32, point: Vec3, kind: DamageKind, angle: f32, damage: f32, config: &ShieldsConfig, out: &mut Outlet) {
+    fn absorb(&mut self, i: usize, tag: u32, frame: HitFrame, point: Vec3, kind: DamageKind, angle: f32, damage: f32, config: &ShieldsConfig, out: &mut Outlet) {
         let PlacedShield { id, volume, .. } = &mut self.placed[i];
         let hit = volume.absorb_typed_hit(spec_of(config, volume.field_type), kind, angle.min(89.0), damage);
         if hit.sanitized {
@@ -260,7 +274,7 @@ impl ShieldBank {
             c: point.z.to_bits(),
             d: hit.damage_applied.to_bits(),
         });
-        effects(volume, point, &hit, out);
+        effects(volume, way([0; 3], frame.block) + point, &hit, out);
     }
 
     /// Lets time pass. A full shield with power costs a glance.
@@ -346,11 +360,15 @@ mod tests {
     }
 
     fn placed(id: u32, at: (u32, u64), center: Vec3, kind: u32) -> [RawCommand; 4] {
-        [RawCommand::hit_frame(at.0, at.1), RawCommand::shield_place(id, center, kind), RawCommand::shield_restore(id, 1.0, 0.0, 0.0, false), RawCommand::shield_power(id, 1.0)]
+        [RawCommand::hit_frame(at.0, at.1, [0; 3]), RawCommand::shield_place(id, center, kind), RawCommand::shield_restore(id, 1.0, 0.0, 0.0, false), RawCommand::shield_power(id, 1.0)]
     }
 
     fn shot(at: (u32, u64), from: Vec3, to: Vec3, kind: u32, damage: f32) -> [RawCommand; 3] {
-        [RawCommand::hit_frame(at.0, at.1), RawCommand::shot_from(from), RawCommand::shot_to(9, to, kind, damage, 0)]
+        [RawCommand::hit_frame(at.0, at.1, [0; 3]), RawCommand::shot_from(from), RawCommand::shot_to(9, to, kind, damage, 0)]
+    }
+
+    fn help(id: u32, at: (u32, u64), bonus: f32) -> [RawCommand; 2] {
+        [RawCommand::hit_frame(at.0, at.1, [0; 3]), RawCommand::shield_helper(id, Vec3::X, bonus)]
     }
 
     fn share(w: &WorldSim, id: u32) -> f32 {
@@ -436,11 +454,33 @@ mod tests {
         assert_eq!(hits(&run(&mut w, 0.0, &shot(SHIP, FAR, NEAR, AP, 50.0))), [(1, 0)]);
     }
 
+    /// A 32-bit fraction knows only whole blocks out there.
+    #[test]
+    fn it_is_as_exact_at_the_border_of_the_world_as_at_its_origin() {
+        let corner = [29_999_983, -61, -29_999_000];
+        let mut w = WorldSim::new();
+        let half = Vec3::splat(0.5);
+        run(&mut w, 0.0, &[RawCommand::hit_frame(1, 0, corner), RawCommand::shield_place(1, half, 0), RawCommand::shield_restore(1, 1.0, 0.0, 0.0, false), RawCommand::shield_helper(2, half, 0.5)]);
+        assert_eq!(w.shields.placed[0].volume.bonus, 0.5);
+        let beside = [corner[0] - 10, corner[1], corner[2]];
+        for (reach, hit) in [(2.98, false), (3.02, true)] {
+            let events = run(&mut w, 0.0, &[RawCommand::hit_frame(1, 0, beside), RawCommand::shot_from(half), RawCommand::shot_to(9, Vec3::new(reach, 0.5, 0.5), AP, 10.0, 0)]);
+            let points: Vec<_> = events.iter().filter(|e| e.opcode == EVT_SHIELD_HIT).map(|e| f32::from_bits(e.a)).collect();
+            assert_eq!(points.len(), usize::from(hit), "{reach}");
+            assert!(points.iter().all(|x| (x - 3.0).abs() < 1e-3), "{points:?} from the block of the frame");
+        }
+        let events = run(&mut w, 0.0, &[RawCommand::hit_frame(1, 0, beside), RawCommand::blast(9, half, 8.0, 80.0, 0)]);
+        assert_eq!(hits(&events), [(1, 0)]);
+        let far = [corner[0] - 40, corner[1], corner[2]];
+        run(&mut w, 0.0, &[RawCommand::hit_frame(1, 0, far), RawCommand::shield_helper(2, half, 0.5)]);
+        assert_eq!(w.shields.placed[0].volume.bonus, 0.0);
+    }
+
     #[test]
     fn minecraft_damage_is_counted_in_its_own_unit() {
         let mut w = WorldSim::new();
         run(&mut w, 0.0, &placed(1, GROUND, Vec3::ZERO, 0));
-        run(&mut w, 0.0, &[RawCommand::hit_frame(1, 0), RawCommand::shot_from(FAR), RawCommand::shot_to(9, NEAR, AP, 10.0, crate::abi::IN_HALF_HEARTS)]);
+        run(&mut w, 0.0, &[RawCommand::hit_frame(1, 0, [0; 3]), RawCommand::shot_from(FAR), RawCommand::shot_to(9, NEAR, AP, 10.0, crate::abi::IN_HALF_HEARTS)]);
         assert!((share(&w, 1) - (1.0 - 40.0 / 600.0)).abs() < 1e-5);
     }
 
@@ -449,7 +489,7 @@ mod tests {
         let mut w = WorldSim::new();
         let near = Vec3::new(0.0, 0.0, 9.0);
         run(&mut w, 0.0, &[placed(1, GROUND, Vec3::ZERO, 0), placed(2, GROUND, Vec3::new(20.0, 0.0, 9.0), 0), placed(3, GROUND, near, 0), placed(4, SHIP, Vec3::ZERO, 0)].concat());
-        let events = run(&mut w, 0.0, &[RawCommand::hit_frame(GROUND.0, GROUND.1), RawCommand::blast(9, near, 16.0, 200.0, 0)]);
+        let events = run(&mut w, 0.0, &[RawCommand::hit_frame(GROUND.0, GROUND.1, [0; 3]), RawCommand::blast(9, near, 16.0, 200.0, 0)]);
         assert_eq!(hits(&events), [(1, 0), (2, 0)], "not the one around it, nor the one on a ship");
         assert!(share(&w, 1) < share(&w, 2) && share(&w, 2) < 1.0 && share(&w, 3) == 1.0);
     }
@@ -460,14 +500,14 @@ mod tests {
         let far = Vec3::new(400.0, 0.0, 0.0);
         run(&mut w, 0.0, &[placed(1, GROUND, Vec3::ZERO, 0), placed(2, GROUND, far, 0), placed(3, SHIP, Vec3::ZERO, 0), placed(4, SHIP, far, 0)].concat());
         let bonuses = |w: &WorldSim| w.shields.placed.iter().map(|s| s.volume.bonus).collect::<Vec<_>>();
-        run(&mut w, 0.0, &[RawCommand::shield_helper(10, GROUND.0, Vec3::X, 0.25), RawCommand::shield_helper(11, SHIP.0, Vec3::X, 0.5)]);
+        run(&mut w, 0.0, &[help(10, GROUND, 0.25), help(11, SHIP, 0.5)].concat());
         assert_eq!(bonuses(&w), [0.25, 0.0, 0.5, 0.5]);
-        run(&mut w, 0.0, &[RawCommand::shield_helper(12, SHIP.0, Vec3::X, 0.25), RawCommand::shield_helper(13, GROUND.0, Vec3::X, 900.0)]);
+        run(&mut w, 0.0, &[help(12, SHIP, 0.25), help(13, GROUND, 900.0)].concat());
         assert_eq!(bonuses(&w), [1.0, 0.0, 0.75, 0.75]);
         // It is a bonus: nobody can use it against a shield.
-        run(&mut w, 0.0, &[RawCommand::shield_helper(12, SHIP.0, Vec3::X, -5.0), RawCommand::shield_helper(14, SHIP.0, Vec3::X, f32::NAN)]);
+        run(&mut w, 0.0, &[help(12, SHIP, -5.0), help(14, SHIP, f32::NAN)].concat());
         assert_eq!(bonuses(&w), [1.0, 0.0, 0.75, 0.75]);
-        run(&mut w, 0.0, &[RawCommand::shield_helper(12, SHIP.0, Vec3::X, 0.0), RawCommand::shield_helper(13, GROUND.0, Vec3::X, 0.0)]);
+        run(&mut w, 0.0, &[help(12, SHIP, 0.0), help(13, GROUND, 0.0)].concat());
         assert_eq!(bonuses(&w), [0.25, 0.0, 0.5, 0.5]);
 
         // A late shield gets it as well, and it recharges that much faster.
@@ -479,7 +519,7 @@ mod tests {
     #[test]
     fn neither_a_new_projector_nor_another_crystal_repairs_a_shield() {
         let mut w = WorldSim::new();
-        run(&mut w, 0.0, &[RawCommand::hit_frame(1, 0), RawCommand::shield_place(1, Vec3::ZERO, 0)]);
+        run(&mut w, 0.0, &[RawCommand::hit_frame(1, 0, [0; 3]), RawCommand::shield_place(1, Vec3::ZERO, 0)]);
         assert_eq!(share(&w, 1), 0.0);
         run(&mut w, 0.0, &[RawCommand::shield_restore(1, 0.4, 2.0, 0.0, false), RawCommand::shield_tune(1, 4)]);
         assert!((share(&w, 1) - 0.4).abs() < 1e-5);
@@ -503,7 +543,7 @@ mod tests {
     #[test]
     fn one_too_many_is_refused_aloud_and_news_of_many_comes_in_turn() {
         let mut w = WorldSim::new();
-        let mut commands = vec![RawCommand::hit_frame(1, 0)];
+        let mut commands = vec![RawCommand::hit_frame(1, 0, [0; 3])];
         commands.extend((0..=MAX_SHIELDS as u32).map(|i| RawCommand::shield_place(i + 1, Vec3::splat(i as f32), 0)));
         let events = run(&mut w, 0.0, &commands);
         let refused: Vec<_> = events.iter().filter(|e| e.opcode == EVT_SHIELD_REFUSED).map(|e| e.tag_or_bloc).collect();
@@ -525,9 +565,9 @@ mod tests {
         let before = w.state_hash();
         let nan = Vec3::new(f32::NAN, 0.0, 0.0);
         let mut bad = vec![
-            RawCommand::hit_frame(1, 0), RawCommand::shield_place(2, nan, 0), RawCommand::shield_place(2, Vec3::ZERO, 9), RawCommand::shield_place(2, Vec3::splat(1e30), 0),
+            RawCommand::hit_frame(1, 0, [0; 3]), RawCommand::shield_place(2, nan, 0), RawCommand::shield_place(2, Vec3::ZERO, 9), RawCommand::shield_place(2, Vec3::splat(1e30), 0),
             RawCommand::shield_restore(1, f32::NAN, 0.0, 0.0, false), RawCommand::shield_power(1, f32::INFINITY), RawCommand::shield_tune(1, 300),
-            RawCommand::shield_helper(5, 1, nan, 0.5), RawCommand::blast(1, nan, 9.0, 9.0, 0), RawCommand::blast(1, Vec3::X * 9.0, 9.0, f32::NAN, 0),
+            RawCommand::shield_helper(5, nan, 0.5), RawCommand::blast(1, nan, 9.0, 9.0, 0), RawCommand::blast(1, Vec3::X * 9.0, 9.0, f32::NAN, 0),
         ];
         bad.extend(shot(GROUND, nan, NEAR, AP, 5.0));
         bad.extend(shot(GROUND, FAR, NEAR, 99, 5.0));

@@ -136,6 +136,7 @@ public final class ShieldProjectorBlockEntity extends KineticBlockEntity {
         if (clientPacket) {
             return;
         }
+        toldAt = 0L;
         shieldType = tag.contains(TAG_SHIELD_TYPE) ? Math.floorMod(tag.getInt(TAG_SHIELD_TYPE), SHIELD_TYPES) : UNTUNED;
         broken = tag.contains(TAG_BROKEN);
         strength = broken ? 0.0f : finite(tag.getFloat(TAG_STRENGTH), 1.0f);

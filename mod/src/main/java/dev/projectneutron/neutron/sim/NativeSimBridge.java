@@ -1,5 +1,6 @@
 package dev.projectneutron.neutron.sim;
 
+import net.minecraft.core.BlockPos;
 import net.minecraft.world.phys.Vec3;
 
 import java.nio.ByteBuffer;
@@ -373,7 +374,7 @@ public final class NativeSimBridge implements AutoCloseable {
             return Float.intBitsToFloat(d);
         }
 
-        /** {@code EVT_SHIELD_HIT}: which shield; the position is where it was hit. */
+        /** {@code EVT_SHIELD_HIT}: which shield; the position is where it was hit, from the block of its {@link #queueHitFrame}. */
         public int shieldId() {
             return (int) primaryU64;
         }
@@ -820,14 +821,18 @@ public final class NativeSimBridge implements AutoCloseable {
         );
     }
 
-    /** The space that shields, shots and blasts after it belong to: a number of its own for each ship and each ground. */
-    public boolean queueHitFrame(int space, long subLevelId) {
-        return pushRawCommand(CMD_HIT_FRAME, space, (int) subLevelId, (int) (subLevelId >>> 32), 0, 0, 0, 0);
+    /**
+     * The space that shields, helpers, shots and blasts after it belong to: a number of its own for each ship and each
+     * ground. Their positions, and those of hits, count from {@code block}, because a {@code float} is not exact far
+     * from the origin of a world.
+     */
+    public boolean queueHitFrame(int space, long subLevelId, BlockPos block) {
+        return pushRawCommand(CMD_HIT_FRAME, space, (int) subLevelId, (int) (subLevelId >>> 32), block.getX(), block.getY(), block.getZ(), 0);
     }
 
     /** A new, empty shield without power in the space of the last {@link #queueHitFrame}. */
-    public boolean queueShieldPlace(int id, Vec3 localCenter, int shieldType) {
-        return pushAt(CMD_SHIELD_PLACE, id, shieldType, 0, 0, localCenter.x, localCenter.y, localCenter.z);
+    public boolean queueShieldPlace(int id, Vec3 center, int shieldType) {
+        return pushAt(CMD_SHIELD_PLACE, id, shieldType, 0, 0, center.x, center.y, center.z);
     }
 
     public boolean queueShieldRestore(int id, float share, float quietSeconds, float brokenSeconds, boolean broken) {
@@ -851,22 +856,22 @@ public final class NativeSimBridge implements AutoCloseable {
     }
 
     /** A block that makes shields of its space recharge faster by this share; 0 takes it back. */
-    public boolean queueShieldHelper(int id, int space, Vec3 localPos, float bonus) {
-        return pushAt(CMD_SHIELD_HELPER, id, space, Float.floatToRawIntBits(bonus), 0, localPos.x, localPos.y, localPos.z);
+    public boolean queueShieldHelper(int id, Vec3 pos, float bonus) {
+        return pushAt(CMD_SHIELD_HELPER, id, Float.floatToRawIntBits(bonus), 0, 0, pos.x, pos.y, pos.z);
     }
 
-    public boolean queueShotFrom(Vec3 localPos) {
-        return pushAt(CMD_SHOT_FROM, 0, 0, 0, 0, localPos.x, localPos.y, localPos.z);
+    public boolean queueShotFrom(Vec3 pos) {
+        return pushAt(CMD_SHOT_FROM, 0, 0, 0, 0, pos.x, pos.y, pos.z);
     }
 
     /** The shot flies here from the last {@link #queueShotFrom}. The first shield it enters answers with an event. */
-    public boolean queueShotTo(int tag, Vec3 localPos, int damageKind, float halfHearts) {
-        return pushAt(CMD_SHOT_TO, tag, damageKind, Float.floatToRawIntBits(halfHearts), IN_HALF_HEARTS, localPos.x, localPos.y, localPos.z);
+    public boolean queueShotTo(int tag, Vec3 pos, int damageKind, float halfHearts) {
+        return pushAt(CMD_SHOT_TO, tag, damageKind, Float.floatToRawIntBits(halfHearts), IN_HALF_HEARTS, pos.x, pos.y, pos.z);
     }
 
     /** An explosion whose damage falls to nothing at {@code reach}. Every shield it is outside of answers. */
-    public boolean queueBlast(int tag, Vec3 localPos, float reach, float halfHearts) {
-        return pushAt(CMD_BLAST, tag, Float.floatToRawIntBits(reach), Float.floatToRawIntBits(halfHearts), IN_HALF_HEARTS, localPos.x, localPos.y, localPos.z);
+    public boolean queueBlast(int tag, Vec3 pos, float reach, float halfHearts) {
+        return pushAt(CMD_BLAST, tag, Float.floatToRawIntBits(reach), Float.floatToRawIntBits(halfHearts), IN_HALF_HEARTS, pos.x, pos.y, pos.z);
     }
 
     public boolean queueSolveFireControl(

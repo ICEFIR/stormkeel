@@ -716,7 +716,7 @@ impl WorldSim {
                         }
                     }
                 }
-                CMD_HIT_FRAME => hit_frame = HitFrame { space: cmd.tag, sub_level_id: u64::from(cmd.p0) | u64::from(cmd.p1) << 32 },
+                CMD_HIT_FRAME => hit_frame = HitFrame { space: cmd.tag, sub_level_id: u64::from(cmd.p0) | u64::from(cmd.p1) << 32, block: [cmd.p2, cmd.p3, cmd.p4].map(|v| v as i32) },
                 CMD_SHOT_FROM => shot_from = cmd.pos(),
                 CMD_SHIELDS_CLEAR => self.shields = ShieldBank::default(),
                 CMD_SHIELD_REMOVE => self.shields.remove(cmd.tag),
@@ -733,7 +733,7 @@ impl WorldSim {
                         }
                         CMD_SHIELD_POWER => self.shields.set_power(id, p0, out),
                         CMD_SHIELD_TUNE => self.shields.retune(id, cmd.p0, config, out),
-                        CMD_SHIELD_HELPER => self.shields.report_helper(id, cmd.p0, cmd.pos(), p1, &config.rules, out),
+                        CMD_SHIELD_HELPER => self.shields.report_helper(id, hit_frame, cmd.pos(), p0, &config.rules, out),
                         CMD_SHOT_TO => self.shields.shot(id, hit_frame, shot_from, cmd.pos(), cmd.p0, damage, config, out),
                         _ => self.shields.blast(id, hit_frame, cmd.pos(), p0, damage, config, out),
                     }
