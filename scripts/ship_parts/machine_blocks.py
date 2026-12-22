@@ -216,7 +216,7 @@ def pitch_radius(teeth: int) -> float:
     return PITCH * teeth / (2 * math.pi)
 
 
-def gear(teeth: int, phase: float = 0.0, rim: int = 2, spokes: bool = True, width: int = 2) -> Part:
+def gear(teeth: int, phase: float = 0.0, rim: int = 2, spokes: bool = True, width: int = 2, arms: str = "gilt", hub: str = "casing") -> Part:
     """Gear about the y axis: tyre, cross of spokes and hub, all in whole blocks, `width` blocks thick.
 
     `phase` is the angle of the first tooth in degrees, from +x towards +z. The disc ends where the teeth begin. Each
@@ -233,12 +233,12 @@ def gear(teeth: int, phase: float = 0.0, rim: int = 2, spokes: bool = True, widt
             near = math.hypot(x + 0.5, z + 0.5)
             if far > root:
                 continue
-            tyre, hub, arm = near > root - rim - 0.6, near < 2.3, spokes and (x in (-1, 0) or z in (-1, 0))
+            tyre, middle, arm = near > root - rim - 0.6, near < 2.3, spokes and (x in (-1, 0) or z in (-1, 0))
             if far > tip - 2:  # the feet need this place
                 g.fill((x, x + 1), (0, 1), (z, z + 1), "gilt", "-y")
                 g.fill((x, x + 1), (width - 1, width), (z, z + 1), "gilt", "+y")
-            elif tyre or hub or arm or not spokes:
-                g.fill((x, x + 1), (0, width), (z, z + 1), "casing" if hub else "gilt")
+            elif tyre or middle or arm or not spokes:
+                g.fill((x, x + 1), (0, width), (z, z + 1), hub if middle else "gilt" if tyre else arms)
     for k in range(teeth):
         a = math.radians(phase + 360 * k / teeth)
         c, s = math.cos(a), math.sin(a)
