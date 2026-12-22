@@ -99,9 +99,9 @@ def lit_windows(g: Blocks) -> list[Cell]:
 
 
 def plain_run(g: Blocks, kind: str, y: int) -> int:
-    """Longest unbroken row of one material in the wall that faces the street at `y`."""
+    """Longest unbroken row of one material in the wall that faces the street at `y`, above its footing."""
     best = 0
-    row = {(c[0], c[2]) for c, b in g.cells.items() if b is not AIR and c[1] == y and b.kind == kind}
+    row = {(c[0], c[2]) for c, b in g.cells.items() if b is not AIR and c[1] == y and c[2] and b.kind == kind}
     for x, z in row:
         n = 0
         while (x + n, z) in row:

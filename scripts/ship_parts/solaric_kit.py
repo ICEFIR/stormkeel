@@ -41,7 +41,7 @@ HUMAN = {
 KINDS.update(HUMAN)
 # Everything else that stands, hangs, grows or lies about.
 THINGS = frozenset("""
-    red_concrete moss_block
+    red_concrete moss_block azalea_leaves create:red_seat create:white_seat
     andesite barrel blast_furnace bookshelf brewing_stand cake campfire carrots cartography_table chain cherry_leaves chest chiseled_bookshelf
     cobblestone crafting_table create:fluid_pipe create:large_cogwheel create:red_sail create:white_sail create:yellow_sail dark_oak_door
     dark_oak_fence dark_oak_stairs dark_oak_trapdoor dirt flower_pot grass_block gravel hay_block ladder lantern lectern lightning_rod loom
