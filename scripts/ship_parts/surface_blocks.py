@@ -50,7 +50,7 @@ KOLDRUN: dict[str, Surface] = {
     "rock": _family("minecraft:tuff"), "rock_lt": _family("minecraft:andesite"), "rock_dk": _family("minecraft:cobbled_deepslate"),
     "red_roof": _RED_BRICK,
     "holdstone": Surface("neutron:holdstone"), "holdstone_bricks": _family("neutron:holdstone_bricks", "neutron:holdstone_brick"), "holdstone_pillar": Surface("neutron:holdstone_pillar"),
-    "honey": _HONEY, "lava": _EMBER, "rune": _EMBER, "seam": Surface("neutron:ember_seam"), "lamp": _HEARTH, "window": _HEARTH, "cyan": _CRYSTAL,
+    "honey": _HONEY, "lava": _EMBER, "rune": _EMBER, "claw_edge": _EMBER, "seam": Surface("neutron:ember_seam"), "lamp": _HEARTH, "window": _HEARTH, "cyan": _CRYSTAL,
     # Keys of the older Leviathan palette in `common.py`.
     **dict.fromkeys(("hull", "wall", "wall_hi", "bilge", "steel", "iron_rib", "turret", "bridge", "stern", "wing"), _IRON),
     **dict.fromkeys(("hull_dk", "belly", "keel", "steel_dk"), _DARK_IRON), "belt": _BRONZE, "deck": _SPRUCE, "deck_ref": _family("minecraft:dark_oak_planks", "minecraft:dark_oak", wall=False),
