@@ -1,0 +1,133 @@
+"""Forge lava: one drawing for the game and for films, 16 pixels a block.
+
+Everything is a sum of plane waves with whole numbers of turns across the picture and over the loop, so a picture joins
+itself on every side and the last frame runs into the first. Rows count upwards; `t` runs from 0 to 1 over one loop.
+"""
+from __future__ import annotations
+
+from typing import NamedTuple
+
+import numpy as np
+
+PX = 16
+LAKE, TALL = 16 * PX, 8 * PX  # pixels until the lake, and a fall or stream along its way, repeat; every frame costs memory
+RUN, FALL = 20, 8             # lanes, each a block wide, across a broad stream and a fall
+# From cold crust to the hottest vein, as seen on the screen.
+SHADES = np.array([(24, 14, 13), (42, 19, 14), (72, 25, 13), (114, 36, 11), (160, 52, 10), (200, 74, 10), (228, 102, 13), (244, 136, 24), (250, 170, 48), (252, 202, 88), (255, 234, 160)], np.uint8)
+
+# The same shades as light in a scene, solved so that the films' view (AgX, medium high contrast, exposure 0.35) shows them.
+EMIT = np.array([(0.0171, 0.0099, 0.0094), (0.0342, 0.0131, 0.0105), (0.0731, 0.018, 0.0117), (0.1621, 0.0215, 0.0005), (0.2931, 0.0339, 0.0005), (0.4963, 0.0571, 0.0005),
+                 (0.7209, 0.0997, 0.0), (0.8127, 0.2004, 0.0), (1.0733, 0.3314, 0.0), (1.3019, 0.6869, 0.0), (2.804, 1.9397, 0.0)])
+
+
+def _waves(x: np.ndarray, y: np.ndarray, t: float, seed: int, turns: tuple[float, float], stretch: float = 1.0, count: int = 26) -> np.ndarray:
+    """Smooth noise about 0 with a spread of 1; `turns` bounds the waves across the picture, `stretch` draws it out upwards.
+
+    Most waves stand still, so the picture changes slowly, as something heavy does."""
+    rng = np.random.default_rng(seed)
+    out = np.zeros(np.broadcast(x, y).shape)
+    rows, columns = out.shape
+    for _ in range(count):
+        a, k = rng.uniform(0, 2 * np.pi), rng.uniform(*turns)
+        u, v = round(k * np.cos(a)), round(k * np.sin(a) / stretch)
+        if u == v == 0:
+            v = 1
+        out += np.cos(2 * np.pi * (u * x / columns + v * y / rows + rng.choice((-1, 0, 1), p=(0.15, 0.70, 0.15)) * t + rng.random()))
+    return out / np.sqrt(count / 2)
+
+
+def _soft(v: np.ndarray, low: float, high: float) -> np.ndarray:
+    s = np.clip((v - low) / (high - low), 0, 1)
+    return s * s * (3 - 2 * s)
+
+
+def _grain(rows: int, columns: int, seed: int) -> np.ndarray:
+    """A little roughness that stays in place, so that no edge runs smooth across the pixels."""
+    return np.random.default_rng(seed).uniform(-1, 1, (rows, columns))
+
+
+def lake(t: float = 0.0, cold: float = 0.0) -> np.ndarray:
+    """Heat from 0 to 1 over the lake. `cold` closes the crust, 0 being the working lake and 1 nearly set."""
+    y, x = np.mgrid[0:LAKE, 0:LAKE].astype(float)
+    grain = _grain(LAKE, LAKE, 70)
+    x, y = x + 2.5 * np.cos(2 * np.pi * t), y + 2.5 * np.sin(2 * np.pi * t)  # the whole surface sways
+    x, y = x + 4 * _waves(x, y, t, 1, (1, 4)), y + 4 * _waves(x, y, t, 2, (1, 4))
+    coarse = lambda v: np.repeat(np.repeat(v[::2, ::2], 2, 0), 2, 1)  # broad tones in steps of two pixels, only veins are finer
+    deep = coarse(0.49 + 0.07 * _waves(x, y, t, 3, (1, 5)) + 0.012 * _waves(x, y, t, 4, (12, 20)) + 0.022 * grain)
+    broad = np.abs(_waves(x, y, t, 5, (2, 5)))
+    alive = _soft(_waves(x, y, t, 6, (1, 4)), -0.5, 1.1)
+    vein = (0.40 * np.exp(-(broad / 0.09) ** 1.4) + 0.16 * np.exp(-(broad / 0.30) ** 2)) * alive  # a white-hot thread in a warm bed
+    heat = deep + vein * (1 + 0.12 * grain)
+    raft = coarse(_waves(x, y, 0, 9, (2, 5)) + 0.13 * _waves(x, y, 0, 10, (14, 24)) + 0.10 * grain)  # crust keeps its shape while it sways
+    edge = 1.45 - 2.1 * cold
+    crust = raft > edge
+    split = np.exp(-(np.abs(_waves(x, y, 0, 11, (6, 12))) / 0.08) ** 2) * (0.34 - 0.12 * cold)
+    plate = 0.04 + 0.09 * coarse(_soft(_waves(x, y, 0, 12, (10, 22)), -0.3, 1.2)) + split
+    rim = coarse(np.exp(-((raft - edge + 0.07) / 0.10) ** 2)) * 0.14 * (1 - cold)
+    return np.clip(np.where(crust, plate, heat * (1 - 0.42 * cold) + rim), 0, 1)
+
+
+def pour(t: float = 0.0, lanes: int = RUN) -> np.ndarray:
+    """Heat of a fall or stream over its whole width, running down the picture: one white-hot core in the middle, ribbons that
+    join it and part again, long flakes of crust, and sides that are half cooled where they lie against the stone."""
+    wide = lanes * PX
+    y, x = np.mgrid[0:TALL, 0:wide].astype(float)
+    down, still, grain = y + TALL * t, np.zeros((TALL, wide)), _grain(TALL, wide, 71)
+    grain = np.roll(grain, -round(TALL * t), 0)  # it goes with the flow
+    s = (x + 0.5 - wide / 2) / (wide / 2)        # -1 and 1 at the sides
+    s = s + 0.012 * _waves(still, down, 0, 20, (1, 2))
+    streak = _waves(x, down, 0, 22, (1.2 * lanes ** 0.5, 3.0 * lanes ** 0.5), 7)
+    heat = 0.66 - 0.17 * np.abs(s) ** 1.6 + 0.045 * streak + 0.012 * grain
+    glow = lambda at, half, hot: hot * np.exp(-(np.abs(s - at) / half) ** 2.2)
+    core = glow(0, 0.17 * (1 + 0.10 * _waves(still, down, 0, 31, (1, 3))), 0.27 * (1 + 0.10 * _waves(still, down, 0, 32, (1, 3))))
+    left = glow(-0.33 + 0.055 * _waves(still, down, 0, 33, (1, 1)), 0.085, 0.17 + 0.03 * _waves(still, down, 0, 35, (1, 3)))
+    right = glow(0.40 + 0.060 * _waves(still, down, 0, 34, (1, 1)), 0.045, 0.14 + 0.05 * _waves(still, down, 0, 36, (1, 3)))
+    heat = heat + np.maximum(core, np.maximum(left, right))  # where ribbons meet they are one, not twice as hot
+    for at, high, half, tall in ((-0.60, 30, 3.2, 17), (0.64, 88, 3.8, 22), (0.22, 60, 2.2, 13))[:3 if lanes > 10 else 2]:
+        a, b = x + 0.5 - (at + 1) * wide / 2 + 0.7 * _waves(still, down, 0, 60, (3, 7)), (down - high + TALL / 2) % TALL - TALL / 2
+        far = (a / half) ** 2 + (b / tall) ** 2
+        heat = np.where(far < 1, 0.10 + 0.05 * grain, heat - 0.10 * np.exp(-np.maximum(far - 1, 0) / 0.8))
+    side = np.minimum(x + 0.5, wide - x - 0.5) + 2.0 * _waves(still + (x > wide / 2) * 40, down, 0, 26, (1, 4)) + 0.8 * grain
+    return np.clip(heat - 0.42 * np.exp(-(np.maximum(side, 0) / (0.55 * PX if lanes > 10 else 0.3 * PX)) ** 1.5), 0, 1)
+
+
+def thread(t: float = 0.0) -> np.ndarray:
+    """Heat of a stream one block wide: a hot core in a dark skin."""
+    y, x = np.mgrid[0:TALL, 0:PX].astype(float)
+    down, still = y + TALL * t, np.zeros((TALL, PX))
+    heat = 0.65 + 0.26 * np.exp(-(np.abs(x + 0.5 - PX / 2) / 3.6) ** 2.6) * (1 + 0.15 * _waves(still, down, 0, 28, (1, 3)))
+    side = np.minimum(x + 0.5, PX - x - 0.5) + 0.8 * _waves(still + (x > PX / 2) * 5, down, 0, 26, (1, 4))
+    return np.clip(heat - 0.50 * np.exp(-np.maximum(side, 0) / 2.0), 0, 1)
+
+
+def shades(heat: np.ndarray) -> np.ndarray:
+    """The picture in its few colours, as numbers of `SHADES`."""
+    return np.clip(np.round(heat * (len(SHADES) - 1)), 0, len(SHADES) - 1).astype(int)
+
+
+class Look(NamedTuple):
+    """How a block of forge lava looks: its picture, and which part of it."""
+
+    sheet: str
+    axis: str = ""      # a stream's width runs along x or y
+    lane: int = 0       # which block across that width
+    glow: float = 0.0   # light laid over the picture, for places hotter than the lake
+
+
+# Every picture, with the seconds of its loop: the lake is slow, a pour quick.
+SHEETS = {"lake": (lake, 8.0), "rim": (lambda t=0.0: lake(t, 0.45), 8.0), "set": (lambda t=0.0: lake(t, 0.9), 8.0),
+          "run": (lambda t=0.0: pour(t, RUN), 2.0), "fall": (lambda t=0.0: pour(t, FALL), 2.0), "thread": (thread, 2.0)}
+LOOKS = {"melt": Look("lake"), "melt_hot": Look("lake", glow=0.22), "melt_fire": Look("lake", glow=0.35), "melt_blaze": Look("lake", glow=0.65),
+         "melt_cool": Look("rim"), "melt_cold": Look("set"), "melt_thread": Look("thread", "x")}
+LOOKS |= {f"melt_fall_{k}": Look("fall", "x", k) for k in range(FALL)} | {f"melt_run_{k}": Look("run", "y", k) for k in range(RUN)}
+
+
+def picture(sheet: str, t: float = 0.0) -> np.ndarray:
+    """Numbers of `SHADES` for a whole picture at a moment of its loop."""
+    return shades(SHEETS[sheet][0](t))
+
+
+def lane(y: int, half: int) -> str:
+    """Kind of block for one place across a stream that is `half` blocks wide on each side: the core stays in the middle, and
+    a narrow stream has cooled sides as well."""
+    return f"melt_run_{y + half if y < 2 - half else RUN - half + y if y >= half - 2 else y + RUN // 2}"

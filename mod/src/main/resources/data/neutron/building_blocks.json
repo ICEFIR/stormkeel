@@ -252,6 +252,18 @@
       "tool": "pickaxe",
       "stone_tool": true
     },
+    "neutron:forge_lava": {
+      "default": {
+        "crust": "lake"
+      },
+      "light": {
+        "crust=lake": 15,
+        "crust=rim": 10,
+        "crust=set": 3
+      },
+      "tool": "pickaxe",
+      "stone_tool": false
+    },
     "neutron:ember_seam": {
       "default": {
         "facing": "down"
@@ -1318,6 +1330,22 @@
         "minecraft:polished_blackstone"
       ],
       "result": "neutron:ember_plate",
+      "count": 8
+    },
+    "neutron:forge_lava": {
+      "width": 3,
+      "grid": [
+        "minecraft:magma_block",
+        "minecraft:magma_block",
+        "minecraft:magma_block",
+        "minecraft:magma_block",
+        "minecraft:lava_bucket",
+        "minecraft:magma_block",
+        "minecraft:magma_block",
+        "minecraft:magma_block",
+        "minecraft:magma_block"
+      ],
+      "result": "neutron:forge_lava",
       "count": 8
     },
     "neutron:ember_seam": {

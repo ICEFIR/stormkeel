@@ -19,7 +19,10 @@ import net.neoforged.neoforge.common.NeoForge;
 @Mod(value = NeutronMod.MOD_ID, dist = Dist.CLIENT)
 public final class NeutronClientMod {
     public NeutronClientMod(IEventBus modEventBus) {
-        modEventBus.addListener((ModelEvent.RegisterGeometryLoaders event) -> event.register(ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, "line"), LineModel.Loader.INSTANCE));
+        modEventBus.addListener((ModelEvent.RegisterGeometryLoaders event) -> {
+            event.register(ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, "line"), LineModel.Loader.INSTANCE);
+            event.register(ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, "picture"), PictureModel.Loader.INSTANCE);
+        });
         NeutronNetworking.registerClientHandler(NeutronClientEventDispatcher::dispatch);
         NeutronNetworking.registerSnapshotHandler(NeutronClientRenderer::applyBattleSnapshot);
         NeutronNetworking.registerOpenLabHandler(NeutronLabScreen::openFromPayload);

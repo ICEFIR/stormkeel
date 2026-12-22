@@ -83,6 +83,8 @@ public final class BuildingBlocks {
         add("quenchglass", HoneyglassBlock::new, () -> glass(MapColor.COLOR_CYAN).lightLevel(s -> 5));
     public static final DeferredBlock<EmberPlateBlock> EMBER_PLATE =
         add("ember_plate", EmberPlateBlock::new, () -> metal(MapColor.COLOR_BLACK, 4, 9).lightLevel(s -> 4 * s.getValue(HEAT)));
+    public static final DeferredBlock<ForgeLavaBlock> FORGE_LAVA =
+        add("forge_lava", ForgeLavaBlock::new, () -> hard(MapColor.FIRE, 1.5f, 6, SoundType.BASALT).isValidSpawn((s, l, p, type) -> type.fireImmune()));
     public static final DeferredBlock<EmberSeamBlock> EMBER_SEAM =
         add("ember_seam", EmberSeamBlock::new, () -> metal(MapColor.COLOR_BLACK, 4, 9).lightLevel(s -> 3));
     public static final DeferredBlock<RunePlateBlock> RUNE_PLATE =

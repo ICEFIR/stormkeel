@@ -8,6 +8,7 @@ import dev.projectneutron.neutron.NeutronMod;
 import dev.projectneutron.neutron.block.line.ConduitBlock;
 import dev.projectneutron.neutron.block.BuildingBlocks;
 import dev.projectneutron.neutron.block.CrystalWindowBlock;
+import dev.projectneutron.neutron.block.ForgeLavaBlock;
 import dev.projectneutron.neutron.block.GalleryWindow;
 import dev.projectneutron.neutron.block.PetalGlassVeinBlock;
 import dev.projectneutron.neutron.block.RuneInlayBlock;
@@ -224,6 +225,7 @@ public final class BuildingBlockGameTests {
         for (DeferredBlock<? extends Block> block : BuildingBlocks.all()) {
             for (BlockState state : block.get().getStateDefinition().getPossibleStates()) {
                 int wanted = state.is(BuildingBlocks.RUNE_PLATE.get()) ? (state.getValue(RunePlateBlock.LIT) ? 7 : 0)
+                    : state.hasProperty(ForgeLavaBlock.CRUST) ? Map.of(ForgeLavaBlock.Crust.LAKE, 15, ForgeLavaBlock.Crust.RIM, 10, ForgeLavaBlock.Crust.SET, 3).get(state.getValue(ForgeLavaBlock.CRUST))
                     : state.hasProperty(ConduitBlock.GLOW) ? List.of(0, 3, 6, 10).get(state.getValue(ConduitBlock.GLOW))
                     : state.hasProperty(RuneInlayBlock.GLOW) ? Map.of(RuneInlayBlock.Glow.DARK, 0, RuneInlayBlock.Glow.DULL, 2, RuneInlayBlock.Glow.LIT, 7).get(state.getValue(RuneInlayBlock.GLOW))
                     : state.hasProperty(BuildingBlocks.HEAT) ? List.of(0, 4, 8, 12).get(state.getValue(BuildingBlocks.HEAT))
@@ -549,6 +551,24 @@ public final class BuildingBlockGameTests {
 
     private static boolean holds(VoxelShape shape, Vec3 at) {
         return shape.toAabbs().stream().anyMatch(box -> box.contains(at));
+    }
+
+    /** Forge lava burns who walks on it as magma does, until it has set; sneaking protects. */
+    @GameTest(template = "empty")
+    public static void forgeLavaBurnsUntilItHasSet(GameTestHelper helper) {
+        BlockPos pos = helper.absolutePos(POS);
+        for (ForgeLavaBlock.Crust crust : ForgeLavaBlock.Crust.values()) {
+            for (boolean careful : new boolean[] {false, true}) {
+                Player player = helper.makeMockPlayer(GameType.SURVIVAL);
+                player.setShiftKeyDown(careful);
+                BlockState state = BuildingBlocks.FORGE_LAVA.get().defaultBlockState().setValue(ForgeLavaBlock.CRUST, crust);
+                float before = player.getHealth();
+                state.getBlock().stepOn(helper.getLevel(), pos, state, player);
+                boolean burnt = player.getHealth() < before;
+                helper.assertTrue(burnt == (crust != ForgeLavaBlock.Crust.SET && !careful), state + ", careful " + careful + ": burnt " + burnt);
+            }
+        }
+        helper.succeed();
     }
 
     /** Four quarter turns, or the same mirror twice, bring every picture back; two quarter turns make a half turn. */

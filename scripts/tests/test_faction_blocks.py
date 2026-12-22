@@ -156,6 +156,21 @@ class FactionBlockTiles(unittest.TestCase):
             self.assertEqual(t.pixels(), got, f"{name}: run `just assets-gen`")
 
 
+    def test_committed_lava_matches_the_drawing(self) -> None:
+        """Three moments of each loop; the lake and its rim run in step, so that they line up."""
+        from PIL import Image
+        from ship_parts import forge_lava
+        for name, (sheet, frames) in gen.LAVA.items():
+            with Image.open(TEXTURES / f"{name}.png") as im:
+                self.assertEqual((256, 256 * frames), im.size)
+                picture = im.convert("RGB")
+            for i in sorted({0, frames // 3, frames - 1}):
+                want = forge_lava.SHADES[gen.lava_frame(sheet, i / frames)]
+                self.assertEqual(want.tobytes(), picture.crop((0, 256 * i, 256, 256 * i + 256)).tobytes(), f"{name}, frame {i}: run `just assets-gen`")
+        loops = {json.loads((TEXTURES / f"forge_lava_{k}.png.mcmeta").read_text(encoding="utf-8"))["animation"]["frametime"] * gen.LAVA[f"forge_lava_{k}"][1] for k in ("lake", "rim")}
+        self.assertEqual({160}, loops)
+
+
 class CommittedScenes(unittest.TestCase):
     def test_no_scene_holds_images_of_other_games(self) -> None:
         """Goes by image names that start with `minecraft:` or `create:`; a file Git LFS has not fetched is passed over."""
@@ -203,7 +218,7 @@ class BuildingBlocks(unittest.TestCase):
 
     def test_every_tile_is_used_and_every_used_tile_is_drawn(self) -> None:
         used = {v.removeprefix("neutron:block/") for r in bb.resources().values() for v in r.get("textures", {}).values() if v.startswith("neutron:")}
-        self.assertEqual(set(fb.shipped_tiles()), used)
+        self.assertEqual(set(fb.shipped_tiles()) | set(gen.LAVA), used)
 
     def test_copper_slabs_have_the_roof_top_of_their_full_block(self) -> None:
         models = {p.rsplit("/", 1)[1].removesuffix(".json"): r for p, r in bb.resources().items() if "/models/block/copper_shingle" in p}

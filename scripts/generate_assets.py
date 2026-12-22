@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import argparse
 import base64
+import functools
 import hashlib
+import io
 import json
 import math
 import struct
@@ -296,6 +298,36 @@ def write_tiling_sheet(out_path: Path) -> None:
     sheet.save(out_path)
 
 
+# Pictures of forge lava, 256 pixels a side, and how many the game keeps of one loop; it blends from each to the next.
+LAVA = {"forge_lava_lake": ("lake", 40), "forge_lava_rim": ("rim", 40), "forge_lava_set": ("set", 1)}
+LAVA_FILES = [f"{name}.png" for name in LAVA] + [f"{name}.png.mcmeta" for name, (_, frames) in LAVA.items() if frames > 1]
+
+
+def lava_frame(sheet: str, moment: float) -> Any:
+    """One picture as numbers of its colors, first row on top."""
+    from ship_parts import forge_lava
+    return forge_lava.picture(sheet, moment)[::-1]
+
+
+@functools.cache
+def lava_files() -> dict[str, bytes]:
+    """All files of the lava's pictures, by name. Drawing the loops takes seconds, so it is done once."""
+    from ship_parts import forge_lava
+    import numpy as np
+    Image, _ = _pil()
+    out = {}
+    for name, (sheet, frames) in LAVA.items():
+        img = Image.fromarray(np.concatenate([lava_frame(sheet, i / frames) for i in range(frames)]).astype(np.uint8), "P")
+        img.putpalette(forge_lava.SHADES.tobytes())
+        file = io.BytesIO()
+        img.save(file, "PNG", optimize=True)
+        out[f"{name}.png"] = file.getvalue()
+        if frames > 1:
+            ticks = round(20 * forge_lava.SHEETS[sheet][1] / frames)
+            out[f"{name}.png.mcmeta"] = (json.dumps({"animation": {"frametime": ticks, "interpolate": True, "width": 256, "height": 256}}, indent=2) + "\n").encode()
+    return out
+
+
 OWNED = Path("assets-src") / "building_blocks.json"
 RESOURCES = Path("mod") / "src" / "main" / "resources"
 LANG = "assets/neutron/lang/en_us.json"
@@ -304,7 +336,7 @@ LANG = "assets/neutron/lang/en_us.json"
 def owned_by_building_blocks() -> dict[str, Any]:
     """All that the building blocks put into the mod: whole files, and entries in files shared with other content."""
     tiles = [f"assets/neutron/textures/block/{name}.png" for name in faction_blocks.shipped_tiles()]
-    return {"files": sorted([*building_blocks.files(), *building_blocks.meshes(), *tiles]), "tags": building_blocks.tags(), "names": sorted(building_blocks.names())}
+    return {"files": sorted([*building_blocks.files(), *building_blocks.meshes(), *tiles, *(f"assets/neutron/textures/block/{f}" for f in LAVA_FILES)]), "tags": building_blocks.tags(), "names": sorted(building_blocks.names())}
 
 
 def _member(value: Any) -> str:
@@ -343,6 +375,8 @@ def write_building_blocks(root: Path) -> None:
         path = base / "assets" / "neutron" / "textures" / "block" / f"{name}.png"
         path.parent.mkdir(parents=True, exist_ok=True)
         tile_image(tile).save(path)
+    for name, data in lava_files().items():
+        (base / "assets" / "neutron" / "textures" / "block" / name).write_bytes(data)
     for rel in sorted({*before["tags"], *now["tags"]}):
         path, ours = base / rel, now["tags"].get(rel, [])
         found = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
@@ -902,8 +936,9 @@ def check_all(root: Path) -> list[str]:
     for png in tex_files:
         try:
             size = _png_dimensions(png)
-            if size not in ((16, 16), (32, 32)):
-                errors.append(f"{png.relative_to(root)}: expected 16x16 or 32x32 texture, got {size}")
+            allowed = ((256, 256 * LAVA[png.stem][1]),) if png.stem in LAVA else ((16, 16), (32, 32))
+            if size not in allowed:
+                errors.append(f"{png.relative_to(root)}: expected {' or '.join(f'{w}x{h}' for w, h in allowed)} texture, got {size}")
         except Exception as exc:
             errors.append(f"{png.relative_to(root)}: invalid PNG ({exc})")
 
