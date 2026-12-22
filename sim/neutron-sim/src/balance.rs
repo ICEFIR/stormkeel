@@ -110,11 +110,24 @@ pub struct TieConfig {
     pub reason: String,
 }
 
+/// A great power above the factions. Read by the docs only; nothing here changes the simulation.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EmpireConfig {
+    pub id: EmpireId,
+    pub name: String,
+    /// Not a faction. Left out while the empire has no ruler or it is undecided.
+    #[serde(default)]
+    pub ruler: Option<String>,
+    pub flagship: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FactionsConfig {
     pub harmonic_strain: HarmonicStrainConfig,
     pub default_relation: DefaultRelationConfig,
+    pub empire: Vec<EmpireConfig>,
     pub faction: Vec<FactionConfig>,
     pub tie: Vec<TieConfig>,
 }
@@ -540,7 +553,16 @@ impl BalanceConfig {
             }
             hosts.push(home);
         }
+        let empty = |text: &str| text.trim().is_empty();
+        for e in &self.factions.empire {
+            if e.id == EmpireId::Independent || empty(&e.name) || empty(&e.flagship) || e.ruler.as_deref().is_some_and(empty) {
+                return Err(format!("factions.toml empire {:?} is no great power or has an empty field", e.id));
+            }
+        }
         for empire in [EmpireId::Solaric, EmpireId::Koldrun, EmpireId::Ilora] {
+            if self.factions.empire.iter().filter(|e| e.id == empire).count() != 1 {
+                return Err(format!("factions.toml must list the empire {empire:?} exactly once"));
+            }
             let count = |rank, role| {
                 let factions = &self.factions.faction;
                 factions.iter().filter(|f| f.empire == empire && f.rank == rank && f.role == role).count()
@@ -905,6 +927,10 @@ mod tests {
         rejects(|f| drop(f.faction.pop()), "missing faction");
         rejects(|f| f.faction[0].name.clear(), "empty name");
         rejects(|f| f.faction[0].town = Some(" ".into()), "empty town");
+        rejects(|f| drop(f.empire.pop()), "missing empire");
+        rejects(|f| f.empire.push(f.empire[0].clone()), "empire listed twice");
+        rejects(|f| f.empire[0].id = EmpireId::Independent, "the free peoples are no great power");
+        rejects(|f| f.empire[1].ruler = Some(" ".into()), "empty ruler");
         // The first faction is a major hawk, the second a mid, the last a minor.
         rejects(|f| f.faction[0].rank = FactionRank::Minor, "minor inside an empire");
         rejects(|f| f.faction[0].town = None, "major without a capital");

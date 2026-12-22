@@ -16,6 +16,24 @@ same_empire = 350
 nomads = 120
 others = 0
 
+# The three empires, the great powers above all factions. A `ruler` is no faction: no market, relations or
+# reputation. Leave it out while an empire has none or it is undecided.
+[[empire]]
+id = "solaric"
+name = "Solaric Empire"
+flagship = "Cinder Monarch"
+
+[[empire]]
+id = "koldrun"
+name = "Koldrun Confederation"
+ruler = "Mountain King"
+flagship = "Kraganvil"
+
+[[empire]]
+id = "ilora"
+name = "Ilora Court"
+flagship = "Fae Queen"
+
 # All 17 factions, each exactly once. An `id` says what a faction is and never changes. Rename one with
 # `just faction-rename <id> "<new name>"`, which also updates the written pages.
 # `rank`: major, mid or minor; what each means is in docs/design/empires-politics-and-trade.md. Every empire
