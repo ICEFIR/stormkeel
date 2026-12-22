@@ -332,7 +332,8 @@ impl Sample {
     }
 }
 
-/// Bricks of `balls` that could come within [`LOOKAHEAD`] of `target` after moving `travel`.
+/// Bricks of `balls` that could come within [`LOOKAHEAD`] of `target` after moving `travel`, by rising
+/// number.
 pub fn near_bricks(
     balls: &Shape,
     target: &Shape,
@@ -344,21 +345,54 @@ pub fn near_bricks(
     out.clear();
     let cull = Cull::new(target, map);
     let half = BRICK as f64 / 2.0;
-    let mut test = |i: u32| {
+    let mut test = |i: u32, at: [i32; 3]| {
         if balls.brick_count[i as usize] != 0 {
-            let corner = DVec3::from_array(balls.brick_at(i).map(|v| (v * BRICK) as f64));
+            let corner = DVec3::from_array(at.map(|v| (v * BRICK) as f64));
             if cull.hits(corner + half, half - 0.5, travel) {
                 out.push(i);
             }
         }
     };
-    match from {
-        Some((list, sample)) => {
-            let first = sample.turn as usize % sample.bricks;
-            let some = list.iter().skip(first).step_by(sample.bricks);
-            some.copied().for_each(&mut test)
+    if let Some((list, sample)) = from {
+        let first = sample.turn as usize % sample.bricks;
+        let some = list.iter().skip(first).step_by(sample.bricks);
+        return some.for_each(|&i| test(i, balls.brick_at(i)));
+    }
+    // Most of a large ship is far away, so boxes of bricks come first. A layer of them fits these masks.
+    const MOST: i32 = 64;
+    let dims = balls.brick_dims;
+    let mut side = 4;
+    while dims[0].max(dims[1]) > side * MOST {
+        side *= 2;
+    }
+    let boxes = dims.map(|n| (n + side - 1) / side);
+    let half = (side * BRICK) as f64 / 2.0;
+    for bz in 0..boxes[2] {
+        let mut open = [0u64; MOST as usize];
+        for by in 0..boxes[1] {
+            for bx in 0..boxes[0] {
+                let corner = DVec3::from_array([bx, by, bz].map(|v| (v * side * BRICK) as f64));
+                // The box ends where its outer bricks do. Rounding must not lose one of them.
+                if cull.hits(corner + half, half - 0.49, travel) {
+                    open[by as usize] |= 1 << bx;
+                }
+            }
         }
-        None => (0..balls.brick_count.len() as u32).for_each(&mut test),
+        if open == [0; MOST as usize] {
+            continue;
+        }
+        for z in bz * side..dims[2].min((bz + 1) * side) {
+            for y in 0..dims[1] {
+                let mut row = open[(y / side) as usize];
+                while row != 0 {
+                    let first = row.trailing_zeros() as i32 * side;
+                    row &= row - 1;
+                    for x in first..dims[0].min(first + side) {
+                        test(balls.brick_index([x, y, z]) as u32, [x, y, z]);
+                    }
+                }
+            }
+        }
     }
 }
 
