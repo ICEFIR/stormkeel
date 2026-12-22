@@ -986,7 +986,8 @@
   "data/neutron/recipe/white_ceramic_upright_slab.json",
   "data/neutron/recipe/white_ceramic_upright_slab_from_stonecutting.json",
   "data/neutron/recipe/white_ceramic_wall.json",
-  "data/neutron/recipe/white_ceramic_wall_from_stonecutting.json"
+  "data/neutron/recipe/white_ceramic_wall_from_stonecutting.json",
+  "data/neutron/tags/block/crystal_conduit_ends.json"
  ],
  "tags": {
   "data/minecraft/tags/block/mineable/pickaxe.json": [

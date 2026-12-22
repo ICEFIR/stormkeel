@@ -20,12 +20,20 @@ POSITIVE = ("east", "up", "south")   # by axis
 FAMILIES = {"neutron:crystal_conduit": "crystal_conduit", "neutron:crystal_conduit_half": "crystal_conduit"} | {f"neutron:{metal}_{kind}": f"{metal}_{kind}" for metal in ("vermilion", "gold") for kind in ("line", "border")}
 # Cross-sections: width and height of each layer in sixteenths, and what it is made of.
 LAYERS = {"crystal_conduit": ((12, 1, "bed"), (8, 2, "crystal"), (4, 3, "heart"))} | {f"{metal}_{kind}": ((width, 1, "paint"),) for metal in ("vermilion", "gold") for kind, width in (("line", 6), ("border", 12))}
+# Crystals a line may end at, the tag `crystal_conduit_ends` in the game, by the state that shapes them: square posts by width, foot and head
+# along the way they point, the same as in `block/Fitting.java`.
+FULL = {"": ((16, 0, 16),)}
+ENDS = {"crystal_conduit": {"neutron:crystal_panel": FULL, "neutron:petal_glass": FULL, "neutron:cut_crystal": {"": ((12, 0, 5), (10, 5, 9), (7, 9, 15))},
+                            "neutron:crystal_spire": {"base": ((10, 0, 2), (8, 2, 16)), "": ((6, 0, 16),), "tip": ((6, 0, 8), (4, 8, 16))}}}
+WIDEST_GAP = 3
+STAGGER = 0.05   # at a crystal each layer ends so far behind the one below it
 OPEN = ("air", "_pane", "_wall", "_fence", "torch", "water", "lava")
 
 
 class Arm(NamedTuple):
     climb: int = 0       # sixteenths it climbs from this edge
     wrap: bool = False   # fills the notch of an outer corner
+    gap: int | None = None   # ends at a crystal, which stands so far behind the edge
 
 
 class Surface(NamedTuple):
@@ -139,7 +147,50 @@ def _arm(blocks: Mapping[Cell, str], port: Port) -> Arm | None:
 
 def joints(blocks: Mapping[Cell, str], at: Cell) -> list[tuple[Strand, dict[str, Arm]]]:
     """The lines in one space, each with the edges where it goes on."""
-    return [(s, {p.toward: arm for p in _ports(at, s) if (arm := _arm(blocks, p))}) for s in strands(blocks, at)]
+    return [(s, {p.toward: arm for p in _ports(at, s) if (arm := _arm(blocks, p))} | {p.toward: Arm(gap=gap) for p, _, gap in _crystals(blocks, at, s)}) for s in strands(blocks, at)]
+
+
+def _crystals(blocks: Mapping[Cell, str], at: Cell, strand: Strand) -> list[tuple[Port, Cell, int]]:
+    """The crystals straight ahead of a line that ends here, and how far each stands behind the edge. Passing one by changes nothing."""
+    ports = list(_ports(at, strand))
+    joined = {p.toward for p in ports if _arm(blocks, p)}
+    out = []
+    for port in ports:
+        if port.end == "flank" or len(joined) > 1 or joined - {BACK[port.toward]}:
+            continue
+        ahead = _step(at, port.toward)
+        space = _step(ahead, strand.face) if strand.surface.at(port.toward) >= 2 else ahead
+        gap = _gap(FAMILIES[parse(blocks[at])[0]], blocks.get(space, ""), strand, port.toward)
+        if gap is not None:
+            out.append((port, space, gap))
+    return out
+
+
+def _gap(family: str, block: str, strand: Strand, toward: str) -> int | None:
+    """How far behind the edge a crystal stands, looked for just above the surface where the line is."""
+    name, state = parse(block)
+    shapes = ENDS.get(family, {}).get(name)
+    if not shapes:
+        return None
+    place = lambda way, n: n if way in POSITIVE else 16 - n   # `n` along `way`, as a coordinate
+    points = shapes.get(state.get("part", ""), shapes[""])
+    at = [8.0, 8.0, 8.0]
+    at[AXIS[strand.face]] = place(BACK[strand.face], (1.5 - strand.surface.at(toward)) % 16)
+    if strand.side:
+        at[AXIS[strand.side]] = place(strand.side, 12.5)
+    found = []
+    for width, foot, head in points:
+        box = [(8 - width / 2, 8 + width / 2)] * 3
+        way = state.get("facing", "up")
+        box[AXIS[way]] = tuple(sorted((place(way, foot), place(way, head))))
+        if all(box[i][0] <= at[i] < box[i][1] for i in range(3) if i != AXIS[toward]):
+            found.append(min(place(toward, side) for side in box[AXIS[toward]]))
+    return round(min(found)) if found and min(found) <= WIDEST_GAP else None
+
+
+def ends(blocks: Mapping[Cell, str], at: Cell) -> set[Cell]:
+    """The crystals at which the lines in one space end."""
+    return {space for strand in strands(blocks, at) for _, space, _ in _crystals(blocks, at, strand)}
 
 
 def neighbours(blocks: Mapping[Cell, str], at: Cell) -> set[Cell]:
@@ -191,7 +242,7 @@ def solids(blocks: Mapping[Cell, str], at: Cell) -> list[Solid]:
                     return tuple(c / 16 for c in p)
                 out.append(Solid(part, tuple(corner(x, y, z) for z in h for x, y in ((a[0], b[0]), (a[1], b[0]), (a[1], b[1]), (a[0], b[1])))))
 
-            end = lambda way: half if way not in arms else 8 + height * arms[way].wrap
+            end = lambda way: half if way not in arms else 8 + height * arms[way].wrap - (STAGGER * (height - 1) if arms[way].gap == 0 else 0)
             lanes = [i for i in range(3) if i != AXIS[strand.face]]
             if strand.side:
                 run = next(i for i in lanes if i != AXIS[strand.side])
@@ -206,8 +257,11 @@ def solids(blocks: Mapping[Cell, str], at: Cell) -> list[Solid]:
                     if AXIS[way] != main:
                         add(way, across(AXIS[way]), (half, end(way)), (-half, half), (0, height))
             for way, arm in arms.items():
+                beside = strand.side if strand.side and AXIS[way] != AXIS[strand.side] else across(AXIS[way])
+                if arm.gap:   # over the ground beside a slope as well, so level from the edge on
+                    runs = strand.surface.deeper and AXIS[strand.surface.deeper] == AXIS[way]
+                    add(way, beside, (8, 8 + arm.gap - STAGGER * (height - 1)), (8 - half, flank) if beside == strand.side else (-half, half), (0, height), strand.surface.at(way) if runs else None)
                 if arm.climb:
-                    beside = strand.side if strand.side and AXIS[way] != AXIS[strand.side] else across(AXIS[way])
                     add(way, beside, (8 - height, 8), (8 - half, flank) if beside == strand.side else (-half, half), (0, arm.climb + height), strand.surface.at(way))
     return out
 

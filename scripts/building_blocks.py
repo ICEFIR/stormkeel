@@ -587,12 +587,13 @@ def tags() -> dict[str, list[str]]:
     return {f"data/minecraft/tags/{k}.json": v for k, v in out.items()}
 
 
+CONDUIT_ENDS = ("crystal_panel", "petal_glass", "cut_crystal", "crystal_spire")   # crystals that a conduit in front of them runs up to
 CATALOGUE = f"data/{NS}/building_blocks.json"
 
 
 def files() -> dict[str, Json]:
     """Everything written whole; tags and names are shared with other content and merged instead."""
-    return resources() | {CATALOGUE: catalogue()}
+    return resources() | {CATALOGUE: catalogue(), f"data/{NS}/tags/block/crystal_conduit_ends.json": {"values": [f"{NS}:{name}" for name in CONDUIT_ENDS]}}
 
 
 def names() -> dict[str, str]:
