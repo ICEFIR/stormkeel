@@ -189,10 +189,19 @@ def end_with_parent() -> None:
 def run_tests(command: list[str], locks: list[int], expected: int) -> int:
     """Run the tests, show their output, and accept them only with proof that enough of them passed."""
     child: list[subprocess.Popen] = []
-    for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
-        signal.signal(number, lambda n, _: child[0].send_signal(n) if child else sys.exit(128 + n))
+    ends = {signal.SIGINT, signal.SIGTERM, signal.SIGHUP}
+
+    def begin() -> None:
+        signal.pthread_sigmask(signal.SIG_UNBLOCK, ends)
+        end_with_parent()
+
+    # They wait until the game is known: one that came right after its start would end us and leave its world behind.
+    signal.pthread_sigmask(signal.SIG_BLOCK, ends)
+    for number in ends:
+        signal.signal(number, lambda n, _: child[0].send_signal(n))
     child.append(subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace",
-                                  pass_fds=locks, preexec_fn=end_with_parent))
+                                  pass_fds=locks, preexec_fn=begin))
+    signal.pthread_sigmask(signal.SIG_UNBLOCK, ends)
     passed = 0
     for line in child[0].stdout:
         print(line, end="", flush=True)
