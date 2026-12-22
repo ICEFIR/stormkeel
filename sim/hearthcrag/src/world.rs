@@ -245,8 +245,8 @@ pub struct World {
     changes: Changes,
     /// Most ships there may be. A ship whose parts might go beyond that waits in pieces.
     pub most_ships: usize,
-    /// The last ship whose parts were looked for, if others still wait for that.
-    searched: Option<u64>,
+    /// Ships that wait to be searched for loose parts, those first that have waited longest.
+    queue: Vec<(u64, u64, usize)>,
 }
 
 /// Memory for changes of a ship's blocks.
@@ -352,7 +352,7 @@ impl World {
             news: News::default(),
             changes: Changes::default(),
             most_ships: usize::MAX,
-            searched: None,
+            queue: Vec::new(),
             pool: (threads > 1).then(build).and_then(Result::ok),
         }
     }
@@ -1141,44 +1141,41 @@ impl World {
         }
     }
 
-    /// Separates ships that lost blocks into the parts that still hang together, so that no ship ends a
-    /// step in pieces.
+    /// Separates ships that lost blocks into the parts that still hang together. So no ship ends a step in
+    /// pieces, unless it waits for its turn, for ids or for room.
     fn split_loose(&mut self, parallel: bool) {
         // Most doubts end close to where blocks were lost.
-        let mut any = false;
-        for &(_, slot) in &self.live {
+        self.queue.clear();
+        for &(id, slot) in &self.live {
             let body = self.slots[slot].body.as_deref_mut().unwrap();
             body.parts = false;
-            any |= body.hull.is_in_doubt();
+            if body.hull.is_in_doubt() {
+                let since = *body.turn.get_or_insert(self.tick);
+                self.queue.push((since, id, slot));
+            } else {
+                body.turn = None;
+            }
         }
-        if !any {
-            self.searched = None;
+        if self.queue.is_empty() {
             return;
         }
-        // The rest take a search through the whole ship, so only some do each tick, by id. The next tick goes
-        // on behind the last. For whom ids do not suffice, that waits too.
-        let (mut left, mut work) = (self.parts_left(), SPLIT_WORK);
-        let behind = self
-            .searched
-            .map_or(0, |id| self.live.partition_point(|l| l.0 <= id));
-        self.searched = None;
-        let (first, second) = self.live.split_at(behind);
-        let mut last = None;
-        for &(id, slot) in second.iter().chain(first) {
+        // The rest take a search through the whole ship, so only some do each tick. Whoever has waited longest is
+        // first, and goes to the end after a search, so nobody can keep others waiting. For whom ids do not
+        // suffice, that waits too.
+        self.queue.sort_unstable();
+        let (mut left, mut work, mut first) = (self.parts_left(), SPLIT_WORK, true);
+        for &(_, _, slot) in &self.queue {
             let body = self.slots[slot].body.as_deref_mut().unwrap();
-            if !body.hull.loose {
-                continue;
-            }
             let most = Self::most_parts(&body.hull);
             if most > left && body.hull.is_parted() {
                 continue;
             }
-            if last.is_some() && body.hull.cells() > work {
-                self.searched = last;
+            if !first && body.hull.cells() > work {
                 break;
             }
-            last = Some(id);
+            first = false;
             work = work.saturating_sub(body.hull.cells());
+            body.turn = Some(self.tick + 1);
             if most > left {
                 // It may only seem to be in pieces.
                 body.hull.recheck();
@@ -1375,7 +1372,8 @@ impl World {
             ids,
             granted,
             most_ships,
-            searched,
+            // Made anew in every tick.
+            queue: _,
             parked,
             fault,
             // Decided by the above: bodies are hashed by id, slots are only storage.
@@ -1402,7 +1400,14 @@ impl World {
         (parked.len(), fault.is_some(), *budget).digest(d);
         parked.iter().for_each(|(_, b)| b.digest(d));
         granted.digest(d);
-        (*most_ships, *searched).digest(d);
+        most_ships.digest(d);
+        for body in self
+            .bodies()
+            .map(|b| b.1)
+            .chain(parked.iter().map(|p| &*p.1))
+        {
+            (body.turn, body.hull.doubt()).digest(d);
+        }
         ids.iter().for_each(|b| (b.start, b.end).digest(d));
         memory.digest(d);
         for c in characters {

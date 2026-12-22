@@ -208,6 +208,9 @@ pub struct Body {
     pub(crate) id: u64,
     /// Whether it may part at the end of this step.
     pub(crate) parts: bool,
+    /// The tick since which it waits to be searched for loose parts, if it may have some. After a search that
+    /// begins anew.
+    pub(crate) turn: Option<u64>,
     /// Lost blocks since the world last looked whether enough is left.
     pub(crate) worn: bool,
     /// Fastest any point of the ship may move this tick, m/s.
@@ -236,6 +239,7 @@ digested!(Body {
     lift_arm: "summed again before use",
     limit: "set again before use",
     parts: "set again before use",
+    turn: "the world hashes it",
     waits: "decided again every tick",
     age: "nothing reads it but the host",
 });
@@ -274,6 +278,7 @@ impl Body {
             lift_arm: DVec3::ZERO,
             id: 0,
             parts: false,
+            turn: None,
             worn: false,
             limit: 0.0,
             age: 0,

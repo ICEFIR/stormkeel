@@ -72,9 +72,9 @@ digested!(Hull { shape, origin, material, mass, bounds, frayed, loose, palette }
     blocks: "follows from material",
     surface_blocks: "follows from shape",
     dirty: "only tells the host what to draw",
-    parted: "only shortens the search for loose parts",
-    traced: "only shortens the search for loose parts",
-    lost: "only shortens the search for loose parts",
+    parted: "the world hashes it, see `Hull::doubt`",
+    traced: "the world hashes it, see `Hull::doubt`",
+    lost: "the world hashes it, see `Hull::doubt`",
     allowed: "follows from palette and size",
     refused: "always empty in a finished hull",
 });
@@ -601,6 +601,14 @@ impl Hull {
     pub(crate) fn is_in_doubt(&mut self) -> bool {
         self.loose = self.loose && self.blocks > 0 && (self.parted || !self.is_joined());
         self.loose
+    }
+
+    /// All that decides how much work it takes to find loose parts, and so who has to wait for that.
+    pub(crate) fn doubt(&self) -> Option<(bool, &[[i32; 3]])> {
+        let traced = self.traced && !self.parted;
+        let lost = if traced { &self.lost[..] } else { &[] };
+        // One that is traced has lost a cell at least.
+        self.loose.then_some((self.parted, lost))
     }
 
     /// It is known to be in pieces.

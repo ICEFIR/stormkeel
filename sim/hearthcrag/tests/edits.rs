@@ -374,3 +374,101 @@ fn ships_are_what_hangs_together() {
     println!("{broke} broke, {debris} blocks of debris");
     assert!(broke > 50 && debris > 500, "{broke} {debris}");
 }
+
+/// A ship that seems to be in pieces in every tick, but never is, takes all the room there is each time. One that
+/// really broke comes first all the same, because it has waited longer.
+#[test]
+fn nobody_keeps_others_waiting() {
+    let mut world = space(1);
+    let hull = Hull::build_in([[0; 3], [32; 3]], &solid_box([4; 3]), palette()).unwrap();
+    let ship = Body::new(hull, DVec3::ZERO, DQuat::IDENTITY);
+    let busy = world.insert(1, Box::new(ship)).unwrap();
+    let rod = body(cells([0; 3], [129, 1, 1]), DVec3::Y * 200.0);
+    let rod = world.insert(2, rod).unwrap();
+    world.most_ships = 4;
+    assert!(world.grant(100..4196));
+    let again = |world: &mut World| {
+        for material in [1, 0] {
+            let one = Block {
+                at: [20; 3],
+                material,
+            };
+            world.edit(busy, &[one]).unwrap().unwrap();
+        }
+        world.step().unwrap();
+    };
+    (0..5).for_each(|_| again(&mut world));
+    world.edit(rod, &away(&[[64, 0, 0]])).unwrap().unwrap();
+    again(&mut world);
+    // In the first tick both are equally early, and the lower id goes first.
+    assert_eq!(ids(&world), [(1, 64), (2, 128)]);
+    again(&mut world);
+    again(&mut world);
+    assert_eq!(ids(&world), [(1, 64), (2, 64), (100, 64)]);
+}
+
+/// The same for the work of a tick: a large ship that breaks anew in every tick, against another one.
+#[test]
+fn a_ship_that_breaks_again_goes_to_the_end() {
+    let long = || {
+        let rod = (0..600).map(|x| [x, 0, 0]);
+        rod.chain((1..90).flat_map(|i| [[0, i, 0], [0, 0, i]]))
+    };
+    let mut world = space(1);
+    for id in 1..=3 {
+        let ship = body(long(), DVec3::Y * 1000.0 * id as f64);
+        world.insert(id, ship).unwrap();
+    }
+    assert!(world.grant(100..1000));
+    let all: Vec<_> = world.bodies().map(|b| b.0).collect();
+    for &h in &all {
+        world.edit(h, &away(&[[500, 0, 0]])).unwrap().unwrap();
+    }
+    let mut order = Vec::new();
+    for tick in 0..5 {
+        world.step().unwrap();
+        for (h, _) in &world.wreckage.splits {
+            order.push(world.get(*h).unwrap().id());
+        }
+        // The first one breaks once more, whatever happens.
+        let more = away(&[[499 - 70 * (tick + 1), 0, 0]]);
+        world.edit(all[0], &more).unwrap().unwrap();
+    }
+    assert_eq!(order, [1, 2, 3, 1, 1]);
+}
+
+/// What was done to a ship before decides how much work it takes to search it, and so whether another ship still
+/// has its turn in this tick. Two worlds in which that differs do not have the same hash.
+#[test]
+fn equal_hashes_break_alike() {
+    let mut twins = [false, true].map(|redo| {
+        let mut world = space(1);
+        let mut shape = cells([0; 3], [13; 3]);
+        shape.extend(cells([14, 0, 0], [13; 3]));
+        shape.push([13, 6, 6]);
+        let a = world.insert(1, body(shape, DVec3::ZERO)).unwrap();
+        world.edit(a, &away(&[[13, 6, 6]])).unwrap().unwrap();
+        world.step().unwrap();
+        let block = |at| Block { at, material: 1 };
+        if redo {
+            // Out and in again, so the blocks are the same, but nobody knows any longer that it is in pieces.
+            let some = [[6, 6, 6], [20, 6, 6]];
+            world.edit(a, &away(&some)).unwrap().unwrap();
+            world.edit(a, &some.map(block)).unwrap().unwrap();
+        } else {
+            world.edit(a, &[block([6, 6, 6])]).unwrap().unwrap();
+        }
+        let room = [[0; 3], [200; 3]];
+        let rod = Hull::build_in(room, &solid_box([129, 1, 1]), palette()).unwrap();
+        let rod = Body::new(rod, DVec3::Y * 500.0, DQuat::IDENTITY);
+        let b = world.insert(2, Box::new(rod)).unwrap();
+        world.edit(b, &away(&[[64, 0, 0]])).unwrap().unwrap();
+        assert!(world.grant(100..102));
+        world
+    });
+    let before = twins.each_ref().map(World::state_hash);
+    twins.iter_mut().for_each(|w| w.step().unwrap());
+    let [one, other] = twins.each_ref().map(ids);
+    assert_ne!(one, other, "else this shows nothing");
+    assert_ne!(before[0], before[1]);
+}
