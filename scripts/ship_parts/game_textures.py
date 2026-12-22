@@ -38,6 +38,11 @@ DEFAULTS = {"axis": "y", "facing": "north", "half": ("bottom", "lower"), "type":
 DEFAULTS |= dict.fromkeys(("north", "east", "south", "west"), ("none", "false"))
 UNUSUAL: dict[str, dict[str, str]] = {f"minecraft:{k}": {"lit": "true"} for k in ("campfire", "soul_campfire", "redstone_torch", "redstone_wall_torch")} | {
     "minecraft:light": {"level": "15"}, "create:smart_chute": {"powered": "true"}}
+# States the game has but its files do not name, because they do not change a model or because code draws the block.
+_SIDEWAYS = {"north", "east", "south", "west"}
+UNNAMED = {"_leaves": {"distance": set("1234567"), "persistent": {"true", "false"}}, ":chest": {"facing": _SIDEWAYS}, "_bed": {"facing": _SIDEWAYS, "part": {"head", "foot"}},
+           "_oak_hanging_sign": {"rotation": {str(k) for k in range(16)}},
+           "_conduit_half": {way: {"down", "up", "north", "south", "west", "east"} for way in ("face", "side")}}   # the client draws it
 MODELED = ("minecraft:lantern", "minecraft:chain")   # no flat texture fits their outline; they keep the painted colors
 MODELED_ENDS = ("_bars", "_door", "_trapdoor", "_ladder", "_scaffolding")   # drawn as solid parts, so holes in the texture are not glass
 
@@ -104,11 +109,13 @@ class GameFiles:
         out: dict[str, set[str]] = {}
         for key, value in self._pairs(self._json(space, "blockstates", name)):
             out.setdefault(key, set()).add(value)
+        for end, states in UNNAMED.items():
+            if f"{space}:{name}".endswith(end):
+                out |= states
         if space == "neutron" and (ours := building_blocks.find(name)):
             for key, value in building_blocks.default_state(*ours).items():
-                if key not in out:  # its look does not depend on this one, or the client draws it
-                    out[key] = {"true", "false"} if value in ("true", "false") else {"down", "up", "north", "south", "west", "east"} if key in ("face", "side") else {value}
-        return out
+                out.setdefault(key, {value})
+        return {k: v | {"true", "false"} if v & {"true", "false"} else v for k, v in out.items()}  # files name a switch only where it shows
 
     def resolve(self, block: str) -> tuple[str, dict[str, str]]:
         """Plain id and full state of a block such as `neutron:crystal_panel[lit=false]`, with defaults for what is not given."""
