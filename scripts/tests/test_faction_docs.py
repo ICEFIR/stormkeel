@@ -25,6 +25,7 @@ class FactionDocsTest(unittest.TestCase):
         self.assertEqual(len(curves), SOURCE.count("[[tie]]"))
         for faction in faction_docs.tomllib.loads(SOURCE)["faction"]:
             self.assertIn(faction["name"], labels)
+            self.assertIn(f"| {faction['name']} | {faction['rank'].capitalize()} |", page)
 
     def test_a_changed_number_changes_the_page(self):
         changed = SOURCE.replace("start = -750", "start = -740")

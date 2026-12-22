@@ -18,12 +18,14 @@ others = 0
 
 # All 17 factions, each exactly once. An `id` says what a faction is and never changes. Rename one with
 # `just faction-rename <id> "<new name>"`, which also updates the written pages.
-# `role`: hawk, trader, background or minor.
+# `rank`: major, mid or minor; what each means is in docs/design/empires-politics-and-trade.md. Every empire
+# has two majors, one hawk and one trader (`role`), each with a capital (`town`), and two mids without one.
 # A faction without a `town` has none yet; its market carries the faction's name.
 [[faction]]
 id = "solaric_hawk"
 name = "Solvaunt"
 empire = "solaric"
+rank = "major"
 role = "hawk"
 town = "Solvarn"
 
@@ -31,18 +33,19 @@ town = "Solvarn"
 id = "solaric_works"
 name = "Gantrel"
 empire = "solaric"
-role = "background"
+rank = "mid"
 
 [[faction]]
 id = "solaric_scholars"
 name = "Torveil"
 empire = "solaric"
-role = "background"
+rank = "mid"
 
 [[faction]]
 id = "solaric_trader"
 name = "Auremark"
 empire = "solaric"
+rank = "major"
 role = "trader"
 town = "Ferracrest"
 
@@ -50,6 +53,7 @@ town = "Ferracrest"
 id = "koldrun_hawk"
 name = "Thrundak"
 empire = "koldrun"
+rank = "major"
 role = "hawk"
 town = "Kragmound"
 
@@ -57,12 +61,13 @@ town = "Kragmound"
 id = "koldrun_works"
 name = "Skoldrim"
 empire = "koldrun"
-role = "background"
+rank = "mid"
 
 [[faction]]
 id = "koldrun_trader"
 name = "Ambrund"
 empire = "koldrun"
+rank = "major"
 role = "trader"
 town = "Brundpeak"
 
@@ -70,12 +75,13 @@ town = "Brundpeak"
 id = "koldrun_guard"
 name = "Galdward"
 empire = "koldrun"
-role = "background"
+rank = "mid"
 
 [[faction]]
 id = "ilora_hawk"
 name = "Talenis"
 empire = "ilora"
+rank = "major"
 role = "hawk"
 town = "Alenora"
 
@@ -83,18 +89,19 @@ town = "Alenora"
 id = "ilora_scholars"
 name = "Vesperil"
 empire = "ilora"
-role = "background"
+rank = "mid"
 
 [[faction]]
 id = "ilora_fleet"
 name = "Danelor"
 empire = "ilora"
-role = "background"
+rank = "mid"
 
 [[faction]]
 id = "ilora_trader"
 name = "Nirelen"
 empire = "ilora"
+rank = "major"
 role = "trader"
 town = "Lirath"
 
@@ -102,35 +109,35 @@ town = "Lirath"
 id = "minor_forest"
 name = "Fernelis"
 empire = "independent"
-role = "minor"
+rank = "minor"
 town = "Mossbough"
 
 [[faction]]
 id = "minor_towns"
 name = "Trelhaven"
 empire = "independent"
-role = "minor"
+rank = "minor"
 town = "Alderdock"
 
 [[faction]]
 id = "minor_hills"
 name = "Bramscree"
 empire = "independent"
-role = "minor"
+rank = "minor"
 town = "Shalecut"
 
 [[faction]]
 id = "minor_raiders"
 name = "Raskeel"
 empire = "independent"
-role = "minor"
+rank = "minor"
 town = "Boltroost"
 
 [[faction]]
 id = "minor_nomads"
 name = "Sorendel"
 empire = "independent"
-role = "minor"
+rank = "minor"
 
 # Ties: pairs with their own story, each listed once. A reason names factions as {id}.
 # The start number must fit its kind:

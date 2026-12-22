@@ -43,11 +43,23 @@ pub struct DefaultRelationConfig {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum FactionRole {
-    Hawk,
-    Trader,
-    Background,
+pub enum FactionRank {
+    /// Leads its empire's war or trade from its own capital. Two per empire.
+    Major,
+    /// No capital, but one craft nobody can replace. Two per empire.
+    Mid,
+    /// A free people outside the empires.
     Minor,
+}
+
+/// What a major faction leads for its empire.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FactionRole {
+    /// War.
+    Hawk,
+    /// Trade.
+    Trader,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -56,8 +68,11 @@ pub struct FactionConfig {
     pub id: String,
     pub name: String,
     pub empire: EmpireId,
-    pub role: FactionRole,
-    /// Factions without a town of their own leave this out.
+    pub rank: FactionRank,
+    /// Majors only: one hawk and one trader per empire.
+    #[serde(default)]
+    pub role: Option<FactionRole>,
+    /// The capital of a major, the first town of a minor. Factions without one leave this out.
     #[serde(default)]
     pub town: Option<String>,
 }
@@ -494,12 +509,37 @@ impl BalanceConfig {
             if f.name.trim().is_empty() || f.town.as_ref().is_some_and(|t| t.trim().is_empty()) {
                 return Err(format!("factions.toml faction '{}' has an empty name or town", f.id));
             }
-            if (f.role == FactionRole::Minor) != (f.empire == EmpireId::Independent) {
-                return Err(format!("factions.toml faction '{}': independent factions, and only they, are minor", f.id));
+            let in_empire = f.empire != EmpireId::Independent;
+            let fits = match f.rank {
+                FactionRank::Major => in_empire && f.role.is_some() && f.town.is_some(),
+                FactionRank::Mid => in_empire && f.role.is_none() && f.town.is_none(),
+                FactionRank::Minor => !in_empire && f.role.is_none(),
+            };
+            if !fits {
+                return Err(format!(
+                    "factions.toml faction '{}' breaks the rules of its rank: a major has an empire, a role and a \
+                     capital; a mid has an empire but no role and no capital; a minor has no empire and no role",
+                    f.id
+                ));
             }
         }
         if let Some(bloc) = PowerBlocId::ALL.into_iter().find(|&b| !listed[b as usize]) {
             return Err(format!("factions.toml does not list faction '{}'", bloc.key()));
+        }
+        for empire in [EmpireId::Solaric, EmpireId::Koldrun, EmpireId::Ilora] {
+            let count = |rank, role| {
+                let factions = &self.factions.faction;
+                factions.iter().filter(|f| f.empire == empire && f.rank == rank && f.role == role).count()
+            };
+            let hawks = count(FactionRank::Major, Some(FactionRole::Hawk));
+            let traders = count(FactionRank::Major, Some(FactionRole::Trader));
+            let mids = count(FactionRank::Mid, None);
+            if (hawks, traders, mids) != (1, 1, 2) {
+                return Err(format!(
+                    "factions.toml {empire:?} needs two majors (one hawk, one trader) and two mids, \
+                     but has {hawks} hawks, {traders} traders and {mids} mids"
+                ));
+            }
         }
         let mut tied = [[false; PowerBlocId::COUNT]; PowerBlocId::COUNT];
         for tie in &self.factions.tie {
@@ -851,7 +891,14 @@ mod tests {
         rejects(|f| drop(f.faction.pop()), "missing faction");
         rejects(|f| f.faction[0].name.clear(), "empty name");
         rejects(|f| f.faction[0].town = Some(" ".into()), "empty town");
-        rejects(|f| f.faction[0].role = FactionRole::Minor, "minor faction inside an empire");
+        // The first faction is a major hawk, the second a mid, the last a minor.
+        rejects(|f| f.faction[0].rank = FactionRank::Minor, "minor inside an empire");
+        rejects(|f| f.faction[0].town = None, "major without a capital");
+        rejects(|f| f.faction[0].role = None, "major that leads nothing");
+        rejects(|f| f.faction[0].role = Some(FactionRole::Trader), "two traders and no hawk");
+        rejects(|f| f.faction[1].town = Some("A".into()), "mid with a capital");
+        rejects(|f| f.faction[1].empire = EmpireId::Koldrun, "three mids in one empire, one in another");
+        rejects(|f| f.faction[16].empire = EmpireId::Solaric, "minor that belongs to an empire");
         rejects(|f| f.default_relation.same_empire = 1001, "default relation off the scale");
         rejects(|f| f.tie[0].between[1] = "nobody".into(), "unknown id in a tie");
         rejects(|f| f.tie[0].between[1] = f.tie[0].between[0].clone(), "tie of a faction to itself");
@@ -879,8 +926,9 @@ mod tests {
         renamed.faction[1].name = "New Works".into();
         assert_eq!(renamed.market_name(PowerBlocId::SolaricHawk), "Newtown");
         assert_eq!(renamed.market_name(PowerBlocId::SolaricWorks), "New Works", "no town: the faction's name");
+        assert!(toml::from_str::<FactionConfig>("id = 'a'\nname = 'A'\nempire = 'independent'").is_err(), "no rank");
         assert!(toml::from_str::<FactionConfig>(
-            "id = 'minor_forest'\nname = 'A'\nempire = 'independent'\nrole = 'minor'\ntwon = 'B'"
+            "id = 'minor_forest'\nname = 'A'\nempire = 'independent'\nrank = 'minor'\ntwon = 'B'"
         )
         .is_err());
     }

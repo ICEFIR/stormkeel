@@ -34,7 +34,12 @@ KINDS = {  # id: (heading, meaning, line colour, dashes)
     "uneasy_trade": ("Uneasy trade", "They need each other and complain about it.", "#8a8f98", "9 5"),
     "secret_deal": ("Secret deal", "They deal behind their leaders' backs.", "#7a4fc0", "2 6"),
 }
-WIDTH, HEIGHT, CENTRE, RING = 1200, 960, (600, 445), (400, 340)
+RANKS = {  # id: (label, circle radius, weight of the name)
+    "major": ("Major", 16, "bold"),
+    "mid": ("Mid", 11, "normal"),
+    "minor": ("Minor", 7, "normal"),
+}
+WIDTH, HEIGHT, CENTRE, RING = 1200, 1000, (600, 445), (400, 340)
 
 
 def generate(source: str) -> dict[str, str]:
@@ -62,6 +67,13 @@ def page(data: dict) -> str:
             war = " **war**" if t["start"] <= WAR_AT else ""
             out.append(f"| {a} ↔ {b} | {t['start']}{war} | {t['reason'].format(**names)} |")
         out.append("")
+    out += ["## The factions", "", "What a rank means is in [ranks](empires-politics-and-trade.md#ranks).", "",
+            "| Faction | Rank | Belongs to | Leads | Town |", "|---|---|---|---|---|"]
+    leads = {"hawk": "War", "trader": "Trade"}
+    for f in sorted(data["faction"], key=lambda f: list(RANKS).index(f["rank"])):
+        realm = "—" if f["empire"] == "independent" else EMPIRES[f["empire"]][0]
+        out.append(f"| {f['name']} | {RANKS[f['rank']][0]} | {realm} | {leads.get(f.get('role'), '—')} | {f.get('town', '—')} |")
+    out.append("")
     out += ["## All other pairs", "", "The first line that fits a pair counts.", "", "| Pair | Start |", "|---|---:|",
             f"| {names['minor_raiders']} and anyone | {rest['raiders']} |",
             f"| Two factions of the same empire | {rest['same_empire']} |",
@@ -94,10 +106,11 @@ def relation_map(data: dict) -> str:
         x, y = at[f["id"]]
         side = (x - cx) / rx
         anchor = "middle" if abs(side) < 0.3 else ("start" if side > 0 else "end")
-        dx = 0 if anchor == "middle" else math.copysign(18, side)
-        dy = 6 if anchor != "middle" else (32 if y > cy else -20)
-        svg.append(f'<circle cx="{x:.1f}" cy="{y:.1f}" r="11" fill="{EMPIRES[f["empire"]][1]}" stroke="#faf8f3" stroke-width="3"/>')
-        svg.append(f'<text x="{x + dx:.1f}" y="{y + dy:.1f}" text-anchor="{anchor}" fill="#22252b">{escape(f["name"])}</text>')
+        _, radius, weight = RANKS[f["rank"]]
+        dx = 0 if anchor == "middle" else math.copysign(radius + 8, side)
+        dy = 6 if anchor != "middle" else (radius + 21 if y > cy else -radius - 9)
+        svg.append(f'<circle cx="{x:.1f}" cy="{y:.1f}" r="{radius}" fill="{EMPIRES[f["empire"]][1]}" stroke="#faf8f3" stroke-width="3"/>')
+        svg.append(f'<text x="{x + dx:.1f}" y="{y + dy:.1f}" text-anchor="{anchor}" font-weight="{weight}" fill="#22252b">{escape(f["name"])}</text>')
     svg += legend() + ["</svg>"]
     return "\n".join(svg) + "\n"
 
@@ -109,7 +122,7 @@ def stroke(kind: str, start: int) -> str:
 
 
 def legend() -> list[str]:
-    out, y = [], HEIGHT - 62
+    out, y = [], HEIGHT - 102
     lines = [("At war", "hostile", WAR_AT)] + [(KINDS[k][0], k, 0) for k in KINDS]
     for i, (label, kind, start) in enumerate(lines):
         x = 70 + i * 222
@@ -117,6 +130,10 @@ def legend() -> list[str]:
     for i, (label, colour) in enumerate(EMPIRES.values()):
         x = 70 + i * 278
         out += [f'<circle cx="{x + 22}" cy="{y + 34}" r="9" fill="{colour}"/>', f'<text x="{x + 56}" y="{y + 40}" fill="#22252b">{label}</text>']
+    for i, (label, radius, weight) in enumerate(RANKS.values()):
+        x = 70 + i * 278
+        out += [f'<circle cx="{x + 22}" cy="{y + 68}" r="{radius}" fill="#4b5563"/>',
+                f'<text x="{x + 56}" y="{y + 74}" font-weight="{weight}" fill="#22252b">{label}</text>']
     return out
 
 
