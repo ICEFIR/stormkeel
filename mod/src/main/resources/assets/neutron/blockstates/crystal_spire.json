@@ -1,0 +1,13 @@
+{
+  "variants": {
+    "part=base": {
+      "model": "neutron:block/crystal_spire_base"
+    },
+    "part=shaft": {
+      "model": "neutron:block/crystal_spire_shaft"
+    },
+    "part=tip": {
+      "model": "neutron:block/crystal_spire_tip"
+    }
+  }
+}

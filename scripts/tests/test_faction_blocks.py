@@ -201,6 +201,24 @@ class BuildingBlocks(unittest.TestCase):
                 self.assertAlmostEqual(volume, size)
                 self.assertTrue(all(n == 1 and edges.get((b, a)) == 1 for (a, b), n in edges.items()))
 
+    def test_fittings_are_closed_solids_within_their_block(self) -> None:
+        """Every edge of every solid is walked once each way, so no face is missing or inside out."""
+        for name, parts in bb.block_meshes.FITTINGS.items():
+            for part, mesh in parts.items():
+                for i, solid in enumerate(mesh.solids):
+                    with self.subTest(name, part=part, solid=i):
+                        edges: dict[tuple, int] = {}
+                        size = 0.0
+                        for face in solid:
+                            for a, b in zip(face.corners, face.corners[1:] + face.corners[:1]):
+                                edges[a, b] = edges.get((a, b), 0) + 1
+                            a = face.corners[0]
+                            for b, c in zip(face.corners[1:], face.corners[2:]):
+                                size += a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0])
+                        self.assertTrue(all(n == 1 and edges.get((b, a)) == 1 for (a, b), n in edges.items()))
+                        self.assertGreater(size, 0)
+                        self.assertTrue(all(-8 <= x <= 8 and 0 <= y <= 16 and -8 <= z <= 8 for face in solid for x, y, z in face.corners))
+
     def test_every_tile_is_used_and_every_used_tile_is_drawn(self) -> None:
         used = {v.removeprefix("neutron:block/") for r in bb.resources().values() for v in r.get("textures", {}).values() if v.startswith("neutron:")}
         self.assertEqual(set(fb.shipped_tiles()), used)

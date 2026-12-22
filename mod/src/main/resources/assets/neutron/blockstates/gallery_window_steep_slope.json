@@ -1,94 +1,952 @@
 {
   "variants": {
-    "facing=north,half=lower,lights=white": {
-      "model": "neutron:block/gallery_window_steep_slope_lower_white"
-    },
-    "facing=east,half=lower,lights=white": {
-      "model": "neutron:block/gallery_window_steep_slope_lower_white",
-      "y": 90
-    },
-    "facing=south,half=lower,lights=white": {
-      "model": "neutron:block/gallery_window_steep_slope_lower_white",
-      "y": 180
-    },
-    "facing=west,half=lower,lights=white": {
-      "model": "neutron:block/gallery_window_steep_slope_lower_white",
-      "y": 270
-    },
-    "facing=north,half=upper,lights=white": {
-      "model": "neutron:block/gallery_window_steep_slope_upper_white"
-    },
-    "facing=east,half=upper,lights=white": {
-      "model": "neutron:block/gallery_window_steep_slope_upper_white",
-      "y": 90
-    },
-    "facing=south,half=upper,lights=white": {
-      "model": "neutron:block/gallery_window_steep_slope_upper_white",
-      "y": 180
-    },
-    "facing=west,half=upper,lights=white": {
-      "model": "neutron:block/gallery_window_steep_slope_upper_white",
-      "y": 270
-    },
-    "facing=north,half=lower,lights=blue": {
-      "model": "neutron:block/gallery_window_steep_slope_lower_blue"
-    },
-    "facing=east,half=lower,lights=blue": {
-      "model": "neutron:block/gallery_window_steep_slope_lower_blue",
-      "y": 90
-    },
-    "facing=south,half=lower,lights=blue": {
-      "model": "neutron:block/gallery_window_steep_slope_lower_blue",
-      "y": 180
-    },
-    "facing=west,half=lower,lights=blue": {
-      "model": "neutron:block/gallery_window_steep_slope_lower_blue",
-      "y": 270
-    },
-    "facing=north,half=upper,lights=blue": {
-      "model": "neutron:block/gallery_window_steep_slope_upper_blue"
-    },
-    "facing=east,half=upper,lights=blue": {
-      "model": "neutron:block/gallery_window_steep_slope_upper_blue",
-      "y": 90
-    },
-    "facing=south,half=upper,lights=blue": {
-      "model": "neutron:block/gallery_window_steep_slope_upper_blue",
-      "y": 180
-    },
-    "facing=west,half=upper,lights=blue": {
-      "model": "neutron:block/gallery_window_steep_slope_upper_blue",
-      "y": 270
-    },
-    "facing=north,half=lower,lights=amber": {
-      "model": "neutron:block/gallery_window_steep_slope_lower_amber"
-    },
-    "facing=east,half=lower,lights=amber": {
-      "model": "neutron:block/gallery_window_steep_slope_lower_amber",
-      "y": 90
-    },
-    "facing=south,half=lower,lights=amber": {
-      "model": "neutron:block/gallery_window_steep_slope_lower_amber",
-      "y": 180
-    },
-    "facing=west,half=lower,lights=amber": {
-      "model": "neutron:block/gallery_window_steep_slope_lower_amber",
-      "y": 270
-    },
-    "facing=north,half=upper,lights=amber": {
-      "model": "neutron:block/gallery_window_steep_slope_upper_amber"
-    },
-    "facing=east,half=upper,lights=amber": {
-      "model": "neutron:block/gallery_window_steep_slope_upper_amber",
-      "y": 90
-    },
-    "facing=south,half=upper,lights=amber": {
-      "model": "neutron:block/gallery_window_steep_slope_upper_amber",
-      "y": 180
-    },
-    "facing=west,half=upper,lights=amber": {
-      "model": "neutron:block/gallery_window_steep_slope_upper_amber",
-      "y": 270
-    }
+    "facing=north,half=lower,lights=white": [
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_white"
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_white"
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_white"
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_white"
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_white"
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_white"
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_white"
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_white_left"
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_white_right"
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_white_bright"
+      }
+    ],
+    "facing=east,half=lower,lights=white": [
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_white",
+        "y": 90
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_white",
+        "y": 90
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_white",
+        "y": 90
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_white",
+        "y": 90
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_white",
+        "y": 90
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_white",
+        "y": 90
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_white",
+        "y": 90
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_white_left",
+        "y": 90
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_white_right",
+        "y": 90
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_white_bright",
+        "y": 90
+      }
+    ],
+    "facing=south,half=lower,lights=white": [
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_white",
+        "y": 180
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_white",
+        "y": 180
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_white",
+        "y": 180
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_white",
+        "y": 180
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_white",
+        "y": 180
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_white",
+        "y": 180
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_white",
+        "y": 180
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_white_left",
+        "y": 180
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_white_right",
+        "y": 180
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_white_bright",
+        "y": 180
+      }
+    ],
+    "facing=west,half=lower,lights=white": [
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_white",
+        "y": 270
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_white",
+        "y": 270
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_white",
+        "y": 270
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_white",
+        "y": 270
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_white",
+        "y": 270
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_white",
+        "y": 270
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_white",
+        "y": 270
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_white_left",
+        "y": 270
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_white_right",
+        "y": 270
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_white_bright",
+        "y": 270
+      }
+    ],
+    "facing=north,half=upper,lights=white": [
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_white"
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_white"
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_white"
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_white"
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_white"
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_white"
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_white"
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_white_left"
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_white_right"
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_white_bright"
+      }
+    ],
+    "facing=east,half=upper,lights=white": [
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_white",
+        "y": 90
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_white",
+        "y": 90
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_white",
+        "y": 90
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_white",
+        "y": 90
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_white",
+        "y": 90
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_white",
+        "y": 90
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_white",
+        "y": 90
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_white_left",
+        "y": 90
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_white_right",
+        "y": 90
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_white_bright",
+        "y": 90
+      }
+    ],
+    "facing=south,half=upper,lights=white": [
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_white",
+        "y": 180
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_white",
+        "y": 180
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_white",
+        "y": 180
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_white",
+        "y": 180
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_white",
+        "y": 180
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_white",
+        "y": 180
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_white",
+        "y": 180
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_white_left",
+        "y": 180
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_white_right",
+        "y": 180
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_white_bright",
+        "y": 180
+      }
+    ],
+    "facing=west,half=upper,lights=white": [
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_white",
+        "y": 270
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_white",
+        "y": 270
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_white",
+        "y": 270
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_white",
+        "y": 270
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_white",
+        "y": 270
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_white",
+        "y": 270
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_white",
+        "y": 270
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_white_left",
+        "y": 270
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_white_right",
+        "y": 270
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_white_bright",
+        "y": 270
+      }
+    ],
+    "facing=north,half=lower,lights=blue": [
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_blue"
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_blue"
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_blue"
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_blue"
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_blue"
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_blue"
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_blue"
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_blue_left"
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_blue_right"
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_blue_bright"
+      }
+    ],
+    "facing=east,half=lower,lights=blue": [
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_blue",
+        "y": 90
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_blue",
+        "y": 90
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_blue",
+        "y": 90
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_blue",
+        "y": 90
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_blue",
+        "y": 90
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_blue",
+        "y": 90
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_blue",
+        "y": 90
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_blue_left",
+        "y": 90
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_blue_right",
+        "y": 90
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_blue_bright",
+        "y": 90
+      }
+    ],
+    "facing=south,half=lower,lights=blue": [
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_blue",
+        "y": 180
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_blue",
+        "y": 180
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_blue",
+        "y": 180
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_blue",
+        "y": 180
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_blue",
+        "y": 180
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_blue",
+        "y": 180
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_blue",
+        "y": 180
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_blue_left",
+        "y": 180
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_blue_right",
+        "y": 180
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_blue_bright",
+        "y": 180
+      }
+    ],
+    "facing=west,half=lower,lights=blue": [
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_blue",
+        "y": 270
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_blue",
+        "y": 270
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_blue",
+        "y": 270
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_blue",
+        "y": 270
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_blue",
+        "y": 270
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_blue",
+        "y": 270
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_blue",
+        "y": 270
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_blue_left",
+        "y": 270
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_blue_right",
+        "y": 270
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_blue_bright",
+        "y": 270
+      }
+    ],
+    "facing=north,half=upper,lights=blue": [
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_blue"
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_blue"
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_blue"
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_blue"
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_blue"
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_blue"
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_blue"
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_blue_left"
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_blue_right"
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_blue_bright"
+      }
+    ],
+    "facing=east,half=upper,lights=blue": [
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_blue",
+        "y": 90
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_blue",
+        "y": 90
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_blue",
+        "y": 90
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_blue",
+        "y": 90
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_blue",
+        "y": 90
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_blue",
+        "y": 90
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_blue",
+        "y": 90
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_blue_left",
+        "y": 90
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_blue_right",
+        "y": 90
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_blue_bright",
+        "y": 90
+      }
+    ],
+    "facing=south,half=upper,lights=blue": [
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_blue",
+        "y": 180
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_blue",
+        "y": 180
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_blue",
+        "y": 180
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_blue",
+        "y": 180
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_blue",
+        "y": 180
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_blue",
+        "y": 180
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_blue",
+        "y": 180
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_blue_left",
+        "y": 180
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_blue_right",
+        "y": 180
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_blue_bright",
+        "y": 180
+      }
+    ],
+    "facing=west,half=upper,lights=blue": [
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_blue",
+        "y": 270
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_blue",
+        "y": 270
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_blue",
+        "y": 270
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_blue",
+        "y": 270
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_blue",
+        "y": 270
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_blue",
+        "y": 270
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_blue",
+        "y": 270
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_blue_left",
+        "y": 270
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_blue_right",
+        "y": 270
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_blue_bright",
+        "y": 270
+      }
+    ],
+    "facing=north,half=lower,lights=amber": [
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_amber"
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_amber"
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_amber"
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_amber"
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_amber"
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_amber"
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_amber"
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_amber_left"
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_amber_right"
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_amber_bright"
+      }
+    ],
+    "facing=east,half=lower,lights=amber": [
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_amber",
+        "y": 90
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_amber",
+        "y": 90
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_amber",
+        "y": 90
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_amber",
+        "y": 90
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_amber",
+        "y": 90
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_amber",
+        "y": 90
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_amber",
+        "y": 90
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_amber_left",
+        "y": 90
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_amber_right",
+        "y": 90
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_amber_bright",
+        "y": 90
+      }
+    ],
+    "facing=south,half=lower,lights=amber": [
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_amber",
+        "y": 180
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_amber",
+        "y": 180
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_amber",
+        "y": 180
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_amber",
+        "y": 180
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_amber",
+        "y": 180
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_amber",
+        "y": 180
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_amber",
+        "y": 180
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_amber_left",
+        "y": 180
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_amber_right",
+        "y": 180
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_amber_bright",
+        "y": 180
+      }
+    ],
+    "facing=west,half=lower,lights=amber": [
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_amber",
+        "y": 270
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_amber",
+        "y": 270
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_amber",
+        "y": 270
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_amber",
+        "y": 270
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_amber",
+        "y": 270
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_amber",
+        "y": 270
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_amber",
+        "y": 270
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_amber_left",
+        "y": 270
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_amber_right",
+        "y": 270
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_lower_amber_bright",
+        "y": 270
+      }
+    ],
+    "facing=north,half=upper,lights=amber": [
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_amber"
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_amber"
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_amber"
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_amber"
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_amber"
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_amber"
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_amber"
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_amber_left"
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_amber_right"
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_amber_bright"
+      }
+    ],
+    "facing=east,half=upper,lights=amber": [
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_amber",
+        "y": 90
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_amber",
+        "y": 90
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_amber",
+        "y": 90
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_amber",
+        "y": 90
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_amber",
+        "y": 90
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_amber",
+        "y": 90
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_amber",
+        "y": 90
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_amber_left",
+        "y": 90
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_amber_right",
+        "y": 90
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_amber_bright",
+        "y": 90
+      }
+    ],
+    "facing=south,half=upper,lights=amber": [
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_amber",
+        "y": 180
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_amber",
+        "y": 180
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_amber",
+        "y": 180
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_amber",
+        "y": 180
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_amber",
+        "y": 180
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_amber",
+        "y": 180
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_amber",
+        "y": 180
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_amber_left",
+        "y": 180
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_amber_right",
+        "y": 180
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_amber_bright",
+        "y": 180
+      }
+    ],
+    "facing=west,half=upper,lights=amber": [
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_amber",
+        "y": 270
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_amber",
+        "y": 270
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_amber",
+        "y": 270
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_amber",
+        "y": 270
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_amber",
+        "y": 270
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_amber",
+        "y": 270
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_amber",
+        "y": 270
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_amber_left",
+        "y": 270
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_amber_right",
+        "y": 270
+      },
+      {
+        "model": "neutron:block/gallery_window_steep_slope_upper_amber_bright",
+        "y": 270
+      }
+    ]
   }
 }

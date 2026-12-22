@@ -17,10 +17,10 @@ WAYS: dict[str, Cell] = {"down": (0, -1, 0), "up": (0, 1, 0), "north": (0, 0, -1
 BACK = {"down": "up", "up": "down", "north": "south", "south": "north", "west": "east", "east": "west"}
 AXIS = {"down": 1, "up": 1, "north": 2, "south": 2, "west": 0, "east": 0}
 POSITIVE = ("east", "up", "south")   # by axis
-FAMILIES = {"neutron:crystal_conduit": "crystal_conduit", "neutron:crystal_conduit_half": "crystal_conduit"}
+FAMILIES = {"neutron:crystal_conduit": "crystal_conduit", "neutron:crystal_conduit_half": "crystal_conduit"} | {f"neutron:{metal}_{kind}": f"{metal}_{kind}" for metal in ("vermilion", "gold") for kind in ("line", "border")}
 # Cross-sections: width and height of each layer in sixteenths, and what it is made of.
-LAYERS = {"crystal_conduit": ((12, 1, "bed"), (8, 2, "crystal"), (4, 3, "heart"))}
-OPEN = ("air", "_pane", "_wall", "_fence", "torch", "water", "lava", "crystal_conduit")
+LAYERS = {"crystal_conduit": ((12, 1, "bed"), (8, 2, "crystal"), (4, 3, "heart"))} | {f"{metal}_{kind}": ((width, 1, "paint"),) for metal in ("vermilion", "gold") for kind, width in (("line", 6), ("border", 12))}
+OPEN = ("air", "_pane", "_wall", "_fence", "torch", "water", "lava")
 
 
 class Arm(NamedTuple):
@@ -88,7 +88,7 @@ def strands(blocks: Mapping[Cell, str], at: Cell) -> list[Strand]:
     name, state = parse(blocks.get(at, ""))
     if name not in FAMILIES:
         return []
-    if name.endswith("_half"):
+    if "face" in state or name.endswith(("_half", "_border")):
         faces, side = [state.get("face", "down")], state.get("side", "north")
     else:
         faces, side = [f for f in WAYS if state.get(f, "true" if f == "down" else "false") == "true"], ""
@@ -153,7 +153,7 @@ def neighbours(blocks: Mapping[Cell, str], at: Cell) -> set[Cell]:
                 continue
             out |= {p.space for climb in range(1, 17) for p in [_meeting(port, near, climb)] if p}
             out |= {p.space for drop in range(1, 17) for p in near if _meeting(p, [port], drop)}
-    if parse(blocks[at])[0].endswith("_half"):   # the other half, back to back and equally high all along their common edge
+    if strands(blocks, at) and strands(blocks, at)[0].side:   # the other half, back to back and equally high all along their common edge
         mine = strands(blocks, at)[0]
         beside = _step(at, mine.side)
         runs = [w for w in WAYS if AXIS[w] not in (AXIS[mine.face], AXIS[mine.side])]

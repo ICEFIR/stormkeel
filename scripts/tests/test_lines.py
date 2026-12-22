@@ -25,15 +25,16 @@ class Lines(unittest.TestCase):
                     self.assertEqual(wanted, got)
 
     def test_every_joint_is_seen_from_both_ends_and_closed(self) -> None:
-        """Whoever joins is joined back, and the crystal of both comes as close as touching."""
+        """Whoever joins is joined back, and the uppermost layers of both come as close as touching."""
         for case in lines.shared_cases():
             blocks = scene(case)
             for at in [c for c, b in blocks.items() if lines.strands(blocks, c)]:
                 for other in lines.neighbours(blocks, at):
                     with self.subTest(case["name"], at=at, other=other):
                         self.assertIn(at, lines.neighbours(blocks, other))
-                        boxes = [[(min(p[i] for p in s.corners), max(p[i] for p in s.corners)) for i in range(3)] for c in (at, other) for s in lines.solids(blocks, c) if s.part == "heart"]
-                        half = len([s for s in lines.solids(blocks, at) if s.part == "heart"])
+                        top = lines.LAYERS[lines.FAMILIES[lines.parse(blocks[at])[0]]][-1][2]
+                        boxes = [[(min(p[i] for p in s.corners), max(p[i] for p in s.corners)) for i in range(3)] for c in (at, other) for s in lines.solids(blocks, c) if s.part == top]
+                        half = len([s for s in lines.solids(blocks, at) if s.part == top])
                         gap = min(max(max(a[i][0] - b[i][1], b[i][0] - a[i][1]) for i in range(3)) for a in boxes[:half] for b in boxes[half:])
                         self.assertLessEqual(gap, 1e-6)
 
