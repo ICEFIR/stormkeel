@@ -106,7 +106,8 @@ class GameFiles:
             out.setdefault(key, set()).add(value)
         if space == "neutron" and (ours := building_blocks.find(name)):
             for key, value in building_blocks.default_state(*ours).items():
-                out.setdefault(key, {value})
+                if key not in out:  # its look does not depend on this one, or the client draws it
+                    out[key] = {"true", "false"} if value in ("true", "false") else {"down", "up", "north", "south", "west", "east"} if key in ("face", "side") else {value}
         return out
 
     def resolve(self, block: str) -> tuple[str, dict[str, str]]:

@@ -114,8 +114,11 @@ ILORA_KINDS: dict[str, Kind] = {  # the fae fleet
 }
 
 
+LINES = ("neutron:crystal_conduit", "neutron:crystal_conduit_half")  # thin lines on a surface, see `lines`
+
+
 def used_ids() -> set[str]:
-    return {name.partition("[")[0] for k in KINDS.values() for name in k[1:] if name}
+    return {*LINES} | {name.partition("[")[0] for k in KINDS.values() for name in k[1:] if name}
 
 
 class Block(NamedTuple):

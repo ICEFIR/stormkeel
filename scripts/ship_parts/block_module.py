@@ -1,11 +1,11 @@
 """Blocks that turn as one piece on a bearing, and whether they strike what stands around them."""
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
-from ship_parts.block_grid import Blocks
+from ship_parts.block_grid import Blocks, Cell
 from ship_parts.motion import Node
 from ship_parts.swing_check import Contacts, Fixed, certify, samples
 
@@ -22,6 +22,7 @@ class Module:
     travel: tuple[float, float] = (0.0, 0.0)  # degrees it may turn from there, counted by `sense`
     axis: str = "x"
     sense: int = 1
+    lines: dict[Cell, str] = field(default_factory=dict)  # thin lines on its surface, each as written in a command
 
     def matrix(self, moved: float = 0.0) -> np.ndarray:
         """4x4 from its own grid to the ship, turned `moved` degrees from rest."""
@@ -35,6 +36,8 @@ class Module:
         return m
 
     def mirrored(self) -> "Module":
+        if self.lines:
+            raise ValueError("a module with lines on it has no mirror image here")
         (x, y, z), (i, j, k) = self.at, self.about
         return replace(self, blocks=self.blocks.mirrored(), at=(x, -y, z), about=(i, -j, k), turn=-self.turn, sense=-self.sense)
 
