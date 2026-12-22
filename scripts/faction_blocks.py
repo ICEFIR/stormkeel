@@ -21,7 +21,7 @@ STEPS = "abcde"
 # Base colors in sRGB, those of the ship models. Bronze, gold and red are stronger than theirs, which pale at ship
 # scale; warm iron, holdstone, glass, brass and canvas colors are new.
 BASE: dict[str, RGB] = {
-    "bronze": (0.485, 0.315, 0.145), "bronze_dark": (0.39, 0.212, 0.12), "warm_iron": (0.235, 0.21, 0.19), "black_iron": (0.161, 0.136, 0.119), "bronze_aged": (0.418, 0.26, 0.094), "iron_dark": (0.17, 0.165, 0.18), "basalt": (0.125, 0.125, 0.15),
+    "bronze": (0.485, 0.315, 0.145), "bronze_dark": (0.39, 0.212, 0.12), "warm_iron": (0.235, 0.21, 0.19), "black_iron": (0.161, 0.136, 0.119), "bronze_aged": (0.418, 0.26, 0.094), "umber_bronze": (0.285, 0.175, 0.095), "iron_dark": (0.17, 0.165, 0.18), "basalt": (0.125, 0.125, 0.15),
     "holdstone": (0.43, 0.408, 0.385),
     "ceramic": (0.85, 0.835, 0.815), "court_gold": (0.88, 0.66, 0.21), "vermilion": (0.66, 0.18, 0.11), "dusk": (0.38, 0.40, 0.46), "dusk_dark": (0.19, 0.215, 0.275),
     "sapphire": (0.17, 0.56, 0.74), "sapphire_off": (0.10, 0.15, 0.25), "crystal_amber": (0.82, 0.38, 0.05), "crystal_gold": (0.84, 0.70, 0.26),
@@ -298,6 +298,30 @@ def honeyglass_end() -> Tile:
 
 
 QUENCH = {"h": (0.03, 0.31, 0.36), "j": (0.05, 0.42, 0.46), "i": (0.10, 0.55, 0.57), "k": (0.38, 0.78, 0.74)}
+
+
+AMBER_PANE = {"p": ((0.90, 0.45, 0.04), 0.60), "q": ((1.0, 0.72, 0.28), 0.66), "o": ((0.58, 0.24, 0.02), 0.74)}
+
+
+def amberglass(joined: int) -> Tile:
+    """Clear amber glass. Slanted streaks of light run on from block to block, so that it looks like glass without a light behind it; only the rim of the whole window has a frame."""
+    g = Grid("p")
+    for y in range(N):
+        for x in range(N):
+            depth = _edge(joined, x, y)[0]
+            g.dots("c" if depth == 0 else "o" if depth == 1 else "q" if (x + y) % N in (4, 5, 6, 9) else "p", (x, y))
+    return Tile(g.rows(), {"c": rgba(BASE["umber_bronze"])} | {k: rgba(color, alpha) for k, (color, alpha) in AMBER_PANE.items()})
+
+
+def amberglass_edge() -> Tile:
+    """The narrow sides of a pane: so faint that panes on top of each other show no line."""
+    return Tile(Grid("p").rows(), {"p": rgba(AMBER_PANE["p"][0], 0.2)})
+
+
+def umber_bronze() -> Tile:
+    """Plain cast bronze, brown and dark: a fine line around each block and nothing else."""
+    g = Grid().box((0, 16), (0, 1), "d").box((0, 1), (0, 16), "d").box((15, 16), (0, 16), "b").box((0, 16), (15, 16), "b")
+    return solid(g, "umber_bronze", (0.6, 0.72, 1.0, 1.1, 1.2))
 
 
 def _still_water(g: Grid) -> Grid:
@@ -812,6 +836,7 @@ def fishing_net_float() -> Tile:
 TILES: dict[str, dict[str, Callable[[], Tile]]] = {
     "koldrun": {
         "riveted_bronze": riveted_bronze, "bronze_trim": bronze_trim, "riveted_iron": riveted_iron, "blackened_iron": lambda: riveted_iron("black_iron"), "blackened_iron_slab": blackened_iron_slab, "aged_bronze": lambda: riveted_bronze("bronze_aged"), "aged_bronze_slab": aged_bronze_slab, "holdstone": holdstone, "holdstone_bricks": holdstone_bricks, "holdstone_pillar": holdstone_pillar, "holdstone_pillar_end": holdstone_pillar_end,
+        "amberglass": lambda: amberglass(0), "amberglass_pane": lambda: amberglass(255), "amberglass_edge": amberglass_edge, "umber_bronze": umber_bronze, "riveted_umber_bronze": lambda: riveted_bronze("umber_bronze"),
         "honeyglass": honeyglass, "honeyglass_end": honeyglass_end, "quenchglass": quenchglass, "quenchglass_end": quenchglass_end, "hearth_window": hearth_window,
         **{f"ember_plate_{h}": (lambda h=h: ember_plate(h)) for h in range(4)},
         "ember_seam": ember_seam, "ember_seam_end": ember_seam_end,
@@ -843,7 +868,7 @@ def shipped_tiles() -> dict[str, Tile]:
 
 # Blocks that join into one large plate: a tile for every set of neighbours, by the texture it stands in for.
 JOINED: dict[str, Callable[[int], Tile]] = {
-    "hearth_window": hearth_window_joined,
+    "hearth_window": hearth_window_joined, "amberglass": amberglass,
     "bronze_trim": bronze_trim_joined, "gold_trim": gold_trim_joined, "vermilion_inlay": vermilion_inlay_joined,
     **{f"petal_glass_{t}{end}": (lambda k, t=t, end=end: petal_glass_joined(t, bool(end), k)) for t in PETAL for end in ("", "_glint")},
     **{f"crystal_panel{end}": (lambda k, end=end: crystal_panel_joined(shipped_tile(f"crystal_panel{end}"), k)) for end in ("", "_off", "_amber", "_gold")},

@@ -104,6 +104,16 @@
     "neutron:crystal_spire",
     "neutron:cut_crystal",
     "neutron:ceramic_barrel",
-    "neutron:petal_hinge"
+    "neutron:petal_hinge",
+    "neutron:riveted_umber_bronze",
+    "neutron:riveted_umber_bronze_stairs",
+    "neutron:riveted_umber_bronze_slab",
+    "neutron:riveted_umber_bronze_upright_slab",
+    "neutron:umber_bronze",
+    "neutron:umber_bronze_stairs",
+    "neutron:umber_bronze_slab",
+    "neutron:umber_bronze_upright_slab",
+    "neutron:amberglass",
+    "neutron:amberglass_pane"
   ]
 }

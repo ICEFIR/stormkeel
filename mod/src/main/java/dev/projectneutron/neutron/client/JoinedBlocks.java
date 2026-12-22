@@ -42,7 +42,7 @@ final class JoinedBlocks {
 
     static void register() {
         CTTypeRegistry.register(Neighbors.TYPE);
-        for (String block : List.of("hearth_window", "bronze_trim", "vermilion_inlay")) {
+        for (String block : List.of("amberglass", "hearth_window", "bronze_trim", "vermilion_inlay")) {
             new Joined(block).register(block);
         }
         new Beam("gold_trim").register("gold_trim");
