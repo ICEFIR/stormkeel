@@ -15,6 +15,7 @@ pub mod factions;
 pub mod fire_control;
 pub mod fleet;
 pub mod fluid;
+pub mod great_works;
 pub mod handles;
 pub mod lag_comp;
 pub mod missile;
