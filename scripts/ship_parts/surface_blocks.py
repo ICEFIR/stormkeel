@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from typing import NamedTuple
 
+from ship_parts.block_grid import KINDS
+
 
 class Surface(NamedTuple):
     """Block ids by shape, written as in a command; empty when the material does not come in that shape."""
@@ -16,7 +18,7 @@ class Surface(NamedTuple):
     stairs: str = ""
     slab: str = ""
     wall: str = ""
-    other: str = ""   # pane, panel, chain or trapdoor
+    other: str = ""   # upright slab, pane, panel, chain or trapdoor
 
 
 def _family(cube: str, stem: str = "", wall: bool = True, other: str = "") -> Surface:
@@ -27,7 +29,8 @@ def _family(cube: str, stem: str = "", wall: bool = True, other: str = "") -> Su
 _IRON = _family("neutron:riveted_iron", other="neutron:riveted_iron_trapdoor")
 _BRONZE = _family("neutron:riveted_bronze")
 _BRONZE_DARK = _family("neutron:bronze_trim", wall=False)
-_GOLD = Surface("neutron:gold_trim")
+_GOLD = _family("neutron:gold_trim", wall=False, other="neutron:gold_trim_upright_slab")
+_DUSK = _family("neutron:dusk_plate", wall=False, other="neutron:dusk_plate_upright_slab")
 _RED_BRICK = _family("minecraft:red_nether_bricks", "minecraft:red_nether_brick")
 _HEARTH = Surface("neutron:hearth_window", other="neutron:hearth_window_pane")
 _CRYSTAL = Surface("neutron:crystal_panel", slab="neutron:crystal_panel_slab")
@@ -56,15 +59,16 @@ KOLDRUN: dict[str, Surface] = {
     "terracotta": _RED, "red_trim": _RED, "honey_glass": _HONEY, "slit": _HEARTH, "vent_glow": _EMBER, "bore_dark": _BORE,
 }
 ILORA: dict[str, Surface] = {
-    "ivory": _family("neutron:white_ceramic"), "ivory_hi": _family("minecraft:smooth_quartz", wall=False), "ivory_warm": _family("create:cut_limestone"),
-    "steel_lt": _family("create:cut_andesite"), "slate_rib": _family("neutron:dusk_rib", wall=False), "gunmetal": Surface("minecraft:smooth_basalt"),
-    "obsidian": _family("minecraft:polished_blackstone_bricks", "minecraft:polished_blackstone_brick"),
+    "ivory": _family("neutron:white_ceramic", other="neutron:white_ceramic_upright_slab"), "ivory_hi": _family("minecraft:smooth_quartz", wall=False), "ivory_warm": _family("create:cut_limestone"),
+    "steel_lt": _family("create:cut_andesite"), "slate_rib": _family("neutron:dusk_rib", wall=False), "gunmetal": _DUSK, "obsidian": _DUSK,
     "crimson": Surface("neutron:vermilion_inlay", slab="neutron:vermilion_inlay_slab"), "gold": _GOLD, "gold_dk": _GOLD, "gold_line": Surface("neutron:gilded_ceramic"),
     "sapphire": _CRYSTAL, "sapphire_hot": _CRYSTAL, "sapphire_dk": _CRYSTAL,
     "crystal_off": Surface("neutron:crystal_panel[lit=false]", slab="neutron:crystal_panel_slab[lit=false]"),
     "petal": Surface("neutron:petal_glass", other="neutron:petal_glass_panel"), "lamp": Surface("neutron:blossom_lamp"),
 }
+# Ships and towns of placed blocks name their blocks in `KINDS`. Where kinds share a tile, the first one speaks for it.
+HOLD: dict[str, Surface] = {k.tile: Surface(k.cube, k.stairs, k.slab, k.wall, k.other) for k in reversed(KINDS.values())}
 # Palette keys that no placed block stands for, and why.
 NOT_BLOCKS: dict[str, str] = {"gear_web": "moving machinery", "shell": "ammunition", "shell_tip": "ammunition"}
 SCENERY = "env_"   # keys with this start dress the landscape of a still
-SURFACES: dict[str, Surface] = {f"{empire}/{key}": s for empire, table in (("koldrun", KOLDRUN), ("ilora", ILORA)) for key, s in table.items()}
+SURFACES: dict[str, Surface] = {f"{empire}/{key}": s for empire, table in (("koldrun", KOLDRUN), ("hold", HOLD), ("ilora", ILORA)) for key, s in table.items()}
