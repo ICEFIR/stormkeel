@@ -1,63 +1,113 @@
-"""Clearance of moving parts: posed triangles that pass through each other.
+"""Clearance of moving parts: solids that share volume.
 
-`crossings` tests single poses for surfaces that cut each other. `check_motion` follows whole tables of moves,
-between the frames as well as on them, and looks for volume that two solids share. Parts that only touch are
-not reported by either.
+`meets` looks at single poses, `check_motion` follows whole tables of moves, between the frames as well as on them.
+Both are the same proof, worked out by the Rust program behind `ship_check`: a pose is a move that goes nowhere. Parts
+that only touch, sharing up to 0.0001 blocks of depth, are not reported by either.
 """
 from __future__ import annotations
 
-from collections.abc import Callable
-from math import ceil
+from collections.abc import Callable, Iterable
+from math import ceil, inf, nextafter
 
 import numpy as np
 
+from ship_parts import ship_check
 from ship_parts.block_mesh import BlockMesh
 from ship_parts.motion import Node, Pose, moved, world_matrices
 
-NUDGE = np.array([0.0021, 0.0017, 0.0013])  # breaks exact alignment, where a crossing would look like contact
-EPS = 1e-6
+
+class Matter:
+    """Convex solids where they stand in one pose, grouped by faces and corners per face. Never empty by accident."""
+
+    def __init__(self, groups: dict[tuple[int, int], np.ndarray]):
+        if not any(map(len, groups.values())):
+            raise ValueError("no solids; say `Matter.nothing()` if that is meant")
+        self.groups = groups  # (N, faces, corners, 3) each
+
+    @classmethod
+    def nothing(cls) -> Matter:
+        """Empty space, for a caller who means it."""
+        out = cls.__new__(cls)
+        out.groups = {}
+        return out
+
+    @classmethod
+    def of(cls, mesh: BlockMesh, name: str = "this mesh") -> Matter:
+        """All the matter of a mesh, proved to be behind everything that it draws: the only way from a mesh to matter."""
+        return _proved(_copied(mesh), mesh.triangles(), name)
+
+    @classmethod
+    def join(cls, parts: Iterable[Matter]) -> Matter:
+        parts, shapes = list(parts), {}
+        for p in parts:
+            for k, v in p.groups.items():
+                shapes.setdefault(k, []).append(v)
+        if parts and not shapes:
+            return cls.nothing()
+        return cls({k: np.concatenate(v) for k, v in shapes.items()})
+
+    def __add__(self, other: Matter) -> Matter:
+        return Matter.join([self, other])
+
+    def __len__(self) -> int:
+        return sum(map(len, self.groups.values()))
+
+    def moved(self, matrix: np.ndarray) -> Matter:
+        return Matter({k: moved(v, matrix) for k, v in self.groups.items()}) if len(self) else self
+
+    def farthest(self, centre: np.ndarray) -> float:
+        """Distance from `centre` to the farthest corner."""
+        return max(float(np.linalg.norm(v - centre, axis=-1).max()) for v in self.groups.values())
+
+    def near(self, centre: np.ndarray, reach: float) -> Matter:
+        """The solids that a part sweeping `reach` around `centre` could touch; `nothing` if all are farther away."""
+        out = {k: v[((v.max((1, 2)) > centre - reach) & (v.min((1, 2)) < centre + reach)).all(1)] for k, v in self.groups.items()}
+        return Matter(found) if (found := {k: v for k, v in out.items() if len(v)}) else Matter.nothing()
+
+    def runs(self) -> list[tuple[int, int, int]]:
+        return [v.shape[:3] for v in self.groups.values()]
 
 
-def _pierce(p: np.ndarray, q: np.ndarray, t: np.ndarray) -> np.ndarray:
-    """Whether segments p-q pass through triangles t, pairwise."""
-    a, u, v = t[:, 0], t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]
-    n = np.cross(u, v)
-    dp, dq = ((p - a) * n).sum(1), ((q - a) * n).sum(1)
-    cross = dp * dq < 0
-    s = dp / np.where(cross, dp - dq, 1.0)
-    w = p + (q - p) * s[:, None] - a
-    nn = np.maximum((n * n).sum(1), 1e-18)
-    b = (np.cross(u, w) * n).sum(1) / nn
-    c = (np.cross(w, v) * n).sum(1) / nn
-    return cross & (b > EPS) & (c > EPS) & (b + c < 1 - EPS)
+def _copied(mesh: BlockMesh) -> dict[tuple[int, int], np.ndarray]:
+    """The solids of a mesh as they are now, grouped as in `Matter`. What the mesh draws may be something else."""
+    shapes: dict[tuple[int, int], list[np.ndarray]] = {}
+    for f in mesh.solids:
+        shapes.setdefault(f.shape[:2], []).append(f)
+    out = {k: np.stack(v) for k, v in shapes.items()}
+    for v in out.values():
+        v.flags.writeable = False
+    return out
 
 
-def crossings(moving: np.ndarray, fixed: np.ndarray) -> int:
-    """Number of triangle pairs that pass through each other."""
-    if not len(moving) or not len(fixed):
-        return 0
-    moving = moving + NUDGE
-    m0, m1, f0, f1 = moving.min(1), moving.max(1), fixed.min(1), fixed.max(1)
-    near = ((f1 > m0.min(0)) & (f0 < m1.max(0))).all(1)
-    fixed, f0, f1 = fixed[near], f0[near], f1[near]
+def _proved(solids: dict[tuple[int, int], np.ndarray], drawn: np.ndarray, name: str) -> Matter:
+    """The matter of `name`, once each triangle it draws is proved to have one of its solids right behind it."""
+    if not solids:
+        raise ValueError(f"{name}: has no solids, so nothing could touch it")
+    out = Matter(solids)
+    numbers = [*(ship_check.points(f"{name}: solids", v, None, None, None, 3) for v in solids.values()), ship_check.points(f"{name}: faces", drawn, None, 3, 3)]
+    try:
+        bare = ship_check.ask({"check": "drawn", "solids": out.runs(), "triangles": len(drawn)}, numbers, bare=lambda n: type(n) is int and 0 <= n <= len(drawn))["bare"]
+    except ship_check.ShipCheckError as e:
+        raise ship_check.ShipCheckError(f"{name}: {e}") from None
+    if bare:
+        raise ValueError(f"{name}: {bare} of {len(drawn)} drawn triangles have no solid behind them, so a check would miss what they show; draw blocks with `BlockMesh.blocks`")
+    return out
+
+
+def meets_each(moving: list[Matter], fixed: Matter) -> list[bool]:
+    """For every set of solids, whether any of them shares volume with a `fixed` one. Only `fixed` may be `nothing`."""
+    if not moving or not all(map(len, moving)):
+        raise ValueError("a pose without solids, which nothing could touch")
     if not len(fixed):
-        return 0
-    near = ((m1 > f0.min(0)) & (m0 < f1.max(0))).all(1)
-    moving, m0, m1 = moving[near], m0[near], m1[near]
-    hit = np.ones((len(moving), len(fixed)), bool)
-    for k in range(3):
-        hit &= (m0[:, None, k] < f1[None, :, k]) & (m1[:, None, k] > f0[None, :, k])
-    i, j = np.nonzero(hit)
-    a, b = moving[i], fixed[j]
-    bad = np.zeros(len(i), bool)
-    for k in range(3):
-        bad |= _pierce(a[:, k], a[:, (k + 1) % 3], b) | _pierce(b[:, k], b[:, (k + 1) % 3], a)
-    return int(bad.sum())
+        return [False] * len(moving)
+    numbers = [ship_check.points("solids", v, None, None, None, 3) for m in (*moving, fixed) for v in m.groups.values()]
+    answers = lambda v: type(v) is list and len(v) == len(moving) and all(type(n) is bool for n in v)
+    return ship_check.ask({"check": "poses", "sets": [m.runs() for m in moving], "others": fixed.runs()}, numbers, found=answers)["found"]
 
 
-def near(fixed: np.ndarray, centre: np.ndarray, reach: float) -> np.ndarray:
-    """Static triangles that a part sweeping `reach` around `centre` could touch."""
-    return fixed[((fixed.max(1) > centre - reach) & (fixed.min(1) < centre + reach)).all(1)]
+def meets(moving: Matter, fixed: Matter) -> bool:
+    """Whether any solid shares volume with a `fixed` one."""
+    return meets_each([moving], fixed)[0]
 
 
 def steps(limits: tuple[float, float], step: float) -> np.ndarray:
@@ -66,18 +116,48 @@ def steps(limits: tuple[float, float], step: float) -> np.ndarray:
 
 
 class Sweep:
-    """Posed triangles of a node tree, with one line per colliding pose range."""
+    """Posed parts of a node tree, with one line per colliding pose range."""
 
     def __init__(self, meshes: dict[str, BlockMesh], nodes: list[Node]):
         self.nodes = nodes
         self.tris = {k: m.triangles() for k, m in meshes.items()}
         self.by_name = {n.name: n for n in nodes}
         self.found: list[str] = []
-        self.meshes = meshes
+        self._copies = {k: _copied(m) for k, m in meshes.items()}  # what happens to a mesh later is not half seen
+        self._built: dict[str, Matter] = {}
+
+    def built(self, mesh: str, name: str = "") -> Matter:
+        """Solids of a mesh as it is built, proved once to be behind all that it draws. `name` is the part to blame."""
+        if mesh not in self._built:
+            self._built[mesh] = _proved(self._copies[mesh], self.tris[mesh], name or mesh)
+        return self._built[mesh]
+
+    def carriers(self, names: list[str]) -> list[Node]:
+        """The nodes that decide where `names` stand."""
+        needed, left = set(), list(names)
+        while left:
+            n = self.by_name[left.pop()]
+            if n.name not in needed:
+                needed.add(n.name)
+                left += [k for k in (n.parent, n.aim) if k]
+        return [n for n in self.nodes if n.name in needed]
+
+    def _worlds(self, names: list[str], pose: Pose) -> dict[str, np.ndarray]:
+        unknown = [k for k in pose if k not in self.by_name or not self.by_name[k].travel]
+        if unknown:
+            raise KeyError(f"pose names that are not joints: {sorted(unknown)}")
+        nodes = self.carriers(names)
+        return world_matrices(nodes, {n.name: pose[n.name] for n in nodes if n.name in pose})
 
     def posed(self, names: list[str], pose: Pose) -> np.ndarray:
-        world = world_matrices(self.nodes, pose)
+        """Triangles of these parts, to measure what is seen."""
+        world = self._worlds(names, pose)
         return np.concatenate([moved(self.tris[self.by_name[n].mesh], world[n]) for n in names])
+
+    def matter(self, names: list[str], pose: Pose) -> Matter:
+        """Solids of these parts, to check what they touch. A part that has none is an error."""
+        world = self._worlds(names, pose)
+        return Matter.join(self.built(self.by_name[n].mesh, n).moved(world[n]) for n in names)
 
     def under(self, name: str) -> list[str]:
         """`name` and every real piece carried by it."""
@@ -98,226 +178,217 @@ class Sweep:
         if angles:
             self.found.append(f"{what}: {len(angles)} poses collide, {angles[0]} to {angles[-1]}")
 
+    def meet(self, what: str, posed: dict[str, Matter], fixed: Matter) -> None:
+        """Report the poses, by name, in which solids share volume with `fixed` ones."""
+        self.report(what, [k for k, n in zip(posed, meets_each(list(posed.values()), fixed)) if n])
+
 
 # --- Whole tables of moves -----------------------------------------------------------------------------
 
 Track = list[tuple[float, float]]  # (frame, value) corners with a constant push between them
 Tracks = dict[str, Track]
-FINE = 0.05      # blocks to which the moment of a hit is narrowed down
-SLOP = 0.005     # blocks a turning solid may leave the straight path it is tested along; straight moves leave it by none
-TURN = 10.0      # degrees a pair may turn before its boxes are renewed
-TOUCH = 1e-4     # solids must share more depth than this; flush faces do not
 
 
 def pose_from(tracks: Tracks, frame: float) -> Pose:
     return {name: float(np.interp(frame, *zip(*track))) for name, track in tracks.items()}
 
 
+LATEST = 1e6  # frames either way from 0, as in the program
+
+
+def _number(what: str, v: float, endless: bool = False) -> float:
+    """A plain finite number; only a time in a presence may be endless. Every number is looked at here before any sum."""
+    if isinstance(v, (bool, np.bool_)) or not isinstance(v, (int, float, np.integer, np.floating)) or not (abs(v) <= LATEST or endless and abs(v) == inf):
+        raise ValueError(f"{what}: {v!r} is not a number within {LATEST:,.0f} of 0")
+    return float(v)
+
+
+def _numbers(what: str, rows: Iterable[Iterable[float]], endless: bool = False) -> list[tuple[float, float]]:
+    return [(_number(what, a, endless), _number(what, b, endless)) for a, b in rows]
+
+
+def _names(what: str, names: Iterable[str]) -> list[str]:
+    listed = [] if isinstance(names, str) else list(names)
+    if isinstance(names, str) or not all(isinstance(n, str) for n in listed):
+        raise ValueError(f"{what}: {names!r} is not a list of names")
+    return listed
+
+
 def corners(tracks: Tracks) -> list[float]:
     return sorted({float(f) for track in tracks.values() for f, _ in track})
 
 
-def _meet(a: np.ndarray, b: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """Every pair (i, j) of boxes (low, high) of `a` and `b` that overlap."""
-    ka, kb = np.arange(len(a)), np.arange(len(b))
-    for _ in range(2):
-        if not len(ka) or not len(kb):
-            return ka[:0], kb[:0]
-        ka = ka[((a[ka, 1] > b[kb, 0].min(0) + TOUCH) & (a[ka, 0] < b[kb, 1].max(0) - TOUCH)).all(1)]
-        if len(ka):
-            kb = kb[((b[kb, 1] > a[ka, 0].min(0) + TOUCH) & (b[kb, 0] < a[ka, 1].max(0) - TOUCH)).all(1)]
-    pairs = [np.empty((0, 2), int)]
-    for i in range(0, len(ka), 512):
-        part = a[ka[i:i + 512]]
-        hit = np.ones((len(part), len(kb)), bool)
-        for k in range(3):
-            hit &= (part[:, None, 1, k] > b[None, kb, 0, k] + TOUCH) & (part[:, None, 0, k] < b[None, kb, 1, k] - TOUCH)
-        pairs.append(np.argwhere(hit) + (i, 0))
-    i, j = np.concatenate(pairs).T
-    return ka[i], kb[j]
+# When a part is there: from the first moment of each time until just before the second, in rising order. A part that
+# is not named is always there, one with no times never.
+Presence = dict[str, list[tuple[float, float]]]
 
 
-def _apart(directions: np.ndarray) -> list[np.ndarray]:
-    """Unit directions that differ by more than their sign."""
-    out: list[np.ndarray] = []
-    for d in directions:
-        size = np.linalg.norm(d)
-        if size > 1e-9 and all(abs(d @ e) < (1 - 1e-12) * size for e in out):
-            out.append(d / size)
+def absent(presence: Presence, t: float) -> set[str]:
+    """The parts that are not there at one moment."""
+    return {name for name, times in presence.items() if not any(a <= t < b for a, b in times)}
+
+
+def while_at_most(track: Track, limit: float) -> list[tuple[float, float]]:
+    """The times at which a track is not above `limit`, for `Presence`."""
+    track, limit = _numbers("track", track), _number("limit", limit)
+    out: list[tuple[float, float]] = []
+    begin = -inf if track[0][1] <= limit else None
+    for (t, v), (u, w) in zip(track, track[1:]):
+        if (v <= limit) != (w <= limit):
+            at = t + (u - t) * (limit - v) / (w - v)
+            if begin is None:
+                begin = at
+            else:
+                out.append((begin, nextafter(at, inf)))
+                begin = None
+    return [(a, b) for a, b in [*out, *([(begin, inf)] if begin is not None else [])] if a < b]
+
+
+def _shown(presence: Presence, first: float, last: float) -> dict[str, list[tuple[float, float]]]:
+    """First and last frame of every time that begins or ends between `first` and `last`, as the program takes them."""
+    for name, times in presence.items():
+        if not all(a < b for a, b in times) or any(b > c for (_, b), (c, _) in zip(times, times[1:])):
+            raise ValueError(f"{name}: times must rise and not overlap, but are {times}")
+    return {name: [(max(a, first), min(nextafter(b, -inf), last)) for a, b in times if a <= last and b > first] for name, times in presence.items()}
+
+
+def away(there: Presence, first: float, last: float) -> dict[str, list[tuple[float, float]]]:
+    """For a report: the times between two frames at which a part is not there, for each part that is away at all."""
+    out = {}
+    for name, times in there.items():
+        ends = [first, *(min(max(t, first), last) for pair in times for t in pair), last]
+        if gaps := [(a, b) for a, b in zip(ends[::2], ends[1::2]) if a < b]:
+            out[name] = gaps
     return out
 
 
-class _Solids:
-    """Convex pieces of one mesh: corners, face normals and edge directions, padded to equal length."""
-
-    def __init__(self, pieces: list[np.ndarray]):
-        corners, normals, edges = [], [], []
-        for f in pieces:
-            along = np.roll(f, -1, 1) - f
-            normals.append(_apart(np.cross(f, np.roll(f, -1, 1)).sum(1)))
-            edges.append(_apart(along.reshape(-1, 3)))
-            corners.append(np.unique(f.reshape(-1, 3), axis=0))
-        pad = lambda rows, last: np.array([[*r, *([r[-1] if last else np.zeros(3)] * (max(map(len, rows)) - len(r)))] for r in rows]).reshape(len(rows), -1, 3)
-        self.corners, self.normals, self.edges = pad(corners, True), pad(normals, False), pad(edges, False)
-        self.boxes = np.stack([self.corners.min(1), self.corners.max(1)], 1)
+# A surface of liquid: its name, the pools it fills (low and high x, low and high y, bottom), its height over time and
+# the parts that may dip into it. All its pools share the height.
+Pool = tuple[tuple[float, float], tuple[float, float], float]
+Surface = tuple[str, list[Pool], Track, set[str]]
+MOST_KEYS = 10_000  # pools times heights of one surface
+FILM = 0.002  # a pool less deep than this counts as dry, because nothing thinner can be checked
 
 
-def _shared(a: np.ndarray, step: np.ndarray, b: np.ndarray, axes: np.ndarray, span: np.ndarray, depth: float) -> np.ndarray:
-    """Part (from, to) of `span` in which solids `a`, moving by `step`, overlap still solids `b` along every axis, pairwise."""
-    here = np.linalg.norm(axes, axis=-1) > 0.5
-    pa, pb, v = np.einsum("nvk,nak->nav", a, axes), np.einsum("nvk,nak->nav", b, axes), np.einsum("nk,nak->na", step, axes)
-    lo, hi = span[:, 0].copy(), span[:, 1].copy()
-    for gap, rate in ((pa.max(2) - pb.min(2) - depth, v), (pb.max(2) - pa.min(2) - depth, -v)):  # overlap while gap + s rate > 0
-        still = np.abs(rate) < 1e-12
-        at = -gap / np.where(still, 1.0, rate)
-        lo = np.maximum(lo, np.where(here & (rate > 0) & ~still, at, -np.inf).max(1))
-        hi = np.minimum(hi, np.where(here & (rate < 0) & ~still, at, np.inf).min(1))
-        hi = np.where((here & still & (gap <= 0)).any(1), -np.inf, hi)
-    return np.stack([lo, hi], 1)
+def _liquid(name: str, pools: list[Pool], level: Track) -> dict[str, tuple[list[tuple[float, BlockMesh]], list[tuple[float, float]]]]:
+    """Each pool as a box that changes its height as the level does, and the times at which it is not dry."""
+    if not pools or not level or any(not a < b for (a, _), (b, _) in zip(level, level[1:])) or any(not (x[0] < x[1] and y[0] < y[1]) for x, y, _ in pools):
+        raise ValueError(f"{name}: a surface needs pools with a low and a high side, and heights at rising times")
+    if len(pools) * len(level) > MOST_KEYS:
+        raise ValueError(f"{name}: {len(pools)} pools with {len(level)} heights are too much for one check (at most {MOST_KEYS} together)")
+    out = {}
+    for i, (x, y, bottom) in enumerate(pools):
+        dry = bottom + FILM
+        turns = {t + (u - t) * (dry - v) / (w - v) for (t, v), (u, w) in zip(level, level[1:]) if min(v, w) < dry < max(v, w)}
+        keys, times = [], sorted(turns | {t for t, _ in level})
+        for t, height in zip(times, np.interp(times, *zip(*level)).tolist()):
+            box = BlockMesh()
+            box.box(x, y, (bottom, max(dry, height)), "liquid")
+            keys.append((t, box))
+        out[f"{name}, pool {i}"] = keys, while_at_most([(t, -v) for t, v in level], -dry)
+    return out
 
 
-def _first_shared(a: _Solids, i: np.ndarray, start: np.ndarray, step: np.ndarray, turn: np.ndarray, b: _Solids, j: np.ndarray, depth: float) -> float | None:
-    """Moment 0 to 1 at which any pair of convex solids first shares volume while `a` moves straight.
-
-    Convex solids are apart exactly when some face normal, or some product of two edges, separates them; for
-    a straight move each of these axes leaves one stretch of overlap, and they meet where all stretches do.
-    """
-    first = None
-    for k in range(0, len(i), 4096):
-        ii, jj, from_, by = (x[k:k + 4096] for x in (i, j, start, step))
-        span = np.tile((0.0, 1.0), (len(ii), 1))
-        for axes in (lambda: b.normals[jj], lambda: a.normals[ii] @ turn.T, lambda: _products(a.edges[ii] @ turn.T, b.edges[jj])):
-            span = _shared(from_, by, b.corners[jj], axes(), span, depth)
-            live = span[:, 0] < span[:, 1]
-            ii, jj, from_, by, span = ii[live], jj[live], from_[live], by[live], span[live]
-            if not len(ii):
-                break
-        else:
-            first = min(span[:, 0].min(), 1.0 if first is None else first)
-    return first
-
-
-def _products(a: np.ndarray, b: np.ndarray) -> np.ndarray:
-    c = np.cross(a[:, :, None], b[:, None]).reshape(len(a), -1, 3)
-    size = np.linalg.norm(c, axis=-1, keepdims=True)
-    return np.where(size > 1e-6, c / np.maximum(size, 1e-6), 0.0)
-
-
-class _Moves:
-    """One stretch of a table in which every joint moves at a constant rate."""
-
-    def __init__(self, s: Sweep, tracks: Tracks, gone: Callable[[float], set[str]]):
-        self.s, self.tracks, self.gone = s, tracks, gone
-        self.solids = {k: _Solids(m.solids) for k, m in s.meshes.items() if m.solids}
-        self.worlds: dict[float, dict[str, np.ndarray]] = {}
-        self.hidden: dict[float, set[str]] = {}
-
-    def world(self, t: float) -> dict[str, np.ndarray]:
-        if t not in self.worlds:
-            self.worlds[t], self.hidden[t] = world_matrices(self.s.nodes, pose_from(self.tracks, t)), self.gone(t)
-        return self.worlds[t]
-
-    def shown(self, name: str, t: float) -> bool:
-        self.world(t)
-        return name not in self.hidden[t]
-
-    def between(self, t: float, a: str, b: str) -> np.ndarray:
-        """`a` in the frame of `b`, where the parts of `b` stand still and square."""
-        w = self.world(t)
-        return np.linalg.solve(w[b], w[a])
-
-    def first_hit(self, a: str, b: str, t0: float, t1: float, ka: np.ndarray, kb: np.ndarray) -> float | None:
-        """Frame at which `a` cuts into `b`, or None when nothing of `a` meets `b` on the way."""
-        tm = (t0 + t1) / 2
-        m0, m, m1 = (self.between(t, a, b) for t in (t0, tm, t1))
-        if max(np.abs(m0 - m1).max(), np.abs(m0 - m).max()) < 1e-9:
-            return None  # they travel together; their contact was seen when they last moved
-        sa, sb = (self.solids[self.s.by_name[n].mesh] for n in (a, b))
-        p0, p, p1 = (moved(sa.corners[ka], x) for x in (m0, m, m1))
-        step = p1.mean(1) - p0.mean(1)
-        start = p - step[:, None] / 2  # as it stands halfway, slid back to the beginning
-        stray = np.maximum(np.abs(p0 - start), np.abs(p1 - start - step[:, None])).max((1, 2))
-        swept = np.stack([np.minimum(start, start + step[:, None]).min(1), np.maximum(start, start + step[:, None]).max(1)], 1)
-        i, j = _meet(swept + 1.5 * stray[:, None, None] * ((-1,), (1,)), sb.boxes[kb])
-        if not len(i):
-            return None
-        u, v = np.unique(i), np.unique(j)
-        if stray[u].max() <= SLOP:
-            depth = TOUCH if stray[u].max() < 1e-9 else SLOP
-            at = _first_shared(sa, ka[i], start[i], step[i], m[:3, :3], sb, kb[j], depth)
-            if at is None:
-                return None
-            t = t0 + (t1 - t0) * float(at)
-            if self.shown(a, t) and self.shown(b, t):
-                return t
-            if np.linalg.norm(step[u], axis=-1).max() <= FINE:
-                return None
-        first = self.first_hit(a, b, t0, tm, ka[u], kb[v])
-        return first if first is not None else self.first_hit(a, b, tm, t1, ka[u], kb[v])
-
-    def drivers(self, name: str, t0: float, t1: float) -> tuple[list[str], float, float]:
-        """Nodes that turn `name`, itself and its carriers included, with the degrees turned and blocks slid between them."""
-        pivots, degrees, blocks, n = [], 0.0, 0.0, self.s.by_name[name]
-        while n:
-            push = abs(np.subtract(*(np.interp(t, *zip(*self.tracks[n.name])) for t in (t0, t1)))) if n.travel and n.name in self.tracks else 0.0
-            if n.travel and n.slide is not None:
-                blocks += push * float(np.linalg.norm(n.slide))
-            elif push or n.aim:
-                pivots.append(n.name)
-                degrees += push if n.travel else 90.0  # an aimed link follows its target, never through a right angle
-            n = self.s.by_name.get(n.parent)
-        return pivots, float(degrees), float(blocks)
-
-    def run(self, t0: float, t1: float) -> list[tuple[str, str, float]]:
-        names = [n.name for n in self.s.nodes if n.mesh and not n.effect and n.mesh in self.solids and (self.shown(n.name, t0) or self.shown(n.name, t1))]
-        turn = {}
-        bounds = []
-        for n in names:
-            box = self.solids[self.s.by_name[n].mesh].boxes
-            lo, hi = box[:, 0].min(0), box[:, 1].max(0)
-            ends = np.array([[(lo, hi)[i][0], (lo, hi)[j][1], (lo, hi)[k][2]] for i in (0, 1) for j in (0, 1) for k in (0, 1)])
-            pivots, turn[n], blocks = self.drivers(n, t0, t1)
-            parts = max(1, ceil(turn[n] / TURN))
-            times = np.linspace(t0, t1, parts + 1)
-            at = np.stack([moved(ends, self.world(t)[n]) for t in times])
-            arm = max((np.linalg.norm(at[k] - self.world(t)[p][:3, 3], axis=-1).max() for k, t in enumerate(times) for p in pivots), default=0.0)
-            w = np.radians(turn[n] / parts)
-            slack = (arm * w * w + 2 * w * blocks / parts) / 8  # an arc leaves its chord by no more
-            bounds.append((at.min((0, 1)) - slack, at.max((0, 1)) + slack))
-        bounds = np.array(bounds)
-        close = ((bounds[:, None, 1] > bounds[None, :, 0] + TOUCH) & (bounds[:, None, 0] < bounds[None, :, 1] - TOUCH)).all(2)
-        hits = []
-        for i, j in np.argwhere(np.triu(close, 1)):
-            a, b = sorted((names[i], names[j]), key=lambda n: len(self.solids[self.s.by_name[n].mesh].boxes))
-            times = np.linspace(t0, t1, max(1, ceil((turn[a] + turn[b]) / TURN)) + 1)
-            ka, kb = (np.arange(len(self.solids[self.s.by_name[n].mesh].boxes)) for n in (a, b))
-            hit = next((h for u, v in zip(times, times[1:]) if (h := self.first_hit(a, b, u, v, ka, kb)) is not None), None)
-            if hit is not None:
-                hits.append((a, b, float(hit)))
-        return hits
-
-
-def check_motion(s: Sweep, tracks: Tracks, stretches: list[tuple[float, float]] | None = None, gone: Callable[[float], set[str]] = lambda t: set()) -> list[str]:
-    """Every part of the tree against every part that moves relative to it, both sides of the ship on their own.
+def check_motion(s: Sweep, tracks: Tracks, stretches: list[tuple[float, float]] | None = None, there: Presence = {}, *, shapes: dict[str, list[tuple[float, BlockMesh]]] = {},
+                 allowed: Iterable[tuple[str, str, float, float, float]] = (), expected: Iterable[str] = (), surfaces: Iterable[Surface] = ()) -> list[str]:
+    """Every part of the tree against every part with a joint between them, both sides of the ship on their own.
 
     Every pair of convex solids is tested for shared volume, so faces on the same grid lines and solids inside
-    one another count, and faces that only touch do not. Straight moves are exact along their whole path. A turn
-    is cut into chords that leave its arc by at most SLOP, so contact shallower than twice that, or between solids
-    thinner than that, can pass. Not compared: parts fixed to each other, and what `gone` hides, which must not
-    come and go again within one stretch.
+    one another count, and faces that only touch do not. A pair passes only when it is proved clear all the way:
+    straight moves exactly, turns by limits on how far their paths can bend. Turning solids that come within about
+    0.0002 blocks without lying flush cannot be told from contact and are reported.
+
+    Without `stretches` the whole time from the first key of any joint to the last is looked at. A call with `shapes` or
+    `surfaces` must name them, because those change also while no joint moves, and so must one in which `there` lets a
+    part come or go outside that time.
+
+    Joints without a track stand at 0, and parts at rest are looked at like all others. Not compared: parts without
+    a joint between them, which are built as one piece, nodes that are only an effect, and a part while `there` says it
+    is away. `ship_check` lists what is accepted; anything else is an error. All stretches in one call share the work
+    between the threads.
+
+    `shapes` gives a part other meshes over time, in place of its own: the same solids in the same order, each only
+    stretched along the axes and shifted. Corners move straight from one to the next; before the first and after the
+    last it stays as it is. Such a part is compared with every other, also without a joint.
+
+    `allowed` names two parts that must touch, between which frames, and how deep they may enter one another then.
+    Where times overlap the greater depth counts; at all other times the pair must stay clear. As everywhere, 0.0001
+    blocks more are only touching. A gap up to about 0.01 blocks is touching. A pair that never touches is reported,
+    unless some of its times were looked at only in part or none of them at all.
+    Depth counts for each pair of single solids, along the way on which they come apart soonest, and not for the parts
+    as a whole. Thin layers can hide a deep overlap: two cubes in the same place are 1 block deep in one another, but
+    with each built of ten flat layers no two layers are deeper than 0.1.
+
+    `expected` names parts that must take part: real pieces of the tree that are there at some moment.
+
+    `surfaces` are liquids, see `Surface`. Moving parts must stay out of them, except those that may dip. Only the space
+    between bottom and level counts, and nothing while that is less than `FILM`.
     """
-    ends = corners(tracks)
-    found: dict[tuple[str, str], list[float]] = {}
-    for t0, t1 in stretches if stretches is not None else list(zip(ends, ends[1:])):
-        for a, b, t in _Moves(s, tracks, gone).run(t0, t1):
-            found.setdefault((a, b), []).append(t)
-    return [f"{a} cuts into {b} at frame {', '.join(f'{t:.4g}' for t in at[:4])}" for (a, b), at in found.items()]
+    tracks = {name: _numbers(f"track of {name}", track) for name, track in tracks.items()}
+    there = {name: _numbers(f"times of {name}", times, endless=True) for name, times in there.items()}
+    shapes = {name: [(_number(f"shapes of {name}", t), mesh) for t, mesh in keys] for name, keys in shapes.items()}
+    allowed = [(*_names("allowed", (a, b)), _number("allowed", t), _number("allowed", u), _number("allowed", deep)) for a, b, t, u, deep in allowed]
+    expected = _names("expected", expected)
+    surfaces = [(name, [(*_numbers(name, (x, y)), _number(name, bottom)) for x, y, bottom in where], _numbers(name, level), _names(name, may)) for name, where, level, may in surfaces]
+    if stretches is None:
+        if shapes or surfaces:
+            raise ValueError("name the stretches to look at: shapes and surfaces change also while no joint moves")
+        ends = corners(tracks) or [0.0]
+        for name, times in there.items():
+            for t in (t for pair in times for t in pair if abs(t) != inf and not ends[0] <= t <= ends[-1]):
+                raise ValueError(f"{name}: comes or goes at frame {t:g}, but only frames {ends[0]:g} to {ends[-1]:g} would be looked at; name the stretches")
+        stretches = list(zip(ends, ends[1:])) or [(ends[0], ends[0])]
+    if not stretches:
+        raise ValueError("no stretch of frames to look at")
+    stretches = _numbers("stretches", stretches)
+    parts = {n.name: n for n in s.nodes if n.mesh and not n.effect}
+    for name in {*shapes, *expected, *(n for a in allowed for n in a[:2]), *(n for _, _, _, dips in surfaces for n in dips)}:
+        if name not in parts:
+            raise ValueError(f"{name}: there is no such part in the tree, or it has no mesh or is only an effect")
+    pools, liquid, dips = {}, {}, {}
+    for name, where, level, may in surfaces:
+        for pool, filled in _liquid(name, where, level).items():
+            pools[pool], liquid[pool], dips[pool] = filled, name, sorted(may)
+    if len(liquids := {name for name, *_ in surfaces}) != len(surfaces) or (liquids | pools.keys()) & s.by_name.keys():
+        raise ValueError(f"surfaces need names of their own, but are called {sorted(liquids)}")
+    if len(parts) + len(pools) < 2:
+        raise ValueError("there are no two parts to compare")
+    for name in there:
+        if name not in s.by_name:
+            raise ValueError(f"{name}: there is no such part to hide")
+    shown = _shown({**there, **{pool: times for pool, (_, times) in pools.items()}}, min(a for a, _ in stretches), max(b for _, b in stretches))
+    for name in expected:
+        if name in shown and not any(a <= d and c <= b for a, b in shown[name] for c, d in stretches):
+            raise ValueError(f"{name}: is expected, but never there")
+    used = {n.mesh: s.built(n.mesh, n.name) for n in parts.values() if n.name not in shapes}
+    changing = {name: [(t, f"{name} at frame {t:g}, shape {i}", mesh) for i, (t, mesh) in enumerate(keys)] for name, keys in {**shapes, **{pool: keys for pool, (keys, _) in pools.items()}}.items()}
+    if used.keys() & (names := {label for keys in changing.values() for _, label, _ in keys}):
+        raise ValueError(f"meshes are called as shapes are: {sorted(used.keys() & names)}")
+    used |= {label: Matter.of(mesh, label) for keys in changing.values() for _, label, mesh in keys}
+    known, depths, pairs = {*s.by_name, *pools}, {TOUCH: 0.0, **{a[4] + TOUCH: a[4] for a in allowed}}, {frozenset(a[:2]) for a in allowed}
+    real = lambda h: (type(h) is dict and h.keys() == {"stretch", "part", "into", "at", "deep"} and type(h["stretch"]) is int and 0 <= h["stretch"] < len(stretches) and h["part"] in known and h["into"] in known
+                      and h["deep"] in depths and ship_check.is_number(h["at"]) and stretches[h["stretch"]][0] <= h["at"] <= stretches[h["stretch"]][1])
+    answer = ship_check.ask({
+        "check": "motion", "nodes": ship_check.nodes_sent([*s.nodes, *(Node(pool) for pool in pools)]), "tracks": tracks, "stretches": stretches, "shown": shown,
+        "meshes": [(k, m.runs()) for k, m in used.items()], "shapes": {name: [(t, label) for t, label, _ in keys] for name, keys in changing.items()}, "allowed": allowed, "liquids": dips,
+    }, [ship_check.points("solids", v, None, None, None, 3) for m in used.values() for v in m.groups.values()],
+        found=lambda v: type(v) is list and all(map(real, v)), untouched=lambda v: type(v) is list and all(type(p) is list and len(p) == 2 and frozenset(p) in pairs for p in v))
+    found: dict[str, list[float]] = {}
+    for h in answer["found"]:
+        a, b = h["part"], h["into"]
+        if a in pools or b in pools:
+            what = f"{b} dips into {liquid[a]}" if a in pools else f"{a} dips into {liquid[b]}"
+        else:
+            what = f"{a} goes more than {deep:g} into {b}" if (deep := depths[h["deep"]]) else f"{a} cuts into {b}"
+        found.setdefault(what, []).append(h["at"])
+    return [f"{what} at frame {', '.join(f'{t:.4g}' for t in at[:4])}" for what, at in found.items()] + [f"{a} never touches {b}" for a, b in answer["untouched"]]
 
 
 # --- Loads -------------------------------------------------------------------------------------------------
 
 CONTACT = 0.02   # blocks between a load and what bears, carries or pushes it that still count as touching
 STRIDE = 0.1     # blocks anything may travel between two looks at a load
+TOUCH = 1e-4     # depth and overlap up to this are only touching, as in the program
 
 
 def _boxes(boxes: np.ndarray, matrix: np.ndarray) -> np.ndarray:
@@ -345,15 +416,15 @@ def check_held(s: Sweep, tracks: Tracks, loads: dict[str, dict[str, float]], pus
     must bear the load on both sides of its middle, along and across. From one look to the next one holder must
     stay, so hand-overs overlap, and a load that moves at all, up and down included, must move exactly as a holder
     does, or straight along x with its pusher touching it from behind. The play is for touching, not for drifting.
-    Loads, holders and pushers must stand square to the ship.
+    Loads, holders and pushers must stand square to the ship. Each of their solids counts as the box around it, so a
+    slope or a round part bears as if it were filled up to that box.
     """
     needed = {*loads, *pushers.values(), *(n for holders in loads.values() for n in holders)}
     for n in reversed(s.nodes):  # parents come first in the tree, so this gathers every carrier of a carrier
         if n.name in needed and n.parent:
             needed.add(n.parent)
     nodes, tracks = [n for n in s.nodes if n.name in needed], {k: v for k, v in tracks.items() if k in needed}
-    part = {n: s.by_name[n].mesh for n in {*loads, *pushers.values(), *(h for holders in loads.values() for h in holders)}}
-    solids = {k: np.array([[f.min((0, 1)), f.max((0, 1))] for f in s.meshes[k].solids]) for k in {*part.values()}}
+    solids = {n: np.concatenate([np.stack([v.min((1, 2)), v.max((1, 2))], 1) for v in s.built(s.by_name[n].mesh, n).groups.values()]) for n in {*loads, *pushers.values(), *(h for holders in loads.values() for h in holders)}}
     ends, found = corners(tracks), {}
     looks: list[float] = []
     for a, b in zip(ends, ends[1:]):
@@ -367,10 +438,10 @@ def check_held(s: Sweep, tracks: Tracks, loads: dict[str, dict[str, float]], pus
             if load in hidden:
                 before.pop(load, None)
                 continue
-            body = _boxes(solids[part[load]], world[load])
+            body = _boxes(solids[load], world[load])
             size = (body[:, 1] - body[:, 0]).prod(1)
             middle = (body.mean(1) * size[:, None]).sum(0) / size.sum()
-            touch = {n: r for n, play in holders.items() if len(r := _bearing(body, _boxes(solids[part[n]], world[n]), play))}
+            touch = {n: r for n, play in holders.items() if len(r := _bearing(body, _boxes(solids[n], world[n]), play))}
             rests = np.concatenate(list(touch.values())) if touch else np.empty((0, 2, 2))
             if not len(rests) or (rests[:, 0].min(0) > middle[:2]).any() or (rests[:, 1].max(0) < middle[:2]).any():
                 found.setdefault(f"{load} is not held", []).append(t)
@@ -381,7 +452,7 @@ def check_held(s: Sweep, tracks: Tracks, loads: dict[str, dict[str, float]], pus
                 if held and touch and not held & set(touch):
                     found.setdefault(f"{load} changes hands without an overlap", []).append(t)
                 if np.linalg.norm(step) > 1e-9 and not any(np.abs(at[n] - was[n] - step).max() < 1e-9 for n in held & set(touch)):
-                    push, way = _boxes(solids[part[pushers[load]]], world[pushers[load]]), np.sign(step[0])
+                    push, way = _boxes(solids[pushers[load]], world[pushers[load]]), np.sign(step[0])
                     face, back = (push[:, 1, 0], body[:, 0, 0]) if way > 0 else (-push[:, 0, 0], -body[:, 1, 0])
                     level = ((push[:, None, 1, 1:] > body[None, :, 0, 1:]) & (push[:, None, 0, 1:] < body[None, :, 1, 1:])).all(2)
                     near = (np.abs(face[:, None] - back[None]) <= CONTACT + 1e-9) & level

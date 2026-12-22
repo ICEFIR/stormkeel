@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "XXX",
+    "XXX"
+  ],
+  "key": {
+    "X": {
+      "item": "neutron:brass_plate"
+    }
+  },
+  "result": {
+    "id": "neutron:brass_plate_wall",
+    "count": 6
+  }
+}

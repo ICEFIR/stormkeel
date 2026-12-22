@@ -1,0 +1,14 @@
+{
+  "variants": {
+    "axis=x": {
+      "model": "neutron:block/red_canvas_seam"
+    },
+    "axis=y": {
+      "model": "neutron:block/red_canvas_seam_upright"
+    },
+    "axis=z": {
+      "model": "neutron:block/red_canvas_seam",
+      "y": 90
+    }
+  }
+}

@@ -59,6 +59,17 @@
     "neutron:dusk_window",
     "neutron:petal_glass_vein",
     "neutron:crystal_window",
-    "neutron:crystal_panel_upright_slab"
+    "neutron:crystal_panel_upright_slab",
+    "neutron:brass_plate",
+    "neutron:brass_plate_stairs",
+    "neutron:brass_plate_slab",
+    "neutron:brass_plate_upright_slab",
+    "neutron:brass_plate_wall",
+    "neutron:brass_window",
+    "neutron:brass_window_pane",
+    "neutron:cream_plaster",
+    "neutron:cream_plaster_upright_slab",
+    "neutron:deepslate_tile_upright_slab",
+    "neutron:copper_shingle_upright_slab"
   ]
 }

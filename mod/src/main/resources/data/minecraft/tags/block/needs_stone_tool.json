@@ -23,6 +23,12 @@
     "neutron:dusk_plate_stairs",
     "neutron:dusk_plate_slab",
     "neutron:dusk_plate_upright_slab",
-    "neutron:dusk_window"
+    "neutron:dusk_window",
+    "neutron:brass_plate",
+    "neutron:brass_plate_stairs",
+    "neutron:brass_plate_slab",
+    "neutron:brass_plate_upright_slab",
+    "neutron:brass_plate_wall",
+    "neutron:copper_shingle_upright_slab"
   ]
 }
