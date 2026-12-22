@@ -101,6 +101,22 @@ class MinecraftCopyTest(unittest.TestCase):
             self.assertIn(f"-Dfml.modFolders=neutron%%{build}/classes/java/main", said["args"])
             self.assertEqual((build / "native/libneutron_ffi.so").read_text(), "native 1")
 
+    def test_the_ship_module_has_its_own_build_folders_and_tests(self) -> None:
+        ships = self.root / "ships"
+        (ships / "src").mkdir(parents=True)
+        (ships / "src/Tests.java").write_text("    @GameTest\n" * 3)
+        (ships / "source").write_text("class of the ships")
+        shutil.copy2(self.mod / "java", ships / "java")
+        copy = self.start("server", "--project", "ships", MINECRAFT_PORT="25701")
+        said = self.said(ships / "runs/25701/game", copy)
+        self.assertIn(f"-Dfml.modFolders=neutron%%{ships}/runs/25701/build/classes/java/main", said["args"])
+        self.assertEqual((ships / "runs/25701/build/classes/java/main/Mod.class").read_text(), "class of the ships")
+        self.assertEqual((ships / "runs/25701/build/native/libneutron_ffi.so").read_text(), "native 1")
+        self.assertEqual(sorted(p.name for p in self.mod.iterdir()), ["gradlew", "java", "run", "source", "src"])  # the mod is untouched
+        for tests, result in (("2", 1), ("3", 0)):  # counts the tests of the ships, not of the mod
+            run = self.start("gameTestServer", "--project", "ships", MINECRAFT_PORT="25711", TESTS=tests, CODE="0")
+            self.assertEqual(run.wait(30), result)
+
     def test_a_later_build_does_not_change_a_running_copy(self) -> None:
         old = self.start("server", MINECRAFT_PORT="25701")
         self.said(self.folder("25701"), old)

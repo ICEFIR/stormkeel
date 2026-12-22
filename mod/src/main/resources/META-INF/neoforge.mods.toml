@@ -39,3 +39,10 @@ type="required"
 versionRange="${sable_version_range}"
 ordering="AFTER"
 side="BOTH"
+
+# Our own ship engine, in development. Two ship engines in one game would both claim every ship.
+[[dependencies.${mod_id}]]
+modId="neutron_ships"
+type="incompatible"
+reason="Stormkeel still flies its ships with Sable."
+side="BOTH"
