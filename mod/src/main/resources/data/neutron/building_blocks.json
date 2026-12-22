@@ -239,6 +239,43 @@
       "tool": "pickaxe",
       "stone_tool": true
     },
+    "neutron:rune_plate": {
+      "default": {
+        "lit": "false",
+        "orientation": "north_up",
+        "sign": "flame"
+      },
+      "light": {
+        "lit=false": 0,
+        "lit=true": 7
+      },
+      "tool": "pickaxe",
+      "stone_tool": true
+    },
+    "neutron:rune_inlay": {
+      "default": {
+        "glow": "dull"
+      },
+      "light": {
+        "glow=dark": 0,
+        "glow=dull": 2,
+        "glow=lit": 7
+      },
+      "tool": "pickaxe",
+      "stone_tool": true
+    },
+    "neutron:ember_line": {
+      "default": {
+        "glow": "dull"
+      },
+      "light": {
+        "glow=dark": 0,
+        "glow=dull": 2,
+        "glow=lit": 7
+      },
+      "tool": "pickaxe",
+      "stone_tool": true
+    },
     "neutron:hearth_window": {
       "default": {},
       "light": {
@@ -1143,6 +1180,54 @@
       "result": "neutron:ember_seam",
       "count": 8
     },
+    "neutron:rune_plate": {
+      "width": 3,
+      "grid": [
+        "neutron:riveted_bronze",
+        "minecraft:polished_blackstone",
+        "neutron:riveted_bronze",
+        "minecraft:polished_blackstone",
+        "minecraft:magma_block",
+        "minecraft:polished_blackstone",
+        "neutron:riveted_bronze",
+        "minecraft:polished_blackstone",
+        "neutron:riveted_bronze"
+      ],
+      "result": "neutron:rune_plate",
+      "count": 4
+    },
+    "neutron:rune_inlay": {
+      "width": 3,
+      "grid": [
+        "minecraft:blackstone",
+        "minecraft:blackstone",
+        "minecraft:blackstone",
+        "minecraft:blackstone",
+        "minecraft:magma_block",
+        "minecraft:blackstone",
+        "minecraft:blackstone",
+        "minecraft:blackstone",
+        "minecraft:blackstone"
+      ],
+      "result": "neutron:rune_inlay",
+      "count": 8
+    },
+    "neutron:ember_line": {
+      "width": 3,
+      "grid": [
+        "minecraft:blackstone",
+        "minecraft:blackstone",
+        "minecraft:blackstone",
+        "minecraft:magma_block",
+        "minecraft:magma_block",
+        "minecraft:magma_block",
+        "minecraft:blackstone",
+        "minecraft:blackstone",
+        "minecraft:blackstone"
+      ],
+      "result": "neutron:ember_line",
+      "count": 8
+    },
     "neutron:hearth_window": {
       "width": 3,
       "grid": [
@@ -1990,5 +2075,10 @@
       "result": "neutron:copper_shingle_upright_slab",
       "count": 2
     }
-  }
+  },
+  "borrowed_textures": [
+    "create:block/copper/copper_roof_top",
+    "create:block/copper/copper_shingles",
+    "minecraft:block/deepslate_tiles"
+  ]
 }

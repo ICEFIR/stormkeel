@@ -1,0 +1,13 @@
+{
+  "variants": {
+    "glow=dark": {
+      "model": "neutron:block/ember_line_dark"
+    },
+    "glow=dull": {
+      "model": "neutron:block/ember_line_dull"
+    },
+    "glow=lit": {
+      "model": "neutron:block/ember_line_lit"
+    }
+  }
+}
