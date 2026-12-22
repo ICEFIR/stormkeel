@@ -24,8 +24,8 @@ RESOURCES = Path(__file__).resolve().parents[2] / "mod" / "src" / "main" / "reso
 SIDE = ("side", "all", "texture", "wall", "pane", "north", "front", "bars", "edge", "particle")
 TOP = ("top", "up", "end", "all", "texture", "wall", "side", "edge", "pane", "particle")
 # How strongly a block's own light shows. Ours go by material, with the inks of its tile that shine, and only in states that give light.
-GLOW = {"hearth_window": (0.75, "opq"), "blossom_lamp": (0.9, "lmns"), "crystal_panel": (0.5, "abcde"), "honeyglass": (0.35, "hijk"), "petal_glass": (0.3, "uvwx"),
-        "ember_plate": (0.9, "st"), "ember_seam": (0.9, "st"), "rune_plate": (0.9, "z"), "rune_inlay": (0.3, "abcdefghi"), "ember_line": (0.3, "abc"), "dusk_window": (0.9, "wlg"), "brass_window": (0.75, "opq"), "petal_glass_vein": (0.3, "uvwx"), "crystal_window": (0.3, "uvmn")}
+GLOW = {"hearth_window": (0.75, "opq"), "blossom_lamp": (0.9, "lmns"), "crystal_panel": (0.5, "abcde"), "honeyglass": (0.35, "hijk"), "quenchglass": (0.15, "hijk"), "petal_glass": (0.3, "uvwx"),
+        "ember_plate": (0.9, "st"), "ember_seam": (0.9, "st"), "rune_plate": (0.9, "z"), "rune_inlay": (0.3, "abcdefghi"), "ember_line": (0.3, "abc"), "dusk_window": (0.9, "wlg"), "gallery_window": (0.9, "wlg"), "brass_window": (0.75, "opq"), "petal_glass_vein": (0.3, "uvwx"), "crystal_window": (0.3, "uvmn")}
 OTHER_GLOW = {f"minecraft:{k}": v for k, v in {
     "glowstone": 0.8, "sea_lantern": 0.8, "shroomlight": 0.8, "ochre_froglight": 0.8, "verdant_froglight": 0.8, "pearlescent_froglight": 0.8, "jack_o_lantern": 0.5, "beacon": 0.8,
     "lantern": 0.8, "soul_lantern": 0.6, "campfire": 0.6, "soul_campfire": 0.5, "end_rod": 0.8, "torch": 0.8, "soul_torch": 0.6, "crying_obsidian": 0.4, "magma_block": 0.35,
@@ -219,6 +219,8 @@ class GameFiles:
                                  for e in elements if name in e.get("faces", {}) and "rotation" not in e), key=lambda c: c[0], default=(0, {}))
             if area >= 128 and not plain.endswith(MODELED_ENDS):   # smaller parts say little about a whole side
                 shown = _drawn(element, element["faces"][name], shown, skin)
+            if "slant" in skin and name == ("up" if "_shallow_slope" in entry["model"] else "south"):   # its texture runs evenly along this axis too
+                shown = shown._replace(texture=_texture(skin, "#slant"))
             x, y = entry.get("x", 0), entry.get("y", 0)
             world = next(n for n, (o, _, _) in SIDES.items() if o == _turned(outward, x, y))
             if entry.get("uvlock"):

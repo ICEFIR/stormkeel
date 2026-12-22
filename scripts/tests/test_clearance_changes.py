@@ -232,7 +232,7 @@ class SurfaceTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.dip(2, [(0, 1)], {"ghost"})
         self.assertEqual(self.dip(2, [(0, 3), (1, 1)]), ["a dips into lava at frame 0"])
-        for wrong in (np.nan, np.inf, -np.inf, 1e308, True, None):
+        for wrong in (np.nan, np.inf, -np.inf, 1e308, True, None, np.iinfo(np.int64).min, np.int64(-2**63), np.int32(-2**31)):
             for level in ([(0, 3), (1, wrong)], [(0, 3), (wrong, 1)], [(wrong, 3)]):
                 with self.subTest(level), self.assertRaises(ValueError):
                     self.dip(2, level)
@@ -250,8 +250,10 @@ class SurfaceTests(unittest.TestCase):
     def test_more_than_can_be_done_is_refused_at_once(self) -> None:
         cube = box(UNIT, UNIT, UNIT)
         parts = [Node(f"p{k}", mesh="a", travel="x", at=(3.0 * k, 0, 0), slide=(1.0, 0, 0)) for k in range(100)]
-        with self.assertRaisesRegex(ship_check.ShipCheckError, "too much for one check"):
-            check_motion(Sweep({"a": cube}, parts), {"p0": [(t, 0) for t in range(4100)]})
+        check_all = lambda keys: check_motion(Sweep({"a": cube}, parts), {"p0": [(t, 0) for t in range(keys)]})
+        with self.assertRaisesRegex(ship_check.ShipCheckError, "too much for one check: 4099 cuts of the time and 100 parts"):
+            check_all(4100)
+        self.assertEqual(check_all(1401), [])  # 1,400 cuts times 4,950 pairs is well below the limit
         with self.assertRaises(ValueError):
             check(box(UNIT, UNIT, UNIT), box(*FAR), surfaces=[("a", [(UNIT, UNIT, 0.0)], [(0, 1)], set())])
 
