@@ -1,0 +1,13 @@
+{
+  "variants": {
+    "type=bottom": {
+      "model": "neutron:block/dusk_rib_slab"
+    },
+    "type=double": {
+      "model": "neutron:block/dusk_rib"
+    },
+    "type=top": {
+      "model": "neutron:block/dusk_rib_slab_top"
+    }
+  }
+}

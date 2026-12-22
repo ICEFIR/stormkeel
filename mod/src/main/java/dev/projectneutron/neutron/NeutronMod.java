@@ -26,7 +26,7 @@ public final class NeutronMod {
             NativeSimBridge.ABI_VERSION
         );
 
-        // Mod-lifecycle registrations: 7 playable blocks, 10 items + creative tab, 32 SoundEvents & CustomPacketPayloads.
+        // Mod-lifecycle registrations: machines, building blocks, items + creative tabs, 32 SoundEvents & CustomPacketPayloads.
         NeutronBlocks.register(modEventBus);
         NeutronItems.register(modEventBus);
         NeutronSounds.register(modEventBus);

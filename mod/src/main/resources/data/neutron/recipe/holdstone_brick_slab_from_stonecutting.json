@@ -1,0 +1,10 @@
+{
+  "type": "minecraft:stonecutting",
+  "ingredient": {
+    "item": "neutron:holdstone_bricks"
+  },
+  "result": {
+    "id": "neutron:holdstone_brick_slab",
+    "count": 2
+  }
+}

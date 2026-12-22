@@ -1,0 +1,16 @@
+{
+  "variants": {
+    "axis=x": {
+      "model": "neutron:block/holdstone_pillar_horizontal",
+      "x": 90,
+      "y": 90
+    },
+    "axis=y": {
+      "model": "neutron:block/holdstone_pillar"
+    },
+    "axis=z": {
+      "model": "neutron:block/holdstone_pillar_horizontal",
+      "x": 90
+    }
+  }
+}

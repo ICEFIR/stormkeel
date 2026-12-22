@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "BB",
+    "BB"
+  ],
+  "key": {
+    "B": {
+      "item": "neutron:riveted_bronze"
+    }
+  },
+  "result": {
+    "id": "neutron:bronze_trim",
+    "count": 4
+  }
+}

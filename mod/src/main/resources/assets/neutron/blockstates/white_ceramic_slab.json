@@ -1,0 +1,13 @@
+{
+  "variants": {
+    "type=bottom": {
+      "model": "neutron:block/white_ceramic_slab"
+    },
+    "type=double": {
+      "model": "neutron:block/white_ceramic"
+    },
+    "type=top": {
+      "model": "neutron:block/white_ceramic_slab_top"
+    }
+  }
+}

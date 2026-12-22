@@ -1,0 +1,13 @@
+{
+  "variants": {
+    "type=bottom": {
+      "model": "neutron:block/holdstone_brick_slab"
+    },
+    "type=double": {
+      "model": "neutron:block/holdstone_bricks"
+    },
+    "type=top": {
+      "model": "neutron:block/holdstone_brick_slab_top"
+    }
+  }
+}

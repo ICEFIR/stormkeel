@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "HH",
+    "HH"
+  ],
+  "key": {
+    "H": {
+      "item": "neutron:holdstone"
+    }
+  },
+  "result": {
+    "id": "neutron:holdstone_bricks",
+    "count": 4
+  }
+}
