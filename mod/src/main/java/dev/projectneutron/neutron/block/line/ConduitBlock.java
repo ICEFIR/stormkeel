@@ -1,5 +1,7 @@
 package dev.projectneutron.neutron.block.line;
 
+import com.simibubi.create.api.contraption.transformable.TransformableBlock;
+import com.simibubi.create.content.contraptions.StructureTransform;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -8,8 +10,10 @@ import java.util.Map;
 import java.util.function.UnaryOperator;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.util.RandomSource;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
@@ -40,7 +44,7 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 import org.jetbrains.annotations.Nullable;
 
 /** Thin crystal line on a dark bed. It stores only which faces of its space it lies on, and falls off those that lose their support. */
-public class ConduitBlock extends Block implements LineBlock, SimpleWaterloggedBlock {
+public class ConduitBlock extends Block implements LineBlock, SimpleWaterloggedBlock, TransformableBlock {
     /** How brightly the crystal shines: 0 dark, 3 full. */
     public static final IntegerProperty GLOW = IntegerProperty.create("glow", 0, 3);
     public static final BooleanProperty WATERLOGGED = BlockStateProperties.WATERLOGGED;
@@ -142,6 +146,29 @@ public class ConduitBlock extends Block implements LineBlock, SimpleWaterloggedB
         return left;
     }
 
+    /** A contraption sets its lines down without asking what they lie on, and may have left a support behind; so they look once when all blocks are in place. */
+    @Override
+    protected void onPlace(BlockState state, Level level, BlockPos pos, BlockState old, boolean moved) {
+        if (moved && !level.isClientSide) {
+            level.scheduleTick(pos, this, 1);
+        }
+    }
+
+    @Override
+    protected void tick(BlockState state, ServerLevel level, BlockPos pos, RandomSource random) {
+        for (Direction face : faces(state)) {
+            if (!holds(level, pos, face)) {
+                BlockState left = without(level.getBlockState(pos), face);
+                if (!left.is(this)) {
+                    level.destroyBlock(pos, true);
+                    return;
+                }
+                level.setBlock(pos, left, Block.UPDATE_ALL);
+                popResource(level, pos, new ItemStack(this));
+            }
+        }
+    }
+
     /** An empty hand changes the light of one piece while its player sneaks. */
     @Override
     protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player, BlockHitResult hit) {
@@ -200,6 +227,12 @@ public class ConduitBlock extends Block implements LineBlock, SimpleWaterloggedB
     @Override
     protected BlockState mirror(BlockState state, Mirror mirror) {
         return turned(state, mirror::mirror);
+    }
+
+    /** A contraption turns about any axis, not only upright as `rotate` does. */
+    @Override
+    public BlockState transform(BlockState state, StructureTransform transform) {
+        return turned(state, way -> transform.rotateFacing(transform.mirrorFacing(way)));
     }
 
     protected BlockState turned(BlockState state, UnaryOperator<Direction> turn) {

@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::balance::BalanceConfig;
 use crate::economy::{evaluate_salvage_credits, Commodity, StationMarket};
 use crate::politics::{PoliticsSim, PowerBlocId, SplitMix64};
-use crate::state_hash::{hashed, hashed_as_number, StateHash};
+use crate::state_hash::{hashed, hashed_as_number, must, StateHash, PLACE, SHARE};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(u8)]
@@ -29,7 +29,7 @@ pub struct CityNode {
     pub consume_per_hour: [u32; Commodity::COUNT],
 }
 
-hashed!(CityNode { id, name, tier, position, market, produce_per_hour, consume_per_hour });
+hashed!(CityNode { id, name, tier, position in PLACE, market, produce_per_hour, consume_per_hour });
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 pub struct TradeCorridor {
@@ -40,7 +40,7 @@ pub struct TradeCorridor {
     pub corsair_risk: f32,
 }
 
-hashed!(TradeCorridor { from_city, to_city, commodity, distance_blocks, corsair_risk });
+hashed!(TradeCorridor { from_city, to_city, commodity, distance_blocks in 1.0..=1e9, corsair_risk in SHARE });
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MacroConvoy {
@@ -54,7 +54,7 @@ pub struct MacroConvoy {
     pub hydrated: bool,
 }
 
-hashed!(MacroConvoy { id, owner_bloc, corridor_idx, progress, commodity, cargo_qty, hull_fraction, hydrated });
+hashed!(MacroConvoy { id, owner_bloc, corridor_idx, progress in SHARE, commodity, cargo_qty, hull_fraction in SHARE, hydrated });
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum BubbleEventKind {
@@ -113,20 +113,16 @@ pub struct MacroWorldSim {
 
 hashed!(MacroWorldSim {
     hour, rng, politics, cities, corridors, convoys, contracts, next_id, total_convoy_deliveries, total_corsair_raids,
-    total_city_turnover, war_attrition_rate,
-});
+    total_city_turnover, war_attrition_rate in SHARE,
+} if Self::fits);
 
 impl MacroWorldSim {
-    /// Construct the canonical 3-altitude Stormkeel geopolitical sandbox:
-    /// - Overworld Surface (`Y = 63..130`): Solaric Empire capitals + Free Barony + Fernelis
-    /// - Mountains & Depths (`Y = -45..135`): Koldrun underground sanctuaries + Hill-Hold
-    /// - High Sky (`Y = 185..290`): Ilora floating arcane cities
-    /// - Mid-Sky (`Y = 145`): Raskeel Haven
+    /// Build the standard world: twelve markets on the surface, in the mountains, in mid-sky and in the high sky.
+    /// Town names come from `config/balance/factions.toml`.
     pub fn canonical(cfg: &BalanceConfig, seed: u64) -> Self {
         let prices = cfg.economy.commodities.as_array();
         let mut cities = Vec::new();
         let mut add_city = |id: u64,
-                            name: &str,
                             tier: SettlementTier,
                             bloc: PowerBlocId,
                             pos: [f32; 3],
@@ -153,7 +149,7 @@ impl MacroWorldSim {
             }
             cities.push(CityNode {
                 id,
-                name: name.to_string(),
+                name: cfg.factions.market_name(bloc).to_string(),
                 tier,
                 position: pos,
                 market,
@@ -162,10 +158,9 @@ impl MacroWorldSim {
             });
         };
 
-        // 0: Ferracrest (Human Trade & Honey Metropolis, Surface)
+        // 0: trade and honey capital, surface
         add_city(
             1,
-            "Ferracrest",
             SettlementTier::Tier3Capital,
             PowerBlocId::SolaricTrader,
             [0.0, 72.0, 0.0],
@@ -177,10 +172,9 @@ impl MacroWorldSim {
                 (Commodity::TimberWeave, 10),
             ],
         );
-        // 1: Gantrel (Human Manufactorum & Physical Swarm Missile Hive, Surface)
+        // 1: shell and missile works, surface
         add_city(
             2,
-            "Gantrel",
             SettlementTier::Tier3Capital,
             PowerBlocId::SolaricWorks,
             [1800.0, 76.0, 400.0],
@@ -195,10 +189,9 @@ impl MacroWorldSim {
                 (Commodity::CryoCoolant, 10),
             ],
         );
-        // 2: Solvarn (Human Solvaunt & Schola Navalis, Surface)
+        // 2: war fleet and naval school, surface
         add_city(
             3,
-            "Solvarn",
             SettlementTier::Tier3Capital,
             PowerBlocId::SolaricHawk,
             [-1600.0, 82.0, 600.0],
@@ -210,10 +203,9 @@ impl MacroWorldSim {
                 (Commodity::SalvageScrap, 12),
             ],
         );
-        // 3: Torveil (Human Torveil, Surface)
+        // 3: crystal research, surface
         add_city(
             4,
-            "Torveil",
             SettlementTier::Tier3Capital,
             PowerBlocId::SolaricScholars,
             [700.0, 88.0, -1700.0],
@@ -225,10 +217,9 @@ impl MacroWorldSim {
                 (Commodity::WildBlossomHoney, 8),
             ],
         );
-        // 4: Brundpeak (Dwarven Cliff-Gate Port & Mead-Hydraulics, Foothill Cliff)
+        // 4: honey and rail port, foothill cliff
         add_city(
             5,
-            "Brundpeak",
             SettlementTier::Tier3Capital,
             PowerBlocId::KoldrunTrader,
             [1200.0, 118.0, 2100.0],
@@ -240,10 +231,9 @@ impl MacroWorldSim {
                 (Commodity::TimberWeave, 8),
             ],
         );
-        // 5: Skoldrim (Dwarven Magma Cannon-Citadel, Underground Mountain)
+        // 5: gun foundries, inside the mountain
         add_city(
             6,
-            "Skoldrim",
             SettlementTier::Tier3Capital,
             PowerBlocId::KoldrunWorks,
             [2400.0, 32.0, 2600.0],
@@ -255,10 +245,9 @@ impl MacroWorldSim {
                 (Commodity::ResonantCrystal, 8),
             ],
         );
-        // 6: Kragmound (Dwarven Colossal World-Bore Mega-Drill, Deep Underground)
+        // 6: mega-drill, deep underground
         add_city(
             7,
-            "Kragmound",
             SettlementTier::Tier3Capital,
             PowerBlocId::KoldrunHawk,
             [2900.0, -40.0, 2900.0],
@@ -270,10 +259,9 @@ impl MacroWorldSim {
                 (Commodity::PhysicalMissiles, 10),
             ],
         );
-        // 7: Lirath (Ilora Lower-Cloud Free Trade Spire, Floating Sky)
+        // 7: lowest open floating port
         add_city(
             8,
-            "Lirath",
             SettlementTier::Tier3Capital,
             PowerBlocId::IloraTrader,
             [-400.0, 192.0, -1200.0],
@@ -289,10 +277,9 @@ impl MacroWorldSim {
                 (Commodity::TimberWeave, 10),
             ],
         );
-        // 8: Alenora (Ilora Arcane University Archipelago, High Sky)
+        // 8: lens and shield workshops, high sky
         add_city(
             9,
-            "Alenora",
             SettlementTier::Tier3Capital,
             PowerBlocId::IloraScholars,
             [-1400.0, 245.0, -2100.0],
@@ -308,10 +295,9 @@ impl MacroWorldSim {
                 (Commodity::WildBlossomHoney, 8),
             ],
         );
-        // 9: Mossbough (Fernelis forest fae Deep Canopy Sanctuary, Forest Surface)
+        // 9: giant forest, surface
         add_city(
             10,
-            "Mossbough",
             SettlementTier::Tier2Domain,
             PowerBlocId::MinorForest,
             [-1100.0, 86.0, -400.0],
@@ -325,10 +311,9 @@ impl MacroWorldSim {
                 (Commodity::ResonantCrystal, 6),
             ],
         );
-        // 10: Alderdock (Trelhaven — Level 1-1 Frontier Starting Town, Surface)
+        // 10: first town of a new captain, surface
         add_city(
             11,
-            "Alderdock",
             SettlementTier::Tier2Domain,
             PowerBlocId::MinorTowns,
             [-550.0, 68.0, 350.0],
@@ -339,10 +324,9 @@ impl MacroWorldSim {
                 (Commodity::TungstenOre, 10),
             ],
         );
-        // 11: Boltroost (Raskeel Haven, Contested Mid-Sky)
+        // 11: outlaw haven, mid-sky
         add_city(
             12,
-            "Boltroost",
             SettlementTier::Tier2Domain,
             PowerBlocId::MinorRaiders,
             [600.0, 152.0, 950.0],
@@ -373,13 +357,13 @@ impl MacroWorldSim {
             corr(4, 1, Commodity::TungstenOre, 0.09),
             corr(5, 0, Commodity::TungstenOre, 0.11),
             corr(6, 5, Commodity::TungstenOre, 0.04),
-            // The Cloud-Ascent Stair (Metals/Supplies <-> Crystals/Cryo)
+            // The Cloud Stair (Metals/Supplies <-> Crystals/Cryo)
             corr(7, 0, Commodity::ResonantCrystal, 0.14),
             corr(7, 1, Commodity::CryoCoolant, 0.12),
             corr(7, 3, Commodity::ResonantCrystal, 0.10),
             corr(8, 7, Commodity::ArcaneCharges, 0.05),
             corr(4, 7, Commodity::TungstenOre, 0.16),
-            // The Canopy Run (forest fae <-> Free Barony & Ferracrest)
+            // The Canopy Run (forest <-> free towns & trade capital)
             corr(9, 10, Commodity::TimberWeave, 0.06),
             corr(9, 4, Commodity::WildBlossomHoney, 0.09),
             corr(10, 0, Commodity::HoneyFluid, 0.05),
@@ -494,7 +478,7 @@ impl MacroWorldSim {
     pub fn step_macro_hour(&mut self) {
         self.hour += 1;
 
-        // 1. Politics & Strain (Kragmound drills vs Ilora Talenis).
+        // 1. Politics & Strain (mega-drills against the fae hawks).
         let drill_activity = 0.85 + 0.35 * self.rng.next_f32();
         let ilora_calm = 0.75 + 0.35 * self.rng.next_f32();
         self.politics.step_hours(1.0, drill_activity, ilora_calm);
@@ -646,81 +630,28 @@ impl MacroWorldSim {
         }
     }
 
-    /// Validate structural invariants after deserializing a `SavedData` snapshot.
-    pub fn validate(&self) -> Result<(), String> {
-        const MAX_CITIES: usize = 256;
-        const MAX_CORRIDORS: usize = 2048;
-        const MAX_CONVOYS: usize = 2048;
-        const MAX_CONTRACTS: usize = 512;
-
-        if self.cities.is_empty() || self.cities.len() > MAX_CITIES {
-            return Err(format!("snapshot city count {} out of range 1..={MAX_CITIES}", self.cities.len()));
+    /// How the parts fit together. The range of each number is checked with the fields.
+    fn fits(&self) -> Result<(), String> {
+        let few = |what: &str, count: usize, most: usize| must(count <= most, || format!("{count} {what} are more than the {most} allowed"));
+        must(!self.cities.is_empty(), || "there are no cities".into())?;
+        few("cities", self.cities.len(), 256)?;
+        few("corridors", self.corridors.len(), 2048)?;
+        few("convoys", self.convoys.len(), 2048)?;
+        few("contracts", self.contracts.len(), 512)?;
+        for (i, c) in self.corridors.iter().enumerate() {
+            must(c.from_city < self.cities.len() && c.to_city < self.cities.len(), || format!("corridor {i} leads to a city that is not there"))?;
         }
-        if self.corridors.len() > MAX_CORRIDORS {
-            return Err(format!("snapshot corridor count {} exceeds {MAX_CORRIDORS}", self.corridors.len()));
-        }
-        if self.convoys.len() > MAX_CONVOYS {
-            return Err(format!("snapshot convoy count {} exceeds {MAX_CONVOYS}", self.convoys.len()));
-        }
-        if self.contracts.len() > MAX_CONTRACTS {
-            return Err(format!("snapshot contract count {} exceeds {MAX_CONTRACTS}", self.contracts.len()));
-        }
-        for (i, city) in self.cities.iter().enumerate() {
-            if !city.position.iter().all(|v| v.is_finite()) {
-                return Err(format!("city {i} has non-finite coordinates"));
-            }
-        }
-        for (i, corr) in self.corridors.iter().enumerate() {
-            if corr.from_city >= self.cities.len() || corr.to_city >= self.cities.len() {
-                return Err(format!("corridor {i} references out-of-bounds city"));
-            }
-            if !corr.distance_blocks.is_finite() || corr.distance_blocks <= 0.0 {
-                return Err(format!("corridor {i} has invalid distance_blocks"));
-            }
-            if !corr.corsair_risk.is_finite() || !(0.0..=1.0).contains(&corr.corsair_risk) {
-                return Err(format!("corridor {i} has invalid corsair_risk"));
-            }
-        }
-        for (i, conv) in self.convoys.iter().enumerate() {
-            if conv.corridor_idx >= self.corridors.len() {
-                return Err(format!("convoy {i} references out-of-bounds corridor"));
-            }
-            if !conv.progress.is_finite() || !conv.hull_fraction.is_finite() {
-                return Err(format!("convoy {i} has non-finite float state"));
-            }
-        }
-        for (i, c) in self.contracts.iter().enumerate() {
-            if c.city_idx >= self.cities.len() {
-                return Err(format!("contract {i} references out-of-bounds city"));
-            }
-        }
+        let route = self.convoys.iter().position(|c| c.corridor_idx >= self.corridors.len());
+        must(route.is_none(), || format!("convoy {} is on a corridor that is not there", route.unwrap_or_default()))?;
+        let place = self.contracts.iter().position(|c| c.city_idx >= self.cities.len());
+        must(place.is_none(), || format!("contract {} is for a city that is not there", place.unwrap_or_default()))?;
+        let mut ids: Vec<u64> = self.convoys.iter().map(|c| c.id).chain(self.contracts.iter().map(|c| c.id)).collect();
+        ids.sort_unstable();
+        must(ids.windows(2).all(|w| w[0] < w[1]) && ids.last().is_none_or(|last| *last < self.next_id), || {
+            format!("two convoys or contracts share an id, or one has an id from {} on, which are still to be given", self.next_id)
+        })?;
         let p = &self.politics;
-        if !self.war_attrition_rate.is_finite()
-            || !(0.0..=1.0).contains(&self.war_attrition_rate)
-            || !p.harmonic_strain.is_finite()
-            || !p.max_strain.is_finite()
-            || !(0.2..=1.0).contains(&p.max_strain)
-            || !p.crisis_threshold.is_finite()
-            || !(0.1..=p.max_strain).contains(&p.crisis_threshold)
-            || !p.drill_pressure_per_hour.is_finite()
-            || !(0.0..=0.5).contains(&p.drill_pressure_per_hour)
-            || !p.ilora_stabilize_per_hour.is_finite()
-            || !(0.0..=0.5).contains(&p.ilora_stabilize_per_hour)
-        {
-            return Err("snapshot contains non-finite or out-of-range simulation floats".into());
-        }
-        Ok(())
-    }
-
-    /// Atomic TOML snapshot serialization for Minecraft `SavedData` persistence.
-    pub fn to_snapshot_toml(&self) -> Result<String, String> {
-        toml::to_string(self).map_err(|e| format!("snapshot encode failed: {e}"))
-    }
-
-    pub fn from_snapshot_toml(s: &str) -> Result<Self, String> {
-        let sim: Self = toml::from_str(s).map_err(|e| format!("snapshot decode failed: {e}"))?;
-        sim.validate()?;
-        Ok(sim)
+        must(p.crisis_threshold <= p.max_strain, || format!("the crisis begins at a strain of {}, but {} is the most", p.crisis_threshold, p.max_strain))
     }
 
     pub fn state_hash(&self) -> u64 {
@@ -745,6 +676,11 @@ impl BotArchetype {
         Self::CorsairPirate,
         Self::FleetAdmiral,
     ];
+
+    /// Captains who live from fighting. Traders and factory owners do not pay for wars.
+    pub const fn fights(self) -> bool {
+        !matches!(self, Self::Trader | Self::CreateFactory)
+    }
 
     pub const fn name(self) -> &'static str {
         match self {
@@ -791,6 +727,7 @@ pub fn run_economy_soak(cfg: &BalanceConfig, hours: u64, seed: u64) -> EconomySo
     let mut fuzz_rng = SplitMix64::new(seed ^ 0xdead_beef_cafe_babe);
     let m = &cfg.economy.milestones_credits;
     let sinks = &cfg.economy.sinks;
+    let (upkeep, war) = (&cfg.economy.upkeep, &cfg.economy.war);
 
     struct BotState {
         archetype: BotArchetype,
@@ -860,6 +797,8 @@ pub fn run_economy_soak(cfg: &BalanceConfig, hours: u64, seed: u64) -> EconomySo
             .count() as u64)
             * 45;
         let active_raid_demand = (world.total_corsair_raids.min(40) as f64) / 40.0;
+
+        let wars = f64::from(world.politics.active_border_skirmishes);
 
         for bot in &mut bots {
             let scale = match bot.tier {
@@ -971,6 +910,23 @@ pub fn run_economy_soak(cfg: &BalanceConfig, hours: u64, seed: u64) -> EconomySo
                     (contract_pay, combat_sink)
                 }
             };
+
+            // War pays bounty hunters and privateers, makes every fighting ship dearer to run, and a Leviathan
+            // needs care of her own.
+            let war_pay = match bot.archetype {
+                BotArchetype::EmpBounty => war.bounty_hunter_pay,
+                BotArchetype::CorsairPirate => war.privateer_pay,
+                _ => 0,
+            };
+            let gross_income = gross_income + (war_pay as f64 * wars * scale) as u64;
+            let fights = bot.archetype.fights();
+            let dearer = if fights { (ops_sink as f64 * war.running_cost_per_war * wars) as u64 } else { 0 };
+            let care = match (bot.tier, fights) {
+                (5, true) => upkeep.leviathan_fighting,
+                (5, false) => upkeep.leviathan_trading,
+                _ => 0,
+            };
+            let ops_sink = ops_sink + dearer + care;
 
             let wage = match bot.tier {
                 0 => 0,
@@ -1113,5 +1069,73 @@ pub fn run_economy_soak(cfg: &BalanceConfig, hours: u64, seed: u64) -> EconomySo
         arbitrage_fuzz_passed,
         bots: summaries,
         failures,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::factions::TieKind;
+
+    const SEEDS: [u64; 5] = [1, 7, 42, 1337, 90210];
+
+    /// The agreed limit of Credits earned per Credit spent. It stands here too, so that a higher value in the file does not raise it.
+    const MOST_EARNED_PER_SPENT: f64 = 1.65;
+
+    /// The standard world, but the `wars` bitterest pairs start at war.
+    fn world_with_wars(wars: usize) -> BalanceConfig {
+        let mut cfg = BalanceConfig::embedded_default().unwrap();
+        let mut hostile: Vec<_> = cfg.factions.tie.iter_mut().filter(|t| t.kind == TieKind::Hostile).collect();
+        hostile.sort_by_key(|t| t.start);
+        for tie in hostile.into_iter().take(wars) {
+            tie.start = tie.start.min(-550);
+        }
+        let start = PoliticsSim::from_config(&cfg.factions).active_border_skirmishes;
+        assert_eq!(start as usize, wars);
+        cfg
+    }
+
+    /// Credits all captains of one kind keep, over all seeds.
+    fn kept(cfg: &BalanceConfig, who: BotArchetype) -> i64 {
+        let runs = SEEDS.iter().map(|&seed| run_economy_soak(cfg, 500, seed));
+        runs.map(|r| r.bots.iter().find(|b| b.archetype == who).unwrap().final_credits as i64).sum()
+    }
+
+    #[test]
+    fn the_economy_holds_with_three_four_and_seven_wars() {
+        for wars in [3, 4, 7] {
+            let cfg = world_with_wars(wars);
+            for hours in [100, 500] {
+                for seed in SEEDS {
+                    // `failures` holds the limits of the file, such as the hours of the first ships.
+                    let report = run_economy_soak(&cfg, hours, seed);
+                    assert!(report.failures.is_empty(), "{wars} wars, {hours} h, seed {seed}: {:?}", report.failures);
+                    let ratio = report.global_faucet_sink_ratio;
+                    assert!(ratio <= MOST_EARNED_PER_SPENT, "{wars} wars, {hours} h, seed {seed}: {ratio:.3}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn war_pays_but_costs_too() {
+        let (calm, war) = (world_with_wars(3), world_with_wars(7));
+        let gain = |calm: &BalanceConfig, war: &BalanceConfig| {
+            kept(war, BotArchetype::FleetAdmiral) as f64 / kept(calm, BotArchetype::FleetAdmiral) as f64
+        };
+        let free_of_charge = |mut cfg: BalanceConfig| {
+            (cfg.economy.upkeep.leviathan_fighting, cfg.economy.upkeep.leviathan_trading) = (0, 0);
+            (cfg.economy.war.running_cost_per_war, cfg.economy.war.bounty_hunter_pay, cfg.economy.war.privateer_pay) = (0.0, 0, 0);
+            cfg
+        };
+        let with_costs = gain(&calm, &war);
+        assert!(with_costs > 1.05, "an admiral must still want a war: {with_costs:.2}");
+        assert!(with_costs < gain(&free_of_charge(calm.clone()), &free_of_charge(war.clone())) - 0.05, "{with_costs:.2}");
+        for who in [BotArchetype::EmpBounty, BotArchetype::CorsairPirate] {
+            assert!(kept(&war, who) > kept(&calm, who), "{} must not lose from a war", who.name());
+        }
+        // Switched off, the drift this is made for comes back.
+        let drift = run_economy_soak(&free_of_charge(calm), 500, 42).global_faucet_sink_ratio;
+        assert!(drift > MOST_EARNED_PER_SPENT, "{drift:.2}");
     }
 }

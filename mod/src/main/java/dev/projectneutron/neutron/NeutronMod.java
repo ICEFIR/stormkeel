@@ -38,11 +38,12 @@ public final class NeutronMod {
         // Server-authoritative simulation runtime & /neutron command tree.
         NeutronSimManager simManager = NeutronSimManager.getInstance();
         SubLevelAdapter.registerShipListener(simManager::releaseShip);
+        NeoForge.EVENT_BUS.addListener(simManager::onServerAboutToStart);
         NeoForge.EVENT_BUS.addListener(simManager::onServerStarted);
         NeoForge.EVENT_BUS.addListener(simManager::onServerTickPost);
         NeoForge.EVENT_BUS.addListener(simManager::onPlayerLoggedIn);
         NeoForge.EVENT_BUS.addListener(simManager::onPlayerLoggedOut);
-        NeoForge.EVENT_BUS.addListener(simManager::onServerStopping);
+        NeoForge.EVENT_BUS.addListener(simManager::onServerStopped);
         NeoForge.EVENT_BUS.addListener(NeutronCommands::onRegisterCommands);
     }
 }
