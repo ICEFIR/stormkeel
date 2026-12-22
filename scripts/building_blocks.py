@@ -71,7 +71,7 @@ BLOCKS: tuple[Material, ...] = (
     Material("gilded_ceramic", "Gilded Ceramic", ("block",), _r(8, "CCC", "CGC", "CCC", C=f"{NS}:white_ceramic", G="gold_ingot"), "column", "white_ceramic"),
     Material("gold_trim", "Gold Trim", (*FAMILY, "upright_slab"), _r(16, "CGC", "CGC", "CGC", C="copper_ingot", G="gold_ingot"), "column", "gold_trim_end", stone_tool=True, cut_skin="gold_trim_cut"),
     Material("vermilion_inlay", "Vermilion Inlay", ("block", "slab"), _r(6, "NNN", "RRR", "NNN", N="gold_nugget", R="red_terracotta")),
-    Material("dusk_rib", "Dusk Rib", (*FAMILY, "steep_slope"), _r(8, "DDD", "DLD", "DDD", D="polished_deepslate", L="lapis_lazuli")),
+    Material("dusk_rib", "Dusk Rib", (*FAMILY, "upright_slab", "steep_slope"), _r(8, "DDD", "DLD", "DDD", D="polished_deepslate", L="lapis_lazuli")),
     Material("dusk_plate", "Dusk Plate", (*FAMILY, "upright_slab", "steep_slope"), _r(8, "DDD", "DID", "DDD", D="polished_deepslate", I="iron_ingot"), stone_tool=True),
     Material("dusk_window", "Dusk Window", ("block",), _r(4, "PGP", "GLG", "PGP", P=f"{NS}:dusk_plate", G="glass", L="glowstone_dust"), "lamps", stone_tool=True, light=6),
     Material("gallery_window", "Gallery Window", ("block", "steep_slope"), _r(6, "PPP", "GLG", "PPP", P=f"{NS}:dusk_plate", G="glass", L="glowstone_dust"), "lights", "dusk_plate", stone_tool=True),

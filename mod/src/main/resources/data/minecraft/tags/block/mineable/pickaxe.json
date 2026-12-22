@@ -81,6 +81,7 @@
     "neutron:gallery_window",
     "neutron:gallery_window_steep_slope",
     "neutron:quenchglass",
-    "neutron:quenchglass_pane"
+    "neutron:quenchglass_pane",
+    "neutron:dusk_rib_upright_slab"
   ]
 }

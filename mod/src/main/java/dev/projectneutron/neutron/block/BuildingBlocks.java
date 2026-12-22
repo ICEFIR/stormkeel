@@ -135,6 +135,7 @@ public final class BuildingBlocks {
         stairsAndSlab(GOLD_TRIM, BuildingBlocks::gold);
         add("gold_trim_upright_slab", UprightSlabBlock::new, BuildingBlocks::gold);
         stairsAndSlab(DUSK_RIB, BuildingBlocks::rib);
+        add("dusk_rib_upright_slab", UprightSlabBlock::new, BuildingBlocks::rib);
         add("dusk_rib_steep_slope", p -> new SlopeBlock(SlopeBlock.Pitch.STEEP, p), BuildingBlocks::rib);
         stairsAndSlab(DUSK_PLATE, BuildingBlocks::dusk);
         add("dusk_plate_upright_slab", UprightSlabBlock::new, BuildingBlocks::dusk);
