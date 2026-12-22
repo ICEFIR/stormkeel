@@ -29,6 +29,13 @@ class PlateTests(unittest.TestCase):
         np.testing.assert_allclose(roof[0].outer[[2, 3]], roof[1].outer[[1, 0]], atol=1e-5)
         self.assertAlmostEqual(roof[0].outer[2][2], 2 + THICK * 2 ** 0.5, places=4)
 
+    def test_a_plate_that_touches_the_others_only_in_a_point_closes_there_too(self) -> None:
+        deck = Plate([(0, 4, 2), (4, 4, 2), (4, 8, 2), (0, 8, 2)], "w")
+        flank = [Plate([(0, 0, 0), (2, 0, 0), (4, 4, 2), (0, 4, 2)], "w"), Plate([(2, 0, 0), (6, 0, 0), (4, 4, 2)], "w")]   # the triangle has only its tip at the deck
+        meet([deck, *flank])
+        np.testing.assert_allclose(flank[1].outer[2], deck.outer[1], atol=1e-5)
+        np.testing.assert_allclose(flank[1].outer[2], flank[0].outer[2], atol=1e-5)
+
     def test_the_game_refuses_what_is_too_large_free_cut_or_twisted(self) -> None:
         flat = lambda x, y: [(0, 0, 1), (x, 0, 1), (x, y, 1), (0, y, 1)]
         ends = lambda x, y: cube(0, 0, 0) | cube(x - 1, y - 1, 0)

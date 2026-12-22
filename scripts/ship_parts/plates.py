@@ -14,6 +14,7 @@ import numpy as np
 
 LONGEST, WIDEST, SHARPEST = 16.0, 8.0, 75.0   # blocks, blocks and degrees along a fold
 THICK = 0.5            # of a plate that names no other; the game has quarters of a block
+SHARP = -0.75          # two plates that turn further from each other than this do not close
 FLAT, PLAY, TOUCH = 1 / 32, 0.03, 0.07        # off a plane, into a block, from what holds it
 
 
@@ -68,25 +69,27 @@ class Plate:
 
 
 def meet(plates: list[Plate]) -> None:
-    """Sets the outer corners: each lies `thick` above every face that meets there along a shared edge."""
-    edges: dict[tuple, list[tuple[int, np.ndarray]]] = defaultdict(list)
+    """Sets the outer corners: each lies `thick` above every face around it, its own and those that hang on them from one shared edge to
+    the next. So all plates that meet in a corner find the same place for it, also one that has no edge with the third."""
+    at: dict[tuple, list[tuple[int, np.ndarray, frozenset]]] = defaultdict(list)   # the faces in a corner, with the corners beside it
     for i, p in enumerate(plates):
         for f, n in zip(p.faces(), p.normals()):
-            for a, b in zip(f, f[1:] + f[:1]):
-                edges[tuple(sorted((_key(p.inner[a]), _key(p.inner[b]))))].append((i, n))
+            for k, c in enumerate(f):
+                at[_key(p.inner[c])].append((i, n, frozenset((_key(p.inner[f[k - 1]]), _key(p.inner[f[(k + 1) % len(f)]])))))
     for i, p in enumerate(plates):
-        size, faces, normals = len(p.inner), p.faces(), p.normals()
         outer = []
-        for c in range(size):
-            above = [n for f, n in zip(faces, normals) if c in f]
-            own = above[0]
-            for side in (c, c - 1):
-                shared = edges[tuple(sorted((_key(p.inner[side]), _key(p.inner[(side + 1) % size]))))]
-                above += [n for j, n in shared if j != i and n @ own > -0.2]
-            m = np.array(above)
+        for c in p.inner:
+            here = at[_key(c)]
+            known, left = [f for f in here if f[0] == i], [f for f in here if f[0] != i]
+            own = known[0][1]
+            for _, up, beside in known:   # grows while it is read
+                near = [f for f in left if f[2] & beside and f[1] @ up > SHARP and f[1] @ own > SHARP]
+                known += near
+                left = [f for f in left if not any(f is g for g in near)]
+            m = np.array([n for _, n, _ in known])
             rise = np.linalg.solve(m.T @ m + 1e-7 * np.eye(3), m.sum(0)) * p.thick
             far = np.linalg.norm(rise)
-            outer.append(p.inner[c] + (rise * 3 * p.thick / far if far > 3 * p.thick else rise))
+            outer.append(c + (rise * 3 * p.thick / far if far > 3 * p.thick else rise))
         p.outer = np.array(outer)
 
 
