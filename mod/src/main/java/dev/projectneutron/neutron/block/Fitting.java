@@ -1,6 +1,7 @@
 package dev.projectneutron.neutron.block;
 
 import java.util.Map;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -94,54 +95,6 @@ public abstract class Fitting extends Block implements SimpleWaterloggedBlock {
         };
     }
 
-    /** Slender tower: a base with a golden foot, as many shafts as wanted, and a crystal tip. */
-    public static final class Spire extends Fitting {
-        public static final EnumProperty<Part> PART = EnumProperty.create("part", Part.class);
-
-        public enum Part implements StringRepresentable {
-            BASE("base", Shapes.or(post(Direction.UP, 10, 0, 2), post(Direction.UP, 8, 2, 16))), SHAFT("shaft", post(Direction.UP, 6, 0, 16)), TIP("tip", Shapes.or(post(Direction.UP, 6, 0, 8), post(Direction.UP, 4, 8, 16)));
-
-            private final String id;
-            private final VoxelShape shape;
-
-            Part(String id, VoxelShape shape) {
-                this.id = id;
-                this.shape = shape;
-            }
-
-            @Override
-            public String getSerializedName() {
-                return id;
-            }
-        }
-
-        Spire(Properties properties) {
-            super(properties);
-            registerDefaultState(defaultBlockState().setValue(PART, Part.SHAFT));
-        }
-
-        @Override
-        protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
-            super.createBlockStateDefinition(builder);
-            builder.add(PART);
-        }
-
-        @Override
-        protected Property<?> part() {
-            return PART;
-        }
-
-        @Override
-        protected BlockState placed(BlockPlaceContext context) {
-            return defaultBlockState();
-        }
-
-        @Override
-        protected VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
-            return state.getValue(PART).shape;
-        }
-    }
-
     /** A piece that points away from the surface it is placed on. */
     private abstract static class Pointing extends Fitting {
         static final DirectionProperty FACING = BlockStateProperties.FACING;
@@ -169,6 +122,57 @@ public abstract class Fitting extends Block implements SimpleWaterloggedBlock {
         @Override
         protected BlockState mirror(BlockState state, Mirror mirror) {
             return state.setValue(FACING, mirror.mirror(state.getValue(FACING)));
+        }
+    }
+
+    /** Slender tower: a base with a golden foot, as many shafts as wanted, and a crystal tip. It stands on a floor, sticks out of a wall or hangs. */
+    public static final class Spire extends Pointing {
+        public static final EnumProperty<Part> PART = EnumProperty.create("part", Part.class);
+
+        public enum Part implements StringRepresentable {
+            BASE("base", way -> Shapes.or(post(way, 10, 0, 2), post(way, 8, 2, 16))), SHAFT("shaft", way -> post(way, 6, 0, 16)), TIP("tip", way -> Shapes.or(post(way, 6, 0, 8), post(way, 4, 8, 16)));
+
+            private final String id;
+            private final Map<Direction, VoxelShape> shapes;
+
+            Part(String id, Function<Direction, VoxelShape> shape) {
+                this.id = id;
+                this.shapes = Direction.stream().collect(Collectors.toMap(way -> way, shape));
+            }
+
+            @Override
+            public String getSerializedName() {
+                return id;
+            }
+        }
+
+        Spire(Properties properties) {
+            super(properties);
+            registerDefaultState(defaultBlockState().setValue(FACING, Direction.UP).setValue(PART, Part.SHAFT));
+        }
+
+        @Override
+        protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
+            super.createBlockStateDefinition(builder);
+            builder.add(PART);
+        }
+
+        @Override
+        protected Property<?> part() {
+            return PART;
+        }
+
+        /** A new piece at either end of a spire keeps the direction of that spire. */
+        @Override
+        protected BlockState placed(BlockPlaceContext context) {
+            BlockState on = context.getLevel().getBlockState(context.getClickedPos().relative(context.getClickedFace().getOpposite()));
+            BlockState state = super.placed(context);
+            return on.is(this) && on.getValue(FACING).getAxis() == context.getClickedFace().getAxis() ? state.setValue(FACING, on.getValue(FACING)) : state;
+        }
+
+        @Override
+        protected VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
+            return state.getValue(PART).shapes.get(state.getValue(FACING));
         }
     }
 

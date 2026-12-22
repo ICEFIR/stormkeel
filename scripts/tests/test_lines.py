@@ -48,6 +48,15 @@ class Lines(unittest.TestCase):
         blocks = pair | {(0, 0, 0): slope % "north", (1, 0, 0): slope % "north"}
         self.assertEqual({(1, 1, 0)}, lines.neighbours(blocks, (0, 1, 0)))
 
+    def test_halves_back_to_back_join_only_within_their_family(self) -> None:
+        kinds = ("gold_border", "vermilion_border", "crystal_conduit_half")
+        ground = {(0, 0, 0): "minecraft:stone", (1, 0, 0): "minecraft:stone"}
+        for west in kinds:
+            for east in kinds:
+                with self.subTest(west=west, east=east):
+                    blocks = ground | {(0, 1, 0): f"neutron:{west}[face=down,side=east]", (1, 1, 0): f"neutron:{east}[face=down,side=west]"}
+                    self.assertEqual(({(1, 1, 0)}, {(0, 1, 0)}) if west == east else (set(), set()), (lines.neighbours(blocks, (0, 1, 0)), lines.neighbours(blocks, (1, 1, 0))))
+
     def test_a_line_on_a_slope_lies_on_it(self) -> None:
         blocks = {(0, 0, 0): "neutron:white_ceramic_shallow_slope[facing=east,half=lower]", (0, 1, 0): "neutron:crystal_conduit", (-1, 0, 0): "neutron:crystal_conduit", (1, 1, 0): "neutron:crystal_conduit",
                   (1, 0, 0): "neutron:white_ceramic_shallow_slope[facing=east,half=upper]", (-1, -1, 0): "minecraft:stone"}

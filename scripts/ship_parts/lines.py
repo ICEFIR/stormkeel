@@ -153,12 +153,13 @@ def neighbours(blocks: Mapping[Cell, str], at: Cell) -> set[Cell]:
                 continue
             out |= {p.space for climb in range(1, 17) for p in [_meeting(port, near, climb)] if p}
             out |= {p.space for drop in range(1, 17) for p in near if _meeting(p, [port], drop)}
-    if strands(blocks, at) and strands(blocks, at)[0].side:   # the other half, back to back and equally high all along their common edge
+    if strands(blocks, at) and strands(blocks, at)[0].side:   # the other half of the same line, back to back and equally high all along their common edge
         mine = strands(blocks, at)[0]
         beside = _step(at, mine.side)
         runs = [w for w in WAYS if AXIS[w] not in (AXIS[mine.face], AXIS[mine.side])]
         edge = lambda s: [s.surface.at(s.side) + s.surface.at(w) - s.surface.depth for w in runs]
-        if any(s.face == mine.face and s.side == BACK[mine.side] and edge(s) == edge(mine) for s in strands(blocks, beside)):
+        kind = lambda cell: FAMILIES.get(parse(blocks.get(cell, ""))[0])
+        if kind(beside) == kind(at) and any(s.face == mine.face and s.side == BACK[mine.side] and edge(s) == edge(mine) for s in strands(blocks, beside)):
             out.add(beside)
     return out - {at}
 
