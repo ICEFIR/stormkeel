@@ -18,6 +18,7 @@ DEPTH = 1 / 8          # least length of a pin that the eye has to enclose
 RAYS, SLICE = 720, 1 / 16
 EPS, EXACT = 1e-5, 1e-6  # how far beside a corner to look, and how well a place between two corners is found
 FUZZ = 1e-9
+SWEPT = 1e-4           # how much of a swept circle may lie in the eye: what the farthest corner loses between two rays
 BATCH = 1500
 
 
@@ -216,14 +217,25 @@ def _rays(kinds: list[tuple[np.ndarray, np.ndarray, np.ndarray]], z: float, begi
     return enter, leave
 
 
-def through(pin: Matter, eye: Matter, at: np.ndarray, axis: np.ndarray) -> np.ndarray:
+def _play(wall: np.ndarray, turn: np.ndarray, r: float) -> float:
+    """How far a disc of radius `r` about the origin can shift before it meets a wall, in the direction in which that is farthest."""
+    off = turn[::4, None] - turn
+    wall = np.minimum(wall, 1e6)
+    along, across = wall * np.cos(off), abs(wall * np.sin(off))
+    return float(np.where((across < r) & (along > 0), along - np.sqrt(np.maximum(r * r - across ** 2, 0)), np.inf).min(1).max())
+
+
+def through(pin: Matter, eye: Matter, at: np.ndarray, axis: np.ndarray, turns: bool = False) -> np.ndarray:
     """Where a pin about the line through `at` along `axis` goes through an eye that closes round it: both ends of each such stretch
     of the line, as they are drawn, or nothing.
 
     The pin fits where, in every direction from the line, it ends and then the eye begins, no more than `CLEARANCE` behind it. A pin
     that fills the eye from face to face has to fit over `DEPTH`. One that ends inside, as a barrel does in its sleeve, has to come
     out at the other face and to fit over its own width. What lies in the eye and comes out nowhere is not held. A gap in the eye
-    that is narrower than one of `RAYS` directions is not seen."""
+    that is narrower than one of `RAYS` directions is not seen.
+
+    A pin that `turns` about the line is as thick as the circle its farthest corner sweeps. That circle may not cut the eye, and
+    its play is how far it can shift before it meets the eye."""
     if not len(eye):
         return np.zeros((0, 2, 3))
     axis = np.asarray(axis, float) / np.linalg.norm(axis)
@@ -234,6 +246,7 @@ def through(pin: Matter, eye: Matter, at: np.ndarray, axis: np.ndarray) -> np.nd
     ways = np.cos(turn)[:, None] * side + np.sin(turn)[:, None] * np.cross(axis, side)
     pins, eyes = _slab(p, at, axis), _slab(e, at, axis)
     far = float(max(np.linalg.norm(np.cross(g - at, axis), axis=-1).max() for g, *_ in pins)) + CLEARANCE + NEAR
+    far *= 2 if turns else 1  # the corners of a square hole lie farther out than its sides
     foot, head = min(k[1].min() for k in pins), max(k[2].max() for k in pins)
 
     @cache
@@ -244,6 +257,9 @@ def through(pin: Matter, eye: Matter, at: np.ndarray, axis: np.ndarray) -> np.nd
             return False, False, 0.0
         leave = _rays(pins, z, begin, ways, far)[1]
         there = bool(np.isfinite(leave).all())
+        if turns and there:
+            swept = float(leave.max())
+            return True, True, float(leave.min()) if wall.min() >= swept - SWEPT and _play(wall, turn, swept) <= CLEARANCE + FUZZ else 0.0
         return True, there, float(leave.min()) if there and ((wall >= leave - NEAR) & (wall - leave <= CLEARANCE + FUZZ)).all() else 0.0
 
     # Nothing new begins or ends but at a corner; between two corners a slanted face may still pass a limit, and that place is searched.

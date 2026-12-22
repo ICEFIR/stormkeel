@@ -76,6 +76,7 @@ def _refuse_strangers(ship: Ship) -> None:
     names, shaped = {n.name for n in ship.nodes}, {n.name for n in ship.nodes if n.mesh}
     for what, said, there in (("meshes that no node draws", {*ship.meshes, *ship.built, *ship.machines}, used), ("meshes that do not exist", used, set(ship.meshes)),
                               ("moving parts that do not exist", ship.moving, set(ship.parts)), ("nodes that hang on two others, but do not exist", ship.hung.keys(), shaped),
+                              ("loads, or what they lie on, that are not drawn", {name for pair in ship.loads.items() for name in pair}, shaped),
                               ("pins and eyes that are not drawn", {name for pin in ship.pins for name in pin[:2]}, shaped)):
         if strange := sorted(said - there):
             raise KeyError(f"{what}: {strange[:6]}")
@@ -149,7 +150,6 @@ def placed(ship: Ship, data: dict, name: str) -> Placed:
             out.loose.append((n.name, mesh))
 
     driven = {b.by for b in moving.values()}
-    out.wrong += [f"{n.name}: a joint that moves nothing drawn, so nothing says what it hangs on" for n in ship.nodes if (n.travel or bodies.links(n)) and n.name not in driven]
 
     def carrier(name: str | None) -> str:
         """What a node belongs to: a drawn body, or a joint without a shape of its own, which stands for all that it moves."""
@@ -170,9 +170,34 @@ def placed(ship: Ship, data: dict, name: str) -> Placed:
         b.parent = carrier(near)
         if b.joint == "link":
             b.far = carrier(far)
+    # A joint without a shape may be followed by one more joint that moves one assembly, and nothing else: then both are one hold,
+    # and that assembly itself has to touch what the first joint is fixed to.
+    bare = {n.name for n in ship.nodes if n.travel and n.name not in moving and n.name not in driven and not bodies.links(n)}
+    for joint in bare:
+        riders = [b for b in moving.values() if joint in (b.parent, b.far)]
+        before = carrier(bodies.by[joint].parent)
+        if len(riders) == 1 and riders[0].joint != "link" and before not in bare and not any(riders[0].name in (b.parent, b.far) for b in moving.values()):
+            if not any(carrier(bodies.by[other].parent) in (joint, riders[0].name) for other in bare - {joint}):
+                driven.add(joint)
+                riders[0].parent = before
+    for load, under in ship.loads.items():
+        b = moving.get(bodies.of(load))
+        if b is None or b.joint == "link":
+            raise ValueError(f"{load} is no load: {'it is part of the hull' if b is None else 'it is held at two ends'}")
+        b.joint, b.parent = "load", carrier(under)
+    out.wrong += [f"{n.name}: a joint that moves nothing drawn, so nothing says what it hangs on" for n in ship.nodes if (n.travel or bodies.links(n)) and n.name not in driven]
     for pin, eye, axis in ship.pins:
-        m = world[pin]
-        out.pins.append(Pin(pin, eye if bodies.by[eye].mesh in ship.machines else bodies.of(eye), tuple(m[:3, 3].tolist()), tuple(m[:3, "xyz".index(axis)].tolist())))
+        m, turner = world[pin], bodies.by[pin]
+        at, way = m[:3, 3], m[:3, "xyz".index(axis)]
+        while turner and not (turner.travel or turner.aim):
+            turner = bodies.by.get(turner.parent)
+        turns = bool(turner and turner.slide is None and carrier(turner.parent) == bodies.of(eye))   # in the eye of what its joint is fixed to
+        if turns:
+            j = world[turner.name]
+            about = j[:3, "xyz".index(turner.axis or "x")]
+            turns = bool(np.allclose(np.cross(about, way), 0, atol=1e-6))
+            at, way = (j[:3, 3], about) if turns else (at, way)   # the line comes from the joint, wherever the pin's own middle is
+        out.pins.append(Pin(pin, eye if bodies.by[eye].mesh in ship.machines else bodies.of(eye), tuple(at.tolist()), tuple(way.tolist()), turns))
     out.moving = list(moving.values())
     out.wrong += [f"{state} at {c} is placed for a moving part, but no joint draws it" for c, state in looks.items()]
     if "weight" in data:

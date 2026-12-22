@@ -102,11 +102,13 @@ class Part:
 
     def states(self) -> list[str]:
         """Every block as written in a command, on the part's own grid. Refused when the game has no such block or state."""
-        g = Blocks()
-        for n, (kind, half) in enumerate([*self.cells.values(), *((kind, "") for _, kind in self.teeth)]):
-            shape = "own" if half in SLIM else "slab" if half in ("-z", "+z") else "half" if half else "cube"
-            g.put(n, 0, 0, kind, shape, OPEN.get(half, EAST), half in ("+z", LANTERN))  # glass lies along x, as every part does
-        return list(g.states().values())
+        return list(_placed({(n, 0, 0): what for n, what in enumerate([*self.cells.values(), *((kind, "") for _, kind in self.teeth)])}).states().values())
+
+    def blocks(self) -> Blocks:
+        """The part as blocks that a ship can place. Refused for one with teeth, which stand in no grid."""
+        if self.teeth:
+            raise ValueError("teeth cannot be placed as blocks")
+        return _placed(self.cells)
 
     def prisms(self) -> tuple[np.ndarray, np.ndarray]:
         """Every block as seen along y, its four corners (x, z), and its two ends in y: the cells first, then the teeth."""
@@ -143,6 +145,14 @@ class Part:
             m.loft(list(corners), (0, 2), KINDS[kind].tile)
         m.made = made
         return m
+
+
+def _placed(cells: dict[tuple[int, int, int], tuple[str, str]]) -> Blocks:
+    g = Blocks()
+    for cell, (kind, half) in cells.items():
+        shape = "own" if half in SLIM else "slab" if half in ("-z", "+z") else "half" if half else "cube"
+        g.put(*cell, kind, shape, OPEN.get(half, EAST), half in ("+z", LANTERN))  # glass lies along x, as every part does
+    return g
 
 
 class _Prisms:
