@@ -476,10 +476,12 @@ public final class EngineWorld implements AutoCloseable {
 
     /** How many rough sections, and how many other entries about the ground, still fit into this tick. */
     public int roughLeft() {
+        check();
         return MAX_ROUGH - rough;
     }
 
     public int plainLeft() {
+        check();
         return MAX_PLAIN - plain;
     }
 
@@ -607,10 +609,10 @@ public final class EngineWorld implements AutoCloseable {
     /** Closes the world, also a spent one. A second time does nothing. */
     @Override
     public void close() {
+        checkThread();
         if (closed) {
             return;
         }
-        checkThread();
         long status = nativeClose(handle);
         if (status != OK) {
             throw refused("Closing after tick ", tick, status);

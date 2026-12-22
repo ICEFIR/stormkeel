@@ -14,13 +14,18 @@ import org.joml.Vector3i;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
 
+import java.lang.invoke.MethodType;
 import java.lang.management.ManagementFactory;
+import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -293,6 +298,79 @@ class EngineWorldTest {
         assertEquals(0, ships.count());
     }
 
+    /** Something of each type that a method may ask for, good enough to get past every other check. */
+    private static Object any(Class<?> type) {
+        Object[] some = {
+            1L, 0, 0.5, NONE, LEVEL, new Vector3d(), new Vector3i(), Ground.SOFT, new long[64], MATERIALS, deck(2, 2)
+        };
+        Class<?> boxed = MethodType.methodType(type).wrap().returnType();
+        return Arrays.stream(some).filter(boxed::isInstance).findFirst().orElseThrow(() -> new AssertionError("Nothing to give for a " + type));
+    }
+
+    /** What every public method of an object throws, by its name. */
+    private static Map<String, Class<?>> thrownByAll(Object of) {
+        Map<String, Class<?>> thrown = new TreeMap<>();
+        for (Method method : of.getClass().getDeclaredMethods()) {
+            if (!Modifier.isPublic(method.getModifiers()) || Modifier.isStatic(method.getModifiers())) {
+                continue;
+            }
+            Object[] some = Arrays.stream(method.getParameterTypes()).map(EngineWorldTest::any).toArray();
+            Class<?> what = null;
+            try {
+                method.invoke(of, some);
+            } catch (InvocationTargetException e) {
+                what = e.getCause().getClass();
+            } catch (IllegalAccessException e) {
+                throw new AssertionError(e);
+            }
+            thrown.put(method.getName() + Arrays.toString(method.getParameterTypes()), what);
+        }
+        return thrown;
+    }
+
+    private static void allThrow(Class<?> what, Map<String, Class<?>> thrown, String... but) {
+        thrown.keySet().removeIf(name -> Arrays.stream(but).anyMatch(name::startsWith));
+        assertTrue(thrown.size() > 8, thrown::toString);
+        thrown.forEach((name, was) -> assertEquals(what, was, name));
+    }
+
+    /** Goes through all public methods there are, so that a new one cannot be forgotten. */
+    @Test
+    void noMethodWorksFromAnotherThreadOrOnceTheWorldHasEnded() throws Exception {
+        System.setProperty(EngineWorld.TEST_FAULTS, "true");
+        try (EngineWorld world = EngineWorld.open(1, 0, 1)) {
+            launch(world, 1, NONE);
+            EngineWorld.Ships ships = world.tick();
+            List<Map<String, Class<?>>> elsewhere = new ArrayList<>();
+            Runnable tryAll = () -> {
+                elsewhere.add(thrownByAll(world));
+                elsewhere.add(thrownByAll(ships));
+            };
+            Thread other = new Thread(tryAll);
+            other.start();
+            other.join();
+            assertEquals(2, elsewhere.size());
+            elsewhere.forEach(thrown -> allThrow(IllegalStateException.class, thrown));
+            assertEquals(EngineWorld.MAX_ROUGH, world.roughLeft());
+            assertEquals(1, next(world).size(), "nothing of it happened");
+
+            world.failNextTick();
+            assertThrows(EngineFault.class, world::tick);
+            // Closes it too, somewhere in between, and that alone is no mistake.
+            allThrow(IllegalStateException.class, thrownByAll(world), "close[");
+            allThrow(IllegalStateException.class, thrownByAll(world), "close[");
+            allThrow(IndexOutOfBoundsException.class, thrownByAll(ships), "count[");
+            assertEquals(0, ships.count());
+
+            Thread late = new Thread(() -> elsewhere.set(0, thrownByAll(world)));
+            late.start();
+            late.join();
+            allThrow(IllegalStateException.class, elsewhere.getFirst());
+        } finally {
+            System.clearProperty(EngineWorld.TEST_FAULTS);
+        }
+    }
+
     @Test
     void aVirtualThreadOwnsNoWorld() throws Exception {
         AtomicReference<Throwable> thrown = new AtomicReference<>();
@@ -307,25 +385,28 @@ class EngineWorldTest {
     }
 
     /**
-     * As many ships as may be, each with a helm and a push, and every number of the result read. Java itself takes some
+     * As many ships as may be, each with a helm and a push, news about the ground far above them, and every number of the
+     * result read. Java itself takes some
      * memory while it gets warm, and when that ends is chance. So this waits for five rounds in a row without a single
      * byte, but not for ever: a tick that makes garbage never gets there.
      */
     @Test
     void aWarmTickMakesNoGarbage() throws EngineFault {
         var threads = (com.sun.management.ThreadMXBean) ManagementFactory.getThreadMXBean();
-        try (EngineWorld world = EngineWorld.open(1, 0, 0)) {
+        try (EngineWorld world = EngineWorld.open(1, 100, 101)) {
             for (int id = 0; id < EngineWorld.MAX_SHIPS; id++) {
                 world.insert(id, MATERIALS, new Blocks().add(0, 0, 0, 1), new Vector3d(50 * id, 0, 0), LEVEL, NONE, NONE);
             }
             // Made here, so that nothing in the loop has to be cleared away by Java itself.
             Vector3d into = new Vector3d();
             Quaterniond turn = new Quaterniond();
+            Vector3i cell = new Vector3i();
+            long[] section = new long[64];
             long[] bytes = new long[40];
             int clean = 0;
             for (int round = 0; round < bytes.length && clean < 5; round++) {
                 long before = threads.getCurrentThreadAllocatedBytes();
-                assertTrue(steerAndReadAll(world, 50, into, turn) > 0);
+                assertTrue(steerAndReadAll(world, 50, into, turn, cell, section) > 0);
                 bytes[round] = threads.getCurrentThreadAllocatedBytes() - before;
                 clean = bytes[round] == 0 ? clean + 1 : 0;
             }
@@ -333,17 +414,26 @@ class EngineWorldTest {
         }
     }
 
-    private static double steerAndReadAll(EngineWorld world, int ticks, Vector3d into, Quaterniond turn) throws EngineFault {
+    private static double steerAndReadAll(
+        EngineWorld world, int ticks, Vector3d into, Quaterniond turn, Vector3i cell, long[] section
+    ) throws EngineFault {
         double sum = 0;
         for (int tick = 0; tick < ticks; tick++) {
             for (int id = 0; id < EngineWorld.MAX_SHIPS; id++) {
                 world.steer(id, NONE, LEVEL, 5, 0.5, 1);
                 world.push(id, NONE, NONE);
             }
+            section[tick] ^= 6;
+            world.sendSection(3, 100, 3, section);
+            world.sendSection(5, 100, 3, Ground.SOFT);
+            world.setCell(50, 1605, 50, tick % 2 == 0 ? Ground.HARD : Ground.EMPTY);
+            world.forgetSection(7, 100, 3);
+            sum += world.roughLeft() + world.plainLeft();
             EngineWorld.Ships ships = world.tick();
             for (int i = 0; i < ships.count(); i++) {
                 sum += ships.id(i) + ships.blocks(i) + ships.mass(i) + ships.position(i, into).x + ships.attitude(i, turn).w
-                    + ships.centre(i, into).x + ships.velocity(i, into).x + ships.spin(i, into).x;
+                    + ships.centre(i, into).x + ships.velocity(i, into).x + ships.spin(i, into).x
+                    + ships.waits(i).ordinal() + ships.inside(i, cell).x;
             }
         }
         return sum;
