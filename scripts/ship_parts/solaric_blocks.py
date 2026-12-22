@@ -42,7 +42,7 @@ class Drawn(Named):
         super().__init__(exclusive)
         self.entire: set[str] = set()
         self.kept: dict[Cell, tuple[str, Block]] = {}      # what was drawn of whole features, whatever happened to it later
-        self.views: dict[Cell, tuple[str, Cell, int]] = {}   # glass: its feature, the way out and how many cells must be free
+        self.views: dict[Cell, tuple[str, Cell, int, bool]] = {}   # glass: its feature, the way out and how many cells must be free
 
     def feature(self, name: str, whole: bool = False) -> "Drawn":
         self.needed.add(name)
@@ -55,10 +55,17 @@ class Drawn(Named):
         super().put(x, y, z, kind, shape, facing, top)
         self.owner[x, y, z] = self.now
         if self.now in self.entire and kind != "air":
-            self.kept[x, y, z] = self.now, self.cells[x, y, z]
+            self._keep((x, y, z), (self.now, self.cells[x, y, z]))
 
-    def view(self, glass: Cell, way: Cell, far: int = 2) -> None:
-        self.views[glass] = self.now, way, far
+    def _keep(self, cell: Cell, block: tuple[str, Block]) -> None:
+        """Remember a block of a whole feature. No second one may want the same place."""
+        if self.kept.get(cell, block) != block:
+            raise ValueError(f"the {block[0]} and the {self.kept[cell][0]} both need the place at {cell}")
+        self.kept[cell] = block
+
+    def view(self, glass: Cell, way: Cell, far: int = 2, open_: bool = False) -> None:
+        """Nothing solid may stand before this block; before a door, which is `open_`, nothing at all."""
+        self.views[glass] = self.now, way, far, open_
 
     def place(self, other: Blocks, at: Cell = (0, 0, 0), turns: int = 0, over: bool = False) -> None:
         super().place(other, at, turns, over)
@@ -67,15 +74,19 @@ class Drawn(Named):
                 raise ValueError("a drawing with whole features or views is placed as it is, not turned")
             move = lambda c: (c[0] + at[0], c[1] + at[1], c[2] + at[2])
             self.entire |= other.entire
-            self.kept |= {move(c): k for c, k in other.kept.items()}
+            for c, k in other.kept.items():
+                self._keep(move(c), k)
             self.views |= {move(c): v for c, v in other.views.items()}
 
     def mirrored(self) -> "Drawn":
         named, g = super().mirrored(), Drawn(self.exclusive)
         g.cells, g.owner, g.needed, g.entire = named.cells, named.owner, named.needed, set(self.entire)
         over = lambda c: (c[0], -c[1] - 1, c[2])
-        g.kept = {over(c): k for c, k in self.kept.items()}
-        g.views = {over(c): (name, (way[0], -way[1], way[2]), far) for c, (name, way, far) in self.views.items()}
+        whole = Blocks()
+        whole.cells = {c: b for c, (_, b) in self.kept.items()}
+        turned = whole.mirrored().cells
+        g.kept = {over(c): (name, turned[over(c)]) for c, (name, _) in self.kept.items()}
+        g.views = {over(c): (name, (way[0], -way[1], way[2]), *more) for c, (name, way, *more) in self.views.items()}
         return g
 
     def check(self, within: Blocks | None = None) -> None:
@@ -84,14 +95,14 @@ class Drawn(Named):
         there = lambda c: cells.get(c, AIR)
         lost: dict[str, list[Cell]] = {}
         for c, (name, b) in self.kept.items():
-            if (there(c) is AIR) or (there(c).kind, there(c).shape, there(c).top) != (b.kind, b.shape, b.top):
+            if there(c) != b:
                 lost.setdefault(name, []).append(c)
         wrong += [f"{name} has lost {len(at)} of its blocks, such as the one at {at[0]}" for name, at in lost.items()]
-        for c, (name, way, far) in self.views.items():
+        for c, (name, way, far, open_) in self.views.items():
             for n in range(1, far + 1):
                 b = there(tuple(p + n * q for p, q in zip(c, way)))
-                if b is not AIR and b.kind not in SEEN_THROUGH:
-                    wrong.append(f"{name}: the glass at {c} looks at {b.kind}")
+                if b is not AIR and (open_ or b.kind not in SEEN_THROUGH):
+                    wrong.append(f"{name}: {b.kind} stands before the {'door' if open_ else 'glass'} at {c}")
                     break
         for (x, y, z), b in self.cells.items():
             if b is not AIR and b.kind == "lantern" and there((x, y, z)) == b and there((x, y, z + 1 if b.top else z - 1)) is AIR:

@@ -224,10 +224,11 @@ def is_number(v: Any) -> bool:
 def nodes_sent(nodes: list[Node]) -> list[dict[str, Any]]:
     plain, by = (lambda v: [float(x) for x in v]), {n.name: n for n in nodes}
     for n in nodes:
-        on = by.get(n.parent)
-        while on:   # the program leaves such a rider where it stood before the link was aimed, `motion.world_matrices` does not
+        on, seen = by.get(n.parent), {n.name}
+        while on and on.name not in seen:   # the program leaves such a rider where it stood before the link was aimed, `motion.world_matrices` does not
             if on.aim:
                 raise ValueError(f"{n.name} rides on {on.name}, a link that aims; the check cannot follow it, so give its mesh to the link itself")
+            seen.add(on.name)
             on = by.get(on.parent)
     return [{"name": n.name, "parent": n.parent or None, "mesh": n.mesh or None, "at": plain(n.at), "scale": plain(n.scale), "axis": n.axis, "travel": bool(n.travel),
              "slide": None if n.slide is None else plain(n.slide), "effect": n.effect, "aim": n.aim, "aim_axis": float(n.aim_axis)} for n in nodes]

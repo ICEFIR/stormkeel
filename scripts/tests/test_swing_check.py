@@ -133,10 +133,15 @@ class SweptTest(unittest.TestCase):
         self.assertLess(room[..., 0].max(), 6.4 + 1)
 
     def test_a_whole_turn_is_exact_at_its_foot(self) -> None:
-        corners = np.concatenate([np.stack(np.meshgrid(*b.T, indexing="ij"), -1).reshape(-1, 3) for b in self.BODY])
-        room = turned(corners, "y")
+        room = turned([np.stack(np.meshgrid(*b.T, indexing="ij"), -1).reshape(-1, 3) for b in self.BODY], "y")
         self.holds(room, [self.turn("y", a) for a in range(0, 360, 17)])
         self.assertAlmostEqual(room[..., 2].min(), -math.hypot(6, 2), 6)
+
+    def test_a_thin_long_axle_does_not_make_the_whole_wheel_long(self) -> None:
+        box = lambda x, y, z: np.stack(np.meshgrid(x, y, z, indexing="ij"), -1).reshape(-1, 3).astype(float)
+        room = turned([box((-5, 5), (0, 1), (-1, 1)), box((-1, 1), (-4, 4), (-1, 1))], "y")
+        beyond = room[(room[:, 0, 1] < -0.5)]
+        self.assertAlmostEqual(beyond[..., 0].max(), math.sqrt(2), 6)
 
     def test_places_too_far_apart_and_far_away_are_refused(self) -> None:
         with self.assertRaisesRegex(ValueError, "between two places"):

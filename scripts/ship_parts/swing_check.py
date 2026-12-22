@@ -125,19 +125,23 @@ def mount_contacts(nodes: list[Node], pieces: Mapping[str, np.ndarray], ranges: 
 FAR = 4096.0   # blocks from the origin, as everywhere in `ship_check`
 
 
-def turned(corners: np.ndarray, axis: str, slabs: int = 24) -> np.ndarray:
-    """Boxes that hold a part in every position of a whole turn about its own axis, exact at the top, the bottom and both
-    faces. `corners` are those of its solids (N, 3)."""
+def turned(solids: Iterable[np.ndarray], axis: str, slabs: int = 24) -> np.ndarray:
+    """Boxes that hold a part in every position of a whole turn about its own axis, exact at the top, the bottom and the faces
+    of each solid. `solids` are the corners (N, 3) of each; those as long as one another along the axis share one drum."""
     along = "xyz".index(axis)
     u, v = (k for k in range(3) if k != along)
-    b = np.asarray(corners, float).reshape(-1, 3)
-    radius = float(np.hypot(b[:, u], b[:, v]).max())
-    cuts, out = np.linspace(-radius, radius, slabs + 1), np.zeros((slabs, 2, 3))
-    nearest = np.where(cuts[:-1] * cuts[1:] < 0, 0.0, np.minimum(np.abs(cuts[:-1]), np.abs(cuts[1:])))
-    wide = np.sqrt(np.maximum(radius ** 2 - nearest ** 2, 0.0)) + 1e-9
-    out[:, 0, along], out[:, 1, along] = b[..., along].min(), b[..., along].max()
-    out[:, 0, u], out[:, 1, u], out[:, 0, v], out[:, 1, v] = -wide, wide, cuts[:-1], cuts[1:]
-    return out
+    drums: dict[tuple[float, float], float] = {}
+    for p in solids:
+        ends = round(float(p[:, along].min()), 9), round(float(p[:, along].max()), 9)
+        drums[ends] = max(drums.get(ends, 0.0), float(np.hypot(p[:, u], p[:, v]).max()))
+    out = np.zeros((len(drums), slabs, 2, 3))
+    for box, ((low, high), radius) in zip(out, drums.items()):
+        cuts = np.linspace(-radius, radius, slabs + 1)
+        nearest = np.where(cuts[:-1] * cuts[1:] < 0, 0.0, np.minimum(np.abs(cuts[:-1]), np.abs(cuts[1:])))
+        wide = np.sqrt(np.maximum(radius ** 2 - nearest ** 2, 0.0)) + 1e-9
+        box[:, 0, along], box[:, 1, along] = low, high
+        box[:, 0, u], box[:, 1, u], box[:, 0, v], box[:, 1, v] = -wide, wide, cuts[:-1], cuts[1:]
+    return out.reshape(-1, 2, 3)
 
 
 def swept(corners: np.ndarray, *moves: np.ndarray, cell: float = 0.25) -> np.ndarray:
