@@ -12,6 +12,8 @@ import dev.projectneutron.neutron.block.BuildingBlocks;
 import dev.projectneutron.neutron.block.ClockFaceBlock;
 import dev.projectneutron.neutron.block.CrystalWindowBlock;
 import dev.projectneutron.neutron.block.FishingNetBlock;
+import dev.projectneutron.neutron.block.ForgeLavaBlock;
+import dev.projectneutron.neutron.block.ForgeStreamBlock;
 import dev.projectneutron.neutron.block.Fitting;
 import dev.projectneutron.neutron.block.GalleryWindow;
 import dev.projectneutron.neutron.block.GreatClockBlock;
@@ -82,6 +84,7 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 /** Every building block in every shape and state, with the data generated for it. */
@@ -226,12 +229,13 @@ public final class BuildingBlockGameTests {
     /** The server sets heat, wing tone and crystal light through plain block states; everything else has one fixed level. */
     @GameTest(template = "empty")
     public static void everyStateGivesItsOwnLight(GameTestHelper helper) {
-        Map<String, Integer> steady = new TreeMap<>(Map.of("quenchglass", 5, "quenchglass_pane", 5, "gallery_window", 6, "gallery_window_steep_slope", 6, "cut_crystal", 6));
+        Map<String, Integer> steady = new TreeMap<>(Map.of("quenchglass", 5, "quenchglass_pane", 5, "gallery_window", 6, "gallery_window_steep_slope", 6, "cut_crystal", 6, "forge_lava_stream", 15));
         steady.putAll(Map.of("honeyglass", 8, "honeyglass_pane", 8, "ember_seam", 3, "hearth_window", 13, "hearth_window_pane", 13, "brass_window", 13, "brass_window_pane", 13, "blossom_lamp", 15, "dusk_window", 6, "crystal_window", 7));
         Map<BuildingBlocks.Tone, Integer> tones = Map.of(BuildingBlocks.Tone.CALM, 6, BuildingBlocks.Tone.AMBER, 9, BuildingBlocks.Tone.GOLD, 12);
         for (DeferredBlock<? extends Block> block : BuildingBlocks.all()) {
             for (BlockState state : block.get().getStateDefinition().getPossibleStates()) {
                 int wanted = state.is(BuildingBlocks.RUNE_PLATE.get()) ? (state.getValue(RunePlateBlock.LIT) ? 7 : 0)
+                    : state.hasProperty(ForgeLavaBlock.CRUST) ? Map.of(ForgeLavaBlock.Crust.LAKE, 15, ForgeLavaBlock.Crust.RIM, 10, ForgeLavaBlock.Crust.SET, 3, ForgeLavaBlock.Crust.FURNACE, 15, ForgeLavaBlock.Crust.BLAZE, 15).get(state.getValue(ForgeLavaBlock.CRUST))
                     : state.hasProperty(GreatClockBlock.PART) ? (state.getValue(GreatClockBlock.PART) == GreatClockBlock.MIDDLE ? 9 : 0)
                     : state.hasProperty(Fitting.Spire.PART) ? (state.getValue(Fitting.Spire.PART) == Fitting.Spire.Part.TIP ? 6 : 0)
                     : state.hasProperty(ConduitBlock.GLOW) ? List.of(0, 3, 6, 10).get(state.getValue(ConduitBlock.GLOW))
@@ -633,6 +637,72 @@ public final class BuildingBlockGameTests {
         return shape.toAabbs().stream().anyMatch(box -> box.contains(at));
     }
 
+    /** A stream keeps both cooled sides and its core at any width, and counts only its own row. */
+    @GameTest(template = "empty")
+    public static void aStreamFindsItsLanes(GameTestHelper helper) {
+        Map<Integer, List<Integer>> wanted = Map.of(
+            1, List.of(0), 2, List.of(0, 7), 3, List.of(0, 4, 7), 7, List.of(0, 1, 3, 4, 5, 6, 7), 8, List.of(0, 1, 2, 3, 4, 5, 6, 7),
+            12, List.of(0, 1, 6, 7, 8, 9, 10, 11, 12, 13, 18, 19), 14, List.of(0, 1, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 18, 19));
+        wanted.forEach((width, lanes) -> {
+            List<Integer> got = IntStream.range(0, width).mapToObj(i -> ForgeStreamBlock.lane(i, width - 1 - i, i).number()).toList();
+            helper.assertTrue(got.equals(lanes), width + " wide: wanted " + lanes + ", got " + got);
+        });
+        BlockState south = BuildingBlocks.FORGE_LAVA_STREAM.get().defaultBlockState().setValue(ForgeStreamBlock.FACING, Direction.SOUTH);
+        for (int x = 1; x <= 3; x++) {
+            helper.setBlock(new BlockPos(x, 2, 2), south);
+        }
+        helper.setBlock(new BlockPos(4, 2, 2), south.setValue(ForgeStreamBlock.FACING, Direction.EAST));
+        helper.setBlock(new BlockPos(0, 3, 2), south);
+        for (int x = 1; x <= 3; x++) {
+            BlockPos at = helper.absolutePos(new BlockPos(x, 2, 2));
+            int lane = ForgeStreamBlock.lane(helper.getLevel(), at, south).number();
+            helper.assertTrue(lane == List.of(0, 4, 7).get(x - 1), "three wide, block " + x + " from the west has lane " + lane);
+        }
+        helper.succeed();
+    }
+
+    /** Real rows about as wide as the widest picture, where one edge is out of sight from the other: every lane once and in order, wherever the row begins. */
+    @GameTest(template = "empty", batch = "broad_streams")
+    public static void aBroadStreamRepeatsNoLane(GameTestHelper helper) {
+        BlockPos sky = helper.absolutePos(new BlockPos(0, 60, 0));
+        int lanes = ForgeStreamBlock.Picture.RUN.lanes;
+        for (Direction facing : Direction.Plane.HORIZONTAL) {
+            BlockState stream = BuildingBlocks.FORGE_LAVA_STREAM.get().defaultBlockState().setValue(ForgeStreamBlock.FACING, facing);
+            Direction right = ForgeStreamBlock.across(facing);
+            for (int start : new int[] {0, 1, 7}) {
+                for (int width : new int[] {lanes - 1, lanes, lanes + 1}) {
+                    BlockPos first = sky.relative(right, start);
+                    BlockPos.betweenClosed(first, first.relative(right, width - 1)).forEach(p -> helper.getLevel().setBlock(p, stream, Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE));
+                    List<Integer> got = IntStream.range(0, width).mapToObj(i -> ForgeStreamBlock.lane(helper.getLevel(), first.relative(right, i), stream).number()).toList();
+                    String what = width + " wide, flowing " + facing + " from " + start + ": " + got;
+                    helper.assertTrue(got.subList(0, 2).equals(List.of(0, 1)) && got.subList(width - 2, width).equals(List.of(lanes - 2, lanes - 1)), what);
+                    helper.assertTrue(width > lanes || got.stream().sorted().distinct().toList().equals(got), what);
+                    helper.assertTrue(width != lanes || got.equals(IntStream.range(0, lanes).boxed().toList()), what);
+                    BlockPos.betweenClosed(first, first.relative(right, width - 1)).forEach(p -> helper.getLevel().setBlock(p, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE));
+                }
+            }
+        }
+        helper.succeed();
+    }
+
+    /** Forge lava burns who walks on it as magma does, until it has set; sneaking protects. */
+    @GameTest(template = "empty")
+    public static void forgeLavaBurnsUntilItHasSet(GameTestHelper helper) {
+        BlockPos pos = helper.absolutePos(POS);
+        for (ForgeLavaBlock.Crust crust : ForgeLavaBlock.Crust.values()) {
+            for (boolean careful : new boolean[] {false, true}) {
+                Player player = helper.makeMockPlayer(GameType.SURVIVAL);
+                player.setShiftKeyDown(careful);
+                BlockState state = BuildingBlocks.FORGE_LAVA.get().defaultBlockState().setValue(ForgeLavaBlock.CRUST, crust);
+                float before = player.getHealth();
+                state.getBlock().stepOn(helper.getLevel(), pos, state, player);
+                boolean burnt = player.getHealth() < before;
+                helper.assertTrue(burnt == (crust != ForgeLavaBlock.Crust.SET && !careful), state + ", careful " + careful + ": burnt " + burnt);
+            }
+        }
+        helper.succeed();
+    }
+
     /** Fittings point away from the surface they are clicked onto. */
     @GameTest(template = "empty")
     public static void fittingsPointAwayFromTheirSurface(GameTestHelper helper) {
@@ -691,7 +761,7 @@ public final class BuildingBlockGameTests {
     /** Four quarter turns, or the same mirror twice, bring every picture back; two quarter turns make a half turn. */
     @GameTest(template = "empty")
     public static void picturesTurnWithTheirShip(GameTestHelper helper) {
-        for (Block block : List.of(BuildingBlocks.PETAL_GLASS_VEIN.get(), BuildingBlocks.CRYSTAL_WINDOW.get(), BuildingBlocks.RUNE_PLATE.get(), named("white_ceramic_steep_slope"), named("gallery_window_steep_slope"), BuildingBlocks.CRYSTAL_CONDUIT.get(), BuildingBlocks.CRYSTAL_CONDUIT_HALF.get(), BuildingBlocks.GOLD_LINE.get(), BuildingBlocks.GOLD_BORDER.get(), BuildingBlocks.CRYSTAL_SPIRE.get(), BuildingBlocks.CUT_CRYSTAL.get(), BuildingBlocks.CERAMIC_BARREL.get(), BuildingBlocks.PETAL_HINGE.get())) {
+        for (Block block : List.of(BuildingBlocks.PETAL_GLASS_VEIN.get(), BuildingBlocks.CRYSTAL_WINDOW.get(), BuildingBlocks.RUNE_PLATE.get(), named("white_ceramic_steep_slope"), named("gallery_window_steep_slope"), BuildingBlocks.CRYSTAL_CONDUIT.get(), BuildingBlocks.CRYSTAL_CONDUIT_HALF.get(), BuildingBlocks.GOLD_LINE.get(), BuildingBlocks.GOLD_BORDER.get(), BuildingBlocks.CRYSTAL_SPIRE.get(), BuildingBlocks.CUT_CRYSTAL.get(), BuildingBlocks.CERAMIC_BARREL.get(), BuildingBlocks.PETAL_HINGE.get(), BuildingBlocks.FORGE_LAVA_STREAM.get())) {
             for (BlockState state : block.getStateDefinition().getPossibleStates()) {
                 BlockPos pos = helper.absolutePos(POS);
                 BlockState half = state.rotate(helper.getLevel(), pos, Rotation.CLOCKWISE_90).rotate(helper.getLevel(), pos, Rotation.CLOCKWISE_90);

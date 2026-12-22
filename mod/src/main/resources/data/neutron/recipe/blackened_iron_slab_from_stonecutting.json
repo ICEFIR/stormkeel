@@ -1,0 +1,10 @@
+{
+  "type": "minecraft:stonecutting",
+  "ingredient": {
+    "item": "neutron:blackened_iron"
+  },
+  "result": {
+    "id": "neutron:blackened_iron_slab",
+    "count": 2
+  }
+}
