@@ -81,6 +81,8 @@
     "neutron:gallery_window",
     "neutron:gallery_window_steep_slope",
     "neutron:quenchglass",
-    "neutron:quenchglass_pane"
+    "neutron:quenchglass_pane",
+    "neutron:crystal_conduit",
+    "neutron:crystal_conduit_half"
   ]
 }

@@ -123,5 +123,7 @@
   "block.neutron.gallery_window": "Gallery Window",
   "block.neutron.gallery_window_steep_slope": "Gallery Window Steep Slope",
   "block.neutron.quenchglass": "Quenchglass",
-  "block.neutron.quenchglass_pane": "Quenchglass Pane"
+  "block.neutron.quenchglass_pane": "Quenchglass Pane",
+  "block.neutron.crystal_conduit": "Crystal Conduit",
+  "block.neutron.crystal_conduit_half": "Crystal Conduit Half"
 }

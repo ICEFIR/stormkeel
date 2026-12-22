@@ -1,0 +1,29 @@
+{
+  "parent": "minecraft:block/block",
+  "loader": "neutron:line",
+  "layers": [
+    {
+      "width": 12,
+      "height": 1,
+      "texture": "bed"
+    },
+    {
+      "width": 8,
+      "height": 2,
+      "texture": "crystal",
+      "light": 10
+    },
+    {
+      "width": 4,
+      "height": 3,
+      "texture": "heart",
+      "light": 10
+    }
+  ],
+  "textures": {
+    "bed": "neutron:block/conduit_bed",
+    "crystal": "neutron:block/conduit_crystal_2",
+    "heart": "neutron:block/conduit_heart_2",
+    "particle": "neutron:block/conduit_bed"
+  }
+}

@@ -681,6 +681,40 @@
       "tool": "pickaxe",
       "stone_tool": false
     },
+    "neutron:crystal_conduit": {
+      "default": {
+        "glow": "2",
+        "up": "false",
+        "north": "false",
+        "east": "false",
+        "south": "false",
+        "west": "false",
+        "down": "true"
+      },
+      "light": {
+        "glow=0": 0,
+        "glow=1": 3,
+        "glow=2": 6,
+        "glow=3": 10
+      },
+      "tool": "pickaxe",
+      "stone_tool": false
+    },
+    "neutron:crystal_conduit_half": {
+      "default": {
+        "glow": "2",
+        "face": "down",
+        "side": "north"
+      },
+      "light": {
+        "glow=0": 0,
+        "glow=1": 3,
+        "glow=2": 6,
+        "glow=3": 10
+      },
+      "tool": "pickaxe",
+      "stone_tool": false
+    },
     "neutron:blossom_lamp": {
       "default": {},
       "light": {
@@ -1985,6 +2019,30 @@
       ],
       "result": "neutron:crystal_window",
       "count": 8
+    },
+    "neutron:crystal_conduit": {
+      "width": 3,
+      "grid": [
+        "neutron:dusk_plate",
+        "neutron:dusk_plate",
+        "neutron:dusk_plate",
+        "neutron:resonant_crystal",
+        "neutron:resonant_crystal",
+        "neutron:resonant_crystal",
+        "neutron:dusk_plate",
+        "neutron:dusk_plate",
+        "neutron:dusk_plate"
+      ],
+      "result": "neutron:crystal_conduit",
+      "count": 16
+    },
+    "neutron:crystal_conduit_half": {
+      "width": 1,
+      "grid": [
+        "neutron:crystal_conduit"
+      ],
+      "result": "neutron:crystal_conduit_half",
+      "count": 2
     },
     "neutron:blossom_lamp": {
       "width": 3,

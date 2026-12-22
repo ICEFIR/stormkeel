@@ -1,0 +1,21 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "PPP",
+    "RRR",
+    "PPP"
+  ],
+  "key": {
+    "P": {
+      "item": "neutron:dusk_plate"
+    },
+    "R": {
+      "item": "neutron:resonant_crystal"
+    }
+  },
+  "result": {
+    "id": "neutron:crystal_conduit",
+    "count": 16
+  }
+}
