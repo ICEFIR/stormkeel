@@ -1,6 +1,7 @@
 package dev.projectneutron.neutron.item;
 
 import dev.projectneutron.neutron.NeutronMod;
+import dev.projectneutron.neutron.block.BuildingBlocks;
 import dev.projectneutron.neutron.block.NeutronBlocks;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
@@ -72,6 +73,16 @@ public final class NeutronItems {
                 output.accept(EMP_LAUNCHER.get());
                 output.accept(NEUTRON_BLUEPRINT.get());
             })
+            .build()
+    );
+
+    public static final DeferredHolder<CreativeModeTab, CreativeModeTab> BUILDING_TAB = CREATIVE_TABS.register(
+        "building",
+        () -> CreativeModeTab.builder()
+            .title(Component.translatable("itemGroup.neutron.building"))
+            .withTabsBefore(NEUTRON_TAB.getId())
+            .icon(() -> new ItemStack(BuildingBlocks.RIVETED_BRONZE.get()))
+            .displayItems((params, output) -> BuildingBlocks.all().forEach(block -> output.accept(block.get())))
             .build()
     );
 

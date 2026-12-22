@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "XXX"
+  ],
+  "key": {
+    "X": {
+      "item": "neutron:dusk_rib"
+    }
+  },
+  "result": {
+    "id": "neutron:dusk_rib_slab",
+    "count": 6
+  }
+}

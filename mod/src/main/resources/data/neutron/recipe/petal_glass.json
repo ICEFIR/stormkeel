@@ -1,0 +1,21 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "RGR",
+    "GGG",
+    "RGR"
+  ],
+  "key": {
+    "R": {
+      "item": "neutron:resonant_crystal"
+    },
+    "G": {
+      "item": "minecraft:glass"
+    }
+  },
+  "result": {
+    "id": "neutron:petal_glass",
+    "count": 8
+  }
+}
