@@ -48,6 +48,7 @@ PASSED = re.compile(r"\[minecraft/GameTestServer\]: All (\d+) required tests pas
 SAFE_GRADLE = re.compile(r"-P\w[\w.-]*=.*")
 SAFE_JVM = re.compile(r"-Xm[sx]\w+|-XX:(?!Flags=|VMOptionsFile=).+|-Dneutron\.(?!native\.)[\w.]+=.*")
 PR_SET_PDEATHSIG = 1
+ENDS = {signal.SIGINT, signal.SIGTERM, signal.SIGHUP}
 
 
 def fail(why: str):
@@ -187,27 +188,31 @@ def end_with_parent() -> None:
 
 
 def run_tests(command: list[str], locks: list[int], expected: int) -> int:
-    """Run the tests, show their output, and accept them only with proof that enough of them passed."""
-    child: list[subprocess.Popen] = []
-    ends = {signal.SIGINT, signal.SIGTERM, signal.SIGHUP}
+    """Run the tests, show their output, and accept them only with proof that enough of them passed.
 
+    The caller has blocked ENDS. They are let through once the game is known. It has ended when this returns or raises.
+    """
     def begin() -> None:
-        signal.pthread_sigmask(signal.SIG_UNBLOCK, ends)
         end_with_parent()
+        for number in ENDS:
+            signal.signal(number, signal.SIG_DFL)  # one that waits already ends the game before it starts
+        signal.pthread_sigmask(signal.SIG_UNBLOCK, ENDS)
 
-    # They wait until the game is known: one that came right after its start would end us and leave its world behind.
-    signal.pthread_sigmask(signal.SIG_BLOCK, ends)
-    for number in ends:
-        signal.signal(number, lambda n, _: child[0].send_signal(n))
-    child.append(subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace",
-                                  pass_fds=locks, preexec_fn=begin))
-    signal.pthread_sigmask(signal.SIG_UNBLOCK, ends)
-    passed = 0
-    for line in child[0].stdout:
-        print(line, end="", flush=True)
-        if found := PASSED.search(line):
-            passed = int(found[1])
-    code = child[0].wait()
+    game = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace",
+                            pass_fds=locks, preexec_fn=begin)
+    try:
+        for number in ENDS:
+            signal.signal(number, lambda n, _: game.send_signal(n))
+        signal.pthread_sigmask(signal.SIG_UNBLOCK, ENDS)
+        passed = 0
+        for line in game.stdout:
+            print(line, end="", flush=True)
+            if found := PASSED.search(line):
+                passed = int(found[1])
+        code = game.wait()
+    finally:
+        game.kill()  # does nothing if it has ended
+        game.wait()
     if code:
         return 128 - code if code < 0 else code
     if passed < max(1, expected):
@@ -303,14 +308,17 @@ def main(argv: list[str]) -> None:
     if run != TESTS:
         end_with_parent()
         os.execv(command[0], command)
-    in_memory = MEMORY_DISK.is_dir()
-    if in_memory:
-        make_fresh(memory)
-        (memory / "world").mkdir()
-        (folder / "world").symlink_to(memory / "world")
-    code = run_tests(command, locks, expected)
-    if in_memory:
-        (folder / "world").unlink()
+    # From here on being stopped waits, or it would leave the world behind.
+    signal.pthread_sigmask(signal.SIG_BLOCK, ENDS)
+    try:
+        if MEMORY_DISK.is_dir():
+            make_fresh(memory)
+            (memory / "world").mkdir()
+            (folder / "world").symlink_to(memory / "world")
+        code = run_tests(command, locks, expected)
+    finally:
+        if (folder / "world").is_symlink():
+            (folder / "world").unlink()
         remove(memory)
     sys.exit(code)
 

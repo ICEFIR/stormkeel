@@ -1,5 +1,6 @@
 """Minecraft copies of one checkout stay apart. Uses a fake Gradle and a fake Java, so no game starts."""
 import fcntl
+import hashlib
 import json
 import os
 import shutil
@@ -33,13 +34,29 @@ JAVA = """#!{python}
 import json, os, sys, time
 from pathlib import Path
 if os.path.exists("crash"): os.kill(os.getpid(), 9)
-Path("said.tmp").write_text(json.dumps(dict(args=sys.argv[1:], pid=os.getpid())))
-os.rename("said.tmp", "said.json")
 if os.environ.get("STUBBORN"):
     import signal; signal.signal(signal.SIGTERM, lambda *_: Path("asked").touch())
+Path("said.tmp").write_text(json.dumps(dict(args=sys.argv[1:], pid=os.getpid())))
+os.rename("said.tmp", "said.json")
 while not (os.path.exists("stop") or "TESTS" in os.environ): time.sleep(0.02)
 if n := os.environ.get("TESTS"): print(f"[02:14:26] [Server thread/INFO] [minecraft/GameTestServer]: All {n} required tests passed :)")
 sys.exit(int(os.environ.get("CODE", 4)))
+"""
+
+# Starts the script, but in the moment between the game's process and its program, those named in STOP get a stop signal.
+STOPPED_AT_START = """
+import os, runpy, signal, subprocess, sys
+class Popen(subprocess.Popen):
+    def __init__(self, command, *args, preexec_fn=None, **options):
+        def begin():
+            for who, pid in (("child", os.getpid()), ("parent", os.getppid())):
+                if who in os.environ["STOP"]: os.kill(pid, signal.SIGTERM)
+            preexec_fn()
+        game = str(command[0]).endswith("/java")
+        super().__init__(command, *args, preexec_fn=begin if game else preexec_fn, **options)
+subprocess.Popen = Popen
+sys.argv = sys.argv[1:]
+runpy.run_path(sys.argv[0], run_name="__main__")
 """
 
 
@@ -47,18 +64,21 @@ def free_ports(count: int = 40) -> list[str]:
     """A block of free ports that no other run of these tests takes. Real games use 25700 and up, so it lies below."""
     folder = Path(os.environ.get("XDG_RUNTIME_DIR") or tempfile.gettempdir()) / f"minecraft-copy-tests-{os.getuid()}"
     folder.mkdir(mode=0o700, exist_ok=True)
+    if folder.is_symlink() or folder.stat().st_uid != os.getuid():
+        raise RuntimeError(f"{folder} does not belong to you")
     for base in range(20000, 25600, count):
-        lock = (folder / f"{base}.lock").open("w")
+        lock = None
         try:
+            lock = os.open(folder / f"{base}.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)  # held until this process ends
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             for port in range(base, base + count):
                 with socket.socket() as s:
                     s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
                     s.bind(("", port))
         except OSError:  # somebody has it, or one of its ports
-            lock.close()
+            if lock is not None:
+                os.close(lock)
             continue
-        free_ports.lock = lock  # until this process ends
         return [str(port) for port in range(base, base + count)]
     raise RuntimeError("no free block of ports")
 
@@ -227,6 +247,21 @@ class MinecraftCopyTest(unittest.TestCase):
                 game.terminate()
                 self.assertEqual(game.wait(30), 128 + signal.SIGTERM)
             self.assertFalse(world.exists() or Path(f"/proc/{pid}").exists())
+
+    @unittest.skipUnless(Path("/dev/shm").is_dir(), "no memory disk")
+    def test_a_start_that_is_stopped_or_fails_leaves_no_world(self) -> None:
+        copy = self.mod / "runs" / P[1]
+        memory = Path("/dev/shm") / f"minecraft-copy-{os.getuid()}-{hashlib.sha256(str(copy).encode()).hexdigest()[:16]}"
+        self.addCleanup(shutil.rmtree, memory, ignore_errors=True)
+        for stop, code in (("child", 143), ("parent", 143), ("child parent", 143), ("", 1)):
+            with self.subTest(stop=stop or "no game to start"):
+                shutil.rmtree(memory, ignore_errors=True)
+                if not stop:
+                    (self.mod / "java").unlink()
+                run = subprocess.run([sys.executable, "-c", STOPPED_AT_START, self.root / "scripts/minecraft_copy.py", "gameTestServer"],
+                                     env=self.env | {"MINECRAFT_PORT": P[1], "STOP": stop}, capture_output=True, text=True, timeout=30)
+                self.assertFalse(memory.exists() or (copy / "game/world").is_symlink(), "the world was left behind")
+                self.assertEqual(run.returncode, code, run.stderr)
 
     def test_a_folder_in_use_is_refused_and_the_next_port_is_chosen(self) -> None:
         self.said(self.folder(P[1]), self.start("server", MINECRAFT_PORT=P[1]))
