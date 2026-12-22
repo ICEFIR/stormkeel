@@ -51,25 +51,29 @@ public final class ShieldGameTests {
     public static void arrowsAreStoppedOutsideAndFlyOutFromInside(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos motor = helper.absolutePos(new BlockPos(0, 60, 0));
-        ShieldProjectorBlockEntity shield = powered(level, motor, BALANCED, 0.8f, FULL_SPEED);
+        ShieldProjectorBlockEntity[] projector = new ShieldProjectorBlockEntity[1];
         Vec3 center = Vec3.atCenterOf(motor.above());
         Arrow[] shot = new Arrow[2];
         float[] seen = new float[1];
 
-        ticking(helper, motor, 32).thenExecuteAfter(3, () -> {
+        ticking(helper, motor, 32).thenExecute(() -> projector[0] = powered(level, motor, BALANCED, 0.8f, FULL_SPEED)).thenExecuteAfter(3, () -> {
+            ShieldProjectorBlockEntity shield = projector[0];
             helper.assertTrue(shield.power() == 1.0f, "the motor must feed the projector, power " + shield.power());
             assertShare(helper, shield, 0.8f, 0.03f, "after loading");
+            seen[0] = shield.strength();
             shot[0] = arrow(level, center.add(-12.0, 0.0, 0.0), new Vec3(2.5, 0.0, 0.0));
+            shot[0].setBaseDamage(10.0);
             shot[1] = arrow(level, center.add(3.0, 1.0, 0.0), new Vec3(2.5, 0.0, 0.0));
         }).thenExecuteAfter(4, () -> {
+            ShieldProjectorBlockEntity shield = projector[0];
             helper.assertTrue(shot[0].isRemoved(), "an arrow from outside must be stopped, it is at " + shot[0].position());
             helper.assertTrue(!shot[1].isRemoved() && shot[1].getX() > center.x + 9.0, "an arrow from inside must fly out, it is at " + shot[1].position());
-            helper.assertTrue(shield.strength() < 0.8f - 0.02f, "the arrow must cost strength, it is " + shield.strength());
+            helper.assertTrue(shield.strength() < seen[0] - 0.1f, "the arrow must cost strength, it went from " + seen[0] + " to " + shield.strength());
             seen[0] = shield.strength();
             shot[1].discard();
-        }).thenExecuteAfter(50, () -> helper.assertTrue(shield.strength() == seen[0], "it must wait before it recharges, it went to " + shield.strength()))
+        }).thenExecuteAfter(50, () -> helper.assertTrue(projector[0].strength() == seen[0], "it must wait before it recharges, it went to " + projector[0].strength()))
             .thenExecuteAfter(100, () -> {
-                helper.assertTrue(shield.strength() > seen[0], "it must recharge, it is " + shield.strength());
+                helper.assertTrue(projector[0].strength() > seen[0], "it must recharge, it is " + projector[0].strength());
                 clear(level, motor);
             }).thenSucceed();
     }
@@ -125,12 +129,11 @@ public final class ShieldGameTests {
     public static void aFlyingShipCarriesItsShieldAndMeetsAShot(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos dock = helper.absolutePos(new BlockPos(0, 120, 0));
-        // So slowly that it hardly recharges on the way.
-        powered(level, dock, BALANCED, 0.6f, 1);
         ServerSubLevel[] ship = new ServerSubLevel[1];
         Arrow[] shot = new Arrow[2];
         float[] seen = new float[1];
-        ticking(helper, dock, 32).thenExecuteAfter(3, () -> {
+        // So slowly that it hardly recharges on the way.
+        ticking(helper, dock, 32).thenExecute(() -> powered(level, dock, BALANCED, 0.6f, 1)).thenExecuteAfter(3, () -> {
             ship[0] = SubLevelAssemblyHelper.assembleBlocks(level, dock, List.of(dock, dock.above()), new BoundingBox3i(dock.getX(), dock.getY(), dock.getZ(), dock.getX(), dock.getY() + 1, dock.getZ()));
         }).thenExecuteAfter(10, () -> {
             ShieldProjectorBlockEntity shield = aboard(helper, level, ship[0]);
@@ -191,7 +194,7 @@ public final class ShieldGameTests {
     public static void aBrokenShieldStaysBrokenWhenItIsLoadedAgain(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos motor = helper.absolutePos(new BlockPos(0, 60, 0));
-        ShieldProjectorBlockEntity shield = powered(level, motor, BALANCED, 0.01f, FULL_SPEED);
+        ShieldProjectorBlockEntity shield = powered(level, motor, BALANCED, 0.2f, FULL_SPEED);
         helper.startSequence().thenExecuteAfter(3, () -> {
             Vec3 center = Vec3.atCenterOf(motor.above());
             level.explode(null, center.x + 8.5, center.y, center.z, 4.0f, Level.ExplosionInteraction.NONE);
