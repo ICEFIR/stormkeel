@@ -16,7 +16,7 @@ from block_meshes import FITTINGS
 from ship_parts.block_mesh import BlockMesh
 from ship_parts.dwarven_kit import Range, noise
 from ship_parts.forge_lava import LOOKS
-from ship_parts.game_blocks import real
+from ship_parts.game_blocks import parse, real
 
 SOUTH, EAST, NORTH, WEST = range(4)
 STEP = ((0, -1), (1, 0), (0, 1), (-1, 0))
@@ -251,7 +251,7 @@ class Blocks:
         """The same build on the other side of the plane y = 0."""
         g, flip, corner = Blocks(), (NORTH, EAST, SOUTH, WEST), (EAST, SOUTH, WEST, NORTH)  # a corner is low on two sides
         for (x, y, z), b in self.cells.items():
-            g.cells[x, -y - 1, z] = b if b is AIR else b._replace(facing=(corner if b.shape == "corner" else flip)[b.facing], flipped=b.flipped != (b.kind == "door" or bool(_HANDED.search(b.id) or _NINTH.search(b.id))))
+            g.cells[x, -y - 1, z] = b if b is AIR else b._replace(facing=(corner if b.shape == "corner" else flip)[b.facing], flipped=b.flipped != _handed(b.id))
         return g
 
     def upended(self) -> "Blocks":
@@ -428,17 +428,27 @@ _NINTH = re.compile(r"\bpart=[0-8]\b")   # a piece of something three wide and t
 _OTHER = {"left": "right", "right": "left"}
 
 
+def _is_door(name: str) -> bool:
+    """A trapdoor is none: it has no hinge to choose."""
+    return name.partition("[")[0].endswith("_door")
+
+
+def _handed(name: str) -> bool:
+    """Whether a block looks different in a mirror in a way its direction does not tell."""
+    return _is_door(name) or bool(_HANDED.search(name) or _NINTH.search(name))
+
+
 def written(name: str) -> list[str]:
     """A block id with its open places filled in every way a placement can fill them."""
-    plain, _, rest = name.partition("[")
-    ways = {tuple(f"{k}={_OPEN[k](Block('', facing=f, top=top)) if v == '?' else v}" for k, v in (p.split("=") for p in rest.removesuffix("]").split(",") if p)) for f in range(4) for top in (False, True)}
+    plain, state = parse(name)
+    ways = {tuple(f"{k}={_OPEN[k](Block('', facing=f, top=top)) if v == '?' else v}" for k, v in state.items()) for f in range(4) for top in (False, True)}
     return sorted(f"{plain}[{','.join(way)}]" if way else plain for way in ways)
 
 
 def _state(b: Block, links: dict[str, str]) -> str:
     """Id and state of a block. The game has x east, z up as its y, and -y as its south."""
-    plain, _, fixed = b.id.partition("[")
-    s = (dict(p.split("=") for p in fixed.removesuffix("]").split(",")) if fixed else {}) | links
+    plain, s = parse(b.id)
+    s |= links
     if b.shape == "slab":
         s["type"] = "top" if b.top else "bottom"
     elif b.shape == "half":
@@ -450,7 +460,7 @@ def _state(b: Block, links: dict[str, str]) -> str:
     elif b.kind in FITTED and "axis" not in s:
         s["facing"] = "down" if b.top else "up"
     elif b.kind == "door":
-        s |= {"facing": COMPASS[b.facing], "half": "upper" if b.top else "lower"} | ({"hinge": "left"} if b.flipped else {})   # as the game has it when nothing is said
+        s |= {"facing": COMPASS[b.facing], "half": "upper" if b.top else "lower"}
     elif b.kind == "shutter":
         s |= {"facing": COMPASS[b.facing], "open": "true"}
     elif b.kind == "grate":
@@ -463,6 +473,8 @@ def _state(b: Block, links: dict[str, str]) -> str:
         s[COMPASS[(b.facing + 2) % 4]] = "true"
     s |= {k: _OPEN[k](b) for k, v in s.items() if v == "?"}
     if b.flipped:
+        if _is_door(plain):
+            s.setdefault("hinge", "left")   # as the game hangs it when nothing is said
         s = {k: _HANDED.sub(lambda m: f"={m[1]}{_OTHER[m[2]]}", f"={v}")[1:] for k, v in s.items()}
         if _NINTH.search(b.id):
             s["part"] = str(int(s["part"]) + 2 - 2 * (int(s["part"]) % 3))   # the same row, the column across from it
