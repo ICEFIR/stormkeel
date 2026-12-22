@@ -5,11 +5,12 @@
 //! disconnects, fluid leaks, and structural derelict states in flat Rust arrays (< 5 us per hit).
 
 use glam::Vec3;
+use serde::{Deserialize, Serialize};
 
 use crate::politics::EmpireId;
-use crate::state_hash::{hashed, hashed_as_number};
+use crate::state_hash::{hashed, hashed_as_number, must, HEALTH, PLACE, SECONDS};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(u8)]
 pub enum SubsystemKind {
     StructuralSpine = 0,
@@ -24,7 +25,7 @@ pub enum SubsystemKind {
     ArmorHub = 9,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(u8)]
 pub enum LinkKind {
     Structural = 0,
@@ -61,7 +62,7 @@ pub struct VfxEmission {
     pub intensity: f32,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 pub struct SubsystemNode {
     pub id: u16,
     pub kind: SubsystemKind,
@@ -82,7 +83,7 @@ pub struct SubsystemNode {
 }
 
 hashed!(SubsystemNode {
-    id, kind, local_pos, hp, max_hp, emp_stun_seconds, valve_closed, is_honey_fluid, powered, cooled, kinetic_fed, ammo_fed, leaking,
+    id, kind, local_pos in PLACE, hp in HEALTH, max_hp in HEALTH, emp_stun_seconds in SECONDS, valve_closed, is_honey_fluid, powered, cooled, kinetic_fed, ammo_fed, leaking,
 });
 
 impl SubsystemNode {
@@ -122,7 +123,7 @@ impl SubsystemNode {
     }
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 pub struct SubsystemEdge {
     pub a: u16,
     pub b: u16,
@@ -153,7 +154,7 @@ pub struct RepairStepResult {
 
 /// Compact per-ship topology graph living in Rust (`neutron-sim`).
 /// Pre-allocates BFS visited/queue scratch vectors for zero per-hit heap allocations.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ShipSubsystemGraph {
     pub sub_level_id: u64,
     pub empire_style: EmpireId,
@@ -161,14 +162,22 @@ pub struct ShipSubsystemGraph {
     pub edges: Vec<SubsystemEdge>,
     pub derelict: bool,
     pub leak_mass_shift: Vec3,
+    #[serde(skip)]
     bfs_queue: Vec<u16>,
+    #[serde(skip)]
     bfs_visited: Vec<bool>,
 }
 
 // The search buffers are filled anew by every search.
-hashed!(ShipSubsystemGraph { sub_level_id, empire_style, nodes, edges, derelict, leak_mass_shift } leaves out { bfs_queue, bfs_visited });
+hashed!(ShipSubsystemGraph { sub_level_id, empire_style, nodes, edges, derelict, leak_mass_shift in PLACE } leaves out { bfs_queue, bfs_visited } if Self::edges_fit);
 
 impl ShipSubsystemGraph {
+    fn edges_fit(&self) -> Result<(), String> {
+        let count = self.nodes.len();
+        let outside = self.edges.iter().position(|e| e.a as usize >= count || e.b as usize >= count);
+        must(outside.is_none(), || format!("edge {} leads to a node beyond the {count} there are", outside.unwrap_or_default()))
+    }
+
     pub fn new(sub_level_id: u64, empire_style: EmpireId) -> Self {
         Self {
             sub_level_id,

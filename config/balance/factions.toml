@@ -1,5 +1,6 @@
-# Stormkeel v0.1 Geopolitical & Faction Balance Configuration
-# Loaded by `neutron-sim` (`politics.rs`, `world_graph.rs`).
+# Single source for the empires with the crafts and limits of their ships, and for the names, towns and
+# starting relations of all 17 factions.
+# Loaded by `neutron-sim` (`politics.rs`, `world_graph.rs`, `ship_csp.rs`). Who they are: docs/design/world-bible.md.
 
 [harmonic_strain]
 initial = 0.28
@@ -8,70 +9,240 @@ ilora_stabilize_per_hour = 0.0032
 crisis_threshold = 0.55
 max_strain = 1.0
 
-# Initial inter-bloc hostility overrides (-1000 war .. +1000 sworn allies).
-# Unlisted same-empire pairs start at +350; different-empire pairs start at 0;
-# Corsairs start at -450 against empire blocs.
-[[hostility_override]]
-a = "koldrun_hawk"
-b = "ilora_hawk"
-relation = -750
+# Start relation of every pair without its own entry below.
+# Scale: -1000 (war) to 1000 (sworn allies). The first line that fits a pair counts.
+[default_relation]
+raiders = -450
+same_empire = 350
+nomads = 120
+others = 0
 
-[[hostility_override]]
-a = "koldrun_hawk"
-b = "koldrun_guard"
-relation = -180
+# What a power source delivers, as a share of what it is built for: in the ship's own craft, and in a borrowed one.
+# The rule behind it is in docs/design/ship-architecture-and-verifier.md, section 8.
+[craft_factor]
+own = 1.30
+borrowed = 0.60
 
-[[hostility_override]]
-a = "koldrun_guard"
-b = "ilora_fleet"
-relation = -650
+# Ships of no empire: one factor for every craft.
+[independent_ships]
+craft_factor = 1.00
+max_rpm = 192
+pump_reach_b = 16
 
-[[hostility_override]]
-a = "koldrun_works"
-b = "solaric_works"
-relation = 550
+# The three empires, the great powers above all factions. A `ruler` is no faction: no market, relations or
+# reputation. Leave it out while an empire has none or it is undecided. `first_craft` is the craft its ships are
+# built in, `max_rpm` the fastest shaft and `pump_reach_b` how far one pump reaches, in blocks.
+[[empire]]
+id = "solaric"
+name = "Solaric Empire"
+flagship = "Cinder Monarch"
+first_craft = "machines"
+max_rpm = 256
+pump_reach_b = 24
 
-[[hostility_override]]
-a = "koldrun_trader"
-b = "solaric_trader"
-relation = 420
+[[empire]]
+id = "koldrun"
+name = "Koldrun Confederation"
+ruler = "Mountain King"
+flagship = "Kraganvil"
+first_craft = "runes_and_forge"
+max_rpm = 128
+pump_reach_b = 16
 
-[[hostility_override]]
-a = "solaric_scholars"
-b = "ilora_scholars"
-relation = 220
+[[empire]]
+id = "ilora"
+name = "Ilora Court"
+flagship = "Fae Queen"
+first_craft = "crystal_magic"
+max_rpm = 128
+pump_reach_b = 16
+wireless_relays = true
 
-[[hostility_override]]
-a = "solaric_scholars"
-b = "ilora_hawk"
-relation = -600
+# All 17 factions, each exactly once. An `id` says which empire a faction belongs to and what it does there, and
+# never changes. Rename one with `just faction-rename <id> "<new name>"`, which also updates the written pages.
+# `rank`: major, mid or minor; what each means is in docs/design/empires-politics-and-trade.md. Every empire
+# has two majors, its hawk and its trader, each with a capital (`town`), and two mids.
+# A mid has a district or yard in the capital of a major of its empire (`home`, that major's id), one mid per capital.
+# A faction without a `town` has none yet; its market carries the faction's name.
+[[faction]]
+id = "solaric_hawk"
+name = "Solvaunt"
+rank = "major"
+town = "Solvarn"
 
-[[hostility_override]]
-a = "ilora_trader"
-b = "solaric_trader"
-relation = 340
+[[faction]]
+id = "solaric_works"
+name = "Gantrel"
+rank = "mid"
+home = "solaric_hawk"
 
-[[hostility_override]]
-a = "ilora_trader"
-b = "ilora_hawk"
-relation = -160
+[[faction]]
+id = "solaric_scholars"
+name = "Torveil"
+rank = "mid"
+home = "solaric_trader"
 
-[[hostility_override]]
-a = "solaric_hawk"
-b = "ilora_fleet"
-relation = -320
+[[faction]]
+id = "solaric_trader"
+name = "Auremark"
+rank = "major"
+town = "Ferracrest"
 
-[[hostility_override]]
-a = "minor_forest"
-b = "minor_towns"
-relation = 280
+[[faction]]
+id = "koldrun_hawk"
+name = "Thrundak"
+rank = "major"
+town = "Kragmound"
 
-[[hostility_override]]
-a = "minor_forest"
-b = "solaric_trader"
-relation = -260
+[[faction]]
+id = "koldrun_works"
+name = "Skoldrim"
+rank = "mid"
+home = "koldrun_hawk"
 
-[[hostility_override]]
-a = "minor_raiders"
-b = "solaric_trader"
-relation = -120
+[[faction]]
+id = "koldrun_trader"
+name = "Ambrund"
+rank = "major"
+town = "Brundpeak"
+
+[[faction]]
+id = "koldrun_guard"
+name = "Galdward"
+rank = "mid"
+home = "koldrun_trader"
+
+[[faction]]
+id = "ilora_hawk"
+name = "Talenis"
+rank = "major"
+town = "Alenora"
+
+[[faction]]
+id = "ilora_scholars"
+name = "Vesperil"
+rank = "mid"
+home = "ilora_trader"
+
+[[faction]]
+id = "ilora_fleet"
+name = "Danelor"
+rank = "mid"
+home = "ilora_hawk"
+
+[[faction]]
+id = "ilora_trader"
+name = "Nirelen"
+rank = "major"
+town = "Lirath"
+
+[[faction]]
+id = "minor_forest"
+name = "Fernelis"
+rank = "minor"
+town = "Mossbough"
+
+[[faction]]
+id = "minor_towns"
+name = "Trelhaven"
+rank = "minor"
+town = "Alderdock"
+
+[[faction]]
+id = "minor_hills"
+name = "Bramscree"
+rank = "minor"
+town = "Shalecut"
+
+[[faction]]
+id = "minor_raiders"
+name = "Raskeel"
+rank = "minor"
+town = "Boltroost"
+
+[[faction]]
+id = "minor_nomads"
+name = "Sorendel"
+rank = "minor"
+
+# Ties: pairs with their own story, each listed once. A reason names factions as {id}.
+# The start number must fit its kind:
+#   friends 300 to 1000, uneasy_trade and secret_deal -299 to 299, hostile -1000 to -300.
+# At -500 or lower a pair is at war: every such pair raises what all cities consume.
+[[tie]]
+between = ["koldrun_hawk", "ilora_hawk"]
+kind = "hostile"
+start = -750
+reason = "Mega-drills shake the Lift-Rings, and {ilora_hawk} answers with missile strikes."
+
+[[tie]]
+between = ["koldrun_hawk", "koldrun_guard"]
+kind = "uneasy_trade"
+start = -180
+reason = "They share one mountain, but {koldrun_guard} blocks the deepest drills and guards the Vaults."
+
+[[tie]]
+between = ["koldrun_guard", "ilora_fleet"]
+kind = "hostile"
+start = -650
+reason = "The flak guns of {koldrun_guard} fire on every fae fleet that strikes at the mountains."
+
+[[tie]]
+between = ["koldrun_works", "solaric_works"]
+kind = "friends"
+start = 550
+reason = "Heavy metal workers who respect each other's craft."
+
+[[tie]]
+between = ["koldrun_trader", "solaric_trader"]
+kind = "friends"
+start = 420
+reason = "Partners on the Amber-Iron Spine who haggle forever over honey and tungsten."
+
+[[tie]]
+between = ["solaric_scholars", "ilora_scholars"]
+kind = "secret_deal"
+start = 220
+reason = "They swap crystal cuts and Vault findings behind their hawks' backs."
+
+[[tie]]
+between = ["solaric_scholars", "ilora_hawk"]
+kind = "hostile"
+start = -600
+reason = "{ilora_hawk} hunts the crystal smuggling that feeds the cages of {solaric_scholars}."
+
+[[tie]]
+between = ["ilora_trader", "solaric_trader"]
+kind = "friends"
+start = 340
+reason = "Copper and grain go up, cut crystal and ice come down."
+
+[[tie]]
+between = ["ilora_trader", "ilora_hawk"]
+kind = "uneasy_trade"
+start = -160
+reason = "{ilora_hawk} calls the open port careless and threatens it with sanctions."
+
+[[tie]]
+between = ["solaric_hawk", "ilora_fleet"]
+kind = "hostile"
+start = -320
+reason = "Two war fleets claim the same sky."
+
+[[tie]]
+between = ["minor_forest", "minor_towns"]
+kind = "uneasy_trade"
+start = 280
+reason = "The quiet Canopy Run: light timber and wild honey, with hardly any tolls."
+
+[[tie]]
+between = ["minor_forest", "solaric_trader"]
+kind = "uneasy_trade"
+start = -260
+reason = "{solaric_trader} wants forest timber; {minor_forest} resents its smoke."
+
+[[tie]]
+between = ["minor_raiders", "solaric_trader"]
+kind = "secret_deal"
+start = -120
+reason = "Rival trade houses quietly pay {minor_raiders} crews to raid each other's convoys."
