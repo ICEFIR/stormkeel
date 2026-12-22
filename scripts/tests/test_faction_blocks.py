@@ -18,6 +18,7 @@ import building_blocks as bb  # noqa: E402
 import faction_blocks as fb  # noqa: E402
 import generate_assets as gen  # noqa: E402
 from ship_parts.game_textures import GameFiles  # noqa: E402
+from ship_parts.block_grid import written  # noqa: E402
 from ship_parts.surface_blocks import HOLD, ILORA, KOLDRUN, NOT_BLOCKS, SCENERY, SURFACES  # noqa: E402
 
 TEXTURES = SCRIPTS.parent / "mod/src/main/resources/assets/neutron/textures/block"
@@ -256,8 +257,9 @@ class BuildingBlocks(unittest.TestCase):
             self.skipTest(str(e))
         for key, s in SURFACES.items():
             for name in filter(None, s):
-                with self.subTest(key, block=name):
-                    files.resolve(name)
+                for state in written(name):   # in every direction it may be placed
+                    with self.subTest(key, block=state):
+                        files.resolve(state)
 
 
 class AssetGenerator(unittest.TestCase):

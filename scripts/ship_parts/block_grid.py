@@ -405,6 +405,13 @@ _OPEN = {"facing": lambda b: COMPASS[b.facing], "axis": lambda b: "x" if b.facin
          "hanging": lambda b: str(b.top).lower(), "rotation": lambda b: str((0, 12, 8, 4)[b.facing])}
 
 
+def written(name: str) -> list[str]:
+    """A block id with its open places filled in every way a placement can fill them."""
+    plain, _, rest = name.partition("[")
+    ways = {tuple(f"{k}={_OPEN[k](Block('', facing=f, top=top)) if v == '?' else v}" for k, v in (p.split("=") for p in rest.removesuffix("]").split(",") if p)) for f in range(4) for top in (False, True)}
+    return sorted(f"{plain}[{','.join(way)}]" if way else plain for way in ways)
+
+
 def _state(b: Block, links: dict[str, str]) -> str:
     """Id and state of a block. The game has x east, z up as its y, and -y as its south."""
     plain, _, fixed = b.id.partition("[")
