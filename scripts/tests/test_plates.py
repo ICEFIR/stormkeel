@@ -9,7 +9,7 @@ import numpy as np
 
 sys.path[:0] = [str(Path(__file__).resolve().parents[1])]
 
-from ship_parts.plates import THICK, Plate, faults, meet
+from ship_parts.plates import THICK, Plate, faults, loose, meet, stand_ins
 
 
 def cube(*at: int) -> dict:
@@ -42,8 +42,21 @@ class PlateTests(unittest.TestCase):
     def test_plates_that_only_hold_each_other_fall(self) -> None:
         roof = [Plate([(0, 0, 0), (4, 0, 0), (4, 2, 2), (0, 2, 2)], "w"), Plate([(0, 2, 2), (4, 2, 2), (4, 4, 0), (0, 4, 0)], "w")]
         meet(roof)
-        self.assertTrue(all("hangs" in f for f in faults(roof, {})))
+        self.assertEqual(sum("hangs" in f for f in faults(roof, {})), 2 * len(roof))
         self.assertTrue(faults(roof, {}))
+
+    def test_a_plate_must_lie_face_to_face_with_the_hull(self) -> None:
+        """The ship engine keeps only what hangs together by faces: here one plate lies on a block, one meets another only along its edge."""
+        flat = Plate([(0, 0, 1), (4, 0, 1), (4, 1, 1), (0, 1, 1)], "w")
+        edge = Plate([(1, 1, 1), (1, 2, 2), (0, 2, 2), (0, 1, 1)], "w")
+        meet([flat])
+        meet([edge])
+        self.assertEqual(stand_ins(flat), {(x, 0, 1) for x in range(5)} | {(x, 1, 1) for x in range(5)})
+        self.assertEqual(loose([flat], {(0, 0, 0)}), [])
+        self.assertEqual(loose([flat], {(6, 0, 1)}), [0])
+        self.assertEqual(loose([flat, edge], {(0, 0, 0)}), [])      # the second hangs on the first by a face
+        self.assertEqual(loose([edge], {(1, -1, 0)}), [0])
+        self.assertTrue(any("only along an edge" in f for f in faults([edge], {(1, -1, 0): [(np.array((1, -1, 0)), np.array((2, 0, 1)))]})))
 
 
 if __name__ == "__main__":

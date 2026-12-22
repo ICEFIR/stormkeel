@@ -169,7 +169,56 @@ def faults(plates: list[Plate], boxes: dict[tuple[int, int, int], list[np.ndarra
         for j in links[todo.pop()] - held:
             held.add(j)
             todo.append(j)
-    return out + [f"{plates[i].part} at {plates[i].inner.mean(0).round(1).tolist()} hangs on no block" for i in range(len(plates)) if i not in held]
+    name = lambda i: f"{plates[i].part} at {plates[i].inner.mean(0).round(1).tolist()}"
+    return out + [f"{name(i)} hangs on no block" for i in range(len(plates)) if i not in held] + [f"{name(i)} touches only along an edge" for i in loose(plates, set(boxes))]
+
+
+def stand_ins(p: Plate) -> set[tuple[int, int, int]]:
+    """The whole cubes that stand for a plate in the ship engine: those its middle passes through, all touching by their faces."""
+    out: set[tuple[int, int, int]] = set()
+
+    def walk(a: tuple[int, int, int] | None, b: tuple[int, int, int]) -> None:
+        """The spaces between two that touch only by an edge or a corner."""
+        while a is not None and sum(abs(v - w) for v, w in zip(a, b)) > 1:
+            k = next(k for k in (2, 1, 0) if a[k] != b[k])   # height first, as in the game
+            a = (*a[:k], a[k] + (1 if b[k] > a[k] else -1), *a[k + 1:])
+            out.add(a)
+
+    for inner, outer in p.solids():
+        m = (inner + outer) / 2
+        long = lambda a, b: float(np.linalg.norm(a - b))
+        four = len(m) == 4
+        u = int(np.ceil(max(long(m[0], m[1]), long(m[2], m[3]) if four else 0) * 8))
+        v = int(np.ceil(max(long(m[0], m[-1]), long(m[1], m[2])) * 8))
+        s, t = np.linspace(0, 1, u + 1)[None, :, None], np.linspace(0, 1, v + 1)[:, None, None]
+        grid = (m[0] + (m[1] - m[0]) * s) * (1 - t) + ((m[3] + (m[2] - m[3]) * s) if four else m[2]) * t
+        cells = np.floor(grid).astype(int)
+        out |= set(map(tuple, np.unique(cells.reshape(-1, 3), axis=0).tolist()))
+        for way in (0, 1):   # neighbours in the grid that lie more than a face apart
+            a, b = (cells[:-1], cells[1:]) if way == 0 else (cells[:, :-1], cells[:, 1:])
+            far = np.abs(a - b).sum(2) > 1
+            for c, d in {(tuple(c), tuple(d)) for c, d in zip(a[far].tolist(), b[far].tolist())}:
+                walk(c, d)
+    return out
+
+
+def loose(plates: list[Plate], blocks: set[tuple[int, int, int]]) -> list[int]:
+    """Plates that the ship engine would take off: none of their cubes lies face to face with a block, or with a plate that does."""
+    beside = lambda c: {(c[0] + i, c[1] + j, c[2] + k) for i, j, k in ((1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1))}
+    cubes = [stand_ins(p) - blocks for p in plates]
+    of: dict[tuple[int, int, int], set[int]] = defaultdict(set)
+    for i, own in enumerate(cubes):
+        for c in own:
+            of[c].add(i)
+    held = {i for i, own in enumerate(cubes) if any(beside(c) & blocks for c in own)}
+    todo = list(held)
+    while todo:
+        for c in cubes[todo.pop()]:
+            for d in {c} | beside(c):
+                fresh = of.get(d, set()) - held
+                held |= fresh
+                todo += fresh
+    return [i for i in range(len(plates)) if i not in held]
 
 
 def mirrored(plates: list[Plate], axis: int) -> list[Plate]:
