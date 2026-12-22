@@ -75,6 +75,8 @@ public final class BuildingBlocks {
     public static final DeferredBlock<Block> RIVETED_IRON = block("riveted_iron", BuildingBlocks::iron);
     public static final DeferredBlock<Block> RIVETED_BRONZE = block("riveted_bronze", BuildingBlocks::bronze);
     public static final DeferredBlock<Block> BRONZE_TRIM = block("bronze_trim", BuildingBlocks::bronze);
+    public static final DeferredBlock<Block> BLACKENED_IRON = block("blackened_iron", BuildingBlocks::iron);
+    public static final DeferredBlock<Block> AGED_BRONZE = block("aged_bronze", BuildingBlocks::bronze);
     public static final DeferredBlock<Block> HOLDSTONE = block("holdstone", BuildingBlocks::holdstone);
     public static final DeferredBlock<Block> HOLDSTONE_BRICKS = block("holdstone_bricks", BuildingBlocks::holdstone);
     public static final DeferredBlock<RotatedPillarBlock> HOLDSTONE_PILLAR = add("holdstone_pillar", RotatedPillarBlock::new, BuildingBlocks::holdstone);
@@ -84,6 +86,10 @@ public final class BuildingBlocks {
         add("quenchglass", HoneyglassBlock::new, () -> glass(MapColor.COLOR_CYAN).lightLevel(s -> 5));
     public static final DeferredBlock<EmberPlateBlock> EMBER_PLATE =
         add("ember_plate", EmberPlateBlock::new, () -> metal(MapColor.COLOR_BLACK, 4, 9).lightLevel(s -> 4 * s.getValue(HEAT)));
+    public static final DeferredBlock<ForgeLavaBlock> FORGE_LAVA =
+        add("forge_lava", ForgeLavaBlock::new, () -> hard(MapColor.FIRE, 1.5f, 6, SoundType.BASALT).isValidSpawn((s, l, p, type) -> type.fireImmune()));
+    public static final DeferredBlock<ForgeStreamBlock> FORGE_LAVA_STREAM =
+        add("forge_lava_stream", ForgeStreamBlock::new, () -> hard(MapColor.FIRE, 1.5f, 6, SoundType.BASALT).isValidSpawn((s, l, p, type) -> type.fireImmune()).lightLevel(s -> 15));
     public static final DeferredBlock<EmberSeamBlock> EMBER_SEAM =
         add("ember_seam", EmberSeamBlock::new, () -> metal(MapColor.COLOR_BLACK, 4, 9).lightLevel(s -> 3));
     public static final DeferredBlock<RunePlateBlock> RUNE_PLATE =
@@ -123,6 +129,7 @@ public final class BuildingBlocks {
     public static final DeferredBlock<Block> BRASS_PLATE = block("brass_plate", BuildingBlocks::brass);
     public static final DeferredBlock<Block> BRASS_WINDOW = block("brass_window", BuildingBlocks::hearth);
     public static final DeferredBlock<Block> RED_CANVAS = block("red_canvas", BuildingBlocks::canvas);
+    public static final DeferredBlock<Block> CRIMSON_CANVAS = block("crimson_canvas", BuildingBlocks::canvas);
     public static final DeferredBlock<RotatedPillarBlock> RED_CANVAS_SEAM = add("red_canvas_seam", RotatedPillarBlock::new, BuildingBlocks::canvas);
     public static final DeferredBlock<Block> CREAM_PLASTER = block("cream_plaster", BuildingBlocks::plaster);
     public static final DeferredBlock<Block> OXBLOOD_PANEL =
@@ -142,6 +149,8 @@ public final class BuildingBlocks {
         stairsAndSlab(RIVETED_BRONZE, BuildingBlocks::bronze);
         add("riveted_bronze_upright_slab", UprightSlabBlock::new, BuildingBlocks::bronze);
         add("riveted_bronze_wall", WallBlock::new, () -> bronze().forceSolidOn());
+        add("blackened_iron_slab", SlabBlock::new, BuildingBlocks::iron);
+        add("aged_bronze_slab", SlabBlock::new, BuildingBlocks::bronze);
         stairsAndSlab(BRONZE_TRIM, BuildingBlocks::bronze);
         add("bronze_trim_upright_slab", UprightSlabBlock::new, BuildingBlocks::bronze);
         stairsAndSlab(HOLDSTONE_BRICKS, BuildingBlocks::holdstone);

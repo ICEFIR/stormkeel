@@ -1,0 +1,10 @@
+{
+  "type": "minecraft:stonecutting",
+  "ingredient": {
+    "item": "neutron:aged_bronze"
+  },
+  "result": {
+    "id": "neutron:aged_bronze_slab",
+    "count": 2
+  }
+}
