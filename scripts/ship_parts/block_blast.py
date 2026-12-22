@@ -23,12 +23,12 @@ def _grid(radius: int):
     return [(j, k) for j in r for k in r if j * j + k * k <= radius * radius + 1]
 
 
-def _fire(m: BlockMesh, age: int, seed: int) -> None:
+def _fire(m: BlockMesh, age: int, seed: int, spread: float) -> None:
     """Straight tongues of cubes: one run per column, longest in the middle, cooling toward the tip."""
     reach, lag = 42 * (1 - np.exp(-(age + 1) / 2.6)), max(0.0, 2.6 * (age - 5))
     fade = max(0.0, age - 6) / 8
-    for j, k in _grid(6):
-        r = np.hypot(j, k)
+    for j, k in _grid(round(6 * spread)):
+        r = np.hypot(j, k) / spread
         n = noise(j, k, seed, 1)
         end = reach * (1.05 - 0.115 * r) * (0.45 + 0.75 * n)
         start = max(lag, 2.6 * (r - 1.8))  # the jet widens as it leaves the muzzle
@@ -69,11 +69,12 @@ def _ring(m: BlockMesh, x: float, radius: float, width: float, cell: float) -> N
                 _cube(m, np.array([x, *c]), size, "vapor")
 
 
-def _wake(m: BlockMesh, age: int, seed: int) -> None:
+def _wake(m: BlockMesh, age: int, seed: int, spread: float) -> None:
     """The round's cyan wake: long straight bars, stepped back at both ends."""
     nose, tail = 11.0 * (age + 1), max(9.0, 6.0 * (age - 3))
     if tail >= nose or age > 14:
         return
+    pitch = 0.8 * spread
     for j, k in _grid(3):
         r = np.hypot(j, k)
         a, b = nose - 5 * r - 6 * noise(j, k, seed, 31), tail + 6 * r + 9 * noise(j, k, seed, 32)
@@ -81,7 +82,7 @@ def _wake(m: BlockMesh, age: int, seed: int) -> None:
             length = 3 + 7 * noise(j, k, int(b), seed)
             if noise(j, k, int(b), seed, 5) > 0.34 + 0.14 * r:
                 w = 0.44 if r < 1.5 else 0.3
-                m.box((-min(a, b + length), -b), (0.8 * j - w, 0.8 * j + w), (0.8 * k - w, 0.8 * k + w), "wake_hot" if r < 1.1 else "wake")
+                m.box((-min(a, b + length), -b), (pitch * j - w, pitch * j + w), (pitch * k - w, pitch * k + w), "wake_hot" if r < 1.1 else "wake")
             b += length + 0.6
 
 
@@ -99,16 +100,16 @@ def _sparks(m: BlockMesh, age: int, seed: int) -> None:
             _cube(m, np.round((d * (reach - 0.75 * back) - (0, 0, 0.012 * age * age)) * 4) / 4, size * (1 - 0.28 * back), "spark" if back else "fire_yellow")
 
 
-def build_blast(age: int, seed: int = 0) -> BlockMesh:
-    """One frame of the discharge, `age` frames after the shot."""
+def build_blast(age: int, seed: int = 0, spread: float = 1.0) -> BlockMesh:
+    """One frame of the discharge, `age` frames after the shot; a small `spread` keeps close barrels apart."""
     m = BlockMesh()
     if age <= 13:
-        _fire(m, age, seed)
+        _fire(m, age, seed, spread)
     _smoke(m, age, seed)
     if age <= 12:
-        _ring(m, 5.0 + 0.7 * age, 4.6 + 1.0 * age, 1.0, 0.75)
+        _ring(m, 5.0 + 0.7 * age, (4.6 + 1.0 * age) * max(spread, 0.65), 1.0, 0.75)
         if age >= 2:
-            _ring(m, 1.0 + 0.6 * age, 3.4 + 0.8 * age, 0.9, 0.75)
-    _wake(m, age, seed)
+            _ring(m, 1.0 + 0.6 * age, (3.4 + 0.8 * age) * max(spread, 0.65), 0.9, 0.75)
+    _wake(m, age, seed, spread)
     _sparks(m, age, seed)
     return m
