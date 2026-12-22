@@ -166,14 +166,14 @@ def honeyglass() -> Tile:
     g = Grid("j")
     _comb(g, 2)
     g.box((0, 16), (0, 1), "d").box((0, 16), (1, 2), "b").dots("e", (3, 0), (11, 0))
-    return solid(g, "bronze_dark", METAL, {k: rgba(v, 0.86) for k, v in HONEY.items()}, "hijk")
+    return solid(g, "bronze_dark", METAL, {k: rgba(v, 0.72) for k, v in HONEY.items()}, "hijk")
 
 
 def honeyglass_end() -> Tile:
     g = Grid("j")
     _comb(g, 1)
     g.box((0, 16), (0, 2), "d").box((0, 16), (14, 16), "b").box((0, 2), (0, 16), "d").box((14, 16), (1, 16), "b").dots("e", (1, 1), (14, 1), (1, 14), (14, 14))
-    return solid(g, "bronze_dark", METAL, {k: rgba(v, 0.86) for k, v in HONEY.items()}, "hijk")
+    return solid(g, "bronze_dark", METAL, {k: rgba(v, 0.72) for k, v in HONEY.items()}, "hijk")
 
 
 def ember_plate(heat: int) -> Tile:
