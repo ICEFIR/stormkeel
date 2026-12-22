@@ -9,7 +9,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from ship_parts.block_grid import AIR, FITTED, SOUTH, Block, Blocks, Cell
+from ship_parts.block_grid import AIR, FITTED, Block, Blocks, Cell
 from ship_parts.dwarven_kit import Range
 from ship_parts.forge_lava import LOOKS
 
@@ -49,10 +49,10 @@ class Pen:
     on: "Named"
     name: str
 
-    def at(self, x: int, d: int, z: int, kind: str, shape: str = "cube", facing: int = SOUTH, top: bool = False) -> None:
+    def at(self, x: int, d: int, z: int, kind: str, shape: str = "cube", facing: int | None = None, top: bool = False) -> None:
         self.put(*self.on.cell(x, d, z), kind, shape, facing, top)
 
-    def put(self, x: int, y: int, z: int, kind: str, shape: str = "cube", facing: int = SOUTH, top: bool = False) -> None:
+    def put(self, x: int, y: int, z: int, kind: str, shape: str = "cube", facing: int | None = None, top: bool = False) -> None:
         """As `Blocks.put`, in the grid's own coordinates."""
         cell = x, y, z
         if self.on.exclusive and cell in self.on.cells:
@@ -60,7 +60,7 @@ class Pen:
         self.on.put(*cell, kind, shape, facing, top)
         self.on.owner[cell] = self.name
 
-    def fill(self, x: Range, y: Range, z: Range, kind: str, shape: str = "cube", facing: int = SOUTH, top: bool = False) -> None:
+    def fill(self, x: Range, y: Range, z: Range, kind: str, shape: str = "cube", facing: int | None = None, top: bool = False) -> None:
         for i in range(*x):
             for j in range(*y):
                 for k in range(*z):

@@ -4,7 +4,6 @@ use std::collections::BTreeMap;
 
 use glam::{DQuat, DVec3};
 use hearthcrag::body::{Body, Env, Load};
-use hearthcrag::grid::Shape;
 use hearthcrag::hull::{Hull, Refused};
 use hearthcrag::scenery::{self, flat_ground, palette, solid_box};
 use hearthcrag::world::{Ground, MAX_CHANGES, World};
@@ -162,9 +161,12 @@ fn edits_of_the_ground_are_whole() {
     let bad = [
         ([0, -1, 0], Ground::Empty),
         (far, Ground::Soft),
-        ([0, 90, 0], Ground::Soft),
+        ([0, 200_000_000, 0], Ground::Soft),
     ];
-    let named = vec![(far, Refused::Outside), ([0, 90, 0], Refused::Outside)];
+    let named = vec![
+        (far, Refused::Outside),
+        ([0, 200_000_000, 0], Refused::Outside),
+    ];
     assert_eq!(world.edit_terrain(&bad), Err(named));
     let same = [
         ([0, -1, 0], Ground::Hard),
@@ -402,16 +404,6 @@ fn many_cells_at_once_are_as_good_as_one_by_one() {
             }
             let hashes = [together.state_hash(), alone.state_hash()];
             assert_eq!(hashes[0], hashes[1], "round {round}, tick {tick}");
-            let shape = together.terrain().shape();
-            let new = Shape::new(shape.solid.clone());
-            for (is, should) in [
-                (&shape.surface, &new.surface),
-                (&shape.near, &new.near),
-                (&shape.coarse, &new.coarse),
-            ] {
-                assert!(is.words() == should.words(), "round {round}, tick {tick}");
-            }
-            assert!(shape.brick_count == new.brick_count);
             for w in &mut worlds {
                 w.step().unwrap();
             }

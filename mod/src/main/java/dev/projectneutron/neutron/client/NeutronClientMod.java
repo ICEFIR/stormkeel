@@ -20,7 +20,11 @@ import net.neoforged.neoforge.common.NeoForge;
 public final class NeutronClientMod {
     public NeutronClientMod(IEventBus modEventBus) {
         JoinedBlocks.register();
-        modEventBus.addListener((ModelEvent.RegisterGeometryLoaders event) -> event.register(ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, "line"), LineModel.Loader.INSTANCE));
+        modEventBus.addListener((ModelEvent.RegisterGeometryLoaders event) -> {
+            event.register(ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, "line"), LineModel.Loader.INSTANCE);
+            event.register(ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, "stream"), StreamModel.Loader.INSTANCE);
+            event.register(ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, "picture"), PictureModel.Loader.INSTANCE);
+        });
         NeutronNetworking.registerClientHandler(NeutronClientEventDispatcher::dispatch);
         NeutronNetworking.registerSnapshotHandler(NeutronClientRenderer::applyBattleSnapshot);
         NeutronNetworking.registerShieldStrengthHandler(NeutronClientRenderer::applyShieldStrength);

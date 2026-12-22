@@ -13,7 +13,9 @@ import dev.projectneutron.neutron.sim.NativeSimBridge;
 import dev.projectneutron.neutron.sim.NeutronSimManager;
 import dev.projectneutron.neutron.sound.NeutronSounds;
 import net.neoforged.bus.api.IEventBus;
+import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.Mod;
+import net.neoforged.fml.config.ModConfig;
 import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import org.slf4j.Logger;
@@ -23,11 +25,13 @@ public final class NeutronMod {
     public static final String MOD_ID = "neutron";
     public static final Logger LOGGER = LogUtils.getLogger();
 
-    public NeutronMod(IEventBus modEventBus) {
+    public NeutronMod(IEventBus modEventBus, ModContainer container) {
         LOGGER.info(
             "Stormkeel initializing (1.21.1 NeoForge + Rust SIMD sim bridge ABI v{})",
             NativeSimBridge.ABI_VERSION
         );
+
+        container.registerConfig(ModConfig.Type.SERVER, NeutronConfig.SERVER_SPEC);
 
         // Mod-lifecycle registrations: machines, building blocks, items + creative tabs, 32 SoundEvents & CustomPacketPayloads.
         NeutronBlocks.register(modEventBus);

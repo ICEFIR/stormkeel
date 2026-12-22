@@ -358,7 +358,7 @@ public final class SubLevelGameTests {
     }
 
     /** {@link GameTestHelper#makeMockServerPlayerInLevel} with Neutron's and Sable's channels negotiated. */
-    private static ServerPlayer joinWithRecordedPackets(ServerLevel level) {
+    static ServerPlayer joinWithRecordedPackets(ServerLevel level) {
         CommonListenerCookie cookie = CommonListenerCookie.createInitial(new GameProfile(UUID.randomUUID(), "ship-sync"), false);
         ServerPlayer player = new ServerPlayer(level.getServer(), level, cookie.gameProfile(), cookie.clientInformation());
         Connection connection = new Connection(PacketFlow.SERVERBOUND);
