@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import numpy as np
 
 import joins_table
-from ship_parts.block_grid import Blocks, Kind, _outline
+from ship_parts.block_grid import FITTED, LINES, Blocks, Kind, _outline
 from ship_parts.block_mesh import BlockMesh
 from ship_parts.build_check import PARTIAL, SOLID, TABLE, Machine, Moving, Placed, boxes, check, family, links, read, role, structure
 from ship_parts.koldrun_escort import escort
@@ -25,7 +25,7 @@ from ship_parts.motion import Node
 IRON, LAVA = "neutron:riveted_iron", "minecraft:lava"
 KNOWN, TWICE, WHOLE = "Every block is known, in a known state, on the grid", "No block in two places", "The hull and each assembly are one piece"
 JOINED = "Neighbours are joined as the game joins them"
-HELD, FLUID, JOINT, DRAWN = "Doors, lanterns and chains are held", "Fluids are enclosed", "Every assembly hangs on a joint", "Everything drawn is a placed block"
+HELD, FLUID, JOINT, DRAWN = "Doors, lanterns, chains and lines are held", "Fluids are enclosed", "Every assembly hangs on a joint", "Everything drawn is a placed block"
 AROUND = {"up": (0, 0, 1), "east": (1, 0, 0), "west": (-1, 0, 0), "north": (0, 1, 0), "south": (0, -1, 0)}
 
 
@@ -180,6 +180,38 @@ class BuildCheck(unittest.TestCase):
                     [((0, 0, 1), door)], [((0, 0, 1), door), ((0, 0, 2), f"{door}[half=upper,facing=east]")]):
             self.one(ship(*bad), HELD)
 
+    def test_a_line_falls_where_it_lies_on_nothing(self) -> None:
+        way, half = lambda *on, of="gold_line": f"neutron:{of}[{','.join(f'{w}={str(w in on).lower()}' for w in ('down', 'up', 'north', 'south', 'east', 'west'))}]", "neutron:crystal_conduit_half"
+        slope = "neutron:white_ceramic_shallow_slope[facing=north,half={}]"
+        post = ((0, 0, 1), IRON)
+        for good in ([((0, 0, 1), way("down"))], [((0, 0, 1), "neutron:crystal_conduit")], [((0, 0, -1), way("up", of="vermilion_line"))], [post, ((0, 1, 1), way("down", "south", of="crystal_conduit"))],
+                     [post, ((0, 0, 2), f"{half}[face=down,side=south]")], [post, ((-1, 0, 1), f"{half}[face=east,side=up]")],
+                     [((0, 0, 1), "minecraft:spruce_slab"), ((0, 0, 2), way("down"))], [((0, 0, 1), slope.format("lower")), ((0, 0, 2), way("down"))]):   # on a slab and on a slope it lies deeper
+            r = check(ship(*good))
+            self.assertTrue(r.ok, r.text())
+        for bad in ([((0, 0, 1), way("up"))], [((0, 0, 1), way("down", "north"))], [((0, 0, 1), way())], [((0, 0, 1), f"{half}[face=north,side=down]")], [((0, 0, 1), way("down")), ((0, 0, 2), way("down"))],   # nor on another line
+                    [((0, 0, 1), "minecraft:lantern"), ((0, 0, 2), way("down"))], [((0, 0, -1), way("up")), ((0, 0, -2), way("up"))]):
+            self.one(ship(*bad), HELD)
+        self.one(ship(((2, 0, 2), way("down"))), HELD)   # what turns with the gun is no part of the hull's lines
+        self.one(ship(((0, 0, 1), way("down")), ((0, 0, 2), IRON)), WHOLE)   # and no line carries a block
+
+    def test_small_models_stand_on_each_other_and_carry(self) -> None:
+        spire = lambda part, facing="up": f"neutron:crystal_spire[part={part},facing={facing}]"
+        mast = [((0, 0, 1), spire("base")), ((0, 0, 2), spire("shaft")), ((0, 0, 3), spire("tip"))]
+        for good in (mast, [((0, 0, 1), "neutron:cut_crystal")], [((0, 0, -1), "neutron:cut_crystal[facing=down]")], [((-1, 0, 0), spire("base", "west")), ((-2, 0, 0), spire("tip", "west"))],
+                     [((-1, 0, 0), "neutron:petal_hinge[axis=x,part=drum]"), ((-2, 0, 0), "neutron:petal_hinge[axis=x,part=axle]"), ((-3, 0, 0), IRON)]):
+            r = check(ship(*good))
+            self.assertTrue(r.ok, r.text())
+        for bad in (mast[1:], [((0, 0, 2), "neutron:cut_crystal")], [((0, 0, 1), "neutron:cut_crystal"), ((0, 0, 2), IRON)],   # it ends one pixel below the next space
+                    [((0, 0, 1), "neutron:cut_crystal[facing=down]")], [((-1, 0, 0), "neutron:petal_hinge[axis=z]")]):
+            self.one(ship(*bad), WHOLE)
+
+    def test_an_unknown_block_is_refused_with_the_way_to_enter_it(self) -> None:
+        with mock.patch.dict(TABLE, {"invented": Kind("wall", "neutron:invented")}), mock.patch("ship_parts.build_check.listed", lambda: {"neutron:invented": {}}):
+            for state, where in (("neutron:invented", "FAMILIES of build_check.py"), ("neutron:unheard_of", "KINDS or LINES of block_grid.py")):
+                with self.assertRaisesRegex(KeyError, f"{where}.*just joins-table"):
+                    family(state)
+
     def test_fluids_need_whole_walls_and_a_floor(self) -> None:
         ring = [(0, -1), (0, 1), (-1, 0), (1, 0)]
         tub = lambda state: [((x - 1, y, 1), state) for x, y in ring] + [((-1, 0, 0), IRON), ((-2, 0, 0), IRON), ((-1, -1, 0), IRON), ((-1, 1, 0), IRON), ((-2, 1, 0), IRON), ((-1, 0, 1), LAVA)]
@@ -199,8 +231,9 @@ class BuildCheck(unittest.TestCase):
 
     def test_every_block_of_the_table_has_a_kind_and_fills_what_is_drawn(self) -> None:
         """A block carries only where the drawing shows it: its boxes and the drawn ones reach the same sides."""
-        for name in {n.partition("[")[0] for k in TABLE.values() for n in k[1:] if n}:
+        for name in {n.partition("[")[0] for k in TABLE.values() for n in k[1:] if n} | {*LINES}:
             family(name)
+        self.assertLessEqual({"plate", "steel", "canvas_seam", "cream", "iron"}, TABLE.keys())   # of all peoples, whatever was loaded before
         g = Blocks()
         for i, (kind, k) in enumerate(TABLE.items()):
             for j, shape in enumerate([s for s, name in (("cube", k.cube), ("slab", k.slab), ("half", k.half), ("stairs", k.stairs), ("wall", k.wall), ("own", k.other)) if name]):
@@ -216,7 +249,12 @@ class BuildCheck(unittest.TestCase):
             seen[role(state)] += 1
             if b.shape == "cube" or role(state) not in (SOLID, PARTIAL) or read(state)[1] == "pane":  # panes are drawn by the game's own model
                 continue
-            drawn = np.array([box for box, _ in _outline(b, g.links(cell))]) * 16
+            if b.kind in FITTED:
+                own = Blocks()
+                own.cells[0, 0, 0] = b
+                drawn = np.array([np.stack([f.min((0, 1)), f.max((0, 1))], 1) for f in own.mesh().solids]) * 16
+            else:
+                drawn = np.array([box for box, _ in _outline(b, g.links(cell))]) * 16
             filled = np.array(boxes(state))
             for axis in range(3):
                 for side in (0, 1):
