@@ -31,7 +31,6 @@ BASE: dict[str, RGB] = {
 class Tile(NamedTuple):
     rows: list[str]
     inks: dict[str, RGBA]
-    glow: str = ""   # inks that give light
 
     def pixels(self) -> list[list[RGBA]]:
         return [[self.inks[k] for k in row] for row in self.rows]
@@ -88,9 +87,9 @@ CERAMIC = (0.83, 0.95, 1.0, 1.025, 1.06)
 GEM = (0.68, 0.84, 1.0, 1.16, 1.40)
 
 
-def solid(grid: Grid, base: str, steps: tuple[float, ...] = METAL, extra: dict[str, RGBA] | None = None, glow: str = "") -> Tile:
+def solid(grid: Grid, base: str, steps: tuple[float, ...] = METAL, extra: dict[str, RGBA] | None = None) -> Tile:
     rows = grid.rows()
-    return Tile(rows, settle(rows, BASE[base], steps) | (extra or {}), glow)
+    return Tile(rows, settle(rows, BASE[base], steps) | (extra or {}))
 
 
 # --- Koldrun ---------------------------------------------------------------------------------------
@@ -166,14 +165,14 @@ def honeyglass() -> Tile:
     g = Grid("j")
     _comb(g, 2)
     g.box((0, 16), (0, 1), "d").box((0, 16), (1, 2), "b").dots("e", (3, 0), (11, 0))
-    return solid(g, "bronze_dark", METAL, {k: rgba(v, 0.72) for k, v in HONEY.items()}, "hijk")
+    return solid(g, "bronze_dark", METAL, {k: rgba(v, 0.72) for k, v in HONEY.items()})
 
 
 def honeyglass_end() -> Tile:
     g = Grid("j")
     _comb(g, 1)
     g.box((0, 16), (0, 2), "d").box((0, 16), (14, 16), "b").box((0, 2), (0, 16), "d").box((14, 16), (1, 16), "b").dots("e", (1, 1), (14, 1), (1, 14), (14, 14))
-    return solid(g, "bronze_dark", METAL, {k: rgba(v, 0.72) for k, v in HONEY.items()}, "hijk")
+    return solid(g, "bronze_dark", METAL, {k: rgba(v, 0.72) for k, v in HONEY.items()})
 
 
 def ember_plate(heat: int) -> Tile:
@@ -195,7 +194,19 @@ def ember_plate(heat: int) -> Tile:
     cores = [(3, 5), (3, 6), (5, 6), (6, 7), (6, 8), (7, 8), (8, 8), (10, 7), (10, 6), (10, 5), (10, 4), (6, 9), (5, 11), (5, 12), (8, 12), (11, 13), (12, 13), (13, 12), (12, 6), (2, 11), (11, 1)]
     g.dots("t", *cores).box((1, 5), (1, 2), "d").box((13, 16), (8, 9), "b").box((1, 4), (14, 15), "b").box((8, 12), (9, 10), "d")
     s, t = (((0.075, 0.07, 0.08), (0.10, 0.09, 0.10)), ((0.42, 0.10, 0.05), (0.62, 0.17, 0.05)), ((0.86, 0.30, 0.04), (1.0, 0.55, 0.10)), ((1.0, 0.62, 0.14), (1.0, 0.90, 0.52)))[heat]
-    return solid(g, "basalt", METAL, {"s": rgba(s), "t": rgba(t)}, "st" if heat else "")
+    return solid(g, "basalt", METAL, {"s": rgba(s), "t": rgba(t)})
+
+
+def ember_seam() -> Tile:
+    """Dark plate over one unbroken line of heat near its foot."""
+    g = Grid().box((0, 16), (0, 1), "e").box((0, 1), (0, 12), "d").box((15, 16), (0, 12), "a").rivets((2, 2), (12, 2))
+    g.box((4, 11), (6, 7), "d").box((7, 13), (8, 9), "b")
+    g.box((0, 16), (12, 13), "a").box((0, 16), (13, 14), "t").box((0, 16), (14, 15), "s").box((0, 16), (15, 16), "a")
+    return solid(g, "basalt", METAL, {"s": rgba((0.86, 0.30, 0.04)), "t": rgba((1.0, 0.60, 0.14))})
+
+
+def ember_seam_end() -> Tile:
+    return solid(Grid().plate((0, 16), (0, 16)).rivets((2, 2), (12, 2), (2, 12), (12, 12)).box((5, 11), (6, 7), "d").box((6, 12), (9, 10), "b"), "basalt")
 
 
 def hearth_window() -> Tile:
@@ -211,7 +222,7 @@ def hearth_window() -> Tile:
             elif u == 1 or v == 7:
                 g.dots("o", (x, y))
     g.dots("e", (0, 0), (8, 0), (4, 4), (12, 4), (0, 8), (8, 8), (4, 12), (12, 12))
-    return solid(g, "iron_dark", METAL, {"o": rgba((0.86, 0.36, 0.04)), "p": rgba((0.98, 0.55, 0.10)), "q": rgba((1.0, 0.76, 0.30))}, "opq")
+    return solid(g, "iron_dark", METAL, {"o": rgba((0.86, 0.36, 0.04)), "p": rgba((0.98, 0.55, 0.10)), "q": rgba((1.0, 0.76, 0.30))})
 
 
 # --- Ilora -----------------------------------------------------------------------------------------
@@ -297,11 +308,11 @@ def crystal_panel_slab(lit: bool) -> Tile:
         g.box((0, 16), (y, y + 1), "a").box((0, 16), (y + 7, y + 8), "a").box((1, 15), (y + 1, y + 2), "d").box((1, 15), (y + 6, y + 7), "b")
         g.box((0, 1), (y, y + 8), "a").box((15, 16), (y, y + 8), "a").box((14, 15), (y + 2, y + 7), "b").box((3, 13), (y + 2, y + 3), "e")
         g.dots("e", (7, y + 5), (8, y + 4)).dots("d", (8, y + 5), (9, y + 4))
-    return solid(g, "sapphire" if lit else "sapphire_off", GEM, glow=STEPS if lit else "")
+    return solid(g, "sapphire" if lit else "sapphire_off", GEM)
 
 
 def crystal_panel() -> Tile:
-    return solid(_cut_gem(), "sapphire", GEM, glow=STEPS)
+    return solid(_cut_gem(), "sapphire", GEM)
 
 
 def crystal_panel_off() -> Tile:
@@ -325,7 +336,7 @@ def petal_glass(tone: str, glint: bool = False) -> Tile:
         for i in range(4):
             g.dots("x", (6 + i, 9 - i)).dots("w", (6 + i, 10 - i))
     deep, body, light, white = PETAL[tone]
-    return Tile(g.rows(), {"u": rgba(deep, 0.90), "v": rgba(body, 0.78), "w": rgba(light, 0.90), "x": rgba(white, 0.92)}, "uvwx")
+    return Tile(g.rows(), {"u": rgba(deep, 0.90), "v": rgba(body, 0.78), "w": rgba(light, 0.90), "x": rgba(white, 0.92)})
 
 
 def blossom_lamp() -> Tile:
@@ -334,7 +345,7 @@ def blossom_lamp() -> Tile:
            "gccclllsslllcccf", "gddlmnnllnnmlddf", "gdlmmmnllnmmmldf", "gdlmmmmllmmmmldf", "gddlmmlcclmmlddf", "gdddlldccdlldddf", "gddddddccddddddf", "ffffffffffffffff"]
     back, vein = rgba((0.10, 0.27, 0.42)), rgba((0.20, 0.45, 0.62))
     inks = {"d": back, "c": vein, "l": rgba((0.46, 0.82, 0.94)), "m": rgba((0.76, 0.95, 1.0)), "n": rgba((0.95, 1.0, 1.0)), "s": rgba((1.0, 0.86, 0.48))}
-    return Tile(art, inks | GOLD_LINE, "lmns")
+    return Tile(art, inks | GOLD_LINE)
 
 
 # --- Solaric ---------------------------------------------------------------------------------------
@@ -369,7 +380,7 @@ def factory_window(lit: bool) -> Tile:
     g.box((8, 15), (0, 7), "w").dots("x", (9, 2), (10, 1))
     glass = ((1.0, 0.70, 0.30), (1.0, 0.80, 0.44), (1.0, 0.93, 0.70)) if lit else ((0.46, 0.56, 0.58), (0.55, 0.65, 0.66), (0.84, 0.92, 0.92))
     alpha = (0.95, 0.95, 1.0) if lit else (0.50, 0.58, 0.85)
-    return solid(g, "iron_dark", METAL, {k: rgba(c, a) for k, c, a in zip("vwx", glass, alpha)}, "vwx" if lit else "")
+    return solid(g, "iron_dark", METAL, {k: rgba(c, a) for k, c, a in zip("vwx", glass, alpha)})
 
 
 def factory_window_frame() -> Tile:
@@ -424,6 +435,7 @@ TILES: dict[str, dict[str, Callable[[], Tile]]] = {
         "riveted_bronze": riveted_bronze, "bronze_trim": bronze_trim, "riveted_iron": riveted_iron, "holdstone": holdstone, "holdstone_bricks": holdstone_bricks, "holdstone_pillar": holdstone_pillar, "holdstone_pillar_end": holdstone_pillar_end,
         "honeyglass": honeyglass, "honeyglass_end": honeyglass_end, "hearth_window": hearth_window,
         **{f"ember_plate_{h}": (lambda h=h: ember_plate(h)) for h in range(4)},
+        "ember_seam": ember_seam, "ember_seam_end": ember_seam_end,
     },
     "ilora": {
         "white_ceramic": white_ceramic, "gilded_ceramic": gilded_ceramic, "gold_trim": gold_trim, "gold_trim_end": gold_trim_end,

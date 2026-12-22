@@ -55,7 +55,6 @@ class FactionBlockTiles(unittest.TestCase):
             with self.subTest(name):
                 self.assertEqual([16] * 16, [len(r) for r in t.rows])
                 self.assertLessEqual(set("".join(t.rows)), set(t.inks))
-                self.assertLessEqual(set(t.glow), set(t.inks))
 
     def test_material_tiles_average_the_ship_color(self) -> None:
         for name, base in PLAIN.items():
@@ -79,6 +78,9 @@ class FactionBlockTiles(unittest.TestCase):
         touching = lambda a, b: all(any(abs(i - j) <= 1 for j in b) for i in a)
         for one, other in ((rows[0], rows[-1]), ([r[0] for r in rows], [r[-1] for r in rows])):
             self.assertTrue(hot(one) and touching(hot(one), hot(other)) and touching(hot(other), hot(one)))
+
+    def test_the_seam_runs_on_from_block_to_block(self) -> None:
+        self.assertEqual(["t" * 16, "s" * 16], fb.ember_seam().rows[13:15])
 
     def test_committed_textures_match_the_drawings(self) -> None:
         try:
