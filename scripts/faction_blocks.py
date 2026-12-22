@@ -175,6 +175,29 @@ def honeyglass_end() -> Tile:
     return solid(g, "bronze_dark", METAL, {k: rgba(v, 0.72) for k, v in HONEY.items()})
 
 
+QUENCH = {"h": (0.03, 0.31, 0.36), "j": (0.05, 0.42, 0.46), "i": (0.10, 0.55, 0.57), "k": (0.38, 0.78, 0.74)}
+
+
+def _still_water(g: Grid) -> Grid:
+    """Slow swells that run on across the tile's sides, each with a short glint on its back."""
+    for x in range(N):
+        for y, start in ((4, 0), (11, 8)):
+            rise = y - (0, 1, 1, 1, 0, 0, -1, -1)[(x - start) % N // 2]
+            g.dots("i", (x, rise)).dots("h", (x, rise + 2))
+    return g.box((3, 6), (3, 4), "k").box((11, 14), (10, 11), "k").dots("i", (8, 8), (9, 8), (0, 14), (1, 14))
+
+
+def quenchglass() -> Tile:
+    """Cold sister of honeyglass: quench water behind the same hoops."""
+    g = _still_water(Grid("j")).box((0, 16), (0, 1), "d").box((0, 16), (1, 2), "b").dots("e", (3, 0), (11, 0))
+    return solid(g, "bronze_dark", METAL, {k: rgba(v, 0.78) for k, v in QUENCH.items()})
+
+
+def quenchglass_end() -> Tile:
+    g = _still_water(Grid("j")).box((0, 16), (0, 2), "d").box((0, 16), (14, 16), "b").box((0, 2), (0, 16), "d").box((14, 16), (1, 16), "b").dots("e", (1, 1), (14, 1), (1, 14), (14, 14))
+    return solid(g, "bronze_dark", METAL, {k: rgba(v, 0.78) for k, v in QUENCH.items()})
+
+
 def ember_plate(heat: int) -> Tile:
     """Dark plate split by lava seams. Heat 0 is cold, 1 dull red, 2 orange, 3 white hot.
 
@@ -375,6 +398,15 @@ def dusk_window(pattern: int, lights_only: bool = False) -> Tile:
     return Tile(g.rows(), inks) if lights_only else solid(g, "dusk_dark", (0.74, 0.90, 1.0, 1.08, 1.20), inks)
 
 
+def gallery_window(lights: str, lights_only: bool = False) -> Tile:
+    """Calm dark plate with two small lights in a row; the row runs on evenly from block to block."""
+    g = Grid("-") if lights_only else Grid().plate((0, 16), (0, 16))
+    ink = {"white": "w", "blue": "l", "amber": "g"}[lights]
+    g.box((2, 7), (6, 10), ink).box((9, 14), (6, 10), ink)
+    inks = {ink: rgba(_LAMP_INKS[ink]), "-": (0, 0, 0, 0)}
+    return Tile(g.rows(), inks) if lights_only else solid(g, "dusk_dark", (0.74, 0.90, 1.0, 1.08, 1.20), inks)
+
+
 def _cut_gem() -> Grid:
     """Step-cut crystal: four flat bevels around a table with one glint."""
     g = Grid("c")
@@ -539,7 +571,7 @@ def oxblood_panel() -> Tile:
 TILES: dict[str, dict[str, Callable[[], Tile]]] = {
     "koldrun": {
         "riveted_bronze": riveted_bronze, "bronze_trim": bronze_trim, "riveted_iron": riveted_iron, "holdstone": holdstone, "holdstone_bricks": holdstone_bricks, "holdstone_pillar": holdstone_pillar, "holdstone_pillar_end": holdstone_pillar_end,
-        "honeyglass": honeyglass, "honeyglass_end": honeyglass_end, "hearth_window": hearth_window,
+        "honeyglass": honeyglass, "honeyglass_end": honeyglass_end, "quenchglass": quenchglass, "quenchglass_end": quenchglass_end, "hearth_window": hearth_window,
         **{f"ember_plate_{h}": (lambda h=h: ember_plate(h)) for h in range(4)},
         "ember_seam": ember_seam, "ember_seam_end": ember_seam_end,
         "rune_plate": rune_plate, **{f"rune_plate_{sign}{end}": (lambda sign=sign, end=end: rune_plate(sign, bool(end), end == "_glow")) for sign in RUNES for end in ("", "_lit", "_glow")},
@@ -552,6 +584,7 @@ TILES: dict[str, dict[str, Callable[[], Tile]]] = {
         "crystal_panel_slab": lambda: crystal_panel_slab(True), "crystal_panel_slab_off": lambda: crystal_panel_slab(False),
         **{f"petal_glass_{t}{end}": (lambda t=t, end=end: petal_glass(t, bool(end))) for t in PETAL for end in ("", "_glint")}, "blossom_lamp": blossom_lamp,
         "dusk_plate": dusk_plate, **{f"dusk_window_{k}{end}": (lambda k=k, end=end: dusk_window(k, bool(end))) for k in range(len(_LAMPS)) for end in ("", "_lights")},
+        **{f"gallery_window_{k}{end}": (lambda k=k, end=end: gallery_window(k, bool(end))) for k in ("white", "blue", "amber") for end in ("", "_lights")},
         **{f"petal_glass_vein_{v}_{t}": (lambda v=v, t=t: petal_glass_vein(v, t)) for v in VEINS for t in PETAL},
         **{f"crystal_window_{k}{end}": (lambda k=k, end=end: crystal_window(k, bool(end))) for k in range(16) for end in ("", "_glow")},
     },

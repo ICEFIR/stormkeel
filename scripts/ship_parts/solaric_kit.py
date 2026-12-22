@@ -13,21 +13,21 @@ from ship_parts.dwarven_kit import noise
 MC, CR, OURS = "minecraft:", "create:", "neutron:"
 
 
-def _family(stem: str, cube: str, space: str = MC, tile: str = "wall", wall: str = "", upright: str = "") -> Kind:
-    return Kind(tile, space + cube, f"{space}{stem}_slab", f"{space}{stem}_stairs", wall, upright=upright)
+def _family(stem: str, cube: str, space: str = MC, tile: str = "wall", wall: str = "", half: str = "") -> Kind:
+    return Kind(tile, space + cube, f"{space}{stem}_slab", f"{space}{stem}_stairs", wall, half=half)
 
 
 HUMAN = {
-    "cream": Kind("canvas", OURS + "cream_plaster", upright=OURS + "cream_plaster_upright_slab"),
+    "cream": Kind("canvas", OURS + "cream_plaster", half=OURS + "cream_plaster_upright_slab"),
     "oxblood": Kind("canvas_red", OURS + "oxblood_panel"),
-    "slates": _family("deepslate_tile", "deepslate_tiles", tile="hull_lt", upright=OURS + "deepslate_tile_upright_slab"),
+    "slates": _family("deepslate_tile", "deepslate_tiles", tile="hull_lt", half=OURS + "deepslate_tile_upright_slab"),
     "slate_mid": _family("deepslate_brick", "deepslate_bricks", tile="hull_lt"),
     "slate_worn": _family("tuff_brick", "tuff_bricks", tile="rock_lt"),
     "tile_red": _family("brick", "bricks", tile="red_roof"),
     "tile_worn": _family("granite", "granite", tile="red_roof"),
     "copper_cap": Kind("copper", CR + "waxed_weathered_copper_shingles", CR + "waxed_weathered_copper_shingle_slab", CR + "waxed_weathered_copper_shingle_stairs"),
-    "brasswork": Kind("trim", OURS + "brass_plate", OURS + "brass_plate_slab", OURS + "brass_plate_stairs", OURS + "brass_plate_wall", upright=OURS + "brass_plate_upright_slab"),
-    "awning": Kind("canvas_red", OURS + "red_canvas", OURS + "red_canvas_slab", upright=OURS + "red_canvas_upright_slab"),
+    "brasswork": Kind("trim", OURS + "brass_plate", OURS + "brass_plate_slab", OURS + "brass_plate_stairs", OURS + "brass_plate_wall", half=OURS + "brass_plate_upright_slab"),
+    "awning": Kind("canvas_red", OURS + "red_canvas", OURS + "red_canvas_slab", half=OURS + "red_canvas_upright_slab"),
     "post": Kind("oak_dk", MC + "stripped_dark_oak_log[axis=y]"),
     "beam": Kind("oak_dk", MC + "stripped_dark_oak_log[axis=?]"),   # runs along its facing
     "oak": _family("dark_oak", "dark_oak_planks", tile="oak_dk"),
@@ -110,10 +110,10 @@ class Side:
     # --- Walls ---------------------------------------------------------------------------------------
 
     def wall(self, u: range, z: range, kind: str = "cream") -> None:
-        thin = bool(KINDS[kind].upright)
+        thin = bool(KINDS[kind].half)
         for i in u:
             for k in z:
-                self.put(i, 0, k, kind, "upright" if thin else "cube", NORTH)
+                self.put(i, 0, k, kind, "half" if thin else "cube", SOUTH)
 
     def posts(self, at: tuple[int, ...], z: range) -> None:
         for u in at:
@@ -132,7 +132,7 @@ class Side:
 
     def window(self, u: range, z: range, lit: bool = True, sill: bool = True, pots: tuple[str, ...] = ()) -> None:
         edges = [self.g.cells.get(self.cell(i, 0, k)) for i in (u.start - 1, u.stop) for k in z]
-        thin = any(b is None or b.shape == "upright" for b in edges)   # a pane only joins a whole block beside it
+        thin = any(b is None or b.shape == "half" for b in edges)   # a pane only joins a whole block beside it
         for i in u:
             for k in z:
                 self.put(i, 0, k, "lit" if lit else "clear_pane", "cube" if thin else "own")
@@ -165,7 +165,7 @@ class Side:
         for u in range(n):
             i = min(u, n - 1 - u)
             for k in range(z + 1, z + (2 * i if steep else i) + 1):
-                self.put(u, 0, k, kind, "upright" if KINDS[kind].upright else "cube", NORTH)
+                self.put(u, 0, k, kind, "half" if KINDS[kind].half else "cube", SOUTH)
 
     def ivy(self, u: range, z: range, seed: int = 0) -> None:
         """Ivy that climbs from the ground and thins out upwards. It holds only on whole blocks, so the wall behind becomes whole."""
@@ -173,7 +173,7 @@ class Side:
             top = z.start + int(len(z) * (0.35 + 0.65 * noise(i, seed, 21)))
             for k in range(z.start, top):
                 b = self.g.cells.get(self.cell(i, 0, k))
-                if b and b.shape == "upright" and b.kind == "cream":
+                if b and b.shape == "half" and b.kind == "cream":
                     self.put(i, 0, k, "cream")
                     b = self.g.cells[self.cell(i, 0, k)]
                 if b and b.shape == "cube" and self.cell(i, 1, k) not in self.g.cells:
@@ -249,10 +249,10 @@ def gable_roof(g: Blocks, along: range, across: range, z: int, axis: str, steep:
                     put(a, b, z + 2 * i - 2, "oak", free=True)
                 if i == middle:
                     put(a, b, z + 2 * i, cap, "slab")
-                elif isinstance(main, str) and not KINDS[full].upright:   # a stair on the tile comes near it
+                elif isinstance(main, str) and not KINDS[full].half:   # a stair on the tile comes near it
                     put(a, b, z + 2 * i, full, "stairs", down)
                 else:
-                    put(a, b, z + 2 * i, full if KINDS[full].upright else "slates", "upright", up)
+                    put(a, b, z + 2 * i, full if KINDS[full].half else "slates", "half", (up + 2) % 4)
             elif i == middle:
                 put(a, b, z + i - 1, tile)
                 put(a, b, z + i, verge if edge else cap, "slab")

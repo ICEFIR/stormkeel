@@ -1,0 +1,17 @@
+{
+  "parent": "neutron:block/gallery_window_steep_slope_lower_blue",
+  "display": {
+    "gui": {
+      "rotation": [
+        30,
+        45,
+        0
+      ],
+      "scale": [
+        0.625,
+        0.625,
+        0.625
+      ]
+    }
+  }
+}
