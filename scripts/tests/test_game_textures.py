@@ -101,6 +101,8 @@ class GameTextures(unittest.TestCase):
             shown = {side: s.texture for side, s in self.files.sides(f"neutron:gallery_window_steep_slope[facing={facing},half=upper,lights=amber]").items()}
             self.assertEqual({side: "neutron:block/" + ("gallery_window_amber" if side == front else "dusk_plate") for side in SIDES}, shown)
         self.assertEqual("neutron:block/gallery_window_blue", self.files.sides("neutron:gallery_window_steep_slope")["south"].texture)
+        faces = Models(self.files).faces("neutron:gallery_window_steep_slope[facing=north,half=lower,lights=amber]")   # as the mesh's own materials say
+        self.assertEqual({"neutron:block/dusk_plate", "neutron:block/gallery_window_amber", "neutron:block/gallery_window_amber_lights"}, {f.texture for f in faces})
 
     def test_a_mesh_turns_with_its_block(self) -> None:
         """A clock lies against the wall behind it, with its dial on the side it faces, and every hour has a hand of its own."""

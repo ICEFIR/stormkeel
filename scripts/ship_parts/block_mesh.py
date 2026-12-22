@@ -67,6 +67,7 @@ class BlockMesh:
         self.solids: list[np.ndarray] = []
         self.quads: dict[str, list[np.ndarray]] = {}
         self.tris: dict[str, list[np.ndarray]] = {}
+        self.made: list[str] = []  # state of every block of the game it was made from; none for a model of its own
 
     def solid(self, corners: Sequence[Sequence[float]], mat: str) -> None:
         """Hexahedron from 8 corners in `_SOLID_QUADS` order; either handedness is accepted."""
@@ -167,7 +168,7 @@ class BlockMesh:
         """Copy with every face and solid, (..., corners, 3), put through `change`; it must turn, move or mirror them alike."""
         out = BlockMesh()
         out.quads, out.tris = ({k: [change(g) for g in v] for k, v in groups.items()} for groups in (self.quads, self.tris))
-        out.solids = [change(g) for g in self.solids]
+        out.solids, out.made = [change(g) for g in self.solids], list(self.made)
         return out
 
     def moved(self, offset: Sequence[float]) -> "BlockMesh":
@@ -189,6 +190,7 @@ class BlockMesh:
             for mat, groups in theirs.items():
                 mine.setdefault(mat, []).extend((g * flip)[:, ::step] for g in groups)
         self.solids += [(g * flip)[:, ::step] for g in other.solids]
+        self.made += other.made
 
     def materials(self) -> list[str]:
         return sorted(set(self.quads) | set(self.tris))

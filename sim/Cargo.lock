@@ -1452,6 +1452,8 @@ dependencies = [
 name = "neutron-ffi"
 version = "0.1.0"
 dependencies = [
+ "glam",
+ "hearthcrag",
  "jni 0.21.1",
  "neutron-sim",
 ]

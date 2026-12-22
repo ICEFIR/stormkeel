@@ -120,3 +120,63 @@ def mount_contacts(nodes: list[Node], pieces: Mapping[str, np.ndarray], ranges: 
     reach, at = max(map(span, pieces)) + 1, np.array(nodes[0].at)
     near = still[((still[:, 0] < at + reach) & (still[:, 1] > at - reach)).all(1)] if len(still) else still
     return certify(nodes, pieces, ranges, Fixed(near)) if len(near) else Contacts()
+
+
+FAR = 4096.0   # blocks from the origin, as everywhere in `ship_check`
+
+
+def turned(solids: Iterable[np.ndarray], axis: str, slabs: int = 24) -> np.ndarray:
+    """Boxes that hold a part in every position of a whole turn about its own axis, exact at the top, the bottom and the faces
+    of each solid. `solids` are the corners (N, 3) of each; those as long as one another along the axis share one drum."""
+    along = "xyz".index(axis)
+    u, v = (k for k in range(3) if k != along)
+    drums: dict[tuple[float, float], float] = {}
+    for p in solids:
+        ends = round(float(p[:, along].min()), 9), round(float(p[:, along].max()), 9)
+        drums[ends] = max(drums.get(ends, 0.0), float(np.hypot(p[:, u], p[:, v]).max()))
+    out = np.zeros((len(drums), slabs, 2, 3))
+    for box, ((low, high), radius) in zip(out, drums.items()):
+        cuts = np.linspace(-radius, radius, slabs + 1)
+        nearest = np.where(cuts[:-1] * cuts[1:] < 0, 0.0, np.minimum(np.abs(cuts[:-1]), np.abs(cuts[1:])))
+        wide = np.sqrt(np.maximum(radius ** 2 - nearest ** 2, 0.0)) + 1e-9
+        box[:, 0, along], box[:, 1, along] = low, high
+        box[:, 0, u], box[:, 1, u], box[:, 0, v], box[:, 1, v] = -wide, wide, cuts[:-1], cuts[1:]
+    return out.reshape(-1, 2, 3)
+
+
+def swept(corners: np.ndarray, *moves: np.ndarray, cell: float = 0.25) -> np.ndarray:
+    """Boxes that hold a part in every place it passes through. `corners` are its boxes (N, 2, 3). Each move is a smooth row
+    of matrices (M, 4, 4), close enough together that no point goes more than half a block from one to the next. With
+    several moves the part goes through the first in the frame of the second and so on, in every combination.
+
+    Each box is looked at in points at most `cell` apart. The result is padded by what lies between points and places."""
+    b = np.asarray(corners, float).reshape(-1, 2, 3)
+    if not np.isfinite(b).all() or not all(np.isfinite(m).all() for m in moves):
+        raise ValueError("a swept part needs finite boxes and places")
+    points, pick = [], np.array([[(i >> k) & 1 for k in range(3)] for i in range(8)])
+    for low, high in b:
+        n = np.maximum(1, np.ceil((high - low) / cell - 1e-9)).astype(int)
+        axes = [low[k] + (np.arange(n[k]) + 0.5) * (high[k] - low[k]) / n[k] for k in range(3)]
+        points.append(np.stack(np.meshgrid(*axes, indexing="ij"), -1).reshape(-1, 3))
+    p, off = np.unique(np.concatenate(points).round(6), axis=0), cell * np.sqrt(3) / 2   # how far the part may be from the nearest point
+    for m in (np.asarray(m, float).reshape(-1, 4, 4) for m in moves):
+        low, high = p.min(0) - off, p.max(0) + off   # no point of the part goes farther than a corner of this box
+        at = np.einsum("mij,cj->mci", m[:, :3, :3], np.where(pick, high, low)) + m[:, None, :3, 3]
+        if np.abs(at).max() > FAR:
+            raise ValueError(f"a swept part leaves the {FAR:,.0f} blocks around the origin that can be checked")
+        step = float(np.linalg.norm(np.diff(at, axis=0), axis=-1).max()) if len(m) > 1 else 0.0
+        if step > 0.5:
+            raise ValueError(f"a swept part moves {step:.2f} blocks between two places; give more of them")
+        cells = _unique(np.concatenate([_unique(np.floor((p @ q[:3, :3].T + q[:3, 3]) / cell).astype(np.int64)) for q in m]))
+        p, off = (cells + 0.5) * cell, off + cell * np.sqrt(3) / 2 + 0.51 * step   # a move that bends a little stays within half a step of its nearer end
+    first = np.ones(len(cells), bool) if moves else np.ones(len(p), bool)   # cells on top of each other become one box
+    if moves:
+        first[1:] = (np.diff(cells, axis=0) != (0, 0, 1)).any(1)
+    last = np.append(first[1:], True)
+    return np.stack([p[first] - off, p[last] + off], 1)
+
+
+def _unique(cells: np.ndarray) -> np.ndarray:
+    """Each row once; every number lies far within 21 bits."""
+    keys = np.unique((cells + (1 << 20)) @ np.array([1 << 42, 1 << 21, 1]))
+    return np.stack([keys >> 42, keys >> 21 & 0x1FFFFF, keys & 0x1FFFFF], 1) - (1 << 20)
