@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use crate::digest::{Digest, digested};
 use crate::grid::{BRICK, BitGrid, Shape, face_neighbours};
-use crate::label::{Labels, Run, label};
+use crate::label::{Labels, MOST_LOST, Run, label, still_joined};
 use crate::mass::MassSums;
 
 /// Side of a draw section in blocks.
@@ -55,6 +55,9 @@ pub struct Hull {
     pub(crate) dirty: Vec<bool>,
     /// See [`Hull::in_pieces`].
     pub(crate) loose: bool,
+    /// Cells lost since the hull was last known to be in one piece, if it was and nothing was added since.
+    /// Kept from the first doubt on.
+    lost: Option<Vec<[i32; 3]>>,
     palette: Palette,
     /// Materials that may enter this hull. Every way in asks here.
     allowed: [bool; 256],
@@ -66,6 +69,7 @@ digested!(Hull { shape, origin, material, mass, bounds, frayed, loose, palette }
     blocks: "follows from material",
     surface_blocks: "follows from shape",
     dirty: "only tells the host what to draw",
+    lost: "only shortens the search for loose parts",
     allowed: "follows from palette and size",
     refused: "always empty in a finished hull",
 });
@@ -239,6 +243,7 @@ impl Hull {
             dirty: vec![true; sections.iter().product::<i32>() as usize],
             frayed: false,
             loose: false,
+            lost: None,
             palette,
             allowed,
             refused: None,
@@ -382,7 +387,17 @@ impl Hull {
         }
         // Removing a block cannot split the ship while its neighbours still join up around it.
         // Only when that local proof fails does the whole ship have to be labelled.
-        self.loose = self.loose || !neighbours_stay_joined(self.shape.solid.around(c));
+        // From then on the lost cells are remembered, so that a wider look can still prove it.
+        if !self.loose {
+            self.loose = !neighbours_stay_joined(self.shape.solid.around(c));
+            self.lost = self.loose.then(Vec::new);
+        }
+        if let Some(lost) = &mut self.lost {
+            lost.push(c);
+            if lost.len() > MOST_LOST {
+                self.lost = None;
+            }
+        }
         let block = Block {
             at: self.to_host(c),
             material: self.material[self.cell(c)],
@@ -473,6 +488,7 @@ impl Hull {
             }
             let holds = |n: [i32; 3]| self.shape.solid.get(n);
             self.loose |= !face_neighbours(c).into_iter().any(holds);
+            self.lost = None;
         }
         Ok(())
     }
@@ -484,7 +500,13 @@ impl Hull {
 
     /// Looks whether the blocks really are in pieces.
     pub(crate) fn recheck(&mut self) {
-        self.loose = self.loose && label(&self.shape.solid).sizes.len() > 1;
+        self.loose = self.loose && !self.is_joined() && label(&self.shape.solid).sizes.len() > 1;
+    }
+
+    /// Whether the cells around everything that was lost prove that nothing came loose.
+    fn is_joined(&self) -> bool {
+        let lost = self.lost.as_ref();
+        lost.is_some_and(|lost| still_joined(&self.shape.solid, lost))
     }
 
     fn mark_around(&mut self, c: [i32; 3]) {
@@ -502,6 +524,11 @@ impl Hull {
     /// Splits off loose parts, if blocks were lost that could have held some.
     pub fn separate(&mut self, min_part: u64, damage: &mut Damage) {
         if !std::mem::take(&mut self.loose) || self.blocks == 0 {
+            return;
+        }
+        let joined = self.is_joined();
+        self.lost = None;
+        if joined {
             return;
         }
         let labels = label(&self.shape.solid);
@@ -654,5 +681,102 @@ fn neighbours_stay_joined(patch: u32) -> bool {
             return false;
         }
         reached = grown;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::digest::{Digest, Digested};
+    use crate::scenery::palette;
+
+    /// A hull may prove close to its holes that it is still in one piece. A twin always looks at the whole
+    /// ship, and both have to come apart into the same pieces, whatever was lost, added or cut before.
+    #[test]
+    fn a_look_close_by_never_misses_a_loose_part() {
+        let mut state = 11u64;
+        let mut roll = |n: i32| {
+            state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
+            let x = (state ^ state >> 30).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+            ((x ^ x >> 27) % n as u64) as i32
+        };
+        let told = |hull: &Hull, damage: &Damage| {
+            let mut d = Digest::default();
+            hull.digest(&mut d);
+            damage.severed.iter().for_each(|h| h.digest(&mut d));
+            let debris: Vec<_> = damage.debris.iter().map(|b| (b.at, b.material)).collect();
+            (d.0, debris, damage.debris_count)
+        };
+        let (mut proven, mut whole, mut parted) = (0, 0, 0);
+        for _ in 0..100 {
+            // Walls and decks at random distances, with random holes from the start, across words.
+            let size = [90, 20 + roll(20), 20 + roll(20)];
+            let (gaps, thin) = ([0; 3].map(|_| 3 + roll(9)), roll(12));
+            let mut blocks = Vec::new();
+            for i in 0..size.iter().product::<i32>() {
+                let at = [i % size[0], i / size[0] % size[1], i / (size[0] * size[1])];
+                if (0..3).any(|a| at[a] % gaps[a] == 0) && roll(100) >= thin {
+                    blocks.push(Block { at, material: 1 });
+                }
+            }
+            let mut hull = Hull::build(&blocks, palette()).unwrap();
+            for _ in 0..12 {
+                for _ in 0..1 + roll(4) {
+                    let at = [0, 1, 2].map(|a| roll(size[a]));
+                    let kind = roll(10);
+                    let reach = [1, 2, 2, 4, 6][roll(5) as usize];
+                    let normal = [0; 3].map(|_| roll(7) - 3);
+                    for b in &blocks {
+                        let d = [0, 1, 2].map(|a| b.at[a] - at[a]);
+                        let far = d.iter().map(|v| v * v).sum::<i32>();
+                        let plane = (0..3).map(|a| d[a] * normal[a]).sum::<i32>().abs();
+                        let hit = match kind {
+                            // Cut free all around, or nearly.
+                            0 => (36..=60).contains(&far) && roll(200) > 0,
+                            1 => plane <= 3 && far < 900,
+                            2 => false,
+                            _ => far <= reach * reach,
+                        };
+                        if hit {
+                            hull.crush(hull.to_hull(b.at));
+                        } else if kind == 2 && far <= 9 {
+                            hull.set_block(*b).unwrap();
+                        }
+                    }
+                }
+                if hull.blocks == 0 {
+                    break;
+                }
+                if roll(4) == 0 {
+                    // More is lost before anyone looks.
+                    continue;
+                }
+                let mut twin = hull.clone();
+                twin.lost = None;
+                if hull.loose {
+                    let pieces = label(&hull.shape.solid).sizes.len();
+                    assert!(!hull.is_joined() || pieces == 1);
+                    proven += hull.is_joined() as u32;
+                    whole += (pieces == 1) as u32;
+                }
+                if roll(3) == 0 {
+                    hull.recheck();
+                    twin.recheck();
+                    assert_eq!(hull.loose, twin.loose);
+                    continue;
+                }
+                let (mut a, mut b) = (Damage::default(), Damage::default());
+                hull.separate(64, &mut a);
+                twin.separate(64, &mut b);
+                assert_eq!(told(&hull, &a), told(&twin, &b));
+                assert_eq!(label(&hull.shape.solid).sizes.len(), 1);
+                parted += (a.debris_count > 0 || !a.severed.is_empty()) as u32;
+            }
+        }
+        // It has to be good for something, and the test has to have both answers in it.
+        assert!(
+            proven * 2 > whole && parted > 80,
+            "{proven} of {whole}, {parted}"
+        );
     }
 }
