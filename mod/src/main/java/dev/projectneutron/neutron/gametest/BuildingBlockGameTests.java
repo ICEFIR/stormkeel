@@ -539,6 +539,7 @@ public final class BuildingBlockGameTests {
                         helper.assertTrue(hides ? inside > -0.01 : inside < 0.07, state + ": cover at depth " + depth + ", height " + height + " is " + hides);
                     }
                 }
+                helper.assertTrue(state.useShapeForLightOcclusion(), state + " must stop light by its shape, not as a whole block or not at all");
                 helper.assertTrue(Block.isFaceFull(cover, back) == (steep || upper) && Block.isFaceFull(cover, Direction.DOWN) == !(steep && upper), state + " must close its full sides to light");
                 BlockState other = state.setValue(SlopeBlock.HALF, state.getValue(SlopeBlock.HALF).getOtherHalf());
                 Direction onward = steep ? Direction.UP : back;

@@ -62,9 +62,6 @@ final class LineBoxes {
             } else if (behind.wrap()) {
                 open.add(u.getOpposite());
             }
-            if (side != null) {
-                open.remove(side);
-            }
             out.add(new Box(u, v, behind == null ? -half : behind.wrap() ? -8 - height : -8, ahead == null ? half : ahead.wrap() ? 8 + height : 8,
                 side == null ? -half : 8 - half, side == null ? half : 8, 0, height, null, open));
         }
@@ -78,9 +75,6 @@ final class LineBoxes {
                 Direction v = side != null && toward.getAxis() != side.getAxis() ? side : across(piece.strand().face(), toward.getAxis());
                 boolean flush = v == side;
                 Set<Direction> open = EnumSet.of(toward.getOpposite(), v, v.getOpposite());
-                if (flush) {
-                    open.remove(side);
-                }
                 out.add(new Box(toward, v, 8 - height, 8, flush ? 8 - half : -half, flush ? 8 : half, 0, arm.climb() + height, (double) piece.strand().surface().at(toward), open));
             }
         });

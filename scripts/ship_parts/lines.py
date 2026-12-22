@@ -177,6 +177,7 @@ def solids(blocks: Mapping[Cell, str], at: Cell) -> list[Solid]:
         across = lambda axis: next(POSITIVE[i] for i in range(3) if i not in (axis, AXIS[strand.face]))
         for width, height, part in LAYERS[FAMILIES[parse(blocks[at])[0]]]:
             half = width / 2
+            flank = 8 + 0.05 * (3 - height)   # the layers of a half line end in one plane; the lower one has to win there
 
             def add(u: str, v: str, a: tuple[float, float], b: tuple[float, float], h: tuple[float, float], level: float | None = None) -> None:
                 def corner(x: float, y: float, z: float) -> tuple[float, float, float]:
@@ -190,7 +191,7 @@ def solids(blocks: Mapping[Cell, str], at: Cell) -> list[Solid]:
             lanes = [i for i in range(3) if i != AXIS[strand.face]]
             if strand.side:
                 run = next(i for i in lanes if i != AXIS[strand.side])
-                add(POSITIVE[run], strand.side, (-end(BACK[POSITIVE[run]]), end(POSITIVE[run])), (8 - half, 8), (0, height))
+                add(POSITIVE[run], strand.side, (-end(BACK[POSITIVE[run]]), end(POSITIVE[run])), (8 - half, flank), (0, height))
                 if BACK[strand.side] in arms:
                     add(BACK[strand.side], POSITIVE[run], (half - 8, end(BACK[strand.side])), (-half, half), (0, height))
             else:
@@ -203,7 +204,7 @@ def solids(blocks: Mapping[Cell, str], at: Cell) -> list[Solid]:
             for way, arm in arms.items():
                 if arm.climb:
                     beside = strand.side if strand.side and AXIS[way] != AXIS[strand.side] else across(AXIS[way])
-                    add(way, beside, (8 - height, 8), (8 - half, 8) if beside == strand.side else (-half, half), (0, arm.climb + height), strand.surface.at(way))
+                    add(way, beside, (8 - height, 8), (8 - half, flank) if beside == strand.side else (-half, half), (0, arm.climb + height), strand.surface.at(way))
     return out
 
 
