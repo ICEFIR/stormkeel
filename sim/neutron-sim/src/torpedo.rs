@@ -1,4 +1,4 @@
-//! Armored Sky-Torpedoes (SoA zero-GC solver, Solaric Empire Best-In-Class Specialty).
+//! Armored Sky-Torpedoes (SoA zero-GC solver, the Solaric Empire builds the best).
 //!
 //! Unlike nimble swarm missiles, Sky-Torpedoes carry real armored nose HP & AC (`35–480 HP`),
 //! slow-turning axis-angle inertial guidance, swept detonation checks, Tandem / Burrow /
