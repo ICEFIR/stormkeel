@@ -8,5 +8,6 @@ description = "Deterministic Rust SIMD simulation core for Stormkeel (fluids, sh
 
 [dependencies]
 glam.workspace = true
+postcard.workspace = true
 serde.workspace = true
 toml.workspace = true

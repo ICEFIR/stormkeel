@@ -2,12 +2,13 @@
 //! Blast Dampening, Faraday EMP Hardening, and overload recharge state machine (D-001, D-016).
 
 use glam::Vec3;
+use serde::{Deserialize, Serialize};
 
 use crate::armor::DamageKind;
 use crate::balance::ShieldTypeSpec;
 use crate::state_hash::{hashed, hashed_as_number};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(u8)]
 pub enum ShieldState {
     Active = 0,
@@ -15,7 +16,7 @@ pub enum ShieldState {
     Offline = 2,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[repr(u8)]
 pub enum ShieldFieldType {
     BalancedHex = 0,
@@ -51,7 +52,7 @@ pub struct ShieldHitResult {
     pub sanitized: bool,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ShieldVolume {
     pub sub_level_id: u64,
     pub local_center: Vec3,

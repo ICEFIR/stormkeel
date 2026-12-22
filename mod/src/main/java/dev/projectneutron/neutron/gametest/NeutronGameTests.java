@@ -25,6 +25,8 @@ import net.neoforged.neoforge.event.RegisterGameTestsEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
+import java.io.IOException;
+
 /**
  * Live headless Minecraft 1.21.1 NeoForge `GameTest` suite (`just mod-gametest`).
  *
@@ -153,6 +155,23 @@ public final class NeutronGameTests {
 
         NeutronWorldSavedData savedData = NeutronWorldSavedData.getOrCreate(server.overworld());
         helper.assertTrue(savedData != null, "Overworld SavedData must be accessible");
+        helper.succeed();
+    }
+
+    /** Saves the level as the server does, reads the file back and compares it with the simulation that runs. */
+    @GameTest(template = "empty")
+    public static void theLevelsSaveHoldsTheRunningSimulation(GameTestHelper helper) {
+        MinecraftServer server = helper.getLevel().getServer();
+        server.overworld().save(null, true, false);
+        try (NativeSimBridge restarted = new NativeSimBridge(4096, 65536)) {
+            restarted.importWorldSnapshot(NeutronWorldSavedData.read(NeutronWorldSavedData.file(server)));
+            NativeSimBridge.WorldState running = NeutronSimManager.getInstance().bridge().worldState();
+            helper.assertTrue(running.tick() > 0, "the simulation must have run");
+            helper.assertTrue(running.equals(restarted.worldState()), "saved " + restarted.worldState() + ", but it is " + running);
+        } catch (IOException e) {
+            helper.fail("The saved simulation cannot be read: " + e);
+            return;
+        }
         helper.succeed();
     }
 

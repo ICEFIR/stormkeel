@@ -2,7 +2,6 @@ package dev.projectneutron.neutron.sim;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
-import java.nio.charset.StandardCharsets;
 
 /**
  * Zero-copy batched direct-ByteBuffer bridge to the Rust `neutron-ffi` simulation engine (D-002, D-008).
@@ -17,7 +16,6 @@ public final class NativeSimBridge implements AutoCloseable {
     public static final int EVENT_SIZE = 32;
 
     public static final int MAX_COMMANDS_PER_TICK = 4096;
-    public static final int MAX_SNAPSHOT_BYTES = 2 * 1024 * 1024;
     public static final int MAX_TRADE_QTY = 10_000;
     public static final int MAX_SHIPS = 256;
     public static final int FLAG_COMMANDS_ONLY = 1;
@@ -1091,26 +1089,33 @@ public final class NativeSimBridge implements AutoCloseable {
         );
     }
 
-    public String exportWorldSnapshot() {
+    /** Tick, number of ships and state hash of the world as it is now. */
+    public record WorldState(long tick, int ships, long hash) {}
+
+    public WorldState worldState() {
         ensureOpen();
-        String snap = nativeExportSnapshot(worldHandle);
-        if (snap == null) {
-            throw new IllegalStateException("Failed to export native Rust macro world snapshot");
+        long[] state = nativeWorldState(worldHandle);
+        if (state == null) {
+            throw new IllegalStateException("There is no such world");
         }
-        return snap;
+        return new WorldState(state[0], (int) state[1], state[2]);
     }
 
-    public int importWorldSnapshot(String snapshotToml) {
+    /** Everything that decides how the world goes on. Throws if the world cannot be stored. */
+    public byte[] exportWorldSnapshot() {
         ensureOpen();
-        if (snapshotToml == null || snapshotToml.getBytes(StandardCharsets.UTF_8).length > MAX_SNAPSHOT_BYTES) {
-            return STATUS_BUFFER_TOO_SMALL;
-        }
-        int status = nativeImportSnapshot(worldHandle, snapshotToml);
-        if (status == STATUS_OK) {
-            this.queuedCommands = 0;
-            this.lastEventCount = 0;
-        }
-        return status;
+        return nativeExportSnapshot(worldHandle);
+    }
+
+    /**
+     * Puts a stored world in place of this one and drops what is queued. Throws an `IllegalStateException` that says
+     * why if it is refused; this world is then unchanged.
+     */
+    public void importWorldSnapshot(byte[] snapshot) {
+        ensureOpen();
+        nativeImportSnapshot(worldHandle, snapshot);
+        this.queuedCommands = 0;
+        this.lastEventCount = 0;
     }
 
     @Override
@@ -1138,7 +1143,9 @@ public final class NativeSimBridge implements AutoCloseable {
         int outputCap
     );
 
-    private static native String nativeExportSnapshot(long worldHandle);
+    private static native byte[] nativeExportSnapshot(long worldHandle);
 
-    private static native int nativeImportSnapshot(long worldHandle, String snapshotToml);
+    private static native void nativeImportSnapshot(long worldHandle, byte[] snapshot);
+
+    private static native long[] nativeWorldState(long worldHandle);
 }

@@ -22,6 +22,7 @@ pub mod shield;
 pub mod ship_csp;
 pub mod ship_graph;
 pub mod ship_router;
+pub mod snapshot;
 mod state_hash;
 pub mod torpedo;
 pub mod voxel;
@@ -30,6 +31,7 @@ pub mod world_graph;
 use std::time::Instant;
 
 use glam::Vec3;
+use serde::{Deserialize, Serialize};
 
 use crate::abi::{
     RawCommand, RawEvent, StepInputHeader, StepOutputHeader, ABI_VERSION, CMD_DRYDOCK_REPAIR_STEP,
@@ -101,7 +103,7 @@ pub trait SimBackend {
 #[derive(Default, Debug)]
 pub struct CpuSimdBackend;
 
-#[derive(Debug)]
+#[derive(Debug, Serialize, Deserialize)]
 pub struct WorldSim {
     pub tick: u64,
     pub missiles: MissileBank,
@@ -111,13 +113,20 @@ pub struct WorldSim {
     pub squadrons: StrikeSquadronBank,
     pub pose_history: PoseHistoryRing,
     pub macro_world: MacroWorldSim,
+    #[serde(skip, default = "rules")]
     balance: BalanceConfig,
     /// Pre-allocated scratch buffers reused across ticks for zero per-tick JNI heap churn.
+    #[serde(skip)]
     bubble_positions_scratch: Vec<Vec3>,
+    #[serde(skip)]
     bubble_events_scratch: Vec<BubbleEvent>,
+    #[serde(skip)]
     vfx_scratch: Vec<VfxEmission>,
+    #[serde(skip)]
     squadron_updates_scratch: Vec<SquadronUpdate>,
+    #[serde(skip)]
     audio_coalescer: AudioCoalescer,
+    #[serde(skip)]
     events_scratch: Vec<RawEvent>,
 }
 
@@ -128,6 +137,10 @@ hashed!(WorldSim {
 } leaves out {
     balance, bubble_positions_scratch, bubble_events_scratch, vfx_scratch, squadron_updates_scratch, audio_coalescer, events_scratch,
 });
+
+fn rules() -> BalanceConfig {
+    BalanceConfig::embedded_default().expect("compile-time embedded balance configs must be valid")
+}
 
 impl Default for WorldSim {
     fn default() -> Self {
@@ -141,8 +154,7 @@ impl WorldSim {
     }
 
     pub fn with_seed(seed: u64) -> Self {
-        let cfg = BalanceConfig::embedded_default()
-            .expect("compile-time embedded balance configs must be valid");
+        let cfg = rules();
         Self {
             tick: 0,
             missiles: MissileBank::with_capacity(256),
@@ -160,20 +172,6 @@ impl WorldSim {
             audio_coalescer: AudioCoalescer::new(),
             events_scratch: Vec::with_capacity(128),
         }
-    }
-
-    /// Replace macro world state atomically on `SavedData` import and clear transient ship/scratch state.
-    pub fn replace_macro_world(&mut self, restored: MacroWorldSim) {
-        self.macro_world = restored;
-        self.ships.clear();
-        self.squadrons = StrikeSquadronBank::new();
-        self.pose_history.clear();
-        self.bubble_positions_scratch.clear();
-        self.bubble_events_scratch.clear();
-        self.vfx_scratch.clear();
-        self.squadron_updates_scratch.clear();
-        self.audio_coalescer.clear();
-        self.events_scratch.clear();
     }
 
     /// Hash of everything that decides how the world goes on, for comparing runs after every step (D-008).
@@ -1668,8 +1666,8 @@ mod tests {
         for _ in 0..10 {
             world.step_macro_hour();
         }
-        let snap = world.to_snapshot_toml().expect("snapshot encode");
-        let mut restored = MacroWorldSim::from_snapshot_toml(&snap).expect("snapshot decode");
+        let saved = WorldSim { macro_world: world.clone(), ..WorldSim::new() }.to_snapshot().expect("snapshot encode");
+        let mut restored = WorldSim::from_snapshot(&saved).expect("snapshot decode").macro_world;
         assert_eq!(world.state_hash(), restored.state_hash());
         for _ in 0..5 {
             world.step_macro_hour();

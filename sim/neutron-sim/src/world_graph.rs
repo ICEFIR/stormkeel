@@ -713,16 +713,6 @@ impl MacroWorldSim {
     }
 
     /// Atomic TOML snapshot serialization for Minecraft `SavedData` persistence.
-    pub fn to_snapshot_toml(&self) -> Result<String, String> {
-        toml::to_string(self).map_err(|e| format!("snapshot encode failed: {e}"))
-    }
-
-    pub fn from_snapshot_toml(s: &str) -> Result<Self, String> {
-        let sim: Self = toml::from_str(s).map_err(|e| format!("snapshot decode failed: {e}"))?;
-        sim.validate()?;
-        Ok(sim)
-    }
-
     pub fn state_hash(&self) -> u64 {
         StateHash::of(self)
     }

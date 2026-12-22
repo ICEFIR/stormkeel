@@ -6,13 +6,14 @@
 //! proximity/timed airburst fuses so AA Destroyers and Cruisers reliably screen Carriers.
 
 use glam::Vec3;
+use serde::{Deserialize, Serialize};
 
 use crate::fire_control::evaluate_radar_lock;
 use crate::state_hash::{hashed_as_number, Hashed, StateHash};
 
 pub const MAX_SQUADRONS: usize = 128;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[repr(u8)]
 pub enum StrikeCraftKind {
     /// Ilora / CAP high-speed crystal-lance interceptor (low RCS, high evasion, light hull).
@@ -344,7 +345,7 @@ pub fn evaluate_multi_ring_aa(
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(u8)]
 pub enum SquadronPhase {
     Outbound = 0,
@@ -366,16 +367,25 @@ pub struct SquadronUpdate {
 }
 
 /// Zero-GC SoA Strike Squadron bank managed inside `SimWorld`.
-#[derive(Debug)]
+#[derive(Debug, Serialize, Deserialize)]
 pub struct StrikeSquadronBank {
+    #[serde(with = "crate::snapshot::array")]
     pub active: [bool; MAX_SQUADRONS],
+    #[serde(with = "crate::snapshot::array")]
     pub kind: [StrikeCraftKind; MAX_SQUADRONS],
+    #[serde(with = "crate::snapshot::array")]
     pub phase: [SquadronPhase; MAX_SQUADRONS],
+    #[serde(with = "crate::snapshot::array")]
     pub carrier_sub_level: [u64; MAX_SQUADRONS],
+    #[serde(with = "crate::snapshot::array")]
     pub craft_alive: [u32; MAX_SQUADRONS],
+    #[serde(with = "crate::snapshot::array")]
     pub pos: [Vec3; MAX_SQUADRONS],
+    #[serde(with = "crate::snapshot::array")]
     pub home_pos: [Vec3; MAX_SQUADRONS],
+    #[serde(with = "crate::snapshot::array")]
     pub target_pos: [Vec3; MAX_SQUADRONS],
+    #[serde(with = "crate::snapshot::array")]
     pub fuel_remaining: [f32; MAX_SQUADRONS],
     pub active_count: u32,
 }

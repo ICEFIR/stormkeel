@@ -5,11 +5,12 @@
 //! disconnects, fluid leaks, and structural derelict states in flat Rust arrays (< 5 us per hit).
 
 use glam::Vec3;
+use serde::{Deserialize, Serialize};
 
 use crate::politics::EmpireId;
 use crate::state_hash::{hashed, hashed_as_number};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(u8)]
 pub enum SubsystemKind {
     StructuralSpine = 0,
@@ -24,7 +25,7 @@ pub enum SubsystemKind {
     ArmorHub = 9,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(u8)]
 pub enum LinkKind {
     Structural = 0,
@@ -61,7 +62,7 @@ pub struct VfxEmission {
     pub intensity: f32,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 pub struct SubsystemNode {
     pub id: u16,
     pub kind: SubsystemKind,
@@ -122,7 +123,7 @@ impl SubsystemNode {
     }
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 pub struct SubsystemEdge {
     pub a: u16,
     pub b: u16,
@@ -153,7 +154,7 @@ pub struct RepairStepResult {
 
 /// Compact per-ship topology graph living in Rust (`neutron-sim`).
 /// Pre-allocates BFS visited/queue scratch vectors for zero per-hit heap allocations.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ShipSubsystemGraph {
     pub sub_level_id: u64,
     pub empire_style: EmpireId,
@@ -161,7 +162,9 @@ pub struct ShipSubsystemGraph {
     pub edges: Vec<SubsystemEdge>,
     pub derelict: bool,
     pub leak_mass_shift: Vec3,
+    #[serde(skip)]
     bfs_queue: Vec<u16>,
+    #[serde(skip)]
     bfs_visited: Vec<bool>,
 }
 

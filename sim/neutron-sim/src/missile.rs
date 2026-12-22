@@ -4,11 +4,12 @@
 //! cache-friendly SoA arrays stepped with G-limited Proportional Navigation (PN).
 
 use glam::Vec3;
+use serde::{Deserialize, Serialize};
 
 use crate::handles::SlotHandle;
 use crate::state_hash::{hashed_as_number, Hashed, StateHash};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(u8)]
 pub enum MissileKind {
     KineticDirect = 0,
@@ -19,7 +20,7 @@ pub enum MissileKind {
     CounterInterceptor = 5,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(u8)]
 pub enum GuidancePhase {
     EjectBoost = 0,
@@ -43,7 +44,7 @@ pub struct MissileSpawn {
     pub boost_seconds: f32,
 }
 
-#[derive(Default, Debug)]
+#[derive(Default, Debug, Serialize, Deserialize)]
 pub struct MissileBank {
     pub generations: Vec<u32>,
     pub active: Vec<bool>,
@@ -99,6 +100,19 @@ impl MissileBank {
             free_list: Vec::new(),
             active_count: 0,
         }
+    }
+
+    /// Whether every list has an entry for every slot, which all loops here rely on.
+    pub(crate) fn is_whole(&self) -> bool {
+        let slots = self.active.len();
+        let vectors = [&self.pos, &self.vel, &self.target_pos, &self.target_vel];
+        let numbers = [&self.max_speed, &self.max_lateral_accel, &self.fuel_remaining, &self.age, &self.boost_duration];
+        self.generations.len() == slots
+            && self.kinds.len() == slots
+            && self.phases.len() == slots
+            && vectors.iter().all(|v| v.len() == slots)
+            && numbers.iter().all(|v| v.len() == slots)
+            && self.free_list.iter().all(|&i| (i as usize) < slots)
     }
 
     pub fn active_count(&self) -> usize {

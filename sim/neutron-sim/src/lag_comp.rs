@@ -6,6 +6,7 @@
 //! to block lag-switch exploits and NEVER rewinding global physics or Create/Sable contraptions.
 
 use glam::Vec3;
+use serde::{Deserialize, Serialize};
 
 use crate::state_hash::{hashed, Hashed, StateHash};
 
@@ -14,7 +15,7 @@ pub const MAX_TRACKED_SHIPS: usize = 64;
 /// Hard anti-lag-switch clamp: `4` ticks at 20 Hz = `200 ms` maximum rewind.
 pub const MAX_LAG_COMP_TICKS: u64 = 4;
 
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
 pub struct ShipPoseSample {
     pub valid: bool,
     pub tick: u64,
@@ -50,10 +51,12 @@ pub struct LagCompRayHit {
     pub sanitized: bool,
 }
 
-/// Fixed-size zero-GC 16-tick ship pose history ring (~40 KiB, zero heap allocation).
-#[derive(Debug)]
+/// Fixed-size zero-GC 16-tick ship pose history ring: about 57 KiB, allocated once. Not kept in the struct itself, or
+/// every move of a world would copy it over the stack.
+#[derive(Debug, Serialize, Deserialize)]
 pub struct PoseHistoryRing {
-    slots: [[ShipPoseSample; MAX_TRACKED_SHIPS]; POSE_HISTORY_TICKS],
+    #[serde(with = "crate::snapshot::grid")]
+    slots: Box<[[ShipPoseSample; MAX_TRACKED_SHIPS]; POSE_HISTORY_TICKS]>,
 }
 
 hashed!(PoseHistoryRing { slots });
@@ -67,12 +70,12 @@ impl Default for PoseHistoryRing {
 impl PoseHistoryRing {
     pub fn new() -> Self {
         Self {
-            slots: [[ShipPoseSample::default(); MAX_TRACKED_SHIPS]; POSE_HISTORY_TICKS],
+            slots: Box::new([[ShipPoseSample::default(); MAX_TRACKED_SHIPS]; POSE_HISTORY_TICKS]),
         }
     }
 
     pub fn clear(&mut self) {
-        for tick_row in &mut self.slots {
+        for tick_row in self.slots.iter_mut() {
             for sample in tick_row.iter_mut() {
                 sample.valid = false;
             }

@@ -11,16 +11,15 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Mutex, OnceLock};
 
-use jni::objects::{JByteBuffer, JClass, JString};
-use jni::sys::{jint, jlong, jstring};
+use jni::objects::{JByteArray, JByteBuffer, JClass};
+use jni::sys::{jbyteArray, jint, jlong, jlongArray};
 use jni::JNIEnv;
 
 use neutron_sim::abi::{
     RawCommand, RawEvent, StepInputHeader, StepOutputHeader, ABI_VERSION, MAX_COMMANDS_PER_TICK,
-    MAX_SNAPSHOT_BYTES, STATUS_ABI_MISMATCH, STATUS_BUFFER_TOO_SMALL, STATUS_EVENT_OVERFLOW,
-    STATUS_INVALID_WORLD, STATUS_OK, STATUS_PANIC_RECOVERED,
+    STATUS_ABI_MISMATCH, STATUS_BUFFER_TOO_SMALL, STATUS_EVENT_OVERFLOW,
+    STATUS_INVALID_WORLD, STATUS_PANIC_RECOVERED,
 };
-use neutron_sim::world_graph::MacroWorldSim;
 use neutron_sim::WorldSim;
 
 struct FfiWorldEntry {
@@ -111,42 +110,31 @@ pub fn step_world_buffers(world_handle: i64, input: &[u8], output: &mut [u8]) ->
     }
 }
 
-pub fn export_snapshot_inner(world_handle: i64) -> Option<String> {
+fn with_world<T>(world_handle: i64, read: impl FnOnce(&WorldSim) -> T) -> Option<T> {
     let guard = match worlds().lock() {
         Ok(g) => g,
         Err(poisoned) => poisoned.into_inner(),
     };
-    let entry = guard.get(&world_handle)?;
-    entry.sim.macro_world.to_snapshot_toml().ok()
+    guard.get(&world_handle).map(|entry| read(&entry.sim))
 }
 
-pub fn import_snapshot_inner(world_handle: i64, snapshot: &str) -> u32 {
-    if snapshot.len() > MAX_SNAPSHOT_BYTES {
-        return STATUS_BUFFER_TOO_SMALL;
-    }
-    // Check handle validity before spending CPU parsing untrusted TOML.
-    {
-        let guard = match worlds().lock() {
-            Ok(g) => g,
-            Err(poisoned) => poisoned.into_inner(),
-        };
-        if !guard.contains_key(&world_handle) {
-            return STATUS_INVALID_WORLD;
-        }
-    }
-    let Ok(restored) = MacroWorldSim::from_snapshot_toml(snapshot) else {
-        return STATUS_BUFFER_TOO_SMALL;
-    };
+pub fn export_snapshot_inner(world_handle: i64) -> Result<Vec<u8>, String> {
+    with_world(world_handle, WorldSim::to_snapshot)
+        .ok_or("no such world")?
+        .map_err(|refused| refused.0)
+}
+
+/// Puts the stored world in place of the one behind the handle, or changes nothing and says why.
+pub fn import_snapshot_inner(world_handle: i64, snapshot: &[u8]) -> Result<(), String> {
+    let restored = WorldSim::from_snapshot(snapshot).map_err(|refused| refused.0)?;
     let mut guard = match worlds().lock() {
         Ok(g) => g,
         Err(poisoned) => poisoned.into_inner(),
     };
-    let Some(entry) = guard.get_mut(&world_handle) else {
-        return STATUS_INVALID_WORLD;
-    };
+    let entry = guard.get_mut(&world_handle).ok_or("no such world")?;
     entry.cmd_scratch.clear();
-    entry.sim.replace_macro_world(restored);
-    STATUS_OK
+    entry.sim = restored;
+    Ok(())
 }
 
 fn write_error(output: &mut [u8], status_code: u32) -> u32 {
@@ -261,55 +249,70 @@ pub extern "system" fn Java_dev_projectneutron_neutron_sim_NativeSimBridge_nativ
     status as jint
 }
 
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_dev_projectneutron_neutron_sim_NativeSimBridge_nativeExportSnapshot(
-    env: JNIEnv,
-    _class: JClass,
-    world_handle: jlong,
-) -> jstring {
-    let res = catch_unwind(AssertUnwindSafe(|| {
-        let Some(snap) = export_snapshot_inner(world_handle) else {
-            return std::ptr::null_mut();
-        };
-        match env.new_string(snap) {
-            Ok(js) => js.into_raw(),
-            Err(_) => std::ptr::null_mut(),
-        }
-    }));
-    res.unwrap_or(std::ptr::null_mut())
+/// Throws an `IllegalStateException` that says what went wrong.
+fn throw(env: &mut JNIEnv, what: &str) {
+    let _ = env.throw_new("java/lang/IllegalStateException", what);
 }
 
+/// The snapshot of a world. Throws if there is none.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_projectneutron_neutron_sim_NativeSimBridge_nativeExportSnapshot(
+    mut env: JNIEnv,
+    _class: JClass,
+    world_handle: jlong,
+) -> jbyteArray {
+    let snapshot = catch_unwind(AssertUnwindSafe(|| export_snapshot_inner(world_handle)))
+        .unwrap_or_else(|_| Err("the simulation panicked".into()))
+        .and_then(|bytes| env.byte_array_from_slice(&bytes).map_err(|e| e.to_string()));
+    match snapshot {
+        Ok(array) => array.into_raw(),
+        Err(why) => {
+            throw(&mut env, &why);
+            std::ptr::null_mut()
+        }
+    }
+}
+
+/// Puts a stored world in place of this one. Throws and changes nothing if it is refused.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_projectneutron_neutron_sim_NativeSimBridge_nativeImportSnapshot(
     mut env: JNIEnv,
     _class: JClass,
     world_handle: jlong,
-    snapshot: JString,
-) -> jint {
-    let status = catch_unwind(AssertUnwindSafe(|| {
-        if snapshot.is_null() {
-            return STATUS_BUFFER_TOO_SMALL;
-        }
-        let Ok(raw) = env.get_string(&snapshot) else {
-            return STATUS_BUFFER_TOO_SMALL;
-        };
-        if raw.to_bytes().len() > MAX_SNAPSHOT_BYTES {
-            return STATUS_BUFFER_TOO_SMALL;
-        }
-        let Ok(borrowed) = raw.to_str() else {
-            return STATUS_BUFFER_TOO_SMALL;
-        };
-        import_snapshot_inner(world_handle, borrowed)
-    }))
-    .unwrap_or(STATUS_PANIC_RECOVERED);
-    status as jint
+    snapshot: JByteArray,
+) {
+    if snapshot.is_null() {
+        return throw(&mut env, "there is no snapshot");
+    }
+    let done = env.convert_byte_array(&snapshot).map_err(|e| e.to_string()).and_then(|bytes| {
+        catch_unwind(AssertUnwindSafe(|| import_snapshot_inner(world_handle, &bytes)))
+            .unwrap_or_else(|_| Err("damaged: reading it panicked".into()))
+    });
+    if let Err(why) = done {
+        throw(&mut env, &why);
+    }
+}
+
+/// Tick, number of ships and state hash of a world; `null` if there is none.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_projectneutron_neutron_sim_NativeSimBridge_nativeWorldState(
+    env: JNIEnv,
+    _class: JClass,
+    world_handle: jlong,
+) -> jlongArray {
+    let state = catch_unwind(AssertUnwindSafe(|| {
+        with_world(world_handle, |sim| [sim.tick as i64, sim.ships.len() as i64, sim.state_hash() as i64])
+    }));
+    let Ok(Some(state)) = state else { return std::ptr::null_mut() };
+    let array = env.new_long_array(3).and_then(|array| env.set_long_array_region(&array, 0, &state).map(|()| array));
+    array.map_or(std::ptr::null_mut(), |array| array.into_raw())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use neutron_sim::abi::{
-        EVT_HYDRATE_FLEET_ACTOR, EVT_MARKET_TRADE_RESULT, EVT_SALVAGE_RESULT, STATUS_OK,
+        MAX_SNAPSHOT_BYTES, EVT_HYDRATE_FLEET_ACTOR, EVT_MARKET_TRADE_RESULT, EVT_SALVAGE_RESULT, STATUS_OK,
     };
 
     #[test]
@@ -406,7 +409,7 @@ mod tests {
 
         // Atomic snapshot export -> import into h2 -> verify identical post-restore state hash!
         let snap = export_snapshot_inner(h1).expect("export snapshot");
-        assert_eq!(import_snapshot_inner(h2, &snap), STATUS_OK);
+        assert_eq!(import_snapshot_inner(h2, &snap), Ok(()));
 
         let empty_step = StepInputHeader {
             abi_version: ABI_VERSION,
@@ -481,11 +484,14 @@ mod tests {
         );
         assert_eq!(StepOutputHeader::from_le_bytes(&tiny_out).unwrap().event_count, 1);
 
-        // Bad handle vs malformed/oversized snapshot ordering.
-        assert_eq!(import_snapshot_inner(999_999, "not valid toml"), STATUS_INVALID_WORLD);
-        assert_eq!(import_snapshot_inner(handle, "not valid toml"), STATUS_BUFFER_TOO_SMALL);
-        let huge = "a".repeat(MAX_SNAPSHOT_BYTES + 1);
-        assert_eq!(import_snapshot_inner(handle, &huge), STATUS_BUFFER_TOO_SMALL);
+        // A refused snapshot says why and leaves the world as it was.
+        let snapshot = export_snapshot_inner(handle).unwrap();
+        assert!(export_snapshot_inner(999_999).is_err());
+        assert_eq!(import_snapshot_inner(999_999, &snapshot), Err("no such world".into()));
+        for bad in [&b"not a snapshot at all"[..], &snapshot[..snapshot.len() / 2], &vec![0; MAX_SNAPSHOT_BYTES + 1]] {
+            assert!(import_snapshot_inner(handle, bad).is_err());
+        }
+        assert_eq!(export_snapshot_inner(handle).unwrap(), snapshot);
 
         destroy_world_inner(handle);
     }

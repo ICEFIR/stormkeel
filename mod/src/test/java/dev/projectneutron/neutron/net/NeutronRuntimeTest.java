@@ -8,14 +8,9 @@ import dev.projectneutron.neutron.sim.NeutronWorldSavedData;
 import dev.projectneutron.neutron.sound.NeutronSounds;
 import io.netty.buffer.Unpooled;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.nbt.NbtIo;
 import net.minecraft.network.FriendlyByteBuf;
 import org.junit.jupiter.api.Test;
 
-import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
-import java.io.DataInputStream;
-import java.io.DataOutputStream;
 
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -155,31 +150,6 @@ final class NeutronRuntimeTest {
         assertEquals(4, out.audioCues().size());
         assertEquals(18, batch.shedCount(), "excess P3 cues must be shed cleanly");
         assertTrue(out.estimatedWireBytes() <= 124, "total estimated wire size including header must stay within budget");
-    }
-
-    @Test
-    void worldSavedDataSupportsLargeUtf8SnapshotsAbove64KiBWithoutWriteUtfOverflow() throws Exception {
-        // Build a > 72 KiB UTF-8 TOML payload (exceeds DataOutput.writeUTF's 65,535-byte limit).
-        String largeToml = "# neutron-snapshot\n" + "key = \"value-0123456789abcdef\"\n".repeat(2600);
-        assertTrue(largeToml.getBytes(StandardCharsets.UTF_8).length > 70_000);
-
-        NeutronWorldSavedData saved = new NeutronWorldSavedData();
-        saved.updateSnapshot(largeToml);
-        assertTrue(saved.isDirty());
-
-        CompoundTag nbt = saved.save(new CompoundTag(), null);
-        ByteArrayOutputStream baos = new ByteArrayOutputStream();
-        try (DataOutputStream dos = new DataOutputStream(baos)) {
-            NbtIo.write(nbt, dos);
-        }
-
-        CompoundTag reloadedNbt;
-        try (DataInputStream dis = new DataInputStream(new ByteArrayInputStream(baos.toByteArray()))) {
-            reloadedNbt = NbtIo.read(dis);
-        }
-        NeutronWorldSavedData restored = NeutronWorldSavedData.load(reloadedNbt, null);
-        assertEquals(largeToml, restored.snapshotToml());
-        assertEquals(NativeSimBridge.ABI_VERSION, restored.savedAbiVersion());
     }
 
     @Test

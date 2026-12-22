@@ -139,6 +139,13 @@ impl<T: Hashed> Hashed for [T] {
     }
 }
 
+impl<T: Hashed> Hashed for Box<T> {
+    #[inline]
+    fn add_to(&self, hash: &mut StateHash) {
+        (**self).add_to(hash);
+    }
+}
+
 impl<T: Hashed> Hashed for Vec<T> {
     #[inline]
     fn add_to(&self, hash: &mut StateHash) {
@@ -154,7 +161,7 @@ impl<T: Hashed, const N: usize> Hashed for [T; N] {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::carrier::{SquadronPhase, StrikeCraftKind};
     use crate::economy::Commodity;
@@ -166,7 +173,7 @@ mod tests {
     use crate::world_graph::{ContractKind, SettlementTier};
     use crate::WorldSim;
 
-    fn missile() -> MissileSpawn {
+    pub(crate) fn missile() -> MissileSpawn {
         MissileSpawn {
             pos: Vec3::ONE,
             vel: Vec3::ONE,
@@ -181,7 +188,7 @@ mod tests {
     }
 
     /// A world with something in every list.
-    fn world() -> WorldSim {
+    pub(crate) fn world() -> WorldSim {
         let mut w = WorldSim::new();
         for _ in 0..1000 {
             if !w.macro_world.convoys.is_empty() && !w.macro_world.contracts.is_empty() {
@@ -206,12 +213,12 @@ mod tests {
         w
     }
 
-    #[test]
-    fn every_field_counts() {
+    /// One change of every field that counts.
+    pub(crate) fn changes() -> Vec<(&'static str, fn(&mut WorldSim))> {
         macro_rules! changes {
-            ($w:ident: $($change:expr;)*) => { [$((stringify!($change), (|$w: &mut WorldSim| { $change; }) as fn(&mut WorldSim))),*] };
+            ($w:ident: $($change:expr;)*) => { vec![$((stringify!($change), (|$w: &mut WorldSim| { $change; }) as fn(&mut WorldSim))),*] };
         }
-        let changes = changes! { w:
+        changes! { w:
             w.tick += 1;
             w.shields.clear();
             w.shields[0].sub_level_id += 1;
@@ -335,10 +342,14 @@ mod tests {
             w.macro_world.contracts[0].qty += 1;
             w.macro_world.contracts[0].reward_credits += 1;
             w.macro_world.contracts[0].remaining_hours += 1;
-        };
+        }
+    }
+
+    #[test]
+    fn every_field_counts() {
         let mut seen = std::collections::HashMap::from([(world().state_hash(), "nothing")]);
         assert_eq!(world().state_hash(), world().state_hash());
-        for (what, change) in changes {
+        for (what, change) in changes() {
             let mut w = world();
             change(&mut w);
             if let Some(same) = seen.insert(w.state_hash(), what) {

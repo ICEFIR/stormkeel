@@ -1,10 +1,11 @@
 //! Physical liquid & thermal vessel simulation (Honey viscous turbines, coolants, steam, sloshing; D-005).
 
 use glam::Vec3;
+use serde::{Deserialize, Serialize};
 
 use crate::state_hash::{hashed, hashed_as_number};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(u8)]
 pub enum FluidKind {
     Water = 0,
@@ -65,7 +66,7 @@ impl FluidKind {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FluidVessel {
     pub sub_level_id: u64,
     pub fluid: FluidKind,

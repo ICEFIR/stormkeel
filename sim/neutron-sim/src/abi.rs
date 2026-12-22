@@ -46,7 +46,7 @@ pub const STATUS_INVALID_WORLD: u32 = 4;
 pub const STATUS_EVENT_OVERFLOW: u32 = 5;
 
 pub const MAX_COMMANDS_PER_TICK: usize = 4096;
-pub const MAX_SNAPSHOT_BYTES: usize = 2 * 1024 * 1024;
+pub const MAX_SNAPSHOT_BYTES: usize = 16 * 1024 * 1024;
 pub const MAX_TRADE_QTY: u32 = 10_000;
 pub const MAX_SHIPS: usize = 256;
 
