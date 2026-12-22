@@ -21,7 +21,7 @@ import faction_docs
 ROOT = Path(__file__).resolve().parent.parent
 CONFIG = ROOT / "config" / "docs-check.toml"
 
-READABLE = ("*.md", "*.html", "*.toml", "*.json", "*.properties", "*.py", "*.rs", "*.java", "*.wgsl", "*.svg", "*.gradle", "*.sh", "*.yml", "*.cfg",
+READABLE = ("*.md", "*.html", "*.toml", "*.json", "*.properties", "*.py", "*.rs", "*.java", "*.wgsl", "*.svg", "*.gradle", "*.sh", "*.yml", "*.yaml", "*.cfg",
             "justfile")
 GROUPS = ("size", "links", "retired", "frontmatter", "plans", "decisions", "generated", "tool-files", "repeats")
 KINDS = {"rule", "design", "howto", "reference", "plan", "decision"}

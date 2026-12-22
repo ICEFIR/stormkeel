@@ -1,0 +1,13 @@
+{
+  "variants": {
+    "type=bottom": {
+      "model": "neutron:block/aged_bronze_slab"
+    },
+    "type=double": {
+      "model": "neutron:block/aged_bronze"
+    },
+    "type=top": {
+      "model": "neutron:block/aged_bronze_slab_top"
+    }
+  }
+}

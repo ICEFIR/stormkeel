@@ -1,5 +1,6 @@
 package dev.projectneutron.neutron.gametest;
 
+import dev.projectneutron.neutron.NeutronConfig;
 import dev.projectneutron.neutron.NeutronMod;
 import dev.projectneutron.neutron.block.NeutronBlocks;
 import dev.projectneutron.neutron.item.NeutronItems;
@@ -16,6 +17,7 @@ import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.GameType;
@@ -26,6 +28,7 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 import java.io.IOException;
+import java.util.function.Consumer;
 
 /**
  * Live headless Minecraft 1.21.1 NeoForge `GameTest` suite (`just mod-gametest`).
@@ -164,7 +167,7 @@ public final class NeutronGameTests {
         MinecraftServer server = helper.getLevel().getServer();
         server.overworld().save(null, true, false);
         try (NativeSimBridge restarted = new NativeSimBridge(4096, 65536)) {
-            restarted.importWorldSnapshot(NeutronWorldSavedData.read(NeutronWorldSavedData.file(server)));
+            restarted.importWorldSnapshot(NeutronWorldSavedData.read(NeutronWorldSavedData.file(server)).world());
             NativeSimBridge.WorldState running = NeutronSimManager.getInstance().bridge().worldState();
             helper.assertTrue(running.tick() > 0, "the simulation must have run");
             helper.assertTrue(running.equals(restarted.worldState()), "saved " + restarted.worldState() + ", but it is " + running);
@@ -173,6 +176,57 @@ public final class NeutronGameTests {
             return;
         }
         helper.succeed();
+    }
+
+    /** Own batch: the clock listens to every player of the server. */
+    @GameTest(template = "empty", batch = "world_clock")
+    public static void theWorldsClockFollowsPlayersAndTheSetting(GameTestHelper helper) {
+        MinecraftServer server = helper.getLevel().getServer();
+        NeutronSimManager manager = NeutronSimManager.getInstance();
+        int usual = NeutronConfig.WORLD_SPEED_PERCENT.get();
+        long[] start = new long[2];
+        ServerPlayer[] player = new ServerPlayer[1];
+        Runnable mark = () -> {
+            start[0] = server.getTickCount();
+            start[1] = manager.worldClockProgress();
+        };
+        Consumer<Integer> movedAt = speed -> {
+            long expected = (server.getTickCount() - start[0]) * speed;
+            long moved = manager.worldClockProgress() - start[1];
+            helper.assertTrue(moved == expected, "at " + speed + " % the clock must move by " + expected + ", but moved by " + moved);
+        };
+        helper.assertTrue(usual == 100, "an hour of the world for an hour played is the default");
+        helper.assertTrue(server.getPlayerCount() == 0, "another test left a player behind");
+        mark.run();
+        helper.startSequence().thenExecuteAfter(5, () -> {
+            movedAt.accept(0);
+            player[0] = SubLevelGameTests.joinWithRecordedPackets(helper.getLevel());
+            mark.run();
+        }).thenExecuteAfter(5, () -> {
+            movedAt.accept(100);
+            NeutronConfig.WORLD_SPEED_PERCENT.set(300);
+            mark.run();
+        }).thenExecuteAfter(5, () -> {
+            movedAt.accept(300);
+            NeutronConfig.WORLD_SPEED_PERCENT.set(0);
+            mark.run();
+        }).thenExecuteAfter(5, () -> {
+            movedAt.accept(0);
+            NeutronConfig.WORLD_SPEED_PERCENT.set(usual);
+            server.tickRateManager().setFrozen(true);
+            server.tickRateManager().stepGameIfPaused(20);
+            mark.run();
+        }).thenExecuteAfter(5, () -> {
+            boolean stepping = server.tickRateManager().isFrozen() && server.tickRateManager().runsNormally();
+            int ticks = server.getTickCount() - (int) start[0];
+            long moved = manager.worldClockProgress() - start[1];
+            // Before anything can fail: a frozen server would run no other test.
+            server.tickRateManager().stopStepping();
+            server.tickRateManager().setFrozen(false);
+            server.getPlayerList().remove(player[0]);
+            helper.assertTrue(stepping && ticks >= 5, "the frozen server must have been stepped, but made " + ticks + " ticks");
+            helper.assertTrue(moved == 0, "the clock must stand still in a frozen game, also while it is stepped, but moved by " + moved);
+        }).thenSucceed();
     }
 
     @GameTest(template = "empty")

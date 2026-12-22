@@ -57,6 +57,7 @@ FAMILIES: dict[str, tuple[str, dict[str, tuple[str, ...]]]] = {
 }
 CUBES = {"neutron:honeyglass": {"axis": ("y", "x", "z")}, "neutron:holdstone_pillar": {"axis": ("y", "x", "z")}, "neutron:ember_plate": {"heat": ("0", "1", "2", "3")},
          "neutron:ember_seam": {"facing": ("down", "up", *SIDES)}, "neutron:gold_trim": {"axis": ("y", "x", "z")}, "neutron:crystal_panel": {"lit": ("true", "false"), "tone": ("calm", "amber", "gold")}, "neutron:ember_line": {"glow": ("dull", "dark", "lit")}, "neutron:quenchglass": {"axis": ("y", "x", "z")},
+         "neutron:forge_lava": {"crust": ("lake", "rim", "set", "furnace", "blaze")}, "neutron:forge_lava_stream": {"facing": SIDES},
          "neutron:gallery_window": {"lights": ("white", "blue", "amber")}, "neutron:red_canvas_seam": {"axis": ("y", "x", "z")}, "minecraft:stripped_dark_oak_log": {"axis": ("y", "x", "z")}, "minecraft:barrel": {"facing": (*SIDES, "up", "down"), "open": _OFF}}
 LIT = {f"neutron:crystal_panel{shape}": {"lit": ("true", "false")} for shape in ("_slab", "_upright_slab")} | {"neutron:gallery_window_steep_slope": {"lights": ("blue", "white", "amber")}} | dict.fromkeys(("neutron:crystal_conduit", "neutron:crystal_conduit_half"), {"glow": ("2", "0", "1", "3")})  # these shine as well
 # Posts of a small model along the way it points, or along its axis: width, and from where to where. Half pixels are left out.
@@ -107,7 +108,17 @@ def read(state: str) -> tuple[str, str, dict[str, str]]:
     for k, v in pairs:
         if v not in allowed.get(k, ()):
             raise KeyError(f"no state {k}={v} is allowed for it")
+    if plain == "neutron:forge_lava_stream" and "facing" not in dict(pairs):
+        raise KeyError("it does not say which way it flows")  # any default would be a guess that nobody notices
     return plain, kin, dict(sorted(({k: v[0] for k, v in allowed.items()} | dict(pairs)).items()))
+
+
+MELT = {"neutron:forge_lava", "neutron:forge_lava_stream"}   # stays where it is put, but a lake is drained and filled again
+
+
+def melt(state: str) -> bool:
+    """Whether a block is lava that holds nothing: neither ties blocks together nor carries any."""
+    return read(state)[0] in MELT
 
 
 def role(state: str) -> str:
@@ -262,12 +273,12 @@ def beside(cell: Cell, axis: int, way: int) -> Cell:
 def joined(a: dict[Cell, str], b: dict[Cell, str], cell: Cell, axis: int, way: int) -> bool:
     """Whether the block of `a` in a cell shares a face with the block of `b` on that side."""
     other = b.get(beside(cell, axis, way))
-    return other is not None and (touch(a[cell], other, axis) if way > 0 else touch(other, a[cell], axis))
+    return other is not None and not melt(a[cell]) and not melt(other) and (touch(a[cell], other, axis) if way > 0 else touch(other, a[cell], axis))
 
 
 def pieces(cells: dict[Cell, str]) -> list[set[Cell]]:
-    """What holds together by itself, the largest first. A chain ties what is at its two ends, whichever is the heavier."""
-    left, out = {c for c, s in cells.items() if role(s) in (SOLID, PARTIAL) or read(s)[1] == "chain"}, []
+    """What holds together by itself, the largest first. A chain ties what is at its two ends, whichever is the heavier; lava ties nothing."""
+    left, out = {c for c, s in cells.items() if role(s) in (SOLID, PARTIAL) and not melt(s) or read(s)[1] == "chain"}, []
     while left:
         group, todo = set(), [left.pop()]
         while todo:
@@ -279,6 +290,18 @@ def pieces(cells: dict[Cell, str]) -> list[set[Cell]]:
         if group := {c for c in group if role(cells[c]) != HELD}:  # a chain alone is a matter for `unheld`
             out.append(group)
     return sorted(out, key=lambda g: (-len(g), min(g)))
+
+
+def carries_lava(under: str, lava: str) -> bool:
+    """Whether a block has a top on which lava can lie. The upper half of a steep slope ends in an edge; only the steps that a
+    body feels there give it a top."""
+    _, kin, s = read(under)
+    return role(under) in (SOLID, PARTIAL) and (kin, s.get("half")) != ("steep", "upper") and touch(under, lava, 2)
+
+
+def hovering(cells: dict[Cell, str]) -> list[Cell]:
+    """Lava with neither the top of a block nor more lava right under it. A wall beside it or a roof over it does not keep it up."""
+    return sorted(c for c, s in cells.items() if melt(s) and not ((under := cells.get(beside(c, 2, -1))) and (melt(under) or carries_lava(under, s))))
 
 
 @lru_cache(maxsize=None)
@@ -371,7 +394,7 @@ def unheld(cells: dict[Cell, str]) -> list[Cell]:
         if n in held:  # only a chain carries another thing, along itself
             s = read(cells[n])
             return not whole and s[1] == "chain" and "xzy"[axis] == s[2]["axis"]
-        face = patch(cells[n], axis, int(way < 0)) if n in cells and role(cells[n]) != HELD else np.zeros((16, 16), bool)
+        face = patch(cells[n], axis, int(way < 0)) if n in cells and role(cells[n]) != HELD and not melt(cells[n]) else np.zeros((16, 16), bool)
         return bool(face.all() if whole else face[7:9, 7:9].all())
 
     def holds(cell: Cell) -> bool:
@@ -411,14 +434,14 @@ class Body:
         self.cells = cells
         self.units = [(m.name, matter, Lumps(matter)) for m in parts for matter in lumps(m.matter)]
 
-    def blocks(self, low: np.ndarray, high: np.ndarray) -> Matter:
-        """The blocks near a box, as solids."""
+    def blocks(self, low: np.ndarray, high: np.ndarray, with_melt: bool = False) -> Matter:
+        """The blocks near a box, as solids: those that can hold something, or all."""
         lo, hi = np.floor(low - 1).astype(int).tolist(), np.ceil(high + 1).astype(int).tolist()
         if np.prod(np.subtract(hi, lo), dtype=float) < len(self.cells):
             cells = [c for c in product(*map(range, lo, hi)) if c in self.cells]
         else:
             cells = [c for c in self.cells if all(a <= v < b for a, v, b in zip(lo, c, hi))]
-        solids = [np.array(c) + (b[:, 0] + CORNERS * (b[:, 1] - b[:, 0])) / 16 for c in cells for b in boxes(self.cells[c])]
+        solids = [np.array(c) + (b[:, 0] + CORNERS * (b[:, 1] - b[:, 0])) / 16 for c in cells if with_melt or not melt(self.cells[c]) for b in boxes(self.cells[c])]
         return Matter({(6, 4): np.array(solids)[:, FACES]}) if solids else Matter.nothing()
 
     def loose(self) -> list[tuple[str, tuple[float, float, float]]]:
@@ -492,6 +515,10 @@ def check(ship: Placed) -> Report:
         groups = pieces(cells)
         apart += [f"{len(g):,} blocks of {owner[min(g)]} touch nothing else of {name}, {spot(min(g))}" for g in groups[1:]] + ([] if groups else [f"{name} has no block that holds"])
         hang += [f"{everything[c]} of {owner[c]} has nothing to hold it, {spot(c)}" for c in unheld(cells)]
+    air: dict[str, list[Cell]] = {}
+    for c in hovering(everything):
+        air.setdefault(owner[c], []).append(c)
+    apart += [f"{len(cs):,} blocks of lava of {part} have air under them, {spot(cs[0])}" for part, cs in air.items()]
     for cell, state in everything.items():
         if role(state) == FLUID:
             for axis, way in ((0, -1), (0, 1), (1, -1), (1, 1), (2, -1)):
@@ -573,7 +600,7 @@ def check(ship: Placed) -> Report:
         cubes = whole(m.matter)
         if cubes > len(m.states):
             unknown.append(f"{m.name}: {cubes} of its solids are whole blocks, and it names {len(m.states)}")
-        if m.states and meets(m.matter, space.blocks(*Lumps(m.matter).box())):
+        if m.states and meets(m.matter, space.blocks(*Lumps(m.matter).box(), True)):
             twice.append(f"{m.name}, made of blocks, and what is placed there")
     drawn = [f"{part}: drawn as an effect, but it is {', '.join(sorted(set(mesh.materials()) - EFFECTS)) or 'made of blocks'}" for part, mesh in ship.effects.items() if mesh.made or set(mesh.materials()) - EFFECTS]
     drawn += [f"{part}: drawn as free geometry" for part, mesh in ship.loose] + ship.wrong

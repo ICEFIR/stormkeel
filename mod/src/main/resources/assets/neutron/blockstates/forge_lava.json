@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "crust=lake": {
+      "model": "neutron:block/forge_lava_lake"
+    },
+    "crust=rim": {
+      "model": "neutron:block/forge_lava_rim"
+    },
+    "crust=set": {
+      "model": "neutron:block/forge_lava_set"
+    },
+    "crust=furnace": {
+      "model": "neutron:block/forge_lava_furnace"
+    },
+    "crust=blaze": {
+      "model": "neutron:block/forge_lava_blaze"
+    }
+  }
+}

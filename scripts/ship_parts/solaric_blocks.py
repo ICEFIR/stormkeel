@@ -1,5 +1,5 @@
 """Materials of Solaric ships, added to the shared list of block kinds."""
-from ship_parts.block_grid import AIR, KINDS, SOUTH, Block, Blocks, Cell, Kind
+from ship_parts.block_grid import AIR, KINDS, Block, Blocks, Cell, Kind
 from ship_parts.named_blocks import Named
 
 SOLARIC = {
@@ -51,7 +51,7 @@ class Drawn(Named):
             self.entire.add(name)
         return self
 
-    def put(self, x: int, y: int, z: int, kind: str, shape: str = "cube", facing: int = SOUTH, top: bool = False) -> None:
+    def put(self, x: int, y: int, z: int, kind: str, shape: str = "cube", facing: int | None = None, top: bool = False) -> None:
         super().put(x, y, z, kind, shape, facing, top)
         self.owner[x, y, z] = self.now
         if self.now in self.entire and kind != "air":
