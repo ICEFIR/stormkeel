@@ -209,7 +209,7 @@ pub fn evaluate_aa_engagement_with_env(
     // Tracking factor blends optical/manual baseline with radar lock quality.
     let tracking_factor = ((1.0 - radar_dep) + radar_dep * radar.lock_quality).clamp(0.10, 1.0);
 
-    // Prism PD Beams are scattered heavily by Fernelis Spore Mist / Steam Curtains (-68% at full mist).
+    // Prism PD Beams are scattered heavily by forest-fae pollen mist / Steam Curtains (-68% at full mist).
     let optical_factor = if input.aa_kind == AaWeaponKind::PrismPdBeam {
         (1.0 - 0.68 * mist).clamp(0.25, 1.0)
     } else {
@@ -644,7 +644,7 @@ mod tests {
             "jammed SAM should kill fewer interceptors than clean lock"
         );
 
-        // Prism PD Beam slices fast interceptors in clear air, but Fernelis Spore Mist scatters it!
+        // Prism PD Beam slices fast interceptors in clear air, but forest-fae pollen mist scatters it!
         let prism_clear = evaluate_aa_engagement_with_env(
             AaEngagementInput {
                 craft_kind: StrikeCraftKind::Interceptor,

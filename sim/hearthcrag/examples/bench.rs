@@ -689,7 +689,7 @@ fn damage(b: &mut Bench) {
                         "  {ship_name}/{name}: {} broken, {parts} severed parts {:?}, {} debris blocks, {sections} sections redrawn and {of_parts} in severed parts",
                         out.removed.len(),
                         &sizes[..sizes.len().min(4)],
-                        out.debris_count
+                        out.debris.len()
                     );
                 }
             }
@@ -719,7 +719,7 @@ fn breakup(b: &mut Bench) {
             println!(
                 "  {} bodies, {} debris blocks",
                 world.bodies().count(),
-                out.debris_count
+                out.debris.len()
             );
         }
     }

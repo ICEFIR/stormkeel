@@ -1,0 +1,12 @@
+{
+  "parent": "minecraft:block/block",
+  "ambientocclusion": false,
+  "loader": "neoforge:obj",
+  "model": "neutron:models/block/great_clock_face_hour_7_4.obj",
+  "textures": {
+    "rim": "neutron:block/riveted_bronze",
+    "dial": "neutron:block/clock_dial",
+    "hand": "neutron:block/clock_hand",
+    "particle": "neutron:block/riveted_bronze"
+  }
+}

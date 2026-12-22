@@ -105,7 +105,7 @@ class Part:
         g = Blocks()
         for n, (kind, half) in enumerate([*self.cells.values(), *((kind, "") for _, kind in self.teeth)]):
             shape = "own" if half in SLIM else "slab" if half in ("-z", "+z") else "half" if half else "cube"
-            g.put(n, 0, 0, kind, shape, OPEN.get(half, SOUTH), half in ("+z", LANTERN))
+            g.put(n, 0, 0, kind, shape, OPEN.get(half, EAST), half in ("+z", LANTERN))  # glass lies along x, as every part does
         return list(g.states().values())
 
     def prisms(self) -> tuple[np.ndarray, np.ndarray]:

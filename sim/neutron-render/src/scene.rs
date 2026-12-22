@@ -187,7 +187,7 @@ impl PackedScene {
 }
 
 /// Step a live `neutron-sim` battle for `ticks` ticks and pack all voxel airships, shields,
-/// curving swarm missile trails, and exact-aim broadside beams into GPU-ready vertex buffers.
+/// curving missile trails, and exact-aim broadside beams into GPU-ready vertex buffers.
 pub fn simulate_and_pack_battle(ticks: u64) -> PackedScene {
     let mut world = WorldSim::new();
 
@@ -199,7 +199,7 @@ pub fn simulate_and_pack_battle(ticks: u64) -> PackedScene {
     world.fluid_vessels.push(FluidVessel::new(1, FluidKind::Honey, 6.0, 0.85));
     world.fluid_vessels.push(FluidVessel::new(2, FluidKind::CryoCoolant, 6.0, 0.85));
 
-    // Ripple-spawn a 56-missile swarm curving swarm (alternating kinetic white-smoke & magenta plasma!)
+    // Ripple-spawn a 56-missile curving swarm (alternating kinetic white-smoke & magenta plasma!)
     let missile_count = 56usize;
     let mut trails: Vec<Vec<Vec3>> = Vec::with_capacity(missile_count);
     for m in 0..missile_count {
@@ -303,7 +303,7 @@ pub fn simulate_and_pack_battle(ticks: u64) -> PackedScene {
         scene.push_shield_wireframe(s.local_center, s.radius, col);
     }
 
-    // Live swarm curving missile trails + missile warhead boxes straight from `world.missiles`
+    // Live curving missile trails + missile warhead boxes straight from `world.missiles`
     for (i, trail) in trails.iter().enumerate() {
         let is_plasma = i % 3 == 0;
         let head_col = if is_plasma {

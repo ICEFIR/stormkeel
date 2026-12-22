@@ -568,8 +568,8 @@ mod tests {
     /// Frames at which much begins and ends at once in the random search.
     const TOGETHER: [f64; 6] = [0.0, 0.5, 0.7, 1.0, 1.4, 2.0];
 
-    /// Random machines: a turning part with a sliding one on it, and a link that aims at the slide. Some have thin
-    /// plates, some parts that are there for a moment only, some a target that passes close by its link, some parts
+    /// Random machines: a turning part with a sliding one on it, and a link that aims at the slide with a bolt on it.
+    /// Some have thin plates, some parts that are there for a moment only, some a target that passes close by its link, some parts
     /// that change their shape, and some pairs that may or must touch. Some of these times begin and end together.
     fn against_a_dense_search(seed: u64, rounds: usize) {
         let mut r = Random(seed);
@@ -582,14 +582,16 @@ mod tests {
             let tracks = BTreeMap::from([("turn".to_string(), track(60.0)), ("push".to_string(), track(6.0))]);
             // Beside the path of the slide, so that the link whips round when the slide passes.
             let beside = turn + push + DVec3::new(r.within(-0.3, 0.3), r.within(-0.3, 0.3), r.within(-4.0, 4.0));
+            let bolt = r.point(3.0).round();
             let nodes = Nodes::new(vec![
                 NodeSpec { mesh: Some("hull".into()), ..spec("hull", None) },
                 joint("turn", None, ["x", "y", "z"][round % 3], turn),
                 NodeSpec { slide: Some([0.0, 0.0, 1.0]), scale: [1.0, if round % 2 == 0 { -1.0 } else { 1.0 }, 1.0], ..joint("push", Some("turn"), "", push) },
                 NodeSpec { mesh: Some("link".into()), at: beside.to_array(), axis: ["x", "y"][round % 2].into(), aim: "push".into(), aim_axis: [1.0, -1.0][round / 2 % 2], scale: [1.0, 1.0, if round % 5 == 0 { -1.0 } else { 1.0 }], ..spec("link", None) },
+                NodeSpec { mesh: Some("bolt".into()), at: bolt.to_array(), ..spec("bolt", Some("link")) },
             ])
             .unwrap();
-            let parts = ["hull", "turn", "push", "link"].map(|n| (n, some(&mut r, 4, round % 4 == 1)));
+            let parts = ["hull", "turn", "push", "link", "bolt"].map(|n| (n, some(&mut r, 4, round % 4 == 1)));
             let mut shapes = BTreeMap::new();
             for (n, (_, boxes)) in parts.iter().enumerate().filter(|(n, _)| round % 4 == 2 && (round / 4 + n) % 3 == 0) {
                 let mut keys = vec![(r.within(-0.2, 0.3), mesh(boxes))];
@@ -677,7 +679,7 @@ mod tests {
                 }
             }
             for (stretch, &[t0, t1]) in moves.stretches.iter().enumerate() {
-                for (a, b) in [(0, 1), (0, 2), (1, 2), (0, 3), (1, 3), (2, 3)] {
+                for (a, b) in [(0, 1), (0, 2), (1, 2), (0, 3), (1, 3), (2, 3), (0, 4), (1, 4), (2, 4)] {
                     let of_pair: Vec<&Hit> = hits.iter().filter(|h| of(h) == [a, b] || of(h) == [b, a]).collect();
                     let cut = Cut { stretch, from: t0, to: t1 };
                     let mut first = None;

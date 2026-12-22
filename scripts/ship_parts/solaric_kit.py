@@ -25,7 +25,7 @@ HUMAN = {
     "slate_worn": _family("tuff_brick", "tuff_bricks", tile="rock_lt"),
     "tile_red": _family("brick", "bricks", tile="red_roof"),
     "tile_worn": _family("granite", "granite", tile="red_roof"),
-    "copper_cap": Kind("copper", CR + "waxed_weathered_copper_shingles", CR + "waxed_weathered_copper_shingle_slab", CR + "waxed_weathered_copper_shingle_stairs"),
+    "copper_cap": Kind("copper", CR + "waxed_weathered_copper_shingles", CR + "waxed_weathered_copper_shingle_slab", CR + "waxed_weathered_copper_shingle_stairs", half=OURS + "weathered_copper_shingle_upright_slab"),
     "brasswork": Kind("trim", OURS + "brass_plate", OURS + "brass_plate_slab", OURS + "brass_plate_stairs", OURS + "brass_plate_wall", half=OURS + "brass_plate_upright_slab"),
     "awning": Kind("canvas_red", OURS + "red_canvas", OURS + "red_canvas_slab", half=OURS + "red_canvas_upright_slab"),
     "post": Kind("oak_dk", MC + "stripped_dark_oak_log[axis=y]"),
@@ -41,21 +41,21 @@ HUMAN = {
 KINDS.update(HUMAN)
 # Everything else that stands, hangs, grows or lies about.
 THINGS = frozenset("""
-    red_concrete moss_block farmland
+    red_concrete moss_block farmland azalea_leaves create:red_seat create:white_seat neutron:fishing_net neutron:great_clock_face
     andesite barrel blast_furnace bookshelf brewing_stand cake campfire carrots cartography_table chain cherry_leaves chest chiseled_bookshelf
     cobblestone crafting_table create:fluid_pipe create:large_cogwheel create:red_sail create:white_sail create:yellow_sail dark_oak_door
     dark_oak_fence dark_oak_stairs dark_oak_trapdoor dirt flower_pot grass_block gravel hay_block ladder lantern lectern lightning_rod loom
-    mangrove_door mangrove_roots mossy_cobblestone oak_leaves oak_log oak_trapdoor oxeye_daisy polished_blackstone_button poppy potted_azalea_bush
+    mangrove_door mossy_cobblestone oak_leaves oak_log oak_trapdoor oxeye_daisy polished_blackstone_button poppy potted_azalea_bush
     potted_blue_orchid potted_fern potted_flowering_azalea_bush potted_oxeye_daisy potted_poppy potted_red_tulip potted_white_tulip red_bed red_carpet
-    red_wool sand short_grass smithing_table smoker smooth_quartz smooth_quartz_slab spruce_door spruce_fence spruce_pressure_plate spruce_stairs
+    red_wool sand short_grass smithing_table smoker smooth_quartz_slab spruce_door spruce_fence spruce_pressure_plate spruce_stairs
     stone stone_bricks stonecutter stripped_spruce_log vine wall_torch water water_cauldron wheat white_carpet white_wool
 """.split())
 
 
 # Those of them that are whole blocks: firm on every side, so fences join them and lamps hang from them.
 WHOLE = frozenset("""
-    andesite barrel blast_furnace bookshelf cartography_table chiseled_bookshelf cobblestone crafting_table dirt grass_block gravel hay_block loom mangrove_roots moss_block
-    mossy_cobblestone oak_log red_concrete red_wool sand smithing_table smoker smooth_quartz stone stone_bricks stripped_spruce_log white_wool
+    andesite barrel blast_furnace bookshelf cartography_table chiseled_bookshelf cobblestone crafting_table dirt grass_block gravel hay_block loom moss_block
+    mossy_cobblestone oak_log red_concrete red_wool sand smithing_table smoker stone stone_bricks stripped_spruce_log white_wool
 """.split())
 
 
@@ -192,14 +192,16 @@ class Side:
                 self.put(i, 1 + d, z - d // 2, "awning", "slab", SOUTH, d % 2 == 0)
 
 
-    def clock(self, z: int) -> None:
-        """Clock as wide as a tower of five blocks, its foot at `z`: a brass ring of twelve plates, one for each hour, and dark hands at three o'clock."""
+    def clock(self, z: int, hour: int, quarter: int = 0) -> None:
+        """Clock as wide as a tower of five blocks, its foot at `z`: the great clock face before a ring of twelve brass plates."""
         for u in range(5):
             for k in range(5):
                 if u in (0, 4) and k in (0, 4):
                     continue   # the cut corners make it round
-                hand = (u, k) in ((2, 2), (2, 3), (3, 2))
-                self.put(u, 0, z + k, "brasswork" if u in (0, 4) or k in (0, 4) else "oak" if hand else thing("smooth_quartz"))
+                if u in (0, 4) or k in (0, 4):
+                    self.put(u, 0, z + k, "brasswork")
+        for part in range(9):   # from the upper left to the lower right
+            self.lay(1 + part % 3, 1, z + 3 - part // 3, f"neutron:great_clock_face[facing=?,hour={hour % 12},part={part},quarter={quarter}]")
 
 
 # --- Roofs --------------------------------------------------------------------------------------------

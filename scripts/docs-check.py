@@ -21,6 +21,8 @@ import faction_docs
 ROOT = Path(__file__).resolve().parent.parent
 CONFIG = ROOT / "config" / "docs-check.toml"
 
+READABLE = ("*.md", "*.html", "*.toml", "*.json", "*.properties", "*.py", "*.rs", "*.java", "*.wgsl", "*.svg", "*.gradle", "*.sh", "*.yml", "*.cfg",
+            "justfile")
 GROUPS = ("size", "links", "retired", "frontmatter", "plans", "decisions", "generated", "tool-files", "repeats")
 KINDS = {"rule", "design", "howto", "reference", "plan", "decision"}
 AREAS = {"platform", "sim", "mod", "assets", "gameplay", "multiplayer", "ops"}
@@ -127,8 +129,22 @@ def root_paragraphs(root: Path) -> list[str]:
     return [p.lstrip("-* ") for p in paras if len(p) >= REPEAT_MIN]
 
 
+def other_games(root: Path, words: list[str]) -> list[Finding]:
+    """Names of other games in what people can read: docs, settings and code, but not in ids."""
+    if not words:
+        return []
+    listed = subprocess.run(["git", "-C", str(root), "ls-files", "-z", *READABLE], capture_output=True, text=True, check=True)
+    # Captions are in capitals. Other spellings stay free: some are command words.
+    spellings = [re.escape(s) for w in words for s in (w, w.upper())]
+    word = re.compile(rf"(?<!\w)(?:{'|'.join(spellings)})(?!\w)")
+    return [Finding("retired", "fail", path, f"line {n} says `{hit[0]}`, a name from another game")
+            for path in listed.stdout.split("\0") if path and (root / path).is_file()
+            and not path.startswith("docs/decisions/") and path != "config/docs-check.toml"
+            for n, line in enumerate((root / path).read_text(errors="replace").split("\n"), 1) if (hit := word.search(line))]
+
+
 def check(root: Path, cfg: dict, today: dt.date) -> tuple[list[Finding], dict[str, str]]:
-    findings: list[Finding] = []
+    findings: list[Finding] = other_games(root, cfg.get("other-games", []))
     exempt = cfg.get("exempt", [])
     caps = cfg.get("cap", [])
     retired = cfg.get("retired", [])
