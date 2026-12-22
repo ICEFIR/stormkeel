@@ -62,12 +62,34 @@ pub struct FactionConfig {
     pub town: Option<String>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TieKind {
+    Friends,
+    UneasyTrade,
+    SecretDeal,
+    Hostile,
+}
+
+impl TieKind {
+    /// Start numbers that fit this kind of tie.
+    pub const fn start_range(self) -> std::ops::RangeInclusive<i32> {
+        match self {
+            Self::Friends => 300..=1000,
+            Self::UneasyTrade | Self::SecretDeal => -299..=299,
+            Self::Hostile => -1000..=-300,
+        }
+    }
+}
+
+/// A pair of factions with its own start relation and the reason for it.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct HostilityOverride {
-    pub a: String,
-    pub b: String,
-    pub relation: i32,
+pub struct TieConfig {
+    pub between: [String; 2],
+    pub kind: TieKind,
+    pub start: i32,
+    pub reason: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -76,8 +98,7 @@ pub struct FactionsConfig {
     pub harmonic_strain: HarmonicStrainConfig,
     pub default_relation: DefaultRelationConfig,
     pub faction: Vec<FactionConfig>,
-    #[serde(default)]
-    pub hostility_override: Vec<HostilityOverride>,
+    pub tie: Vec<TieConfig>,
 }
 
 impl FactionsConfig {
@@ -480,13 +501,30 @@ impl BalanceConfig {
         if let Some(bloc) = PowerBlocId::ALL.into_iter().find(|&b| !listed[b as usize]) {
             return Err(format!("factions.toml does not list faction '{}'", bloc.key()));
         }
-        for ov in &self.factions.hostility_override {
-            let a = PowerBlocId::from_key(&ov.a)
-                .ok_or_else(|| format!("factions.toml unknown power bloc key '{}'", ov.a))?;
-            let b = PowerBlocId::from_key(&ov.b)
-                .ok_or_else(|| format!("factions.toml unknown power bloc key '{}'", ov.b))?;
+        let mut tied = [[false; PowerBlocId::COUNT]; PowerBlocId::COUNT];
+        for tie in &self.factions.tie {
+            let [a_id, b_id] = &tie.between;
+            let bloc =
+                |id: &str| PowerBlocId::from_key(id).ok_or_else(|| format!("factions.toml tie: unknown faction '{id}'"));
+            let (a, b) = (bloc(a_id)? as usize, bloc(b_id)? as usize);
             if a == b {
-                return Err(format!("factions.toml self-hostility override for '{}'", ov.a));
+                return Err(format!("factions.toml ties '{a_id}' to itself"));
+            }
+            if std::mem::replace(&mut tied[a.min(b)][a.max(b)], true) {
+                return Err(format!("factions.toml lists the tie '{a_id}' - '{b_id}' twice"));
+            }
+            if tie.reason.trim().is_empty() {
+                return Err(format!("factions.toml tie '{a_id}' - '{b_id}' has no reason"));
+            }
+            let range = tie.kind.start_range();
+            if !range.contains(&tie.start) {
+                return Err(format!(
+                    "factions.toml tie '{a_id}' - '{b_id}': start {} does not fit {:?} ({} to {})",
+                    tie.start,
+                    tie.kind,
+                    range.start(),
+                    range.end()
+                ));
             }
         }
 
@@ -810,7 +848,24 @@ mod tests {
         rejects(|f| f.faction[0].town = Some(" ".into()), "empty town");
         rejects(|f| f.faction[0].role = FactionRole::Minor, "minor faction inside an empire");
         rejects(|f| f.default_relation.same_empire = 1001, "default relation off the scale");
-        rejects(|f| f.hostility_override[0].b = "nobody".into(), "unknown id in a pair");
+        rejects(|f| f.tie[0].between[1] = "nobody".into(), "unknown id in a tie");
+        rejects(|f| f.tie[0].between[1] = f.tie[0].between[0].clone(), "tie of a faction to itself");
+        rejects(
+            |f| {
+                let mut again = f.tie[0].clone();
+                again.between.reverse();
+                f.tie.push(again);
+            },
+            "same pair twice, the other way round",
+        );
+        rejects(|f| f.tie[0].reason = " ".into(), "tie without a reason");
+        rejects(
+            |f| {
+                f.tie[0].kind = TieKind::Friends;
+                f.tie[0].start = -10;
+            },
+            "start number that does not fit the kind",
+        );
 
         let f = &base.factions;
         assert_eq!(f.market_name(PowerBlocId::SolaricHawk), "Solvarn");

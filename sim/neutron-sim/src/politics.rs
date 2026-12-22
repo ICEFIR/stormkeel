@@ -186,14 +186,13 @@ impl PoliticsSim {
                 relations[a as usize][b as usize] = val;
             }
         }
-        for ov in &cfg.hostility_override {
-            if let (Some(a), Some(b)) = (PowerBlocId::from_key(&ov.a), PowerBlocId::from_key(&ov.b))
-            {
-                if a == b {
-                    continue;
+        for tie in &cfg.tie {
+            let [a, b] = [&tie.between[0], &tie.between[1]].map(|id| PowerBlocId::from_key(id));
+            if let (Some(a), Some(b)) = (a, b) {
+                if a != b {
+                    relations[a as usize][b as usize] = start(tie.start);
+                    relations[b as usize][a as usize] = start(tie.start);
                 }
-                relations[a as usize][b as usize] = start(ov.relation);
-                relations[b as usize][a as usize] = start(ov.relation);
             }
         }
 
