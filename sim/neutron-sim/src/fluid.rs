@@ -1,10 +1,11 @@
 //! Physical liquid & thermal vessel simulation (Honey viscous turbines, coolants, steam, sloshing; D-005).
 
 use glam::Vec3;
+use serde::{Deserialize, Serialize};
 
-use crate::state_hash::{hashed, hashed_as_number};
+use crate::state_hash::{hashed, hashed_as_number, SHARE};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(u8)]
 pub enum FluidKind {
     Water = 0,
@@ -65,7 +66,7 @@ impl FluidKind {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FluidVessel {
     pub sub_level_id: u64,
     pub fluid: FluidKind,
@@ -78,7 +79,13 @@ pub struct FluidVessel {
     pub slosh_vel: Vec3,
 }
 
-hashed!(FluidVessel { sub_level_id, fluid, fill_fraction, volume_m3, temperature_k, pressure_kpa, slosh_offset, slosh_vel });
+/// How far the fluid can move off the middle.
+const MAX_SLOSH: f32 = 0.45;
+
+hashed!(FluidVessel {
+    sub_level_id, fluid, fill_fraction in SHARE, volume_m3 in 0.0..=1e9, temperature_k in 0.0..=1e4, pressure_kpa in 0.0..=1e6,
+    slosh_offset in -0.5..=0.5, slosh_vel in -1e3..=1e3, // the first is MAX_SLOSH and a little for rounding
+});
 
 impl FluidVessel {
     pub fn new(sub_level_id: u64, fluid: FluidKind, volume_m3: f32, fill_fraction: f32) -> Self {
@@ -122,6 +129,6 @@ impl FluidVessel {
         let spring_k = 6.0;
         let slosh_accel = -craft_accel * 0.08 - self.slosh_offset * spring_k - self.slosh_vel * damping;
         self.slosh_vel += slosh_accel * dt;
-        self.slosh_offset = (self.slosh_offset + self.slosh_vel * dt).clamp_length_max(0.45);
+        self.slosh_offset = (self.slosh_offset + self.slosh_vel * dt).clamp_length_max(MAX_SLOSH);
     }
 }
