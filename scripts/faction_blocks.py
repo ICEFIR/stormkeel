@@ -23,7 +23,7 @@ STEPS = "abcde"
 BASE: dict[str, RGB] = {
     "bronze": (0.485, 0.315, 0.145), "bronze_dark": (0.39, 0.212, 0.12), "warm_iron": (0.235, 0.21, 0.19), "black_iron": (0.161, 0.136, 0.119), "bronze_aged": (0.418, 0.26, 0.094), "iron_dark": (0.17, 0.165, 0.18), "basalt": (0.125, 0.125, 0.15),
     "holdstone": (0.43, 0.408, 0.385),
-    "ceramic": (0.85, 0.835, 0.815), "court_gold": (0.88, 0.66, 0.21), "vermilion": (0.66, 0.18, 0.11), "dusk": (0.38, 0.40, 0.46), "dusk_dark": (0.19, 0.215, 0.275),
+    "ceramic": (0.85, 0.835, 0.815), "court_gold": (0.80, 0.69, 0.42), "vermilion": (0.47, 0.09, 0.11), "dusk": (0.38, 0.40, 0.46), "dusk_dark": (0.19, 0.215, 0.275),
     "sapphire": (0.17, 0.56, 0.74), "sapphire_off": (0.10, 0.15, 0.25), "crystal_amber": (0.82, 0.38, 0.05), "crystal_gold": (0.84, 0.70, 0.26),
     "brass": (0.73, 0.535, 0.255), "canvas": (0.47, 0.085, 0.08), "crimson": (0.302, 0.027, 0.020), "rope": (0.67, 0.56, 0.39), "enamel": (0.93, 0.89, 0.79), "cream": (0.86, 0.785, 0.65), "oxblood": (0.40, 0.08, 0.065),
 }
@@ -449,7 +449,7 @@ def white_ceramic() -> Tile:
     return solid(g.box((3, 7), (3, 4), "d").box((3, 4), (4, 6), "d").box((10, 13), (12, 13), "b"), "ceramic", CERAMIC)
 
 
-GOLD_LINE = {"g": rgba((0.97, 0.73, 0.23)), "f": rgba((0.70, 0.53, 0.17))}
+GOLD_LINE = {"g": rgba((0.88, 0.76, 0.46)), "f": rgba((0.64, 0.55, 0.34))}
 
 
 def gilded_ceramic() -> Tile:
