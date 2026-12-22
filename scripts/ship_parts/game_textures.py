@@ -25,7 +25,7 @@ SIDE = ("side", "all", "texture", "wall", "pane", "north", "front", "bars", "edg
 TOP = ("top", "up", "end", "all", "texture", "wall", "side", "edge", "pane", "particle")
 # How strongly a block's own light shows. Ours go by material, with the inks of its tile that shine, and only in states that give light.
 GLOW = {"hearth_window": (0.75, "opq"), "blossom_lamp": (0.9, "lmns"), "crystal_panel": (0.5, "abcde"), "honeyglass": (0.35, "hijk"), "petal_glass": (0.3, "uvwx"),
-        "ember_plate": (0.9, "st"), "ember_seam": (0.9, "st"), "dusk_window": (0.9, "wlg"), "petal_glass_vein": (0.3, "uvwx"), "crystal_window": (0.3, "uvmn")}
+        "ember_plate": (0.9, "st"), "ember_seam": (0.9, "st"), "dusk_window": (0.9, "wlg"), "brass_window": (0.75, "opq"), "petal_glass_vein": (0.3, "uvwx"), "crystal_window": (0.3, "uvmn")}
 OTHER_GLOW = {f"minecraft:{k}": v for k, v in {
     "glowstone": 0.8, "sea_lantern": 0.8, "shroomlight": 0.8, "ochre_froglight": 0.8, "verdant_froglight": 0.8, "pearlescent_froglight": 0.8, "jack_o_lantern": 0.5, "beacon": 0.8,
     "lantern": 0.8, "soul_lantern": 0.6, "campfire": 0.6, "soul_campfire": 0.5, "end_rod": 0.8, "torch": 0.8, "soul_torch": 0.6, "crying_obsidian": 0.4, "magma_block": 0.35,
@@ -80,8 +80,9 @@ def _turned(v: Vec, x: int, y: int) -> Vec:
 class GameFiles:
     """Read-only view of the installed game: the jars, and this repository for our own blocks."""
 
-    def __init__(self, jars: Iterable[Path] = ()) -> None:
-        self.jars = [zipfile.ZipFile(p) for p in (list(jars) or find_jars())]
+    def __init__(self, jars: Iterable[Path] | None = None) -> None:
+        """Without `jars` they are looked for; an empty list leaves only our own blocks."""
+        self.jars = [zipfile.ZipFile(p) for p in (find_jars() if jars is None else jars)]
 
     def read(self, path: str) -> bytes:
         """Our own namespace comes from this repository and nowhere else, everything else from the jars."""
@@ -97,20 +98,27 @@ class GameFiles:
     def _json(self, space: str, kind: str, name: str) -> dict[str, Any]:
         return json.loads(self.read(f"assets/{space}/{kind}/{name}.json"))
 
+    def choices(self, block: str) -> dict[str, set[str]]:
+        """Every property of a block with the values its files know."""
+        space, name = _split(block)
+        out: dict[str, set[str]] = {}
+        for key, value in self._pairs(self._json(space, "blockstates", name)):
+            out.setdefault(key, set()).add(value)
+        if space == "neutron" and (ours := building_blocks.find(name)):
+            for key, value in building_blocks.default_state(*ours).items():
+                out.setdefault(key, {value})
+        return out
+
     def resolve(self, block: str) -> tuple[str, dict[str, str]]:
         """Plain id and full state of a block such as `neutron:crystal_panel[lit=false]`, with defaults for what is not given."""
         plain, _, rest = block.partition("[")
         given = dict(pair.split("=", 1) for pair in rest.removesuffix("]").split(",")) if rest else {}
         space, name = _split(plain)
         plain = f"{space}:{name}"
-        choices: dict[str, set[str]] = {}
-        for key, value in self._pairs(self._json(space, "blockstates", name)):
-            choices.setdefault(key, set()).add(value)
+        choices = self.choices(plain)
         ours = building_blocks.find(name) if space == "neutron" else None
         if ours:
             state = building_blocks.default_state(*ours)
-            for key, value in state.items():
-                choices.setdefault(key, {value})
         else:
             state = {}
             for key, values in choices.items():

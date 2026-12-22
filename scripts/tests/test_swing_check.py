@@ -1,0 +1,62 @@
+"""The swing proof on a made-up gun: it passes with room, says how much, and finds a post that no end pose touches."""
+from pathlib import Path
+import sys
+import unittest
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from ship_parts.motion import Node
+from ship_parts.swing_check import Fixed, certify
+
+BAR = np.array([(x + 0.5, 0.5, 0.5) for x in range(-20, 0)])
+NODES = [Node("train", None, None, axis="z", travel="train"), Node("lift", "train", None, axis="y", travel="lift"),
+         Node("slide", "lift", "bar", slide=(1.0, 0.0, 0.0), travel="slide")]
+RANGES = {"train": (-20.0, 20.0), "lift": (0.0, 20.0), "slide": (0.0, 5.0)}
+
+
+class SwingTest(unittest.TestCase):
+    def test_open_space_is_clear_and_the_room_is_told(self) -> None:
+        found = certify(NODES, {"slide": BAR}, RANGES, Fixed([(0, 0, -6), (12, 0, 0)]))
+        self.assertEqual(found, [])
+        self.assertLessEqual(found.proven, found.closest.gap)
+        self.assertGreater(found.proven, 3.0)
+        self.assertEqual(found.closest.part, "slide")
+        self.assertIsNone(certify(NODES, {"slide": BAR}, RANGES, Fixed([(90, 0, 0)])).closest)
+
+    def test_a_post_between_the_end_poses_is_found(self) -> None:
+        post = Fixed([(-15, 2, 5)])  # hit only when half raised and turned a little: every corner of the range passes it
+        corners = [{k: (v, v) for k, v in (("train", a), ("lift", b), ("slide", c))} for a in (-20.0, 20.0) for b in (0.0, 20.0) for c in (0.0, 5.0)]
+        self.assertTrue(all(not certify(NODES, {"slide": BAR}, c, post) for c in corners))
+        name, at, pose = certify(NODES, {"slide": BAR}, RANGES, post)[0]
+        self.assertEqual(name, "slide")
+        self.assertLess(np.abs(at - (-14.5, 2.5, 5.5)).max(), 1.5)
+        self.assertTrue(all(a <= pose[k] <= b for k, (a, b) in RANGES.items()))
+
+    def test_recoil_is_part_of_the_swing(self) -> None:
+        wall = Fixed([(3, 0, 0)])
+        self.assertEqual(certify(NODES, {"slide": BAR}, RANGES | {"slide": (0.0, 1.0)}, wall), [])
+        self.assertTrue(certify(NODES, {"slide": BAR}, RANGES, wall))
+
+    def test_flush_faces_are_clear_unless_a_gap_is_asked_for(self) -> None:
+        deck = Fixed([(x, y, -1) for x in range(-30, 10) for y in range(-20, 20)])
+        turning = {"train": (-90.0, 90.0), "slide": (0.0, 5.0)}
+        self.assertEqual(certify(NODES, {"slide": BAR}, turning, deck), [])
+        self.assertTrue(certify(NODES, {"slide": BAR}, turning, deck, gap=0.5))
+
+    def test_blocks_that_ride_on_a_joint(self) -> None:
+        cheeks = Fixed([(-6, y, 0) for y in (-1, 1)])  # the bar slides between them, flush, wherever they are turned
+        self.assertEqual(certify(NODES, {"slide": BAR}, {"train": (-20.0, 20.0), "slide": (0.0, 5.0)}, cheeks, "train"), [])
+        self.assertTrue(certify(NODES, {"slide": BAR}, {"train": (-20.0, 20.0)}, cheeks))
+
+    def test_what_is_not_made_of_boxes_is_refused(self) -> None:
+        for what in (BAR + 0.1, np.zeros((4, 8, 3)), np.zeros((4, 2, 3)), np.zeros(3)):
+            with self.assertRaises(ValueError):
+                certify(NODES, {"slide": what}, RANGES, Fixed([(0, 0, 9)]))
+        thin = np.array([[(-20.0, 0.0, 0.0), (0.0, 0.2, 0.2)]])  # any box will do, whole blocks or not
+        self.assertEqual(certify(NODES, {"slide": thin}, RANGES, Fixed([(9, 0, 0)])), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

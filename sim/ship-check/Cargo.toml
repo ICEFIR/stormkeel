@@ -1,0 +1,12 @@
+[package]
+name = "ship-check"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Developer tool: finds moving parts of a ship model that touch anything (never shipped with the mod)"
+
+[dependencies]
+glam.workspace = true
+serde.workspace = true
+serde_json.workspace = true

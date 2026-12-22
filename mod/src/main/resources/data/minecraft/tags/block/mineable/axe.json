@@ -1,0 +1,12 @@
+{
+  "replace": false,
+  "values": [
+    "neutron:red_canvas",
+    "neutron:red_canvas_slab",
+    "neutron:red_canvas_upright_slab",
+    "neutron:red_canvas_seam",
+    "neutron:red_canvas_seam_slab",
+    "neutron:red_canvas_seam_upright_slab",
+    "neutron:oxblood_panel"
+  ]
+}

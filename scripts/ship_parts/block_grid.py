@@ -13,10 +13,10 @@ import numpy as np
 
 from ship_parts.block_mesh import BlockMesh
 from ship_parts.dwarven_kit import Range, noise
+from ship_parts.game_blocks import real
 
 SOUTH, EAST, NORTH, WEST = range(4)
 STEP = ((0, -1), (1, 0), (0, 1), (-1, 0))
-COMPASS = ("south", "east", "north", "west")
 Cell = tuple[int, int, int]
 
 
@@ -91,12 +91,30 @@ KINDS: dict[str, Kind] = {
 }
 
 
+_WHITE, _DUSK, _GOLD, _CRYSTAL = (f"neutron:{name}" for name in ("white_ceramic", "dusk_plate", "gold_trim", "crystal_panel"))
+ILORA_KINDS: dict[str, Kind] = {  # the fae fleet
+    "white": Kind("ivory", _WHITE, f"{_WHITE}_slab", f"{_WHITE}_stairs", f"{_WHITE}_wall", half=f"{_WHITE}_upright_slab"),
+    "quartz": Kind("ivory_hi", "minecraft:smooth_quartz", "minecraft:smooth_quartz_slab", "minecraft:smooth_quartz_stairs"),
+    "dusk": Kind("slate_rib", "neutron:dusk_rib", "neutron:dusk_rib_slab", "neutron:dusk_rib_stairs"),
+    "night": Kind("gunmetal", _DUSK, f"{_DUSK}_slab", f"{_DUSK}_stairs", half=f"{_DUSK}_upright_slab"),
+    "gold": Kind("gold", _GOLD, f"{_GOLD}_slab", f"{_GOLD}_stairs", half=f"{_GOLD}_upright_slab"),
+    "inlay": Kind("crimson", "neutron:vermilion_inlay", "neutron:vermilion_inlay_slab"),
+    "crystal": Kind("sapphire", _CRYSTAL, f"{_CRYSTAL}_slab", half=f"{_CRYSTAL}_upright_slab"),
+    "crystal_off": Kind("crystal_off", f"{_CRYSTAL}[lit=false]", f"{_CRYSTAL}_slab[lit=false]"),
+    "blossom": Kind("lamp", "neutron:blossom_lamp"),
+    "lights": Kind("lamp", "neutron:dusk_window"),
+}
+
+
+def used_ids() -> set[str]:
+    return {name.partition("[")[0] for k in KINDS.values() for name in k[1:] if name}
+
+
 class Block(NamedTuple):
     kind: str
     shape: str = "cube"   # cube, slab, half (upright slab, open towards its facing), stairs, corner, wall, or the kind's own form ("own")
     facing: int = SOUTH
     top: bool = False     # upper half: raised slab, upside-down stair, hanging lantern, upper door
-    state: str = ""       # block states of the kind's own form that shape, facing and top do not say
 
     @property
     def id(self) -> str:
@@ -106,32 +124,52 @@ class Block(NamedTuple):
             raise KeyError(f"no {self.shape} of {self.kind}")
         return name
 
-    @property
-    def command(self) -> str:
-        """The block with its states, as written in a command. Blender's +y is north."""
-        name, _, given = self.id.partition("[")
-        states = [s for s in (given.removesuffix("]"), self.state) if s]
-        behind = COMPASS[(self.facing + 2) % 4]
-        if self.shape == "slab" and self.top:
-            states.append("type=top")
-        elif self.shape == "half":
-            states.append(f"side={behind}")
-        elif self.shape in ("stairs", "corner"):  # the game calls the high side the front
-            states += [f"facing={behind}", f"half={'top' if self.top else 'bottom'}"] + (["shape=outer_right"] if self.shape == "corner" else [])
-        return f"{name}[{','.join(states)}]" if states else name
-
 
 AIR = Block("air")
 
 
+class Overlap(ValueError):
+    """Two parts claim the same cell or the same name and nobody said that one may."""
+
+
+def once(table: dict, name: str, value: object) -> None:
+    """Enter something under a name that must not be taken yet."""
+    if name in table:
+        raise Overlap(f"{name} is already there")
+    table[name] = value
+
+
+for _name, _kind in ILORA_KINDS.items():
+    once(KINDS, _name, _kind)
+
+
+def join(parts: dict[str, "Blocks"], over: dict[str, set[str]] | None = None) -> "Blocks":
+    """Put parts together in order. A part takes or cuts a filled cell only from parts named for it in `over`."""
+    g, owner = Blocks(), {}
+    for name, part in parts.items():
+        allowed = (over or {}).get(name, set())
+        for cell in part.cells:
+            if cell in owner and owner[cell] not in allowed:
+                raise Overlap(f"{name} would take the cell {tuple(map(int, cell))} of {owner[cell]}")
+        g.place(part, over=True)
+        for cell, b in part.cells.items():
+            if b is AIR:
+                owner.pop(cell, None)
+            else:
+                owner[cell] = name
+    return g
+
+
 class Blocks:
-    """Placements by cell. Air is kept, so a module can open a wall it is placed into."""
+    """Placements by cell. Air is kept, so a module can open a wall it is placed into.
+
+    `put` and `fill` draw within one module, stroke over stroke. Modules come together only through `place`."""
 
     def __init__(self) -> None:
         self.cells: dict[Cell, Block] = {}
 
-    def put(self, x: int, y: int, z: int, kind: str, shape: str = "cube", facing: int = SOUTH, top: bool = False, state: str = "") -> None:
-        self.cells[x, y, z] = AIR if kind == "air" else Block(kind, shape, facing, top, state)
+    def put(self, x: int, y: int, z: int, kind: str, shape: str = "cube", facing: int = SOUTH, top: bool = False) -> None:
+        self.cells[x, y, z] = AIR if kind == "air" else Block(kind, shape, facing, top)
 
     def fill(self, x: Range, y: Range, z: Range, kind: str, shape: str = "cube", facing: int = SOUTH, top: bool = False) -> None:
         for i in range(*x):
@@ -147,26 +185,39 @@ class Blocks:
                     n = noise(i, j, k, seed)
                     self.put(i, j, k, "brick" if n < 0.80 else "worn" if n < 0.90 else "ashlar" if n < 0.96 else "tile")
 
-    def place(self, other: "Blocks", at: Cell = (0, 0, 0), turns: int = 0) -> None:
-        """Add a module, turned `turns` quarters to the left about its own origin."""
+    def place(self, other: "Blocks", at: Cell = (0, 0, 0), turns: int = 0, over: bool = False) -> None:
+        """Add a module, turned `turns` quarters to the left about its own origin.
+
+        It is refused where it would take or cut a filled cell, unless it is laid `over` what is there."""
         for (x, y, z), b in other.cells.items():
             for _ in range(turns % 4):
                 x, y = -y - 1, x
-            self.cells[x + at[0], y + at[1], z + at[2]] = b if b is AIR else b._replace(facing=(b.facing + turns) % 4)
+            cell = x + at[0], y + at[1], z + at[2]
+            if not over and self.cells.get(cell, AIR) is not AIR:
+                raise Overlap(f"a {b.kind} block would take the cell {tuple(map(int, cell))} of a {self.cells[cell].kind} block")
+            self.cells[cell] = b if b is AIR else b._replace(facing=(b.facing + turns) % 4)
 
     def mirrored(self) -> "Blocks":
         """The same build on the other side of the plane y = 0."""
-        g, flip = Blocks(), (NORTH, EAST, SOUTH, WEST)
+        g, flip, corner = Blocks(), (NORTH, EAST, SOUTH, WEST), (EAST, SOUTH, WEST, NORTH)  # a corner is low on two sides
         for (x, y, z), b in self.cells.items():
-            g.cells[x, -y - 1, z] = b if b is AIR else b._replace(facing=flip[b.facing])
+            g.cells[x, -y - 1, z] = b if b is AIR else b._replace(facing=(corner if b.shape == "corner" else flip)[b.facing])
         return g
 
     def upended(self) -> "Blocks":
-        """The same build on the other side of the plane z = 0; only for shapes that have an upper and a lower form."""
+        """The same build on the other side of the plane z = 0, for shapes that have an upper and a lower form or need none."""
         g = Blocks()
         for (x, y, z), b in self.cells.items():
-            g.cells[x, y, -z - 1] = b if b is AIR or b.shape in ("cube", "half") else b._replace(top=not b.top)
+            if b.shape not in ("cube", "half", "slab", "stairs", "corner"):
+                raise ValueError(f"a {b.shape} of {b.kind} has no form upside down")
+            g.cells[x, y, -z - 1] = b._replace(top=not b.top) if b.shape in ("slab", "stairs", "corner") else b
         return g
+
+    def states(self) -> dict[Cell, str]:
+        """Every placed block as written in a command, with the state that looks the way it is drawn.
+
+        Refused when the game has no such block or state."""
+        return {c: real(_state(b, self._joins(c, b))) for c, b in self.cells.items() if b is not AIR}
 
     def solid(self, cell: Cell) -> bool:
         b = self.cells.get(cell)
@@ -174,7 +225,7 @@ class Blocks:
 
     def ids(self) -> Counter:
         """Weight of the build: how many of each block it takes. A door fills two cells and counts as two."""
-        return Counter(b.id for b in self.cells.values() if b is not AIR)
+        return Counter(real(b.id) for b in self.cells.values() if b is not AIR)
 
     def weight(self) -> int:
         return sum(self.ids().values())
@@ -182,21 +233,28 @@ class Blocks:
     # --- Drawing ----------------------------------------------------------------------------------
 
     def mesh(self, exact: bool = False) -> BlockMesh:
-        """Visible faces of the cubes, and the vanilla outline of every other shape, by tile or `exact`ly by block and state."""
+        """Visible faces of the cubes, and the vanilla outline of every other shape. Only what the game has is drawn.
+
+        Faces are grouped by the tile of their kind or, when `exact`, by the block and state that stands there."""
+        states = self.states()
         m = BlockMesh()
         faces: dict[str, list[np.ndarray]] = {}
+        cubes: dict[str, list[Cell]] = {}
         for cell, b in self.cells.items():
             if b is AIR:
                 continue
             if b.shape == "cube":
+                key = states[cell] if exact else KINDS[b.kind].tile
+                cubes.setdefault(key, []).append(cell)
                 for step, corners in _FACES:
                     if not self.solid((cell[0] + step[0], cell[1] + step[1], cell[2] + step[2])):
-                        faces.setdefault(b.command if exact else KINDS[b.kind].tile, []).append(corners + cell)
+                        faces.setdefault(key, []).append(corners + cell)
             else:
                 for (x, y, z), tile in _outline(b, self._joins(cell, b)):
-                    m.box(*((lo + c, hi + c) for (lo, hi), c in zip((x, y, z), cell)), b.command if exact else tile)
-        for tile, quads in faces.items():
-            m.quads.setdefault(tile, []).append(np.stack(quads))
+                    m.box(*((lo + c, hi + c) for (lo, hi), c in zip((x, y, z), cell)), states[cell] if exact else tile)
+        for tile, cells in cubes.items():  # every cube has its matter, also where no face of it is seen
+            low = np.array(cells, float)
+            m.blocks(np.stack([low, low + 1], 1), np.array(faces.get(tile, [])), tile)
         return m
 
     def _joins(self, cell: Cell, b: Block) -> list[int]:
@@ -208,6 +266,38 @@ class Blocks:
             if n and n is not AIR and (n.shape == "cube" or n.shape == b.shape == "wall" or n.kind == b.kind == "fence"):
                 out.append(f)
         return out
+
+
+COMPASS = ("south", "east", "north", "west")  # game names of SOUTH, EAST, NORTH and WEST
+
+
+def _state(b: Block, joins: list[int]) -> str:
+    """Id and state of a block. The game has x east, z up as its y, and -y as its south."""
+    plain, _, fixed = b.id.partition("[")
+    s = dict(p.split("=") for p in fixed.removesuffix("]").split(",")) if fixed else {}
+    if b.shape == "slab":
+        s["type"] = "top" if b.top else "bottom"
+    elif b.shape == "half":
+        s["side"] = COMPASS[(b.facing + 2) % 4]
+    elif b.shape in ("stairs", "corner"):  # the game names the high side
+        s |= {"facing": COMPASS[(b.facing + 2) % 4], "half": "top" if b.top else "bottom", "shape": "straight" if b.shape == "stairs" else "outer_left"}
+    elif b.shape == "wall":
+        s |= {COMPASS[j]: "low" for j in joins}
+    elif b.kind == "fence":
+        s |= {COMPASS[j]: "true" for j in joins}
+    elif b.kind == "bars":
+        s |= {COMPASS[(b.facing + k) % 4]: "true" for k in (1, 3)}
+    elif b.kind == "door":
+        s |= {"facing": COMPASS[b.facing], "half": "upper" if b.top else "lower"}
+    elif b.kind == "shutter":
+        s |= {"facing": COMPASS[b.facing], "open": "true"}
+    elif b.kind == "grate":
+        s |= {"facing": COMPASS[b.facing], "half": "top"}
+    elif b.kind == "lantern":
+        s["hanging"] = "true" if b.top else "false"
+    elif b.kind == "chain":
+        s["axis"] = "y"
+    return f"{plain}[{','.join(f'{k}={v}' for k, v in sorted(s.items()))}]" if s else plain
 
 
 def _face(axis: int, side: int) -> tuple[Cell, np.ndarray]:
