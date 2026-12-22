@@ -74,6 +74,8 @@ public final class BuildingBlocks {
     public static final DeferredBlock<Block> RIVETED_IRON = block("riveted_iron", BuildingBlocks::iron);
     public static final DeferredBlock<Block> RIVETED_BRONZE = block("riveted_bronze", BuildingBlocks::bronze);
     public static final DeferredBlock<Block> BRONZE_TRIM = block("bronze_trim", BuildingBlocks::bronze);
+    public static final DeferredBlock<Block> BLACKENED_IRON = block("blackened_iron", BuildingBlocks::iron);
+    public static final DeferredBlock<Block> AGED_BRONZE = block("aged_bronze", BuildingBlocks::bronze);
     public static final DeferredBlock<Block> HOLDSTONE = block("holdstone", BuildingBlocks::holdstone);
     public static final DeferredBlock<Block> HOLDSTONE_BRICKS = block("holdstone_bricks", BuildingBlocks::holdstone);
     public static final DeferredBlock<RotatedPillarBlock> HOLDSTONE_PILLAR = add("holdstone_pillar", RotatedPillarBlock::new, BuildingBlocks::holdstone);
@@ -126,6 +128,8 @@ public final class BuildingBlocks {
         add("riveted_iron_trapdoor", p -> new TrapDoorBlock(BlockSetType.COPPER, p), () -> iron().noOcclusion().isValidSpawn((s, l, p, e) -> false));
         stairsAndSlab(RIVETED_BRONZE, BuildingBlocks::bronze);
         add("riveted_bronze_wall", WallBlock::new, () -> bronze().forceSolidOn());
+        add("blackened_iron_slab", SlabBlock::new, BuildingBlocks::iron);
+        add("aged_bronze_slab", SlabBlock::new, BuildingBlocks::bronze);
         stairsAndSlab(BRONZE_TRIM, BuildingBlocks::bronze);
         stairsAndSlab(HOLDSTONE_BRICKS, BuildingBlocks::holdstone);
         add("holdstone_brick_wall", WallBlock::new, () -> holdstone().forceSolidOn());

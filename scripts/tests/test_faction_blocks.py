@@ -22,7 +22,7 @@ from ship_parts.surface_blocks import HOLD, ILORA, KOLDRUN, NOT_BLOCKS, SCENERY,
 
 TEXTURES = SCRIPTS.parent / "mod/src/main/resources/assets/neutron/textures/block"
 # Tiles made of one material, and the ship color each must average.
-PLAIN = {"riveted_bronze": "bronze", "bronze_trim": "bronze_dark", "riveted_iron": "warm_iron", "holdstone": "holdstone", "holdstone_bricks": "holdstone", "holdstone_pillar": "holdstone", "white_ceramic": "ceramic", "gold_trim": "court_gold",
+PLAIN = {"blackened_iron": "black_iron", "blackened_iron_slab": "black_iron", "aged_bronze": "bronze_aged", "aged_bronze_slab": "bronze_aged", "riveted_bronze": "bronze", "bronze_trim": "bronze_dark", "riveted_iron": "warm_iron", "holdstone": "holdstone", "holdstone_bricks": "holdstone", "holdstone_pillar": "holdstone", "white_ceramic": "ceramic", "gold_trim": "court_gold",
          "dusk_rib": "dusk", "dusk_plate": "dusk_dark", "gold_trim_cut": "court_gold", "crystal_panel": "sapphire", "crystal_panel_off": "sapphire_off", "crystal_panel_amber": "crystal_amber", "crystal_panel_gold": "crystal_gold", "brass_plate": "brass", "red_canvas": "canvas", "cream_plaster": "cream", "oxblood_panel": "oxblood"}
 
 

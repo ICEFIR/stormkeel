@@ -57,6 +57,8 @@ BLOCKS: tuple[Material, ...] = (
     Material("riveted_iron", "Riveted Iron", (*FAMILY, "wall", "trapdoor"), _r(16, "DID", "IDI", "DID", D="polished_deepslate", I="iron_ingot"), stone_tool=True),
     Material("riveted_bronze", "Riveted Bronze", (*FAMILY, "wall"), _r(16, "CNC", "NCN", "CNC", C="copper_ingot", N="iron_nugget"), stone_tool=True),
     Material("bronze_trim", "Bronze Trim", FAMILY, _r(4, "BB", "BB", B=f"{NS}:riveted_bronze"), stone_tool=True),
+    Material("blackened_iron", "Blackened Iron", ("block", "slab"), _r(8, "III", "ICI", "III", I=f"{NS}:riveted_iron", C="coal"), stone_tool=True),
+    Material("aged_bronze", "Aged Bronze", ("block", "slab"), _r(8, "BBB", "BHB", "BBB", B=f"{NS}:riveted_bronze", H="honeycomb"), stone_tool=True),
     Material("holdstone", "Holdstone", ("block",), _r(4, "TD", "DT", T="tuff", D="dripstone_block")),
     Material("holdstone_bricks", "Holdstone Bricks", (*FAMILY, "wall"), _r(4, "HH", "HH", H=f"{NS}:holdstone"), cut_from="holdstone"),
     Material("holdstone_pillar", "Holdstone Pillar", ("block",), _r(2, "H", "H", H=f"{NS}:holdstone"), "column", "holdstone_pillar_end", cut_from="holdstone"),
@@ -314,7 +316,7 @@ def _slab(m: Material) -> tuple[Json, dict[str, Json]]:
         return {"variants": {f"axis={axis},type={kind}": _use(name + end, 0, y) for axis, y in (("x", 0), ("z", 90)) for kind, end in (("bottom", ""), ("top", "_top"), ("double", "_double"))}}, models
     for state, end in ((("lit=false,", "_off"), ("lit=true,", "")) if m.cube == "lit" else (("", ""),)):
         whole = m.cut_skin or m.id
-        side = f"{name}{end}" if m.id in ("vermilion_inlay", "crystal_panel") else whole  # patterns drawn anew for the low sides
+        side = f"{name}{end}" if m.id in ("vermilion_inlay", "crystal_panel", "blackened_iron", "aged_bronze") else whole  # patterns drawn anew for the low sides
         skin = {"bottom": whole + end, "side": side, "top": whole + end}
         models |= {name + end: _model("slab", skin), f"{name}_top{end}": _model("slab_top", skin)}
         variants |= {f"{state}type=bottom": _use(name + end), f"{state}type=double": _use(whole + end), f"{state}type=top": _use(f"{name}_top{end}")}

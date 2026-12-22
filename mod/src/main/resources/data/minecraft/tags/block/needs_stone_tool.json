@@ -35,6 +35,10 @@
     "neutron:ember_line",
     "neutron:dusk_plate_steep_slope",
     "neutron:gallery_window",
-    "neutron:gallery_window_steep_slope"
+    "neutron:gallery_window_steep_slope",
+    "neutron:blackened_iron",
+    "neutron:blackened_iron_slab",
+    "neutron:aged_bronze",
+    "neutron:aged_bronze_slab"
   ]
 }

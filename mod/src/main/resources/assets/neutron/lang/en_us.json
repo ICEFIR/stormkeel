@@ -126,5 +126,9 @@
   "block.neutron.quenchglass_pane": "Quenchglass Pane",
   "block.neutron.crystal_conduit": "Crystal Conduit",
   "block.neutron.crystal_conduit_half": "Crystal Conduit Half",
-  "block.neutron.forge_lava": "Forge Lava"
+  "block.neutron.forge_lava": "Forge Lava",
+  "block.neutron.blackened_iron": "Blackened Iron",
+  "block.neutron.blackened_iron_slab": "Blackened Iron Slab",
+  "block.neutron.aged_bronze": "Aged Bronze",
+  "block.neutron.aged_bronze_slab": "Aged Bronze Slab"
 }

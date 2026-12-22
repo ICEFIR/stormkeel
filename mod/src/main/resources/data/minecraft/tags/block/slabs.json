@@ -13,6 +13,8 @@
     "neutron:dusk_plate_slab",
     "neutron:brass_plate_slab",
     "neutron:red_canvas_slab",
-    "neutron:red_canvas_seam_slab"
+    "neutron:red_canvas_seam_slab",
+    "neutron:blackened_iron_slab",
+    "neutron:aged_bronze_slab"
   ]
 }

@@ -84,6 +84,10 @@
     "neutron:quenchglass_pane",
     "neutron:crystal_conduit",
     "neutron:crystal_conduit_half",
-    "neutron:forge_lava"
+    "neutron:forge_lava",
+    "neutron:blackened_iron",
+    "neutron:blackened_iron_slab",
+    "neutron:aged_bronze",
+    "neutron:aged_bronze_slab"
   ]
 }
