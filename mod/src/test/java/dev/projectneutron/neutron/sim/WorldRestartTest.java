@@ -153,6 +153,14 @@ final class WorldRestartTest {
     }
 
     /** The start fails with this reason, says what to do, and neither the file nor its folder changes. */
+    /** What a single player is told before the world is opened. */
+    private String refusesToo(byte[] content) throws IOException {
+        NeutronSimManager.Refused refused = NeutronSimManager.check(file("a"));
+        assertNotNull(refused);
+        assertArrayEquals(content, Files.readAllBytes(file("a")));
+        return refused.reason;
+    }
+
     private String refuses(byte[] content, Executable start) throws IOException {
         Files.write(file("a"), content);
         String said = assertThrows(IllegalStateException.class, start).getMessage();
@@ -185,6 +193,7 @@ final class WorldRestartTest {
 
         for (byte[] bad : new byte[][] {Arrays.copyOf(whole, whole.length / 2), new byte[0], "<html>".getBytes(StandardCharsets.UTF_8)}) {
             refuses(bad, () -> start("a"));
+            refusesToo(bad);
         }
         long most = SHIP.getMostSignificantBits();
         Map<String, Consumer<CompoundTag>> wrong = Map.ofEntries(
@@ -207,7 +216,9 @@ final class WorldRestartTest {
             })
         );
         for (var entry : wrong.entrySet()) {
-            String said = refuses(with(whole, entry.getValue()), () -> start("a"));
+            byte[] bad = with(whole, entry.getValue());
+            String said = refuses(bad, () -> start("a"));
+            assertTrue(said.contains(refusesToo(bad)), said);
             assertTrue(said.contains(entry.getKey()), "expected '" + entry.getKey() + "', but it says: " + said);
         }
         String said = refuses(whole, () -> manager.load(file("a"), () -> {
@@ -221,6 +232,8 @@ final class WorldRestartTest {
         assertTrue(said.contains("ABI mismatch"), said);
 
         Files.write(file("a"), whole);
+        assertNull(NeutronSimManager.check(file("a")));
+        assertNull(NeutronSimManager.check(file("no such world")));
         assertEquals(id, start("a").shipIds().get(SHIP));
         assertEquals(last, state());
     }

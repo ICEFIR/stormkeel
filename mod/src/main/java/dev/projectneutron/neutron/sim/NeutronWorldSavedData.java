@@ -63,7 +63,11 @@ public final class NeutronWorldSavedData extends SavedData {
     }
 
     public static Path file(MinecraftServer server) {
-        return server.getWorldPath(LevelResource.ROOT).resolve("data").resolve(DATA_NAME + ".dat");
+        return file(server.getWorldPath(LevelResource.ROOT));
+    }
+
+    public static Path file(Path world) {
+        return world.resolve("data").resolve(DATA_NAME + ".dat");
     }
 
     /**

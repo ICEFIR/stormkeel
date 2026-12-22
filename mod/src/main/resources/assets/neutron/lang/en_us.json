@@ -129,5 +129,7 @@
   "block.neutron.dusk_rib_upright_slab": "Dusk Rib Upright Slab",
   "block.neutron.riveted_iron_upright_slab": "Riveted Iron Upright Slab",
   "block.neutron.riveted_bronze_upright_slab": "Riveted Bronze Upright Slab",
-  "block.neutron.bronze_trim_upright_slab": "Bronze Trim Upright Slab"
+  "block.neutron.bronze_trim_upright_slab": "Bronze Trim Upright Slab",
+  "neutron.world_refused.title": "This world cannot be opened",
+  "neutron.world_refused.message": "Its ships, cities and politics are kept in this file:\n%s\n\nIt cannot be used: %s.\n\nNothing in the world was changed. If the file is damaged, go back to a backup or an older copy of the world folder."
 }

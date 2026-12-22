@@ -24,7 +24,9 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
 import org.jetbrains.annotations.Nullable;
 
+import java.io.EOFException;
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -212,31 +214,13 @@ public final class NeutronSimManager {
     }
 
     void load(Path file) {
-        load(file, () -> new NativeSimBridge(INPUT_BUFFER_BYTES, OUTPUT_BUFFER_BYTES));
+        load(file, NeutronSimManager::newBridge);
     }
 
-    /**
-     * Go on with the stored simulation; start a new one only if there is no file. Throws if there is one that cannot
-     * go on, whatever the reason, because the next save would otherwise replace it.
-     */
+    /** Go on with the stored simulation, or start a new one if there is no file. */
     void load(Path file, Supplier<NativeSimBridge> library) {
-        byte[] stored;
-        try {
-            stored = NeutronWorldSavedData.read(file);
-        } catch (IOException | RuntimeException e) {
-            throw refused(file, e);
-        }
-        try {
-            bridge = library.get();
-            if (stored != null) {
-                bridge.importWorldSnapshot(stored);
-            }
-        } catch (RuntimeException | LinkageError e) {
-            closeBridge();
-            if (stored != null) {
-                throw refused(file, e);
-            }
-            NeutronMod.LOGGER.error("The native simulation cannot start; this new world runs without it", e);
+        bridge = open(file, library);
+        if (bridge == null) {
             return;
         }
         NativeSimBridge.WorldState state = bridge.worldState();
@@ -250,17 +234,79 @@ public final class NeutronSimManager {
         ensureCanonicalShipRegistered(SubLevelAdapter.MAIN_WORLD_SUBLEVEL_ID, 0);
     }
 
-    private static IllegalStateException refused(Path file, Throwable why) {
-        Throwable root = why;
-        while (root.getCause() != null) {
-            root = root.getCause();
+    /** Why a server would not start with this file, or `null` if it would. Changes nothing. */
+    public static @Nullable Refused check(Path file) {
+        if (Files.notExists(file)) {
+            return null;
         }
-        return new IllegalStateException(
-            "The saved simulation in " + file.toAbsolutePath().normalize() + " cannot be used: " + Objects.requireNonNullElse(root.getMessage(), root.toString())
-                + ". The world does not start, and nothing in it was changed. Without this file the simulation starts"
-                + " anew: cities, politics and ship damage are then lost. To do that, move the file away.",
-            why
-        );
+        try (NativeSimBridge fine = open(file, NeutronSimManager::newBridge)) {
+            return null;
+        } catch (Refused e) {
+            return e;
+        }
+    }
+
+    private static NativeSimBridge newBridge() {
+        return new NativeSimBridge(INPUT_BUFFER_BYTES, OUTPUT_BUFFER_BYTES);
+    }
+
+    /**
+     * The stored simulation, a new one if there is no file, or `null` for a new world without the library. Throws if
+     * there is a file that cannot go on, whatever the reason, because the next save would otherwise replace it.
+     */
+    private static @Nullable NativeSimBridge open(Path file, Supplier<NativeSimBridge> library) {
+        byte[] stored;
+        try {
+            stored = NeutronWorldSavedData.read(file);
+        } catch (IOException | RuntimeException e) {
+            throw new Refused(file, e);
+        }
+        NativeSimBridge opened = null;
+        try {
+            opened = library.get();
+            if (stored != null) {
+                opened.importWorldSnapshot(stored);
+            }
+            return opened;
+        } catch (RuntimeException | LinkageError e) {
+            if (opened != null) {
+                opened.close();
+            }
+            if (stored != null) {
+                throw new Refused(file, e);
+            }
+            NeutronMod.LOGGER.error("The native simulation cannot start; this new world runs without it", e);
+            return null;
+        }
+    }
+
+    /** A stored simulation that cannot go on. The message is for the log of a server. */
+    public static final class Refused extends IllegalStateException {
+        public final Path file;
+        public final String reason;
+
+        private Refused(Path file, Throwable why) {
+            this(file.toAbsolutePath().normalize(), reason(why), why);
+        }
+
+        private Refused(Path file, String reason, Throwable why) {
+            super(
+                "The saved simulation in " + file + " cannot be used: " + reason
+                    + ". The world does not start, and nothing in it was changed. Without this file the simulation starts"
+                    + " anew: cities, politics and ship damage are then lost. To do that, move the file away.",
+                why
+            );
+            this.file = file;
+            this.reason = reason;
+        }
+
+        private static String reason(Throwable why) {
+            Throwable root = why;
+            while (root.getCause() != null) {
+                root = root.getCause();
+            }
+            return root instanceof EOFException ? "it is empty or cut off" : Objects.requireNonNullElse(root.getMessage(), root.toString());
+        }
     }
 
     public void onServerStarted(ServerStartedEvent event) {
