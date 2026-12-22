@@ -303,7 +303,7 @@ impl Terrain {
     }
 
     /// Whether the host may say what a section holds.
-    pub(crate) fn takes(&self, at: [i32; 3]) -> bool {
+    pub fn takes(&self, at: [i32; 3]) -> bool {
         let high = match &self.unsent {
             Unsent::Empty => true,
             Unsent::Unknown(height) => height.contains(&at[1]),

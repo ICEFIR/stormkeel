@@ -30,7 +30,7 @@ fn a_warm_tick_through_the_bridge_allocates_nothing() {
             .iter()
             .for_each(|v| out.extend_from_slice(&v.to_le_bytes()));
     };
-    let world = create(1);
+    let world = create(1, 0, 0);
     let mut input = SHIP_ABI.to_le_bytes().to_vec();
     input.extend_from_slice(&(MAX_SHIPS as u32).to_le_bytes());
     input.extend_from_slice(&[0; 24]);
@@ -60,11 +60,11 @@ fn a_warm_tick_through_the_bridge_allocates_nothing() {
     }
     let mut out = vec![0; TICK_HEADER + MAX_SHIPS * SHIP_BYTES];
     for _ in 0..50 {
-        tick(world, &input, &mut out).unwrap();
+        tick(world, &input, &[], &mut out).unwrap();
     }
     let before = COUNT.load(Ordering::Relaxed);
     for _ in 0..50 {
-        tick(world, &input, &mut out).unwrap();
+        tick(world, &input, &[], &mut out).unwrap();
     }
     assert_eq!(COUNT.load(Ordering::Relaxed) - before, 0);
     close(world).unwrap();
