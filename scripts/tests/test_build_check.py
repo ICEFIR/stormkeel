@@ -17,7 +17,7 @@ import numpy as np
 import joins_table
 from ship_parts.block_grid import FITTED, LINES, Blocks, Kind, _outline
 from ship_parts.block_mesh import BlockMesh
-from ship_parts.build_check import EFFECTS, PARTIAL, SIDES, SOLID, TABLE, WAYS, Machine, Moving, Pin, Placed, boxes, check, family, links, read, role, structure, surface
+from ship_parts.build_check import EFFECTS, PARTIAL, SIDES, SOLID, TABLE, WAYS, Machine, Moving, Pin, Placed, boxes, check, hovering, family, links, read, role, structure, surface
 from ship_parts.clearance import Matter
 from ship_parts.koldrun_escort import escort
 from ship_parts.koldrun_parts import Ship
@@ -175,6 +175,43 @@ class BuildCheck(unittest.TestCase):
         p = ship()
         p.moving[0].blocks = {(0, 0, 1): IRON, (4, 0, 1): IRON}
         self.one(p, WHOLE, "of gun")
+
+    def test_forge_lava_holds_nothing(self) -> None:
+        """A lake is drained and filled again, so what only lava joins, carries or holds does not count as held."""
+        for lava in ("neutron:forge_lava", "neutron:forge_lava_stream[facing=west]", "neutron:forge_lava[crust=set]"):
+            self.assertTrue(check(ship(((0, 0, 1), lava))).ok)
+            self.one(ship(((0, 0, 1), lava), ((0, 0, 2), IRON)), WHOLE, "1 blocks of more touch nothing else of hull")
+            self.one(ship(((0, 0, 1), lava), ((0, 0, 2), "minecraft:lantern")), HELD, "lantern")
+            p = ship(((5, 1, 1), lava))
+            p.moving.append(Moving("wheel", "hull", "bearing", {}))
+            p.machines = [part("wheel", (5, 1, 2), (6, 2, 2.9), "wheel")]
+            self.one(p, JOINT, "wheel does not touch hull")
+            p.moving[-1] = Moving("block", "hull", "bearing", {(5, 1, 2): IRON})
+            p.machines = []
+            self.one(p, JOINT, "block does not touch hull")
+            self.one(ship(((0, 0, 5), lava), ((0, 0, 6), lava)), WHOLE, "1 blocks of lava of more have air under them")
+
+    def test_forge_lava_lies_on_something(self) -> None:
+        lava, slab = "neutron:forge_lava", "minecraft:spruce_slab"
+        low = lambda kind: ((0, 0, 1), f"{slab}[type={kind}]")
+        self.one(ship(((0, 0, -1), lava)), WHOLE, "1 blocks of lava of more have air under them")  # it hangs under the deck
+        self.one(ship(low("bottom"), ((0, 0, 2), lava)), WHOLE, "have air under them")  # half a block of air under it
+        self.assertTrue(check(ship(low("top"), ((0, 1, 1), IRON), ((0, 0, 2), lava))).ok)
+        for half, held in (("lower", True), ("upper", False)):  # the upper half of a steep slope ends in an edge
+            slope = f"neutron:white_ceramic_steep_slope[facing=north,half={half}]"
+            self.assertEqual(held, not hovering({(0, 0, 0): slope, (0, 0, 1): lava}), half)
+        post = [((0, 0, z), IRON) for z in (1, 2, 3)]
+        self.one(ship(*post, ((0, 1, 3), lava)), WHOLE, "have air under them")  # a wall beside it does not keep it up
+        fall = [((0, 1, z), "neutron:forge_lava_stream[facing=north]") for z in (1, 2, 3)]
+        self.assertTrue(check(ship(*post, *fall)).ok)  # down the wall and onto the deck
+        self.one(ship(*post, *fall[1:]), WHOLE, "1 blocks of lava of more have air under them")
+        brim = [((0, 0, 4), lava), ((0, 1, 4), lava)]
+        self.one(ship(*post, *brim), WHOLE, "1 blocks of lava of more have air under them")  # lava beside it does not keep it up either
+        self.assertTrue(check(ship(*post, *brim, *fall)).ok)
+
+    def test_a_stream_without_a_direction_is_no_block(self) -> None:
+        self.one(ship(((0, 0, 1), "neutron:forge_lava_stream")), KNOWN, "does not say which way it flows")
+        self.assertTrue(check(ship(((0, 0, 1), "neutron:forge_lava_stream[facing=south]"))).ok)
 
     def test_a_part_of_a_machine_touches_what_it_is_fixed_to(self) -> None:
         """The raft's deck lies at z = 1, its gun from x = 1 to 4 on top of it."""

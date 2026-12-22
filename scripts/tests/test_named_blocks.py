@@ -7,7 +7,9 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from ship_parts.block_grid import SOUTH, Blocks
 from ship_parts.named_blocks import Named, Side
+from ship_parts.solaric_blocks import Drawn
 
 
 class NamedBlocksTest(unittest.TestCase):
@@ -50,6 +52,20 @@ class NamedBlocksTest(unittest.TestCase):
                         whole.check(within=ship)
                     else:
                         self.assertRaisesRegex(ValueError, "nobody can see the sign here", whole.check, within=ship)
+
+    def test_a_stream_says_which_way_it_flows(self):
+        for kind in ("melt_run_0", "melt_fall_0", "melt_thread"):
+            for grid in (Blocks(), Named().pen("stream"), Drawn().feature("stream")):
+                with self.subTest(kind=kind, grid=type(grid).__name__):
+                    with self.assertRaisesRegex(ValueError, rf"the {kind} at \(1, 2, 3\) does not say which way it flows"):
+                        grid.put(1, 2, 3, kind)
+                    self.assertRaisesRegex(ValueError, "does not say which way it flows", grid.fill, (0, 2), (0, 1), (0, 1), kind)
+                    grid.put(1, 2, 3, kind, facing=SOUTH)  # south counts when somebody says it
+                    self.assertIn("facing=south", (grid.on if hasattr(grid, "on") else grid).states()[1, 2, 3])
+        lake = Blocks()
+        lake.put(0, 0, 0, "melt")
+        lake.put(1, 0, 0, "tile", "stairs")
+        self.assertEqual(lake.cells[1, 0, 0].facing, SOUTH)
 
 
 if __name__ == "__main__":
