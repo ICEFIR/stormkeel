@@ -17,7 +17,7 @@ import struct
 
 import numpy as np
 
-from ship_parts.block_grid import KINDS, SLOPES, Block, Blocks, _state
+from ship_parts.block_grid import KINDS, SLOPES
 from ship_parts.block_mesh import BlockMesh
 from ship_parts.game_blocks import listed
 from ship_parts.solaric_kit import HUMAN
@@ -50,8 +50,7 @@ CUBES = {"neutron:honeyglass": {"axis": ("y", "x", "z")}, "neutron:holdstone_pil
          "neutron:ember_seam": {"facing": ("down", "up", *SIDES)}, "neutron:gold_trim": {"axis": ("y", "x", "z")}, "neutron:crystal_panel": {"lit": ("true", "false"), "tone": ("calm", "amber", "gold")}, "neutron:ember_line": {"glow": ("dull", "dark", "lit")}, "neutron:quenchglass": {"axis": ("y", "x", "z")},
          "neutron:gallery_window": {"lights": ("white", "blue", "amber")}, "minecraft:stripped_dark_oak_log": {"axis": ("y", "x", "z")}, "minecraft:barrel": {"facing": (*SIDES, "up", "down"), "open": _OFF}}
 LIT = {f"neutron:crystal_panel{shape}": {"lit": ("true", "false")} for shape in ("_slab", "_upright_slab")} | {"neutron:gallery_window_steep_slope": {"lights": ("blue", "white", "amber")}}  # these shine as well
-# What the neighbours decide, and what it is with none.
-JOINS = {"wall": dict.fromkeys(SIDES, "none") | {"up": "true"}, "stairs": {"shape": "straight"}} | dict.fromkeys(("fence", "bars", "pane"), dict.fromkeys(SIDES, "false"))
+JOINED = ("wall", "fence", "bars", "pane", "stairs")  # families whose neighbours decide part of their state
 FLUIDS = ("minecraft:lava", "minecraft:water")
 _FULL = {n.partition("[")[0] for k in TABLE.values() for n in (k.cube,) if n}
 _WRITTEN = re.compile(r"([a-z0-9_]+:[a-z0-9_]+)(?:\[([a-z_]+=[a-z0-9_]+(?:,[a-z_]+=[a-z0-9_]+)*)\])?")
@@ -123,11 +122,10 @@ def boxes(state: str) -> list[np.ndarray]:
         out = [(0, (7, 9), (7, 9), flat)] + [(n, (7, 9), (8, 16), flat) for n, _ in arms]
     elif kin == "trapdoor":
         out = [(turns, flat, (0, 3), flat)] if s["open"] == "true" else [(0, flat, flat, (13, 16) if up else (0, 3))]
-    elif kin in SLOPES:  # a stack of steps inside it, one sixteenth high
-        profile, out = np.array([*(q := SLOPES[kin][s["half"] == "upper"]), q[0]], float) * 16, []
-        for h in range(16):  # how far it reaches from its back at the foot and at the top of each step
-            ends = [max((a[0] + (b[0] - a[0]) * (z - a[1]) / (b[1] - a[1]) if a[1] != b[1] else max(a[0], b[0]) for a, b in zip(profile, profile[1:]) if min(a[1], b[1]) <= z <= max(a[1], b[1])), default=0) for z in (h, h + 1)]
-            out += [(turns, flat, (16 - int(min(ends)), 16), (h, h + 1))] if min(ends) >= 1 else []
+    elif kin in SLOPES:  # the four steps that a body feels, as `SlopeBlock` has them: how far each reaches from the back, or up
+        steep = kin == "steep"
+        reach = [(16 if steep == (s["half"] == "lower") else 8) - (4 * n + 2) // 2 for n in range(4)]
+        out = [(turns, flat, (16 - r, 16), (4 * n, 4 * n + 4)) if steep else (turns, flat, (12 - 4 * n, 16 - 4 * n), (0, r)) for n, r in enumerate(reach)]
     elif kin == "sail":
         out = [(turns, flat, (6, 10), flat)] if s["facing"] in SIDES else [(0, flat, flat, (6, 10))]
     elif kin == "chain":
@@ -237,38 +235,67 @@ def pieces(cells: dict[Cell, str]) -> list[set[Cell]]:
 
 
 @lru_cache(maxsize=None)
-def _placements() -> dict[tuple, Block]:
-    """How each state of the table is placed, by id and state without what its neighbours decide."""
-    out = {}
-    for name, k in TABLE.items():
-        for shape in (s for s in ("cube", "slab", "half", "stairs", "steep", "shallow", "wall", "own") if (k.other if s == "own" else getattr(k, s))):
-            for facing, top in product(range(4), (False, True)):
-                b = Block(name, shape, facing, top)
-                out.setdefault(_alone(_state(b, {})), b)
-    return out
+def sturdy(state: str, side: str) -> bool:
+    """Whether one side of a block is a full face, to which a wall, fence, bar or pane reaches out."""
+    _, kin, s = read(state)
+    if kin == "door":  # its leaf stands at the side behind it, and opens about its hinge
+        turn = 2 if s["open"] == "false" else 1 if s["hinge"] == "left" else 3
+        return side == SIDES[(SIDES.index(s["facing"]) + turn) % 4]
+    axis, end = {"north": (1, 1), "south": (1, 0), "east": (0, 1), "west": (0, 0)}[side]
+    return bool(patch(state, axis, end).all())
 
 
-def _alone(state: str) -> tuple:
-    plain, kin, s = read(state)
-    return plain, tuple((k, v) for k, v in s.items() if k not in JOINS.get(kin, ()))
+@lru_cache(maxsize=None)
+def rests(state: str, side: str) -> bool:
+    """Whether a block lies on the arm that a wall below it stretches to one side, or on its `post`: where bodies stop, not where it is drawn."""
+    _, kin, s = read(state)
+    if kin in ("fence", "bars", "pane"):
+        return side == "post" or s[side] == "true"
+    if kin == "wall":  # an arm reaches past the middle, so it lies on a post as well
+        return s["up"] == "true" or any(s[k] != "none" for k in SIDES) if side == "post" else s[side] != "none"
+    if kin == "lantern":
+        return side == "post" and s["hanging"] == "false"
+    foot = patch(state, 2, 0)  # x east, y north
+    return bool({"post": foot[7:9, 7:9], "north": foot[7:9, 7:], "south": foot[7:9, :9], "east": foot[7:, 7:9], "west": foot[:9, 7:9]}[side].all())
+
+
+def links(cells: dict[Cell, str], cell: Cell) -> dict[str, str]:
+    """What the game makes of a block between its neighbours, from their full states. `Blocks.links` does the same for what is being drawn."""
+    _, kin, s = read(cells[cell])
+    step = lambda side: (cell[0] + (side == "east") - (side == "west"), cell[1] + (side == "north") - (side == "south"), cell[2])
+    at, left, back = {side: cells.get(step(side)) for side in SIDES}, dict(zip(SIDES, SIDES[1:] + SIDES[:1])), dict(zip(SIDES, SIDES[2:] + SIDES[:2]))
+    if kin == "stairs":
+        def flight(side: str) -> str | None:
+            """Which way the stairs on that side rise, if they lie the same way up."""
+            other = read(at[side]) if at[side] else None
+            return other[2]["facing"] if other and other[1] == "stairs" and other[2]["half"] == s["half"] else None
+        up = s["facing"]
+        for side, bend in ((up, "outer"), (back[up], "inner")):
+            f = flight(side)
+            if f and f not in (up, back[up]) and flight(back[f] if bend == "outer" else f) != up:
+                return {"shape": f"{bend}_{'left' if f == left[up] else 'right'}"}
+        return {"shape": "straight"}
+    friends = {"fence": ("fence",), "wall": ("wall", "bars", "pane")}.get(kin, ("bars", "pane", "wall"))
+    arms = {side: at[side] is not None and (read(at[side])[1] in friends or sturdy(at[side], back[side])) for side in SIDES}
+    if kin != "wall":
+        return {side: str(arm).lower() for side, arm in arms.items()}
+    above = cells.get(beside(cell, 2, 1))
+    out = {side: "none" if not arm else "tall" if above and rests(above, side) else "low" for side, arm in arms.items()}
+    n, w, so, e = (out[side] for side in SIDES)
+    if above and read(above)[1] == "wall" and read(above)[2]["up"] == "true" or not any(arms.values()) or arms["north"] != arms["south"] or arms["east"] != arms["west"]:
+        post = True
+    else:
+        post = not (n == so == "tall" or e == w == "tall") and above is not None and rests(above, "post")
+    return out | {"up": str(post).lower()}
 
 
 def misjoined(cells: dict[Cell, str]) -> list[tuple[Cell, str]]:
     """Walls, fences, bars, panes and stairs that do not join their neighbours as the game would, with what it would make of them."""
-    g, out = Blocks(), []
-    for cell, state in cells.items():
-        plain, kin, _ = read(state)
-        b = _placements().get(_alone(state)) or (Block(next(n for n, k in TABLE.items() if k.cube.partition("[")[0] == plain)) if kin == "cube" else None)
-        if b:
-            g.cells[cell] = b
+    out = []
     for cell, state in cells.items():
         _, kin, s = read(state)
-        if kin not in JOINS:
-            continue
-        links = g.links(cell) if cell in g.cells else None
-        game = {k: (links or {}).get(k, v) for k, v in JOINS[kin].items()}
-        if links is None or any(s[k] != v for k, v in game.items()):
-            out.append((cell, ", ".join(f"{k}={v}" for k, v in game.items() if links is None or s[k] != v)))
+        if kin in JOINED and (game := {k: v for k, v in links(cells, cell).items() if s[k] != v}):
+            out.append((cell, ", ".join(f"{k}={v}" for k, v in game.items())))
     return out
 
 

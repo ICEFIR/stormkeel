@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from collections import Counter
 import gzip
+from itertools import product
+import json
 from pathlib import Path
 import sys
 import unittest
@@ -11,9 +13,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import numpy as np
 
+import joins_table
 from ship_parts.block_grid import Blocks, _outline
 from ship_parts.block_mesh import BlockMesh
-from ship_parts.build_check import PARTIAL, SOLID, TABLE, Machine, Moving, Placed, boxes, check, family, read, role, structure
+from ship_parts.build_check import CUBES, FAMILIES, LIT, PARTIAL, SOLID, TABLE, Machine, Moving, Placed, boxes, check, family, links, read, role, structure
 from ship_parts.koldrun_escort import escort
 from ship_parts.koldrun_parts import Ship
 from ship_parts.koldrun_ship import placed
@@ -23,6 +26,7 @@ IRON, LAVA = "neutron:riveted_iron", "minecraft:lava"
 KNOWN, TWICE, WHOLE = "Every block is known, in a known state, on the grid", "No block in two places", "The hull and each assembly are one piece"
 JOINED = "Neighbours are joined as the game joins them"
 HELD, FLUID, JOINT, DRAWN = "Doors, lanterns and chains are held", "Fluids are enclosed", "Every assembly hangs on a joint", "Everything drawn is a placed block"
+AROUND = {"up": (0, 0, 1), "east": (1, 0, 0), "west": (-1, 0, 0), "north": (0, 1, 0), "south": (0, -1, 0)}
 
 
 def ship(*more: tuple, **changes: object) -> Placed:
@@ -85,6 +89,35 @@ class BuildCheck(unittest.TestCase):
         fence = lambda *sides: f"minecraft:dark_oak_fence[{','.join(f'{s}=true' for s in sides)}]"
         self.assertTrue(check(Placed("row", [*row, ((0, 0, 1), fence("east"), "row"), ((1, 0, 1), fence("east", "west"), "row"), ((2, 0, 1), fence("west"), "row")])).ok)
         self.one(Placed("row", [*row, ((0, 0, 1), "minecraft:dark_oak_fence", "row"), ((1, 0, 1), fence("west"), "row")]), JOINED, "at x 0")  # one that should reach out and does not
+
+    def test_every_state_joins_as_the_game_says(self) -> None:
+        """`joins_by_the_game.json` holds the game's own answers for a block beside and above; `just joins-table` asks again."""
+        kept, asked = json.loads(joins_table.KEPT.read_text()), 0
+        fence, bars, wall = "minecraft:dark_oak_fence", "create:andesite_bars", "minecraft:cobbled_deepslate_wall"
+        bit = lambda yes: "1" if yes else "0"
+        for plain in joins_table.ids():
+            kin = family(plain)
+            values = CUBES.get(plain, {}) if kin == "cube" else FAMILIES[kin][1] | LIT.get(plain, {})
+            for pick in product(*values.values()):
+                state = f"{plain}[{','.join(f'{k}={v}' for k, v in zip(values, pick))}]" if values else plain
+                said = kept.get(joins_table.key(state, by_family=False), kept.get(joins_table.key(state)))
+                self.assertIsNotNone(said, f"the game was never asked about {state}: run `just joins-table`")
+                joined = lambda what, **around: links({(0, 0, 0): what} | {AROUND[side]: s for side, s in around.items()}, (0, 0, 0))
+                beside = "".join(bit(joined(what, east=state)["east"] not in ("none", "false")) for what in (fence, bars, wall))
+                line, cross = joined(wall, up=state, east=IRON, west=IRON), joined(wall, up=state, east=IRON, west=IRON, north=IRON, south=IRON)
+                above = bit(line["up"] == "true") + "".join(bit(cross[side] == "tall") for side in ("north", "west", "south", "east")) + bit(cross["up"] == "true")
+                self.assertEqual(f"{beside} {above}", said, state)
+                asked += 1
+        self.assertGreater(asked, 1000)
+
+    def test_joins_are_judged_from_the_whole_state_of_a_neighbour(self) -> None:
+        base, fence = [((0, 0, 0), IRON, "row"), ((1, 0, 0), IRON, "row")], "minecraft:dark_oak_fence"
+        for full in ("minecraft:spruce_slab[type=double]", "neutron:riveted_iron_upright_slab[side=double]"):
+            self.assertTrue(check(Placed("row", [*base, ((0, 0, 1), f"{fence}[east=true]", "row"), ((1, 0, 1), full, "row")])).ok, full)
+            self.one(Placed("row", [*base, ((0, 0, 1), fence, "row"), ((1, 0, 1), full, "row")]), JOINED, "east=true")
+        for height, ok in (("tall", True), ("low", False)):
+            row = [((0, 0, 0), f"minecraft:cobbled_deepslate_wall[east={height}]", "row"), ((1, 0, 0), IRON, "row"), ((0, 0, 1), "minecraft:spruce_trapdoor[half=bottom,open=false]", "row")]
+            self.assertEqual(check(Placed("row", row)).faults[JOINED] == [], ok, height)
 
     def test_a_ship_is_compared_as_each_of_its_parts_is_drawn(self) -> None:
         """Two posts of two meshes: side by side the game joins them, but nobody draws the rails."""
