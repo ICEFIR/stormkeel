@@ -55,7 +55,6 @@ public final class NeutronSimManager {
         }
     }
 
-    private volatile SubLevelAdapter subLevelAdapter = SubLevelAdapter.VANILLA_FALLBACK;
     private NativeSimBridge bridge;
     private NeutronWorldSavedData savedData;
     /** Strictly monotonic 20 Hz server tick counter (never incremented by command batches). */
@@ -94,16 +93,6 @@ public final class NeutronSimManager {
                 return size() > maxEntries;
             }
         };
-    }
-
-    public SubLevelAdapter subLevelAdapter() {
-        return subLevelAdapter;
-    }
-
-    public void setSubLevelAdapter(SubLevelAdapter adapter) {
-        if (adapter != null) {
-            this.subLevelAdapter = adapter;
-        }
     }
 
     public boolean isRunning() {
@@ -236,7 +225,7 @@ public final class NeutronSimManager {
                 );
             }
             // Register default canonical flagship graph slot 0 for immediate drydock/damage testing.
-            ensureCanonicalShipRegistered(1L, 0);
+            ensureCanonicalShipRegistered(SubLevelAdapter.MAIN_WORLD_SUBLEVEL_ID, 0);
         } catch (Throwable t) {
             NeutronMod.LOGGER.error(
                 "Failed to initialize Stormkeel Rust native sim bridge; running in degraded no-sim mode",

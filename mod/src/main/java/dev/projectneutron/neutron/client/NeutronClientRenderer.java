@@ -33,16 +33,9 @@ public final class NeutronClientRenderer {
     private static final List<NeutronBattleSnapshotPayload.DrydockHoloDto> ACTIVE_DRYDOCKS = new ArrayList<>();
     private static final ClientTrajectoryInterpolator INTERPOLATOR = new ClientTrajectoryInterpolator();
 
-    private static volatile SubLevelAdapter subLevelAdapter = SubLevelAdapter.VANILLA_FALLBACK;
     private static long lastFrameNanos = 0L;
 
     private NeutronClientRenderer() {}
-
-    public static void setSubLevelAdapter(SubLevelAdapter adapter) {
-        if (adapter != null) {
-            subLevelAdapter = adapter;
-        }
-    }
 
     public static void applyBattleSnapshot(NeutronBattleSnapshotPayload payload) {
         synchronized (STATE_LOCK) {
@@ -161,8 +154,8 @@ public final class NeutronClientRenderer {
             Matrix4f mat = poseStack.last().pose();
 
             for (NeutronBattleSnapshotPayload.ShieldDomeDto dome : shieldsCopy) {
-                Vec3 center = subLevelAdapter.toWorldPos(level, dome.subLevelId(), new Vec3(dome.x(), dome.y(), dome.z()));
-                if (center.distanceToSqr(cam) > 256.0 * 256.0) {
+                Vec3 center = SubLevelAdapter.toWorldPos(level, dome.subLevelId(), new Vec3(dome.x(), dome.y(), dome.z()));
+                if (center == null || center.distanceToSqr(cam) > 256.0 * 256.0) {
                     continue;
                 }
                 if (lines == null) {
@@ -173,8 +166,8 @@ public final class NeutronClientRenderer {
             }
 
             for (NeutronBattleSnapshotPayload.DrydockHoloDto holo : drydocksCopy) {
-                Vec3 origin = subLevelAdapter.toWorldPos(level, holo.subLevelId(), new Vec3(holo.x(), holo.y(), holo.z()));
-                if (origin.distanceToSqr(cam) > 256.0 * 256.0) {
+                Vec3 origin = SubLevelAdapter.toWorldPos(level, holo.subLevelId(), new Vec3(holo.x(), holo.y(), holo.z()));
+                if (origin == null || origin.distanceToSqr(cam) > 256.0 * 256.0) {
                     continue;
                 }
                 if (lines == null) {
@@ -186,12 +179,12 @@ public final class NeutronClientRenderer {
             }
 
             for (ActorSnapshot actor : actorSnapshots) {
-                Vec3 pos = subLevelAdapter.toWorldPos(
+                Vec3 pos = SubLevelAdapter.toWorldPos(
                     level,
                     actor.subLevelId(),
                     new Vec3(actor.x(), actor.y(), actor.z())
                 );
-                if (pos.distanceToSqr(cam) > 384.0 * 384.0) {
+                if (pos == null || pos.distanceToSqr(cam) > 384.0 * 384.0) {
                     continue;
                 }
                 if (lines == null) {

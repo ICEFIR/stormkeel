@@ -29,8 +29,9 @@ public final class ViscousTurbineBlock extends Block {
     @Override
     protected void onRemove(BlockState state, Level level, BlockPos pos, BlockState newState, boolean movedByPiston) {
         if (!level.isClientSide && !state.is(newState.getBlock())) {
+            SubLevelAdapter.Anchor anchor = SubLevelAdapter.anchorOf(level, pos);
             boolean removedDrydockHolo = NeutronSimManager.getInstance().removeTurbineValve(
-                level.dimension(), SubLevelAdapter.MAIN_WORLD_SUBLEVEL_ID, pos
+                level.dimension(), anchor.subLevelId(), anchor.localPos()
             );
             if (removedDrydockHolo && level instanceof ServerLevel serverLevel) {
                 NeutronSimManager.getInstance().broadcastDimensionSnapshot(serverLevel);
@@ -57,7 +58,9 @@ public final class ViscousTurbineBlock extends Block {
         if (!mgr.allowPlayerInteraction(player.getUUID(), NeutronSimManager.BLOCK_INTERACT_COOLDOWN_TICKS)) {
             return InteractionResult.CONSUME;
         }
-        boolean closed = mgr.toggleValveClosed(serverLevel.dimension(), SubLevelAdapter.MAIN_WORLD_SUBLEVEL_ID, pos);
+        SubLevelAdapter.Anchor anchor = SubLevelAdapter.anchorOf(level, pos);
+        BlockPos local = anchor.localPos();
+        boolean closed = mgr.toggleValveClosed(serverLevel.dimension(), anchor.subLevelId(), local);
 
         if (mgr.isRunning()) {
             int tag = mgr.nextTag();
@@ -69,8 +72,8 @@ public final class ViscousTurbineBlock extends Block {
                         NativeSimBridge.SOUND_VALVE_CRANK,
                         NativeSimBridge.AUDIO_PRIORITY_P0_CRITICAL,
                         1,
-                        0L,
-                        pos.getX() + 0.5f, pos.getY() + 0.5f, pos.getZ() + 0.5f,
+                        anchor.subLevelId(),
+                        local.getX() + 0.5f, local.getY() + 0.5f, local.getZ() + 0.5f,
                         1.0f, closed ? 0.90f : 1.12f, 0.0f, 0
                     );
                 }

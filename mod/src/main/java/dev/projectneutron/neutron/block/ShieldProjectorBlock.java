@@ -39,7 +39,8 @@ public final class ShieldProjectorBlock extends Block {
     protected void onRemove(BlockState state, Level level, BlockPos pos, BlockState newState, boolean movedByPiston) {
         if (!level.isClientSide && !state.is(newState.getBlock()) && level instanceof ServerLevel serverLevel) {
             NeutronSimManager mgr = NeutronSimManager.getInstance();
-            mgr.removeShieldProjector(serverLevel.dimension(), SubLevelAdapter.MAIN_WORLD_SUBLEVEL_ID, pos);
+            SubLevelAdapter.Anchor anchor = SubLevelAdapter.anchorOf(level, pos);
+            mgr.removeShieldProjector(serverLevel.dimension(), anchor.subLevelId(), anchor.localPos());
             mgr.broadcastDimensionSnapshot(serverLevel);
         }
         super.onRemove(state, level, pos, newState, movedByPiston);
@@ -63,7 +64,9 @@ public final class ShieldProjectorBlock extends Block {
         if (!mgr.allowPlayerInteraction(player.getUUID(), NeutronSimManager.BLOCK_INTERACT_COOLDOWN_TICKS)) {
             return InteractionResult.CONSUME;
         }
-        int shieldType = mgr.cycleShieldType(serverLevel.dimension(), SubLevelAdapter.MAIN_WORLD_SUBLEVEL_ID, pos);
+        SubLevelAdapter.Anchor anchor = SubLevelAdapter.anchorOf(level, pos);
+        BlockPos local = anchor.localPos();
+        int shieldType = mgr.cycleShieldType(serverLevel.dimension(), anchor.subLevelId(), local);
         mgr.broadcastDimensionSnapshot(serverLevel);
         String name = SHIELD_NAMES[Math.floorMod(shieldType, SHIELD_NAMES.length)];
 
@@ -80,8 +83,8 @@ public final class ShieldProjectorBlock extends Block {
                     NativeSimBridge.SOUND_CRYSTAL_SOCKET,
                     NativeSimBridge.AUDIO_PRIORITY_P1_COMBAT,
                     2,
-                    0L,
-                    pos.getX() + 0.5f, pos.getY() + 0.5f, pos.getZ() + 0.5f,
+                    anchor.subLevelId(),
+                    local.getX() + 0.5f, local.getY() + 0.5f, local.getZ() + 0.5f,
                     1.0f, 1.0f + shieldType * 0.06f, 0.0f, 0
                 );
                 b.queueEvalTypedShieldHit(

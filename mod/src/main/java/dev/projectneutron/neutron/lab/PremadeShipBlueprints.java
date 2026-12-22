@@ -336,9 +336,7 @@ public final class PremadeShipBlueprints {
     }
 
     private static boolean place(ServerLevel level, BlockPos pos, BlockState state, int[] stats) {
-        BlockState existing = NeutronSimManager.getInstance()
-            .subLevelAdapter()
-            .getBlockState(level, SubLevelAdapter.MAIN_WORLD_SUBLEVEL_ID, pos);
+        BlockState existing = SubLevelAdapter.getBlockState(level, SubLevelAdapter.MAIN_WORLD_SUBLEVEL_ID, pos);
         if (existing.getDestroySpeed(level, pos) < 0.0f) {
             return false;
         }
