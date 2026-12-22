@@ -236,6 +236,14 @@
         "": 0
       }
     },
+    "neutron:white_ceramic_upright_slab": {
+      "default": {
+        "side": "north"
+      },
+      "light": {
+        "": 0
+      }
+    },
     "neutron:white_ceramic_wall": {
       "default": {
         "north": "none",
@@ -259,6 +267,32 @@
     "neutron:gold_trim": {
       "default": {
         "axis": "y"
+      },
+      "light": {
+        "": 0
+      }
+    },
+    "neutron:gold_trim_stairs": {
+      "default": {
+        "facing": "north",
+        "half": "bottom",
+        "shape": "straight"
+      },
+      "light": {
+        "": 0
+      }
+    },
+    "neutron:gold_trim_slab": {
+      "default": {
+        "type": "bottom"
+      },
+      "light": {
+        "": 0
+      }
+    },
+    "neutron:gold_trim_upright_slab": {
+      "default": {
+        "side": "north"
       },
       "light": {
         "": 0
@@ -302,9 +336,48 @@
         "": 0
       }
     },
+    "neutron:dusk_plate": {
+      "default": {},
+      "light": {
+        "": 0
+      }
+    },
+    "neutron:dusk_plate_stairs": {
+      "default": {
+        "facing": "north",
+        "half": "bottom",
+        "shape": "straight"
+      },
+      "light": {
+        "": 0
+      }
+    },
+    "neutron:dusk_plate_slab": {
+      "default": {
+        "type": "bottom"
+      },
+      "light": {
+        "": 0
+      }
+    },
+    "neutron:dusk_plate_upright_slab": {
+      "default": {
+        "side": "north"
+      },
+      "light": {
+        "": 0
+      }
+    },
+    "neutron:dusk_window": {
+      "default": {},
+      "light": {
+        "": 6
+      }
+    },
     "neutron:crystal_panel": {
       "default": {
-        "lit": "true"
+        "lit": "true",
+        "tone": "calm"
       },
       "light": {
         "lit=false": 0,
@@ -314,6 +387,16 @@
     "neutron:crystal_panel_slab": {
       "default": {
         "type": "bottom",
+        "lit": "true"
+      },
+      "light": {
+        "lit=false": 0,
+        "lit=true": 10
+      }
+    },
+    "neutron:crystal_panel_upright_slab": {
+      "default": {
+        "side": "north",
         "lit": "true"
       },
       "light": {
@@ -340,6 +423,30 @@
         "tone=calm": 6,
         "tone=amber": 9,
         "tone=gold": 12
+      }
+    },
+    "neutron:petal_glass_vein": {
+      "default": {
+        "tone": "calm",
+        "axis": "z",
+        "vein": "point_down"
+      },
+      "light": {
+        "tone=calm": 6,
+        "tone=amber": 9,
+        "tone=gold": 12
+      }
+    },
+    "neutron:crystal_window": {
+      "default": {
+        "facing": "north",
+        "up": "false",
+        "right": "false",
+        "down": "false",
+        "left": "false"
+      },
+      "light": {
+        "": 7
       }
     },
     "neutron:blossom_lamp": {
@@ -838,6 +945,24 @@
       "result": "neutron:white_ceramic_slab",
       "count": 2
     },
+    "neutron:white_ceramic_upright_slab": {
+      "width": 1,
+      "grid": [
+        "neutron:white_ceramic",
+        "neutron:white_ceramic",
+        "neutron:white_ceramic"
+      ],
+      "result": "neutron:white_ceramic_upright_slab",
+      "count": 6
+    },
+    "neutron:white_ceramic_upright_slab_from_stonecutting": {
+      "width": 0,
+      "grid": [
+        "neutron:white_ceramic"
+      ],
+      "result": "neutron:white_ceramic_upright_slab",
+      "count": 2
+    },
     "neutron:white_ceramic_wall": {
       "width": 3,
       "grid": [
@@ -890,6 +1015,66 @@
       ],
       "result": "neutron:gold_trim",
       "count": 16
+    },
+    "neutron:gold_trim_stairs": {
+      "width": 3,
+      "grid": [
+        "neutron:gold_trim",
+        "minecraft:air",
+        "minecraft:air",
+        "neutron:gold_trim",
+        "neutron:gold_trim",
+        "minecraft:air",
+        "neutron:gold_trim",
+        "neutron:gold_trim",
+        "neutron:gold_trim"
+      ],
+      "result": "neutron:gold_trim_stairs",
+      "count": 4
+    },
+    "neutron:gold_trim_stairs_from_stonecutting": {
+      "width": 0,
+      "grid": [
+        "neutron:gold_trim"
+      ],
+      "result": "neutron:gold_trim_stairs",
+      "count": 1
+    },
+    "neutron:gold_trim_slab": {
+      "width": 3,
+      "grid": [
+        "neutron:gold_trim",
+        "neutron:gold_trim",
+        "neutron:gold_trim"
+      ],
+      "result": "neutron:gold_trim_slab",
+      "count": 6
+    },
+    "neutron:gold_trim_slab_from_stonecutting": {
+      "width": 0,
+      "grid": [
+        "neutron:gold_trim"
+      ],
+      "result": "neutron:gold_trim_slab",
+      "count": 2
+    },
+    "neutron:gold_trim_upright_slab": {
+      "width": 1,
+      "grid": [
+        "neutron:gold_trim",
+        "neutron:gold_trim",
+        "neutron:gold_trim"
+      ],
+      "result": "neutron:gold_trim_upright_slab",
+      "count": 6
+    },
+    "neutron:gold_trim_upright_slab_from_stonecutting": {
+      "width": 0,
+      "grid": [
+        "neutron:gold_trim"
+      ],
+      "result": "neutron:gold_trim_upright_slab",
+      "count": 2
     },
     "neutron:vermilion_inlay": {
       "width": 3,
@@ -983,6 +1168,98 @@
       "result": "neutron:dusk_rib_slab",
       "count": 2
     },
+    "neutron:dusk_plate": {
+      "width": 3,
+      "grid": [
+        "minecraft:polished_deepslate",
+        "minecraft:polished_deepslate",
+        "minecraft:polished_deepslate",
+        "minecraft:polished_deepslate",
+        "minecraft:iron_ingot",
+        "minecraft:polished_deepslate",
+        "minecraft:polished_deepslate",
+        "minecraft:polished_deepslate",
+        "minecraft:polished_deepslate"
+      ],
+      "result": "neutron:dusk_plate",
+      "count": 8
+    },
+    "neutron:dusk_plate_stairs": {
+      "width": 3,
+      "grid": [
+        "neutron:dusk_plate",
+        "minecraft:air",
+        "minecraft:air",
+        "neutron:dusk_plate",
+        "neutron:dusk_plate",
+        "minecraft:air",
+        "neutron:dusk_plate",
+        "neutron:dusk_plate",
+        "neutron:dusk_plate"
+      ],
+      "result": "neutron:dusk_plate_stairs",
+      "count": 4
+    },
+    "neutron:dusk_plate_stairs_from_stonecutting": {
+      "width": 0,
+      "grid": [
+        "neutron:dusk_plate"
+      ],
+      "result": "neutron:dusk_plate_stairs",
+      "count": 1
+    },
+    "neutron:dusk_plate_slab": {
+      "width": 3,
+      "grid": [
+        "neutron:dusk_plate",
+        "neutron:dusk_plate",
+        "neutron:dusk_plate"
+      ],
+      "result": "neutron:dusk_plate_slab",
+      "count": 6
+    },
+    "neutron:dusk_plate_slab_from_stonecutting": {
+      "width": 0,
+      "grid": [
+        "neutron:dusk_plate"
+      ],
+      "result": "neutron:dusk_plate_slab",
+      "count": 2
+    },
+    "neutron:dusk_plate_upright_slab": {
+      "width": 1,
+      "grid": [
+        "neutron:dusk_plate",
+        "neutron:dusk_plate",
+        "neutron:dusk_plate"
+      ],
+      "result": "neutron:dusk_plate_upright_slab",
+      "count": 6
+    },
+    "neutron:dusk_plate_upright_slab_from_stonecutting": {
+      "width": 0,
+      "grid": [
+        "neutron:dusk_plate"
+      ],
+      "result": "neutron:dusk_plate_upright_slab",
+      "count": 2
+    },
+    "neutron:dusk_window": {
+      "width": 3,
+      "grid": [
+        "neutron:dusk_plate",
+        "minecraft:glass",
+        "neutron:dusk_plate",
+        "minecraft:glass",
+        "minecraft:glowstone_dust",
+        "minecraft:glass",
+        "neutron:dusk_plate",
+        "minecraft:glass",
+        "neutron:dusk_plate"
+      ],
+      "result": "neutron:dusk_window",
+      "count": 4
+    },
     "neutron:crystal_panel": {
       "width": 3,
       "grid": [
@@ -1017,6 +1294,24 @@
       "result": "neutron:crystal_panel_slab",
       "count": 2
     },
+    "neutron:crystal_panel_upright_slab": {
+      "width": 1,
+      "grid": [
+        "neutron:crystal_panel",
+        "neutron:crystal_panel",
+        "neutron:crystal_panel"
+      ],
+      "result": "neutron:crystal_panel_upright_slab",
+      "count": 6
+    },
+    "neutron:crystal_panel_upright_slab_from_stonecutting": {
+      "width": 0,
+      "grid": [
+        "neutron:crystal_panel"
+      ],
+      "result": "neutron:crystal_panel_upright_slab",
+      "count": 2
+    },
     "neutron:petal_glass": {
       "width": 3,
       "grid": [
@@ -1045,6 +1340,38 @@
       ],
       "result": "neutron:petal_glass_panel",
       "count": 16
+    },
+    "neutron:petal_glass_vein": {
+      "width": 3,
+      "grid": [
+        "neutron:petal_glass",
+        "neutron:petal_glass",
+        "neutron:petal_glass",
+        "neutron:petal_glass",
+        "minecraft:lapis_lazuli",
+        "neutron:petal_glass",
+        "neutron:petal_glass",
+        "neutron:petal_glass",
+        "neutron:petal_glass"
+      ],
+      "result": "neutron:petal_glass_vein",
+      "count": 8
+    },
+    "neutron:crystal_window": {
+      "width": 3,
+      "grid": [
+        "neutron:crystal_panel",
+        "neutron:crystal_panel",
+        "neutron:crystal_panel",
+        "neutron:crystal_panel",
+        "minecraft:gold_ingot",
+        "neutron:crystal_panel",
+        "neutron:crystal_panel",
+        "neutron:crystal_panel",
+        "neutron:crystal_panel"
+      ],
+      "result": "neutron:crystal_window",
+      "count": 8
     },
     "neutron:blossom_lamp": {
       "width": 3,
