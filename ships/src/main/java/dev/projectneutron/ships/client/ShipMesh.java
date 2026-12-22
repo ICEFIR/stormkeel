@@ -69,14 +69,31 @@ final class ShipMesh {
         }
     }
 
+    /** Whatever a model does wrong, nothing of the half-built section stays behind. */
     private Map<RenderType, VertexBuffer> build(SectionPos section) {
         Map<RenderType, VertexBuffer> result = new HashMap<>();
+        Map<RenderType, ByteBufferBuilder> memory = new HashMap<>();
+        boolean done = false;
+        try {
+            build(section, memory, result);
+            done = true;
+            return result;
+        } finally {
+            ModelBlockRenderer.clearCache();
+            VertexBuffer.unbind();
+            memory.values().forEach(ByteBufferBuilder::close);
+            if (!done) {
+                free(result);
+            }
+        }
+    }
+
+    private void build(SectionPos section, Map<RenderType, ByteBufferBuilder> memory, Map<RenderType, VertexBuffer> result) {
         if (ship.level.isOutsideBuildHeight(section.minBlockY()) || !ship.level.getChunkSource().hasChunk(section.x(), section.z())
             || ship.level.getChunk(section.x(), section.z()).getSection(ship.level.getSectionIndexFromSectionY(section.y())).hasOnlyAir()) {
-            return result;
+            return;
         }
         BlockRenderDispatcher blocks = Minecraft.getInstance().getBlockRenderer();
-        Map<RenderType, ByteBufferBuilder> memory = new HashMap<>();
         Map<RenderType, BufferBuilder> builders = new HashMap<>();
         PoseStack pose = new PoseStack();
         RandomSource random = RandomSource.create();
@@ -100,7 +117,6 @@ final class ShipMesh {
                 pose.popPose();
             }
         }
-        ModelBlockRenderer.clearCache();
         // Flywheel adds visuals when vanilla compiles a section; this is the ship's section compile.
         for (BlockEntity blockEntity : ship.level.getChunk(section.x(), section.z()).getBlockEntities().values()) {
             if (SectionPos.blockToSectionCoord(blockEntity.getBlockPos().getY()) == section.y()) {
@@ -111,14 +127,11 @@ final class ShipMesh {
             MeshData mesh = builder.build();
             if (mesh != null) {
                 VertexBuffer buffer = new VertexBuffer(VertexBuffer.Usage.STATIC);
+                result.put(layer, buffer);
                 buffer.bind();
                 buffer.upload(mesh);
-                result.put(layer, buffer);
             }
         });
-        VertexBuffer.unbind();
-        memory.values().forEach(ByteBufferBuilder::close);
-        return result;
     }
 
     private static BufferBuilder builder(RenderType layer, Map<RenderType, ByteBufferBuilder> memory, Map<RenderType, BufferBuilder> builders) {
@@ -130,7 +143,15 @@ final class ShipMesh {
     /** @param modelView world view matrix times ship rotation; {@code hostCamera} is the camera in host coordinates */
     void draw(RenderType layer, Matrix4f modelView, Matrix4f projection, Vec3 hostCamera) {
         layer.setupRenderState();
-        ShaderInstance shader = RenderSystem.getShader();
+        try {
+            draw(layer, RenderSystem.getShader(), modelView, projection, hostCamera);
+        } finally {
+            VertexBuffer.unbind();
+            layer.clearRenderState();
+        }
+    }
+
+    private void draw(RenderType layer, ShaderInstance shader, Matrix4f modelView, Matrix4f projection, Vec3 hostCamera) {
         shader.setDefaultUniforms(VertexFormat.Mode.QUADS, modelView, projection, Minecraft.getInstance().getWindow());
         shader.apply();
         sections.forEach((key, layers) -> {
@@ -151,8 +172,6 @@ final class ShipMesh {
             shader.CHUNK_OFFSET.set(0f, 0f, 0f);
         }
         shader.clear();
-        VertexBuffer.unbind();
-        layer.clearRenderState();
     }
 
     void close() {

@@ -128,7 +128,13 @@ public final class ClientShips {
     private static void remove(int id) {
         ClientShip ship = SHIPS.remove(id);
         if (ship != null) {
+            REQUESTED_SCREENS.values().removeIf(from -> from == ship);
+            if (screenShip == ship) { // Its screen would act on the world instead.
+                screenShip = null;
+                Minecraft.getInstance().setScreen(null);
+            }
             ship.mesh.close();
+            ship.level.free();
             NeoForge.EVENT_BUS.post(new LevelEvent.Unload(ship.level)); // Frees Flywheel's engine for this level.
             if (target != null && target.ship == ship) {
                 target = null;

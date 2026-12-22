@@ -134,22 +134,29 @@ final class ShipRenderer {
         dispatcher.prepare(ship.level, view.camera, null);
         // Create culls belt items against this frustum, so it must be the ship's view of the camera.
         minecraft.levelRenderer.prepareCullFrustum(view.cameraPos, view.modelView, view.projection);
-        ClientFrame.run(ship, null, () -> {
-            for (ChunkPos chunk : ChunkPos.rangeClosed(new ChunkPos(ship.origin), new ChunkPos(ship.origin.offset(ship.size))).toList()) {
-                for (BlockEntity blockEntity : ship.level.getChunk(chunk.x, chunk.z).getBlockEntities().values()) {
-                    if (flywheel && VisualizationHelper.skipVanillaRender(blockEntity)) {
-                        continue;
-                    }
-                    BlockPos pos = blockEntity.getBlockPos();
-                    PoseStack stack = view.poseStack();
-                    stack.translate(pos.getX() - view.cameraPos.x, pos.getY() - view.cameraPos.y, pos.getZ() - view.cameraPos.z);
-                    dispatcher.render(blockEntity, view.partialTick, stack, buffers);
+        try {
+            ClientFrame.run(ship, null, () -> drawBlockEntities(ship, view, dispatcher, buffers, flywheel));
+            buffers.endBatch();
+        } finally { // Or the world would be drawn as seen from the ship.
+            dispatcher.prepare(minecraft.level, worldCamera, minecraft.hitResult);
+            minecraft.levelRenderer.prepareCullFrustum(view.worldCameraPos, view.worldModelView, view.projection);
+        }
+    }
+
+    private static void drawBlockEntities(
+        ClientShip ship, View view, BlockEntityRenderDispatcher dispatcher, MultiBufferSource buffers, boolean flywheel
+    ) {
+        for (ChunkPos chunk : ChunkPos.rangeClosed(new ChunkPos(ship.origin), new ChunkPos(ship.origin.offset(ship.size))).toList()) {
+            for (BlockEntity blockEntity : ship.level.getChunk(chunk.x, chunk.z).getBlockEntities().values()) {
+                if (flywheel && VisualizationHelper.skipVanillaRender(blockEntity)) {
+                    continue;
                 }
+                BlockPos pos = blockEntity.getBlockPos();
+                PoseStack stack = view.poseStack();
+                stack.translate(pos.getX() - view.cameraPos.x, pos.getY() - view.cameraPos.y, pos.getZ() - view.cameraPos.z);
+                dispatcher.render(blockEntity, view.partialTick, stack, buffers);
             }
-        });
-        buffers.endBatch();
-        dispatcher.prepare(minecraft.level, worldCamera, minecraft.hitResult);
-        minecraft.levelRenderer.prepareCullFrustum(view.worldCameraPos, view.worldModelView, view.projection);
+        }
     }
 
     private static void drawEntities(ClientShip ship, View view) {
@@ -158,6 +165,15 @@ final class ShipRenderer {
         MultiBufferSource.BufferSource buffers = minecraft.renderBuffers().bufferSource();
         boolean flywheel = VisualizationManager.supportsVisualization(ship.level);
         dispatcher.prepare(ship.level, view.camera, null);
+        try {
+            drawEntities(ship, view, dispatcher, buffers, flywheel);
+            buffers.endBatch();
+        } finally {
+            dispatcher.prepare(minecraft.level, view.worldCamera, minecraft.crosshairPickEntity);
+        }
+    }
+
+    private static void drawEntities(ClientShip ship, View view, EntityRenderDispatcher dispatcher, MultiBufferSource buffers, boolean flywheel) {
         for (Entity entity : ship.level.entitiesForRendering()) {
             if (flywheel && VisualizationHelper.skipVanillaRender(entity)) {
                 continue;
@@ -174,8 +190,6 @@ final class ShipRenderer {
                 dispatcher.getPackedLightCoords(entity, view.partialTick)
             );
         }
-        buffers.endBatch();
-        dispatcher.prepare(minecraft.level, view.worldCamera, minecraft.crosshairPickEntity);
     }
 
     private static void drawOutline(ClientShip ship, View view) {
@@ -197,9 +211,12 @@ final class ShipRenderer {
         ship.mesh.draw(RenderType.translucent(), view.modelView, view.projection, view.cameraPos);
         if (ClientShips.target() != null && ClientShips.target().ship() == ship) {
             DefaultSuperRenderTypeBuffer buffer = DefaultSuperRenderTypeBuffer.getInstance();
-            Outliner.getInstance().renderOutlines(view.poseStack(), buffer, view.cameraPos, view.partialTick);
-            buffer.draw();
-            RenderSystem.enableCull();
+            try {
+                Outliner.getInstance().renderOutlines(view.poseStack(), buffer, view.cameraPos, view.partialTick);
+                buffer.draw();
+            } finally {
+                RenderSystem.enableCull();
+            }
         }
     }
 }

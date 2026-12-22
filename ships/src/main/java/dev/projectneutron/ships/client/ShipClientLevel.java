@@ -1,7 +1,9 @@
 package dev.projectneutron.ships.client;
 
+import com.mojang.blaze3d.vertex.VertexBuffer;
 import dev.engine_room.flywheel.api.visualization.VisualizationLevel;
 import dev.projectneutron.ships.ShipHostLevel;
+import java.util.List;
 import java.util.function.Supplier;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientChunkCache;
@@ -35,6 +37,7 @@ import org.jetbrains.annotations.Nullable;
 public final class ShipClientLevel extends ClientLevel implements VisualizationLevel {
     private final ClientShip ship;
     private final ClientLevel world;
+    private final Renderer renderer;
     private boolean seeThroughEdge;
 
     private ShipClientLevel(ClientShip ship, ClientLevel world, ClientPacketListener connection, Renderer renderer, int chunkRadius) {
@@ -45,6 +48,7 @@ public final class ShipClientLevel extends ClientLevel implements VisualizationL
         );
         this.ship = ship;
         this.world = world;
+        this.renderer = renderer;
         renderer.ship = ship;
         renderer.level = this;
         chunkSource = new ShipChunkCache(this, chunkRadius);
@@ -56,6 +60,15 @@ public final class ShipClientLevel extends ClientLevel implements VisualizationL
         ChunkPos centre = new ChunkPos(origin.offset(size.getX() / 2, 0, size.getZ() / 2));
         level.getChunkSource().updateViewCenter(centre.x, centre.z);
         return level;
+    }
+
+    /** Frees what the graphics card holds for this level. On the render thread, once. */
+    void free() {
+        List.of(renderer.starBuffer, renderer.skyBuffer, renderer.darkBuffer).forEach(VertexBuffer::close);
+    }
+
+    boolean isClosed() {
+        return renderer.starBuffer.isInvalid() && renderer.skyBuffer.isInvalid() && renderer.darkBuffer.isInvalid();
     }
 
     /** Vanilla only runs the light engine of the level it renders. */
