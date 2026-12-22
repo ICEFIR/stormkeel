@@ -2,9 +2,13 @@ package dev.projectneutron.neutron.sim;
 
 import org.junit.jupiter.api.Test;
 
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -38,8 +42,13 @@ class FfiRoundTripTest {
             assertFalse(bridge.queueMarketTrade(2, 0, 1, NativeSimBridge.MAX_TRADE_QTY + 1, 0, true));
             assertFalse(bridge.queueEvalSalvage(3, -1L, 1.0f, true));
 
-            assertEquals(NativeSimBridge.STATUS_BUFFER_TOO_SMALL, bridge.importWorldSnapshot(null));
-            assertEquals(NativeSimBridge.STATUS_BUFFER_TOO_SMALL, bridge.importWorldSnapshot("invalid toml ["));
+            NativeSimBridge.WorldState before = bridge.worldState();
+            byte[] stored = bridge.exportWorldSnapshot();
+            for (byte[] bad : new byte[][] {null, {}, "not a snapshot at all".getBytes(StandardCharsets.UTF_8), Arrays.copyOf(stored, stored.length / 2)}) {
+                String why = assertThrows(IllegalStateException.class, () -> bridge.importWorldSnapshot(bad)).getMessage();
+                assertFalse(why.isBlank());
+            }
+            assertEquals(before, bridge.worldState(), "a refused snapshot changes nothing");
         }
     }
 
@@ -61,7 +70,7 @@ class FfiRoundTripTest {
         try (NativeSimBridge primary = new NativeSimBridge(8192, 8192);
              NativeSimBridge restored = new NativeSimBridge(8192, 8192)) {
             assertTrue(primary.queueStepMacroHours(1, 4));
-            assertTrue(primary.queueMarketTrade(10, 0, 1, 20, 900, false)); // Allied buy 20 Honey at Ferracrest
+            assertTrue(primary.queueMarketTrade(10, 0, 1, 20, 900, false)); // Allied buy 20 Honey in the Solaric trade capital
             assertTrue(primary.queueMarketTrade(11, 0, 1, 20, 900, true));  // Sell 20 Honey back immediately
             assertTrue(primary.queueEvalSalvage(20, 65_000L, 0.80f, true));  // EMP capture
             assertTrue(primary.queueEvalSalvage(21, 65_000L, 0.15f, false)); // Vaporized
@@ -123,8 +132,8 @@ class FfiRoundTripTest {
             assertEquals(1, restored.lastEventCount());
             assertTrue(restored.queueStepMacroHours(98, 5));
 
-            String snapshot = primary.exportWorldSnapshot();
-            assertEquals(NativeSimBridge.STATUS_OK, restored.importWorldSnapshot(snapshot));
+            restored.importWorldSnapshot(primary.exportWorldSnapshot());
+            assertEquals(primary.worldState(), restored.worldState());
             assertEquals(0, restored.lastEventCount(), "snapshot import must clear stale Java event count");
 
             assertTrue(primary.queueStepMacroHours(40, 2));
