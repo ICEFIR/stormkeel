@@ -19,7 +19,7 @@
       "uvlock": true
     },
     "side=double": {
-      "model": "neutron:block/brass_plate"
+      "model": "neutron:block/brass_plate_faint"
     }
   }
 }

@@ -142,7 +142,27 @@ class FactionBlockTiles(unittest.TestCase):
     def test_window_rings_run_on_and_the_middle_is_clear(self) -> None:
         both = fb.crystal_window(0b1010).rows
         self.assertTrue(all(len(set(row)) == 1 for row in both))
-        self.assertEqual({"n"}, set("".join(fb.crystal_window(15).rows)))
+        self.assertEqual({"n"}, set("".join(fb.crystal_window(255).rows)))
+
+    def test_joined_tiles_draw_one_plate_of_any_outline(self) -> None:
+        """An L of blocks: one alone looks as before, the edge around all of them has no gap, and far inside every block shows the same middle."""
+        shape = {(x, y) for x in range(4) for y in range(5)} - {(x, y) for x in (2, 3) for y in (0, 1)}
+        near = [(0, -1), (1, 0), (0, 1), (-1, 0), (1, -1), (1, 1), (-1, 1), (-1, -1)]
+        mask = {(x, y): sum(1 << i for i, (dx, dy) in enumerate(near) if (x + dx, y + dy) in shape) for x, y in shape}
+        for name, draw in fb.JOINED.items():
+            with self.subTest(name):
+                if name in self.tiles and not name.endswith("_window") and not name.startswith("petal"):   # these are framed when alone too
+                    self.assertEqual(draw(0).pixels(), self.tiles[name].pixels())
+                middle = draw(255).pixels()
+                wall = {(16 * x + i, 16 * y + j): ink for (x, y), k in mask.items() for j, row in enumerate(draw(k).pixels()) for i, ink in enumerate(row)}
+                rim = {p for p in wall if any((p[0] + dx, p[1] + dy) not in wall for dx, dy in near)}
+                same = [p for p in rim if wall[p] == middle[p[1] % 16][p[0] % 16]]
+                self.assertTrue(not same or name.endswith("_glow") or name in ("hearth_window", "brass_window") and len(same) < len(rim) / 2, f"the edge has a gap at {same[:3]}")
+                self.assertEqual([], [p for p in wall if self._depth(p, wall, near) > 13 and wall[p] != middle[p[1] % 16][p[0] % 16]][:3], "a mark lies far inside")
+
+    @staticmethod
+    def _depth(p: tuple[int, int], wall: dict[tuple[int, int], object], near: list[tuple[int, int]]) -> int:
+        return next(d for d in range(1, 99) if any((p[0] + d * dx, p[1] + d * dy) not in wall for dx, dy in near)) - 1
 
     def test_committed_textures_match_the_drawings(self) -> None:
         try:
@@ -154,6 +174,9 @@ class FactionBlockTiles(unittest.TestCase):
                 rgba = im.convert("RGBA")
                 got = [[rgba.getpixel((x, y)) for x in range(16)] for y in range(16)]
             self.assertEqual(t.pixels(), got, f"{name}: run `just assets-gen`")
+        for name, sheet in fb.joined_sheets().items():
+            with Image.open(TEXTURES / f"{name}.png") as im:
+                self.assertEqual(gen.sheet_image(sheet).tobytes(), im.convert("RGBA").tobytes(), f"{name}: run `just assets-gen`")
 
 
 class CommittedScenes(unittest.TestCase):

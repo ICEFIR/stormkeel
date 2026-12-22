@@ -1,8 +1,8 @@
 {
   "parent": "minecraft:block/block",
   "textures": {
-    "all": "neutron:block/brass_plate",
-    "particle": "neutron:block/brass_plate"
+    "all": "neutron:block/brass_plate_faint",
+    "particle": "neutron:block/brass_plate_faint"
   },
   "elements": [
     {

@@ -709,11 +709,7 @@
     },
     "neutron:crystal_window": {
       "default": {
-        "facing": "north",
-        "up": "false",
-        "right": "false",
-        "down": "false",
-        "left": "false"
+        "facing": "north"
       },
       "light": {
         "": 7

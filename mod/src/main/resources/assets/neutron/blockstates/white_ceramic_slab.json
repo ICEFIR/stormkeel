@@ -4,7 +4,7 @@
       "model": "neutron:block/white_ceramic_slab"
     },
     "type=double": {
-      "model": "neutron:block/white_ceramic"
+      "model": "neutron:block/white_ceramic_faint"
     },
     "type=top": {
       "model": "neutron:block/white_ceramic_slab_top"

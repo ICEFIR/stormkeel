@@ -354,8 +354,8 @@ public final class BuildingBlockGameTests {
         BlockState flat = named("red_canvas_seam_slab").defaultBlockState().setValue(SlabBlock.WATERLOGGED, true);
         BlockState sheet = named("red_canvas_seam_upright_slab").defaultBlockState().setValue(UprightSlabBlock.WATERLOGGED, true).setValue(SeamedCanvas.UprightSlab.SEAM, SeamedCanvas.UprightSlab.Seam.UPRIGHT);
         Map<BlockState, List<BlockState>> wanted = Map.of(   // quarter turn clockwise, half turn, quarter turn back, mirrored north to south, mirrored east to west
-            openLeft(window, Direction.SOUTH), List.of(openLeft(window, Direction.WEST), openLeft(window, Direction.NORTH), openLeft(window, Direction.EAST), openRight(window, Direction.NORTH), openRight(window, Direction.SOUTH)),
-            openLeft(window, Direction.EAST), List.of(openLeft(window, Direction.SOUTH), openLeft(window, Direction.WEST), openLeft(window, Direction.NORTH), openRight(window, Direction.EAST), openRight(window, Direction.WEST)),
+            facing(window, Direction.SOUTH), List.of(facing(window, Direction.WEST), facing(window, Direction.NORTH), facing(window, Direction.EAST), facing(window, Direction.NORTH), facing(window, Direction.SOUTH)),
+            facing(window, Direction.EAST), List.of(facing(window, Direction.SOUTH), facing(window, Direction.WEST), facing(window, Direction.NORTH), facing(window, Direction.EAST), facing(window, Direction.WEST)),
             piece(vein, Direction.Axis.Z, PetalGlassVeinBlock.Vein.LEFT_1), List.of(
                 piece(vein, Direction.Axis.X, PetalGlassVeinBlock.Vein.LEFT_1), piece(vein, Direction.Axis.Z, PetalGlassVeinBlock.Vein.RIGHT_1), piece(vein, Direction.Axis.X, PetalGlassVeinBlock.Vein.RIGHT_1),
                 piece(vein, Direction.Axis.Z, PetalGlassVeinBlock.Vein.LEFT_1), piece(vein, Direction.Axis.Z, PetalGlassVeinBlock.Vein.RIGHT_1)),
@@ -382,12 +382,8 @@ public final class BuildingBlockGameTests {
         return names.chars().mapToObj(c -> state.setValue(property, c == 'x' ? Direction.Axis.X : Direction.Axis.Z)).toList();
     }
 
-    private static BlockState openLeft(BlockState window, Direction facing) {
-        return window.setValue(CrystalWindowBlock.FACING, facing).setValue(CrystalWindowBlock.LEFT, true);
-    }
-
-    private static BlockState openRight(BlockState window, Direction facing) {
-        return window.setValue(CrystalWindowBlock.FACING, facing).setValue(CrystalWindowBlock.RIGHT, true);
+    private static BlockState facing(BlockState window, Direction facing) {
+        return window.setValue(CrystalWindowBlock.FACING, facing);
     }
 
     private static BlockState piece(BlockState vein, Direction.Axis axis, PetalGlassVeinBlock.Vein piece) {
@@ -647,27 +643,16 @@ public final class BuildingBlockGameTests {
         return BuiltInRegistries.BLOCK.get(ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, id));
     }
 
+    /** A window goes on facing as the one it is added to, whichever way the player looks; alone it faces the player. */
     @GameTest(template = "empty")
-    public static void crystalWindowsFrameThemselves(GameTestHelper helper) {
+    public static void crystalWindowsFaceAsTheirNeighbour(GameTestHelper helper) {
+        BlockPos floor = new BlockPos(2, 1, 2);
+        helper.setBlock(floor, Blocks.STONE);
         Block window = BuildingBlocks.CRYSTAL_WINDOW.get();
-        for (int y = 1; y <= 3; y++) {
-            for (int x = 1; x <= 3; x++) {
-                BlockPos below = new BlockPos(x, y - 1, 2);
-                if (y == 1) {
-                    helper.setBlock(below, Blocks.STONE);
-                }
-                click(helper, window, below, Direction.UP, new Vec3(0.5, 1, 0.5), NORTHWARD);
-            }
-        }
-        for (int y = 1; y <= 3; y++) {
-            for (int x = 1; x <= 3; x++) {   // the player looks north at the south side, so left is west
-                BlockState state = helper.getBlockState(new BlockPos(x, y, 2));
-                boolean right = state.getValue(CrystalWindowBlock.LEFT) == x > 1 && state.getValue(CrystalWindowBlock.RIGHT) == x < 3 && state.getValue(CrystalWindowBlock.DOWN) == y > 1 && state.getValue(CrystalWindowBlock.UP) == y < 3;
-                helper.assertTrue(right && state.getValue(CrystalWindowBlock.FACING) == Direction.SOUTH, "at " + x + ", " + y + ": " + state);
-            }
-        }
-        helper.setBlock(new BlockPos(2, 3, 2), Blocks.AIR);
-        helper.assertTrue(!helper.getBlockState(new BlockPos(2, 2, 2)).getValue(CrystalWindowBlock.UP), "the frame must close where a block is taken out");
+        BlockState first = click(helper, window, floor, Direction.UP, new Vec3(0.5, 1, 0.5), NORTHWARD);
+        BlockState beside = click(helper, window, floor.above(), Direction.EAST, new Vec3(1, 0.5, 0.5), 90);
+        BlockState above = click(helper, window, floor.above(), Direction.UP, new Vec3(0.5, 1, 0.5), -90);
+        helper.assertTrue(first.getValue(CrystalWindowBlock.FACING) == Direction.SOUTH && beside.equals(first) && above.equals(first), "wanted three facing south, got " + first + ", " + beside + ", " + above);
         helper.succeed();
     }
 
