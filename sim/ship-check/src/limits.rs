@@ -25,5 +25,7 @@ pub const THIN: f64 = 1e-3;
 
 /// Depth that two solids may share and still only touch. Every proof keeps it above all rounding.
 pub const TOUCH: f64 = 1e-4;
+/// Gap up to which two parts that must touch do so, about: up to 0.0003 blocks more cannot be told apart.
+pub const NEAR: f64 = 0.01;
 /// The most a computed place may be off.
 pub const ROUND: f64 = 1e-6;
