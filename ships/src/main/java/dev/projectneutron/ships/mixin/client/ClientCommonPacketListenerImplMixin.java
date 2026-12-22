@@ -1,17 +1,20 @@
 package dev.projectneutron.ships.mixin.client;
 
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import dev.projectneutron.ships.client.ClientShips;
 import net.minecraft.client.multiplayer.ClientCommonPacketListenerImpl;
 import net.minecraft.network.protocol.Packet;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.ModifyVariable;
 
-/** Addresses block actions made aboard, or from a ship block's screen, to the ship. */
+/** Addresses block actions made aboard, or from a ship block's screen, to the ship. Those for a ship that is gone end here. */
 @Mixin(ClientCommonPacketListenerImpl.class)
 abstract class ClientCommonPacketListenerImplMixin {
-    @ModifyVariable(method = "send(Lnet/minecraft/network/protocol/Packet;)V", at = @At("HEAD"), argsOnly = true)
-    private Packet<?> neutron$addressToShip(Packet<?> packet) {
-        return ClientShips.address(packet);
+    @WrapMethod(method = "send(Lnet/minecraft/network/protocol/Packet;)V")
+    private void neutron$addressToShip(Packet<?> packet, Operation<Void> original) {
+        Packet<?> addressed = ClientShips.address(packet);
+        if (addressed != null) {
+            original.call(addressed);
+        }
     }
 }

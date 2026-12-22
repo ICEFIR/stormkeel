@@ -154,24 +154,27 @@ final class ShipMesh {
     private void draw(RenderType layer, ShaderInstance shader, Matrix4f modelView, Matrix4f projection, Vec3 hostCamera) {
         shader.setDefaultUniforms(VertexFormat.Mode.QUADS, modelView, projection, Minecraft.getInstance().getWindow());
         shader.apply();
-        sections.forEach((key, layers) -> {
-            VertexBuffer buffer = layers.get(layer);
-            if (buffer != null) {
-                BlockPos origin = SectionPos.of(key).origin();
-                if (shader.CHUNK_OFFSET != null) {
-                    shader.CHUNK_OFFSET.set(
-                        (float) (origin.getX() - hostCamera.x), (float) (origin.getY() - hostCamera.y), (float) (origin.getZ() - hostCamera.z)
-                    );
-                    shader.CHUNK_OFFSET.upload();
+        try {
+            sections.forEach((key, layers) -> {
+                VertexBuffer buffer = layers.get(layer);
+                if (buffer != null) {
+                    BlockPos origin = SectionPos.of(key).origin();
+                    if (shader.CHUNK_OFFSET != null) {
+                        shader.CHUNK_OFFSET.set(
+                            (float) (origin.getX() - hostCamera.x), (float) (origin.getY() - hostCamera.y), (float) (origin.getZ() - hostCamera.z)
+                        );
+                        shader.CHUNK_OFFSET.upload();
+                    }
+                    buffer.bind();
+                    buffer.draw();
                 }
-                buffer.bind();
-                buffer.draw();
+            });
+        } finally {
+            if (shader.CHUNK_OFFSET != null) {
+                shader.CHUNK_OFFSET.set(0f, 0f, 0f);
             }
-        });
-        if (shader.CHUNK_OFFSET != null) {
-            shader.CHUNK_OFFSET.set(0f, 0f, 0f);
+            shader.clear();
         }
-        shader.clear();
     }
 
     void close() {

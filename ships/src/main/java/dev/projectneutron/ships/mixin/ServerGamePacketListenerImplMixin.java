@@ -12,6 +12,7 @@ import net.minecraft.world.entity.RelativeMovement;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.AnvilMenu;
+import net.minecraft.world.inventory.MerchantMenu;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
@@ -42,6 +43,14 @@ abstract class ServerGamePacketListenerImplMixin {
         at = @At(value = "INVOKE", target = "Lnet/minecraft/world/inventory/AbstractContainerMenu;stillValid(Lnet/minecraft/world/entity/player/Player;)Z")
     )
     private boolean neutron$checkAboard(AbstractContainerMenu menu, Player user, Operation<Boolean> original) {
+        return ShipPlayer.isMenuValid(player, menu, () -> original.call(menu, user));
+    }
+
+    @WrapOperation(
+        method = "handleSelectTrade",
+        at = @At(value = "INVOKE", target = "Lnet/minecraft/world/inventory/MerchantMenu;stillValid(Lnet/minecraft/world/entity/player/Player;)Z")
+    )
+    private boolean neutron$checkTradeAboard(MerchantMenu menu, Player user, Operation<Boolean> original) {
         return ShipPlayer.isMenuValid(player, menu, () -> original.call(menu, user));
     }
 

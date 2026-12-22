@@ -13,7 +13,8 @@
     "PlayerMenuMixin",
     "RiderTravelMixin",
     "ServerCommonPacketListenerImplMixin",
-    "ServerGamePacketListenerImplMixin"
+    "ServerGamePacketListenerImplMixin",
+    "SignBlockEntityMixin"
   ],
   "client": [
     "client.ClientCommonPacketListenerImplMixin",
@@ -23,6 +24,7 @@
     "client.MinecraftMixin",
     "client.PlayerTravelMixin",
     "client.ScreenOpenerMixin",
+    "client.SignBlockEntityClientMixin",
     "client.SoundScapesMixin",
     "client.ValueSettingsClientMixin"
   ],

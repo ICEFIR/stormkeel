@@ -7,6 +7,8 @@ import io.netty.handler.codec.DecoderException;
 import java.util.List;
 import java.util.Set;
 import java.util.function.BiConsumer;
+import java.util.stream.Stream;
+import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Vec3i;
 import net.minecraft.network.RegistryFriendlyByteBuf;
@@ -21,10 +23,12 @@ import net.minecraft.network.protocol.game.GameProtocols;
 import net.minecraft.network.protocol.game.ServerGamePacketListener;
 import net.minecraft.network.protocol.game.ServerboundInteractPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
+import net.minecraft.network.protocol.game.ServerboundSignUpdatePacket;
 import net.minecraft.network.protocol.game.ServerboundUseItemOnPacket;
 import net.minecraft.network.protocol.game.ServerboundUseItemPacket;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.block.entity.SignBlockEntity;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
@@ -204,16 +208,14 @@ public final class ShipNetwork {
         send(player, new ToClient(shipId, packet));
     }
 
-    /** Sends it and returns how many bytes it is, before compression. */
-    static int sendMeasured(ServerPlayer player, int shipId, Packet<?> packet) {
-        ToClient payload = new ToClient(shipId, packet);
+    /** How many bytes it is on its way to this player, before compression. */
+    static int sizeOf(ServerPlayer player, int shipId, Packet<?> packet) {
         ByteBuf bytes = ByteBufAllocator.DEFAULT.buffer();
         try {
-            ToClient.CODEC.encode(new RegistryFriendlyByteBuf(bytes, player.registryAccess(), player.connection.getConnectionType()), payload);
+            ToClient.CODEC.encode(new RegistryFriendlyByteBuf(bytes, player.registryAccess(), player.connection.getConnectionType()), new ToClient(shipId, packet));
             return bytes.readableBytes();
         } finally {
             bytes.release();
-            send(player, payload);
         }
     }
 
@@ -226,6 +228,7 @@ public final class ShipNetwork {
                 case START_DESTROY_BLOCK, ABORT_DESTROY_BLOCK, STOP_DESTROY_BLOCK -> action.getPos();
                 default -> null; // Dropping or releasing an item is not about a block.
             };
+            case ServerboundSignUpdatePacket sign -> sign.getPos();
             // Create's value boxes, filters and machine screens. Other payloads name no block that could be checked.
             case ServerboundCustomPayloadPacket custom when custom.payload() instanceof BlockEntityConfigurationPacketAccessor machine ->
                 machine.neutron$pos();
@@ -236,7 +239,7 @@ public final class ShipNetwork {
     /** The only packets the envelope may carry. All others are refused, whatever they say. */
     static final Set<Class<?>> ABOARD = Set.of(
         ServerboundUseItemOnPacket.class, ServerboundUseItemPacket.class, ServerboundPlayerActionPacket.class, ServerboundInteractPacket.class,
-        ServerboundCustomPayloadPacket.class
+        ServerboundSignUpdatePacket.class, ServerboundCustomPayloadPacket.class
     );
 
     /**
@@ -253,8 +256,10 @@ public final class ShipNetwork {
         }
         if (packet instanceof ServerboundInteractPacket interact) {
             Entity target = interact.getTarget(ship.host);
-            return target != null && EntityTraffic.space(ship).inflate(1).contains(target.position()) && ShipPlayer.of(player).reaches(ship, target)
-                && ship.worldLevel().getWorldBorder().isWithinBounds(ship.pose().toWorld(target.position()));
+            return target != null && ShipPlayer.of(player).mayTouch(ship, target);
+        }
+        if (packet instanceof ServerboundSignUpdatePacket sign) {
+            return ShipPlayer.of(player).mayWrite(ship, sign.getPos());
         }
         BlockPos target = targetOf(packet);
         return target != null && ShipPlayer.of(player).mayTouch(ship, target);
@@ -273,6 +278,16 @@ public final class ShipNetwork {
         }
     }
 
+    /** Vanilla looks through the text first and writes it later, when the frame of the packet has closed. */
+    private static void writeSign(ServerPlayer player, ServerShip ship, ServerboundSignUpdatePacket packet) {
+        List<String> lines = Stream.of(packet.getLines()).map(ChatFormatting::stripFormatting).toList();
+        player.getTextFilter().processMessageBundle(lines).thenAcceptAsync(filtered -> {
+            if (ShipPlayer.of(player).mayWrite(ship, packet.getPos()) && ship.host.getBlockEntity(packet.getPos()) instanceof SignBlockEntity sign) {
+                ShipFrame.run(player, ship, () -> sign.updateSignText(player, packet.isFrontText(), filtered));
+            }
+        }, player.server);
+    }
+
     public static void handleInShip(ServerPlayer player, ToServer payload) {
         ServerShip ship = ServerShips.get().byId(payload.id);
         if (ship == null) {
@@ -282,10 +297,15 @@ public final class ShipNetwork {
             refuse(player, ship, payload.packet);
             return;
         }
+        if (payload.packet instanceof ServerboundSignUpdatePacket sign) {
+            writeSign(player, ship, sign);
+            return;
+        }
         Packet<ServerGamePacketListener> packet = uncheck(payload.packet);
         int worldSequence = player.connection.ackBlockChangesUpTo;
         player.connection.ackBlockChangesUpTo = -1;
         try {
+            ShipPlayer.of(player).actOn(targetOf(payload.packet), payload.packet instanceof ServerboundInteractPacket interact ? interact.getTarget(ship.host) : null);
             ShipFrame.run(player, ship, () -> {
                 packet.handle(player.connection);
                 if (player.connection.ackBlockChangesUpTo > -1) {

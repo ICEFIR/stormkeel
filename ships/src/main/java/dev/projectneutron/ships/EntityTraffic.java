@@ -25,6 +25,7 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.event.entity.EntityMountEvent;
 import net.neoforged.neoforge.network.bundle.PacketAndPayloadAcceptor;
+import org.jetbrains.annotations.Nullable;
 
 /**
  * Moves entities between the world and the ship they stand on. Aboard, an entity really lives in the host level:
@@ -55,6 +56,9 @@ final class EntityTraffic {
             }
         }
         for (ServerShip ship : ships.all()) {
+            if (ship.removal != null) {
+                continue;
+            }
             board(ship);
             ships.riders(ship).forEach(EntityTraffic::pickUp);
         }
@@ -130,7 +134,7 @@ final class EntityTraffic {
         }
         for (ServerShip ship : ServerShips.get().all()) {
             Vec3 hostPos = ship.pose().toHost(entity.position());
-            boolean byRider = ship.world == event.getLevel().dimension() && space(ship).contains(hostPos)
+            boolean byRider = ship.removal == null && ship.world == event.getLevel().dimension() && space(ship).contains(hostPos)
                 && ServerShips.get().riders(ship).stream().anyMatch(rider -> rider.feet().closerThan(hostPos, DROP_DISTANCE));
             if (byRider) {
                 event.setCanceled(true);
@@ -145,10 +149,12 @@ final class EntityTraffic {
 
     // --- Ship to world. ---
 
-    static void disembark(Entity entity, ServerShip ship) {
+    /** Gives the entity as it is in the world, or null if something did not let it go. Then it is still aboard. */
+    @Nullable
+    static Entity disembark(Entity entity, ServerShip ship) {
         ShipPose pose = ship.pose();
         Vec3 velocity = pose.directionToWorld(entity.getDeltaMovement()).add(ship.velocityAt(entity.position()));
-        entity.changeDimension(new DimensionTransition(
+        return entity.changeDimension(new DimensionTransition(
             ship.worldLevel(), pose.toWorld(entity.position()), velocity, entity.getYRot() + pose.yawDegrees(), entity.getXRot(),
             DimensionTransition.DO_NOTHING
         ));
@@ -187,7 +193,13 @@ final class EntityTraffic {
         for (ChunkMap.TrackedEntity tracked : ships.host().getChunkSource().chunkMap.entityMap.values()) {
             ServerShip ship = ships.byHostPos(tracked.entity.getX(), tracked.entity.getZ());
             if (ship != null && tracked.seenBy.add(ship.relay.connection)) {
-                tracked.serverEntity.addPairing(ship.relay);
+                ship.relay.deaf = true;
+                try {
+                    tracked.serverEntity.addPairing(ship.relay);
+                } finally {
+                    ship.relay.deaf = false;
+                }
+                ships.feed.cameAboard(ship, tracked.entity.getId());
             }
         }
     }
@@ -203,15 +215,14 @@ final class EntityTraffic {
         return aboard;
     }
 
-    /** Tells a player of one of them, as it is now, and returns the bytes. */
-    static int sendPairing(ServerShips ships, ServerShip ship, ServerPlayer player, int entityId) {
-        ChunkMap.TrackedEntity tracked = ships.host().getChunkSource().chunkMap.entityMap.get(entityId);
-        if (tracked == null || !isOf(ships, tracked, ship)) {
-            return 0;
-        }
+    /** What a player has to be told to know one of them as it is now. */
+    static List<Packet<? super ClientGamePacketListener>> introduce(ServerShips ships, ServerShip ship, ServerPlayer player, int entityId) {
         List<Packet<? super ClientGamePacketListener>> packets = new ArrayList<>();
-        tracked.serverEntity.sendPairingData(player, new PacketAndPayloadAcceptor<>(packets::add));
-        return packets.stream().mapToInt(packet -> ShipNetwork.sendMeasured(player, ship.id, packet)).sum();
+        ChunkMap.TrackedEntity tracked = ships.host().getChunkSource().chunkMap.entityMap.get(entityId);
+        if (tracked != null && isOf(ships, tracked, ship)) {
+            tracked.serverEntity.sendPairingData(player, new PacketAndPayloadAcceptor<>(packets::add));
+        }
+        return packets;
     }
 
     private static boolean isOf(ServerShips ships, ChunkMap.TrackedEntity tracked, ServerShip ship) {

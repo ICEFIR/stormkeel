@@ -18,6 +18,9 @@ import org.jetbrains.annotations.Nullable;
  * chunk reaches this connection, which forwards it to the real players near the ship.
  */
 final class ShipRelayPlayer extends FakePlayer {
+    /** While an entity is introduced to the relay itself. The players are introduced one by one, see {@link ShipFeed}. */
+    boolean deaf;
+
     ShipRelayPlayer(ServerShip ship) {
         super(ship.host, new GameProfile(UUID.nameUUIDFromBytes(("ship-relay-" + ship.id).getBytes(StandardCharsets.UTF_8)), "[ShipRelay]"));
         // The base constructor stores the new listener in this.connection.
@@ -29,6 +32,9 @@ final class ShipRelayPlayer extends FakePlayer {
 
             @Override
             public void send(Packet<?> packet, @Nullable PacketSendListener listener) {
+                if (deaf) {
+                    return;
+                }
                 if (packet instanceof ClientboundBundlePacket bundle) {
                     bundle.subPackets().forEach(part -> ship.broadcast(part, null)); // A bundle cannot travel inside the envelope.
                 } else {

@@ -4,16 +4,13 @@ import dev.projectneutron.ships.NeutronShips;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Path;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.Comparator;
-import java.util.Deque;
 import java.util.IdentityHashMap;
-import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.function.IntConsumer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
@@ -25,7 +22,6 @@ import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NbtAccounter;
 import net.minecraft.nbt.NbtIo;
 import net.minecraft.nbt.Tag;
-import net.minecraft.network.protocol.game.ClientboundLevelChunkWithLightPacket;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
@@ -59,11 +55,6 @@ public final class ServerShips {
     public static final int PLOT_MARGIN = 64;
     static final int DECK_Y = 64;
     private static final double WATCH_DISTANCE = 256;
-    /**
-     * What one player is sent per tick of ships that come into sight, over all ships and before compression: 1.3 MB a
-     * second. The piece that uses it up is still sent whole, so one very full chunk can go beyond it.
-     */
-    static final int BYTES_PER_TICK = 64 * 1024;
     private static final String REGISTRY = "neutron_ships";
     /** Entities tick in the ship's chunks and in the ring around them, so nothing freezes on its way over the edge. */
     private static final int TICKET_DISTANCE = 3;
@@ -79,9 +70,7 @@ public final class ServerShips {
     private ShipHostLevel host;
     private Registry registry;
     private final List<IntConsumer> removalListeners = new ArrayList<>();
-    /** For tests: the most a player was sent of ships in one tick, and the largest single piece, in bytes. */
-    int mostSent;
-    int largestPiece;
+    final ShipFeed feed = new ShipFeed(this);
 
     ServerShips(MinecraftServer server) {
         this.server = server;
@@ -97,6 +86,7 @@ public final class ServerShips {
         NeoForge.EVENT_BUS.addListener(ShipPlayer::onPearl);
         NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, ShipPlayer::onTravel); // Nobody may overrule this.
         NeoForge.EVENT_BUS.addListener(ShipPlayer::onSetSpawn);
+        NeoForge.EVENT_BUS.addListener(ShipPlayer::onSleep);
         NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, ShipPlayer::onRespawn);
         NeoForge.EVENT_BUS.addListener((PlayerEvent.PlayerLoggedInEvent event) -> ShipPlayer.resumeRide((ServerPlayer) event.getEntity()));
         NeoForge.EVENT_BUS.addListener((PlayerContainerEvent.Open event) -> {
@@ -230,34 +220,50 @@ public final class ServerShips {
         return players.values().stream().filter(player -> ship != null && player.views(ship)).map(ShipPlayer::player).toList();
     }
 
-    /** Told the id of every ship that is gone for good, after it has gone. */
+    /** Whether this player may still write on the sign they have opened. */
+    public boolean mayWrite(UUID writer, BlockPos pos) {
+        ServerShip ship = byHostPos(pos.getX(), pos.getZ());
+        ServerPlayer player = server.getPlayerList().getPlayer(writer);
+        return ship != null && player != null && ShipPlayer.of(player).mayWrite(ship, pos);
+    }
+
+    /** Told the id of every ship that is removed, at once: nothing may count on it any more. */
     public void onRemoved(IntConsumer listener) {
         removalListeners.add(listener);
     }
 
     /**
-     * Takes a ship out of the game for good. Riders are set down safely, everything loose and all cargo goes into the
-     * world where it is, menus close and the plot is given up. Its id is never used again, so what is left of the plot on
-     * disk is never seen again. Not for use while the ships are being gone through.
+     * Takes a ship out of the game for good. It is gone for the players at once: riders are set down safely, menus close
+     * and nobody sees it any more. Its cargo, creatures and loose things then go into the world where they are, which may
+     * take a while, also over a restart. When the last has left, the plot is given up.
      */
     public void remove(ServerShip ship) {
-        if (ships.get(ship.id) != ship) {
+        if (ships.get(ship.id) != ship || ship.removal != null) {
             return;
         }
+        ship.removal = new ShipRemoval(ship);
+        registry.setDirty();
         List.copyOf(players.values()).forEach(player -> player.shipRemoved(ship));
-        ShipUnloading.intoTheWorld(ship);
         for (ServerPlayer watcher : ship.watchers) {
             ShipNetwork.send(watcher, new ShipNetwork.RemoveShip(ship.id));
         }
         ship.watchers.clear();
         ship.unsent.clear();
         ship.unpaired.clear();
-        ships.remove(ship.id);
-        host.forget(ship);
-        unload(ship);
-        registry.setDirty();
-        NeutronShips.LOGGER.info("Ship {} is gone", ship.id);
         removalListeners.forEach(listener -> listener.accept(ship.id));
+        load(ship); // It may have been asleep, and what is on disk cannot leave.
+    }
+
+    private void finishRemovals() {
+        for (ServerShip ship : List.copyOf(ships.values())) {
+            if (ship.removal != null && ship.removal.tick()) {
+                ships.remove(ship.id);
+                host.forget(ship);
+                unload(ship);
+                registry.setDirty();
+                NeutronShips.LOGGER.info("Ship {} is gone", ship.id);
+            }
+        }
     }
 
     List<ShipPlayer> riders(ServerShip ship) {
@@ -275,6 +281,7 @@ public final class ServerShips {
         players.values().removeIf(ShipPlayer::isGone);
         List.copyOf(players.values()).forEach(ShipPlayer::tick);
         EntityTraffic.tick(this);
+        finishRemovals();
     }
 
     private void advance(ServerShip ship) {
@@ -305,8 +312,7 @@ public final class ServerShips {
                     ShipNetwork.send(player, new ShipNetwork.RemoveShip(ship.id));
                 }
                 if (gone) {
-                    ship.unsent.remove(player);
-                    ship.unpaired.remove(player);
+                    feed.forget(ship, player);
                 }
                 return gone;
             });
@@ -314,7 +320,7 @@ public final class ServerShips {
                 if (canWatch(player, ship) && ship.watchers.add(player)) {
                     ShipNetwork.send(player, new ShipNetwork.AddShip(ship.id, ship.origin, ship.size, ship.pose(), tick()));
                     stateOf(player);
-                    ship.unsent.put(player, new ArrayDeque<>(ship.chunks()));
+                    feed.watch(ship, player);
                 }
             }
             ShipNetwork.MoveShip move = new ShipNetwork.MoveShip(
@@ -324,69 +330,8 @@ public final class ServerShips {
                 ShipNetwork.send(player, move);
             }
         }
-        sendSnapshots();
+        feed.sendWaiting(server.getPlayerList().getPlayers(), ships.values());
         players.values().forEach(ShipPlayer::tellClient);
-    }
-
-    /**
-     * A chunk is read when it is sent, so changes made while it waited are in it. The nearest ship goes first, whole:
-     * nobody can board half a ship, and one in the distance must not hold up the boat beside you.
-     */
-    private void sendSnapshots() {
-        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
-            List<ServerShip> waiting = ships.values().stream().filter(ship -> ship.unsent.containsKey(player) || ship.unpaired.containsKey(player))
-                .sorted(Comparator.comparingDouble(ship -> ship.distanceTo(player.position()))).toList();
-            int sent = 0;
-            for (ServerShip ship : waiting) {
-                sent += sendChunks(player, ship, BYTES_PER_TICK - sent);
-                sent += sendEntities(player, ship, BYTES_PER_TICK - sent);
-            }
-            mostSent = Math.max(mostSent, sent);
-        }
-    }
-
-    private int sendChunks(ServerPlayer player, ServerShip ship, int budget) {
-        Deque<ChunkPos> chunks = ship.unsent.get(player);
-        if (chunks == null) {
-            return 0;
-        }
-        int sent = 0;
-        for (Iterator<ChunkPos> it = chunks.iterator(); sent < budget && it.hasNext();) {
-            ChunkPos chunk = it.next();
-            // Until a chunk ticks, Minecraft forgets to pass on changes of its light, so a new ship would stay dark.
-            if (!host.getChunkSource().isPositionTicking(chunk.toLong())) {
-                continue;
-            }
-            it.remove();
-            int size = ShipNetwork.sendMeasured(player, ship.id, new ClientboundLevelChunkWithLightPacket(
-                host.getChunk(chunk.x, chunk.z), host.getLightEngine(), null, null
-            ));
-            largestPiece = Math.max(largestPiece, size);
-            sent += size;
-        }
-        if (chunks.isEmpty()) {
-            ship.unsent.remove(player);
-            ship.unpaired.put(player, EntityTraffic.trackedAboard(this, ship));
-        }
-        return sent;
-    }
-
-    /** What came aboard meanwhile has been told to all watchers when it came; what left is skipped. */
-    private int sendEntities(ServerPlayer player, ServerShip ship, int budget) {
-        Deque<Integer> entities = ship.unpaired.get(player);
-        if (entities == null) {
-            return 0;
-        }
-        int sent = 0;
-        while (sent < budget && !entities.isEmpty()) {
-            int size = EntityTraffic.sendPairing(this, ship, player, entities.poll());
-            largestPiece = Math.max(largestPiece, size);
-            sent += size;
-        }
-        if (entities.isEmpty()) {
-            ship.unpaired.remove(player);
-        }
-        return sent;
     }
 
     private List<ShipNetwork.CrewMember> crewOf(ServerShip ship) {
@@ -400,7 +345,7 @@ public final class ServerShips {
 
     /** The dead stay in the player list until they respawn. */
     private static boolean canWatch(ServerPlayer player, ServerShip ship) {
-        return !player.isRemoved() && player.level().dimension() == ship.world && ship.distanceTo(player.position()) < WATCH_DISTANCE;
+        return ship.removal == null && !player.isRemoved() && player.level().dimension() == ship.world && ship.distanceTo(player.position()) < WATCH_DISTANCE;
     }
 
     // --- Persistence. ---
@@ -418,19 +363,20 @@ public final class ServerShips {
                 NeutronShips.LOGGER.warn("Ship {} is in {}, which does not exist at the moment. It is kept, but not loaded", saved.id, saved.world.location());
                 registry.asleep.add((CompoundTag) entry);
             } else {
-                add(saved.id, saved.world, saved.size, saved.pose);
+                ServerShip ship = add(saved.id, saved.world, saved.size, saved.pose);
+                ship.removal = saved.removing ? new ShipRemoval(ship) : null;
             }
         }
         return registry;
     }
 
     /** What is known of a ship before its plot is loaded. */
-    record Saved(int id, ResourceKey<Level> world, Vec3i size, ShipPose pose) {
+    record Saved(int id, ResourceKey<Level> world, Vec3i size, ShipPose pose, boolean removing) {
         static Saved read(CompoundTag tag) {
             int[] size = tag.getIntArray("Size");
             return new Saved(
                 tag.getInt("Id"), ResourceKey.create(Registries.DIMENSION, ResourceLocation.parse(tag.getString("World"))),
-                new Vec3i(size[0], size[1], size[2]), readPose(tag)
+                new Vec3i(size[0], size[1], size[2]), readPose(tag), tag.getBoolean("Removing")
             );
         }
     }
@@ -486,6 +432,9 @@ public final class ServerShips {
                 CompoundTag entry = new CompoundTag();
                 entry.putInt("Id", ship.id);
                 entry.putString("World", ship.world.location().toString());
+                if (ship.removal != null) {
+                    entry.putBoolean("Removing", true);
+                }
                 entry.putIntArray("Size", new int[] {ship.size.getX(), ship.size.getY(), ship.size.getZ()});
                 ShipPose pose = ship.pose();
                 Quaterniond turn = pose.rotation();

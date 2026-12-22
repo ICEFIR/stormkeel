@@ -33,6 +33,7 @@ import net.minecraft.network.protocol.game.ServerboundInteractPacket;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.network.protocol.game.ServerboundPickItemPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
+import net.minecraft.network.protocol.game.ServerboundSignUpdatePacket;
 import net.minecraft.network.protocol.game.ServerboundUseItemOnPacket;
 import net.minecraft.network.protocol.game.ServerboundUseItemPacket;
 import net.minecraft.server.level.ClientInformation;
@@ -91,7 +92,7 @@ public final class ShipInteractionGameTests {
             new ServerboundUseItemOnPacket(InteractionHand.MAIN_HAND, new BlockHitResult(Vec3.atCenterOf(pos), Direction.UP, pos, false), 1),
             new ServerboundUseItemPacket(InteractionHand.MAIN_HAND, 1, 0, 0),
             new ServerboundPlayerActionPacket(ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK, pos, Direction.UP, 1),
-            ServerboundInteractPacket.createAttackPacket(pig, false),
+            ServerboundInteractPacket.createAttackPacket(pig, false), new ServerboundSignUpdatePacket(pos, true, "a", "b", "c", "d"),
             new ServerboundCustomPayloadPacket(new ValueSettingsPacket(pos, 0, 1, null, null, Direction.UP, false, 0))
         ).stream().collect(Collectors.toMap(Object::getClass, packet -> packet));
     }
@@ -103,6 +104,11 @@ public final class ShipInteractionGameTests {
             new ServerboundPlayerActionPacket(ServerboundPlayerActionPacket.Action.DROP_ITEM, pos, Direction.UP, 1),
             new ServerboundCustomPayloadPacket(new ShipNetwork.Ride(0, true, Vec3.ZERO, 0, 0))
         );
+    }
+
+    static void useOn(ServerPlayer player, ServerShip ship, BlockPos pos) {
+        overTheWire(player, new ShipNetwork.ToServer(ship.id, ship.tick(),
+            new ServerboundUseItemOnPacket(InteractionHand.MAIN_HAND, new BlockHitResult(Vec3.atCenterOf(pos), Direction.UP, pos, false), 1)));
     }
 
     /** As bytes and through the registered channel, like a packet of a real client. */

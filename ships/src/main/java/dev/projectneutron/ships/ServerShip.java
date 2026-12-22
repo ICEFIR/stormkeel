@@ -32,6 +32,9 @@ public final class ServerShip {
     public final ResourceKey<Level> world;
     public final ShipHostLevel host;
     ShipMotion motion;
+    /** Set for good when the ship is on its way out of the game. Nobody boards it or sees it any more. */
+    @Nullable
+    ShipRemoval removal;
 
     final Set<ServerPlayer> watchers = new LinkedHashSet<>();
     /** Chunks each watcher has not been sent yet. */
@@ -120,11 +123,7 @@ public final class ServerShip {
     }
 
     /** Sends a vanilla or modded packet to everyone who can see the ship, addressed to the ship's level. */
-    void broadcast(Packet<?> packet, ServerPlayer except) {
-        for (ServerPlayer watcher : watchers) {
-            if (watcher != except) {
-                ShipNetwork.sendInShip(watcher, id, packet);
-            }
-        }
+    void broadcast(Packet<?> packet, @Nullable ServerPlayer except) {
+        ServerShips.get().feed.live(this, packet, except);
     }
 }

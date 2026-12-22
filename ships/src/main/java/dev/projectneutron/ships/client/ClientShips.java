@@ -5,8 +5,10 @@ import com.simibubi.create.foundation.blockEntity.behaviour.filtering.FilteringR
 import com.simibubi.create.foundation.blockEntity.behaviour.scrollValue.ScrollValueRenderer;
 import dev.projectneutron.ships.ShipNetwork;
 import dev.projectneutron.ships.ShipPose;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.function.Supplier;
 import net.minecraft.client.Minecraft;
@@ -20,6 +22,7 @@ import net.minecraft.network.protocol.common.ServerboundCustomPayloadPacket;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
 import net.minecraft.network.protocol.game.ServerboundInteractPacket;
+import net.minecraft.network.protocol.game.ServerboundSignUpdatePacket;
 import net.minecraft.network.protocol.game.ServerboundUseItemPacket;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.BlockHitResult;
@@ -54,10 +57,18 @@ public final class ClientShips {
     private static ClientShip usingOn;
     /** Screens a ship block asked for that have not opened yet. */
     private static final Map<Screen, ClientShip> REQUESTED_SCREENS = new WeakHashMap<>();
+    /** Those whose ship has gone meanwhile. They must not open: what they send would mean the world. */
+    private static final Set<Screen> CANCELLED_SCREENS = Collections.newSetFromMap(new WeakHashMap<>());
     /** A ship block or an entity aboard under the crosshair; the hit is in host coordinates. */
     public record Target(ClientShip ship, HitResult hit) {}
 
     private ClientShips() {}
+
+    /** Whether the player reaches this block, seen from their place aboard. */
+    public static boolean reaches(ShipClientLevel level, BlockPos pos, double grace) {
+        return SHIPS.values().stream().anyMatch(ship -> ship.level == level
+            && ClientFrame.call(ship, null, () -> Minecraft.getInstance().player.canInteractWithBlock(pos, grace)));
+    }
 
     public static void register() {
         ShipNetwork.clientHandler = ClientShips::handle;
@@ -75,6 +86,10 @@ public final class ClientShips {
         NeoForge.EVENT_BUS.addListener((ClientTickEvent.Post event) -> afterTick());
         NeoForge.EVENT_BUS.addListener((ClientPlayerNetworkEvent.LoggingOut event) -> clear());
         NeoForge.EVENT_BUS.addListener((ScreenEvent.Opening event) -> {
+            if (CANCELLED_SCREENS.remove(event.getNewScreen())) {
+                event.setCanceled(true);
+                return;
+            }
             ClientShip requestedBy = REQUESTED_SCREENS.remove(event.getNewScreen());
             screenShip = requestedBy != null ? requestedBy : ClientFrame.current();
         });
@@ -128,10 +143,10 @@ public final class ClientShips {
     private static void remove(int id) {
         ClientShip ship = SHIPS.remove(id);
         if (ship != null) {
-            REQUESTED_SCREENS.values().removeIf(from -> from == ship);
-            if (screenShip == ship) { // Its screen would act on the world instead.
+            REQUESTED_SCREENS.entrySet().removeIf(request -> request.getValue() == ship && CANCELLED_SCREENS.add(request.getKey()));
+            if (screenShip == ship) {
+                Minecraft.getInstance().setScreen(null); // What it still sends while it closes is dropped, see address.
                 screenShip = null;
-                Minecraft.getInstance().setScreen(null);
             }
             ship.mesh.close();
             ship.level.free();
@@ -280,16 +295,24 @@ public final class ClientShips {
 
     // --- Outgoing packets. ---
 
-    /** Addresses a packet to the ship if it is about one of the ship's blocks. Everything else stays a world packet. */
+    /**
+     * Addresses a packet to the ship if it is about one of the ship's blocks. Everything else stays a world packet.
+     *
+     * @return null if the ship it is about is gone, and nobody may get it
+     */
+    @Nullable
     public static Packet<?> address(Packet<?> packet) {
         ClientShip ship = ClientFrame.current();
-        if (ship == null && Minecraft.getInstance().screen != null && packet instanceof ServerboundCustomPayloadPacket) {
+        if (ship == null && Minecraft.getInstance().screen != null && (packet instanceof ServerboundCustomPayloadPacket || packet instanceof ServerboundSignUpdatePacket)) {
             ship = screenShip;
         }
-        if (ship == null || SHIPS.get(ship.id) != ship) {
+        if (ship == null) {
             return packet;
         }
         BlockPos block = ShipNetwork.targetOf(packet);
+        if (SHIPS.get(ship.id) != ship) {
+            return block == null ? packet : null;
+        }
         boolean aboutShip = packet instanceof ServerboundUseItemPacket || packet instanceof ServerboundInteractPacket
             || block != null && ship.contains(block);
         return aboutShip ? new ServerboundCustomPayloadPacket(new ShipNetwork.ToServer(ship.id, ship.poseTick(), packet)) : packet;

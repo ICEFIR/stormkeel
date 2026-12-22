@@ -70,6 +70,10 @@ public final class ShipRulesGameTests {
         ServerPlayer player = ShipIsolationGameTests.member(helper);
         player.setGameMode(GameType.SURVIVAL);
         player.setInvulnerable(true);
+        // Until a client has confirmed where it was put when it joined, vanilla ignores its clicks. Wrong numbers are ignored.
+        for (int teleport = 0; teleport < 10; teleport++) {
+            player.connection.handleAcceptTeleportPacket(new net.minecraft.network.protocol.game.ServerboundAcceptTeleportationPacket(teleport));
+        }
         ServerShips.get().board(player, ship, at);
         return player;
     }
@@ -100,9 +104,16 @@ public final class ShipRulesGameTests {
                     player.setGameMode(mode);
                     ShipIsolationGameTests.claim(player, ship, new Vec3(5.5, 1, 5.5));
                     helper.assertTrue(state.feet().distanceTo(host(ship, 5.5, 5, 5.5)) < 0.01, mode + ": through the floor to " + state.feet());
-                    ShipIsolationGameTests.claim(player, ship, new Vec3(5.5, 5, 9.5));
+                    state.useClock(() -> 0); // Enough for three blocks, for each of the two that follow.
+                    state.tellClient(); // The client has heard of the refusal. Before that no request counts.
+                    ShipIsolationGameTests.claim(player, ship, new Vec3(5.5, 5, 8.4));
                     helper.assertTrue(state.feet().z < ship.origin.getZ() + 7, mode + ": through the wall to " + state.feet());
+                    state.useClock(() -> 0);
+                    state.tellClient();
+                    ShipIsolationGameTests.claim(player, ship, new Vec3(8.4, 5, 5.5));
+                    helper.assertTrue(state.feet().distanceTo(host(ship, 8.4, 5, 5.5)) < 0.01, mode + ": as far along the wall must be possible, is at " + state.feet());
                     ServerShips.get().board(player, ship, host(ship, 5.5, 5, 5.5));
+                    state.useClock(System::nanoTime);
                     state.tellClient();
                 }
                 ship.host.setBlockAndUpdate(ship.at(5, 5, 5), Blocks.STONE.defaultBlockState()); // Someone builds into them.
@@ -144,6 +155,41 @@ public final class ShipRulesGameTests {
                     state.handle(new ShipNetwork.Ride(ship.id, true, from.add(0, 0, 0.01 * i), ship.tick(), state.placement()));
                 }
                 helper.assertTrue(state.feet().z - from.z < 0.05, "sixty requests in no time were all looked at");
+                ShipIsolationGameTests.leave(player);
+            })
+            .thenSucceed();
+    }
+
+    /** A request just before the server's tick and one just after: the same time must not be credited twice. */
+    @GameTest(template = "empty", timeoutTicks = 400)
+    public static void riderIsCreditedEachMomentOnce(GameTestHelper helper) {
+        ServerShip ship = ShipIsolationGameTests.hover(helper);
+        ServerPlayer player = aboard(helper, ship, host(ship, 8, 1, 8));
+        ShipPlayer state = ShipPlayer.of(player);
+        long[] now = new long[1];
+        double[] walked = new double[1];
+        boolean[] running = new boolean[1];
+        helper.onEachTick(() -> {
+            if (running[0]) {
+                now[0] += 49_000_000;
+                state.tellClient();
+                Vec3 before = state.feet();
+                double z = before.z - ship.origin.getZ() > 8 ? 7.25 : 8.75;
+                ShipIsolationGameTests.claim(player, ship, new Vec3(8, 1, z));
+                walked[0] += state.feet().distanceTo(before);
+                now[0] += 1_000_000;
+            }
+        });
+        helper.startSequence()
+            .thenWaitUntil(() -> helper.assertTrue(isTold(ship, player), "waiting for the ship"))
+            .thenExecute(() -> {
+                state.useClock(() -> now[0]);
+                running[0] = true;
+            })
+            .thenIdle(100)
+            .thenExecute(() -> {
+                running[0] = false;
+                helper.assertTrue(walked[0] <= 105 && walked[0] > 60, "100 ticks pay for 100 blocks and the 3 at first, walked " + walked[0]);
                 ShipIsolationGameTests.leave(player);
             })
             .thenSucceed();
@@ -252,6 +298,104 @@ public final class ShipRulesGameTests {
                 helper.assertTrue(ship.host.getBlockState(inside).isAir(), "within the border the block must break");
                 helper.assertTrue(!ship.host.getBlockState(outside).isAir(), "beyond it nobody may break anything");
                 helper.assertTrue(!ship.host.mayInteract(player, outside) && ship.host.mayInteract(player, inside.above()), "and whoever asks aboard is told so");
+                ShipIsolationGameTests.leave(player);
+            })
+            .thenSucceed();
+    }
+
+    /** The ship carries an open chest and a brushed block beyond the border: both must end there, at once and at the next click. */
+    @GameTest(template = "empty", timeoutTicks = 400)
+    public static void worldProtectionHoldsWhileSomethingGoesOn(GameTestHelper helper) {
+        ServerLevel world = helper.getLevel();
+        double edge = world.getWorldBorder().getMaxX();
+        Vec3 inside = new Vec3(edge - 20, 130, helper.absolutePos(BlockPos.ZERO).getZ());
+        ServerShip ship = ServerShips.get().create(world.dimension(), inside, DemoDeck.SIZE);
+        ServerPlayer player = aboard(helper, ship, host(ship, 8.5, 1, 8.5));
+        BlockPos chest = ship.at(8, 1, 10);
+        BlockPos sand = ship.at(8, 2, 6);
+        boolean[] brushing = new boolean[1];
+        int[] left = new int[1];
+        helper.onEachTick(() -> {
+            if (brushing[0]) {
+                player.doTick(); // Vanilla does it from the connection, which is not a real one here.
+            }
+        });
+        ShipMotion[] motions = {ShipMotion.standing(ship.pose()), ShipMotion.standing(new ShipPose(inside.add(40, 0, 0), ship.pose().rotation(), ship.pose().pivot()))};
+        helper.startSequence()
+            .thenWaitUntil(() -> helper.assertTrue(isTold(ship, player), "waiting for the ship"))
+            .thenExecute(() -> {
+                ship.host.setBlockAndUpdate(chest, Blocks.CHEST.defaultBlockState());
+                ship.host.setBlockAndUpdate(sand.below(), Blocks.STONE.defaultBlockState());
+                ship.host.setBlockAndUpdate(sand, Blocks.SUSPICIOUS_SAND.defaultBlockState());
+                ShipInteractionGameTests.useOn(player, ship, chest);
+                helper.assertTrue(player.containerMenu != player.inventoryMenu, "within the border the chest must open");
+            })
+            .thenIdle(5)
+            .thenExecute(() -> {
+                helper.assertTrue(player.containerMenu != player.inventoryMenu, "and stay open");
+                ship.motion = motions[1];
+            })
+            .thenIdle(1)
+            .thenExecute(() -> helper.assertTrue(!ShipPlayer.isMenuValid(player, player.containerMenu, () -> true) || player.containerMenu == player.inventoryMenu, "a click beyond the border must be refused"))
+            .thenIdle(2)
+            .thenExecute(() -> {
+                helper.assertTrue(player.containerMenu == player.inventoryMenu, "beyond the border the chest must close");
+                ship.motion = motions[0];
+            })
+            .thenIdle(2)
+            .thenExecute(() -> {
+                player.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, new ItemStack(Items.BRUSH));
+                player.lookAt(net.minecraft.commands.arguments.EntityAnchorArgument.Anchor.EYES, ship.pose().toWorld(Vec3.atCenterOf(sand)));
+                ShipInteractionGameTests.useOn(player, ship, sand);
+                helper.assertTrue(player.isUsingItem(), "the brush must start");
+                left[0] = player.getUseItemRemainingTicks();
+                brushing[0] = true;
+            })
+            .thenIdle(3)
+            .thenExecute(() -> {
+                helper.assertTrue(player.isUsingItem() && player.getUseItemRemainingTicks() < left[0], "and go on");
+                ship.motion = motions[1];
+            })
+            .thenIdle(3)
+            .thenExecute(() -> {
+                helper.assertTrue(!player.isUsingItem(), "beyond the border nobody may brush");
+                brushing[0] = false;
+                ShipIsolationGameTests.leave(player);
+            })
+            .thenSucceed();
+    }
+
+    /** A bed aboard is no bomb, and a sign takes its text. */
+    @GameTest(template = "empty", timeoutTicks = 200)
+    public static void bedsAndSignsAboard(GameTestHelper helper) {
+        ServerShip ship = ShipIsolationGameTests.hover(helper);
+        ServerPlayer player = aboard(helper, ship, host(ship, 5.5, 1, 5.5));
+        BlockPos bed = ship.at(5, 1, 7);
+        BlockPos anchor = ship.at(7, 1, 5);
+        BlockPos sign = ship.at(3, 1, 5);
+        helper.startSequence()
+            .thenWaitUntil(() -> helper.assertTrue(isTold(ship, player), "waiting for the ship"))
+            .thenExecute(() -> {
+                var head = Blocks.RED_BED.defaultBlockState().setValue(net.minecraft.world.level.block.BedBlock.PART, net.minecraft.world.level.block.state.properties.BedPart.HEAD);
+                ship.host.setBlock(bed, head, 2);
+                ship.host.setBlock(bed.relative(Direction.SOUTH), Blocks.RED_BED.defaultBlockState(), 2);
+                ship.host.setBlockAndUpdate(anchor, Blocks.RESPAWN_ANCHOR.defaultBlockState().setValue(net.minecraft.world.level.block.RespawnAnchorBlock.CHARGE, 1));
+                ship.host.setBlockAndUpdate(sign, Blocks.OAK_SIGN.defaultBlockState());
+                ShipInteractionGameTests.useOn(player, ship, bed);
+                ShipInteractionGameTests.useOn(player, ship, anchor);
+                ShipInteractionGameTests.useOn(player, ship, sign);
+            })
+            .thenIdle(10) // Writing takes longer than a tick.
+            .thenExecute(() -> {
+                ShipInteractionGameTests.overTheWire(player, new ShipNetwork.ToServer(ship.id, ship.tick(),
+                    new net.minecraft.network.protocol.game.ServerboundSignUpdatePacket(sign, true, "Stormkeel", "", "", "")));
+            })
+            .thenIdle(5)
+            .thenExecute(() -> {
+                helper.assertTrue(ship.host.getBlockState(bed).is(Blocks.RED_BED) && ship.host.getBlockState(anchor).is(Blocks.RESPAWN_ANCHOR), "neither may explode");
+                helper.assertTrue(!player.isSleeping() && player.level() == helper.getLevel(), "and nobody sleeps among the ships' blocks");
+                String text = ((SignBlockEntity) ship.host.getBlockEntity(sign)).getFrontText().getMessage(0, false).getString();
+                helper.assertTrue(text.equals("Stormkeel"), "the sign says '" + text + "'");
                 ShipIsolationGameTests.leave(player);
             })
             .thenSucceed();
@@ -408,14 +552,28 @@ public final class ShipRulesGameTests {
                 }
             }
         }
-        for (int i = 0; i < 120; i++) {
-            Entity pig = EntityType.PIG.create(ship.host);
-            pig.setPos(host(ship, 2 + i % 12, 2, 2 + i / 12));
-            ship.host.addFreshEntity(pig);
-        }
+        Runnable herd = () -> {
+            for (int i = 0; i < 250; i++) {
+                Entity pig = EntityType.PIG.create(ship.host);
+                pig.setPos(host(ship, 2 + i % 20, 2, 2 + i / 20));
+                ship.host.addFreshEntity(pig);
+            }
+        };
+        herd.run();
         ServerPlayer[] player = new ServerPlayer[1];
         int[] ticks = new int[1];
-        helper.onEachTick(() -> ticks[0]++);
+        int[] whileLoud = new int[1];
+        helper.onEachTick(() -> {
+            ticks[0]++;
+            if (player[0] != null && ship.unpaired.containsKey(player[0])) { // A lot happens aboard while the animals are being sent.
+                whileLoud[0]++;
+                var chunk = ship.chunks().getFirst();
+                for (int i = 0; i < 2; i++) {
+                    ship.broadcast(new net.minecraft.network.protocol.game.ClientboundLevelChunkWithLightPacket(
+                        ship.host.getChunk(chunk.x, chunk.z), ship.host.getLightEngine(), null, null), null);
+                }
+            }
+        });
         helper.startSequence()
             .thenIdle(80)
             .thenExecute(() -> {
@@ -425,13 +583,17 @@ public final class ShipRulesGameTests {
                 player[0].teleportTo(near.x, near.y, near.z);
                 ticks[0] = 0;
             })
+            .thenIdle(3)
+            .thenExecute(herd) // While the ship is still on its way to the player.
             .thenWaitUntil(() -> helper.assertTrue(
                 ship.watchers.contains(player[0]) && !ship.unsent.containsKey(player[0]) && !ship.unpaired.containsKey(player[0]), "still being sent"))
             .thenExecute(() -> {
-                ServerShips ships = ServerShips.get();
-                NeutronShips.LOGGER.info("A dense ship took {} ticks; most in one tick {} bytes, largest piece {} bytes", ticks[0], ships.mostSent, ships.largestPiece);
-                helper.assertTrue(ships.mostSent <= ServerShips.BYTES_PER_TICK + ships.largestPiece, "too much in one tick: " + ships.mostSent);
-                helper.assertTrue(ships.mostSent > ServerShips.BYTES_PER_TICK / 2, "too little for this test to say anything: " + ships.mostSent);
+                ShipFeed feed = ServerShips.get().feed;
+                int most = feed.most.get(player[0]);
+                NeutronShips.LOGGER.info("A dense ship took {} ticks; most in one tick {} bytes, largest piece {} bytes, {} ticks for the animals", ticks[0], most, feed.largestPiece, whileLoud[0]);
+                helper.assertTrue(most <= Math.max(ShipFeed.BYTES_PER_TICK, 2 * feed.largestPiece) + feed.largestPiece, "too much in one tick: " + most);
+                helper.assertTrue(whileLoud[0] >= 4, "what happens now must leave less for what waits, took " + whileLoud[0]);
+                helper.assertTrue(most > ShipFeed.BYTES_PER_TICK / 2, "too little for this test to say anything: " + most);
                 ShipIsolationGameTests.leave(player[0]);
             })
             .thenSucceed();
@@ -439,12 +601,44 @@ public final class ShipRulesGameTests {
 
     // --- A ship goes. ---
 
-    @GameTest(template = "empty", timeoutTicks = 600)
+    /** Counts what lies, stands and is stored in the world around a place. */
+    private static Map<String, Integer> around(ServerLevel world, Vec3 at) {
+        Map<String, Integer> found = new HashMap<>();
+        for (Entity entity : world.getEntities((Entity) null, AABB.ofSize(at, 80, 200, 80))) {
+            found.merge(EntityType.getKey(entity.getType()).getPath(), 1, Integer::sum);
+            if (entity instanceof ItemEntity item) {
+                count(found, item.getItem());
+            } else if (entity instanceof net.minecraft.world.entity.vehicle.ContainerEntity cart) {
+                cart.getItemStacks().forEach(stack -> count(found, stack));
+            }
+        }
+        return found;
+    }
+
+    private static void count(Map<String, Integer> found, ItemStack stack) {
+        if (!stack.isEmpty()) {
+            found.merge(stack.getItem().toString(), stack.getCount(), Integer::sum);
+            var inside = stack.get(net.minecraft.core.component.DataComponents.CONTAINER);
+            if (inside != null) {
+                inside.nonEmptyItems().forEach(each -> count(found, each));
+            }
+        }
+    }
+
+    private static boolean onGround(ServerPlayer player) {
+        BlockPos ground = BlockPos.containing(player.position().subtract(0, 0.2, 0));
+        return !player.level().getBlockState(ground).getCollisionShape(player.level(), ground).isEmpty();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 800)
     public static void removedShipLeavesEverythingInTheWorld(GameTestHelper helper) {
         ServerShip ship = ShipEntityGameTests.lonelyDeck(helper, 2400);
         ship.motion = ShipMotion.standing(ship.pose());
         ServerLevel world = helper.getLevel();
         ServerPlayer player = aboard(helper, ship, host(ship, 5.5, 1, 5.5));
+        GameProfile away = new GameProfile(UUID.randomUUID(), "away");
+        ServerPlayer gone = ShipIsolationGameTests.member(helper, away);
+        ServerShips.get().board(gone, ship, host(ship, 9.5, 1, 5.5));
         player.setInvulnerable(false);
         BlockPos chest = ship.at(6, 1, 7);
         List<Integer> told = new ArrayList<>();
@@ -453,6 +647,7 @@ public final class ShipRulesGameTests {
             .thenWaitUntil(() -> ShipEntityGameTests.waitForLand(helper, ship))
             .thenIdle(65) // New players are spared for the first 60 ticks.
             .thenExecute(() -> {
+                ShipIsolationGameTests.leave(gone);
                 fill(ship, chest, Blocks.CHEST, new ItemStack(Items.DIAMOND, 5));
                 fill(ship, ship.at(9, 1, 7), Blocks.SHULKER_BOX, new ItemStack(Items.EMERALD, 3));
                 ship.host.addFreshEntity(new ItemEntity(ship.host, ship.origin.getX() + 3, ship.origin.getY() + 1, ship.origin.getZ() + 3, new ItemStack(Items.GOLD_INGOT, 7)));
@@ -464,32 +659,94 @@ public final class ShipRulesGameTests {
                 player.setHealth(20);
                 ServerShips.get().remove(ship);
                 helper.assertTrue(player.containerMenu == player.inventoryMenu, "the chest is gone, its menu must close");
-                helper.assertTrue(player.level() == world && ShipPlayer.of(player).ridden() == null, "nobody rides a ship that is gone");
-                BlockPos ground = player.blockPosition().below();
-                helper.assertTrue(world.getBlockState(ground).isFaceSturdy(world, ground, Direction.UP), "the rider must stand on firm ground, is at " + player.position());
-                helper.assertTrue(ServerShips.get().byId(ship.id) == null && told.contains(ship.id), "it must be gone, and whoever listens must know");
+                helper.assertTrue(player.level() == world && ShipPlayer.of(player).ridden() == null && onGround(player), "the rider must stand on firm ground, is at " + player.position());
+                helper.assertTrue(told.contains(ship.id) && ship.watchers.isEmpty(), "nobody may see it, and whoever listens must know");
+            })
+            .thenWaitUntil(() -> helper.assertTrue(ServerShips.get().byId(ship.id) == null, "still being emptied"))
+            .thenExecute(() -> {
                 helper.assertTrue(ServerShips.get().saveAndRead().stream().noneMatch(each -> each.id() == ship.id), "it must not come back from disk");
-                for (Entity left : ship.host.getAllEntities()) {
-                    helper.assertTrue(!ship.hostBounds().inflate(20).contains(left.position()), "left behind: " + left);
-                }
-                AABB around = AABB.ofSize(ship.pose().position(), 60, 60, 60);
-                Map<String, Integer> found = new HashMap<>();
-                world.getEntitiesOfClass(ItemEntity.class, around).forEach(item -> {
-                    found.merge(item.getItem().getItem().toString(), item.getItem().getCount(), Integer::sum);
-                    var inside = item.getItem().get(net.minecraft.core.component.DataComponents.CONTAINER);
-                    if (inside != null) {
-                        inside.nonEmptyItems().forEach(each -> found.merge(each.getItem().toString(), each.getCount(), Integer::sum));
-                    }
-                });
-                helper.assertTrue(
-                    found.getOrDefault("minecraft:diamond", 0) == 5 && found.getOrDefault("minecraft:emerald", 0) == 3 && found.getOrDefault("minecraft:gold_ingot", 0) == 7,
-                    "everything once, found " + found
-                );
-                helper.assertTrue(world.getEntities(EntityType.PIG, around, each -> true).size() == 1, "and the pig");
+                Map<String, Integer> found = around(world, ship.pose().position());
+                helper.assertTrue(found.getOrDefault("minecraft:diamond", 0) == 5 && found.getOrDefault("minecraft:emerald", 0) == 3
+                    && found.getOrDefault("minecraft:gold_ingot", 0) == 7 && found.getOrDefault("pig", 0) == 1, "everything once, found " + found);
+                ServerPlayer back = ShipIsolationGameTests.member(helper, away);
+                helper.assertTrue(back.level() == world && onGround(back), "who was away must come back to firm ground, is at " + back.position());
+                ShipIsolationGameTests.leave(back);
             })
             .thenIdle(40)
             .thenExecute(() -> {
                 helper.assertTrue(player.getHealth() == 20, "nobody may be hurt by it");
+                ShipIsolationGameTests.leave(player);
+            })
+            .thenSucceed();
+    }
+
+    /** What is on disk and what another mod holds back: the ship waits for both, over a save, and nothing comes twice. */
+    @GameTest(template = "empty", timeoutTicks = 1200)
+    public static void removedShipWaitsForTheLast(GameTestHelper helper) {
+        ServerShip ship = ShipEntityGameTests.lonelyDeck(helper, 2700);
+        ship.motion = ShipMotion.standing(ship.pose());
+        ServerLevel world = helper.getLevel();
+        UUID[] held = new UUID[1];
+        java.util.function.Consumer<net.neoforged.neoforge.event.entity.EntityTravelToDimensionEvent> holdBack = event -> {
+            if (event.getEntity().getUUID().equals(held[0])) {
+                event.setCanceled(true);
+            }
+        };
+        net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener(net.neoforged.neoforge.event.entity.EntityTravelToDimensionEvent.class, holdBack);
+        helper.startSequence()
+            .thenWaitUntil(() -> ShipEntityGameTests.waitForLand(helper, ship))
+            .thenExecute(() -> {
+                var cart = EntityType.CHEST_MINECART.create(ship.host);
+                cart.setPos(host(ship, 6.5, 1, 6.5));
+                cart.setItem(3, new ItemStack(Items.DIAMOND, 9));
+                ship.host.addFreshEntity(cart);
+                Entity cow = EntityType.COW.create(ship.host);
+                cow.setPos(host(ship, 10.5, 1, 10.5));
+                ship.host.addFreshEntity(cow);
+                held[0] = cow.getUUID();
+                fill(ship, ship.at(3, 1, 3), Blocks.CHEST, new ItemStack(Items.EMERALD, 4));
+            })
+            .thenIdle(10)
+            .thenExecute(() -> ServerShips.get().unload(ship))
+            .thenWaitUntil(() -> helper.assertTrue(
+                ship.host.getChunkSource().getChunkNow(ship.chunks().getFirst().x, ship.chunks().getFirst().z) == null, "chunk still loaded"))
+            .thenIdle(20)
+            .thenExecute(() -> ServerShips.get().remove(ship))
+            .thenIdle(150)
+            .thenExecute(() -> {
+                helper.assertTrue(ServerShips.get().byId(ship.id) == ship, "with the cow aboard it must not go");
+                helper.assertTrue(ServerShips.get().saveAndRead().stream().anyMatch(each -> each.id() == ship.id && each.removing()), "and a restart must know that it is going");
+                Map<String, Integer> found = around(world, ship.pose().position());
+                helper.assertTrue(found.getOrDefault("chest_minecart", 0) == 1 && found.getOrDefault("minecraft:diamond", 0) == 9 && found.getOrDefault("minecraft:emerald", 0) == 4,
+                    "all that can leave has left, once, found " + found);
+                held[0] = null;
+            })
+            .thenWaitUntil(() -> helper.assertTrue(ServerShips.get().byId(ship.id) == null, "the cow may leave now"))
+            .thenExecute(() -> {
+                Map<String, Integer> found = around(world, ship.pose().position());
+                helper.assertTrue(found.getOrDefault("cow", 0) == 1 && found.getOrDefault("chest_minecart", 0) == 1 && found.getOrDefault("minecraft:diamond", 0) == 9
+                    && found.getOrDefault("minecraft:emerald", 0) == 4, "everything once, found " + found);
+                net.neoforged.neoforge.common.NeoForge.EVENT_BUS.unregister(holdBack);
+            })
+            .thenSucceed();
+    }
+
+    /** Nothing but void below: the way home leads to another dimension. */
+    @GameTest(template = "empty", timeoutTicks = 600)
+    public static void removedShipOverTheVoid(GameTestHelper helper) {
+        ServerLevel end = helper.getLevel().getServer().getLevel(Level.END);
+        ServerShip ship = ServerShips.get().create(end.dimension(), new Vec3(500, 100, 500), DemoDeck.SIZE);
+        floor(ship, 0);
+        ServerPlayer player = ShipIsolationGameTests.member(helper);
+        player.setGameMode(GameType.SURVIVAL);
+        player.teleportTo(end, 500, 102, 500, 0, 0);
+        ServerShips.get().board(player, ship, host(ship, 5.5, 1, 5.5));
+        helper.startSequence()
+            .thenIdle(5)
+            .thenExecute(() -> {
+                helper.assertTrue(ShipPlayer.of(player).ridden() == ship, "must ride first");
+                ServerShips.get().remove(ship);
+                helper.assertTrue(player.level() != end && onGround(player), "must be home on firm ground, is at " + player.position() + " in " + player.level().dimension().location());
                 ShipIsolationGameTests.leave(player);
             })
             .thenSucceed();

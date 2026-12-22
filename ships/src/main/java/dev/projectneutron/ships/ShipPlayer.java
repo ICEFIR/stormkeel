@@ -16,13 +16,18 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.MoverType;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.item.UseAnim;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.portal.DimensionTransition;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.event.entity.EntityTeleportEvent;
 import net.neoforged.neoforge.event.entity.EntityTravelToDimensionEvent;
+import net.neoforged.neoforge.event.entity.player.CanPlayerSleepEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerRespawnPositionEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerSetSpawnEvent;
 import org.jetbrains.annotations.Nullable;
@@ -61,6 +66,15 @@ public final class ShipPlayer {
     private AbstractContainerMenu menu;
     @Nullable
     private ServerShip menuShip;
+    /** What the open menu belongs to, and what the packet being handled is about: a block or an entity of the ship. */
+    @Nullable
+    private BlockPos menuBlock;
+    @Nullable
+    private Entity menuEntity;
+    @Nullable
+    private BlockPos actingOnBlock;
+    @Nullable
+    private Entity actingOnEntity;
     @Nullable
     private ServerShip ridden;
     /** Where the rider stands, in host coordinates. Only the server writes this. */
@@ -71,7 +85,10 @@ public final class ShipPlayer {
     private double walkBudget;
     private double fallBudget;
     private double requests;
-    private long lastRefill;
+    /** When the account was opened, the server ticks since then, and for how many ticks it has been credited. */
+    private long opened;
+    private long serverTicks;
+    private double credited;
     private double lastHeight;
     private int hovered;
     /** Counts the server's own decisions about where this player is. A request made before the newest one is ignored. */
@@ -92,7 +109,9 @@ public final class ShipPlayer {
         walkBudget = AT_FIRST * SPEED_LIMIT;
         fallBudget = AT_FIRST * FALL_LIMIT;
         requests = AT_FIRST * REQUEST_LIMIT;
-        lastRefill = clock.getAsLong();
+        opened = clock.getAsLong();
+        serverTicks = 0;
+        credited = 0;
     }
 
     static ShipPlayer of(ServerPlayer player) {
@@ -105,7 +124,7 @@ public final class ShipPlayer {
 
     /** Whether the player may touch the ship at all; how far they reach is decided aboard, by the usual checks. */
     boolean canActOn(ServerShip ship) {
-        return !isGone() && player.isAlive() && player.level().dimension() == ship.world && ServerShips.get().byId(ship.id) == ship;
+        return ship.removal == null && !isGone() && player.isAlive() && player.level().dimension() == ship.world && ServerShips.get().byId(ship.id) == ship;
     }
 
     /**
@@ -114,17 +133,33 @@ public final class ShipPlayer {
      * and again, every tick, for whatever takes time.
      */
     boolean mayTouch(ServerShip ship, BlockPos pos) {
-        double reach = player.blockInteractionRange() + 1; // The same grace as vanilla gives for delay.
+        return mayTouch(ship, pos, 1); // The same grace as vanilla gives for delay.
+    }
+
+    /** Whoever has begun to write may step back a little, as in vanilla. */
+    boolean mayWrite(ServerShip ship, BlockPos pos) {
+        return mayTouch(ship, pos, 4);
+    }
+
+    private boolean mayTouch(ServerShip ship, BlockPos pos, double grace) {
+        double reach = player.blockInteractionRange() + grace;
         return canActOn(ship) && ship.contains(pos) && new AABB(pos).distanceToSqr(hostEye(ship)) < reach * reach && ship.worldAllows(player, pos);
     }
 
+    /** Where a thing or a creature aboard is in the world, that must be within the border as well. */
+    boolean mayTouch(ServerShip ship, Entity target) {
+        return canActOn(ship) && !target.isRemoved() && target.level() == ship.host && EntityTraffic.space(ship).inflate(1).contains(target.position())
+            && reaches(ship, target) && ship.worldLevel().getWorldBorder().isWithinBounds(ship.pose().toWorld(target.position()));
+    }
+
     /** The same for a thing or a creature aboard, with the grace vanilla gives for those. */
-    boolean reaches(ServerShip ship, Entity target) {
+    private boolean reaches(ServerShip ship, Entity target) {
         double reach = player.entityInteractionRange() + 3;
         return target.getBoundingBox().distanceToSqr(hostEye(ship)) < reach * reach;
     }
 
     void tick() {
+        serverTicks++;
         refillBudgets(1);
         if (ridden != null) {
             if (canRide(ridden)) {
@@ -218,18 +253,45 @@ public final class ShipPlayer {
         ServerShip ship = player.isUsingItem() && ServerShips.get().knows(player) ? of(player).usingOn : null;
         if (ship == null || ShipFrame.current(player) != null) {
             step.run();
-        } else if (of(player).canActOn(ship)) {
+        } else if (of(player).canActOn(ship) && of(player).mayGoOnUsing(ship)) {
             ShipFrame.run(player, ship, step);
         } else {
             player.stopUsingItem();
         }
     }
 
+    /** A brush works on whatever the player looks at by now, which need not be what they began with. */
+    private boolean mayGoOnUsing(ServerShip ship) {
+        if (player.getUseItem().getUseAnimation() != UseAnim.BRUSH) {
+            return true;
+        }
+        BlockPos[] looksAt = new BlockPos[1];
+        ShipFrame.run(player, ship, () -> {
+            HitResult hit = player.pick(player.blockInteractionRange(), 1, false);
+            looksAt[0] = hit instanceof BlockHitResult block && hit.getType() == HitResult.Type.BLOCK ? block.getBlockPos() : null;
+        });
+        return looksAt[0] == null || mayTouch(ship, looksAt[0]);
+    }
+
     // --- Menus: the reach check runs every tick, long after the frame that opened the menu has closed. ---
+
+    /** Called before a packet about something aboard is handled, so that a menu it opens is known to belong to that. */
+    void actOn(@Nullable BlockPos block, @Nullable Entity entity) {
+        actingOnBlock = block;
+        actingOnEntity = entity;
+    }
 
     void openedMenu(AbstractContainerMenu opened) {
         menu = opened;
         menuShip = ShipFrame.current(player);
+        menuBlock = menuShip == null ? null : actingOnBlock;
+        menuEntity = menuShip == null ? null : actingOnEntity;
+    }
+
+    /** The same questions as when it was opened. The menu's own check only knows how far away the player is. */
+    private boolean mayKeepOpen(ServerShip ship) {
+        return canActOn(ship) && (menuBlock == null || ship.contains(menuBlock) && ship.worldAllows(player, menuBlock))
+            && (menuEntity == null || mayTouch(ship, menuEntity));
     }
 
     /** Whether the player has a menu of this ship open. */
@@ -245,21 +307,22 @@ public final class ShipPlayer {
         if (menuShip == ship) {
             menu = null;
             menuShip = null;
+            menuBlock = null;
+            menuEntity = null;
         }
         if (usingOn == ship) {
             player.stopUsingItem();
             usingOn = null;
         }
         gameModes.remove(ship);
-        if (ridden == ship) {
-            Vec3 safe = ShipUnloading.safePlace(player, ship.pose().toWorld(feet));
+        if (ridden == ship && !isGone()) { // Who is gone finds out when they come back.
+            Vec3 stood = ship.pose().toWorld(feet);
             endRide();
-            player.teleportTo(safe.x, safe.y, safe.z);
-            player.resetFallDistance();
+            ShipReturn.home(player, stood);
         }
     }
 
-    /** Runs a menu's own reach check, and nothing else, from where the player stands aboard. */
+    /** Asked every tick and for every click: may it stay open, and does the menu itself agree, seen from the player's place aboard? */
     public static boolean isMenuValid(ServerPlayer player, AbstractContainerMenu menu, BooleanSupplier check) {
         ShipPlayer state = ServerShips.get().knows(player) ? of(player) : null;
         ServerShip ship = state != null && state.menu == menu ? state.menuShip : null;
@@ -267,7 +330,7 @@ public final class ShipPlayer {
             return check.getAsBoolean();
         }
         boolean[] valid = new boolean[1];
-        if (state.canActOn(ship)) {
+        if (state.mayKeepOpen(ship)) {
             ShipFrame.run(player, ship, () -> valid[0] = check.getAsBoolean());
         }
         return valid[0];
@@ -373,10 +436,13 @@ public final class ShipPlayer {
         player.getPersistentData().remove(RIDE_TAG);
         ServerShip ship = ServerShips.get().byId(tag.getInt("Ship"));
         ShipPlayer state = of(player);
-        if (ship == null || !state.canActOn(ship)) {
-            return;
+        if (!player.isAlive()) {
+            return; // They will respawn.
         }
-        state.placeNear(ship, Vec3.atLowerCornerOf(ship.origin).add(tag.getDouble("X"), tag.getDouble("Y"), tag.getDouble("Z")));
+        // Gone, on its way out, or in a dimension that is missing today: all the same for the one who stood on it.
+        if (ship == null || !state.canActOn(ship) || !state.placeNear(ship, Vec3.atLowerCornerOf(ship.origin).add(tag.getDouble("X"), tag.getDouble("Y"), tag.getDouble("Z")))) {
+            ShipReturn.home(player, player.position());
+        }
     }
 
     /** At this place, or above it if something is in the way there: someone may have built meanwhile. */
@@ -416,6 +482,13 @@ public final class ShipPlayer {
     static void onTravel(EntityTravelToDimensionEvent event) {
         if (isHost(event.getDimension()) && event.getEntity() instanceof ServerPlayer player && !player.isFakePlayer()) {
             event.setCanceled(true);
+        }
+    }
+
+    /** Nobody can sleep in a level where nobody is. Without this a bed would explode there, as in the Nether. */
+    static void onSleep(CanPlayerSleepEvent event) {
+        if (event.getLevel() instanceof ShipHostLevel) {
+            event.setProblem(Player.BedSleepingProblem.NOT_POSSIBLE_HERE);
         }
     }
 
@@ -588,18 +661,20 @@ public final class ShipPlayer {
      * Follows the clock and not the server's ticks: after a stall of the server, the steps that honest clients took
      * meanwhile all arrive at once. What a stall gave on top of the usual reserve is taken back over the next ticks.
      */
-    private void refillBudgets(int atLeast) {
-        long now = clock.getAsLong();
-        double ticks = Math.clamp((now - lastRefill) / 5.0E7, atLeast, LONGEST_STALL);
-        lastRefill = now;
-        walkBudget = refill(walkBudget, SPEED_LIMIT, ticks, atLeast);
-        fallBudget = refill(fallBudget, FALL_LIMIT, ticks, atLeast);
-        requests = refill(requests, REQUEST_LIMIT, ticks, atLeast);
+    private void refillBudgets(int endedTicks) {
+        // One clock for all: what has gone by since the account was opened, in real time or in server ticks if those are
+        // ahead. Only what has not been credited yet is new, however often and wherever this is called.
+        double gone = Math.max((clock.getAsLong() - opened) / 5.0E7, serverTicks);
+        double ticks = Math.clamp(gone - credited, 0, LONGEST_STALL);
+        credited = Math.max(credited, gone);
+        walkBudget = refill(walkBudget, SPEED_LIMIT, ticks, endedTicks);
+        fallBudget = refill(fallBudget, FALL_LIMIT, ticks, endedTicks);
+        requests = refill(requests, REQUEST_LIMIT, ticks, endedTicks);
     }
 
-    private static double refill(double budget, double limit, double ticks, int atLeast) {
+    private static double refill(double budget, double limit, double ticks, int endedTicks) {
         double reserve = Math.max(SAVED_UP, ticks) * limit;
-        return budget < reserve ? Math.min(reserve, budget + ticks * limit) : budget - atLeast * limit;
+        return budget < reserve ? Math.min(reserve, budget + ticks * limit) : budget - endedTicks * limit;
     }
 
     /**
