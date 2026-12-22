@@ -92,7 +92,7 @@ BLOCKS: tuple[Material, ...] = (
     Material("weathered_copper_shingle", "Weathered Copper Shingle", ("upright_slab",), end="create:block/copper/weathered_copper_roof_top", stone_tool=True, base="create:waxed_weathered_copper_shingles", cut_skin="create:block/copper/weathered_copper_shingles"),
     Material("clock_face", "Clock Face", ("block",), _r(1, " B ", "BCB", " B ", B=f"{NS}:riveted_bronze", C="clock"), "clock"),
     Material("great_clock_face", "Great Clock Face", ("block",), _r(1, "CCC", "CGC", "CCC", C=f"{NS}:clock_face", G="glowstone"), "great_clock", light=9),
-    Material("fishing_net", "Fishing Net", ("block",), _r(4, "SRS", "SSS", "SSS", S="string", R="red_dye"), "net", tool="axe"),
+    Material("fishing_net", "Fishing Net", ("block",), _r(4, "SRS", "SSS", "SSS", S="string", R="red_dye"), "net", tool="axe", clear=True),
 )
 SHAPE_RECIPES = {"steep_slope": (("X ", "X ", "XX"), 8), "shallow_slope": (("X  ", "XXX"), 8), "stairs": (("X  ", "XX ", "XXX"), 4), "slab": (("XXX",), 6), "upright_slab": (("X", "X", "X"), 6), "wall": (("XXX", "XXX"), 6), "trapdoor": (("XX", "XX"), 4), "pane": (("XXX", "XXX"), 16), "panel": (("XXX", "XXX"), 16)}
 CUT = {"stairs": 1, "slab": 2, "upright_slab": 2, "wall": 1, "trapdoor": 1, "steep_slope": 2, "shallow_slope": 2}   # shapes a stonecutter also makes
@@ -484,6 +484,7 @@ def clock_mesh(size: str, hour: int | None = None, quarter: int | None = None, f
     if face:
         outer, inner = ring(wide), ring(0.8 * wide)
         faces.append(("dial", _facet([at(r, u, dial) for r, u in inner], (0, 0, -1))))
+        faces.append(("rim", _facet([at(r, u, 0.999) for r, u in outer], (0, 0, 1))))   # the back, for a clock that hangs before glass
         for i in range(8):
             (a, b), (p, q) = (outer[i], outer[(i + 1) % 8]), (inner[i], inner[(i + 1) % 8])
             front, middle = 1 - 3 * layer, ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
@@ -512,7 +513,7 @@ def clock_mesh(size: str, hour: int | None = None, quarter: int | None = None, f
 def _clock(m: Material) -> tuple[Json, dict[str, Json]]:
     """Face and hands are models of their own, so any hour goes with any quarter."""
     skin = {"rim": _tex("riveted_bronze"), "dial": _tex("clock_dial"), "hand": _tex("clock_hand"), "particle": _tex("riveted_bronze")}
-    model = lambda part: {"parent": "minecraft:block/block", "loader": "neoforge:obj", "model": f"{NS}:models/block/{m.id}{part}.obj", "textures": skin}
+    model = lambda part: {"parent": "minecraft:block/block", "ambientocclusion": False, "loader": "neoforge:obj", "model": f"{NS}:models/block/{m.id}{part}.obj", "textures": skin}
     parts = [{"apply": _use(m.id, 0, 90 * i), "when": {"facing": side}} for i, side in enumerate(_SIDES)]
     for name, count in (("hour", 12), ("quarter", 4)):
         parts += [{"apply": _use(f"{m.id}_{name}_{k}", 0, 90 * i), "when": {"facing": side, name: str(k)}} for k in range(count) for i, side in enumerate(_SIDES)]
@@ -531,11 +532,11 @@ def _clock_meshes() -> dict[str, str]:
 # --- Fishing net -------------------------------------------------------------------------------------------
 
 
-NET_FORMS = ("hanging", "draped", "heap")
+NET_FORMS = ("wall", "hanging", "draped", "heap")
 
 
 def _net_model(form: str) -> Json:
-    """Rope mesh with cork floats: a sheet in the middle of its space, one thrown over the block below that falls down its front, or a heap."""
+    """Rope mesh with cork floats: a sheet on the wall behind it or in the middle of its space, one thrown over the block below that falls down its front, or a heap."""
     def box(low: tuple[float, float, float], high: tuple[float, float, float], skin: str = "#net", sides: tuple[str, ...] = ("down", "up", *_SIDES)) -> Json:
         faces = {}
         for f in sides:
@@ -543,8 +544,9 @@ def _net_model(form: str) -> Json:
             faces[f] = {"texture": skin, "uv": [0, 0, min(16, high[across] - low[across]), min(16, high[along] - low[along])]}
         return {"from": list(low), "to": list(high), "faces": faces}
     cork = lambda x, y, z: box((x, y, z), (x + 3, y + 3, z + 3), "#float")
-    if form == "hanging":
-        parts = [box((0, 0, 8), (16, 15, 8), sides=("north", "south")), box((0, 14.5, 7.5), (16, 15.5, 8.5), "#rope"), cork(2, 13.5, 6.5), cork(11, 13.5, 6.5)]
+    if form in ("wall", "hanging"):
+        z = 14.5 if form == "wall" else 8
+        parts = [box((0, 0, z), (16, 15, z), sides=("north", "south")), box((0, 14.5, z - 0.5), (16, 15.5, z + 0.5), "#rope"), cork(2, 13.5, z - 1.5), cork(11, 13.5, z - 1.5)]
     elif form == "draped":
         parts = [box((-0.5, 0.4, -0.5), (16.5, 0.4, 16.5), sides=("up", "down")), box((-0.5, -12, -0.5), (16.5, 0.4, -0.5), sides=("north", "south")),
                  box((-0.5, -5, -0.5), (-0.5, 0.4, 16.5), sides=("west", "east")), box((16.5, -7, -0.5), (16.5, 0.4, 16.5), sides=("west", "east")), cork(1, -13, -2), cork(7, -12, -2), cork(12, -13.5, -2), cork(10, 0.4, 9)]
