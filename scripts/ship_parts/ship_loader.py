@@ -170,21 +170,27 @@ def placed(ship: Ship, data: dict, name: str) -> Placed:
         b.parent = carrier(near)
         if b.joint == "link":
             b.far = carrier(far)
-    # A joint without a shape may be followed by one more joint that moves one assembly, and nothing else: then both are one hold,
-    # and that assembly itself has to touch what the first joint is fixed to.
-    bare = {n.name for n in ship.nodes if n.travel and n.name not in moving and n.name not in driven and not bodies.links(n)}
-    for joint in bare:
-        riders = [b for b in moving.values() if joint in (b.parent, b.far)]
-        before = carrier(bodies.by[joint].parent)
-        if len(riders) == 1 and riders[0].joint != "link" and before not in bare and not any(riders[0].name in (b.parent, b.far) for b in moving.values()):
-            if not any(carrier(bodies.by[other].parent) in (joint, riders[0].name) for other in bare - {joint}):
-                driven.add(joint)
-                riders[0].parent = before
+    fixed = {b.name: b.parent for b in moving.values()}   # what each joint is fixed to, also where a load lies on something else
     for load, under in ship.loads.items():
         b = moving.get(bodies.of(load))
         if b is None or b.joint == "link":
             raise ValueError(f"{load} is no load: {'it is part of the hull' if b is None else 'it is held at two ends'}")
         b.joint, b.parent = "load", carrier(under)
+    # A joint without a shape may be followed by one more joint that moves one assembly, and nothing else: then both are one hold,
+    # and that assembly itself has to touch what the first joint is fixed to. It is looked for when all is known that hangs or lies on it,
+    # under the name of the assembly or that of its joint.
+    bare = {n.name: carrier(n.parent) for n in ship.nodes if n.travel and n.name not in moving and n.name not in driven and not bodies.links(n)}
+    holds = {b.name: {fixed[b.name], b.parent, b.far} for b in moving.values()}
+    for joint, before in bare.items():
+        riders = [b for b in moving.values() if joint in holds[b.name]]
+        if len(riders) != 1 or riders[0].joint == "link" or before in bare:
+            continue
+        own = {riders[0].name, riders[0].by}
+        if any(own & held for name, held in holds.items() if name != riders[0].name) or any(on in {joint, *own} for on in bare.values()):
+            continue
+        driven.add(joint)
+        if riders[0].joint != "load":
+            riders[0].parent = before
     out.wrong += [f"{n.name}: a joint that moves nothing drawn, so nothing says what it hangs on" for n in ship.nodes if (n.travel or bodies.links(n)) and n.name not in driven]
     for pin, eye, axis in ship.pins:
         m, turner = world[pin], bodies.by[pin]

@@ -18,7 +18,7 @@ DEPTH = 1 / 8          # least length of a pin that the eye has to enclose
 RAYS, SLICE = 720, 1 / 16
 EPS, EXACT = 1e-5, 1e-6  # how far beside a corner to look, and how well a place between two corners is found
 FUZZ = 1e-9
-SWEPT = 1e-4           # how much of a swept circle may lie in the eye: what the farthest corner loses between two rays
+SWEPT = 1e-6           # how deep a swept circle may lie in the eye: what is lost in reckoning
 BATCH = 1500
 
 
@@ -217,12 +217,34 @@ def _rays(kinds: list[tuple[np.ndarray, np.ndarray, np.ndarray]], z: float, begi
     return enter, leave
 
 
-def _play(wall: np.ndarray, turn: np.ndarray, r: float) -> float:
-    """How far a disc of radius `r` about the origin can shift before it meets a wall, in the direction in which that is farthest."""
-    off = turn[::4, None] - turn
-    wall = np.minimum(wall, 1e6)
-    along, across = wall * np.cos(off), abs(wall * np.sin(off))
-    return float(np.where((across < r) & (along > 0), along - np.sqrt(np.maximum(r * r - across ** 2, 0)), np.inf).min(1).max())
+def _section(kinds: list[tuple[np.ndarray, np.ndarray, np.ndarray]], *heights: float) -> list[np.ndarray]:
+    """Solids given flat, their third number along the line: the corners of what planes at one or more heights cut from each. With
+    no corner between two heights, those of both span all that lies between as it is seen along the line."""
+    out = []
+    for g, low, high in kinds:
+        for solid in g[(low <= max(heights)) & (high >= min(heights))]:
+            a, b = solid.reshape(-1, 3), np.roll(solid, -1, 1).reshape(-1, 3)
+            cut = []
+            for z in heights:
+                on = (np.minimum(a[:, 2], b[:, 2]) <= z) & (z <= np.maximum(a[:, 2], b[:, 2])) & (abs(b[:, 2] - a[:, 2]) > FUZZ)
+                cut.append(a[on, :2] + (b[on, :2] - a[on, :2]) * ((z - a[on, 2]) / (b[on, 2] - a[on, 2]))[:, None])
+            if len(points := np.unique(np.concatenate(cut).round(12), axis=0)):
+                out.append(points)
+    return out
+
+
+def _off(spots: np.ndarray, shapes: list[np.ndarray]) -> np.ndarray:
+    """How far points of a plane lie from the nearest of some convex shapes, each given by its corners in any order."""
+    least = np.full(len(spots), np.inf)
+    for points in shapes:
+        a, b = (points[n] for n in np.triu_indices(len(points)))   # its sides are among these lines, and none of them leaves it
+        way, to = b - a, spots[:, None] - a
+        t = ((to * way).sum(-1) / np.maximum((way * way).sum(-1), FUZZ ** 2)).clip(0, 1)
+        far = np.linalg.norm(to - t[..., None] * way, axis=-1).min(1)
+        round_ = np.sort(np.arctan2(*(points - spots[:, None]).transpose(2, 0, 1)[::-1]), axis=1)
+        inside = np.diff(round_, axis=1, append=round_[:, :1] + 2 * np.pi).max(1) < np.pi
+        least = np.minimum(least, np.where(inside, 0, far))
+    return least
 
 
 def through(pin: Matter, eye: Matter, at: np.ndarray, axis: np.ndarray, turns: bool = False) -> np.ndarray:
@@ -234,8 +256,9 @@ def through(pin: Matter, eye: Matter, at: np.ndarray, axis: np.ndarray, turns: b
     out at the other face and to fit over its own width. What lies in the eye and comes out nowhere is not held. A gap in the eye
     that is narrower than one of `RAYS` directions is not seen.
 
-    A pin that `turns` about the line is as thick as the circle its farthest corner sweeps. That circle may not cut the eye, and
-    its play is how far it can shift before it meets the eye."""
+    A pin that `turns` about the line is as thick as the circle its farthest corner sweeps. If that circle cuts the eye anywhere
+    along the way on which the eye closes round it, nothing fits. Its play is how far it can shift before it meets the eye: a circle
+    moved by `CLEARANCE`, whichever way, has to be stopped. Both are measured on the corners of the solids, and a doubt refuses."""
     if not len(eye):
         return np.zeros((0, 2, 3))
     axis = np.asarray(axis, float) / np.linalg.norm(axis)
@@ -247,6 +270,10 @@ def through(pin: Matter, eye: Matter, at: np.ndarray, axis: np.ndarray, turns: b
     pins, eyes = _slab(p, at, axis), _slab(e, at, axis)
     far = float(max(np.linalg.norm(np.cross(g - at, axis), axis=-1).max() for g, *_ in pins)) + CLEARANCE + NEAR
     far *= 2 if turns else 1  # the corners of a square hole lie farther out than its sides
+    across = np.array([side, np.cross(axis, side), axis])
+    flat_pin, flat_eye = ([((g - at) @ across.T, low, high) for g, low, high in kinds] for kinds in (pins, eyes))
+    shifted = CLEARANCE * np.column_stack([np.cos(turn), np.sin(turn)])
+    swept = lambda *heights: max((float(np.linalg.norm(points, axis=1).max()) for points in _section(flat_pin, *heights)), default=0.0)
     foot, head = min(k[1].min() for k in pins), max(k[2].max() for k in pins)
 
     @cache
@@ -257,9 +284,9 @@ def through(pin: Matter, eye: Matter, at: np.ndarray, axis: np.ndarray, turns: b
             return False, False, 0.0
         leave = _rays(pins, z, begin, ways, far)[1]
         there = bool(np.isfinite(leave).all())
-        if turns and there:
-            swept = float(leave.max())
-            return True, True, float(leave.min()) if wall.min() >= swept - SWEPT and _play(wall, turn, swept) <= CLEARANCE + FUZZ else 0.0
+        if turns and there:   # between two of the shifted places the wall can be farther off by half the way from one to the next
+            stopped = _off(shifted, _section(flat_eye, z)).max() <= swept(z) - CLEARANCE * np.pi / RAYS
+            return True, True, float(leave.min()) if stopped else 0.0
         return True, there, float(leave.min()) if there and ((wall >= leave - NEAR) & (wall - leave <= CLEARANCE + FUZZ)).all() else 0.0
 
     # Nothing new begins or ends but at a corner; between two corners a slanted face may still pass a limit, and that place is searched.
@@ -287,6 +314,10 @@ def through(pin: Matter, eye: Matter, at: np.ndarray, axis: np.ndarray, turns: b
                     out, begin = [*out, (begin, place)], None
         return out + ([(begin, np.inf)] if begin is not None else [])
 
+    if turns:
+        for a, b in zip(spots[1:], spots[2:-1]):
+            if b - a > 3 * EPS and (closed(a) or closed(b)) and _off(np.zeros((1, 2)), _section(flat_eye, a, b))[0] < swept(a, b) - SWEPT:
+                return np.zeros((0, 2, 3))
     out = []
     for a, b in stretches(closed):
         for c, d in stretches(fits):

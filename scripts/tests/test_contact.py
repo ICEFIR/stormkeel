@@ -98,6 +98,18 @@ class Eyes(unittest.TestCase):
         self.assertTrue(turning(self.eye(0.95), off))
         self.assertFalse(turning(self.eye(0.8), off))
         self.assertTrue(turning(self.eye(0.8)))
+        stepped = boxes(((-0.5, -1, -0.5), (0.5, 0.5, 0.5)), ((-0.7, 0.5, -0.7), (0.7, 2, 0.7)))
+        self.assertFalse(turning(self.eye(0.95), stepped))   # its thin half fits, its thick half sweeps 0.99
+        self.assertTrue(turning(self.eye(0.95), boxes(((-0.5, -1, -0.5), (0.5, 1, 0.5)), ((-0.7, 1, -0.7), (0.7, 2, 0.7)))))   # a head beside the eye may be wider than the hole
+        for degrees in (0.25, 7.3, 45):   # no corner hides between two directions
+            c, s, m = np.cos(np.radians(degrees)), np.sin(np.radians(degrees)), np.eye(4)
+            m[0, 0], m[0, 2], m[2, 0], m[2, 2] = c, s, -s, c
+            self.assertFalse(turning(self.eye(0.706), self.PIN.moved(m)), degrees)
+            self.assertTrue(turning(self.eye(0.95), self.PIN.moved(m)), degrees)
+            self.assertFalse(turning(self.eye(0.974), self.PIN.moved(m)), degrees)
+        self.assertTrue(turning(self.eye(0.7072)))
+        self.assertTrue(turning(self.eye(0.97)))       # 0.3718 across
+        self.assertFalse(turning(self.eye(0.974)))     # 0.3774 across
 
     def test_a_closed_eye_holds_up_to_its_clearance(self) -> None:
         self.assertTrue(self.ok(self.eye(0.5)))
