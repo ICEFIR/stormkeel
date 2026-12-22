@@ -112,21 +112,25 @@ struct Seen {
     centre: [f64; 3],
     velocity: [f64; 3],
     spin: [f64; 3],
+    waits: (u32, [i32; 3]),
 }
 
 const ROOM: usize = TICK_HEADER + MAX_SHIPS * SHIP_BYTES;
 
 /// Ticks a world and reads what comes back.
 fn go(world: i64, commands: &[Command]) -> Result<(u64, Vec<Seen>), Refusal> {
+    go_on(world, commands, &[])
+}
+
+fn go_on(world: i64, commands: &[Command], ground: &[u8]) -> Result<(u64, Vec<Seen>), Refusal> {
     let mut out = vec![0xaa; ROOM];
-    tick(world, &tick_bytes(commands), &mut out)?;
+    tick(world, &tick_bytes(commands), ground, &mut out)?;
     let word = |at: usize| u64::from_le_bytes(out[at..at + 8].try_into().unwrap());
     let half = |at: usize| u32::from_le_bytes(out[at..at + 4].try_into().unwrap());
     assert_eq!(half(0), SHIP_ABI);
     let ships = (0..half(4) as usize).map(|i| {
         let at = TICK_HEADER + i * SHIP_BYTES;
         let f = |k: usize| f64::from_bits(word(at + 8 * k));
-        assert_eq!(word(at + 8 * 19), 0);
         Seen {
             id: word(at),
             blocks: word(at + 8),
@@ -136,6 +140,7 @@ fn go(world: i64, commands: &[Command]) -> Result<(u64, Vec<Seen>), Refusal> {
             centre: [f(10), f(11), f(12)],
             velocity: [f(13), f(14), f(15)],
             spin: [f(16), f(17), f(18)],
+            waits: (half(at + 152), [156, 160, 164].map(|k| half(at + k) as i32)),
         }
     });
     Ok((word(8), ships.collect()))
@@ -154,7 +159,7 @@ fn no(status: Status, detail: u32) -> Option<Refusal> {
 
 #[test]
 fn a_ship_flies_as_it_does_in_the_engine() {
-    let world = create(1);
+    let world = create(1, 0, 0);
     let mut p = plan(7, [12, 3, 6]);
     p.attitude = DQuat::from_rotation_y(0.4).to_array();
     let hull = Hull::build(&solid_box([12, 3, 6]), palette()).unwrap();
@@ -191,6 +196,7 @@ fn a_ship_flies_as_it_does_in_the_engine() {
             centre: b.centre().to_array(),
             velocity: b.vel.to_array(),
             spin: b.spin.to_array(),
+            waits: (0, [0; 3]),
         };
         assert_eq!((tick, &ships[..]), (i, &[same][..]));
     }
@@ -205,7 +211,7 @@ fn a_ship_flies_as_it_does_in_the_engine() {
 
 #[test]
 fn pushes_add_up_and_a_ship_without_a_helm_falls() {
-    let world = create(1);
+    let world = create(1, 0, 0);
     enter(world, &plan(1, [4, 4, 4])).unwrap();
     enter(world, &plan(2, [4, 4, 4])).unwrap();
     let (_, before) = go(world, &[]).unwrap();
@@ -230,7 +236,7 @@ fn pushes_add_up_and_a_ship_without_a_helm_falls() {
 
 #[test]
 fn a_refused_tick_changes_nothing() {
-    let (world, twin) = (create(1), create(1));
+    let (world, twin) = (create(1, 0, 0), create(1, 0, 0));
     for w in [world, twin] {
         enter(w, &plan(3, [6, 3, 4])).unwrap();
         enter(w, &plan(5, [4, 4, 4])).unwrap();
@@ -292,15 +298,15 @@ fn a_refused_tick_changes_nothing() {
     let mut out = vec![0; ROOM];
     for (i, (bytes, status, detail)) in bad.iter().enumerate() {
         assert_eq!(
-            tick(world, bytes, &mut out).err(),
+            tick(world, bytes, &[], &mut out).err(),
             no(*status, *detail),
             "case {i}"
         );
     }
     // Room for one ship of two.
     let small = &mut out[..TICK_HEADER + 2 * SHIP_BYTES - 1];
-    assert_eq!(tick(world, &fine, small).err(), no(Status::Size, 0));
-    assert_eq!(tick(world, &fine, &mut []).err(), no(Status::Size, 0));
+    assert_eq!(tick(world, &fine, &[], small).err(), no(Status::Size, 0));
+    assert_eq!(tick(world, &fine, &[], &mut []).err(), no(Status::Size, 0));
     for _ in 0..5 {
         assert_eq!(go(world, &[good]), go(twin, &[good]));
     }
@@ -310,7 +316,7 @@ fn a_refused_tick_changes_nothing() {
 
 #[test]
 fn a_refused_ship_leaves_no_trace() {
-    let world = create(1);
+    let world = create(1, 0, 0);
     let good = plan(1, [4, 2, 3]);
     let last = good.materials.len();
     let change = |f: &dyn Fn(&mut Plan)| {
@@ -408,14 +414,21 @@ fn a_refused_ship_leaves_no_trace() {
 
 #[test]
 fn handles_name_one_world_and_one_thread() {
-    assert_eq!([create(0), create(-3), create(MAX_THREADS + 1)], [0; 3]);
-    let world = create(1);
+    assert_eq!(
+        [
+            create(0, 0, 0),
+            create(-3, 0, 0),
+            create(MAX_THREADS + 1, 0, 0)
+        ],
+        [0; 3]
+    );
+    let world = create(1, 0, 0);
     assert!(world > 0);
     enter(world, &plan(1, [3, 3, 3])).unwrap();
     let elsewhere = std::thread::spawn(move || {
         let mut out = vec![0; ROOM];
         [
-            tick(world, &tick_bytes(&[]), &mut out),
+            tick(world, &tick_bytes(&[]), &[], &mut out),
             insert(world, &plan(2, [3, 3, 3]).bytes(), &mut out),
             remove(world, 1),
             records(world, &mut out),
@@ -429,7 +442,7 @@ fn handles_name_one_world_and_one_thread() {
     assert_eq!(go(world, &[]).unwrap().0, 1);
     close(world).unwrap();
     // The next world may take its place, but not its name.
-    let next = create(1);
+    let next = create(1, 0, 0);
     assert_ne!(world, next);
     for handle in [world, 0, -1, 1, i64::MAX, i64::MIN, next | 0xffff] {
         assert_eq!(go(handle, &[]).err(), no(Status::Closed, 0), "{handle}");
@@ -441,14 +454,14 @@ fn handles_name_one_world_and_one_thread() {
 
 #[test]
 fn a_panic_spends_its_own_world_only() {
-    let (world, other) = (create(1), create(1));
+    let (world, other) = (create(1, 0, 0), create(1, 0, 0));
     enter(world, &plan(1, [3, 3, 3])).unwrap();
     enter(other, &plan(1, [3, 3, 3])).unwrap();
     go(world, &[]).unwrap();
     fail_next_tick(world).unwrap();
     let mut out = vec![0xaa; ROOM];
     let fault = no(Status::Fault, 0);
-    assert_eq!(tick(world, &tick_bytes(&[]), &mut out).err(), fault);
+    assert_eq!(tick(world, &tick_bytes(&[]), &[], &mut out).err(), fault);
     // No ship is named, not even one from an older buffer.
     assert_eq!(out[4..8], [0; 4]);
     assert_eq!(go(world, &[]).err(), fault);
@@ -463,7 +476,7 @@ fn a_panic_spends_its_own_world_only() {
 
 #[test]
 fn what_was_read_puts_a_ship_back() {
-    let (world, again) = (create(1), create(1));
+    let (world, again) = (create(1, 0, 0), create(1, 0, 0));
     let p = plan(4, [9, 3, 5]);
     enter(world, &p).unwrap();
     let mut course = helm(4, [9.0, 1.0, -3.0]);
@@ -510,7 +523,7 @@ fn what_was_read_puts_a_ship_back() {
 /// Whatever bytes come in, a world is never spent by them, and refuses or goes on.
 #[test]
 fn no_input_can_cause_a_fault() {
-    let world = create(1);
+    let world = create(1, 0, 0);
     enter(world, &plan(1, [5, 3, 4])).unwrap();
     enter(world, &plan(2, [5, 3, 4])).unwrap();
     let mut state = 5u64;
@@ -537,7 +550,7 @@ fn no_input_can_cause_a_fault() {
             bytes.truncate(roll(bytes.len()));
         }
         let outcome = if n % 2 == 0 {
-            tick(world, &bytes, &mut out)
+            tick(world, &bytes, &[], &mut out)
         } else {
             let entered = insert(world, &bytes, &mut out);
             if entered.is_ok() {
@@ -557,7 +570,7 @@ fn no_input_can_cause_a_fault() {
 #[test]
 fn worlds_on_threads_of_their_own_run_side_by_side() {
     let fly = |threads| {
-        let world = create(threads);
+        let world = create(threads, 0, 0);
         for id in 1..=6 {
             enter(world, &plan(id, [6, 3, 4])).unwrap();
         }
@@ -599,6 +612,8 @@ fn the_layout_adds_up() {
         ("command", COMMAND_BYTES),
         ("helm", numbers),
         ("push", numbers),
+        ("ground", GROUND_BYTES),
+        ("rough", ROUGH_BYTES),
         ("ticked", TICK_HEADER),
         ("ship", SHIP_BYTES),
         ("fault", 8),
@@ -606,4 +621,156 @@ fn the_layout_adds_up() {
         ("stored", STORED_BYTES),
     ];
     assert_eq!(sizes, should);
+}
+
+fn entry(at: [i32; 3], what: u32) -> Vec<u8> {
+    let at = at.iter().flat_map(|v| v.to_le_bytes());
+    at.chain(what.to_le_bytes()).collect()
+}
+
+fn rough(at: [i32; 3], bits: &[u64; 64]) -> Vec<u8> {
+    let mut out = entry(at, ROUGH);
+    bits.iter()
+        .for_each(|w| out.extend_from_slice(&w.to_le_bytes()));
+    out
+}
+
+/// Rock below 0 and air above, but for the section at `without`.
+fn flat(without: Option<[i32; 3]>) -> Vec<u8> {
+    let all = (0..10 * 10 * 6).map(|i| [i % 10 - 5, i / 100 - 2, i / 10 % 10 - 5]);
+    all.filter(|&at| Some(at) != without)
+        .flat_map(|at| entry(at, SECTION + [EMPTY, SOFT][(at[1] < 0) as usize]))
+        .collect()
+}
+
+fn near_ground(id: u64, height: f64) -> Plan {
+    Plan {
+        position: [2.0, height, 2.0],
+        ..plan(id, [6, 3, 5])
+    }
+}
+
+#[test]
+fn a_ship_waits_for_the_ground_and_lands_on_it() {
+    let world = create(1, -2, 4);
+    enter(world, &near_ground(1, 6.0)).unwrap();
+    for _ in 0..3 {
+        let ship = &go(world, &[]).unwrap().1[0];
+        assert_eq!(ship.waits, (1, [0; 3]));
+        assert_eq!((ship.position, ship.velocity), ([2.0, 6.0, 2.0], [0.0; 3]));
+    }
+    let gap = [0, 0, 0];
+    assert_eq!(go_on(world, &[], &flat(Some(gap))).unwrap().1[0].waits.0, 1);
+    // The last one is rough: a single layer at its bottom, so the ship lands one block higher.
+    let mut layer = [0; 64];
+    layer[..4].fill(u64::MAX);
+    let (_, ships) = go_on(world, &[], &rough(gap, &layer)).unwrap();
+    assert_eq!(ships[0].waits.0, 0);
+    let mut last = go(world, &[]).unwrap().1;
+    (0..80).for_each(|_| last = go(world, &[]).unwrap().1);
+    assert!((last[0].position[1] - 1.0).abs() < 0.02, "{last:?}");
+    // The layer goes cell by cell, and the ship falls onto the rock.
+    let cells: Vec<u8> = (0..256)
+        .flat_map(|i| entry([i % 16, 0, i / 16], EMPTY))
+        .collect();
+    go_on(world, &[], &cells).unwrap();
+    (0..60).for_each(|_| last = go(world, &[]).unwrap().1);
+    assert!(last[0].position[1].abs() < 0.02, "{last:?}");
+    // Of the sections that are unloaded, only the one within reach matters.
+    go_on(world, &[], &entry([0, 1, 0], FORGET)).unwrap();
+    assert_eq!(go(world, &[]).unwrap().1[0].waits.0, 0);
+    go_on(world, &[], &entry([0, 0, 0], FORGET)).unwrap();
+    assert_eq!(go(world, &[]).unwrap().1[0].waits.0, 1);
+    close(world).unwrap();
+}
+
+#[test]
+fn a_ship_put_into_the_ground_names_a_cell() {
+    let world = create(1, -2, 4);
+    go_on(world, &[], &flat(None)).unwrap();
+    enter(world, &near_ground(1, 0.0)).unwrap();
+    enter(
+        world,
+        &Plan {
+            position: [-40.0, -0.5, 2.0],
+            ..near_ground(2, 0.0)
+        },
+    )
+    .unwrap();
+    let ships = go(world, &[]).unwrap().1;
+    assert_eq!(ships[0].waits, (0, [0; 3]));
+    let (why, [x, y, z]) = ships[1].waits;
+    assert!(why == 2 && y == -1 && (-40..-34).contains(&x) && (2..7).contains(&z));
+    assert_eq!(ships[1].position, [-40.0, -0.5, 2.0]);
+    close(world).unwrap();
+}
+
+/// If anything about a tick is wrong, neither its ground nor its commands happen.
+#[test]
+fn ground_and_commands_are_refused_together() {
+    let (world, twin) = (create(1, -2, 4), create(1, -2, 4));
+    for w in [world, twin] {
+        go_on(w, &[], &flat(None)).unwrap();
+        enter(w, &near_ground(1, 5.0)).unwrap();
+    }
+    let floor: Vec<u8> = (-3..6)
+        .flat_map(|x| (-3..6).flat_map(move |z| entry([x * 4, 3, z * 4], HARD)))
+        .collect();
+    let steer = helm(1, [3.0, 0.0, 0.0]);
+    let with = |more: Vec<u8>| [floor.clone(), more].concat();
+    let n = 81;
+    let cases = [
+        (with(entry([0; 3], 3)), Status::Ground, n),
+        (with(entry([0; 3], 7)), Status::Ground, n),
+        (with(entry([0; 3], 10)), Status::Ground, n),
+        (with(entry([0; 3], u32::MAX)), Status::Ground, n),
+        (with(entry([0, 64, 0], SOFT)), Status::Ground, n),
+        (with(entry([0, 4, 0], SECTION)), Status::Ground, n),
+        (with(entry([i32::MIN, 0, 0], FORGET)), Status::Ground, n),
+        (
+            with(entry([i32::MAX, 0, i32::MIN], SOFT)),
+            Status::Ground,
+            n,
+        ),
+        (with(vec![0]), Status::Size, 0),
+        (with(entry([0; 3], ROUGH)), Status::Size, 0),
+        (
+            with(rough([0; 3], &[1; 64])[..527].to_vec()),
+            Status::Size,
+            0,
+        ),
+        (
+            rough([0; 3], &[1; 64]).repeat(MAX_ROUGH + 1),
+            Status::TooMany,
+            0,
+        ),
+        (
+            entry([0; 3], SOFT).repeat(MAX_PLAIN + 1),
+            Status::TooMany,
+            0,
+        ),
+    ];
+    for (i, (ground, status, detail)) in cases.iter().enumerate() {
+        let refused = go_on(world, &[steer], ground).err();
+        assert_eq!(refused, no(*status, *detail), "case {i}");
+    }
+    // Good ground with a bad command.
+    let stranger = helm(9, [0.0; 3]);
+    assert_eq!(
+        go_on(world, &[steer, stranger], &floor).err(),
+        no(Status::UnknownShip, 1)
+    );
+    for _ in 0..30 {
+        assert_eq!(go(world, &[steer]), go(twin, &[steer]));
+    }
+    // As much as fits, on the other hand, is taken.
+    let most = [
+        rough([1, 1, 1], &[1; 64]).repeat(MAX_ROUGH),
+        entry([0, 9, 0], HARD).repeat(MAX_PLAIN),
+    ];
+    go_on(world, &[], &most.concat()).unwrap();
+    let bad = [(3, 2), (0, 1 << 21), (-(1 << 21), 0), (i32::MIN, i32::MAX)];
+    assert_eq!(bad.map(|(low, high)| create(1, low, high)), [0; 4]);
+    close(world).unwrap();
+    close(twin).unwrap();
 }

@@ -17,8 +17,7 @@ use hearthcrag::body::{Body, Env};
 use hearthcrag::helm::Helm;
 use hearthcrag::hull::{Block, Hull, Materials, Refused};
 use hearthcrag::record::RECORD_BYTES;
-use hearthcrag::scenery::empty_sky;
-use hearthcrag::world::{Fault, MAX_SPEED, Unwelcome, World};
+use hearthcrag::world::{Bits, Cells, Fault, Ground, MAX_SPEED, Terrain, Unwelcome, Waits, World};
 use jni::JNIEnv;
 use jni::objects::{JByteBuffer, JClass, JMethodID};
 use jni::signature::{Primitive, ReturnType};
@@ -31,7 +30,8 @@ use crate::ranges_disjoint;
 /// write one field after the other, so whoever changes their order changes the text as well.
 ///
 /// `insert` is followed by its materials and blocks, `tick` by its commands, `ticked` and `records` by their
-/// ships, and `fault` by ids. The numbers of a command are those of `helm` or `push`.
+/// ships, and `fault` by ids. The numbers of a command are those of `helm` or `push`. The ground comes in a
+/// buffer of its own: any number of `ground`, each followed by `rough` if it is a [`ROUGH`] section.
 pub const LAYOUT: &str = "\
 insert: abi u32, zero u32, id u64, position 3f64, attitude 4f64, velocity 3f64, spin 3f64, materials u32, blocks u32; \
 material: kg u32, zero u32, strength f64, key u64; \
@@ -41,14 +41,16 @@ tick: abi u32, commands u32, zero 3u64; \
 command: ship u64, kind u32, zero u32, numbers 10f64; \
 helm: velocity 3f64, facing 4f64, accel f64, turn f64, lift f64; \
 push: point 3f64, impulse 3f64, zero 4f64; \
+ground: at 3i32, what u32; \
+rough: bits 64u64; \
 ticked: abi u32, ships u32, tick u64, micros u32, zero 3u32; \
-ship: id u64, blocks u64, mass f64, position 3f64, attitude 4f64, centre 3f64, velocity 3f64, spin 3f64, zero u64; \
+ship: id u64, blocks u64, mass f64, position 3f64, attitude 4f64, centre 3f64, velocity 3f64, spin 3f64, waits u32, inside 3i32; \
 fault: abi u32, ships u32; \
 records: abi u32, ships u32, tick u64; \
 stored: id u64, record 200u8";
 
-/// Names the layout: FNV-1a of the text. It stands at the front of every buffer, and Java compares it when
-/// a world opens.
+/// Names the layout: FNV-1a of the text. It stands at the front of every buffer but that of the ground, which
+/// comes with the one of its tick, and Java compares it when a world opens.
 pub const SHIP_ABI: u32 = {
     let (text, mut hash, mut i) = (LAYOUT.as_bytes(), 0x811c_9dc5u32, 0);
     while i < text.len() {
@@ -62,6 +64,9 @@ pub const MAX_THREADS: i32 = 64;
 pub const MAX_SHIPS: usize = 256;
 pub const MAX_COMMANDS: usize = 1024;
 pub const MAX_BLOCKS: usize = 1 << 20;
+/// Rough sections in one tick, and all other entries about the ground.
+pub const MAX_ROUGH: usize = 64;
+pub const MAX_PLAIN: usize = 8192;
 
 pub const INSERT_HEADER: usize = 128;
 pub const MATERIAL_BYTES: usize = 24;
@@ -69,7 +74,9 @@ pub const BLOCK_BYTES: usize = 16;
 pub const INSERTED_BYTES: usize = 16;
 pub const TICK_HEADER: usize = 32;
 pub const COMMAND_BYTES: usize = 96;
-pub const SHIP_BYTES: usize = 160;
+pub const SHIP_BYTES: usize = 168;
+pub const GROUND_BYTES: usize = 16;
+pub const ROUGH_BYTES: usize = 512;
 pub const RECORDS_HEADER: usize = 16;
 pub const STORED_BYTES: usize = 8 + RECORD_BYTES;
 
@@ -78,6 +85,22 @@ pub const STORED_BYTES: usize = 8 + RECORD_BYTES;
 pub const HELM: u32 = 1;
 /// Pushes at a point[3] with an impulse[3] in newton seconds, both in ship coordinates; then four zeros.
 pub const PUSH: u32 = 2;
+
+/// What an entry about the ground says of a world cell: [`EMPTY`] or something that breaks or never does.
+pub const EMPTY: u32 = 0;
+pub const SOFT: u32 = 1;
+pub const HARD: u32 = 2;
+/// Added to these if it is about a whole section, by its place in sections.
+pub const SECTION: u32 = 4;
+/// A section whose blocks follow, one bit for each cell: `y << 8 | z << 4 | x`. All of them can break.
+pub const ROUGH: u32 = 8;
+/// Nobody knows any longer what a section holds.
+pub const FORGET: u32 = 9;
+
+/// Newtons that crush a block of the ground. Nothing breaks yet.
+const ROCK: f64 = 1e6;
+/// Highest and lowest section that a world may name for its ground.
+const MOST_HEIGHT: i32 = 1 << 20;
 
 /// Farthest point from the ship's own origin at which something may push, and the largest push along an
 /// axis. As many of them as fit one tick stay far below what the engine takes for a mistake.
@@ -121,6 +144,9 @@ pub enum Status {
     InPieces = 15,
     /// The attitude is no rotation, or the ship would reach beyond the edge of the world.
     Place = 16,
+    /// Detail: which entry about the ground. It says something that does not exist, or of a place that cannot
+    /// hold anything.
+    Ground = 17,
 }
 
 /// Why a call was refused, and where.
@@ -141,6 +167,9 @@ fn told(outcome: Outcome) -> jlong {
 
 // ---- Worlds and their handles.
 
+/// The cells of a rough section, as [`Cells`] holds them.
+type Rough = Box<Bits>;
+
 struct Ships {
     world: World,
     spent: bool,
@@ -148,6 +177,11 @@ struct Ships {
     /// Ships by id, and the ones that have a helm this tick. Reused from tick to tick.
     known: Vec<(u64, SlotHandle)>,
     steered: Vec<bool>,
+    /// What the host said about the ground, taken apart.
+    sections: Vec<([i32; 3], Option<Cells>)>,
+    cells: Vec<([i32; 3], Ground)>,
+    /// Memory for rough sections, to be used again.
+    spare: Vec<Rough>,
 }
 
 struct Open {
@@ -167,12 +201,18 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Opens a world of its own for the calling thread. Gives 0 if there are too many, or the number of
-/// threads makes no sense.
-pub fn create(threads: i32) -> i64 {
-    if !(1..=MAX_THREADS).contains(&threads) {
+/// Opens a world of its own for the calling thread. From the section `low` up to `high`, that one excluded,
+/// ships wait until they know the ground around them; elsewhere there is nothing. Gives 0 if there are too
+/// many worlds, or a number makes no sense.
+pub fn create(threads: i32, low: i32, high: i32) -> i64 {
+    let heights = -MOST_HEIGHT..=MOST_HEIGHT;
+    let sound = heights.contains(&low) && heights.contains(&high) && low <= high;
+    if !(1..=MAX_THREADS).contains(&threads) || !sound {
         return 0;
     }
+    let Ok(ground) = Terrain::unknown(low..high, ROCK) else {
+        return 0;
+    };
     let env = Env {
         // Lost blocks cannot be reported yet, so none may be lost.
         crushing: false,
@@ -181,11 +221,14 @@ pub fn create(threads: i32) -> i64 {
     let open = Arc::new(Open {
         owner: std::thread::current().id(),
         ships: Mutex::new(Ships {
-            world: World::new(empty_sky(), env, threads as usize),
+            world: World::new(ground, env, threads as usize),
             spent: false,
             fail_next: false,
             known: Vec::with_capacity(MAX_SHIPS),
             steered: Vec::with_capacity(MAX_SHIPS),
+            sections: Vec::new(),
+            cells: Vec::new(),
+            spare: Vec::new(),
         }),
     });
     let mut slots = lock(&WORLDS);
@@ -423,8 +466,67 @@ fn order(bytes: &[u8], at: u32) -> Result<(u64, Order), Refusal> {
     Ok((ship, order))
 }
 
-/// Carries out all commands and moves every ship by one tick, or refuses all of it.
-pub fn tick(handle: i64, input: &[u8], out: &mut [u8]) -> Outcome {
+/// Takes apart what the host says about the ground, if all of it makes sense.
+fn read_ground(
+    bytes: &[u8],
+    terrain: &Terrain,
+    sections: &mut Vec<([i32; 3], Option<Cells>)>,
+    cells: &mut Vec<([i32; 3], Ground)>,
+    spare: &mut Vec<Rough>,
+) -> Outcome {
+    spare.extend(sections.drain(..).filter_map(|(_, cells)| match cells {
+        Some(Cells::Soft(bits)) => Some(bits),
+        _ => None,
+    }));
+    cells.clear();
+    let mut read = Reader(bytes);
+    let (mut rough, mut plain) = (0, 0);
+    while !read.0.is_empty() {
+        let bad = Refusal(Status::Ground, (rough + plain) as u32);
+        if read.0.len() < GROUND_BYTES {
+            return refuse(Status::Size);
+        }
+        let at = [read.u32(), read.u32(), read.u32()].map(|v| v as i32);
+        let what = read.u32();
+        *if what == ROUGH {
+            &mut rough
+        } else {
+            &mut plain
+        } += 1;
+        if rough > MAX_ROUGH || plain > MAX_PLAIN {
+            return refuse(Status::TooMany);
+        }
+        let whole = what >= SECTION;
+        let section = if whole {
+            at
+        } else {
+            at.map(|v| v.div_euclid(16))
+        };
+        if !terrain.takes(section) {
+            return Err(bad);
+        }
+        let kind = |k: u32| [Ground::Empty, Ground::Soft, Ground::Hard][k as usize];
+        match what {
+            EMPTY..=HARD => cells.push((at, kind(what))),
+            4..=6 => sections.push((at, Some(Cells::All(kind(what - SECTION))))),
+            ROUGH => {
+                if read.0.len() < ROUGH_BYTES {
+                    return refuse(Status::Size);
+                }
+                let mut bits = spare.pop().unwrap_or_else(|| Box::new([0; 64]));
+                bits.fill_with(|| read.u64());
+                sections.push((at, Some(Cells::Soft(bits))));
+            }
+            FORGET => sections.push((at, None)),
+            _ => return Err(bad),
+        }
+    }
+    Ok(())
+}
+
+/// Takes what is new about the ground, first the sections and then the cells, carries out all commands and
+/// moves every ship by one tick, or refuses all of it.
+pub fn tick(handle: i64, input: &[u8], ground: &[u8], out: &mut [u8]) -> Outcome {
     with(handle, |ships| {
         if input.len() < TICK_HEADER {
             return refuse(Status::Size);
@@ -466,8 +568,14 @@ pub fn tick(handle: i64, input: &[u8], out: &mut [u8]) -> Outcome {
                 return Err(Refusal(Status::Command, at));
             }
         }
+        let terrain = ships.world.terrain();
+        let (sections, cells, spare) = (&mut ships.sections, &mut ships.cells, &mut ships.spare);
+        read_ground(ground, terrain, sections, cells, spare)?;
         // If something panics from here on, no ship is to blame that was named in an older buffer.
         let _ = tell_fault(&Fault { ships: Vec::new() }, out);
+        // Both were looked at, so neither can be refused.
+        ships.world.send_ground(&ships.sections).unwrap();
+        ships.world.edit_terrain(&ships.cells).unwrap();
         let env = ships.world.env;
         for (bytes, at) in orders() {
             let (ship, order) = order(bytes, at)?;
@@ -505,7 +613,13 @@ pub fn tick(handle: i64, input: &[u8], out: &mut [u8]) -> Outcome {
             for v in [body.centre(), body.vel, body.spin] {
                 write.floats(&v.to_array());
             }
-            write.put(&[0; 8]);
+            let (waits, inside) = match body.waits() {
+                None => (0u32, [0; 3]),
+                Some(Waits::Unknown) => (1, [0; 3]),
+                Some(Waits::Inside(cell)) => (2, cell),
+            };
+            write.put(&waits.to_le_bytes());
+            inside.iter().for_each(|v| write.put(&v.to_le_bytes()));
         }
         Ok(())
     })
@@ -638,8 +752,10 @@ pub extern "system" fn Java_dev_projectneutron_neutron_ship_EngineWorld_nativeCr
     _env: JNIEnv,
     _class: JClass,
     threads: jint,
+    low: jint,
+    high: jint,
 ) -> jlong {
-    catch_unwind(|| create(threads)).unwrap_or(0)
+    catch_unwind(|| create(threads, low, high)).unwrap_or(0)
 }
 
 #[unsafe(no_mangle)]
@@ -672,11 +788,27 @@ pub extern "system" fn Java_dev_projectneutron_neutron_ship_EngineWorld_nativeTi
     world: jlong,
     input: JByteBuffer,
     input_len: jint,
+    ground: JByteBuffer,
+    ground_len: jint,
     out: JByteBuffer,
     out_len: jint,
 ) -> jlong {
-    let call = |input: &[u8], out: &mut [u8]| tick(world, input, out);
-    guarded(|| with_buffers(&mut env, (&input, input_len), (&out, out_len), call))
+    guarded(|| {
+        let (start, len) = direct(&env, &ground, ground_len)?;
+        with_buffers(
+            &mut env,
+            (&input, input_len),
+            (&out, out_len),
+            |input, out| {
+                if !ranges_disjoint(start as usize, len, out.as_ptr() as usize, out.len()) {
+                    return refuse(Status::Size);
+                }
+                // SAFETY: as for the other two buffers; it may be the same memory as `input`, which is only read.
+                let ground = unsafe { std::slice::from_raw_parts(start, len) };
+                tick(world, input, ground, out)
+            },
+        )
+    })
 }
 
 #[unsafe(no_mangle)]
