@@ -1,0 +1,29 @@
+"""Blocks look at their neighbours only through the sub-level adapter (D-019): next to a ship's edge may lie another ship."""
+from pathlib import Path
+import re
+import unittest
+
+BLOCKS = Path(__file__).resolve().parents[2] / "mod/src/main/java/dev/projectneutron/neutron/block"
+READ = re.compile(r"(?<!SubLevelAdapter)\s*\.\s*(?:getBlockState|getBlockEntity|getFluidState|isEmptyBlock)\s*\(\s*(?!\)|(?:pos|state|context\.getClickedPos\(\))\s*[,)])")
+
+
+def raw_reads(java: str) -> list[int]:
+    """Lines that read any position but the block's own, which is always called `pos`."""
+    return [java.count("\n", 0, found.end()) + 1 for found in READ.finditer(java)]
+
+
+class BlockReads(unittest.TestCase):
+    def test_neighbours_are_read_through_the_adapter(self) -> None:
+        files = sorted(BLOCKS.rglob("*.java"))
+        self.assertTrue(files)
+        self.assertEqual([], [f"{file.relative_to(BLOCKS)}:{line}: use SubLevelAdapter.getNeighborState" for file in files for line in raw_reads(file.read_text())])
+
+    def test_the_check_finds_a_raw_read(self) -> None:
+        for raw in ("level.getBlockState(pos.relative(face))", "context.getLevel().getBlockState(context.getClickedPos().relative(face))", "level\n    .getBlockState(space)", "level.getBlockEntity(other)"):
+            self.assertEqual(1, len(raw_reads(raw)), raw)
+        for own in ("level.getBlockState(pos)", "context.getLevel().getFluidState(context.getClickedPos())", "there.getFluidState()", "SubLevelAdapter.getBlockState(level, id, space)"):
+            self.assertEqual([], raw_reads(own), own)
+
+
+if __name__ == "__main__":
+    unittest.main()

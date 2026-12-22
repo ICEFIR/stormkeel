@@ -1,0 +1,56 @@
+{
+  "variants": {
+    "facing=up,part=tube": {
+      "model": "neutron:block/ceramic_barrel_tube"
+    },
+    "facing=up,part=muzzle": {
+      "model": "neutron:block/ceramic_barrel_muzzle"
+    },
+    "facing=down,part=tube": {
+      "model": "neutron:block/ceramic_barrel_tube",
+      "x": 180
+    },
+    "facing=down,part=muzzle": {
+      "model": "neutron:block/ceramic_barrel_muzzle",
+      "x": 180
+    },
+    "facing=north,part=tube": {
+      "model": "neutron:block/ceramic_barrel_tube",
+      "x": 90
+    },
+    "facing=north,part=muzzle": {
+      "model": "neutron:block/ceramic_barrel_muzzle",
+      "x": 90
+    },
+    "facing=east,part=tube": {
+      "model": "neutron:block/ceramic_barrel_tube",
+      "x": 90,
+      "y": 90
+    },
+    "facing=east,part=muzzle": {
+      "model": "neutron:block/ceramic_barrel_muzzle",
+      "x": 90,
+      "y": 90
+    },
+    "facing=south,part=tube": {
+      "model": "neutron:block/ceramic_barrel_tube",
+      "x": 90,
+      "y": 180
+    },
+    "facing=south,part=muzzle": {
+      "model": "neutron:block/ceramic_barrel_muzzle",
+      "x": 90,
+      "y": 180
+    },
+    "facing=west,part=tube": {
+      "model": "neutron:block/ceramic_barrel_tube",
+      "x": 90,
+      "y": 270
+    },
+    "facing=west,part=muzzle": {
+      "model": "neutron:block/ceramic_barrel_muzzle",
+      "x": 90,
+      "y": 270
+    }
+  }
+}
