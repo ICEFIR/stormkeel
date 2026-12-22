@@ -270,14 +270,17 @@ public final class LineGameTests {
     public static void aChangeRedrawsEveryLineItJoinsAnew(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         int farthest = 0;
-        for (JsonElement each : cases()) {
+        for (boolean painted : new boolean[] {false, true}) for (JsonElement each : cases()) {   // as they are, and all in gold
             JsonObject test = each.getAsJsonObject();
             Map<BlockPos, BlockState> scene = scene(test.getAsJsonObject("blocks"));
+            if (painted) {
+                scene.replaceAll((p, state) -> inFamily(state, BuildingBlocks.GOLD_LINE.get(), BuildingBlocks.GOLD_BORDER.get()));
+            }
             clear(helper);
             scene.forEach((p, state) -> level.setBlock(helper.absolutePos(p), state, QUIET));
             for (Map.Entry<BlockPos, BlockState> block : scene.entrySet()) {
                 BlockPos pos = helper.absolutePos(block.getKey());
-                for (BlockState other : List.of(Blocks.AIR.defaultBlockState(), Blocks.STONE_SLAB.defaultBlockState(), Blocks.PISTON_HEAD.defaultBlockState())) {
+                for (BlockState other : List.of(Blocks.AIR.defaultBlockState(), Blocks.STONE_SLAB.defaultBlockState(), Blocks.PISTON_HEAD.defaultBlockState(), inFamily(block.getValue(), BuildingBlocks.VERMILION_LINE.get(), BuildingBlocks.VERMILION_BORDER.get()))) {
                     for (BlockState[] step : new BlockState[][] {{block.getValue(), other}, {other, block.getValue()}}) {
                         Map<BlockPos, String> before = drawn(helper, scene);
                         level.setBlock(pos, step[1], QUIET);
@@ -304,6 +307,11 @@ public final class LineGameTests {
         helper.assertTrue(!Joints.moved(level, helper.absolutePos(new BlockPos(1, 2, 1)), Blocks.AIR.defaultBlockState(), Blocks.STONE.defaultBlockState()), "nor does one beside a line that does not lie on it");
         clear(helper);
         helper.succeed();
+    }
+
+    /** The same line in another family's block; any other block stays as it is. */
+    private static BlockState inFamily(BlockState state, Block whole, Block half) {
+        return state.getBlock() instanceof LineBlock ? (state.hasProperty(ConduitBlock.Half.FACE) ? half : whole).withPropertiesOf(state) : state;
     }
 
     /** All a client sees of the lines of a scene: their surfaces and joints. */
