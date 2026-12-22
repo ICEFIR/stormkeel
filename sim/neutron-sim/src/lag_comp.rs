@@ -7,6 +7,8 @@
 
 use glam::Vec3;
 
+use crate::state_hash::{hashed, Hashed, StateHash};
+
 pub const POSE_HISTORY_TICKS: usize = 16;
 pub const MAX_TRACKED_SHIPS: usize = 64;
 /// Hard anti-lag-switch clamp: `4` ticks at 20 Hz = `200 ms` maximum rewind.
@@ -20,6 +22,19 @@ pub struct ShipPoseSample {
     pub pos: Vec3,
     pub vel: Vec3,
     pub radius: f32,
+}
+
+impl Hashed for ShipPoseSample {
+    /// An empty slot counts as empty only: nothing reads the rest.
+    #[inline]
+    fn add_to(&self, hash: &mut StateHash) {
+        let Self { valid, tick, sub_level_id, pos, vel, radius } = self;
+        valid.add_to(hash);
+        if *valid {
+            (tick, sub_level_id).add_to(hash);
+            ([*pos, *vel], radius).add_to(hash);
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -40,6 +55,8 @@ pub struct LagCompRayHit {
 pub struct PoseHistoryRing {
     slots: [[ShipPoseSample; MAX_TRACKED_SHIPS]; POSE_HISTORY_TICKS],
 }
+
+hashed!(PoseHistoryRing { slots });
 
 impl Default for PoseHistoryRing {
     fn default() -> Self {

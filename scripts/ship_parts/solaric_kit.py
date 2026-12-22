@@ -7,7 +7,7 @@ Roofs climb 45 degrees, in slate of three close tones with dark boards along the
 """
 from __future__ import annotations
 
-from ship_parts.block_grid import EAST, KINDS, NORTH, SOUTH, STEP, WEST, Blocks, Cell, Kind
+from ship_parts.block_grid import AIR, EAST, KINDS, NORTH, SOUTH, STEP, WEST, Blocks, Cell, Kind
 from ship_parts.dwarven_kit import noise
 
 MC, CR, OURS = "minecraft:", "create:", "neutron:"
@@ -41,7 +41,7 @@ HUMAN = {
 KINDS.update(HUMAN)
 # Everything else that stands, hangs, grows or lies about.
 THINGS = frozenset("""
-    red_concrete moss_block azalea_leaves create:red_seat create:white_seat
+    red_concrete moss_block farmland azalea_leaves create:red_seat create:white_seat
     andesite barrel blast_furnace bookshelf brewing_stand cake campfire carrots cartography_table chain cherry_leaves chest chiseled_bookshelf
     cobblestone crafting_table create:fluid_pipe create:large_cogwheel create:red_sail create:white_sail create:yellow_sail dark_oak_door
     dark_oak_fence dark_oak_stairs dark_oak_trapdoor dirt flower_pot grass_block gravel hay_block ladder lantern lectern lightning_rod loom
@@ -49,6 +49,13 @@ THINGS = frozenset("""
     potted_blue_orchid potted_fern potted_flowering_azalea_bush potted_oxeye_daisy potted_poppy potted_red_tulip potted_white_tulip red_bed red_carpet
     red_wool sand short_grass smithing_table smoker smooth_quartz smooth_quartz_slab spruce_door spruce_fence spruce_pressure_plate spruce_stairs
     stone stone_bricks stonecutter stripped_spruce_log vine wall_torch water water_cauldron wheat white_carpet white_wool
+""".split())
+
+
+# Those of them that are whole blocks: firm on every side, so fences join them and lamps hang from them.
+WHOLE = frozenset("""
+    andesite barrel blast_furnace bookshelf cartography_table chiseled_bookshelf cobblestone crafting_table dirt grass_block gravel hay_block loom mangrove_roots moss_block
+    mossy_cobblestone oak_log red_concrete red_wool sand smithing_table smoker smooth_quartz stone stone_bricks stripped_spruce_log white_wool
 """.split())
 
 
@@ -63,7 +70,16 @@ def thing(block: str) -> str:
 
 
 def lay(g: Blocks, cell: Cell, block: str, facing: int = SOUTH, top: bool = False) -> None:
-    g.put(*cell, thing(block), "own", facing, top)
+    g.put(*cell, thing(block), "cube" if block.partition("[")[0] in WHOLE else "own", facing, top)
+
+
+def hang(g: Blocks, cell: Cell) -> None:
+    """A lamp under the block above it. Where that has no firm middle, as a roof's boards have not, a beam takes its place."""
+    above = (cell[0], cell[1], cell[2] + 1)
+    b = g.cells.get(above)
+    if b is None or b is AIR or b.shape != "cube" and not (b.shape == "slab" and not b.top):
+        g.put(*above, "beam", "cube", EAST)
+    lay(g, cell, "lantern[hanging=true]")
 
 
 class Side:
@@ -89,7 +105,7 @@ class Side:
         self.g.put(*self.cell(u, out, z), kind, shape, (facing + self.facing) % 4, top)
 
     def lay(self, u: int, out: int, z: int, block: str, facing: int = SOUTH, top: bool = False) -> None:
-        self.put(u, out, z, thing(block), "own", facing, top)
+        self.put(u, out, z, thing(block), "cube" if block.partition("[")[0] in WHOLE else "own", facing, top)
 
     # --- Walls ---------------------------------------------------------------------------------------
 
@@ -319,7 +335,7 @@ def lookout(g: Blocks, x: range, y: range, z: int, seat: tuple[tuple[int, int], 
     for i in x[1:-1]:
         for j in y[1:-1]:
             g.put(i, j, z + 4, "board")
-    lay(g, (x[2], y[2], z + 3), "lantern[hanging=true]")
+    hang(g, (x[2], y[2], z + 3))
     for s in (sides[0], sides[2]):
         s.gable(5, z + 4, "cream", True)
         s.put(2, 0, z + 6, "lit")
@@ -394,7 +410,7 @@ def flight(g: Blocks, x: int, y: int, z: int, rise: int = 4) -> None:
     """Straight stairs that climb away from the street, from the floor at `z`; opens the floor above."""
     for i in range(rise):
         g.put(x, y + i, z + i + 1, "board", "stairs", SOUTH)
-    for i in range(1, rise - 1):
+    for i in range(rise - 1):   # from the first step on: a head on the second one still reaches back over it
         g.cells.pop((x, y + i, z + rise), None)
 
 
@@ -409,15 +425,6 @@ def clear(g: Blocks, x: range, y: range, z: range) -> None:
         for j in y:
             for k in z:
                 g.cells.pop((i, j, k), None)
-
-
-def table(g: Blocks, x: int, y: int, z: int, chairs: str = "ew", top: str = "potted_dandelion") -> None:
-    """Small round table: a fence under a pressure plate, chairs from stairs. The cup or flower stands on the table's cell above."""
-    lay(g, (x, y, z), "spruce_fence")
-    lay(g, (x, y, z + 1), "spruce_pressure_plate")
-    for c in chairs:
-        dx, dy, f = {"e": (1, 0, WEST), "w": (-1, 0, EAST), "n": (0, 1, SOUTH), "s": (0, -1, NORTH)}[c]
-        g.put(x + dx, y + dy, z, "oak", "stairs", f)
 
 
 def lamp_post(g: Blocks, x: int, y: int, z: int, height: int = 4) -> None:
