@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::balance::BalanceConfig;
 use crate::economy::{evaluate_salvage_credits, Commodity, StationMarket};
 use crate::politics::{PoliticsSim, PowerBlocId, SplitMix64};
+use crate::state_hash::{hashed, hashed_as_number, StateHash};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(u8)]
@@ -28,6 +29,8 @@ pub struct CityNode {
     pub consume_per_hour: [u32; Commodity::COUNT],
 }
 
+hashed!(CityNode { id, name, tier, position, market, produce_per_hour, consume_per_hour });
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 pub struct TradeCorridor {
     pub from_city: usize,
@@ -36,6 +39,8 @@ pub struct TradeCorridor {
     pub distance_blocks: f32,
     pub corsair_risk: f32,
 }
+
+hashed!(TradeCorridor { from_city, to_city, commodity, distance_blocks, corsair_risk });
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MacroConvoy {
@@ -48,6 +53,8 @@ pub struct MacroConvoy {
     pub hull_fraction: f32,
     pub hydrated: bool,
 }
+
+hashed!(MacroConvoy { id, owner_bloc, corridor_idx, progress, commodity, cargo_qty, hull_fraction, hydrated });
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum BubbleEventKind {
@@ -71,6 +78,8 @@ pub enum ContractKind {
     VaultSalvage,
 }
 
+hashed_as_number!(SettlementTier, ContractKind);
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DynamicContract {
     pub id: u64,
@@ -82,6 +91,8 @@ pub struct DynamicContract {
     pub reward_credits: u64,
     pub remaining_hours: u32,
 }
+
+hashed!(DynamicContract { id, issuer_bloc, city_idx, kind, commodity, qty, reward_credits, remaining_hours });
 
 /// Complete server-authoritative living world state (serializable into Minecraft `SavedData`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -99,6 +110,11 @@ pub struct MacroWorldSim {
     pub total_city_turnover: u64,
     pub war_attrition_rate: f64,
 }
+
+hashed!(MacroWorldSim {
+    hour, rng, politics, cities, corridors, convoys, contracts, next_id, total_convoy_deliveries, total_corsair_raids,
+    total_city_turnover, war_attrition_rate,
+});
 
 impl MacroWorldSim {
     /// Build the standard world: twelve markets on the surface, in the mountains, in mid-sky and in the high sky.
@@ -692,36 +708,7 @@ impl MacroWorldSim {
     }
 
     pub fn state_hash(&self) -> u64 {
-        let mut h = self.politics.state_hash();
-        let mix = |h: &mut u64, v: u64| {
-            *h ^= v;
-            *h = h.wrapping_mul(0x0000_0100_0000_01b3);
-        };
-        let mut rng_peek = self.rng;
-        mix(&mut h, rng_peek.next_u64());
-        mix(&mut h, self.hour);
-        mix(&mut h, self.next_id);
-        mix(&mut h, self.total_convoy_deliveries);
-        mix(&mut h, self.total_corsair_raids);
-        mix(&mut h, self.total_city_turnover);
-        for city in &self.cities {
-            for &s in &city.market.stock {
-                mix(&mut h, s as u64);
-            }
-        }
-        for conv in &self.convoys {
-            mix(&mut h, conv.id);
-            mix(&mut h, conv.cargo_qty as u64);
-            mix(&mut h, conv.progress.to_bits() as u64);
-            mix(&mut h, conv.hull_fraction.to_bits() as u64);
-            mix(&mut h, u64::from(conv.hydrated));
-        }
-        for ct in &self.contracts {
-            mix(&mut h, ct.id);
-            mix(&mut h, ct.reward_credits);
-            mix(&mut h, ct.remaining_hours as u64);
-        }
-        h
+        StateHash::of(self)
     }
 }
 

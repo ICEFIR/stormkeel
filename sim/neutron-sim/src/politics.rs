@@ -6,6 +6,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::balance::FactionsConfig;
+use crate::state_hash::{hashed, hashed_as_number};
 
 /// Deterministic, zero-dependency 64-bit PRNG for bit-identical replay across platforms (D-003).
 /// Stores state as `(lo, hi)` `u32` halves so TOML/JSON serializers (which cap integers at `i64::MAX`)
@@ -15,6 +16,8 @@ pub struct SplitMix64 {
     state_lo: u32,
     state_hi: u32,
 }
+
+hashed!(SplitMix64 { state_lo, state_hi });
 
 impl SplitMix64 {
     pub const fn new(seed: u64) -> Self {
@@ -84,6 +87,8 @@ pub enum PowerBlocId {
     MinorRaiders = 15,
     MinorNomads = 16,
 }
+
+hashed_as_number!(EmpireId, PowerBlocId);
 
 impl PowerBlocId {
     pub const COUNT: usize = 17;
@@ -158,6 +163,11 @@ pub struct PoliticsSim {
     pub strain_crisis_active: bool,
     pub active_border_skirmishes: u32,
 }
+
+hashed!(PoliticsSim {
+    relations, harmonic_strain, max_strain, crisis_threshold, drill_pressure_per_hour, ilora_stabilize_per_hour,
+    strain_crisis_active, active_border_skirmishes,
+});
 
 impl PoliticsSim {
     pub fn from_config(cfg: &FactionsConfig) -> Self {
@@ -282,22 +292,5 @@ impl PoliticsSim {
             }
         }
         self.active_border_skirmishes = count;
-    }
-
-    /// Deterministic FNV-1a state hash for soak parity.
-    pub fn state_hash(&self) -> u64 {
-        let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-        let mix = |h: &mut u64, v: u64| {
-            *h ^= v;
-            *h = h.wrapping_mul(0x0000_0100_0000_01b3);
-        };
-        mix(&mut h, self.harmonic_strain.to_bits() as u64);
-        mix(&mut h, self.active_border_skirmishes as u64);
-        for row in &self.relations {
-            for &v in row {
-                mix(&mut h, (v as u16) as u64);
-            }
-        }
-        h
     }
 }
