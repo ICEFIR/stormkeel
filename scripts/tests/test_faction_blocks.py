@@ -88,6 +88,11 @@ class FactionBlockTiles(unittest.TestCase):
         bronze, brass, gold = (light(tuple(255 * c for c in fb.BASE[k])) for k in ("bronze", "brass", "court_gold"))
         self.assertTrue(brass - bronze > 15 and gold - brass > 12, (bronze, brass, gold))
 
+    def test_dark_bronze_is_redder_than_polished_and_lighter_than_iron(self) -> None:
+        polished, dark, iron = (fb.BASE[k] for k in ("bronze", "bronze_dark", "warm_iron"))
+        self.assertGreater(dark[0] / dark[1], 1.15 * polished[0] / polished[1])
+        self.assertLess(light(tuple(255 * c for c in iron)) + 5, light(tuple(255 * c for c in dark)))
+
     def test_a_vein_runs_on_from_block_to_block(self) -> None:
         """Pieces of a V, foot first: each stroke leaves its block where the next one takes it up."""
         ink = lambda vein, row, shift=0: {16 * shift + x for x, k in enumerate(fb.petal_glass_vein(vein, "calm").rows[row]) if k == "z"}
