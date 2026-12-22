@@ -729,8 +729,10 @@ def generate_all(root: Path) -> None:
             encoding="utf-8",
         )
 
-    # English language file
-    lang = {
+    # English language file. Names of sounds and anything else already in it stay.
+    lpath = mod_assets / "lang" / "en_us.json"
+    lang = json.loads(lpath.read_text(encoding="utf-8")) if lpath.is_file() else {}
+    lang |= {
         "itemGroup.neutron": "Stormkeel",
         "block.neutron.shield_projector": "Energy Shield Projector",
         "block.neutron.kinetic_flux_generator": "Kinetic Flux Generator",
@@ -743,7 +745,6 @@ def generate_all(root: Path) -> None:
         "item.neutron.emp_launcher": "EMP Pulse Launcher",
         "item.neutron.neutron_blueprint": "Neutron Airship Blueprint",
     }
-    lpath = mod_assets / "lang" / "en_us.json"
     lpath.parent.mkdir(parents=True, exist_ok=True)
     lpath.write_text(json.dumps(lang, indent=2) + "\n", encoding="utf-8")
 
