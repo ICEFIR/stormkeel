@@ -202,3 +202,18 @@ fn a_flood_of_fragments_is_cleared_in_portions() {
     let hull = world.get(h).unwrap().hull();
     assert_eq!(hull.mass(), hull.recount());
 }
+
+/// Bad numbers cost the ship nothing but themselves: it flies on from where it was, at the speed it had.
+#[test]
+fn a_ship_given_nonsense_flies_on_without_a_jump() {
+    let mut world = World::new(empty_sky(), SPACE, 1);
+    let ship = ship([3; 3], PLATE, DVec3::ZERO, DVec3::X * 900.0);
+    let h = world.insert(1, ship).unwrap();
+    (0..5).for_each(|_| world.step());
+    world.get_mut(h).unwrap().vel.y = f64::NAN;
+    world.step();
+    assert_eq!(world.stats.faults, 1);
+    let b = world.get(h).unwrap();
+    assert!((b.pos.x - 6.0 * 900.0 * TICK).abs() < 1e-6, "{}", b.pos);
+    assert!((b.vel - DVec3::X * 900.0).length() < 1e-9, "{}", b.vel);
+}

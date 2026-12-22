@@ -294,6 +294,8 @@ impl Group {
             // The last turn and the last broken blocks may have shifted speeds a little.
             self.ledger.limited += b.limit_speed(b.limit);
             b.note_pose();
+            // Should the host write nonsense before the next tick, the ship goes on from here.
+            b.mark_sound();
             (b.force, b.torque) = (DVec3::ZERO, DVec3::ZERO);
         }
         for p in &mut self.pairs {
