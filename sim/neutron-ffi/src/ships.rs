@@ -17,7 +17,7 @@ use hearthcrag::body::{Body, Env};
 use hearthcrag::helm::Helm;
 use hearthcrag::hull::{Block, Hull, Materials, Refused};
 use hearthcrag::record::RECORD_BYTES;
-use hearthcrag::world::{Cells, Fault, Ground, MAX_SPEED, Terrain, Unwelcome, Waits, World};
+use hearthcrag::world::{Bits, Cells, Fault, Ground, MAX_SPEED, Terrain, Unwelcome, Waits, World};
 use jni::JNIEnv;
 use jni::objects::{JByteBuffer, JClass, JMethodID};
 use jni::signature::{Primitive, ReturnType};
@@ -49,8 +49,8 @@ fault: abi u32, ships u32; \
 records: abi u32, ships u32, tick u64; \
 stored: id u64, record 200u8";
 
-/// Names the layout: FNV-1a of the text. It stands at the front of every buffer, and Java compares it when
-/// a world opens.
+/// Names the layout: FNV-1a of the text. It stands at the front of every buffer but that of the ground, which
+/// comes with the one of its tick, and Java compares it when a world opens.
 pub const SHIP_ABI: u32 = {
     let (text, mut hash, mut i) = (LAYOUT.as_bytes(), 0x811c_9dc5u32, 0);
     while i < text.len() {
@@ -167,6 +167,9 @@ fn told(outcome: Outcome) -> jlong {
 
 // ---- Worlds and their handles.
 
+/// The cells of a rough section, as [`Cells`] holds them.
+type Rough = Box<Bits>;
+
 struct Ships {
     world: World,
     spent: bool,
@@ -177,6 +180,8 @@ struct Ships {
     /// What the host said about the ground, taken apart.
     sections: Vec<([i32; 3], Option<Cells>)>,
     cells: Vec<([i32; 3], Ground)>,
+    /// Memory for rough sections, to be used again.
+    spare: Vec<Rough>,
 }
 
 struct Open {
@@ -223,6 +228,7 @@ pub fn create(threads: i32, low: i32, high: i32) -> i64 {
             steered: Vec::with_capacity(MAX_SHIPS),
             sections: Vec::new(),
             cells: Vec::new(),
+            spare: Vec::new(),
         }),
     });
     let mut slots = lock(&WORLDS);
@@ -466,8 +472,12 @@ fn read_ground(
     terrain: &Terrain,
     sections: &mut Vec<([i32; 3], Option<Cells>)>,
     cells: &mut Vec<([i32; 3], Ground)>,
+    spare: &mut Vec<Rough>,
 ) -> Outcome {
-    sections.clear();
+    spare.extend(sections.drain(..).filter_map(|(_, cells)| match cells {
+        Some(Cells::Soft(bits)) => Some(bits),
+        _ => None,
+    }));
     cells.clear();
     let mut read = Reader(bytes);
     let (mut rough, mut plain) = (0, 0);
@@ -503,7 +513,8 @@ fn read_ground(
                 if read.0.len() < ROUGH_BYTES {
                     return refuse(Status::Size);
                 }
-                let bits = Box::new(std::array::from_fn(|_| read.u64()));
+                let mut bits = spare.pop().unwrap_or_else(|| Box::new([0; 64]));
+                bits.fill_with(|| read.u64());
                 sections.push((at, Some(Cells::Soft(bits))));
             }
             FORGET => sections.push((at, None)),
@@ -558,7 +569,8 @@ pub fn tick(handle: i64, input: &[u8], ground: &[u8], out: &mut [u8]) -> Outcome
             }
         }
         let terrain = ships.world.terrain();
-        read_ground(ground, terrain, &mut ships.sections, &mut ships.cells)?;
+        let (sections, cells, spare) = (&mut ships.sections, &mut ships.cells, &mut ships.spare);
+        read_ground(ground, terrain, sections, cells, spare)?;
         // If something panics from here on, no ship is to blame that was named in an older buffer.
         let _ = tell_fault(&Fault { ships: Vec::new() }, out);
         // Both were looked at, so neither can be refused.
