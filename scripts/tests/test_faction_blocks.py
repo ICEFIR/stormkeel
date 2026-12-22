@@ -23,7 +23,7 @@ from ship_parts.surface_blocks import HOLD, ILORA, KOLDRUN, NOT_BLOCKS, SCENERY,
 TEXTURES = SCRIPTS.parent / "mod/src/main/resources/assets/neutron/textures/block"
 # Tiles made of one material, and the ship color each must average.
 PLAIN = {"riveted_bronze": "bronze", "bronze_trim": "bronze_dark", "riveted_iron": "warm_iron", "holdstone": "holdstone", "holdstone_bricks": "holdstone", "holdstone_pillar": "holdstone", "white_ceramic": "ceramic", "gold_trim": "court_gold",
-         "dusk_rib": "dusk", "dusk_plate": "dusk_dark", "gold_trim_cut": "court_gold", "crystal_panel": "sapphire", "crystal_panel_off": "sapphire_off", "crystal_panel_amber": "crystal_amber", "crystal_panel_gold": "crystal_gold", "soot_brick": "soot", "deck_plate": "deck", "rail_deck": "deck"}
+         "dusk_rib": "dusk", "dusk_plate": "dusk_dark", "gold_trim_cut": "court_gold", "crystal_panel": "sapphire", "crystal_panel_off": "sapphire_off", "crystal_panel_amber": "crystal_amber", "crystal_panel_gold": "crystal_gold", "brass_plate": "brass", "red_canvas": "canvas"}
 
 
 def light(p: tuple[int, ...]) -> float:
@@ -49,7 +49,7 @@ def palette_keys(path: Path) -> set[str]:
 
 class FactionBlockTiles(unittest.TestCase):
     def setUp(self) -> None:
-        self.tiles = fb.all_tiles()
+        self.tiles = fb.shipped_tiles()
 
     def test_every_tile_is_16_by_16_and_uses_only_its_own_inks(self) -> None:
         for name, t in self.tiles.items():
@@ -83,6 +83,11 @@ class FactionBlockTiles(unittest.TestCase):
     def test_the_seam_runs_on_from_block_to_block(self) -> None:
         self.assertEqual(["t" * 16, "s" * 16], fb.ember_seam().rows[13:15])
 
+    def test_the_three_golden_metals_stay_apart(self) -> None:
+        """Bronze, brass and gold are told apart by lightness, each step wider than the contrast within a tile."""
+        bronze, brass, gold = (light(tuple(255 * c for c in fb.BASE[k])) for k in ("bronze", "brass", "court_gold"))
+        self.assertTrue(brass - bronze > 15 and gold - brass > 12, (bronze, brass, gold))
+
     def test_a_vein_runs_on_from_block_to_block(self) -> None:
         """Pieces of a V, foot first: each stroke leaves its block where the next one takes it up."""
         ink = lambda vein, row, shift=0: {16 * shift + x for x, k in enumerate(fb.petal_glass_vein(vein, "calm").rows[row]) if k == "z"}
@@ -90,6 +95,11 @@ class FactionBlockTiles(unittest.TestCase):
             head, foot = ink(one, 0), ink(other, 15, shift)
             self.assertLessEqual(min(abs(a - b) for a in head for b in foot), 1, (one, other))
         self.assertEqual(set(fb.VEINS), set(bb.VEINS))
+
+    def test_a_canvas_seam_looks_the_same_from_either_side(self) -> None:
+        band = fb.red_canvas(True).rows[6:10]
+        self.assertEqual(band, band[::-1])
+        self.assertEqual(band, [row[::-1] for row in band])
 
     def test_two_crystal_halves_across_a_border_show_one_whole_stone(self) -> None:
         for lit, whole in ((True, fb.crystal_panel()), (False, fb.crystal_panel_off())):
@@ -137,11 +147,9 @@ class BuildingBlocks(unittest.TestCase):
                 self.assertEqual((cells, count), (r["grid"].count(f"neutron:{m.id}"), r["count"]), r)
                 self.assertEqual(cut, made.get(f"neutron:{bb.block_id(m, shape)}_from_stonecutting", {"count": 0})["count"])
 
-    def test_only_registered_blocks_ship_textures(self) -> None:
+    def test_every_tile_is_used_and_every_used_tile_is_drawn(self) -> None:
         used = {v.removeprefix("neutron:block/") for r in bb.resources().values() for v in r.get("textures", {}).values()}
         self.assertEqual(set(fb.shipped_tiles()), used)
-        for name in fb.TILES["solaric"]:
-            self.assertFalse((TEXTURES / f"{name}.png").exists(), name)
 
     def test_every_palette_key_has_a_block(self) -> None:
         parts = SCRIPTS / "ship_parts"

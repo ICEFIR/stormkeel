@@ -1,0 +1,7 @@
+{
+  "parent": "minecraft:block/template_glass_pane_side",
+  "textures": {
+    "edge": "neutron:block/brass_plate",
+    "pane": "neutron:block/brass_window"
+  }
+}
