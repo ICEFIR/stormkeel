@@ -7,21 +7,25 @@ import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
 
-import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 
-/** Tells clients which Sable sub-level each server-assigned ship id stands for: all ids on login, then each new one. */
-public record NeutronShipIdsPayload(List<Entry> ships) implements CustomPacketPayload {
-    /** 24 bytes each, so one packet stays near 100 KB. */
-    public static final int MAX_ENTRIES = 4096;
+/**
+ * Change to the ships a player can place: which ship each new id stands for, and which ids to forget.
+ * {@link PlayerSyncState} decides both.
+ */
+public record NeutronShipIdsPayload(List<Entry> ships, List<Long> retired) implements CustomPacketPayload {
+    /** Two list lengths of at most three bytes. */
+    public static final int HEADER_BYTES = 6;
+    public static final int ENTRY_BYTES = 24;
+    public static final int RETIRED_BYTES = 8;
+    private static final int MAX_LIST = PlayerSyncState.SHIP_ID_BYTES_PER_TICK;
 
-    public record Entry(long id, UUID subLevel) {
+    public record Entry(long id, UUID shipUuid) {
         private static final StreamCodec<FriendlyByteBuf, Entry> STREAM_CODEC = StreamCodec.of(
             (buf, entry) -> {
                 buf.writeLong(entry.id);
-                buf.writeUUID(entry.subLevel);
+                buf.writeUUID(entry.shipUuid);
             },
             buf -> new Entry(buf.readLong(), buf.readUUID())
         );
@@ -30,17 +34,19 @@ public record NeutronShipIdsPayload(List<Entry> ships) implements CustomPacketPa
     public static final CustomPacketPayload.Type<NeutronShipIdsPayload> TYPE =
         new CustomPacketPayload.Type<>(ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, "ship_ids"));
 
-    public static final StreamCodec<FriendlyByteBuf, NeutronShipIdsPayload> STREAM_CODEC =
-        Entry.STREAM_CODEC.apply(ByteBufCodecs.list(MAX_ENTRIES)).map(NeutronShipIdsPayload::new, NeutronShipIdsPayload::ships);
+    public static final StreamCodec<FriendlyByteBuf, NeutronShipIdsPayload> STREAM_CODEC = StreamCodec.composite(
+        Entry.STREAM_CODEC.apply(ByteBufCodecs.list(MAX_LIST)), NeutronShipIdsPayload::ships,
+        StreamCodec.of(FriendlyByteBuf::writeLong, FriendlyByteBuf::readLong).apply(ByteBufCodecs.list(MAX_LIST)),
+        NeutronShipIdsPayload::retired,
+        NeutronShipIdsPayload::new
+    );
 
-    /** Split all known ids into packets that each fit the entry limit. */
-    public static List<NeutronShipIdsPayload> allOf(Map<UUID, Long> shipIds) {
-        List<Entry> entries = shipIds.entrySet().stream().map(e -> new Entry(e.getValue(), e.getKey())).toList();
-        List<NeutronShipIdsPayload> packets = new ArrayList<>();
-        for (int from = 0; from < entries.size(); from += MAX_ENTRIES) {
-            packets.add(new NeutronShipIdsPayload(entries.subList(from, Math.min(entries.size(), from + MAX_ENTRIES))));
-        }
-        return packets;
+    public boolean isEmpty() {
+        return ships.isEmpty() && retired.isEmpty();
+    }
+
+    public int wireBytes() {
+        return HEADER_BYTES + ships.size() * ENTRY_BYTES + retired.size() * RETIRED_BYTES;
     }
 
     @Override

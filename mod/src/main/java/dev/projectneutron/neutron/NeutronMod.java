@@ -33,10 +33,9 @@ public final class NeutronMod {
         modEventBus.addListener(NeutronNetworking::registerPayloads);
         modEventBus.addListener(NeutronGameTests::registerGameTests);
 
-        SubLevelAdapter.registerSableListeners();
-
         // Server-authoritative simulation runtime & /neutron command tree.
         NeutronSimManager simManager = NeutronSimManager.getInstance();
+        SubLevelAdapter.registerShipListener(simManager::releaseShip);
         NeoForge.EVENT_BUS.addListener(simManager::onServerStarted);
         NeoForge.EVENT_BUS.addListener(simManager::onServerTickPost);
         NeoForge.EVENT_BUS.addListener(simManager::onPlayerLoggedIn);

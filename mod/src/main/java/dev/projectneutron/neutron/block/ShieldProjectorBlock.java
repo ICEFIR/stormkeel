@@ -53,14 +53,17 @@ public final class ShieldProjectorBlock extends Block implements EntityBlock {
         if (level.isClientSide) {
             return InteractionResult.SUCCESS;
         }
-        if (!(level instanceof ServerLevel serverLevel) || !(level.getBlockEntity(pos) instanceof ShieldProjectorBlockEntity projector)) {
+        if (!(level instanceof ServerLevel serverLevel)) {
+            return InteractionResult.PASS;
+        }
+        SubLevelAdapter.Anchor anchor = SubLevelAdapter.anchorOf(serverLevel, pos);
+        if (!(SubLevelAdapter.getBlockEntity(serverLevel, anchor) instanceof ShieldProjectorBlockEntity projector)) {
             return InteractionResult.PASS;
         }
         NeutronSimManager mgr = NeutronSimManager.getInstance();
         if (!mgr.allowPlayerInteraction(player.getUUID(), NeutronSimManager.BLOCK_INTERACT_COOLDOWN_TICKS)) {
             return InteractionResult.CONSUME;
         }
-        SubLevelAdapter.Anchor anchor = SubLevelAdapter.anchorOf(serverLevel, pos);
         BlockPos local = anchor.localPos();
         int shieldType = projector.cycleShieldType();
         String name = SHIELD_NAMES[shieldType];

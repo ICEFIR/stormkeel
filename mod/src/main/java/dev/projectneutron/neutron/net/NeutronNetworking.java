@@ -16,7 +16,7 @@ import java.util.function.Consumer;
  * (`Dist.CLIENT`) registers the concrete client handlers at client startup.
  */
 public final class NeutronNetworking {
-    public static final String PROTOCOL_VERSION = "4";
+    public static final String PROTOCOL_VERSION = "5";
 
     private static volatile Consumer<NeutronSimEventsPayload> clientHandler = payload -> {};
     private static volatile Consumer<NeutronBattleSnapshotPayload> snapshotHandler = payload -> {};

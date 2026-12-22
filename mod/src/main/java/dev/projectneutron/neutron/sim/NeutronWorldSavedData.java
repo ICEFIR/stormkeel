@@ -34,7 +34,7 @@ public final class NeutronWorldSavedData extends SavedData {
 
     private byte[] snapshotUtf8 = new byte[0];
     private int savedAbiVersion = NativeSimBridge.ABI_VERSION;
-    /** Sable sub-level UUIDs and the 64-bit ids that stand for them in the native ABI and payloads. */
+    /** Ship UUIDs and the 64-bit ids that stand for them in the native ABI and payloads. */
     private final BiMap<UUID, Long> shipIds = HashBiMap.create();
     private long lastShipId;
 
@@ -85,7 +85,10 @@ public final class NeutronWorldSavedData extends SavedData {
         return shipIds.inverse().get(shipId);
     }
 
-    /** Give a ship the next id. Ids count up for the life of the world and are never reused. */
+    /**
+     * Give a ship the next id. Ids count up and are not reused within one save history. Restoring a backup, or a crash
+     * before the next save, rewinds the counter along with everything else in the save.
+     */
     public long assignShipId(UUID ship) {
         shipIds.put(ship, ++lastShipId);
         setDirty();

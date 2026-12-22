@@ -1,5 +1,6 @@
 package dev.projectneutron.neutron.gametest;
 
+import com.mojang.authlib.GameProfile;
 import com.simibubi.create.AllBlocks;
 import dev.projectneutron.neutron.NeutronMod;
 import dev.projectneutron.neutron.block.NeutronBlocks;
@@ -8,8 +9,11 @@ import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import dev.projectneutron.neutron.net.NeutronBattleSnapshotPayload;
 import dev.projectneutron.neutron.net.NeutronBattleSnapshotPayload.DrydockHoloDto;
 import dev.projectneutron.neutron.net.NeutronBattleSnapshotPayload.ShieldDomeDto;
+import dev.projectneutron.neutron.net.NeutronShipIdsPayload;
+import dev.projectneutron.neutron.net.NeutronSimEventsPayload;
 import dev.projectneutron.neutron.sim.NativeSimBridge;
 import dev.projectneutron.neutron.sim.NeutronSimManager;
+import dev.projectneutron.neutron.sim.NeutronWorldSavedData;
 import dev.ryanhcode.sable.api.SubLevelAssemblyHelper;
 import dev.ryanhcode.sable.api.physics.handle.RigidBodyHandle;
 import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
@@ -19,12 +23,17 @@ import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import dev.ryanhcode.sable.sublevel.storage.SubLevelRemovalReason;
 import dev.ryanhcode.sable.sublevel.storage.serialization.SubLevelData;
 import dev.ryanhcode.sable.sublevel.storage.serialization.SubLevelSerializer;
+import io.netty.channel.embedded.EmbeddedChannel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
-import net.minecraft.gametest.framework.GameTestSequence;
+import net.minecraft.network.Connection;
+import net.minecraft.network.protocol.PacketFlow;
+import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -33,10 +42,15 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import net.neoforged.neoforge.network.registration.NetworkRegistry;
 import org.joml.Vector3d;
 
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -129,34 +143,206 @@ public final class SubLevelGameTests {
         }).thenSucceed();
     }
 
-    /** Shields of removed ships must not fill the snapshot and hide a live one. */
-    @GameTest(template = "empty", batch = "sable_removal", timeoutTicks = 200)
+    /** Shields of removed ships must not fill the snapshot and hide a live one, however fast one plot is reused. */
+    @GameTest(template = "empty", batch = "sable_removal")
     public static void removedShipsReleaseTheirShields(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos dock = helper.absolutePos(new BlockPos(0, 40, 0));
         SubLevelContainer container = SubLevelContainer.getContainer(level);
         int before = NeutronSimManager.getInstance().trackedShieldCount();
+
+        for (int i = 0; i < NeutronBattleSnapshotPayload.MAX_SHIELD_DOMES; i++) {
+            ServerSubLevel ship = assembleShip(level, dock, shipRow());
+            use(helper, level, ship.getPlot().getCenterBlock().east(SHIELD));
+            container.removeSubLevel(ship, SubLevelRemovalReason.REMOVED);
+            assertShieldsAdded(helper, before, 0, "after removing ship " + i);
+        }
+        ServerSubLevel live = assembleShip(level, dock, shipRow());
+        BlockPos projector = live.getPlot().getCenterBlock().east(SHIELD);
+        use(helper, level, projector);
+        long id = SubLevelAdapter.anchorOf(level, projector).subLevelId();
+        helper.assertTrue(domesOn(level, id).size() == 1, "the live ship's shield must be in the snapshot");
+        container.removeSubLevel(live, SubLevelRemovalReason.REMOVED);
+        helper.succeed();
+    }
+
+    /** Three ships take one plot with no tick between them. Each must see only its own blocks and settings. */
+    @GameTest(template = "empty", batch = "sable_same_tick")
+    public static void plotReuseInOneTickKeepsShipsApart(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos dock = helper.absolutePos(new BlockPos(0, 40, 0));
+        SubLevelContainer container = SubLevelContainer.getContainer(level);
+        int before = NeutronSimManager.getInstance().trackedShieldCount();
+        ServerSubLevel first = assembleShip(level, dock, shipRow());
+        BlockPos plotOrigin = first.getPlot().getCenterBlock();
+        BlockPos projector = plotOrigin.east(SHIELD);
+        List<BlockState> otherRow = new ArrayList<>(shipRow());
+        otherRow.set(0, NeutronBlocks.EMP_TURRET_BASE.get().defaultBlockState());
         ServerSubLevel[] ship = new ServerSubLevel[1];
 
-        // One ship per tick: Minecraft caches chunks within a tick, and these ships all use the same plot.
-        GameTestSequence sequence = helper.startSequence();
-        for (int i = 0; i <= NeutronBattleSnapshotPayload.MAX_SHIELD_DOMES; i++) {
-            sequence.thenExecuteAfter(1, () -> {
-                if (ship[0] != null) {
-                    container.removeSubLevel(ship[0], SubLevelRemovalReason.REMOVED);
-                }
-            }).thenExecuteAfter(1, () -> {
-                ship[0] = assembleShip(level, dock, shipRow());
-                use(helper, level, ship[0].getPlot().getCenterBlock().east(SHIELD));
-            });
-        }
-        sequence.thenExecuteAfter(1, () -> {
-            int added = NeutronSimManager.getInstance().trackedShieldCount() - before;
-            helper.assertTrue(added == 1, "only the live ship's shield may be tracked, got " + added);
-            long id = SubLevelAdapter.anchorOf(level, ship[0].getPlot().getCenterBlock()).subLevelId();
-            helper.assertTrue(domesOn(level, id).size() == 1, "the live ship's shield must be in the snapshot");
+        helper.startSequence().thenExecuteAfter(SETTLE_TICKS, () -> {
+            use(helper, level, projector);
+            assertShieldsAdded(helper, before, 1, "on the first ship");
+            container.removeSubLevel(first, SubLevelRemovalReason.REMOVED);
+            assertShieldsAdded(helper, before, 0, "right after the first ship is removed");
+            // A click that was already on its way finds the old block in Minecraft's chunk cache.
+            use(helper, level, projector);
+            assertShieldsAdded(helper, before, 0, "after a late click on the removed ship");
+
+            layRow(level, dock, otherRow);
+            for (int i = 0; i < 3; i++) {
+                use(helper, level, dock.east(SHIELD));
+            }
+            ship[0] = assembleRow(level, dock, otherRow);
+            helper.assertTrue(ship[0].getPlot().getCenterBlock().equals(plotOrigin), "the second ship must reuse the plot");
+            assertBlocks(helper, level, plotOrigin, otherRow);
+            use(helper, level, projector);
+            assertDome(helper, level, projector, 4, "in the tick the second ship is assembled");
+        }).thenExecuteAfter(SETTLE_TICKS, () -> {
+            assertBlocks(helper, level, plotOrigin, otherRow);
+            assertDome(helper, level, projector, 4, "after the second ship has settled");
+            assertShieldsAdded(helper, before, 1, "on the second ship");
+            container.removeSubLevel(ship[0], SubLevelRemovalReason.REMOVED);
+            ship[0] = assembleShip(level, dock, shipRow());
+            assertBlocks(helper, level, plotOrigin, shipRow());
+            assertShieldsAdded(helper, before, 0, "on the untouched third ship");
+        }).thenExecuteAfter(SETTLE_TICKS, () -> {
+            assertShieldsAdded(helper, before, 0, "after the untouched third ship has settled");
             container.removeSubLevel(ship[0], SubLevelRemovalReason.REMOVED);
         }).thenSucceed();
+    }
+
+    /**
+     * Replays every packet a real connection receives. The world remembers thousands of ships; the player may learn
+     * only those it tracks, before anything refers to them, and must be told to forget them again.
+     */
+    @GameTest(template = "empty", batch = "sable_sync", timeoutTicks = 200)
+    public static void playersLearnOnlyTrackedShips(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos dock = helper.absolutePos(new BlockPos(0, 40, 0));
+        SubLevelContainer container = SubLevelContainer.getContainer(level);
+        NeutronWorldSavedData saved = NeutronWorldSavedData.getOrCreate(level.getServer().overworld());
+        List<UUID> strangers = new ArrayList<>();
+        for (int i = 0; i < 5000; i++) {
+            strangers.add(UUID.randomUUID());
+            saved.assignShipId(strangers.getLast());
+        }
+        // The shielded ship has an id before the player arrives; the plain one gets its id from the first use.
+        ServerSubLevel shielded = assembleShip(level, dock, shipRow());
+        BlockPos projector = shielded.getPlot().getCenterBlock().east(SHIELD);
+        use(helper, level, projector);
+        long shieldedId = SubLevelAdapter.anchorOf(level, projector).subLevelId();
+        BlockPos plainDock = dock.south(6);
+        ServerSubLevel plain = assembleShip(level, plainDock, List.of(NeutronBlocks.EMP_TURRET_BASE.get().defaultBlockState()));
+        BlockPos turret = plain.getPlot().getCenterBlock();
+        ServerPlayer player = joinWithRecordedPackets(level);
+        player.setNoGravity(true);
+        player.setPos(Vec3.atCenterOf(dock));
+        ClientReplay client = new ClientReplay(helper, player);
+
+        helper.startSequence().thenExecuteAfter(SETTLE_TICKS, () -> {
+            client.replay();
+            helper.assertTrue(client.ships.equals(Map.of(shieldedId, shielded.getUniqueId())), "wrong ships known: " + client.ships);
+            helper.assertTrue(client.domes.stream().anyMatch(d -> d.subLevelId() == shieldedId), "the tracked shield must arrive");
+
+            use(helper, level, turret);
+            client.replay();
+            long plainId = SubLevelAdapter.anchorOf(level, turret).subLevelId();
+            helper.assertTrue(client.cuesFrom.contains(plainId), "the first cue of a newly numbered ship must arrive");
+
+            container.removeSubLevel(plain, SubLevelRemovalReason.REMOVED);
+        }).thenExecuteAfter(SETTLE_TICKS, () -> {
+            client.replay();
+            helper.assertTrue(client.ships.keySet().equals(Set.of(shieldedId)), "a deleted ship must be forgotten: " + client.ships);
+            player.setPos(Vec3.atCenterOf(dock).add(0.0, 0.0, 5000.0));
+        }).thenExecuteAfter(SETTLE_TICKS, () -> {
+            client.replay();
+            helper.assertTrue(client.ships.isEmpty(), "an untracked ship must be forgotten: " + client.ships);
+            player.setPos(Vec3.atCenterOf(dock));
+        }).thenExecuteAfter(SETTLE_TICKS, () -> {
+            client.replay();
+            helper.assertTrue(client.ships.keySet().equals(Set.of(shieldedId)), "a ship back in range must return: " + client.ships);
+            helper.assertTrue(client.domes.stream().anyMatch(d -> d.subLevelId() == shieldedId), "its shield must return too");
+            strangers.forEach(saved::removeShipId);
+            level.getServer().getPlayerList().remove(player);
+            container.removeSubLevel(shielded, SubLevelRemovalReason.REMOVED);
+        }).thenSucceed();
+    }
+
+    /** Applies recorded packets in order and fails on any reference to a ship the client has not been told about. */
+    private static final class ClientReplay {
+        private final GameTestHelper helper;
+        private final EmbeddedChannel channel;
+        private final Map<Long, UUID> ships = new HashMap<>();
+        private final Set<Long> cuesFrom = new HashSet<>();
+        private List<ShieldDomeDto> domes = List.of();
+
+        ClientReplay(GameTestHelper helper, ServerPlayer player) {
+            this.helper = helper;
+            this.channel = (EmbeddedChannel) player.connection.getConnection().channel();
+        }
+
+        void replay() {
+            // Minecraft writes packets at once but flushes them at the end of the tick.
+            channel.flushOutbound();
+            for (Object message = channel.readOutbound(); message != null; message = channel.readOutbound()) {
+                if (!(message instanceof ClientboundCustomPayloadPacket packet)) {
+                    continue;
+                }
+                switch (packet.payload()) {
+                    case NeutronShipIdsPayload ids -> {
+                        ids.retired().forEach(ships::remove);
+                        ids.ships().forEach(ship -> ships.put(ship.id(), ship.shipUuid()));
+                    }
+                    case NeutronBattleSnapshotPayload snapshot -> {
+                        domes = snapshot.shieldDomes();
+                        domes.forEach(dome -> assertKnown(dome.subLevelId(), "shield"));
+                        snapshot.drydockHolos().forEach(holo -> assertKnown(holo.subLevelId(), "hologram"));
+                    }
+                    case NeutronSimEventsPayload events -> {
+                        events.audioCues().forEach(cue -> assertKnown(cue.subLevelId(), "sound"));
+                        events.vfxCues().forEach(cue -> assertKnown(cue.subLevelId(), "particle"));
+                        events.audioCues().forEach(cue -> cuesFrom.add(cue.subLevelId()));
+                    }
+                    default -> { }
+                }
+            }
+        }
+
+        private void assertKnown(long id, String what) {
+            helper.assertTrue(
+                id == SubLevelAdapter.MAIN_WORLD_SUBLEVEL_ID || ships.containsKey(id), what + " arrived before the id of ship " + id
+            );
+        }
+    }
+
+    /** {@link GameTestHelper#makeMockServerPlayerInLevel} with Neutron's and Sable's channels negotiated. */
+    private static ServerPlayer joinWithRecordedPackets(ServerLevel level) {
+        CommonListenerCookie cookie = CommonListenerCookie.createInitial(new GameProfile(UUID.randomUUID(), "ship-sync"), false);
+        ServerPlayer player = new ServerPlayer(level.getServer(), level, cookie.gameProfile(), cookie.clientInformation());
+        Connection connection = new Connection(PacketFlow.SERVERBOUND);
+        new EmbeddedChannel(connection);
+        NetworkRegistry.configureMockConnection(connection);
+        level.getServer().getPlayerList().placeNewPlayer(connection, player, cookie);
+        return player;
+    }
+
+    private static void assertShieldsAdded(GameTestHelper helper, int before, int expected, String when) {
+        int added = NeutronSimManager.getInstance().trackedShieldCount() - before;
+        helper.assertTrue(added == expected, "expected " + expected + " tracked shields " + when + ", got " + added);
+    }
+
+    private static void assertDome(GameTestHelper helper, ServerLevel level, BlockPos projector, int type, String when) {
+        List<ShieldDomeDto> domes = domesOn(level, SubLevelAdapter.anchorOf(level, projector).subLevelId());
+        helper.assertTrue(domes.size() == 1 && domes.getFirst().shieldType() == type, "expected one mode " + type + " shield " + when + ", got " + domes);
+    }
+
+    private static void assertBlocks(GameTestHelper helper, ServerLevel level, BlockPos plotOrigin, List<BlockState> row) {
+        long id = SubLevelAdapter.anchorOf(level, plotOrigin).subLevelId();
+        for (int i = 0; i < row.size(); i++) {
+            BlockState found = SubLevelAdapter.getBlockState(level, id, BlockPos.ZERO.east(i));
+            helper.assertTrue(found.is(row.get(i).getBlock()), "ship block " + i + " is " + found + ", expected " + row.get(i));
+        }
     }
 
     /** Settings chosen on the ground survive assembly, unloading and reloading, under one sub-level id. */
@@ -363,13 +549,13 @@ public final class SubLevelGameTests {
     }
 
     private static List<ShieldDomeDto> domesOn(ServerLevel level, long subLevelId) {
-        return NeutronSimManager.getInstance().buildDimensionSnapshot(level.dimension()).shieldDomes().stream()
+        return NeutronSimManager.getInstance().buildDimensionSnapshot(level.dimension(), ship -> true).shieldDomes().stream()
             .filter(dome -> dome.subLevelId() == subLevelId)
             .toList();
     }
 
     private static List<DrydockHoloDto> holosOn(ServerLevel level, long subLevelId) {
-        return NeutronSimManager.getInstance().buildDimensionSnapshot(level.dimension()).drydockHolos().stream()
+        return NeutronSimManager.getInstance().buildDimensionSnapshot(level.dimension(), ship -> true).drydockHolos().stream()
             .filter(holo -> holo.subLevelId() == subLevelId)
             .toList();
     }
