@@ -4,7 +4,7 @@
       "model": "neutron:block/dusk_plate_slab"
     },
     "type=double": {
-      "model": "neutron:block/dusk_plate_faint"
+      "model": "neutron:block/dusk_plate"
     },
     "type=top": {
       "model": "neutron:block/dusk_plate_slab_top"

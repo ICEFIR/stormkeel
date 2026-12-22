@@ -93,16 +93,16 @@ def solid(grid: Grid, base: str, steps: tuple[float, ...] = METAL, extra: dict[s
     return Tile(rows, settle(rows, BASE[base], steps) | (extra or {}))
 
 
-# --- Joined plates ---------------------------------------------------------------------------------
+# --- Joined blocks ---------------------------------------------------------------------------------
 
 SIDES = ("up", "right", "down", "left")
 CORNERS = (("up", "right"), ("down", "right"), ("down", "left"), ("up", "left"))
 
 
 def _edge(joined: int, x: int, y: int) -> tuple[int, str]:
-    """Distance to the nearest edge of a plate made of several blocks, and the side that edge is on.
+    """Distance to the nearest edge of a band or pane made of several blocks, and the side that edge is on.
 
-    `joined` has a bit for each neighbour the plate runs on into: the four `SIDES`, then the four `CORNERS`.
+    `joined` has a bit for each neighbour it runs on into: the four `SIDES`, then the four `CORNERS`.
     A missing corner block between two joined sides turns the edge inwards. Without any edge the distance is `N`.
     """
     far = {"up": y, "right": N - 1 - x, "down": N - 1 - y, "left": x}
@@ -120,30 +120,6 @@ def _drawn(pixels: list[list[RGBA]]) -> Tile:
 
 def _mix(a: RGBA, b: RGBA, part: float) -> RGBA:
     return tuple(round(x + (y - x) * part) for x, y in zip(a, b))
-
-
-FAINT = 0.3   # how much of a joint is left between blocks of one plate
-
-
-def faint_plate(alone: Tile) -> Tile:
-    """The middle of a plate: its plain color, and what is left of the joints. Slabs, stairs and slopes wear it on every side, so they do not stand out beside a wall."""
-    old = alone.pixels()
-    plain = Counter(c for row in old for c in row).most_common(1)[0][0]
-    return _drawn([[_mix(plain, old[y][x], FAINT) if N - 1 in (x, y) else plain for x in range(N)] for y in range(N)])
-
-
-def plate_joined(alone: Tile, frame: int, joined: int) -> Tile:
-    """One piece of a plate of any outline: the frame of a single block, `frame` pixels wide, along its outer edges only."""
-    if not joined & 15:
-        return alone
-    old, out = alone.pixels(), faint_plate(alone).pixels()
-    level = frame + 2   # the frame is the same all along, without the marks and corners of a single block
-    for y in range(N):
-        for x in range(N):
-            depth, side = _edge(joined, x, y)
-            if depth < frame:
-                out[y][x] = {"up": old[depth][level], "down": old[N - 1 - depth][level], "left": old[level][depth], "right": old[level][N - 1 - depth]}[side]
-    return _drawn(out)
 
 
 def _inner_corners(g: Grid, joined: int, gold: str, shade: str) -> None:
@@ -811,7 +787,6 @@ TILES: dict[str, dict[str, Callable[[], Tile]]] = {
         "ceramic_plain": lambda: solid(Grid(), "ceramic", CERAMIC), "gold_plain": lambda: solid(Grid(), "court_gold"), "vermilion_plain": lambda: solid(Grid(), "vermilion"), "bore": lambda: Tile(Grid("u").rows(), {"u": rgba((0.05, 0.06, 0.08))}), "crystal_facet": crystal_facet,
         **{f"petal_glass_vein_{v}_{t}": (lambda v=v, t=t: petal_glass_vein(v, t)) for v in VEINS for t in PETAL},
         "crystal_window": lambda: crystal_window(0), "crystal_window_glow": lambda: crystal_window(0, True),
-        "white_ceramic_faint": lambda: faint_plate(white_ceramic()), "dusk_plate_faint": lambda: faint_plate(dusk_plate()),
     },
     "solaric": {"brass_plate": brass_plate, "brass_window": brass_window, "red_canvas": lambda: red_canvas(False), "red_canvas_seam": lambda: red_canvas(True), "cream_plaster": cream_plaster, "oxblood_panel": oxblood_panel},
 }
@@ -824,9 +799,7 @@ def shipped_tiles() -> dict[str, Tile]:
 
 # Blocks that join into one large plate: a tile for every set of neighbours, by the texture it stands in for.
 JOINED: dict[str, Callable[[int], Tile]] = {
-    "white_ceramic": lambda k: plate_joined(white_ceramic(), 1, k), "dusk_plate": lambda k: plate_joined(dusk_plate(), 1, k),
-    **{name: (lambda k, name=name: outlined(shipped_tile(name), k)) for name in ("riveted_iron", "riveted_bronze", "brass_plate", "brass_window")},
-    "hearth_window": hearth_window_joined,
+    "brass_window": lambda k: outlined(brass_window(), k), "hearth_window": hearth_window_joined,
     "bronze_trim": bronze_trim_joined, "gold_trim": gold_trim_joined, "vermilion_inlay": vermilion_inlay_joined,
     **{f"petal_glass_{t}{end}": (lambda k, t=t, end=end: petal_glass_joined(t, bool(end), k)) for t in PETAL for end in ("", "_glint")},
     **{f"crystal_panel{end}": (lambda k, end=end: crystal_panel_joined(shipped_tile(f"crystal_panel{end}"), k)) for end in ("", "_off", "_amber", "_gold")},

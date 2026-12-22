@@ -19,7 +19,7 @@
       "uvlock": true
     },
     "side=double": {
-      "model": "neutron:block/dusk_plate_faint"
+      "model": "neutron:block/dusk_plate"
     }
   }
 }
