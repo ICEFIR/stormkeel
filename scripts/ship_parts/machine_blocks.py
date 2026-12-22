@@ -1,0 +1,242 @@
+"""Moving machinery from real blocks: full blocks and half blocks on a part's own grid, turned or slid as one piece.
+
+A `Part` refuses blocks the game does not have and blocks that share a place. Gears are the one special case: a disc
+of blocks with one-block teeth, each set square to the rim. Teeth are 1 wide with gaps of 1.5, so a pair rolls through
+with visible play.
+"""
+from __future__ import annotations
+
+import math
+
+import numpy as np
+
+from ship_parts.block_grid import EAST, KINDS, NORTH, SOUTH, WEST, Blocks, Overlap
+from ship_parts.block_mesh import BlockMesh
+from ship_parts.motion import Node
+
+Range = tuple[int, int]
+HALVES = {"-x": (0, 0), "+x": (0, 1), "-y": (1, 0), "+y": (1, 1), "-z": (2, 0), "+z": (2, 1)}  # axis, and which end of the cell is filled
+OPEN = {"-x": EAST, "+x": WEST, "-y": NORTH, "+y": SOUTH}  # the side on which an upright half leaves its cell open
+CHAIN = "chain"  # the one block here that is slimmer than its cell: a chain hanging straight down
+PITCH = 2.5   # one tooth and one gap, along the pitch circle
+SLACK = 1e-6  # blocks nearer than this touch
+BITE = 0.7    # how deep the teeth of two gears reach into each other
+
+
+class Part:
+    """Blocks by cell on one grid. The origin is a corner between blocks, where the part turns."""
+
+    def __init__(self) -> None:
+        self.cells: dict[tuple[int, int, int], tuple[str, str]] = {}
+        self.teeth: list[tuple[np.ndarray, str]] = []  # corners of blocks that stand square to a rim
+
+    def fill(self, x: Range, y: Range, z: Range, kind: str, half: str = "") -> None:
+        for i in range(*x):
+            for j in range(*y):
+                for k in range(*z):
+                    if kind:
+                        self.cells[i, j, k] = (kind, half)
+                    else:
+                        self.cells.pop((i, j, k), None)
+
+    def tube(self, x: Range, size: int, bore: int, kind: str, cut: bool = False, low: str = "") -> None:
+        """Square tube along x, `size` and `bore` wide; `cut` leaves out the four corners, `low` is the stone of its lower half."""
+        a, b = size // 2, bore // 2
+        for y in range(-a, a):
+            for z in range(-a, a):
+                inside = -b <= y < b and -b <= z < b
+                corner = cut and y in (-a, a - 1) and z in (-a, a - 1)
+                if not inside and not corner:
+                    self.fill(x, (y, y + 1), (z, z + 1), low if low and z < -a + 2 else kind)
+
+    def band(self, x: Range, size: int, kind: str) -> None:
+        """Half blocks laid flat round a square tube, half a block proud."""
+        a = size // 2
+        self.fill(x, (-a, a), (a, a + 1), kind, "-z")
+        self.fill(x, (-a, a), (-a - 1, -a), kind, "+z")
+        self.fill(x, (a, a + 1), (-a, a), kind, "-y")
+        self.fill(x, (-a - 1, -a), (-a, a), kind, "+y")
+
+    def eye(self, x: Range, y: Range, z: Range, at: tuple[float, float], kind: str) -> None:
+        """Bearing plate across y with a hole 3 wide about `at` (x, z), in which a square pin 2 wide can turn."""
+        def side(cell: int, centre: float) -> tuple[bool, str]:
+            """Whether the hole touches this cell along one axis, and which half of it stays filled when it is cut."""
+            lo, hi = cell - centre, cell + 1 - centre
+            return hi > -1.5 and lo < 1.5, "-" if lo < -1.5 < hi else "+" if lo < 1.5 < hi else ""
+
+        for i in range(*x):
+            for k in range(*z):
+                (inx, cutx), (inz, cutz) = side(i, at[0]), side(k, at[1])
+                if not (inx and inz) or cutx and cutz:  # a corner of the hole: the pin's own corner just clears a full block
+                    self.fill((i, i + 1), y, (k, k + 1), kind)
+                elif cutx or cutz:
+                    self.fill((i, i + 1), y, (k, k + 1), kind, cutx + "x" if cutx else cutz + "z")
+
+    def place(self, other: "Part", at: tuple[int, int, int] = (0, 0, 0), mirror: bool = False, over: bool = False) -> None:
+        """Join another part, moved by whole blocks and, when asked, mirrored to the other side of y = 0 first.
+
+        It is refused where it would take a filled cell, unless it is laid `over` what is there."""
+        for (x, y, z), (kind, half) in other.cells.items():
+            if mirror:
+                y, half = -y - 1, {"-y": "+y", "+y": "-y"}.get(half, half)
+            cell = x + at[0], y + at[1], z + at[2]
+            if cell in self.cells and not over:
+                raise Overlap(f"a {kind} block would take the cell {cell} of a {self.cells[cell][0]} block")
+            self.cells[cell] = (kind, half)
+        for corners, kind in other.teeth:
+            self.teeth.append((corners * (1, -1 if mirror else 1, 1) + at, kind))
+
+    def boxes(self) -> list[tuple[np.ndarray, str]]:
+        """Every block as (low, high), with its kind."""
+        out = []
+        for cell, (kind, half) in self.cells.items():
+            box = np.array([cell, cell], float) + ((0,), (1,))
+            if half == CHAIN:
+                box[:, :2] = np.array(cell[:2]) + ((0.40625,), (0.59375,))
+            elif half:
+                axis, end = HALVES[half]
+                box[1 - end, axis] = cell[axis] + 0.5
+            out.append((box, kind))
+        return out
+
+    def states(self) -> list[str]:
+        """Every block as written in a command, on the part's own grid. Refused when the game has no such block or state."""
+        g = Blocks()
+        for n, (kind, half) in enumerate([*self.cells.values(), *((kind, "") for _, kind in self.teeth)]):
+            shape = "own" if half == CHAIN else "slab" if half in ("-z", "+z") else "half" if half else "cube"
+            g.put(n, 0, 0, kind, shape, OPEN.get(half, SOUTH), half == "+z")
+        return list(g.states().values())
+
+    def prisms(self) -> tuple[np.ndarray, np.ndarray]:
+        """Every block as seen along y, its four corners (x, z), and its two ends in y: the cells first, then the teeth."""
+        boxes = [box for box, _ in self.boxes()]
+        rings = [box[[0, 1, 1, 0], 0:1] * (1, 0) + box[[0, 0, 1, 1], 2:3] * (0, 1) for box in boxes] + [c[0][:, [0, 2]] for c, _ in self.teeth]
+        return np.array(rings).reshape(-1, 4, 2), np.array([box[:, 1] for box in boxes] + [c[:, 0, 1] for c, _ in self.teeth]).reshape(-1, 2)
+
+    def mesh(self) -> BlockMesh:
+        """Rows of like blocks become one solid; textures repeat by the block, so the rows still read as blocks.
+
+        Refused when the game lacks one of the blocks, or when a tooth shares its place with another block."""
+        self.states()
+        blocks = _Prisms(*self.prisms())
+        if shared := sum(len(blocks.near(n)[0]) for n in range(len(self.cells), len(self.cells) + len(self.teeth))):
+            raise Overlap(f"teeth share their place with other blocks of the part, {shared} times")
+        m, left = BlockMesh(), dict(self.cells)
+        for cell in sorted(self.cells):
+            if cell not in left:
+                continue
+            what, (x, y, z), n = left.pop(cell), cell, 1
+            if what[1] == CHAIN:
+                m.box((x + 0.40625, x + 0.59375), (y + 0.40625, y + 0.59375), (z, z + 1), KINDS[what[0]].tile)
+                continue
+            while what[1] not in ("-x", "+x") and left.get((x + n, y, z)) == what:
+                left.pop((x + n, y, z))
+                n += 1
+            box = np.array([(x, y, z), (x + n, y + 1, z + 1)], float)
+            if what[1]:
+                axis, end = HALVES[what[1]]
+                box[1 - end, axis] = cell[axis] + 0.5
+            m.box(*zip(*box), KINDS[what[0]].tile)
+        for corners, kind in self.teeth:
+            m.loft(list(corners), (0, 2), KINDS[kind].tile)
+        return m
+
+
+class _Prisms:
+    """Blocks in any place, for finding those that share matter or a face with one of them."""
+
+    def __init__(self, rings: np.ndarray, ends: np.ndarray):
+        self.rings, self.ends = rings, ends
+        self.low, self.high = (np.column_stack([f(rings[..., 0], axis=1), f(ends, axis=1), f(rings[..., 1], axis=1)]) for f in (np.min, np.max))
+
+    def near(self, n: int) -> tuple[np.ndarray, np.ndarray]:
+        """The blocks that share matter with block `n`, and those that touch one of its faces. An edge alone does not count."""
+        others = np.flatnonzero(((self.low < self.high[n] + SLACK) & (self.high > self.low[n] - SLACK)).all(1))
+        others = others[others != n]
+        a, b = np.broadcast_to(self.rings[n], (len(others), 4, 2)), self.rings[others]
+        edges = np.concatenate([r[:, 1:3] - r[:, 0:2] for r in (a, b)], 1)
+        edges = edges / np.linalg.norm(edges, axis=-1, keepdims=True)
+        ways, sides = np.concatenate([edges, -edges], 1), np.concatenate([edges[..., ::-1] * (1, -1)] * 2, 1)
+        pa, pb, sa, sb = (np.einsum("mkd,med->mek", r, e) for e in (ways, sides) for r in (a, b))
+        gaps = pb.min(-1) - pa.max(-1)
+        across = gaps.max(-1)
+        rows = [(np.where(on, s, np.inf).min(-1), np.where(on, s, -np.inf).max(-1)) for on, s in ((pa > pa.max(-1, keepdims=True) - SLACK, sa), (pb < pb.min(-1, keepdims=True) + SLACK, sb))]
+        shared = np.minimum(rows[0][1], rows[1][1]) - np.maximum(rows[0][0], rows[1][0])  # length of side that lies on side, in each direction
+        side = ((abs(gaps) <= SLACK) & (shared > SLACK)).any(-1)
+        along = np.maximum(self.ends[others, 0] - self.ends[n, 1], self.ends[n, 0] - self.ends[others, 1])
+        faces = (across < -SLACK) & (abs(along) <= SLACK) | (abs(across) <= SLACK) & side & (along < -SLACK)
+        return others[np.maximum(across, along) < -SLACK], others[faces]
+
+
+def loose(parts: dict[str, Part], nodes: list[Node]) -> list[str]:
+    """Blocks without a chain of touching faces to the rest of what they move with. All that stands still is one piece."""
+    tree, bodies = {n.name: n for n in nodes}, {}
+    for n in nodes:
+        if n.mesh:
+            at, top = np.zeros(3), n
+            while not (top.travel or top.aim) and top.parent:
+                if top.mirror:
+                    raise ValueError(f"{top.name}: a mirrored piece without a joint")
+                at, top = at + top.at, tree[top.parent]
+            moves = bool(top.travel or top.aim)
+            rings, ends = parts[n.mesh].prisms()
+            at = at if moves else at + top.at
+            bodies.setdefault(top.name if moves else "what stands still", []).append((rings + at[[0, 2]], ends + at[1]))
+    out = []
+    for name, pieces in bodies.items():
+        blocks = _Prisms(*(np.concatenate(p) for p in zip(*pieces)))
+        left, sizes = set(range(len(blocks.ends))), []
+        while left:
+            todo, size = [left.pop()], 1
+            while todo:
+                new = left.intersection(np.concatenate(blocks.near(todo.pop())).tolist())
+                left -= new
+                size += len(new)
+                todo += new
+            sizes.append(size)
+        if len(sizes) > 1:
+            out.append(f"{name}: {sum(sizes) - max(sizes)} blocks hang on nothing")
+    return out
+
+
+def pitch_radius(teeth: int) -> float:
+    return PITCH * teeth / (2 * math.pi)
+
+
+def gear(teeth: int, phase: float = 0.0, rim: int = 2, spokes: bool = True, width: int = 2) -> Part:
+    """Gear about the y axis: tyre, cross of spokes and hub, all in whole blocks, `width` blocks thick.
+
+    `phase` is the angle of the first tooth in degrees, from +x towards +z. The disc ends where the teeth begin. Each
+    tooth stands on a foot of whole blocks, clamped between two cheeks half a block thick that are the edge of the disc.
+    """
+    if width < 2:
+        raise ValueError("a gear needs two layers of blocks, to hold the feet of its teeth between them")
+    g = Part()
+    tip = pitch_radius(teeth) + BITE / 2
+    root, n = tip - 1, math.ceil(tip)
+    for x in range(-n, n):
+        for z in range(-n, n):
+            far = math.hypot(max(abs(x), abs(x + 1)), max(abs(z), abs(z + 1)))
+            near = math.hypot(x + 0.5, z + 0.5)
+            if far > root:
+                continue
+            tyre, hub, arm = near > root - rim - 0.6, near < 2.3, spokes and (x in (-1, 0) or z in (-1, 0))
+            if far > tip - 2:  # the feet need this place
+                g.fill((x, x + 1), (0, 1), (z, z + 1), "gilt", "-y")
+                g.fill((x, x + 1), (width - 1, width), (z, z + 1), "gilt", "+y")
+            elif tyre or hub or arm or not spokes:
+                g.fill((x, x + 1), (0, width), (z, z + 1), "casing" if hub else "gilt")
+    for k in range(teeth):
+        a = math.radians(phase + 360 * k / teeth)
+        c, s = math.cos(a), math.sin(a)
+        feet = [(tip - 2, y + 0.5, "casing") for y in range(width - 1)]
+        for out, y, kind in [(tip - 1, y, "gilt") for y in range(width)] + feet:
+            ring = np.array([[r * c - w * s, y, r * s + w * c] for r, w in ((out, -0.5), (out + 1, -0.5), (out + 1, 0.5), (out, 0.5))])
+            g.teeth.append((np.stack([ring, ring + (0, 1, 0)]), kind))
+    return g
+
+
+def mesh_phase(teeth: int, mate: int, line: float) -> float:
+    """Phase of the partner lying in direction `line` (degrees) from a gear whose first tooth is at 0, both at rest."""
+    past = (line / (360 / teeth)) % 1  # how far the line is past a tooth, in teeth
+    return line + 180 + (past + 0.5) * 360 / mate

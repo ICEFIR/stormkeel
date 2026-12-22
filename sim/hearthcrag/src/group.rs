@@ -1390,6 +1390,9 @@ impl Held {
     }
 }
 
+/// Brick lists are made with a margin of a ball and what it looks ahead.
+const NEAR: f64 = 3.0;
+
 impl PairState {
     /// Whether some listed brick comes close enough to touch when the two move `travel` in all.
     pub fn can_meet(&self, a: &Body, b: &Body, terrain: &Terrain, travel: f64) -> bool {
@@ -1435,14 +1438,23 @@ impl PairState {
     /// Takes note that a cell of the ground changed `away` from the ship. A new block may be missing from
     /// lists that reach that far. Contacts keep their forces, so that a ship at rest stays at rest.
     pub fn ground_changed(&mut self, away: f64, new: bool) {
-        // Brick lists are made with a margin of a ball and what it looks ahead.
-        const NEAR: f64 = 3.0;
         if new && away <= self.slack + NEAR {
             self.slack = f64::NEG_INFINITY;
         }
         if away <= NEAR + self.travel.min(1.0) {
             self.travel = f64::INFINITY;
         }
+    }
+
+    /// Whether [`PairState::ground_changed`] could still make a difference `away` from the ship or further.
+    pub fn minds_ground(&self, away: f64, new: bool) -> bool {
+        let lists = new && self.slack != f64::NEG_INFINITY && away <= self.slack + NEAR;
+        lists || self.travel != f64::INFINITY && away <= NEAR + self.travel.min(1.0)
+    }
+
+    /// Changes of the ground further away than this never make a difference.
+    pub fn ground_reach(&self) -> f64 {
+        NEAR + self.slack.max(1.0)
     }
 
     pub fn find_bricks(&mut self, a: &Body, b: Option<&Body>, terrain: &Terrain, travel: f64) {
