@@ -1,0 +1,7 @@
+{
+  "variants": {
+    "": {
+      "model": "neutron:block/forge_lava_stream"
+    }
+  }
+}

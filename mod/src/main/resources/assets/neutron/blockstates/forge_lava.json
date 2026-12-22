@@ -8,6 +8,12 @@
     },
     "crust=set": {
       "model": "neutron:block/forge_lava_set"
+    },
+    "crust=furnace": {
+      "model": "neutron:block/forge_lava_furnace"
+    },
+    "crust=blaze": {
+      "model": "neutron:block/forge_lava_blaze"
     }
   }
 }

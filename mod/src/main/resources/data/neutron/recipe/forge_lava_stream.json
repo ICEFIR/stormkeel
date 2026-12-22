@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "LL",
+    "LL"
+  ],
+  "key": {
+    "L": {
+      "item": "neutron:forge_lava"
+    }
+  },
+  "result": {
+    "id": "neutron:forge_lava_stream",
+    "count": 4
+  }
+}

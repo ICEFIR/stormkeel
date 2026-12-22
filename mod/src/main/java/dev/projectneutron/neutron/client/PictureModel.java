@@ -52,6 +52,22 @@ public record PictureModel(int blocks, int light) implements IUnbakedGeometry<Pi
         return new Baked(blocks, light, sprites.apply(context.getMaterial("all")), context.getTransforms());
     }
 
+    /** One side of a full block with a part of a picture of `columns` by `rows` blocks; `right` and `down` say how it lies on that side. */
+    static BakedQuad quad(Direction side, Direction right, Direction down, TextureAtlasSprite sprite, int column, int columns, int row, int rows, int light) {
+        QuadBakingVertexConsumer quad = new QuadBakingVertexConsumer();
+        quad.setSprite(sprite);
+        quad.setDirection(side);
+        quad.setShade(light == 0);
+        Vector3f out = side.step();
+        int[][] corners = right.step().cross(down.step()).dot(out) < 0 ? new int[][] {{0, 0}, {0, 1}, {1, 1}, {1, 0}} : new int[][] {{0, 0}, {1, 0}, {1, 1}, {0, 1}};   // counterclockwise from outside
+        for (int[] corner : corners) {
+            Vector3f at = new Vector3f(0.5f).add(side.step().mul(0.5f)).add(right.step().mul(corner[0] - 0.5f)).add(down.step().mul(corner[1] - 0.5f));
+            quad.addVertex(at.x, at.y, at.z).setColor(-1).setUv(sprite.getU((float) (column + corner[0]) / columns), sprite.getV((float) (row + corner[1]) / rows))
+                .setLight(LightTexture.pack(light, light)).setNormal(out.x, out.y, out.z);
+        }
+        return quad.bakeQuad();
+    }
+
     private static final class Baked implements IDynamicBakedModel {
         private static final ModelProperty<BlockPos> PLACE = new ModelProperty<>();
 
@@ -64,7 +80,7 @@ public record PictureModel(int blocks, int light) implements IUnbakedGeometry<Pi
             this.blocks = blocks;
             this.sprite = sprite;
             this.transforms = transforms;
-            this.parts = Arrays.stream(Direction.values()).flatMap(side -> IntStream.range(0, blocks * blocks).mapToObj(i -> List.of(quad(side, i % blocks, i / blocks, light)))).toList();
+            this.parts = Arrays.stream(Direction.values()).flatMap(side -> IntStream.range(0, blocks * blocks).mapToObj(i -> List.of(quad(side, right(side), down(side), sprite, i % blocks, blocks, i / blocks, blocks, light)))).toList();
         }
 
         /** Which way a texture's right and down run across a side, as on any full block. */
@@ -79,20 +95,6 @@ public record PictureModel(int blocks, int light) implements IUnbakedGeometry<Pi
 
         private static Direction down(Direction side) {
             return side == Direction.UP ? Direction.SOUTH : side == Direction.DOWN ? Direction.NORTH : Direction.DOWN;
-        }
-
-        private BakedQuad quad(Direction side, int column, int row, int light) {
-            QuadBakingVertexConsumer quad = new QuadBakingVertexConsumer();
-            quad.setSprite(sprite);
-            quad.setDirection(side);
-            quad.setShade(light == 0);
-            Vector3f right = right(side).step(), down = down(side).step(), out = side.step();
-            for (int[] corner : new int[][] {{0, 0}, {0, 1}, {1, 1}, {1, 0}}) {
-                Vector3f at = new Vector3f(0.5f).add(new Vector3f(out).mul(0.5f)).add(new Vector3f(right).mul(corner[0] - 0.5f)).add(new Vector3f(down).mul(corner[1] - 0.5f));
-                quad.addVertex(at.x, at.y, at.z).setColor(-1).setUv(sprite.getU((float) (column + corner[0]) / blocks), sprite.getV((float) (row + corner[1]) / blocks))
-                    .setLight(LightTexture.pack(light, light)).setNormal(out.x, out.y, out.z);
-            }
-            return quad.bakeQuad();
         }
 
         private int along(Direction way, BlockPos pos) {

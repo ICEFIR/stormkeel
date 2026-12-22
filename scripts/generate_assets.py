@@ -298,15 +298,24 @@ def write_tiling_sheet(out_path: Path) -> None:
     sheet.save(out_path)
 
 
-# Pictures of forge lava, 256 pixels a side, and how many the game keeps of one loop; it blends from each to the next.
-LAVA = {"forge_lava_lake": ("lake", 40), "forge_lava_rim": ("rim", 40), "forge_lava_set": ("set", 1)}
+# Pictures of forge lava, and how many the game keeps of one loop; in the slow ones it blends from each to the next.
+LAVA = {"forge_lava_lake": ("lake", 40), "forge_lava_rim": ("rim", 40), "forge_lava_set": ("set", 1), "forge_lava_furnace": ("furnace", 40), "forge_lava_blaze": ("furnace", 40),
+        **{f"forge_lava_stream_{k}": (k, 40) for k in ("run", "fall", "thread")}}
+HOTTER = {"forge_lava_furnace": 1, "forge_lava_blaze": 2}   # shades above the picture as drawn
 LAVA_FILES = [f"{name}.png" for name in LAVA] + [f"{name}.png.mcmeta" for name, (_, frames) in LAVA.items() if frames > 1]
 
 
-def lava_frame(sheet: str, moment: float) -> Any:
+def lava_frame(sheet: str, moment: float, hotter: int = 0) -> Any:
     """One picture as numbers of its colors, first row on top."""
     from ship_parts import forge_lava
-    return forge_lava.picture(sheet, moment)[::-1]
+    return forge_lava.picture(sheet, moment, hotter)[::-1]
+
+
+@functools.cache
+def lava_size(name: str) -> tuple[int, int]:
+    sheet, frames = LAVA[name]
+    rows, columns = lava_frame(sheet, 0).shape
+    return columns, rows * frames
 
 
 @functools.cache
@@ -317,14 +326,14 @@ def lava_files() -> dict[str, bytes]:
     Image, _ = _pil()
     out = {}
     for name, (sheet, frames) in LAVA.items():
-        img = Image.fromarray(np.concatenate([lava_frame(sheet, i / frames) for i in range(frames)]).astype(np.uint8), "P")
+        img = Image.fromarray(np.concatenate([lava_frame(sheet, i / frames, HOTTER.get(name, 0)) for i in range(frames)]).astype(np.uint8), "P")
         img.putpalette(forge_lava.SHADES.tobytes())
         file = io.BytesIO()
         img.save(file, "PNG", optimize=True)
         out[f"{name}.png"] = file.getvalue()
         if frames > 1:
             ticks = round(20 * forge_lava.SHEETS[sheet][1] / frames)
-            out[f"{name}.png.mcmeta"] = (json.dumps({"animation": {"frametime": ticks, "interpolate": True, "width": 256, "height": 256}}, indent=2) + "\n").encode()
+            out[f"{name}.png.mcmeta"] = (json.dumps({"animation": {"frametime": ticks, "interpolate": ticks > 1, "width": img.width, "height": img.height // frames}}, indent=2) + "\n").encode()
     return out
 
 
@@ -936,7 +945,7 @@ def check_all(root: Path) -> list[str]:
     for png in tex_files:
         try:
             size = _png_dimensions(png)
-            allowed = ((256, 256 * LAVA[png.stem][1]),) if png.stem in LAVA else ((16, 16), (32, 32))
+            allowed = (lava_size(png.stem),) if png.stem in LAVA else ((16, 16), (32, 32))
             if size not in allowed:
                 errors.append(f"{png.relative_to(root)}: expected {' or '.join(f'{w}x{h}' for w, h in allowed)} texture, got {size}")
         except Exception as exc:

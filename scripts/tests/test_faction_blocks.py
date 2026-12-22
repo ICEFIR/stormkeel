@@ -162,11 +162,12 @@ class FactionBlockTiles(unittest.TestCase):
         from ship_parts import forge_lava
         for name, (sheet, frames) in gen.LAVA.items():
             with Image.open(TEXTURES / f"{name}.png") as im:
-                self.assertEqual((256, 256 * frames), im.size)
+                self.assertEqual(gen.lava_size(name), im.size)
                 picture = im.convert("RGB")
             for i in sorted({0, frames // 3, frames - 1}):
-                want = forge_lava.SHADES[gen.lava_frame(sheet, i / frames)]
-                self.assertEqual(want.tobytes(), picture.crop((0, 256 * i, 256, 256 * i + 256)).tobytes(), f"{name}, frame {i}: run `just assets-gen`")
+                want = forge_lava.SHADES[gen.lava_frame(sheet, i / frames, gen.HOTTER.get(name, 0))]
+                high = len(want)
+                self.assertEqual(want.tobytes(), picture.crop((0, high * i, picture.width, high * (i + 1))).tobytes(), f"{name}, frame {i}: run `just assets-gen`")
         loops = {json.loads((TEXTURES / f"forge_lava_{k}.png.mcmeta").read_text(encoding="utf-8"))["animation"]["frametime"] * gen.LAVA[f"forge_lava_{k}"][1] for k in ("lake", "rim")}
         self.assertEqual({160}, loops)
 

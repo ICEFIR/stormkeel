@@ -10,14 +10,14 @@ from typing import NamedTuple
 import numpy as np
 
 PX = 16
-LAKE, TALL = 16 * PX, 8 * PX  # pixels until the lake, and a fall or stream along its way, repeat; every frame costs memory
+LAKE, TALL, FIRE = 16 * PX, 8 * PX, 4 * PX  # pixels until the lake, a stream along its way, and the furnace repeat; every frame costs memory
 RUN, FALL = 20, 8             # lanes, each a block wide, across a broad stream and a fall
 # From cold crust to the hottest vein, as seen on the screen.
 SHADES = np.array([(24, 14, 13), (42, 19, 14), (72, 25, 13), (114, 36, 11), (160, 52, 10), (200, 74, 10), (228, 102, 13), (244, 136, 24), (250, 170, 48), (252, 202, 88), (255, 234, 160)], np.uint8)
 
 # The same shades as light in a scene, solved so that the films' view (AgX, medium high contrast, exposure 0.35) shows them.
 EMIT = np.array([(0.0171, 0.0099, 0.0094), (0.0342, 0.0131, 0.0105), (0.0731, 0.018, 0.0117), (0.1621, 0.0215, 0.0005), (0.2931, 0.0339, 0.0005), (0.4963, 0.0571, 0.0005),
-                 (0.7209, 0.0997, 0.0), (0.8127, 0.2004, 0.0), (1.0733, 0.3314, 0.0), (1.3019, 0.6869, 0.0), (2.804, 1.9397, 0.0)])
+                 (0.7209, 0.0997, 0.0), (0.80, 0.2392, 0.0), (1.0428, 0.4149, 0.0), (1.3019, 0.6869, 0.0), (2.804, 1.9397, 0.0)])
 
 
 def _waves(x: np.ndarray, y: np.ndarray, t: float, seed: int, turns: tuple[float, float], stretch: float = 1.0, count: int = 26) -> np.ndarray:
@@ -77,13 +77,13 @@ def pour(t: float = 0.0, lanes: int = RUN) -> np.ndarray:
     s = (x + 0.5 - wide / 2) / (wide / 2)        # -1 and 1 at the sides
     s = s + 0.012 * _waves(still, down, 0, 20, (1, 2))
     streak = _waves(x, down, 0, 22, (1.2 * lanes ** 0.5, 3.0 * lanes ** 0.5), 7)
-    heat = 0.66 - 0.17 * np.abs(s) ** 1.6 + 0.045 * streak + 0.012 * grain
     glow = lambda at, half, hot: hot * np.exp(-(np.abs(s - at) / half) ** 2.2)
-    core = glow(0, 0.17 * (1 + 0.10 * _waves(still, down, 0, 31, (1, 3))), 0.27 * (1 + 0.10 * _waves(still, down, 0, 32, (1, 3))))
-    left = glow(-0.33 + 0.055 * _waves(still, down, 0, 33, (1, 1)), 0.085, 0.17 + 0.03 * _waves(still, down, 0, 35, (1, 3)))
-    right = glow(0.40 + 0.060 * _waves(still, down, 0, 34, (1, 1)), 0.045, 0.14 + 0.05 * _waves(still, down, 0, 36, (1, 3)))
-    heat = heat + np.maximum(core, np.maximum(left, right))  # where ribbons meet they are one, not twice as hot
-    for at, high, half, tall in ((-0.60, 30, 3.2, 17), (0.64, 88, 3.8, 22), (0.22, 60, 2.2, 13))[:3 if lanes > 10 else 2]:
+    core = glow(0, 0.17 * (1 + 0.05 * _waves(still, down, 0, 31, (1, 3))), 0.27 * (1 + 0.06 * _waves(still, down, 0, 32, (1, 3))))
+    left = glow(-0.33 + 0.055 * _waves(still, down, 0, 33, (1, 1)), 0.085, 0.17 + 0.004 * _waves(still, down, 0, 35, (1, 3)))
+    right = glow(0.40 + 0.060 * _waves(still, down, 0, 34, (1, 1)), 0.060, 0.12 + 0.004 * _waves(still, down, 0, 36, (1, 3)))
+    ribbon = np.maximum(core, np.maximum(left, right))  # where ribbons meet they are one, not twice as hot
+    heat = 0.66 - 0.17 * np.abs(s) ** 1.6 + ribbon + 0.034 * streak * (1 - 0.8 * np.minimum(1, ribbon / 0.12)) + 0.012 * grain  # they run even
+    for at, high, half, tall in ((-0.25, 30, 2.6, 17), (0.25, 88, 3.0, 22)):  # in lanes that a narrow stream keeps too
         a, b = x + 0.5 - (at + 1) * wide / 2 + 0.7 * _waves(still, down, 0, 60, (3, 7)), (down - high + TALL / 2) % TALL - TALL / 2
         far = (a / half) ** 2 + (b / tall) ** 2
         heat = np.where(far < 1, 0.10 + 0.05 * grain, heat - 0.10 * np.exp(-np.maximum(far - 1, 0) / 0.8))
@@ -100,6 +100,16 @@ def thread(t: float = 0.0) -> np.ndarray:
     return np.clip(heat - 0.50 * np.exp(-np.maximum(side, 0) / 2.0), 0, 1)
 
 
+def furnace(t: float = 0.0) -> np.ndarray:
+    """Heat of the lava behind the furnace windows, a small picture of its own: an even glow with soft
+    swells. Veins or crust would show how small it is. It is drawn hotter than the lake, see `LOOKS`."""
+    y, x = np.mgrid[0:FIRE, 0:FIRE].astype(float)
+    grain = _grain(FIRE, FIRE, 72)
+    x, y = x + 1.5 * np.cos(2 * np.pi * t) + 2 * _waves(x, y, t, 80, (1, 2)), y + 1.5 * np.sin(2 * np.pi * t) + 2 * _waves(x, y, t, 81, (1, 2))
+    coarse = lambda v: np.repeat(np.repeat(v[::2, ::2], 2, 0), 2, 1)
+    return np.clip(coarse(0.58 + 0.034 * _waves(x, y, t, 82, (1, 2)) + 0.012 * _waves(x, y, t, 83, (3, 6)) + 0.035 * grain), 0, 1)
+
+
 def shades(heat: np.ndarray) -> np.ndarray:
     """The picture in its few colours, as numbers of `SHADES`."""
     return np.clip(np.round(heat * (len(SHADES) - 1)), 0, len(SHADES) - 1).astype(int)
@@ -111,20 +121,20 @@ class Look(NamedTuple):
     sheet: str
     axis: str = ""      # a stream's width runs along x or y
     lane: int = 0       # which block across that width
-    glow: float = 0.0   # light laid over the picture, for places hotter than the lake
+    hotter: int = 0     # shades above the picture, for places hotter than the lake; more light alone would turn it pale
 
 
 # Every picture, with the seconds of its loop: the lake is slow, a pour quick.
 SHEETS = {"lake": (lake, 8.0), "rim": (lambda t=0.0: lake(t, 0.45), 8.0), "set": (lambda t=0.0: lake(t, 0.9), 8.0),
-          "run": (lambda t=0.0: pour(t, RUN), 2.0), "fall": (lambda t=0.0: pour(t, FALL), 2.0), "thread": (thread, 2.0)}
-LOOKS = {"melt": Look("lake"), "melt_hot": Look("lake", glow=0.22), "melt_fire": Look("lake", glow=0.35), "melt_blaze": Look("lake", glow=0.65),
+          "run": (lambda t=0.0: pour(t, RUN), 2.0), "fall": (lambda t=0.0: pour(t, FALL), 2.0), "thread": (thread, 2.0), "furnace": (furnace, 8.0)}
+LOOKS = {"melt": Look("lake"), "melt_hot": Look("lake", hotter=1), "melt_fire": Look("furnace", hotter=1), "melt_blaze": Look("furnace", hotter=2),
          "melt_cool": Look("rim"), "melt_cold": Look("set"), "melt_thread": Look("thread", "x")}
 LOOKS |= {f"melt_fall_{k}": Look("fall", "x", k) for k in range(FALL)} | {f"melt_run_{k}": Look("run", "y", k) for k in range(RUN)}
 
 
-def picture(sheet: str, t: float = 0.0) -> np.ndarray:
+def picture(sheet: str, t: float = 0.0, hotter: int = 0) -> np.ndarray:
     """Numbers of `SHADES` for a whole picture at a moment of its loop."""
-    return shades(SHEETS[sheet][0](t))
+    return np.minimum(shades(SHEETS[sheet][0](t)) + hotter, len(SHADES) - 1)
 
 
 def lane(y: int, half: int) -> str:

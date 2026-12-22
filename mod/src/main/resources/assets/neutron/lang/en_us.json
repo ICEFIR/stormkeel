@@ -134,5 +134,6 @@
   "block.neutron.dusk_rib_upright_slab": "Dusk Rib Upright Slab",
   "block.neutron.riveted_iron_upright_slab": "Riveted Iron Upright Slab",
   "block.neutron.riveted_bronze_upright_slab": "Riveted Bronze Upright Slab",
-  "block.neutron.bronze_trim_upright_slab": "Bronze Trim Upright Slab"
+  "block.neutron.bronze_trim_upright_slab": "Bronze Trim Upright Slab",
+  "block.neutron.forge_lava_stream": "Forge Lava Stream"
 }

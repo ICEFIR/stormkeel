@@ -325,7 +325,19 @@
       "light": {
         "crust=lake": 15,
         "crust=rim": 10,
-        "crust=set": 3
+        "crust=set": 3,
+        "crust=furnace": 15,
+        "crust=blaze": 15
+      },
+      "tool": "pickaxe",
+      "stone_tool": false
+    },
+    "neutron:forge_lava_stream": {
+      "default": {
+        "facing": "north"
+      },
+      "light": {
+        "": 15
       },
       "tool": "pickaxe",
       "stone_tool": false
@@ -1545,6 +1557,17 @@
       ],
       "result": "neutron:forge_lava",
       "count": 8
+    },
+    "neutron:forge_lava_stream": {
+      "width": 2,
+      "grid": [
+        "neutron:forge_lava",
+        "neutron:forge_lava",
+        "neutron:forge_lava",
+        "neutron:forge_lava"
+      ],
+      "result": "neutron:forge_lava_stream",
+      "count": 4
     },
     "neutron:ember_seam": {
       "width": 3,

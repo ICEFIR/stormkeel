@@ -20,7 +20,7 @@ public class ForgeLavaBlock extends Block {
     public static final EnumProperty<Crust> CRUST = EnumProperty.create("crust", Crust.class);
 
     public enum Crust implements StringRepresentable {
-        LAKE("lake", 15), RIM("rim", 10), SET("set", 3);
+        LAKE("lake", 15), RIM("rim", 10), SET("set", 3), FURNACE("furnace", 15), BLAZE("blaze", 15);
 
         final int light;
         private final String id;
@@ -49,10 +49,17 @@ public class ForgeLavaBlock extends Block {
     /** A crust that has set can be walked on. */
     @Override
     public void stepOn(Level level, BlockPos pos, BlockState state, Entity entity) {
-        if (state.getValue(CRUST) != Crust.SET && !entity.isSteppingCarefully() && entity instanceof LivingEntity) {
-            entity.hurt(level.damageSources().hotFloor(), 1);
+        if (state.getValue(CRUST) != Crust.SET) {
+            burn(level, entity);
         }
         super.stepOn(level, pos, state, entity);
+    }
+
+    /** As much as magma burns; sneaking and fire resistance protect. */
+    static void burn(Level level, Entity entity) {
+        if (!entity.isSteppingCarefully() && entity instanceof LivingEntity) {
+            entity.hurt(level.damageSources().hotFloor(), 1);
+        }
     }
 
     @Override

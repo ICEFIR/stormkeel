@@ -9,6 +9,7 @@ import dev.projectneutron.neutron.block.line.ConduitBlock;
 import dev.projectneutron.neutron.block.BuildingBlocks;
 import dev.projectneutron.neutron.block.CrystalWindowBlock;
 import dev.projectneutron.neutron.block.ForgeLavaBlock;
+import dev.projectneutron.neutron.block.ForgeStreamBlock;
 import dev.projectneutron.neutron.block.GalleryWindow;
 import dev.projectneutron.neutron.block.PetalGlassVeinBlock;
 import dev.projectneutron.neutron.block.RuneInlayBlock;
@@ -76,6 +77,7 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 /** Every building block in every shape and state, with the data generated for it. */
@@ -219,13 +221,13 @@ public final class BuildingBlockGameTests {
     /** The server sets heat, wing tone and crystal light through plain block states; everything else has one fixed level. */
     @GameTest(template = "empty")
     public static void everyStateGivesItsOwnLight(GameTestHelper helper) {
-        Map<String, Integer> steady = new TreeMap<>(Map.of("quenchglass", 5, "quenchglass_pane", 5, "gallery_window", 6, "gallery_window_steep_slope", 6));
+        Map<String, Integer> steady = new TreeMap<>(Map.of("quenchglass", 5, "quenchglass_pane", 5, "gallery_window", 6, "gallery_window_steep_slope", 6, "forge_lava_stream", 15));
         steady.putAll(Map.of("honeyglass", 8, "honeyglass_pane", 8, "ember_seam", 3, "hearth_window", 13, "hearth_window_pane", 13, "brass_window", 13, "brass_window_pane", 13, "blossom_lamp", 15, "dusk_window", 6, "crystal_window", 7));
         Map<BuildingBlocks.Tone, Integer> tones = Map.of(BuildingBlocks.Tone.CALM, 6, BuildingBlocks.Tone.AMBER, 9, BuildingBlocks.Tone.GOLD, 12);
         for (DeferredBlock<? extends Block> block : BuildingBlocks.all()) {
             for (BlockState state : block.get().getStateDefinition().getPossibleStates()) {
                 int wanted = state.is(BuildingBlocks.RUNE_PLATE.get()) ? (state.getValue(RunePlateBlock.LIT) ? 7 : 0)
-                    : state.hasProperty(ForgeLavaBlock.CRUST) ? Map.of(ForgeLavaBlock.Crust.LAKE, 15, ForgeLavaBlock.Crust.RIM, 10, ForgeLavaBlock.Crust.SET, 3).get(state.getValue(ForgeLavaBlock.CRUST))
+                    : state.hasProperty(ForgeLavaBlock.CRUST) ? Map.of(ForgeLavaBlock.Crust.LAKE, 15, ForgeLavaBlock.Crust.RIM, 10, ForgeLavaBlock.Crust.SET, 3, ForgeLavaBlock.Crust.FURNACE, 15, ForgeLavaBlock.Crust.BLAZE, 15).get(state.getValue(ForgeLavaBlock.CRUST))
                     : state.hasProperty(ConduitBlock.GLOW) ? List.of(0, 3, 6, 10).get(state.getValue(ConduitBlock.GLOW))
                     : state.hasProperty(RuneInlayBlock.GLOW) ? Map.of(RuneInlayBlock.Glow.DARK, 0, RuneInlayBlock.Glow.DULL, 2, RuneInlayBlock.Glow.LIT, 7).get(state.getValue(RuneInlayBlock.GLOW))
                     : state.hasProperty(BuildingBlocks.HEAT) ? List.of(0, 4, 8, 12).get(state.getValue(BuildingBlocks.HEAT))
@@ -553,6 +555,34 @@ public final class BuildingBlockGameTests {
         return shape.toAabbs().stream().anyMatch(box -> box.contains(at));
     }
 
+    /** A stream keeps both cooled sides and its core at any width, and counts only its own row. */
+    @GameTest(template = "empty")
+    public static void aStreamFindsItsLanes(GameTestHelper helper) {
+        Map<Integer, List<Integer>> wanted = Map.of(
+            1, List.of(0), 2, List.of(0, 7), 3, List.of(0, 4, 7), 7, List.of(0, 1, 3, 4, 5, 6, 7), 8, List.of(0, 1, 2, 3, 4, 5, 6, 7),
+            12, List.of(0, 1, 6, 7, 8, 9, 10, 11, 12, 13, 18, 19), 14, List.of(0, 1, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 18, 19));
+        wanted.forEach((width, lanes) -> {
+            List<Integer> got = IntStream.range(0, width).mapToObj(i -> ForgeStreamBlock.lane(i, width - 1 - i, i).number()).toList();
+            helper.assertTrue(got.equals(lanes), width + " wide: wanted " + lanes + ", got " + got);
+        });
+        for (int i = 0; i < 20; i++) {   // what lies out of sight counts as more of the same
+            int left = i > ForgeStreamBlock.SIGHT ? ForgeStreamBlock.SIGHT + 1 : i, right = 19 - i > ForgeStreamBlock.SIGHT ? ForgeStreamBlock.SIGHT + 1 : 19 - i;
+            helper.assertTrue(ForgeStreamBlock.lane(left, right, 0).equals(new ForgeStreamBlock.Lane(ForgeStreamBlock.Picture.RUN, i)), "20 wide at " + i + ": " + ForgeStreamBlock.lane(left, right, 0));
+        }
+        BlockState south = BuildingBlocks.FORGE_LAVA_STREAM.get().defaultBlockState().setValue(ForgeStreamBlock.FACING, Direction.SOUTH);
+        for (int x = 1; x <= 3; x++) {
+            helper.setBlock(new BlockPos(x, 2, 2), south);
+        }
+        helper.setBlock(new BlockPos(4, 2, 2), south.setValue(ForgeStreamBlock.FACING, Direction.EAST));
+        helper.setBlock(new BlockPos(0, 3, 2), south);
+        for (int x = 1; x <= 3; x++) {
+            BlockPos at = helper.absolutePos(new BlockPos(x, 2, 2));
+            int lane = ForgeStreamBlock.lane(helper.getLevel(), at, south).number();
+            helper.assertTrue(lane == List.of(0, 4, 7).get(x - 1), "three wide, block " + x + " from the west has lane " + lane);
+        }
+        helper.succeed();
+    }
+
     /** Forge lava burns who walks on it as magma does, until it has set; sneaking protects. */
     @GameTest(template = "empty")
     public static void forgeLavaBurnsUntilItHasSet(GameTestHelper helper) {
@@ -574,7 +604,7 @@ public final class BuildingBlockGameTests {
     /** Four quarter turns, or the same mirror twice, bring every picture back; two quarter turns make a half turn. */
     @GameTest(template = "empty")
     public static void picturesTurnWithTheirShip(GameTestHelper helper) {
-        for (Block block : List.of(BuildingBlocks.PETAL_GLASS_VEIN.get(), BuildingBlocks.CRYSTAL_WINDOW.get(), BuildingBlocks.RUNE_PLATE.get(), named("white_ceramic_steep_slope"), named("gallery_window_steep_slope"), BuildingBlocks.CRYSTAL_CONDUIT.get(), BuildingBlocks.CRYSTAL_CONDUIT_HALF.get())) {
+        for (Block block : List.of(BuildingBlocks.PETAL_GLASS_VEIN.get(), BuildingBlocks.CRYSTAL_WINDOW.get(), BuildingBlocks.RUNE_PLATE.get(), named("white_ceramic_steep_slope"), named("gallery_window_steep_slope"), BuildingBlocks.CRYSTAL_CONDUIT.get(), BuildingBlocks.CRYSTAL_CONDUIT_HALF.get(), BuildingBlocks.FORGE_LAVA_STREAM.get())) {
             for (BlockState state : block.getStateDefinition().getPossibleStates()) {
                 BlockPos pos = helper.absolutePos(POS);
                 BlockState half = state.rotate(helper.getLevel(), pos, Rotation.CLOCKWISE_90).rotate(helper.getLevel(), pos, Rotation.CLOCKWISE_90);
