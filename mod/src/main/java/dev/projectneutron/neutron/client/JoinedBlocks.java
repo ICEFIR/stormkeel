@@ -34,7 +34,7 @@ final class JoinedBlocks {
     }
 
     static void join(ModelEvent.ModifyBakingResult event) {
-        for (String window : List.of("hearth_window", "brass_window", "bronze_trim", "vermilion_inlay")) {
+        for (String window : List.of("hearth_window", "bronze_trim", "vermilion_inlay")) {
             join(event, window, List.of(window), JoinedModel::new);
         }
         join(event, "gold_trim", List.of("gold_trim"), Beam::new);
