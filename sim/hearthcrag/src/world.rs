@@ -345,7 +345,8 @@ impl World {
     }
 
     /// Breaks blocks given in host coordinates. Severed parts join the world at once; a ship that
-    /// loses its last block disappears.
+    /// loses its last block disappears. Fragments go at once too, or over the next ticks if there are
+    /// very many.
     pub fn break_blocks(&mut self, handle: SlotHandle, cells: &[[i32; 3]]) -> Option<Broken> {
         let hull = &self.get(handle)?.hull;
         if !cells.iter().any(|&c| hull.has_block(c)) {
@@ -418,6 +419,8 @@ impl World {
         let parts: Vec<Box<Body>> = parts.map(|h| Box::new(body.severed(h))).collect();
         let id = body.id;
         body.after_damage();
+        // Fragments may be left to clear away.
+        body.fresh |= body.hull.loose;
         energy -= body.kinetic_energy();
         // A new centre of mass can make a ship seem a little faster.
         let mut limited = body.limit_speed(MAX_SPEED);

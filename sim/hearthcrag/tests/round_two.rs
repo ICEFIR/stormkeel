@@ -172,3 +172,33 @@ fn fragments_take_their_energy_out_of_the_books() {
         assert!(error.abs() < before * 1e-6, "{:e}", error / before);
     }
 }
+
+/// Hundreds of thousands of blocks in fragments cost a few ticks, are counted in full and listed in part.
+#[test]
+fn a_flood_of_fragments_is_cleared_in_portions() {
+    // Posts of 40 blocks on a plate, every other cell.
+    let mut blocks = solid_box([160, 2, 80]);
+    let feet: Vec<[i32; 3]> = (0..3200).map(|i| [i % 80 * 2, 2, i / 80 * 2]).collect();
+    blocks.extend(feet.iter().flat_map(|&[x, _, z]| {
+        (2..42).map(move |y| Block {
+            at: [x, y, z],
+            material: PLATE,
+        })
+    }));
+    let hull = Hull::build(&blocks, palette()).unwrap();
+    let mut world = World::new(empty_sky(), SPACE, 1);
+    let body = Body::new(hull, DVec3::ZERO, DQuat::IDENTITY);
+    let h = world.insert(1, Box::new(body)).unwrap();
+    assert_eq!(world.hit(h, &feet).len(), feet.len());
+    let (mut gone, mut ticks) = (0, 0);
+    while world.get(h).unwrap().hull().blocks() > 160 * 2 * 80 {
+        world.step();
+        ticks += 1;
+        assert!(world.wreckage.debris.len() <= 4096);
+        gone += world.wreckage.debris_count;
+    }
+    assert!((2..8).contains(&ticks), "{ticks}");
+    assert_eq!(gone as usize, 3200 * 39);
+    let hull = world.get(h).unwrap().hull();
+    assert_eq!(hull.mass(), hull.recount());
+}

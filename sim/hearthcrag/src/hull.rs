@@ -13,6 +13,8 @@ pub const SECTION: i32 = 16;
 pub const MAX_PARTS: usize = 2;
 /// Most blocks listed one by one when fragments fall off. All of them are counted.
 pub const MAX_DEBRIS: usize = 4096;
+/// Most blocks of fragments removed at a time. The rest hangs on until the next tick.
+const MAX_CLEARED: u64 = 60_000;
 
 /// Properties by material id. Id 0 is air.
 pub struct Materials {
@@ -392,7 +394,6 @@ impl Hull {
         let is_part = |i: usize| by_size.contains(&i);
         let make = |(i, &b): (usize, &_)| is_part(i).then(|| Hull::empty(b, self.palette.clone()));
         let mut parts: Vec<Option<Hull>> = bounds.iter().enumerate().map(make).collect();
-        self.bounds = bounds[keep as usize].map(|b| self.to_hull(b));
         for (run, &component) in labels.runs.iter().zip(&labels.component) {
             if component == keep {
                 continue;
@@ -402,6 +403,10 @@ impl Hull {
             }
             self.mark_dirty([run.x1 - 1, run.y, run.z]);
             let Some(part) = &mut parts[component as usize] else {
+                if damage.debris_count >= MAX_CLEARED {
+                    self.loose = true;
+                    continue;
+                }
                 // Nothing else touches these blocks, so no surface but their own changes.
                 self.shape.solid.clear_run(run);
                 self.shape.surface.clear_run(run);
@@ -443,6 +448,9 @@ impl Hull {
             part.shape.finish();
             part.surface_blocks = part.shape.surface.count();
             damage.severed.push(part);
+        }
+        if !self.loose {
+            self.bounds = bounds[keep as usize].map(|b| self.to_hull(b));
         }
         self.shape.count_bricks();
         self.surface_blocks = self.shape.surface.count();

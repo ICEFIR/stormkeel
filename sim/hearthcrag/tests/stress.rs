@@ -391,6 +391,9 @@ fn run(seed: u64, ticks: u64, totals: &Totals) {
             }
         }
         let last = energy(&worlds[0]);
+        // Contacts are solved to 5e-5 m/s, so an impulse can be out by its size times that.
+        let slack = |(_, b): (_, &Body)| b.mass() * b.top_speed() * 5e-5;
+        let slack: f64 = worlds[0].bodies().map(slack).sum();
         let hash = worlds[0].state_hash();
         if hash != worlds[1].state_hash() {
             for w in &worlds {
@@ -493,7 +496,10 @@ fn run(seed: u64, ticks: u64, totals: &Totals) {
             totals
                 .gain
                 .fetch_max((gain * 1e9) as u64, Ordering::Relaxed);
-            assert!(gain < 1e-6, "{at}: gained {gain:e}");
+            assert!(
+                gain * start < 1e-6 * start + 4.0 * slack,
+                "{at}: gained {gain:e}"
+            );
         }
         if closed && apart && tick % 4 == 0 {
             let deep = overlap(world);

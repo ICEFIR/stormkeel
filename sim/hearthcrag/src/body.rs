@@ -113,7 +113,8 @@ pub struct Body {
     pub(crate) id: u64,
     /// Parts split off so far, for naming the next one.
     pub(crate) parts: u64,
-    /// New in the world, so that a hull that arrives in pieces parts at once.
+    /// Loose blocks are dealt with next tick rather than in turn: the ship is new in the world and may
+    /// have arrived in pieces, or a breakup left more fragments than one tick clears.
     pub(crate) fresh: bool,
     /// Lost blocks since the world last looked whether enough is left.
     pub(crate) worn: bool,

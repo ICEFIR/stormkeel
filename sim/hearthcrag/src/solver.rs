@@ -469,13 +469,13 @@ impl Newton {
                 let slip = slip(movers, c);
                 change = change.max((slip - *last).length_squared());
                 *last = slip;
+                let closing = c.floor - slip.dot(c.axes.x_axis);
                 if !c.gave_way() {
-                    let closing = c.floor - slip.dot(c.axes.x_axis);
                     outcome.residual = outcome.residual.max(closing);
-                    // A contact that still pushes surfaces apart that part already would do work.
-                    if c.impulse[0] > 0.0 {
-                        parting = parting.max(-closing);
-                    }
+                }
+                // A contact that still pushes surfaces apart that part already would do work.
+                if c.impulse[0] > 0.0 {
+                    parting = parting.max(-closing);
                 }
             }
             for (now, m) in self.now.iter_mut().zip(movers.iter()) {
