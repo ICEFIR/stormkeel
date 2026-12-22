@@ -312,7 +312,7 @@ final class WorldRestartTest {
     void aFileThatCouldNotBeReadAgainIsNotWritten() throws IOException {
         NeutronWorldSavedData data = start("a");
         data.follow(() -> new byte[NativeSimBridge.MAX_SNAPSHOT_BYTES]);
-        int most = (NativeSimBridge.MAX_SNAPSHOT_BYTES - 1024) / 24;
+        int most = (NeutronWorldSavedData.MAX_FILE_BYTES - NativeSimBridge.MAX_SNAPSHOT_BYTES - 1024) / 24;
         for (int i = 0; i < most; i++) {
             data.assignShipId(new UUID(1, i));
         }

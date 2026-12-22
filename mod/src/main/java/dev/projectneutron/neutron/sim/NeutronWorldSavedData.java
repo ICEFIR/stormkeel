@@ -42,8 +42,8 @@ public final class NeutronWorldSavedData extends SavedData {
     private static final int SHIP_BYTES = 3 * Long.BYTES;
     /** More than enough for the names and lengths in the file, and for what Minecraft counts on top of them. */
     private static final int OTHER_BYTES = 1024;
-    /** Room for the largest simulation and the ids of a few hundred thousand ships. More is never unpacked. */
-    private static final int MAX_FILE_BYTES = 2 * NativeSimBridge.MAX_SNAPSHOT_BYTES;
+    /** Room for the largest simulation and the ids of about 170,000 ships. More is never unpacked. */
+    static final int MAX_FILE_BYTES = NativeSimBridge.MAX_SNAPSHOT_BYTES + (4 << 20);
 
     public static final SavedData.Factory<NeutronWorldSavedData> FACTORY =
         new SavedData.Factory<>(NeutronWorldSavedData::new, NeutronWorldSavedData::load);
