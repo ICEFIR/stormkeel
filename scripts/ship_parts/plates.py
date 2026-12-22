@@ -1,0 +1,178 @@
+"""Plates stretched between two ends, by the same calculation as in the game (`Plate`, `Plates` and `Solid` of the mod's trial).
+
+A plate has three or four corners. The first two are one end and the last two, or the last one, the other; each end must rest on
+a block or on a plate. The corners are its inner side, and its outer side lies `THICK` above it. Corners run against the clock
+seen from outside. A face shared along an edge closes at any angle.
+"""
+from __future__ import annotations
+
+from collections import defaultdict
+from dataclasses import dataclass, field
+from itertools import product
+
+import numpy as np
+
+LONGEST, WIDEST, SHARPEST = 16.0, 8.0, 75.0   # blocks, blocks and degrees along a fold
+THICK = 0.375
+FLAT, PLAY, TOUCH = 1 / 32, 0.03, 0.07        # off a plane, into a block, from what holds it
+
+
+def _key(p: np.ndarray) -> tuple[int, ...]:
+    return tuple(np.rint(np.asarray(p) * 1000).astype(int).tolist())
+
+
+def _normal(c: np.ndarray) -> np.ndarray:
+    n = np.cross(c[1] - c[0], c[-1] - c[0])
+    return n / np.linalg.norm(n)
+
+
+@dataclass
+class Plate:
+    inner: np.ndarray
+    look: str
+    part: str = ""
+    outer: np.ndarray = field(init=False)
+
+    def __post_init__(self) -> None:
+        self.inner = np.asarray(self.inner, float)
+        self.outer = self.inner
+
+    def faces(self) -> list[tuple[int, ...]]:
+        """One flat face, or two along the shorter diagonal of a twisted plate."""
+        c = self.inner
+        if len(c) == 3:
+            return [(0, 1, 2)]
+        n = np.cross(c[1] - c[0], c[2] - c[0])
+        if abs(n @ (c[3] - c[0])) <= FLAT * np.linalg.norm(n):
+            return [(0, 1, 2, 3)]
+        return [(0, 1, 2), (0, 2, 3)] if np.linalg.norm(c[0] - c[2]) <= np.linalg.norm(c[1] - c[3]) else [(0, 1, 3), (1, 2, 3)]
+
+    def normals(self) -> list[np.ndarray]:
+        return [_normal(self.inner[list(f)]) for f in self.faces()]
+
+    def fold(self) -> float:
+        n = self.normals()
+        return 0.0 if len(n) < 2 else float(np.degrees(np.arccos(np.clip(n[0] @ n[1], -1, 1))))
+
+    def area(self) -> float:
+        return sum(float(np.linalg.norm(np.cross(self.inner[f[i - 1]] - self.inner[f[0]], self.inner[f[i]] - self.inner[f[0]]))) / 2 for f in self.faces() for i in range(2, len(f)))
+
+    def ends(self) -> tuple[np.ndarray, np.ndarray]:
+        """Points along both ends, as many as the game asks for."""
+        c, t = self.inner, np.linspace(0, 1, 33)[:, None]
+        return c[0] + (c[1] - c[0]) * t, c[2:3] if len(c) == 3 else c[2] + (c[3] - c[2]) * t
+
+    def solids(self) -> list[tuple[np.ndarray, np.ndarray]]:
+        return [(self.inner[list(f)], self.outer[list(f)]) for f in self.faces()]
+
+
+def meet(plates: list[Plate]) -> None:
+    """Sets the outer corners: each lies `THICK` above every face that meets there along a shared edge."""
+    edges: dict[tuple, list[tuple[int, np.ndarray]]] = defaultdict(list)
+    for i, p in enumerate(plates):
+        for f, n in zip(p.faces(), p.normals()):
+            for a, b in zip(f, f[1:] + f[:1]):
+                edges[tuple(sorted((_key(p.inner[a]), _key(p.inner[b]))))].append((i, n))
+    for i, p in enumerate(plates):
+        size, faces, normals = len(p.inner), p.faces(), p.normals()
+        outer = []
+        for c in range(size):
+            above = [n for f, n in zip(faces, normals) if c in f]
+            own = above[0]
+            for side in (c, c - 1):
+                shared = edges[tuple(sorted((_key(p.inner[side]), _key(p.inner[(side + 1) % size]))))]
+                above += [n for j, n in shared if j != i and n @ own > -0.2]
+            m = np.array(above)
+            rise = np.linalg.solve(m.T @ m + 1e-7 * np.eye(3), m.sum(0)) * THICK
+            far = np.linalg.norm(rise)
+            outer.append(p.inner[c] + (rise * 3 * THICK / far if far > 3 * THICK else rise))
+        p.outer = np.array(outer)
+
+
+def _planes(inner: np.ndarray, outer: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Outward sides of a solid, how far each lies out, and the directions of its edges."""
+    n, middle = _normal(inner), (inner.mean(0) + outer.mean(0)) / 2
+    out, at, edges = [-n, n], [-n @ inner[0], n @ outer[0]], []
+    for i in range(len(inner)):
+        j = (i + 1) % len(inner)
+        edge, rise = inner[j] - inner[i], outer[i] - inner[i] + outer[j] - inner[j]
+        side = np.cross(edge, rise)
+        side /= np.linalg.norm(side)
+        side = -side if side @ (middle - inner[i]) > 0 else side
+        out.append(side)
+        at.append(side @ inner[i])
+        edges += [edge, outer[i] - inner[i]]
+    return np.array(out), np.array(at), np.array(edges)
+
+
+def _cut(a: tuple[np.ndarray, np.ndarray], sides: np.ndarray, edges: np.ndarray, theirs: np.ndarray, play: float) -> np.ndarray:
+    """Which of the solids with corners `theirs` (n, 8 or more, 3) and shared directions a solid shares more than `play` with."""
+    out, _, own = _planes(*a)
+    axes = np.concatenate([sides, out, np.cross(own[:, None], edges[None]).reshape(-1, 3)])
+    long = np.linalg.norm(axes, axis=1)
+    axes = axes[long > 1e-3] / long[long > 1e-3, None]
+    mine, other = np.concatenate(a) @ axes.T, theirs @ axes.T
+    return (np.minimum(mine.max(0), other.max(1)) - np.maximum(mine.min(0), other.min(1)) > play).all(1)
+
+
+def _cells(low: np.ndarray, high: np.ndarray) -> list[tuple[int, int, int]]:
+    return list(product(*(range(int(np.floor(a)), int(np.floor(b)) + 1) for a, b in zip(low, high))))
+
+
+def faults(plates: list[Plate], boxes: dict[tuple[int, int, int], list[np.ndarray]]) -> list[str]:
+    """Why the game would refuse a plate, for plates that all stand; `boxes` are what the blocks of every cell fill, as (low, high)."""
+    out, box_axes = [], np.eye(3)
+    around = [(np.minimum(p.inner, p.outer).min(0), np.maximum(p.inner, p.outer).max(0)) for p in plates]
+    lows, highs = np.array([a for a, _ in around]), np.array([b for _, b in around])
+    corners = [{_key(c) for c in p.inner} for p in plates]
+    held, links = set(), defaultdict(set)
+
+    def firm(points: np.ndarray) -> bool:
+        return any(((b[0] < q + TOUCH) & (b[1] > q - TOUCH)).all() for q in points for c in _cells(q - TOUCH, q + TOUCH) for b in boxes.get(c, ()))
+
+    def on_plate(i: int, points: np.ndarray) -> bool:
+        for j in np.flatnonzero(((lows <= points.max(0) + TOUCH) & (highs >= points.min(0) - TOUCH)).all(1)):
+            if j != i and any((points @ s.T <= at + TOUCH).all(1).any() for s, at, _ in (_planes(*x) for x in plates[j].solids())):
+                return True
+        return False
+
+    for i, p in enumerate(plates):
+        name, c = f"{p.part} at {', '.join(f'{v:g}' for v in p.inner.mean(0).round(1))}", p.inner
+        sides = np.linalg.norm(np.roll(c, -1, 0) - c, axis=1)
+        if sides.max() > LONGEST + 1e-6 or min(sides[0], sides[-1]) > WIDEST + 1e-6:
+            out.append(f"{name} is too large: {sides.max():.1f} by {min(sides[0], sides[-1]):.1f}")
+        if p.area() < 0.1:
+            out.append(f"{name} is too small")
+        if p.fold() > SHARPEST:
+            out.append(f"{name} is twisted too far")
+        ends = p.ends()
+        if not all(firm(e) or on_plate(i, e) for e in ends):
+            out.append(f"{name} hangs free at one end")
+        if any(firm(c[k] + (c[(k + 1) % len(c)] - c[k]) * np.linspace(0, 1, 17)[:, None]) for k in range(len(c))):
+            held.add(i)
+        near = [j for j in np.flatnonzero(((lows <= highs[i]) & (highs >= lows[i])).all(1)) if j != i]
+        links[i] |= {j for j in near if corners[i] & corners[j]}
+        for solid in p.solids():
+            every = np.concatenate(solid)
+            for cell in _cells(every.min(0), every.max(0)):
+                if cell not in boxes or any(((q > np.array(cell) - TOUCH) & (q < np.array(cell) + 1 + TOUCH)).all(1).any() for q in ends):
+                    continue
+                eight = np.array([[b[k][a] for a, k in enumerate(way)] for b in boxes[cell] for way in product((0, 1), repeat=3)]).reshape(-1, 8, 3)
+                if _cut(solid, box_axes, box_axes, eight, PLAY).any():
+                    out.append(f"{name} cuts into the block at {cell}")
+            for j in near:
+                if j > i and j not in links[i] and any(_cut(solid, _planes(*o)[0], _planes(*o)[2], np.concatenate(o)[None], 2 * PLAY).any() for o in plates[j].solids()):
+                    out.append(f"{name} cuts into {plates[j].part}")
+    todo = list(held)
+    while todo:
+        for j in links[todo.pop()] - held:
+            held.add(j)
+            todo.append(j)
+    return out + [f"{plates[i].part} at {plates[i].inner.mean(0).round(1).tolist()} hangs on no block" for i in range(len(plates)) if i not in held]
+
+
+def mirrored(plates: list[Plate], axis: int) -> list[Plate]:
+    """The same plates on the other side of y = 0 (axis 1) or z = 0 (axis 2)."""
+    flip = np.ones(3)
+    flip[axis] = -1
+    return [Plate((p.inner * flip)[[1, 0, *range(len(p.inner) - 1, 1, -1)]], p.look, p.part) for p in plates]
