@@ -107,6 +107,7 @@ public final class ClientShips {
         });
         NeoForge.EVENT_BUS.addListener(ShipRenderer::onRenderStage);
         NeoForge.EVENT_BUS.addListener(ShipSound::onPlay);
+        TwoPlayersClient.registerIfRequested();
     }
 
     static Iterable<ClientShip> all() {
