@@ -1,0 +1,15 @@
+[package]
+name = "hearthcrag"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Deterministic voxel rigid-body engine for colossal ships: motion, contact, damage and draw data (D-019 experiment)"
+
+[dependencies]
+glam.workspace = true
+neutron-sim = { path = "../neutron-sim" }
+rayon.workspace = true
+
+[dev-dependencies]
+png.workspace = true

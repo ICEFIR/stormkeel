@@ -43,11 +43,11 @@ class LimitTests(unittest.TestCase):
         for what, seen in (("gone at once", [(0, 1e-10)]), ("gone after the first instant", [(-inf, nextafter(0, 1))]), ("here for the last instant", [(1, inf)]), ("here just before the end", [(1 - 1e-10, 2)]),
                            ("here between two frames", [(0.2, 0.8)]), ("here twice between two frames", [(-1, -0.5), (0.2, 0.3), (0.31, 0.32)]), ("here for an instant between two frames", [(0.5, nextafter(0.5, 1))])):
             with self.subTest(what):
-                found = moved(cube, still, SLIDE, there, None, {"a": seen})
+                found = moved(cube, still, SLIDE, there, [(0, 1)], {"a": seen})
                 self.assertEqual(found, [f"a cuts into b at frame {max(0, next(f for f, t in seen if t > 0)):.4g}"])
-        self.assertEqual(moved(cube, cube, SLIDE, there, None, {"a": []}), [])
-        self.assertEqual(moved(cube, box((1.6, 2.6), UNIT, UNIT), SLIDE, there, None, {"a": [(0, 0.6), (0.99, 0.995)]}), ["a cuts into b at frame 0.99"])
-        self.assertEqual(moved(cube, box((1.6, 2.6), UNIT, UNIT), SLIDE, there, None, {"a": [(0, 0.6)], "b": [(0.4, 0.5), (0.55, 9)]}), [])
+        self.assertEqual(moved(cube, cube, SLIDE, there, [(0, 1)], {"a": []}), [])
+        self.assertEqual(moved(cube, box((1.6, 2.6), UNIT, UNIT), SLIDE, there, [(0, 1)], {"a": [(0, 0.6), (0.99, 0.995)]}), ["a cuts into b at frame 0.99"])
+        self.assertEqual(moved(cube, box((1.6, 2.6), UNIT, UNIT), SLIDE, there, [(0, 1)], {"a": [(0, 0.6)], "b": [(0.4, 0.5), (0.55, 9)]}), [])
 
     def test_visibility_must_make_sense(self) -> None:
         cube = box(UNIT, UNIT, UNIT)

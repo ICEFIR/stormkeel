@@ -4,6 +4,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::politics::PowerBlocId;
+use crate::state_hash::{hashed, hashed_as_number};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[repr(u8)]
@@ -19,6 +20,8 @@ pub enum Commodity {
     TimberWeave = 8,
     SalvageScrap = 9,
 }
+
+hashed_as_number!(Commodity);
 
 impl Commodity {
     pub const COUNT: usize = 10;
@@ -122,6 +125,8 @@ pub struct StationMarket {
     pub target_stock: [u32; Commodity::COUNT],
     pub base_prices: [u64; Commodity::COUNT],
 }
+
+hashed!(StationMarket { station_id, owner_bloc, stock, target_stock, base_prices });
 
 impl StationMarket {
     pub fn new(station_id: u64, owner_bloc: PowerBlocId, target_stock: u32) -> Self {

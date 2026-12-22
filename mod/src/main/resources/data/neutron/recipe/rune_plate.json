@@ -1,0 +1,24 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "BDB",
+    "DMD",
+    "BDB"
+  ],
+  "key": {
+    "B": {
+      "item": "neutron:riveted_bronze"
+    },
+    "D": {
+      "item": "minecraft:polished_blackstone"
+    },
+    "M": {
+      "item": "minecraft:magma_block"
+    }
+  },
+  "result": {
+    "id": "neutron:rune_plate",
+    "count": 4
+  }
+}

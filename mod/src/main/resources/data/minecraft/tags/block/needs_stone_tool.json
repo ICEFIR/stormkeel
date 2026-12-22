@@ -29,6 +29,9 @@
     "neutron:brass_plate_slab",
     "neutron:brass_plate_upright_slab",
     "neutron:brass_plate_wall",
-    "neutron:copper_shingle_upright_slab"
+    "neutron:copper_shingle_upright_slab",
+    "neutron:rune_plate",
+    "neutron:rune_inlay",
+    "neutron:ember_line"
   ]
 }
