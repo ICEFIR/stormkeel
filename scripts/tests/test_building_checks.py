@@ -63,8 +63,8 @@ class Walking(unittest.TestCase):
 
     def test_nobody_squeezes_past_half_a_block(self):
         g = lane()
-        g.put(2, 0, 0, "cream", "upright", NORTH)
-        g.put(2, 0, 1, "cream", "upright", NORTH)
+        g.put(2, 0, 0, "cream", "half", SOUTH)
+        g.put(2, 0, 1, "cream", "half", SOUTH)
         self.assertFalse(self.ends(g, 0.0))
 
 

@@ -49,8 +49,8 @@ def _spans(g: Blocks, cell: Cell, q: Quarter) -> Span | None:
         return 0.0, 1.5
     if b.shape == "slab":
         return (0.5, 1.0) if b.top else (0.0, 0.5)
-    if b.shape == "upright":
-        return (0.0, 1.0) if q in _side(b.facing) else None
+    if b.shape == "half":
+        return (0.0, 1.0) if q in _side(b.facing + 2) else None
     if b.shape in ("stairs", "corner"):
         bend, back = g.links(cell)["shape"], _side(b.facing + 2)
         half = _side(b.facing - 1 if bend.endswith("left") else b.facing + 1)
