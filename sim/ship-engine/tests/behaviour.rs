@@ -613,7 +613,11 @@ fn draw_data_covers_every_exposed_face_once() {
 #[test]
 #[ignore = "soak: run with just sim-soak"]
 fn soak_ten_minutes_stays_finite() {
-    let mut world = World::new(flat_ground(120), Env::default(), 4);
+    // Walls keep every ship over the ground, so any ship below it has sunk through.
+    let arena = terrain([-124, -4, -124], [124, 80, 124], |[x, y, z]| {
+        y < 0 || x.abs() > 120 || z.abs() > 120
+    });
+    let mut world = World::new(arena, Env::default(), 4);
     let hull = test_hull(32, 9, 11);
     let mut ships: Vec<SlotHandle> = (0..8)
         .map(|i| {
@@ -628,7 +632,7 @@ fn soak_ten_minutes_stays_finite() {
             };
             // Pull everyone back to the middle so that they keep colliding.
             let t = tick as f64 * TICK;
-            let lift = if (t / 20.0) as usize % 3 == i % 3 {
+            let lift = if (t / 20.0) as usize % 3 == i % 3 || b.pos.y > 40.0 {
                 0.6
             } else {
                 1.05
@@ -653,11 +657,12 @@ fn soak_ten_minutes_stays_finite() {
         }
         world.step();
         for (_, b) in world.bodies() {
+            assert!(b.is_finite(), "tick {tick}: {:?} {:?}", b.pos, b.vel);
+            let inside = b.pos.y > 0.0 && b.pos.x.abs() < 121.0 && b.pos.z.abs() < 121.0;
             assert!(
-                b.is_finite() && b.pos.length() < 1000.0,
-                "tick {tick}: {:?} {:?}",
-                b.pos,
-                b.vel
+                inside || b.pos.y > 80.0,
+                "tick {tick}: escaped to {:?}",
+                b.pos
             );
         }
     }
