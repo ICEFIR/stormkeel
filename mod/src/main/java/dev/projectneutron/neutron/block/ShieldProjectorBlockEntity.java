@@ -12,7 +12,7 @@ import net.minecraft.world.level.block.state.BlockState;
 /**
  * Crystal, power and strength of one shield projector. They live in the block entity so they follow the block through
  * ship assembly, unloading and saves. While it is loaded, Rust decides about the strength and this is a copy, at most
- * one of its 32 steps old; an unloaded shield stands still.
+ * one of its 32 steps old; the two waits run on here as they do there. An unloaded shield stands still.
  */
 public final class ShieldProjectorBlockEntity extends KineticBlockEntity {
     public static final int SHIELD_TYPES = 5;
@@ -31,6 +31,8 @@ public final class ShieldProjectorBlockEntity extends KineticBlockEntity {
     private boolean broken;
     private float brokenSeconds;
     private int strengthStep;
+    /** Game time of the last word from Rust, from which the waits run. */
+    private long toldAt;
 
     public ShieldProjectorBlockEntity(BlockPos pos, BlockState state) {
         super(NeutronBlocks.SHIELD_PROJECTOR_ENTITY.get(), pos, state);
@@ -55,7 +57,7 @@ public final class ShieldProjectorBlockEntity extends KineticBlockEntity {
     }
 
     public float quietSeconds() {
-        return quietSeconds;
+        return Math.max(quietSeconds - secondsSinceTold(), 0.0f);
     }
 
     public boolean isBroken() {
@@ -63,7 +65,11 @@ public final class ShieldProjectorBlockEntity extends KineticBlockEntity {
     }
 
     public float brokenSeconds() {
-        return brokenSeconds;
+        return Math.max(brokenSeconds - secondsSinceTold(), 0.0f);
+    }
+
+    private float secondsSinceTold() {
+        return toldAt == 0L || level == null ? 0.0f : (level.getGameTime() - toldAt) / 20.0f;
     }
 
     /** What players see, see {@link NeutronBattleSnapshotPayload#STRENGTH_STEPS}. */
@@ -77,6 +83,7 @@ public final class ShieldProjectorBlockEntity extends KineticBlockEntity {
         strength = share;
         quietSeconds = quiet;
         brokenSeconds = brokenFor;
+        toldAt = level.getGameTime();
         setChanged();
     }
 
@@ -116,9 +123,9 @@ public final class ShieldProjectorBlockEntity extends KineticBlockEntity {
         if (isActive() && !clientPacket) {
             tag.putInt(TAG_SHIELD_TYPE, shieldType);
             tag.putFloat(TAG_STRENGTH, strength);
-            tag.putFloat(TAG_QUIET, quietSeconds);
+            tag.putFloat(TAG_QUIET, quietSeconds());
             if (broken) {
-                tag.putFloat(TAG_BROKEN, brokenSeconds);
+                tag.putFloat(TAG_BROKEN, brokenSeconds());
             }
         }
     }

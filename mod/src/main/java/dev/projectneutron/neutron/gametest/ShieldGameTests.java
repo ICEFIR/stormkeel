@@ -189,12 +189,13 @@ public final class ShieldGameTests {
             Vec3 center = Vec3.atCenterOf(motor.above());
             level.explode(null, center.x + 8.5, center.y, center.z, 4.0f, Level.ExplosionInteraction.NONE);
             helper.assertTrue(shield.isBroken() && shield.strengthStep() == NeutronBattleSnapshotPayload.STEP_BROKEN, "it must break");
+        }).thenExecuteAfter(40, () -> {
             CompoundTag saved = shield.saveWithoutMetadata(level.registryAccess());
             clear(level, motor);
             motor(level, motor, FULL_SPEED);
             ShieldProjectorBlockEntity again = projector(level, motor.above(), saved);
-            helper.assertTrue(again.isBroken() && again.brokenSeconds() > 5.0f, "it must still be broken for " + again.brokenSeconds());
-        }).thenExecuteAfter(60, () -> helper.assertTrue(((ShieldProjectorBlockEntity) level.getBlockEntity(motor.above())).isBroken(), "three seconds are not enough"))
+            helper.assertTrue(again.isBroken() && again.brokenSeconds() > 3.5f && again.brokenSeconds() < 4.5f, "it must still be broken for " + again.brokenSeconds());
+        }).thenExecuteAfter(60, () -> helper.assertTrue(((ShieldProjectorBlockEntity) level.getBlockEntity(motor.above())).isBroken(), "five seconds are not enough"))
             .thenExecuteAfter(35, () -> {
                 clear(level, motor);
                 ShieldProjectorBlockEntity fresh = powered(level, motor, BALANCED, Float.NaN, FULL_SPEED);
