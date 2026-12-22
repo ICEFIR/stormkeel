@@ -23,7 +23,7 @@ STEPS = "abcde"
 BASE: dict[str, RGB] = {
     "bronze": (0.485, 0.315, 0.145), "bronze_dark": (0.39, 0.212, 0.12), "warm_iron": (0.235, 0.21, 0.19), "black_iron": (0.161, 0.136, 0.119), "bronze_aged": (0.418, 0.26, 0.094), "umber_bronze": (0.285, 0.175, 0.095), "iron_dark": (0.17, 0.165, 0.18), "basalt": (0.125, 0.125, 0.15),
     "holdstone": (0.43, 0.408, 0.385),
-    "ceramic": (0.85, 0.835, 0.815), "court_gold": (0.88, 0.66, 0.21), "vermilion": (0.66, 0.18, 0.11), "dusk": (0.38, 0.40, 0.46), "dusk_dark": (0.19, 0.215, 0.275),
+    "ceramic": (0.85, 0.835, 0.815), "court_gold": (0.81, 0.695, 0.43), "vermilion": (0.465, 0.085, 0.15), "dusk": (0.38, 0.40, 0.46), "dusk_dark": (0.19, 0.215, 0.275),
     "sapphire": (0.17, 0.56, 0.74), "sapphire_off": (0.10, 0.15, 0.25), "crystal_amber": (0.82, 0.38, 0.05), "crystal_gold": (0.84, 0.70, 0.26),
     "brass": (0.73, 0.535, 0.255), "canvas": (0.47, 0.085, 0.08), "crimson": (0.302, 0.027, 0.020), "rope": (0.67, 0.56, 0.39), "enamel": (0.93, 0.89, 0.79), "cream": (0.86, 0.785, 0.65), "oxblood": (0.40, 0.08, 0.065),
 }
@@ -143,39 +143,6 @@ def bronze_trim_joined(joined: int) -> Tile:
             if depth < 4:   # the frame's profile, taken where no corner is near
                 out[y][x] = {"up": old[depth][8], "down": old[N - 1 - depth][8], "left": old[8][depth], "right": old[8][N - 1 - depth]}[side]
     return _drawn(out)
-
-
-# A thin glint runs along a gold beam through three blocks. Its pieces, from the lowest up, lie where the sheet has a set of neighbours
-# that never shows: a corner without the side next to it. By the set they are drawn for, the bit they start from; `client/JoinedBlocks.java` knows the same.
-BEAM_GLINTS = {255: (0, 16), 5: (5, 16), 205: (205, 16), 55: (55, 64)}
-GLINT_ROWS = (((0, 10), (0, 4)), ((0, 16), (0, 16)), ((6, 16), (11, 16)))   # of the long line and of the short one beside it
-
-
-def gold_trim_joined(joined: int) -> Tile:
-    """One forged beam of any width: a lip along its outer sides only, a fine line where two beams lie together, and bright cut ends."""
-    shine = next(((whole, k) for whole, (base, first) in BEAM_GLINTS.items() for k in range(3) if joined == base | first * (k + 1)), None)
-    if shine:
-        joined = shine[0]
-    if not joined & 15:
-        return gold_trim()
-    up, right, down, left = (bool(joined >> i & 1) for i in range(4))
-    g = Grid("c")
-    for shut, x in ((not left, 0), (not right, 12)):
-        if shut:
-            g.box((x, x + 1), (0, 16), "e").box((x + 1, x + 3), (0, 16), "d").box((x + 3, x + 4), (0, 16), "a")
-    if left:
-        g.box((0, 1), (0, 16), "d")
-    g.box((15, 16), (0, 16), "b") if right else g.box((11, 12), (0, 16), "b")
-    if not up:
-        g.box((0, 16), (0, 1), "e")
-    if not down:
-        g.box((0, 16), (15, 16), "a")
-    _inner_corners(g, joined, "e", "a")
-    inks = gold_trim().inks
-    if shine:
-        for x, rows in zip((6, 8), GLINT_ROWS[shine[1]]):
-            g.box((x, x + 1), rows, "h")
-    return Tile(g.rows(), inks | {"h": _mix(inks["c"], inks["e"], 0.7)})
 
 
 def vermilion_inlay_joined(joined: int) -> Tile:
@@ -331,12 +298,6 @@ def amberglass_edge() -> Tile:
     return Tile(Grid("p").rows(), {"p": rgba(AMBER_PANE["p"][0], 0.2)})
 
 
-def umber_bronze() -> Tile:
-    """Plain cast bronze, brown and dark: a fine line around each block and nothing else."""
-    g = Grid().box((0, 16), (0, 1), "d").box((0, 1), (0, 16), "d").box((15, 16), (0, 16), "b").box((0, 16), (15, 16), "b")
-    return solid(g, "umber_bronze", (0.6, 0.72, 1.0, 1.1, 1.2))
-
-
 def _still_water(g: Grid) -> Grid:
     """Slow swells that run on across the tile's sides, each with a short glint on its back."""
     for x in range(N):
@@ -486,7 +447,7 @@ def white_ceramic() -> Tile:
     return solid(g.box((3, 7), (3, 4), "d").box((3, 4), (4, 6), "d").box((10, 13), (12, 13), "b"), "ceramic", CERAMIC)
 
 
-GOLD_LINE = {"g": rgba((0.97, 0.73, 0.23)), "f": rgba((0.70, 0.53, 0.17))}
+GOLD_LINE = {"g": rgba((0.89, 0.77, 0.47)), "f": rgba((0.64, 0.56, 0.35))}
 
 
 def gilded_ceramic() -> Tile:
@@ -497,26 +458,10 @@ def gilded_ceramic() -> Tile:
     return solid(g.box((7, 9), (7, 9), "c"), "ceramic", CERAMIC, GOLD_LINE)
 
 
-def gold_trim() -> Tile:
-    """Polished beam running up the tile: a lip along each side and one glint per block on the flat between."""
-    g = Grid("c")
-    for x in (0, 12):
-        g.box((x, x + 1), (0, 16), "e").box((x + 1, x + 3), (0, 16), "d").box((x + 3, x + 4), (0, 16), "a")
-    g.box((11, 12), (0, 16), "b")
-    g.dots("e", *((5 + i, 10 - i) for i in range(6))).dots("d", *((5 + i, 11 - i) for i in range(6)), *((5 + i, 14 - i) for i in range(6)))
-    return solid(g, "court_gold", (0.66, 0.90, 1.0, 1.05, 1.12))
-
-
-def gold_trim_end() -> Tile:
-    g = Grid("d").plate((0, 16), (0, 16)).box((4, 12), (4, 12), "a").box((5, 12), (5, 12), "e").box((6, 11), (6, 11), "c")
-    return solid(g, "court_gold", (0.72, 0.92, 1.0, 1.04, 1.12))
-
-
-def gold_trim_cut() -> Tile:
-    """Plain polished plate for stairs and slabs, which would cut the beam apart."""
-    g = Grid().box((0, 16), (0, 1), "e").box((0, 16), (15, 16), "b").box((0, 16), (7, 8), "b").box((0, 16), (8, 9), "e")
-    g.dots("e", *((9 + i, 5 - i) for i in range(3)), *((3 + i, 13 - i) for i in range(3))).dots("d", *((10 + i, 5 - i) for i in range(3)), *((4 + i, 13 - i) for i in range(3)))
-    return solid(g, "court_gold", (0.66, 0.88, 1.0, 1.05, 1.12))
+def smooth(base: str, steps: tuple[float, ...] = (0.7, 0.8, 1.0, 1.05, 1.1)) -> Tile:
+    """Smooth metal or lacquer with one fine line around each block: a hair lighter above and left, a little darker below and right."""
+    g = Grid().box((0, 16), (0, 1), "d").box((0, 1), (0, 16), "d").box((15, 16), (0, 16), "b").box((0, 16), (15, 16), "b")
+    return solid(g, base, steps)
 
 
 def vermilion_inlay() -> Tile:
@@ -849,7 +794,7 @@ def fishing_net_float() -> Tile:
 TILES: dict[str, dict[str, Callable[[], Tile]]] = {
     "koldrun": {
         "riveted_bronze": riveted_bronze, "bronze_trim": bronze_trim, "riveted_iron": riveted_iron, "blackened_iron": lambda: riveted_iron("black_iron"), "blackened_iron_slab": blackened_iron_slab, "aged_bronze": lambda: riveted_bronze("bronze_aged"), "aged_bronze_slab": aged_bronze_slab, "holdstone": holdstone, "holdstone_bricks": holdstone_bricks, "holdstone_pillar": holdstone_pillar, "holdstone_pillar_end": holdstone_pillar_end,
-        "amberglass": lambda: amberglass(0), "amberglass_pane": lambda: amberglass(0, False), "amberglass_edge": amberglass_edge, "umber_bronze": umber_bronze, "riveted_umber_bronze": lambda: riveted_bronze("umber_bronze"),
+        "amberglass": lambda: amberglass(0), "amberglass_pane": lambda: amberglass(0, False), "amberglass_edge": amberglass_edge, "umber_bronze": lambda: smooth("umber_bronze", (0.6, 0.72, 1.0, 1.1, 1.2)), "riveted_umber_bronze": lambda: riveted_bronze("umber_bronze"),
         "honeyglass": honeyglass, "honeyglass_end": honeyglass_end, "quenchglass": quenchglass, "quenchglass_end": quenchglass_end, "hearth_window": hearth_window,
         **{f"ember_plate_{h}": (lambda h=h: ember_plate(h)) for h in range(4)},
         "ember_seam": ember_seam, "ember_seam_end": ember_seam_end,
@@ -857,7 +802,7 @@ TILES: dict[str, dict[str, Callable[[], Tile]]] = {
         **{f"{name}_{glow}": (lambda draw=draw, glow=glow: draw(glow)) for name, draw in (("rune_inlay", rune_inlay), ("ember_line", ember_line)) for glow in ("dark", "dull", "lit")},
     },
     "ilora": {
-        "white_ceramic": white_ceramic, "gilded_ceramic": gilded_ceramic, "gold_trim": gold_trim, "gold_trim_end": gold_trim_end, "gold_trim_cut": gold_trim_cut,
+        "white_ceramic": white_ceramic, "gilded_ceramic": gilded_ceramic, "gold_trim": lambda: smooth("court_gold"), "vermilion_lacquer": lambda: smooth("vermilion"),
         "vermilion_inlay": vermilion_inlay, "vermilion_inlay_slab": vermilion_inlay_slab, "dusk_rib": dusk_rib, "crystal_panel": crystal_panel, "crystal_panel_off": crystal_panel_off,
         **{f"crystal_panel_{t}": (lambda t=t: crystal_panel_hot(t)) for t in ("amber", "gold")}, "crystal_panel_half": lambda: crystal_panel_half(True), "crystal_panel_half_off": lambda: crystal_panel_half(False),
         "crystal_panel_slab": lambda: crystal_panel_slab(True), "crystal_panel_slab_off": lambda: crystal_panel_slab(False),
@@ -882,7 +827,7 @@ def shipped_tiles() -> dict[str, Tile]:
 # Blocks that join into one large plate: a tile for every set of neighbours, by the texture it stands in for.
 JOINED: dict[str, Callable[[int], Tile]] = {
     "hearth_window": hearth_window_joined, "amberglass": amberglass, "amberglass_pane": lambda k: amberglass(k, False),
-    "bronze_trim": bronze_trim_joined, "gold_trim": gold_trim_joined, "vermilion_inlay": vermilion_inlay_joined,
+    "bronze_trim": bronze_trim_joined, "vermilion_inlay": vermilion_inlay_joined,
     **{f"petal_glass_{t}{end}": (lambda k, t=t, end=end: petal_glass_joined(t, bool(end), k)) for t in PETAL for end in ("", "_glint")},
     **{f"crystal_panel{end}": (lambda k, end=end: crystal_panel_joined(shipped_tile(f"crystal_panel{end}"), k)) for end in ("", "_off", "_amber", "_gold")},
     "crystal_window": crystal_window, "crystal_window_glow": lambda k: crystal_window(k, True),

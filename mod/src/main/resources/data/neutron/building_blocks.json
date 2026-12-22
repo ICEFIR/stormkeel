@@ -657,6 +657,24 @@
       "tool": "pickaxe",
       "stone_tool": false
     },
+    "neutron:vermilion_lacquer": {
+      "default": {},
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": false
+    },
+    "neutron:vermilion_lacquer_slab": {
+      "default": {
+        "type": "bottom"
+      },
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": false
+    },
     "neutron:dusk_rib": {
       "default": {},
       "light": {
@@ -2368,6 +2386,40 @@
         "neutron:vermilion_inlay"
       ],
       "result": "neutron:vermilion_inlay_slab",
+      "count": 2
+    },
+    "neutron:vermilion_lacquer": {
+      "width": 3,
+      "grid": [
+        "minecraft:red_terracotta",
+        "minecraft:red_terracotta",
+        "minecraft:red_terracotta",
+        "minecraft:red_terracotta",
+        "minecraft:red_dye",
+        "minecraft:red_terracotta",
+        "minecraft:red_terracotta",
+        "minecraft:red_terracotta",
+        "minecraft:red_terracotta"
+      ],
+      "result": "neutron:vermilion_lacquer",
+      "count": 8
+    },
+    "neutron:vermilion_lacquer_slab": {
+      "width": 3,
+      "grid": [
+        "neutron:vermilion_lacquer",
+        "neutron:vermilion_lacquer",
+        "neutron:vermilion_lacquer"
+      ],
+      "result": "neutron:vermilion_lacquer_slab",
+      "count": 6
+    },
+    "neutron:vermilion_lacquer_slab_from_stonecutting": {
+      "width": 0,
+      "grid": [
+        "neutron:vermilion_lacquer"
+      ],
+      "result": "neutron:vermilion_lacquer_slab",
       "count": 2
     },
     "neutron:dusk_rib": {

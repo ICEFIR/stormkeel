@@ -86,6 +86,13 @@ def _turned(v: Vec, x: int, y: int) -> Vec:
     return v
 
 
+def any_way(block: str) -> str:
+    """The name of a block without what its placement fills in, such as `facing=?`: enough for a material, which all its directions share."""
+    plain, _, rest = block.partition("[")
+    given = [p for p in rest.rstrip("]").split(",") if p and not p.endswith("=?")]
+    return f"{plain}[{','.join(given)}]" if given else plain
+
+
 class GameFiles:
     """Read-only view of the installed game: the jars, and this repository for our own blocks."""
 
