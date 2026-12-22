@@ -15,7 +15,7 @@ use crate::digest::{Digest, Digested};
 use crate::grid::{BRICK, BitGrid, Shape, TILE};
 pub use crate::group::GROUND;
 use crate::group::{BUDGET, Group, Ledger, Pair, PairState};
-use crate::hull::{BIG_PART, Block, Damage, Hull, MAX_DEBRIS, MAX_PARTS, Refused, SECTION};
+use crate::hull::{BIG_PART, Block, Damage, Hull, MAX_PARTS, Refused};
 use crate::solver::FIXED;
 
 /// Seconds per tick.
@@ -34,6 +34,8 @@ const SCRAP: u64 = 512;
 const SCRAP_SPIN: f64 = 60.0;
 /// Severed parts smaller than this become debris.
 pub const MIN_PART: u64 = 64;
+/// Room for debris that is kept from tick to tick.
+const KEPT_DEBRIS: usize = 1 << 14;
 /// A ship crushed down to fewer blocks than this is gone.
 const REMNANT: u64 = 8;
 
@@ -263,14 +265,10 @@ pub struct Wreckage {
     pub terrain: Vec<[i32; 3]>,
     /// Ships that broke, with the parts that came off.
     pub splits: Vec<(SlotHandle, Vec<SlotHandle>)>,
-    /// Fragments too small to live on, also in host coordinates of their ship: the first
-    /// [`MAX_DEBRIS`] blocks of this tick, for show.
+    /// Fragments too small to live on, also in host coordinates of their ship: every block of this tick,
+    /// however many. First what fell off ships that broke, in rising order of id, each by z, then y, then x.
+    /// Then what was left of ships that ended, in falling order of id. A ship can be in both.
     pub debris: Vec<(SlotHandle, Block)>,
-    /// How many such blocks there were in all.
-    pub debris_count: u64,
-    /// Every section that lost some, for a host that needs to know which: whatever it still has there
-    /// and [`Hull::section`] does not, neither in the ship nor in its new parts, is debris.
-    pub debris_sections: Vec<(SlotHandle, [i32; 3])>,
     /// Ships that ended, with their ids. None of their blocks is left.
     pub gone: Vec<(SlotHandle, u64)>,
 }
@@ -363,11 +361,8 @@ pub type BadCells = Vec<([i32; 3], Refused)>;
 pub struct Broken {
     pub removed: Vec<Block>,
     pub severed: Vec<SlotHandle>,
-    /// The first [`MAX_DEBRIS`] blocks of fragments too small to live on, and how many there were.
+    /// Every block of fragments too small to live on.
     pub debris: Vec<Block>,
-    pub debris_count: u64,
-    /// See [`Wreckage::debris_sections`].
-    pub debris_sections: Vec<[i32; 3]>,
     /// So little was left that the ship has ended. Its last blocks are among those removed or debris.
     pub gone: bool,
 }
@@ -719,13 +714,11 @@ impl World {
         let removed = std::mem::take(&mut damage.removed);
         let mut broken = Broken {
             debris: std::mem::take(&mut damage.debris),
-            debris_count: damage.debris_count,
-            debris_sections: std::mem::take(&mut damage.debris_sections),
             severed: Vec::new(),
             removed,
             gone: false,
         };
-        if !broken.removed.is_empty() || broken.debris_count > 0 || !damage.severed.is_empty() {
+        if !broken.removed.is_empty() || !broken.debris.is_empty() || !damage.severed.is_empty() {
             broken.severed = self.take_damage(handle, damage.severed);
         }
         self.end_if_worn(handle, &mut broken);
@@ -829,15 +822,7 @@ impl World {
         }
         self.ledger.debris += body.kinetic_energy();
         let blocks = self.remove(handle).unwrap().hull.block_list();
-        for b in &blocks {
-            let section = b.at.map(|v| v.div_euclid(SECTION));
-            if !broken.debris_sections.contains(&section) {
-                broken.debris_sections.push(section);
-            }
-        }
-        broken.debris_count += blocks.len() as u64;
-        let room = MAX_DEBRIS.saturating_sub(broken.debris.len());
-        broken.debris.extend(blocks.into_iter().take(room));
+        broken.debris.extend(blocks);
         broken.gone = true;
     }
 
@@ -975,8 +960,8 @@ impl World {
         self.wreckage.terrain.clear();
         self.wreckage.splits.clear();
         self.wreckage.debris.clear();
-        self.wreckage.debris_count = 0;
-        self.wreckage.debris_sections.clear();
+        // An unusual tick should not cost memory for good.
+        self.wreckage.debris.shrink_to(KEPT_DEBRIS);
         self.wreckage.gone.clear();
         self.stats.groups = plan.count as u32;
         self.stats.pairs = plan.met.len() as u32;
@@ -1035,27 +1020,10 @@ impl World {
             self.end_if_worn(handle, &mut broken);
             if broken.gone {
                 self.wreckage.gone.push((handle, id));
-                let sections = broken.debris_sections;
-                self.show_debris(handle, broken.debris, broken.debris_count, sections);
+                let debris = broken.debris.into_iter().map(|b| (handle, b));
+                self.wreckage.debris.extend(debris);
             }
         }
-    }
-
-    fn show_debris(
-        &mut self,
-        ship: SlotHandle,
-        blocks: Vec<Block>,
-        count: u64,
-        mut sections: Vec<[i32; 3]>,
-    ) {
-        sections.sort_unstable();
-        sections.dedup();
-        let sections = sections.into_iter().map(|s| (ship, s));
-        self.wreckage.debris_sections.extend(sections);
-        let room = MAX_DEBRIS - self.wreckage.debris.len();
-        let some = blocks.into_iter().take(room).map(|b| (ship, b));
-        self.wreckage.debris.extend(some);
-        self.wreckage.debris_count += count;
     }
 
     /// Separates ships that lost blocks into the parts that still hang together, so that no ship ends a
@@ -1089,7 +1057,7 @@ impl World {
             let body = slot.body.as_mut()?;
             let mut damage = Damage::default();
             body.hull.separate(MIN_PART, &mut damage);
-            let whole = damage.severed.is_empty() && damage.debris_count == 0;
+            let whole = damage.severed.is_empty() && damage.debris.is_empty();
             (!whole).then_some((body.id, damage))
         };
         let mut split: Vec<(u64, Damage)> = if parallel {
@@ -1102,13 +1070,8 @@ impl World {
             let at = self.live.binary_search_by_key(&id, |l| l.0).unwrap();
             let handle = self.handle(self.live[at].1);
             let parts = self.take_damage(handle, damage.severed);
-            let Damage {
-                debris,
-                debris_count,
-                debris_sections,
-                ..
-            } = damage;
-            self.show_debris(handle, debris, debris_count, debris_sections);
+            let debris = damage.debris.into_iter().map(|b| (handle, b));
+            self.wreckage.debris.extend(debris);
             if !parts.is_empty() {
                 self.wreckage.splits.push((handle, parts));
             }

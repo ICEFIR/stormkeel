@@ -78,7 +78,7 @@ fn calls_for_the_dead_are_harmless() {
     let k = world.insert(2, ship([9; 3], DVec3::Y * 40.0)).unwrap();
     let broken = world.hit(h, &[[0; 3]]);
     // One block is left of it, which is not enough.
-    assert!(broken.gone && broken.removed.len() == 1 && broken.debris_count == 1);
+    assert!(broken.gone && broken.removed.len() == 1 && broken.debris.len() == 1);
     let hash = world.state_hash();
     assert!(world.get_mut(h).is_none() && world.remove(h).is_none());
     assert!(world.hit(h, &[[1, 0, 0]]).removed.is_empty());

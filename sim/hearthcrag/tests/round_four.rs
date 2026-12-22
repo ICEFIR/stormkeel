@@ -300,7 +300,7 @@ fn a_stored_world_goes_on_as_if_nothing_had_happened() {
             }
             assert_eq!(marks(&world), marks(&twin), "seed {seed} tick {tick}");
             splits += world.wreckage.splits.len();
-            debris += world.wreckage.debris_count;
+            debris += world.wreckage.debris.len();
             carried += world
                 .bodies()
                 .filter(|(_, b)| !b.loads().is_empty())
