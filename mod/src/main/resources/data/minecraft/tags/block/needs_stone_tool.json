@@ -32,6 +32,10 @@
     "neutron:copper_shingle_upright_slab",
     "neutron:rune_plate",
     "neutron:rune_inlay",
-    "neutron:ember_line"
+    "neutron:ember_line",
+    "neutron:dusk_plate_steep_slope",
+    "neutron:gallery_window",
+    "neutron:gallery_window_steep_slope",
+    "neutron:weathered_copper_shingle_upright_slab"
   ]
 }

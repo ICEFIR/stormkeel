@@ -77,6 +77,8 @@ public final class BuildingBlocks {
     public static final DeferredBlock<RotatedPillarBlock> HOLDSTONE_PILLAR = add("holdstone_pillar", RotatedPillarBlock::new, BuildingBlocks::holdstone);
     public static final DeferredBlock<HoneyglassBlock> HONEYGLASS =
         add("honeyglass", HoneyglassBlock::new, () -> glass(MapColor.COLOR_ORANGE).lightLevel(s -> 8));
+    public static final DeferredBlock<HoneyglassBlock> QUENCHGLASS =
+        add("quenchglass", HoneyglassBlock::new, () -> glass(MapColor.COLOR_CYAN).lightLevel(s -> 5));
     public static final DeferredBlock<EmberPlateBlock> EMBER_PLATE =
         add("ember_plate", EmberPlateBlock::new, () -> metal(MapColor.COLOR_BLACK, 4, 9).lightLevel(s -> 4 * s.getValue(HEAT)));
     public static final DeferredBlock<EmberSeamBlock> EMBER_SEAM =
@@ -94,6 +96,7 @@ public final class BuildingBlocks {
     public static final DeferredBlock<Block> DUSK_RIB = block("dusk_rib", BuildingBlocks::rib);
     public static final DeferredBlock<Block> DUSK_PLATE = block("dusk_plate", BuildingBlocks::dusk);
     public static final DeferredBlock<Block> DUSK_WINDOW = block("dusk_window", () -> dusk().lightLevel(s -> 6));
+    public static final DeferredBlock<GalleryWindow> GALLERY_WINDOW = add("gallery_window", GalleryWindow::new, () -> dusk().lightLevel(s -> 6));
     public static final DeferredBlock<CrystalPanelBlock> CRYSTAL_PANEL = add("crystal_panel", CrystalPanelBlock::new, BuildingBlocks::crystal);
     public static final DeferredBlock<PetalGlassBlock> PETAL_GLASS = add("petal_glass", PetalGlassBlock::new, BuildingBlocks::petal);
     public static final DeferredBlock<PetalGlassPanelBlock> PETAL_GLASS_PANEL = add("petal_glass_panel", PetalGlassPanelBlock::new, BuildingBlocks::petal);
@@ -111,6 +114,11 @@ public final class BuildingBlocks {
     public static final DeferredBlock<Block> OXBLOOD_PANEL =
         block("oxblood_panel", () -> Properties.of().mapColor(MapColor.COLOR_RED).strength(2, 3).sound(SoundType.WOOD).ignitedByLava());
 
+    public static final DeferredBlock<ClockFaceBlock> CLOCK_FACE = add("clock_face", ClockFaceBlock::new, BuildingBlocks::clock);
+    public static final DeferredBlock<ClockFaceBlock> GREAT_CLOCK_FACE = add("great_clock_face", ClockFaceBlock::new, () -> clock().lightLevel(s -> 9));
+    public static final DeferredBlock<FishingNetBlock> FISHING_NET =
+        add("fishing_net", FishingNetBlock::new, () -> Properties.of().mapColor(MapColor.WOOD).strength(0.3f).sound(SoundType.WOOL).noCollission().noOcclusion().ignitedByLava());
+
     static {
         stairsAndSlab(RIVETED_IRON, BuildingBlocks::iron);
         add("riveted_iron_wall", WallBlock::new, () -> iron().forceSolidOn());
@@ -121,16 +129,22 @@ public final class BuildingBlocks {
         stairsAndSlab(HOLDSTONE_BRICKS, BuildingBlocks::holdstone);
         add("holdstone_brick_wall", WallBlock::new, () -> holdstone().forceSolidOn());
         add("honeyglass_pane", PaneBlock::new, () -> pane(MapColor.COLOR_ORANGE).lightLevel(s -> 8));
+        add("quenchglass_pane", PaneBlock::new, () -> pane(MapColor.COLOR_CYAN).lightLevel(s -> 5));
         add("hearth_window_pane", PaneBlock::new, () -> pane(MapColor.COLOR_ORANGE).lightLevel(s -> 13));
         stairsAndSlab(WHITE_CERAMIC, BuildingBlocks::ceramic);
         add("white_ceramic_upright_slab", UprightSlabBlock::new, BuildingBlocks::ceramic);
         add("white_ceramic_wall", WallBlock::new, () -> ceramic().forceSolidOn());
+        add("white_ceramic_steep_slope", p -> new SlopeBlock(SlopeBlock.Pitch.STEEP, p), BuildingBlocks::ceramic);
+        add("white_ceramic_shallow_slope", p -> new SlopeBlock(SlopeBlock.Pitch.SHALLOW, p), BuildingBlocks::ceramic);
         add("vermilion_inlay_slab", SlabBlock::new, BuildingBlocks::inlay);
         stairsAndSlab(GOLD_TRIM, BuildingBlocks::gold);
         add("gold_trim_upright_slab", UprightSlabBlock::new, BuildingBlocks::gold);
         stairsAndSlab(DUSK_RIB, BuildingBlocks::rib);
+        add("dusk_rib_steep_slope", p -> new SlopeBlock(SlopeBlock.Pitch.STEEP, p), BuildingBlocks::rib);
         stairsAndSlab(DUSK_PLATE, BuildingBlocks::dusk);
         add("dusk_plate_upright_slab", UprightSlabBlock::new, BuildingBlocks::dusk);
+        add("dusk_plate_steep_slope", p -> new SlopeBlock(SlopeBlock.Pitch.STEEP, p), BuildingBlocks::dusk);
+        add("gallery_window_steep_slope", GalleryWindow.Slope::new, () -> dusk().lightLevel(s -> 6));
         add("crystal_panel_slab", CrystalPanelSlabBlock::new, BuildingBlocks::crystal);
         add("crystal_panel_upright_slab", CrystalPanelUprightSlabBlock::new, BuildingBlocks::crystal);
         stairsAndSlab(BRASS_PLATE, BuildingBlocks::brass);
@@ -144,6 +158,7 @@ public final class BuildingBlocks {
         add("cream_plaster_upright_slab", UprightSlabBlock::new, BuildingBlocks::plaster);
         add("deepslate_tile_upright_slab", UprightSlabBlock::new, () -> hard(MapColor.DEEPSLATE, 3.5f, 6, SoundType.DEEPSLATE_TILES));
         add("copper_shingle_upright_slab", UprightSlabBlock::new, () -> metal(MapColor.COLOR_ORANGE, 3, 6));
+        add("weathered_copper_shingle_upright_slab", UprightSlabBlock::new, () -> metal(MapColor.WARPED_STEM, 3, 6));
     }
 
     private BuildingBlocks() {}
@@ -192,6 +207,10 @@ public final class BuildingBlocks {
 
     private static Properties brass() {
         return metal(MapColor.COLOR_ORANGE, 3.5f, 7);
+    }
+
+    private static Properties clock() {
+        return metal(MapColor.COLOR_BROWN, 2, 6).noCollission().noOcclusion();
     }
 
     private static Properties plaster() {

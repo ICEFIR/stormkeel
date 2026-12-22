@@ -24,7 +24,7 @@ BASE: dict[str, RGB] = {
     "holdstone": (0.43, 0.408, 0.385),
     "ceramic": (0.85, 0.835, 0.815), "court_gold": (0.88, 0.66, 0.21), "vermilion": (0.66, 0.18, 0.11), "dusk": (0.38, 0.40, 0.46), "dusk_dark": (0.19, 0.215, 0.275),
     "sapphire": (0.17, 0.56, 0.74), "sapphire_off": (0.10, 0.15, 0.25), "crystal_amber": (0.82, 0.38, 0.05), "crystal_gold": (0.84, 0.70, 0.26),
-    "brass": (0.73, 0.535, 0.255), "canvas": (0.47, 0.085, 0.08), "cream": (0.86, 0.785, 0.65), "oxblood": (0.40, 0.08, 0.065),
+    "brass": (0.73, 0.535, 0.255), "canvas": (0.47, 0.085, 0.08), "rope": (0.67, 0.56, 0.39), "enamel": (0.93, 0.89, 0.79), "cream": (0.86, 0.785, 0.65), "oxblood": (0.40, 0.08, 0.065),
 }
 
 
@@ -173,6 +173,29 @@ def honeyglass_end() -> Tile:
     _comb(g, 1)
     g.box((0, 16), (0, 2), "d").box((0, 16), (14, 16), "b").box((0, 2), (0, 16), "d").box((14, 16), (1, 16), "b").dots("e", (1, 1), (14, 1), (1, 14), (14, 14))
     return solid(g, "bronze_dark", METAL, {k: rgba(v, 0.72) for k, v in HONEY.items()})
+
+
+QUENCH = {"h": (0.03, 0.31, 0.36), "j": (0.05, 0.42, 0.46), "i": (0.10, 0.55, 0.57), "k": (0.38, 0.78, 0.74)}
+
+
+def _still_water(g: Grid) -> Grid:
+    """Slow swells that run on across the tile's sides, each with a short glint on its back."""
+    for x in range(N):
+        for y, start in ((4, 0), (11, 8)):
+            rise = y - (0, 1, 1, 1, 0, 0, -1, -1)[(x - start) % N // 2]
+            g.dots("i", (x, rise)).dots("h", (x, rise + 2))
+    return g.box((3, 6), (3, 4), "k").box((11, 14), (10, 11), "k").dots("i", (8, 8), (9, 8), (0, 14), (1, 14))
+
+
+def quenchglass() -> Tile:
+    """Cold sister of honeyglass: quench water behind the same hoops."""
+    g = _still_water(Grid("j")).box((0, 16), (0, 1), "d").box((0, 16), (1, 2), "b").dots("e", (3, 0), (11, 0))
+    return solid(g, "bronze_dark", METAL, {k: rgba(v, 0.78) for k, v in QUENCH.items()})
+
+
+def quenchglass_end() -> Tile:
+    g = _still_water(Grid("j")).box((0, 16), (0, 2), "d").box((0, 16), (14, 16), "b").box((0, 2), (0, 16), "d").box((14, 16), (1, 16), "b").dots("e", (1, 1), (14, 1), (1, 14), (14, 14))
+    return solid(g, "bronze_dark", METAL, {k: rgba(v, 0.78) for k, v in QUENCH.items()})
 
 
 def ember_plate(heat: int) -> Tile:
@@ -375,6 +398,15 @@ def dusk_window(pattern: int, lights_only: bool = False) -> Tile:
     return Tile(g.rows(), inks) if lights_only else solid(g, "dusk_dark", (0.74, 0.90, 1.0, 1.08, 1.20), inks)
 
 
+def gallery_window(lights: str, lights_only: bool = False) -> Tile:
+    """Calm dark plate with two small lights in a row; the row runs on evenly from block to block."""
+    g = Grid("-") if lights_only else Grid().plate((0, 16), (0, 16))
+    ink = {"white": "w", "blue": "l", "amber": "g"}[lights]
+    g.box((2, 7), (6, 10), ink).box((9, 14), (6, 10), ink)
+    inks = {ink: rgba(_LAMP_INKS[ink]), "-": (0, 0, 0, 0)}
+    return Tile(g.rows(), inks) if lights_only else solid(g, "dusk_dark", (0.74, 0.90, 1.0, 1.08, 1.20), inks)
+
+
 def _cut_gem() -> Grid:
     """Step-cut crystal: four flat bevels around a table with one glint."""
     g = Grid("c")
@@ -536,10 +568,51 @@ def oxblood_panel() -> Tile:
     return solid(g, "oxblood", (0.60, 0.84, 1.0, 1.12, 1.38))
 
 
+def clock_dial() -> Tile:
+    """Warm white enamel with a faint sheen, calm behind the hands."""
+    return solid(Grid().box((2, 7), (3, 4), "d").box((9, 14), (11, 12), "b"), "enamel", (0.9, 0.97, 1.0, 1.03, 1.05))
+
+
+def clock_hand() -> Tile:
+    """Blued iron, lighter along one edge."""
+    return solid(Grid().box((0, 16), (0, 2), "d").box((0, 2), (0, 16), "d"), "iron_dark")
+
+
+CLEAR = {".": (0, 0, 0, 0)}
+
+
+def fishing_net() -> Tile:
+    """Thin rope in diamonds, a light knot where two cross."""
+    g = Grid(".")
+    for y in range(N):
+        for x in range(N):
+            if (x + y) % 8 == 0 or (x - y) % 8 == 0:
+                g.dots("d" if (x + y) % 8 == (x - y) % 8 else "c" if (x + y) % 8 == 0 else "b", (x, y))
+    return solid(g, "rope", extra=CLEAR)
+
+
+def fishing_net_heap() -> Tile:
+    """Many layers of the same net: strands over strands, dark between them."""
+    g = Grid("a")
+    for y in range(N):
+        for x in range(N):
+            if (x + y) % 4 == 0:
+                g.dots("c", (x, y))
+            if (x - 2 * y) % 8 == 1 or (x - y) % 8 == 3:
+                g.dots("d" if (x + y) % 4 else "e", (x, y))
+    return solid(g, "rope")
+
+
+def fishing_net_float() -> Tile:
+    """Cork, painted red above and left pale below; the net's floats show its first pixels."""
+    g = Grid("c").box((0, 16), (0, 2), "r").box((0, 1), (0, 2), "R")
+    return solid(g, "enamel", (0.6, 0.86, 1.0, 1.05, 1.1), {"r": rgba((0.70, 0.13, 0.10)), "R": rgba((0.82, 0.22, 0.16))})
+
+
 TILES: dict[str, dict[str, Callable[[], Tile]]] = {
     "koldrun": {
         "riveted_bronze": riveted_bronze, "bronze_trim": bronze_trim, "riveted_iron": riveted_iron, "holdstone": holdstone, "holdstone_bricks": holdstone_bricks, "holdstone_pillar": holdstone_pillar, "holdstone_pillar_end": holdstone_pillar_end,
-        "honeyglass": honeyglass, "honeyglass_end": honeyglass_end, "hearth_window": hearth_window,
+        "honeyglass": honeyglass, "honeyglass_end": honeyglass_end, "quenchglass": quenchglass, "quenchglass_end": quenchglass_end, "hearth_window": hearth_window,
         **{f"ember_plate_{h}": (lambda h=h: ember_plate(h)) for h in range(4)},
         "ember_seam": ember_seam, "ember_seam_end": ember_seam_end,
         "rune_plate": rune_plate, **{f"rune_plate_{sign}{end}": (lambda sign=sign, end=end: rune_plate(sign, bool(end), end == "_glow")) for sign in RUNES for end in ("", "_lit", "_glow")},
@@ -552,10 +625,12 @@ TILES: dict[str, dict[str, Callable[[], Tile]]] = {
         "crystal_panel_slab": lambda: crystal_panel_slab(True), "crystal_panel_slab_off": lambda: crystal_panel_slab(False),
         **{f"petal_glass_{t}{end}": (lambda t=t, end=end: petal_glass(t, bool(end))) for t in PETAL for end in ("", "_glint")}, "blossom_lamp": blossom_lamp,
         "dusk_plate": dusk_plate, **{f"dusk_window_{k}{end}": (lambda k=k, end=end: dusk_window(k, bool(end))) for k in range(len(_LAMPS)) for end in ("", "_lights")},
+        **{f"gallery_window_{k}{end}": (lambda k=k, end=end: gallery_window(k, bool(end))) for k in ("white", "blue", "amber") for end in ("", "_lights")},
         **{f"petal_glass_vein_{v}_{t}": (lambda v=v, t=t: petal_glass_vein(v, t)) for v in VEINS for t in PETAL},
         **{f"crystal_window_{k}{end}": (lambda k=k, end=end: crystal_window(k, bool(end))) for k in range(16) for end in ("", "_glow")},
     },
-    "solaric": {"brass_plate": brass_plate, "brass_window": brass_window, "red_canvas": lambda: red_canvas(False), "red_canvas_seam": lambda: red_canvas(True), "cream_plaster": cream_plaster, "oxblood_panel": oxblood_panel},
+    "solaric": {"brass_plate": brass_plate, "brass_window": brass_window, "red_canvas": lambda: red_canvas(False), "red_canvas_seam": lambda: red_canvas(True), "cream_plaster": cream_plaster, "oxblood_panel": oxblood_panel,
+                "clock_dial": clock_dial, "clock_hand": clock_hand, "fishing_net": fishing_net, "fishing_net_heap": fishing_net_heap, "fishing_net_float": fishing_net_float},
 }
 
 

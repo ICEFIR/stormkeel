@@ -174,11 +174,50 @@ class BuildingBlocks(unittest.TestCase):
 
     def test_shapes_cost_and_give_what_vanilla_players_expect(self) -> None:
         made = bb.recipes()
-        for shape, cells, count, cut in (("stairs", 6, 4, 1), ("slab", 3, 6, 2), ("upright_slab", 3, 6, 2), ("wall", 6, 6, 1), ("pane", 6, 16, 0), ("panel", 6, 16, 0), ("trapdoor", 4, 4, 1)):
+        for shape, cells, count, cut in (("stairs", 6, 4, 1), ("slab", 3, 6, 2), ("upright_slab", 3, 6, 2), ("steep_slope", 4, 8, 2), ("shallow_slope", 4, 8, 2), ("wall", 6, 6, 1), ("pane", 6, 16, 0), ("panel", 6, 16, 0), ("trapdoor", 4, 4, 1)):
             for m in (m for m in bb.BLOCKS if shape in m.shapes):
                 r = made[f"neutron:{bb.block_id(m, shape)}"]
                 self.assertEqual((cells, count), (r["grid"].count(bb.full_block(m)), r["count"]), r)
                 self.assertEqual(cut, made.get(f"neutron:{bb.block_id(m, shape)}_from_stonecutting", {"count": 0})["count"])
+
+    def test_slopes_are_closed_solids_of_the_right_size(self) -> None:
+        """Every edge is walked once each way, so no face is missing or inside out, and the volume is that of the outline."""
+        for (shape, half), volume in {("steep_slope", "lower"): 0.75, ("steep_slope", "upper"): 0.25, ("shallow_slope", "lower"): 0.25, ("shallow_slope", "upper"): 0.75}.items():
+            with self.subTest(shape=shape, half=half):
+                points: list[tuple[float, ...]] = []
+                edges: dict[tuple[tuple[float, ...], tuple[float, ...]], int] = {}
+                size = 0.0
+                for line in bb.slope_mesh(shape, half, False).splitlines():
+                    kind, _, rest = line.partition(" ")
+                    if kind == "v":
+                        points.append(tuple(map(float, rest.split())))
+                    elif kind == "f":
+                        face = [points[int(c.split("/")[0]) - 1] for c in rest.split()]
+                        for a, b in zip(face, face[1:] + face[:1]):
+                            edges[a, b] = edges.get((a, b), 0) + 1
+                        for b, c in zip(face[1:], face[2:]):
+                            a = face[0]
+                            size += (a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0])) / 6
+                self.assertAlmostEqual(volume, size)
+                self.assertTrue(all(n == 1 and edges.get((b, a)) == 1 for (a, b), n in edges.items()))
+
+    def test_clock_faces_have_four_corners_each_and_stay_in_their_space(self) -> None:
+        """The game draws only four corners of a face, and a hand must point where its state says."""
+        for size, (wide, _) in bb.CLOCKS.items():
+            for hour, quarter in ((None, None), (0, None), (3, None), (None, 1), (10, 3)):
+                points = []
+                for line in bb.clock_mesh(size, hour, quarter, face=hour is None and quarter is None).splitlines():
+                    kind, _, rest = line.partition(" ")
+                    if kind == "v":
+                        points.append(tuple(map(float, rest.split())))
+                    elif kind == "f":
+                        self.assertEqual(4, len(rest.split()))
+                self.assertTrue(all(abs(x - 0.5) <= wide + 1e-4 and abs(y - 0.5) <= wide + 1e-4 and 0.5 < z <= 1 for x, y, z in points))
+                if (hour, quarter) == (0, None):
+                    self.assertGreater(max(y for _, y, _ in points) - 0.5, 0.4 * wide)
+                if (hour, quarter) in ((3, None), (None, 1)):   # three o'clock is on the right of a viewer, who looks south: the west
+                    self.assertGreater(0.5 - min(x for x, _, _ in points), 0.4 * wide)
+                    self.assertLess(max(x for x, _, _ in points) - 0.5, 0.2 * wide)
 
     def test_every_tile_is_used_and_every_used_tile_is_drawn(self) -> None:
         used = {v.removeprefix("neutron:block/") for r in bb.resources().values() for v in r.get("textures", {}).values() if v.startswith("neutron:")}
