@@ -1,5 +1,5 @@
 {
-  "parent": "neutron:block/crystal_window_0",
+  "parent": "neutron:block/crystal_window",
   "display": {
     "gui": {
       "rotation": [
