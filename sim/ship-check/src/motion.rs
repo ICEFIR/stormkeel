@@ -142,6 +142,19 @@ impl Path<'_> {
     }
 }
 
+/// Whether any solid of `a` shares volume with one of `b`, all standing where they are: a move that goes nowhere.
+pub fn share_volume(a: &Solids, b: &Solids) -> bool {
+    let (mut room_a, mut room_b) = ([DVec3::ZERO; 8], [DVec3::ZERO; 8]);
+    let still = [DVec3::ZERO; 8];
+    (0..a.boxes.len() as u32).any(|i| {
+        let near = a.boxes[i as usize].grown(ROUND - TOUCH);
+        let solid = a.get(i, &mut room_a);
+        let speeds = if solid.corners.len() <= 8 { &still[..solid.corners.len()] } else { &vec![DVec3::ZERO; solid.corners.len()] };
+        let path = Path { joints: &[], place: &DAffine3::IDENTITY, solid: &solid, at: solid.corners, speed: speeds, straight: true };
+        !b.tree.search(near, |j, _| !b.boxes[j as usize].meets(&near) || path.open(&b.get(j, &mut room_b)).is_none())
+    })
+}
+
 impl Moves {
     pub fn check(&self, threads: usize) -> Result<Vec<Hit>, String> {
         for &[a, b] in &self.stretches {
@@ -454,6 +467,38 @@ mod tests {
             }
         }
         assert!(found > rounds / 2 && clear > rounds / 2 && brief > rounds / 20 && refused < rounds / 20, "{found} {clear} {brief} {close} {refused}");
+    }
+
+    #[test]
+    fn poses_share_volume_exactly_when_they_are_deeper_than_touching() {
+        let mut r = Random(5);
+        let (mut hits, mut clear) = (0, 0);
+        for _ in 0..3000 {
+            let thick = [0.0019, 0.02, 1.0][(r.unit() * 3.0) as usize];
+            let m = crate::joints::turn(r.point(1.0).normalize(), r.within(0.0, 3.0)) * DAffine3::from_translation(r.point(0.6));
+            let own = Aabb { lo: DVec3::ZERO, hi: DVec3::new(thick, 1.0, 1.0) };
+            let other = Aabb { lo: DVec3::ZERO, hi: DVec3::new(0.0019, 1.0, 1.0) };
+            // The second box stands square, the first is turned: seen from the first it is the other way round.
+            let turned = |b: &Aabb, m: &DAffine3| {
+                let c = b.corners().map(|c| m.transform_point3(c));
+                let raw: Vec<u8> = [0, 2, 3, 1, 4, 5, 7, 6, 0, 1, 5, 4, 2, 6, 7, 3, 0, 4, 6, 2, 1, 3, 7, 5].iter().flat_map(|&i| c[i].to_array()).flat_map(f64::to_le_bytes).collect();
+                Solids::read(&[[1, 6, 4]], &mut Numbers::new(&raw[..], 24, Some(24)).unwrap()).unwrap()
+            };
+            let deep = match stand(&own.corners().map(|c| m.transform_point3(c)), &m, &other, 0.0, 1.0) {
+                Where::Overlap(deep) => deep,
+                _ => 0.0,
+            };
+            if (deep - TOUCH).abs() < 2.0 * ROUND {
+                continue;
+            }
+            let both = crate::joints::turn(DVec3::Z, r.within(0.0, 3.0)); // and the same with both turned
+            for whole in [DAffine3::IDENTITY, both] {
+                let (a, b) = (turned(&own, &(whole * m)), turned(&other, &whole));
+                assert_eq!((share_volume(&a, &b), share_volume(&b, &a)), (deep > TOUCH, deep > TOUCH), "{deep} deep");
+            }
+            if deep > TOUCH { hits += 1 } else { clear += 1 }
+        }
+        assert!(hits > 300 && clear > 300, "{hits} {clear}");
     }
 
     #[test]

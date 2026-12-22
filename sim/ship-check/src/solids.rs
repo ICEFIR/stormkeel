@@ -104,6 +104,9 @@ pub fn extent(points: &[DVec3], axis: DVec3) -> (f64, f64) {
 
 /// Thickness of the thinnest side of a solid.
 fn thickness(s: &Solid) -> f64 {
+    if s.normals.is_empty() {
+        return 0.0; // a point or a line has no face to measure from
+    }
     let products = s.edges.iter().enumerate().flat_map(|(i, e)| s.edges[i + 1..].iter().map(|f| e.cross(*f))).filter(|c| c.length() > 1e-6).map(DVec3::normalize);
     s.normals.iter().copied().chain(products).map(|n| extent(s.corners, n)).map(|(lo, hi)| hi - lo).fold(f64::INFINITY, f64::min)
 }
@@ -144,5 +147,8 @@ mod tests {
     fn a_sliver_is_refused() {
         let raw = |z: f64| Solids::read(&[[1, 6, 4]], &mut numbers(&solid(DVec3::ZERO, DVec3::new(1.0, 1.0, z), false)));
         assert!(raw(0.002).is_ok() && raw(0.0009).is_err());
+        for flat in [DVec3::ZERO, DVec3::X, DVec3::new(1.0, 1.0, 0.0)] {
+            assert!(Solids::read(&[[1, 6, 4]], &mut numbers(&solid(DVec3::ZERO, flat, false))).is_err(), "{flat}");
+        }
     }
 }

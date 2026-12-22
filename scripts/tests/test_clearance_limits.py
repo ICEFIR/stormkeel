@@ -14,8 +14,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from ship_parts import ship_check
 from ship_parts.block_mesh import BlockMesh
-from ship_parts.clearance import Sweep, check_motion, crossings, crossings_each
-from ship_parts.motion import Node
+from ship_parts.clearance import Matter, Sweep, check_motion, meets, meets_each
+from ship_parts.motion import Node, world_matrices
 from ship_parts.swing_check import Fixed, certify
 
 UNIT, SLIM = (0, 1), (-0.25, 0.25)
@@ -68,7 +68,7 @@ class LimitTests(unittest.TestCase):
         cube, bare = box(UNIT, UNIT, UNIT), BlockMesh()
         bare.quads["iron"] = cube.quads["iron"]
         there = {"a": [(0, 0), (1, 1)]}
-        for ask in (lambda: crossings_each([], cube.triangles()), lambda: moved(cube, cube, SLIDE, there, []), lambda: check_motion(Sweep({}, []), {}), lambda: check_motion(Sweep({"a": cube}, SLIDE), there), lambda: moved(bare, cube, SLIDE, there),
+        for ask in (lambda: meets_each([], Matter.of(cube)), lambda: meets(Matter(), Matter.of(cube)), lambda: Sweep({"a": bare}, SLIDE).matter(["a"], {}), lambda: moved(cube, cube, SLIDE, there, []), lambda: check_motion(Sweep({}, []), {}), lambda: check_motion(Sweep({"a": cube}, SLIDE), there), lambda: moved(bare, cube, SLIDE, there),
                     lambda: moved(BlockMesh(), cube, SLIDE, there), lambda: certify(SLIDE, {}, {"a": (0, 1)}, Fixed([(0, 0, 0)])), lambda: certify(SLIDE, {"a": np.empty((0, 3))}, {"a": (0, 1)}, Fixed([(0, 0, 0)])),
                     lambda: certify(SLIDE, {"a": np.array([[0.5, 0.5, 0.5]])}, {"a": (0, 1)}, Fixed([]))):
             with self.assertRaises(ValueError):
@@ -132,24 +132,23 @@ class LimitTests(unittest.TestCase):
         with self.refused("degrees"):
             moved(box(UNIT, UNIT, UNIT), box((9, 10), UNIT, UNIT), [Node("a", mesh="a", axis="z", travel="t")], {"a": [(0, 0), (1, 10_001)]})
 
-    def test_thin_plates_cut_each_other_in_one_pose(self) -> None:
-        for shift in (0.0003, 0.0012, -0.0012):
-            for sides in ((UNIT, UNIT), ((0.5, 1.5), (0.2, 1.2)), ((0.5, 1.5), UNIT)):
-                a, b = box((shift, shift + 0.0015), UNIT, UNIT).triangles(), box((0, 0.0015), *sides).triangles()
-                with self.subTest(shift=shift, sides=sides):
-                    self.assertTrue(crossings(a, b) and crossings(b, a))
-        a = box((0, 0.0015), UNIT, UNIT).triangles()
-        self.assertFalse(crossings(a, a + (0.004, 0, 0)) or crossings(a + (0.004, 0, 0), a))
+    def test_thin_plates_cut_each_other_in_one_pose_however_they_stand(self) -> None:
+        for degrees in (0, 45, 30, 90):
+            turn = world_matrices([Node("t", axis="z", travel="t")], {"t": degrees})["t"]
+            for a, b, deep in (((0.001775, 0.003675), ((0, 0.0019), (0.5, 1.5), (0.2, 1.2)), True), ((-0.000125, 0.001775), ((0, 0.02), (-0.2, 1.2), (-0.2, 1.2)), True), ((0.0003, 0.0018), ((0, 0.0015), UNIT, UNIT), True),
+                               ((0.005, 0.007), ((0, 0.02), (-0.2, 1.2), (-0.2, 1.2)), True), ((0.0019, 0.0038), ((0, 0.0019), UNIT, UNIT), False), ((-1, 0), ((0, 0.0019), UNIT, UNIT), False)):
+                one, other = Matter.of(box(a, UNIT, UNIT)).moved(turn), Matter.of(box(*b)).moved(turn)
+                with self.subTest(degrees=degrees, a=a, b=b):
+                    self.assertEqual((meets(one, other), meets(other, one)), (deep, deep))
 
     def test_arrays_of_another_shape_are_refused_before_they_are_sent(self) -> None:
-        good = np.zeros((1, 3, 3))
-        for a, b in ((np.zeros((1, 2, 3)), good), (good, np.zeros((2, 9))), (np.zeros((1, 3, 2)), good)):
+        cube = Matter.of(box(UNIT, UNIT, UNIT))
+        for wrong in (np.zeros((1, 6, 4)), np.zeros((1, 6, 4, 2))):
             with self.assertRaises(ValueError):
-                crossings(a, b)
-        for bad in (np.nan, np.inf, 5e3):  # also when the other side is empty
-            for a, b in ((np.full((1, 3, 3), bad), good[:0]), (good[:0], np.full((1, 3, 3), bad))):
-                with self.refused("blocks"):
-                    crossings(a, b)
+                meets(Matter({(6, 4): wrong}), cube)
+        for flat in ((0, 0, 0), (1, 0, 0), (1, 1, 0)):  # shrunk to a point, a line or a face
+            with self.refused("thin"):
+                meets(Matter({k: v * flat for k, v in cube.groups.items()}), cube)
         odd = BlockMesh()
         odd.solids.append(np.zeros((6, 4, 2)))
         with self.assertRaises(ValueError):
@@ -172,12 +171,12 @@ class AnswerTests(unittest.TestCase):
         ship_check._start = lambda watch: subprocess.Popen([sys.executable, "-c", f"import sys, time\nsys.stdin.buffer.readline()\n{code}"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
     def test_wrong_answers_fail(self) -> None:
-        cube, tri = box(UNIT, UNIT, UNIT), np.zeros((1, 3, 3))
-        for answer in ("{}", "[]", "null", "nonsense", '{"found": null}', '{"found": [{}]}', '{"found": [1, 2]}', '{"found": [-1]}', '{"found": [true]}', '{"found": [], "more": 1}',
+        cube = box(UNIT, UNIT, UNIT)
+        for answer in ("{}", "[]", "null", "nonsense", '{"found": null}', '{"found": [{}]}', '{"found": [1, 2]}', '{"found": [1]}', '{"found": [false, false]}', '{"found": [], "more": 1}',
                        '{"found": [{"stretch": 7, "part": "a", "into": "b", "at": 0}]}', '{"found": [{"stretch": 0, "part": "a", "into": "ghost", "at": 0}]}',
                        '{"found": [{"part": "a", "into": "b", "stretch": 0, "at": 0}], "found": []}', '{"found": [1], "found": [0]}', '{"found": [{"part": "a", "part": "a", "into": "b", "stretch": 0, "at": 0}]}',
                        '{"found": [], "closest": null}', '{"found": [], "closest": null, "proven": "far"}', '{"found": [], "closest": {}, "proven": 1}'):
-            for ask in (lambda: crossings(tri, tri), lambda: moved(cube, cube, SLIDE, {"a": [(0, 0), (1, 1)]}), lambda: certify(SLIDE, {"a": np.array([[0.5, 0.5, 0.5]])}, {"a": (0, 1)}, Fixed([(9, 0, 0)]))):
+            for ask in (lambda: meets(Matter.of(cube), Matter.of(cube)), lambda: moved(cube, cube, SLIDE, {"a": [(0, 0), (1, 1)]}), lambda: certify(SLIDE, {"a": np.array([[0.5, 0.5, 0.5]])}, {"a": (0, 1)}, Fixed([(9, 0, 0)]))):
                 if answer == '{"found": []}':
                     continue
                 self.helper(f"print({answer!r}, flush=True)\ntime.sleep(9)")
@@ -189,7 +188,7 @@ class AnswerTests(unittest.TestCase):
         for code in ("time.sleep(60)", "import signal; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(60)", "print(end='{', flush=True); time.sleep(60)"):
             self.helper(code)
             with self.subTest(code), self.assertRaisesRegex(ship_check.ShipCheckError, "0.3 seconds"):
-                crossings(np.zeros((400_000, 3, 3)), np.zeros((400_000, 3, 3)))
+                meets(*[Matter({(6, 4): np.zeros((50_000, 6, 4, 3))})] * 2)
             self.assertIsNone(ship_check._helper)
 
     def test_a_start_or_build_that_hangs_ends_at_the_time_limit(self) -> None:
@@ -207,7 +206,7 @@ class AnswerTests(unittest.TestCase):
                     ship_check.PROGRAM, os.environ["PATH"] = now, f"{folder}:{path}"
                     begun = time.monotonic()
                     with self.subTest(what), self.assertRaisesRegex(ship_check.ShipCheckError, "0.3 seconds"):
-                        crossings(np.zeros((1, 3, 3)), np.zeros((1, 3, 3)))
+                        meets(*[Matter.of(box(UNIT, UNIT, UNIT))] * 2)
                     self.assertLess(time.monotonic() - begun, 20)
             finally:
                 ship_check.PROGRAM, os.environ["PATH"] = program, path

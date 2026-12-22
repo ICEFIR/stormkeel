@@ -1,12 +1,12 @@
-"""Clearance of moving parts: posed triangles that pass through each other.
+"""Clearance of moving parts: solids that share volume.
 
-`crossings` tests single poses for surfaces that cut each other. `check_motion` follows whole tables of moves,
-between the frames as well as on them, and looks for volume that two solids share. Parts that only touch are
-not reported by either. Both are worked out by the Rust program behind `ship_check`.
+`meets` looks at single poses, `check_motion` follows whole tables of moves, between the frames as well as on them.
+Both are the same proof, worked out by the Rust program behind `ship_check`: a pose is a move that goes nowhere. Parts
+that only touch, sharing up to 0.0001 blocks of depth, are not reported by either.
 """
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from itertools import groupby
 from math import ceil, inf, nextafter
 
@@ -17,29 +17,63 @@ from ship_parts.block_mesh import BlockMesh
 from ship_parts.motion import Node, Pose, moved, world_matrices
 
 
-def crossings_each(moving: list[np.ndarray], fixed: np.ndarray) -> list[int]:
-    """For every set of moving triangles, the number of pairs with `fixed` ones that pass through each other."""
-    moving, fixed = [ship_check.points("moving triangles", m, None, 3, 3) for m in moving], ship_check.points("fixed triangles", fixed, None, 3, 3)
-    if not moving:
-        raise ValueError("no poses to look at")
-    if not len(fixed) or not any(map(len, moving)):  # nothing on one side, so nothing to cross
-        return [0] * len(moving)
-    # The program keeps one side in memory: whichever is smaller. The moving side is nudged off the grid all the same.
-    swap = len(moving) == 1 and len(moving[0]) > len(fixed)
-    sets, others = ([fixed], moving[0]) if swap else (moving, fixed)
-    counts = lambda v: type(v) is list and len(v) == len(moving) and all(type(n) is int and n >= 0 for n in v)
-    return ship_check.ask({"check": "crossings", "sets": [len(m) for m in sets], "others": len(others), "nudge_others": swap}, [*sets, others], found=counts)["found"]
+class Matter:
+    """Convex solids where they stand in one pose, grouped by faces and corners per face."""
+
+    def __init__(self, groups: dict[tuple[int, int], np.ndarray] | None = None):
+        self.groups = groups or {}  # (N, faces, corners, 3) each
+
+    @classmethod
+    def of(cls, mesh: BlockMesh) -> Matter:
+        shapes: dict[tuple[int, int], list[np.ndarray]] = {}
+        for f in mesh.solids:
+            shapes.setdefault(f.shape[:2], []).append(f)
+        return cls({k: np.stack(v) for k, v in shapes.items()})
+
+    @classmethod
+    def join(cls, parts: Iterable[Matter]) -> Matter:
+        shapes: dict[tuple[int, int], list[np.ndarray]] = {}
+        for p in parts:
+            for k, v in p.groups.items():
+                shapes.setdefault(k, []).append(v)
+        return cls({k: np.concatenate(v) for k, v in shapes.items()})
+
+    def __add__(self, other: Matter) -> Matter:
+        return Matter.join([self, other])
+
+    def __len__(self) -> int:
+        return sum(map(len, self.groups.values()))
+
+    def moved(self, matrix: np.ndarray) -> Matter:
+        return Matter({k: moved(v, matrix) for k, v in self.groups.items()})
+
+    def farthest(self, centre: np.ndarray) -> float:
+        """Distance from `centre` to the farthest corner."""
+        return max(float(np.linalg.norm(v - centre, axis=-1).max()) for v in self.groups.values())
+
+    def near(self, centre: np.ndarray, reach: float) -> Matter:
+        """The solids that a part sweeping `reach` around `centre` could touch."""
+        out = {k: v[((v.max((1, 2)) > centre - reach) & (v.min((1, 2)) < centre + reach)).all(1)] for k, v in self.groups.items()}
+        return Matter({k: v for k, v in out.items() if len(v)})
+
+    def runs(self) -> list[tuple[int, int, int]]:
+        return [v.shape[:3] for v in self.groups.values()]
 
 
-def crossings(moving: np.ndarray, fixed: np.ndarray) -> int:
-    """Number of triangle pairs that pass through each other."""
-    return crossings_each([moving], fixed)[0]
+def meets_each(moving: list[Matter], fixed: Matter) -> list[bool]:
+    """For every set of solids, whether any of them shares volume with a `fixed` one."""
+    if not moving or not all(map(len, moving)):
+        raise ValueError("a pose without solids, which nothing could touch")
+    if not len(fixed):
+        return [False] * len(moving)
+    numbers = [ship_check.points("solids", v, None, None, None, 3) for m in (*moving, fixed) for v in m.groups.values()]
+    answers = lambda v: type(v) is list and len(v) == len(moving) and all(type(n) is bool for n in v)
+    return ship_check.ask({"check": "poses", "sets": [m.runs() for m in moving], "others": fixed.runs()}, numbers, found=answers)["found"]
 
 
-def near(fixed: np.ndarray, centre: np.ndarray, reach: float) -> np.ndarray:
-    """Static triangles that a part sweeping `reach` around `centre` could touch."""
-    a, b, c = fixed[:, 0], fixed[:, 1], fixed[:, 2]
-    return fixed[((np.maximum(np.maximum(a, b), c) > centre - reach) & (np.minimum(np.minimum(a, b), c) < centre + reach)).all(1)]
+def meets(moving: Matter, fixed: Matter) -> bool:
+    """Whether any solid shares volume with a `fixed` one."""
+    return meets_each([moving], fixed)[0]
 
 
 def steps(limits: tuple[float, float], step: float) -> np.ndarray:
@@ -48,7 +82,7 @@ def steps(limits: tuple[float, float], step: float) -> np.ndarray:
 
 
 class Sweep:
-    """Posed triangles of a node tree, with one line per colliding pose range."""
+    """Posed parts of a node tree, with one line per colliding pose range."""
 
     def __init__(self, meshes: dict[str, BlockMesh], nodes: list[Node]):
         self.nodes = nodes
@@ -56,6 +90,7 @@ class Sweep:
         self.by_name = {n.name: n for n in nodes}
         self.found: list[str] = []
         self.meshes = meshes
+        self.solids: dict[str, Matter] = {}
 
     def carriers(self, names: list[str]) -> list[Node]:
         """The nodes that decide where `names` stand."""
@@ -67,13 +102,26 @@ class Sweep:
                 left += [k for k in (n.parent, n.aim) if k]
         return [n for n in self.nodes if n.name in needed]
 
-    def posed(self, names: list[str], pose: Pose) -> np.ndarray:
+    def _worlds(self, names: list[str], pose: Pose) -> dict[str, np.ndarray]:
         unknown = [k for k in pose if k not in self.by_name or not self.by_name[k].travel]
         if unknown:
             raise KeyError(f"pose names that are not joints: {sorted(unknown)}")
         nodes = self.carriers(names)
-        world = world_matrices(nodes, {n.name: pose[n.name] for n in nodes if n.name in pose})
+        return world_matrices(nodes, {n.name: pose[n.name] for n in nodes if n.name in pose})
+
+    def posed(self, names: list[str], pose: Pose) -> np.ndarray:
+        """Triangles of these parts, to measure what is seen."""
+        world = self._worlds(names, pose)
         return np.concatenate([moved(self.tris[self.by_name[n].mesh], world[n]) for n in names])
+
+    def matter(self, names: list[str], pose: Pose) -> Matter:
+        """Solids of these parts, to check what they touch. A part that has none is an error."""
+        world = self._worlds(names, pose)
+        for mesh in {self.by_name[n].mesh for n in names} - self.solids.keys():
+            self.solids[mesh] = Matter.of(self.meshes[mesh])
+            if not len(self.solids[mesh]):
+                raise ValueError(f"{mesh}: a part without solids, which nothing could touch")
+        return Matter.join(self.solids[self.by_name[n].mesh].moved(world[n]) for n in names)
 
     def under(self, name: str) -> list[str]:
         """`name` and every real piece carried by it."""
@@ -94,9 +142,9 @@ class Sweep:
         if angles:
             self.found.append(f"{what}: {len(angles)} poses collide, {angles[0]} to {angles[-1]}")
 
-    def meet(self, what: str, posed: dict[str, np.ndarray], fixed: np.ndarray) -> None:
-        """Report the poses, by name, whose triangles pass through `fixed`."""
-        self.report(what, [k for k, n in zip(posed, crossings_each(list(posed.values()), fixed)) if n])
+    def meet(self, what: str, posed: dict[str, Matter], fixed: Matter) -> None:
+        """Report the poses, by name, in which solids share volume with `fixed` ones."""
+        self.report(what, [k for k, n in zip(posed, meets_each(list(posed.values()), fixed)) if n])
 
 
 # --- Whole tables of moves -----------------------------------------------------------------------------

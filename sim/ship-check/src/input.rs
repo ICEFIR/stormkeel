@@ -24,14 +24,9 @@ pub struct Request {
 #[derive(Deserialize)]
 #[serde(tag = "check", rename_all = "lowercase", deny_unknown_fields)]
 pub enum Check {
-    /// `sets` of triangles, each against the same `others`. The sets stay in memory, the others stream by.
-    Crossings {
-        sets: Vec<usize>,
-        others: usize,
-        /// Which side is moved a hair off the grid: the others, or else the sets.
-        nudge_others: bool,
-    },
-    /// Meshes as runs of equal solids: (how many, faces, corners per face).
+    /// `sets` of solids, each against the same `others`, all standing where they are. Solids come as runs of equal
+    /// ones: (how many, faces, corners per face).
+    Poses { sets: Vec<Vec<[usize; 3]>>, others: Vec<[usize; 3]> },
     Motion {
         nodes: Vec<NodeSpec>,
         tracks: BTreeMap<String, Vec<[f64; 2]>>,

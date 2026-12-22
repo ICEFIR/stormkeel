@@ -8,7 +8,6 @@
 
 mod certify;
 mod chain;
-mod crossings;
 mod input;
 mod joints;
 mod limits;
@@ -35,6 +34,12 @@ fn total(counts: impl IntoIterator<Item = usize>, each: usize) -> Option<usize> 
     counts.into_iter().try_fold(0usize, |n, k| n.checked_add(k))?.checked_mul(each)
 }
 
+/// Points in these runs of solids.
+fn needed<'a>(runs: impl Iterator<Item = &'a [usize; 3]>) -> Option<usize> {
+    let sizes: Option<Vec<usize>> = runs.map(|[n, faces, around]| n.checked_mul(*faces)?.checked_mul(*around)).collect();
+    total(sizes?, 1)
+}
+
 fn json(value: impl serde::Serialize) -> Result<String, String> {
     serde_json::to_string(&value).map_err(|e| format!("cannot write the answer: {e}"))
 }
@@ -49,15 +54,17 @@ type Job = Box<dyn FnOnce() -> Result<String, String>>;
 
 fn prepare(Request { points, check }: Request, from: &mut impl BufRead, threads: usize) -> Result<Job, String> {
     match check {
-        Check::Crossings { sets, others, nudge_others } => {
-            let count = total(sets.iter().copied().chain([others]), 3);
-            let found = crossings::count(&sets, others, nudge_others, &mut Numbers::new(from, points, count)?, threads)?;
-            Ok(Box::new(move || json(Found { found })))
+        Check::Poses { sets, others } => {
+            let mut numbers = Numbers::new(from, points, needed(sets.iter().flatten().chain(&others)))?;
+            let sets = sets.iter().map(|runs| solids::Solids::read(runs, &mut numbers)).collect::<Result<Vec<_>, _>>()?;
+            let others = solids::Solids::read(&others, &mut numbers)?;
+            if sets.is_empty() || sets.iter().chain([&others]).any(|s| s.boxes.is_empty()) {
+                return Err("a pose without solids, which nothing could touch".into());
+            }
+            Ok(Box::new(move || json(Found { found: work::each(threads, sets.len(), |i| motion::share_volume(&sets[i], &others)) })))
         }
         Check::Motion { nodes, tracks, stretches, shown, meshes } => {
-            let sizes = meshes.iter().flat_map(|(_, runs)| runs).map(|[n, faces, around]| n.checked_mul(*faces)?.checked_mul(*around));
-            let count = sizes.collect::<Option<Vec<usize>>>().and_then(|s| total(s, 1));
-            let mut numbers = Numbers::new(from, points, count)?;
+            let mut numbers = Numbers::new(from, points, needed(meshes.iter().flat_map(|(_, runs)| runs)))?;
             let meshes = meshes.into_iter().map(|(name, runs)| Ok((name, solids::Solids::read(&runs, &mut numbers)?))).collect::<Result<_, String>>()?;
             let nodes = Nodes::new(nodes)?;
             let tracks = Tracks::new(&nodes, tracks)?;
