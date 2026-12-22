@@ -63,6 +63,7 @@ BLOCKS: tuple[Material, ...] = (
     Material("ember_seam", "Ember Seam", ("block",), _r(8, "PPP", "PPP", "MMM", P="polished_blackstone", M="magma_block"), "foot", "ember_seam_end", stone_tool=True, light=3),
     Material("rune_plate", "Rune Plate", ("block",), _r(4, "BDB", "DMD", "BDB", B=f"{NS}:riveted_bronze", D="polished_blackstone", M="magma_block"), "rune", stone_tool=True),
     Material("rune_inlay", "Rune Inlay", ("block",), _r(8, "BBB", "BMB", "BBB", B="blackstone", M="magma_block"), "inlay", stone_tool=True),
+    Material("ember_line", "Ember Line", ("block",), _r(8, "BBB", "MMM", "BBB", B="blackstone", M="magma_block"), "inlay", stone_tool=True),
     Material("hearth_window", "Hearth Window", ("block", "pane"), _r(8, "NGN", "GSG", "NGN", N="iron_nugget", G="glass", S="shroomlight"), pane_edge="riveted_iron", light=13),
     Material("white_ceramic", "White Ceramic", (*FAMILY, "upright_slab", "wall"), _r(16, "TQT", "QTQ", "TQT", T="white_terracotta", Q="quartz")),
     Material("gilded_ceramic", "Gilded Ceramic", ("block",), _r(8, "CCC", "CGC", "CCC", C=f"{NS}:white_ceramic", G="gold_ingot"), "column", "white_ceramic"),

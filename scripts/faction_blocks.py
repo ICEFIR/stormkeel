@@ -248,6 +248,16 @@ def rune_inlay(glow: str) -> Tile:
     return Tile(g.rows(), {k: v + (255,) for k, v in colors.items()})
 
 
+def ember_line(glow: str) -> Tile:
+    """The inlay without its seam: lit, only a slow grain that runs on across the edge, so blocks in a row are one unbroken line."""
+    if glow != "lit":
+        return Tile(Grid("a").rows(), {"a": rgba(RUNE_DARK) if glow == "dark" else (102, 19, 11, 255)})
+    g = Grid("a")
+    for x, y, w, h, ink in ((2, 1, 6, 2, "b"), (12, 3, 7, 3, "c"), (5, 7, 5, 2, "c"), (13, 9, 6, 2, "b"), (3, 12, 6, 3, "b"), (9, 14, 5, 3, "c")):
+        g.box((x, x + w), (y, y + h), ink)
+    return Tile(g.rows(), {"a": (255, 140, 30, 255), "b": (250, 132, 27, 255), "c": (255, 148, 38, 255)})
+
+
 def hearth_window() -> Tile:
     """Warm panes behind a diagonal iron lattice that runs on from block to block."""
     g = Grid("p")
@@ -510,7 +520,7 @@ TILES: dict[str, dict[str, Callable[[], Tile]]] = {
         **{f"ember_plate_{h}": (lambda h=h: ember_plate(h)) for h in range(4)},
         "ember_seam": ember_seam, "ember_seam_end": ember_seam_end,
         "rune_plate": rune_plate, **{f"rune_plate_{sign}{end}": (lambda sign=sign, end=end: rune_plate(sign, bool(end), end == "_glow")) for sign in RUNES for end in ("", "_lit", "_glow")},
-        **{f"rune_inlay_{glow}": (lambda glow=glow: rune_inlay(glow)) for glow in ("dark", "dull", "lit")},
+        **{f"{name}_{glow}": (lambda draw=draw, glow=glow: draw(glow)) for name, draw in (("rune_inlay", rune_inlay), ("ember_line", ember_line)) for glow in ("dark", "dull", "lit")},
     },
     "ilora": {
         "white_ceramic": white_ceramic, "gilded_ceramic": gilded_ceramic, "gold_trim": gold_trim, "gold_trim_end": gold_trim_end, "gold_trim_cut": gold_trim_cut,

@@ -84,7 +84,8 @@ public final class BuildingBlocks {
     public static final DeferredBlock<RunePlateBlock> RUNE_PLATE =
         add("rune_plate", RunePlateBlock::new, () -> metal(MapColor.COLOR_BLACK, 4, 9).lightLevel(s -> s.getValue(RunePlateBlock.LIT) ? 7 : 0));
     public static final DeferredBlock<RuneInlayBlock> RUNE_INLAY =
-        add("rune_inlay", RuneInlayBlock::new, () -> metal(MapColor.COLOR_BLACK, 4, 9).lightLevel(s -> s.getValue(RuneInlayBlock.GLOW).light));
+        add("rune_inlay", RuneInlayBlock::new, BuildingBlocks::inlaidRune);
+    public static final DeferredBlock<RuneInlayBlock> EMBER_LINE = add("ember_line", RuneInlayBlock::new, BuildingBlocks::inlaidRune);
     public static final DeferredBlock<Block> HEARTH_WINDOW = block("hearth_window", BuildingBlocks::hearth);
     public static final DeferredBlock<Block> WHITE_CERAMIC = block("white_ceramic", BuildingBlocks::ceramic);
     public static final DeferredBlock<RotatedPillarBlock> GILDED_CERAMIC = add("gilded_ceramic", RotatedPillarBlock::new, BuildingBlocks::ceramic);
@@ -189,6 +190,10 @@ public final class BuildingBlocks {
 
     private static Properties canvas() {
         return Properties.of().mapColor(MapColor.COLOR_RED).strength(0.8f).sound(SoundType.WOOL).ignitedByLava();
+    }
+
+    private static Properties inlaidRune() {
+        return metal(MapColor.COLOR_BLACK, 4, 9).lightLevel(s -> s.getValue(RuneInlayBlock.GLOW).light);
     }
 
     private static Properties holdstone() {

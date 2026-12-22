@@ -196,7 +196,7 @@ public final class BuildingBlockGameTests {
         for (DeferredBlock<? extends Block> block : BuildingBlocks.all()) {
             for (BlockState state : block.get().getStateDefinition().getPossibleStates()) {
                 int wanted = state.is(BuildingBlocks.RUNE_PLATE.get()) ? (state.getValue(RunePlateBlock.LIT) ? 7 : 0)
-                    : state.is(BuildingBlocks.RUNE_INLAY.get()) ? Map.of(RuneInlayBlock.Glow.DARK, 0, RuneInlayBlock.Glow.DULL, 2, RuneInlayBlock.Glow.LIT, 7).get(state.getValue(RuneInlayBlock.GLOW))
+                    : state.hasProperty(RuneInlayBlock.GLOW) ? Map.of(RuneInlayBlock.Glow.DARK, 0, RuneInlayBlock.Glow.DULL, 2, RuneInlayBlock.Glow.LIT, 7).get(state.getValue(RuneInlayBlock.GLOW))
                     : state.hasProperty(BuildingBlocks.HEAT) ? List.of(0, 4, 8, 12).get(state.getValue(BuildingBlocks.HEAT))
                     : state.hasProperty(BuildingBlocks.LIT) ? (state.getValue(BuildingBlocks.LIT) ? 10 : 0)
                     : state.hasProperty(BuildingBlocks.TONE) ? tones.get(state.getValue(BuildingBlocks.TONE))
@@ -408,9 +408,11 @@ public final class BuildingBlockGameTests {
     public static void aSneakingPlayerLightsRunes(GameTestHelper helper) {
         BlockState plate = BuildingBlocks.RUNE_PLATE.get().defaultBlockState();
         BlockState inlay = BuildingBlocks.RUNE_INLAY.get().defaultBlockState();
+        BlockState line = BuildingBlocks.EMBER_LINE.get().defaultBlockState();
         Map<BlockState, List<BlockState>> wanted = Map.of(
             plate, List.of(plate.setValue(RunePlateBlock.LIT, true), plate),
-            inlay, List.of(inlay.setValue(RuneInlayBlock.GLOW, RuneInlayBlock.Glow.LIT), inlay.setValue(RuneInlayBlock.GLOW, RuneInlayBlock.Glow.DARK), inlay));
+            inlay, List.of(inlay.setValue(RuneInlayBlock.GLOW, RuneInlayBlock.Glow.LIT), inlay.setValue(RuneInlayBlock.GLOW, RuneInlayBlock.Glow.DARK), inlay),
+            line, List.of(line.setValue(RuneInlayBlock.GLOW, RuneInlayBlock.Glow.LIT), line.setValue(RuneInlayBlock.GLOW, RuneInlayBlock.Glow.DARK), line));
         wanted.forEach((first, next) -> {
             helper.setBlock(POS, first);
             Player player = helper.makeMockPlayer(GameType.CREATIVE);

@@ -13,7 +13,7 @@ import net.minecraft.world.level.block.state.StateDefinition;
 import net.minecraft.world.level.block.state.properties.EnumProperty;
 import net.minecraft.world.phys.BlockHitResult;
 
-/** One square of a large sign. A new block is at rest, a dull red; a sneaking player with an empty hand changes its glow. */
+/** One square of a large sign, or one piece of a glowing line. A new block is at rest, a dull red; a sneaking player with an empty hand changes its glow. */
 public class RuneInlayBlock extends Block {
     public static final EnumProperty<Glow> GLOW = EnumProperty.create("glow", Glow.class);
 

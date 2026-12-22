@@ -30,6 +30,7 @@
     "neutron:brass_plate_upright_slab",
     "neutron:brass_plate_wall",
     "neutron:rune_plate",
-    "neutron:rune_inlay"
+    "neutron:rune_inlay",
+    "neutron:ember_line"
   ]
 }

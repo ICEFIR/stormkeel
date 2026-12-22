@@ -121,6 +121,15 @@ class FactionBlockTiles(unittest.TestCase):
             seam = [light(px[y][x]) for y in range(16) for x in range(16) if 0 in (x, y) or 15 in (x, y)]
             self.assertLess(max(seam), min(light(px[y][x]) for y in range(1, 15) for x in range(1, 15)), glow)
 
+    def test_an_ember_line_shows_no_block_edge(self) -> None:
+        """Across the edge the grain changes no more than it does inside a block."""
+        px = fb.ember_line("lit").pixels()
+        steps = lambda pairs: sum(p != q for p, q in pairs)
+        across = [steps((px[y][x], px[y][(x + 1) % 16]) for y in range(16)) for x in range(16)]
+        down = [steps((px[y][x], px[(y + 1) % 16][x]) for x in range(16)) for y in range(16)]
+        self.assertTrue(across[15] <= max(across[:15]) and down[15] <= max(down[:15]), (across, down))
+        self.assertLess(max(light(p) for r in px for p in r) - min(light(p) for r in px for p in r), 5)
+
     def test_a_plate_turns_its_front_and_head_as_its_state_says(self) -> None:
         from ship_parts.game_textures import SIDES, _turned
         for name, (x, y) in bb.ORIENTATIONS.items():

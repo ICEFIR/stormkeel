@@ -68,6 +68,7 @@
     "neutron:brass_window",
     "neutron:brass_window_pane",
     "neutron:rune_plate",
-    "neutron:rune_inlay"
+    "neutron:rune_inlay",
+    "neutron:ember_line"
   ]
 }

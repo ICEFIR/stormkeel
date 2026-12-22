@@ -264,6 +264,18 @@
       "tool": "pickaxe",
       "stone_tool": true
     },
+    "neutron:ember_line": {
+      "default": {
+        "glow": "dull"
+      },
+      "light": {
+        "glow=dark": 0,
+        "glow=dull": 2,
+        "glow=lit": 7
+      },
+      "tool": "pickaxe",
+      "stone_tool": true
+    },
     "neutron:hearth_window": {
       "default": {},
       "light": {
@@ -1152,6 +1164,22 @@
         "minecraft:blackstone"
       ],
       "result": "neutron:rune_inlay",
+      "count": 8
+    },
+    "neutron:ember_line": {
+      "width": 3,
+      "grid": [
+        "minecraft:blackstone",
+        "minecraft:blackstone",
+        "minecraft:blackstone",
+        "minecraft:magma_block",
+        "minecraft:magma_block",
+        "minecraft:magma_block",
+        "minecraft:blackstone",
+        "minecraft:blackstone",
+        "minecraft:blackstone"
+      ],
+      "result": "neutron:ember_line",
       "count": 8
     },
     "neutron:hearth_window": {
