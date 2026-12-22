@@ -29,7 +29,8 @@ struct Quality {
     residual: f64,
     stuck: u32,
     faults: u32,
-    held_back: f64,
+    limited: f64,
+    capped: u32,
 }
 
 /// The work columns of the CSV.
@@ -37,12 +38,13 @@ fn work_done(world: &World) -> String {
     let s = world.stats;
     let crushed = world.wreckage.blocks.len() + world.wreckage.terrain.len();
     format!(
-        "{},{},{},{},{crushed},{:.2},{},{:.1e},{},{}",
+        "{},{},{},{},{crushed},{:.2e},{},{},{:.1e},{},{}",
         s.substeps,
         s.touches,
         s.contacts,
         s.groups,
-        s.held_back,
+        s.limited,
+        s.capped,
         s.newton_steps,
         s.residual,
         s.stuck,
@@ -107,7 +109,8 @@ impl Bench {
         q.stuck += s.stuck;
         q.faults += s.faults;
         assert_eq!(s.faults, 0, "{name}: a tick had to be undone");
-        q.held_back += s.held_back;
+        q.limited += s.limited;
+        q.capped += s.capped;
     }
 
     fn report(&mut self) {
@@ -130,8 +133,8 @@ impl Bench {
             );
             if let Some(q) = self.quality.remove(&name) {
                 println!(
-                    "  {:<46} worst residual {:.1e} m/s, {} substeps stuck, {} faults, {:.2} ticks put off",
-                    "", q.residual, q.stuck, q.faults, q.held_back
+                    "  {:<46} worst residual {:.1e} m/s, {} substeps stuck, {} faults, {} blows capped, {:.1e} J limited",
+                    "", q.residual, q.stuck, q.faults, q.capped, q.limited
                 );
             }
         }
@@ -172,7 +175,7 @@ fn yaw(angle: f64) -> DQuat {
 /// Ship placed by the middle of its box.
 fn placed(hull: &Hull, middle: DVec3, rot: DQuat) -> Box<Body> {
     let [lo, hi] = hull
-        .bounds
+        .bounds()
         .map(|b| DVec3::from_array(hull.to_host(b).map(f64::from)));
     Box::new(Body::new(
         hull.clone(),
@@ -183,10 +186,10 @@ fn placed(hull: &Hull, middle: DVec3, rot: DQuat) -> Box<Body> {
 
 /// Lift blocks that carry the whole weight and balance around the centre of mass, and stern thrusters.
 fn fit_engines(b: &mut Body, thrust: f64) {
-    let props = b.hull.mass.props();
-    let com = props.com + DVec3::from_array(b.hull.origin.map(f64::from));
+    let props = b.hull().mass().props();
+    let com = props.com + DVec3::from_array(b.hull().origin().map(f64::from));
     let weight = b.mass() * 9.81;
-    let blocks = b.hull.block_list();
+    let blocks = b.hull().block_list();
     // The pair of blocks nearest to two points mirrored about the centre of mass.
     let nearest = |p: DVec3| {
         let far =
@@ -253,14 +256,14 @@ fn create(b: &mut Bench) {
         // A host can also hand over its box of cells as one byte each, which is what the engine stores.
         for run in 0..RUNS * 2 {
             b.time(&format!("create/{name}/tick_copy_dense"), run, 0, || {
-                hull.material.clone()
+                hull.material().to_vec()
             });
         }
-        let bytes = hull.shape.bytes() + hull.material.len();
+        let bytes = hull.shape().bytes() + hull.material().len();
         println!(
             "  {name}: {} blocks, {} surface, {:.2} MB in the engine",
-            hull.blocks,
-            hull.surface_blocks,
+            hull.blocks(),
+            hull.surface_blocks(),
             bytes as f64 / 1e6
         );
     }
@@ -284,7 +287,7 @@ fn snapshot(b: &mut Bench) {
             live[index(k.at.map(|v| v / 16))][cell(k.at)] = k.material;
         }
         for run in 0..RUNS {
-            let mut snapshot = Snapshot::new([[0; 3], end]);
+            let mut snapshot = Snapshot::new([[0; 3], end]).unwrap();
             let mut ticks = 0;
             let change = |live: &mut [Cells], snapshot: &mut Snapshot, tick: usize| {
                 for i in 0..50 {
@@ -305,14 +308,14 @@ fn snapshot(b: &mut Bench) {
                 }
             }
             let copied = snapshot.finish().unwrap();
-            let mut hull = b.time(&format!("snapshot/{name}/worker_build"), run, 0, || {
+            let hull = b.time(&format!("snapshot/{name}/worker_build"), run, 0, || {
                 copied.build(palette()).unwrap()
             });
             for late in 0..3 {
                 change(&mut live, &mut snapshot, ticks + late);
             }
             b.time(&format!("snapshot/{name}/tick_hand_over"), run, 0, || {
-                snapshot.catch_up(&mut hull);
+                let hull = snapshot.catch_up(hull).unwrap();
                 let body = Body::new(hull, DVec3::ZERO, DQuat::IDENTITY);
                 std::hint::black_box(Box::new(body))
             });
@@ -366,7 +369,7 @@ fn cruise(b: &mut Bench) {
 }
 
 fn lowest_overlap(b: &Body, floor: f64) -> f64 {
-    let ys = b.hull.block_list().into_iter().map(|k| {
+    let ys = b.hull().block_list().into_iter().map(|k| {
         b.host_to_world(DVec3::from_array(k.at.map(|v| v as f64 + 0.5)))
             .y
     });
@@ -428,7 +431,7 @@ fn worst(b: &mut Bench) {
         }
     }
     let boxy = Hull::build(&boxy, palette()).unwrap();
-    println!("  flat-sided box ship: {} blocks", boxy.blocks);
+    println!("  flat-sided box ship: {} blocks", boxy.blocks());
     for (threads, run) in [1, 8].into_iter().flat_map(|t| (0..3).map(move |r| (t, r))) {
         let case = |name: &str| format!("worst/{name}/{threads}_threads");
         // Dropped on hills, tilted, with sideways speed.
@@ -626,7 +629,7 @@ fn damage(b: &mut Bench) {
     for ship_name in [FLAGSHIP, "real391k"] {
         let mut hull = b.ship(ship_name);
         // The intact ship has been drawn already.
-        hull.dirty.fill(false);
+        hull.take_dirty_sections();
         let blocks = b.blocks(ship_name);
         // A crater: the blocks nearest to a point on the flank.
         let spot = blocks[blocks.len() / 3].at;
@@ -653,23 +656,24 @@ fn damage(b: &mut Bench) {
                 let full = format!("damage/{ship_name}/{name}");
                 let out = b.time(&full, run, 0, || world.break_blocks(ship, cells).unwrap());
                 let mut touched = world.remove(ship).unwrap();
-                assert_eq!(touched.hull.mass, touched.hull.recount());
+                let severed = out.severed.iter();
+                let mut severed: Vec<_> = severed.map(|&h| world.remove(h).unwrap()).collect();
+                assert_eq!(touched.hull().mass(), touched.hull().recount());
                 let parts = out.severed.len();
                 let sections = b.time(&format!("{full}/redraw_sections"), run, 0, || {
-                    touched.hull.take_dirty_sections()
+                    touched.take_dirty_sections().len()
+                });
+                let of_parts = b.time(&format!("{full}/draw_severed"), run, 0, || {
+                    let parts = severed.iter_mut();
+                    parts.map(|p| p.take_dirty_sections().len()).sum::<usize>()
                 });
                 if run == 0 {
-                    let sizes: Vec<u64> = out
-                        .severed
-                        .iter()
-                        .map(|&h| world.get(h).unwrap().hull.blocks)
-                        .collect();
+                    let sizes: Vec<u64> = severed.iter().map(|p| p.hull().blocks()).collect();
                     println!(
-                        "  {ship_name}/{name}: {} broken, {parts} severed parts {:?}, {} debris blocks, {} sections redrawn",
+                        "  {ship_name}/{name}: {} broken, {parts} severed parts {:?}, {} debris blocks, {sections} sections redrawn and {of_parts} in severed parts",
                         out.removed.len(),
                         &sizes[..sizes.len().min(4)],
-                        out.debris.len(),
-                        sections.len()
+                        out.debris_count
                     );
                 }
             }
@@ -699,7 +703,7 @@ fn breakup(b: &mut Bench) {
             println!(
                 "  {} bodies, {} debris blocks",
                 world.bodies().count(),
-                out.debris.len()
+                out.debris_count
             );
         }
     }
@@ -822,7 +826,6 @@ fn fleets(b: &mut Bench) {
             for run in 0..3 {
                 let (mut world, ships) = fleet(b, threads, battle);
                 let mut crushed = 0;
-                let mut put_off = 0.0;
                 for tick in 0..300 {
                     let start = Instant::now();
                     steer_fleet(&mut world, &ships, tick, battle);
@@ -843,7 +846,6 @@ fn fleets(b: &mut Bench) {
                     let s = world.stats;
                     let now = world.wreckage.blocks.len() + world.wreckage.terrain.len();
                     crushed += now;
-                    put_off += s.held_back;
                     assert!(tick > 0 || s.touches == 0, "ships must start apart");
                     let name = format!("fleet/{label}/{threads}_threads");
                     b.judge(&name, &world);
@@ -852,7 +854,7 @@ fn fleets(b: &mut Bench) {
                 assert!(world.bodies().all(|(_, b)| b.is_finite()));
                 if run == 0 {
                     println!(
-                        "  {label}, {threads} threads: {crushed} blocks crushed, {} bodies, {put_off:.2} ticks put off, hash {:016x}",
+                        "  {label}, {threads} threads: {crushed} blocks crushed, {} bodies, hash {:016x}",
                         world.bodies().count(),
                         world.state_hash()
                     );
@@ -962,7 +964,7 @@ fn main() {
     {
         let mut csv =
             BufWriter::new(File::create(PathBuf::from(out).join(format!("{name}.csv"))).unwrap());
-        writeln!(csv, "case,run,tick,us,load1,substeps,touches,contacts").unwrap();
+        writeln!(csv, "case,run,tick,us,load1,substeps,touches,contacts,groups,crushed,limited_J,capped,newton,residual,stuck,faults").unwrap();
         let mut bench = Bench {
             shapes: shapes.into(),
             csv,

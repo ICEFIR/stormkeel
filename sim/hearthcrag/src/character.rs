@@ -4,7 +4,7 @@
 use glam::{DQuat, DVec3};
 use neutron_sim::handles::SlotHandle;
 
-use crate::body::Body;
+use crate::body::{Body, Env};
 use crate::contact::{Rigid, ball_touches};
 use crate::grid::Shape;
 use crate::world::{MAX_SPEED, TICK, World};
@@ -37,11 +37,40 @@ pub struct Character {
 
 type Poses<'a> = &'a [Option<(DVec3, DQuat)>];
 
-struct Obstacle<'w> {
+/// Something solid nearby.
+#[derive(Clone, Copy)]
+pub(crate) struct Obstacle {
+    /// The ship, or `None` for the terrain.
     owner: Option<SlotHandle>,
-    shape: &'w Shape,
     /// From the obstacle's hull space to the space the character moves in.
     frame: Rigid,
+}
+
+/// Memory for looking around, reused from character to character.
+#[derive(Default)]
+pub(crate) struct Near {
+    around: Vec<Obstacle>,
+    ships: Vec<SlotHandle>,
+}
+
+/// The obstacles around a character and the world they are in.
+#[derive(Clone, Copy)]
+struct Around<'w> {
+    world: &'w World,
+    list: &'w [Obstacle],
+}
+
+impl<'w> Around<'w> {
+    fn iter(self) -> impl Iterator<Item = (usize, &'w Obstacle, &'w Shape)> {
+        let shape = |o: &Obstacle| match o.owner {
+            Some(h) => &self.world.get(h).unwrap().hull.shape,
+            None => &self.world.terrain.shape,
+        };
+        self.list
+            .iter()
+            .enumerate()
+            .map(move |(i, o)| (i, o, shape(o)))
+    }
 }
 
 impl Character {
@@ -81,15 +110,15 @@ impl Character {
     }
 
     /// After a split, stays with whichever part still holds the block underfoot.
-    pub fn follow_split(&mut self, world: &World, old: SlotHandle, severed: &[SlotHandle]) {
+    pub(crate) fn follow_split(&mut self, world: &World, old: SlotHandle, severed: &[SlotHandle]) {
         let holds = |h: &SlotHandle| {
             let hull = &world.get(*h).unwrap().hull;
             let obstacle = Obstacle {
                 owner: Some(*h),
-                shape: &hull.shape,
                 frame: host_frame(hull.origin),
             };
-            ground_below(&[obstacle], self.pos, 0.2).is_some()
+            let list = &[obstacle];
+            ground_below(Around { world, list }, self.pos, 0.2).is_some()
         };
         self.aboard = std::iter::once(&old)
             .chain(severed)
@@ -98,24 +127,30 @@ impl Character {
             .or(Some(old));
     }
 
-    pub fn step(&mut self, world: &World, before: Poses) {
+    pub(crate) fn step(&mut self, world: &World, env: &Env, before: Poses, near: &mut Near) {
+        if !self.pos.is_finite() {
+            // Nowhere is no place to be; the host has to say where.
+            return;
+        }
         if self.grounded {
-            self.walk(world);
+            self.walk(world, near);
         } else {
-            self.fall(world, before);
+            self.fall(world, env, before, near);
         }
         self.jump = false;
     }
 
     /// Moves in the axes of the ship or terrain underfoot.
-    fn walk(&mut self, world: &World) {
+    fn walk(&mut self, world: &World, near: &mut Near) {
         let ship = self.aboard.and_then(|h| world.get(h));
         let deck_up = ship.map_or(1.0, |b| (b.rot * DVec3::Y).y);
-        let around = obstacles(world, ship, self.world_pos(world));
+        obstacles(world, ship, self.world_pos(world), &mut near.around);
+        let list = &near.around[..];
+        let around = Around { world, list };
         let mut p = self.pos;
-        let below = ground_below(&around, p, 0.1).filter(|_| deck_up >= FOOTING);
+        let below = ground_below(around, p, 0.1).filter(|_| deck_up >= FOOTING);
         let mut footing = below.is_some();
-        let mut support = below.map_or(self.aboard, |(_, i)| around[i].owner);
+        let mut support = below.map_or(self.aboard, |(_, i)| list[i].owner);
         let wish = DVec3::new(self.wish.x, 0.0, self.wish.z);
         let wish = if wish.is_finite() {
             wish.clamp_length_max(MAX_WALK)
@@ -127,20 +162,20 @@ impl Character {
             let steps = (stride.length() / 0.25).ceil();
             let (d, along) = (stride / steps, stride.normalize());
             for _ in 0..steps as u32 {
-                let mut next = push_out(&around, p + d);
+                let mut next = push_out(around, p + d);
                 let gained = (next - p).dot(along);
                 if gained < 0.7 * d.length() {
                     let raised = p + DVec3::Y * STEP;
-                    let over = push_out(&around, raised + d);
-                    if is_free(&around, raised) && (over - p).dot(along) > gained + 0.1 * d.length()
+                    let over = push_out(around, raised + d);
+                    if is_free(around, raised) && (over - p).dot(along) > gained + 0.1 * d.length()
                     {
                         next = over;
                     }
                 }
-                match ground_below(&around, next, STEP + 0.05 + (next.y - p.y).max(0.0)) {
+                match ground_below(around, next, STEP + 0.05 + (next.y - p.y).max(0.0)) {
                     Some((drop, i)) => {
                         p = next - DVec3::Y * drop;
-                        support = around[i].owner;
+                        support = list[i].owner;
                     }
                     None => {
                         (p, footing) = (next, false);
@@ -150,8 +185,8 @@ impl Character {
             }
         }
         // Only a real push moves a standing character; rounding never does.
-        if !is_free(&around, p) {
-            p = push_out(&around, p);
+        if !is_free(around, p) {
+            p = push_out(around, p);
         }
         self.pos = p;
         if footing && !self.jump && support != self.aboard {
@@ -174,29 +209,34 @@ impl Character {
     }
 
     /// Flies through world space, following moving hulls between their old and new pose.
-    fn fall(&mut self, world: &World, before: Poses) {
+    fn fall(&mut self, world: &World, env: &Env, before: Poses, near: &mut Near) {
         if !self.vel.is_finite() {
             self.vel = DVec3::ZERO;
         }
         self.vel = self.vel.clamp_length_max(MAX_SPEED);
         let start_vel = self.vel;
-        self.vel.y -= world.env.gravity * TICK;
+        self.vel.y -= env.gravity * TICK;
         let travel = (start_vel + self.vel) * 0.5 * TICK;
-        let near: Vec<(SlotHandle, &Body)> = world
+        let Near { around, ships } = near;
+        ships.clear();
+        let close = world
             .bodies()
-            .filter(|(_, b)| is_close(b, self.pos, travel.length()))
-            .collect();
-        let closing = near
+            .filter(|(_, b)| is_close(b, self.pos, travel.length()));
+        ships.extend(close.map(|(h, _)| h));
+        let closing = ships
             .iter()
-            .map(|(_, b)| (b.velocity_at(self.pos) * TICK - travel).length());
+            .filter_map(|&h| world.get(h))
+            .map(|b| (b.velocity_at(self.pos) * TICK - travel).length());
         let steps = (closing.fold(travel.length(), f64::max) / 0.2)
             .ceil()
             .max(1.0);
         for k in 1..=steps as u32 {
             let s = k as f64 / steps;
             self.pos += travel / steps;
-            let mut around = vec![terrain(world)];
-            around.extend(near.iter().map(|&(h, b)| {
+            around.clear();
+            around.push(terrain(world));
+            around.extend(ships.iter().map(|&h| {
+                let b = world.get(h).unwrap();
                 let (pos, rot) = before
                     .get(h.index as usize)
                     .copied()
@@ -205,17 +245,18 @@ impl Character {
                 let frame = b.frame_at(pos.lerp(b.pos, s), rot.lerp(b.rot, s).normalize());
                 Obstacle {
                     owner: Some(h),
-                    shape: &b.hull.shape,
                     frame,
                 }
             }));
-            let Some((normal, _, hit)) = deepest(&around, self.pos) else {
+            let list = &around[..];
+            let around = Around { world, list };
+            let Some((normal, _, hit)) = deepest(around, self.pos) else {
                 continue;
             };
-            let owner = around[hit].owner;
+            let owner = list[hit].owner;
             let ship = owner.and_then(|h| world.get(h));
             let surface_vel = ship.map_or(DVec3::ZERO, |b| b.velocity_at(self.pos));
-            self.pos = push_out(&around, self.pos);
+            self.pos = push_out(around, self.pos);
             let into = (self.vel - surface_vel).dot(normal);
             if into < 0.0 {
                 self.vel -= normal * into;
@@ -223,7 +264,7 @@ impl Character {
             let deck_up = ship.map_or(DVec3::Y, |b| b.rot * DVec3::Y);
             if normal.dot(deck_up) >= FOOTING && deck_up.y >= FOOTING && into <= 0.0 {
                 self.pos = ship.map_or(self.pos, |b| {
-                    around[hit].frame.invert(self.pos)
+                    list[hit].frame.invert(self.pos)
                         + DVec3::from_array(b.hull.origin.map(f64::from))
                 });
                 (self.aboard, self.grounded) = (owner, true);
@@ -240,10 +281,9 @@ fn host_frame(origin: [i32; 3]) -> Rigid {
     }
 }
 
-fn terrain(world: &World) -> Obstacle<'_> {
+fn terrain(world: &World) -> Obstacle {
     Obstacle {
         owner: None,
-        shape: &world.terrain.shape,
         frame: world.terrain.frame(),
     }
 }
@@ -256,41 +296,41 @@ fn is_close(b: &Body, p: DVec3, travel: f64) -> bool {
 }
 
 /// Everything near `at`, in the host coordinates of `ship`, or in world space without one.
-fn obstacles<'w>(world: &'w World, ship: Option<&Body>, at: DVec3) -> Vec<Obstacle<'w>> {
-    let mut list = vec![terrain(world)];
+fn obstacles(world: &World, ship: Option<&Body>, at: DVec3, list: &mut Vec<Obstacle>) {
+    list.clear();
+    list.push(terrain(world));
     let near = world
         .bodies()
         .filter(|(_, b)| is_close(b, at, MAX_WALK * TICK));
     list.extend(near.map(|(h, b)| Obstacle {
         owner: Some(h),
-        shape: &b.hull.shape,
         frame: b.frame(),
     }));
     if let Some(ship) = ship {
         let (base, host) = (ship.frame(), host_frame(ship.hull.origin));
-        for o in &mut list {
+        for o in &mut *list {
             o.frame = o.frame.relative_to(&base);
             o.frame.shift += host.shift;
         }
         // The ship itself is exactly unrotated here; keep rounding out of it.
-        if let Some(own) = list
-            .iter_mut()
-            .find(|o| std::ptr::eq(o.shape, &ship.hull.shape))
-        {
+        if let Some(own) = list.iter_mut().find(|o| {
+            o.owner
+                .and_then(|h| world.get(h))
+                .is_some_and(|b| std::ptr::eq(b, ship))
+        }) {
             own.frame = host;
         }
     }
-    list
 }
 
 /// Deepest overlap of the capsule standing at `p`: normal, gap and obstacle.
-fn deepest(around: &[Obstacle], p: DVec3) -> Option<(DVec3, f64, usize)> {
+fn deepest(around: Around, p: DVec3) -> Option<(DVec3, f64, usize)> {
     let mut worst: Option<(DVec3, f64, usize)> = None;
-    for (i, o) in around.iter().enumerate() {
+    for (i, o, shape) in around.iter() {
         for k in 0..BALLS {
             let ball = p + DVec3::Y * ((HEIGHT - 2.0 * RADIUS) * k as f64 / (BALLS - 1) as f64);
             ball_touches(
-                o.shape.into(),
+                shape.into(),
                 o.frame.invert(ball),
                 RADIUS,
                 0.0,
@@ -305,11 +345,11 @@ fn deepest(around: &[Obstacle], p: DVec3) -> Option<(DVec3, f64, usize)> {
     worst
 }
 
-fn is_free(around: &[Obstacle], p: DVec3) -> bool {
+fn is_free(around: Around, p: DVec3) -> bool {
     deepest(around, p).is_none()
 }
 
-fn push_out(around: &[Obstacle], mut p: DVec3) -> DVec3 {
+fn push_out(around: Around, mut p: DVec3) -> DVec3 {
     for _ in 0..8 {
         let Some((normal, gap, _)) = deepest(around, p) else {
             break;
@@ -321,13 +361,13 @@ fn push_out(around: &[Obstacle], mut p: DVec3) -> DVec3 {
 
 /// Distance down to footing within `reach`, and the obstacle that offers it. Of equally high ones the
 /// first counts.
-fn ground_below(around: &[Obstacle], p: DVec3, reach: f64) -> Option<(f64, usize)> {
+fn ground_below(around: Around, p: DVec3, reach: f64) -> Option<(f64, usize)> {
     let mut down = 0.0;
     while down <= reach {
         let (mut best, mut owner) = (f64::INFINITY, 0);
-        for (i, o) in around.iter().enumerate() {
+        for (i, o, shape) in around.iter() {
             let ball = o.frame.invert(p - DVec3::Y * down);
-            ball_touches(o.shape.into(), ball, RADIUS, 0.1, |_, normal, gap| {
+            ball_touches(shape.into(), ball, RADIUS, 0.1, |_, normal, gap| {
                 let up = (o.frame.rot * normal).y;
                 if up >= FOOTING {
                     let drop = gap / up;

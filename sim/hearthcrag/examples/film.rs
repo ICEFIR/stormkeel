@@ -154,7 +154,7 @@ struct Film {
 
 impl Film {
     fn set_ground(&mut self, terrain: &Terrain) {
-        let grid = &terrain.shape.solid;
+        let grid = &terrain.shape().solid;
         let material = vec![1u8; grid.dims.iter().map(|&d| d as usize).product()];
         let sections = DrawGrid {
             solid: std::borrow::Cow::Borrowed(grid),
@@ -173,7 +173,7 @@ impl Film {
 
     fn shoot(&mut self, world: &World, cam: &Camera) {
         let mut tris = Vec::new();
-        project(&self.ground, &world.terrain.frame(), cam, &mut tris);
+        project(&self.ground, &world.terrain().frame(), cam, &mut tris);
         let paints = [
             Vec3::new(0.62, 0.64, 0.70),
             Vec3::new(0.74, 0.55, 0.38),
@@ -182,7 +182,7 @@ impl Film {
         ];
         for (h, b) in world.bodies() {
             let paint = paints[h.index as usize % paints.len()];
-            let mesh = patches(&DrawGrid::full(&b.hull).mesh(), |q, at| {
+            let mesh = patches(&DrawGrid::full(b.hull()).mesh(), |q, at| {
                 let speck = ((at[0] * 3 + at[1] * 5 + at[2] * 11) % 7) as f32 * 0.012;
                 if q.material == PLATE {
                     paint + speck
@@ -232,7 +232,7 @@ impl Film {
 
 fn placed(hull: &Hull, middle: DVec3, rot: DQuat) -> Box<Body> {
     let [lo, hi] = hull
-        .bounds
+        .bounds()
         .map(|b| DVec3::from_array(hull.to_host(b).map(f64::from)));
     Box::new(Body::new(
         hull.clone(),
@@ -390,7 +390,7 @@ fn walk(film: &mut Film, big: &Hull) {
 /// Along a rough cliff at full power: ledges are carved away as far as the ship's energy reaches.
 fn grind(film: &mut Film, big: &Hull) {
     let mut world = World::new(canyon(450, 160, 5.0), Env::default(), 8);
-    film.set_ground(&world.terrain);
+    film.set_ground(world.terrain());
     let ship = add(
         &mut world,
         placed(big, DVec3::new(-200.0, 62.0, 84.0), yaw(-0.1)),
@@ -412,7 +412,7 @@ fn grind(film: &mut Film, big: &Hull) {
         rock += world.wreckage.terrain.len();
         plate += world.wreckage.blocks.len();
         if !world.wreckage.terrain.is_empty() {
-            film.set_ground(&world.terrain);
+            film.set_ground(world.terrain());
         }
         let ship = world.get(ship).unwrap().pos;
         // After a while the camera flies close behind, along the wall at what is left of it.
@@ -434,7 +434,7 @@ fn grind(film: &mut Film, big: &Hull) {
 /// Two flagships at 60 m/s; whatever breaks, breaks by contact alone.
 fn ram(film: &mut Film, big: &Hull) {
     let mut world = World::new(canyon(450, 300, 3.0), Env::default(), 8);
-    film.set_ground(&world.terrain);
+    film.set_ground(world.terrain());
     let a = add(
         &mut world,
         placed(big, DVec3::new(-260.0, 135.0, 60.0), DQuat::IDENTITY),

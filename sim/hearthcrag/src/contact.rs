@@ -4,6 +4,7 @@
 
 use glam::{DMat3, DVec3, IVec3};
 
+use crate::digest::digested;
 use crate::grid::{BRICK, BitGrid, Shape};
 
 /// Contacts are reported this far ahead of touching, so the solver stops motion before overlap.
@@ -125,6 +126,14 @@ pub struct Touch {
     /// The cell of the target that is touched, as an index into its grid.
     pub cell: u32,
 }
+
+digested!(Touch {
+    key,
+    point,
+    normal,
+    gap,
+    cell
+});
 
 impl Touch {
     /// The cell of the ball, as an index into its grid.
@@ -372,6 +381,15 @@ pub fn touches(balls: &Shape, target: Target, map: &Rigid, bricks: &[u32], out: 
     }
 }
 
+/// Kinds of normals that [`direction`] tells apart.
+pub const DIRECTIONS: usize = 27;
+
+/// Number of a normal by the sign of each clearly non-zero component.
+pub fn direction(n: DVec3) -> usize {
+    let digit = |v: f64| (v > 0.35) as usize * 2 + (v.abs() <= 0.35) as usize;
+    digit(n.x) + digit(n.y) * 3 + digit(n.z) * 9
+}
+
 /// Below this many touches nothing is dropped.
 const KEEP_ALL: usize = 24;
 /// Touches this close to the deepest one share the load with it, as do all that overlap.
@@ -380,7 +398,7 @@ const LEVEL: f64 = 0.02;
 /// Reduces touches to few, reusing its memory.
 #[derive(Default)]
 pub struct Reducer {
-    buckets: [Vec<u32>; 27],
+    buckets: [Vec<u32>; DIRECTIONS],
     /// Flat arrays of one bucket: the scans over them are the hot part when whole decks touch.
     gaps: Vec<f64>,
     us: Vec<f64>,
@@ -399,14 +417,9 @@ impl Reducer {
             self.out.sort_unstable_by_key(|t| t.0.key);
             return &self.out;
         }
-        // One bucket per normal direction, by the sign of each clearly non-zero component.
-        let bucket = |n: DVec3| {
-            let digit = |v: f64| (v > 0.35) as usize * 2 + (v.abs() <= 0.35) as usize;
-            digit(n.x) + digit(n.y) * 3 + digit(n.z) * 9
-        };
         self.buckets.iter_mut().for_each(Vec::clear);
         for (i, t) in all.iter().enumerate() {
-            self.buckets[bucket(t.normal)].push(i as u32);
+            self.buckets[direction(t.normal)].push(i as u32);
         }
         let (gaps, us, vs) = (&mut self.gaps, &mut self.us, &mut self.vs);
         for ids in self.buckets.iter().filter(|b| !b.is_empty()) {

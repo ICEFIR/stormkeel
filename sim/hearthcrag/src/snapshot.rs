@@ -34,17 +34,18 @@ pub struct Copied {
 
 impl Snapshot {
     /// Starts a copy of the host cells `bounds[0]..bounds[1]`.
-    pub fn new(bounds: [[i32; 3]; 2]) -> Self {
+    pub fn new(bounds: [[i32; 3]; 2]) -> Result<Self, Refused> {
+        Hull::check_box(bounds)?;
         let first = bounds[0].map(|v| v.div_euclid(SECTION));
         let end = bounds[1].map(|v| (v - 1).div_euclid(SECTION) + 1);
-        Self {
+        Ok(Self {
             first,
-            size: [0, 1, 2].map(|a| (end[a] - first[a]).max(0)),
+            size: [0, 1, 2].map(|a| end[a] - first[a]),
             bounds,
             copied: Vec::new(),
             late: Vec::new(),
             handed_over: false,
-        }
+        })
     }
 
     pub fn sections(&self) -> usize {
@@ -54,7 +55,7 @@ impl Snapshot {
     /// Copies up to `count` more sections. `read` fills one, given its section coordinate. Returns
     /// whether the copy is complete.
     pub fn copy(&mut self, count: usize, mut read: impl FnMut([i32; 3], &mut Cells)) -> bool {
-        let end = self.sections().min(self.copied.len() + count);
+        let end = self.sections().min(self.copied.len().saturating_add(count));
         while self.copied.len() < end {
             let i = self.copied.len() as i32;
             let [x, y, _] = self.size;
@@ -97,12 +98,17 @@ impl Snapshot {
     }
 
     /// Applies the changes that came in while the hull was being built, on the tick that takes it over.
-    /// Afterwards the hull equals the live blocks. If they no longer hang together the first tick in
-    /// the world splits them.
-    pub fn catch_up(self, hull: &mut Hull) {
+    /// The hull that comes back equals the live blocks, and passed the same checks as one built from
+    /// them, with one exception: blocks that no longer hang together are fine, and part on the first
+    /// tick in the world.
+    pub fn catch_up(self, mut hull: Hull) -> Result<Hull, Refused> {
         for block in self.late {
-            hull.set_block(block);
+            hull.set_block(block)?;
         }
+        if hull.blocks == 0 {
+            return Err(Refused::Empty);
+        }
+        Ok(hull)
     }
 }
 

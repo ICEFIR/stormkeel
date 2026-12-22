@@ -4,20 +4,25 @@ use glam::{DQuat, DVec3};
 use neutron_sim::handles::SlotHandle;
 use rayon::prelude::*;
 
-use crate::body::{Body, Env, Push};
-use crate::character::Character;
+use crate::body::{Body, Env};
+use crate::character::{Character, Near};
 use crate::contact::Rigid;
+use crate::digest::{Digest, Digested};
 use crate::grid::{BRICK, BitGrid, Shape};
 pub use crate::group::GROUND;
-use crate::group::{Group, Ledger, Pair, PairState, spare};
-use crate::hull::{Block, Damage};
+use crate::group::{Group, Ledger, Pair, PairState};
+use crate::hull::{Block, Damage, Hull, MAX_DEBRIS, Refused};
 use crate::solver::FIXED;
 
 /// Seconds per tick.
 pub const TICK: f64 = 0.05;
-/// Contact stays gap-free up to this speed; faster ships are slowed to it.
+/// Fastest any block of any ship may move, m/s: 50 blocks a tick. Faster ships are slowed as a whole.
 pub const MAX_SPEED: f64 = 1000.0;
-/// Blocks a ship may be shoved within a tick on top of its present speed before its group has to stop.
+/// Farthest from the origin along each axis that ships can go, in blocks.
+pub const FAR: f64 = 1e8;
+/// A blow may give a ship this many times the speed of the fastest ship it could touch, plus the speed
+/// that covers `SHOVE` blocks in a tick.
+const LEVERAGE: f64 = 2.0;
 const SHOVE: f64 = 0.75;
 /// Severed parts smaller than this become debris.
 pub const MIN_PART: u64 = 64;
@@ -29,29 +34,41 @@ const SPLIT_EVERY: u64 = 4;
 /// Fixed blocks.
 #[derive(Clone)]
 pub struct Terrain {
-    pub shape: Shape,
+    pub(crate) shape: Shape,
     /// World position of cell zero of `shape`.
-    pub origin: DVec3,
+    pub(crate) origin: DVec3,
     /// Force in newtons that crushes one block.
-    pub strength: f64,
+    pub(crate) strength: f64,
     /// Follows every change to the blocks.
     hash: u64,
 }
 
 impl Terrain {
     /// Terrain from blocks whose cell zero lies at `origin`.
-    pub fn new(solid: &BitGrid, origin: DVec3, strength: f64) -> Self {
+    pub fn new(solid: &BitGrid, origin: DVec3, strength: f64) -> Result<Self, Refused> {
+        let cells = solid.dims.map(|d| d as i64 + 3 * BRICK as i64);
+        let many = cells.iter().try_fold(1i64, |n, &d| n.checked_mul(d));
+        let near = origin.is_finite() && origin.abs().max_element() <= FAR;
+        if !near || many.is_none_or(|n| n > i32::MAX as i64) {
+            return Err(Refused::TooLarge);
+        }
+        if strength.is_nan() || strength <= 0.0 {
+            return Err(Refused::BadMaterial(0));
+        }
         // Contact looks at the neighbours of every block, so there has to be room around all of them.
         let shape = Shape::new(solid.padded());
-        let mut hash = Hash::default();
-        shape.solid.words().iter().for_each(|&w| hash.mix(w));
-        shape.solid.dims.iter().for_each(|&d| hash.mix(d as u64));
-        Self {
+        let mut hash = Digest::default();
+        shape.solid.digest(&mut hash);
+        Ok(Self {
             shape,
             origin: origin - BRICK as f64,
             strength,
             hash: hash.0,
-        }
+        })
+    }
+
+    pub fn shape(&self) -> &Shape {
+        &self.shape
     }
 
     pub fn frame(&self) -> Rigid {
@@ -63,29 +80,9 @@ impl Terrain {
 
     fn dig(&mut self, c: [i32; 3]) {
         self.shape.remove(c);
-        let mut hash = Hash(self.hash);
-        c.iter().for_each(|&v| hash.mix(v as u64));
+        let mut hash = Digest(self.hash);
+        c.digest(&mut hash);
         self.hash = hash.0;
-    }
-}
-
-struct Hash(u64);
-
-impl Default for Hash {
-    fn default() -> Self {
-        Self(0xcbf2_9ce4_8422_2325)
-    }
-}
-
-impl Hash {
-    fn mix(&mut self, v: u64) {
-        self.0 = (self.0 ^ v)
-            .wrapping_mul(0x9e37_79b9_7f4a_7c15)
-            .rotate_left(29);
-    }
-
-    fn mix_all(&mut self, values: &[f64]) {
-        values.iter().for_each(|v| self.mix(v.to_bits()));
     }
 }
 
@@ -110,9 +107,12 @@ pub struct StepStats {
     pub residual: f64,
     /// Sets of ships whose contacts could not be solved, so that they stuck together instead.
     pub stuck: u32,
-    /// Largest part of the tick that some group put off, see [`crate::group`].
-    pub held_back: f64,
-    /// Ships whose state came in broken and groups whose tick was undone because one came out broken.
+    /// Energy taken from ships that would have been faster than their limit, see [`crate::group`].
+    pub limited: f64,
+    /// Pairs that crushed as many blocks as one tick may; the rest of the blow met unyielding blocks.
+    pub capped: u32,
+    /// Ships whose state came in broken, and groups that moved on without contact because one came out
+    /// broken.
     pub faults: u32,
     /// Ships that came with loads that are not numbers. The loads were dropped.
     pub bad_loads: u32,
@@ -127,8 +127,11 @@ pub struct Wreckage {
     pub terrain: Vec<[i32; 3]>,
     /// Ships that broke, with the parts that came off.
     pub splits: Vec<(SlotHandle, Vec<SlotHandle>)>,
-    /// Fragments too small to live on, also in host coordinates of their ship.
+    /// Fragments too small to live on, also in host coordinates of their ship: the first
+    /// [`MAX_DEBRIS`] blocks of this tick, for show. The sections they left are marked dirty.
     pub debris: Vec<(SlotHandle, Block)>,
+    /// How many such blocks there were in all.
+    pub debris_count: u64,
 }
 
 /// Why a ship cannot enter the world.
@@ -136,21 +139,20 @@ pub struct Wreckage {
 pub enum Unwelcome {
     /// Another ship has this id, or it is [`GROUND`].
     IdTaken,
-    /// Position, attitude or velocity is not a number.
+    /// Position, attitude or velocity is not a number, the attitude is no rotation, or the ship is
+    /// beyond [`FAR`].
     NotFinite,
 }
 
 pub struct World {
     pub env: Env,
-    pub terrain: Terrain,
+    pub(crate) terrain: Terrain,
     pub characters: Vec<Character>,
     pub stats: StepStats,
     pub wreckage: Wreckage,
     /// Energy taken by contacts since the world began.
     pub ledger: Ledger,
     tick: u64,
-    /// Ships that lost blocks to weapons since the last tick.
-    worn: Vec<SlotHandle>,
     slots: Vec<Slot>,
     free: Vec<u32>,
     /// Ids and slots of all ships, by id. The id decides every order in the world, so neither the slot
@@ -160,6 +162,10 @@ pub struct World {
     memory: Vec<((u64, u64), PairState)>,
     plan: Plan,
     pool: Option<rayon::ThreadPool>,
+    /// Broken states found between ticks.
+    faults: u32,
+    /// Memory for moving characters.
+    near: Near,
 }
 
 /// Memory for planning a tick, reused from tick to tick.
@@ -169,12 +175,16 @@ struct Plan {
     /// Groups in use this tick.
     count: usize,
     before: Vec<Option<(DVec3, DQuat)>>,
-    allowance: Vec<f64>,
+    /// Speed to expect of each ship, and the most it is allowed.
+    speed: Vec<f64>,
+    limit: Vec<f64>,
     boxes: Vec<[DVec3; 2]>,
     /// Ships by the low end of their box, and those the sweep is passing through.
     sweep: Vec<usize>,
     open: Vec<usize>,
+    /// Pairs found so far this tick, and those the last sweep added.
     met: Vec<(usize, usize)>,
+    fresh: Vec<(usize, usize)>,
     near: Vec<(usize, usize, PairState)>,
     root: Vec<usize>,
     place: Vec<(usize, usize)>,
@@ -185,7 +195,9 @@ struct Plan {
 pub struct Broken {
     pub removed: Vec<Block>,
     pub severed: Vec<SlotHandle>,
+    /// The first [`MAX_DEBRIS`] blocks of fragments too small to live on, and how many there were.
     pub debris: Vec<Block>,
+    pub debris_count: u64,
 }
 
 impl World {
@@ -202,45 +214,63 @@ impl World {
             wreckage: Wreckage::default(),
             ledger: Ledger::default(),
             tick: 0,
-            worn: Vec::new(),
             slots: Vec::new(),
             free: Vec::new(),
             live: Vec::new(),
             memory: Vec::new(),
             plan: Plan::default(),
+            faults: 0,
+            near: Near::default(),
             pool: (threads > 1).then(build).and_then(Result::ok),
         }
     }
 
     /// The whole tick-side cost of creating a ship: the body arrives finished from a worker. `id` names
-    /// the ship for good, across saves and servers. Equal worlds give equal ids to equal ships.
+    /// the ship for good, across saves and servers. Equal worlds give equal ids to equal ships. A ship
+    /// faster than [`MAX_SPEED`] is slowed. If its blocks do not hang together, it parts on the first tick.
     pub fn insert(&mut self, id: u64, mut body: Box<Body>) -> Result<SlotHandle, Unwelcome> {
-        if !body.is_finite() {
+        if !body.is_sound() {
             return Err(Unwelcome::NotFinite);
         }
-        let Err(at) = self.live.binary_search_by_key(&id, |l| l.0) else {
-            return Err(Unwelcome::IdTaken);
-        };
-        if id == GROUND {
+        if id == GROUND || self.live.binary_search_by_key(&id, |l| l.0).is_ok() {
             return Err(Unwelcome::IdTaken);
         }
+        self.ledger.limited += body.limit_speed(MAX_SPEED);
+        Ok(self.admit(id, body))
+    }
+
+    /// Adds a sound ship under an id that is free.
+    fn admit(&mut self, id: u64, mut body: Box<Body>) -> SlotHandle {
         body.id = id;
+        body.fresh = true;
+        body.note_pose();
         body.mark_sound();
         let index = self.free.pop().unwrap_or_else(|| {
             self.slots.push(Slot::default());
             self.slots.len() as u32 - 1
         });
         self.slots[index as usize].body = Some(body);
+        let at = self.live.partition_point(|l| l.0 < id);
         self.live.insert(at, (id, index as usize));
-        Ok(self.handle(index as usize))
+        self.handle(index as usize)
+    }
+
+    pub fn terrain(&self) -> &Terrain {
+        &self.terrain
+    }
+
+    /// Replaces the ground, for instance after the host changed it.
+    pub fn set_terrain(&mut self, terrain: Terrain) {
+        self.terrain = terrain;
+        self.forget_contacts(GROUND);
     }
 
     /// Takes a ship out. The host may drop it on a worker.
     pub fn remove(&mut self, handle: SlotHandle) -> Option<Box<Body>> {
-        let id = self.get(handle)?.id;
+        self.get(handle)?;
+        let at = self.place_of(handle);
+        let (id, _) = self.live.remove(at);
         self.forget_contacts(id);
-        let at = self.live.binary_search_by_key(&id, |l| l.0).unwrap();
-        self.live.remove(at);
         let slot = &mut self.slots[handle.index as usize];
         slot.generation += 1;
         self.free.push(handle.index);
@@ -280,29 +310,68 @@ impl World {
         }
     }
 
+    /// Where a ship of this world stands in `live`.
+    fn place_of(&self, handle: SlotHandle) -> usize {
+        let is_it = |l: &(u64, usize)| l.1 == handle.index as usize;
+        self.live.iter().position(is_it).unwrap()
+    }
+
     fn forget_contacts(&mut self, id: u64) {
-        self.memory.retain(|(ids, _)| ids.0 != id && ids.1 != id);
+        let ledger = &mut self.ledger;
+        self.memory.retain_mut(|(ids, state)| {
+            let concerned = ids.0 == id || ids.1 == id;
+            if concerned {
+                state.end(ledger);
+            }
+            !concerned
+        });
+    }
+
+    /// Checks what the host may have done to a ship through [`World::get_mut`].
+    fn check(&mut self, at: usize) {
+        let (id, slot) = self.live[at];
+        let body = self.slots[slot].body.as_deref_mut().unwrap();
+        if !body.is_sound() {
+            body.recover();
+            self.faults += 1;
+        }
+        self.ledger.limited += body.limit_speed(MAX_SPEED);
+        let same = std::mem::replace(&mut body.id, id) == id;
+        if !body.note_pose() || !same {
+            // Moved by hand, so contacts have to be searched from nothing.
+            self.forget_contacts(id);
+        }
     }
 
     /// Breaks blocks given in host coordinates. Severed parts join the world at once; a ship that
     /// loses its last block disappears.
     pub fn break_blocks(&mut self, handle: SlotHandle, cells: &[[i32; 3]]) -> Option<Broken> {
-        let damage = self.get_mut(handle)?.hull.break_blocks(cells, MIN_PART);
-        let removed = damage.removed.clone();
-        let (severed, debris) = self.take_damage(handle, damage);
-        Some(Broken {
+        self.get(handle)?;
+        self.check(self.place_of(handle));
+        let mut damage = self.get_mut(handle)?.hull.break_blocks(cells, MIN_PART);
+        let removed = std::mem::take(&mut damage.removed);
+        let mut broken = Broken {
+            debris: std::mem::take(&mut damage.debris),
+            debris_count: damage.debris_count,
+            severed: Vec::new(),
             removed,
-            severed,
-            debris,
-        })
+        };
+        if !broken.removed.is_empty() || broken.debris_count > 0 || !damage.severed.is_empty() {
+            broken.severed = self.take_damage(handle, damage.severed);
+        }
+        Some(broken)
     }
 
     /// Breaks blocks like [`World::break_blocks`], but leaves the check for loose parts to the next
     /// ticks, where it runs on the workers. This is the call for weapons.
     pub fn hit(&mut self, handle: SlotHandle, cells: &[[i32; 3]]) -> Vec<Block> {
-        let Some(body) = self.get_mut(handle) else {
+        if self.get(handle).is_none() {
             return Vec::new();
-        };
+        }
+        let at = self.place_of(handle);
+        self.check(at);
+        let id = self.live[at].0;
+        let body = self.get_mut(handle).unwrap();
         let (mut lost, mut new_brick) = (Vec::new(), false);
         for &host in cells {
             // The last block stays, so that the body keeps a mass until the next tick clears it away.
@@ -312,9 +381,13 @@ impl World {
                 new_brick |= first;
             }
         }
+        if lost.is_empty() {
+            return lost;
+        }
+        let before = body.kinetic_energy();
         body.after_damage();
-        let id = body.id;
-        self.worn.push(handle);
+        let gone = before - body.kinetic_energy();
+        self.ledger.debris += gone;
         for (ids, state) in &mut self.memory {
             if ids.0 == id || ids.1 == id {
                 state.expire(new_brick);
@@ -324,25 +397,28 @@ impl World {
     }
 
     /// Brings the world in line with a hull that lost blocks and perhaps came apart.
-    fn take_damage(&mut self, handle: SlotHandle, damage: Damage) -> (Vec<SlotHandle>, Vec<Block>) {
+    fn take_damage(&mut self, handle: SlotHandle, severed: Vec<Hull>) -> Vec<SlotHandle> {
         let body = self.get_mut(handle).unwrap();
-        let id = body.id;
+        // The body still has the mass from before.
+        let mut energy = body.kinetic_energy();
         if body.hull.blocks == 0 {
+            self.ledger.debris += energy;
             self.remove(handle);
-            return (Vec::new(), damage.debris);
+            return Vec::new();
         }
-        let parts = damage.severed.into_iter();
+        let parts = severed.into_iter();
         let parts: Vec<Box<Body>> = parts.map(|h| Box::new(body.severed(h))).collect();
+        let id = body.id;
         body.after_damage();
+        energy -= body.kinetic_energy();
         self.forget_contacts(id);
-        let severed: Vec<SlotHandle> = parts
-            .into_iter()
-            .map(|part| {
-                let id = self.name_part(handle);
-                self.insert(id, part)
-                    .expect("a part of a sound ship is sound")
-            })
-            .collect();
+        let mut severed = Vec::new();
+        for part in parts {
+            energy -= part.kinetic_energy();
+            let id = self.name_part(handle);
+            severed.push(self.admit(id, part));
+        }
+        self.ledger.debris += energy;
         for i in 0..self.characters.len() {
             if self.characters[i].aboard == Some(handle) {
                 let mut character = self.characters[i].clone();
@@ -350,7 +426,7 @@ impl World {
                 self.characters[i] = character;
             }
         }
-        (severed, damage.debris)
+        severed
     }
 
     /// An unused id for the next part of a ship, which depends on nothing but the ship and its past.
@@ -358,7 +434,7 @@ impl World {
         loop {
             let body = self.get_mut(ship).unwrap();
             body.parts += 1;
-            let mut hash = Hash::default();
+            let mut hash = Digest::default();
             hash.mix(body.id);
             hash.mix(body.parts);
             // One more round spreads the last value over all bits.
@@ -382,22 +458,22 @@ impl World {
     }
 
     fn advance(&mut self, parallel: bool) {
+        let env = self.env.tamed();
+        let limited = self.ledger.limited;
         self.stats = StepStats::default();
-        for slot in &mut self.slots {
-            if let Some(b) = &mut slot.body {
-                self.stats.bad_loads += b.drop_bad_loads() as u32;
-                if !b.is_finite() {
-                    b.recover();
-                    self.stats.faults += 1;
-                }
-            }
+        for at in 0..self.live.len() {
+            self.check(at);
+            let body = self.slots[self.live[at].1].body.as_deref_mut().unwrap();
+            self.stats.bad_loads += body.drop_bad_loads() as u32;
+            body.gather_engines();
         }
+        self.stats.faults = std::mem::take(&mut self.faults);
         let mut plan = std::mem::take(&mut self.plan);
         plan.before.clear();
         let pose = |s: &Slot| s.body.as_ref().map(|b| (b.pos, b.rot));
         plan.before.extend(self.slots.iter().map(pose));
-        self.group(&mut plan, parallel);
-        let (env, terrain) = (self.env, &self.terrain);
+        self.group(&mut plan, &env, parallel);
+        let terrain = &self.terrain;
         let groups = &mut plan.groups[..plan.count];
         if parallel {
             let step = |g: &mut Group| g.step(&env, terrain, true);
@@ -411,10 +487,12 @@ impl World {
         self.split_loose(parallel);
         self.tick += 1;
         let mut characters = std::mem::take(&mut self.characters);
+        let mut near = std::mem::take(&mut self.near);
         for c in &mut characters {
-            c.step(self, &plan.before);
+            c.step(self, &env, &plan.before, &mut near);
         }
-        self.characters = characters;
+        (self.characters, self.near) = (characters, near);
+        self.stats.limited = self.ledger.limited - limited;
         self.plan = plan;
     }
 
@@ -424,6 +502,7 @@ impl World {
         self.wreckage.terrain.clear();
         self.wreckage.splits.clear();
         self.wreckage.debris.clear();
+        self.wreckage.debris_count = 0;
         self.stats.groups = plan.count as u32;
         self.stats.pairs = plan.met.len() as u32;
         plan.moved.clear();
@@ -436,7 +515,7 @@ impl World {
             all.newton_steps += one.newton_steps;
             all.residual = all.residual.max(one.residual);
             all.stuck += one.stuck;
-            all.held_back = all.held_back.max(one.held_back);
+            all.capped += one.capped;
             all.faults += one.faults;
             self.ledger += group.ledger;
             for &(i, block) in &group.crushed {
@@ -458,6 +537,7 @@ impl World {
         for (a, b, mut state) in plan.near.drain(..) {
             let ((da, ra), (db, rb)) = (plan.moved[a], plan.moved[b]);
             state.slack -= (da - db).length() + ra + rb;
+            state.end(&mut self.ledger);
             let ids = (self.live[a].0, self.live[b].0);
             self.memory.push((ids, state));
         }
@@ -466,17 +546,22 @@ impl World {
 
     /// Removes ships of which next to nothing is left.
     fn clear_remnants(&mut self) {
-        let mut worn = std::mem::take(&mut self.worn);
-        worn.extend(self.wreckage.blocks.iter().map(|b| b.0));
-        worn.dedup();
-        for handle in worn.drain(..) {
-            if self.get(handle).is_some_and(|b| b.hull.blocks < REMNANT) {
+        for at in (0..self.live.len()).rev() {
+            let handle = self.handle(self.live[at].1);
+            let body = self.get_mut(handle).unwrap();
+            if std::mem::take(&mut body.worn) && body.hull.blocks < REMNANT {
+                self.ledger.debris += self.get(handle).unwrap().kinetic_energy();
                 let gone = self.remove(handle).unwrap();
-                let rest = gone.hull.block_list().into_iter().map(|b| (handle, b));
-                self.wreckage.debris.extend(rest);
+                self.show_debris(handle, gone.hull.block_list(), gone.hull.blocks);
             }
         }
-        self.worn = worn;
+    }
+
+    fn show_debris(&mut self, ship: SlotHandle, blocks: Vec<Block>, count: u64) {
+        let room = MAX_DEBRIS - self.wreckage.debris.len();
+        let some = blocks.into_iter().take(room).map(|b| (ship, b));
+        self.wreckage.debris.extend(some);
+        self.wreckage.debris_count += count;
     }
 
     /// Separates crushed ships whose turn it is into the parts that still hang together.
@@ -484,8 +569,14 @@ impl World {
         let tick = self.tick;
         let due = |slot: &Slot| {
             let b = slot.body.as_ref();
-            b.is_some_and(|b| b.hull.loose && tick.wrapping_add(b.id).is_multiple_of(SPLIT_EVERY))
+            b.is_some_and(|b| {
+                let turn = b.fresh || tick.wrapping_add(b.id).is_multiple_of(SPLIT_EVERY);
+                b.hull.loose && turn
+            })
         };
+        for body in self.slots.iter_mut().filter_map(|s| s.body.as_mut()) {
+            body.fresh &= body.hull.loose;
+        }
         if !self.slots.iter().any(due) {
             return;
         }
@@ -494,9 +585,10 @@ impl World {
                 return None;
             }
             let body = slot.body.as_mut()?;
+            body.fresh = false;
             let mut damage = Damage::default();
             body.hull.separate(MIN_PART, &mut damage);
-            let whole = damage.severed.is_empty() && damage.debris.is_empty();
+            let whole = damage.severed.is_empty() && damage.debris_count == 0;
             (!whole).then_some((body.id, damage))
         };
         let mut split: Vec<(u64, Damage)> = if parallel {
@@ -508,9 +600,8 @@ impl World {
         for (id, damage) in split {
             let at = self.live.binary_search_by_key(&id, |l| l.0).unwrap();
             let handle = self.handle(self.live[at].1);
-            let (parts, debris) = self.take_damage(handle, damage);
-            let debris = debris.into_iter().map(|b| (handle, b));
-            self.wreckage.debris.extend(debris);
+            let parts = self.take_damage(handle, damage.severed);
+            self.show_debris(handle, damage.debris, damage.debris_count);
             if !parts.is_empty() {
                 self.wreckage.splits.push((handle, parts));
             }
@@ -519,106 +610,87 @@ impl World {
 
     /// Takes the bodies out of their slots into groups, so that no two groups can touch this tick.
     /// Pairs that are close but belong to different groups stay in `plan.near`.
-    fn group(&mut self, plan: &mut Plan, parallel: bool) {
+    fn group(&mut self, plan: &mut Plan, env: &Env, parallel: bool) {
         let (live, slots) = (&self.live, &self.slots);
         let body = |i: usize| slots[live[i].1].body.as_deref().unwrap();
-        plan.allowance.clear();
-        plan.boxes.clear();
-        for i in 0..live.len() {
-            // Room for the present speed, for a blow that is known to come, and for a good shove on top.
-            let b = body(i);
-            let speed = (b.vel.length() + b.rim_speed()).max(b.braced);
-            let allowance = (speed + spare(&self.env)) * TICK * 1.25 + SHOVE;
-            let [lo, hi] = b.aabb();
-            plan.allowance.push(allowance);
-            plan.boxes
-                .push([lo - allowance - 1.0, hi + allowance + 1.0]);
-        }
-
-        // Sweep along x: a ship can only meet those whose box has begun and not yet ended.
-        plan.sweep.clear();
-        plan.sweep.extend(0..live.len());
-        let boxes = &plan.boxes;
-        let start = |i: usize| boxes[i][0].x;
-        plan.sweep
-            .sort_unstable_by(|&i, &j| start(i).total_cmp(&start(j)).then(i.cmp(&j)));
-        plan.open.clear();
-        plan.met.clear();
-        for &i in &plan.sweep {
-            let [lo, hi] = boxes[i];
-            plan.open.retain(|&j| boxes[j][1].x >= lo.x);
-            for &j in &plan.open {
-                let [low, high] = boxes[j];
-                if low.y <= hi.y && lo.y <= high.y && low.z <= hi.z && lo.z <= high.z {
-                    plan.met.push((i.min(j), i.max(j)));
-                }
-            }
-            plan.open.push(i);
-        }
-        plan.met.sort_unstable();
-
         let memory = &mut self.memory;
         let mut recall = |ids: (u64, u64)| {
             let at = memory.binary_search_by_key(&ids, |m| m.0).ok()?;
             Some(std::mem::take(&mut memory[at].1))
         };
         plan.near.clear();
+        plan.met.clear();
+        plan.speed.clear();
+        plan.limit.clear();
+        let limit = |speed: f64| (speed * LEVERAGE + SHOVE / TICK).min(MAX_SPEED);
         for (i, &(id, _)) in live.iter().enumerate() {
             let state = recall((id, GROUND)).unwrap_or_default();
             plan.near.push((i, FIXED, state));
+            let speed = body(i).expected_speed(env).min(MAX_SPEED);
+            plan.speed.push(speed);
+            plan.limit.push(limit(speed));
         }
-        for &(i, j) in &plan.met {
-            // The body with fewer surface blocks supplies the balls: less work for the same answer. A
-            // pair that met before keeps its order, and with it its contacts.
-            let ids = (live[i].0, live[j].0);
-            let entry = if let Some(state) = recall(ids) {
-                (i, j, state)
-            } else if let Some(state) = recall((ids.1, ids.0)) {
-                (j, i, state)
-            } else if body(j).hull.surface_blocks < body(i).hull.surface_blocks {
-                (j, i, PairState::default())
-            } else {
-                (i, j, PairState::default())
-            };
-            plan.near.push(entry);
-        }
-        self.memory.clear();
-        let allowance = &plan.allowance;
-        // Brick lists reach further than this tick needs, so that they last for some more. Whether two
-        // ships can meet now is a narrower question.
-        let refresh = |(a, b, state): &mut (usize, usize, PairState)| {
-            let needed = allowance[*a] + allowance.get(*b).unwrap_or(&0.0);
-            let other = (*b != FIXED).then(|| body(*b));
-            if state.slack < needed {
-                state.find_bricks(body(*a), other, &self.terrain, needed * 1.5);
-            }
-            state.meets = !state.bricks.is_empty()
-                && other.is_some_and(|b| state.can_meet(body(*a), b, &self.terrain, needed));
-        };
-        if parallel {
-            plan.near.par_iter_mut().for_each(refresh);
-        } else {
-            plan.near.iter_mut().for_each(refresh);
-        }
-
         plan.root.clear();
         plan.root.extend(0..live.len());
-        fn root(group: &mut [usize], mut i: usize) -> usize {
-            while group[i] != i {
-                group[i] = group[group[i]];
-                i = group[i];
+        // Ships that can meet share their fastest speed, which may bring more ships within reach.
+        loop {
+            plan.sweep_boxes(|i| body(i).aabb());
+            for at in 0..plan.fresh.len() {
+                let (i, j) = plan.fresh[at];
+                // The body with fewer surface blocks supplies the balls: less work for the same answer.
+                // A pair that met before keeps its order, and with it its contacts.
+                let ids = (live[i].0, live[j].0);
+                let entry = if let Some(state) = recall(ids) {
+                    (i, j, state)
+                } else if let Some(state) = recall((ids.1, ids.0)) {
+                    (j, i, state)
+                } else if body(j).hull.surface_blocks < body(i).hull.surface_blocks {
+                    (j, i, PairState::default())
+                } else {
+                    (i, j, PairState::default())
+                };
+                plan.near.push(entry);
             }
-            i
-        }
-        for (a, b, state) in &plan.near {
-            if state.meets {
+            let limits = &plan.limit;
+            // Brick lists reach further than this tick needs, so that they last for some more. Whether
+            // two ships can meet now is a narrower question.
+            let refresh = |(a, b, state): &mut (usize, usize, PairState)| {
+                let needed = (limits[*a] + limits.get(*b).unwrap_or(&0.0)) * TICK * 1.01;
+                let other = (*b != FIXED).then(|| body(*b));
+                if state.slack < needed {
+                    state.find_bricks(body(*a), other, &self.terrain, needed * 1.5);
+                }
+                state.meets = !state.bricks.is_empty()
+                    && other.is_some_and(|b| state.can_meet(body(*a), b, &self.terrain, needed));
+            };
+            if parallel {
+                plan.near.par_iter_mut().for_each(refresh);
+            } else {
+                plan.near.iter_mut().for_each(refresh);
+            }
+            for (a, b, _) in plan.near.iter().filter(|p| p.2.meets) {
                 let (a, b) = (root(&mut plan.root, *a), root(&mut plan.root, *b));
-                plan.root[a.max(b)] = a.min(b);
+                let (a, b) = (a.min(b), a.max(b));
+                plan.root[b] = a;
+                plan.speed[a] = plan.speed[a].max(plan.speed[b]);
             }
+            let mut grown = false;
+            for i in 0..live.len() {
+                let limit = limit(plan.speed[root(&mut plan.root, i)]);
+                grown |= limit > plan.limit[i];
+                plan.limit[i] = limit;
+            }
+            if !grown {
+                break;
+            }
+        }
+        // Whoever is not remembered by now has parted.
+        for (_, mut state) in self.memory.drain(..) {
+            state.end(&mut self.ledger);
         }
         plan.count = 0;
         plan.place.clear();
-        for i in 0..live.len() {
+        for (i, &(_, slot)) in live.iter().enumerate() {
             let r = root(&mut plan.root, i);
             let at = if r == i {
                 if plan.count == plan.groups.len() {
@@ -632,8 +704,7 @@ impl World {
             };
             let group = &mut plan.groups[at];
             plan.place.push((at, group.slots.len()));
-            group.slots.push(live[i].1);
-            group.allowance.push(plan.allowance[i]);
+            group.slots.push(slot);
         }
         let (groups, place) = (&mut plan.groups, &plan.place);
         plan.near.retain_mut(|(a, b, state)| {
@@ -653,6 +724,9 @@ impl World {
             });
             false
         });
+        for (i, &(_, slot)) in self.live.iter().enumerate() {
+            self.slots[slot].body.as_mut().unwrap().limit = plan.limit[i];
+        }
         for group in &mut plan.groups[..plan.count] {
             let slots = &mut self.slots;
             let take = |&i: &usize| slots[i].body.take().unwrap();
@@ -660,53 +734,100 @@ impl World {
         }
     }
 
-    /// Hash of everything that decides the future: ships with materials, engines and loads, terrain,
-    /// surroundings, characters, and what contacts remember. It does not depend on slots or on the
-    /// order in which ships were made.
+    /// Hash of everything that decides the future. It does not depend on slots or on the order in which
+    /// ships were made. Like every [`Digested`] type it names all fields, so none can be forgotten.
     pub fn state_hash(&self) -> u64 {
-        let mut hash = Hash::default();
-        hash.mix(self.tick);
-        hash.mix(self.terrain.hash);
-        hash.mix_all(&self.terrain.origin.to_array());
-        let env = &self.env;
-        hash.mix_all(&[
-            env.gravity,
-            env.air_density,
-            env.friction,
-            self.terrain.strength,
-        ]);
-        hash.mix(env.crushing as u64);
-        for (_, b) in self.bodies() {
-            hash.mix(b.id);
-            hash.mix(b.parts);
-            hash.mix_all(&[b.braced]);
-            hash.mix_all(&b.rot.to_array());
-            for v in [b.pos, b.vel, b.spin, b.force, b.torque] {
-                hash.mix_all(&v.to_array());
-            }
-            hash.mix(b.engines.len() as u64);
-            for e in &b.engines {
-                e.at.iter().for_each(|&v| hash.mix(v as u64));
-                match e.push {
-                    Push::Thrust(f) => hash.mix_all(&f.to_array()),
-                    Push::Lift(f) => hash.mix_all(&[f]),
+        let Self {
+            env,
+            terrain,
+            characters,
+            tick,
+            memory,
+            live,
+            // Decided by the above: bodies are hashed by id, slots are only storage.
+            slots: _,
+            free: _,
+            // Reports about the past. The ledger is never read, and faults are only counted.
+            stats: _,
+            wreckage: _,
+            ledger: _,
+            faults: _,
+            // Memory and threads.
+            plan: _,
+            pool: _,
+            near: _,
+        } = self;
+        let Terrain {
+            shape: _, // `hash` follows its blocks
+            origin,
+            strength,
+            hash,
+        } = terrain;
+        let d = &mut Digest::default();
+        (*tick, *hash, *origin, *strength).digest(d);
+        env.digest(d);
+        live.len().digest(d);
+        self.bodies().for_each(|(_, b)| b.digest(d));
+        memory.digest(d);
+        for c in characters {
+            let Character {
+                aboard,
+                grounded,
+                pos,
+                vel,
+                wish,
+                jump,
+            } = c;
+            // Which slot a ship has is chance; its id is not.
+            let ship = aboard.and_then(|h| self.get(h));
+            (ship.map_or(GROUND, |b| b.id), *grounded, *jump).digest(d);
+            (*pos, *vel, *wish).digest(d);
+        }
+        d.0
+    }
+}
+
+fn root(group: &mut [usize], mut i: usize) -> usize {
+    while group[i] != i {
+        group[i] = group[group[i]];
+        i = group[i];
+    }
+    i
+}
+
+impl Plan {
+    /// Sweeps along x for ships whose boxes, widened by what their limits allow, overlap: one can only
+    /// meet those whose box has begun and not yet ended. Pairs that are new land in `fresh`.
+    fn sweep_boxes(&mut self, bounds: impl Fn(usize) -> [DVec3; 2]) {
+        self.boxes.clear();
+        self.boxes
+            .extend(self.limit.iter().enumerate().map(|(i, l)| {
+                let ([lo, hi], reach) = (bounds(i), l * TICK + 1.0);
+                [lo - reach, hi + reach]
+            }));
+        self.sweep.clear();
+        self.sweep.extend(0..self.boxes.len());
+        let boxes = &self.boxes;
+        let start = |i: usize| boxes[i][0].x;
+        self.sweep
+            .sort_unstable_by(|&i, &j| start(i).total_cmp(&start(j)).then(i.cmp(&j)));
+        self.open.clear();
+        self.fresh.clear();
+        for &i in &self.sweep {
+            let [lo, hi] = boxes[i];
+            self.open.retain(|&j| boxes[j][1].x >= lo.x);
+            for &j in &self.open {
+                let [low, high] = boxes[j];
+                if low.y <= hi.y && lo.y <= high.y && low.z <= hi.z && lo.z <= high.z {
+                    self.fresh.push((i.min(j), i.max(j)));
                 }
             }
-            b.hull.hash(&mut |v| hash.mix(v));
+            self.open.push(i);
         }
-        for (ids, state) in &self.memory {
-            hash.mix(ids.0);
-            hash.mix(ids.1);
-            state.hash(&mut |v| hash.mix(v));
-        }
-        for c in &self.characters {
-            let ship = c.aboard.and_then(|h| self.get(h));
-            hash.mix(ship.map_or(GROUND, |b| b.id));
-            hash.mix(c.grounded as u64 | (c.jump as u64) << 1);
-            for v in [c.pos, c.vel, c.wish] {
-                hash.mix_all(&v.to_array());
-            }
-        }
-        hash.0
+        let met = &self.met;
+        self.fresh.retain(|p| met.binary_search(p).is_err());
+        self.fresh.sort_unstable();
+        self.met.extend(&self.fresh);
+        self.met.sort_unstable();
     }
 }

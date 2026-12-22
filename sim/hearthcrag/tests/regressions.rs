@@ -4,9 +4,7 @@ use glam::{DQuat, DVec3};
 use hearthcrag::body::{Body, Engine, Env, Push};
 use hearthcrag::character::Character;
 use hearthcrag::hull::{Block, Hull, Refused};
-use hearthcrag::scenery::{
-    DECK, PLATE, empty_sky, flat_ground, palette, solid_box, terrain, test_hull,
-};
+use hearthcrag::scenery::{PLATE, empty_sky, flat_ground, palette, solid_box, terrain, test_hull};
 use hearthcrag::world::{GROUND, Unwelcome, World};
 use neutron_sim::handles::SlotHandle;
 
@@ -74,8 +72,8 @@ fn a_breakup_adds_few_bodies_and_loses_no_block() {
         "{} bodies",
         world.bodies().count()
     );
-    let kept: u64 = world.bodies().map(|(_, b)| b.hull.blocks).sum();
-    let counted = kept as usize + broken.debris.len() + broken.removed.len();
+    let kept: u64 = world.bodies().map(|(_, b)| b.hull().blocks()).sum();
+    let counted = kept as usize + broken.debris_count as usize + broken.removed.len();
     assert_eq!(counted, blocks.len());
 }
 
@@ -363,13 +361,7 @@ fn the_hash_covers_everything_that_decides_the_future() {
     assert_eq!(plain, world(&|_, _| {}));
     type Change = dyn Fn(&mut World, SlotHandle);
     let changes: [&Change; 9] = [
-        &|w, s| {
-            let block = Block {
-                at: [1, 1, 1],
-                material: DECK,
-            };
-            assert!(w.get_mut(s).unwrap().hull.set_block(block));
-        },
+        &|w, s| assert_eq!(w.hit(s, &[[1, 1, 1]]).len(), 1),
         &|w, s| w.get_mut(s).unwrap().force.x = 1.0,
         &|w, s| {
             w.get_mut(s).unwrap().engines.push(Engine {
@@ -378,7 +370,7 @@ fn the_hash_covers_everything_that_decides_the_future() {
             })
         },
         &|w, _| w.env.gravity = 1.0,
-        &|w, _| w.terrain.strength *= 2.0,
+        &|w, _| w.set_terrain(terrain([-16, -4, -16], [16, 0, 16], |c| c != [0, -1, 0])),
         &|w, _| w.characters[0].wish.x = 1.0,
         &|w, _| w.characters[0].jump = true,
         &|w, _| w.characters[0].grounded = false,
@@ -391,7 +383,7 @@ fn the_hash_covers_everything_that_decides_the_future() {
 
 #[test]
 fn bad_input_is_refused_before_it_does_harm() {
-    let build = |blocks: &[Block]| Hull::build(blocks, palette()).map(|h| h.blocks);
+    let build = |blocks: &[Block]| Hull::build(blocks, palette()).map(|h| h.blocks());
     let at = |at: [i32; 3]| Block {
         at,
         material: PLATE,
@@ -407,7 +399,7 @@ fn bad_input_is_refused_before_it_does_harm() {
         kg: [0; 256],
         strength: [1.0; 256],
     };
-    let hull = |m| Hull::build(&solid_box([2; 3]), std::sync::Arc::new(m)).map(|h| h.blocks);
+    let hull = |m| Hull::build(&solid_box([2; 3]), std::sync::Arc::new(m)).map(|h| h.blocks());
     weightless.kg[7] = 1;
     assert_eq!(hull(weightless), Err(Refused::BadMaterial(PLATE)));
 

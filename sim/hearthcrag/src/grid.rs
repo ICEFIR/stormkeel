@@ -1,5 +1,6 @@
 //! One bit per block, packed in 64-block words along x.
 
+use crate::digest::digested;
 use crate::label::Run;
 
 /// Side of a collision brick in blocks. Bricks are the coarse level that contact search prunes with.
@@ -14,8 +15,11 @@ pub struct BitGrid {
     words: Vec<u64>,
 }
 
+digested!(BitGrid { dims, words } skip { stride: "follows from dims" });
+
 impl BitGrid {
     pub fn new(dims: [i32; 3]) -> Self {
+        let dims = dims.map(|d| d.max(0));
         let stride = dims[0] as usize / 64 + 2;
         let words = vec![0; stride * dims[1] as usize * dims[2] as usize];
         Self {
@@ -46,14 +50,30 @@ impl BitGrid {
         self.contains(c) && self.row(c[1], c[2])[c[0] as usize >> 6] >> (c[0] & 63) & 1 != 0
     }
 
+    /// Cells outside the grid stay empty.
     #[inline]
     pub fn set(&mut self, c: [i32; 3], on: bool) {
+        if !self.contains(c) {
+            return;
+        }
         let i = self.row_start(c[1], c[2]) + (c[0] as usize >> 6);
         let bit = 1u64 << (c[0] & 63);
         if on {
             self.words[i] |= bit
         } else {
             self.words[i] &= !bit
+        }
+    }
+
+    /// Clears the cells of a run.
+    pub fn clear_run(&mut self, run: &Run) {
+        let start = self.row_start(run.y, run.z);
+        let mut x = run.x0;
+        while x < run.x1 {
+            let end = ((x | 63) + 1).min(run.x1);
+            let bits = u64::MAX >> (64 - (end - x)) << (x & 63);
+            self.words[start + (x as usize >> 6)] &= !bits;
+            x = end;
         }
     }
 
@@ -266,6 +286,13 @@ pub struct Shape {
     pub brick_dims: [i32; 3],
     pub brick_count: Vec<u16>,
 }
+
+digested!(Shape { solid, near } skip {
+    surface: "follows from solid",
+    coarse: "follows from near",
+    brick_dims: "follows from solid",
+    brick_count: "follows from surface",
+});
 
 impl Shape {
     pub fn new(solid: BitGrid) -> Self {

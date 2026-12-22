@@ -26,7 +26,7 @@ fn a_slow_copy_of_changing_blocks_ends_up_exact() {
     let mut live: Live = test_hull(90, 21, 30).into_iter().map(place).collect();
     let solid: Vec<[i32; 3]> = live.keys().copied().collect();
     let bounds = [offset, [0, 1, 2].map(|a| offset[a] + [90, 21, 30][a])];
-    let mut snapshot = Snapshot::new(bounds);
+    let mut snapshot = Snapshot::new(bounds).unwrap();
     let mut seed = 1u64;
     let mut random = |n: usize| {
         seed = seed
@@ -67,9 +67,9 @@ fn a_slow_copy_of_changing_blocks_ends_up_exact() {
     let copied = snapshot.finish().unwrap();
     // The worker builds from its copy while the world moves on.
     change(&mut live, &mut snapshot);
-    let mut hull = copied.build(palette()).unwrap();
+    let hull = copied.build(palette()).unwrap();
     change(&mut live, &mut snapshot);
-    snapshot.catch_up(&mut hull);
+    let mut hull = snapshot.catch_up(hull).unwrap();
 
     let inside = |at: &[i32; 3]| (0..3).all(|a| at[a] >= bounds[0][a] && at[a] < bounds[1][a]);
     let expect: Live = live
@@ -82,17 +82,17 @@ fn a_slow_copy_of_changing_blocks_ends_up_exact() {
         .map(|b| (b.at, b.material))
         .collect();
     assert_eq!(got, expect);
-    assert_eq!(hull.mass, hull.recount());
+    assert_eq!(hull.mass(), hull.recount());
     // Everything derived from the blocks matches a hull built from them directly.
     hull.break_blocks(&[], 1);
     let fresh = Hull::build(&hull.block_list(), palette()).unwrap();
-    assert_eq!(hull.surface_blocks, fresh.surface_blocks);
+    assert_eq!(hull.surface_blocks(), fresh.surface_blocks());
     assert_eq!(
-        hull.shape
+        hull.shape()
             .brick_count
             .iter()
             .map(|&n| n as u64)
             .sum::<u64>(),
-        fresh.surface_blocks
+        fresh.surface_blocks()
     );
 }

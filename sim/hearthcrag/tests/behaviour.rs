@@ -184,7 +184,7 @@ fn a_tilted_ship_settles_and_stays_put() {
     );
     assert!((b.pos - pos).length() < 0.01 && b.rot.angle_between(rot) < 1e-3);
     // No block may sit deeper than a small fraction of a block.
-    let lowest = b.hull.block_list().into_iter().map(|k| {
+    let lowest = b.hull().block_list().into_iter().map(|k| {
         b.host_to_world(DVec3::from_array(k.at.map(|v| v as f64 + 0.5)))
             .y
     });
@@ -321,26 +321,26 @@ fn damage_keeps_mass_connectivity_and_momentum_exact() {
         },
     ];
     // Scattered hits never lose track of mass, surface or bricks.
-    let list = b.hull.block_list();
+    let list = b.hull().block_list();
     let hits: Vec<[i32; 3]> = list.iter().step_by(37).map(|k| k.at).collect();
-    let (before, total) = (b.angular_momentum(), b.hull.blocks);
+    let (before, total) = (b.angular_momentum(), b.hull().blocks());
     let broken = world.break_blocks(ship, &hits).unwrap();
     assert_eq!(broken.removed.len(), hits.len());
     let b = world.get(ship).unwrap();
-    let fresh = Hull::build(&b.hull.block_list(), palette()).unwrap();
-    assert_eq!(b.hull.mass, b.hull.recount());
+    let fresh = Hull::build(&b.hull().block_list(), palette()).unwrap();
+    assert_eq!(b.hull().mass(), b.hull().recount());
     assert_eq!(
-        (b.hull.blocks, b.hull.surface_blocks),
-        (fresh.blocks, fresh.surface_blocks)
+        (b.hull().blocks(), b.hull().surface_blocks()),
+        (fresh.blocks(), fresh.surface_blocks())
     );
     let gone: DVec3 = broken.removed.iter().map(|k| cell_momentum(b, k)).sum();
-    let left = total - broken.debris.len() as u64 - hits.len() as u64;
+    let left = total - broken.debris_count - hits.len() as u64;
     assert_eq!(
-        b.hull.blocks
+        b.hull().blocks()
             + broken
                 .severed
                 .iter()
-                .map(|&h| world.get(h).unwrap().hull.blocks)
+                .map(|&h| world.get(h).unwrap().hull().blocks())
                 .sum::<u64>(),
         left
     );
@@ -349,7 +349,7 @@ fn damage_keeps_mass_connectivity_and_momentum_exact() {
     // A clean cut makes two ships that together carry what the one carried, less the cut slice.
     let b = world.get(ship).unwrap();
     let slice: Vec<Block> = b
-        .hull
+        .hull()
         .block_list()
         .into_iter()
         .filter(|k| k.at[0] == 30)
@@ -377,12 +377,12 @@ fn damage_keeps_mass_connectivity_and_momentum_exact() {
     let (own, other) = (engines(ship), engines(cutaway.severed[0]));
     assert_eq!((own.len(), other.len()), (1, 1));
     assert!(own[0] != other[0]);
-    let part = &world.get(cutaway.severed[0]).unwrap().hull;
-    assert_eq!(part.mass, part.recount());
+    let part = &world.get(cutaway.severed[0]).unwrap().hull();
+    assert_eq!(part.mass(), part.recount());
     let fresh = Hull::build(&part.block_list(), palette()).unwrap();
     assert_eq!(
-        (part.surface_blocks, &part.shape.brick_count),
-        (fresh.surface_blocks, &fresh.shape.brick_count)
+        (part.surface_blocks(), &part.shape().brick_count),
+        (fresh.surface_blocks(), &fresh.shape().brick_count)
     );
 }
 
@@ -410,12 +410,12 @@ fn local_split_test_agrees_with_full_labelling() {
         if i % 3 == 0 {
             parts += hull.break_blocks(&[at], 1).severed.len();
             assert_eq!(
-                hearthcrag::label::label(&hull.shape.solid).sizes.len(),
+                hearthcrag::label::label(&hull.shape().solid).sizes.len(),
                 1,
                 "after hit {i}"
             );
         }
-        if hull.blocks < 100 {
+        if hull.blocks() < 100 {
             break;
         }
     }
@@ -590,7 +590,7 @@ fn a_ram_spends_its_energy_on_blocks() {
             lost[(*ship == b) as usize] += 1;
         }
         // Whatever leaves as debris fragments takes its motion along without passing the ledger.
-        debris += world.wreckage.debris.len() as f64;
+        debris += world.wreckage.debris_count as f64;
     }
     let (spent, l) = (start - energy(&world), world.ledger);
     println!("lost {lost:?} blocks, {debris} fragments, spent {spent:.3e} J, {l:?}");
@@ -664,8 +664,8 @@ fn draw_data_covers_every_exposed_face_once() {
                         c[v] += j;
                         let mut out = c;
                         out[q.axis] += if q.high { 1 } else { -1 };
-                        assert!(hull.shape.solid.get(c) && !hull.shape.solid.get(out));
-                        assert_eq!(hull.material[hull.cell(c)], q.material);
+                        assert!(hull.shape().solid.get(c) && !hull.shape().solid.get(out));
+                        assert_eq!(hull.material()[hull.cell(c)], q.material);
                         assert!(seen.insert((c, q.axis, q.high)), "face drawn twice");
                     }
                 }
@@ -732,7 +732,7 @@ fn soak_ten_minutes_stays_finite() {
             let ship = ships[tick as usize / 200 % ships.len()];
             if let Some(b) = world.get(ship) {
                 let hits: Vec<[i32; 3]> = b
-                    .hull
+                    .hull()
                     .block_list()
                     .iter()
                     .skip(tick as usize % 50)

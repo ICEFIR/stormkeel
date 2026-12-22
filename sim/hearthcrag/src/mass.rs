@@ -3,6 +3,8 @@
 
 use glam::{DMat3, DVec3};
 
+use crate::digest::digested;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct MassSums {
     pub mass: i64,
@@ -11,6 +13,12 @@ pub struct MassSums {
     /// Sums for xx, yy, zz, xy, yz, zx.
     second: [i64; 6],
 }
+
+digested!(MassSums {
+    mass,
+    first,
+    second
+});
 
 #[derive(Clone, Copy, Debug)]
 pub struct MassProps {
