@@ -79,6 +79,17 @@ class BlockMesh:
         out.tris = {k: [g + np.asarray(offset) for g in v] for k, v in self.tris.items()}
         return out
 
+    def turned(self, axis: str, degrees: float) -> "BlockMesh":
+        """Copy turned right-handed about a main axis through the origin."""
+        i, j = {"x": (1, 2), "y": (2, 0), "z": (0, 1)}[axis]
+        m = np.eye(3)
+        c, s = np.cos(np.radians(degrees)), np.sin(np.radians(degrees))
+        m[i, i], m[i, j], m[j, i], m[j, j] = c, -s, s, c
+        out = BlockMesh()
+        out.quads = {k: [g @ m.T for g in v] for k, v in self.quads.items()}
+        out.tris = {k: [g @ m.T for g in v] for k, v in self.tris.items()}
+        return out
+
     def add(self, other: "BlockMesh", mirror: str = "") -> None:
         """Append another mesh, optionally reflected across y and/or z (for example `"yz"`)."""
         flip = np.array([1.0, -1.0 if "y" in mirror else 1.0, -1.0 if "z" in mirror else 1.0])
