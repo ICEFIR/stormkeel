@@ -123,7 +123,7 @@ class MinecraftCopyTest(unittest.TestCase):
         shutil.copy2(SCRIPT.parents[1] / "justfile", self.root)
         tools = self.tmp / "tools"
         tools.mkdir()
-        (tools / "cargo").write_text("#!/bin/sh\n")
+        (tools / "cargo").write_text(f"#!/bin/sh\necho ran >> '{self.tmp}/cargo-ran'\n")
         (tools / "cargo").chmod(0o755)
         ships = self.root / "ships"
         (ships / "src").mkdir(parents=True)
@@ -137,15 +137,18 @@ class MinecraftCopyTest(unittest.TestCase):
 
         self.assertEqual(just("mod-gametest").returncode, 0)  # two tests passed, the mod has two
         self.assertNotEqual(just("ships-gametest").returncode, 0)  # but the ships have three
-        for built in (self.mod / "builds", ships / "builds"):
-            built.unlink()
+        traces = [self.mod / "builds", ships / "builds", self.tmp / "cargo-ran"]
+        for trace in traces:
+            trace.unlink()  # fails if it was not left
         for recipe in ("mod-gametest", "ships-gametest", "run-client", "run-server"):
             for other in (["--project", "mod"], ["--project=ships"]):
                 with self.subTest(recipe=recipe, other=other):
                     result = just(recipe, *other)
                     self.assertNotEqual(result.returncode, 0)
                     self.assertIn("the project is chosen already", result.stderr)
-        self.assertFalse((self.mod / "builds").exists() or (ships / "builds").exists())  # refused before anything is built
+        for recipe in ("mod-gametest", "ships-gametest"):  # nobody can ask for the check instead of the tests
+            self.assertNotEqual(just(recipe, "check:gameTestServer").returncode, 0)
+        self.assertEqual([trace for trace in traces if trace.exists()], [])  # all refused before anything is built
 
     def test_a_later_build_does_not_change_a_running_copy(self) -> None:
         old = self.start("server", MINECRAFT_PORT="25701")

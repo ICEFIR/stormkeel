@@ -222,7 +222,10 @@ def main(argv: list[str]) -> None:
     options, game_args = parser.parse_args(argv[:split]), argv[split + 1:]
     if len(options.project or []) > 1:  # each recipe names its own, so its name says what ran
         fail("the project is chosen already; use the recipe of the other project")
-    name, run = (options.project or ["mod"])[0], options.run
+    name = (options.project or ["mod"])[0]
+    # "check:gameTestServer" only checks the options. It is part of the first word, which the recipe writes, so that no
+    # option of a caller can turn a test run into a mere check.
+    run, only_check = options.run.removeprefix("check:"), options.run.startswith("check:")
     project = ROOT / name
     if not re.fullmatch(r"[a-z]\w*", run):
         fail(f"'{run}' is not a run")
@@ -234,6 +237,9 @@ def main(argv: list[str]) -> None:
             fail(f"game tests do not accept {' '.join(refused)}: it could skip or change what is tested")
         for name in ("JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS"):  # the same options through a side door
             os.environ.pop(name, None)
+
+    if only_check:
+        return
 
     runs = project / "runs"
     runs.mkdir(parents=True, exist_ok=True)
