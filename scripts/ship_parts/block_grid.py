@@ -110,7 +110,7 @@ ILORA_KINDS: dict[str, Kind] = {  # the fae fleet
     **{f"pane_{c}": Kind(tile, f"neutron:gallery_window[lights={c}]", steep=f"neutron:gallery_window_steep_slope[lights={c}]")  # dark, with two small lights
        for c, tile in (("white", "lamp"), ("blue", "sapphire"), ("amber", "gilt"))},
     "channel": _PANE,  # carries energy; never a window
-    "focus": Kind("crystal_off", f"{_CRYSTAL}[lit=false]", f"{_CRYSTAL}_slab[lit=false]"),
+    "focus": _PANE,  # glows softly at rest, dimmer than the conduit that leads to it
     "cut_crystal": Kind("sapphire_hot", other="neutron:cut_crystal"),
     **{f"spire_{part}": Kind("ivory", other=f"neutron:crystal_spire[part={part}]") for part in ("base", "shaft", "tip")},
     **{f"hinge_{part}": Kind("gold", other=f"neutron:petal_hinge[axis=x,part={part}]") for part in ("axle", "drum")},
