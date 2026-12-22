@@ -123,6 +123,7 @@ public final class BuildingBlocks {
     public static final DeferredBlock<Block> BRASS_PLATE = block("brass_plate", BuildingBlocks::brass);
     public static final DeferredBlock<Block> BRASS_WINDOW = block("brass_window", BuildingBlocks::hearth);
     public static final DeferredBlock<Block> RED_CANVAS = block("red_canvas", BuildingBlocks::canvas);
+    public static final DeferredBlock<Block> CRIMSON_CANVAS = block("crimson_canvas", BuildingBlocks::canvas);
     public static final DeferredBlock<RotatedPillarBlock> RED_CANVAS_SEAM = add("red_canvas_seam", RotatedPillarBlock::new, BuildingBlocks::canvas);
     public static final DeferredBlock<Block> CREAM_PLASTER = block("cream_plaster", BuildingBlocks::plaster);
     public static final DeferredBlock<Block> OXBLOOD_PANEL =
