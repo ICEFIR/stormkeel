@@ -64,7 +64,7 @@ class RealTextures(unittest.TestCase):
                 z.writestr(f"assets/create/textures/block/{name}.png", png(px))
                 z.writestr(f"assets/create/models/block/{name}.json", json.dumps({"textures": {"all": f"create:block/{name}"}}))
                 z.writestr(f"assets/create/blockstates/{name}.json", json.dumps({"variants": {"": {"model": f"create:block/{name}"}}}))
-            for texture in {m.cut_skin for m in bb.BLOCKS if m.base}:   # shapes of ours in another game's texture
+            for texture in bb.catalogue()["borrowed_textures"]:   # shapes of ours in another game's texture
                 space, path = texture.split(":")
                 z.writestr(f"assets/{space}/textures/{path}.png", png(self.stone))
             for parent in {r["parent"].removeprefix("minecraft:") for r in bb.resources().values() if str(r.get("parent", "")).startswith("minecraft:block/")}:
