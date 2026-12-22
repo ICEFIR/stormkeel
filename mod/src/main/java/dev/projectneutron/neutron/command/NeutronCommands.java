@@ -21,7 +21,7 @@ import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import java.util.List;
 
 /**
- * Live `/neutron` server command tree calling directly into the Rust SIMD `NativeSimBridge` (ABI v10).
+ * Live `/neutron` server command tree calling directly into the Rust SIMD `NativeSimBridge`.
  *
  * Subcommands:
  * - `/neutron status`
