@@ -11,7 +11,7 @@ import zipfile
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import building_blocks as bb  # noqa: E402
-from ship_parts.game_textures import GameFiles, glow_of  # noqa: E402
+from ship_parts.game_textures import SIDES, GameFiles, glow_of  # noqa: E402
 
 FILES = {
     "blockstates/post": {"variants": {"axis=y": {"model": "minecraft:block/post"}, "axis=x": {"model": "minecraft:block/post", "x": 90}}},
@@ -23,6 +23,9 @@ FILES = {
     "blockstates/copper_bulb": {"variants": {"lit=false,powered=false": {"model": "block/cold"}, "lit=true,powered=true": {"model": "block/hot"}}},
     "blockstates/riddle": {"variants": {"mood=glad": {"model": "block/hot"}, "mood=sad": {"model": "block/cold"}}},
     "blockstates/gate": {"multipart": [{"when": {"up": "false"}, "apply": {"model": "block/hot"}}, {"when": {"up": "true"}, "apply": {"model": "block/cold"}}]},
+    "blockstates/dial": {"variants": {f"pose={n}": {"model": f"block/dial_{n}"} for n in ("plain", "turned", "shifted")}},
+    **{f"models/block/dial_{n}": {"textures": {"all": "block/dial"}, "elements": [{"from": [0, 0, 0], "to": [16, 16, 16], "faces": {"south": {"texture": "#all"} | extra}}]}
+       for n, extra in (("plain", {}), ("turned", {"rotation": 90}), ("shifted", {"uv": [8, 0, 24, 16]}))},
     "models/block/post": {"parent": "minecraft:block/column", "textures": {"end": "minecraft:block/post_top", "side": "minecraft:block/post_side"}},
     "models/block/column": {"parent": "block/cube", "textures": {"particle": "#side", "up": "#end", "north": "#side"}},
     "models/block/cube": {},
@@ -72,6 +75,35 @@ class GameTextures(unittest.TestCase):
         for block in ("riddle", "oven[heat=1]", "lamp[lit=maybe]", "lamp[heat=1]", "neutron:riveted_iron[lit=true]"):
             with self.subTest(block), self.assertRaises(KeyError):
                 self.files.faces(block)
+
+    def _row(self, block: str, side: str, point: tuple[float, float, float]) -> float:
+        """Pixel row of the texture shown at a point of the unit block, 0 at the top."""
+        s = self.files.sides(block)[side]
+        return 16 * ((sum(a * b for a, b in zip(s.down, point)) + s.offset[1]) % 1)
+
+    def test_a_turned_block_turns_its_texture(self) -> None:
+        for foot, (toward, _, _) in SIDES.items():
+            block = f"neutron:ember_seam[facing={foot}]"
+            near = tuple(0.5 + t * (0.5 - 2.5 / 16) for t in toward)   # in the bright line, 2.5 pixels from the foot
+            for side, (outward, _, _) in SIDES.items():
+                with self.subTest(foot=foot, side=side):
+                    level = abs(sum(a * b for a, b in zip(toward, outward)))
+                    self.assertEqual("neutron:block/ember_seam" + "_end" * level, self.files.sides(block)[side].texture)
+                    if not level:
+                        self.assertAlmostEqual(13.5, self._row(block, side, near))
+
+    def test_a_pillar_runs_along_its_axis(self) -> None:
+        for axis, ends, along in (("x", ("east", "west"), 0), ("y", ("up", "down"), 1), ("z", ("north", "south"), 2)):
+            for side, shown in self.files.sides(f"neutron:holdstone_pillar[axis={axis}]").items():
+                self.assertEqual(side in ends, shown.texture.endswith("_end"), (axis, side))
+                if side not in ends:
+                    self.assertEqual(1, abs(shown.down[along]), (axis, side))
+
+    def test_a_face_can_turn_and_shift_its_texture(self) -> None:
+        plain, turned, shifted = (self.files.sides(f"dial[pose={n}]")["south"] for n in ("plain", "turned", "shifted"))
+        self.assertEqual(((1, 0, 0), (0, -1, 0)), (plain.right, plain.down))
+        self.assertEqual(((0, -1, 0), (-1, 0, 0)), (turned.right, turned.down))   # a quarter clockwise: its top is on the right
+        self.assertEqual((0.5, 0.0), shifted.offset)
 
     def test_only_the_lit_state_of_a_light_counts(self) -> None:
         for block, glows in (("campfire", True), ("campfire[facing=east,lit=true]", True), ("campfire[lit=false]", False), ("copper_bulb", False), ("copper_bulb[lit=true,powered=true]", True)):

@@ -92,7 +92,10 @@ class RealTextures(unittest.TestCase):
 
     def _scene(self, second_block: str) -> Path:
         """Two walls side by side in different paints, seen by the camera `front`."""
+        stereo = bpy.context.scene.render.use_multiview
+        bpy.ops.wm.read_factory_settings(use_empty=True)
         scene, blend = bpy.context.scene, self.dir / "ship.blend"
+        scene.render.use_multiview = stereo
         for i, (paint, block) in enumerate((("DW_rock", "create:stone"), ("KD_rib", second_block))):
             m = bpy.data.materials.new(paint)
             m["block"] = block
@@ -130,6 +133,35 @@ class RealTextures(unittest.TestCase):
         for wall in (got[:, :32], got[:, 32:]):   # two paints of one block both show it
             self.assertGreater(np.corrcoef(wall.ravel(), texture.ravel())[0, 1], 0.9)
         self.assertNotIn(str(self.dir).encode(), (self.dir / "still.png").read_bytes())
+
+    def test_a_picture_linked_to_the_scene_does_not_overwrite_it(self) -> None:
+        for link in ("hardlink_to", "symlink_to"):
+            with self.subTest(link):
+                blend = self._scene("create:stone")
+                (self.dir / "still.png").unlink(missing_ok=True)
+                getattr(self.dir / "still.png", link)(blend)
+                done, left = self._preview(blend)
+                self.assertEqual((0, set()), (done.returncode, left), done.stderr)
+                self.assertTrue((self.dir / "still.png").read_bytes().startswith(b"\x89PNG"))
+
+    def test_a_stereo_scene_still_gives_one_picture(self) -> None:
+        bpy.context.scene.render.use_multiview = True
+        done, left = self._preview(self._scene("create:stone"))
+        self.assertEqual((0, set()), (done.returncode, left), done.stderr)
+        self.assertTrue((self.dir / "still.png").exists())
+
+    def test_a_seam_shines_along_the_edge_its_foot_points_at(self) -> None:
+        """Seen from the south: east is on the right, up is up."""
+        edges = {"east": np.s_[:, 26:30], "west": np.s_[:, 2:6], "up": np.s_[2:6, :], "down": np.s_[26:30, :]}
+        for facing, edge in edges.items():
+            with self.subTest(facing):
+                done, _ = self._preview(self._scene(f"neutron:ember_seam[facing={facing}]"))
+                self.assertEqual(0, done.returncode, done.stderr)
+                im = bpy.data.images.load(str(self.dir / "still.png"))
+                red = np.array(im.pixels[:]).reshape(32, 64, 4)[::-1, 32:, 0]
+                bpy.data.images.remove(im)
+                for other, there in edges.items():
+                    self.assertEqual(other == facing, red[there].mean() > 0.6, f"{other}: {red[there].mean():.2f}")
 
     def test_an_error_leaves_nothing_behind(self) -> None:
         done, left = self._preview(self._scene("create:no_such_block"))

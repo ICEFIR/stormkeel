@@ -9,8 +9,10 @@ to save a scene: other games' pixels must not end up in this public repository.
 from __future__ import annotations
 
 import argparse
+import os
 from pathlib import Path
 import sys
+import tempfile
 
 import bpy
 
@@ -64,8 +66,8 @@ def main() -> None:
     ap.add_argument("--gpu", action="store_true")
     ap.add_argument("--jars", type=Path, nargs="+", default=(), help="other game files than those of the mod's own build")
     args = ap.parse_args(sys.argv[sys.argv.index("--") + 1:])
-    if args.out.suffix != ".png":
-        ap.error("--out must be a .png")
+    if args.out.suffix != ".png" or args.blend.suffix != ".blend":
+        ap.error("the scene must be a .blend and --out a .png")
     bpy.ops.wm.open_mainfile(filepath=str(args.blend.resolve()), load_ui=False, use_scripts=False)
     scene = bpy.context.scene
     if args.camera:
@@ -78,13 +80,19 @@ def main() -> None:
         scene.cycles.samples = args.samples
     if args.gpu:
         use_gpu(scene)
+    render = scene.render
     for tree in bpy.data.node_groups:   # a scene's own file outputs would write beside the picture
         for node in tree.nodes:
             node.mute |= node.type == "OUTPUT_FILE"
-    scene.render.image_settings.media_type, scene.render.image_settings.file_format = "IMAGE", "PNG"
-    scene.render.use_stamp_filename = False   # a PNG would name the scene's folder
-    scene.render.filepath = str(args.out.resolve())
-    bpy.ops.render.render(write_still=True)
+    render.use_multiview = render.use_sequencer = False   # one picture, of this scene
+    render.image_settings.media_type, render.image_settings.file_format = "IMAGE", "PNG"
+    render.use_file_extension = True
+    render.use_stamp_filename = False   # a PNG would name the scene's folder
+    out = args.out.absolute()
+    with tempfile.TemporaryDirectory(dir=out.parent) as td:   # never into an existing file: `out` may be a link to the scene
+        render.filepath = str(Path(td) / "picture.png")
+        bpy.ops.render.render(write_still=True)
+        os.replace(render.filepath, out)
 
 
 if __name__ == "__main__":

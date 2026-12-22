@@ -14,7 +14,7 @@ import json
 import os
 from pathlib import Path
 import tempfile
-from typing import Any
+from typing import Any, NamedTuple
 import zipfile
 
 import building_blocks
@@ -40,6 +40,41 @@ UNUSUAL: dict[str, dict[str, str]] = {f"minecraft:{k}": {"lit": "true"} for k in
     "minecraft:light": {"level": "15"}, "create:smart_chute": {"powered": "true"}}
 MODELED = ("minecraft:lantern", "minecraft:chain")   # no flat texture fits their outline; they keep the painted colors
 MODELED_ENDS = ("_bars", "_door", "_trapdoor", "_ladder", "_scaffolding")   # drawn as solid parts, so holes in the texture are not glass
+
+
+Vec = tuple[float, float, float]
+# Sides of a block in the game's axes (x east, y up, z south): outward direction, and which way a texture's right and
+# down run across it when nothing is turned.
+SIDES: dict[str, tuple[Vec, Vec, Vec]] = {
+    "down": ((0, -1, 0), (1, 0, 0), (0, 0, -1)), "up": ((0, 1, 0), (1, 0, 0), (0, 0, 1)), "north": ((0, 0, -1), (-1, 0, 0), (0, -1, 0)),
+    "south": ((0, 0, 1), (1, 0, 0), (0, -1, 0)), "west": ((-1, 0, 0), (0, 0, 1), (0, -1, 0)), "east": ((1, 0, 0), (0, 0, -1), (0, -1, 0)),
+}
+
+
+class Side(NamedTuple):
+    """Texture on one side of a placed block. At point `p`, in blocks, it shows `u = right.p + offset[0]`, `v = down.p + offset[1]`."""
+
+    texture: str
+    right: Vec
+    down: Vec
+    offset: tuple[float, float] = (0.0, 0.0)
+
+
+def _dot(a: Iterable[float], b: Iterable[float]) -> float:
+    return sum(x * y for x, y in zip(a, b))
+
+
+def _times(v: Vec, k: float) -> Vec:
+    return tuple(k * c for c in v)
+
+
+def _turned(v: Vec, x: int, y: int) -> Vec:
+    """Direction after a blockstate's `x` and `y` turns: x takes up to north, y takes north to east."""
+    for _ in range(x // 90):
+        v = (v[0], v[2], -v[1])
+    for _ in range(y // 90):
+        v = (-v[2], v[1], v[0])
+    return v
 
 
 class GameFiles:
@@ -134,26 +169,69 @@ class GameFiles:
         extra = ",".join(f"{k}={v}" for k, v in sorted(state.items()) if usual.get(k) != v)
         return f"{plain}[{extra}]" if extra else plain
 
-    def _skin(self, entry: Any) -> tuple[str, str]:
-        model = (entry[0] if isinstance(entry, list) else entry)["model"]
+    def _model(self, name: str) -> tuple[dict[str, str], list[dict[str, Any]]]:
+        """Textures and elements of a model with all its parents."""
         skin: dict[str, str] = {}
-        while model:
-            space, name = _split(model)
-            if name.startswith("builtin/"):
-                break
-            data = self._json(space, "models", name)
+        elements: list[dict[str, Any]] = []
+        while name and not _split(name)[1].startswith("builtin/"):
+            space, path = _split(name)
+            data = self._json(space, "models", path)
             skin = data.get("textures", {}) | skin
-            model = data.get("parent", "")
+            elements = elements or data.get("elements", [])
+            name = data.get("parent", "")
+        return skin, elements
+
+    def _skin(self, entry: Any) -> tuple[str, str]:
+        skin, _ = self._model((entry[0] if isinstance(entry, list) else entry)["model"])
 
         def pick(keys: tuple[str, ...]) -> str:
-            ref = next((skin[k] for k in keys if k in skin), "")
-            while ref.startswith("#"):
-                ref = skin.get(ref[1:], "")
+            ref = _texture(skin, next((skin[k] for k in keys if k in skin), ""))
             if not ref:
                 raise KeyError(f"no texture among {sorted(skin)}")
-            return ":".join(_split(ref))
+            return ref
 
         return pick(SIDE), pick(TOP)
+
+    def sides(self, block: str) -> dict[str, Side]:
+        """What each side of a placed block shows, turned as its state turns the model."""
+        plain, state = self.resolve(block)
+        entry = self._entry(plain, state)
+        entry = entry[0] if isinstance(entry, list) else entry
+        skin, elements = self._model(entry["model"])
+        side, top = self._skin(entry)
+        out = {}
+        for name, (outward, right, down) in SIDES.items():
+            shown = Side(top if name in ("up", "down") else side, right, down)
+            area, element = max(((abs(_dot(right, e["to"]) - _dot(right, e["from"])) * abs(_dot(down, e["to"]) - _dot(down, e["from"])), e)
+                                 for e in elements if name in e.get("faces", {}) and "rotation" not in e), key=lambda c: c[0], default=(0, {}))
+            if area >= 128 and not plain.endswith(MODELED_ENDS):   # smaller parts say little about a whole side
+                shown = _drawn(element, element["faces"][name], shown, skin)
+            x, y = entry.get("x", 0), entry.get("y", 0)
+            world = next(n for n, (o, _, _) in SIDES.items() if o == _turned(outward, x, y))
+            if entry.get("uvlock"):
+                out[world] = Side(shown.texture, *SIDES[world][1:])
+            else:
+                out[world] = shown._replace(right=_turned(shown.right, x, y), down=_turned(shown.down, x, y))
+        return out
+
+
+def _texture(skin: dict[str, str], ref: str) -> str:
+    while ref.startswith("#"):
+        ref = skin.get(ref[1:], "")
+    return ":".join(_split(ref)) if ref else ""
+
+
+def _drawn(element: dict[str, Any], face: dict[str, Any], plain: Side, skin: dict[str, str]) -> Side:
+    """A side as a model's own face draws it, with the face's turn, mirroring and place in the texture; never stretched."""
+    middle = [(a + b) / 32 for a, b in zip(element["from"], element["to"])]
+    right, down = plain.right, plain.down
+    at = _dot(right, middle), _dot(down, middle)
+    for _ in range(face.get("rotation", 0) // 90):   # clockwise
+        right, down = down, _times(right, -1)
+    if "uv" in face:
+        u0, v0, u1, v1 = face["uv"]
+        right, down, at = _times(right, 1 if u1 >= u0 else -1), _times(down, 1 if v1 >= v0 else -1), ((u0 + u1) / 32, (v0 + v1) / 32)
+    return Side(_texture(skin, face["texture"]) or plain.texture, right, down, ((at[0] - _dot(right, middle)) % 1, (at[1] - _dot(down, middle)) % 1))
 
 
 def _split(name: str) -> tuple[str, str]:
@@ -211,47 +289,96 @@ def load_tile(files: GameFiles, texture: str, inks: str = "") -> tuple[Any, Any 
 def real_material(files: GameFiles, block: str) -> Any:
     """The ships' clean matte response around a block's real side and top, one texture per whole block of object space."""
     import bpy
-    side, top = files.faces(block)
+    sides = files.sides(block)
     m = bpy.data.materials.new(files.key(block))
     m.use_nodes = True
     nt = m.node_tree
-    new, link = nt.nodes.new, nt.links.new
+    link = nt.links.new
     bsdf = nt.nodes["Principled BSDF"]
     for key, value in (("Metallic", 0.0), ("Roughness", 0.86), ("Specular IOR Level", 0.14)):
         bsdf.inputs[key].default_value = value
-    coord, split = new("ShaderNodeTexCoord"), new("ShaderNodeSeparateXYZ")
-    link(coord.outputs["Normal"], split.inputs["Vector"])
-    level, flat = new("ShaderNodeMath"), new("ShaderNodeMath")
-    level.operation, flat.operation, flat.inputs[1].default_value = "ABSOLUTE", "GREATER_THAN", 0.7
-    link(split.outputs["Z"], level.inputs[0])
-    link(level.outputs[0], flat.inputs[0])
+    uv, facing = _uv(nt, sides)
 
-    def sample(images: tuple[Any, Any]) -> Any:
-        """Color of a pair of images, the second one on level faces. Box projection turns sides the right way round but tops by a quarter."""
-        nodes = []
-        for im, projection in zip(images, ("BOX", "FLAT")):
-            tex = new("ShaderNodeTexImage")
-            tex.image, tex.interpolation, tex.projection = im, "Closest", projection
-            link(coord.outputs["Object"], tex.inputs["Vector"])
-            nodes.append(tex)
-        return [_mix(nt, flat.outputs[0], *(n.outputs[out] for n in nodes)) for out in ("Color", "Alpha")]
+    def sample(images: dict[str, Any]) -> list[Any]:
+        """Color and alpha of the texture on the side being drawn."""
+        color = alpha = None
+        for texture, im in images.items():
+            tex = nt.nodes.new("ShaderNodeTexImage")
+            tex.image, tex.interpolation = im, "Closest"
+            link(uv, tex.inputs["Vector"])
+            here = facing[texture]
+            color = _mix(nt, here, color, tex.outputs["Color"]) if color else tex.outputs["Color"]
+            alpha = _mix(nt, here, alpha, tex.outputs["Alpha"]) if alpha else tex.outputs["Alpha"]
+        return [color, alpha]
 
     strength, inks = glow_of(files, block)
-    (side_im, side_glow), (top_im, top_glow) = load_tile(files, side, inks), load_tile(files, top, inks)
+    tiles = {texture: load_tile(files, texture, inks) for texture in facing}
+    images = {texture: im for texture, (im, _) in tiles.items()}
     modeled = files.resolve(block)[0].endswith(MODELED_ENDS) and "glass" not in block
-    see_through = not modeled and any(_pixels(im)[:, 3].min() < 0.99 for im in (side_im, top_im))
+    see_through = not modeled and any(_pixels(im)[:, 3].min() < 0.99 for im in images.values())
     if modeled:  # their holes take the metal's own color
-        for im in (side_im, top_im):
+        for im in images.values():
             _fill_holes(im)
-    color, alpha = sample((side_im, top_im))
+    color, alpha = sample(images)
     link(color, bsdf.inputs["Base Color"])
     if see_through:
         link(alpha, bsdf.inputs["Alpha"])
     if strength:
-        link(sample((side_glow or side_im, top_glow or top_im))[0], bsdf.inputs["Emission Color"])
+        link(sample({texture: glow or im for texture, (im, glow) in tiles.items()})[0], bsdf.inputs["Emission Color"])
         bsdf.inputs["Emission Strength"].default_value = strength
-    m.diffuse_color = (*_mean(_pixels(side_im)), 1.0)
+    m.diffuse_color = (*_mean(_pixels(images[sides["south"].texture])), 1.0)
     return m
+
+
+def _uv(nt: Any, sides: dict[str, Side]) -> tuple[Any, dict[str, Any]]:
+    """Texture coordinate of the side a surface faces, in object space where one unit is a block, and for each texture where it shows."""
+    new, link = nt.nodes.new, nt.links.new
+
+    def math(operation: str, a: Any, b: Any = 0.0) -> Any:
+        node = new("ShaderNodeMath")
+        node.operation = operation
+        for socket, value in zip(node.inputs, (a, b)):
+            if isinstance(value, (int, float)):
+                socket.default_value = value
+            else:
+                link(value, socket)
+        return node.outputs[0]
+
+    def vector(operation: str, a: Any, b: Any) -> Any:
+        node = new("ShaderNodeVectorMath")
+        node.operation = operation
+        for socket, value in ((node.inputs[0], a), (node.inputs["Scale" if operation == "SCALE" else 1], b)):
+            if isinstance(value, tuple):
+                socket.default_value = value
+            else:
+                link(value, socket)
+        return node.outputs["Value" if operation == "DOT_PRODUCT" else "Vector"]
+
+    coord, normal = new("ShaderNodeTexCoord"), new("ShaderNodeSeparateXYZ")
+    link(coord.outputs["Normal"], normal.inputs["Vector"])
+    x, y, z = normal.outputs
+    level = math("GREATER_THAN", math("ABSOLUTE", z), 0.7)
+    upright = math("SUBTRACT", 1.0, level)
+    along_x = math("MULTIPLY", upright, math("GREATER_THAN", math("ABSOLUTE", x), math("ABSOLUTE", y)))
+    along_y = math("SUBTRACT", upright, along_x)
+    here = {}
+    for ahead, behind, axis, value in (("up", "down", level, z), ("east", "west", along_x, x), ("north", "south", along_y, y)):
+        here[ahead] = math("MULTIPLY", axis, math("GREATER_THAN", value, 0.0))
+        here[behind] = math("SUBTRACT", axis, here[ahead])
+
+    blender = lambda v: (float(v[0]), float(-v[2]), float(v[1]))   # y runs north and z up; images are read from the bottom
+    rows: list[Any] = [None, None, None]
+    shows: dict[str, Any] = {}
+    for name, side in sides.items():
+        values = blender(side.right), blender(_times(side.down, -1)), (float(side.offset[0]), float(-side.offset[1]), 0.0)
+        for i, value in enumerate(values):
+            part = vector("SCALE", value, here[name])
+            rows[i] = vector("ADD", rows[i], part) if rows[i] else part
+        shows[side.texture] = math("ADD", shows[side.texture], here[name]) if side.texture in shows else here[name]
+    point = new("ShaderNodeCombineXYZ")
+    for socket, row in zip(point.inputs, rows[:2]):
+        link(vector("DOT_PRODUCT", coord.outputs["Object"], row), socket)
+    return vector("ADD", point.outputs[0], rows[2]), shows
 
 
 def glow_of(files: GameFiles, block: str) -> tuple[float, str]:
