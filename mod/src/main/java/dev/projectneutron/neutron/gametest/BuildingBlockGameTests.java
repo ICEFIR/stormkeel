@@ -573,15 +573,15 @@ public final class BuildingBlockGameTests {
             helper.setBlock(middle.relative(face), Blocks.AIR);
             BlockState spire = click(helper, BuildingBlocks.CRYSTAL_SPIRE.get(), middle, face, at, NORTHWARD);
             helper.assertTrue(spire.getValue(BlockStateProperties.FACING) == face, "on the " + face + " side: " + spire);
+            helper.setBlock(middle.relative(face), Blocks.AIR);
             for (Direction end : new Direction[] {face, face.getOpposite()}) {   // carried on at its head, and at its foot
-                BlockPos piece = new BlockPos(2, 7, 2);   // free on all sides
+                BlockPos piece = middle.above(2);
                 helper.setBlock(piece, spire);
                 BlockState next = click(helper, BuildingBlocks.CRYSTAL_SPIRE.get(), piece, end, at, NORTHWARD);
                 helper.assertTrue(next.getValue(BlockStateProperties.FACING) == face, "a spire pointing " + face + ", carried on at its " + end + " end: " + next);
                 helper.setBlock(piece.relative(end), Blocks.AIR);
                 helper.setBlock(piece, Blocks.AIR);
             }
-            helper.setBlock(middle.relative(face), Blocks.AIR);
             helper.assertTrue(crystal.getValue(BlockStateProperties.FACING) == face && barrel.getValue(BlockStateProperties.FACING) == face && hinge.getValue(Fitting.Hinge.AXIS) == face.getAxis(), "on the " + face + " side: " + crystal + ", " + barrel + ", " + hinge);
         }
         helper.succeed();
