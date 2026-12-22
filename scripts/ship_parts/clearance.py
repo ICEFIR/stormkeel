@@ -12,6 +12,7 @@ from math import ceil, inf, nextafter
 import numpy as np
 
 from ship_parts import ship_check
+from ship_parts.block_grid import AIR, Blocks
 from ship_parts.block_mesh import BlockMesh
 from ship_parts.motion import Node, Pose, moved, world_matrices
 
@@ -389,6 +390,18 @@ def check_motion(s: Sweep, tracks: Tracks, stretches: list[tuple[float, float]] 
 CONTACT = 0.02   # blocks between a load and what bears, carries or pushes it that still count as touching
 STRIDE = 0.1     # blocks anything may travel between two looks at a load
 TOUCH = 1e-4     # depth and overlap up to this are only touching, as in the program
+
+
+def mount_contacts(meshes: dict[str, BlockMesh], own: list[Node], still: Blocks, tracks: Tracks) -> list[str]:
+    """Where one mount, all of whose nodes are `own`, meets itself or the ship that stands `still` round it, at any moment of `tracks`.
+
+    Only what lies within its reach is looked at, so this takes a second on a large ship."""
+    s, at = Sweep(meshes, own), np.array(own[0].at)
+    seen = np.concatenate([s.posed([n.name for n in own if n.mesh], pose_from(tracks, t)).reshape(-1, 3) for t in corners(tracks)])
+    reach, low = np.linalg.norm(seen - at, axis=1).max() + 2, seen[:, 2].min() - 2
+    near = Blocks()
+    near.cells = {c: b for c, b in still.cells.items() if b is not AIR and c[2] >= low and np.hypot(c[0] - at[0], c[1] - at[1]) < reach}
+    return check_motion(Sweep({**meshes, "Ship": near.mesh()}, [Node("Ship", mesh="Ship"), *own]), tracks)
 
 
 def _boxes(boxes: np.ndarray, matrix: np.ndarray) -> np.ndarray:

@@ -4,9 +4,11 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 
+import numpy as np
+
 from ship_parts.block_grid import Blocks, join, once
 from ship_parts.block_mesh import BlockMesh
-from ship_parts.motion import Node
+from ship_parts.motion import Node, Pose, Travel, world_matrices
 from ship_parts.named_blocks import Named
 
 
@@ -20,6 +22,7 @@ class Ship:
     moving: set[str] = field(default_factory=set)
     nodes: list[Node] = field(default_factory=list)
     meshes: dict[str, BlockMesh] = field(default_factory=dict)
+    travel: Travel = field(default_factory=dict)  # least and most of a joint, by its `travel`
     over: dict[str, set[str]] = field(default_factory=dict)  # part: the parts it is let into
 
     def add(self, name: str, blocks: Blocks, moving: bool = False) -> None:
@@ -34,6 +37,15 @@ class Ship:
         for n in nodes:
             once(taken, n.name, n)
             self.nodes.append(n)
+
+    def world(self, pose: Pose) -> dict[str, np.ndarray]:
+        """Where every node stands in a pose; refused when a joint leaves its travel."""
+        key = {n.name: n.travel for n in self.nodes}
+        for name, value in pose.items():
+            low, high = self.travel.get(key.get(name, ""), (-np.inf, np.inf))
+            if not low <= value <= high:
+                raise ValueError(f"{name} = {value:g} leaves its travel, {low:g} to {high:g}")
+        return world_matrices(self.nodes, pose)
 
     def merged(self, moving: bool = True) -> Blocks:
         """All parts in one grid; refused when a part takes a cell it was not let into."""

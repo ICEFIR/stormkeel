@@ -18,17 +18,16 @@ class Pen:
     on: "Named"
     name: str
 
-    def at(self, x: int, d: int, z: int, kind: str, shape: str = "cube", facing: int = SOUTH) -> None:
-        cell = self.on.cell(x, d, z)
-        if self.on.exclusive and cell in self.on.cells:
-            raise ValueError(f"the {self.name} would replace the {self.on.owner[cell]} at {cell}")
-        self.on.put(*cell, kind, shape, facing)
-        self.on.owner[cell] = self.name
+    def at(self, x: int, d: int, z: int, kind: str, shape: str = "cube", facing: int = SOUTH, top: bool = False) -> None:
+        self.put(*self.on.cell(x, d, z), kind, shape, facing, top)
 
     def put(self, x: int, y: int, z: int, kind: str, shape: str = "cube", facing: int = SOUTH, top: bool = False) -> None:
         """As `Blocks.put`, in the grid's own coordinates."""
-        self.on.put(x, y, z, kind, shape, facing, top)
-        self.on.owner[x, y, z] = self.name
+        cell = x, y, z
+        if self.on.exclusive and cell in self.on.cells:
+            raise ValueError(f"the {self.name} would replace the {self.on.owner.get(cell, 'block without a name')} at {cell}")
+        self.on.put(*cell, kind, shape, facing, top)
+        self.on.owner[cell] = self.name
 
     def fill(self, x: Range, y: Range, z: Range, kind: str, shape: str = "cube", facing: int = SOUTH, top: bool = False) -> None:
         for i in range(*x):
