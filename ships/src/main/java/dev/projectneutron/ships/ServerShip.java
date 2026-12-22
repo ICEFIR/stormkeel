@@ -35,6 +35,8 @@ public final class ServerShip {
     /** Set for good when the ship is on its way out of the game. Nobody boards it or sees it any more. */
     @Nullable
     ShipRemoval removal;
+    /** What has left the ship and is not in the world yet. */
+    final CargoLedger cargo;
 
     final Set<ServerPlayer> watchers = new LinkedHashSet<>();
     /** Chunks each watcher has not been sent yet. */
@@ -47,13 +49,14 @@ public final class ServerShip {
     private ShipPose pose;
     private ShipPose previousPose;
 
-    ServerShip(int id, BlockPos origin, Vec3i size, ResourceKey<Level> world, ShipHostLevel host, ShipPose pose, long tick) {
+    ServerShip(int id, BlockPos origin, Vec3i size, ResourceKey<Level> world, ShipHostLevel host, ShipPose pose, long tick, Runnable onCargo) {
         this.id = id;
         this.origin = origin;
         this.size = size;
         this.world = world;
         this.host = host;
         this.motion = ShipMotion.standing(pose);
+        this.cargo = new CargoLedger(this, onCargo);
         this.relay = new ShipRelayPlayer(this);
         this.pose = pose;
         this.previousPose = pose;

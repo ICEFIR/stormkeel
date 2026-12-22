@@ -5,6 +5,7 @@
   "compatibilityLevel": "JAVA_21",
   "mixins": [
     "BlockEntityConfigurationPacketAccessor",
+    "BrushableBlockEntityMixin",
     "ChunkMapMixin",
     "ContainerOpenersCounterMixin",
     "ContraptionMixin",

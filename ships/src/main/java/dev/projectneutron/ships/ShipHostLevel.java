@@ -1,5 +1,6 @@
 package dev.projectneutron.ships;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import net.minecraft.core.BlockPos;
@@ -51,6 +52,9 @@ public final class ShipHostLevel extends ServerLevel {
     @Nullable
     private ServerShip lastShip;
     private boolean seeThroughEdge;
+    /** Takes what would appear in this level, while it is set. */
+    @Nullable
+    private List<Entity> caught;
 
     private ShipHostLevel(MinecraftServer server, ServerShips ships, LevelStem stem) {
         super(
@@ -99,6 +103,22 @@ public final class ShipHostLevel extends ServerLevel {
     @Override
     public boolean setBlock(BlockPos pos, BlockState state, int flags, int recursion) {
         return isAboard(pos) && super.setBlock(pos, state, flags, recursion);
+    }
+
+    /** What this action drops or lets loose is handed over, before anyone else gets to know of it. */
+    List<Entity> catchNewEntities(Runnable action) {
+        caught = new ArrayList<>();
+        try {
+            action.run();
+            return caught;
+        } finally {
+            caught = null;
+        }
+    }
+
+    @Override
+    public boolean addFreshEntity(Entity entity) {
+        return caught != null ? caught.add(entity) : super.addFreshEntity(entity);
     }
 
     void forget(ServerShip ship) {

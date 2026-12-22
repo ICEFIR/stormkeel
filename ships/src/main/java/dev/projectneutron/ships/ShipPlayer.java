@@ -18,12 +18,9 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
-import net.minecraft.world.item.UseAnim;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.portal.DimensionTransition;
 import net.minecraft.world.phys.AABB;
-import net.minecraft.world.phys.BlockHitResult;
-import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.event.entity.EntityTeleportEvent;
 import net.neoforged.neoforge.event.entity.EntityTravelToDimensionEvent;
@@ -253,24 +250,11 @@ public final class ShipPlayer {
         ServerShip ship = player.isUsingItem() && ServerShips.get().knows(player) ? of(player).usingOn : null;
         if (ship == null || ShipFrame.current(player) != null) {
             step.run();
-        } else if (of(player).canActOn(ship) && of(player).mayGoOnUsing(ship)) {
+        } else if (of(player).canActOn(ship)) {
             ShipFrame.run(player, ship, step);
         } else {
             player.stopUsingItem();
         }
-    }
-
-    /** A brush works on whatever the player looks at by now, which need not be what they began with. */
-    private boolean mayGoOnUsing(ServerShip ship) {
-        if (player.getUseItem().getUseAnimation() != UseAnim.BRUSH) {
-            return true;
-        }
-        BlockPos[] looksAt = new BlockPos[1];
-        ShipFrame.run(player, ship, () -> {
-            HitResult hit = player.pick(player.blockInteractionRange(), 1, false);
-            looksAt[0] = hit instanceof BlockHitResult block && hit.getType() == HitResult.Type.BLOCK ? block.getBlockPos() : null;
-        });
-        return looksAt[0] == null || mayTouch(ship, looksAt[0]);
     }
 
     // --- Menus: the reach check runs every tick, long after the frame that opened the menu has closed. ---

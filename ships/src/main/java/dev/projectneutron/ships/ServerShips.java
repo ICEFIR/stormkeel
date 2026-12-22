@@ -156,7 +156,9 @@ public final class ServerShips {
     public ServerShip create(ResourceKey<Level> world, Vec3 start, Vec3i size) {
         int id = registry.nextId++;
         Vec3 pivot = Vec3.atLowerCornerOf(originOf(id)).add(size.getX() / 2.0, 0, size.getZ() / 2.0);
-        return add(id, world, size, new ShipPose(start, new Quaterniond(), pivot));
+        ServerShip ship = add(id, world, size, new ShipPose(start, new Quaterniond(), pivot));
+        load(ship);
+        return ship;
     }
 
     static BlockPos originOf(int id) {
@@ -170,10 +172,9 @@ public final class ServerShips {
             || size.getX() > widest || size.getZ() > widest || size.getY() > highest) {
             throw new IllegalArgumentException("Ship size " + size + " does not fit a plot of " + widest + " x " + highest + " x " + widest);
         }
-        ServerShip ship = new ServerShip(id, originOf(id), size, world, host, pose, tick());
+        ServerShip ship = new ServerShip(id, originOf(id), size, world, host, pose, tick(), () -> registry.setDirty());
         ships.put(id, ship);
         registry.setDirty();
-        load(ship);
         return ship;
     }
 
@@ -235,13 +236,13 @@ public final class ServerShips {
     /**
      * Takes a ship out of the game for good. It is gone for the players at once: riders are set down safely, menus close
      * and nobody sees it any more. Its cargo, creatures and loose things then go into the world where they are, which may
-     * take a while, also over a restart. When the last has left, the plot is given up.
+     * take a while, also over a restart. When the last has arrived, the ship is forgotten.
      */
     public void remove(ServerShip ship) {
         if (ships.get(ship.id) != ship || ship.removal != null) {
             return;
         }
-        ship.removal = new ShipRemoval(ship);
+        ship.removal = new ShipRemoval(ship, false);
         registry.setDirty();
         List.copyOf(players.values()).forEach(player -> player.shipRemoved(ship));
         for (ServerPlayer watcher : ship.watchers) {
@@ -256,10 +257,19 @@ public final class ServerShips {
 
     private void finishRemovals() {
         for (ServerShip ship : List.copyOf(ships.values())) {
-            if (ship.removal != null && ship.removal.tick()) {
+            if (ship.removal == null) {
+                continue;
+            }
+            if (ship.removal.empty()) {
+                // At once and in one file: that it is empty, and all that was in it. Whatever happens now, nothing of it is
+                // looked for in the plot again, and the plot's own chunks are only written after this.
+                registry.setDirty();
+                host.getDataStorage().save();
+                unload(ship);
+            }
+            if (ship.removal.isEmptied() && ship.cargo.isEmpty()) {
                 ships.remove(ship.id);
                 host.forget(ship);
-                unload(ship);
                 registry.setDirty();
                 NeutronShips.LOGGER.info("Ship {} is gone", ship.id);
             }
@@ -281,6 +291,7 @@ public final class ServerShips {
         players.values().removeIf(ShipPlayer::isGone);
         List.copyOf(players.values()).forEach(ShipPlayer::tick);
         EntityTraffic.tick(this);
+        ships.values().forEach(ship -> ship.cargo.deliver());
         finishRemovals();
     }
 
@@ -327,7 +338,7 @@ public final class ServerShips {
                 ship.id, tick(), ship.pose().position(), new Quaternionf(ship.pose().rotation()), crewOf(ship)
             );
             for (ServerPlayer player : ship.watchers) {
-                ShipNetwork.send(player, move);
+                feed.live(player, move);
             }
         }
         feed.sendWaiting(server.getPlayerList().getPlayers(), ships.values());
@@ -363,20 +374,37 @@ public final class ServerShips {
                 NeutronShips.LOGGER.warn("Ship {} is in {}, which does not exist at the moment. It is kept, but not loaded", saved.id, saved.world.location());
                 registry.asleep.add((CompoundTag) entry);
             } else {
-                ServerShip ship = add(saved.id, saved.world, saved.size, saved.pose);
-                ship.removal = saved.removing ? new ShipRemoval(ship) : null;
+                restore(saved);
             }
         }
         return registry;
     }
 
-    /** What is known of a ship before its plot is loaded. */
-    record Saved(int id, ResourceKey<Level> world, Vec3i size, ShipPose pose, boolean removing) {
+    ServerShip restore(Saved saved) {
+        ServerShip ship = add(saved.id, saved.world, saved.size, saved.pose);
+        ship.cargo.load(saved.cargo);
+        ship.removal = saved.removing ? new ShipRemoval(ship, saved.emptied) : null;
+        if (!saved.emptied) {
+            load(ship);
+        }
+        return ship;
+    }
+
+    /** For tests: what a stop of the server does to a ship, without the saving. */
+    void drop(ServerShip ship) {
+        ships.remove(ship.id);
+        host.forget(ship);
+        unload(ship);
+    }
+
+    /** What is known of a ship before its plot is loaded. The plot of one that has been emptied is never loaded again. */
+    record Saved(int id, ResourceKey<Level> world, Vec3i size, ShipPose pose, boolean removing, boolean emptied, ListTag cargo) {
         static Saved read(CompoundTag tag) {
             int[] size = tag.getIntArray("Size");
             return new Saved(
                 tag.getInt("Id"), ResourceKey.create(Registries.DIMENSION, ResourceLocation.parse(tag.getString("World"))),
-                new Vec3i(size[0], size[1], size[2]), readPose(tag), tag.getBoolean("Removing")
+                new Vec3i(size[0], size[1], size[2]), readPose(tag), tag.getBoolean("Removing"),
+                tag.getBoolean("Emptied"), tag.getList("Cargo", Tag.TAG_COMPOUND)
             );
         }
     }
@@ -434,6 +462,10 @@ public final class ServerShips {
                 entry.putString("World", ship.world.location().toString());
                 if (ship.removal != null) {
                     entry.putBoolean("Removing", true);
+                    entry.putBoolean("Emptied", ship.removal.isEmptied());
+                }
+                if (!ship.cargo.isEmpty()) {
+                    entry.put("Cargo", ship.cargo.save());
                 }
                 entry.putIntArray("Size", new int[] {ship.size.getX(), ship.size.getY(), ship.size.getZ()});
                 ShipPose pose = ship.pose();

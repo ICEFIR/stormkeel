@@ -6,6 +6,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.vehicle.DismountHelper;
 import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.level.levelgen.feature.EndPlatformFeature;
 import net.minecraft.world.level.portal.DimensionTransition;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
@@ -32,9 +33,12 @@ final class ShipReturn {
             level = player.server.overworld();
             place = near(level, level.getSharedSpawnPos());
         }
-        if (place == null) { // A world without any ground at its spawn. Vanilla puts new players there as well.
-            place = Vec3.atBottomCenterOf(level.getSharedSpawnPos());
-            NeutronShips.LOGGER.warn("There is no safe ground for {}, not even at the world's spawn", player);
+        if (place == null) { // A world without any ground at its spawn. The game itself builds this where people come into the End.
+            BlockPos spawn = level.getSharedSpawnPos();
+            BlockPos feet = spawn.atY(Math.clamp(spawn.getY(), level.getMinBuildHeight() + 1, level.getMaxBuildHeight() - 3));
+            EndPlatformFeature.createEndPlatform(level, feet, true);
+            place = Vec3.atBottomCenterOf(feet);
+            NeutronShips.LOGGER.warn("There is no safe ground for {}, not even at the world's spawn, so a small platform was built there", player);
         }
         player.stopRiding();
         player.teleportTo(level, place.x, place.y, place.z, player.getYRot(), player.getXRot());

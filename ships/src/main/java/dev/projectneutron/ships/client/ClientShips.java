@@ -46,8 +46,11 @@ public final class ClientShips {
     private static ClientShip ticking;
     @Nullable
     private static Target target;
-    @Nullable
-    private static ClientShip screenShip;
+    /**
+     * Which ship a screen belongs to. Kept by screen: when one replaces another, the new one is announced first, and the old
+     * one then still sends what was written in it.
+     */
+    private static final Map<Screen, ClientShip> SCREENS = new WeakHashMap<>();
     private static boolean advanced;
     /** Ship of the block being mined; null for the world. */
     @Nullable
@@ -68,6 +71,12 @@ public final class ClientShips {
     public static boolean reaches(ShipClientLevel level, BlockPos pos, double grace) {
         return SHIPS.values().stream().anyMatch(ship -> ship.level == level
             && ClientFrame.call(ship, null, () -> Minecraft.getInstance().player.canInteractWithBlock(pos, grace)));
+    }
+
+    @Nullable
+    private static ClientShip shipOfScreen() {
+        Screen screen = Minecraft.getInstance().screen;
+        return screen == null ? null : SCREENS.get(screen);
     }
 
     public static void register() {
@@ -91,7 +100,10 @@ public final class ClientShips {
                 return;
             }
             ClientShip requestedBy = REQUESTED_SCREENS.remove(event.getNewScreen());
-            screenShip = requestedBy != null ? requestedBy : ClientFrame.current();
+            ClientShip opener = requestedBy != null ? requestedBy : ClientFrame.current();
+            if (opener != null) {
+                SCREENS.put(event.getNewScreen(), opener);
+            }
         });
         NeoForge.EVENT_BUS.addListener(ShipRenderer::onRenderStage);
         NeoForge.EVENT_BUS.addListener(ShipSound::onPlay);
@@ -144,9 +156,8 @@ public final class ClientShips {
         ClientShip ship = SHIPS.remove(id);
         if (ship != null) {
             REQUESTED_SCREENS.entrySet().removeIf(request -> request.getValue() == ship && CANCELLED_SCREENS.add(request.getKey()));
-            if (screenShip == ship) {
+            if (shipOfScreen() == ship) {
                 Minecraft.getInstance().setScreen(null); // What it still sends while it closes is dropped, see address.
-                screenShip = null;
             }
             ship.mesh.close();
             ship.level.free();
@@ -303,8 +314,8 @@ public final class ClientShips {
     @Nullable
     public static Packet<?> address(Packet<?> packet) {
         ClientShip ship = ClientFrame.current();
-        if (ship == null && Minecraft.getInstance().screen != null && (packet instanceof ServerboundCustomPayloadPacket || packet instanceof ServerboundSignUpdatePacket)) {
-            ship = screenShip;
+        if (ship == null && (packet instanceof ServerboundCustomPayloadPacket || packet instanceof ServerboundSignUpdatePacket)) {
+            ship = shipOfScreen();
         }
         if (ship == null) {
             return packet;

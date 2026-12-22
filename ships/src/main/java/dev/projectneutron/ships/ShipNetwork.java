@@ -209,10 +209,11 @@ public final class ShipNetwork {
     }
 
     /** How many bytes it is on its way to this player, before compression. */
-    static int sizeOf(ServerPlayer player, int shipId, Packet<?> packet) {
+    static int sizeOf(ServerPlayer player, CustomPacketPayload payload) {
         ByteBuf bytes = ByteBufAllocator.DEFAULT.buffer();
         try {
-            ToClient.CODEC.encode(new RegistryFriendlyByteBuf(bytes, player.registryAccess(), player.connection.getConnectionType()), new ToClient(shipId, packet));
+            ClientboundCustomPayloadPacket.GAMEPLAY_STREAM_CODEC.encode(
+                new RegistryFriendlyByteBuf(bytes, player.registryAccess(), player.connection.getConnectionType()), new ClientboundCustomPayloadPacket(payload));
             return bytes.readableBytes();
         } finally {
             bytes.release();

@@ -8,6 +8,8 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
+import net.minecraft.core.BlockPos;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
 import net.minecraft.server.level.ChunkMap;
@@ -22,6 +24,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.portal.DimensionTransition;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.common.CommonHooks;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.event.entity.EntityMountEvent;
 import net.neoforged.neoforge.network.bundle.PacketAndPayloadAcceptor;
@@ -33,8 +36,8 @@ import org.jetbrains.annotations.Nullable;
  * exception; they stay in the world and are carried by {@link ServerShips}.
  *
  * <p>Who owns what: every loose thing is in exactly one level at a time, and that level alone ticks, saves and sends it.
- * It changes hands here and nowhere else, within one server tick, by vanilla's own change of dimension. What is fixed to
- * blocks belongs to the level of those blocks and never changes hands.
+ * It changes hands here and nowhere else. On the way out the ship's {@link CargoLedger} owns it until the world has it,
+ * nearly always within the same tick. What is fixed to blocks belongs to the level of those blocks and never changes hands.
  */
 final class EntityTraffic {
     /** Room above the hull that still counts as aboard. */
@@ -88,10 +91,23 @@ final class EntityTraffic {
             ShipPose pose = ship.pose();
             Vec3 hostPos = pose.toHost(entity.position());
             Vec3 velocity = pose.directionToHost(entity.getDeltaMovement().subtract(ship.velocityAt(hostPos)));
-            entity.changeDimension(new DimensionTransition(
+            List<CompoundTag> before = entity.getSelfAndPassengers().map(EntityTraffic::alone).toList();
+            Entity boarded = entity.changeDimension(new DimensionTransition(
                 ship.host, hostPos, velocity, entity.getYRot() - pose.yawDegrees(), entity.getXRot(), DimensionTransition.DO_NOTHING
             ));
+            if (boarded != null && !boarded.isRemoved()) {
+                // Vanilla does not look whether the level took them. Whom it refused is in neither now, and goes back.
+                before.stream().filter(each -> each.hasUUID("UUID") && ship.host.getEntity(each.getUUID("UUID")) == null
+                    && world.getEntity(each.getUUID("UUID")) == null).forEach(ship.cargo::put);
+            }
         }
+    }
+
+    private static CompoundTag alone(Entity entity) {
+        CompoundTag tag = new CompoundTag();
+        entity.saveAsPassenger(tag);
+        tag.remove("Passengers");
+        return tag;
     }
 
     private static boolean mayBoard(Entity entity) {
@@ -103,7 +119,7 @@ final class EntityTraffic {
     /** It touches the hull, or will within a tick. Flying past does not count. */
     private static boolean isLanding(Entity entity, ServerShip ship) {
         Vec3 hostPos = ship.pose().toHost(entity.position());
-        if (!space(ship).contains(hostPos)) {
+        if (!space(ship).contains(hostPos) || !ship.host.isPositionEntityTicking(BlockPos.containing(hostPos))) {
             return false;
         }
         Vec3 approach = ship.pose().directionToHost(entity.getDeltaMovement().subtract(ship.velocityAt(hostPos)));
@@ -141,7 +157,9 @@ final class EntityTraffic {
                 entity.level = ship.host;
                 entity.setPos(hostPos);
                 entity.setDeltaMovement(ship.pose().directionToHost(entity.getDeltaMovement()));
-                ship.host.addFreshEntity(entity);
+                if (!ship.host.addFreshEntity(entity) && !entity.isRemoved()) {
+                    ship.cargo.take(entity);
+                }
                 return;
             }
         }
@@ -149,14 +167,16 @@ final class EntityTraffic {
 
     // --- Ship to world. ---
 
-    /** Gives the entity as it is in the world, or null if something did not let it go. Then it is still aboard. */
-    @Nullable
-    static Entity disembark(Entity entity, ServerShip ship) {
-        ShipPose pose = ship.pose();
+    /** If something does not let it go, it stays aboard. */
+    private static void disembark(Entity entity, ServerShip ship) {
+        ServerLevel world = ship.worldLevel();
+        if (!CommonHooks.onTravelToDimension(entity, world.dimension()) || ship.cargo.take(entity)) {
+            return;
+        }
+        ShipPose pose = ship.pose(); // Fishing hooks and the like are never saved, so they cannot be written down.
         Vec3 velocity = pose.directionToWorld(entity.getDeltaMovement()).add(ship.velocityAt(entity.position()));
-        return entity.changeDimension(new DimensionTransition(
-            ship.worldLevel(), pose.toWorld(entity.position()), velocity, entity.getYRot() + pose.yawDegrees(), entity.getXRot(),
-            DimensionTransition.DO_NOTHING
+        entity.changeDimension(new DimensionTransition(
+            world, pose.toWorld(entity.position()), velocity, entity.getYRot() + pose.yawDegrees(), entity.getXRot(), DimensionTransition.DO_NOTHING
         ));
     }
 

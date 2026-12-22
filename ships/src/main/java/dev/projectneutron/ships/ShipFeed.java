@@ -9,14 +9,17 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.network.protocol.game.ClientboundLevelChunkWithLightPacket;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.ChunkPos;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Everything the players near ships are sent about what is aboard, under one limit in bytes for each of them. What
- * happens now goes out at once and is counted. Ships and things that come into sight wait in line and take what is left.
+ * Everything the players near ships are sent about them, counted in bytes for each player. What happens now goes out at
+ * once, even beyond the limit: a block change that is dropped or late leaves a wrong ship, which is worse than a slow one.
+ * Ships and things that come into sight wait in line and take what is left. While nothing is left they take a small amount
+ * that is always theirs. So the limit holds for what waits, not for what happens.
  */
 final class ShipFeed {
     /** For one player and tick, before compression: 1.3 MB a second. The piece that uses it up is still sent whole. */
@@ -26,8 +29,9 @@ final class ShipFeed {
 
     private final ServerShips ships;
     private final Map<ServerPlayer, Integer> sent = new IdentityHashMap<>();
-    /** For tests: the most each player was sent in one tick, and the largest single piece. */
+    /** For tests: the most each player was sent in one tick, how far what waited went beyond what was left, and the largest piece. */
     final Map<ServerPlayer, Integer> most = new IdentityHashMap<>();
+    int furthestBeyond;
     int largestPiece;
 
     ShipFeed(ServerShips ships) {
@@ -39,13 +43,18 @@ final class ShipFeed {
         int size = -1;
         for (ServerPlayer watcher : ship.watchers) {
             if (watcher != except) {
-                if (size < 0) {
-                    size = ShipNetwork.sizeOf(watcher, ship.id, packet);
-                }
-                ShipNetwork.sendInShip(watcher, ship.id, packet);
+                ShipNetwork.ToClient payload = new ShipNetwork.ToClient(ship.id, packet);
+                size = size < 0 ? ShipNetwork.sizeOf(watcher, payload) : size;
+                ShipNetwork.send(watcher, payload);
                 sent.merge(watcher, size, Integer::sum);
             }
         }
+    }
+
+    /** Where a ship is, for one player. */
+    void live(ServerPlayer watcher, CustomPacketPayload payload) {
+        ShipNetwork.send(watcher, payload);
+        sent.merge(watcher, ShipNetwork.sizeOf(watcher, payload), Integer::sum);
     }
 
     void watch(ServerShip ship, ServerPlayer player) {
@@ -81,12 +90,13 @@ final class ShipFeed {
                 used += sendChunks(player, ship, left - used);
                 used += sendEntities(player, ship, left - used);
             }
+            furthestBeyond = Math.max(furthestBeyond, used - left);
             if (live + used > 0) {
                 most.merge(player, live + used, Math::max);
             }
         }
         sent.clear();
-        most.keySet().removeIf(ServerPlayer::hasDisconnected);
+        most.keySet().removeIf(player -> player.isRemoved() || player.hasDisconnected()); // Whoever dies comes back as another object.
     }
 
     private int sendChunks(ServerPlayer player, ServerShip ship, int budget) {
@@ -130,8 +140,9 @@ final class ShipFeed {
     }
 
     private int piece(ServerPlayer player, ServerShip ship, Packet<?> packet) {
-        int size = ShipNetwork.sizeOf(player, ship.id, packet);
-        ShipNetwork.sendInShip(player, ship.id, packet);
+        ShipNetwork.ToClient payload = new ShipNetwork.ToClient(ship.id, packet);
+        int size = ShipNetwork.sizeOf(player, payload);
+        ShipNetwork.send(player, payload);
         largestPiece = Math.max(largestPiece, size);
         return size;
     }

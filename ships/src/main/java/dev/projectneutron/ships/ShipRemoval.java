@@ -4,76 +4,60 @@ import com.simibubi.create.content.contraptions.AbstractContraptionEntity;
 import com.simibubi.create.content.contraptions.actors.seat.SeatEntity;
 import com.simibubi.create.content.contraptions.glue.SuperGlueEntity;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 import net.minecraft.core.BlockPos;
-import net.minecraft.server.level.ServerLevel;
-import net.minecraft.server.level.TicketType;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.decoration.HangingEntity;
 import net.minecraft.world.level.ChunkPos;
 
 /**
- * A ship on its way out of the game. This is a state that is saved, not a moment: the plot stays loaded until everything
- * aboard has been seen, moved into the world and counted there. What cannot leave keeps the plot, however long it takes.
+ * A ship on its way out of the game. This is a state that is saved, not a moment. First its plot is loaded, with everything
+ * aboard. Then, in one tick, all of that goes into the ship's {@link CargoLedger}, and the plot is never looked at again.
+ * The ship itself is forgotten when the ledger is empty, however long that takes.
  */
 final class ShipRemoval {
-    /** Keeps the land under the ship loaded while things go there. Ends by itself after two seconds. */
-    private static final TicketType<ChunkPos> LAND = TicketType.create("neutron_ship_removal", Comparator.comparingLong(ChunkPos::toLong), 40);
-    /** Ticks between two attempts with what was refused. */
-    private static final int RETRY = 20;
-
     private final ServerShip ship;
-    private int ticks;
-    private boolean reported;
+    private boolean emptied;
 
-    ShipRemoval(ServerShip ship) {
+    ShipRemoval(ServerShip ship, boolean emptied) {
         this.ship = ship;
+        this.emptied = emptied;
     }
 
-    /** Once per tick. True when nothing is left aboard, so that the plot can be given up. */
-    boolean tick() {
-        ServerLevel world = ship.worldLevel();
-        for (ChunkPos land : landBelow()) {
-            world.getChunkSource().addRegionTicket(LAND, land, 2, land);
-        }
-        // Entities are read from disk later than blocks. Until they are there, nobody can say that nothing is left.
-        if (!ring().stream().allMatch(chunk -> ship.host.areEntitiesLoaded(chunk.toLong())) || ticks++ % RETRY != 0) {
+    /** Whether everything aboard is in the ledger. What the plot still holds on disk then no longer counts. */
+    boolean isEmptied() {
+        return emptied;
+    }
+
+    /** Once per tick. True in the one in which the plot has been emptied. */
+    boolean empty() {
+        // Entities are read from disk later than blocks. Until they are there, nobody can say what is aboard.
+        if (emptied || !ring().stream().allMatch(chunk -> ship.host.areEntitiesLoaded(chunk.toLong()))) {
             return false;
         }
-        takeApart();
-        dropCargo();
-        List<Entity> refused = new ArrayList<>();
-        for (Entity entity : aboard()) {
-            if (!entity.isPassenger() && !leaves(entity, world)) { // Passengers go with what they ride.
-                refused.add(entity);
+        List<Entity> loose = ship.host.catchNewEntities(() -> {
+            takeApart();
+            // Some keep their contents in the item, such as shulker boxes, so the block drops too.
+            cargo().forEach(pos -> ship.host.destroyBlock(pos, true));
+            for (Entity entity : aboard()) {
+                if (!entity.isPassenger()) { // Passengers go with what they ride.
+                    ship.cargo.take(entity);
+                }
             }
-        }
-        if (refused.isEmpty() && aboard().isEmpty() && cargo().isEmpty()) {
-            return true;
-        }
-        if (!refused.isEmpty() && ticks > RETRY && !reported) {
-            reported = true;
-            NeutronShips.LOGGER.warn("Ship {} cannot be removed yet, because something keeps {} aboard. It is tried again every second", ship.id, refused);
-        }
-        return false;
-    }
-
-    /** One at a time and each confirmed: what is in the world is no longer aboard, so another attempt never repeats it. */
-    private boolean leaves(Entity entity, ServerLevel world) {
-        BlockPos to = BlockPos.containing(ship.pose().toWorld(entity.position()));
-        if (!world.areEntitiesLoaded(ChunkPos.asLong(to))) {
-            return false; // It would come into a chunk that has not read its own yet.
-        }
-        Entity there = EntityTraffic.disembark(entity, ship);
-        return there != null && there.level() == world;
+        });
+        loose.forEach(ship.cargo::take);
+        emptied = true;
+        return true;
     }
 
     private void takeApart() {
         for (Entity entity : aboard()) {
             if (entity instanceof AbstractContraptionEntity contraption) {
                 contraption.disassemble(); // Its blocks, and what they hold, are the ship's again.
-            } else if (entity instanceof HangingEntity hanging) {
+            }
+        }
+        for (Entity entity : aboard()) {
+            if (entity instanceof HangingEntity hanging) {
                 hanging.dropItem(null);
                 hanging.discard();
             } else if (entity instanceof SeatEntity || entity instanceof SuperGlueEntity) {
@@ -81,11 +65,6 @@ final class ShipRemoval {
                 entity.discard();
             }
         }
-    }
-
-    /** Some keep their contents in the item, such as shulker boxes, so the block drops too. It is gone then, and drops once. */
-    private void dropCargo() {
-        cargo().forEach(pos -> ship.host.destroyBlock(pos, true));
     }
 
     private List<BlockPos> cargo() {
@@ -107,10 +86,5 @@ final class ShipRemoval {
         ChunkPos first = new ChunkPos(ship.origin);
         ChunkPos last = new ChunkPos(ship.origin.offset(ship.size).offset(-1, -1, -1));
         return ChunkPos.rangeClosed(new ChunkPos(first.x - 1, first.z - 1), new ChunkPos(last.x + 1, last.z + 1)).toList();
-    }
-
-    private List<ChunkPos> landBelow() {
-        return ring().stream().map(chunk -> new ChunkPos(BlockPos.containing(ship.pose().toWorld(chunk.getMiddleBlockPosition(ship.origin.getY()).getCenter()))))
-            .distinct().toList();
     }
 }
