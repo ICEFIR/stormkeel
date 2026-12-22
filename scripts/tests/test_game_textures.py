@@ -96,7 +96,7 @@ class GameTextures(unittest.TestCase):
         opposite = {"north": "south", "south": "north", "east": "west", "west": "east"}
         for facing, front in opposite.items():
             shown = {side: s.texture for side, s in self.files.sides(f"neutron:gallery_window_steep_slope[facing={facing},half=upper,lights=amber]").items()}
-            self.assertEqual({side: "neutron:block/" + ("gallery_window_amber" if side == front else "dusk_plate_faint") for side in SIDES}, shown)
+            self.assertEqual({side: "neutron:block/" + ("gallery_window_amber" if side == front else "dusk_plate") for side in SIDES}, shown)
         self.assertEqual("neutron:block/gallery_window_blue", self.files.sides("neutron:gallery_window_steep_slope")["south"].texture)
 
     def test_a_pillar_runs_along_its_axis(self) -> None:
