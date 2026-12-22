@@ -71,6 +71,18 @@
         "": 0
       }
     },
+    "neutron:riveted_bronze_wall": {
+      "default": {
+        "north": "none",
+        "east": "none",
+        "south": "none",
+        "west": "none",
+        "up": "true"
+      },
+      "light": {
+        "": 0
+      }
+    },
     "neutron:bronze_trim": {
       "default": {},
       "light": {
@@ -173,6 +185,14 @@
         "heat=1": 4,
         "heat=2": 8,
         "heat=3": 12
+      }
+    },
+    "neutron:ember_seam": {
+      "default": {
+        "facing": "down"
+      },
+      "light": {
+        "": 3
       }
     },
     "neutron:hearth_window": {
@@ -486,6 +506,27 @@
       "result": "neutron:riveted_bronze_slab",
       "count": 2
     },
+    "neutron:riveted_bronze_wall": {
+      "width": 3,
+      "grid": [
+        "neutron:riveted_bronze",
+        "neutron:riveted_bronze",
+        "neutron:riveted_bronze",
+        "neutron:riveted_bronze",
+        "neutron:riveted_bronze",
+        "neutron:riveted_bronze"
+      ],
+      "result": "neutron:riveted_bronze_wall",
+      "count": 6
+    },
+    "neutron:riveted_bronze_wall_from_stonecutting": {
+      "width": 0,
+      "grid": [
+        "neutron:riveted_bronze"
+      ],
+      "result": "neutron:riveted_bronze_wall",
+      "count": 1
+    },
     "neutron:bronze_trim": {
       "width": 2,
       "grid": [
@@ -692,6 +733,22 @@
         "minecraft:polished_blackstone"
       ],
       "result": "neutron:ember_plate",
+      "count": 8
+    },
+    "neutron:ember_seam": {
+      "width": 3,
+      "grid": [
+        "minecraft:polished_blackstone",
+        "minecraft:polished_blackstone",
+        "minecraft:polished_blackstone",
+        "minecraft:polished_blackstone",
+        "minecraft:polished_blackstone",
+        "minecraft:polished_blackstone",
+        "minecraft:magma_block",
+        "minecraft:magma_block",
+        "minecraft:magma_block"
+      ],
+      "result": "neutron:ember_seam",
       "count": 8
     },
     "neutron:hearth_window": {

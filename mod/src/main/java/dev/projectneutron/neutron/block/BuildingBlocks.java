@@ -79,6 +79,8 @@ public final class BuildingBlocks {
         add("honeyglass", HoneyglassBlock::new, () -> glass(MapColor.COLOR_ORANGE).lightLevel(s -> 8));
     public static final DeferredBlock<EmberPlateBlock> EMBER_PLATE =
         add("ember_plate", EmberPlateBlock::new, () -> metal(MapColor.COLOR_BLACK, 4, 9).lightLevel(s -> 4 * s.getValue(HEAT)));
+    public static final DeferredBlock<EmberSeamBlock> EMBER_SEAM =
+        add("ember_seam", EmberSeamBlock::new, () -> metal(MapColor.COLOR_BLACK, 4, 9).lightLevel(s -> 3));
     public static final DeferredBlock<Block> HEARTH_WINDOW = block("hearth_window", BuildingBlocks::hearth);
     public static final DeferredBlock<Block> WHITE_CERAMIC = block("white_ceramic", BuildingBlocks::ceramic);
     public static final DeferredBlock<RotatedPillarBlock> GILDED_CERAMIC = add("gilded_ceramic", RotatedPillarBlock::new, BuildingBlocks::ceramic);
@@ -96,6 +98,7 @@ public final class BuildingBlocks {
         add("riveted_iron_wall", WallBlock::new, () -> iron().forceSolidOn());
         add("riveted_iron_trapdoor", p -> new TrapDoorBlock(BlockSetType.COPPER, p), () -> iron().noOcclusion().isValidSpawn((s, l, p, e) -> false));
         stairsAndSlab(RIVETED_BRONZE, BuildingBlocks::bronze);
+        add("riveted_bronze_wall", WallBlock::new, () -> bronze().forceSolidOn());
         stairsAndSlab(BRONZE_TRIM, BuildingBlocks::bronze);
         stairsAndSlab(HOLDSTONE_BRICKS, BuildingBlocks::holdstone);
         add("holdstone_brick_wall", WallBlock::new, () -> holdstone().forceSolidOn());
@@ -223,6 +226,42 @@ public final class BuildingBlocks {
         @Override
         protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
             builder.add(HEAT);
+        }
+    }
+
+    /** Plate whose line of heat runs around the four sides next to its foot; `FACING` points at the foot. */
+    public static class EmberSeamBlock extends DirectionalBlock {
+        private static final MapCodec<EmberSeamBlock> CODEC = simpleCodec(EmberSeamBlock::new);
+
+        EmberSeamBlock(Properties properties) {
+            super(properties);
+            registerDefaultState(defaultBlockState().setValue(FACING, Direction.DOWN));
+        }
+
+        @Override
+        protected MapCodec<EmberSeamBlock> codec() {
+            return CODEC;
+        }
+
+        @Override
+        protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
+            builder.add(FACING);
+        }
+
+        /** The foot stands against the block it is placed on. */
+        @Override
+        public BlockState getStateForPlacement(BlockPlaceContext context) {
+            return defaultBlockState().setValue(FACING, context.getClickedFace().getOpposite());
+        }
+
+        @Override
+        protected BlockState rotate(BlockState state, Rotation rotation) {
+            return state.setValue(FACING, rotation.rotate(state.getValue(FACING)));
+        }
+
+        @Override
+        protected BlockState mirror(BlockState state, Mirror mirror) {
+            return state.setValue(FACING, mirror.mirror(state.getValue(FACING)));
         }
     }
 

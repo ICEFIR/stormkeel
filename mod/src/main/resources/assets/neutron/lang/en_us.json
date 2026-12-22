@@ -80,5 +80,7 @@
   "block.neutron.holdstone_brick_stairs": "Holdstone Brick Stairs",
   "block.neutron.holdstone_brick_slab": "Holdstone Brick Slab",
   "block.neutron.holdstone_brick_wall": "Holdstone Brick Wall",
-  "block.neutron.holdstone_pillar": "Holdstone Pillar"
+  "block.neutron.holdstone_pillar": "Holdstone Pillar",
+  "block.neutron.riveted_bronze_wall": "Riveted Bronze Wall",
+  "block.neutron.ember_seam": "Ember Seam"
 }
