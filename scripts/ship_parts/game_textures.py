@@ -20,6 +20,7 @@ import zipfile
 import building_blocks
 import faction_blocks
 from ship_parts.game_blocks import parse
+from ship_parts.pictures import refuse_pointer
 
 RESOURCES = Path(__file__).resolve().parents[2] / "mod" / "src" / "main" / "resources"
 SIDE = ("side", "all", "texture", "wall", "pane", "north", "front", "bars", "edge", "particle")
@@ -100,6 +101,19 @@ class GameFiles:
             except KeyError:
                 pass
         raise FileNotFoundError(f"{path} is in none of the game jars")
+
+    def picture(self, texture: str) -> bytes:
+        """The PNG file of a texture."""
+        space, name = _split(texture)
+        path = f"assets/{space}/textures/{name}.png"
+        try:
+            data = self.read(path)
+        except FileNotFoundError as e:
+            raise FileNotFoundError(f"no picture for {texture}: {e}") from e
+        refuse_pointer(texture, path, data)
+        if not data.startswith(b"\x89PNG"):
+            raise ValueError(f"the picture for {texture} is no PNG file: {path}")
+        return data
 
     def _json(self, space: str, kind: str, name: str) -> dict[str, Any]:
         return json.loads(self.read(f"assets/{space}/{kind}/{name}.json"))
@@ -198,25 +212,39 @@ class GameFiles:
         return skin, elements
 
     def mesh(self, name: str) -> list[tuple[str, list[tuple[float, ...]], list[tuple[float, ...]]]]:
-        """Faces of a model that is a mesh: material, corners in game axes and texture coordinates downwards. Empty for a model of boxes."""
+        """Faces of a model that is a mesh: the texture its material names, as `#key`, corners in game axes and texture coordinates downwards. Empty for a model of boxes."""
         space, path = _split(name)
         data = self._json(space, "models", path)
         if data.get("loader") != "neoforge:obj":
             return []
         space, path = _split(data["model"])
-        points, texture, faces, part = [], [], [], ""
+        points, texture, faces, part, skins = [], [], [], "", {}
         for line in self.read(f"assets/{space}/{path}").decode().splitlines():
             kind, *rest = line.split()
             if kind == "v":
                 points.append(tuple(map(float, rest)))
             elif kind == "vt":
                 texture.append(tuple(map(float, rest)))
+            elif kind == "mtllib":
+                skins |= self._materials(f"assets/{space}/{path.rpartition('/')[0]}/{rest[0]}")
             elif kind == "usemtl":
-                part = rest[0]
+                if not (part := skins.get(rest[0], "")):
+                    raise KeyError(f"model {name}: its material {rest[0]} names no texture, it has {sorted(skins)}")
             elif kind == "f":
                 at = [tuple(int(k) - 1 for k in c.split("/")[:2]) for c in rest]
                 faces.append((part, [points[p] for p, _ in at], [texture[t] for _, t in at]))
         return faces
+
+    def _materials(self, path: str) -> dict[str, str]:
+        """The texture reference of each material in the file beside a mesh."""
+        out, name = {}, ""
+        for line in self.read(path).decode().splitlines():
+            kind, _, rest = line.strip().partition(" ")
+            if kind == "newmtl":
+                name = rest.strip()
+            elif kind == "map_Kd":
+                out[name] = rest.strip()
+        return out
 
     def _skin(self, entry: Any) -> tuple[str, str]:
         skin, _ = self._model((entry[0] if isinstance(entry, list) else entry)["model"])
@@ -247,7 +275,7 @@ class GameFiles:
             area, element = max(((abs(_dot(right, e["to"]) - _dot(right, e["from"])) * abs(_dot(down, e["to"]) - _dot(down, e["from"])), e)
                                  for e in elements if name in e.get("faces", {}) and "rotation" not in e), key=lambda c: c[0], default=(0, {}))
             if area >= 128 and not plain.endswith(MODELED_ENDS):   # smaller parts say little about a whole side
-                shown = _drawn(element, element["faces"][name], shown, skin)
+                shown = _drawn(element, element["faces"][name], shown, shown_texture(skin, element["faces"][name]["texture"], entry["model"], name))
             if "slant" in skin and name == ("up" if "_shallow_slope" in entry["model"] else "south"):   # its texture runs evenly along this axis too
                 shown = shown._replace(texture=_texture(skin, "#slant"))
             x, y = entry.get("x", 0), entry.get("y", 0)
@@ -265,7 +293,23 @@ def _texture(skin: dict[str, str], ref: str) -> str:
     return ":".join(_split(ref)) if ref else ""
 
 
-def _drawn(element: dict[str, Any], face: dict[str, Any], plain: Side, skin: dict[str, str]) -> Side:
+def shown_texture(skin: dict[str, str], ref: str, model: str, face: str) -> str:
+    """The texture that a face of a model names. One that leads nowhere is an error, never another picture."""
+    if not (texture := _texture(skin, ref)):
+        raise KeyError(f"model {model}, {face} face: {ref or 'no texture'} leads to no picture, it has {sorted(skin)}")
+    return texture
+
+
+def main_face(element: dict[str, Any], skin: dict[str, str], model: str) -> str:
+    """The texture that stands for a whole box where one has to: its south face, else its top, else the first it has."""
+    faces = element.get("faces", {})
+    side = next((s for s in ("south", "up", *faces) if s in faces), None)
+    if side is None:
+        raise KeyError(f"model {model}: a box without a face")
+    return shown_texture(skin, faces[side].get("texture", ""), model, side)
+
+
+def _drawn(element: dict[str, Any], face: dict[str, Any], plain: Side, texture: str) -> Side:
     """A side as a model's own face draws it, with the face's turn, mirroring and place in the texture; never stretched."""
     middle = [(a + b) / 32 for a, b in zip(element["from"], element["to"])]
     right, down = plain.right, plain.down
@@ -275,7 +319,7 @@ def _drawn(element: dict[str, Any], face: dict[str, Any], plain: Side, skin: dic
     if "uv" in face:
         u0, v0, u1, v1 = face["uv"]
         right, down, at = _times(right, 1 if u1 >= u0 else -1), _times(down, 1 if v1 >= v0 else -1), ((u0 + u1) / 32, (v0 + v1) / 32)
-    return Side(_texture(skin, face["texture"]) or plain.texture, right, down, ((at[0] - _dot(right, middle)) % 1, (at[1] - _dot(down, middle)) % 1))
+    return Side(texture, right, down, ((at[0] - _dot(right, middle)) % 1, (at[1] - _dot(down, middle)) % 1))
 
 
 def _split(name: str) -> tuple[str, str]:
@@ -308,12 +352,13 @@ def load_tile(files: GameFiles, textures: list[str], inks: str = "") -> tuple[An
     import numpy as np
 
     def pixels(texture: str) -> Any:
-        space, name = _split(texture)
         with tempfile.TemporaryDirectory() as td:
             file = Path(td) / "tile.png"
-            file.write_bytes(files.read(f"assets/{space}/textures/{name}.png"))
+            file.write_bytes(files.picture(texture))
             source = bpy.data.images.load(str(file))
             w, h = source.size
+            if not (w and h):
+                raise ValueError(f"the picture for {texture} cannot be read, though it is a PNG file")
             px = np.array(source.pixels[:], dtype=np.float32).reshape(h, w, 4)[h - w:]
             bpy.data.images.remove(source)
         return px
