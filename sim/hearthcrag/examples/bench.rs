@@ -31,6 +31,9 @@ struct Quality {
     faults: u32,
     limited: f64,
     capped: u32,
+    yielded: u32,
+    calmed: u32,
+    work: u64,
 }
 
 /// The work columns of the CSV.
@@ -38,7 +41,7 @@ fn work_done(world: &World) -> String {
     let s = world.stats;
     let crushed = world.wreckage.blocks.len() + world.wreckage.terrain.len();
     format!(
-        "{},{},{},{},{crushed},{:.2e},{},{},{:.1e},{},{}",
+        "{},{},{},{},{crushed},{:.2e},{},{},{:.1e},{},{},{}",
         s.substeps,
         s.touches,
         s.contacts,
@@ -48,7 +51,8 @@ fn work_done(world: &World) -> String {
         s.newton_steps,
         s.residual,
         s.stuck,
-        s.faults
+        s.bad_states,
+        s.work
     )
 }
 
@@ -93,7 +97,7 @@ impl Bench {
 
     fn step(&mut self, name: &str, run: usize, tick: usize, world: &mut World) {
         let start = Instant::now();
-        world.step();
+        world.step().unwrap();
         let us = start.elapsed().as_secs_f64() * 1e6;
         self.record(name, run, tick, us, &work_done(world));
         self.judge(name, world);
@@ -107,11 +111,14 @@ impl Bench {
         );
         q.residual = q.residual.max(s.residual);
         q.stuck += s.stuck;
-        q.faults += s.faults;
-        assert_eq!(s.faults, 0, "{name}: a tick went on without contact");
+        q.faults += s.bad_states;
+        assert_eq!(s.bad_states, 0, "{name}: a tick went on without contact");
         assert!(world.bodies().all(|(_, b)| b.age().fract() == 0.0));
         q.limited += s.limited;
         q.capped += s.capped;
+        q.yielded += s.yielded;
+        q.calmed += s.calmed;
+        q.work = q.work.max(s.work);
     }
 
     fn report(&mut self) {
@@ -134,8 +141,16 @@ impl Bench {
             );
             if let Some(q) = self.quality.remove(&name) {
                 println!(
-                    "  {:<46} worst residual {:.1e} m/s, {} substeps stuck, {} faults, {} blows capped, {:.1e} J limited",
-                    "", q.residual, q.stuck, q.faults, q.capped, q.limited
+                    "  {:<46} worst residual {:.1e} m/s, {} substeps stuck, {} faults, {} blows capped, {:.1e} J limited, {} yielded, {} calmed, work {}",
+                    "",
+                    q.residual,
+                    q.stuck,
+                    q.faults,
+                    q.capped,
+                    q.limited,
+                    q.yielded,
+                    q.calmed,
+                    q.work
                 );
             }
         }
@@ -246,7 +261,7 @@ fn create(b: &mut Bench) {
                 add(&mut world, body)
             });
             b.time(&format!("create/{name}/tick_first_step"), run, 0, || {
-                world.step()
+                world.step().unwrap()
             });
             b.time(&format!("create/{name}/tick_remove"), run, 0, || {
                 world.remove(ship)
@@ -477,7 +492,7 @@ fn worst(b: &mut Bench) {
         );
         world.get_mut(a).unwrap().vel = DVec3::X * 30.0;
         for tick in 0..400 {
-            let s = world.get_mut(a).unwrap();
+            let mut s = world.get_mut(a).unwrap();
             s.force = DVec3::X * s.mass() * 15.0;
             b.step(&case("pushed_ram_on_ground"), run, tick, &mut world);
         }
@@ -842,7 +857,7 @@ fn fleets(b: &mut Bench) {
                             world.hit(ships[shell], &hole);
                         }
                     }
-                    world.step();
+                    world.step().unwrap();
                     let us = start.elapsed().as_secs_f64() * 1e6;
                     let s = world.stats;
                     let now = world.wreckage.blocks.len() + world.wreckage.terrain.len();
@@ -965,7 +980,7 @@ fn main() {
     {
         let mut csv =
             BufWriter::new(File::create(PathBuf::from(out).join(format!("{name}.csv"))).unwrap());
-        writeln!(csv, "case,run,tick,us,load1,substeps,touches,contacts,groups,crushed,limited_J,capped,newton,residual,stuck,faults").unwrap();
+        writeln!(csv, "case,run,tick,us,load1,substeps,touches,contacts,groups,crushed,limited_J,capped,newton,residual,stuck,faults,work").unwrap();
         let mut bench = Bench {
             shapes: shapes.into(),
             csv,

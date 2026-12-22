@@ -66,7 +66,7 @@ fn a_breakup_adds_few_bodies_and_loses_no_block() {
     );
     let feet: Vec<[i32; 3]> = (0..5000).map(|i| [i % 125 * 2, 5, i / 125 * 2]).collect();
     let broken = world.break_blocks(ship, &feet).unwrap();
-    world.step();
+    world.step().unwrap();
     assert!(
         world.bodies().count() <= 3,
         "{} bodies",
@@ -99,7 +99,7 @@ fn a_struck_body_does_not_pass_through_the_next() {
         );
         world.get_mut(a).unwrap().vel = DVec3::X * speed;
         for tick in 0..10 {
-            world.step();
+            world.step().unwrap();
             let [a, b, c] = [a, b, c].map(|h| world.get(h).unwrap());
             for (x, sx, y, sy) in [(a, ram, b, small), (b, small, c, small), (a, ram, c, small)] {
                 let deep = overlap(x, sx, y, sy);
@@ -127,7 +127,7 @@ fn a_plastic_ram_ends_with_the_analytic_spin() {
     );
     world.get_mut(a).unwrap().vel = DVec3::X * 10.0;
     for _ in 0..11 {
-        world.step();
+        world.step().unwrap();
     }
     let expect = DVec3::new(0.003139, -0.206881, 0.109429);
     for h in [a, b] {
@@ -152,7 +152,7 @@ fn a_small_box_between_two_ships_is_not_squeezed_flat() {
         world.get_mut(a).unwrap().vel = DVec3::X * speed;
         world.get_mut(c).unwrap().vel = DVec3::X * -speed;
         for tick in 0..30 {
-            world.step();
+            world.step().unwrap();
             let gap = -overlap(world.get(a).unwrap(), ship, world.get(c).unwrap(), ship);
             assert!(
                 gap > n as f64 - 0.05,
@@ -166,9 +166,10 @@ fn a_small_box_between_two_ships_is_not_squeezed_flat() {
 #[test]
 fn free_spin_never_gains_energy() {
     for (size, rate, air) in [
-        ([300, 1, 1], 1.0, 0.0),
-        ([200, 1, 1], 2.0, 1.2),
-        ([200, 1, 1], 2.0, 0.0),
+        // Long enough not to count as scrap, which is slowed between ticks.
+        ([600, 1, 1], 1.0, 0.0),
+        ([520, 1, 1], 2.0, 1.2),
+        ([520, 1, 1], 2.0, 0.0),
         ([200, 3, 1], 3.0, 0.0),
     ] {
         let env = Env {
@@ -181,7 +182,7 @@ fn free_spin_never_gains_energy() {
         let start = world.get(ship).unwrap();
         let (energy, momentum) = (start.kinetic_energy(), start.angular_momentum());
         for tick in 0..1200 {
-            world.step();
+            world.step().unwrap();
             let b = world.get(ship).unwrap();
             let ratio = b.kinetic_energy() / energy;
             assert!(
@@ -217,14 +218,14 @@ fn a_character_walks_from_ship_to_ship() {
         .push(Character::on_deck(a, DVec3::new(8.0, 2.0, 3.0)));
     world.characters[0].wish = DVec3::X * 4.0;
     for _ in 0..25 {
-        world.step();
+        world.step().unwrap();
     }
     assert_eq!(world.characters[0].aboard, Some(b));
     world.characters[0].wish = DVec3::ZERO;
     let before = world.characters[0].world_pos(&world);
     world.get_mut(b).unwrap().vel = DVec3::new(0.0, 4.0, 2.0);
     for _ in 0..20 {
-        world.step();
+        world.step().unwrap();
     }
     let moved = world.characters[0].world_pos(&world) - before;
     assert!(
@@ -243,7 +244,7 @@ fn a_fast_fall_lands_on_a_thin_deck() {
             .push(Character::new(DVec3::new(0.0, 5.5, 0.0)));
         world.characters[0].vel = DVec3::Y * -speed;
         for _ in 0..10 {
-            world.step();
+            world.step().unwrap();
         }
         assert_eq!(
             world.characters[0].aboard,
@@ -271,7 +272,7 @@ fn resting_depth_does_not_depend_on_terrain_padding() {
             solid([6, 2, 6], DVec3::Y * 1.0, DQuat::IDENTITY),
         );
         for _ in 0..200 {
-            world.step();
+            world.step().unwrap();
         }
         1.0 - world.get(b).unwrap().pos.y
     };
@@ -293,7 +294,7 @@ fn a_shot_does_not_sink_into_a_wall() {
             let s = add(&mut world, solid(shot, DVec3::ZERO, rot));
             world.get_mut(s).unwrap().vel = DVec3::X * speed;
             for _ in 0..60 {
-                world.step();
+                world.step().unwrap();
                 let deep = overlap(world.get(w).unwrap(), wall, world.get(s).unwrap(), shot);
                 // Corners are rounded by half a block, which hides up to 0.37 of their depth.
                 assert!(deep < 0.42, "speed {speed} angle {angle}: {deep}");
@@ -330,7 +331,7 @@ fn creation_order_does_not_matter() {
         world.remove(spare);
         let hashes: Vec<u64> = (0..200)
             .map(|_| {
-                world.step();
+                world.step().unwrap();
                 world.state_hash()
             })
             .collect();
@@ -374,7 +375,7 @@ fn the_hash_covers_everything_that_decides_the_future() {
         &|w, _| w.characters[0].wish.x = 1.0,
         &|w, _| w.characters[0].jump = true,
         &|w, _| w.characters[0].grounded = false,
-        &|w, _| w.step(),
+        &|w, _| w.step().unwrap(),
     ];
     for (i, change) in changes.iter().enumerate() {
         assert_ne!(plain, world(change), "change {i} left no trace");
@@ -398,6 +399,7 @@ fn bad_input_is_refused_before_it_does_harm() {
     let mut weightless = hearthcrag::hull::Materials {
         kg: [0; 256],
         strength: [1.0; 256],
+        key: [0; 256],
     };
     let hull = |m| Hull::build(&solid_box([2; 3]), std::sync::Arc::new(m)).map(|h| h.blocks());
     weightless.kg[7] = 1;
@@ -419,19 +421,19 @@ fn bad_input_is_refused_before_it_does_harm() {
         .characters
         .push(Character::new(DVec3::new(8.0, 0.0, 8.0)));
     world.characters[0].wish = DVec3::splat(f64::INFINITY);
-    let body = world.get_mut(ship).unwrap();
+    let mut body = world.get_mut(ship).unwrap();
     body.force.y = f64::NAN;
     body.engines.push(Engine {
         at: [0; 3],
         push: Push::Lift(f64::INFINITY),
     });
-    world.step();
+    world.step().unwrap();
     assert_eq!(world.stats.bad_loads, 1);
     world.get_mut(ship).unwrap().vel.x = f64::NAN;
-    world.step();
-    assert_eq!(world.stats.faults, 1);
+    world.step().unwrap();
+    assert_eq!(world.stats.bad_states, 1);
     for _ in 0..50 {
-        world.step();
+        world.step().unwrap();
     }
     assert!(
         world
@@ -453,7 +455,7 @@ fn far_ships_are_not_compared() {
             Box::new(Body::new(hull.clone(), at, DQuat::IDENTITY)),
         );
     }
-    world.step();
+    world.step().unwrap();
     assert_eq!((world.stats.pairs, world.stats.groups), (0, 1000));
 }
 
@@ -479,8 +481,8 @@ fn split_searches_do_not_disturb_each_other() {
         }
         let mut touches = 0;
         for _ in 0..30 {
-            world.step();
-            assert_eq!(world.stats.faults, 0);
+            world.step().unwrap();
+            assert_eq!(world.stats.bad_states, 0);
             touches += world.stats.touches;
         }
         assert!(touches > 100_000);

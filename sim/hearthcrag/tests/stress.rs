@@ -5,9 +5,10 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use glam::{DQuat, DVec3};
-use hearthcrag::body::{Body, Engine, Env, Push};
+use hearthcrag::body::{Body, Engine, Env, Load, Push};
 use hearthcrag::character::Character;
 use hearthcrag::hull::{Block, Hull, Materials, Palette};
+use hearthcrag::record::Record;
 use hearthcrag::scenery::{canyon, empty_sky, flat_ground, palette, solid_box, terrain, test_hull};
 use hearthcrag::snapshot::Snapshot;
 use hearthcrag::world::{MAX_SPEED, TICK, Terrain, World};
@@ -78,6 +79,7 @@ fn materials() -> Palette {
     let mut m = Materials {
         kg: palette().kg,
         strength: palette().strength,
+        key: palette().key,
     };
     (m.kg[3], m.kg[4], m.kg[5]) = (0, u32::MAX, 1);
     m.strength[6] = f64::INFINITY;
@@ -185,6 +187,11 @@ fn hull(dice: &mut Dice) -> Option<Hull> {
     Some(hull)
 }
 
+fn fresh_box() -> Box<Body> {
+    let hull = Hull::build(&solid_box([1; 3]), palette()).unwrap();
+    Box::new(Body::new(hull, DVec3::ZERO, DQuat::IDENTITY))
+}
+
 fn ground(dice: &mut Dice) -> Terrain {
     match dice.below(5) {
         0 => empty_sky(),
@@ -234,6 +241,10 @@ struct Totals {
     capped: AtomicU64,
     stuck: AtomicU64,
     substeps: AtomicU64,
+    yielded: AtomicU64,
+    calmed: AtomicU64,
+    /// Most work of a group in one tick.
+    work: AtomicU64,
     /// Worst error of the energy books in closed worlds, in parts per billion of the energy at the start.
     books: AtomicU64,
     /// Most energy a tick added to a closed world, in the same measure.
@@ -260,6 +271,8 @@ fn run(seed: u64, ticks: u64, totals: &Totals) {
         crushing: !dice.one_in(3),
     };
     let ground = ground(&mut dice);
+    // With nothing to push against and nothing lost, momentum can go nowhere.
+    let floating = closed && !env.crushing && ground.shape().solid.count() == 0;
     let twin_threads = if seed.is_multiple_of(50) { 2 } else { 1 };
     let mut worlds = [
         World::new(ground.clone(), env, 1),
@@ -304,7 +317,7 @@ fn run(seed: u64, ticks: u64, totals: &Totals) {
             let at = DVec3::new(k as f64 * 9.0, 40.0, 3.0);
             world.characters.push(Character::new(at));
         }
-        assert_eq!(world.stats.faults, 0, "{i}");
+        assert_eq!(world.stats.bad_states, 0, "{i}");
     }
     let trace = std::env::var("HEARTHCRAG_TRACE").is_ok();
     let mut expect_faults = 0;
@@ -317,7 +330,7 @@ fn run(seed: u64, ticks: u64, totals: &Totals) {
         }
         if !closed && !ids.is_empty() && dice.one_in(4) {
             let id = dice.pick(&ids);
-            let action = dice.below(12);
+            let action = dice.below(16);
             if trace {
                 println!("tick {tick}: {action} on {id}");
             }
@@ -331,7 +344,7 @@ fn run(seed: u64, ticks: u64, totals: &Totals) {
             for (i, world) in worlds.iter_mut().enumerate() {
                 let mut dice = state.clone();
                 let h = handles[&id][i];
-                let ship = world.get_mut(h).unwrap();
+                let mut ship = world.get_mut(h).unwrap();
                 match action {
                     0 => ship.force = DVec3::new(dice.number(1e9), dice.number(1e12), 0.0),
                     1 => ship.torque = DVec3::new(0.0, dice.number(1e13), dice.number(1e8)),
@@ -361,10 +374,60 @@ fn run(seed: u64, ticks: u64, totals: &Totals) {
                             let _ = world.insert(next_id * 7919, fresh());
                         }
                     }
-                    // The host may even put another ship in its place.
+                    // Another ship in its place.
                     7 => {
                         if let Some(fresh) = &fresh {
-                            *ship = *fresh();
+                            world.remove(h).unwrap();
+                            world.insert(id, fresh()).unwrap();
+                        }
+                    }
+                    // Building and mining: all of an edit happens or nothing.
+                    12 | 13 => {
+                        let hull = ship.body().hull();
+                        let list = hull.block_list();
+                        let near = |dice: &mut Dice| {
+                            let mut at = dice.pick(&list).at;
+                            at[dice.below(3) as usize] += dice.pick(&[-1, 0, 1]);
+                            let material = dice.pick(&[0, 1, 1, 2, 5]);
+                            let bad = dice.one_in(60);
+                            Block {
+                                at: if bad { dice.cell(1 << 20) } else { at },
+                                material: if dice.one_in(60) { 3 } else { material },
+                            }
+                        };
+                        let edits: Vec<_> = (0..dice.below(30)).map(|_| near(&mut dice)).collect();
+                        let before = hull.fingerprint();
+                        let done = world.edit(h, &edits).unwrap().is_ok();
+                        let hull = world.get(h).unwrap().hull();
+                        assert_eq!(hull.mass(), hull.recount());
+                        assert!(done || hull.fingerprint() == before);
+                        for b in edits.iter().rev().filter(|_| done) {
+                            let later = edits.iter().rfind(|e| e.at == b.at).unwrap();
+                            assert_eq!(hull.has_block(b.at), later.material != 0);
+                        }
+                    }
+                    14 => {
+                        let kg = dice.number(1e6);
+                        let at = dice.vector(6.0) + 3.0;
+                        ship.set_load(Load { key: 1, at, kg });
+                        ship.push(at, dice.vector(1e6));
+                    }
+                    // Out and in again: parked, or through what the host stores.
+                    15 => {
+                        let stored = ship.body().record(tick).to_bytes();
+                        if dice.one_in(2) {
+                            assert_eq!(world.park(h), Some(id));
+                            assert!(world.insert(id, fresh_box()).is_err());
+                            world.unpark(id).unwrap();
+                        } else {
+                            let record = Record::from_bytes(&stored).unwrap();
+                            let old = world.remove(h).unwrap();
+                            let body = record.restore(old.hull().clone()).unwrap();
+                            let moved = (body.pos - old.pos).length();
+                            assert!(
+                                moved <= 1e-6 * (1.0 + old.pos.length()) || !old.loads().is_empty()
+                            );
+                            world.insert(id, body).unwrap();
                         }
                     }
                     8 => ship.pos += dice.vector(30.0),
@@ -389,11 +452,15 @@ fn run(seed: u64, ticks: u64, totals: &Totals) {
             let h = handles[&dice.pick(&ids)][1];
             worlds[1].hit(h, &[[5000; 3], [i32::MIN; 3]]);
             worlds[1].break_blocks(h, &[[-5000; 3]]);
-            if let Some(b) = worlds[1].get_mut(h) {
+            if let Some(mut b) = worlds[1].get_mut(h) {
                 b.take_dirty_sections();
             }
         }
         let last = energy(&worlds[0]);
+        let momentum = |w: &World| w.bodies().map(|(_, b)| b.momentum()).sum::<DVec3>();
+        let blocks = |w: &World| w.bodies().map(|(_, b)| b.hull().blocks()).sum::<u64>();
+        let (pushed, whole) = (momentum(&worlds[0]), blocks(&worlds[0]));
+        let moving: f64 = worlds[0].bodies().map(|(_, b)| b.momentum().length()).sum();
         // Contacts are solved to 5e-5 m/s, so an impulse can be out by its size times that.
         let slack = |(_, b): (_, &Body)| b.mass() * b.top_speed() * 5e-5;
         let slack: f64 = worlds[0].bodies().map(slack).sum();
@@ -428,7 +495,7 @@ fn run(seed: u64, ticks: u64, totals: &Totals) {
             .bodies()
             .map(|(h, b)| (h, b.age(), b.pos, b.radius()))
             .collect();
-        worlds.iter_mut().for_each(|w| w.step());
+        worlds.iter_mut().for_each(|w| w.step().unwrap());
 
         let at = format!("seed {seed} tick {tick}");
         let world = &worlds[0];
@@ -438,6 +505,13 @@ fn run(seed: u64, ticks: u64, totals: &Totals) {
             "{at}: twins part"
         );
         let stats = world.stats;
+        let w = &world.wreckage;
+        let accounted = blocks(world) + w.blocks.len() as u64 + w.debris_count;
+        assert_eq!(accounted, whole, "{at}: blocks went missing");
+        if floating {
+            let gone = (momentum(world) - pushed).length();
+            assert!(gone <= moving * 1e-9, "{at}: {gone:e} of {moving:e}");
+        }
         if trace {
             let l = world.ledger;
             let now = energy(world) + l.crushing + l.heat + l.debris + l.limited;
@@ -458,7 +532,7 @@ fn run(seed: u64, ticks: u64, totals: &Totals) {
             }
         }
         // A second fault may only come from the host's own numbers.
-        assert!(stats.faults <= expect_faults, "{at}: {stats:?}");
+        assert!(stats.bad_states <= expect_faults, "{at}: {stats:?}");
         expect_faults = 0;
         for (h, age, pos, radius) in ages {
             // Ships only vanish by being broken or crushed to bits.
@@ -518,6 +592,9 @@ fn run(seed: u64, ticks: u64, totals: &Totals) {
         add(&totals.limited, (stats.limited > 0.0) as u64);
         add(&totals.capped, stats.capped as u64);
         add(&totals.stuck, stats.stuck as u64);
+        add(&totals.yielded, stats.yielded as u64);
+        add(&totals.calmed, stats.calmed as u64);
+        totals.work.fetch_max(stats.work, Ordering::Relaxed);
         add(&totals.substeps, stats.substeps as u64);
     }
     totals.ships.fetch_add(next_id, Ordering::Relaxed);
@@ -551,7 +628,7 @@ fn storm(seeds: std::ops::Range<u64>, ticks: u64) {
     let of = |v: &AtomicU64| v.load(Ordering::Relaxed);
     println!(
         "{} ticks, {} ships, {} blocks crushed, {} splits, {} ticks with a speed limit, {} capped, {} stuck, \
-         {} substeps, books within {:.1e}, gain {:.1e}, overlap {:.3}, {:.0} s",
+         {} yielded, {} calmed, most work {}, {} substeps, books within {:.1e}, gain {:.1e}, overlap {:.3}, {:.0} s",
         of(&totals.ticks),
         of(&totals.ships),
         of(&totals.broken),
@@ -559,6 +636,9 @@ fn storm(seeds: std::ops::Range<u64>, ticks: u64) {
         of(&totals.limited),
         of(&totals.capped),
         of(&totals.stuck),
+        of(&totals.yielded),
+        of(&totals.calmed),
+        of(&totals.work),
         of(&totals.substeps),
         of(&totals.books) as f64 * 1e-9,
         of(&totals.gain) as f64 * 1e-9,

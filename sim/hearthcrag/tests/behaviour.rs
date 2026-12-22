@@ -77,7 +77,7 @@ fn free_fall_matches_half_g_t_squared() {
     let start = world.get(ship).unwrap().pos;
     world.get_mut(ship).unwrap().vel = DVec3::new(3.0, 20.0, -1.0);
     for _ in 0..200 {
-        world.step();
+        world.step().unwrap();
     }
     let t = 200.0 * TICK;
     let expect = start + DVec3::new(3.0, 20.0, -1.0) * t - DVec3::Y * (0.5 * 9.81 * t * t);
@@ -93,13 +93,13 @@ fn torque_free_spin_precesses_at_the_analytic_rate() {
         &mut world,
         body(&solid_box([12, 4, 4]), DVec3::ZERO, DQuat::IDENTITY),
     );
-    let b = world.get_mut(ship).unwrap();
+    let mut b = world.get_mut(ship).unwrap();
     b.spin = DVec3::new(1.0, 0.6, 0.0);
-    let (momentum, energy) = (b.world_inertia() * b.spin, b.kinetic_energy());
+    let (momentum, energy) = (b.world_inertia() * b.spin, b.body().kinetic_energy());
     let side = b.world_inertia().y_axis.y;
     let t = 60.0;
     for _ in 0..(t / TICK) as u32 {
-        world.step();
+        world.step().unwrap();
     }
     let b = world.get(ship).unwrap();
     let expect =
@@ -136,7 +136,7 @@ fn collision_conserves_momentum_and_loses_energy() {
     let start = energy(&world);
     let mut touched = 0;
     for _ in 0..100 {
-        world.step();
+        world.step().unwrap();
         touched += world.stats.contacts;
         assert!(energy(&world) < start * 1.0001);
     }
@@ -162,12 +162,12 @@ fn a_tilted_ship_settles_and_stays_put() {
         ),
     );
     for _ in 0..400 {
-        world.step();
+        world.step().unwrap();
     }
     let settled = world.get(ship).unwrap();
     let (pos, rot) = (settled.pos, settled.rot);
     for _ in 0..1200 {
-        world.step();
+        world.step().unwrap();
         let b = world.get(ship).unwrap();
         assert!(
             b.vel.length() < 1e-3 && b.spin.length() < 1e-3,
@@ -214,9 +214,9 @@ fn friction_decides_whether_a_box_slides() {
         );
         let start = world.get(ship).unwrap().pos.x;
         for _ in 0..60 {
-            let b = world.get_mut(ship).unwrap();
+            let mut b = world.get_mut(ship).unwrap();
             b.force = DVec3::X * b.mass() * 9.81 * slope;
-            world.step();
+            world.step().unwrap();
         }
         let moved = world.get(ship).unwrap().pos.x - start;
         let expect = if slides {
@@ -241,7 +241,7 @@ fn engines_hover_the_ship_and_drive_it_against_drag() {
         &mut world,
         body(&solid_box([31, 5, 5]), DVec3::ZERO, DQuat::IDENTITY),
     );
-    let b = world.get_mut(ship).unwrap();
+    let mut b = world.get_mut(ship).unwrap();
     let (weight, thrust) = (b.mass() * 9.81, 4e6);
     b.engines = vec![
         Engine {
@@ -258,7 +258,7 @@ fn engines_hover_the_ship_and_drive_it_against_drag() {
         },
     ];
     for _ in 0..2400 {
-        world.step();
+        world.step().unwrap();
     }
     let b = world.get(ship).unwrap();
     let top = (thrust / (0.5 * 1.2 * 25.0)).sqrt();
@@ -288,7 +288,7 @@ fn fast_escort_does_not_tunnel() {
             );
             world.get_mut(escort).unwrap().vel = DVec3::X * speed;
             for _ in 0..80 {
-                world.step();
+                world.step().unwrap();
                 let (e, t) = (world.get(escort).unwrap(), world.get(target).unwrap());
                 let side = (t.rot.conjugate() * (e.pos - t.pos)).x;
                 assert!(
@@ -307,7 +307,7 @@ fn damage_keeps_mass_connectivity_and_momentum_exact() {
         &mut world,
         body(&test_hull(64, 13, 18), DVec3::ZERO, tilt(0.3, 0.2, 0.1)),
     );
-    let b = world.get_mut(ship).unwrap();
+    let mut b = world.get_mut(ship).unwrap();
     b.vel = DVec3::new(12.0, 1.0, -3.0);
     b.spin = DVec3::new(0.2, 0.5, -0.1);
     b.engines = vec![
@@ -321,9 +321,9 @@ fn damage_keeps_mass_connectivity_and_momentum_exact() {
         },
     ];
     // Scattered hits never lose track of mass, surface or bricks.
-    let list = b.hull().block_list();
+    let list = b.body().hull().block_list();
     let hits: Vec<[i32; 3]> = list.iter().step_by(37).map(|k| k.at).collect();
-    let (before, total) = (b.angular_momentum(), b.hull().blocks());
+    let (before, total) = (b.body().angular_momentum(), b.body().hull().blocks());
     let broken = world.break_blocks(ship, &hits).unwrap();
     assert_eq!(broken.removed.len(), hits.len());
     let b = world.get(ship).unwrap();
@@ -453,13 +453,13 @@ fn walk_on_deck(moving: bool, walk: DVec3, ticks: u32) -> Vec<DVec3> {
     let (mut path, mut steepest) = (Vec::new(), 1.0f64);
     for tick in 0..ticks {
         let t = tick as f64 * TICK;
-        let b = world.get_mut(ship).unwrap();
+        let mut b = world.get_mut(ship).unwrap();
         if moving {
             b.vel = DVec3::new(25.0, 6.0 * (t * 0.7).sin(), 8.0);
             b.spin = DVec3::new(0.35 * (t * 0.9).cos(), 0.3, 0.2 * (t * 0.8).cos());
         }
         world.characters[0].wish = walk;
-        world.step();
+        world.step().unwrap();
         let up = (world.get(ship).unwrap().rot * DVec3::Y).y;
         steepest = steepest.min(up);
         assert_eq!(
@@ -509,13 +509,13 @@ fn a_character_jumps_falls_off_and_lands() {
         .characters
         .push(Character::new(DVec3::new(5.0, 6.0, 5.0)));
     for _ in 0..40 {
-        world.step();
+        world.step().unwrap();
     }
     assert_eq!(world.characters[0].aboard, Some(ship));
     world.characters[0].jump = true;
     let mut top = 0.0f64;
     for _ in 0..30 {
-        world.step();
+        world.step().unwrap();
         top = top.max(world.characters[0].world_pos(&world).y - 3.3);
     }
     assert!(
@@ -524,7 +524,7 @@ fn a_character_jumps_falls_off_and_lands() {
     );
     world.characters[0].wish = DVec3::X * 4.0;
     for _ in 0..60 {
-        world.step();
+        world.step().unwrap();
     }
     let c = &world.characters[0];
     assert!(
@@ -549,7 +549,7 @@ fn a_character_goes_with_the_part_under_its_feet() {
     let part = world.break_blocks(ship, &cut).unwrap().severed[0];
     world.get_mut(part).unwrap().vel = DVec3::new(-3.0, 5.0, 1.0);
     for _ in 0..40 {
-        world.step();
+        world.step().unwrap();
     }
     assert_eq!(
         world
@@ -583,7 +583,7 @@ fn a_ram_spends_its_energy_on_blocks() {
     let (mut lost, mut debris) = ([0, 0], 0.0);
     for _ in 0..60 {
         let before = energy(&world);
-        world.step();
+        world.step().unwrap();
         // Free spin alone rounds a few joules up or down.
         assert!(energy(&world) <= before * (1.0 + 1e-8));
         for (ship, _) in &world.wreckage.blocks {
@@ -636,7 +636,7 @@ fn equal_inputs_give_equal_hashes_on_any_thread_count() {
                 let cut: Vec<[i32; 3]> = hull.iter().map(|k| k.at).filter(|c| c[0] == 12).collect();
                 world.break_blocks(ships[1], &cut);
             }
-            world.step();
+            world.step().unwrap();
             hashes.push(world.state_hash());
         }
         hashes
@@ -714,7 +714,7 @@ fn soak_ten_minutes_stays_finite() {
         .collect();
     for tick in 0..12_000u32 {
         for (i, &ship) in ships.iter().enumerate() {
-            let Some(b) = world.get_mut(ship) else {
+            let Some(mut b) = world.get_mut(ship) else {
                 continue;
             };
             // Pull everyone back to the middle so that they keep colliding.
@@ -743,8 +743,8 @@ fn soak_ten_minutes_stays_finite() {
             }
         }
         let ages: Vec<_> = world.bodies().map(|(h, b)| (h, b.age())).collect();
-        world.step();
-        assert_eq!(world.stats.faults, 0, "tick {tick}");
+        world.step().unwrap();
+        assert_eq!(world.stats.bad_states, 0, "tick {tick}");
         for (h, age) in ages {
             let lived = world.get(h).map_or(1.0, |b| b.age() - age);
             assert_eq!(lived, 1.0, "tick {tick}: a ship lost time");

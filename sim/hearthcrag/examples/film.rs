@@ -275,6 +275,7 @@ fn fly(film: &mut Film, big: &Hull, small: &Hull) {
         let bank = 0.35 * (t * 0.7).sin();
         let facing = yaw(-0.08 * t) * DQuat::from_rotation_x(bank) * DQuat::from_rotation_z(0.08);
         let s = world.get_mut(ship).unwrap();
+        let lead = s.pos;
         let velocity = s.rot * DVec3::X * 22.0;
         Helm {
             velocity,
@@ -283,7 +284,6 @@ fn fly(film: &mut Film, big: &Hull, small: &Hull) {
             max_turn: 0.3,
         }
         .steer(s, &env, 1.0);
-        let lead = s.pos;
         for (i, &e) in escorts.iter().enumerate() {
             let a = t * 0.5 + i as f64 * 1.57;
             let spot = lead + DVec3::new(120.0 * a.cos(), 45.0 + 6.0 * i as f64, 90.0 * a.sin());
@@ -297,7 +297,7 @@ fn fly(film: &mut Film, big: &Hull, small: &Hull) {
             }
             .steer(e, &env, 1.0);
         }
-        world.step();
+        world.step().unwrap();
         let target = world.get(ship).unwrap().pos;
         film.shoot(
             &world,
@@ -369,7 +369,7 @@ fn walk(film: &mut Film, big: &Hull) {
         } else {
             DVec3::ZERO
         };
-        world.step();
+        world.step().unwrap();
         let target = world.characters[0].world_pos(&world);
         film.shoot(
             &world,
@@ -408,7 +408,7 @@ fn grind(film: &mut Film, big: &Hull) {
             max_turn: 0.1,
         }
         .steer(s, &env, 1.0);
-        world.step();
+        world.step().unwrap();
         rock += world.wreckage.terrain.len();
         plate += world.wreckage.blocks.len();
         if !world.wreckage.terrain.is_empty() {
@@ -464,7 +464,7 @@ fn ram(film: &mut Film, big: &Hull) {
             }
             .steer(s, &env, 1.0);
         }
-        world.step();
+        world.step().unwrap();
         for (ship, _) in &world.wreckage.blocks {
             lost[(*ship == b) as usize] += 1;
         }

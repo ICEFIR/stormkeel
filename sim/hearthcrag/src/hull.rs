@@ -2,18 +2,20 @@
 
 use std::sync::Arc;
 
-use crate::digest::digested;
+use crate::digest::{Digest, digested};
 use crate::grid::{BRICK, BitGrid, Shape, face_neighbours};
-use crate::label::{Labels, label};
+use crate::label::{Labels, Run, label};
 use crate::mass::MassSums;
 
 /// Side of a draw section in blocks.
 pub const SECTION: i32 = 16;
-/// Most parts one breakup may add to the world. Whatever else came loose turns to debris.
+/// Pieces of this many blocks always live on as ships. Of smaller ones only so many per break do, the
+/// largest first; whatever else came loose turns to debris.
+pub const BIG_PART: u64 = 4096;
 pub const MAX_PARTS: usize = 2;
 /// Most blocks listed one by one when fragments fall off. All of them are counted.
 pub const MAX_DEBRIS: usize = 4096;
-/// Most blocks of fragments removed at a time. The rest hangs on until the next tick.
+/// Most blocks of fragments removed at a time. The rest hangs on until the next tick, but it is decided.
 const MAX_CLEARED: u64 = 60_000;
 
 /// Properties by material id. Id 0 is air.
@@ -21,9 +23,12 @@ pub struct Materials {
     pub kg: [u32; 256],
     /// Force in newtons that crushes one block.
     pub strength: [f64; 256],
+    /// What names the material for good, for instance a hash of the block's name. It marks which blocks a
+    /// [`crate::record::Record`] belongs to.
+    pub key: [u64; 256],
 }
 
-digested!(Materials { kg, strength });
+digested!(Materials { kg, strength, key });
 
 pub type Palette = Arc<Materials>;
 
@@ -50,6 +55,10 @@ pub struct Hull {
     pub(crate) dirty: Vec<bool>,
     /// Blocks were crushed since the hull was last known to hang together.
     pub(crate) loose: bool,
+    /// Fragments of a break that are debris already but still hang where they were, as runs of blocks,
+    /// and the box around what stays when they are gone.
+    crumbs: Vec<Run>,
+    kept: [[i32; 3]; 2],
     palette: Palette,
     /// Materials that may enter this hull. Every way in asks here.
     allowed: [bool; 256],
@@ -57,7 +66,7 @@ pub struct Hull {
     refused: Option<u8>,
 }
 
-digested!(Hull { shape, origin, material, mass, bounds, loose, palette } skip {
+digested!(Hull { shape, origin, material, mass, bounds, loose, crumbs, kept, palette } skip {
     blocks: "follows from material",
     surface_blocks: "follows from shape",
     dirty: "only tells the host what to draw",
@@ -97,6 +106,8 @@ pub struct Damage {
     pub debris: Vec<Block>,
     /// How many there were in all.
     pub debris_count: u64,
+    /// Sections they were in, in host coordinates, each at least once.
+    pub debris_sections: Vec<[i32; 3]>,
 }
 
 impl Hull {
@@ -154,7 +165,7 @@ impl Hull {
         } else if self.material[i] == 0 {
             self.material[i] = material;
             self.shape.solid.set(c, true);
-            self.mass.add(c, self.palette.kg[material as usize] as i64);
+            self.mass.add(c, self.weigh(c, material));
             self.blocks += 1;
         }
     }
@@ -198,6 +209,8 @@ impl Hull {
             bounds: bounds.map(|b| [b[0] - origin[0], b[1] - origin[1], b[2] - origin[2]]),
             dirty: vec![true; sections.iter().product::<i32>() as usize],
             loose: false,
+            crumbs: Vec::new(),
+            kept: [[0; 3]; 2],
             palette,
             allowed,
             refused: None,
@@ -231,6 +244,37 @@ impl Hull {
 
     pub fn bounds(&self) -> [[i32; 3]; 2] {
         self.bounds
+    }
+
+    /// A number that names the blocks: equal for equal blocks in equal places, whatever they weigh.
+    pub fn fingerprint(&self) -> u64 {
+        self.mass.marks
+    }
+
+    /// Weight of a block and its mark in the fingerprint.
+    #[inline]
+    fn weigh(&self, c: [i32; 3], material: u8) -> (i64, u64) {
+        let [x, y, z] = self.to_host(c).map(|v| v as u32 as u64);
+        let mut mark = Digest(self.palette.key[material as usize]);
+        mark.mix(x | y << 32);
+        mark.mix(z);
+        (
+            self.palette.kg[material as usize] as i64,
+            mark.0 ^ mark.0 >> 31,
+        )
+    }
+
+    /// Which cells of a section of 16 blocks a side are solid. The section is counted in host
+    /// coordinates; cell `x, y, z` in it is bit `y << 8 | z << 4 | x`.
+    pub fn section(&self, section: [i32; 3]) -> [u64; 64] {
+        let mut out = [0; 64];
+        let base = section.map(|v| v.saturating_mul(SECTION));
+        for i in 0..4096 {
+            let at = [i & 15, i >> 8, i >> 4 & 15];
+            let host = [0, 1, 2].map(|a| base[a].saturating_add(at[a]));
+            out[i as usize >> 6] |= (self.has_block(host) as u64) << (i & 63);
+        }
+        out
     }
 
     pub fn to_hull(&self, host: [i32; 3]) -> [i32; 3] {
@@ -279,10 +323,8 @@ impl Hull {
     pub fn recount(&self) -> MassSums {
         let mut sums = MassSums::default();
         for b in self.block_list() {
-            sums.add(
-                self.to_hull(b.at),
-                self.palette.kg[b.material as usize] as i64,
-            );
+            let c = self.to_hull(b.at);
+            sums.add(c, self.weigh(c, b.material));
         }
         sums
     }
@@ -316,8 +358,7 @@ impl Hull {
 
     fn remove(&mut self, c: [i32; 3]) -> bool {
         let i = self.cell(c);
-        self.mass
-            .remove(c, self.palette.kg[self.material[i] as usize] as i64);
+        self.mass.remove(c, self.weigh(c, self.material[i]));
         self.material[i] = 0;
         self.blocks -= 1;
         let change = self.shape.remove(c);
@@ -326,9 +367,8 @@ impl Hull {
         change.new_brick
     }
 
-    /// Sets one block, or clears it with material 0. Late edits to a ship under construction use this.
-    /// The hull may be empty or in pieces afterwards. A refused block changes nothing.
-    pub(crate) fn set_block(&mut self, block: Block) -> Result<(), Refused> {
+    /// Whether [`Hull::set_block`] would take a block.
+    pub(crate) fn check_block(&self, block: Block) -> Result<(), Refused> {
         let c = self.to_hull(block.at);
         let inside = |a: usize| c[a] >= BRICK && c[a] < self.shape.solid.dims[a] - BRICK;
         if !(0..3).all(inside) {
@@ -337,12 +377,27 @@ impl Hull {
         if block.material != 0 && !self.allowed[block.material as usize] {
             return Err(Refused::BadMaterial(block.material));
         }
+        Ok(())
+    }
+
+    /// Sets one block, or clears it with material 0. Late edits to a ship under construction use this.
+    /// The hull may be empty or in pieces afterwards. A refused block changes nothing.
+    pub(crate) fn set_block(&mut self, block: Block) -> Result<(), Refused> {
+        self.check_block(block)?;
+        let c = self.to_hull(block.at);
+        let i = self.cell(c);
+        if block.material != 0 && self.material[i] != 0 {
+            // Another material in the same place changes nothing about what holds together.
+            self.mass.remove(c, self.weigh(c, self.material[i]));
+            self.mass.add(c, self.weigh(c, block.material));
+            self.material[i] = block.material;
+            self.mark_around(c);
+            return Ok(());
+        }
         self.crush(c);
         if block.material != 0 {
-            let i = self.cell(c);
             self.material[i] = block.material;
-            self.mass
-                .add(c, self.palette.kg[block.material as usize] as i64);
+            self.mass.add(c, self.weigh(c, block.material));
             self.blocks += 1;
             let change = self.shape.add(c);
             self.surface_blocks = self.surface_blocks.wrapping_add_signed(change.surface);
@@ -351,7 +406,8 @@ impl Hull {
                 self.bounds[0][a] = self.bounds[0][a].min(c[a]);
                 self.bounds[1][a] = self.bounds[1][a].max(c[a] + 1);
             }
-            self.loose = true;
+            let holds = |n: [i32; 3]| self.shape.solid.get(n);
+            self.loose |= !face_neighbours(c).into_iter().any(holds);
         }
         Ok(())
     }
@@ -373,8 +429,19 @@ impl Hull {
         self.dirty[((s[2] * sy + s[1]) * sx + s[0]) as usize] = true;
     }
 
-    /// Splits off loose parts, if blocks were lost that could have held some.
+    /// Whether fragments of the last break still wait to be removed.
+    pub(crate) fn clearing(&self) -> bool {
+        !self.crumbs.is_empty()
+    }
+
+    /// Splits off loose parts, if blocks were lost that could have held some. What becomes of each
+    /// fragment is decided once; very many take several calls to remove, and until the last is gone
+    /// newer damage waits.
     pub fn separate(&mut self, min_part: u64, damage: &mut Damage) {
+        if self.clearing() {
+            self.clear_crumbs(damage);
+            return;
+        }
         if !std::mem::take(&mut self.loose) || self.blocks == 0 {
             return;
         }
@@ -390,40 +457,19 @@ impl Hull {
             .filter(|&i| i as u32 != keep && labels.sizes[i] >= min_part)
             .collect();
         by_size.sort_by_key(|&i| std::cmp::Reverse(labels.sizes[i]));
-        by_size.truncate(MAX_PARTS);
+        let big = by_size.partition_point(|&i| labels.sizes[i] >= BIG_PART);
+        by_size.truncate(big + MAX_PARTS);
         let is_part = |i: usize| by_size.contains(&i);
         let make = |(i, &b): (usize, &_)| is_part(i).then(|| Hull::empty(b, self.palette.clone()));
         let mut parts: Vec<Option<Hull>> = bounds.iter().enumerate().map(make).collect();
+        self.kept = bounds[keep as usize].map(|b| self.to_hull(b));
         for (run, &component) in labels.runs.iter().zip(&labels.component) {
             if component == keep {
                 continue;
             }
-            for x in (run.x0..run.x1).step_by(SECTION as usize) {
-                self.mark_dirty([x, run.y, run.z]);
-            }
-            self.mark_dirty([run.x1 - 1, run.y, run.z]);
+            self.mark_run(run);
             let Some(part) = &mut parts[component as usize] else {
-                if damage.debris_count >= MAX_CLEARED {
-                    self.loose = true;
-                    continue;
-                }
-                // Nothing else touches these blocks, so no surface but their own changes.
-                self.shape.solid.clear_run(run);
-                self.shape.surface.clear_run(run);
-                let start = self.cell([run.x0, run.y, run.z]);
-                for (i, x) in (run.x0..run.x1).enumerate() {
-                    let c = [x, run.y, run.z];
-                    let material = std::mem::take(&mut self.material[start + i]);
-                    self.mass
-                        .remove(c, self.palette.kg[material as usize] as i64);
-                    if damage.debris.len() < MAX_DEBRIS {
-                        let at = self.to_host(c);
-                        damage.debris.push(Block { at, material });
-                    }
-                }
-                let count = (run.x1 - run.x0) as u64;
-                self.blocks -= count;
-                damage.debris_count += count;
+                self.crumbs.push(*run);
                 continue;
             };
             // Parts never touch face to face, so every surface bit stays right and moves over as it is.
@@ -437,9 +483,10 @@ impl Hull {
             for i in 0..len {
                 let material = std::mem::take(&mut self.material[from_cell + i]);
                 part.material[to_cell + i] = material;
-                let kg = self.palette.kg[material as usize] as i64;
-                self.mass.remove([run.x0 + i as i32, run.y, run.z], kg);
-                part.mass.add([to[0] + i as i32, to[1], to[2]], kg);
+                let c = [run.x0 + i as i32, run.y, run.z];
+                let weight = self.weigh(c, material);
+                self.mass.remove(c, weight);
+                part.mass.add([to[0] + i as i32, to[1], to[2]], weight);
             }
             part.blocks += len as u64;
             self.blocks -= len as u64;
@@ -449,11 +496,59 @@ impl Hull {
             part.surface_blocks = part.shape.surface.count();
             damage.severed.push(part);
         }
-        if !self.loose {
-            self.bounds = bounds[keep as usize].map(|b| self.to_hull(b));
+        // The last ones first, so that the list can be cut from its end.
+        self.crumbs.reverse();
+        self.clear_crumbs(damage);
+    }
+
+    /// Removes fragments that are debris, up to a limit.
+    fn clear_crumbs(&mut self, damage: &mut Damage) {
+        while damage.debris_count < MAX_CLEARED {
+            let Some(run) = self.crumbs.pop() else { break };
+            self.mark_run(&run);
+            for x in (run.x0..run.x1)
+                .step_by(SECTION as usize)
+                .chain([run.x1 - 1])
+            {
+                let at = self
+                    .to_host([x, run.y, run.z])
+                    .map(|v| v.div_euclid(SECTION));
+                if damage.debris_sections.last() != Some(&at) {
+                    damage.debris_sections.push(at);
+                }
+            }
+            for x in run.x0..run.x1 {
+                let c = [x, run.y, run.z];
+                // Contact or a shot may have been faster.
+                let i = self.cell(c);
+                let material = std::mem::take(&mut self.material[i]);
+                if material == 0 {
+                    continue;
+                }
+                self.mass.remove(c, self.weigh(c, material));
+                self.blocks -= 1;
+                damage.debris_count += 1;
+                if damage.debris.len() < MAX_DEBRIS {
+                    let at = self.to_host(c);
+                    damage.debris.push(Block { at, material });
+                }
+            }
+            // Fragments touch nothing that stays, so no surface but their own changes.
+            self.shape.solid.clear_run(&run);
+            self.shape.surface.clear_run(&run);
+        }
+        if self.crumbs.is_empty() {
+            self.bounds = self.kept;
         }
         self.shape.count_bricks();
         self.surface_blocks = self.shape.surface.count();
+    }
+
+    fn mark_run(&mut self, run: &Run) {
+        for x in (run.x0..run.x1).step_by(SECTION as usize) {
+            self.mark_dirty([x, run.y, run.z]);
+        }
+        self.mark_dirty([run.x1 - 1, run.y, run.z]);
     }
 
     /// Host extent of each component.

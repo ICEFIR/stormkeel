@@ -56,12 +56,12 @@ fn a_warm_tick_allocates_nothing() {
     world.characters.push(Character::on_deck(flying, deck));
     let pushed = world.bodies().nth(1).unwrap().0;
     let mut tick = || {
-        let b = world.get_mut(flying).unwrap();
+        let mut b = world.get_mut(flying).unwrap();
         b.force = DVec3::Y * b.mass() * 9.81;
         // Keeps one ship pressed against its neighbour.
-        let b = world.get_mut(pushed).unwrap();
+        let mut b = world.get_mut(pushed).unwrap();
         b.force = DVec3::X * b.mass() * 8.0;
-        world.step();
+        world.step().unwrap();
         world.stats
     };
     for _ in 0..200 {
@@ -84,11 +84,11 @@ fn a_warm_tick_allocates_nothing() {
     let mut ship = Box::new(Body::new(hull, start, DQuat::IDENTITY));
     ship.vel = DVec3::X * 10.0;
     world.insert(1, ship).unwrap();
-    (0..40).for_each(|_| world.step());
+    (0..40).for_each(|_| world.step().unwrap());
     let before = BYTES.load(Ordering::Relaxed);
     let touches: u64 = (0..40)
         .map(|_| {
-            world.step();
+            world.step().unwrap();
             world.stats.touches
         })
         .sum();

@@ -12,12 +12,15 @@ pub struct MassSums {
     first: [i64; 3],
     /// Sums for xx, yy, zz, xy, yz, zx.
     second: [i64; 6],
+    /// Sum of a mark per block that names its place and material. Equal ships have equal sums.
+    pub marks: u64,
 }
 
 digested!(MassSums {
     mass,
     first,
-    second
+    second,
+    marks
 });
 
 #[derive(Clone, Copy, Debug)]
@@ -31,7 +34,8 @@ pub struct MassProps {
 
 impl MassSums {
     #[inline]
-    pub fn add(&mut self, c: [i32; 3], kg: i64) {
+    pub fn add(&mut self, c: [i32; 3], (kg, mark): (i64, u64)) {
+        self.marks = self.marks.wrapping_add(mark);
         let [x, y, z] = c.map(i64::from);
         self.mass += kg;
         for (sum, v) in self.first.iter_mut().zip([x, y, z]) {
@@ -47,8 +51,8 @@ impl MassSums {
     }
 
     #[inline]
-    pub fn remove(&mut self, c: [i32; 3], kg: i64) {
-        self.add(c, -kg);
+    pub fn remove(&mut self, c: [i32; 3], (kg, mark): (i64, u64)) {
+        self.add(c, (-kg, mark.wrapping_neg()));
     }
 
     pub fn props(&self) -> MassProps {
@@ -74,5 +78,18 @@ impl MassSums {
             com,
             inertia,
         }
+    }
+}
+
+impl MassProps {
+    /// Adds a weight in one point.
+    pub(crate) fn add_point(&mut self, at: DVec3, kg: f64) {
+        let total = self.mass + kg;
+        let arm = at - self.com;
+        let outer = DMat3::from_cols(arm * arm.x, arm * arm.y, arm * arm.z);
+        let point = DMat3::from_diagonal(DVec3::splat(arm.length_squared())) - outer;
+        self.inertia += point * (self.mass * kg / total);
+        self.com += arm * (kg / total);
+        self.mass = total;
     }
 }

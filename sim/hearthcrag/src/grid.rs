@@ -65,6 +65,22 @@ impl BitGrid {
         }
     }
 
+    /// Calls `see` with the first and the end cell of every row that has any, and its y and z.
+    pub fn each_row_ends(&self, mut see: impl FnMut([i32; 2], i32, i32)) {
+        for z in 0..self.dims[2] {
+            for y in 0..self.dims[1] {
+                let row = self.row(y, z);
+                let Some(first) = row.iter().position(|&w| w != 0) else {
+                    continue;
+                };
+                let last = row.iter().rposition(|&w| w != 0).unwrap();
+                let start = first as i32 * 64 + row[first].trailing_zeros() as i32;
+                let end = last as i32 * 64 + 64 - row[last].leading_zeros() as i32;
+                see([start, end], y, z);
+            }
+        }
+    }
+
     /// Clears the cells of a run.
     pub fn clear_run(&mut self, run: &Run) {
         let start = self.row_start(run.y, run.z);

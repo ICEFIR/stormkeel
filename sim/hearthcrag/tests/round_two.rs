@@ -45,11 +45,11 @@ fn time_passes_for_everyone() {
             let a = world.insert(1, a).unwrap();
             world.insert(2, b).unwrap();
             let c = world.insert(3, c).unwrap();
-            world.step();
+            world.step().unwrap();
             let gone = (world.get(a).unwrap().pos.x + 10.0).abs();
             assert!(gone > 0.5, "{speed}: moved {gone}");
             for _ in 1..20 {
-                world.step();
+                world.step().unwrap();
             }
             let rose = world.get(c).unwrap().pos.y - above;
             assert!((rose - 40.0).abs() < 1.0, "{speed}: bystander rose {rose}");
@@ -70,7 +70,7 @@ fn time_passes_for_everyone() {
         let b = world.insert(1, b).unwrap();
         for _ in 0..100 {
             let before = world.get(b).unwrap().pos;
-            world.step();
+            world.step().unwrap();
             let b = world.get(b).unwrap();
             assert!(b.pos.x < 0.0 || b.pos.z.abs() > 100.0, "{speed}: {}", b.pos);
             let went = (b.pos - before).length();
@@ -85,6 +85,7 @@ fn late_edits_are_checked_and_split_at_once() {
     let mut materials = hearthcrag::hull::Materials {
         kg: palette().kg,
         strength: palette().strength,
+        key: palette().key,
     };
     materials.kg[3] = 0;
     let palette = std::sync::Arc::new(materials);
@@ -108,7 +109,7 @@ fn late_edits_are_checked_and_split_at_once() {
         let mut world = World::new(empty_sky(), SPACE, 1);
         let body = Body::new(hull, DVec3::ZERO, DQuat::IDENTITY);
         world.insert(id, Box::new(body)).unwrap();
-        world.step();
+        world.step().unwrap();
         assert_eq!(world.bodies().count(), 2, "id {id}");
     }
 }
@@ -122,15 +123,15 @@ fn damage_stays_where_it_was_done() {
         let b = ship([10, 20, 10], PLATE, DVec3::Y * 10.01, -DVec3::Y * speed);
         let h = world.insert(1, b).unwrap();
         while world.get(h).unwrap().pos.y > -40.0 {
-            world.step();
+            world.step().unwrap();
         }
-        let b = world.get_mut(h).unwrap();
+        let mut b = world.get_mut(h).unwrap();
         (b.vel, b.spin) = (DVec3::ZERO, DVec3::ZERO);
-        (0..100).for_each(|_| world.step());
+        (0..100).for_each(|_| world.step().unwrap());
         world.get_mut(h).unwrap().vel = -DVec3::Y * 2.0;
         let mut broke = 0;
         for _ in 0..900 {
-            world.step();
+            world.step().unwrap();
             broke += world.wreckage.terrain.len();
         }
         assert_eq!(broke, 0, "{speed}");
@@ -148,7 +149,7 @@ fn equal_hashes_mean_equal_futures_after_a_miss() {
             assert!(world.hit(h, &[[999; 3]]).is_empty());
         }
         let before = world.state_hash();
-        world.step();
+        world.step().unwrap();
         (before, world.state_hash(), world.bodies().count())
     };
     assert_eq!(run(false), run(true));
@@ -166,7 +167,7 @@ fn fragments_take_their_energy_out_of_the_books() {
         world.insert(7, b).unwrap();
         let energy = |w: &World| w.bodies().map(|(_, b)| b.kinetic_energy()).sum::<f64>();
         let before = energy(&world);
-        (0..20).for_each(|_| world.step());
+        (0..20).for_each(|_| world.step().unwrap());
         let l = world.ledger;
         let error = energy(&world) + l.crushing + l.heat + l.debris - before;
         assert!(error.abs() < before * 1e-6, "{:e}", error / before);
@@ -192,7 +193,7 @@ fn a_flood_of_fragments_is_cleared_in_portions() {
     assert_eq!(world.hit(h, &feet).len(), feet.len());
     let (mut gone, mut ticks) = (0, 0);
     while world.get(h).unwrap().hull().blocks() > 160 * 2 * 80 {
-        world.step();
+        world.step().unwrap();
         ticks += 1;
         assert!(world.wreckage.debris.len() <= 4096);
         gone += world.wreckage.debris_count;
@@ -209,10 +210,10 @@ fn a_ship_given_nonsense_flies_on_without_a_jump() {
     let mut world = World::new(empty_sky(), SPACE, 1);
     let ship = ship([3; 3], PLATE, DVec3::ZERO, DVec3::X * 900.0);
     let h = world.insert(1, ship).unwrap();
-    (0..5).for_each(|_| world.step());
+    (0..5).for_each(|_| world.step().unwrap());
     world.get_mut(h).unwrap().vel.y = f64::NAN;
-    world.step();
-    assert_eq!(world.stats.faults, 1);
+    world.step().unwrap();
+    assert_eq!(world.stats.bad_states, 1);
     let b = world.get(h).unwrap();
     assert!((b.pos.x - 6.0 * 900.0 * TICK).abs() < 1e-6, "{}", b.pos);
     assert!((b.vel - DVec3::X * 900.0).length() < 1e-9, "{}", b.vel);

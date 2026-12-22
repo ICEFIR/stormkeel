@@ -11,6 +11,8 @@ pub struct Run {
     pub z: i32,
 }
 
+crate::digest::digested!(Run { x0, x1, y, z });
+
 pub struct Labels {
     pub runs: Vec<Run>,
     /// Component of each run, numbered in scan order.

@@ -1,11 +1,14 @@
 //! Rigid motion of one ship.
 
+use std::ops::{Deref, DerefMut};
+
 use glam::{DMat3, DQuat, DVec3};
 
 use crate::contact::Rigid;
 use crate::digest::{Digest, Digested, digested};
 use crate::hull::Hull;
 use crate::mesh::Section;
+use crate::record::Record;
 use crate::world::{FAR, TICK};
 
 /// Largest turn in one step of the rotation, in radians.
@@ -84,8 +87,20 @@ impl Digested for Push {
     }
 }
 
-pub struct Body {
-    pub(crate) hull: Hull,
+/// What the host may change about a ship in a world. The rest of a [`Body`] belongs to the world, so a
+/// ship cannot be exchanged for another behind its back:
+///
+/// ```compile_fail
+/// # use hearthcrag::{body::Body, world::World};
+/// # use neutron_sim::handles::SlotHandle;
+/// fn swap(world: &mut World, ship: SlotHandle, other: Body) {
+///     *world.get_mut(ship).unwrap() = other;
+/// }
+/// ```
+///
+/// Take the old ship out with [`crate::world::World::remove`] and insert the new one instead.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Motion {
     pub engines: Vec<Engine>,
     /// World position of the centre of mass.
     pub pos: DVec3,
@@ -96,6 +111,38 @@ pub struct Body {
     /// World force and torque for the next tick only, e.g. recoil or a helm.
     pub force: DVec3,
     pub torque: DVec3,
+}
+
+digested!(Motion {
+    engines,
+    pos,
+    rot,
+    vel,
+    spin,
+    force,
+    torque
+});
+
+/// Weight that is not a block: fuel in a tank, cargo, a machine in motion.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Load {
+    /// The host's name for it.
+    pub key: u64,
+    /// Where it acts, in host coordinates.
+    pub at: DVec3,
+    pub kg: f64,
+}
+
+digested!(Load { key, at, kg });
+
+/// Heaviest single load, kg.
+pub const MAX_LOAD_KG: f64 = 1e9;
+
+pub struct Body {
+    pub(crate) hull: Hull,
+    /// By key.
+    pub(crate) loads: Vec<Load>,
+    motion: Motion,
     com: DVec3,
     mass: f64,
     inertia: DMat3,
@@ -103,8 +150,8 @@ pub struct Body {
     drag: DVec3,
     spin_drag: DVec3,
     radius: f64,
-    /// Farthest any block reaches from the centre of mass along each hull axis.
-    reach: DVec3,
+    /// The box around the blocks, seen from the centre of mass, on hull axes.
+    extent: [DVec3; 2],
     engine_force: DVec3,
     engine_torque: DVec3,
     lift: f64,
@@ -129,8 +176,7 @@ pub struct Body {
 }
 
 digested!(Body {
-    hull, engines, pos, rot, vel, spin, force, torque, com, mass, drag, spin_drag, radius, reach, id,
-    parts, fresh, worn, sound, seen,
+    hull, loads, motion, com, mass, drag, spin_drag, radius, extent, id, parts, fresh, worn, sound, seen,
 } skip {
     inertia: "follows from hull",
     inv_inertia: "follows from hull",
@@ -147,13 +193,16 @@ impl Body {
     pub fn new(hull: Hull, origin: DVec3, rot: DQuat) -> Self {
         let mut body = Self {
             hull,
-            engines: Vec::new(),
-            pos: origin,
-            rot,
-            vel: DVec3::ZERO,
-            spin: DVec3::ZERO,
-            force: DVec3::ZERO,
-            torque: DVec3::ZERO,
+            loads: Vec::new(),
+            motion: Motion {
+                engines: Vec::new(),
+                pos: origin,
+                rot,
+                vel: DVec3::ZERO,
+                spin: DVec3::ZERO,
+                force: DVec3::ZERO,
+                torque: DVec3::ZERO,
+            },
             com: DVec3::ZERO,
             mass: 0.0,
             inertia: DMat3::ZERO,
@@ -161,7 +210,7 @@ impl Body {
             drag: DVec3::ZERO,
             spin_drag: DVec3::ZERO,
             radius: 0.0,
-            reach: DVec3::ZERO,
+            extent: [DVec3::ZERO; 2],
             engine_force: DVec3::ZERO,
             engine_torque: DVec3::ZERO,
             lift: 0.0,
@@ -181,15 +230,18 @@ impl Body {
 
     /// Re-reads mass and extent from the hull. The caller keeps `pos` on the centre of mass.
     fn refresh(&mut self) {
-        let props = self.hull.mass.props();
+        let mut props = self.hull.mass.props();
+        for load in &self.loads {
+            props.add_point(self.host_to_hull(load.at), load.kg);
+        }
         (self.com, self.mass, self.inertia) = (props.com, props.mass, props.inertia);
         self.inv_inertia = props.inertia.inverse();
         let [lo, hi] = self
             .hull
             .bounds
             .map(|b| DVec3::from_array(b.map(f64::from)));
-        self.reach = (lo - self.com).abs().max((hi - self.com).abs());
-        self.radius = self.reach.length();
+        self.extent = [lo - self.com, hi - self.com];
+        self.radius = self.extent[0].abs().max(self.extent[1].abs()).length();
         // Flat-plate drag of the bounding box: half * Cd * area, with Cd = 1.
         let s = hi - lo;
         self.drag = 0.5 * DVec3::new(s.y * s.z, s.z * s.x, s.x * s.y);
@@ -205,18 +257,70 @@ impl Body {
     /// Follows the hull after blocks were removed. Blocks that stay keep their velocity, so the centre
     /// of mass takes over the velocity of the point it moved to and the spin does not change.
     pub(crate) fn after_damage(&mut self) {
-        let old = self.com;
-        let untouched = self.seen == (self.pos, self.rot);
-        self.refresh();
-        let shift = self.rot * (self.com - old);
-        self.pos += shift;
-        self.vel += self.spin.cross(shift);
-        if untouched {
-            self.seen = (self.pos, self.rot);
-        }
+        self.follow_hull();
         self.worn = true;
-        self.engines.retain(|e| self.hull.has_block(e.at));
+    }
+
+    /// Follows a change of blocks or loads. Every point of the ship keeps its velocity.
+    pub(crate) fn follow_hull(&mut self) {
+        let old = self.com;
+        let untouched = self.seen == (self.motion.pos, self.motion.rot);
+        self.refresh();
+        let shift = self.motion.rot * (self.com - old);
+        self.motion.pos += shift;
+        self.motion.vel += self.motion.spin.cross(shift);
+        if untouched {
+            self.seen = (self.motion.pos, self.motion.rot);
+        }
+        self.motion.engines.retain(|e| self.hull.has_block(e.at));
         self.gather_engines();
+    }
+
+    fn host_to_hull(&self, p: DVec3) -> DVec3 {
+        p - DVec3::from_array(self.hull.origin.map(f64::from))
+    }
+
+    pub fn loads(&self) -> &[Load] {
+        &self.loads
+    }
+
+    /// Sets a load, replacing the one with the same key; 0 kg takes it away. The ship keeps its motion.
+    /// Returns false and changes nothing if the weight is no number from 0 to [`MAX_LOAD_KG`] or the
+    /// point is not in the box around the ship.
+    pub fn set_load(&mut self, load: Load) -> bool {
+        let p = self.host_to_hull(load.at);
+        let [lo, hi] = self
+            .hull
+            .bounds
+            .map(|b| DVec3::from_array(b.map(f64::from)));
+        let inside = p.cmpge(lo).all() && p.cmple(hi).all();
+        if !(inside && load.kg >= 0.0 && load.kg <= MAX_LOAD_KG) {
+            return false;
+        }
+        let at = self.loads.partition_point(|l| l.key < load.key);
+        if self.loads.get(at).is_some_and(|l| l.key == load.key) {
+            self.loads.remove(at);
+        }
+        if load.kg > 0.0 {
+            self.loads.insert(at, load);
+        }
+        self.follow_hull();
+        true
+    }
+
+    /// The ship as the host stores it.
+    pub fn record(&self, tick: u64) -> Record {
+        let origin = self.host_to_world(DVec3::ZERO);
+        Record {
+            id: self.id,
+            parts: self.parts,
+            origin,
+            vel: self.velocity_at(origin),
+            rot: self.motion.rot,
+            spin: self.motion.spin,
+            fingerprint: self.hull.fingerprint(),
+            tick,
+        }
     }
 
     pub fn hull(&self) -> &Hull {
@@ -232,22 +336,31 @@ impl Body {
     pub(crate) fn place(&mut self, origin: DVec3, rot: DQuat) {
         self.refresh();
         let host_zero = DVec3::from_array(self.hull.origin.map(|v| -v as f64));
-        self.rot = rot;
-        self.pos = origin - rot * (host_zero - self.com);
+        self.motion.rot = rot;
+        self.motion.pos = origin - rot * (host_zero - self.com);
     }
 
     /// The body of a part that broke off this one, moving exactly as it did while attached.
     /// Call before [`Body::after_damage`].
     pub(crate) fn severed(&self, hull: Hull) -> Body {
-        let mut part = Body::new(hull, self.host_to_world(DVec3::ZERO), self.rot);
+        let mut part = Body::new(hull, self.host_to_world(DVec3::ZERO), self.motion.rot);
         part.vel = self.velocity_at(part.pos);
-        part.spin = self.spin;
+        part.spin = self.motion.spin;
         part.engines = self
             .engines
             .iter()
             .copied()
             .filter(|e| part.hull.has_block(e.at))
             .collect();
+        let on_part = |l: &Load| {
+            part.hull
+                .has_block(l.at.floor().to_array().map(|v| v as i32))
+        };
+        let loads: Vec<Load> = self.loads.iter().copied().filter(on_part).collect();
+        if !loads.is_empty() {
+            part.loads = loads;
+            part.follow_hull();
+        }
         part
     }
 
@@ -267,7 +380,7 @@ impl Body {
 
     /// Hull space to world.
     pub fn frame(&self) -> Rigid {
-        self.frame_at(self.pos, self.rot)
+        self.frame_at(self.motion.pos, self.motion.rot)
     }
 
     /// Hull space to world if the ship were at another pose.
@@ -280,40 +393,45 @@ impl Body {
     }
 
     pub fn host_to_world(&self, p: DVec3) -> DVec3 {
-        self.pos + self.rot * (p - DVec3::from_array(self.hull.origin.map(f64::from)) - self.com)
+        self.motion.pos
+            + self.motion.rot * (p - DVec3::from_array(self.hull.origin.map(f64::from)) - self.com)
     }
 
     pub fn world_to_host(&self, p: DVec3) -> DVec3 {
-        self.rot.conjugate() * (p - self.pos)
+        self.motion.rot.conjugate() * (p - self.motion.pos)
             + self.com
             + DVec3::from_array(self.hull.origin.map(f64::from))
     }
 
     pub fn velocity_at(&self, world: DVec3) -> DVec3 {
-        self.vel + self.spin.cross(world - self.pos)
+        self.motion.vel + self.motion.spin.cross(world - self.motion.pos)
     }
 
     pub fn world_inertia(&self) -> DMat3 {
-        let r = DMat3::from_quat(self.rot);
+        let r = DMat3::from_quat(self.motion.rot);
         r * self.inertia * r.transpose()
     }
 
     pub fn inv_world_inertia(&self) -> DMat3 {
-        let r = DMat3::from_quat(self.rot);
+        let r = DMat3::from_quat(self.motion.rot);
         r * self.inv_inertia * r.transpose()
     }
 
     pub fn momentum(&self) -> DVec3 {
-        self.vel * self.mass
+        self.motion.vel * self.mass
     }
 
     /// Angular momentum about the world origin.
     pub fn angular_momentum(&self) -> DVec3 {
-        self.world_inertia() * self.spin + self.pos.cross(self.momentum())
+        self.world_inertia() * self.motion.spin + self.motion.pos.cross(self.momentum())
     }
 
     pub fn kinetic_energy(&self) -> f64 {
-        0.5 * (self.vel.dot(self.momentum()) + self.spin.dot(self.world_inertia() * self.spin))
+        0.5 * (self.motion.vel.dot(self.momentum())
+            + self
+                .motion
+                .spin
+                .dot(self.world_inertia() * self.motion.spin))
     }
 
     /// World box around the blocks.
@@ -331,40 +449,94 @@ impl Body {
 
     /// Upper bound on how fast any block moves relative to the centre of mass.
     pub fn rim_speed(&self) -> f64 {
-        let (w, r) = ((self.rot.conjugate() * self.spin).abs(), self.reach);
-        let bound = DVec3::new(
-            w.y * r.z + w.z * r.y,
-            w.z * r.x + w.x * r.z,
-            w.x * r.y + w.y * r.x,
-        );
-        bound.length().min(self.spin.length() * self.radius)
+        self.corner_speed(DVec3::ZERO, self.motion.spin)
     }
 
-    /// Upper bound on the speed of any block.
+    /// Speed of the fastest block.
     pub fn top_speed(&self) -> f64 {
-        self.vel.length() + self.rim_speed()
+        self.block_speed(self.motion.vel, self.motion.spin)
+    }
+
+    /// Speed of the fastest corner of the box around the ship, if it moved at `vel` and turned at
+    /// `spin`. No block is faster, because the speed of a rigid body grows outwards on every line.
+    fn corner_speed(&self, vel: DVec3, spin: DVec3) -> f64 {
+        let back = self.motion.rot.conjugate();
+        let (v, w) = (back * vel, back * spin);
+        let [lo, hi] = self.extent;
+        let corner = |i: usize| {
+            let side = |a: usize| if i >> a & 1 == 0 { lo[a] } else { hi[a] };
+            (v + w.cross(DVec3::new(side(0), side(1), side(2)))).length_squared()
+        };
+        (0..8).map(corner).fold(0.0, f64::max).sqrt()
+    }
+
+    /// The same for the blocks themselves. Looks at both ends of every row of blocks.
+    fn block_speed(&self, vel: DVec3, spin: DVec3) -> f64 {
+        let back = self.motion.rot.conjugate();
+        let (v, w) = (back * vel, back * spin);
+        let mut top = 0.0f64;
+        self.hull.shape.solid.each_row_ends(|x, y, z| {
+            for i in 0..8 {
+                let end = [x[i & 1], y + (i as i32 >> 1 & 1), z + (i as i32 >> 2)];
+                let at = DVec3::from_array(end.map(f64::from)) - self.com;
+                top = top.max((v + w.cross(at)).length_squared());
+            }
+        });
+        top.sqrt()
+    }
+
+    /// A bound on the speed of all blocks that is good enough to compare with `top`: if it is above,
+    /// some block really is that fast.
+    pub(crate) fn speed_against(&self, vel: DVec3, spin: DVec3, top: f64) -> f64 {
+        let bound = self.corner_speed(vel, spin);
+        if bound <= top {
+            bound
+        } else {
+            self.block_speed(vel, spin)
+        }
     }
 
     /// Upper bound on the speed of any block after a tick without contact.
     pub(crate) fn expected_speed(&self, env: &Env) -> f64 {
-        let push = self.force.length() + self.engine_force.length() + self.lift.abs();
-        let turn = self.torque.length() + self.engine_torque.length() + self.lift_arm.length();
+        let push = self.motion.force.length() + self.engine_force.length() + self.lift.abs();
+        let turn =
+            self.motion.torque.length() + self.engine_torque.length() + self.lift_arm.length();
         let i = self.inv_inertia;
         let least = (i.x_axis.length_squared() + i.y_axis.length_squared()).max(0.0);
         let gain = turn * (least + i.z_axis.length_squared()).sqrt() * self.radius;
-        self.top_speed() + (push / self.mass + env.gravity.abs() + gain) * TICK
+        self.corner_speed(self.motion.vel, self.motion.spin)
+            + (push / self.mass + env.gravity.abs() + gain) * TICK
     }
 
-    /// Slows the ship as a whole until no block is faster than `top`. Returns the energy this took.
-    pub(crate) fn limit_speed(&mut self, top: f64) -> f64 {
-        let speed = self.top_speed();
+    /// Slows the ship until no block moves faster than `top` as seen from something that moves at
+    /// `frame`. Spin goes first, so that nobody can brake by spinning. Returns the energy this took.
+    pub(crate) fn limit_speed(&mut self, frame: DVec3, top: f64) -> f64 {
+        let straight = self.motion.vel - frame;
+        let speed = self.speed_against(straight, self.motion.spin, top);
         if speed <= top {
             return 0.0;
         }
         let before = self.kinetic_energy();
-        let share = top / speed * (1.0 - 1e-12);
-        self.vel *= share;
-        self.spin *= share;
+        let (own, top) = (straight.length(), top * (1.0 - 1e-12));
+        if own < top {
+            // Speed is convex in the spin, so this share of it is not too much.
+            self.motion.spin *= (top - own) / (speed - own);
+        } else {
+            self.motion.spin = DVec3::ZERO;
+            self.motion.vel = frame + straight * (top / own);
+        }
+        before - self.kinetic_energy()
+    }
+
+    /// Turns the ship slower until its blocks move no faster than `top` around the centre of mass.
+    /// Returns the energy this took.
+    pub(crate) fn limit_spin(&mut self, top: f64) -> f64 {
+        let speed = self.speed_against(DVec3::ZERO, self.motion.spin, top);
+        if speed <= top {
+            return 0.0;
+        }
+        let before = self.kinetic_energy();
+        self.motion.spin *= top / speed;
         before - self.kinetic_energy()
     }
 
@@ -372,7 +544,7 @@ impl Body {
     pub(crate) fn gather_engines(&mut self) {
         (self.engine_force, self.engine_torque) = (DVec3::ZERO, DVec3::ZERO);
         (self.lift, self.lift_arm) = (0.0, DVec3::ZERO);
-        for e in &self.engines {
+        for e in &self.motion.engines {
             let c = self.hull.to_hull(e.at);
             let arm = DVec3::from_array(c.map(|v| v as f64 + 0.5)) - self.com;
             match e.push {
@@ -390,30 +562,31 @@ impl Body {
 
     pub(crate) fn push_velocity(&mut self, env: &Env, h: f64) {
         let up = DVec3::Y * self.lift;
-        let force = self.force + self.rot * self.engine_force + up;
-        let torque = self.torque
-            + self.rot * self.engine_torque
-            + (self.rot * self.lift_arm).cross(DVec3::Y);
-        self.vel += (force / self.mass - DVec3::Y * env.gravity) * h;
-        self.spin += self.inv_world_inertia() * torque * h;
+        let force = self.motion.force + self.motion.rot * self.engine_force + up;
+        let torque = self.motion.torque
+            + self.motion.rot * self.engine_torque
+            + (self.motion.rot * self.lift_arm).cross(DVec3::Y);
+        self.motion.vel += (force / self.mass - DVec3::Y * env.gravity) * h;
+        self.motion.spin += self.inv_world_inertia() * torque * h;
         if env.air_density > 0.0 {
             // Quadratic drag per hull axis, taken implicitly so that it can only slow the ship.
-            let back = self.rot.conjugate();
-            let v = back * self.vel;
+            let back = self.motion.rot.conjugate();
+            let v = back * self.motion.vel;
             let k = self.drag * (env.air_density * v.length() * h / self.mass);
-            self.vel = self.rot * (v / (DVec3::ONE + k));
+            self.motion.vel = self.motion.rot * (v / (DVec3::ONE + k));
             // Spin slows as a whole by the power that drag takes, so that no axis can gain from it.
-            let w = back * self.spin;
+            let w = back * self.motion.spin;
             let power = env.air_density * w.length() * (self.spin_drag * w).dot(w);
             let twice_energy = w.dot(self.inertia * w);
             if twice_energy > 0.0 {
-                self.spin /= 1.0 + power * h / twice_energy;
+                self.motion.spin /= 1.0 + power * h / twice_energy;
             }
         }
     }
 
     pub(crate) fn move_by(&mut self, linear: DVec3, h: f64) {
-        self.pos = (self.pos + linear * h).clamp(DVec3::splat(-FAR), DVec3::splat(FAR));
+        self.motion.pos =
+            (self.motion.pos + linear * h).clamp(DVec3::splat(-FAR), DVec3::splat(FAR));
         self.turn(h);
     }
 
@@ -421,8 +594,10 @@ impl Body {
     /// quadratic in the angular momentum there, and this rule keeps every quadratic quantity exactly,
     /// however slender the ship and however long the step; only the timing of the motion is approximate.
     fn turn(&mut self, h: f64) {
-        let mut local = self.inertia * (self.rot.conjugate() * self.spin);
-        let steps = (self.spin.length() * h / MAX_TURN).ceil().clamp(1.0, 512.0);
+        let mut local = self.inertia * (self.motion.rot.conjugate() * self.motion.spin);
+        let steps = (self.motion.spin.length() * h / MAX_TURN)
+            .ceil()
+            .clamp(1.0, 512.0);
         for _ in 0..steps as u32 {
             // Stretches the step so that the turn about a steady axis has the right angle, to fourth order.
             let angle = (self.inv_inertia * local).length_squared() * (h / steps) * (h / steps);
@@ -438,72 +613,145 @@ impl Body {
                 mid -= slope.inverse() * off;
             }
             let v = self.inv_inertia * mid * half;
-            self.rot = (self.rot * DQuat::from_xyzw(v.x, v.y, v.z, 1.0)).normalize();
+            self.motion.rot = (self.motion.rot * DQuat::from_xyzw(v.x, v.y, v.z, 1.0)).normalize();
             local = mid * 2.0 - local;
         }
-        self.spin = self.rot * (self.inv_inertia * local);
+        self.motion.spin = self.motion.rot * (self.inv_inertia * local);
     }
 
     /// Remembers the present state as one to return to.
     pub(crate) fn mark_sound(&mut self) {
         let origin = self.host_to_world(DVec3::ZERO);
-        self.sound = (origin, self.rot, self.vel, self.spin);
+        self.sound = (origin, self.motion.rot, self.motion.vel, self.motion.spin);
     }
 
     /// Returns to the last sound state.
     pub(crate) fn recover(&mut self) {
         let (origin, rot, vel, spin) = self.sound;
         self.place(origin, rot);
-        (self.vel, self.spin) = (vel, spin);
+        (self.motion.vel, self.motion.spin) = (vel, spin);
     }
 
     /// Forgets loads that are absurd or not numbers, and engines without a block. Returns whether there
     /// were any.
     pub(crate) fn drop_bad_loads(&mut self) -> bool {
         let sane = |v: DVec3| v.is_finite() && v.abs().max_element() <= MAX_LOAD;
-        let engines = self.engines.len();
+        let engines = self.motion.engines.len();
         let hull = &self.hull;
-        self.engines.retain(|e| {
+        self.motion.engines.retain(|e| {
             let good = match e.push {
                 Push::Thrust(f) => sane(f),
                 Push::Lift(f) => f.abs() <= MAX_LOAD,
             };
             good && hull.has_block(e.at)
         });
-        let bad = !sane(self.force) || !sane(self.torque);
+        let bad = !sane(self.motion.force) || !sane(self.motion.torque);
         if bad {
-            (self.force, self.torque) = (DVec3::ZERO, DVec3::ZERO);
+            (self.motion.force, self.motion.torque) = (DVec3::ZERO, DVec3::ZERO);
         }
-        bad || self.engines.len() != engines
+        bad || self.motion.engines.len() != engines
     }
 
     pub fn is_finite(&self) -> bool {
-        self.pos.is_finite()
-            && self.vel.is_finite()
-            && self.spin.is_finite()
-            && self.rot.is_finite()
+        self.motion.pos.is_finite()
+            && self.motion.vel.is_finite()
+            && self.motion.spin.is_finite()
+            && self.motion.rot.is_finite()
     }
 
     /// Whether the state is one the engine can go on from. Speed is not checked, because too much of it
     /// is only cut down.
     pub(crate) fn is_sound(&self) -> bool {
-        let speeds = self.vel.abs().max(self.spin.abs()).max_element();
+        let speeds = self
+            .motion
+            .vel
+            .abs()
+            .max(self.motion.spin.abs())
+            .max_element();
         self.is_finite()
-            && self.pos.abs().max_element() <= FAR
-            && (self.rot.length_squared() - 1.0).abs() < 1e-3
+            && self.motion.pos.abs().max_element() <= FAR
+            && (self.motion.rot.length_squared() - 1.0).abs() < 1e-3
             && speeds <= 1e12
     }
 
     /// Makes the present pose the one the engine knows about. Returns whether it already was.
     pub(crate) fn note_pose(&mut self) -> bool {
-        let known = self.seen == (self.pos, self.rot);
-        self.seen = (self.pos, self.rot);
+        let known = self.seen == (self.motion.pos, self.motion.rot);
+        if !known {
+            // An attitude from the host may be rounded. Only a unit quaternion is a pure rotation.
+            self.motion.rot = self.motion.rot.normalize();
+        }
+        self.seen = (self.motion.pos, self.motion.rot);
         known
     }
 
     /// Ticks the ship was moved through. It counts substeps, so a part of a tick would show.
     pub fn age(&self) -> f64 {
         self.age as f64 / crate::group::SLICES as f64
+    }
+}
+
+impl Deref for Body {
+    type Target = Motion;
+
+    fn deref(&self) -> &Motion {
+        &self.motion
+    }
+}
+
+impl DerefMut for Body {
+    fn deref_mut(&mut self) -> &mut Motion {
+        &mut self.motion
+    }
+}
+
+/// A ship in a world, for the host to steer: its [`Motion`] to change, the rest to look at.
+pub struct ShipMut<'a>(pub(crate) &'a mut Body);
+
+impl ShipMut<'_> {
+    pub fn body(&self) -> &Body {
+        self.0
+    }
+
+    pub fn mass(&self) -> f64 {
+        self.0.mass
+    }
+
+    pub fn world_inertia(&self) -> DMat3 {
+        self.0.world_inertia()
+    }
+
+    /// See [`Body::set_load`].
+    pub fn set_load(&mut self, load: Load) -> bool {
+        self.0.set_load(load)
+    }
+
+    /// Pushes for one tick with a constant force that adds up to `impulse`, in newton seconds on ship
+    /// axes, at a point in host coordinates.
+    pub fn push(&mut self, at: DVec3, impulse: DVec3) {
+        let force = self.0.motion.rot * impulse / TICK;
+        let arm = self.0.host_to_world(at) - self.0.motion.pos;
+        self.0.motion.force += force;
+        self.0.motion.torque += arm.cross(force);
+    }
+
+    /// See [`Body::take_dirty_sections`].
+    pub fn take_dirty_sections(&mut self) -> Vec<Section> {
+        self.0.take_dirty_sections()
+    }
+}
+
+impl Deref for ShipMut<'_> {
+    type Target = Motion;
+
+    fn deref(&self) -> &Motion {
+        &self.0.motion
+    }
+}
+
+impl DerefMut for ShipMut<'_> {
+    fn deref_mut(&mut self) -> &mut Motion {
+        &mut self.0.motion
     }
 }
 

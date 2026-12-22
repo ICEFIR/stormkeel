@@ -22,6 +22,7 @@ pub fn palette() -> Palette {
     let mut materials = Materials {
         kg: [1000; 256],
         strength: [ROCK; 256],
+        key: std::array::from_fn(|i| i as u64),
     };
     (
         materials.kg[PLATE as usize],
