@@ -1,5 +1,5 @@
-# Stormkeel v0.1 Geopolitical & Faction Balance Configuration
-# Loaded by `neutron-sim` (`politics.rs`, `world_graph.rs`).
+# Single source for the names, empires, towns and starting relations of all 17 factions.
+# Loaded by `neutron-sim` (`politics.rs`, `world_graph.rs`). Who they are: docs/design/world-bible.md.
 
 [harmonic_strain]
 initial = 0.28
@@ -8,9 +8,129 @@ ilora_stabilize_per_hour = 0.0032
 crisis_threshold = 0.55
 max_strain = 1.0
 
-# Initial inter-bloc hostility overrides (-1000 war .. +1000 sworn allies).
-# Unlisted same-empire pairs start at +350; different-empire pairs start at 0;
-# Corsairs start at -450 against empire blocs.
+# Start relation of every pair without its own entry below.
+# Scale: -1000 (war) to 1000 (sworn allies). The first line that fits a pair counts.
+[default_relation]
+minor_raiders = -450
+same_empire = 350
+minor_nomads = 120
+others = 0
+
+# All 17 factions, each exactly once. `role`: hawk, trader, background or minor.
+# A faction without a `town` has none yet; its market carries the faction's name.
+[[faction]]
+id = "solaric_hawk"
+name = "Solvaunt"
+empire = "solaric"
+role = "hawk"
+town = "Solvarn"
+
+[[faction]]
+id = "solaric_works"
+name = "Gantrel"
+empire = "solaric"
+role = "background"
+
+[[faction]]
+id = "solaric_scholars"
+name = "Torveil"
+empire = "solaric"
+role = "background"
+
+[[faction]]
+id = "solaric_trader"
+name = "Auremark"
+empire = "solaric"
+role = "trader"
+town = "Ferracrest"
+
+[[faction]]
+id = "koldrun_hawk"
+name = "Thrundak"
+empire = "koldrun"
+role = "hawk"
+town = "Kragmound"
+
+[[faction]]
+id = "koldrun_works"
+name = "Skoldrim"
+empire = "koldrun"
+role = "background"
+
+[[faction]]
+id = "koldrun_trader"
+name = "Ambrund"
+empire = "koldrun"
+role = "trader"
+town = "Brundpeak"
+
+[[faction]]
+id = "koldrun_guard"
+name = "Galdward"
+empire = "koldrun"
+role = "background"
+
+[[faction]]
+id = "ilora_hawk"
+name = "Talenis"
+empire = "ilora"
+role = "hawk"
+town = "Alenora"
+
+[[faction]]
+id = "ilora_scholars"
+name = "Vesperil"
+empire = "ilora"
+role = "background"
+
+[[faction]]
+id = "ilora_fleet"
+name = "Danelor"
+empire = "ilora"
+role = "background"
+
+[[faction]]
+id = "ilora_trader"
+name = "Nirelen"
+empire = "ilora"
+role = "trader"
+town = "Lirath"
+
+[[faction]]
+id = "minor_forest"
+name = "Fernelis"
+empire = "independent"
+role = "minor"
+town = "Mossbough"
+
+[[faction]]
+id = "minor_towns"
+name = "Trelhaven"
+empire = "independent"
+role = "minor"
+town = "Alderdock"
+
+[[faction]]
+id = "minor_hills"
+name = "Bramscree"
+empire = "independent"
+role = "minor"
+town = "Shalecut"
+
+[[faction]]
+id = "minor_raiders"
+name = "Raskeel"
+empire = "independent"
+role = "minor"
+town = "Boltroost"
+
+[[faction]]
+id = "minor_nomads"
+name = "Sorendel"
+empire = "independent"
+role = "minor"
+
+# Pairs that start with their own number.
 [[hostility_override]]
 a = "koldrun_hawk"
 b = "ilora_hawk"

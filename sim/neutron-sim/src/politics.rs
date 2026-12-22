@@ -45,11 +45,14 @@ impl SplitMix64 {
 #[serde(rename_all = "snake_case")]
 #[repr(u8)]
 pub enum EmpireId {
-    /// Human Gothic-Industrial Overworld Surface Metropolises (`Y = 63..130`).
+    /// Solaric Empire: humans on the surface (`Y = 63..130`). `solaric` in `factions.toml`.
+    #[serde(alias = "solaric")]
     Solaric = 0,
-    /// Dwarven Runic-Brass Mountains & Underground Sanctuary Holds (`Y = -64..140`).
+    /// Koldrun Confederation: dwarves in and under the mountains (`Y = -64..140`). `koldrun` in `factions.toml`.
+    #[serde(alias = "koldrun")]
     Koldrun = 1,
-    /// Ilora Mystical Arcane Floating Sky-Cities (`Y = 180..320`).
+    /// Ilora Court: tall fae on floating islands (`Y = 180..320`). `ilora` in `factions.toml`.
+    #[serde(alias = "ilora")]
     Ilora = 2,
     /// Minor branches & independent frontier actors.
     Independent = 3,
@@ -59,22 +62,22 @@ pub enum EmpireId {
 #[serde(rename_all = "snake_case")]
 #[repr(u8)]
 pub enum PowerBlocId {
-    // Solaric Empire (Human — Gothic-Industrial)
+    // Solaric Empire
     SolaricHawk = 0,
     SolaricWorks = 1,
     SolaricScholars = 2,
     SolaricTrader = 3,
-    // Koldrun Confederation (Dwarven — Mountains & Underground Mega-Drills)
+    // Koldrun Confederation
     KoldrunHawk = 4,
     KoldrunWorks = 5,
     KoldrunTrader = 6,
     KoldrunGuard = 7,
-    // Ilora Dominion (Ilora — Arcane Floating Sky-Cities)
+    // Ilora Court
     IloraHawk = 8,
     IloraScholars = 9,
     IloraFleet = 10,
     IloraTrader = 11,
-    // Minor Factions & Frontier Wildcards
+    // Minor factions
     MinorForest = 12,
     MinorTowns = 13,
     MinorHills = 14,
@@ -105,71 +108,31 @@ impl PowerBlocId {
         Self::MinorNomads,
     ];
 
-    pub const fn empire(self) -> EmpireId {
+    /// The faction's id in `config/balance/factions.toml`. Name, empire and town live in that file.
+    pub const fn key(self) -> &'static str {
         match self {
-            Self::SolaricHawk
-            | Self::SolaricWorks
-            | Self::SolaricScholars
-            | Self::SolaricTrader => EmpireId::Solaric,
-            Self::KoldrunHawk
-            | Self::KoldrunWorks
-            | Self::KoldrunTrader
-            | Self::KoldrunGuard => EmpireId::Koldrun,
-            Self::IloraHawk
-            | Self::IloraScholars
-            | Self::IloraFleet
-            | Self::IloraTrader => EmpireId::Ilora,
-            Self::MinorForest
-            | Self::MinorTowns
-            | Self::MinorHills
-            | Self::MinorRaiders
-            | Self::MinorNomads => EmpireId::Independent,
-        }
-    }
-
-    pub const fn display_name(self) -> &'static str {
-        match self {
-            Self::SolaricHawk => "Solvaunt (Solvarn)",
-            Self::SolaricWorks => "Gantrel (Gantrel)",
-            Self::SolaricScholars => "Torveil (Torveil)",
-            Self::SolaricTrader => "Auremark (Ferracrest)",
-            Self::KoldrunHawk => "Thrundak (Kragmound)",
-            Self::KoldrunWorks => "Skoldrim (Skoldrim)",
-            Self::KoldrunTrader => "Ambrund (Brundpeak)",
-            Self::KoldrunGuard => "Galdward (Galdward)",
-            Self::IloraHawk => "Talenis (Alenora)",
-            Self::IloraScholars => "Vesperil (Alenora)",
-            Self::IloraFleet => "Danelor (Danelor)",
-            Self::IloraTrader => "Nirelen (Lirath)",
-            Self::MinorForest => "Fernelis (Mossbough)",
-            Self::MinorTowns => "Trelhaven (Alderdock)",
-            Self::MinorHills => "Bramscree (Shalecut)",
-            Self::MinorRaiders => "Raskeel (Boltroost)",
-            Self::MinorNomads => "Sorendel",
+            Self::SolaricHawk => "solaric_hawk",
+            Self::SolaricWorks => "solaric_works",
+            Self::SolaricScholars => "solaric_scholars",
+            Self::SolaricTrader => "solaric_trader",
+            Self::KoldrunHawk => "koldrun_hawk",
+            Self::KoldrunWorks => "koldrun_works",
+            Self::KoldrunTrader => "koldrun_trader",
+            Self::KoldrunGuard => "koldrun_guard",
+            Self::IloraHawk => "ilora_hawk",
+            Self::IloraScholars => "ilora_scholars",
+            Self::IloraFleet => "ilora_fleet",
+            Self::IloraTrader => "ilora_trader",
+            Self::MinorForest => "minor_forest",
+            Self::MinorTowns => "minor_towns",
+            Self::MinorHills => "minor_hills",
+            Self::MinorRaiders => "minor_raiders",
+            Self::MinorNomads => "minor_nomads",
         }
     }
 
     pub fn from_key(key: &str) -> Option<Self> {
-        match key {
-            "solaric_hawk" => Some(Self::SolaricHawk),
-            "solaric_works" => Some(Self::SolaricWorks),
-            "solaric_scholars" => Some(Self::SolaricScholars),
-            "solaric_trader" => Some(Self::SolaricTrader),
-            "koldrun_hawk" => Some(Self::KoldrunHawk),
-            "koldrun_works" => Some(Self::KoldrunWorks),
-            "koldrun_trader" => Some(Self::KoldrunTrader),
-            "koldrun_guard" => Some(Self::KoldrunGuard),
-            "ilora_hawk" => Some(Self::IloraHawk),
-            "ilora_scholars" => Some(Self::IloraScholars),
-            "ilora_fleet" => Some(Self::IloraFleet),
-            "ilora_trader" => Some(Self::IloraTrader),
-            "minor_forest" => Some(Self::MinorForest),
-            "minor_towns" => Some(Self::MinorTowns),
-            "minor_hills" => Some(Self::MinorHills),
-            "minor_raiders" => Some(Self::MinorRaiders),
-            "minor_nomads" => Some(Self::MinorNomads),
-            _ => None,
-        }
+        Self::ALL.into_iter().find(|bloc| bloc.key() == key)
     }
 }
 
@@ -185,7 +148,7 @@ fn sanitize_clamp(v: f32, lo: f32, hi: f32, fallback: f32) -> f32 {
 pub struct PoliticsSim {
     /// Symmetric inter-bloc hostility/affinity matrix in `[-1000, 1000]`.
     pub relations: [[i16; PowerBlocId::COUNT]; PowerBlocId::COUNT],
-    /// Planetary lift-vein strain `[0.0, max_strain]` driven by Kragmound mega-drills vs Ilora stabilization.
+    /// Planetary lift-vein strain `[0.0, max_strain]` driven up by Kragmound's mega-drills and down by the fae.
     pub harmonic_strain: f32,
     pub max_strain: f32,
     pub crisis_threshold: f32,
@@ -197,21 +160,28 @@ pub struct PoliticsSim {
 
 impl PoliticsSim {
     pub fn from_config(cfg: &FactionsConfig) -> Self {
+        let start = |relation: i32| relation.clamp(-1000, 1000) as i16;
+        let mut empires = [EmpireId::Independent; PowerBlocId::COUNT];
+        for f in &cfg.faction {
+            if let Some(bloc) = PowerBlocId::from_key(&f.id) {
+                empires[bloc as usize] = f.empire;
+            }
+        }
         let mut relations = [[0i16; PowerBlocId::COUNT]; PowerBlocId::COUNT];
         for a in PowerBlocId::ALL {
             for b in PowerBlocId::ALL {
                 let val = if a == b {
                     1000
-                } else if a == PowerBlocId::MinorRaiders
-                    || b == PowerBlocId::MinorRaiders
+                } else if a == PowerBlocId::MinorRaiders || b == PowerBlocId::MinorRaiders {
+                    start(cfg.default_relation.minor_raiders)
+                } else if empires[a as usize] == empires[b as usize]
+                    && empires[a as usize] != EmpireId::Independent
                 {
-                    -450
-                } else if a.empire() == b.empire() && a.empire() != EmpireId::Independent {
-                    350
+                    start(cfg.default_relation.same_empire)
                 } else if a == PowerBlocId::MinorNomads || b == PowerBlocId::MinorNomads {
-                    120
+                    start(cfg.default_relation.minor_nomads)
                 } else {
-                    0
+                    start(cfg.default_relation.others)
                 };
                 relations[a as usize][b as usize] = val;
             }
@@ -222,9 +192,8 @@ impl PoliticsSim {
                 if a == b {
                     continue;
                 }
-                let clamped = ov.relation.clamp(-1000, 1000) as i16;
-                relations[a as usize][b as usize] = clamped;
-                relations[b as usize][a as usize] = clamped;
+                relations[a as usize][b as usize] = start(ov.relation);
+                relations[b as usize][a as usize] = start(ov.relation);
             }
         }
 

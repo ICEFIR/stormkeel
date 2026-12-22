@@ -9,6 +9,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use crate::economy::Commodity;
+use crate::politics::{EmpireId, PowerBlocId};
 
 const EMBEDDED_FACTIONS: &str = include_str!("../../../config/balance/factions.toml");
 const EMBEDDED_ECONOMY: &str = include_str!("../../../config/balance/economy.toml");
@@ -27,7 +28,42 @@ pub struct HarmonicStrainConfig {
     pub max_strain: f32,
 }
 
+/// Start relation of pairs without their own entry, on the `[-1000, 1000]` scale.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DefaultRelationConfig {
+    /// Any pair with the Raskeel.
+    pub minor_raiders: i32,
+    /// Two factions of the same empire.
+    pub same_empire: i32,
+    /// Any pair with the Sorendel.
+    pub minor_nomads: i32,
+    pub others: i32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FactionRole {
+    Hawk,
+    Trader,
+    Background,
+    Minor,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FactionConfig {
+    pub id: String,
+    pub name: String,
+    pub empire: EmpireId,
+    pub role: FactionRole,
+    /// Factions without a town of their own leave this out.
+    #[serde(default)]
+    pub town: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct HostilityOverride {
     pub a: String,
     pub b: String,
@@ -35,10 +71,23 @@ pub struct HostilityOverride {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct FactionsConfig {
     pub harmonic_strain: HarmonicStrainConfig,
+    pub default_relation: DefaultRelationConfig,
+    pub faction: Vec<FactionConfig>,
     #[serde(default)]
     pub hostility_override: Vec<HostilityOverride>,
+}
+
+impl FactionsConfig {
+    /// Name of a faction's market: its town, or the faction itself when it has no town.
+    pub fn market_name(&self, bloc: PowerBlocId) -> String {
+        self.faction
+            .iter()
+            .find(|f| f.id == bloc.key())
+            .map_or_else(|| bloc.key().to_string(), |f| f.town.clone().unwrap_or_else(|| f.name.clone()))
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -380,7 +429,6 @@ impl BalanceConfig {
     }
 
     pub fn validate(&self) -> Result<(), String> {
-        use crate::politics::PowerBlocId;
 
         let check_f32 = |name: &str, v: f32, lo: f32, hi: f32| -> Result<(), String> {
             if !v.is_finite() || v < lo || v > hi {
@@ -404,6 +452,34 @@ impl BalanceConfig {
         check_f32("harmonic_strain.crisis_threshold", hs.crisis_threshold, 0.1, hs.max_strain)?;
         check_f32("harmonic_strain.drill_pressure_per_hour", hs.drill_pressure_per_hour, 0.0, 0.5)?;
         check_f32("harmonic_strain.ilora_stabilize_per_hour", hs.ilora_stabilize_per_hour, 0.0, 0.5)?;
+        let defaults = &self.factions.default_relation;
+        for (key, relation) in [
+            ("minor_raiders", defaults.minor_raiders),
+            ("same_empire", defaults.same_empire),
+            ("minor_nomads", defaults.minor_nomads),
+            ("others", defaults.others),
+        ] {
+            if !(-1000..=1000).contains(&relation) {
+                return Err(format!("factions.toml default_relation.{key} = {relation} is outside -1000..=1000"));
+            }
+        }
+        let mut listed = [false; PowerBlocId::COUNT];
+        for f in &self.factions.faction {
+            let bloc =
+                PowerBlocId::from_key(&f.id).ok_or_else(|| format!("factions.toml unknown faction id '{}'", f.id))?;
+            if std::mem::replace(&mut listed[bloc as usize], true) {
+                return Err(format!("factions.toml lists faction '{}' twice", f.id));
+            }
+            if f.name.trim().is_empty() || f.town.as_ref().is_some_and(|t| t.trim().is_empty()) {
+                return Err(format!("factions.toml faction '{}' has an empty name or town", f.id));
+            }
+            if (f.role == FactionRole::Minor) != (f.empire == EmpireId::Independent) {
+                return Err(format!("factions.toml faction '{}': independent factions, and only they, are minor", f.id));
+            }
+        }
+        if let Some(bloc) = PowerBlocId::ALL.into_iter().find(|&b| !listed[b as usize]) {
+            return Err(format!("factions.toml does not list faction '{}'", bloc.key()));
+        }
         for ov in &self.factions.hostility_override {
             let a = PowerBlocId::from_key(&ov.a)
                 .ok_or_else(|| format!("factions.toml unknown power bloc key '{}'", ov.a))?;
@@ -718,6 +794,32 @@ impl BalanceConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn factions_file_must_list_every_faction_once_with_a_name() {
+        let base = BalanceConfig::embedded_default().unwrap();
+        let rejects = |change: fn(&mut FactionsConfig), why: &str| {
+            let mut cfg = base.clone();
+            change(&mut cfg.factions);
+            assert!(cfg.validate().is_err(), "{why}");
+        };
+        rejects(|f| f.faction[0].id = "redsail_fleat".into(), "unknown faction id");
+        rejects(|f| f.faction.push(f.faction[0].clone()), "faction listed twice");
+        rejects(|f| drop(f.faction.pop()), "missing faction");
+        rejects(|f| f.faction[0].name.clear(), "empty name");
+        rejects(|f| f.faction[0].town = Some(" ".into()), "empty town");
+        rejects(|f| f.faction[0].role = FactionRole::Minor, "minor faction inside an empire");
+        rejects(|f| f.default_relation.same_empire = 1001, "default relation off the scale");
+        rejects(|f| f.hostility_override[0].b = "nobody".into(), "unknown id in a pair");
+
+        let f = &base.factions;
+        assert_eq!(f.market_name(PowerBlocId::SolaricHawk), "Solvarn");
+        assert_eq!(f.market_name(PowerBlocId::SolaricWorks), "Gantrel", "no town: the faction's name");
+        assert!(toml::from_str::<FactionConfig>(
+            "id = 'minor_forest'\nname = 'Fernelis'\nempire = 'independent'\nrole = 'minor'\ntwon = 'Mossbough'"
+        )
+        .is_err());
+    }
 
     #[test]
     fn balance_validator_rejects_duplicate_keys_unknown_weapon_kind_and_bad_targets() {
