@@ -111,7 +111,7 @@ pub struct WorldSim {
     pub squadrons: StrikeSquadronBank,
     pub pose_history: PoseHistoryRing,
     pub macro_world: MacroWorldSim,
-    pub balance: BalanceConfig,
+    balance: BalanceConfig,
     /// Pre-allocated scratch buffers reused across ticks for zero per-tick JNI heap churn.
     bubble_positions_scratch: Vec<Vec3>,
     bubble_events_scratch: Vec<BubbleEvent>,
@@ -121,8 +121,8 @@ pub struct WorldSim {
     events_scratch: Vec<RawEvent>,
 }
 
-// Not in the hash: `balance` is read once at the start and never changes, and every buffer is emptied before it is
-// filled again. What a buffer holds after a step was already told to the caller.
+// Not in the hash: `balance` is built into the program, private and never changed, and every buffer is emptied before
+// it is filled again. What a buffer holds after a step was already told to the caller.
 hashed!(WorldSim {
     tick, missiles, shields, fluid_vessels, ships, squadrons, pose_history, macro_world,
 } leaves out {

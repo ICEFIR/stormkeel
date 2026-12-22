@@ -6,6 +6,8 @@
 
 use glam::Vec3;
 
+use crate::politics::SplitMix64;
+
 pub(crate) struct StateHash {
     hash: u64,
     /// A value of up to 32 bits that waits for a second one, so that both take the time of one.
@@ -23,12 +25,12 @@ impl StateHash {
         hash.hash
     }
 
-    /// Every operation can be undone, so two states that differ in a single word never share a hash. The shift brings
-    /// the high bits down; multiplying alone only moves bits up, and two changes of the highest bit would cancel out.
+    /// One step of SplitMix64 (Steele, Lea and Flood 2014, with the constants of Vigna's `splitmix64.c`), started from
+    /// the hash so far with the word mixed in. It spreads every bit of a word over all 64 bits before the next word
+    /// comes, and no two words lead to the same hash from the same start.
     #[inline]
     pub(crate) fn word(&mut self, v: u64) {
-        let h = (self.hash ^ v).wrapping_mul(0x9e37_79b9_7f4a_7c15);
-        self.hash = h ^ (h >> 32);
+        self.hash = SplitMix64::new(self.hash ^ v).next_u64();
     }
 
     #[inline]
@@ -181,9 +183,14 @@ mod tests {
     /// A world with something in every list.
     fn world() -> WorldSim {
         let mut w = WorldSim::new();
-        while w.macro_world.convoys.is_empty() || w.macro_world.contracts.is_empty() {
+        for _ in 0..1000 {
+            if !w.macro_world.convoys.is_empty() && !w.macro_world.contracts.is_empty() {
+                break;
+            }
             w.macro_world.step_macro_hour();
         }
+        let (convoys, contracts) = (w.macro_world.convoys.len(), w.macro_world.contracts.len());
+        assert!(convoys > 0 && contracts > 0, "after 1000 hours there are {convoys} convoys and {contracts} contracts, but the tests need one of each");
         w.shields.push(ShieldVolume::new(1, Vec3::ZERO, 8.0, 250.0));
         w.fluid_vessels
             .push(FluidVessel::new(1, FluidKind::Honey, 6.0, 0.75));
@@ -370,9 +377,36 @@ mod tests {
     }
 
     #[test]
-    fn changes_of_the_highest_bits_do_not_cancel_out() {
-        let of = |words: [u64; 3]| StateHash::of(&words);
-        assert_ne!(of([0, 0, 0]), of([1 << 63, 1 << 63, 0]));
-        assert_ne!(of([0, 0, 0]), of([1 << 63, 0, 1 << 63]));
+    fn sign_changes_of_one_missile_do_not_cancel_out() {
+        let (before, mut w) = (world(), world());
+        w.missiles.pos[0] = Vec3::new(1.0, -1.0, -1.0);
+        w.missiles.vel[0] = Vec3::new(-1.0, 1.0, 1.0);
+        assert_ne!(w.state_hash(), before.state_hash());
+    }
+
+    #[test]
+    fn no_two_flipped_bits_of_a_missile_give_an_equal_hash() {
+        let mut bank = world().missiles;
+        let mut seen = std::collections::HashSet::from([StateHash::of(&bank)]);
+        let start = [bank.pos[0], bank.vel[0]];
+        let bits = 6 * 32;
+        for a in 0..bits {
+            for b in a..bits {
+                let mut numbers = [start[0].to_array(), start[1].to_array()].concat();
+                for bit in if a == b { vec![a] } else { vec![a, b] } {
+                    numbers[bit / 32] =
+                        f32::from_bits(numbers[bit / 32].to_bits() ^ 1 << (bit % 32));
+                }
+                (bank.pos[0], bank.vel[0]) = (
+                    Vec3::from_slice(&numbers[..3]),
+                    Vec3::from_slice(&numbers[3..]),
+                );
+                assert!(
+                    seen.insert(StateHash::of(&bank)),
+                    "bits {a} and {b} give a hash that was there before"
+                );
+            }
+        }
+        assert_eq!(seen.len(), 1 + bits * (bits + 1) / 2);
     }
 }
