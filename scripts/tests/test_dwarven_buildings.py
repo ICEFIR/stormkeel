@@ -1,0 +1,118 @@
+"""The dwarven building set: buildable blocks, and a crag that grows the same way every time."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import sys
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import numpy as np
+
+from ship_parts.block_grid import AIR, KINDS, Blocks, Overlap, join
+from ship_parts.crag import Crag, demo_plan
+from ship_parts.dwarven_buildings import SAMPLES
+from ship_parts.game_textures import GameFiles, find_jars
+
+
+def installed() -> bool:
+    try:
+        return bool(find_jars())
+    except FileNotFoundError:
+        return False
+
+
+def placed_states() -> set[str]:
+    """Every kind of block in every shape and facing, as it would be placed."""
+    g = Blocks()
+    for i, (kind, k) in enumerate(KINDS.items()):
+        for j, (shape, name) in enumerate((("cube", k.cube), ("slab", k.slab), ("stairs", k.stairs), ("corner", k.stairs), ("wall", k.wall), ("own", k.other))):
+            for facing in range(4 if name else 0):
+                g.put(3 * i, 3 * j, 4 * facing, kind, shape, facing, facing % 2 == 1)
+    return set(g.states().values())
+
+
+def floating(g: Blocks) -> set:
+    """Cells with no chain of neighbours to the largest connected piece."""
+    left = {c for c, b in g.cells.items() if b is not AIR}
+    groups = []
+    while left:
+        stack = [left.pop()]
+        group = set(stack)
+        while stack:
+            x, y, z = stack.pop()
+            for c in ((x + 1, y, z), (x - 1, y, z), (x, y + 1, z), (x, y - 1, z), (x, y, z + 1), (x, y, z - 1)):
+                if c in left:
+                    left.remove(c)
+                    group.add(c)
+                    stack.append(c)
+        groups.append(group)
+    return set().union(*sorted(groups, key=len)[:-1])
+
+
+class DwarvenBuildingsTest(unittest.TestCase):
+    def test_every_block_of_ours_is_in_the_mod(self):
+        """Needs no game files: our own ids and states are read from the mod's resources."""
+        states = Path(__file__).resolve().parents[2] / "mod/src/main/resources/assets/neutron/blockstates"
+        ours = {s for s in placed_states() if s.startswith("neutron:")}
+        self.assertTrue(ours)
+        for state in ours:
+            plain, _, rest = state.partition("[")
+            known = set(GameFiles._pairs(json.loads((states / f"{plain.split(':')[1]}.json").read_text())))
+            for pair in rest.removesuffix("]").split(",") if rest else ():
+                self.assertTrue(tuple(pair.split("=")) in known or pair.split("=")[0] not in {k for k, _ in known}, state)
+
+    @unittest.skipUnless(installed(), "needs the game files of one `just mod-build`")
+    def test_every_kind_in_every_shape_is_a_real_state(self):
+        files = GameFiles()
+        for state in sorted(placed_states()):
+            files.resolve(state)
+        for wrong in ("create:bogus", "neutron:ember_plate[heat=999]", "minecraft:spruce_slab[type=sideways]"):
+            with self.subTest(wrong), self.assertRaises((KeyError, FileNotFoundError)):
+                files.resolve(wrong)
+
+    def test_mirrored_shapes_fill_the_mirrored_boxes(self):
+        for shape in ("stairs", "corner", "slab", "wall"):
+            for facing in range(4):
+                for top in (False, True):
+                    g = Blocks()
+                    g.put(3, -5, 2, "red" if shape in ("stairs", "corner") else "brick", shape, facing, top)
+                    one, two = (m.mesh() for m in (g, g.mirrored()))
+                    corners = lambda m, sign: {tuple(np.round(p * (1, sign, 1), 4).tolist()) for k in m.materials() for f in m.faces(k) for p in f.reshape(-1, 3)}
+                    self.assertEqual(corners(one, -1), corners(two, 1), (shape, facing, top))
+
+    def test_a_part_takes_a_filled_cell_only_when_told_to(self):
+        a, b = Blocks(), Blocks()
+        a.fill((0, 3), (0, 1), (0, 1), "brick")
+        b.put(2, 0, 0, "iron")
+        with self.assertRaisesRegex(Overlap, r"hatch would take the cell \(2, 0, 0\) of deck"):
+            join({"deck": a, "hatch": b})
+        self.assertEqual(join({"deck": a, "hatch": b}, {"hatch": {"deck"}}).cells[2, 0, 0].kind, "iron")
+        cut = Blocks()
+        cut.put(2, 0, 0, "air")
+        with self.assertRaises(Overlap):
+            join({"deck": a, "well": cut})
+        self.assertEqual(join({"deck": a, "well": cut, "lid": b}, {"well": {"deck"}}).weight(), 3)
+
+    def test_every_placement_has_a_block_and_turning_keeps_them_all(self):
+        for name, make in SAMPLES.items():
+            with self.subTest(name):
+                part, turned = make(), Blocks()
+                for _ in range(4):
+                    step, turned = turned if turned.cells else part, Blocks()
+                    turned.place(step, turns=1)
+                self.assertEqual(part.ids(), turned.ids())  # raises when a kind lacks the shape it is used in
+                self.assertEqual(part.cells, turned.cells)
+
+    def test_crag_repeats_from_its_seed_and_holds_together(self):
+        a, b, other = Crag(demo_plan(7)), Crag(demo_plan(7)), Crag(demo_plan(8))
+        self.assertEqual(a.blocks.cells, b.blocks.cells)
+        self.assertNotEqual(a.blocks.cells, other.blocks.cells)
+        for crag in (a, other):
+            self.assertGreaterEqual(crag.counts["house"], 5)
+            self.assertEqual(floating(crag.blocks), set())
+
+
+if __name__ == "__main__":
+    unittest.main()
