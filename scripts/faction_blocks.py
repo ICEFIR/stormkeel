@@ -220,7 +220,7 @@ RUNES: dict[str, tuple[str, ...]] = {
     "pickaxe": (".####.", "######", "#.##.#", "..##..", "..##..", "..##.."),
     "bell": ("..##..", ".####.", ".####.", ".####.", "######", "..##.."),
 }
-RUNE_DARK, RUNE_DULL, RUNE_LIT = (14 / 255, 12 / 255, 12 / 255), (0.40, 0.075, 0.045), (1.0, 0.55, 0.12)   # one value each: a sign of many blocks is one even shape
+RUNE_DARK, RUNE_LIT = (14 / 255, 12 / 255, 12 / 255), (1.0, 0.55, 0.12)
 
 
 def rune_plate(sign: str = "", lit: bool = False, glow_only: bool = False) -> Tile:
@@ -236,8 +236,16 @@ def rune_plate(sign: str = "", lit: bool = False, glow_only: bool = False) -> Ti
 
 
 def rune_inlay(glow: str) -> Tile:
-    """One color to the very edge, so blocks beside each other join into any shape."""
-    return Tile(Grid("z").rows(), {"z": rgba({"dark": RUNE_DARK, "dull": RUNE_DULL, "lit": RUNE_LIT}[glow])})
+    """Hot from the heart outwards in hard steps, inside a dark seam that keeps the blocks of a large sign apart. At rest only the seam shows, faintly."""
+    if glow == "dark":
+        return Tile(Grid("a").rows(), {"a": rgba(RUNE_DARK)})
+    g = Grid("a").box((0, 16), (0, 1), "e").box((0, 1), (0, 16), "e").box((15, 16), (0, 16), "d").box((0, 16), (15, 16), "d").dots("i", (15, 15))
+    if glow == "dull":
+        return Tile(g.rows(), {k: tuple(v) + (255,) for k, v in {"a": (102, 19, 11), "e": (88, 16, 10), "d": (80, 15, 9), "i": (76, 14, 9)}.items()})
+    g.box((3, 13), (3, 13), "b").box((5, 11), (5, 11), "c")
+    g.dots("f", (11, 2), (13, 6), (2, 9), (5, 13)).dots("g", (4, 3), (8, 4), (12, 11), (9, 12)).dots("h", (6, 6), (9, 7), (10, 8), (7, 9))
+    colors = {"e": (150, 48, 8), "d": (120, 38, 6), "i": (96, 30, 5), "a": (214, 88, 14), "b": (244, 120, 24), "c": (255, 152, 44), "f": (184, 75, 12), "g": (209, 103, 20), "h": (255, 186, 84)}
+    return Tile(g.rows(), {k: v + (255,) for k, v in colors.items()})
 
 
 def hearth_window() -> Tile:

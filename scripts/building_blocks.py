@@ -179,7 +179,7 @@ def _cube(m: Material) -> tuple[Json, dict[str, Json]]:
     if m.cube == "vein":
         models = {f"{m.id}_{v}_{t}": _box_model({"front": f"{m.id}_{v}_{t}", "back": f"{m.id}_{VEINS[v]}_{t}", "side": f"petal_glass_{t}"}, True) for v in VEINS for t in TONES}
         return {"variants": {f"axis={a},tone={t},vein={v}": _use(f"{m.id}_{v}_{t}", 0, y) for a, y in (("z", 0), ("x", 90)) for v in VEINS for t in TONES}}, models
-    if m.cube == "inlay":   # the lit shape shines evenly at full strength, at rest it only glimmers
+    if m.cube == "inlay":   # lit, it shines at full strength in just the colors of its texture; at rest it only glimmers
         shine = {"dark": {}, "dull": _shining(6), "lit": _shining(15)}
         faces = {f: {"texture": "#all", "cullface": f} for f in ("down", "up", *_SIDES)}
         models = {f"{m.id}_{glow}": {"parent": "minecraft:block/block", "textures": {"all": _tex(f"{m.id}_{glow}"), "particle": _tex(f"{m.id}_{glow}")}, "elements": [{"from": [0, 0, 0], "to": [16, 16, 16], "faces": faces} | extra]} for glow, extra in shine.items()}

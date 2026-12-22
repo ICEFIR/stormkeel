@@ -95,13 +95,15 @@ class FactionBlockTiles(unittest.TestCase):
             half = fb.crystal_panel_half(lit)
             self.assertEqual(whole.rows, [row[8:] + row[:8] for row in half.rows])
 
-    def test_signs_keep_clear_of_the_edge_and_inlays_reach_it(self) -> None:
+    def test_signs_keep_clear_of_the_edge_and_inlays_have_a_seam(self) -> None:
         self.assertEqual(tuple(fb.RUNES), bb.RUNES)
         for sign, drawn in fb.RUNES.items():
             rows = fb.rune_plate(sign).rows
             self.assertEqual({(x // 2 - 1, y // 2 - 1) for y in range(16) for x in range(16) if rows[y][x] == "z"}, {(x, y) for y in range(6) for x in range(6) if drawn[y][x] == "#"}, sign)
-        for glow in ("dark", "dull", "lit"):
-            self.assertEqual(1, len({p for row in fb.rune_inlay(glow).pixels() for p in row}))
+        for glow in ("dull", "lit"):
+            px = fb.rune_inlay(glow).pixels()
+            seam = [light(px[y][x]) for y in range(16) for x in range(16) if 0 in (x, y) or 15 in (x, y)]
+            self.assertLess(max(seam), min(light(px[y][x]) for y in range(1, 15) for x in range(1, 15)), glow)
 
     def test_a_plate_turns_its_front_and_head_as_its_state_says(self) -> None:
         from ship_parts.game_textures import SIDES, _turned
