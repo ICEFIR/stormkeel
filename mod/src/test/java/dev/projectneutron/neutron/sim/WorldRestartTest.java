@@ -165,6 +165,7 @@ final class WorldRestartTest {
             Files.write(file("a"), bad);
             String said = assertThrows(IllegalStateException.class, () -> start("a")).getMessage();
             assertTrue(said.contains(file("a").toString()) && said.contains("nothing in it was changed") && said.contains("move the file away"), said);
+            assertFalse(said.contains("Loading NBT data"), "it should say what is wrong with the file: " + said);
             assertFalse(manager.isRunning());
             manager.close();
             assertArrayEquals(bad, Files.readAllBytes(file("a")));

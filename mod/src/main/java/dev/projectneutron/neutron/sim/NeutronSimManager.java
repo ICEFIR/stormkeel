@@ -247,8 +247,12 @@ public final class NeutronSimManager {
     }
 
     private static IllegalStateException refused(Path file, Exception why) {
+        Throwable root = why;
+        while (root.getCause() != null) {
+            root = root.getCause();
+        }
         return new IllegalStateException(
-            "The saved simulation in " + file.toAbsolutePath().normalize() + " cannot be read: " + Objects.requireNonNullElse(why.getMessage(), why.toString())
+            "The saved simulation in " + file.toAbsolutePath().normalize() + " cannot be read: " + Objects.requireNonNullElse(root.getMessage(), root.toString())
                 + ". The world does not start, and nothing in it was changed. Without this file the simulation starts"
                 + " anew: cities, politics and ship damage are then lost. To do that, move the file away.",
             why
