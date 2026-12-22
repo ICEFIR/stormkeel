@@ -198,7 +198,7 @@ LATEST = 1e6  # frames either way from 0, as in the program
 
 def _number(what: str, v: float, endless: bool = False) -> float:
     """A plain finite number; only a time in a presence may be endless. Every number is looked at here before any sum."""
-    if isinstance(v, (bool, np.bool_)) or not isinstance(v, (int, float, np.integer, np.floating)) or not (abs(v) <= LATEST or endless and abs(v) == inf):
+    if isinstance(v, (bool, np.bool_)) or not isinstance(v, (int, float, np.integer, np.floating)) or not (-LATEST <= v <= LATEST or endless and v in (-inf, inf)):
         raise ValueError(f"{what}: {v!r} is not a number within {LATEST:,.0f} of 0")
     return float(v)
 
