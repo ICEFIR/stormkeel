@@ -6,6 +6,7 @@
 use glam::Vec3;
 
 use crate::handles::SlotHandle;
+use crate::state_hash::{hashed_as_number, Hashed, StateHash};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
@@ -26,6 +27,8 @@ pub enum GuidancePhase {
     TerminalPn = 2,
     BlindedBallistic = 3,
 }
+
+hashed_as_number!(MissileKind, GuidancePhase);
 
 #[derive(Debug, Clone, Copy)]
 pub struct MissileSpawn {
@@ -57,6 +60,24 @@ pub struct MissileBank {
     pub boost_duration: Vec<f32>,
     free_list: Vec<u32>,
     active_count: usize,
+}
+
+impl Hashed for MissileBank {
+    /// A free slot counts with its generation only: the rest is what its last missile left, and the next overwrites it.
+    /// The order of the free slots counts, because it decides where the next missiles go.
+    fn add_to(&self, hash: &mut StateHash) {
+        let Self {
+            generations, active, kinds, phases, pos, vel, target_pos, target_vel, max_speed, max_lateral_accel,
+            fuel_remaining, age, boost_duration, free_list, active_count,
+        } = self;
+        (generations, active).add_to(hash);
+        for i in (0..active.len()).filter(|&i| active[i]) {
+            (kinds[i], phases[i]).add_to(hash);
+            [pos[i], vel[i], target_pos[i], target_vel[i]].add_to(hash);
+            [max_speed[i], max_lateral_accel[i], fuel_remaining[i], age[i], boost_duration[i]].add_to(hash);
+        }
+        (free_list, active_count).add_to(hash);
+    }
 }
 
 impl MissileBank {
