@@ -411,8 +411,8 @@ fn nameless(b: &Body) -> Vec<u8> {
 #[test]
 fn a_rounded_attitude_does_not_reach_over_the_edge() {
     let long = || {
-        let mut b = ship([2048, 4, 4], DVec3::ZERO);
-        b.pos = DVec3::X * (FAR - 1022.5);
+        let mut b = ship([1264, 4, 4], DVec3::ZERO);
+        b.pos = DVec3::X * (FAR - 630.5);
         b.rot = DQuat::from_xyzw(0.0, 0.0, 0.99955, 0.0);
         b
     };
@@ -421,12 +421,12 @@ fn a_rounded_attitude_does_not_reach_over_the_edge() {
         world.insert(1, long()).is_err(),
         "it reaches 1.5 blocks over the edge"
     );
-    let cut: Vec<_> = (0..16).map(|i| [1000, i % 4, i / 4]).collect();
+    let cut: Vec<_> = (0..16).map(|i| [600, i % 4, i / 4]).collect();
     // The same through the back door, then parked, split at once, or split in a step.
     for way in 0..3 {
         for off in [0.0, 1.0, 1.4, 1.6, 40.0] {
             let mut world = scenery::world(empty_sky(), SPACE, 1);
-            let h = world.insert(1, ship([2048, 4, 4], DVec3::ZERO)).unwrap();
+            let h = world.insert(1, ship([1264, 4, 4], DVec3::ZERO)).unwrap();
             let mut b = world.get_mut(h).unwrap();
             (b.pos, b.rot) = (long().pos - DVec3::X * off, long().rot);
             match way {
@@ -541,7 +541,7 @@ fn a_mended_ship_does_not_hold_up_another() {
 /// Blocks that a ship lost while it was away do not move the rest, however its attitude was rounded.
 #[test]
 fn what_is_left_comes_back_where_it_was() {
-    let whole = ship([2048, 4, 4], DVec3::ZERO);
+    let whole = ship([1264, 4, 4], DVec3::ZERO);
     let mut record = whole.record(0);
     record.rot = DQuat::from_xyzw(0.0, 0.0, 0.99955, 0.0);
     let left = Hull::build_in(record.room, &solid_box([4; 3]), palette()).unwrap();
@@ -549,7 +549,7 @@ fn what_is_left_comes_back_where_it_was() {
     // Turned half around, the host origin lies half a ship ahead of the old centre.
     let origin = body.host_to_world(DVec3::ZERO);
     assert!(
-        (origin - DVec3::new(1024.0, 2.0, -2.0)).length() < 1e-6,
+        (origin - DVec3::new(632.0, 2.0, -2.0)).length() < 1e-6,
         "{origin}"
     );
 }
