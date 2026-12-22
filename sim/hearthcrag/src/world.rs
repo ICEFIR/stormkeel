@@ -107,6 +107,9 @@ pub struct StepStats {
     pub residual: f64,
     /// Sets of ships whose contacts could not be solved, so that they stuck together instead.
     pub stuck: u32,
+    /// Sets of ships whose solution was drawn towards sticking together, because it would have added
+    /// energy.
+    pub damped: u32,
     /// Energy taken from ships that would have been faster than their limit, see [`crate::group`].
     pub limited: f64,
     /// Pairs that crushed as many blocks as one tick may; the rest of the blow met unyielding blocks.
@@ -530,6 +533,7 @@ impl World {
             all.newton_steps += one.newton_steps;
             all.residual = all.residual.max(one.residual);
             all.stuck += one.stuck;
+            all.damped += one.damped;
             all.capped += one.capped;
             all.faults += one.faults;
             self.ledger += group.ledger;

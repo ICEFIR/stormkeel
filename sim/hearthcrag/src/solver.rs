@@ -161,6 +161,8 @@ pub struct Outcome {
     pub newton_steps: u32,
     /// Islands that could not be solved and stuck together instead.
     pub stuck: u32,
+    /// Islands whose solution would have added energy and was drawn towards sticking together.
+    pub damped: u32,
 }
 
 type Block = [[f64; 6]; 6];
@@ -265,6 +267,7 @@ impl Solver {
                 outcome.newton_steps += one.newton_steps;
                 outcome.residual = outcome.residual.max(one.residual);
                 outcome.stuck += one.stuck;
+                outcome.damped += one.damped;
             }
             self.order = order;
             self.stale.fill(false);
@@ -351,6 +354,31 @@ impl Solver {
             }
             stick_together(&mut self.contacts, &mut self.movers, &self.centres);
             (outcome.residual, outcome.stuck) = (0.0, 1);
+        } else if self.contacts.iter().all(|c| c.floor <= 0.0) {
+            // Nothing here pushes on its own, so contact can only take energy. Friction that did not
+            // settle in the rounds it had may still give some.
+            let solved = energy(&self.movers);
+            let free = |(m, &b): (&Mover, &usize)| {
+                let (vel, spin) = self.free[b];
+                Mover { vel, spin, ..*m }
+            };
+            let before = self.movers.iter().zip(&self.bodies);
+            let before: f64 = before.map(|m| energy(&[free(m)])).sum();
+            if solved > before * (1.0 + 1e-9) {
+                let mut stuck: Vec<Mover> =
+                    self.movers.iter().zip(&self.bodies).map(free).collect();
+                let centres: Vec<DVec3> = self.bodies.iter().map(|&b| positions[b]).collect();
+                stick_together(&mut self.contacts.clone(), &mut stuck, &centres);
+                // Both keep momentum and close no gap, and so does every mixture. Energy is convex, so
+                // this one has no more than there was before.
+                let share = (solved - before) / (solved - energy(&stuck));
+                let share = share.clamp(0.0, 1.0);
+                for (m, s) in self.movers.iter_mut().zip(&stuck) {
+                    m.vel = m.vel.lerp(s.vel, share);
+                    m.spin = m.spin.lerp(s.spin, share);
+                }
+                outcome.damped = 1;
+            }
         }
         for (m, &b) in self.movers.iter().zip(&self.bodies) {
             movers[b] = *m;
@@ -874,6 +902,11 @@ fn subtract(a: &mut Block, x: &Block, y: &Block) {
             *a -= (0..6).map(|k| x[k] * y[k]).sum::<f64>();
         }
     }
+}
+
+pub fn energy(movers: &[Mover]) -> f64 {
+    let one = |m: &Mover| m.mass * m.vel.length_squared() + m.spin.dot(m.inertia * m.spin);
+    movers.iter().map(one).sum::<f64>() * 0.5
 }
 
 /// Last resort for contacts that could not be solved: every cluster of touching bodies moves on as if it

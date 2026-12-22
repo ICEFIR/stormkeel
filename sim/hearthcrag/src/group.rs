@@ -22,7 +22,7 @@ use crate::contact::{
 use crate::digest::digested;
 use crate::grid::{BRICK, Shape};
 use crate::hull::Block;
-use crate::solver::{Contact, EXACT, FIXED, Impulse, Mover, ROUGH, Solver};
+use crate::solver::{Contact, EXACT, FIXED, Impulse, Mover, ROUGH, Solver, energy};
 #[cfg(doc)]
 use crate::world::MAX_SPEED;
 use crate::world::{StepStats, TICK, Terrain};
@@ -470,6 +470,7 @@ impl Group {
         work.centres.clear();
         work.centres.extend(self.bodies.iter().map(|b| b.pos));
         let tolerance = MAX_INTRUSION / h;
+        let free = energy(&work.movers);
         let outcome = work.solver.solve(
             &mut work.contacts,
             &mut work.movers,
@@ -479,6 +480,13 @@ impl Group {
             tolerance,
         );
         work.solved.clone_from(&work.movers);
+        // Where ships had to stick together, impulses do not tell the whole loss.
+        let mut stuck_heat = 0.0;
+        if outcome.stuck + outcome.damped > 0 {
+            let told = |c: &Contact| c.absorbed(&work.solved);
+            let told = work.contacts.iter().map(told).map(|(n, f)| n + f);
+            stuck_heat = free - energy(&work.solved) - told.sum::<f64>();
+        }
         work.kept.clear();
         for (b, m) in self.bodies.iter_mut().zip(&mut work.movers) {
             (b.vel, b.spin) = (m.vel, m.spin);
@@ -547,7 +555,9 @@ impl Group {
             return false;
         }
         self.ledger.limited += shed;
+        self.ledger.heat += stuck_heat;
         self.stats.stuck += outcome.stuck;
+        self.stats.damped += outcome.damped;
         self.stats.residual = self.stats.residual.max(outcome.residual);
         self.stats.newton_steps += outcome.newton_steps;
         self.stats.contacts += work.contacts.len() as u64;
@@ -588,16 +598,16 @@ impl Group {
             // Taking a push back where the ships are now keeps momentum exactly, and energy but nearly.
             // It may cost some. It may not make any: then every ship gets back the speeds it had, turned
             // with it, and a trace of angular momentum goes missing instead.
-            let energy =
+            let total =
                 |bodies: &[Box<Body>]| bodies.iter().map(|b| b.kinetic_energy()).sum::<f64>();
-            if energy(&self.bodies) > kept {
+            if total(&self.bodies) > kept {
                 for ((b, &(vel, spin)), &rot) in
                     self.bodies.iter_mut().zip(&work.kept).zip(&work.turned)
                 {
                     (b.vel, b.spin) = (vel, b.rot * (rot.conjugate() * spin));
                 }
             }
-            self.ledger.heat += kept - energy(&self.bodies);
+            self.ledger.heat += kept - total(&self.bodies);
         }
         for (c, &(at, i)) in work.contacts.iter().zip(&work.owners) {
             let state = &mut self.pairs[at].state;

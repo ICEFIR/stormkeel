@@ -426,7 +426,7 @@ fn run(seed: u64, ticks: u64, totals: &Totals) {
 
         let ages: Vec<_> = worlds[0]
             .bodies()
-            .map(|(h, b)| (h, b.age(), b.pos))
+            .map(|(h, b)| (h, b.age(), b.pos, b.radius()))
             .collect();
         worlds.iter_mut().for_each(|w| w.step());
 
@@ -460,7 +460,7 @@ fn run(seed: u64, ticks: u64, totals: &Totals) {
         // A second fault may only come from the host's own numbers.
         assert!(stats.faults <= expect_faults, "{at}: {stats:?}");
         expect_faults = 0;
-        for (h, age, pos) in ages {
+        for (h, age, pos, radius) in ages {
             // Ships only vanish by being broken or crushed to bits.
             let Some(b) = world.get(h) else { continue };
             assert_eq!(b.age(), age + 1.0, "{at}: lost time");
@@ -469,7 +469,8 @@ fn run(seed: u64, ticks: u64, totals: &Totals) {
                 continue;
             }
             let went = (b.pos - pos).length();
-            let shift = b.radius() * 2.0;
+            // Crushing moves the centre of mass, at most from one end of the old ship to the other.
+            let shift = radius * 2.0;
             assert!(went <= MAX_SPEED * TICK * 1.01 + shift, "{at}: went {went}");
         }
         for (_, b) in world.bodies() {
@@ -569,6 +570,9 @@ fn storm(seeds: std::ops::Range<u64>, ticks: u64) {
 #[test]
 fn random_worlds_keep_every_promise() {
     storm(0..64, 60);
+    // Worlds in which friction that did not settle once added energy.
+    storm(16075..16076, 10);
+    storm(18408..18409, 25);
 }
 
 /// `HEARTHCRAG_SEEDS=from..to` picks the worlds.
