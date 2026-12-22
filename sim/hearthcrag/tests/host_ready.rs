@@ -77,7 +77,7 @@ fn one_break_makes_at_most_two_ships() {
     let mut gone = world.hit(h, &feet).removed.len();
     for _ in 0..10 {
         world.step().unwrap();
-        gone += world.wreckage.debris_count as usize;
+        gone += world.wreckage.debris.len() as usize;
         assert!(world.bodies().count() <= 3, "{}", world.bodies().count());
     }
     let left: u64 = world.bodies().map(|(_, b)| b.hull().blocks()).sum();
@@ -179,7 +179,7 @@ fn a_single_block_can_be_shot() {
     let h = h.unwrap();
     let mut lost = world.hit(h, &[[0; 3]]).removed.len();
     world.step().unwrap();
-    lost += world.wreckage.debris_count as usize;
+    lost += world.wreckage.debris.len() as usize;
     assert_eq!((lost, world.bodies().count()), (1, 0));
 }
 
@@ -279,16 +279,9 @@ fn a_host_can_follow_every_block() {
                 parts += 1;
             }
         }
-        // More debris than is listed: ask for the sections.
-        for (h, section) in &w.debris_sections {
-            let Some(body) = world.get(*h) else { continue };
-            let bits = body.hull().section(*section);
-            let old = mirror.get_mut(&name(*h)).unwrap();
-            old.retain(|at, _| {
-                let c = at.map(|v| v.rem_euclid(16));
-                let bit = (c[1] << 8 | c[2] << 4 | c[0]) as usize;
-                at.map(|v| v.div_euclid(16)) != *section || bits[bit >> 6] >> (bit & 63) & 1 != 0
-            });
+        for (h, b) in &w.debris {
+            let had = mirror.get_mut(&name(*h)).unwrap().remove(&b.at);
+            assert_eq!(had, Some(b.material), "listed twice or unknown");
         }
         for (_, id) in &w.gone {
             mirror.remove(id);
@@ -321,7 +314,7 @@ fn large_pieces_all_live_on() {
     let body = Body::new(hull, DVec3::ZERO, DQuat::IDENTITY);
     let h = world.insert(1, Box::new(body)).unwrap();
     let broken = world.break_blocks(h, &joints).unwrap();
-    assert_eq!((broken.severed.len(), broken.debris_count), (3, 0));
+    assert_eq!((broken.severed.len(), broken.debris.len()), (3, 0));
 }
 
 /// Which pieces live on does not depend on where a search begins: the largest, and of equal ones that

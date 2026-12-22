@@ -19,9 +19,14 @@ const NO_WORK_AT_WARS: u32 = 3;
 /// How far a loaded ship gets in an hour, like the convoys.
 const BLOCKS_PER_HOUR: f32 = 1400.0;
 /// A captain who does not hand over a load this long after it could be there has lost the contract.
-const LATE_AFTER_HOURS: u64 = 48;
-const MOST_LOADS: usize = 4096;
-const LONGEST_VOYAGE_HOURS: u64 = 10_000;
+pub(crate) const LATE_AFTER_HOURS: u64 = 48;
+pub(crate) const MOST_LOADS: usize = 4096;
+pub(crate) const LONGEST_VOYAGE_HOURS: u64 = 10_000;
+
+/// Whether a load that could arrive at one hour is still waited for at another.
+pub(crate) fn on_time(arrives_at_hour: u64, hour: u64) -> bool {
+    hour <= arrives_at_hour.saturating_add(LATE_AFTER_HOURS)
+}
 
 /// `[great_works]` in `economy.toml`. A world keeps the numbers it began with.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -89,7 +94,7 @@ pub struct PartsLoad {
 impl PartsLoad {
     /// Whether the town still waits for it. Only such a load is paid, and only such a load can be in a saved world.
     fn on_time(&self, hour: u64) -> bool {
-        hour <= self.arrives_at_hour.saturating_add(LATE_AFTER_HOURS)
+        on_time(self.arrives_at_hour, hour)
     }
 }
 
@@ -204,7 +209,12 @@ impl MacroWorldSim {
         works.next_site_at_hour = self.hour.saturating_add(u64::from(works.rules.hours_between_sites));
     }
 
-    fn blocks_between(&self, a: usize, b: usize) -> f32 {
+    /// There and back.
+    pub(crate) fn voyage_hours(&self, a: usize, b: usize) -> u64 {
+        (2.0 * self.blocks_between(a, b) / BLOCKS_PER_HOUR).ceil().clamp(1.0, LONGEST_VOYAGE_HOURS as f32) as u64
+    }
+
+    pub(crate) fn blocks_between(&self, a: usize, b: usize) -> f32 {
         Vec3::from_array(self.cities[a].position).distance(Vec3::from_array(self.cities[b].position))
     }
 
@@ -234,7 +244,7 @@ impl MacroWorldSim {
         if parts == 0 {
             return None;
         }
-        let hours = (2.0 * self.blocks_between(city_idx, workshop_idx) / BLOCKS_PER_HOUR).ceil().clamp(1.0, LONGEST_VOYAGE_HOURS as f32) as u64;
+        let hours = self.voyage_hours(city_idx, workshop_idx);
         let load = PartsLoad { id: self.alloc_id(), site_id, parts, arrives_at_hour: self.hour.saturating_add(hours), at_cost };
         self.works.sites[site].taken += parts;
         self.works.loads.push(load.clone());

@@ -21,6 +21,7 @@ pub mod lag_comp;
 pub mod missile;
 mod number_scan;
 pub mod politics;
+pub mod relief;
 pub mod shield;
 pub mod ship_csp;
 pub mod ship_graph;

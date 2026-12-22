@@ -8,10 +8,10 @@ use crate::digest::{Digest, Digested};
 use crate::hull::Hull;
 
 /// Version of the stored form. Older ones are refused, not guessed at.
-pub const VERSION: u32 = 3;
+pub const VERSION: u32 = 4;
 
 /// Length of the stored form in bytes.
-pub const RECORD_BYTES: usize = 4 + 6 * 4 + 20 * 8;
+pub const RECORD_BYTES: usize = 4 + 6 * 4 + 21 * 8;
 
 /// A ship between two ticks. Forces and the memory of contacts are not in it: a ship that rests settles
 /// anew when it comes back, by less than a hundredth of a block.
@@ -29,7 +29,8 @@ pub struct Record {
     pub vel: DVec3,
     pub rot: DQuat,
     pub spin: DVec3,
-    /// [`Hull::fingerprint`] of the blocks this belongs to, and [`Record::mark`] of the loads.
+    /// How many blocks this belongs to and their [`Hull::fingerprint`], and [`Record::mark`] of the loads.
+    pub blocks: u64,
     pub fingerprint: u64,
     pub loads: u64,
     /// The tick of its world.
@@ -59,7 +60,7 @@ impl Record {
     /// The body that the record describes, with the blocks and loads it was made with. Its id is for
     /// [`crate::world::World::insert`].
     pub fn restore(&self, hull: Hull, loads: &[Load]) -> Result<Box<Body>, Stale> {
-        if hull.fingerprint() != self.fingerprint {
+        if (hull.blocks(), hull.fingerprint()) != (self.blocks, self.fingerprint) {
             return Err(Stale::Blocks);
         }
         if hull.room() != self.room {
@@ -103,8 +104,8 @@ impl Record {
         Ok(Box::new(body))
     }
 
-    /// Little-endian: the version, `room`, the four whole numbers `id`, `loads`, `fingerprint` and `tick`,
-    /// then `centre`, `pos`, `vel`, `spin` and `rot`.
+    /// Little-endian: the version, `room`, the five whole numbers `id`, `loads`, `blocks`,
+    /// `fingerprint` and `tick`, then `centre`, `pos`, `vel`, `spin` and `rot`.
     pub fn to_bytes(&self) -> [u8; RECORD_BYTES] {
         let mut out = [0; RECORD_BYTES];
         out[..4].copy_from_slice(&VERSION.to_le_bytes());
@@ -120,7 +121,13 @@ impl Record {
         let vectors = [self.centre, self.pos, self.vel, self.spin];
         let floats = vectors.into_iter().flat_map(|v| v.to_array());
         let floats = floats.chain(self.rot.to_array()).map(f64::to_bits);
-        let all = [self.id, self.loads, self.fingerprint, self.tick];
+        let all = [
+            self.id,
+            self.loads,
+            self.blocks,
+            self.fingerprint,
+            self.tick,
+        ];
         for (to, word) in words
             .as_chunks_mut::<8>()
             .0
@@ -151,14 +158,15 @@ impl Record {
         Ok(Self {
             id: word(0),
             loads: word(1),
-            fingerprint: word(2),
-            tick: word(3),
+            blocks: word(2),
+            fingerprint: word(3),
+            tick: word(4),
             room: [corner(0), corner(3)],
-            centre: vector(4),
-            pos: vector(7),
-            vel: vector(10),
-            spin: vector(13),
-            rot: DQuat::from_xyzw(float(16), float(17), float(18), float(19)),
+            centre: vector(5),
+            pos: vector(8),
+            vel: vector(11),
+            spin: vector(14),
+            rot: DQuat::from_xyzw(float(17), float(18), float(19), float(20)),
         })
     }
 }

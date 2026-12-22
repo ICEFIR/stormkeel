@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use crate::digest::{Digest, digested};
+use crate::digest::digested;
 use crate::grid::{BRICK, BitGrid, Shape, face_neighbours};
 use crate::label::{Labels, MOST_LOST, Run, label, still_joined};
 use crate::mass::MassSums;
@@ -13,8 +13,6 @@ pub const SECTION: i32 = 16;
 /// largest first; whatever else came loose turns to debris.
 pub const BIG_PART: u64 = 4096;
 pub const MAX_PARTS: usize = 2;
-/// Most blocks listed one by one when fragments fall off. All of them are counted.
-pub const MAX_DEBRIS: usize = 4096;
 
 /// Properties by material id. Id 0 is air.
 pub struct Materials {
@@ -94,6 +92,33 @@ pub enum Refused {
 pub const MAX_LENGTH: i64 = 2048;
 pub const MAX_CELLS: i64 = 1 << 27;
 
+/// The mark of one block in [`Hull::fingerprint`], by the stable key of its material and its cell in host
+/// coordinates. The fingerprint of a ship is the sum of the marks of its blocks, modulo 2^64, so a host can
+/// keep the same sum: add a block's mark when it comes, subtract it when it goes.
+///
+/// All numbers are 64 bits wide and wrap; `x`, `y` and `z` are taken as 32-bit two's complement. Starting
+/// from `h = 0`, for each `v` of `key`, `x | y << 32` and `z` in this order:
+///
+/// ```text
+/// h = h + 0x9e3779b97f4a7c15 + v
+/// h = (h ^ (h >> 30)) * 0xbf58476d1ce4e5b9
+/// h = (h ^ (h >> 27)) * 0x94d049bb133111eb
+/// h = h ^ (h >> 31)
+/// ```
+///
+/// Two ships may have the same sum by chance, about once in 2^64. It is a check against mistakes, not
+/// against someone who looks for such a pair. Stored ships depend on it. If it changes,
+/// [`crate::record::VERSION`] has to change too.
+pub fn block_mark(key: u64, at: [i32; 3]) -> u64 {
+    let [x, y, z] = at.map(|v| v as u32 as u64);
+    [key, x | y << 32, z].into_iter().fold(0u64, |h, v| {
+        let h = h.wrapping_add(0x9e37_79b9_7f4a_7c15).wrapping_add(v);
+        let h = (h ^ h >> 30).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        let h = (h ^ h >> 27).wrapping_mul(0x94d0_49bb_1331_11eb);
+        h ^ h >> 31
+    })
+}
+
 /// What a batch of broken blocks did to a hull.
 #[derive(Default)]
 pub struct Damage {
@@ -101,13 +126,8 @@ pub struct Damage {
     pub removed: Vec<Block>,
     /// Sections large enough to live on as ships, the largest first.
     pub severed: Vec<Hull>,
-    /// Blocks of smaller fragments, for the host to turn into effects or items: the first
-    /// [`MAX_DEBRIS`] of them. What is left of a ship tells its dirty sections.
+    /// All blocks of smaller fragments, by z, then y, then x.
     pub debris: Vec<Block>,
-    /// How many there were in all.
-    pub debris_count: u64,
-    /// Sections they were in, in host coordinates, each at least once.
-    pub debris_sections: Vec<[i32; 3]>,
 }
 
 impl Hull {
@@ -293,14 +313,8 @@ impl Hull {
     /// Weight of a block and its mark in the fingerprint.
     #[inline]
     fn weigh(&self, c: [i32; 3], material: u8) -> (i64, u64) {
-        let [x, y, z] = self.to_host(c).map(|v| v as u32 as u64);
-        let mut mark = Digest(self.palette.key[material as usize]);
-        mark.mix(x | y << 32);
-        mark.mix(z);
-        (
-            self.palette.kg[material as usize] as i64,
-            mark.0 ^ mark.0 >> 31,
-        )
+        let mark = block_mark(self.palette.key[material as usize], self.to_host(c));
+        (self.palette.kg[material as usize] as i64, mark)
     }
 
     /// Which cells of a section of 16 blocks a side are solid. The section is counted in host
@@ -598,28 +612,14 @@ impl Hull {
             damage.severed.push(part);
         }
         for run in crumbs {
-            for x in (run.x0..run.x1)
-                .step_by(SECTION as usize)
-                .chain([run.x1 - 1])
-            {
-                let at = self
-                    .to_host([x, run.y, run.z])
-                    .map(|v| v.div_euclid(SECTION));
-                if damage.debris_sections.last() != Some(&at) {
-                    damage.debris_sections.push(at);
-                }
-            }
             for x in run.x0..run.x1 {
                 let c = [x, run.y, run.z];
                 let i = self.cell(c);
                 let material = std::mem::take(&mut self.material[i]);
                 self.mass.remove(c, self.weigh(c, material));
                 self.blocks -= 1;
-                damage.debris_count += 1;
-                if damage.debris.len() < MAX_DEBRIS {
-                    let at = self.to_host(c);
-                    damage.debris.push(Block { at, material });
-                }
+                let at = self.to_host(c);
+                damage.debris.push(Block { at, material });
             }
             // Fragments touch nothing that stays, so no surface but their own changes.
             self.shape.solid.clear_run(&run);
@@ -705,7 +705,7 @@ mod tests {
             hull.digest(&mut d);
             damage.severed.iter().for_each(|h| h.digest(&mut d));
             let debris: Vec<_> = damage.debris.iter().map(|b| (b.at, b.material)).collect();
-            (d.0, debris, damage.debris_count)
+            (d.0, debris)
         };
         let (mut proven, mut whole, mut parted) = (0, 0, 0);
         for _ in 0..100 {
@@ -770,7 +770,7 @@ mod tests {
                 twin.separate(64, &mut b);
                 assert_eq!(told(&hull, &a), told(&twin, &b));
                 assert_eq!(label(&hull.shape.solid).sizes.len(), 1);
-                parted += (a.debris_count > 0 || !a.severed.is_empty()) as u32;
+                parted += (!a.debris.is_empty() || !a.severed.is_empty()) as u32;
             }
         }
         // It has to be good for something, and the test has to have both answers in it.
@@ -778,5 +778,99 @@ mod tests {
             proven * 2 > whole && parted > 80,
             "{proven} of {whole}, {parted}"
         );
+    }
+
+    fn built(cells: impl IntoIterator<Item = [i32; 3]>) -> Hull {
+        let block = |at| Block { at, material: 1 };
+        let blocks: Vec<Block> = cells.into_iter().map(block).collect();
+        Hull::build(&blocks, palette()).unwrap()
+    }
+
+    fn lose(hull: &mut Hull, cells: &[[i32; 3]]) {
+        for &c in cells {
+            assert!(hull.crush(hull.to_hull(c)).0.is_some());
+        }
+    }
+
+    /// The number of pieces it comes apart into, debris left out.
+    fn pieces(hull: &mut Hull) -> usize {
+        let mut damage = Damage::default();
+        hull.separate(8, &mut damage);
+        1 + damage.severed.len()
+    }
+
+    /// One cut leaves a ring whole, a second one opposite does not, however close together they come. Each
+    /// hole on its own looks harmless from its other side.
+    #[test]
+    fn a_ring_cut_twice_comes_apart() {
+        for side in [9, 40] {
+            let edge = |v: i32| v == 0 || v == side - 1;
+            let ring = (0..side * side).map(|i| [i % side, i / side, 0]);
+            let ring: Vec<_> = ring.filter(|c| edge(c[0]) || edge(c[1])).collect();
+            let mut hull = built(ring.iter().copied());
+            lose(&mut hull, &[[side / 2, 0, 0]]);
+            // For the small ring that shows close by.
+            assert_eq!(hull.is_joined(), side == 9);
+            let mut once = hull.clone();
+            assert_eq!(pieces(&mut once), 1);
+            for again in [&mut hull, &mut once] {
+                lose(again, &[[side / 2, side - 1, 0]]);
+                assert!(!again.is_joined());
+                assert_eq!(pieces(again), 2);
+            }
+        }
+    }
+
+    /// Two blocks joined by a bridge that ends where one word of a row ends and the next begins. Without it
+    /// they touch along an edge only, and that does not hold.
+    #[test]
+    fn an_edge_across_two_words_does_not_hold() {
+        for last in 60..68 {
+            // In hull space the first cell is a brick from the side.
+            let x = last - BRICK;
+            let left = (0..64).map(|i| [x - i % 4, i / 4 % 4, i / 16]);
+            let right = (0..64).map(|i| [x + 1 + i % 4, 4 + i / 4 % 4, i / 16]);
+            let far = [[0, 0, 0]].into_iter().chain((1..x - 3).map(|x| [x, 0, 0]));
+            let bridge = [x + 1, 3, 0];
+            let mut hull = built(far.chain(left).chain(right).chain([bridge]));
+            assert_eq!(hull.to_hull([x, 0, 0])[0], last);
+            assert!(!hull.loose);
+            lose(&mut hull, &[bridge]);
+            assert!(hull.loose && !hull.is_joined());
+            assert_eq!(pieces(&mut hull), 2, "{last}");
+        }
+    }
+
+    /// The only way around a hole winds to and fro through everything near it. The look close by gives up
+    /// after a fixed amount of work, though it would find the way in the end.
+    #[test]
+    fn a_winding_passage_is_left_to_the_whole_search() {
+        const SIDE: i32 = 22;
+        let mut grid = BitGrid::new([48; 3]);
+        let mut set = |c: [i32; 3]| grid.set(c.map(|v| v + 12), true);
+        // To and fro along y on every other z, then back again two further along x.
+        let (mut y, mut z, mut up, mut along) = (0, 0, 1, 1);
+        for x in (0..SIDE).step_by(2) {
+            loop {
+                set([x, y, z]);
+                if (0..SIDE).contains(&(y + along)) {
+                    y += along;
+                } else if (0..SIDE).contains(&(z + 2 * up)) {
+                    set([x, y, z + up]);
+                    (z, along) = (z + 2 * up, -along);
+                } else {
+                    break;
+                }
+            }
+            set([x + 1, y, z]);
+            (up, along) = (-up, -along);
+        }
+        assert_eq!(label(&grid).sizes.len(), 1);
+        // The hole runs along three edges of all this and touches many of its turns.
+        let lost = (0..SIDE).flat_map(|i| [[i, -1, 0], [0, -1, i], [-1, i, 0]]);
+        let lost: Vec<_> = lost.map(|c| c.map(|v| v + 12)).collect();
+        assert!(!still_joined(&grid, &lost), "it did not give up");
+        // A short way it finds.
+        assert!(still_joined(&grid, &lost[..1]));
     }
 }

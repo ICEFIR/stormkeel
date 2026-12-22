@@ -372,6 +372,7 @@ impl Body {
             vel,
             rot,
             spin,
+            blocks: self.hull.blocks(),
             fingerprint: self.hull.fingerprint(),
             tick,
         }
