@@ -17,7 +17,7 @@ import struct
 
 import numpy as np
 
-from ship_parts.block_grid import KINDS, SLOPES
+from ship_parts.block_grid import KINDS, LINES, SLOPES
 from ship_parts.block_mesh import BlockMesh
 from ship_parts.game_blocks import listed
 from ship_parts.solaric_kit import HUMAN
@@ -45,15 +45,27 @@ FAMILIES: dict[str, tuple[str, dict[str, tuple[str, ...]]]] = {
     "lantern": (HELD, {"hanging": _OFF} | _DRY),
     "chain": (HELD, {"axis": ("y", "x", "z")} | _DRY),
     "fluid": (FLUID, {"level": ("0",)}),
+    # Thin lines on a surface fall off it when it goes; small models stand by themselves and carry what stands on them.
+    "line": (HELD, {"down": ("true", "false")} | dict.fromkeys(("up", *SIDES), _OFF) | _DRY),
+    "half_line": (HELD, {"face": ("down", "up", *SIDES), "side": (*SIDES, "up", "down")} | _DRY),
+    "cut_crystal": (PARTIAL, {"facing": ("up", "down", *SIDES)} | _DRY),
+    "crystal_spire": (PARTIAL, {"facing": ("up", "down", *SIDES), "part": ("shaft", "base", "tip")} | _DRY),
+    "petal_hinge": (PARTIAL, {"axis": ("y", "x", "z"), "part": ("axle", "drum")} | _DRY),
 }
 CUBES = {"neutron:honeyglass": {"axis": ("y", "x", "z")}, "neutron:holdstone_pillar": {"axis": ("y", "x", "z")}, "neutron:ember_plate": {"heat": ("0", "1", "2", "3")},
          "neutron:ember_seam": {"facing": ("down", "up", *SIDES)}, "neutron:gold_trim": {"axis": ("y", "x", "z")}, "neutron:crystal_panel": {"lit": ("true", "false"), "tone": ("calm", "amber", "gold")}, "neutron:ember_line": {"glow": ("dull", "dark", "lit")}, "neutron:quenchglass": {"axis": ("y", "x", "z")},
          "neutron:gallery_window": {"lights": ("white", "blue", "amber")}, "minecraft:stripped_dark_oak_log": {"axis": ("y", "x", "z")}, "minecraft:barrel": {"facing": (*SIDES, "up", "down"), "open": _OFF}}
-LIT = {f"neutron:crystal_panel{shape}": {"lit": ("true", "false")} for shape in ("_slab", "_upright_slab")} | {"neutron:gallery_window_steep_slope": {"lights": ("blue", "white", "amber")}}  # these shine as well
+LIT = {f"neutron:crystal_panel{shape}": {"lit": ("true", "false")} for shape in ("_slab", "_upright_slab")} | {"neutron:gallery_window_steep_slope": {"lights": ("blue", "white", "amber")}} | dict.fromkeys(("neutron:crystal_conduit", "neutron:crystal_conduit_half"), {"glow": ("2", "0", "1", "3")})  # these shine as well
+# Posts of a small model along the way it points, or along its axis: width, and from where to where. Half pixels are left out.
+POSTS = {"cut_crystal": ((12, 0, 5), (10, 5, 9), (7, 9, 15)), "base": ((10, 0, 2), (8, 2, 16)), "shaft": ((6, 0, 16),), "tip": ((6, 0, 8), (4, 8, 16)), "axle": ((6, 0, 16),), "drum": ((14, 0, 16),)}
+WAYS = {"up": (2, 1), "down": (2, -1), "east": (0, 1), "west": (0, -1), "north": (1, 1), "south": (1, -1)}  # axis, and which way along it
 JOINED = ("wall", "fence", "bars", "pane", "stairs")  # families whose neighbours decide part of their state
 FLUIDS = ("minecraft:lava", "minecraft:water")
 _FULL = {n.partition("[")[0] for k in TABLE.values() for n in (k.cube,) if n}
 _WRITTEN = re.compile(r"([a-z0-9_]+:[a-z0-9_]+)(?:\[([a-z_]+=[a-z0-9_]+(?:,[a-z_]+=[a-z0-9_]+)*)\])?")
+
+
+ASK = "then `just joins-table` asks the game how its walls and fences treat it"
 
 
 def family(plain: str) -> str:
@@ -61,15 +73,19 @@ def family(plain: str) -> str:
     if plain in FLUIDS:
         return "fluid"
     if plain not in listed():
-        raise KeyError(f"{plain} is not in the material table")
+        raise KeyError(f"{plain} is not in the material table: enter it in KINDS or LINES of block_grid.py and run `python3 scripts/ship_parts/game_blocks.py`; {ASK}")
     if plain in _FULL:
         if listed()[plain] and plain not in CUBES:
-            raise KeyError(f"nobody has listed the states of {plain}")
+            raise KeyError(f"nobody has listed the states of {plain}: enter them in CUBES of build_check.py; {ASK}")
         return "cube"
+    if plain in LINES:
+        return "half_line" if plain.endswith("_half") else "line"
+    if plain.partition(":")[2] in FAMILIES and plain.startswith("neutron:"):
+        return plain.partition(":")[2]
     end = "upright" if plain.endswith("_upright_slab") else plain.rpartition("_")[2].rpartition(":")[2]
     end = plain.split("_")[-2] if end == "slope" else end
     if end not in FAMILIES:
-        raise KeyError(f"nobody has said what kind of block {plain} is")
+        raise KeyError(f"nobody has said what kind of block {plain} is: enter its family in FAMILIES of build_check.py, with its states, its shape in `boxes` and what holds it; {ASK}")
     return end
 
 
@@ -128,6 +144,12 @@ def boxes(state: str) -> list[np.ndarray]:
         out = [(turns, flat, (16 - r, 16), (4 * n, 4 * n + 4)) if steep else (turns, flat, (12 - 4 * n, 16 - 4 * n), (0, r)) for n, r in enumerate(reach)]
     elif kin == "sail":
         out = [(turns, flat, (6, 10), flat)] if s["facing"] in SIDES else [(0, flat, flat, (6, 10))]
+    elif kin in ("cut_crystal", "crystal_spire", "petal_hinge"):
+        axis, to = WAYS[s["facing"]] if "facing" in s else ("xzy".index(s["axis"]), 1)
+        out = []
+        for wide, a, b in POSTS[s.get("part", kin)]:
+            along, across = (a, b) if to > 0 else (16 - b, 16 - a), (8 - wide // 2, 8 + wide // 2)
+            out.append((0, *(along if n == axis else across for n in range(3))))
     elif kin == "chain":
         out = [(0, *((flat if a == s["axis"] else (7, 9)) for a in "xzy"))]
     else:
@@ -299,8 +321,22 @@ def misjoined(cells: dict[Cell, str]) -> list[tuple[Cell, str]]:
     return out
 
 
+@lru_cache(maxsize=None)
+def surface(state: str, face: str) -> bool:
+    """Whether a line on `face` of the space beside a block has something to lie on: matter in the middle of that side, however deep.
+
+    The game counts the exact middle to the half above, east or south of it. South is towards the low end of y here."""
+    _, kin, s = read(state)
+    if role(state) in (HELD, FLUID):
+        return False
+    if kin == "steep" and face == s["facing"] or kin == "shallow" and face == "down":
+        return True
+    across = [a for a in range(3) if a != WAYS[face][0]]
+    return any(all(box[a][0] < 8 <= box[a][1] if a == 1 else box[a][0] <= 8 < box[a][1] for a in across) for box in boxes(state))
+
+
 def unheld(cells: dict[Cell, str]) -> list[Cell]:
-    """Doors, lanterns and chains with nothing of their own assembly to hold them."""
+    """Doors, lanterns, chains and lines with nothing of their own assembly to hold them."""
     waiting, held = {c for c, s in cells.items() if role(s) == HELD}, set()
 
     def carries(cell: Cell, axis: int, way: int, whole: bool = False) -> bool:
@@ -313,6 +349,9 @@ def unheld(cells: dict[Cell, str]) -> list[Cell]:
 
     def holds(cell: Cell) -> bool:
         _, kin, s = read(cells[cell])
+        if kin in ("line", "half_line"):  # each of its strands for itself: one that falls off leaves another block behind
+            faces = [s["face"]] if kin == "half_line" else [way for way in WAYS if s[way] == "true"]
+            return bool(faces) and all((n := beside(cell, *WAYS[face])) in cells and surface(cells[n], face) for face in faces)
         if kin == "chain":
             return any(carries(cell, "xzy".index(s["axis"]), way) for way in (-1, 1))
         if kin == "lantern":
@@ -391,7 +430,7 @@ def check(ship: Placed) -> Report:
     total = len(placed) + ship.planned
     drawn = [f"{part}: drawn as free geometry" for part, mesh in ship.loose if mesh.materials()] + ship.wrong
     faults = {"Everything drawn is a placed block": drawn, "Every block is known, in a known state, on the grid": unknown, "No block in two places": twice, "Neighbours are joined as the game joins them": [f"{everything[c]} of {owner[c]} would become {game}, {spot(c)}" for c, game in misjoined(everything)],
-              "The hull and each assembly are one piece": apart, "Doors, lanterns and chains are held": hang, "Fluids are enclosed": spill,
+              "The hull and each assembly are one piece": apart, "Doors, lanterns, chains and lines are held": hang, "Fluids are enclosed": spill,
               "Every assembly hangs on a joint": joints, "Within the block limit": [f"{total:,} of {ship.cap:,}"] if total > ship.cap else []}
     return Report(ship.name, faults, [f"{m.name}: {m.reason}" for m in ship.machines] + [f"{k}: {v}" for k, v in ship.effects.items()], +shopping, total)
 

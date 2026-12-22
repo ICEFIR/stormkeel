@@ -14,13 +14,14 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from ship_parts.block_grid import LINES
 from ship_parts.build_check import CUBES, FAMILIES, FLUIDS, LIT, TABLE, family, read
 
 KEPT = Path(__file__).with_name("tests") / "joins_by_the_game.json"
 
 
 def ids() -> list[str]:
-    return sorted({n.partition("[")[0] for k in TABLE.values() for n in k[1:] if n} | set(FLUIDS))
+    return sorted({n.partition("[")[0] for k in TABLE.values() for n in k[1:] if n} | {*FLUIDS, *LINES})
 
 
 def states(plain: str) -> list[str]:
