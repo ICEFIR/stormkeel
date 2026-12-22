@@ -18,6 +18,8 @@ import uuid
 from pathlib import Path
 from typing import Any
 
+import faction_blocks
+
 ROOT = Path(__file__).resolve().parent.parent
 MOD_ASSETS = ROOT / "mod" / "src" / "main" / "resources" / "assets" / "neutron"
 BB_DIR = ROOT / "assets-src" / "blockbench"
@@ -255,6 +257,46 @@ def build_textures() -> dict[str, Any]:
         "item/emp_launcher": make_item_emp_launcher(),
         "item/neutron_blueprint": make_item_blueprint(),
     }
+
+
+def tile_image(tile: faction_blocks.Tile) -> Any:
+    Image, _ = _pil()
+    img = Image.new("RGBA", (16, 16))
+    for y, row in enumerate(tile.pixels()):
+        for x, color in enumerate(row):
+            img.putpixel((x, y), color)
+    return img
+
+
+def write_tiling_sheet(out_path: Path) -> None:
+    """Every building-block tile laid 3x3 at 4x size, one band per empire. Hull stone is laid as it is placed."""
+    Image, ImageDraw = _pil()
+    cols, side, cell_w, cell_h, top = 6, 192, 208, 222, 34
+    bands = []
+    for empire, group in faction_blocks.TILES.items():
+        tiles = {name: tile_image(draw()) for name, draw in group.items()}
+        if empire == "koldrun":
+            left, right = tiles.pop("hull_stone_left"), tiles.pop("hull_stone_right")
+            tiles = {"hull_stone, laid": (left, right)} | tiles
+        bands.append((empire, tiles))
+    height = sum(top + cell_h * math.ceil(len(t) / cols) for _, t in bands) + 8
+    sheet = Image.new("RGBA", (cols * cell_w + 16, height), (22, 26, 34, 255))
+    draw = ImageDraw.Draw(sheet)
+    y = 0
+    for empire, tiles in bands:
+        draw.text((16, y + 12), empire.upper(), fill=(228, 186, 92, 255))
+        y += top
+        for i, (name, tile) in enumerate(tiles.items()):
+            wall = Image.new("RGBA", (48, 48), (92, 112, 138, 255))  # a sky tone shows through glass
+            for a in range(3):
+                for b in range(3):
+                    wall.alpha_composite(tile[(a + b) % 2] if isinstance(tile, tuple) else tile, (16 * a, 16 * b))
+            at = (16 + i % cols * cell_w, y + i // cols * cell_h)
+            sheet.paste(wall.resize((side, side), Image.Resampling.NEAREST), at)
+            draw.text((at[0], at[1] + side + 4), name, fill=(196, 212, 224, 255))
+        y += cell_h * math.ceil(len(tiles) / cols)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    sheet.save(out_path)
 
 
 def cube_element(
@@ -690,6 +732,9 @@ def generate_all(root: Path) -> None:
         path = mod_assets / "textures" / f"{rel}.png"
         path.parent.mkdir(parents=True, exist_ok=True)
         img.save(path)
+    for name, tile in faction_blocks.all_tiles().items():
+        tile_image(tile).save(mod_assets / "textures" / "block" / f"{name}.png")
+    write_tiling_sheet(root / "docs" / "assets" / "concept" / "faction-blocks-tiles.png")
 
     models = build_block_models()
     for name, model in models.items():
