@@ -235,11 +235,22 @@ def rune_plate(sign: str = "", lit: bool = False, glow_only: bool = False) -> Ti
     return Tile(g.rows(), inks) if glow_only else solid(g, "warm_iron", METAL, inks)
 
 
+SLAG = {"a": (31, 27, 25, 255), "b": (28, 24, 23, 255), "c": (37, 32, 29, 255), "e": (22, 19, 18, 255), "d": (20, 17, 16, 255), "i": (18, 15, 15, 255)}   # half as light as the hull's iron
+
+
+def _slag() -> Grid:
+    """Slow grain in broad patches that run on across the edge."""
+    g = Grid("a")
+    for x, y, w, h, ink in ((2, 1, 6, 2, "b"), (12, 3, 7, 3, "c"), (5, 7, 5, 2, "c"), (13, 9, 6, 2, "b"), (3, 12, 6, 3, "b"), (9, 14, 5, 3, "c")):
+        g.box((x, x + w), (y, y + h), ink)
+    return g
+
+
 def rune_inlay(glow: str) -> Tile:
-    """Hot from the heart outwards in hard steps, inside a dark seam that keeps the blocks of a large sign apart. At rest only the seam shows, faintly."""
+    """Hot from the heart outwards in hard steps, inside a dark seam that keeps the blocks of a large sign apart. At rest only the seam shows, faintly; dark, it is cold slag."""
+    g = (_slag() if glow == "dark" else Grid("a")).box((0, 16), (0, 1), "e").box((0, 1), (0, 16), "e").box((15, 16), (0, 16), "d").box((0, 16), (15, 16), "d").dots("i", (15, 15))
     if glow == "dark":
-        return Tile(Grid("a").rows(), {"a": rgba(RUNE_DARK)})
-    g = Grid("a").box((0, 16), (0, 1), "e").box((0, 1), (0, 16), "e").box((15, 16), (0, 16), "d").box((0, 16), (15, 16), "d").dots("i", (15, 15))
+        return Tile(g.rows(), SLAG)
     if glow == "dull":
         return Tile(g.rows(), {k: tuple(v) + (255,) for k, v in {"a": (102, 19, 11), "e": (88, 16, 10), "d": (80, 15, 9), "i": (76, 14, 9)}.items()})
     g.box((3, 13), (3, 13), "b").box((5, 11), (5, 11), "c")
@@ -250,12 +261,9 @@ def rune_inlay(glow: str) -> Tile:
 
 def ember_line(glow: str) -> Tile:
     """The inlay without its seam: lit, only a slow grain that runs on across the edge, so blocks in a row are one unbroken line."""
-    if glow != "lit":
-        return Tile(Grid("a").rows(), {"a": rgba(RUNE_DARK) if glow == "dark" else (102, 19, 11, 255)})
-    g = Grid("a")
-    for x, y, w, h, ink in ((2, 1, 6, 2, "b"), (12, 3, 7, 3, "c"), (5, 7, 5, 2, "c"), (13, 9, 6, 2, "b"), (3, 12, 6, 3, "b"), (9, 14, 5, 3, "c")):
-        g.box((x, x + w), (y, y + h), ink)
-    return Tile(g.rows(), {"a": (255, 140, 30, 255), "b": (250, 132, 27, 255), "c": (255, 148, 38, 255)})
+    if glow == "dull":
+        return Tile(Grid("a").rows(), {"a": (102, 19, 11, 255)})
+    return Tile(_slag().rows(), SLAG if glow == "dark" else {"a": (255, 140, 30, 255), "b": (250, 132, 27, 255), "c": (255, 148, 38, 255)})
 
 
 def hearth_window() -> Tile:

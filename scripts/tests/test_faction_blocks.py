@@ -116,13 +116,16 @@ class FactionBlockTiles(unittest.TestCase):
         for sign, drawn in fb.RUNES.items():
             rows = fb.rune_plate(sign).rows
             self.assertEqual({(x // 2 - 1, y // 2 - 1) for y in range(16) for x in range(16) if rows[y][x] == "z"}, {(x, y) for y in range(6) for x in range(6) if drawn[y][x] == "#"}, sign)
-        for glow in ("dull", "lit"):
+        for glow in ("dark", "dull", "lit"):
             px = fb.rune_inlay(glow).pixels()
             seam = [light(px[y][x]) for y in range(16) for x in range(16) if 0 in (x, y) or 15 in (x, y)]
             self.assertLess(max(seam), min(light(px[y][x]) for y in range(1, 15) for x in range(1, 15)), glow)
 
     def test_an_ember_line_shows_no_block_edge(self) -> None:
         """Across the edge the grain changes no more than it does inside a block."""
+        dark = [light(p) for row in fb.ember_line("dark").pixels() for p in row]
+        self.assertLess(sum(dark) / 256, 0.6 * light(tuple(255 * c for c in fb.BASE["warm_iron"])))
+        self.assertGreater(min(dark), 5)   # cold slag, not a hole in the wall
         px = fb.ember_line("lit").pixels()
         steps = lambda pairs: sum(p != q for p, q in pairs)
         across = [steps((px[y][x], px[y][(x + 1) % 16]) for y in range(16)) for x in range(16)]
