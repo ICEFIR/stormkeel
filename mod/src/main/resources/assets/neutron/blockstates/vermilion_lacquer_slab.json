@@ -1,0 +1,13 @@
+{
+  "variants": {
+    "type=bottom": {
+      "model": "neutron:block/vermilion_lacquer_slab"
+    },
+    "type=double": {
+      "model": "neutron:block/vermilion_lacquer"
+    },
+    "type=top": {
+      "model": "neutron:block/vermilion_lacquer_slab_top"
+    }
+  }
+}
