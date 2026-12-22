@@ -50,7 +50,7 @@ def _running(pid: int) -> bool:
 class ShipCheckTests(unittest.TestCase):
     def test_every_pose_has_its_own_answer_and_it_is_the_same_from_either_side(self) -> None:
         self.assertEqual(meets_each([FAR, SPIKE, FAR + SPIKE], FLOOR), [False, True, True])
-        self.assertEqual((meets(SPIKE, FLOOR), meets(FLOOR, SPIKE), meets(FAR, FLOOR), meets(FLOOR, FAR), meets(SPIKE, Matter())), (True, True, False, False, False))
+        self.assertEqual((meets(SPIKE, FLOOR), meets(FLOOR, SPIKE), meets(FAR, FLOOR), meets(FLOOR, FAR), meets(SPIKE, Matter.nothing())), (True, True, False, False, False))
 
     def test_nonsense_is_refused_in_words_and_the_next_request_still_works(self) -> None:
         for bad in (np.nan, 1e9):

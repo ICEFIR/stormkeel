@@ -17,14 +17,33 @@ from ship_parts.block_mesh import BlockMesh
 from ship_parts.motion import Node, Pose, moved, world_matrices
 
 
-class Matter:
-    """Convex solids where they stand in one pose, grouped by faces and corners per face."""
+def complete(mesh: BlockMesh, name: str = "this mesh") -> BlockMesh:
+    """The mesh, if there is matter behind every face it draws. Anything else would be looked at only in part."""
+    if mesh.bare:
+        raise ValueError(f"{name}: {abs(mesh.bare)} faces do not match its solids, so a check would miss what they show; draw blocks with `BlockMesh.blocks`")
+    if not mesh.solids:
+        raise ValueError(f"{name}: has no solids, so nothing could touch it")
+    return mesh
 
-    def __init__(self, groups: dict[tuple[int, int], np.ndarray] | None = None):
-        self.groups = groups or {}  # (N, faces, corners, 3) each
+
+class Matter:
+    """Convex solids where they stand in one pose, grouped by faces and corners per face. Never empty by accident."""
+
+    def __init__(self, groups: dict[tuple[int, int], np.ndarray]):
+        if not any(map(len, groups.values())):
+            raise ValueError("no solids; say `Matter.nothing()` if that is meant")
+        self.groups = groups  # (N, faces, corners, 3) each
 
     @classmethod
-    def of(cls, mesh: BlockMesh) -> Matter:
+    def nothing(cls) -> Matter:
+        """Empty space, for a caller who means it."""
+        out = cls.__new__(cls)
+        out.groups = {}
+        return out
+
+    @classmethod
+    def of(cls, mesh: BlockMesh, name: str = "this mesh") -> Matter:
+        complete(mesh, name)
         shapes: dict[tuple[int, int], list[np.ndarray]] = {}
         for f in mesh.solids:
             shapes.setdefault(f.shape[:2], []).append(f)
@@ -32,10 +51,12 @@ class Matter:
 
     @classmethod
     def join(cls, parts: Iterable[Matter]) -> Matter:
-        shapes: dict[tuple[int, int], list[np.ndarray]] = {}
+        parts, shapes = list(parts), {}
         for p in parts:
             for k, v in p.groups.items():
                 shapes.setdefault(k, []).append(v)
+        if parts and not shapes:
+            return cls.nothing()
         return cls({k: np.concatenate(v) for k, v in shapes.items()})
 
     def __add__(self, other: Matter) -> Matter:
@@ -45,23 +66,23 @@ class Matter:
         return sum(map(len, self.groups.values()))
 
     def moved(self, matrix: np.ndarray) -> Matter:
-        return Matter({k: moved(v, matrix) for k, v in self.groups.items()})
+        return Matter({k: moved(v, matrix) for k, v in self.groups.items()}) if len(self) else self
 
     def farthest(self, centre: np.ndarray) -> float:
         """Distance from `centre` to the farthest corner."""
         return max(float(np.linalg.norm(v - centre, axis=-1).max()) for v in self.groups.values())
 
     def near(self, centre: np.ndarray, reach: float) -> Matter:
-        """The solids that a part sweeping `reach` around `centre` could touch."""
+        """The solids that a part sweeping `reach` around `centre` could touch; `nothing` if all are farther away."""
         out = {k: v[((v.max((1, 2)) > centre - reach) & (v.min((1, 2)) < centre + reach)).all(1)] for k, v in self.groups.items()}
-        return Matter({k: v for k, v in out.items() if len(v)})
+        return Matter(found) if (found := {k: v for k, v in out.items() if len(v)}) else Matter.nothing()
 
     def runs(self) -> list[tuple[int, int, int]]:
         return [v.shape[:3] for v in self.groups.values()]
 
 
 def meets_each(moving: list[Matter], fixed: Matter) -> list[bool]:
-    """For every set of solids, whether any of them shares volume with a `fixed` one."""
+    """For every set of solids, whether any of them shares volume with a `fixed` one. Only `fixed` may be `nothing`."""
     if not moving or not all(map(len, moving)):
         raise ValueError("a pose without solids, which nothing could touch")
     if not len(fixed):
@@ -118,9 +139,7 @@ class Sweep:
         """Solids of these parts, to check what they touch. A part that has none is an error."""
         world = self._worlds(names, pose)
         for mesh in {self.by_name[n].mesh for n in names} - self.solids.keys():
-            self.solids[mesh] = Matter.of(self.meshes[mesh])
-            if not len(self.solids[mesh]):
-                raise ValueError(f"{mesh}: a part without solids, which nothing could touch")
+            self.solids[mesh] = Matter.of(self.meshes[mesh], mesh)
         return Matter.join(self.solids[self.by_name[n].mesh].moved(world[n]) for n in names)
 
     def under(self, name: str) -> list[str]:
@@ -218,8 +237,8 @@ def check_motion(s: Sweep, tracks: Tracks, stretches: list[tuple[float, float]] 
     parts = [n for n in s.nodes if n.mesh and not n.effect]
     if len(parts) < 2:
         raise ValueError("there are no two parts to compare")
-    if bare := [n.name for n in parts if not s.meshes[n.mesh].solids]:
-        raise ValueError(f"parts without solids, which nothing could touch: {bare}")
+    for n in parts:
+        complete(s.meshes[n.mesh], n.name)
     used = {n.mesh: [ship_check.points(f"solid of {n.mesh}", f, None, None, 3) for f in s.meshes[n.mesh].solids] for n in parts}
     real = lambda h: (type(h) is dict and h.keys() == {"stretch", "part", "into", "at"} and type(h["stretch"]) is int and 0 <= h["stretch"] < len(stretches) and h["part"] in s.by_name and h["into"] in s.by_name
                       and ship_check.is_number(h["at"]) and stretches[h["stretch"]][0] <= h["at"] <= stretches[h["stretch"]][1])
@@ -273,7 +292,7 @@ def check_held(s: Sweep, tracks: Tracks, loads: dict[str, dict[str, float]], pus
             needed.add(n.parent)
     nodes, tracks = [n for n in s.nodes if n.name in needed], {k: v for k, v in tracks.items() if k in needed}
     part = {n: s.by_name[n].mesh for n in {*loads, *pushers.values(), *(h for holders in loads.values() for h in holders)}}
-    solids = {k: np.array([[f.min((0, 1)), f.max((0, 1))] for f in s.meshes[k].solids]) for k in {*part.values()}}
+    solids = {k: np.array([[f.min((0, 1)), f.max((0, 1))] for f in complete(s.meshes[k], k).solids]) for k in {*part.values()}}
     ends, found = corners(tracks), {}
     looks: list[float] = []
     for a, b in zip(ends, ends[1:]):

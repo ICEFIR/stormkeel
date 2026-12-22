@@ -68,7 +68,7 @@ class LimitTests(unittest.TestCase):
         cube, bare = box(UNIT, UNIT, UNIT), BlockMesh()
         bare.quads["iron"] = cube.quads["iron"]
         there = {"a": [(0, 0), (1, 1)]}
-        for ask in (lambda: meets_each([], Matter.of(cube)), lambda: meets(Matter(), Matter.of(cube)), lambda: Sweep({"a": bare}, SLIDE).matter(["a"], {}), lambda: moved(cube, cube, SLIDE, there, []), lambda: check_motion(Sweep({}, []), {}), lambda: check_motion(Sweep({"a": cube}, SLIDE), there), lambda: moved(bare, cube, SLIDE, there),
+        for ask in (lambda: meets_each([], Matter.of(cube)), lambda: meets(Matter.nothing(), Matter.of(cube)), lambda: Matter({}), lambda: Matter.join([]), lambda: Matter.of(BlockMesh()), lambda: Matter.of(bare), lambda: meets(Matter.of(cube), Matter.of(bare)), lambda: Sweep({"a": bare}, SLIDE).matter(["a"], {}), lambda: moved(cube, cube, SLIDE, there, []), lambda: check_motion(Sweep({}, []), {}), lambda: check_motion(Sweep({"a": cube}, SLIDE), there), lambda: moved(bare, cube, SLIDE, there),
                     lambda: moved(BlockMesh(), cube, SLIDE, there), lambda: certify(SLIDE, {}, {"a": (0, 1)}, Fixed([(0, 0, 0)])), lambda: certify(SLIDE, {"a": np.empty((0, 3))}, {"a": (0, 1)}, Fixed([(0, 0, 0)])),
                     lambda: certify(SLIDE, {"a": np.array([[0.5, 0.5, 0.5]])}, {"a": (0, 1)}, Fixed([]))):
             with self.assertRaises(ValueError):
@@ -83,6 +83,43 @@ class LimitTests(unittest.TestCase):
         for swap in (0.0, 0.3, 1.0):
             with self.subTest(swap=swap):
                 self.assertEqual(moved(cube, cube, SLIDE, {"a": [(0, 0), (1, 0.2)]}, None, {"a": [(swap, inf)], "b": [(-inf, swap)]}), [])
+
+    def test_blocks_drawn_as_bare_faces_are_refused_until_they_say_what_they_are_made_of(self) -> None:
+        cells = [(x, y, z) for x in range(3) for y in range(3) for z in range(3)]
+        sides = [((1, 0, 0), [(1, 0, 0), (1, 1, 0), (1, 1, 1), (1, 0, 1)]), ((-1, 0, 0), [(0, 0, 0), (0, 0, 1), (0, 1, 1), (0, 1, 0)]), ((0, 1, 0), [(0, 1, 0), (0, 1, 1), (1, 1, 1), (1, 1, 0)]),
+                 ((0, -1, 0), [(0, 0, 0), (1, 0, 0), (1, 0, 1), (0, 0, 1)]), ((0, 0, 1), [(0, 0, 1), (1, 0, 1), (1, 1, 1), (0, 1, 1)]), ((0, 0, -1), [(0, 0, 0), (0, 1, 0), (1, 1, 0), (1, 0, 0)])]
+        visible = np.array([np.add(corners, c) for c in cells for step, corners in sides if tuple(np.add(c, step)) not in cells], float)  # as a grid of blocks draws itself
+        self.assertEqual(len(visible), 54)
+        boxes = np.array([(c, np.add(c, 1)) for c in cells], float)
+        faces, mixed, whole = BlockMesh(), BlockMesh(), BlockMesh()
+        faces.quads["stone"] = [visible]
+        mixed.quads["stone"] = [visible]
+        mixed.box((5, 6), (0, 1), (0, 0.5), "stone")  # a slab beside them, which does have a solid
+        whole.blocks(boxes, visible, "stone")
+        whole.box((5, 6), (0, 1), (0, 0.5), "stone")
+        inside, far = box((1.2, 1.4), (1.2, 1.4), (1.2, 1.4)), box((9, 10), UNIT, UNIT)
+        for bare in (faces, mixed, mixed.moved((1, 0, 0)), mixed.turned("z", 90)):
+            for ask in (lambda: Matter.of(bare, "the hull"), lambda: moved(inside, bare, SLIDE, {"a": [(0, 0), (1, 1)]}), lambda: moved(bare, inside, SLIDE, {"a": [(0, 0), (1, 1)]}), lambda: Sweep({"a": bare}, SLIDE).matter(["a"], {})):
+                with self.assertRaisesRegex(ValueError, "^(the hull|a|b): .*54 faces"):
+                    ask()
+        both = BlockMesh()
+        both.add(inside)
+        both.add(faces, "y")
+        self.assertEqual((both.bare, whole.bare, whole.moved((1, 0, 0)).bare), (54, 0, 0))
+        upright = whole.mapped(lambda g: g[..., (2, 0, 1)])
+        self.assertEqual((upright.bare, upright.solids[-1].max((0, 1)).tolist()), (0, [0.5, 6, 1]))
+        self.assertTrue(meets(Matter.of(inside), Matter.of(whole)) and meets(Matter.of(whole), Matter.of(inside)))
+        self.assertFalse(meets(Matter.of(far), Matter.of(whole)))
+        self.assertTrue(moved(inside, whole, SLIDE, {"a": [(0, 0), (1, 1)]}))
+
+    def test_nothing_must_be_meant(self) -> None:
+        cube, nothing = Matter.of(box(UNIT, UNIT, UNIT)), Matter.nothing()
+        self.assertFalse(meets(cube, nothing))
+        self.assertFalse(meets(cube, cube.near(np.array((90.0, 0, 0)), 5.0)))  # looked, and nothing is there
+        self.assertEqual((len(nothing + nothing), len(nothing + cube), len(nothing.moved(np.eye(4)))), (0, 1, 0))
+        wells = box((0, 9), (0, 9), (0, 9))
+        wells.carve([((3, 5), (1, 3), (2, 10)), ((0, 9), (0, 9), (8, 9))])  # cut, and cut exactly along a face
+        self.assertEqual(wells.bare, 0)
 
     def test_an_aimed_link_that_whips_round_is_followed_or_refused(self) -> None:
         link = lambda z, end=1.0: [Node("a", mesh="a", aim="t", aim_axis=end), Node("t", at=(0, 0, z), travel="y", slide=(0.0, 1.0, 0.0))]
