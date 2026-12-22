@@ -1,0 +1,809 @@
+//! Measures the engine on exported hulls: `bench <shape dir> <out dir> [scenario...]`.
+//! Writes one CSV of raw samples and prints p50, p95 and max for each. A tick does the same work in
+//! every run, so `quiet max` takes the fastest run of each tick before the maximum: what is left is the
+//! engine's own worst tick, without other programs interrupting it.
+
+use std::collections::{BTreeMap, HashMap};
+use std::fs::File;
+use std::io::{BufWriter, Write};
+use std::path::PathBuf;
+use std::time::Instant;
+
+use glam::{DQuat, DVec3};
+use neutron_sim::handles::SlotHandle;
+use ship_engine::body::{Body, Engine, Env, Push};
+use ship_engine::character::Character;
+use ship_engine::helm::Helm;
+use ship_engine::hull::{Block, Hull};
+use ship_engine::mesh::{DrawGrid, SECTION_BYTES, Section};
+use ship_engine::scenery::{canyon, empty_sky, flat_ground, load_shape, palette};
+use ship_engine::world::{TICK, Terrain, World};
+
+const FLAGSHIP: &str = "real233k";
+const RUNS: usize = 5;
+
+struct Bench {
+    shapes: PathBuf,
+    csv: BufWriter<File>,
+    samples: BTreeMap<String, Vec<(usize, f64)>>,
+    load: String,
+    canyons: HashMap<String, Terrain>,
+}
+
+fn load_average() -> String {
+    std::fs::read_to_string("/proc/loadavg")
+        .unwrap_or_default()
+        .split(' ')
+        .next()
+        .unwrap_or("?")
+        .to_string()
+}
+
+impl Bench {
+    fn record(&mut self, name: &str, run: usize, tick: usize, us: f64, extra: &str) {
+        writeln!(
+            self.csv,
+            "{name},{run},{tick},{us:.3},{},{extra}",
+            self.load
+        )
+        .unwrap();
+        self.samples
+            .entry(name.to_string())
+            .or_default()
+            .push((tick, us));
+    }
+
+    fn time<T>(&mut self, name: &str, run: usize, tick: usize, work: impl FnOnce() -> T) -> T {
+        let start = Instant::now();
+        let out = work();
+        self.record(name, run, tick, start.elapsed().as_secs_f64() * 1e6, "");
+        out
+    }
+
+    fn step(&mut self, name: &str, run: usize, tick: usize, world: &mut World) {
+        let start = Instant::now();
+        world.step();
+        let us = start.elapsed().as_secs_f64() * 1e6;
+        let s = world.stats;
+        self.record(
+            name,
+            run,
+            tick,
+            us,
+            &format!("{},{},{}", s.substeps, s.touches, s.contacts),
+        );
+    }
+
+    fn report(&mut self) {
+        for (name, samples) in std::mem::take(&mut self.samples) {
+            let mut best: BTreeMap<usize, f64> = BTreeMap::new();
+            for &(tick, us) in &samples {
+                let slot = best.entry(tick).or_insert(us);
+                *slot = slot.min(us);
+            }
+            let quiet = best.values().copied().fold(0.0, f64::max) / 1000.0;
+            let mut v: Vec<f64> = samples.iter().map(|s| s.1).collect();
+            v.sort_by(f64::total_cmp);
+            let at = |q: f64| v[((v.len() - 1) as f64 * q).round() as usize] / 1000.0;
+            println!(
+                "  {name:<46} n={:<6} p50 {:>8.4}  p95 {:>8.4}  max {:>8.4}  quiet max {quiet:>8.4} ms",
+                v.len(),
+                at(0.5),
+                at(0.95),
+                at(1.0)
+            );
+        }
+    }
+
+    /// Building terrain is slow and not measured, so each one is built once.
+    fn canyon(&mut self, half_length: i32, wall: i32, rough: f64) -> Terrain {
+        let key = format!("{half_length} {wall} {rough}");
+        self.canyons
+            .entry(key)
+            .or_insert_with(|| canyon(half_length, wall, rough))
+            .clone()
+    }
+
+    fn blocks(&self, name: &str) -> Vec<Block> {
+        load_shape(&self.shapes.join(format!("{name}.shape"))).unwrap()
+    }
+
+    fn ship(&self, name: &str) -> Hull {
+        Hull::build(&self.blocks(name), palette()).unwrap()
+    }
+}
+
+fn yaw(angle: f64) -> DQuat {
+    DQuat::from_rotation_y(angle)
+}
+
+/// Ship placed by the middle of its box.
+fn placed(hull: &Hull, middle: DVec3, rot: DQuat) -> Box<Body> {
+    let [lo, hi] = hull
+        .bounds
+        .map(|b| DVec3::from_array(hull.to_host(b).map(f64::from)));
+    Box::new(Body::new(
+        hull.clone(),
+        middle - rot * ((lo + hi) * 0.5),
+        rot,
+    ))
+}
+
+/// Lift blocks that carry the whole weight and balance around the centre of mass, and stern thrusters.
+fn fit_engines(b: &mut Body, thrust: f64) {
+    let props = b.hull.mass.props();
+    let com = props.com + DVec3::from_array(b.hull.origin.map(f64::from));
+    let weight = b.mass() * 9.81;
+    let blocks = b.hull.block_list();
+    // The pair of blocks nearest to two points mirrored about the centre of mass.
+    let nearest = |p: DVec3| {
+        let far =
+            |k: &&Block| (DVec3::from_array(k.at.map(|v| v as f64 + 0.5)) - p).length_squared();
+        blocks
+            .iter()
+            .min_by(|a, b| far(a).total_cmp(&far(b)))
+            .unwrap()
+            .at
+    };
+    let arm = DVec3::new(60.0, 10.0, 0.0);
+    let mirrored = DVec3::new(-60.0, 10.0, 0.0);
+    let (fore, aft) = (nearest(com + arm), nearest(com + mirrored));
+    let (df, da) = (fore[0] as f64 + 0.5 - com.x, com.x - aft[0] as f64 - 0.5);
+    b.engines.push(Engine {
+        at: fore,
+        push: Push::Lift(weight * da / (df + da)),
+    });
+    b.engines.push(Engine {
+        at: aft,
+        push: Push::Lift(weight * df / (df + da)),
+    });
+    b.engines.push(Engine {
+        at: nearest(com - DVec3::X * 140.0),
+        push: Push::Thrust(DVec3::X * thrust),
+    });
+}
+
+fn create(b: &mut Bench) {
+    println!("\n== create: worker build, input copy and tick-side insert ==");
+    for name in [
+        "hull1k",
+        "hull20k",
+        "hull100k",
+        "real233k",
+        "solid391k",
+        "real391k",
+    ] {
+        let blocks = b.blocks(name);
+        for run in 0..RUNS * 2 {
+            let copy = b.time(&format!("create/{name}/tick_copy_input"), run, 0, || {
+                blocks.clone()
+            });
+            let body = b.time(&format!("create/{name}/worker_build"), run, 0, || {
+                Box::new(Body::new(
+                    Hull::build(&copy, palette()).unwrap(),
+                    DVec3::ZERO,
+                    DQuat::IDENTITY,
+                ))
+            });
+            let mut world = World::new(empty_sky(), Env::default(), 1);
+            let ship = b.time(&format!("create/{name}/tick_insert"), run, 0, || {
+                world.insert(body)
+            });
+            b.time(&format!("create/{name}/tick_first_step"), run, 0, || {
+                world.step()
+            });
+            b.time(&format!("create/{name}/tick_remove"), run, 0, || {
+                world.remove(ship)
+            })
+            .unwrap();
+        }
+        let hull = b.ship(name);
+        // A host can also hand over its box of cells as one byte each, which is what the engine stores.
+        for run in 0..RUNS * 2 {
+            b.time(&format!("create/{name}/tick_copy_dense"), run, 0, || {
+                hull.material.clone()
+            });
+        }
+        let bytes = hull.shape.bytes() + hull.material.len();
+        println!(
+            "  {name}: {} blocks, {} surface, {:.2} MB in the engine",
+            hull.blocks,
+            hull.surface_blocks,
+            bytes as f64 / 1e6
+        );
+    }
+}
+
+fn cruise(b: &mut Bench) {
+    println!("\n== cruise: engines carry and drive the ship, the helm turns it ==");
+    let hull = b.ship(FLAGSHIP);
+    for run in 0..RUNS {
+        // High over the canyon, and down in it 20 blocks above the floor, where terrain search runs.
+        for (name, height) in [("cruise/high", 260.0), ("cruise/low_over_ground", 52.0)] {
+            let mut world = World::new(b.canyon(500, 160, 0.0), Env::default(), 1);
+            let mut ship = placed(&hull, DVec3::new(-250.0, height, 40.0), DQuat::IDENTITY);
+            fit_engines(&mut ship, 2e8);
+            let ship = world.insert(ship);
+            for tick in 0..600 {
+                let env = world.env;
+                let body = world.get_mut(ship).unwrap();
+                // A valley leaves room for gentle turns only.
+                let swing = if height > 100.0 {
+                    0.05 * tick as f64 * TICK
+                } else {
+                    0.1 * (tick as f64 * TICK * 0.3).sin()
+                };
+                let turn = Helm {
+                    velocity: body.rot * DVec3::X * 15.0,
+                    facing: yaw(swing),
+                    max_accel: 3.0,
+                    max_turn: 0.05,
+                };
+                turn.steer(body, &env, 0.0);
+                b.step(name, run, tick, &mut world);
+                assert_eq!(world.stats.contacts, 0, "cruise must be free of contact");
+            }
+            let s = world.get(ship).unwrap();
+            assert!(s.is_finite());
+            if run == 0 {
+                println!(
+                    "  {name}: height {:.2} m after 30 s (began at {height}), speed {:.1} m/s",
+                    s.pos.y,
+                    s.vel.length()
+                );
+            }
+        }
+    }
+}
+
+fn lowest_overlap(b: &Body, floor: f64) -> f64 {
+    let ys = b.hull.block_list().into_iter().map(|k| {
+        b.host_to_world(DVec3::from_array(k.at.map(|v| v as f64 + 0.5)))
+            .y
+    });
+    ys.fold(f64::INFINITY, f64::min) - 0.5 - floor
+}
+
+fn rest(b: &mut Bench) {
+    println!("\n== rest: drop, settle for 60 s, then watch for 60 s ==");
+    let hull = b.ship(FLAGSHIP);
+    for run in 0..RUNS.min(3) {
+        for (name, tilted) in [("rest/level_drop", false), ("rest/tilted_drop", true)] {
+            let mut world = World::new(flat_ground(256), Env::default(), 1);
+            let rot = if tilted {
+                DQuat::from_rotation_x(0.12) * DQuat::from_rotation_z(0.06)
+            } else {
+                DQuat::IDENTITY
+            };
+            let ship = world.insert(placed(&hull, DVec3::new(0.0, 48.0, 0.0), rot));
+            for tick in 0..1200 {
+                b.step(&format!("{name}/landing"), run, tick, &mut world);
+            }
+            let s = world.get(ship).unwrap();
+            let (pos, rot) = (s.pos, s.rot);
+            let (mut fastest, mut far) = (0.0f64, 0.0f64);
+            for tick in 0..1200 {
+                b.step(&format!("{name}/settled"), run, tick, &mut world);
+                let s = world.get(ship).unwrap();
+                fastest = fastest.max(s.vel.length() + s.rim_speed());
+                far = far.max((s.pos - pos).length());
+            }
+            let s = world.get(ship).unwrap();
+            if run == 0 {
+                println!(
+                    "  {name}: 60 s drift {far:.2e} m, turn {:.2e} rad, fastest rim {fastest:.2e} m/s, lowest block {:.4} m, up {:.4}",
+                    s.rot.angle_between(rot),
+                    lowest_overlap(s, 0.0),
+                    (s.rot * DVec3::Y).y
+                );
+            }
+        }
+    }
+}
+
+/// Contact cases chosen to be expensive rather than likely.
+fn worst(b: &mut Bench) {
+    println!("\n== worst: hard contact over large areas ==");
+    let hull = b.ship(FLAGSHIP);
+    let mut boxy = Vec::new();
+    for x in 0..300 {
+        for y in 0..40 {
+            for z in 0..64 {
+                if y % 8 == 0 || x % 16 == 0 || y == 39 || z % 63 == 0 || x == 299 {
+                    boxy.push(Block {
+                        at: [x, y, z],
+                        material: 1,
+                    });
+                }
+            }
+        }
+    }
+    let boxy = Hull::build(&boxy, palette()).unwrap();
+    println!("  flat-sided box ship: {} blocks", boxy.blocks);
+    for run in 0..RUNS {
+        // Dropped on hills, tilted, with sideways speed.
+        let mut world = World::new(b.canyon(300, 60, 3.0), Env::default(), 1);
+        let ship = world.insert(placed(
+            &hull,
+            DVec3::new(0.0, 95.0, -70.0),
+            DQuat::from_rotation_z(0.1),
+        ));
+        world.get_mut(ship).unwrap().vel = DVec3::new(10.0, -15.0, -5.0);
+        for tick in 0..600 {
+            b.step("worst/slam_into_hills", run, tick, &mut world);
+        }
+        // Two box ships landing flush on top of each other and sliding, on flat ground.
+        let mut world = World::new(flat_ground(256), Env::default(), 1);
+        for level in 0..3 {
+            let ship = world.insert(placed(
+                &boxy,
+                DVec3::new(0.3 * level as f64, 21.0 + 42.0 * level as f64, 0.0),
+                DQuat::IDENTITY,
+            ));
+            world.get_mut(ship).unwrap().vel = DVec3::new(4.0 * level as f64, 0.0, 1.0);
+        }
+        for tick in 0..400 {
+            b.step("worst/three_box_ships_flush", run, tick, &mut world);
+        }
+        // Flagship driven bow first into another while both lie on the ground.
+        let mut world = World::new(flat_ground(400), Env::default(), 1);
+        let a = world.insert(placed(
+            &hull,
+            DVec3::new(-170.0, 33.0, 0.0),
+            DQuat::IDENTITY,
+        ));
+        world.insert(placed(&hull, DVec3::new(100.0, 33.0, 20.0), yaw(1.2)));
+        world.get_mut(a).unwrap().vel = DVec3::X * 30.0;
+        for tick in 0..400 {
+            let s = world.get_mut(a).unwrap();
+            s.force = DVec3::X * s.mass() * 15.0;
+            b.step("worst/pushed_ram_on_ground", run, tick, &mut world);
+        }
+    }
+}
+
+fn scrape(b: &mut Bench) {
+    println!("\n== scrape: 15 m/s along a cliff while pushed into it at 3 m/s ==");
+    let hull = b.ship(FLAGSHIP);
+    for (name, rough) in [("scrape/smooth_cliff", 0.0), ("scrape/rough_cliff", 3.0)] {
+        for run in 0..RUNS.min(3) {
+            let mut world = World::new(b.canyon(500, 160, rough), Env::default(), 1);
+            let ship = world.insert(placed(
+                &hull,
+                DVec3::new(-250.0, 60.0, 90.0),
+                DQuat::IDENTITY,
+            ));
+            world.get_mut(ship).unwrap().vel = DVec3::X * 15.0;
+            let mut touching = 0;
+            for tick in 0..600 {
+                let env = world.env;
+                let aim = Helm {
+                    velocity: DVec3::new(15.0, 0.0, 3.0),
+                    facing: DQuat::IDENTITY,
+                    max_accel: 3.0,
+                    max_turn: 0.05,
+                };
+                aim.steer(world.get_mut(ship).unwrap(), &env, 1.0);
+                b.step(name, run, tick, &mut world);
+                touching += (world.stats.contacts > 0) as u32;
+            }
+            let s = world.get(ship).unwrap();
+            if run == 0 {
+                println!(
+                    "  {name}: in contact {touching} of 600 ticks, travelled {:.0} m, final speed {:.2} m/s",
+                    s.pos.x + 250.0,
+                    s.vel.x
+                );
+            }
+        }
+    }
+}
+
+fn totals(world: &World) -> (DVec3, DVec3, f64) {
+    world
+        .bodies()
+        .fold((DVec3::ZERO, DVec3::ZERO, 0.0), |(p, l, e), (_, b)| {
+            (
+                p + b.momentum(),
+                l + b.angular_momentum(),
+                e + b.kinetic_energy(),
+            )
+        })
+}
+
+fn ram(b: &mut Bench) {
+    println!("\n== ram: flagship at 20 m/s into the side of another, no gravity or drag ==");
+    let hull = b.ship(FLAGSHIP);
+    let calm = Env {
+        gravity: 0.0,
+        air_density: 0.0,
+        friction: 0.5,
+    };
+    for (name, angle, offset) in [
+        ("ram/side", 1.571, 0.0),
+        ("ram/glancing", 0.3, 45.0),
+        ("ram/stacked_hulls", 0.0, 0.0),
+    ] {
+        for run in 0..RUNS.min(3) {
+            let mut world = World::new(empty_sky(), calm, 1);
+            let a = world.insert(placed(&hull, DVec3::ZERO, DQuat::IDENTITY));
+            let away = if name == "ram/stacked_hulls" {
+                DVec3::new(10.0, 75.0, 8.0)
+            } else {
+                DVec3::new(330.0, 0.0, offset)
+            };
+            let _ = world.insert(placed(&hull, away, yaw(angle)));
+            world.get_mut(a).unwrap().vel = if name == "ram/stacked_hulls" {
+                DVec3::Y * 10.0
+            } else {
+                DVec3::X * 20.0
+            };
+            let before = totals(&world);
+            for tick in 0..400 {
+                b.step(name, run, tick, &mut world);
+            }
+            let after = totals(&world);
+            if run == 0 {
+                println!(
+                    "  {name}: momentum error {:.1e}, angular {:.1e}, energy kept {:.3}",
+                    (after.0 - before.0).length() / before.0.length(),
+                    (after.1 - before.1).length() / before.1.length(),
+                    after.2 / before.2
+                );
+            }
+        }
+    }
+    println!("== escort: 1k ship fired at the flagship's side ==");
+    let escort = b.ship("hull1k");
+    for speed in [50.0, 200.0, 600.0] {
+        for run in 0..RUNS.min(3) {
+            let mut world = World::new(empty_sky(), calm, 1);
+            let big = world.insert(placed(&hull, DVec3::ZERO, DQuat::IDENTITY));
+            let small = world.insert(placed(&escort, DVec3::new(3.0, 0.0, -150.0), yaw(1.2)));
+            world.get_mut(small).unwrap().vel = DVec3::Z * speed;
+            for tick in 0..100 {
+                b.step(&format!("escort/{speed}"), run, tick, &mut world);
+            }
+            let (s, f) = (world.get(small).unwrap(), world.get(big).unwrap());
+            let z = (f.rot.conjugate() * (s.pos - f.pos)).z;
+            if run == 0 {
+                println!(
+                    "  {speed} m/s: escort ends at beam offset {z:.1} m, on the {} side",
+                    if z < 0.0 { "near" } else { "FAR" }
+                );
+            }
+        }
+    }
+}
+
+/// Whole cross-sections amidships holding as close to `want` blocks as possible.
+fn slab(blocks: &[Block], want: usize) -> Vec<[i32; 3]> {
+    let mut per_slice = BTreeMap::new();
+    blocks
+        .iter()
+        .for_each(|k| *per_slice.entry(k.at[0]).or_insert(0usize) += 1);
+    let start = (blocks.iter().map(|k| k.at[0]).max().unwrap() + 1) / 2;
+    let off = |lo: i32, hi: i32| {
+        (lo..hi)
+            .map(|x| per_slice.get(&x).copied().unwrap_or(0))
+            .sum::<usize>()
+            .abs_diff(want)
+    };
+    let (lo, hi) = (start - 30..start + 30)
+        .flat_map(|a| (a + 1..a + 40).map(move |z| (a, z)))
+        .min_by_key(|&(a, z)| off(a, z))
+        .unwrap();
+    blocks
+        .iter()
+        .map(|k| k.at)
+        .filter(|c| (lo..hi).contains(&c[0]))
+        .collect()
+}
+
+fn damage(b: &mut Bench) {
+    println!("\n== damage: blocks broken in one tick, mass and connectivity included ==");
+    for ship_name in [FLAGSHIP, "real391k"] {
+        let hull = b.ship(ship_name);
+        let blocks = b.blocks(ship_name);
+        // A crater: the blocks nearest to a point on the flank.
+        let spot = blocks[blocks.len() / 3].at;
+        let mut near = blocks.clone();
+        near.sort_by_key(|k| (0..3).map(|a| (k.at[a] - spot[a]).pow(2)).sum::<i32>());
+        let crater = |n: usize| near[..n].iter().map(|k| k.at).collect::<Vec<_>>();
+        let scattered: Vec<[i32; 3]> = blocks
+            .iter()
+            .step_by(blocks.len() / 5000)
+            .take(5000)
+            .map(|k| k.at)
+            .collect();
+        let cases = [
+            ("break_1", crater(1)),
+            ("break_100_crater", crater(100)),
+            ("break_5000_crater", crater(5000)),
+            ("break_5000_scattered", scattered),
+            ("break_5000_slab_and_split", slab(&blocks, 5000)),
+        ];
+        for (name, cells) in &cases {
+            for run in 0..RUNS * 4 {
+                let mut world = World::new(empty_sky(), Env::default(), 1);
+                let ship = world.insert(placed(&hull, DVec3::ZERO, DQuat::IDENTITY));
+                let full = format!("damage/{ship_name}/{name}");
+                let out = b.time(&full, run, 0, || world.break_blocks(ship, cells).unwrap());
+                let s = world.get_mut(ship).unwrap();
+                assert_eq!(s.hull.mass, s.hull.recount());
+                s.hull.dirty.fill(false);
+                let (_, parts) = (s.hull.blocks, out.severed.len());
+                let mut touched = world.remove(ship).unwrap();
+                mark(&mut touched.hull, cells);
+                let sections = b.time(&format!("{full}/redraw_sections"), run, 0, || {
+                    touched.hull.take_dirty_sections()
+                });
+                if run == 0 {
+                    let sizes: Vec<u64> = out
+                        .severed
+                        .iter()
+                        .map(|&h| world.get(h).unwrap().hull.blocks)
+                        .collect();
+                    println!(
+                        "  {ship_name}/{name}: {} broken, {parts} severed parts {:?}, {} debris blocks, {} sections redrawn",
+                        out.removed.len(),
+                        &sizes[..sizes.len().min(4)],
+                        out.debris.len(),
+                        sections.len()
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// Marks the sections around broken cells, leaving out those that only changed owner in a split.
+fn mark(hull: &mut Hull, cells: &[[i32; 3]]) {
+    let [sx, sy, _] = hull.section_dims();
+    for &c in cells {
+        let c = hull.to_hull(c);
+        for (a, d) in [(0, -1), (0, 1), (1, -1), (1, 1), (2, -1), (2, 1)] {
+            let mut n = c;
+            n[a] += d;
+            let s = n.map(|v| v / 16);
+            hull.dirty[((s[2] * sy + s[1]) * sx + s[0]) as usize] = true;
+        }
+    }
+}
+
+fn draw(b: &mut Bench) {
+    println!("\n== draw data ==");
+    let size = |s: &[Section]| {
+        let quads: usize = s.iter().map(|s| s.quads.len()).sum();
+        let faces: u32 = s.iter().map(|s| s.faces).sum();
+        format!(
+            "{faces} faces, {quads} quads, {} sections, {:.0} kB",
+            s.len(),
+            (quads * 4 + s.len() * SECTION_BYTES) as f64 / 1000.0
+        )
+    };
+    for name in [FLAGSHIP, "real391k", "hull1k"] {
+        let hull = b.ship(name);
+        for run in 0..RUNS {
+            let full = DrawGrid::full(&hull);
+            let l0 = b.time(&format!("draw/{name}/lod0"), run, 0, || full.mesh());
+            let l0s = b.time(&format!("draw/{name}/lod0_sealed"), run, 0, || {
+                full.sealed().mesh()
+            });
+            let l1 = b.time(&format!("draw/{name}/lod1_sealed"), run, 0, || {
+                full.halved().sealed().mesh()
+            });
+            let l2 = b.time(&format!("draw/{name}/lod2_sealed"), run, 0, || {
+                full.halved().halved().sealed().mesh()
+            });
+            if run == 0 {
+                for (label, mesh) in [
+                    ("lod0 all faces", &l0),
+                    ("lod0 sealed", &l0s),
+                    ("lod1 sealed", &l1),
+                    ("lod2 sealed", &l2),
+                ] {
+                    println!("  {name} {label}: {}", size(mesh));
+                }
+            }
+        }
+    }
+}
+
+/// Eight flagships and forty escorts over ground. `clash` sends them at each other.
+fn fleet(b: &mut Bench, threads: usize, clash: bool) -> (World, Vec<SlotHandle>) {
+    let (big, small) = (b.ship(FLAGSHIP), b.ship("hull1k"));
+    let mut world = World::new(b.canyon(700, 300, 0.0), Env::default(), threads);
+    let mut ships = Vec::new();
+    for i in 0..8 {
+        let (col, row) = (i % 4, i / 4);
+        let side = if row == 0 { 1.0 } else { -1.0 };
+        let gap = if clash { 100.0 } else { 260.0 };
+        let at = DVec3::new(
+            -480.0 + 320.0 * col as f64,
+            if clash { 60.0 } else { 160.0 },
+            90.0 + gap * row as f64,
+        );
+        let mut ship = placed(&big, at, DQuat::IDENTITY);
+        ship.vel = if clash {
+            DVec3::new(0.0, 0.0, 8.0 * side)
+        } else {
+            DVec3::X * 10.0
+        };
+        ships.push(world.insert(ship));
+    }
+    for i in 0..40 {
+        let at = DVec3::new(
+            -500.0 + 25.0 * i as f64,
+            if clash { 100.0 } else { 220.0 },
+            60.0 + 30.0 * (i % 5) as f64,
+        );
+        let mut ship = placed(&small, at, yaw(i as f64));
+        ship.vel = DVec3::new(0.0, if clash { -20.0 } else { 0.0 }, 0.0);
+        ships.push(world.insert(ship));
+    }
+    (world, ships)
+}
+
+fn steer_fleet(world: &mut World, ships: &[SlotHandle], tick: usize, clash: bool) {
+    let env = world.env;
+    for (i, &h) in ships.iter().enumerate() {
+        let Some(s) = world.get_mut(h) else { continue };
+        let velocity = match (clash, i < 8) {
+            (true, true) => DVec3::new(0.0, 0.0, if i < 4 { 8.0 } else { -8.0 }),
+            (true, false) => DVec3::new(
+                0.0,
+                if (tick / 100 + i).is_multiple_of(2) {
+                    -20.0
+                } else {
+                    20.0
+                },
+                0.0,
+            ),
+            (false, true) => DVec3::X * 10.0,
+            (false, false) => s.rot * DVec3::X * 30.0,
+        };
+        let facing = if i < 8 {
+            DQuat::IDENTITY
+        } else {
+            yaw(i as f64 + tick as f64 * 0.01)
+        };
+        Helm {
+            velocity,
+            facing,
+            max_accel: 4.0,
+            max_turn: 0.3,
+        }
+        .steer(s, &env, 1.0);
+    }
+}
+
+fn fleets(b: &mut Bench) {
+    println!("\n== fleet: 8 flagships and 40 escorts of 1k blocks ==");
+    for (label, clash) in [("fly", false), ("clash", true)] {
+        for threads in [1, 8] {
+            for run in 0..2 {
+                let (mut world, ships) = fleet(b, threads, clash);
+                for tick in 0..400 {
+                    steer_fleet(&mut world, &ships, tick, clash);
+                    b.step(
+                        &format!("fleet/{label}/{threads}_threads"),
+                        run,
+                        tick,
+                        &mut world,
+                    );
+                }
+                assert!(world.bodies().all(|(_, b)| b.is_finite()));
+            }
+        }
+    }
+}
+
+/// Ten simulated minutes of hits, crashes and landings, hashed every tick for several thread counts.
+fn soak(b: &mut Bench) {
+    println!("\n== soak: 12000 ticks, one flagship, 12 escorts, regular damage ==");
+    let (big, small) = (b.ship(FLAGSHIP), b.ship("hull1k"));
+    let mut reference: Option<Vec<u64>> = None;
+    for threads in [1, 2, 8] {
+        let mut world = World::new(b.canyon(400, 160, 2.0), Env::default(), threads);
+        let flagship = world.insert(placed(&big, DVec3::new(0.0, 60.0, 80.0), DQuat::IDENTITY));
+        let mut ships = vec![flagship];
+        for i in 0..12 {
+            ships.push(world.insert(placed(
+                &small,
+                DVec3::new(-150.0 + 25.0 * i as f64, 110.0, 80.0),
+                yaw(i as f64),
+            )));
+        }
+        world
+            .characters
+            .push(Character::new(DVec3::new(0.0, 130.0, 80.0)));
+        let hits = b.blocks(FLAGSHIP);
+        let (mut hashes, mut bad, mut deepest) = (Vec::new(), 0, 0.0f64);
+        for tick in 0..12_000usize {
+            let env = world.env;
+            for (i, &h) in ships.iter().enumerate() {
+                let Some(s) = world.get_mut(h) else { continue };
+                // Everyone is drawn to the middle of the valley; lift drops out in turns, so ships land and crash.
+                let centre = DVec3::new(0.0, 60.0, 80.0);
+                let lifted = (tick / 600 + i) % 3 != 0;
+                let velocity = ((centre - s.pos) * 0.2).clamp_length_max(20.0);
+                let facing = yaw(tick as f64 * TICK * 0.05 * (1 + i % 2) as f64);
+                Helm {
+                    velocity,
+                    facing,
+                    max_accel: 4.0,
+                    max_turn: 0.2,
+                }
+                .steer(s, &env, if lifted { 1.0 } else { 0.3 });
+            }
+            if tick % 100 == 50 {
+                let from = tick * 7919 % (hits.len() - 100);
+                let cells: Vec<[i32; 3]> = hits[from..from + 100].iter().map(|k| k.at).collect();
+                ships.extend(world.break_blocks(flagship, &cells).unwrap().severed);
+            }
+            if tick == 9000 {
+                ships.extend(
+                    world
+                        .break_blocks(flagship, &slab(&hits, 5000))
+                        .unwrap()
+                        .severed,
+                );
+            }
+            b.step(&format!("soak/{threads}_threads"), 0, tick, &mut world);
+            bad += world.bodies().filter(|(_, s)| !s.is_finite()).count();
+            deepest = world.bodies().map(|(_, s)| s.pos.y).fold(deepest, f64::min);
+            hashes.push(world.state_hash());
+        }
+        println!(
+            "  {threads} threads: {} bodies at the end, {bad} non-finite, lowest centre {deepest:.1} m, final hash {:016x}, equal to 1 thread: {}",
+            world.bodies().count(),
+            hashes.last().unwrap(),
+            reference.as_ref().is_none_or(|r| *r == hashes)
+        );
+        reference.get_or_insert(hashes);
+    }
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let [shapes, out, only @ ..] = args.as_slice() else {
+        eprintln!("usage: bench <shape dir> <out dir> [scenario...]");
+        std::process::exit(2);
+    };
+    type Scenario = fn(&mut Bench);
+    let all: [(&str, Scenario); 10] = [
+        ("create", create),
+        ("cruise", cruise),
+        ("rest", rest),
+        ("scrape", scrape),
+        ("worst", worst),
+        ("ram", ram),
+        ("damage", damage),
+        ("draw", draw),
+        ("fleet", fleets),
+        ("soak", soak),
+    ];
+    for (name, run) in all
+        .into_iter()
+        .filter(|(n, _)| only.is_empty() || only.iter().any(|o| o == n))
+    {
+        let mut csv =
+            BufWriter::new(File::create(PathBuf::from(out).join(format!("{name}.csv"))).unwrap());
+        writeln!(csv, "case,run,tick,us,load1,substeps,touches,contacts").unwrap();
+        let mut bench = Bench {
+            shapes: shapes.into(),
+            csv,
+            samples: BTreeMap::new(),
+            load: load_average(),
+            canyons: HashMap::new(),
+        };
+        run(&mut bench);
+        println!(
+            "  -- load average {} before, {} after --",
+            bench.load,
+            load_average()
+        );
+        bench.report();
+    }
+}
