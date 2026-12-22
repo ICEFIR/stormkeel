@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::economy::Commodity;
 use crate::factions::{FactionsConfig, EMBEDDED_FACTIONS};
+use crate::great_works::WorksConfig;
 
 const EMBEDDED_ECONOMY: &str = include_str!("../../../config/balance/economy.toml");
 const EMBEDDED_WEAPONS: &str = include_str!("../../../config/balance/weapons.toml");
@@ -109,6 +110,7 @@ pub struct EconomyConfig {
     pub sinks: EconomySinks,
     pub upkeep: UpkeepConfig,
     pub war: WarConfig,
+    pub great_works: WorksConfig,
     pub commodities: CommodityPrices,
 }
 
@@ -410,6 +412,7 @@ impl BalanceConfig {
                 return Err(format!("economy.toml {name} = {credits} is more than {most} Credits per hour"));
             }
         }
+        self.economy.great_works.fits().map_err(|e| format!("economy.toml {e}"))?;
         check_f64("sinks.repair_cost_fraction", s.repair_cost_fraction, 0.0, 1.0)?;
         check_f64("sinks.war_attrition_rate_per_hour", s.war_attrition_rate_per_hour, 0.0, 1.0)?;
         for &p in &self.economy.commodities.as_array() {
@@ -726,6 +729,9 @@ mod tests {
         assert!(!valid(|e| e.war.running_cost_per_war = -0.05));
         assert!(!valid(|e| e.war.running_cost_per_war = f64::NAN));
         assert!(!valid(|e| e.war.privateer_pay = 2_001));
+        assert!(valid(|e| e.great_works.parts_per_site = 0));
+        assert!(!valid(|e| e.great_works.at_cost_percent = 101));
+        assert!(!valid(|e| e.great_works.carry_pay = 1_001));
         assert!(toml::from_str::<UpkeepConfig>("leviathan_fighting = 1\nleviathan_tradding = 1").is_err());
     }
 

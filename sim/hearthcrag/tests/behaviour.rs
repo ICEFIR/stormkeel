@@ -334,7 +334,7 @@ fn damage_keeps_mass_connectivity_and_momentum_exact() {
         (fresh.blocks(), fresh.surface_blocks())
     );
     let gone: DVec3 = broken.removed.iter().map(|k| cell_momentum(b, k)).sum();
-    let left = total - broken.debris_count - hits.len() as u64;
+    let left = total - broken.debris.len() as u64 - hits.len() as u64;
     assert_eq!(
         b.hull().blocks()
             + broken
@@ -590,7 +590,7 @@ fn a_ram_spends_its_energy_on_blocks() {
             lost[(*ship == b) as usize] += 1;
         }
         // Whatever leaves as debris fragments takes its motion along without passing the ledger.
-        debris += world.wreckage.debris_count as f64;
+        debris += world.wreckage.debris.len() as f64;
     }
     let (spent, l) = (start - energy(&world), world.ledger);
     println!("lost {lost:?} blocks, {debris} fragments, spent {spent:.3e} J, {l:?}");

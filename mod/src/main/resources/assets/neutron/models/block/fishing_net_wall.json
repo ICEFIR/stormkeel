@@ -1,0 +1,250 @@
+{
+  "parent": "minecraft:block/block",
+  "render_type": "minecraft:cutout",
+  "ambientocclusion": false,
+  "textures": {
+    "net": "neutron:block/fishing_net",
+    "rope": "neutron:block/fishing_net_heap",
+    "heap": "neutron:block/fishing_net_heap",
+    "float": "neutron:block/fishing_net_float",
+    "particle": "neutron:block/fishing_net_heap"
+  },
+  "elements": [
+    {
+      "from": [
+        0,
+        0,
+        14.5
+      ],
+      "to": [
+        16,
+        15,
+        14.5
+      ],
+      "faces": {
+        "north": {
+          "texture": "#net",
+          "uv": [
+            0,
+            0,
+            16,
+            15
+          ]
+        },
+        "south": {
+          "texture": "#net",
+          "uv": [
+            0,
+            0,
+            16,
+            15
+          ]
+        }
+      }
+    },
+    {
+      "from": [
+        0,
+        14.5,
+        14.0
+      ],
+      "to": [
+        16,
+        15.5,
+        15.0
+      ],
+      "faces": {
+        "down": {
+          "texture": "#rope",
+          "uv": [
+            0,
+            0,
+            16,
+            1.0
+          ]
+        },
+        "up": {
+          "texture": "#rope",
+          "uv": [
+            0,
+            0,
+            16,
+            1.0
+          ]
+        },
+        "north": {
+          "texture": "#rope",
+          "uv": [
+            0,
+            0,
+            16,
+            1.0
+          ]
+        },
+        "east": {
+          "texture": "#rope",
+          "uv": [
+            0,
+            0,
+            1.0,
+            1.0
+          ]
+        },
+        "south": {
+          "texture": "#rope",
+          "uv": [
+            0,
+            0,
+            16,
+            1.0
+          ]
+        },
+        "west": {
+          "texture": "#rope",
+          "uv": [
+            0,
+            0,
+            1.0,
+            1.0
+          ]
+        }
+      }
+    },
+    {
+      "from": [
+        2,
+        13.5,
+        13.0
+      ],
+      "to": [
+        5,
+        16.5,
+        16.0
+      ],
+      "faces": {
+        "down": {
+          "texture": "#float",
+          "uv": [
+            0,
+            0,
+            3,
+            3.0
+          ]
+        },
+        "up": {
+          "texture": "#float",
+          "uv": [
+            0,
+            0,
+            3,
+            3.0
+          ]
+        },
+        "north": {
+          "texture": "#float",
+          "uv": [
+            0,
+            0,
+            3,
+            3.0
+          ]
+        },
+        "east": {
+          "texture": "#float",
+          "uv": [
+            0,
+            0,
+            3.0,
+            3.0
+          ]
+        },
+        "south": {
+          "texture": "#float",
+          "uv": [
+            0,
+            0,
+            3,
+            3.0
+          ]
+        },
+        "west": {
+          "texture": "#float",
+          "uv": [
+            0,
+            0,
+            3.0,
+            3.0
+          ]
+        }
+      }
+    },
+    {
+      "from": [
+        11,
+        13.5,
+        13.0
+      ],
+      "to": [
+        14,
+        16.5,
+        16.0
+      ],
+      "faces": {
+        "down": {
+          "texture": "#float",
+          "uv": [
+            0,
+            0,
+            3,
+            3.0
+          ]
+        },
+        "up": {
+          "texture": "#float",
+          "uv": [
+            0,
+            0,
+            3,
+            3.0
+          ]
+        },
+        "north": {
+          "texture": "#float",
+          "uv": [
+            0,
+            0,
+            3,
+            3.0
+          ]
+        },
+        "east": {
+          "texture": "#float",
+          "uv": [
+            0,
+            0,
+            3.0,
+            3.0
+          ]
+        },
+        "south": {
+          "texture": "#float",
+          "uv": [
+            0,
+            0,
+            3,
+            3.0
+          ]
+        },
+        "west": {
+          "texture": "#float",
+          "uv": [
+            0,
+            0,
+            3.0,
+            3.0
+          ]
+        }
+      }
+    }
+  ]
+}

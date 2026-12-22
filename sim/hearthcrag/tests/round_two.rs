@@ -192,8 +192,7 @@ fn a_flood_of_fragments_is_counted_in_full() {
     let h = world.insert(1, Box::new(body)).unwrap();
     assert_eq!(world.hit(h, &feet).removed.len(), feet.len());
     world.step().unwrap();
-    assert_eq!(world.wreckage.debris.len(), 4096);
-    assert_eq!(world.wreckage.debris_count, 3200 * 39);
+    assert_eq!(world.wreckage.debris.len(), 3200 * 39);
     assert_eq!(world.get(h).unwrap().hull().blocks(), 160 * 2 * 80);
     let hull = world.get(h).unwrap().hull();
     assert_eq!(hull.mass(), hull.recount());

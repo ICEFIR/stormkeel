@@ -1,6 +1,7 @@
 """Lines that join by themselves: the shared cases, and that the solids of a joint touch without a gap."""
 from __future__ import annotations
 
+import itertools
 from pathlib import Path
 import sys
 import unittest
@@ -8,6 +9,7 @@ import unittest
 SCRIPTS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SCRIPTS))
 
+import building_blocks  # noqa: E402
 from ship_parts import lines  # noqa: E402
 
 
@@ -21,7 +23,7 @@ class Lines(unittest.TestCase):
             blocks = scene(case)
             for at, wanted in case["expect"].items():
                 with self.subTest(case["name"], at=at):
-                    got = {s.face: {way: list(arm) for way, arm in arms.items()} for s, arms in lines.joints(blocks, tuple(map(int, at.split(","))))}
+                    got = {s.face: {way: [v for v in arm if v is not None] for way, arm in arms.items()} for s, arms in lines.joints(blocks, tuple(map(int, at.split(","))))}
                     self.assertEqual(wanted, got)
 
     def test_every_joint_is_seen_from_both_ends_and_closed(self) -> None:
@@ -56,6 +58,22 @@ class Lines(unittest.TestCase):
                 with self.subTest(west=west, east=east):
                     blocks = ground | {(0, 1, 0): f"neutron:{west}[face=down,side=east]", (1, 1, 0): f"neutron:{east}[face=down,side=west]"}
                     self.assertEqual(({(1, 1, 0)}, {(0, 1, 0)}) if west == east else (set(), set()), (lines.neighbours(blocks, (0, 1, 0)), lines.neighbours(blocks, (1, 1, 0))))
+
+    def test_a_line_runs_up_to_the_crystal_it_ends_at(self) -> None:
+        self.assertEqual([f"neutron:{name}" for name in building_blocks.CONDUIT_ENDS], list(lines.ENDS["crystal_conduit"]))
+        ground = {(x, 0, 0): "minecraft:stone" for x in range(3)}
+        feet = (("neutron:crystal_panel", 0), ("neutron:cut_crystal[facing=up]", 2), ("neutron:crystal_spire[facing=up,part=base]", 3))
+        for (crystal, foot), below in itertools.product(feet, ("minecraft:stone", "neutron:white_ceramic_shallow_slope[facing=east,half=upper]")):
+            with self.subTest(crystal, below=below):
+                blocks = ground | {(0, 0, 0): below.replace("upper", "lower"), (1, 0, 0): below, (0, 1, 0): "neutron:crystal_conduit", (1, 1, 0): "neutron:crystal_conduit", (2, 1, 0): crystal}
+                self.assertEqual(({(2, 1, 0)}, set()), (lines.ends(blocks, (1, 1, 0)), lines.ends(blocks, (0, 1, 0))))
+                reach = {part: max(c for s in lines.solids(blocks, (1, 1, 0)) if s.part == part for c in s.corners) for part in ("bed", "crystal", "heart")}
+                self.assertAlmostEqual(2 + foot / 16, reach["bed"][0])
+                self.assertTrue(reach["bed"][0] > reach["crystal"][0] > reach["heart"][0] > reach["bed"][0] - 0.2 / 16)   # no two ends in one plane
+                tip = [y for s in lines.solids(blocks, (1, 1, 0)) if s.part == "bed" for x, y, _ in s.corners if abs(x - reach["bed"][0]) < 1e-9]
+                self.assertEqual([1, 1 + 1 / 16], sorted(set(tip)))   # on the ground the crystal stands on
+        painted = ground | {(1, 1, 0): "neutron:gold_line", (2, 1, 0): "neutron:crystal_panel"}
+        self.assertEqual((set(), {}), (lines.ends(painted, (1, 1, 0)), lines.joints(painted, (1, 1, 0))[0][1]))
 
     def test_a_line_on_a_slope_lies_on_it(self) -> None:
         blocks = {(0, 0, 0): "neutron:white_ceramic_shallow_slope[facing=east,half=lower]", (0, 1, 0): "neutron:crystal_conduit", (-1, 0, 0): "neutron:crystal_conduit", (1, 1, 0): "neutron:crystal_conduit",
