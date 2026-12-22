@@ -73,10 +73,6 @@ neoForge {
             type = 'gameTestServer'
             // Sable ships its own GameTests; run only ours.
             systemProperty 'neoforge.enabledGameTestNamespaces', mod_id
-            // Structure file that `just prove-build` stands in the world. Without it that one test has nothing to prove.
-            if (providers.gradleProperty('neutronBuild').present) {
-                systemProperty 'neutron.build', providers.gradleProperty('neutronBuild').get()
-            }
         }
     }
 
