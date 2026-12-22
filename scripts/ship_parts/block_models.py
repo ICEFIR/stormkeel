@@ -15,7 +15,7 @@ import numpy as np
 from PIL import Image
 
 from ship_parts.dwarven_kit import noise
-from ship_parts.game_textures import SIDES, GameFiles, _split, _texture, _turned
+from ship_parts.game_textures import SIDES, GameFiles, _split, _turned, shown_texture
 
 Cell = tuple[int, int, int]
 AWAY = {"down": (0, 0, -1), "up": (0, 0, 1), "north": (0, 1, 0), "south": (0, -1, 0), "west": (-1, 0, 0), "east": (1, 0, 0)}
@@ -113,7 +113,7 @@ class Models:
                 out += self._element(el, e, skin, name)
             turn = _turn(e)
             for part, corners, uv in self.files.mesh(e["model"]):
-                out.append(Face(_blender((np.array(corners) - 0.5) @ turn + 0.5), _up(np.array(uv)), _texture(skin, "#" + part), "", "", True))
+                out.append(Face(_blender((np.array(corners) - 0.5) @ turn + 0.5), _up(np.array(uv)), shown_texture(skin, part, e["model"], "mesh"), "", "", True))
         return out
 
     def _element(self, el: dict[str, Any], e: dict[str, Any], skin: dict[str, str], name: str) -> Iterator[Face]:
@@ -139,7 +139,7 @@ class Models:
             c = (c - 0.5) @ turn + 0.5
             if e.get("uvlock"):
                 uv = _flat(c, world[side])
-            tex = _texture(skin, f["texture"])
+            tex = shown_texture(skin, f["texture"], e.get("model", name), side)
             if tex.endswith("_overlay"):   # lies on another face; two in one plane would flicker
                 c = c + 0.004 * np.array(SIDES[world[side]][0], float)
             tint = "" if "tintindex" not in f else "grass" if name in ("grass_block", "short_grass", "fern", "tall_grass", "large_fern") else "leaves"
@@ -173,11 +173,10 @@ class Models:
 
     def pixels(self, texture: str) -> np.ndarray:
         """First frame of a texture, RGBA 0..255, top row first."""
-        space, name = _split(texture)
-        short = name.removeprefix("block/")
+        short = _split(texture)[1].removeprefix("block/")
         if short in PAINT:
             return np.full((16, 16, 4), (*PAINT[short], 255), np.uint8)
-        im = Image.open(io.BytesIO(self.files.read(f"assets/{space}/textures/{name}.png"))).convert("RGBA")
+        im = Image.open(io.BytesIO(self.files.picture(texture))).convert("RGBA")
         return np.asarray(im.crop((0, 0, im.width, im.width)))
 
     @cache
