@@ -397,6 +397,7 @@ public final class OrnamentGameTests {
                         }
                         helper.assertTrue(load.getBlocks().size() == scene.size(), how + ": took " + load.getBlocks().size() + " of " + scene.size() + " blocks");
                         load.removeBlocksFromWorld(level, BlockPos.ZERO);
+                        load.getStorage().initialize();   // the moving entity would do this
                         checkGone(helper, scene.keySet(), how + ", lifted");
                         if (blocked) {
                             level.setBlock(taken, Blocks.STONE.defaultBlockState(), QUIET);
