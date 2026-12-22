@@ -8,6 +8,7 @@ import dev.projectneutron.neutron.block.CrystalWindowBlock;
 import dev.projectneutron.neutron.block.PetalGlassVeinBlock;
 import dev.projectneutron.neutron.block.RuneInlayBlock;
 import dev.projectneutron.neutron.block.RunePlateBlock;
+import dev.projectneutron.neutron.block.SeamedCanvas;
 import dev.projectneutron.neutron.block.UprightSlabBlock;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -36,8 +37,11 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.Mirror;
 import net.minecraft.world.level.block.Rotation;
+import net.minecraft.world.level.block.RotatedPillarBlock;
 import net.minecraft.world.level.block.SlabBlock;
+import net.minecraft.world.level.block.piston.PistonBaseBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.EnumProperty;
 import net.minecraft.world.level.block.state.properties.SlabType;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
@@ -58,6 +62,7 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /** Every building block in every shape and state, with the data generated for it. */
 @GameTestHolder(NeutronMod.MOD_ID)
@@ -88,13 +93,33 @@ public final class BuildingBlockGameTests {
             Block block = deferred.get();
             helper.assertTrue(block.asItem() instanceof BlockItem, deferred.getId() + " has no item");
             for (BlockState state : block.getStateDefinition().getPossibleStates()) {
-                helper.assertTrue(state.is(BlockTags.MINEABLE_WITH_PICKAXE) && pickaxe.isCorrectToolForDrops(state), state + " must be mineable with a pickaxe");
                 int count = block instanceof SlabBlock && state.getValue(SlabBlock.TYPE) == SlabType.DOUBLE || block instanceof UprightSlabBlock && state.getValue(UprightSlabBlock.SIDE) == UprightSlabBlock.Side.DOUBLE ? 2 : 1;
                 List<ItemStack> drops = Block.getDrops(state, helper.getLevel(), helper.absolutePos(POS), null, null, pickaxe);
                 helper.assertTrue(
                     drops.size() == 1 && drops.getFirst().is(block.asItem()) && drops.getFirst().getCount() == count,
                     state + " must drop itself x" + count + ", got " + drops
                 );
+            }
+        }
+        helper.succeed();
+    }
+
+    /** Each block is mined with the tool its list entry names: metal with stone or better, stone with any pickaxe, glass, lamps and cloth by hand too. */
+    @GameTest(template = "empty")
+    public static void everyBuildingBlockIsMinedWithItsOwnTool(GameTestHelper helper) {
+        Set<String> byHand = Set.of("blossom_lamp", "honeyglass", "honeyglass_pane", "hearth_window_pane", "brass_window_pane", "petal_glass", "petal_glass_panel", "petal_glass_vein",
+            "red_canvas", "red_canvas_slab", "red_canvas_upright_slab", "red_canvas_seam", "red_canvas_seam_slab", "red_canvas_seam_upright_slab");
+        ItemStack wood = new ItemStack(Items.WOODEN_PICKAXE);
+        ItemStack stone = new ItemStack(Items.STONE_PICKAXE);
+        for (DeferredBlock<? extends Block> block : BuildingBlocks.all()) {
+            JsonObject listed = catalogue().getAsJsonObject("blocks").getAsJsonObject(block.getId().toString());
+            boolean axe = listed.get("tool").getAsString().equals("axe");
+            boolean hard = listed.get("stone_tool").getAsBoolean();
+            BlockState state = block.get().defaultBlockState();
+            helper.assertTrue(state.is(BlockTags.MINEABLE_WITH_AXE) == axe && state.is(BlockTags.MINEABLE_WITH_PICKAXE) != axe, state + " must be tagged for its own tool only");
+            helper.assertTrue(state.requiresCorrectToolForDrops() != byHand.contains(block.getId().getPath()), state + ": wrong about harvest by hand");
+            if (state.requiresCorrectToolForDrops()) {
+                helper.assertTrue(stone.isCorrectToolForDrops(state) && wood.isCorrectToolForDrops(state) != hard, state + " needs the wrong pickaxe");
             }
         }
         helper.succeed();
@@ -166,7 +191,7 @@ public final class BuildingBlockGameTests {
     /** The server sets heat, wing tone and crystal light through plain block states; everything else has one fixed level. */
     @GameTest(template = "empty")
     public static void everyStateGivesItsOwnLight(GameTestHelper helper) {
-        Map<String, Integer> steady = Map.of("honeyglass", 8, "honeyglass_pane", 8, "ember_seam", 3, "hearth_window", 13, "hearth_window_pane", 13, "blossom_lamp", 15, "dusk_window", 6, "crystal_window", 7);
+        Map<String, Integer> steady = Map.of("honeyglass", 8, "honeyglass_pane", 8, "ember_seam", 3, "hearth_window", 13, "hearth_window_pane", 13, "brass_window", 13, "brass_window_pane", 13, "blossom_lamp", 15, "dusk_window", 6, "crystal_window", 7);
         Map<BuildingBlocks.Tone, Integer> tones = Map.of(BuildingBlocks.Tone.CALM, 6, BuildingBlocks.Tone.AMBER, 9, BuildingBlocks.Tone.GOLD, 12);
         for (DeferredBlock<? extends Block> block : BuildingBlocks.all()) {
             for (BlockState state : block.get().getStateDefinition().getPossibleStates()) {
@@ -238,7 +263,7 @@ public final class BuildingBlockGameTests {
 
     @GameTest(template = "empty")
     public static void uprightSlabsStandWhereClickedAndTwoFillTheSpace(GameTestHelper helper) {
-        Block slab = BuiltInRegistries.BLOCK.get(ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, "white_ceramic_upright_slab"));
+        Block slab = named("white_ceramic_upright_slab");
         BlockPos floor = new BlockPos(2, 1, 2);
         BlockPos above = floor.above();
         helper.setBlock(floor, Blocks.STONE);
@@ -255,7 +280,7 @@ public final class BuildingBlockGameTests {
         BlockState wall = click(helper, slab, floor, Direction.WEST, new Vec3(0, 0.5, 0.5), NORTHWARD);
         helper.assertTrue(wall.getValue(UprightSlabBlock.SIDE) == UprightSlabBlock.Side.EAST, "against a wall to the east, got " + wall);
 
-        Block crystal = BuiltInRegistries.BLOCK.get(ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, "crystal_panel_upright_slab"));
+        Block crystal = named("crystal_panel_upright_slab");
         BlockState half = crystal.defaultBlockState().setValue(BuildingBlocks.LIT, false).setValue(UprightSlabBlock.WATERLOGGED, true);
         helper.setBlock(above, half);
         BlockState whole = click(helper, crystal, above, Direction.SOUTH, new Vec3(0.5, 0.5, 0.5), NORTHWARD);
@@ -292,6 +317,9 @@ public final class BuildingBlockGameTests {
     public static void everyTurnAndMirrorMovesAPictureAsWritten(GameTestHelper helper) {
         BlockState window = BuildingBlocks.CRYSTAL_WINDOW.get().defaultBlockState();
         BlockState vein = BuildingBlocks.PETAL_GLASS_VEIN.get().defaultBlockState();
+        BlockState log = BuildingBlocks.RED_CANVAS_SEAM.get().defaultBlockState();
+        BlockState flat = named("red_canvas_seam_slab").defaultBlockState().setValue(SlabBlock.WATERLOGGED, true);
+        BlockState sheet = named("red_canvas_seam_upright_slab").defaultBlockState().setValue(UprightSlabBlock.WATERLOGGED, true).setValue(SeamedCanvas.UprightSlab.SEAM, SeamedCanvas.UprightSlab.Seam.UPRIGHT);
         Map<BlockState, List<BlockState>> wanted = Map.of(   // quarter turn clockwise, half turn, quarter turn back, mirrored north to south, mirrored east to west
             openLeft(window, Direction.SOUTH), List.of(openLeft(window, Direction.WEST), openLeft(window, Direction.NORTH), openLeft(window, Direction.EAST), openRight(window, Direction.NORTH), openRight(window, Direction.SOUTH)),
             openLeft(window, Direction.EAST), List.of(openLeft(window, Direction.SOUTH), openLeft(window, Direction.WEST), openLeft(window, Direction.NORTH), openRight(window, Direction.EAST), openRight(window, Direction.WEST)),
@@ -302,7 +330,10 @@ public final class BuildingBlockGameTests {
                 piece(vein, Direction.Axis.Z, PetalGlassVeinBlock.Vein.RIGHT_1), piece(vein, Direction.Axis.X, PetalGlassVeinBlock.Vein.RIGHT_1), piece(vein, Direction.Axis.Z, PetalGlassVeinBlock.Vein.LEFT_1),
                 piece(vein, Direction.Axis.X, PetalGlassVeinBlock.Vein.RIGHT_1), piece(vein, Direction.Axis.X, PetalGlassVeinBlock.Vein.LEFT_1)),
             upright(UprightSlabBlock.Side.NORTH), List.of(upright(UprightSlabBlock.Side.EAST), upright(UprightSlabBlock.Side.SOUTH), upright(UprightSlabBlock.Side.WEST), upright(UprightSlabBlock.Side.SOUTH), upright(UprightSlabBlock.Side.NORTH)),
-            upright(UprightSlabBlock.Side.EAST), List.of(upright(UprightSlabBlock.Side.SOUTH), upright(UprightSlabBlock.Side.WEST), upright(UprightSlabBlock.Side.NORTH), upright(UprightSlabBlock.Side.EAST), upright(UprightSlabBlock.Side.WEST))
+            upright(UprightSlabBlock.Side.EAST), List.of(upright(UprightSlabBlock.Side.SOUTH), upright(UprightSlabBlock.Side.WEST), upright(UprightSlabBlock.Side.NORTH), upright(UprightSlabBlock.Side.EAST), upright(UprightSlabBlock.Side.WEST)),
+            log.setValue(RotatedPillarBlock.AXIS, Direction.Axis.X), axes(log, RotatedPillarBlock.AXIS, "zxzxx"),
+            flat.setValue(SeamedCanvas.Slab.AXIS, Direction.Axis.X), axes(flat, SeamedCanvas.Slab.AXIS, "zxzxx"),
+            sheet.setValue(UprightSlabBlock.SIDE, UprightSlabBlock.Side.NORTH), Stream.of(UprightSlabBlock.Side.EAST, UprightSlabBlock.Side.SOUTH, UprightSlabBlock.Side.WEST, UprightSlabBlock.Side.SOUTH, UprightSlabBlock.Side.NORTH).map(side -> sheet.setValue(UprightSlabBlock.SIDE, side)).toList()
         );
         BlockPos pos = helper.absolutePos(POS);
         wanted.forEach((state, list) -> {
@@ -312,6 +343,10 @@ public final class BuildingBlockGameTests {
             helper.assertTrue(got.equals(list), state + " became " + got + ", wanted " + list);
         });
         helper.succeed();
+    }
+
+    private static List<BlockState> axes(BlockState state, EnumProperty<Direction.Axis> property, String names) {
+        return names.chars().mapToObj(c -> state.setValue(property, c == 'x' ? Direction.Axis.X : Direction.Axis.Z)).toList();
     }
 
     private static BlockState openLeft(BlockState window, Direction facing) {
@@ -327,7 +362,7 @@ public final class BuildingBlockGameTests {
     }
 
     private static BlockState upright(UprightSlabBlock.Side side) {
-        return BuiltInRegistries.BLOCK.get(ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, "white_ceramic_upright_slab")).defaultBlockState().setValue(UprightSlabBlock.SIDE, side);
+        return named("white_ceramic_upright_slab").defaultBlockState().setValue(UprightSlabBlock.SIDE, side);
     }
 
     /** A sign faces its player and stands upright on every side; turns and mirrors move the plate, an empty hand picks the next sign. */
@@ -410,6 +445,60 @@ public final class BuildingBlockGameTests {
             }
         }
         helper.succeed();
+    }
+
+    /** The builder chooses where a seam runs; completing a slab, or pushing cloth with a piston, leaves it there. */
+    @GameTest(template = "empty")
+    public static void canvasSeamsStayWhereTheyWerePut(GameTestHelper helper) {
+        BlockPos floor = new BlockPos(2, 1, 2);
+        BlockPos above = floor.above();
+        helper.setBlock(floor, Blocks.STONE);
+        Block flat = named("red_canvas_seam_slab");
+        BlockState slab = click(helper, flat, floor, Direction.UP, new Vec3(0.5, 1, 0.5), NORTHWARD);
+        helper.assertTrue(slab.getValue(SeamedCanvas.Slab.AXIS) == Direction.Axis.Z, "a seam must run the way the player looks, got " + slab);
+        slab = click(helper, flat, above, Direction.UP, new Vec3(0.5, 0.5, 0.5), -90);
+        helper.assertTrue(slab.getValue(SlabBlock.TYPE) == SlabType.DOUBLE && slab.getValue(SeamedCanvas.Slab.AXIS) == Direction.Axis.Z, "completing a slab must keep its seam, got " + slab);
+
+        helper.setBlock(above, Blocks.AIR);
+        Block hanging = named("red_canvas_seam_upright_slab");
+        BlockState sheet = click(helper, hanging, floor, Direction.UP, new Vec3(0.5, 1, 0.1), NORTHWARD);
+        helper.assertTrue(sheet.getValue(SeamedCanvas.UprightSlab.SEAM) == SeamedCanvas.UprightSlab.Seam.UPRIGHT, "placed on a floor, got " + sheet);
+        sheet = click(helper, hanging, above, Direction.SOUTH, new Vec3(0.5, 0.5, 0.5), NORTHWARD);
+        helper.assertTrue(sheet.getValue(UprightSlabBlock.SIDE) == UprightSlabBlock.Side.DOUBLE && sheet.getValue(SeamedCanvas.UprightSlab.SEAM) == SeamedCanvas.UprightSlab.Seam.UPRIGHT, "completing a sheet must keep its seam, got " + sheet);
+        helper.setBlock(above, Blocks.AIR);
+        BlockState wetSlab = flat.defaultBlockState().setValue(SeamedCanvas.Slab.AXIS, Direction.Axis.Z).setValue(SlabBlock.WATERLOGGED, true);
+        helper.setBlock(above, wetSlab);
+        slab = click(helper, flat, above, Direction.UP, new Vec3(0.5, 0.5, 0.5), -90);
+        helper.assertTrue(slab.equals(wetSlab.setValue(SlabBlock.TYPE, SlabType.DOUBLE).setValue(SlabBlock.WATERLOGGED, false)), "a slab completed under water must be dry and keep its seam, got " + slab);
+        BlockState wetSheet = hanging.defaultBlockState().setValue(SeamedCanvas.UprightSlab.SEAM, SeamedCanvas.UprightSlab.Seam.UPRIGHT).setValue(UprightSlabBlock.WATERLOGGED, true);
+        helper.setBlock(above, wetSheet);
+        sheet = click(helper, hanging, above, Direction.SOUTH, new Vec3(0.5, 0.5, 0.5), NORTHWARD);
+        helper.assertTrue(sheet.equals(wetSheet.setValue(UprightSlabBlock.SIDE, UprightSlabBlock.Side.DOUBLE).setValue(UprightSlabBlock.WATERLOGGED, false)), "a sheet completed under water must be dry and keep its seam, got " + sheet);
+        helper.setBlock(above, Blocks.AIR);
+        BlockState log = click(helper, BuildingBlocks.RED_CANVAS_SEAM.get(), floor, Direction.EAST, new Vec3(1, 0.5, 0.5), NORTHWARD);
+        helper.assertTrue(log.getValue(RotatedPillarBlock.AXIS) == Direction.Axis.X, "a full block follows the clicked face, got " + log);
+        helper.setBlock(floor.east(), Blocks.AIR);
+
+        List<BlockState> pushed = List.of(
+            BuildingBlocks.RED_CANVAS_SEAM.get().defaultBlockState().setValue(RotatedPillarBlock.AXIS, Direction.Axis.Z),
+            flat.defaultBlockState().setValue(SeamedCanvas.Slab.AXIS, Direction.Axis.Z),
+            hanging.defaultBlockState().setValue(UprightSlabBlock.SIDE, UprightSlabBlock.Side.WEST).setValue(SeamedCanvas.UprightSlab.SEAM, SeamedCanvas.UprightSlab.Seam.UPRIGHT));
+        for (int i = 0; i < 3; i++) {
+            helper.setBlock(new BlockPos(1, 3, 1 + i), pushed.get(i));
+            helper.setBlock(new BlockPos(0, 3, 1 + i), Blocks.PISTON.defaultBlockState().setValue(PistonBaseBlock.FACING, Direction.EAST));
+            helper.setBlock(new BlockPos(0, 2, 1 + i), Blocks.REDSTONE_BLOCK);
+        }
+        helper.runAfterDelay(10, () -> {
+            for (int i = 0; i < 3; i++) {
+                BlockState moved = helper.getBlockState(new BlockPos(2, 3, 1 + i));
+                helper.assertTrue(moved.equals(pushed.get(i)), "a piston made " + moved + " of " + pushed.get(i));
+            }
+            helper.succeed();
+        });
+    }
+
+    private static Block named(String id) {
+        return BuiltInRegistries.BLOCK.get(ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, id));
     }
 
     @GameTest(template = "empty")

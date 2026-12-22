@@ -60,6 +60,13 @@
     "neutron:petal_glass_vein",
     "neutron:crystal_window",
     "neutron:crystal_panel_upright_slab",
+    "neutron:brass_plate",
+    "neutron:brass_plate_stairs",
+    "neutron:brass_plate_slab",
+    "neutron:brass_plate_upright_slab",
+    "neutron:brass_plate_wall",
+    "neutron:brass_window",
+    "neutron:brass_window_pane",
     "neutron:rune_plate",
     "neutron:rune_inlay"
   ]
