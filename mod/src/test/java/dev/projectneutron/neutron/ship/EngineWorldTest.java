@@ -1,13 +1,16 @@
 package dev.projectneutron.neutron.ship;
 
 import dev.projectneutron.neutron.ship.EngineWorld.Blocks;
+import dev.projectneutron.neutron.ship.EngineWorld.Ground;
 import dev.projectneutron.neutron.ship.EngineWorld.Inserted;
 import dev.projectneutron.neutron.ship.EngineWorld.Material;
 import dev.projectneutron.neutron.ship.EngineWorld.State;
+import dev.projectneutron.neutron.ship.EngineWorld.Waits;
 import dev.projectneutron.neutron.sim.NativeSimLoader;
 import org.joml.Quaterniond;
 import org.joml.Vector3d;
 import org.joml.Vector3dc;
+import org.joml.Vector3i;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
 
@@ -57,7 +60,7 @@ class EngineWorldTest {
 
     @Test
     void theFirstShipFliesTurnsAndHoldsItsHeight() throws EngineFault {
-        try (EngineWorld world = EngineWorld.open(1)) {
+        try (EngineWorld world = EngineWorld.open(1, 0, 0)) {
             Vector3d start = new Vector3d(100, 200, -50);
             assertEquals(120, launch(world, 7, start).blocks());
             Quaterniond course = new Quaterniond().rotateY(Math.PI / 2);
@@ -87,7 +90,7 @@ class EngineWorldTest {
 
     @Test
     void pushesAndFallingAreWhatTheySay() throws EngineFault {
-        try (EngineWorld world = EngineWorld.open(2)) {
+        try (EngineWorld world = EngineWorld.open(2, 0, 0)) {
             launch(world, 2, new Vector3d(0, 100, 0));
             launch(world, 1, new Vector3d(0, 300, 0));
             List<State> before = next(world);
@@ -107,7 +110,7 @@ class EngineWorldTest {
 
     @Test
     void whatWasReadPutsAShipBack() throws EngineFault {
-        try (EngineWorld world = EngineWorld.open(1); EngineWorld again = EngineWorld.open(1)) {
+        try (EngineWorld world = EngineWorld.open(1, 0, 0); EngineWorld again = EngineWorld.open(1, 0, 0)) {
             Inserted first = launch(world, 3, new Vector3d(0, 100, 0));
             Quaterniond course = new Quaterniond().rotateY(1);
             State ship = null;
@@ -147,7 +150,7 @@ class EngineWorldTest {
 
     @Test
     void mistakesAreRefusedWithAReasonAndChangeNothing() throws EngineFault {
-        try (EngineWorld world = EngineWorld.open(1); EngineWorld twin = EngineWorld.open(1)) {
+        try (EngineWorld world = EngineWorld.open(1, 0, 0); EngineWorld twin = EngineWorld.open(1, 0, 0)) {
             launch(world, 1, NONE);
             launch(twin, 1, NONE);
             Vector3d nan = new Vector3d(0, Double.NaN, 0);
@@ -199,7 +202,7 @@ class EngineWorldTest {
             assertTrue(pushed.getFirst().velocity().x() > 1);
             assertEquals(next(twin), pushed);
         }
-        assertThrows(IllegalArgumentException.class, () -> EngineWorld.open(0));
+        assertThrows(IllegalArgumentException.class, () -> EngineWorld.open(0, 0, 0));
     }
 
     /** Calls a native method, which nobody but {@link EngineWorld} can do without tricks. */
@@ -216,41 +219,45 @@ class EngineWorldTest {
     @Test
     void theLibraryRefusesWrongBuffersByItself() throws Exception {
         NativeSimLoader.ensureLoaded();
-        long world = raw("Create", 1);
+        long world = raw("Create", 1, 0, 0);
         ByteBuffer in = ByteBuffer.allocateDirect(256).order(ByteOrder.LITTLE_ENDIAN).putInt(0, EngineWorld.nameOf(EngineWorld.LAYOUT));
         ByteBuffer out = ByteBuffer.allocateDirect(256).order(ByteOrder.LITTLE_ENDIAN);
+        ByteBuffer none = ByteBuffer.allocateDirect(16).order(ByteOrder.LITTLE_ENDIAN);
         long size = 2;
-        assertEquals(0L, raw("Tick", world, in, 32, out, 256));
+        assertEquals(0L, raw("Tick", world, in, 32, none, 0, out, 256));
         assertEquals(1, out.getLong(8));
-        assertEquals(size, raw("Tick", world, in, 31, out, 256));
-        assertEquals(size, raw("Tick", world, in, 32, out, 31));
-        assertEquals(size, raw("Tick", world, in, -1, out, 256));
-        assertEquals(size, raw("Tick", world, in, 32, out, 257), "longer than the buffer is");
-        assertEquals(size, raw("Tick", world, in, 32, in, 256), "one buffer for both");
-        assertEquals(size, raw("Tick", world, ByteBuffer.allocate(256), 32, out, 256), "a buffer on the heap");
-        assertEquals(size, raw("Tick", world, null, 32, out, 256));
-        assertEquals(size, raw("Tick", world, in, 32, null, 256));
-        assertEquals(size, raw("Tick", world, in, 32, out.asReadOnlyBuffer(), 256), "a buffer that may only be read");
+        assertEquals(size, raw("Tick", world, in, 31, none, 0, out, 256));
+        assertEquals(size, raw("Tick", world, in, 32, none, 0, out, 31));
+        assertEquals(size, raw("Tick", world, in, -1, none, 0, out, 256));
+        assertEquals(size, raw("Tick", world, in, 32, none, 0, out, 257), "longer than the buffer is");
+        assertEquals(size, raw("Tick", world, in, 32, none, 0, in, 256), "one buffer for both");
+        assertEquals(size, raw("Tick", world, ByteBuffer.allocate(256), 32, none, 0, out, 256), "a buffer on the heap");
+        assertEquals(size, raw("Tick", world, null, 32, none, 0, out, 256));
+        assertEquals(size, raw("Tick", world, in, 32, none, 0, null, 256));
+        assertEquals(size, raw("Tick", world, in, 32, none, 0, out.asReadOnlyBuffer(), 256), "a buffer that may only be read");
         assertEquals(size, raw("Records", world, out.asReadOnlyBuffer(), 256));
-        assertEquals(0L, raw("Tick", world, in.asReadOnlyBuffer(), 32, out, 256), "for input that is enough");
+        assertEquals(0L, raw("Tick", world, in.asReadOnlyBuffer(), 32, none, 0, out, 256), "for input that is enough");
+        assertEquals(size, raw("Tick", world, in, 32, none, 17, out, 256), "longer than the buffer is");
+        assertEquals(size, raw("Tick", world, in, 32, null, 0, out, 256));
+        assertEquals(size, raw("Tick", world, in, 32, out, 16, out, 256), "ground and results in one buffer");
         assertEquals(size, raw("Insert", world, in, 127, out, 16));
         assertEquals(size, raw("Records", world, out, 15));
         in.putInt(0, in.getInt(0) + 1);
-        assertEquals(1L, raw("Tick", world, in, 32, out, 256), "another layout");
+        assertEquals(1L, raw("Tick", world, in, 32, none, 0, out, 256), "another layout");
         in.putInt(0, in.getInt(0) - 1);
-        assertEquals(0L, raw("Tick", world, in, 32, out, 256));
+        assertEquals(0L, raw("Tick", world, in, 32, none, 0, out, 256));
         assertEquals(3, out.getLong(8), "nothing of all that was a tick");
         assertEquals(0L, raw("Close", world));
-        assertEquals(4L, raw("Tick", world, in, 32, out, 256));
+        assertEquals(4L, raw("Tick", world, in, 32, none, 0, out, 256));
         assertEquals(4L, raw("Close", world));
-        long next = raw("Create", 1);
+        long next = raw("Create", 1, 0, 0);
         assertNotEquals(world, next, "a handle names one world for good");
         assertEquals(0L, raw("Close", next));
     }
 
     @Test
     void aLibraryWithAnotherLayoutIsNamedAsSuch() {
-        EngineWorld.open(1).close();
+        EngineWorld.open(1, 0, 0).close();
         int other = EngineWorld.nameOf(EngineWorld.LAYOUT.replace("velocity 3f64, spin 3f64", "spin 3f64, velocity 3f64"));
         String why = assertThrows(IllegalStateException.class, () -> EngineWorld.checkLayout(other)).getMessage();
         assertTrue(why.contains(String.format("%08x", other)), why);
@@ -258,7 +265,7 @@ class EngineWorldTest {
 
     @Test
     void aClosedWorldAndAnotherThreadAreRefused() throws Exception {
-        EngineWorld world = EngineWorld.open(1);
+        EngineWorld world = EngineWorld.open(1, 0, 0);
         launch(world, 1, NONE);
         AtomicReference<Throwable> thrown = new AtomicReference<>();
         EngineWorld.Ships ships = world.tick();
@@ -291,7 +298,7 @@ class EngineWorldTest {
         AtomicReference<Throwable> thrown = new AtomicReference<>();
         Thread.ofVirtual().start(() -> {
             try {
-                EngineWorld.open(1);
+                EngineWorld.open(1, 0, 0);
             } catch (Throwable e) {
                 thrown.set(e);
             }
@@ -307,15 +314,18 @@ class EngineWorldTest {
     @Test
     void aWarmTickMakesNoGarbage() throws EngineFault {
         var threads = (com.sun.management.ThreadMXBean) ManagementFactory.getThreadMXBean();
-        try (EngineWorld world = EngineWorld.open(1)) {
+        try (EngineWorld world = EngineWorld.open(1, 0, 0)) {
             for (int id = 0; id < EngineWorld.MAX_SHIPS; id++) {
                 world.insert(id, MATERIALS, new Blocks().add(0, 0, 0, 1), new Vector3d(50 * id, 0, 0), LEVEL, NONE, NONE);
             }
+            // Made here, so that nothing in the loop has to be cleared away by Java itself.
+            Vector3d into = new Vector3d();
+            Quaterniond turn = new Quaterniond();
             long[] bytes = new long[40];
             int clean = 0;
             for (int round = 0; round < bytes.length && clean < 5; round++) {
                 long before = threads.getCurrentThreadAllocatedBytes();
-                assertTrue(steerAndReadAll(world, 50) > 0);
+                assertTrue(steerAndReadAll(world, 50, into, turn) > 0);
                 bytes[round] = threads.getCurrentThreadAllocatedBytes() - before;
                 clean = bytes[round] == 0 ? clean + 1 : 0;
             }
@@ -323,9 +333,7 @@ class EngineWorldTest {
         }
     }
 
-    private static double steerAndReadAll(EngineWorld world, int ticks) throws EngineFault {
-        Vector3d into = new Vector3d();
-        Quaterniond turn = new Quaterniond();
+    private static double steerAndReadAll(EngineWorld world, int ticks, Vector3d into, Quaterniond turn) throws EngineFault {
         double sum = 0;
         for (int tick = 0; tick < ticks; tick++) {
             for (int id = 0; id < EngineWorld.MAX_SHIPS; id++) {
@@ -343,7 +351,7 @@ class EngineWorldTest {
 
     @Test
     void theViewFollowsTheShipsThatComeAndGo() throws EngineFault {
-        try (EngineWorld world = EngineWorld.open(1)) {
+        try (EngineWorld world = EngineWorld.open(1, 0, 0)) {
             for (long id : new long[] {5, 1, 9, 3}) {
                 world.insert(id, MATERIALS, deck(3, 3), new Vector3d(100 * id, 0, 0), LEVEL, NONE, NONE);
             }
@@ -368,9 +376,9 @@ class EngineWorldTest {
 
     @Test
     void aPanicInTheEngineEndsThisWorldAndNoOther() throws EngineFault {
-        try (EngineWorld other = EngineWorld.open(1)) {
+        try (EngineWorld other = EngineWorld.open(1, 0, 0)) {
             launch(other, 1, NONE);
-            try (EngineWorld world = EngineWorld.open(1)) {
+            try (EngineWorld world = EngineWorld.open(1, 0, 0)) {
                 launch(world, 1, NONE);
                 next(world);
                 System.clearProperty(EngineWorld.TEST_FAULTS);
@@ -389,5 +397,105 @@ class EngineWorldTest {
             }
             assertEquals(1, next(other).size());
         }
+    }
+
+    /** A flat world: rock below 0 and air above. */
+    private static void sendFlat(EngineWorld world) {
+        for (int x = -4; x < 4; x++) {
+            for (int z = -4; z < 4; z++) {
+                for (int y = -2; y < 6; y++) {
+                    world.sendSection(x, y, z, y < 0 ? Ground.SOFT : Ground.EMPTY);
+                }
+            }
+        }
+    }
+
+    @Test
+    void theFirstShipLandsOnRealGround() throws EngineFault {
+        try (EngineWorld world = EngineWorld.open(1, -2, 6)) {
+            launch(world, 1, new Vector3d(2, 9, 2));
+            State ship = next(world).getFirst();
+            assertEquals(Waits.FOR_GROUND, ship.waits());
+            assertEquals(new Vector3d(2, 9, 2), ship.position());
+            sendFlat(world);
+            // One layer of blocks at the bottom of one section, then a single block on top of it.
+            long[] layer = new long[64];
+            Arrays.fill(layer, 0, 4, -1L);
+            world.sendSection(0, 0, 0, layer);
+            assertEquals(EngineWorld.MAX_ROUGH - 1, world.roughLeft());
+            ship = next(world).getFirst();
+            assertEquals(Waits.NO, ship.waits());
+            assertEquals(EngineWorld.MAX_ROUGH, world.roughLeft());
+            for (int i = 0; i < 100; i++) {
+                ship = next(world).getFirst();
+            }
+            assertEquals(1, ship.position().y(), 0.02);
+            for (int i = 0; i < 256; i++) {
+                world.setCell(i % 16, 0, i / 16, Ground.EMPTY);
+            }
+            for (int i = 0; i < 100; i++) {
+                ship = next(world).getFirst();
+            }
+            assertEquals(0, ship.position().y(), 0.02);
+            world.forgetSection(0, 1, 0);
+            assertEquals(Waits.NO, next(world).getFirst().waits(), "out of reach");
+            world.forgetSection(0, 0, 0);
+            assertEquals(Waits.FOR_GROUND, next(world).getFirst().waits());
+        }
+    }
+
+    @Test
+    void aShipInsideTheGroundSaysWhere() throws EngineFault {
+        try (EngineWorld world = EngineWorld.open(1, -2, 6)) {
+            sendFlat(world);
+            world.setCell(5, 21, 3, Ground.HARD);
+            launch(world, 1, new Vector3d(2, 20, 2));
+            EngineWorld.Ships ships = world.tick();
+            assertEquals(Waits.INSIDE_GROUND, ships.waits(0));
+            assertEquals(new Vector3i(5, 21, 3), ships.inside(0, new Vector3i()));
+            world.setCell(5, 21, 3, Ground.EMPTY);
+            assertEquals(Waits.NO, world.tick().waits(0));
+        }
+    }
+
+    @Test
+    void groundThatCannotBeIsRefused() throws EngineFault {
+        try (EngineWorld world = EngineWorld.open(1, -2, 6)) {
+            refused(() -> world.setCell(0, 96, 0, Ground.SOFT));
+            refused(() -> world.setCell(0, -33, 0, Ground.SOFT));
+            refused(() -> world.sendSection(0, 6, 0, Ground.EMPTY));
+            refused(() -> world.sendSection(Integer.MIN_VALUE, 0, 0, Ground.EMPTY));
+            refused(() -> world.sendSection(0, 0, 0, new long[63]));
+            refused(() -> world.forgetSection(0, 0, 7_000_000));
+            // The farthest that Java lets through is taken by the engine as well.
+            for (int far : new int[] {EngineWorld.MAX_SECTION, -EngineWorld.MAX_SECTION}) {
+                world.sendSection(far, 5, far, Ground.HARD);
+                world.setCell(far * 16, -32, far * 16, Ground.EMPTY);
+            }
+            world.tick();
+            long[] rough = new long[64];
+            rough[9] = 5;
+            for (int i = 0; i < EngineWorld.MAX_ROUGH; i++) {
+                world.sendSection(i, 0, 0, rough);
+            }
+            assertThrows(IllegalStateException.class, () -> world.sendSection(0, 0, 1, rough));
+            // One that is empty or full is not rough, however it is sent.
+            world.sendSection(0, 0, 1, new long[64]);
+            while (world.plainLeft() > 0) {
+                world.setCell(1, 1, 1, Ground.SOFT);
+            }
+            assertThrows(IllegalStateException.class, () -> world.setCell(1, 1, 1, Ground.EMPTY));
+            world.tick();
+            assertEquals(EngineWorld.MAX_PLAIN, world.plainLeft());
+        }
+        refusedToOpen(3, 2);
+        refusedToOpen(0, 1 << 21);
+        try (EngineWorld sky = EngineWorld.open(1, 0, 0)) {
+            refused(() -> sky.sendSection(0, 0, 0, Ground.SOFT));
+        }
+    }
+
+    private static void refusedToOpen(int low, int high) {
+        refused(() -> EngineWorld.open(1, low, high));
     }
 }
