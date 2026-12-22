@@ -677,6 +677,11 @@ impl BotArchetype {
         Self::FleetAdmiral,
     ];
 
+    /// Captains who live from fighting. Traders and factory owners do not pay for wars.
+    pub const fn fights(self) -> bool {
+        !matches!(self, Self::Trader | Self::CreateFactory)
+    }
+
     pub const fn name(self) -> &'static str {
         match self {
             Self::Trader => "TraderBot (Vertical Hauler)",
@@ -722,6 +727,7 @@ pub fn run_economy_soak(cfg: &BalanceConfig, hours: u64, seed: u64) -> EconomySo
     let mut fuzz_rng = SplitMix64::new(seed ^ 0xdead_beef_cafe_babe);
     let m = &cfg.economy.milestones_credits;
     let sinks = &cfg.economy.sinks;
+    let (upkeep, war) = (&cfg.economy.upkeep, &cfg.economy.war);
 
     struct BotState {
         archetype: BotArchetype,
@@ -791,6 +797,8 @@ pub fn run_economy_soak(cfg: &BalanceConfig, hours: u64, seed: u64) -> EconomySo
             .count() as u64)
             * 45;
         let active_raid_demand = (world.total_corsair_raids.min(40) as f64) / 40.0;
+
+        let wars = f64::from(world.politics.active_border_skirmishes);
 
         for bot in &mut bots {
             let scale = match bot.tier {
@@ -902,6 +910,23 @@ pub fn run_economy_soak(cfg: &BalanceConfig, hours: u64, seed: u64) -> EconomySo
                     (contract_pay, combat_sink)
                 }
             };
+
+            // War pays bounty hunters and privateers, makes every fighting ship dearer to run, and a Leviathan
+            // needs care of her own.
+            let war_pay = match bot.archetype {
+                BotArchetype::EmpBounty => war.bounty_hunter_pay,
+                BotArchetype::CorsairPirate => war.privateer_pay,
+                _ => 0,
+            };
+            let gross_income = gross_income + (war_pay as f64 * wars * scale) as u64;
+            let fights = bot.archetype.fights();
+            let dearer = if fights { (ops_sink as f64 * war.running_cost_per_war * wars) as u64 } else { 0 };
+            let care = match (bot.tier, fights) {
+                (5, true) => upkeep.leviathan_fighting,
+                (5, false) => upkeep.leviathan_trading,
+                _ => 0,
+            };
+            let ops_sink = ops_sink + dearer + care;
 
             let wage = match bot.tier {
                 0 => 0,
@@ -1044,5 +1069,73 @@ pub fn run_economy_soak(cfg: &BalanceConfig, hours: u64, seed: u64) -> EconomySo
         arbitrage_fuzz_passed,
         bots: summaries,
         failures,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::factions::TieKind;
+
+    const SEEDS: [u64; 5] = [1, 7, 42, 1337, 90210];
+
+    /// The agreed limit of Credits earned per Credit spent. It stands here too, so that a higher value in the file does not raise it.
+    const MOST_EARNED_PER_SPENT: f64 = 1.65;
+
+    /// The standard world, but the `wars` bitterest pairs start at war.
+    fn world_with_wars(wars: usize) -> BalanceConfig {
+        let mut cfg = BalanceConfig::embedded_default().unwrap();
+        let mut hostile: Vec<_> = cfg.factions.tie.iter_mut().filter(|t| t.kind == TieKind::Hostile).collect();
+        hostile.sort_by_key(|t| t.start);
+        for tie in hostile.into_iter().take(wars) {
+            tie.start = tie.start.min(-550);
+        }
+        let start = PoliticsSim::from_config(&cfg.factions).active_border_skirmishes;
+        assert_eq!(start as usize, wars);
+        cfg
+    }
+
+    /// Credits all captains of one kind keep, over all seeds.
+    fn kept(cfg: &BalanceConfig, who: BotArchetype) -> i64 {
+        let runs = SEEDS.iter().map(|&seed| run_economy_soak(cfg, 500, seed));
+        runs.map(|r| r.bots.iter().find(|b| b.archetype == who).unwrap().final_credits as i64).sum()
+    }
+
+    #[test]
+    fn the_economy_holds_with_three_four_and_seven_wars() {
+        for wars in [3, 4, 7] {
+            let cfg = world_with_wars(wars);
+            for hours in [100, 500] {
+                for seed in SEEDS {
+                    // `failures` holds the limits of the file, such as the hours of the first ships.
+                    let report = run_economy_soak(&cfg, hours, seed);
+                    assert!(report.failures.is_empty(), "{wars} wars, {hours} h, seed {seed}: {:?}", report.failures);
+                    let ratio = report.global_faucet_sink_ratio;
+                    assert!(ratio <= MOST_EARNED_PER_SPENT, "{wars} wars, {hours} h, seed {seed}: {ratio:.3}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn war_pays_but_costs_too() {
+        let (calm, war) = (world_with_wars(3), world_with_wars(7));
+        let gain = |calm: &BalanceConfig, war: &BalanceConfig| {
+            kept(war, BotArchetype::FleetAdmiral) as f64 / kept(calm, BotArchetype::FleetAdmiral) as f64
+        };
+        let free_of_charge = |mut cfg: BalanceConfig| {
+            (cfg.economy.upkeep.leviathan_fighting, cfg.economy.upkeep.leviathan_trading) = (0, 0);
+            (cfg.economy.war.running_cost_per_war, cfg.economy.war.bounty_hunter_pay, cfg.economy.war.privateer_pay) = (0.0, 0, 0);
+            cfg
+        };
+        let with_costs = gain(&calm, &war);
+        assert!(with_costs > 1.05, "an admiral must still want a war: {with_costs:.2}");
+        assert!(with_costs < gain(&free_of_charge(calm.clone()), &free_of_charge(war.clone())) - 0.05, "{with_costs:.2}");
+        for who in [BotArchetype::EmpBounty, BotArchetype::CorsairPirate] {
+            assert!(kept(&war, who) > kept(&calm, who), "{} must not lose from a war", who.name());
+        }
+        // Switched off, the drift this is made for comes back.
+        let drift = run_economy_soak(&free_of_charge(calm), 500, 42).global_faucet_sink_ratio;
+        assert!(drift > MOST_EARNED_PER_SPENT, "{drift:.2}");
     }
 }
