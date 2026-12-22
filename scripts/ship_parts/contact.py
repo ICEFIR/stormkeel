@@ -258,7 +258,8 @@ def through(pin: Matter, eye: Matter, at: np.ndarray, axis: np.ndarray, turns: b
 
     A pin that `turns` about the line is as thick as the circle its farthest corner sweeps. If that circle cuts the eye anywhere
     along the way on which the eye closes round it, nothing fits. Its play is how far it can shift before it meets the eye: a circle
-    moved by `CLEARANCE`, whichever way, has to be stopped. Both are measured on the corners of the solids, and a doubt refuses."""
+    moved by `CLEARANCE`, whichever way, has to be stopped. Both are measured on the corners of the solids, and a doubt refuses:
+    a tapered pin with hardly any room is taken at its thickest, over 1/16 block at a time."""
     if not len(eye):
         return np.zeros((0, 2, 3))
     axis = np.asarray(axis, float) / np.linalg.norm(axis)
@@ -268,8 +269,8 @@ def through(pin: Matter, eye: Matter, at: np.ndarray, axis: np.ndarray, turns: b
     turn = np.arange(RAYS) * 2 * np.pi / RAYS
     ways = np.cos(turn)[:, None] * side + np.sin(turn)[:, None] * np.cross(axis, side)
     pins, eyes = _slab(p, at, axis), _slab(e, at, axis)
-    far = float(max(np.linalg.norm(np.cross(g - at, axis), axis=-1).max() for g, *_ in pins)) + CLEARANCE + NEAR
-    far *= 2 if turns else 1  # the corners of a square hole lie farther out than its sides
+    widest = lambda kinds: float(max(np.linalg.norm(np.cross(g - at, axis), axis=-1).max() for g, *_ in kinds))
+    far = widest(eyes) + NEAR if turns else widest(pins) + CLEARANCE + NEAR   # what turns can hit an eye that is far too wide to hold it
     across = np.array([side, np.cross(axis, side), axis])
     flat_pin, flat_eye = ([((g - at) @ across.T, low, high) for g, low, high in kinds] for kinds in (pins, eyes))
     shifted = CLEARANCE * np.column_stack([np.cos(turn), np.sin(turn)])
