@@ -313,31 +313,39 @@ public final class LineGameTests {
         return out;
     }
 
-    /** A piston never moves a line: one in its way drops, and so does one on a block it pushes. */
-    @GameTest(template = "empty", batch = "lines_pushed", timeoutTicks = 60)
-    public static void aPistonMakesLinesDrop(GameTestHelper helper) {
-        Block line = BuildingBlocks.CRYSTAL_CONDUIT.get();
-        BlockState piston = Blocks.PISTON.defaultBlockState().setValue(BlockStateProperties.FACING, Direction.EAST);
-        BlockPos inTheWay = new BlockPos(2, 1, 0), aloft = new BlockPos(2, 2, 4);
-        helper.setBlock(inTheWay.below(), Blocks.STONE);
-        helper.setBlock(inTheWay, line);
-        helper.setBlock(inTheWay.west(), piston);
-        helper.setBlock(aloft.below(), Blocks.STONE);
-        helper.setBlock(aloft, line);
-        helper.setBlock(aloft.below().west(), piston);
-        helper.setBlock(inTheWay.west().above(), Blocks.REDSTONE_BLOCK);
-        helper.setBlock(aloft.below().west().below(), Blocks.REDSTONE_BLOCK);
+    /** A piston never moves a line: one in its way drops. */
+    @GameTest(template = "empty", batch = "line_pushed", timeoutTicks = 60)
+    public static void aPistonMakesTheLineInItsWayDrop(GameTestHelper helper) {
+        BlockPos line = new BlockPos(2, 1, 2);
+        helper.setBlock(line.below(), Blocks.STONE);
+        push(helper, line, line);
+    }
+
+    /** And so does a line on a block that a piston pushes away under it. */
+    @GameTest(template = "empty", batch = "line_support_pushed", timeoutTicks = 60)
+    public static void aPistonMakesTheLineOnItsBlockDrop(GameTestHelper helper) {
+        BlockPos line = new BlockPos(2, 2, 2);
+        helper.setBlock(line.below(), Blocks.STONE);
+        push(helper, line, line.below());
+    }
+
+    /** Pushes the block at `pushed` to the east. The test runs alone in its batch, so every line item in and around its area is from this one line. */
+    private static void push(GameTestHelper helper, BlockPos line, BlockPos pushed) {
+        Block conduit = BuildingBlocks.CRYSTAL_CONDUIT.get();
+        AABB area = new AABB(helper.absolutePos(new BlockPos(2, 2, 2))).inflate(12);
+        helper.getLevel().getEntitiesOfClass(ItemEntity.class, area).forEach(ItemEntity::discard);
+        helper.setBlock(line, conduit);
+        helper.setBlock(pushed.west(), Blocks.PISTON.defaultBlockState().setValue(BlockStateProperties.FACING, Direction.EAST));
+        helper.setBlock(pushed.west().north(), Blocks.REDSTONE_BLOCK);
         helper.runAtTickTime(20, () -> {
-            helper.assertBlockPresent(Blocks.PISTON_HEAD, inTheWay);
-            helper.assertBlockPresent(Blocks.STONE, aloft.below().east());
-            helper.assertBlockPresent(Blocks.AIR, aloft);
-            AABB all = new AABB(helper.absolutePos(new BlockPos(2, 1, 2))).inflate(6);
-            double middle = helper.absolutePos(new BlockPos(0, 0, 2)).getZ() + 0.5;
-            for (boolean far : new boolean[] {false, true}) {   // each line has its own half; its item may roll or fall there
-                int count = helper.getLevel().getEntitiesOfClass(ItemEntity.class, all, i -> i.getItem().is(line.asItem()) && i.getZ() > middle == far).stream().mapToInt(i -> i.getItem().getCount()).sum();
-                helper.assertTrue(count == 1, "the line at " + (far ? aloft : inTheWay) + " must drop one item, got " + count);
+            helper.assertBlockPresent(Blocks.PISTON_HEAD, pushed);
+            if (!pushed.equals(line)) {
+                helper.assertBlockPresent(Blocks.STONE, pushed.east());
+                helper.assertBlockPresent(Blocks.AIR, line);
             }
-            drops(helper, line);
+            int count = helper.getLevel().getEntitiesOfClass(ItemEntity.class, area, i -> i.getItem().is(conduit.asItem())).stream().mapToInt(i -> i.getItem().getCount()).sum();
+            helper.assertTrue(count == 1, "the line must drop exactly one item, got " + count);
+            helper.getLevel().getEntitiesOfClass(ItemEntity.class, area).forEach(ItemEntity::discard);
             clear(helper);
             helper.succeed();
         });
