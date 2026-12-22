@@ -16,6 +16,8 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
+import faction_docs
+
 ROOT = Path(__file__).resolve().parent.parent
 CONFIG = ROOT / "config" / "docs-check.toml"
 
@@ -23,7 +25,7 @@ GROUPS = ("size", "links", "retired", "frontmatter", "plans", "decisions", "gene
 KINDS = {"rule", "design", "howto", "reference", "plan", "decision"}
 AREAS = {"platform", "sim", "mod", "assets", "gameplay", "multiplayer", "ops"}
 STATUSES = {"current", "draft"}
-GENERATED = {"docs/decisions/index.md", "docs/README.md"}
+GENERATED = {"docs/decisions/index.md", "docs/README.md", faction_docs.PAGE}
 AREA_ORDER = ("platform", "gameplay", "sim", "mod", "multiplayer", "assets", "ops")
 TITLE_RE = re.compile(r"^# (.+)$", re.M)
 LINK_RE = re.compile(r"\[[^\]]*\]\(<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\)")
@@ -270,6 +272,8 @@ def check(root: Path, cfg: dict, today: dt.date) -> tuple[list[Finding], dict[st
         generated["docs/decisions/index.md"] = "\n".join(rows) + "\n"
     if doc_rows and "generated" in cfg.get("enforce", []):
         generated["docs/README.md"] = docs_readme(doc_rows)
+    if (root / faction_docs.SOURCE).exists():
+        generated.update(faction_docs.generate((root / faction_docs.SOURCE).read_text()))
     for path, want in generated.items():
         have = (root / path).read_text() if (root / path).exists() else None
         if have != want:
