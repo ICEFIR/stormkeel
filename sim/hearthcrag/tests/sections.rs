@@ -733,3 +733,36 @@ fn a_stuck_ship_remembers_nothing_from_an_older_copy() {
     });
     assert_eq!(ends[0], ends[1]);
 }
+
+/// With this key the block in the middle adds nothing to the fingerprint, and the ship's middle stays where
+/// it is too. It is gone all the same, and with it what was stuck.
+#[test]
+fn a_block_without_a_mark_is_missed_as_well() {
+    let ends = [false, true].map(|again| {
+        let mut world = one_layer(env());
+        let sent = (-12..12).flat_map(|x| (-12..12).map(move |z| air([x, 0, z])));
+        world.send_ground(&sent.collect::<Sent>()).unwrap();
+        world.edit_terrain(&[([8; 3], Ground::Hard)]).unwrap();
+        let mut unmarked = palette();
+        std::sync::Arc::get_mut(&mut unmarked).unwrap().key[1] = 0xcbc2_5cd4_a2f3_62c5;
+        let hull = Hull::build(&solid_box([3; 3]), unmarked).unwrap();
+        let ship = Body::new(hull, DVec3::splat(7.0), DQuat::IDENTITY);
+        let h = world.insert(1, Box::new(ship)).unwrap();
+        world.step().unwrap();
+        let b = world.get(h).unwrap();
+        assert_eq!(b.waits(), Some(Waits::Inside([8; 3])));
+        let was = (b.pos, b.hull().fingerprint());
+        world.break_blocks(h, &[[1; 3]]);
+        let b = world.get(h).unwrap();
+        assert_eq!((b.pos, b.hull().fingerprint()), was, "nothing shows it");
+        assert_eq!(b.hull().blocks(), 26);
+        for ground in [Ground::Hard, Ground::Empty].into_iter().filter(|_| again) {
+            world.edit_terrain(&[([10; 3], ground)]).unwrap();
+        }
+        let before = world.state_hash();
+        world.step().unwrap();
+        assert_eq!(world.get(h).unwrap().waits(), None);
+        (before, world.state_hash())
+    });
+    assert_eq!(ends[0], ends[1]);
+}

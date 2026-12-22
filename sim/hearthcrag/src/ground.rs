@@ -571,14 +571,11 @@ pub struct Piece {
     hollow: bool,
     /// Every section in it is known. If not, that has to be looked at again.
     whole: bool,
-    /// The last cell that was found inside the ship, and what the ship was then. Whatever changes the copy
-    /// drops it, so it is always what a fresh look would find. Even the same ground in a copy that begins
-    /// elsewhere may give another answer, by a rounding.
-    inside: Option<(Looked, [i32; 3])>,
+    /// The last cell that was found inside the ship, and how the ship lay then. Whatever changes the copy or
+    /// the ship's blocks drops it, so it is always what a fresh look would find. Even the same ground in a
+    /// copy that begins elsewhere may give another answer, by a rounding.
+    inside: Option<(Rigid, [i32; 3])>,
 }
-
-/// All of a ship that decides what is inside it: how it lies, where its box begins, and its blocks.
-type Looked = (DMat3, DVec3, [i32; 3], u64);
 
 digested!(Piece { extent } skip {
     shape: "follows from the terrain",
@@ -707,10 +704,17 @@ impl Piece {
         }
     }
 
-    /// The cell of this ground that is inside a ship, by `look`, or as it was found before.
+    /// To be called whenever the ship's blocks change. No sum over them would do instead: it can stay the
+    /// same when a block goes.
+    pub(crate) fn forget_inside(&mut self) {
+        self.inside = None;
+    }
+
+    /// The cell of this ground that is inside a ship that lies like this, by `look`, or as it was found
+    /// before.
     pub(crate) fn inside(
         &mut self,
-        ship: Looked,
+        ship: Rigid,
         look: impl Fn(&Self) -> Option<[i32; 3]>,
     ) -> Option<[i32; 3]> {
         if let Some((was, cell)) = self.inside

@@ -14,7 +14,7 @@ const BALL: f64 = 0.5;
 const MAX_DEPTH: i32 = 4;
 
 /// Rigid map from one hull space to another.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub struct Rigid {
     pub rot: DMat3,
     pub shift: DVec3,

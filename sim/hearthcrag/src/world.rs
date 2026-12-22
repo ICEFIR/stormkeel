@@ -11,7 +11,7 @@ use rayon::prelude::*;
 
 use crate::body::{Body, Env, ShipMut};
 use crate::character::{Character, Near};
-use crate::contact::{Rigid, Sample, cell_at, near_bricks, touches};
+use crate::contact::{Sample, cell_at, near_bricks, touches};
 use crate::digest::{Digest, Digested};
 use crate::grid::{BRICK, Shape};
 pub use crate::ground::{Bits, Cells, Ground, Terrain, Waits};
@@ -609,10 +609,8 @@ impl World {
                 if !body.ground.covers(lo, hi) {
                     body.ground.cut(terrain, lo - SPARE, hi + SPARE);
                 }
-                let Rigid { rot, shift } = body.frame();
-                let ship = (rot, shift, body.hull.origin, body.hull.fingerprint());
                 let mut ground = std::mem::take(&mut body.ground);
-                let cell = ground.inside(ship, |ground| ground_inside(body, ground));
+                let cell = ground.inside(body.frame(), |ground| ground_inside(body, ground));
                 body.ground = ground;
                 cell.map(Waits::Inside)
             };
