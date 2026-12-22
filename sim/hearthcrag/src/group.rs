@@ -371,7 +371,7 @@ impl Group {
     pub fn step(&mut self, env: &Env, terrain: &Terrain, parallel: bool) {
         // A panic in here is a bug, but it must not take the host with it.
         let run = AssertUnwindSafe(|| self.advance(env, terrain, parallel));
-        if catch_unwind(run).is_err() || !self.bodies.iter().all(|b| b.is_sound()) {
+        if catch_unwind(run).is_err() || !self.bodies.iter().all(|b| b.fit().is_some()) {
             self.failed = true;
             return;
         }

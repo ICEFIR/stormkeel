@@ -310,7 +310,7 @@ impl World {
     /// the ship for good, across saves and servers. Equal worlds give equal ids to equal ships. A ship
     /// faster than [`MAX_SPEED`] is slowed. If its blocks do not hang together, it parts on the first tick.
     pub fn insert(&mut self, id: u64, mut body: Box<Body>) -> Result<SlotHandle, Unwelcome> {
-        if !body.is_sound() {
+        if !body.settle() {
             return Err(Unwelcome::NotFinite);
         }
         if self.fault.is_some() {
@@ -361,6 +361,9 @@ impl World {
     /// Takes a ship out of the simulation and keeps it as it is: nothing moves or harms it, and its id
     /// stays taken. For ships whose surroundings are not loaded, or that the host cannot house yet.
     pub fn park(&mut self, handle: SlotHandle) -> Option<u64> {
+        self.get(handle)?;
+        // What the host set last has to be put right first, as before a step.
+        self.check(self.place_of(handle));
         let body = self.remove(handle)?;
         let id = body.id;
         let at = self.parked.partition_point(|p| p.0 < id);
@@ -393,7 +396,6 @@ impl World {
     /// Adds a sound ship under an id that is free.
     fn admit(&mut self, id: u64, mut body: Box<Body>) -> SlotHandle {
         body.id = id;
-        body.hold_back();
         body.note_pose();
         body.mark_sound();
         let index = self.free.pop().unwrap_or_else(|| {
@@ -486,12 +488,11 @@ impl World {
     fn check(&mut self, at: usize) {
         let (id, slot) = self.live[at];
         let body = self.slots[slot].body.as_deref_mut().unwrap();
-        if !body.is_sound() {
+        if !body.settle() {
             body.recover();
             self.bad_states += 1;
         }
         self.ledger.limited += body.limit_speed(DVec3::ZERO, MAX_SPEED);
-        body.hold_back();
         if !body.note_pose() {
             // Moved by hand, so contacts have to be searched from nothing.
             self.forget_contacts(id);
@@ -669,7 +670,8 @@ impl World {
             limited += part.limit_speed(DVec3::ZERO, MAX_SPEED);
             // A part lies in the box of its ship and moves as that did, so what holds for one holds for the
             // other.
-            debug_assert!(part.is_sound());
+            let fits = part.settle();
+            debug_assert!(fits);
             let id = self.ids[0].next().expect("there were enough for all");
             if self.ids[0].is_empty() {
                 self.ids.pop_front();
@@ -862,15 +864,20 @@ impl World {
     fn split_loose(&mut self, parallel: bool) {
         // Who comes first gets ids first; for whom they do not suffice, that waits.
         let mut left = self.ids_left();
+        let loose = |&(_, slot): &(u64, usize)| {
+            let hull = &self.slots[slot].body.as_ref()?.hull;
+            hull.loose.then(|| Self::most_parts(hull))
+        };
+        // A mended ship may only seem to be in pieces. If ids are short it must not hold any.
+        let short = self.live.iter().filter_map(loose).sum::<u64>() > left;
         for &(_, slot) in &self.live {
             let body = self.slots[slot].body.as_deref_mut().unwrap();
-            let most = Self::most_parts(&body.hull);
-            body.parts = body.hull.loose && most <= left;
-            if body.parts {
-                left -= most;
-            } else {
+            if short {
                 body.hull.recheck();
             }
+            let most = Self::most_parts(&body.hull);
+            body.parts = body.hull.loose && most <= left;
+            left -= if body.parts { most } else { 0 };
         }
         let due = |slot: &Slot| slot.body.as_ref().is_some_and(|b| b.parts);
         if !self.slots.iter().any(due) {

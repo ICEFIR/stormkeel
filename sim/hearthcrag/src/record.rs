@@ -95,7 +95,7 @@ impl Record {
             body.pos += shift;
             body.vel += self.spin.cross(shift);
         }
-        if !body.is_sound() {
+        if !body.settle() {
             return Err(Stale::Place);
         }
         Ok(Box::new(body))

@@ -311,17 +311,23 @@ impl Body {
         true
     }
 
-    /// The ship as the host stores it.
+    /// The ship as the host stores it. If the host has just set a state that cannot be, this is the last
+    /// one that can, as it would be after the next step.
     pub fn record(&self, tick: u64) -> Record {
+        let motion = &self.motion;
+        let (pos, rot, vel, spin) = match self.fit() {
+            Some((pos, rot)) => (pos, rot, motion.vel, motion.spin),
+            None => self.last_sound(),
+        };
         Record {
             id: self.id,
             loads: Record::mark(&self.loads),
             room: self.hull.room(),
             centre: self.centre(),
-            pos: self.motion.pos,
-            vel: self.motion.vel,
-            rot: self.motion.rot,
-            spin: self.motion.spin,
+            pos,
+            vel,
+            rot,
+            spin,
             fingerprint: self.hull.fingerprint(),
             tick,
         }
@@ -344,9 +350,13 @@ impl Body {
     /// Puts the hull where its host origin is at `origin`.
     pub(crate) fn place(&mut self, origin: DVec3, rot: DQuat) {
         self.refresh();
+        (self.motion.pos, self.motion.rot) = (self.centre_from(origin, rot), rot);
+    }
+
+    /// Where the centre of mass is if the host origin is at `origin`.
+    fn centre_from(&self, origin: DVec3, rot: DQuat) -> DVec3 {
         let host_zero = DVec3::from_array(self.hull.origin.map(|v| -v as f64));
-        self.motion.rot = rot;
-        self.motion.pos = origin - rot * (host_zero - self.com);
+        origin - rot * (host_zero - self.com)
     }
 
     /// The body of a part that broke off this one, moving exactly as it did while attached.
@@ -595,9 +605,10 @@ impl Body {
         self.turn(h);
     }
 
-    /// The world box around all cells the ship may ever have. Whatever breaks off has its own inside.
-    fn reach(&self) -> [DVec3; 2] {
-        let f = self.frame();
+    /// The world box around all cells the ship may ever have, if it were at another pose. Whatever breaks
+    /// off has its own inside.
+    fn reach(&self, pos: DVec3, rot: DQuat) -> [DVec3; 2] {
+        let f = self.frame_at(pos, rot);
         let [lo, hi] = self.hull.room();
         let [lo, hi] = [lo, hi].map(|c| DVec3::from_array(self.hull.to_hull(c).map(f64::from)));
         let (centre, h) = (f.apply((lo + hi) * 0.5), (hi - lo) * 0.5);
@@ -605,18 +616,26 @@ impl Body {
         [centre - half, centre + half]
     }
 
-    /// Keeps the ship in the world.
-    pub(crate) fn hold_back(&mut self) {
+    /// The nearest position in which the ship is in the world.
+    fn held(&self, pos: DVec3, rot: DQuat) -> DVec3 {
         // No cell and no load is further than this from the centre of mass.
         const NEAR: f64 = 8.0 * MAX_LENGTH as f64;
-        if self.motion.pos.abs().max_element() > FAR - NEAR {
-            let [lo, hi] = self.reach();
-            let over = (hi - FAR).max(DVec3::ZERO) + (lo + FAR).min(DVec3::ZERO);
-            // A hair is rounding. A ship that was held back once is not moved again.
-            if over.abs().max_element() > 1e-3 {
-                self.motion.pos -= over;
-            }
+        if pos.abs().max_element() <= FAR - NEAR {
+            return pos;
         }
+        let [lo, hi] = self.reach(pos, rot);
+        let over = (hi - FAR).max(DVec3::ZERO) + (lo + FAR).min(DVec3::ZERO);
+        // A hair is rounding. A ship that was held back once is not moved again.
+        if over.abs().max_element() > 1e-3 {
+            pos - over
+        } else {
+            pos
+        }
+    }
+
+    /// Keeps a ship that moved in the world.
+    pub(crate) fn hold_back(&mut self) {
+        self.motion.pos = self.held(self.motion.pos, self.motion.rot);
     }
 
     /// Free rotation by the implicit midpoint rule in the turning frame. Energy and momentum are both
@@ -654,11 +673,16 @@ impl Body {
         self.sound = (origin, self.motion.rot, self.motion.vel, self.motion.spin);
     }
 
+    fn last_sound(&self) -> (DVec3, DQuat, DVec3, DVec3) {
+        let (origin, rot, vel, spin) = self.sound;
+        (self.centre_from(origin, rot), rot, vel, spin)
+    }
+
     /// Returns to the last sound state.
     pub(crate) fn recover(&mut self) {
-        let (origin, rot, vel, spin) = self.sound;
-        self.place(origin, rot);
-        (self.motion.vel, self.motion.spin) = (vel, spin);
+        let m = &mut Motion::clone(&self.motion);
+        (m.pos, m.rot, m.vel, m.spin) = self.last_sound();
+        std::mem::swap(&mut self.motion, m);
     }
 
     /// Forgets loads that are absurd or not numbers, and engines without a block. Returns whether there
@@ -688,32 +712,39 @@ impl Body {
             && self.motion.rot.is_finite()
     }
 
-    /// Whether the state is one the engine can go on from. This is the one check for ships that enter, come
-    /// back or live. A part passes if its ship does: it moves as that did, and its box lies inside. Speed is
-    /// not checked, because too much of it is only cut down.
-    pub(crate) fn is_sound(&self) -> bool {
-        let speeds = self
-            .motion
-            .vel
-            .abs()
-            .max(self.motion.spin.abs())
-            .max_element();
-        self.is_finite()
-            // Rounding may put a corner a hair outside.
-            && self.reach().iter().all(|c| c.abs().max_element() <= FAR + 1.0)
-            && (self.motion.rot.length_squared() - 1.0).abs() < ROUNDED
-            && speeds <= 1e12
+    /// The pose that the ship has once it is put right, or nothing if its state is not one the engine can
+    /// go on from. This is the one entrance for ships that come in, come back, live, or are stored: what it
+    /// gives is what is kept, and it gives that back unchanged. First comes the attitude, because a rounded
+    /// one makes a ship seem larger or smaller, then the edge of the world. A part passes if its ship does:
+    /// it moves as that did, and its box lies inside. Speed is not checked, because too much of it is only
+    /// cut down.
+    pub(crate) fn fit(&self) -> Option<(DVec3, DQuat)> {
+        let m = &self.motion;
+        let speeds = m.vel.abs().max(m.spin.abs()).max_element();
+        let whole = (m.rot.length_squared() - 1.0).abs() < ROUNDED;
+        if !self.is_finite() || !whole || speeds > 1e12 {
+            return None;
+        }
+        let rot = unit(m.rot);
+        // Within a block it counts as rounding, and the ship is held back.
+        let inside = |c: DVec3| c.abs().max_element() <= FAR + 1.0;
+        let inside = self.reach(m.pos, rot).into_iter().all(inside);
+        inside.then(|| (self.held(m.pos, rot), rot))
+    }
+
+    /// Takes on that pose. Returns false and changes nothing if there is none.
+    pub(crate) fn settle(&mut self) -> bool {
+        let fit = self.fit();
+        if let Some(pose) = fit {
+            (self.motion.pos, self.motion.rot) = pose;
+        }
+        fit.is_some()
     }
 
     /// Makes the present pose the one the engine knows about. Returns whether it already was.
     pub(crate) fn note_pose(&mut self) -> bool {
-        let known = self.seen == (self.motion.pos, self.motion.rot);
-        if !known {
-            // An attitude from the host may be rounded. Only a unit quaternion is a pure rotation.
-            self.motion.rot = unit(self.motion.rot);
-        }
-        self.seen = (self.motion.pos, self.motion.rot);
-        known
+        let pose = (self.motion.pos, self.motion.rot);
+        std::mem::replace(&mut self.seen, pose) == pose
     }
 
     /// Ticks the ship was moved through. It counts substeps, so a part of a tick would show.

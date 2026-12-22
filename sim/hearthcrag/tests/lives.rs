@@ -224,6 +224,16 @@ impl Host {
     }
 }
 
+/// An attitude as a host may have it: rounded, so not quite of length one.
+fn rounded(roll: &mut impl FnMut(u64) -> u64) -> DQuat {
+    let mut part = || roll(2001) as f64 / 1000.0 - 1.0;
+    let rot = match (part(), part(), part(), part()) {
+        (x, y, z, w) if x * x + y * y + z * z + w * w > 0.01 => DQuat::from_xyzw(x, y, z, w),
+        _ => DQuat::IDENTITY,
+    };
+    rot.normalize() * (1.0 + part() * 4.9e-4)
+}
+
 /// Ships are hit, mined, rammed, split, parked and saved in any order, and the server crashes in between.
 /// No id is ever given twice, nothing dead comes back, and every save can be loaded.
 #[test]
@@ -259,6 +269,7 @@ fn names_and_deaths_survive_crashes() {
                 let mut b = ship(size, pos);
                 b.vel = DVec3::new(at(roll(60)), at(roll(60)), at(roll(60))) * 6.0;
                 b.spin = DVec3::Y * roll(3) as f64;
+                b.rot = rounded(&mut roll);
                 let on = size.map(|v| v / 2);
                 let at = DVec3::new(roll(40) as f64, 0.5, 0.5);
                 assert!(b.set_load(Load {
@@ -278,6 +289,12 @@ fn names_and_deaths_survive_crashes() {
                 }
             } else {
                 let (h, id) = live[roll(live.len() as u64) as usize];
+                if roll(3) == 0 {
+                    // The host sets a ship somewhere, with an attitude from its own files.
+                    let mut b = world.get_mut(h).unwrap();
+                    b.rot = rounded(&mut roll);
+                    b.pos.x += roll(80) as f64 * if roll(2) == 0 { -0.5 } else { 0.5 };
+                }
                 let list = world.get(h).unwrap().hull().block_list();
                 let mut cells: Vec<_> = match roll(6).saturating_sub(3) {
                     // A cut across, all but some, or a few.
@@ -361,7 +378,7 @@ fn names_and_deaths_survive_crashes() {
                     .count();
             }
             // Often too late.
-            if world.ids_left() < 5 && roll(8) == 0 {
+            if world.ids_left() < 5 && roll(20) == 0 {
                 assert!(world.grant(host.block(6)));
             }
             if roll(12) == 0 {
@@ -380,4 +397,143 @@ fn names_and_deaths_survive_crashes() {
     }
     println!("{parts} parts, {deaths} deaths, {crashes} crashes, {waits} waits for ids");
     assert!(parts > 500 && deaths > 500 && crashes > 500 && waits > 100);
+}
+
+/// What is stored about a ship but for its name.
+fn nameless(b: &Body) -> Vec<u8> {
+    let mut bytes = b.record(0).to_bytes().to_vec();
+    bytes.drain(28..36);
+    bytes
+}
+
+/// The pose that is checked is the pose that is kept. A long ship at the edge seems shorter if its attitude
+/// is a little too short, so the attitude has to be put right first.
+#[test]
+fn a_rounded_attitude_does_not_reach_over_the_edge() {
+    let long = || {
+        let mut b = ship([2048, 4, 4], DVec3::ZERO);
+        b.pos = DVec3::X * (FAR - 1022.5);
+        b.rot = DQuat::from_xyzw(0.0, 0.0, 0.99955, 0.0);
+        b
+    };
+    let mut world = scenery::world(empty_sky(), SPACE, 1);
+    assert!(
+        world.insert(1, long()).is_err(),
+        "it reaches 1.5 blocks over the edge"
+    );
+    let cut: Vec<_> = (0..16).map(|i| [1000, i % 4, i / 4]).collect();
+    // The same through the back door, then parked, split at once, or split in a step.
+    for way in 0..3 {
+        for off in [0.0, 1.0, 1.4, 1.6, 40.0] {
+            let mut world = scenery::world(empty_sky(), SPACE, 1);
+            let h = world.insert(1, ship([2048, 4, 4], DVec3::ZERO)).unwrap();
+            let mut b = world.get_mut(h).unwrap();
+            (b.pos, b.rot) = (long().pos - DVec3::X * off, long().rot);
+            match way {
+                0 => {
+                    world.park(h).unwrap();
+                    world.step().unwrap();
+                    let b = world.parked(1).unwrap();
+                    assert_eq!(nameless(&stored(b)), nameless(b));
+                    continue;
+                }
+                1 => assert_eq!(world.break_blocks(h, &cut).unwrap().severed.len(), 1),
+                _ => drop(world.hit(h, &cut)),
+            }
+            // Between two calls and after a step.
+            for _ in 0..2 {
+                for (_, b) in world.bodies() {
+                    assert_eq!(
+                        nameless(&stored(b)),
+                        nameless(b),
+                        "way {way}, {off} from the edge"
+                    );
+                }
+                world.step().unwrap();
+            }
+            assert_eq!(world.bodies().count(), 2);
+        }
+    }
+}
+
+/// Putting a pose right once is enough: stored and brought back any number of times, not one bit changes.
+/// What is no attitude at all is refused.
+#[test]
+fn a_kept_pose_is_never_touched_again() {
+    let mut state = 7u64;
+    let mut roll = move |n: u64| {
+        state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let z = (state ^ state >> 30).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        let z = (z ^ z >> 27).wrapping_mul(0x94d0_49bb_1331_11eb);
+        (z ^ z >> 31) % n
+    };
+    let mut world = World::new(empty_sky(), SPACE, 1);
+    let (mut kept, mut refused) = (0, 0);
+    for id in 0..20_000 {
+        let mut b = ship([1 + roll(40) as i32, 2, 3], DVec3::ZERO);
+        b.rot = rounded(&mut roll);
+        // Some lie within a block of the edge, on either side of it.
+        let edge = [0.0, FAR - 25.0, -FAR + 25.0][roll(3) as usize];
+        b.pos = DVec3::new(edge, 3.0, edge) + DVec3::X * (roll(50_000) as f64 / 1000.0 - 25.0);
+        let Ok(h) = world.insert(id, b) else {
+            refused += 1;
+            continue;
+        };
+        kept += 1;
+        let first = world.remove(h).unwrap();
+        let mut again = stored(&first);
+        for _ in 0..3 {
+            let h = world.insert(id, again).unwrap();
+            let b = world.remove(h).unwrap();
+            assert_eq!(nameless(&b), nameless(&first));
+            again = stored(&b);
+        }
+    }
+    assert!(kept > 10_000 && refused > 1000, "{kept} {refused}");
+    let bad = [
+        DQuat::from_xyzw(0.0, 0.0, 0.0, 0.0),
+        DQuat::from_xyzw(f64::NAN, 0.0, 0.0, 1.0),
+    ];
+    let bad = bad.into_iter().chain([
+        DQuat::from_xyzw(f64::INFINITY, 0.0, 0.0, 1.0),
+        DQuat::from_xyzw(0.0, 0.0, 0.0, 1.01),
+        DQuat::from_xyzw(1e-200, 0.0, 0.0, 0.0),
+    ]);
+    for rot in bad {
+        let mut b = ship([3; 3], DVec3::ZERO);
+        b.rot = rot;
+        assert!(world.insert(1 << 30, b).is_err(), "{rot}");
+        let hull = Hull::build(&solid_box([3; 3]), palette()).unwrap();
+        let b = Body::new(hull, DVec3::ZERO, rot);
+        assert!(world.insert(1 << 30, Box::new(b)).is_err(), "{rot}");
+    }
+}
+
+/// A ship that was cut and mended looks as if it might part. It must not take ids that another ship needs,
+/// or a world would go on in another way than the same world from disk.
+#[test]
+fn a_mended_ship_does_not_hold_up_another() {
+    let cells: Vec<[i32; 3]> = (0..16).map(|i| [8, i % 4, i / 4]).collect();
+    let set = |material| {
+        cells
+            .iter()
+            .map(|&at| Block { at, material })
+            .collect::<Vec<_>>()
+    };
+    let mut world = World::new(empty_sky(), SPACE, 1);
+    let a = world.insert(1, ship([17, 4, 4], DVec3::ZERO)).unwrap();
+    let b = world.insert(2, ship([17, 4, 4], DVec3::Y * 50.0)).unwrap();
+    world.edit(a, &set(0)).unwrap().unwrap();
+    world.edit(a, &set(PLATE)).unwrap().unwrap();
+    world.hit(b, &cells);
+    let mut again = World::new(empty_sky(), SPACE, 1);
+    for (_, b) in world.bodies() {
+        again.insert(b.id(), stored(b)).unwrap();
+    }
+    for w in [&mut world, &mut again] {
+        assert!(w.grant(50..52));
+        w.step().unwrap();
+        let ids: Vec<u64> = w.bodies().map(|(_, b)| b.id()).collect();
+        assert_eq!((ids, w.ids_left()), (vec![1, 2, 50], 1));
+    }
 }
