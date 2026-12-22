@@ -7,6 +7,7 @@ use neutron_sim::handles::SlotHandle;
 use crate::body::{Body, Env};
 use crate::contact::{Rigid, ball_touches};
 use crate::grid::Shape;
+use crate::ground::Piece;
 use crate::world::{MAX_SPEED, TICK, World};
 
 const RADIUS: f64 = 0.3;
@@ -51,12 +52,23 @@ pub(crate) struct Obstacle {
 pub(crate) struct Near {
     around: Vec<Obstacle>,
     ships: Vec<SlotHandle>,
+    /// The ground around the character.
+    ground: Piece,
+}
+
+impl Near {
+    /// Copies the ground that a character may touch on its way between two places.
+    fn look(&mut self, world: &World, from: DVec3, to: DVec3) {
+        let room = (to - from).abs() + 4.0;
+        self.ground.cut(&world.terrain, from - room, from + room);
+    }
 }
 
 /// The obstacles around a character and the world they are in.
 #[derive(Clone, Copy)]
 struct Around<'w> {
     world: &'w World,
+    ground: &'w Piece,
     list: &'w [Obstacle],
 }
 
@@ -64,7 +76,7 @@ impl<'w> Around<'w> {
     fn iter(self) -> impl Iterator<Item = (usize, &'w Obstacle, &'w Shape)> {
         let shape = |o: &Obstacle| match o.owner {
             Some(h) => &self.world.get(h).unwrap().hull.shape,
-            None => &self.world.terrain.shape,
+            None => &self.ground.shape,
         };
         self.list
             .iter()
@@ -111,14 +123,20 @@ impl Character {
 
     /// After a split, stays with whichever part still holds the block underfoot.
     pub(crate) fn follow_split(&mut self, world: &World, old: SlotHandle, severed: &[SlotHandle]) {
+        let nothing = Piece::default();
         let holds = |h: &SlotHandle| {
             let hull = &world.get(*h).unwrap().hull;
             let obstacle = Obstacle {
                 owner: Some(*h),
                 frame: host_frame(hull.origin),
             };
-            let list = &[obstacle];
-            ground_below(Around { world, list }, self.pos, 0.2).is_some()
+            let (list, ground) = (&[obstacle], &nothing);
+            let around = Around {
+                world,
+                ground,
+                list,
+            };
+            ground_below(around, self.pos, 0.2).is_some()
         };
         self.aboard = std::iter::once(&old)
             .chain(severed)
@@ -144,9 +162,15 @@ impl Character {
     fn walk(&mut self, world: &World, near: &mut Near) {
         let ship = self.aboard.and_then(|h| world.get(h));
         let deck_up = ship.map_or(1.0, |b| (b.rot * DVec3::Y).y);
-        obstacles(world, ship, self.world_pos(world), &mut near.around);
-        let list = &near.around[..];
-        let around = Around { world, list };
+        let at = self.world_pos(world);
+        near.look(world, at, at + DVec3::splat(MAX_WALK * TICK));
+        obstacles(world, ship, at, near);
+        let (list, ground) = (&near.around[..], &near.ground);
+        let around = Around {
+            world,
+            ground,
+            list,
+        };
         let mut p = self.pos;
         let below = ground_below(around, p, 0.1).filter(|_| deck_up >= FOOTING);
         let mut footing = below.is_some();
@@ -217,7 +241,12 @@ impl Character {
         let start_vel = self.vel;
         self.vel.y -= env.gravity * TICK;
         let travel = (start_vel + self.vel) * 0.5 * TICK;
-        let Near { around, ships } = near;
+        near.look(world, self.pos, self.pos + travel);
+        let Near {
+            around,
+            ships,
+            ground,
+        } = near;
         ships.clear();
         let close = world
             .bodies()
@@ -236,7 +265,7 @@ impl Character {
             let s = k as f64 / steps;
             self.pos += travel / steps;
             around.clear();
-            around.push(terrain(world));
+            around.push(terrain(ground));
             around.extend(ships.iter().map(|&h| {
                 let b = world.get(h).unwrap();
                 let (pos, rot) = before
@@ -250,8 +279,12 @@ impl Character {
                     frame,
                 }
             }));
-            let list = &around[..];
-            let around = Around { world, list };
+            let (list, ground) = (&around[..], &*ground);
+            let around = Around {
+                world,
+                ground,
+                list,
+            };
             let Some((normal, _, hit)) = deepest(around, self.pos) else {
                 continue;
             };
@@ -283,10 +316,10 @@ fn host_frame(origin: [i32; 3]) -> Rigid {
     }
 }
 
-fn terrain(world: &World) -> Obstacle {
+fn terrain(ground: &Piece) -> Obstacle {
     Obstacle {
         owner: None,
-        frame: world.terrain.frame(),
+        frame: ground.frame(),
     }
 }
 
@@ -298,9 +331,10 @@ fn is_close(b: &Body, p: DVec3, travel: f64) -> bool {
 }
 
 /// Everything near `at`, in the host coordinates of `ship`, or in world space without one.
-fn obstacles(world: &World, ship: Option<&Body>, at: DVec3, list: &mut Vec<Obstacle>) {
+fn obstacles(world: &World, ship: Option<&Body>, at: DVec3, near: &mut Near) {
+    let list = &mut near.around;
     list.clear();
-    list.push(terrain(world));
+    list.push(terrain(&near.ground));
     let near = world
         .bodies()
         .filter(|(_, b)| is_close(b, at, MAX_WALK * TICK));
@@ -332,7 +366,7 @@ fn deepest(around: Around, p: DVec3) -> Option<(DVec3, f64, usize)> {
         for k in 0..BALLS {
             let ball = p + DVec3::Y * ((HEIGHT - 2.0 * RADIUS) * k as f64 / (BALLS - 1) as f64);
             ball_touches(
-                shape.into(),
+                shape,
                 o.frame.invert(ball),
                 RADIUS,
                 0.0,
@@ -369,7 +403,7 @@ fn ground_below(around: Around, p: DVec3, reach: f64) -> Option<(f64, usize)> {
         let (mut best, mut owner) = (f64::INFINITY, 0);
         for (i, o, shape) in around.iter() {
             let ball = o.frame.invert(p - DVec3::Y * down);
-            ball_touches(shape.into(), ball, RADIUS, 0.1, |_, normal, gap| {
+            ball_touches(shape, ball, RADIUS, 0.1, |_, normal, gap| {
                 let up = (o.frame.rot * normal).y;
                 if up >= FOOTING {
                     let drop = gap / up;

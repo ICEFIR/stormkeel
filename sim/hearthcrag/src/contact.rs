@@ -2,7 +2,7 @@
 //! body is the exact union of its unit cubes. A ball has one clear closest point on that union, so
 //! seams between coplanar blocks never produce a false normal.
 
-use glam::{DMat3, DVec3, IVec3};
+use glam::{DMat3, DVec3};
 
 use crate::digest::digested;
 use crate::grid::{BRICK, BitGrid, Shape};
@@ -38,78 +38,6 @@ impl Rigid {
             rot: back * self.rot,
             shift: back * (self.shift - base.shift),
         }
-    }
-}
-
-/// Terrain cells a contact group dug out this tick. The terrain itself is shared between threads and
-/// only changes when the tick ends.
-#[derive(Default)]
-pub struct Dug {
-    /// As large as the terrain, but memory is only taken where something was dug.
-    gone: Option<BitGrid>,
-    pub cells: Vec<[i32; 3]>,
-    /// Smallest box around the cells.
-    lo: IVec3,
-    hi: IVec3,
-}
-
-impl Dug {
-    pub fn add(&mut self, shape: &Shape, c: [i32; 3]) {
-        let dims = shape.solid.dims;
-        let gone = self.gone.take().filter(|g| g.dims == dims);
-        let mut gone = gone.unwrap_or_else(|| BitGrid::new(dims));
-        gone.set(c, true);
-        self.gone = Some(gone);
-        let at = IVec3::from_array(c);
-        (self.lo, self.hi) = if self.cells.is_empty() {
-            (at, at)
-        } else {
-            (self.lo.min(at), self.hi.max(at))
-        };
-        self.cells.push(c);
-    }
-
-    pub fn clear(&mut self) {
-        for c in self.cells.drain(..) {
-            self.gone.as_mut().unwrap().set(c, false);
-        }
-    }
-
-    /// The dug ones among the 27 cells around `c`, in the order of [`BitGrid::around`].
-    #[inline]
-    fn around(&self, c: [i32; 3]) -> u32 {
-        let at = IVec3::from_array(c);
-        let far = at.cmplt(self.lo - 1).any() || at.cmpgt(self.hi + 1).any();
-        match &self.gone {
-            Some(gone) if !self.cells.is_empty() && !far => gone.around(c),
-            _ => 0,
-        }
-    }
-}
-
-/// The cubes that balls collide with.
-#[derive(Clone, Copy)]
-pub struct Target<'a> {
-    pub shape: &'a Shape,
-    pub dug: Option<&'a Dug>,
-}
-
-impl<'a> From<&'a Shape> for Target<'a> {
-    fn from(shape: &'a Shape) -> Self {
-        Self { shape, dug: None }
-    }
-}
-
-impl Target<'_> {
-    #[inline]
-    pub fn solid(&self, c: [i32; 3]) -> bool {
-        let gone = |d: &Dug| d.gone.as_ref().is_some_and(|g| g.get(c));
-        self.shape.solid.get(c) && !self.dug.is_some_and(gone)
-    }
-
-    #[inline]
-    fn around(&self, c: [i32; 3]) -> u32 {
-        self.shape.solid.around(c) & !self.dug.map_or(0, |d| d.around(c))
     }
 }
 
@@ -155,19 +83,19 @@ fn cell_of(grid: &BitGrid, p: DVec3) -> Option<[i32; 3]> {
 /// Calls `emit(feature, normal, gap)` for each separate feature of `target` within `reach` of a ball.
 #[inline]
 pub fn ball_touches(
-    target: Target,
+    target: &Shape,
     p: DVec3,
     radius: f64,
     reach: f64,
     mut emit: impl FnMut(u32, DVec3, f64),
 ) {
-    let Some(c) = cell_of(&target.shape.solid, p) else {
+    let Some(c) = cell_of(&target.solid, p) else {
         return;
     };
-    if !target.shape.near.get(c) {
+    if !target.near.get(c) {
         return;
     }
-    let near = target.around(c);
+    let near = target.solid.around(c);
     let low = p - DVec3::from_array(c.map(f64::from));
     let solid = |i: usize| near >> i & 1 != 0;
     if solid(13) {
@@ -226,7 +154,7 @@ pub fn ball_touches(
 }
 
 /// Shortest straight way from inside a solid cell to open space.
-fn way_out(target: Target, c: [i32; 3], low: DVec3) -> Option<(u32, DVec3, f64)> {
+fn way_out(target: &Shape, c: [i32; 3], low: DVec3) -> Option<(u32, DVec3, f64)> {
     let mut best: Option<(u32, DVec3, f64)> = None;
     for a in 0..3 {
         for (side, sign) in [(0u32, -1), (1, 1)] {
@@ -238,7 +166,7 @@ fn way_out(target: Target, c: [i32; 3], low: DVec3) -> Option<(u32, DVec3, f64)>
                 }
                 let mut n = c;
                 n[a] += sign * k;
-                if !target.solid(n) {
+                if !target.solid.get(n) {
                     let mut normal = DVec3::ZERO;
                     normal[a] = sign as f64;
                     best = Some((27 + a as u32 * 2 + side, normal, depth));
@@ -251,12 +179,17 @@ fn way_out(target: Target, c: [i32; 3], low: DVec3) -> Option<(u32, DVec3, f64)>
 }
 
 fn index(dims: [i32; 3], c: [i32; 3]) -> u32 {
-    ((c[2] * dims[1] + c[1]) * dims[0] + c[0]) as u32
+    let ([nx, ny, _], [x, y, z]) = (dims.map(|v| v as u32), c.map(|v| v as u32));
+    (z * ny + y) * nx + x
 }
 
 pub fn cell_at(shape: &Shape, i: u32) -> [i32; 3] {
-    let (i, [x, y, _]) = (i as i32, shape.solid.dims);
-    [i % x, i / x % y, i / (x * y)]
+    cell_in(shape.solid.dims, i)
+}
+
+pub(crate) fn cell_in(dims: [i32; 3], i: u32) -> [i32; 3] {
+    let [x, y, _] = dims.map(|v| v as u32);
+    [i % x, i / x % y, i / (x * y)].map(|v| v as i32)
 }
 
 /// Tests boxes of ball centres against the cells near a target.
@@ -424,7 +357,7 @@ pub fn spread(n: usize) -> impl Iterator<Item = usize> {
 /// many bricks it looked at.
 pub fn touches(
     balls: &Shape,
-    target: Target,
+    target: &Shape,
     map: &Rigid,
     bricks: impl Iterator<Item = u32>,
     sample: Sample,
@@ -432,7 +365,7 @@ pub fn touches(
     out: &mut Vec<Touch>,
 ) -> usize {
     let [nx, ny, _] = balls.solid.dims;
-    let cull = Cull::new(target.shape, map);
+    let cull = Cull::new(target, map);
     let mut looked = 0;
     for brick in bricks {
         if out.len() >= most {
@@ -470,7 +403,7 @@ pub fn touches(
                             if out.len() >= most {
                                 return;
                             }
-                            let mut c = cell_of(&target.shape.solid, p).unwrap();
+                            let mut c = cell_of(&target.solid, p).unwrap();
                             if feature < 27 {
                                 let f = feature as i32;
                                 c = [c[0] + f % 3 - 1, c[1] + f / 3 % 3 - 1, c[2] + f / 9 - 1];
@@ -480,7 +413,7 @@ pub fn touches(
                                 point: p - normal * (BALL + gap * 0.5),
                                 normal,
                                 gap,
-                                cell: index(target.shape.solid.dims, c),
+                                cell: index(target.solid.dims, c),
                             });
                         });
                     }
