@@ -106,11 +106,6 @@ def default_state(m: Material, shape: str) -> dict[str, str]:
     return SHAPE_DEFAULTS[shape] | look
 
 
-def find(name: str) -> tuple[Material, str] | None:
-    """Material and shape of one of these ids, given without its namespace; nothing for our machines."""
-    return next(((m, s) for m in BLOCKS for s in m.shapes if block_id(m, s) == name), None)
-
-
 def _tex(name: str) -> str:
     return f"{NS}:block/{name}"
 

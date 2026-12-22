@@ -125,7 +125,7 @@ public final class BuildingBlockGameTests {
         return recipe.matches(input, level) ? recipe.assemble(input, level.registryAccess()) : ItemStack.EMPTY;
     }
 
-    /** The list also says how a new block looks and how bright each state is; pictures of ships rely on it. */
+    /** The list also says how a new block looks and how bright each state is. */
     @GameTest(template = "empty")
     public static void defaultStatesAndLightMatchTheCatalogue(GameTestHelper helper) {
         JsonObject blocks = catalogue().getAsJsonObject("blocks");
