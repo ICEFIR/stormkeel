@@ -184,6 +184,9 @@ pub struct Body {
     /// Whether it has ever moved in a world, or comes from a ship that has, and why it does not move now.
     pub(crate) entered: bool,
     pub(crate) waits: Option<Waits>,
+    /// The cell of the ground that was found inside the ship, and its pose then. It is there as long as neither
+    /// the ship nor its copy of the ground changes, and finding it takes long.
+    pub(crate) inside: Option<(DVec3, DQuat, [i32; 3])>,
     /// By key.
     pub(crate) loads: Vec<Load>,
     motion: Motion,
@@ -233,6 +236,7 @@ digested!(Body {
     limit: "set again before use",
     parts: "set again before use",
     waits: "decided again every tick",
+    inside: "only shortens a look",
     age: "nothing reads it but the host",
 });
 
@@ -245,6 +249,7 @@ impl Body {
             ground: Piece::default(),
             entered: false,
             waits: None,
+            inside: None,
             loads: Vec::new(),
             motion: Motion {
                 engines: Vec::new(),
@@ -317,6 +322,7 @@ impl Body {
     /// Follows a change of blocks or loads. Every point of the ship keeps its velocity. What the host wrote
     /// has to have come through [`Body::enter`] before.
     pub(crate) fn follow_hull(&mut self) {
+        self.inside = None;
         let old = self.com;
         let untouched = self.is_where_seen();
         self.refresh();

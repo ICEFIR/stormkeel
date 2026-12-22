@@ -662,3 +662,49 @@ fn damage_does_not_bring_back_a_ship_that_has_stopped() {
     assert!((b.vel.x - 678.778_668).abs() < 1e-5, "{}", b.vel);
     assert_eq!((b.vel.y, b.vel.z, b.spin), (0.0, 0.0, DVec3::ZERO));
 }
+
+/// A ship that is stuck is only looked at again when something changed. Whatever that is, it is noticed.
+#[test]
+fn a_stuck_ship_notices_every_way_out() {
+    for way in 0..5 {
+        let mut world = world(env(), 1);
+        world.send_ground(&flat(-6..6)).unwrap();
+        world
+            .edit_terrain(&[([3, 40, 3], Ground::Hard), ([5, 40, 3], Ground::Hard)])
+            .unwrap();
+        let h = ship([8, 4, 8], DVec3::new(1.0, 38.0, 1.0), DVec3::ZERO);
+        let h = world.insert(1, h).unwrap();
+        let waits = |world: &mut World| {
+            world.step().unwrap();
+            world.get(h).unwrap().waits()
+        };
+        for _ in 0..3 {
+            assert_eq!(waits(&mut world), Some(Waits::Inside([3, 40, 3])));
+        }
+        // With its opposite, so that the ship stays where it is.
+        let gone = |x: i32| {
+            [[x, 2, 2], [7 - x, 1, 5]].map(|at| hearthcrag::hull::Block { at, material: 0 })
+        };
+        match way {
+            // One goes and the other is still there.
+            0 => {
+                world.edit_terrain(&[([3, 40, 3], Ground::Empty)]).unwrap();
+                assert_eq!(waits(&mut world), Some(Waits::Inside([5, 40, 3])));
+                world.edit_terrain(&[([5, 40, 3], Ground::Empty)]).unwrap();
+            }
+            1 => world.send_ground(&[air([0, 2, 0])]).unwrap(),
+            2 => world.get_mut(h).unwrap().pos.y += 4.0,
+            // The ship makes room by itself.
+            3 => {
+                world.edit(h, &gone(2)).unwrap().unwrap();
+                assert_eq!(waits(&mut world), Some(Waits::Inside([5, 40, 3])));
+                world.edit(h, &gone(4)).unwrap().unwrap();
+            }
+            _ => world.set_terrain(hearthcrag::scenery::empty_sky()),
+        }
+        assert_eq!(waits(&mut world), None, "way {way}");
+        // Another change far away is none.
+        world.edit_terrain(&[([-60, 3, 3], Ground::Soft)]).unwrap();
+        assert_eq!(waits(&mut world), None);
+    }
+}

@@ -627,15 +627,18 @@ impl Piece {
         self.shape.clear_target([0; 3]);
         (self.hollow, self.whole) = (true, true);
         for at in boxed(first, last) {
-            if let Some(section) = terrain.sections.get(&Key(at)) {
+            // The grid is empty already, and most of a box is air.
+            let section = terrain.section(at);
+            if section.near != Layer::None {
                 self.copy(at, section);
             }
             self.whole &= terrain.knows(at);
         }
     }
 
-    /// Follows changes of the terrain, given all sections that look different now.
-    pub(crate) fn follow(&mut self, terrain: &Terrain, changed: &Changed) {
+    /// Follows changes of the terrain, given all sections that look different now. Tells whether one was here.
+    pub(crate) fn follow(&mut self, terrain: &Terrain, changed: &Changed) -> bool {
+        let mut any = false;
         // They come by rising x.
         let changed = &changed.0;
         let from = changed.partition_point(|c| c[0] < self.extent.first[0]);
@@ -644,8 +647,10 @@ impl Piece {
             if self.extent.holds([at, at]) {
                 self.copy(at, terrain.section(at));
                 self.whole &= terrain.knows(at);
+                any = true;
             }
         }
+        any
     }
 
     fn copy(&mut self, at: [i32; 3], section: &Section) {
@@ -802,7 +807,7 @@ pub(crate) mod tests {
                         terrain.send(sent[i].0, &sent[i].1, &mut changed);
                     }
                     terrain.make_ready(&mut changed);
-                    let follow = |p: &mut Piece| p.follow(&terrain, &changed);
+                    let follow = |p: &mut Piece| _ = p.follow(&terrain, &changed);
                     pieces.iter_mut().for_each(follow);
                     pieces.push(copy(&terrain, &mut roll));
                 }
@@ -814,7 +819,7 @@ pub(crate) mod tests {
                         terrain.set(at, [(within, to)].into_iter(), &mut changed, |_, _| {});
                     }
                     terrain.make_ready(&mut changed);
-                    let follow = |p: &mut Piece| p.follow(&terrain, &changed);
+                    let follow = |p: &mut Piece| _ = p.follow(&terrain, &changed);
                     pieces.iter_mut().for_each(follow);
                 }
                 pieces.push(copy(&terrain, &mut roll));

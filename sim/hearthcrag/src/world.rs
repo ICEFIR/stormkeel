@@ -400,7 +400,7 @@ impl World {
     /// Adds a sound ship under an id that is free.
     fn admit(&mut self, id: u64, mut body: Box<Body>) -> SlotHandle {
         body.id = id;
-        (body.ground, body.waits) = (Piece::default(), None);
+        (body.ground, body.waits, body.inside) = (Piece::default(), None, None);
         body.note_pose();
         body.mark_sound();
         let index = self.free.pop().unwrap_or_else(|| {
@@ -507,7 +507,9 @@ impl World {
     fn follow_ground(&mut self, changed: &mut Changed, moved: &[Moved]) {
         self.terrain.make_ready(changed);
         for body in self.slots.iter_mut().filter_map(|s| s.body.as_mut()) {
-            body.ground.follow(&self.terrain, changed);
+            if body.ground.follow(&self.terrain, changed) {
+                body.inside = None;
+            }
         }
         if moved.is_empty() {
             return;
@@ -575,7 +577,7 @@ impl World {
         self.terrain = terrain;
         for slot in &mut self.slots {
             if let Some(body) = &mut slot.body {
-                body.ground = Piece::default();
+                (body.ground, body.inside) = (Piece::default(), None);
             }
         }
         self.forget_contacts(GROUND);
@@ -609,7 +611,13 @@ impl World {
                 if !body.ground.covers(lo, hi) {
                     body.ground.cut(terrain, lo - SPARE, hi + SPARE);
                 }
-                ground_inside(body).map(Waits::Inside)
+                let (pos, rot) = (body.pos, body.rot);
+                let cell = match body.inside {
+                    Some((p, r, cell)) if (p, r) == (pos, rot) => Some(cell),
+                    _ => ground_inside(body),
+                };
+                body.inside = cell.map(|cell| (pos, rot, cell));
+                cell.map(Waits::Inside)
             };
             body.entered |= body.waits.is_none();
             if body.waits.is_some() {
