@@ -12,6 +12,7 @@ SOLARIC = {
     "canvas_seam": Kind("canvas_seam", "neutron:red_canvas_seam[axis=x]"),   # every third row of a sail
     "amber": Kind("amber", "neutron:brass_window"),
     "enamel": Kind("enamel", "minecraft:red_concrete"),   # painted spokes
+    "glass": Kind("glass", "minecraft:glass"),   # before the works
     "dial": Kind("dial", "minecraft:smooth_quartz"),
 }
 KINDS.update(SOLARIC)

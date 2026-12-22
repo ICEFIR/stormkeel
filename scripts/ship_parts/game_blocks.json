@@ -29,6 +29,7 @@
   "minecraft:deepslate_tile_stairs": {"facing": ["east", "north", "south", "west"], "half": ["bottom", "top"], "shape": ["inner_left", "inner_right", "outer_left", "outer_right", "straight"]},
   "minecraft:deepslate_tile_wall": {"east": ["low", "tall"], "north": ["low", "tall"], "south": ["low", "tall"], "up": ["true"], "west": ["low", "tall"]},
   "minecraft:deepslate_tiles": {},
+  "minecraft:glass": {},
   "minecraft:lantern": {"hanging": ["false", "true"]},
   "minecraft:magma_block": {},
   "minecraft:oak_planks": {},
