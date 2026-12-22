@@ -200,7 +200,9 @@ def rename(root: Path, faction_id: str, new: str, field: str = "name") -> list[s
     """Change a name in the source and in every written page. Returns the changed files.
 
     The old name joins the retired names in docs-check.toml, so a form this missed (a singular, say) fails docs-check.
-    Past decisions keep the names of their day. A name that is already in use is refused before anything is written.
+    Past decisions keep the names of their day. A name that is already in use is refused before anything is written, and
+    so is one that holds another name or sits inside one: with "North Auremark" next to "Auremark", a later rename of the
+    shorter name would also change the longer one in the pages.
     """
     source = root / SOURCE
     text = source.read_text()
@@ -215,9 +217,13 @@ def rename(root: Path, faction_id: str, new: str, field: str = "name") -> list[s
     config = root / "config/docs-check.toml"
     whole_new = re.compile(rf"(?<!\w){re.escape(new)}(?!\w)")
     data = tomllib.loads(text)
-    known = [e[key] for e in [*data["empire"], *data["faction"]] for key in ("name", "town", "ruler", "flagship") if key in e]
-    if new.casefold() in (name.casefold() for name in known):
-        raise SystemExit(f"'{new}' already names something else in {SOURCE}")
+    others = [e[key] for e in [*data["empire"], *data["faction"]] for key in ("name", "town", "ruler", "flagship")
+              if key in e and (e["id"], key) != (faction_id, field)]
+    for other in others:
+        if new.casefold() in other.casefold() or other.casefold() in new.casefold():
+            raise SystemExit(f"'{new}' and '{other}' in {SOURCE} are the same or one holds the other")
+        if old.casefold() in other.casefold():
+            raise SystemExit(f"'{old}' is part of '{other}' in {SOURCE}: rename '{other}' first")
     if where := next((p for p in [*pages, "config/docs-check.toml"] if whole_new.search((root / p).read_text())), None):
         raise SystemExit(f"'{new}' is already used in {where}")
 
