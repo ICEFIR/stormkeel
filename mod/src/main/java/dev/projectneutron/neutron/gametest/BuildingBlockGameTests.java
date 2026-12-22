@@ -9,9 +9,12 @@ import dev.projectneutron.neutron.NeutronMod;
 import dev.projectneutron.neutron.block.line.ConduitBlock;
 import dev.projectneutron.neutron.block.line.SurfaceLine;
 import dev.projectneutron.neutron.block.BuildingBlocks;
+import dev.projectneutron.neutron.block.ClockFaceBlock;
 import dev.projectneutron.neutron.block.CrystalWindowBlock;
+import dev.projectneutron.neutron.block.FishingNetBlock;
 import dev.projectneutron.neutron.block.Fitting;
 import dev.projectneutron.neutron.block.GalleryWindow;
+import dev.projectneutron.neutron.block.GreatClockBlock;
 import dev.projectneutron.neutron.block.PetalGlassVeinBlock;
 import dev.projectneutron.neutron.block.RuneInlayBlock;
 import dev.projectneutron.neutron.block.RunePlateBlock;
@@ -111,6 +114,7 @@ public final class BuildingBlockGameTests {
             helper.assertTrue(block.asItem() instanceof BlockItem, deferred.getId() + " has no item");
             for (BlockState state : block.getStateDefinition().getPossibleStates()) {
                 int count = block instanceof SlabBlock && state.getValue(SlabBlock.TYPE) == SlabType.DOUBLE || block instanceof UprightSlabBlock && state.getValue(UprightSlabBlock.SIDE) == UprightSlabBlock.Side.DOUBLE ? 2
+                    : state.hasProperty(GreatClockBlock.PART) && state.getValue(GreatClockBlock.PART) != GreatClockBlock.MIDDLE ? 0
                     : state.hasProperty(BlockStateProperties.DOWN) && state.getBlock() instanceof SurfaceLine ? (int) SurfaceLine.FACES.values().stream().filter(state::getValue).count() : 1;
                 List<ItemStack> drops = Block.getDrops(state, helper.getLevel(), helper.absolutePos(POS), null, null, pickaxe);
                 helper.assertTrue(
@@ -126,7 +130,7 @@ public final class BuildingBlockGameTests {
     @GameTest(template = "empty")
     public static void everyBuildingBlockIsMinedWithItsOwnTool(GameTestHelper helper) {
         Set<String> byHand = Set.of("blossom_lamp", "crystal_conduit", "crystal_conduit_half", "vermilion_line", "vermilion_border", "gold_line", "gold_border", "honeyglass", "honeyglass_pane", "quenchglass", "quenchglass_pane", "hearth_window_pane", "brass_window_pane", "petal_glass", "petal_glass_panel", "petal_glass_vein",
-            "red_canvas", "red_canvas_slab", "red_canvas_upright_slab", "red_canvas_seam", "red_canvas_seam_slab", "red_canvas_seam_upright_slab", "oxblood_panel");
+            "red_canvas", "red_canvas_slab", "red_canvas_upright_slab", "red_canvas_seam", "red_canvas_seam_slab", "red_canvas_seam_upright_slab", "oxblood_panel", "fishing_net");
         ItemStack wood = new ItemStack(Items.WOODEN_PICKAXE);
         ItemStack stone = new ItemStack(Items.STONE_PICKAXE);
         for (DeferredBlock<? extends Block> block : BuildingBlocks.all()) {
@@ -228,6 +232,7 @@ public final class BuildingBlockGameTests {
         for (DeferredBlock<? extends Block> block : BuildingBlocks.all()) {
             for (BlockState state : block.get().getStateDefinition().getPossibleStates()) {
                 int wanted = state.is(BuildingBlocks.RUNE_PLATE.get()) ? (state.getValue(RunePlateBlock.LIT) ? 7 : 0)
+                    : state.hasProperty(GreatClockBlock.PART) ? (state.getValue(GreatClockBlock.PART) == GreatClockBlock.MIDDLE ? 9 : 0)
                     : state.hasProperty(Fitting.Spire.PART) ? (state.getValue(Fitting.Spire.PART) == Fitting.Spire.Part.TIP ? 6 : 0)
                     : state.hasProperty(ConduitBlock.GLOW) ? List.of(0, 3, 6, 10).get(state.getValue(ConduitBlock.GLOW))
                     : state.hasProperty(RuneInlayBlock.GLOW) ? Map.of(RuneInlayBlock.Glow.DARK, 0, RuneInlayBlock.Glow.DULL, 2, RuneInlayBlock.Glow.LIT, 7).get(state.getValue(RuneInlayBlock.GLOW))
@@ -466,6 +471,81 @@ public final class BuildingBlockGameTests {
         helper.useBlock(POS, helper.makeMockPlayer(GameType.CREATIVE));
         helper.assertTrue(helper.getBlockState(POS).equals(inlay), "an upright player must not change an inlay");
         helper.succeed();
+    }
+
+    /** A small clock looks away from its wall; an empty hand runs it through all 48 quarters of its day, and sneaking skips an hour. */
+    @GameTest(template = "empty")
+    public static void clocksLookAwayFromTheirWallAndCanBeSet(GameTestHelper helper) {
+        ClockFaceBlock clock = BuildingBlocks.CLOCK_FACE.get();
+        for (Direction side : Direction.Plane.HORIZONTAL) {
+            helper.assertTrue(clickedOn(helper, clock, side).getValue(ClockFaceBlock.FACING) == side, clock + " must look " + side);
+        }
+        BlockState start = clock.defaultBlockState();
+        helper.setBlock(POS, start);
+        Player player = helper.makeMockPlayer(GameType.CREATIVE);
+        for (int i = 1; i <= 48; i++) {
+            helper.useBlock(POS, player);
+            BlockState wanted = start.setValue(ClockFaceBlock.HOUR, i / 4 % 12).setValue(ClockFaceBlock.QUARTER, i % 4);
+            helper.assertTrue(helper.getBlockState(POS).equals(wanted), "wanted " + wanted + ", got " + helper.getBlockState(POS));
+        }
+        player.setShiftKeyDown(true);
+        helper.useBlock(POS, player);
+        BlockState later = start.setValue(ClockFaceBlock.HOUR, 1);
+        helper.assertTrue(helper.getBlockState(POS).equals(later), "sneaking must skip an hour, got " + helper.getBlockState(POS));
+        player.getAbilities().mayBuild = false;
+        helper.useBlock(POS, player);
+        helper.assertTrue(helper.getBlockState(POS).equals(later), "a player who may not build must not set a clock");
+        helper.succeed();
+    }
+
+    /** A net hangs from a wall and lies on a floor; sneaking with an empty hand changes the form, and nobody bumps into it. */
+    @GameTest(template = "empty")
+    public static void netsHangOrLieAndNeverBlockTheWay(GameTestHelper helper) {
+        FishingNetBlock net = BuildingBlocks.FISHING_NET.get();
+        helper.assertTrue(clickedOn(helper, net, Direction.UP).getValue(FishingNetBlock.FORM) == FishingNetBlock.Form.HEAP, "on a floor a net is a heap");
+        helper.assertTrue(clickedOn(helper, net, Direction.WEST).getValue(FishingNetBlock.FORM) == FishingNetBlock.Form.WALL, "on a wall a net hangs");
+        helper.assertTrue(clickedOn(helper, net, Direction.WEST).getValue(FishingNetBlock.FACING) == Direction.WEST, "a net lies against the wall it is put on");
+        helper.assertTrue(clickedOn(helper, net, Direction.DOWN).getValue(FishingNetBlock.FORM) == FishingNetBlock.Form.HANGING, "under a ceiling a net hangs free");
+        helper.setBlock(POS, net.defaultBlockState());
+        Player player = helper.makeMockPlayer(GameType.CREATIVE);
+        helper.useBlock(POS, player);
+        helper.assertTrue(helper.getBlockState(POS).equals(net.defaultBlockState()), "an upright player must not change a net");
+        player.setShiftKeyDown(true);
+        for (FishingNetBlock.Form form : List.of(FishingNetBlock.Form.WALL, FishingNetBlock.Form.HANGING, FishingNetBlock.Form.DRAPED, FishingNetBlock.Form.HEAP)) {
+            helper.useBlock(POS, player);
+            helper.assertTrue(helper.getBlockState(POS).getValue(FishingNetBlock.FORM) == form, "wanted " + form + ", got " + helper.getBlockState(POS));
+            helper.assertTrue(helper.getBlockState(POS).getCollisionShape(helper.getLevel(), helper.absolutePos(POS)).isEmpty(), form + " must not block the way");
+        }
+        helper.succeed();
+    }
+
+    /** Put into water, a clock or a net keeps the water; a stream beside it flows round it. */
+    @GameTest(template = "empty", timeoutTicks = 60)
+    public static void waterWashesNeitherClockNorNetAway(GameTestHelper helper) {
+        List<Block> things = List.of(BuildingBlocks.CLOCK_FACE.get(), BuildingBlocks.FISHING_NET.get());
+        for (Block thing : things) {
+            helper.setBlock(POS, Blocks.WATER);
+            BlockState wet = clickedOn(helper, thing, Direction.UP);
+            helper.assertTrue(wet.getFluidState().isSource() && !thing.defaultBlockState().getFluidState().isSource(), wet + " must keep its water");
+        }
+        helper.setBlock(POS, Blocks.AIR);
+        BlockPos.betweenClosed(new BlockPos(0, 0, 0), new BlockPos(3, 1, 4)).forEach(at -> helper.setBlock(at, Blocks.STONE));   // a tub, so that no water runs out
+        for (int i = 0; i < things.size(); i++) {
+            helper.setBlock(new BlockPos(2, 1, 1 + i), things.get(i));
+            helper.setBlock(new BlockPos(1, 1, 1 + i), Blocks.WATER);
+        }
+        helper.runAfterDelay(40, () -> {
+            for (int i = 0; i < things.size(); i++) {
+                helper.assertBlockPresent(things.get(i), new BlockPos(2, 1, 1 + i));
+                helper.setBlock(new BlockPos(1, 1, 1 + i), Blocks.AIR);
+            }
+            helper.succeed();
+        });
+    }
+
+    private static BlockState clickedOn(GameTestHelper helper, Block block, Direction side) {
+        BlockPos pos = helper.absolutePos(POS);
+        return block.getStateForPlacement(new BlockPlaceContext(helper.makeMockPlayer(GameType.CREATIVE), InteractionHand.MAIN_HAND, new ItemStack(block), new BlockHitResult(Vec3.atCenterOf(pos), side, pos, false)));
     }
 
     private static List<BlockState> lights(BlockState window, GalleryWindow.Lights... colors) {

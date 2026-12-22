@@ -1,9 +1,9 @@
 # Stormkeel v0.1 Weapon & Countermeasure Balance Table (Iterated Pass 1)
 # Distinct ordnance identity:
-# - Koldrun (Dwarves): heavy multi-barrel & 800mm Leviathan ballistic cannons + flak
-# - Solaric (Human): physical swarm missiles (VLS/split) + railguns + CIWS
-# - Ilora (Ilora): magical/arcane energy missiles + spell-prism beams + EMP
-# - Raskeel / Fernelis: EMP ambush pods + Spore soft-kill chaff
+# - Koldrun (dwarves): heavy multi-barrel & 800mm Leviathan ballistic cannons + flak
+# - Solaric (humans): Rack Missiles (VLS/split) + railguns + CIWS
+# - Ilora (fae): crystal Starling missiles + spell-prism beams + EMP
+# - Outlaws / forest fae: EMP ambush pods + pollen soft-kill chaff
 
 [[weapon]]
 id = "dwarf_naval_380"
@@ -37,7 +37,7 @@ ammo_cost_per_min = 210.0
 
 [[weapon]]
 id = "human_physical_swarm"
-name = "Solaric Physical swarm VLS/Split Pod"
+name = "Solaric Rack Missile VLS/Split Pod"
 kind = "physical_missile"
 caliber_mm = 160.0
 penetration = 36.0
@@ -67,7 +67,7 @@ ammo_cost_per_min = 85.0
 
 [[weapon]]
 id = "elf_arcane_missile"
-name = "Ilora Arcane Energy Missile"
+name = "Ilora Starling Missile"
 kind = "arcane_missile"
 caliber_mm = 120.0
 penetration = 34.0
@@ -97,7 +97,7 @@ ammo_cost_per_min = 70.0
 
 [[weapon]]
 id = "corsair_emp_pod"
-name = "Raskeel EMP Ambush Pod"
+name = "Outlaw EMP Ambush Pod"
 kind = "emp_missile"
 caliber_mm = 140.0
 penetration = 26.0
@@ -112,7 +112,7 @@ ammo_cost_per_min = 90.0
 
 [[weapon]]
 id = "fernelis_light_autocannon"
-name = "Fernelis High-Velocity Dart Autocannon"
+name = "Forest Fae High-Velocity Dart Autocannon"
 kind = "ballistic"
 caliber_mm = 75.0
 penetration = 34.0

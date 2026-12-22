@@ -196,7 +196,7 @@ top_attack_slope_reduction_deg = 0.0
 is_tandem = false
 interceptable = 0.10
 
-# --- Armored Sky-Torpedoes (Solaric Empire Best-In-Class Specialty) ---
+# --- Armored Sky-Torpedoes (the Solaric Empire builds the best) ---
 
 [[torpedo]]
 id = 1
@@ -219,7 +219,7 @@ shield_drain_aura = 0.0
 [[torpedo]]
 id = 2
 key = "heavy_prow_600"
-name = "Imperial Heavy Prow Torpedo (600mm)"
+name = "Solaric Heavy Prow Torpedo (600mm)"
 empire = "solaric"
 damage_kind = "physical_missile"
 caliber_mm = 600.0
@@ -255,7 +255,7 @@ shield_drain_aura = 0.0
 [[torpedo]]
 id = 4
 key = "boarding_assault_pod"
-name = "Imperial Boarding Assault Torpedo"
+name = "Solaric Boarding Torpedo"
 empire = "solaric"
 damage_kind = "ballistic"
 caliber_mm = 900.0

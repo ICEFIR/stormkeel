@@ -178,7 +178,8 @@ public class SurfaceLine extends Block implements LineBlock, SimpleWaterloggedBl
     @Override
     protected VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
         VoxelShape shape = Shapes.empty();
-        for (Strand strand : strands(level, pos, state)) {
+        List<Strand> strands = strands(level, pos, state);
+        for (Strand strand : strands) {
             Direction face = strand.face();
             double low0 = 8 - width / 2, high0 = 8 + width / 2;
             double[] low = {low0, low0, low0}, high = {high0, high0, high0};
@@ -189,7 +190,28 @@ public class SurfaceLine extends Block implements LineBlock, SimpleWaterloggedBl
             stretch(low, high, face, height - strand.surface().depth(), -strand.surface().depth());
             shape = Shapes.or(shape, box(low[0], low[1], low[2], high[0], high[1], high[2]));
         }
+        if (Joints.nearCrystal(level, family, pos, strands)) {
+            for (Joints.Piece piece : Joints.of(level, pos, state)) {
+                for (Map.Entry<Direction, Joints.Arm> arm : piece.arms().entrySet()) {
+                    if (arm.getValue().gap() != null) {
+                        shape = Shapes.or(shape, end(piece.strand(), arm.getKey(), arm.getValue().gap()));
+                    }
+                }
+            }
+        }
         return shape.isEmpty() ? box(8 - width / 2, 0, 8 - width / 2, 8 + width / 2, height, 8 + width / 2) : shape;
+    }
+
+    /** The end of a line that runs up to a crystal, from its middle on. */
+    private VoxelShape end(Strand strand, Direction toward, int gap) {
+        double from = 8 - width / 2, to = 8 + width / 2, deep = strand.surface().at(toward);
+        double[] low = {from, from, from}, high = {to, to, to};
+        if (strand.side() != null) {
+            stretch(low, high, strand.side(), width / 2, 0);
+        }
+        stretch(low, high, toward, from, -gap);
+        stretch(low, high, strand.face(), height - deep, -deep);
+        return box(low[0], low[1], low[2], high[0], high[1], high[2]);
     }
 
     /** Sets the extent along one axis: from `far` to `near` sixteenths off the side of the space that `toward` points at. */
