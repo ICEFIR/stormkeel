@@ -1,0 +1,244 @@
+{
+  "variants": {
+    "facing=south,up=false,right=false,down=false,left=false": {
+      "model": "neutron:block/crystal_window_0"
+    },
+    "facing=west,up=false,right=false,down=false,left=false": {
+      "model": "neutron:block/crystal_window_0",
+      "y": 90
+    },
+    "facing=north,up=false,right=false,down=false,left=false": {
+      "model": "neutron:block/crystal_window_0",
+      "y": 180
+    },
+    "facing=east,up=false,right=false,down=false,left=false": {
+      "model": "neutron:block/crystal_window_0",
+      "y": 270
+    },
+    "facing=south,up=true,right=false,down=false,left=false": {
+      "model": "neutron:block/crystal_window_1"
+    },
+    "facing=west,up=true,right=false,down=false,left=false": {
+      "model": "neutron:block/crystal_window_1",
+      "y": 90
+    },
+    "facing=north,up=true,right=false,down=false,left=false": {
+      "model": "neutron:block/crystal_window_1",
+      "y": 180
+    },
+    "facing=east,up=true,right=false,down=false,left=false": {
+      "model": "neutron:block/crystal_window_1",
+      "y": 270
+    },
+    "facing=south,up=false,right=true,down=false,left=false": {
+      "model": "neutron:block/crystal_window_2"
+    },
+    "facing=west,up=false,right=true,down=false,left=false": {
+      "model": "neutron:block/crystal_window_2",
+      "y": 90
+    },
+    "facing=north,up=false,right=true,down=false,left=false": {
+      "model": "neutron:block/crystal_window_2",
+      "y": 180
+    },
+    "facing=east,up=false,right=true,down=false,left=false": {
+      "model": "neutron:block/crystal_window_2",
+      "y": 270
+    },
+    "facing=south,up=true,right=true,down=false,left=false": {
+      "model": "neutron:block/crystal_window_3"
+    },
+    "facing=west,up=true,right=true,down=false,left=false": {
+      "model": "neutron:block/crystal_window_3",
+      "y": 90
+    },
+    "facing=north,up=true,right=true,down=false,left=false": {
+      "model": "neutron:block/crystal_window_3",
+      "y": 180
+    },
+    "facing=east,up=true,right=true,down=false,left=false": {
+      "model": "neutron:block/crystal_window_3",
+      "y": 270
+    },
+    "facing=south,up=false,right=false,down=true,left=false": {
+      "model": "neutron:block/crystal_window_4"
+    },
+    "facing=west,up=false,right=false,down=true,left=false": {
+      "model": "neutron:block/crystal_window_4",
+      "y": 90
+    },
+    "facing=north,up=false,right=false,down=true,left=false": {
+      "model": "neutron:block/crystal_window_4",
+      "y": 180
+    },
+    "facing=east,up=false,right=false,down=true,left=false": {
+      "model": "neutron:block/crystal_window_4",
+      "y": 270
+    },
+    "facing=south,up=true,right=false,down=true,left=false": {
+      "model": "neutron:block/crystal_window_5"
+    },
+    "facing=west,up=true,right=false,down=true,left=false": {
+      "model": "neutron:block/crystal_window_5",
+      "y": 90
+    },
+    "facing=north,up=true,right=false,down=true,left=false": {
+      "model": "neutron:block/crystal_window_5",
+      "y": 180
+    },
+    "facing=east,up=true,right=false,down=true,left=false": {
+      "model": "neutron:block/crystal_window_5",
+      "y": 270
+    },
+    "facing=south,up=false,right=true,down=true,left=false": {
+      "model": "neutron:block/crystal_window_6"
+    },
+    "facing=west,up=false,right=true,down=true,left=false": {
+      "model": "neutron:block/crystal_window_6",
+      "y": 90
+    },
+    "facing=north,up=false,right=true,down=true,left=false": {
+      "model": "neutron:block/crystal_window_6",
+      "y": 180
+    },
+    "facing=east,up=false,right=true,down=true,left=false": {
+      "model": "neutron:block/crystal_window_6",
+      "y": 270
+    },
+    "facing=south,up=true,right=true,down=true,left=false": {
+      "model": "neutron:block/crystal_window_7"
+    },
+    "facing=west,up=true,right=true,down=true,left=false": {
+      "model": "neutron:block/crystal_window_7",
+      "y": 90
+    },
+    "facing=north,up=true,right=true,down=true,left=false": {
+      "model": "neutron:block/crystal_window_7",
+      "y": 180
+    },
+    "facing=east,up=true,right=true,down=true,left=false": {
+      "model": "neutron:block/crystal_window_7",
+      "y": 270
+    },
+    "facing=south,up=false,right=false,down=false,left=true": {
+      "model": "neutron:block/crystal_window_8"
+    },
+    "facing=west,up=false,right=false,down=false,left=true": {
+      "model": "neutron:block/crystal_window_8",
+      "y": 90
+    },
+    "facing=north,up=false,right=false,down=false,left=true": {
+      "model": "neutron:block/crystal_window_8",
+      "y": 180
+    },
+    "facing=east,up=false,right=false,down=false,left=true": {
+      "model": "neutron:block/crystal_window_8",
+      "y": 270
+    },
+    "facing=south,up=true,right=false,down=false,left=true": {
+      "model": "neutron:block/crystal_window_9"
+    },
+    "facing=west,up=true,right=false,down=false,left=true": {
+      "model": "neutron:block/crystal_window_9",
+      "y": 90
+    },
+    "facing=north,up=true,right=false,down=false,left=true": {
+      "model": "neutron:block/crystal_window_9",
+      "y": 180
+    },
+    "facing=east,up=true,right=false,down=false,left=true": {
+      "model": "neutron:block/crystal_window_9",
+      "y": 270
+    },
+    "facing=south,up=false,right=true,down=false,left=true": {
+      "model": "neutron:block/crystal_window_10"
+    },
+    "facing=west,up=false,right=true,down=false,left=true": {
+      "model": "neutron:block/crystal_window_10",
+      "y": 90
+    },
+    "facing=north,up=false,right=true,down=false,left=true": {
+      "model": "neutron:block/crystal_window_10",
+      "y": 180
+    },
+    "facing=east,up=false,right=true,down=false,left=true": {
+      "model": "neutron:block/crystal_window_10",
+      "y": 270
+    },
+    "facing=south,up=true,right=true,down=false,left=true": {
+      "model": "neutron:block/crystal_window_11"
+    },
+    "facing=west,up=true,right=true,down=false,left=true": {
+      "model": "neutron:block/crystal_window_11",
+      "y": 90
+    },
+    "facing=north,up=true,right=true,down=false,left=true": {
+      "model": "neutron:block/crystal_window_11",
+      "y": 180
+    },
+    "facing=east,up=true,right=true,down=false,left=true": {
+      "model": "neutron:block/crystal_window_11",
+      "y": 270
+    },
+    "facing=south,up=false,right=false,down=true,left=true": {
+      "model": "neutron:block/crystal_window_12"
+    },
+    "facing=west,up=false,right=false,down=true,left=true": {
+      "model": "neutron:block/crystal_window_12",
+      "y": 90
+    },
+    "facing=north,up=false,right=false,down=true,left=true": {
+      "model": "neutron:block/crystal_window_12",
+      "y": 180
+    },
+    "facing=east,up=false,right=false,down=true,left=true": {
+      "model": "neutron:block/crystal_window_12",
+      "y": 270
+    },
+    "facing=south,up=true,right=false,down=true,left=true": {
+      "model": "neutron:block/crystal_window_13"
+    },
+    "facing=west,up=true,right=false,down=true,left=true": {
+      "model": "neutron:block/crystal_window_13",
+      "y": 90
+    },
+    "facing=north,up=true,right=false,down=true,left=true": {
+      "model": "neutron:block/crystal_window_13",
+      "y": 180
+    },
+    "facing=east,up=true,right=false,down=true,left=true": {
+      "model": "neutron:block/crystal_window_13",
+      "y": 270
+    },
+    "facing=south,up=false,right=true,down=true,left=true": {
+      "model": "neutron:block/crystal_window_14"
+    },
+    "facing=west,up=false,right=true,down=true,left=true": {
+      "model": "neutron:block/crystal_window_14",
+      "y": 90
+    },
+    "facing=north,up=false,right=true,down=true,left=true": {
+      "model": "neutron:block/crystal_window_14",
+      "y": 180
+    },
+    "facing=east,up=false,right=true,down=true,left=true": {
+      "model": "neutron:block/crystal_window_14",
+      "y": 270
+    },
+    "facing=south,up=true,right=true,down=true,left=true": {
+      "model": "neutron:block/crystal_window_15"
+    },
+    "facing=west,up=true,right=true,down=true,left=true": {
+      "model": "neutron:block/crystal_window_15",
+      "y": 90
+    },
+    "facing=north,up=true,right=true,down=true,left=true": {
+      "model": "neutron:block/crystal_window_15",
+      "y": 180
+    },
+    "facing=east,up=true,right=true,down=true,left=true": {
+      "model": "neutron:block/crystal_window_15",
+      "y": 270
+    }
+  }
+}

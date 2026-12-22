@@ -15,6 +15,19 @@
     "neutron:ember_plate",
     "neutron:gold_trim",
     "neutron:riveted_bronze_wall",
-    "neutron:ember_seam"
+    "neutron:ember_seam",
+    "neutron:gold_trim_stairs",
+    "neutron:gold_trim_slab",
+    "neutron:gold_trim_upright_slab",
+    "neutron:dusk_plate",
+    "neutron:dusk_plate_stairs",
+    "neutron:dusk_plate_slab",
+    "neutron:dusk_plate_upright_slab",
+    "neutron:dusk_window",
+    "neutron:brass_plate",
+    "neutron:brass_plate_stairs",
+    "neutron:brass_plate_slab",
+    "neutron:brass_plate_upright_slab",
+    "neutron:brass_plate_wall"
   ]
 }

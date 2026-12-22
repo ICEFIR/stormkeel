@@ -1,0 +1,24 @@
+{
+  "variants": {
+    "": [
+      {
+        "model": "neutron:block/dusk_window_0"
+      },
+      {
+        "model": "neutron:block/dusk_window_1"
+      },
+      {
+        "model": "neutron:block/dusk_window_2"
+      },
+      {
+        "model": "neutron:block/dusk_window_3"
+      },
+      {
+        "model": "neutron:block/dusk_window_4"
+      },
+      {
+        "model": "neutron:block/dusk_window_5"
+      }
+    ]
+  }
+}

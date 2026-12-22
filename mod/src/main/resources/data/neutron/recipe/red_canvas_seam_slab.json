@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "XXX"
+  ],
+  "key": {
+    "X": {
+      "item": "neutron:red_canvas_seam"
+    }
+  },
+  "result": {
+    "id": "neutron:red_canvas_seam_slab",
+    "count": 6
+  }
+}
