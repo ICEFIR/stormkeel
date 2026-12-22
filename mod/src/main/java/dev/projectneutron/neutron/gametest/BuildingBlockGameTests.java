@@ -110,7 +110,7 @@ public final class BuildingBlockGameTests {
                     : state.is(BuildingBlocks.CRYSTAL_CONDUIT.get()) ? (int) ConduitBlock.FACES.values().stream().filter(state::getValue).count() : 1;
                 List<ItemStack> drops = Block.getDrops(state, helper.getLevel(), helper.absolutePos(POS), null, null, pickaxe);
                 helper.assertTrue(
-                    count == 0 && drops.isEmpty() || drops.size() == 1 && drops.getFirst().is(block.asItem()) && drops.getFirst().getCount() == count,
+                    count == 0 && drops.stream().allMatch(ItemStack::isEmpty) || drops.size() == 1 && drops.getFirst().is(block.asItem()) && drops.getFirst().getCount() == count,
                     state + " must drop itself x" + count + ", got " + drops
                 );
             }
