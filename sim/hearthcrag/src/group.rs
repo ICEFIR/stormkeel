@@ -210,6 +210,8 @@ pub(crate) struct Pair {
     pub state: PairState,
     /// Closing speeds to expect this tick, for any two points and for the active bricks.
     pub braced: (f64, f64),
+    /// Blocks broken this tick.
+    pub crushed: usize,
 }
 
 /// The terrain's id in pairs. No ship may use it.
@@ -262,6 +264,13 @@ struct Glide {
     turn: DVec3,
 }
 
+/// Position, attitude, speed, spin and blocks of a ship.
+type Still = (DVec3, DQuat, DVec3, DVec3, usize);
+
+fn still(b: &Body) -> Still {
+    (b.pos, b.rot, b.vel, b.spin, b.hull.blocks as usize)
+}
+
 #[derive(Default)]
 pub(crate) struct Group {
     /// Bodies by slot, in order of their ids.
@@ -272,6 +281,9 @@ pub(crate) struct Group {
     /// How far each body went and how far its rim turned.
     pub moved: Vec<(DVec3, f64)>,
     pub pairs: Vec<Pair>,
+    /// Pairs of ships that have stopped, taken out of `pairs` until the tick ends. So nothing that goes over
+    /// the pairs can find such a ship again.
+    parted: Vec<Pair>,
     pub stats: StepStats,
     pub ledger: Ledger,
     /// Crushed ground, by the world cell.
@@ -287,10 +299,10 @@ pub(crate) struct Group {
     /// The slice up to which each body has had its forces and contacts.
     until: Vec<u32>,
     glides: Vec<Glide>,
-    /// Which bodies may come to ground that nobody knows, and which stopped before it. Those stay there for the
-    /// rest of the tick and touch nothing, but keep their speed.
+    /// Which bodies may come to ground that nobody knows, and which stopped before it, and how. Those stay
+    /// there for the rest of the tick and touch nothing, but keep their speed.
     pub edge: Vec<bool>,
-    stopped: Vec<bool>,
+    stopped: Vec<Option<Still>>,
     /// Work it may do, and work spent on searches and on solving.
     pub budget: u64,
     searched: u64,
@@ -323,7 +335,6 @@ struct Buffers {
     energy: f64,
     /// Attitudes before the substep.
     turned: Vec<DQuat>,
-    crushed: Vec<usize>,
     /// Longest step for each pair, sets of bodies in contact, their number of contacts, and whether they
     /// take short steps.
     fits: Vec<u32>,
@@ -366,6 +377,7 @@ impl Group {
         self.bodies.clear();
         self.moved.clear();
         self.pairs.clear();
+        self.parted.clear();
         self.edge.clear();
         self.stats = StepStats::default();
         self.ledger = Ledger::default();
@@ -399,8 +411,6 @@ impl Group {
     fn advance(&mut self, env: &Env, terrain: &Terrain, parallel: bool) {
         let n = self.bodies.len();
         self.moved.resize(n, (DVec3::ZERO, 0.0));
-        self.work.crushed.clear();
-        self.work.crushed.resize(self.pairs.len(), 0);
         self.roles.clear();
         self.roles.resize(n, Role::Fast);
         self.until.clear();
@@ -408,7 +418,7 @@ impl Group {
         self.glides.clear();
         self.glides.resize(n, Glide::default());
         self.stopped.clear();
-        self.stopped.resize(n, false);
+        self.stopped.resize(n, None);
         let mut now = 0;
         let (mut retries, mut redone) = (0, 0);
         while now < SLICES {
@@ -446,16 +456,15 @@ impl Group {
                 tests::fail_after(!self.crushed.is_empty());
             }
         }
-        let full = |&&n: &&usize| n >= MAX_CRUSH;
-        self.stats.capped = self.work.crushed.iter().filter(full).count() as u32;
+        self.pairs.append(&mut self.parted);
+        let full = |p: &&Pair| p.crushed >= MAX_CRUSH;
+        self.stats.capped = self.pairs.iter().filter(full).count() as u32;
         self.stats.work = self.searched + self.solved;
-        let stopped = |i: usize| self.stopped.get(i) == Some(&true);
-        for p in self
-            .pairs
-            .iter_mut()
-            .filter(|p| stopped(p.a) || stopped(p.b))
-        {
-            p.state.slack = f64::NEG_INFINITY;
+        for (b, stop) in self.bodies.iter().zip(&self.stopped) {
+            debug_assert!(
+                stop.is_none_or(|s| s == still(b)),
+                "touched after it stopped"
+            );
         }
         self.pay_back();
     }
@@ -675,7 +684,7 @@ impl Group {
             let r = root[i];
             self.roles[i] = match (work.fast[r], due[r] > 0) {
                 // Nothing acts on a ship that has stopped, neither forces nor impacts.
-                _ if self.stopped[i] => Role::Coasts,
+                _ if self.stopped[i].is_some() => Role::Coasts,
                 (true, _) => Role::Fast,
                 (false, true) if any => Role::Calm,
                 (false, true) => Role::Fast,
@@ -762,7 +771,7 @@ impl Group {
                     f64::INFINITY
                 };
                 // A pair that broke all it may holds still, see [`Owed`].
-                let full = work.crushed[at] >= MAX_CRUSH;
+                let full = p.crushed >= MAX_CRUSH;
                 let limit = if full { f64::INFINITY } else { strength * h };
                 let point = (on_a + on_b) * 0.5;
                 let mut contact = Contact::new(
@@ -934,6 +943,7 @@ impl Group {
         self.stats.contacts += work.contacts.len() as u64;
         for (c, &(at, i)) in work.contacts.iter().zip(&work.owners) {
             let a = self.pairs[at].a;
+            let full = self.pairs[at].crushed >= MAX_CRUSH;
             let state = &mut self.pairs[at].state;
             state.held[i].force = c.impulse.map(|v| v / h);
             if c.impulse == [0.0; 3] {
@@ -949,7 +959,7 @@ impl Group {
                 continue;
             }
             self.ledger.heat += normal;
-            if work.crushed[at] >= MAX_CRUSH {
+            if full {
                 let back = self.bodies[a].rot.conjugate();
                 let impulse = c.world_impulse();
                 let owed = &mut state.owed;
@@ -988,7 +998,7 @@ impl Group {
         work.shift.clear();
         let mut stops = Vec::new();
         for (i, b) in self.bodies.iter_mut().enumerate() {
-            if self.stopped[i] {
+            if self.stopped[i].is_some() {
                 b.age += slices as u64;
                 work.shift.push(DVec3::ZERO);
                 continue;
@@ -1064,12 +1074,21 @@ impl Group {
                 self.glides[i].linear = b.vel;
             }
         }
-        for i in stops {
-            self.stopped[i] = true;
-            for p in self.pairs.iter_mut().filter(|p| p.a == i || p.b == i) {
-                p.state.let_go();
-            }
+        if stops.is_empty() {
+            return;
         }
+        for i in stops {
+            self.stopped[i] = Some(still(&self.bodies[i]));
+        }
+        let stopped = |i: usize| self.stopped.get(i).is_some_and(|s| s.is_some());
+        let parted = self
+            .pairs
+            .extract_if(.., |p| stopped(p.a) || stopped(p.b))
+            .map(|mut p| {
+                p.state.let_go();
+                p
+            });
+        self.parted.extend(parted);
     }
 
     /// Whether the speeds after the impacts stay within what was searched. If not, notes the speeds to
@@ -1111,7 +1130,8 @@ impl Group {
             flags.resize(self.bodies.len(), false);
         }
         let mut any = false;
-        for (p, count) in self.pairs.iter_mut().zip(&mut self.work.crushed) {
+        for p in &mut self.pairs {
+            let count = &mut p.crushed;
             // Overlap alone is no reason to look: resting blocks have no work done on them.
             let sunk = p.state.bearing.first().is_some_and(|d| d.0 < -DEEP);
             let worked = p.state.accounts.iter().any(|a| a.work > 0.0);
@@ -1445,7 +1465,7 @@ impl PairState {
         self.active.clear();
         self.held.clear();
         self.bearing.clear();
-        self.slack = f64::INFINITY;
+        self.slack = f64::NEG_INFINITY;
     }
 
     /// Closes the accounts of directions in which the surfaces moved further than `grace` without bearing.

@@ -622,3 +622,43 @@ fn nothing_acts_on_a_ship_that_has_stopped() {
         }
     }
 }
+
+/// A ram that hits a pipe from behind loses a block after the pipe has stopped. What lay behind that block
+/// makes it look for contacts again, but not with the pipe.
+#[test]
+fn damage_does_not_bring_back_a_ship_that_has_stopped() {
+    let still = Env {
+        gravity: 0.0,
+        crushing: true,
+        ..env()
+    };
+    let mut world = one_layer(still);
+    let sent = (-12..12).flat_map(|x| (-10..10).map(move |z| air([x, 0, z])));
+    world.send_ground(&sent.collect::<Sent>()).unwrap();
+    world.edit_terrain(&[([35, 10, 10], Ground::Hard)]).unwrap();
+    let strong = |kg: Option<u32>| {
+        let mut palette = palette();
+        let p = std::sync::Arc::get_mut(&mut palette).unwrap();
+        (p.strength[1], p.strength[2]) = (f64::INFINITY, 1.0);
+        kg.into_iter().for_each(|kg| p.kg[1..3].fill(kg));
+        palette
+    };
+    let mut pipe = solid_box([160, 17, 17]);
+    pipe.retain(|b| b.at[1..].iter().any(|&v| v == 0 || v == 16));
+    let hull = Hull::build(&pipe, strong(None)).unwrap();
+    let pipe = Body::new(hull, DVec3::X * 24.0, DQuat::IDENTITY);
+    let pipe = world.insert(1, Box::new(pipe)).unwrap();
+    let mut blocks = solid_box([17; 3]);
+    let weak = |b: &&mut hearthcrag::hull::Block| b.at == [16, 10, 10];
+    blocks.iter_mut().find(weak).unwrap().material = 2;
+    let hull = Hull::build(&blocks, strong(Some(100_000))).unwrap();
+    let mut ram = Body::new(hull, DVec3::X * 7.0, DQuat::IDENTITY);
+    ram.vel.x = 700.0;
+    world.insert(2, Box::new(ram)).unwrap();
+    world.step().unwrap();
+    assert_eq!(world.wreckage.blocks.len(), 1);
+    let b = world.get(pipe).unwrap();
+    assert!(b.aabb()[1].x < 192.0, "it stopped");
+    assert!((b.vel.x - 678.778_668).abs() < 1e-5, "{}", b.vel);
+    assert_eq!((b.vel.y, b.vel.z, b.spin), (0.0, 0.0, DVec3::ZERO));
+}

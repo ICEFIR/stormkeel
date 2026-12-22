@@ -1235,6 +1235,7 @@ impl World {
                 b,
                 state: std::mem::take(state),
                 braced: (0.0, 0.0),
+                crushed: 0,
             });
             false
         });
