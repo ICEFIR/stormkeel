@@ -108,6 +108,8 @@ def read(state: str) -> tuple[str, str, dict[str, str]]:
     for k, v in pairs:
         if v not in allowed.get(k, ()):
             raise KeyError(f"no state {k}={v} is allowed for it")
+    if plain == "neutron:forge_lava_stream" and "facing" not in dict(pairs):
+        raise KeyError("it does not say which way it flows")  # any default would be a guess that nobody notices
     return plain, kin, dict(sorted(({k: v[0] for k, v in allowed.items()} | dict(pairs)).items()))
 
 
@@ -289,23 +291,10 @@ def pieces(cells: dict[Cell, str]) -> list[set[Cell]]:
     return sorted(out, key=lambda g: (-len(g), min(g)))
 
 
-def lakes(cells: dict[Cell, str]) -> list[set[Cell]]:
-    """Bodies of lava that lie on nothing and touch no wall."""
-    left, out = {c for c, s in cells.items() if melt(s)}, []
-    while left:
-        group, todo, held = set(), [left.pop()], False
-        while todo:
-            group.add(cell := todo.pop())
-            for axis, way in product(range(3), (-1, 1)):
-                n = beside(cell, axis, way)
-                if n in left:
-                    left.remove(n)
-                    todo.append(n)
-                elif n in cells and not melt(cells[n]) and role(cells[n]) in (SOLID, PARTIAL):
-                    held = True
-        if not held:
-            out.append(group)
-    return sorted(out, key=min)
+def hovering(cells: dict[Cell, str]) -> list[Cell]:
+    """Lava with neither the top of a block nor more lava right under it. A wall beside it or a roof over it does not keep it up."""
+    below = lambda c: cells.get(beside(c, 2, -1))
+    return sorted(c for c, s in cells.items() if melt(s) and not ((b := below(c)) and role(b) in (SOLID, PARTIAL) and (melt(b) or touch(b, s, 2))))
 
 
 @lru_cache(maxsize=None)
@@ -519,7 +508,10 @@ def check(ship: Placed) -> Report:
         groups = pieces(cells)
         apart += [f"{len(g):,} blocks of {owner[min(g)]} touch nothing else of {name}, {spot(min(g))}" for g in groups[1:]] + ([] if groups else [f"{name} has no block that holds"])
         hang += [f"{everything[c]} of {owner[c]} has nothing to hold it, {spot(c)}" for c in unheld(cells)]
-    apart += [f"{len(lake):,} blocks of lava of {owner[min(lake)]} touch nothing that could hold them, {spot(min(lake))}" for lake in lakes(everything)]
+    air: dict[str, list[Cell]] = {}
+    for c in hovering(everything):
+        air.setdefault(owner[c], []).append(c)
+    apart += [f"{len(cs):,} blocks of lava of {part} have air under them, {spot(cs[0])}" for part, cs in air.items()]
     for cell, state in everything.items():
         if role(state) == FLUID:
             for axis, way in ((0, -1), (0, 1), (1, -1), (1, 1), (2, -1)):

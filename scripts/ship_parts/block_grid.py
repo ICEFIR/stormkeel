@@ -224,10 +224,13 @@ class Blocks:
     def __init__(self) -> None:
         self.cells: dict[Cell, Block] = {}
 
-    def put(self, x: int, y: int, z: int, kind: str, shape: str = "cube", facing: int = SOUTH, top: bool = False) -> None:
-        self.cells[x, y, z] = AIR if kind == "air" else Block(kind, shape, facing, top)
+    def put(self, x: int, y: int, z: int, kind: str, shape: str = "cube", facing: int | None = None, top: bool = False) -> None:
+        """One block, facing south unless told otherwise. A stream has to be told: nobody sees a forgotten direction in the numbers."""
+        if facing is None and kind in LOOKS and LOOKS[kind].axis:
+            raise ValueError(f"the {kind} at {(x, y, z)} does not say which way it flows")
+        self.cells[x, y, z] = AIR if kind == "air" else Block(kind, shape, SOUTH if facing is None else facing, top)
 
-    def fill(self, x: Range, y: Range, z: Range, kind: str, shape: str = "cube", facing: int = SOUTH, top: bool = False) -> None:
+    def fill(self, x: Range, y: Range, z: Range, kind: str, shape: str = "cube", facing: int | None = None, top: bool = False) -> None:
         for i in range(*x):
             for j in range(*y):
                 for k in range(*z):

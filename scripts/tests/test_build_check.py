@@ -189,7 +189,26 @@ class BuildCheck(unittest.TestCase):
             p.moving[-1] = Moving("block", "hull", "bearing", {(5, 1, 2): IRON})
             p.machines = []
             self.one(p, JOINT, "block does not touch hull")
-            self.one(ship(((0, 0, 5), lava), ((0, 0, 6), lava)), WHOLE, "2 blocks of lava of more touch nothing that could hold them")
+            self.one(ship(((0, 0, 5), lava), ((0, 0, 6), lava)), WHOLE, "1 blocks of lava of more have air under them")
+
+    def test_forge_lava_lies_on_something(self) -> None:
+        lava, slab = "neutron:forge_lava", "minecraft:spruce_slab"
+        low = lambda kind: ((0, 0, 1), f"{slab}[type={kind}]")
+        self.one(ship(((0, 0, -1), lava)), WHOLE, "1 blocks of lava of more have air under them")  # it hangs under the deck
+        self.one(ship(low("bottom"), ((0, 0, 2), lava)), WHOLE, "have air under them")  # half a block of air under it
+        self.assertTrue(check(ship(low("top"), ((0, 1, 1), IRON), ((0, 0, 2), lava))).ok)
+        post = [((0, 0, z), IRON) for z in (1, 2, 3)]
+        self.one(ship(*post, ((0, 1, 3), lava)), WHOLE, "have air under them")  # a wall beside it does not keep it up
+        fall = [((0, 1, z), "neutron:forge_lava_stream[facing=north]") for z in (1, 2, 3)]
+        self.assertTrue(check(ship(*post, *fall)).ok)  # down the wall and onto the deck
+        self.one(ship(*post, *fall[1:]), WHOLE, "1 blocks of lava of more have air under them")
+        brim = [((0, 0, 4), lava), ((0, 1, 4), lava)]
+        self.one(ship(*post, *brim), WHOLE, "1 blocks of lava of more have air under them")  # lava beside it does not keep it up either
+        self.assertTrue(check(ship(*post, *brim, *fall)).ok)
+
+    def test_a_stream_without_a_direction_is_no_block(self) -> None:
+        self.one(ship(((0, 0, 1), "neutron:forge_lava_stream")), KNOWN, "does not say which way it flows")
+        self.assertTrue(check(ship(((0, 0, 1), "neutron:forge_lava_stream[facing=south]"))).ok)
 
     def test_a_part_of_a_machine_touches_what_it_is_fixed_to(self) -> None:
         """The raft's deck lies at z = 1, its gun from x = 1 to 4 on top of it."""
