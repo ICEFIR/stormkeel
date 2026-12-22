@@ -25,7 +25,7 @@ def _family(cube: str, stem: str = "", wall: bool = True, other: str = "") -> Su
 
 
 _IRON = _family("neutron:riveted_iron", other="neutron:riveted_iron_trapdoor")
-_BRONZE = _family("neutron:riveted_bronze", wall=False)
+_BRONZE = _family("neutron:riveted_bronze")
 _BRONZE_DARK = _family("neutron:bronze_trim", wall=False)
 _GOLD = Surface("neutron:gold_trim")
 _RED_BRICK = _family("minecraft:red_nether_bricks", "minecraft:red_nether_brick")
@@ -49,7 +49,7 @@ KOLDRUN: dict[str, Surface] = {
     "rock": _family("minecraft:tuff"), "rock_lt": _family("minecraft:andesite"), "rock_dk": _family("minecraft:cobbled_deepslate"),
     "red_roof": _RED_BRICK,
     "holdstone": Surface("neutron:holdstone"), "holdstone_bricks": _family("neutron:holdstone_bricks", "neutron:holdstone_brick"), "holdstone_pillar": Surface("neutron:holdstone_pillar"),
-    "honey": _HONEY, "lava": _EMBER, "lamp": _HEARTH, "window": _HEARTH, "cyan": _CRYSTAL,
+    "honey": _HONEY, "lava": _EMBER, "seam": Surface("neutron:ember_seam"), "lamp": _HEARTH, "window": _HEARTH, "cyan": _CRYSTAL,
     # Keys of the older Leviathan palette in `common.py`.
     **dict.fromkeys(("hull", "wall", "wall_hi", "bilge", "steel", "iron_rib", "turret", "bridge", "stern", "wing"), _IRON),
     **dict.fromkeys(("hull_dk", "belly", "keel", "steel_dk"), _DARK_IRON), "belt": _BRONZE, "deck": _SPRUCE, "deck_ref": _family("minecraft:dark_oak_planks", "minecraft:dark_oak", wall=False),

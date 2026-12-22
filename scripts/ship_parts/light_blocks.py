@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from ship_parts.block_mesh import BOX_FACES, FACE_AXES, voxel_skin
+from ship_parts.voxel_skin import BOX_FACES, FACE_AXES, voxel_skin
 
 WHITE, CYAN, BLUE = np.array([0.80, 0.96, 1.0]), np.array([0.05, 0.52, 1.0]), np.array([0.015, 0.12, 0.95])
 

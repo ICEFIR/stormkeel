@@ -49,34 +49,20 @@ def _clip(faces: list[np.ndarray], axis: int, limit: float, below: bool) -> list
     return out
 
 
-# Corner signs of the six faces of a box, counter-clockwise from outside, and the axes their grid runs along.
-BOX_FACES = np.array([
-    [(0, 0, 0), (0, 0, 1), (0, 1, 1), (0, 1, 0)], [(1, 0, 0), (1, 1, 0), (1, 1, 1), (1, 0, 1)],
-    [(0, 0, 0), (1, 0, 0), (1, 0, 1), (0, 0, 1)], [(0, 1, 0), (0, 1, 1), (1, 1, 1), (1, 1, 0)],
-    [(0, 0, 0), (0, 1, 0), (1, 1, 0), (1, 0, 0)], [(0, 0, 1), (1, 0, 1), (1, 1, 1), (0, 1, 1)]], float)
-FACE_AXES = np.array([(1, 2), (1, 2), (0, 2), (0, 2), (0, 1), (0, 1)])
-
-
-def voxel_skin(filled: np.ndarray, edges: list[np.ndarray]) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Outer faces of a voxel mask whose cells lie between `edges`: (quads, uv, cell index of each face)."""
-    pad = np.pad(filled, 1)
-    quads, uvs, cells = [], [], []
-    for k in range(6):
-        shift = 1 if k % 2 == 0 else -1  # compare with the neighbour on that side
-        idx = np.argwhere(filled & ~np.roll(pad, shift, k // 2)[1:-1, 1:-1, 1:-1])
-        lo = np.stack([edges[a][idx[:, a]] for a in range(3)], 1)
-        size = np.stack([edges[a][idx[:, a] + 1] for a in range(3)], 1) - lo
-        local = BOX_FACES[k][None] * size[:, None]
-        quads.append(lo[:, None] + local)
-        uvs.append(local[..., FACE_AXES[k]])
-        cells.append(idx)
-    return np.concatenate(quads), np.concatenate(uvs), np.concatenate(cells)
+def _faces(polygons: Sequence[np.ndarray]) -> np.ndarray:
+    """Polygons of one solid as a single array, short ones filled up with their last corner."""
+    most = max(map(len, polygons))
+    return np.array([np.concatenate([p, np.repeat(p[-1:], most - len(p), 0)]) for p in polygons], float)
 
 
 class BlockMesh:
-    """Solids grouped by material key. Quads and triangles are stored as point arrays."""
+    """Solids grouped by material key. Quads and triangles are stored as point arrays.
+
+    `solids` keeps the same matter as convex pieces, each an array (faces, corners, 3), for tests of shared volume.
+    """
 
     def __init__(self) -> None:
+        self.solids: list[np.ndarray] = []
         self.quads: dict[str, list[np.ndarray]] = {}
         self.tris: dict[str, list[np.ndarray]] = {}
 
@@ -87,6 +73,7 @@ class BlockMesh:
         if np.dot(np.cross(c[1] - c[0], c[3] - c[0]), c[4] - c[0]) < 0:
             q = q[:, ::-1]
         self.quads.setdefault(mat, []).append(q)
+        self.solids.append(q)
 
     def box(self, x: Sequence[float], y: Sequence[float], z: Sequence[float], mat: str) -> None:
         lo = np.array([min(x), min(y), min(z)], float)
@@ -102,6 +89,10 @@ class BlockMesh:
         """Join equal-length planar rings and cap both ends, facing outward."""
         rings = [np.asarray(r, float) for r in rings]
         quads = np.concatenate([np.stack([a, np.roll(a, -1, 0), np.roll(b, -1, 0), b], 1) for a, b in zip(rings[:-1], rings[1:])])
+        for low, high in zip(rings[:-1], rings[1:]):
+            for t in _ear_clip(low[:, cap_axes]):  # a wedge under every cap triangle keeps the pieces convex
+                p, q = low[list(t)], high[list(t)]
+                self.solids.append(_faces([p, q, *(np.array([p[k], p[k - 1], q[k - 1], q[k]]) for k in range(3))]))
         caps = np.concatenate([
             np.array([rings[0][list(t)[::-1]] for t in _ear_clip(rings[0][:, cap_axes])]),
             np.array([rings[-1][list(t)] for t in _ear_clip(rings[-1][:, cap_axes])]),
@@ -136,6 +127,7 @@ class BlockMesh:
         Lofts and prisms are not cut; build whatever a well crosses from `solid`, `box` or strips.
         """
         boxes = [(np.array([min(r) for r in w], float), np.array([max(r) for r in w], float)) for w in wells]
+        gone: set[bytes] = set()
         for mat, groups in self.quads.items():
             keep = []
             for g in groups:
@@ -153,14 +145,30 @@ class BlockMesh:
                                 left.append(_clip(rest, axis, limit, below))
                                 rest = _clip(rest, axis, limit, not below)
                     pieces = [x for x in left if x]
+                gone.add(g.tobytes())
+                self.solids += [_faces(x) for x in pieces]
                 fans = [np.array([(f[0], f[i], f[i + 1]) for i in range(1, len(f) - 1)]) for x in pieces for f in x]
                 self.tris.setdefault(mat, []).extend(fans)
             self.quads[mat] = keep
+        self.solids = [x for x in self.solids if x.tobytes() not in gone]
 
     def moved(self, offset: Sequence[float]) -> "BlockMesh":
         out = BlockMesh()
         out.quads = {k: [g + np.asarray(offset) for g in v] for k, v in self.quads.items()}
         out.tris = {k: [g + np.asarray(offset) for g in v] for k, v in self.tris.items()}
+        out.solids = [g + np.asarray(offset) for g in self.solids]
+        return out
+
+    def turned(self, axis: str, degrees: float) -> "BlockMesh":
+        """Copy turned right-handed about a main axis through the origin."""
+        i, j = {"x": (1, 2), "y": (2, 0), "z": (0, 1)}[axis]
+        m = np.eye(3)
+        c, s = np.cos(np.radians(degrees)), np.sin(np.radians(degrees))
+        m[i, i], m[i, j], m[j, i], m[j, j] = c, -s, s, c
+        out = BlockMesh()
+        out.quads = {k: [g @ m.T for g in v] for k, v in self.quads.items()}
+        out.tris = {k: [g @ m.T for g in v] for k, v in self.tris.items()}
+        out.solids = [g @ m.T for g in self.solids]
         return out
 
     def add(self, other: "BlockMesh", mirror: str = "") -> None:
@@ -170,6 +178,7 @@ class BlockMesh:
         for mine, theirs in ((self.quads, other.quads), (self.tris, other.tris)):
             for mat, groups in theirs.items():
                 mine.setdefault(mat, []).extend((g * flip)[:, ::step] for g in groups)
+        self.solids += [(g * flip)[:, ::step] for g in other.solids]
 
     def materials(self) -> list[str]:
         return sorted(set(self.quads) | set(self.tris))

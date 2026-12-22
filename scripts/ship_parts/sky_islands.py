@@ -10,7 +10,7 @@ import random
 
 import numpy as np
 
-from ship_parts.block_mesh import voxel_skin
+from ship_parts.voxel_skin import voxel_skin
 
 MATERIALS = ("", "ice", "slate", "bank", "turf", "sod", "moss", "scree", "bark", "needles", "fir", "oak", "cut", "bore")
 INDEX = {k: i for i, k in enumerate(MATERIALS)}
