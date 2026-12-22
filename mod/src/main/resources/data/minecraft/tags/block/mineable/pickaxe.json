@@ -83,6 +83,7 @@
     "neutron:quenchglass",
     "neutron:quenchglass_pane",
     "neutron:crystal_conduit",
-    "neutron:crystal_conduit_half"
+    "neutron:crystal_conduit_half",
+    "neutron:dusk_rib_upright_slab"
   ]
 }

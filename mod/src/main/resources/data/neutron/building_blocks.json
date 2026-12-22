@@ -496,6 +496,16 @@
       "tool": "pickaxe",
       "stone_tool": false
     },
+    "neutron:dusk_rib_upright_slab": {
+      "default": {
+        "side": "north"
+      },
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": false
+    },
     "neutron:dusk_rib_steep_slope": {
       "default": {
         "facing": "north",
@@ -1734,6 +1744,24 @@
         "neutron:dusk_rib"
       ],
       "result": "neutron:dusk_rib_slab",
+      "count": 2
+    },
+    "neutron:dusk_rib_upright_slab": {
+      "width": 1,
+      "grid": [
+        "neutron:dusk_rib",
+        "neutron:dusk_rib",
+        "neutron:dusk_rib"
+      ],
+      "result": "neutron:dusk_rib_upright_slab",
+      "count": 6
+    },
+    "neutron:dusk_rib_upright_slab_from_stonecutting": {
+      "width": 0,
+      "grid": [
+        "neutron:dusk_rib"
+      ],
+      "result": "neutron:dusk_rib_upright_slab",
       "count": 2
     },
     "neutron:dusk_rib_steep_slope": {
