@@ -108,7 +108,8 @@ impl PowerBlocId {
         Self::MinorNomads,
     ];
 
-    /// The faction's id in `config/balance/factions.toml`. Name, empire and town live in that file.
+    /// The faction's id in `config/balance/factions.toml`. It says what the faction is; its name lives only in
+    /// that file, so a rename never touches the code.
     pub const fn key(self) -> &'static str {
         match self {
             Self::SolaricHawk => "solaric_hawk",
@@ -148,7 +149,7 @@ fn sanitize_clamp(v: f32, lo: f32, hi: f32, fallback: f32) -> f32 {
 pub struct PoliticsSim {
     /// Symmetric inter-bloc hostility/affinity matrix in `[-1000, 1000]`.
     pub relations: [[i16; PowerBlocId::COUNT]; PowerBlocId::COUNT],
-    /// Planetary lift-vein strain `[0.0, max_strain]` driven up by Kragmound's mega-drills and down by the fae.
+    /// Planetary lift-vein strain `[0.0, max_strain]` driven up by the mega-drills and down by the fae.
     pub harmonic_strain: f32,
     pub max_strain: f32,
     pub crisis_threshold: f32,
@@ -173,13 +174,13 @@ impl PoliticsSim {
                 let val = if a == b {
                     1000
                 } else if a == PowerBlocId::MinorRaiders || b == PowerBlocId::MinorRaiders {
-                    start(cfg.default_relation.minor_raiders)
+                    start(cfg.default_relation.raiders)
                 } else if empires[a as usize] == empires[b as usize]
                     && empires[a as usize] != EmpireId::Independent
                 {
                     start(cfg.default_relation.same_empire)
                 } else if a == PowerBlocId::MinorNomads || b == PowerBlocId::MinorNomads {
-                    start(cfg.default_relation.minor_nomads)
+                    start(cfg.default_relation.nomads)
                 } else {
                     start(cfg.default_relation.others)
                 };

@@ -32,12 +32,12 @@ pub struct HarmonicStrainConfig {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DefaultRelationConfig {
-    /// Any pair with the Raskeel.
-    pub minor_raiders: i32,
+    /// Any pair with the outlaws (`minor_raiders`).
+    pub raiders: i32,
     /// Two factions of the same empire.
     pub same_empire: i32,
-    /// Any pair with the Sorendel.
-    pub minor_nomads: i32,
+    /// Any pair with the sky nomads (`minor_nomads`).
+    pub nomads: i32,
     pub others: i32,
 }
 
@@ -475,9 +475,9 @@ impl BalanceConfig {
         check_f32("harmonic_strain.ilora_stabilize_per_hour", hs.ilora_stabilize_per_hour, 0.0, 0.5)?;
         let defaults = &self.factions.default_relation;
         for (key, relation) in [
-            ("minor_raiders", defaults.minor_raiders),
+            ("raiders", defaults.raiders),
             ("same_empire", defaults.same_empire),
-            ("minor_nomads", defaults.minor_nomads),
+            ("nomads", defaults.nomads),
             ("others", defaults.others),
         ] {
             if !(-1000..=1000).contains(&relation) {
@@ -515,6 +515,11 @@ impl BalanceConfig {
             }
             if tie.reason.trim().is_empty() {
                 return Err(format!("factions.toml tie '{a_id}' - '{b_id}' has no reason"));
+            }
+            // Names appear in a reason as {id}, so that renaming a faction never touches the ties.
+            for part in tie.reason.split('{').skip(1) {
+                let id = part.split_once('}').map_or(part, |(id, _)| id);
+                bloc(id)?;
             }
             let range = tie.kind.start_range();
             if !range.contains(&tie.start) {
@@ -841,7 +846,7 @@ mod tests {
             change(&mut cfg.factions);
             assert!(cfg.validate().is_err(), "{why}");
         };
-        rejects(|f| f.faction[0].id = "redsail_fleat".into(), "unknown faction id");
+        rejects(|f| f.faction[0].id = "solaric_hwak".into(), "unknown faction id");
         rejects(|f| f.faction.push(f.faction[0].clone()), "faction listed twice");
         rejects(|f| drop(f.faction.pop()), "missing faction");
         rejects(|f| f.faction[0].name.clear(), "empty name");
@@ -859,6 +864,7 @@ mod tests {
             "same pair twice, the other way round",
         );
         rejects(|f| f.tie[0].reason = " ".into(), "tie without a reason");
+        rejects(|f| f.tie[0].reason = "The {nobody} did it.".into(), "unknown id in a reason");
         rejects(
             |f| {
                 f.tie[0].kind = TieKind::Friends;
@@ -867,11 +873,14 @@ mod tests {
             "start number that does not fit the kind",
         );
 
-        let f = &base.factions;
-        assert_eq!(f.market_name(PowerBlocId::SolaricHawk), "Solvarn");
-        assert_eq!(f.market_name(PowerBlocId::SolaricWorks), "Gantrel", "no town: the faction's name");
+        // A new name or town in the file is all it takes.
+        let mut renamed = base.factions.clone();
+        renamed.faction[0].town = Some("Newtown".into());
+        renamed.faction[1].name = "New Works".into();
+        assert_eq!(renamed.market_name(PowerBlocId::SolaricHawk), "Newtown");
+        assert_eq!(renamed.market_name(PowerBlocId::SolaricWorks), "New Works", "no town: the faction's name");
         assert!(toml::from_str::<FactionConfig>(
-            "id = 'minor_forest'\nname = 'Fernelis'\nempire = 'independent'\nrole = 'minor'\ntwon = 'Mossbough'"
+            "id = 'minor_forest'\nname = 'A'\nempire = 'independent'\nrole = 'minor'\ntwon = 'B'"
         )
         .is_err());
     }

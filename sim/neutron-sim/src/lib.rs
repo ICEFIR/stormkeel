@@ -1683,11 +1683,11 @@ mod tests {
         let mut world = MacroWorldSim::canonical(&cfg, 999);
         assert!(
             world.politics.relation(PowerBlocId::KoldrunHawk, PowerBlocId::IloraHawk) < -500,
-            "the Thrundak and the Talenis should start as enemies"
+            "the Koldrun drillers and the Ilora hawks should start as enemies"
         );
         assert!(
             world.politics.relation(PowerBlocId::KoldrunWorks, PowerBlocId::SolaricWorks) > 400,
-            "the Skoldrim and the Gantrel should start as friends"
+            "the Koldrun founders and the Solaric works should start as friends"
         );
 
         // Step 10 macro hours, verify atomic snapshot round-trip AND post-restore step parity!

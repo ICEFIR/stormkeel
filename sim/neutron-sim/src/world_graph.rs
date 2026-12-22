@@ -142,7 +142,7 @@ impl MacroWorldSim {
             });
         };
 
-        // 0: Auremark, Ferracrest (trade and honey capital, surface)
+        // 0: trade and honey capital, surface
         add_city(
             1,
             SettlementTier::Tier3Capital,
@@ -156,7 +156,7 @@ impl MacroWorldSim {
                 (Commodity::TimberWeave, 10),
             ],
         );
-        // 1: Gantrel (shell and missile works, surface)
+        // 1: shell and missile works, surface
         add_city(
             2,
             SettlementTier::Tier3Capital,
@@ -173,7 +173,7 @@ impl MacroWorldSim {
                 (Commodity::CryoCoolant, 10),
             ],
         );
-        // 2: Solvaunt, Solvarn (war fleet and naval school, surface)
+        // 2: war fleet and naval school, surface
         add_city(
             3,
             SettlementTier::Tier3Capital,
@@ -187,7 +187,7 @@ impl MacroWorldSim {
                 (Commodity::SalvageScrap, 12),
             ],
         );
-        // 3: Torveil (crystal research, surface)
+        // 3: crystal research, surface
         add_city(
             4,
             SettlementTier::Tier3Capital,
@@ -201,7 +201,7 @@ impl MacroWorldSim {
                 (Commodity::WildBlossomHoney, 8),
             ],
         );
-        // 4: Ambrund, Brundpeak (honey and rail port, foothill cliff)
+        // 4: honey and rail port, foothill cliff
         add_city(
             5,
             SettlementTier::Tier3Capital,
@@ -215,7 +215,7 @@ impl MacroWorldSim {
                 (Commodity::TimberWeave, 8),
             ],
         );
-        // 5: Skoldrim (gun foundries, inside the mountain)
+        // 5: gun foundries, inside the mountain
         add_city(
             6,
             SettlementTier::Tier3Capital,
@@ -229,7 +229,7 @@ impl MacroWorldSim {
                 (Commodity::ResonantCrystal, 8),
             ],
         );
-        // 6: Thrundak, Kragmound (mega-drill, deep underground)
+        // 6: mega-drill, deep underground
         add_city(
             7,
             SettlementTier::Tier3Capital,
@@ -243,7 +243,7 @@ impl MacroWorldSim {
                 (Commodity::PhysicalMissiles, 10),
             ],
         );
-        // 7: Nirelen, Lirath (lowest open floating port)
+        // 7: lowest open floating port
         add_city(
             8,
             SettlementTier::Tier3Capital,
@@ -261,7 +261,7 @@ impl MacroWorldSim {
                 (Commodity::TimberWeave, 10),
             ],
         );
-        // 8: Vesperil (lens and shield workshops, high sky)
+        // 8: lens and shield workshops, high sky
         add_city(
             9,
             SettlementTier::Tier3Capital,
@@ -279,7 +279,7 @@ impl MacroWorldSim {
                 (Commodity::WildBlossomHoney, 8),
             ],
         );
-        // 9: Fernelis, Mossbough (giant forest, surface)
+        // 9: giant forest, surface
         add_city(
             10,
             SettlementTier::Tier2Domain,
@@ -295,7 +295,7 @@ impl MacroWorldSim {
                 (Commodity::ResonantCrystal, 6),
             ],
         );
-        // 10: Trelhaven, Alderdock (first town of a new captain, surface)
+        // 10: first town of a new captain, surface
         add_city(
             11,
             SettlementTier::Tier2Domain,
@@ -308,7 +308,7 @@ impl MacroWorldSim {
                 (Commodity::TungstenOre, 10),
             ],
         );
-        // 11: Raskeel, Boltroost (outlaw haven, mid-sky)
+        // 11: outlaw haven, mid-sky
         add_city(
             12,
             SettlementTier::Tier2Domain,
@@ -347,7 +347,7 @@ impl MacroWorldSim {
             corr(7, 3, Commodity::ResonantCrystal, 0.10),
             corr(8, 7, Commodity::ArcaneCharges, 0.05),
             corr(4, 7, Commodity::TungstenOre, 0.16),
-            // The Canopy Run (Fernelis <-> Trelhaven & Ferracrest)
+            // The Canopy Run (forest <-> free towns & trade capital)
             corr(9, 10, Commodity::TimberWeave, 0.06),
             corr(9, 4, Commodity::WildBlossomHoney, 0.09),
             corr(10, 0, Commodity::HoneyFluid, 0.05),
@@ -462,7 +462,7 @@ impl MacroWorldSim {
     pub fn step_macro_hour(&mut self) {
         self.hour += 1;
 
-        // 1. Politics & Strain (Kragmound's drills against the Talenis).
+        // 1. Politics & Strain (mega-drills against the fae hawks).
         let drill_activity = 0.85 + 0.35 * self.rng.next_f32();
         let ilora_calm = 0.75 + 0.35 * self.rng.next_f32();
         self.politics.step_hours(1.0, drill_activity, ilora_calm);

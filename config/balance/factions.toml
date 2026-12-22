@@ -11,12 +11,14 @@ max_strain = 1.0
 # Start relation of every pair without its own entry below.
 # Scale: -1000 (war) to 1000 (sworn allies). The first line that fits a pair counts.
 [default_relation]
-minor_raiders = -450
+raiders = -450
 same_empire = 350
-minor_nomads = 120
+nomads = 120
 others = 0
 
-# All 17 factions, each exactly once. `role`: hawk, trader, background or minor.
+# All 17 factions, each exactly once. An `id` says what a faction is and never changes. Rename one with
+# `just faction-rename <id> "<new name>"`, which also updates the written pages.
+# `role`: hawk, trader, background or minor.
 # A faction without a `town` has none yet; its market carries the faction's name.
 [[faction]]
 id = "solaric_hawk"
@@ -130,7 +132,8 @@ name = "Sorendel"
 empire = "independent"
 role = "minor"
 
-# Ties: pairs with their own story, each listed once. The start number must fit its kind:
+# Ties: pairs with their own story, each listed once. A reason names factions as {id}.
+# The start number must fit its kind:
 #   friends 300 to 1000, uneasy_trade and secret_deal -299 to 299, hostile -1000 to -300.
 # At -500 or lower a pair is at war: every such pair raises what all cities consume.
 [[tie]]
@@ -149,7 +152,7 @@ reason = "The fleet buys deep alloy from the same hawks it faces across the bord
 between = ["solaric_hawk", "ilora_hawk"]
 kind = "hostile"
 start = -450
-reason = "The Talenis wants no human guns near its Lift-Rings; the fleet garrisons the Sky-Gates."
+reason = "The {ilora_hawk} wants no human guns near its Lift-Rings; the fleet garrisons the Sky-Gates."
 
 [[tie]]
 between = ["solaric_hawk", "ilora_fleet"]
@@ -179,13 +182,13 @@ reason = "Copper and grain for cut crystal and ice, at prices the guild keeps sq
 between = ["solaric_trader", "minor_raiders"]
 kind = "secret_deal"
 start = -120
-reason = "Rival trade houses quietly pay the Rooks to raid each other's convoys."
+reason = "Rival trade houses quietly pay the {minor_raiders} to raid each other's convoys."
 
 [[tie]]
 between = ["solaric_trader", "minor_forest"]
 kind = "uneasy_trade"
 start = -260
-reason = "The guild wants forest timber; the Fernelis resent its smoke."
+reason = "The guild wants forest timber; the {minor_forest} resent its smoke."
 
 [[tie]]
 between = ["solaric_scholars", "ilora_scholars"]
@@ -197,13 +200,13 @@ reason = "They swap crystal cuts and Vault findings behind their hawks' backs."
 between = ["solaric_scholars", "ilora_hawk"]
 kind = "hostile"
 start = -600
-reason = "The Talenis hunts the crystal smuggling that feeds the Cloister's cages."
+reason = "The {ilora_hawk} hunts the crystal smuggling that feeds the cages of the {solaric_scholars}."
 
 [[tie]]
 between = ["solaric_scholars", "minor_nomads"]
 kind = "secret_deal"
 start = 150
-reason = "The Barges sell Vault charts and odd parts before fleet inspectors see them."
+reason = "The {minor_nomads} sell Vault charts and odd parts before fleet inspectors see them."
 
 [[tie]]
 between = ["solaric_works", "koldrun_works"]
@@ -215,13 +218,13 @@ reason = "Heavy metal workers who respect each other's craft."
 between = ["koldrun_hawk", "ilora_hawk"]
 kind = "hostile"
 start = -750
-reason = "Mega-drills shake the Lift-Rings, and the Talenis answers with missile strikes."
+reason = "Mega-drills shake the Lift-Rings, and the {ilora_hawk} answers with missile strikes."
 
 [[tie]]
 between = ["koldrun_hawk", "koldrun_guard"]
 kind = "hostile"
 start = -350
-reason = "The Wardens block the deep drills and keep the guild out of the Vaults."
+reason = "The {koldrun_guard} block the deep drills and keep the guild out of the Vaults."
 
 [[tie]]
 between = ["koldrun_hawk", "minor_hills"]
@@ -233,7 +236,7 @@ reason = "The camps sell ore to the guild, but its drills bring down their shaft
 between = ["koldrun_guard", "ilora_fleet"]
 kind = "hostile"
 start = -650
-reason = "The Wardens' flak guns fire on every fae fleet that strikes at the mountains."
+reason = "The flak guns of the {koldrun_guard} fire on every fae fleet that strikes at the mountains."
 
 [[tie]]
 between = ["koldrun_trader", "minor_towns"]
@@ -245,13 +248,13 @@ reason = "Free towns send honest grain and honey into the mountain passes."
 between = ["ilora_hawk", "ilora_trader"]
 kind = "uneasy_trade"
 start = -160
-reason = "The Talenis calls the open port careless and threatens it with sanctions."
+reason = "The {ilora_hawk} calls the open port careless and threatens it with sanctions."
 
 [[tie]]
 between = ["ilora_hawk", "minor_forest"]
 kind = "hostile"
 start = -350
-reason = "The Fernelis stayed on the ground when the islands rose, and never forgave the court's pride."
+reason = "The {minor_forest} stayed on the ground when the islands rose, and never forgave the court's pride."
 
 [[tie]]
 between = ["ilora_trader", "minor_forest"]
@@ -281,4 +284,4 @@ reason = "Spare gears and cave charts for a safe winter anchorage."
 between = ["minor_raiders", "minor_nomads"]
 kind = "uneasy_trade"
 start = -50
-reason = "The nomads pay a toll in old brass, and the Rooks leave their trains alone."
+reason = "The nomads pay a toll in old brass, and the {minor_raiders} leave their trains alone."

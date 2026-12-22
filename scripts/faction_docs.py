@@ -1,9 +1,20 @@
-"""Draw the faction ties of config/balance/factions.toml as a docs page and a map. Written and checked by docs-check."""
+"""Everything written that follows config/balance/factions.toml.
+
+docs-check writes and checks the ties page and the map. To rename a faction or its town everywhere:
+
+    just faction-rename solaric_hawk "New Name"
+    just faction-rename solaric_hawk "New Town" --town
+"""
 from __future__ import annotations
 
+import argparse
 import math
+import re
+import subprocess
+import sys
 import tomllib
 from html import escape
+from pathlib import Path
 
 SOURCE = "config/balance/factions.toml"
 PAGE = "docs/design/faction-ties.md"
@@ -49,12 +60,12 @@ def page(data: dict) -> str:
         for t in ties:
             a, b = (names[i] for i in t["between"])
             war = " **war**" if t["start"] <= WAR_AT else ""
-            out.append(f"| {a} ↔ {b} | {t['start']}{war} | {t['reason']} |")
+            out.append(f"| {a} ↔ {b} | {t['start']}{war} | {t['reason'].format(**names)} |")
         out.append("")
     out += ["## All other pairs", "", "The first line that fits a pair counts.", "", "| Pair | Start |", "|---|---:|",
-            f"| {names['minor_raiders']} and anyone | {rest['minor_raiders']} |",
+            f"| {names['minor_raiders']} and anyone | {rest['raiders']} |",
             f"| Two factions of the same empire | {rest['same_empire']} |",
-            f"| {names['minor_nomads']} and anyone | {rest['minor_nomads']} |",
+            f"| {names['minor_nomads']} and anyone | {rest['nomads']} |",
             f"| Everyone else | {rest['others']} |"]
     return "\n".join(out) + "\n"
 
@@ -107,3 +118,56 @@ def legend() -> list[str]:
         x = 70 + i * 278
         out += [f'<circle cx="{x + 22}" cy="{y + 34}" r="9" fill="{colour}"/>', f'<text x="{x + 56}" y="{y + 40}" fill="#22252b">{label}</text>']
     return out
+
+
+def rename(root: Path, faction_id: str, new: str, field: str = "name") -> list[str]:
+    """Change a name in the source and in every written page. Returns the changed files.
+
+    The old name joins the retired names in docs-check.toml, so a form this missed (a singular, say) fails docs-check.
+    Past decisions keep the names of their day.
+    """
+    source = root / SOURCE
+    text = source.read_text()
+    faction = next((f for f in tomllib.loads(text)["faction"] if f["id"] == faction_id), None)
+    if faction is None or field not in faction:
+        raise SystemExit(f"{SOURCE}: no faction '{faction_id}' with a {field}")
+    old = faction[field]
+    if old == new or not re.fullmatch(r"[^\W\d_][\w' -]*", new):
+        raise SystemExit(f"'{new}' is no usable new name for '{old}'")
+    block = re.search(rf'^id = "{re.escape(faction_id)}"\n(?:.+\n)*', text, re.M)
+    changed = block[0].replace(f'{field} = "{old}"', f'{field} = "{new}"')
+    source.write_text(text[:block.start()] + changed + text[block.end():])
+    files = [SOURCE]
+
+    word = re.compile(rf"(?<!\w){re.escape(old)}(?!\w)")
+    listed = subprocess.run(["git", "-C", str(root), "ls-files", "-z", "*.md"], capture_output=True, text=True, check=True)
+    for path in filter(None, listed.stdout.split("\0")):
+        if path.startswith("docs/decisions/") or not (root / path).is_file():
+            continue
+        before = (root / path).read_text()
+        after = word.sub(lambda _: new, before)
+        if after != before:
+            (root / path).write_text(after)
+            files.append(path)
+
+    config = root / "config/docs-check.toml"
+    retired = old[:-1] if old.endswith("s") and old[:-1] not in new else old
+    if retired not in new:
+        config.write_text(config.read_text().replace("retired = [\n", f'retired = [\n  "{retired}",\n', 1))
+        files.append("config/docs-check.toml")
+    return files
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("id")
+    parser.add_argument("name")
+    parser.add_argument("--town", action="store_true", help="rename the faction's town instead")
+    args = parser.parse_args()
+    root = Path(__file__).resolve().parent.parent
+    print("\n".join(rename(root, args.id, args.name, "town" if args.town else "name")))
+    return subprocess.run([sys.executable, str(root / "scripts/docs-check.py"), "--write"]).returncode
+
+
+if __name__ == "__main__":
+    sys.exit(main())
