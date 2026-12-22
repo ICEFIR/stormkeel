@@ -24,11 +24,13 @@ import java.util.stream.Stream;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.Vec3i;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.level.BlockAndTintGetter;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.neoforged.neoforge.registries.DeferredBlock;
 
 /**
@@ -49,9 +51,10 @@ final class JoinedBlocks {
             Supplier<Set<Block>> material = Suppliers.memoize(() -> BuildingBlocks.all().stream().filter(block -> block.getId().getPath().startsWith(plate) && FLUSH.contains(block.getId().getPath().substring(plate.length()))).map(DeferredBlock::get).collect(Collectors.toSet()));
             new Behaviour((state, other) -> material.get().contains(other.getBlock())).replace(plate).register(plate);
         }
-        for (String window : List.of("hearth_window", "brass_window")) {
+        for (String window : List.of("hearth_window", "brass_window", "bronze_trim", "vermilion_inlay")) {
             new Behaviour(BlockState::equals).replace(window).register(window);
         }
+        new Beam().replace("gold_trim").register("gold_trim");
         Behaviour petal = new Behaviour(BlockState::equals), panel = new Pane();
         for (String tone : List.of("calm", "amber", "gold")) {
             petal.replace("petal_glass_" + tone).replace("petal_glass_" + tone + "_glint");
@@ -169,6 +172,34 @@ final class JoinedBlocks {
             int x = Math.floorMod(right, CELL) - (int) Math.floorMod(chance >> 4, CELL - 1L), y = Math.floorMod(up, CELL) - (int) Math.floorMod(chance >> 12, CELL - 1L);
             boolean none = Math.floorMod(chance >> 20, 4L) == 0;
             return none ? 0 : x == 0 && y == 0 ? 1 : x == 1 && y == 0 ? 2 : x == 1 && y == 1 ? 3 : 0;
+        }
+    }
+
+    /** A pillar whose picture runs along its axis: sideways neighbours are those across the grain. Its ends lie like any full block's. */
+    private static final class Beam extends Behaviour {
+        Beam() {
+            super(BlockState::equals);
+        }
+
+        /** Where the picture's head points: up, east or north along the grain. */
+        private static Direction head(BlockState state, Direction face) {
+            Direction.Axis grain = state.getValue(BlockStateProperties.AXIS);
+            Direction plain = face == Direction.UP ? Direction.NORTH : face == Direction.DOWN ? Direction.SOUTH : Direction.UP;
+            return grain == face.getAxis() ? plain : grain == Direction.Axis.X ? Direction.EAST : grain == Direction.Axis.Y ? Direction.UP : Direction.NORTH;
+        }
+
+        /** Create turns both around again for some sides, so they are given to it turned. */
+        @Override
+        protected Direction getUpDirection(BlockAndTintGetter level, BlockPos pos, BlockState state, Direction face) {
+            Direction head = head(state, face);
+            return face == Direction.DOWN ? head.getOpposite() : head;
+        }
+
+        @Override
+        protected Direction getRightDirection(BlockAndTintGetter level, BlockPos pos, BlockState state, Direction face) {
+            Vec3i right = head(state, face).getNormal().cross(face.getNormal());
+            Direction seen = Direction.fromDelta(right.getX(), right.getY(), right.getZ());
+            return face == Direction.DOWN || face.getAxisDirection() == Direction.AxisDirection.POSITIVE ? seen.getOpposite() : seen;
         }
     }
 }

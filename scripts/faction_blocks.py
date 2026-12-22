@@ -146,6 +146,60 @@ def plate_joined(alone: Tile, frame: int, joined: int, inside: Tile | None = Non
     return _drawn(out)
 
 
+def bronze_trim_joined(joined: int) -> Tile:
+    """A band of any width: the cast frame runs around all of it, and in the long sunk channel each block keeps its raised boss."""
+    channel = Grid("b").box((6, 10), (6, 10), "c").box((6, 9), (6, 7), "d").box((6, 7), (6, 9), "d").box((6, 10), (9, 10), "a").box((9, 10), (6, 10), "a")
+    alone = bronze_trim()
+    if not joined & 15:
+        return alone
+    old, out = alone.pixels(), Tile(channel.rows(), alone.inks).pixels()
+    for y in range(N):
+        for x in range(N):
+            depth, side = _edge(joined, x, y)
+            if depth < 4:   # the frame's profile, taken where no corner is near
+                out[y][x] = {"up": old[depth][8], "down": old[N - 1 - depth][8], "left": old[8][depth], "right": old[8][N - 1 - depth]}[side]
+    return _drawn(out)
+
+
+def gold_trim_joined(joined: int) -> Tile:
+    """One forged beam of any width: a lip along its outer sides only, a fine line where two beams lie together, and bright cut ends."""
+    if not joined & 15:
+        return gold_trim()
+    up, right, down, left = (bool(joined >> i & 1) for i in range(4))
+    g = Grid("c")
+    for shut, x, inner in ((not left, 0, 3), (not right, 12, 12)):
+        if shut:
+            g.box((x, x + 1), (0, 16), "e").box((x + 1, x + 3), (0, 16), "d").box((x + 3, x + 4), (0, 16), "a")
+    if left:
+        g.box((0, 1), (0, 16), "d")
+    g.box((15, 16), (0, 16), "b") if right else g.box((11, 12), (0, 16), "b")
+    if not up:
+        g.box((0, 16), (0, 1), "e")
+    if not down:
+        g.box((0, 16), (15, 16), "a")
+    return Tile(g.rows(), gold_trim().inks)
+
+
+def vermilion_inlay_joined(joined: int) -> Tile:
+    """A lacquered band of any height between two gold lines, closed by gold at its ends; the lozenges run on inside."""
+    if not joined & 15:
+        return vermilion_inlay()
+    up, right, down, left = (bool(joined >> i & 1) for i in range(4))
+    g = Grid("c")
+    for x in (4, 12):
+        for j, half in enumerate((1, 2, 3, 3, 2, 1)):
+            g.box((x - half, x + half), (5 + j, 6 + j), "d")
+    if not left:
+        g.box((0, 1), (0, 16), "g").box((1, 2), (0, 16), "b")
+    if not right:
+        g.box((14, 15), (0, 16), "b").box((15, 16), (0, 16), "f")
+    if not up:
+        g.box((0, 16), (0, 1), "g").box((0 if left else 1, 16 if right else 15), (1, 2), "b")
+    if not down:
+        g.box((0 if left else 1, 16 if right else 15), (14, 15), "b").box((0, 16), (15, 16), "f")
+    return Tile(g.rows(), vermilion_inlay().inks)
+
+
 def outlined(alone: Tile, joined: int) -> Tile:
     """A riveted plate keeps its pattern and its seams; only the edge around all of them is stronger."""
     if not joined & 15:
@@ -758,6 +812,7 @@ def shipped_tiles() -> dict[str, Tile]:
 JOINED: dict[str, Callable[[int], Tile]] = {
     "white_ceramic": lambda k: plate_joined(white_ceramic(), 1, k), "dusk_plate": lambda k: plate_joined(dusk_plate(), 1, k), "brass_plate": lambda k: plate_joined(brass_plate(), 2, k),
     **{name: (lambda k, name=name: outlined(shipped_tile(name), k)) for name in ("riveted_iron", "riveted_bronze")},
+    "bronze_trim": bronze_trim_joined, "gold_trim": gold_trim_joined, "vermilion_inlay": vermilion_inlay_joined,
     "hearth_window": hearth_window_joined, "brass_window": brass_window_joined,
     **{f"petal_glass_{t}{end}": (lambda k, t=t, end=end: petal_glass_joined(t, bool(end), k)) for t in PETAL for end in ("", "_glint")},
     **{f"crystal_panel{end}": (lambda k, end=end: crystal_panel_joined(shipped_tile(f"crystal_panel{end}"), k)) for end in ("", "_off", "_amber", "_gold")},
