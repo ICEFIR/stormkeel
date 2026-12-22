@@ -37,9 +37,10 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.LongPredicate;
+import java.util.function.Supplier;
 
 /**
- * Server-authoritative runtime host for the Rust SIMD simulation bridge (`ABI_VERSION = 10`).
+ * Server-authoritative runtime host for the Rust SIMD simulation bridge.
  *
  * Manages lifecycle (`ServerAboutToStartEvent` -> `ServerTickEvent.Post` -> `ServerStoppedEvent`),
  * the simulation's part of the level's save, Overworld player bubble hydration, the
@@ -210,8 +211,15 @@ public final class NeutronSimManager {
         load(NeutronWorldSavedData.file(event.getServer()));
     }
 
-    /** Go on with the stored simulation, or start a new one if there is none. Throws if there is one it cannot read. */
     void load(Path file) {
+        load(file, () -> new NativeSimBridge(INPUT_BUFFER_BYTES, OUTPUT_BUFFER_BYTES));
+    }
+
+    /**
+     * Go on with the stored simulation; start a new one only if there is no file. Throws if there is one that cannot
+     * go on, whatever the reason, because the next save would otherwise replace it.
+     */
+    void load(Path file, Supplier<NativeSimBridge> library) {
         byte[] stored;
         try {
             stored = NeutronWorldSavedData.read(file);
@@ -219,21 +227,17 @@ public final class NeutronSimManager {
             throw refused(file, e);
         }
         try {
-            bridge = new NativeSimBridge(INPUT_BUFFER_BYTES, OUTPUT_BUFFER_BYTES);
-        } catch (Throwable t) {
-            NeutronMod.LOGGER.error(
-                "Failed to initialize Stormkeel Rust native sim bridge; running in degraded no-sim mode",
-                t
-            );
-            return;
-        }
-        if (stored.length > 0) {
-            try {
+            bridge = library.get();
+            if (stored != null) {
                 bridge.importWorldSnapshot(stored);
-            } catch (IllegalStateException e) {
-                closeBridge();
+            }
+        } catch (RuntimeException | LinkageError e) {
+            closeBridge();
+            if (stored != null) {
                 throw refused(file, e);
             }
+            NeutronMod.LOGGER.error("The native simulation cannot start; this new world runs without it", e);
+            return;
         }
         NativeSimBridge.WorldState state = bridge.worldState();
         serverTickCounter = state.tick();
@@ -246,13 +250,13 @@ public final class NeutronSimManager {
         ensureCanonicalShipRegistered(SubLevelAdapter.MAIN_WORLD_SUBLEVEL_ID, 0);
     }
 
-    private static IllegalStateException refused(Path file, Exception why) {
+    private static IllegalStateException refused(Path file, Throwable why) {
         Throwable root = why;
         while (root.getCause() != null) {
             root = root.getCause();
         }
         return new IllegalStateException(
-            "The saved simulation in " + file.toAbsolutePath().normalize() + " cannot be read: " + Objects.requireNonNullElse(root.getMessage(), root.toString())
+            "The saved simulation in " + file.toAbsolutePath().normalize() + " cannot be used: " + Objects.requireNonNullElse(root.getMessage(), root.toString())
                 + ". The world does not start, and nothing in it was changed. Without this file the simulation starts"
                 + " anew: cities, politics and ship damage are then lost. To do that, move the file away.",
             why

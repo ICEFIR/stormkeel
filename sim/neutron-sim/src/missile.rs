@@ -7,7 +7,7 @@ use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
 use crate::handles::SlotHandle;
-use crate::state_hash::{hashed_as_number, Hashed, StateHash};
+use crate::state_hash::{hashed_as_number, must, sound_in, Hashed, StateHash};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(u8)]
@@ -63,21 +63,51 @@ pub struct MissileBank {
     active_count: usize,
 }
 
+impl MissileBank {
+    /// The fields of one missile that count.
+    fn at(&self, i: usize) -> ((MissileKind, GuidancePhase), ([Vec3; 4], [f32; 5])) {
+        let Self {
+            generations: _, active: _, kinds, phases, pos, vel, target_pos, target_vel, max_speed, max_lateral_accel,
+            fuel_remaining, age, boost_duration, free_list: _, active_count: _,
+        } = self;
+        let places = [pos[i], vel[i], target_pos[i], target_vel[i]];
+        ((kinds[i], phases[i]), (places, [max_speed[i], max_lateral_accel[i], fuel_remaining[i], age[i], boost_duration[i]]))
+    }
+
+    /// Every list has an entry for every slot, and each slot is either in use or free once.
+    fn slots_fit(&self) -> Result<(), String> {
+        let slots = self.active.len();
+        let vectors = [&self.pos, &self.vel, &self.target_pos, &self.target_vel].map(Vec::len);
+        let numbers = [&self.max_speed, &self.max_lateral_accel, &self.fuel_remaining, &self.age, &self.boost_duration].map(Vec::len);
+        let others = [self.generations.len(), self.kinds.len(), self.phases.len()];
+        must(vectors.iter().chain(&numbers).chain(&others).all(|n| *n == slots), || "its lists differ in length".into())?;
+        let mut free = vec![false; slots];
+        for &i in &self.free_list {
+            let slot = free.get_mut(i as usize).ok_or_else(|| format!("slot {i} is free, but there are only {slots}"))?;
+            must(!self.active[i as usize] && !*slot, || format!("slot {i} is free twice, or free and in use"))?;
+            *slot = true;
+        }
+        let used = self.active.iter().filter(|a| **a).count();
+        must(used + self.free_list.len() == slots && used == self.active_count, || {
+            format!("{used} slots are in use and {} free, but there are {slots}, and {} are counted", self.free_list.len(), self.active_count)
+        })
+    }
+}
+
 impl Hashed for MissileBank {
     /// A free slot counts with its generation only: the rest is what its last missile left, and the next overwrites it.
     /// The order of the free slots counts, because it decides where the next missiles go.
     fn add_to(&self, hash: &mut StateHash) {
-        let Self {
-            generations, active, kinds, phases, pos, vel, target_pos, target_vel, max_speed, max_lateral_accel,
-            fuel_remaining, age, boost_duration, free_list, active_count,
-        } = self;
-        (generations, active).add_to(hash);
-        for i in (0..active.len()).filter(|&i| active[i]) {
-            (kinds[i], phases[i]).add_to(hash);
-            [pos[i], vel[i], target_pos[i], target_vel[i]].add_to(hash);
-            [max_speed[i], max_lateral_accel[i], fuel_remaining[i], age[i], boost_duration[i]].add_to(hash);
+        (&self.generations, &self.active).add_to(hash);
+        for i in (0..self.active.len()).filter(|&i| self.active[i]) {
+            self.at(i).add_to(hash);
         }
-        (free_list, active_count).add_to(hash);
+        (&self.free_list, self.active_count).add_to(hash);
+    }
+
+    fn sound(&self) -> Result<(), String> {
+        self.slots_fit()?;
+        (0..self.active.len()).filter(|&i| self.active[i]).try_for_each(|i| sound_in(i, &self.at(i)))
     }
 }
 
@@ -102,17 +132,10 @@ impl MissileBank {
         }
     }
 
-    /// Whether every list has an entry for every slot, which all loops here rely on.
-    pub(crate) fn is_whole(&self) -> bool {
-        let slots = self.active.len();
-        let vectors = [&self.pos, &self.vel, &self.target_pos, &self.target_vel];
-        let numbers = [&self.max_speed, &self.max_lateral_accel, &self.fuel_remaining, &self.age, &self.boost_duration];
-        self.generations.len() == slots
-            && self.kinds.len() == slots
-            && self.phases.len() == slots
-            && vectors.iter().all(|v| v.len() == slots)
-            && numbers.iter().all(|v| v.len() == slots)
-            && self.free_list.iter().all(|&i| (i as usize) < slots)
+    /// Calls a slot free that may not be, for tests of damaged worlds.
+    #[cfg(test)]
+    pub(crate) fn free_slot(&mut self, i: u32) {
+        self.free_list.push(i);
     }
 
     pub fn active_count(&self) -> usize {

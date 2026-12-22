@@ -9,7 +9,7 @@ use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
 use crate::fire_control::evaluate_radar_lock;
-use crate::state_hash::{hashed_as_number, Hashed, StateHash};
+use crate::state_hash::{hashed_as_number, must, sound_in, Hashed, StateHash};
 
 pub const MAX_SQUADRONS: usize = 128;
 
@@ -390,17 +390,29 @@ pub struct StrikeSquadronBank {
     pub active_count: u32,
 }
 
+/// The fields of one squadron that count.
+type Squadron = (((StrikeCraftKind, SquadronPhase), (u64, u32)), ([Vec3; 3], f32));
+
+impl StrikeSquadronBank {
+    fn at(&self, i: usize) -> Squadron {
+        let Self { active: _, kind, phase, carrier_sub_level, craft_alive, pos, home_pos, target_pos, fuel_remaining, active_count: _ } = self;
+        (((kind[i], phase[i]), (carrier_sub_level[i], craft_alive[i])), ([pos[i], home_pos[i], target_pos[i]], fuel_remaining[i]))
+    }
+}
+
 impl Hashed for StrikeSquadronBank {
     /// A free slot counts as free only: the rest is what its last squadron left, and the next overwrites it.
     fn add_to(&self, hash: &mut StateHash) {
-        let Self { active, kind, phase, carrier_sub_level, craft_alive, pos, home_pos, target_pos, fuel_remaining, active_count } = self;
-        (active, active_count).add_to(hash);
-        for i in (0..MAX_SQUADRONS).filter(|&i| active[i]) {
-            (kind[i], phase[i]).add_to(hash);
-            (carrier_sub_level[i], craft_alive[i]).add_to(hash);
-            [pos[i], home_pos[i], target_pos[i]].add_to(hash);
-            fuel_remaining[i].add_to(hash);
+        (&self.active, self.active_count).add_to(hash);
+        for i in (0..MAX_SQUADRONS).filter(|&i| self.active[i]) {
+            self.at(i).add_to(hash);
         }
+    }
+
+    fn sound(&self) -> Result<(), String> {
+        let used = self.active.iter().filter(|a| **a).count();
+        must(used == self.active_count as usize, || format!("{used} are flying, but {} are counted", self.active_count))?;
+        (0..MAX_SQUADRONS).filter(|&i| self.active[i]).try_for_each(|i| sound_in(i, &self.at(i)))
     }
 }
 

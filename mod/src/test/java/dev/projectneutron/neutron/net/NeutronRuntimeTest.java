@@ -161,7 +161,9 @@ final class NeutronRuntimeTest {
         long secondId = saved.assignShipId(second);
         saved.removeShipId(second);
 
-        NeutronWorldSavedData restored = NeutronWorldSavedData.load(saved.save(new CompoundTag(), null), null);
+        CompoundTag stored = saved.save(new CompoundTag(), null);
+        stored.putByteArray("world", new byte[] {1}); // no file is written without a simulation
+        NeutronWorldSavedData restored = NeutronWorldSavedData.load(stored, null);
         assertEquals(Map.of(first, firstId), restored.shipIds());
         assertEquals(first, restored.shipUuid(firstId));
         assertNull(restored.shipUuid(secondId));

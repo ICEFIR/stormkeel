@@ -68,7 +68,7 @@ use crate::missile::MissileBank;
 use crate::politics::EmpireId;
 use crate::shield::ShieldVolume;
 use crate::ship_graph::{ShipSubsystemGraph, VfxEmission, VfxKind};
-use crate::state_hash::{hashed, StateHash};
+use crate::state_hash::{hashed, must, StateHash};
 use crate::torpedo::{evaluate_torpedo_intercept, TorpedoStatus};
 use crate::world_graph::{BubbleEvent, BubbleEventKind, MacroWorldSim};
 
@@ -137,7 +137,7 @@ hashed!(WorldSim {
     tick, missiles, shields, fluid_vessels, ships, squadrons, pose_history, macro_world,
 } leaves out {
     balance, bubble_positions_scratch, bubble_events_scratch, vfx_scratch, squadron_updates_scratch, audio_coalescer, events_scratch,
-});
+} if Self::fits);
 
 fn rules() -> BalanceConfig {
     BalanceConfig::embedded_default().expect("compile-time embedded balance configs must be valid")
@@ -173,6 +173,11 @@ impl WorldSim {
             audio_coalescer: AudioCoalescer::new(),
             events_scratch: Vec::with_capacity(128),
         }
+    }
+
+    fn fits(&self) -> Result<(), String> {
+        must(self.ships.len() <= MAX_SHIPS, || format!("{} ships are more than the {MAX_SHIPS} allowed", self.ships.len()))?;
+        must(self.tick <= 1 << 62, || format!("tick {} cannot be counted on", self.tick))
     }
 
     /// Hash of everything that decides how the world goes on, for comparing runs after every step (D-008).

@@ -3,6 +3,9 @@
 //!
 //! Every struct lists its fields through [`hashed!`], which takes it apart without `..`: a new field does not compile
 //! until someone puts it in the hash or, with a reason, under `leaves out`.
+//!
+//! The same lists say whether a world is sound: every number in it is finite, and what one struct says about another
+//! holds. Only a sound world is saved or loaded.
 
 use glam::Vec3;
 
@@ -44,16 +47,37 @@ impl StateHash {
 
 pub(crate) trait Hashed {
     fn add_to(&self, hash: &mut StateHash);
+
+    /// What is wrong in here, with the way to it; an error if this cannot be part of a world that goes on.
+    fn sound(&self) -> Result<(), String>;
 }
 
-/// Hashes a struct field by field. `leaves out` names the fields that do not count.
+/// `sound` of a part, with its name in front of what is wrong.
+pub(crate) fn sound_in(name: impl std::fmt::Display, part: &impl Hashed) -> Result<(), String> {
+    part.sound().map_err(|why| format!("{name}: {why}"))
+}
+
+/// `Ok` if this holds, otherwise the reason.
+pub(crate) fn must(holds: bool, why: impl FnOnce() -> String) -> Result<(), String> {
+    if holds { Ok(()) } else { Err(why()) }
+}
+
+/// Hashes a struct field by field and checks each field. `leaves out` names the fields that do not count, `if` a
+/// function that checks how the fields fit together.
 macro_rules! hashed {
-    ($name:ty { $($field:ident),* $(,)? } $(leaves out { $($out:ident),* $(,)? })?) => {
+    ($name:ty { $($field:ident),* $(,)? } $(leaves out { $($out:ident),* $(,)? })? $(if $fits:path)?) => {
         impl $crate::state_hash::Hashed for $name {
             #[inline]
             fn add_to(&self, hash: &mut $crate::state_hash::StateHash) {
                 let Self { $($field,)* $($($out: _,)*)? } = self;
                 $($crate::state_hash::Hashed::add_to($field, hash);)*
+            }
+
+            fn sound(&self) -> Result<(), String> {
+                let Self { $($field,)* $($($out: _,)*)? } = self;
+                $($crate::state_hash::sound_in(stringify!($field), $field)?;)*
+                $($fits(self)?;)?
+                Ok(())
             }
         }
     };
@@ -66,6 +90,11 @@ macro_rules! hashed_as_number {
             #[inline]
             fn add_to(&self, hash: &mut $crate::state_hash::StateHash) {
                 hash.half(*self as u32);
+            }
+
+            /// Reading it has already refused values that are not of this type.
+            fn sound(&self) -> Result<(), String> {
+                Ok(())
             }
         })*
     };
@@ -80,6 +109,10 @@ impl Hashed for u64 {
     fn add_to(&self, hash: &mut StateHash) {
         hash.word(*self);
     }
+
+    fn sound(&self) -> Result<(), String> {
+        Ok(())
+    }
 }
 
 impl Hashed for usize {
@@ -87,12 +120,20 @@ impl Hashed for usize {
     fn add_to(&self, hash: &mut StateHash) {
         hash.word(*self as u64);
     }
+
+    fn sound(&self) -> Result<(), String> {
+        Ok(())
+    }
 }
 
 impl<T: Hashed + ?Sized> Hashed for &T {
     #[inline]
     fn add_to(&self, hash: &mut StateHash) {
         (**self).add_to(hash);
+    }
+
+    fn sound(&self) -> Result<(), String> {
+        (**self).sound()
     }
 }
 
@@ -102,12 +143,21 @@ impl<A: Hashed, B: Hashed> Hashed for (A, B) {
         self.0.add_to(hash);
         self.1.add_to(hash);
     }
+
+    fn sound(&self) -> Result<(), String> {
+        self.0.sound()?;
+        self.1.sound()
+    }
 }
 
 impl Hashed for f32 {
     #[inline]
     fn add_to(&self, hash: &mut StateHash) {
         hash.half(self.to_bits());
+    }
+
+    fn sound(&self) -> Result<(), String> {
+        must(self.is_finite(), || format!("{self} is not a finite number"))
     }
 }
 
@@ -116,6 +166,10 @@ impl Hashed for f64 {
     fn add_to(&self, hash: &mut StateHash) {
         hash.word(self.to_bits());
     }
+
+    fn sound(&self) -> Result<(), String> {
+        must(self.is_finite(), || format!("{self} is not a finite number"))
+    }
 }
 
 impl Hashed for Vec3 {
@@ -123,11 +177,19 @@ impl Hashed for Vec3 {
     fn add_to(&self, hash: &mut StateHash) {
         [self.x, self.y, self.z].add_to(hash);
     }
+
+    fn sound(&self) -> Result<(), String> {
+        must(self.is_finite(), || format!("{self} is not finite"))
+    }
 }
 
 impl Hashed for String {
     fn add_to(&self, hash: &mut StateHash) {
         self.as_bytes().add_to(hash);
+    }
+
+    fn sound(&self) -> Result<(), String> {
+        Ok(())
     }
 }
 
@@ -137,12 +199,20 @@ impl<T: Hashed> Hashed for [T] {
         hash.word(self.len() as u64);
         self.iter().for_each(|v| v.add_to(hash));
     }
+
+    fn sound(&self) -> Result<(), String> {
+        self.iter().enumerate().try_for_each(|(i, v)| sound_in(i, v))
+    }
 }
 
 impl<T: Hashed> Hashed for Box<T> {
     #[inline]
     fn add_to(&self, hash: &mut StateHash) {
         (**self).add_to(hash);
+    }
+
+    fn sound(&self) -> Result<(), String> {
+        (**self).sound()
     }
 }
 
@@ -151,12 +221,20 @@ impl<T: Hashed> Hashed for Vec<T> {
     fn add_to(&self, hash: &mut StateHash) {
         self.as_slice().add_to(hash);
     }
+
+    fn sound(&self) -> Result<(), String> {
+        self.as_slice().sound()
+    }
 }
 
 impl<T: Hashed, const N: usize> Hashed for [T; N] {
     #[inline]
     fn add_to(&self, hash: &mut StateHash) {
         self.iter().for_each(|v| v.add_to(hash));
+    }
+
+    fn sound(&self) -> Result<(), String> {
+        self.as_slice().sound()
     }
 }
 
@@ -213,8 +291,11 @@ pub(crate) mod tests {
         w
     }
 
+    /// The name of a change and what it does.
+    type Change = (&'static str, fn(&mut WorldSim));
+
     /// One change of every field that counts.
-    pub(crate) fn changes() -> Vec<(&'static str, fn(&mut WorldSim))> {
+    pub(crate) fn changes() -> Vec<Change> {
         macro_rules! changes {
             ($w:ident: $($change:expr;)*) => { vec![$((stringify!($change), (|$w: &mut WorldSim| { $change; }) as fn(&mut WorldSim))),*] };
         }

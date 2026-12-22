@@ -9,8 +9,10 @@ import net.neoforged.neoforge.common.IOUtilities;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -18,7 +20,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.Map;
+import java.util.Random;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -148,35 +152,131 @@ final class WorldRestartTest {
         assertEquals(a, state());
     }
 
+    /** The start fails with this reason, says what to do, and neither the file nor its folder changes. */
+    private String refuses(byte[] content, Executable start) throws IOException {
+        Files.write(file("a"), content);
+        String said = assertThrows(IllegalStateException.class, start).getMessage();
+        assertTrue(said.contains(file("a").toString()) && said.contains("nothing in it was changed") && said.contains("move the file away"), said);
+        assertFalse(said.contains("Loading NBT data"), "it should say what is wrong: " + said);
+        assertFalse(manager.isRunning());
+        manager.close();
+        assertArrayEquals(content, Files.readAllBytes(file("a")));
+        try (var files = Files.list(folder.resolve("a"))) {
+            assertEquals(1, files.count(), "nothing was put beside it");
+        }
+        return said;
+    }
+
+    /** The saved file with something changed in it, whole and compressed again. */
+    private byte[] with(byte[] whole, Consumer<CompoundTag> change) throws IOException {
+        CompoundTag tag = NbtIo.readCompressed(new ByteArrayInputStream(whole), NbtAccounter.unlimitedHeap());
+        change.accept(tag.getCompound("data"));
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        NbtIo.writeCompressed(tag, out);
+        return out.toByteArray();
+    }
+
     @Test
-    void aFileThatCannotBeReadStopsTheStartAndStaysAsItIs() throws IOException {
+    void aFileThatCannotBeUsedStopsTheStartAndStaysAsItIs() throws IOException {
         long id = start("a").assignShipId(SHIP);
         fight(manager.bridge(), 1, 40);
         NativeSimBridge.WorldState last = saveAndStop();
         byte[] whole = Files.readAllBytes(file("a"));
 
-        CompoundTag nothing = new CompoundTag();
-        nothing.put("data", new CompoundTag());
-        CompoundTag otherBytes = NbtIo.readCompressed(file("a"), NbtAccounter.unlimitedHeap());
-        otherBytes.getCompound("data").getByteArray("world")[200] ^= 4;
-        for (byte[] bad : new byte[][] {
-            Arrays.copyOf(whole, whole.length / 2), new byte[0], "<html>".getBytes(StandardCharsets.UTF_8), compressed(nothing), compressed(otherBytes)
-        }) {
-            Files.write(file("a"), bad);
-            String said = assertThrows(IllegalStateException.class, () -> start("a")).getMessage();
-            assertTrue(said.contains(file("a").toString()) && said.contains("nothing in it was changed") && said.contains("move the file away"), said);
-            assertFalse(said.contains("Loading NBT data"), "it should say what is wrong with the file: " + said);
-            assertFalse(manager.isRunning());
-            manager.close();
-            assertArrayEquals(bad, Files.readAllBytes(file("a")));
-            try (var files = Files.list(folder.resolve("a"))) {
-                assertEquals(1, files.count(), "nothing was put beside it");
-            }
+        for (byte[] bad : new byte[][] {Arrays.copyOf(whole, whole.length / 2), new byte[0], "<html>".getBytes(StandardCharsets.UTF_8)}) {
+            refuses(bad, () -> start("a"));
         }
+        long most = SHIP.getMostSignificantBits();
+        Map<String, Consumer<CompoundTag>> wrong = Map.ofEntries(
+            Map.entry("no simulation", data -> data.remove("world")),
+            Map.entry("no simulation of", data -> data.putByteArray("world", new byte[0])),
+            Map.entry("no simulation of this", data -> data.putString("world", "text")),
+            Map.entry("it is larger than any", data -> data.putByteArray("world", new byte[2 * NativeSimBridge.MAX_SNAPSHOT_BYTES])),
+            Map.entry("larger than any", data -> data.putByteArray("world", new byte[NativeSimBridge.MAX_SNAPSHOT_BYTES + 1])),
+            Map.entry("damaged", data -> data.getByteArray("world")[9] ^= 4),
+            Map.entry("which ids", data -> data.remove("last_ship_id")),
+            Map.entry("which ids the", data -> data.remove("ship_ids")),
+            Map.entry("never given", data -> data.putLong("last_ship_id", id - 1)),
+            Map.entry("list of ship ids", data -> data.putLong("last_ship_id", Long.MAX_VALUE)),
+            Map.entry("list of ship ids is", data -> data.putLongArray("ship_ids", new long[] {most, 1})),
+            Map.entry("ship id 0", data -> data.putLongArray("ship_ids", new long[] {most, 1, 0})),
+            Map.entry("there twice", data -> data.putLongArray("ship_ids", new long[] {most, 1, id, most, 2, id})),
+            Map.entry("its ship is there twice", data -> {
+                data.putLong("last_ship_id", 9);
+                data.putLongArray("ship_ids", new long[] {most, 1, 1, most, 1, 2});
+            })
+        );
+        for (var entry : wrong.entrySet()) {
+            String said = refuses(with(whole, entry.getValue()), () -> start("a"));
+            assertTrue(said.contains(entry.getKey()), "expected '" + entry.getKey() + "', but it says: " + said);
+        }
+        String said = refuses(whole, () -> manager.load(file("a"), () -> {
+            throw new UnsatisfiedLinkError("no library here");
+        }));
+        assertTrue(said.contains("no library here"), said);
+        said = refuses(whole, () -> manager.load(file("a"), () -> {
+            NativeSimBridge.requireAbi(NativeSimBridge.ABI_VERSION - 1);
+            return null;
+        }));
+        assertTrue(said.contains("ABI mismatch"), said);
 
         Files.write(file("a"), whole);
         assertEquals(id, start("a").shipIds().get(SHIP));
         assertEquals(last, state());
+    }
+
+    /** Never a new world, and never another one than was saved. */
+    @Test
+    void damageAnywhereStopsTheStartOrChangesNothing() throws IOException {
+        start("a").assignShipId(SHIP);
+        fight(manager.bridge(), 1, 40);
+        NativeSimBridge.WorldState last = saveAndStop();
+        byte[] whole = Files.readAllBytes(file("a"));
+        CompoundTag tag = NbtIo.readCompressed(file("a"), NbtAccounter.unlimitedHeap());
+        Random random = new Random(1);
+        int refused = 0;
+        for (int round = 0; round < 3000; round++) {
+            int at = random.nextInt(whole.length);
+            byte[] bad = round % 3 == 0 ? Arrays.copyOf(whole, at) : whole.clone();
+            if (round % 3 != 0) {
+                bad[at] ^= (byte) (1 << random.nextInt(8));
+            }
+            Files.write(file("a"), bad);
+            try {
+                manager.load(file("a"));
+                assertEquals(last, state(), "round " + round + ", byte " + at);
+                assertEquals(tag, NbtIo.readCompressed(file("a"), NbtAccounter.unlimitedHeap()), "round " + round + ", byte " + at);
+            } catch (IllegalStateException e) {
+                refused++;
+            }
+            manager.close();
+            assertArrayEquals(bad, Files.readAllBytes(file("a")));
+        }
+        assertTrue(refused > 2500, refused + " of 3000 were refused");
+    }
+
+    @Test
+    void aNewWorldWithoutTheLibraryRunsWithoutSimulationAndWritesNoFile() throws IOException {
+        Files.createDirectories(folder.resolve("a"));
+        manager.load(file("a"), () -> {
+            throw new UnsatisfiedLinkError("no library here");
+        });
+        assertFalse(manager.isRunning());
+        storage = new DimensionDataStorage(folder.resolve("a").toFile(), null, null);
+        NeutronWorldSavedData data = storage.computeIfAbsent(NeutronWorldSavedData.FACTORY, NeutronWorldSavedData.DATA_NAME);
+        manager.saveWith(data);
+        data.assignShipId(SHIP);
+        save();
+        assertTrue(Files.notExists(file("a")), "a file without a simulation would stop every later start");
+    }
+
+    @Test
+    void aFirstSaveThatFailsWritesNoFile() throws IOException {
+        start("a").follow(() -> {
+            throw new IllegalStateException("impossible world");
+        });
+        save();
+        assertTrue(Files.notExists(file("a")));
     }
 
     @Test
@@ -191,12 +291,6 @@ final class WorldRestartTest {
         saveAndStop();
         start("a");
         assertTrue(manager.isRunning());
-    }
-
-    private static byte[] compressed(CompoundTag tag) throws IOException {
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        NbtIo.writeCompressed(tag, out);
-        return out.toByteArray();
     }
 
     @Test

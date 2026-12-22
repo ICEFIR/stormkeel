@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::balance::BalanceConfig;
 use crate::economy::{evaluate_salvage_credits, Commodity, StationMarket};
 use crate::politics::{PoliticsSim, PowerBlocId, SplitMix64};
-use crate::state_hash::{hashed, hashed_as_number, StateHash};
+use crate::state_hash::{hashed, hashed_as_number, must, StateHash};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(u8)]
@@ -114,7 +114,7 @@ pub struct MacroWorldSim {
 hashed!(MacroWorldSim {
     hour, rng, politics, cities, corridors, convoys, contracts, next_id, total_convoy_deliveries, total_corsair_raids,
     total_city_turnover, war_attrition_rate,
-});
+} if Self::fits);
 
 impl MacroWorldSim {
     /// Construct the canonical 3-altitude Stormkeel geopolitical sandbox:
@@ -646,73 +646,36 @@ impl MacroWorldSim {
         }
     }
 
-    /// Validate structural invariants after deserializing a `SavedData` snapshot.
-    pub fn validate(&self) -> Result<(), String> {
-        const MAX_CITIES: usize = 256;
-        const MAX_CORRIDORS: usize = 2048;
-        const MAX_CONVOYS: usize = 2048;
-        const MAX_CONTRACTS: usize = 512;
-
-        if self.cities.is_empty() || self.cities.len() > MAX_CITIES {
-            return Err(format!("snapshot city count {} out of range 1..={MAX_CITIES}", self.cities.len()));
+    /// How the parts fit together. That every number is finite is checked with the fields.
+    fn fits(&self) -> Result<(), String> {
+        let few = |what: &str, count: usize, most: usize| must(count <= most, || format!("{count} {what} are more than the {most} allowed"));
+        must(!self.cities.is_empty(), || "there are no cities".into())?;
+        few("cities", self.cities.len(), 256)?;
+        few("corridors", self.corridors.len(), 2048)?;
+        few("convoys", self.convoys.len(), 2048)?;
+        few("contracts", self.contracts.len(), 512)?;
+        for (i, c) in self.corridors.iter().enumerate() {
+            must(c.from_city < self.cities.len() && c.to_city < self.cities.len(), || format!("corridor {i} leads to a city that is not there"))?;
+            must(c.distance_blocks > 0.0 && (0.0..=1.0).contains(&c.corsair_risk), || format!("corridor {i} has an impossible length or risk"))?;
         }
-        if self.corridors.len() > MAX_CORRIDORS {
-            return Err(format!("snapshot corridor count {} exceeds {MAX_CORRIDORS}", self.corridors.len()));
-        }
-        if self.convoys.len() > MAX_CONVOYS {
-            return Err(format!("snapshot convoy count {} exceeds {MAX_CONVOYS}", self.convoys.len()));
-        }
-        if self.contracts.len() > MAX_CONTRACTS {
-            return Err(format!("snapshot contract count {} exceeds {MAX_CONTRACTS}", self.contracts.len()));
-        }
-        for (i, city) in self.cities.iter().enumerate() {
-            if !city.position.iter().all(|v| v.is_finite()) {
-                return Err(format!("city {i} has non-finite coordinates"));
-            }
-        }
-        for (i, corr) in self.corridors.iter().enumerate() {
-            if corr.from_city >= self.cities.len() || corr.to_city >= self.cities.len() {
-                return Err(format!("corridor {i} references out-of-bounds city"));
-            }
-            if !corr.distance_blocks.is_finite() || corr.distance_blocks <= 0.0 {
-                return Err(format!("corridor {i} has invalid distance_blocks"));
-            }
-            if !corr.corsair_risk.is_finite() || !(0.0..=1.0).contains(&corr.corsair_risk) {
-                return Err(format!("corridor {i} has invalid corsair_risk"));
-            }
-        }
-        for (i, conv) in self.convoys.iter().enumerate() {
-            if conv.corridor_idx >= self.corridors.len() {
-                return Err(format!("convoy {i} references out-of-bounds corridor"));
-            }
-            if !conv.progress.is_finite() || !conv.hull_fraction.is_finite() {
-                return Err(format!("convoy {i} has non-finite float state"));
-            }
-        }
-        for (i, c) in self.contracts.iter().enumerate() {
-            if c.city_idx >= self.cities.len() {
-                return Err(format!("contract {i} references out-of-bounds city"));
-            }
-        }
+        let route = self.convoys.iter().position(|c| c.corridor_idx >= self.corridors.len());
+        must(route.is_none(), || format!("convoy {} is on a corridor that is not there", route.unwrap_or_default()))?;
+        let place = self.contracts.iter().position(|c| c.city_idx >= self.cities.len());
+        must(place.is_none(), || format!("contract {} is for a city that is not there", place.unwrap_or_default()))?;
+        let mut ids: Vec<u64> = self.convoys.iter().map(|c| c.id).chain(self.contracts.iter().map(|c| c.id)).collect();
+        ids.sort_unstable();
+        must(ids.windows(2).all(|w| w[0] < w[1]) && ids.last().is_none_or(|last| *last < self.next_id), || {
+            format!("two convoys or contracts share an id, or one has an id from {} on, which are still to be given", self.next_id)
+        })?;
         let p = &self.politics;
-        if !self.war_attrition_rate.is_finite()
-            || !(0.0..=1.0).contains(&self.war_attrition_rate)
-            || !p.harmonic_strain.is_finite()
-            || !p.max_strain.is_finite()
-            || !(0.2..=1.0).contains(&p.max_strain)
-            || !p.crisis_threshold.is_finite()
-            || !(0.1..=p.max_strain).contains(&p.crisis_threshold)
-            || !p.drill_pressure_per_hour.is_finite()
-            || !(0.0..=0.5).contains(&p.drill_pressure_per_hour)
-            || !p.ilora_stabilize_per_hour.is_finite()
-            || !(0.0..=0.5).contains(&p.ilora_stabilize_per_hour)
-        {
-            return Err("snapshot contains non-finite or out-of-range simulation floats".into());
-        }
-        Ok(())
+        let fine = (0.0..=1.0).contains(&self.war_attrition_rate)
+            && (0.2..=1.0).contains(&p.max_strain)
+            && (0.1..=p.max_strain).contains(&p.crisis_threshold)
+            && (0.0..=0.5).contains(&p.drill_pressure_per_hour)
+            && (0.0..=0.5).contains(&p.ilora_stabilize_per_hour);
+        must(fine, || "a rate or limit of the politics is out of range".into())
     }
 
-    /// Atomic TOML snapshot serialization for Minecraft `SavedData` persistence.
     pub fn state_hash(&self) -> u64 {
         StateHash::of(self)
     }

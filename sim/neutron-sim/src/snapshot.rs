@@ -4,6 +4,7 @@
 //! accepted. So one check finds damage, a cut-off file, a field that was not stored and a layout that changed.
 
 use crate::abi::MAX_SNAPSHOT_BYTES;
+use crate::state_hash::Hashed;
 use crate::WorldSim;
 
 const MARK: &[u8; 4] = b"NSIM";
@@ -16,10 +17,10 @@ const HEAD: usize = 4 + 4 + 8;
 pub struct Refused(pub String);
 
 impl WorldSim {
-    /// Fails only if the world has grown too large to be loaded again.
+    /// Refuses a world that could not be loaded again, so that it never takes the place of one that can.
     pub fn to_snapshot(&self) -> Result<Vec<u8>, Refused> {
-        let head = [&MARK[..], &VERSION.to_le_bytes(), &self.state_hash().to_le_bytes()].concat();
-        let bytes = postcard::to_extend(self, head).map_err(|e| Refused(format!("the world cannot be written: {e}")))?;
+        self.sound().map_err(Refused)?;
+        let bytes = self.encode()?;
         if bytes.len() > MAX_SNAPSHOT_BYTES {
             return Err(Refused(format!("the world takes {} bytes, more than the {MAX_SNAPSHOT_BYTES} that can be loaded", bytes.len())));
         }
@@ -27,10 +28,25 @@ impl WorldSim {
     }
 
     pub fn from_snapshot(bytes: &[u8]) -> Result<Self, Refused> {
-        let refuse = |why: String| Err(Refused(why));
         if bytes.len() > MAX_SNAPSHOT_BYTES {
-            return refuse(format!("{} bytes are more than the {MAX_SNAPSHOT_BYTES} allowed", bytes.len()));
+            return Err(Refused(format!("{} bytes are more than the {MAX_SNAPSHOT_BYTES} allowed", bytes.len())));
         }
+        let (world, hash) = Self::decode(bytes)?;
+        world.sound().map_err(|why| Refused(format!("impossible world: {why}")))?;
+        if world.state_hash() != hash {
+            return Err(Refused("damaged: it does not give the world that was saved".into()));
+        }
+        Ok(world)
+    }
+
+    fn encode(&self) -> Result<Vec<u8>, Refused> {
+        let head = [&MARK[..], &VERSION.to_le_bytes(), &self.state_hash().to_le_bytes()].concat();
+        postcard::to_extend(self, head).map_err(|e| Refused(format!("the world cannot be written: {e}")))
+    }
+
+    /// Whatever the bytes give, and the hash it should have.
+    fn decode(bytes: &[u8]) -> Result<(Self, u64), Refused> {
+        let refuse = |why: String| Err(Refused(why));
         let Some((head, body)) = bytes.split_at_checked(HEAD) else {
             return refuse(format!("cut off after {} bytes", bytes.len()));
         };
@@ -42,15 +58,11 @@ impl WorldSim {
             return refuse(format!("written in version {version}, but this is version {VERSION}"));
         }
         let hash = u64::from_le_bytes([head[8], head[9], head[10], head[11], head[12], head[13], head[14], head[15]]);
-        let (world, rest) = match postcard::take_from_bytes::<Self>(body) {
-            Ok(read) => read,
-            Err(e) => return refuse(format!("damaged or cut off: {e}")),
-        };
-        if !rest.is_empty() || !world.missiles.is_whole() || world.state_hash() != hash {
-            return refuse("damaged: it does not give the world that was saved".into());
+        match postcard::take_from_bytes(body) {
+            Ok((world, [])) => Ok((world, hash)),
+            Ok((_, rest)) => refuse(format!("damaged: {} bytes too many", rest.len())),
+            Err(e) => refuse(format!("damaged or cut off: {e}")),
         }
-        world.macro_world.validate().map_err(Refused)?;
-        Ok(world)
     }
 }
 
@@ -90,7 +102,7 @@ mod tests {
     use crate::abi::{RawCommand, StepInputHeader, ABI_VERSION};
     use crate::fluid::{FluidKind, FluidVessel};
     use crate::missile::MissileSpawn;
-    use crate::politics::EmpireId;
+    use crate::politics::{EmpireId, SplitMix64};
     use crate::shield::ShieldVolume;
     use crate::ship_graph::ShipSubsystemGraph;
     use crate::state_hash::tests::{changes, missile, world};
@@ -105,11 +117,50 @@ mod tests {
         for (what, change) in changes() {
             let mut w = world();
             change(&mut w);
-            let bytes = w.to_snapshot().unwrap();
-            match WorldSim::from_snapshot(&bytes) {
-                Ok(back) => assert_eq!(back.state_hash(), w.state_hash(), "`{what}` is lost"),
-                // Some changes make a world that cannot be. It must be refused for that, not for a field that was lost.
-                Err(Refused(why)) => assert!(!why.contains("damaged"), "`{what}`: {why}"),
+            // Some changes make a world that cannot be; what is stored of it must still be right.
+            let (back, hash) = WorldSim::decode(&w.encode().unwrap()).unwrap();
+            assert_eq!((back.state_hash(), hash), (w.state_hash(), w.state_hash()), "`{what}` is lost");
+        }
+    }
+
+    /// Each of these has the hash it should have, so only the check of what it says can refuse it.
+    #[test]
+    fn an_impossible_world_is_neither_saved_nor_loaded() {
+        macro_rules! wrong {
+            ($w:ident: $($why:literal $change:expr;)*) => { [$((($why), (|$w: &mut WorldSim| { $change; }) as fn(&mut WorldSim))),*] };
+        }
+        let worlds = wrong! { w:
+            "ships: 0: edge 2 leads" w.ships[0].edges[2].b = 999;
+            "nodes: 3: hp: NaN" w.ships[0].nodes[3].hp = f32::NAN;
+            "257 ships" w.ships = (0..257).map(|i| ShipSubsystemGraph::canonical_cruiser(i, EmpireId::Koldrun)).collect();
+            "slot 0 is free twice" w.missiles.free_slot(0);
+            "slot 9 is free, but" w.missiles.free_slot(9);
+            "are counted" w.missiles.active[0] = false;
+            "differ in length" w.missiles.pos.clear();
+            "missiles: 0: " w.missiles.vel[0].x = f32::INFINITY;
+            "missiles: 0: " w.missiles.age[0] = f32::NAN;
+            "1 are flying, but 2" w.squadrons.active_count += 1;
+            "squadrons: 0: " w.squadrons.target_pos[0].z = f32::NAN;
+            "integrity: NaN" w.shields[0].integrity = f32::NAN;
+            "slosh_vel: " w.fluid_vessels[0].slosh_vel.y = f32::NEG_INFINITY;
+            "tick" w.tick = u64::MAX;
+            "no cities" w.macro_world.cities.clear();
+            "corridor 0 leads" w.macro_world.corridors[0].to_city = 999;
+            "convoy 0 is on" w.macro_world.convoys[0].corridor_idx = 999;
+            "contract 0 is for" w.macro_world.contracts[0].city_idx = 999;
+            "still to be given" w.macro_world.next_id = 1;
+            "share an id" w.macro_world.contracts[0].id = w.macro_world.convoys[0].id;
+            "war_attrition_rate: NaN" w.macro_world.war_attrition_rate = f64::NAN;
+            "politics is out of range" w.macro_world.politics.max_strain = 7.0;
+        };
+        for (why, change) in worlds {
+            let mut w = world();
+            change(&mut w);
+            let Err(Refused(said)) = w.to_snapshot() else { panic!("saved: {why}") };
+            assert!(said.contains(why), "{said}");
+            if why != "differ in length" {
+                let Err(Refused(said)) = WorldSim::from_snapshot(&w.encode().unwrap()) else { panic!("loaded: {why}") };
+                assert!(said.contains("impossible world") && said.contains(why), "{said}");
             }
         }
     }
@@ -165,28 +216,52 @@ mod tests {
     }
 
     #[test]
-    fn damaged_bytes_are_refused_or_change_nothing_that_counts() {
+    fn bytes_that_are_no_snapshot_are_refused_with_a_reason() {
+        let good = world().to_snapshot().unwrap();
+        let longer = [&good[..], &[0]].concat();
+        let version = [&good[..4], &9u32.to_le_bytes(), &good[8..]].concat();
+        for (bytes, why) in [(&[][..], "cut off"), (&good[..3], "cut off"), (&b"<html>not a world at all</html>"[..], "not a snapshot"), (&longer[..], "too many"), (&version[..], "version 9"), (&vec![0; MAX_SNAPSHOT_BYTES + 1][..], "more than")] {
+            let Err(Refused(said)) = WorldSim::from_snapshot(bytes) else { panic!("accepted: {why}") };
+            assert!(said.contains(why), "{said}");
+        }
+    }
+
+    #[test]
+    fn damage_anywhere_is_refused_or_changes_nothing() {
+        damage(1, 600);
+    }
+
+    #[test]
+    #[ignore = "tens of thousands of damaged worlds; run by the soak gate"]
+    fn soak_damage_anywhere_is_refused_or_changes_nothing() {
+        damage(2, 40_000);
+    }
+
+    /// Flips bits, overwrites or cuts out bytes at random places. Never a panic, and never another world.
+    fn damage(seed: u64, times: usize) {
         let w = world();
         let good = w.to_snapshot().unwrap();
-        for end in (0..good.len()).step_by(211).chain(good.len() - 5..good.len()) {
-            assert!(WorldSim::from_snapshot(&good[..end]).is_err(), "cut off after {end}");
-        }
+        let mut random = SplitMix64::new(seed);
+        let mut below = |n: usize| (random.next_u64() % n as u64) as usize;
         let mut refused = 0;
-        // Every byte at the start, where the lists of the battle are, and some of the long rest.
-        for at in (0..500).chain((500..good.len()).step_by(83)) {
+        for round in 0..times {
             let mut bad = good.clone();
-            bad[at] ^= 1 << (at % 8);
+            // Half of it hits the first bytes, where the lists of the battle are; most of the rest is pose history.
+            let at = below(if round % 2 == 0 { 700.min(good.len()) } else { good.len() });
+            match round % 4 {
+                0 | 1 => bad[at] ^= 1 << below(8),
+                2 => bad[at..].iter_mut().take(1 + below(8)).for_each(|b| *b = below(256) as u8),
+                _ => drop(bad.drain(at..(at + 1 + below(40)).min(good.len()))),
+            }
             match WorldSim::from_snapshot(&bad) {
                 Err(_) => refused += 1,
                 // What a free slot still holds is stored but means nothing.
-                Ok(back) => assert_eq!(back.state_hash(), w.state_hash(), "byte {at}"),
+                Ok(back) => assert_eq!(back.state_hash(), w.state_hash(), "round {round}, byte {at}"),
             }
         }
-        assert!(refused > 100, "{refused}");
-        let longer = [&good[..], &[0]].concat();
-        for (bytes, why) in [(&good[..3], "cut off"), (&b"<html>not a world at all</html>"[..], "not a snapshot"), (&longer[..], "damaged"), (&[&good[..4], &9u32.to_le_bytes(), &good[8..]].concat()[..], "version 9")] {
-            let Err(Refused(said)) = WorldSim::from_snapshot(bytes) else { panic!("accepted: {why}") };
-            assert!(said.contains(why), "{said}");
+        assert!(refused > times / 3, "{refused} of {times}");
+        for end in (0..good.len()).step_by(1 + 40 * good.len() / times) {
+            assert!(WorldSim::from_snapshot(&good[..end]).is_err(), "cut off after {end}");
         }
     }
 }

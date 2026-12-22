@@ -6,10 +6,12 @@ import java.nio.ByteOrder;
 /**
  * Zero-copy batched direct-ByteBuffer bridge to the Rust `neutron-ffi` simulation engine (D-002, D-008).
  *
- * All byte offsets mirror `sim/neutron-sim/src/abi.rs` (`ABI_VERSION = 10`).
+ * All byte offsets mirror `sim/neutron-sim/src/abi.rs`.
  */
 public final class NativeSimBridge implements AutoCloseable {
-    public static final int ABI_VERSION = 10;
+    public static final int ABI_VERSION = 11;
+    /** Largest world that can be stored, as in `abi.rs`. */
+    public static final int MAX_SNAPSHOT_BYTES = 16 * 1024 * 1024;
     public static final int INPUT_HEADER_SIZE = 32;
     public static final int OUTPUT_HEADER_SIZE = 40;
     public static final int COMMAND_SIZE = 32;
@@ -519,10 +521,7 @@ public final class NativeSimBridge implements AutoCloseable {
 
     public NativeSimBridge(int inputCapacityBytes, int outputCapacityBytes) {
         NativeSimLoader.ensureLoaded();
-        int nativeAbi = nativeAbiVersion();
-        if (nativeAbi != ABI_VERSION) {
-            throw new IllegalStateException("Rust ABI mismatch: Java=" + ABI_VERSION + ", Rust=" + nativeAbi);
-        }
+        requireAbi(nativeAbiVersion());
         int inCap = Math.max(inputCapacityBytes, INPUT_HEADER_SIZE);
         int outCap = Math.max(outputCapacityBytes, OUTPUT_HEADER_SIZE);
         this.inputBuf = ByteBuffer.allocateDirect(inCap).order(ByteOrder.LITTLE_ENDIAN);
@@ -1126,6 +1125,13 @@ public final class NativeSimBridge implements AutoCloseable {
             this.queuedCommands = 0;
             this.lastEventCount = 0;
             nativeDestroyWorld(handle);
+        }
+    }
+
+    /** An older library has functions of the same names that take other things, so none may be called before this. */
+    static void requireAbi(int nativeAbi) {
+        if (nativeAbi != ABI_VERSION) {
+            throw new IllegalStateException("Rust ABI mismatch: Java=" + ABI_VERSION + ", Rust=" + nativeAbi);
         }
     }
 

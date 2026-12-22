@@ -8,7 +8,7 @@ use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
 use crate::politics::EmpireId;
-use crate::state_hash::{hashed, hashed_as_number};
+use crate::state_hash::{hashed, hashed_as_number, must};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(u8)]
@@ -169,9 +169,15 @@ pub struct ShipSubsystemGraph {
 }
 
 // The search buffers are filled anew by every search.
-hashed!(ShipSubsystemGraph { sub_level_id, empire_style, nodes, edges, derelict, leak_mass_shift } leaves out { bfs_queue, bfs_visited });
+hashed!(ShipSubsystemGraph { sub_level_id, empire_style, nodes, edges, derelict, leak_mass_shift } leaves out { bfs_queue, bfs_visited } if Self::edges_fit);
 
 impl ShipSubsystemGraph {
+    fn edges_fit(&self) -> Result<(), String> {
+        let count = self.nodes.len();
+        let outside = self.edges.iter().position(|e| e.a as usize >= count || e.b as usize >= count);
+        must(outside.is_none(), || format!("edge {} leads to a node beyond the {count} there are", outside.unwrap_or_default()))
+    }
+
     pub fn new(sub_level_id: u64, empire_style: EmpireId) -> Self {
         Self {
             sub_level_id,

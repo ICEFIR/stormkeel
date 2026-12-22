@@ -36,6 +36,10 @@ impl Hashed for ShipPoseSample {
             ([*pos, *vel], radius).add_to(hash);
         }
     }
+
+    fn sound(&self) -> Result<(), String> {
+        if self.valid { ([self.pos, self.vel], self.radius).sound() } else { Ok(()) }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]

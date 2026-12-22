@@ -1,7 +1,7 @@
 //! Zero-copy batched `ByteBuffer` JNI bridge for Stormkeel (D-002, D-008).
 //!
 //! Every exported FFI symbol wraps in `std::panic::catch_unwind` so a Rust fault never aborts the JVM.
-//! ABI v7 decodes batched 32-byte `RawCommand` records after `StepInputHeader`, writes batched
+//! It decodes batched 32-byte `RawCommand` records after `StepInputHeader`, writes batched
 //! 32-byte `RawEvent` records after `StepOutputHeader` (macro world, markets, ship subsystem damage,
 //! drydock repair, sub-block ERA/durability armor, typed shields, armored sky-torpedoes, APHE/Close fuses,
 //! ballistic fire-control, GPU VFX, priority-budgeted spatial audio), and exposes atomic `SavedData` snapshot FFI.
@@ -16,7 +16,7 @@ use jni::sys::{jbyteArray, jint, jlong, jlongArray};
 use jni::JNIEnv;
 
 use neutron_sim::abi::{
-    RawCommand, RawEvent, StepInputHeader, StepOutputHeader, ABI_VERSION, MAX_COMMANDS_PER_TICK,
+    RawCommand, RawEvent, StepInputHeader, StepOutputHeader, ABI_VERSION, MAX_COMMANDS_PER_TICK, MAX_SNAPSHOT_BYTES,
     STATUS_ABI_MISMATCH, STATUS_BUFFER_TOO_SMALL, STATUS_EVENT_OVERFLOW,
     STATUS_INVALID_WORLD, STATUS_PANIC_RECOVERED,
 };
@@ -284,6 +284,11 @@ pub extern "system" fn Java_dev_projectneutron_neutron_sim_NativeSimBridge_nativ
     if snapshot.is_null() {
         return throw(&mut env, "there is no snapshot");
     }
+    match env.get_array_length(&snapshot) {
+        Ok(length) if length as usize <= MAX_SNAPSHOT_BYTES => {} // before any of it is copied
+        Ok(length) => return throw(&mut env, &format!("{length} bytes are more than the {MAX_SNAPSHOT_BYTES} allowed")),
+        Err(e) => return throw(&mut env, &e.to_string()),
+    }
     let done = env.convert_byte_array(&snapshot).map_err(|e| e.to_string()).and_then(|bytes| {
         catch_unwind(AssertUnwindSafe(|| import_snapshot_inner(world_handle, &bytes)))
             .unwrap_or_else(|_| Err("damaged: reading it panicked".into()))
@@ -312,7 +317,7 @@ pub extern "system" fn Java_dev_projectneutron_neutron_sim_NativeSimBridge_nativ
 mod tests {
     use super::*;
     use neutron_sim::abi::{
-        MAX_SNAPSHOT_BYTES, EVT_HYDRATE_FLEET_ACTOR, EVT_MARKET_TRADE_RESULT, EVT_SALVAGE_RESULT, STATUS_OK,
+        EVT_HYDRATE_FLEET_ACTOR, EVT_MARKET_TRADE_RESULT, EVT_SALVAGE_RESULT, STATUS_OK,
     };
 
     #[test]

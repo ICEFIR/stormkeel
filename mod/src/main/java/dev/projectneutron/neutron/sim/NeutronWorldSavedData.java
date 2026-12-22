@@ -14,7 +14,11 @@ import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraft.world.level.storage.LevelResource;
 import org.jetbrains.annotations.Nullable;
 
+import java.io.ByteArrayInputStream;
+import java.io.DataInputStream;
+import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Collections;
@@ -22,6 +26,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.function.Supplier;
 import java.util.stream.LongStream;
+import java.util.zip.GZIPInputStream;
 
 /**
  * The simulation and the ship ids it may refer to, as part of the Overworld's save.
@@ -34,6 +39,8 @@ public final class NeutronWorldSavedData extends SavedData {
     private static final String TAG_WORLD = "world";
     private static final String TAG_SHIP_IDS = "ship_ids";
     private static final String TAG_LAST_SHIP_ID = "last_ship_id";
+    /** Room for the largest simulation and the ids of a few hundred thousand ships. More is never unpacked. */
+    private static final int MAX_FILE_BYTES = 2 * NativeSimBridge.MAX_SNAPSHOT_BYTES;
 
     public static final SavedData.Factory<NeutronWorldSavedData> FACTORY =
         new SavedData.Factory<>(NeutronWorldSavedData::new, NeutronWorldSavedData::load);
@@ -57,40 +64,66 @@ public final class NeutronWorldSavedData extends SavedData {
     }
 
     /**
-     * The stored simulation in a file, empty if there is no file. Anything else that is not one of ours throws.
+     * The stored simulation in a file, or `null` if there is no file. A file that is not a whole one of ours throws.
      * Minecraft's own storage would log an unreadable file, take it for a missing one and write a new one over it.
      */
-    public static byte[] read(Path file) throws IOException {
+    public static byte @Nullable [] read(Path file) throws IOException {
         if (Files.notExists(file)) {
-            return new byte[0];
+            return null;
         }
-        CompoundTag data = NbtIo.readCompressed(file, NbtAccounter.unlimitedHeap()).getCompound("data");
-        if (!data.contains(TAG_WORLD, Tag.TAG_BYTE_ARRAY)) {
-            throw new IOException("it holds no simulation of this version");
+        byte[] whole;
+        // To its end, because only there is the checksum, and Minecraft's reader stops before it.
+        try (InputStream in = new GZIPInputStream(Files.newInputStream(file))) {
+            whole = in.readNBytes(MAX_FILE_BYTES + 1);
         }
-        return load(data, null).world; // which also reads the ship ids
+        must(whole.length <= MAX_FILE_BYTES, "it is larger than any can be");
+        CompoundTag tag = NbtIo.read(new DataInputStream(new ByteArrayInputStream(whole)), NbtAccounter.create(MAX_FILE_BYTES));
+        return load(tag.getCompound("data"), null).world;
     }
 
+    /** Throws if anything is missing, or says what cannot be. */
     public static NeutronWorldSavedData load(CompoundTag tag, @Nullable HolderLookup.Provider registries) {
         NeutronWorldSavedData data = new NeutronWorldSavedData();
         data.world = tag.getByteArray(TAG_WORLD);
+        must(data.world.length > 0, "it holds no simulation of this version");
+        must(data.world.length <= NativeSimBridge.MAX_SNAPSHOT_BYTES, "its simulation is larger than any can be");
+        must(tag.contains(TAG_SHIP_IDS, Tag.TAG_LONG_ARRAY) && tag.contains(TAG_LAST_SHIP_ID, Tag.TAG_LONG), "it does not say which ids the ships have");
         long[] ids = tag.getLongArray(TAG_SHIP_IDS);
-        for (int i = 0; i + 2 < ids.length; i += 3) {
-            data.shipIds.put(new UUID(ids[i], ids[i + 1]), ids[i + 2]);
-        }
         data.lastShipId = tag.getLong(TAG_LAST_SHIP_ID);
+        must(ids.length % 3 == 0 && data.lastShipId >= 0 && data.lastShipId < Long.MAX_VALUE, "its list of ship ids is damaged");
+        for (int i = 0; i < ids.length; i += 3) {
+            UUID ship = new UUID(ids[i], ids[i + 1]);
+            long id = ids[i + 2];
+            must(id > 0 && id <= data.lastShipId, "ship id " + id + " was never given; the last one is " + data.lastShipId);
+            must(!data.shipIds.containsKey(ship) && !data.shipIds.containsValue(id), "ship id " + id + " or its ship is there twice");
+            data.shipIds.put(ship, id);
+        }
         return data;
     }
 
+    private static void must(boolean holds, String otherwise) {
+        if (!holds) {
+            throw new IllegalArgumentException(otherwise);
+        }
+    }
+
+    /** Takes the state of the running simulation first. Without any there is nothing to write, not even an empty file. */
     @Override
-    public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
+    public void save(File file, HolderLookup.Provider registries) {
         if (running != null) {
             try {
                 world = running.get();
             } catch (RuntimeException e) {
-                NeutronMod.LOGGER.error("The simulation could not be saved; the save keeps its last state, which is older than the level", e);
+                NeutronMod.LOGGER.error("The simulation could not be saved; {} keeps its last state, which is older than the level", file, e);
             }
         }
+        if (world.length > 0) {
+            super.save(file, registries);
+        }
+    }
+
+    @Override
+    public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
         tag.putByteArray(TAG_WORLD, world);
         tag.putLongArray(TAG_SHIP_IDS, shipIds.entrySet().stream()
             .flatMapToLong(e -> LongStream.of(
