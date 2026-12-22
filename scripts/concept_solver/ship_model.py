@@ -43,6 +43,7 @@ def evaluate(expr: Any, env: dict[str, float]) -> Any:
 class Mesh:
     tris: np.ndarray  # (N, 3, 3)
     part: np.ndarray  # (N,) index into names
+    copy: np.ndarray  # (N,) one id per solid, counting mirrored and repeated copies
     names: list[str]
     colors: list[tuple[int, int, int]]
 
@@ -51,7 +52,7 @@ class Mesh:
         if missing:
             raise KeyError(f"unknown parts: {sorted(missing)}")
         keep = np.isin(self.part, [i for i, n in enumerate(self.names) if n in names])
-        return Mesh(self.tris[keep], self.part[keep], self.names, self.colors)
+        return Mesh(self.tris[keep], self.part[keep], self.copy[keep], self.names, self.colors)
 
 
 class ShipSpec:
@@ -79,7 +80,8 @@ class ShipSpec:
 
     def mesh(self, params: dict[str, float]) -> Mesh:
         env = self.env(params)
-        tris, ids, names, colors = [], [], [], []
+        tris, ids, solids, names, colors = [], [], [], [], []
+        n_solids = 0
         for i, part in enumerate(self.data["parts"]):
             base = _part_tris(part, env)
             copies = [base]
@@ -92,12 +94,14 @@ class ShipSpec:
                     flip = np.ones(3)
                     flip[axis] = -1.0
                     copies += [(c * flip)[:, ::-1] for c in copies]
-            t = np.concatenate(copies)
-            tris.append(t)
-            ids.append(np.full(len(t), i))
+            for c in copies:
+                tris.append(c)
+                ids.append(np.full(len(c), i))
+                solids.append(np.full(len(c), n_solids))
+                n_solids += 1
             names.append(part["name"])
             colors.append(tuple(part.get("color", (205, 205, 210))))
-        return Mesh(np.concatenate(tris), np.concatenate(ids), names, colors)
+        return Mesh(np.concatenate(tris), np.concatenate(ids), np.concatenate(solids), names, colors)
 
 
 def _ear_clip(poly: np.ndarray) -> list[tuple[int, int, int]]:
@@ -110,22 +114,28 @@ def _ear_clip(poly: np.ndarray) -> list[tuple[int, int, int]]:
     if area < 0:
         idx.reverse()
     out = []
+
+    def is_ear(k: int) -> bool:
+        i, j, m = idx[k - 1], idx[k], idx[(k + 1) % len(idx)]
+        a, b, c = poly[i], poly[j], poly[m]
+        if cross(a, b, c) <= 1e-9:
+            return False
+        for q in idx:
+            p = poly[q]
+            if any(np.allclose(p, v) for v in (a, b, c)):
+                continue
+            if min(cross(a, b, p), cross(b, c, p), cross(c, a, p)) >= -1e-9:  # inside or on an edge
+                return False
+        return True
+
     while len(idx) > 3:
-        for k in range(len(idx)):
-            i, j, m = idx[k - 1], idx[k], idx[(k + 1) % len(idx)]
-            a, b, c = poly[i], poly[j], poly[m]
-            if cross(a, b, c) < -1e-9:
-                continue
-            if any(
-                cross(a, b, poly[q]) > 1e-9 and cross(b, c, poly[q]) > 1e-9 and cross(c, a, poly[q]) > 1e-9
-                for q in idx if q not in (i, j, m)
-            ):
-                continue
-            out.append((i, j, m))
-            idx.pop(k)
-            break
-        else:
-            raise ValueError("polygon is self-intersecting")
+        k = next((k for k in range(len(idx)) if is_ear(k)), None)
+        if k is None:  # only flat corners may be dropped without a triangle test
+            k = next((k for k in range(len(idx)) if abs(cross(poly[idx[k - 1]], poly[idx[k]], poly[idx[(k + 1) % len(idx)]])) <= 1e-9), None)
+            if k is None:
+                raise ValueError("polygon is self-intersecting")
+        out.append((idx[k - 1], idx[k], idx[(k + 1) % len(idx)]))
+        idx.pop(k)
     out.append(tuple(idx))
     return out
 
@@ -189,6 +199,69 @@ def _part_tris(part: dict, env: dict[str, float]) -> np.ndarray:
                 tris += [(p[i], p[j], q[j]), (p[i], q[j], q[i])]
         return np.array(tris, dtype=float)
     raise ValueError(f"unknown part type {kind!r} in {part.get('name')}")
+
+
+def surface_distance(points: np.ndarray, tris: np.ndarray) -> np.ndarray:
+    """Distance from each point to the nearest triangle."""
+    a, ab, ac = tris[:, 0], tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0]
+    n = np.cross(ab, ac)
+    nn = np.einsum("ij,ij->i", n, n)
+    keep = nn > 1e-12
+    tris, a, ab, ac, n, nn = tris[keep], a[keep], ab[keep], ac[keep], n[keep], nn[keep]
+    out = np.empty(len(points))
+    step = max(1, 400_000 // max(len(tris), 1))
+    for s in range(0, len(points), step):
+        ap = points[s:s + step, None] - a
+        v = np.einsum("pti,ti->pt", np.cross(ap, ac), n) / nn
+        w = np.einsum("pti,ti->pt", np.cross(ab, ap), n) / nn
+        d = np.where((v >= 0) & (w >= 0) & (v + w <= 1), np.abs(np.einsum("pti,ti->pt", ap, n)) / np.sqrt(nn), np.inf)
+        for i in range(3):
+            p0, e = tris[:, i], tris[:, (i + 1) % 3] - tris[:, i]
+            q = points[s:s + step, None] - p0
+            t = np.clip(np.einsum("pti,ti->pt", q, e) / np.einsum("ti,ti->t", e, e), 0, 1)
+            d = np.minimum(d, np.linalg.norm(q - t[..., None] * e, axis=2))
+        out[s:s + step] = d.min(1)
+    return out
+
+
+def _sample_surface(tris: np.ndarray) -> np.ndarray:
+    """Points about one block apart over every triangle."""
+    pts = [tris.reshape(-1, 3)]
+    for a, b, c in tris:
+        n = int(math.ceil(max(np.linalg.norm(b - a), np.linalg.norm(c - a), np.linalg.norm(c - b))))
+        i, j = np.meshgrid(np.arange(n + 1), np.arange(n + 1))
+        ok = i + j <= n
+        pts.append(a + (i[ok] / n)[:, None] * (b - a) + (j[ok] / n)[:, None] * (c - a))
+    return np.concatenate(pts)
+
+
+def floating_parts(mesh: Mesh, tolerance: float = 0.5) -> list[str]:
+    """Names of solids that do not connect, through touching solids, to the largest one."""
+    solids = [mesh.tris[mesh.copy == i] for i in range(mesh.copy.max() + 1)]
+    names = [mesh.names[mesh.part[mesh.copy == i][0]] for i in range(len(solids))]
+    lo = np.array([s.reshape(-1, 3).min(0) for s in solids]) - tolerance
+    hi = np.array([s.reshape(-1, 3).max(0) for s in solids]) + tolerance
+    samples = [_sample_surface(s) for s in solids]
+
+    def touches(i: int, j: int) -> bool:
+        lo_ij, hi_ij = np.maximum(lo[i], lo[j]), np.minimum(hi[i], hi[j])
+        if (lo_ij > hi_ij).any():
+            return False
+        for a, b in ((i, j), (j, i)):
+            near = samples[a][((samples[a] >= lo_ij) & (samples[a] <= hi_ij)).all(1)]
+            if len(near) and surface_distance(near, solids[b]).min() <= tolerance:
+                return True
+        return False
+
+    root = int(np.argmax(np.prod(hi - lo, axis=1)))
+    reached, frontier = {root}, [root]
+    while frontier:
+        i = frontier.pop()
+        for j in set(range(len(solids))) - reached:
+            if touches(i, j):
+                reached.add(j)
+                frontier.append(j)
+    return sorted({names[i] for i in range(len(solids)) if i not in reached})
 
 
 def rasterize(mesh: Mesh, screen: np.ndarray, depth: np.ndarray, size: tuple[int, int]) -> tuple[np.ndarray, np.ndarray]:
