@@ -1,5 +1,7 @@
 {
   "itemGroup.neutron": "Stormkeel",
+  "neutron.world_refused.title": "This world cannot be opened",
+  "neutron.world_refused.message": "Its ships, cities and politics are kept in this file:\n%s\n\nIt cannot be used: %s.\n\nNothing in the world was changed. If the file is damaged, go back to a backup or an older copy of the world folder.",
   "block.neutron.shield_projector": "Energy Shield Projector",
   "block.neutron.kinetic_flux_generator": "Kinetic Flux Generator",
   "block.neutron.viscous_turbine": "Honey Viscous Turbine",
@@ -130,6 +132,12 @@
   "block.neutron.riveted_iron_upright_slab": "Riveted Iron Upright Slab",
   "block.neutron.riveted_bronze_upright_slab": "Riveted Bronze Upright Slab",
   "block.neutron.bronze_trim_upright_slab": "Bronze Trim Upright Slab",
-  "neutron.world_refused.title": "This world cannot be opened",
-  "neutron.world_refused.message": "Its ships, cities and politics are kept in this file:\n%s\n\nIt cannot be used: %s.\n\nNothing in the world was changed. If the file is damaged, go back to a backup or an older copy of the world folder."
+  "block.neutron.vermilion_line": "Vermilion Line",
+  "block.neutron.vermilion_border": "Vermilion Border",
+  "block.neutron.gold_line": "Gold Line",
+  "block.neutron.gold_border": "Gold Border",
+  "block.neutron.crystal_spire": "Crystal Spire",
+  "block.neutron.cut_crystal": "Cut Crystal",
+  "block.neutron.ceramic_barrel": "Ceramic Barrel",
+  "block.neutron.petal_hinge": "Petal Hinge"
 }

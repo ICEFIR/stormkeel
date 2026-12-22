@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "T",
+    "T"
+  ],
+  "key": {
+    "T": {
+      "item": "neutron:vermilion_inlay_slab"
+    }
+  },
+  "result": {
+    "id": "neutron:vermilion_border",
+    "count": 16
+  }
+}
