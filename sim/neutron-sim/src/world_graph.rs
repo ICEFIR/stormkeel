@@ -445,6 +445,15 @@ impl MacroWorldSim {
         sim
     }
 
+    pub(crate) fn average_strain(&self) -> f32 {
+        self.cities.iter().map(|c| c.strain).sum::<f32>() / self.cities.len().max(1) as f32
+    }
+
+    /// The town with the mega-drills. A sound world has exactly one.
+    pub(crate) fn drill_towns(&self) -> impl Iterator<Item = usize> {
+        (0..self.cities.len()).filter(|&i| self.cities[i].market.owner_bloc == PowerBlocId::KoldrunHawk)
+    }
+
     pub(crate) fn alloc_id(&mut self) -> u64 {
         let id = self.next_id;
         self.next_id = self.next_id.wrapping_add(1);
@@ -538,8 +547,8 @@ impl MacroWorldSim {
         for city in &mut self.cities {
             city.strain = self.politics.town_strain(city.strain, city.resting_strain, 1.0, drill_activity, ilora_calm);
         }
-        let average = self.cities.iter().map(|c| c.strain).sum::<f32>() / self.cities.len().max(1) as f32;
-        let digging = self.cities.iter().find(|c| c.market.owner_bloc == PowerBlocId::KoldrunHawk).map_or(average, |c| c.strain);
+        let average = self.average_strain();
+        let digging = self.drill_towns().next().map_or(average, |i| self.cities[i].strain);
         self.politics.step_hours(1.0, average, digging);
 
         // 2. X4-style city production & war-sink consumption.
@@ -698,6 +707,8 @@ impl MacroWorldSim {
         let few = |what: &str, count: usize, most: usize| must(count <= most, || format!("{count} {what} are more than the {most} allowed"));
         must(!self.cities.is_empty(), || "there are no cities".into())?;
         few("cities", self.cities.len(), 256)?;
+        let drill_towns = self.drill_towns().count();
+        must(drill_towns == 1, || format!("{drill_towns} towns have the mega-drills instead of one"))?;
         few("corridors", self.corridors.len(), 2048)?;
         few("convoys", self.convoys.len(), 2048)?;
         few("contracts", self.contracts.len(), 512)?;
@@ -857,10 +868,11 @@ pub fn run_economy_soak_with(cfg: &BalanceConfig, hours: u64, seed: u64, helpers
         if crisis_hour.is_none() && world.politics.strain_crisis_active {
             crisis_hour = Some(h);
         }
-        for load in world.relief.loads.iter().filter(|l| l.captain > 0).map(|l| l.id).collect::<Vec<_>>() {
-            world.hand_over_relief(load);
+        for (captain, load) in world.relief.loads.iter().filter(|l| l.captain > 0).map(|l| (l.captain, l.id)).collect::<Vec<_>>() {
+            world.hand_over_relief(captain, load);
         }
-        if let Some(digging) = world.cities.iter().position(|c| c.market.owner_bloc == PowerBlocId::KoldrunHawk) {
+        let digging = world.drill_towns().next();
+        if let Some(digging) = digging {
             for captain in (1..=helpers.captains).filter(|c| (h + c).is_multiple_of(helpers.every_hours.max(1))) {
                 world.take_relief(captain, digging, LEAST_GOODS);
             }
@@ -926,7 +938,7 @@ pub fn run_economy_soak_with(cfg: &BalanceConfig, hours: u64, seed: u64, helpers
                         let sites: Vec<u64> = world.works.sites.iter().map(|s| s.id).collect();
                         bot.parts = sites.into_iter().find_map(|site| world.take_parts(site, hold / 4, false));
                     }
-                    let relief_pay = bot.relief.as_ref().and_then(|load| world.hand_over_relief(load.id)).unwrap_or(0);
+                    let relief_pay = bot.relief.as_ref().and_then(|load| world.hand_over_relief(load.captain, load.id)).unwrap_or(0);
                     bot.relief.take_if(|load| world.relief.loads.iter().all(|l| l.id != load.id));
                     if helpers.trader && bot.parts.is_none() && bot.relief.is_none() {
                         let tense = (0..world.cities.len()).max_by(|&a, &b| world.cities[a].strain.total_cmp(&world.cities[b].strain));

@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::factions::{FactionsConfig, WAR_AT};
 pub use crate::factions::{EmpireId, PowerBlocId};
-use crate::state_hash::{hashed, hashed_as_number, SHARE};
+use crate::state_hash::{hashed, hashed_as_number, must, SHARE};
 
 /// Deterministic, zero-dependency 64-bit PRNG for bit-identical replay across platforms (D-003).
 /// Stores state as `(lo, hi)` `u32` halves so TOML/JSON serializers (which cap integers at `i64::MAX`)
@@ -66,14 +66,19 @@ pub struct PoliticsSim {
     pub drill_pressure_per_hour: f32,
     pub ilora_stabilize_per_hour: f32,
     pub strain_crisis_active: bool,
+    /// Which of [`CRISIS_PAIRS`] the drill crisis has driven into a war. Calm drills do not end it.
+    pub crisis_wars: [bool; 2],
     pub active_border_skirmishes: u32,
 }
+
+/// Who the drill crisis sets against each other: those who drill and those who guard the Lift-Rings, and their fleets.
+const CRISIS_PAIRS: [(PowerBlocId, PowerBlocId); 2] = [(PowerBlocId::KoldrunHawk, PowerBlocId::IloraHawk), (PowerBlocId::KoldrunGuard, PowerBlocId::IloraFleet)];
 
 hashed!(PoliticsSim {
     relations, harmonic_strain in SHARE, max_strain in 0.2..=1.0, crisis_threshold in 0.1..=1.0, drill_pressure_per_hour in 0.0..=0.5,
     ilora_stabilize_per_hour in 0.0..=0.5,
-    strain_crisis_active, active_border_skirmishes,
-});
+    strain_crisis_active, crisis_wars, active_border_skirmishes,
+} if Self::fits);
 
 impl PoliticsSim {
     pub fn from_config(cfg: &FactionsConfig) -> Self {
@@ -113,6 +118,7 @@ impl PoliticsSim {
             drill_pressure_per_hour: sanitize_clamp(cfg.harmonic_strain.drill_pressure_per_hour, 0.0, 0.5, 0.004),
             ilora_stabilize_per_hour: sanitize_clamp(cfg.harmonic_strain.ilora_stabilize_per_hour, 0.0, 0.5, 0.003),
             strain_crisis_active: initial_strain >= threshold,
+            crisis_wars: [false; 2],
             active_border_skirmishes: 0,
         };
         sim.recompute_skirmish_count();
@@ -128,9 +134,21 @@ impl PoliticsSim {
             return;
         }
         let cur = self.relations[a as usize][b as usize] as i32;
-        let next = (cur + delta as i32).clamp(-1000, 1000) as i16;
+        let mut next = (cur + delta as i32).clamp(-1000, 1000) as i16;
+        if let Some(i) = CRISIS_PAIRS.iter().position(|&pair| pair == (a, b) || pair == (b, a)) {
+            if self.crisis_wars[i] {
+                next = next.min(WAR_AT);
+            } else if self.strain_crisis_active && cur > i32::from(WAR_AT) && next <= WAR_AT {
+                self.crisis_wars[i] = true;
+            }
+        }
         self.relations[a as usize][b as usize] = next;
         self.relations[b as usize][a as usize] = next;
+    }
+
+    fn fits(&self) -> Result<(), String> {
+        let over = CRISIS_PAIRS.iter().zip(self.crisis_wars).find(|((a, b), war)| *war && self.relation(*a, *b) > WAR_AT);
+        must(over.is_none(), || "a war of the drill crisis is over, but it cannot end".into())
     }
 
     /// The Strain of a town after `hours`. It climbs with the drills, the fae calm it, and it comes to rest at `rest`.
@@ -164,22 +182,12 @@ impl PoliticsSim {
 
         let step_units = h.round().max(1.0) as i16;
         if self.strain_crisis_active {
-            self.shift_relation(
-                PowerBlocId::KoldrunHawk,
-                PowerBlocId::IloraHawk,
-                -3_i16.saturating_mul(step_units),
-            );
-            self.shift_relation(
-                PowerBlocId::KoldrunGuard,
-                PowerBlocId::IloraFleet,
-                -2_i16.saturating_mul(step_units),
-            );
+            for ((a, b), worse) in CRISIS_PAIRS.into_iter().zip([-3_i16, -2]) {
+                self.shift_relation(a, b, worse.saturating_mul(step_units));
+            }
         } else {
-            self.shift_relation(
-                PowerBlocId::KoldrunHawk,
-                PowerBlocId::IloraHawk,
-                step_units,
-            );
+            let (a, b) = CRISIS_PAIRS[0];
+            self.shift_relation(a, b, step_units);
         }
         self.recompute_skirmish_count();
     }

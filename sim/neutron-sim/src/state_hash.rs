@@ -531,7 +531,9 @@ pub(crate) mod tests {
             w.macro_world.cities[0].resting_strain += 0.1;
             w.macro_world.relief.step += 0.001;
             w.macro_world.relief.from += 0.1;
-            w.macro_world.relief.pay += 1;
+            w.macro_world.relief.at_once += 1;
+            w.macro_world.politics.crisis_wars[0] ^= true;
+            w.macro_world.politics.crisis_wars[1] ^= true;
             w.macro_world.relief.delivered += 1;
             w.macro_world.relief.loads.pop();
             w.macro_world.relief.loads[0].id += 100;

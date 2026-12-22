@@ -7,7 +7,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::balance::BalanceConfig;
 use crate::economy::Commodity;
-use crate::great_works::{on_time, LONGEST_VOYAGE_HOURS, MOST_LOADS};
+use crate::factions::{MOST_RELIEF_LOADS, MOST_RELIEF_STEP};
+use crate::great_works::{on_time, LONGEST_VOYAGE_HOURS};
 use crate::state_hash::{hashed, must, SHARE};
 use crate::world_graph::MacroWorldSim;
 
@@ -34,24 +35,27 @@ hashed!(ReliefLoad { id, captain, city_idx, goods, arrives_at_hour });
 pub struct Relief {
     pub step: f32,
     pub from: f32,
-    /// Credits for each unit of goods.
-    pub pay: u32,
+    /// Loads on their way to one town at the same time.
+    pub at_once: u32,
     pub loads: Vec<ReliefLoad>,
     pub delivered: u64,
 }
 
-hashed!(Relief { step in 0.0..=0.125, from in SHARE, pay, loads, delivered });
+hashed!(Relief { step in 0.0..=MOST_RELIEF_STEP as f64, from in SHARE, at_once, loads, delivered });
 
 impl Relief {
     pub(crate) fn new(cfg: &BalanceConfig) -> Self {
         let strain = &cfg.factions.harmonic_strain;
-        // Half of what a building site pays: a reason to help, not a way to get rich.
-        Self { step: strain.relief_step, from: strain.relief_from, pay: cfg.economy.great_works.carry_pay / 2, loads: Vec::new(), delivered: 0 }
+        Self { step: strain.relief_step, from: strain.relief_from, at_once: strain.relief_loads_at_once, loads: Vec::new(), delivered: 0 }
     }
 
     pub(crate) fn fits(&self, cities: usize, hour: u64) -> Result<(), String> {
-        must(self.pay <= 1_000, || format!("relief pays {} Credits for each unit", self.pay))?;
-        must(self.loads.len() <= MOST_LOADS, || format!("{} loads of relief are too many", self.loads.len()))?;
+        must(self.at_once <= MOST_RELIEF_LOADS, || format!("{} loads of relief at once are too many", self.at_once))?;
+        // Every voyage takes an hour at least.
+        let most = hour.saturating_mul(cities as u64).saturating_mul(u64::from(self.at_once));
+        must(self.delivered <= most, || format!("{} deliveries of relief by hour {hour} are too many", self.delivered))?;
+        let crowded = (0..cities).find(|&town| self.on_the_way_to(town) > self.at_once as usize);
+        must(crowded.is_none(), || format!("too many loads of relief are on their way to town {}", crowded.unwrap_or_default()))?;
         let mut captains = std::collections::HashSet::new();
         for l in &self.loads {
             must((LEAST_GOODS..=MOST_GOODS).contains(&l.goods) && l.city_idx < cities, || format!("relief {} carries nothing or goes nowhere", l.id))?;
@@ -59,6 +63,10 @@ impl Relief {
             must(captains.insert(l.captain), || format!("captain {} has two loads of relief", l.captain))?;
         }
         Ok(())
+    }
+
+    fn on_the_way_to(&self, city_idx: usize) -> usize {
+        self.loads.iter().filter(|l| l.city_idx == city_idx).count()
     }
 }
 
@@ -79,10 +87,18 @@ impl MacroWorldSim {
             .min_by(|&a, &b| self.blocks_between(city_idx, a).total_cmp(&self.blocks_between(city_idx, b)))
     }
 
+    /// Credits for each unit of goods: half of what a building site pays. A reason to help, not a way to get rich.
+    pub fn relief_pay(&self) -> u32 {
+        self.works.rules.carry_pay / 2
+    }
+
     /// A captain loads `goods` for a town that asks for them. They fill that much of the hold until
     /// [`Self::hand_over_relief`].
+    ///
+    /// `captain` is the player's account. The server takes it from the connection and never from what a player sends or
+    /// is called: one captain can have one load on the way, and only that captain can hand it over.
     pub fn take_relief(&mut self, captain: u64, city_idx: usize, goods: u32) -> Option<ReliefLoad> {
-        let busy = self.relief.loads.iter().any(|l| l.captain == captain) || self.relief.loads.len() >= MOST_LOADS;
+        let busy = self.relief.loads.iter().any(|l| l.captain == captain) || self.relief.on_the_way_to(city_idx) >= self.relief.at_once as usize;
         if busy || goods < LEAST_GOODS || !self.asks_for_relief(city_idx) {
             return None;
         }
@@ -92,21 +108,23 @@ impl MacroWorldSim {
         Some(load)
     }
 
-    /// Hands the goods over once the voyage is done. The town gets calmer and pays the Credits this returns.
-    pub fn hand_over_relief(&mut self, load_id: u64) -> Option<u64> {
+    /// The captain who took the load hands the goods over once the voyage is done. The town gets calmer and pays the Credits this returns.
+    pub fn hand_over_relief(&mut self, captain: u64, load_id: u64) -> Option<u64> {
         let hour = self.hour;
-        let at = self.relief.loads.iter().position(|l| l.id == load_id && l.arrives_at_hour <= hour && on_time(l.arrives_at_hour, hour))?;
+        let at = self.relief.loads.iter().position(|l| l.id == load_id && l.captain == captain && l.arrives_at_hour <= hour && on_time(l.arrives_at_hour, hour))?;
         let load = self.relief.loads.remove(at);
         let city = &mut self.cities[load.city_idx];
         city.strain = (city.strain - self.relief.step).max(CALMEST);
-        self.relief.delivered += 1;
-        Some(u64::from(load.goods) * u64::from(self.relief.pay))
+        self.relief.delivered = self.relief.delivered.saturating_add(1);
+        self.politics.harmonic_strain = self.average_strain();
+        Some(u64::from(load.goods) * u64::from(self.relief_pay()))
     }
 }
 
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use crate::factions::WAR_AT;
     use crate::great_works::LATE_AFTER_HOURS;
     use crate::politics::PowerBlocId;
     use crate::state_hash::Sound;
@@ -129,7 +147,7 @@ pub(crate) mod tests {
     }
 
     fn digging(world: &MacroWorldSim) -> usize {
-        world.cities.iter().position(|c| c.market.owner_bloc == PowerBlocId::KoldrunHawk).unwrap()
+        world.drill_towns().next().unwrap()
     }
 
     /// The standard world at an hour at which the mining towns ask for relief.
@@ -143,6 +161,16 @@ pub(crate) mod tests {
 
     fn soaks(cfg: &BalanceConfig, helpers: &Helpers) -> Vec<EconomySoakReport> {
         SEEDS.iter().map(|&seed| run_economy_soak_with(cfg, 500, seed, helpers)).collect()
+    }
+
+    #[test]
+    fn a_step_of_zero_is_the_economy_without_relief() {
+        let mut off = BalanceConfig::embedded_default().unwrap();
+        off.factions.harmonic_strain.relief_step = 0.0;
+        let everybody = Helpers { trader: true, ..GROUP };
+        for (off, nobody) in soaks(&off, &everybody).iter().zip(soaks(&BalanceConfig::embedded_default().unwrap(), &NOBODY)) {
+            assert_eq!((off.relief_delivered, format!("{:?}", off.bots)), (0, format!("{:?}", nobody.bots)), "seed {}", off.seed);
+        }
     }
 
     #[test]
@@ -160,7 +188,7 @@ pub(crate) mod tests {
 
     /// The rule before towns had a Strain of their own, written down again.
     #[test]
-    fn the_same_resting_level_everywhere_gives_one_strain_for_the_whole_world() {
+    fn the_same_resting_level_everywhere_gives_one_strain_while_nobody_delivers() {
         let mut cfg = BalanceConfig::embedded_default().unwrap();
         let rest = &mut cfg.factions.harmonic_strain.rest;
         (rest.mines, rest.towns, rest.fae) = (0.78, 0.78, 0.78);
@@ -197,23 +225,71 @@ pub(crate) mod tests {
         }
     }
 
+    /// The worst a crowd can do: every load a town accepts, again and again, each from another captain.
+    fn crowd(w: &mut MacroWorldSim, town: usize) -> u64 {
+        let due: Vec<_> = w.relief.loads.iter().map(|l| (l.captain, l.id)).collect();
+        let paid = due.into_iter().filter_map(|(captain, load)| w.hand_over_relief(captain, load)).sum();
+        for captain in 0..5_000 {
+            w.take_relief(captain, town, u32::MAX);
+        }
+        paid
+    }
+
     #[test]
-    fn a_war_that_has_begun_is_not_ended_by_the_same_group() {
+    fn no_crowd_ends_a_war_of_the_crisis_but_older_wars_can_end() {
+        let pairs = [(PowerBlocId::KoldrunHawk, PowerBlocId::IloraHawk), (PowerBlocId::KoldrunGuard, PowerBlocId::IloraFleet)];
         let mut w = MacroWorldSim::canonical(&world_with_wars(0), 42);
-        while !w.politics.strain_crisis_active {
+        while w.politics.active_border_skirmishes < 2 {
             w.step_macro_hour();
         }
         let town = digging(&w);
-        for hour in 0..500_u64 {
-            for load in w.relief.loads.iter().map(|l| l.id).collect::<Vec<_>>() {
-                w.hand_over_relief(load);
+        let mut calm = 0;
+        for hour in 0..2_000 {
+            crowd(&mut w, town);
+            w.step_macro_hour();
+            calm += u32::from(!w.politics.strain_crisis_active);
+            for (a, b) in pairs {
+                assert!(w.politics.relation(a, b) <= WAR_AT, "hour {hour}: {a:?} and {b:?}");
             }
-            for captain in (0..4).filter(|c| (hour + c).is_multiple_of(12)) {
-                w.take_relief(captain, town, LEAST_GOODS);
-            }
+        }
+        assert!(calm > 1_500, "the crowd must have calmed the drills, or this shows nothing: {calm} hours");
+
+        // The shipped world began with a war between the hawks. A calm town still ends it, as before.
+        let mut w = MacroWorldSim::canonical(&BalanceConfig::embedded_default().unwrap(), 42);
+        for _ in 0..500 {
+            crowd(&mut w, town);
             w.step_macro_hour();
         }
-        assert!(w.politics.active_border_skirmishes > 0);
+        assert!(w.politics.relation(pairs[0].0, pairs[0].1) > WAR_AT);
+    }
+
+    #[test]
+    fn a_town_accepts_eight_loads_at_once_and_so_its_pay_is_bounded() {
+        let mut w = tense_world();
+        let town = digging(&w);
+        let (hours, mut paid, mut fastest) = (240, 0, None);
+        for hour in 0..hours {
+            w.cities[town].strain = w.cities[town].strain.max(0.6); // always tense, so that the crowd never waits
+            paid += crowd(&mut w, town);
+            fastest = fastest.or((paid > 0).then_some(hour));
+            assert_eq!(w.relief.loads.len(), 8);
+            assert_eq!(w.sound(), Ok(()));
+            w.step_macro_hour();
+        }
+        let voyage = fastest.unwrap();
+        assert!(paid <= (hours / voyage) * 8 * u64::from(MOST_GOODS) * u64::from(w.relief_pay()), "{paid}");
+    }
+
+    #[test]
+    fn only_the_captain_who_took_a_load_hands_it_over() {
+        let mut w = tense_world();
+        let town = digging(&w);
+        let load = w.take_relief(7, town, LEAST_GOODS).unwrap();
+        w.hour = load.arrives_at_hour;
+        assert_eq!(w.hand_over_relief(8, load.id), None);
+        assert!(w.take_relief(7, town, LEAST_GOODS).is_none(), "still on the way");
+        assert!(w.hand_over_relief(7, load.id).is_some());
+        assert_eq!(w.hand_over_relief(7, load.id), None, "paid once");
     }
 
     #[test]
@@ -248,11 +324,12 @@ pub(crate) mod tests {
         w.cities[town].strain = 0.6;
         for goods in [LEAST_GOODS, 10_000] {
             let load = w.take_relief(7, town, goods).unwrap();
-            assert_eq!(w.hand_over_relief(load.id), None, "the voyage takes time");
+            assert_eq!(w.hand_over_relief(7, load.id), None, "the voyage takes time");
             assert!(w.take_relief(7, town, LEAST_GOODS).is_none(), "one load for each captain");
             w.hour = load.arrives_at_hour;
             let before = w.cities.iter().map(|c| c.strain).collect::<Vec<_>>();
-            assert_eq!(w.hand_over_relief(load.id), Some(u64::from(goods.min(MOST_GOODS)) * u64::from(w.relief.pay)));
+            assert_eq!(w.hand_over_relief(7, load.id), Some(u64::from(goods.min(MOST_GOODS)) * u64::from(w.relief_pay())));
+            assert_eq!(w.politics.harmonic_strain, w.average_strain(), "the world knows at once");
             for (i, (city, before)) in w.cities.iter().zip(before).enumerate() {
                 assert_eq!(city.strain, if i == town { before - w.relief.step } else { before }, "{}", city.name);
             }
@@ -279,7 +356,7 @@ pub(crate) mod tests {
         w.hour = load.arrives_at_hour + LATE_AFTER_HOURS;
         assert_eq!(w.sound(), Ok(()));
         w.hour += 1;
-        assert_eq!(w.hand_over_relief(load.id), None);
+        assert_eq!(w.hand_over_relief(1, load.id), None);
         assert!(w.sound().unwrap_err().contains("not on time"));
         w.step_macro_hour();
         assert!(w.take_relief(1, town, LEAST_GOODS).is_some());
