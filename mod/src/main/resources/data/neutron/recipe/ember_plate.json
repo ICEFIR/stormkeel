@@ -1,0 +1,21 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "PMP",
+    "MPM",
+    "PMP"
+  ],
+  "key": {
+    "P": {
+      "item": "minecraft:polished_blackstone"
+    },
+    "M": {
+      "item": "minecraft:magma_block"
+    }
+  },
+  "result": {
+    "id": "neutron:ember_plate",
+    "count": 8
+  }
+}

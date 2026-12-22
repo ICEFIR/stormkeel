@@ -1,0 +1,7 @@
+{
+  "replace": false,
+  "values": [
+    "neutron:riveted_iron_wall",
+    "neutron:white_ceramic_wall"
+  ]
+}

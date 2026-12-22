@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "XXX"
+  ],
+  "key": {
+    "X": {
+      "item": "neutron:white_ceramic"
+    }
+  },
+  "result": {
+    "id": "neutron:white_ceramic_slab",
+    "count": 6
+  }
+}

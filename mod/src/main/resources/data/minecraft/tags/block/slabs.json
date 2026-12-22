@@ -1,0 +1,13 @@
+{
+  "replace": false,
+  "values": [
+    "neutron:riveted_iron_slab",
+    "neutron:riveted_bronze_slab",
+    "neutron:bronze_trim_slab",
+    "neutron:roof_slate_slab",
+    "neutron:white_ceramic_slab",
+    "neutron:vermilion_inlay_slab",
+    "neutron:dusk_rib_slab",
+    "neutron:crystal_panel_slab"
+  ]
+}

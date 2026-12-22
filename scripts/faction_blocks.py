@@ -17,12 +17,12 @@ RGBA = tuple[int, int, int, int]
 N = 16
 STEPS = "abcde"
 
-# Base colors in sRGB, those of the ship models. Bronze is deeper and warmer than theirs, which pales to sandstone at ship
+# Base colors in sRGB, those of the ship models. Bronze, gold and red are stronger than theirs, which pale at ship
 # scale; brick, glass and deck colors are new.
 BASE: dict[str, RGB] = {
     "bronze": (0.46, 0.33, 0.165), "bronze_dark": (0.25, 0.17, 0.095), "iron": (0.27, 0.28, 0.305), "iron_dark": (0.17, 0.165, 0.18), "basalt": (0.125, 0.125, 0.15),
-    "copper": (0.53, 0.325, 0.245),
-    "ceramic": (0.85, 0.835, 0.815), "pale_gold": (0.72, 0.62, 0.38), "vermilion": (0.47, 0.09, 0.11), "dusk": (0.38, 0.40, 0.46),
+    "slate": (0.15, 0.255, 0.265), "copper": (0.53, 0.325, 0.245),
+    "ceramic": (0.85, 0.835, 0.815), "court_gold": (0.88, 0.66, 0.21), "vermilion": (0.66, 0.18, 0.11), "dusk": (0.38, 0.40, 0.46),
     "sapphire": (0.17, 0.56, 0.74), "sapphire_off": (0.10, 0.15, 0.25),
     "soot": (0.215, 0.185, 0.18), "deck": (0.335, 0.335, 0.35),
 }
@@ -122,6 +122,18 @@ def riveted_iron() -> Tile:
     return solid(g.box((3, 8), (6, 7), "d").box((8, 13), (9, 10), "b"), "iron")
 
 
+def roof_slate() -> Tile:
+    """Four rows of slates, half lapped, with a few turned lighter or darker."""
+    g = Grid()
+    tone = {(0, 1): "d", (1, 0): "b", (2, 0): "d", (3, 1): "b"}
+    for r in range(4):
+        for k in range(2):
+            x, y = 8 * k + 4 * (r % 2), 4 * r
+            g.box((x, x + 7), (y, y + 3), tone.get((r, k), "c")).box((x, x + 7), (y + 2, y + 3), "e" if (r, k) in ((0, 1), (2, 0)) else "d")
+            g.box((x + 7, x + 8), (y, y + 3), "a").box((x, x + 8), (y + 3, y + 4), "a")
+    return solid(g, "slate", (0.66, 0.86, 1.0, 1.16, 1.34))
+
+
 HONEY = {"h": (0.98, 0.74, 0.24), "i": (0.94, 0.56, 0.08), "j": (0.84, 0.42, 0.03), "k": (0.66, 0.29, 0.01)}
 
 
@@ -197,7 +209,7 @@ def white_ceramic() -> Tile:
     return solid(g.box((3, 7), (3, 4), "d").box((3, 4), (4, 6), "d").box((10, 13), (12, 13), "b"), "ceramic", CERAMIC)
 
 
-GOLD_LINE = {"g": rgba((0.80, 0.69, 0.42)), "f": rgba((0.62, 0.51, 0.29))}
+GOLD_LINE = {"g": rgba((0.97, 0.73, 0.23)), "f": rgba((0.70, 0.53, 0.17))}
 
 
 def gilded_ceramic() -> Tile:
@@ -208,19 +220,19 @@ def gilded_ceramic() -> Tile:
     return solid(g.box((7, 9), (7, 9), "c"), "ceramic", CERAMIC, GOLD_LINE)
 
 
-def pale_gold_trim() -> Tile:
+def gold_trim() -> Tile:
     """Polished beam running up the tile: a lip along each side and one glint per block on the flat between."""
     g = Grid("c")
     for x in (0, 12):
         g.box((x, x + 1), (0, 16), "e").box((x + 1, x + 3), (0, 16), "d").box((x + 3, x + 4), (0, 16), "a")
     g.box((11, 12), (0, 16), "b")
     g.dots("e", *((5 + i, 10 - i) for i in range(6))).dots("d", *((5 + i, 11 - i) for i in range(6)), *((5 + i, 14 - i) for i in range(6)))
-    return solid(g, "pale_gold", (0.66, 0.88, 1.0, 1.10, 1.28))
+    return solid(g, "court_gold", (0.66, 0.90, 1.0, 1.05, 1.12))
 
 
-def pale_gold_trim_end() -> Tile:
+def gold_trim_end() -> Tile:
     g = Grid("d").plate((0, 16), (0, 16)).box((4, 12), (4, 12), "a").box((5, 12), (5, 12), "e").box((6, 11), (6, 11), "c")
-    return solid(g, "pale_gold", (0.72, 0.90, 1.0, 1.08, 1.22))
+    return solid(g, "court_gold", (0.72, 0.92, 1.0, 1.04, 1.12))
 
 
 def vermilion_inlay() -> Tile:
@@ -229,6 +241,16 @@ def vermilion_inlay() -> Tile:
     for x in (4, 12):
         for j, half in enumerate((1, 2, 3, 3, 2, 1)):
             g.box((x - half, x + half), (5 + j, 6 + j), "d")
+    return solid(g, "vermilion", (0.66, 0.84, 1.0, 1.24, 1.34), GOLD_LINE)
+
+
+def vermilion_inlay_slab() -> Tile:
+    """Two complete half-height bands, so either half of a slab shows both gold lines."""
+    g = Grid("c")
+    for y in (0, 8):
+        g.box((0, 16), (y, y + 1), "g").box((0, 16), (y + 1, y + 2), "b").box((0, 16), (y + 6, y + 7), "b").box((0, 16), (y + 7, y + 8), "f")
+        for x in (4, 12):
+            g.box((x - 2, x + 2), (y + 3, y + 5), "d")
     return solid(g, "vermilion", (0.66, 0.84, 1.0, 1.24, 1.34), GOLD_LINE)
 
 
@@ -254,6 +276,16 @@ def _cut_gem() -> Grid:
     return g.dots("e", (6, 9), (7, 8), (8, 7), (9, 6)).dots("d", (7, 10), (8, 9), (9, 8), (10, 7))
 
 
+def crystal_panel_slab(lit: bool) -> Tile:
+    """Two low step-cut stones, one for each half of a slab."""
+    g = Grid("c")
+    for y in (0, 8):
+        g.box((0, 16), (y, y + 1), "a").box((0, 16), (y + 7, y + 8), "a").box((1, 15), (y + 1, y + 2), "d").box((1, 15), (y + 6, y + 7), "b")
+        g.box((0, 1), (y, y + 8), "a").box((15, 16), (y, y + 8), "a").box((14, 15), (y + 2, y + 7), "b").box((3, 13), (y + 2, y + 3), "e")
+        g.dots("e", (7, y + 5), (8, y + 4)).dots("d", (8, y + 5), (9, y + 4))
+    return solid(g, "sapphire" if lit else "sapphire_off", GEM, glow=STEPS if lit else "")
+
+
 def crystal_panel() -> Tile:
     return solid(_cut_gem(), "sapphire", GEM, glow=STEPS)
 
@@ -264,16 +296,20 @@ def crystal_panel_off() -> Tile:
 
 PETAL = {"calm": ((0.10, 0.45, 0.66), (0.22, 0.70, 0.88), (0.52, 0.90, 0.98), (0.86, 1.0, 1.0)),
          "amber": ((0.62, 0.22, 0.01), (0.92, 0.42, 0.02), (1.0, 0.62, 0.14), (1.0, 0.90, 0.60)),
-         "gold": ((0.84, 0.52, 0.04), (0.99, 0.76, 0.12), (1.0, 0.90, 0.40), (1.0, 1.0, 0.86))}
+         "gold": ((0.84, 0.50, 0.03), (0.99, 0.72, 0.07), (1.0, 0.90, 0.40), (1.0, 1.0, 0.86))}
 
 
-def petal_glass(tone: str) -> Tile:
-    """Clear crystal in three tall blades; the same drawing in cyan, amber or gold."""
+def petal_glass(tone: str, glint: bool = False) -> Tile:
+    """Clear crystal in three tall blades that run on from block to block; the same drawing in cyan, amber or gold.
+
+    The blockstate gives a few blocks, picked by position, the one with a glint, so tall wings show no stripes.
+    """
     g = Grid("v")
-    for x0, x1, tip in ((0, 5, 3), (5, 11, 11), (11, 16, 6)):
+    for x0, x1 in ((0, 5), (5, 11), (11, 16)):
         g.box((x0, x0 + 1), (0, 16), "w").box((x1 - 1, x1), (0, 16), "u")
-        for i in range(x0 + 1, x1 - 1):  # one slanted facet break per blade
-            g.dots("w", (i, tip - (i - x0))).dots("x", (i, tip + 1 - (i - x0)))
+    if glint:
+        for i in range(4):
+            g.dots("x", (6 + i, 9 - i)).dots("w", (6 + i, 10 - i))
     deep, body, light, white = PETAL[tone]
     return Tile(g.rows(), {"u": rgba(deep, 0.90), "v": rgba(body, 0.78), "w": rgba(light, 0.90), "x": rgba(white, 0.92)}, "uvwx")
 
@@ -344,7 +380,7 @@ def _tread(g: Grid) -> Grid:
         for x in range(0, N, 8):
             a, b = x + 1 + (y // 4 % 2) * 4, y + 1
             lean = 1 if y // 4 % 2 else -1
-            g.dots("e", (a, b + (lean < 0)), (a + 1, b + (lean > 0))).dots("b", (a, b + 1 + (lean < 0)), (a + 1, b + 1 + (lean > 0)))
+            g.dots("d", (a, b + (lean < 0)), (a + 1, b + (lean > 0))).dots("b", (a, b + 1 + (lean < 0)), (a + 1, b + 1 + (lean > 0)))
     return g
 
 
@@ -371,20 +407,29 @@ def pipe_trim() -> Tile:
 
 TILES: dict[str, dict[str, Callable[[], Tile]]] = {
     "koldrun": {
-        "riveted_bronze": riveted_bronze, "bronze_trim": bronze_trim, "riveted_iron": riveted_iron,
+        "riveted_bronze": riveted_bronze, "bronze_trim": bronze_trim, "riveted_iron": riveted_iron, "roof_slate": roof_slate,
         "honeyglass": honeyglass, "honeyglass_end": honeyglass_end, "hearth_window": hearth_window,
         **{f"ember_plate_{h}": (lambda h=h: ember_plate(h)) for h in range(4)},
     },
     "ilora": {
-        "white_ceramic": white_ceramic, "gilded_ceramic": gilded_ceramic, "pale_gold_trim": pale_gold_trim, "pale_gold_trim_end": pale_gold_trim_end,
-        "vermilion_inlay": vermilion_inlay, "dusk_rib": dusk_rib, "crystal_panel": crystal_panel, "crystal_panel_off": crystal_panel_off,
-        **{f"petal_glass_{t}": (lambda t=t: petal_glass(t)) for t in PETAL}, "blossom_lamp": blossom_lamp,
+        "white_ceramic": white_ceramic, "gilded_ceramic": gilded_ceramic, "gold_trim": gold_trim, "gold_trim_end": gold_trim_end,
+        "vermilion_inlay": vermilion_inlay, "vermilion_inlay_slab": vermilion_inlay_slab, "dusk_rib": dusk_rib, "crystal_panel": crystal_panel, "crystal_panel_off": crystal_panel_off,
+        "crystal_panel_slab": lambda: crystal_panel_slab(True), "crystal_panel_slab_off": lambda: crystal_panel_slab(False),
+        **{f"petal_glass_{t}{end}": (lambda t=t, end=end: petal_glass(t, bool(end))) for t in PETAL for end in ("", "_glint")}, "blossom_lamp": blossom_lamp,
     },
     "solaric": {
         "soot_brick": soot_brick, "smoked_brick": smoked_brick, "factory_window": lambda: factory_window(False), "factory_window_lit": lambda: factory_window(True),
         "factory_window_frame": factory_window_frame, "saw_glass": saw_glass, "deck_plate": deck_plate, "rail_deck": rail_deck, "pipe_trim": pipe_trim,
     },
 }
+
+
+UNREGISTERED = ("solaric",)   # drawn for review only: their blocks wait for the human flagship's design
+
+
+def shipped_tiles() -> dict[str, Tile]:
+    """Tiles whose blocks are registered, the only ones written into the mod."""
+    return {name: draw() for empire, group in TILES.items() if empire not in UNREGISTERED for name, draw in group.items()}
 
 
 def all_tiles() -> dict[str, Tile]:

@@ -78,6 +78,7 @@ public final class NeutronBlocks {
     private NeutronBlocks() {}
 
     public static void register(IEventBus modEventBus) {
+        BuildingBlocks.load();
         BLOCKS.register(modEventBus);
         BLOCK_ENTITIES.register(modEventBus);
     }

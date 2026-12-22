@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "XXX"
+  ],
+  "key": {
+    "X": {
+      "item": "neutron:riveted_iron"
+    }
+  },
+  "result": {
+    "id": "neutron:riveted_iron_slab",
+    "count": 6
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "type": "minecraft:stonecutting",
+  "ingredient": {
+    "item": "neutron:roof_slate"
+  },
+  "result": {
+    "id": "neutron:roof_slate_stairs",
+    "count": 1
+  }
+}

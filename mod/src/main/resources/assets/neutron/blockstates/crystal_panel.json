@@ -1,0 +1,10 @@
+{
+  "variants": {
+    "lit=false": {
+      "model": "neutron:block/crystal_panel_off"
+    },
+    "lit=true": {
+      "model": "neutron:block/crystal_panel"
+    }
+  }
+}

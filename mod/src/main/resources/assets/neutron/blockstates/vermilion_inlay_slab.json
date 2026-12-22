@@ -1,0 +1,13 @@
+{
+  "variants": {
+    "type=bottom": {
+      "model": "neutron:block/vermilion_inlay_slab"
+    },
+    "type=double": {
+      "model": "neutron:block/vermilion_inlay"
+    },
+    "type=top": {
+      "model": "neutron:block/vermilion_inlay_slab_top"
+    }
+  }
+}

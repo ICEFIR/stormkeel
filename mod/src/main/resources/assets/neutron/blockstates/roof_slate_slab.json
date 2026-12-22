@@ -1,0 +1,13 @@
+{
+  "variants": {
+    "type=bottom": {
+      "model": "neutron:block/roof_slate_slab"
+    },
+    "type=double": {
+      "model": "neutron:block/roof_slate"
+    },
+    "type=top": {
+      "model": "neutron:block/roof_slate_slab_top"
+    }
+  }
+}

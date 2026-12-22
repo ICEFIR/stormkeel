@@ -1,6 +1,7 @@
 """Building-block tiles: they keep the ships' colors, stay as calm as vanilla and join without a seam."""
 from __future__ import annotations
 
+import json
 from pathlib import Path
 import subprocess
 import sys
@@ -9,11 +10,13 @@ import unittest
 SCRIPTS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SCRIPTS))
 
+import building_blocks as bb  # noqa: E402
 import faction_blocks as fb  # noqa: E402
+from ship_parts.surface_blocks import SURFACES  # noqa: E402
 
 TEXTURES = SCRIPTS.parent / "mod/src/main/resources/assets/neutron/textures/block"
 # Tiles made of one material, and the ship color each must average.
-PLAIN = {"riveted_bronze": "bronze", "bronze_trim": "bronze_dark", "riveted_iron": "iron", "white_ceramic": "ceramic", "pale_gold_trim": "pale_gold",
+PLAIN = {"riveted_bronze": "bronze", "bronze_trim": "bronze_dark", "riveted_iron": "iron", "white_ceramic": "ceramic", "gold_trim": "court_gold",
          "dusk_rib": "dusk", "crystal_panel": "sapphire", "crystal_panel_off": "sapphire_off", "soot_brick": "soot", "deck_plate": "deck", "rail_deck": "deck"}
 
 
@@ -62,16 +65,40 @@ class FactionBlockTiles(unittest.TestCase):
             from PIL import Image
         except ImportError:
             self.skipTest("Pillow is not installed")
-        for name, t in self.tiles.items():
+        for name, t in fb.shipped_tiles().items():
             with Image.open(TEXTURES / f"{name}.png") as im:
                 rgba = im.convert("RGBA")
                 got = [[rgba.getpixel((x, y)) for x in range(16)] for y in range(16)]
             self.assertEqual(t.pixels(), got, f"{name}: run `just assets-gen`")
 
 
+class BuildingBlocks(unittest.TestCase):
+    RESOURCES = SCRIPTS.parent / "mod/src/main/resources"
+
+    def test_committed_files_match_the_catalogue(self) -> None:
+        for rel, data in bb.resources().items():
+            self.assertEqual(data, json.loads((self.RESOURCES / rel).read_text(encoding="utf-8")), f"{rel}: run `just assets-gen`")
+        for rel, members in bb.tags().items():
+            self.assertLessEqual(set(members), set(json.loads((self.RESOURCES / rel).read_text(encoding="utf-8"))["values"]), rel)
+
+    def test_only_registered_blocks_ship_textures(self) -> None:
+        used = {v.removeprefix("neutron:block/") for r in bb.resources().values() for v in r.get("textures", {}).values()}
+        self.assertEqual(set(fb.shipped_tiles()), used)
+        for name in fb.TILES["solaric"]:
+            self.assertFalse((TEXTURES / f"{name}.png").exists(), name)
+
+    def test_every_surface_names_a_block_that_exists(self) -> None:
+        ours = set(bb.ids())
+        for key, s in SURFACES.items():
+            self.assertTrue(s.cube or s.other, key)
+            for name in filter(None, s):
+                space, _, path = name.partition(":")
+                self.assertIn(space, ("minecraft", "create", "neutron"), key)
+                self.assertTrue(space != "neutron" or path in ours, f"{key}: {name} is not registered")
+
+
 class AssetGenerator(unittest.TestCase):
     def test_generating_keeps_names_it_does_not_own(self) -> None:
-        import json
         import tempfile
         try:
             import PIL  # noqa: F401

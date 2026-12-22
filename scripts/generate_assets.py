@@ -18,6 +18,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
+import building_blocks
 import faction_blocks
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -293,6 +294,25 @@ def write_tiling_sheet(out_path: Path) -> None:
         y += cell_h * math.ceil(len(tiles) / cols)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     sheet.save(out_path)
+
+
+def write_building_blocks(resources: Path) -> None:
+    for rel, data in building_blocks.resources().items():
+        path = resources / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    for rel, members in building_blocks.tags().items():
+        path = resources / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        values = json.loads(path.read_text(encoding="utf-8"))["values"] if path.is_file() else []
+        values += [m for m in members if m not in values]
+        path.write_text(json.dumps({"replace": False, "values": values}, indent=2) + "\n", encoding="utf-8")
+
+
+def state_models(blockstate: dict) -> list[str]:
+    """Every model a blockstate can show, through weighted lists and multipart rules."""
+    entries = [*blockstate.get("variants", {}).values(), *(p["apply"] for p in blockstate.get("multipart", []))]
+    return [e["model"] for entry in entries for e in (entry if isinstance(entry, list) else [entry])]
 
 
 def cube_element(
@@ -728,7 +748,7 @@ def generate_all(root: Path) -> None:
         path = mod_assets / "textures" / f"{rel}.png"
         path.parent.mkdir(parents=True, exist_ok=True)
         img.save(path)
-    for name, tile in faction_blocks.all_tiles().items():
+    for name, tile in faction_blocks.shipped_tiles().items():
         tile_image(tile).save(mod_assets / "textures" / "block" / f"{name}.png")
     write_tiling_sheet(root / "docs" / "assets" / "concept" / "faction-blocks-tiles.png")
 
@@ -756,6 +776,8 @@ def generate_all(root: Path) -> None:
             (bb_dir / f"{name}.bbmodel").write_text(
                 json.dumps(build_bbmodel(name, model, mod_assets), indent=2) + "\n", encoding="utf-8"
             )
+
+    write_building_blocks(root / "mod" / "src" / "main" / "resources")
 
     # Standalone item models
     for item_name in ("resonant_crystal", "emp_launcher", "neutron_blueprint"):
@@ -785,7 +807,7 @@ def generate_all(root: Path) -> None:
         "item.neutron.resonant_crystal": "Resonant Neutron Crystal",
         "item.neutron.emp_launcher": "EMP Pulse Launcher",
         "item.neutron.neutron_blueprint": "Neutron Airship Blueprint",
-    }
+    } | building_blocks.names()
     lpath.parent.mkdir(parents=True, exist_ok=True)
     lpath.write_text(json.dumps(lang, indent=2) + "\n", encoding="utf-8")
 
@@ -824,13 +846,12 @@ def check_all(root: Path) -> list[str]:
     # 2. Verify every blockstate points to a real model
     for bstate_file in sorted((mod_assets / "blockstates").glob("*.json")):
         data = json.loads(bstate_file.read_text(encoding="utf-8"))
-        for variant, entry in data.get("variants", {}).items():
-            ref = entry.get("model", "")
+        for ref in state_models(data):
             if ref.startswith("neutron:"):
                 rel = ref.removeprefix("neutron:")
                 target = mod_assets / "models" / f"{rel}.json"
                 if not target.is_file():
-                    errors.append(f"{bstate_file.relative_to(root)} [{variant}]: missing model `{ref}`")
+                    errors.append(f"{bstate_file.relative_to(root)}: missing model `{ref}`")
 
     # 3. Verify every model references real textures and parent models (within neutron namespace)
     for model_file in sorted((mod_assets / "models").rglob("*.json")):

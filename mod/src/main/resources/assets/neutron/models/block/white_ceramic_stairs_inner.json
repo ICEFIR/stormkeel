@@ -1,0 +1,8 @@
+{
+  "parent": "minecraft:block/inner_stairs",
+  "textures": {
+    "bottom": "neutron:block/white_ceramic",
+    "side": "neutron:block/white_ceramic",
+    "top": "neutron:block/white_ceramic"
+  }
+}
