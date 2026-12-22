@@ -291,10 +291,16 @@ def pieces(cells: dict[Cell, str]) -> list[set[Cell]]:
     return sorted(out, key=lambda g: (-len(g), min(g)))
 
 
+def carries_lava(under: str, lava: str) -> bool:
+    """Whether a block has a top on which lava can lie. The upper half of a steep slope ends in an edge; only the steps that a
+    body feels there give it a top."""
+    _, kin, s = read(under)
+    return role(under) in (SOLID, PARTIAL) and (kin, s.get("half")) != ("steep", "upper") and touch(under, lava, 2)
+
+
 def hovering(cells: dict[Cell, str]) -> list[Cell]:
     """Lava with neither the top of a block nor more lava right under it. A wall beside it or a roof over it does not keep it up."""
-    below = lambda c: cells.get(beside(c, 2, -1))
-    return sorted(c for c, s in cells.items() if melt(s) and not ((b := below(c)) and role(b) in (SOLID, PARTIAL) and (melt(b) or touch(b, s, 2))))
+    return sorted(c for c, s in cells.items() if melt(s) and not ((under := cells.get(beside(c, 2, -1))) and (melt(under) or carries_lava(under, s))))
 
 
 @lru_cache(maxsize=None)

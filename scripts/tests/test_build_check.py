@@ -17,7 +17,7 @@ import numpy as np
 import joins_table
 from ship_parts.block_grid import FITTED, LINES, Blocks, Kind, _outline
 from ship_parts.block_mesh import BlockMesh
-from ship_parts.build_check import EFFECTS, PARTIAL, SIDES, SOLID, TABLE, WAYS, Machine, Moving, Pin, Placed, boxes, check, family, links, read, role, structure, surface
+from ship_parts.build_check import EFFECTS, PARTIAL, SIDES, SOLID, TABLE, WAYS, Machine, Moving, Pin, Placed, boxes, check, hovering, family, links, read, role, structure, surface
 from ship_parts.clearance import Matter
 from ship_parts.koldrun_escort import escort
 from ship_parts.koldrun_parts import Ship
@@ -197,6 +197,9 @@ class BuildCheck(unittest.TestCase):
         self.one(ship(((0, 0, -1), lava)), WHOLE, "1 blocks of lava of more have air under them")  # it hangs under the deck
         self.one(ship(low("bottom"), ((0, 0, 2), lava)), WHOLE, "have air under them")  # half a block of air under it
         self.assertTrue(check(ship(low("top"), ((0, 1, 1), IRON), ((0, 0, 2), lava))).ok)
+        for half, held in (("lower", True), ("upper", False)):  # the upper half of a steep slope ends in an edge
+            slope = f"neutron:white_ceramic_steep_slope[facing=north,half={half}]"
+            self.assertEqual(held, not hovering({(0, 0, 0): slope, (0, 0, 1): lava}), half)
         post = [((0, 0, z), IRON) for z in (1, 2, 3)]
         self.one(ship(*post, ((0, 1, 3), lava)), WHOLE, "have air under them")  # a wall beside it does not keep it up
         fall = [((0, 1, z), "neutron:forge_lava_stream[facing=north]") for z in (1, 2, 3)]
