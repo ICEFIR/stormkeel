@@ -12,7 +12,7 @@ import numpy as np
 
 from ship_parts.block_mesh import voxel_skin
 
-MATERIALS = ("", "ice", "slate", "bank", "turf", "sod", "moss", "scree", "bark", "needles", "fir", "oak", "cut")
+MATERIALS = ("", "ice", "slate", "bank", "turf", "sod", "moss", "scree", "bark", "needles", "fir", "oak", "cut", "bore")
 INDEX = {k: i for i, k in enumerate(MATERIALS)}
 SIDES = {"turf": "sod", "moss": "sod"}  # grass shows its fringe on upright faces
 
@@ -38,7 +38,7 @@ class Voxels:
     cells: np.ndarray   # material index per cell, 0 is empty
     origin: np.ndarray  # corner of cell 0, 0, 0
     pitch: float
-    around: np.ndarray | None = None  # cells of the rock this was cut from, one wider on every side
+    around: np.ndarray | None = None  # the rock this was cut from, one cell wider on every side: 1 rock, 2 bored out
 
     def faces(self) -> dict[str, tuple[np.ndarray, np.ndarray]]:
         """Outer faces as (quads, uv) per material; uv counts cells."""
@@ -50,7 +50,7 @@ class Voxels:
             mat = np.where(upright & (mat == INDEX[top]), INDEX[side], mat)
         if self.around is not None:  # a face that used to touch rock is a fresh cut
             beside = np.round((quads.mean(1) - cell - 0.5) * 2).astype(int) + cell + 1
-            mat = np.where(self.around[tuple(beside.T)] > 0, INDEX["cut"], mat)
+            mat = np.select([self.around[tuple(beside.T)] == 1, self.around[tuple(beside.T)] == 2], [INDEX["cut"], INDEX["bore"]], mat)
         return {MATERIALS[k]: (quads[mat == k] * self.pitch + self.origin, uv[mat == k]) for k in np.unique(mat)}
 
 
@@ -64,15 +64,15 @@ class _Crowns:
         self.cells.update({(x, y, z): mat for x in range(x0, x1 + 1) for y in range(y0, y1 + 1) for z in range(z0, z1 + 1)})
 
 
-def island(radius: float, peak: float, seed: int, snowy: float, trees: int, crown=None, pitch: float = 1.25) -> Voxels:
+def island(radius: float, peak: float, seed: int, snowy: float, trees: int, crown=None, pitch: float = 1.25, depth: float = 0.52) -> Voxels:
     """A floating island centred on the middle of its shore.
 
-    `peak` is the height of the summit, `snowy` the share of ground under snow, and `crown` draws a tree the way
+    `peak` is the height of the summit, `depth` how far it hangs down as a share of the radius, `snowy` the share of ground under snow, and `crown` draws a tree the way
     `cinematic_ships.tree_crown` does.
     """
     rng = random.Random(seed)
     n, up = int(radius / pitch * 1.25) + 2, int(peak / pitch) + 14
-    down = int(radius / pitch * 0.75) + 4
+    down = int(radius / pitch * 1.45 * depth) + 4
     c = np.arange(-n, n + 1)
     x, y = np.meshgrid(c, c, indexing="ij")
     scale = pitch / radius
@@ -92,7 +92,7 @@ def island(radius: float, peak: float, seed: int, snowy: float, trees: int, crow
     hill = ledge * (np.floor(hill / ledge) + np.clip((hill / ledge % 1) * 2.2 - 0.6, 0, 1))
     low = np.minimum(inward * 2.4, 1) * radius * 0.13 * (0.4 + 1.2 * rough)
     top = np.round((hill + low) / pitch).astype(int)
-    base = -np.round((inward ** 0.6 * radius * 0.52 * (0.55 + 0.9 * noise(x * scale * 6, y * scale * 6, seed + 2))) / pitch).astype(int) - 1
+    base = -np.round((inward ** 0.6 * radius * depth * (0.55 + 0.9 * noise(x * scale * 6, y * scale * 6, seed + 2))) / pitch).astype(int) - 1
     z = np.arange(-down, up)
     zz = z[None, None]
     filled = land[..., None] & (zz <= top[..., None]) & (zz >= np.maximum(base, -down + 1)[..., None])
