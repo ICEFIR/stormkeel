@@ -569,3 +569,34 @@ fn unbreakable_ground_holds() {
     let (dug, lost) = crash(true);
     assert!(dug.is_empty() && lost > 0, "{} {lost}", dug.len());
 }
+
+/// A group that has spent its budget slows its fast ships, passes their momentum on, and leaves the slow
+/// ones alone. Without the ceiling this tick takes 256 steps.
+#[test]
+fn a_group_that_costs_too_much_is_slowed() {
+    let mut world = World::new(empty_sky(), SPACE, 1);
+    for i in 0..4 {
+        let at = DVec3::Y * (10.0 * i as f64);
+        let slab = ship([120, 10, 100], at, DVec3::Z * 0.5);
+        world.insert(1 + i, slab).unwrap();
+    }
+    // Skims over the pile without touching it.
+    let fast = ship([10; 3], DVec3::new(-20.0, 42.0, 0.0), DVec3::X * 950.0);
+    let fast = world.insert(9, fast).unwrap();
+    let (before, _, energy) = totals(&world);
+    world.step().unwrap();
+    let stats = world.stats;
+    assert_eq!(stats.calmed, 1);
+    let one_step = 48_000 * 4 * 2;
+    assert!(stats.work < 100_000 + 17 * one_step, "{stats:?}");
+    assert!(stats.substeps <= 40, "{stats:?}");
+    let (after, _, left) = totals(&world);
+    assert!((after - before).length() < before.length() * 1e-9);
+    assert!(((left + world.ledger.limited + world.ledger.heat) / energy - 1.0).abs() < 1e-9);
+    let slowed = world.get(fast).unwrap().vel.length();
+    assert!(slowed < 70.0, "{slowed}");
+    for (_, b) in world.bodies().take(4) {
+        let change = b.vel - DVec3::Z * 0.5;
+        assert!(change.length() < 5.0, "{}", b.vel);
+    }
+}
