@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 
 use glam::{DQuat, DVec3};
 use hearthcrag::body::{Body, Env, Load};
+use hearthcrag::grid::Shape;
 use hearthcrag::hull::{Hull, Refused};
 use hearthcrag::scenery::{self, flat_ground, palette, solid_box};
 use hearthcrag::world::{Ground, World};
@@ -354,4 +355,67 @@ fn memory_of_the_ground_is_never_wrong() {
         }
     }
     println!("at most {worst:.4} blocks apart");
+}
+
+/// Many cells in one call are looked at together. The world has to end up as if each had come alone, to the
+/// last bit, and the ground as if it had been built that way.
+#[test]
+fn many_cells_at_once_are_as_good_as_one_by_one() {
+    let mut state = 5u64;
+    let mut roll = |n: i32| {
+        state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let x = (state ^ state >> 30).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        ((x ^ x >> 27) % n as u64) as i32
+    };
+    let mut woken = 0;
+    for round in 0..40 {
+        let floor = || scenery::terrain([-70, -5, -40], [70, 40, 40], |c| c[1] < 0);
+        let mut worlds = [(); 2].map(|_| scenery::world(floor(), Env::default(), 1));
+        for i in 0..8 {
+            let at = DVec3::new(i as f64 * 16.0 - 56.0, 2.0 + roll(12) as f64, 0.0);
+            let vel = DVec3::new(roll(9) as f64 - 4.0, -(roll(20) as f64), 0.0);
+            for w in &mut worlds {
+                w.insert(i + 1, ship([4; 3], at, vel)).unwrap();
+            }
+        }
+        for tick in 0..12 {
+            // A blob, a slab, or cells far apart; new, gone or hard, some of them twice.
+            let (middle, wide) = (
+                [roll(140) - 70, roll(40), roll(80) - 40],
+                [1, 3, 20, 200][roll(4) as usize],
+            );
+            let mut cells = Vec::new();
+            for _ in 0..[1, 5, 300, 3000][roll(4) as usize] {
+                let c = [0, 1, 2].map(|a| middle[a] + roll(wide) - wide / 2);
+                let c = [c[0].clamp(-70, 69), c[1].clamp(-5, 39), c[2].clamp(-40, 39)];
+                let to = [Ground::Empty, Ground::Soft, Ground::Soft, Ground::Hard];
+                cells.push((c, to[roll(4) as usize]));
+            }
+            let [together, alone] = &mut worlds;
+            together.edit_terrain(&cells).unwrap();
+            let last: BTreeMap<_, _> = cells.iter().copied().collect();
+            for change in last {
+                alone.edit_terrain(&[change]).unwrap();
+            }
+            let hashes = [together.state_hash(), alone.state_hash()];
+            assert_eq!(hashes[0], hashes[1], "round {round}, tick {tick}");
+            let shape = together.terrain().shape();
+            let new = Shape::new(shape.solid.clone());
+            for (is, should) in [
+                (&shape.surface, &new.surface),
+                (&shape.near, &new.near),
+                (&shape.coarse, &new.coarse),
+            ] {
+                assert!(is.words() == should.words(), "round {round}, tick {tick}");
+            }
+            assert!(shape.brick_count == new.brick_count);
+            for w in &mut worlds {
+                w.step().unwrap();
+            }
+            let [a, b] = &worlds;
+            assert_eq!(a.state_hash(), b.state_hash(), "round {round}, tick {tick}");
+            woken += a.stats.touches;
+        }
+    }
+    assert!(woken > 0);
 }

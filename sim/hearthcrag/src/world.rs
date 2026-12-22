@@ -12,7 +12,7 @@ use crate::body::{Body, Env, ShipMut};
 use crate::character::{Character, Near};
 use crate::contact::Rigid;
 use crate::digest::{Digest, Digested};
-use crate::grid::{BRICK, BitGrid, Shape};
+use crate::grid::{BRICK, BitGrid, Shape, TILE};
 pub use crate::group::GROUND;
 use crate::group::{BUDGET, Group, Ledger, Pair, PairState};
 use crate::hull::{BIG_PART, Block, Damage, Hull, MAX_DEBRIS, MAX_PARTS, Refused, SECTION};
@@ -59,6 +59,15 @@ pub struct Terrain {
     hard: Option<BitGrid>,
     /// Follows every change to the blocks.
     hash: u64,
+}
+
+/// A change of a cell of the ground.
+struct Cell {
+    /// Its place in the shape.
+    c: [i32; 3],
+    to: Ground,
+    /// It was empty before.
+    new: bool,
 }
 
 impl Terrain {
@@ -109,40 +118,77 @@ impl Terrain {
 
     /// The cell of the shape at a world cell, if it can hold a block.
     fn cell(&self, at: [i32; 3]) -> Option<[i32; 3]> {
+        self.cells()(at)
+    }
+
+    /// The same for many cells.
+    fn cells(&self) -> impl Fn([i32; 3]) -> Option<[i32; 3]> + use<> {
         let origin = self.origin.to_array().map(|v| v.floor() as i64);
-        let c = [0, 1, 2].map(|a| at[a] as i64 - origin[a]);
         // As with ships, contact looks at the neighbours of every block.
         let rim = BRICK as i64;
-        let inside = |a: usize| c[a] >= rim && c[a] < self.shape.solid.dims[a] as i64 - rim;
-        (0..3).all(inside).then(|| c.map(|v| v as i32))
+        let end = self.shape.solid.dims.map(|d| d as i64 - rim);
+        move |at| {
+            let c = [0, 1, 2].map(|a| at[a] as i64 - origin[a]);
+            let inside = |a: usize| c[a] >= rim && c[a] < end[a];
+            (0..3).all(inside).then(|| c.map(|v| v as i32))
+        }
     }
 
     /// What a world cell holds. Outside the grid there is nothing.
     pub fn get(&self, at: [i32; 3]) -> Ground {
-        match self.cell(at) {
-            Some(c) if !self.shape.solid.get(c) => Ground::Empty,
-            Some(c) if self.hard.as_ref().is_some_and(|h| h.get(c)) => Ground::Hard,
-            Some(_) => Ground::Soft,
-            None => Ground::Empty,
+        self.cell(at).map_or(Ground::Empty, |c| self.holds(c))
+    }
+
+    /// What a cell of the shape holds.
+    fn holds(&self, c: [i32; 3]) -> Ground {
+        match &self.hard {
+            _ if !self.shape.solid.get(c) => Ground::Empty,
+            Some(hard) if hard.get(c) => Ground::Hard,
+            _ => Ground::Soft,
         }
     }
 
-    /// Changes a cell of the shape.
-    fn set(&mut self, c: [i32; 3], to: Ground) {
-        match (self.shape.solid.get(c), to != Ground::Empty) {
-            (true, false) => drop(self.shape.remove(c)),
-            (false, true) => drop(self.shape.add(c)),
-            _ => {}
-        }
-        if to == Ground::Hard && self.hard.is_none() {
+    /// Changes cells of the shape, each at most once and sorted by x, y and z.
+    fn set(&mut self, cells: &[Cell]) {
+        if self.hard.is_none() && cells.iter().any(|c| c.to == Ground::Hard) {
             self.hard = Some(BitGrid::new(self.shape.solid.dims));
         }
-        if let Some(hard) = &mut self.hard {
-            hard.set(c, to == Ground::Hard);
-        }
         let mut hash = Digest(self.hash);
-        (c, to as u8).digest(&mut hash);
+        for &Cell { c, to, .. } in cells {
+            self.shape.solid.set(c, to != Ground::Empty);
+            if let Some(hard) = &mut self.hard {
+                hard.set(c, to == Ground::Hard);
+            }
+            (c, to as u8).digest(&mut hash);
+        }
         self.hash = hash.0;
+        // The rest follows from the solid cells, a word along x and a tile along y and z at a time.
+        let mut boxes: Vec<[[i32; 3]; 2]> = Vec::new();
+        for part in cells.chunk_by(|p, q| p.c[0] >> 6 == q.c[0] >> 6) {
+            let tile = |c: [i32; 3]| [c[1] / TILE, c[2] / TILE];
+            let (mut lo, mut hi) = ([i32::MAX; 2], [0; 2]);
+            for t in part.iter().map(|p| tile(p.c)) {
+                (lo, hi) = (
+                    [0, 1].map(|a| lo[a].min(t[a])),
+                    [0, 1].map(|a| hi[a].max(t[a])),
+                );
+            }
+            let wide = (hi[0] - lo[0] + 1) as usize;
+            boxes.clear();
+            boxes.resize(
+                wide * (hi[1] - lo[1] + 1) as usize,
+                [[i32::MAX; 3], [i32::MIN; 3]],
+            );
+            for p in part {
+                let [y, z] = tile(p.c);
+                let b = &mut boxes[(z - lo[1]) as usize * wide + (y - lo[0]) as usize];
+                b[0] = [0, 1, 2].map(|a| b[0][a].min(p.c[a]));
+                b[1] = [0, 1, 2].map(|a| b[1][a].max(p.c[a]));
+            }
+            for [lo, hi] in boxes.iter().filter(|b| b[0][0] <= b[1][0]) {
+                self.shape.derive(*lo, *hi);
+            }
+        }
     }
 
     pub fn frame(&self) -> Rigid {
@@ -468,19 +514,34 @@ impl World {
     /// A ship whose pose the host has changed since the last step, if only for a moment, looks for contacts
     /// again however far the change is. That does no harm; a ship at rest may drift by a hair.
     pub fn edit_terrain(&mut self, cells: &[([i32; 3], Ground)]) -> Result<(), BadCells> {
-        let outside = cells
-            .iter()
-            .filter(|(at, _)| self.terrain.cell(*at).is_none());
-        let outside: BadCells = outside.map(|(at, _)| (*at, Refused::Outside)).collect();
+        // Sorted by x, y and z, and of equal cells the last entry first, all in one number.
+        let [_, ny, nz] = self.terrain.shape.solid.dims.map(|d| d as u64);
+        let mut order: Vec<u64> = Vec::with_capacity(cells.len());
+        let mut outside: BadCells = Vec::new();
+        let cell = self.terrain.cells();
+        for (i, (at, _)) in cells.iter().enumerate() {
+            match cell(*at) {
+                Some(c) => {
+                    let [x, y, z] = c.map(|v| v as u64);
+                    order.push(((x * ny + y) * nz + z) << 32 | (u32::MAX - i as u32) as u64);
+                }
+                None => outside.push((*at, Refused::Outside)),
+            }
+        }
         if !outside.is_empty() {
             return Err(outside);
         }
-        let mut last: Vec<(usize, ([i32; 3], Ground))> =
-            cells.iter().copied().enumerate().collect();
-        last.sort_unstable_by_key(|(i, (at, _))| (*at, std::cmp::Reverse(*i)));
-        last.dedup_by_key(|(_, (at, _))| *at);
-        last.retain(|(_, (at, to))| self.terrain.get(*at) != *to);
-        if last.is_empty() {
+        order.sort_unstable();
+        order.dedup_by_key(|k| *k >> 32);
+        let mut changes: Vec<Cell> = Vec::with_capacity(order.len());
+        changes.extend(order.iter().filter_map(|k| {
+            let (at, to) = cells[(u32::MAX - *k as u32) as usize];
+            let c = cell(at).expect("checked above");
+            let was = self.terrain.holds(c);
+            let new = was == Ground::Empty;
+            (was != to).then_some(Cell { c, to, new })
+        }));
+        if changes.is_empty() {
             return Ok(());
         }
         // What a ship remembers of the ground belongs to the pose it was found at. If the host has put it
@@ -498,15 +559,38 @@ impl World {
             }
             !gone
         });
-        for &(_, (at, to)) in &last {
-            let new = self.terrain.get(at) == Ground::Empty;
-            let c = self.terrain.cell(at).expect("checked above");
-            self.terrain.set(c, to);
-            let low = DVec3::from_array(at.map(f64::from));
-            for (ids, state) in self.memory.iter_mut().filter(|(ids, _)| ids.1 == GROUND) {
-                let [lo, hi] = body(ids.0).aabb();
-                let away = (low - hi).max(lo - low - 1.0).max(DVec3::ZERO).length();
-                state.ground_changed(away, new);
+        self.terrain.set(&changes);
+        let corner = self.terrain.origin.floor();
+        let place = |c: [i32; 3]| corner + DVec3::from_array(c.map(f64::from));
+        let bounds = |cells: &[Cell]| {
+            let (mut lo, mut hi) = ([i32::MAX; 3], [i32::MIN; 3]);
+            for c in cells {
+                lo = [0, 1, 2].map(|a| lo[a].min(c.c[a]));
+                hi = [0, 1, 2].map(|a| hi[a].max(c.c[a]));
+            }
+            [lo, hi].map(place)
+        };
+        let [first, last] = bounds(&changes);
+        let any_new = changes.iter().any(|c| c.new);
+        for (ids, state) in self.memory.iter_mut().filter(|(ids, _)| ids.1 == GROUND) {
+            let [lo, hi] = body(ids.0).aabb();
+            // From a box of cells, by the lowest corners of its first and last cell, to the ship.
+            let away = |first: DVec3, last: DVec3| {
+                let gap = (first - hi).max(lo - last - 1.0);
+                gap.max(DVec3::ZERO).length()
+            };
+            if !state.minds_ground(away(first, last), any_new) {
+                continue;
+            }
+            // Sorted by x, so only those abreast of the ship have to be looked at.
+            let reach = state.ground_reach();
+            let from = changes.partition_point(|c| place(c.c).x < lo.x - 1.0 - reach);
+            for c in &changes[from..] {
+                let at = place(c.c);
+                if at.x - hi.x > reach || !state.minds_ground(0.0, any_new) {
+                    break;
+                }
+                state.ground_changed(away(at, at), c.new);
             }
         }
         Ok(())
