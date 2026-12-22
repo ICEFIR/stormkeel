@@ -1,41 +1,151 @@
-"""Can this ship be built in the game? One check for every ship, on the blocks that are drawn.
+"""Do the blocks of this ship exist, hold together and stay where they are? Closed by default: what is not known is a NO.
 
-A ship is a list of placed blocks plus the assemblies that move. Whatever a picture shows beside them is an error,
-named with its part and place. The plan of a ship (rooms, bearings, bays) is checked elsewhere, by `just verify-ship`.
-Axes: x from bow to stern, y to starboard, z up, one unit a block.
+A ship is a hull of placed blocks plus assemblies that move. Her blocks come from the material table (`KINDS`) and two
+fluids, each in a family that fixes its states, its shape and its role. Connection counts only where two shapes share
+part of a face. The game itself has the last word, by `just prove-build`.
+Axes: x from bow to stern (east), y to starboard (north in the game), z up, one unit a block.
 """
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
+from functools import lru_cache
 import gzip
-import hashlib
-import json
-from pathlib import Path
+from itertools import product
+import re
 import struct
 
 import numpy as np
-from scipy import ndimage
 
+from ship_parts.block_grid import KINDS
 from ship_parts.block_mesh import BlockMesh
+from ship_parts.game_blocks import listed
 
 Cell = tuple[int, int, int]
 CAP = 500_000
-RECORDS = Path(__file__).resolve().parents[2] / ".agent-tmp" / "verify-build"
-SWAP = {"north": "south", "south": "north", "left": "right", "right": "left", "outer_left": "outer_right", "outer_right": "outer_left", "inner_left": "inner_right", "inner_right": "inner_left"}
-CLOCKWISE = {"north": "east", "east": "south", "south": "west", "west": "north"}
+SOLID, PARTIAL, HELD, FLUID = "solid", "partial", "needs support", "fluid"
+SIDES = ("north", "west", "south", "east")  # each a quarter turn to the left of the one before
+_OFF, _DRY = ("false", "true"), {"waterlogged": ("false",)}
+_FLAT, _ARMS = {"facing": SIDES}, dict.fromkeys(SIDES, ("false", "true"))
+# Family: role, and every property with its values, the game's default first.
+FAMILIES: dict[str, tuple[str, dict[str, tuple[str, ...]]]] = {
+    "slab": (PARTIAL, {"type": ("bottom", "top", "double")} | _DRY),
+    "stairs": (PARTIAL, _FLAT | {"half": ("bottom", "top"), "shape": ("straight", "inner_left", "inner_right", "outer_left", "outer_right")} | _DRY),
+    "wall": (PARTIAL, dict.fromkeys(SIDES, ("none", "low", "tall")) | {"up": ("true", "false")} | _DRY),
+    "fence": (PARTIAL, _ARMS | _DRY),
+    "bars": (PARTIAL, _ARMS | _DRY),
+    "trapdoor": (PARTIAL, _FLAT | {"half": ("bottom", "top"), "open": _OFF, "powered": ("false",)} | _DRY),
+    "sail": (PARTIAL, {"facing": (*SIDES, "up", "down")}),
+    "door": (HELD, _FLAT | {"half": ("lower", "upper"), "hinge": ("left", "right"), "open": _OFF, "powered": ("false",)}),
+    "lantern": (HELD, {"hanging": _OFF} | _DRY),
+    "chain": (HELD, {"axis": ("y", "x", "z")} | _DRY),
+    "fluid": (FLUID, {"level": ("0",)}),
+}
+CUBES = {"neutron:honeyglass": {"axis": ("y", "x", "z")}, "neutron:holdstone_pillar": {"axis": ("y", "x", "z")}, "neutron:ember_plate": {"heat": ("0", "1", "2", "3")},
+         "neutron:ember_seam": {"facing": ("down", "up", *SIDES)}, "minecraft:barrel": {"facing": (*SIDES, "up", "down"), "open": _OFF}}
+FLUIDS = ("minecraft:lava", "minecraft:water")
+_FULL = {n.partition("[")[0] for k in KINDS.values() for n in (k.cube,) if n}
+_WRITTEN = re.compile(r"([a-z0-9_]+:[a-z0-9_]+)(?:\[([a-z_]+=[a-z0-9_]+(?:,[a-z_]+=[a-z0-9_]+)*)\])?")
+
+
+def family(plain: str) -> str:
+    """Family of a block id; refused when the material table does not have it, or nobody has said what it is."""
+    if plain in FLUIDS:
+        return "fluid"
+    if plain not in listed():
+        raise KeyError(f"{plain} is not in the material table")
+    if plain in _FULL:
+        if listed()[plain] and plain not in CUBES:
+            raise KeyError(f"nobody has listed the states of {plain}")
+        return "cube"
+    end = plain.rpartition("_")[2].rpartition(":")[2]
+    if end not in FAMILIES:
+        raise KeyError(f"nobody has said what kind of block {plain} is")
+    return end
+
+
+@lru_cache(maxsize=None)
+def read(state: str) -> tuple[str, str, dict[str, str]]:
+    """Id, family and complete state of a block written as in a command."""
+    found = _WRITTEN.fullmatch(state)
+    if not found:
+        raise KeyError("not written as a block")
+    plain, rest = found.groups()
+    kin = family(plain)
+    allowed = CUBES.get(plain, {}) if kin == "cube" else FAMILIES[kin][1]
+    pairs = [p.split("=") for p in rest.split(",")] if rest else []
+    if len({k for k, _ in pairs}) < len(pairs):
+        raise KeyError("one property given twice")
+    for k, v in pairs:
+        if v not in allowed.get(k, ()):
+            raise KeyError(f"no state {k}={v} is allowed for it")
+    return plain, kin, dict(sorted(({k: v[0] for k, v in allowed.items()} | dict(pairs)).items()))
+
+
+def role(state: str) -> str:
+    kin = read(state)[1]
+    return SOLID if kin == "cube" else FAMILIES[kin][0]
+
+
+@lru_cache(maxsize=None)
+def boxes(state: str) -> list[np.ndarray]:
+    """What a solid or partial block fills, as spans of x, y and z in sixteenths of its cell."""
+    _, kin, s = read(state)
+    flat, up = (0, 16), s.get("half") == "top" or s.get("type") == "top"
+    near, far = ((8, 16), (0, 8)) if up else ((0, 8), (8, 16))
+    turns, arms = SIDES.index(s["facing"]) if s.get("facing") in SIDES else 0, [(n, s[k]) for n, k in enumerate(SIDES) if s.get(k, "false") not in ("false", "none")]
+    if kin == "cube" or s.get("type") == "double":
+        out = [(0, flat, flat, flat)]
+    elif kin == "slab":
+        out = [(0, flat, flat, near)]
+    elif kin == "stairs":
+        half = (0, 8) if s["shape"].endswith("left") else (8, 16)
+        out = [(0, flat, flat, near), (turns, half if s["shape"].startswith("outer") else flat, (8, 16), far)]
+        out += [(turns, half, (0, 8), far)] if s["shape"].startswith("inner") else []
+    elif kin == "wall":
+        out = [(n, (5, 11), (8, 16), (0, 16 if v == "tall" else 14)) for n, v in arms] + [(0, (4, 12), (4, 12), flat)] * (s["up"] == "true")
+    elif kin == "fence":
+        out = [(0, (6, 10), (6, 10), flat)] + [(n, (7, 9), (8, 16), z) for n, _ in arms for z in ((6, 9), (12, 15))]
+    elif kin == "bars":
+        out = [(0, (7, 9), (7, 9), flat)] + [(n, (7, 9), (8, 16), flat) for n, _ in arms]
+    elif kin == "trapdoor":
+        out = [(turns, flat, (0, 3), flat)] if s["open"] == "true" else [(0, flat, flat, (13, 16) if up else (0, 3))]
+    elif kin == "sail":
+        out = [(turns, flat, (6, 10), flat)] if s["facing"] in SIDES else [(0, flat, flat, (6, 10))]
+    else:
+        out = []
+    for n, (turn, x, y, z) in enumerate(out):
+        for _ in range(turn):
+            x, y = (16 - y[1], 16 - y[0]), x
+        out[n] = np.array((x, y, z))
+    return out
+
+
+@lru_cache(maxsize=None)
+def patch(state: str, axis: int, side: int) -> np.ndarray:
+    """Which of the 16 x 16 pixels on one side of its cell a block fills; nothing for what cannot carry."""
+    out = np.zeros((16, 16), bool)
+    for box in boxes(state):
+        if box[axis][side] == 16 * side:
+            (a, b), (c, d) = np.delete(box, axis, 0)
+            out[a:b, c:d] = True
+    return out
+
+
+@lru_cache(maxsize=None)
+def touch(a: str, b: str, axis: int) -> bool:
+    """Whether two blocks share part of a face when b comes next to a along an axis."""
+    return bool((patch(a, axis, 1) & patch(b, axis, 0)).any())
 
 
 @dataclass
 class Moving:
-    """An assembly that moves as a whole: blocks at rest, turned about a bearing or slid along a piston."""
+    """An assembly that moves as a whole, at rest in the ship's cells."""
 
     name: str
-    how: str                 # the joint in words, `bearing z at (1, 2, 3)`; empty when nothing drives it
-    blocks: dict[Cell, str]  # at rest, in the ship's cells
-    askew: str = ""          # why its blocks do not lie on the grid at rest
-    pivot: tuple[float, float, float] | None = None  # of a bearing
+    parent: str              # the assembly that carries it, or "hull"
+    joint: str               # "bearing" or "piston"
+    blocks: dict[Cell, str]
 
 
 @dataclass
@@ -44,8 +154,7 @@ class Machine:
 
     name: str
     reason: str
-    mesh: BlockMesh
-    size: tuple[float, float, float]
+    at: tuple[float, float, float]
 
 
 @dataclass
@@ -54,202 +163,167 @@ class Placed:
     blocks: list[tuple[Cell, str, str]] = field(default_factory=list)  # cell, id with state, part
     moving: list[Moving] = field(default_factory=list)
     machines: list[Machine] = field(default_factory=list)
-    loose: list[tuple[str, BlockMesh]] = field(default_factory=list)   # drawn, but placed by nobody: part, mesh in the ship
-    uneven: dict[str, str] = field(default_factory=dict)               # part that differs left and right, and why
-    painted: dict[str, str] = field(default_factory=dict)              # id drawn in an intended colour, not its own texture
-    effects: dict[str, tuple[list[tuple[Cell, str, str]], str]] = field(default_factory=dict)  # drawn round the ship, and why it is no part of her
+    loose: list[tuple[str, BlockMesh]] = field(default_factory=list)   # drawn, but placed by nobody
+    wrong: list[str] = field(default_factory=list)                     # where the drawing and the blocks part ways
+    effects: dict[str, str] = field(default_factory=dict)              # weather and fire drawn round her, and why they are no part of her
     planned: int = 0                                                   # floors and walls inside that nobody has placed yet
     cap: int = CAP
-
-    @property
-    def digest(self) -> str:
-        """Identity of what is drawn. A picture carries it, so it can be traced to the build that passed."""
-        h = hashlib.sha256()
-        for row in sorted((c, s) for c, s, _ in [*self.blocks, *(b for cells, _ in self.effects.values() for b in cells)]):
-            h.update(repr(row).encode())
-        for m in sorted(self.moving, key=lambda m: m.name):
-            h.update(repr((m.name, m.how, sorted(m.blocks.items()))).encode())
-        for name, mesh in [(m.name, m.mesh) for m in self.machines] + self.loose:
-            h.update(name.encode())
-            for key in mesh.materials():
-                for faces in mesh.faces(key):
-                    h.update(key.encode() + np.round(faces, 4).tobytes())
-        return h.hexdigest()[:16]
 
 
 @dataclass
 class Report:
     name: str
-    digest: str
     faults: dict[str, list[str]]
     notes: list[str]
-    exceptions: list[str]
     shopping: Counter
-    planned: int
-    cap: int
+    total: int
 
     @property
-    def buildable(self) -> bool:
+    def ok(self) -> bool:
         return not any(self.faults.values())
 
     def text(self, rows: int = 12) -> str:
-        placed = sum(self.shopping.values())
-        out = [f"{self.name}: buildable {'YES' if self.buildable else 'NO'}", f"build {self.digest}",
-               f"{placed:,} blocks placed" + (f" and {self.planned:,} planned inside" if self.planned else "") + f", of {self.cap:,} allowed"]
+        out = [f"{self.name}: block check {'passed' if self.ok else 'FAILED'}, {self.total:,} blocks with those planned inside"]
         for title, found in self.faults.items():
-            out += ["", f"{title}: {len(found)} found" if found else f"{title}: ok"] + [f"  - {f}" for f in found[:rows]]
-            out += [f"  - and {len(found) - rows} more"] if len(found) > rows else []
-        for title, found in (("Exceptions", self.exceptions), ("Notes", self.notes)):
-            out += ["", f"{title}: none" if not found else f"{title}:"] + [f"  - {f}" for f in found]
-        out += ["", "Shopping list:"] + [f"  {n:>8,}  {block}" for block, n in self.shopping.most_common()]
-        return "\n".join(out)
+            out += ["", f"{title}: {len(found):,} against" if found else f"{title}: ok"] + [f"  - {f}" for f in found[:rows]]
+            out += [f"  - and {len(found) - rows:,} more"] if len(found) > rows else []
+        return "\n".join(out + ["", "Not blocks, by her own word:"] + [f"  - {n}" for n in self.notes] + ["", "Shopping list:"] + [f"  {n:>8,}  {b}" for b, n in self.shopping.most_common()])
 
 
-def tidy(state: str, mirror: bool = False) -> str:
-    """One spelling for each look of a block; with `mirror`, of its image across the centreline."""
-    plain, _, rest = state.partition("[")
-    if not rest:
-        return plain
-    s = dict(p.split("=") for p in rest.removesuffix("]").split(","))
-    if mirror:
-        s = {SWAP.get(k, k): SWAP.get(v, v) for k, v in s.items()}
-    if s.get("shape", "").endswith("_right"):  # the same corner as a left one, a quarter turn on
-        s |= {"shape": s["shape"].replace("right", "left"), "facing": CLOCKWISE[s["facing"]]}
-    return f"{plain}[{','.join(f'{k}={v}' for k, v in sorted(s.items()))}]"
+def beside(cell: Cell, axis: int, way: int) -> Cell:
+    return tuple(c + way * (a == axis) for a, c in enumerate(cell))
 
 
-def spot(p: Iterable[float]) -> str:
+def joined(a: dict[Cell, str], b: dict[Cell, str], cell: Cell, axis: int, way: int) -> bool:
+    """Whether the block of `a` in a cell shares a face with the block of `b` on that side."""
+    other = b.get(beside(cell, axis, way))
+    return other is not None and (touch(a[cell], other, axis) if way > 0 else touch(other, a[cell], axis))
+
+
+def pieces(cells: dict[Cell, str]) -> list[set[Cell]]:
+    """What holds together by itself, the largest first."""
+    left, out = {c for c, s in cells.items() if role(s) in (SOLID, PARTIAL)}, []
+    while left:
+        group, todo = set(), [left.pop()]
+        while todo:
+            group.add(cell := todo.pop())
+            for axis, way in product(range(3), (-1, 1)):
+                if (n := beside(cell, axis, way)) in left and joined(cells, cells, cell, axis, way):
+                    left.remove(n)
+                    todo.append(n)
+        out.append(group)
+    return sorted(out, key=len, reverse=True)
+
+
+def unheld(cells: dict[Cell, str]) -> list[Cell]:
+    """Doors, lanterns and chains with nothing of their own assembly to hold them."""
+    waiting, held = {c for c, s in cells.items() if role(s) == HELD}, set()
+
+    def carries(cell: Cell, axis: int, way: int, whole: bool = False) -> bool:
+        n = beside(cell, axis, way)
+        if n in held:  # only a chain carries another thing, along itself
+            s = read(cells[n])
+            return s[1] == "chain" and "xzy"[axis] == s[2]["axis"]
+        face = patch(cells[n], axis, int(way < 0)) if n in cells else np.zeros((16, 16), bool)
+        return bool(face.all() if whole else face[7:9, 7:9].all())
+
+    def holds(cell: Cell) -> bool:
+        _, kin, s = read(cells[cell])
+        if kin == "chain":
+            return any(carries(cell, "xzy".index(s["axis"]), way) for way in (-1, 1))
+        if kin == "lantern":
+            return carries(cell, 2, 1) if s["hanging"] == "true" else carries(cell, 2, -1) and beside(cell, 2, -1) not in held
+        lower = s["half"] == "lower"
+        other = cells.get(beside(cell, 2, 1 if lower else -1), "")
+        pair = other and read(other)[0] == read(cells[cell])[0] and read(other)[2] == s | {"half": "upper" if lower else "lower"}
+        return bool(pair) and (carries(cell, 2, -1, whole=True) if lower else beside(cell, 2, -1) in held)
+
+    while found := {c for c in waiting if holds(c)}:
+        held |= found
+        waiting -= found
+    return sorted(waiting)
+
+
+def spot(p: tuple) -> str:
     x, y, z = p
-    side = "on the centreline" if abs(y) < 1 else f"{abs(y):.0f} to {'port' if y < 0 else 'starboard'}"
-    return f"{x:.0f} aft of the bow, {side}, height {z:.0f}"
+    return f"at x {x:g}, y {y:g}, z {z:g}"
 
 
-def _drawn(part: str, mesh: BlockMesh) -> str:
-    """What is wrong with geometry that comes from no placed block: diagonals first, they can never be built."""
-    faces = [f[:, :3] for key in mesh.materials() for f in mesh.faces(key) if len(f)]
-    if not faces:
-        return ""
-    t = np.concatenate(faces)
-    n = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
-    area = np.linalg.norm(n, axis=1)
-    t, n, area = t[area > 1e-9], n[area > 1e-9], area[area > 1e-9]
-    lean = np.degrees(np.arccos(np.clip(np.abs(n).max(1) / area, 0, 1)))
-    slanted = lean > 0.05
-    if slanted.any():
-        k = np.argmax(area * slanted)
-        return f"{part}: {slanted.sum():,} of {len(t):,} faces are diagonal; the largest leans {lean[k]:.0f} degrees, {spot(t[k].mean(0))}"
-    off = (np.abs(t * 16 - np.round(t * 16)) > 1e-3).any((1, 2))
-    where = t[np.argmax(area * off if off.any() else area)].mean(0)
-    return f"{part}: {len(t):,} square faces that no placed block accounts for" + (f", {off.sum():,} of them off the pixel grid" if off.any() else "") + f"; the largest {spot(where)}"
-
-
-def _pieces(cells: set[Cell]) -> list[set[Cell]]:
-    """Groups of cells that touch face to face, the largest first."""
-    if not cells:
-        return []
-    at = np.array(sorted(cells))
-    low = at.min(0)
-    grid = np.zeros(at.max(0) - low + 1, bool)
-    grid[tuple((at - low).T)] = True
-    label, n = ndimage.label(grid)
-    group = label[tuple((at - low).T)]
-    order = np.argsort(-np.bincount(group, minlength=n + 1)[1:]) + 1
-    return [set(map(tuple, at[group == k].tolist())) for k in order]
-
-
-def check(ship: Placed, real: Callable[[str], object]) -> Report:
-    """`real` looks a block state up in the game and raises when there is none such."""
-    drawn = [d for part, mesh in ship.loose if (d := _drawn(part, mesh))]
-    states = Counter(s for _, s, _ in ship.blocks) + Counter(s for m in ship.moving for s in m.blocks.values())
-    unknown = []
-    for state, n in sorted(states.items()):
-        try:
-            real(state)
-        except (KeyError, FileNotFoundError) as e:
-            unknown.append(f"{state}, used {n} times: {e.args[0]}")
-    stiff = [f"{m.name}: moves without a bearing or piston" for m in ship.moving if not m.how] + [f"{m.name}: {m.askew}" for m in ship.moving if m.askew]
-    stiff += [f"{m.name}: no reason given for drawing it as a machine" for m in ship.machines if not m.reason]
-    for m in ship.moving:
-        if len(parts := _pieces(set(m.blocks))) > 1:
-            stiff.append(f"{m.name}: falls into {len(parts)} pieces, a loose one {spot(min(parts[1]))}")
+def check(ship: Placed) -> Report:
+    unknown, twice, apart, hang, spill, joints = [], [], [], [], [], []
     owner: dict[Cell, str] = {}
-    twice = []
-    for cell, name in [(c, part) for c, _, part in ship.blocks] + [(c, m.name) for m in ship.moving for c in m.blocks]:
-        if cell in owner:
-            twice.append(f"{owner[cell]} and {name}: {spot(cell)}")
-        owner[cell] = name
-    apart = [f"{len(g):,} blocks of {owner[min(g)]} hang free, {spot(min(g))}" for g in _pieces(set(owner))[1:]]
-    here = {c: s for c, s, _ in ship.blocks} | {c: s for m in ship.moving for c, s in m.blocks.items()}
-    odd: dict[str, list[Cell]] = {}
-    for (x, y, z), s in here.items():
-        other = here.get((x, -y - 1, z))
-        if other is None or tidy(other, mirror=True) != tidy(s):
-            pair = owner[x, y, z], owner.get((x, -y - 1, z), "")
-            odd.setdefault(next((p for p in pair if p in ship.uneven), pair[0]), []).append((x, y, z))
-    uneven = [f"{part}: {len(cells):,} blocks differ from the other side, one {spot(min(cells))}" for part, cells in odd.items() if part not in ship.uneven]
-    shopping = Counter()
-    for s, n in states.items():
-        if "half=upper" not in s:  # the lower half of a door brings the upper one
-            shopping[s.partition("[")[0]] += n
-    total = sum(states.values()) + ship.planned
-    faults = {"Everything drawn is a placed block": drawn, "Every block and state exists in the game": unknown, "Moving parts are whole and driven": stiff,
-              "No block in two places": twice, "One connected ship": apart, "Left and right alike": uneven,
-              "Within the block limit": [f"{total:,} blocks, {total - ship.cap:,} too many"] if total > ship.cap else []}
-    if not ship.blocks:
-        faults["One connected ship"].append("no block is placed at all")
-    exceptions = [f"{m.name}, {' x '.join(f'{s:.0f}' for s in m.size)}: animated machine. {m.reason}" for m in ship.machines]
-    exceptions += [f"{part}: {len(cells):,} blocks drawn as an effect. {why}" for part, (cells, why) in ship.effects.items()]
-    exceptions += [f"{part}: {len(odd[part]):,} blocks differ left and right. {why}" for part, why in ship.uneven.items() if part in odd]
-    painted = [b for b in sorted(ship.painted) if b in shopping]
-    notes = [f"{b} is painted. {ship.painted[b]}" for b in painted if ship.painted[b]]
-    if painted:
-        notes.append(f"{len(painted)} of {len(shopping)} kinds of block are painted in an intended colour, not shown in their real texture: {', '.join(painted)}")
-    corner = [m.name for m in ship.moving if m.pivot and any(abs(c % 1 - 0.5) > 1e-6 for c in m.pivot)]
-    if corner:
-        notes.append(f"{len(corner)} of {sum(1 for m in ship.moving if m.pivot)} turning parts turn about a point between blocks; Create's bearing turns about the middle of a block, so these need our own: {', '.join(corner[:4])}{' ...' if len(corner) > 4 else ''}")
-    return Report(ship.name, ship.digest, faults, notes, exceptions, shopping, ship.planned, ship.cap)
-
-
-# --- The pass, and pictures made from it --------------------------------------------------------------
-
-
-def save(report: Report) -> Path:
-    RECORDS.mkdir(parents=True, exist_ok=True)
-    path = RECORDS / f"{report.digest}.json"
-    path.write_text(json.dumps({"ship": report.name, "build": report.digest, "buildable": report.buildable, "blocks": sum(report.shopping.values()), "faults": report.faults}, indent=1))
-    path.with_suffix(".txt").write_text(report.text(10_000) + "\n")
-    return path
-
-
-def standing(ship: Placed) -> tuple[bool, str]:
-    """Whether this very build has passed, and the line to write into its pictures."""
-    path = RECORDS / f"{ship.digest}.json"
-    if not path.exists():
-        return False, f"build {ship.digest}: not checked"
-    ok = json.loads(path.read_text())["buildable"]
-    return ok, f"build {ship.digest}: {'passed' if ok else 'FAILED'} verify-build"
-
-
-# --- Export -------------------------------------------------------------------------------------------
+    bodies: dict[str, dict[Cell, str]] = {"hull": {}}
+    placed = [("hull", part, c, s) for c, s, part in ship.blocks] + [(m.name, m.name, c, s) for m in ship.moving for c, s in m.blocks.items()]
+    bad: Counter = Counter()
+    for body, part, cell, state in placed:
+        try:
+            read(state)
+        except KeyError as e:
+            bad[f"{state}: {e.args[0]}"] += 1
+            continue
+        if len(cell) != 3 or any(type(c) is not int for c in cell):
+            unknown.append(f"{part}: {state} lies off the grid, {spot(cell)}")
+        elif cell in owner:
+            twice.append(f"{owner[cell]} and {part}, {spot(cell)}")
+        else:
+            owner[cell] = part
+            bodies.setdefault(body, {})[cell] = state
+    unknown += [f"{fault}, {n} times" for fault, n in sorted(bad.items())]
+    everything = {c: s for cells in bodies.values() for c, s in cells.items()}
+    for name, cells in bodies.items():
+        groups = pieces(cells)
+        apart += [f"{len(g):,} blocks of {owner[min(g)]} touch nothing else of {name}, {spot(min(g))}" for g in groups[1:]] + ([] if groups else [f"{name} has no block that holds"])
+        hang += [f"{everything[c]} of {owner[c]} has nothing to hold it, {spot(c)}" for c in unheld(cells)]
+    for cell, state in everything.items():
+        if role(state) == FLUID:
+            for axis, way in ((0, -1), (0, 1), (1, -1), (1, 1), (2, -1)):
+                n = everything.get(beside(cell, axis, way))
+                if n is None or n != state and read(n) != read(state) and not patch(n, axis, int(way < 0)).all():
+                    spill.append(f"{state} of {owner[cell]} runs out, {spot(cell)}")
+                    break
+    parents = {m.name: m.parent for m in ship.moving}
+    if len(parents) < len(ship.moving) or "hull" in parents:
+        joints.append("two assemblies have one name")
+    for m in ship.moving:
+        up, seen = m.parent, {m.name}
+        while up in parents and up not in seen:
+            seen.add(up)
+            up = parents[up]
+        mine, theirs = bodies.get(m.name, {}), bodies.get(m.parent, {})
+        if m.joint not in ("bearing", "piston"):
+            joints.append(f"{m.name} has no bearing or piston")
+        elif up != "hull":
+            joints.append(f"{m.name} does not lead back to the hull")
+        elif not any(joined(mine, theirs, c, axis, way) for c in mine for axis, way in product(range(3), (-1, 1))):
+            joints.append(f"{m.name} does not touch {m.parent}, which carries it")
+    for m in ship.machines:
+        near = (tuple(int(np.floor(v)) + d for v, d in zip(m.at, step)) for step in product((-1, 0, 1), repeat=3))
+        if not m.reason or not any(c in everything and role(everything[c]) in (SOLID, PARTIAL) for c in near):
+            joints.append(f"{m.name}, a machine, has no {'mount within a block of its axle' if m.reason else 'reason'}, {spot(m.at)}")
+    shopping: Counter = Counter()
+    for state, n in Counter(everything.values()).items():
+        plain, kin, s = read(state)
+        shopping[plain] += 0 if kin == "door" and s["half"] == "upper" else 2 * n if s.get("type") == "double" else n
+    total = len(placed) + ship.planned
+    drawn = [f"{part}: drawn as free geometry" for part, mesh in ship.loose if mesh.materials()] + ship.wrong
+    faults = {"Everything drawn is a placed block": drawn, "Every block is known, in a known state, on the grid": unknown, "No block in two places": twice,
+              "The hull and each assembly are one piece": apart, "Doors, lanterns and chains are held": hang, "Fluids are enclosed": spill,
+              "Every assembly hangs on a joint": joints, "Within the block limit": [f"{total:,} of {ship.cap:,}"] if total > ship.cap else []}
+    return Report(ship.name, faults, [f"{m.name}: {m.reason}" for m in ship.machines] + [f"{k}: {v}" for k, v in ship.effects.items()], +shopping, total)
 
 
 def structure(ship: Placed) -> bytes:
-    """The ship at rest as a Minecraft structure file. The game's y is up and its south is -y here."""
-    cells = {c: s for c, s, _ in ship.blocks} | {c: s for m in ship.moving for c, s in m.blocks.items()}
-    at = {(x, z, -y - 1): s for (x, y, z), s in cells.items()}
+    """The ship at rest as a Minecraft structure file, every state written in full. The game's south is -y here."""
+    at = {(x, z, -y - 1): read(s) for (x, y, z), s in [(c, s) for c, s, _ in ship.blocks] + [b for m in ship.moving for b in m.blocks.items()]}
     low = [min(c[a] for c in at) for a in range(3)]
-    palette = {s: i for i, s in enumerate(sorted(set(at.values())))}
     text = lambda s: struct.pack(">H", len(s.encode())) + s.encode()
     named = lambda kind, name, body: bytes([kind]) + text(name) + body
     many = lambda kind, items: bytes([kind]) + struct.pack(">i", len(items)) + b"".join(items)
     ints = lambda v: many(3, [struct.pack(">i", i) for i in v])
-
-    def entry(state: str) -> bytes:
-        plain, _, rest = state.partition("[")
-        props = b"".join(named(8, k, text(v)) for k, v in (p.split("=") for p in rest.removesuffix("]").split(","))) if rest else b""
-        return named(8, "Name", text(plain)) + (named(10, "Properties", props + b"\0") if rest else b"") + b"\0"
-
-    blocks = [named(9, "pos", ints([c[a] - low[a] for a in range(3)])) + named(3, "state", struct.pack(">i", palette[s])) + b"\0" for c, s in sorted(at.items())]
+    entry = lambda plain, state: named(8, "Name", text(plain)) + named(10, "Properties", b"".join(named(8, k, text(v)) for k, v in state) + b"\0") + b"\0"
+    key = lambda s: (s[0], tuple(s[2].items()))
+    palette = {k: i for i, k in enumerate(sorted({key(s) for s in at.values()}))}
+    blocks = [named(9, "pos", ints([c[a] - low[a] for a in range(3)])) + named(3, "state", struct.pack(">i", palette[key(s)])) + b"\0" for c, s in sorted(at.items(), key=lambda b: b[0])]
     root = named(3, "DataVersion", struct.pack(">i", 3955)) + named(9, "size", ints([max(c[a] for c in at) - low[a] + 1 for a in range(3)]))
-    root += named(9, "palette", many(10, [entry(s) for s in palette])) + named(9, "blocks", many(10, blocks)) + named(9, "entities", many(10, []))
+    root += named(9, "palette", many(10, [entry(*k) for k in palette])) + named(9, "blocks", many(10, blocks)) + named(9, "entities", many(10, []))
     return gzip.compress(named(10, "", root + b"\0"), mtime=0)

@@ -1,4 +1,4 @@
-"""The build check: a sound ship passes, and each planted fault is found and named."""
+"""The block check: a sound ship passes, and each planted fault is found under its own heading."""
 from __future__ import annotations
 
 from collections import Counter
@@ -9,140 +9,141 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from ship_parts.block_grid import EAST, KINDS, NORTH, SOUTH, WEST, Blocks
+import numpy as np
+
+from ship_parts.block_grid import KINDS, Blocks, _outline
 from ship_parts.block_mesh import BlockMesh
-from ship_parts.build_check import Machine, Moving, Placed, check, structure, tidy
-from ship_parts.game_textures import GameFiles, find_jars
+from ship_parts.build_check import PARTIAL, SOLID, Machine, Moving, Placed, boxes, check, family, read, role, structure
+from ship_parts.game_blocks import listed
 from ship_parts.koldrun_escort import escort
 
-IRON = "neutron:riveted_iron"
+IRON, LAVA = "neutron:riveted_iron", "minecraft:lava"
+KNOWN, TWICE, WHOLE = "Every block is known, in a known state, on the grid", "No block in two places", "The hull and each assembly are one piece"
+HELD, FLUID, JOINT, DRAWN = "Doors, lanterns and chains are held", "Fluids are enclosed", "Every assembly hangs on a joint", "Everything drawn is a placed block"
 
 
-def known(state: str) -> None:
-    if not state.startswith(IRON):
-        raise KeyError(f"no block {state}")
-
-
-def ship(**changes: object) -> Placed:
-    """A raft six long and four wide, with a gun on a bearing in the middle."""
+def ship(*more: tuple, **changes: object) -> Placed:
+    """A raft six long and four wide with a gun on a bearing, and whatever else is put on it."""
     raft = [((x, y, 0), IRON, "raft") for x in range(6) for y in range(-2, 2)]
-    gun = Moving("gun", "bearing z at (2, 0, 1)", {(x, y, 1): IRON for x in range(1, 4) for y in (-1, 0)})
-    p = Placed("raft", raft, [gun])
+    gun = Moving("gun", "hull", "bearing", {(x, y, 1): IRON for x in range(1, 4) for y in (-1, 0)})
+    p = Placed("raft", raft + [(cell, state, "more") for cell, state in more], [gun])
     for key, value in changes.items():
         setattr(p, key, value)
     return p
 
 
-def faults(p: Placed) -> dict[str, list[str]]:
-    return {k: v for k, v in check(p, known).faults.items() if v}
-
-
 class BuildCheck(unittest.TestCase):
+    def one(self, p: Placed, title: str, word: str = "") -> None:
+        found = {k: v for k, v in check(p).faults.items() if v}
+        self.assertEqual([title], list(found), found)
+        self.assertIn(word, found[title][0])
+
     def test_a_sound_ship_passes_with_its_shopping_list(self) -> None:
-        r = check(ship(), known)
-        self.assertTrue(r.buildable, r.text())
-        self.assertEqual(Counter({IRON: 30}), r.shopping)
-        self.assertIn("buildable YES", r.text())
+        r = check(ship(((0, 0, 1), "minecraft:spruce_slab[type=double]")))
+        self.assertTrue(r.ok, r.text())
+        self.assertEqual(Counter({IRON: 30, "minecraft:spruce_slab": 2}), r.shopping)
 
-    def one(self, p: Placed, title: str, *words: str) -> None:
-        found = faults(p)
-        self.assertEqual([title], list(found))
-        for word in words:
-            self.assertIn(word, found[title][0])
+    def test_only_known_blocks_in_known_states_on_the_grid(self) -> None:
+        slab, wall = "minecraft:spruce_slab", "minecraft:cobbled_deepslate_wall"
+        self.assertEqual({"type": "bottom", "waterlogged": "false"}, read(f"{slab}[type=bottom]")[2])
+        self.assertEqual("none", read(f"{wall}[east=none]")[2]["east"])
+        self.assertEqual(read(slab), read(f"{slab}[waterlogged=false,type=bottom]"))
+        for state in ("minecraft:air", "minecraft:sand", "minecraft:ladder", "minecraft:redstone_wire", "riveted_iron", f"{slab}[type=sideways]", f"{slab}[type=bad,type=top]",
+                      f"{slab}[type=top", f"{slab}[]", f"{slab}[waterlogged=true]", f"{LAVA}[level=3]", f"{IRON}[facing=up]", ""):
+            self.one(ship(((0, 0, 1), state)), KNOWN)
+        for cell in ((0.75, 0, 1), (0.0, 0, 1), (True, 0, 1)):
+            self.one(ship((cell, IRON)), KNOWN, "off the grid")
 
-    def test_a_diagonal_is_named_with_its_part_and_place(self) -> None:
-        m = BlockMesh()
-        m.solid([(3, 0, 1), (4, 0, 1), (4, 1, 1), (3, 1, 1), (3, 0, 2), (4, 0, 3), (4, 1, 3), (3, 1, 2)], "x")
-        self.one(ship(loose=[("fin", m)]), "Everything drawn is a placed block", "fin", "diagonal", "45 degrees", "4 aft of the bow")
+    def test_two_blocks_in_one_place(self) -> None:
+        self.one(ship(((2, 0, 1), IRON)), TWICE, "more and gun")
 
-    def test_square_geometry_that_nobody_placed_fails_too(self) -> None:
-        m = BlockMesh()
-        m.box((3, 4), (0, 1), (1, 2), "x")
-        self.one(ship(loose=[("crate", m)]), "Everything drawn is a placed block", "crate", "square")
+    def test_only_faces_that_touch_connect(self) -> None:
+        self.one(ship(((0, 0, 2), IRON)), WHOLE, "1 blocks of more")
+        self.one(ship(((0, 0, 1), "minecraft:spruce_slab[type=top]")), WHOLE)
+        gap = [((0, 0, 1), IRON), ((0, 0, 3), IRON)]
+        self.assertTrue(check(ship(*gap, ((0, 0, 2), IRON))).ok)
+        self.one(ship(*gap, ((0, 0, 2), "minecraft:chain")), WHOLE)  # a chain hangs, it does not carry
+        self.assertIn("1 blocks", check(ship(*gap, ((0, 0, 2), LAVA))).faults[WHOLE][0])
+        self.assertTrue(check(Placed("nothing")).faults[WHOLE])
 
-    def test_a_block_the_game_does_not_have(self) -> None:
+    def test_a_moving_part_does_not_hold_the_hull_together(self) -> None:
         p = ship()
-        p.blocks = [(c, "neutron:wishful_plate", part) for c, _, part in p.blocks]
-        self.one(p, "Every block and state exists in the game", "wishful_plate", "24 times")
+        p.blocks = [b for b in p.blocks if b[0][0] != 2]
+        self.one(p, WHOLE, "of hull")
 
-    def test_moving_parts(self) -> None:
-        title = "Moving parts are whole and driven"
-        for change in ({"how": ""}, {"askew": "its blocks do not lie on the ship's grid at rest"}, {"blocks": {(0, y, 1): IRON for y in (-1, 0)} | {(4, y, 1): IRON for y in (-1, 0)}}):
+    def test_every_assembly_is_whole_and_leads_back_to_the_hull(self) -> None:
+        for change in ({"joint": "anything"}, {"joint": ""}, {"parent": "nobody"}, {"parent": "gun"}, {"blocks": {(2, 0, 2): IRON}}):
             p = ship()
             for key, value in change.items():
                 setattr(p.moving[0], key, value)
-            self.one(p, title, "gun")
-        self.one(ship(machines=[Machine("wheel", "", BlockMesh(), (3, 1, 3))]), title, "wheel", "no reason")
-
-    def test_two_blocks_in_one_place(self) -> None:
+            self.one(p, JOINT, "gun")
         p = ship()
-        p.moving[0].blocks |= {(2, y, 0): IRON for y in (-1, 0)}
-        self.one(p, "No block in two places", "raft and gun")
+        p.moving[0].blocks = {(0, 0, 1): IRON, (4, 0, 1): IRON}
+        self.one(p, WHOLE, "of gun")
+        self.one(ship(machines=[Machine("wheel", "", (2.0, 0.0, 1.0))]), JOINT, "no reason")
+        self.one(ship(machines=[Machine("wheel", "It turns.", (2.0, 0.0, 9.0))]), JOINT, "no mount")
+        self.assertTrue(check(ship(machines=[Machine("wheel", "It turns.", (2.0, 0.0, 2.0))])).ok)
 
-    def test_a_loose_piece_a_lopsided_part_and_the_limit(self) -> None:
-        self.one(ship(blocks=ship().blocks + [((3, y, 5), IRON, "lamp") for y in (-1, 0)]), "One connected ship", "2 blocks of lamp")
-        p = ship(blocks=ship().blocks + [((0, 1, 1), IRON, "crate")])
-        self.one(p, "Left and right alike", "crate", "to starboard")
-        p.uneven["crate"] = "Cargo."
-        self.assertEqual({}, faults(p))
-        self.assertIn("Cargo.", check(p, known).text())
-        self.one(ship(planned=10, cap=39), "Within the block limit", "1 too many")
+    def test_what_hangs_is_held(self) -> None:
+        up, door = "minecraft:lantern[hanging=true]", "minecraft:spruce_door"
+        for good in ([((0, 0, 1), "minecraft:lantern")], [((0, 0, -1), "minecraft:chain"), ((0, 0, -2), "minecraft:chain"), ((0, 0, -3), up)], [((0, 0, 1), door), ((0, 0, 2), f"{door}[half=upper]")]):
+            self.assertTrue(check(ship(*good)).ok, good)
+        for bad in ([((0, 0, 1), up)], [((0, 0, -1), "minecraft:lantern")], [((0, 0, -2), "minecraft:chain"), ((0, 0, -3), up)], [((0, 0, -1), "minecraft:chain[axis=x]")],
+                    [((0, 0, 1), door)], [((0, 0, 1), door), ((0, 0, 2), f"{door}[half=upper,facing=east]")]):
+            self.one(ship(*bad), HELD)
 
-    def test_an_empty_ship_fails(self) -> None:
-        self.assertIn("One connected ship", faults(Placed("nothing")))
+    def test_fluids_need_whole_walls_and_a_floor(self) -> None:
+        ring = [(0, -1), (0, 1), (-1, 0), (1, 0)]
+        tub = lambda state: [((x - 1, y, 1), state) for x, y in ring] + [((-1, 0, 0), IRON), ((-2, 0, 0), IRON), ((-1, -1, 0), IRON), ((-1, 1, 0), IRON), ((-2, 1, 0), IRON), ((-1, 0, 1), LAVA)]
+        still = ship(*tub(IRON), moving=[])
+        self.assertTrue(check(still).ok, check(still).text())
+        for state in ("minecraft:spruce_slab", "minecraft:spruce_slab[type=top]", "neutron:riveted_iron_wall[up=true]"):
+            self.assertTrue(check(ship(*tub(state), moving=[])).faults[FLUID], state)
+        self.one(ship(*[b for b in tub(IRON) if b[0] != (-1, 0, 0)], moving=[]), FLUID)
+        self.one(ship(*[b for b in tub(IRON) if b[0] != (-1, 1, 1)], moving=[]), FLUID)
 
-    def test_any_change_to_what_is_drawn_changes_the_hash(self) -> None:
-        digests = {ship().digest, ship(blocks=ship().blocks[1:]).digest, ship(moving=[]).digest, ship(effects={"smoke": ([((9, 0, 9), IRON, "smoke")], "Smoke.")}).digest}
-        self.assertEqual(4, len(digests))
-        self.assertEqual(ship().digest, ship(blocks=ship().blocks[::-1]).digest)
+    def test_what_no_block_accounts_for_and_the_limit(self) -> None:
+        m = BlockMesh()
+        m.box((3, 4), (0, 1), (1, 2), "x")
+        self.one(ship(loose=[("crate", m)]), DRAWN, "crate")
+        self.one(ship(wrong=["fin: askew"]), DRAWN, "askew")
+        self.one(ship(planned=10, cap=39), "Within the block limit", "40 of 39")
 
-    def test_a_mirrored_module_is_its_own_mirror_image(self) -> None:
+    def test_every_block_of_the_table_has_a_kind_and_fills_what_is_drawn(self) -> None:
+        """A block carries only where the drawing shows it: its boxes and the drawn ones reach the same sides."""
+        for name in listed():
+            family(name)
         g = Blocks()
-        for facing in (SOUTH, EAST, NORTH, WEST):
-            g.put(3 * facing, -4, 0, "brick", "stairs", facing)
-        for y in (-6, -5):  # a roof corner: the two flights meet in one bent stair
-            g.put(0, y, 6, "brick", "stairs", WEST)
-        for x in (0, 1):
-            g.put(x, -7, 6, "brick", "stairs", SOUTH)
-        self.assertIn("shape=outer_right", g.states()[0, -7, 6])
-        g.fill((0, 3), (-8, -7), (0, 1), "brick", "wall")
-        other = g.mirrored().states()
-        for (x, y, z), state in g.states().items():
-            self.assertEqual(tidy(state, mirror=True), tidy(other[x, -y - 1, z]))
-
-    def test_the_structure_file_holds_every_block(self) -> None:
-        raw = gzip.decompress(structure(ship()))
-        self.assertEqual(30, raw.count(b"\x03\x00\x05state"))
-        self.assertEqual(1, raw.count(IRON.encode()))
-
-
-def installed() -> bool:
-    try:
-        return bool(find_jars())
-    except FileNotFoundError:
-        return False
-
-
-@unittest.skipUnless(installed(), "needs the game files of one `just mod-build`")
-class RealGame(unittest.TestCase):
-    def test_every_kind_in_every_shape_is_a_real_state(self) -> None:
-        g, files = Blocks(), GameFiles()
         for i, (kind, k) in enumerate(KINDS.items()):
-            shapes = [s for s, name in (("cube", k.cube), ("slab", k.slab), ("stairs", k.stairs), ("corner", k.stairs), ("wall", k.wall), ("own", k.other)) if name]
-            for j, shape in enumerate(shapes):
+            for j, shape in enumerate([s for s, name in (("cube", k.cube), ("slab", k.slab), ("stairs", k.stairs), ("wall", k.wall), ("own", k.other)) if name]):
                 for facing in range(4):
-                    g.put(3 * i, 3 * j, 4 * facing, kind, shape, facing, facing % 2 == 1)
-        for state in sorted(set(g.states().values())):
-            files.resolve(state)
+                    g.put(4 * i, 4 * j, 4 * facing, kind, shape, facing, facing % 2 == 1)
+                    if shape == "stairs":  # a neighbour that bends it
+                        g.put(4 * i + (1, 0, -1, 0)[facing], 4 * j + (0, 1, 0, -1)[facing], 4 * facing, kind, shape, (facing + 1) % 4, facing % 2 == 1)
+                    elif shape == "wall" or kind in ("bars", "fence"):
+                        g.put(4 * i + 1, 4 * j, 4 * facing, "iron")
+        seen = Counter()
+        for cell, state in g.states().items():
+            b = g.cells[cell]
+            seen[role(state)] += 1
+            if b.shape == "cube" or role(state) not in (SOLID, PARTIAL):
+                continue
+            drawn = np.array([box for box, _ in _outline(b, g.links(cell))]) * 16
+            filled = np.array(boxes(state))
+            for axis in range(3):
+                for side in (0, 1):
+                    end = lambda a: bool((np.abs(a[:, axis, side] - 16 * side) < 1e-6).any())
+                    self.assertEqual(end(drawn), end(filled), (state, axis, side))
+        self.assertEqual({"solid", "partial", "needs support"}, set(seen))
 
-    def test_an_invented_state_is_refused(self) -> None:
-        with self.assertRaises(KeyError):
-            GameFiles().resolve("minecraft:spruce_slab[type=sideways]")
+    def test_the_structure_file_holds_every_block_with_its_full_state(self) -> None:
+        raw = gzip.decompress(structure(ship(((0, 0, 1), "minecraft:spruce_slab"))))
+        self.assertEqual(31, raw.count(b"\x03\x00\x05state"))
+        self.assertEqual((1, 1, 1), (raw.count(IRON.encode()), raw.count(b"waterlogged"), raw.count(b"bottom")))
 
-    def test_the_gunboat_can_be_built(self) -> None:
-        boat = Placed("gunboat", [(c, s, "gunboat") for c, s in escort().states().items()], uneven={"gunboat": "Her keep stands on one row of blocks."})
-        r = check(boat, GameFiles().resolve)
-        self.assertTrue(r.buildable, r.text())
+    def test_the_gunboat_passes(self) -> None:
+        r = check(Placed("gunboat", [(tuple(map(int, c)), s, "gunboat") for c, s in escort().states().items()]))
+        self.assertTrue(r.ok, r.text())
 
 
 if __name__ == "__main__":
