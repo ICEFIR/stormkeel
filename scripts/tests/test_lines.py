@@ -1,0 +1,49 @@
+"""Lines that join by themselves: the shared cases, and that the solids of a joint touch without a gap."""
+from __future__ import annotations
+
+from pathlib import Path
+import sys
+import unittest
+
+SCRIPTS = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(SCRIPTS))
+
+from ship_parts import lines  # noqa: E402
+
+
+def scene(case: dict) -> dict[lines.Cell, str]:
+    return {tuple(map(int, at.split(","))): block for at, block in case["blocks"].items()}
+
+
+class Lines(unittest.TestCase):
+    def test_lines_join_as_the_shared_cases_say(self) -> None:
+        for case in lines.shared_cases():
+            blocks = scene(case)
+            for at, wanted in case["expect"].items():
+                with self.subTest(case["name"], at=at):
+                    got = {s.face: {way: list(arm) for way, arm in arms.items()} for s, arms in lines.joints(blocks, tuple(map(int, at.split(","))))}
+                    self.assertEqual(wanted, got)
+
+    def test_every_joint_is_seen_from_both_ends_and_closed(self) -> None:
+        """Whoever joins is joined back, and the crystal of both comes as close as touching."""
+        for case in lines.shared_cases():
+            blocks = scene(case)
+            for at in [c for c, b in blocks.items() if lines.strands(blocks, c)]:
+                for other in lines.neighbours(blocks, at):
+                    with self.subTest(case["name"], at=at, other=other):
+                        self.assertIn(at, lines.neighbours(blocks, other))
+                        boxes = [[(min(p[i] for p in s.corners), max(p[i] for p in s.corners)) for i in range(3)] for c in (at, other) for s in lines.solids(blocks, c) if s.part == "heart"]
+                        half = len([s for s in lines.solids(blocks, at) if s.part == "heart"])
+                        gap = min(max(max(a[i][0] - b[i][1], b[i][0] - a[i][1]) for i in range(3)) for a in boxes[:half] for b in boxes[half:])
+                        self.assertLessEqual(gap, 1e-6)
+
+    def test_a_line_on_a_slope_lies_on_it(self) -> None:
+        blocks = {(0, 0, 0): "neutron:white_ceramic_shallow_slope[facing=east,half=lower]", (0, 1, 0): "neutron:crystal_conduit", (-1, 0, 0): "neutron:crystal_conduit", (1, 1, 0): "neutron:crystal_conduit",
+                  (1, 0, 0): "neutron:white_ceramic_shallow_slope[facing=east,half=upper]", (-1, -1, 0): "minecraft:stone"}
+        bed = next(s for s in lines.solids(blocks, (0, 1, 0)) if s.part == "bed")
+        for x, y, _ in bed.corners[:4]:
+            self.assertAlmostEqual(x / 2, y)
+
+
+if __name__ == "__main__":
+    unittest.main()

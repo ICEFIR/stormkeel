@@ -1,0 +1,212 @@
+"""Thin lines that join by themselves, such as the crystal conduit, for ship previews and connection tests.
+
+Follows `block/line/Joints.java` and `client/line/LineBoxes.java`: every line has ends on the edges of its face, and two of
+one family join where their ends are at the same point. `data/neutron/line_joints.json` holds both versions to one list of
+cases. Axes as in the game, x east, y up, z south; blocks are written as in a command. Standard library only.
+"""
+from __future__ import annotations
+
+from collections.abc import Iterator, Mapping
+import json
+from pathlib import Path
+from typing import NamedTuple
+
+Cell = tuple[int, int, int]
+CASES = Path(__file__).resolve().parents[2] / "mod/src/main/resources/data/neutron/line_joints.json"
+WAYS: dict[str, Cell] = {"down": (0, -1, 0), "up": (0, 1, 0), "north": (0, 0, -1), "south": (0, 0, 1), "west": (-1, 0, 0), "east": (1, 0, 0)}   # in the game's order
+BACK = {"down": "up", "up": "down", "north": "south", "south": "north", "west": "east", "east": "west"}
+AXIS = {"down": 1, "up": 1, "north": 2, "south": 2, "west": 0, "east": 0}
+POSITIVE = ("east", "up", "south")   # by axis
+FAMILIES = {"neutron:crystal_conduit": "crystal_conduit", "neutron:crystal_conduit_half": "crystal_conduit"}
+# Cross-sections: width and height of each layer in sixteenths, and what it is made of.
+LAYERS = {"crystal_conduit": ((12, 1, "bed"), (8, 2, "crystal"), (4, 3, "heart"))}
+OPEN = ("air", "_pane", "_wall", "_fence", "torch", "water", "lava", "crystal_conduit")
+
+
+class Arm(NamedTuple):
+    climb: int = 0       # sixteenths it climbs from this edge
+    wrap: bool = False   # fills the notch of an outer corner
+
+
+class Surface(NamedTuple):
+    """How far below a face its support lies, in sixteenths, and what is added towards `deeper`."""
+
+    depth: int = 0
+    deeper: str = ""
+    tilt: int = 0
+
+    def at(self, side: str) -> int:
+        return self.depth + (0 if not self.deeper else self.tilt if side == self.deeper else -self.tilt if side == BACK[self.deeper] else 0)
+
+
+class Strand(NamedTuple):
+    face: str
+    side: str
+    surface: Surface
+
+
+class Port(NamedTuple):
+    strand: Strand
+    toward: str
+    end: str   # whole, half or flank
+    at: Cell
+    space: Cell
+
+
+def _step(at: Cell, way: str, n: int = 1) -> Cell:
+    return tuple(a + n * d for a, d in zip(at, WAYS[way]))
+
+
+def parse(block: str) -> tuple[str, dict[str, str]]:
+    name, _, rest = block.partition("[")
+    return name, dict(p.split("=") for p in rest.removesuffix("]").split(",")) if rest else {}
+
+
+def surface(block: str | None, face: str) -> Surface | None:
+    """The support that a block gives to a line on `face` of the space beside it, or nothing. Blocks of unknown shape count as full."""
+    if not block:
+        return None
+    name, state = parse(block)
+    if name.endswith("_steep_slope"):
+        if face == state.get("facing", "north"):
+            return Surface(12 if state.get("half") == "upper" else 4, "up", 4)
+        return Surface() if face == BACK[state.get("facing", "north")] else None
+    if name.endswith("_shallow_slope"):
+        if face == "down":
+            return Surface(4 if state.get("half") == "upper" else 12, BACK[state.get("facing", "north")], 4)
+        return Surface() if face == "up" else None
+    if name.endswith("_upright_slab"):
+        side = state.get("side", "north")
+        return Surface() if side in ("double", BACK[face]) else Surface(8) if side == face else None
+    if name.endswith("_slab"):
+        kind = state.get("type", "bottom")
+        return Surface() if kind == "double" or (kind, face) in (("top", "down"), ("bottom", "up")) else Surface(8) if face in ("up", "down") else None
+    return None if any(name.endswith(k) for k in OPEN) or name in FAMILIES else Surface()
+
+
+def strands(blocks: Mapping[Cell, str], at: Cell) -> list[Strand]:
+    name, state = parse(blocks.get(at, ""))
+    if name not in FAMILIES:
+        return []
+    if name.endswith("_half"):
+        faces, side = [state.get("face", "down")], state.get("side", "north")
+    else:
+        faces, side = [f for f in WAYS if state.get(f, "true" if f == "down" else "false") == "true"], ""
+    return [Strand(f, side, surface(blocks.get(_step(at, f)), f) or Surface()) for f in faces]
+
+
+def _ports(space: Cell, strand: Strand) -> Iterator[Port]:
+    for toward in WAYS:
+        if AXIS[toward] == AXIS[strand.face] or toward == strand.side:
+            continue
+        at = _step(_step(tuple(16 * c + 8 for c in space), strand.face, 8 + strand.surface.at(toward)), toward, 8)
+        end = "whole" if not strand.side else "flank" if toward == BACK[strand.side] else "half"
+        yield Port(strand, toward, end, _step(at, strand.side, 6) if end == "half" else at, space)
+
+
+def _near(blocks: Mapping[Cell, str], port: Port) -> list[Port]:
+    face, pos, ahead = port.strand.face, port.space, _step(port.space, port.toward)
+    spaces = [pos, ahead, _step(ahead, face), _step(ahead, BACK[face]), _step(pos, face), _step(pos, BACK[face]), _step(_step(ahead, port.toward), face)]
+    if port.strand.surface.at(port.toward) == 16:   # over the top edge of a steep slope
+        spaces.append(_step(ahead, face, 2))
+    family = FAMILIES[parse(blocks[pos])[0]]
+    return [p for s in spaces if FAMILIES.get(parse(blocks.get(s, ""))[0]) == family for strand in strands(blocks, s) for p in _ports(s, strand)]
+
+
+def _meeting(port: Port, near: list[Port], climb: int) -> Port | None:
+    at = _step(port.at, BACK[port.strand.face], climb)
+    for other in near:
+        facing = climb == 0 or (other.strand.face, other.toward) in ((port.strand.face, BACK[port.toward]), (port.toward, port.strand.face))
+        fits = {port.end, other.end} == {"flank", "whole"} or port.end == other.end != "flank"
+        if facing and fits and other.at == at and (other.space, other.strand) != (port.space, port.strand):
+            return other
+    return None
+
+
+def _arm(blocks: Mapping[Cell, str], port: Port) -> Arm | None:
+    near = _near(blocks, port)
+    if same := _meeting(port, near, 0):
+        outer = same.strand.face == BACK[port.toward] and same.space != port.space
+        return Arm(0, outer and list(WAYS).index(port.strand.face) < list(WAYS).index(same.strand.face))
+    free = lambda p: not _meeting(p, _near(blocks, p), 0)
+    for climb in range(1, 17):
+        if (above := _meeting(port, near, climb)) and free(above):
+            return Arm(climb)
+    if any(_meeting(below, [port], drop) and free(below) for drop in range(1, 17) for below in near):
+        return Arm()
+    return None
+
+
+def joints(blocks: Mapping[Cell, str], at: Cell) -> list[tuple[Strand, dict[str, Arm]]]:
+    """The lines in one space, each with the edges where it goes on."""
+    return [(s, {p.toward: arm for p in _ports(at, s) if (arm := _arm(blocks, p))}) for s in strands(blocks, at)]
+
+
+def neighbours(blocks: Mapping[Cell, str], at: Cell) -> set[Cell]:
+    """The spaces whose lines join the one at `at`: walk along them to test whether a line is unbroken."""
+    out = set()
+    for strand in strands(blocks, at):
+        for port in _ports(at, strand):
+            near = _near(blocks, port)
+            if same := _meeting(port, near, 0):
+                out.add(same.space)
+                continue
+            out |= {p.space for climb in range(1, 17) for p in [_meeting(port, near, climb)] if p}
+            out |= {p.space for drop in range(1, 17) for p in near if _meeting(p, [port], drop)}
+    if parse(blocks[at])[0].endswith("_half"):   # the other half, back to back
+        beside = _step(at, strands(blocks, at)[0].side)
+        if any(s.face == strands(blocks, at)[0].face and s.side == BACK[strands(blocks, at)[0].side] for s in strands(blocks, beside)):
+            out.add(beside)
+    return out - {at}
+
+
+# --- Form --------------------------------------------------------------------------------------------
+
+
+class Solid(NamedTuple):
+    """A box of a line, perhaps sheared by the slope below it: its eight corners in blocks, bottom four first, each four going around."""
+
+    part: str
+    corners: tuple[tuple[float, float, float], ...]
+
+
+def solids(blocks: Mapping[Cell, str], at: Cell) -> list[Solid]:
+    """What the lines in one space look like, in the coordinates of the scene. Bottoms lie on the surface."""
+    out = []
+    for strand, arms in joints(blocks, at):
+        across = lambda axis: next(POSITIVE[i] for i in range(3) if i not in (axis, AXIS[strand.face]))
+        for width, height, part in LAYERS[FAMILIES[parse(blocks[at])[0]]]:
+            half = width / 2
+
+            def add(u: str, v: str, a: tuple[float, float], b: tuple[float, float], h: tuple[float, float], level: float | None = None) -> None:
+                def corner(x: float, y: float, z: float) -> tuple[float, float, float]:
+                    s = strand.surface
+                    deep = level if level is not None else s.depth + (s.at(u) - s.depth) * x / 8 + (s.at(v) - s.depth) * y / 8
+                    p = _step(_step(_step(tuple(16 * c + 8 for c in at), u, x), v, y), strand.face, 8 + deep - z)
+                    return tuple(c / 16 for c in p)
+                out.append(Solid(part, tuple(corner(x, y, z) for z in h for x, y in ((a[0], b[0]), (a[1], b[0]), (a[1], b[1]), (a[0], b[1])))))
+
+            end = lambda way: half if way not in arms else 8 + height * arms[way].wrap
+            lanes = [i for i in range(3) if i != AXIS[strand.face]]
+            if strand.side:
+                run = next(i for i in lanes if i != AXIS[strand.side])
+                add(POSITIVE[run], strand.side, (-end(BACK[POSITIVE[run]]), end(POSITIVE[run])), (8 - half, 8), (0, height))
+                if BACK[strand.side] in arms:
+                    add(BACK[strand.side], POSITIVE[run], (half - 8, end(BACK[strand.side])), (-half, half), (0, height))
+            else:
+                counts = [sum(w in arms for w in (POSITIVE[i], BACK[POSITIVE[i]])) for i in lanes]
+                main = lanes[counts.index(max(counts))]
+                add(POSITIVE[main], across(main), (-end(BACK[POSITIVE[main]]), end(POSITIVE[main])), (-half, half), (0, height))
+                for way in arms:
+                    if AXIS[way] != main:
+                        add(way, across(AXIS[way]), (half, end(way)), (-half, half), (0, height))
+            for way, arm in arms.items():
+                if arm.climb:
+                    beside = strand.side if strand.side and AXIS[way] != AXIS[strand.side] else across(AXIS[way])
+                    add(way, beside, (8 - height, 8), (8 - half, 8) if beside == strand.side else (-half, half), (0, arm.climb + height), strand.surface.at(way))
+    return out
+
+
+def shared_cases() -> list[dict]:
+    """Scenes with the joints both versions have to find; the GameTests read the same file."""
+    return json.loads(CASES.read_text(encoding="utf-8"))["cases"]
