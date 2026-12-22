@@ -41,7 +41,7 @@ _EMBER = Surface("neutron:ember_plate[heat=3]")
 _BORE = Surface("minecraft:black_concrete")
 
 KOLDRUN: dict[str, Surface] = {
-    "iron": _IRON, "iron_lt": _IRON, "iron_dk": _DARK_IRON, "chain": Surface(other="minecraft:chain"), "bore": _BORE,
+    "iron": _IRON, "iron_lt": _IRON, "worn_steel": _IRON, "iron_dk": _DARK_IRON, "chain": Surface(other="minecraft:chain"), "bore": _BORE,
     "bronze": _BRONZE, "bronze_lt": _BRONZE, "gold": _BRONZE, "rivet": _BRONZE, "bronze_dk": _BRONZE_DARK, "gold_dk": _BRONZE_DARK,
     "copper": _family("minecraft:waxed_cut_copper", wall=False), "copper_dk": _family("minecraft:waxed_exposed_cut_copper", wall=False),
     "red": _RED, "red_dk": _RED_BRICK, "timber": _SPRUCE,
