@@ -66,8 +66,15 @@ class SwingTest(unittest.TestCase):
         self.assertEqual(mount_contacts(nodes, barrel, ranges, Blocks()), [])
         (_, _, pose), *_ = mount_contacts(nodes, barrel, ranges, ship((100, 18, 14)))  # abeam, over the level guns and under the raised ones
         self.assertTrue(5 < pose["guns"] < 20 and 70 < abs(pose["yaw"]) <= 90, pose)
+        for shape, hit in (("slab", False), ("cube", True)):  # the barrel passes flush over a slab, and only the slab's own half counts
+            under = Blocks()
+            under.put(88, 0, 10, "iron", shape)
+            self.assertEqual(bool(mount_contacts(nodes, barrel, {"yaw": (0.0, 0.0), "guns": (0.0, 0.0)}, under)), hit)
+        long = [*nodes, Node("barrel", "guns", slide=(-1, 0, 0), travel="run out")]
+        for out, hit in ((3.0, False), (5.0, True)):
+            self.assertEqual(bool(mount_contacts(long, {"barrel": barrel["guns"]}, {"barrel": (0.0, out)}, ship((73, 0, 11), (74, 0, 11)))), hit)
         with self.assertRaisesRegex(ValueError, "guns slides"):
-            mount_contacts([*nodes[:2], Node("guns", "yaw", slide=(1, 0, 0), travel="recoil")], barrel, ranges, ship((90, 0, 11)))
+            mount_contacts([*nodes[:2], Node("guns", "yaw", slide=(1, 0, 0), travel="recoil")], barrel, {"yaw": (-90.0, 90.0)}, ship((90, 0, 11)))
 
     def test_what_is_not_made_of_boxes_is_refused(self) -> None:
         for what in (BAR + 0.1, np.zeros((4, 8, 3)), np.zeros((4, 2, 3)), np.zeros(3)):

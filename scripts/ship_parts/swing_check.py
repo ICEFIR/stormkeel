@@ -17,6 +17,8 @@ from typing import Any, NamedTuple
 import numpy as np
 
 from ship_parts import ship_check
+from ship_parts.block_grid import Blocks
+from ship_parts.block_mesh import BlockMesh
 from ship_parts.motion import Node
 
 Range = dict[str, tuple[float, float]]
@@ -90,12 +92,17 @@ def certify(nodes: list[Node], points: Mapping[str, np.ndarray], ranges: Range, 
     return out
 
 
-def mount_contacts(nodes: list[Node], pieces: Mapping[str, np.ndarray], ranges: Range, still: Any) -> Contacts:
+def boxes_of(mesh: BlockMesh) -> np.ndarray:
+    """The box (low, high) around every solid of a mesh: exact for all that is built of boxes."""
+    return np.array([(f.min((0, 1)), f.max((0, 1))) for f in mesh.solids])
+
+
+def mount_contacts(nodes: list[Node], pieces: Mapping[str, np.ndarray], ranges: Range, still: Blocks) -> Contacts:
     """Where a mount, such as a gun turret, meets the still blocks around it, for every turn and elevation at once.
 
     `nodes` are the mount's own, its base first, and `pieces` the boxes (N, 2, 3) each of them carries; let the box of a
-    barrel reach over its recoil too. Only what stands within reach of the base in `still` (`block_grid.Blocks`) is looked
-    at, and every block there counts as a whole one. A mount inside its own house is a matter for `clearance.check_motion`."""
+    barrel reach over its recoil too, or give the recoil its own range. Only what stands within reach of the base in `still` (`block_grid.Blocks`) is looked
+    at: slabs, stairs and rails with their own boxes, slanted blocks as the box around them. A mount inside its own house is a matter for `clearance.check_motion`."""
     tree = {n.name: n for n in nodes}
 
     def span(name: str) -> float:
@@ -103,10 +110,15 @@ def mount_contacts(nodes: list[Node], pieces: Mapping[str, np.ndarray], ranges: 
         n, out = tree[name], float(np.linalg.norm(np.abs(pieces[name]).max((0, 1))))
         while n is not nodes[0]:
             if n.slide is not None:
-                raise ValueError(f"{n.name} slides; let the boxes it carries cover its way instead")
+                if n.name not in ranges:
+                    raise ValueError(f"{n.name} slides; give its range, or let the boxes it carries cover its way instead")
+                out += float(np.linalg.norm(n.slide)) * max(map(abs, ranges[n.name]))
             out, n = out + float(np.linalg.norm(n.at)), tree[n.parent]
         return out
 
-    reach, middles = max(map(span, pieces)) + 1, samples(still)
-    near = middles[(np.abs(middles - nodes[0].at) < reach).all(1)]
-    return certify(nodes, pieces, ranges, Fixed(near - 0.5)) if len(near) else Contacts()
+    reach = max(map(span, pieces)) + 1
+    filled = [c for c, b in still.cells.items() if b.kind != "air"]
+    middles = np.array(filled, float).reshape(-1, 3) + 0.5
+    near = Blocks()
+    near.cells = {filled[k]: still.cells[filled[k]] for k in np.flatnonzero((np.abs(middles - nodes[0].at) < reach).all(1))}
+    return certify(nodes, pieces, ranges, Fixed(boxes_of(near.mesh()))) if near.cells else Contacts()
