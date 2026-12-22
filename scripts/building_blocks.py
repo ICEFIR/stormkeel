@@ -90,7 +90,7 @@ BLOCKS: tuple[Material, ...] = (
     Material("ceramic_barrel", "Ceramic Barrel", ("block",), _r(6, "CC", "CC", "CC", C=f"{NS}:white_ceramic_slab"), "fitting"),
     Material("petal_hinge", "Petal Hinge", ("block",), _r(4, "NNN", "NIN", "NNN", N="gold_nugget", I="iron_ingot"), "fitting"),
     Material("blossom_lamp", "Blossom Lamp", ("block",), _r(4, "NRN", "RGR", "NRN", N="gold_nugget", R=CRYSTAL, G="glowstone"), light=15),
-    Material("brass_plate", "Brass Plate", (*FAMILY, "upright_slab", "wall"), _r(8, "CCC", "CNC", "CCC", C="copper_ingot", N="gold_nugget"), stone_tool=True, cut_skin="brass_plate_faint"),
+    Material("brass_plate", "Brass Plate", (*FAMILY, "upright_slab", "wall"), _r(8, "CCC", "CNC", "CCC", C="copper_ingot", N="gold_nugget"), stone_tool=True),
     Material("brass_window", "Brass Window", ("block", "pane"), _r(4, "PGP", "GLG", "PGP", P=f"{NS}:brass_plate", G="glass", L="glowstone_dust"), pane_edge="brass_plate", light=13),
     Material("red_canvas", "Red Canvas", ("block", "slab", "upright_slab"), _r(8, "WWW", "WSW", "WWW", W="red_wool", S="string"), tool="axe"),
     Material("red_canvas_seam", "Red Canvas Seam", ("block", "slab", "upright_slab"), _r(8, "CCC", "CSC", "CCC", C=f"{NS}:red_canvas", S="string"), "seam", tool="axe"),
@@ -157,7 +157,7 @@ def default_state(m: Material, shape: str) -> dict[str, str]:
     if m.cube in ("half_line", "half_trim"):
         look |= {"face": "down", "side": "north"}
     if m.cube == "fitting":
-        look |= {"crystal_spire": {"part": "shaft"}, "cut_crystal": {"facing": "up"}, "ceramic_barrel": {"facing": "north", "part": "tube"}, "petal_hinge": {"axis": "y", "part": "axle"}}[m.id]
+        look |= {"crystal_spire": {"facing": "up", "part": "shaft"}, "cut_crystal": {"facing": "up"}, "ceramic_barrel": {"facing": "north", "part": "tube"}, "petal_hinge": {"axis": "y", "part": "axle"}}[m.id]
     if m.cube == "rune":
         look |= {"orientation": "north_up", "sign": "flame"}
     if m.cube == "lit" and shape == "block":
@@ -230,7 +230,7 @@ def _cube(m: Material) -> tuple[Json, dict[str, Json]]:
         color = _tex("gold_plain" if m.id.startswith("gold") else "vermilion_plain")
         return {"variants": {"": _use(m.id)}}, {m.id: {"parent": "minecraft:block/block", "loader": f"{NS}:line", "layers": [{"width": 6 if m.cube == "trim" else 12, "height": 1, "texture": "paint"}], "textures": {"paint": color, "particle": color}}}
     if m.cube == "fitting":
-        turns: dict[str, dict[str, tuple[int, int]]] = {"cut_crystal": {f"facing={f}": t for f, t in FROM_UP.items()}, "ceramic_barrel": {f"facing={f}": t for f, t in FROM_UP.items()}, "petal_hinge": {"axis=x": (90, 90), "axis=y": (0, 0), "axis=z": (90, 0)}}.get(m.id, {"": (0, 0)})
+        turns: dict[str, dict[str, tuple[int, int]]] = {"crystal_spire": {f"facing={f}": t for f, t in FROM_UP.items()}, "cut_crystal": {f"facing={f}": t for f, t in FROM_UP.items()}, "ceramic_barrel": {f"facing={f}": t for f, t in FROM_UP.items()}, "petal_hinge": {"axis=x": (90, 90), "axis=y": (0, 0), "axis=z": (90, 0)}}.get(m.id, {"": (0, 0)})
         name = lambda part: f"{m.id}_{part}" if part else m.id
         skin = {"white": "ceramic_plain", "gold": "gold_plain", "dark": "conduit_bed", "bore": "bore", "crystal": "crystal_facet", "heart": "conduit_heart_2", "particle": "gold_plain" if m.id == "petal_hinge" else "ceramic_plain"}
         used = lambda part: {f.material for solid in block_meshes.FITTINGS[m.id][part].solids for f in solid} | {"particle"}

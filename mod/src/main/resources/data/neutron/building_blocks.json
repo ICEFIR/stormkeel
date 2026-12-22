@@ -805,6 +805,7 @@
     },
     "neutron:crystal_spire": {
       "default": {
+        "facing": "up",
         "part": "shaft"
       },
       "light": {

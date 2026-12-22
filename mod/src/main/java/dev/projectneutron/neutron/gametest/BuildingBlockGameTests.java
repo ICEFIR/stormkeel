@@ -4,6 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.simibubi.create.content.contraptions.StructureTransform;
 import dev.projectneutron.neutron.NeutronMod;
 import dev.projectneutron.neutron.block.line.ConduitBlock;
 import dev.projectneutron.neutron.block.line.SurfaceLine;
@@ -569,6 +570,17 @@ public final class BuildingBlockGameTests {
             helper.setBlock(middle.relative(face), Blocks.AIR);
             BlockState hinge = click(helper, BuildingBlocks.PETAL_HINGE.get(), middle, face, at, NORTHWARD);
             helper.setBlock(middle.relative(face), Blocks.AIR);
+            BlockState spire = click(helper, BuildingBlocks.CRYSTAL_SPIRE.get(), middle, face, at, NORTHWARD);
+            helper.assertTrue(spire.getValue(BlockStateProperties.FACING) == face, "on the " + face + " side: " + spire);
+            for (Direction end : new Direction[] {face, face.getOpposite()}) {   // carried on at its head, and at its foot
+                BlockPos piece = new BlockPos(2, 7, 2);   // free on all sides
+                helper.setBlock(piece, spire);
+                BlockState next = click(helper, BuildingBlocks.CRYSTAL_SPIRE.get(), piece, end, at, NORTHWARD);
+                helper.assertTrue(next.getValue(BlockStateProperties.FACING) == face, "a spire pointing " + face + ", carried on at its " + end + " end: " + next);
+                helper.setBlock(piece.relative(end), Blocks.AIR);
+                helper.setBlock(piece, Blocks.AIR);
+            }
+            helper.setBlock(middle.relative(face), Blocks.AIR);
             helper.assertTrue(crystal.getValue(BlockStateProperties.FACING) == face && barrel.getValue(BlockStateProperties.FACING) == face && hinge.getValue(Fitting.Hinge.AXIS) == face.getAxis(), "on the " + face + " side: " + crystal + ", " + barrel + ", " + hinge);
         }
         helper.succeed();
@@ -596,10 +608,36 @@ public final class BuildingBlockGameTests {
         helper.succeed();
     }
 
+    /** A bearing turns ships' parts about any axis: every fitting then points where its neighbours along it have gone, and keeps all else. An axle looks the same from both ends. */
+    @GameTest(template = "empty")
+    public static void fittingsTurnAboutEveryAxis(GameTestHelper helper) {
+        for (Block block : List.of(BuildingBlocks.CRYSTAL_SPIRE.get(), BuildingBlocks.CUT_CRYSTAL.get(), BuildingBlocks.CERAMIC_BARREL.get(), BuildingBlocks.PETAL_HINGE.get())) {
+            for (Direction.Axis axis : Direction.Axis.values()) {
+                for (Rotation rotation : Rotation.values()) {
+                    StructureTransform transform = new StructureTransform(BlockPos.ZERO, axis, rotation, Mirror.NONE);
+                    for (BlockState state : block.getStateDefinition().getPossibleStates()) {
+                        boolean axle = state.hasProperty(Fitting.Hinge.AXIS);
+                        Direction way = axle ? Direction.fromAxisAndDirection(state.getValue(Fitting.Hinge.AXIS), Direction.AxisDirection.POSITIVE) : state.getValue(BlockStateProperties.FACING);
+                        Direction gone = Direction.getNearest(Vec3.atLowerCornerOf(transform.applyWithoutOffset(new BlockPos(way.getNormal()))));
+                        BlockState wanted = axle ? state.setValue(Fitting.Hinge.AXIS, gone.getAxis()) : state.setValue(BlockStateProperties.FACING, gone), got = transform.apply(state);
+                        helper.assertTrue(got.equals(wanted), state + " turned by " + rotation + " about " + axis + ": wanted " + wanted + ", got " + got);
+                        VoxelShape shape = got.getShape(helper.getLevel(), BlockPos.ZERO);
+                        double along = shape.max(gone.getAxis()) - shape.min(gone.getAxis()), across = Direction.Axis.VALUES.length;
+                        for (Direction.Axis other : Direction.Axis.values()) {
+                            across = other == gone.getAxis() ? across : Math.min(across, shape.max(other) - shape.min(other));
+                        }
+                        helper.assertTrue(along > across, got + " must be longest along " + gone.getAxis() + ", is " + along + " by " + across);
+                    }
+                }
+            }
+        }
+        helper.succeed();
+    }
+
     /** Four quarter turns, or the same mirror twice, bring every picture back; two quarter turns make a half turn. */
     @GameTest(template = "empty")
     public static void picturesTurnWithTheirShip(GameTestHelper helper) {
-        for (Block block : List.of(BuildingBlocks.PETAL_GLASS_VEIN.get(), BuildingBlocks.CRYSTAL_WINDOW.get(), BuildingBlocks.RUNE_PLATE.get(), named("white_ceramic_steep_slope"), named("gallery_window_steep_slope"), BuildingBlocks.CRYSTAL_CONDUIT.get(), BuildingBlocks.CRYSTAL_CONDUIT_HALF.get(), BuildingBlocks.GOLD_LINE.get(), BuildingBlocks.GOLD_BORDER.get(), BuildingBlocks.CUT_CRYSTAL.get(), BuildingBlocks.CERAMIC_BARREL.get(), BuildingBlocks.PETAL_HINGE.get())) {
+        for (Block block : List.of(BuildingBlocks.PETAL_GLASS_VEIN.get(), BuildingBlocks.CRYSTAL_WINDOW.get(), BuildingBlocks.RUNE_PLATE.get(), named("white_ceramic_steep_slope"), named("gallery_window_steep_slope"), BuildingBlocks.CRYSTAL_CONDUIT.get(), BuildingBlocks.CRYSTAL_CONDUIT_HALF.get(), BuildingBlocks.GOLD_LINE.get(), BuildingBlocks.GOLD_BORDER.get(), BuildingBlocks.CRYSTAL_SPIRE.get(), BuildingBlocks.CUT_CRYSTAL.get(), BuildingBlocks.CERAMIC_BARREL.get(), BuildingBlocks.PETAL_HINGE.get())) {
             for (BlockState state : block.getStateDefinition().getPossibleStates()) {
                 BlockPos pos = helper.absolutePos(POS);
                 BlockState half = state.rotate(helper.getLevel(), pos, Rotation.CLOCKWISE_90).rotate(helper.getLevel(), pos, Rotation.CLOCKWISE_90);
