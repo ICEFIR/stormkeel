@@ -1,0 +1,12 @@
+newmtl side
+Ka 0 0 0
+Kd 1 1 1
+map_Kd #side
+newmtl slant
+Ka 0 0 0
+Kd 1 1 1
+map_Kd #slant
+newmtl lights
+Ka 1 1 1
+Kd 1 1 1
+map_Kd #lights

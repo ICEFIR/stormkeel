@@ -1,0 +1,13 @@
+{
+  "variants": {
+    "lights=white": {
+      "model": "neutron:block/gallery_window_white"
+    },
+    "lights=blue": {
+      "model": "neutron:block/gallery_window_blue"
+    },
+    "lights=amber": {
+      "model": "neutron:block/gallery_window_amber"
+    }
+  }
+}
