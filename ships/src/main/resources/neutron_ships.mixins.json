@@ -1,0 +1,28 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "dev.projectneutron.ships.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "BlockEntityConfigurationPacketAccessor",
+    "ChunkMapMixin",
+    "ContraptionMixin",
+    "LivingEntityMixin",
+    "PlayerMenuMixin",
+    "RiderTravelMixin",
+    "ServerCommonPacketListenerImplMixin",
+    "ServerGamePacketListenerImplMixin"
+  ],
+  "client": [
+    "client.ClientCommonPacketListenerImplMixin",
+    "client.GameRendererMixin",
+    "client.GoggleOverlayRendererMixin",
+    "client.LocalUseMixin",
+    "client.MinecraftMixin",
+    "client.PlayerTravelMixin",
+    "client.ScreenOpenerMixin",
+    "client.SoundScapesMixin",
+    "client.ValueSettingsClientMixin"
+  ],
+  "injectors": { "defaultRequire": 1 }
+}
