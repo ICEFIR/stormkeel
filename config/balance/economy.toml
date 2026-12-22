@@ -9,7 +9,7 @@ dreadnought = 210000
 leviathan = 550000
 
 [soak_targets]
-# Healthy bounds across all 5 player archetypes. A test holds them at 100 and at 500 hours, with 3, 4 and 7 wars.
+# Healthy bounds across all 5 player archetypes. A test holds them at 100 and at 500 hours, with 0 to 4 and with 7 wars.
 # The ratio is Credits earned per Credit spent, all captains together.
 min_faucet_sink_ratio = 0.65
 max_faucet_sink_ratio = 1.65
@@ -44,6 +44,21 @@ running_cost_per_war = 0.05
 # Credits per hour and war, times the size of the ship like all other pay: bounties and prize money.
 bounty_hunter_pay = 60
 privateer_pay = 80
+
+# Great Works: what towns build when fewer than three wars need their yards. With no war three sites can be open, with
+# one war two, with two wars one. All pay of a site comes from its budget: parts_per_site x (make_pay + carry_pay).
+# What a player notices: docs/design/war-and-upkeep.md.
+[great_works]
+# 0 switches them off.
+parts_per_site = 400
+hours_between_sites = 24
+yard_parts_per_hour = 1
+# Credits per part, for the factory owner who makes it and for the captain who carries it.
+make_pay = 50
+carry_pay = 30
+# A captain can carry for thanks: this share of the pay, and standing with the town.
+at_cost_percent = 25
+thanks_per_ten_parts = 10
 
 [commodities]
 resonant_crystal = 240

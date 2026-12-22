@@ -56,7 +56,7 @@ KINDS: dict[str, Kind] = {
     "roof": _family("roof", "neutron:holdstone_brick"),
     "paving": Kind("wall", "neutron:holdstone"),
     "base": _family("base", "create:cut_scoria", "create:cut_scoria"),
-    "gilt": Kind("gilt", "neutron:riveted_bronze", "neutron:riveted_bronze_slab", "neutron:riveted_bronze_stairs", "neutron:riveted_bronze_wall"),
+    "gilt": Kind("gilt", "neutron:riveted_bronze", "neutron:riveted_bronze_slab", "neutron:riveted_bronze_stairs", "neutron:riveted_bronze_wall", half="neutron:riveted_bronze_upright_slab"),
     "gilt_dk": Kind("gilt_dk", "neutron:riveted_bronze"),
     "rust": Kind("rust", "create:weathered_iron_block"),
     "hull_lt": _family("hull_lt", "minecraft:deepslate_tile"),
@@ -65,13 +65,13 @@ KINDS: dict[str, Kind] = {
     "basalt": _family("basalt", "minecraft:polished_blackstone_brick"),
     "basalt_worn": Kind("basalt_lt", "minecraft:cracked_polished_blackstone_bricks"),
     "basalt_dk": _family("basalt_dk", "minecraft:blackstone", "minecraft:blackstone"),
-    "brass": Kind("trim", "neutron:riveted_bronze", "neutron:riveted_bronze_slab", "neutron:riveted_bronze_stairs", "neutron:riveted_bronze_wall"),
-    "casing": Kind("trim_dk", "neutron:bronze_trim", "neutron:bronze_trim_slab", "neutron:bronze_trim_stairs"),
+    "brass": Kind("trim", "neutron:riveted_bronze", "neutron:riveted_bronze_slab", "neutron:riveted_bronze_stairs", "neutron:riveted_bronze_wall", half="neutron:riveted_bronze_upright_slab"),
+    "casing": Kind("trim_dk", "neutron:bronze_trim", "neutron:bronze_trim_slab", "neutron:bronze_trim_stairs", half="neutron:bronze_trim_upright_slab"),
     "hoop": Kind("hoop", "neutron:riveted_bronze", "neutron:riveted_bronze_slab"),
     "hoop_dk": Kind("hoop_dk", "neutron:bronze_trim", "neutron:bronze_trim_slab"),
     "barrel": Kind("crate", "minecraft:barrel"),
-    "iron": Kind("iron_plate", "neutron:riveted_iron", "neutron:riveted_iron_slab", "neutron:riveted_iron_stairs", "neutron:riveted_iron_wall"),
-    "iron_worn": Kind("iron_worn", "neutron:riveted_iron", "neutron:riveted_iron_slab", "neutron:riveted_iron_stairs"),
+    "iron": Kind("iron_plate", "neutron:riveted_iron", "neutron:riveted_iron_slab", "neutron:riveted_iron_stairs", "neutron:riveted_iron_wall", half="neutron:riveted_iron_upright_slab"),
+    "iron_worn": Kind("iron_worn", "neutron:riveted_iron", "neutron:riveted_iron_slab", "neutron:riveted_iron_stairs", half="neutron:riveted_iron_upright_slab"),
     "copper": Kind("trim_dk", "neutron:bronze_trim", "neutron:bronze_trim_slab", "neutron:bronze_trim_stairs"),  # pipes: the game's copper turns pink in evening light
     "plank": Kind("plank", "minecraft:spruce_planks", "minecraft:spruce_slab", "minecraft:spruce_stairs"),
     "timber": Kind("timber", "minecraft:spruce_planks", "minecraft:spruce_slab", "minecraft:spruce_stairs"),
@@ -187,6 +187,24 @@ def join(parts: dict[str, "Blocks"], over: dict[str, set[str]] | None = None) ->
             else:
                 owner[cell] = name
     return g
+
+
+def floating(g: "Blocks") -> set[Cell]:
+    """Cells with no chain of neighbours to the largest connected piece."""
+    left = {c for c, b in g.cells.items() if b is not AIR}
+    groups = []
+    while left:
+        stack = [left.pop()]
+        group = set(stack)
+        while stack:
+            x, y, z = stack.pop()
+            for c in ((x + 1, y, z), (x - 1, y, z), (x, y + 1, z), (x, y - 1, z), (x, y, z + 1), (x, y, z - 1)):
+                if c in left:
+                    left.remove(c)
+                    group.add(c)
+                    stack.append(c)
+        groups.append(group)
+    return set().union(*sorted(groups, key=len)[:-1])
 
 
 class Blocks:
