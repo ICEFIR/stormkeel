@@ -12,6 +12,7 @@ SOLARIC = {
     "old_copper": Kind("old_copper", "minecraft:waxed_exposed_cut_copper"),   # large faces; bright copper is for pipes
     "enamel": Kind("enamel", "minecraft:red_concrete"),   # painted spokes
     "dial": Kind("dial", "minecraft:smooth_quartz"),
+    "steel": Kind("steel", "create:industrial_iron_block", wall="minecraft:polished_deepslate_wall"),   # her slate iron, cooler than the dwarven riveted iron
     "bright": Kind("bright", "create:brass_block"),   # light brass, only where the eye should go
     "aged": Kind("aged", "neutron:riveted_bronze", "neutron:riveted_bronze_slab", "neutron:riveted_bronze_stairs", "neutron:riveted_bronze_wall"),
     "canvas": Kind("canvas", "minecraft:red_wool"),
