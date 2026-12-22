@@ -762,7 +762,6 @@ def write_isometric_models_preview(models: dict[str, dict], textures: dict[str, 
     draw.text((pad, 14), "Stormkeel - Z-Buffered 3D Render of Generated Minecraft JSON & Blockbench (.bbmodel) Blocks", fill=(128, 246, 255, 255))
 
     tex_lookup = {f"neutron:{k}": v for k, v in textures.items()}
-    fallback_tex = Image.new("RGBA", (16, 16), (140, 140, 140, 255))
 
     def proj(x: float, y: float, z: float, ox: float, oy: float, s: float) -> tuple[float, float]:
         sx = ox + (x - z) * 0.866 * s
@@ -806,7 +805,9 @@ def write_isometric_models_preview(models: dict[str, dict], textures: dict[str, 
             def face_tex(face_name: str) -> Any:
                 ref = el.get("faces", {}).get(face_name, {}).get("texture", "")
                 resolved = tex_map.get(ref.lstrip("#"), "")
-                return tex_lookup.get(resolved, fallback_tex)
+                if resolved not in tex_lookup:
+                    raise KeyError(f"no picture for {name}, {face_name} face: looked for {resolved or ref or 'a texture'} among the generated ones")
+                return tex_lookup[resolved]
 
             p_south = [
                 proj(x0, y1, z1, ox, oy, scale),

@@ -17,7 +17,8 @@ from ship_parts.motion import Node
 Range = tuple[int, int]
 HALVES = {"-x": (0, 0), "+x": (0, 1), "-y": (1, 0), "+y": (1, 1), "-z": (2, 0), "+z": (2, 1)}  # axis, and which end of the cell is filled
 OPEN = {"-x": EAST, "+x": WEST, "-y": NORTH, "+y": SOUTH}  # the side on which an upright half leaves its cell open
-CHAIN = "chain"  # the one block here that is slimmer than its cell: a chain hanging straight down
+CHAIN, LANTERN = "chain", "lantern"  # the two blocks here that are slimmer than their cell: a chain hanging straight down, and what hangs on it
+SLIM = {CHAIN: (0.40625, 0.59375), LANTERN: (0.3125, 0.6875)}  # their width, across x and y
 PITCH = 2.5   # one tooth and one gap, along the pitch circle
 SLACK = 1e-6  # blocks nearer than this touch
 BITE = 0.7    # how deep the teeth of two gears reach into each other
@@ -91,8 +92,8 @@ class Part:
         out = []
         for cell, (kind, half) in self.cells.items():
             box = np.array([cell, cell], float) + ((0,), (1,))
-            if half == CHAIN:
-                box[:, :2] = np.array(cell[:2]) + ((0.40625,), (0.59375,))
+            if half in SLIM:
+                box[:, :2] = np.array(cell[:2]) + np.reshape(SLIM[half], (2, 1))
             elif half:
                 axis, end = HALVES[half]
                 box[1 - end, axis] = cell[axis] + 0.5
@@ -103,8 +104,8 @@ class Part:
         """Every block as written in a command, on the part's own grid. Refused when the game has no such block or state."""
         g = Blocks()
         for n, (kind, half) in enumerate([*self.cells.values(), *((kind, "") for _, kind in self.teeth)]):
-            shape = "own" if half == CHAIN else "slab" if half in ("-z", "+z") else "half" if half else "cube"
-            g.put(n, 0, 0, kind, shape, OPEN.get(half, EAST), half == "+z")  # glass lies along x, as every part does
+            shape = "own" if half in SLIM else "slab" if half in ("-z", "+z") else "half" if half else "cube"
+            g.put(n, 0, 0, kind, shape, OPEN.get(half, EAST), half in ("+z", LANTERN))  # glass lies along x, as every part does
         return list(g.states().values())
 
     def prisms(self) -> tuple[np.ndarray, np.ndarray]:
@@ -126,8 +127,9 @@ class Part:
             if cell not in left:
                 continue
             what, (x, y, z), n = left.pop(cell), cell, 1
-            if what[1] == CHAIN:
-                m.box((x + 0.40625, x + 0.59375), (y + 0.40625, y + 0.59375), (z, z + 1), KINDS[what[0]].tile)
+            if what[1] in SLIM:
+                low, high = SLIM[what[1]]
+                m.box((x + low, x + high), (y + low, y + high), (z, z + 1), KINDS[what[0]].tile)
                 continue
             while what[1] not in ("-x", "+x") and left.get((x + n, y, z)) == what:
                 left.pop((x + n, y, z))
