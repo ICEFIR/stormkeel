@@ -90,7 +90,7 @@ BLOCKS: tuple[Material, ...] = (
     Material("ceramic_barrel", "Ceramic Barrel", ("block",), _r(6, "CC", "CC", "CC", C=f"{NS}:white_ceramic_slab"), "fitting"),
     Material("petal_hinge", "Petal Hinge", ("block",), _r(4, "NNN", "NIN", "NNN", N="gold_nugget", I="iron_ingot"), "fitting"),
     Material("blossom_lamp", "Blossom Lamp", ("block",), _r(4, "NRN", "RGR", "NRN", N="gold_nugget", R=CRYSTAL, G="glowstone"), light=15),
-    Material("brass_plate", "Brass Plate", (*FAMILY, "upright_slab", "wall"), _r(8, "CCC", "CNC", "CCC", C="copper_ingot", N="gold_nugget"), stone_tool=True, cut_skin="brass_plate_faint"),
+    Material("brass_plate", "Brass Plate", (*FAMILY, "upright_slab", "wall"), _r(8, "CCC", "CNC", "CCC", C="copper_ingot", N="gold_nugget"), stone_tool=True),
     Material("brass_window", "Brass Window", ("block", "pane"), _r(4, "PGP", "GLG", "PGP", P=f"{NS}:brass_plate", G="glass", L="glowstone_dust"), pane_edge="brass_plate", light=13),
     Material("red_canvas", "Red Canvas", ("block", "slab", "upright_slab"), _r(8, "WWW", "WSW", "WWW", W="red_wool", S="string"), tool="axe"),
     Material("red_canvas_seam", "Red Canvas Seam", ("block", "slab", "upright_slab"), _r(8, "CCC", "CSC", "CCC", C=f"{NS}:red_canvas", S="string"), "seam", tool="axe"),

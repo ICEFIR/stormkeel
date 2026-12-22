@@ -4,7 +4,7 @@
       "model": "neutron:block/brass_plate_slab"
     },
     "type=double": {
-      "model": "neutron:block/brass_plate_faint"
+      "model": "neutron:block/brass_plate"
     },
     "type=top": {
       "model": "neutron:block/brass_plate_slab_top"

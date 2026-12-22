@@ -1,38 +1,30 @@
 package dev.projectneutron.neutron.client;
 
-import com.google.common.base.Suppliers;
-import com.simibubi.create.CreateClient;
-import com.simibubi.create.foundation.block.connected.CTModel;
-import com.simibubi.create.foundation.block.connected.CTSpriteShiftEntry;
-import com.simibubi.create.foundation.block.connected.CTSpriteShifter;
-import com.simibubi.create.foundation.block.connected.CTType;
-import com.simibubi.create.foundation.block.connected.CTTypeRegistry;
-import com.simibubi.create.foundation.block.connected.ConnectedTextureBehaviour;
-import com.simibubi.create.foundation.block.connected.ConnectedTextureBehaviour.CTContext;
-import com.simibubi.create.foundation.block.connected.ConnectedTextureBehaviour.ContextRequirement;
 import dev.projectneutron.neutron.NeutronMod;
 import dev.projectneutron.neutron.block.BuildingBlocks;
-import dev.projectneutron.neutron.block.Flush;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.BiPredicate;
-import java.util.function.Supplier;
 import java.util.stream.Collectors;
-import java.util.stream.Stream;
+import net.minecraft.client.renderer.block.BlockModelShaper;
+import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.client.resources.model.BakedModel;
+import net.minecraft.client.resources.model.Material;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
-import net.minecraft.world.level.BlockAndTintGetter;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
+import net.neoforged.neoforge.client.event.ModelEvent;
 import net.neoforged.neoforge.registries.DeferredBlock;
 
 /**
- * Blocks that show one large plate or pane instead of a grid of single ones, drawn with Create's connected textures.
+ * Blocks that show one large plate or pane instead of a grid of single ones, drawn from one sheet of tiles each.
  *
  * Only the client's picture of a block changes; the world stores nothing about it, so nothing can go wrong when a ship is
  * assembled or turned. Glass and windows join only the same block in the same state. Plates also run on into slabs, stairs
@@ -43,120 +35,62 @@ final class JoinedBlocks {
 
     private JoinedBlocks() {}
 
-    static void register() {
-        CTTypeRegistry.register(Neighbors.TYPE);
+    @FunctionalInterface
+    private interface Kind {
+        JoinedModel of(BakedModel plain, Map<TextureAtlasSprite, TextureAtlasSprite> sheets, BiPredicate<BlockState, BlockState> joins);
+    }
+
+    static void join(ModelEvent.ModifyBakingResult event) {
         for (String plate : List.of("white_ceramic", "dusk_plate", "brass_plate", "riveted_iron", "riveted_bronze")) {
-            Supplier<Set<Block>> material = Suppliers.memoize(() -> BuildingBlocks.all().stream().filter(block -> block.getId().getPath().startsWith(plate) && FLUSH.contains(block.getId().getPath().substring(plate.length()))).map(DeferredBlock::get).collect(Collectors.toSet()));
-            new Behaviour((state, other) -> material.get().contains(other.getBlock())).replace(plate).register(plate);
+            Set<Block> material = BuildingBlocks.all().stream().filter(block -> block.getId().getPath().startsWith(plate) && FLUSH.contains(block.getId().getPath().substring(plate.length()))).map(DeferredBlock::get).collect(Collectors.toSet());
+            join(event, plate, List.of(plate), (state, other) -> material.contains(other.getBlock()), JoinedModel::new);
         }
         for (String window : List.of("hearth_window", "brass_window")) {
-            new Behaviour(BlockState::equals).replace(window).register(window);
+            join(event, window, List.of(window), BlockState::equals, JoinedModel::new);
         }
-        Behaviour petal = new Behaviour(BlockState::equals), panel = new Pane();
-        for (String tone : List.of("calm", "amber", "gold")) {
-            petal.replace("petal_glass_" + tone).replace("petal_glass_" + tone + "_glint");
+        join(event, "petal_glass", List.of("petal_glass_calm", "petal_glass_calm_glint", "petal_glass_amber", "petal_glass_amber_glint", "petal_glass_gold", "petal_glass_gold_glint"), BlockState::equals, JoinedModel::new);
+        join(event, "crystal_panel", List.of("crystal_panel", "crystal_panel_off", "crystal_panel_amber", "crystal_panel_gold"), BlockState::equals, Pane::new);
+        join(event, "crystal_window", List.of("crystal_window", "crystal_window_glow"), BlockState::equals, JoinedModel::new);
+    }
+
+    /** Lets a block draw each of these textures from the sheet named after it. */
+    private static void join(ModelEvent.ModifyBakingResult event, String name, List<String> textures, BiPredicate<BlockState, BlockState> joins, Kind kind) {
+        Map<TextureAtlasSprite, TextureAtlasSprite> sheets = new HashMap<>();
+        textures.forEach(texture -> sheets.put(sprite(event, texture), sprite(event, texture + "_joined")));
+        Map<BakedModel, BakedModel> made = new HashMap<>();
+        for (BlockState state : BuiltInRegistries.BLOCK.get(id(name)).getStateDefinition().getPossibleStates()) {
+            event.getModels().computeIfPresent(BlockModelShaper.stateToModelLocation(id(name), state), (at, plain) -> made.computeIfAbsent(plain, p -> kind.of(p, sheets, joins)));
         }
-        petal.register("petal_glass");
-        Stream.of("", "_off", "_amber", "_gold").map(look -> "crystal_panel" + look).forEach(panel::replace);
-        panel.register("crystal_panel");
-        new Behaviour(BlockState::equals).replace("crystal_window").replace("crystal_window_glow").register("crystal_window");
+    }
+
+    private static TextureAtlasSprite sprite(ModelEvent.ModifyBakingResult event, String texture) {
+        return event.getTextureGetter().apply(new Material(TextureAtlas.LOCATION_BLOCKS, id("block/" + texture)));
     }
 
     private static ResourceLocation id(String path) {
         return ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, path);
     }
 
-    /** A sheet of 16 by 16 tiles, one for every set of the eight neighbours; the generator draws them in the same order. */
-    private enum Neighbors implements CTType {
-        TYPE;
-
-        private static final ResourceLocation ID = id("neighbors");
-        private static final ContextRequirement ALL = ContextRequirement.builder().all().build();
-
-        @Override
-        public ResourceLocation getId() {
-            return ID;
-        }
-
-        @Override
-        public int getSheetSize() {
-            return 16;
-        }
-
-        @Override
-        public ContextRequirement getContextRequirement() {
-            return ALL;
-        }
-
-        @Override
-        public int getTextureIndex(CTContext near) {
-            return (near.up ? 1 : 0) | (near.right ? 2 : 0) | (near.down ? 4 : 0) | (near.left ? 8 : 0)
-                | (near.topRight ? 16 : 0) | (near.bottomRight ? 32 : 0) | (near.bottomLeft ? 64 : 0) | (near.topLeft ? 128 : 0);
-        }
-    }
-
-    private static class Behaviour extends ConnectedTextureBehaviour.Base {
-        private final BiPredicate<BlockState, BlockState> joins;
-        private final Map<ResourceLocation, CTSpriteShiftEntry> sheets = new HashMap<>();
-
-        Behaviour(BiPredicate<BlockState, BlockState> joins) {
-            this.joins = joins;
-        }
-
-        /** Draws a texture from its sheet. */
-        Behaviour replace(String texture) {
-            ResourceLocation original = id("block/" + texture);
-            sheets.put(original, CTSpriteShifter.getCT(Neighbors.TYPE, original, id("block/" + texture + "_joined")));
-            return this;
-        }
-
-        void register(String block) {
-            CreateClient.MODEL_SWAPPER.getCustomBlockModels().register(id(block), model -> new CTModel(model, this));
-        }
-
-        @Override
-        public CTSpriteShiftEntry getShift(BlockState state, Direction direction, TextureAtlasSprite sprite) {
-            return sheets.get(sprite.contents().name());
-        }
-
-        /** The same for every side; Create asks before it knows which texture a side has. */
-        @Override
-        public CTType getDataType(BlockAndTintGetter level, BlockPos pos, BlockState state, Direction direction) {
-            return Neighbors.TYPE;
-        }
-
-        /** Only within one flat face: never past a block that stands in front of the neighbour, nor onto one whose surface lies lower. */
-        @Override
-        public boolean connectsTo(BlockState state, BlockState other, BlockAndTintGetter level, BlockPos pos, BlockPos otherPos, Direction face) {
-            return joins.test(state, other) && Flush.runsOn(level, pos, otherPos, face) && !isBeingBlocked(state, level, pos, otherPos, face);
-        }
-    }
-
     /**
      * Crystal panels, which carry a long faint glint here and there. It runs up to the right through three blocks: one, the next to
      * the right, and the one above that. Its pieces lie in the sheet where only one corner joins, which no pane ever shows.
      */
-    private static final class Pane extends Behaviour {
+    private static final class Pane extends JoinedModel {
+        private static final int INSIDE = 255;
         private static final int CELL = 4;   // at most one glint in so many blocks each way
 
-        Pane() {
-            super(BlockState::equals);
+        Pane(BakedModel plain, Map<TextureAtlasSprite, TextureAtlasSprite> sheets, BiPredicate<BlockState, BlockState> joins) {
+            super(plain, sheets, joins);
         }
 
         @Override
-        public CTContext buildContext(BlockAndTintGetter level, BlockPos pos, BlockState state, Direction face, ContextRequirement requirement) {
-            CTContext near = super.buildContext(level, pos, state, face, requirement);
-            boolean alone = !near.up && !near.right && !near.down && !near.left;
-            boolean inside = near.up && near.right && near.down && near.left && near.topRight && near.bottomRight && near.bottomLeft && near.topLeft;
-            int piece = inside ? piece(pos, face, along(getRightDirection(level, pos, state, face), pos) * (face == Direction.DOWN || face.getAxisDirection() == Direction.AxisDirection.POSITIVE ? -1 : 1),
-                along(getUpDirection(level, pos, state, face), pos) * (face == Direction.DOWN ? -1 : 1)) : 0;
-            if (alone || piece > 0) {
-                near.up = near.right = near.down = near.left = near.topLeft = false;
-                near.topRight = piece == 1;
-                near.bottomRight = piece == 2;
-                near.bottomLeft = piece == 3;
-            }
-            return near;
+        int finish(int joined, BlockPos pos, Direction face, Direction right, Direction up) {
+            return joined != INSIDE ? joined : switch (piece(pos, face, along(right, pos), along(up, pos))) {
+                case 1 -> UP_RIGHT;
+                case 2 -> DOWN_RIGHT;
+                case 3 -> DOWN_LEFT;
+                default -> INSIDE;
+            };
         }
 
         private static int along(Direction way, BlockPos pos) {
