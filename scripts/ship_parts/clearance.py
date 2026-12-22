@@ -312,3 +312,74 @@ def check_motion(s: Sweep, tracks: Tracks, stretches: list[tuple[float, float]] 
         for a, b, t in _Moves(s, tracks, gone).run(t0, t1):
             found.setdefault((a, b), []).append(t)
     return [f"{a} cuts into {b} at frame {', '.join(f'{t:.4g}' for t in at[:4])}" for (a, b), at in found.items()]
+
+
+# --- Loads -------------------------------------------------------------------------------------------------
+
+CONTACT = 0.02   # blocks between a load and what bears, carries or pushes it that still count as touching
+STRIDE = 0.1     # blocks anything may travel between two looks at a load
+
+
+def _boxes(solids: _Solids, matrix: np.ndarray) -> np.ndarray:
+    p = moved(solids.corners, matrix)
+    return np.stack([p.min(1), p.max(1)], 1)
+
+
+def _bearing(load: np.ndarray, under: np.ndarray, play: float) -> np.ndarray:
+    """Plan rectangles (low, high) in which boxes `under` touch the load from below."""
+    lo, hi = np.maximum(load[:, None, 0, :2], under[None, :, 0, :2]), np.minimum(load[:, None, 1, :2], under[None, :, 1, :2])
+    gap = load[:, None, 0, 2] - under[None, :, 1, 2]
+    hit = (hi - lo > TOUCH).all(2) & (gap <= play + 1e-9) & (gap >= -TOUCH)
+    return np.stack([lo[hit], hi[hit]], 1)
+
+
+def check_held(s: Sweep, tracks: Tracks, loads: dict[str, dict[str, float]], pushers: dict[str, str], gone: Callable[[float], set[str]] = lambda t: set()) -> list[str]:
+    """Every load carried through a whole table of moves, one line per load and kind of failure.
+
+    `loads` names what may hold each load and the play it is allowed, usually CONTACT. At every look the holders
+    must bear the load on both sides of its middle, along and across. From one look to the next one holder must
+    stay, so hand-overs overlap, and a load that moves level must ride with a holder or be touched from behind
+    by its pusher moving as fast. Parts must stand square to the ship while they hold a load.
+    """
+    needed = {*loads, *pushers.values(), *(n for holders in loads.values() for n in holders)}
+    for n in reversed(s.nodes):  # parents come first in the tree, so this gathers every carrier of a carrier
+        if n.name in needed and n.parent:
+            needed.add(n.parent)
+    nodes, tracks = [n for n in s.nodes if n.name in needed], {k: v for k, v in tracks.items() if k in needed}
+    solids = {k: _Solids(s.meshes[k].solids) for k in {n.mesh for n in nodes if n.mesh}}
+    ends, found = corners(tracks), {}
+    looks: list[float] = []
+    for a, b in zip(ends, ends[1:]):
+        far = max(abs(np.interp(b, *zip(*t)) - np.interp(a, *zip(*t))) for n, t in tracks.items() if s.by_name[n].slide)
+        looks += np.linspace(a, b, max(2, ceil(far / STRIDE)) + 1)[:-1].tolist()
+    looks.append(ends[-1])
+    before: dict[str, tuple[set[str], dict[str, np.ndarray]]] = {}
+    for t in looks:
+        world, hidden = world_matrices(nodes, pose_from(tracks, t)), gone(t)
+        for load, holders in loads.items():
+            if load in hidden:
+                before.pop(load, None)
+                continue
+            piece = solids[s.by_name[load].mesh]
+            body = _boxes(piece, world[load])
+            size = (body[:, 1] - body[:, 0]).prod(1)
+            middle = (body.mean(1) * size[:, None]).sum(0) / size.sum()
+            touch = {n: r for n, play in holders.items() if len(r := _bearing(body, _boxes(solids[s.by_name[n].mesh], world[n]), play))}
+            rests = np.concatenate(list(touch.values())) if touch else np.empty((0, 2, 2))
+            if not len(rests) or (rests[:, 0].min(0) > middle[:2]).any() or (rests[:, 1].max(0) < middle[:2]).any():
+                found.setdefault(f"{load} is not held", []).append(t)
+            at = {n: world[n][:3, 3] for n in (load, *holders, pushers[load])}
+            if load in before:
+                held, was = before[load]
+                step = at[load] - was[load]
+                if held and touch and not held & set(touch):
+                    found.setdefault(f"{load} changes hands without an overlap", []).append(t)
+                if np.linalg.norm(step[:2]) > 1e-9 and not any(np.allclose(at[n] - was[n], step, atol=1e-6) for n in held & set(touch)):
+                    push, way = _boxes(solids[s.by_name[pushers[load]].mesh], world[pushers[load]]), np.sign(step[0])
+                    face, back = (push[:, 1, 0], body[:, 0, 0]) if way > 0 else (-push[:, 0, 0], -body[:, 1, 0])
+                    level = ((push[:, None, 1, 1:] > body[None, :, 0, 1:]) & (push[:, None, 0, 1:] < body[None, :, 1, 1:])).all(2)
+                    near = (np.abs(face[:, None] - back[None]) <= CONTACT + 1e-9) & level
+                    if not near.any() or not np.allclose(at[pushers[load]] - was[pushers[load]], step, atol=1e-6):
+                        found.setdefault(f"{load} moves with nothing behind it", []).append(t)
+            before[load] = (set(touch), at)
+    return [f"{what} at frame {times[0]:.4g} to {times[-1]:.4g}, {len(times)} looks" for what, times in found.items()]
