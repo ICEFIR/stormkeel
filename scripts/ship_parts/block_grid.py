@@ -204,7 +204,8 @@ class Blocks:
     # --- Drawing ----------------------------------------------------------------------------------
 
     def mesh(self) -> BlockMesh:
-        """Visible faces of the cubes, and the vanilla outline of every other shape."""
+        """Visible faces of the cubes, and the vanilla outline of every other shape. Only what the game has is drawn."""
+        self.states()
         m = BlockMesh()
         faces: dict[str, list[np.ndarray]] = {}
         for cell, b in self.cells.items():
