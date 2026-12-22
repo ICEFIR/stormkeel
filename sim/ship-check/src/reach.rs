@@ -2,7 +2,7 @@
 
 use glam::{DAffine3, DVec3};
 
-use crate::chain::ROUND;
+use crate::limits::ROUND;
 use crate::solids::extent;
 use crate::tree::Aabb;
 

@@ -16,6 +16,7 @@ const SOURCES: &[(&str, &[u8])] = sources![
     "ship-check/src/crossings.rs",
     "ship-check/src/input.rs",
     "ship-check/src/joints.rs",
+    "ship-check/src/limits.rs",
     "ship-check/src/main.rs",
     "ship-check/src/motion.rs",
     "ship-check/src/random.rs",

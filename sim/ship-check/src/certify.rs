@@ -14,7 +14,7 @@ use serde::Serialize;
 use crate::chain::{Chain, Stand};
 use crate::joints::Nodes;
 use crate::reach::{Reach, Swing, Where, kept, stand};
-use crate::solids::{THIN, TOUCH};
+use crate::limits::{THIN, TOUCH, WIDE};
 use crate::tree::{Aabb, Below, Tree};
 use crate::work;
 
@@ -37,6 +37,9 @@ impl Boxes {
     pub fn new(all: Vec<Aabb>) -> Result<Boxes, String> {
         if all.iter().any(|b| (b.hi - b.lo).min_element() < THIN) {
             return Err(format!("a box is turned inside out or thinner than {THIN} blocks"));
+        }
+        if all.is_empty() {
+            return Err("nothing to certify: a side has no boxes".into());
         }
         let tree = Tree::new(&all)?;
         Ok(Boxes { all, tree })
@@ -103,6 +106,9 @@ impl Swept {
         if !(0.0..FAR).contains(&least) {
             return Err(format!("the smallest gap must lie between 0 and {FAR} blocks"));
         }
+        if parts.is_empty() {
+            return Err("nothing to certify: there are no moving parts".into());
+        }
         let mut joints = BTreeMap::new();
         for (i, (name, [lo, hi])) in names.iter().zip(&range).enumerate() {
             let n = nodes.find(name)?;
@@ -127,13 +133,18 @@ impl Swept {
             .collect::<Result<_, String>>()?;
         let swept = Swept { nodes, joints, parts: out, fixed, names, least };
         for p in &swept.parts {
-            swept.stands(p, &range)?;
+            let stand = swept.stands(p, &range)?;
+            let whole = p.boxes.tree.bounds(0).corners().map(|c| stand.place.transform_point3(c));
+            let room = Reach::new(&stand.joints, whole).bounds();
+            if room.lo.min_element() < -WIDE || room.hi.max_element() > WIDE {
+                return Err(format!("part {:?} may get more than {WIDE} blocks away", p.name));
+            }
         }
         Ok((swept, range))
     }
 
     pub fn certify(&self, whole: Range, threads: usize) -> Result<Verdict, String> {
-        let left = (0..self.parts.len() as u32).filter(|&p| !self.parts[p as usize].boxes.tree.is_empty()).map(|p| (p, 0)).collect();
+        let left = (0..self.parts.len() as u32).map(|p| (p, 0)).collect();
         let mut stack = vec![Todo { range: whole, left: Arc::new(left) }];
         let mut closest: Option<Place> = None;
         while !stack.is_empty() {

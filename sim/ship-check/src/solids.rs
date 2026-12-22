@@ -6,12 +6,9 @@ use std::io::Read;
 use glam::DVec3;
 
 use crate::input::Numbers;
+use crate::limits::THIN;
 use crate::tree::{Aabb, Tree};
 
-/// Solids must share more depth than this; flush faces do not.
-pub const TOUCH: f64 = 1e-4;
-/// Nothing thinner is taken, so that `TOUCH` never lets a whole part through.
-pub const THIN: f64 = 1e-3;
 const AXES: [DVec3; 3] = [DVec3::X, DVec3::Y, DVec3::Z];
 /// A solid that is a plain box along the axes; it needs no lists.
 const BOX: [u32; 4] = [u32::MAX; 4];

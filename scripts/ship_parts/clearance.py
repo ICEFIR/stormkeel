@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from itertools import groupby
-from math import ceil
+from math import ceil, inf, nextafter
 
 import numpy as np
 
@@ -20,7 +20,9 @@ from ship_parts.motion import Node, Pose, moved, world_matrices
 def crossings_each(moving: list[np.ndarray], fixed: np.ndarray) -> list[int]:
     """For every set of moving triangles, the number of pairs with `fixed` ones that pass through each other."""
     moving, fixed = [ship_check.points("moving triangles", m, None, 3, 3) for m in moving], ship_check.points("fixed triangles", fixed, None, 3, 3)
-    if not len(fixed) or not any(map(len, moving)):
+    if not moving:
+        raise ValueError("no poses to look at")
+    if not len(fixed) or not any(map(len, moving)):  # nothing on one side, so nothing to cross
         return [0] * len(moving)
     # The program keeps one side in memory: whichever is smaller. The moving side is nudged off the grid all the same.
     swap = len(moving) == 1 and len(moving[0]) > len(fixed)
@@ -111,51 +113,70 @@ def corners(tracks: Tracks) -> list[float]:
     return sorted({float(f) for track in tracks.values() for f, _ in track})
 
 
-def _shown(s: Sweep, stretches: list[tuple[float, float]], gone: Callable[[float], set[str]]) -> list[tuple[int, str, float, float]]:
-    """(stretch, part, from, to) for every part that `gone` hides in some of a stretch, to the last bit of the moment."""
-    out, seen = [], {}
-
-    def hidden(t: float) -> set[str]:
-        if t not in seen:
-            seen[t] = gone(t)
-        return seen[t]
-
-    for i, (t0, t1) in enumerate(stretches):
-        for name in sorted((hidden(t0) | hidden(t1)) & s.by_name.keys()):
-            before, after = name in hidden(t0), name in hidden(t1)
-            if before and after:
-                out.append((i, name, t1, t0))
-                continue
-            a, b = t0, t1
-            while a < (m := (a + b) / 2) < b:
-                a, b = (m, b) if (name in hidden(m)) == before else (a, m)
-            out.append((i, name, b, t1) if before else (i, name, t0, a))  # first and last moment it is there
-    return out
+# When a part is there: from the first moment of each time until just before the second, in rising order. A part that
+# is not named is always there, one with no times never.
+Presence = dict[str, list[tuple[float, float]]]
 
 
-def check_motion(s: Sweep, tracks: Tracks, stretches: list[tuple[float, float]] | None = None, gone: Callable[[float], set[str]] = lambda t: set()) -> list[str]:
-    """Every part of the tree against every part that moves relative to it, both sides of the ship on their own.
+def absent(presence: Presence, t: float) -> set[str]:
+    """The parts that are not there at one moment."""
+    return {name for name, times in presence.items() if not any(a <= t < b for a, b in times)}
+
+
+def while_at_most(track: Track, limit: float) -> list[tuple[float, float]]:
+    """The times at which a track is not above `limit`, for `Presence`."""
+    out: list[tuple[float, float]] = []
+    begin = -inf if track[0][1] <= limit else None
+    for (t, v), (u, w) in zip(track, track[1:]):
+        if (v <= limit) != (w <= limit):
+            at = t + (u - t) * (limit - v) / (w - v)
+            if begin is None:
+                begin = at
+            else:
+                out.append((begin, nextafter(at, inf)))
+                begin = None
+    return [(a, b) for a, b in [*out, *([(begin, inf)] if begin is not None else [])] if a < b]
+
+
+def _shown(s: Sweep, presence: Presence, first: float, last: float) -> dict[str, list[tuple[float, float]]]:
+    """First and last frame of every time that begins or ends between `first` and `last`, as the program takes them."""
+    for name, times in presence.items():
+        if name not in s.by_name:
+            raise ValueError(f"{name}: there is no such part to hide")
+        if not all(a < b for a, b in times) or any(b > c for (_, b), (c, _) in zip(times, times[1:])):
+            raise ValueError(f"{name}: times must rise and not overlap, but are {times}")
+    return {name: [(max(a, first), min(nextafter(b, -inf), last)) for a, b in times if a <= last and b > first] for name, times in presence.items()}
+
+
+def check_motion(s: Sweep, tracks: Tracks, stretches: list[tuple[float, float]] | None = None, there: Presence = {}) -> list[str]:
+    """Every part of the tree against every part with a joint between them, both sides of the ship on their own.
 
     Every pair of convex solids is tested for shared volume, so faces on the same grid lines and solids inside
     one another count, and faces that only touch do not. A pair passes only when it is proved clear all the way:
     straight moves exactly, turns by limits on how far their paths can bend. Turning solids that come within about
-    0.0002 blocks without lying flush cannot be told from contact and are reported. Refused with an error: solids
-    thinner than 0.001 blocks, keys that jump on one frame, places beyond 100,000 blocks, and links whose target
-    comes too near to their pivot.
+    0.0002 blocks without lying flush cannot be told from contact and are reported.
 
-    Not compared: parts fixed to each other, and what `gone` hides, which must not come and go again within one
-    stretch. A part that appears inside another counts, also when both then rest. All stretches in one call share the
-    work between the threads.
+    Joints without a track stand at 0, and parts at rest are looked at like all others. Not compared: parts without
+    a joint between them, which are built as one piece, nodes that are only an effect, and a part while `there` says it
+    is away. `ship_check` lists what is accepted; anything else is an error. All stretches in one call share the work
+    between the threads.
     """
     if stretches is None:
-        ends = corners(tracks)
-        stretches = list(zip(ends, ends[1:]))
+        ends = corners(tracks) or [0.0]
+        stretches = list(zip(ends, ends[1:])) or [(ends[0], ends[0])]
+    if not stretches:
+        raise ValueError("no stretch of frames to look at")
     stretches = [(float(a), float(b)) for a, b in stretches]
-    used = {n.mesh: [ship_check.points(f"solid of {n.mesh}", f, None, None, 3) for f in s.meshes[n.mesh].solids] for n in s.nodes if n.mesh and not n.effect}
+    parts = [n for n in s.nodes if n.mesh and not n.effect]
+    if len(parts) < 2:
+        raise ValueError("there are no two parts to compare")
+    if bare := [n.name for n in parts if not s.meshes[n.mesh].solids]:
+        raise ValueError(f"parts without solids, which nothing could touch: {bare}")
+    used = {n.mesh: [ship_check.points(f"solid of {n.mesh}", f, None, None, 3) for f in s.meshes[n.mesh].solids] for n in parts}
     real = lambda h: (type(h) is dict and h.keys() == {"stretch", "part", "into", "at"} and type(h["stretch"]) is int and 0 <= h["stretch"] < len(stretches) and h["part"] in s.by_name and h["into"] in s.by_name
                       and ship_check.is_number(h["at"]) and stretches[h["stretch"]][0] <= h["at"] <= stretches[h["stretch"]][1])
     hits = ship_check.ask({
-        "check": "motion", "nodes": ship_check.nodes_sent(s.nodes), "tracks": {k: [(float(f), float(v)) for f, v in t] for k, t in tracks.items()}, "stretches": stretches, "shown": _shown(s, stretches, gone),
+        "check": "motion", "nodes": ship_check.nodes_sent(s.nodes), "tracks": {k: [(float(f), float(v)) for f, v in t] for k, t in tracks.items()}, "stretches": stretches, "shown": _shown(s, there, min(a for a, _ in stretches), max(b for _, b in stretches)),
         "meshes": [(k, [(sum(1 for _ in run), *shape) for shape, run in groupby(solids, lambda f: f.shape[:2])]) for k, solids in used.items()],
     }, [f for solids in used.values() for f in solids], found=lambda v: type(v) is list and all(map(real, v)))["found"]
     found: dict[tuple[str, str], list[float]] = {}

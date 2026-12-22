@@ -4,8 +4,8 @@ use std::collections::{BTreeMap, HashMap};
 
 use glam::{DAffine3, DMat3, DVec3};
 
-use crate::chain::WIDE;
 use crate::input::NodeSpec;
+use crate::limits::WIDE;
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Drive {
@@ -82,7 +82,7 @@ impl Nodes {
                 return fail("only mirrored, never stretched");
             }
             if s.at.iter().chain(s.slide.iter().flatten()).any(|v| v.abs() > WIDE) {
-                return fail(&format!("farther than {WIDE:e} blocks away"));
+                return fail(&format!("farther than {WIDE} blocks from the origin"));
             }
             let drive = match (s.travel, s.slide, axis(&s.axis)) {
                 (false, ..) => None,
@@ -90,6 +90,9 @@ impl Nodes {
                 (true, None, Some(axis)) => Some(Drive::Turn(axis)),
                 (true, None, None) => return fail("a joint needs an axis x, y or z, or a slide"),
             };
+            if !s.aim.is_empty() && s.aim_axis.abs() != 1.0 {
+                return fail(&format!("aim_axis must be 1 or -1, not {}", s.aim_axis));
+            }
             let aim = match (s.aim.as_str(), names.get(&s.aim), s.axis.as_str()) {
                 ("", ..) => None,
                 (_, None, _) => return fail("aims at a node that does not exist"),
@@ -127,8 +130,8 @@ impl Tracks {
             if track.is_empty() || track.windows(2).any(|w| w[0][0] >= w[1][0]) {
                 return Err(format!("track of {name:?}: needs at least one corner, and its frames must rise, without jumps"));
             }
-            if track.iter().flatten().any(|v| v.abs() > WIDE) {
-                return Err(format!("track of {name:?}: frames and values must stay within {WIDE:e} blocks or degrees"));
+            if track.iter().flatten().any(|v| v.abs() > 1e6) {
+                return Err(format!("track of {name:?}: frames and values must stay within a million; blocks and degrees even less"));
             }
             out[n] = Some(track);
         }
@@ -139,10 +142,6 @@ impl Tracks {
     pub fn moves(&self, node: usize, from: f64, to: f64) -> bool {
         let start = self.value(node, from);
         start != self.value(node, to) || self.0[node].iter().flatten().any(|c| from < c[0] && c[0] < to && c[1] != start)
-    }
-
-    pub fn driven(&self, node: usize) -> bool {
-        self.0[node].is_some()
     }
 
     /// Every frame at which a joint may change its rate.

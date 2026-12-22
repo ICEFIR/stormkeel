@@ -11,6 +11,7 @@ mod chain;
 mod crossings;
 mod input;
 mod joints;
+mod limits;
 mod motion;
 #[cfg(test)]
 mod random;
@@ -20,7 +21,6 @@ mod sources;
 mod tree;
 mod work;
 
-use std::collections::BTreeMap;
 use std::io::{BufRead, Write, stdin, stdout};
 use std::process::{ExitCode, exit};
 
@@ -61,11 +61,8 @@ fn prepare(Request { points, check }: Request, from: &mut impl BufRead, threads:
             let meshes = meshes.into_iter().map(|(name, runs)| Ok((name, solids::Solids::read(&runs, &mut numbers)?))).collect::<Result<_, String>>()?;
             let nodes = Nodes::new(nodes)?;
             let tracks = Tracks::new(&nodes, tracks)?;
-            let mut seen = BTreeMap::new();
-            for (stretch, node, from, to) in shown {
-                seen.insert((stretch, nodes.find(&node)?), (from, to));
-            }
-            let moves = motion::Moves { nodes, tracks, meshes, stretches, shown: seen };
+            let shown = shown.into_iter().map(|(node, times)| Ok((nodes.find(&node)?, times))).collect::<Result<_, String>>()?;
+            let moves = motion::Moves { nodes, tracks, meshes, stretches, shown };
             Ok(Box::new(move || json(Found { found: moves.check(threads)? })))
         }
         Check::Certify { nodes, ranges, parts, fixed, frame, gap } => {

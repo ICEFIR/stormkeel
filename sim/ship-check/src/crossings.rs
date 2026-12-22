@@ -10,15 +10,16 @@ use crate::work;
 
 type Triangle = [DVec3; 3];
 
-/// Breaks exact alignment, where a crossing would look like contact.
-const NUDGE: DVec3 = DVec3::new(0.0021, 0.0017, 0.0013);
-const EPS: f64 = 1e-6;
+/// Shifts that break exact alignment, where a crossing would look like contact, each with the share of a triangle
+/// along its rim that does not count. The first is wider than some plates are thick and could carry one right out of
+/// another; the second is a tenth of the thinnest that `limits` allows and catches those.
+const NUDGES: [(DVec3, f64); 2] = [(DVec3::new(0.0021, 0.0017, 0.0013), 1e-6), (DVec3::new(0.000105, 0.000085, 0.000065), 1e-9)];
 /// Other triangles in memory at a time, and how many of them one thread takes at once.
 const BATCH: usize = 1 << 16;
 const SHARE: usize = 1 << 11;
 
 /// Whether the segment p-q passes through the inside of triangle t.
-fn pierces(p: DVec3, q: DVec3, t: &Triangle) -> bool {
+fn pierces(p: DVec3, q: DVec3, t: &Triangle, rim: f64) -> bool {
     let (a, u, v) = (t[0], t[1] - t[0], t[2] - t[0]);
     let n = u.cross(v);
     let (dp, dq) = ((p - a).dot(n), (q - a).dot(n));
@@ -28,24 +29,29 @@ fn pierces(p: DVec3, q: DVec3, t: &Triangle) -> bool {
     let w = p + (q - p) * (dp / (dp - dq)) - a;
     let nn = n.dot(n).max(1e-18);
     let (b, c) = (u.cross(w).dot(n) / nn, w.cross(v).dot(n) / nn);
-    b > EPS && c > EPS && b + c < 1.0 - EPS
+    b > rim && c > rim && b + c < 1.0 - rim
 }
 
-fn cross(a: &Triangle, b: &Triangle) -> bool {
-    (0..3).any(|k| pierces(a[k], a[(k + 1) % 3], b) || pierces(b[k], b[(k + 1) % 3], a))
+/// Whether two triangles cross when `a` is moved by either nudge, one way or the other.
+fn cross(a: &Triangle, b: &Triangle, way: f64) -> bool {
+    NUDGES.iter().any(|&(nudge, rim)| {
+        let a = a.map(|p| p + nudge * way);
+        (0..3).any(|k| pierces(a[k], a[(k + 1) % 3], b, rim) || pierces(b[k], b[(k + 1) % 3], &a, rim))
+    })
 }
 
 /// For every set of triangles, how many pairs with the others pass through each other.
 ///
 /// The others stream past a tree of the sets, so a hull of any size needs no room.
 pub fn count(sets: &[usize], others: usize, nudge_others: bool, numbers: &mut Numbers<impl Read>, threads: usize) -> Result<Vec<u64>, String> {
-    let (nudge, nudge_other) = if nudge_others { (DVec3::ZERO, NUDGE) } else { (NUDGE, DVec3::ZERO) };
+    let way = if nudge_others { -1.0 } else { 1.0 };
+    let reach = NUDGES[0].0.max_element();
     let mut set = Vec::new();
     let mut parts: Vec<Triangle> = Vec::new();
     for (k, &n) in sets.iter().enumerate() {
         for _ in 0..n {
             set.push(k as u32);
-            parts.push([numbers.point()? + nudge, numbers.point()? + nudge, numbers.point()? + nudge]);
+            parts.push([numbers.point()?, numbers.point()?, numbers.point()?]);
         }
     }
     let boxes: Vec<Aabb> = parts.iter().map(|t| Aabb::around(*t)).collect();
@@ -56,16 +62,16 @@ pub fn count(sets: &[usize], others: usize, nudge_others: bool, numbers: &mut Nu
     while left > 0 {
         batch.clear();
         for _ in 0..left.min(BATCH) {
-            batch.push([numbers.point()? + nudge_other, numbers.point()? + nudge_other, numbers.point()? + nudge_other]);
+            batch.push([numbers.point()?, numbers.point()?, numbers.point()?]);
         }
         left -= batch.len();
         let shares: Vec<&[Triangle]> = batch.chunks(SHARE).collect();
         let hits = work::each(threads, shares.len(), |i| {
             let mut hits = Vec::new();
             for f in shares[i] {
-                let near = Aabb::around(*f);
+                let near = Aabb::around(*f).grown(reach);
                 tree.search(near, |m, _| {
-                    if boxes[m as usize].meets(&near) && cross(&parts[m as usize], f) {
+                    if boxes[m as usize].meets(&near) && cross(&parts[m as usize], f, way) {
                         hits.push(set[m as usize]);
                     }
                     true
@@ -109,7 +115,7 @@ mod tests {
         let (sets, fixed) = ([some(300), vec![], some(200)], some(5000));
         let want: Vec<u64> = sets
             .iter()
-            .map(|s| s.iter().map(|a| fixed.iter().filter(|b| cross(&a.map(|p| p + NUDGE), b)).count() as u64).sum())
+            .map(|s| s.iter().map(|a| fixed.iter().filter(|b| cross(a, b, 1.0)).count() as u64).sum())
             .collect();
         assert!(want[0] > 100 && want[1] == 0);
         assert_eq!(counted(&sets, &fixed, 1), want);

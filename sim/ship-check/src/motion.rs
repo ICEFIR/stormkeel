@@ -11,10 +11,11 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use glam::{DAffine3, DVec3};
 use serde::Serialize;
 
-use crate::chain::{Chain, ROUND, Stand};
+use crate::chain::{Chain, Stand};
 use crate::joints::{Nodes, Tracks};
+use crate::limits::{ROUND, TOUCH, WIDE};
 use crate::reach::{Reach, Swing, bend, speed};
-use crate::solids::{Solid, Solids, TOUCH, extent};
+use crate::solids::{Solid, Solids, extent};
 use crate::tree::Aabb;
 use crate::work;
 
@@ -28,8 +29,8 @@ pub struct Moves {
     pub tracks: Tracks,
     pub meshes: HashMap<String, Solids>,
     pub stretches: Vec<[f64; 2]>,
-    /// (stretch, node) to the first and last frame at which the node is there; never if they are the wrong way round.
-    pub shown: BTreeMap<(usize, usize), (f64, f64)>,
+    /// For nodes that are not always there, the first and last frame of every time that they are.
+    pub shown: BTreeMap<usize, Vec<[f64; 2]>>,
 }
 
 /// The first moment in a stretch at which one part cuts into another.
@@ -57,6 +58,7 @@ struct Pair {
     to: f64,
 }
 
+#[derive(Clone, Copy)]
 struct Found {
     at: f64,
     /// Whether the two moved against each other then.
@@ -147,9 +149,15 @@ impl Moves {
                 return Err(format!("a stretch runs backwards, from {a} to {b}"));
             }
         }
-        for n in self.nodes.all.iter().filter(|n| !n.effect) {
-            if let Some(m) = n.mesh.as_ref().filter(|m| !self.meshes.contains_key(*m)) {
-                return Err(format!("node {:?} wants mesh {m:?}, which was not sent", n.name));
+        if self.stretches.is_empty() {
+            return Err("there is no stretch of frames to look at".into());
+        }
+        if (0..self.nodes.all.len()).filter(|&n| self.compared(n)).count() < 2 {
+            return Err("there are no two parts to compare".into());
+        }
+        for n in (0..self.nodes.all.len()).filter(|&n| self.compared(n)) {
+            if self.solids(n).is_none() {
+                return Err(format!("part {:?} has no solids, so nothing could touch it", self.nodes.all[n].name));
             }
         }
         let corners = self.tracks.corners();
@@ -166,7 +174,10 @@ impl Moves {
         let mut first = BTreeMap::new();
         for (p, f) in pairs.iter().zip(found) {
             if let Some(f) = f {
-                first.entry((p.stretch, p.a.min(p.b), p.a.max(p.b))).or_insert((p, f));
+                let earliest = first.entry((p.stretch, p.a.min(p.b), p.a.max(p.b))).or_insert((p, f));
+                if f.at < earliest.1.at {
+                    *earliest = (p, f);
+                }
             }
         }
         // Parts that stay in contact at rest are told once: where they came to it, or here if they began that way.
@@ -175,18 +186,24 @@ impl Moves {
         Ok(hits.map(|(_, (p, f))| Hit { stretch: p.stretch, part: self.nodes.all[p.a].name.clone(), into: self.nodes.all[p.b].name.clone(), at: f.at }).collect())
     }
 
+    /// Whether a node is a part: it has a mesh and is not just smoke or light.
+    fn compared(&self, node: usize) -> bool {
+        self.nodes.all[node].mesh.is_some() && !self.nodes.all[node].effect
+    }
+
     fn solids(&self, node: usize) -> Option<&Solids> {
         self.nodes.all[node].mesh.as_ref().and_then(|m| self.meshes.get(m)).filter(|s| !s.boxes.is_empty())
     }
 
-    /// When the node is there during a cut, first and last frame.
-    fn seen(&self, cut: &Cut, node: usize) -> Option<(f64, f64)> {
-        let (from, to) = self.shown.get(&(cut.stretch, node)).map_or((cut.from, cut.to), |&(from, to)| (from.max(cut.from), to.min(cut.to)));
-        (from <= to).then_some((from, to))
+    /// Every time the node is there during a cut, first and last frame.
+    fn seen(&self, cut: &Cut, node: usize) -> Vec<(f64, f64)> {
+        let whole = [[cut.from, cut.to]];
+        let times = self.shown.get(&node).map_or(&whole[..], Vec::as_slice);
+        times.iter().map(|&[from, to]| (from.max(cut.from), to.min(cut.to))).filter(|(from, to)| from <= to).collect()
     }
 
     fn chain(&self, node: usize, frame: Option<usize>) -> Chain {
-        Chain::new(&self.nodes, node, frame, &|n| self.tracks.driven(n))
+        Chain::new(&self.nodes, node, frame, &|_| true)
     }
 
     fn stand(&self, chain: &Chain, t0: f64, t1: f64) -> Result<Option<Stand>, String> {
@@ -209,15 +226,23 @@ impl Moves {
     fn pairs(&self, cut: &Cut) -> Result<Vec<Pair>, String> {
         let mut parts = vec![];
         for n in 0..self.nodes.all.len() {
-            if let (false, Some(solids), Some((from, to))) = (self.nodes.all[n].effect, self.solids(n), self.seen(cut, n)) {
-                parts.push((n, from, to, self.room(&self.chain(n, None), &solids.tree.bounds(0), from, to)?, solids.boxes.len()));
+            if !self.compared(n) {
+                continue;
+            }
+            let Some(solids) = self.solids(n) else { return Err("a part lost its solids".into()) };
+            for (from, to) in self.seen(cut, n) {
+                let room = self.room(&self.chain(n, None), &solids.tree.bounds(0), from, to)?;
+                if room.lo.min_element() < -WIDE || room.hi.max_element() > WIDE {
+                    return Err(format!("part {:?} gets more than {WIDE} blocks away from the origin", self.nodes.all[n].name));
+                }
+                parts.push((n, from, to, room, solids.boxes.len()));
             }
         }
         let mut out = vec![];
         for (i, &(a, a0, a1, ref room, size)) in parts.iter().enumerate() {
             for &(b, b0, b1, ref other, more) in &parts[i + 1..] {
                 let (from, to) = (a0.max(b0), a1.min(b1));
-                if from <= to && room.meets(other) {
+                if a != b && from <= to && room.meets(other) {
                     let (a, b) = if size <= more { (a, b) } else { (b, a) };
                     out.push(Pair { stretch: cut.stretch, a, b, from, to });
                 }
@@ -227,10 +252,10 @@ impl Moves {
     }
 
     fn hit(&self, p: &Pair) -> Result<Option<Found>, String> {
-        let (Some(sa), Some(sb)) = (self.solids(p.a), self.solids(p.b)) else { return Ok(None) };
+        let (Some(sa), Some(sb)) = (self.solids(p.a), self.solids(p.b)) else { return Err("a part lost its solids".into()) };
         let chain = self.chain(p.a, Some(p.b));
-        if !chain.any(&|n| self.tracks.driven(n)) {
-            return Ok(None); // fixed to each other
+        if !chain.any(&|_| true) {
+            return Ok(None); // no joint between them: they are built as one piece
         }
         let [t0, t1] = self.stretches[p.stretch];
         let moving = chain.any(&|n| self.tracks.moves(n, t0, t1));
@@ -298,7 +323,7 @@ mod tests {
     use crate::joints::tests::spec;
     use crate::random::Random;
     use crate::reach::{Where, stand};
-    use crate::solids::THIN;
+    use crate::limits::THIN;
 
     fn mesh(boxes: &[Aabb]) -> Solids {
         let raw: Vec<u8> = boxes
@@ -384,8 +409,8 @@ mod tests {
             let mut shown = BTreeMap::new();
             if round % 3 == 0 {
                 let from = r.within(1.0, 2.0);
-                shown.insert((1, 2), (from, from + [0.3, 1e-3, 1e-9, 0.0][round / 3 % 4]));
-                shown.insert((0, 1), [(0.0, 1e-10), (1.0, 1.0), (1.0, 0.0)][round / 3 % 3]);
+                shown.insert(2, vec![[0.1, 0.1 + r.within(0.0, 0.2)], [from, from + [0.3, 1e-3, 1e-9, 0.0][round / 3 % 4]]]);
+                shown.insert(1, [vec![[0.0, 1e-10], [0.2, 0.25], [1.0, 1.9]], vec![[0.7, 0.7], [1.2, 1.3]], vec![]][round / 3 % 3].clone());
             }
             let stretches = if round % 7 == 0 { vec![[0.0, 1.0], [1.0, 2.0]] } else { vec![[0.0, 0.7], [0.7, 2.0]] };
             let moves = Moves { tracks: Tracks::new(&nodes, tracks).unwrap(), nodes, meshes, stretches, shown };
@@ -394,7 +419,7 @@ mod tests {
             let hits = match hits {
                 Ok(hits) => hits,
                 Err(why) => {
-                    assert!(why.contains("comes too near"), "{why}");
+                    assert!(why.contains("comes nearer than 0.01"), "{why}");
                     refused += 1;
                     continue;
                 }
@@ -410,13 +435,14 @@ mod tests {
                 for (a, b) in [(0, 1), (0, 2), (1, 2), (0, 3), (1, 3), (2, 3)] {
                     let of_pair: Vec<&Hit> = hits.iter().filter(|h| of(h) == [a, b] || of(h) == [b, a]).collect();
                     let cut = Cut { stretch, from: t0, to: t1 };
-                    let (Some((a0, a1)), Some((b0, b1))) = (moves.seen(&cut, a), moves.seen(&cut, b)) else { continue };
-                    let (from, to) = (a0.max(b0), a1.min(b1));
-                    if from > to {
-                        continue;
+                    let mut first = None;
+                    for ((a0, a1), (b0, b1)) in moves.seen(&cut, a).into_iter().flat_map(|x| moves.seen(&cut, b).into_iter().map(move |y| (x, y))) {
+                        let (from, to) = (a0.max(b0), a1.min(b1));
+                        if from <= to {
+                            brief += usize::from(to - from < 1e-3);
+                            first = first.or_else(|| (0..=150).map(|k| from + (to - from) * k as f64 / 150.0).find(|&t| moves.gap(a, b, t) < -1.1 * TOUCH));
+                        }
                     }
-                    brief += usize::from(to - from < 1e-3);
-                    let first = (0..=150).map(|k| from + (to - from) * k as f64 / 150.0).find(|&t| moves.gap(a, b, t) < -1.1 * TOUCH);
                     let rests = !moves.chain(a, Some(b)).any(&|n| moves.tracks.moves(n, t0, t1));
                     match (first, of_pair.iter().find(|h| h.stretch == stretch || (rests && h.stretch < stretch))) {
                         (Some(t), None) => panic!("round {round}: {a} and {b} meet at {t}, but {of_pair:?}"),

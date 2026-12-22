@@ -6,10 +6,8 @@ use std::io::{BufRead, Read};
 use glam::DVec3;
 use serde::Deserialize;
 
-use crate::chain::WIDE;
+use crate::limits::WIDE;
 
-/// Farther out than this, rounding could rival the tolerances.
-const FARTHEST: f64 = WIDE;
 const POINT: usize = 24;
 const CHUNK: usize = POINT << 13;
 const EARLY: &str = "bad request: the numbers end too early";
@@ -38,8 +36,8 @@ pub enum Check {
         nodes: Vec<NodeSpec>,
         tracks: BTreeMap<String, Vec<[f64; 2]>>,
         stretches: Vec<[f64; 2]>,
-        /// (stretch, node, from, to): the node is only there between these two frames.
-        shown: Vec<(usize, String, f64, f64)>,
+        /// A node that is not always there: the first and last frame of every time that it is.
+        shown: BTreeMap<String, Vec<[f64; 2]>>,
         meshes: Vec<(String, Vec<[usize; 3]>)>,
     },
     /// Boxes carried by nodes against `fixed` boxes, over every pose inside `ranges`.
@@ -108,6 +106,6 @@ impl<R: Read> Numbers<R> {
         self.next += POINT;
         let at = |k: usize| f64::from_le_bytes([raw[k], raw[k + 1], raw[k + 2], raw[k + 3], raw[k + 4], raw[k + 5], raw[k + 6], raw[k + 7]]);
         let p = DVec3::new(at(0), at(8), at(16));
-        if p.abs().cmple(DVec3::splat(FARTHEST)).all() { Ok(p) } else { Err(format!("bad request: point {p} is not within {FARTHEST:e} blocks")) }
+        if p.abs().cmple(DVec3::splat(WIDE)).all() { Ok(p) } else { Err(format!("point {p} is not within {WIDE} blocks of the origin")) }
     }
 }

@@ -52,7 +52,7 @@ class ShipCheckTests(unittest.TestCase):
         with self.assertRaisesRegex(ship_check.ShipCheckError, "not a joint"):
             cube = BlockMesh()
             cube.box((0, 1), (0, 1), (0, 1), "iron")
-            check_motion(Sweep({"A": cube}, [Node("A", mesh="A")]), {"A": [(0, 0), (1, 1)]})
+            check_motion(Sweep({"A": cube}, [Node("A", mesh="A"), Node("B", mesh="A")]), {"A": [(0, 0), (1, 1)]})
         self.assertEqual(crossings(SPIKE, FLOOR), 1)
 
     def test_the_program_ends_with_an_error_and_never_a_panic(self) -> None:

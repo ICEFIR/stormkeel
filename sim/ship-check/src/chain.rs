@@ -3,12 +3,9 @@
 use glam::{DAffine3, DVec3};
 
 use crate::joints::{Drive, Nodes, back, turn};
+use crate::limits::{DEEPEST, MOST_TURN, NEAREST, ROUND, WIDE};
 use crate::reach::{Reach, Swing};
 
-/// Nothing may be farther than this from the origin of a part it is compared with. Within it all rounding stays
-/// below `ROUND`, which every proof allows for.
-pub const WIDE: f64 = 1e5;
-pub const ROUND: f64 = 1e-6;
 /// A target must stay this many times farther from the pivot of its link than it moves in one step of a proof.
 const CALM: f64 = 2.0;
 
@@ -100,6 +97,9 @@ impl Chain {
     /// The part in the middle of a step. `values` gives each joint its middle value and what it adds until the end
     /// of the step, at a constant rate. `None` when an aimed link turns too fast to follow in one step.
     pub fn stand(&self, nodes: &Nodes, values: &impl Fn(usize) -> (f64, f64)) -> Result<Option<Stand>, String> {
+        if self.steps.len() > DEEPEST {
+            return Err(format!("a part hangs on more than {DEEPEST} joints"));
+        }
         let mut m = DAffine3::IDENTITY;
         let mut joints = Vec::with_capacity(self.steps.len());
         for s in &self.steps {
@@ -116,8 +116,8 @@ impl Chain {
                             Swing { turns: false, way: m.transform_vector3(way), pivot: m.translation, rate: s.sign * more, half: more.abs(), bend: 0.0 }
                         }
                         Drive::Turn(axis) => {
-                            if middle.abs() + more.abs() > WIDE {
-                                return Err(format!("joint {:?} turns by more than {WIDE:e} degrees", nodes.all[*node].name));
+                            if middle.abs() + more.abs() > MOST_TURN {
+                                return Err(format!("joint {:?} turns by more than {MOST_TURN} degrees", nodes.all[*node].name));
                             }
                             let rate = more.to_radians();
                             Swing { turns: true, way: m.transform_vector3(axis) * hand, pivot: m.translation, rate: s.sign * rate, half: rate.abs(), bend: 0.0 }
@@ -133,14 +133,16 @@ impl Chain {
                     // Across the axis the link must point at (c, s) of its target.
                     let ((s_, c), (vs, vc)) = if *axis == DVec3::X { ((-d.y, d.z), (-v.y, v.z)) } else { ((d.x, d.z), (v.x, v.z)) };
                     let far = s_.hypot(c);
-                    if far <= CALM * (stray + ROUND) {
-                        if stray < ROUND {
-                            return Err(format!("the target of link {:?} comes too near to the pivot of the link to tell where it points", nodes.all[*node].name));
-                        }
+                    let least = far - stray - ROUND;
+                    if far < NEAREST || (least < NEAREST && stray < NEAREST / 100.0) {
+                        return Err(format!("the target of link {:?} comes nearer than {NEAREST} blocks to the pivot of the link", nodes.all[*node].name));
+                    }
+                    if least < NEAREST || far < CALM * stray {
                         return Ok(None);
                     }
-                    let least = far - stray - ROUND;
-                    let (half, bend) = (speed / least, bend / least + (speed / least).powi(2));
+                    // How far off the direction may be, because either end may be off by `ROUND`.
+                    let slack = 2.0 * ROUND / least;
+                    let (half, bend) = (speed / least + slack, bend / least + (speed / least).powi(2) + 2.0 * slack);
                     let rate = (vs * c - s_ * vc) / (far * far);
                     let swing = Swing { turns: true, way: m.transform_vector3(*axis) * hand, pivot: m.translation, rate: s.sign * rate, half, bend };
                     (swing, turn(*axis, s.sign * s_.atan2(c)))
@@ -157,7 +159,7 @@ impl Chain {
 }
 
 fn near(at: DVec3) -> Result<(), String> {
-    if at.length() <= WIDE { Ok(()) } else { Err(format!("a joint carries a part more than {WIDE:e} blocks away")) }
+    if at.length() <= WIDE { Ok(()) } else { Err(format!("a joint carries a part more than {WIDE} blocks away")) }
 }
 
 #[cfg(test)]
@@ -212,10 +214,38 @@ mod tests {
     #[test]
     fn what_cannot_be_reckoned_is_refused() {
         let slide = |name: &str, parent, way: f64| NodeSpec { slide: Some([way, 0.0, 0.0]), travel: true, ..spec(name, parent) };
-        let nodes = Nodes::new(vec![slide("out", None, 9e4), slide("in", Some("out"), -9e4)]).unwrap();
+        let nodes = Nodes::new(vec![slide("out", None, 4e3), slide("in", Some("out"), -4e3)]).unwrap();
         let chain = Chain::new(&nodes, 1, None, &|_| true);
         assert!(chain.stand(&nodes, &|_| (1.0, 0.0)).is_ok());
-        assert!(chain.stand(&nodes, &|_| (1.2, 0.0)).is_err()); // comes back, but by way of a place too far out
+        assert!(chain.stand(&nodes, &|_| (1.1, 0.0)).is_err()); // comes back, but by way of a place too far out
         assert!(chain.stand(&nodes, &|_| (0.6, 0.6)).is_err());
+    }
+
+    /// The same place by way of the limits and directly. Out to a far pivot, round and back by the same angle, and back
+    /// again leaves nothing but the rounding; all lengths are sums of powers of two, so the direct way is exact.
+    #[test]
+    fn rounding_stays_far_below_what_the_proofs_allow() {
+        let mut r = Random(4096);
+        let exact = |v: DVec3| (v * 1024.0).round() / 1024.0;
+        let mut worst = 0.0f64;
+        for round in 0..200 {
+            let (mut specs, mut values) = (vec![], vec![]);
+            let mut parent: Option<String> = None;
+            for k in 0..DEEPEST / 2 {
+                let (far, axis, turn) = (exact(r.point(2300.0)), ["x", "y", "z"][(k + round) % 3], r.within(-0.999 * MOST_TURN, 0.999 * MOST_TURN));
+                let names = [format!("out {k}"), format!("back {k}"), format!("home {k}")];
+                specs.push(NodeSpec { at: far.to_array(), axis: axis.into(), travel: true, ..spec(&names[0], parent.as_deref()) });
+                specs.push(NodeSpec { axis: axis.into(), travel: true, ..spec(&names[1], Some(&names[0])) });
+                specs.push(NodeSpec { at: (-far).to_array(), ..spec(&names[2], Some(&names[1])) });
+                values.extend([turn, -turn, 0.0]);
+                parent = Some(names[2].clone());
+            }
+            let last = specs.len() - 1;
+            let nodes = Nodes::new(specs).unwrap();
+            let stand = Chain::new(&nodes, last, None, &|_| true).stand(&nodes, &|n| (values[n], 0.0)).unwrap().unwrap();
+            let corner = r.point(1.0).normalize() * WIDE;
+            worst = worst.max(stand.place.transform_point3(corner).distance(corner));
+        }
+        assert!(worst > 0.0 && worst < ROUND / 10.0, "off by {worst}");
     }
 }
