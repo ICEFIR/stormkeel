@@ -106,7 +106,7 @@ public record LineModel(List<Layer> layers) implements IUnbakedGeometry<LineMode
             List<BakedQuad> quads = new ArrayList<>();
             for (int i = 0; i < layers.size(); i++) {
                 Layer layer = layers.get(i);
-                Brush brush = new Brush(piece.strand(), sprites.get(i), layer.light, quads);
+                Brush brush = new Brush(piece.strand(), layer.height, sprites.get(i), layer.light, quads);
                 for (LineBoxes.Box box : LineBoxes.of(piece, layer.width, layer.height)) {
                     brush.box(box);
                 }
@@ -151,7 +151,9 @@ public record LineModel(List<Layer> layers) implements IUnbakedGeometry<LineMode
     }
 
     /** Turns boxes that lie on a strand's surface into quads. */
-    private record Brush(Strand strand, TextureAtlasSprite sprite, int light, List<BakedQuad> quads) {
+    private record Brush(Strand strand, int height, TextureAtlasSprite sprite, int light, List<BakedQuad> quads) {
+        private static final double SET_BACK = 0.05;   // sixteenths
+
         /** Point at `a` along `u`, `b` along `v` and `h` above the surface, in blocks. */
         private Vector3f point(LineBoxes.Box box, double a, double b, double h) {
             double deep = box.level() != null ? box.level() : LineBoxes.depth(strand.surface(), box.u(), box.v(), a, b);
@@ -169,7 +171,8 @@ public record LineModel(List<Layer> layers) implements IUnbakedGeometry<LineMode
                 quad(v.getOpposite(), x, new double[][] {{a0, b0, h0}, {a1, b0, h0}, {a1, b0, h1}, {a0, b0, h1}}, 0, 2);
             }
             if (x.open().contains(v)) {
-                quad(v, x, new double[][] {{a0, b1, h0}, {a1, b1, h0}, {a1, b1, h1}, {a0, b1, h1}}, 0, 2);
+                double b = v == strand.side() ? b1 - SET_BACK * height : b1;   // the layers of a half line end in one plane; the lower one has to win there
+                quad(v, x, new double[][] {{a0, b, h0}, {a1, b, h0}, {a1, b, h1}, {a0, b, h1}}, 0, 2);
             }
             if (x.open().contains(u.getOpposite())) {
                 quad(u.getOpposite(), x, new double[][] {{a0, b0, h0}, {a0, b1, h0}, {a0, b1, h1}, {a0, b0, h1}}, 1, 2);
