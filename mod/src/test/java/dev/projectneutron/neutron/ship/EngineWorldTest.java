@@ -16,6 +16,7 @@ import java.lang.reflect.Method;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -297,7 +298,11 @@ class EngineWorldTest {
         assertEquals(IllegalStateException.class, thrown.get().getClass());
     }
 
-    /** As many ships as may be, each with a helm and a push, and every number of the result read. */
+    /**
+     * As many ships as may be, each with a helm and a push, and every number of the result read. Java itself takes some
+     * memory while it gets warm, and when that ends is chance. So this waits for five rounds in a row without a single
+     * byte, but not for ever: a tick that makes garbage never gets there.
+     */
     @Test
     void aWarmTickMakesNoGarbage() throws EngineFault {
         var threads = (com.sun.management.ThreadMXBean) ManagementFactory.getThreadMXBean();
@@ -305,27 +310,34 @@ class EngineWorldTest {
             for (int id = 0; id < EngineWorld.MAX_SHIPS; id++) {
                 world.insert(id, MATERIALS, new Blocks().add(0, 0, 0, 1), new Vector3d(50 * id, 0, 0), LEVEL, NONE, NONE);
             }
-            Vector3d into = new Vector3d();
-            Quaterniond turn = new Quaterniond();
-            long before = 0;
-            double sum = 0;
-            for (int tick = 0; tick < 200; tick++) {
-                if (tick == 100) {
-                    before = threads.getCurrentThreadAllocatedBytes();
-                }
-                for (int id = 0; id < EngineWorld.MAX_SHIPS; id++) {
-                    world.steer(id, NONE, LEVEL, 5, 0.5, 1);
-                    world.push(id, NONE, NONE);
-                }
-                EngineWorld.Ships ships = world.tick();
-                for (int i = 0; i < ships.count(); i++) {
-                    sum += ships.id(i) + ships.blocks(i) + ships.mass(i) + ships.position(i, into).x + ships.attitude(i, turn).w
-                        + ships.centre(i, into).x + ships.velocity(i, into).x + ships.spin(i, into).x;
-                }
+            long[] bytes = new long[40];
+            int clean = 0;
+            for (int round = 0; round < bytes.length && clean < 5; round++) {
+                long before = threads.getCurrentThreadAllocatedBytes();
+                assertTrue(steerAndReadAll(world, 50) > 0);
+                bytes[round] = threads.getCurrentThreadAllocatedBytes() - before;
+                clean = bytes[round] == 0 ? clean + 1 : 0;
             }
-            assertEquals(0, threads.getCurrentThreadAllocatedBytes() - before, "bytes in 100 ticks");
-            assertTrue(sum > 0);
+            assertEquals(5, clean, () -> "rounds in a row without garbage; bytes per round of 50 ticks: " + Arrays.toString(bytes));
         }
+    }
+
+    private static double steerAndReadAll(EngineWorld world, int ticks) throws EngineFault {
+        Vector3d into = new Vector3d();
+        Quaterniond turn = new Quaterniond();
+        double sum = 0;
+        for (int tick = 0; tick < ticks; tick++) {
+            for (int id = 0; id < EngineWorld.MAX_SHIPS; id++) {
+                world.steer(id, NONE, LEVEL, 5, 0.5, 1);
+                world.push(id, NONE, NONE);
+            }
+            EngineWorld.Ships ships = world.tick();
+            for (int i = 0; i < ships.count(); i++) {
+                sum += ships.id(i) + ships.blocks(i) + ships.mass(i) + ships.position(i, into).x + ships.attitude(i, turn).w
+                    + ships.centre(i, into).x + ships.velocity(i, into).x + ships.spin(i, into).x;
+            }
+        }
+        return sum;
     }
 
     @Test
