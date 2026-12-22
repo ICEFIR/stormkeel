@@ -7,7 +7,6 @@ that only touch, sharing up to 0.0001 blocks of depth, are not reported by eithe
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
-from itertools import groupby
 from math import ceil, inf, nextafter
 
 import numpy as np
@@ -18,24 +17,33 @@ from ship_parts.motion import Node, Pose, moved, world_matrices
 
 
 class Matter:
-    """Convex solids where they stand in one pose, grouped by faces and corners per face."""
+    """Convex solids where they stand in one pose, grouped by faces and corners per face. Never empty by accident."""
 
-    def __init__(self, groups: dict[tuple[int, int], np.ndarray] | None = None):
-        self.groups = groups or {}  # (N, faces, corners, 3) each
+    def __init__(self, groups: dict[tuple[int, int], np.ndarray]):
+        if not any(map(len, groups.values())):
+            raise ValueError("no solids; say `Matter.nothing()` if that is meant")
+        self.groups = groups  # (N, faces, corners, 3) each
 
     @classmethod
-    def of(cls, mesh: BlockMesh) -> Matter:
-        shapes: dict[tuple[int, int], list[np.ndarray]] = {}
-        for f in mesh.solids:
-            shapes.setdefault(f.shape[:2], []).append(f)
-        return cls({k: np.stack(v) for k, v in shapes.items()})
+    def nothing(cls) -> Matter:
+        """Empty space, for a caller who means it."""
+        out = cls.__new__(cls)
+        out.groups = {}
+        return out
+
+    @classmethod
+    def of(cls, mesh: BlockMesh, name: str = "this mesh") -> Matter:
+        """All the matter of a mesh, proved to be behind everything that it draws: the only way from a mesh to matter."""
+        return _proved(_copied(mesh), mesh.triangles(), name)
 
     @classmethod
     def join(cls, parts: Iterable[Matter]) -> Matter:
-        shapes: dict[tuple[int, int], list[np.ndarray]] = {}
+        parts, shapes = list(parts), {}
         for p in parts:
             for k, v in p.groups.items():
                 shapes.setdefault(k, []).append(v)
+        if parts and not shapes:
+            return cls.nothing()
         return cls({k: np.concatenate(v) for k, v in shapes.items()})
 
     def __add__(self, other: Matter) -> Matter:
@@ -45,23 +53,49 @@ class Matter:
         return sum(map(len, self.groups.values()))
 
     def moved(self, matrix: np.ndarray) -> Matter:
-        return Matter({k: moved(v, matrix) for k, v in self.groups.items()})
+        return Matter({k: moved(v, matrix) for k, v in self.groups.items()}) if len(self) else self
 
     def farthest(self, centre: np.ndarray) -> float:
         """Distance from `centre` to the farthest corner."""
         return max(float(np.linalg.norm(v - centre, axis=-1).max()) for v in self.groups.values())
 
     def near(self, centre: np.ndarray, reach: float) -> Matter:
-        """The solids that a part sweeping `reach` around `centre` could touch."""
+        """The solids that a part sweeping `reach` around `centre` could touch; `nothing` if all are farther away."""
         out = {k: v[((v.max((1, 2)) > centre - reach) & (v.min((1, 2)) < centre + reach)).all(1)] for k, v in self.groups.items()}
-        return Matter({k: v for k, v in out.items() if len(v)})
+        return Matter(found) if (found := {k: v for k, v in out.items() if len(v)}) else Matter.nothing()
 
     def runs(self) -> list[tuple[int, int, int]]:
         return [v.shape[:3] for v in self.groups.values()]
 
 
+def _copied(mesh: BlockMesh) -> dict[tuple[int, int], np.ndarray]:
+    """The solids of a mesh as they are now, grouped as in `Matter`. What the mesh draws may be something else."""
+    shapes: dict[tuple[int, int], list[np.ndarray]] = {}
+    for f in mesh.solids:
+        shapes.setdefault(f.shape[:2], []).append(f)
+    out = {k: np.stack(v) for k, v in shapes.items()}
+    for v in out.values():
+        v.flags.writeable = False
+    return out
+
+
+def _proved(solids: dict[tuple[int, int], np.ndarray], drawn: np.ndarray, name: str) -> Matter:
+    """The matter of `name`, once each triangle it draws is proved to have one of its solids right behind it."""
+    if not solids:
+        raise ValueError(f"{name}: has no solids, so nothing could touch it")
+    out = Matter(solids)
+    numbers = [*(ship_check.points(f"{name}: solids", v, None, None, None, 3) for v in solids.values()), ship_check.points(f"{name}: faces", drawn, None, 3, 3)]
+    try:
+        bare = ship_check.ask({"check": "drawn", "solids": out.runs(), "triangles": len(drawn)}, numbers, bare=lambda n: type(n) is int and 0 <= n <= len(drawn))["bare"]
+    except ship_check.ShipCheckError as e:
+        raise ship_check.ShipCheckError(f"{name}: {e}") from None
+    if bare:
+        raise ValueError(f"{name}: {bare} of {len(drawn)} drawn triangles have no solid behind them, so a check would miss what they show; draw blocks with `BlockMesh.blocks`")
+    return out
+
+
 def meets_each(moving: list[Matter], fixed: Matter) -> list[bool]:
-    """For every set of solids, whether any of them shares volume with a `fixed` one."""
+    """For every set of solids, whether any of them shares volume with a `fixed` one. Only `fixed` may be `nothing`."""
     if not moving or not all(map(len, moving)):
         raise ValueError("a pose without solids, which nothing could touch")
     if not len(fixed):
@@ -89,8 +123,14 @@ class Sweep:
         self.tris = {k: m.triangles() for k, m in meshes.items()}
         self.by_name = {n.name: n for n in nodes}
         self.found: list[str] = []
-        self.meshes = meshes
-        self.solids: dict[str, Matter] = {}
+        self._copies = {k: _copied(m) for k, m in meshes.items()}  # what happens to a mesh later is not half seen
+        self._built: dict[str, Matter] = {}
+
+    def built(self, mesh: str, name: str = "") -> Matter:
+        """Solids of a mesh as it is built, proved once to be behind all that it draws. `name` is the part to blame."""
+        if mesh not in self._built:
+            self._built[mesh] = _proved(self._copies[mesh], self.tris[mesh], name or mesh)
+        return self._built[mesh]
 
     def carriers(self, names: list[str]) -> list[Node]:
         """The nodes that decide where `names` stand."""
@@ -117,11 +157,7 @@ class Sweep:
     def matter(self, names: list[str], pose: Pose) -> Matter:
         """Solids of these parts, to check what they touch. A part that has none is an error."""
         world = self._worlds(names, pose)
-        for mesh in {self.by_name[n].mesh for n in names} - self.solids.keys():
-            self.solids[mesh] = Matter.of(self.meshes[mesh])
-            if not len(self.solids[mesh]):
-                raise ValueError(f"{mesh}: a part without solids, which nothing could touch")
-        return Matter.join(self.solids[self.by_name[n].mesh].moved(world[n]) for n in names)
+        return Matter.join(self.built(self.by_name[n].mesh, n).moved(world[n]) for n in names)
 
     def under(self, name: str) -> list[str]:
         """`name` and every real piece carried by it."""
@@ -218,15 +254,13 @@ def check_motion(s: Sweep, tracks: Tracks, stretches: list[tuple[float, float]] 
     parts = [n for n in s.nodes if n.mesh and not n.effect]
     if len(parts) < 2:
         raise ValueError("there are no two parts to compare")
-    if bare := [n.name for n in parts if not s.meshes[n.mesh].solids]:
-        raise ValueError(f"parts without solids, which nothing could touch: {bare}")
-    used = {n.mesh: [ship_check.points(f"solid of {n.mesh}", f, None, None, 3) for f in s.meshes[n.mesh].solids] for n in parts}
+    used = {n.mesh: s.built(n.mesh, n.name) for n in parts}
     real = lambda h: (type(h) is dict and h.keys() == {"stretch", "part", "into", "at"} and type(h["stretch"]) is int and 0 <= h["stretch"] < len(stretches) and h["part"] in s.by_name and h["into"] in s.by_name
                       and ship_check.is_number(h["at"]) and stretches[h["stretch"]][0] <= h["at"] <= stretches[h["stretch"]][1])
     hits = ship_check.ask({
         "check": "motion", "nodes": ship_check.nodes_sent(s.nodes), "tracks": {k: [(float(f), float(v)) for f, v in t] for k, t in tracks.items()}, "stretches": stretches, "shown": _shown(s, there, min(a for a, _ in stretches), max(b for _, b in stretches)),
-        "meshes": [(k, [(sum(1 for _ in run), *shape) for shape, run in groupby(solids, lambda f: f.shape[:2])]) for k, solids in used.items()],
-    }, [f for solids in used.values() for f in solids], found=lambda v: type(v) is list and all(map(real, v)))["found"]
+        "meshes": [(k, m.runs()) for k, m in used.items()],
+    }, [ship_check.points("solids", v, None, None, None, 3) for m in used.values() for v in m.groups.values()], found=lambda v: type(v) is list and all(map(real, v)))["found"]
     found: dict[tuple[str, str], list[float]] = {}
     for h in hits:
         found.setdefault((h["part"], h["into"]), []).append(h["at"])
@@ -265,15 +299,15 @@ def check_held(s: Sweep, tracks: Tracks, loads: dict[str, dict[str, float]], pus
     must bear the load on both sides of its middle, along and across. From one look to the next one holder must
     stay, so hand-overs overlap, and a load that moves at all, up and down included, must move exactly as a holder
     does, or straight along x with its pusher touching it from behind. The play is for touching, not for drifting.
-    Loads, holders and pushers must stand square to the ship.
+    Loads, holders and pushers must stand square to the ship. Each of their solids counts as the box around it, so a
+    slope or a round part bears as if it were filled up to that box.
     """
     needed = {*loads, *pushers.values(), *(n for holders in loads.values() for n in holders)}
     for n in reversed(s.nodes):  # parents come first in the tree, so this gathers every carrier of a carrier
         if n.name in needed and n.parent:
             needed.add(n.parent)
     nodes, tracks = [n for n in s.nodes if n.name in needed], {k: v for k, v in tracks.items() if k in needed}
-    part = {n: s.by_name[n].mesh for n in {*loads, *pushers.values(), *(h for holders in loads.values() for h in holders)}}
-    solids = {k: np.array([[f.min((0, 1)), f.max((0, 1))] for f in s.meshes[k].solids]) for k in {*part.values()}}
+    solids = {n: np.concatenate([np.stack([v.min((1, 2)), v.max((1, 2))], 1) for v in s.built(s.by_name[n].mesh, n).groups.values()]) for n in {*loads, *pushers.values(), *(h for holders in loads.values() for h in holders)}}
     ends, found = corners(tracks), {}
     looks: list[float] = []
     for a, b in zip(ends, ends[1:]):
@@ -287,10 +321,10 @@ def check_held(s: Sweep, tracks: Tracks, loads: dict[str, dict[str, float]], pus
             if load in hidden:
                 before.pop(load, None)
                 continue
-            body = _boxes(solids[part[load]], world[load])
+            body = _boxes(solids[load], world[load])
             size = (body[:, 1] - body[:, 0]).prod(1)
             middle = (body.mean(1) * size[:, None]).sum(0) / size.sum()
-            touch = {n: r for n, play in holders.items() if len(r := _bearing(body, _boxes(solids[part[n]], world[n]), play))}
+            touch = {n: r for n, play in holders.items() if len(r := _bearing(body, _boxes(solids[n], world[n]), play))}
             rests = np.concatenate(list(touch.values())) if touch else np.empty((0, 2, 2))
             if not len(rests) or (rests[:, 0].min(0) > middle[:2]).any() or (rests[:, 1].max(0) < middle[:2]).any():
                 found.setdefault(f"{load} is not held", []).append(t)
@@ -301,7 +335,7 @@ def check_held(s: Sweep, tracks: Tracks, loads: dict[str, dict[str, float]], pus
                 if held and touch and not held & set(touch):
                     found.setdefault(f"{load} changes hands without an overlap", []).append(t)
                 if np.linalg.norm(step) > 1e-9 and not any(np.abs(at[n] - was[n] - step).max() < 1e-9 for n in held & set(touch)):
-                    push, way = _boxes(solids[part[pushers[load]]], world[pushers[load]]), np.sign(step[0])
+                    push, way = _boxes(solids[pushers[load]], world[pushers[load]]), np.sign(step[0])
                     face, back = (push[:, 1, 0], body[:, 0, 0]) if way > 0 else (-push[:, 0, 0], -body[:, 1, 0])
                     level = ((push[:, None, 1, 1:] > body[None, :, 0, 1:]) & (push[:, None, 0, 1:] < body[None, :, 1, 1:])).all(2)
                     near = (np.abs(face[:, None] - back[None]) <= CONTACT + 1e-9) & level

@@ -27,6 +27,8 @@ pub enum Check {
     /// `sets` of solids, each against the same `others`, all standing where they are. Solids come as runs of equal
     /// ones: (how many, faces, corners per face).
     Poses { sets: Vec<Vec<[usize; 3]>>, others: Vec<[usize; 3]> },
+    /// Outward `triangles` that a mesh draws, and the solids it says are behind them.
+    Drawn { solids: Vec<[usize; 3]>, triangles: usize },
     Motion {
         nodes: Vec<NodeSpec>,
         tracks: BTreeMap<String, Vec<[f64; 2]>>,
