@@ -11,6 +11,7 @@ from typing import NamedTuple
 
 import numpy as np
 
+from block_meshes import FITTINGS
 from ship_parts.block_mesh import BlockMesh
 from ship_parts.dwarven_kit import Range, noise
 from ship_parts.game_blocks import real
@@ -108,13 +109,18 @@ ILORA_KINDS: dict[str, Kind] = {  # the fae fleet
        for c, tile in (("white", "lamp"), ("blue", "sapphire"), ("amber", "gilt"))},
     "channel": _PANE,  # carries energy; never a window
     "focus": Kind("crystal_off", f"{_CRYSTAL}[lit=false]", f"{_CRYSTAL}_slab[lit=false]"),
-    "emitter": _PANE,
+    "cut_crystal": Kind("sapphire_hot", other="neutron:cut_crystal"),
+    **{f"spire_{part}": Kind("ivory", other=f"neutron:crystal_spire[part={part}]") for part in ("base", "shaft", "tip")},
+    **{f"hinge_{part}": Kind("gold", other=f"neutron:petal_hinge[axis=x,part={part}]") for part in ("axle", "drum")},
     "collector": _PANE, "collector_lamp": _LAMP,
     "drive": _PANE, "drive_lamp": _LAMP,
 }
 
 
-LINES = ("neutron:crystal_conduit", "neutron:crystal_conduit_half")  # thin lines on a surface, see `lines`
+LINES = ("neutron:crystal_conduit", "neutron:crystal_conduit_half", "neutron:vermilion_line", "neutron:gold_line")  # thin lines on a surface, see `lines`
+# Small models with a form of their own, by the block and the part `block_meshes` draws. They stand, or hang when `top`; a hinge lies along x.
+FITTED = {"cut_crystal": ("cut_crystal", ""), **{f"spire_{part}": ("crystal_spire", part) for part in ("base", "shaft", "tip")}, **{f"hinge_{part}": ("petal_hinge", part) for part in ("axle", "drum")}}
+PAINT = {"white": "ivory", "gold": "gold", "crystal": "sapphire_hot", "heart": "lamp"}   # what the palette calls their materials
 
 
 def used_ids() -> set[str]:
@@ -229,9 +235,10 @@ class Blocks:
         """The same build on the other side of the plane z = 0, for shapes that have an upper and a lower form or need none."""
         g = Blocks()
         for (x, y, z), b in self.cells.items():
-            if b.shape not in ("cube", "half", "slab", "stairs", "corner"):
+            fitted = b.shape == "own" and b.kind in FITTED
+            if not fitted and b.shape not in ("cube", "half", "slab", "stairs", "corner"):
                 raise ValueError(f"a {b.shape} of {b.kind} has no form upside down")
-            g.cells[x, y, -z - 1] = b._replace(top=not b.top) if b.shape in ("slab", "stairs", "corner") else b
+            g.cells[x, y, -z - 1] = b._replace(top=not b.top) if fitted or b.shape in ("slab", "stairs", "corner") else b
         return g
 
     def states(self) -> dict[Cell, str]:
@@ -270,6 +277,8 @@ class Blocks:
                 for step, corners in _FACES:
                     if not self.solid((cell[0] + step[0], cell[1] + step[1], cell[2] + step[2])):
                         faces.setdefault(key, []).append(corners + cell)
+            elif b.kind in FITTED:
+                _fitting(m, b, cell, states[cell] if exact else "")
             elif b.shape in SLOPES:
                 m.loft(_slope(b) + cell, (1, 2) if b.facing % 2 == 0 else (0, 2), states[cell] if exact else KINDS[b.kind].tile)
             else:
@@ -381,6 +390,8 @@ def _state(b: Block, links: dict[str, str]) -> str:
         s |= {"facing": COMPASS[(b.facing + 2) % 4], "half": "top" if b.top else "bottom"}
     elif b.shape in SLOPES:  # named by its high side too
         s |= {"facing": COMPASS[(b.facing + 2) % 4], "half": "upper" if b.top else "lower"}
+    elif b.kind in FITTED and "axis" not in s:
+        s["facing"] = "down" if b.top else "up"
     elif b.kind == "door":
         s |= {"facing": COMPASS[b.facing], "half": "upper" if b.top else "lower"}
     elif b.kind == "shutter":
@@ -431,6 +442,18 @@ def _slope(b: Block) -> np.ndarray:
     for _ in range(b.facing):
         ends = np.stack([1 - ends[..., 1], ends[..., 0], ends[..., 2]], -1)
     return ends
+
+
+def _fitting(m: BlockMesh, b: Block, cell: Cell, state: str) -> None:
+    """The game's own model of a fitting. Its ceramic carries the block's `state`, if one is given; crystal and gold keep their paint."""
+    name, part = FITTED[b.kind]
+    for solid in FITTINGS[name][part].solids:
+        x, up, z = np.array([f.corners for f in solid]).transpose(2, 0, 1) / 16
+        faces = np.stack([up, -z + 0.5, -x + 0.5] if name == "petal_hinge" else [x + 0.5, -z + 0.5, 1 - up if b.top else up], -1) + cell
+        faces = faces[:, ::-1] if b.top and name != "petal_hinge" else faces   # turned over, a face runs the other way round
+        m.solids.append(faces)
+        material = solid[0].material
+        m.quads.setdefault(state if state and material == ("gold" if name == "petal_hinge" else "white") else PAINT[material], []).append(faces)
 
 
 def _outline(b: Block, links: dict[str, str]) -> list[tuple[Box, str]]:

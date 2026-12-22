@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "T"
+  ],
+  "key": {
+    "T": {
+      "item": "neutron:gold_trim_slab"
+    }
+  },
+  "result": {
+    "id": "neutron:gold_line",
+    "count": 16
+  }
+}
