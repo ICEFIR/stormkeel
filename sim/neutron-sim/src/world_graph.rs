@@ -1207,54 +1207,66 @@ mod tests {
         }
     }
 
-    /// Best profit of one voyage with a hold of `hold` units: any load, and no captain sails for a loss.
-    fn voyage(world: &MacroWorldSim, lane: &TradeCorridor, hold: u32, tariff: f64) -> f64 {
+    /// Best profit of one voyage with any whole load that fits and is in stock, after the tariff the trader pays.
+    /// No captain sails for a loss.
+    fn voyage(world: &MacroWorldSim, lane: &TradeCorridor, hold: u32, tariff: f64) -> u64 {
         let (from, to) = (&world.cities[lane.from_city].market, &world.cities[lane.to_city].market);
         let profit = |load: u32| {
             let cost = from.clone().buy_from_station(lane.commodity, load, 250)?;
-            Some(to.clone().sell_to_station(lane.commodity, load, 250) as f64 * (1.0 - tariff) - cost as f64)
+            let revenue = to.clone().sell_to_station(lane.commodity, load, 250);
+            revenue.checked_sub(cost + (revenue as f64 * tariff) as u64)
         };
-        (1..=8).filter_map(|part| profit(hold * part / 8)).fold(0.0, f64::max)
+        (1..=hold.min(from.stock[lane.commodity as usize])).filter_map(profit).max().unwrap_or(0)
     }
 
+    /// The markets of the fae guard and of the small hill camp.
+    fn guard_and_camp(world: &MacroWorldSim) -> [usize; 2] {
+        [PowerBlocId::IloraHawk, PowerBlocId::MinorHills]
+            .map(|bloc| world.cities.iter().position(|c| c.market.owner_bloc == bloc).unwrap())
+    }
+
+    /// Only what the markets are set to hold, make and use: what really moves depends on shortages and is not checked.
     #[test]
-    fn the_fae_guard_and_the_small_hill_camp_trade_without_a_gold_mine() {
+    fn the_hill_camp_has_the_smallest_configured_size() {
+        let world = MacroWorldSim::canonical(&BalanceConfig::embedded_default().unwrap(), 42);
+        let size = |c: &CityNode| {
+            let flow: u32 = c.produce_per_hour.iter().chain(&c.consume_per_hour).sum();
+            (c.market.target_stock.iter().sum::<u32>(), flow)
+        };
+        let [_, camp] = guard_and_camp(&world);
+        let small = size(&world.cities[camp]);
+        for (_, city) in world.cities.iter().enumerate().filter(|(i, _)| *i != camp) {
+            let (stock, flow) = size(city);
+            assert!(small.0 * 3 <= stock * 2 && small.1 * 3 <= flow * 2, "{} is as small as the hill camp", city.name);
+        }
+    }
+
+    /// With a small and a big hold, no lane of the two new markets beats the best lane between the others, in none
+    /// of the first hundred hours and not over all of them together.
+    #[test]
+    fn no_lane_of_the_new_markets_is_a_gold_mine() {
         let cfg = BalanceConfig::embedded_default().unwrap();
         let tariff = cfg.economy.sinks.docking_tariff_rate;
-        let world = MacroWorldSim::canonical(&cfg, 42);
-        let at = |bloc| world.cities.iter().position(|c| c.market.owner_bloc == bloc).unwrap();
-        let (guard, camp) = (at(PowerBlocId::IloraHawk), at(PowerBlocId::MinorHills));
-
-        // The hill camp stays clearly smaller than every other market, in stock and in goods moved.
-        let size = |c: &CityNode| {
-            let moved: u32 = c.produce_per_hour.iter().chain(&c.consume_per_hour).sum();
-            (c.market.target_stock.iter().sum::<u32>(), moved)
-        };
-        let small = size(&world.cities[camp]);
-        for city in world.cities.iter().filter(|c| c.id != world.cities[camp].id) {
-            let (stock, moved) = size(city);
-            assert!(small.0 * 3 <= stock * 2 && small.1 * 3 <= moved * 2, "{} is as small as the hill camp", city.name);
-        }
-
-        // With a small and a big hold, no lane of the two new markets beats the best lane between the others,
-        // neither in the first hour nor over the first hundred.
         for hold in [24, 77, 324] {
             for seed in SEEDS {
                 let mut world = MacroWorldSim::canonical(&cfg, seed);
-                let mut sum = vec![0.0; world.corridors.len()];
+                let new = guard_and_camp(&world);
+                let mut sum = vec![0; world.corridors.len()];
                 for hour in 0..100 {
-                    for (total, lane) in sum.iter_mut().zip(&world.corridors) {
-                        *total += voyage(&world, lane, hold, tariff);
+                    let mut now = vec![0; world.corridors.len()];
+                    for ((total, lane), n) in sum.iter_mut().zip(&world.corridors).zip(&mut now) {
+                        *n = voyage(&world, lane, hold, tariff);
+                        *total += *n;
                     }
-                    if hour == 0 || hour == 99 {
-                        let best = |new: bool| {
-                            let lanes = sum.iter().zip(&world.corridors);
-                            lanes
-                                .filter(|(_, l)| [l.from_city, l.to_city].iter().any(|c| [guard, camp].contains(c)) == new)
-                                .map(|(total, _)| *total)
-                                .fold(f64::MIN, f64::max)
-                        };
-                        assert!(0.0 < best(true) && best(true) < best(false), "hold {hold}, seed {seed}, hour {hour}");
+                    let best = |of_new: bool, sum: &[u64]| {
+                        let lanes = sum.iter().zip(&world.corridors);
+                        lanes.filter(|(_, l)| (new.contains(&l.from_city) || new.contains(&l.to_city)) == of_new).map(|(t, _)| *t).max().unwrap()
+                    };
+                    let (ours, others) = (best(true, &now), best(false, &now));
+                    assert!(ours < others, "hold {hold}, seed {seed}, hour {hour}: {ours} against {others}");
+                    if hour == 99 {
+                        let (ours, others) = (best(true, &sum), best(false, &sum));
+                        assert!(0 < ours && ours < others, "hold {hold}, seed {seed}, 100 hours: {ours} against {others}");
                     }
                     world.step_macro_hour();
                 }
