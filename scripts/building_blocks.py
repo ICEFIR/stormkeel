@@ -246,7 +246,7 @@ def _cube(m: Material) -> tuple[Json, dict[str, Json]]:
         return {"variants": {f"glow={g}": _use(f"crystal_conduit_{g}") for g in levels}}, {f"crystal_conduit_{g}": _line_model(g) for g in levels} if m.cube == "line" else {}
     if m.cube == "stream":   # the model turns with `facing` and counts its neighbours; see `client/StreamModel.java`
         pictures = {k: _tex(f"{m.id}_{k}") for k in ("run", "fall", "thread", "flakes")}
-        return {"variants": {"": _use(m.id)}}, {m.id: {"parent": "minecraft:block/block", "loader": f"{NS}:stream", "length": 8, "light": 15, "textures": pictures | {"particle": pictures["thread"]}}}
+        return {"variants": {f"facing={f}": _use(m.id) for f in _SIDES}}, {m.id: {"parent": "minecraft:block/block", "loader": f"{NS}:stream", "length": 8, "light": 15, "textures": pictures | {"particle": pictures["thread"]}}}
     if m.cube == "crust":   # a picture 16 blocks wide, of which the model shows the part that belongs to its place
         shine = {"lake": {"light": 15}, "rim": {"light": 9}, "set": {}, "furnace": {"blocks": 4, "light": 15}, "blaze": {"blocks": 4, "light": 15}}
         return {"variants": {f"crust={c}": _use(f"{m.id}_{c}") for c in shine}}, {f"{m.id}_{c}": {"parent": "minecraft:block/block", "loader": f"{NS}:picture", "blocks": 16} | light | {"textures": {"all": _tex(f"{m.id}_{c}"), "particle": _tex(f"{m.id}_{c}")}} for c, light in shine.items()}
