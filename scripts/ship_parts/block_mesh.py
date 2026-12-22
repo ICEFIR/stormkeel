@@ -16,6 +16,39 @@ _SOLID_QUADS = np.array([(3, 2, 1, 0), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5),
 _BOX = np.array([(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0), (0, 0, 1), (1, 0, 1), (1, 1, 1), (0, 1, 1)], float)
 
 
+Box = tuple[Sequence[float], Sequence[float], Sequence[float]]
+
+
+def _clip(faces: list[np.ndarray], axis: int, limit: float, below: bool) -> list[np.ndarray]:
+    """Part of a convex solid on one side of an axis plane, closed again with a cap."""
+    sign = 1.0 if below else -1.0
+    out, rim, lost = [], [], False
+    for f in faces:
+        s = sign * (f[:, axis] - limit)
+        rim += list(f[np.abs(s) <= 1e-9])
+        if (s <= 1e-9).all():
+            out.append(f)
+            continue
+        lost = True
+        kept = []
+        for p, q, a, b in zip(f, np.roll(f, -1, 0), s, np.roll(s, -1)):
+            if a <= 1e-9:
+                kept.append(p)
+            if (a < -1e-9 and b > 1e-9) or (a > 1e-9 and b < -1e-9):
+                kept.append(p + (q - p) * a / (a - b))
+                rim.append(kept[-1])
+        if len(kept) > 2 and (s < -1e-9).any():
+            out.append(np.array(kept))
+    if lost and out and len(rim) > 2:
+        pts = np.unique(np.round(rim, 9), axis=0)
+        u, v = [k for k in range(3) if k != axis]
+        d = pts - pts.mean(0)
+        turn = np.argsort(np.arctan2(d[:, v], d[:, u]) * sign * (1 if axis != 1 else -1))
+        if len(pts) > 2:
+            out.append(pts[turn])
+    return out
+
+
 class BlockMesh:
     """Solids grouped by material key. Quads and triangles are stored as point arrays."""
 
@@ -72,6 +105,33 @@ class BlockMesh:
         """One segment of a hollow cylinder along x, between radii r[0] and r[1]."""
         ring = [(radius * np.cos(a) + center_yz[0], radius * np.sin(a) + center_yz[1]) for radius, a in ((r[0], angle - half_angle), (r[1], angle - half_angle), (r[1], angle + half_angle), (r[0], angle + half_angle))]
         self.solid([(v, *p) for v in x for p in ring], mat)
+
+    def carve(self, wells: Sequence[Box]) -> None:
+        """Cut axis-aligned wells out of every hexahedron, leaving capped faces.
+
+        Lofts and prisms are not cut; build whatever a well crosses from `solid`, `box` or strips.
+        """
+        boxes = [(np.array([min(r) for r in w], float), np.array([max(r) for r in w], float)) for w in wells]
+        for mat, groups in self.quads.items():
+            keep = []
+            for g in groups:
+                p = g.reshape(-1, 3)
+                hit = [(lo, hi) for lo, hi in boxes if (p.max(0) > lo + 1e-6).all() and (p.min(0) < hi - 1e-6).all()]
+                if len(g) != 6 or not hit or len(np.unique(np.round(p, 7), axis=0)) > 8:
+                    keep.append(g)
+                    continue
+                pieces = [list(g)]
+                for lo, hi in hit:
+                    left = []
+                    for rest in pieces:
+                        for axis in range(3):
+                            for limit, below in ((lo[axis], True), (hi[axis], False)):
+                                left.append(_clip(rest, axis, limit, below))
+                                rest = _clip(rest, axis, limit, not below)
+                    pieces = [x for x in left if x]
+                fans = [np.array([(f[0], f[i], f[i + 1]) for i in range(1, len(f) - 1)]) for x in pieces for f in x]
+                self.tris.setdefault(mat, []).extend(fans)
+            self.quads[mat] = keep
 
     def moved(self, offset: Sequence[float]) -> "BlockMesh":
         out = BlockMesh()
