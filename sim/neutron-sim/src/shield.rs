@@ -5,6 +5,7 @@ use glam::Vec3;
 
 use crate::armor::DamageKind;
 use crate::balance::ShieldTypeSpec;
+use crate::state_hash::{hashed, hashed_as_number};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
@@ -23,6 +24,8 @@ pub enum ShieldFieldType {
     BlastDampener = 3,
     FaradayWard = 4,
 }
+
+hashed_as_number!(ShieldState, ShieldFieldType);
 
 impl ShieldFieldType {
     pub fn from_u8(v: u8) -> Option<Self> {
@@ -61,6 +64,10 @@ pub struct ShieldVolume {
     pub overload_cooldown: f32,
     pub state: ShieldState,
 }
+
+hashed!(ShieldVolume {
+    sub_level_id, local_center, radius, field_type, integrity, max_integrity, recharge_per_sec, overload_timer, overload_cooldown, state,
+});
 
 impl ShieldVolume {
     pub fn new(sub_level_id: u64, local_center: Vec3, radius: f32, max_integrity: f32) -> Self {
