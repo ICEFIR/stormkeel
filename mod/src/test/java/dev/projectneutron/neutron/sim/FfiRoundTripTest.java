@@ -61,7 +61,7 @@ class FfiRoundTripTest {
         try (NativeSimBridge primary = new NativeSimBridge(8192, 8192);
              NativeSimBridge restored = new NativeSimBridge(8192, 8192)) {
             assertTrue(primary.queueStepMacroHours(1, 4));
-            assertTrue(primary.queueMarketTrade(10, 0, 1, 20, 900, false)); // Allied buy 20 Honey at Ferracrest
+            assertTrue(primary.queueMarketTrade(10, 0, 1, 20, 900, false)); // Allied buy 20 Honey in the Solaric trade capital
             assertTrue(primary.queueMarketTrade(11, 0, 1, 20, 900, true));  // Sell 20 Honey back immediately
             assertTrue(primary.queueEvalSalvage(20, 65_000L, 0.80f, true));  // EMP capture
             assertTrue(primary.queueEvalSalvage(21, 65_000L, 0.15f, false)); // Vaporized
