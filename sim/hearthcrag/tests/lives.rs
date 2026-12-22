@@ -553,3 +553,156 @@ fn what_is_left_comes_back_where_it_was() {
         "{origin}"
     );
 }
+
+/// A cube of four blocks that turns in empty space, one tick old.
+fn turning(spin: DVec3) -> (World, neutron_sim::handles::SlotHandle) {
+    let still = Env {
+        gravity: 0.0,
+        air_density: 0.0,
+        ..Env::default()
+    };
+    let mut world = scenery::world(empty_sky(), still, 1);
+    let mut body = ship([4; 3], DVec3::new(0.0, 30.0, 0.0));
+    body.spin = spin;
+    let h = world.insert(1, body).unwrap();
+    world.step().unwrap();
+    (world, h)
+}
+
+/// Where the host origin of a stored ship is, and how fast it moves there.
+fn origin(r: &Record) -> [DVec3; 2] {
+    let arm = r.rot * -r.centre;
+    [r.pos + arm, r.vel + r.spin.cross(arm)]
+}
+
+/// Largest difference between two ships in place, motion and attitude, as stored and as they are.
+fn apart(a: &Body, b: &Body) -> f64 {
+    let (x, y) = (a.record(0), b.record(0));
+    let ([p, v], [q, w]) = (origin(&x), origin(&y));
+    let turn = 1.0 - x.rot.normalize().dot(y.rot.normalize()).abs();
+    let all = [p - q, v - w, x.spin - y.spin, x.centre - y.centre];
+    all.into_iter().map(DVec3::length).fold(turn, f64::max)
+}
+
+/// A load moves the centre of mass, and a ship that is put right afterwards moves on about the new one.
+#[test]
+fn a_ship_put_right_keeps_moving_about_its_new_centre() {
+    let load = Load {
+        key: 1,
+        at: DVec3::new(102.0, 2.0, 2.0),
+        on: [1; 3],
+        kg: 1e6,
+    };
+    let run = |bad: bool, first: bool| {
+        let (mut world, h) = turning(DVec3::Z);
+        let mut b = world.get_mut(h).unwrap();
+        if first {
+            assert!(b.set_load(load));
+        }
+        if bad {
+            b.pos.x = f64::NAN;
+        }
+        if !first {
+            assert!(b.set_load(load));
+        }
+        let before = b.body().record(1);
+        world.step().unwrap();
+        assert_eq!(world.stats.bad_states, bad as u32);
+        (before, world.get(h).unwrap().record(2))
+    };
+    for first in [false, true] {
+        let (good, bad) = (run(false, first), run(true, first));
+        for (a, b) in [(good.0, bad.0), (good.1, bad.1)] {
+            assert!((a.pos - b.pos).length() < 1e-9, "{} {}", a.pos, b.pos);
+            assert!((a.vel - b.vel).length() < 1e-9, "{} {}", a.vel, b.vel);
+        }
+    }
+}
+
+/// A rounded attitude makes a ship seem shorter. A load far out must not move it by the difference.
+#[test]
+fn a_load_does_not_see_a_rounded_attitude() {
+    let run = |w: f64| {
+        let (mut world, h) = turning(DVec3::ZERO);
+        let mut b = world.get_mut(h).unwrap();
+        b.rot = DQuat::from_xyzw(0.0, 0.0, w, 0.0);
+        assert!(b.set_load(Load {
+            key: 1,
+            at: DVec3::new(1026.0, 2.0, 2.0),
+            on: [1; 3],
+            kg: 1e8,
+        }));
+        world.step().unwrap();
+        world.get(h).unwrap().host_to_world(DVec3::ZERO)
+    };
+    let (exact, rounded) = (run(1.0), run(0.99955));
+    assert!((exact - rounded).length() < 1e-9, "{exact} {rounded}");
+}
+
+/// Loads come and go on a tumbling ship while the host also writes rounded attitudes and nonsense, in any
+/// order. The ship moves as one to which only the loads happened.
+#[test]
+fn nonsense_leaves_no_trace_in_any_order() {
+    let mut worst = 0.0f64;
+    for seed in 0..200u64 {
+        let mut state = seed;
+        let mut roll = |n: u64| {
+            state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
+            let x = (state ^ state >> 30).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+            (x ^ x >> 27) % n
+        };
+        let spin = DVec3::from_array([0; 3].map(|_| roll(2001) as f64 / 1000.0 - 1.0));
+        let [(mut clean, h), (mut dirty, g)] = [turning(spin), turning(spin)];
+        for tick in 0..20 {
+            let mut wrong = false;
+            for _ in 0..roll(6) {
+                let (mut a, mut b) = (clean.get_mut(h).unwrap(), dirty.get_mut(g).unwrap());
+                match roll(5) {
+                    0 | 1 => {
+                        let at = [0; 3].map(|_| roll(201) as f64 - 100.0);
+                        let load = Load {
+                            key: roll(3),
+                            at: DVec3::from_array(at),
+                            on: [roll(4) as i32, 1, 1],
+                            kg: roll(3) as f64 * 1e5,
+                        };
+                        assert!(a.set_load(load) && b.set_load(load));
+                    }
+                    2 => {
+                        let at = DVec3::from_array([0; 3].map(|_| roll(5) as f64));
+                        let impulse = DVec3::new(0.0, roll(2) as f64 * 1e4, 1e4);
+                        a.push(at, impulse);
+                        b.push(at, impulse);
+                    }
+                    3 => {
+                        let long = 1.0 + (roll(2001) as f64 - 1000.0) * 4.9e-7;
+                        // Always from the true length: two roundings in a row would be too much.
+                        if (b.rot.length() - 1.0).abs() < 0.1 {
+                            b.rot = b.rot.normalize() * long;
+                        }
+                    }
+                    _ => {
+                        let bad = [f64::NAN, f64::INFINITY][roll(2) as usize];
+                        match roll(5) {
+                            0 => b.pos.x = bad,
+                            1 => b.vel.y = bad,
+                            2 => b.spin.z = bad,
+                            3 => b.rot.w = bad,
+                            _ => b.rot = b.rot * 3.0,
+                        }
+                        wrong = true;
+                    }
+                }
+                let off = apart(clean.get(h).unwrap(), dirty.get(g).unwrap());
+                assert!(off < 1e-6, "seed {seed}, before tick {tick}: {off}");
+            }
+            clean.step().unwrap();
+            dirty.step().unwrap();
+            assert_eq!(dirty.stats.bad_states, wrong as u32, "seed {seed}");
+            let off = apart(clean.get(h).unwrap(), dirty.get(g).unwrap());
+            assert!(off < 1e-6, "seed {seed}, tick {tick}: {off}");
+            worst = worst.max(off);
+        }
+    }
+    println!("at most {worst:.1e}");
+}

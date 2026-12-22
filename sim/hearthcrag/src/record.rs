@@ -3,7 +3,7 @@
 
 use glam::{DQuat, DVec3};
 
-use crate::body::{Body, Load};
+use crate::body::{Body, Load, State};
 use crate::digest::{Digest, Digested};
 use crate::hull::Hull;
 
@@ -89,13 +89,14 @@ impl Record {
                 return Err(Stale::Load(load.key));
             }
         }
-        (body.pos, body.vel, body.spin) = (self.pos, self.vel, self.spin);
-        if body.centre() != self.centre {
-            // The attitude may have been rounded; this is the one that is kept.
-            let shift = body.rot * (body.centre() - self.centre);
-            body.pos += shift;
-            body.vel += self.spin.cross(shift);
-        }
+        // The attitude may have been rounded; the body has the one that is kept.
+        let state = State {
+            pos: self.pos,
+            rot: body.rot,
+            vel: self.vel,
+            spin: self.spin,
+        };
+        body.set_state(state.about(body.centre() - self.centre));
         if !body.settle() {
             return Err(Stale::Place);
         }

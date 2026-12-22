@@ -358,7 +358,8 @@ impl World {
     /// the ship for good, across saves and servers. Equal worlds give equal ids to equal ships. A ship
     /// faster than [`MAX_SPEED`] is slowed. If its blocks do not hang together, it parts on the first tick.
     pub fn insert(&mut self, id: u64, mut body: Box<Body>) -> Result<SlotHandle, Unwelcome> {
-        if !body.settle() {
+        // A state that had to be replaced is not where the host wanted the ship.
+        if std::mem::take(&mut body.repaired) || !body.settle() {
             return Err(Unwelcome::NotFinite);
         }
         if self.fault.is_some() {
@@ -463,6 +464,9 @@ impl World {
     /// Sets cells of the ground, by their place in the world, to what the host has there now. The last
     /// entry for a cell counts. Either all of it happens or nothing: then every cell outside the box the
     /// terrain was made for is named. Ships that are not near notice nothing.
+    ///
+    /// A ship whose pose the host has changed since the last step, if only for a moment, looks for contacts
+    /// again however far the change is. That does no harm; a ship at rest may drift by a hair.
     pub fn edit_terrain(&mut self, cells: &[([i32; 3], Ground)]) -> Result<(), BadCells> {
         let outside = cells
             .iter()
@@ -584,10 +588,8 @@ impl World {
     fn check(&mut self, at: usize) {
         let (id, slot) = self.live[at];
         let body = self.slots[slot].body.as_deref_mut().unwrap();
-        if !body.settle() {
-            body.recover();
-            self.bad_states += 1;
-        }
+        body.enter();
+        self.bad_states += std::mem::take(&mut body.repaired) as u32;
         self.ledger.limited += body.limit_speed(DVec3::ZERO, MAX_SPEED);
         if !body.note_pose() {
             // Moved by hand, so contacts have to be searched from nothing.

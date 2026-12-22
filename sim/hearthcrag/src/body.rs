@@ -126,6 +126,39 @@ digested!(Motion {
     torque
 });
 
+/// Where a ship is and how it moves, all of it about one centre of mass.
+#[derive(Clone, Copy)]
+pub(crate) struct State {
+    pub pos: DVec3,
+    pub rot: DQuat,
+    pub vel: DVec3,
+    pub spin: DVec3,
+}
+
+digested!(State {
+    pos,
+    rot,
+    vel,
+    spin
+});
+
+impl State {
+    /// The same motion of the same ship, told about a centre of mass that lies `by` further along the
+    /// axes of the hull. This is the only place that knows how the centre moves, so position and velocity
+    /// always go together. The attitude has to be a rotation.
+    pub fn about(self, by: DVec3) -> Self {
+        if by == DVec3::ZERO {
+            return self;
+        }
+        let shift = self.rot * by;
+        Self {
+            pos: self.pos + shift,
+            vel: self.vel + self.spin.cross(shift),
+            ..self
+        }
+    }
+}
+
 /// Weight that is not a block: fuel in a tank, cargo, a machine in motion.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Load {
@@ -171,14 +204,17 @@ pub struct Body {
     pub(crate) limit: f64,
     /// Substep slices the ship was moved through.
     pub(crate) age: u64,
-    /// Host origin, attitude, velocity and spin when they were last known to be sound.
-    sound: (DVec3, DQuat, DVec3, DVec3),
+    /// The last state known to be sound, and the centre of mass in hull space that it is about.
+    sound: (State, DVec3),
+    /// A state that cannot be was put right, and the world has not counted it yet.
+    pub(crate) repaired: bool,
     /// Pose at the end of the last tick. Any other pose means that the host moved the ship.
     seen: (DVec3, DQuat),
 }
 
 digested!(Body {
-    hull, loads, motion, com, mass, drag, spin_drag, radius, extent, id, worn, sound, seen,
+    hull, loads, motion, com, mass, drag, spin_drag, radius, extent, id, worn, sound, repaired,
+    seen,
 } skip {
     inertia: "follows from hull",
     inv_inertia: "follows from hull",
@@ -195,6 +231,12 @@ impl Body {
     /// Places a hull so that hull space is turned by `rot` and its host origin sits at `origin`.
     pub fn new(hull: Hull, origin: DVec3, rot: DQuat) -> Self {
         let rot = unit(rot);
+        let still = State {
+            pos: origin,
+            rot,
+            vel: DVec3::ZERO,
+            spin: DVec3::ZERO,
+        };
         let mut body = Self {
             hull,
             loads: Vec::new(),
@@ -224,10 +266,12 @@ impl Body {
             worn: false,
             limit: 0.0,
             age: 0,
-            sound: (origin, rot, DVec3::ZERO, DVec3::ZERO),
+            sound: (still, DVec3::ZERO),
+            repaired: false,
             seen: (origin, rot),
         };
         body.place(origin, rot);
+        body.mark_sound();
         body
     }
 
@@ -265,14 +309,13 @@ impl Body {
         self.worn = true;
     }
 
-    /// Follows a change of blocks or loads. Every point of the ship keeps its velocity.
+    /// Follows a change of blocks or loads. Every point of the ship keeps its velocity. What the host wrote
+    /// has to have come through [`Body::enter`] before.
     pub(crate) fn follow_hull(&mut self) {
         let old = self.com;
         let untouched = self.is_where_seen();
         self.refresh();
-        let shift = self.motion.rot * (self.com - old);
-        self.motion.pos += shift;
-        self.motion.vel += self.motion.spin.cross(shift);
+        self.set_state(self.state().about(self.com - old));
         self.seen = if untouched {
             (self.motion.pos, self.motion.rot)
         } else {
@@ -303,6 +346,7 @@ impl Body {
         if !(near && carried && load.kg >= 0.0 && load.kg <= MAX_LOAD_KG) {
             return false;
         }
+        self.enter();
         let at = self.loads.partition_point(|l| l.key < load.key);
         if self.loads.get(at).is_some_and(|l| l.key == load.key) {
             self.loads.remove(at);
@@ -320,7 +364,10 @@ impl Body {
         let motion = &self.motion;
         let (pos, rot, vel, spin) = match self.fit() {
             Some((pos, rot)) => (pos, rot, motion.vel, motion.spin),
-            None => self.last_sound(),
+            None => {
+                let s = self.last_sound();
+                (s.pos, s.rot, s.vel, s.spin)
+            }
         };
         Record {
             id: self.id,
@@ -672,20 +719,38 @@ impl Body {
 
     /// Remembers the present state as one to return to.
     pub(crate) fn mark_sound(&mut self) {
-        let origin = self.host_to_world(DVec3::ZERO);
-        self.sound = (origin, self.motion.rot, self.motion.vel, self.motion.spin);
+        self.sound = (self.state(), self.com);
     }
 
-    fn last_sound(&self) -> (DVec3, DQuat, DVec3, DVec3) {
-        let (origin, rot, vel, spin) = self.sound;
-        (self.centre_from(origin, rot), rot, vel, spin)
+    /// The last sound state, about the centre of mass that the ship has now.
+    fn last_sound(&self) -> State {
+        let (state, com) = self.sound;
+        state.about(self.com - com)
     }
 
-    /// Returns to the last sound state.
-    pub(crate) fn recover(&mut self) {
-        let m = &mut Motion::clone(&self.motion);
-        (m.pos, m.rot, m.vel, m.spin) = self.last_sound();
-        std::mem::swap(&mut self.motion, m);
+    pub(crate) fn state(&self) -> State {
+        let m = &self.motion;
+        State {
+            pos: m.pos,
+            rot: m.rot,
+            vel: m.vel,
+            spin: m.spin,
+        }
+    }
+
+    pub(crate) fn set_state(&mut self, s: State) {
+        let m = &mut self.motion;
+        (m.pos, m.rot, m.vel, m.spin) = (s.pos, s.rot, s.vel, s.spin);
+    }
+
+    /// The one door for what the host wrote into [`Motion`]: everything that uses or changes the state goes
+    /// through here first. Afterwards the attitude is a rotation and all numbers are sound. What cannot be
+    /// is replaced by the last sound state as a whole.
+    pub(crate) fn enter(&mut self) {
+        if !self.settle() {
+            self.set_state(self.last_sound());
+            self.repaired = true;
+        }
     }
 
     /// Forgets loads that are absurd or not numbers, and engines without a block. Returns whether there
@@ -800,6 +865,7 @@ impl ShipMut<'_> {
     /// Pushes for one tick with a constant force that adds up to `impulse`, in newton seconds on ship
     /// axes, at a point in host coordinates.
     pub fn push(&mut self, at: DVec3, impulse: DVec3) {
+        self.0.enter();
         let force = self.0.motion.rot * impulse / TICK;
         let arm = self.0.host_to_world(at) - self.0.motion.pos;
         self.0.motion.force += force;
