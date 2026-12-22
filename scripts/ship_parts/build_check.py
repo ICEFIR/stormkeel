@@ -439,10 +439,10 @@ class Body:
 
 
 def whole(m: Matter) -> int:
-    """How many of its solids are cubes with sides of one block, however they stand."""
-    cubes = m.groups.get((6, 4), np.zeros((0, 6, 4, 3)))
-    sides = np.linalg.norm(np.roll(cubes, -1, 2) - cubes, axis=-1)
-    return int((abs(sides - 1) < 1e-6).all((1, 2)).sum() - (np.linalg.norm(cubes[:, :, 0] - cubes[:, :, 2], axis=-1) - 2 ** 0.5 > 1e-6).any(1).sum())
+    """How many of its solids are cubes with sides of one block, however they stand: six faces with sides of 1 and a diagonal of the root of 2."""
+    faces = m.groups.get((6, 4), np.zeros((0, 6, 4, 3)))
+    sides, across = np.linalg.norm(np.roll(faces, -1, 2) - faces, axis=-1), np.linalg.norm(faces[:, :, 0] - faces[:, :, 2], axis=-1)
+    return int(((abs(sides - 1) < 1e-6).all(2) & (abs(across - 2 ** 0.5) < 1e-6)).all(1).sum())
 
 
 def check(ship: Placed) -> Report:
@@ -563,13 +563,16 @@ def check(ship: Placed) -> Report:
     standing = len(ship.blocks) + ship.planned
     moving = len(placed) - len(ship.blocks) + turned.total()
     total = standing + moving
-    space = Body(everything, [])
+    space, taken = Body(everything, []), {}
     for m in ship.machines:   # what is made of blocks may stand turned, but not in a place that is taken
         cubes = whole(m.matter)
         if cubes > len(m.states):
             unknown.append(f"{m.name}: {cubes} of its solids are whole blocks, and it names {len(m.states)}")
         if m.states and meets(m.matter, space.blocks(*Lumps(m.matter).box())):
             twice.append(f"{m.name}, made of blocks, and what is placed there")
+        # Parts of one machine may reach into each other, as teeth do into their wheel; the same thing twice in one place may not be.
+        if m.states and (other := taken.setdefault(tuple(np.round([*np.ravel(Lumps(m.matter).box()), len(m.states)], 4).tolist()), m.name)) != m.name:
+            twice.append(f"{m.name} and {other}, made of as many blocks and in the same place")
     drawn = [f"{part}: drawn as an effect, but it is {', '.join(sorted(set(mesh.materials()) - EFFECTS)) or 'made of blocks'}" for part, mesh in ship.effects.items() if mesh.made or set(mesh.materials()) - EFFECTS]
     drawn += [f"{part}: drawn as free geometry" for part, mesh in ship.loose] + ship.wrong
     known = Counter([*ship.judged, *(m.name for m in ship.machines), *(part for part, _ in ship.loose), *ship.effects])

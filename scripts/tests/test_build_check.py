@@ -267,6 +267,13 @@ class BuildCheck(unittest.TestCase):
         self.assertTrue(check(ship(machines=[replace(cube, states=[IRON])])).ok)
         self.one(ship(machines=[replace(part("cube", (4, 1, 0), (5, 2, 1)), states=[IRON])]), TWICE, "cube, made of blocks, and what is placed there")
 
+    def test_a_cube_is_counted_whatever_hangs_on_it(self) -> None:
+        """From the review: a brace two blocks long in the same mesh."""
+        m = BlockMesh()
+        m.box((0, 1), (0, 1), (1, 2), "iron")
+        m.box((0, 2), (0, 0.2), (2, 2.2), "iron")
+        self.one(Placed("cube", [((0, 0, 0), IRON, "hull")], machines=[Machine("arm", "It turns.", Matter.of(m))]), KNOWN, "arm: 1 of its solids are whole blocks, and it names 0")
+
     def test_effects_are_fire_smoke_and_light(self) -> None:
         def effect(kind: str, made: tuple = ()) -> Placed:
             m = BlockMesh()

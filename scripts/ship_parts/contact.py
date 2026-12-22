@@ -5,7 +5,8 @@ by its sides, everything else corner to face and edge to edge.
 """
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from functools import cache
 
 import numpy as np
 
@@ -15,6 +16,7 @@ NEAR = 1 / 32          # blocks: solids this near touch
 CLEARANCE = 3 / 8      # most play of a pin in its eye, on any side
 DEPTH = 1 / 8          # least length of a pin that the eye has to enclose
 RAYS, SLICE = 720, 1 / 16
+EPS, EXACT = 1e-5, 1e-6  # how far beside a corner to look, and how well a place between two corners is found
 FUZZ = 1e-9
 BATCH = 1500
 
@@ -222,9 +224,8 @@ def through(pin: Matter, eye: Matter, at: np.ndarray, axis: np.ndarray) -> np.nd
     that fills the eye from face to face has to fit over `DEPTH`. One that ends inside, as a barrel does in its sleeve, has to come
     out at the other face and to fit over its own width. What lies in the eye and comes out nowhere is not held. A gap in the eye
     that is narrower than one of `RAYS` directions is not seen."""
-    out: list[np.ndarray] = []
     if not len(eye):
-        return np.array(out)
+        return np.zeros((0, 2, 3))
     axis = np.asarray(axis, float) / np.linalg.norm(axis)
     p, e = Lumps(pin), Lumps(eye)
     side = np.cross(axis, np.eye(3)[np.argmin(abs(axis))])
@@ -232,39 +233,52 @@ def through(pin: Matter, eye: Matter, at: np.ndarray, axis: np.ndarray) -> np.nd
     turn = np.arange(RAYS) * 2 * np.pi / RAYS
     ways = np.cos(turn)[:, None] * side + np.sin(turn)[:, None] * np.cross(axis, side)
     pins, eyes = _slab(p, at, axis), _slab(e, at, axis)
-    near = [np.linalg.norm(np.cross(g - at, axis), axis=-1).max() for g, *_ in pins]
-    far = float(max(near)) + CLEARANCE + NEAR
+    far = float(max(np.linalg.norm(np.cross(g - at, axis), axis=-1).max() for g, *_ in pins)) + CLEARANCE + NEAR
     foot, head = min(k[1].min() for k in pins), max(k[2].max() for k in pins)
-    run: list[tuple[float, bool, float]] = []   # along one eye: whether the pin is there, and its half width where it fits
 
-    def ends() -> None:
-        """One eye is over."""
-        there, best = [t for _, t, _ in run], (0, 0)
-        begin = None
-        for n, (*_, wide) in enumerate([*run, (0.0, False, 0.0)]):
-            if wide and begin is None:
-                begin = n
-            elif not wide and begin is not None:
-                best, begin = max(best, (n - 1 - begin, -begin)), None
-        long, begin = best[0], -best[1]
-        if long:
-            out_first, out_last = there[0] and foot < run[0][0] - SLICE, there[-1] and head > run[-1][0] + SLICE
-            width = 2 * max(wide for *_, wide in run[begin:begin + long + 1])
-            if long * SLICE >= (DEPTH if all(there) else width if out_first or out_last else np.inf):
-                out.append(np.array([at + axis * run[begin][0], at + axis * run[begin + long][0]]))
-        run.clear()
-
-    # a slice more on both sides shows whether the eye goes on
-    for z in np.arange(foot - SLICE + FUZZ, head + SLICE, SLICE):
+    @cache
+    def look(z: float) -> tuple[bool, bool, float]:
+        """In one place: whether the eye closes round the line, whether the pin is there, and its least half width if it fits."""
         begin = at + axis * z
-        wall = _rays(eyes, z, begin, ways[::90], far)[0]
-        wall = _rays(eyes, z, begin, ways, far)[0] if np.isfinite(wall).all() else wall
-        if not np.isfinite(wall).all():
-            ends()
-            continue
+        if not np.isfinite(_rays(eyes, z, begin, ways[::90], far)[0]).all() or not np.isfinite(wall := _rays(eyes, z, begin, ways, far)[0]).all():
+            return False, False, 0.0
         leave = _rays(pins, z, begin, ways, far)[1]
         there = bool(np.isfinite(leave).all())
-        fits = there and bool(((wall >= leave - NEAR) & (wall - leave <= CLEARANCE + FUZZ)).all())
-        run.append((z, there, float(leave.min()) if fits else 0.0))
-    ends()
-    return np.array(out)
+        return True, there, float(leave.min()) if there and ((wall >= leave - NEAR) & (wall - leave <= CLEARANCE + FUZZ)).all() else 0.0
+
+    # Nothing new begins or ends but at a corner; between two corners a slanted face may still pass a limit, and that place is searched.
+    corners = np.unique(np.concatenate([((g - at) @ axis).ravel() for g, *_ in (*pins, *eyes)]).round(9))
+    corners = [foot, *corners[(corners > foot + 2 * EPS) & (corners < head - 2 * EPS)].tolist(), head]
+    spots = [foot - EPS]
+    for a, b in zip(corners, corners[1:]):
+        spots += [a + EPS, *np.arange(a + SLICE, b - EPS, SLICE).tolist(), b - EPS] if b - a > 2 * EPS else []
+    spots.append(head + EPS)
+    closed, there, fits = ((lambda z, k=k: bool(look(z)[k])) for k in range(3))
+
+    def stretches(what: Callable[[float], bool]) -> list[tuple[float, float]]:
+        """Where something holds, from place to place. One that still holds beyond an end of the pin has no end."""
+        out, begin = [], -np.inf if what(spots[0]) else None
+        for a, b in zip(spots, spots[1:]):
+            if what(a) != what(b):
+                corner = next((c for c in corners if a < c < b), None)
+                while corner is None and b - a > EXACT:
+                    middle = (a + b) / 2
+                    a, b = (middle, b) if what(middle) == what(a) else (a, middle)
+                place = (a + b) / 2 if corner is None else corner
+                if begin is None:
+                    begin = place
+                else:
+                    out, begin = [*out, (begin, place)], None
+        return out + ([(begin, np.inf)] if begin is not None else [])
+
+    out = []
+    for a, b in stretches(closed):
+        for c, d in stretches(fits):
+            if a <= c and d <= b:
+                here = [(u, v) for u, v in stretches(there) if u <= c and d <= v]
+                filled = any(u <= a and b <= v for u, v in here)
+                comes_out = any(u <= a and foot < a - EXACT or b <= v and head > b + EXACT for u, v in here)
+                width = 2 * min(look(z)[2] for z in spots if c < z < d)
+                if d - c >= (DEPTH if filled else width if comes_out else np.inf) - 2 * EXACT:
+                    out.append((at + axis * c, at + axis * d))
+    return np.array(out).reshape(-1, 2, 3)
