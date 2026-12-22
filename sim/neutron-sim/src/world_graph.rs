@@ -117,7 +117,7 @@ hashed!(MacroWorldSim {
 } if Self::fits);
 
 impl MacroWorldSim {
-    /// Build the standard world: twelve markets on the surface, in the mountains, in mid-sky and in the high sky.
+    /// Build the standard world: fourteen markets on the surface, in the mountains, in mid-sky and in the high sky.
     /// Town names come from `config/balance/factions.toml`.
     pub fn canonical(cfg: &BalanceConfig, seed: u64) -> Self {
         let prices = cfg.economy.commodities.as_array();
@@ -338,6 +338,36 @@ impl MacroWorldSim {
                 (Commodity::HoneyFluid, 10),
             ],
         );
+        // 12: home of the fae guard above the clouds; the court's fleet buys here too
+        add_city(
+            13,
+            SettlementTier::Tier3Capital,
+            PowerBlocId::IloraHawk,
+            [-2200.0, 260.0, -1500.0],
+            180,
+            &[
+                (Commodity::ResonantCrystal, 14),
+                (Commodity::CryoCoolant, 12),
+            ],
+            &[
+                (Commodity::ArcaneCharges, 22),
+                (Commodity::TungstenOre, 10),
+                (Commodity::WildBlossomHoney, 6),
+            ],
+        );
+        // 13: small hill camp that patches skiffs and sells starter guns, foothills; the smallest market of all
+        add_city(
+            14,
+            SettlementTier::Tier2Domain,
+            PowerBlocId::MinorHills,
+            [1700.0, 96.0, 1500.0],
+            70,
+            &[
+                (Commodity::ArtilleryShells, 9),
+                (Commodity::SalvageScrap, 3),
+            ],
+            &[(Commodity::TimberWeave, 14), (Commodity::HoneyFluid, 6)],
+        );
 
         let corr = |a: usize, b: usize, c: Commodity, risk: f32| {
             let pa = Vec3::from_array(cities[a].position);
@@ -363,10 +393,16 @@ impl MacroWorldSim {
             corr(7, 3, Commodity::ResonantCrystal, 0.10),
             corr(8, 7, Commodity::ArcaneCharges, 0.05),
             corr(4, 7, Commodity::TungstenOre, 0.16),
+            // The fae guard: metal that the open port imported, and charges for its missiles
+            corr(7, 12, Commodity::TungstenOre, 0.05),
+            corr(8, 12, Commodity::ArcaneCharges, 0.04),
             // The Canopy Run (forest <-> free towns & trade capital)
             corr(9, 10, Commodity::TimberWeave, 0.06),
             corr(9, 4, Commodity::WildBlossomHoney, 0.09),
             corr(10, 0, Commodity::HoneyFluid, 0.05),
+            // River timber and bread for starter guns (free towns <-> hill camps)
+            corr(10, 13, Commodity::TimberWeave, 0.06),
+            corr(13, 10, Commodity::ArtilleryShells, 0.06),
             // Military Supply & Salvage Lines
             corr(1, 2, Commodity::PhysicalMissiles, 0.07),
             corr(11, 8, Commodity::SalvageScrap, 0.18),
@@ -677,6 +713,11 @@ impl BotArchetype {
         Self::FleetAdmiral,
     ];
 
+    /// Captains who live from fighting. Traders and factory owners do not pay for wars.
+    pub const fn fights(self) -> bool {
+        !matches!(self, Self::Trader | Self::CreateFactory)
+    }
+
     pub const fn name(self) -> &'static str {
         match self {
             Self::Trader => "TraderBot (Vertical Hauler)",
@@ -722,6 +763,7 @@ pub fn run_economy_soak(cfg: &BalanceConfig, hours: u64, seed: u64) -> EconomySo
     let mut fuzz_rng = SplitMix64::new(seed ^ 0xdead_beef_cafe_babe);
     let m = &cfg.economy.milestones_credits;
     let sinks = &cfg.economy.sinks;
+    let (upkeep, war) = (&cfg.economy.upkeep, &cfg.economy.war);
 
     struct BotState {
         archetype: BotArchetype,
@@ -792,6 +834,8 @@ pub fn run_economy_soak(cfg: &BalanceConfig, hours: u64, seed: u64) -> EconomySo
             * 45;
         let active_raid_demand = (world.total_corsair_raids.min(40) as f64) / 40.0;
 
+        let wars = f64::from(world.politics.active_border_skirmishes);
+
         for bot in &mut bots {
             let scale = match bot.tier {
                 0 => 1.0,
@@ -859,10 +903,11 @@ pub fn run_economy_soak(cfg: &BalanceConfig, hours: u64, seed: u64) -> EconomySo
                         Commodity::HoneyFluid,
                     ];
                     let comm = candidates[(h as usize) % candidates.len()];
-                    let best_city = (0..world.cities.len())
-                        .max_by_key(|&ci| world.cities[ci].market.sell_unit_price(comm, 350))
-                        .unwrap_or(0);
+                    // Sells where the whole load brings most: a small market pays well for the first pieces only.
                     let batch = (19.0 * scale) as u32;
+                    let best_city = (0..world.cities.len())
+                        .max_by_key(|&ci| world.cities[ci].market.clone().sell_to_station(comm, batch, 350))
+                        .unwrap_or(0);
                     let revenue = world.cities[best_city]
                         .market
                         .sell_to_station(comm, batch, 350);
@@ -902,6 +947,23 @@ pub fn run_economy_soak(cfg: &BalanceConfig, hours: u64, seed: u64) -> EconomySo
                     (contract_pay, combat_sink)
                 }
             };
+
+            // War pays bounty hunters and privateers, makes every fighting ship dearer to run, and a Leviathan
+            // needs care of her own.
+            let war_pay = match bot.archetype {
+                BotArchetype::EmpBounty => war.bounty_hunter_pay,
+                BotArchetype::CorsairPirate => war.privateer_pay,
+                _ => 0,
+            };
+            let gross_income = gross_income + (war_pay as f64 * wars * scale) as u64;
+            let fights = bot.archetype.fights();
+            let dearer = if fights { (ops_sink as f64 * war.running_cost_per_war * wars) as u64 } else { 0 };
+            let care = match (bot.tier, fights) {
+                (5, true) => upkeep.leviathan_fighting,
+                (5, false) => upkeep.leviathan_trading,
+                _ => 0,
+            };
+            let ops_sink = ops_sink + dearer + care;
 
             let wage = match bot.tier {
                 0 => 0,
@@ -1044,5 +1106,140 @@ pub fn run_economy_soak(cfg: &BalanceConfig, hours: u64, seed: u64) -> EconomySo
         arbitrage_fuzz_passed,
         bots: summaries,
         failures,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::factions::TieKind;
+
+    const SEEDS: [u64; 5] = [1, 7, 42, 1337, 90210];
+
+    /// The agreed limit of Credits earned per Credit spent. It stands here too, so that a higher value in the file does not raise it.
+    const MOST_EARNED_PER_SPENT: f64 = 1.65;
+
+    /// The standard world, but the `wars` bitterest pairs start at war.
+    fn world_with_wars(wars: usize) -> BalanceConfig {
+        let mut cfg = BalanceConfig::embedded_default().unwrap();
+        let mut hostile: Vec<_> = cfg.factions.tie.iter_mut().filter(|t| t.kind == TieKind::Hostile).collect();
+        hostile.sort_by_key(|t| t.start);
+        for tie in hostile.into_iter().take(wars) {
+            tie.start = tie.start.min(-550);
+        }
+        let start = PoliticsSim::from_config(&cfg.factions).active_border_skirmishes;
+        assert_eq!(start as usize, wars);
+        cfg
+    }
+
+    /// Credits all captains of one kind keep, over all seeds.
+    fn kept(cfg: &BalanceConfig, who: BotArchetype) -> i64 {
+        let runs = SEEDS.iter().map(|&seed| run_economy_soak(cfg, 500, seed));
+        runs.map(|r| r.bots.iter().find(|b| b.archetype == who).unwrap().final_credits as i64).sum()
+    }
+
+    #[test]
+    fn the_economy_holds_with_three_four_and_seven_wars() {
+        for wars in [3, 4, 7] {
+            let cfg = world_with_wars(wars);
+            for hours in [100, 500] {
+                for seed in SEEDS {
+                    // `failures` holds the limits of the file, such as the hours of the first ships.
+                    let report = run_economy_soak(&cfg, hours, seed);
+                    assert!(report.failures.is_empty(), "{wars} wars, {hours} h, seed {seed}: {:?}", report.failures);
+                    let ratio = report.global_faucet_sink_ratio;
+                    assert!(ratio <= MOST_EARNED_PER_SPENT, "{wars} wars, {hours} h, seed {seed}: {ratio:.3}");
+                }
+            }
+        }
+    }
+
+    /// Best profit of one voyage with any whole load that fits and is in stock, after the tariff the trader pays.
+    /// No captain sails for a loss.
+    fn voyage(world: &MacroWorldSim, lane: &TradeCorridor, hold: u32, tariff: f64) -> u64 {
+        let (from, to) = (&world.cities[lane.from_city].market, &world.cities[lane.to_city].market);
+        let profit = |load: u32| {
+            let cost = from.clone().buy_from_station(lane.commodity, load, 250)?;
+            let revenue = to.clone().sell_to_station(lane.commodity, load, 250);
+            revenue.checked_sub(cost + (revenue as f64 * tariff) as u64)
+        };
+        (1..=hold.min(from.stock[lane.commodity as usize])).filter_map(profit).max().unwrap_or(0)
+    }
+
+    /// The markets of the fae guard and of the small hill camp.
+    fn guard_and_camp(world: &MacroWorldSim) -> [usize; 2] {
+        [PowerBlocId::IloraHawk, PowerBlocId::MinorHills]
+            .map(|bloc| world.cities.iter().position(|c| c.market.owner_bloc == bloc).unwrap())
+    }
+
+    /// Only what the markets are set to hold, make and use: what really moves depends on shortages and is not checked.
+    #[test]
+    fn the_hill_camp_has_the_smallest_configured_size() {
+        let world = MacroWorldSim::canonical(&BalanceConfig::embedded_default().unwrap(), 42);
+        let size = |c: &CityNode| {
+            let flow: u32 = c.produce_per_hour.iter().chain(&c.consume_per_hour).sum();
+            (c.market.target_stock.iter().sum::<u32>(), flow)
+        };
+        let [_, camp] = guard_and_camp(&world);
+        let small = size(&world.cities[camp]);
+        for (_, city) in world.cities.iter().enumerate().filter(|(i, _)| *i != camp) {
+            let (stock, flow) = size(city);
+            assert!(small.0 * 3 <= stock * 2 && small.1 * 3 <= flow * 2, "{} is as small as the hill camp", city.name);
+        }
+    }
+
+    /// With a small and a big hold, no lane of the two new markets beats the best lane between the others, in none
+    /// of the first hundred hours and not over all of them together.
+    #[test]
+    fn no_lane_of_the_new_markets_is_a_gold_mine() {
+        let cfg = BalanceConfig::embedded_default().unwrap();
+        let tariff = cfg.economy.sinks.docking_tariff_rate;
+        for hold in [24, 77, 324] {
+            for seed in SEEDS {
+                let mut world = MacroWorldSim::canonical(&cfg, seed);
+                let new = guard_and_camp(&world);
+                let mut sum = vec![0; world.corridors.len()];
+                for hour in 0..100 {
+                    let mut now = vec![0; world.corridors.len()];
+                    for ((total, lane), n) in sum.iter_mut().zip(&world.corridors).zip(&mut now) {
+                        *n = voyage(&world, lane, hold, tariff);
+                        *total += *n;
+                    }
+                    let best = |of_new: bool, sum: &[u64]| {
+                        let lanes = sum.iter().zip(&world.corridors);
+                        lanes.filter(|(_, l)| (new.contains(&l.from_city) || new.contains(&l.to_city)) == of_new).map(|(t, _)| *t).max().unwrap()
+                    };
+                    let (ours, others) = (best(true, &now), best(false, &now));
+                    assert!(ours < others, "hold {hold}, seed {seed}, hour {hour}: {ours} against {others}");
+                    if hour == 99 {
+                        let (ours, others) = (best(true, &sum), best(false, &sum));
+                        assert!(0 < ours && ours < others, "hold {hold}, seed {seed}, 100 hours: {ours} against {others}");
+                    }
+                    world.step_macro_hour();
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn war_pays_but_costs_too() {
+        let (calm, war) = (world_with_wars(3), world_with_wars(7));
+        let gain = |calm: &BalanceConfig, war: &BalanceConfig| {
+            kept(war, BotArchetype::FleetAdmiral) as f64 / kept(calm, BotArchetype::FleetAdmiral) as f64
+        };
+        let free_of_charge = |mut cfg: BalanceConfig| {
+            (cfg.economy.upkeep.leviathan_fighting, cfg.economy.upkeep.leviathan_trading) = (0, 0);
+            (cfg.economy.war.running_cost_per_war, cfg.economy.war.bounty_hunter_pay, cfg.economy.war.privateer_pay) = (0.0, 0, 0);
+            cfg
+        };
+        let with_costs = gain(&calm, &war);
+        assert!(with_costs > 1.05, "an admiral must still want a war: {with_costs:.2}");
+        assert!(with_costs < gain(&free_of_charge(calm.clone()), &free_of_charge(war.clone())) - 0.05, "{with_costs:.2}");
+        for who in [BotArchetype::EmpBounty, BotArchetype::CorsairPirate] {
+            assert!(kept(&war, who) > kept(&calm, who), "{} must not lose from a war", who.name());
+        }
+        // Switched off, the drift this is made for comes back.
+        let drift = run_economy_soak(&free_of_charge(calm), 500, 42).global_faucet_sink_ratio;
+        assert!(drift > MOST_EARNED_PER_SPENT, "{drift:.2}");
     }
 }

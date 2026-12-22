@@ -1,0 +1,9 @@
+{
+  "parent": "minecraft:block/block",
+  "loader": "neoforge:obj",
+  "model": "neutron:models/block/crystal_spire_shaft.obj",
+  "textures": {
+    "white": "neutron:block/ceramic_plain",
+    "particle": "neutron:block/ceramic_plain"
+  }
+}

@@ -24,6 +24,7 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.StateDefinition;
 import net.minecraft.world.level.block.state.properties.IntegerProperty;
+import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
@@ -117,7 +118,7 @@ public class GreatClockBlock extends ClockFaceBlock implements SpecialBlockItemR
         for (int part : PART.getPossibleValues()) {
             if (part != state.getValue(PART)) {
                 BlockPos cell = at(pos, state, part);
-                level.setBlock(cell, state.setValue(PART, part).setValue(WATERLOGGED, inWater(level, cell)), UPDATE_ALL);
+                level.setBlock(cell, state.setValue(PART, part).setValue(WATERLOGGED, SubLevelAdapter.getNeighborState(level, pos, cell).getFluidState().is(Fluids.WATER)), UPDATE_ALL);
             }
         }
     }
@@ -126,7 +127,7 @@ public class GreatClockBlock extends ClockFaceBlock implements SpecialBlockItemR
     void set(Level level, BlockPos pos, BlockState state) {
         for (int part : PART.getPossibleValues()) {
             BlockPos cell = at(pos, state, part);
-            BlockState there = level.getBlockState(cell);
+            BlockState there = SubLevelAdapter.getNeighborState(level, pos, cell);
             if (isPart(there, state, part)) {
                 level.setBlock(cell, there.setValue(HOUR, state.getValue(HOUR)).setValue(QUARTER, state.getValue(QUARTER)), UPDATE_ALL);
             }
@@ -140,7 +141,7 @@ public class GreatClockBlock extends ClockFaceBlock implements SpecialBlockItemR
     public BlockState playerWillDestroy(Level level, BlockPos pos, BlockState state, Player player) {
         if (!level.isClientSide && state.getValue(PART) != MIDDLE && (player.isCreative() || !player.hasCorrectToolForDrops(state, level, pos))) {
             BlockPos middle = at(pos, state, MIDDLE);
-            BlockState there = level.getBlockState(middle);
+            BlockState there = SubLevelAdapter.getNeighborState(level, pos, middle);
             if (isPart(there, state, MIDDLE)) {
                 level.setBlock(middle, there.getFluidState().createLegacyBlock(), UPDATE_ALL | UPDATE_SUPPRESS_DROPS);
             }
@@ -157,7 +158,7 @@ public class GreatClockBlock extends ClockFaceBlock implements SpecialBlockItemR
         }
         for (int part : PART.getPossibleValues()) {
             BlockPos cell = at(pos, state, part);
-            if (!cell.equals(pos) && isPart(level.getBlockState(cell), state, part)) {
+            if (!cell.equals(pos) && isPart(SubLevelAdapter.getNeighborState(level, pos, cell), state, part)) {
                 level.destroyBlock(cell, part == MIDDLE);
             }
         }
@@ -194,7 +195,7 @@ public class GreatClockBlock extends ClockFaceBlock implements SpecialBlockItemR
         BlockPos beside = pos.relative(way);
         for (int part : PART.getPossibleValues()) {
             if (at(pos, state, part).equals(beside)) {
-                return isPart(level.getBlockState(beside), state, part);
+                return isPart(SubLevelAdapter.getNeighborState(level, pos, beside), state, part);
             }
         }
         return false;
