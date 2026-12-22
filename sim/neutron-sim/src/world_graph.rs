@@ -8,7 +8,8 @@ use serde::{Deserialize, Serialize};
 use crate::balance::BalanceConfig;
 use crate::economy::{evaluate_salvage_credits, Commodity, StationMarket};
 use crate::great_works::{GreatWorks, PartsLoad};
-use crate::politics::{PoliticsSim, PowerBlocId, SplitMix64};
+use crate::politics::{EmpireId, PoliticsSim, PowerBlocId, SplitMix64};
+use crate::relief::{Relief, ReliefLoad, LEAST_GOODS};
 use crate::state_hash::{hashed, hashed_as_number, must, StateHash, PLACE, SHARE};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -28,9 +29,12 @@ pub struct CityNode {
     pub market: StationMarket,
     pub produce_per_hour: [u32; Commodity::COUNT],
     pub consume_per_hour: [u32; Commodity::COUNT],
+    pub strain: f32,
+    /// Where the Strain comes to rest when nobody helps.
+    pub resting_strain: f32,
 }
 
-hashed!(CityNode { id, name, tier, position in PLACE, market, produce_per_hour, consume_per_hour });
+hashed!(CityNode { id, name, tier, position in PLACE, market, produce_per_hour, consume_per_hour, strain in SHARE, resting_strain in SHARE });
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 pub struct TradeCorridor {
@@ -106,6 +110,7 @@ pub struct MacroWorldSim {
     pub convoys: Vec<MacroConvoy>,
     pub contracts: Vec<DynamicContract>,
     pub works: GreatWorks,
+    pub relief: Relief,
     pub next_id: u64,
     pub total_convoy_deliveries: u64,
     pub total_corsair_raids: u64,
@@ -114,7 +119,7 @@ pub struct MacroWorldSim {
 }
 
 hashed!(MacroWorldSim {
-    hour, rng, politics, cities, corridors, convoys, contracts, works, next_id, total_convoy_deliveries, total_corsair_raids,
+    hour, rng, politics, cities, corridors, convoys, contracts, works, relief, next_id, total_convoy_deliveries, total_corsair_raids,
     total_city_turnover, war_attrition_rate in SHARE,
 } if Self::fits);
 
@@ -123,6 +128,7 @@ impl MacroWorldSim {
     /// Town names come from `config/balance/factions.toml`.
     pub fn canonical(cfg: &BalanceConfig, seed: u64) -> Self {
         let prices = cfg.economy.commodities.as_array();
+        let strain = &cfg.factions.harmonic_strain;
         let mut cities = Vec::new();
         let mut add_city = |id: u64,
                             tier: SettlementTier,
@@ -157,6 +163,14 @@ impl MacroWorldSim {
                 market,
                 produce_per_hour,
                 consume_per_hour,
+                strain: strain.initial,
+                resting_strain: if produce_per_hour[Commodity::TungstenOre as usize] > 0 {
+                    strain.rest.mines
+                } else if bloc.empire() == EmpireId::Ilora {
+                    strain.rest.fae
+                } else {
+                    strain.rest.towns
+                },
             });
         };
 
@@ -419,6 +433,7 @@ impl MacroWorldSim {
             convoys: Vec::with_capacity(32),
             contracts: Vec::with_capacity(24),
             works: GreatWorks::new(&cfg.economy.great_works),
+            relief: Relief::new(cfg),
             next_id: 1000,
             total_convoy_deliveries: 0,
             total_corsair_raids: 0,
@@ -428,6 +443,15 @@ impl MacroWorldSim {
         sim.spawn_initial_convoys();
         sim.refresh_contracts();
         sim
+    }
+
+    pub(crate) fn average_strain(&self) -> f32 {
+        self.cities.iter().map(|c| c.strain).sum::<f32>() / self.cities.len().max(1) as f32
+    }
+
+    /// The town with the mega-drills. A sound world has exactly one.
+    pub(crate) fn drill_towns(&self) -> impl Iterator<Item = usize> {
+        (0..self.cities.len()).filter(|&i| self.cities[i].market.owner_bloc == PowerBlocId::KoldrunHawk)
     }
 
     pub(crate) fn alloc_id(&mut self) -> u64 {
@@ -517,10 +541,15 @@ impl MacroWorldSim {
     pub fn step_macro_hour(&mut self) {
         self.hour += 1;
 
-        // 1. Politics & Strain (mega-drills against the fae hawks).
+        // 1. Politics and the Strain of every town (mega-drills against the fae hawks).
         let drill_activity = 0.85 + 0.35 * self.rng.next_f32();
         let ilora_calm = 0.75 + 0.35 * self.rng.next_f32();
-        self.politics.step_hours(1.0, drill_activity, ilora_calm);
+        for city in &mut self.cities {
+            city.strain = self.politics.town_strain(city.strain, city.resting_strain, 1.0, drill_activity, ilora_calm);
+        }
+        let average = self.average_strain();
+        let digging = self.drill_towns().next().map_or(average, |i| self.cities[i].strain);
+        self.politics.step_hours(1.0, average, digging);
 
         // 2. X4-style city production & war-sink consumption.
         let war_mult = 1.0
@@ -598,6 +627,7 @@ impl MacroWorldSim {
 
         // 5. Towns that need no guns build.
         self.step_great_works();
+        self.step_relief();
     }
 
     fn refresh_contracts(&mut self) {
@@ -677,6 +707,8 @@ impl MacroWorldSim {
         let few = |what: &str, count: usize, most: usize| must(count <= most, || format!("{count} {what} are more than the {most} allowed"));
         must(!self.cities.is_empty(), || "there are no cities".into())?;
         few("cities", self.cities.len(), 256)?;
+        let drill_towns = self.drill_towns().count();
+        must(drill_towns == 1, || format!("{drill_towns} towns have the mega-drills instead of one"))?;
         few("corridors", self.corridors.len(), 2048)?;
         few("convoys", self.convoys.len(), 2048)?;
         few("contracts", self.contracts.len(), 512)?;
@@ -688,11 +720,12 @@ impl MacroWorldSim {
         let place = self.contracts.iter().position(|c| c.city_idx >= self.cities.len());
         must(place.is_none(), || format!("contract {} is for a city that is not there", place.unwrap_or_default()))?;
         self.works.fits(self.cities.len(), self.hour)?;
-        let others = self.works.sites.iter().map(|s| s.id).chain(self.works.loads.iter().map(|l| l.id));
+        self.relief.fits(self.cities.len(), self.hour)?;
+        let others = self.works.sites.iter().map(|s| s.id).chain(self.works.loads.iter().map(|l| l.id)).chain(self.relief.loads.iter().map(|l| l.id));
         let mut ids: Vec<u64> = self.convoys.iter().map(|c| c.id).chain(self.contracts.iter().map(|c| c.id)).chain(others).collect();
         ids.sort_unstable();
         must(ids.windows(2).all(|w| w[0] < w[1]) && ids.last().is_none_or(|last| *last < self.next_id), || {
-            format!("two convoys, contracts or building sites share an id, or one has an id from {} on, which are still to be given", self.next_id)
+            format!("two convoys, contracts, building sites or loads share an id, or one has an id from {} on, which are still to be given", self.next_id)
         })?;
         let p = &self.politics;
         must(p.crisis_threshold <= p.max_strain, || format!("the crisis begins at a strain of {}, but {} is the most", p.crisis_threshold, p.max_strain))
@@ -755,6 +788,10 @@ pub struct EconomySoakReport {
     pub seed: u64,
     pub state_hash: u64,
     pub final_harmonic_strain: f32,
+    /// The first hour of the drill crisis.
+    pub crisis_hour: Option<u64>,
+    pub final_wars: u32,
+    pub relief_delivered: u64,
     pub total_convoy_deliveries: u64,
     pub total_corsair_raids: u64,
     pub mean_city_turnover_per_hour: f64,
@@ -770,6 +807,20 @@ const RAW_INPUT_SHARE: f64 = 0.42;
 
 /// Run a deterministic N-hour macro economy, politics & 5-bot progression soak (`just sim-econ-soak`).
 pub fn run_economy_soak(cfg: &BalanceConfig, hours: u64, seed: u64) -> EconomySoakReport {
+    run_economy_soak_with(cfg, hours, seed, &Helpers { trader: true, captains: 0, every_hours: 1 })
+}
+
+/// Who brings relief in a soak.
+#[derive(Debug, Clone, Copy)]
+pub struct Helpers {
+    /// The simulated trader, for the town that needs it most, as long as no building site has work for that hold space.
+    pub trader: bool,
+    /// More captains, who help only the town with the mega-drills. Each sets out every so many hours.
+    pub captains: u64,
+    pub every_hours: u64,
+}
+
+pub fn run_economy_soak_with(cfg: &BalanceConfig, hours: u64, seed: u64, helpers: &Helpers) -> EconomySoakReport {
     let mut world = MacroWorldSim::canonical(cfg, seed);
     let mut fuzz_rng = SplitMix64::new(seed ^ 0xdead_beef_cafe_babe);
     let m = &cfg.economy.milestones_credits;
@@ -784,6 +835,7 @@ pub fn run_economy_soak(cfg: &BalanceConfig, hours: u64, seed: u64) -> EconomySo
         total_spent_sinks: u64,
         recurring_sinks: u64,
         parts: Option<PartsLoad>,
+        relief: Option<ReliefLoad>,
         corvette_hour: Option<f64>,
         cruiser_hour: Option<f64>,
         dreadnought_hour: Option<f64>,
@@ -800,6 +852,7 @@ pub fn run_economy_soak(cfg: &BalanceConfig, hours: u64, seed: u64) -> EconomySo
             total_spent_sinks: 0,
             recurring_sinks: 0,
             parts: None,
+            relief: None,
             corvette_hour: None,
             cruiser_hour: None,
             dreadnought_hour: None,
@@ -808,9 +861,22 @@ pub fn run_economy_soak(cfg: &BalanceConfig, hours: u64, seed: u64) -> EconomySo
         .collect();
 
     let mut arbitrage_fuzz_passed = true;
+    let mut crisis_hour = None;
 
     for h in 1..=hours {
         world.step_macro_hour();
+        if crisis_hour.is_none() && world.politics.strain_crisis_active {
+            crisis_hour = Some(h);
+        }
+        for (captain, load) in world.relief.loads.iter().filter(|l| l.captain > 0).map(|l| (l.captain, l.id)).collect::<Vec<_>>() {
+            world.hand_over_relief(captain, load);
+        }
+        let digging = world.drill_towns().next();
+        if let Some(digging) = digging {
+            for captain in (1..=helpers.captains).filter(|c| (h + c).is_multiple_of(helpers.every_hours.max(1))) {
+                world.take_relief(captain, digging, LEAST_GOODS);
+            }
+        }
 
         // Fuzz single-station bulk, split, 1-unit, sell-first-across-kink, and Allied/Hostile collusion
         // using an isolated RNG so fuzzing never mutates `world.rng`.
@@ -872,7 +938,13 @@ pub fn run_economy_soak(cfg: &BalanceConfig, hours: u64, seed: u64) -> EconomySo
                         let sites: Vec<u64> = world.works.sites.iter().map(|s| s.id).collect();
                         bot.parts = sites.into_iter().find_map(|site| world.take_parts(site, hold / 4, false));
                     }
-                    let cargo_cap = hold - bot.parts.as_ref().map_or(0, |load| load.parts);
+                    let relief_pay = bot.relief.as_ref().and_then(|load| world.hand_over_relief(load.captain, load.id)).unwrap_or(0);
+                    bot.relief.take_if(|load| world.relief.loads.iter().all(|l| l.id != load.id));
+                    if helpers.trader && bot.parts.is_none() && bot.relief.is_none() {
+                        let tense = (0..world.cities.len()).max_by(|&a, &b| world.cities[a].strain.total_cmp(&world.cities[b].strain));
+                        bot.relief = tense.and_then(|town| world.take_relief(0, town, hold / 4));
+                    }
+                    let cargo_cap = hold - bot.parts.as_ref().map_or(0, |load| load.parts) - bot.relief.as_ref().map_or(0, |load| load.goods);
                     let mut best_net = 0u64;
                     let mut best_trade = None;
                     for corr in &world.corridors {
@@ -898,7 +970,7 @@ pub fn run_economy_soak(cfg: &BalanceConfig, hours: u64, seed: u64) -> EconomySo
                         }
                     }
                     // Plus completing a live shortage delivery contract from `world.contracts`.
-                    let mut earned = (active_shortage_bonus.min(750) as f64 * scale) as u64 + reward.map_or(0, |r| r.credits);
+                    let mut earned = (active_shortage_bonus.min(750) as f64 * scale) as u64 + reward.map_or(0, |r| r.credits) + relief_pay;
                     let mut spent = (180.0 * scale) as u64;
                     if let Some((src, dst, comm, qty)) = best_trade {
                         if let Some(buy_cost) =
@@ -1133,6 +1205,9 @@ pub fn run_economy_soak(cfg: &BalanceConfig, hours: u64, seed: u64) -> EconomySo
         seed,
         state_hash: world.state_hash(),
         final_harmonic_strain: world.politics.harmonic_strain,
+        crisis_hour,
+        final_wars: world.politics.active_border_skirmishes,
+        relief_delivered: world.relief.delivered,
         total_convoy_deliveries: world.total_convoy_deliveries,
         total_corsair_raids: world.total_corsair_raids,
         mean_city_turnover_per_hour,
@@ -1149,7 +1224,7 @@ pub(crate) mod tests {
     use super::*;
     use crate::factions::TieKind;
 
-    const SEEDS: [u64; 5] = [1, 7, 42, 1337, 90210];
+    pub(crate) const SEEDS: [u64; 5] = [1, 7, 42, 1337, 90210];
 
     /// The agreed limit of Credits earned per Credit spent. It stands here too, so that a higher value in the file does not raise it.
     const MOST_EARNED_PER_SPENT: f64 = 1.65;

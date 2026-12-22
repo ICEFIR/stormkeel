@@ -168,12 +168,14 @@ fn main() -> ExitCode {
                 rep.total_corsair_raids
             );
             println!(
-                "Lifetime Faucet/Sink: {:.2} | Recurring Faucet/Sink: {:.2} | Mean City Turnover: {:.1} units/hr | Arbitrage Fuzz: {}\n",
+                "Lifetime Faucet/Sink: {:.2} | Recurring Faucet/Sink: {:.2} | Mean City Turnover: {:.1} units/hr | Arbitrage Fuzz: {}",
                 rep.global_faucet_sink_ratio,
                 rep.recurring_faucet_sink_ratio,
                 rep.mean_city_turnover_per_hour,
                 if rep.arbitrage_fuzz_passed { "PASS" } else { "FAIL" }
             );
+            let crisis = rep.crisis_hour.map_or("never".into(), |h| format!("hour {h}"));
+            println!("Drill crisis: {crisis} | Wars at the end: {} | Relief delivered: {}\n", rep.final_wars, rep.relief_delivered);
             println!("| Bot Archetype | Final Cr | Earned | Sinks | Corvette | Cruiser | Dreadnought | Leviathan |");
             println!("|---|---:|---:|---:|---:|---:|---:|---:|");
             let fmt_hr = |o: Option<f64>| o.map(|h| format!("{h:.0}h")).unwrap_or_else(|| "-".into());

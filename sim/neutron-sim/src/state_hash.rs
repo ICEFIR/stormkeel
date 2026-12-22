@@ -379,6 +379,7 @@ pub(crate) mod tests {
         let (convoys, contracts) = (w.macro_world.convoys.len(), w.macro_world.contracts.len());
         assert!(convoys > 0 && contracts > 0, "after 1000 hours there are {convoys} convoys and {contracts} contracts, but the tests need one of each");
         crate::great_works::tests::start_building(&mut w.macro_world);
+        crate::relief::tests::send_relief(&mut w.macro_world);
         w.shields.push(ShieldVolume::new(1, Vec3::ZERO, 8.0, 250.0));
         w.fluid_vessels
             .push(FluidVessel::new(1, FluidKind::Honey, 6.0, 0.75));
@@ -526,6 +527,20 @@ pub(crate) mod tests {
             w.macro_world.contracts[0].qty += 1;
             w.macro_world.contracts[0].reward_credits += 1;
             w.macro_world.contracts[0].remaining_hours += 1;
+            w.macro_world.cities[0].strain += 0.1;
+            w.macro_world.cities[0].resting_strain += 0.1;
+            w.macro_world.relief.step += 0.001;
+            w.macro_world.relief.from += 0.1;
+            w.macro_world.relief.at_once += 1;
+            w.macro_world.politics.crisis_wars[0] ^= true;
+            w.macro_world.politics.crisis_wars[1] ^= true;
+            w.macro_world.relief.delivered += 1;
+            w.macro_world.relief.loads.pop();
+            w.macro_world.relief.loads[0].id += 100;
+            w.macro_world.relief.loads[0].captain += 100;
+            w.macro_world.relief.loads[0].city_idx += 1;
+            w.macro_world.relief.loads[0].goods += 1;
+            w.macro_world.relief.loads[0].arrives_at_hour += 1;
             w.macro_world.works.opened += 1;
             w.macro_world.works.finished += 1;
             w.macro_world.works.next_site_at_hour += 1;

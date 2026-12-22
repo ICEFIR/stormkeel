@@ -102,7 +102,7 @@ mod tests {
     use crate::abi::{RawCommand, StepInputHeader, ABI_VERSION};
     use crate::fluid::{FluidKind, FluidVessel};
     use crate::missile::MissileSpawn;
-    use crate::politics::{EmpireId, SplitMix64};
+    use crate::politics::{EmpireId, PowerBlocId, SplitMix64};
     use crate::shield::ShieldVolume;
     use crate::ship_graph::ShipSubsystemGraph;
     use crate::state_hash::tests::{changes, missile, world};
@@ -154,6 +154,28 @@ mod tests {
             "do not add up" w.macro_world.works.sites[0].taken += 1;
             "do not add up" w.macro_world.works.sites[0].needed = 0;
             "cannot pay" w.macro_world.works.sites[0].budget = 0;
+            "strain: NaN" w.macro_world.cities[0].strain = f32::NAN;
+            "resting_strain: 1.5" w.macro_world.cities[0].resting_strain = 1.5;
+            "step: 0.5" w.macro_world.relief.step = 0.5;
+            "from: -1" w.macro_world.relief.from = -1.0;
+            "step: 0.11" w.macro_world.relief.step = 0.12;
+            "at once are too many" w.macro_world.relief.at_once = 101;
+            "on their way to town" w.macro_world.relief.at_once = 1;
+            "deliveries of relief" w.macro_world.relief.delivered = u64::MAX;
+            "0 towns have the mega-drills" w.macro_world.cities[6].market.owner_bloc = PowerBlocId::KoldrunWorks;
+            "2 towns have the mega-drills" w.macro_world.cities[5].market.owner_bloc = PowerBlocId::KoldrunHawk;
+            "a war of the drill crisis is over" {
+                let politics = &mut w.macro_world.politics;
+                politics.crisis_wars[1] = true;
+                politics.shift_relation(PowerBlocId::KoldrunGuard, PowerBlocId::IloraFleet, -1000);
+                politics.relations[PowerBlocId::KoldrunGuard as usize][PowerBlocId::IloraFleet as usize] = 0;
+            };
+            "carries nothing or goes nowhere" w.macro_world.relief.loads[0].goods = 0;
+            "carries nothing or goes nowhere" w.macro_world.relief.loads[0].goods = 81;
+            "carries nothing or goes nowhere" w.macro_world.relief.loads[0].city_idx = 999;
+            "has two loads of relief" w.macro_world.relief.loads[0].captain = w.macro_world.relief.loads[1].captain;
+            "relief" w.macro_world.relief.loads[0].arrives_at_hour = u64::MAX;
+            "share an id" w.macro_world.relief.loads[0].id = w.macro_world.works.sites[0].id;
             "are open" w.macro_world.works.opened = u64::MAX;
             "are open" w.macro_world.works.finished += 1;
             "are open" (w.macro_world.works.opened, w.macro_world.works.finished) = (u64::MAX, u64::MAX - 1);
