@@ -161,6 +161,7 @@
   "neutron:bronze_trim_upright_slab": {"side": ["double", "east", "north", "south", "west"]},
   "neutron:cream_plaster": {},
   "neutron:cream_plaster_upright_slab": {"side": ["double", "east", "north", "south", "west"]},
+  "neutron:crimson_canvas": {},
   "neutron:crystal_conduit": {"down": ["false", "true"], "east": ["false", "true"], "glow": ["0", "1", "2", "3"], "north": ["false", "true"], "south": ["false", "true"], "up": ["false", "true"], "west": ["false", "true"]},
   "neutron:crystal_conduit_half": {"face": ["down", "east", "north", "south", "up", "west"], "glow": ["0", "1", "2", "3"], "side": ["down", "east", "north", "south", "up", "west"]},
   "neutron:crystal_panel": {"lit": ["false", "true"], "tone": ["amber", "calm", "gold"]},
