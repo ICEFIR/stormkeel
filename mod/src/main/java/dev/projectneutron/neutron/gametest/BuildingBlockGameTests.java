@@ -216,11 +216,7 @@ public final class BuildingBlockGameTests {
         });
     }
 
-    /**
-     * A player clicks `face` of the block at `clicked`, `at` within that block, looking `yaw`.
-     *
-     * Leaves out the check for creatures in the way: players of other tests stand around here.
-     */
+    /** A player clicks `face` of the block at `clicked`, `at` within that block, looking `yaw`. */
     private static BlockState click(GameTestHelper helper, Block block, BlockPos clicked, Direction face, Vec3 at, float yaw) {
         Player player = helper.makeMockPlayer(GameType.CREATIVE);
         player.setYRot(yaw);
@@ -229,8 +225,8 @@ public final class BuildingBlockGameTests {
         BlockPos pos = helper.absolutePos(clicked);
         BlockHitResult hit = new BlockHitResult(Vec3.atLowerCornerOf(pos).add(at), face, pos, false);
         BlockPlaceContext context = new BlockPlaceContext(player, InteractionHand.MAIN_HAND, stack, hit);
-        helper.assertTrue(context.canPlace(), "no room for " + block + " in " + helper.getLevel().getBlockState(context.getClickedPos()));
-        helper.getLevel().setBlockAndUpdate(context.getClickedPos(), block.getStateForPlacement(context));
+        boolean placed = ((BlockItem) stack.getItem()).place(context).consumesAction();
+        helper.assertTrue(placed, block + " was not placed on " + clicked + ", where there is " + helper.getLevel().getBlockState(context.getClickedPos()));
         return helper.getLevel().getBlockState(context.getClickedPos());
     }
 
