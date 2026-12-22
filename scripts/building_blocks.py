@@ -67,7 +67,7 @@ BLOCKS: tuple[Material, ...] = (
     Material("dusk_rib", "Dusk Rib", FAMILY, _r(8, "DDD", "DLD", "DDD", D="polished_deepslate", L="lapis_lazuli")),
     Material("dusk_plate", "Dusk Plate", (*FAMILY, "upright_slab"), _r(8, "DDD", "DID", "DDD", D="polished_deepslate", I="iron_ingot"), stone_tool=True),
     Material("dusk_window", "Dusk Window", ("block",), _r(4, "PGP", "GLG", "PGP", P=f"{NS}:dusk_plate", G="glass", L="glowstone_dust"), "lamps", stone_tool=True, light=6),
-    Material("crystal_panel", "Crystal Panel", ("block", "slab"), _r(8, "GGG", "GRG", "GGG", G="glass", R=CRYSTAL), "lit"),
+    Material("crystal_panel", "Crystal Panel", ("block", "slab", "upright_slab"), _r(8, "GGG", "GRG", "GGG", G="glass", R=CRYSTAL), "lit"),
     Material("petal_glass", "Petal Glass", ("block", "panel"), _r(8, "RGR", "GGG", "RGR", R=CRYSTAL, G="glass"), "tone", clear=True),
     Material("petal_glass_vein", "Petal Glass Vein", ("block",), _r(8, "PPP", "PLP", "PPP", P=f"{NS}:petal_glass", L="lapis_lazuli"), "vein", clear=True),
     Material("crystal_window", "Crystal Window", ("block",), _r(8, "CCC", "CGC", "CCC", C=f"{NS}:crystal_panel", G="gold_ingot"), "framed", "white_ceramic", light=7),
@@ -115,6 +115,8 @@ def default_state(m: Material, shape: str) -> dict[str, str]:
     look = {STATES[m.cube][0]: STATES[m.cube][2]} if m.cube in STATES else {"column": {"axis": "y"}, "foot": {"facing": "down"}, "framed": {"facing": "north"} | dict.fromkeys(OPENINGS, "false")}.get(m.cube, {}) if shape == "block" else {}
     if m.cube == "vein":
         look |= {"axis": "z", "vein": "point_down"}
+    if m.cube == "lit" and shape == "block":
+        look |= {"tone": "calm"}
     return SHAPE_DEFAULTS[shape] | look
 
 
@@ -158,7 +160,8 @@ def _cube(m: Material) -> tuple[Json, dict[str, Json]]:
     if m.cube == "heat":
         return {"variants": {f"heat={h}": _use(f"{m.id}_{h}") for h in range(4)}}, {f"{m.id}_{h}": _model("cube_all", {"all": f"{m.id}_{h}"}) for h in range(4)}
     if m.cube == "lit":
-        return {"variants": {"lit=false": _use(f"{m.id}_off"), "lit=true": _use(m.id)}}, {n: _model("cube_all", {"all": n}) for n in (m.id, f"{m.id}_off")}
+        look = {"lit=false": f"{m.id}_off"} | {f"lit=true,tone={t}": m.id if t == "calm" else f"{m.id}_{t}" for t in TONES}
+        return {"variants": {state: _use(n) for state, n in look.items()}}, {n: _model("cube_all", {"all": n}) for n in look.values()}
     if m.cube == "tone":
         names = [f"{m.id}_{t}{g}" for t in TONES for g in ("", "_glint")]
         return {"variants": {f"tone={t}": _glints(f"{m.id}_{t}") for t in TONES}}, {n: _model("cube_all", {"all": n}, m.clear) for n in names}
@@ -249,6 +252,14 @@ def _upright_slab(m: Material) -> tuple[Json, dict[str, Json]]:
     """Slab on its edge, standing against `side` of its space; the model stands against the north side."""
     name, skin = block_id(m, "upright_slab"), m.cut_skin or m.id
     faces = {f: {"texture": "#all"} | ({} if f == "south" else {"cullface": f}) for f in ("down", "up", "north", "south", "west", "east")}
+    if m.cube == "lit":   # its narrow sides show half a stone, so two halves back to back show a whole one across the border of their blocks
+        faces |= {f: faces[f] | {"texture": "#half"} for f in ("east", "west")}
+        faces |= {"up": faces["up"] | {"texture": "#half", "uv": [0, 0, 8, 16], "rotation": 90}, "down": faces["down"] | {"texture": "#half", "uv": [8, 0, 16, 16], "rotation": 90}}
+        variants, models = {}, {}
+        for state, end in (("false", "_off"), ("true", "")):
+            models[name + end] = {"parent": "minecraft:block/block", "textures": {"all": _tex(m.id + end), "half": _tex(f"{m.id}_half{end}"), "particle": _tex(m.id + end)}, "elements": [{"from": [0, 0, 0], "to": [16, 16, 8], "faces": faces}]}
+            variants |= {f"lit={state},side={side}": _use(name + end, 0, 90 * i) for i, side in enumerate(_SIDES)} | {f"lit={state},side=double": _use(m.id + end)}
+        return {"variants": variants}, models
     model = {"parent": "minecraft:block/block", "textures": {"all": _tex(skin), "particle": _tex(skin)}, "elements": [{"from": [0, 0, 0], "to": [16, 16, 8], "faces": faces}]}
     variants = {f"side={side}": _use(name, 0, 90 * i, lock=True) for i, side in enumerate(_SIDES)} | {"side=double": _use(skin)}
     return {"variants": variants}, {name: model} | _whole(m)

@@ -93,5 +93,6 @@
   "block.neutron.dusk_plate_upright_slab": "Dusk Plate Upright Slab",
   "block.neutron.dusk_window": "Dusk Window",
   "block.neutron.petal_glass_vein": "Petal Glass Vein",
-  "block.neutron.crystal_window": "Crystal Window"
+  "block.neutron.crystal_window": "Crystal Window",
+  "block.neutron.crystal_panel_upright_slab": "Crystal Panel Upright Slab"
 }

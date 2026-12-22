@@ -22,7 +22,7 @@ from ship_parts.surface_blocks import ILORA, KOLDRUN, NOT_BLOCKS, SCENERY, SURFA
 TEXTURES = SCRIPTS.parent / "mod/src/main/resources/assets/neutron/textures/block"
 # Tiles made of one material, and the ship color each must average.
 PLAIN = {"riveted_bronze": "bronze", "bronze_trim": "bronze_dark", "riveted_iron": "warm_iron", "holdstone": "holdstone", "holdstone_bricks": "holdstone", "holdstone_pillar": "holdstone", "white_ceramic": "ceramic", "gold_trim": "court_gold",
-         "dusk_rib": "dusk", "dusk_plate": "dusk_dark", "gold_trim_cut": "court_gold", "crystal_panel": "sapphire", "crystal_panel_off": "sapphire_off", "soot_brick": "soot", "deck_plate": "deck", "rail_deck": "deck"}
+         "dusk_rib": "dusk", "dusk_plate": "dusk_dark", "gold_trim_cut": "court_gold", "crystal_panel": "sapphire", "crystal_panel_off": "sapphire_off", "crystal_panel_amber": "crystal_amber", "crystal_panel_gold": "crystal_gold", "soot_brick": "soot", "deck_plate": "deck", "rail_deck": "deck"}
 
 
 def light(p: tuple[int, ...]) -> float:
@@ -89,6 +89,11 @@ class FactionBlockTiles(unittest.TestCase):
             head, foot = ink(one, 0), ink(other, 15, shift)
             self.assertLessEqual(min(abs(a - b) for a in head for b in foot), 1, (one, other))
         self.assertEqual(set(fb.VEINS), set(bb.VEINS))
+
+    def test_two_crystal_halves_across_a_border_show_one_whole_stone(self) -> None:
+        for lit, whole in ((True, fb.crystal_panel()), (False, fb.crystal_panel_off())):
+            half = fb.crystal_panel_half(lit)
+            self.assertEqual(whole.rows, [row[8:] + row[:8] for row in half.rows])
 
     def test_window_rings_run_on_and_the_middle_is_clear(self) -> None:
         both = fb.crystal_window(0b1010).rows

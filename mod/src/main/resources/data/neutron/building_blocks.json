@@ -376,7 +376,8 @@
     },
     "neutron:crystal_panel": {
       "default": {
-        "lit": "true"
+        "lit": "true",
+        "tone": "calm"
       },
       "light": {
         "lit=false": 0,
@@ -386,6 +387,16 @@
     "neutron:crystal_panel_slab": {
       "default": {
         "type": "bottom",
+        "lit": "true"
+      },
+      "light": {
+        "lit=false": 0,
+        "lit=true": 10
+      }
+    },
+    "neutron:crystal_panel_upright_slab": {
+      "default": {
+        "side": "north",
         "lit": "true"
       },
       "light": {
@@ -1281,6 +1292,24 @@
         "neutron:crystal_panel"
       ],
       "result": "neutron:crystal_panel_slab",
+      "count": 2
+    },
+    "neutron:crystal_panel_upright_slab": {
+      "width": 1,
+      "grid": [
+        "neutron:crystal_panel",
+        "neutron:crystal_panel",
+        "neutron:crystal_panel"
+      ],
+      "result": "neutron:crystal_panel_upright_slab",
+      "count": 6
+    },
+    "neutron:crystal_panel_upright_slab_from_stonecutting": {
+      "width": 0,
+      "grid": [
+        "neutron:crystal_panel"
+      ],
+      "result": "neutron:crystal_panel_upright_slab",
       "count": 2
     },
     "neutron:petal_glass": {

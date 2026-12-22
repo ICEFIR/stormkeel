@@ -23,7 +23,7 @@ BASE: dict[str, RGB] = {
     "bronze": (0.46, 0.33, 0.165), "bronze_dark": (0.25, 0.17, 0.095), "warm_iron": (0.235, 0.21, 0.19), "iron": (0.27, 0.28, 0.305), "iron_dark": (0.17, 0.165, 0.18), "basalt": (0.125, 0.125, 0.15),
     "holdstone": (0.43, 0.408, 0.385), "copper": (0.53, 0.325, 0.245),
     "ceramic": (0.85, 0.835, 0.815), "court_gold": (0.88, 0.66, 0.21), "vermilion": (0.66, 0.18, 0.11), "dusk": (0.38, 0.40, 0.46), "dusk_dark": (0.19, 0.215, 0.275),
-    "sapphire": (0.17, 0.56, 0.74), "sapphire_off": (0.10, 0.15, 0.25),
+    "sapphire": (0.17, 0.56, 0.74), "sapphire_off": (0.10, 0.15, 0.25), "crystal_amber": (0.82, 0.38, 0.05), "crystal_gold": (0.87, 0.72, 0.26),
     "soot": (0.215, 0.185, 0.18), "deck": (0.335, 0.335, 0.35),
 }
 
@@ -349,6 +349,16 @@ def crystal_panel_off() -> Tile:
     return solid(_cut_gem(), "sapphire_off", GEM)
 
 
+def crystal_panel_hot(tone: str) -> Tile:
+    return solid(_cut_gem(), f"crystal_{tone}", (0.70, 0.86, 1.0, 1.08, 1.15))
+
+
+def crystal_panel_half(lit: bool) -> Tile:
+    """The same stone moved half a block aside, for the narrow sides of upright slabs."""
+    whole = crystal_panel() if lit else crystal_panel_off()
+    return Tile([row[8:] + row[:8] for row in whole.rows], whole.inks)
+
+
 PETAL = {"calm": ((0.10, 0.45, 0.66), (0.22, 0.70, 0.88), (0.52, 0.90, 0.98), (0.86, 1.0, 1.0)),
          "amber": ((0.62, 0.22, 0.01), (0.92, 0.42, 0.02), (1.0, 0.62, 0.14), (1.0, 0.90, 0.60)),
          "gold": ((0.84, 0.50, 0.03), (0.99, 0.72, 0.07), (1.0, 0.90, 0.40), (1.0, 1.0, 0.86))}
@@ -508,6 +518,7 @@ TILES: dict[str, dict[str, Callable[[], Tile]]] = {
     "ilora": {
         "white_ceramic": white_ceramic, "gilded_ceramic": gilded_ceramic, "gold_trim": gold_trim, "gold_trim_end": gold_trim_end, "gold_trim_cut": gold_trim_cut,
         "vermilion_inlay": vermilion_inlay, "vermilion_inlay_slab": vermilion_inlay_slab, "dusk_rib": dusk_rib, "crystal_panel": crystal_panel, "crystal_panel_off": crystal_panel_off,
+        **{f"crystal_panel_{t}": (lambda t=t: crystal_panel_hot(t)) for t in ("amber", "gold")}, "crystal_panel_half": lambda: crystal_panel_half(True), "crystal_panel_half_off": lambda: crystal_panel_half(False),
         "crystal_panel_slab": lambda: crystal_panel_slab(True), "crystal_panel_slab_off": lambda: crystal_panel_slab(False),
         **{f"petal_glass_{t}{end}": (lambda t=t, end=end: petal_glass(t, bool(end))) for t in PETAL for end in ("", "_glint")}, "blossom_lamp": blossom_lamp,
         "dusk_plate": dusk_plate, **{f"dusk_window_{k}{end}": (lambda k=k, end=end: dusk_window(k, bool(end))) for k in range(len(_LAMPS)) for end in ("", "_lights")},

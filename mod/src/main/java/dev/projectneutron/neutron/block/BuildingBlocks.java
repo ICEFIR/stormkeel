@@ -119,6 +119,7 @@ public final class BuildingBlocks {
         stairsAndSlab(DUSK_PLATE, BuildingBlocks::dusk);
         add("dusk_plate_upright_slab", UprightSlabBlock::new, BuildingBlocks::dusk);
         add("crystal_panel_slab", CrystalPanelSlabBlock::new, BuildingBlocks::crystal);
+        add("crystal_panel_upright_slab", CrystalPanelUprightSlabBlock::new, BuildingBlocks::crystal);
     }
 
     private BuildingBlocks() {}
@@ -286,11 +287,24 @@ public final class BuildingBlocks {
     public static class CrystalPanelBlock extends Block {
         CrystalPanelBlock(Properties properties) {
             super(properties);
+            registerDefaultState(defaultBlockState().setValue(LIT, true).setValue(TONE, Tone.CALM));
+        }
+
+        @Override
+        protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
+            builder.add(LIT, TONE);
+        }
+    }
+
+    public static class CrystalPanelUprightSlabBlock extends UprightSlabBlock {
+        CrystalPanelUprightSlabBlock(Properties properties) {
+            super(properties);
             registerDefaultState(defaultBlockState().setValue(LIT, true));
         }
 
         @Override
         protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
+            super.createBlockStateDefinition(builder);
             builder.add(LIT);
         }
     }
