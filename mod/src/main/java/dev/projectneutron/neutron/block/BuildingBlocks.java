@@ -119,7 +119,8 @@ public final class BuildingBlocks {
         block("oxblood_panel", () -> Properties.of().mapColor(MapColor.COLOR_RED).strength(2, 3).sound(SoundType.WOOD).ignitedByLava());
 
     public static final DeferredBlock<ClockFaceBlock> CLOCK_FACE = add("clock_face", ClockFaceBlock::new, BuildingBlocks::clock);
-    public static final DeferredBlock<ClockFaceBlock> GREAT_CLOCK_FACE = add("great_clock_face", ClockFaceBlock::new, () -> clock().lightLevel(s -> 9));
+    public static final DeferredBlock<GreatClockBlock> GREAT_CLOCK_FACE =
+        add("great_clock_face", GreatClockBlock::new, () -> clock().lightLevel(s -> s.getValue(GreatClockBlock.PART) == GreatClockBlock.MIDDLE ? 9 : 0).pushReaction(PushReaction.BLOCK));
     public static final DeferredBlock<FishingNetBlock> FISHING_NET =
         add("fishing_net", FishingNetBlock::new, () -> Properties.of().mapColor(MapColor.WOOD).strength(0.3f).sound(SoundType.WOOL).noCollission().noOcclusion().ignitedByLava());
 

@@ -1,11 +1,15 @@
 package dev.projectneutron.neutron.block;
 
+import com.simibubi.create.api.contraption.BlockMovementChecks;
+import com.simibubi.create.api.contraption.BlockMovementChecks.CheckResult;
+import com.simibubi.create.api.contraption.transformable.TransformableBlock;
+import com.simibubi.create.content.contraptions.StructureTransform;
+import java.util.function.UnaryOperator;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.world.item.context.BlockPlaceContext;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelAccessor;
 import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.HorizontalDirectionalBlock;
 import net.minecraft.world.level.block.Mirror;
 import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.SimpleWaterloggedBlock;
@@ -16,27 +20,34 @@ import net.minecraft.world.level.block.state.properties.BooleanProperty;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.level.material.Fluids;
 
-/** A thing one walks through that looks to one side. It stays where it is under water; without that, a stream would wash it away. */
-abstract class OrnamentBlock extends HorizontalDirectionalBlock implements SimpleWaterloggedBlock {
-    static final BooleanProperty WATERLOGGED = BlockStateProperties.WATERLOGGED;
+/** A thing one walks through. It stays where it is under water, where a stream would wash it away otherwise, and rides and turns with the block it lies on. */
+public abstract class OrnamentBlock extends Block implements SimpleWaterloggedBlock, TransformableBlock {
+    public static final BooleanProperty WATERLOGGED = BlockStateProperties.WATERLOGGED;
 
     OrnamentBlock(Properties properties) {
         super(properties);
-        registerDefaultState(defaultBlockState().setValue(FACING, Direction.NORTH).setValue(WATERLOGGED, false));
+        registerDefaultState(defaultBlockState().setValue(WATERLOGGED, false));
     }
+
+    /** Create takes an ornament off before the blocks of a moving structure, puts it back after them, and carries it along with what it belongs to. */
+    public static void registerMovement() {
+        BlockMovementChecks.registerBrittleCheck(state -> state.getBlock() instanceof OrnamentBlock ? CheckResult.SUCCESS : CheckResult.PASS);
+        BlockMovementChecks.registerAttachedCheck((state, level, pos, way) -> state.getBlock() instanceof OrnamentBlock ornament ? CheckResult.of(ornament.belongsTo(level, pos, state, way)) : CheckResult.PASS);
+    }
+
+    /** Whether this ornament moves along with its neighbour on that side. */
+    abstract boolean belongsTo(Level level, BlockPos pos, BlockState state, Direction way);
+
+    /** The state after a turn that takes each direction to another one, upright or not. */
+    abstract BlockState turned(BlockState state, UnaryOperator<Direction> turn);
 
     @Override
     protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
-        builder.add(FACING, WATERLOGGED);
+        builder.add(WATERLOGGED);
     }
 
-    /** Looks away from the wall it is put on, elsewhere at the player. */
-    @Override
-    public BlockState getStateForPlacement(BlockPlaceContext context) {
-        Direction face = context.getClickedFace();
-        return defaultBlockState()
-            .setValue(FACING, face.getAxis().isHorizontal() ? face : context.getHorizontalDirection().getOpposite())
-            .setValue(WATERLOGGED, context.getLevel().getFluidState(context.getClickedPos()).is(Fluids.WATER));
+    static boolean inWater(Level level, BlockPos pos) {
+        return level.getFluidState(pos).is(Fluids.WATER);
     }
 
     @Override
@@ -49,17 +60,22 @@ abstract class OrnamentBlock extends HorizontalDirectionalBlock implements Simpl
         if (state.getValue(WATERLOGGED)) {
             level.scheduleTick(pos, Fluids.WATER, Fluids.WATER.getTickDelay(level));
         }
-        return super.updateShape(state, direction, neighbor, level, pos, neighborPos);
+        return state;
     }
 
     @Override
     protected BlockState rotate(BlockState state, Rotation rotation) {
-        return state.setValue(FACING, rotation.rotate(state.getValue(FACING)));
+        return turned(state, rotation::rotate);
     }
 
-    /** Moves it to the other side; its picture is never drawn mirrored. */
     @Override
     protected BlockState mirror(BlockState state, Mirror mirror) {
-        return state.setValue(FACING, mirror.mirror(state.getValue(FACING)));
+        return turned(state, mirror::mirror);
+    }
+
+    /** A bearing turns about any axis, not only upright as `rotate` does. */
+    @Override
+    public BlockState transform(BlockState state, StructureTransform transform) {
+        return turned(state, way -> transform.rotateFacing(transform.mirrorFacing(way)));
     }
 }

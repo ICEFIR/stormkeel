@@ -13,6 +13,13 @@
       "conditions": [
         {
           "condition": "minecraft:survives_explosion"
+        },
+        {
+          "condition": "minecraft:block_state_property",
+          "block": "neutron:great_clock_face",
+          "properties": {
+            "part": "4"
+          }
         }
       ]
     }

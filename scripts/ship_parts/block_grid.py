@@ -92,6 +92,7 @@ KINDS: dict[str, Kind] = {
 
 
 _WHITE, _DUSK, _GOLD, _CRYSTAL = (f"neutron:{name}" for name in ("white_ceramic", "dusk_plate", "gold_trim", "crystal_panel"))
+_PANE, _LAMP = Kind("sapphire", _CRYSTAL, f"{_CRYSTAL}_slab", half=f"{_CRYSTAL}_upright_slab"), Kind("lamp", "neutron:blossom_lamp")
 ILORA_KINDS: dict[str, Kind] = {  # the fae fleet
     "white": Kind("ivory", _WHITE, f"{_WHITE}_slab", f"{_WHITE}_stairs", f"{_WHITE}_wall", half=f"{_WHITE}_upright_slab"),
     "quartz": Kind("ivory_hi", "minecraft:smooth_quartz", "minecraft:smooth_quartz_slab", "minecraft:smooth_quartz_stairs"),
@@ -99,10 +100,13 @@ ILORA_KINDS: dict[str, Kind] = {  # the fae fleet
     "night": Kind("gunmetal", _DUSK, f"{_DUSK}_slab", f"{_DUSK}_stairs", half=f"{_DUSK}_upright_slab"),
     "gold": Kind("gold", _GOLD, f"{_GOLD}_slab", f"{_GOLD}_stairs", half=f"{_GOLD}_upright_slab"),
     "inlay": Kind("crimson", "neutron:vermilion_inlay", "neutron:vermilion_inlay_slab"),
-    "crystal": Kind("sapphire", _CRYSTAL, f"{_CRYSTAL}_slab", half=f"{_CRYSTAL}_upright_slab"),
-    "crystal_off": Kind("crystal_off", f"{_CRYSTAL}[lit=false]", f"{_CRYSTAL}_slab[lit=false]"),
-    "blossom": Kind("lamp", "neutron:blossom_lamp"),
-    "lights": Kind("lamp", "neutron:dusk_window"),
+    # Everything that shines is named by its job, so that each job can get a block of its own.
+    "window": _PANE, "window_lamp": _LAMP, "window_dark": Kind("lamp", "neutron:dusk_window"),
+    "channel": _PANE,  # carries energy; never a window
+    "focus": Kind("crystal_off", f"{_CRYSTAL}[lit=false]", f"{_CRYSTAL}_slab[lit=false]"),
+    "emitter": _PANE,
+    "collector": _PANE, "collector_lamp": _LAMP,
+    "drive": _PANE, "drive_lamp": _LAMP,
 }
 
 

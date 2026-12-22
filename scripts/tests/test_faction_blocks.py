@@ -219,6 +219,37 @@ class BuildingBlocks(unittest.TestCase):
                     self.assertGreater(0.5 - min(x for x, _, _ in points), 0.4 * wide)
                     self.assertLess(max(x for x, _, _ in points) - 0.5, 0.2 * wide)
 
+    def test_the_nine_parts_of_the_great_clock_make_the_whole(self) -> None:
+        def flat(text: str) -> dict[str, float]:
+            """Area of the faces that look at the viewer, by material; every corner must lie in its space."""
+            points: list[tuple[float, ...]] = []
+            out: dict[str, float] = {}
+            name = ""
+            for line in text.splitlines():
+                kind, _, rest = line.partition(" ")
+                if kind == "v":
+                    points.append(tuple(map(float, rest.split())))
+                elif kind == "usemtl":
+                    name = rest
+                elif kind == "f":
+                    p = [points[int(c.split("/")[0]) - 1] for c in rest.split()]
+                    self.assertEqual(4, len(p))
+                    area = sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(p, p[1:] + p[:1])) / 2
+                    if area < 0:
+                        out[name] = out.get(name, 0) - area
+            self.assertTrue(all(-1e-4 <= c <= 1 + 1e-4 for p in points for c in p) or not split)
+            return out
+
+        for given in ({}, *({"hour": k, "face": False} for k in range(12)), *({"quarter": k, "face": False} for k in range(4))):
+            with self.subTest(**given):
+                split = False
+                whole = flat(bb.clock_mesh("great_clock", **given))
+                split = True
+                parts = [flat(bb.clock_mesh("great_clock", **given, part=p)) for p in range(9)]
+                for name, area in whole.items():
+                    self.assertAlmostEqual(area, sum(p.get(name, 0) for p in parts), 3)
+                    self.assertGreater(area, 0)
+
     def test_every_tile_is_used_and_every_used_tile_is_drawn(self) -> None:
         used = {v.removeprefix("neutron:block/") for r in bb.resources().values() for v in r.get("textures", {}).values() if v.startswith("neutron:")}
         self.assertEqual(set(fb.shipped_tiles()), used)
