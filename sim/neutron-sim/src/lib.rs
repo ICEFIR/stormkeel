@@ -11,6 +11,7 @@ pub mod balance;
 pub mod cannon;
 pub mod carrier;
 pub mod economy;
+pub mod factions;
 pub mod fire_control;
 pub mod fleet;
 pub mod fluid;
@@ -1661,11 +1662,11 @@ mod tests {
         let mut world = MacroWorldSim::canonical(&cfg, 999);
         assert!(
             world.politics.relation(PowerBlocId::KoldrunHawk, PowerBlocId::IloraHawk) < -500,
-            "Thrundak and Talenis should start in active friction"
+            "the Koldrun drillers and the Ilora hawks should start as enemies"
         );
         assert!(
             world.politics.relation(PowerBlocId::KoldrunWorks, PowerBlocId::SolaricWorks) > 400,
-            "Dwarven Skoldrim and Human Gantrel should start as industrial allies"
+            "the Koldrun founders and the Solaric works should start as friends"
         );
 
         // Step 10 macro hours, verify atomic snapshot round-trip AND post-restore step parity!
