@@ -146,6 +146,14 @@ def plate_joined(alone: Tile, frame: int, joined: int) -> Tile:
     return _drawn(out)
 
 
+def _inner_corners(g: Grid, joined: int, gold: str, shade: str) -> None:
+    """Closes a line around a band where the band turns: a pixel of it, and its shade beside, in each corner without a block between two joined sides."""
+    for bit, sides, x, y in ((16, 3, 15, 0), (32, 6, 15, 15), (64, 12, 0, 15), (128, 9, 0, 0)):
+        if joined & sides == sides and not joined & bit:
+            inwards_x, inwards_y = (1 if x == 0 else -1), (1 if y == 0 else -1)
+            g.dots(shade, (x + inwards_x, y), (x, y + inwards_y), (x + inwards_x, y + inwards_y)).dots(gold, (x, y))
+
+
 def bronze_trim_joined(joined: int) -> Tile:
     """A band of any width: the cast frame runs around all of it, and in the long sunk channel each block keeps its raised boss."""
     channel = Grid("b").box((6, 10), (6, 10), "c").box((6, 9), (6, 7), "d").box((6, 7), (6, 9), "d").box((6, 10), (9, 10), "a").box((9, 10), (6, 10), "a")
@@ -186,6 +194,7 @@ def gold_trim_joined(joined: int) -> Tile:
         g.box((0, 16), (0, 1), "e")
     if not down:
         g.box((0, 16), (15, 16), "a")
+    _inner_corners(g, joined, "e", "a")
     inks = gold_trim().inks
     if shine:
         for x, rows in zip((6, 8), GLINT_ROWS[shine[1]]):
@@ -210,6 +219,7 @@ def vermilion_inlay_joined(joined: int) -> Tile:
         g.box((0, 16), (0, 1), "g").box((0 if left else 1, 16 if right else 15), (1, 2), "b")
     if not down:
         g.box((0 if left else 1, 16 if right else 15), (14, 15), "b").box((0, 16), (15, 16), "f")
+    _inner_corners(g, joined, "g", "b")
     return Tile(g.rows(), vermilion_inlay().inks)
 
 
