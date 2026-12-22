@@ -31,6 +31,26 @@ class NamedBlocksTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "would replace the block without a name"):
             g.pen("late").put(0, 0, 0, "tile")
 
+    def test_what_must_be_seen_is_refused_when_all_of_it_is_covered(self):
+        sign = Named()
+        sign.pen("sign", shown=(0, -1, 0)).fill((0, 2), (0, 1), (0, 1), "iron")
+        flooded = Named()
+        flooded.pen("sign", shown=(0, -1, 0), under_lava=True).fill((0, 2), (0, 1), (0, 1), "iron")
+        for turns, mirror, way in ((0, False, (0, -1)), (1, False, (1, 0)), (0, True, (0, 1))):
+            for g, covered, kind, seen in ((sign, 1, "tile", True), (sign, 2, "tile", False), (sign, 1, "melt", True), (sign, 2, "melt", False), (flooded, 2, "melt", True), (flooded, 2, "tile", False)):
+                whole = Named()
+                whole.place((g.mirrored() if mirror else g).said("here"), (0, 0, 0), turns)
+                cells = list(whole.cells)
+                ship = Named()
+                ship.cells.update(whole.cells)
+                for x, y, z in cells[:covered]:
+                    ship.put(x + 5 * way[0], y + 5 * way[1], z, kind)
+                with self.subTest(turns=turns, mirror=mirror, covered=covered, kind=kind):
+                    if seen:
+                        whole.check(within=ship)
+                    else:
+                        self.assertRaisesRegex(ValueError, "nobody can see the sign here", whole.check, within=ship)
+
 
 if __name__ == "__main__":
     unittest.main()
