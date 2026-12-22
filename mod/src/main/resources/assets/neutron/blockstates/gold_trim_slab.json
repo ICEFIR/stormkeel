@@ -1,0 +1,13 @@
+{
+  "variants": {
+    "type=bottom": {
+      "model": "neutron:block/gold_trim_slab"
+    },
+    "type=double": {
+      "model": "neutron:block/gold_trim_cut"
+    },
+    "type=top": {
+      "model": "neutron:block/gold_trim_slab_top"
+    }
+  }
+}
