@@ -358,7 +358,7 @@ struct Newton {
     /// Impulses the springs are centred on, and the friction limits.
     centre: Vec<Impulse>,
     cone: Vec<f64>,
-    /// Slip at the current guess and its change along the Newton step.
+    /// Slip at the current guess and its change along the Newton step, on the axes of each contact.
     slip: Vec<DVec3>,
     turn: Vec<DVec3>,
     /// Slips at the end of the round before.
@@ -400,7 +400,7 @@ impl Newton {
         self.last.clear();
         self.last.resize(contacts.len(), DVec3::INFINITY);
         let mut before = f64::INFINITY;
-        for _ in 0..ROUNDS {
+        for round in 0..ROUNDS {
             // Newton may stop when its error in any impulse hardly moves the lightest body, or drowns in
             // rounding. An impulse error e costs e * e / stiff of energy.
             let error = (lightest * CLOSED * 0.1).max(heaviest * fastest * 1e-13);
@@ -414,7 +414,10 @@ impl Newton {
                 let (p, _) = respond(c, self.slip[i], stiff, &self.centre[i], self.cone[i]);
                 c.impulse = p;
                 self.centre[i] = p;
-                self.cone[i] = p[0] * friction;
+                // The limit follows the normal impulse, which follows the limit. Meeting halfway keeps the
+                // two from chasing each other in circles.
+                let share = if round < 2 { 1.0 } else { 0.5 };
+                self.cone[i] += (p[0] * friction - self.cone[i]) * share;
                 push(movers, c, c.world_impulse());
             }
             outcome.residual = 0.0;
@@ -449,7 +452,7 @@ impl Newton {
     fn minimise(&mut self, contacts: &[Contact], movers: &[Mover], stiff: f64, fine: f64) -> u32 {
         let at = |v: &[[DVec3; 2]], c: &Contact| {
             let side = |i: usize, r: DVec3| v.get(i).map_or(DVec3::ZERO, |v| v[0] + v[1].cross(r));
-            side(c.a, c.ra) - side(c.b, c.rb)
+            c.axes.transpose() * (side(c.a, c.ra) - side(c.b, c.rb))
         };
         self.slip.clear();
         self.slip.extend(contacts.iter().map(|c| at(&self.now, c)));
@@ -499,7 +502,7 @@ impl Newton {
             for (i, c) in contacts.iter().enumerate() {
                 let slip = self.slip[i] + self.turn[i] * t;
                 let (p, _) = respond(c, slip, stiff, &self.centre[i], self.cone[i]);
-                sum -= (c.axes * DVec3::from_array(p)).dot(self.turn[i]);
+                sum -= DVec3::from_array(p).dot(self.turn[i]);
             }
             sum
         };
@@ -528,17 +531,10 @@ impl Newton {
     }
 }
 
-/// How springs and friction answer a slip: the impulse on the contact axes, and its stiffness there as
+/// How springs and friction answer a slip `v` on the contact axes: the impulse on the same axes, and its stiffness there as
 /// (normal, tangent matrix entries tt, uu, tu).
 #[inline]
-fn respond(
-    c: &Contact,
-    slip: DVec3,
-    stiff: f64,
-    centre: &Impulse,
-    cone: f64,
-) -> (Impulse, [f64; 4]) {
-    let v = c.axes.transpose() * slip;
+fn respond(c: &Contact, v: DVec3, stiff: f64, centre: &Impulse, cone: f64) -> (Impulse, [f64; 4]) {
     let n = centre[0] + stiff * (c.floor - v.x);
     let (normal, kn) = if n <= 0.0 {
         (0.0, 0.0)
@@ -956,7 +952,8 @@ mod tests {
             for c in &contacts {
                 let at =
                     |i: usize, r: DVec3| now.get(i).map_or(DVec3::ZERO, |m| m[0] + m[1].cross(r));
-                let (p, _) = respond(c, at(c.a, c.ra) - at(c.b, c.rb), stiff, &centre, 1e9);
+                let slip = c.axes.transpose() * (at(c.a, c.ra) - at(c.b, c.rb));
+                let (p, _) = respond(c, slip, stiff, &centre, 1e9);
                 let p = c.axes * DVec3::from_array(p);
                 for (i, r, sign) in [(c.a, c.ra, 1.0), (c.b, c.rb, -1.0)] {
                     if i != FIXED {
@@ -973,7 +970,8 @@ mod tests {
         matrix.reset(&movers);
         for (i, c) in contacts.iter().enumerate() {
             let at = |i: usize, r: DVec3| now.get(i).map_or(DVec3::ZERO, |m| m[0] + m[1].cross(r));
-            let (p, k) = respond(c, at(c.a, c.ra) - at(c.b, c.rb), stiff, &centre, 1e9);
+            let slip = c.axes.transpose() * (at(c.a, c.ra) - at(c.b, c.rb));
+            let (p, k) = respond(c, slip, stiff, &centre, 1e9);
             matrix.add_contact(i, c, c.axes * DVec3::from_array(p), &k);
         }
         matrix.rhs[..3].copy_from_slice(&force(&now));

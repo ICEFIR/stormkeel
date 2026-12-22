@@ -14,7 +14,7 @@ use rayon::prelude::*;
 
 use crate::body::{Body, Env};
 use crate::contact::{
-    Dug, LOOKAHEAD, Reducer, Rigid, Target, Touch, cell_at, near_bricks, touches,
+    Dug, LOOKAHEAD, Reducer, Rigid, Target, Touch, any_near, cell_at, near_bricks, touches,
 };
 use crate::grid::{BRICK, Shape};
 use crate::hull::Block;
@@ -68,6 +68,8 @@ pub(crate) struct PairState {
     /// Bricks of `a` that could touch `b`, good for `slack` more blocks of travel.
     pub bricks: Vec<u32>,
     pub slack: f64,
+    /// Whether the two ships could meet this tick.
+    pub meets: bool,
     /// The bricks among them that matter for the next `margin` blocks of travel.
     active: Vec<u32>,
     margin: f64,
@@ -91,6 +93,7 @@ impl Default for PairState {
         Self {
             bricks: Vec::new(),
             slack: f64::NEG_INFINITY,
+            meets: false,
             active: Vec::new(),
             margin: f64::NEG_INFINITY,
             held: Vec::new(),
@@ -758,6 +761,12 @@ impl Pair {
 }
 
 impl PairState {
+    /// Whether some listed brick comes close enough to touch when the two move `travel` in all.
+    pub fn can_meet(&self, a: &Body, b: &Body, terrain: &Terrain, travel: f64) -> bool {
+        let (map, target) = relative(a, Some(b), terrain);
+        any_near(&a.hull.shape, target, &map, travel, &self.bricks)
+    }
+
     /// Feeds everything that later ticks depend on to a hash.
     pub fn hash(&self, mix: &mut impl FnMut(u64)) {
         for v in [self.travel, self.slack, self.margin, self.work] {

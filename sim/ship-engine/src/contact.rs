@@ -133,6 +133,16 @@ impl Touch {
     }
 }
 
+/// The cell a point lies in, if it is at least one cell inside the border. Checking the range first
+/// makes truncation round down, which matters: without a rounding instruction, as on plain x86-64,
+/// `floor` is a library call and the slowest part of the search.
+#[inline]
+fn cell_of(grid: &BitGrid, p: DVec3) -> Option<[i32; 3]> {
+    let [x, y, z] = grid.dims.map(|d| (d - 1) as f64);
+    let inside = p.x >= 1.0 && p.y >= 1.0 && p.z >= 1.0 && p.x < x && p.y < y && p.z < z;
+    inside.then_some([p.x as i32, p.y as i32, p.z as i32])
+}
+
 /// Calls `emit(feature, normal, gap)` for each separate feature of `target` within `reach` of a ball.
 #[inline]
 pub fn ball_touches(
@@ -142,17 +152,14 @@ pub fn ball_touches(
     reach: f64,
     mut emit: impl FnMut(u32, DVec3, f64),
 ) {
-    let cell = p.floor();
-    let c = [cell.x as i32, cell.y as i32, cell.z as i32];
-    let dims = target.shape.solid.dims;
-    if (0..3).any(|a| c[a] < 1 || c[a] >= dims[a] - 1) {
+    let Some(c) = cell_of(&target.shape.solid, p) else {
         return;
-    }
+    };
     if !target.shape.near.get(c) {
         return;
     }
     let near = target.around(c);
-    let low = p - cell;
+    let low = p - DVec3::from_array(c.map(f64::from));
     let solid = |i: usize| near >> i & 1 != 0;
     if solid(13) {
         if let Some((feature, normal, depth)) = way_out(target, c, low) {
@@ -266,8 +273,13 @@ impl<'a> Cull<'a> {
     fn hits(&self, centre: DVec3, half: f64, travel: f64) -> bool {
         let centre = self.map.apply(centre);
         let half = self.turned * half + DVec3::splat(travel);
-        let lo = ((centre - half) * 0.25).floor().as_ivec3().to_array();
-        let hi = ((centre + half) * 0.25).floor().as_ivec3().to_array();
+        let (lo, hi) = ((centre - half) * 0.25, (centre + half) * 0.25);
+        if hi.x < 0.0 || hi.y < 0.0 || hi.z < 0.0 {
+            return false;
+        }
+        // Truncation rounds up below zero, where the grid has nothing anyway.
+        let lo = [lo.x as i32, lo.y as i32, lo.z as i32];
+        let hi = [hi.x as i32, hi.y as i32, hi.z as i32];
         self.target.coarse.any_in(lo, hi)
     }
 }
@@ -296,6 +308,16 @@ pub fn near_bricks(
         Some(list) => list.iter().copied().for_each(&mut test),
         None => (0..balls.brick_count.len() as u32).for_each(&mut test),
     }
+}
+
+/// Whether one of the listed bricks could touch `target` after moving `travel`.
+pub fn any_near(balls: &Shape, target: &Shape, map: &Rigid, travel: f64, bricks: &[u32]) -> bool {
+    let cull = Cull::new(target, map);
+    let half = BRICK as f64 / 2.0;
+    bricks.iter().any(|&i| {
+        let corner = DVec3::from_array(balls.brick_at(i).map(|v| (v * BRICK) as f64));
+        cull.hits(corner + half, half - 0.5, travel)
+    })
 }
 
 /// Adds all touches between the listed bricks and `target`.
@@ -330,7 +352,7 @@ pub fn touches(balls: &Shape, target: Target, map: &Rigid, bricks: &[u32], out: 
                         let p = row + map.rot.x_axis * i as f64;
                         let id = ((z * ny + y) * nx + bx + i) as u64;
                         ball_touches(target, p, BALL, LOOKAHEAD, |feature, normal, gap| {
-                            let mut c = p.floor().as_ivec3().to_array();
+                            let mut c = cell_of(&target.shape.solid, p).unwrap();
                             if feature < 27 {
                                 let f = feature as i32;
                                 c = [c[0] + f % 3 - 1, c[1] + f / 3 % 3 - 1, c[2] + f / 9 - 1];

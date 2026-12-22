@@ -17,6 +17,8 @@ use crate::solver::FIXED;
 pub const TICK: f64 = 0.05;
 /// Contact stays gap-free up to this speed; faster ships are slowed to it.
 pub const MAX_SPEED: f64 = 1000.0;
+/// Blocks a ship may be shoved within a tick on top of its present speed before its group has to stop.
+const SHOVE: f64 = 0.75;
 /// Severed parts smaller than this become debris.
 pub const MIN_PART: u64 = 64;
 /// A ship crushed down to fewer blocks than this is gone.
@@ -526,7 +528,7 @@ impl World {
             // Room for the present speed, for a blow that is known to come, and for a good shove on top.
             let b = body(i);
             let speed = (b.vel.length() + b.rim_speed()).max(b.braced);
-            let allowance = (speed + spare(&self.env)) * TICK * 1.25 + 1.0;
+            let allowance = (speed + spare(&self.env)) * TICK * 1.25 + SHOVE;
             let [lo, hi] = b.aabb();
             plan.allowance.push(allowance);
             plan.boxes
@@ -582,12 +584,16 @@ impl World {
         }
         self.memory.clear();
         let allowance = &plan.allowance;
+        // Brick lists reach further than this tick needs, so that they last for some more. Whether two
+        // ships can meet now is a narrower question.
         let refresh = |(a, b, state): &mut (usize, usize, PairState)| {
             let needed = allowance[*a] + allowance.get(*b).unwrap_or(&0.0);
+            let other = (*b != FIXED).then(|| body(*b));
             if state.slack < needed {
-                let other = (*b != FIXED).then(|| body(*b));
                 state.find_bricks(body(*a), other, &self.terrain, needed * 1.5);
             }
+            state.meets = !state.bricks.is_empty()
+                && other.is_some_and(|b| state.can_meet(body(*a), b, &self.terrain, needed));
         };
         if parallel {
             plan.near.par_iter_mut().for_each(refresh);
@@ -605,7 +611,7 @@ impl World {
             i
         }
         for (a, b, state) in &plan.near {
-            if *b != FIXED && !state.bricks.is_empty() {
+            if state.meets {
                 let (a, b) = (root(&mut plan.root, *a), root(&mut plan.root, *b));
                 plan.root[a.max(b)] = a.min(b);
             }
