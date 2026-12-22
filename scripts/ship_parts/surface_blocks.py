@@ -36,7 +36,7 @@ _DARK_IRON = _family("minecraft:polished_blackstone")
 _SPRUCE = _family("minecraft:spruce_planks", "minecraft:spruce", wall=False)
 _RED = _family("minecraft:mangrove_planks", "minecraft:mangrove", wall=False)
 _HONEY = Surface("neutron:honeyglass", other="neutron:honeyglass_pane")
-_EMBER = Surface("neutron:ember_plate")
+_EMBER = Surface("neutron:ember_plate[heat=3]")
 _BORE = Surface("minecraft:black_concrete")
 
 KOLDRUN: dict[str, Surface] = {
