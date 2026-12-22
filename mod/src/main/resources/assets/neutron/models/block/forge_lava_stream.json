@@ -1,0 +1,13 @@
+{
+  "parent": "minecraft:block/block",
+  "loader": "neutron:stream",
+  "length": 8,
+  "light": 15,
+  "textures": {
+    "run": "neutron:block/forge_lava_stream_run",
+    "fall": "neutron:block/forge_lava_stream_fall",
+    "thread": "neutron:block/forge_lava_stream_thread",
+    "flakes": "neutron:block/forge_lava_stream_flakes",
+    "particle": "neutron:block/forge_lava_stream_thread"
+  }
+}

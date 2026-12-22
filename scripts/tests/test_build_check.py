@@ -457,7 +457,7 @@ class BuildCheck(unittest.TestCase):
                 for side in (0, 1):
                     end = lambda a: bool((np.abs(a[:, axis, side] - 16 * side) < 1e-6).any())
                     self.assertEqual(end(drawn), end(filled), (state, axis, side))
-        self.assertEqual({"solid", "partial", "needs support", "fluid"}, set(seen))
+        self.assertEqual({"solid", "partial", "needs support"}, set(seen))   # no fluid: our forge lava is a block
 
     def test_the_structure_file_holds_every_block_with_its_full_state(self) -> None:
         raw = gzip.decompress(structure(ship(((0, 0, 1), "minecraft:spruce_slab"))))

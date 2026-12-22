@@ -15,7 +15,7 @@ import numpy as np
 from block_meshes import FITTINGS
 from ship_parts.block_mesh import BlockMesh
 from ship_parts.dwarven_kit import Range, noise
-from ship_parts.forge_lava import LOOKS
+from ship_parts.forge_lava import LOOKS, Look
 from ship_parts.game_blocks import parse, real
 
 SOUTH, EAST, NORTH, WEST = range(4)
@@ -39,6 +39,12 @@ class Kind(NamedTuple):
 
 def _family(tile: str, stem: str, cube: str = "") -> Kind:
     return Kind(tile, cube or f"{stem}s", f"{stem}_slab", f"{stem}_stairs", f"{stem}_wall")
+
+
+def _forge_lava(look: Look) -> str:
+    """Our own forge lava for each picture of it: a lake with its crust, the fire of a furnace, or a stream, which finds its lanes by itself."""
+    crust = "blaze" if (look.sheet, look.hotter) == ("furnace", 2) else look.sheet
+    return "neutron:forge_lava_stream[facing=?]" if look.axis else f"neutron:forge_lava[crust={crust}]"
 
 
 KINDS: dict[str, Kind] = {
@@ -80,7 +86,7 @@ KINDS: dict[str, Kind] = {
     "glow": Kind("window", "minecraft:shroomlight"),
     "core": Kind("core", "minecraft:shroomlight"),
     "lava": Kind("lava", "minecraft:magma_block"),
-    **{look: Kind(look, "minecraft:lava") for look in LOOKS},  # forge lava: a lake, falls and streams
+    **{name: Kind(name, _forge_lava(look)) for name, look in LOOKS.items()},
     "crack": Kind("crack", "neutron:ember_seam[facing=down]"),      # a dark plate with one glowing line along its foot
     "crack_x": Kind("crack_x", "neutron:ember_seam[facing=?]"),  # the same block with its glowing foot towards its facing: the stern, for rings round an engine
     "ember": Kind("ember", "neutron:ember_line[glow=dull]"),

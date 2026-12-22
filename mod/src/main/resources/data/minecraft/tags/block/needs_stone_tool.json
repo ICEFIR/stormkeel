@@ -36,9 +36,13 @@
     "neutron:dusk_plate_steep_slope",
     "neutron:gallery_window",
     "neutron:gallery_window_steep_slope",
-    "neutron:weathered_copper_shingle_upright_slab",
+    "neutron:blackened_iron",
+    "neutron:blackened_iron_slab",
+    "neutron:aged_bronze",
+    "neutron:aged_bronze_slab",
     "neutron:riveted_iron_upright_slab",
     "neutron:riveted_bronze_upright_slab",
-    "neutron:bronze_trim_upright_slab"
+    "neutron:bronze_trim_upright_slab",
+    "neutron:weathered_copper_shingle_upright_slab"
   ]
 }

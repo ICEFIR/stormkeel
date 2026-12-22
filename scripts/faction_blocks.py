@@ -21,7 +21,7 @@ STEPS = "abcde"
 # Base colors in sRGB, those of the ship models. Bronze, gold and red are stronger than theirs, which pale at ship
 # scale; warm iron, holdstone, glass, brass and canvas colors are new.
 BASE: dict[str, RGB] = {
-    "bronze": (0.485, 0.315, 0.145), "bronze_dark": (0.39, 0.212, 0.12), "warm_iron": (0.235, 0.21, 0.19), "iron_dark": (0.17, 0.165, 0.18), "basalt": (0.125, 0.125, 0.15),
+    "bronze": (0.485, 0.315, 0.145), "bronze_dark": (0.39, 0.212, 0.12), "warm_iron": (0.235, 0.21, 0.19), "black_iron": (0.161, 0.136, 0.119), "bronze_aged": (0.418, 0.26, 0.094), "iron_dark": (0.17, 0.165, 0.18), "basalt": (0.125, 0.125, 0.15),
     "holdstone": (0.43, 0.408, 0.385),
     "ceramic": (0.85, 0.835, 0.815), "court_gold": (0.88, 0.66, 0.21), "vermilion": (0.66, 0.18, 0.11), "dusk": (0.38, 0.40, 0.46), "dusk_dark": (0.19, 0.215, 0.275),
     "sapphire": (0.17, 0.56, 0.74), "sapphire_off": (0.10, 0.15, 0.25), "crystal_amber": (0.82, 0.38, 0.05), "crystal_gold": (0.84, 0.70, 0.26),
@@ -199,12 +199,12 @@ def vermilion_inlay_joined(joined: int) -> Tile:
     return Tile(g.rows(), vermilion_inlay().inks)
 
 
-def riveted_bronze() -> Tile:
+def riveted_bronze(metal: str = "bronze") -> Tile:
     """Cast plate, a rivet in each corner and one broad glint, so a long run reads as metal and not as planks."""
     g = Grid().plate((0, 16), (0, 16)).rivets((2, 2), (12, 2), (2, 12), (12, 12))
     for i in range(7):
         g.dots("d", (5 + i, 10 - i), (4 + i, 10 - i))
-    return solid(g.dots("e", (7, 8), (8, 7), (9, 6)).dots("b", (10, 10), (11, 9), (9, 11)), "bronze")
+    return solid(g.dots("e", (7, 8), (8, 7), (9, 6)).dots("b", (10, 10), (11, 9), (9, 11)), metal)
 
 
 def bronze_trim() -> Tile:
@@ -213,12 +213,30 @@ def bronze_trim() -> Tile:
     return solid(g.dots("e", (1, 1), (2, 1), (1, 2)).box((6, 10), (6, 10), "c").box((6, 9), (6, 7), "d").box((6, 7), (6, 9), "d"), "bronze_dark")
 
 
-def riveted_iron() -> Tile:
+def riveted_iron(metal: str = "warm_iron") -> Tile:
     """Hull plate with a close row of rivets along its top and bottom edge."""
     g = Grid().plate((0, 16), (0, 16))
     for x in (2, 6, 10, 13):
         g.dots("e", (x, 2), (x, 12)).dots("a", (x, 3), (x, 13))
-    return solid(g.box((3, 8), (6, 7), "d").box((8, 13), (9, 10), "b"), "warm_iron")
+    return solid(g.box((3, 8), (6, 7), "d").box((8, 13), (9, 10), "b"), metal)
+
+
+def blackened_iron_slab() -> Tile:
+    """Two low plates, one for each half of a slab, each with a whole row of rivets."""
+    g = Grid()
+    for y in (0, 8):
+        g.plate((0, 16), (y, y + 8))
+        for x in (2, 6, 10, 13):
+            g.dots("e", (x, y + 2)).dots("a", (x, y + 3))
+        g.box((4, 9), (y + 5, y + 6), "d")
+    return solid(g, "black_iron")
+
+
+def aged_bronze_slab() -> Tile:
+    g = Grid()
+    for y in (0, 8):
+        g.plate((0, 16), (y, y + 8)).rivets((2, y + 3), (12, y + 3)).dots("d", (6, y + 4), (7, y + 4), (7, y + 3), (8, y + 3), (8, y + 2), (9, y + 2)).dots("e", (8, y + 3))
+    return solid(g, "bronze_aged")
 
 
 STONE = (0.70, 0.88, 1.0, 1.08, 1.20)
@@ -793,7 +811,7 @@ def fishing_net_float() -> Tile:
 
 TILES: dict[str, dict[str, Callable[[], Tile]]] = {
     "koldrun": {
-        "riveted_bronze": riveted_bronze, "bronze_trim": bronze_trim, "riveted_iron": riveted_iron, "holdstone": holdstone, "holdstone_bricks": holdstone_bricks, "holdstone_pillar": holdstone_pillar, "holdstone_pillar_end": holdstone_pillar_end,
+        "riveted_bronze": riveted_bronze, "bronze_trim": bronze_trim, "riveted_iron": riveted_iron, "blackened_iron": lambda: riveted_iron("black_iron"), "blackened_iron_slab": blackened_iron_slab, "aged_bronze": lambda: riveted_bronze("bronze_aged"), "aged_bronze_slab": aged_bronze_slab, "holdstone": holdstone, "holdstone_bricks": holdstone_bricks, "holdstone_pillar": holdstone_pillar, "holdstone_pillar_end": holdstone_pillar_end,
         "honeyglass": honeyglass, "honeyglass_end": honeyglass_end, "quenchglass": quenchglass, "quenchglass_end": quenchglass_end, "hearth_window": hearth_window,
         **{f"ember_plate_{h}": (lambda h=h: ember_plate(h)) for h in range(4)},
         "ember_seam": ember_seam, "ember_seam_end": ember_seam_end,
