@@ -28,6 +28,11 @@ def add_empty(name: str, pivot: tuple[float, float, float], parent: bpy.types.Ob
     return e
 
 
+def slid(n: Node, value: float) -> Vector:
+    """Location of a sliding pivot. Its own mirror turns the slide, though Blender would not."""
+    return Vector(n.at) + Vector([a * b for a, b in zip(n.slide, n.scale)]) * value
+
+
 def add_nodes(nodes: list[Node], data: dict[str, list[bpy.types.Mesh]], root: bpy.types.Object, col: bpy.types.Collection, travel: Travel) -> dict[str, bpy.types.Object]:
     """One empty per pivot, children under parents, with travel limits and ram aiming as constraints."""
     pivots: dict[str, bpy.types.Object] = {}
@@ -40,22 +45,19 @@ def add_nodes(nodes: list[Node], data: dict[str, list[bpy.types.Mesh]], root: bp
             col.objects.link(ob)
         if n.travel:
             lo, hi = travel[n.travel]
-            pivot["joint"], pivot["travel"] = n.travel, (lo, hi)
-            limit = pivot.constraints.new("LIMIT_LOCATION" if n.slides else "LIMIT_ROTATION")
+            pivot["joint"], pivot["travel_blocks" if n.slide else "travel_deg"] = n.travel, (lo, hi)
+            limit = pivot.constraints.new("LIMIT_LOCATION" if n.slide else "LIMIT_ROTATION")
             limit.owner_space = "LOCAL"
             for i, axis in enumerate("xyz"):
-                base = n.at[i] if n.slides else 0.0
-                low, high = (lo, hi) if axis == n.axis else (0.0, 0.0)
-                if n.slides and n.scale[i] < 0:
-                    low, high = -high, -low
-                if n.slides:
+                if n.slide:
+                    ends = sorted(slid(n, v)[i] for v in (lo, hi))
                     setattr(limit, f"use_min_{axis}", True)
                     setattr(limit, f"use_max_{axis}", True)
                 else:
+                    ends = (math.radians(lo), math.radians(hi)) if axis == n.axis else (0.0, 0.0)
                     setattr(limit, f"use_limit_{axis}", True)
-                    low, high = math.radians(low), math.radians(high)
-                setattr(limit, f"min_{axis}", base + low)
-                setattr(limit, f"max_{axis}", base + high)
+                setattr(limit, f"min_{axis}", ends[0])
+                setattr(limit, f"max_{axis}", ends[1])
     for n in nodes:
         if n.aim:
             track = pivots[n.name].constraints.new("DAMPED_TRACK")
@@ -76,10 +78,10 @@ def add_camera(name: str, col: bpy.types.Collection) -> bpy.types.Object:
 
 def drive(node: Node, pivot: bpy.types.Object, value: float) -> tuple[str, int]:
     """Set one joint and return the (data path, index) that holds it, ready to be keyed."""
+    if node.slide:
+        pivot.location = slid(node, value)
+        return "location", max(range(3), key=lambda k: abs(node.slide[k]))
     i = "xyz".index(node.axis)
-    if node.slides:
-        pivot.location[i] = node.at[i] + value * node.scale[i]  # a pivot's own mirror does not turn its location
-        return "location", i
     pivot.rotation_euler[i] = math.radians(value)
     return "rotation_euler", i
 

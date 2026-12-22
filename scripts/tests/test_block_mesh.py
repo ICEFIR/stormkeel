@@ -43,6 +43,16 @@ class BlockMeshTest(unittest.TestCase):
         self.assertAlmostEqual(volume(m), 3 * np.pi * (16 - 9), delta=0.2)
         np.testing.assert_allclose(m.moved((1, 2, 3)).triangles().min((0, 1)), m.triangles().min((0, 1)) + (1, 2, 3))
 
+    def test_wells_leave_closed_solids(self):
+        m = BlockMesh()
+        m.box((0, 10), (0, 4), (0, 5), "a")
+        m.solid([(0, 0, 5), (10, 0, 5), (10, 4, 5), (0, 4, 5), (2, 0, 7), (8, 0, 7), (8, 4, 7), (2, 4, 7)], "a")
+        self.assertAlmostEqual(volume(m), 264)
+        m.carve([((3, 5), (1, 3), (2, 9)), ((6, 7), (1, 3), (-1, 9))])
+        self.assertAlmostEqual(volume(m), 264 - 4 * 5 - 2 * 7)
+        flat = m.triangles()
+        np.testing.assert_allclose(np.cross(flat[:, 1] - flat[:, 0], flat[:, 2] - flat[:, 0]).sum(0), 0, atol=1e-9)
+
     def test_mirroring_keeps_faces_outward(self):
         m = BlockMesh()
         m.box((0, 2), (1, 2), (3, 6), "a")

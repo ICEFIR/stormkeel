@@ -74,6 +74,21 @@ class Sweep:
         world = world_matrices(self.nodes, pose)
         return np.concatenate([moved(self.tris[self.by_name[n].mesh], world[n]) for n in names])
 
+    def under(self, name: str) -> list[str]:
+        """`name` and every real piece carried by it."""
+        carried = [name]
+        for n in self.nodes:
+            if n.parent in carried and not n.effect:
+                carried.append(n.name)
+        return [n for n in carried if self.by_name[n].mesh]
+
+    def immobile(self) -> list[str]:
+        moving: set[str] = set()
+        for n in self.nodes:
+            if n.travel or n.aim or n.effect or n.parent in moving:
+                moving.add(n.name)
+        return [n.name for n in self.nodes if n.mesh and n.name not in moving]
+
     def report(self, what: str, angles: list[str]) -> None:
         if angles:
             self.found.append(f"{what}: {len(angles)} poses collide, {angles[0]} to {angles[-1]}")

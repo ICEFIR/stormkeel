@@ -1,7 +1,7 @@
 """Node tree shared by every articulated ship part: joints that turn or push, and links that aim.
 
 Angles are degrees, right-handed about the node's own axis in port coordinates; mirrored mounts turn
-them the matching way. Slides are blocks along that axis.
+them the matching way. Sliding joints are blocks along the node's `slide` direction.
 """
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ import numpy as np
 
 @dataclass(frozen=True)
 class Node:
-    """One pivot: placed in its parent, optionally mirrored, then turned about `axis` or slid along it."""
+    """One pivot: placed in its parent, optionally mirrored, then turned about `axis` or moved along `slide`."""
 
     name: str
     parent: str | None = None
@@ -21,9 +21,10 @@ class Node:
     mirror: str = ""
     axis: str = ""
     travel: str = ""         # key of the ship's travel table for a driven joint
+    slide: tuple[float, float, float] | None = None
+    effect: bool = False     # exhaust and light: drawn only when a pose asks, never part of the ship
     aim: str = ""            # node a telescoping link points at instead of being driven
     aim_axis: float = 1.0    # +1 when the link is built along +z, -1 along -z
-    slides: bool = False     # the joint is a straight push along `axis` instead of a turn
 
     @property
     def scale(self) -> tuple[float, float, float]:
@@ -43,10 +44,10 @@ def _turn(axis: str, degrees: float) -> np.ndarray:
 
 
 def _drive(n: Node, value: float) -> np.ndarray:
-    if not n.slides:
+    if n.slide is None:
         return _turn(n.axis, value)
     m = np.eye(4)
-    m["xyz".index(n.axis), 3] = value
+    m[:3, 3] = np.array(n.slide) * value
     return m
 
 
