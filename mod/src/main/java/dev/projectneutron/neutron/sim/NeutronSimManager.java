@@ -272,10 +272,6 @@ public final class NeutronSimManager {
         playerSync.put(event.getEntity().getUUID(), new PlayerSyncState());
     }
 
-    public void onPlayerChangedDimension(PlayerEvent.PlayerChangedDimensionEvent event) {
-        syncStateOf(event.getEntity().getUUID()).markSnapshotStale();
-    }
-
     private PlayerSyncState syncStateOf(UUID player) {
         return playerSync.computeIfAbsent(player, id -> new PlayerSyncState());
     }
@@ -287,7 +283,7 @@ public final class NeutronSimManager {
         sendShipIds(player, sync.syncShips(SubLevelAdapter.shipsTrackedBy(player)));
 
         ResourceKey<Level> dimension = player.level().dimension();
-        if (sync.isSnapshotStale() || staleSnapshots.contains(dimension)) {
+        if (sync.needsSnapshot(dimension) || staleSnapshots.contains(dimension)) {
             NeutronBattleSnapshotPayload snapshot = buildDimensionSnapshot(dimension, sync::knows);
             if (sync.updateSnapshot(snapshot)) {
                 PacketDistributor.sendToPlayer(player, snapshot);

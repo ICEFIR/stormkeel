@@ -1,5 +1,8 @@
 package dev.projectneutron.neutron.net;
 
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.level.Level;
+
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -20,6 +23,7 @@ public final class PlayerSyncState {
     private final Set<Long> knownShips = new LinkedHashSet<>();
     private int remainingBytes;
     private boolean snapshotStale = true;
+    private ResourceKey<Level> dimension;
     private List<NeutronBattleSnapshotPayload.ShieldDomeDto> sentDomes = List.of();
     private List<NeutronBattleSnapshotPayload.DrydockHoloDto> sentHolos = List.of();
 
@@ -99,11 +103,12 @@ public final class PlayerSyncState {
         return payload;
     }
 
-    public void markSnapshotStale() {
-        snapshotStale = true;
-    }
-
-    public boolean isSnapshotStale() {
+    /** Whether the last snapshot may be out of date for a player now in this dimension, however they got there. */
+    public boolean needsSnapshot(ResourceKey<Level> current) {
+        if (current != dimension) {
+            dimension = current;
+            snapshotStale = true;
+        }
         return snapshotStale;
     }
 

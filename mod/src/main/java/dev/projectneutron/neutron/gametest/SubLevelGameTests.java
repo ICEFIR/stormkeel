@@ -34,7 +34,9 @@ import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
@@ -266,6 +268,33 @@ public final class SubLevelGameTests {
             strangers.forEach(saved::removeShipId);
             level.getServer().getPlayerList().remove(player);
             container.removeSubLevel(shielded, SubLevelRemovalReason.REMOVED);
+        }).thenSucceed();
+    }
+
+    /** Dying in another dimension fires a respawn, not a dimension change, and must still bring the shields back. */
+    @GameTest(template = "empty", batch = "sable_respawn")
+    public static void shieldsReturnAfterRespawnFromAnotherDimension(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos dock = helper.absolutePos(new BlockPos(0, 40, 0));
+        level.setBlock(dock, NeutronBlocks.SHIELD_PROJECTOR.get().defaultBlockState(), Block.UPDATE_ALL);
+        use(helper, level, dock);
+        ServerPlayer player = joinWithRecordedPackets(level);
+        player.setPos(Vec3.atCenterOf(dock));
+        ClientReplay client = new ClientReplay(helper, player);
+
+        helper.startSequence().thenExecuteAfter(SETTLE_TICKS, () -> {
+            client.replay();
+            helper.assertTrue(!client.domes.isEmpty(), "the shield must arrive on joining");
+            player.teleportTo(level.getServer().getLevel(Level.NETHER), 0.0, 80.0, 0.0, 0.0f, 0.0f);
+        }).thenExecuteAfter(SETTLE_TICKS, () -> {
+            client.replay();
+            helper.assertTrue(client.domes.isEmpty(), "another dimension's shields must go");
+            player.connection.player = level.getServer().getPlayerList().respawn(player, false, Entity.RemovalReason.KILLED);
+        }).thenExecuteAfter(SETTLE_TICKS, () -> {
+            client.replay();
+            helper.assertTrue(!client.domes.isEmpty(), "the shield must return after respawning beside it");
+            level.getServer().getPlayerList().remove(player.connection.player);
+            level.setBlock(dock, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
         }).thenSucceed();
     }
 
