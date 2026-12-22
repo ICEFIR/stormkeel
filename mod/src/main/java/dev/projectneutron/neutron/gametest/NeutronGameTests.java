@@ -28,7 +28,7 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 /**
  * Live headless Minecraft 1.21.1 NeoForge `GameTest` suite (`just mod-gametest`).
  *
- * Verifies real block placement, diegetic right-click interactions, live Rust SIMD JNI (`ABI_VERSION = 9`)
+ * Verifies real block placement, diegetic right-click interactions, live Rust SIMD JNI (`ABI_VERSION = 10`)
  * inside a running Minecraft server, `/neutron` commands, and Overworld `SavedData` snapshots.
  */
 @GameTestHolder(NeutronMod.MOD_ID)
@@ -38,6 +38,7 @@ public final class NeutronGameTests {
 
     public static void registerGameTests(RegisterGameTestsEvent event) {
         event.register(NeutronGameTests.class);
+        event.register(SubLevelGameTests.class);
     }
 
     @GameTest(template = "empty")
@@ -190,7 +191,7 @@ public final class NeutronGameTests {
             "breaking shield projector must evict tracked state via onRemove"
         );
 
-        // Verify live /neutron perf & /neutron lagcomp-test against Rust ABI v9.
+        // Verify live /neutron perf & /neutron lagcomp-test against Rust ABI v10.
         CommandSourceStack source = server.createCommandSourceStack().withPermission(4).withSuppressedOutput();
         try {
             helper.assertTrue(
@@ -225,7 +226,7 @@ public final class NeutronGameTests {
         );
         helper.assertTrue(drydock.drydocksRegistered() == 1, "Drydock slipway must register 1 hologram zone");
 
-        NeutronBattleSnapshotPayload snap = mgr.buildDimensionSnapshot(helper.getLevel().dimension());
+        NeutronBattleSnapshotPayload snap = mgr.buildDimensionSnapshot(helper.getLevel().dimension(), ship -> true);
         helper.assertTrue(!snap.shieldDomes().isEmpty(), "Battle snapshot must include active shield domes");
         helper.assertTrue(!snap.drydockHolos().isEmpty(), "Battle snapshot must include active drydock holos");
 

@@ -7,6 +7,7 @@ import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import dev.projectneutron.neutron.lab.NeutronLabService;
 import dev.projectneutron.neutron.lab.PremadeShipBlueprints;
+import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import dev.projectneutron.neutron.sim.NativeSimBridge;
 import dev.projectneutron.neutron.sim.NeutronSimManager;
 import net.minecraft.commands.CommandSourceStack;
@@ -20,7 +21,7 @@ import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import java.util.List;
 
 /**
- * Live `/neutron` server command tree calling directly into the Rust SIMD `NativeSimBridge` (ABI v9).
+ * Live `/neutron` server command tree calling directly into the Rust SIMD `NativeSimBridge` (ABI v10).
  *
  * Subcommands:
  * - `/neutron status`
@@ -260,19 +261,23 @@ public final class NeutronCommands {
         NativeSimBridge.StepSummary s = mgr.lastSummary();
         src.sendSuccess(
             () -> Component.literal(String.format(
-                "[Neutron Perf] ABI v%d | serverTick=%d simSteps=%d | lastStep=%dus | shieldsTracked=%d valvesTracked=%d | shedCues=%d | nanSanitized=%d",
+                "[Neutron Perf] ABI v%d | serverTick=%d simSteps=%d | lastStep=%dus | shieldsTracked=%d turbinesTracked=%d | shedCues=%d | nanSanitized=%d",
                 s.abiVersion(),
                 mgr.currentTick(),
                 mgr.totalSimSteps(),
                 s.stepMicros(),
                 mgr.trackedShieldCount(),
-                mgr.trackedValveCount(),
+                mgr.trackedTurbineCount(),
                 mgr.totalDroppedCosmeticPackets(),
                 s.nanSanitizedCount()
             )),
             false
         );
         return 1;
+    }
+
+    private static SubLevelAdapter.Anchor anchorOf(CommandSourceStack src) {
+        return SubLevelAdapter.anchorOf(src.getLevel(), BlockPos.containing(src.getPosition()));
     }
 
     private static int cmdLagCompTest(CommandSourceStack src, int rewindTicks) {
@@ -284,6 +289,7 @@ public final class NeutronCommands {
         int tag = mgr.nextTag();
         List<NativeSimBridge.SimEvent> events = mgr.executeCommandBatch(
             src.getLevel(),
+            anchorOf(src),
             b -> {
                 b.queueRecordShipPose(mgr.nextTag(), 0, 0.0f, 120.0f, 50.0f, 6.0f);
                 b.queueLagCompRaycast(tag, 0, rewindTicks, 0.0f, 120.0f, 0.0f, 0.0f, 0.0f, 200.0f);
@@ -316,6 +322,7 @@ public final class NeutronCommands {
         int tag = mgr.nextTag();
         List<NativeSimBridge.SimEvent> events = mgr.executeCommandBatch(
             src.getLevel(),
+            anchorOf(src),
             b -> b.queueMarketTrade(tag, cityIdx, commodityIdx, qty, 25, isSell)
         );
         for (NativeSimBridge.SimEvent ev : events) {
@@ -344,6 +351,7 @@ public final class NeutronCommands {
         int tag = mgr.nextTag();
         List<NativeSimBridge.SimEvent> events = mgr.executeCommandBatch(
             src.getLevel(),
+            anchorOf(src),
             b -> b.queueDrydockRepairStep(tag, shipIdx, maxOps)
         );
         for (NativeSimBridge.SimEvent ev : events) {
@@ -382,9 +390,10 @@ public final class NeutronCommands {
         int tag = mgr.nextTag();
         List<NativeSimBridge.SimEvent> events = mgr.executeCommandBatch(
             src.getLevel(),
+            anchorOf(src),
             b -> b.queueEvalArmorPlateImpact(
                 tag, materialId, damageKind, 0, plate, 15, era, false, false,
-                angleDeg, caliberMm, penetration, damage, 0
+                angleDeg, caliberMm, penetration, damage, NativeSimBridge.NO_SHIP
             )
         );
         for (NativeSimBridge.SimEvent ev : events) {
@@ -420,6 +429,7 @@ public final class NeutronCommands {
         int tag = mgr.nextTag();
         List<NativeSimBridge.SimEvent> events = mgr.executeCommandBatch(
             src.getLevel(),
+            anchorOf(src),
             b -> b.queueSolveFireControl(
                 tag, targetDist, 0.0f, 0.0f, 0.0f, 0.0f, targetSpeedZ, muzzleVel, 9.81f, highArc
             )
@@ -457,7 +467,8 @@ public final class NeutronCommands {
         // Use nominal full HP by passing a high cap (Rust clamps to spec.armor_hp).
         List<NativeSimBridge.SimEvent> events = mgr.executeCommandBatch(
             src.getLevel(),
-            b -> b.queueEvalTorpedoIntercept(tag, torpedoId, 5000.0f, ciwsDamage, ciwsPen, 12.0f, 0)
+            anchorOf(src),
+            b -> b.queueEvalTorpedoIntercept(tag, torpedoId, 5000.0f, ciwsDamage, ciwsPen, 12.0f, NativeSimBridge.NO_SHIP)
         );
         for (NativeSimBridge.SimEvent ev : events) {
             if (ev.opcode() == NativeSimBridge.EVT_TORPEDO_STATUS && ev.tagOrBloc() == tag) {
@@ -485,7 +496,8 @@ public final class NeutronCommands {
         int tag = mgr.nextTag();
         List<NativeSimBridge.SimEvent> events = mgr.executeCommandBatch(
             src.getLevel(),
-            b -> b.queueLaunchStrikeWing(tag, craftKind, 0, craftCount, 0, targetDist, 0.0f, 0.0f)
+            anchorOf(src),
+            b -> b.queueLaunchStrikeWing(tag, craftKind, 0, craftCount, NativeSimBridge.NO_SHIP, targetDist, 0.0f, 0.0f)
         );
         for (NativeSimBridge.SimEvent ev : events) {
             if (ev.opcode() == NativeSimBridge.EVT_STRIKE_WING_STATUS
@@ -521,7 +533,8 @@ public final class NeutronCommands {
         int tag = mgr.nextTag();
         List<NativeSimBridge.SimEvent> events = mgr.executeCommandBatch(
             src.getLevel(),
-            b -> b.queueEvalAaEngagement(tag, craftKind, aaKind, craftCount, rangeM, 5.0f, ecm, 450.0f, 0)
+            anchorOf(src),
+            b -> b.queueEvalAaEngagement(tag, craftKind, aaKind, craftCount, rangeM, 5.0f, ecm, 450.0f, NativeSimBridge.NO_SHIP)
         );
         for (NativeSimBridge.SimEvent ev : events) {
             if (ev.opcode() == NativeSimBridge.EVT_AA_ENGAGEMENT_RESULT && ev.tagOrBloc() == tag) {
@@ -547,7 +560,7 @@ public final class NeutronCommands {
             return 0;
         }
         int tag = mgr.nextTag();
-        mgr.executeCommandBatch(src.getLevel(), b -> b.queueStepMacroHours(tag, hours));
+        mgr.executeCommandBatch(src.getLevel(), anchorOf(src), b -> b.queueStepMacroHours(tag, hours));
         NativeSimBridge.StepSummary s = mgr.lastSummary();
         src.sendSuccess(
             () -> Component.literal(String.format(

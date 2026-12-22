@@ -25,14 +25,14 @@ side="BOTH"
 
 [[dependencies.${mod_id}]]
 modId="create"
-type="optional"
-versionRange="[6.0,)"
+type="required"
+versionRange="${create_version_range}"
 ordering="AFTER"
 side="BOTH"
 
 [[dependencies.${mod_id}]]
 modId="sable"
-type="optional"
-versionRange="[0,)"
+type="required"
+versionRange="${sable_version_range}"
 ordering="AFTER"
 side="BOTH"

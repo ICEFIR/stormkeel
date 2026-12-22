@@ -47,7 +47,9 @@ public final class AcceleratorBreechBlock extends Block {
         if (!mgr.allowPlayerInteraction(player.getUUID(), NeutronSimManager.BLOCK_INTERACT_COOLDOWN_TICKS)) {
             return InteractionResult.CONSUME;
         }
-        int coils = countAdjacentCoils(mgr.subLevelAdapter(), level, pos);
+        SubLevelAdapter.Anchor anchor = SubLevelAdapter.anchorOf(serverLevel, pos);
+        BlockPos local = anchor.localPos();
+        int coils = countAdjacentCoils(level, anchor);
         float muzzleVel = 95.0f + coils * 18.0f;
 
         if (!mgr.isRunning()) {
@@ -61,13 +63,14 @@ public final class AcceleratorBreechBlock extends Block {
         int tag = mgr.nextTag();
         List<NativeSimBridge.SimEvent> events = mgr.executeCommandBatch(
             serverLevel,
+            anchor,
             b -> {
                 b.queueEmitAudioCue(
                     NativeSimBridge.SOUND_BREECH_LOCK,
                     NativeSimBridge.AUDIO_PRIORITY_P1_COMBAT,
                     1,
-                    0L,
-                    pos.getX() + 0.5f, pos.getY() + 0.5f, pos.getZ() + 0.5f,
+                    anchor.subLevelId(),
+                    local.getX() + 0.5f, local.getY() + 0.5f, local.getZ() + 0.5f,
                     1.0f, 1.0f, 0.0f, 0
                 );
                 b.queueSolveFireControl(tag, 240.0f, 12.0f, 0.0f, 0.0f, 0.0f, 18.0f, muzzleVel, 9.81f, false);
@@ -92,13 +95,13 @@ public final class AcceleratorBreechBlock extends Block {
         return InteractionResult.CONSUME;
     }
 
-    private static int countAdjacentCoils(SubLevelAdapter adapter, Level level, BlockPos breechPos) {
+    private static int countAdjacentCoils(Level level, SubLevelAdapter.Anchor breech) {
         int best = 0;
         for (Direction dir : Direction.values()) {
             int run = 0;
             for (int step = 1; step <= MAX_COIL_SCAN; step++) {
-                BlockState neighbor = adapter.getBlockState(
-                    level, SubLevelAdapter.MAIN_WORLD_SUBLEVEL_ID, breechPos.relative(dir, step)
+                BlockState neighbor = SubLevelAdapter.getBlockState(
+                    level, breech.subLevelId(), breech.localPos().relative(dir, step)
                 );
                 if (neighbor.is(NeutronBlocks.ACCELERATOR_COIL.get())) {
                     run++;

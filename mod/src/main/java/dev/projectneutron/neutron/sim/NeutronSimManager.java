@@ -1,16 +1,21 @@
 package dev.projectneutron.neutron.sim;
 
 import dev.projectneutron.neutron.NeutronMod;
+import dev.projectneutron.neutron.block.ShieldProjectorBlockEntity;
+import dev.projectneutron.neutron.block.ViscousTurbineBlockEntity;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import dev.projectneutron.neutron.net.NetworkBudgetManager;
 import dev.projectneutron.neutron.net.NeutronBattleSnapshotPayload;
+import dev.projectneutron.neutron.net.NeutronShipIdsPayload;
 import dev.projectneutron.neutron.net.NeutronSimEventsPayload;
+import dev.projectneutron.neutron.net.PlayerSyncState;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.server.ServerStartedEvent;
 import net.neoforged.neoforge.event.server.ServerStoppingEvent;
@@ -19,22 +24,25 @@ import net.neoforged.neoforge.network.PacketDistributor;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.function.LongPredicate;
 
 /**
- * Server-authoritative runtime host for the Rust SIMD simulation bridge (`ABI_VERSION = 9`).
+ * Server-authoritative runtime host for the Rust SIMD simulation bridge (`ABI_VERSION = 10`).
  *
  * Manages lifecycle (`ServerStartedEvent` -> `ServerTickEvent.Post` -> `ServerStoppingEvent`),
- * atomic Overworld `SavedData` UTF-8 TOML snapshots, Overworld player bubble hydration, bounded
- * dimension+subLevel-keyed diegetic block state, per-player interaction throttling, and a shared
+ * atomic Overworld `SavedData` UTF-8 TOML snapshots, Overworld player bubble hydration, the
+ * loaded blocks with synced state, per-player interaction throttling, and a per-player
  * per-tick 4-tier byte budget (`P0` critical always preserved, `P3` shed first, D-004, D-008).
  */
 public final class NeutronSimManager {
     public static final int DEFAULT_PLAYER_BYTES_PER_TICK = 4096;
-    public static final int MAX_TRACKED_BLOCKS = 4096;
     public static final int BLOCK_INTERACT_COOLDOWN_TICKS = 4;
     private static final int INPUT_BUFFER_BYTES = 131_072;
     private static final int OUTPUT_BUFFER_BYTES = 131_072;
@@ -49,20 +57,12 @@ public final class NeutronSimManager {
 
     public record BudgetedBatch(NeutronSimEventsPayload payload, int shedCount) {}
 
-    public record BlockKey(ResourceKey<Level> dimension, long subLevelId, BlockPos pos) {
-        public BlockKey {
-            pos = pos.immutable();
-        }
-    }
-
-    private volatile SubLevelAdapter subLevelAdapter = SubLevelAdapter.VANILLA_FALLBACK;
     private NativeSimBridge bridge;
     private NeutronWorldSavedData savedData;
     /** Strictly monotonic 20 Hz server tick counter (never incremented by command batches). */
     private long serverTickCounter = 0L;
     /** Total command/physics step sequence counter for diagnostics. */
     private long simStepCounter = 0L;
-    private int remainingTickBytes = DEFAULT_PLAYER_BYTES_PER_TICK;
     private int nextCommandTag = 1;
     private int registeredCanonicalShips = 0;
     private long totalShedCues = 0L;
@@ -73,37 +73,21 @@ public final class NeutronSimManager {
     private final List<NeutronSimEventsPayload.VfxCueDto> tickVfxStaging = new ArrayList<>(64);
     private final List<NativeSimBridge.SimEvent> lastTickEvents = new ArrayList<>(64);
 
-    public record DrydockHoloState(float progressFrac, int empireStyle) {}
-
-    private final Map<BlockKey, Integer> shieldProjectorModes = createBoundedLruMap(MAX_TRACKED_BLOCKS);
-    private final Map<BlockKey, Boolean> turbineValveStates = createBoundedLruMap(MAX_TRACKED_BLOCKS);
-    private final Map<BlockKey, DrydockHoloState> drydockHoloZones =
-        createBoundedLruMap(NeutronBattleSnapshotPayload.MAX_DRYDOCK_HOLOS);
+    /**
+     * Loaded blocks with synced state and the anchor each had when it was added. The anchor names the owning ship, so
+     * a block stays that ship's until it is removed, whoever takes over its plot.
+     */
+    private final Map<ShieldProjectorBlockEntity, SubLevelAdapter.Anchor> shieldProjectors = new LinkedHashMap<>();
+    private final Map<ViscousTurbineBlockEntity, SubLevelAdapter.Anchor> turbines = new LinkedHashMap<>();
+    /** Dimensions whose snapshot changed since the last tick. */
+    private final Set<ResourceKey<Level>> staleSnapshots = new HashSet<>();
+    private final Map<UUID, PlayerSyncState> playerSync = new HashMap<>();
     private final Map<UUID, Long> playerLastInteractTick = new HashMap<>();
 
     private NeutronSimManager() {}
 
     public static NeutronSimManager getInstance() {
         return INSTANCE;
-    }
-
-    private static <V> Map<BlockKey, V> createBoundedLruMap(int maxEntries) {
-        return new LinkedHashMap<>(Math.min(64, maxEntries), 0.75f, true) {
-            @Override
-            protected boolean removeEldestEntry(Map.Entry<BlockKey, V> eldest) {
-                return size() > maxEntries;
-            }
-        };
-    }
-
-    public SubLevelAdapter subLevelAdapter() {
-        return subLevelAdapter;
-    }
-
-    public void setSubLevelAdapter(SubLevelAdapter adapter) {
-        if (adapter != null) {
-            this.subLevelAdapter = adapter;
-        }
     }
 
     public boolean isRunning() {
@@ -130,6 +114,11 @@ public final class NeutronSimManager {
         return lastSummary;
     }
 
+    /** Events of the last tick or command batch. */
+    public List<NativeSimBridge.SimEvent> lastEvents() {
+        return List.copyOf(lastTickEvents);
+    }
+
     public long totalDroppedCosmeticPackets() {
         return totalShedCues;
     }
@@ -150,49 +139,49 @@ public final class NeutronSimManager {
         return true;
     }
 
-    public int cycleShieldType(ResourceKey<Level> dimension, long subLevelId, BlockPos pos) {
-        BlockKey key = new BlockKey(dimension, subLevelId, pos);
-        int next = (shieldProjectorModes.getOrDefault(key, 0) + 1) % 5;
-        shieldProjectorModes.put(key, next);
-        return next;
+    public void trackShield(ShieldProjectorBlockEntity projector) {
+        track(shieldProjectors, projector);
     }
 
-    public void registerShieldProjector(ResourceKey<Level> dimension, long subLevelId, BlockPos pos, int shieldType) {
-        int clamped = Math.max(0, Math.min(4, shieldType));
-        shieldProjectorModes.put(new BlockKey(dimension, subLevelId, pos), clamped);
+    public void untrackShield(ShieldProjectorBlockEntity projector) {
+        untrack(shieldProjectors, projector);
     }
 
-    public void removeShieldProjector(ResourceKey<Level> dimension, long subLevelId, BlockPos pos) {
-        shieldProjectorModes.remove(new BlockKey(dimension, subLevelId, pos));
+    public void trackTurbine(ViscousTurbineBlockEntity turbine) {
+        track(turbines, turbine);
     }
 
-    public void registerDrydockHolo(
-        ResourceKey<Level> dimension,
-        long subLevelId,
-        BlockPos pos,
-        float progressFrac,
-        int empireStyle
-    ) {
-        float clampedProg = Float.isFinite(progressFrac) ? Math.max(0.0f, Math.min(1.0f, progressFrac)) : 0.0f;
-        int clampedEmp = Math.max(0, Math.min(3, empireStyle));
-        drydockHoloZones.put(new BlockKey(dimension, subLevelId, pos), new DrydockHoloState(clampedProg, clampedEmp));
+    public void untrackTurbine(ViscousTurbineBlockEntity turbine) {
+        untrack(turbines, turbine);
     }
 
-    public void removeDrydockHolo(ResourceKey<Level> dimension, long subLevelId, BlockPos pos) {
-        drydockHoloZones.remove(new BlockKey(dimension, subLevelId, pos));
+    /** Drop everything tracked for a ship that is being removed or unloaded. */
+    public void releaseShip(long shipId) {
+        for (Map<? extends BlockEntity, SubLevelAdapter.Anchor> tracked : List.of(shieldProjectors, turbines)) {
+            tracked.entrySet().removeIf(entry -> {
+                boolean released = entry.getValue().subLevelId() == shipId;
+                if (released) {
+                    staleSnapshots.add(entry.getKey().getLevel().dimension());
+                }
+                return released;
+            });
+        }
     }
 
-    public boolean toggleValveClosed(ResourceKey<Level> dimension, long subLevelId, BlockPos pos) {
-        BlockKey key = new BlockKey(dimension, subLevelId, pos);
-        boolean next = !turbineValveStates.getOrDefault(key, false);
-        turbineValveStates.put(key, next);
-        return next;
+    private <T extends BlockEntity> void track(Map<T, SubLevelAdapter.Anchor> tracked, T blockEntity) {
+        if (blockEntity.getLevel() instanceof ServerLevel level) {
+            SubLevelAdapter.Anchor anchor = SubLevelAdapter.anchorOf(level, blockEntity);
+            if (anchor != null) {
+                tracked.put(blockEntity, anchor);
+                staleSnapshots.add(level.dimension());
+            }
+        }
     }
 
-    public boolean removeTurbineValve(ResourceKey<Level> dimension, long subLevelId, BlockPos pos) {
-        BlockKey key = new BlockKey(dimension, subLevelId, pos);
-        turbineValveStates.remove(key);
-        return drydockHoloZones.remove(key) != null;
+    private void untrack(Map<? extends BlockEntity, SubLevelAdapter.Anchor> tracked, BlockEntity blockEntity) {
+        if (tracked.remove(blockEntity) != null) {
+            staleSnapshots.add(blockEntity.getLevel().dimension());
+        }
     }
 
     public int ensureCanonicalShipRegistered(long subLevelId, int empireStyle) {
@@ -236,7 +225,7 @@ public final class NeutronSimManager {
                 );
             }
             // Register default canonical flagship graph slot 0 for immediate drydock/damage testing.
-            ensureCanonicalShipRegistered(1L, 0);
+            ensureCanonicalShipRegistered(SubLevelAdapter.MAIN_WORLD_SUBLEVEL_ID, 0);
         } catch (Throwable t) {
             NeutronMod.LOGGER.error(
                 "Failed to initialize Stormkeel Rust native sim bridge; running in degraded no-sim mode",
@@ -248,11 +237,14 @@ public final class NeutronSimManager {
 
     public void onServerTickPost(ServerTickEvent.Post event) {
         serverTickCounter++;
-        remainingTickBytes = DEFAULT_PLAYER_BYTES_PER_TICK;
+        MinecraftServer server = event.getServer();
+        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+            syncPlayer(player);
+        }
+        staleSnapshots.clear();
         if (bridge == null) {
             return;
         }
-        MinecraftServer server = event.getServer();
 
         if (serverTickCounter % BUBBLE_UPDATE_INTERVAL_TICKS == 0) {
             // Strictly scope Overworld macro-world bubble hydration to Overworld players (no Nether/End bleed).
@@ -275,95 +267,103 @@ public final class NeutronSimManager {
         }
     }
 
+    /** A new connection knows nothing. The next tick sends what it needs. */
     public void onPlayerLoggedIn(PlayerEvent.PlayerLoggedInEvent event) {
-        if (event.getEntity() instanceof ServerPlayer player) {
-            sendDimensionSnapshotToPlayer(player);
-        }
+        playerSync.put(event.getEntity().getUUID(), new PlayerSyncState());
     }
 
-    public void onPlayerChangedDimension(PlayerEvent.PlayerChangedDimensionEvent event) {
-        if (event.getEntity() instanceof ServerPlayer player) {
-            sendDimensionSnapshotToPlayer(player);
-        }
+    private PlayerSyncState syncStateOf(UUID player) {
+        return playerSync.computeIfAbsent(player, id -> new PlayerSyncState());
     }
 
-    public void broadcastDimensionSnapshot(ServerLevel level) {
-        if (level == null || level.players().isEmpty()) {
-            return;
-        }
-        NeutronBattleSnapshotPayload snap = buildDimensionSnapshot(level.dimension());
-        for (ServerPlayer player : level.players()) {
-            PacketDistributor.sendToPlayer(player, snap);
-        }
-    }
+    /** Start a player's tick: first the ships they track, then the snapshot of those ships if it changed. */
+    private void syncPlayer(ServerPlayer player) {
+        PlayerSyncState sync = syncStateOf(player.getUUID());
+        sync.beginTick(DEFAULT_PLAYER_BYTES_PER_TICK);
+        sendShipIds(player, sync.syncShips(SubLevelAdapter.shipsTrackedBy(player)));
 
-    public void sendDimensionSnapshotToPlayer(ServerPlayer player) {
-        if (player == null) {
-            return;
-        }
-        NeutronBattleSnapshotPayload snap = buildDimensionSnapshot(player.level().dimension());
-        PacketDistributor.sendToPlayer(player, snap);
-    }
-
-    public NeutronBattleSnapshotPayload buildDimensionSnapshot(ResourceKey<Level> dimension) {
-        List<NeutronBattleSnapshotPayload.ShieldDomeDto> domes = new ArrayList<>();
-        for (Map.Entry<BlockKey, Integer> entry : shieldProjectorModes.entrySet()) {
-            BlockKey key = entry.getKey();
-            if (!key.dimension().equals(dimension)) {
-                continue;
+        ResourceKey<Level> dimension = player.level().dimension();
+        if (sync.needsSnapshot(dimension) || staleSnapshots.contains(dimension)) {
+            NeutronBattleSnapshotPayload snapshot = buildDimensionSnapshot(dimension, sync::knows);
+            if (sync.updateSnapshot(snapshot)) {
+                PacketDistributor.sendToPlayer(player, snapshot);
             }
+        }
+    }
+
+    private static void sendShipIds(ServerPlayer player, NeutronShipIdsPayload payload) {
+        if (!payload.isEmpty()) {
+            PacketDistributor.sendToPlayer(player, payload);
+        }
+    }
+
+    /** Raised shields and drydock holograms in a dimension, on terrain and on the ships that pass the filter. */
+    public NeutronBattleSnapshotPayload buildDimensionSnapshot(ResourceKey<Level> dimension, LongPredicate visibleShips) {
+        List<NeutronBattleSnapshotPayload.ShieldDomeDto> domes = new ArrayList<>();
+        for (Map.Entry<ShieldProjectorBlockEntity, SubLevelAdapter.Anchor> entry : shieldProjectors.entrySet()) {
             if (domes.size() >= NeutronBattleSnapshotPayload.MAX_SHIELD_DOMES) {
                 break;
             }
-            BlockPos p = key.pos();
+            ShieldProjectorBlockEntity projector = entry.getKey();
+            SubLevelAdapter.Anchor anchor = entry.getValue();
+            if (!projector.isActive()
+                || !projector.getLevel().dimension().equals(dimension)
+                || !visibleShips.test(anchor.subLevelId())) {
+                continue;
+            }
+            BlockPos p = anchor.localPos();
             domes.add(new NeutronBattleSnapshotPayload.ShieldDomeDto(
-                key.subLevelId(),
+                anchor.subLevelId(),
                 p.getX() + 0.5f,
                 p.getY() + 0.5f,
                 p.getZ() + 0.5f,
                 7.5f,
-                entry.getValue(),
+                projector.shieldType(),
                 1.0f
             ));
         }
         List<NeutronBattleSnapshotPayload.DrydockHoloDto> holos = new ArrayList<>();
-        for (Map.Entry<BlockKey, DrydockHoloState> entry : drydockHoloZones.entrySet()) {
-            BlockKey key = entry.getKey();
-            if (!key.dimension().equals(dimension)) {
-                continue;
-            }
+        for (Map.Entry<ViscousTurbineBlockEntity, SubLevelAdapter.Anchor> entry : turbines.entrySet()) {
             if (holos.size() >= NeutronBattleSnapshotPayload.MAX_DRYDOCK_HOLOS) {
                 break;
             }
-            BlockPos p = key.pos();
-            DrydockHoloState st = entry.getValue();
+            SubLevelAdapter.Anchor anchor = entry.getValue();
+            ViscousTurbineBlockEntity.DrydockHolo holo = entry.getKey().drydockHolo();
+            if (holo == null
+                || !entry.getKey().getLevel().dimension().equals(dimension)
+                || !visibleShips.test(anchor.subLevelId())) {
+                continue;
+            }
+            BlockPos p = anchor.localPos();
             holos.add(new NeutronBattleSnapshotPayload.DrydockHoloDto(
-                key.subLevelId(),
+                anchor.subLevelId(),
                 p.getX() + 0.5f,
                 p.getY() + 0.5f,
                 p.getZ() + 0.5f,
-                st.progressFrac(),
-                st.empireStyle()
+                holo.progressFrac(),
+                holo.empireStyle()
             ));
         }
         return new NeutronBattleSnapshotPayload(serverTickCounter, true, domes, holos);
     }
 
+    /** Loaded projectors with a raised shield. */
     public int trackedShieldCount() {
-        return shieldProjectorModes.size();
+        return (int) shieldProjectors.keySet().stream().filter(ShieldProjectorBlockEntity::isActive).count();
     }
 
-    public int trackedValveCount() {
-        return turbineValveStates.size();
+    public int trackedTurbineCount() {
+        return turbines.size();
     }
 
     public int trackedDrydockCount() {
-        return drydockHoloZones.size();
+        return (int) turbines.keySet().stream().filter(turbine -> turbine.drydockHolo() != null).count();
     }
 
     public void onPlayerLoggedOut(PlayerEvent.PlayerLoggedOutEvent event) {
         if (event.getEntity() != null) {
             playerLastInteractTick.remove(event.getEntity().getUUID());
+            playerSync.remove(event.getEntity().getUUID());
         }
     }
 
@@ -377,16 +377,19 @@ public final class NeutronSimManager {
     /**
      * Execute a server-thread synchronous command batch immediately (used by `/neutron` commands
      * and diegetic blocks/items) with `FLAG_COMMANDS_ONLY` so global physics time is NOT accelerated,
-     * broadcasting any emitted VFX/Audio cues ONLY to players in `targetLevel` within the shared
-     * per-tick byte budget.
+     * broadcasting any emitted VFX/Audio cues ONLY to players in `targetLevel`, within each
+     * player's tick budget. Effects that belong to no mounted ship start at the centre of the `origin` block.
      */
     public List<NativeSimBridge.SimEvent> executeCommandBatch(
         ServerLevel targetLevel,
+        SubLevelAdapter.Anchor origin,
         java.util.function.Consumer<NativeSimBridge> commandWriter
     ) {
         if (bridge == null || targetLevel == null) {
             return List.of();
         }
+        BlockPos at = origin.localPos();
+        bridge.queueSetEffectOrigin(origin.subLevelId(), at.getX() + 0.5f, at.getY() + 0.5f, at.getZ() + 0.5f);
         commandWriter.accept(bridge);
         stepAndDispatch(targetLevel, 0.0f, NativeSimBridge.FLAG_COMMANDS_ONLY);
         return List.copyOf(lastTickEvents);
@@ -435,21 +438,42 @@ public final class NeutronSimManager {
         }
 
         // Strictly scope broadcasts to players in the originating dimension (no cross-dimension bleed).
-        List<ServerPlayer> players = targetLevel.players();
-        if (players.isEmpty()) {
-            return;
+        for (ServerPlayer player : targetLevel.players()) {
+            sendCues(player);
+        }
+    }
+
+    /** Send the staged cues a player can place, introducing ships they track but have not been told about. */
+    private void sendCues(ServerPlayer player) {
+        PlayerSyncState sync = syncStateOf(player.getUUID());
+        Set<Long> critical = new LinkedHashSet<>();
+        Set<Long> other = new LinkedHashSet<>();
+        for (NeutronSimEventsPayload.AudioCueDto cue : tickAudioStaging) {
+            if (!sync.knows(cue.subLevelId())) {
+                boolean isCritical = mapAudioPriority(cue.priority()) == NetworkBudgetManager.Priority.P0_CRITICAL;
+                (isCritical ? critical : other).add(cue.subLevelId());
+            }
+        }
+        for (NeutronSimEventsPayload.VfxCueDto cue : tickVfxStaging) {
+            if (!sync.knows(cue.subLevelId())) {
+                other.add(cue.subLevelId());
+            }
+        }
+        if (!critical.isEmpty() || !other.isEmpty()) {
+            sendShipIds(player, sync.introduceShips(critical, other, SubLevelAdapter.shipsTrackedBy(player)));
         }
 
-        BudgetedBatch batch = buildBudgetedBatch(remainingTickBytes, serverTickCounter, tickAudioStaging, tickVfxStaging);
-        if (batch.shedCount() > 0) {
-            totalShedCues += (long) batch.shedCount() * players.size();
-        }
+        BudgetedBatch batch = buildBudgetedBatch(
+            sync.remainingBytes(),
+            serverTickCounter,
+            tickAudioStaging.stream().filter(cue -> sync.knows(cue.subLevelId())).toList(),
+            tickVfxStaging.stream().filter(cue -> sync.knows(cue.subLevelId())).toList()
+        );
+        totalShedCues += batch.shedCount();
         NeutronSimEventsPayload payload = batch.payload();
         if (!payload.audioCues().isEmpty() || !payload.vfxCues().isEmpty()) {
-            remainingTickBytes = Math.max(0, remainingTickBytes - payload.estimatedWireBytes());
-            for (ServerPlayer player : players) {
-                PacketDistributor.sendToPlayer(player, payload);
-            }
+            sync.spend(payload.estimatedWireBytes());
+            PacketDistributor.sendToPlayer(player, payload);
         }
     }
 
@@ -549,15 +573,15 @@ public final class NeutronSimManager {
         savedData = null;
         serverTickCounter = 0L;
         simStepCounter = 0L;
-        remainingTickBytes = DEFAULT_PLAYER_BYTES_PER_TICK;
+        playerSync.clear();
         registeredCanonicalShips = 0;
         totalShedCues = 0L;
         tickAudioStaging.clear();
         tickVfxStaging.clear();
         lastTickEvents.clear();
-        shieldProjectorModes.clear();
-        turbineValveStates.clear();
-        drydockHoloZones.clear();
+        shieldProjectors.clear();
+        turbines.clear();
+        staleSnapshots.clear();
         playerLastInteractTick.clear();
     }
 }
