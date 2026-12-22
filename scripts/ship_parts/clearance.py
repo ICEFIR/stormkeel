@@ -193,6 +193,27 @@ def pose_from(tracks: Tracks, frame: float) -> Pose:
     return {name: float(np.interp(frame, *zip(*track))) for name, track in tracks.items()}
 
 
+LATEST = 1e6  # frames either way from 0, as in the program
+
+
+def _number(what: str, v: float, endless: bool = False) -> float:
+    """A plain finite number; only a time in a presence may be endless. Every number is looked at here before any sum."""
+    if isinstance(v, (bool, np.bool_)) or not isinstance(v, (int, float, np.integer, np.floating)) or not (abs(v) <= LATEST or endless and abs(v) == inf):
+        raise ValueError(f"{what}: {v!r} is not a number within {LATEST:,.0f} of 0")
+    return float(v)
+
+
+def _numbers(what: str, rows: Iterable[Iterable[float]], endless: bool = False) -> list[tuple[float, float]]:
+    return [(_number(what, a, endless), _number(what, b, endless)) for a, b in rows]
+
+
+def _names(what: str, names: Iterable[str]) -> list[str]:
+    listed = [] if isinstance(names, str) else list(names)
+    if isinstance(names, str) or not all(isinstance(n, str) for n in listed):
+        raise ValueError(f"{what}: {names!r} is not a list of names")
+    return listed
+
+
 def corners(tracks: Tracks) -> list[float]:
     return sorted({float(f) for track in tracks.values() for f, _ in track})
 
@@ -209,6 +230,7 @@ def absent(presence: Presence, t: float) -> set[str]:
 
 def while_at_most(track: Track, limit: float) -> list[tuple[float, float]]:
     """The times at which a track is not above `limit`, for `Presence`."""
+    track, limit = _numbers("track", track), _number("limit", limit)
     out: list[tuple[float, float]] = []
     begin = -inf if track[0][1] <= limit else None
     for (t, v), (u, w) in zip(track, track[1:]):
@@ -244,6 +266,7 @@ def away(there: Presence, first: float, last: float) -> dict[str, list[tuple[flo
 # the parts that may dip into it. All its pools share the height.
 Pool = tuple[tuple[float, float], tuple[float, float], float]
 Surface = tuple[str, list[Pool], Track, set[str]]
+MOST_KEYS = 10_000  # pools times heights of one surface
 FILM = 0.002  # a pool less deep than this counts as dry, because nothing thinner can be checked
 
 
@@ -251,14 +274,16 @@ def _liquid(name: str, pools: list[Pool], level: Track) -> dict[str, tuple[list[
     """Each pool as a box that changes its height as the level does, and the times at which it is not dry."""
     if not pools or not level or any(not a < b for (a, _), (b, _) in zip(level, level[1:])) or any(not (x[0] < x[1] and y[0] < y[1]) for x, y, _ in pools):
         raise ValueError(f"{name}: a surface needs pools with a low and a high side, and heights at rising times")
+    if len(pools) * len(level) > MOST_KEYS:
+        raise ValueError(f"{name}: {len(pools)} pools with {len(level)} heights are too much for one check (at most {MOST_KEYS} together)")
     out = {}
     for i, (x, y, bottom) in enumerate(pools):
         dry = bottom + FILM
         turns = {t + (u - t) * (dry - v) / (w - v) for (t, v), (u, w) in zip(level, level[1:]) if min(v, w) < dry < max(v, w)}
-        keys = []
-        for t in sorted(turns | {float(t) for t, _ in level}):
+        keys, times = [], sorted(turns | {t for t, _ in level})
+        for t, height in zip(times, np.interp(times, *zip(*level)).tolist()):
             box = BlockMesh()
-            box.box(x, y, (bottom, max(dry, float(np.interp(t, *zip(*level))))), "liquid")
+            box.box(x, y, (bottom, max(dry, height)), "liquid")
             keys.append((t, box))
         out[f"{name}, pool {i}"] = keys, while_at_most([(t, -v) for t, v in level], -dry)
     return out
@@ -273,6 +298,9 @@ def check_motion(s: Sweep, tracks: Tracks, stretches: list[tuple[float, float]] 
     straight moves exactly, turns by limits on how far their paths can bend. Turning solids that come within about
     0.0002 blocks without lying flush cannot be told from contact and are reported.
 
+    Without `stretches` the whole time from the first key of any joint to the last is looked at. A call with `shapes` or
+    `surfaces` must name them, because those change also while no joint moves.
+
     Joints without a track stand at 0, and parts at rest are looked at like all others. Not compared: parts without
     a joint between them, which are built as one piece, nodes that are only an effect, and a part while `there` says it
     is away. `ship_check` lists what is accepted; anything else is an error. All stretches in one call share the work
@@ -283,22 +311,32 @@ def check_motion(s: Sweep, tracks: Tracks, stretches: list[tuple[float, float]] 
     last it stays as it is. Such a part is compared with every other, also without a joint.
 
     `allowed` names two parts that must touch, between which frames, and how deep they may enter one another then.
-    Depth is measured between single solids, along the way on which they come apart soonest. Where times overlap the
-    greater depth counts; at all other times the pair must stay clear. As everywhere, 0.0001 blocks more are only touching. A gap up to about 0.01 blocks is touching. A pair
-    that never touches is reported, unless some of its times were looked at only in part or none of them at all.
+    Where times overlap the greater depth counts; at all other times the pair must stay clear. As everywhere, 0.0001
+    blocks more are only touching. A gap up to about 0.01 blocks is touching. A pair that never touches is reported,
+    unless some of its times were looked at only in part or none of them at all.
+    Depth counts for each pair of single solids, along the way on which they come apart soonest, and not for the parts
+    as a whole. Thin layers can hide a deep overlap: two cubes in the same place are 1 block deep in one another, but
+    with each built of ten flat layers no two layers are deeper than 0.1.
 
     `expected` names parts that must take part: real pieces of the tree that are there at some moment.
 
     `surfaces` are liquids, see `Surface`. Moving parts must stay out of them, except those that may dip. Only the space
     between bottom and level counts, and nothing while that is less than `FILM`.
     """
+    tracks = {name: _numbers(f"track of {name}", track) for name, track in tracks.items()}
+    there = {name: _numbers(f"times of {name}", times, endless=True) for name, times in there.items()}
+    shapes = {name: [(_number(f"shapes of {name}", t), mesh) for t, mesh in keys] for name, keys in shapes.items()}
+    allowed = [(*_names("allowed", (a, b)), _number("allowed", t), _number("allowed", u), _number("allowed", deep)) for a, b, t, u, deep in allowed]
+    expected = _names("expected", expected)
+    surfaces = [(name, [(*_numbers(name, (x, y)), _number(name, bottom)) for x, y, bottom in where], _numbers(name, level), _names(name, may)) for name, where, level, may in surfaces]
     if stretches is None:
+        if shapes or surfaces:
+            raise ValueError("name the stretches to look at: shapes and surfaces change also while no joint moves")
         ends = corners(tracks) or [0.0]
         stretches = list(zip(ends, ends[1:])) or [(ends[0], ends[0])]
     if not stretches:
         raise ValueError("no stretch of frames to look at")
-    stretches = [(float(a), float(b)) for a, b in stretches]
-    allowed, expected, surfaces = [(a, b, float(t), float(u), float(d)) for a, b, t, u, d in allowed], list(expected), list(surfaces)
+    stretches = _numbers("stretches", stretches)
     parts = {n.name: n for n in s.nodes if n.mesh and not n.effect}
     for name in {*shapes, *expected, *(n for a in allowed for n in a[:2]), *(n for _, _, _, dips in surfaces for n in dips)}:
         if name not in parts:
@@ -319,7 +357,7 @@ def check_motion(s: Sweep, tracks: Tracks, stretches: list[tuple[float, float]] 
         if name in shown and not any(a <= d and c <= b for a, b in shown[name] for c, d in stretches):
             raise ValueError(f"{name}: is expected, but never there")
     used = {n.mesh: s.built(n.mesh, n.name) for n in parts.values() if n.name not in shapes}
-    changing = {name: [(float(t), f"{name} at frame {t:g}, shape {i}", mesh) for i, (t, mesh) in enumerate(keys)] for name, keys in {**shapes, **{pool: keys for pool, (keys, _) in pools.items()}}.items()}
+    changing = {name: [(t, f"{name} at frame {t:g}, shape {i}", mesh) for i, (t, mesh) in enumerate(keys)] for name, keys in {**shapes, **{pool: keys for pool, (keys, _) in pools.items()}}.items()}
     if used.keys() & (names := {label for keys in changing.values() for _, label, _ in keys}):
         raise ValueError(f"meshes are called as shapes are: {sorted(used.keys() & names)}")
     used |= {label: Matter.of(mesh, label) for keys in changing.values() for _, label, mesh in keys}
@@ -327,7 +365,7 @@ def check_motion(s: Sweep, tracks: Tracks, stretches: list[tuple[float, float]] 
     real = lambda h: (type(h) is dict and h.keys() == {"stretch", "part", "into", "at", "deep"} and type(h["stretch"]) is int and 0 <= h["stretch"] < len(stretches) and h["part"] in known and h["into"] in known
                       and h["deep"] in depths and ship_check.is_number(h["at"]) and stretches[h["stretch"]][0] <= h["at"] <= stretches[h["stretch"]][1])
     answer = ship_check.ask({
-        "check": "motion", "nodes": ship_check.nodes_sent([*s.nodes, *(Node(pool) for pool in pools)]), "tracks": {k: [(float(f), float(v)) for f, v in t] for k, t in tracks.items()}, "stretches": stretches, "shown": shown,
+        "check": "motion", "nodes": ship_check.nodes_sent([*s.nodes, *(Node(pool) for pool in pools)]), "tracks": tracks, "stretches": stretches, "shown": shown,
         "meshes": [(k, m.runs()) for k, m in used.items()], "shapes": {name: [(t, label) for t, label, _ in keys] for name, keys in changing.items()}, "allowed": allowed, "liquids": dips,
     }, [ship_check.points("solids", v, None, None, None, 3) for m in used.values() for v in m.groups.values()],
         found=lambda v: type(v) is list and all(map(real, v)), untouched=lambda v: type(v) is list and all(type(p) is list and len(p) == 2 and frozenset(p) in pairs for p in v))
@@ -340,6 +378,7 @@ def check_motion(s: Sweep, tracks: Tracks, stretches: list[tuple[float, float]] 
             what = f"{a} goes more than {deep:g} into {b}" if (deep := depths[h["deep"]]) else f"{a} cuts into {b}"
         found.setdefault(what, []).append(h["at"])
     return [f"{what} at frame {', '.join(f'{t:.4g}' for t in at[:4])}" for what, at in found.items()] + [f"{a} never touches {b}" for a, b in answer["untouched"]]
+
 
 # --- Loads -------------------------------------------------------------------------------------------------
 

@@ -6,6 +6,8 @@
 //! | A joint that turns, either way from 0 | `MOST_TURN`, 10,000 degrees | 895 |
 //! | Joints between two parts | `DEEPEST`, 64 | about 10 |
 //! | Target of an aimed link from its pivot | `NEAREST`, 0.01 blocks at least | 5.8 |
+//! | Any frame, either way from 0 | `LATEST`, 1,000,000 | 294 |
+//! | Cuts of the time, times pairs of parts | `MOST_LOOKS`, 20 million | 0.75 million |
 //! | A solid or box at its thinnest | `THIN`, 0.001 blocks at least | 0.0019 |
 //!
 //! Also: nodes are mirrored but never stretched, links aim about x or y with `aim_axis` 1 or -1, keys of a track rise
@@ -22,6 +24,8 @@ pub const MOST_TURN: f64 = 10_000.0;
 pub const DEEPEST: usize = 64;
 pub const NEAREST: f64 = 0.01;
 pub const THIN: f64 = 1e-3;
+pub const LATEST: f64 = 1e6;
+pub const MOST_LOOKS: usize = 20_000_000;
 
 /// Depth that two solids may share and still only touch. Every proof keeps it above all rounding.
 pub const TOUCH: f64 = 1e-4;

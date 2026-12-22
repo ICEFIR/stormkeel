@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from ship_parts import ship_check
 from ship_parts.block_mesh import BlockMesh
-from ship_parts.clearance import Sweep, away, check_motion
+from ship_parts.clearance import Sweep, away, check_motion, while_at_most
 from ship_parts.motion import Node
 
 UNIT = (0, 1)
@@ -31,7 +31,7 @@ def tent(height: float) -> BlockMesh:
     return m
 
 
-def check(a: BlockMesh, b: BlockMesh, way=(1.0, 0.0, 0.0), track=((0, 0), (1, 0)), stretches=None, there={}, joint=True, **more) -> list[str]:
+def check(a: BlockMesh, b: BlockMesh, way=(1.0, 0.0, 0.0), track=((0, 0), (1, 0)), stretches=((0, 1),), there={}, joint=True, **more) -> list[str]:
     nodes = [Node("a", mesh="a", travel="x" if joint else "", slide=way), Node("b", mesh="b")]
     return check_motion(Sweep({"a": a, "b": b}, nodes), {"a": list(track)} if joint else {}, stretches, there, **more)
 
@@ -48,6 +48,13 @@ class ShapeTests(unittest.TestCase):
             self.assertEqual(grown([(5, high), (10, low)], [(8, 12)]), [])
             self.assertEqual(grown([(0, low), (1, high), (2, low)], [(1.6, 2), (0, 0.4)]), [])
         self.assertEqual(check(high, lid, shapes={"a": [(0, low)]}), [])  # its own mesh does not count then
+
+    def test_the_time_to_look_at_must_be_named_when_more_than_joints_change(self) -> None:
+        low, high, lid, pool = box(UNIT, UNIT, UNIT), box(UNIT, UNIT, (0, 3)), box(UNIT, UNIT, (2, 3)), (UNIT, UNIT, 0.0)
+        for joint in (True, False):
+            for more in ({"shapes": {"a": [(0, low), (10, high)]}}, {"surfaces": [("lava", [pool], [(0, 1), (10, 3)], set())]}):
+                with self.assertRaisesRegex(ValueError, "name the stretches"):
+                    check(low, lid, track=[(0, 0)], stretches=None, joint=joint, **more)
 
     def test_two_parts_may_change_at_once(self) -> None:
         up = lambda top: box(UNIT, UNIT, (0, top))
@@ -78,7 +85,7 @@ class ShapeTests(unittest.TestCase):
 
 
 class AllowedTests(unittest.TestCase):
-    def push(self, allowed, track=((0, 0), (10, 1)), stretches=None, gap=0.5, **more):
+    def push(self, allowed, track=((0, 0), (10, 1)), stretches=((0, 10),), gap=0.5, **more):
         return check(box(UNIT, UNIT, UNIT), box((1 + gap, 2 + gap), UNIT, UNIT), track=track, stretches=stretches, allowed=allowed, **more)
 
     def test_contact_counts_only_as_deep_and_as_long_as_it_is_allowed(self) -> None:
@@ -88,6 +95,36 @@ class AllowedTests(unittest.TestCase):
         self.assertEqual(self.push([("a", "b", 4, 8, 0.5)]), ["a cuts into b at frame 8"])
         self.assertEqual(self.push([("a", "b", 6, 10, 0.5)]), ["a cuts into b at frame 5.001"])
         self.assertEqual(self.push([("a", "b", 0, 5, 0)]), ["a cuts into b at frame 5.001"])
+
+    def test_an_allowance_begins_and_ends_with_the_part_it_is_for(self) -> None:
+        cube = box(UNIT, UNIT, UNIT)
+        there = {"a": [(0.5, 0.8)]}
+        same = lambda *allowed, **more: check(cube, cube, allowed=[("a", "b", *a) for a in allowed], **{"there": there, **more})
+        self.assertEqual(same((0.5, 1, 1)), [])
+        self.assertEqual(same((0, 0.8, 1)), [])
+        self.assertEqual(same((0.5, 0.6, 1), (0.6, 0.8, 1)), [])
+        self.assertEqual(same((0.6, 1, 1)), ["a cuts into b at frame 0.5"])
+        self.assertEqual(len(same((0.5, 0.7, 1))), 1)
+        moment = {"there": {"a": [(0.5, np.nextafter(0.5, 1))]}}  # a is there for one instant only
+        self.assertEqual(same((0.5, 0.5, 1), **moment), [])
+        self.assertEqual(same((0.2, 0.5, 1), (0.5, 0.9, 0.1), **moment), [])
+        self.assertEqual(same((0.5, 0.5, 0.1), **moment), ["a goes more than 0.1 into b at frame 0.5"])
+
+    def test_a_touch_may_be_wanted_at_one_instant(self) -> None:
+        cube = box(UNIT, UNIT, UNIT)
+        for stretches in ([(0, 1)], [(0.5, 0.5)], [(0, 0.5)], [(0.5, 1)], [(0, 0.5), (0.5, 1)]):
+            for gap, told in ((0, False), (0.02, True)):
+                self.assertEqual(check(cube, box((1 + gap, 2), UNIT, UNIT), stretches=stretches, allowed=[("a", "b", 0.5, 0.5, 0)]), ["a never touches b"] if told else [], (stretches, gap))
+        passes = lambda t: check(cube, box((1, 2), UNIT, UNIT), track=[(0, -1), (0.5, 0), (1, -1)], allowed=[("a", "b", t, t, 0)])
+        self.assertEqual((passes(0.5), passes(0.4)), ([], ["a never touches b"]))
+
+    def test_layers_hide_how_deep_two_parts_are_in_one_another(self) -> None:
+        """Not wished for, but known and told in the docs."""
+        layers = BlockMesh()
+        for k in range(10):
+            layers.box(UNIT, UNIT, (k / 10, (k + 1) / 10), "iron")
+        allowed = {"allowed": [("a", "b", 0, 1, 0.1)]}
+        self.assertEqual((check(layers, layers, **allowed), len(check(box(UNIT, UNIT, UNIT), box(UNIT, UNIT, UNIT), **allowed))), ([], 1))
 
     def test_the_greater_depth_counts_where_times_overlap(self) -> None:
         for wide, deep in ((0.1, 0.4), (0.4, 0.1)):
@@ -124,7 +161,7 @@ class AllowedTests(unittest.TestCase):
             self.assertEqual(check(cube, post, (1.0, -1.0, 0.0), ((0, -0.7), (1, 0.4)), allowed=[("a", "b", 0, 1, 0)]), ["a never touches b"] if told else [], apart)
 
     def test_what_makes_no_sense_is_refused(self) -> None:
-        for wrong in (("a", "ghost", 0, 1, 0.1), ("a", "a", 0, 1, 0.1), ("a", "b", 1, 0, 0.1), ("a", "b", 0, 1, -0.1), ("a", "b", 0, float("nan"), 0.1), ("a", "b", 0, float("inf"), 0.1)):
+        for wrong in (("a", "ghost", 0, 1, 0.1), ("a", "a", 0, 1, 0.1), ("a", "b", 1, 0, 0.1), ("a", "b", 0, 1, -0.1), ("a", "b", 0, float("nan"), 0.1), ("a", "b", 0, float("inf"), 0.1), ("a", "b", 0, 1, True), ("a", "b", 0, 1, "1"), ("a", "b", -1e308, 1e308, 0.1)):
             with self.subTest(wrong), self.assertRaises((ValueError, ship_check.ShipCheckError)):
                 self.push([wrong])
         with self.assertRaisesRegex(ship_check.ShipCheckError, "joint between"):
@@ -136,7 +173,7 @@ class ExpectedTests(unittest.TestCase):
         cube, far = box(UNIT, UNIT, UNIT), box(*FAR)
         self.assertEqual(check(cube, far, expected=["a", "b"]), [])
         self.assertEqual(check(cube, far, there={"a": [(0.5, 0.6)]}, expected=(n for n in "ab")), [])
-        for more in ({"expected": ["ghost"]}, {"expected": ["a"], "there": {"a": []}}, {"expected": ["a"], "there": {"a": [(5, 6)]}}, {"expected": ["a"], "there": {"a": [(0.4, 0.6)]}, "stretches": [(0, 0.3), (0.7, 1)]}):
+        for more in ({"expected": ["ghost"]}, {"expected": "ab"}, {"expected": "a"}, {"expected": ["a"], "there": {"a": []}}, {"expected": ["a"], "there": {"a": [(5, 6)]}}, {"expected": ["a"], "there": {"a": [(0.4, 0.6)]}, "stretches": [(0, 0.3), (0.7, 1)]}):
             with self.subTest(more), self.assertRaises(ValueError):
                 check(cube, far, **more)
         for node in (Node("c"), Node("c", mesh="a", effect=True)):
@@ -183,6 +220,27 @@ class SurfaceTests(unittest.TestCase):
                 self.dip(2, level, pools=pools)
         with self.assertRaises(ValueError):
             self.dip(2, [(0, 1)], {"ghost"})
+        self.assertEqual(self.dip(2, [(0, 3), (1, 1)]), ["a dips into lava at frame 0"])
+        for wrong in (np.nan, np.inf, -np.inf, 1e308, True, None):
+            for level in ([(0, 3), (1, wrong)], [(0, 3), (wrong, 1)], [(wrong, 3)]):
+                with self.subTest(level), self.assertRaises(ValueError):
+                    self.dip(2, level)
+            for more in ({"pools": [((-5, 5), (-5, 5), wrong)]}, {"pools": [((-5, wrong), (-5, 5), 0)]}, {"track": [(0, 0), (1, wrong)]}, {"stretches": [(0, wrong)]}, {"shapes": {"a": [(wrong, box(UNIT, UNIT, UNIT))]}}, {"there": {"a": [(0, wrong)]}}):
+                if not ("there" in more and wrong in (np.inf, None)) or wrong is None:
+                    with self.subTest(more), self.assertRaises(ValueError):
+                        self.dip(2, [(0, 1)], **more)
+        with self.assertRaisesRegex(ValueError, "list of names"):
+            check(box(UNIT, UNIT, UNIT), box(*FAR), surfaces=[("lava", [(UNIT, UNIT, 0.0)], [(0, 1)], "ab")])
+        with self.assertRaisesRegex(ValueError, "too much"):
+            self.dip(2, [(t, 1) for t in range(10_001)])
+        with self.assertRaises(ValueError):
+            while_at_most([(0, 1), (1, np.nan)], 0.5)
+
+    def test_more_than_can_be_done_is_refused_at_once(self) -> None:
+        cube = box(UNIT, UNIT, UNIT)
+        parts = [Node(f"p{k}", mesh="a", travel="x", at=(3.0 * k, 0, 0), slide=(1.0, 0, 0)) for k in range(100)]
+        with self.assertRaisesRegex(ship_check.ShipCheckError, "too much for one check"):
+            check_motion(Sweep({"a": cube}, parts), {"p0": [(t, 0) for t in range(4100)]})
         with self.assertRaises(ValueError):
             check(box(UNIT, UNIT, UNIT), box(*FAR), surfaces=[("a", [(UNIT, UNIT, 0.0)], [(0, 1)], set())])
 
