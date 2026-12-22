@@ -5,7 +5,8 @@ docs-check writes and checks the ties page, the map and the craft numbers. To re
     just faction-rename solaric_hawk "New Name"
     just faction-rename solaric_hawk "New Town" --town
 
-A new name that sits inside another name, or holds one, is refused: in upper or lower case, even within a word. That is stricter than the replacement, which changes whole words in their exact case only.
+A new name that sits inside another name, or holds one, is refused: in upper or lower case, even within a word. That is
+stricter than the replacement, which changes whole words in their exact case only.
 """
 from __future__ import annotations
 

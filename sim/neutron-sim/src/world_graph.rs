@@ -338,7 +338,7 @@ impl MacroWorldSim {
                 (Commodity::HoneyFluid, 10),
             ],
         );
-        // 12: home of the fae guard above the clouds; Danelor's fleet buys here too
+        // 12: home of the fae guard above the clouds; the court's fleet buys here too
         add_city(
             13,
             SettlementTier::Tier3Capital,
@@ -393,7 +393,7 @@ impl MacroWorldSim {
             corr(7, 3, Commodity::ResonantCrystal, 0.10),
             corr(8, 7, Commodity::ArcaneCharges, 0.05),
             corr(4, 7, Commodity::TungstenOre, 0.16),
-            // The fae guard: metal that Lirath imported, and charges for its missiles
+            // The fae guard: metal that the open port imported, and charges for its missiles
             corr(7, 12, Commodity::TungstenOre, 0.05),
             corr(8, 12, Commodity::ArcaneCharges, 0.04),
             // The Canopy Run (forest <-> free towns & trade capital)
@@ -1213,13 +1213,12 @@ mod tests {
     }
 
     #[test]
-    fn alenora_and_the_small_hill_camp_trade_without_a_gold_mine() {
+    fn the_fae_guard_and_the_small_hill_camp_trade_without_a_gold_mine() {
         let cfg = BalanceConfig::embedded_default().unwrap();
         let tariff = cfg.economy.sinks.docking_tariff_rate;
         let world = MacroWorldSim::canonical(&cfg, 42);
         let at = |bloc| world.cities.iter().position(|c| c.market.owner_bloc == bloc).unwrap();
         let (guard, camp) = (at(PowerBlocId::IloraHawk), at(PowerBlocId::MinorHills));
-        assert_eq!((world.cities[guard].name.as_str(), world.cities[camp].name.as_str()), ("Alenora", "Shalecut"));
 
         // The hill camp stays clearly smaller than every other market, in stock and in goods moved.
         let size = |c: &CityNode| {
@@ -1229,7 +1228,7 @@ mod tests {
         let small = size(&world.cities[camp]);
         for city in world.cities.iter().filter(|c| c.id != world.cities[camp].id) {
             let (stock, moved) = size(city);
-            assert!(small.0 * 3 <= stock * 2 && small.1 * 3 <= moved * 2, "{} is as small as Shalecut", city.name);
+            assert!(small.0 * 3 <= stock * 2 && small.1 * 3 <= moved * 2, "{} is as small as the hill camp", city.name);
         }
 
         // With a small and a big hold, no lane of the two new markets beats the best lane between the others,
