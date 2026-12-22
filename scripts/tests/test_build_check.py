@@ -206,6 +206,11 @@ class BuildCheck(unittest.TestCase):
             for side in SIDES:   # from any side the upper half has it
                 self.assertEqual(surface(f"minecraft:spruce_slab[type={half}]", side), holds, (half, side))
 
+    def test_no_line_lies_on_top_of_a_fence_or_a_wall(self) -> None:
+        for post in ("minecraft:dark_oak_fence", "minecraft:cobbled_deepslate_wall"):
+            self.one(ship(((5, 1, 1), post), ((5, 1, 2), "neutron:gold_line")), HELD)
+            self.assertEqual([face for face in WAYS if surface(post, face)], [face for face in WAYS if face != "down"], post)   # beside and under it one holds
+
     def test_what_a_line_lies_on_is_the_same_after_a_quarter_turn(self) -> None:
         """Every support but those whose edge runs exactly through the middle, seen from every side."""
         turn = dict(zip(SIDES, SIDES[1:] + SIDES[:1])) | {"up": "up", "down": "down"}

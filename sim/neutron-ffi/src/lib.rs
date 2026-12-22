@@ -6,6 +6,8 @@
 //! drydock repair, sub-block ERA/durability armor, typed shields, armored sky-torpedoes, APHE/Close fuses,
 //! ballistic fire-control, GPU VFX, priority-budgeted spatial audio), and exposes atomic `SavedData` snapshot FFI.
 
+pub mod ships;
+
 use std::collections::HashMap;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicI64, Ordering};
