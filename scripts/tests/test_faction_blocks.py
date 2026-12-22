@@ -13,7 +13,7 @@ import faction_blocks as fb  # noqa: E402
 
 TEXTURES = SCRIPTS.parent / "mod/src/main/resources/assets/neutron/textures/block"
 # Tiles made of one material, and the ship color each must average.
-PLAIN = {"riveted_bronze": "bronze", "bronze_trim": "bronze_dark", "riveted_iron": "iron", "roof_slate": "slate", "white_ceramic": "ceramic", "pale_gold_trim": "pale_gold",
+PLAIN = {"riveted_bronze": "bronze", "bronze_trim": "bronze_dark", "riveted_iron": "iron", "white_ceramic": "ceramic", "pale_gold_trim": "pale_gold",
          "dusk_rib": "dusk", "crystal_panel": "sapphire", "crystal_panel_off": "sapphire_off", "soot_brick": "soot", "deck_plate": "deck", "rail_deck": "deck"}
 
 

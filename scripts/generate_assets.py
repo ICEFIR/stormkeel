@@ -269,16 +269,12 @@ def tile_image(tile: faction_blocks.Tile) -> Any:
 
 
 def write_tiling_sheet(out_path: Path) -> None:
-    """Every building-block tile laid 3x3 at 4x size, one band per empire. Hull stone is laid as it is placed."""
+    """Every building-block tile laid 3x3 at 4x size, one band per empire."""
     Image, ImageDraw = _pil()
     cols, side, cell_w, cell_h, top = 6, 192, 208, 222, 34
     bands = []
     for empire, group in faction_blocks.TILES.items():
-        tiles = {name: tile_image(draw()) for name, draw in group.items()}
-        if empire == "koldrun":
-            left, right = tiles.pop("hull_stone_left"), tiles.pop("hull_stone_right")
-            tiles = {"hull_stone, laid": (left, right)} | tiles
-        bands.append((empire, tiles))
+        bands.append((empire, {name: tile_image(draw()) for name, draw in group.items()}))
     height = sum(top + cell_h * math.ceil(len(t) / cols) for _, t in bands) + 8
     sheet = Image.new("RGBA", (cols * cell_w + 16, height), (22, 26, 34, 255))
     draw = ImageDraw.Draw(sheet)
@@ -290,7 +286,7 @@ def write_tiling_sheet(out_path: Path) -> None:
             wall = Image.new("RGBA", (48, 48), (92, 112, 138, 255))  # a sky tone shows through glass
             for a in range(3):
                 for b in range(3):
-                    wall.alpha_composite(tile[(a + b) % 2] if isinstance(tile, tuple) else tile, (16 * a, 16 * b))
+                    wall.alpha_composite(tile, (16 * a, 16 * b))
             at = (16 + i % cols * cell_w, y + i // cols * cell_h)
             sheet.paste(wall.resize((side, side), Image.Resampling.NEAREST), at)
             draw.text((at[0], at[1] + side + 4), name, fill=(196, 212, 224, 255))

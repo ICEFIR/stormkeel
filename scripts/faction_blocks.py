@@ -17,10 +17,11 @@ RGBA = tuple[int, int, int, int]
 N = 16
 STEPS = "abcde"
 
-# Base colors in sRGB. All but the brick, glass and deck colors are the ones the ship models use.
+# Base colors in sRGB, those of the ship models. Bronze is deeper and warmer than theirs, which pales to sandstone at ship
+# scale; brick, glass and deck colors are new.
 BASE: dict[str, RGB] = {
-    "bronze": (0.50, 0.385, 0.245), "bronze_dark": (0.335, 0.25, 0.165), "iron": (0.285, 0.275, 0.29), "iron_dark": (0.17, 0.165, 0.18),
-    "hull_stone": (0.265, 0.27, 0.30), "slate": (0.15, 0.255, 0.265), "copper": (0.53, 0.325, 0.245),
+    "bronze": (0.46, 0.33, 0.165), "bronze_dark": (0.25, 0.17, 0.095), "iron": (0.27, 0.28, 0.305), "iron_dark": (0.17, 0.165, 0.18), "basalt": (0.125, 0.125, 0.15),
+    "copper": (0.53, 0.325, 0.245),
     "ceramic": (0.85, 0.835, 0.815), "pale_gold": (0.72, 0.62, 0.38), "vermilion": (0.47, 0.09, 0.11), "dusk": (0.38, 0.40, 0.46),
     "sapphire": (0.17, 0.56, 0.74), "sapphire_off": (0.10, 0.15, 0.25),
     "soot": (0.215, 0.185, 0.18), "deck": (0.335, 0.335, 0.35),
@@ -87,7 +88,6 @@ def settle(rows: list[str], base: RGB, steps: tuple[float, ...]) -> dict[str, RG
 
 
 METAL = (0.62, 0.86, 1.0, 1.15, 1.38)
-STONE = (0.60, 0.84, 1.0, 1.14, 1.32)
 CERAMIC = (0.83, 0.95, 1.0, 1.025, 1.06)
 GEM = (0.68, 0.84, 1.0, 1.16, 1.40)
 
@@ -101,26 +101,17 @@ def solid(grid: Grid, base: str, steps: tuple[float, ...] = METAL, extra: dict[s
 
 
 def riveted_bronze() -> Tile:
+    """Cast plate, a rivet in each corner and one broad glint, so a long run reads as metal and not as planks."""
     g = Grid().plate((0, 16), (0, 16)).rivets((2, 2), (12, 2), (2, 12), (12, 12))
-    g.box((5, 11), (3, 4), "d").box((3, 8), (7, 8), "b").box((8, 13), (8, 9), "d").box((6, 11), (12, 13), "b")
-    return solid(g, "bronze")
+    for i in range(7):
+        g.dots("d", (5 + i, 10 - i), (4 + i, 10 - i))
+    return solid(g.dots("e", (7, 8), (8, 7), (9, 6)).dots("b", (10, 10), (11, 9), (9, 11)), "bronze")
 
 
 def bronze_trim() -> Tile:
-    """Beam running up the tile: two raised lips around a sunk web, studded once per half block."""
-    g = Grid("c")
-    for x in (0, 11):
-        g.box((x, x + 5), (0, 16), "d").box((x, x + 1), (0, 16), "e").box((x + 4, x + 5), (0, 16), "a")
-    g.box((5, 11), (0, 16), "b").box((5, 6), (0, 16), "a")
-    for y in (3, 11):
-        g.dots("e", (2, y), (13, y)).dots("a", (2, y + 1), (13, y + 1))
-        g.box((7, 10), (y, y + 1), "d")
-    return solid(g, "bronze_dark")
-
-
-def bronze_trim_end() -> Tile:
-    g = Grid("d").plate((0, 16), (0, 16)).box((3, 13), (3, 13), "a").box((4, 13), (4, 13), "b").box((5, 11), (5, 11), "c")
-    return solid(g.dots("e", (5, 5), (6, 5), (5, 6)), "bronze_dark")
+    """Darker cast frame around a sunk panel; the same on every face, so bands turn corners and rings close."""
+    g = Grid().plate((0, 16), (0, 16)).box((3, 13), (3, 13), "a").box((4, 13), (4, 13), "d").box((4, 12), (4, 12), "b")
+    return solid(g.dots("e", (1, 1), (2, 1), (1, 2)).box((6, 10), (6, 10), "c").box((6, 9), (6, 7), "d").box((6, 7), (6, 9), "d"), "bronze_dark")
 
 
 def riveted_iron() -> Tile:
@@ -129,35 +120,6 @@ def riveted_iron() -> Tile:
     for x in (2, 6, 10, 13):
         g.dots("e", (x, 2), (x, 12)).dots("a", (x, 3), (x, 13))
     return solid(g.box((3, 8), (6, 7), "d").box((8, 13), (9, 10), "b"), "iron")
-
-
-def _hull_stone_grid(half: int) -> Grid:
-    """Half of a stone two blocks long and one block high; `half` 0 carries the joint at its left end."""
-    g = Grid().box((0, 16), (0, 1), "e").box((0, 16), (1, 2), "d").box((0, 16), (14, 15), "b").box((0, 16), (15, 16), "a")
-    if half == 0:
-        g.box((0, 1), (0, 16), "a").box((1, 2), (1, 14), "d")
-        return g.box((4, 9), (4, 5), "d").box((5, 8), (5, 6), "d").box((9, 14), (8, 9), "b").box((11, 16), (9, 10), "b").box((3, 6), (11, 12), "b").box((12, 16), (5, 6), "d")
-    g.box((15, 16), (1, 15), "b").box((0, 2), (5, 6), "d").box((0, 3), (9, 10), "b")
-    return g.box((5, 10), (6, 7), "b").box((6, 9), (7, 8), "b").box((8, 13), (3, 4), "d").box((4, 9), (11, 12), "d").box((11, 14), (10, 11), "b")
-
-
-def hull_stone(part: str) -> Tile:
-    """The two halves and the top share one set of inks, so no seam shows inside a stone."""
-    top = Grid().plate((0, 16), (0, 16)).box((3, 9), (4, 5), "d").box((9, 14), (6, 7), "b").box((2, 6), (10, 11), "b").box((8, 13), (11, 12), "d")
-    parts = {"left": _hull_stone_grid(0).rows(), "right": _hull_stone_grid(1).rows(), "top": top.rows()}
-    return Tile(parts[part], settle(parts["left"] + parts["right"], BASE["hull_stone"], STONE))
-
-
-def roof_slate() -> Tile:
-    """Four rows of slates, half lapped, with a few turned lighter or darker."""
-    g = Grid()
-    tone = {(0, 1): "d", (1, 0): "b", (2, 0): "d", (3, 1): "b"}
-    for r in range(4):
-        for k in range(2):
-            x, y = 8 * k + 4 * (r % 2), 4 * r
-            g.box((x, x + 7), (y, y + 3), tone.get((r, k), "c")).box((x, x + 7), (y + 2, y + 3), "e" if (r, k) in ((0, 1), (2, 0)) else "d")
-            g.box((x + 7, x + 8), (y, y + 3), "a").box((x, x + 8), (y + 3, y + 4), "a")
-    return solid(g, "slate", (0.66, 0.86, 1.0, 1.16, 1.34))
 
 
 HONEY = {"h": (0.98, 0.74, 0.24), "i": (0.94, 0.56, 0.08), "j": (0.84, 0.42, 0.03), "k": (0.66, 0.29, 0.01)}
@@ -189,7 +151,7 @@ def honeyglass_end() -> Tile:
 
 
 def ember_plate(heat: int) -> Tile:
-    """Cast iron split by lava seams. Heat 0 is cold, 1 dull red, 2 orange, 3 white hot.
+    """Dark plate split by lava seams. Heat 0 is cold, 1 dull red, 2 orange, 3 white hot.
 
     Each crack leaves the tile where it enters on the other side, so plates join in any direction.
     """
@@ -207,7 +169,7 @@ def ember_plate(heat: int) -> Tile:
     cores = [(3, 5), (3, 6), (5, 6), (6, 7), (6, 8), (7, 8), (8, 8), (10, 7), (10, 6), (10, 5), (10, 4), (6, 9), (5, 11), (5, 12), (8, 12), (11, 13), (12, 13), (13, 12), (12, 6), (2, 11), (11, 1)]
     g.dots("t", *cores).box((1, 5), (1, 2), "d").box((13, 16), (8, 9), "b").box((1, 4), (14, 15), "b").box((8, 12), (9, 10), "d")
     s, t = (((0.075, 0.07, 0.08), (0.10, 0.09, 0.10)), ((0.42, 0.10, 0.05), (0.62, 0.17, 0.05)), ((0.86, 0.30, 0.04), (1.0, 0.55, 0.10)), ((1.0, 0.62, 0.14), (1.0, 0.90, 0.52)))[heat]
-    return solid(g, "iron_dark", METAL, {"s": rgba(s), "t": rgba(t)}, "st" if heat else "")
+    return solid(g, "basalt", METAL, {"s": rgba(s), "t": rgba(t)}, "st" if heat else "")
 
 
 def hearth_window() -> Tile:
@@ -409,8 +371,7 @@ def pipe_trim() -> Tile:
 
 TILES: dict[str, dict[str, Callable[[], Tile]]] = {
     "koldrun": {
-        "riveted_bronze": riveted_bronze, "bronze_trim": bronze_trim, "bronze_trim_end": bronze_trim_end, "riveted_iron": riveted_iron,
-        **{f"hull_stone_{p}": (lambda p=p: hull_stone(p)) for p in ("left", "right", "top")}, "roof_slate": roof_slate,
+        "riveted_bronze": riveted_bronze, "bronze_trim": bronze_trim, "riveted_iron": riveted_iron,
         "honeyglass": honeyglass, "honeyglass_end": honeyglass_end, "hearth_window": hearth_window,
         **{f"ember_plate_{h}": (lambda h=h: ember_plate(h)) for h in range(4)},
     },
