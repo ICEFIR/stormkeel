@@ -8,7 +8,7 @@ use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
 use crate::politics::EmpireId;
-use crate::state_hash::{hashed, hashed_as_number, must};
+use crate::state_hash::{hashed, hashed_as_number, must, HEALTH, PLACE, SECONDS};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(u8)]
@@ -83,7 +83,7 @@ pub struct SubsystemNode {
 }
 
 hashed!(SubsystemNode {
-    id, kind, local_pos, hp, max_hp, emp_stun_seconds, valve_closed, is_honey_fluid, powered, cooled, kinetic_fed, ammo_fed, leaking,
+    id, kind, local_pos in PLACE, hp in HEALTH, max_hp in HEALTH, emp_stun_seconds in SECONDS, valve_closed, is_honey_fluid, powered, cooled, kinetic_fed, ammo_fed, leaking,
 });
 
 impl SubsystemNode {
@@ -169,7 +169,7 @@ pub struct ShipSubsystemGraph {
 }
 
 // The search buffers are filled anew by every search.
-hashed!(ShipSubsystemGraph { sub_level_id, empire_style, nodes, edges, derelict, leak_mass_shift } leaves out { bfs_queue, bfs_visited } if Self::edges_fit);
+hashed!(ShipSubsystemGraph { sub_level_id, empire_style, nodes, edges, derelict, leak_mass_shift in PLACE } leaves out { bfs_queue, bfs_visited } if Self::edges_fit);
 
 impl ShipSubsystemGraph {
     fn edges_fit(&self) -> Result<(), String> {

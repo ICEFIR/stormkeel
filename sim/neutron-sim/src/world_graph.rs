@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::balance::BalanceConfig;
 use crate::economy::{evaluate_salvage_credits, Commodity, StationMarket};
 use crate::politics::{PoliticsSim, PowerBlocId, SplitMix64};
-use crate::state_hash::{hashed, hashed_as_number, must, StateHash};
+use crate::state_hash::{hashed, hashed_as_number, must, StateHash, PLACE, SHARE};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(u8)]
@@ -29,7 +29,7 @@ pub struct CityNode {
     pub consume_per_hour: [u32; Commodity::COUNT],
 }
 
-hashed!(CityNode { id, name, tier, position, market, produce_per_hour, consume_per_hour });
+hashed!(CityNode { id, name, tier, position in PLACE, market, produce_per_hour, consume_per_hour });
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 pub struct TradeCorridor {
@@ -40,7 +40,7 @@ pub struct TradeCorridor {
     pub corsair_risk: f32,
 }
 
-hashed!(TradeCorridor { from_city, to_city, commodity, distance_blocks, corsair_risk });
+hashed!(TradeCorridor { from_city, to_city, commodity, distance_blocks in 1.0..=1e9, corsair_risk in SHARE });
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MacroConvoy {
@@ -54,7 +54,7 @@ pub struct MacroConvoy {
     pub hydrated: bool,
 }
 
-hashed!(MacroConvoy { id, owner_bloc, corridor_idx, progress, commodity, cargo_qty, hull_fraction, hydrated });
+hashed!(MacroConvoy { id, owner_bloc, corridor_idx, progress in SHARE, commodity, cargo_qty, hull_fraction in SHARE, hydrated });
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum BubbleEventKind {
@@ -113,7 +113,7 @@ pub struct MacroWorldSim {
 
 hashed!(MacroWorldSim {
     hour, rng, politics, cities, corridors, convoys, contracts, next_id, total_convoy_deliveries, total_corsair_raids,
-    total_city_turnover, war_attrition_rate,
+    total_city_turnover, war_attrition_rate in SHARE,
 } if Self::fits);
 
 impl MacroWorldSim {
@@ -646,7 +646,7 @@ impl MacroWorldSim {
         }
     }
 
-    /// How the parts fit together. That every number is finite is checked with the fields.
+    /// How the parts fit together. The range of each number is checked with the fields.
     fn fits(&self) -> Result<(), String> {
         let few = |what: &str, count: usize, most: usize| must(count <= most, || format!("{count} {what} are more than the {most} allowed"));
         must(!self.cities.is_empty(), || "there are no cities".into())?;
@@ -656,7 +656,6 @@ impl MacroWorldSim {
         few("contracts", self.contracts.len(), 512)?;
         for (i, c) in self.corridors.iter().enumerate() {
             must(c.from_city < self.cities.len() && c.to_city < self.cities.len(), || format!("corridor {i} leads to a city that is not there"))?;
-            must(c.distance_blocks > 0.0 && (0.0..=1.0).contains(&c.corsair_risk), || format!("corridor {i} has an impossible length or risk"))?;
         }
         let route = self.convoys.iter().position(|c| c.corridor_idx >= self.corridors.len());
         must(route.is_none(), || format!("convoy {} is on a corridor that is not there", route.unwrap_or_default()))?;
@@ -668,12 +667,7 @@ impl MacroWorldSim {
             format!("two convoys or contracts share an id, or one has an id from {} on, which are still to be given", self.next_id)
         })?;
         let p = &self.politics;
-        let fine = (0.0..=1.0).contains(&self.war_attrition_rate)
-            && (0.2..=1.0).contains(&p.max_strain)
-            && (0.1..=p.max_strain).contains(&p.crisis_threshold)
-            && (0.0..=0.5).contains(&p.drill_pressure_per_hour)
-            && (0.0..=0.5).contains(&p.ilora_stabilize_per_hour);
-        must(fine, || "a rate or limit of the politics is out of range".into())
+        must(p.crisis_threshold <= p.max_strain, || format!("the crisis begins at a strain of {}, but {} is the most", p.crisis_threshold, p.max_strain))
     }
 
     pub fn state_hash(&self) -> u64 {

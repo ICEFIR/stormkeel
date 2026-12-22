@@ -294,15 +294,33 @@ final class WorldRestartTest {
     }
 
     @Test
-    void aSimulationThatCannotBeStoredKeepsTheLastState() throws IOException {
+    void aSaveThatFailsLeavesTheFileAsItIs() throws IOException {
         NeutronWorldSavedData data = start("a");
         fight(manager.bridge(), 1, 10);
         save();
-        byte[] last = NeutronWorldSavedData.read(file("a"));
+        byte[] last = Files.readAllBytes(file("a"));
         data.follow(() -> {
             throw new IllegalStateException("too large");
         });
+        data.assignShipId(SHIP);
         save();
-        assertArrayEquals(last, NeutronWorldSavedData.read(file("a")));
+        assertArrayEquals(last, Files.readAllBytes(file("a")));
+    }
+
+    /** The largest file we write can be read, and one ship more leaves it as it is. */
+    @Test
+    void aFileThatCouldNotBeReadAgainIsNotWritten() throws IOException {
+        NeutronWorldSavedData data = start("a");
+        data.follow(() -> new byte[NativeSimBridge.MAX_SNAPSHOT_BYTES]);
+        int most = (NativeSimBridge.MAX_SNAPSHOT_BYTES - 1024) / 24;
+        for (int i = 0; i < most; i++) {
+            data.assignShipId(new UUID(1, i));
+        }
+        save();
+        assertEquals(NativeSimBridge.MAX_SNAPSHOT_BYTES, NeutronWorldSavedData.read(file("a")).length);
+        byte[] last = Files.readAllBytes(file("a"));
+        data.assignShipId(SHIP);
+        save();
+        assertArrayEquals(last, Files.readAllBytes(file("a")));
     }
 }

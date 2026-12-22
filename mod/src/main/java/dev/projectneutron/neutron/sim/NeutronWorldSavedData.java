@@ -39,6 +39,9 @@ public final class NeutronWorldSavedData extends SavedData {
     private static final String TAG_WORLD = "world";
     private static final String TAG_SHIP_IDS = "ship_ids";
     private static final String TAG_LAST_SHIP_ID = "last_ship_id";
+    private static final int SHIP_BYTES = 3 * Long.BYTES;
+    /** More than enough for the names and lengths in the file, and for what Minecraft counts on top of them. */
+    private static final int OTHER_BYTES = 1024;
     /** Room for the largest simulation and the ids of a few hundred thousand ships. More is never unpacked. */
     private static final int MAX_FILE_BYTES = 2 * NativeSimBridge.MAX_SNAPSHOT_BYTES;
 
@@ -112,9 +115,14 @@ public final class NeutronWorldSavedData extends SavedData {
     public void save(File file, HolderLookup.Provider registries) {
         if (running != null) {
             try {
-                world = running.get();
+                byte[] now = running.get();
+                long size = OTHER_BYTES + now.length + (long) SHIP_BYTES * shipIds.size();
+                must(size <= MAX_FILE_BYTES, "it takes " + size + " bytes with the ids of " + shipIds.size() + " ships, more than the " + MAX_FILE_BYTES + " that can be loaded");
+                world = now;
             } catch (RuntimeException e) {
-                NeutronMod.LOGGER.error("The simulation could not be saved; {} keeps its last state, which is older than the level", file, e);
+                // Not even with new ship ids: an old simulation and its own list belong together.
+                NeutronMod.LOGGER.error("The simulation could not be saved; {} stays as it is, older than the level", file, e);
+                return;
             }
         }
         if (world.length > 0) {

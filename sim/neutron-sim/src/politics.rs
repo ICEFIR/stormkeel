@@ -6,7 +6,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::balance::FactionsConfig;
-use crate::state_hash::{hashed, hashed_as_number};
+use crate::state_hash::{hashed, hashed_as_number, SHARE};
 
 /// Deterministic, zero-dependency 64-bit PRNG for bit-identical replay across platforms (D-003).
 /// Stores state as `(lo, hi)` `u32` halves so TOML/JSON serializers (which cap integers at `i64::MAX`)
@@ -201,7 +201,8 @@ pub struct PoliticsSim {
 }
 
 hashed!(PoliticsSim {
-    relations, harmonic_strain, max_strain, crisis_threshold, drill_pressure_per_hour, ilora_stabilize_per_hour,
+    relations, harmonic_strain in SHARE, max_strain in 0.2..=1.0, crisis_threshold in 0.1..=1.0, drill_pressure_per_hour in 0.0..=0.5,
+    ilora_stabilize_per_hour in 0.0..=0.5,
     strain_crisis_active, active_border_skirmishes,
 });
 

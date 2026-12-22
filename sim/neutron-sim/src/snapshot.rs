@@ -4,7 +4,7 @@
 //! accepted. So one check finds damage, a cut-off file, a field that was not stored and a layout that changed.
 
 use crate::abi::MAX_SNAPSHOT_BYTES;
-use crate::state_hash::Hashed;
+use crate::state_hash::Sound;
 use crate::WorldSim;
 
 const MARK: &[u8; 4] = b"NSIM";
@@ -106,6 +106,7 @@ mod tests {
     use crate::shield::ShieldVolume;
     use crate::ship_graph::ShipSubsystemGraph;
     use crate::state_hash::tests::{changes, missile, world};
+    use crate::state_hash::Range;
     use glam::Vec3;
 
     fn reloaded(w: &WorldSim) -> WorldSim {
@@ -151,7 +152,9 @@ mod tests {
             "still to be given" w.macro_world.next_id = 1;
             "share an id" w.macro_world.contracts[0].id = w.macro_world.convoys[0].id;
             "war_attrition_rate: NaN" w.macro_world.war_attrition_rate = f64::NAN;
-            "politics is out of range" w.macro_world.politics.max_strain = 7.0;
+            "max_strain: 7 is not" w.macro_world.politics.max_strain = 7.0;
+            "the crisis begins" w.macro_world.politics.max_strain = 0.3;
+            "slosh_offset: 340" w.fluid_vessels[0].slosh_offset.x = f32::MAX;
         };
         for (why, change) in worlds {
             let mut w = world();
@@ -163,6 +166,65 @@ mod tests {
                 assert!(said.contains("impossible world") && said.contains(why), "{said}");
             }
         }
+    }
+
+    /// A copy of the world in which `new` says what each fractional number is, by its place in the list.
+    fn altered(good: &[u8], mut new: impl FnMut(usize, f64, &Range) -> f64) -> (WorldSim, usize) {
+        let (mut w, mut n) = (WorldSim::decode(good).unwrap().0, 0);
+        w.numbers(&mut |old, range| {
+            n += 1;
+            new(n - 1, old, range)
+        });
+        (w, n)
+    }
+
+    /// Two hundred ticks of battle later it can still be saved.
+    fn goes_on(mut w: WorldSim, what: &str) {
+        for tick in w.tick + 1..=w.tick + 200 {
+            step(&mut w, tick);
+            assert_eq!(w.sound(), Ok(()), "{what}, tick {tick}");
+        }
+    }
+
+    #[test]
+    fn no_number_can_grow_out_of_its_range() {
+        let good = world().encode().unwrap();
+        let count = altered(&good, |_, old, _| old).1;
+        assert!(count > 200, "only {count} numbers");
+        for i in 0..count {
+            for much in [f32::MAX, f32::MIN] {
+                let (w, _) = altered(&good, |n, old, _| if n == i { f64::from(much) } else { old });
+                let bytes = w.encode().unwrap();
+                let Err(Refused(said)) = WorldSim::from_snapshot(&bytes) else { panic!("number {i} may be {much}") };
+                assert!(said.contains("is not between"), "{said}");
+            }
+            for end in [Range::start, Range::end] {
+                let (w, _) = altered(&good, |n, old, range| if n == i { *end(range) } else { old });
+                match w.sound() {
+                    Ok(()) => goes_on(w, &format!("number {i} at an end of its range")),
+                    Err(why) => assert!(why.contains("the crisis begins"), "{why}"),
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn many_numbers_at_an_end_of_their_range_go_on_too() {
+        let good = world().encode().unwrap();
+        let mut random = SplitMix64::new(3);
+        let mut tried = 0;
+        for round in 0..400 {
+            let (w, _) = altered(&good, |_, old, range| match random.next_u64() % 4 {
+                0 => *range.start(),
+                1 => *range.end(),
+                _ => old,
+            });
+            if w.sound().is_ok() {
+                goes_on(w, &format!("round {round}"));
+                tried += 1;
+            }
+        }
+        assert!(tried > 100, "only {tried} worlds could be");
     }
 
     /// Hits, squadrons, trade and time, a little different every tick.

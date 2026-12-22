@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::armor::DamageKind;
 use crate::balance::ShieldTypeSpec;
-use crate::state_hash::{hashed, hashed_as_number};
+use crate::state_hash::{hashed, hashed_as_number, HEALTH, PLACE, SECONDS};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(u8)]
@@ -67,7 +67,8 @@ pub struct ShieldVolume {
 }
 
 hashed!(ShieldVolume {
-    sub_level_id, local_center, radius, field_type, integrity, max_integrity, recharge_per_sec, overload_timer, overload_cooldown, state,
+    sub_level_id, local_center in PLACE, radius in 0.0..=1e6, field_type, integrity in HEALTH, max_integrity in HEALTH,
+    recharge_per_sec in HEALTH, overload_timer in SECONDS, overload_cooldown in SECONDS, state,
 });
 
 impl ShieldVolume {

@@ -8,7 +8,7 @@
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
-use crate::state_hash::{hashed, Hashed, StateHash};
+use crate::state_hash::{hashed, Fractional, PLACE, SPEED};
 
 pub const POSE_HISTORY_TICKS: usize = 16;
 pub const MAX_TRACKED_SHIPS: usize = 64;
@@ -25,22 +25,8 @@ pub struct ShipPoseSample {
     pub radius: f32,
 }
 
-impl Hashed for ShipPoseSample {
-    /// An empty slot counts as empty only: nothing reads the rest.
-    #[inline]
-    fn add_to(&self, hash: &mut StateHash) {
-        let Self { valid, tick, sub_level_id, pos, vel, radius } = self;
-        valid.add_to(hash);
-        if *valid {
-            (tick, sub_level_id).add_to(hash);
-            ([*pos, *vel], radius).add_to(hash);
-        }
-    }
-
-    fn sound(&self) -> Result<(), String> {
-        if self.valid { ([self.pos, self.vel], self.radius).sound() } else { Ok(()) }
-    }
-}
+// An empty slot counts as empty only: nothing reads the rest.
+hashed!(ShipPoseSample { tick, sub_level_id, pos in PLACE, vel in SPEED, radius in 0.0..=500.0 } when valid);
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LagCompRayHit {
@@ -86,7 +72,7 @@ impl PoseHistoryRing {
         }
     }
 
-    /// Record or update a ship's authoritative pose for `tick`. Returns `false` if inputs were non-finite.
+    /// Record or update a ship's authoritative pose for `tick`. Returns `false` if inputs cannot be.
     pub fn record_pose(
         &mut self,
         tick: u64,
@@ -95,7 +81,7 @@ impl PoseHistoryRing {
         vel: Vec3,
         radius: f32,
     ) -> bool {
-        if !(pos.is_finite() && vel.is_finite() && radius.is_finite())
+        if !(pos.is_finite() && vel.within(&SPEED).is_ok() && radius.is_finite())
             || radius <= 0.1
             || radius > 500.0
             || pos.length_squared() > 1.0e14

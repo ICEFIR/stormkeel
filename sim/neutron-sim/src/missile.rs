@@ -7,7 +7,7 @@ use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
 use crate::handles::SlotHandle;
-use crate::state_hash::{hashed_as_number, must, sound_in, Hashed, StateHash};
+use crate::state_hash::{hashed, hashed_as_number, must, sound_in, Fractional, Hashed, Sound, StateHash, PLACE, SECONDS, SPEED};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(u8)]
@@ -63,18 +63,47 @@ pub struct MissileBank {
     active_count: usize,
 }
 
+/// The fields of one missile that count.
+struct Missile {
+    kind: MissileKind,
+    phase: GuidancePhase,
+    pos: Vec3,
+    vel: Vec3,
+    target_pos: Vec3,
+    target_vel: Vec3,
+    max_speed: f32,
+    max_lateral_accel: f32,
+    fuel_remaining: f32,
+    age: f32,
+    boost_duration: f32,
+}
+
+hashed!(Missile {
+    kind, phase, pos in PLACE, vel in SPEED, target_pos in PLACE, target_vel in SPEED, max_speed in 0.0..=1e6,
+    max_lateral_accel in 0.0..=1e6, fuel_remaining in SECONDS, age in SECONDS, boost_duration in SECONDS,
+});
+
 impl MissileBank {
-    /// The fields of one missile that count.
-    fn at(&self, i: usize) -> ((MissileKind, GuidancePhase), ([Vec3; 4], [f32; 5])) {
+    fn at(&self, i: usize) -> Missile {
         let Self {
             generations: _, active: _, kinds, phases, pos, vel, target_pos, target_vel, max_speed, max_lateral_accel,
             fuel_remaining, age, boost_duration, free_list: _, active_count: _,
         } = self;
-        let places = [pos[i], vel[i], target_pos[i], target_vel[i]];
-        ((kinds[i], phases[i]), (places, [max_speed[i], max_lateral_accel[i], fuel_remaining[i], age[i], boost_duration[i]]))
+        Missile {
+            kind: kinds[i],
+            phase: phases[i],
+            pos: pos[i],
+            vel: vel[i],
+            target_pos: target_pos[i],
+            target_vel: target_vel[i],
+            max_speed: max_speed[i],
+            max_lateral_accel: max_lateral_accel[i],
+            fuel_remaining: fuel_remaining[i],
+            age: age[i],
+            boost_duration: boost_duration[i],
+        }
     }
 
-    /// Every list has an entry for every slot, and each slot is either in use or free once.
     fn slots_fit(&self) -> Result<(), String> {
         let slots = self.active.len();
         let vectors = [&self.pos, &self.vel, &self.target_pos, &self.target_vel].map(Vec::len);
@@ -104,10 +133,23 @@ impl Hashed for MissileBank {
         }
         (&self.free_list, self.active_count).add_to(hash);
     }
+}
 
+impl Sound for MissileBank {
     fn sound(&self) -> Result<(), String> {
         self.slots_fit()?;
         (0..self.active.len()).filter(|&i| self.active[i]).try_for_each(|i| sound_in(i, &self.at(i)))
+    }
+
+    #[cfg(test)]
+    fn numbers(&mut self, see: &mut crate::state_hash::See) {
+        for i in (0..self.active.len()).filter(|&i| self.active[i]).collect::<Vec<_>>() {
+            let mut one = self.at(i);
+            one.numbers(see);
+            (self.pos[i], self.vel[i], self.target_pos[i], self.target_vel[i]) = (one.pos, one.vel, one.target_pos, one.target_vel);
+            (self.max_speed[i], self.max_lateral_accel[i]) = (one.max_speed, one.max_lateral_accel);
+            (self.fuel_remaining[i], self.age[i], self.boost_duration[i]) = (one.fuel_remaining, one.age, one.boost_duration);
+        }
     }
 }
 
@@ -279,7 +321,8 @@ impl MissileBank {
             }
             p += v * dt;
 
-            if !p.is_finite() || !v.is_finite() {
+            // Not a number, or out of every world there can be.
+            if p.within(&PLACE).is_err() || v.within(&SPEED).is_err() {
                 *nan_sanitized += 1;
                 self.active[i] = false;
                 self.free_list.push(i as u32);
