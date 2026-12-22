@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from typing import NamedTuple
 
+from ship_parts.block_grid import KINDS
+
 
 class Surface(NamedTuple):
     """Block ids by shape, written as in a command; empty when the material does not come in that shape."""
@@ -64,7 +66,9 @@ ILORA: dict[str, Surface] = {
     "crystal_off": Surface("neutron:crystal_panel[lit=false]", slab="neutron:crystal_panel_slab[lit=false]"),
     "petal": Surface("neutron:petal_glass", other="neutron:petal_glass_panel"), "lamp": Surface("neutron:blossom_lamp"),
 }
+# Ships and towns of placed blocks name their blocks in `KINDS`. Where kinds share a tile, the first one speaks for it.
+HOLD: dict[str, Surface] = {k.tile: Surface(k.cube, k.stairs, k.slab, k.wall, k.other) for k in reversed(KINDS.values())}
 # Palette keys that no placed block stands for, and why.
 NOT_BLOCKS: dict[str, str] = {"gear_web": "moving machinery", "shell": "ammunition", "shell_tip": "ammunition"}
 SCENERY = "env_"   # keys with this start dress the landscape of a still
-SURFACES: dict[str, Surface] = {f"{empire}/{key}": s for empire, table in (("koldrun", KOLDRUN), ("ilora", ILORA)) for key, s in table.items()}
+SURFACES: dict[str, Surface] = {f"{empire}/{key}": s for empire, table in (("koldrun", KOLDRUN), ("hold", HOLD), ("ilora", ILORA)) for key, s in table.items()}

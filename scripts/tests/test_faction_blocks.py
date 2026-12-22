@@ -17,7 +17,8 @@ sys.path.insert(0, str(SCRIPTS))
 import building_blocks as bb  # noqa: E402
 import faction_blocks as fb  # noqa: E402
 import generate_assets as gen  # noqa: E402
-from ship_parts.surface_blocks import ILORA, KOLDRUN, NOT_BLOCKS, SCENERY, SURFACES  # noqa: E402
+from ship_parts.game_textures import GameFiles  # noqa: E402
+from ship_parts.surface_blocks import HOLD, ILORA, KOLDRUN, NOT_BLOCKS, SCENERY, SURFACES  # noqa: E402
 
 TEXTURES = SCRIPTS.parent / "mod/src/main/resources/assets/neutron/textures/block"
 # Tiles made of one material, and the ship color each must average.
@@ -154,7 +155,7 @@ class BuildingBlocks(unittest.TestCase):
         parts = SCRIPTS / "ship_parts"
         self.assertIn("deck", palette_keys(parts / "common.py"))
         for path in (parts / "common.py", parts / "skybattle_palette.py", *sorted(parts.glob("*_materials.py"))):
-            table = ILORA if path.name.startswith("fae_") else KOLDRUN
+            table = ILORA if path.name.startswith("fae_") else HOLD if path.name == "koldrun_materials.py" else KOLDRUN
             missing = {k for k in palette_keys(path) if not k.startswith(SCENERY)} - set(table) - set(NOT_BLOCKS)
             self.assertEqual(set(), missing, f"{path.name}: add these to surface_blocks.py")
 
@@ -166,6 +167,17 @@ class BuildingBlocks(unittest.TestCase):
                 space, _, path = name.partition("[")[0].partition(":")
                 self.assertIn(space, ("minecraft", "create", "neutron"), key)
                 self.assertTrue(space != "neutron" or path in ours, f"{key}: {name} is not registered")
+
+    def test_every_surface_is_a_real_block_state(self) -> None:
+        """Ids and states of the game and of Create too, read from the files one `just mod-build` has fetched."""
+        try:
+            files = GameFiles()
+        except FileNotFoundError as e:
+            self.skipTest(str(e))
+        for key, s in SURFACES.items():
+            for name in filter(None, s):
+                with self.subTest(key, block=name):
+                    files.resolve(name)
 
 
 class AssetGenerator(unittest.TestCase):
