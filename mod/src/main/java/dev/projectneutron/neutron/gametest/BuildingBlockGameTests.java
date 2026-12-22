@@ -398,6 +398,15 @@ public final class BuildingBlockGameTests {
         sheet = click(helper, hanging, above, Direction.SOUTH, new Vec3(0.5, 0.5, 0.5), NORTHWARD);
         helper.assertTrue(sheet.getValue(UprightSlabBlock.SIDE) == UprightSlabBlock.Side.DOUBLE && sheet.getValue(SeamedCanvas.UprightSlab.SEAM) == SeamedCanvas.UprightSlab.Seam.UPRIGHT, "completing a sheet must keep its seam, got " + sheet);
         helper.setBlock(above, Blocks.AIR);
+        BlockState wetSlab = flat.defaultBlockState().setValue(SeamedCanvas.Slab.AXIS, Direction.Axis.Z).setValue(SlabBlock.WATERLOGGED, true);
+        helper.setBlock(above, wetSlab);
+        slab = click(helper, flat, above, Direction.UP, new Vec3(0.5, 0.5, 0.5), -90);
+        helper.assertTrue(slab.equals(wetSlab.setValue(SlabBlock.TYPE, SlabType.DOUBLE).setValue(SlabBlock.WATERLOGGED, false)), "a slab completed under water must be dry and keep its seam, got " + slab);
+        BlockState wetSheet = hanging.defaultBlockState().setValue(SeamedCanvas.UprightSlab.SEAM, SeamedCanvas.UprightSlab.Seam.UPRIGHT).setValue(UprightSlabBlock.WATERLOGGED, true);
+        helper.setBlock(above, wetSheet);
+        sheet = click(helper, hanging, above, Direction.SOUTH, new Vec3(0.5, 0.5, 0.5), NORTHWARD);
+        helper.assertTrue(sheet.equals(wetSheet.setValue(UprightSlabBlock.SIDE, UprightSlabBlock.Side.DOUBLE).setValue(UprightSlabBlock.WATERLOGGED, false)), "a sheet completed under water must be dry and keep its seam, got " + sheet);
+        helper.setBlock(above, Blocks.AIR);
         BlockState log = click(helper, BuildingBlocks.RED_CANVAS_SEAM.get(), floor, Direction.EAST, new Vec3(1, 0.5, 0.5), NORTHWARD);
         helper.assertTrue(log.getValue(RotatedPillarBlock.AXIS) == Direction.Axis.X, "a full block follows the clicked face, got " + log);
         helper.setBlock(floor.east(), Blocks.AIR);
