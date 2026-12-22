@@ -70,11 +70,10 @@ pub struct Hull {
     refused: Option<u8>,
 }
 
-digested!(Hull { shape, origin, material, mass, bounds, frayed, loose, parted, palette } skip {
+digested!(Hull { shape, origin, material, mass, bounds, frayed, loose, parted, unsettled, palette } skip {
     blocks: "follows from material",
     surface_blocks: "follows from shape",
     dirty: "only tells the host what to draw",
-    unsettled: "only tells whether a record can be made",
     traced: "the world hashes it, see `Hull::trace`",
     lost: "the world hashes it, see `Hull::trace`",
     allowed: "follows from palette and size",

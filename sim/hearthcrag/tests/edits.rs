@@ -517,6 +517,39 @@ fn nobody_stores_a_ship_between_two_edits() {
     assert!(world.parked(1).unwrap().record(0).is_ok());
 }
 
+/// A block that is changed and changed back leaves the same ship, but until the step it cannot be stored, so the hash
+/// tells it from one that nobody touched. After the step they are the same. Breaking blocks directly looks at once.
+#[test]
+fn the_hash_knows_who_can_be_stored() {
+    let mut worlds = [0; 2].map(|_| {
+        let mut world = space(1);
+        world.grant(100..200);
+        let ship = body(cells([0; 3], [8, 4, 4]), DVec3::ZERO);
+        world.insert(1, ship).unwrap();
+        world.step().unwrap();
+        world
+    });
+    let h = worlds[0].bodies().next().unwrap().0;
+    let hashes = |w: &[World; 2]| w.each_ref().map(World::state_hash);
+    let stores = |w: &World| w.get(h).unwrap().record(0).is_ok();
+    let [a, b] = hashes(&worlds);
+    assert_eq!(a, b);
+    for material in [2, 1] {
+        let at = [3, 3, 3];
+        let one = Block { at, material };
+        worlds[0].edit(h, &[one]).unwrap().unwrap();
+    }
+    assert_eq!(worlds.each_ref().map(stores), [false, true]);
+    let [a, b] = hashes(&worlds);
+    assert_ne!(a, b);
+    worlds.iter_mut().for_each(|w| w.step().unwrap());
+    assert_eq!(worlds.each_ref().map(stores), [true, true]);
+    let [a, b] = hashes(&worlds);
+    assert_eq!(a, b);
+    worlds[0].break_blocks(h, &[[3, 3, 3]]).unwrap();
+    assert!(stores(&worlds[0]));
+}
+
 // ---- The rule for all of them.
 
 /// What decides how a ship goes on, as a number.
