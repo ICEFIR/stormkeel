@@ -82,6 +82,8 @@ pub enum Refused {
     BadMaterial(u8),
     /// The cell is not in the box the hull was built for.
     Outside,
+    /// The call has more entries than [`crate::world::MAX_CHANGES`]. The first one beyond is named.
+    TooMany,
 }
 
 /// Longest side and largest box of a hull, in blocks.
