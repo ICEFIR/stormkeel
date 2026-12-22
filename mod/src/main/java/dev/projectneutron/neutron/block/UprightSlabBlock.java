@@ -72,8 +72,9 @@ public class UprightSlabBlock extends Block implements SimpleWaterloggedBlock {
     @Override
     public BlockState getStateForPlacement(BlockPlaceContext context) {
         BlockPos pos = context.getClickedPos();
-        if (context.getLevel().getBlockState(pos).is(this)) {
-            return defaultBlockState().setValue(SIDE, Side.DOUBLE);
+        BlockState first = context.getLevel().getBlockState(pos);
+        if (first.is(this)) {   // the second half takes on the look of the first
+            return first.setValue(SIDE, Side.DOUBLE).setValue(WATERLOGGED, false);
         }
         Direction face = context.getClickedFace();
         Vec3 at = context.getClickLocation().subtract(Vec3.atCenterOf(pos));

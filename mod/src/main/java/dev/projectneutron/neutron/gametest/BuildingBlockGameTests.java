@@ -250,6 +250,12 @@ public final class BuildingBlockGameTests {
         helper.setBlock(above, Blocks.AIR);
         BlockState wall = click(helper, slab, floor, Direction.WEST, new Vec3(0, 0.5, 0.5), NORTHWARD);
         helper.assertTrue(wall.getValue(UprightSlabBlock.SIDE) == UprightSlabBlock.Side.EAST, "against a wall to the east, got " + wall);
+
+        Block crystal = BuiltInRegistries.BLOCK.get(ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, "crystal_panel_upright_slab"));
+        BlockState half = crystal.defaultBlockState().setValue(BuildingBlocks.LIT, false).setValue(UprightSlabBlock.WATERLOGGED, true);
+        helper.setBlock(above, half);
+        BlockState whole = click(helper, crystal, above, Direction.SOUTH, new Vec3(0.5, 0.5, 0.5), NORTHWARD);
+        helper.assertTrue(whole.equals(half.setValue(UprightSlabBlock.SIDE, UprightSlabBlock.Side.DOUBLE).setValue(UprightSlabBlock.WATERLOGGED, false)), "a dark half in water must become a dry, dark block, got " + whole);
         helper.succeed();
     }
 
