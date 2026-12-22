@@ -1,7 +1,7 @@
 """Plates stretched between two ends, by the same calculation as in the game (`Plate`, `Plates` and `Solid` of the mod's trial).
 
 A plate has three or four corners. The first two are one end and the last two, or the last one, the other; each end must rest on
-a block or on a plate. The corners are its inner side, and its outer side lies `THICK` above it. Corners run against the clock
+a block or on a plate. The corners are its inner side, and its outer side lies `thick` above it. Corners run against the clock
 seen from outside. A face shared along an edge closes at any angle.
 """
 from __future__ import annotations
@@ -13,7 +13,7 @@ from itertools import product
 import numpy as np
 
 LONGEST, WIDEST, SHARPEST = 16.0, 8.0, 75.0   # blocks, blocks and degrees along a fold
-THICK = 0.375
+THICK = 0.5            # of a plate that names no other; the game has quarters of a block
 FLAT, PLAY, TOUCH = 1 / 32, 0.03, 0.07        # off a plane, into a block, from what holds it
 
 
@@ -31,6 +31,7 @@ class Plate:
     inner: np.ndarray
     look: str
     part: str = ""
+    thick: float = THICK
     outer: np.ndarray = field(init=False)
 
     def __post_init__(self) -> None:
@@ -67,7 +68,7 @@ class Plate:
 
 
 def meet(plates: list[Plate]) -> None:
-    """Sets the outer corners: each lies `THICK` above every face that meets there along a shared edge."""
+    """Sets the outer corners: each lies `thick` above every face that meets there along a shared edge."""
     edges: dict[tuple, list[tuple[int, np.ndarray]]] = defaultdict(list)
     for i, p in enumerate(plates):
         for f, n in zip(p.faces(), p.normals()):
@@ -83,9 +84,9 @@ def meet(plates: list[Plate]) -> None:
                 shared = edges[tuple(sorted((_key(p.inner[side]), _key(p.inner[(side + 1) % size]))))]
                 above += [n for j, n in shared if j != i and n @ own > -0.2]
             m = np.array(above)
-            rise = np.linalg.solve(m.T @ m + 1e-7 * np.eye(3), m.sum(0)) * THICK
+            rise = np.linalg.solve(m.T @ m + 1e-7 * np.eye(3), m.sum(0)) * p.thick
             far = np.linalg.norm(rise)
-            outer.append(p.inner[c] + (rise * 3 * THICK / far if far > 3 * THICK else rise))
+            outer.append(p.inner[c] + (rise * 3 * p.thick / far if far > 3 * p.thick else rise))
         p.outer = np.array(outer)
 
 
@@ -175,4 +176,4 @@ def mirrored(plates: list[Plate], axis: int) -> list[Plate]:
     """The same plates on the other side of y = 0 (axis 1) or z = 0 (axis 2)."""
     flip = np.ones(3)
     flip[axis] = -1
-    return [Plate((p.inner * flip)[[1, 0, *range(len(p.inner) - 1, 1, -1)]], p.look, p.part) for p in plates]
+    return [Plate((p.inner * flip)[[1, 0, *range(len(p.inner) - 1, 1, -1)]], p.look, p.part, p.thick) for p in plates]
