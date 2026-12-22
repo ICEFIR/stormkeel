@@ -7,6 +7,7 @@ import dev.projectneutron.neutron.block.BuildingBlocks;
 import dev.projectneutron.neutron.block.CrystalWindowBlock;
 import dev.projectneutron.neutron.block.NeutronBlocks;
 import dev.projectneutron.neutron.block.PetalGlassVeinBlock;
+import dev.projectneutron.neutron.block.SlopeBlock;
 import dev.projectneutron.neutron.block.ViscousTurbineBlockEntity;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import dev.projectneutron.neutron.net.NeutronBattleSnapshotPayload;
@@ -29,17 +30,20 @@ import dev.ryanhcode.sable.sublevel.storage.serialization.SubLevelSerializer;
 import io.netty.channel.embedded.EmbeddedChannel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.Connection;
 import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.GameType;
@@ -47,6 +51,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
@@ -493,6 +498,29 @@ public final class SubLevelGameTests {
         helper.assertTrue(next.getValue(PetalGlassVeinBlock.VEIN) == PetalGlassVeinBlock.Vein.ARMS_DOWN, "a vein must carry on aboard a ship, got " + next);
         container.removeSubLevel(ship, SubLevelRemovalReason.REMOVED);
         container.removeSubLevel(other, SubLevelRemovalReason.REMOVED);
+        helper.succeed();
+    }
+
+    /** A slope keeps its place and turn when its ship is assembled, and the next one carries it on aboard. */
+    @GameTest(template = "empty", batch = "sable_pictures")
+    public static void slopesCarryOnAboardAShip(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos dock = helper.absolutePos(new BlockPos(0, 40, 0));
+        for (Direction facing : Direction.Plane.HORIZONTAL) {
+            BlockState lower = BuiltInRegistries.BLOCK.get(ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, "white_ceramic_steep_slope")).defaultBlockState().setValue(SlopeBlock.FACING, facing);
+            ServerSubLevel ship = assembleShip(level, dock, List.of(lower, Blocks.STONE.defaultBlockState()));
+            BlockPos at = ship.getPlot().getCenterBlock();
+            helper.assertTrue(level.getBlockState(at).equals(lower), "assembling must leave a slope as it is, got " + level.getBlockState(at));
+            Player player = helper.makeMockPlayer(GameType.CREATIVE);
+            player.setYRot(180);
+            ItemStack stack = new ItemStack(lower.getBlock());
+            player.setItemInHand(InteractionHand.MAIN_HAND, stack);
+            BlockHitResult hit = new BlockHitResult(Vec3.atCenterOf(at), Direction.UP, at, false);
+            ((BlockItem) stack.getItem()).place(new BlockPlaceContext(player, InteractionHand.MAIN_HAND, stack, hit));
+            BlockState upper = level.getBlockState(at.above());
+            helper.assertTrue(upper.equals(lower.setValue(SlopeBlock.HALF, DoubleBlockHalf.UPPER)), "the upper half must stand on a ship's " + lower + ", got " + upper);
+            SubLevelContainer.getContainer(level).removeSubLevel(ship, SubLevelRemovalReason.REMOVED);
+        }
         helper.succeed();
     }
 
