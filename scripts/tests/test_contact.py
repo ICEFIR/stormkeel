@@ -1,0 +1,138 @@
+"""Distances between solids against a slow second opinion, and a pin in its eye in shapes that are and are not one."""
+from __future__ import annotations
+
+from pathlib import Path
+import sys
+import unittest
+
+import numpy as np
+from scipy.optimize import nnls
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from ship_parts.block_mesh import BlockMesh
+from ship_parts.clearance import Matter
+from ship_parts.contact import CLEARANCE, NEAR, Lumps, distances, lumps, places, through, touch
+
+
+def boxes(*spans: tuple) -> Matter:
+    m = BlockMesh()
+    for low, high in spans:
+        m.box(*zip(low, high), "iron")
+    return Matter.of(m)
+
+
+def turned(m: Matter, rng: np.random.Generator, shift: np.ndarray) -> Matter:
+    q, _ = np.linalg.qr(rng.normal(size=(3, 3)))
+    q *= np.sign(np.linalg.det(q))
+    out = np.eye(4)
+    out[:3, :3], out[:3, 3] = q, shift
+    return m.moved(out)
+
+
+def second_opinion(p: np.ndarray, q: np.ndarray) -> float:
+    """Least distance between two hulls of points, as a sum of weighted corners."""
+    k, c = 1e4, p.mean(0)
+    m = np.vstack([np.hstack([(p - c).T, -(q - c).T]), k * np.r_[np.ones(len(p)), np.zeros(len(q))], k * np.r_[np.zeros(len(p)), np.ones(len(q))]])
+    w, _ = nnls(m, np.r_[0, 0, 0, k, k])
+    a, b = w[:len(p)], w[len(p):]
+    return float(np.linalg.norm((p - c).T @ a / a.sum() - (q - c).T @ b / b.sum()))
+
+
+class Distances(unittest.TestCase):
+    def test_slanted_solids_against_a_second_opinion(self) -> None:
+        rng, prism = np.random.default_rng(3), BlockMesh()
+        prism.prism([(0, 0), (1, 0), (1.4, 0.7), (0.5, 1.5)], (0, 0.8), "iron")
+        kinds, seen = [boxes(((0, 0, 0), (1, 0.4, 2))), Matter.of(prism)], []
+        for n in range(200):
+            a, b = turned(kinds[n % 2], rng, np.zeros(3)), turned(kinds[n // 2 % 2], rng, rng.normal(size=3) * 0.9)
+            got = distances(Lumps(a), Lumps(b), np.array([[0, 0]]), reach=99.0)[0]
+            corners = [np.unique(next(iter(m.groups.values()))[0].reshape(-1, 3).round(9), axis=0) for m in (a, b)]
+            self.assertAlmostEqual(second_opinion(*corners), got, delta=2e-3, msg=str(n))
+            seen.append(got)
+        self.assertTrue(20 < sum(d == 0 for d in seen) < 180)
+
+    def test_boxes_along_the_axes_are_measured_by_their_sides(self) -> None:
+        cube = Lumps(boxes(((0, 0, 0), (1, 1, 1))))
+        for low, ok in (((0, 0, 1 + NEAR), True), ((0, 0, 1 + NEAR + 1e-6), False), ((1.01, 0.2, 1.01), True), ((1.03, 0.2, 1.03), False), ((1, 1, 1), True), ((0.2, 0.2, 0.2), True)):
+            self.assertEqual(ok, touch(cube, Lumps(boxes((low, tuple(v + 0.5 for v in low))))), low)
+
+    def test_a_shape_falls_into_its_pieces(self) -> None:
+        self.assertEqual([1, 2], sorted(len(m) for m in lumps(boxes(((0, 0, 0), (1, 1, 1)), ((5, 0, 0), (6, 1, 1)), ((1, 0, 0), (2, 1, 1))))))
+        rng = np.random.default_rng(5)
+        q, shift = turned(boxes(((0, 0, 0), (1, 1, 1)), ((1.02, 0, 0), (2, 1, 1)), ((2.1, 0, 0), (3, 1, 1))), rng, np.zeros(3)), None
+        self.assertEqual([1, 2], sorted(len(m) for m in lumps(q)), shift)
+
+    def test_the_place_where_two_solids_meet(self) -> None:
+        at = places(Lumps(boxes(((0, 0, 1), (10, 1, 2)))), Lumps(boxes(((8, -1, 0), (9, 3, 1)))))
+        np.testing.assert_allclose(at.min(0), (8, 0, 1), atol=2 * NEAR)
+        np.testing.assert_allclose(at.max(0), (9, 1, 1), atol=2 * NEAR)
+
+
+class Eyes(unittest.TestCase):
+    """A pin along y, one block thick about (0, y, 0), and what stands round it."""
+
+    PIN = boxes(((-0.5, -2, -0.5), (0.5, 2, 0.5)))
+
+    def eye(self, hole: float, thick: float = 1.0, leave: tuple[int, ...] = ()) -> Matter:
+        """Plate of four bars round a square hole."""
+        a, b = hole, hole + 1
+        bars = [((-b, 0, a), (b, thick, b)), ((-b, 0, -b), (b, thick, -a)), ((a, 0, -a), (b, thick, a)), ((-b, 0, -a), (-a, thick, a))]
+        return boxes(*(bar for n, bar in enumerate(bars) if n not in leave))
+
+    def ok(self, eye: Matter, pin: Matter | None = None, axis: tuple = (0, 1, 0), at: tuple = (0, 0, 0)) -> bool:
+        return len(through(pin or self.PIN, eye, np.array(at, float), np.array(axis, float))) > 0
+
+    def test_a_closed_eye_holds_up_to_its_clearance(self) -> None:
+        self.assertTrue(self.ok(self.eye(0.5)))
+        self.assertTrue(self.ok(self.eye(0.75)))       # a quarter on the sides, 0.35 across the corners
+        self.assertFalse(self.ok(self.eye(0.8)))       # 0.42 across the corners
+        self.assertEqual(3 / 8, CLEARANCE)
+
+    def test_an_open_eye_is_none(self) -> None:
+        for n in range(4):
+            self.assertFalse(self.ok(self.eye(0.7, leave=(n,))), n)
+        posts = boxes(*(((x - 0.05, 0, z - 0.05), (x + 0.05, 1, z + 0.05)) for x, z in ((-0.7, 0), (0.7, 0), (0, -0.7), (0, 0.7))))
+        self.assertFalse(self.ok(posts))               # the four posts of the review: it slips out between them
+        slot = boxes(((-1.8, 0, 0.8), (-0.02, 1, 1.8)), ((0.02, 0, 0.8), (1.8, 1, 1.8)), ((-1.8, 0, -1.8), (1.8, 1, -0.8)), ((0.8, 0, -0.8), (1.8, 1, 0.8)), ((-1.8, 0, -0.8), (-0.8, 1, 0.8)))
+        self.assertFalse(self.ok(slot))                # a slit of 1/25 block in the upper bar
+
+    def test_the_pin_has_to_reach_through_and_lie_on_its_line(self) -> None:
+        eye = self.eye(0.7)
+        self.assertFalse(self.ok(self.eye(0.7, thick=0.05)))                                     # a sheet, not an eye
+        self.assertFalse(self.ok(eye, axis=(1, 0, 0)))
+        self.assertFalse(self.ok(eye, at=(3, 0, 0)))
+        short = lambda y0, y1: boxes(((-0.5, y0, -0.5), (0.5, y1, 0.5)))
+        self.assertFalse(self.ok(eye, short(0.3, 0.7)))                                          # it lies in the eye and could go either way
+        self.assertFalse(self.ok(eye, short(-2, 0.5)))                                           # it ends inside, not in by its own width
+        long = self.eye(0.7, thick=4)
+        self.assertTrue(self.ok(long, short(-2, 1.2)))                                           # as a barrel does in its sleeve
+        self.assertFalse(self.ok(long, short(-2, 0.8)))
+        self.assertFalse(self.ok(long, short(1, 3)))
+
+    def test_the_place_is_where_the_pin_fits_not_where_the_line_is_said_to_begin(self) -> None:
+        for at in ((0, 0, 0), (0, 50, 0), (0, -50, 0)):
+            found = through(self.PIN, self.eye(0.7), np.array(at, float), np.array((0.0, 1, 0)))
+            self.assertEqual(1, len(found))
+            np.testing.assert_allclose(found[0], ((0, 0, 0), (0, 1, 0)), atol=0.13)
+
+    def test_a_round_pin_and_a_slanted_eye(self) -> None:
+        def ring(r: float, n: int = 16) -> list[tuple[float, float]]:
+            return [(r * np.cos(2 * np.pi * k / n), r * np.sin(2 * np.pi * k / n)) for k in range(n)]
+        pin, eye = BlockMesh(), BlockMesh()
+        pin.prism(ring(0.4), (0, 2), "iron")
+        for (a, b), (c, d) in zip(zip(ring(0.46), ring(0.46)[1:] + ring(0.46)[:1]), zip(ring(0.8), ring(0.8)[1:] + ring(0.8)[:1])):
+            eye.prism([a, c, d, b], (0.5, 1), "iron")
+        rng = np.random.default_rng(9)
+        for _ in range(3):
+            state = rng.bit_generator.state
+            p = turned(Matter.of(pin), rng, np.array([1.0, 2, 3]))
+            rng.bit_generator.state = state
+            e = turned(Matter.of(eye), rng, np.array([1.0, 2, 3]))
+            far = next(iter(p.groups.values())).reshape(-1, 3)
+            q = np.linalg.svd(far - far.mean(0))[2][0]     # the pin is longest along its axis
+            self.assertEqual(1, len(through(p, e, np.array([1.0, 2, 3]), q)))
+
+
+if __name__ == "__main__":
+    unittest.main()

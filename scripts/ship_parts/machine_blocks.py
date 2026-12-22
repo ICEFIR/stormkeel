@@ -118,7 +118,7 @@ class Part:
         """Rows of like blocks become one solid; textures repeat by the block, so the rows still read as blocks.
 
         Refused when the game lacks one of the blocks, or when a tooth shares its place with another block."""
-        self.states()
+        made = self.states()
         blocks = _Prisms(*self.prisms())
         if shared := sum(len(blocks.near(n)[0]) for n in range(len(self.cells), len(self.cells) + len(self.teeth))):
             raise Overlap(f"teeth share their place with other blocks of the part, {shared} times")
@@ -141,6 +141,7 @@ class Part:
             m.box(*zip(*box), KINDS[what[0]].tile)
         for corners, kind in self.teeth:
             m.loft(list(corners), (0, 2), KINDS[kind].tile)
+        m.made = made
         return m
 
 
