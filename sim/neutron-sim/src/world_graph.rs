@@ -117,16 +117,12 @@ hashed!(MacroWorldSim {
 });
 
 impl MacroWorldSim {
-    /// Construct the canonical 3-altitude Stormkeel geopolitical sandbox:
-    /// - Overworld Surface (`Y = 63..130`): Solaric Empire capitals + Free Barony + Fernelis
-    /// - Mountains & Depths (`Y = -45..135`): Koldrun underground sanctuaries + Hill-Hold
-    /// - High Sky (`Y = 185..290`): Ilora floating arcane cities
-    /// - Mid-Sky (`Y = 145`): Raskeel Haven
+    /// Build the standard world: twelve markets on the surface, in the mountains, in mid-sky and in the high sky.
+    /// Town names come from `config/balance/factions.toml`.
     pub fn canonical(cfg: &BalanceConfig, seed: u64) -> Self {
         let prices = cfg.economy.commodities.as_array();
         let mut cities = Vec::new();
         let mut add_city = |id: u64,
-                            name: &str,
                             tier: SettlementTier,
                             bloc: PowerBlocId,
                             pos: [f32; 3],
@@ -153,7 +149,7 @@ impl MacroWorldSim {
             }
             cities.push(CityNode {
                 id,
-                name: name.to_string(),
+                name: cfg.factions.market_name(bloc).to_string(),
                 tier,
                 position: pos,
                 market,
@@ -162,10 +158,9 @@ impl MacroWorldSim {
             });
         };
 
-        // 0: Ferracrest (Human Trade & Honey Metropolis, Surface)
+        // 0: trade and honey capital, surface
         add_city(
             1,
-            "Ferracrest",
             SettlementTier::Tier3Capital,
             PowerBlocId::SolaricTrader,
             [0.0, 72.0, 0.0],
@@ -177,10 +172,9 @@ impl MacroWorldSim {
                 (Commodity::TimberWeave, 10),
             ],
         );
-        // 1: Gantrel (Human Manufactorum & Physical Swarm Missile Hive, Surface)
+        // 1: shell and missile works, surface
         add_city(
             2,
-            "Gantrel",
             SettlementTier::Tier3Capital,
             PowerBlocId::SolaricWorks,
             [1800.0, 76.0, 400.0],
@@ -195,10 +189,9 @@ impl MacroWorldSim {
                 (Commodity::CryoCoolant, 10),
             ],
         );
-        // 2: Solvarn (Human Solvaunt & Schola Navalis, Surface)
+        // 2: war fleet and naval school, surface
         add_city(
             3,
-            "Solvarn",
             SettlementTier::Tier3Capital,
             PowerBlocId::SolaricHawk,
             [-1600.0, 82.0, 600.0],
@@ -210,10 +203,9 @@ impl MacroWorldSim {
                 (Commodity::SalvageScrap, 12),
             ],
         );
-        // 3: Torveil (Human Torveil, Surface)
+        // 3: crystal research, surface
         add_city(
             4,
-            "Torveil",
             SettlementTier::Tier3Capital,
             PowerBlocId::SolaricScholars,
             [700.0, 88.0, -1700.0],
@@ -225,10 +217,9 @@ impl MacroWorldSim {
                 (Commodity::WildBlossomHoney, 8),
             ],
         );
-        // 4: Brundpeak (Dwarven Cliff-Gate Port & Mead-Hydraulics, Foothill Cliff)
+        // 4: honey and rail port, foothill cliff
         add_city(
             5,
-            "Brundpeak",
             SettlementTier::Tier3Capital,
             PowerBlocId::KoldrunTrader,
             [1200.0, 118.0, 2100.0],
@@ -240,10 +231,9 @@ impl MacroWorldSim {
                 (Commodity::TimberWeave, 8),
             ],
         );
-        // 5: Skoldrim (Dwarven Magma Cannon-Citadel, Underground Mountain)
+        // 5: gun foundries, inside the mountain
         add_city(
             6,
-            "Skoldrim",
             SettlementTier::Tier3Capital,
             PowerBlocId::KoldrunWorks,
             [2400.0, 32.0, 2600.0],
@@ -255,10 +245,9 @@ impl MacroWorldSim {
                 (Commodity::ResonantCrystal, 8),
             ],
         );
-        // 6: Kragmound (Dwarven Colossal World-Bore Mega-Drill, Deep Underground)
+        // 6: mega-drill, deep underground
         add_city(
             7,
-            "Kragmound",
             SettlementTier::Tier3Capital,
             PowerBlocId::KoldrunHawk,
             [2900.0, -40.0, 2900.0],
@@ -270,10 +259,9 @@ impl MacroWorldSim {
                 (Commodity::PhysicalMissiles, 10),
             ],
         );
-        // 7: Lirath (Ilora Lower-Cloud Free Trade Spire, Floating Sky)
+        // 7: lowest open floating port
         add_city(
             8,
-            "Lirath",
             SettlementTier::Tier3Capital,
             PowerBlocId::IloraTrader,
             [-400.0, 192.0, -1200.0],
@@ -289,10 +277,9 @@ impl MacroWorldSim {
                 (Commodity::TimberWeave, 10),
             ],
         );
-        // 8: Alenora (Ilora Arcane University Archipelago, High Sky)
+        // 8: lens and shield workshops, high sky
         add_city(
             9,
-            "Alenora",
             SettlementTier::Tier3Capital,
             PowerBlocId::IloraScholars,
             [-1400.0, 245.0, -2100.0],
@@ -308,10 +295,9 @@ impl MacroWorldSim {
                 (Commodity::WildBlossomHoney, 8),
             ],
         );
-        // 9: Mossbough (Fernelis forest fae Deep Canopy Sanctuary, Forest Surface)
+        // 9: giant forest, surface
         add_city(
             10,
-            "Mossbough",
             SettlementTier::Tier2Domain,
             PowerBlocId::MinorForest,
             [-1100.0, 86.0, -400.0],
@@ -325,10 +311,9 @@ impl MacroWorldSim {
                 (Commodity::ResonantCrystal, 6),
             ],
         );
-        // 10: Alderdock (Trelhaven — Level 1-1 Frontier Starting Town, Surface)
+        // 10: first town of a new captain, surface
         add_city(
             11,
-            "Alderdock",
             SettlementTier::Tier2Domain,
             PowerBlocId::MinorTowns,
             [-550.0, 68.0, 350.0],
@@ -339,10 +324,9 @@ impl MacroWorldSim {
                 (Commodity::TungstenOre, 10),
             ],
         );
-        // 11: Boltroost (Raskeel Haven, Contested Mid-Sky)
+        // 11: outlaw haven, mid-sky
         add_city(
             12,
-            "Boltroost",
             SettlementTier::Tier2Domain,
             PowerBlocId::MinorRaiders,
             [600.0, 152.0, 950.0],
@@ -373,13 +357,13 @@ impl MacroWorldSim {
             corr(4, 1, Commodity::TungstenOre, 0.09),
             corr(5, 0, Commodity::TungstenOre, 0.11),
             corr(6, 5, Commodity::TungstenOre, 0.04),
-            // The Cloud-Ascent Stair (Metals/Supplies <-> Crystals/Cryo)
+            // The Cloud Stair (Metals/Supplies <-> Crystals/Cryo)
             corr(7, 0, Commodity::ResonantCrystal, 0.14),
             corr(7, 1, Commodity::CryoCoolant, 0.12),
             corr(7, 3, Commodity::ResonantCrystal, 0.10),
             corr(8, 7, Commodity::ArcaneCharges, 0.05),
             corr(4, 7, Commodity::TungstenOre, 0.16),
-            // The Canopy Run (forest fae <-> Free Barony & Ferracrest)
+            // The Canopy Run (forest <-> free towns & trade capital)
             corr(9, 10, Commodity::TimberWeave, 0.06),
             corr(9, 4, Commodity::WildBlossomHoney, 0.09),
             corr(10, 0, Commodity::HoneyFluid, 0.05),
@@ -494,7 +478,7 @@ impl MacroWorldSim {
     pub fn step_macro_hour(&mut self) {
         self.hour += 1;
 
-        // 1. Politics & Strain (Kragmound drills vs Ilora Talenis).
+        // 1. Politics & Strain (mega-drills against the fae hawks).
         let drill_activity = 0.85 + 0.35 * self.rng.next_f32();
         let ilora_calm = 0.75 + 0.35 * self.rng.next_f32();
         self.politics.step_hours(1.0, drill_activity, ilora_calm);

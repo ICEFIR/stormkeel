@@ -6,6 +6,10 @@ license.workspace = true
 repository.workspace = true
 description = "Deterministic Rust SIMD simulation core for Stormkeel (fluids, shields, EMP, swarm missiles, interception, reactors)"
 
+[build-dependencies]
+serde.workspace = true
+toml.workspace = true
+
 [dependencies]
 glam.workspace = true
 serde.workspace = true
