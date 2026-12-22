@@ -213,7 +213,19 @@ public final class NeutronGameTests {
         }).thenExecuteAfter(5, () -> {
             movedAt.accept(0);
             NeutronConfig.WORLD_SPEED_PERCENT.set(usual);
+            server.tickRateManager().setFrozen(true);
+            server.tickRateManager().stepGameIfPaused(20);
+            mark.run();
+        }).thenExecuteAfter(5, () -> {
+            boolean stepping = server.tickRateManager().isFrozen() && server.tickRateManager().runsNormally();
+            int ticks = server.getTickCount() - (int) start[0];
+            long moved = manager.worldClockProgress() - start[1];
+            // Before anything can fail: a frozen server would run no other test.
+            server.tickRateManager().stopStepping();
+            server.tickRateManager().setFrozen(false);
             server.getPlayerList().remove(player[0]);
+            helper.assertTrue(stepping && ticks >= 5, "the frozen server must have been stepped, but made " + ticks + " ticks");
+            helper.assertTrue(moved == 0, "the clock must stand still in a frozen game, also while it is stepped, but moved by " + moved);
         }).thenSucceed();
     }
 

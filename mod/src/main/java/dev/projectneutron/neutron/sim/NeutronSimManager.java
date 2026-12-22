@@ -375,8 +375,8 @@ public final class NeutronSimManager {
             return;
         }
 
-        // No war begins while everyone is away.
-        if (server.getPlayerCount() > 0 && server.tickRateManager().runsNormally()) {
+        // No war begins while everyone is away, nor while the game is frozen: stepped ticks run normally, but do not count.
+        if (server.getPlayerCount() > 0 && server.tickRateManager().runsNormally() && !server.tickRateManager().isFrozen()) {
             tickWorldClock(NeutronConfig.WORLD_SPEED_PERCENT.get());
         }
 

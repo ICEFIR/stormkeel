@@ -295,8 +295,12 @@ final class WorldRestartTest {
         save();
         NativeSimBridge.WorldState saved = state();
         NativeSimBridge.WorldState nextHour = after(1, WorldClock.TICKS_PER_HOUR);
+        long lastTick = WorldClock.TICKS_PER_HOUR + 10;
+        NativeSimBridge.WorldState withoutTheHour = after(0, lastTick);
+        NativeSimBridge.WorldState withTheHour = after(1, lastTick);
+        assertNotEquals(withoutTheHour, withTheHour);
         play(WorldClock.TICKS_PER_HOUR - 9, 20, 100);
-        assertNotEquals(saved.hash(), state().hash());
+        assertEquals(withTheHour, state(), "the hour passed before the crash");
         // The server dies here, without a save.
         manager.close();
 
@@ -325,6 +329,13 @@ final class WorldRestartTest {
         saveAndStop();
         start("b");
         assertEquals(0, manager.worldClockProgress());
+
+        play(1, 20, 100);
+        assertNull(NeutronSimManager.check(file("a")));
+        assertEquals(2000, manager.worldClockProgress(), "a look at another world must not move the clock that runs");
+        saveAndStop();
+        start("a");
+        assertEquals(5000, manager.worldClockProgress());
     }
 
     /** Never a new world, and never another one than was saved. */
