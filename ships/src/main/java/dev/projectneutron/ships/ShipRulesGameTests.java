@@ -308,6 +308,7 @@ public final class ShipRulesGameTests {
             .thenExecute(() -> first[0] = saved.get().position())
             .thenIdle(40)
             .thenExecute(() -> {
+                helper.assertTrue(ServerShips.get().isSavedAfterAStep(ship), "a ship that has moved must be saved again");
                 ShipPose second = saved.get();
                 helper.assertTrue(second.position().distanceTo(first[0]) > 20, "the second save still has the first place");
                 helper.assertTrue(second.position().equals(ship.pose().position()), "saved at " + second.position() + ", is at " + ship.pose().position());

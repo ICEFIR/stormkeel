@@ -250,8 +250,8 @@ public final class ShipInteractionGameTests {
                 IntSupplier speed = () -> Math.abs(((CreativeMotorBlockEntity) crew.ship.host.getBlockEntity(motor)).getBehaviour(ScrollValueBehaviour.TYPE).getValue());
                 int before = speed.getAsInt();
                 crew.standAt(player, DemoDeck.MOTOR, 8);
-                turnTo.accept(64);
-                helper.assertTrue(speed.getAsInt() == before, "8 blocks is out of reach, but the motor now turns at " + speed.getAsInt());
+                turnTo.accept(32);
+                helper.assertTrue(before != 32 && speed.getAsInt() == before, "8 blocks is out of reach, but the motor now turns at " + speed.getAsInt());
                 crew.standAt(player, DemoDeck.MOTOR, 2);
                 turnTo.accept(128);
                 helper.assertTrue(speed.getAsInt() == 128, "from beside it the motor must obey, turns at " + speed.getAsInt());

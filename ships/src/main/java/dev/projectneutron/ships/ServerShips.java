@@ -270,15 +270,30 @@ public final class ServerShips {
 
     private void advance() {
         for (ServerShip ship : ships.values()) {
-            ShipPose before = ship.pose();
-            ship.advance(tick() + 1);
-            if (ship.pose() != before) {
-                registry.setDirty(); // A restart must find it where it is now.
-            }
+            advance(ship);
         }
         players.values().removeIf(ShipPlayer::isGone);
         List.copyOf(players.values()).forEach(ShipPlayer::tick);
         EntityTraffic.tick(this);
+    }
+
+    private void advance(ServerShip ship) {
+        ShipPose before = ship.pose();
+        ship.advance(tick() + 1);
+        if (ship.pose() != before) {
+            registry.setDirty(); // A restart must find it where it is now.
+        }
+    }
+
+    /** For tests: whether a step of this ship alone, right after a save, is reason enough for the next one. */
+    boolean isSavedAfterAStep(ServerShip ship) {
+        registry.setDirty(false);
+        try {
+            advance(ship);
+            return registry.isDirty();
+        } finally {
+            registry.setDirty();
+        }
     }
 
     private void sync() {
