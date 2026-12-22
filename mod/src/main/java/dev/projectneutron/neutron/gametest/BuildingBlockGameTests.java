@@ -647,10 +647,6 @@ public final class BuildingBlockGameTests {
             List<Integer> got = IntStream.range(0, width).mapToObj(i -> ForgeStreamBlock.lane(i, width - 1 - i, i).number()).toList();
             helper.assertTrue(got.equals(lanes), width + " wide: wanted " + lanes + ", got " + got);
         });
-        for (int i = 0; i < 20; i++) {   // what lies out of sight counts as more of the same
-            int left = i > ForgeStreamBlock.SIGHT ? ForgeStreamBlock.SIGHT + 1 : i, right = 19 - i > ForgeStreamBlock.SIGHT ? ForgeStreamBlock.SIGHT + 1 : 19 - i;
-            helper.assertTrue(ForgeStreamBlock.lane(left, right, 0).equals(new ForgeStreamBlock.Lane(ForgeStreamBlock.Picture.RUN, i)), "20 wide at " + i + ": " + ForgeStreamBlock.lane(left, right, 0));
-        }
         BlockState south = BuildingBlocks.FORGE_LAVA_STREAM.get().defaultBlockState().setValue(ForgeStreamBlock.FACING, Direction.SOUTH);
         for (int x = 1; x <= 3; x++) {
             helper.setBlock(new BlockPos(x, 2, 2), south);
@@ -661,6 +657,30 @@ public final class BuildingBlockGameTests {
             BlockPos at = helper.absolutePos(new BlockPos(x, 2, 2));
             int lane = ForgeStreamBlock.lane(helper.getLevel(), at, south).number();
             helper.assertTrue(lane == List.of(0, 4, 7).get(x - 1), "three wide, block " + x + " from the west has lane " + lane);
+        }
+        helper.succeed();
+    }
+
+    /** Real rows about as wide as the widest picture, where one edge is out of sight from the other: every lane once and in order, wherever the row begins. */
+    @GameTest(template = "empty", batch = "broad_streams")
+    public static void aBroadStreamRepeatsNoLane(GameTestHelper helper) {
+        BlockPos sky = helper.absolutePos(new BlockPos(0, 60, 0));
+        int lanes = ForgeStreamBlock.Picture.RUN.lanes;
+        for (Direction facing : Direction.Plane.HORIZONTAL) {
+            BlockState stream = BuildingBlocks.FORGE_LAVA_STREAM.get().defaultBlockState().setValue(ForgeStreamBlock.FACING, facing);
+            Direction right = ForgeStreamBlock.across(facing);
+            for (int start : new int[] {0, 1, 7}) {
+                for (int width : new int[] {lanes - 1, lanes, lanes + 1}) {
+                    BlockPos first = sky.relative(right, start);
+                    BlockPos.betweenClosed(first, first.relative(right, width - 1)).forEach(p -> helper.getLevel().setBlock(p, stream, Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE));
+                    List<Integer> got = IntStream.range(0, width).mapToObj(i -> ForgeStreamBlock.lane(helper.getLevel(), first.relative(right, i), stream).number()).toList();
+                    String what = width + " wide, flowing " + facing + " from " + start + ": " + got;
+                    helper.assertTrue(got.subList(0, 2).equals(List.of(0, 1)) && got.subList(width - 2, width).equals(List.of(lanes - 2, lanes - 1)), what);
+                    helper.assertTrue(width > lanes || got.stream().sorted().distinct().toList().equals(got), what);
+                    helper.assertTrue(width != lanes || got.equals(IntStream.range(0, lanes).boxed().toList()), what);
+                    BlockPos.betweenClosed(first, first.relative(right, width - 1)).forEach(p -> helper.getLevel().setBlock(p, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE));
+                }
+            }
         }
         helper.succeed();
     }
