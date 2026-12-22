@@ -53,9 +53,6 @@
   "block.neutron.bronze_trim": "Bronze Trim",
   "block.neutron.bronze_trim_stairs": "Bronze Trim Stairs",
   "block.neutron.bronze_trim_slab": "Bronze Trim Slab",
-  "block.neutron.roof_slate": "Roof Slate",
-  "block.neutron.roof_slate_stairs": "Roof Slate Stairs",
-  "block.neutron.roof_slate_slab": "Roof Slate Slab",
   "block.neutron.honeyglass": "Honeyglass",
   "block.neutron.honeyglass_pane": "Honeyglass Pane",
   "block.neutron.ember_plate": "Ember Plate",
@@ -77,5 +74,11 @@
   "block.neutron.petal_glass": "Petal Glass",
   "block.neutron.petal_glass_panel": "Petal Glass Panel",
   "block.neutron.blossom_lamp": "Blossom Lamp",
-  "itemGroup.neutron.building": "Stormkeel Building Blocks"
+  "itemGroup.neutron.building": "Stormkeel Building Blocks",
+  "block.neutron.holdstone": "Holdstone",
+  "block.neutron.holdstone_bricks": "Holdstone Bricks",
+  "block.neutron.holdstone_brick_stairs": "Holdstone Brick Stairs",
+  "block.neutron.holdstone_brick_slab": "Holdstone Brick Slab",
+  "block.neutron.holdstone_brick_wall": "Holdstone Brick Wall",
+  "block.neutron.holdstone_pillar": "Holdstone Pillar"
 }

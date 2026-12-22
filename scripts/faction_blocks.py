@@ -18,10 +18,10 @@ N = 16
 STEPS = "abcde"
 
 # Base colors in sRGB, those of the ship models. Bronze, gold and red are stronger than theirs, which pale at ship
-# scale; brick, glass and deck colors are new.
+# scale; holdstone, brick, glass and deck colors are new.
 BASE: dict[str, RGB] = {
     "bronze": (0.46, 0.33, 0.165), "bronze_dark": (0.25, 0.17, 0.095), "iron": (0.27, 0.28, 0.305), "iron_dark": (0.17, 0.165, 0.18), "basalt": (0.125, 0.125, 0.15),
-    "slate": (0.15, 0.255, 0.265), "copper": (0.53, 0.325, 0.245),
+    "holdstone": (0.43, 0.408, 0.385), "copper": (0.53, 0.325, 0.245),
     "ceramic": (0.85, 0.835, 0.815), "court_gold": (0.88, 0.66, 0.21), "vermilion": (0.66, 0.18, 0.11), "dusk": (0.38, 0.40, 0.46),
     "sapphire": (0.17, 0.56, 0.74), "sapphire_off": (0.10, 0.15, 0.25),
     "soot": (0.215, 0.185, 0.18), "deck": (0.335, 0.335, 0.35),
@@ -67,10 +67,6 @@ class Grid:
 
     def rows(self) -> list[str]:
         return ["".join(r) for r in self.g]
-
-    def turned(self) -> "Grid":
-        self.g = [list(r) for r in zip(*self.g)]
-        return self
 
 
 def rgba(rgb: RGB, alpha: float = 1.0) -> RGBA:
@@ -122,16 +118,34 @@ def riveted_iron() -> Tile:
     return solid(g.box((3, 8), (6, 7), "d").box((8, 13), (9, 10), "b"), "iron")
 
 
-def roof_slate() -> Tile:
-    """Four rows of slates, half lapped, with a few turned lighter or darker."""
-    g = Grid()
-    tone = {(0, 1): "d", (1, 0): "b", (2, 0): "d", (3, 1): "b"}
-    for r in range(4):
-        for k in range(2):
-            x, y = 8 * k + 4 * (r % 2), 4 * r
-            g.box((x, x + 7), (y, y + 3), tone.get((r, k), "c")).box((x, x + 7), (y + 2, y + 3), "e" if (r, k) in ((0, 1), (2, 0)) else "d")
-            g.box((x + 7, x + 8), (y, y + 3), "a").box((x, x + 8), (y + 3, y + 4), "a")
-    return solid(g, "slate", (0.66, 0.86, 1.0, 1.16, 1.34))
+STONE = (0.70, 0.88, 1.0, 1.08, 1.20)
+
+
+def holdstone() -> Tile:
+    """Dressed block with a few broad chisel marks, plain enough for a tall wall."""
+    g = Grid().plate((0, 16), (0, 16)).box((3, 8), (4, 5), "d").box((9, 13), (6, 7), "b").box((2, 6), (10, 11), "b").box((8, 14), (11, 12), "d")
+    return solid(g, "holdstone", STONE)
+
+
+def holdstone_bricks() -> Tile:
+    """Long stones half a block high, half lapped."""
+    g = Grid().plate((0, 16), (0, 8)).plate((-8, 8), (8, 16)).plate((8, 24), (8, 16))
+    for x, y, w, ink in ((3, 3, 5, "d"), (9, 5, 4, "b"), (1, 11, 4, "b"), (11, 10, 4, "d"), (10, 13, 3, "b")):
+        g.box((x, x + w), (y, y + 1), ink)
+    return solid(g, "holdstone", STONE)
+
+
+def holdstone_pillar() -> Tile:
+    """Two ribs running up the tile, with a deep groove beside each."""
+    g = Grid("c")
+    for x in (0, 8):
+        g.box((x, x + 1), (0, 16), "e").box((x + 1, x + 2), (0, 16), "d").box((x + 5, x + 6), (0, 16), "b").box((x + 6, x + 8), (0, 16), "a")
+    return solid(g.box((2, 5), (15, 16), "b").box((10, 13), (7, 8), "b"), "holdstone", STONE)
+
+
+def holdstone_pillar_end() -> Tile:
+    g = Grid("d").plate((0, 16), (0, 16)).box((3, 13), (3, 13), "b").box((4, 13), (4, 13), "d").box((4, 12), (4, 12), "c")
+    return solid(g, "holdstone", STONE)
 
 
 HONEY = {"h": (0.98, 0.74, 0.24), "i": (0.94, 0.56, 0.08), "j": (0.84, 0.42, 0.03), "k": (0.66, 0.29, 0.01)}
@@ -407,7 +421,7 @@ def pipe_trim() -> Tile:
 
 TILES: dict[str, dict[str, Callable[[], Tile]]] = {
     "koldrun": {
-        "riveted_bronze": riveted_bronze, "bronze_trim": bronze_trim, "riveted_iron": riveted_iron, "roof_slate": roof_slate,
+        "riveted_bronze": riveted_bronze, "bronze_trim": bronze_trim, "riveted_iron": riveted_iron, "holdstone": holdstone, "holdstone_bricks": holdstone_bricks, "holdstone_pillar": holdstone_pillar, "holdstone_pillar_end": holdstone_pillar_end,
         "honeyglass": honeyglass, "honeyglass_end": honeyglass_end, "hearth_window": hearth_window,
         **{f"ember_plate_{h}": (lambda h=h: ember_plate(h)) for h in range(4)},
     },

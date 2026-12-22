@@ -72,7 +72,9 @@ public final class BuildingBlocks {
     public static final DeferredBlock<Block> RIVETED_IRON = block("riveted_iron", BuildingBlocks::iron);
     public static final DeferredBlock<Block> RIVETED_BRONZE = block("riveted_bronze", BuildingBlocks::bronze);
     public static final DeferredBlock<Block> BRONZE_TRIM = block("bronze_trim", BuildingBlocks::bronze);
-    public static final DeferredBlock<Block> ROOF_SLATE = block("roof_slate", BuildingBlocks::slate);
+    public static final DeferredBlock<Block> HOLDSTONE = block("holdstone", BuildingBlocks::holdstone);
+    public static final DeferredBlock<Block> HOLDSTONE_BRICKS = block("holdstone_bricks", BuildingBlocks::holdstone);
+    public static final DeferredBlock<RotatedPillarBlock> HOLDSTONE_PILLAR = add("holdstone_pillar", RotatedPillarBlock::new, BuildingBlocks::holdstone);
     public static final DeferredBlock<HoneyglassBlock> HONEYGLASS =
         add("honeyglass", HoneyglassBlock::new, () -> glass(MapColor.COLOR_ORANGE).lightLevel(s -> 8));
     public static final DeferredBlock<EmberPlateBlock> EMBER_PLATE =
@@ -94,7 +96,8 @@ public final class BuildingBlocks {
         add("riveted_iron_trapdoor", p -> new TrapDoorBlock(BlockSetType.COPPER, p), () -> iron().noOcclusion().isValidSpawn((s, l, p, e) -> false));
         stairsAndSlab(RIVETED_BRONZE, BuildingBlocks::bronze);
         stairsAndSlab(BRONZE_TRIM, BuildingBlocks::bronze);
-        stairsAndSlab(ROOF_SLATE, BuildingBlocks::slate);
+        stairsAndSlab(HOLDSTONE_BRICKS, BuildingBlocks::holdstone);
+        add("holdstone_brick_wall", WallBlock::new, () -> holdstone().forceSolidOn());
         add("honeyglass_pane", PaneBlock::new, () -> pane(MapColor.COLOR_ORANGE).lightLevel(s -> 8));
         add("hearth_window_pane", PaneBlock::new, () -> pane(MapColor.COLOR_ORANGE).lightLevel(s -> 13));
         stairsAndSlab(WHITE_CERAMIC, BuildingBlocks::ceramic);
@@ -126,7 +129,7 @@ public final class BuildingBlocks {
     }
 
     private static void stairsAndSlab(DeferredBlock<Block> base, Supplier<Properties> properties) {
-        String id = base.getId().getPath();
+        String id = base.getId().getPath().replaceFirst("bricks$", "brick");
         add(id + "_stairs", p -> new StairBlock(base.get().defaultBlockState(), p), properties);
         add(id + "_slab", SlabBlock::new, properties);
     }
@@ -149,8 +152,8 @@ public final class BuildingBlocks {
         return metal(MapColor.COLOR_BROWN, 4, 8);
     }
 
-    private static Properties slate() {
-        return hard(MapColor.COLOR_CYAN, 2, 6, SoundType.DEEPSLATE_TILES);
+    private static Properties holdstone() {
+        return hard(MapColor.TERRACOTTA_LIGHT_GRAY, 2.5f, 7, SoundType.DEEPSLATE_BRICKS);
     }
 
     private static Properties hearth() {
@@ -197,6 +200,12 @@ public final class BuildingBlocks {
         @Override
         protected boolean skipRendering(BlockState state, BlockState neighbor, Direction side) {
             return neighbor.is(this) || super.skipRendering(state, neighbor, side);
+        }
+
+        /** Daylight passes as through plain glass, whichever way the tube runs. */
+        @Override
+        protected boolean propagatesSkylightDown(BlockState state, BlockGetter level, BlockPos pos) {
+            return true;
         }
 
         @Override

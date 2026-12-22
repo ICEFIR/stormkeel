@@ -1,22 +1,26 @@
 """Building-block tiles: they keep the ships' colors, stay as calm as vanilla and join without a seam."""
 from __future__ import annotations
 
+import ast
 import json
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 import unittest
+from unittest import mock
 
 SCRIPTS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SCRIPTS))
 
 import building_blocks as bb  # noqa: E402
 import faction_blocks as fb  # noqa: E402
-from ship_parts.surface_blocks import SURFACES  # noqa: E402
+import generate_assets as gen  # noqa: E402
+from ship_parts.surface_blocks import ILORA, KOLDRUN, NOT_BLOCKS, SCENERY, SURFACES  # noqa: E402
 
 TEXTURES = SCRIPTS.parent / "mod/src/main/resources/assets/neutron/textures/block"
 # Tiles made of one material, and the ship color each must average.
-PLAIN = {"riveted_bronze": "bronze", "bronze_trim": "bronze_dark", "riveted_iron": "iron", "white_ceramic": "ceramic", "gold_trim": "court_gold",
+PLAIN = {"riveted_bronze": "bronze", "bronze_trim": "bronze_dark", "riveted_iron": "iron", "holdstone": "holdstone", "holdstone_bricks": "holdstone", "holdstone_pillar": "holdstone", "white_ceramic": "ceramic", "gold_trim": "court_gold",
          "dusk_rib": "dusk", "crystal_panel": "sapphire", "crystal_panel_off": "sapphire_off", "soot_brick": "soot", "deck_plate": "deck", "rail_deck": "deck"}
 
 
@@ -24,6 +28,21 @@ def light(p: tuple[int, ...]) -> float:
     """CIE lightness, 0 to 100."""
     y = sum(w * (c / 255) ** 2.2 for w, c in zip((0.2126, 0.7152, 0.0722), p))
     return 116 * y ** (1 / 3) - 16 if y > 0.0089 else 903.3 * y
+
+
+def palette_keys(path: Path) -> set[str]:
+    """Material keys a palette file defines, read from its source because the file itself needs Blender."""
+    named = {"TILES", "LIGHTS", "SHIP_TILES", "SHIP_LIGHTS", "SKYBATTLE_TEXTURE_MAP"}
+    dicts: list[ast.AST] = []
+    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        if isinstance(node, (ast.Assign, ast.AnnAssign)):
+            target = node.targets[0] if isinstance(node, ast.Assign) else node.target
+            if isinstance(target, ast.Name) and target.id in named and node.value:
+                dicts.append(node.value)
+        elif isinstance(node, ast.FunctionDef) and node.name.startswith("make_") and node.name.endswith("_palette"):
+            dicts += [n.value for n in ast.walk(node) if isinstance(n, ast.Return) and n.value]
+            dicts += [n.value for n in node.body if isinstance(n, ast.Assign) and getattr(n.targets[0], "id", "") == "spec"]
+    return {k.value for d in dicts for n in ast.walk(d) if isinstance(n, ast.Dict) for k in n.keys if isinstance(k, ast.Constant) and isinstance(k.value, str)}
 
 
 class FactionBlockTiles(unittest.TestCase):
@@ -76,16 +95,29 @@ class BuildingBlocks(unittest.TestCase):
     RESOURCES = SCRIPTS.parent / "mod/src/main/resources"
 
     def test_committed_files_match_the_catalogue(self) -> None:
-        for rel, data in bb.resources().items():
-            self.assertEqual(data, json.loads((self.RESOURCES / rel).read_text(encoding="utf-8")), f"{rel}: run `just assets-gen`")
-        for rel, members in bb.tags().items():
-            self.assertLessEqual(set(members), set(json.loads((self.RESOURCES / rel).read_text(encoding="utf-8"))["values"]), rel)
+        self.assertEqual([], gen.check_building_blocks(SCRIPTS.parent))
+
+    def test_shapes_cost_and_give_what_vanilla_players_expect(self) -> None:
+        made = bb.recipes()
+        for shape, cells, count, cut in (("stairs", 6, 4, 1), ("slab", 3, 6, 2), ("wall", 6, 6, 1), ("pane", 6, 16, 0), ("panel", 6, 16, 0), ("trapdoor", 4, 4, 1)):
+            for m in (m for m in bb.BLOCKS if shape in m.shapes):
+                r = made[f"neutron:{bb.block_id(m, shape)}"]
+                self.assertEqual((cells, count), (r["grid"].count(f"neutron:{m.id}"), r["count"]), r)
+                self.assertEqual(cut, made.get(f"neutron:{bb.block_id(m, shape)}_from_stonecutting", {"count": 0})["count"])
 
     def test_only_registered_blocks_ship_textures(self) -> None:
         used = {v.removeprefix("neutron:block/") for r in bb.resources().values() for v in r.get("textures", {}).values()}
         self.assertEqual(set(fb.shipped_tiles()), used)
         for name in fb.TILES["solaric"]:
             self.assertFalse((TEXTURES / f"{name}.png").exists(), name)
+
+    def test_every_palette_key_has_a_block(self) -> None:
+        parts = SCRIPTS / "ship_parts"
+        self.assertIn("deck", palette_keys(parts / "common.py"))
+        for path in (parts / "common.py", parts / "skybattle_palette.py", *sorted(parts.glob("*_materials.py"))):
+            table = ILORA if path.name.startswith("fae_") else KOLDRUN
+            missing = {k for k in palette_keys(path) if not k.startswith(SCENERY)} - set(table) - set(NOT_BLOCKS)
+            self.assertEqual(set(), missing, f"{path.name}: add these to surface_blocks.py")
 
     def test_every_surface_names_a_block_that_exists(self) -> None:
         ours = set(bb.ids())
@@ -99,7 +131,6 @@ class BuildingBlocks(unittest.TestCase):
 
 class AssetGenerator(unittest.TestCase):
     def test_generating_keeps_names_it_does_not_own(self) -> None:
-        import tempfile
         try:
             import PIL  # noqa: F401
         except ImportError:
@@ -112,6 +143,35 @@ class AssetGenerator(unittest.TestCase):
             names = json.loads(lang.read_text(encoding="utf-8"))
             self.assertEqual("A sound", names["subtitles.neutron.test"])
             self.assertIn("itemGroup.neutron", names)
+
+    def test_generating_removes_its_own_leftovers_only(self) -> None:
+        try:
+            import PIL  # noqa: F401
+        except ImportError:
+            self.skipTest("Pillow is not installed")
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            base = root / gen.RESOURCES
+            pickaxe, trapdoors, theirs = (base / f"data/minecraft/tags/{n}.json" for n in ("block/mineable/pickaxe", "block/trapdoors", "item/slabs"))
+            for path in (pickaxe, theirs):
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(json.dumps({"replace": False, "values": ["neutron:shield_projector"]}), encoding="utf-8")
+            other = base / "assets/neutron/models/block/someone_elses_trapdoor.json"
+            other.parent.mkdir(parents=True)
+            other.write_text("{}", encoding="utf-8")
+            gen.write_building_blocks(root)
+            self.assertEqual([], gen.check_building_blocks(root))
+            iron = bb.BLOCKS[0]
+            with mock.patch.object(bb, "BLOCKS", (iron._replace(shapes=tuple(s for s in iron.shapes if s != "trapdoor")), *bb.BLOCKS[1:])):
+                self.assertNotEqual([], gen.check_building_blocks(root))
+                gen.write_building_blocks(root)
+                self.assertEqual([], gen.check_building_blocks(root))
+            left = [str(p) for p in base.rglob("*") if p.is_file() and "riveted_iron_trapdoor" in p.name + p.read_bytes().decode("latin-1")]
+            self.assertEqual([], left)
+            self.assertFalse(trapdoors.exists())
+            self.assertTrue(other.exists())
+            for path in (pickaxe, theirs):
+                self.assertIn("neutron:shield_projector", json.loads(path.read_text(encoding="utf-8"))["values"])
 
 
 if __name__ == "__main__":

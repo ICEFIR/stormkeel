@@ -1,7 +1,8 @@
 """Every registered building block and the resource files behind it: blockstates, models, names, tags, drops and recipes.
 
 `BLOCKS` is the only list to edit. `just assets-gen` writes the files, and `BuildingBlocks.java` registers the same ids;
-the GameTests fail when the two disagree. Standard library only.
+the GameTests fail when the two disagree. `assets-src/building_blocks.json` records what the generator owns, so that it can
+remove its own leftovers and nothing else. Standard library only.
 """
 from __future__ import annotations
 
@@ -31,6 +32,7 @@ class Material(NamedTuple):
     pane_edge: str = ""
     clear: bool = False
     stone_tool: bool = False   # needs at least a stone pickaxe
+    cut_from: str = ""         # material a stonecutter also makes the full block from
 
 
 def _r(count: int, *pattern: str, **key: str) -> Recipe:
@@ -43,7 +45,9 @@ BLOCKS: tuple[Material, ...] = (
     Material("riveted_iron", "Riveted Iron", "shared", (*FAMILY, "wall", "trapdoor"), _r(16, "DID", "IDI", "DID", D="polished_deepslate", I="iron_ingot"), stone_tool=True),
     Material("riveted_bronze", "Riveted Bronze", "koldrun", FAMILY, _r(16, "CNC", "NCN", "CNC", C="copper_ingot", N="iron_nugget"), stone_tool=True),
     Material("bronze_trim", "Bronze Trim", "koldrun", FAMILY, _r(4, "BB", "BB", B=f"{NS}:riveted_bronze"), stone_tool=True),
-    Material("roof_slate", "Roof Slate", "koldrun", FAMILY, _r(8, "TTT", "TDT", "TTT", T="deepslate_tiles", D="cyan_dye")),
+    Material("holdstone", "Holdstone", "koldrun", ("block",), _r(4, "TD", "DT", T="tuff", D="dripstone_block")),
+    Material("holdstone_bricks", "Holdstone Bricks", "koldrun", (*FAMILY, "wall"), _r(4, "HH", "HH", H=f"{NS}:holdstone"), cut_from="holdstone"),
+    Material("holdstone_pillar", "Holdstone Pillar", "koldrun", ("block",), _r(2, "H", "H", H=f"{NS}:holdstone"), "column", "holdstone_pillar_end", cut_from="holdstone"),
     Material("honeyglass", "Honeyglass", "koldrun", ("block", "pane"), _r(8, "GCG", "GHG", "GCG", G="glass", C="copper_ingot", H="honey_block"), "column", "honeyglass_end", "bronze_trim", True),
     Material("ember_plate", "Ember Plate", "koldrun", ("block",), _r(8, "PMP", "MPM", "PMP", P="polished_blackstone", M="magma_block"), "heat", stone_tool=True),
     Material("hearth_window", "Hearth Window", "koldrun", ("block", "pane"), _r(8, "NGN", "GSG", "NGN", N="iron_nugget", G="glass", S="shroomlight"), pane_edge="riveted_iron"),
@@ -62,7 +66,12 @@ TONES = ("calm", "amber", "gold")
 
 
 def block_id(m: Material, shape: str) -> str:
-    return m.id if shape == "block" else f"{m.id}_{shape}"
+    return m.id if shape == "block" else f"{_one(m.id)}_{shape}"
+
+
+def _one(name: str) -> str:
+    """Bricks lose their plural before a shape, as in vanilla: brick stairs, brick wall."""
+    return name.removesuffix("s") if name.lower().endswith("bricks") else name
 
 
 def ids() -> list[str]:
@@ -114,7 +123,7 @@ def _glints(name: str, x: int = 0, y: int = 0) -> list[Json]:
 
 
 def _stairs(m: Material) -> tuple[Json, dict[str, Json]]:
-    name, variants = f"{m.id}_stairs", {}
+    name, variants = block_id(m, "stairs"), {}
     for facing, turn in FACINGS.items():
         for half in ("bottom", "top"):
             for shape in ("straight", "inner_left", "inner_right", "outer_left", "outer_right"):
@@ -126,7 +135,7 @@ def _stairs(m: Material) -> tuple[Json, dict[str, Json]]:
 
 
 def _slab(m: Material) -> tuple[Json, dict[str, Json]]:
-    name, variants, models = f"{m.id}_slab", {}, {}
+    name, variants, models = block_id(m, "slab"), {}, {}
     for state, end in ((("lit=false,", "_off"), ("lit=true,", "")) if m.cube == "lit" else (("", ""),)):
         side = f"{name}{end}" if m.id in ("vermilion_inlay", "crystal_panel") else m.id  # patterns drawn anew for the low sides
         skin = {"bottom": m.id + end, "side": side, "top": m.id + end}
@@ -136,7 +145,7 @@ def _slab(m: Material) -> tuple[Json, dict[str, Json]]:
 
 
 def _wall(m: Material) -> tuple[Json, dict[str, Json]]:
-    name = f"{m.id}_wall"
+    name = block_id(m, "wall")
     parts: list[Json] = [{"apply": _use(f"{name}_post"), "when": {"up": "true"}}]
     for height, model in (("low", f"{name}_side"), ("tall", f"{name}_side_tall")):
         parts += [{"apply": _use(model, 0, y) | {"uvlock": True}, "when": {side: height}} for side, y in (("north", 0), ("east", 90), ("south", 180), ("west", 270))]
@@ -145,7 +154,7 @@ def _wall(m: Material) -> tuple[Json, dict[str, Json]]:
 
 
 def _pane(m: Material) -> tuple[Json, dict[str, Json]]:
-    name = f"{m.id}_pane"
+    name = block_id(m, "pane")
     parts: list[Json] = [{"apply": _use(f"{name}_post")}]
     for side, model, y in (("north", "side", 0), ("east", "side", 90), ("south", "side_alt", 0), ("west", "side_alt", 90)):
         parts.append({"apply": _use(f"{name}_{model}", 0, y), "when": {side: "true"}})
@@ -156,7 +165,7 @@ def _pane(m: Material) -> tuple[Json, dict[str, Json]]:
 
 
 def _trapdoor(m: Material) -> tuple[Json, dict[str, Json]]:
-    name, variants = f"{m.id}_trapdoor", {}
+    name, variants = block_id(m, "trapdoor"), {}
     for facing, y in (("north", 0), ("east", 90), ("south", 180), ("west", 270)):
         for half in ("bottom", "top"):
             variants[f"facing={facing},half={half},open=false"] = _use(f"{name}_{half}")
@@ -166,7 +175,7 @@ def _trapdoor(m: Material) -> tuple[Json, dict[str, Json]]:
 
 def _panel(m: Material) -> tuple[Json, dict[str, Json]]:
     """Plate three pixels thick against the block behind it; the model looks north."""
-    name, variants, models = f"{m.id}_panel", {}, {}
+    name, variants, models = block_id(m, "panel"), {}, {}
     turns = {"down": (90, 0), "up": (270, 0), "north": (0, 0), "south": (0, 180), "west": (0, 270), "east": (0, 90)}
     faces = {"north": {"uv": [0, 0, 16, 16]}, "south": {"uv": [0, 0, 16, 16], "cullface": "south"}}
     faces |= {f: {"uv": uv, "cullface": f} for f, uv in (("east", [0, 0, 3, 16]), ("west", [13, 0, 16, 16]), ("up", [0, 0, 16, 3]), ("down", [0, 13, 16, 16]))}
@@ -207,6 +216,10 @@ def _shaped(r: Recipe, name: str) -> Json:
     return {"type": "minecraft:crafting_shaped", "category": "building", "pattern": list(r.pattern), "key": {k: {"item": v} for k, v in r.key.items()}, "result": {"id": f"{NS}:{name}", "count": r.count}}
 
 
+def _cut(source: str, name: str, count: int) -> Json:
+    return {"type": "minecraft:stonecutting", "ingredient": {"item": f"{NS}:{source}"}, "result": {"id": f"{NS}:{name}", "count": count}}
+
+
 def resources() -> dict[str, Json]:
     """Every generated file, by its path under src/main/resources."""
     out: dict[str, Json] = {}
@@ -221,12 +234,33 @@ def resources() -> dict[str, Json]:
             out[f"{data}/loot_table/blocks/{name}.json"] = _drops(name, shape)
             if shape == "block":
                 out[f"{data}/recipe/{name}.json"] = _shaped(m.recipe, name)
+                if m.cut_from:
+                    out[f"{data}/recipe/{name}_from_stonecutting.json"] = _cut(m.cut_from, name, 1)
                 continue
             pattern, count = SHAPE_RECIPES[shape]
             out[f"{data}/recipe/{name}.json"] = _shaped(Recipe(pattern, {"X": f"{NS}:{m.id}"}, count), name)
             if shape in CUT:
-                out[f"{data}/recipe/{name}_from_stonecutting.json"] = {"type": "minecraft:stonecutting", "ingredient": {"item": f"{NS}:{m.id}"}, "result": {"id": f"{NS}:{name}", "count": CUT[shape]}}
+                out[f"{data}/recipe/{name}_from_stonecutting.json"] = _cut(m.id, name, CUT[shape])
     return out
+
+
+def recipes() -> dict[str, Json]:
+    """What each recipe takes and gives, in the order of the crafting grid, for the GameTest that crafts them all."""
+    out: dict[str, Json] = {}
+    for path, r in resources().items():
+        if f"data/{NS}/recipe/" not in path:
+            continue
+        if r["type"] == "minecraft:stonecutting":
+            grid, width = [r["ingredient"]["item"]], 0
+        else:
+            grid, width = [r["key"][c]["item"] if c != " " else "minecraft:air" for row in r["pattern"] for c in row], len(r["pattern"][0])
+        out[f"{NS}:{path.rsplit('/', 1)[1].removesuffix('.json')}"] = {"width": width, "grid": grid, "result": r["result"]["id"], "count": r["result"]["count"]}
+    return out
+
+
+def catalogue() -> Json:
+    """The list the mod carries, so a GameTest can hold the registry and this file against each other."""
+    return {"blocks": [f"{NS}:{i}" for i in ids()], "recipes": recipes()}
 
 
 def tags() -> dict[str, list[str]]:
@@ -238,6 +272,14 @@ def tags() -> dict[str, list[str]]:
     return {f"data/minecraft/tags/{k}.json": v for k, v in out.items()}
 
 
+CATALOGUE = f"data/{NS}/building_blocks.json"
+
+
+def files() -> dict[str, Json]:
+    """Everything written whole; tags and names are shared with other content and merged instead."""
+    return resources() | {CATALOGUE: catalogue()}
+
+
 def names() -> dict[str, str]:
     words = {"block": "", "stairs": " Stairs", "slab": " Slab", "wall": " Wall", "pane": " Pane", "trapdoor": " Trapdoor", "panel": " Panel"}
-    return {f"block.{NS}.{block_id(m, s)}": m.title + words[s] for m in BLOCKS for s in m.shapes} | {f"itemGroup.{NS}.building": "Stormkeel Building Blocks"}
+    return {f"block.{NS}.{block_id(m, s)}": (_one(m.title) + words[s] if words[s] else m.title) for m in BLOCKS for s in m.shapes} | {f"itemGroup.{NS}.building": "Stormkeel Building Blocks"}

@@ -19,9 +19,6 @@
     "neutron:bronze_trim",
     "neutron:bronze_trim_stairs",
     "neutron:bronze_trim_slab",
-    "neutron:roof_slate",
-    "neutron:roof_slate_stairs",
-    "neutron:roof_slate_slab",
     "neutron:honeyglass",
     "neutron:honeyglass_pane",
     "neutron:ember_plate",
@@ -42,6 +39,12 @@
     "neutron:crystal_panel_slab",
     "neutron:petal_glass",
     "neutron:petal_glass_panel",
-    "neutron:blossom_lamp"
+    "neutron:blossom_lamp",
+    "neutron:holdstone",
+    "neutron:holdstone_bricks",
+    "neutron:holdstone_brick_stairs",
+    "neutron:holdstone_brick_slab",
+    "neutron:holdstone_brick_wall",
+    "neutron:holdstone_pillar"
   ]
 }

@@ -296,17 +296,68 @@ def write_tiling_sheet(out_path: Path) -> None:
     sheet.save(out_path)
 
 
-def write_building_blocks(resources: Path) -> None:
-    for rel, data in building_blocks.resources().items():
-        path = resources / rel
+OWNED = Path("assets-src") / "building_blocks.json"
+RESOURCES = Path("mod") / "src" / "main" / "resources"
+LANG = "assets/neutron/lang/en_us.json"
+
+
+def owned_by_building_blocks() -> dict[str, Any]:
+    """All that the building blocks put into the mod: whole files, and entries in files shared with other content."""
+    tiles = [f"assets/neutron/textures/block/{name}.png" for name in faction_blocks.shipped_tiles()]
+    return {"files": sorted([*building_blocks.files(), *tiles]), "tags": building_blocks.tags(), "names": sorted(building_blocks.names())}
+
+
+def write_building_blocks(root: Path) -> None:
+    """Write the current files and entries, and remove those an earlier run made that are no longer in the list."""
+    base, now = root / RESOURCES, owned_by_building_blocks()
+    record = root / OWNED
+    before = json.loads(record.read_text(encoding="utf-8")) if record.is_file() else {"files": [], "tags": {}, "names": []}
+    for rel in set(before["files"]) - set(now["files"]):
+        path = (base / rel).resolve()
+        if not path.is_relative_to(base.resolve()):
+            raise ValueError(f"{OWNED} names a file outside the resources: {rel}")
+        path.unlink(missing_ok=True)
+
+    def write(rel: str, data: Any) -> None:
+        path = base / rel
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-    for rel, members in building_blocks.tags().items():
-        path = resources / rel
+
+    for rel, data in building_blocks.files().items():
+        write(rel, data)
+    for name, tile in faction_blocks.shipped_tiles().items():
+        path = base / "assets" / "neutron" / "textures" / "block" / f"{name}.png"
         path.parent.mkdir(parents=True, exist_ok=True)
-        values = json.loads(path.read_text(encoding="utf-8"))["values"] if path.is_file() else []
-        values += [m for m in members if m not in values]
-        path.write_text(json.dumps({"replace": False, "values": values}, indent=2) + "\n", encoding="utf-8")
+        tile_image(tile).save(path)
+    for rel in sorted({*before["tags"], *now["tags"]}):
+        path, ours = base / rel, now["tags"].get(rel, [])
+        dropped = set(before["tags"].get(rel, [])) - set(ours)
+        values = [v for v in json.loads(path.read_text(encoding="utf-8"))["values"] if v not in dropped] if path.is_file() else []
+        values += [m for m in ours if m not in values]
+        if values:
+            write(rel, {"replace": False, "values": values})
+        else:
+            path.unlink(missing_ok=True)
+    lang = json.loads((base / LANG).read_text(encoding="utf-8")) if (base / LANG).is_file() else {}
+    dropped = set(before["names"]) - set(now["names"])
+    write(LANG, {k: v for k, v in lang.items() if k not in dropped} | building_blocks.names())
+    record.parent.mkdir(parents=True, exist_ok=True)
+    record.write_text(json.dumps(now, indent=1) + "\n", encoding="utf-8")
+
+
+def check_building_blocks(root: Path) -> list[str]:
+    """Differences between the list and the files on disk, leftovers included."""
+    base, now, fix = root / RESOURCES, owned_by_building_blocks(), "run `just assets-gen`"
+    record = root / OWNED
+    if not record.is_file() or json.loads(record.read_text(encoding="utf-8")) != now:
+        return [f"{OWNED} does not match scripts/building_blocks.py; {fix}"]
+    errors = [f"{rel} is missing; {fix}" for rel in now["files"] if not (base / rel).is_file()]
+    errors += [f"{rel} differs from the list; {fix}" for rel, data in building_blocks.files().items() if (base / rel).is_file() and json.loads((base / rel).read_text(encoding="utf-8")) != data]
+    for rel, members in now["tags"].items():
+        lost = set(members) - set(json.loads((base / rel).read_text(encoding="utf-8"))["values"]) if (base / rel).is_file() else set(members)
+        errors += [f"{rel} lacks {m}; {fix}" for m in sorted(lost)]
+    lang = json.loads((base / LANG).read_text(encoding="utf-8"))
+    return errors + [f"{LANG} lacks {k}; {fix}" for k, v in building_blocks.names().items() if lang.get(k) != v]
 
 
 def state_models(blockstate: dict) -> list[str]:
@@ -748,8 +799,6 @@ def generate_all(root: Path) -> None:
         path = mod_assets / "textures" / f"{rel}.png"
         path.parent.mkdir(parents=True, exist_ok=True)
         img.save(path)
-    for name, tile in faction_blocks.shipped_tiles().items():
-        tile_image(tile).save(mod_assets / "textures" / "block" / f"{name}.png")
     write_tiling_sheet(root / "docs" / "assets" / "concept" / "faction-blocks-tiles.png")
 
     models = build_block_models()
@@ -776,8 +825,6 @@ def generate_all(root: Path) -> None:
             (bb_dir / f"{name}.bbmodel").write_text(
                 json.dumps(build_bbmodel(name, model, mod_assets), indent=2) + "\n", encoding="utf-8"
             )
-
-    write_building_blocks(root / "mod" / "src" / "main" / "resources")
 
     # Standalone item models
     for item_name in ("resonant_crystal", "emp_launcher", "neutron_blueprint"):
@@ -807,9 +854,10 @@ def generate_all(root: Path) -> None:
         "item.neutron.resonant_crystal": "Resonant Neutron Crystal",
         "item.neutron.emp_launcher": "EMP Pulse Launcher",
         "item.neutron.neutron_blueprint": "Neutron Airship Blueprint",
-    } | building_blocks.names()
+    }
     lpath.parent.mkdir(parents=True, exist_ok=True)
     lpath.write_text(json.dumps(lang, indent=2) + "\n", encoding="utf-8")
+    write_building_blocks(root)
 
     write_preview_atlas(textures, root / "docs" / "assets" / "concept" / "texture-atlas-preview.png")
     write_isometric_models_preview(models, textures, root / "docs" / "assets" / "concept" / "models-3d-preview.png")
@@ -866,6 +914,8 @@ def check_all(root: Path) -> list[str]:
                 rel = tex_ref.removeprefix("neutron:")
                 if not (mod_assets / "textures" / f"{rel}.png").is_file():
                     errors.append(f"{model_file.relative_to(root)} texture `{key}`: missing `{tex_ref}`")
+
+    errors += check_building_blocks(root)
 
     # 4. Verify every Blockbench mockup parses cleanly with valid cube elements and texture refs
     bb_files = sorted(bb_dir.glob("*.bbmodel")) if bb_dir.is_dir() else []
