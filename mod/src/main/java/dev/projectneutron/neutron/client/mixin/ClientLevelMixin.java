@@ -13,8 +13,9 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * Redraws every line whose joints a changed block can reach. The game itself redraws only one block around a change, so a line
- * two blocks away in the next chunk section would keep its old end. No block or event hook hears of a removed block here.
+ * Redraws the lines whose joints a changed block can reach; for any other block it does nothing. The game redraws only one block
+ * around a change, so a line two blocks away in the next chunk section would keep its old end. This has to be a mixin: NeoForge's
+ * block events fire on the server only, and on the client a block hears of its own arrival but not of its removal.
  */
 @Mixin(ClientLevel.class)
 abstract class ClientLevelMixin {

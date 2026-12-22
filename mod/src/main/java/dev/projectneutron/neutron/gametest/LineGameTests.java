@@ -294,6 +294,10 @@ public final class LineGameTests {
         BlockState lit = BuildingBlocks.CRYSTAL_CONDUIT.get().defaultBlockState();
         helper.assertTrue(!Joints.moved(level, helper.absolutePos(BlockPos.ZERO), lit, lit.setValue(ConduitBlock.GLOW, 0)), "light alone moves no line");
         clear(helper);
+        helper.setBlock(new BlockPos(1, 1, 1), BuildingBlocks.CRYSTAL_CONDUIT.get());
+        helper.assertTrue(!Joints.moved(level, helper.absolutePos(new BlockPos(3, 1, 1)), Blocks.AIR.defaultBlockState(), Blocks.STONE.defaultBlockState()), "a block that is neither a line nor its support redraws nothing");
+        helper.assertTrue(!Joints.moved(level, helper.absolutePos(new BlockPos(1, 2, 1)), Blocks.AIR.defaultBlockState(), Blocks.STONE.defaultBlockState()), "nor does one beside a line that does not lie on it");
+        clear(helper);
         helper.succeed();
     }
 
