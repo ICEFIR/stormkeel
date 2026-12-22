@@ -106,6 +106,9 @@ impl Digested for Push {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Motion {
     pub engines: Vec<Engine>,
+    /// The cell of the helm, in host coordinates. If the ship breaks, the piece with this block stays the
+    /// ship, see [`crate::hull::MIN_HELM_PART`]. It goes with its block, and is not stored.
+    pub helm: Option<[i32; 3]>,
     /// World position of the centre of mass.
     pub pos: DVec3,
     pub rot: DQuat,
@@ -119,6 +122,7 @@ pub struct Motion {
 
 digested!(Motion {
     engines,
+    helm,
     pos,
     rot,
     vel,
@@ -248,6 +252,7 @@ impl Body {
             loads: Vec::new(),
             motion: Motion {
                 engines: Vec::new(),
+                helm: None,
                 pos: origin,
                 rot,
                 vel: DVec3::ZERO,
@@ -329,6 +334,7 @@ impl Body {
             (DVec3::NAN, DQuat::NAN)
         };
         self.motion.engines.retain(|e| self.hull.has_block(e.at));
+        self.motion.helm = self.motion.helm.filter(|&at| self.hull.has_block(at));
         self.gather_engines();
     }
 
