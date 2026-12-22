@@ -217,9 +217,10 @@ def toothed_gear(m: BlockMesh, y: Range, radius: float, teeth: int, spokes: int 
         m.solid([(q * np.cos(w), v, q * np.sin(w)) for v in width for q, w in ring], mat)
 
     pitch = 2 * np.pi / teeth
+    foot = min(root - 0.1, root * np.cos(pitch / 2) / np.cos(pitch / 4) - 0.05)   # inside the flat piece of rim it stands on
     for i in range(teeth):
         a = np.radians(phase) + i * pitch
-        sector((root - 0.1, tip), (a - 0.25 * pitch, a + 0.25 * pitch), (y0, y1), light, taper=0.62 * root / tip)
+        sector((foot, tip), (a - 0.25 * pitch, a + 0.25 * pitch), (y0, y1), light, taper=0.62 * root / tip)
         sector((root - rim, root), (a - pitch / 2, a + pitch / 2), (y0 + 0.12 * t, y1 - 0.12 * t), body)
         for lo, hi in ((y0, y0 + 0.12 * t), (y1 - 0.12 * t, y1)):  # raised lips on both faces of the rim
             sector((root - 0.45, root), (a - pitch / 2, a + pitch / 2), (lo, hi), body)

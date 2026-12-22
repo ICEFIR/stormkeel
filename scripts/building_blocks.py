@@ -94,6 +94,7 @@ BLOCKS: tuple[Material, ...] = (
     Material("brass_plate", "Brass Plate", (*FAMILY, "upright_slab", "wall"), _r(8, "CCC", "CNC", "CCC", C="copper_ingot", N="gold_nugget"), stone_tool=True),
     Material("brass_window", "Brass Window", ("block", "pane"), _r(4, "PGP", "GLG", "PGP", P=f"{NS}:brass_plate", G="glass", L="glowstone_dust"), pane_edge="brass_plate", light=13),
     Material("red_canvas", "Red Canvas", ("block", "slab", "upright_slab"), _r(8, "WWW", "WSW", "WWW", W="red_wool", S="string"), tool="axe"),
+    Material("crimson_canvas", "Crimson Canvas", ("block",), _r(8, "CCC", "CDC", "CCC", C=f"{NS}:red_canvas", D="black_dye"), tool="axe"),
     Material("red_canvas_seam", "Red Canvas Seam", ("block", "slab", "upright_slab"), _r(8, "CCC", "CSC", "CCC", C=f"{NS}:red_canvas", S="string"), "seam", tool="axe"),
     Material("cream_plaster", "Cream Plaster", ("block", "upright_slab"), _r(8, "CSC", "SCS", "CSC", C="calcite", S="smooth_sandstone")),
     Material("oxblood_panel", "Oxblood Panel", ("block",), _r(8, "PPP", "PDP", "PPP", P="dark_oak_planks", D="red_dye"), tool="axe"),
@@ -147,7 +148,6 @@ _SIDES = ("north", "east", "south", "west")
 # Turns of a model whose front is north and whose head is up, by the front and the head they give, as in vanilla's jigsaw block.
 ORIENTATIONS = {f"{side}_up": (0, 90 * i) for i, side in enumerate(_SIDES)} | {f"down_{side}": (90, 90 * i) for i, side in enumerate(_SIDES)} | {f"up_{side}": (270, 90 * i + 180) for i, side in enumerate(_SIDES)}
 FROM_UP = {"up": (0, 0), "down": (180, 0), "north": (90, 0), "east": (90, 90), "south": (90, 180), "west": (90, 270)}   # turns of a model that points up
-OPENINGS = ("up", "right", "down", "left")   # where a crystal window runs on into the next one, as seen from its front
 SHAPE_DEFAULTS: dict[str, dict[str, str]] = {
     "block": {}, "stairs": {"facing": "north", "half": "bottom", "shape": "straight"}, "slab": {"type": "bottom"}, "upright_slab": {"side": "north"}, "wall": dict.fromkeys(_SIDES, "none") | {"up": "true"},
     "pane": dict.fromkeys(_SIDES, "false"), "trapdoor": {"facing": "north", "half": "bottom", "open": "false", "powered": "false"}, "panel": {"facing": "north"},
@@ -157,7 +157,7 @@ SHAPE_DEFAULTS: dict[str, dict[str, str]] = {
 
 def default_state(m: Material, shape: str) -> dict[str, str]:
     """All properties of a newly placed block, water aside. A GameTest holds this against the registry."""
-    look = {STATES[m.cube][0]: STATES[m.cube][2]} if m.cube in STATES else {"column": {"axis": "y"}, "foot": {"facing": "down"}, "framed": {"facing": "north"} | dict.fromkeys(OPENINGS, "false")}.get(m.cube, {}) if shape == "block" else {}
+    look = {STATES[m.cube][0]: STATES[m.cube][2]} if m.cube in STATES else {"column": {"axis": "y"}, "foot": {"facing": "down"}, "framed": {"facing": "north"}}.get(m.cube, {}) if shape == "block" else {}
     if m.cube == "vein":
         look |= {"axis": "z", "vein": "point_down"}
     if m.cube in ("line", "trim"):
@@ -272,15 +272,11 @@ def _cube(m: Material) -> tuple[Json, dict[str, Json]]:
                     plate["elements"].append({"from": [0, 0, 0], "to": [16, 16, 16], "faces": {"north": {"texture": "#glow", "cullface": "north"}}} | _shining(15))
                 models[f"{m.id}_{sign}{end}"] = plate
         return {"variants": {f"lit={str(bool(end)).lower()},orientation={o},sign={sign}": _use(f"{m.id}_{sign}{end}", x, y) for o, (x, y) in ORIENTATIONS.items() for sign in RUNES for end in ("", "_lit")}}, models
-    if m.cube == "framed":
-        variants, models = {}, {}
-        for k in range(16):
-            opened = ",".join(f"{side}={str(bool(k >> i & 1)).lower()}" for i, side in enumerate(OPENINGS))
-            model = models[f"{m.id}_{k}"] = _box_model({"front": f"{m.id}_{k}", "back": m.end, "side": m.end}, False)
-            model["render_type"], model["textures"]["glow"] = "minecraft:cutout", _tex(f"{m.id}_{k}_glow")
-            model["elements"].append({"from": [0, 0, 0], "to": [16, 16, 16], "faces": {"south": {"texture": "#glow", "cullface": "south"}}} | _shining(12))   # the pane is softer than a lamp
-            variants |= {f"facing={f},{opened}": _use(f"{m.id}_{k}", 0, y) for f, y in (("south", 0), ("west", 90), ("north", 180), ("east", 270))}
-        return {"variants": variants}, models
+    if m.cube == "framed":   # the client joins the picture on its front to that of its neighbours
+        model = _box_model({"front": m.id, "back": m.end, "side": m.end}, False)
+        model["render_type"], model["textures"]["glow"] = "minecraft:cutout", _tex(f"{m.id}_glow")
+        model["elements"].append({"from": [0, 0, 0], "to": [16, 16, 16], "faces": {"south": {"texture": "#glow", "cullface": "south"}}} | _shining(12))   # the pane is softer than a lamp
+        return {"variants": {f"facing={f}": _use(m.id, 0, y) for f, y in (("south", 0), ("west", 90), ("north", 180), ("east", 270))}}, {m.id: model}
     return {"variants": {"": _use(m.id)}}, {m.id: _model("cube_all", {"all": m.id}, m.clear)}
 
 
@@ -656,7 +652,7 @@ SHAPES = {"block": _cube, "stairs": _stairs, "slab": _slab, "upright_slab": _upr
 def _item(m: Material, shape: str) -> Json:
     if shape == "pane":
         return {"parent": "minecraft:item/generated", "textures": {"layer0": _tex(m.id)}} | ({"render_type": "minecraft:translucent"} if m.clear else {})
-    look = {"heat": "_2", "tone": "_calm", "lamps": "_0", "vein": "_point_down_calm", "framed": "_0", "rune": "_flame", "inlay": "_dull", "fitting": {"crystal_spire": "_tip", "ceramic_barrel": "_muzzle", "petal_hinge": "_drum"}.get(m.id, ""), "line": "_2", "half_line": "_2", "lights": "_white", "clock": "_whole", "great_clock": "_whole", "net": "_heap"}.get(m.cube, "")
+    look = {"heat": "_2", "tone": "_calm", "lamps": "_0", "vein": "_point_down_calm", "rune": "_flame", "inlay": "_dull", "fitting": {"crystal_spire": "_tip", "ceramic_barrel": "_muzzle", "petal_hinge": "_drum"}.get(m.id, ""), "line": "_2", "half_line": "_2", "lights": "_white", "clock": "_whole", "great_clock": "_whole", "net": "_heap"}.get(m.cube, "")
     out: Json = {"parent": _tex((m.id if m.cube != "half_line" else "crystal_conduit") + look)} if m.cube in ("line", "half_line") else {"parent": _tex(block_id(m, shape) + {"wall": "_inventory", "trapdoor": "_bottom", "steep_slope": "_lower", "shallow_slope": "_lower"}.get(shape, "") + (look if shape in ("block", "panel") else ""))}
     if m.cube in ("line", "half_line", "trim", "half_trim"):   # seen from above, as large as a block's icon
         size = 0.6 if m.cube.startswith("half") else 1.0
