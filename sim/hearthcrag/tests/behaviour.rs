@@ -742,7 +742,13 @@ fn soak_ten_minutes_stays_finite() {
                 ships.extend(world.break_blocks(ship, &hits).unwrap().severed);
             }
         }
+        let ages: Vec<_> = world.bodies().map(|(h, b)| (h, b.age())).collect();
         world.step();
+        assert_eq!(world.stats.faults, 0, "tick {tick}");
+        for (h, age) in ages {
+            let lived = world.get(h).map_or(1.0, |b| b.age() - age);
+            assert_eq!(lived, 1.0, "tick {tick}: a ship lost time");
+        }
         for (_, b) in world.bodies() {
             assert!(b.is_finite(), "tick {tick}: {:?} {:?}", b.pos, b.vel);
             let inside = b.pos.y > 0.0 && b.pos.x.abs() < 121.0 && b.pos.z.abs() < 121.0;

@@ -228,6 +228,8 @@ struct Buffers {
     solved: Vec<Mover>,
     /// Velocities to go on with once overlap is pushed apart.
     kept: Vec<(DVec3, DVec3)>,
+    /// Ages at the start of the tick.
+    ages: Vec<u64>,
     /// Attitudes before the substep.
     turned: Vec<DQuat>,
     crushed: Vec<usize>,
@@ -270,16 +272,19 @@ impl Group {
     /// where they were in a straight line, as if there had been no contact.
     pub fn step(&mut self, env: &Env, terrain: &Terrain, parallel: bool) {
         self.bodies.iter_mut().for_each(|b| b.mark_sound());
+        self.work.ages.clear();
+        self.work.ages.extend(self.bodies.iter().map(|b| b.age));
         // A panic in here is a bug, but it must not take the ships with it.
         let run = AssertUnwindSafe(|| self.advance(env, terrain, parallel));
         let panicked = catch_unwind(run).is_err();
         if panicked || !self.bodies.iter().all(|b| b.is_sound()) {
             self.moved.clear();
-            for b in &mut self.bodies {
+            for (b, age) in self.bodies.iter_mut().zip(&self.work.ages) {
                 b.recover();
                 self.ledger.limited += b.limit_speed(b.limit);
                 let (vel, rim) = (b.vel, b.rim_speed());
                 b.move_by(vel, TICK);
+                b.age = age + SLICES as u64;
                 self.moved.push((vel * TICK, rim * TICK));
             }
             self.pairs.iter_mut().for_each(|p| p.state.expire(true));
@@ -288,7 +293,6 @@ impl Group {
         for b in &mut self.bodies {
             // The last turn and the last broken blocks may have shifted speeds a little.
             self.ledger.limited += b.limit_speed(b.limit);
-            b.age += SLICES as u64;
             b.note_pose();
             (b.force, b.torque) = (DVec3::ZERO, DVec3::ZERO);
         }
@@ -309,7 +313,7 @@ impl Group {
             let slices = self.next_step(env).min(left);
             // An impact may throw a body further than was searched for. Then the step is not taken; the
             // speeds it would have led to are known now, so search wider and step shorter.
-            if !self.substep(env, terrain, step_time(slices), retries > MAX_RETRIES) {
+            if !self.substep(env, terrain, slices, retries > MAX_RETRIES) {
                 retries += 1;
                 if retries == MAX_RETRIES {
                     for p in &mut self.pairs {
@@ -384,7 +388,8 @@ impl Group {
 
     /// Takes one substep, or returns false and changes nothing but the expected speeds. With `anyway` it
     /// takes the step whatever the speeds.
-    fn substep(&mut self, env: &Env, terrain: &Terrain, h: f64, anyway: bool) -> bool {
+    fn substep(&mut self, env: &Env, terrain: &Terrain, slices: u32, anyway: bool) -> bool {
+        let h = step_time(slices);
         let work = &mut self.work;
         let mut shed = 0.0;
         work.before.clear();
@@ -553,6 +558,7 @@ impl Group {
                 (work.before[i].0 + b.vel) * 0.5
             };
             b.move_by(linear, h);
+            b.age += slices as u64;
             work.shift.push(linear * h);
             self.moved[i].0 += linear * h;
             self.moved[i].1 += b.rim_speed() * h;

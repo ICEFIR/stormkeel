@@ -120,7 +120,7 @@ pub struct Body {
     pub(crate) worn: bool,
     /// Fastest any point of the ship may move this tick, m/s.
     pub(crate) limit: f64,
-    /// Substep slices lived through.
+    /// Substep slices the ship was moved through.
     pub(crate) age: u64,
     /// Host origin, attitude, velocity and spin when they were last known to be sound.
     sound: (DVec3, DQuat, DVec3, DVec3),
@@ -501,7 +501,7 @@ impl Body {
         known
     }
 
-    /// Ticks the ship has lived through, in full.
+    /// Ticks the ship was moved through. It counts substeps, so a part of a tick would show.
     pub fn age(&self) -> f64 {
         self.age as f64 / crate::group::SLICES as f64
     }

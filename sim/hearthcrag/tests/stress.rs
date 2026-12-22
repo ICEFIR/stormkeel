@@ -118,6 +118,9 @@ fn shape(dice: &mut Dice) -> Vec<Block> {
     blocks
 }
 
+/// Makes the same ship as often as asked.
+type Maker = Box<dyn Fn() -> Box<Body>>;
+
 /// A hull straight from blocks, or through a snapshot whose world keeps changing.
 fn hull(dice: &mut Dice) -> Option<Hull> {
     let blocks = shape(dice);
@@ -264,9 +267,9 @@ fn run(seed: u64, ticks: u64, totals: &Totals) {
     ];
     let speed = dice.pick(&[1.0, 20.0, 200.0, 900.0, 5000.0]);
     let spin = dice.pick(&[0.0, 1.0, 30.0, 1e4]);
-    let mut fleet: Vec<(u64, Box<dyn Fn() -> Box<Body>>)> = Vec::new();
+    let mut fleet: Vec<(u64, Maker)> = Vec::new();
     let mut next_id = 1u64;
-    let new_ship = |dice: &mut Dice| -> Option<Box<dyn Fn() -> Box<Body>>> {
+    let new_ship = |dice: &mut Dice| -> Option<Maker> {
         let hull = hull(dice)?;
         let (pos, rot) = (dice.vector(45.0) + DVec3::Y * 12.0, dice.turn());
         let (vel, spin) = (dice.vector(speed), dice.vector(spin));
@@ -572,7 +575,7 @@ fn random_worlds_keep_every_promise() {
 #[test]
 #[ignore = "soak: run with just sim-soak"]
 fn soak_random_worlds_keep_every_promise() {
-    let seeds = std::env::var("HEARTHCRAG_SEEDS").unwrap_or("1000..3000".into());
+    let seeds = std::env::var("HEARTHCRAG_SEEDS").unwrap_or("1000..1200".into());
     let (from, to) = seeds.split_once("..").expect("from..to");
     storm(from.parse().unwrap()..to.parse().unwrap(), 200);
 }

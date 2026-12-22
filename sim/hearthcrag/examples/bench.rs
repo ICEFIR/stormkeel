@@ -108,7 +108,8 @@ impl Bench {
         q.residual = q.residual.max(s.residual);
         q.stuck += s.stuck;
         q.faults += s.faults;
-        assert_eq!(s.faults, 0, "{name}: a tick had to be undone");
+        assert_eq!(s.faults, 0, "{name}: a tick went on without contact");
+        assert!(world.bodies().all(|(_, b)| b.age().fract() == 0.0));
         q.limited += s.limited;
         q.capped += s.capped;
     }
