@@ -31,6 +31,9 @@ import net.minecraft.world.level.block.state.properties.BlockStateProperties;
  * assembled or turned. A side runs on only into the same block in the same state. The materials whole hulls are made of stay
  * single: joined, they made the client build a chunk section more than twice as long after each broken block, and a ship in
  * battle loses blocks all the time.
+ *
+ * Create keeps these classes outside its `api` package. After an update of Create, check that this compiles, and look at gold beams
+ * and large panes from all six sides: whether Create still turns `getUpDirection` and `getRightDirection` around as noted there.
  */
 final class JoinedBlocks {
     private static final int UP = 1, RIGHT = 2, DOWN = 4, LEFT = 8, UP_RIGHT = 16, DOWN_RIGHT = 32, DOWN_LEFT = 64, UP_LEFT = 128;

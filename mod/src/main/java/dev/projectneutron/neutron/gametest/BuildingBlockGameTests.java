@@ -271,7 +271,7 @@ public final class BuildingBlockGameTests {
                 helper.setBlock(new BlockPos(1 + 2 * i, y, 2), wings.get(i));
             }
         }
-        helper.succeedWhen(() -> {
+        helper.startSequence().thenIdle(40).thenWaitUntil(() -> {   // not at once: light on its way may be right for a moment
             for (int i = 0; i < wings.size(); i++) {
                 for (int y : new int[] {1, 4}) {   // tests beside this one may add light, never take it
                     BlockPos front = helper.absolutePos(new BlockPos(1 + 2 * i, y, 1));
@@ -280,7 +280,7 @@ public final class BuildingBlockGameTests {
                     helper.assertTrue(sky == 15 && glow >= 5, wings.get(i) + " at height " + y + ": sky " + sky + ", glow " + glow);
                 }
             }
-        });
+        }).thenSucceed();
     }
 
     /** A player clicks `face` of the block at `clicked`, `at` within that block, looking `yaw`. */
