@@ -59,7 +59,7 @@ fn sanitize_clamp(v: f32, lo: f32, hi: f32, fallback: f32) -> f32 {
 pub struct PoliticsSim {
     /// Symmetric inter-bloc hostility/affinity matrix in `[-1000, 1000]`.
     pub relations: [[i16; PowerBlocId::COUNT]; PowerBlocId::COUNT],
-    /// Planetary lift-vein strain `[0.0, max_strain]` driven up by the mega-drills and down by the fae.
+    /// Average lift-vein strain of all towns, `[0.0, max_strain]`.
     pub harmonic_strain: f32,
     pub max_strain: f32,
     pub crisis_threshold: f32,
@@ -133,27 +133,34 @@ impl PoliticsSim {
         self.relations[b as usize][a as usize] = next;
     }
 
-    /// Advance macro geopolitical state by `hours` (e.g. `1.0` per macro hour tick).
-    pub fn step_hours(&mut self, hours: f32, drill_activity: f32, ilora_calm: f32) {
-        if !hours.is_finite() || hours <= 0.0 {
-            return;
-        }
-        let h = hours.clamp(0.0, 24.0);
+    /// The Strain of a town after `hours`. It climbs with the drills, the fae calm it, and it comes to rest at `rest`.
+    pub fn town_strain(&self, strain: f32, rest: f32, hours: f32, drill_activity: f32, ilora_calm: f32) -> f32 {
+        let h = sanitize_clamp(hours, 0.0, 24.0, 0.0);
         let d = sanitize_clamp(drill_activity, 0.0, 2.0, 1.0);
         let e = sanitize_clamp(ilora_calm, 0.0, 2.0, 1.0);
         let upper = sanitize_clamp(self.max_strain, 0.2, 1.0, 1.0);
-        let cur = sanitize_clamp(self.harmonic_strain, 0.05, upper, 0.25);
+        let cur = sanitize_clamp(strain, 0.05, upper, 0.25);
         let net = (self.drill_pressure_per_hour * d - self.ilora_stabilize_per_hour * e) * h;
-        // Mean-revert gently near upper/lower extremes so long servers oscillate organically.
-        let relief = if cur > upper * 0.78 {
+        let back = if cur > rest {
             -0.015 * h
         } else if cur < 0.22 {
             0.008 * h
         } else {
             0.0
         };
-        self.harmonic_strain = sanitize_clamp(cur + net + relief, 0.05, upper.min(0.98), cur);
-        self.strain_crisis_active = self.harmonic_strain >= self.crisis_threshold;
+        sanitize_clamp(cur + net + back, 0.05, upper.min(0.98), cur)
+    }
+
+    /// Advance macro geopolitical state by `hours` (e.g. `1.0` per macro hour tick). `average` is the Strain of all
+    /// towns together, `digging` that of the town with the mega-drills, which decides about the crisis.
+    pub fn step_hours(&mut self, hours: f32, average: f32, digging: f32) {
+        if !hours.is_finite() || hours <= 0.0 {
+            return;
+        }
+        let h = hours.clamp(0.0, 24.0);
+        self.harmonic_strain = sanitize_clamp(average, 0.0, 1.0, self.harmonic_strain);
+        let digging = sanitize_clamp(digging, 0.0, 1.0, self.harmonic_strain);
+        self.strain_crisis_active = digging >= self.crisis_threshold;
 
         let step_units = h.round().max(1.0) as i16;
         if self.strain_crisis_active {

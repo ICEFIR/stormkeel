@@ -154,6 +154,17 @@ mod tests {
             "do not add up" w.macro_world.works.sites[0].taken += 1;
             "do not add up" w.macro_world.works.sites[0].needed = 0;
             "cannot pay" w.macro_world.works.sites[0].budget = 0;
+            "strain: NaN" w.macro_world.cities[0].strain = f32::NAN;
+            "resting_strain: 1.5" w.macro_world.cities[0].resting_strain = 1.5;
+            "step: 0.5" w.macro_world.relief.step = 0.5;
+            "from: -1" w.macro_world.relief.from = -1.0;
+            "relief pays" w.macro_world.relief.pay = 1_001;
+            "carries nothing or goes nowhere" w.macro_world.relief.loads[0].goods = 0;
+            "carries nothing or goes nowhere" w.macro_world.relief.loads[0].goods = 81;
+            "carries nothing or goes nowhere" w.macro_world.relief.loads[0].city_idx = 999;
+            "has two loads of relief" w.macro_world.relief.loads[0].captain = w.macro_world.relief.loads[1].captain;
+            "relief" w.macro_world.relief.loads[0].arrives_at_hour = u64::MAX;
+            "share an id" w.macro_world.relief.loads[0].id = w.macro_world.works.sites[0].id;
             "are open" w.macro_world.works.opened = u64::MAX;
             "are open" w.macro_world.works.finished += 1;
             "are open" (w.macro_world.works.opened, w.macro_world.works.finished) = (u64::MAX, u64::MAX - 1);

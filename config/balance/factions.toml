@@ -2,12 +2,24 @@
 # starting relations of all 17 factions.
 # Loaded by `neutron-sim` (`politics.rs`, `world_graph.rs`, `ship_csp.rs`). Who they are: docs/design/world-bible.md.
 
+# Strain of every town, from 0 to 1. The world's Strain is the average of all towns, and the drill crisis follows the
+# town that drives the mega-drills. What a player notices: docs/design/war-and-upkeep.md.
 [harmonic_strain]
 initial = 0.28
+# These two decide how fast it climbs while nobody helps.
 drill_pressure_per_hour = 0.0045
 ilora_stabilize_per_hour = 0.0032
 crisis_threshold = 0.55
 max_strain = 1.0
+# What one delivery of relief takes off, and the Strain above which a town asks for it. 0 switches relief off.
+relief_step = 0.005
+relief_from = 0.40
+
+# Where Strain comes to rest, by kind of town. The same level for all makes every town like the next.
+[harmonic_strain.rest]
+mines = 0.78
+towns = 0.35
+fae = 0.20
 
 # Start relation of every pair without its own entry below.
 # Scale: -1000 (war) to 1000 (sworn allies). The first line that fits a pair counts.
