@@ -1,6 +1,5 @@
 package dev.projectneutron.neutron.client;
 
-import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import dev.projectneutron.neutron.net.ClientTrajectoryInterpolator;
@@ -22,7 +21,7 @@ import java.util.List;
  * Animated Blueprint Drydock Wireframes, and Interpolated Trajectory Actors (`Dist.CLIENT` only).
  *
  * Uses NeoForge `RenderLevelStageEvent` (`AFTER_TRANSLUCENT_BLOCKS`) with thread-safe bounded
- * snapshot state, exception-safe `PoseStack` scoping, and lazy `RenderType.lines()` acquisition
+ * snapshot state, camera-relative vertices, and lazy `RenderType.lines()` acquisition
  * so vanilla line batches are never prematurely flushed when nothing is visible.
  */
 public final class NeutronClientRenderer {
@@ -143,57 +142,49 @@ public final class NeutronClientRenderer {
         }
 
         Vec3 cam = event.getCamera().getPosition();
-        PoseStack poseStack = event.getPoseStack();
+        // Vertices are camera-relative: a float cannot hold absolute positions far from the origin.
+        Matrix4f mat = event.getPoseStack().last().pose();
         MultiBufferSource.BufferSource bufferSource = mc.renderBuffers().bufferSource();
         float timeSec = (level.getGameTime() + event.getPartialTick().getGameTimeDeltaPartialTick(false)) * 0.05f;
 
         VertexConsumer lines = null;
-        poseStack.pushPose();
-        try {
-            poseStack.translate(-cam.x, -cam.y, -cam.z);
-            Matrix4f mat = poseStack.last().pose();
-
-            for (NeutronBattleSnapshotPayload.ShieldDomeDto dome : shieldsCopy) {
-                Vec3 center = SubLevelAdapter.toWorldPos(level, dome.subLevelId(), new Vec3(dome.x(), dome.y(), dome.z()));
-                if (center == null || center.distanceToSqr(cam) > 256.0 * 256.0) {
-                    continue;
-                }
-                if (lines == null) {
-                    lines = bufferSource.getBuffer(RenderType.lines());
-                }
-                float[] rgba = colorForShieldType(dome.shieldType(), dome.integrityFrac(), timeSec);
-                drawHexShieldCage(lines, mat, (float) center.x, (float) center.y, (float) center.z, dome.radius(), rgba);
+        for (NeutronBattleSnapshotPayload.ShieldDomeDto dome : shieldsCopy) {
+            Vec3 center = SubLevelAdapter.toWorldPos(level, dome.subLevelId(), new Vec3(dome.x(), dome.y(), dome.z()));
+            if (center == null || center.distanceToSqr(cam) > 256.0 * 256.0) {
+                continue;
             }
-
-            for (NeutronBattleSnapshotPayload.DrydockHoloDto holo : drydocksCopy) {
-                Vec3 origin = SubLevelAdapter.toWorldPos(level, holo.subLevelId(), new Vec3(holo.x(), holo.y(), holo.z()));
-                if (origin == null || origin.distanceToSqr(cam) > 256.0 * 256.0) {
-                    continue;
-                }
-                if (lines == null) {
-                    lines = bufferSource.getBuffer(RenderType.lines());
-                }
-                float[] rgba = colorForEmpire(holo.empireStyle());
-                float scanY = (float) origin.y + 0.5f + ((timeSec * 2.2f) % 6.0f);
-                drawDrydockWireframe(lines, mat, (float) origin.x, (float) origin.y, (float) origin.z, 5.0f, 6.0f, scanY, rgba);
+            if (lines == null) {
+                lines = bufferSource.getBuffer(RenderType.lines());
             }
+            float[] rgba = colorForShieldType(dome.shieldType(), dome.integrityFrac(), timeSec);
+            drawHexShieldCage(lines, mat, center, cam, dome.radius(), rgba);
+        }
 
-            for (ActorSnapshot actor : actorSnapshots) {
-                Vec3 pos = SubLevelAdapter.toWorldPos(
-                    level,
-                    actor.subLevelId(),
-                    new Vec3(actor.x(), actor.y(), actor.z())
-                );
-                if (pos == null || pos.distanceToSqr(cam) > 384.0 * 384.0) {
-                    continue;
-                }
-                if (lines == null) {
-                    lines = bufferSource.getBuffer(RenderType.lines());
-                }
-                drawTracerSegment(lines, mat, (float) pos.x, (float) pos.y, (float) pos.z, actor.vx(), actor.vy(), actor.vz());
+        for (NeutronBattleSnapshotPayload.DrydockHoloDto holo : drydocksCopy) {
+            Vec3 origin = SubLevelAdapter.toWorldPos(level, holo.subLevelId(), new Vec3(holo.x(), holo.y(), holo.z()));
+            if (origin == null || origin.distanceToSqr(cam) > 256.0 * 256.0) {
+                continue;
             }
-        } finally {
-            poseStack.popPose();
+            if (lines == null) {
+                lines = bufferSource.getBuffer(RenderType.lines());
+            }
+            float[] rgba = colorForEmpire(holo.empireStyle());
+            drawDrydockWireframe(lines, mat, origin, cam, 5.0f, 6.0f, 0.5f + ((timeSec * 2.2f) % 6.0f), rgba);
+        }
+
+        for (ActorSnapshot actor : actorSnapshots) {
+            Vec3 pos = SubLevelAdapter.toWorldPos(
+                level,
+                actor.subLevelId(),
+                new Vec3(actor.x(), actor.y(), actor.z())
+            );
+            if (pos == null || pos.distanceToSqr(cam) > 384.0 * 384.0) {
+                continue;
+            }
+            if (lines == null) {
+                lines = bufferSource.getBuffer(RenderType.lines());
+            }
+            drawTracerSegment(lines, mat, pos, cam, actor.vx(), actor.vy(), actor.vz());
         }
 
         if (lines != null) {
@@ -221,15 +212,18 @@ public final class NeutronClientRenderer {
         };
     }
 
-    private static void drawHexShieldCage(
+    static void drawHexShieldCage(
         VertexConsumer vc,
         Matrix4f mat,
-        float cx,
-        float cy,
-        float cz,
+        Vec3 center,
+        Vec3 cam,
         float radius,
         float[] rgba
     ) {
+        Vec3 rel = center.subtract(cam);
+        float cx = (float) rel.x;
+        float cy = (float) rel.y;
+        float cz = (float) rel.z;
         int rings = 5;
         int segs = 12;
         for (int r = 1; r < rings; r++) {
@@ -267,14 +261,18 @@ public final class NeutronClientRenderer {
     private static void drawDrydockWireframe(
         VertexConsumer vc,
         Matrix4f mat,
-        float cx,
-        float baseY,
-        float cz,
+        Vec3 origin,
+        Vec3 cam,
         float halfW,
         float height,
-        float scanY,
+        float scanHeight,
         float[] rgba
     ) {
+        Vec3 rel = origin.subtract(cam);
+        float cx = (float) rel.x;
+        float baseY = (float) rel.y;
+        float cz = (float) rel.z;
+        float scanY = baseY + scanHeight;
         float x0 = cx - halfW, x1 = cx + halfW;
         float z0 = cz - halfW, z1 = cz + halfW;
         float y0 = baseY, y1 = baseY + height;
@@ -300,13 +298,16 @@ public final class NeutronClientRenderer {
     private static void drawTracerSegment(
         VertexConsumer vc,
         Matrix4f mat,
-        float x,
-        float y,
-        float z,
+        Vec3 pos,
+        Vec3 cam,
         float vx,
         float vy,
         float vz
     ) {
+        Vec3 rel = pos.subtract(cam);
+        float x = (float) rel.x;
+        float y = (float) rel.y;
+        float z = (float) rel.z;
         float tailScale = 0.08f;
         float[] color = new float[]{1.0f, 0.86f, 0.32f, 0.95f};
         emitLine(vc, mat, x, y, z, x - vx * tailScale, y - vy * tailScale, z - vz * tailScale, color);
