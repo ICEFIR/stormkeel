@@ -1,17 +1,17 @@
-//! Convex solids and the moment two of them first share volume.
-//!
-//! Convex solids are apart exactly when some face normal, or some product of two edges, separates them. For a
-//! straight move each of these axes leaves one stretch of overlap, and the solids meet where all stretches do.
+//! Convex solids, packed small. Two of them are apart exactly when some face normal, or some product of two edges,
+//! separates them.
 
 use std::io::Read;
 
-use glam::{DMat3, DVec3};
+use glam::DVec3;
 
 use crate::input::Numbers;
 use crate::tree::{Aabb, Tree};
 
 /// Solids must share more depth than this; flush faces do not.
 pub const TOUCH: f64 = 1e-4;
+/// Nothing thinner is taken, so that `TOUCH` never lets a whole part through.
+pub const THIN: f64 = 1e-3;
 const AXES: [DVec3; 3] = [DVec3::X, DVec3::Y, DVec3::Z];
 /// A solid that is a plain box along the axes; it needs no lists.
 const BOX: [u32; 4] = [u32::MAX; 4];
@@ -27,8 +27,8 @@ pub struct Solids {
 
 pub struct Solid<'a> {
     pub corners: &'a [DVec3],
-    normals: &'a [DVec3],
-    edges: &'a [DVec3],
+    pub normals: &'a [DVec3],
+    pub edges: &'a [DVec3],
 }
 
 /// Adds the directions that differ by more than their sign and length.
@@ -79,7 +79,14 @@ impl Solids {
             }
         }
         let tree = Tree::new(&boxes)?;
-        Ok(Solids { boxes, tree, lists, points })
+        let solids = Solids { boxes, tree, lists, points };
+        for i in 0..solids.boxes.len() as u32 {
+            let thick = thickness(&solids.get(i, &mut [DVec3::ZERO; 8]));
+            if thick < THIN {
+                return Err(format!("a solid near {:.3} is only {thick:.6} blocks thick, too thin to check (least {THIN})", solids.boxes[i as usize].lo));
+            }
+        }
+        Ok(solids)
     }
 
     /// One solid; `room` lends space for the corners of a plain box.
@@ -98,38 +105,10 @@ pub fn extent(points: &[DVec3], axis: DVec3) -> (f64, f64) {
     points.iter().map(|p| p.dot(axis)).fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| (lo.min(v), hi.max(v)))
 }
 
-/// Moment, 0 to 1, at which solid `a` first shares more than `depth` with the still solid `b`.
-///
-/// `start` holds the corners of `a` where the move begins, `turned` how `a` stands, `step` the whole move.
-pub fn first_shared(a: &Solid, start: &[DVec3], turned: &DMat3, step: DVec3, b: &Solid, depth: f64) -> Option<f64> {
-    let (mut from, mut to) = (0.0f64, 1.0f64);
-    let mut overlaps = |axis: DVec3| {
-        let ((a0, a1), (b0, b1), rate) = (extent(start, axis), extent(b.corners, axis), step.dot(axis));
-        for (gap, rate) in [(a1 - b0 - depth, rate), (b1 - a0 - depth, -rate)] {
-            // They overlap while gap + s * rate > 0.
-            if rate.abs() < 1e-12 {
-                if gap <= 0.0 {
-                    return false;
-                }
-            } else if rate > 0.0 {
-                from = from.max(-gap / rate);
-            } else {
-                to = to.min(-gap / rate);
-            }
-        }
-        from < to
-    };
-    let meet = b.normals.iter().all(|&n| overlaps(n))
-        && a.normals.iter().all(|&n| overlaps(*turned * n))
-        && a.edges.iter().all(|&e| {
-            let e = *turned * e;
-            b.edges.iter().all(|&f| {
-                let c = e.cross(f);
-                let size = c.length();
-                size <= 1e-6 || overlaps(c / size)
-            })
-        });
-    meet.then_some(from)
+/// Thickness of the thinnest side of a solid.
+fn thickness(s: &Solid) -> f64 {
+    let products = s.edges.iter().enumerate().flat_map(|(i, e)| s.edges[i + 1..].iter().map(|f| e.cross(*f))).filter(|c| c.length() > 1e-6).map(DVec3::normalize);
+    s.normals.iter().copied().chain(products).map(|n| extent(s.corners, n)).map(|(lo, hi)| hi - lo).fold(f64::INFINITY, f64::min)
 }
 
 #[cfg(test)]
@@ -146,15 +125,13 @@ mod tests {
         [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]].iter().flatten().map(|&i| c[i]).collect()
     }
 
-    fn read(points: &[DVec3]) -> Solids {
-        let raw: Vec<u8> = points.iter().flat_map(|p| p.to_array()).flat_map(f64::to_le_bytes).collect();
-        Solids::read(&[[points.len() / 24, 6, 4]], &mut Numbers::new(&raw[..], Some(points.len())).unwrap()).unwrap()
+    fn numbers(points: &[DVec3]) -> Numbers<std::io::Cursor<Vec<u8>>> {
+        let raw = points.iter().flat_map(|p| p.to_array()).flat_map(f64::to_le_bytes).collect();
+        Numbers::new(std::io::Cursor::new(raw), points.len(), Some(points.len())).unwrap()
     }
 
-    fn hit(a: &Solids, step: DVec3, b: &Solids) -> Option<f64> {
-        let (mut r, mut s) = ([DVec3::ZERO; 8], [DVec3::ZERO; 8]);
-        let (a, b) = (a.get(0, &mut r), b.get(0, &mut s));
-        first_shared(&a, a.corners, &DMat3::IDENTITY, step, &b, TOUCH)
+    fn read(points: &[DVec3]) -> Solids {
+        Solids::read(&[[points.len() / 24, 6, 4]], &mut numbers(points)).unwrap()
     }
 
     #[test]
@@ -167,20 +144,8 @@ mod tests {
     }
 
     #[test]
-    fn straight_moves_meet_at_the_exact_moment() {
-        let cube = read(&solid(DVec3::ZERO, DVec3::ONE, false));
-        let far = read(&solid(DVec3::new(3.0, 0.0, 0.0), DVec3::new(4.0, 1.0, 1.0), false));
-        assert!((hit(&cube, DVec3::X * 4.0, &far).unwrap() - (2.0 + TOUCH) / 4.0).abs() < 1e-12);
-        assert_eq!(hit(&cube, DVec3::X * 2.0, &far), None); // comes to rest flush against it
-        assert_eq!(hit(&cube, DVec3::new(4.0, -4.0, 0.0), &far), None);
-        assert_eq!(hit(&cube, DVec3::ZERO, &cube), Some(0.0));
-    }
-
-    #[test]
-    fn a_slope_is_not_taken_for_its_box() {
-        let wedge = read(&solid(DVec3::ZERO, DVec3::ONE, true));
-        let above = read(&solid(DVec3::new(0.7, 0.0, 0.7), DVec3::new(1.7, 1.0, 1.7), false));
-        assert_eq!(hit(&wedge, DVec3::ZERO, &above), None);
-        assert!((hit(&wedge, DVec3::X, &above).unwrap() - 0.4).abs() < 1e-3);
+    fn a_sliver_is_refused() {
+        let raw = |z: f64| Solids::read(&[[1, 6, 4]], &mut numbers(&solid(DVec3::ZERO, DVec3::new(1.0, 1.0, z), false)));
+        assert!(raw(0.002).is_ok() && raw(0.0009).is_err());
     }
 }

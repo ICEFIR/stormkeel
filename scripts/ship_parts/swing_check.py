@@ -4,7 +4,8 @@
 is done by the Rust program behind `ship_check`; `sim/ship-check/src/certify.rs` explains the proof.
 
 It takes nothing but boxes: whole blocks on the grid, or boxes of any size that stand square in their own part. A
-slab or stair given as a block counts as the whole block. Gears with teeth, round steps turned off the grid and
+slab or stair given as a block counts as the whole block. No box may be thinner than 0.001 blocks or carried farther
+than 100,000 blocks, and links that aim have no range. Gears with teeth, round steps turned off the grid and
 other slanted solids are not boxes. They are refused, never replaced by a box around them; follow them with
 `clearance.check_motion`, or give smaller boxes that together cover them.
 """
@@ -74,8 +75,12 @@ def certify(nodes: list[Node], points: Mapping[str, np.ndarray], ranges: Range, 
     Faces that only touch are clear when `gap` is 0. A pair that gets within a hundredth of a block without lying
     flush may count as contact. `fixed` stands in the ship, or in `frame` when it rides on that joint."""
     parts = {name: _boxes(name, p) for name, p in points.items()}
+    number = ship_check.is_number
+    place = lambda p: (type(p) is dict and p.keys() == {"part", "at", "pose", "gap"} and p["part"] in parts and type(p["at"]) is list and len(p["at"]) == 3 and all(map(number, p["at"]))
+                       and type(p["pose"]) is dict and p["pose"].keys() == ranges.keys() and all(map(number, p["pose"].values())) and number(p["gap"]))
     answer = ship_check.ask({"check": "certify", "nodes": ship_check.nodes_sent(nodes), "ranges": {k: (float(a), float(b)) for k, (a, b) in ranges.items()},
-                             "parts": [(k, len(b)) for k, b in parts.items()], "fixed": len(fixed.boxes), "frame": frame, "gap": float(gap)}, [*parts.values(), fixed.boxes])
+                             "parts": [(k, len(b)) for k, b in parts.items()], "fixed": len(fixed.boxes), "frame": frame, "gap": float(gap)},
+                            [ship_check.points("boxes", b, None, 2, 3) for b in (*parts.values(), fixed.boxes)], found=lambda v: type(v) is list and all(map(place, v)), closest=lambda v: v is None or place(v), proven=ship_check.is_number)
     out = Contacts((p["part"], np.array(p["at"]), p["pose"]) for p in answer["found"])
     if near := answer["closest"]:
         out.closest = Closest(near["part"], np.array(near["at"]), near["pose"], near["gap"])

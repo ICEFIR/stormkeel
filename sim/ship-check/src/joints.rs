@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use glam::{DAffine3, DMat3, DVec3};
 
+use crate::chain::WIDE;
 use crate::input::NodeSpec;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -80,8 +81,8 @@ impl Nodes {
             if s.scale.iter().any(|k| k.abs() != 1.0) {
                 return fail("only mirrored, never stretched");
             }
-            if s.at.iter().chain(s.slide.iter().flatten()).any(|v| v.abs() > 1e7) {
-                return fail("farther than 1e7 blocks away");
+            if s.at.iter().chain(s.slide.iter().flatten()).any(|v| v.abs() > WIDE) {
+                return fail(&format!("farther than {WIDE:e} blocks away"));
             }
             let drive = match (s.travel, s.slide, axis(&s.axis)) {
                 (false, ..) => None,
@@ -110,21 +111,6 @@ impl Nodes {
     pub fn carriers(&self, node: usize) -> impl Iterator<Item = usize> + '_ {
         std::iter::successors(Some(node), |&n| self.all[n].parent)
     }
-
-    /// Where a node stands before links are aimed; what a link carries does not follow its aim.
-    fn unaimed(&self, node: usize, value: &impl Fn(usize) -> f64) -> DAffine3 {
-        self.carriers(node).fold(DAffine3::IDENTITY, |inner, n| {
-            let n_ = &self.all[n];
-            n_.place * n_.drive.map_or(DAffine3::IDENTITY, |d| d.at(value(n))) * inner
-        })
-    }
-
-    pub fn world(&self, node: usize, value: &impl Fn(usize) -> f64) -> DAffine3 {
-        let m = self.unaimed(node, value);
-        let Some((target, axis, end)) = self.all[node].aim else { return m };
-        let d = back(&m).transform_point3(self.unaimed(target, value).translation) * end;
-        m * turn(axis, if axis == DVec3::X { -d.y } else { d.x }.atan2(d.z))
-    }
 }
 
 /// Values of every driven joint over time, straight between their corners.
@@ -138,19 +124,33 @@ impl Tracks {
             if nodes.all[n].drive.is_none() {
                 return Err(format!("track of {name:?}: this node is not a joint"));
             }
-            if track.is_empty() || track.windows(2).any(|w| w[0][0] > w[1][0]) {
-                return Err(format!("track of {name:?}: needs at least one corner, and its frames must rise"));
+            if track.is_empty() || track.windows(2).any(|w| w[0][0] >= w[1][0]) {
+                return Err(format!("track of {name:?}: needs at least one corner, and its frames must rise, without jumps"));
             }
-            if track.iter().flatten().any(|v| v.abs() > 1e7) {
-                return Err(format!("track of {name:?}: frames and values must stay within 1e7"));
+            if track.iter().flatten().any(|v| v.abs() > WIDE) {
+                return Err(format!("track of {name:?}: frames and values must stay within {WIDE:e} blocks or degrees"));
             }
             out[n] = Some(track);
         }
         Ok(Tracks(out))
     }
 
+    /// Whether a joint has different values at any two frames from `from` to `to`.
+    pub fn moves(&self, node: usize, from: f64, to: f64) -> bool {
+        let start = self.value(node, from);
+        start != self.value(node, to) || self.0[node].iter().flatten().any(|c| from < c[0] && c[0] < to && c[1] != start)
+    }
+
     pub fn driven(&self, node: usize) -> bool {
         self.0[node].is_some()
+    }
+
+    /// Every frame at which a joint may change its rate.
+    pub fn corners(&self) -> Vec<f64> {
+        let mut all: Vec<f64> = self.0.iter().flatten().flatten().map(|c| c[0]).collect();
+        all.sort_by(f64::total_cmp);
+        all.dedup();
+        all
     }
 
     pub fn value(&self, node: usize, frame: f64) -> f64 {
@@ -170,6 +170,24 @@ impl Tracks {
 #[cfg(test)]
 pub mod tests {
     use super::*;
+
+    /// Places by plain multiplication, to hold the chains of the checks against.
+    impl Nodes {
+        /// Where a node stands before links are aimed; what a link carries does not follow its aim.
+        fn unaimed(&self, node: usize, value: &impl Fn(usize) -> f64) -> DAffine3 {
+            self.carriers(node).fold(DAffine3::IDENTITY, |inner, n| {
+                let n_ = &self.all[n];
+                n_.place * n_.drive.map_or(DAffine3::IDENTITY, |d| d.at(value(n))) * inner
+            })
+        }
+
+        pub fn world(&self, node: usize, value: &impl Fn(usize) -> f64) -> DAffine3 {
+            let m = self.unaimed(node, value);
+            let Some((target, axis, end)) = self.all[node].aim else { return m };
+            let d = back(&m).transform_point3(self.unaimed(target, value).translation) * end;
+            m * turn(axis, if axis == DVec3::X { -d.y } else { d.x }.atan2(d.z))
+        }
+    }
 
     pub fn spec(name: &str, parent: Option<&str>) -> NodeSpec {
         NodeSpec { name: name.into(), parent: parent.map(Into::into), mesh: None, at: [0.0; 3], scale: [1.0; 3], axis: String::new(), travel: false, slide: None, effect: false, aim: String::new(), aim_axis: 1.0 }
@@ -195,9 +213,9 @@ pub mod tests {
     #[test]
     fn tracks_run_straight_and_hold_their_ends() {
         let nodes = Nodes::new(vec![NodeSpec { slide: Some([1.0, 0.0, 0.0]), travel: true, ..spec("a", None) }]).unwrap();
-        let tracks = Tracks::new(&nodes, BTreeMap::from([("a".into(), vec![[1.0, 10.0], [3.0, 20.0], [3.0, 0.0], [4.0, 1.0]])])).unwrap();
-        assert_eq!([0.0, 1.0, 2.0, 3.0, 3.5, 9.0].map(|t| tracks.value(0, t)), [10.0, 10.0, 15.0, 0.0, 0.5, 1.0]);
-        assert!(Tracks::new(&nodes, BTreeMap::from([("a".into(), vec![[1.0, 0.0], [0.0, 0.0]])])).is_err());
+        let tracks = Tracks::new(&nodes, BTreeMap::from([("a".into(), vec![[1.0, 10.0], [3.0, 0.0], [4.0, 1.0]])])).unwrap();
+        assert_eq!([0.0, 1.0, 2.0, 3.0, 3.5, 9.0].map(|t| tracks.value(0, t)), [10.0, 10.0, 5.0, 0.0, 0.5, 1.0]);
+        assert!(Tracks::new(&nodes, BTreeMap::from([("a".into(), vec![[1.0, 0.0], [1.0, 1.0]])])).is_err());
         assert!(Tracks::new(&nodes, BTreeMap::from([("b".into(), vec![[1.0, 0.0]])])).is_err());
     }
 }

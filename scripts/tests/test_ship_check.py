@@ -56,12 +56,25 @@ class ShipCheckTests(unittest.TestCase):
         self.assertEqual(crossings(SPIKE, FLOOR), 1)
 
     def test_the_program_ends_with_an_error_and_never_a_panic(self) -> None:
-        for sent in (b"hello\n", b"\n", b"{}\n", b'{"check":"crossings","sets":[1],"others":1,"nudge_others":false}\n1234', b'{"check":"crossings","sets":[18446744073709551615],"others":9,"nudge_others":false}\n',
-                     b'{"check":"motion","nodes":[],"tracks":{},"stretches":[],"shown":[],"meshes":[["a",[[1,1,1]]]]}\n' + bytes(24)):
+        for sent in (b"hello\n", b"\n", b"{}\n", b'{"check":"crossings","sets":[1],"others":1,"nudge_others":false,"points":6}\n1234', b'{"check":"crossings","sets":[18446744073709551615],"others":9,"nudge_others":false,"points":6}\n',
+                     b'{"check":"motion","nodes":[],"tracks":{},"stretches":[],"shown":[],"meshes":[["a",[[1,1,1]]]],"points":1}\n' + bytes(24),
+                     b'{"check":"crossings","sets":[1],"others":1,"nudge_others":false,"points":5}\n' + bytes(120)):
             with self.subTest(sent):
                 done = subprocess.run([ship_check.program()], input=sent, capture_output=True)
                 self.assertEqual((done.returncode, done.stdout), (2, b""))
                 self.assertTrue(done.stderr.startswith(b"ship-check: "), done.stderr)
+
+    def test_a_helper_is_replaced_when_its_sources_change(self) -> None:
+        crossings(SPIKE, FLOOR)
+        first = ship_check._helper.pid
+        crossings(SPIKE, FLOOR)
+        self.assertEqual(ship_check._helper.pid, first)
+        ship_check._built_from = []  # as if a source had another date now
+        self.assertEqual(crossings(SPIKE, FLOOR), 1)
+        self.assertNotEqual(ship_check._helper.pid, first)
+
+    def test_a_program_built_from_other_sources_does_not_serve(self) -> None:
+        self.assertEqual(subprocess.run([ship_check.program(), "--serve", str(SCRIPTS)], stdin=subprocess.DEVNULL, capture_output=True).returncode, 3)
 
     @unittest.skipUnless(hasattr(os, "fork"), "needs fork")
     def test_the_helper_ends_with_a_killed_parent_whatever_its_workers_do(self) -> None:

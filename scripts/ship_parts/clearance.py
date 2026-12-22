@@ -19,12 +19,14 @@ from ship_parts.motion import Node, Pose, moved, world_matrices
 
 def crossings_each(moving: list[np.ndarray], fixed: np.ndarray) -> list[int]:
     """For every set of moving triangles, the number of pairs with `fixed` ones that pass through each other."""
+    moving, fixed = [ship_check.points("moving triangles", m, None, 3, 3) for m in moving], ship_check.points("fixed triangles", fixed, None, 3, 3)
     if not len(fixed) or not any(map(len, moving)):
         return [0] * len(moving)
     # The program keeps one side in memory: whichever is smaller. The moving side is nudged off the grid all the same.
     swap = len(moving) == 1 and len(moving[0]) > len(fixed)
     sets, others = ([fixed], moving[0]) if swap else (moving, fixed)
-    return ship_check.ask({"check": "crossings", "sets": [len(m) for m in sets], "others": len(others), "nudge_others": swap}, [*sets, others])
+    counts = lambda v: type(v) is list and len(v) == len(moving) and all(type(n) is int and n >= 0 for n in v)
+    return ship_check.ask({"check": "crossings", "sets": [len(m) for m in sets], "others": len(others), "nudge_others": swap}, [*sets, others], found=counts)["found"]
 
 
 def crossings(moving: np.ndarray, fixed: np.ndarray) -> int:
@@ -127,7 +129,7 @@ def _shown(s: Sweep, stretches: list[tuple[float, float]], gone: Callable[[float
             a, b = t0, t1
             while a < (m := (a + b) / 2) < b:
                 a, b = (m, b) if (name in hidden(m)) == before else (a, m)
-            out.append((i, name, b, t1) if before else (i, name, t0, b))
+            out.append((i, name, b, t1) if before else (i, name, t0, a))  # first and last moment it is there
     return out
 
 
@@ -135,20 +137,27 @@ def check_motion(s: Sweep, tracks: Tracks, stretches: list[tuple[float, float]] 
     """Every part of the tree against every part that moves relative to it, both sides of the ship on their own.
 
     Every pair of convex solids is tested for shared volume, so faces on the same grid lines and solids inside
-    one another count, and faces that only touch do not. Straight moves are exact along their whole path. A turn
-    is cut into chords that leave its arc by at most 0.005 blocks, so contact shallower than twice that, or between
-    solids thinner than that, can pass. Not compared: parts fixed to each other, and what `gone` hides, which must
-    not come and go again within one stretch. All stretches in one call share the work between the threads.
+    one another count, and faces that only touch do not. A pair passes only when it is proved clear all the way:
+    straight moves exactly, turns by limits on how far their paths can bend. Turning solids that come within about
+    0.0002 blocks without lying flush cannot be told from contact and are reported. Refused with an error: solids
+    thinner than 0.001 blocks, keys that jump on one frame, places beyond 100,000 blocks, and links whose target
+    comes too near to their pivot.
+
+    Not compared: parts fixed to each other, and what `gone` hides, which must not come and go again within one
+    stretch. A part that appears inside another counts, also when both then rest. All stretches in one call share the
+    work between the threads.
     """
     if stretches is None:
         ends = corners(tracks)
         stretches = list(zip(ends, ends[1:]))
     stretches = [(float(a), float(b)) for a, b in stretches]
-    used = {n.mesh: s.meshes[n.mesh].solids for n in s.nodes if n.mesh and not n.effect}
+    used = {n.mesh: [ship_check.points(f"solid of {n.mesh}", f, None, None, 3) for f in s.meshes[n.mesh].solids] for n in s.nodes if n.mesh and not n.effect}
+    real = lambda h: (type(h) is dict and h.keys() == {"stretch", "part", "into", "at"} and type(h["stretch"]) is int and 0 <= h["stretch"] < len(stretches) and h["part"] in s.by_name and h["into"] in s.by_name
+                      and ship_check.is_number(h["at"]) and stretches[h["stretch"]][0] <= h["at"] <= stretches[h["stretch"]][1])
     hits = ship_check.ask({
         "check": "motion", "nodes": ship_check.nodes_sent(s.nodes), "tracks": {k: [(float(f), float(v)) for f, v in t] for k, t in tracks.items()}, "stretches": stretches, "shown": _shown(s, stretches, gone),
         "meshes": [(k, [(sum(1 for _ in run), *shape) for shape, run in groupby(solids, lambda f: f.shape[:2])]) for k, solids in used.items()],
-    }, (f for solids in used.values() for f in solids))
+    }, [f for solids in used.values() for f in solids], found=lambda v: type(v) is list and all(map(real, v)))["found"]
     found: dict[tuple[str, str], list[float]] = {}
     for h in hits:
         found.setdefault((h["part"], h["into"]), []).append(h["at"])

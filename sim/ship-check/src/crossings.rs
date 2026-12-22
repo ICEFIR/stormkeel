@@ -92,7 +92,7 @@ mod tests {
     fn counted(sets: &[Vec<Triangle>], fixed: &[Triangle], threads: usize) -> Vec<u64> {
         let sizes: Vec<usize> = sets.iter().map(Vec::len).collect();
         let raw = [bytes(&sets.concat()), bytes(fixed)].concat();
-        count(&sizes, fixed.len(), false, &mut Numbers::new(&raw[..], Some(raw.len() / 24)).unwrap(), threads).unwrap()
+        count(&sizes, fixed.len(), false, &mut Numbers::new(&raw[..], raw.len() / 24, Some(raw.len() / 24)).unwrap(), threads).unwrap()
     }
 
     #[test]

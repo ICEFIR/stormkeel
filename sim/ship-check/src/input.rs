@@ -6,16 +6,26 @@ use std::io::{BufRead, Read};
 use glam::DVec3;
 use serde::Deserialize;
 
+use crate::chain::WIDE;
+
 /// Farther out than this, rounding could rival the tolerances.
-const FARTHEST: f64 = 1e7;
+const FARTHEST: f64 = WIDE;
 const POINT: usize = 24;
 const CHUNK: usize = POINT << 13;
 const EARLY: &str = "bad request: the numbers end too early";
 const LONGEST_HEADER: u64 = 1 << 28;
 
 #[derive(Deserialize)]
+pub struct Request {
+    /// Points that follow, as the sender counts them. A mismatch is refused before anyone waits for numbers.
+    pub points: usize,
+    #[serde(flatten)]
+    pub check: Check,
+}
+
+#[derive(Deserialize)]
 #[serde(tag = "check", rename_all = "lowercase", deny_unknown_fields)]
-pub enum Request {
+pub enum Check {
     /// `sets` of triangles, each against the same `others`. The sets stay in memory, the others stream by.
     Crossings {
         sets: Vec<usize>,
@@ -78,8 +88,11 @@ pub struct Numbers<R> {
 }
 
 impl<R: Read> Numbers<R> {
-    pub fn new(from: R, points: Option<usize>) -> Result<Self, String> {
+    pub fn new(from: R, sent: usize, points: Option<usize>) -> Result<Self, String> {
         let left = points.and_then(|n| n.checked_mul(POINT)).ok_or("bad request: more numbers than a computer can hold")?;
+        if points != Some(sent) {
+            return Err(format!("bad request: {sent} points are sent, but the pieces need {}", points.unwrap_or(0)));
+        }
         Ok(Self { from, bytes: Vec::new(), next: 0, left })
     }
 

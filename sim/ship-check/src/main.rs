@@ -1,11 +1,13 @@
 //! Checks that the moving parts of a ship model touch nothing. A tool for building ships; the game never runs it.
 //!
-//! `ship-check [--threads N] [--serve] < requests > answers`. Each request is a line of JSON and the numbers it
+//! `ship-check [--threads N] [--serve SIM] < requests > answers`. Each request is a line of JSON and the numbers it
 //! announces (`input.rs`); each answer is one line of JSON. Whoever sends them is `scripts/ship_parts/ship_check.py`.
-//! With `--serve` the program ends as soon as its input closes, also in the middle of a check, so it never outlives
-//! the script that asked.
+//! With `--serve SIM` the program first says `ready` if it was built from the sources in that folder and stops with
+//! exit code 3 if not. It ends as soon as its input closes, also in the middle of a check, so it never outlives the
+//! script that asked.
 
 mod certify;
+mod chain;
 mod crossings;
 mod input;
 mod joints;
@@ -14,6 +16,7 @@ mod motion;
 mod random;
 mod reach;
 mod solids;
+mod sources;
 mod tree;
 mod work;
 
@@ -21,7 +24,7 @@ use std::collections::BTreeMap;
 use std::io::{BufRead, Write, stdin, stdout};
 use std::process::{ExitCode, exit};
 
-use input::{Numbers, Request};
+use input::{Check, Numbers, Request};
 use joints::{Nodes, Tracks};
 use tree::Aabb;
 
@@ -36,20 +39,25 @@ fn json(value: impl serde::Serialize) -> Result<String, String> {
     serde_json::to_string(&value).map_err(|e| format!("cannot write the answer: {e}"))
 }
 
-/// A request whose numbers have all been read.
-type Check = Box<dyn FnOnce() -> Result<String, String>>;
+#[derive(serde::Serialize)]
+struct Found<T> {
+    found: Vec<T>,
+}
 
-fn prepare(request: Request, from: &mut impl BufRead, threads: usize) -> Result<Check, String> {
-    match request {
-        Request::Crossings { sets, others, nudge_others } => {
+/// A request whose numbers have all been read.
+type Job = Box<dyn FnOnce() -> Result<String, String>>;
+
+fn prepare(Request { points, check }: Request, from: &mut impl BufRead, threads: usize) -> Result<Job, String> {
+    match check {
+        Check::Crossings { sets, others, nudge_others } => {
             let count = total(sets.iter().copied().chain([others]), 3);
-            let found = crossings::count(&sets, others, nudge_others, &mut Numbers::new(from, count)?, threads)?;
-            Ok(Box::new(move || json(found)))
+            let found = crossings::count(&sets, others, nudge_others, &mut Numbers::new(from, points, count)?, threads)?;
+            Ok(Box::new(move || json(Found { found })))
         }
-        Request::Motion { nodes, tracks, stretches, shown, meshes } => {
+        Check::Motion { nodes, tracks, stretches, shown, meshes } => {
             let sizes = meshes.iter().flat_map(|(_, runs)| runs).map(|[n, faces, around]| n.checked_mul(*faces)?.checked_mul(*around));
             let count = sizes.collect::<Option<Vec<usize>>>().and_then(|s| total(s, 1));
-            let mut numbers = Numbers::new(from, count)?;
+            let mut numbers = Numbers::new(from, points, count)?;
             let meshes = meshes.into_iter().map(|(name, runs)| Ok((name, solids::Solids::read(&runs, &mut numbers)?))).collect::<Result<_, String>>()?;
             let nodes = Nodes::new(nodes)?;
             let tracks = Tracks::new(&nodes, tracks)?;
@@ -58,17 +66,22 @@ fn prepare(request: Request, from: &mut impl BufRead, threads: usize) -> Result<
                 seen.insert((stretch, nodes.find(&node)?), (from, to));
             }
             let moves = motion::Moves { nodes, tracks, meshes, stretches, shown: seen };
-            Ok(Box::new(move || json(moves.check(threads)?)))
+            Ok(Box::new(move || json(Found { found: moves.check(threads)? })))
         }
-        Request::Certify { nodes, ranges, parts, fixed, frame, gap } => {
-            let mut numbers = Numbers::new(from, total(parts.iter().map(|p| p.1).chain([fixed]), 2))?;
+        Check::Certify { nodes, ranges, parts, fixed, frame, gap } => {
+            let mut numbers = Numbers::new(from, points, total(parts.iter().map(|p| p.1).chain([fixed]), 2))?;
             let mut boxes = |n: usize| (0..n).map(|_| Ok(Aabb { lo: numbers.point()?, hi: numbers.point()? })).collect::<Result<Vec<_>, String>>().and_then(certify::Boxes::new);
             let parts = parts.into_iter().map(|(name, n)| Ok((name, boxes(n)?))).collect::<Result<_, String>>()?;
             let fixed = boxes(fixed)?;
-            let (swept, range) = certify::Swept::new(&Nodes::new(nodes)?, ranges, parts, fixed, frame.as_deref(), gap)?;
-            Ok(Box::new(move || json(swept.certify(range, threads))))
+            let (swept, range) = certify::Swept::new(Nodes::new(nodes)?, ranges, parts, fixed, frame.as_deref(), gap)?;
+            Ok(Box::new(move || json(swept.certify(range, threads)?)))
         }
     }
+}
+
+fn say(line: &str) -> Result<(), String> {
+    let mut out = stdout().lock();
+    writeln!(out, "{line}").and_then(|()| out.flush()).map_err(|e| format!("cannot write the answer: {e}"))
 }
 
 /// Waits for more input and leaves the program when there will be none.
@@ -80,14 +93,20 @@ fn until_closed() {
 }
 
 fn run() -> Result<(), String> {
-    let (mut threads, mut serve) = (THREADS, false);
+    let (mut threads, mut serve) = (THREADS, None);
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
-            "--serve" => serve = true,
+            "--serve" => serve = Some(args.next().ok_or("--serve needs the folder of the sources")?),
             "--threads" => threads = args.next().and_then(|n| n.parse().ok()).filter(|n| (1..=256).contains(n)).ok_or("--threads needs a number from 1 to 256")?,
-            _ => return Err(format!("unknown argument {arg:?}; usage: ship-check [--threads N] [--serve] < requests")),
+            _ => return Err(format!("unknown argument {arg:?}; usage: ship-check [--threads N] [--serve SIM] < requests")),
         }
+    }
+    if let Some(sim) = &serve {
+        if !sources::current(sim.as_ref()) {
+            exit(3);
+        }
+        say("ready")?;
     }
     loop {
         let check = {
@@ -97,10 +116,8 @@ fn run() -> Result<(), String> {
                 None => return Ok(()),
             }
         };
-        let watch = serve.then(|| std::thread::spawn(until_closed));
-        let answer = check()?;
-        let mut out = stdout().lock();
-        writeln!(out, "{answer}").and_then(|()| out.flush()).map_err(|e| format!("cannot write the answer: {e}"))?;
+        let watch = serve.as_ref().map(|_| std::thread::spawn(until_closed));
+        say(&check()?)?;
         if let Some(w) = watch {
             w.join().map_err(|_| "lost the input")?;
         }
