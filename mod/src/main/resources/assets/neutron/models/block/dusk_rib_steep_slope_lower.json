@@ -1,0 +1,10 @@
+{
+  "parent": "minecraft:block/block",
+  "loader": "neoforge:obj",
+  "model": "neutron:models/block/steep_slope_lower.obj",
+  "textures": {
+    "side": "neutron:block/dusk_rib",
+    "slant": "neutron:block/dusk_rib",
+    "particle": "neutron:block/dusk_rib"
+  }
+}
