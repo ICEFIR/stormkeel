@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "X ",
+    "X ",
+    "XX"
+  ],
+  "key": {
+    "X": {
+      "item": "neutron:dusk_rib"
+    }
+  },
+  "result": {
+    "id": "neutron:dusk_rib_steep_slope",
+    "count": 8
+  }
+}
