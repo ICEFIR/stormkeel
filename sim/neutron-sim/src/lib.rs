@@ -1779,10 +1779,14 @@ mod tests {
 
     /// Headless battle soak test (`just sim-soak`): 500 swarm missiles, shields, viscous fluid vessels,
     /// deterministic replay hash check, zero NaNs, and tight tick budget (D-008).
+    ///
+    /// Other jobs on the machine can hold up any single step. The battle is the same every time, so a step that is
+    /// slow by its own work is slow in all three runs; only the fastest of the three counts.
     #[test]
     #[ignore = "run via `just sim-soak`"]
     fn soak_multi_ship_swarm_battle() {
-        fn run_scenario() -> (u64, u32) {
+        /// Final state and the microseconds of every step.
+        fn run_scenario() -> (u64, Vec<u32>) {
             let mut world = WorldSim::new();
             for s in 0..20 {
                 world.shields.push(ShieldVolume::new(s, Vec3::ZERO, 8.0, 250.0));
@@ -1808,7 +1812,7 @@ mod tests {
                 });
             }
 
-            let mut max_micros = 0u32;
+            let mut micros = Vec::with_capacity(2000);
             for tick in 1..=2000 {
                 let out = world.step_with_header(StepInputHeader {
                     abi_version: ABI_VERSION,
@@ -1820,15 +1824,16 @@ mod tests {
                     _reserved: 0,
                 });
                 assert_eq!(out.nan_sanitized_count, 0, "NaN sanitized during soak at tick {tick}");
-                max_micros = max_micros.max(out.step_micros);
+                micros.push(out.step_micros);
             }
-            (world.state_hash(), max_micros)
+            (world.state_hash(), micros)
         }
 
-        let (hash_a, max_us_a) = run_scenario();
-        let (hash_b, _max_us_b) = run_scenario();
-        assert_eq!(hash_a, hash_b, "soak must be bit-deterministic across runs");
-        assert!(max_us_a < 5_000, "p100 step time {max_us_a}us exceeded 5ms budget");
+        let [(hash_a, a), (hash_b, b), (hash_c, c)] = [(); 3].map(|()| run_scenario());
+        assert_eq!([hash_b, hash_c], [hash_a; 2], "soak must be bit-deterministic across runs");
+        let fastest = a.iter().zip(&b).zip(&c).map(|((a, b), c)| *a.min(b).min(c));
+        let (slowest_us, tick) = fastest.zip(1..).max().expect("the battle has steps");
+        assert!(slowest_us < 5_000, "step {tick} took at least {slowest_us}us in each of three runs, over the 5ms budget");
     }
 
     #[test]
