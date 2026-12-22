@@ -23,9 +23,11 @@ HUMAN = {
     "slates": _family("deepslate_tile", "deepslate_tiles", tile="hull_lt", upright=OURS + "deepslate_tile_upright_slab"),
     "slate_mid": _family("deepslate_brick", "deepslate_bricks", tile="hull_lt"),
     "slate_worn": _family("tuff_brick", "tuff_bricks", tile="rock_lt"),
+    "tile_red": _family("brick", "bricks", tile="red_roof"),
+    "tile_worn": _family("granite", "granite", tile="red_roof"),
     "copper_cap": Kind("copper", CR + "waxed_weathered_copper_shingles", CR + "waxed_weathered_copper_shingle_slab", CR + "waxed_weathered_copper_shingle_stairs"),
     "brasswork": Kind("trim", OURS + "brass_plate", OURS + "brass_plate_slab", OURS + "brass_plate_stairs", OURS + "brass_plate_wall", upright=OURS + "brass_plate_upright_slab"),
-    "awning": Kind("canvas_red", OURS + "red_canvas", OURS + "red_canvas_slab"),
+    "awning": Kind("canvas_red", OURS + "red_canvas", OURS + "red_canvas_slab", upright=OURS + "red_canvas_upright_slab"),
     "post": Kind("oak_dk", MC + "stripped_dark_oak_log[axis=y]"),
     "beam": Kind("oak_dk", MC + "stripped_dark_oak_log[axis=?]"),   # runs along its facing
     "oak": _family("dark_oak", "dark_oak_planks", tile="oak_dk"),
@@ -39,6 +41,7 @@ HUMAN = {
 KINDS.update(HUMAN)
 # Everything else that stands, hangs, grows or lies about.
 THINGS = frozenset("""
+    red_concrete moss_block
     andesite barrel blast_furnace bookshelf brewing_stand cake campfire carrots cartography_table chain cherry_leaves chest chiseled_bookshelf
     cobblestone crafting_table create:fluid_pipe create:large_cogwheel create:red_sail create:white_sail create:yellow_sail dark_oak_door
     dark_oak_fence dark_oak_stairs dark_oak_trapdoor dirt flower_pot grass_block gravel hay_block ladder lantern lectern lightning_rod loom
@@ -173,14 +176,14 @@ class Side:
                 self.put(i, 1 + d, z - d // 2, "awning", "slab", SOUTH, d % 2 == 0)
 
 
-    def clock(self, u: int, z: int) -> None:
-        """White dial with brass corners, 3 x 3 blocks round (u, z); dark hands at three o'clock."""
-        for i in (-1, 0, 1):
-            for k in (-1, 0, 1):
-                self.put(u + i, 0, z + k, "brasswork" if i and k else thing("smooth_quartz"))
-        self.lay(u, 1, z + 1, "chain[axis=y]")
-        self.lay(u + 1, 1, z, "chain[axis=?]", EAST)
-        self.lay(u, 1, z, "polished_blackstone_button[face=wall,facing=?]")
+    def clock(self, z: int) -> None:
+        """Clock as wide as a tower of five blocks, its foot at `z`: a brass ring of twelve plates, one for each hour, and dark hands at three o'clock."""
+        for u in range(5):
+            for k in range(5):
+                if u in (0, 4) and k in (0, 4):
+                    continue   # the cut corners make it round
+                hand = (u, k) in ((2, 2), (2, 3), (3, 2))
+                self.put(u, 0, z + k, "brasswork" if u in (0, 4) or k in (0, 4) else "oak" if hand else thing("smooth_quartz"))
 
 
 # --- Roofs --------------------------------------------------------------------------------------------
@@ -191,6 +194,11 @@ def slate(a: int, b: int, high: float) -> str:
     patch = 0.5 * noise(a // 3, b // 2, 11) + 0.3 * noise((a + 1) // 2, b, 12) + 0.2 * noise(a, b, 13)
     t = 0.75 * high + 0.9 * (patch - 0.5)
     return "slates" if t < 0.02 else "slate_mid" if t < 0.40 else "slate_worn"
+
+
+def tile(a: int, b: int, high: float) -> str:
+    """A warmer roof of baked tiles, worn lighter in the same soft patches."""
+    return "tile_red" if slate(a, b, high) != "slate_worn" else "tile_worn"
 
 
 def gable_roof(g: Blocks, along: range, across: range, z: int, axis: str, steep: bool = False, main=slate, verge: str = "oak", cap: str = "slates", keep=lambda c: True) -> None:
@@ -239,7 +247,7 @@ def gable_roof(g: Blocks, along: range, across: range, z: int, axis: str, steep:
                     put(a, b, z + i - 1, "oak", "stairs", up, True, free=True)
 
 
-def dormer(front: Side, u: int, z: int, reach: int = 8) -> None:
+def dormer(front: Side, u: int, z: int, main: str = "slate_mid", cap: str = "slates", reach: int = 8) -> None:
     """Small gable with one window in a roof of 45 degrees, three blocks wide round `u`, standing on the wall. `z` is the plate."""
     base = z + 2
     for d in range(-1, reach):
@@ -250,17 +258,17 @@ def dormer(front: Side, u: int, z: int, reach: int = 8) -> None:
         for i in range(-2, 3):
             s = abs(i)
             side, back = (EAST, WEST) if i > 0 else (WEST, EAST)
-            kind = "slate_mid"
+            kind = main
             k = base + 2 - s
             if s == 0:
                 if base + 1 >= tile:
                     front.put(u, -d, base + 1, kind)
                 if base + 2 > tile:
-                    front.put(u, -d, base + 2, "slates", "slab")
+                    front.put(u, -d, base + 2, cap, "slab")
             elif k > tile or d <= 0:
                 front.put(u + i, -d, k, kind, "stairs", side)
                 if s == 1 and d > 0 and k - 1 > tile:
-                    front.put(u + i, -d, k - 1, "slate_mid")
+                    front.put(u + i, -d, k - 1, main)
     for k in range(z + 1, base + 1):
         for i in (-1, 1):
             front.put(u + i, 0, k, "cream")
@@ -327,24 +335,43 @@ def lookout(g: Blocks, x: range, y: range, z: int, seat: tuple[tuple[int, int], 
             lay(g, (mast[0] - i, mast[1], z + 8 - k), f"create:{colour}_sail[facing=?]")
 
 
-def chimney(g: Blocks, x: range, y: range, z: range, pots: int = 2) -> list[Cell]:
-    """Brick stack with a stone course under its pots. Returns the mouths that smoke."""
-    for i in x:
-        for j in y:
-            for k in z:
-                g.put(i, j, k, "chimney")
+def chimney(g: Blocks, x: range, y: range, z: range, kind: str = "brick") -> list[Cell]:
+    """Chimney of one of three kinds. Returns the mouths that smoke; `x` may be one or two blocks wide.
+
+    `brick`: a stack with a stone course and clay pots. `stone`: broad below, one slender shaft above the roof.
+    `copper`: a low brick stack that ends in a copper flue with a brass collar.
+    """
     top = z.stop
+
+    def course(k: int, what: str, *shape) -> None:
+        for i in x:
+            for j in y:
+                g.put(i, j, k, what, *shape)
+
+    if kind == "stone":
+        for k in range(z.start, top - 3):
+            course(k, "stone" if noise(k, x[0], 17) > 0.3 else "cobble")
+        for i in x[1:]:
+            for j in y:
+                g.put(i, j, top - 3, "stone", "stairs", EAST)
+        for k in range(top - 3, top):
+            g.put(x[0], y[0], k, "stone")
+        g.put(x[0], y[0], top, "cobble", "wall")
+        return [(x[0], y[0], top)]
+    if kind == "copper":
+        for k in range(z.start, top - 2):
+            course(k, "chimney")
+        course(top - 2, "stone", "slab")
+        g.put(x[0], y[0], top - 2, "brasswork")
+        for k in range(top - 1, top + 2):
+            lay(g, (x[0], y[0], k), "create:fluid_pipe[down=true,up=true,north=false,south=false,east=false,west=false]")
+        return [(x[0], y[0], top + 1)]
+    for k in z:
+        course(k, "stone" if k == top - 2 else "chimney")
     for i in x:
         for j in y:
-            g.put(i, j, top - 2, "stone")
-    mouths = [(i, j, top) for i in x for j in y][::max(1, len(x) * len(y) // pots)][:pots]
-    for i in x:
-        for j in y:
-            if (i, j, top) in mouths:
-                lay(g, (i, j, top), "flower_pot")
-            else:
-                g.put(i, j, top, "stone", "slab")
-    return mouths
+            lay(g, (i, j, top), "flower_pot")
+    return [(i, j, top) for i in x for j in y]
 
 
 # --- Inside -------------------------------------------------------------------------------------------

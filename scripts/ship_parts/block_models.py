@@ -100,6 +100,12 @@ class Models:
             c = _corners(np.zeros(3), np.array([1, 14 * P, 1]), "up")
             return [Face(_blender(c), _up(_flat(c, "up")), tex, "water" if name == "water" else "", "", True)]
         out = []
+        if name == "fluid_pipe":   # the mod joins one pipe to the next in code
+            for side in SIDES:
+                if f"{side}=true" in rest:
+                    skin, elements = self.files._model(f"create:block/fluid_pipe/connection/{side}")
+                    for el in elements:
+                        out += self._element(el, {}, skin, name)
         for choices in self._entries(state):
             e = choices[pick % len(choices)]
             skin, elements = self.files._model(e["model"])
@@ -112,7 +118,11 @@ class Models:
         x, y = e.get("x", 0), e.get("y", 0)
         turn = np.array([_turned(v, x, y) for v in ((1, 0, 0), (0, 1, 0), (0, 0, 1))], float)
         world = {side: next(n for n, (o, _, _) in SIDES.items() if o == _turned(out, x, y)) for side, (out, _, _) in SIDES.items()}
+        flat = {"xyz"[i] for i in range(3) if lo[i] == hi[i]}
         for side, f in el.get("faces", {}).items():
+            twin = {"north": ("z", "south"), "west": ("x", "east"), "down": ("y", "up")}.get(side)
+            if twin and twin[0] in flat and twin[1] in el["faces"]:
+                continue   # a leaf without thickness: its two faces lie in one plane and would shade each other black
             c = _corners(lo, hi, side)
             if "uv" in f:
                 u0, v0, u1, v1 = (k * P for k in f["uv"])

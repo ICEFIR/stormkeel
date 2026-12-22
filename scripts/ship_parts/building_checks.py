@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections import deque
+from math import floor
 
 from ship_parts.block_grid import AIR, STEP, Block, Blocks, Cell
 
@@ -58,9 +59,9 @@ def walk(g: Blocks, start: Cell, jump: bool = False) -> set[Spot]:
     while queue:
         x, y, h = queue.popleft()
         for dx, dy in (*STEP, (0, 0)):
-            for z in range(int(h) - 1, int(h) + 3):
+            for z in range(floor(h) - 1, floor(h) + 3):
                 for s in spots(x + dx, y + dy, z):
-                    climb = _ladder(g, x, y, int(h))
+                    climb = _ladder(g, x, y, floor(h))
                     if s not in seen and -1.0 <= s[2] - h <= (1.0 if climb else lift):
                         seen.add(s)
                         queue.append(s)
