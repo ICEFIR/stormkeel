@@ -8,7 +8,7 @@ use crate::digest::{Digest, Digested};
 use crate::hull::{Doubt, Hull};
 
 /// Version of the stored form. Older ones are refused, not guessed at.
-pub const VERSION: u32 = 6;
+pub const VERSION: u32 = 7;
 
 /// Length of the stored form in bytes.
 pub const RECORD_BYTES: usize = 4 + 6 * 4 + 21 * 8 + 3 * 4;

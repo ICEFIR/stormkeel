@@ -3,6 +3,7 @@ package dev.projectneutron.neutron.ship;
 import dev.projectneutron.neutron.ship.EngineWorld.Blocks;
 import dev.projectneutron.neutron.ship.EngineWorld.Edits;
 import dev.projectneutron.neutron.ship.EngineWorld.Material;
+import dev.projectneutron.neutron.ship.EngineWorld.Moving;
 import dev.projectneutron.neutron.ship.EngineWorld.Refused;
 import dev.projectneutron.neutron.ship.EngineWorld.Split;
 import org.joml.Quaterniond;
@@ -487,7 +488,12 @@ class EngineWorldChangesTest {
                 back.set(X + i % 5, Y + 1 + i / 5, Z + 5, 1);
             }
             Vector3d middle = new Vector3d(X + 2.5, Y + 3.5, Z + 5.5);
-            out.load(-7, 25 * 700, middle, X, Y, Z + 5);
+            Moving petal = new Moving();
+            for (int i = 0; i < 25; i++) {
+                petal.add(X + i % 5, Y + 1 + i / 5, Z + 5, 700);
+            }
+            assertEquals(middle, petal.middle(new Vector3d()));
+            out.load(-7, petal, middle, new Quaterniond(), X, Y, Z + 5);
             back.noLoad(-7, X, Y, Z + 5);
             EngineWorld.Ships ships = world.tick();
             double mass = ships.mass(0);
@@ -502,7 +508,7 @@ class EngineWorldChangesTest {
                 assertEquals(0, centre.distance(ships.centre(0, new Vector3d())), 1e-12);
                 assertEquals(new Vector3d(), ships.spin(0, new Vector3d()));
                 for (int step = 1; step <= 3; step++) {
-                    world.edit(1, moves.clear().load(-7, 25 * 700, new Vector3d(middle).add(0, 0, step), X, Y, Z + 5));
+                    world.edit(1, moves.clear().load(-7, petal, new Vector3d(middle).add(0, 0, step), new Quaterniond(), X, Y, Z + 5));
                     world.tick();
                     most = Math.max(most, centre.distance(ships.centre(0, new Vector3d())));
                     assertEquals(mass, ships.mass(0));
@@ -519,6 +525,65 @@ class EngineWorldChangesTest {
         }
     }
 
+    /** A foot of 3 x 1 x 3 at the middle of a disc of 33 x 1 x 33 with a barrel, as blocks. */
+    private static List<int[]> turret() {
+        List<int[]> cells = new ArrayList<>();
+        for (int i = 0; i < 33 * 33; i++) {
+            cells.add(new int[] {i % 33, 1, i / 33});
+        }
+        for (int i = 0; i < 60; i++) {
+            cells.add(new int[] {20 + i % 2, 2, 10 + i / 2});
+        }
+        return cells;
+    }
+
+    /** What the same push does to the spin of a ship with this turret on its foot, or with a load instead. */
+    private static Vector3d pushed(List<int[]> turret, Edits instead, boolean blocks) throws EngineFault {
+        try (EngineWorld world = EngineWorld.open(1, 0, 0)) {
+            Blocks ship = new Blocks();
+            for (int i = 0; i < 9; i++) {
+                ship.add(15 + i % 3, 0, 15 + i / 3, 1);
+            }
+            if (blocks) {
+                turret.forEach(c -> ship.add(c[0], c[1], c[2], 1 + c[1] % 2));
+            }
+            world.insert(1, MATERIALS, ship, new Vector3d(), new Quaterniond(), NONE, NONE);
+            if (instead != null) {
+                world.edit(1, instead);
+            }
+            EngineWorld.Ships ships = world.tick();
+            assertEquals(List.of(), ships.refused());
+            // So gentle that the air, which sees the box around the blocks only, makes no difference.
+            world.push(1, new Vector3d(17, -3, 12), new Vector3d(40, 30, -20));
+            return world.tick().spin(0, new Vector3d());
+        }
+    }
+
+    /** A turret that left the hull is as hard to turn as its blocks were, also after a quarter turn on its foot. */
+    @Test
+    void aWideTurretIsAsHardToTurnAsItsBlocks() throws EngineFault {
+        List<int[]> cells = turret();
+        Moving moving = new Moving();
+        cells.forEach(c -> moving.add(c[0], c[1], c[2], MATERIALS.get(c[1] % 2).kg()));
+        Vector3d middle = moving.middle(new Vector3d());
+        Vector3d should = pushed(cells, null, true);
+        Edits out = new Edits();
+        cells.forEach(c -> out.set(c[0], c[1], c[2], 0));
+        out.load(4, moving, middle, new Quaterniond(), 16, 0, 16);
+        assertEquals(0, should.distance(pushed(cells, out, true)), 1e-9 * should.length());
+        // A point lets it spin many times as fast.
+        Edits point = new Edits().load(4, moving.kg(), middle, 16, 0, 16);
+        assertTrue(pushed(cells, point, false).length() > 3 * should.length());
+
+        List<int[]> turned = cells.stream().map(c -> new int[] {c[2], c[1], 32 - c[0]}).toList();
+        Vector3d axis = new Vector3d(16.5, 0, 16.5);
+        Quaterniond quarter = new Quaterniond().rotationY(Math.PI / 2);
+        Vector3d now = quarter.transform(middle.sub(axis, new Vector3d())).add(axis);
+        should = pushed(turned, null, true);
+        Edits load = new Edits().load(4, moving, now, quarter, 16, 0, 16);
+        assertEquals(0, should.distance(pushed(turned, load, false)), 1e-9 * should.length());
+    }
+
     @Test
     void aLoadThatCannotBeIsRefused() throws EngineFault {
         try (EngineWorld world = EngineWorld.open(1, 0, 0)) {
@@ -531,6 +596,14 @@ class EngineWorldChangesTest {
             assertThrows(IllegalArgumentException.class, () -> edits.load(1, 1, new Vector3d(Double.NaN, Y, Z), X, Y, Z));
             assertThrows(IllegalArgumentException.class, () -> edits.load(1, 1, here, X, Y, Z + 1300));
             assertThrows(IllegalArgumentException.class, () -> world.damage(1, new Edits().noLoad(1, X, Y, Z)));
+            Moving none = new Moving();
+            assertThrows(IllegalArgumentException.class, () -> edits.load(1, none, here, new Quaterniond(), X, Y, Z));
+            assertThrows(IllegalStateException.class, () -> none.middle(new Vector3d()));
+            assertThrows(IllegalArgumentException.class, () -> none.add(X, Y, Z, 0));
+            Moving one = new Moving().add(X, Y, Z, 5);
+            assertThrows(IllegalArgumentException.class, () -> one.add(X, Y + 1300, Z, 5));
+            assertThrows(IllegalArgumentException.class, () -> edits.load(1, one, here, new Quaterniond(0, 0, 0, 2), X, Y, Z));
+            assertThrows(IllegalArgumentException.class, () -> edits.load(1, one, here, new Quaterniond(0, 0, 0, Double.NaN), X, Y, Z));
             // Outside of the box, which only the engine knows. The block in the same batch stays.
             world.edit(1, edits.set(X, Y, Z, 0).load(1, 1, here, X, Y - 1, Z));
             List<Refused> refused = world.tick().refused();

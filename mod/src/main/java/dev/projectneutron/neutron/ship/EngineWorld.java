@@ -1,6 +1,7 @@
 package dev.projectneutron.neutron.ship;
 
 import dev.projectneutron.neutron.sim.NativeSimLoader;
+import org.joml.Matrix3d;
 import org.joml.Quaterniond;
 import org.joml.Quaterniondc;
 import org.joml.Vector3d;
@@ -69,7 +70,7 @@ public final class EngineWorld implements AutoCloseable {
             + "rough: bits 64u64; "
             + "batch: ship u64, kind u32, sets u32, helm u32, at 3i32, loads u32, zero u32; "
             + "set: at 3i32, material u32; "
-            + "load: key u64, kg f64, point 3f64, on 3i32, zero u32; "
+            + "load: key u64, kg f64, point 3f64, own 6f64, on 3i32, zero u32; "
             + "ticked: abi u32, ships u32, tick u64, micros u32, refused u32, splits u32, ended u32, lost u32, zero u32, ids u64; "
             + "refused: batch u32, status u32, ship u64, at 3i32, zero u32; "
             + "split: ship u64, part u64; "
@@ -93,7 +94,7 @@ public final class EngineWorld implements AutoCloseable {
     static final int ROUGH_BYTES = 512;
     static final int BATCH_BYTES = 40;
     static final int SET_BYTES = 16;
-    static final int LOAD_BYTES = 56;
+    static final int LOAD_BYTES = 104;
     static final int TICKED_HEADER = 48;
     static final int REFUSED_BYTES = 32;
     static final int SPLIT_BYTES = 16;
@@ -378,8 +379,10 @@ public final class EngineWorld implements AutoCloseable {
         private int helmY;
         private int helmZ;
         private long[] keys = new long[4];
-        /** Weight and place of each load. */
-        private double[] weights = new double[16];
+        /** Weight, place and inertia of each load. */
+        private double[] weights = new double[40];
+        private final Matrix3d own = new Matrix3d();
+        private final Matrix3d turn = new Matrix3d();
         private int[] carriers = new int[12];
         private int loads;
 
@@ -417,8 +420,9 @@ public final class EngineWorld implements AutoCloseable {
         }
 
         /**
-         * Something that moves with the ship and is no block: a petal while it opens, cargo, fuel. It replaces the load with
-         * the same key and stays until it is replaced or taken away.
+         * Something that moves with the ship, is no block and has no size to speak of: cargo, fuel. What is wide, like a
+         * petal or a turret, needs the other call, or the ship turns far too easily. It replaces the load with the same key
+         * and stays until it is replaced or taken away.
          *
          * @param key   your name for it, one of its own on this ship
          * @param at    where its middle is, in ship coordinates
@@ -436,11 +440,55 @@ public final class EngineWorld implements AutoCloseable {
                 && Math.abs(atZ - z - 0.5) <= MAX_LOAD_REACH)) {
                 throw new IllegalArgumentException("A load is too far from the cell that carries it: " + atX + ", " + atY + ", " + atZ);
             }
+            own.zero();
             return addLoad(key, kg, atX, atY, atZ, x, y, z);
+        }
+
+        /**
+         * The same for blocks that left the hull and move on their own: a petal, a ring, a turret. In the batch that takes
+         * them away, with their middle where it was and no turn, the ship stays as heavy, as balanced and as hard to turn as
+         * before. Send it again whenever it has moved.
+         *
+         * @param at   where its middle is now, in ship coordinates
+         * @param turn how it is turned now against the way it lay when it was added up, along the axes of the ship
+         */
+        public Edits load(long key, Moving what, Vector3dc at, Quaterniondc turn, int x, int y, int z) {
+            double qx = turn.x();
+            double qy = turn.y();
+            double qz = turn.z();
+            double qw = turn.w();
+            double length = qx * qx + qy * qy + qz * qz + qw * qw;
+            // Written so that something that is not a number fails too.
+            if (!(Math.abs(length - 1) < 1e-3)) {
+                throw new IllegalArgumentException("The turn of a load is no rotation: " + qx + ", " + qy + ", " + qz + ", " + qw);
+            }
+            load(key, what.kg(), at, x, y, z);
+            double scale = 2 / length;
+            this.turn.set(
+                1 - scale * (qy * qy + qz * qz), scale * (qx * qy + qz * qw), scale * (qx * qz - qy * qw),
+                scale * (qx * qy - qz * qw), 1 - scale * (qx * qx + qz * qz), scale * (qy * qz + qx * qw),
+                scale * (qx * qz + qy * qw), scale * (qy * qz - qx * qw), 1 - scale * (qx * qx + qy * qy)
+            );
+            what.inertia(own);
+            this.turn.mul(own, own);
+            own.mul(this.turn.transpose());
+            putOwn(loads - 1);
+            return this;
+        }
+
+        private void putOwn(int load) {
+            int i = load * 10 + 4;
+            weights[i] = own.m00;
+            weights[i + 1] = own.m11;
+            weights[i + 2] = own.m22;
+            weights[i + 3] = own.m01;
+            weights[i + 4] = own.m12;
+            weights[i + 5] = own.m20;
         }
 
         /** Takes a load away. Name the cell that carried it, or any other in the box of the ship. */
         public Edits noLoad(long key, int x, int y, int z) {
+            own.zero();
             return addLoad(key, 0, x + 0.5, y + 0.5, z + 0.5, x, y, z);
         }
 
@@ -450,14 +498,15 @@ public final class EngineWorld implements AutoCloseable {
             }
             if (loads == keys.length) {
                 keys = Arrays.copyOf(keys, loads * 2);
-                weights = Arrays.copyOf(weights, loads * 8);
+                weights = Arrays.copyOf(weights, loads * 20);
                 carriers = Arrays.copyOf(carriers, loads * 6);
             }
             keys[loads] = key;
-            weights[loads * 4] = kg;
-            weights[loads * 4 + 1] = atX;
-            weights[loads * 4 + 2] = atY;
-            weights[loads * 4 + 3] = atZ;
+            weights[loads * 10] = kg;
+            weights[loads * 10 + 1] = atX;
+            weights[loads * 10 + 2] = atY;
+            weights[loads * 10 + 3] = atZ;
+            putOwn(loads);
             carriers[loads * 3] = x;
             carriers[loads * 3 + 1] = y;
             carriers[loads * 3 + 2] = z;
@@ -475,6 +524,84 @@ public final class EngineWorld implements AutoCloseable {
 
         public int count() {
             return size / 4;
+        }
+    }
+
+    /**
+     * Blocks that leave the hull together and then move on their own, added up: how heavy they are, where their middle is and
+     * how hard they are to turn around it. Give the weights that the ship had for them.
+     */
+    public static final class Moving {
+        /** All sums are counted from the first cell, so they are exact. */
+        private int fromX;
+        private int fromY;
+        private int fromZ;
+        private long kg;
+        private long sumX;
+        private long sumY;
+        private long sumZ;
+        private long sumXx;
+        private long sumYy;
+        private long sumZz;
+        private long sumXy;
+        private long sumYz;
+        private long sumZx;
+
+        /** A full cube in a cell of the ship. */
+        public Moving add(int x, int y, int z, int kg) {
+            if (kg <= 0 || this.kg + kg > MAX_LOAD_KG) {
+                throw new IllegalArgumentException("A load weighs more than 0 and up to " + MAX_LOAD_KG + " kg");
+            }
+            if (this.kg == 0) {
+                fromX = x;
+                fromY = y;
+                fromZ = z;
+            }
+            long dx = (long) x - fromX;
+            long dy = (long) y - fromY;
+            long dz = (long) z - fromZ;
+            if (Math.abs(dx) > MAX_LOAD_REACH || Math.abs(dy) > MAX_LOAD_REACH || Math.abs(dz) > MAX_LOAD_REACH) {
+                throw new IllegalArgumentException("Too far from the first cell: " + x + ", " + y + ", " + z);
+            }
+            this.kg += kg;
+            sumX += kg * dx;
+            sumY += kg * dy;
+            sumZ += kg * dz;
+            sumXx += kg * dx * dx;
+            sumYy += kg * dy * dy;
+            sumZz += kg * dz * dz;
+            sumXy += kg * dx * dy;
+            sumYz += kg * dy * dz;
+            sumZx += kg * dz * dx;
+            return this;
+        }
+
+        public double kg() {
+            return kg;
+        }
+
+        /** Its middle when it was added up, in ship coordinates. */
+        public Vector3d middle(Vector3d into) {
+            if (kg == 0) {
+                throw new IllegalStateException("It has no blocks");
+            }
+            return into.set(fromX + 0.5 + (double) sumX / kg, fromY + 0.5 + (double) sumY / kg, fromZ + 0.5 + (double) sumZ / kg);
+        }
+
+        /** Around its middle, as it was added up. Every cube adds a sixth of its weight of its own. */
+        private void inertia(Matrix3d into) {
+            double xx = about(sumXx, sumX, sumX);
+            double yy = about(sumYy, sumY, sumY);
+            double zz = about(sumZz, sumZ, sumZ);
+            double xy = -about(sumXy, sumX, sumY);
+            double yz = -about(sumYz, sumY, sumZ);
+            double zx = -about(sumZx, sumZ, sumX);
+            double cubes = kg / 6.0;
+            into.set(yy + zz + cubes, xy, zx, xy, xx + zz + cubes, yz, zx, yz, xx + yy + cubes);
+        }
+
+        private double about(long products, long a, long b) {
+            return products - (double) a * b / kg;
         }
     }
 
@@ -687,8 +814,8 @@ public final class EngineWorld implements AutoCloseable {
         }
         for (int i = 0; i < edits.loads; i++) {
             changes.putLong(edits.keys[i]);
-            for (int k = 0; k < 4; k++) {
-                changes.putDouble(edits.weights[i * 4 + k]);
+            for (int k = 0; k < 10; k++) {
+                changes.putDouble(edits.weights[i * 10 + k]);
             }
             for (int k = 0; k < 3; k++) {
                 changes.putInt(edits.carriers[i * 3 + k]);

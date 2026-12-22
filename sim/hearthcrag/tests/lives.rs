@@ -127,6 +127,7 @@ fn loads_come_back_whole_or_not_at_all() {
         at: DVec3::splat(2.0),
         on: [1; 3],
         kg,
+        own: [0.0; 6],
     };
     let all = [load(1, 1e9), load(2, 5.0)];
     assert!(all.iter().all(|&l| b.set_load(l)));
@@ -285,7 +286,8 @@ fn names_and_deaths_survive_crashes() {
                     key: roll(9),
                     at,
                     on,
-                    kg: 1.0 + roll(9000) as f64
+                    kg: 1.0 + roll(9000) as f64,
+                    own: [0.0; 6]
                 }));
                 b.engines.push(Engine {
                     at: on,
@@ -610,6 +612,7 @@ fn a_ship_put_right_keeps_moving_about_its_new_centre() {
         at: DVec3::new(102.0, 2.0, 2.0),
         on: [1; 3],
         kg: 1e6,
+        own: [0.0; 6],
     };
     let run = |bad: bool, first: bool| {
         let (mut world, h) = turning(DVec3::Z);
@@ -649,6 +652,7 @@ fn a_load_does_not_see_a_rounded_attitude() {
             at: DVec3::new(1026.0, 2.0, 2.0),
             on: [1; 3],
             kg: 1e8,
+            own: [0.0; 6]
         }));
         world.step().unwrap();
         world.get(h).unwrap().host_to_world(DVec3::ZERO)
@@ -683,6 +687,7 @@ fn nonsense_leaves_no_trace_in_any_order() {
                             at: DVec3::from_array(at),
                             on: [roll(4) as i32, 1, 1],
                             kg: roll(3) as f64 * 1e5,
+                            own: [0.0; 6],
                         };
                         assert!(a.set_load(load) && b.set_load(load));
                     }
@@ -743,6 +748,7 @@ fn a_ship_is_judged_when_it_is_finished() {
             at: DVec3::new(x as f64 + 1.5, 1.5, 1.5),
             on: [x + 1, 1, 1],
             kg: 100.0,
+            own: [0.0; 6],
         };
         let mut seen = Vec::new();
         for load_first in [false, true] {
@@ -782,6 +788,7 @@ fn a_ship_beyond_the_edge_is_refused_either_way() {
         at: DVec3::splat(1.5),
         on: [1; 3],
         kg: 100.0,
+        own: [0.0; 6],
     };
     let mut lost = ship([4; 3], DVec3::X * 2.0 * FAR);
     assert!(lost.set_load(load));

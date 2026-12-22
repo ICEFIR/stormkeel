@@ -164,19 +164,64 @@ impl State {
     }
 }
 
-/// Weight that is not a block: fuel in a tank, cargo, a machine in motion.
+/// Weight that is not a block: fuel in a tank, cargo, a machine in motion, a turret that left the hull.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Load {
     /// The host's name for it.
     pub key: u64,
-    /// Where it acts, in host coordinates.
+    /// Where its middle is, in host coordinates.
     pub at: DVec3,
     /// The cell that carries it: after a split the load goes where this cell goes.
     pub on: [i32; 3],
     pub kg: f64,
+    /// How hard it is to turn around its own middle: the inertia tensor in kg m² on ship axes as it lies now, by
+    /// its entries xx, yy, zz, xy, yz, zx. All 0 for a weight in one point.
+    pub own: [f64; 6],
 }
 
-digested!(Load { key, at, on, kg });
+digested!(Load {
+    key,
+    at,
+    on,
+    kg,
+    own
+});
+
+impl Load {
+    /// Whether some spread of this weight, nowhere farther than [`MAX_SIDES`] from its middle, is as hard to turn
+    /// as `own` says. Rounding may be off by [`SLACK`].
+    fn is_real(&self) -> bool {
+        if self.own == [0.0; 6] {
+            return true;
+        }
+        // How far it is spread along each axis: the sums of kg * x * x, kg * x * y and so on.
+        let [xx, yy, zz, xy, yz, zx] = self.own;
+        let spread = (xx + yy + zz) / 2.0;
+        if !(spread > 0.0 && spread <= self.kg * (MAX_SIDES as f64).powi(2)) {
+            return false;
+        }
+        // Along no line may it be negative. Then elimination meets no pivot below 0.
+        let slack = SLACK * spread;
+        let [a, b, c] = [xx, yy, zz].map(|v| spread - v + slack);
+        let (d, e, f) = (-xy, -yz, -zx);
+        let (b, e, c) = (b - d * d / a, e - d * f / a, c - f * f / a);
+        a > 0.0 && b > 0.0 && c - e * e / b > 0.0
+    }
+
+    /// Its own inertia, a hair larger, so that rounding makes no ship impossible to turn.
+    fn inertia(&self) -> DMat3 {
+        let [xx, yy, zz, xy, yz, zx] = self.own;
+        let more = SLACK * (xx + yy + zz);
+        DMat3::from_cols(
+            DVec3::new(xx + more, xy, zx),
+            DVec3::new(xy, yy + more, yz),
+            DVec3::new(zx, yz, zz + more),
+        )
+    }
+}
+
+/// Share by which the inertia of a load may be off, because the host turned it.
+const SLACK: f64 = 1e-12;
 
 /// Heaviest single load, kg.
 pub const MAX_LOAD_KG: f64 = 1e9;
@@ -295,6 +340,7 @@ impl Body {
         let mut props = self.hull.mass.props();
         for load in &self.loads {
             props.add_point(self.host_to_hull(load.at), load.kg);
+            props.inertia += load.inertia();
         }
         (self.com, self.mass, self.inertia) = (props.com, props.mass, props.inertia);
         self.inv_inertia = props.inertia.inverse();
@@ -352,8 +398,8 @@ impl Body {
 
     /// Sets a load, replacing the one with the same key; 0 kg takes it away. The ship keeps its motion.
     /// Returns false and changes nothing if the weight is no number from 0 to [`MAX_LOAD_KG`], the cell
-    /// that carries it is not in [`Hull::room`], or it acts more than [`MAX_SIDES`] blocks from that cell
-    /// along some axis.
+    /// that carries it is not in [`Hull::room`], it acts more than [`MAX_SIDES`] blocks from that cell
+    /// along some axis, or no body of that weight and up to that size could have its [`Load::own`] inertia.
     /// Whatever becomes of the ship, a load that was taken once passes this again.
     pub fn set_load(&mut self, load: Load) -> bool {
         if !self.takes_load(&load) {
@@ -369,7 +415,7 @@ impl Body {
         let far = (load.at - DVec3::from_array(load.on.map(|v| v as f64 + 0.5))).abs();
         let near = far.is_finite() && far.max_element() <= MAX_SIDES as f64 + 0.5;
         let carried = self.hull.is_inside(self.hull.to_hull(load.on));
-        near && carried && load.kg >= 0.0 && load.kg <= MAX_LOAD_KG
+        near && carried && load.kg >= 0.0 && load.kg <= MAX_LOAD_KG && load.is_real()
     }
 
     /// Notes a load that was checked. [`Body::follow_hull`] has to come after.

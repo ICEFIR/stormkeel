@@ -244,6 +244,7 @@ fn a_petal_that_opens_and_closes_takes_no_memory() {
         let mut out: Vec<u8> = head.chain(sets(petal, material)).collect();
         out.extend_from_slice(&5u64.to_le_bytes());
         put(&mut out, &[kg, x, 11.0, 15.5]);
+        put(&mut out, &[kg, kg, kg, 0.0, 0.0, 0.0]);
         out.extend(sets(&[[10, 0, 15]], 0));
         out
     };

@@ -142,7 +142,7 @@ class EngineWorldTest {
             assertEquals(208, record.capacity());
             // Version, then after the box: id, loads, blocks, fingerprint, tick; at the end, that it has moved.
             assertEquals(1, record.getInt(196));
-            assertEquals(6, record.getInt(0));
+            assertEquals(7, record.getInt(0));
             assertEquals(3, record.getLong(28));
             assertEquals(first.blocks(), record.getLong(44));
             assertEquals(first.fingerprint(), record.getLong(52));

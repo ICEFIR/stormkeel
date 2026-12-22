@@ -826,6 +826,7 @@ fn loaded(batch: Batch, loads: &[(u64, f64, [f64; 3], [i32; 3])]) -> Vec<u8> {
         out.extend_from_slice(&key.to_le_bytes());
         put(&mut out, &[*kg]);
         put(&mut out, at);
+        put(&mut out, &[0.0; 6]);
         out.extend_from_slice(&entry(*on, 0));
     }
     out
@@ -1183,6 +1184,19 @@ fn loads_belong_to_their_batch() {
         assert_eq!((mass, now), (2.0 * empty, centre), "{i}");
         assert_eq!(refused, Some((Status::Load as u32, load.3)), "{i}");
     }
+    // How hard it is to turn comes along, and has to be real too.
+    let own = |entries: [f64; 6]| {
+        let mut bytes = loaded(nothing.clone(), &[(7, empty, middle, on)]);
+        let mut six = Vec::new();
+        put(&mut six, &entries);
+        bytes[BATCH_BYTES + 40..][..48].copy_from_slice(&six);
+        seen(&bytes).2
+    };
+    assert_eq!(own([3.0, 4.0, 5.0, 0.1, 0.2, 0.3]), None);
+    let refused = Some((Status::Load as u32, on));
+    assert_eq!(own([3.0, 4.0, 9.0, 0.1, 0.2, 0.3]), refused);
+    assert_eq!(own([3.0, 4.0, 5.0, 0.1, f64::NAN, 0.3]), refused);
+    seen(&loaded(nothing.clone(), &[(7, empty, middle, on)]));
     let gone = [(9, 0.0, middle, on), (7, 0.0, middle, on)];
     let (mass, centre, _) = seen(&loaded(take(1), &gone));
     assert_eq!((mass, centre), (empty, middle));

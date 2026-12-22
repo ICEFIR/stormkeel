@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use glam::{DQuat, DVec3};
+use glam::{DMat3, DQuat, DVec3};
 use hearthcrag::body::{Body, Env, Load};
 use hearthcrag::digest::{Digest, Digested};
 use hearthcrag::hull::{Block, Hull, MIN_HELM_PART};
@@ -508,6 +508,7 @@ fn nobody_stores_a_ship_between_two_edits() {
         at: DVec3::ZERO,
         on: [0; 3],
         kg: 5.0,
+        own: [0.0; 6],
     };
     assert!(world.get_mut(ships[0]).unwrap().set_load(load));
     assert!(record(&world, 0).is_ok());
@@ -550,6 +551,254 @@ fn the_hash_knows_who_can_be_stored() {
     assert!(stores(&worlds[0]));
 }
 
+/// Middle and own inertia of solid cubes of the same weight, block by block.
+fn spread(cells: &[[i32; 3]], kg: f64) -> (DVec3, DMat3) {
+    let at = |c: &[i32; 3]| DVec3::from_array(c.map(|v| f64::from(v) + 0.5));
+    let middle = cells.iter().map(at).sum::<DVec3>() / cells.len() as f64;
+    let mut own = DMat3::ZERO;
+    for c in cells {
+        let r = at(c) - middle;
+        let outer = DMat3::from_cols(r * r.x, r * r.y, r * r.z);
+        own += DMat3::from_diagonal(DVec3::splat(r.length_squared() + 1.0 / 6.0)) - outer;
+    }
+    (middle, own * kg)
+}
+
+fn six(m: DMat3) -> [f64; 6] {
+    [
+        m.x_axis.x, m.y_axis.y, m.z_axis.z, m.x_axis.y, m.y_axis.z, m.z_axis.x,
+    ]
+}
+
+fn close(a: DMat3, b: DMat3, share: f64) -> bool {
+    let most = b.x_axis.x.max(b.y_axis.y).max(b.z_axis.z) * share;
+    (a - b).to_cols_array().iter().all(|v| v.abs() <= most)
+}
+
+/// What leaves the hull as a load weighs, balances and turns as it did as blocks, in every entry of the inertia. Turned
+/// by a quarter it does so too, compared with a ship that is built that way.
+#[test]
+fn a_turret_and_a_petal_turn_like_their_blocks() {
+    let kg = f64::from(palette().kg[1]);
+    // A wide disc on a narrow foot, with a long barrel at one side. It turns around the middle of the foot.
+    let foot = cells([15, 0, 15], [3, 1, 3]);
+    let mut turret = cells([0, 1, 0], [33, 1, 33]);
+    turret.extend(cells([20, 2, 5], [2, 2, 40]));
+    // The plate alone, which has no such side.
+    let plate = cells([0, 1, 0], [33, 1, 33]);
+    let deck = cells([0; 3], [60, 3, 30]);
+    let petal = cells([10, 3, 15], [33, 20, 1]);
+    let y = |[x, y, z]: [i32; 3]| [16 + (z - 16), y, 16 - (x - 16)];
+    // It lies down on the deck, around the edge of cells that its lowest row stands on.
+    let x = |[x, y, z]: [i32; 3]| [x, 3 + (15 - z), 15 + (y - 3)];
+    let up = DQuat::from_rotation_y(std::f64::consts::FRAC_PI_2);
+    let down = DQuat::from_rotation_x(std::f64::consts::FRAC_PI_2);
+    type Turn<'a> = &'a dyn Fn([i32; 3]) -> [i32; 3];
+    let cases: [(&[_], &[_], _, Turn, _); 3] = [
+        (&foot, &plate, [16, 0, 16], &y, up),
+        (&foot, &turret, [16, 0, 16], &y, up),
+        (&deck, &petal, [26, 2, 15], &x, down),
+    ];
+    for (i, (hull, moves, on, turn, by)) in cases.into_iter().enumerate() {
+        // The ship lies askew in the world.
+        let askew = DQuat::from_euler(glam::EulerRot::XYZ, 0.3, -1.1, 2.0);
+        let launch = |moving: &[[i32; 3]]| {
+            let block = |&at: &[i32; 3]| Block { at, material: 1 };
+            let all: Vec<_> = hull.iter().chain(moving).map(block).collect();
+            // With room for it however it is turned.
+            let hull = Hull::build_in([[-32; 3], [64; 3]], &all, palette()).unwrap();
+            let mut ship = Box::new(Body::new(
+                hull,
+                DVec3::new(30.0, -20.0, 10.0),
+                DQuat::IDENTITY,
+            ));
+            (ship.rot, ship.spin) = (askew, DVec3::new(0.02, 0.01, -0.03));
+            let mut world = space(1);
+            let h = world.insert(1, ship).unwrap();
+            (world, h)
+        };
+        let told = |world: &mut World, h| {
+            let b = world.get_mut(h).unwrap();
+            (b.mass(), b.world_inertia(), b.body().centre(), b.spin)
+        };
+        let (mut world, h) = launch(moves);
+        let (mass, inertia, centre, spin) = told(&mut world, h);
+        let (middle, own) = spread(moves, kg);
+        let load = |at, own, kg| Load {
+            key: 3,
+            at,
+            on,
+            kg,
+            own: six(own),
+        };
+        let weight = kg * moves.len() as f64;
+        world
+            .change(h, &away(moves), &[load(middle, own, weight)])
+            .unwrap()
+            .unwrap();
+        let out = told(&mut world, h);
+        assert_eq!((out.0, out.3), (mass, spin), "{i}");
+        assert!((out.2 - centre).length() < 1e-12, "{i}");
+        assert!(close(out.1, inertia, 1e-11), "{i}: {} {inertia}", out.1);
+        // A point instead would be far off, so this would tell.
+        world
+            .change(h, &[], &[load(middle, DMat3::ZERO, weight)])
+            .unwrap()
+            .unwrap();
+        assert!(!close(told(&mut world, h).1, inertia, 0.01), "{i}");
+
+        let turned: Vec<_> = moves.iter().map(|&c| turn(c)).collect();
+        let (mut twin, t) = launch(&turned);
+        let should = told(&mut twin, t);
+        let r = DMat3::from_quat(by);
+        let own = r * own * r.transpose();
+        let middle = spread(&turned, kg).0;
+        world
+            .change(h, &[], &[load(middle, own, weight)])
+            .unwrap()
+            .unwrap();
+        let now = told(&mut world, h);
+        assert_eq!(now.0, should.0);
+        assert!((now.2 - should.2).length() < 1e-12, "{i}");
+        assert!(close(now.1, should.1, 1e-11), "{i}: {} {}", now.1, should.1);
+        // Back as blocks it is that ship.
+        let blocks: Vec<_> = turned.iter().map(|&at| Block { at, material: 1 }).collect();
+        world
+            .change(h, &blocks, &[load(middle, DMat3::ZERO, 0.0)])
+            .unwrap()
+            .unwrap();
+        assert_eq!(told(&mut world, h).1, should.1, "{i}");
+    }
+}
+
+/// How hard a load is to turn is stored with it by the host, is in the hash and goes with the part that carries it.
+#[test]
+fn the_inertia_of_a_load_is_part_of_it() {
+    let kg = f64::from(palette().kg[1]);
+    let (middle, own) = spread(&cells([0, 9, 0], [20, 1, 5]), kg);
+    let load = |own: DMat3| Load {
+        key: 3,
+        at: middle,
+        on: [1, 1, 1],
+        kg: 100.0 * kg,
+        own: six(own),
+    };
+    let mut all = cells([0; 3], [4; 3]);
+    all.extend(cells([4, 0, 0], [4, 1, 1]));
+    all.extend(cells([8, 0, 0], [6, 6, 6]));
+    let mut world = space(1);
+    let h = world.insert(7, body(all, DVec3::ZERO)).unwrap();
+    world.grant(100..200);
+    let before = mark(world.get(h).unwrap());
+    world.change(h, &[], &[load(own * 0.5)]).unwrap().unwrap();
+    let half = mark(world.get(h).unwrap());
+    world.change(h, &[], &[load(own)]).unwrap().unwrap();
+    let whole = mark(world.get(h).unwrap());
+    assert!(before != half && half != whole);
+    world
+        .edit(h, &away(&cells([4, 0, 0], [4, 1, 1])))
+        .unwrap()
+        .unwrap();
+    world.step().unwrap();
+    let part = world.wreckage.splits[0].1[0];
+    assert_eq!(world.get(part).unwrap().loads(), [load(own)]);
+    let inertia = world.get_mut(part).unwrap().world_inertia();
+    assert!(inertia.x_axis.x > own.x_axis.x);
+
+    let mut again = restored(&world, 200);
+    for (_, b) in world.bodies() {
+        let (a, _) = again.bodies().find(|a| a.1.id() == b.id()).unwrap();
+        assert_eq!(mark(again.get(a).unwrap()), mark(b));
+        let now = again.get_mut(a).unwrap().world_inertia();
+        assert!(b.id() != 100 || now == inertia);
+    }
+    let b = world.get(part).unwrap();
+    let hull = || Hull::build_in(b.hull().room(), &b.hull().block_list(), palette()).unwrap();
+    let record = b.record(world.tick()).unwrap();
+    assert!(record.restore(hull(), b.loads()).is_ok());
+    assert!(record.restore(hull(), &[load(own * 0.5)]).is_err());
+    assert!(record.restore_anyway(hull(), &[load(-own)]).is_err());
+}
+
+/// Some weights in some places are always taken, however they are turned, also when they lie on a line. What no
+/// weights could give never is.
+#[test]
+fn only_real_bodies_are_loads() {
+    let mut roll = dice(5);
+    let mut ship = body(cells([0; 3], [2; 3]), DVec3::ZERO);
+    let mut take = |kg: f64, own: [f64; 6]| {
+        let at = DVec3::new(1.5, 0.5, 0.5);
+        let load = Load {
+            key: 1,
+            at,
+            on: [1, 0, 0],
+            kg,
+            own,
+        };
+        let before = mark(&ship);
+        let taken = ship.set_load(load);
+        assert!(taken || mark(&ship) == before);
+        let finite = ship.world_inertia().is_finite() && ship.is_finite();
+        assert!(finite, "{own:?}");
+        taken
+    };
+    let (mut flat, mut refused) = (0, 0);
+    for i in 0..20_000 {
+        let some = |roll: &mut dyn FnMut(i32) -> i32| f64::from(roll(2001) - 1000) / 1000.0;
+        let turn =
+            DQuat::from_xyzw(some(&mut roll), some(&mut roll), some(&mut roll), 1.01).normalize();
+        let count = 1 + roll(5);
+        let size = 10f64.powi(roll(6) - 3);
+        // The spread along three axes, from weights that may all lie on one or in a plane.
+        let mut spread = DMat3::ZERO;
+        let mut kg = 0.0;
+        for _ in 0..count {
+            let mut p = DVec3::new(some(&mut roll), some(&mut roll), some(&mut roll)) * size;
+            p.y *= f64::from(i % 3 / 2);
+            p.z *= f64::from((i % 3 + 1) / 2);
+            let one = 10f64.powi(roll(9) - 3);
+            kg += one;
+            spread += DMat3::from_cols(p * p.x, p * p.y, p * p.z) * one;
+        }
+        let trace = |m: DMat3| m.x_axis.x + m.y_axis.y + m.z_axis.z;
+        if trace(spread) == 0.0 {
+            continue;
+        }
+        let r = DMat3::from_quat(turn);
+        let own = |s: DMat3| {
+            let s = r * s * r.transpose();
+            six(DMat3::from_diagonal(DVec3::splat(trace(s))) - s)
+        };
+        assert!(take(kg, own(spread)), "{i}: {spread}");
+        flat += (i % 3 < 2) as u32;
+        // Less than nothing along one axis.
+        let axis = roll(3) as usize;
+        let mut less = spread;
+        less.col_mut(axis)[axis] -= spread.col(axis)[axis] + trace(spread) * 1e-6;
+        assert!(!take(kg, own(less)), "{i}: {less}");
+        refused += 1;
+    }
+    assert!(flat > 5000 && refused > 10_000, "{flat} {refused}");
+    let good = [2.0, 3.0, 4.0, 0.1, -0.1, 0.2];
+    assert!(take(1.0, good));
+    for (i, bad) in [f64::NAN, f64::INFINITY, -1.0, 1e300, 9.0]
+        .into_iter()
+        .enumerate()
+    {
+        // Beside the diagonal less than nothing is fine.
+        for k in 0..if bad == -1.0 { 3 } else { 6 } {
+            let mut own = good;
+            own[k] = bad;
+            assert!(!take(1.0, own), "{i} {k}");
+        }
+    }
+    // As far out as a ship can be, and not a bit farther. Nothing that weighs nothing is hard to turn.
+    let far = 1280.0f64.powi(2);
+    assert!(take(2.0, [2.0 * far, 2.0 * far, 0.0, 0.0, 0.0, 0.0]));
+    assert!(!take(2.0, [2.1 * far, 2.1 * far, 0.0, 0.0, 0.0, 0.0]));
+    assert!(!take(0.0, good) && take(0.0, [0.0; 6]));
+}
+
 /// A petal that opens leaves the hull and is a load while it swings out and back. Weight and middle stay where they
 /// are when it changes from one to the other, and after a hundred times everything is as in the beginning.
 #[test]
@@ -560,12 +809,18 @@ fn a_petal_that_opens_and_closes_leaves_no_trace() {
     let closed: Vec<_> = petal.iter().map(|&at| Block { at, material: 1 }).collect();
     let open = away(&petal);
     let kg = palette().kg[1] as f64 * petal.len() as f64;
+    let own = spread(&petal, palette().kg[1] as f64).1;
     let (hinge, middle) = (DVec3::new(26.5, 3.0, 15.5), DVec3::new(26.5, 13.0, 15.5));
-    let load = |at: DVec3, kg: f64| Load {
-        key: 5,
-        at,
-        on: [26, 2, 15],
-        kg,
+    let load = |at: DVec3, kg: f64, angle: f64| {
+        let r = DMat3::from_rotation_x(angle);
+        let own = r * own * r.transpose() * f64::from(kg > 0.0);
+        Load {
+            key: 5,
+            at,
+            on: [26, 2, 15],
+            kg,
+            own: six(own),
+        }
     };
     // One flies straight on, one turns around all axes, and each has a twin that never opens.
     for spin in [DVec3::ZERO, DVec3::new(0.03, 0.05, -0.02)] {
@@ -598,14 +853,14 @@ fn a_petal_that_opens_and_closes_leaves_no_trace() {
                 assert!((now.2 - before.2).length() < 1e-12, "{round}");
                 assert!((now.4 - before.4).length() < 1e-9, "{round}");
             };
-            let done = world.change(h, &open, &[load(middle, kg)]);
+            let done = world.change(h, &open, &[load(middle, kg, 0.0)]);
             done.unwrap().unwrap();
             same(&world);
             // Out and back again.
             for step in 0..=10 {
                 let angle = f64::from(step.min(10 - step)) * 0.3;
                 let arm = DQuat::from_rotation_x(angle) * (middle - hinge);
-                let done = world.change(h, &[], &[load(hinge + arm, kg)]);
+                let done = world.change(h, &[], &[load(hinge + arm, kg, angle)]);
                 done.unwrap().unwrap();
                 most = most.max((told(&world).1 - before.1).length());
                 world.step().unwrap();
@@ -616,7 +871,7 @@ fn a_petal_that_opens_and_closes_leaves_no_trace() {
                     continue;
                 }
                 let back = told(&world);
-                let done = world.change(h, &closed, &[load(middle, 0.0)]);
+                let done = world.change(h, &closed, &[load(middle, 0.0, 0.0)]);
                 done.unwrap().unwrap();
                 let now = told(&world);
                 assert_eq!((now.0, now.1, now.3), (start.0, start.1, back.3));

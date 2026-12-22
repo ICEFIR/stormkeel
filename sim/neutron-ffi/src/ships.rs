@@ -48,7 +48,7 @@ ground: at 3i32, what u32; \
 rough: bits 64u64; \
 batch: ship u64, kind u32, sets u32, helm u32, at 3i32, loads u32, zero u32; \
 set: at 3i32, material u32; \
-load: key u64, kg f64, point 3f64, on 3i32, zero u32; \
+load: key u64, kg f64, point 3f64, own 6f64, on 3i32, zero u32; \
 ticked: abi u32, ships u32, tick u64, micros u32, refused u32, splits u32, ended u32, lost u32, zero u32, ids u64; \
 refused: batch u32, status u32, ship u64, at 3i32, zero u32; \
 split: ship u64, part u64; \
@@ -100,7 +100,7 @@ pub const ROUGH_BYTES: usize = 512;
 pub const RECORDS_HEADER: usize = 16;
 pub const BATCH_BYTES: usize = 40;
 pub const SET_BYTES: usize = 16;
-pub const LOAD_BYTES: usize = 56;
+pub const LOAD_BYTES: usize = 104;
 pub const TICKED_HEADER: usize = 48;
 pub const REFUSED_BYTES: usize = 32;
 pub const SPLIT_BYTES: usize = 16;
@@ -719,6 +719,7 @@ impl Ships {
                     key: read.u64(),
                     kg: read.f64(),
                     at: DVec3::new(read.f64(), read.f64(), read.f64()),
+                    own: std::array::from_fn(|_| read.f64()),
                     on: [read.u32(), read.u32(), read.u32()].map(|v| v as i32),
                 }
             }));
