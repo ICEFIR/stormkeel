@@ -1,10 +1,13 @@
 package dev.projectneutron.neutron.client;
 
 import dev.projectneutron.neutron.NeutronMod;
+import dev.projectneutron.neutron.client.line.LineModel;
 import dev.projectneutron.neutron.net.NeutronNetworking;
+import net.minecraft.resources.ResourceLocation;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
+import net.neoforged.neoforge.client.event.ModelEvent;
 import net.neoforged.neoforge.common.NeoForge;
 
 /**
@@ -16,6 +19,7 @@ import net.neoforged.neoforge.common.NeoForge;
 @Mod(value = NeutronMod.MOD_ID, dist = Dist.CLIENT)
 public final class NeutronClientMod {
     public NeutronClientMod(IEventBus modEventBus) {
+        modEventBus.addListener((ModelEvent.RegisterGeometryLoaders event) -> event.register(ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, "line"), LineModel.Loader.INSTANCE));
         NeutronNetworking.registerClientHandler(NeutronClientEventDispatcher::dispatch);
         NeutronNetworking.registerSnapshotHandler(NeutronClientRenderer::applyBattleSnapshot);
         NeutronNetworking.registerOpenLabHandler(NeutronLabScreen::openFromPayload);
