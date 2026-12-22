@@ -296,6 +296,7 @@ class Blocks:
         Faces are grouped by the tile of their kind or, when `exact`, by the block and state that stands there."""
         states = self.states()
         m = BlockMesh()
+        m.made = list(states.values())
         faces: dict[str, list[np.ndarray]] = {}
         cubes: dict[str, list[Cell]] = {}
         for cell, b in self.cells.items():
