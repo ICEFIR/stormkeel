@@ -10,7 +10,7 @@ SOLARIC = {
     "old_copper": Kind("old_copper", "minecraft:waxed_exposed_cut_copper"),   # large faces; bright copper is for pipes
     "storey": Kind("storey", "minecraft:oak_planks", "minecraft:oak_slab", "minecraft:oak_stairs"),   # tower walls
     "canvas": Kind("canvas", "neutron:red_canvas", "neutron:red_canvas_slab"),
-    "canvas_seam": Kind("canvas_seam", "neutron:red_canvas_seam[axis=x]"),   # every third row of a sail
+    "canvas_seam": Kind("canvas_seam", "neutron:red_canvas_seam[axis=?]"),   # every third row of a sail; its seam runs along its facing
     "amber": Kind("amber", "neutron:brass_window"),
     "enamel": Kind("enamel", "minecraft:red_concrete"),   # painted spokes
     "dial": Kind("dial", "minecraft:smooth_quartz"),
