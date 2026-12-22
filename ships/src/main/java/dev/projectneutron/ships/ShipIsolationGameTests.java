@@ -393,7 +393,7 @@ public final class ShipIsolationGameTests {
     }
 
     /** What a hostile client would send. */
-    private static void claim(ServerPlayer player, ServerShip ship, Vec3 local) {
+    static void claim(ServerPlayer player, ServerShip ship, Vec3 local) {
         ShipPlayer state = ShipPlayer.of(player);
         Vec3 feet = local.add(Vec3.atLowerCornerOf(ship.origin));
         state.handle(new ShipNetwork.Ride(ship.id, true, feet, player.level().getGameTime(), state.placement()));

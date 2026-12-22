@@ -87,7 +87,7 @@ public final class ShipRiderGameTests {
             .thenIdle(3)
             .thenExecute(() -> {
                 player.setHealth(20);
-                for (double y = 7; y >= 1; y -= 0.5) {
+                for (double y = 7; y >= 1; y--) {
                     claim(player, ship, host(ship, 13.5, y, 13.5));
                 }
                 helper.assertTrue(Math.abs(ShipPlayer.of(player).feet().y - ship.origin.getY() - 1) < 0.01, "must arrive on the deck");
@@ -107,7 +107,7 @@ public final class ShipRiderGameTests {
         ShipPlayer state = ShipPlayer.of(player);
         long[] now = new long[1];
         helper.onEachTick(() -> now[0] += 50_000_000);
-        state.clock = () -> now[0];
+        state.useClock(() -> now[0]);
         ServerShips.get().board(player, ship, host(ship, 1.5, 1, 13.5)); // Starts counting by the new clock.
         Runnable fortySteps = () -> {
             for (int i = 1; i <= 40; i++) {

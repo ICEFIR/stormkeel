@@ -101,6 +101,19 @@ public final class ShipHostLevel extends ServerLevel {
         return isAboard(pos) && super.setBlock(pos, state, flags, recursion);
     }
 
+    void forget(ServerShip ship) {
+        if (lastShip == ship) {
+            lastShip = null;
+        }
+    }
+
+    /** Whoever asks in here means a block of the world as well: the ship may be inside a protected area. */
+    @Override
+    public boolean mayInteract(Player player, BlockPos pos) {
+        ServerShip ship = shipAt(pos.getX(), pos.getZ());
+        return ship != null && ship.contains(pos) && ship.worldAllows(player, pos);
+    }
+
     /** Someone beside or above the ship looks in from outside its box. */
     @Override
     public BlockHitResult clip(ClipContext context) {

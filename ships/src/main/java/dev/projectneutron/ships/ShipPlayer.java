@@ -9,6 +9,7 @@ import java.util.function.BooleanSupplier;
 import java.util.function.LongSupplier;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.level.ServerPlayerGameMode;
 import net.minecraft.util.Mth;
@@ -16,11 +17,14 @@ import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.portal.DimensionTransition;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
-import net.minecraft.world.phys.shapes.BooleanOp;
-import net.minecraft.world.phys.shapes.Shapes;
-import net.minecraft.world.phys.shapes.VoxelShape;
+import net.neoforged.neoforge.event.entity.EntityTeleportEvent;
+import net.neoforged.neoforge.event.entity.EntityTravelToDimensionEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerRespawnPositionEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerSetSpawnEvent;
 import org.jetbrains.annotations.Nullable;
 
 /**
@@ -38,8 +42,13 @@ public final class ShipPlayer {
     private static final double SAVED_UP = 10;
     /** In ticks. A server that stood still for longer than this will correct people, as vanilla does. */
     private static final double LONGEST_STALL = 100;
-    /** What a rider starts with: several steps may arrive in one tick. */
+    /** What a player starts with, once: several steps may arrive in one tick. */
     private static final double AT_FIRST = 3;
+    /** Requests a client may make per tick. An honest one makes one. */
+    private static final double REQUEST_LIMIT = 1.2;
+    /** How far the server's own end of a step may lie from the client's before the step is refused, as in vanilla. */
+    private static final double MISS_SIDEWAYS = 0.25;
+    private static final double MISS_UPWARD = 0.5;
     private static final double BOARDING_TOLERANCE = 1;
     private static int lastPlacement;
 
@@ -57,9 +66,11 @@ public final class ShipPlayer {
     /** Where the rider stands, in host coordinates. Only the server writes this. */
     private Vec3 feet = Vec3.ZERO;
     /** Real time, in nanoseconds. A test sets its own, so that a busy machine cannot decide the result. */
-    LongSupplier clock = System::nanoTime;
+    private LongSupplier clock = System::nanoTime;
+    /** One account per player. Boarding, leaving and corrections draw from it and never fill it up. */
     private double walkBudget;
     private double fallBudget;
+    private double requests;
     private long lastRefill;
     private double lastHeight;
     private int hovered;
@@ -73,6 +84,15 @@ public final class ShipPlayer {
 
     ShipPlayer(ServerPlayer player) {
         this.player = player;
+        useClock(System::nanoTime);
+    }
+
+    void useClock(LongSupplier clock) {
+        this.clock = clock;
+        walkBudget = AT_FIRST * SPEED_LIMIT;
+        fallBudget = AT_FIRST * FALL_LIMIT;
+        requests = AT_FIRST * REQUEST_LIMIT;
+        lastRefill = clock.getAsLong();
     }
 
     static ShipPlayer of(ServerPlayer player) {
@@ -88,15 +108,33 @@ public final class ShipPlayer {
         return !isGone() && player.isAlive() && player.level().dimension() == ship.world && ServerShips.get().byId(ship.id) == ship;
     }
 
+    /**
+     * The one answer to "may this player touch this block of a ship?": alive and in the ship's world, within reach as
+     * measured aboard, and allowed at the place in the world where the block is now. Asked for every packet about a block
+     * and again, every tick, for whatever takes time.
+     */
+    boolean mayTouch(ServerShip ship, BlockPos pos) {
+        double reach = player.blockInteractionRange() + 1; // The same grace as vanilla gives for delay.
+        return canActOn(ship) && ship.contains(pos) && new AABB(pos).distanceToSqr(hostEye(ship)) < reach * reach && ship.worldAllows(player, pos);
+    }
+
+    /** The same for a thing or a creature aboard, with the grace vanilla gives for those. */
+    boolean reaches(ServerShip ship, Entity target) {
+        double reach = player.entityInteractionRange() + 3;
+        return target.getBoundingBox().distanceToSqr(hostEye(ship)) < reach * reach;
+    }
+
     void tick() {
+        refillBudgets(1);
         if (ridden != null) {
             if (canRide(ridden)) {
-                refillBudgets(1);
                 carry();
                 stopHovering();
             } else {
                 endRide();
             }
+        } else if (hovered > 0) {
+            hovered--; // Whoever leaves and boards again goes on hovering where they stopped.
         }
         tickMining();
     }
@@ -156,16 +194,9 @@ public final class ShipPlayer {
                 continue;
             }
             BlockPos pos = aboard.hasDelayedDestroy ? aboard.delayedDestroyPos : aboard.destroyPos;
-            boolean[] mined = new boolean[1];
-            if (canActOn(ship)) {
-                ShipFrame.run(player, ship, () -> {
-                    if (player.canInteractWithBlock(pos, 1)) {
-                        aboard.tick();
-                        mined[0] = true;
-                    }
-                });
-            }
-            if (!mined[0]) {
+            if (mayTouch(ship, pos)) {
+                ShipFrame.run(player, ship, aboard::tick);
+            } else {
                 ship.host.destroyBlockProgress(player.getId(), pos, -1);
                 it.remove();
             }
@@ -201,6 +232,33 @@ public final class ShipPlayer {
         menuShip = ShipFrame.current(player);
     }
 
+    /** Whether the player has a menu of this ship open. */
+    boolean views(ServerShip ship) {
+        return !isGone() && menuShip == ship && player.containerMenu == menu;
+    }
+
+    /** Nothing of the player may hold on to a ship that goes. */
+    void shipRemoved(ServerShip ship) {
+        if (views(ship)) {
+            player.closeContainer();
+        }
+        if (menuShip == ship) {
+            menu = null;
+            menuShip = null;
+        }
+        if (usingOn == ship) {
+            player.stopUsingItem();
+            usingOn = null;
+        }
+        gameModes.remove(ship);
+        if (ridden == ship) {
+            Vec3 safe = ShipUnloading.safePlace(player, ship.pose().toWorld(feet));
+            endRide();
+            player.teleportTo(safe.x, safe.y, safe.z);
+            player.resetFallDistance();
+        }
+    }
+
     /** Runs a menu's own reach check, and nothing else, from where the player stands aboard. */
     public static boolean isMenuValid(ServerPlayer player, AbstractContainerMenu menu, BooleanSupplier check) {
         ShipPlayer state = ServerShips.get().knows(player) ? of(player) : null;
@@ -234,16 +292,29 @@ public final class ShipPlayer {
         return placement;
     }
 
+    /** Whether the client has been told where the player stands, for which it needs the whole ship first. */
+    boolean isTold() {
+        return !mustTellClient;
+    }
+
     private boolean canRide(ServerShip ship) {
         return canActOn(ship) && !player.isPassenger() && !player.isSpectator() && (mustTellClient || ship.watchers.contains(player));
     }
 
     /** The server puts the player on the deck. The client hears of it once it has the whole ship to stand on. */
     void place(ServerShip ship, Vec3 hostFeet) {
+        hovered = 0;
+        put(ship, hostFeet);
+    }
+
+    /** Back to where the server last saw them. */
+    private void correct() {
+        put(ridden, feet);
+    }
+
+    private void put(ServerShip ship, Vec3 hostFeet) {
         ridden = ship;
         feet = hostFeet;
-        startBudgets();
-        hovered = 0;
         lastHeight = hostFeet.y;
         placement = ++lastPlacement;
         mustTellClient = true;
@@ -283,10 +354,10 @@ public final class ShipPlayer {
     // --- Leaving the game aboard and coming back. ---
 
     /** Kept with the player's own data, so both are saved in the same file at the same moment. */
-    private void rememberRide() {
-        Vec3 local = feet.subtract(Vec3.atLowerCornerOf(ridden.origin));
+    private static void remember(ServerPlayer player, ServerShip ship, Vec3 hostFeet) {
+        Vec3 local = hostFeet.subtract(Vec3.atLowerCornerOf(ship.origin));
         CompoundTag tag = new CompoundTag();
-        tag.putInt("Ship", ridden.id);
+        tag.putInt("Ship", ship.id);
         tag.putDouble("X", local.x);
         tag.putDouble("Y", local.y);
         tag.putDouble("Z", local.z);
@@ -305,13 +376,87 @@ public final class ShipPlayer {
         if (ship == null || !state.canActOn(ship)) {
             return;
         }
-        Vec3 spot = Vec3.atLowerCornerOf(ship.origin).add(tag.getDouble("X"), tag.getDouble("Y"), tag.getDouble("Z"));
-        for (; deck(ship).contains(spot); spot = spot.add(0, 1, 0)) { // Someone may have built where the player stood.
+        state.placeNear(ship, Vec3.atLowerCornerOf(ship.origin).add(tag.getDouble("X"), tag.getDouble("Y"), tag.getDouble("Z")));
+    }
+
+    /** At this place, or above it if something is in the way there: someone may have built meanwhile. */
+    private boolean placeNear(ServerShip ship, Vec3 spot) {
+        for (; deck(ship).contains(spot); spot = spot.add(0, 1, 0)) {
             if (ship.host.noCollision(null, player.getDimensions(player.getPose()).makeBoundingBox(spot).deflate(1.0E-5))) {
-                state.place(ship, spot);
-                return;
+                place(ship, spot);
+                return true;
             }
         }
+        return false;
+    }
+
+    // --- No real player is ever in the host level. Whoever would get there is put aboard, or stays where they are. ---
+
+    /** An ender pearl that hits a ship brings its owner aboard. Vanilla would move them into the host level. */
+    static void onPearl(EntityTeleportEvent.EnderPearl event) {
+        ServerPlayer player = event.getPlayer();
+        if (!(event.getPearlEntity().level() instanceof ShipHostLevel)) {
+            return;
+        }
+        event.setCanceled(true);
+        Vec3 hit = event.getTarget();
+        ServerShip ship = ServerShips.get().byHostPos(hit.x, hit.z);
+        if (ship == null || !of(player).canActOn(ship)) {
+            return;
+        }
+        player.stopRiding();
+        if (!of(player).placeNear(ship, hit)) { // It hit the hull from outside.
+            Vec3 world = ship.pose().toWorld(hit);
+            player.teleportTo(world.x, world.y, world.z);
+        }
+        player.resetFallDistance();
+        player.hurt(player.damageSources().fall(), event.getAttackDamage());
+    }
+
+    static void onTravel(EntityTravelToDimensionEvent event) {
+        if (isHost(event.getDimension()) && event.getEntity() instanceof ServerPlayer player && !player.isFakePlayer()) {
+            event.setCanceled(true);
+        }
+    }
+
+    static void onSetSpawn(PlayerSetSpawnEvent event) {
+        if (isHost(event.getSpawnLevel())) {
+            event.setCanceled(true);
+        }
+    }
+
+    /** For spawn points set before, or by other means. */
+    static void onRespawn(PlayerRespawnPositionEvent event) {
+        if (event.getDimensionTransition().newLevel() instanceof ShipHostLevel) {
+            ServerPlayer player = (ServerPlayer) event.getEntity();
+            event.setDimensionTransition(DimensionTransition.missingRespawnBlock(player.server.overworld(), player, DimensionTransition.DO_NOTHING));
+            event.setCopyOriginalSpawnPosition(false);
+        }
+    }
+
+    /** A player whose save says that they are in the host level comes back aboard that ship, or at the world's spawn. */
+    public static CompoundTag admit(ServerPlayer player, CompoundTag saved) {
+        if (!saved.getString("Dimension").equals(ShipHostLevel.KEY.location().toString())) {
+            return saved;
+        }
+        Vec3 there = player.position();
+        ServerShip ship = ServerShips.get().byHostPos(there.x, there.z);
+        CompoundTag corrected = saved.copy();
+        Vec3 world = Vec3.atBottomCenterOf(player.server.overworld().getSharedSpawnPos());
+        corrected.putString("Dimension", Level.OVERWORLD.location().toString());
+        if (ship != null) {
+            world = ship.pose().toWorld(there);
+            corrected.putString("Dimension", ship.world.location().toString());
+            remember(player, ship, there);
+        }
+        player.setPos(world); // Not moveTo: there is no connection yet.
+        player.setOldPosAndRot();
+        NeutronShips.LOGGER.warn("{} was saved among the ships' blocks and starts at {}", player, world);
+        return corrected;
+    }
+
+    private static boolean isHost(ResourceKey<Level> level) {
+        return level == ShipHostLevel.KEY;
     }
 
     // --- Support. ---
@@ -362,7 +507,7 @@ public final class ShipPlayer {
         moveTo(ridden.pose().toWorld(feet));
         player.serverLevel().getChunkSource().move(player);
         player.connection.aboveGroundTickCount = 0;
-        rememberRide();
+        remember(player, ridden, feet);
     }
 
     private void moveTo(Vec3 world) {
@@ -382,6 +527,14 @@ public final class ShipPlayer {
             || !Double.isFinite(claimed.x) || !Double.isFinite(claimed.y) || !Double.isFinite(claimed.z)) {
             return;
         }
+        refillBudgets(0);
+        if (requests < 1) { // Each costs the server a look at the blocks around, however short the way.
+            if (!claim.aboard() && ridden == ship) {
+                correct(); // The next step will not repeat this one.
+            }
+            return;
+        }
+        requests--;
         ShipPose seen = ship.poseAt(claim.poseTick());
         noticePose(ship, claim.poseTick());
         if (ridden != ship) {
@@ -392,32 +545,37 @@ public final class ShipPlayer {
         }
         boolean leaves = !claim.aboard() || !deck(ship).inflate(1).contains(claimed);
         if (leaves && seen == null || !walk(claimed)) {
-            place(ship, feet); // Back to where the server last saw them.
+            correct();
         } else if (leaves) {
             NeutronShips.LOGGER.info("{} on ship {}: the client left at {}, it says aboard={}",
                 player, ship.id, claimed.subtract(Vec3.atLowerCornerOf(ship.origin)), claim.aboard());
+            Vec3 exit = feet;
             leave();
-            moveTo(seen.toWorld(claimed)); // The next world position is counted from there.
+            moveTo(seen.toWorld(exit)); // The next world position is counted from there.
         }
     }
 
-    /** A player may board where they already are. The client saw the ship where it was a few ticks ago. */
+    /** A player may board where they already are, give or take a step. The client saw the ship where it was a few ticks ago. */
     private void board(ServerShip ship, @Nullable ShipPose seen, Vec3 claimed) {
-        Vec3 world = ridden == null ? player.position() : shownPose(ridden).toWorld(feet);
+        ServerShip from = ridden;
+        Vec3 fromFeet = feet;
+        Vec3 world = from == null ? player.position() : shownPose(from).toWorld(feet);
         if (seen != null && !ship.unsent.containsKey(player) && deck(ship).contains(claimed)
             && seen.toHost(world).distanceTo(claimed) < BOARDING_TOLERANCE && !isStuck(ship, claimed)) {
             ridden = ship;
-            feet = claimed;
-            lastHeight = claimed.y;
-            hovered = 0;
-            startBudgets();
-        } else {
-            NeutronShips.LOGGER.info("{} may not board ship {} at {}, is at {}", player, ship.id, claimed, seen == null ? null : seen.toHost(world));
-            if (ridden == null) {
-                endRide();
-            } else {
-                place(ridden, feet); // Still where they were.
+            feet = seen.toHost(world);
+            lastHeight = feet.y;
+            if (walk(claimed)) { // The step aboard is a step like any other.
+                return;
             }
+            ridden = from;
+            feet = fromFeet;
+        }
+        NeutronShips.LOGGER.info("{} may not board ship {} at {}, is at {}", player, ship.id, claimed, seen == null ? null : seen.toHost(world));
+        if (ridden == null) {
+            endRide();
+        } else {
+            correct(); // Still where they were.
         }
     }
 
@@ -434,26 +592,22 @@ public final class ShipPlayer {
         long now = clock.getAsLong();
         double ticks = Math.clamp((now - lastRefill) / 5.0E7, atLeast, LONGEST_STALL);
         lastRefill = now;
-        double reserve = Math.max(SAVED_UP, ticks);
-        if (walkBudget < reserve * SPEED_LIMIT) {
-            walkBudget = Math.min(reserve * SPEED_LIMIT, walkBudget + ticks * SPEED_LIMIT);
-        } else {
-            walkBudget -= atLeast * SPEED_LIMIT;
-        }
-        if (fallBudget < reserve * FALL_LIMIT) {
-            fallBudget = Math.min(reserve * FALL_LIMIT, fallBudget + ticks * FALL_LIMIT);
-        } else {
-            fallBudget -= atLeast * FALL_LIMIT;
-        }
+        walkBudget = refill(walkBudget, SPEED_LIMIT, ticks, atLeast);
+        fallBudget = refill(fallBudget, FALL_LIMIT, ticks, atLeast);
+        requests = refill(requests, REQUEST_LIMIT, ticks, atLeast);
     }
 
-    private void startBudgets() {
-        walkBudget = AT_FIRST * SPEED_LIMIT;
-        fallBudget = AT_FIRST * FALL_LIMIT;
-        lastRefill = clock.getAsLong();
+    private static double refill(double budget, double limit, double ticks, int atLeast) {
+        double reserve = Math.max(SAVED_UP, ticks) * limit;
+        return budget < reserve ? Math.min(reserve, budget + ticks * limit) : budget - atLeast * limit;
     }
 
-    /** Vanilla's own test for a player's movement, made among the ship's blocks: speed, path and collision. */
+    /**
+     * Vanilla's own test for a player's movement, made among the ship's blocks: speed, path and collision. The rider ends
+     * where the server's own collision lets the step end, never where the client says: a clear place behind a floor or a
+     * wall is no reason to let them through. Someone who is stuck in a block can still walk out of it: that one does not count
+     * for the collision, all others do.
+     */
     private boolean walk(Vec3 to) {
         refillBudgets(0);
         Vec3 step = to.subtract(feet);
@@ -467,43 +621,31 @@ public final class ShipPlayer {
         walkBudget -= distance;
         fallBudget -= fall;
         boolean wasSupported = isSupported(ridden, feet);
-        boolean supported = isSupported(ridden, to);
-        boolean[] accepted = new boolean[1];
+        boolean leavesGround = !isSupported(ridden, to);
+        Vec3[] end = new Vec3[1];
         ShipFrame.runOnDeck(player, ridden, feet, () -> {
-            AABB before = player.getBoundingBox();
-            boolean wasFree = ridden.host.noCollision(player, before);
-            if (wasSupported && !supported && step.y > 0) {
+            if (wasSupported && leavesGround && step.y > 0) {
                 player.jumpFromGround();
             }
             player.move(MoverType.PLAYER, step);
             Vec3 miss = to.subtract(player.position());
-            boolean blocked = !player.isCreative() && miss.horizontalDistanceSqr() > 0.0625;
-            if (!player.noPhysics && (blocked && wasFree || runsIntoSomethingNew(before, to))) {
+            if (miss.horizontalDistance() > MISS_SIDEWAYS || Math.abs(miss.y) > MISS_UPWARD) {
                 NeutronShips.LOGGER.info("{} moves into a block aboard {}: from {} to {}, stopped at {}", player, ridden.id, feet, to, player.position());
                 return;
             }
-            player.setPos(to);
-            player.setOnGroundWithMovement(supported, step);
-            player.doCheckFallDamage(step.x, step.y, step.z, supported);
-            player.checkMovementStatistics(step.x, step.y, step.z);
-            accepted[0] = true;
+            Vec3 moved = player.position().subtract(feet);
+            boolean supported = isSupported(ridden, player.position());
+            player.setOnGroundWithMovement(supported, moved);
+            player.doCheckFallDamage(moved.x, moved.y, moved.z, supported);
+            player.checkMovementStatistics(moved.x, moved.y, moved.z);
+            end[0] = player.position();
         });
-        if (accepted[0]) {
-            feet = to;
-            player.setOnGround(supported);
+        if (end[0] == null) {
+            return false;
         }
-        return accepted[0];
-    }
-
-    private boolean runsIntoSomethingNew(AABB before, Vec3 to) {
-        AABB after = player.getDimensions(player.getPose()).makeBoundingBox(to).deflate(1.0E-5);
-        VoxelShape old = Shapes.create(before.deflate(1.0E-5));
-        for (VoxelShape shape : ridden.host.getCollisions(player, after)) {
-            if (!Shapes.joinIsNotEmpty(shape, old, BooleanOp.AND)) {
-                return true;
-            }
-        }
-        return false;
+        feet = end[0];
+        player.setOnGround(isSupported(ridden, feet));
+        return true;
     }
 
     public static boolean isRiding(ServerPlayer player) {

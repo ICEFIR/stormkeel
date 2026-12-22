@@ -4,7 +4,9 @@ import com.google.common.collect.Iterables;
 import com.simibubi.create.content.contraptions.AbstractContraptionEntity;
 import com.simibubi.create.content.contraptions.actors.seat.SeatEntity;
 import com.simibubi.create.content.contraptions.glue.SuperGlueEntity;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.List;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
@@ -143,7 +145,7 @@ final class EntityTraffic {
 
     // --- Ship to world. ---
 
-    private static void disembark(Entity entity, ServerShip ship) {
+    static void disembark(Entity entity, ServerShip ship) {
         ShipPose pose = ship.pose();
         Vec3 velocity = pose.directionToWorld(entity.getDeltaMovement()).add(ship.velocityAt(entity.position()));
         entity.changeDimension(new DimensionTransition(
@@ -190,14 +192,29 @@ final class EntityTraffic {
         }
     }
 
-    /** Everything already aboard, for a player who has just come into sight. */
-    static void sendAll(ServerShips ships, ServerShip ship, ServerPlayer player) {
+    /** The ids of everything aboard, for a player who has just come into sight. */
+    static Deque<Integer> trackedAboard(ServerShips ships, ServerShip ship) {
+        Deque<Integer> aboard = new ArrayDeque<>();
         for (ChunkMap.TrackedEntity tracked : ships.host().getChunkSource().chunkMap.entityMap.values()) {
-            if (ships.byHostPos(tracked.entity.getX(), tracked.entity.getZ()) == ship && tracked.seenBy.contains(ship.relay.connection)) {
-                List<Packet<? super ClientGamePacketListener>> packets = new ArrayList<>();
-                tracked.serverEntity.sendPairingData(player, new PacketAndPayloadAcceptor<>(packets::add));
-                packets.forEach(packet -> ShipNetwork.sendInShip(player, ship.id, packet));
+            if (isOf(ships, tracked, ship)) {
+                aboard.add(tracked.entity.getId());
             }
         }
+        return aboard;
+    }
+
+    /** Tells a player of one of them, as it is now, and returns the bytes. */
+    static int sendPairing(ServerShips ships, ServerShip ship, ServerPlayer player, int entityId) {
+        ChunkMap.TrackedEntity tracked = ships.host().getChunkSource().chunkMap.entityMap.get(entityId);
+        if (tracked == null || !isOf(ships, tracked, ship)) {
+            return 0;
+        }
+        List<Packet<? super ClientGamePacketListener>> packets = new ArrayList<>();
+        tracked.serverEntity.sendPairingData(player, new PacketAndPayloadAcceptor<>(packets::add));
+        return packets.stream().mapToInt(packet -> ShipNetwork.sendMeasured(player, ship.id, packet)).sum();
+    }
+
+    private static boolean isOf(ServerShips ships, ChunkMap.TrackedEntity tracked, ServerShip ship) {
+        return ships.byHostPos(tracked.entity.getX(), tracked.entity.getZ()) == ship && tracked.seenBy.contains(ship.relay.connection);
     }
 }

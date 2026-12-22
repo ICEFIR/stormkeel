@@ -14,6 +14,7 @@ import net.minecraft.network.protocol.Packet;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
@@ -35,6 +36,8 @@ public final class ServerShip {
     final Set<ServerPlayer> watchers = new LinkedHashSet<>();
     /** Chunks each watcher has not been sent yet. */
     final Map<ServerPlayer, Deque<ChunkPos>> unsent = new HashMap<>();
+    /** Entities aboard, by id, that each watcher with all chunks has not been told of yet. */
+    final Map<ServerPlayer, Deque<Integer>> unpaired = new HashMap<>();
     final ShipRelayPlayer relay;
     /** Poses of the last ticks: what a client shows, and acts on, is a little old. */
     private final NavigableMap<Long, ShipPose> recentPoses = new TreeMap<>();
@@ -99,6 +102,17 @@ public final class ServerShip {
 
     public AABB hostBounds() {
         return AABB.encapsulatingFullBlocks(origin, origin.offset(size).offset(-1, -1, -1));
+    }
+
+    /** How far a point of the world is from the hull. Never from the pivot: the ends of a long ship are far from that. */
+    public double distanceTo(Vec3 worldPos) {
+        return Math.sqrt(hostBounds().distanceToSqr(pose.toHost(worldPos)));
+    }
+
+    /** Spawn protection and the world border, asked at the place in the world where the block is right now. */
+    boolean worldAllows(Player player, BlockPos pos) {
+        ServerLevel level = worldLevel();
+        return level.mayInteract(player, BlockPos.containing(pose.toWorld(Vec3.atCenterOf(pos))));
     }
 
     public List<ChunkPos> chunks() {

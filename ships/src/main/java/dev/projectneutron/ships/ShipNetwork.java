@@ -2,8 +2,10 @@ package dev.projectneutron.ships;
 
 import dev.projectneutron.ships.mixin.BlockEntityConfigurationPacketAccessor;
 import io.netty.buffer.ByteBuf;
+import io.netty.buffer.ByteBufAllocator;
 import io.netty.handler.codec.DecoderException;
 import java.util.List;
+import java.util.Set;
 import java.util.function.BiConsumer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Vec3i;
@@ -202,6 +204,19 @@ public final class ShipNetwork {
         send(player, new ToClient(shipId, packet));
     }
 
+    /** Sends it and returns how many bytes it is, before compression. */
+    static int sendMeasured(ServerPlayer player, int shipId, Packet<?> packet) {
+        ToClient payload = new ToClient(shipId, packet);
+        ByteBuf bytes = ByteBufAllocator.DEFAULT.buffer();
+        try {
+            ToClient.CODEC.encode(new RegistryFriendlyByteBuf(bytes, player.registryAccess(), player.connection.getConnectionType()), payload);
+            return bytes.readableBytes();
+        } finally {
+            bytes.release();
+            send(player, payload);
+        }
+    }
+
     /** The block a packet acts on, for the few packets that may be addressed to a ship. */
     @Nullable
     public static BlockPos targetOf(Packet<?> packet) {
@@ -218,9 +233,18 @@ public final class ShipNetwork {
         };
     }
 
-    /** The server alone decides whether a packet may act aboard: right ship, right world, right block, within reach. */
-    private static boolean mayActAboard(ServerPlayer player, ServerShip ship, Packet<?> packet) {
-        if (!ship.watchers.contains(player) || !ShipPlayer.of(player).canActOn(ship)) {
+    /** The only packets the envelope may carry. All others are refused, whatever they say. */
+    static final Set<Class<?>> ABOARD = Set.of(
+        ServerboundUseItemOnPacket.class, ServerboundUseItemPacket.class, ServerboundPlayerActionPacket.class, ServerboundInteractPacket.class,
+        ServerboundCustomPayloadPacket.class
+    );
+
+    /**
+     * The server alone decides whether a packet may act aboard: right ship, right world, right block, within reach, and
+     * allowed at that place in the world. Whoever handles the packet later may measure more generously.
+     */
+    static boolean mayActAboard(ServerPlayer player, ServerShip ship, Packet<?> packet) {
+        if (!ABOARD.contains(packet.getClass()) || !ship.watchers.contains(player) || !ShipPlayer.of(player).canActOn(ship)) {
             return false;
         }
         if (packet instanceof ServerboundUseItemPacket) {
@@ -229,10 +253,11 @@ public final class ShipNetwork {
         }
         if (packet instanceof ServerboundInteractPacket interact) {
             Entity target = interact.getTarget(ship.host);
-            return target != null && EntityTraffic.space(ship).inflate(1).contains(target.position());
+            return target != null && EntityTraffic.space(ship).inflate(1).contains(target.position()) && ShipPlayer.of(player).reaches(ship, target)
+                && ship.worldLevel().getWorldBorder().isWithinBounds(ship.pose().toWorld(target.position()));
         }
         BlockPos target = targetOf(packet);
-        return target != null && ship.contains(target); // The handler measures the reach, from the place aboard.
+        return target != null && ShipPlayer.of(player).mayTouch(ship, target);
     }
 
     /** The client has already drawn the result of its click; an answer without a change makes it take that back. */

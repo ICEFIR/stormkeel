@@ -6,8 +6,10 @@
   "mixins": [
     "BlockEntityConfigurationPacketAccessor",
     "ChunkMapMixin",
+    "ContainerOpenersCounterMixin",
     "ContraptionMixin",
     "LivingEntityMixin",
+    "PlayerListMixin",
     "PlayerMenuMixin",
     "RiderTravelMixin",
     "ServerCommonPacketListenerImplMixin",

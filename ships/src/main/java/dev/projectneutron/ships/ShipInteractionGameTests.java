@@ -6,10 +6,15 @@ import com.simibubi.create.AllItems;
 import com.simibubi.create.content.kinetics.motor.CreativeMotorBlockEntity;
 import com.simibubi.create.foundation.blockEntity.behaviour.ValueSettingsPacket;
 import com.simibubi.create.foundation.blockEntity.behaviour.scrollValue.ScrollValueBehaviour;
+import io.netty.buffer.Unpooled;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.function.Consumer;
+import java.util.function.IntConsumer;
+import java.util.function.IntSupplier;
+import java.util.stream.Collectors;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.Vec3i;
@@ -17,17 +22,26 @@ import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.Connection;
 import net.minecraft.network.PacketSendListener;
+import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
+import net.minecraft.network.protocol.common.ServerboundCustomPayloadPacket;
 import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
+import net.minecraft.network.protocol.game.ServerboundContainerClosePacket;
+import net.minecraft.network.protocol.game.ServerboundInteractPacket;
+import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
+import net.minecraft.network.protocol.game.ServerboundPickItemPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
 import net.minecraft.network.protocol.game.ServerboundUseItemOnPacket;
+import net.minecraft.network.protocol.game.ServerboundUseItemPacket;
 import net.minecraft.server.level.ClientInformation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.inventory.ChestMenu;
 import net.minecraft.world.item.ItemStack;
@@ -39,6 +53,7 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import net.neoforged.neoforge.network.connection.ConnectionType;
 import org.jetbrains.annotations.Nullable;
 
 /**
@@ -66,6 +81,37 @@ public final class ShipInteractionGameTests {
         return player;
     }
 
+    /** One packet of every kind the envelope may carry, about this block. */
+    static Map<Class<?>, Packet<?>> samples(Crew crew, Vec3i local) {
+        BlockPos pos = crew.deck.at(local);
+        Entity pig = EntityType.PIG.create(crew.ship.host);
+        pig.setPos(Vec3.atBottomCenterOf(pos.above()));
+        crew.ship.host.addFreshEntity(pig);
+        return List.of(
+            new ServerboundUseItemOnPacket(InteractionHand.MAIN_HAND, new BlockHitResult(Vec3.atCenterOf(pos), Direction.UP, pos, false), 1),
+            new ServerboundUseItemPacket(InteractionHand.MAIN_HAND, 1, 0, 0),
+            new ServerboundPlayerActionPacket(ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK, pos, Direction.UP, 1),
+            ServerboundInteractPacket.createAttackPacket(pig, false),
+            new ServerboundCustomPayloadPacket(new ValueSettingsPacket(pos, 0, 1, null, null, Direction.UP, false, 0))
+        ).stream().collect(Collectors.toMap(Object::getClass, packet -> packet));
+    }
+
+    /** Ordinary packets that must never act aboard, and a payload that names no machine. */
+    static List<Packet<?>> strangers(BlockPos pos) {
+        return List.of(
+            new ServerboundContainerClosePacket(1), new ServerboundPickItemPacket(1), new ServerboundMovePlayerPacket.Pos(pos.getX(), pos.getY(), pos.getZ(), true),
+            new ServerboundPlayerActionPacket(ServerboundPlayerActionPacket.Action.DROP_ITEM, pos, Direction.UP, 1),
+            new ServerboundCustomPayloadPacket(new ShipNetwork.Ride(0, true, Vec3.ZERO, 0, 0))
+        );
+    }
+
+    /** As bytes and through the registered channel, like a packet of a real client. */
+    static void overTheWire(ServerPlayer player, ShipNetwork.ToServer payload) {
+        RegistryFriendlyByteBuf bytes = new RegistryFriendlyByteBuf(Unpooled.buffer(), player.registryAccess(), ConnectionType.NEOFORGE);
+        ShipNetwork.ToServer.CODEC.encode(bytes, payload);
+        player.connection.handleCustomPayload(new ServerboundCustomPayloadPacket(ShipNetwork.ToServer.CODEC.decode(bytes)));
+    }
+
     /** A crew member who stays at one spot of the deck and records what the server sends them. */
     static final class Crew {
         final ServerShip ship;
@@ -82,6 +128,10 @@ public final class ShipInteractionGameTests {
 
         /** Stands the player next to a block, looking at it. */
         void standAt(Vec3i local, double distance) {
+            standAt(player, local, distance);
+        }
+
+        void standAt(ServerPlayer player, Vec3i local, double distance) {
             Vec3 target = Vec3.atCenterOf(deck.at(local));
             player.setPos(ship.pose().toWorld(target.add(0, 0.5, distance)).subtract(0, player.getEyeHeight(), 0));
             player.lookAt(net.minecraft.commands.arguments.EntityAnchorArgument.Anchor.EYES, ship.pose().toWorld(target));
@@ -183,18 +233,29 @@ public final class ShipInteractionGameTests {
             .thenSucceed();
     }
 
+    /** Create would accept its own packet from twenty blocks further than anybody can reach. */
     @GameTest(template = "empty", timeoutTicks = 200)
-    public static void crewSetsMotorSpeedThroughCreatePacket(GameTestHelper helper) {
+    public static void crewSetsMotorSpeedOnlyWithinReach(GameTestHelper helper) {
         Crew crew = new Crew(helper, GameType.SURVIVAL);
         BlockPos motor = crew.deck.at(DemoDeck.MOTOR);
         helper.startSequence()
             .thenIdle(35)
             .thenExecute(() -> {
-                crew.standAt(DemoDeck.MOTOR, 2);
+                ServerPlayer player = ShipIsolationGameTests.member(helper);
+                player.setGameMode(GameType.SURVIVAL);
+                crew.ship.watchers.add(player);
                 int id = ((CreativeMotorBlockEntity) crew.ship.host.getBlockEntity(motor)).getBehaviour(ScrollValueBehaviour.TYPE).netId();
-                // The mock connection has no negotiated channels, so call Create's own handler where the envelope would.
-                ShipFrame.run(crew.player, crew.ship,
-                    () -> new ValueSettingsPacket(motor, 0, 128, null, null, Direction.UP, false, id).handle(crew.player));
+                IntConsumer turnTo = speed -> overTheWire(player, new ShipNetwork.ToServer(crew.ship.id, crew.ship.tick(),
+                    new ServerboundCustomPayloadPacket(new ValueSettingsPacket(motor, 0, speed, null, null, Direction.UP, false, id))));
+                IntSupplier speed = () -> Math.abs(((CreativeMotorBlockEntity) crew.ship.host.getBlockEntity(motor)).getBehaviour(ScrollValueBehaviour.TYPE).getValue());
+                int before = speed.getAsInt();
+                crew.standAt(player, DemoDeck.MOTOR, 8);
+                turnTo.accept(64);
+                helper.assertTrue(speed.getAsInt() == before, "8 blocks is out of reach, but the motor now turns at " + speed.getAsInt());
+                crew.standAt(player, DemoDeck.MOTOR, 2);
+                turnTo.accept(128);
+                helper.assertTrue(speed.getAsInt() == 128, "from beside it the motor must obey, turns at " + speed.getAsInt());
+                ShipIsolationGameTests.leave(player);
             })
             .thenIdle(3)
             .thenExecute(() -> helper.assertTrue(Math.abs(crew.deck.speed(DemoDeck.COG)) == 128, "cog speed " + crew.deck.speed(DemoDeck.COG)))

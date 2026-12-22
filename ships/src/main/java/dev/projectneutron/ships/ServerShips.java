@@ -1,6 +1,9 @@
 package dev.projectneutron.ships;
 
 import dev.projectneutron.ships.NeutronShips;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -11,6 +14,7 @@ import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.IntConsumer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.Vec3i;
@@ -18,6 +22,8 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.DoubleTag;
 import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.NbtAccounter;
+import net.minecraft.nbt.NbtIo;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.protocol.game.ClientboundLevelChunkWithLightPacket;
 import net.minecraft.resources.ResourceKey;
@@ -29,13 +35,15 @@ import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.bus.api.EventPriority;
+import net.neoforged.neoforge.common.IOUtilities;
+import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.entity.player.PlayerContainerEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.level.LevelEvent;
 import net.neoforged.neoforge.event.server.ServerStartingEvent;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
-import net.neoforged.neoforge.common.NeoForge;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Quaterniond;
 import org.joml.Quaternionf;
@@ -51,8 +59,12 @@ public final class ServerShips {
     public static final int PLOT_MARGIN = 64;
     static final int DECK_Y = 64;
     private static final double WATCH_DISTANCE = 256;
-    /** Ship chunks one player is sent per tick, over all ships. A count, not a true byte budget: about 7 KB each. */
-    private static final int CHUNKS_PER_TICK = 8;
+    /**
+     * What one player is sent per tick of ships that come into sight, over all ships and before compression: 1.3 MB a
+     * second. The piece that uses it up is still sent whole, so one very full chunk can go beyond it.
+     */
+    static final int BYTES_PER_TICK = 64 * 1024;
+    private static final String REGISTRY = "neutron_ships";
     /** Entities tick in the ship's chunks and in the ring around them, so nothing freezes on its way over the edge. */
     private static final int TICKET_DISTANCE = 3;
     private static final TicketType<Integer> TICKET = TicketType.create("neutron_ship", Integer::compare);
@@ -66,8 +78,12 @@ public final class ServerShips {
     private final MinecraftServer server;
     private ShipHostLevel host;
     private Registry registry;
+    private final List<IntConsumer> removalListeners = new ArrayList<>();
+    /** For tests: the most a player was sent of ships in one tick, and the largest single piece, in bytes. */
+    int mostSent;
+    int largestPiece;
 
-    private ServerShips(MinecraftServer server) {
+    ServerShips(MinecraftServer server) {
         this.server = server;
     }
 
@@ -78,6 +94,10 @@ public final class ServerShips {
         NeoForge.EVENT_BUS.addListener((ServerTickEvent.Post event) -> get().sync());
         NeoForge.EVENT_BUS.addListener(EntityTraffic::onJoinWorld);
         NeoForge.EVENT_BUS.addListener(EntityTraffic::onMount);
+        NeoForge.EVENT_BUS.addListener(ShipPlayer::onPearl);
+        NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, ShipPlayer::onTravel); // Nobody may overrule this.
+        NeoForge.EVENT_BUS.addListener(ShipPlayer::onSetSpawn);
+        NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, ShipPlayer::onRespawn);
         NeoForge.EVENT_BUS.addListener((PlayerEvent.PlayerLoggedInEvent event) -> ShipPlayer.resumeRide((ServerPlayer) event.getEntity()));
         NeoForge.EVENT_BUS.addListener((PlayerContainerEvent.Open event) -> {
             if (event.getEntity() instanceof ServerPlayer player && (ShipFrame.current(player) != null || get().knows(player))) {
@@ -103,7 +123,7 @@ public final class ServerShips {
         server.markWorldsDirty();
         NeoForge.EVENT_BUS.post(new LevelEvent.Load(ships.host));
         ships.registry = ships.host.getDataStorage().computeIfAbsent(
-            new SavedData.Factory<>(ships::newRegistry, ships::loadRegistry), "neutron_ships"
+            new SavedData.Factory<>(ships::newRegistry, (tag, registries) -> (Registry) ships.loadRegistry(tag, registries)), REGISTRY
         );
     }
 
@@ -204,6 +224,42 @@ public final class ServerShips {
         return players.containsKey(player);
     }
 
+    /** Those who have a menu of this ship open. They stand in the world, where the host level does not find them. */
+    public List<ServerPlayer> viewers(BlockPos pos) {
+        ServerShip ship = byHostPos(pos.getX(), pos.getZ());
+        return players.values().stream().filter(player -> ship != null && player.views(ship)).map(ShipPlayer::player).toList();
+    }
+
+    /** Told the id of every ship that is gone for good, after it has gone. */
+    public void onRemoved(IntConsumer listener) {
+        removalListeners.add(listener);
+    }
+
+    /**
+     * Takes a ship out of the game for good. Riders are set down safely, everything loose and all cargo goes into the
+     * world where it is, menus close and the plot is given up. Its id is never used again, so what is left of the plot on
+     * disk is never seen again. Not for use while the ships are being gone through.
+     */
+    public void remove(ServerShip ship) {
+        if (ships.get(ship.id) != ship) {
+            return;
+        }
+        List.copyOf(players.values()).forEach(player -> player.shipRemoved(ship));
+        ShipUnloading.intoTheWorld(ship);
+        for (ServerPlayer watcher : ship.watchers) {
+            ShipNetwork.send(watcher, new ShipNetwork.RemoveShip(ship.id));
+        }
+        ship.watchers.clear();
+        ship.unsent.clear();
+        ship.unpaired.clear();
+        ships.remove(ship.id);
+        host.forget(ship);
+        unload(ship);
+        registry.setDirty();
+        NeutronShips.LOGGER.info("Ship {} is gone", ship.id);
+        removalListeners.forEach(listener -> listener.accept(ship.id));
+    }
+
     List<ShipPlayer> riders(ServerShip ship) {
         return players.values().stream().filter(player -> player.ridden() == ship).toList();
     }
@@ -214,7 +270,11 @@ public final class ServerShips {
 
     private void advance() {
         for (ServerShip ship : ships.values()) {
+            ShipPose before = ship.pose();
             ship.advance(tick() + 1);
+            if (ship.pose() != before) {
+                registry.setDirty(); // A restart must find it where it is now.
+            }
         }
         players.values().removeIf(ShipPlayer::isGone);
         List.copyOf(players.values()).forEach(ShipPlayer::tick);
@@ -231,6 +291,7 @@ public final class ServerShips {
                 }
                 if (gone) {
                     ship.unsent.remove(player);
+                    ship.unpaired.remove(player);
                 }
                 return gone;
             });
@@ -253,34 +314,64 @@ public final class ServerShips {
     }
 
     /**
-     * A chunk is read when it is sent, so changes made while it waited are in it. The ship with the least left goes
-     * first: nobody can board half a ship, and a flagship in the distance must not hold up the boat beside you.
+     * A chunk is read when it is sent, so changes made while it waited are in it. The nearest ship goes first, whole:
+     * nobody can board half a ship, and one in the distance must not hold up the boat beside you.
      */
     private void sendSnapshots() {
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
-            List<ServerShip> waiting = ships.values().stream().filter(ship -> ship.unsent.containsKey(player))
-                .sorted(Comparator.comparingInt(ship -> ship.unsent.get(player).size())).toList();
-            int left = CHUNKS_PER_TICK;
+            List<ServerShip> waiting = ships.values().stream().filter(ship -> ship.unsent.containsKey(player) || ship.unpaired.containsKey(player))
+                .sorted(Comparator.comparingDouble(ship -> ship.distanceTo(player.position()))).toList();
+            int sent = 0;
             for (ServerShip ship : waiting) {
-                Deque<ChunkPos> chunks = ship.unsent.get(player);
-                for (Iterator<ChunkPos> it = chunks.iterator(); left > 0 && it.hasNext();) {
-                    ChunkPos chunk = it.next();
-                    // Until a chunk ticks, Minecraft forgets to pass on changes of its light, so a new ship would stay dark.
-                    if (!host.getChunkSource().isPositionTicking(chunk.toLong())) {
-                        continue;
-                    }
-                    it.remove();
-                    left--;
-                    ShipNetwork.sendInShip(player, ship.id, new ClientboundLevelChunkWithLightPacket(
-                        host.getChunk(chunk.x, chunk.z), host.getLightEngine(), null, null
-                    ));
-                }
-                if (chunks.isEmpty()) {
-                    ship.unsent.remove(player);
-                    EntityTraffic.sendAll(this, ship, player);
-                }
+                sent += sendChunks(player, ship, BYTES_PER_TICK - sent);
+                sent += sendEntities(player, ship, BYTES_PER_TICK - sent);
             }
+            mostSent = Math.max(mostSent, sent);
         }
+    }
+
+    private int sendChunks(ServerPlayer player, ServerShip ship, int budget) {
+        Deque<ChunkPos> chunks = ship.unsent.get(player);
+        if (chunks == null) {
+            return 0;
+        }
+        int sent = 0;
+        for (Iterator<ChunkPos> it = chunks.iterator(); sent < budget && it.hasNext();) {
+            ChunkPos chunk = it.next();
+            // Until a chunk ticks, Minecraft forgets to pass on changes of its light, so a new ship would stay dark.
+            if (!host.getChunkSource().isPositionTicking(chunk.toLong())) {
+                continue;
+            }
+            it.remove();
+            int size = ShipNetwork.sendMeasured(player, ship.id, new ClientboundLevelChunkWithLightPacket(
+                host.getChunk(chunk.x, chunk.z), host.getLightEngine(), null, null
+            ));
+            largestPiece = Math.max(largestPiece, size);
+            sent += size;
+        }
+        if (chunks.isEmpty()) {
+            ship.unsent.remove(player);
+            ship.unpaired.put(player, EntityTraffic.trackedAboard(this, ship));
+        }
+        return sent;
+    }
+
+    /** What came aboard meanwhile has been told to all watchers when it came; what left is skipped. */
+    private int sendEntities(ServerPlayer player, ServerShip ship, int budget) {
+        Deque<Integer> entities = ship.unpaired.get(player);
+        if (entities == null) {
+            return 0;
+        }
+        int sent = 0;
+        while (sent < budget && !entities.isEmpty()) {
+            int size = EntityTraffic.sendPairing(this, ship, player, entities.poll());
+            largestPiece = Math.max(largestPiece, size);
+            sent += size;
+        }
+        if (entities.isEmpty()) {
+            ship.unpaired.remove(player);
+        }
+        return sent;
     }
 
     private List<ShipNetwork.CrewMember> crewOf(ServerShip ship) {
@@ -292,9 +383,9 @@ public final class ServerShips {
         return crew;
     }
 
+    /** The dead stay in the player list until they respawn. */
     private static boolean canWatch(ServerPlayer player, ServerShip ship) {
-        return !player.isRemoved() && player.level().dimension() == ship.world // The dead stay in the player list until they respawn.
-            && player.position().closerThan(ship.pose().position(), WATCH_DISTANCE);
+        return !player.isRemoved() && player.level().dimension() == ship.world && ship.distanceTo(player.position()) < WATCH_DISTANCE;
     }
 
     // --- Persistence. ---
@@ -303,16 +394,48 @@ public final class ServerShips {
         return new Registry();
     }
 
-    private Registry loadRegistry(CompoundTag tag, HolderLookup.Provider registries) {
+    SavedData loadRegistry(CompoundTag tag, HolderLookup.Provider registries) {
         registry = new Registry();
         registry.nextId = tag.getInt("NextId");
         for (Tag entry : tag.getList("Ships", Tag.TAG_COMPOUND)) {
-            CompoundTag ship = (CompoundTag) entry;
-            int[] size = ship.getIntArray("Size");
-            var world = ResourceKey.create(Registries.DIMENSION, ResourceLocation.parse(ship.getString("World")));
-            add(ship.getInt("Id"), world, new Vec3i(size[0], size[1], size[2]), readPose(ship));
+            Saved saved = Saved.read((CompoundTag) entry);
+            if (server.getLevel(saved.world) == null) {
+                NeutronShips.LOGGER.warn("Ship {} is in {}, which does not exist at the moment. It is kept, but not loaded", saved.id, saved.world.location());
+                registry.asleep.add((CompoundTag) entry);
+            } else {
+                add(saved.id, saved.world, saved.size, saved.pose);
+            }
         }
         return registry;
+    }
+
+    /** What is known of a ship before its plot is loaded. */
+    record Saved(int id, ResourceKey<Level> world, Vec3i size, ShipPose pose) {
+        static Saved read(CompoundTag tag) {
+            int[] size = tag.getIntArray("Size");
+            return new Saved(
+                tag.getInt("Id"), ResourceKey.create(Registries.DIMENSION, ResourceLocation.parse(tag.getString("World"))),
+                new Vec3i(size[0], size[1], size[2]), readPose(tag)
+            );
+        }
+    }
+
+    /** For tests. */
+    CompoundTag save() {
+        return registry.save(new CompoundTag(), server.registryAccess());
+    }
+
+    /** For tests: saves as an autosave does, and reads what a fresh start of the server would find. */
+    List<Saved> saveAndRead() {
+        host.getDataStorage().save();
+        IOUtilities.waitUntilIOWorkerComplete(); // NeoForge writes on another thread.
+        Path file = server.storageSource.getDimensionPath(ShipHostLevel.KEY).resolve("data").resolve(REGISTRY + ".dat");
+        try {
+            return NbtIo.readCompressed(file, NbtAccounter.unlimitedHeap()).getCompound("data").getList("Ships", Tag.TAG_COMPOUND).stream()
+                .map(entry -> Saved.read((CompoundTag) entry)).toList();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
     }
 
     private static void putDoubles(CompoundTag tag, String name, double... values) {
@@ -338,6 +461,8 @@ public final class ServerShips {
     /** Which plots exist. Block data itself is saved by the host level as ordinary chunks. */
     private final class Registry extends SavedData {
         private int nextId;
+        /** Ships of dimensions that do not exist now, for example because a mod is missing. Kept as they were saved. */
+        private final List<CompoundTag> asleep = new ArrayList<>();
 
         @Override
         public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
@@ -354,6 +479,7 @@ public final class ServerShips {
                 putDoubles(entry, "Pivot", pose.pivot().x, pose.pivot().y, pose.pivot().z);
                 list.add(entry);
             }
+            list.addAll(asleep);
             tag.putInt("NextId", nextId);
             tag.put("Ships", list);
             return tag;

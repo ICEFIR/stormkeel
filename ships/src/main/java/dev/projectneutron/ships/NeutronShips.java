@@ -23,7 +23,7 @@ public final class NeutronShips {
         modBus.addListener(ShipNetwork::registerPayloads);
         modBus.addListener((RegisterGameTestsEvent event) -> List.of(
             ModuleGameTests.class, CreateShipGameTests.class, ShipCargoGameTests.class, ShipEntityGameTests.class, ShipInteractionGameTests.class,
-            ShipIsolationGameTests.class, ShipLightGameTests.class, ShipRiderGameTests.class
+            ShipIsolationGameTests.class, ShipLightGameTests.class, ShipRiderGameTests.class, ShipRulesGameTests.class
         ).forEach(event::register));
     }
 }
