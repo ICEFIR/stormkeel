@@ -42,6 +42,7 @@
     "neutron:aged_bronze_slab",
     "neutron:riveted_iron_upright_slab",
     "neutron:riveted_bronze_upright_slab",
-    "neutron:bronze_trim_upright_slab"
+    "neutron:bronze_trim_upright_slab",
+    "neutron:weathered_copper_shingle_upright_slab"
   ]
 }

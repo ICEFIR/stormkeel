@@ -322,6 +322,14 @@ impl FactionsConfig {
         self.empire.iter().find(|e| e.id == id).unwrap_or_else(|| panic!("{id:?} is no great power of factions.toml"))
     }
 
+    /// What people read for an empire, where the code has only its id.
+    pub fn empire_name(&self, id: EmpireId) -> &str {
+        match id {
+            EmpireId::Independent => "Independent",
+            _ => &self.empire(id).name,
+        }
+    }
+
     /// Name of a faction's market: its town, or the faction itself when it has no town.
     pub fn market_name(&self, bloc: PowerBlocId) -> &str {
         let f = self.faction.iter().find(|f| f.id == bloc).expect("a checked file lists every faction");

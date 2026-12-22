@@ -18,6 +18,7 @@ import building_blocks as bb  # noqa: E402
 import faction_blocks as fb  # noqa: E402
 import generate_assets as gen  # noqa: E402
 from ship_parts.game_textures import GameFiles  # noqa: E402
+from ship_parts.block_grid import written  # noqa: E402
 from ship_parts.surface_blocks import HOLD, ILORA, KOLDRUN, NOT_BLOCKS, SCENERY, SURFACES  # noqa: E402
 
 TEXTURES = SCRIPTS.parent / "mod/src/main/resources/assets/neutron/textures/block"
@@ -240,6 +241,55 @@ class BuildingBlocks(unittest.TestCase):
                 self.assertAlmostEqual(volume, size)
                 self.assertTrue(all(n == 1 and edges.get((b, a)) == 1 for (a, b), n in edges.items()))
 
+    def test_clock_faces_have_four_corners_each_and_stay_in_their_space(self) -> None:
+        """The game draws only four corners of a face, and a hand must point where its state says."""
+        for size, (wide, _) in bb.CLOCKS.items():
+            for hour, quarter in ((None, None), (0, None), (3, None), (None, 1), (10, 3)):
+                points = []
+                for line in bb.clock_mesh(size, hour, quarter, face=hour is None and quarter is None).splitlines():
+                    kind, _, rest = line.partition(" ")
+                    if kind == "v":
+                        points.append(tuple(map(float, rest.split())))
+                    elif kind == "f":
+                        self.assertEqual(4, len(rest.split()))
+                self.assertTrue(all(abs(x - 0.5) <= wide + 1e-4 and abs(y - 0.5) <= wide + 1e-4 and 0.5 < z <= 1 for x, y, z in points))
+                if (hour, quarter) == (0, None):
+                    self.assertGreater(max(y for _, y, _ in points) - 0.5, 0.4 * wide)
+                if (hour, quarter) in ((3, None), (None, 1)):   # three o'clock is on the right of a viewer, who looks south: the west
+                    self.assertGreater(0.5 - min(x for x, _, _ in points), 0.4 * wide)
+                    self.assertLess(max(x for x, _, _ in points) - 0.5, 0.2 * wide)
+
+    def test_the_nine_parts_of_the_great_clock_make_the_whole(self) -> None:
+        def flat(text: str) -> dict[str, float]:
+            """Area of the faces that look at the viewer, by material; every corner must lie in its space."""
+            points: list[tuple[float, ...]] = []
+            out: dict[str, float] = {}
+            name = ""
+            for line in text.splitlines():
+                kind, _, rest = line.partition(" ")
+                if kind == "v":
+                    points.append(tuple(map(float, rest.split())))
+                elif kind == "usemtl":
+                    name = rest
+                elif kind == "f":
+                    p = [points[int(c.split("/")[0]) - 1] for c in rest.split()]
+                    self.assertEqual(4, len(p))
+                    area = sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(p, p[1:] + p[:1])) / 2
+                    if area < 0:
+                        out[name] = out.get(name, 0) - area
+            self.assertTrue(all(-1e-4 <= c <= 1 + 1e-4 for p in points for c in p) or not split)
+            return out
+
+        for given in ({}, *({"hour": k, "face": False} for k in range(12)), *({"quarter": k, "face": False} for k in range(4))):
+            with self.subTest(**given):
+                split = False
+                whole = flat(bb.clock_mesh("great_clock", **given))
+                split = True
+                parts = [flat(bb.clock_mesh("great_clock", **given, part=p)) for p in range(9)]
+                for name, area in whole.items():
+                    self.assertAlmostEqual(area, sum(p.get(name, 0) for p in parts), 3)
+                    self.assertGreater(area, 0)
+
     def test_fittings_are_closed_solids_within_their_block(self) -> None:
         """Every edge of every solid is walked once each way, so no face is missing or inside out."""
         for name, parts in bb.block_meshes.FITTINGS.items():
@@ -295,8 +345,9 @@ class BuildingBlocks(unittest.TestCase):
             self.skipTest(str(e))
         for key, s in SURFACES.items():
             for name in filter(None, s):
-                with self.subTest(key, block=name):
-                    files.resolve(name)
+                for state in written(name):   # in every direction it may be placed
+                    with self.subTest(key, block=state):
+                        files.resolve(state)
 
 
 class AssetGenerator(unittest.TestCase):

@@ -92,7 +92,7 @@ impl NeutronLabApp {
             painter.line_segment([p0, p1], Stroke::new(if beam.mist_attenuated { 1.6_f32 } else { 3.2_f32 }, col));
         }
 
-        // Projectiles & swarm curving trails
+        // Projectiles & curving trails
         for proj in &self.sim.projectiles {
             let col = match proj.kind {
                 ProjectileKind::SwarmMissile => Color32::from_rgb(255, 215, 92),

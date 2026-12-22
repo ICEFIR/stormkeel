@@ -1,0 +1,28 @@
+{
+  "type": "minecraft:block",
+  "pools": [
+    {
+      "rolls": 1.0,
+      "bonus_rolls": 0.0,
+      "entries": [
+        {
+          "type": "minecraft:item",
+          "name": "neutron:great_clock_face"
+        }
+      ],
+      "conditions": [
+        {
+          "condition": "minecraft:survives_explosion"
+        },
+        {
+          "condition": "minecraft:block_state_property",
+          "block": "neutron:great_clock_face",
+          "properties": {
+            "part": "4"
+          }
+        }
+      ]
+    }
+  ],
+  "random_sequence": "neutron:blocks/great_clock_face"
+}
