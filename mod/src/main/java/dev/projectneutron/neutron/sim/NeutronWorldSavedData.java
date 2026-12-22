@@ -2,72 +2,137 @@ package dev.projectneutron.neutron.sim;
 
 import com.google.common.collect.BiMap;
 import com.google.common.collect.HashBiMap;
+import dev.projectneutron.neutron.NeutronMod;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtAccounter;
+import net.minecraft.nbt.NbtIo;
+import net.minecraft.nbt.Tag;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.saveddata.SavedData;
+import net.minecraft.world.level.storage.LevelResource;
 import org.jetbrains.annotations.Nullable;
 
-import java.nio.charset.StandardCharsets;
-import java.util.Arrays;
+import java.io.ByteArrayInputStream;
+import java.io.DataInputStream;
+import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Collections;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Supplier;
 import java.util.stream.LongStream;
+import java.util.zip.GZIPInputStream;
 
 /**
- * Overworld `SavedData` holding the atomic Rust macro-world TOML snapshot (`NativeSimBridge.exportWorldSnapshot`)
- * and the ship ids that snapshot may refer to.
+ * The simulation and the ship ids it may refer to, as part of the Overworld's save.
  *
- * Stored as a UTF-8 `ByteArrayTag` (`snapshot_utf8`) rather than `CompoundTag#putString` so snapshots
- * up to `NativeSimBridge.MAX_SNAPSHOT_BYTES` (2 MiB) never hit `DataOutput#writeUTF`'s 65,535-byte limit.
+ * While a simulation runs, Minecraft gets its state at the moment it saves the level, on the server thread and between
+ * two steps. NeoForge then writes the file on another thread and puts it in place whole.
  */
 public final class NeutronWorldSavedData extends SavedData {
     public static final String DATA_NAME = "neutron_sim_world";
-    private static final String TAG_SNAPSHOT_UTF8 = "snapshot_utf8";
-    private static final String TAG_ABI_VERSION = "abi_version";
+    private static final String TAG_WORLD = "world";
     private static final String TAG_SHIP_IDS = "ship_ids";
     private static final String TAG_LAST_SHIP_ID = "last_ship_id";
+    private static final int SHIP_BYTES = 3 * Long.BYTES;
+    /** More than enough for the names and lengths in the file, and for what Minecraft counts on top of them. */
+    private static final int OTHER_BYTES = 1024;
+    /** Room for the largest simulation and the ids of about 170,000 ships. More is never unpacked. */
+    static final int MAX_FILE_BYTES = NativeSimBridge.MAX_SNAPSHOT_BYTES + (4 << 20);
 
     public static final SavedData.Factory<NeutronWorldSavedData> FACTORY =
         new SavedData.Factory<>(NeutronWorldSavedData::new, NeutronWorldSavedData::load);
 
-    private byte[] snapshotUtf8 = new byte[0];
-    private int savedAbiVersion = NativeSimBridge.ABI_VERSION;
+    /** The stored simulation, empty if there is none yet. */
+    private byte[] world = new byte[0];
+    /** Where to get the state of the running simulation; none if none runs. */
+    private @Nullable Supplier<byte[]> running;
     /** Ship UUIDs and the 64-bit ids that stand for them in the native ABI and payloads. */
     private final BiMap<UUID, Long> shipIds = HashBiMap.create();
     private long lastShipId;
 
     public NeutronWorldSavedData() {}
 
-    private NeutronWorldSavedData(byte[] snapshotUtf8, int savedAbiVersion) {
-        this.snapshotUtf8 = snapshotUtf8 != null ? snapshotUtf8 : new byte[0];
-        this.savedAbiVersion = savedAbiVersion;
-    }
-
     public static NeutronWorldSavedData getOrCreate(ServerLevel overworld) {
         return overworld.getDataStorage().computeIfAbsent(FACTORY, DATA_NAME);
     }
 
-    public static NeutronWorldSavedData load(CompoundTag tag, HolderLookup.Provider registries) {
-        byte[] bytes = tag.getByteArray(TAG_SNAPSHOT_UTF8);
-        int abi = tag.contains(TAG_ABI_VERSION) ? tag.getInt(TAG_ABI_VERSION) : 0;
-        if (bytes.length > NativeSimBridge.MAX_SNAPSHOT_BYTES) {
-            bytes = new byte[0];
+    public static Path file(MinecraftServer server) {
+        return server.getWorldPath(LevelResource.ROOT).resolve("data").resolve(DATA_NAME + ".dat");
+    }
+
+    /**
+     * The stored simulation in a file, or `null` if there is no file. A file that is not a whole one of ours throws.
+     * Minecraft's own storage would log an unreadable file, take it for a missing one and write a new one over it.
+     */
+    public static byte @Nullable [] read(Path file) throws IOException {
+        if (Files.notExists(file)) {
+            return null;
         }
-        NeutronWorldSavedData data = new NeutronWorldSavedData(bytes, abi);
+        byte[] whole;
+        // To its end, because only there is the checksum, and Minecraft's reader stops before it.
+        try (InputStream in = new GZIPInputStream(Files.newInputStream(file))) {
+            whole = in.readNBytes(MAX_FILE_BYTES + 1);
+        }
+        must(whole.length <= MAX_FILE_BYTES, "it is larger than any can be");
+        CompoundTag tag = NbtIo.read(new DataInputStream(new ByteArrayInputStream(whole)), NbtAccounter.create(MAX_FILE_BYTES));
+        return load(tag.getCompound("data"), null).world;
+    }
+
+    /** Throws if anything is missing, or says what cannot be. */
+    public static NeutronWorldSavedData load(CompoundTag tag, @Nullable HolderLookup.Provider registries) {
+        NeutronWorldSavedData data = new NeutronWorldSavedData();
+        data.world = tag.getByteArray(TAG_WORLD);
+        must(data.world.length > 0, "it holds no simulation of this version");
+        must(data.world.length <= NativeSimBridge.MAX_SNAPSHOT_BYTES, "its simulation is larger than any can be");
+        must(tag.contains(TAG_SHIP_IDS, Tag.TAG_LONG_ARRAY) && tag.contains(TAG_LAST_SHIP_ID, Tag.TAG_LONG), "it does not say which ids the ships have");
         long[] ids = tag.getLongArray(TAG_SHIP_IDS);
-        for (int i = 0; i + 2 < ids.length; i += 3) {
-            data.shipIds.put(new UUID(ids[i], ids[i + 1]), ids[i + 2]);
-        }
         data.lastShipId = tag.getLong(TAG_LAST_SHIP_ID);
+        must(ids.length % 3 == 0 && data.lastShipId >= 0 && data.lastShipId < Long.MAX_VALUE, "its list of ship ids is damaged");
+        for (int i = 0; i < ids.length; i += 3) {
+            UUID ship = new UUID(ids[i], ids[i + 1]);
+            long id = ids[i + 2];
+            must(id > 0 && id <= data.lastShipId, "ship id " + id + " was never given; the last one is " + data.lastShipId);
+            must(!data.shipIds.containsKey(ship) && !data.shipIds.containsValue(id), "ship id " + id + " or its ship is there twice");
+            data.shipIds.put(ship, id);
+        }
         return data;
+    }
+
+    private static void must(boolean holds, String otherwise) {
+        if (!holds) {
+            throw new IllegalArgumentException(otherwise);
+        }
+    }
+
+    /** Takes the state of the running simulation first. Without any there is nothing to write, not even an empty file. */
+    @Override
+    public void save(File file, HolderLookup.Provider registries) {
+        if (running != null) {
+            try {
+                byte[] now = running.get();
+                long size = OTHER_BYTES + now.length + (long) SHIP_BYTES * shipIds.size();
+                must(size <= MAX_FILE_BYTES, "it takes " + size + " bytes with the ids of " + shipIds.size() + " ships, more than the " + MAX_FILE_BYTES + " that can be loaded");
+                world = now;
+            } catch (RuntimeException e) {
+                // Not even with new ship ids: an old simulation and its own list belong together.
+                NeutronMod.LOGGER.error("The simulation could not be saved; {} stays as it is, older than the level", file, e);
+                return;
+            }
+        }
+        if (world.length > 0) {
+            super.save(file, registries);
+        }
     }
 
     @Override
     public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
-        tag.putByteArray(TAG_SNAPSHOT_UTF8, snapshotUtf8);
-        tag.putInt(TAG_ABI_VERSION, savedAbiVersion);
+        tag.putByteArray(TAG_WORLD, world);
         tag.putLongArray(TAG_SHIP_IDS, shipIds.entrySet().stream()
             .flatMapToLong(e -> LongStream.of(
                 e.getKey().getMostSignificantBits(), e.getKey().getLeastSignificantBits(), e.getValue()
@@ -75,6 +140,17 @@ public final class NeutronWorldSavedData extends SavedData {
             .toArray());
         tag.putLong(TAG_LAST_SHIP_ID, lastShipId);
         return tag;
+    }
+
+    /** A running simulation changes with every tick. */
+    @Override
+    public boolean isDirty() {
+        return running != null || super.isDirty();
+    }
+
+    /** From now on every save holds the state that `simulation` gives; with `null`, the last one it gave. */
+    void follow(@Nullable Supplier<byte[]> simulation) {
+        running = simulation;
     }
 
     public Map<UUID, Long> shipIds() {
@@ -98,33 +174,6 @@ public final class NeutronWorldSavedData extends SavedData {
     public void removeShipId(UUID ship) {
         if (shipIds.remove(ship) != null) {
             setDirty();
-        }
-    }
-
-    public String snapshotToml() {
-        return snapshotUtf8.length == 0 ? "" : new String(snapshotUtf8, StandardCharsets.UTF_8);
-    }
-
-    public int snapshotByteLength() {
-        return snapshotUtf8.length;
-    }
-
-    public int savedAbiVersion() {
-        return savedAbiVersion;
-    }
-
-    public void updateSnapshot(String newSnapshotToml) {
-        if (newSnapshotToml == null) {
-            return;
-        }
-        byte[] encoded = newSnapshotToml.getBytes(StandardCharsets.UTF_8);
-        if (encoded.length > NativeSimBridge.MAX_SNAPSHOT_BYTES) {
-            return;
-        }
-        if (!Arrays.equals(encoded, this.snapshotUtf8) || this.savedAbiVersion != NativeSimBridge.ABI_VERSION) {
-            this.snapshotUtf8 = encoded;
-            this.savedAbiVersion = NativeSimBridge.ABI_VERSION;
-            this.setDirty();
         }
     }
 }

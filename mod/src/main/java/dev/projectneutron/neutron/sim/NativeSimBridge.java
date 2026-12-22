@@ -2,22 +2,22 @@ package dev.projectneutron.neutron.sim;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
-import java.nio.charset.StandardCharsets;
 
 /**
  * Zero-copy batched direct-ByteBuffer bridge to the Rust `neutron-ffi` simulation engine (D-002, D-008).
  *
- * All byte offsets mirror `sim/neutron-sim/src/abi.rs` (`ABI_VERSION = 10`).
+ * All byte offsets mirror `sim/neutron-sim/src/abi.rs`.
  */
 public final class NativeSimBridge implements AutoCloseable {
-    public static final int ABI_VERSION = 10;
+    public static final int ABI_VERSION = 11;
+    /** Largest world that can be stored, as in `abi.rs`. */
+    public static final int MAX_SNAPSHOT_BYTES = 16 * 1024 * 1024;
     public static final int INPUT_HEADER_SIZE = 32;
     public static final int OUTPUT_HEADER_SIZE = 40;
     public static final int COMMAND_SIZE = 32;
     public static final int EVENT_SIZE = 32;
 
     public static final int MAX_COMMANDS_PER_TICK = 4096;
-    public static final int MAX_SNAPSHOT_BYTES = 2 * 1024 * 1024;
     public static final int MAX_TRADE_QTY = 10_000;
     public static final int MAX_SHIPS = 256;
     public static final int FLAG_COMMANDS_ONLY = 1;
@@ -521,10 +521,7 @@ public final class NativeSimBridge implements AutoCloseable {
 
     public NativeSimBridge(int inputCapacityBytes, int outputCapacityBytes) {
         NativeSimLoader.ensureLoaded();
-        int nativeAbi = nativeAbiVersion();
-        if (nativeAbi != ABI_VERSION) {
-            throw new IllegalStateException("Rust ABI mismatch: Java=" + ABI_VERSION + ", Rust=" + nativeAbi);
-        }
+        requireAbi(nativeAbiVersion());
         int inCap = Math.max(inputCapacityBytes, INPUT_HEADER_SIZE);
         int outCap = Math.max(outputCapacityBytes, OUTPUT_HEADER_SIZE);
         this.inputBuf = ByteBuffer.allocateDirect(inCap).order(ByteOrder.LITTLE_ENDIAN);
@@ -1091,26 +1088,33 @@ public final class NativeSimBridge implements AutoCloseable {
         );
     }
 
-    public String exportWorldSnapshot() {
+    /** Tick, number of ships and state hash of the world as it is now. */
+    public record WorldState(long tick, int ships, long hash) {}
+
+    public WorldState worldState() {
         ensureOpen();
-        String snap = nativeExportSnapshot(worldHandle);
-        if (snap == null) {
-            throw new IllegalStateException("Failed to export native Rust macro world snapshot");
+        long[] state = nativeWorldState(worldHandle);
+        if (state == null) {
+            throw new IllegalStateException("There is no such world");
         }
-        return snap;
+        return new WorldState(state[0], (int) state[1], state[2]);
     }
 
-    public int importWorldSnapshot(String snapshotToml) {
+    /** Everything that decides how the world goes on. Throws if the world cannot be stored. */
+    public byte[] exportWorldSnapshot() {
         ensureOpen();
-        if (snapshotToml == null || snapshotToml.getBytes(StandardCharsets.UTF_8).length > MAX_SNAPSHOT_BYTES) {
-            return STATUS_BUFFER_TOO_SMALL;
-        }
-        int status = nativeImportSnapshot(worldHandle, snapshotToml);
-        if (status == STATUS_OK) {
-            this.queuedCommands = 0;
-            this.lastEventCount = 0;
-        }
-        return status;
+        return nativeExportSnapshot(worldHandle);
+    }
+
+    /**
+     * Puts a stored world in place of this one and drops what is queued. Throws an `IllegalStateException` that says
+     * why if it is refused; this world is then unchanged.
+     */
+    public void importWorldSnapshot(byte[] snapshot) {
+        ensureOpen();
+        nativeImportSnapshot(worldHandle, snapshot);
+        this.queuedCommands = 0;
+        this.lastEventCount = 0;
     }
 
     @Override
@@ -1121,6 +1125,13 @@ public final class NativeSimBridge implements AutoCloseable {
             this.queuedCommands = 0;
             this.lastEventCount = 0;
             nativeDestroyWorld(handle);
+        }
+    }
+
+    /** An older library has functions of the same names that take other things, so none may be called before this. */
+    static void requireAbi(int nativeAbi) {
+        if (nativeAbi != ABI_VERSION) {
+            throw new IllegalStateException("Rust ABI mismatch: Java=" + ABI_VERSION + ", Rust=" + nativeAbi);
         }
     }
 
@@ -1138,7 +1149,9 @@ public final class NativeSimBridge implements AutoCloseable {
         int outputCap
     );
 
-    private static native String nativeExportSnapshot(long worldHandle);
+    private static native byte[] nativeExportSnapshot(long worldHandle);
 
-    private static native int nativeImportSnapshot(long worldHandle, String snapshotToml);
+    private static native void nativeImportSnapshot(long worldHandle, byte[] snapshot);
+
+    private static native long[] nativeWorldState(long worldHandle);
 }

@@ -17,11 +17,11 @@ class Pen:
     on: "Named"
     name: str
 
-    def at(self, x: int, d: int, z: int, kind: str, shape: str = "cube", facing: int = SOUTH) -> None:
+    def at(self, x: int, d: int, z: int, kind: str, shape: str = "cube", facing: int = SOUTH, top: bool = False) -> None:
         cell = self.on.cell(x, d, z)
         if self.on.exclusive and cell in self.on.cells:
             raise ValueError(f"the {self.name} would replace the {self.on.owner[cell]} at {cell}")
-        self.on.put(*cell, kind, shape, facing)
+        self.on.put(*cell, kind, shape, facing, top)
         self.on.owner[cell] = self.name
 
     def column(self, x: int, d: int, low: int, high: int, kind: str) -> None:
