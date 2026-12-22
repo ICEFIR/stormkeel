@@ -251,7 +251,7 @@ class Blocks:
         """The same build on the other side of the plane y = 0."""
         g, flip, corner = Blocks(), (NORTH, EAST, SOUTH, WEST), (EAST, SOUTH, WEST, NORTH)  # a corner is low on two sides
         for (x, y, z), b in self.cells.items():
-            g.cells[x, -y - 1, z] = b if b is AIR else b._replace(facing=(corner if b.shape == "corner" else flip)[b.facing], flipped=b.flipped != (b.kind == "door" or bool(_HANDED.search(b.id))))
+            g.cells[x, -y - 1, z] = b if b is AIR else b._replace(facing=(corner if b.shape == "corner" else flip)[b.facing], flipped=b.flipped != (b.kind == "door" or bool(_HANDED.search(b.id) or _NINTH.search(b.id))))
         return g
 
     def upended(self) -> "Blocks":
@@ -424,6 +424,7 @@ _OPEN = {"facing": lambda b: COMPASS[b.facing], "axis": lambda b: "x" if b.facin
 
 
 _HANDED = re.compile(r"=((?:inner_|outer_)?)(left|right)\b")   # a hinge, a half of a double chest, a corner of stairs
+_NINTH = re.compile(r"\bpart=[0-8]\b")   # a piece of something three wide and three high, counted from the upper left one
 _OTHER = {"left": "right", "right": "left"}
 
 
@@ -463,6 +464,8 @@ def _state(b: Block, links: dict[str, str]) -> str:
     s |= {k: _OPEN[k](b) for k, v in s.items() if v == "?"}
     if b.flipped:
         s = {k: _HANDED.sub(lambda m: f"={m[1]}{_OTHER[m[2]]}", f"={v}")[1:] for k, v in s.items()}
+        if _NINTH.search(b.id):
+            s["part"] = str(int(s["part"]) + 2 - 2 * (int(s["part"]) % 3))   # the same row, the column across from it
     return f"{plain}[{','.join(f'{k}={v}' for k, v in sorted(s.items()))}]" if s else plain
 
 

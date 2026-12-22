@@ -48,6 +48,13 @@ class Walking(unittest.TestCase):
         g.put(1, 0, 0, "stone", "slab")
         self.assertIn((2, 0, 1.0), walk(g, (0, 0, 0)))
 
+    def test_a_lantern_at_head_height_blocks_the_way(self):
+        g = lane()
+        g.put(2, 0, 2, "stone")
+        self.assertTrue(self.ends(g, 0.0))
+        lay(g, (2, 0, 1), "lantern[hanging=true]")
+        self.assertFalse(self.ends(g, 0.0))
+
     def test_a_low_ceiling_over_the_second_step_stops_a_flight(self):
         g = lane(8)
         for k in range(4):
