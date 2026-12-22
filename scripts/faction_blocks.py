@@ -475,7 +475,7 @@ def cream_plaster() -> Tile:
 def oxblood_panel() -> Tile:
     """Painted timber: a frame around one sunk panel, dark under its upper edge and light along its lower one."""
     g = Grid("d").box((0, 16), (0, 1), "e").box((15, 16), (0, 16), "a").box((0, 16), (15, 16), "a")
-    g.box((3, 13), (3, 13), "c").box((3, 13), (3, 4), "a").box((3, 4), (3, 13), "b").box((12, 13), (4, 13), "e").box((4, 13), (12, 13), "e").box((6, 7), (6, 10), "b").box((9, 10), (7, 11), "b")
+    g.box((3, 13), (3, 13), "c").box((3, 13), (3, 4), "a").box((3, 4), (3, 13), "b").box((12, 13), (4, 13), "e").box((4, 13), (12, 13), "e")
     return solid(g, "oxblood", (0.60, 0.84, 1.0, 1.12, 1.38))
 
 
