@@ -68,16 +68,26 @@ pub struct Hull {
     refused: Option<u8>,
 }
 
-digested!(Hull { shape, origin, material, mass, bounds, frayed, loose, palette } skip {
+digested!(Hull { shape, origin, material, mass, bounds, frayed, loose, parted, palette } skip {
     blocks: "follows from material",
     surface_blocks: "follows from shape",
     dirty: "only tells the host what to draw",
-    parted: "the world hashes it, see `Hull::doubt`",
-    traced: "the world hashes it, see `Hull::doubt`",
-    lost: "the world hashes it, see `Hull::doubt`",
+    traced: "the world hashes it, see `Hull::trace`",
+    lost: "the world hashes it, see `Hull::trace`",
     allowed: "follows from palette and size",
     refused: "always empty in a finished hull",
 });
+
+/// Whether the blocks of a ship hang together.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u32)]
+pub enum Doubt {
+    None = 0,
+    /// Only a search through the whole ship can tell.
+    Open = 1,
+    /// They do not.
+    Parted = 2,
+}
 
 /// Why a list of blocks cannot become a ship.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -603,12 +613,31 @@ impl Hull {
         self.loose
     }
 
-    /// All that decides how much work it takes to find loose parts, and so who has to wait for that.
-    pub(crate) fn doubt(&self) -> Option<(bool, &[[i32; 3]])> {
-        let traced = self.traced && !self.parted;
-        let lost = if traced { &self.lost[..] } else { &[] };
-        // One that is traced has lost a cell at least.
-        self.loose.then_some((self.parted, lost))
+    /// The cells that a look close by would go by. They decide whether it takes a search, and so who has to
+    /// wait for one. After a step there are none.
+    pub(crate) fn trace(&self) -> &[[i32; 3]] {
+        let traced = self.loose && self.traced && !self.parted;
+        if traced { &self.lost } else { &[] }
+    }
+
+    /// A look close by did not help, and will not later.
+    pub(crate) fn forget_trace(&mut self) {
+        self.traced = false;
+    }
+
+    /// What there is to know about loose parts.
+    pub(crate) fn doubt(&self) -> Doubt {
+        match (self.loose, self.parted) {
+            (false, _) => Doubt::None,
+            (true, true) => Doubt::Parted,
+            (true, false) if self.is_joined() => Doubt::None,
+            (true, false) => Doubt::Open,
+        }
+    }
+
+    pub(crate) fn set_doubt(&mut self, doubt: Doubt) {
+        (self.loose, self.parted) = (doubt != Doubt::None, doubt == Doubt::Parted);
+        self.traced = false;
     }
 
     /// It is known to be in pieces.

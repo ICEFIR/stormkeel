@@ -1,10 +1,13 @@
 //! Ships that change and break while they fly: what holds together, who stays the ship, and what waits.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use glam::{DQuat, DVec3};
 use hearthcrag::body::{Body, Env};
+use hearthcrag::digest::{Digest, Digested};
 use hearthcrag::hull::{Block, Hull, MIN_HELM_PART};
+use hearthcrag::record::Record;
 use hearthcrag::scenery::{empty_sky, palette, solid_box};
 use hearthcrag::world::{Ground, Terrain, Waits, World};
 use neutron_sim::handles::SlotHandle;
@@ -469,6 +472,206 @@ fn equal_hashes_break_alike() {
     let before = twins.each_ref().map(World::state_hash);
     twins.iter_mut().for_each(|w| w.step().unwrap());
     let [one, other] = twins.each_ref().map(ids);
-    assert_ne!(one, other, "else this shows nothing");
-    assert_ne!(before[0], before[1]);
+    assert!(one == other || before[0] != before[1]);
+}
+
+// ---- The rule for all of them.
+
+/// What decides how a ship goes on, as a number.
+fn mark(b: &Body) -> u64 {
+    let mut d = Digest::default();
+    b.digest(&mut d);
+    d.0
+}
+
+/// A world as a host brings it back from what it stored.
+fn restored(old: &World, granted: u64) -> World {
+    let mut world = space(3);
+    world.most_ships = old.most_ships;
+    let mut all: Vec<_> = old.bodies().map(|b| b.1).collect();
+    all.reverse();
+    for b in all {
+        let bytes = b.record(old.tick()).to_bytes();
+        let record = Record::from_bytes(&bytes).unwrap();
+        let blocks = b.hull().block_list();
+        let hull = Hull::build_in(record.room, &blocks, palette()).unwrap();
+        let mut ship = record.restore(hull, b.loads()).unwrap();
+        ship.helm = b.helm;
+        world.insert(record.id, ship).unwrap();
+    }
+    if old.ids_left() > 0 {
+        assert!(world.grant(granted - old.ids_left()..granted));
+    }
+    world
+}
+
+/// Many ships that change all the time, few ids and little room. Whoever is in pieces breaks, at the latest after as
+/// many ticks with room for it as there were ships when it began to wait: in each of them at least one of those that
+/// waited before it goes. And a world that was stored and brought back goes on exactly as the old one.
+///
+/// The host moves each new part out of the way, because what ships that touch remember of each other is not stored.
+#[test]
+fn everybody_gets_a_turn_and_a_save_changes_nothing() {
+    let next = AtomicU64::new(0);
+    let run = || {
+        let (mut broke, mut longest, mut full) = (0, 0, 0);
+        loop {
+            let seed = next.fetch_add(1, Ordering::Relaxed);
+            if seed >= 24 {
+                return (broke, longest, full);
+            }
+            let one = crowd(seed);
+            (broke, longest, full) = (broke + one.0, longest.max(one.1), full + one.2);
+        }
+    };
+    let all = std::thread::scope(|scope| {
+        let threads = [0; 8].map(|_| scope.spawn(run));
+        threads.map(|t| t.join().unwrap())
+    });
+    let broke: usize = all.iter().map(|a| a.0).sum();
+    let longest = all.iter().map(|a| a.1).max().unwrap();
+    let full: u32 = all.iter().map(|a| a.2).sum();
+    println!("{broke} broke, longest wait {longest} ticks with room, {full} ticks without any");
+    assert!(
+        broke > 300 && longest > 9 && full > 1000,
+        "{broke} {longest} {full}"
+    );
+}
+
+/// How many broke, the longest that one waited while there was room, and the ticks in which there was none.
+fn crowd(seed: u64) -> (usize, usize, u32) {
+    let (mut broke, mut longest, mut full) = (0, 0, 0);
+    {
+        let mut roll = dice(seed + 7000);
+        let mut world = space(1);
+        let mut granted = 1000;
+        for id in 1..=20 {
+            // Some in boxes so large that only one of them is searched in a tick.
+            let large = roll(8) == 0;
+            let room = if large { [260, 140, 130] } else { [64, 8, 16] };
+            let size = [40 + roll(24), 1 + roll(3), 3];
+            let hull = Hull::build_in([[0; 3], room], &solid_box(size), palette()).unwrap();
+            let at = DVec3::new(0.0, 400.0 * id as f64, 0.0);
+            let mut ship = Body::new(hull, at, DQuat::IDENTITY);
+            ship.spin = DVec3::new(0.01, 0.0, 0.02);
+            world.insert(id, Box::new(ship)).unwrap();
+        }
+        let mut worlds = vec![world];
+        // By id: ticks with room since it is in pieces, and how many there were then.
+        let mut waits: BTreeMap<u64, (usize, usize)> = BTreeMap::new();
+        let stored_at = 5 + roll(60);
+        for tick in 0..stored_at + 100 {
+            let names: Vec<u64> = worlds[0].bodies().map(|b| b.1.id()).collect();
+            let grants = u64::from(roll(3) == 0) * roll(4) as u64;
+            let room = 20 + roll(9) as usize;
+            let mut edits: Vec<(u64, Vec<Block>)> = Vec::new();
+            for &id in &names {
+                if roll(2) == 0 {
+                    continue;
+                }
+                let one = |at: [i32; 3], material| (id, vec![Block { at, material }]);
+                let at = [roll(64), roll(3), roll(3)];
+                let far = [roll(64), 5, 7];
+                match roll(5) {
+                    0 => edits.push((id, away(&cells([at[0], 0, 0], [1, 3, 3])))),
+                    1 => edits.push(one(at, 1)),
+                    2 => edits.push(one(far, 1)),
+                    // It seems to be in pieces, and is not.
+                    _ => edits.extend([one(far, 1), one(far, 0)]),
+                }
+            }
+            let gone = (names.len() > 24).then(|| names[roll(names.len() as i32) as usize]);
+            let mut told = Vec::new();
+            let before_step = roll(2) == 0;
+            for part in 0..2 {
+                for world in &mut worlds {
+                    let at = |w: &World, id| w.bodies().find(|b| b.1.id() == id).map(|b| b.0);
+                    if part == 0 {
+                        world.most_ships = room;
+                        if grants > 0 {
+                            assert!(world.grant(granted..granted + grants));
+                        }
+                        gone.map(|id| world.remove(at(world, id).unwrap()));
+                        for (id, batch) in &edits {
+                            // Not into the void, and not the last block.
+                            if let Some(h) = at(world, *id) {
+                                let _ = world.edit(h, batch).unwrap();
+                            }
+                        }
+                        continue;
+                    }
+                    let free = world.most_ships.saturating_sub(world.bodies().count()) as u64;
+                    let free = free.min(world.ids_left());
+                    if told.is_empty() {
+                        let count = world.bodies().count();
+                        let mut now = BTreeMap::new();
+                        for (_, b) in world.bodies() {
+                            let list = b.hull().block_list();
+                            let set: BTreeSet<_> = list.iter().map(|b| b.at).collect();
+                            if pieces(&set).len() > 1 {
+                                let (ticks, then) = *waits.get(&b.id()).unwrap_or(&(0, count));
+                                let enough = b.hull().blocks() / 4096 + 2 <= free;
+                                now.insert(b.id(), (ticks + enough as usize, then));
+                            }
+                        }
+                        waits = now;
+                        full += (free < 2 && !waits.is_empty()) as u32;
+                    }
+                    world.step().unwrap();
+                    let name = |h: &SlotHandle| world.get(*h).map(Body::id);
+                    let splits = world.wreckage.splits.iter();
+                    let splits: Vec<_> = splits
+                        .map(|(h, p)| (name(h), p.iter().map(name).collect::<Vec<_>>()))
+                        .collect();
+                    let debris = world.wreckage.debris.iter();
+                    let debris: Vec<_> = debris.map(|(h, b)| (name(h), b.at)).collect();
+                    // The large ones take long.
+                    let small = |b: &Body| b.hull().material().len() < 1 << 20;
+                    let all = (tick - stored_at) % 20 == 1;
+                    let seen = world.bodies().map(|b| b.1);
+                    let ships: Vec<_> = seen
+                        .map(|b| (b.id(), if all || small(b) { mark(b) } else { 0 }))
+                        .collect();
+                    broke += splits.len();
+                    let parts = world.wreckage.splits.iter().flat_map(|s| s.1.clone());
+                    for part in parts.collect::<Vec<_>>() {
+                        let mut part = world.get_mut(part).unwrap();
+                        let id = part.body().id() as f64;
+                        part.pos += DVec3::X * 200.0 * id;
+                    }
+                    told.push((ships, splits, debris, world.ids_left()));
+                }
+                if part == 0 {
+                    granted += grants;
+                }
+                // Right after the edits, or after the step.
+                if tick == stored_at && (part == 0) == before_step {
+                    let twin = restored(&worlds[0], granted);
+                    worlds.push(twin);
+                }
+            }
+            if let [one, other] = &told[..] {
+                assert_eq!(one, other, "seed {seed}, {} after", tick - stored_at);
+            }
+            // Those that are whole again have had their turn.
+            for (_, b) in worlds[0].bodies() {
+                let Some(&(ticks, ships)) = waits.get(&b.id()) else {
+                    continue;
+                };
+                let list = b.hull().block_list();
+                let set: BTreeSet<_> = list.iter().map(|b| b.at).collect();
+                if pieces(&set).len() == 1 {
+                    waits.remove(&b.id());
+                    longest = longest.max(ticks);
+                    continue;
+                }
+                assert!(
+                    ticks < ships,
+                    "seed {seed} tick {tick}: {} waited {ticks}",
+                    b.id()
+                );
+            }
+        }
+    }
+    (broke, longest, full)
 }

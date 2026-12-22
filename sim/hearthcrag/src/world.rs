@@ -246,7 +246,7 @@ pub struct World {
     /// Most ships there may be. A ship whose parts might go beyond that waits in pieces.
     pub most_ships: usize,
     /// Ships that wait to be searched for loose parts, those first that have waited longest.
-    queue: Vec<(u64, u64, usize)>,
+    queue: Vec<(Reverse<u32>, u64, usize)>,
 }
 
 /// Memory for changes of a ship's blocks.
@@ -1150,24 +1150,40 @@ impl World {
             let body = self.slots[slot].body.as_deref_mut().unwrap();
             body.parts = false;
             if body.hull.is_in_doubt() {
-                let since = *body.turn.get_or_insert(self.tick);
-                self.queue.push((since, id, slot));
+                body.hull.forget_trace();
+                let waited = body.waited.map_or(0, |w| w.saturating_add(1));
+                body.waited = Some(waited);
+                self.queue.push((Reverse(waited), id, slot));
             } else {
-                body.turn = None;
+                body.waited = None;
             }
         }
         if self.queue.is_empty() {
             return;
         }
         // The rest take a search through the whole ship, so only some do each tick. Whoever has waited longest is
-        // first, and goes to the end after a search, so nobody can keep others waiting. For whom ids do not
-        // suffice, that waits too.
+        // first. It leaves the queue with the search, whether it breaks or was whole after all, so a ship for
+        // which there is room waits for those before it and for nobody else.
         self.queue.sort_unstable();
         let (mut left, mut work, mut first) = (self.parts_left(), SPLIT_WORK, true);
         for &(_, _, slot) in &self.queue {
             let body = self.slots[slot].body.as_deref_mut().unwrap();
             let most = Self::most_parts(&body.hull);
-            if most > left && body.hull.is_parted() {
+            if most > left {
+                continue;
+            }
+            if !first && body.hull.cells() > work {
+                break;
+            }
+            (first, body.parts, body.waited) = (false, true, None);
+            work = work.saturating_sub(body.hull.cells());
+            left -= most;
+        }
+        // Those for which ids or room do not suffice may only seem to be in pieces. That is looked at if there is
+        // work to spare. They keep their place.
+        for &(_, _, slot) in &self.queue {
+            let body = self.slots[slot].body.as_deref_mut().unwrap();
+            if body.parts || body.hull.is_parted() {
                 continue;
             }
             if !first && body.hull.cells() > work {
@@ -1175,13 +1191,9 @@ impl World {
             }
             first = false;
             work = work.saturating_sub(body.hull.cells());
-            body.turn = Some(self.tick + 1);
-            if most > left {
-                // It may only seem to be in pieces.
-                body.hull.recheck();
-            } else {
-                body.parts = true;
-                left -= most;
+            body.hull.recheck();
+            if !body.hull.loose {
+                body.waited = None;
             }
         }
         let due = |slot: &Slot| slot.body.as_ref().is_some_and(|b| b.parts);
@@ -1406,7 +1418,7 @@ impl World {
             .map(|b| b.1)
             .chain(parked.iter().map(|p| &*p.1))
         {
-            (body.turn, body.hull.doubt()).digest(d);
+            body.hull.trace().digest(d);
         }
         ids.iter().for_each(|b| (b.start, b.end).digest(d));
         memory.digest(d);
