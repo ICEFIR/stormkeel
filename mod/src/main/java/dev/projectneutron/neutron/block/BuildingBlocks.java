@@ -1,6 +1,8 @@
 package dev.projectneutron.neutron.block;
 
 import com.mojang.serialization.MapCodec;
+import dev.projectneutron.neutron.block.line.ConduitBlock;
+import dev.projectneutron.neutron.block.line.SurfaceLine;
 import dev.projectneutron.neutron.item.NeutronItems;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -28,6 +30,7 @@ import net.minecraft.world.level.block.state.properties.BooleanProperty;
 import net.minecraft.world.level.block.state.properties.EnumProperty;
 import net.minecraft.world.level.block.state.properties.IntegerProperty;
 import net.minecraft.world.level.material.MapColor;
+import net.minecraft.world.level.material.PushReaction;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import net.neoforged.neoforge.registries.DeferredBlock;
@@ -103,6 +106,17 @@ public final class BuildingBlocks {
     public static final DeferredBlock<PetalGlassVeinBlock> PETAL_GLASS_VEIN = add("petal_glass_vein", PetalGlassVeinBlock::new, BuildingBlocks::petal);
     public static final DeferredBlock<CrystalWindowBlock> CRYSTAL_WINDOW =
         add("crystal_window", CrystalWindowBlock::new, () -> hard(MapColor.COLOR_LIGHT_BLUE, 2, 4, SoundType.AMETHYST).lightLevel(s -> 7));
+    public static final DeferredBlock<ConduitBlock> CRYSTAL_CONDUIT = add("crystal_conduit", ConduitBlock::new, BuildingBlocks::line);
+    public static final DeferredBlock<ConduitBlock.Half> CRYSTAL_CONDUIT_HALF = add("crystal_conduit_half", ConduitBlock.Half::new, BuildingBlocks::line);
+    public static final DeferredBlock<SurfaceLine> VERMILION_LINE = add("vermilion_line", p -> new SurfaceLine("vermilion_line", 6, 1, p), BuildingBlocks::paint);
+    public static final DeferredBlock<SurfaceLine.Half> VERMILION_BORDER = add("vermilion_border", p -> new SurfaceLine.Half("vermilion_border", 12, 1, p), BuildingBlocks::paint);
+    public static final DeferredBlock<SurfaceLine> GOLD_LINE = add("gold_line", p -> new SurfaceLine("gold_line", 6, 1, p), BuildingBlocks::paint);
+    public static final DeferredBlock<SurfaceLine.Half> GOLD_BORDER = add("gold_border", p -> new SurfaceLine.Half("gold_border", 12, 1, p), BuildingBlocks::paint);
+    public static final DeferredBlock<Fitting.Spire> CRYSTAL_SPIRE = add("crystal_spire", Fitting.Spire::new, () -> ceramic().noOcclusion().lightLevel(s -> s.getValue(Fitting.Spire.PART) == Fitting.Spire.Part.TIP ? 6 : 0));
+    public static final DeferredBlock<Fitting.CutCrystal> CUT_CRYSTAL =
+        add("cut_crystal", Fitting.CutCrystal::new, () -> hard(MapColor.COLOR_LIGHT_BLUE, 2, 4, SoundType.AMETHYST).noOcclusion().lightLevel(s -> 6));
+    public static final DeferredBlock<Fitting.Barrel> CERAMIC_BARREL = add("ceramic_barrel", Fitting.Barrel::new, () -> ceramic().noOcclusion());
+    public static final DeferredBlock<Fitting.Hinge> PETAL_HINGE = add("petal_hinge", Fitting.Hinge::new, () -> gold().noOcclusion());
     public static final DeferredBlock<Block> BLOSSOM_LAMP =
         block("blossom_lamp", () -> Properties.of().mapColor(MapColor.COLOR_LIGHT_BLUE).strength(0.8f).sound(SoundType.GLASS).lightLevel(s -> 15));
 
@@ -258,6 +272,14 @@ public final class BuildingBlocks {
 
     private static Properties pane(MapColor color) {
         return Properties.of().mapColor(color).strength(0.6f, 1.5f).sound(SoundType.GLASS).noOcclusion();
+    }
+
+    private static Properties line() {
+        return Properties.of().mapColor(MapColor.COLOR_LIGHT_BLUE).strength(0.3f).sound(SoundType.AMETHYST).noCollission().noOcclusion().pushReaction(PushReaction.DESTROY);
+    }
+
+    private static Properties paint() {
+        return Properties.of().mapColor(MapColor.COLOR_RED).strength(0.2f).sound(SoundType.CALCITE).noCollission().noOcclusion().pushReaction(PushReaction.DESTROY);
     }
 
     private static Properties petal() {

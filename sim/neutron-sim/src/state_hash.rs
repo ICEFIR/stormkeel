@@ -3,6 +3,12 @@
 //!
 //! Every struct lists its fields through [`hashed!`], which takes it apart without `..`: a new field does not compile
 //! until someone puts it in the hash or, with a reason, under `leaves out`.
+//!
+//! The same lists say whether a world is sound: every fractional number lies in the range its field gives, and what one
+//! struct says about another holds. Only a sound world is saved or loaded. The ranges are far wider than play needs, but
+//! close enough that no step computes its way out of them or to infinity; a fractional field without one does not compile.
+
+use std::ops::RangeInclusive;
 
 use glam::Vec3;
 
@@ -42,21 +48,103 @@ impl StateHash {
     }
 }
 
+pub(crate) type Range = RangeInclusive<f64>;
+
+/// A coordinate in blocks. Minecraft's border is at 30 million.
+pub(crate) const PLACE: Range = -1e8..=1e8;
+/// One part of a speed, in blocks per second.
+pub(crate) const SPEED: Range = -1e6..=1e6;
+/// Hit points and shield strength, and what comes back of them per second.
+pub(crate) const HEALTH: Range = 0.0..=1e9;
+/// A share of a whole, or a chance.
+pub(crate) const SHARE: Range = 0.0..=1.0;
+/// Seconds. A 32-bit clock that runs in ticks stands still long before the end.
+pub(crate) const SECONDS: Range = 0.0..=1e7;
+
 pub(crate) trait Hashed {
     fn add_to(&self, hash: &mut StateHash);
 }
 
-/// Hashes a struct field by field. `leaves out` names the fields that do not count.
+pub(crate) trait Sound {
+    /// What is wrong in here, with the way to it; an error if this cannot be part of a world that goes on.
+    fn sound(&self) -> Result<(), String>;
+
+    /// Shows a test every fractional number and its range.
+    #[cfg(test)]
+    fn numbers(&mut self, _see: &mut See) {}
+}
+
+/// Fractional numbers. They are sound only within a range, so they have no `sound` of their own.
+pub(crate) trait Fractional {
+    fn within(&self, range: &Range) -> Result<(), String>;
+
+    #[cfg(test)]
+    fn numbers_in(&mut self, range: &Range, see: &mut See);
+}
+
+/// Gets a number and its range and returns what the number shall be.
+#[cfg(test)]
+pub(crate) type See<'a> = dyn FnMut(f64, &Range) -> f64 + 'a;
+
+/// `sound` of a part, with its name in front of what is wrong.
+pub(crate) fn sound_in(name: impl std::fmt::Display, part: &impl Sound) -> Result<(), String> {
+    named(name, part.sound())
+}
+
+pub(crate) fn named(name: impl std::fmt::Display, found: Result<(), String>) -> Result<(), String> {
+    found.map_err(|why| format!("{name}: {why}"))
+}
+
+/// `Ok` if this holds, otherwise the reason.
+pub(crate) fn must(holds: bool, why: impl FnOnce() -> String) -> Result<(), String> {
+    if holds { Ok(()) } else { Err(why()) }
+}
+
+/// Hashes a struct field by field and checks each field; `in` gives the range of a fractional one. `leaves out` names
+/// the fields that do not count, `when` one without which the others mean nothing, `if` a function that checks how the
+/// fields fit together.
 macro_rules! hashed {
-    ($name:ty { $($field:ident),* $(,)? } $(leaves out { $($out:ident),* $(,)? })?) => {
+    ($name:ty { $($field:ident $(in $range:expr)?),* $(,)? } $(leaves out { $($out:ident),* $(,)? })? $(when $flag:ident)? $(if $fits:path)?) => {
         impl $crate::state_hash::Hashed for $name {
             #[inline]
             fn add_to(&self, hash: &mut $crate::state_hash::StateHash) {
-                let Self { $($field,)* $($($out: _,)*)? } = self;
+                let Self { $($field,)* $($($out: _,)*)? $($flag,)? } = self;
+                $($crate::state_hash::Hashed::add_to($flag, hash);
+                if !*$flag {
+                    return;
+                })?
                 $($crate::state_hash::Hashed::add_to($field, hash);)*
             }
         }
+
+        impl $crate::state_hash::Sound for $name {
+            fn sound(&self) -> Result<(), String> {
+                let Self { $($field,)* $($($out: _,)*)? $($flag,)? } = self;
+                $(if !*$flag {
+                    return Ok(());
+                })?
+                $($crate::state_hash::named(stringify!($field), $crate::state_hash::field!(sound $field $(in $range)?))?;)*
+                $($fits(self)?;)?
+                Ok(())
+            }
+
+            #[cfg(test)]
+            fn numbers(&mut self, see: &mut $crate::state_hash::See) {
+                let Self { $($field,)* $($($out: _,)*)? $($flag,)? } = self;
+                $(if !*$flag {
+                    return;
+                })?
+                $($crate::state_hash::field!(numbers $field $(in $range)?, see);)*
+            }
+        }
     };
+}
+
+macro_rules! field {
+    (sound $field:ident) => { $crate::state_hash::Sound::sound($field) };
+    (sound $field:ident in $range:expr) => { $crate::state_hash::Fractional::within($field, &$range) };
+    (numbers $field:ident, $see:ident) => { $crate::state_hash::Sound::numbers($field, $see) };
+    (numbers $field:ident in $range:expr, $see:ident) => { $crate::state_hash::Fractional::numbers_in($field, &$range, $see) };
 }
 
 /// Hashes enums without fields and plain numbers of up to 32 bits by their value.
@@ -67,11 +155,18 @@ macro_rules! hashed_as_number {
             fn add_to(&self, hash: &mut $crate::state_hash::StateHash) {
                 hash.half(*self as u32);
             }
+        }
+
+        impl $crate::state_hash::Sound for $name {
+            /// Reading it has already refused values that are not of this type.
+            fn sound(&self) -> Result<(), String> {
+                Ok(())
+            }
         })*
     };
 }
 
-pub(crate) use {hashed, hashed_as_number};
+pub(crate) use {field, hashed, hashed_as_number};
 
 hashed_as_number!(bool, u8, u32, u16, i16);
 
@@ -139,6 +234,13 @@ impl<T: Hashed> Hashed for [T] {
     }
 }
 
+impl<T: Hashed> Hashed for Box<T> {
+    #[inline]
+    fn add_to(&self, hash: &mut StateHash) {
+        (**self).add_to(hash);
+    }
+}
+
 impl<T: Hashed> Hashed for Vec<T> {
     #[inline]
     fn add_to(&self, hash: &mut StateHash) {
@@ -153,8 +255,93 @@ impl<T: Hashed, const N: usize> Hashed for [T; N] {
     }
 }
 
+macro_rules! always_sound {
+    ($($name:ty),*) => {
+        $(impl Sound for $name {
+            fn sound(&self) -> Result<(), String> {
+                Ok(())
+            }
+        })*
+    };
+}
+
+always_sound!(u64, usize, String);
+
+impl<T: Sound> Sound for [T] {
+    fn sound(&self) -> Result<(), String> {
+        self.iter().enumerate().try_for_each(|(i, v)| sound_in(i, v))
+    }
+
+    #[cfg(test)]
+    fn numbers(&mut self, see: &mut See) {
+        self.iter_mut().for_each(|v| v.numbers(see));
+    }
+}
+
+macro_rules! sound_as_slice {
+    ($([$($generics:tt)*] $name:ty),*) => {
+        $(impl<$($generics)*> Sound for $name {
+            fn sound(&self) -> Result<(), String> {
+                self[..].sound()
+            }
+
+            #[cfg(test)]
+            fn numbers(&mut self, see: &mut See) {
+                self[..].numbers(see);
+            }
+        })*
+    };
+}
+
+sound_as_slice!([T: Sound] Vec<T>, [T: Sound, const N: usize] [T; N], [T: Sound, const N: usize] Box<[T; N]>);
+
+impl Fractional for f64 {
+    /// A number that is not one is in no range.
+    fn within(&self, range: &Range) -> Result<(), String> {
+        must(range.contains(self), || format!("{self} is not between {} and {}", range.start(), range.end()))
+    }
+
+    #[cfg(test)]
+    fn numbers_in(&mut self, range: &Range, see: &mut See) {
+        *self = see(*self, range);
+    }
+}
+
+impl Fractional for f32 {
+    fn within(&self, range: &Range) -> Result<(), String> {
+        f64::from(*self).within(range)
+    }
+
+    #[cfg(test)]
+    fn numbers_in(&mut self, range: &Range, see: &mut See) {
+        *self = see(f64::from(*self), range) as f32;
+    }
+}
+
+impl Fractional for Vec3 {
+    fn within(&self, range: &Range) -> Result<(), String> {
+        self.as_ref().within(range)
+    }
+
+    #[cfg(test)]
+    fn numbers_in(&mut self, range: &Range, see: &mut See) {
+        self.as_mut().numbers_in(range, see);
+    }
+}
+
+impl<const N: usize> Fractional for [f32; N] {
+    fn within(&self, range: &Range) -> Result<(), String> {
+        self.iter().try_for_each(|v| v.within(range))
+    }
+
+    #[cfg(test)]
+    fn numbers_in(&mut self, range: &Range, see: &mut See) {
+        self.iter_mut().for_each(|v| v.numbers_in(range, see));
+    }
+}
+
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::carrier::{SquadronPhase, StrikeCraftKind};
     use crate::economy::Commodity;
@@ -166,7 +353,7 @@ mod tests {
     use crate::world_graph::{ContractKind, SettlementTier};
     use crate::WorldSim;
 
-    fn missile() -> MissileSpawn {
+    pub(crate) fn missile() -> MissileSpawn {
         MissileSpawn {
             pos: Vec3::ONE,
             vel: Vec3::ONE,
@@ -181,7 +368,7 @@ mod tests {
     }
 
     /// A world with something in every list.
-    fn world() -> WorldSim {
+    pub(crate) fn world() -> WorldSim {
         let mut w = WorldSim::new();
         for _ in 0..1000 {
             if !w.macro_world.convoys.is_empty() && !w.macro_world.contracts.is_empty() {
@@ -206,12 +393,15 @@ mod tests {
         w
     }
 
-    #[test]
-    fn every_field_counts() {
+    /// The name of a change and what it does.
+    type Change = (&'static str, fn(&mut WorldSim));
+
+    /// One change of every field that counts.
+    pub(crate) fn changes() -> Vec<Change> {
         macro_rules! changes {
-            ($w:ident: $($change:expr;)*) => { [$((stringify!($change), (|$w: &mut WorldSim| { $change; }) as fn(&mut WorldSim))),*] };
+            ($w:ident: $($change:expr;)*) => { vec![$((stringify!($change), (|$w: &mut WorldSim| { $change; }) as fn(&mut WorldSim))),*] };
         }
-        let changes = changes! { w:
+        changes! { w:
             w.tick += 1;
             w.shields.clear();
             w.shields[0].sub_level_id += 1;
@@ -335,10 +525,14 @@ mod tests {
             w.macro_world.contracts[0].qty += 1;
             w.macro_world.contracts[0].reward_credits += 1;
             w.macro_world.contracts[0].remaining_hours += 1;
-        };
+        }
+    }
+
+    #[test]
+    fn every_field_counts() {
         let mut seen = std::collections::HashMap::from([(world().state_hash(), "nothing")]);
         assert_eq!(world().state_hash(), world().state_hash());
-        for (what, change) in changes {
+        for (what, change) in changes() {
             let mut w = world();
             change(&mut w);
             if let Some(same) = seen.insert(w.state_hash(), what) {

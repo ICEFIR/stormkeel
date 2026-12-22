@@ -9,37 +9,14 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use crate::economy::Commodity;
+use crate::factions::{FactionsConfig, EMBEDDED_FACTIONS};
 
-const EMBEDDED_FACTIONS: &str = include_str!("../../../config/balance/factions.toml");
 const EMBEDDED_ECONOMY: &str = include_str!("../../../config/balance/economy.toml");
 const EMBEDDED_WEAPONS: &str = include_str!("../../../config/balance/weapons.toml");
 const EMBEDDED_SHIPS: &str = include_str!("../../../config/balance/ships.toml");
 const EMBEDDED_MATERIALS: &str = include_str!("../../../config/balance/materials.toml");
 const EMBEDDED_SHIELDS: &str = include_str!("../../../config/balance/shields.toml");
 const EMBEDDED_MUNITIONS: &str = include_str!("../../../config/balance/munitions.toml");
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct HarmonicStrainConfig {
-    pub initial: f32,
-    pub drill_pressure_per_hour: f32,
-    pub ilora_stabilize_per_hour: f32,
-    pub crisis_threshold: f32,
-    pub max_strain: f32,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct HostilityOverride {
-    pub a: String,
-    pub b: String,
-    pub relation: i32,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct FactionsConfig {
-    pub harmonic_strain: HarmonicStrainConfig,
-    #[serde(default)]
-    pub hostility_override: Vec<HostilityOverride>,
-}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MilestonesCredits {
@@ -106,11 +83,32 @@ impl CommodityPrices {
     }
 }
 
+/// Care for a Leviathan: coal, food and parts, in Credits per hour on top of wages.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UpkeepConfig {
+    pub leviathan_fighting: u64,
+    pub leviathan_trading: u64,
+}
+
+/// What each war changes for captains.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WarConfig {
+    /// Extra share of a fighting captain's running costs per war.
+    pub running_cost_per_war: f64,
+    /// Credits per hour and war, times the size of the ship.
+    pub bounty_hunter_pay: u64,
+    pub privateer_pay: u64,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EconomyConfig {
     pub milestones_credits: MilestonesCredits,
     pub soak_targets: SoakTargets,
     pub sinks: EconomySinks,
+    pub upkeep: UpkeepConfig,
+    pub war: WarConfig,
     pub commodities: CommodityPrices,
 }
 
@@ -351,8 +349,7 @@ impl BalanceConfig {
         shields_s: &str,
         munitions_s: &str,
     ) -> Result<Self, String> {
-        let factions: FactionsConfig =
-            toml::from_str(factions_s).map_err(|e| format!("factions.toml parse error: {e}"))?;
+        let factions = FactionsConfig::parse(factions_s)?;
         let economy: EconomyConfig =
             toml::from_str(economy_s).map_err(|e| format!("economy.toml parse error: {e}"))?;
         let weapons: WeaponsConfig =
@@ -380,7 +377,6 @@ impl BalanceConfig {
     }
 
     pub fn validate(&self) -> Result<(), String> {
-        use crate::politics::PowerBlocId;
 
         let check_f32 = |name: &str, v: f32, lo: f32, hi: f32| -> Result<(), String> {
             if !v.is_finite() || v < lo || v > hi {
@@ -397,26 +393,23 @@ impl BalanceConfig {
             }
         };
 
-        // Validate factions.toml
-        let hs = &self.factions.harmonic_strain;
-        check_f32("harmonic_strain.max_strain", hs.max_strain, 0.2, 1.0)?;
-        check_f32("harmonic_strain.initial", hs.initial, 0.0, hs.max_strain)?;
-        check_f32("harmonic_strain.crisis_threshold", hs.crisis_threshold, 0.1, hs.max_strain)?;
-        check_f32("harmonic_strain.drill_pressure_per_hour", hs.drill_pressure_per_hour, 0.0, 0.5)?;
-        check_f32("harmonic_strain.ilora_stabilize_per_hour", hs.ilora_stabilize_per_hour, 0.0, 0.5)?;
-        for ov in &self.factions.hostility_override {
-            let a = PowerBlocId::from_key(&ov.a)
-                .ok_or_else(|| format!("factions.toml unknown power bloc key '{}'", ov.a))?;
-            let b = PowerBlocId::from_key(&ov.b)
-                .ok_or_else(|| format!("factions.toml unknown power bloc key '{}'", ov.b))?;
-            if a == b {
-                return Err(format!("factions.toml self-hostility override for '{}'", ov.a));
-            }
-        }
+        self.factions.validate()?;
 
         // Validate economy.toml
         let s = &self.economy.sinks;
         check_f64("sinks.docking_tariff_rate", s.docking_tariff_rate, 0.0, 0.5)?;
+        let (upkeep, war) = (&self.economy.upkeep, &self.economy.war);
+        check_f64("war.running_cost_per_war", war.running_cost_per_war, 0.0, 0.5)?;
+        for (name, credits, most) in [
+            ("upkeep.leviathan_fighting", upkeep.leviathan_fighting, 100_000),
+            ("upkeep.leviathan_trading", upkeep.leviathan_trading, 100_000),
+            ("war.bounty_hunter_pay", war.bounty_hunter_pay, 2_000),
+            ("war.privateer_pay", war.privateer_pay, 2_000),
+        ] {
+            if credits > most {
+                return Err(format!("economy.toml {name} = {credits} is more than {most} Credits per hour"));
+            }
+        }
         check_f64("sinks.repair_cost_fraction", s.repair_cost_fraction, 0.0, 1.0)?;
         check_f64("sinks.war_attrition_rate_per_hour", s.war_attrition_rate_per_hour, 0.0, 1.0)?;
         for &p in &self.economy.commodities.as_array() {
@@ -718,6 +711,23 @@ impl BalanceConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn upkeep_and_war_costs_have_limits_and_an_off_switch() {
+        let base = BalanceConfig::embedded_default().unwrap();
+        let valid = |change: fn(&mut EconomyConfig)| {
+            let mut cfg = base.clone();
+            change(&mut cfg.economy);
+            cfg.validate().is_ok()
+        };
+        assert!(valid(|e| (e.upkeep.leviathan_fighting, e.upkeep.leviathan_trading) = (0, 0)));
+        assert!(valid(|e| (e.war.running_cost_per_war, e.war.bounty_hunter_pay, e.war.privateer_pay) = (0.0, 0, 0)));
+        assert!(!valid(|e| e.upkeep.leviathan_fighting = 100_001));
+        assert!(!valid(|e| e.war.running_cost_per_war = -0.05));
+        assert!(!valid(|e| e.war.running_cost_per_war = f64::NAN));
+        assert!(!valid(|e| e.war.privateer_pay = 2_001));
+        assert!(toml::from_str::<UpkeepConfig>("leviathan_fighting = 1\nleviathan_tradding = 1").is_err());
+    }
 
     #[test]
     fn balance_validator_rejects_duplicate_keys_unknown_weapon_kind_and_bad_targets() {

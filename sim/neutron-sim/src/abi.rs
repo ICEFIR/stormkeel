@@ -1,6 +1,6 @@
 //! Versioned binary wire layout shared between Rust (`neutron-ffi`) and Java (`NativeSimBridge`).
 //!
-//! ABI v10 appends fixed 32-byte batched `SimCommand` slots after `StepInputHeader` in the reusable
+//! It appends fixed 32-byte batched `SimCommand` slots after `StepInputHeader` in the reusable
 //! input `ByteBuffer`, and fixed 32-byte `SimEvent` slots after `StepOutputHeader` in the reusable
 //! output `ByteBuffer`—covering macro empire/market/bubble commands, ship subsystem damage/valves,
 //! animated Blueprint Drydock repair, sub-block ERA/durability armor impacts, typed energy fields,
@@ -8,7 +8,7 @@
 //! layered AA, bounded `<= 200 ms` server lag compensation, GPU VFX, and priority-budgeted spatial
 //! audio (`EVT_AUDIO_EMIT`) with zero per-entity JNI calls (D-002).
 
-pub const ABI_VERSION: u32 = 10;
+pub const ABI_VERSION: u32 = 11;
 
 /// Fixed 32-byte input header placed at the start of the reusable direct `ByteBuffer` each tick.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -46,7 +46,7 @@ pub const STATUS_INVALID_WORLD: u32 = 4;
 pub const STATUS_EVENT_OVERFLOW: u32 = 5;
 
 pub const MAX_COMMANDS_PER_TICK: usize = 4096;
-pub const MAX_SNAPSHOT_BYTES: usize = 2 * 1024 * 1024;
+pub const MAX_SNAPSHOT_BYTES: usize = 16 * 1024 * 1024;
 pub const MAX_TRADE_QTY: u32 = 10_000;
 pub const MAX_SHIPS: usize = 256;
 
