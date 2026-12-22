@@ -180,7 +180,7 @@ pub fn evaluate_shell_fuse(
     }
 }
 
-/// Radar detection & lock-quality calculation factoring target RCS (Fernelis stealth!) and ECM/chaff jamming.
+/// Radar detection & lock-quality calculation factoring target RCS (forest-fae stealth!) and ECM/chaff jamming.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct RadarLockResult {
     pub detected: bool,
