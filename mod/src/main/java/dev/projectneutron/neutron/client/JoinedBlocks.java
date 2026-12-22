@@ -22,7 +22,6 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.level.BlockAndTintGetter;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 
 /**
  * Panes, windows and narrow bands that show one large piece instead of a grid of single ones, drawn with Create's connected textures.
@@ -32,8 +31,8 @@ import net.minecraft.world.level.block.state.properties.BlockStateProperties;
  * single: joined, they made the client build a chunk section more than twice as long after each broken block, and a ship in
  * battle loses blocks all the time.
  *
- * Create keeps these classes outside its `api` package. After an update of Create, check that this compiles, and look at gold beams
- * and large panes from all six sides: whether Create still turns `getUpDirection` and `getRightDirection` around as noted there.
+ * Create keeps these classes outside its `api` package. After an update of Create, check that this compiles, and look at
+ * large panes from all six sides: whether Create still turns `getUpDirection` and `getRightDirection` around as noted there.
  */
 final class JoinedBlocks {
     private static final int UP = 1, RIGHT = 2, DOWN = 4, LEFT = 8, UP_RIGHT = 16, DOWN_RIGHT = 32, DOWN_LEFT = 64, UP_LEFT = 128;
@@ -45,7 +44,6 @@ final class JoinedBlocks {
         for (String block : List.of("hearth_window", "bronze_trim", "vermilion_inlay")) {
             new Joined(block).register(block);
         }
-        new Beam("gold_trim").register("gold_trim");
         new Pane("crystal_panel", "crystal_panel_off", "crystal_panel_amber", "crystal_panel_gold").register("crystal_panel");
         new Joined("crystal_window", "crystal_window_glow").register("crystal_window");
         new Joined(Stream.of("calm", "amber", "gold").flatMap(tone -> Stream.of("petal_glass_" + tone, "petal_glass_" + tone + "_glint")).toArray(String[]::new)).register("petal_glass");
@@ -121,24 +119,24 @@ final class JoinedBlocks {
         }
 
         /** Which way the head of the texture points on a side. */
-        Direction head(BlockState state, Direction face) {
+        private static Direction head(Direction face) {
             return face == Direction.UP ? Direction.NORTH : face == Direction.DOWN ? Direction.SOUTH : Direction.UP;
         }
 
-        private Direction right(BlockState state, Direction face) {
-            Vec3i right = head(state, face).getNormal().cross(face.getNormal());
+        private static Direction right(Direction face) {
+            Vec3i right = head(face).getNormal().cross(face.getNormal());
             return Direction.fromDelta(right.getX(), right.getY(), right.getZ());
         }
 
         /** Create turns both around again for some sides, so they are given to it turned. */
         @Override
         protected Direction getUpDirection(BlockAndTintGetter level, BlockPos pos, BlockState state, Direction face) {
-            return face == Direction.DOWN ? head(state, face).getOpposite() : head(state, face);
+            return face == Direction.DOWN ? head(face).getOpposite() : head(face);
         }
 
         @Override
         protected Direction getRightDirection(BlockAndTintGetter level, BlockPos pos, BlockState state, Direction face) {
-            return face == Direction.DOWN || face.getAxisDirection() == Direction.AxisDirection.POSITIVE ? right(state, face).getOpposite() : right(state, face);
+            return face == Direction.DOWN || face.getAxisDirection() == Direction.AxisDirection.POSITIVE ? right(face).getOpposite() : right(face);
         }
 
         /** The tile for a set of neighbours; glints are put in here, in places of the sheet that no set of neighbours uses. */
@@ -153,7 +151,7 @@ final class JoinedBlocks {
             near.bottomRight &= near.down && near.right;
             near.bottomLeft &= near.down && near.left;
             near.topLeft &= near.up && near.left;
-            int tile = finish(Neighbors.TYPE.getTextureIndex(near), pos, face, right(state, face), head(state, face));
+            int tile = finish(Neighbors.TYPE.getTextureIndex(near), pos, face, right(face), head(face));
             near.up = (tile & UP) != 0;
             near.right = (tile & RIGHT) != 0;
             near.down = (tile & DOWN) != 0;
@@ -194,44 +192,6 @@ final class JoinedBlocks {
             int x = Math.floorMod(right, CELL) - (int) Math.floorMod(chance >> 4, CELL - 1L), y = Math.floorMod(up, CELL) - (int) Math.floorMod(chance >> 12, CELL - 1L);
             boolean none = Math.floorMod(chance >> 20, 4L) == 0;
             return none ? 0 : x == 0 && y == 0 ? 1 : x == 1 && y == 0 ? 2 : x == 1 && y == 1 ? 3 : 0;
-        }
-    }
-
-    /**
-     * A pillar whose picture runs along its axis, for beams of any width. A rare faint glint runs along the grain over three
-     * blocks. Its pieces lie in the sheet where a corner is set although a side next to it is not, which no beam ever shows.
-     */
-    private static final class Beam extends Joined {
-        private static final int LONG = 6;   // at most one glint in so many blocks along each row
-
-        Beam(String... textures) {
-            super(textures);
-        }
-
-        /** Up, east or north along the grain; the ends lie like those of any full block. */
-        @Override
-        Direction head(BlockState state, Direction face) {
-            Direction.Axis grain = state.getValue(BlockStateProperties.AXIS);
-            return grain == face.getAxis() ? super.head(state, face) : grain == Direction.Axis.X ? Direction.EAST : grain == Direction.Axis.Y ? Direction.UP : Direction.NORTH;
-        }
-
-        @Override
-        int finish(int joined, BlockPos pos, Direction face, Direction right, Direction up) {
-            int first = switch (joined) {   // one row, the left or right row of a wider beam, or inside it
-                case UP | DOWN, 255 -> UP_RIGHT;
-                case UP | DOWN | LEFT | UP_LEFT | DOWN_LEFT -> UP_RIGHT;
-                case UP | DOWN | RIGHT | UP_RIGHT | DOWN_RIGHT -> DOWN_LEFT;
-                default -> 0;
-            };
-            if (first == 0) {
-                return joined;
-            }
-            long chance = Mth.getSeed(along(right, pos), 6 * along(face, pos) + face.ordinal(), Math.floorDiv(along(up, pos), LONG));
-            int piece = Math.floorMod(along(up, pos), LONG) - (int) Math.floorMod(chance >> 4, LONG - 2L);
-            if (piece < 0 || piece > 2 || Math.floorMod(chance >> 12, 2L) == 0) {
-                return joined;
-            }
-            return (joined == 255 ? 0 : joined) | first * (piece + 1);
         }
     }
 }

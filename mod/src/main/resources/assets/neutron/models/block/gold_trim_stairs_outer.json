@@ -1,8 +1,8 @@
 {
   "parent": "minecraft:block/outer_stairs",
   "textures": {
-    "bottom": "neutron:block/gold_trim_cut",
-    "side": "neutron:block/gold_trim_cut",
-    "top": "neutron:block/gold_trim_cut"
+    "bottom": "neutron:block/gold_trim",
+    "side": "neutron:block/gold_trim",
+    "top": "neutron:block/gold_trim"
   }
 }
