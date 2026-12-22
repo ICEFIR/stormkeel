@@ -5,7 +5,8 @@
 //! | Any part, pivot or link from the origin, at any time | `WIDE`, 4,096 blocks | 300 |
 //! | A joint that turns, either way from 0 | `MOST_TURN`, 10,000 degrees | 895 |
 //! | Joints between two parts | `DEEPEST`, 64 | about 10 |
-//! | Target of an aimed link from its pivot | `NEAREST`, 0.01 blocks at least | 5.8 |
+//! | Target of an aimed link from the axis it turns about | `NEAREST`, 0.01 blocks at least | 5.8 |
+//! | Aims that wait for one another | `NESTED`, 4 | 1 |
 //! | Any frame, either way from 0 | `LATEST`, 1,000,000 | 294 |
 //! | Cuts of the time, times pairs of parts | `MOST_LOOKS`, 20 million | 0.75 million |
 //! | A solid or box at its thinnest | `THIN`, 0.001 blocks at least | 0.0019 |
@@ -23,6 +24,8 @@ pub const WIDE: f64 = 4096.0;
 pub const MOST_TURN: f64 = 10_000.0;
 pub const DEEPEST: usize = 64;
 pub const NEAREST: f64 = 0.01;
+/// A link waits for the aim of whatever carries it or its target. Each level multiplies the work.
+pub const NESTED: usize = 4;
 pub const THIN: f64 = 1e-3;
 pub const LATEST: f64 = 1e6;
 pub const MOST_LOOKS: usize = 20_000_000;

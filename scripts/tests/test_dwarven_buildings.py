@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import numpy as np
 
 from ship_parts import solaric_blocks  # noqa: F401  (the list holds its kinds too)
-from ship_parts.block_grid import AIR, KINDS, Blocks, Overlap, floating, join, used_ids
+from ship_parts.block_grid import AIR, EAST, KINDS, SOUTH, WEST, Blocks, Overlap, floating, join, used_ids
 from ship_parts.block_mesh import BlockMesh
 from ship_parts.clearance import Matter, meets_each
 from ship_parts.crag import Crag, demo_plan
@@ -70,6 +70,25 @@ class DwarvenBuildingsTest(unittest.TestCase):
                     one, two = (m.mesh() for m in (g, g.mirrored()))
                     corners = lambda m, sign: {tuple(np.round(p * (1, sign, 1), 4).tolist()) for k in m.materials() for f in m.faces(k) for p in f.reshape(-1, 3)}
                     self.assertEqual(corners(one, -1), corners(two, 1), (shape, facing, top))
+
+    def test_blocks_join_their_neighbours_as_the_game_does(self):
+        g = Blocks()
+        g.fill((0, 3), (0, 1), (0, 1), "brick", "wall")
+        g.fill((0, 3), (0, 1), (1, 2), "iron")
+        g.put(6, 0, 0, "bars", "own", EAST)
+        g.put(7, 0, 0, "iron")
+        g.put(6, 1, 0, "brick", "stairs", SOUTH)  # its low side faces the bars
+        g.put(6, -1, 0, "brick", "stairs", SOUTH)  # its high side does
+        self.assertEqual(g.links((1, 0, 0)), {"east": "tall", "west": "tall", "up": "false"})
+        self.assertEqual(g.links((0, 0, 0)), {"east": "tall", "up": "true"})
+        self.assertEqual(g.links((6, 0, 0)), {"east": "true", "south": "true"})
+        for a, b, shape in ((SOUTH, WEST, "outer_right"), (SOUTH, EAST, "outer_left")):
+            bent = Blocks()
+            bent.put(0, 0, 0, "brick", "stairs", a)
+            bent.put(0, 1, 0, "brick", "stairs", b)
+            self.assertEqual(bent.links((0, 0, 0)), {"shape": shape})
+            bent.cells[0, -1, 0] = bent.cells.pop((0, 1, 0))
+            self.assertEqual(bent.links((0, 0, 0)), {"shape": shape.replace("outer", "inner")})
 
     def test_a_part_takes_a_filled_cell_only_when_told_to(self):
         a, b = Blocks(), Blocks()

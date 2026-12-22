@@ -39,14 +39,7 @@ impl Chain {
     /// The joints between `node` and `frame` (or the ship) for which `moves` holds; the others stand at 0.
     pub fn new(nodes: &Nodes, node: usize, frame: Option<usize>, moves: &impl Fn(usize) -> bool) -> Chain {
         let mut chain = Chain { steps: vec![], end: DAffine3::IDENTITY };
-        if frame == Some(node) {
-            return chain;
-        }
-        if let Some(f) = frame {
-            chain.aim(nodes, f, -1.0, moves);
-        }
-        chain.unaimed(nodes, node, frame, moves);
-        chain.aim(nodes, node, 1.0, moves);
+        chain.walk(nodes, node, frame, true, moves);
         chain
     }
 
@@ -57,17 +50,22 @@ impl Chain {
     fn aim(&mut self, nodes: &Nodes, node: usize, sign: f64, moves: &impl Fn(usize) -> bool) {
         if let Some((target, axis, end)) = nodes.all[node].aim {
             let mut to = Chain { steps: vec![], end: DAffine3::IDENTITY };
-            to.unaimed(nodes, target, Some(node), moves);
+            to.walk(nodes, target, Some(node), false, moves);
             self.step(Joint::Aimed { node, axis, end, target: Box::new(to) }, sign);
         }
     }
 
-    /// What a link carries does not follow its aim, so only the two ends of a chain are ever aimed.
-    fn unaimed(&mut self, nodes: &Nodes, node: usize, frame: Option<usize>, moves: &impl Fn(usize) -> bool) {
+    /// Out from the frame to the carrier it shares with `node`, which holds both as it stands in the end, and in to
+    /// `node`. A link turns what rides on it along. The two ends count as `aimed` or as they stand before that: a link
+    /// is aimed from there at the pivot of its target, which aiming does not move. `Nodes` has refused endless rounds.
+    fn walk(&mut self, nodes: &Nodes, node: usize, frame: Option<usize>, aimed: bool, moves: &impl Fn(usize) -> bool) {
         let inward: Vec<usize> = nodes.carriers(node).collect();
         let shared = frame.and_then(|f| nodes.carriers(f).find(|n| inward.contains(n)));
         let driven = |n: usize| nodes.all[n].drive.filter(|_| moves(n)).map(|how| Joint::Driven { node: n, how });
         for n in frame.iter().flat_map(|&f| nodes.carriers(f)).take_while(|n| Some(*n) != shared) {
+            if aimed || Some(n) != frame {
+                self.aim(nodes, n, -1.0, moves);
+            }
             if let Some(joint) = driven(n) {
                 self.step(joint, -1.0);
             }
@@ -77,6 +75,9 @@ impl Chain {
             self.end *= nodes.all[n].place;
             if let Some(joint) = driven(n) {
                 self.step(joint, 1.0);
+            }
+            if aimed || n != node {
+                self.aim(nodes, n, 1.0, moves);
             }
         }
     }
@@ -135,7 +136,7 @@ impl Chain {
                     let far = s_.hypot(c);
                     let least = far - stray - ROUND;
                     if far < NEAREST || (least < NEAREST && stray < NEAREST / 100.0) {
-                        return Err(format!("the target of link {:?} comes nearer than {NEAREST} blocks to the pivot of the link", nodes.all[*node].name));
+                        return Err(format!("the target of link {:?} comes nearer than {NEAREST} blocks to the axis the link turns about", nodes.all[*node].name));
                     }
                     if least < NEAREST || far < CALM * stray {
                         return Ok(None);
@@ -182,13 +183,19 @@ mod tests {
                 NodeSpec { slide: Some(r.point(1.0).to_array()), travel: true, ..any(&mut r, "slide", Some("turn")) },
                 NodeSpec { axis: ["x", "y"][round % 2].into(), aim: "slide".into(), aim_axis: [1.0, -1.0][round / 2 % 2], ..any(&mut r, "link", None) },
                 NodeSpec { axis: "x".into(), aim: "link".into(), ..any(&mut r, "back link", Some("slide")) },
+                any(&mut r, "bolt", Some("link")),
+                NodeSpec { axis: "y".into(), travel: true, ..any(&mut r, "nut", Some("bolt")) },
+                NodeSpec { axis: ["y", "x"][round % 2].into(), aim: "nut".into(), ..any(&mut r, "far link", None) },
+                NodeSpec { axis: "x".into(), aim: "turn".into(), ..any(&mut r, "link on nut", Some("nut")) },
+                any(&mut r, "tip", Some("link on nut")),
             ])
             .unwrap();
-            let half = [r.within(-20.0, 20.0), r.within(-3.0, 3.0)].map(|h| h * [1.0, 0.1][round / 4 % 2]);
-            let middle = [r.within(-90.0, 90.0), r.within(-3.0, 3.0)];
-            let values = |n: usize| if n < 2 { (middle[n], half[n]) } else { (0.0, 0.0) };
-            for (a, b) in [(0, 2), (2, 0), (1, 2), (3, 2), (2, 3), (1, 0), (0, 1), (3, 1), (2, 2)] {
-                let chain = Chain::new(&nodes, a, Some(b), &|n| n < 2);
+            let [half, middle] = [[20.0, 3.0, 20.0], [90.0, 3.0, 90.0]].map(|most: [f64; 3]| most.map(|m| r.within(-m, m)));
+            let half = half.map(|h| h * [1.0, 0.1][round / 4 % 2]);
+            let joint = |n: usize| [0, 1, 5].iter().position(|k| *k == n);
+            let values = |n: usize| joint(n).map_or((0.0, 0.0), |k| (middle[k], half[k]));
+            for (a, b) in (0..9).flat_map(|a| (0..9).map(move |b| (a, b))) {
+                let chain = Chain::new(&nodes, a, Some(b), &|n| joint(n).is_some());
                 let Some(stand) = chain.stand(&nodes, &values).unwrap() else { continue };
                 steps += 1;
                 let (own, n) = (r.point(6.0), r.point(1.0).normalize());
@@ -197,7 +204,7 @@ mod tests {
                 let reach = Reach::new(&stand.joints, [at; 8]);
                 for k in 0..=20 {
                     let u = k as f64 / 10.0 - 1.0;
-                    let now = |k: usize| if k < 2 { middle[k] + u * half[k] } else { 0.0 };
+                    let now = |n: usize| joint(n).map_or(0.0, |k| middle[k] + u * half[k]);
                     let p = back(&nodes.world(b, &now)).transform_point3(nodes.world(a, &now).transform_point3(own));
                     let off = (p - at - speed * u).dot(n).abs();
                     assert!(off <= limit * u * u / 2.0 + ROUND, "{off} off the path, {} allowed", limit * u * u / 2.0);
@@ -208,7 +215,7 @@ mod tests {
                 }
             }
         }
-        assert!(steps > 2000 && fullest > 0.5, "{steps} steps, at most {fullest} of the limit used");
+        assert!(steps > 20_000 && fullest > 0.5, "{steps} steps, at most {fullest} of the limit used");
     }
 
     #[test]

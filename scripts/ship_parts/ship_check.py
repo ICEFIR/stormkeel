@@ -6,8 +6,8 @@ Whatever goes wrong is an error, never an empty answer.
 
 Accepted, far beyond any real ship; the rest is refused by name (reasons in `sim/ship-check/src/limits.rs`):
 - everything within 4,096 blocks of the origin at any time, joints turned by at most 10,000 degrees, 64 in a row;
-- nodes mirrored but not stretched; links that aim about x or y, with `aim_axis` 1 or -1 and their target never nearer
-  to their pivot than 0.01 blocks;
+- nodes mirrored but not stretched; links that aim about x or y, with `aim_axis` 1 or -1, their target never nearer
+  than 0.01 blocks to the axis they turn about, and at most 4 aims that wait for one another;
 - closed convex solids and boxes at least 0.001 blocks thick;
 - meshes that draw nothing but outward faces with one of their own solids right behind them;
 - shapes of a part that hold the same solids, each only stretched along the axes and shifted;
@@ -222,13 +222,6 @@ def is_number(v: Any) -> bool:
 
 
 def nodes_sent(nodes: list[Node]) -> list[dict[str, Any]]:
-    plain, by = (lambda v: [float(x) for x in v]), {n.name: n for n in nodes}
-    for n in nodes:
-        on, seen = by.get(n.parent), {n.name}
-        while on and on.name not in seen:   # the program leaves such a rider where it stood before the link was aimed, `motion.world_matrices` does not
-            if on.aim:
-                raise ValueError(f"{n.name} rides on {on.name}, a link that aims; the check cannot follow it, so give its mesh to the link itself")
-            seen.add(on.name)
-            on = by.get(on.parent)
+    plain = lambda v: [float(x) for x in v]
     return [{"name": n.name, "parent": n.parent or None, "mesh": n.mesh or None, "at": plain(n.at), "scale": plain(n.scale), "axis": n.axis, "travel": bool(n.travel),
              "slide": None if n.slide is None else plain(n.slide), "effect": n.effect, "aim": n.aim, "aim_axis": float(n.aim_axis)} for n in nodes]
