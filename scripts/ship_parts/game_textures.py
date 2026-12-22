@@ -197,6 +197,27 @@ class GameFiles:
             name = data.get("parent", "")
         return skin, elements
 
+    def mesh(self, name: str) -> list[tuple[str, list[tuple[float, ...]], list[tuple[float, ...]]]]:
+        """Faces of a model that is a mesh: material, corners in game axes and texture coordinates downwards. Empty for a model of boxes."""
+        space, path = _split(name)
+        data = self._json(space, "models", path)
+        if data.get("loader") != "neoforge:obj":
+            return []
+        space, path = _split(data["model"])
+        points, texture, faces, part = [], [], [], ""
+        for line in self.read(f"assets/{space}/{path}").decode().splitlines():
+            kind, *rest = line.split()
+            if kind == "v":
+                points.append(tuple(map(float, rest)))
+            elif kind == "vt":
+                texture.append(tuple(map(float, rest)))
+            elif kind == "usemtl":
+                part = rest[0]
+            elif kind == "f":
+                at = [tuple(int(k) - 1 for k in c.split("/")[:2]) for c in rest]
+                faces.append((part, [points[p] for p, _ in at], [texture[t] for _, t in at]))
+        return faces
+
     def _skin(self, entry: Any) -> tuple[str, str]:
         skin, _ = self._model((entry[0] if isinstance(entry, list) else entry)["model"])
 
