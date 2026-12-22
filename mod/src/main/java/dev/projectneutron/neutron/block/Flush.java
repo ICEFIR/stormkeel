@@ -3,6 +3,7 @@ package dev.projectneutron.neutron.block;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
 /** Tells whether a surface runs on from one block into the next. A large plate ends at every step, so that a stepped hull still reads as steps. */
@@ -13,9 +14,9 @@ public final class Flush {
 
     private Flush() {}
 
-    /** Whether the side `face` of the full block at `pos` goes on at the same height in the block at `other`, next to it or diagonally, where the two touch. */
-    public static boolean runsOn(BlockGetter level, BlockPos pos, BlockPos other, Direction face) {
-        VoxelShape shape = level.getBlockState(other).getShape(level, other);
+    /** Whether the side `face` of the full block at `pos` goes on at the same height in `state`, the block at `other` next to it or diagonally, where the two touch. */
+    public static boolean runsOn(BlockGetter level, BlockPos pos, BlockPos other, BlockState state, Direction face) {
+        VoxelShape shape = state.getShape(level, other);
         if (shape.isEmpty()) {
             return false;
         }

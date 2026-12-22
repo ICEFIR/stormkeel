@@ -1,6 +1,7 @@
 package dev.projectneutron.neutron.client;
 
 import dev.projectneutron.neutron.block.Flush;
+import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -153,11 +154,11 @@ class JoinedModel extends BakedModelWrapper<BakedModel> {
         if (then != null) {
             at.move(then);
         }
-        BlockState other = place.level.getBlockState(at);
-        if (!joins(place.state, other) || other.getBlock() != place.state.getBlock() && !Flush.runsOn(place.level, place.pos, at, face)) {
+        BlockState other = SubLevelAdapter.getNeighborState(place.level, place.pos, at);
+        if (!joins(place.state, other) || other.getBlock() != place.state.getBlock() && !Flush.runsOn(place.level, place.pos, at, other, face)) {
             return false;
         }
-        BlockState front = place.level.getBlockState(at.move(face));
+        BlockState front = SubLevelAdapter.getNeighborState(place.level, place.pos, at.move(face));
         return front.isAir() || !joins(place.state, front) || !Block.isFaceFull(front.getShape(place.level, at), face.getOpposite());
     }
 

@@ -602,7 +602,7 @@ public final class BuildingBlockGameTests {
         wanted.put(Blocks.AIR.defaultBlockState(), List.of(false, false, false));
         wanted.forEach((other, runs) -> {
             helper.getLevel().setBlock(helper.absolutePos(east), other, Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
-            List<Boolean> got = Stream.of(Direction.UP, Direction.SOUTH, Direction.DOWN).map(face -> Flush.runsOn(helper.getLevel(), helper.absolutePos(plate), helper.absolutePos(east), face)).toList();
+            List<Boolean> got = Stream.of(Direction.UP, Direction.SOUTH, Direction.DOWN).map(face -> Flush.runsOn(helper.getLevel(), helper.absolutePos(plate), helper.absolutePos(east), other, face)).toList();
             helper.assertTrue(got.equals(runs), "onto " + other + ": wanted " + runs + ", got " + got);
         });
         helper.succeed();
