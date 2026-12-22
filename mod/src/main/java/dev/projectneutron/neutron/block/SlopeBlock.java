@@ -106,6 +106,10 @@ public class SlopeBlock extends Block implements SimpleWaterloggedBlock {
         registerDefaultState(defaultBlockState().setValue(FACING, Direction.NORTH).setValue(HALF, DoubleBlockHalf.LOWER).setValue(WATERLOGGED, false));
     }
 
+    public Pitch pitch() {
+        return pitch;
+    }
+
     @Override
     protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
         builder.add(FACING, HALF, WATERLOGGED);
