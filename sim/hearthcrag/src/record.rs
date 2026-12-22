@@ -8,10 +8,10 @@ use crate::digest::{Digest, Digested};
 use crate::hull::Hull;
 
 /// Version of the stored form. Older ones are refused, not guessed at.
-pub const VERSION: u32 = 4;
+pub const VERSION: u32 = 5;
 
 /// Length of the stored form in bytes.
-pub const RECORD_BYTES: usize = 4 + 6 * 4 + 21 * 8;
+pub const RECORD_BYTES: usize = 4 + 6 * 4 + 21 * 8 + 4;
 
 /// A ship between two ticks. Forces and the memory of contacts are not in it: a ship that rests settles
 /// anew when it comes back, by less than a hundredth of a block.
@@ -35,6 +35,8 @@ pub struct Record {
     pub loads: u64,
     /// The tick of its world.
     pub tick: u64,
+    /// Whether it has ever moved, see [`crate::ground::Waits::Inside`].
+    pub entered: bool,
 }
 
 /// Why a stored record cannot be used.
@@ -97,6 +99,7 @@ impl Record {
             vel: self.vel,
             spin: self.spin,
         };
+        body.entered = self.entered;
         body.set_state(state.about(body.centre() - self.centre));
         if !body.settle() {
             return Err(Stale::Place);
@@ -105,11 +108,14 @@ impl Record {
     }
 
     /// Little-endian: the version, `room`, the five whole numbers `id`, `loads`, `blocks`,
-    /// `fingerprint` and `tick`, then `centre`, `pos`, `vel`, `spin` and `rot`.
+    /// `fingerprint` and `tick`, then `centre`, `pos`, `vel`, `spin` and `rot`,
+    /// and 1 or 0 for `entered`, in four bytes.
     pub fn to_bytes(&self) -> [u8; RECORD_BYTES] {
         let mut out = [0; RECORD_BYTES];
         out[..4].copy_from_slice(&VERSION.to_le_bytes());
-        let (room, words) = out[4..].split_at_mut(24);
+        let (rest, entered) = out[4..].split_last_chunk_mut::<4>().unwrap();
+        *entered = u32::from(self.entered).to_le_bytes();
+        let (room, words) = rest.split_at_mut(24);
         for (to, v) in room
             .as_chunks_mut::<4>()
             .0
@@ -149,6 +155,7 @@ impl Record {
         if bytes.len() != RECORD_BYTES {
             return Err(long);
         }
+        let (rest, entered) = rest.split_last_chunk::<4>().ok_or(long)?;
         let (room, words) = rest.split_at(24);
         let (room, words) = (room.as_chunks::<4>().0, words.as_chunks::<8>().0);
         let corner = |i: usize| [0, 1, 2].map(|a| i32::from_le_bytes(room[i + a]));
@@ -167,6 +174,7 @@ impl Record {
             vel: vector(11),
             spin: vector(14),
             rot: DQuat::from_xyzw(float(17), float(18), float(19), float(20)),
+            entered: *entered != [0; 4],
         })
     }
 }

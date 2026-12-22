@@ -7,7 +7,7 @@ use glam::{DMat3, DQuat, DVec3};
 use crate::contact::Rigid;
 use crate::digest::{Digest, Digested, digested};
 use crate::ground::{Piece, Waits};
-use crate::hull::{Hull, MAX_LENGTH};
+use crate::hull::{Hull, MAX_SIDES};
 use crate::mesh::Section;
 use crate::record::Record;
 use crate::world::{FAR, TICK};
@@ -181,7 +181,7 @@ pub struct Body {
     pub(crate) hull: Hull,
     /// The ground around it.
     pub(crate) ground: Piece,
-    /// Whether it has moved in its world, or comes from a ship that has, and why it does not move now.
+    /// Whether it has ever moved in a world, or comes from a ship that has, and why it does not move now.
     pub(crate) entered: bool,
     pub(crate) waits: Option<Waits>,
     /// By key.
@@ -220,11 +220,10 @@ pub struct Body {
 }
 
 digested!(Body {
-    hull, loads, motion, com, mass, drag, spin_drag, radius, extent, id, worn, sound, repaired,
+    hull, entered, loads, motion, com, mass, drag, spin_drag, radius, extent, id, worn, sound, repaired,
     seen,
 } skip {
     ground: "belongs to the world, which looks at it itself",
-    entered: "the same",
     inertia: "follows from hull",
     inv_inertia: "follows from hull",
     engine_force: "summed again before use",
@@ -244,7 +243,7 @@ impl Body {
         let mut body = Self {
             hull,
             ground: Piece::default(),
-            entered: true,
+            entered: false,
             waits: None,
             loads: Vec::new(),
             motion: Motion {
@@ -342,12 +341,12 @@ impl Body {
 
     /// Sets a load, replacing the one with the same key; 0 kg takes it away. The ship keeps its motion.
     /// Returns false and changes nothing if the weight is no number from 0 to [`MAX_LOAD_KG`], the cell
-    /// that carries it is not in [`Hull::room`], or it acts more than [`MAX_LENGTH`] blocks from that cell
+    /// that carries it is not in [`Hull::room`], or it acts more than [`MAX_SIDES`] blocks from that cell
     /// along some axis.
     /// Whatever becomes of the ship, a load that was taken once passes this again.
     pub fn set_load(&mut self, load: Load) -> bool {
         let far = (load.at - DVec3::from_array(load.on.map(|v| v as f64 + 0.5))).abs();
-        let near = far.is_finite() && far.max_element() <= MAX_LENGTH as f64 + 0.5;
+        let near = far.is_finite() && far.max_element() <= MAX_SIDES as f64 + 0.5;
         let carried = self.hull.is_inside(self.hull.to_hull(load.on));
         if !(near && carried && load.kg >= 0.0 && load.kg <= MAX_LOAD_KG) {
             return false;
@@ -387,6 +386,7 @@ impl Body {
             blocks: self.hull.blocks(),
             fingerprint: self.hull.fingerprint(),
             tick,
+            entered: self.entered,
         }
     }
 
@@ -427,6 +427,7 @@ impl Body {
         let mut part = Body::new(hull, self.host_to_world(DVec3::ZERO), self.motion.rot);
         part.vel = self.velocity_at(part.pos);
         part.spin = self.motion.spin;
+        part.entered = self.entered;
         part.engines = self
             .engines
             .iter()
@@ -681,7 +682,7 @@ impl Body {
     /// The nearest position in which the ship is in the world.
     fn held(&self, pos: DVec3, rot: DQuat) -> DVec3 {
         // No cell and no load is further than this from the centre of mass.
-        const NEAR: f64 = 8.0 * MAX_LENGTH as f64;
+        const NEAR: f64 = 8.0 * MAX_SIDES as f64;
         if pos.abs().max_element() <= FAR - NEAR {
             return pos;
         }

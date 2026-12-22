@@ -13,7 +13,7 @@ use crate::body::{Body, Env, ShipMut};
 use crate::character::{Character, Near};
 use crate::contact::{Sample, cell_at, near_bricks, touches};
 use crate::digest::{Digest, Digested};
-use crate::grid::Shape;
+use crate::grid::{BRICK, Shape};
 pub use crate::ground::{Bits, Cells, Ground, Terrain, Waits};
 use crate::ground::{Changed, Piece};
 pub use crate::group::GROUND;
@@ -60,9 +60,12 @@ struct Moved {
 
 /// How far from a ship the ground may matter within a tick, for one that is never faster than `limit`: it
 /// moves, and then looks for what comes within reach of the rest of the tick and a half.
-fn reach(limit: f64) -> f64 {
+const fn reach(limit: f64) -> f64 {
     limit * TICK * 2.6 + NEAR + 1.0
 }
+
+/// The farthest that a copy of the ground has to reach from a ship.
+pub(crate) const FARTHEST_LOOK: f64 = reach(MAX_SPEED) + SPARE;
 
 #[derive(Default)]
 struct Slot {
@@ -88,19 +91,36 @@ fn ground_inside(body: &Body) -> Option<[i32; 3]> {
     balls.count_bricks();
     let (mut bricks, mut found) = (Vec::new(), Vec::new());
     near_bricks(&balls, target, &map, 0.0, None, &mut bricks);
-    let bricks = bricks.into_iter();
-    touches(
-        &balls,
-        target,
-        &map,
-        bricks,
-        Sample::ALL,
-        usize::MAX,
-        &mut found,
-    );
-    let deep = found.iter().filter(|t| t.gap < -0.1).map(|t| t.cell);
-    deep.min()
-        .map(|cell| body.ground.to_world(cell_at(target, cell)))
+    // First whether the middle of a block is in solid ground. That shows no contact if there is no way out
+    // close by.
+    let mut deep: Option<[i32; 3]> = None;
+    for corner in bricks.iter().map(|&b| balls.brick_at(b).map(|v| v * BRICK)) {
+        for i in 0..BRICK * BRICK * BRICK {
+            let at = [i % BRICK, i / BRICK % BRICK, i / (BRICK * BRICK)];
+            let c = [0, 1, 2].map(|a| corner[a] + at[a]);
+            let middle = map.apply(DVec3::from_array(c.map(|v| v as f64 + 0.5)));
+            let there = middle.floor().to_array().map(|v| v as i32);
+            if solid.get(c) && target.solid.get(there) {
+                deep = Some(deep.map_or(there, |d| d.min(there)));
+            }
+        }
+    }
+    // Then whether one reaches into some from the side.
+    if deep.is_none() {
+        let bricks = bricks.into_iter();
+        touches(
+            &balls,
+            target,
+            &map,
+            bricks,
+            Sample::ALL,
+            usize::MAX,
+            &mut found,
+        );
+        let into = found.iter().filter(|t| t.gap < -0.1);
+        deep = into.map(|t| cell_at(target, t.cell)).min();
+    }
+    deep.map(|cell| body.ground.to_world(cell))
 }
 
 /// Work done in the last tick, for profiling and tests.
@@ -304,7 +324,6 @@ impl World {
             return Err(Unwelcome::IdTaken);
         }
         self.ledger.limited += body.limit_speed(DVec3::ZERO, MAX_SPEED);
-        body.entered = false;
         Ok(self.admit(id, body))
     }
 
@@ -463,9 +482,13 @@ impl World {
         if !outside.is_empty() {
             return Err(outside);
         }
+        // By place, and of equal ones the last first.
+        let mut order: Vec<usize> = (0..sections.len()).rev().collect();
+        order.sort_by_key(|&i| sections[i].0);
+        order.dedup_by_key(|i| sections[*i].0);
         let mut changed = Changed::default();
-        let mut moved = Vec::with_capacity(sections.len());
-        for (at, cells) in sections {
+        let mut moved = Vec::with_capacity(order.len());
+        for (at, cells) in order.iter().map(|&i| &sections[i]) {
             let different = match cells {
                 Some(cells) => self.terrain.send(*at, cells, &mut changed),
                 None => self.terrain.forget(*at, &mut changed),
@@ -558,7 +581,7 @@ impl World {
         self.forget_contacts(GROUND);
     }
 
-    /// Lets ships sit out this tick that could reach ground nobody knows, and those that have never moved
+    /// Lets ships sit out this tick that could by themselves reach ground nobody knows, and those that have never moved
     /// here and have ground inside them. Their motion stays; forces for this tick are lost.
     fn hold_back(&mut self, env: &Env) {
         let Self {
@@ -568,11 +591,13 @@ impl World {
             waiting,
             ..
         } = self;
-        if !terrain.has_gaps() {
-            return;
-        }
+        let gaps = terrain.has_gaps();
         live.retain(|&(id, slot)| {
             let body = slots[slot].body.as_deref_mut().unwrap();
+            if !gaps {
+                (body.entered, body.waits) = (true, None);
+                return true;
+            }
             let far = reach(limit(body.expected_speed(env).min(MAX_SPEED)));
             let [lo, hi] = body.aabb();
             let (lo, hi) = (lo - far, hi + far);
@@ -896,14 +921,17 @@ impl World {
             self.check(at);
             let body = self.slots[self.live[at].1].body.as_deref_mut().unwrap();
             self.stats.bad_loads += body.drop_bad_loads() as u32;
-            if body.hull.blocks < SCRAP {
-                self.ledger.limited += body.limit_spin(SCRAP_SPIN);
-            }
             body.gather_engines();
         }
         self.stats.bad_states = std::mem::take(&mut self.bad_states);
         self.hold_back(&env);
         self.stats.waiting = self.waiting.len() as u32;
+        for &(_, slot) in &self.live {
+            let body = self.slots[slot].body.as_deref_mut().unwrap();
+            if body.hull.blocks < SCRAP {
+                self.ledger.limited += body.limit_spin(SCRAP_SPIN);
+            }
+        }
         let mut plan = std::mem::take(&mut self.plan);
         plan.before.clear();
         let pose = |s: &Slot| s.body.as_ref().map(|b| (b.pos, b.rot));
@@ -1217,6 +1245,8 @@ impl World {
             let slots = &mut self.slots;
             let take = |&i: &usize| slots[i].body.take().unwrap();
             group.bodies.extend(group.slots.iter().map(take));
+            let edges = group.bodies.iter().map(|b| !b.ground.is_whole());
+            group.edge.extend(edges);
         }
     }
 
@@ -1255,11 +1285,7 @@ impl World {
         (*tick, terrain).digest(d);
         env.digest(d);
         live.len().digest(d);
-        self.bodies().for_each(|(_, b)| {
-            // Without gaps in the ground nobody asks whether a ship has moved.
-            let entered = b.entered || !terrain.has_gaps();
-            (b, &b.ground, entered).digest(d);
-        });
+        self.bodies().for_each(|(_, b)| (b, &b.ground).digest(d));
         (parked.len(), fault.is_some(), *budget).digest(d);
         parked.iter().for_each(|(_, b)| b.digest(d));
         granted.digest(d);
@@ -1562,7 +1588,21 @@ mod tests {
                     })
                     .collect();
                 world.edit_terrain(&cells).unwrap();
+                // Now and then a blow that nobody could foresee.
+                if roll(3) == 0 {
+                    let (_, b) = world.bodies().next().unwrap();
+                    let corner = b.aabb()[0] - DVec3::X * 8.0;
+                    let ram = ship([6; 3], corner, DVec3::X * 600.0);
+                    world.insert(100 + tick, ram).unwrap();
+                }
+                let place = |b: &Body| (b.id(), b.pos, b.rot);
+                let before: Vec<_> = world.bodies().map(|(_, b)| place(b)).collect();
                 world.step().unwrap();
+                for (_, b) in world.bodies().filter(|(_, b)| !before.contains(&place(b))) {
+                    let [lo, hi] = b.aabb();
+                    let known = b.ground.is_known(&world.terrain, lo, hi);
+                    assert!(known, "round {round}, tick {tick}: {} is at {lo}", b.id());
+                }
                 dug += world.wreckage.terrain.len();
                 waited += world.stats.waiting;
                 both += (world.stats.waiting > 0 && !world.wreckage.terrain.is_empty()) as u32;

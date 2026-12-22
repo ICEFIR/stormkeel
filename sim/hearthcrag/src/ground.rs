@@ -31,7 +31,7 @@ pub enum Ground {
 pub enum Waits {
     /// Something within its reach is not known yet.
     Unknown,
-    /// It has never moved in this world, and this cell of the ground is inside it.
+    /// It has never moved in any world, and this cell of the ground is inside it.
     Inside([i32; 3]),
 }
 
@@ -166,6 +166,15 @@ impl Hasher for Quick {
 #[derive(Default)]
 pub struct Changed(Vec<[i32; 3]>);
 
+impl Digested for Unsent {
+    fn digest(&self, d: &mut Digest) {
+        match self {
+            Self::Empty => 0u8.digest(d),
+            Self::Unknown(height) => (1u8, height.start, height.end).digest(d),
+        }
+    }
+}
+
 /// Fixed blocks.
 #[derive(Clone)]
 pub struct Terrain {
@@ -177,10 +186,22 @@ pub struct Terrain {
     hash: u64,
 }
 
-digested!(Terrain { hash, strength } skip {
+digested!(Terrain { hash, strength, unsent } skip {
     sections: "`hash` follows them",
-    unsent: "never changes",
 });
+
+/// Most cells in a copy of the ground, so that each has a number of 32 bits, with one to spare for the sign.
+///
+/// The box around a turned ship has sides that add up to at most √3 times those of the ship, whatever the
+/// turn. To each comes on both sides how far the fastest ship looks ahead, what is spare, and the rest of a
+/// section and a brick at the end: less than 175. Of all boxes whose sides add up to that, the cube is the
+/// largest.
+pub const MOST_CELLS: f64 = 2147483648.0;
+const _: () = {
+    let side = (1.7321 * crate::hull::MAX_SIDES as f64 + 6.0 * 175.0) / 3.0;
+    assert!(side * side * side < MOST_CELLS);
+    assert!(crate::world::FARTHEST_LOOK + SECTION as f64 + (BRICK as f64) < 175.0);
+};
 
 /// Farthest section a ship can come near, along each axis.
 const FARTHEST: i32 = FAR as i32 / SECTION + 64;
@@ -582,6 +603,11 @@ fn sections_of(lo: DVec3, hi: DVec3) -> [[i32; 3]; 2] {
 impl Piece {
     pub(crate) fn covers(&self, lo: DVec3, hi: DVec3) -> bool {
         self.extent.holds(sections_of(lo, hi))
+    }
+
+    /// Whether everything in it was known when it was made and still is.
+    pub(crate) fn is_whole(&self) -> bool {
+        self.whole
     }
 
     /// Whether everything in a box is known.

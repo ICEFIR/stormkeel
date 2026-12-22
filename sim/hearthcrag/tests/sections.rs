@@ -3,6 +3,7 @@
 use glam::{DQuat, DVec3};
 use hearthcrag::body::{Body, Env};
 use hearthcrag::hull::{Hull, Refused};
+use hearthcrag::record::Record;
 use hearthcrag::scenery::{palette, solid_box};
 use hearthcrag::world::{Cells, Ground, Terrain, Waits, World};
 
@@ -320,4 +321,261 @@ fn a_ship_at_rest_does_not_feel_a_larger_copy() {
         let moved = (world.get(rests).unwrap().pos - before).length();
         assert!(moved < 1e-3, "it moved by {moved}");
     }
+}
+
+// ---- Found in review.
+
+fn block(at: f64) -> Box<Body> {
+    ship([1; 3], DVec3::splat(at), DVec3::ZERO)
+}
+
+fn one_layer(env: Env) -> World {
+    World::new(Terrain::unknown(0..1, 1e6).unwrap(), env, 1)
+}
+
+fn air(at: [i32; 3]) -> ([i32; 3], Option<Cells>) {
+    (at, Some(Cells::All(Ground::Empty)))
+}
+
+/// A blow makes a ship far faster than it could have become by itself. It still does not get into ground
+/// that nobody knows, and the wall that comes with that ground stops it.
+#[test]
+fn a_blow_throws_nobody_into_unknown_ground() {
+    let still = Env {
+        gravity: 0.0,
+        ..env()
+    };
+    for known in [true, false] {
+        let mut world = one_layer(still);
+        let ends = if known { 24 } else { 12 };
+        let sent: Sent = (-12..ends)
+            .flat_map(|x| (-10..10).map(move |z| air([x, 0, z])))
+            .collect();
+        world.send_ground(&sent).unwrap();
+        let wall = [([192, 8, 8], Ground::Hard)];
+        world.edit_terrain(&wall).unwrap();
+        // A frame that is hollow in the middle, so that the wall would go through unnoticed.
+        let mut frame = solid_box([160, 3, 1]);
+        frame.retain(|b| b.at[1] != 1 || b.at[0] == 0 || b.at[0] == 159);
+        let hull = Hull::build(&frame, palette()).unwrap();
+        let frame = Body::new(hull, DVec3::new(24.0, 7.0, 8.0), DQuat::IDENTITY);
+        let frame = world.insert(1, Box::new(frame)).unwrap();
+        let mut heavy = palette();
+        std::sync::Arc::get_mut(&mut heavy).unwrap().kg[1] = 100_000;
+        let hull = Hull::build(&solid_box([20, 3, 3]), heavy).unwrap();
+        let mut ram = Body::new(hull, DVec3::new(4.0, 7.0, 7.0), DQuat::IDENTITY);
+        ram.vel.x = 700.0;
+        let ram = world.insert(2, Box::new(ram)).unwrap();
+        world.step().unwrap();
+        // Once it has stopped, it is out of the way. Against one that stood still but had its speed there would
+        // be no end of contacts.
+        assert!(world.stats.touches < 30, "{}", world.stats.touches);
+        world.remove(ram);
+        let bow = |world: &World| world.get(frame).unwrap().aabb()[1].x;
+        assert!(bow(&world) <= 192.01, "known {known}: {}", bow(&world));
+        let thrown = world.get(frame).unwrap().vel;
+        if known {
+            continue;
+        }
+        assert!(thrown.x > 300.0, "{thrown}");
+        for _ in 0..2 {
+            world.step().unwrap();
+            let b = world.get(frame).unwrap();
+            assert_eq!((b.waits(), b.vel), (Some(Waits::Unknown), thrown));
+        }
+        let rest: Sent = (12..36)
+            .flat_map(|x| (-10..10).map(move |z| air([x, 0, z])))
+            .collect();
+        world.send_ground(&rest).unwrap();
+        world.edit_terrain(&wall).unwrap();
+        for _ in 0..5 {
+            world.step().unwrap();
+            assert!(bow(&world) <= 192.01, "{}", bow(&world));
+        }
+        assert!(
+            bow(&world) > 191.9,
+            "it flew on to the wall: {}",
+            bow(&world)
+        );
+    }
+}
+
+/// There is no way out within reach, so no contact shows that it is inside.
+#[test]
+fn a_ship_buried_deep_in_the_ground_waits() {
+    for size in [1, 3] {
+        let mut world = one_layer(env());
+        let hard = Some(Cells::All(Ground::Hard));
+        let near = (0..9).map(|i| ([i % 3 - 1, 0, i / 3 - 1], hard.clone()));
+        world.send_ground(&near.collect::<Sent>()).unwrap();
+        let h = world
+            .insert(1, ship([size; 3], DVec3::splat(7.0), DVec3::ZERO))
+            .unwrap();
+        for _ in 0..3 {
+            world.step().unwrap();
+            let b = world.get(h).unwrap();
+            assert_eq!(b.waits(), Some(Waits::Inside([7, 7, 7])));
+            assert_eq!(b.vel, DVec3::ZERO);
+        }
+    }
+}
+
+/// Worlds that go on differently never look the same.
+#[test]
+fn the_hash_knows_what_is_unknown() {
+    let hash = |ground: Terrain| {
+        let mut world = World::new(ground, env(), 1);
+        world.insert(1, block(8.0)).unwrap();
+        world.state_hash()
+    };
+    let unknown = |heights| hash(Terrain::unknown(heights, 1e6).unwrap());
+    let mut all = vec![unknown(0..1), unknown(1..2), unknown(0..2), unknown(-1..1)];
+    let grid = hearthcrag::grid::BitGrid::new([1; 3]);
+    all.push(hash(Terrain::new(&grid, [0; 3], 1e6).unwrap()));
+    all.sort_unstable();
+    all.dedup();
+    assert_eq!(all.len(), 5);
+
+    // Two parked ships that differ in nothing but whether they have moved.
+    let parked = |entered: bool| {
+        let mut world = one_layer(env());
+        let hull = Hull::build(&solid_box([1; 3]), palette()).unwrap();
+        let record = block(8.0).record(0);
+        let body = Record { entered, ..record }.restore(hull, &[]).unwrap();
+        let h = world.insert(1, body).unwrap();
+        let there = world.state_hash();
+        world.park(h).unwrap();
+        [there, world.state_hash()]
+    };
+    let (moved, new) = (parked(true), parked(false));
+    assert!(moved[0] != new[0] && moved[1] != new[1]);
+}
+
+/// A ship that had moved goes on after a restart as it would have, also with a block inside.
+#[test]
+fn a_restart_remembers_who_has_moved() {
+    let mut world = one_layer(env());
+    world.send_ground(&[air([0; 3])]).unwrap();
+    let h = world.insert(1, block(8.0)).unwrap();
+    world.step().unwrap();
+    world.edit_terrain(&[([8; 3], Ground::Hard)]).unwrap();
+    let b = world.get(h).unwrap();
+    let bytes = b.record(world.tick()).to_bytes();
+    let record = Record::from_bytes(&bytes).unwrap();
+    let hull = Hull::build_in(record.room, &b.hull().block_list(), palette()).unwrap();
+    let mut again = World::new(world.terrain().clone(), world.env, 1);
+    let twin = again.insert(1, record.restore(hull, &[]).unwrap()).unwrap();
+    for _ in 0..3 {
+        world.step().unwrap();
+        again.step().unwrap();
+        let (a, b) = (world.get(h).unwrap(), again.get(twin).unwrap());
+        assert_eq!((a.waits(), b.waits()), (None, None));
+        assert!((a.pos - b.pos).length() < 0.01, "{} {}", a.pos, b.pos);
+    }
+    // One that never moved is stored like that too.
+    let new = one_layer(env()).insert(1, block(8.0)).is_ok();
+    assert!(new && !block(8.0).record(0).entered && record.entered);
+}
+
+#[test]
+fn waiting_changes_nothing_and_ends_with_its_cause() {
+    let mut world = one_layer(env());
+    let mut spins = block(8.0);
+    spins.spin = DVec3::X * 200.0;
+    let h = world.insert(1, spins).unwrap();
+    let before = world.get(h).unwrap().spin;
+    for _ in 0..3 {
+        world.step().unwrap();
+        let b = world.get(h).unwrap();
+        assert_eq!((b.waits(), b.spin), (Some(Waits::Unknown), before));
+    }
+    // It is limited once it moves, as scrap always is.
+    world.set_terrain(hearthcrag::scenery::empty_sky());
+    world.step().unwrap();
+    let b = world.get(h).unwrap();
+    assert_eq!((b.waits(), world.stats.waiting), (None, 0));
+    assert!(b.vel.y < 0.0 && b.spin.length() < 100.0);
+}
+
+/// What was said twice in one call counts as it was said last, and nobody notices the first.
+#[test]
+fn the_last_word_about_a_section_counts() {
+    let mut hashes = Vec::new();
+    for twice in [false, true] {
+        let mut world = one_layer(env());
+        world.send_ground(&[air([0; 3])]).unwrap();
+        world.insert(1, block(8.0)).unwrap();
+        world.step().unwrap();
+        let hard = ([0; 3], Some(Cells::All(Ground::Hard)));
+        let said = [hard, ([0; 3], None), air([0; 3])];
+        world
+            .send_ground(&said[if twice { 0 } else { 2 }..])
+            .unwrap();
+        hashes.push(world.state_hash());
+        world.step().unwrap();
+        hashes.push(world.state_hash());
+    }
+    assert_eq!(hashes[..2], hashes[2..]);
+}
+
+/// A ship may lie across all axes and be as fast as any, and still every cell of the ground around it has
+/// a number, in memory that a server has.
+#[test]
+fn a_hull_too_large_for_its_ground_is_refused() {
+    // Found in review: one block thick, but turned it would need 8 billion cells.
+    let side = 1792;
+    let rim = |i: i32| [[i, 0, 0], [i, side - 1, 0], [0, i, 0], [side - 1, i, 0]];
+    let frame: Vec<_> = (0..side)
+        .flat_map(rim)
+        .map(|at| hearthcrag::hull::Block { at, material: 1 })
+        .collect();
+    let refused = Hull::build(&frame, palette()).err();
+    assert_eq!(refused, Some(Refused::TooLarge));
+    assert!(Hull::build(&solid_box([1264, 8, 8]), palette()).is_ok());
+    let refused = Hull::build(&solid_box([1265, 8, 8]), palette()).err();
+    assert_eq!(refused, Some(Refused::TooLarge));
+}
+
+/// A ship breaks through the ground at a slant, so its copy is made anew with other numbers for the same
+/// cells while blocks break. What breaks is always ground that the ship was at.
+#[test]
+fn what_breaks_is_where_the_ship_is() {
+    let env = Env {
+        gravity: 0.0,
+        crushing: true,
+        ..env()
+    };
+    let mut world = World::new(Terrain::unknown(-20..8, 1e4).unwrap(), env, 1);
+    let ground = (0..40 * 28 * 6).map(|i| {
+        let at = [i % 40 - 4, i / 240 - 20, i / 40 % 6 - 3];
+        let what = [Ground::Soft, Ground::Empty][(at[1] >= 0) as usize];
+        (at, Some(Cells::All(what)))
+    });
+    world.send_ground(&ground.collect::<Sent>()).unwrap();
+    let vel = DVec3::new(90.0, -60.0, 0.0);
+    let h = world
+        .insert(1, ship([8; 3], DVec3::new(0.0, 4.0, 0.0), vel))
+        .unwrap();
+    let mut dug = 0;
+    for _ in 0..40 {
+        let from = world.get(h).unwrap().aabb();
+        world.step().unwrap();
+        let to = world.get(h).unwrap().aabb();
+        let (lo, hi) = (from[0].min(to[0]) - 1.5, from[1].max(to[1]) + 1.5);
+        for cell in &world.wreckage.terrain {
+            let c = DVec3::from_array(cell.map(f64::from)) + 0.5;
+            assert!(
+                c.cmpge(lo).all() && c.cmple(hi).all(),
+                "{cell:?}: {lo} {hi}"
+            );
+            assert_eq!(world.terrain().get(*cell), Ground::Empty);
+        }
+        dug += world.wreckage.terrain.len();
+    }
+    let b = world.get(h).unwrap();
+    assert!(
+        dug > 1000 && b.pos.x > 40.0 && b.pos.y < -20.0,
+        "{dug} {}",
+        b.pos
+    );
 }

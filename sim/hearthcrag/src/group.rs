@@ -287,6 +287,10 @@ pub(crate) struct Group {
     /// The slice up to which each body has had its forces and contacts.
     until: Vec<u32>,
     glides: Vec<Glide>,
+    /// Which bodies may come to ground that nobody knows, and which stopped before it. Those stay there for the
+    /// rest of the tick and touch nothing, but keep their speed.
+    pub edge: Vec<bool>,
+    stopped: Vec<bool>,
     /// Work it may do, and work spent on searches and on solving.
     pub budget: u64,
     searched: u64,
@@ -362,6 +366,7 @@ impl Group {
         self.bodies.clear();
         self.moved.clear();
         self.pairs.clear();
+        self.edge.clear();
         self.stats = StepStats::default();
         self.ledger = Ledger::default();
         self.dug.clear();
@@ -402,6 +407,8 @@ impl Group {
         self.until.resize(n, 0);
         self.glides.clear();
         self.glides.resize(n, Glide::default());
+        self.stopped.clear();
+        self.stopped.resize(n, false);
         let mut now = 0;
         let (mut retries, mut redone) = (0, 0);
         while now < SLICES {
@@ -430,7 +437,7 @@ impl Group {
                 }
                 retries = 0;
             }
-            self.travel(slices);
+            self.travel(slices, terrain);
             now += slices;
             self.stats.substeps += 1;
             if env.crushing {
@@ -442,6 +449,14 @@ impl Group {
         let full = |&&n: &&usize| n >= MAX_CRUSH;
         self.stats.capped = self.work.crushed.iter().filter(full).count() as u32;
         self.stats.work = self.searched + self.solved;
+        let stopped = |i: usize| self.stopped.get(i) == Some(&true);
+        for p in self
+            .pairs
+            .iter_mut()
+            .filter(|p| stopped(p.a) || stopped(p.b))
+        {
+            p.state.slack = f64::NEG_INFINITY;
+        }
         self.pay_back();
     }
 
@@ -965,11 +980,18 @@ impl Group {
 
     /// Moves all bodies for a step, and takes back what pushing apart did to the speeds of fast ones.
     /// Coasting ones never got such a speed.
-    fn travel(&mut self, slices: u32) {
+    fn travel(&mut self, slices: u32, terrain: &Terrain) {
         let h = step_time(slices);
         let work = &mut self.work;
         work.shift.clear();
+        let mut stops = Vec::new();
         for (i, b) in self.bodies.iter_mut().enumerate() {
+            if self.stopped[i] {
+                b.age += slices as u64;
+                work.shift.push(DVec3::ZERO);
+                continue;
+            }
+            let (pos, rot, spin) = (b.pos, b.rot, b.spin);
             let linear = self.glides[i].linear;
             b.move_by(linear, h);
             b.age += slices as u64;
@@ -984,6 +1006,14 @@ impl Group {
                 b.spin = turn * b.spin;
             }
             b.hold_back();
+            if self.edge[i] {
+                let [lo, hi] = b.aabb();
+                if !b.ground.is_known(terrain, lo, hi) {
+                    (b.pos, b.rot, b.spin) = (pos, rot, spin);
+                    *work.shift.last_mut().unwrap() = DVec3::ZERO;
+                    stops.push(i);
+                }
+            }
             if self.roles[i] != Role::Fast {
                 continue;
             }
@@ -1030,6 +1060,12 @@ impl Group {
         for (i, b) in self.bodies.iter().enumerate() {
             if self.roles[i] == Role::Fast && work.touching[i] {
                 self.glides[i].linear = b.vel;
+            }
+        }
+        for i in stops {
+            self.stopped[i] = true;
+            for p in self.pairs.iter_mut().filter(|p| p.a == i || p.b == i) {
+                p.state.let_go();
             }
         }
     }
@@ -1398,6 +1434,16 @@ impl PairState {
     pub fn can_meet(&self, a: &Body, b: &Body, travel: f64) -> bool {
         let (map, target) = relative(a, Some(b));
         any_near(&a.hull.shape, target, &map, travel, &self.bricks)
+    }
+
+    /// Touches nothing any more for the rest of the tick. Whoever calls this makes the pair look again after.
+    fn let_go(&mut self) {
+        self.close_accounts(0.0);
+        self.bricks.clear();
+        self.active.clear();
+        self.held.clear();
+        self.bearing.clear();
+        self.slack = f64::INFINITY;
     }
 
     /// Closes the accounts of directions in which the surfaces moved further than `grace` without bearing.
