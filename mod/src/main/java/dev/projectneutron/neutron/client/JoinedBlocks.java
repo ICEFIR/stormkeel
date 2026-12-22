@@ -42,11 +42,14 @@ final class JoinedBlocks {
 
     static void register() {
         CTTypeRegistry.register(Neighbors.TYPE);
-        for (String block : List.of("amberglass", "hearth_window", "bronze_trim", "vermilion_inlay")) {
+        for (String block : List.of("hearth_window", "bronze_trim", "vermilion_inlay")) {
             new Joined(block).register(block);
         }
         new Beam("gold_trim").register("gold_trim");
         new Pane("crystal_panel", "crystal_panel_off", "crystal_panel_amber", "crystal_panel_gold").register("crystal_panel");
+        for (String glass : List.of("amberglass", "amberglass_pane")) {
+            new Pane(glass).register(glass);
+        }
         new Joined("crystal_window", "crystal_window_glow").register("crystal_window");
         new Joined(Stream.of("calm", "amber", "gold").flatMap(tone -> Stream.of("petal_glass_" + tone, "petal_glass_" + tone + "_glint")).toArray(String[]::new)).register("petal_glass");
     }
@@ -142,7 +145,7 @@ final class JoinedBlocks {
         }
 
         /** The tile for a set of neighbours; glints are put in here, in places of the sheet that no set of neighbours uses. */
-        int finish(int joined, BlockPos pos, Direction face, Direction right, Direction up) {
+        int finish(int joined, BlockAndTintGetter level, BlockState state, BlockPos pos, Direction face, Direction right, Direction up) {
             return joined;
         }
 
@@ -153,7 +156,7 @@ final class JoinedBlocks {
             near.bottomRight &= near.down && near.right;
             near.bottomLeft &= near.down && near.left;
             near.topLeft &= near.up && near.left;
-            int tile = finish(Neighbors.TYPE.getTextureIndex(near), pos, face, right(state, face), head(state, face));
+            int tile = finish(Neighbors.TYPE.getTextureIndex(near), level, state, pos, face, right(state, face), head(state, face));
             near.up = (tile & UP) != 0;
             near.right = (tile & RIGHT) != 0;
             near.down = (tile & DOWN) != 0;
@@ -179,13 +182,27 @@ final class JoinedBlocks {
         }
 
         @Override
-        int finish(int joined, BlockPos pos, Direction face, Direction right, Direction up) {
-            return joined != INSIDE ? joined : switch (piece(pos, face, along(right, pos), along(up, pos))) {
-                case 1 -> UP_RIGHT;
-                case 2 -> DOWN_RIGHT;
-                case 3 -> DOWN_LEFT;
-                default -> INSIDE;
-            };
+        int finish(int joined, BlockAndTintGetter level, BlockState state, BlockPos pos, Direction face, Direction right, Direction up) {
+            int piece = joined != INSIDE ? 0 : piece(pos, face, along(right, pos), along(up, pos));
+            if (piece == 0) {
+                return joined;
+            }
+            BlockPos first = piece == 1 ? pos : piece == 2 ? pos.relative(right, -1) : pos.relative(right, -1).relative(up, -1), next = first.relative(right);
+            boolean whole = inside(level, state, first, face, right, up) && inside(level, state, next, face, right, up) && inside(level, state, next.relative(up), face, right, up);
+            return !whole ? INSIDE : piece == 1 ? UP_RIGHT : piece == 2 ? DOWN_RIGHT : DOWN_LEFT;   // a glint that would be cut off is left out
+        }
+
+        /** Whether the pane goes on all around a block. */
+        private boolean inside(BlockAndTintGetter level, BlockState state, BlockPos pos, Direction face, Direction right, Direction up) {
+            for (int x = -1; x <= 1; x++) {
+                for (int y = -1; y <= 1; y++) {
+                    BlockPos at = pos.relative(right, x).relative(up, y);
+                    if (!connectsTo(state, level.getBlockState(at), level, pos, at, face)) {
+                        return false;
+                    }
+                }
+            }
+            return true;
         }
 
         /** Which piece of a glint, 1 to 3, lies on the side of the block `right` and `up` in its plane; 0 for none. */
@@ -216,7 +233,7 @@ final class JoinedBlocks {
         }
 
         @Override
-        int finish(int joined, BlockPos pos, Direction face, Direction right, Direction up) {
+        int finish(int joined, BlockAndTintGetter level, BlockState state, BlockPos pos, Direction face, Direction right, Direction up) {
             int first = switch (joined) {   // one row, the left or right row of a wider beam, or inside it
                 case UP | DOWN, 255 -> UP_RIGHT;
                 case UP | DOWN | LEFT | UP_LEFT | DOWN_LEFT -> UP_RIGHT;
