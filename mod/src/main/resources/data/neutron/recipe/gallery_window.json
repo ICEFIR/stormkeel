@@ -1,0 +1,24 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "PPP",
+    "GLG",
+    "PPP"
+  ],
+  "key": {
+    "P": {
+      "item": "neutron:dusk_plate"
+    },
+    "G": {
+      "item": "minecraft:glass"
+    },
+    "L": {
+      "item": "minecraft:glowstone_dust"
+    }
+  },
+  "result": {
+    "id": "neutron:gallery_window",
+    "count": 6
+  }
+}

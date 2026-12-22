@@ -29,7 +29,7 @@ class Kind(NamedTuple):
     stairs: str = ""
     wall: str = ""
     other: str = ""
-    upright: str = ""
+    half: str = ""   # upright slab
 
 
 def _family(tile: str, stem: str, cube: str = "") -> Kind:
@@ -93,20 +93,35 @@ KINDS: dict[str, Kind] = {
 }
 
 
+_WHITE, _DUSK, _GOLD, _CRYSTAL = (f"neutron:{name}" for name in ("white_ceramic", "dusk_plate", "gold_trim", "crystal_panel"))
+ILORA_KINDS: dict[str, Kind] = {  # the fae fleet
+    "white": Kind("ivory", _WHITE, f"{_WHITE}_slab", f"{_WHITE}_stairs", f"{_WHITE}_wall", half=f"{_WHITE}_upright_slab"),
+    "quartz": Kind("ivory_hi", "minecraft:smooth_quartz", "minecraft:smooth_quartz_slab", "minecraft:smooth_quartz_stairs"),
+    "dusk": Kind("slate_rib", "neutron:dusk_rib", "neutron:dusk_rib_slab", "neutron:dusk_rib_stairs"),
+    "night": Kind("gunmetal", _DUSK, f"{_DUSK}_slab", f"{_DUSK}_stairs", half=f"{_DUSK}_upright_slab"),
+    "gold": Kind("gold", _GOLD, f"{_GOLD}_slab", f"{_GOLD}_stairs", half=f"{_GOLD}_upright_slab"),
+    "inlay": Kind("crimson", "neutron:vermilion_inlay", "neutron:vermilion_inlay_slab"),
+    "crystal": Kind("sapphire", _CRYSTAL, f"{_CRYSTAL}_slab", half=f"{_CRYSTAL}_upright_slab"),
+    "crystal_off": Kind("crystal_off", f"{_CRYSTAL}[lit=false]", f"{_CRYSTAL}_slab[lit=false]"),
+    "blossom": Kind("lamp", "neutron:blossom_lamp"),
+    "lights": Kind("lamp", "neutron:dusk_window"),
+}
+
+
 def used_ids() -> set[str]:
     return {name.partition("[")[0] for k in KINDS.values() for name in k[1:] if name}
 
 
 class Block(NamedTuple):
     kind: str
-    shape: str = "cube"   # cube, slab, stairs, corner, wall, or the kind's own form ("own")
+    shape: str = "cube"   # cube, slab, half (upright slab, open towards its facing), stairs, corner, wall, or the kind's own form ("own")
     facing: int = SOUTH
     top: bool = False     # upper half: raised slab, upside-down stair, hanging lantern, upper door
 
     @property
     def id(self) -> str:
         k = KINDS[self.kind]
-        name = {"cube": k.cube, "slab": k.slab, "stairs": k.stairs, "corner": k.stairs, "wall": k.wall, "own": k.other, "upright": k.upright}[self.shape]
+        name = {"cube": k.cube, "slab": k.slab, "half": k.half, "stairs": k.stairs, "corner": k.stairs, "wall": k.wall, "own": k.other}[self.shape]
         if not name:
             raise KeyError(f"no {self.shape} of {self.kind}")
         return name
@@ -128,6 +143,10 @@ def once(table: dict, name: str, value: object) -> None:
     if name in table:
         raise Overlap(f"{name} is already there")
     table[name] = value
+
+
+for _name, _kind in ILORA_KINDS.items():
+    once(KINDS, _name, _kind)
 
 
 def join(parts: dict[str, "Blocks"], over: dict[str, set[str]] | None = None) -> "Blocks":
@@ -191,6 +210,15 @@ class Blocks:
             g.cells[x, -y - 1, z] = b if b is AIR else b._replace(facing=flip[b.facing])
         return g
 
+    def upended(self) -> "Blocks":
+        """The same build on the other side of the plane z = 0, for shapes that have an upper and a lower form or need none."""
+        g = Blocks()
+        for (x, y, z), b in self.cells.items():
+            if b.shape not in ("cube", "half", "slab", "stairs", "corner"):
+                raise ValueError(f"a {b.shape} of {b.kind} has no form upside down")
+            g.cells[x, y, -z - 1] = b._replace(top=not b.top) if b.shape in ("slab", "stairs", "corner") else b
+        return g
+
     def states(self) -> dict[Cell, str]:
         """Every placed block as written in a command, with the state that looks the way it is drawn.
 
@@ -210,9 +238,11 @@ class Blocks:
 
     # --- Drawing ----------------------------------------------------------------------------------
 
-    def mesh(self) -> BlockMesh:
-        """Visible faces of the cubes, and the vanilla outline of every other shape. Only what the game has is drawn."""
-        self.states()
+    def mesh(self, exact: bool = False) -> BlockMesh:
+        """Visible faces of the cubes, and the vanilla outline of every other shape. Only what the game has is drawn.
+
+        Faces are grouped by the tile of their kind or, when `exact`, by the block and state that stands there."""
+        states = self.states()
         m = BlockMesh()
         faces: dict[str, list[np.ndarray]] = {}
         cubes: dict[str, list[Cell]] = {}
@@ -220,13 +250,14 @@ class Blocks:
             if b is AIR:
                 continue
             if b.shape == "cube":
-                cubes.setdefault(KINDS[b.kind].tile, []).append(cell)
+                key = states[cell] if exact else KINDS[b.kind].tile
+                cubes.setdefault(key, []).append(cell)
                 for step, corners in _FACES:
                     if not self.solid((cell[0] + step[0], cell[1] + step[1], cell[2] + step[2])):
-                        faces.setdefault(KINDS[b.kind].tile, []).append(corners + cell)
+                        faces.setdefault(key, []).append(corners + cell)
             else:
                 for (x, y, z), tile in _outline(b, self.links(cell)):
-                    m.box(*((lo + c, hi + c) for (lo, hi), c in zip((x, y, z), cell)), tile)
+                    m.box(*((lo + c, hi + c) for (lo, hi), c in zip((x, y, z), cell)), states[cell] if exact else tile)
         for tile, cells in cubes.items():  # every cube has its matter, also where no face of it is seen
             low = np.array(cells, float)
             m.blocks(np.stack([low, low + 1], 1), np.array(faces.get(tile, [])), tile)
@@ -295,8 +326,8 @@ class Blocks:
         if b.shape in ("stairs", "corner"):
             bend = self._bend(cell, b)
             return not bend.startswith("outer") and back == 0 or bend == "inner_left" and back == 3 or bend == "inner_right" and back == 1
-        if b.shape == "upright":
-            return b.facing == f % 4
+        if b.shape == "half":
+            return back == 0
         return b.shape == "cube" or b.kind in ("door", "shutter") and back == 0
 
     def _covers(self, cell: Cell, f: int | None) -> bool:
@@ -320,10 +351,10 @@ def _state(b: Block, links: dict[str, str]) -> str:
     s = (dict(p.split("=") for p in fixed.removesuffix("]").split(",")) if fixed else {}) | links
     if b.shape == "slab":
         s["type"] = "top" if b.top else "bottom"
+    elif b.shape == "half":
+        s["side"] = COMPASS[(b.facing + 2) % 4]
     elif b.shape in ("stairs", "corner"):  # the game names the high side
         s |= {"facing": COMPASS[(b.facing + 2) % 4], "half": "top" if b.top else "bottom"}
-    elif b.shape == "upright":
-        s["facing"] = COMPASS[b.facing]
     elif b.kind.startswith("sail"):
         s["facing"] = "up" if b.top else COMPASS[b.facing]
     elif b.kind == "door":
@@ -366,14 +397,14 @@ def _outline(b: Block, links: dict[str, str]) -> list[tuple[Box, str]]:
     near, far = ((0.5, 1), (0, 0.5)) if b.top else ((0, 0.5), (0.5, 1))
     if b.shape == "slab":
         parts = [((full, full, near), tile)]
+    elif b.shape == "half":
+        parts = [((full, (0.5, 1), full), tile)]
     elif b.shape in ("stairs", "corner"):
         bend = links.get("shape", "straight" if b.shape == "stairs" else "outer_left")
         half = (0, 0.5) if bend.endswith("left") else (0.5, 1)
         parts = [((full, full, near), tile), ((half if bend.startswith("outer") else full, (0.5, 1), far), tile)]
         if bend.startswith("inner"):
             parts.append(((half, (0, 0.5), far), tile))
-    elif b.shape == "upright":  # half a block standing on its facing side
-        parts = [((full, (0, 0.5), full), tile)]
     elif b.shape == "wall":
         arms = [(_turned(((5 * p, 11 * p), (0, 0.25 if links["up"] == "true" else 0.5), (0, 1 if links[k] == "tall" else 14 * p)), f), tile) for f, k in enumerate(COMPASS) if k in links]
         return arms + [(((0.25, 0.75), (0.25, 0.75), full), tile)] * (links["up"] == "true")

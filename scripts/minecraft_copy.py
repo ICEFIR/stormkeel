@@ -1,0 +1,300 @@
+#!/usr/bin/env python3
+"""Start one Minecraft copy that shares nothing with the others, so several can run from one checkout.
+
+    python3 scripts/minecraft_copy.py gameTestServer
+    python3 scripts/minecraft_copy.py server --port 25700
+    python3 scripts/minecraft_copy.py client --gradle=-Pname=value -- --username Bob --width 1280
+
+Gradle compiles the mod, one build at a time per checkout. The copy then takes its own snapshot of that build and
+starts as a direct child process, not under the Gradle daemon. So a later build cannot change a running game, and
+stopping this command stops the game.
+
+Each copy gets a fresh folder, mod/runs/<port>, with its own world, config and logs. It is emptied when the next
+copy takes the same port. `--from` fills the fresh folder with a copy of one you prepared. `--keep` plays in the one
+lasting folder of the checkout, mod/run, instead. Game tests take neither, keep their world in memory and drop it at
+the end: writing it to a busy disk took longer than the tests.
+Environment: MINECRAFT_PORT sets the port, MINECRAFT_THREADS limits the threads the game thinks it has.
+
+A game test run succeeds only if the game says that all required tests passed, and names at least as many as the
+source has. The game itself holds the locks on its port and folders, so they stay taken until it has ended.
+"""
+from __future__ import annotations
+
+import argparse
+import ctypes
+import fcntl
+import hashlib
+import os
+import re
+import shlex
+import shutil
+import signal
+import socket
+import stat
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+TESTS, CLIENT = "gameTestServer", "client"
+HEAP = {CLIENT: "3G"}  # every other run gets 2G; Java would otherwise take a quarter of the machine
+MEMORY_DISK = Path("/dev/shm")
+PORTS = range(25800, 25900)  # used when nobody gave a port
+MARK = ".minecraft-copy"  # inside each folder this script made; only such a folder is ever deleted
+PASSED = re.compile(r"\[minecraft/GameTestServer\]: All (\d+) required tests passed")
+# Game tests must compile and run this checkout's mod, so nothing that could skip or replace that is accepted.
+SAFE_GRADLE = re.compile(r"-P\w[\w.-]*=.*")
+SAFE_JVM = re.compile(r"-Xm[sx]\w+|-XX:(?!Flags=|VMOptionsFile=).+|-Dneutron\.(?!native\.)[\w.]+=.*")
+PR_SET_PDEATHSIG = 1
+
+
+def fail(why: str):
+    sys.exit(f"minecraft-copy: {why}")
+
+
+# --- locks: open files that the game inherits, so they last exactly as long as the game ---
+
+def take_file(path: Path, wait: bool = False) -> int | None:
+    lock = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
+    except BlockingIOError:
+        os.close(lock)
+        return None
+    os.set_inheritable(lock, True)
+    return lock
+
+
+def runtime_folder() -> Path:
+    """One folder for all checkouts of this user."""
+    folder = Path(os.environ.get("XDG_RUNTIME_DIR") or f"{tempfile.gettempdir()}/user-{os.getuid()}") / "minecraft-copy"
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if folder.is_symlink() or folder.stat().st_uid != os.getuid():
+        fail(f"{folder} does not belong to you")
+    return folder
+
+
+def port_is_free(port: int) -> bool:
+    with socket.socket() as s:
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            s.bind(("", port))
+            return True
+        except OSError:
+            return False
+
+
+def take_port(port: int, run: str, runs: Path) -> tuple[Path, list[int]] | None:
+    """Claim a port in every checkout, and its folder in this one. A client only borrows its server's number."""
+    locks = []
+    if run != CLIENT:
+        locks.append(take_file(runtime_folder() / f"{port}.lock"))
+        if locks[0] is None:
+            return None
+    folder = runs / (f"{port}-client" if run == CLIENT else str(port))
+    locks.append(take_file(runs / f"{folder.name}.lock"))
+    if locks[-1] is not None and (run == CLIENT or port_is_free(port)):
+        return folder, locks
+    for lock in locks:
+        if lock is not None:
+            os.close(lock)
+    return None
+
+
+# --- folders this script makes, and may therefore delete ---
+
+def mark_of(folder: Path) -> str:
+    """Names this very folder: a copy of it, or another one put in its place, does not match."""
+    info = os.lstat(folder)
+    return f"made by minecraft_copy.py: {info.st_dev}:{info.st_ino}\n"
+
+
+def remove(folder: Path) -> None:
+    if not os.path.lexists(folder):
+        return
+    info, mark = os.lstat(folder), folder / MARK
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or mark.is_symlink() or not mark.is_file() \
+            or mark.read_text() != mark_of(folder):
+        fail(f"{folder} was not made by this script, so it is not deleted; move it away")
+    shutil.rmtree(folder)  # never follows links, and any error ends the run
+
+
+def make_fresh(folder: Path) -> None:
+    remove(folder)
+    folder.mkdir()
+    (folder / MARK).write_text(mark_of(folder))
+
+
+def replace_file(path: Path, text: str) -> None:
+    """Put a new file in place of the old one. A link there is replaced, never followed."""
+    with tempfile.NamedTemporaryFile("w", dir=path.parent, delete=False) as new:
+        new.write(text)
+    os.chmod(new.name, 0o644)
+    os.replace(new.name, path)
+
+
+# --- build ---
+
+def compile_mod(root: Path, run: str, gradle_args: list[str], lock: int) -> None:
+    task = run[0].upper() + run[1:]
+    (root / f"mod/build/moddev/run{task}.sh").unlink(missing_ok=True)  # so an old one can never be used
+    command = ["./gradlew", "-q", "classes", f"prepare{task}Run", f"create{task}LaunchScript", *gradle_args]
+    code = subprocess.run(command, cwd=root / "mod", pass_fds=[lock], preexec_fn=end_with_parent).returncode
+    if code:
+        sys.exit(code if code > 0 else 128 - code)
+
+
+def snapshot(root: Path, run: str, to: Path) -> list[str]:
+    """Copy what a later build could replace, and return the command that starts the game from the copy."""
+    build, native = root / "mod/build", root / "sim/target/release"
+    (to / "moddev/artifacts").mkdir(parents=True)
+    (to / "native").mkdir()
+    for part in ("classes/java/main", "resources/main"):
+        if (build / part).is_dir():
+            shutil.copytree(build / part, to / part)
+    for name in ("libneutron_ffi.so", "libneutron_ffi.dylib"):
+        if (native / name).is_file():
+            shutil.copy2(native / name, to / "native")
+
+    script = build / f"moddev/run{run[0].upper()}{run[1:]}.sh"
+    if not script.is_file():
+        fail(f"the build did not write {script}")
+    texts = {path.name: path.read_text() for path in [script, *(build / "moddev").glob(f"{run}*")]}
+    for jar in (build / "moddev/artifacts").glob("*.jar"):
+        if any(str(jar) in text for text in texts.values()):
+            shutil.copy2(jar, to / "moddev/artifacts")
+    for name in texts:
+        for part in ("classes", "resources", "moddev"):
+            texts[name] = texts[name].replace(f"{build / part}/", f"{to / part}/")
+        texts[name] = texts[name].replace(str(native), str(to / "native"))
+        (to / "moddev" / name).write_text(texts[name])
+    start = texts[script.name]
+    return shlex.split(start[start.index("exec ") + 5:].rstrip().removesuffix(")"))
+
+
+def tests_in_source(root: Path) -> int:
+    return sum(len(re.findall(r"^\s*@GameTest\b", path.read_text(), re.MULTILINE))
+               for path in (root / "mod/src").rglob("*.java"))
+
+
+# --- run ---
+
+def end_with_parent() -> None:
+    if sys.platform == "linux":  # never outlive the command that started it
+        ctypes.CDLL(None).prctl(PR_SET_PDEATHSIG, signal.SIGTERM)
+
+
+def run_tests(command: list[str], locks: list[int], expected: int) -> int:
+    """Run the tests, show their output, and accept them only with proof that enough of them passed."""
+    child: list[subprocess.Popen] = []
+    for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        signal.signal(number, lambda n, _: child[0].send_signal(n) if child else sys.exit(128 + n))
+    child.append(subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace",
+                                  pass_fds=locks, preexec_fn=end_with_parent))
+    passed = 0
+    for line in child[0].stdout:
+        print(line, end="", flush=True)
+        if found := PASSED.search(line):
+            passed = int(found[1])
+    code = child[0].wait()
+    if code:
+        return 128 - code if code < 0 else code
+    if passed < max(1, expected):
+        print(f"minecraft-copy: FAILED: {passed} required tests passed, but the source has {expected}", file=sys.stderr)
+        return 1
+    return 0
+
+
+def main(argv: list[str]) -> None:
+    split = argv.index("--") if "--" in argv else len(argv)
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter,
+                                     allow_abbrev=False)
+    parser.add_argument("run", help="a run from mod/build.gradle: gameTestServer, server or client")
+    parser.add_argument("--port", type=int, default=int(os.environ.get("MINECRAFT_PORT") or 0))
+    where = parser.add_mutually_exclusive_group()
+    where.add_argument("--keep", action="store_true", help="play in mod/run, which keeps its world and settings")
+    where.add_argument("--from", type=Path, dest="source", metavar="DIR", help="start with a copy of this game folder")
+    parser.add_argument("--gradle", action="append", default=[], metavar="ARG", help="extra Gradle argument, e.g. -Pname=value")
+    parser.add_argument("--jvm", action="append", default=[], metavar="ARG", help="extra Java argument")
+    options, game_args = parser.parse_args(argv[:split]), argv[split + 1:]
+    root, run = ROOT, options.run
+    if not re.fullmatch(r"[a-z]\w*", run):
+        fail(f"'{run}' is not a run")
+    if run == TESTS:
+        refused = [a for a in options.gradle if not SAFE_GRADLE.fullmatch(a)]
+        refused += [a for a in options.jvm if not SAFE_JVM.fullmatch(a)] + game_args
+        refused += ["--keep"] * options.keep + ["--from"] * bool(options.source)
+        if refused:
+            fail(f"game tests do not accept {' '.join(refused)}: it could skip or change what is tested")
+        for name in ("JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS"):  # the same options through a side door
+            os.environ.pop(name, None)
+
+    runs = root / "mod/runs"
+    runs.mkdir(parents=True, exist_ok=True)
+    if runs.resolve() != runs:
+        fail(f"{runs} is a link")
+    source = options.source.resolve() if options.source else None
+    if source and (not source.is_dir() or source.is_relative_to(runs) or runs.is_relative_to(source)):
+        fail(f"--from needs a folder outside {runs}, not {source}")
+
+    ports = [options.port] if options.port else PORTS
+    port, claimed = next(((p, c) for p in ports if (c := take_port(p, run, runs))), (0, None))
+    if not claimed:
+        fail(f"port {options.port} is in use by another copy or program" if options.port else "no free port left")
+    copy, locks = claimed
+    if options.keep:
+        locks.append(take_file(runs / "keep.lock"))
+        if locks[-1] is None:
+            fail("another copy is using mod/run")
+    memory = MEMORY_DISK / f"minecraft-copy-{os.getuid()}-{hashlib.sha256(str(copy).encode()).hexdigest()[:16]}"
+    remove(memory)  # left behind if an earlier run was killed; its game has ended, or we would not hold the port
+    make_fresh(copy)
+    folder = root / "mod/run" if options.keep else copy / "game"
+    if source:
+        shutil.copytree(source, folder)  # links become real files, so the game never writes outside its folder
+    folder.mkdir(exist_ok=True)
+    if folder.resolve() != folder:
+        fail(f"{folder} is a link")
+
+    build_lock = root / ".agent-tmp/gates/mod.lock"
+    build_lock.parent.mkdir(parents=True, exist_ok=True)
+    building = take_file(build_lock, wait=True)
+    compile_mod(root, run, options.gradle, building)
+    command = snapshot(root, run, copy / "build")
+    expected = tests_in_source(root)
+    os.close(building)
+
+    if run == "server":
+        properties = folder / "server.properties"
+        lines = properties.read_text().splitlines() if properties.exists() else []
+        kept = [line for line in lines if not line.startswith(("server-port=", "query.port="))]
+        replace_file(properties, "\n".join([*kept, f"server-port={port}", f"query.port={port}"]) + "\n")
+        eula = root / "mod/run/eula.txt"  # accepted once per checkout, by a person
+        if eula.is_file() and not (folder / "eula.txt").exists():
+            replace_file(folder / "eula.txt", eula.read_text())
+    java = [f"-Xmx{HEAP.get(run, '2G')}"]
+    if threads := os.environ.get("MINECRAFT_THREADS"):
+        java.append(f"-XX:ActiveProcessorCount={threads}")
+    main_class = command.index("net.neoforged.devlaunch.Main")
+    # Later Java arguments win, so what the run or the caller asks for beats our defaults.
+    command = [command[0], *java, *command[1:main_class], *options.jvm, *command[main_class:], *game_args]
+    print(f"minecraft-copy: {run} on port {port} in {folder}", flush=True)
+    os.chdir(folder)
+    if run != TESTS:
+        end_with_parent()
+        os.execv(command[0], command)
+    in_memory = MEMORY_DISK.is_dir()
+    if in_memory:
+        make_fresh(memory)
+        (memory / "world").mkdir()
+        (folder / "world").symlink_to(memory / "world")
+    code = run_tests(command, locks, expected)
+    if in_memory:
+        (folder / "world").unlink()
+        remove(memory)
+    sys.exit(code)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

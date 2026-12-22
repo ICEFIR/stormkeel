@@ -112,5 +112,22 @@
   "block.neutron.cream_plaster_upright_slab": "Cream Plaster Upright Slab",
   "block.neutron.oxblood_panel": "Oxblood Panel",
   "block.neutron.deepslate_tile_upright_slab": "Deepslate Tile Upright Slab",
-  "block.neutron.copper_shingle_upright_slab": "Copper Shingle Upright Slab"
+  "block.neutron.copper_shingle_upright_slab": "Copper Shingle Upright Slab",
+  "block.neutron.rune_plate": "Rune Plate",
+  "block.neutron.rune_inlay": "Rune Inlay",
+  "block.neutron.ember_line": "Ember Line",
+  "block.neutron.white_ceramic_steep_slope": "White Ceramic Steep Slope",
+  "block.neutron.white_ceramic_shallow_slope": "White Ceramic Shallow Slope",
+  "block.neutron.dusk_rib_steep_slope": "Dusk Rib Steep Slope",
+  "block.neutron.dusk_plate_steep_slope": "Dusk Plate Steep Slope",
+  "block.neutron.gallery_window": "Gallery Window",
+  "block.neutron.gallery_window_steep_slope": "Gallery Window Steep Slope",
+  "block.neutron.quenchglass": "Quenchglass",
+  "block.neutron.quenchglass_pane": "Quenchglass Pane",
+  "block.neutron.crystal_conduit": "Crystal Conduit",
+  "block.neutron.crystal_conduit_half": "Crystal Conduit Half",
+  "block.neutron.dusk_rib_upright_slab": "Dusk Rib Upright Slab",
+  "block.neutron.riveted_iron_upright_slab": "Riveted Iron Upright Slab",
+  "block.neutron.riveted_bronze_upright_slab": "Riveted Bronze Upright Slab",
+  "block.neutron.bronze_trim_upright_slab": "Bronze Trim Upright Slab"
 }

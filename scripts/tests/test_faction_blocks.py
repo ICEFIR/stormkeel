@@ -88,6 +88,11 @@ class FactionBlockTiles(unittest.TestCase):
         bronze, brass, gold = (light(tuple(255 * c for c in fb.BASE[k])) for k in ("bronze", "brass", "court_gold"))
         self.assertTrue(brass - bronze > 15 and gold - brass > 12, (bronze, brass, gold))
 
+    def test_dark_bronze_is_redder_than_polished_and_lighter_than_iron(self) -> None:
+        polished, dark, iron = (fb.BASE[k] for k in ("bronze", "bronze_dark", "warm_iron"))
+        self.assertGreater(dark[0] / dark[1], 1.15 * polished[0] / polished[1])
+        self.assertLess(light(tuple(255 * c for c in iron)) + 5, light(tuple(255 * c for c in dark)))
+
     def test_a_vein_runs_on_from_block_to_block(self) -> None:
         """Pieces of a V, foot first: each stroke leaves its block where the next one takes it up."""
         ink = lambda vein, row, shift=0: {16 * shift + x for x, k in enumerate(fb.petal_glass_vein(vein, "calm").rows[row]) if k == "z"}
@@ -105,6 +110,34 @@ class FactionBlockTiles(unittest.TestCase):
         for lit, whole in ((True, fb.crystal_panel()), (False, fb.crystal_panel_off())):
             half = fb.crystal_panel_half(lit)
             self.assertEqual(whole.rows, [row[8:] + row[:8] for row in half.rows])
+
+    def test_signs_keep_clear_of_the_edge_and_inlays_have_a_seam(self) -> None:
+        self.assertEqual(tuple(fb.RUNES), bb.RUNES)
+        for sign, drawn in fb.RUNES.items():
+            rows = fb.rune_plate(sign).rows
+            self.assertEqual({(x // 2 - 1, y // 2 - 1) for y in range(16) for x in range(16) if rows[y][x] == "z"}, {(x, y) for y in range(6) for x in range(6) if drawn[y][x] == "#"}, sign)
+        for glow in ("dark", "dull", "lit"):
+            px = fb.rune_inlay(glow).pixels()
+            seam = [light(px[y][x]) for y in range(16) for x in range(16) if 0 in (x, y) or 15 in (x, y)]
+            self.assertLess(max(seam), min(light(px[y][x]) for y in range(1, 15) for x in range(1, 15)), glow)
+
+    def test_an_ember_line_shows_no_block_edge(self) -> None:
+        """Across the edge the grain changes no more than it does inside a block."""
+        dark = [light(p) for row in fb.ember_line("dark").pixels() for p in row]
+        self.assertLess(sum(dark) / 256, 0.6 * light(tuple(255 * c for c in fb.BASE["warm_iron"])))
+        self.assertGreater(min(dark), 5)   # cold slag, not a hole in the wall
+        px = fb.ember_line("lit").pixels()
+        steps = lambda pairs: sum(p != q for p, q in pairs)
+        across = [steps((px[y][x], px[y][(x + 1) % 16]) for y in range(16)) for x in range(16)]
+        down = [steps((px[y][x], px[(y + 1) % 16][x]) for x in range(16)) for y in range(16)]
+        self.assertTrue(across[15] <= max(across[:15]) and down[15] <= max(down[:15]), (across, down))
+        self.assertLess(max(light(p) for r in px for p in r) - min(light(p) for r in px for p in r), 5)
+
+    def test_a_plate_turns_its_front_and_head_as_its_state_says(self) -> None:
+        from ship_parts.game_textures import SIDES, _turned
+        for name, (x, y) in bb.ORIENTATIONS.items():
+            front, head = name.split("_")
+            self.assertEqual((SIDES[front][0], SIDES[head][0]), (_turned((0, 0, -1), x % 360, y % 360), _turned((0, 1, 0), x % 360, y % 360)), name)
 
     def test_window_rings_run_on_and_the_middle_is_clear(self) -> None:
         both = fb.crystal_window(0b1010).rows
@@ -141,15 +174,44 @@ class BuildingBlocks(unittest.TestCase):
 
     def test_shapes_cost_and_give_what_vanilla_players_expect(self) -> None:
         made = bb.recipes()
-        for shape, cells, count, cut in (("stairs", 6, 4, 1), ("slab", 3, 6, 2), ("upright_slab", 3, 6, 2), ("wall", 6, 6, 1), ("pane", 6, 16, 0), ("panel", 6, 16, 0), ("trapdoor", 4, 4, 1)):
+        for shape, cells, count, cut in (("stairs", 6, 4, 1), ("slab", 3, 6, 2), ("upright_slab", 3, 6, 2), ("steep_slope", 4, 8, 2), ("shallow_slope", 4, 8, 2), ("wall", 6, 6, 1), ("pane", 6, 16, 0), ("panel", 6, 16, 0), ("trapdoor", 4, 4, 1)):
             for m in (m for m in bb.BLOCKS if shape in m.shapes):
                 r = made[f"neutron:{bb.block_id(m, shape)}"]
                 self.assertEqual((cells, count), (r["grid"].count(bb.full_block(m)), r["count"]), r)
                 self.assertEqual(cut, made.get(f"neutron:{bb.block_id(m, shape)}_from_stonecutting", {"count": 0})["count"])
 
+    def test_slopes_are_closed_solids_of_the_right_size(self) -> None:
+        """Every edge is walked once each way, so no face is missing or inside out, and the volume is that of the outline."""
+        for (shape, half), volume in {("steep_slope", "lower"): 0.75, ("steep_slope", "upper"): 0.25, ("shallow_slope", "lower"): 0.25, ("shallow_slope", "upper"): 0.75}.items():
+            with self.subTest(shape=shape, half=half):
+                points: list[tuple[float, ...]] = []
+                edges: dict[tuple[tuple[float, ...], tuple[float, ...]], int] = {}
+                size = 0.0
+                for line in bb.slope_mesh(shape, half, False).splitlines():
+                    kind, _, rest = line.partition(" ")
+                    if kind == "v":
+                        points.append(tuple(map(float, rest.split())))
+                    elif kind == "f":
+                        face = [points[int(c.split("/")[0]) - 1] for c in rest.split()]
+                        for a, b in zip(face, face[1:] + face[:1]):
+                            edges[a, b] = edges.get((a, b), 0) + 1
+                        for b, c in zip(face[1:], face[2:]):
+                            a = face[0]
+                            size += (a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0])) / 6
+                self.assertAlmostEqual(volume, size)
+                self.assertTrue(all(n == 1 and edges.get((b, a)) == 1 for (a, b), n in edges.items()))
+
     def test_every_tile_is_used_and_every_used_tile_is_drawn(self) -> None:
         used = {v.removeprefix("neutron:block/") for r in bb.resources().values() for v in r.get("textures", {}).values() if v.startswith("neutron:")}
         self.assertEqual(set(fb.shipped_tiles()), used)
+
+    def test_copper_slabs_have_the_roof_top_of_their_full_block(self) -> None:
+        models = {p.rsplit("/", 1)[1].removesuffix(".json"): r for p, r in bb.resources().items() if "/models/block/copper_shingle" in p}
+        faces = models["copper_shingle_upright_slab"]["elements"][0]["faces"]
+        self.assertEqual({"up", "down"}, {f for f, v in faces.items() if v["texture"] == "#end"})
+        for model in models.values():
+            self.assertEqual("create:block/copper/copper_roof_top", model["textures"]["end"])
+        self.assertIn("create:block/copper/copper_roof_top", bb.catalogue()["borrowed_textures"])
 
     def test_every_palette_key_has_a_block(self) -> None:
         parts = SCRIPTS / "ship_parts"

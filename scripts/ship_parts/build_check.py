@@ -30,6 +30,7 @@ _FLAT, _ARMS = {"facing": SIDES}, dict.fromkeys(SIDES, ("false", "true"))
 # Family: role, and every property with its values, the game's default first.
 FAMILIES: dict[str, tuple[str, dict[str, tuple[str, ...]]]] = {
     "slab": (PARTIAL, {"type": ("bottom", "top", "double")} | _DRY),
+    "upright": (PARTIAL, {"side": (*SIDES, "double")} | _DRY),
     "stairs": (PARTIAL, _FLAT | {"half": ("bottom", "top"), "shape": ("straight", "inner_left", "inner_right", "outer_left", "outer_right")} | _DRY),
     "wall": (PARTIAL, dict.fromkeys(SIDES, ("none", "low", "tall")) | {"up": ("true", "false")} | _DRY),
     "fence": (PARTIAL, _ARMS | _DRY),
@@ -42,7 +43,8 @@ FAMILIES: dict[str, tuple[str, dict[str, tuple[str, ...]]]] = {
     "fluid": (FLUID, {"level": ("0",)}),
 }
 CUBES = {"neutron:honeyglass": {"axis": ("y", "x", "z")}, "neutron:holdstone_pillar": {"axis": ("y", "x", "z")}, "neutron:ember_plate": {"heat": ("0", "1", "2", "3")},
-         "neutron:ember_seam": {"facing": ("down", "up", *SIDES)}, "minecraft:barrel": {"facing": (*SIDES, "up", "down"), "open": _OFF}}
+         "neutron:ember_seam": {"facing": ("down", "up", *SIDES)}, "neutron:gold_trim": {"axis": ("y", "x", "z")}, "neutron:crystal_panel": {"lit": ("true", "false"), "tone": ("calm", "amber", "gold")}, "minecraft:barrel": {"facing": (*SIDES, "up", "down"), "open": _OFF}}
+LIT = {f"neutron:crystal_panel{shape}": {"lit": ("true", "false")} for shape in ("_slab", "_upright_slab")}  # these shine as well
 FLUIDS = ("minecraft:lava", "minecraft:water")
 _FULL = {n.partition("[")[0] for k in KINDS.values() for n in (k.cube,) if n}
 _WRITTEN = re.compile(r"([a-z0-9_]+:[a-z0-9_]+)(?:\[([a-z_]+=[a-z0-9_]+(?:,[a-z_]+=[a-z0-9_]+)*)\])?")
@@ -58,7 +60,7 @@ def family(plain: str) -> str:
         if listed()[plain] and plain not in CUBES:
             raise KeyError(f"nobody has listed the states of {plain}")
         return "cube"
-    end = plain.rpartition("_")[2].rpartition(":")[2]
+    end = "upright" if plain.endswith("_upright_slab") else plain.rpartition("_")[2].rpartition(":")[2]
     if end not in FAMILIES:
         raise KeyError(f"nobody has said what kind of block {plain} is")
     return end
@@ -72,7 +74,7 @@ def read(state: str) -> tuple[str, str, dict[str, str]]:
         raise KeyError("not written as a block")
     plain, rest = found.groups()
     kin = family(plain)
-    allowed = CUBES.get(plain, {}) if kin == "cube" else FAMILIES[kin][1]
+    allowed = CUBES.get(plain, {}) if kin == "cube" else FAMILIES[kin][1] | LIT.get(plain, {})
     pairs = [p.split("=") for p in rest.split(",")] if rest else []
     if len({k for k, _ in pairs}) < len(pairs):
         raise KeyError("one property given twice")
@@ -93,11 +95,14 @@ def boxes(state: str) -> list[np.ndarray]:
     _, kin, s = read(state)
     flat, up = (0, 16), s.get("half") == "top" or s.get("type") == "top"
     near, far = ((8, 16), (0, 8)) if up else ((0, 8), (8, 16))
-    turns, arms = SIDES.index(s["facing"]) if s.get("facing") in SIDES else 0, [(n, s[k]) for n, k in enumerate(SIDES) if s.get(k, "false") not in ("false", "none")]
-    if kin == "cube" or s.get("type") == "double":
+    way = s.get("facing", s.get("side"))
+    turns, arms = SIDES.index(way) if way in SIDES else 0, [(n, s[k]) for n, k in enumerate(SIDES) if s.get(k, "false") not in ("false", "none")]
+    if kin == "cube" or "double" in (s.get("type"), s.get("side")):
         out = [(0, flat, flat, flat)]
     elif kin == "slab":
         out = [(0, flat, flat, near)]
+    elif kin == "upright":
+        out = [(turns, flat, (8, 16), flat)]
     elif kin == "stairs":
         half = (0, 8) if s["shape"].endswith("left") else (8, 16)
         out = [(0, flat, flat, near), (turns, half if s["shape"].startswith("outer") else flat, (8, 16), far)]
@@ -303,7 +308,7 @@ def check(ship: Placed) -> Report:
     shopping: Counter = Counter()
     for state, n in Counter(everything.values()).items():
         plain, kin, s = read(state)
-        shopping[plain] += 0 if kin == "door" and s["half"] == "upper" else 2 * n if s.get("type") == "double" else n
+        shopping[plain] += 0 if kin == "door" and s["half"] == "upper" else 2 * n if "double" in (s.get("type"), s.get("side")) else n
     total = len(placed) + ship.planned
     drawn = [f"{part}: drawn as free geometry" for part, mesh in ship.loose if mesh.materials()] + ship.wrong
     faults = {"Everything drawn is a placed block": drawn, "Every block is known, in a known state, on the grid": unknown, "No block in two places": twice,

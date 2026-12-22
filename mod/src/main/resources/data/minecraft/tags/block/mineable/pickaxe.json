@@ -70,6 +70,23 @@
     "neutron:cream_plaster",
     "neutron:cream_plaster_upright_slab",
     "neutron:deepslate_tile_upright_slab",
-    "neutron:copper_shingle_upright_slab"
+    "neutron:copper_shingle_upright_slab",
+    "neutron:rune_plate",
+    "neutron:rune_inlay",
+    "neutron:ember_line",
+    "neutron:white_ceramic_steep_slope",
+    "neutron:white_ceramic_shallow_slope",
+    "neutron:dusk_rib_steep_slope",
+    "neutron:dusk_plate_steep_slope",
+    "neutron:gallery_window",
+    "neutron:gallery_window_steep_slope",
+    "neutron:quenchglass",
+    "neutron:quenchglass_pane",
+    "neutron:crystal_conduit",
+    "neutron:crystal_conduit_half",
+    "neutron:dusk_rib_upright_slab",
+    "neutron:riveted_iron_upright_slab",
+    "neutron:riveted_bronze_upright_slab",
+    "neutron:bronze_trim_upright_slab"
   ]
 }

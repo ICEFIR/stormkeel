@@ -115,7 +115,7 @@ class BuildCheck(unittest.TestCase):
             family(name)
         g = Blocks()
         for i, (kind, k) in enumerate(KINDS.items()):
-            for j, shape in enumerate([s for s, name in (("cube", k.cube), ("slab", k.slab), ("stairs", k.stairs), ("wall", k.wall), ("own", k.other)) if name]):
+            for j, shape in enumerate([s for s, name in (("cube", k.cube), ("slab", k.slab), ("half", k.half), ("stairs", k.stairs), ("wall", k.wall), ("own", k.other)) if name]):
                 for facing in range(4):
                     g.put(4 * i, 4 * j, 4 * facing, kind, shape, facing, facing % 2 == 1)
                     if shape == "stairs":  # a neighbour that bends it

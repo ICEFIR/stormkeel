@@ -1,6 +1,7 @@
 package dev.projectneutron.neutron.block;
 
 import com.mojang.serialization.MapCodec;
+import dev.projectneutron.neutron.block.line.ConduitBlock;
 import dev.projectneutron.neutron.item.NeutronItems;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -28,6 +29,7 @@ import net.minecraft.world.level.block.state.properties.BooleanProperty;
 import net.minecraft.world.level.block.state.properties.EnumProperty;
 import net.minecraft.world.level.block.state.properties.IntegerProperty;
 import net.minecraft.world.level.material.MapColor;
+import net.minecraft.world.level.material.PushReaction;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import net.neoforged.neoforge.registries.DeferredBlock;
@@ -77,10 +79,17 @@ public final class BuildingBlocks {
     public static final DeferredBlock<RotatedPillarBlock> HOLDSTONE_PILLAR = add("holdstone_pillar", RotatedPillarBlock::new, BuildingBlocks::holdstone);
     public static final DeferredBlock<HoneyglassBlock> HONEYGLASS =
         add("honeyglass", HoneyglassBlock::new, () -> glass(MapColor.COLOR_ORANGE).lightLevel(s -> 8));
+    public static final DeferredBlock<HoneyglassBlock> QUENCHGLASS =
+        add("quenchglass", HoneyglassBlock::new, () -> glass(MapColor.COLOR_CYAN).lightLevel(s -> 5));
     public static final DeferredBlock<EmberPlateBlock> EMBER_PLATE =
         add("ember_plate", EmberPlateBlock::new, () -> metal(MapColor.COLOR_BLACK, 4, 9).lightLevel(s -> 4 * s.getValue(HEAT)));
     public static final DeferredBlock<EmberSeamBlock> EMBER_SEAM =
         add("ember_seam", EmberSeamBlock::new, () -> metal(MapColor.COLOR_BLACK, 4, 9).lightLevel(s -> 3));
+    public static final DeferredBlock<RunePlateBlock> RUNE_PLATE =
+        add("rune_plate", RunePlateBlock::new, () -> metal(MapColor.COLOR_BLACK, 4, 9).lightLevel(s -> s.getValue(RunePlateBlock.LIT) ? 7 : 0));
+    public static final DeferredBlock<RuneInlayBlock> RUNE_INLAY =
+        add("rune_inlay", RuneInlayBlock::new, BuildingBlocks::inlaidRune);
+    public static final DeferredBlock<RuneInlayBlock> EMBER_LINE = add("ember_line", RuneInlayBlock::new, BuildingBlocks::inlaidRune);
     public static final DeferredBlock<Block> HEARTH_WINDOW = block("hearth_window", BuildingBlocks::hearth);
     public static final DeferredBlock<Block> WHITE_CERAMIC = block("white_ceramic", BuildingBlocks::ceramic);
     public static final DeferredBlock<RotatedPillarBlock> GILDED_CERAMIC = add("gilded_ceramic", RotatedPillarBlock::new, BuildingBlocks::ceramic);
@@ -89,12 +98,15 @@ public final class BuildingBlocks {
     public static final DeferredBlock<Block> DUSK_RIB = block("dusk_rib", BuildingBlocks::rib);
     public static final DeferredBlock<Block> DUSK_PLATE = block("dusk_plate", BuildingBlocks::dusk);
     public static final DeferredBlock<Block> DUSK_WINDOW = block("dusk_window", () -> dusk().lightLevel(s -> 6));
+    public static final DeferredBlock<GalleryWindow> GALLERY_WINDOW = add("gallery_window", GalleryWindow::new, () -> dusk().lightLevel(s -> 6));
     public static final DeferredBlock<CrystalPanelBlock> CRYSTAL_PANEL = add("crystal_panel", CrystalPanelBlock::new, BuildingBlocks::crystal);
     public static final DeferredBlock<PetalGlassBlock> PETAL_GLASS = add("petal_glass", PetalGlassBlock::new, BuildingBlocks::petal);
     public static final DeferredBlock<PetalGlassPanelBlock> PETAL_GLASS_PANEL = add("petal_glass_panel", PetalGlassPanelBlock::new, BuildingBlocks::petal);
     public static final DeferredBlock<PetalGlassVeinBlock> PETAL_GLASS_VEIN = add("petal_glass_vein", PetalGlassVeinBlock::new, BuildingBlocks::petal);
     public static final DeferredBlock<CrystalWindowBlock> CRYSTAL_WINDOW =
         add("crystal_window", CrystalWindowBlock::new, () -> hard(MapColor.COLOR_LIGHT_BLUE, 2, 4, SoundType.AMETHYST).lightLevel(s -> 7));
+    public static final DeferredBlock<ConduitBlock> CRYSTAL_CONDUIT = add("crystal_conduit", ConduitBlock::new, BuildingBlocks::line);
+    public static final DeferredBlock<ConduitBlock.Half> CRYSTAL_CONDUIT_HALF = add("crystal_conduit_half", ConduitBlock.Half::new, BuildingBlocks::line);
     public static final DeferredBlock<Block> BLOSSOM_LAMP =
         block("blossom_lamp", () -> Properties.of().mapColor(MapColor.COLOR_LIGHT_BLUE).strength(0.8f).sound(SoundType.GLASS).lightLevel(s -> 15));
 
@@ -108,24 +120,34 @@ public final class BuildingBlocks {
 
     static {
         stairsAndSlab(RIVETED_IRON, BuildingBlocks::iron);
+        add("riveted_iron_upright_slab", UprightSlabBlock::new, BuildingBlocks::iron);
         add("riveted_iron_wall", WallBlock::new, () -> iron().forceSolidOn());
         add("riveted_iron_trapdoor", p -> new TrapDoorBlock(BlockSetType.COPPER, p), () -> iron().noOcclusion().isValidSpawn((s, l, p, e) -> false));
         stairsAndSlab(RIVETED_BRONZE, BuildingBlocks::bronze);
+        add("riveted_bronze_upright_slab", UprightSlabBlock::new, BuildingBlocks::bronze);
         add("riveted_bronze_wall", WallBlock::new, () -> bronze().forceSolidOn());
         stairsAndSlab(BRONZE_TRIM, BuildingBlocks::bronze);
+        add("bronze_trim_upright_slab", UprightSlabBlock::new, BuildingBlocks::bronze);
         stairsAndSlab(HOLDSTONE_BRICKS, BuildingBlocks::holdstone);
         add("holdstone_brick_wall", WallBlock::new, () -> holdstone().forceSolidOn());
         add("honeyglass_pane", PaneBlock::new, () -> pane(MapColor.COLOR_ORANGE).lightLevel(s -> 8));
+        add("quenchglass_pane", PaneBlock::new, () -> pane(MapColor.COLOR_CYAN).lightLevel(s -> 5));
         add("hearth_window_pane", PaneBlock::new, () -> pane(MapColor.COLOR_ORANGE).lightLevel(s -> 13));
         stairsAndSlab(WHITE_CERAMIC, BuildingBlocks::ceramic);
         add("white_ceramic_upright_slab", UprightSlabBlock::new, BuildingBlocks::ceramic);
         add("white_ceramic_wall", WallBlock::new, () -> ceramic().forceSolidOn());
+        add("white_ceramic_steep_slope", p -> new SlopeBlock(SlopeBlock.Pitch.STEEP, p), BuildingBlocks::ceramic);
+        add("white_ceramic_shallow_slope", p -> new SlopeBlock(SlopeBlock.Pitch.SHALLOW, p), BuildingBlocks::ceramic);
         add("vermilion_inlay_slab", SlabBlock::new, BuildingBlocks::inlay);
         stairsAndSlab(GOLD_TRIM, BuildingBlocks::gold);
         add("gold_trim_upright_slab", UprightSlabBlock::new, BuildingBlocks::gold);
         stairsAndSlab(DUSK_RIB, BuildingBlocks::rib);
+        add("dusk_rib_upright_slab", UprightSlabBlock::new, BuildingBlocks::rib);
+        add("dusk_rib_steep_slope", p -> new SlopeBlock(SlopeBlock.Pitch.STEEP, p), BuildingBlocks::rib);
         stairsAndSlab(DUSK_PLATE, BuildingBlocks::dusk);
         add("dusk_plate_upright_slab", UprightSlabBlock::new, BuildingBlocks::dusk);
+        add("dusk_plate_steep_slope", p -> new SlopeBlock(SlopeBlock.Pitch.STEEP, p), BuildingBlocks::dusk);
+        add("gallery_window_steep_slope", GalleryWindow.Slope::new, () -> dusk().lightLevel(s -> 6));
         add("crystal_panel_slab", CrystalPanelSlabBlock::new, BuildingBlocks::crystal);
         add("crystal_panel_upright_slab", CrystalPanelUprightSlabBlock::new, BuildingBlocks::crystal);
         stairsAndSlab(BRASS_PLATE, BuildingBlocks::brass);
@@ -197,6 +219,10 @@ public final class BuildingBlocks {
         return Properties.of().mapColor(MapColor.COLOR_RED).strength(0.8f).sound(SoundType.WOOL).ignitedByLava();
     }
 
+    private static Properties inlaidRune() {
+        return metal(MapColor.COLOR_BLACK, 4, 9).lightLevel(s -> s.getValue(RuneInlayBlock.GLOW).light);
+    }
+
     private static Properties holdstone() {
         return hard(MapColor.TERRACOTTA_LIGHT_GRAY, 2.5f, 7, SoundType.DEEPSLATE_BRICKS);
     }
@@ -236,6 +262,10 @@ public final class BuildingBlocks {
 
     private static Properties pane(MapColor color) {
         return Properties.of().mapColor(color).strength(0.6f, 1.5f).sound(SoundType.GLASS).noOcclusion();
+    }
+
+    private static Properties line() {
+        return Properties.of().mapColor(MapColor.COLOR_LIGHT_BLUE).strength(0.3f).sound(SoundType.AMETHYST).noCollission().noOcclusion().pushReaction(PushReaction.DESTROY);
     }
 
     private static Properties petal() {

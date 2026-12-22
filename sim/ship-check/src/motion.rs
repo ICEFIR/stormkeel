@@ -296,18 +296,22 @@ impl Moves {
             times.sort_by(f64::total_cmp);
             times.dedup();
         }
-        let within = |times: &[f64], [from, to]: [f64; 2]| times.partition_point(|t| *t < from)..times.partition_point(|t| *t <= to);
-        let count: usize = self.stretches.iter().map(|&s| 1 + within(&events, s).len() + within(&moments, s).len()).sum();
+        // Only an event inside a stretch cuts it, but a moment may also lie on its ends.
+        let inside = |[from, to]: [f64; 2]| {
+            let first = events.partition_point(|t| *t <= from);
+            first..events.partition_point(|t| *t < to).max(first)
+        };
+        let within = |[from, to]: [f64; 2]| moments.partition_point(|t| *t < from)..moments.partition_point(|t| *t <= to);
+        let count: usize = self.stretches.iter().map(|&s| 1 + inside(s).len() + within(s).len()).sum();
         let parts = (0..self.nodes.all.len()).filter(|&n| self.compared(n)).count();
         if count.saturating_mul(parts * (parts - 1) / 2) > MOST_LOOKS {
-            return Err(format!("too much for one check: about {count} cuts of the time and {parts} parts; at most {MOST_LOOKS} cuts times pairs. Check fewer stretches at once"));
+            return Err(format!("too much for one check: {count} cuts of the time and {parts} parts; at most {MOST_LOOKS} cuts times pairs. Check fewer stretches at once"));
         }
         let mut cuts = Vec::with_capacity(count);
         for (stretch, &[from, to]) in self.stretches.iter().enumerate() {
-            let inside = events[within(&events, [from, to])].iter().copied().filter(|&t| from < t && t < to);
-            let ends: Vec<f64> = [from].into_iter().chain(inside).chain([to]).collect();
+            let ends: Vec<f64> = [from].into_iter().chain(events[inside([from, to])].iter().copied()).chain([to]).collect();
             cuts.extend(ends.windows(2).map(|w| Cut { stretch, from: w[0], to: w[1] }));
-            cuts.extend(moments[within(&moments, [from, to])].iter().map(|&t| Cut { stretch, from: t, to: t }));
+            cuts.extend(moments[within([from, to])].iter().map(|&t| Cut { stretch, from: t, to: t }));
         }
         Ok(cuts)
     }
@@ -681,7 +685,7 @@ mod tests {
                         let (from, to) = (a0.max(b0), a1.min(b1));
                         if from <= to {
                             brief += usize::from(to - from < 1e-3);
-                            first = first.or_else(|| (0..=150).map(|k| from + (to - from) * k as f64 / 150.0).find(|&t| moves.gap(a, b, t) < -1.1 * deep(a, b, t)));
+                            first = first.or_else(|| (0..=150).map(|k| from + (to - from) * k as f64 / 150.0).find(|&t| moves.gap(a, b, t) < -deep(a, b, t) - ROUND));
                         }
                     }
                     let rests = !moves.chain(a, Some(b)).any(&|n| moves.tracks.moves(n, t0, t1)) && ![a, b].iter().any(|n| moves.solids(*n).unwrap().changes(t0, t1));
