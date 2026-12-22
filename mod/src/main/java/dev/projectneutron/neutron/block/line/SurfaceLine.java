@@ -91,7 +91,7 @@ public class SurfaceLine extends Block implements LineBlock, SimpleWaterloggedBl
     public List<Strand> strands(BlockGetter level, BlockPos pos, BlockState state) {
         List<Strand> out = new ArrayList<>();
         for (Direction face : faces(state)) {
-            Surface surface = Surface.behind(level, pos, face, level.getBlockState(pos.relative(face)));
+            Surface surface = Surface.behind(level, pos, face, SubLevelAdapter.getNeighborState(level, pos, pos.relative(face)));
             out.add(new Strand(face, side(state), surface == null ? Surface.FULL : surface));
         }
         return out;
@@ -99,12 +99,8 @@ public class SurfaceLine extends Block implements LineBlock, SimpleWaterloggedBl
 
     // --- Placing and breaking ------------------------------------------------------------------------
 
-    private static BlockState support(LevelReader level, BlockPos pos, Direction face) {
-        return level instanceof Level ship ? SubLevelAdapter.getNeighborState(ship, pos, pos.relative(face)) : level.getBlockState(pos.relative(face));
-    }
-
     private static boolean holds(LevelReader level, BlockPos pos, Direction face) {
-        return Surface.behind(level, pos, face, support(level, pos, face)) != null;
+        return Surface.behind(level, pos, face, SubLevelAdapter.getNeighborState(level, pos, pos.relative(face))) != null;
     }
 
     /** On the clicked surface; a space that already has a line takes one more on another face. */

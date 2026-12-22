@@ -1,6 +1,7 @@
 package dev.projectneutron.neutron.block.line;
 
 import dev.projectneutron.neutron.block.line.LineBlock.Strand;
+import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.LinkedHashSet;
@@ -59,7 +60,7 @@ public final class Joints {
         }
         for (Direction face : Direction.values()) {   // of the line's space, seen from the line
             BlockPos space = pos.relative(face.getOpposite());
-            BlockState near = level.getBlockState(space);
+            BlockState near = SubLevelAdapter.getNeighborState(level, pos, space);
             if (near.getBlock() instanceof LineBlock line && line.strands(level, space, near).stream().anyMatch(strand -> strand.face() == face)
                 && !Objects.equals(Surface.behind(level, space, face, old), Surface.behind(level, space, face, now))) {
                 return true;
@@ -138,7 +139,7 @@ public final class Joints {
         spaces.add(next.relative(port.toward).relative(face));
         List<Port> out = new ArrayList<>();
         for (BlockPos space : spaces) {
-            BlockState state = level.getBlockState(space);
+            BlockState state = SubLevelAdapter.getNeighborState(level, pos, space);
             if (state.getBlock() instanceof LineBlock line && line.family().equals(family)) {
                 line.strands(level, space, state).forEach(strand -> out.addAll(ports(space, strand)));
             }

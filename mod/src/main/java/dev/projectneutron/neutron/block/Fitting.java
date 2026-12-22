@@ -1,5 +1,6 @@
 package dev.projectneutron.neutron.block;
 
+import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import java.util.Map;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -165,7 +166,7 @@ public abstract class Fitting extends Block implements SimpleWaterloggedBlock {
         /** A new piece at either end of a spire keeps the direction of that spire. */
         @Override
         protected BlockState placed(BlockPlaceContext context) {
-            BlockState on = context.getLevel().getBlockState(context.getClickedPos().relative(context.getClickedFace().getOpposite()));
+            BlockState on = SubLevelAdapter.getNeighborState(context.getLevel(), context.getClickedPos(), context.getClickedPos().relative(context.getClickedFace().getOpposite()));
             BlockState state = super.placed(context);
             return on.is(this) && on.getValue(FACING).getAxis() == context.getClickedFace().getAxis() ? state.setValue(FACING, on.getValue(FACING)) : state;
         }
