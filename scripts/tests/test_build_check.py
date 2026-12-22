@@ -3,7 +3,6 @@ from __future__ import annotations
 
 from collections import Counter
 import gzip
-import importlib.util
 from pathlib import Path
 import sys
 import unittest
@@ -12,14 +11,17 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import numpy as np
 
-from ship_parts import block_grid
-from ship_parts.block_grid import KINDS, Blocks, _outline
+from ship_parts.block_grid import Blocks, _outline
 from ship_parts.block_mesh import BlockMesh
-from ship_parts.build_check import PARTIAL, SOLID, Machine, Moving, Placed, boxes, check, family, read, role, structure
+from ship_parts.build_check import PARTIAL, SOLID, TABLE, Machine, Moving, Placed, boxes, check, family, read, role, structure
 from ship_parts.koldrun_escort import escort
+from ship_parts.koldrun_parts import Ship
+from ship_parts.koldrun_ship import placed
+from ship_parts.motion import Node
 
 IRON, LAVA = "neutron:riveted_iron", "minecraft:lava"
 KNOWN, TWICE, WHOLE = "Every block is known, in a known state, on the grid", "No block in two places", "The hull and each assembly are one piece"
+JOINED = "Neighbours are joined as the game joins them"
 HELD, FLUID, JOINT, DRAWN = "Doors, lanterns and chains are held", "Fluids are enclosed", "Every assembly hangs on a joint", "Everything drawn is a placed block"
 
 
@@ -63,12 +65,48 @@ class BuildCheck(unittest.TestCase):
         self.one(ship(((0, 0, 1), "minecraft:spruce_slab[type=top]")), WHOLE)
         gap = [((0, 0, 1), IRON), ((0, 0, 3), IRON)]
         self.assertTrue(check(ship(*gap, ((0, 0, 2), IRON))).ok)
-        self.one(ship(*gap, ((0, 0, 2), "minecraft:chain")), WHOLE)  # a chain hangs, it does not carry
-        crane = [((0, 0, z), IRON) for z in range(1, 6)] + [((-1, 0, 5), IRON), ((-1, 0, 4), "minecraft:chain"), ((-1, 0, 3), "minecraft:chain"), ((-1, 0, 2), IRON)]
-        self.assertTrue(check(ship(*[c if c[0][0] == 0 else ((c[0][0] - 1, *c[0][1:]), c[1]) for c in crane], ((-1, 0, 5), IRON))).ok)  # but its hook belongs to the crane
-        self.one(ship(*[c for c in crane if c[0] != (-1, 0, 3)][:-1], ((-3, 0, 2), IRON)), WHOLE)
+        self.assertIn("1 blocks", check(ship(*gap, ((0, 0, 2), "minecraft:chain[axis=x]"))).faults[WHOLE][0])
         self.assertIn("1 blocks", check(ship(*gap, ((0, 0, 2), LAVA))).faults[WHOLE][0])
         self.assertTrue(check(Placed("nothing")).faults[WHOLE])
+
+    def test_a_chain_ties_its_two_ends_whatever_their_size_and_order(self) -> None:
+        for x in range(6):
+            for load in (1, 2, 40):
+                hung = [((x, 0, 9), IRON), ((x, 0, 8), "minecraft:chain"), ((x, 0, 7), "minecraft:chain")] + [((x, 0, 6 - n), IRON) for n in range(load)]
+                for order in (hung, hung[::-1]):
+                    self.assertEqual(check(Placed("load", [(c, s, "load") for c, s in order])).faults[WHOLE], [], (x, load))
+        self.one(Placed("load", [((0, 0, 3), IRON, "a"), ((0, 0, 2), "minecraft:chain", "a"), ((1, 0, 1), IRON, "a")]), WHOLE)  # past the end of the chain
+
+    def test_neighbours_are_joined_as_in_the_game(self) -> None:
+        for bad, game in (("minecraft:dark_oak_fence[east=true]", "east=false"), ("minecraft:spruce_stairs[shape=outer_left]", "shape=straight"), ("minecraft:cobbled_deepslate_wall[up=false,east=low]", "east=none"),
+                          ("minecraft:cobbled_deepslate_wall[up=false]", "up=true"), ("create:andesite_bars[north=true]", "north=false")):
+            self.assertIn(game, "".join(check(Placed("post", [((0, 0, 0), IRON, "post"), ((0, 0, 1), bad, "post")])).faults[JOINED]), bad)
+        row = [((x, 0, 0), IRON, "row") for x in range(3)]
+        fence = lambda *sides: f"minecraft:dark_oak_fence[{','.join(f'{s}=true' for s in sides)}]"
+        self.assertTrue(check(Placed("row", [*row, ((0, 0, 1), fence("east"), "row"), ((1, 0, 1), fence("east", "west"), "row"), ((2, 0, 1), fence("west"), "row")])).ok)
+        self.one(Placed("row", [*row, ((0, 0, 1), "minecraft:dark_oak_fence", "row"), ((1, 0, 1), fence("west"), "row")]), JOINED, "at x 0")  # one that should reach out and does not
+
+    def test_a_ship_is_compared_as_each_of_its_parts_is_drawn(self) -> None:
+        """Two posts of two meshes: side by side the game joins them, but nobody draws the rails."""
+        s, post, base = Ship(), Blocks(), Blocks()
+        post.put(0, 0, 0, "fence", "own")
+        base.put(0, 0, 0, "iron")
+        rest = Blocks()
+        rest.fill((0, 2), (0, 1), (1, 2), "fence", "own")
+        s.add("base", base)
+        s.add("posts", rest, moving=True)
+        s.carry([Node("turn", None, "post", (0, 0, 1), axis="z", travel="turn"), Node("second", "turn", "post", (1, 0, 0))], {"post": post})
+        what = placed(s, {}, "posts")
+        self.assertEqual(2, len(what.wrong), what.wrong)
+        self.assertIn("east=true", what.wrong[0])
+        self.assertFalse(check(what).ok)
+
+    def test_the_materials_of_all_peoples_are_known(self) -> None:
+        for state in ("neutron:cream_plaster", "neutron:brass_plate", "neutron:red_canvas", "neutron:brass_window", "neutron:brass_window_pane", "neutron:oxblood_panel"):
+            self.assertIn(role(state), (SOLID, PARTIAL))
+        fault = check(ship(((0, 0, 1), "minecraft:red_bed"), ((1, 0, 1), "minecraft:red_bed"))).faults[KNOWN]
+        self.assertEqual(1, len(fault))
+        self.assertIn("2 times, first at x 0, y 0, z 1", fault[0])
 
     def test_a_moving_part_does_not_hold_the_hull_together(self) -> None:
         p = ship()
@@ -94,7 +132,7 @@ class BuildCheck(unittest.TestCase):
         up, door = "minecraft:lantern[hanging=true]", "minecraft:spruce_door"
         for good in ([((0, 0, 1), "minecraft:lantern")], [((0, 0, -1), "minecraft:chain"), ((0, 0, -2), "minecraft:chain"), ((0, 0, -3), up)], [((0, 0, 1), door), ((0, 0, 2), f"{door}[half=upper]")]):
             self.assertTrue(check(ship(*good)).ok, good)
-        for bad in ([((0, 0, 1), up)], [((0, 0, -1), "minecraft:lantern")], [((0, 0, -2), "minecraft:chain"), ((0, 0, -3), up)], [((0, 0, -1), "minecraft:chain[axis=x]")],
+        for bad in ([((0, 0, 1), up)], [((0, 0, -1), "minecraft:lantern")], [((0, 0, -2), "minecraft:chain"), ((0, 0, -3), up)], [((0, 0, -1), "minecraft:chain[axis=x]")], [((0, 0, -1), "minecraft:chain"), ((0, 0, -3), door), ((0, 0, -2), f"{door}[half=upper]")], [((0, 0, 1), IRON), ((0, 0, 2), "minecraft:chain"), ((0, 0, 3), door), ((0, 0, 4), f"{door}[half=upper]")],
                     [((0, 0, 1), door)], [((0, 0, 1), door), ((0, 0, 2), f"{door}[half=upper,facing=east]")]):
             self.one(ship(*bad), HELD)
 
@@ -117,13 +155,10 @@ class BuildCheck(unittest.TestCase):
 
     def test_every_block_of_the_table_has_a_kind_and_fills_what_is_drawn(self) -> None:
         """A block carries only where the drawing shows it: its boxes and the drawn ones reach the same sides."""
-        spec = importlib.util.spec_from_file_location("ship_kinds", block_grid.__file__)  # as it is before the houses add theirs
-        spec.loader.exec_module(ships := importlib.util.module_from_spec(spec))
-        table = {name: k for name, k in KINDS.items() if name in ships.KINDS}
-        for name in {n.partition("[")[0] for k in table.values() for n in k[1:] if n}:
+        for name in {n.partition("[")[0] for k in TABLE.values() for n in k[1:] if n}:
             family(name)
         g = Blocks()
-        for i, (kind, k) in enumerate(table.items()):
+        for i, (kind, k) in enumerate(TABLE.items()):
             for j, shape in enumerate([s for s, name in (("cube", k.cube), ("slab", k.slab), ("half", k.half), ("stairs", k.stairs), ("wall", k.wall), ("own", k.other)) if name]):
                 for facing in range(4):
                     g.put(4 * i, 4 * j, 4 * facing, kind, shape, facing, facing % 2 == 1)
@@ -135,7 +170,7 @@ class BuildCheck(unittest.TestCase):
         for cell, state in g.states().items():
             b = g.cells[cell]
             seen[role(state)] += 1
-            if b.shape == "cube" or role(state) not in (SOLID, PARTIAL):
+            if b.shape == "cube" or role(state) not in (SOLID, PARTIAL) or read(state)[1] == "pane":  # panes are drawn by the game's own model
                 continue
             drawn = np.array([box for box, _ in _outline(b, g.links(cell))]) * 16
             filled = np.array(boxes(state))

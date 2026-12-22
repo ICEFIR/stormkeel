@@ -52,7 +52,8 @@ public final class BuildProofGameTests {
             return;
         }
         ServerLevel level = helper.getLevel();
-        Map<BlockPos, BlockState> ship = read(helper, file, helper.absolutePos(BlockPos.ZERO).offset(AWAY, 0, AWAY).atY(FLOOR));
+        BlockPos origin = helper.absolutePos(BlockPos.ZERO).offset(AWAY, 0, AWAY).atY(FLOOR);
+        Map<BlockPos, BlockState> ship = read(helper, file, origin);
         Set<ChunkPos> chunks = new HashSet<>();
         for (BlockPos at : ship.keySet()) {
             helper.assertTrue(!level.isOutsideBuildHeight(at), "the ship does not fit into the height of the world");
@@ -66,7 +67,7 @@ public final class BuildProofGameTests {
                 .thenWaitUntil(() -> chunks.forEach(c -> helper.assertTrue(level.shouldTickBlocksAt(c.toLong()), "chunk " + c + " does not tick yet")))
                 .thenExecute(() -> place(level, ship))
                 .thenIdle(SETTLE)
-                .thenExecute(() -> compare(helper, level, ship, file))
+                .thenExecute(() -> compare(helper, level, ship, file, origin))
                 .thenExecute(() -> chunks.forEach(c -> level.setChunkForced(c.x, c.z, false)))
                 .thenSucceed();
     }
@@ -83,12 +84,15 @@ public final class BuildProofGameTests {
             CompoundTag got = NbtUtils.writeBlockState(states[i]);
             boolean same = got.getString("Name").equals(wanted.getString("Name")) && got.getCompound("Properties").equals(wanted.getCompound("Properties"));
             helper.assertTrue(same, "the game reads " + wanted + " as " + got);
+            helper.assertFalse(states[i].isAir(), "a ship is not made of air: state " + i);
         }
         Map<BlockPos, BlockState> ship = new HashMap<>();
         for (int i = 0; i < blocks.size(); i++) {
             ListTag at = blocks.getCompound(i).getList("pos", Tag.TAG_INT);
-            helper.assertTrue(at.size() == 3, "a block without a place");
-            BlockState old = ship.put(origin.offset(at.getInt(0), at.getInt(1), at.getInt(2)), states[blocks.getCompound(i).getInt("state")]);
+            helper.assertTrue(at.size() == 3, "block " + i + " has no place");
+            int state = blocks.getCompound(i).contains("state", Tag.TAG_INT) ? blocks.getCompound(i).getInt("state") : -1;
+            helper.assertTrue(state >= 0 && state < states.length, "block " + i + " at " + at + " has no state of the file");
+            BlockState old = ship.put(origin.offset(at.getInt(0), at.getInt(1), at.getInt(2)), states[state]);
             helper.assertTrue(old == null, "two blocks at " + at);
         }
         return ship;
@@ -104,13 +108,15 @@ public final class BuildProofGameTests {
         });
     }
 
-    private static void compare(GameTestHelper helper, ServerLevel level, Map<BlockPos, BlockState> ship, String file) {
+    private static void compare(GameTestHelper helper, ServerLevel level, Map<BlockPos, BlockState> ship, String file, BlockPos origin) {
         Map<String, Integer> changed = new TreeMap<>();
+        Map<String, BlockPos> first = new HashMap<>();   // where in the file, one place for each kind of change
         Set<BlockPos> spilt = new HashSet<>();
         ship.forEach((at, wanted) -> {
             BlockState now = level.getBlockState(at);
             if (now != wanted) {
                 changed.merge(wanted + " became " + now, 1, Integer::sum);
+                first.putIfAbsent(wanted + " became " + now, at.subtract(origin));
             }
             for (Direction side : Direction.values()) {
                 BlockPos beside = at.relative(side);
@@ -120,9 +126,10 @@ public final class BuildProofGameTests {
             }
         });
         int wrong = changed.values().stream().mapToInt(Integer::intValue).sum();
-        changed.forEach((what, count) -> LOG.info("build proof: {} times {}", count, what));
+        changed.forEach((what, count) -> LOG.info("build proof: {} times {}, first at {}", count, what, first.get(what).toShortString()));
+        spilt.stream().limit(5).forEach(at -> LOG.info("build proof: {} appeared at {}", level.getBlockState(at), at.subtract(origin).toShortString()));
         LOG.info("build proof: {} of {} blocks of {} are unchanged after {} ticks, {} blocks appeared round them", ship.size() - wrong, ship.size(), file, SETTLE, spilt.size());
         helper.assertTrue(wrong == 0 && spilt.isEmpty(), wrong + " blocks changed and " + spilt.size() + " appeared");
-        LOG.info("build proof: PASSED");  // `just prove-build` waits for this line
+        LOG.info("build proof {} PASSED", System.getProperty("neutron.build.token"));  // `just prove-build` waits for its own token
     }
 }

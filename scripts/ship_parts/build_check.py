@@ -17,11 +17,13 @@ import struct
 
 import numpy as np
 
-from ship_parts.block_grid import KINDS, SLOPES
+from ship_parts.block_grid import KINDS, SLOPES, Block, Blocks, _state
 from ship_parts.block_mesh import BlockMesh
 from ship_parts.game_blocks import listed
+from ship_parts.solaric_kit import HUMAN
 
 Cell = tuple[int, int, int]
+TABLE = {name: k for name, k in KINDS.items() if name in HUMAN or not k.cube or k.cube != k.other}  # the building materials, without the furniture of the houses
 CAP = 500_000
 SOLID, PARTIAL, HELD, FLUID = "solid", "partial", "needs support", "fluid"
 SIDES = ("north", "west", "south", "east")  # each a quarter turn to the left of the one before
@@ -35,6 +37,7 @@ FAMILIES: dict[str, tuple[str, dict[str, tuple[str, ...]]]] = {
     "wall": (PARTIAL, dict.fromkeys(SIDES, ("none", "low", "tall")) | {"up": ("true", "false")} | _DRY),
     "fence": (PARTIAL, _ARMS | _DRY),
     "bars": (PARTIAL, _ARMS | _DRY),
+    "pane": (PARTIAL, _ARMS | _DRY),
     "trapdoor": (PARTIAL, _FLAT | {"half": ("bottom", "top"), "open": _OFF, "powered": ("false",)} | _DRY),
     **dict.fromkeys(SLOPES, (PARTIAL, _FLAT | {"half": ("lower", "upper")} | _DRY)),
     "sail": (PARTIAL, {"facing": (*SIDES, "up", "down")}),
@@ -45,10 +48,12 @@ FAMILIES: dict[str, tuple[str, dict[str, tuple[str, ...]]]] = {
 }
 CUBES = {"neutron:honeyglass": {"axis": ("y", "x", "z")}, "neutron:holdstone_pillar": {"axis": ("y", "x", "z")}, "neutron:ember_plate": {"heat": ("0", "1", "2", "3")},
          "neutron:ember_seam": {"facing": ("down", "up", *SIDES)}, "neutron:gold_trim": {"axis": ("y", "x", "z")}, "neutron:crystal_panel": {"lit": ("true", "false"), "tone": ("calm", "amber", "gold")}, "neutron:ember_line": {"glow": ("dull", "dark", "lit")}, "neutron:quenchglass": {"axis": ("y", "x", "z")},
-         "neutron:gallery_window": {"lights": ("white", "blue", "amber")}, "minecraft:barrel": {"facing": (*SIDES, "up", "down"), "open": _OFF}}
+         "neutron:gallery_window": {"lights": ("white", "blue", "amber")}, "minecraft:stripped_dark_oak_log": {"axis": ("y", "x", "z")}, "minecraft:barrel": {"facing": (*SIDES, "up", "down"), "open": _OFF}}
 LIT = {f"neutron:crystal_panel{shape}": {"lit": ("true", "false")} for shape in ("_slab", "_upright_slab")} | {"neutron:gallery_window_steep_slope": {"lights": ("blue", "white", "amber")}}  # these shine as well
+# What the neighbours decide, and what it is with none.
+JOINS = {"wall": dict.fromkeys(SIDES, "none") | {"up": "true"}, "stairs": {"shape": "straight"}} | dict.fromkeys(("fence", "bars", "pane"), dict.fromkeys(SIDES, "false"))
 FLUIDS = ("minecraft:lava", "minecraft:water")
-_FULL = {n.partition("[")[0] for k in KINDS.values() for n in (k.cube,) if n}
+_FULL = {n.partition("[")[0] for k in TABLE.values() for n in (k.cube,) if n}
 _WRITTEN = re.compile(r"([a-z0-9_]+:[a-z0-9_]+)(?:\[([a-z_]+=[a-z0-9_]+(?:,[a-z_]+=[a-z0-9_]+)*)\])?")
 
 
@@ -94,7 +99,7 @@ def role(state: str) -> str:
 
 @lru_cache(maxsize=None)
 def boxes(state: str) -> list[np.ndarray]:
-    """What a solid or partial block fills, as spans of x, y and z in sixteenths of its cell."""
+    """What a solid or partial block or a chain fills, as spans of x, y and z in sixteenths of its cell."""
     _, kin, s = read(state)
     flat, up = (0, 16), s.get("half") == "top" or s.get("type") == "top"
     near, far = ((8, 16), (0, 8)) if up else ((0, 8), (8, 16))
@@ -114,7 +119,7 @@ def boxes(state: str) -> list[np.ndarray]:
         out = [(n, (5, 11), (8, 16), (0, 16 if v == "tall" else 14)) for n, v in arms] + [(0, (4, 12), (4, 12), flat)] * (s["up"] == "true")
     elif kin == "fence":
         out = [(0, (6, 10), (6, 10), flat)] + [(n, (7, 9), (8, 16), z) for n, _ in arms for z in ((6, 9), (12, 15))]
-    elif kin == "bars":
+    elif kin in ("bars", "pane"):
         out = [(0, (7, 9), (7, 9), flat)] + [(n, (7, 9), (8, 16), flat) for n, _ in arms]
     elif kin == "trapdoor":
         out = [(turns, flat, (0, 3), flat)] if s["open"] == "true" else [(0, flat, flat, (13, 16) if up else (0, 3))]
@@ -125,6 +130,8 @@ def boxes(state: str) -> list[np.ndarray]:
             out += [(turns, flat, (16 - int(min(ends)), 16), (h, h + 1))] if min(ends) >= 1 else []
     elif kin == "sail":
         out = [(turns, flat, (6, 10), flat)] if s["facing"] in SIDES else [(0, flat, flat, (6, 10))]
+    elif kin == "chain":
+        out = [(0, *((flat if a == s["axis"] else (7, 9)) for a in "xzy"))]
     else:
         out = []
     for n, (turn, x, y, z) in enumerate(out):
@@ -214,8 +221,8 @@ def joined(a: dict[Cell, str], b: dict[Cell, str], cell: Cell, axis: int, way: i
 
 
 def pieces(cells: dict[Cell, str]) -> list[set[Cell]]:
-    """What holds together by itself, the largest first. What hangs on a chain belongs to what the chain hangs from."""
-    left, out = {c for c, s in cells.items() if role(s) in (SOLID, PARTIAL)}, []
+    """What holds together by itself, the largest first. A chain ties what is at its two ends, whichever is the heavier."""
+    left, out = {c for c, s in cells.items() if role(s) in (SOLID, PARTIAL) or read(s)[1] == "chain"}, []
     while left:
         group, todo = set(), [left.pop()]
         while todo:
@@ -224,23 +231,44 @@ def pieces(cells: dict[Cell, str]) -> list[set[Cell]]:
                 if (n := beside(cell, axis, way)) in left and joined(cells, cells, cell, axis, way):
                     left.remove(n)
                     todo.append(n)
-        out.append(group)
-    out.sort(key=len, reverse=True)
+        if group := {c for c in group if role(cells[c]) != HELD}:  # a chain alone is a matter for `unheld`
+            out.append(group)
+    return sorted(out, key=lambda g: (-len(g), min(g)))
 
-    def hook(group: set[Cell]) -> Cell | None:
-        """The block over the chain that this hangs on."""
-        for x, y, z in group:
-            top = z + 1
-            while read(cells.get((x, y, top), "minecraft:lava"))[1:] == ("chain", {"axis": "y", "waterlogged": "false"}):
-                top += 1
-            if top > z + 1 and all(patch(cells[c], 2, side)[7:9, 7:9].all() if c in cells else False for c, side in (((x, y, z), 1), ((x, y, top), 0))):
-                return x, y, top
-        return None
 
-    for group in out[:0:-1]:
-        if (up := hook(group)) and (holder := next((g for g in out if up in g and g is not group), None)):
-            out.remove(group)
-            holder |= group
+@lru_cache(maxsize=None)
+def _placements() -> dict[tuple, Block]:
+    """How each state of the table is placed, by id and state without what its neighbours decide."""
+    out = {}
+    for name, k in TABLE.items():
+        for shape in (s for s in ("cube", "slab", "half", "stairs", "steep", "shallow", "wall", "own") if (k.other if s == "own" else getattr(k, s))):
+            for facing, top in product(range(4), (False, True)):
+                b = Block(name, shape, facing, top)
+                out.setdefault(_alone(_state(b, {})), b)
+    return out
+
+
+def _alone(state: str) -> tuple:
+    plain, kin, s = read(state)
+    return plain, tuple((k, v) for k, v in s.items() if k not in JOINS.get(kin, ()))
+
+
+def misjoined(cells: dict[Cell, str]) -> list[tuple[Cell, str]]:
+    """Walls, fences, bars, panes and stairs that do not join their neighbours as the game would, with what it would make of them."""
+    g, out = Blocks(), []
+    for cell, state in cells.items():
+        plain, kin, _ = read(state)
+        b = _placements().get(_alone(state)) or (Block(next(n for n, k in TABLE.items() if k.cube.partition("[")[0] == plain)) if kin == "cube" else None)
+        if b:
+            g.cells[cell] = b
+    for cell, state in cells.items():
+        _, kin, s = read(state)
+        if kin not in JOINS:
+            continue
+        links = g.links(cell) if cell in g.cells else None
+        game = {k: (links or {}).get(k, v) for k, v in JOINS[kin].items()}
+        if links is None or any(s[k] != v for k, v in game.items()):
+            out.append((cell, ", ".join(f"{k}={v}" for k, v in game.items() if links is None or s[k] != v)))
     return out
 
 
@@ -252,8 +280,8 @@ def unheld(cells: dict[Cell, str]) -> list[Cell]:
         n = beside(cell, axis, way)
         if n in held:  # only a chain carries another thing, along itself
             s = read(cells[n])
-            return s[1] == "chain" and "xzy"[axis] == s[2]["axis"]
-        face = patch(cells[n], axis, int(way < 0)) if n in cells else np.zeros((16, 16), bool)
+            return not whole and s[1] == "chain" and "xzy"[axis] == s[2]["axis"]
+        face = patch(cells[n], axis, int(way < 0)) if n in cells and role(cells[n]) != HELD else np.zeros((16, 16), bool)
         return bool(face.all() if whole else face[7:9, 7:9].all())
 
     def holds(cell: Cell) -> bool:
@@ -283,12 +311,12 @@ def check(ship: Placed) -> Report:
     owner: dict[Cell, str] = {}
     bodies: dict[str, dict[Cell, str]] = {"hull": {}}
     placed = [("hull", part, c, s) for c, s, part in ship.blocks] + [(m.name, m.name, c, s) for m in ship.moving for c, s in m.blocks.items()]
-    bad: Counter = Counter()
+    bad: dict[str, list[Cell]] = {}
     for body, part, cell, state in placed:
         try:
             read(state)
         except KeyError as e:
-            bad[f"{state}: {e.args[0]}"] += 1
+            bad.setdefault(f"{state}: {e.args[0]}", []).append(cell)
             continue
         if len(cell) != 3 or any(type(c) is not int for c in cell):
             unknown.append(f"{part}: {state} lies off the grid, {spot(cell)}")
@@ -297,7 +325,7 @@ def check(ship: Placed) -> Report:
         else:
             owner[cell] = part
             bodies.setdefault(body, {})[cell] = state
-    unknown += [f"{fault}, {n} times" for fault, n in sorted(bad.items())]
+    unknown += [f"{fault}, {len(at)} times, first {spot(at[0])}" for fault, at in sorted(bad.items())]
     everything = {c: s for cells in bodies.values() for c, s in cells.items()}
     for name, cells in bodies.items():
         groups = pieces(cells)
@@ -335,7 +363,7 @@ def check(ship: Placed) -> Report:
         shopping[plain] += 0 if kin == "door" and s["half"] == "upper" else 2 * n if "double" in (s.get("type"), s.get("side")) else n
     total = len(placed) + ship.planned
     drawn = [f"{part}: drawn as free geometry" for part, mesh in ship.loose if mesh.materials()] + ship.wrong
-    faults = {"Everything drawn is a placed block": drawn, "Every block is known, in a known state, on the grid": unknown, "No block in two places": twice,
+    faults = {"Everything drawn is a placed block": drawn, "Every block is known, in a known state, on the grid": unknown, "No block in two places": twice, "Neighbours are joined as the game joins them": [f"{everything[c]} of {owner[c]} would become {game}, {spot(c)}" for c, game in misjoined(everything)],
               "The hull and each assembly are one piece": apart, "Doors, lanterns and chains are held": hang, "Fluids are enclosed": spill,
               "Every assembly hangs on a joint": joints, "Within the block limit": [f"{total:,} of {ship.cap:,}"] if total > ship.cap else []}
     return Report(ship.name, faults, [f"{m.name}: {m.reason}" for m in ship.machines] + [f"{k}: {v}" for k, v in ship.effects.items()], +shopping, total)
