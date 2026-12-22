@@ -19,6 +19,7 @@ import zipfile
 
 import building_blocks
 import faction_blocks
+from ship_parts.game_blocks import parse
 
 RESOURCES = Path(__file__).resolve().parents[2] / "mod" / "src" / "main" / "resources"
 SIDE = ("side", "all", "texture", "wall", "pane", "north", "front", "bars", "edge", "particle")
@@ -119,8 +120,7 @@ class GameFiles:
 
     def resolve(self, block: str) -> tuple[str, dict[str, str]]:
         """Plain id and full state of a block such as `neutron:crystal_panel[lit=false]`, with defaults for what is not given."""
-        plain, _, rest = block.partition("[")
-        given = dict(pair.split("=", 1) for pair in rest.removesuffix("]").split(",")) if rest else {}
+        plain, given = parse(block)
         space, name = _split(plain)
         plain = f"{space}:{name}"
         choices = self.choices(plain)

@@ -7,14 +7,16 @@ faces its low side.
 from __future__ import annotations
 
 from collections import Counter
+import re
 from typing import NamedTuple
 
 import numpy as np
 
+from block_meshes import FITTINGS
 from ship_parts.block_mesh import BlockMesh
 from ship_parts.dwarven_kit import Range, noise
 from ship_parts.forge_lava import LOOKS
-from ship_parts.game_blocks import real
+from ship_parts.game_blocks import parse, real
 
 SOUTH, EAST, NORTH, WEST = range(4)
 STEP = ((0, -1), (1, 0), (0, 1), (-1, 0))
@@ -80,10 +82,10 @@ KINDS: dict[str, Kind] = {
     "lava": Kind("lava", "minecraft:magma_block"),
     **{look: Kind(look, "minecraft:lava") for look in LOOKS},  # forge lava: a lake, falls and streams
     "crack": Kind("crack", "neutron:ember_seam[facing=down]"),      # a dark plate with one glowing line along its foot
-    "crack_x": Kind("crack_x", "neutron:ember_seam[facing=east]"),  # the same block with its glowing foot towards the stern, for rings round an engine
+    "crack_x": Kind("crack_x", "neutron:ember_seam[facing=?]"),  # the same block with its glowing foot towards its facing: the stern, for rings round an engine
     "ember": Kind("ember", "neutron:ember_line[glow=dull]"),
     "honey": Kind("honey", "neutron:honeyglass"),
-    "cyan": Kind("cyan", "neutron:quenchglass[axis=x]"),
+    "cyan": Kind("cyan", "neutron:quenchglass[axis=?]"),
     "seam": Kind("seam", "neutron:ember_line[glow=lit]"),
     "bars": Kind("iron_dk", other="create:andesite_bars"),
     "joist": Kind("oak_dk", "minecraft:dark_oak_planks", "minecraft:dark_oak_slab", "minecraft:dark_oak_stairs"),
@@ -110,14 +112,19 @@ ILORA_KINDS: dict[str, Kind] = {  # the fae fleet
     **{f"pane_{c}": Kind(tile, f"neutron:gallery_window[lights={c}]", steep=f"neutron:gallery_window_steep_slope[lights={c}]")  # dark, with two small lights
        for c, tile in (("white", "lamp"), ("blue", "sapphire"), ("amber", "gilt"))},
     "channel": _PANE,  # carries energy; never a window
-    "focus": Kind("crystal_off", f"{_CRYSTAL}[lit=false]", f"{_CRYSTAL}_slab[lit=false]"),
-    "emitter": _PANE,
+    "focus": _PANE,  # glows softly at rest, dimmer than the conduit that leads to it
+    "cut_crystal": Kind("sapphire_hot", other="neutron:cut_crystal"),
+    **{f"spire_{part}": Kind("ivory", other=f"neutron:crystal_spire[part={part}]") for part in ("base", "shaft", "tip")},
+    **{f"hinge_{part}": Kind("gold", other=f"neutron:petal_hinge[axis=?,part={part}]") for part in ("axle", "drum")},
     "collector": _PANE, "collector_lamp": _LAMP,
     "drive": _PANE, "drive_lamp": _LAMP,
 }
 
 
-LINES = ("neutron:crystal_conduit", "neutron:crystal_conduit_half")  # thin lines on a surface, see `lines`
+LINES = ("neutron:crystal_conduit", "neutron:crystal_conduit_half", "neutron:vermilion_line", "neutron:gold_line")  # thin lines on a surface, see `lines`
+# Small models with a form of their own, by the block and the part `block_meshes` draws. They stand, or hang when `top`; a hinge lies along its facing.
+FITTED = {"cut_crystal": ("cut_crystal", ""), **{f"spire_{part}": ("crystal_spire", part) for part in ("base", "shaft", "tip")}, **{f"hinge_{part}": ("petal_hinge", part) for part in ("axle", "drum")}}
+PAINT = {"white": "ivory", "gold": "gold", "crystal": "sapphire_hot", "heart": "lamp"}   # what the palette calls their materials
 
 
 def used_ids() -> set[str]:
@@ -131,6 +138,7 @@ class Block(NamedTuple):
     shape: str = "cube"   # cube, slab, half (upright slab, open towards its facing), stairs, corner, steep, shallow, wall, or the kind's own form ("own")
     facing: int = SOUTH
     top: bool = False     # upper half: raised slab, upside-down stair, hanging lantern, upper door, upper piece of a slope
+    flipped: bool = False  # mirrored: what its state calls left is right, and the other way round. Only on blocks that know the difference
 
     @property
     def id(self) -> str:
@@ -243,16 +251,19 @@ class Blocks:
         """The same build on the other side of the plane y = 0."""
         g, flip, corner = Blocks(), (NORTH, EAST, SOUTH, WEST), (EAST, SOUTH, WEST, NORTH)  # a corner is low on two sides
         for (x, y, z), b in self.cells.items():
-            g.cells[x, -y - 1, z] = b if b is AIR else b._replace(facing=(corner if b.shape == "corner" else flip)[b.facing])
+            g.cells[x, -y - 1, z] = b if b is AIR else b._replace(facing=(corner if b.shape == "corner" else flip)[b.facing], flipped=b.flipped != _handed(b.id))
         return g
 
     def upended(self) -> "Blocks":
         """The same build on the other side of the plane z = 0, for shapes that have an upper and a lower form or need none."""
         g = Blocks()
         for (x, y, z), b in self.cells.items():
-            if b.shape not in ("cube", "half", "slab", "stairs", "corner"):
+            if b is not AIR and ("facing=down" in b.id or "facing=up" in b.id):
+                raise ValueError(f"{b.id} has no form upside down")
+            fitted = b.shape == "own" and b.kind in FITTED
+            if not fitted and b.shape not in ("cube", "half", "slab", "stairs", "corner"):
                 raise ValueError(f"a {b.shape} of {b.kind} has no form upside down")
-            g.cells[x, y, -z - 1] = b._replace(top=not b.top) if b.shape in ("slab", "stairs", "corner") else b
+            g.cells[x, y, -z - 1] = b._replace(top=not b.top) if fitted or b.shape in ("slab", "stairs", "corner") else b
         return g
 
     def states(self) -> dict[Cell, str]:
@@ -265,9 +276,14 @@ class Blocks:
         b = self.cells.get(cell)
         return b is not None and b.shape == "cube" and b is not AIR
 
+    def bears(self, cell: Cell, below: bool = False) -> bool:
+        """Whether a block has a whole face on top, or `below`, on which something can stand or from which it can hang."""
+        b = self.cells.get(cell, AIR)
+        return self.solid(cell) or b.shape in ("slab", "stairs", "corner") and b.top != below
+
     def ids(self) -> Counter:
         """Weight of the build: how many of each block it takes. A door fills two cells and counts as two."""
-        return Counter(real(b.id) for b in self.cells.values() if b is not AIR)
+        return Counter(real(b.id.partition("[")[0] if "?" in b.id else b.id) for b in self.cells.values() if b is not AIR)
 
     def weight(self) -> int:
         return sum(self.ids().values())
@@ -291,6 +307,8 @@ class Blocks:
                 for step, corners in _FACES:
                     if not self.solid((cell[0] + step[0], cell[1] + step[1], cell[2] + step[2])):
                         faces.setdefault(key, []).append(corners + cell)
+            elif b.kind in FITTED:
+                _fitting(m, b, cell, states[cell] if exact else "")
             elif b.shape in SLOPES:
                 m.loft(_slope(b) + cell, (1, 2) if b.facing % 2 == 0 else (0, 2), states[cell] if exact else KINDS[b.kind].tile)
             else:
@@ -405,10 +423,32 @@ _OPEN = {"facing": lambda b: COMPASS[b.facing], "axis": lambda b: "x" if b.facin
          "hanging": lambda b: str(b.top).lower(), "rotation": lambda b: str((0, 12, 8, 4)[b.facing])}
 
 
+_HANDED = re.compile(r"=((?:inner_|outer_)?)(left|right)\b")   # a hinge, a half of a double chest, a corner of stairs
+_NINTH = re.compile(r"\bpart=[0-8]\b")   # a piece of something three wide and three high, counted from the upper left one
+_OTHER = {"left": "right", "right": "left"}
+
+
+def _is_door(name: str) -> bool:
+    """A trapdoor is none: it has no hinge to choose."""
+    return name.partition("[")[0].endswith("_door")
+
+
+def _handed(name: str) -> bool:
+    """Whether a block looks different in a mirror in a way its direction does not tell."""
+    return _is_door(name) or bool(_HANDED.search(name) or _NINTH.search(name))
+
+
+def written(name: str) -> list[str]:
+    """A block id with its open places filled in every way a placement can fill them."""
+    plain, state = parse(name)
+    ways = {tuple(f"{k}={_OPEN[k](Block('', facing=f, top=top)) if v == '?' else v}" for k, v in state.items()) for f in range(4) for top in (False, True)}
+    return sorted(f"{plain}[{','.join(way)}]" if way else plain for way in ways)
+
+
 def _state(b: Block, links: dict[str, str]) -> str:
     """Id and state of a block. The game has x east, z up as its y, and -y as its south."""
-    plain, _, fixed = b.id.partition("[")
-    s = (dict(p.split("=") for p in fixed.removesuffix("]").split(",")) if fixed else {}) | links
+    plain, s = parse(b.id)
+    s |= links
     if b.shape == "slab":
         s["type"] = "top" if b.top else "bottom"
     elif b.shape == "half":
@@ -417,6 +457,8 @@ def _state(b: Block, links: dict[str, str]) -> str:
         s |= {"facing": COMPASS[(b.facing + 2) % 4], "half": "top" if b.top else "bottom"}
     elif b.shape in SLOPES:  # named by its high side too
         s |= {"facing": COMPASS[(b.facing + 2) % 4], "half": "upper" if b.top else "lower"}
+    elif b.kind in FITTED and "axis" not in s:
+        s["facing"] = "down" if b.top else "up"
     elif b.kind == "door":
         s |= {"facing": COMPASS[b.facing], "half": "upper" if b.top else "lower"}
     elif b.kind == "shutter":
@@ -430,6 +472,12 @@ def _state(b: Block, links: dict[str, str]) -> str:
     if s.pop("back", ""):   # a creeper: it holds on to the block behind it
         s[COMPASS[(b.facing + 2) % 4]] = "true"
     s |= {k: _OPEN[k](b) for k, v in s.items() if v == "?"}
+    if b.flipped:
+        if _is_door(plain):
+            s.setdefault("hinge", "left")   # as the game hangs it when nothing is said
+        s = {k: _HANDED.sub(lambda m: f"={m[1]}{_OTHER[m[2]]}", f"={v}")[1:] for k, v in s.items()}
+        if _NINTH.search(b.id):
+            s["part"] = str(int(s["part"]) + 2 - 2 * (int(s["part"]) % 3))   # the same row, the column across from it
     return f"{plain}[{','.join(f'{k}={v}' for k, v in sorted(s.items()))}]" if s else plain
 
 
@@ -467,6 +515,18 @@ def _slope(b: Block) -> np.ndarray:
     for _ in range(b.facing):
         ends = np.stack([1 - ends[..., 1], ends[..., 0], ends[..., 2]], -1)
     return ends
+
+
+def _fitting(m: BlockMesh, b: Block, cell: Cell, state: str) -> None:
+    """The game's own model of a fitting. Its ceramic carries the block's `state`, if one is given; crystal and gold keep their paint."""
+    name, part = FITTED[b.kind]
+    for solid in FITTINGS[name][part].solids:
+        x, up, z = np.array([f.corners for f in solid]).transpose(2, 0, 1) / 16
+        faces = np.stack(([up, -z + 0.5, -x + 0.5] if b.facing in (EAST, WEST) else [z + 0.5, up, -x + 0.5]) if name == "petal_hinge" else [x + 0.5, -z + 0.5, 1 - up if b.top else up], -1) + cell
+        faces = faces[:, ::-1] if b.top and name != "petal_hinge" else faces   # turned over, a face runs the other way round
+        m.solids.append(faces)
+        material = solid[0].material
+        m.quads.setdefault(state if state and material == ("gold" if name == "petal_hinge" else "white") else PAINT[material], []).append(faces)
 
 
 def _outline(b: Block, links: dict[str, str]) -> list[tuple[Box, str]]:

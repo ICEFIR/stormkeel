@@ -166,7 +166,7 @@ def falling(g: Blocks) -> Iterator[tuple[Cell, str]]:
             way = next(i for i, side in enumerate(COMPASS) if f"facing={side}" in state) if "facing=?" not in state else b.facing
             dx, dy = STEP[way]
             mate = g.cells.get((x - dx, y - dy, z) if head else (x + dx, y + dy, z), AIR)
-            if mate is AIR or mate.id != state.replace("part=head", "part=foot") and mate.id != state.replace("part=foot", "part=head") or mate.id == state:
+            if mate is AIR or mate.id != state.replace("part=head", "part=foot") and mate.id != state.replace("part=foot", "part=head") or mate.id == state or mate.facing != b.facing:
                 yield c, "half a bed"
         elif name in ("poppy", "oxeye_daisy", "short_grass") and (under is AIR or _name(under) not in _EARTH):
             yield c, "a plant without earth"
