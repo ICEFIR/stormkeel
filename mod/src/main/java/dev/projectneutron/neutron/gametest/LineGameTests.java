@@ -7,6 +7,7 @@ import com.google.gson.JsonParser;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.simibubi.create.content.contraptions.AbstractContraptionEntity;
 import com.simibubi.create.content.contraptions.Contraption;
+import com.simibubi.create.content.contraptions.StructureTransform;
 import com.simibubi.create.content.contraptions.glue.SuperGlueEntity;
 import dev.projectneutron.neutron.NeutronMod;
 import dev.projectneutron.neutron.block.BuildingBlocks;
@@ -50,13 +51,17 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.Mirror;
 import net.minecraft.world.level.block.Rotation;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate;
+import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import org.jetbrains.annotations.Nullable;
 
 /** Lines that join by themselves: where they join, that they hold on, and that a ship carries them along whole. */
 @GameTestHolder(NeutronMod.MOD_ID)
@@ -326,8 +331,11 @@ public final class LineGameTests {
             helper.assertBlockPresent(Blocks.PISTON_HEAD, inTheWay);
             helper.assertBlockPresent(Blocks.STONE, aloft.below().east());
             helper.assertBlockPresent(Blocks.AIR, aloft);
-            int count = drops(helper, line);
-            helper.assertTrue(count == 2, "both lines must drop, got " + count);
+            for (BlockPos where : List.of(inTheWay, aloft)) {   // four blocks apart, so no item can be counted twice
+                int count = helper.getLevel().getEntitiesOfClass(ItemEntity.class, new AABB(helper.absolutePos(where)).inflate(1.4), i -> i.getItem().is(line.asItem())).stream().mapToInt(i -> i.getItem().getCount()).sum();
+                helper.assertTrue(count == 1, "the line at " + where + " must drop one item, got " + count);
+            }
+            drops(helper, line);
             clear(helper);
             helper.succeed();
         });
@@ -335,7 +343,8 @@ public final class LineGameTests {
 
     /**
      * A sticky mechanical piston lifts a small step by one block. The lines on it are not glued: they ride along because they lie
-     * on what moves, keep their joints on the way, and are whole when they are set down.
+     * on what moves, keep their joints on the way, and are whole when they are set down. One also lies on a wall that stays
+     * behind; that part of it drops once it is set down.
      */
     @GameTest(template = "empty", batch = "lines_lifted", timeoutTicks = 200)
     public static void aMovingContraptionKeepsEveryLine(GameTestHelper helper) {
@@ -344,8 +353,9 @@ public final class LineGameTests {
         JsonObject parts = JsonParser.parseString("""
             {"2,0,2": "create:piston_extension_pole[facing=up]", "2,1,2": "create:sticky_mechanical_piston[facing=up,axis_along_first=true,state=retracted]",
              "2,2,2": "minecraft:stone", "3,2,2": "minecraft:stone", "4,2,2": "minecraft:stone", "4,3,2": "minecraft:stone",
-             "2,3,2": "neutron:crystal_conduit[down=true]", "3,3,2": "neutron:crystal_conduit[down=true,waterlogged=false]", "4,4,2": "neutron:crystal_conduit[down=true]",
-             "3,2,3": "neutron:crystal_conduit_half[face=north,side=up]", "4,2,3": "neutron:crystal_conduit_half[face=north,side=up]"}
+             "2,3,2": "neutron:crystal_conduit[down=true,north=true]", "3,3,2": "neutron:crystal_conduit[down=true,waterlogged=false]", "4,4,2": "neutron:crystal_conduit[down=true]",
+             "3,2,3": "neutron:crystal_conduit_half[face=north,side=up]", "4,2,3": "neutron:crystal_conduit_half[face=north,side=up]",
+             "2,3,1": "minecraft:stone"}
             """).getAsJsonObject();
         Map<BlockPos, BlockState> scene = scene(parts);
         scene.forEach((p, state) -> level.setBlock(helper.absolutePos(p), state, QUIET));
@@ -366,7 +376,7 @@ public final class LineGameTests {
                     continue;
                 }
                 lines.forEach(p -> {
-                    String got = joints(load.getContraptionWorld(), helper.absolutePos(p).subtract(load.anchor), d -> d);
+                    String got = joints(aboard(load), helper.absolutePos(p).subtract(load.anchor), d -> d);
                     helper.assertTrue(got.equals(wanted.get(p)), "on the way, the line at " + p + " joins " + got + ", wanted " + wanted.get(p));
                 });
                 seen[0] = true;
@@ -376,13 +386,73 @@ public final class LineGameTests {
             helper.assertTrue(seen[0], "nothing moved yet");
             helper.assertBlockPresent(Blocks.STONE, new BlockPos(4, 4, 2));
             lines.forEach(p -> {
-                helper.assertTrue(helper.getBlockState(p.above()).equals(scene.get(p)), "set down, " + scene.get(p) + " became " + helper.getBlockState(p.above()));
-                String got = joints(level, helper.absolutePos(p.above()), d -> d);
-                helper.assertTrue(got.equals(wanted.get(p)), "set down, the line at " + p.above() + " joins " + got + ", wanted " + wanted.get(p));
+                boolean split = p.equals(new BlockPos(2, 3, 2));
+                BlockState left = split ? scene.get(p).setValue(ConduitBlock.FACES.get(Direction.NORTH), false) : scene.get(p);
+                helper.assertTrue(helper.getBlockState(p.above()).equals(left), "set down, " + scene.get(p) + " became " + helper.getBlockState(p.above()) + ", wanted " + left);
+                String got = joints(level, helper.absolutePos(p.above()), d -> d), then = split ? "{down={east=0}}" : wanted.get(p);
+                helper.assertTrue(got.equals(then), "set down, the line at " + p.above() + " joins " + got + ", wanted " + then);
             });
-            int dropped = level.getEntitiesOfClass(ItemEntity.class, around).size();
-            helper.assertTrue(dropped == 0, dropped + " items fell off");
+            List<ItemEntity> dropped = level.getEntitiesOfClass(ItemEntity.class, around);
+            helper.assertTrue(dropped.size() == 1 && dropped.getFirst().getItem().is(BuildingBlocks.CRYSTAL_CONDUIT.get().asItem()) && dropped.getFirst().getItem().getCount() == 1, "only the line on the wall must fall, got " + dropped);
         });
+    }
+
+    /** The blocks a contraption carries, by their place in it. */
+    private static BlockGetter aboard(Contraption load) {
+        return new BlockGetter() {
+            @Override
+            public @Nullable BlockEntity getBlockEntity(BlockPos pos) {
+                return null;
+            }
+
+            @Override
+            public BlockState getBlockState(BlockPos pos) {
+                StructureTemplate.StructureBlockInfo block = load.getBlocks().get(pos);
+                return block == null ? Blocks.AIR.defaultBlockState() : block.state();
+            }
+
+            @Override
+            public FluidState getFluidState(BlockPos pos) {
+                return getBlockState(pos).getFluidState();
+            }
+
+            @Override
+            public int getHeight() {
+                return load.getBlocks().size();
+            }
+
+            @Override
+            public int getMinBuildHeight() {
+                return 0;
+            }
+        };
+    }
+
+    /** A bearing may turn a ship's part about any axis: each line then lies on the face its support has moved to, and nothing else about it changes. */
+    @GameTest(template = "empty", batch = "lines")
+    public static void linesTurnWithTheirBlocksAboutEveryAxis(GameTestHelper helper) {
+        List<BlockState> states = new ArrayList<>(BuildingBlocks.CRYSTAL_CONDUIT.get().getStateDefinition().getPossibleStates());
+        BuildingBlocks.CRYSTAL_CONDUIT_HALF.get().getStateDefinition().getPossibleStates().stream().filter(s -> s.getValue(ConduitBlock.Half.FACE).getAxis() != s.getValue(ConduitBlock.Half.SIDE).getAxis()).forEach(states::add);
+        for (Direction.Axis axis : Direction.Axis.values()) {
+            for (Rotation rotation : Rotation.values()) {
+                for (Mirror mirror : Mirror.values()) {
+                    StructureTransform transform = new StructureTransform(BlockPos.ZERO, axis, rotation, mirror);
+                    UnaryOperator<Direction> turn = way -> Direction.getNearest(Vec3.atLowerCornerOf(transform.applyWithoutOffset(new BlockPos(way.getNormal()))));
+                    for (BlockState state : states) {
+                        BlockState wanted = state;
+                        for (Direction way : Direction.values()) {
+                            wanted = state.hasProperty(ConduitBlock.Half.FACE) ? wanted : wanted.setValue(ConduitBlock.FACES.get(turn.apply(way)), state.getValue(ConduitBlock.FACES.get(way)));
+                        }
+                        if (state.hasProperty(ConduitBlock.Half.FACE)) {
+                            wanted = state.setValue(ConduitBlock.Half.FACE, turn.apply(state.getValue(ConduitBlock.Half.FACE))).setValue(ConduitBlock.Half.SIDE, turn.apply(state.getValue(ConduitBlock.Half.SIDE)));
+                        }
+                        BlockState got = transform.apply(state);
+                        helper.assertTrue(got.equals(wanted), state + " turned by " + rotation + " about " + axis + ", " + mirror + ": wanted " + wanted + ", got " + got);
+                    }
+                }
+            }
+        }
+        helper.succeed();
     }
 
     /** A click puts a line on the surface it hits; a second one in the same space takes the wall. A half lies along the nearest edge. */

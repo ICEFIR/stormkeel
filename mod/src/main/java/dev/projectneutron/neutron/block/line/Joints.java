@@ -53,12 +53,13 @@ public final class Joints {
      * support of one and its surface moved. A line that only shines differently changes no joint.
      */
     public static boolean moved(BlockGetter level, BlockPos pos, BlockState old, BlockState now) {
-        if (!strands(level, pos, old).equals(strands(level, pos, now))) {
+        if ((old.getBlock() instanceof LineBlock || now.getBlock() instanceof LineBlock) && !strands(level, pos, old).equals(strands(level, pos, now))) {
             return true;
         }
         for (Direction face : Direction.values()) {   // of the line's space, seen from the line
             BlockPos space = pos.relative(face.getOpposite());
-            if (strands(level, space, level.getBlockState(space)).stream().anyMatch(strand -> strand.face() == face)
+            BlockState near = level.getBlockState(space);
+            if (near.getBlock() instanceof LineBlock line && line.strands(level, space, near).stream().anyMatch(strand -> strand.face() == face)
                 && !Objects.equals(Surface.behind(level, space, face, old), Surface.behind(level, space, face, now))) {
                 return true;
             }
