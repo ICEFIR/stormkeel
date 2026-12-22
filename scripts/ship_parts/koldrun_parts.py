@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from ship_parts.block_grid import Blocks, join, once
+from ship_parts.block_grid import Blocks, Cell, join, once
 from ship_parts.block_mesh import BlockMesh
 from ship_parts.motion import Node, Pose, Travel, world_matrices
 from ship_parts.named_blocks import Named
@@ -22,6 +22,9 @@ class Ship:
     moving: set[str] = field(default_factory=set)
     nodes: list[Node] = field(default_factory=list)
     meshes: dict[str, BlockMesh] = field(default_factory=dict)
+    built: dict[str, tuple[Blocks, Cell]] = field(default_factory=dict)  # the blocks behind a mesh, and how far they were moved to its pivot
+    machines: dict[str, str] = field(default_factory=dict)     # meshes that are no blocks, and why
+    effects: dict[str, str] = field(default_factory=dict)      # features that are weather or fire, and why
     travel: Travel = field(default_factory=dict)  # least and most of a joint, by its `travel`
     over: dict[str, set[str]] = field(default_factory=dict)  # part: the parts it is let into
 
@@ -29,6 +32,12 @@ class Ship:
         once(self.parts, name, blocks)
         if moving:
             self.moving.add(name)
+
+    def carry(self, nodes: Iterable[Node], grids: dict[str, Blocks], about: tuple[float, float, float] = (0.0, 0.0, 0.0)) -> None:
+        """`drive` for what is made of blocks, each grid turning or sliding about the same point of its own."""
+        by = tuple(-v for v in about)
+        self.built |= {name: (g, by) for name, g in grids.items()}
+        self.drive(nodes, {name: g.mesh().moved(by) for name, g in grids.items()})
 
     def drive(self, nodes: Iterable[Node], meshes: dict[str, BlockMesh]) -> None:
         for name, mesh in meshes.items():
