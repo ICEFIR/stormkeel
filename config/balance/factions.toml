@@ -19,7 +19,8 @@ others = 0
 # All 17 factions, each exactly once. An `id` says what a faction is and never changes. Rename one with
 # `just faction-rename <id> "<new name>"`, which also updates the written pages.
 # `rank`: major, mid or minor; what each means is in docs/design/empires-politics-and-trade.md. Every empire
-# has two majors, one hawk and one trader (`role`), each with a capital (`town`), and two mids without one.
+# has two majors, one hawk and one trader (`role`), each with a capital (`town`), and two mids.
+# A mid has a district or yard in the capital of a major of its empire (`home`, that major's id), one mid per capital.
 # A faction without a `town` has none yet; its market carries the faction's name.
 [[faction]]
 id = "solaric_hawk"
@@ -34,12 +35,14 @@ id = "solaric_works"
 name = "Gantrel"
 empire = "solaric"
 rank = "mid"
+home = "solaric_hawk"
 
 [[faction]]
 id = "solaric_scholars"
 name = "Torveil"
 empire = "solaric"
 rank = "mid"
+home = "solaric_trader"
 
 [[faction]]
 id = "solaric_trader"
@@ -62,6 +65,7 @@ id = "koldrun_works"
 name = "Skoldrim"
 empire = "koldrun"
 rank = "mid"
+home = "koldrun_hawk"
 
 [[faction]]
 id = "koldrun_trader"
@@ -76,6 +80,7 @@ id = "koldrun_guard"
 name = "Galdward"
 empire = "koldrun"
 rank = "mid"
+home = "koldrun_trader"
 
 [[faction]]
 id = "ilora_hawk"
@@ -90,12 +95,14 @@ id = "ilora_scholars"
 name = "Vesperil"
 empire = "ilora"
 rank = "mid"
+home = "ilora_trader"
 
 [[faction]]
 id = "ilora_fleet"
 name = "Danelor"
 empire = "ilora"
 rank = "mid"
+home = "ilora_hawk"
 
 [[faction]]
 id = "ilora_trader"

@@ -72,6 +72,9 @@ pub struct FactionConfig {
     /// Majors only: one hawk and one trader per empire.
     #[serde(default)]
     pub role: Option<FactionRole>,
+    /// Mids only: id of the major in whose capital they have their district or yard.
+    #[serde(default)]
+    pub home: Option<String>,
     /// The capital of a major, the first town of a minor. Factions without one leave this out.
     #[serde(default)]
     pub town: Option<String>,
@@ -511,20 +514,31 @@ impl BalanceConfig {
             }
             let in_empire = f.empire != EmpireId::Independent;
             let fits = match f.rank {
-                FactionRank::Major => in_empire && f.role.is_some() && f.town.is_some(),
-                FactionRank::Mid => in_empire && f.role.is_none() && f.town.is_none(),
-                FactionRank::Minor => !in_empire && f.role.is_none(),
+                FactionRank::Major => in_empire && f.role.is_some() && f.town.is_some() && f.home.is_none(),
+                FactionRank::Mid => in_empire && f.role.is_none() && f.town.is_none() && f.home.is_some(),
+                FactionRank::Minor => !in_empire && f.role.is_none() && f.home.is_none(),
             };
             if !fits {
                 return Err(format!(
                     "factions.toml faction '{}' breaks the rules of its rank: a major has an empire, a role and a \
-                     capital; a mid has an empire but no role and no capital; a minor has no empire and no role",
+                     capital; a mid has an empire and a home but no role and no capital; a minor has no empire, no role and no home",
                     f.id
                 ));
             }
         }
         if let Some(bloc) = PowerBlocId::ALL.into_iter().find(|&b| !listed[b as usize]) {
             return Err(format!("factions.toml does not list faction '{}'", bloc.key()));
+        }
+        let mut hosts: Vec<&str> = Vec::new();
+        for (f, home) in self.factions.faction.iter().filter_map(|f| Some((f, f.home.as_deref()?))) {
+            let is_capital = |m: &FactionConfig| m.id == home && m.rank == FactionRank::Major && m.empire == f.empire;
+            if !self.factions.faction.iter().any(is_capital) {
+                return Err(format!("factions.toml faction '{}': home '{home}' is no major of its empire", f.id));
+            }
+            if hosts.contains(&home) {
+                return Err(format!("factions.toml: two mids live in the capital of '{home}'"));
+            }
+            hosts.push(home);
         }
         for empire in [EmpireId::Solaric, EmpireId::Koldrun, EmpireId::Ilora] {
             let count = |rank, role| {
@@ -897,6 +911,11 @@ mod tests {
         rejects(|f| f.faction[0].role = None, "major that leads nothing");
         rejects(|f| f.faction[0].role = Some(FactionRole::Trader), "two traders and no hawk");
         rejects(|f| f.faction[1].town = Some("A".into()), "mid with a capital");
+        rejects(|f| f.faction[1].home = None, "mid without a home");
+        rejects(|f| f.faction[1].home = Some("koldrun_hawk".into()), "home in another empire");
+        rejects(|f| f.faction[1].home = Some("solaric_scholars".into()), "home with a mid");
+        rejects(|f| f.faction[1].home = f.faction[2].home.clone(), "two mids in one capital");
+        rejects(|f| f.faction[0].home = Some("solaric_trader".into()), "major with a home elsewhere");
         rejects(|f| f.faction[1].empire = EmpireId::Koldrun, "three mids in one empire, one in another");
         rejects(|f| f.faction[16].empire = EmpireId::Solaric, "minor that belongs to an empire");
         rejects(|f| f.default_relation.same_empire = 1001, "default relation off the scale");

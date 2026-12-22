@@ -69,10 +69,12 @@ def page(data: dict) -> str:
         out.append("")
     out += ["## The factions", "", "What a rank means is in [ranks](empires-politics-and-trade.md#ranks).", "",
             "| Faction | Rank | Belongs to | Leads | Town |", "|---|---|---|---|---|"]
+    towns = {f["id"]: f["town"] for f in data["faction"] if "town" in f}
     leads = {"hawk": "War", "trader": "Trade"}
     for f in sorted(data["faction"], key=lambda f: list(RANKS).index(f["rank"])):
         realm = "—" if f["empire"] == "independent" else EMPIRES[f["empire"]][0]
-        out.append(f"| {f['name']} | {RANKS[f['rank']][0]} | {realm} | {leads.get(f.get('role'), '—')} | {f.get('town', '—')} |")
+        place = f"District in {towns[f['home']]}" if "home" in f else towns.get(f["id"], "—")
+        out.append(f"| {f['name']} | {RANKS[f['rank']][0]} | {realm} | {leads.get(f.get('role'), '—')} | {place} |")
     out.append("")
     out += ["## All other pairs", "", "The first line that fits a pair counts.", "", "| Pair | Start |", "|---|---:|",
             f"| {names['minor_raiders']} and anyone | {rest['raiders']} |",
