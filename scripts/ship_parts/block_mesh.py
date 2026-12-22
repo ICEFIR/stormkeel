@@ -146,7 +146,7 @@ class BlockMesh:
                                 rest = _clip(rest, axis, limit, not below)
                     pieces = [x for x in left if x]
                 gone.add(g.tobytes())
-                self.solids += [_faces(x) for x in pieces]
+                self.solids += [_faces(x) for x in pieces if len(x) > 3]  # a cut along a face leaves flat remains without matter
                 fans = [np.array([(f[0], f[i], f[i + 1]) for i in range(1, len(f) - 1)]) for x in pieces for f in x]
                 self.tris.setdefault(mat, []).extend(fans)
             self.quads[mat] = keep
