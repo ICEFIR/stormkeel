@@ -24,7 +24,7 @@ BASE: dict[str, RGB] = {
     "holdstone": (0.43, 0.408, 0.385),
     "ceramic": (0.85, 0.835, 0.815), "court_gold": (0.88, 0.66, 0.21), "vermilion": (0.66, 0.18, 0.11), "dusk": (0.38, 0.40, 0.46), "dusk_dark": (0.19, 0.215, 0.275),
     "sapphire": (0.17, 0.56, 0.74), "sapphire_off": (0.10, 0.15, 0.25), "crystal_amber": (0.82, 0.38, 0.05), "crystal_gold": (0.84, 0.70, 0.26),
-    "brass": (0.73, 0.535, 0.255), "canvas": (0.47, 0.085, 0.08),
+    "brass": (0.73, 0.535, 0.255), "canvas": (0.47, 0.085, 0.08), "cream": (0.86, 0.785, 0.65), "oxblood": (0.40, 0.08, 0.065),
 }
 
 
@@ -464,6 +464,21 @@ def red_canvas(seam: bool) -> Tile:
     return solid(g, "canvas", (0.62, 0.90, 1.0, 1.10, 1.34))
 
 
+def cream_plaster() -> Tile:
+    """Lime plaster, almost flat: a few long trowel marks and no joint, so a wall stays calm."""
+    g = Grid()
+    for x, y, w, ink in ((1, 2, 6, "d"), (9, 4, 5, "b"), (12, 7, 6, "d"), (3, 8, 5, "b"), (6, 11, 7, "d"), (13, 13, 5, "b"), (2, 14, 4, "d")):
+        g.box((x, x + w), (y, y + 1), ink)
+    return solid(g, "cream", (0.88, 0.925, 1.0, 1.045, 1.07))
+
+
+def oxblood_panel() -> Tile:
+    """Painted timber: a frame around one sunk panel, dark under its upper edge and light along its lower one."""
+    g = Grid("d").box((0, 16), (0, 1), "e").box((15, 16), (0, 16), "a").box((0, 16), (15, 16), "a")
+    g.box((3, 13), (3, 13), "c").box((3, 13), (3, 4), "a").box((3, 4), (3, 13), "b").box((12, 13), (4, 13), "e").box((4, 13), (12, 13), "e").box((6, 7), (6, 10), "b").box((9, 10), (7, 11), "b")
+    return solid(g, "oxblood", (0.60, 0.84, 1.0, 1.12, 1.38))
+
+
 TILES: dict[str, dict[str, Callable[[], Tile]]] = {
     "koldrun": {
         "riveted_bronze": riveted_bronze, "bronze_trim": bronze_trim, "riveted_iron": riveted_iron, "holdstone": holdstone, "holdstone_bricks": holdstone_bricks, "holdstone_pillar": holdstone_pillar, "holdstone_pillar_end": holdstone_pillar_end,
@@ -481,7 +496,7 @@ TILES: dict[str, dict[str, Callable[[], Tile]]] = {
         **{f"petal_glass_vein_{v}_{t}": (lambda v=v, t=t: petal_glass_vein(v, t)) for v in VEINS for t in PETAL},
         **{f"crystal_window_{k}{end}": (lambda k=k, end=end: crystal_window(k, bool(end))) for k in range(16) for end in ("", "_glow")},
     },
-    "solaric": {"brass_plate": brass_plate, "brass_window": brass_window, "red_canvas": lambda: red_canvas(False), "red_canvas_seam": lambda: red_canvas(True)},
+    "solaric": {"brass_plate": brass_plate, "brass_window": brass_window, "red_canvas": lambda: red_canvas(False), "red_canvas_seam": lambda: red_canvas(True), "cream_plaster": cream_plaster, "oxblood_panel": oxblood_panel},
 }
 
 

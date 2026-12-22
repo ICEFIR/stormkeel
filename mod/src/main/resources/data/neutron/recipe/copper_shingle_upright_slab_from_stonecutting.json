@@ -1,0 +1,10 @@
+{
+  "type": "minecraft:stonecutting",
+  "ingredient": {
+    "item": "create:waxed_copper_shingles"
+  },
+  "result": {
+    "id": "neutron:copper_shingle_upright_slab",
+    "count": 2
+  }
+}

@@ -28,6 +28,7 @@
     "neutron:brass_plate_stairs",
     "neutron:brass_plate_slab",
     "neutron:brass_plate_upright_slab",
-    "neutron:brass_plate_wall"
+    "neutron:brass_plate_wall",
+    "neutron:copper_shingle_upright_slab"
   ]
 }

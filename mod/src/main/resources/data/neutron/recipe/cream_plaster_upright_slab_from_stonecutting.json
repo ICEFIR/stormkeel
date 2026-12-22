@@ -1,0 +1,10 @@
+{
+  "type": "minecraft:stonecutting",
+  "ingredient": {
+    "item": "neutron:cream_plaster"
+  },
+  "result": {
+    "id": "neutron:cream_plaster_upright_slab",
+    "count": 2
+  }
+}

@@ -25,7 +25,7 @@ class Material(NamedTuple):
     id: str
     title: str
     shapes: tuple[str, ...]
-    recipe: Recipe
+    recipe: Recipe = Recipe((), {}, 0)   # of the full block
     cube: str = "all"          # all, column, foot, heat, lit, tone, lamps, vein, framed or seam: how the full block picks its textures
     end: str = ""              # texture of a column's ends
     pane_edge: str = ""
@@ -34,6 +34,7 @@ class Material(NamedTuple):
     stone_tool: bool = False   # needs at least a stone pickaxe
     cut_from: str = ""         # material a stonecutter also makes the full block from
     tool: str = "pickaxe"      # what mines it fastest
+    base: str = ""             # full block of the game or Create that these shapes belong to; its own texture is only pointed at, never copied
     cut_skin: str = ""         # texture of stairs and slabs, where that of the full block would be cut apart
 
 
@@ -77,6 +78,10 @@ BLOCKS: tuple[Material, ...] = (
     Material("brass_window", "Brass Window", ("block", "pane"), _r(4, "PGP", "GLG", "PGP", P=f"{NS}:brass_plate", G="glass", L="glowstone_dust"), pane_edge="brass_plate", light=13),
     Material("red_canvas", "Red Canvas", ("block", "slab", "upright_slab"), _r(8, "WWW", "WSW", "WWW", W="red_wool", S="string"), tool="axe"),
     Material("red_canvas_seam", "Red Canvas Seam", ("block", "slab", "upright_slab"), _r(8, "CCC", "CSC", "CCC", C=f"{NS}:red_canvas", S="string"), "seam", tool="axe"),
+    Material("cream_plaster", "Cream Plaster", ("block", "upright_slab"), _r(8, "CSC", "SCS", "CSC", C="calcite", S="smooth_sandstone")),
+    Material("oxblood_panel", "Oxblood Panel", ("block",), _r(8, "PPP", "PDP", "PPP", P="dark_oak_planks", D="red_dye"), tool="axe"),
+    Material("deepslate_tile", "Deepslate Tile", ("upright_slab",), base="minecraft:deepslate_tiles", cut_skin="minecraft:block/deepslate_tiles"),
+    Material("copper_shingle", "Copper Shingle", ("upright_slab",), stone_tool=True, base="create:waxed_copper_shingles", cut_skin="create:block/copper/copper_shingles"),
 )
 SHAPE_RECIPES = {"stairs": (("X  ", "XX ", "XXX"), 4), "slab": (("XXX",), 6), "upright_slab": (("X", "X", "X"), 6), "wall": (("XXX", "XXX"), 6), "trapdoor": (("XX", "XX"), 4), "pane": (("XXX", "XXX"), 16), "panel": (("XXX", "XXX"), 16)}
 CUT = {"stairs": 1, "slab": 2, "upright_slab": 2, "wall": 1, "trapdoor": 1}   # shapes a stonecutter also makes
@@ -88,6 +93,10 @@ WINDOW_PATTERNS = 6
 
 def block_id(m: Material, shape: str) -> str:
     return m.id if shape == "block" else f"{_one(m.id)}_{shape}"
+
+
+def full_block(m: Material) -> str:
+    return m.base or f"{NS}:{m.id}"
 
 
 def _one(name: str) -> str:
@@ -133,7 +142,7 @@ def find(name: str) -> tuple[Material, str] | None:
 
 
 def _tex(name: str) -> str:
-    return f"{NS}:block/{name}"
+    return name if ":" in name else f"{NS}:block/{name}"
 
 
 def _use(model: str, x: int = 0, y: int = 0, lock: bool = False, weight: int = 0) -> Json:
@@ -262,7 +271,7 @@ def _slab(m: Material) -> tuple[Json, dict[str, Json]]:
 
 def _whole(m: Material) -> dict[str, Json]:
     """Two halves of a material with its own cut texture make a block in that texture."""
-    return {m.cut_skin: _model("cube_all", {"all": m.cut_skin})} if m.cut_skin else {}
+    return {block_id(m, "upright_slab") + "_double" if m.base else m.cut_skin: _model("cube_all", {"all": m.cut_skin})} if m.cut_skin else {}
 
 
 def _upright_model(skin: dict[str, str], faces: Json) -> Json:
@@ -288,7 +297,7 @@ def _upright_slab(m: Material) -> tuple[Json, dict[str, Json]]:
         variants |= {"seam=level,side=double": _use(f"{name}_double"), "seam=upright,side=double": _use(f"{m.id}_upright")}
         return {"variants": variants}, {name: striped({}), f"{name}_upright": striped({"rotation": 90}), f"{name}_double": _model("cube_bottom_top", {"side": m.id, "top": plain, "bottom": plain})}
     model = _upright_model({"all": skin}, faces)
-    variants = {f"side={side}": _use(name, 0, 90 * i, lock=True) for i, side in enumerate(_SIDES)} | {"side=double": _use(skin)}
+    variants = {f"side={side}": _use(name, 0, 90 * i, lock=True) for i, side in enumerate(_SIDES)} | {"side=double": _use(f"{name}_double" if m.base else skin)}
     return {"variants": variants}, {name: model} | _whole(m)
 
 
@@ -368,7 +377,7 @@ def _shaped(r: Recipe, name: str) -> Json:
 
 
 def _cut(source: str, name: str, count: int) -> Json:
-    return {"type": "minecraft:stonecutting", "ingredient": {"item": f"{NS}:{source}"}, "result": {"id": f"{NS}:{name}", "count": count}}
+    return {"type": "minecraft:stonecutting", "ingredient": {"item": source}, "result": {"id": f"{NS}:{name}", "count": count}}
 
 
 def resources() -> dict[str, Json]:
@@ -386,12 +395,12 @@ def resources() -> dict[str, Json]:
             if shape == "block":
                 out[f"{data}/recipe/{name}.json"] = _shaped(m.recipe, name)
                 if m.cut_from:
-                    out[f"{data}/recipe/{name}_from_stonecutting.json"] = _cut(m.cut_from, name, 1)
+                    out[f"{data}/recipe/{name}_from_stonecutting.json"] = _cut(f"{NS}:{m.cut_from}", name, 1)
                 continue
             pattern, count = SHAPE_RECIPES[shape]
-            out[f"{data}/recipe/{name}.json"] = _shaped(Recipe(pattern, {"X": f"{NS}:{m.id}"}, count), name)
+            out[f"{data}/recipe/{name}.json"] = _shaped(Recipe(pattern, {"X": full_block(m)}, count), name)
             if shape in CUT:
-                out[f"{data}/recipe/{name}_from_stonecutting.json"] = _cut(m.id, name, CUT[shape])
+                out[f"{data}/recipe/{name}_from_stonecutting.json"] = _cut(full_block(m), name, CUT[shape])
     return out
 
 
