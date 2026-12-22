@@ -708,3 +708,28 @@ fn a_stuck_ship_notices_every_way_out() {
         assert_eq!(waits(&mut world), None);
     }
 }
+
+/// A ship that is stuck by a hair needs a larger copy of the ground. That copy begins elsewhere, and there a
+/// rounding decides otherwise. Whether something close by made it look again before must not matter.
+#[test]
+fn a_stuck_ship_remembers_nothing_from_an_older_copy() {
+    let ends = [false, true].map(|again| {
+        let mut world = one_layer(env());
+        let sent = (-12..12).flat_map(|x| (-12..12).map(move |z| air([x, 0, z])));
+        world.send_ground(&sent.collect::<Sent>()).unwrap();
+        world.edit_terrain(&[([8, 0, 8], Ground::Hard)]).unwrap();
+        let h = ship([1; 3], DVec3::new(8.0, 0.9, 8.0), DVec3::ZERO);
+        let h = world.insert(1, h).unwrap();
+        world.step().unwrap();
+        let stuck = Some(Waits::Inside([8, 0, 8]));
+        assert_eq!(world.get(h).unwrap().waits(), stuck);
+        world.get_mut(h).unwrap().vel.x = 700.0;
+        for ground in [Ground::Hard, Ground::Empty].into_iter().filter(|_| again) {
+            world.edit_terrain(&[([10, 0, 10], ground)]).unwrap();
+        }
+        let before = world.state_hash();
+        world.step().unwrap();
+        (before, world.state_hash(), world.get(h).unwrap().pos)
+    });
+    assert_eq!(ends[0], ends[1]);
+}

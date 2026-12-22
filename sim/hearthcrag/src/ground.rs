@@ -571,12 +571,20 @@ pub struct Piece {
     hollow: bool,
     /// Every section in it is known. If not, that has to be looked at again.
     whole: bool,
+    /// The last cell that was found inside the ship, and what the ship was then. Whatever changes the copy
+    /// drops it, so it is always what a fresh look would find. Even the same ground in a copy that begins
+    /// elsewhere may give another answer, by a rounding.
+    inside: Option<(Looked, [i32; 3])>,
 }
+
+/// All of a ship that decides what is inside it: how it lies, where its box begins, and its blocks.
+type Looked = (DMat3, DVec3, [i32; 3], u64);
 
 digested!(Piece { extent } skip {
     shape: "follows from the terrain",
     hollow: "only saves memory",
     whole: "only shortens a look",
+    inside: "what a fresh look would find",
 });
 
 impl Default for Piece {
@@ -586,6 +594,7 @@ impl Default for Piece {
             shape: Shape::target([0; 3]),
             hollow: true,
             whole: false,
+            inside: None,
         }
     }
 }
@@ -625,7 +634,7 @@ impl Piece {
             size: [0, 1, 2].map(|a| last[a] - first[a] + 1),
         };
         self.shape.clear_target([0; 3]);
-        (self.hollow, self.whole) = (true, true);
+        (self.hollow, self.whole, self.inside) = (true, true, None);
         for at in boxed(first, last) {
             // The grid is empty already, and most of a box is air.
             let section = terrain.section(at);
@@ -636,9 +645,8 @@ impl Piece {
         }
     }
 
-    /// Follows changes of the terrain, given all sections that look different now. Tells whether one was here.
-    pub(crate) fn follow(&mut self, terrain: &Terrain, changed: &Changed) -> bool {
-        let mut any = false;
+    /// Follows changes of the terrain, given all sections that look different now.
+    pub(crate) fn follow(&mut self, terrain: &Terrain, changed: &Changed) {
         // They come by rising x.
         let changed = &changed.0;
         let from = changed.partition_point(|c| c[0] < self.extent.first[0]);
@@ -647,13 +655,12 @@ impl Piece {
             if self.extent.holds([at, at]) {
                 self.copy(at, terrain.section(at));
                 self.whole &= terrain.knows(at);
-                any = true;
             }
         }
-        any
     }
 
     fn copy(&mut self, at: [i32; 3], section: &Section) {
+        self.inside = None;
         if self.hollow {
             if section.near == Layer::None {
                 return;
@@ -696,7 +703,25 @@ impl Piece {
             && self.shape.solid.get(c)
         {
             self.shape.dig(c);
+            self.inside = None;
         }
+    }
+
+    /// The cell of this ground that is inside a ship, by `look`, or as it was found before.
+    pub(crate) fn inside(
+        &mut self,
+        ship: Looked,
+        look: impl Fn(&Self) -> Option<[i32; 3]>,
+    ) -> Option<[i32; 3]> {
+        if let Some((was, cell)) = self.inside
+            && was == ship
+        {
+            debug_assert_eq!(look(self), Some(cell), "remembered something else");
+            return Some(cell);
+        }
+        let cell = look(self);
+        self.inside = cell.map(|cell| (ship, cell));
+        cell
     }
 }
 
@@ -807,7 +832,7 @@ pub(crate) mod tests {
                         terrain.send(sent[i].0, &sent[i].1, &mut changed);
                     }
                     terrain.make_ready(&mut changed);
-                    let follow = |p: &mut Piece| _ = p.follow(&terrain, &changed);
+                    let follow = |p: &mut Piece| p.follow(&terrain, &changed);
                     pieces.iter_mut().for_each(follow);
                     pieces.push(copy(&terrain, &mut roll));
                 }
@@ -819,7 +844,7 @@ pub(crate) mod tests {
                         terrain.set(at, [(within, to)].into_iter(), &mut changed, |_, _| {});
                     }
                     terrain.make_ready(&mut changed);
-                    let follow = |p: &mut Piece| _ = p.follow(&terrain, &changed);
+                    let follow = |p: &mut Piece| p.follow(&terrain, &changed);
                     pieces.iter_mut().for_each(follow);
                 }
                 pieces.push(copy(&terrain, &mut roll));

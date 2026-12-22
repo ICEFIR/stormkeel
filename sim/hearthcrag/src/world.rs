@@ -11,13 +11,13 @@ use rayon::prelude::*;
 
 use crate::body::{Body, Env, ShipMut};
 use crate::character::{Character, Near};
-use crate::contact::{Sample, cell_at, near_bricks, touches};
+use crate::contact::{Rigid, Sample, cell_at, near_bricks, touches};
 use crate::digest::{Digest, Digested};
 use crate::grid::{BRICK, Shape};
 pub use crate::ground::{Bits, Cells, Ground, Terrain, Waits};
 use crate::ground::{Changed, Piece};
 pub use crate::group::GROUND;
-use crate::group::{BUDGET, Group, Ledger, NEAR, Pair, PairState, relative};
+use crate::group::{BUDGET, Group, Ledger, NEAR, Pair, PairState};
 use crate::hull::{BIG_PART, Block, Damage, Hull, MAX_PARTS, Refused, SECTION};
 use crate::solver::FIXED;
 
@@ -83,8 +83,8 @@ fn limit(speed: f64) -> f64 {
 
 /// A cell of the ground that reaches into a ship, if its copy of the ground has one. Lying on it or beside it
 /// is no overlap, and neither is a rounding or the little that a ship at rest sinks in.
-fn ground_inside(body: &Body) -> Option<[i32; 3]> {
-    let (map, target) = relative(body, None);
+fn ground_inside(body: &Body, ground: &Piece) -> Option<[i32; 3]> {
+    let (map, target) = (body.frame().relative_to(&ground.frame()), &ground.shape);
     // Every block counts, not only those at the surface: something may be shut in.
     let solid = &body.hull.shape.solid;
     let mut balls = Shape::with_surface(solid.clone(), solid.clone());
@@ -120,7 +120,7 @@ fn ground_inside(body: &Body) -> Option<[i32; 3]> {
         let into = found.iter().filter(|t| t.gap < -0.1);
         deep = into.map(|t| cell_at(target, t.cell)).min();
     }
-    deep.map(|cell| body.ground.to_world(cell))
+    deep.map(|cell| ground.to_world(cell))
 }
 
 /// Work done in the last tick, for profiling and tests.
@@ -400,7 +400,7 @@ impl World {
     /// Adds a sound ship under an id that is free.
     fn admit(&mut self, id: u64, mut body: Box<Body>) -> SlotHandle {
         body.id = id;
-        (body.ground, body.waits, body.inside) = (Piece::default(), None, None);
+        (body.ground, body.waits) = (Piece::default(), None);
         body.note_pose();
         body.mark_sound();
         let index = self.free.pop().unwrap_or_else(|| {
@@ -507,9 +507,7 @@ impl World {
     fn follow_ground(&mut self, changed: &mut Changed, moved: &[Moved]) {
         self.terrain.make_ready(changed);
         for body in self.slots.iter_mut().filter_map(|s| s.body.as_mut()) {
-            if body.ground.follow(&self.terrain, changed) {
-                body.inside = None;
-            }
+            body.ground.follow(&self.terrain, changed);
         }
         if moved.is_empty() {
             return;
@@ -577,7 +575,7 @@ impl World {
         self.terrain = terrain;
         for slot in &mut self.slots {
             if let Some(body) = &mut slot.body {
-                (body.ground, body.inside) = (Piece::default(), None);
+                body.ground = Piece::default();
             }
         }
         self.forget_contacts(GROUND);
@@ -611,12 +609,11 @@ impl World {
                 if !body.ground.covers(lo, hi) {
                     body.ground.cut(terrain, lo - SPARE, hi + SPARE);
                 }
-                let (pos, rot) = (body.pos, body.rot);
-                let cell = match body.inside {
-                    Some((p, r, cell)) if (p, r) == (pos, rot) => Some(cell),
-                    _ => ground_inside(body),
-                };
-                body.inside = cell.map(|cell| (pos, rot, cell));
+                let Rigid { rot, shift } = body.frame();
+                let ship = (rot, shift, body.hull.origin, body.hull.fingerprint());
+                let mut ground = std::mem::take(&mut body.ground);
+                let cell = ground.inside(ship, |ground| ground_inside(body, ground));
+                body.ground = ground;
                 cell.map(Waits::Inside)
             };
             body.entered |= body.waits.is_none();
