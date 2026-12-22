@@ -2,26 +2,13 @@
 //!
 //! Two kinds of trouble are kept apart. Input that is *refused* changes nothing, and the world goes on. A
 //! *fault* is a panic or a bug: the world is spent, and only closing it still works. All numbers are
-//! little-endian; `EngineWorld.java` mirrors the layouts:
-//!
-//! ```text
-//! insert in    u32 abi, u32 0, u64 id, f64 position[3] attitude[4] velocity[3] spin[3], u32 materials,
-//!              u32 blocks; then per material u32 kg, u32 0, f64 strength, u64 key; then per block
-//!              i32 x y z, u32 number of the material, from 1
-//! insert out   u64 blocks, u64 fingerprint
-//! tick in      u32 abi, u32 commands, 24 bytes 0 (counts of edits, hits and loads to come); then per command
-//!              u64 ship, u32 kind, u32 0, f64[10]
-//! tick out     u32 abi, u32 ships, u64 tick, u32 microseconds, 12 bytes 0; then per ship, by rising id,
-//!              u64 id, u64 blocks, f64 mass position[3] attitude[4] centre[3] velocity[3] spin[3], u64 0
-//! after fault  u32 abi, u32 ships; then per ship u64 id
-//! records out  u32 abi, u32 ships, u64 tick; then per ship, by rising id, u64 id, Record::to_bytes
-//! ```
+//! little-endian and lie in the order of [`LAYOUT`], without gaps. Ships come by rising id.
 //!
 //! Positions are those of the ship's own (0, 0, 0). Velocities are those of the centre of mass, and
 //! `centre` says where it is in ship coordinates.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread::ThreadId;
 use std::time::Instant;
 
@@ -33,16 +20,43 @@ use hearthcrag::record::RECORD_BYTES;
 use hearthcrag::scenery::empty_sky;
 use hearthcrag::world::{Fault, MAX_SPEED, Unwelcome, World};
 use jni::JNIEnv;
-use jni::objects::{JByteBuffer, JClass};
+use jni::objects::{JByteBuffer, JClass, JMethodID};
+use jni::signature::{Primitive, ReturnType};
 use jni::sys::{jint, jlong};
 use neutron_sim::handles::SlotHandle;
 
 use crate::ranges_disjoint;
 
-/// Version of the layouts above.
-pub const SHIP_ABI: u32 = 1;
-/// What both sides compare at start: the version, the bytes of a command and those of a ship.
-pub const LAYOUT: i64 = (SHIP_ABI as i64) << 32 | (COMMAND_BYTES as i64) << 16 | SHIP_BYTES as i64;
+/// Every field of every buffer, in order. `EngineWorld.java` has the same text. The calls below read and
+/// write one field after the other, so whoever changes their order changes the text as well.
+///
+/// `insert` is followed by its materials and blocks, `tick` by its commands, `ticked` and `records` by their
+/// ships, and `fault` by ids. The numbers of a command are those of `helm` or `push`.
+pub const LAYOUT: &str = "\
+insert: abi u32, zero u32, id u64, position 3f64, attitude 4f64, velocity 3f64, spin 3f64, materials u32, blocks u32; \
+material: kg u32, zero u32, strength f64, key u64; \
+block: cell 3i32, material u32; \
+inserted: blocks u64, fingerprint u64; \
+tick: abi u32, commands u32, zero 3u64; \
+command: ship u64, kind u32, zero u32, numbers 10f64; \
+helm: velocity 3f64, facing 4f64, accel f64, turn f64, lift f64; \
+push: point 3f64, impulse 3f64, zero 4f64; \
+ticked: abi u32, ships u32, tick u64, micros u32, zero 3u32; \
+ship: id u64, blocks u64, mass f64, position 3f64, attitude 4f64, centre 3f64, velocity 3f64, spin 3f64, zero u64; \
+fault: abi u32, ships u32; \
+records: abi u32, ships u32, tick u64; \
+stored: id u64, record 196u8";
+
+/// Names the layout: FNV-1a of the text. It stands at the front of every buffer, and Java compares it when
+/// a world opens.
+pub const SHIP_ABI: u32 = {
+    let (text, mut hash, mut i) = (LAYOUT.as_bytes(), 0x811c_9dc5u32, 0);
+    while i < text.len() {
+        hash = (hash ^ text[i] as u32).wrapping_mul(0x0100_0193);
+        i += 1;
+    }
+    hash
+};
 pub const MAX_WORLDS: usize = 64;
 pub const MAX_THREADS: i32 = 64;
 pub const MAX_SHIPS: usize = 256;
@@ -82,7 +96,7 @@ pub enum Status {
     /// The caller was built for another layout.
     Abi = 1,
     /// A buffer is no direct one, is too short, or does not have the length its counts call for. Also:
-    /// two buffers overlap.
+    /// two buffers overlap, or the one for results is read-only.
     Size = 2,
     /// The world is spent.
     Fault = 3,
@@ -170,8 +184,8 @@ pub fn create(threads: i32) -> i64 {
             world: World::new(empty_sky(), env, threads as usize),
             spent: false,
             fail_next: false,
-            known: Vec::new(),
-            steered: Vec::new(),
+            known: Vec::with_capacity(MAX_SHIPS),
+            steered: Vec::with_capacity(MAX_SHIPS),
         }),
     });
     let mut slots = lock(&WORLDS);
@@ -331,7 +345,8 @@ pub fn insert(handle: i64, input: &[u8], out: &mut [u8]) -> Outcome {
             read.zeros::<4>().ok_or(bad)?;
             palette.strength[m] = read.share(f64::MAX).ok_or(bad)?;
             palette.key[m] = read.u64();
-            if palette.kg[m] == 0 || palette.strength[m] == 0.0 {
+            // Java has no unsigned numbers, so what is beyond theirs was a negative weight.
+            if palette.kg[m] == 0 || palette.kg[m] > i32::MAX as u32 || palette.strength[m] == 0.0 {
                 return Err(bad);
             }
         }
@@ -563,19 +578,44 @@ fn direct(env: &JNIEnv, buffer: &JByteBuffer, len: jint) -> Result<(*mut u8, usi
     Ok((start, len))
 }
 
+/// Refuses a buffer that Java may only read. Asks without taking any memory after the first time.
+fn writable(env: &mut JNIEnv, buffer: &JByteBuffer) -> Outcome {
+    static READ_ONLY: OnceLock<JMethodID> = OnceLock::new();
+    let size = Refusal(Status::Size, 0);
+    if buffer.is_null() {
+        return Err(size);
+    }
+    let method = match READ_ONLY.get() {
+        Some(method) => *method,
+        None => {
+            let found = env.get_method_id("java/nio/Buffer", "isReadOnly", "()Z");
+            *READ_ONLY.get_or_init(|| found.expect("java.nio.Buffer has isReadOnly"))
+        }
+    };
+    let boolean = ReturnType::Primitive(Primitive::Boolean);
+    // SAFETY: the method belongs to java.nio.Buffer, which is never unloaded and which every byte buffer is.
+    // It takes nothing and gives a boolean.
+    let answer = unsafe { env.call_method_unchecked(buffer, method, boolean, &[]) };
+    match answer.and_then(|v| v.z()) {
+        Ok(false) => Ok(()),
+        _ => Err(size),
+    }
+}
+
 fn with_buffers(
-    env: &JNIEnv,
+    env: &mut JNIEnv,
     (input, input_len): (&JByteBuffer, jint),
     (out, out_len): (&JByteBuffer, jint),
     call: impl FnOnce(&[u8], &mut [u8]) -> Outcome,
 ) -> Outcome {
     let (input, input_len) = direct(env, input, input_len)?;
+    writable(env, out)?;
     let (out, out_len) = direct(env, out, out_len)?;
     if !ranges_disjoint(input as usize, input_len, out as usize, out_len) {
         return refuse(Status::Size);
     }
-    // SAFETY: both ranges lie in direct buffers that live through the call, and they do not overlap. Java
-    // uses them on this thread only.
+    // SAFETY: both ranges lie in direct buffers that live through the call, they do not overlap, and `out` may
+    // be written. The native methods are private to `EngineWorld`, which uses its buffers on this thread only.
     let (input, out) = unsafe {
         (
             std::slice::from_raw_parts(input, input_len),
@@ -589,8 +629,8 @@ fn with_buffers(
 pub extern "system" fn Java_dev_projectneutron_neutron_ship_EngineWorld_nativeLayout(
     _env: JNIEnv,
     _class: JClass,
-) -> jlong {
-    LAYOUT
+) -> jint {
+    SHIP_ABI as jint
 }
 
 #[unsafe(no_mangle)]
@@ -613,7 +653,7 @@ pub extern "system" fn Java_dev_projectneutron_neutron_ship_EngineWorld_nativeCl
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_projectneutron_neutron_ship_EngineWorld_nativeInsert(
-    env: JNIEnv,
+    mut env: JNIEnv,
     _class: JClass,
     world: jlong,
     input: JByteBuffer,
@@ -622,12 +662,12 @@ pub extern "system" fn Java_dev_projectneutron_neutron_ship_EngineWorld_nativeIn
     out_len: jint,
 ) -> jlong {
     let call = |input: &[u8], out: &mut [u8]| insert(world, input, out);
-    guarded(|| with_buffers(&env, (&input, input_len), (&out, out_len), call))
+    guarded(|| with_buffers(&mut env, (&input, input_len), (&out, out_len), call))
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_projectneutron_neutron_ship_EngineWorld_nativeTick(
-    env: JNIEnv,
+    mut env: JNIEnv,
     _class: JClass,
     world: jlong,
     input: JByteBuffer,
@@ -636,7 +676,7 @@ pub extern "system" fn Java_dev_projectneutron_neutron_ship_EngineWorld_nativeTi
     out_len: jint,
 ) -> jlong {
     let call = |input: &[u8], out: &mut [u8]| tick(world, input, out);
-    guarded(|| with_buffers(&env, (&input, input_len), (&out, out_len), call))
+    guarded(|| with_buffers(&mut env, (&input, input_len), (&out, out_len), call))
 }
 
 #[unsafe(no_mangle)]
@@ -651,13 +691,14 @@ pub extern "system" fn Java_dev_projectneutron_neutron_ship_EngineWorld_nativeRe
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_projectneutron_neutron_ship_EngineWorld_nativeRecords(
-    env: JNIEnv,
+    mut env: JNIEnv,
     _class: JClass,
     world: jlong,
     out: JByteBuffer,
     out_len: jint,
 ) -> jlong {
     guarded(|| {
+        writable(&mut env, &out)?;
         let (out, out_len) = direct(&env, &out, out_len)?;
         // SAFETY: the range lies in a direct buffer that lives through the call and that Java uses on this
         // thread only.

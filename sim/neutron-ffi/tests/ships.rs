@@ -320,7 +320,7 @@ fn a_refused_ship_leaves_no_trace() {
     };
     let nan = f64::NAN;
     let cases = [
-        (change(&|p| p.abi = 9), Status::Abi, 0),
+        (change(&|p| p.abi ^= 1), Status::Abi, 0),
         (change(&|p| p.id = u64::MAX), Status::IdTaken, 0),
         (change(&|p| p.position[1] = nan), Status::Number, 0),
         (change(&|p| p.position[1] = 2e8), Status::Place, 0),
@@ -332,6 +332,12 @@ fn a_refused_ship_leaves_no_trace() {
         (change(&|p| p.blocks[2].1 = 0), Status::Material, 0),
         (change(&|p| p.blocks[2].1 = 200), Status::Material, 200),
         (change(&|p| p.materials[0].0 = 0), Status::Material, 1),
+        // A weight of -1 as Java writes it.
+        (
+            change(&|p| p.materials[0].0 = u32::MAX),
+            Status::Material,
+            1,
+        ),
         (change(&|p| p.materials[0].1 = nan), Status::Material, 1),
         (change(&|p| p.materials[0].1 = 0.0), Status::Material, 1),
         (
@@ -568,4 +574,36 @@ fn worlds_on_threads_of_their_own_run_side_by_side() {
         all.into_iter()
             .for_each(|t| assert_eq!(t.join().unwrap(), alone));
     });
+}
+
+/// The sizes that the code works with are those of the text.
+#[test]
+fn the_layout_adds_up() {
+    let size = |field: &str| {
+        let kind = field.split(' ').nth(1).unwrap();
+        let at = kind.find(['u', 'i', 'f']).unwrap();
+        let bits: usize = kind[at + 1..].parse().unwrap();
+        kind[..at].parse().unwrap_or(1) * bits / 8
+    };
+    let parts = LAYOUT.split("; ").map(|p| p.split_once(": ").unwrap());
+    let sizes: Vec<_> = parts
+        .map(|(name, fields)| (name, fields.split(", ").map(size).sum::<usize>()))
+        .collect();
+    let numbers = COMMAND_BYTES - 16;
+    let should = [
+        ("insert", INSERT_HEADER),
+        ("material", MATERIAL_BYTES),
+        ("block", BLOCK_BYTES),
+        ("inserted", INSERTED_BYTES),
+        ("tick", TICK_HEADER),
+        ("command", COMMAND_BYTES),
+        ("helm", numbers),
+        ("push", numbers),
+        ("ticked", TICK_HEADER),
+        ("ship", SHIP_BYTES),
+        ("fault", 8),
+        ("records", RECORDS_HEADER),
+        ("stored", STORED_BYTES),
+    ];
+    assert_eq!(sizes, should);
 }
