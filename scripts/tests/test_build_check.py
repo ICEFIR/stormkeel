@@ -259,6 +259,7 @@ class BuildCheck(unittest.TestCase):
         """A block carries only where the drawing shows it: its boxes and the drawn ones reach the same sides."""
         for name in {n.partition("[")[0] for k in TABLE.values() for n in k[1:] if n} | {*LINES}:
             family(name)
+        self.assertLessEqual({"plate", "steel", "canvas_seam", "cream", "iron"}, TABLE.keys())   # of all peoples, whatever was loaded before
         g = Blocks()
         for i, (kind, k) in enumerate(TABLE.items()):
             for j, shape in enumerate([s for s, name in (("cube", k.cube), ("slab", k.slab), ("half", k.half), ("stairs", k.stairs), ("wall", k.wall), ("own", k.other)) if name]):

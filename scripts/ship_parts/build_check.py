@@ -20,10 +20,11 @@ import numpy as np
 from ship_parts.block_grid import KINDS, LINES, SLOPES
 from ship_parts.block_mesh import BlockMesh
 from ship_parts.game_blocks import listed
+from ship_parts.solaric_blocks import SOLARIC
 from ship_parts.solaric_kit import HUMAN
 
 Cell = tuple[int, int, int]
-TABLE = {name: k for name, k in KINDS.items() if name in HUMAN or not k.cube or k.cube != k.other}  # the building materials, without the furniture of the houses
+TABLE = {name: k for name, k in KINDS.items() if name in HUMAN | SOLARIC or not k.cube or k.cube != k.other}  # the building materials, without the furniture of the houses
 CAP = 500_000
 SOLID, PARTIAL, HELD, FLUID = "solid", "partial", "needs support", "fluid"
 SIDES = ("north", "west", "south", "east")  # each a quarter turn to the left of the one before
@@ -54,7 +55,7 @@ FAMILIES: dict[str, tuple[str, dict[str, tuple[str, ...]]]] = {
 }
 CUBES = {"neutron:honeyglass": {"axis": ("y", "x", "z")}, "neutron:holdstone_pillar": {"axis": ("y", "x", "z")}, "neutron:ember_plate": {"heat": ("0", "1", "2", "3")},
          "neutron:ember_seam": {"facing": ("down", "up", *SIDES)}, "neutron:gold_trim": {"axis": ("y", "x", "z")}, "neutron:crystal_panel": {"lit": ("true", "false"), "tone": ("calm", "amber", "gold")}, "neutron:ember_line": {"glow": ("dull", "dark", "lit")}, "neutron:quenchglass": {"axis": ("y", "x", "z")},
-         "neutron:gallery_window": {"lights": ("white", "blue", "amber")}, "minecraft:stripped_dark_oak_log": {"axis": ("y", "x", "z")}, "minecraft:barrel": {"facing": (*SIDES, "up", "down"), "open": _OFF}}
+         "neutron:gallery_window": {"lights": ("white", "blue", "amber")}, "neutron:red_canvas_seam": {"axis": ("y", "x", "z")}, "minecraft:stripped_dark_oak_log": {"axis": ("y", "x", "z")}, "minecraft:barrel": {"facing": (*SIDES, "up", "down"), "open": _OFF}}
 LIT = {f"neutron:crystal_panel{shape}": {"lit": ("true", "false")} for shape in ("_slab", "_upright_slab")} | {"neutron:gallery_window_steep_slope": {"lights": ("blue", "white", "amber")}} | dict.fromkeys(("neutron:crystal_conduit", "neutron:crystal_conduit_half"), {"glow": ("2", "0", "1", "3")})  # these shine as well
 # Posts of a small model along the way it points, or along its axis: width, and from where to where. Half pixels are left out.
 POSTS = {"cut_crystal": ((12, 0, 5), (10, 5, 9), (7, 9, 15)), "base": ((10, 0, 2), (8, 2, 16)), "shaft": ((6, 0, 16),), "tip": ((6, 0, 8), (4, 8, 16)), "axle": ((6, 0, 16),), "drum": ((14, 0, 16),)}
