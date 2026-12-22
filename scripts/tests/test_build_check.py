@@ -3,20 +3,20 @@ from __future__ import annotations
 
 from collections import Counter
 import gzip
-from itertools import product
 import json
 from pathlib import Path
 import sys
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import numpy as np
 
 import joins_table
-from ship_parts.block_grid import Blocks, _outline
+from ship_parts.block_grid import Blocks, Kind, _outline
 from ship_parts.block_mesh import BlockMesh
-from ship_parts.build_check import CUBES, FAMILIES, LIT, PARTIAL, SOLID, TABLE, Machine, Moving, Placed, boxes, check, family, links, read, role, structure
+from ship_parts.build_check import PARTIAL, SOLID, TABLE, Machine, Moving, Placed, boxes, check, family, links, read, role, structure
 from ship_parts.koldrun_escort import escort
 from ship_parts.koldrun_parts import Ship
 from ship_parts.koldrun_ship import placed
@@ -92,23 +92,34 @@ class BuildCheck(unittest.TestCase):
 
     def test_every_state_joins_as_the_game_says(self) -> None:
         """`joins_by_the_game.json` holds the game's own answers for a block beside and above; `just joins-table` asks again."""
-        kept, asked = json.loads(joins_table.KEPT.read_text()), 0
+        kept = json.loads(joins_table.KEPT.read_text())
+        self.assertEqual(self.unasked(kept["asked"]), [], "run `just joins-table`")
         fence, bars, wall = "minecraft:dark_oak_fence", "create:andesite_bars", "minecraft:cobbled_deepslate_wall"
         bit = lambda yes: "1" if yes else "0"
         for plain in joins_table.ids():
-            kin = family(plain)
-            values = CUBES.get(plain, {}) if kin == "cube" else FAMILIES[kin][1] | LIT.get(plain, {})
-            for pick in product(*values.values()):
-                state = f"{plain}[{','.join(f'{k}={v}' for k, v in zip(values, pick))}]" if values else plain
-                said = kept.get(joins_table.key(state, by_family=False), kept.get(joins_table.key(state)))
-                self.assertIsNotNone(said, f"the game was never asked about {state}: run `just joins-table`")
+            for state in joins_table.states(plain):
+                said = kept["answers"].get(joins_table.key(state, by_family=False), kept["answers"].get(joins_table.key(state)))
                 joined = lambda what, **around: links({(0, 0, 0): what} | {AROUND[side]: s for side, s in around.items()}, (0, 0, 0))
                 beside = "".join(bit(joined(what, east=state)["east"] not in ("none", "false")) for what in (fence, bars, wall))
                 line, cross = joined(wall, up=state, east=IRON, west=IRON), joined(wall, up=state, east=IRON, west=IRON, north=IRON, south=IRON)
                 above = bit(line["up"] == "true") + "".join(bit(cross[side] == "tall") for side in ("north", "west", "south", "east")) + bit(cross["up"] == "true")
                 self.assertEqual(f"{beside} {above}", said, state)
-                asked += 1
-        self.assertGreater(asked, 1000)
+
+    @staticmethod
+    def unasked(asked: dict[str, int]) -> list[str]:
+        """Blocks of which the game answered for other states than the table has today."""
+        today = {plain: len(joins_table.states(plain)) for plain in joins_table.ids()}
+        return sorted(plain for plain in asked.keys() | today.keys() if asked.get(plain) != today.get(plain))
+
+    def test_the_kept_answers_show_which_blocks_were_asked(self) -> None:
+        """Packed answers of one block cover its whole family, so only the list tells that the others were asked too."""
+        asked = json.loads(joins_table.KEPT.read_text())["asked"]
+        wall = "neutron:brass_plate_wall"
+        self.assertEqual(self.unasked({k: v for k, v in asked.items() if k != wall}), [wall])
+        self.assertEqual(self.unasked(asked | {wall: asked[wall] - 1}), [wall])
+        self.assertEqual(self.unasked(asked | {"neutron:invented_wall": 162}), ["neutron:invented_wall"])
+        with mock.patch.dict(TABLE, {"invented": Kind("wall", "neutron:invented")}), mock.patch.object(joins_table, "states", lambda plain: [plain] * asked.get(plain, 1)):
+            self.assertEqual(self.unasked(asked), ["neutron:invented"])
 
     def test_joins_are_judged_from_the_whole_state_of_a_neighbour(self) -> None:
         base, fence = [((0, 0, 0), IRON, "row"), ((1, 0, 0), IRON, "row")], "minecraft:dark_oak_fence"

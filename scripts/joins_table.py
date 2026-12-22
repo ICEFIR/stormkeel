@@ -1,23 +1,33 @@
 """The game's own answers to how its blocks join, for the test of the block check: `just joins-table`.
 
 `ids <file>` writes the ship blocks that the game shall answer for. `keep <file>` packs its answers into `joins_by_the_game.json`
-beside the tests: states of one family that say the same are kept once, under the family's name.
+beside the tests: states of one family that say the same are kept once, under the family's name. Beside them stands how many
+states of each block the game answered for.
 """
 from __future__ import annotations
 
+from collections import Counter
+from itertools import product
 import json
 from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from ship_parts.build_check import FLUIDS, TABLE, read
+from ship_parts.build_check import CUBES, FAMILIES, FLUIDS, LIT, TABLE, family, read
 
 KEPT = Path(__file__).with_name("tests") / "joins_by_the_game.json"
 
 
 def ids() -> list[str]:
     return sorted({n.partition("[")[0] for k in TABLE.values() for n in k[1:] if n} | set(FLUIDS))
+
+
+def states(plain: str) -> list[str]:
+    """Every state that a ship may have of a block, written in full."""
+    kin = family(plain)
+    values = CUBES.get(plain, {}) if kin == "cube" else FAMILIES[kin][1] | LIT.get(plain, {})
+    return [f"{plain}[{','.join(f'{k}={v}' for k, v in zip(values, pick))}]" for pick in product(*values.values())] if values else [plain]
 
 
 def key(state: str, by_family: bool = True) -> str:
@@ -52,6 +62,7 @@ if __name__ == "__main__":
     if what == "ids":
         file.write_text("\n".join(ids()) + "\n")
     else:
-        kept = packed(answers(Path(f"{file}.out").read_text().splitlines()))
-        KEPT.write_text("{\n" + ",\n".join(f"{json.dumps(k)}: {json.dumps(v)}" for k, v in kept.items()) + "\n}\n")
-        print(f"{KEPT.name}: {len(kept)} answers")
+        rows = answers(Path(f"{file}.out").read_text().splitlines())
+        kept = {"asked": dict(sorted(Counter(state.partition("[")[0] for state in rows).items())), "answers": packed(rows)}
+        KEPT.write_text("{" + ",".join(f"\n{json.dumps(part)}: {{\n" + ",\n".join(f"{json.dumps(k)}: {json.dumps(v)}" for k, v in table.items()) + "\n}" for part, table in kept.items()) + "\n}\n")
+        print(f"{KEPT.name}: {len(rows)} states of {len(kept['asked'])} blocks, {len(kept['answers'])} answers")
