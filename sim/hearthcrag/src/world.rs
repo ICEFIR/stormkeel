@@ -17,7 +17,7 @@ use crate::grid::{BRICK, Shape};
 pub use crate::ground::{Bits, Cells, Ground, Terrain, Waits};
 use crate::ground::{Changed, Piece};
 pub use crate::group::GROUND;
-use crate::group::{BUDGET, Group, Ledger, NEAR, Pair, PairState, relative};
+use crate::group::{BUDGET, Group, Ledger, NEAR, Pair, PairState};
 use crate::hull::{BIG_PART, Block, Damage, Hull, MAX_PARTS, Refused, SECTION};
 use crate::solver::FIXED;
 
@@ -83,8 +83,8 @@ fn limit(speed: f64) -> f64 {
 
 /// A cell of the ground that reaches into a ship, if its copy of the ground has one. Lying on it or beside it
 /// is no overlap, and neither is a rounding or the little that a ship at rest sinks in.
-fn ground_inside(body: &Body) -> Option<[i32; 3]> {
-    let (map, target) = relative(body, None);
+fn ground_inside(body: &Body, ground: &Piece) -> Option<[i32; 3]> {
+    let (map, target) = (body.frame().relative_to(&ground.frame()), &ground.shape);
     // Every block counts, not only those at the surface: something may be shut in.
     let solid = &body.hull.shape.solid;
     let mut balls = Shape::with_surface(solid.clone(), solid.clone());
@@ -120,7 +120,7 @@ fn ground_inside(body: &Body) -> Option<[i32; 3]> {
         let into = found.iter().filter(|t| t.gap < -0.1);
         deep = into.map(|t| cell_at(target, t.cell)).min();
     }
-    deep.map(|cell| body.ground.to_world(cell))
+    deep.map(|cell| ground.to_world(cell))
 }
 
 /// Work done in the last tick, for profiling and tests.
@@ -609,7 +609,10 @@ impl World {
                 if !body.ground.covers(lo, hi) {
                     body.ground.cut(terrain, lo - SPARE, hi + SPARE);
                 }
-                ground_inside(body).map(Waits::Inside)
+                let mut ground = std::mem::take(&mut body.ground);
+                let cell = ground.inside(body.frame(), |ground| ground_inside(body, ground));
+                body.ground = ground;
+                cell.map(Waits::Inside)
             };
             body.entered |= body.waits.is_none();
             if body.waits.is_some() {

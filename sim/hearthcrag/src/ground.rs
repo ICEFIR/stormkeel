@@ -571,12 +571,17 @@ pub struct Piece {
     hollow: bool,
     /// Every section in it is known. If not, that has to be looked at again.
     whole: bool,
+    /// The last cell that was found inside the ship, and how the ship lay then. Whatever changes the copy or
+    /// the ship's blocks drops it, so it is always what a fresh look would find. Even the same ground in a
+    /// copy that begins elsewhere may give another answer, by a rounding.
+    inside: Option<(Rigid, [i32; 3])>,
 }
 
 digested!(Piece { extent } skip {
     shape: "follows from the terrain",
     hollow: "only saves memory",
     whole: "only shortens a look",
+    inside: "what a fresh look would find",
 });
 
 impl Default for Piece {
@@ -586,6 +591,7 @@ impl Default for Piece {
             shape: Shape::target([0; 3]),
             hollow: true,
             whole: false,
+            inside: None,
         }
     }
 }
@@ -625,9 +631,11 @@ impl Piece {
             size: [0, 1, 2].map(|a| last[a] - first[a] + 1),
         };
         self.shape.clear_target([0; 3]);
-        (self.hollow, self.whole) = (true, true);
+        (self.hollow, self.whole, self.inside) = (true, true, None);
         for at in boxed(first, last) {
-            if let Some(section) = terrain.sections.get(&Key(at)) {
+            // The grid is empty already, and most of a box is air.
+            let section = terrain.section(at);
+            if section.near != Layer::None {
                 self.copy(at, section);
             }
             self.whole &= terrain.knows(at);
@@ -649,6 +657,7 @@ impl Piece {
     }
 
     fn copy(&mut self, at: [i32; 3], section: &Section) {
+        self.inside = None;
         if self.hollow {
             if section.near == Layer::None {
                 return;
@@ -691,7 +700,32 @@ impl Piece {
             && self.shape.solid.get(c)
         {
             self.shape.dig(c);
+            self.inside = None;
         }
+    }
+
+    /// To be called whenever the ship's blocks change. No sum over them would do instead: it can stay the
+    /// same when a block goes.
+    pub(crate) fn forget_inside(&mut self) {
+        self.inside = None;
+    }
+
+    /// The cell of this ground that is inside a ship that lies like this, by `look`, or as it was found
+    /// before.
+    pub(crate) fn inside(
+        &mut self,
+        ship: Rigid,
+        look: impl Fn(&Self) -> Option<[i32; 3]>,
+    ) -> Option<[i32; 3]> {
+        if let Some((was, cell)) = self.inside
+            && was == ship
+        {
+            debug_assert_eq!(look(self), Some(cell), "remembered something else");
+            return Some(cell);
+        }
+        let cell = look(self);
+        self.inside = cell.map(|cell| (ship, cell));
+        cell
     }
 }
 

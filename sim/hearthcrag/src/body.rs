@@ -317,6 +317,7 @@ impl Body {
     /// Follows a change of blocks or loads. Every point of the ship keeps its velocity. What the host wrote
     /// has to have come through [`Body::enter`] before.
     pub(crate) fn follow_hull(&mut self) {
+        self.ground.forget_inside();
         let old = self.com;
         let untouched = self.is_where_seen();
         self.refresh();
