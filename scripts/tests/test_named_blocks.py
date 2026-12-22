@@ -34,11 +34,13 @@ class NamedBlocksTest(unittest.TestCase):
     def test_what_must_be_seen_is_refused_when_all_of_it_is_covered(self):
         sign = Named()
         sign.pen("sign", shown=(0, -1, 0)).fill((0, 2), (0, 1), (0, 1), "iron")
+        flooded = Named()
+        flooded.pen("sign", shown=(0, -1, 0), under_lava=True).fill((0, 2), (0, 1), (0, 1), "iron")
         for turns, mirror, way in ((0, False, (0, -1)), (1, False, (1, 0)), (0, True, (0, 1))):
-            whole = Named()
-            whole.place((sign.mirrored() if mirror else sign).said("here"), (0, 0, 0), turns)
-            cells = list(whole.cells)
-            for covered, kind, seen in ((1, "tile", True), (2, "tile", False), (2, "melt", True)):  # lava comes and goes
+            for g, covered, kind, seen in ((sign, 1, "tile", True), (sign, 2, "tile", False), (sign, 1, "melt", True), (sign, 2, "melt", False), (flooded, 2, "melt", True), (flooded, 2, "tile", False)):
+                whole = Named()
+                whole.place((g.mirrored() if mirror else g).said("here"), (0, 0, 0), turns)
+                cells = list(whole.cells)
                 ship = Named()
                 ship.cells.update(whole.cells)
                 for x, y, z in cells[:covered]:
