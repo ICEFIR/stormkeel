@@ -129,7 +129,7 @@ public final class BuildingBlockGameTests {
     @GameTest(template = "empty")
     public static void everyBuildingBlockIsMinedWithItsOwnTool(GameTestHelper helper) {
         Set<String> byHand = Set.of("blossom_lamp", "crystal_conduit", "crystal_conduit_half", "vermilion_line", "vermilion_border", "gold_line", "gold_border", "honeyglass", "honeyglass_pane", "quenchglass", "quenchglass_pane", "hearth_window_pane", "brass_window_pane", "petal_glass", "petal_glass_panel", "petal_glass_vein",
-            "red_canvas", "red_canvas_slab", "red_canvas_upright_slab", "red_canvas_seam", "red_canvas_seam_slab", "red_canvas_seam_upright_slab", "oxblood_panel");
+            "red_canvas", "red_canvas_slab", "red_canvas_upright_slab", "crimson_canvas", "red_canvas_seam", "red_canvas_seam_slab", "red_canvas_seam_upright_slab", "oxblood_panel");
         ItemStack wood = new ItemStack(Items.WOODEN_PICKAXE);
         ItemStack stone = new ItemStack(Items.STONE_PICKAXE);
         for (DeferredBlock<? extends Block> block : BuildingBlocks.all()) {
@@ -262,7 +262,7 @@ public final class BuildingBlockGameTests {
     }
 
     /** Once light has settled, wing glass has full daylight and its own glow at its foot and its tip. */
-    @GameTest(template = "empty")
+    @GameTest(template = "empty", timeoutTicks = 600)   // light takes longer beside a large ship in the same server
     public static void wingGlassIsLitFromFootToTip(GameTestHelper helper) {
         List<Block> wings = List.of(BuildingBlocks.PETAL_GLASS_PANEL.get(), BuildingBlocks.PETAL_GLASS.get());
         for (int y = 1; y <= 4; y++) {
@@ -270,7 +270,7 @@ public final class BuildingBlockGameTests {
                 helper.setBlock(new BlockPos(1 + 2 * i, y, 2), wings.get(i));
             }
         }
-        helper.runAfterDelay(40, () -> {
+        helper.succeedWhen(() -> {
             for (int i = 0; i < wings.size(); i++) {
                 for (int y : new int[] {1, 4}) {   // tests beside this one may add light, never take it
                     BlockPos front = helper.absolutePos(new BlockPos(1 + 2 * i, y, 1));
@@ -279,7 +279,6 @@ public final class BuildingBlockGameTests {
                     helper.assertTrue(sky == 15 && glow >= 5, wings.get(i) + " at height " + y + ": sky " + sky + ", glow " + glow);
                 }
             }
-            helper.succeed();
         });
     }
 

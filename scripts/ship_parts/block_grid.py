@@ -13,6 +13,7 @@ import numpy as np
 
 from ship_parts.block_mesh import BlockMesh
 from ship_parts.dwarven_kit import Range, noise
+from ship_parts.forge_lava import LOOKS
 from ship_parts.game_blocks import real
 
 SOUTH, EAST, NORTH, WEST = range(4)
@@ -54,7 +55,7 @@ KINDS: dict[str, Kind] = {
     "roof": _family("roof", "neutron:holdstone_brick"),
     "paving": Kind("wall", "neutron:holdstone"),
     "base": _family("base", "create:cut_scoria", "create:cut_scoria"),
-    "gilt": Kind("gilt", "neutron:riveted_bronze", "neutron:riveted_bronze_slab", "neutron:riveted_bronze_stairs", "neutron:riveted_bronze_wall"),
+    "gilt": Kind("gilt", "neutron:riveted_bronze", "neutron:riveted_bronze_slab", "neutron:riveted_bronze_stairs", "neutron:riveted_bronze_wall", half="neutron:riveted_bronze_upright_slab"),
     "gilt_dk": Kind("gilt_dk", "neutron:riveted_bronze"),
     "rust": Kind("rust", "create:weathered_iron_block"),
     "hull_lt": _family("hull_lt", "minecraft:deepslate_tile"),
@@ -63,25 +64,26 @@ KINDS: dict[str, Kind] = {
     "basalt": _family("basalt", "minecraft:polished_blackstone_brick"),
     "basalt_worn": Kind("basalt_lt", "minecraft:cracked_polished_blackstone_bricks"),
     "basalt_dk": _family("basalt_dk", "minecraft:blackstone", "minecraft:blackstone"),
-    "brass": Kind("trim", "neutron:riveted_bronze", "neutron:riveted_bronze_slab", "neutron:riveted_bronze_stairs", "neutron:riveted_bronze_wall"),
-    "casing": Kind("trim_dk", "neutron:bronze_trim", "neutron:bronze_trim_slab", "neutron:bronze_trim_stairs"),
+    "brass": Kind("trim", "neutron:riveted_bronze", "neutron:riveted_bronze_slab", "neutron:riveted_bronze_stairs", "neutron:riveted_bronze_wall", half="neutron:riveted_bronze_upright_slab"),
+    "casing": Kind("trim_dk", "neutron:bronze_trim", "neutron:bronze_trim_slab", "neutron:bronze_trim_stairs", half="neutron:bronze_trim_upright_slab"),
     "hoop": Kind("hoop", "neutron:riveted_bronze", "neutron:riveted_bronze_slab"),
     "hoop_dk": Kind("hoop_dk", "neutron:bronze_trim", "neutron:bronze_trim_slab"),
     "barrel": Kind("crate", "minecraft:barrel"),
-    "iron": Kind("iron_plate", "neutron:riveted_iron", "neutron:riveted_iron_slab", "neutron:riveted_iron_stairs", "neutron:riveted_iron_wall"),
-    "iron_worn": Kind("iron_worn", "create:industrial_iron_block", "neutron:riveted_iron_slab", "neutron:riveted_iron_stairs"),
-    "copper": Kind("copper", "minecraft:waxed_cut_copper", "minecraft:waxed_cut_copper_slab", "minecraft:waxed_cut_copper_stairs"),
+    "iron": Kind("iron_plate", "neutron:riveted_iron", "neutron:riveted_iron_slab", "neutron:riveted_iron_stairs", "neutron:riveted_iron_wall", half="neutron:riveted_iron_upright_slab"),
+    "iron_worn": Kind("iron_worn", "neutron:riveted_iron", "neutron:riveted_iron_slab", "neutron:riveted_iron_stairs", half="neutron:riveted_iron_upright_slab"),
+    "copper": Kind("trim_dk", "neutron:bronze_trim", "neutron:bronze_trim_slab", "neutron:bronze_trim_stairs"),  # pipes: the game's copper turns pink in evening light
     "plank": Kind("plank", "minecraft:spruce_planks", "minecraft:spruce_slab", "minecraft:spruce_stairs"),
     "timber": Kind("timber", "minecraft:spruce_planks", "minecraft:spruce_slab", "minecraft:spruce_stairs"),
     "glow": Kind("window", "minecraft:shroomlight"),
     "core": Kind("core", "minecraft:shroomlight"),
     "lava": Kind("lava", "minecraft:magma_block"),
+    **{look: Kind(look, "minecraft:lava") for look in LOOKS},  # forge lava: a lake, falls and streams
     "crack": Kind("crack", "neutron:ember_seam[facing=down]"),      # a dark plate with one glowing line along its foot
     "crack_x": Kind("crack_x", "neutron:ember_seam[facing=east]"),  # the same block with its glowing foot towards the stern, for rings round an engine
-    "ember": Kind("ember", "minecraft:magma_block"),
+    "ember": Kind("ember", "neutron:ember_line[glow=dull]"),
     "honey": Kind("honey", "neutron:honeyglass"),
-    "cyan": Kind("cyan", "minecraft:sea_lantern"),
-    "seam": Kind("seam", "neutron:ember_plate[heat=3]"),
+    "cyan": Kind("cyan", "neutron:quenchglass[axis=x]"),
+    "seam": Kind("seam", "neutron:ember_line[glow=lit]"),
     "bars": Kind("iron_dk", other="create:andesite_bars"),
     "joist": Kind("oak_dk", "minecraft:dark_oak_planks", "minecraft:dark_oak_slab", "minecraft:dark_oak_stairs"),
     "fence": Kind("oak_dk", other="minecraft:dark_oak_fence"),
@@ -114,10 +116,13 @@ ILORA_KINDS: dict[str, Kind] = {  # the fae fleet
 }
 
 
+LINES = ("neutron:crystal_conduit", "neutron:crystal_conduit_half")  # thin lines on a surface, see `lines`
+
+
 def used_ids() -> set[str]:
     """Every block our builds may place, whichever parts of them are loaded."""
     from ship_parts.solaric_kit import THINGS   # adds the kinds of the harbour
-    return {f"minecraft:{name}" if ":" not in name else name for name in THINGS} | {name.partition("[")[0] for k in KINDS.values() for name in k[1:] if name}
+    return {*LINES} | {f"minecraft:{name}" if ":" not in name else name for name in THINGS} | {name.partition("[")[0] for k in KINDS.values() for name in k[1:] if name}
 
 
 class Block(NamedTuple):
@@ -176,6 +181,24 @@ def join(parts: dict[str, "Blocks"], over: dict[str, set[str]] | None = None) ->
             else:
                 owner[cell] = name
     return g
+
+
+def floating(g: "Blocks") -> set[Cell]:
+    """Cells with no chain of neighbours to the largest connected piece."""
+    left = {c for c, b in g.cells.items() if b is not AIR}
+    groups = []
+    while left:
+        stack = [left.pop()]
+        group = set(stack)
+        while stack:
+            x, y, z = stack.pop()
+            for c in ((x + 1, y, z), (x - 1, y, z), (x, y + 1, z), (x, y - 1, z), (x, y, z + 1), (x, y, z - 1)):
+                if c in left:
+                    left.remove(c)
+                    group.add(c)
+                    stack.append(c)
+        groups.append(group)
+    return set().union(*sorted(groups, key=len)[:-1])
 
 
 class Blocks:

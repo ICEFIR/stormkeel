@@ -25,7 +25,7 @@ BASE: dict[str, RGB] = {
     "holdstone": (0.43, 0.408, 0.385),
     "ceramic": (0.85, 0.835, 0.815), "court_gold": (0.88, 0.66, 0.21), "vermilion": (0.66, 0.18, 0.11), "dusk": (0.38, 0.40, 0.46), "dusk_dark": (0.19, 0.215, 0.275),
     "sapphire": (0.17, 0.56, 0.74), "sapphire_off": (0.10, 0.15, 0.25), "crystal_amber": (0.82, 0.38, 0.05), "crystal_gold": (0.84, 0.70, 0.26),
-    "brass": (0.73, 0.535, 0.255), "canvas": (0.47, 0.085, 0.08), "cream": (0.86, 0.785, 0.65), "oxblood": (0.40, 0.08, 0.065),
+    "brass": (0.73, 0.535, 0.255), "canvas": (0.47, 0.085, 0.08), "crimson": (0.302, 0.027, 0.020), "cream": (0.86, 0.785, 0.65), "oxblood": (0.40, 0.08, 0.065),
 }
 
 
@@ -739,7 +739,7 @@ def brass_window() -> Tile:
     return solid(g, "brass", METAL, {"o": rgba((0.84, 0.42, 0.08)), "p": rgba((0.98, 0.64, 0.20)), "q": rgba((1.0, 0.80, 0.42))})
 
 
-def red_canvas(seam: bool) -> Tile:
+def red_canvas(seam: bool, base: str = "canvas") -> Tile:
     """Plain weave of threads two pixels wide; a seam is a stitched band along the middle, alike from either side."""
     g = Grid()
     for y in range(N):
@@ -750,7 +750,7 @@ def red_canvas(seam: bool) -> Tile:
         g.box((0, 16), (6, 7), "a").box((0, 16), (7, 9), "e").box((0, 16), (9, 10), "a")
         for x in (1, 5, 10, 14):
             g.dots("b", (x, 7), (x, 8))
-    return solid(g, "canvas", (0.62, 0.90, 1.0, 1.10, 1.34))
+    return solid(g, base, (0.62, 0.90, 1.0, 1.10, 1.34))
 
 
 def cream_plaster() -> Tile:
@@ -790,7 +790,7 @@ TILES: dict[str, dict[str, Callable[[], Tile]]] = {
         **{f"petal_glass_vein_{v}_{t}": (lambda v=v, t=t: petal_glass_vein(v, t)) for v in VEINS for t in PETAL},
         "crystal_window": lambda: crystal_window(0), "crystal_window_glow": lambda: crystal_window(0, True),
     },
-    "solaric": {"brass_plate": brass_plate, "brass_window": brass_window, "red_canvas": lambda: red_canvas(False), "red_canvas_seam": lambda: red_canvas(True), "cream_plaster": cream_plaster, "oxblood_panel": oxblood_panel},
+    "solaric": {"brass_plate": brass_plate, "brass_window": brass_window, "red_canvas": lambda: red_canvas(False), "crimson_canvas": lambda: red_canvas(False, "crimson"), "red_canvas_seam": lambda: red_canvas(True), "cream_plaster": cream_plaster, "oxblood_panel": oxblood_panel},
 }
 
 

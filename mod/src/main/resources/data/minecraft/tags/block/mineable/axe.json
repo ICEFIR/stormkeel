@@ -7,6 +7,7 @@
     "neutron:red_canvas_seam",
     "neutron:red_canvas_seam_slab",
     "neutron:red_canvas_seam_upright_slab",
-    "neutron:oxblood_panel"
+    "neutron:oxblood_panel",
+    "neutron:crimson_canvas"
   ]
 }
