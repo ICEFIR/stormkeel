@@ -23,6 +23,8 @@
     "neutron:dusk_plate_stairs",
     "neutron:dusk_plate_slab",
     "neutron:dusk_plate_upright_slab",
-    "neutron:dusk_window"
+    "neutron:dusk_window",
+    "neutron:rune_plate",
+    "neutron:rune_inlay"
   ]
 }

@@ -95,6 +95,20 @@ class FactionBlockTiles(unittest.TestCase):
             half = fb.crystal_panel_half(lit)
             self.assertEqual(whole.rows, [row[8:] + row[:8] for row in half.rows])
 
+    def test_signs_keep_clear_of_the_edge_and_inlays_reach_it(self) -> None:
+        self.assertEqual(tuple(fb.RUNES), bb.RUNES)
+        for sign, drawn in fb.RUNES.items():
+            rows = fb.rune_plate(sign).rows
+            self.assertEqual({(x // 2 - 1, y // 2 - 1) for y in range(16) for x in range(16) if rows[y][x] == "z"}, {(x, y) for y in range(6) for x in range(6) if drawn[y][x] == "#"}, sign)
+        for glow in ("dark", "dull", "lit"):
+            self.assertEqual(1, len({p for row in fb.rune_inlay(glow).pixels() for p in row}))
+
+    def test_a_plate_turns_its_front_and_head_as_its_state_says(self) -> None:
+        from ship_parts.game_textures import SIDES, _turned
+        for name, (x, y) in bb.ORIENTATIONS.items():
+            front, head = name.split("_")
+            self.assertEqual((SIDES[front][0], SIDES[head][0]), (_turned((0, 0, -1), x % 360, y % 360), _turned((0, 1, 0), x % 360, y % 360)), name)
+
     def test_window_rings_run_on_and_the_middle_is_clear(self) -> None:
         both = fb.crystal_window(0b1010).rows
         self.assertTrue(all(len(set(row)) == 1 for row in both))

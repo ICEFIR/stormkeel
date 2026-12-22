@@ -195,6 +195,27 @@
         "": 3
       }
     },
+    "neutron:rune_plate": {
+      "default": {
+        "lit": "false",
+        "orientation": "north_up",
+        "sign": "flame"
+      },
+      "light": {
+        "lit=false": 0,
+        "lit=true": 7
+      }
+    },
+    "neutron:rune_inlay": {
+      "default": {
+        "glow": "dull"
+      },
+      "light": {
+        "glow=dark": 0,
+        "glow=dull": 2,
+        "glow=lit": 7
+      }
+    },
     "neutron:hearth_window": {
       "default": {},
       "light": {
@@ -856,6 +877,38 @@
         "minecraft:magma_block"
       ],
       "result": "neutron:ember_seam",
+      "count": 8
+    },
+    "neutron:rune_plate": {
+      "width": 3,
+      "grid": [
+        "neutron:riveted_bronze",
+        "minecraft:polished_blackstone",
+        "neutron:riveted_bronze",
+        "minecraft:polished_blackstone",
+        "minecraft:magma_block",
+        "minecraft:polished_blackstone",
+        "neutron:riveted_bronze",
+        "minecraft:polished_blackstone",
+        "neutron:riveted_bronze"
+      ],
+      "result": "neutron:rune_plate",
+      "count": 4
+    },
+    "neutron:rune_inlay": {
+      "width": 3,
+      "grid": [
+        "minecraft:blackstone",
+        "minecraft:blackstone",
+        "minecraft:blackstone",
+        "minecraft:blackstone",
+        "minecraft:magma_block",
+        "minecraft:blackstone",
+        "minecraft:blackstone",
+        "minecraft:blackstone",
+        "minecraft:blackstone"
+      ],
+      "result": "neutron:rune_inlay",
       "count": 8
     },
     "neutron:hearth_window": {

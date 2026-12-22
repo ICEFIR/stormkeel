@@ -209,6 +209,37 @@ def ember_seam_end() -> Tile:
     return solid(Grid().plate((0, 16), (0, 16)).rivets((2, 2), (12, 2), (2, 12), (12, 12)).box((5, 11), (6, 7), "d").box((6, 12), (9, 10), "b"), "basalt")
 
 
+# The eight signs of the dwarves, six squares wide and high; a square is two pixels.
+RUNES: dict[str, tuple[str, ...]] = {
+    "flame": ("..#...", "..##..", ".####.", ".#####", "######", ".####."),
+    "helm": ("#....#", "##..##", "######", "######", ".####.", "..##.."),
+    "shield": ("######", "######", "######", "######", ".####.", "..##.."),
+    "keep": ("#.##.#", "######", "######", ".####.", ".####.", "######"),
+    "gear": ("..##..", ".####.", "##..##", "##..##", ".####.", "..##.."),
+    "mountain": ("..##..", "..##..", ".####.", ".####.", "######", "######"),
+    "pickaxe": (".####.", "######", "#.##.#", "..##..", "..##..", "..##.."),
+    "bell": ("..##..", ".####.", ".####.", ".####.", "######", "..##.."),
+}
+RUNE_DARK, RUNE_DULL, RUNE_LIT = (14 / 255, 12 / 255, 12 / 255), (0.40, 0.075, 0.045), (1.0, 0.55, 0.12)   # one value each: a sign of many blocks is one even shape
+
+
+def rune_plate(sign: str = "", lit: bool = False, glow_only: bool = False) -> Tile:
+    """Dark iron plate with a thin bronze edge and a sign cut into it; without a sign for the other sides, or the lit sign alone for the layer that shines."""
+    g = Grid("-") if glow_only else Grid().plate((1, 15), (1, 15)).box((0, 16), (0, 1), "t").box((0, 1), (0, 16), "t").box((15, 16), (0, 16), "u").box((1, 16), (15, 16), "u")
+    for y, row in enumerate(RUNES.get(sign, ())):
+        for x, square in enumerate(row):
+            if square == "#":
+                g.box((2 + 2 * x, 4 + 2 * x), (2 + 2 * y, 4 + 2 * y), "z")
+    r, green, b = BASE["bronze"]
+    inks = {"-": (0, 0, 0, 0), "t": rgba((1.15 * r, 1.15 * green, 1.15 * b)), "u": rgba((0.75 * r, 0.75 * green, 0.75 * b)), "z": rgba(RUNE_LIT if lit else RUNE_DARK)}
+    return Tile(g.rows(), inks) if glow_only else solid(g, "iron_dark", METAL, inks)
+
+
+def rune_inlay(glow: str) -> Tile:
+    """One color to the very edge, so blocks beside each other join into any shape."""
+    return Tile(Grid("z").rows(), {"z": rgba({"dark": RUNE_DARK, "dull": RUNE_DULL, "lit": RUNE_LIT}[glow])})
+
+
 def hearth_window() -> Tile:
     """Warm panes behind a diagonal iron lattice that runs on from block to block."""
     g = Grid("p")
@@ -514,6 +545,8 @@ TILES: dict[str, dict[str, Callable[[], Tile]]] = {
         "honeyglass": honeyglass, "honeyglass_end": honeyglass_end, "hearth_window": hearth_window,
         **{f"ember_plate_{h}": (lambda h=h: ember_plate(h)) for h in range(4)},
         "ember_seam": ember_seam, "ember_seam_end": ember_seam_end,
+        "rune_plate": rune_plate, **{f"rune_plate_{sign}{end}": (lambda sign=sign, end=end: rune_plate(sign, bool(end), end == "_glow")) for sign in RUNES for end in ("", "_lit", "_glow")},
+        **{f"rune_inlay_{glow}": (lambda glow=glow: rune_inlay(glow)) for glow in ("dark", "dull", "lit")},
     },
     "ilora": {
         "white_ceramic": white_ceramic, "gilded_ceramic": gilded_ceramic, "gold_trim": gold_trim, "gold_trim_end": gold_trim_end, "gold_trim_cut": gold_trim_cut,

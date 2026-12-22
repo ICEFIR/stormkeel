@@ -94,5 +94,7 @@
   "block.neutron.dusk_window": "Dusk Window",
   "block.neutron.petal_glass_vein": "Petal Glass Vein",
   "block.neutron.crystal_window": "Crystal Window",
-  "block.neutron.crystal_panel_upright_slab": "Crystal Panel Upright Slab"
+  "block.neutron.crystal_panel_upright_slab": "Crystal Panel Upright Slab",
+  "block.neutron.rune_plate": "Rune Plate",
+  "block.neutron.rune_inlay": "Rune Inlay"
 }

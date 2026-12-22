@@ -26,7 +26,7 @@ class Material(NamedTuple):
     title: str
     shapes: tuple[str, ...]
     recipe: Recipe
-    cube: str = "all"          # all, column, foot, heat, lit, tone, lamps, vein or framed: how the full block picks its textures
+    cube: str = "all"          # all, column, foot, heat, lit, tone, lamps, vein, framed, rune or inlay: how the full block picks its textures
     end: str = ""              # texture of a column's ends
     pane_edge: str = ""
     clear: bool = False        # see-through
@@ -41,6 +41,7 @@ STATES: dict[str, tuple[str, dict[str, int], str]] = {
     "heat": ("heat", {"0": 0, "1": 4, "2": 8, "3": 12}, "0"), "lit": ("lit", {"false": 0, "true": 10}, "true"), "tone": ("tone", {"calm": 6, "amber": 9, "gold": 12}, "calm"),
 }
 STATES["vein"] = STATES["tone"]
+STATES |= {"rune": ("lit", {"false": 0, "true": 7}, "false"), "inlay": ("glow", {"dark": 0, "dull": 2, "lit": 7}, "dull")}
 
 
 def _r(count: int, *pattern: str, **key: str) -> Recipe:
@@ -59,6 +60,8 @@ BLOCKS: tuple[Material, ...] = (
     Material("honeyglass", "Honeyglass", ("block", "pane"), _r(8, "GCG", "GHG", "GCG", G="glass", C="copper_ingot", H="honey_block"), "column", "honeyglass_end", "bronze_trim", True, light=8),
     Material("ember_plate", "Ember Plate", ("block",), _r(8, "PMP", "MPM", "PMP", P="polished_blackstone", M="magma_block"), "heat", stone_tool=True),
     Material("ember_seam", "Ember Seam", ("block",), _r(8, "PPP", "PPP", "MMM", P="polished_blackstone", M="magma_block"), "foot", "ember_seam_end", stone_tool=True, light=3),
+    Material("rune_plate", "Rune Plate", ("block",), _r(4, "BDB", "DMD", "BDB", B=f"{NS}:riveted_bronze", D="polished_blackstone", M="magma_block"), "rune", stone_tool=True),
+    Material("rune_inlay", "Rune Inlay", ("block",), _r(8, "BBB", "BMB", "BBB", B="blackstone", M="magma_block"), "inlay", stone_tool=True),
     Material("hearth_window", "Hearth Window", ("block", "pane"), _r(8, "NGN", "GSG", "NGN", N="iron_nugget", G="glass", S="shroomlight"), pane_edge="riveted_iron", light=13),
     Material("white_ceramic", "White Ceramic", (*FAMILY, "upright_slab", "wall"), _r(16, "TQT", "QTQ", "TQT", T="white_terracotta", Q="quartz")),
     Material("gilded_ceramic", "Gilded Ceramic", ("block",), _r(8, "CCC", "CGC", "CCC", C=f"{NS}:white_ceramic", G="gold_ingot"), "column", "white_ceramic"),
@@ -79,6 +82,7 @@ TONES = ("calm", "amber", "gold")
 # Pieces of a vein, and each as seen from behind.
 VEINS = {f"{a}_{k}": f"{b}_{k}" for a, b in (("left", "right"), ("right", "left")) for k in range(1, 5)} | {k: k for k in ("point_down", "arms_down", "point_up", "arms_up")}
 WINDOW_PATTERNS = 6
+RUNES = ("flame", "helm", "shield", "keep", "gear", "mountain", "pickaxe", "bell")
 
 
 def block_id(m: Material, shape: str) -> str:
@@ -103,6 +107,8 @@ def lights(m: Material) -> dict[str, int]:
 
 
 _SIDES = ("north", "east", "south", "west")
+# Turns of a model whose front is north and whose head is up, by the front and the head they give, as in vanilla's jigsaw block.
+ORIENTATIONS = {f"{side}_up": (0, 90 * i) for i, side in enumerate(_SIDES)} | {f"down_{side}": (90, 90 * i) for i, side in enumerate(_SIDES)} | {f"up_{side}": (270, 90 * i + 180) for i, side in enumerate(_SIDES)}
 OPENINGS = ("up", "right", "down", "left")   # where a crystal window runs on into the next one, as seen from its front
 SHAPE_DEFAULTS: dict[str, dict[str, str]] = {
     "block": {}, "stairs": {"facing": "north", "half": "bottom", "shape": "straight"}, "slab": {"type": "bottom"}, "upright_slab": {"side": "north"}, "wall": dict.fromkeys(_SIDES, "none") | {"up": "true"},
@@ -115,6 +121,8 @@ def default_state(m: Material, shape: str) -> dict[str, str]:
     look = {STATES[m.cube][0]: STATES[m.cube][2]} if m.cube in STATES else {"column": {"axis": "y"}, "foot": {"facing": "down"}, "framed": {"facing": "north"} | dict.fromkeys(OPENINGS, "false")}.get(m.cube, {}) if shape == "block" else {}
     if m.cube == "vein":
         look |= {"axis": "z", "vein": "point_down"}
+    if m.cube == "rune":
+        look |= {"orientation": "north_up", "sign": "flame"}
     if m.cube == "lit" and shape == "block":
         look |= {"tone": "calm"}
     return SHAPE_DEFAULTS[shape] | look
@@ -171,6 +179,21 @@ def _cube(m: Material) -> tuple[Json, dict[str, Json]]:
     if m.cube == "vein":
         models = {f"{m.id}_{v}_{t}": _box_model({"front": f"{m.id}_{v}_{t}", "back": f"{m.id}_{VEINS[v]}_{t}", "side": f"petal_glass_{t}"}, True) for v in VEINS for t in TONES}
         return {"variants": {f"axis={a},tone={t},vein={v}": _use(f"{m.id}_{v}_{t}", 0, y) for a, y in (("z", 0), ("x", 90)) for v in VEINS for t in TONES}}, models
+    if m.cube == "inlay":   # the lit shape shines evenly at full strength, at rest it only glimmers
+        shine = {"dark": {}, "dull": _shining(6), "lit": _shining(15)}
+        faces = {f: {"texture": "#all", "cullface": f} for f in ("down", "up", *_SIDES)}
+        models = {f"{m.id}_{glow}": {"parent": "minecraft:block/block", "textures": {"all": _tex(f"{m.id}_{glow}"), "particle": _tex(f"{m.id}_{glow}")}, "elements": [{"from": [0, 0, 0], "to": [16, 16, 16], "faces": faces} | extra]} for glow, extra in shine.items()}
+        return {"variants": {f"glow={glow}": _use(f"{m.id}_{glow}") for glow in shine}}, models
+    if m.cube == "rune":
+        models = {}
+        for sign in RUNES:
+            for end in ("", "_lit"):
+                plate = _box_model({"front": f"{m.id}_{sign}{end}", "back": m.id, "side": m.id}, False, "north")
+                if end:
+                    plate["render_type"], plate["textures"]["glow"] = "minecraft:cutout", _tex(f"{m.id}_{sign}_glow")
+                    plate["elements"].append({"from": [0, 0, 0], "to": [16, 16, 16], "faces": {"north": {"texture": "#glow", "cullface": "north"}}} | _shining(15))
+                models[f"{m.id}_{sign}{end}"] = plate
+        return {"variants": {f"lit={str(bool(end)).lower()},orientation={o},sign={sign}": _use(f"{m.id}_{sign}{end}", x, y) for o, (x, y) in ORIENTATIONS.items() for sign in RUNES for end in ("", "_lit")}}, models
     if m.cube == "framed":
         variants, models = {}, {}
         for k in range(16):
@@ -188,9 +211,9 @@ def _shining(level: int) -> Json:
     return {"shade": False, "neoforge_data": {"block_light": level, "sky_light": level, "ambient_occlusion": False}}
 
 
-def _box_model(skin: dict[str, str], clear: bool) -> Json:
-    """Full block with a picture on its south face, and another one or the same material on the rest."""
-    faces = {f: {"texture": {"south": "#front", "north": "#back"}.get(f, "#side"), "cullface": f} for f in ("down", "up", "north", "south", "west", "east")}
+def _box_model(skin: dict[str, str], clear: bool, front: str = "south") -> Json:
+    """Full block with a picture on one face, and another one or the same material on the rest."""
+    faces = {f: {"texture": ({"south": "#front", "north": "#back"} if front == "south" else {"north": "#front", "south": "#back"}).get(f, "#side"), "cullface": f} for f in ("down", "up", "north", "south", "west", "east")}
     look = {"render_type": "minecraft:translucent"} if clear else {}
     return {"parent": "minecraft:block/block"} | look | {"textures": {k: _tex(v) for k, v in (skin | {"particle": skin["side"]}).items()}, "elements": [{"from": [0, 0, 0], "to": [16, 16, 16], "faces": faces}]}
 
@@ -316,7 +339,7 @@ SHAPES = {"block": _cube, "stairs": _stairs, "slab": _slab, "upright_slab": _upr
 def _item(m: Material, shape: str) -> Json:
     if shape == "pane":
         return {"parent": "minecraft:item/generated", "textures": {"layer0": _tex(m.id)}} | ({"render_type": "minecraft:translucent"} if m.clear else {})
-    look = {"heat": "_2", "tone": "_calm", "lamps": "_0", "vein": "_point_down_calm", "framed": "_0"}.get(m.cube, "")
+    look = {"heat": "_2", "tone": "_calm", "lamps": "_0", "vein": "_point_down_calm", "framed": "_0", "rune": "_flame", "inlay": "_dull"}.get(m.cube, "")
     out = {"parent": _tex(block_id(m, shape) + {"wall": "_inventory", "trapdoor": "_bottom"}.get(shape, "") + (look if shape in ("block", "panel") else ""))}
     if m.cube == "framed":   # an icon shows the north and east sides, and the picture is on the south
         out["display"] = {"gui": {"rotation": [30, 45, 0], "scale": [0.625, 0.625, 0.625]}}

@@ -59,6 +59,8 @@
     "neutron:dusk_window",
     "neutron:petal_glass_vein",
     "neutron:crystal_window",
-    "neutron:crystal_panel_upright_slab"
+    "neutron:crystal_panel_upright_slab",
+    "neutron:rune_plate",
+    "neutron:rune_inlay"
   ]
 }
