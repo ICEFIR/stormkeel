@@ -16,8 +16,11 @@ def _frame(box: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     edges = [box[0][1] - p, box[0][3] - p, min(box[1] - p, key=np.linalg.norm)]
     size = np.array([np.linalg.norm(e) for e in edges])
     axes = [e / n for e, n in zip(edges, size)]
-    order = max(((0, 1, 2), (0, 2, 1), (1, 0, 2), (1, 2, 0), (2, 0, 1), (2, 1, 0)), key=lambda o: sum(abs(axes[k][i]) for i, k in enumerate(o)))
-    turn = np.column_stack([axes[k] * (1 if axes[k][i] > 0 else -1) for i, k in enumerate(order)])
+    def turned(order: tuple[int, int, int]) -> np.ndarray:
+        return np.column_stack([axes[k] * (1 if axes[k][i] > 0 else -1) for i, k in enumerate(order)])
+    # Two orders are equally good at 45 degrees; then height leans toward +y, so all boxes of a part agree.
+    order = max(((0, 1, 2), (0, 2, 1), (1, 0, 2), (1, 2, 0), (2, 0, 1), (2, 1, 0)), key=lambda o: (round(float(np.trace(turned(o))), 6), round(float(turned(o)[1, 2]), 6)))
+    turn = turned(order)
     return turn.round(9), size[list(order)]
 
 
