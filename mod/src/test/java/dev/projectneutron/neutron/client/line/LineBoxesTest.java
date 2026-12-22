@@ -32,6 +32,9 @@ class LineBoxesTest {
                         assertTrue(layer[1] > 1 || last.a1() == 8 + gap, what);
                         assertEquals(surface.at(Direction.EAST), last.level() != null ? last.level() : LineBoxes.depth(surface, last.u(), last.v(), 8, 0), 1e-9, what);
                         before = last.a1();
+                        for (LineBoxes.Box box : LineBoxes.of(piece, layer[0], layer[1])) {   // as much texture as there is length
+                            assertEquals(box.a1() - box.a0(), box.column(box.a1()) - box.column(box.a0()), 1e-9, what);
+                        }
                     }
                 }
             }

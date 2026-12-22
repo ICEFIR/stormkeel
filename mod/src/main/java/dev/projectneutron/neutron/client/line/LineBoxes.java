@@ -18,7 +18,12 @@ final class LineBoxes {
      * the surface. `level` is the depth of a box that stands upright on an edge, where the slope of the surface does not
      * matter; `open` are the sides to draw besides the top.
      */
-    record Box(Direction u, Direction v, double a0, double a1, double b0, double b1, double h0, double h1, @Nullable Double level, Set<Direction> open) {}
+    record Box(Direction u, Direction v, double a0, double a1, double b0, double b1, double h0, double h1, @Nullable Double level, Set<Direction> open) {
+        /** Where `a` lies on the texture, in pixels. A piece beyond the edge repeats the last ones: right on the edge the next texture would show through. */
+        double column(double a) {
+            return Math.clamp(a + 8 - (a0 >= 8 ? a1 - 8 : 0), 0, 16);
+        }
+    }
 
     private static final double STAGGER = 0.05;
 
