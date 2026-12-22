@@ -936,46 +936,51 @@ impl SparseBlocks {
         if *k == [0.0; 4] {
             return;
         }
-        // Stiffness on world axes.
+        // Stiffness on world axes: axes * k * axes'. Written out, because most entries of `k` are zero.
         let [n, tt, uu, tu] = *k;
-        let on_axes = DMat3::from_cols(
-            DVec3::new(n, 0.0, 0.0),
-            DVec3::new(0.0, tt, tu),
-            DVec3::new(0.0, tu, uu),
-        );
-        let world = c.axes * on_axes * c.axes.transpose();
-        // A point at r moves by v + w x r = v - [r]w, so its rows are (1, -[r]).
-        let cross = |r: DVec3| {
-            DMat3::from_cols(
-                DVec3::new(0.0, r.z, -r.y),
-                DVec3::new(-r.z, 0.0, r.x),
-                DVec3::new(r.y, -r.x, 0.0),
-            )
+        let [x, y, z] = [c.axes.x_axis, c.axes.y_axis, c.axes.z_axis];
+        let bent = [x * n, y * tt + z * tu, y * tu + z * uu];
+        let world = [0, 1, 2].map(|j| bent[0] * x[j] + bent[1] * y[j] + bent[2] * z[j]);
+        // A point at r moves by v + w x r = v - [r]w, so its rows are (1, -[r]). `[r]` times a column is a
+        // cross product, and this is `world * -[r]`:
+        let turned = |r: DVec3| {
+            [
+                world[2] * r.y - world[1] * r.z,
+                world[0] * r.z - world[2] * r.x,
+                world[1] * r.x - world[0] * r.y,
+            ]
         };
-        let (ra, rb) = (cross(c.ra), cross(c.rb));
-        let add = |to: &mut Block, left: DMat3, right: DMat3, sign: f64| {
-            // (1, -[left])' * world * (1, -[right])
-            let turned = world * right * -1.0;
-            let lower = left * world;
-            let corner = left * turned;
-            for i in 0..3 {
-                for j in 0..3 {
-                    to[i][j] += sign * world.col(j)[i];
-                    to[i][j + 3] += sign * turned.col(j)[i];
-                    to[i + 3][j] += sign * lower.col(j)[i];
-                    to[i + 3][j + 3] += sign * corner.col(j)[i];
+        for (body, r) in [(c.a, c.ra), (c.b, c.rb)] {
+            if body == FIXED {
+                continue;
+            }
+            // Factoring reads no more than the lower half of a block on the diagonal.
+            let to = &mut self.diagonal[body];
+            let turned = turned(r);
+            for j in 0..3 {
+                let (lower, corner) = (r.cross(world[j]), r.cross(turned[j]));
+                for i in 0..3 {
+                    to[i + 3][j] += lower[i];
+                }
+                for i in j..3 {
+                    to[i][j] += world[j][i];
+                    to[i + 3][j + 3] += corner[i];
                 }
             }
-        };
-        if c.a != FIXED {
-            add(&mut self.diagonal[c.a], ra, ra, 1.0);
-        }
-        if c.b != FIXED {
-            add(&mut self.diagonal[c.b], rb, rb, 1.0);
         }
         if let Some((block, a_is_row)) = self.joint[i] {
-            let (row, column) = if a_is_row { (ra, rb) } else { (rb, ra) };
-            add(&mut self.lower[block], row, column, -1.0);
+            let (row, column) = if a_is_row { (c.ra, c.rb) } else { (c.rb, c.ra) };
+            let to = &mut self.lower[block];
+            let turned = turned(column);
+            for j in 0..3 {
+                let (lower, corner) = (row.cross(world[j]), row.cross(turned[j]));
+                for i in 0..3 {
+                    to[i][j] -= world[j][i];
+                    to[i][j + 3] -= turned[j][i];
+                    to[i + 3][j] -= lower[i];
+                    to[i + 3][j + 3] -= corner[i];
+                }
+            }
         }
     }
 
@@ -1156,6 +1161,98 @@ pub fn stick_together(contacts: &[Contact], movers: &mut [Mover], positions: &[D
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What a contact adds is written out by hand. It has to be the plain product of matrices to the last
+    /// bit, or worlds would run differently.
+    #[test]
+    fn contacts_add_the_plain_product_of_matrices() {
+        let mut state = 7u64;
+        let mut roll = || {
+            state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
+            let x = (state ^ state >> 30).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+            (x ^ x >> 27) as u32 as f64 / u32::MAX as f64 * 2.0 - 1.0
+        };
+        let movers = [Mover {
+            vel: DVec3::ZERO,
+            spin: DVec3::ZERO,
+            mass: 3e6,
+            inertia: DMat3::from_diagonal(DVec3::new(2e8, 5e8, 6e8)),
+            inv_inertia: DMat3::IDENTITY,
+        }; 2];
+        let plain = |to: &mut Block, world: DMat3, [left, right]: [DVec3; 2], sign: f64| {
+            let cross = |r: DVec3| {
+                DMat3::from_cols(
+                    DVec3::new(0.0, r.z, -r.y),
+                    DVec3::new(-r.z, 0.0, r.x),
+                    DVec3::new(r.y, -r.x, 0.0),
+                )
+            };
+            let turned = world * cross(right) * -1.0;
+            let (lower, corner) = (cross(left) * world, cross(left) * turned);
+            for i in 0..3 {
+                for j in 0..3 {
+                    to[i][j] += sign * world.col(j)[i];
+                    to[i][j + 3] += sign * turned.col(j)[i];
+                    to[i + 3][j] += sign * lower.col(j)[i];
+                    to[i + 3][j + 3] += sign * corner.col(j)[i];
+                }
+            }
+        };
+        for (a, b) in [(0, 1), (1, 0), (0, FIXED), (FIXED, 1)] {
+            let contacts: Vec<Contact> = (0..500)
+                .map(|n| {
+                    let mut v = || DVec3::new(roll(), roll(), roll());
+                    let arms = (v() * 150.0, v() * 150.0);
+                    // Most normals of real contacts lie along an axis of a ship.
+                    let normal = if n % 3 == 0 { DVec3::Y } else { v() };
+                    let normal = normal.normalize();
+                    Contact::new(&movers, (a, b), arms, normal, 0.0, 1.0, [0.0; 3])
+                })
+                .collect();
+            let mut matrix = SparseBlocks::default();
+            matrix.shape(2, &contacts);
+            matrix.reset(&movers);
+            let (mut diagonal, mut lower) = (matrix.diagonal.clone(), matrix.lower.clone());
+            for (i, c) in contacts.iter().enumerate() {
+                let k = [roll().abs(), roll().abs(), roll().abs(), roll()].map(|v| v * 1e10);
+                let k = match i % 4 {
+                    0 => [k[0], 0.0, 0.0, 0.0],
+                    1 => [0.0, k[1], k[1], 0.0],
+                    _ => k,
+                };
+                matrix.add_contact(i, c, DVec3::ZERO, &k);
+                let [n, tt, uu, tu] = k;
+                let on_axes = DMat3::from_cols(
+                    DVec3::new(n, 0.0, 0.0),
+                    DVec3::new(0.0, tt, tu),
+                    DVec3::new(0.0, tu, uu),
+                );
+                let world = c.axes * on_axes * c.axes.transpose();
+                if a != FIXED {
+                    plain(&mut diagonal[a], world, [c.ra; 2], 1.0);
+                }
+                if b != FIXED {
+                    plain(&mut diagonal[b], world, [c.rb; 2], 1.0);
+                }
+                if let Some((block, a_is_row)) = matrix.joint[i] {
+                    let arms = if a_is_row { [c.ra, c.rb] } else { [c.rb, c.ra] };
+                    plain(&mut lower[block], world, arms, -1.0);
+                }
+            }
+            for (new, old) in matrix.diagonal.iter().zip(&diagonal) {
+                for i in 0..6 {
+                    for j in 0..=i {
+                        assert_eq!(new[i][j].to_bits(), old[i][j].to_bits(), "{i} {j}");
+                    }
+                }
+            }
+            let bits = |blocks: &[Block]| -> Vec<u64> {
+                let all = blocks.as_flattened().as_flattened();
+                all.iter().map(|v| v.to_bits()).collect()
+            };
+            assert_eq!(bits(&matrix.lower), bits(&lower));
+        }
+    }
 
     /// The Newton step from the factored matrix must cancel the change of the force it was built from.
     #[test]
