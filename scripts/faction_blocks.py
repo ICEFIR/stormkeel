@@ -407,6 +407,19 @@ def gallery_window(lights: str, lights_only: bool = False) -> Tile:
     return Tile(g.rows(), inks) if lights_only else solid(g, "dusk_dark", (0.74, 0.90, 1.0, 1.08, 1.20), inks)
 
 
+# From dark to full: the crystal of a conduit, and the bright heart along its back.
+CONDUIT = (((0.07, 0.13, 0.22), (0.10, 0.18, 0.29)), ((0.10, 0.32, 0.48), (0.17, 0.47, 0.64)), ((0.15, 0.55, 0.76), (0.42, 0.82, 0.95)), ((0.30, 0.76, 0.94), (0.84, 0.98, 1.0)))
+
+
+def conduit_bed() -> Tile:
+    return solid(Grid(), "dusk_dark")
+
+
+def conduit(glow: int, heart: bool) -> Tile:
+    """Plain, so that the pieces of a line meet without a mark; its form comes from the model."""
+    return Tile(Grid("u").rows(), {"u": rgba(CONDUIT[glow][heart])})
+
+
 def _cut_gem() -> Grid:
     """Step-cut crystal: four flat bevels around a table with one glint."""
     g = Grid("c")
@@ -624,6 +637,7 @@ TILES: dict[str, dict[str, Callable[[], Tile]]] = {
         **{f"crystal_panel_{t}": (lambda t=t: crystal_panel_hot(t)) for t in ("amber", "gold")}, "crystal_panel_half": lambda: crystal_panel_half(True), "crystal_panel_half_off": lambda: crystal_panel_half(False),
         "crystal_panel_slab": lambda: crystal_panel_slab(True), "crystal_panel_slab_off": lambda: crystal_panel_slab(False),
         **{f"petal_glass_{t}{end}": (lambda t=t, end=end: petal_glass(t, bool(end))) for t in PETAL for end in ("", "_glint")}, "blossom_lamp": blossom_lamp,
+        "conduit_bed": conduit_bed, **{f"conduit_{part}_{k}": (lambda k=k, part=part: conduit(k, part == "heart")) for part in ("crystal", "heart") for k in range(4)},
         "dusk_plate": dusk_plate, **{f"dusk_window_{k}{end}": (lambda k=k, end=end: dusk_window(k, bool(end))) for k in range(len(_LAMPS)) for end in ("", "_lights")},
         **{f"gallery_window_{k}{end}": (lambda k=k, end=end: gallery_window(k, bool(end))) for k in ("white", "blue", "amber") for end in ("", "_lights")},
         **{f"petal_glass_vein_{v}_{t}": (lambda v=v, t=t: petal_glass_vein(v, t)) for v in VEINS for t in PETAL},
