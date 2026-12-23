@@ -71,20 +71,28 @@ def moves() -> dict:
         "again": {"after": "feed", "length": 30, "carried": {"egg": [{"by": "tap", "at": 0}]}, "steps": [{"name": "back", "start": 0, "length": 30, "moves": [move("tap", 10, 0, 0, 30, "even"), move("wheel", 170, 0, 0, 20, "ease")]}]}}}
 
 
-def loads(part: dict, nodes: list[Node]) -> list:
+def held_moves() -> dict:
+    """Somebody has turned the wheel to 90, and it is held there because the tap moves. While that waits, another sequence, which moves nothing, hands the egg on."""
+    move = {"joint": "tap", "from": 0, "to": 60, "start": 0, "length": 10, "curve": "ease"}
+    return {"format": 1, "machine": "engine", "rest": {"tap": 0}, "needs": [{"to move": "tap", "joint": "wheel", "at": 90, "server": True}], "sequences": {
+        "feed": {"length": 20, "steps": [{"name": "open", "start": 0, "length": 10, "moves": [move]}, {"name": "go on", "start": 10, "length": 10, "wait": "take"}]},
+        "take": {"length": 60, "carried": {"egg": [{"by": "tap", "at": 4}, {"by": "head", "at": 23}, {"by": "rod", "at": 40}, {"by": None, "at": 55}]}, "steps": [{"name": "hand on", "start": 0, "length": 60}]}}}
+
+
+def loads(data: dict, part: dict, nodes: list[Node]) -> list:
     """How the egg has gone from where it lay at first, in the game's axes: sequence, clock, matrix by rows; no matrix while it is not there."""
     name = lambda n: n and _short(n, "bed")
     nodes = [replace(n, name=name(n.name), parent=name(n.parent), aim=name(n.aim) or "") for n in nodes]
-    machine = read(moves(), joints_of_part(part), [n.name for n in nodes], followers_of_part(part))
+    machine = read(data, joints_of_part(part), [n.name for n in nodes], followers_of_part(part))
     turn, out = np.eye(4)[[*GAME, 3]], []
     home = world_matrices(nodes, {})["base"][:3, 3]
     shift = np.eye(4)
     shift[:3, 3] = -home
-    for key, seq in machine.sequences.items():
+    for key, seq in ((k, s) for k, s in machine.sequences.items() if s.carried):
         for t in (0, 3.9, 4, 12.3, 22.9, 23, 31.7, 40, 47.2, 54.9, 55, 60):
             if t <= seq.length:
                 way = seq.ridden("egg", nodes, t)
-                out.append([key, t, None if way is None else (turn @ shift @ way @ np.linalg.inv(shift) @ turn.T).round(5).tolist()])
+                out.append([key, t, None if way is None else ((turn @ shift @ way @ np.linalg.inv(shift) @ turn.T).round(5) + 0.0).tolist()])
     return out
 
 
@@ -107,8 +115,9 @@ def files() -> dict[str, str]:
             way = m[:3, :3] @ np.linalg.inv(r[:3, :3])   # from the part at rest, as its mesh lies, to the pose
             rows[part["name"]] = {"at": (turn @ (m[:3, 3] - rest["bed"][:3, 3])).round(4).tolist(), "turn": (turn @ way @ turn.T).round(4).tolist()}
         poses.append({"wheel": wheel, "parts": rows})
-    rows = ",\n".join(map(json.dumps, loads(json.loads(out["engine.json"]), nodes)))
-    return out | {"engine_poses.json": json.dumps(poses, indent=1) + "\n", "engine.moves.json": json.dumps(moves(), indent=1) + "\n", "engine_loads.json": f"[{rows}]\n"}
+    rows = lambda data: "[" + ",\n".join(map(json.dumps, loads(data, json.loads(out["engine.json"]), nodes))) + "]\n"
+    return out | {"engine_poses.json": json.dumps(poses, indent=1) + "\n", "engine.moves.json": json.dumps(moves(), indent=1) + "\n", "engine_loads.json": rows(moves()),
+                  "engine_held.moves.json": json.dumps(held_moves(), indent=1) + "\n", "engine_held_loads.json": rows(held_moves())}
 
 
 if __name__ == "__main__":

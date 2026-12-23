@@ -107,6 +107,29 @@ public record Machine(String id, Vector3f foot, List<Part> parts, Map<Integer, F
         return -1;
     }
 
+    /** Values of a joint at which one that follows it may turn back: 256 steps along its way, and the corners of a list that is read at it directly. */
+    List<Double> looks(int follower, int joint) {
+        List<Double> out = new ArrayList<>();
+        Follow follow = geared.get(follower);
+        while (geared.containsKey(follow.leader)) {
+            follow = geared.get(follow.leader);
+        }
+        if (follow.leader == joint) {
+            Part p = parts.get(joint);
+            for (int k = 0; k <= 256; k++) {
+                out.add(p.least + (p.most - (double) p.least) * k / 256);
+            }
+            if (follow.at != null) {
+                for (double corner : follow.at) {
+                    if (corner >= p.least && corner <= p.most) {
+                        out.add(corner);
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
     public int thing(String name) {
         for (int i = 0; i < things.size(); i++) {
             if (things.get(i).name.equals(name)) {
