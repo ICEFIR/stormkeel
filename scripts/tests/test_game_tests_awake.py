@@ -14,7 +14,7 @@ def bare(root: Path) -> list[str]:
 class GameTestsAwake(unittest.TestCase):
     def test_no_game_test_holds_land_without_the_helper(self) -> None:
         self.assertEqual(bare(ROOT), [], "use Awake.land, or Awake.hold where a test lets chunks go on purpose")
-        self.assertTrue(any("setChunkForced(" in f.read_text(encoding="utf-8") for f in (ROOT / "mod/src").rglob(HELPER)), "the helper has moved")
+        self.assertTrue(any("setChunkForced(" in f.read_text(encoding="utf-8") for part in ("mod", "common") for f in (ROOT / part / "src").rglob(HELPER)), "the helper has moved")
 
 
 if __name__ == "__main__":
