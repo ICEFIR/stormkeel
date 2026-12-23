@@ -11,6 +11,7 @@ outlives this command, which ends after five minutes, and the world is deleted h
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -23,6 +24,7 @@ ROOT = Path(__file__).resolve().parents[1]
 LIMIT = 300  # seconds, with the build
 OPENED = "TWO PLAYERS listening"
 PASSED = "TWO PLAYERS PASSED"
+FOLDER = re.compile(r"minecraft-copy: client on port \d+ in (.+)")
 OPENINGS = 2  # before and after the restart
 LOOPBACK = {"0100007F", "0000000000000000FFFF00000100007F"}  # 127.0.0.1, which Bob calls, and the same as Linux writes it for IPv6 sockets
 
@@ -38,24 +40,27 @@ def listeners(port: int) -> set[str]:
     return found
 
 
-def play(clients: dict[str, list[str]], port: int, world: Path, limit: float = LIMIT) -> str | None:
-    """Runs both to the end and cleans up. The reason if it did not pass. The first client is the host."""
+def play(clients: dict[str, list[str]], port: int, world: str, limit: float = LIMIT) -> str | None:
+    """Runs both to the end and cleans up. The reason if it did not pass. The first client is the host and says where it plays."""
     faults: list[str] = []
     openings = 0
+    folder: Path | None = None
     passed = threading.Event()
 
     def show(name: str, client: subprocess.Popen) -> None:
-        nonlocal openings
+        nonlocal openings, folder
         for line in client.stdout:
             print(f"{name}: {line}", end="", flush=True)
             if name != host:
                 continue
-            if line.rstrip().endswith(PASSED):
+            if found := FOLDER.match(line):
+                folder = Path(found[1])
+            elif line.rstrip().endswith(PASSED):
                 passed.set()
             elif line.rstrip().endswith(OPENED):
                 openings += 1
-                if not (found := listeners(port)) or not found <= LOOPBACK:
-                    faults.append(f"the world must listen on this computer alone, it listens on {sorted(found) or 'nothing'}")
+                if not (heard := listeners(port)) or not heard <= LOOPBACK:
+                    faults.append(f"the world must listen on this computer alone, it listens on {sorted(heard) or 'nothing'}")
 
     host = next(iter(clients))
     games: dict[str, subprocess.Popen] = {}
@@ -99,7 +104,10 @@ def play(clients: dict[str, list[str]], port: int, world: Path, limit: float = L
             reader.join(5)
         for game in games.values():
             game.stdout.close()
-        shutil.rmtree(world, ignore_errors=True)  # Its name is of this run alone.
+        if folder and (saved := folder / "saves" / world).exists():  # Its name is of this run alone.
+            shutil.rmtree(saved, onexc=lambda _, path, why: faults.append(f"the world could not be deleted: {path}: {why}"))
+        elif not faults:
+            faults.append(f"the world of this run is not where it should be, in {folder}")
     return faults[0] if faults else None
 
 
@@ -113,7 +121,7 @@ def main() -> int:
                f"--jvm=-Dneutron.ships.world={world}", "--", "--username", name]
         for number, name in enumerate(("Alice", "Bob"))
     }
-    fault = play(clients, first + 2, ROOT / f"ships/runs/{first}/game/saves/{world}")
+    fault = play(clients, first + 2, world)
     print(f"two-players: FAILED: {fault}" if fault else "two-players: passed", flush=True)
     return 1 if fault else 0
 

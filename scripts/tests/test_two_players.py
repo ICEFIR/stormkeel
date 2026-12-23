@@ -17,7 +17,9 @@ import two_players  # noqa: E402
 
 HOST = """
 import os, pathlib, signal, socket, sys, time
-port, world, address, how = int(sys.argv[1]), pathlib.Path(sys.argv[2]), sys.argv[3], sys.argv[4]
+port, folder, address, how = int(sys.argv[1]), pathlib.Path(sys.argv[2]), sys.argv[3], sys.argv[4]
+print("minecraft-copy: client on port 1 in", folder, flush=True)
+world = folder / "saves" / ("elsewhere" if how == "lost" else "mine")
 if how == "deaf":
     signal.signal(signal.SIGTERM, signal.SIG_IGN)
 world.mkdir(parents=True)
@@ -37,9 +39,10 @@ GUEST = "import sys, time; time.sleep(float(sys.argv[1]))"
 
 class TwoPlayersTest(unittest.TestCase):
     def setUp(self) -> None:
-        self.saves = Path(tempfile.mkdtemp())
-        self.addCleanup(subprocess.run, ["rm", "-r", str(self.saves)])
-        (self.saves / "another-run").mkdir()
+        self.folder = Path(tempfile.mkdtemp())
+        self.addCleanup(subprocess.run, ["rm", "-r", str(self.folder)])
+        self.saves = self.folder / "saves"
+        (self.saves / "another-run").mkdir(parents=True)
         self.world = self.saves / "mine"
         with socket.create_server(("127.0.0.1", 0)) as free:
             self.port = free.getsockname()[1]
@@ -47,16 +50,20 @@ class TwoPlayersTest(unittest.TestCase):
         self.addCleanup(lambda: [signal.signal(number, handler) for number, handler in before.items()])
 
     def clients(self, how: str = "", address: str = "127.0.0.1", guest: float = 60) -> dict[str, list[str]]:
-        return {"Alice": [sys.executable, "-c", HOST, str(self.port), str(self.world), address, how],
+        return {"Alice": [sys.executable, "-c", HOST, str(self.port), str(self.folder), address, how],
                 "Bob": [sys.executable, "-c", GUEST, str(guest)]}
 
     def play(self, limit: float = 30, **clients) -> str | None:
-        fault = two_players.play(self.clients(**clients), self.port, self.world, limit)
-        self.assertEqual([each.name for each in self.saves.iterdir()], ["another-run"], "only the world of this run may go")
+        fault = two_players.play(self.clients(**clients), self.port, "mine", limit)
+        self.assertFalse(self.world.exists(), "the world of this run must go")
+        self.assertTrue((self.saves / "another-run").exists(), "and no other")
         return fault
 
     def test_passes(self) -> None:
         self.assertIsNone(self.play())
+
+    def test_a_world_that_is_not_found_counts(self) -> None:
+        self.assertIn("not where it should be", self.play(how="lost"))
 
     def test_a_crash_after_the_last_line_counts(self) -> None:
         self.assertIn("ended with 3", self.play(how="crashes"))
@@ -74,9 +81,9 @@ class TwoPlayersTest(unittest.TestCase):
         self.assertIn("more than 2 seconds", self.play(limit=2, how="hangs"))
 
     def test_being_stopped_leaves_nothing_behind(self) -> None:
-        run = ("import signal, sys; from pathlib import Path; sys.path.insert(0, sys.argv[1]); import two_players;"
+        run = ("import signal, sys; sys.path.insert(0, sys.argv[1]); import two_players;"
                "signal.signal(signal.SIGTERM, lambda *_: sys.exit(143));"
-               f"two_players.play({self.clients(how='hangs')!r}, {self.port}, Path({str(self.world)!r}))")
+               f"two_players.play({self.clients(how='hangs')!r}, {self.port}, 'mine')")
         process = subprocess.Popen([sys.executable, "-c", run, str(SCRIPTS)], stdout=subprocess.PIPE, text=True)
         while not self.world.exists():
             time.sleep(0.05)
