@@ -7,6 +7,7 @@ import dev.projectneutron.neutron.block.BuildingBlocks;
 import dev.projectneutron.neutron.block.CrystalWindowBlock;
 import dev.projectneutron.neutron.block.NeutronBlocks;
 import dev.projectneutron.neutron.block.PetalGlassVeinBlock;
+import dev.projectneutron.neutron.block.SashWindowBlock;
 import dev.projectneutron.neutron.block.SlopeBlock;
 import dev.projectneutron.neutron.block.ViscousTurbineBlockEntity;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
@@ -483,7 +484,14 @@ public final class SubLevelGameTests {
         helper.assertTrue(SubLevelAdapter.getNeighborState(level, west, stranger).is(Blocks.VOID_AIR), "a ship must not see the ship in the next plot");
         helper.assertTrue(SubLevelAdapter.getNeighborState(level, dock, west).is(Blocks.VOID_AIR), "terrain must not see a ship's plot");
 
+        BlockState sash = BuildingBlocks.SASH_WINDOW.get().defaultBlockState().setValue(SashWindowBlock.FACING, Direction.SOUTH);
+        level.setBlock(west.above(), sash, Block.UPDATE_ALL);
+        level.setBlock(west.above().east(), sash.setValue(SashWindowBlock.CURTAIN, SashWindowBlock.Curtain.RED), Block.UPDATE_ALL);
+        SashWindowBlock.Joins aboard = SashWindowBlock.joins(level, west.above(), sash);
+        helper.assertTrue(aboard.equals(new SashWindowBlock.Joins(SashWindowBlock.RIGHT, 0)), "two sash windows aboard must share a frame and keep their own curtains, got " + aboard);
+
         BlockState point = BuildingBlocks.PETAL_GLASS_VEIN.get().defaultBlockState();
+        level.setBlockAndUpdate(west.above().east(), Blocks.AIR.defaultBlockState());
         level.setBlockAndUpdate(west.above(), point);
         Player player = helper.makeMockPlayer(GameType.CREATIVE);
         player.setYRot(180);

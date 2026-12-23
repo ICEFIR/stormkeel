@@ -1,5 +1,14 @@
 package dev.projectneutron.neutron.client;
 
+import static dev.projectneutron.neutron.block.SashWindowBlock.DOWN;
+import static dev.projectneutron.neutron.block.SashWindowBlock.DOWN_LEFT;
+import static dev.projectneutron.neutron.block.SashWindowBlock.DOWN_RIGHT;
+import static dev.projectneutron.neutron.block.SashWindowBlock.LEFT;
+import static dev.projectneutron.neutron.block.SashWindowBlock.RIGHT;
+import static dev.projectneutron.neutron.block.SashWindowBlock.UP;
+import static dev.projectneutron.neutron.block.SashWindowBlock.UP_LEFT;
+import static dev.projectneutron.neutron.block.SashWindowBlock.UP_RIGHT;
+
 import com.google.gson.JsonDeserializationContext;
 import com.google.gson.JsonObject;
 import dev.projectneutron.neutron.block.SashWindowBlock;
@@ -35,8 +44,6 @@ import org.joml.Vector3f;
 
 /** Draws a sash window: thin bars and frame of real depth, clear glass between them, and curtains in the room behind it. */
 public record SashModel(boolean curtains) implements IUnbakedGeometry<SashModel> {
-    static final int LEFT = 1, RIGHT = 2, UP = 4, DOWN = 8, UP_LEFT = 16, UP_RIGHT = 32, DOWN_LEFT = 64, DOWN_RIGHT = 128;
-
     public static final class Loader implements IGeometryLoader<SashModel> {
         public static final Loader INSTANCE = new Loader();
 
@@ -121,23 +128,8 @@ public record SashModel(boolean curtains) implements IUnbakedGeometry<SashModel>
 
         @Override
         public ModelData getModelData(BlockAndTintGetter level, BlockPos pos, BlockState state, ModelData data) {
-            Direction right = right(state.getValue(SashWindowBlock.FACING)), left = right.getOpposite();
-            BlockPos above = pos.above(), below = pos.below();
-            BlockPos[] around = {pos.relative(left), pos.relative(right), above, below, above.relative(left), above.relative(right), below.relative(left), below.relative(right)};
-            int joined = 0, hung = 0;
-            for (int i = 0; i < around.length; i++) {
-                BlockState other = level.getBlockState(around[i]);
-                if (SashWindowBlock.joins(state, other)) {
-                    joined |= 1 << i;
-                    hung |= other.getValue(SashWindowBlock.CURTAIN) == state.getValue(SashWindowBlock.CURTAIN) ? 1 << i : 0;
-                }
-            }
-            return data.derive().with(JOINED, joined).with(HUNG, hung).build();
-        }
-
-        /** The right hand of whoever looks at the window from outside. */
-        static Direction right(Direction facing) {
-            return facing.getCounterClockWise();
+            SashWindowBlock.Joins joins = SashWindowBlock.joins(level, pos, state);
+            return data.derive().with(JOINED, joins.frame()).with(HUNG, joins.curtain()).build();
         }
 
         @Override
@@ -186,7 +178,7 @@ public record SashModel(boolean curtains) implements IUnbakedGeometry<SashModel>
         private void draw(Box box, Direction facing, List<BakedQuad> quads) {
             TextureAtlasSprite sprite = sprite(box.part);
             double[] low = {box.x0, box.y0, box.z0}, high = {box.x1, box.y1, box.z1};
-            Direction[] axes = {right(facing), Direction.UP, facing};
+            Direction[] axes = {SashWindowBlock.right(facing), Direction.UP, facing};
             for (int axis = 0; axis < 3; axis++) {
                 if (clear(box.part) && axis != 2) {
                     continue;   // a pane shows no edges

@@ -38,6 +38,8 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 public class SashWindowBlock extends HorizontalDirectionalBlock implements SimpleWaterloggedBlock {
     public static final BooleanProperty WATERLOGGED = BlockStateProperties.WATERLOGGED;
     public static final EnumProperty<Curtain> CURTAIN = EnumProperty.create("curtain", Curtain.class);
+    /** Bits of the sides and corners across which a window goes on, as seen from outside. */
+    public static final int LEFT = 1, RIGHT = 2, UP = 4, DOWN = 8, UP_LEFT = 16, UP_RIGHT = 32, DOWN_LEFT = 64, DOWN_RIGHT = 128;
     private static final MapCodec<SashWindowBlock> CODEC = simpleCodec(SashWindowBlock::new);
     private static final Map<Direction, VoxelShape> SHAPES = Map.of(
         Direction.SOUTH, box(0, 0, 8, 16, 16, 10), Direction.NORTH, box(0, 0, 6, 16, 16, 8), Direction.EAST, box(8, 0, 0, 10, 16, 16), Direction.WEST, box(6, 0, 0, 8, 16, 16));
@@ -75,6 +77,30 @@ public class SashWindowBlock extends HorizontalDirectionalBlock implements Simpl
     /** Whether two windows, one beside or above the other, are parts of one. */
     public static boolean joins(BlockState one, BlockState other) {
         return other.is(one.getBlock()) && other.getValue(FACING) == one.getValue(FACING);
+    }
+
+    /** Where a window goes on, and where its curtain does too. */
+    public record Joins(int frame, int curtain) {}
+
+    /** What the client draws: only windows of the same ship, or of the terrain, become one. */
+    public static Joins joins(BlockGetter level, BlockPos pos, BlockState state) {
+        Direction right = right(state.getValue(FACING)), left = right.getOpposite();
+        BlockPos above = pos.above(), below = pos.below();
+        BlockPos[] around = {pos.relative(left), pos.relative(right), above, below, above.relative(left), above.relative(right), below.relative(left), below.relative(right)};
+        int frame = 0, curtain = 0;
+        for (int i = 0; i < around.length; i++) {
+            BlockState other = SubLevelAdapter.getNeighborState(level, pos, around[i]);
+            if (joins(state, other)) {
+                frame |= 1 << i;
+                curtain |= other.getValue(CURTAIN) == state.getValue(CURTAIN) ? 1 << i : 0;
+            }
+        }
+        return new Joins(frame, curtain);
+    }
+
+    /** The right hand of whoever looks at the window from outside. */
+    public static Direction right(Direction facing) {
+        return facing.getCounterClockWise();
     }
 
     /** Looks out towards the player, or the same way as the window it is put against, with the same curtains. */
