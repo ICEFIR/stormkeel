@@ -19,7 +19,7 @@ RGB = tuple[float, float, float]
 RGBA = tuple[int, int, int, int]
 N = 16   # pixels along a side, where a tile does not say otherwise
 SIZES = (16, 32, 64, 128, 256, 512)   # pixels a block that a texture may have
-LARGE: dict[str, str] = {   # a texture of 128 or more by name, and in one line why it needs them
+LARGE: dict[str, str] = {   # a texture of 128 or more by folder and name, such as "block/throne", and in one line why it needs them
 }
 STEPS = "abcde"
 

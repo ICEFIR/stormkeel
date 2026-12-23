@@ -162,6 +162,10 @@ TOUCHING = (   # materials whose blocks go on in each other's picture, so their 
     ("petal_glass", "petal_glass_vein"),
     ("red_canvas", "red_canvas_seam"),
 )
+DRAWN_TOGETHER = (   # textures that code of the game, not a model, puts on one thing; `test_texture_sizes` holds them against the Java files
+    ("dusk_plate", "dusk_rib", "fiorwing_pale", "fiorwing_pane", "gold_trim", "white_ceramic"),   # the wing and its drum
+    ("gold_trim", "white_ceramic"),   # an armour plate of gilded ceramic
+)
 SHAPE_RECIPES = {"slope": (("X ", "XX"), 6), "diagonal": (("  X", " X ", "X  "), 6), "steep_slope": (("X ", "X ", "XX"), 8), "shallow_slope": (("X  ", "XXX"), 8), "stairs": (("X  ", "XX ", "XXX"), 4), "slab": (("XXX",), 6), "upright_slab": (("X", "X", "X"), 6), "wall": (("XXX", "XXX"), 6), "trapdoor": (("XX", "XX"), 4), "pane": (("XXX", "XXX"), 16), "panel": (("XXX", "XXX"), 16)}
 CUT = {"slope": 2, "diagonal": 2, "stairs": 1, "slab": 2, "upright_slab": 2, "wall": 1, "trapdoor": 1, "steep_slope": 2, "shallow_slope": 2}   # shapes a stonecutter also makes
 TONES = ("calm", "amber", "gold")
