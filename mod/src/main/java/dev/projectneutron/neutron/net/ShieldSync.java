@@ -1,0 +1,113 @@
+package dev.projectneutron.neutron.net;
+
+import dev.projectneutron.neutron.net.NeutronShieldsPayload.Dome;
+import dev.projectneutron.neutron.net.NeutronShieldsPayload.Strength;
+import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
+import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.ints.IntIterator;
+import it.unimi.dsi.fastutil.ints.IntLinkedOpenHashSet;
+import org.jetbrains.annotations.Nullable;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.IntFunction;
+
+/**
+ * The shields one player has been told about, and what still has to be said. Each shield waits at most once, however
+ * often it changed, and is told as it is when its turn comes: breaks first, then what is gone, new ones, other steps.
+ */
+public final class ShieldSync {
+    /** What the player was told of each shield, with the step at that time. */
+    private final Int2ObjectMap<Dome> known = new Int2ObjectOpenHashMap<>();
+    private final IntLinkedOpenHashSet gone = new IntLinkedOpenHashSet();
+    private final IntLinkedOpenHashSet unplaced = new IntLinkedOpenHashSet();
+    private final IntLinkedOpenHashSet untold = new IntLinkedOpenHashSet();
+    private boolean reset;
+
+    /** Another dimension: nothing the player knows is there. */
+    public void forgetAll() {
+        known.clear();
+        gone.clear();
+        unplaced.clear();
+        untold.clear();
+        reset = true;
+    }
+
+    /** Everything the player can see now. */
+    public void see(List<Dome> visible) {
+        IntLinkedOpenHashSet left = new IntLinkedOpenHashSet(known.keySet());
+        unplaced.clear();
+        for (Dome dome : visible) {
+            Dome told = known.get(dome.id());
+            left.remove(dome.id());
+            gone.remove(dome.id());
+            if (told == null || !told.equals(dome.withStep(told.step()))) {
+                unplaced.add(dome.id());
+            } else if (told.step() != dome.step()) {
+                untold.add(dome.id());
+            }
+        }
+        gone.addAll(left);
+    }
+
+    /** This shield has another strength. */
+    public void changed(int id) {
+        if (known.containsKey(id)) {
+            untold.add(id);
+        }
+    }
+
+    /**
+     * As much as fits into this many bytes; null if there is nothing to say or no room for it.
+     *
+     * @param now a shield as it is now, or null if it is no more
+     */
+    public @Nullable NeutronShieldsPayload next(int bytes, IntFunction<@Nullable Dome> now) {
+        if (!reset && gone.isEmpty() && unplaced.isEmpty() && untold.isEmpty()) {
+            return null;
+        }
+        int[] left = {bytes - NeutronShieldsPayload.HEADER_BYTES};
+        if (left[0] < 0) {
+            return null;
+        }
+        List<Strength> told = new ArrayList<>();
+        tell(told, left, now, true);
+        List<Integer> goneNow = new ArrayList<>();
+        for (IntIterator it = gone.iterator(); it.hasNext() && left[0] >= NeutronShieldsPayload.GONE_BYTES; it.remove()) {
+            int id = it.nextInt();
+            goneNow.add(id);
+            known.remove(id);
+            left[0] -= NeutronShieldsPayload.GONE_BYTES;
+        }
+        List<Dome> placed = new ArrayList<>();
+        for (IntIterator it = unplaced.iterator(); it.hasNext() && left[0] >= NeutronShieldsPayload.DOME_BYTES; it.remove()) {
+            Dome dome = now.apply(it.nextInt());
+            if (dome != null) {
+                placed.add(dome);
+                known.put(dome.id(), dome);
+                untold.remove(dome.id());
+                left[0] -= NeutronShieldsPayload.DOME_BYTES;
+            }
+        }
+        tell(told, left, now, false);
+        boolean first = reset;
+        reset = false;
+        return first || !told.isEmpty() || !goneNow.isEmpty() || !placed.isEmpty() ? new NeutronShieldsPayload(first, goneNow, placed, told) : null;
+    }
+
+    private void tell(List<Strength> told, int[] left, IntFunction<@Nullable Dome> now, boolean breaksOnly) {
+        for (IntIterator it = untold.iterator(); it.hasNext() && left[0] >= NeutronShieldsPayload.STRENGTH_BYTES; ) {
+            int id = it.nextInt();
+            Dome dome = now.apply(id);
+            Dome before = known.get(id);
+            if (dome == null || before == null || dome.step() == before.step()) {
+                it.remove();
+            } else if (!breaksOnly || dome.step() == NeutronShieldsPayload.STEP_BROKEN) {
+                told.add(new Strength(id, dome.step()));
+                known.put(id, before.withStep(dome.step()));
+                left[0] -= NeutronShieldsPayload.STRENGTH_BYTES;
+                it.remove();
+            }
+        }
+    }
+}

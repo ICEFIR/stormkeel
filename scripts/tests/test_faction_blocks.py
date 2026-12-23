@@ -24,7 +24,7 @@ from ship_parts.surface_blocks import HOLD, ILORA, KOLDRUN, NOT_BLOCKS, SCENERY,
 TEXTURES = SCRIPTS.parent / "mod/src/main/resources/assets/neutron/textures/block"
 # Tiles made of one material, and the ship color each must average.
 PLAIN = {"umber_bronze": "umber_bronze", "riveted_umber_bronze": "umber_bronze", "blackened_iron": "black_iron", "blackened_iron_slab": "black_iron", "aged_bronze": "bronze_aged", "aged_bronze_slab": "bronze_aged", "riveted_bronze": "bronze", "bronze_trim": "bronze_dark", "riveted_iron": "warm_iron", "holdstone": "holdstone", "holdstone_bricks": "holdstone", "holdstone_pillar": "holdstone", "white_ceramic": "ceramic", "gold_trim": "court_gold",
-         "dusk_rib": "dusk", "dusk_plate": "dusk_dark", "vermilion_lacquer": "vermilion", "crystal_panel": "sapphire", "crystal_panel_off": "sapphire_off", "crystal_panel_amber": "crystal_amber", "crystal_panel_gold": "crystal_gold", "brass_plate": "brass", "red_canvas": "canvas", "crimson_canvas": "crimson", "cream_plaster": "cream", "oxblood_panel": "oxblood"}
+         "dusk_rib": "dusk", "dusk_plate": "dusk_dark", "vermilion_lacquer": "vermilion", "crystal_panel": "sapphire", "crystal_panel_off": "sapphire_off", "crystal_panel_amber": "crystal_amber", "crystal_panel_gold": "crystal_gold", "brass_plate": "brass", "red_canvas": "canvas", "crimson_canvas": "crimson", "teal_canvas": "teal", "ochre_canvas": "ochre", "cream_plaster": "cream", "oxblood_panel": "oxblood"}
 
 
 def light(p: tuple[int, ...]) -> float:
@@ -327,13 +327,32 @@ class BuildingBlocks(unittest.TestCase):
                         self.assertGreater(size, 0)
                         self.assertTrue(all(-8 <= x <= 8 and 0 <= y <= 16 and -8 <= z <= 8 for face in solid for x, y, z in face.corners))
 
+    def test_the_gun_shell_is_light_along_every_outer_edge(self) -> None:
+        """The last column of its textures is the light one, so on each side face it must lie where the face ends away from the axis; and four quarters are one round body."""
+        import gun_shell
+        axis = {"east": 2, "west": 2, "north": 0, "south": 0}   # along which coordinate the columns run, and from where
+        for part in gun_shell.LAYERS:
+            for corner, signs in enumerate(gun_shell.CORNERS):
+                sign = {0: signs[0], 2: signs[1]}
+                for e in gun_shell.quarter(part, corner)["elements"]:
+                    for side, face in e["faces"].items():
+                        self.assertTrue(all(0 <= c <= 16 for c in face["uv"]), (part, corner, side, face))
+                        if side in axis and "cullface" not in face:
+                            k = axis[side]
+                            start = "to" if side in ("east", "north") else "from"   # the first column lies at the high end on these two sides
+                            outer = "to" if sign[k] > 0 else "from"
+                            self.assertEqual(16, face["uv"][0 if start == outer else 2], (part, corner, side))
+        full = sum((a[1] - a[0]) * (b[1] - b[0]) for a, b in gun_shell.steps(16))
+        self.assertEqual(16 * 16 - 8 * 8 + 4 * 4, full)
+        self.assertGreater(light(fb.shell_iron().pixels()[8][15]), light(fb.shell_iron().pixels()[8][12]) + 5)
+
     def test_every_tile_is_used_and_every_used_tile_is_drawn(self) -> None:
         used = {v.removeprefix("neutron:block/") for r in bb.resources().values() for v in r.get("textures", {}).values() if v.startswith("neutron:")}
         self.assertEqual(set(fb.shipped_tiles()) | set(gen.LAVA) | set(gen.WIDE_SIZE), used)
 
     def test_a_block_goes_without_smooth_light_only_for_a_reason(self) -> None:
         """Without it the light jumps from block to block. A part may do so if it shines, and a whole model if it is named here."""
-        alone = {"clock_face": "thin layers, whose shadows on each other would look like dirt", "great_clock_face": "the same", "fishing_net": "loose cords with nothing solid behind"}
+        alone = {"clock_face": "thin layers, whose shadows on each other would look like dirt", "great_clock_face": "the same", "fishing_net": "loose cords with nothing solid behind", **dict.fromkeys(("kettle", "mugs", "tool_board"), "small faces deep in their space, which would take the dark of the table or wall")}
         for path, r in bb.resources().items():
             if "/models/block/" not in path:
                 continue
