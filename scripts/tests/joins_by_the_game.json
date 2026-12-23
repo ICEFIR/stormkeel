@@ -117,6 +117,7 @@
 "neutron:amberglass_pane": 16,
 "neutron:blackened_iron": 1,
 "neutron:blackened_iron_slab": 3,
+"neutron:blackened_iron_upright_slab": 5,
 "neutron:blossom_lamp": 1,
 "neutron:blue_light_band": 384,
 "neutron:blue_light_band_half": 432,
@@ -155,7 +156,9 @@
 "neutron:dark_bronze": 1,
 "neutron:dark_bronze_slope": 8,
 "neutron:dark_iron": 1,
+"neutron:dark_iron_slab": 3,
 "neutron:dark_iron_slope": 8,
+"neutron:dark_iron_upright_slab": 5,
 "neutron:deepslate_tile_upright_slab": 5,
 "neutron:dusk_plate": 1,
 "neutron:dusk_plate_slab": 3,
@@ -254,6 +257,7 @@
 "neutron:wide_blue_light_band": 384,
 "neutron:wood_carving": 18,
 "neutron:worn_iron": 1,
+"neutron:worn_iron_slab": 3,
 "neutron:worn_iron_slope": 8
 },
 "answers": {
