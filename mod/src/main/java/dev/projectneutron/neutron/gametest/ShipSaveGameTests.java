@@ -21,14 +21,12 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.decoration.ArmorStand;
-import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.ChestBlockEntity;
-import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -43,10 +41,7 @@ public final class ShipSaveGameTests {
     private static ServerSubLevel ship(GameTestHelper helper, BlockPos at) {
         ServerLevel level = helper.getLevel();
         Awake.land(helper, at, 16);
-        ModuleGameTests.whenOver(helper, () -> {
-            BlockPos.betweenClosed(at.offset(-1, -1, -1), at.offset(3, 8, 3)).forEach(p -> level.setBlockAndUpdate(p, Blocks.AIR.defaultBlockState()));
-            level.getEntitiesOfClass(ItemEntity.class, new AABB(at).inflate(16), item -> item.getItem().is(Items.DIAMOND)).forEach(ItemEntity::discard);   // the chest's, also from a ship that fell apart
-        });
+        ModuleGameTests.whenOver(helper, () -> BlockPos.betweenClosed(at.offset(-1, -1, -1), at.offset(3, 8, 3)).forEach(p -> level.setBlockAndUpdate(p, Blocks.AIR.defaultBlockState())));
         BlockPos.betweenClosed(at, at.offset(2, 0, 2)).forEach(p -> level.setBlockAndUpdate(p, Blocks.STONE.defaultBlockState()));
         level.setBlockAndUpdate(at.offset(1, 1, 1), Blocks.CHEST.defaultBlockState());
         ((ChestBlockEntity) level.getBlockEntity(at.offset(1, 1, 1))).setItem(4, new ItemStack(Items.DIAMOND));

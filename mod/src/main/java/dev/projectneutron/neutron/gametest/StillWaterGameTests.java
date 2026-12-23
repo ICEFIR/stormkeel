@@ -246,9 +246,6 @@ public final class StillWaterGameTests {
     public static void aPondPutsOutFireAndBreaksAFall(GameTestHelper helper) {
         BlockPos corner = new BlockPos(1, 20, 1);
         basin(helper, corner);
-        ServerLevel level = helper.getLevel();
-        BlockPos beside = helper.absolutePos(corner.offset(9, 0, 2));   // often in the next chunk, where nothing falls unless it is held awake; the runner lets go of it after the batch
-        level.setChunkForced(beside.getX() >> 4, beside.getZ() >> 4, true);
         Pig pig = helper.spawnWithNoFreeWill(EntityType.PIG, corner.offset(2, 14, 2)), dry = helper.spawnWithNoFreeWill(EntityType.PIG, corner.offset(9, 13, 2));
         helper.setBlock(corner.offset(9, 0, 2), Blocks.STONE);
         pig.igniteForSeconds(30);
