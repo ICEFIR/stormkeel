@@ -1020,7 +1020,7 @@ def brass_plate() -> Tile:
                 out[y][x] = 1.05 if across < 3 else 1.025
     for y in (5, 27):
         _knob(out, 16, y, 2.2, 0.30)
-    return _tones(BASE["brass"], out)
+    return _tones(BASE["brass"], [[round(k / 0.05) * 0.05 for k in row] for row in out])   # few shades, as the game's own tiles have
 
 
 def brass_window_joined(joined: int) -> Tile:
