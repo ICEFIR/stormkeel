@@ -13,6 +13,7 @@ import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.LevelAccessor;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.HorizontalDirectionalBlock;
+import net.minecraft.world.level.block.IronBarsBlock;
 import net.minecraft.world.level.block.SimpleWaterloggedBlock;
 import net.minecraft.world.level.block.TransparentBlock;
 import net.minecraft.world.level.block.state.BlockState;
@@ -204,6 +205,19 @@ public interface WindowGlass {
                 level.scheduleTick(pos, Fluids.WATER, Fluids.WATER.getTickDelay(level));
             }
             return super.updateShape(state, direction, neighbor, level, pos, neighborPos);
+        }
+    }
+
+    /** A thin pane with four arms. It joins only its own kind, since it stands half a block behind the face of a block; `ThinWindow` says what it shows. */
+    final class Pane extends IronBarsBlock {
+        Pane(Properties properties) {
+            super(properties);
+        }
+
+        /** Its model leaves out by itself what lies within the window. */
+        @Override
+        protected boolean skipRendering(BlockState state, BlockState neighbor, Direction side) {
+            return false;
         }
     }
 
