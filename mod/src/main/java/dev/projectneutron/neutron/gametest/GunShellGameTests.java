@@ -4,7 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonParser;
 import com.simibubi.create.content.contraptions.StructureTransform;
-import dev.projectneutron.neutron.NeutronMod;
+import dev.projectneutron.neutron.Neutron;
 import dev.projectneutron.neutron.block.BuildingBlocks;
 import dev.projectneutron.neutron.block.GunShellBlock;
 import dev.projectneutron.neutron.block.GunShellBlock.Part;
@@ -40,7 +40,7 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
-@GameTestHolder(NeutronMod.MOD_ID)
+@GameTestHolder(Neutron.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class GunShellGameTests {
     private static final List<Part> WHOLE = List.of(Part.BASE, Part.BAND, Part.BODY, Part.BODY, Part.NOSE);

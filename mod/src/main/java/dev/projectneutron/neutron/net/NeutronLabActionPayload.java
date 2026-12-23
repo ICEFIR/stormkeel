@@ -1,6 +1,6 @@
 package dev.projectneutron.neutron.net;
 
-import dev.projectneutron.neutron.NeutronMod;
+import dev.projectneutron.neutron.Neutron;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
@@ -32,7 +32,7 @@ public record NeutronLabActionPayload(
     public static final int MAX_ACTION_ID = ACTION_DEMO_LAG_COMP;
 
     public static final CustomPacketPayload.Type<NeutronLabActionPayload> TYPE =
-        new CustomPacketPayload.Type<>(ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, "lab_action"));
+        new CustomPacketPayload.Type<>(ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, "lab_action"));
 
     public static final StreamCodec<FriendlyByteBuf, NeutronLabActionPayload> STREAM_CODEC =
         StreamCodec.of(NeutronLabActionPayload::encode, NeutronLabActionPayload::decode);

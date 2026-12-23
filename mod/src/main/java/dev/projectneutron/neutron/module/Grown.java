@@ -1,7 +1,7 @@
 package dev.projectneutron.neutron.module;
 
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
-import dev.projectneutron.neutron.NeutronMod;
+import dev.projectneutron.neutron.Neutron;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -43,7 +43,7 @@ public final class Grown {
             try {
                 looks[i] = BlockStateParser.parseForBlock(BuiltInRegistries.BLOCK.asLookup(), names.getString(i), false).blockState();
             } catch (CommandSyntaxException e) {
-                NeutronMod.LOGGER.warn("A module has lost its parts of {}: {}", names.getString(i), e.getMessage());
+                Neutron.LOGGER.warn("A module has lost its parts of {}: {}", names.getString(i), e.getMessage());
             }
         }
         for (int place : tag.getIntArray("places")) {

@@ -1,6 +1,6 @@
 package dev.projectneutron.neutron.net;
 
-import dev.projectneutron.neutron.NeutronMod;
+import dev.projectneutron.neutron.Neutron;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
@@ -15,10 +15,6 @@ import java.util.UUID;
  * {@link PlayerSyncState} decides both.
  */
 public record NeutronShipIdsPayload(List<Entry> ships, List<Long> retired) implements CustomPacketPayload {
-    /** Two list lengths of at most three bytes. */
-    public static final int HEADER_BYTES = 6;
-    public static final int ENTRY_BYTES = 24;
-    public static final int RETIRED_BYTES = 8;
     private static final int MAX_LIST = PlayerSyncState.SHIP_ID_BYTES_PER_TICK;
 
     public record Entry(long id, UUID shipUuid) {
@@ -32,7 +28,7 @@ public record NeutronShipIdsPayload(List<Entry> ships, List<Long> retired) imple
     }
 
     public static final CustomPacketPayload.Type<NeutronShipIdsPayload> TYPE =
-        new CustomPacketPayload.Type<>(ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, "ship_ids"));
+        new CustomPacketPayload.Type<>(ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, "ship_ids"));
 
     public static final StreamCodec<FriendlyByteBuf, NeutronShipIdsPayload> STREAM_CODEC = StreamCodec.composite(
         Entry.STREAM_CODEC.apply(ByteBufCodecs.list(MAX_LIST)), NeutronShipIdsPayload::ships,
@@ -40,14 +36,6 @@ public record NeutronShipIdsPayload(List<Entry> ships, List<Long> retired) imple
         NeutronShipIdsPayload::retired,
         NeutronShipIdsPayload::new
     );
-
-    public boolean isEmpty() {
-        return ships.isEmpty() && retired.isEmpty();
-    }
-
-    public int wireBytes() {
-        return HEADER_BYTES + ships.size() * ENTRY_BYTES + retired.size() * RETIRED_BYTES;
-    }
 
     @Override
     public Type<? extends CustomPacketPayload> type() {

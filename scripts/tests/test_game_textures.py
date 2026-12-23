@@ -1,6 +1,8 @@
 """Following a block id to its textures, on a small made-up game file."""
 from __future__ import annotations
 
+from collections import Counter
+from itertools import product
 import json
 from pathlib import Path
 import sys
@@ -13,8 +15,8 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import building_blocks as bb  # noqa: E402
-from ship_parts.block_grid import KINDS  # noqa: E402
-from ship_parts.block_models import Models  # noqa: E402
+from ship_parts.block_grid import KINDS, Blocks, _outline  # noqa: E402
+from ship_parts.block_models import AWAY, Models  # noqa: E402
 from ship_parts.game_textures import SIDES, GameFiles, any_way, glow_of  # noqa: E402
 
 FILES = {
@@ -137,6 +139,36 @@ class GameTextures(unittest.TestCase):
             self.assertTrue(self.files.clear(block))
             drawn = Models(self.files).draw({(0, 0, 0): block})
             self.assertEqual({"neutron:block/hearth_window": 1, "neutron:block/lantern_glass": 1, "neutron:block/lantern_side": 4}, {texture: len(at) for (texture, _, _), (at, _) in drawn.items()})
+
+    def test_thin_panes_are_drawn_whole_and_show_no_face_inside(self) -> None:
+        """By both ways of drawing a build. Pictures of one pane, a wall of two by two, a crossing under a pane that goes on one way only, a corner and a T."""
+        cross = [(1, 1, 0), (0, 1, 0), (2, 1, 0), (1, 0, 0), (1, 2, 0)]
+        builds = {"one": [(0, 0, 0)], "wall": [(x, 0, z) for x in (0, 1) for z in (0, 1)], "crossing": [*cross, (1, 0, 1), (1, 1, 1), (1, 2, 1)], "corner": [(0, 0, 0), (1, 0, 0), (0, 1, 0)], "T": cross[:4], "step": [(0, 0, 0), (1, 0, 0), (2, 0, 0), (1, 0, 1), (2, 0, 1)]}
+        models = Models(self.files)
+        for name, cells in builds.items():
+            for block, kind in (("neutron:faeglass_pane", "faeglass"), ("neutron:amberglass_pane", "amberglass")):
+                with self.subTest(build=name, block=block):
+                    b = Blocks()
+                    for cell in cells:
+                        b.put(*cell, kind, "own")
+                    filled = {tuple(p) for box in (np.array(box) * 16 + 16 * np.array(cell)[:, None] for cell, c in b.cells.items() for box, _ in _outline(c, b.links(cell)))
+                              for p in product(*(range(round(lo), round(hi)) for lo, hi in box))}
+                    skin = Counter({side: sum(tuple(np.add(p, step)) not in filled for p in filled) for side, step in AWAY.items()})   # pixels of glass with air beside them, side by side
+                    skin["up"] += 4 * (name == "crossing")   # where the pane above runs across, the edge below runs through
+                    drawn = {"grid": np.concatenate([q for qs in b.mesh(True).quads.values() for q in qs])}
+                    if kind == "faeglass":
+                        drawn["models"] = np.concatenate([at for at, _ in models.draw(b.states()).values()])
+                    for way, quads in drawn.items():
+                        areas, area = np.cross(quads[:, 1] - quads[:, 0], quads[:, 2] - quads[:, 1]) * 256, Counter()
+                        for side, step in AWAY.items():
+                            area[side] = round(float(np.maximum(areas @ np.array(step, float), 0).sum()))
+                        self.assertEqual(skin, area, way)
+
+    def test_a_thin_pane_shows_glass_on_its_wide_sides_and_an_edge_on_the_narrow_ones(self) -> None:
+        for facing, wide in (("east", 1), ("north", 0)):   # the axis the wide sides look along
+            for corners, _, texture, *_ in Models(self.files).faces(f"neutron:faeglass_pane[{facing}=true]"):
+                flat = next(k for k in range(3) if np.ptp(corners[:, k]) == 0)
+                self.assertEqual("neutron:block/faeglass" + "_edge" * (flat != wide), texture)
 
     def test_a_pillar_runs_along_its_axis(self) -> None:
         for axis, ends, along in (("x", ("east", "west"), 0), ("y", ("up", "down"), 1), ("z", ("north", "south"), 2)):

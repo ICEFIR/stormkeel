@@ -8,7 +8,9 @@ import static dev.projectneutron.neutron.gametest.ModuleGameTests.power;
 import static dev.projectneutron.neutron.gametest.ModuleGameTests.side;
 import static dev.projectneutron.neutron.gametest.ModuleGameTests.wing;
 
-import dev.projectneutron.neutron.NeutronMod;
+import dev.projectneutron.neutron.Neutron;
+import dev.projectneutron.neutron.sim.NeutronSimManager;
+import dev.projectneutron.neutron.block.ShieldPeople;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import dev.projectneutron.neutron.module.ModuleFootEntity;
 import dev.projectneutron.neutron.sim.ShieldSource;
@@ -31,7 +33,7 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /** The shield a shut Fiorwing keeps around its foot, on the ground and aboard. */
-@GameTestHolder(NeutronMod.MOD_ID)
+@GameTestHolder(Neutron.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class WardGameTests {
     private static final float RADIUS = ShieldTuning.SHIPPED.radius(ShieldSource.Maker.FIORWING);
@@ -97,6 +99,8 @@ public final class WardGameTests {
         steps.thenWaitUntil(() -> at(helper, foot[0], 0, "grown")).thenExecute(() -> {
             helper.assertTrue(foot[0].isActive() && foot[0].chargeNow().share() < 0.5f, "a new shield must charge first, it has " + foot[0].chargeNow().share());
             charge(foot[0], 0.5f);
+            helper.assertTrue(NeutronSimManager.getInstance().shieldDomes(level.dimension(), ship -> true).stream()
+                .anyMatch(dome -> dome.block().equals(at) && dome.people() == ShieldPeople.FAE && dome.radius() == RADIUS), "players must be told of a shield of the fae as wide as a wing's");
         });
         shot(helper, steps, foot, Rotation.NONE, 5, true, "shut");
         shot(helper, steps, foot, Rotation.NONE, 8, true, "where only the wider shield of a wing reaches");

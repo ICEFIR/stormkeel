@@ -1,13 +1,17 @@
 package dev.projectneutron.neutron.gametest;
 
+import net.minecraft.world.item.crafting.RecipeType;
+import dev.projectneutron.neutron.item.CombatItems;
+import dev.projectneutron.neutron.block.ShieldPeople;
 import com.simibubi.create.AllBlocks;
 import com.simibubi.create.content.kinetics.motor.CreativeMotorBlock;
 import com.simibubi.create.content.kinetics.motor.CreativeMotorBlockEntity;
-import dev.projectneutron.neutron.NeutronMod;
-import dev.projectneutron.neutron.block.NeutronBlocks;
+import dev.projectneutron.neutron.Neutron;
+import dev.projectneutron.neutron.block.CombatBlocks;
 import dev.projectneutron.neutron.block.ShieldProjectorBlockEntity;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import dev.projectneutron.neutron.net.NeutronShieldsPayload;
+import dev.projectneutron.neutron.net.PlayerSyncState;
 import dev.projectneutron.neutron.sim.ExplosionMeter;
 import dev.projectneutron.neutron.sim.NeutronSimManager;
 import dev.projectneutron.neutron.sim.ShieldTuning;
@@ -33,6 +37,7 @@ import net.minecraft.world.entity.projectile.LargeFireball;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.enchantment.Enchantments;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -57,7 +62,7 @@ import java.util.stream.Collectors;
  * Shields in the running game: a Create motor feeds a projector, real arrows and explosions hit it, on the ground and on
  * a real Sable ship. What a shield does with a hit is tested in Rust. Each test has a batch and a piece of sky of its own.
  */
-@GameTestHolder(NeutronMod.MOD_ID)
+@GameTestHolder(Neutron.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class ShieldGameTests {
     /**
@@ -70,6 +75,82 @@ public final class ShieldGameTests {
     private static final int FULL_SPEED = (int) ShieldTuning.SHIPPED.fullSpeedRpm();
 
     private ShieldGameTests() {}
+
+    @GameTest(template = "empty")
+    public static void aProjectorKeepsItsPeople(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos at = helper.absolutePos(new BlockPos(1, 2, 1));
+        for (ShieldPeople people : ShieldPeople.values()) {
+            level.setBlockAndUpdate(at, Blocks.AIR.defaultBlockState());
+            level.setBlockAndUpdate(at, CombatBlocks.SHIELD_PROJECTOR.get().defaultBlockState());
+            ShieldProjectorBlockEntity placed = (ShieldProjectorBlockEntity) level.getBlockEntity(at);
+            ItemStack item = new ItemStack(CombatItems.SHIELD_PROJECTOR.get());
+            if (people != ShieldPeople.PLAIN) {
+                item.set(CombatItems.SHIELD_PEOPLE, people);
+            }
+            placed.applyComponentsFromItemStack(item);
+            placed.setShieldType(GOLD);
+            ShieldProjectorBlockEntity loaded = new ShieldProjectorBlockEntity(at, placed.getBlockState());
+            loaded.loadCustomOnly(placed.saveCustomOnly(level.registryAccess()), level.registryAccess());
+            helper.assertTrue(loaded.people() == people, people + " must be saved, not " + loaded.people());
+            ItemStack drop = Block.getDrops(placed.getBlockState(), level, at, placed).getFirst();
+            helper.assertTrue(ItemStack.isSameItemSameComponents(item, drop), people + " must drop as it was made, not " + drop.getComponentsPatch());
+        }
+        level.setBlockAndUpdate(at, Blocks.AIR.defaultBlockState());
+        long recipes = level.getRecipeManager().getAllRecipesFor(RecipeType.CRAFTING).stream().map(r -> r.value().getResultItem(level.registryAccess()))
+            .filter(made -> made.is(CombatItems.SHIELD_PROJECTOR.get())).map(made -> made.getOrDefault(CombatItems.SHIELD_PEOPLE, ShieldPeople.PLAIN)).distinct().count();
+        helper.assertTrue(recipes == ShieldPeople.values().length, "each people needs a recipe, there are " + recipes);
+        helper.succeed();
+    }
+
+    /** Two players far apart are told of the shield near them only, and of others when they move, though no projector changes. */
+    @GameTest(template = "empty", batch = "shield_told", timeoutTicks = ROOM)
+    public static void playersAreToldOfShieldsAndHitsNearThem(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos west = helper.absolutePos(new BlockPos(0, 60, 0));
+        BlockPos east = west.east(40);
+        NeutronSimManager manager = NeutronSimManager.getInstance();
+        PlayerSyncState one = new PlayerSyncState();
+        PlayerSyncState two = new PlayerSyncState();
+        // One stands so far west that only the western shield is near enough, the other as far east.
+        Vec3 farWest = Vec3.atCenterOf(west.above()).add(-280.0, 0.0, 0.0);
+        Vec3 farEast = Vec3.atCenterOf(east.above()).add(280.0, 0.0, 0.0);
+        Vec3 between = Vec3.atCenterOf(west.above()).add(14.0, 0.0, 0.0);
+        ticking(helper, west, 64).thenExecute(() -> {
+            powered(level, west, BALANCED, 1.0f, FULL_SPEED);
+            powered(level, east, BALANCED, 1.0f, FULL_SPEED);
+        }).thenExecuteAfter(2, () -> {
+            helper.assertTrue(told(manager, one, level, farWest).placed().stream().map(NeutronShieldsPayload.Dome::block).filter(List.of(west.above(), east.above())::contains).toList()
+                .equals(List.of(west.above())), "who stands far west must be told of the western shield only");
+            helper.assertTrue(told(manager, two, level, farEast).placed().stream().map(NeutronShieldsPayload.Dome::block).filter(List.of(west.above(), east.above())::contains).toList()
+                .equals(List.of(east.above())), "who stands far east must be told of the eastern shield only");
+            NeutronShieldsPayload crossed = told(manager, one, level, farEast);
+            helper.assertTrue(crossed.reset() && crossed.placed().stream().anyMatch(dome -> dome.block().equals(east.above())), "who jumps far begins anew: " + crossed);
+            NeutronShieldsPayload entered = told(manager, one, level, farEast.add(-30.0, 0.0, 0.0));
+            helper.assertTrue(!entered.reset() && entered.placed().stream().anyMatch(dome -> dome.block().equals(west.above())), "who comes nearer must be told of the western shield: " + entered);
+            NeutronShieldsPayload left = told(manager, one, level, farEast);
+            helper.assertTrue(left.gone().size() == entered.placed().size(), "who goes away must be told that it is gone: " + left);
+
+            told(manager, one, level, between);
+            told(manager, two, level, between.add(12.0, 0.0, 0.0));
+            // The far one first, so that the order in which they were hit does not help.
+            for (BlockPos hit : List.of(east, west)) {
+                Vec3 at = Vec3.atCenterOf(hit.above()).add(0.0, 0.0, 10.0);
+                level.explode(null, at.x, at.y, at.z, 2.0f, Level.ExplosionInteraction.NONE);
+            }
+            List<Integer> nearWest = told(manager, one, level, between).hits().stream().map(NeutronShieldsPayload.Hit::id).toList();
+            List<Integer> nearEast = told(manager, two, level, between.add(12.0, 0.0, 0.0)).hits().stream().map(NeutronShieldsPayload.Hit::id).toList();
+            helper.assertTrue(nearWest.size() == 2 && nearEast.equals(nearWest.reversed()), "each is told first of the hit near them: " + nearWest + " and " + nearEast);
+            clear(level, west);
+            clear(level, east);
+        }).thenSucceed();
+    }
+
+    private static NeutronShieldsPayload told(NeutronSimManager manager, PlayerSyncState player, ServerLevel level, Vec3 eye) {
+        player.beginTick(1 << 20);
+        NeutronShieldsPayload news = manager.shieldNews(player, level.dimension(), eye);
+        return news == null ? new NeutronShieldsPayload(false, List.of(), List.of(), List.of(), List.of()) : news;
+    }
 
     @GameTest(template = "empty", batch = "shield_arrows", timeoutTicks = ROOM)
     public static void arrowsAreStoppedOutsideAndFlyOutFromInside(GameTestHelper helper) {
@@ -192,7 +273,7 @@ public final class ShieldGameTests {
                 for (Arrow arrow : below) {
                     double gap = center(level, ship[0]).distanceTo(arrow.position());
                     if (arrow.isRemoved()) {
-                        NeutronMod.LOGGER.info("A turning ship's shield stopped an arrow {} blocks from its middle", gap);
+                        Neutron.LOGGER.info("A turning ship's shield stopped an arrow {} blocks from its middle", gap);
                     }
                     helper.assertTrue(arrow.isRemoved() ? gap > 6.4 && gap < 8.6 : gap > 6.4, "it must be stopped at the shield, not " + gap + " blocks from the middle");
                     arrow.discard();
@@ -389,8 +470,23 @@ public final class ShieldGameTests {
      */
     @GameTest(template = "empty", batch = "shield_graze", timeoutTicks = ROOM)
     public static void aPiercingArrowThatGrazesTheShieldIsPaidForToo(GameTestHelper helper) {
+        graze(helper, helper.absolutePos(new BlockPos(0, 60, 0)));
+    }
+
+    /** Where a float cannot tell the halves of a block apart, and where chunks end between the arrow's start, the pigs and the shield. */
+    @GameTest(template = "empty", batch = "shield_graze_far", timeoutTicks = ROOM)
+    public static void aPiercingArrowGrazesAShieldFarFromTheMiddleOfTheWorld(GameTestHelper helper) {
+        graze(helper, new BlockPos(3_423_876, helper.absolutePos(BlockPos.ZERO).getY() + 60, -6_024_294));
+    }
+
+    /** Close to the border of the world. */
+    @GameTest(template = "empty", batch = "shield_graze_edge", timeoutTicks = ROOM)
+    public static void aPiercingArrowGrazesAShieldAtTheEdgeOfTheWorld(GameTestHelper helper) {
+        graze(helper, new BlockPos(-29_900_003, helper.absolutePos(BlockPos.ZERO).getY() + 60, 29_900_009));
+    }
+
+    private static void graze(GameTestHelper helper, BlockPos motor) {
         ServerLevel level = helper.getLevel();
-        BlockPos motor = helper.absolutePos(new BlockPos(0, 60, 0));
         Vec3 graze = Vec3.atCenterOf(motor.above()).add(0.0, 0.0, 7.49);
         ItemStack crossbow = piercing(level);
         ShieldProjectorBlockEntity[] shield = new ShieldProjectorBlockEntity[1];
@@ -687,12 +783,12 @@ public final class ShieldGameTests {
             }
             steps.thenExecute(() -> {
                 String all = describe(runs);
-                NeutronMod.LOGGER.info("1000 explosions {}: {}; for 1000 us of Minecraft shields took {} us in the middle, of {}; the limit is {}",
+                Neutron.LOGGER.info("1000 explosions {}: {}; for 1000 us of Minecraft shields took {} us in the middle, of {}; the limit is {}",
                     chain.where, done.getLast(), String.format("%.2f", middleShare(runs)), shares(runs), MOST_SHARE);
-                NeutronMod.LOGGER.info("1000 explosions {}: shields took, in us: {}; excluded single outliers: {}; Minecraft took, in ms: {}",
+                Neutron.LOGGER.info("1000 explosions {}: shields took, in us: {}; excluded single outliers: {}; Minecraft took, in ms: {}",
                     chain.where, all, describe(excluded(runs)), runs.stream().map(run -> run.minecraft / 1000L).sorted().toList());
                 IntSummaryStatistics blocks = done.stream().mapToInt(ExplosionMeter.Work::blocks).summaryStatistics();
-                NeutronMod.LOGGER.info("1000 explosions {}: {} to {} blocks compared in {} runs", chain.where, blocks.getMin(), blocks.getMax(), blocks.getCount());
+                Neutron.LOGGER.info("1000 explosions {}: {} to {} blocks compared in {} runs", chain.where, blocks.getMin(), blocks.getMax(), blocks.getCount());
                 done.stream().filter(work -> !chain.isAsPlanned(work)).findFirst().ifPresent(work ->
                     slow.add(chain.where + ": shields did " + work + ", planned are " + chain.work));
                 if (middleShare(runs) > MOST_SHARE) {
@@ -740,21 +836,23 @@ public final class ShieldGameTests {
         BlockPos plain = helper.absolutePos(new BlockPos(0, 60, 0));
         BlockPos helped = plain.east(40);
         BlockPos idle = plain.east(80);
-        ShieldProjectorBlockEntity[] shields = {
-            powered(level, plain, BALANCED, 0.3f, FULL_SPEED), powered(level, helped, BALANCED, 0.3f, FULL_SPEED), powered(level, idle, BALANCED, 0.3f, 0)
-        };
-        // Any block may help; this one stands beside the second projector.
+        ShieldProjectorBlockEntity[] shields = new ShieldProjectorBlockEntity[3];
         BlockPos beside = helped.above(2);
-        level.setBlockAndUpdate(beside, Blocks.CHEST.defaultBlockState());
-        NeutronSimManager.getInstance().reportShieldBonus(level.getBlockEntity(beside), 50.0f);
         float[] before = new float[2];
-        ticking(helper, helped, 64).thenExecuteAfter(3, () -> {
+        ticking(helper, helped, 64).thenExecute(() -> { // not before, or one of them may be full before the end
+            shields[0] = powered(level, plain, BALANCED, 0.3f, FULL_SPEED);
+            shields[1] = powered(level, helped, BALANCED, 0.3f, FULL_SPEED);
+            shields[2] = powered(level, idle, BALANCED, 0.3f, 0);
+            // Any block may help; this one stands beside the second projector.
+            level.setBlockAndUpdate(beside, Blocks.CHEST.defaultBlockState());
+            NeutronSimManager.getInstance().reportShieldBonus(level.getBlockEntity(beside), 50.0f);
+        }).thenExecuteAfter(3, () -> {
             before[0] = shields[0].strength();
             before[1] = shields[1].strength();
         }).thenExecuteAfter(200, () -> {
             float gained = shields[0].strength() - before[0];
             float gainedMore = shields[1].strength() - before[1];
-            NeutronMod.LOGGER.info("Recharged in 200 ticks: {} alone, {} with help; {} is left without power", gained, gainedMore, shields[2].strength());
+            Neutron.LOGGER.info("Recharged in 200 ticks: {} alone, {} with help; {} is left without power", gained, gainedMore, shields[2].strength());
             helper.assertTrue(gained > 0.25f, "a powered shield must recharge, gained " + gained);
             helper.assertTrue(gainedMore > 1.8f * gained && gainedMore < 2.2f * gained, "help must double it at most, " + gainedMore + " against " + gained);
             helper.assertTrue(shields[2].power() == 0.0f && shields[2].strength() < 0.2f, "without power it must fade, it is " + shields[2].strength());
@@ -791,14 +889,20 @@ public final class ShieldGameTests {
             }).thenSucceed();
     }
 
-    /** Arrows and motors stand still where chunks do not tick, and a test's own chunks are few. */
+    /**
+     * Arrows and motors stand still where chunks do not tick, and a test's own chunks are few. All that are asked for here must
+     * tick before the test goes on, as each comes when it is loaded.
+     */
     static GameTestSequence ticking(GameTestHelper helper, BlockPos around, int reach) {
         ServerLevel level = helper.getLevel();
-        BlockPos.betweenClosedStream(-reach / 16, 0, -reach / 16, reach / 16, 0, reach / 16)
-            .forEach(at -> level.setChunkForced((around.getX() >> 4) + at.getX(), (around.getZ() >> 4) + at.getZ(), true));
-        return helper.startSequence().thenWaitUntil(() -> helper.assertTrue(
-            level.isPositionEntityTicking(around.offset(-reach + 16, 0, 0)) && level.isPositionEntityTicking(around.offset(reach - 16, 0, 0)), "the chunks around must tick"
-        ));
+        ChunkPos middle = new ChunkPos(around);
+        List<ChunkPos> chunks = ChunkPos.rangeClosed(middle, reach / 16).toList();
+        chunks.forEach(chunk -> level.setChunkForced(chunk.x, chunk.z, true));
+        return helper.startSequence().thenWaitUntil(() -> {
+            for (ChunkPos chunk : chunks) {
+                helper.assertTrue(level.isPositionEntityTicking(chunk.getMiddleBlockPosition(around.getY())), "chunk " + chunk + " must tick");
+            }
+        });
     }
 
     static ShieldProjectorBlockEntity powered(ServerLevel level, BlockPos motor, int type, float strength, int speed) {
@@ -817,7 +921,7 @@ public final class ShieldGameTests {
     }
 
     static ShieldProjectorBlockEntity projector(ServerLevel level, BlockPos pos, CompoundTag saved) {
-        level.setBlock(pos, NeutronBlocks.SHIELD_PROJECTOR.get().defaultBlockState(), Block.UPDATE_ALL);
+        level.setBlock(pos, CombatBlocks.SHIELD_PROJECTOR.get().defaultBlockState(), Block.UPDATE_ALL);
         ShieldProjectorBlockEntity projector = (ShieldProjectorBlockEntity) level.getBlockEntity(pos);
         projector.loadCustomOnly(saved, level.registryAccess());
         projector.onLoad();

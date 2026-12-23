@@ -9,7 +9,7 @@ import com.simibubi.create.foundation.block.connected.CTTypeRegistry;
 import com.simibubi.create.foundation.block.connected.ConnectedTextureBehaviour;
 import com.simibubi.create.foundation.block.connected.ConnectedTextureBehaviour.CTContext;
 import com.simibubi.create.foundation.block.connected.ConnectedTextureBehaviour.ContextRequirement;
-import dev.projectneutron.neutron.NeutronMod;
+import dev.projectneutron.neutron.Neutron;
 import dev.projectneutron.neutron.block.BuildingBlocks;
 import dev.projectneutron.neutron.block.EvenSlopeBlock;
 import dev.projectneutron.neutron.block.LanternGlassBlock;
@@ -52,7 +52,7 @@ import org.jetbrains.annotations.Nullable;
  * large panes from all six sides: whether Create still turns `getUpDirection` and `getRightDirection` around as noted there.
  */
 final class JoinedBlocks {
-    private static final int UP = 1, RIGHT = 2, DOWN = 4, LEFT = 8, UP_RIGHT = 16, DOWN_RIGHT = 32, DOWN_LEFT = 64, UP_LEFT = 128;
+    static final int UP = 1, RIGHT = 2, DOWN = 4, LEFT = 8, UP_RIGHT = 16, DOWN_RIGHT = 32, DOWN_LEFT = 64, UP_LEFT = 128;
 
     private JoinedBlocks() {}
 
@@ -85,7 +85,7 @@ final class JoinedBlocks {
     }
 
     private static ResourceLocation id(String path) {
-        return ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, path);
+        return ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, path);
     }
 
     private static int along(Direction way, BlockPos pos) {
@@ -373,6 +373,11 @@ final class JoinedBlocks {
 
         @Override
         int finish(int joined, BlockPos pos, Direction face, Direction right, Direction up) {
+            return glint(joined, pos, right, up);
+        }
+
+        /** The same tile with the piece of a long glint that belongs to this place, if any does. */
+        static int glint(int joined, BlockPos pos, Direction right, Direction up) {
             int piece = switch (Math.floorMod(along(right, pos) - along(up, pos), APART)) {
                 case 0 -> 1;
                 case APART - 1 -> 2;

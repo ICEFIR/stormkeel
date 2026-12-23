@@ -18,6 +18,7 @@ from ship_parts.block_mesh import BlockMesh
 from ship_parts.dwarven_kit import Range, noise
 from ship_parts.forge_lava import LOOKS, Look
 from ship_parts.game_blocks import parse, real
+from ship_parts.panes import pane_faces, pieces
 
 SOUTH, EAST, NORTH, WEST = range(4)
 STEP = ((0, -1), (1, 0), (0, 1), (-1, 0))
@@ -131,7 +132,7 @@ ILORA_KINDS: dict[str, Kind] = {  # the fae fleet
     "window": _PANE, "window_lamp": _LAMP,
     **{f"pane_{c}": Kind(tile, f"neutron:gallery_window[lights={c}]", steep=f"neutron:gallery_window_steep_slope[lights={c}]")  # dark, with two small lights
        for c, tile in (("white", "lamp"), ("blue", "sapphire"), ("amber", "gilt"))},
-    "faeglass": Kind("lamp", _CLEAR, steep=f"{_CLEAR}_steep_slope", shallow=f"{_CLEAR}_shallow_slope", diagonal=f"{_CLEAR}_diagonal"),   # clear; one edge runs round a whole window
+    "faeglass": Kind("lamp", _CLEAR, other=f"{_CLEAR}_pane", steep=f"{_CLEAR}_steep_slope", shallow=f"{_CLEAR}_shallow_slope", diagonal=f"{_CLEAR}_diagonal"),   # clear; one edge runs round a whole window
     "channel": _PANE,  # carries energy; never a window
     "focus": _PANE,  # glows softly at rest, dimmer than the conduit that leads to it
     "cut_crystal": Kind("sapphire_hot", other="neutron:cut_crystal"),
@@ -176,6 +177,12 @@ def reaches(b: Block) -> str:
         return ""
     name = b.id.partition("[")[0]
     return "fence" if name.endswith("_fence") else "pane" if name.endswith(("_pane", "_bars")) else ""
+
+
+
+def _thin(b: Block) -> bool:
+    """Whether a block is a thin pane of glass."""
+    return b.shape == "own" and b.id.partition("[")[0].endswith("_pane")
 
 
 CLEAR = {"amberglass", "faeglass"}   # whole blocks one sees through: what stands behind them is drawn
@@ -343,6 +350,9 @@ class Blocks:
                 _fitting(m, b, cell, states[cell] if exact else "")
             elif b.shape in SLOPES:
                 m.loft(_slope(b) + cell, (1, 2) if b.facing % 2 == 0 else (0, 2), states[cell] if exact else KINDS[b.kind].tile)
+            elif _thin(b):
+                seen = pane_faces(self.links(cell), *(self.links(c) if self._at(c)[:2] == b[:2] else None for c in ((*cell[:2], cell[2] + 1), (*cell[:2], cell[2] - 1))))
+                m.blocks(np.stack(list(pieces(self.links(cell)).values())) + cell, np.array([f.corners for f in seen]) + cell, states[cell] if exact else KINDS[b.kind].tile)
             else:
                 for (x, y, z), tile in _outline(b, self.links(cell)):
                     m.box(*((lo + c, hi + c) for (lo, hi), c in zip((x, y, z), cell)), states[cell] if exact else tile)
@@ -596,6 +606,8 @@ def _outline(b: Block, links: dict[str, str]) -> list[tuple[Box, str]]:
     elif b.shape == "wall":
         arms = [(_turned(((5 * p, 11 * p), (0, 0.25 if links["up"] == "true" else 0.5), (0, 1 if links[k] == "tall" else 14 * p)), f), tile) for f, k in enumerate(COMPASS) if k in links]
         return arms + [(((0.25, 0.75), (0.25, 0.75), full), tile)] * (links["up"] == "true")
+    elif _thin(b):
+        return [(tuple(map(tuple, box.T)), tile) for box in pieces(links).values()]
     elif b.kind == "bars":
         arms = [f for f, k in enumerate(COMPASS) if k in links]
         parts = [(((7 * p, 9 * p), (7 * p, 9 * p), full), tile)] if len(arms) != 2 or arms[1] - arms[0] != 2 else []

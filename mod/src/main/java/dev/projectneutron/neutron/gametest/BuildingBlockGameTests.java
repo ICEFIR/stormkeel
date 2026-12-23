@@ -5,6 +5,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.simibubi.create.content.contraptions.StructureTransform;
+import dev.projectneutron.neutron.Neutron;
 import dev.projectneutron.neutron.NeutronMod;
 import dev.projectneutron.neutron.block.BuildingBlocks;
 import dev.projectneutron.neutron.block.ClockFaceBlock;
@@ -98,7 +99,7 @@ import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 /** Every building block in every shape and state, with the data generated for it. */
-@GameTestHolder(NeutronMod.MOD_ID)
+@GameTestHolder(Neutron.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class BuildingBlockGameTests {
     /** Blocks that drop without a tool. One a line and sorted, so that two patches with new blocks do not clash. */
@@ -120,6 +121,7 @@ public final class BuildingBlockGameTests {
         "crystal_conduit_half",
         "faeglass",
         "faeglass_diagonal",
+        "faeglass_pane",
         "faeglass_shallow_slope",
         "faeglass_steep_slope",
         "fishing_net",
@@ -1100,7 +1102,7 @@ public final class BuildingBlockGameTests {
     }
 
     private static Block named(String id) {
-        return BuiltInRegistries.BLOCK.get(ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, id));
+        return BuiltInRegistries.BLOCK.get(ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, id));
     }
 
     /** A window goes on facing as the one it is added to, whichever way the player looks; alone it faces the player. */
