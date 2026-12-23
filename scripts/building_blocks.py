@@ -178,7 +178,7 @@ def default_state(m: Material, shape: str) -> dict[str, str]:
     if m.cube in ("line", "trim"):
         look |= dict.fromkeys(("up", *_SIDES), "false") | {"down": "true"}
     if m.cube in ("half_line", "half_trim"):
-        look |= {"face": "down", "side": "north"}
+        look |= {"face": "down", "side": "north", "corner": "false"}
     if m.cube == "stream":
         look |= {"facing": "north"}
     if m.cube == "fitting":
@@ -737,6 +737,9 @@ def _drops(name: str, shape: str) -> Json:
     if shape in ("slab", "upright_slab"):  # a double slab gives both halves back
         entry["functions"] = [{"function": "minecraft:set_count", "count": 2.0, "add": False, "conditions": [
             {"condition": "minecraft:block_state_property", "block": f"{NS}:{name}", "properties": {"type" if shape == "slab" else "side": "double"}}]}, {"function": "minecraft:explosion_decay"}]
+        return {"type": "minecraft:block", "pools": [{"rolls": 1.0, "bonus_rolls": 0.0, "entries": [entry]}], "random_sequence": f"{NS}:blocks/{name}"}
+    if find(name)[0].cube in ("half_line", "half_trim"):   # two in an inner corner
+        entry["functions"] = [{"function": "minecraft:set_count", "count": 2.0, "add": False, "conditions": [{"condition": "minecraft:block_state_property", "block": f"{NS}:{name}", "properties": {"corner": "true"}}]}, {"function": "minecraft:explosion_decay"}]
         return {"type": "minecraft:block", "pools": [{"rolls": 1.0, "bonus_rolls": 0.0, "entries": [entry]}], "random_sequence": f"{NS}:blocks/{name}"}
     if find(name)[0].cube in ("line", "trim"):   # one for each face it lies on
         sides = [{"function": "minecraft:set_count", "count": 1.0, "add": True, "conditions": [{"condition": "minecraft:block_state_property", "block": f"{NS}:{name}", "properties": {f: "true"}}]} for f in ("down", "up", *_SIDES)]

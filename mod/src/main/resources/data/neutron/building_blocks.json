@@ -977,7 +977,8 @@
       "default": {
         "glow": "2",
         "face": "down",
-        "side": "north"
+        "side": "north",
+        "corner": "false"
       },
       "light": {
         "glow=0": 0,
@@ -1006,7 +1007,8 @@
     "neutron:vermilion_border": {
       "default": {
         "face": "down",
-        "side": "north"
+        "side": "north",
+        "corner": "false"
       },
       "light": {
         "": 0
@@ -1032,7 +1034,8 @@
     "neutron:gold_border": {
       "default": {
         "face": "down",
-        "side": "north"
+        "side": "north",
+        "corner": "false"
       },
       "light": {
         "": 0
@@ -1058,7 +1061,8 @@
     "neutron:light_band_half": {
       "default": {
         "face": "down",
-        "side": "north"
+        "side": "north",
+        "corner": "false"
       },
       "light": {
         "": 14

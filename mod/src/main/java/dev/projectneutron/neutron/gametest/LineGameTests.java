@@ -492,7 +492,10 @@ public final class LineGameTests {
                             wanted = state.hasProperty(ConduitBlock.Half.FACE) ? wanted : wanted.setValue(ConduitBlock.FACES.get(turn.apply(way)), state.getValue(ConduitBlock.FACES.get(way)));
                         }
                         if (state.hasProperty(ConduitBlock.Half.FACE)) {
-                            wanted = state.setValue(ConduitBlock.Half.FACE, turn.apply(state.getValue(ConduitBlock.Half.FACE))).setValue(ConduitBlock.Half.SIDE, turn.apply(state.getValue(ConduitBlock.Half.SIDE)));
+                            Direction face = state.getValue(ConduitBlock.Half.FACE), side = turn.apply(state.getValue(ConduitBlock.Half.SIDE)), one = turn.apply(face);
+                            Direction other = turn.apply(face.getClockWise(state.getValue(ConduitBlock.Half.SIDE).getAxis()));
+                            boolean swapped = state.getValue(ConduitBlock.Half.CORNER) && one.getClockWise(side.getAxis()) != other;   // the same two walls, counted from the other one
+                            wanted = state.setValue(ConduitBlock.Half.FACE, swapped ? other : one).setValue(ConduitBlock.Half.SIDE, side);
                         }
                         BlockState got = transform.apply(state);
                         helper.assertTrue(got.equals(wanted), state + " turned by " + rotation + " about " + axis + ", " + mirror + ": wanted " + wanted + ", got " + got);
@@ -523,7 +526,17 @@ public final class LineGameTests {
         }
         helper.setBlock(space, Blocks.AIR);
         click(helper, half, space.north(), Direction.SOUTH, new Vec3(0.5, 0.9, 1));
-        helper.assertTrue(helper.getBlockState(space).equals(half.defaultBlockState().setValue(ConduitBlock.Half.FACE, Direction.NORTH).setValue(ConduitBlock.Half.SIDE, Direction.UP)), "high on a wall, got " + helper.getBlockState(space));
+        BlockState high = half.defaultBlockState().setValue(ConduitBlock.Half.FACE, Direction.NORTH).setValue(ConduitBlock.Half.SIDE, Direction.UP);
+        helper.assertTrue(helper.getBlockState(space).equals(high), "high on a wall, got " + helper.getBlockState(space));
+        for (Direction wall : List.of(Direction.EAST, Direction.WEST)) {   // a click on the next wall takes it round the inner corner; it gives both back
+            helper.setBlock(space, high);
+            helper.setBlock(space.relative(wall), Blocks.STONE);
+            click(helper, half, space.relative(wall), wall.getOpposite(), new Vec3(wall == Direction.EAST ? 0 : 1, 0.2, 0.5));
+            BlockState corner = high.setValue(ConduitBlock.Half.CORNER, true).setValue(ConduitBlock.Half.FACE, wall == Direction.EAST ? Direction.NORTH : Direction.WEST);
+            helper.assertTrue(helper.getBlockState(space).equals(corner), "round the corner to the " + wall + ", got " + helper.getBlockState(space));
+            helper.setBlock(space.relative(wall), Blocks.AIR);
+            helper.assertTrue(helper.getBlockState(space).equals(high) && drops(helper, half) == 1, "without that wall one half stays and one drops: " + helper.getBlockState(space));
+        }
         helper.succeed();
     }
 

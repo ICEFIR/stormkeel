@@ -46,7 +46,7 @@ UNUSUAL: dict[str, dict[str, str]] = {f"minecraft:{k}": {"lit": "true"} for k in
 _SIDEWAYS = {"north", "east", "south", "west"}
 UNNAMED = {"_leaves": {"distance": set("1234567"), "persistent": {"true", "false"}}, ":chest": {"facing": _SIDEWAYS}, "_bed": {"facing": _SIDEWAYS, "part": {"head", "foot"}},
            "_oak_hanging_sign": {"rotation": {str(k) for k in range(16)}},
-           "_conduit_half": {way: {"down", "up", "north", "south", "west", "east"} for way in ("face", "side")}}   # the client draws it
+           "_conduit_half": {way: {"down", "up", "north", "south", "west", "east"} for way in ("face", "side")} | {"corner": {"true", "false"}}}   # the client draws it
 MODELED = ("minecraft:lantern", "minecraft:chain")   # no flat texture fits their outline; they keep the painted colors
 MODELED_ENDS = ("_bars", "_door", "_trapdoor", "_ladder", "_scaffolding")   # drawn as solid parts, so holes in the texture are not glass
 

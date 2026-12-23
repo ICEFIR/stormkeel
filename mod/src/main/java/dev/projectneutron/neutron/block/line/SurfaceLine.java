@@ -250,15 +250,17 @@ public class SurfaceLine extends Block implements LineBlock, SimpleWaterloggedBl
     public static class Half extends SurfaceLine {
         public static final DirectionProperty FACE = DirectionProperty.create("face");
         public static final DirectionProperty SIDE = DirectionProperty.create("side");
+        /** In an inner corner it lies on two walls: also on the one that comes after `FACE`, clockwise about the axis of `SIDE`. */
+        public static final BooleanProperty CORNER = BooleanProperty.create("corner");
 
         public Half(String family, double width, double height, Properties properties) {
             super(family, width, height, properties);
-            registerDefaultState(defaultBlockState().setValue(FACE, Direction.DOWN).setValue(SIDE, Direction.NORTH));
+            registerDefaultState(defaultBlockState().setValue(FACE, Direction.DOWN).setValue(SIDE, Direction.NORTH).setValue(CORNER, false));
         }
 
         @Override
         protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
-            builder.add(FACE, SIDE, WATERLOGGED);
+            builder.add(FACE, SIDE, CORNER, WATERLOGGED);
         }
 
         /** The two directions of a state always stand at a right angle; one that does not counts as lying against the next side. */
@@ -271,21 +273,32 @@ public class SurfaceLine extends Block implements LineBlock, SimpleWaterloggedBl
 
         @Override
         protected List<Direction> faces(BlockState state) {
-            return List.of(state.getValue(FACE));
+            Direction face = state.getValue(FACE);
+            return state.getValue(CORNER) ? List.of(face, face.getClockWise(side(state).getAxis())) : List.of(face);
         }
 
         @Override
         protected BlockState without(BlockState state, Direction face) {
-            return Blocks.AIR.defaultBlockState();
+            List<Direction> left = faces(state).stream().filter(other -> other != face).toList();
+            return left.isEmpty() ? Blocks.AIR.defaultBlockState() : state.setValue(FACE, left.getFirst()).setValue(CORNER, false);
         }
 
-        /** On the clicked surface, against the side of it nearest to the click. */
+        /** The same line on two faces that meet along `SIDE`, whichever comes first. */
+        private BlockState across(BlockState state, Direction one, Direction other) {
+            return state.setValue(CORNER, true).setValue(FACE, one.getClockWise(side(state).getAxis()) == other ? one : other);
+        }
+
+        /** On the clicked surface, against the side of it nearest to the click; one that is there already goes on round the corner. */
         @Override
         public @Nullable BlockState getStateForPlacement(BlockPlaceContext context) {
             BlockPos pos = context.getClickedPos();
             Direction face = context.getClickedFace().getOpposite();
             if (!holds(context.getLevel(), pos, face)) {
                 return null;
+            }
+            BlockState there = context.getLevel().getBlockState(pos);
+            if (there.is(this)) {
+                return across(there, there.getValue(FACE), face);
             }
             Vec3 at = context.getClickLocation().subtract(Vec3.atCenterOf(pos));
             Direction side = face.getAxis() == Direction.Axis.Y ? Direction.getNearest(at.x, 0, at.z) : face.getAxis() == Direction.Axis.X ? Direction.getNearest(0, at.y, at.z) : Direction.getNearest(at.x, at.y, 0);
@@ -294,12 +307,15 @@ public class SurfaceLine extends Block implements LineBlock, SimpleWaterloggedBl
 
         @Override
         protected boolean canBeReplaced(BlockState state, BlockPlaceContext context) {
-            return false;
+            Direction face = context.getClickedFace().getOpposite();   // of the wall behind this space
+            return context.getItemInHand().is(asItem()) && !context.isSecondaryUseActive() && !context.replacingClickedOnBlock() && !state.getValue(CORNER)
+                && face.getAxis() != state.getValue(FACE).getAxis() && face.getAxis() != side(state).getAxis() && holds(context.getLevel(), context.getClickedPos(), face);
         }
 
         @Override
         protected BlockState turned(BlockState state, UnaryOperator<Direction> turn) {
-            return state.setValue(FACE, turn.apply(state.getValue(FACE))).setValue(SIDE, turn.apply(state.getValue(SIDE)));
+            BlockState out = state.setValue(FACE, turn.apply(state.getValue(FACE))).setValue(SIDE, turn.apply(state.getValue(SIDE)));
+            return state.getValue(CORNER) ? across(out, turn.apply(faces(state).getFirst()), turn.apply(faces(state).getLast())) : out;
         }
     }
 }

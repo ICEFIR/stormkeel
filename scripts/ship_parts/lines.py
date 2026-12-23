@@ -92,12 +92,20 @@ def surface(block: str | None, face: str) -> Surface | None:
     return None if any(name.endswith(k) for k in OPEN) or name in FAMILIES else Surface()
 
 
+def _clockwise(face: str, axis: int) -> str:
+    """The next direction round an axis, in the game's order."""
+    ring = {AXIS["east"]: ("up", "north", "down", "south"), AXIS["up"]: ("north", "east", "south", "west"), AXIS["south"]: ("up", "east", "down", "west")}[axis]
+    return ring[(ring.index(face) + 1) % 4]
+
+
 def strands(blocks: Mapping[Cell, str], at: Cell) -> list[Strand]:
     name, state = parse(blocks.get(at, ""))
     if name not in FAMILIES:
         return []
     if "face" in state or name.endswith(("_half", "_border")):
         faces, side = [state.get("face", "down")], state.get("side", "north")
+        if state.get("corner") == "true":   # an inner corner: also the next wall about the axis of its side
+            faces.append(_clockwise(faces[0], AXIS[side]))
     else:
         faces, side = [f for f in WAYS if state.get(f, "true" if f == "down" else "false") == "true"], ""
     return [Strand(f, side, surface(blocks.get(_step(at, f)), f) or Surface()) for f in faces]
@@ -204,8 +212,7 @@ def neighbours(blocks: Mapping[Cell, str], at: Cell) -> set[Cell]:
                 continue
             out |= {p.space for climb in range(1, 17) for p in [_meeting(port, near, climb)] if p}
             out |= {p.space for drop in range(1, 17) for p in near if _meeting(p, [port], drop)}
-    if strands(blocks, at) and strands(blocks, at)[0].side:   # the other half of the same line, back to back and equally high all along their common edge
-        mine = strands(blocks, at)[0]
+    for mine in (s for s in strands(blocks, at) if s.side):   # the other half of the same line, back to back and equally high all along their common edge
         beside = _step(at, mine.side)
         runs = [w for w in WAYS if AXIS[w] not in (AXIS[mine.face], AXIS[mine.side])]
         edge = lambda s: [s.surface.at(s.side) + s.surface.at(w) - s.surface.depth for w in runs]
