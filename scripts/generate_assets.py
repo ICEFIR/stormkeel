@@ -259,6 +259,23 @@ def make_item_shell() -> Any:
     return img
 
 
+def make_item_armor_plate() -> Any:
+    """A riveted plate seen slanted, with its thickness on the lower side."""
+    Image, _ = _pil()
+    img = Image.new("RGBA", (16, 16), (0, 0, 0, 0))
+    px = img.load()
+    for x in range(1, 15):
+        top = 8 - x // 2
+        for y in range(top, top + 6):
+            px[x, y] = rgba("andesite_light" if y == top or x == 1 else "iron_mid")
+        px[x, top + 6] = rgba("iron_dark")
+        px[x, top + 7] = rgba("andesite_dark")
+    for x, y in ((3, 9), (12, 4), (3, 12), (12, 7)):
+        px[x, y] = rgba("andesite_mid")
+        px[x, y + 1] = rgba("iron_dark")
+    return img
+
+
 def build_textures() -> dict[str, Any]:
     return {
         "block/andesite_hull": make_casing_texture("andesite_mid", "andesite_dark", "andesite_light", None, 11),
@@ -271,6 +288,7 @@ def build_textures() -> dict[str, Any]:
         "block/accelerator_coil": make_copper_coil_texture("cyan_core", "cyan_mid", 66),
         "block/coolant_jacket": make_coolant_pipe_texture(),
         "block/neutron_crystal": make_crystal_texture("cyan_deep", "cyan_mid", "cyan_glow", "cyan_core", 77),
+        "item/armor_plate": make_item_armor_plate(),
         "item/resonant_crystal": make_item_crystal(),
         "item/emp_launcher": make_item_emp_launcher(),
         "item/neutron_blueprint": make_item_blueprint(),
@@ -925,7 +943,7 @@ def generate_all(root: Path) -> None:
             )
 
     # Standalone item models
-    for item_name in ("resonant_crystal", "emp_launcher", "neutron_blueprint"):
+    for item_name in ("armor_plate", "resonant_crystal", "emp_launcher", "neutron_blueprint"):
         ipath = mod_assets / "models" / "item" / f"{item_name}.json"
         ipath.parent.mkdir(parents=True, exist_ok=True)
         ipath.write_text(
@@ -949,6 +967,7 @@ def generate_all(root: Path) -> None:
         "block.neutron.accelerator_breech": "Particle Accelerator Breech",
         "block.neutron.accelerator_coil": "Particle Accelerator Coil Ring",
         "block.neutron.neutron_crystal_block": "Resonant Neutron Crystal Block",
+        "item.neutron.armor_plate": "Armor Plate",
         "item.neutron.resonant_crystal": "Resonant Neutron Crystal",
         "item.neutron.emp_launcher": "EMP Pulse Launcher",
         "item.neutron.neutron_blueprint": "Neutron Airship Blueprint",

@@ -9,17 +9,20 @@ import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import dev.projectneutron.neutron.gametest.NeutronGameTests;
 import dev.projectneutron.neutron.item.NeutronItems;
 import dev.projectneutron.neutron.module.BodyWork;
+import dev.projectneutron.neutron.module.Plates;
 import dev.projectneutron.neutron.net.NeutronNetworking;
 import dev.projectneutron.neutron.sim.Armour;
 import dev.projectneutron.neutron.sim.NativeSimBridge;
 import dev.projectneutron.neutron.sim.NeutronSimManager;
 import dev.projectneutron.neutron.sound.NeutronSounds;
+import net.minecraft.server.level.ServerLevel;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.config.ModConfig;
 import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
 import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.level.BlockEvent;
 import org.slf4j.Logger;
 
 @Mod(NeutronMod.MOD_ID)
@@ -66,5 +69,10 @@ public final class NeutronMod {
         NeoForge.EVENT_BUS.addListener(simManager::onServerStopped);
         NeoForge.EVENT_BUS.addListener(NeutronCommands::onRegisterCommands);
         NeoForge.EVENT_BUS.addListener(BodyWork::onLevelTick);
+        NeoForge.EVENT_BUS.addListener((BlockEvent.NeighborNotifyEvent event) -> {
+            if (event.getLevel() instanceof ServerLevel level) {
+                Plates.changed(level, event.getPos(), event.getState());
+            }
+        });
     }
 }

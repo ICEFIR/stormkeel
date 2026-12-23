@@ -3,6 +3,7 @@ package dev.projectneutron.neutron.net;
 import dev.projectneutron.neutron.block.DeckGunBlockEntity;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import dev.projectneutron.neutron.lab.NeutronLabService;
+import dev.projectneutron.neutron.module.PlatePlacement;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
@@ -99,6 +100,7 @@ public final class NeutronNetworking {
             NeutronPullTriggerPayload.STREAM_CODEC,
             (payload, context) -> context.enqueueWork(() -> DeckGunBlockEntity.pullTrigger(context.player()))
         );
+        registrar.playToServer(PlatePlacement.TYPE, PlatePlacement.CODEC, (payload, context) -> context.enqueueWork(() -> payload.handle(context.player())));
     }
 
     private static void handleSimEventsOnClient(NeutronSimEventsPayload payload, IPayloadContext context) {

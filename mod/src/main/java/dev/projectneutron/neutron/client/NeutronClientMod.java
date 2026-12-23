@@ -2,6 +2,8 @@ package dev.projectneutron.neutron.client;
 
 import dev.projectneutron.neutron.NeutronMod;
 import dev.projectneutron.neutron.client.line.LineModel;
+import dev.projectneutron.neutron.client.plate.PlateClicks;
+import dev.projectneutron.neutron.client.plate.PlateLook;
 import dev.projectneutron.neutron.net.NeutronNetworking;
 import net.minecraft.resources.ResourceLocation;
 import net.neoforged.api.distmarker.Dist;
@@ -39,5 +41,9 @@ public final class NeutronClientMod {
         NeoForge.EVENT_BUS.addListener(NeutronClientRenderer::onRenderLevelStage);
         NeoForge.EVENT_BUS.addListener(NeutronClientRenderer::onClientLoggingOut);
         NeoForge.EVENT_BUS.addListener(NeutronLabHudOverlay::onRenderGuiPost);
+        NeoForge.EVENT_BUS.addListener(PlateLook::section);
+        NeoForge.EVENT_BUS.addListener(PlateClicks::click);
+        NeoForge.EVENT_BUS.addListener(PlateClicks::wheel);
+        NeoForge.EVENT_BUS.addListener(PlateClicks::tick);
     }
 }
