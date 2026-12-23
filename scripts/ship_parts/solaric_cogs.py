@@ -95,7 +95,7 @@ def _ring(m: BlockMesh, r: tuple[float, float], y: tuple[float, float], pieces: 
 
 
 def wheel(w: Wheel, front: str, edge: str, iron: str) -> BlockMesh:
-    """One wheel as it rests, with its axle, drawn about that: its back at y = 0, the axle running on into the bearing behind it."""
+    """One wheel as it rests, with its axle, drawn about that: its back at y = 0, the axle running through its bearing to the wall."""
     m, both = BlockMesh(), (front, edge)
     for n in range(w.teeth):
         a = 2 * math.pi * n / w.teeth
@@ -118,7 +118,7 @@ def wheel(w: Wheel, front: str, edge: str, iron: str) -> BlockMesh:
         for (i0, o0), (i1, o1) in zip(lines, lines[1:]):
             _slab(m, [i0, o0, o1, i1], (SUNK - THICK, -SUNK), both)
     m.box((-AXLE, AXLE), (-THICK - PROUD - 4, -THICK - PROUD), (-AXLE, AXLE), iron)
-    m.box((-AXLE, AXLE), (PROUD, 16 * w.out - DEEP + 2), (-AXLE, AXLE), iron)
+    m.box((-AXLE, AXLE), (PROUD, 16 * w.out), (-AXLE, AXLE), iron)
     return m.mapped(lambda g: g * PIXEL).turned("y", -phase(w))   # a right-handed turn about y takes +z to +x
 
 

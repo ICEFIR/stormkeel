@@ -18,7 +18,7 @@ SOLARIC = {
     "sticker": Kind("sticker", "create:sticker[facing=up]"),   # lets go of its load at a pulse of redstone
     "pale_bricks": Kind("pale_bricks", "minecraft:stone_bricks"),
     "dark_bricks": Kind("dark_bricks", "minecraft:deepslate_bricks"),   # behind dark machinery
-    "machine_foot": Kind("machine_foot", "neutron:machine_foot[facing=?]"),   # carries a machine of moving parts
+    "machine_foot": Kind("plate", other="neutron:machine_foot[facing=?]"),   # carries a machine of moving parts
     "dial": Kind("dial", "minecraft:smooth_quartz"),
 }
 SOLARIC |= {k: Kind(k, f"neutron:forged_steel[temper={k.split()[1]}]") for k in (f"forged_steel {t}" for t in forged.TEMPER)}
