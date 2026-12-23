@@ -3,6 +3,7 @@ package dev.projectneutron.neutron.client;
 import com.google.gson.JsonDeserializationContext;
 import com.google.gson.JsonObject;
 import dev.projectneutron.neutron.block.BuildingBlocks.HoneyglassBlock;
+import dev.projectneutron.neutron.block.BuildingBlocks.QuenchglassBlock;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Function;
@@ -37,7 +38,7 @@ import org.jetbrains.annotations.Nullable;
 import org.joml.Vector3f;
 
 /**
- * A tank: the `shape` is its glass with the hoops, and `DEPTH` behind it stands moving water, one body through all blocks of the tank. The water
+ * A tank: the `shape` is its glass with the hoops, and `DEPTH` behind it stands moving water, one body through all blocks of the tank that run the same way. The water
  * is a picture `blocks` wide, and each block shows the part that belongs to its place. It runs down the sides, so that its bubbles rise.
  */
 public record TankModel(int blocks, BlockModel shape) implements IUnbakedGeometry<TankModel> {
@@ -108,8 +109,8 @@ public record TankModel(int blocks, BlockModel shape) implements IUnbakedGeometr
                 for (int i = 0; i < 4; i++) {
                     BlockPos next = pos.relative(ways[i]);
                     BlockState there = level.getBlockState(next);
-                    boolean closed = there.getBlock() instanceof HoneyglassBlock || there.isSolidRender(level, next);
-                    edges[side.ordinal()][i] = edge(there.is(state.getBlock()), level.getBlockState(next.relative(side)).is(state.getBlock()), closed);
+                    boolean closed = there.getBlock() instanceof HoneyglassBlock && !there.is(state.getBlock()) || there.isSolidRender(level, next);
+                    edges[side.ordinal()][i] = edge(QuenchglassBlock.together(state, there), QuenchglassBlock.together(state, level.getBlockState(next.relative(side))), closed);
                 }
             }
             return super.getModelData(level, pos, state, data).derive().with(PLACE, new Place(pos.immutable(), edges)).build();

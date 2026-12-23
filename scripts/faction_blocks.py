@@ -342,9 +342,10 @@ def quenchglass_glass() -> Tile:
     return _hooped(_tank_glass().box((0, 16), (2, 3), "s").dots("t", *((x, 2) for x in range(0, N, 5))).box((0, 16), (3, 4), "v"), CLEAR_TANK)
 
 
-def quenchglass_end() -> Tile:
-    g = _tank_glass().box((0, 16), (0, 2), "d").box((0, 16), (14, 16), "b").box((0, 2), (0, 16), "d").box((14, 16), (1, 16), "b").dots("e", (1, 1), (14, 1), (1, 14), (14, 14))
-    return solid(g, "bronze_dark", METAL, CLEAR_TANK)
+def quenchglass_end(still: bool = False) -> Tile:
+    """The end of a tube, which is clear glass before the water; or with still water in it, for the item, where nothing moves."""
+    g = (_still_water(Grid("j")) if still else _tank_glass()).box((0, 16), (0, 2), "d").box((0, 16), (14, 16), "b").box((0, 2), (0, 16), "d").box((14, 16), (1, 16), "b").dots("e", (1, 1), (14, 1), (1, 14), (14, 14))
+    return solid(g, "bronze_dark", METAL, {k: rgba(v) for k, v in QUENCH.items()} if still else CLEAR_TANK)
 
 
 def shell_iron() -> Tile:
@@ -999,7 +1000,7 @@ TILES: dict[str, dict[str, Callable[[], Tile]]] = {
     "koldrun": {
         "riveted_bronze": riveted_bronze, "bronze_trim": bronze_trim, "riveted_iron": riveted_iron, "blackened_iron": lambda: riveted_iron("black_iron"), "blackened_iron_slab": blackened_iron_slab, "aged_bronze": lambda: riveted_bronze("bronze_aged"), "aged_bronze_slab": aged_bronze_slab, "holdstone": holdstone, "holdstone_bricks": holdstone_bricks, "holdstone_pillar": holdstone_pillar, "holdstone_pillar_end": holdstone_pillar_end,
         "amberglass": lambda: amberglass(0), "amberglass_pane": lambda: amberglass(0, False), "amberglass_edge": amberglass_edge, "clearglass": lambda: clearglass(0), "umber_bronze": lambda: dark_bronze(smooth("umber_bronze").rows, (0.6, 0.74, 1.0, 1.14, 1.3)), "riveted_umber_bronze": lambda: dark_bronze(riveted_bronze().rows, (0.6, 0.86, 1.0, 1.16, 1.6)),
-        "honeyglass": honeyglass, "honeyglass_end": honeyglass_end, "quenchglass": quenchglass, "quenchglass_glass": quenchglass_glass, "quenchglass_end": quenchglass_end, "hearth_window": hearth_window,
+        "honeyglass": honeyglass, "honeyglass_end": honeyglass_end, "quenchglass": quenchglass, "quenchglass_glass": quenchglass_glass, "quenchglass_end": quenchglass_end, "quenchglass_end_still": lambda: quenchglass_end(True), "hearth_window": hearth_window,
         **{f"ember_plate_{h}": (lambda h=h: ember_plate(h)) for h in range(4)},
         "shell_iron": shell_iron, "shell_bronze": shell_bronze, "shell_groove": shell_groove, "shell_foot": shell_foot,
         "forged_iron": lambda: forged_iron(True), "kettle_iron": lambda: forged_iron(False), "tool_board": tool_board, "leather": lambda: leather(1), "leather_shade": lambda: leather(0.62), "leather_cuff": lambda: leather(1.25), **{f"chalk_marks_{k}": (lambda k=k: chalk_marks(k)) for k in range(3)},

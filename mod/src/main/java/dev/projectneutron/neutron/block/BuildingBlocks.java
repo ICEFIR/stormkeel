@@ -382,6 +382,16 @@ public final class BuildingBlocks {
             registerDefaultState(defaultBlockState().setValue(BOILING, false));
         }
 
+        /** Whether two blocks hold one body of water. Tubes that run another way are tanks of their own, with glass between: the picture of the water lies across each tube, so it could not run on. */
+        public static boolean together(BlockState one, BlockState other) {
+            return other.is(one.getBlock()) && other.getValue(AXIS) == one.getValue(AXIS);
+        }
+
+        @Override
+        protected boolean skipRendering(BlockState state, BlockState neighbor, Direction side) {
+            return neighbor.is(this) ? together(state, neighbor) : super.skipRendering(state, neighbor, side);
+        }
+
         @Override
         protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
             super.createBlockStateDefinition(builder);

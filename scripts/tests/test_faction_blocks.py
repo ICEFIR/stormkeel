@@ -358,6 +358,14 @@ class BuildingBlocks(unittest.TestCase):
         self.assertEqual(16 * 16 - 8 * 8 + 4 * 4, full)
         self.assertGreater(light(fb.shell_iron().pixels()[8][15]), light(fb.shell_iron().pixels()[8][12]) + 5)
 
+    def test_the_tank_in_hand_is_full(self) -> None:
+        """The game draws an item without the water that the tank's loader adds, so its model must be a plain one with still water on every side."""
+        item = next(r for path, r in bb.resources().items() if path.endswith("models/item/quenchglass.json"))
+        self.assertEqual("minecraft:block/cube_column", item["parent"])
+        for texture in ("side", "end"):
+            tile = fb.shipped_tiles()[item["textures"][texture].removeprefix("neutron:block/")].pixels()
+            self.assertTrue(all(ink[3] == 255 for row in tile for ink in row), f"one sees through the {texture}")
+
     def test_every_tile_is_used_and_every_used_tile_is_drawn(self) -> None:
         used = {v.removeprefix("neutron:block/") for r in bb.resources().values() for m in (r, r.get("shape", {})) for v in m.get("textures", {}).values() if v.startswith("neutron:")}
         for renderer in (SCRIPTS.parent / "mod/src/main/java").rglob("*Renderer.java"):  # what is drawn by code names its tiles there

@@ -761,6 +761,8 @@ def _item(m: Material, shape: str) -> Json:
         return {"parent": "minecraft:item/generated", "textures": {"layer0": _tex(m.id)}} | ({"render_type": "minecraft:translucent"} if m.clear else {})
     if m.id in ("chalk_marks", "wood_carving"):
         return {"parent": "minecraft:item/generated", "textures": {"layer0": _tex(m.id + {"chalk_marks": "_0", "wood_carving": "_ship"}[m.id])}, "render_type": "minecraft:translucent"}
+    if m.cube == "tank":   # an item is drawn without the loader's water, so it is a still picture of the filled tank
+        return _model("cube_column", {"end": f"{m.end}_still", "side": m.id})
     if m.cube == "sign":
         return {"parent": _tex(m.id + {"kettle": "_0", "mugs": "_3_0"}.get(m.id, ""))}
     if m.cube == "shell":
