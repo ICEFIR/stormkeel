@@ -286,10 +286,11 @@ public final class ShieldGameTests {
             found.sort(Comparator.comparingDouble(seen -> -seen[0].x));
             Vec3[] first = found.getFirst();
             helper.assertTrue(first[0].distanceTo(new Vec3(-20.0, 0.0, 0.0)) < 1.0e-6 && first[first.length - 1].distanceTo(new Vec3(60.0, 0.0, 0.0)) < 1.0e-6, "the ground does not move: " + first[0]);
-            // The ship has begun to fall, so the way passes above its middle and rises, but by less than a few blocks.
+            // The ship falls: the way begins where it is seen from the projector as it stands now, and rises from there.
             Vec3[] second = found.getLast();
-            double above = second[0].y;
-            helper.assertTrue(Math.abs(second[0].x + 50.0) < 0.5 && above > 0.0 && above < 3.0 && second[second.length - 1].y > above, "the ship falls: " + second[0] + " to " + second[second.length - 1]);
+            Vec3 expected = start.subtract(center(level, ship[0]));
+            helper.assertTrue(second[0].distanceTo(expected) < 1.0e-6, "seen from aboard it begins at " + second[0] + ", not " + expected);
+            helper.assertTrue(second[second.length - 1].y > second[0].y, "the ship falls: " + second[0] + " to " + second[second.length - 1]);
             found.clear();
             manager.shieldsNear(level, start.add(0.0, 30.0, 0.0), start.add(80.0, 30.0, 0.0), (shield, seen) -> found.add(seen));
             helper.assertTrue(found.isEmpty(), "far above there is none");
