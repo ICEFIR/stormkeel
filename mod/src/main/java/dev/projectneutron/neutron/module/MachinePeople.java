@@ -52,7 +52,18 @@ public final class MachinePeople {
 
     private static final Map<Entity, Left> LEFT = Collections.synchronizedMap(new WeakHashMap<>());
 
+    /** By how much a machine has turned the player of this client in this tick. */
+    private static float turned;
+
     private MachinePeople() {}
+
+    /**
+     * What is still missing of that turn between two ticks. The game draws everybody else's look from tick to tick, but a player's own as it
+     * is, for the mouse sets it; so to somebody who rides on a machine all that turns with them would shiver.
+     */
+    public static float yetToTurn(float partial) {
+        return turned * (1 - partial);
+    }
 
     /** The machine is gone. */
     static void forget(MachineBody body) {
@@ -277,6 +288,9 @@ public final class MachinePeople {
         if (level.isClientSide && !(one instanceof Player player && player.isLocalPlayer())) {
             return;
         }
+        if (level.isClientSide) {
+            turned = 0;
+        }
         List<MachineBody> about = about(level, one.getBoundingBox());
         if (RIDERS.get(one) instanceof Ride ride && !about.contains(ride.on)) {
             RIDERS.remove(one);
@@ -339,6 +353,7 @@ public final class MachinePeople {
             float turn = yaw(with);
             one.setYRot(one.getYRot() + turn);
             one.setYHeadRot(one.getYHeadRot() + turn);
+            turned += one.level().isClientSide ? turn : 0;
         }
     }
 
