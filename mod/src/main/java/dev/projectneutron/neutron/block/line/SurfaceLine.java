@@ -315,7 +315,7 @@ public class SurfaceLine extends Block implements LineBlock, SimpleWaterloggedBl
         @Override
         protected BlockState turned(BlockState state, UnaryOperator<Direction> turn) {
             BlockState out = state.setValue(FACE, turn.apply(state.getValue(FACE))).setValue(SIDE, turn.apply(state.getValue(SIDE)));
-            return state.getValue(CORNER) ? across(out, turn.apply(faces(state).getFirst()), turn.apply(faces(state).getLast())) : out;
+            return state.getValue(CORNER) && state.getValue(SIDE).getAxis() != state.getValue(FACE).getAxis() ? across(out, turn.apply(faces(state).getFirst()), turn.apply(faces(state).getLast())) : out;
         }
     }
 }
