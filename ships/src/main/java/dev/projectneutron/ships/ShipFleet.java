@@ -3,8 +3,15 @@ package dev.projectneutron.ships;
 import com.mojang.logging.LogUtils;
 import dev.projectneutron.neutron.ship.EngineFault;
 import dev.projectneutron.neutron.ship.EngineWorld;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import net.minecraft.core.BlockPos;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Quaterniond;
@@ -26,12 +33,18 @@ final class ShipFleet implements AutoCloseable {
     private static final double MAX_TURN = 0.5;
     private static final String FAILED = "The ship engine failed. All ships of this dimension stand still; you can leave them safely.";
 
+    /** In coordinates and along the axes of the ship. */
+    private record Push(Vector3d point, Vector3d impulse) {}
+
     /** One ship under way. */
     private static final class Flight implements ShipMotion {
         private final ServerShip ship;
         private Course course;
         private long ticks;
         private ShipPose pose;
+        /** Cells that are gone from the level and that the engine has not been told of. */
+        private final Deque<BlockPos> damage = new ArrayDeque<>();
+        private final Deque<Push> pushes = new ArrayDeque<>();
 
         private Flight(ServerShip ship, Course course) {
             this.ship = ship;
@@ -50,6 +63,9 @@ final class ShipFleet implements AutoCloseable {
     /** Read into again and again. */
     private final Vector3d corner = new Vector3d();
     private final Quaterniond attitude = new Quaterniond();
+    private final Map<ServerShip, List<BlockPos>> brokenOff = new LinkedHashMap<>();
+    private final List<ServerShip> ended = new ArrayList<>();
+    private EngineWorld.Ships newest;
     private boolean failed;
 
     ShipFleet() {
@@ -161,7 +177,11 @@ final class ShipFleet implements AutoCloseable {
             engine.steer(flight.ship.id, vector(wish.velocity()), wish.facing(), MAX_PUSH, MAX_TURN, 1);
         }
         try {
+            tellPushes();
+            tellDamage();
             EngineWorld.Ships moved = engine.tick();
+            newest = moved;
+            hearOfDamage(moved);
             for (int i = 0; i < moved.count(); i++) {
                 Flight flight = flights.get((int) moved.id(i));
                 flight.pose = poseOf(flight.ship, moved.position(i, corner), moved.attitude(i, attitude));
@@ -171,6 +191,108 @@ final class ShipFleet implements AutoCloseable {
             return FAILED;
         }
         return null;
+    }
+
+    // --- Damage and pushes. The level has changed already; the engine follows as fast as its limits for one tick allow. ---
+
+    /** These blocks of the hull are gone. They count from the next tick on, in this order. */
+    void damage(ServerShip ship, List<BlockPos> hull) {
+        if (carries(ship)) {
+            hull.forEach(pos -> flights.get(ship.id).damage.add(pos.subtract(ship.origin)));
+        }
+    }
+
+    /** False if the ship does not fly, or if that is no push. */
+    boolean push(ServerShip ship, Vec3 hostPoint, Vec3 worldImpulse) {
+        Vec3 point = hostPoint.subtract(Vec3.atLowerCornerOf(ship.origin));
+        if (!carries(ship) || !(worldImpulse.length() <= EngineWorld.MAX_IMPULSE) || !(point.length() <= EngineWorld.MAX_REACH)) {
+            return false; // Not a number is not below anything.
+        }
+        Vector3d along = ship.pose().rotation().transformInverse(vector(worldImpulse), new Vector3d());
+        flights.get(ship.id).pushes.add(new Push(vector(point), along));
+        return true;
+    }
+
+    /** After the helms, which every ship needs. What does not fit comes next time. */
+    private void tellPushes() {
+        int room = EngineWorld.MAX_COMMANDS - flights.size();
+        for (Flight flight : flights.values()) {
+            for (; room > 0 && !flight.pushes.isEmpty(); room--) {
+                Push push = flight.pushes.poll();
+                engine.push(flight.ship.id, push.point, push.impulse);
+            }
+        }
+    }
+
+    private void tellDamage() {
+        for (Flight flight : flights.values()) {
+            int count = Math.min(flight.damage.size(), engine.setsLeft());
+            if (count == 0 || engine.batchesLeft() == 0) {
+                continue;
+            }
+            EngineWorld.Edits edits = new EngineWorld.Edits();
+            for (int i = 0; i < count; i++) {
+                BlockPos cell = flight.damage.poll();
+                edits.set(cell.getX(), cell.getY(), cell.getZ(), 0);
+            }
+            engine.damage(flight.ship.id, edits);
+        }
+    }
+
+    /**
+     * The engine cuts nothing apart by itself, because it gets no names for parts: it does not know the stairs and chests that
+     * hold two pieces together. The level decides that, see {@link ShipTargets}. What the engine tells is the end of a ship
+     * that has hardly a block left.
+     */
+    private void hearOfDamage(EngineWorld.Ships news) throws EngineFault {
+        for (EngineWorld.Refused refused : news.refused()) {
+            LOGGER.error("The engine refused damage to ship {}: {}", refused.ship(), refused.reason());
+        }
+        engine.lost((id, x, y, z, material, crushed) -> {
+            ServerShip ship = flights.get((int) id).ship;
+            brokenOff.computeIfAbsent(ship, key -> new ArrayList<>()).add(ship.at(x, y, z));
+        });
+        for (long id : news.ended()) {
+            Flight flight = flights.remove((int) id);
+            flight.ship.motion = ShipMotion.standing(flight.pose);
+            ended.add(flight.ship);
+        }
+    }
+
+    /** For tests: the cells of the hull that the engine has now, and how fast it says that the ship moves. */
+    Set<BlockPos> cellsOf(ServerShip ship) throws EngineFault {
+        Set<BlockPos> cells = new HashSet<>();
+        engine.cells(ship.id, (sx, sy, sz, bits) -> {
+            for (int i = 0; i < 4096; i++) {
+                if ((bits[i >> 6] >>> (i & 63) & 1) != 0) {
+                    cells.add(new BlockPos(sx * 16 + (i & 15), sy * 16 + (i >> 8), sz * 16 + (i >> 4 & 15)));
+                }
+            }
+        });
+        return cells;
+    }
+
+    EngineWorld.State stateOf(ServerShip ship) {
+        for (int i = 0; i < newest.count(); i++) {
+            if (newest.id(i) == ship.id) {
+                return newest.state(i);
+            }
+        }
+        throw new IllegalStateException("Ship " + ship.id + " does not fly");
+    }
+
+    /** By ship, the blocks of the hull that are no longer part of it since the last time this was asked. */
+    Map<ServerShip, List<BlockPos>> takeBrokenOff() {
+        Map<ServerShip, List<BlockPos>> taken = new LinkedHashMap<>(brokenOff);
+        brokenOff.clear();
+        return taken;
+    }
+
+    /** Ships that are no more, as far as the engine is concerned. */
+    List<ServerShip> takeEnded() {
+        List<ServerShip> taken = List.copyOf(ended);
+        ended.clear();
+        return taken;
     }
 
     /** The world of a failed engine is lost. The last poses are good, because it publishes nothing of a tick that went wrong. */

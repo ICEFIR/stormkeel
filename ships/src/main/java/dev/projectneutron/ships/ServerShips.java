@@ -72,6 +72,9 @@ public final class ServerShips {
     private final Map<ServerPlayer, ShipPlayer> players = new IdentityHashMap<>();
     /** The engine worlds, one per dimension in which a ship has been launched. */
     private final Map<ResourceKey<Level>, ShipFleet> fleets = new LinkedHashMap<>();
+    /** For measurements: what the last tick took to find what was cut off. */
+    double looseMillis;
+    private final ShipTargets targets = new ShipTargets(this);
     private final MinecraftServer server;
     private ShipHostLevel host;
     private Registry registry;
@@ -196,6 +199,7 @@ public final class ServerShips {
         if (ships.get(ship.id) != ship) {
             return; // From before a restart. Nobody would ever give these tickets back.
         }
+        ship.loaded = true;
         long start = System.nanoTime();
         for (ChunkPos chunk : ship.chunks()) {
             host.getChunkSource().addRegionTicket(TICKET, chunk, TICKET_DISTANCE, ship.ticket, true);
@@ -210,6 +214,7 @@ public final class ServerShips {
     /** Lets the plot unload; its blocks stay on disk. A ship in flight stops first: nothing aboard would go along any more. */
     public void unload(ServerShip ship) {
         land(ship);
+        ship.loaded = false;
         for (ChunkPos chunk : ship.chunks()) {
             host.getChunkSource().removeRegionTicket(TICKET, chunk, TICKET_DISTANCE, ship.ticket, true);
         }
@@ -329,6 +334,43 @@ public final class ServerShips {
         return fleet != null && fleet.steer(ship, course);
     }
 
+    /** Our ships as weapons see them. */
+    public ShipsForWeapons forWeapons() {
+        return targets;
+    }
+
+    /** Blocks of the hull have been taken out of the level. */
+    void tellEngine(ServerShip ship, List<BlockPos> hull) {
+        ShipFleet fleet = fleets.get(ship.world);
+        if (fleet != null) {
+            fleet.damage(ship, hull);
+        }
+    }
+
+    boolean push(ServerShip ship, Vec3 hostPoint, Vec3 worldImpulse) {
+        ShipFleet fleet = fleets.get(ship.world);
+        return fleet != null && fleet.push(ship, hostPoint, worldImpulse);
+    }
+
+    /** All shots of a tick together, before the engine moves on. */
+    private void dropLoose() {
+        for (ServerShip ship : ships.values()) {
+            if (!ship.holes.isEmpty()) {
+                List<BlockPos> holes = List.copyOf(ship.holes);
+                ship.holes.clear();
+                if (ship.loaded && ship.removal == null) {
+                    ShipTargets.dropLoose(ship, holes);
+                }
+            }
+        }
+    }
+
+    /** A ship of which hardly a block is left ends in the engine, and is taken out of the game with its last blocks. */
+    private void applyDamage(ShipFleet fleet) {
+        fleet.takeBrokenOff().forEach(ShipTargets::breakOff);
+        fleet.takeEnded().forEach(this::remove);
+    }
+
     /** Takes the ship out of the engine, if it is in it. It stands where it is. */
     private void land(ServerShip ship) {
         ShipFleet fleet = fleets.get(ship.world);
@@ -343,6 +385,9 @@ public final class ServerShips {
     }
 
     private void advance() {
+        long start = System.nanoTime();
+        dropLoose();
+        looseMillis = (System.nanoTime() - start) / 1.0E6;
         for (ShipFleet fleet : fleets.values()) {
             String failure = fleet.step();
             if (failure != null) {
@@ -353,6 +398,7 @@ public final class ServerShips {
         for (ServerShip ship : ships.values()) {
             advance(ship);
         }
+        fleets.values().forEach(this::applyDamage);
         players.values().removeIf(ShipPlayer::isGone);
         List.copyOf(players.values()).forEach(ShipPlayer::tick);
         EntityTraffic.tick(this);
