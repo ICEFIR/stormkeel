@@ -1,14 +1,14 @@
 package dev.projectneutron.neutron.module;
 
+import com.google.common.collect.MapMaker;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import dev.projectneutron.neutron.module.Moved.Moving;
 import dev.projectneutron.neutron.module.Moved.Pose;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 import java.util.Map;
-import java.util.WeakHashMap;
 import java.util.function.UnaryOperator;
+import java.util.stream.IntStream;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
@@ -29,6 +29,8 @@ import org.joml.Vector3d;
  */
 public final class MachinePeople {
     private static final double JUMP = 3;
+    /** Nobody gets further than this on their own in a tick. */
+    private static final double PUT = 1;
 
     /** What somebody stands on or has jumped from. */
     private record Ride(MachineBody on, Moving part) {}
@@ -36,8 +38,11 @@ public final class MachinePeople {
     /** Where somebody was at the end of their last tick, from a foot aboard. */
     private record Left(MachineBody from, Vec3 at) {}
 
-    private static final Map<Entity, Ride> RIDERS = Collections.synchronizedMap(new WeakHashMap<>());
-    private static final Map<Entity, Left> LEFT = Collections.synchronizedMap(new WeakHashMap<>());
+    // By the very object: the game takes a player and the same one on the server for equal, and in single player both are asked for here.
+    private static final Map<Entity, Ride> RIDERS = new MapMaker().weakKeys().makeMap();
+    private static final Map<Entity, Left> LEFT = new MapMaker().weakKeys().makeMap();
+    /** In which of their ticks a part last took somebody along together with its ship. */
+    private static final Map<Entity, Integer> TAKEN = new MapMaker().weakKeys().makeMap();
 
     /** By how much a machine has turned the player of this client in this tick. */
     private static float turned;
@@ -95,6 +100,11 @@ public final class MachinePeople {
         };
     }
 
+    /** Whether a part has already taken them along with its ship in this tick. */
+    public static boolean taken(Entity one) {
+        return TAKEN.getOrDefault(one, -1) == one.tickCount;
+    }
+
     /** In somebody's own tick, so that what is drawn between two ticks glides. */
     public static void onEntityTick(EntityTickEvent.Pre event) {
         if (event.getEntity() instanceof Player player && player.isLocalPlayer()) {
@@ -133,10 +143,25 @@ public final class MachinePeople {
 
     /** Whether somebody or something has taken them along with this one's ship already in this tick. */
     private static boolean movedAlong(MachineBody body, List<MachineBody> about, LivingEntity one) {
-        if (!(LEFT.get(one) instanceof Left left) || !about.contains(left.from) || !body.shipId().equals(left.from.shipId())) {
-            return SubLevelAdapter.ridesOnBlocks(one);
+        if (taken(one)) {
+            return true;
         }
-        return left.from.ship(true).in(one.position()).distanceToSqr(left.at) >= left.from.ship(false).in(one.position()).distanceToSqr(left.at);
+        if (!(LEFT.get(one) instanceof Left left) || !about.contains(left.from) || !body.shipId().equals(left.from.shipId())) {
+            return false;   // a tick begins with the ship ahead of everybody on it
+        }
+        double before = left.from.ship(true).in(one.position()).distanceToSqr(left.at), now = left.from.ship(false).in(one.position()).distanceToSqr(left.at);
+        return now <= before && now < PUT * PUT;   // who was put elsewhere since then is not moved along yet either
+    }
+
+    /** The ship as it was when somebody last stood where they are now: that is what they and all parts about them must be counted from. */
+    private static Pose shipOf(MachineBody body, List<MachineBody> about, LivingEntity one) {
+        return body.ship(body.aboard() && !movedAlong(body, about, one));
+    }
+
+    /** Whether a ship moves them later in this tick. While a part pushes them its own answer changes from tick to tick, so its deck is asked as well. */
+    private static boolean onDeck(List<MachineBody> about, LivingEntity one) {
+        AABB person = one.getBoundingBox();
+        return SubLevelAdapter.ridesOnBlocks(one) || one.onGround() && about.stream().anyMatch(body -> body.aboard() && Moved.on(body.shipBlocks(shipOf(body, about, one), person.inflate(0.1)), person));
     }
 
     private static void take(List<MachineBody> about, LivingEntity one) {
@@ -146,40 +171,38 @@ public final class MachinePeople {
         List<MachineBody> of = new ArrayList<>();   // of each part its machine
         boolean ships = false;
         for (MachineBody body : about) {
-            Pose now = body.ship(false), from = !body.aboard() || movedAlong(body, about, one) ? now : body.ship(true);
+            Pose now = body.ship(false), from = shipOf(body, about, one);
             ships |= !from.equals(now);
             to.add(now);
-            add(parts, of, body, from, now);
+            add(parts, of, body, body.moving(from, now));
         }
         Moving under = MachineBody.under(parts, person);
-        if (under == null && SubLevelAdapter.ridesOnBlocks(one)) {   // the ship moves them later in this tick; until then all is as it was
+        if (under == null && onDeck(about, one)) {   // the ship moves them later in this tick; until then all is as it was
             ships = false;
             to.clear();
             parts.clear();
             of.clear();
             for (MachineBody body : about) {
-                Pose before = body.ship(body.aboard());
+                Pose before = shipOf(body, about, one);
                 to.add(before);
-                add(parts, of, body, before, before);
+                add(parts, of, body, body.moving(before, before));
             }
         }
-        Moving with = under != null ? under : jumping(parts, one);
-        if (with == null) {
-            RIDERS.remove(one);
-        } else {
-            RIDERS.put(one, new Ride(of.get(parts.indexOf(with)), with));
-        }
+        Moving with = rides(one, parts, of);
         if (!ships && about.stream().noneMatch(MachineBody::moves)) {
             return;
         }
         Vec3 feet = one.position();
         Moved.World blocks = blocks(one, about, to);
-        Vec3 moved = with != null && under == null ? blocks.go(person, with.to().out(with.from().in(feet)).subtract(feet)) : Moved.carry(blocks, parts, person);
+        Vec3 moved = Moved.carry(blocks, parts, person, with);
         if (moved == null) {
             return;   // without room they stay, and the server sees to it
         }
         if (moved.lengthSqr() > 0) {
             one.setPos(feet.add(moved));
+        }
+        if (with != null && ships) {
+            TAKEN.put(one, one.tickCount);
         }
         if (with != null) {
             float turn = yaw(with);
@@ -189,8 +212,18 @@ public final class MachinePeople {
         }
     }
 
-    private static void add(List<Moving> parts, List<MachineBody> of, MachineBody body, Pose from, Pose to) {
-        List<Moving> own = body.moving(from, to);
+    /** What somebody goes along with: what they stand on, or have jumped from and are still above. `of` has the machine of each part. */
+    static @Nullable Moving rides(LivingEntity one, List<Moving> parts, List<MachineBody> of) {
+        Moving under = MachineBody.under(parts, one.getBoundingBox()), with = under != null ? under : jumping(parts, one);
+        if (with == null) {
+            RIDERS.remove(one);
+        } else {
+            RIDERS.put(one, new Ride(of.get(parts.indexOf(with)), with));
+        }
+        return with;
+    }
+
+    static void add(List<Moving> parts, List<MachineBody> of, MachineBody body, List<Moving> own) {
         parts.addAll(own);
         own.forEach(part -> of.add(body));
     }
@@ -210,13 +243,25 @@ public final class MachinePeople {
         return (float) Mth.wrapDegrees(Math.toDegrees(Math.atan2(-now.x, now.z) - Math.atan2(-before.x, before.z)));
     }
 
+    /** Whether a part is in the way of somebody who wants to be this high. Only what they would add counts: who stands is not made to crouch. */
+    public static boolean over(LivingEntity one, float height) {
+        AABB person = one.getBoundingBox();
+        if (height <= person.getYsize() || !counts(one)) {
+            return false;
+        }
+        AABB added = new AABB(person.minX, person.maxY, person.minZ, person.maxX, person.minY + height, person.maxZ);
+        return MachineNear.about(one.level(), added).stream().anyMatch(body -> Moved.cuts(body.solid(), added));
+    }
+
     /** How far somebody gets who walks this way. `blocks` says it for blocks alone, for where they are when it is asked. */
     public static Vec3 walk(Entity entity, Vec3 way, UnaryOperator<Vec3> blocks) {
         if (!(entity instanceof LivingEntity one) || entity instanceof ServerPlayer || !counts(one)) {
             return blocks.apply(way);   // the server takes a player's word for their own steps
         }
         AABB person = entity.getBoundingBox(), all = person.expandTowards(way).inflate(0.2);
-        List<Turned> solid = MachineNear.about(entity.level(), all).stream().flatMap(body -> body.solid().stream()).filter(box -> box.around().intersects(all)).toList();
+        List<MachineBody> about = MachineNear.about(entity.level(), all);
+        List<Pose> ships = about.stream().map(body -> shipOf(body, about, one)).toList();
+        List<Turned> solid = IntStream.range(0, about.size()).boxed().flatMap(i -> about.get(i).solid(ships.get(i)).stream()).filter(box -> box.around().intersects(all)).toList();
         if (solid.isEmpty()) {
             return blocks.apply(way);
         }
@@ -224,7 +269,7 @@ public final class MachinePeople {
             return Moved.walk((at, to) -> {
                 entity.setBoundingBox(at);
                 return blocks.apply(to);
-            }, solid, person, way);
+            }, blocks(entity, about, ships), solid, person, way);   // `blocks` knows no ship's deck when a part pushes
         } finally {
             entity.setBoundingBox(person);
         }

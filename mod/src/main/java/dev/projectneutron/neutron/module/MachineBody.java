@@ -186,6 +186,11 @@ final class MachineBody {
         return solid;
     }
 
+    /** The same if the ship is somewhere else. */
+    List<Turned> solid(Pose ship) {
+        return ship.equals(shown) ? solid : moving(ship, now, ship, now).stream().flatMap(part -> part.to().of(part.boxes()).stream()).toList();
+    }
+
     private List<Moving> moving(Pose shipFrom, List<Pose> from, Pose shipTo, List<Pose> to) {
         List<Moving> out = new ArrayList<>(groups.size());
         for (int i = 0; i < groups.size(); i++) {
@@ -206,6 +211,13 @@ final class MachineBody {
     /** From this tick to a later one, if nothing is ordered meanwhile, on a ship that stands still. */
     List<Moving> ahead(Pose ship, int ticks) {
         return moving(ship, now, ship, at(foot.values(machine, tick + ticks)));
+    }
+
+    /** As if one joint went to a place at once and nothing else moved. */
+    List<Moving> kick(Pose ship, String joint, double goal) {
+        Map<Integer, Double> then = new HashMap<>(joints);
+        then.put(machine.part(joint), goal);
+        return moving(ship, now, ship, at(then));
     }
 
     /** Its boxes at some moments up to so many ticks from now, if nothing is ordered meanwhile: where nobody should be put. */

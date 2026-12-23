@@ -151,11 +151,16 @@ public final class Moved {
 
     /** Somebody goes on their own beside, on or against boxes that stand still. Returns how far they get. */
     public static Vec3 walk(World world, List<Turned> boxes, AABB person, Vec3 way) {
+        return walk(world, world, boxes, person, way);
+    }
+
+    /** The same if the boxes push them back through another world than the one they walk in. */
+    static Vec3 walk(World world, World pushed, List<Turned> boxes, AABB person, Vec3 way) {
         AABB at = person;
         int bits = Math.max(1, (int) Math.ceil(way.length() / BIT));
         for (int i = 0; i < bits; i++) {
             AABB next = at.move(world.go(at, way.scale(1.0 / bits)));
-            AABB free = free(world, boxes, next);
+            AABB free = free(pushed, boxes, next);
             if (free == null && deep(boxes, next) <= deep(boxes, at)) {
                 free = next;   // who is caught may always get out by themselves
             }
@@ -197,6 +202,11 @@ public final class Moved {
      * parts must stay where they are.
      */
     public static @Nullable Vec3 carry(World world, List<Moving> parts, AABB person) {
+        return carry(world, parts, person, null);
+    }
+
+    /** The same for somebody who has jumped from the part `from` and goes along with it in the air. */
+    static @Nullable Vec3 carry(World world, List<Moving> parts, AABB person, @Nullable Moving from) {
         double far = parts.stream().mapToDouble(Moving::farthest).max().orElse(0);
         if (!(far <= FARTHEST)) {
             return null;   // also what is no number
@@ -205,14 +215,13 @@ public final class Moved {
         AABB at = person;
         for (int i = 1; i <= bits; i++) {
             double before = (double) (i - 1) / bits, now = (double) i / bits;
-            for (int k = parts.size() - 1; k >= 0; k--) {
-                Moving part = parts.get(k);
-                Pose from = part.at(before);
-                if (on(from.of(part.boxes), at)) {
-                    Vec3 feet = new Vec3(at.getCenter().x, at.minY, at.getCenter().z);
-                    at = at.move(world.go(at, part.at(now).out(from.in(feet)).subtract(feet)));
-                    break;
-                }
+            Moving with = from;
+            for (Moving part : parts) {
+                with = on(part.at(before).of(part.boxes), at) ? part : with;
+            }
+            if (with != null) {
+                Vec3 feet = new Vec3(at.getCenter().x, at.minY, at.getCenter().z);
+                at = at.move(world.go(at, with.at(now).out(with.at(before).in(feet)).subtract(feet)));
             }
             at = free(world, parts.stream().flatMap(part -> part.at(now).of(part.boxes).stream()).toList(), at);
             if (at == null) {

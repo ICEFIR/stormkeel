@@ -4,10 +4,12 @@ import static dev.projectneutron.neutron.gametest.ModuleGameTests.whenOver;
 
 import dev.projectneutron.neutron.Neutron;
 import dev.projectneutron.neutron.block.NeutronBlocks;
+import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import dev.projectneutron.neutron.module.Machine;
 import dev.projectneutron.neutron.module.MachineFeet;
 import dev.projectneutron.neutron.module.MachineFootEntity;
 import dev.projectneutron.neutron.module.Machines;
+import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import java.util.function.Consumer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
@@ -17,7 +19,10 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.decoration.ArmorStand;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.chunk.LevelChunk;
@@ -25,6 +30,10 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.event.level.ChunkEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import org.joml.Matrix4f;
+import org.joml.Quaterniond;
+import org.joml.Vector3d;
+import org.joml.Vector3f;
 
 /** People at a machine on the ground, as the server moves them. */
 @GameTestHolder(Neutron.MOD_ID)
@@ -47,11 +56,7 @@ public final class MachineGameTests {
     private static MachineFootEntity machine(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos at = helper.absolutePos(new BlockPos(2, 40, 2));
-        for (int x = -16; x <= 16; x += 16) {
-            for (int z = -16; z <= 16; z += 16) {
-                level.setChunkForced(at.getX() + x >> 4, at.getZ() + z >> 4, true);
-            }
-        }
+        ModuleGameTests.load(level, at);
         whenOver(helper, () -> BlockPos.betweenClosed(at.offset(-14, -8, -14), at.offset(14, 20, 14)).forEach(p -> level.setBlockAndUpdate(p, Blocks.AIR.defaultBlockState())));
         BlockPos.betweenClosed(at.offset(-10, -1, -10), at.offset(10, -1, 10)).forEach(p -> level.setBlockAndUpdate(p, Blocks.STONE.defaultBlockState()));
         Machines.learn(ID, JSON, "");
@@ -71,13 +76,13 @@ public final class MachineGameTests {
         foot.loadCustomOnly(tag, foot.getLevel().registryAccess());
     }
 
-    /** Another machine that is a single box; `slide` lets it go along x. */
-    private static ResourceLocation block(String name, String from, String to, boolean slide) {
+    /** Another machine that is a single box; it can go along x from `least` to `most`. */
+    private static ResourceLocation block(String name, String from, String to, int least, int most) {
         ResourceLocation id = ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, "gametest_" + name);
         Machines.learn(id, """
             {"foot": [0, 0, 0], "parts": [{"name": "base", "parent": null, "mesh": "base", "hinge": [0, 0, 0]},
-              {"name": "block", "parent": "base", "mesh": "base", "hinge": [0, 0, 0], "axis": [1, 0, 0], "slide": [0, %s]}],
-             "boxes": [{"part": "block", "from": %s, "to": %s}]}""".formatted(slide ? "4" : "0", from, to), "");
+              {"name": "block", "parent": "base", "mesh": "base", "hinge": [0, 0, 0], "axis": [1, 0, 0], "slide": [%s, %s]}],
+             "boxes": [{"part": "block", "from": %s, "to": %s}]}""".formatted(least, most, from, to), "");
         return id;
     }
 
@@ -98,6 +103,16 @@ public final class MachineGameTests {
     /** From the middle of the foot. */
     private static Vec3 place(MachineFootEntity foot, ArmorStand one) {
         return one.position().subtract(Vec3.atBottomCenterOf(foot.getBlockPos()));
+    }
+
+    /** Where a slide really is now; while the machine waits its joint alone would say that it goes on. */
+    private static double under(MachineFootEntity foot, String joint) {
+        Machine machine = Machines.get(foot.getLevel(), foot.machine());
+        Matrix4f[] places = foot.placesAt(machine, foot.getLevel().getGameTime());
+        int part = machine.part(joint);
+        Vector3f way = places[part].getTranslation(new Vector3f()).sub(places[0].getTranslation(new Vector3f()));
+        Machine.Part slide = machine.parts().get(part);
+        return slide.axis().dot(way) - slide.axis().dot(slide.hinge());
     }
 
     private static void near(GameTestHelper helper, Vec3 is, Vec3 must, String what) {
@@ -233,7 +248,7 @@ public final class MachineGameTests {
         MachineFootEntity foot = machine(helper);
         ServerLevel level = helper.getLevel();
         BlockPos at = foot.getBlockPos().offset(0, 0, -8), other = at.offset(3, 0, 0);
-        ResourceLocation ram = block("ram", "[0.5, 0, -1]", "[1, 3, 1]", true), wall = block("wall", "[-1, 0, -1]", "[-0.5, 3, 1]", false);
+        ResourceLocation ram = block("ram", "[0.5, 0, -1]", "[1, 3, 1]", 0, 4), wall = block("wall", "[-1, 0, -1]", "[-0.5, 3, 1]", 0, 0);
         MachineFootEntity[] moves = new MachineFootEntity[1];
         for (boolean first : new boolean[] {ramFirst, !ramFirst}) {
             if (first) {
@@ -268,6 +283,30 @@ public final class MachineGameTests {
         between(helper, false);
     }
 
+    /** The way under the press is so low that one must crouch. Who lets go of the key there stays down, until the press is up again. */
+    @GameTest(template = "empty", batch = "machine_crouch", timeoutTicks = 200)
+    public static void nobodyStandsUpIntoAPart(GameTestHelper helper) {
+        MachineFootEntity foot = machine(helper);
+        Player player = helper.makeMockPlayer(GameType.SURVIVAL);
+        player.setPos(Vec3.atBottomCenterOf(foot.getBlockPos()).add(6, 0, 0));
+        Runnable tick = () -> {
+            player.tick();
+            player.tick();
+        };
+        player.setShiftKeyDown(true);
+        tick.run();
+        helper.assertTrue(player.getPose() == Pose.CROUCHING, "they must crouch, not " + player.getPose());
+        helper.startSequence().thenExecuteAfter(5, () -> send(helper, foot, "press", -2.4, 0.2)).thenExecuteAfter(20, () -> {
+            player.setShiftKeyDown(false);
+            tick.run();
+            helper.assertTrue(player.getPose() == Pose.CROUCHING, "under the press they must stay down, not go to " + player.getPose());
+            send(helper, foot, "press", 0, 0.2);
+        }).thenExecuteAfter(20, () -> {
+            tick.run();
+            helper.assertTrue(player.getPose() == Pose.STANDING, "now they must stand up, not stay in " + player.getPose());
+        }).thenSucceed();
+    }
+
     /** Solid stone about the press, from so far below its floor to so far above; only the place under the press is free. */
     private static void shutIn(ServerLevel level, MachineFootEntity foot, int low, int high) {
         BlockPos under = foot.getBlockPos().offset(6, 0, 0);
@@ -284,7 +323,7 @@ public final class MachineGameTests {
         MachineFootEntity foot = machine(helper);
         ServerLevel level = helper.getLevel();
         shutIn(level, foot, 0, 11);
-        foot(level, foot.getBlockPos().offset(-4, 0, 10), block("roof", "[9, 12, -11]", "[11, 14, -9]", false));
+        foot(level, foot.getBlockPos().offset(-4, 0, 10), block("roof", "[9, 12, -11]", "[11, 14, -9]", 0, 0));
         ArmorStand one = someone(helper, foot, new Vec3(6, 0, 0));
         helper.startSequence().thenExecuteAfter(5, () -> send(helper, foot, "press", -2.9, 0.1)).thenExecuteAfter(100, () -> {
             helper.assertTrue(Math.abs(foot.joints().at("press", level.getGameTime()) + 2.9) < 1e-6, "it must come down in the end");
@@ -303,13 +342,160 @@ public final class MachineGameTests {
         BlockPos.betweenClosed(under.above(14), under.above(72)).forEach(p -> level.setBlock(p, Blocks.STONE.defaultBlockState(), Block.UPDATE_CLIENTS));
         ArmorStand one = someone(helper, foot, new Vec3(6, 0, 0));
         helper.startSequence().thenExecuteAfter(5, () -> send(helper, foot, "press", -2.9, 0.1)).thenExecuteAfter(120, () -> {
-            helper.assertTrue(foot.waiting() && foot.joints().at("press", 0) > -2.2, "it must still wait");
+            helper.assertTrue(foot.waiting() && under(foot, "press") > -2.2, "it must still wait");
             near(helper, place(foot, one), new Vec3(6, 0, 0), "nobody may move them");
             BlockPos.betweenClosed(under.offset(-1, 0, 3), under.offset(1, 2, 5)).forEach(p -> level.setBlock(p, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS));
         }).thenExecuteAfter(70, () -> {
             helper.assertTrue(Math.abs(foot.joints().at("press", level.getGameTime()) + 2.9) < 1e-6, "now it must come down");
             Vec3 at = place(foot, one);
             helper.assertTrue(at.z > 2.5 && Math.abs(at.y) < 0.05 && one.isAlive() && one.getHealth() == one.getMaxHealth(), "they must be in the room, not at " + at);
+        }).thenSucceed();
+    }
+
+    /** Whether somebody is in a box, given by its middle, half its sizes and its height, all from the middle of the first foot. */
+    private static void notIn(GameTestHelper helper, Vec3 is, double least, double most, double z, double half, double top, String what) {
+        boolean in = is.x + 0.25 > least + 0.03 && is.x - 0.25 < most - 0.03 && Math.abs(is.z - z) < half + 0.22 && is.y < top - 0.03 && is.y > -1;
+        helper.assertTrue(!in, "in " + what + " from " + least + " to " + most + ", at " + is);
+    }
+
+    /** Two rams go the same way. One person is between them, the other between the second and a wall. If only that ram stopped, the first one would run into the first person. */
+    private static void together(GameTestHelper helper, boolean firstOneFirst) {
+        MachineFootEntity foot = machine(helper);
+        ServerLevel level = helper.getLevel();
+        BlockPos at = foot.getBlockPos().offset(0, 0, -8);
+        ResourceLocation first = block("first", "[-3, 0, -1.5]", "[0, 3, 1.5]", 0, 2), second = block("second", "[0.5, 0, -1.5]", "[6, 3, 1.5]", 0, 2);
+        MachineFootEntity[] rams = new MachineFootEntity[2];
+        for (int k : firstOneFirst ? new int[] {0, 1} : new int[] {1, 0}) {
+            rams[k] = foot(level, at.offset(0, 0, k), k == 0 ? first : second);
+            float back = -k;
+            write(rams[k], tag -> tag.putFloat("shift_z", back));   // two feet, but the same line
+        }
+        BlockPos.betweenClosed(at.offset(7, 0, -1), at.offset(7, 3, 1)).forEach(p -> level.setBlockAndUpdate(p, Blocks.STONE.defaultBlockState()));
+        ArmorStand between = someone(helper, foot, new Vec3(0.25, 0, -8)), last = someone(helper, foot, new Vec3(6.25, 0, -8));
+        helper.startSequence().thenExecuteAfter(5, () -> {
+            for (int k = 0; k < 2; k++) {
+                helper.assertTrue(rams[k].send(Machines.get(level, k == 0 ? first : second), "block", 2, 0.2), "it must slide");
+            }
+        }).thenExecuteFor(120, () -> {
+            double a = under(rams[0], "block"), b = under(rams[1], "block");
+            for (ArmorStand one : new ArmorStand[] {between, last}) {
+                notIn(helper, place(foot, one), -3 + a, a, -8, 1.5, 3, "the first ram");
+                notIn(helper, place(foot, one), 0.5 + b, 6 + b, -8, 1.5, 3, "the second ram");
+            }
+        }).thenExecute(() -> {
+            helper.assertTrue(under(rams[0], "block") > 1.999 && under(rams[1], "block") > 1.999, "both must arrive, not stand at " + under(rams[0], "block") + " and " + under(rams[1], "block"));
+            helper.assertTrue(between.isAlive() && last.isAlive() && between.getHealth() == between.getMaxHealth() && last.getHealth() == last.getMaxHealth(), "hurt");
+        }).thenSucceed();
+    }
+
+    @GameTest(template = "empty", batch = "machine_together", timeoutTicks = 300)
+    public static void twoMachinesAtTheSamePeopleGoTogetherOrNotAtAll(GameTestHelper helper) {
+        together(helper, true);
+    }
+
+    @GameTest(template = "empty", batch = "machine_together_2", timeoutTicks = 300)
+    public static void alsoIfTheOtherOneWasThereFirst(GameTestHelper helper) {
+        together(helper, false);
+    }
+
+    /** One machine would leap into a hole that is shut on all sides. It must not keep others from finding a place for whoever is in their way. */
+    @GameTest(template = "empty", batch = "machine_fair", timeoutTicks = 400)
+    public static void whoFindsNoPlaceLeavesTheSearchToOthers(GameTestHelper helper) {
+        MachineFootEntity foot = machine(helper);
+        ServerLevel level = helper.getLevel();
+        shutIn(level, foot, -8, 13);
+        BlockPos under = foot.getBlockPos().offset(6, 0, 0);
+        whenOver(helper, () -> BlockPos.betweenClosed(under.above(14), under.above(72)).forEach(p -> level.setBlock(p, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS)));
+        BlockPos.betweenClosed(under.above(14), under.above(72)).forEach(p -> level.setBlock(p, Blocks.STONE.defaultBlockState(), Block.UPDATE_CLIENTS));
+        ResourceLocation leap = block("leap", "[5, 0, -1]", "[7, 2, 1]", 0, 10), ram = block("ram", "[0.5, 0, -1]", "[1, 3, 1]", 0, 4), wall = block("wall", "[-1, 0, -1]", "[-0.5, 3, 1]", 0, 0);
+        write(foot, tag -> tag.putString("machine", leap.toString()));
+        foot.send(Machines.get(level, leap), "block", 10, 1000);
+        MachineFootEntity moves = foot(level, foot.getBlockPos().offset(-9, 0, -9), ram);
+        foot(level, foot.getBlockPos().offset(-6, 0, -9), wall);
+        ArmorStand sealed = someone(helper, foot, new Vec3(6, 0, 0)), free = someone(helper, foot, new Vec3(-7.5, 0, -9));
+        // In the first ticks it is out of the hole; from there it leaps back.
+        helper.startSequence().thenExecuteAfter(5, () -> {
+            helper.assertTrue(foot.send(Machines.get(level, leap), "block", 0, 10), "it must leap");
+            helper.assertTrue(moves.send(Machines.get(level, ram), "block", 4, 0.05), "it must slide");
+        }).thenExecuteAfter(130, () -> {
+            near(helper, place(foot, sealed), new Vec3(6, 0, 0), "nobody may move them");
+            helper.assertTrue(foot.waiting() && under(foot, "block") > 9.99, "it must wait outside, not at " + under(foot, "block"));
+            helper.assertTrue(under(moves, "block") > 3.99, "the other machine must find a place for who is in its way, but it stands at " + under(moves, "block"));
+            helper.assertTrue(free.isAlive() && free.getHealth() == free.getMaxHealth(), "hurt");
+        }).thenSucceed();
+    }
+
+    /** They jump from a sled that then slides two blocks in one tick. They go along in the air, but not through a wall that is a machine. */
+    @GameTest(template = "empty", batch = "machine_jump_wall", timeoutTicks = 200)
+    public static void whoJumpsIsNotTakenThroughAnotherMachine(GameTestHelper helper) {
+        MachineFootEntity foot = machine(helper);
+        ServerLevel level = helper.getLevel();
+        foot(level, foot.getBlockPos().offset(-8, 0, 6), block("jump_wall", "[2.8, 1.2, -1.5]", "[3.2, 5, 1.5]", 0, 0));   // from -5.2 to -4.8
+        ArmorStand one = someone(helper, foot, new Vec3(-6, 1.05, 6));
+        helper.startSequence().thenExecuteAfter(10, () -> {
+            near(helper, place(foot, one), new Vec3(-6, 1, 6), "on the sled");
+            one.setDeltaMovement(0, 0.42, 0);
+        }).thenExecuteAfter(2, () -> {
+            helper.assertTrue(place(foot, one).y > 1.4 && !one.onGround(), "they must be in the air, at " + place(foot, one));
+            send(helper, foot, "sled", 2, 2);
+        }).thenExecuteFor(30, () -> {
+            Vec3 is = place(foot, one);
+            helper.assertTrue(is.x < -5.2 - 0.22 || is.y < 0.1, "through or in the wall, at " + is);
+        }).thenSucceed();
+    }
+
+    /** A ship flies at 19 blocks a second, and a ram pushes somebody along its deck the way it flies. They stay right before the ram, as on a ship at rest. */
+    @GameTest(template = "empty", batch = "machine_fast_ship", timeoutTicks = 200)
+    public static void aFastShipDoesNotAddToAPush(GameTestHelper helper) {
+        MachineFootEntity foot = machine(helper);
+        ServerLevel level = helper.getLevel();
+        ResourceLocation ram = block("ram", "[0.5, 0, -1]", "[1, 3, 1]", 0, 4);
+        write(foot, tag -> tag.putString("machine", ram.toString()));
+        ServerSubLevel ship = ModuleGameTests.launch(helper, foot.getBlockPos());
+        MachineFootEntity aboard = (MachineFootEntity) level.getBlockEntity(ship.getPlot().getCenterBlock());
+        long id = SubLevelAdapter.anchorOf(level, aboard.getBlockPos()).subLevelId();
+        ArmorStand one = someone(helper, foot, new Vec3(1.5, 0.05, 0));
+        double[] most = new double[1];
+        helper.startSequence().thenExecute(() -> {
+            double mass = ship.getMassTracker().getMass();
+            helper.assertTrue(SubLevelAdapter.applyImpulse(level, id, Vec3.ZERO, new Vec3(19 * mass, 5 * mass, 0)), "it must fly");
+        }).thenExecuteAfter(4, () -> {
+            one.setPos(world(aboard, new Vec3(1.5, 0.05, 0)));
+            helper.assertTrue(aboard.send(Machines.get(level, ram), "block", 1.5, 0.1), "it must slide");
+        }).thenExecuteFor(18, () -> {
+            double gap = aboardAt(aboard, one).x - 0.25 - 1 - under(aboard, "block");
+            helper.assertTrue(gap > -0.12, "in the ram by " + -gap);
+            most[0] = gap;
+        }).thenExecute(() -> {
+            helper.assertTrue(under(aboard, "block") > 1.4, "it must have pushed, not stand at " + under(aboard, "block"));
+            helper.assertTrue(most[0] < 0.2, "pushed " + most[0] + " too far, at " + aboardAt(aboard, one));
+        }).thenSucceed();
+    }
+
+    /** From the middle of a foot aboard, as its ship lies. */
+    private static Vec3 aboardAt(MachineFootEntity foot, ArmorStand one) {
+        SubLevelAdapter.Frame ship = SubLevelAdapter.frameOf(foot.getLevel(), foot.getBlockPos(), false);
+        Vector3d at = ship.turn().conjugate(new Quaterniond()).transform(new Vector3d(one.getX() - ship.corner().x, one.getY() - ship.corner().y, one.getZ() - ship.corner().z));
+        return new Vec3(at.x - 0.5, at.y, at.z - 0.5);
+    }
+
+    private static Vec3 world(MachineFootEntity foot, Vec3 at) {
+        SubLevelAdapter.Frame ship = SubLevelAdapter.frameOf(foot.getLevel(), foot.getBlockPos(), false);
+        Vector3d v = ship.turn().transform(new Vector3d(at.x + 0.5, at.y, at.z + 0.5));
+        return ship.corner().add(v.x, v.y, v.z);
+    }
+
+    /** A gun asks before the shot whether its kick has room for everybody about it. */
+    @GameTest(template = "empty", batch = "machine_kick", timeoutTicks = 100)
+    public static void aGunHearsBeforeTheShotThatSomebodyIsInTheWay(GameTestHelper helper) {
+        MachineFootEntity foot = machine(helper);
+        ArmorStand one = someone(helper, foot, new Vec3(6, 0, 0));
+        helper.startSequence().thenExecuteAfter(5, () -> {
+            helper.assertTrue(!foot.mayKick("press", -2.9), "it would press them");
+            helper.assertTrue(foot.mayKick("press", -1), "so far it does not touch them");
+            helper.assertTrue(Math.abs(under(foot, "press")) < 1e-6 && !foot.waiting(), "to ask must move nothing");
+            one.setPos(one.position().add(0, 0, 4));
+            helper.assertTrue(foot.mayKick("press", -2.9), "now there is room");
         }).thenSucceed();
     }
 

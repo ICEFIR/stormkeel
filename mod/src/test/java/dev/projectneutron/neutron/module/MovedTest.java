@@ -233,6 +233,47 @@ class MovedTest {
         }
     }
 
+    /**
+     * Aboard, walled in on a deck, a barrel comes down on somebody. The server sees a player a tick late and so a little in a wall; that is
+     * no leave to press them through the deck, and the barrel has to stop.
+     */
+    @Test
+    void whoIsWalledInIsNotPressedThroughTheDeck() {
+        List<AABB> barrel = List.of(new AABB(-0.6, 0, -6, 0.6, 1.2, 6));
+        for (double tilt = -0.12; tilt < 0.13; tilt += 0.04) {
+            Pose ship = new Pose(new Vector3d(100, 80, -30), new Quaterniond().rotateZ(tilt).rotateX(tilt / 2));
+            List<Turned> deck = ship.of(List.of(new AABB(0, -1, 0, 1, 0, 1))), blocks = new ArrayList<>(deck);
+            blocks.addAll(ship.of(List.of(new AABB(1, 0, 0, 2, 2, 1), new AABB(-1, 0, 0, 0, 2, 1), new AABB(0, 0, 1, 1, 2, 2), new AABB(0, 0, -1, 1, 2, 0),
+                new AABB(1, -1, 0, 2, 0, 1), new AABB(-1, -1, 0, 0, 0, 1), new AABB(0, -1, 1, 1, 0, 2), new AABB(0, -1, -1, 1, 0, 0))));
+            Moved.World solid = (person, way) -> Moved.walk((p, w) -> w, blocks, person, way);
+            for (double in = -0.45; in < 0.46; in += 0.05) {
+                Vec3 feet = ship.out(new Vec3(0.5 + in, 0.05, 0.5));
+                AABB at = person(feet.x, feet.y, feet.z);
+                boolean stopped = false;
+                for (double high = 2.4; high > 0.8 && !stopped; high -= 0.26) {
+                    Moved.Moving part = new Moved.Moving(barrel, ship.with(new Vector3d(0.5, high, 0.5), new Quaterniond()), ship.with(new Vector3d(0.5, high - 0.26, 0.5), new Quaterniond()));
+                    Vec3 went = Moved.carry(solid, List.of(part), at);
+                    stopped = went == null;
+                    at = went == null ? at : at.move(went);
+                    double sunk = Moved.deep(deck, at);
+                    assertTrue(sunk < 0.05, "tilt " + tilt + ", " + in + " from the middle, barrel at " + high + ": " + sunk + " in the deck");
+                }
+                assertTrue(stopped, "tilt " + tilt + ", " + in + " from the middle: the barrel went down on them");
+            }
+        }
+    }
+
+    /** The game's own blocks know nothing of a ship's deck. Who has a part over them, just before the machine waits, is not pushed through it. */
+    @Test
+    void whoStandsStillUnderAPartIsNotPushedThroughTheDeck() {
+        Blocks world = new Blocks(List.of());
+        List<Turned> deck = new Pose(new Vector3d(), new Quaterniond().rotateZ(0.05)).of(List.of(new AABB(-5, -1, -5, 5, 0, 5)));
+        Moved.World ship = (person, way) -> Moved.walk((p, w) -> w, deck, person, way);
+        List<Turned> part = new Pose(new Vector3d(), new Quaterniond()).of(List.of(new AABB(-4, 1.5, -4, 4, 3, 4)));
+        assertTrue(Moved.walk(world, ship, part, person(0, 0.02, 0), new Vec3(0, -0.01, 0)).y > -0.02, "through the deck");
+        assertTrue(Moved.walk(world, world, part, person(0, 0.02, 0), new Vec3(0, -0.01, 0)).y < -0.2, "where there is no deck they get out below");
+    }
+
     /** Free ways come back to the last digit, far from the origin too. */
     @Test
     void aFreeWayIsNotABump() {

@@ -2,6 +2,6 @@
   "required": true,
   "package": "dev.projectneutron.neutron.mixin",
   "compatibilityLevel": "JAVA_21",
-  "mixins": ["AbstractArrowAccessor", "EntityMixin", "LargeFireballAccessor", "MinecraftServerMixin", "PlayerConnectionAccessor", "ProjectileAccessor"],
+  "mixins": ["AbstractArrowAccessor", "EntityMixin", "LargeFireballAccessor", "MinecraftServerMixin", "PlayerConnectionAccessor", "PlayerMixin", "ProjectileAccessor"],
   "injectors": {"defaultRequire": 1}
 }
