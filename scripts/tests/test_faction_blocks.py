@@ -141,6 +141,16 @@ class FactionBlockTiles(unittest.TestCase):
             front, head = name.split("_")
             self.assertEqual((SIDES[front][0], SIDES[head][0]), (_turned((0, 0, -1), x % 360, y % 360), _turned((0, 1, 0), x % 360, y % 360)), name)
 
+    def test_a_blade_is_white_at_its_root_and_grows_deeper_and_clearer_without_a_joint(self) -> None:
+        rows = [row for part in ("foot", "shaft", "shaft", "shoulder", "tip") for row in reversed(fb.crystal_blade(part).pixels())]   # from the lowest up
+        self.assertGreater(min(rows[3][8][:3]), 200)
+        for low, high in zip(rows, rows[1:]):
+            for a, b in zip(low, high):
+                self.assertTrue(all(q <= p for p, q in zip(a, b)), "never brighter or thicker further up")
+                self.assertLess(max(p - q for p, q in zip(a[:3], b[:3])), 90, "no hard edge")
+        self.assertEqual(rows[16:32], rows[32:48])
+        self.assertLess(sum(rows[-1][8][:3]), sum(rows[24][8][:3]) * 0.75)
+
     def test_window_rings_run_on_and_the_middle_is_clear(self) -> None:
         both = fb.crystal_window(0b1010).rows
         self.assertTrue(all(len(set(row)) == 1 for row in both))

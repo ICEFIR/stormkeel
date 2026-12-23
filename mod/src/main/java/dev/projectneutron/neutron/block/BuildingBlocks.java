@@ -139,6 +139,7 @@ public final class BuildingBlocks {
     public static final DeferredBlock<Block> VERMILION_LACQUER = block("vermilion_lacquer", BuildingBlocks::inlay);
     public static final DeferredBlock<Block> DUSK_RIB = block("dusk_rib", BuildingBlocks::rib);
     public static final DeferredBlock<Block> DUSK_PLATE = block("dusk_plate", BuildingBlocks::dusk);
+    public static final DeferredBlock<Block> MIDNIGHT_PLATE = block("midnight_plate", BuildingBlocks::dusk);
     public static final DeferredBlock<Block> NIGHT_BLUE = block("night_blue", BuildingBlocks::dusk);
     public static final DeferredBlock<Block> DUSK_WINDOW = block("dusk_window", () -> dusk().lightLevel(s -> 6));
     public static final DeferredBlock<GalleryWindow> GALLERY_WINDOW = add("gallery_window", GalleryWindow::new, () -> dusk().lightLevel(s -> 6));
@@ -163,6 +164,8 @@ public final class BuildingBlocks {
     public static final DeferredBlock<Fitting.Spire> CRYSTAL_SPIRE = add("crystal_spire", Fitting.Spire::new, () -> ceramic().noOcclusion().lightLevel(s -> s.getValue(Fitting.Spire.PART) == Fitting.Spire.Part.TIP ? 6 : 0));
     public static final DeferredBlock<Fitting.CutCrystal> CUT_CRYSTAL =
         add("cut_crystal", Fitting.CutCrystal::new, () -> hard(MapColor.COLOR_LIGHT_BLUE, 2, 4, SoundType.AMETHYST).noOcclusion().lightLevel(s -> 6));
+    public static final DeferredBlock<Fitting.Blade> CRYSTAL_BLADE =
+        add("crystal_blade", Fitting.Blade::new, () -> hard(MapColor.COLOR_LIGHT_BLUE, 2, 4, SoundType.AMETHYST).noOcclusion().lightLevel(s -> s.getValue(Fitting.Blade.PART).light));
     public static final DeferredBlock<Fitting.Barrel> CERAMIC_BARREL = add("ceramic_barrel", Fitting.Barrel::new, () -> ceramic().noOcclusion());
     public static final DeferredBlock<Fitting.Hinge> PETAL_HINGE = add("petal_hinge", Fitting.Hinge::new, () -> gold().noOcclusion());
     public static final DeferredBlock<Block> BLOSSOM_LAMP =
