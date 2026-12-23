@@ -154,8 +154,8 @@ struct ShieldsForRounds<'a, 'b> {
 }
 
 impl Shields for ShieldsForRounds<'_, '_> {
-    fn entry(&self, id: u32, from: Vec3, to: Vec3) -> Option<ShieldEntry> {
-        self.bank.entry(id, from, to)
+    fn entry(&mut self, number: u32, from: Vec3, to: Vec3) -> Option<ShieldEntry> {
+        self.bank.entry(number, from, to, &mut self.batch.ships)
     }
 
     fn take(&mut self, entry: &ShieldEntry, kind: armor::DamageKind, damage: f32, tag: u32) -> bool {

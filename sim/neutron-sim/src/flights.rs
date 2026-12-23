@@ -98,8 +98,8 @@ hashed!(FlightBank { slots } if Self::fits);
 
 /// The way to the shields, and to the facts that both share.
 pub trait Shields {
-    /// Where this way comes in, if the shield is up, and which one takes the hit: another one that makes the same body may stand for it.
-    fn entry(&self, id: u32, from: Vec3, to: Vec3) -> Option<ShieldEntry>;
+    /// Where this way comes into the shield or the ship with this number, if it is up, and which shield takes the hit.
+    fn entry(&mut self, number: u32, from: Vec3, to: Vec3) -> Option<ShieldEntry>;
     /// The shield takes this hit, if it is still up. Whatever hits it ends there.
     fn take(&mut self, entry: &ShieldEntry, kind: DamageKind, damage: f32, tag: u32) -> bool;
     fn facts(&mut self) -> &mut Vec<RawEvent>;

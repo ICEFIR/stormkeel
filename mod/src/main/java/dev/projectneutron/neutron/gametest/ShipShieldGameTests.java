@@ -26,6 +26,7 @@ import net.minecraft.core.Vec3i;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestSequence;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
@@ -155,6 +156,9 @@ public final class ShipShieldGameTests {
             BlockPos middle = ship[0].getPlot().getCenterBlock();
             ShieldProjectorBlockEntity second = (ShieldProjectorBlockEntity) level.getBlockEntity(middle.offset(9, 1, 0));
             before[0] = body(level, ship[0]);
+            CompoundTag charged = new CompoundTag(); // an empty one would be no shield
+            charged.putFloat("shield_strength", 0.9f);
+            second.loadCustomOnly(charged, level.registryAccess());
             second.setShieldType(NativeSimBridge.SHIELD_TYPE_BALANCED_HEX);
             level.removeBlock(middle.above(3), false); // the first is gone
         }).thenExecuteAfter(2, () -> {

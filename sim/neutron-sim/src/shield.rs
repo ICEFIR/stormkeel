@@ -6,7 +6,6 @@ use serde::{Deserialize, Serialize};
 
 use crate::armor::DamageKind;
 use crate::balance::{ShieldRules, ShieldTypeSpec};
-use crate::shield_oval;
 use crate::state_hash::{hashed, hashed_as_number, HEALTH, PLACE, SECONDS, SHARE};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -294,17 +293,6 @@ impl ShieldVolume {
     /// Whether it stops anything now.
     pub fn stands(&self) -> bool {
         self.state == ShieldState::Active && self.integrity > 0.0
-    }
-
-    /// Where a shot flying straight from `from` to `to` comes in, as a share of the way, and the outward direction there.
-    /// A shot that starts inside goes out freely, and a shield that is down or empty stops nothing.
-    pub fn entry(&self, from: Vec3, to: Vec3) -> Option<(f32, Vec3)> {
-        if !self.stands() {
-            return None;
-        }
-        let middle = self.local_center.as_dvec3();
-        let (share, outward) = shield_oval::entry(self.half, from.as_dvec3() - middle, to.as_dvec3() - middle)?;
-        Some((share as f32, outward))
     }
 }
 

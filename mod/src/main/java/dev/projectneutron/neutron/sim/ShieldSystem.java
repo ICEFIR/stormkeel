@@ -200,8 +200,21 @@ final class ShieldSystem {
         }
     }
 
-    /** One shield a shot may meet, the flight in the world, and how it looks from there, see {@link ShieldWay}. */
-    private record Path(Shield shield, Vec3 start, Vec3 end, Vec3[] seen) {}
+    /**
+     * What a shot is asked about: one shield, or the oval round a whole ship, whichever of her projectors holds it.
+     *
+     * @param number of the shield or of the space
+     * @param center of its block or, for a ship, of her oval; the body is counted from there
+     * @param one    null for a ship
+     */
+    private record Target(int number, Space space, Vec3 center, ShieldBody body, @Nullable Shield one) {
+        static Target ship(Space space) {
+            return new Target(space.number, space, space.body.middle().add(Vec3.atLowerCornerOf(space.offset)), new ShieldBody(Vec3.ZERO, space.body.half()), null);
+        }
+    }
+
+    /** One target a shot may meet, the flight in the world, and how it looks from there, see {@link ShieldWay}. */
+    private record Path(Target target, Vec3 start, Vec3 end, Vec3[] seen) {}
 
     private final Map<ShieldSource, Shield> shields = new LinkedHashMap<>();
     private final Int2ObjectMap<Shield> byId = new Int2ObjectOpenHashMap<>();
@@ -229,7 +242,7 @@ final class ShieldSystem {
 
     private final ShotQueue<Flight> shots = new ShotQueue<>(ROOM);
     private final List<Path> paths = new ArrayList<>();
-    private final List<Shield> near = new ArrayList<>();
+    private final List<Target> near = new ArrayList<>();
     private final List<Held> held = new ArrayList<>();
     private int blasts;
     /** Everything shields cost in this tick. */
@@ -795,8 +808,8 @@ final class ShieldSystem {
         for (Space space : spaces.values()) {
             if (space.level == level && space.motion != null) {
                 findNear(space, start, end);
-                for (Shield shield : near) {
-                    visit.near(shield.id, shield.body, ShieldWay.seen(space.motion, shield.body, shield.center, start, end));
+                for (Target target : near) {
+                    visit.near(target.number, target.body, ShieldWay.seen(space.motion, target.body, target.center, start, end));
                 }
             }
         }
@@ -830,7 +843,7 @@ final class ShieldSystem {
             }
             float limit = blockAfter(level, flight.shot, way);
             for (Path path : paths) {
-                flight.seenTo.put(path.shield.space, path.shield.space.motion.onShipAt(path.start.lerp(path.end, limit), limit));
+                flight.seenTo.put(path.target.space, path.target.space.motion.onShipAt(path.start.lerp(path.end, limit), limit));
             }
             double body = atShield ? Double.POSITIVE_INFINITY : bodyAfter(level, flight.shot, way, limit);
             if (body <= limit) {
@@ -840,7 +853,7 @@ final class ShieldSystem {
                 limit = (float) body;
             }
             int kind = flight.shot instanceof AbstractArrow ? NativeSimBridge.DMG_KINETIC_AP : NativeSimBridge.DMG_EXPLOSIVE_HE;
-            List<ShotQueue.Way> ways = paths.stream().map(path -> new ShotQueue.Way(path.shield.id, path.seen)).toList();
+            List<ShotQueue.Way> ways = paths.stream().map(path -> new ShotQueue.Way(path.target.number, path.seen)).toList();
             shots.add(out, manager::sendFullBatch, flight, kind, damageOf(flight.shot, way.length()), limit, ways);
         }
     }
@@ -852,7 +865,7 @@ final class ShieldSystem {
         if (!(flights.get(shot) instanceof Flight flight) || flight.guards.isEmpty()) {
             return false;
         }
-        double entry = guard(flight) instanceof Path path ? ShieldWay.entry(path.seen, path.shield.body) : Double.POSITIVE_INFINITY;
+        double entry = guard(flight) instanceof Path path ? ShieldWay.entry(path.seen, path.target.body) : Double.POSITIVE_INFINITY;
         if (entry > 1.0) {
             return false;
         }
@@ -872,10 +885,10 @@ final class ShieldSystem {
         if (path == null) {
             return;
         }
-        double entry = ShieldWay.entry(path.seen, path.shield.body);
+        double entry = ShieldWay.entry(path.seen, path.target.body);
         double flown = shot.position().subtract(flight.guardedFrom).dot(flight.guardedWay) / flight.guardedWay.lengthSqr();
         if (flown > entry) {
-            shot.setPos(ShieldWay.inWorld(path.shield.space.motion, path.shield.body, path.shield.center, ShieldWay.before(path.seen, entry, BEFORE_SHIELD), 1.0));
+            shot.setPos(ShieldWay.inWorld(path.target.space.motion, path.target.body, path.target.center, ShieldWay.before(path.seen, entry, BEFORE_SHIELD), 1.0));
             shot.hasImpulse = true;
             flight.seenTo.clear();
             flight.atShield = true;
@@ -887,9 +900,9 @@ final class ShieldSystem {
         Path first = null;
         double best = 1.0;
         for (Path path : flight.guards) {
-            double entry = ShieldWay.entry(path.seen, path.shield.body);
-            boolean isUp = isRoundShip(path.shield) ? front(path.shield.space) != null
-                : byId.get(path.shield.id) == path.shield && !waiting.contains(path.shield) && !isDown(manager.bridge(), path.shield);
+            double entry = ShieldWay.entry(path.seen, path.target.body);
+            Shield one = path.target.one;
+            boolean isUp = one == null ? mayStand(path.target.space) : byId.get(one.id) == one && !waiting.contains(one) && !isDown(manager.bridge(), one);
             if (entry <= best && isUp) {
                 first = path;
                 best = entry;
@@ -938,8 +951,8 @@ final class ShieldSystem {
             if (near.isEmpty()) {
                 flight.seenTo.remove(space);
             }
-            for (Shield shield : near) {
-                paths.add(new Path(shield, start, end, ShieldWay.seen(space.motion, shield.body, shield.center, start, end)));
+            for (Target target : near) {
+                paths.add(new Path(target, start, end, ShieldWay.seen(space.motion, target.body, target.center, start, end)));
             }
         }
     }
@@ -954,9 +967,11 @@ final class ShieldSystem {
         near.clear();
         if (space.isShip()) {
             addNear(space.shields, from, to, reach);
-            if (!near.isEmpty()) {
-                Shield front = front(space);
-                near.removeIf(shield -> isRoundShip(shield) && shield != front);
+            if (space.body != null && mayStand(space)) {
+                Target ship = Target.ship(space);
+                if (comesNear(ship.center, ship.body, from, to, reach)) {
+                    near.add(ship);
+                }
             }
             return;
         }
@@ -983,44 +998,40 @@ final class ShieldSystem {
         }
     }
 
-    /**
-     * All projectors of a ship make one body, so only one of them is asked about: the first that may be up. If Rust finds it down
-     * by then, the next takes its place there. Null if none is up. One that Rust does not have yet comes last, as it may get no place.
-     */
-    private @Nullable Shield front(Space space) {
-        NativeSimBridge bridge = manager.bridge();
-        Shield isNew = null;
-        for (Shield shield : space.shields) {
-            if (!isRoundShip(shield) || waiting.contains(shield) || isDown(bridge, shield)) {
-                continue;
+    /** Whether a projector that makes the oval round the ship may be up. Which one takes a hit, Rust decides. */
+    private boolean mayStand(Space ship) {
+        for (Shield shield : ship.shields) {
+            if (isRoundShip(shield) && !waiting.contains(shield) && !isDown(manager.bridge(), shield)) {
+                return true;
             }
-            if (shield.placed && bridge.mirrorIndex(shield.id) >= 0) {
-                return shield;
-            }
-            isNew = isNew == null ? shield : isNew;
         }
-        return isNew;
+        return false;
     }
 
-    private void addNear(List<Shield> some, Vec3 from, Vec3 to, double reach) {
+    /** Whether the line from one point to the other comes within reach of a body. Asked for thousands in a tick, so it makes no objects. */
+    private static boolean comesNear(Vec3 center, ShieldBody body, Vec3 from, Vec3 to, double reach) {
         double wx = to.x - from.x;
         double wy = to.y - from.y;
         double wz = to.z - from.z;
         double length = wx * wx + wy * wy + wz * wz;
+        Vec3 middle = body.middle();
+        double x = center.x + middle.x - from.x;
+        double y = center.y + middle.y - from.y;
+        double z = center.z + middle.z - from.z;
+        double t = length > 0.0 ? Mth.clamp((x * wx + y * wy + z * wz) / length, 0.0, 1.0) : 0.0;
+        x -= t * wx;
+        y -= t * wy;
+        z -= t * wz;
+        double far = reach + body.reach();
+        return x * x + y * y + z * z <= far * far;
+    }
+
+    private void addNear(List<Shield> some, Vec3 from, Vec3 to, double reach) {
         for (int i = 0; i < some.size(); i++) {
             looks++;
             Shield s = some.get(i);
-            Vec3 middle = s.body.middle();
-            double far = reach + s.body.reach();
-            double x = s.center.x + middle.x - from.x;
-            double y = s.center.y + middle.y - from.y;
-            double z = s.center.z + middle.z - from.z;
-            double t = length > 0.0 ? Mth.clamp((x * wx + y * wy + z * wz) / length, 0.0, 1.0) : 0.0;
-            x -= t * wx;
-            y -= t * wy;
-            z -= t * wz;
-            if (x * x + y * y + z * z <= far * far && s.source.isActive() && !waiting.contains(s)) {
-                near.add(s);
+            if (!isRoundShip(s) && comesNear(s.center, s.body, from, to, reach) && s.source.isActive() && !waiting.contains(s)) {
+                near.add(new Target(s.id, s.space, s.center, s.body, s));
             }
         }
     }
@@ -1140,12 +1151,15 @@ final class ShieldSystem {
             if (motion == null) {
                 continue;
             }
+            if (space.body == null && space.shields.stream().anyMatch(ShieldSystem::isRoundShip) && Ships.get().byId(level, space.shipId) instanceof Ships.Ship ship) {
+                shape(space, ship); // she came in this very tick
+            }
             Vec3 local = motion.onShipAt(middle, 0.0);
             findNear(space, local, local, reach);
             for (int i = 0; i < near.size(); i++) {
-                Shield shield = near.get(i);
-                if (isDown(bridge, shield) || isDeepInside(shield, local)) {
-                    continue;
+                Target target = near.get(i);
+                if (target.one != null && isDown(bridge, target.one) || target.body.gap(local.subtract(target.center)) < -0.01) {
+                    continue; // surely down, or surely around the explosion; at the surface Rust decides
                 }
                 if (!open) {
                     queueChanges(out, sendNow);
@@ -1157,7 +1171,7 @@ final class ShieldSystem {
                     out.blast(0, reach, blastDamage(explosion.radius()));
                     open = true;
                 }
-                out.blastAt(shield.id, shield.block, local);
+                out.blastAt(target.number, local.subtract(target.center));
             }
         }
         if (open) {
@@ -1175,11 +1189,6 @@ final class ShieldSystem {
                 }
             }
         }
-    }
-
-    /** Whether the explosion is surely inside: then the shield has no part in it. At the surface Rust decides. */
-    private boolean isDeepInside(Shield shield, Vec3 middle) {
-        return shield.body.gap(middle.subtract(shield.center)) < -0.01;
     }
 
     /** Whether it surely stops nothing: Rust has it, nothing about it waits to be sent, and it is broken or empty. */

@@ -59,7 +59,7 @@ struct Door {
 }
 
 impl Shields for Door {
-    fn entry(&self, id: u32, from: Vec3, to: Vec3) -> Option<ShieldEntry> {
+    fn entry(&mut self, id: u32, from: Vec3, to: Vec3) -> Option<ShieldEntry> {
         let ball = self.balls.iter().find(|b| b.id == id && b.strength > 0.0)?;
         let steps = 10_000;
         let inside = |i: usize| from.lerp(to, i as f32 / steps as f32).length() < ball.radius;
@@ -681,8 +681,8 @@ fn a_real_shield_stops_a_round() {
     }
 }
 
-/// The oval of a ship lies round her middle, not round the block that makes it. Two blocks make the same one: only the first is
-/// asked for, and if that one is broken the other takes the hit.
+/// The oval of a ship lies round her middle, not round the block that makes it. Two blocks make the same one: the ship
+/// is asked for, and the first that stands takes the hit.
 #[test]
 fn a_round_meets_the_oval_where_it_is() {
     let step = |w: &mut WorldSim, commands: &[RawCommand]| {
@@ -705,7 +705,7 @@ fn a_round_meets_the_oval_where_it_is() {
         let events = step(&mut w, &[RawCommand::launch(1, GROUND, [0, 90, 0], GUN, AP, 4), RawCommand::launch_from(Vec3::splat(0.5), Vec3::X)]).1;
         let round = ways(&events)[0].0;
         // Whatever the way of the round was, this is where the ship sees it: from 36.01 to 34.01 east of her middle.
-        let commands = [RawCommand::look(round, 1.0, false), RawCommand::found_part(0.0, 1.0), RawCommand::found_shield(3, west + Vec3::X * 36.01, west + Vec3::X * 34.01)];
+        let commands = [RawCommand::look(round, 1.0, false), RawCommand::found_part(0.0, 1.0), RawCommand::found_shield(SHIP, Vec3::X * 36.01, Vec3::X * 34.01)];
         let facts = step(&mut w, &commands).0;
         let hit: Vec<_> = facts.iter().filter(|f| f.opcode == EVT_SHIELD_HIT).collect();
         let (id, middle) = if low_is_up { (3, west) } else { (4, east) };

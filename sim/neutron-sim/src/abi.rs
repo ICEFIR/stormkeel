@@ -91,11 +91,12 @@ pub const CMD_SHIELD_HELPER: u32 = 26;
 /// Opens a shot: tag; kind of damage, damage, unit, share of the way after which something else stops it. The paths that
 /// follow are the same flight as seen from each shield it may meet. The first shield it enters takes all of it.
 pub const CMD_SHOT: u32 = 27;
-/// Shield id; from, to.
+/// Shield id, as seen from its block; or the number of a ship, as seen from the middle of the oval round her; from, to. Shields and
+/// spaces share one row of numbers. Of the projectors of a ship the first that stands takes the hit.
 pub const CMD_SHOT_PATH: u32 = 28;
 /// Opens an explosion: tag; reach, damage in its middle, unit.
 pub const CMD_BLAST: u32 = 29;
-/// Shield id; middle of the explosion.
+/// Shield id or number of a ship, as for a path; middle of the explosion.
 pub const CMD_BLAST_AT: u32 = 30;
 /// The paths after this one are only a part of the shot's flight: from this share of the way to that. A shield that turns
 /// with its ship moves on an arc, which is sent as a few straight pieces.
@@ -124,7 +125,7 @@ pub const CMD_FOUND_BLOCK: u32 = 45;
 pub const CMD_FOUND_BODY: u32 = 46;
 /// The shields after this one see only a part of the way: from this share to that.
 pub const CMD_FOUND_PART: u32 = 47;
-/// Shield id; the way as seen from its block, from, to.
+/// Shield id or number of a ship, as for a path; the way from, to, counted from the middle of the block or oval.
 pub const CMD_FOUND_SHIELD: u32 = 48;
 pub const CMD_FLIGHT_FIRST: u32 = CMD_SHIP_MIDDLE;
 pub const CMD_FLIGHT_LAST: u32 = CMD_FOUND_SHIELD;

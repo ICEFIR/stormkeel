@@ -274,7 +274,7 @@ public final class ShieldGameTests {
                 BlockPos projector = ship[0].getPlot().getCenterBlock().above();
                 Vec3 middle = center(level, ship[0]);
                 ShieldBody[] body = new ShieldBody[1];
-                NeutronSimManager.getInstance().shieldsNear(level, middle, middle, (id, found, way) -> body[0] = found.isBall() ? body[0] : found);
+                NeutronSimManager.getInstance().shieldsNear(level, middle, middle, (id, found, way) -> body[0] = found.isBall() ? body[0] : new ShieldBody(found.middle().subtract(way[0]), found.half()));
                 // Worked out by hand for 12 blocks in a row with one on top of the last, so that no wrong oval is taken as the measure.
                 helper.assertTrue(body[0].middle().distanceTo(new Vec3(-5.5, -0.5, 0.0)) < 0.5 && body[0].half().distanceTo(new Vec3(12.5, 6.9, 6.9)) < 0.5, "it must fit the ship, not be " + body[0]);
                 for (Arrow arrow : below) {
@@ -350,7 +350,7 @@ public final class ShieldGameTests {
             BlockPos projector = ship.getPlot().getCenterBlock().above();
             Vec3 middle = SubLevelAdapter.outOfPlot(level, Vec3.atCenterOf(projector));
             ShieldBody[] body = new ShieldBody[1];
-            NeutronSimManager.getInstance().shieldsNear(level, middle, middle, (id, found, seen) -> body[0] = found);
+            NeutronSimManager.getInstance().shieldsNear(level, middle, middle, (id, found, seen) -> body[0] = new ShieldBody(found.middle().subtract(seen[0]), found.half()));
             // Beside the glass at the middle of the ship, one block outside of her shield.
             Vec3 blast = middle.add(body[0].middle()).add(0.0, 0.0, body[0].half().z + 1.0);
             BlockPos before = BlockPos.containing(blast.add(0.0, 0.0, 2.0));
@@ -387,9 +387,9 @@ public final class ShieldGameTests {
             found.sort(Comparator.comparingDouble(seen -> -seen[0].x));
             Vec3[] first = found.getFirst();
             helper.assertTrue(first[0].distanceTo(new Vec3(-20.0, 0.0, 0.0)) < 1.0e-6 && first[first.length - 1].distanceTo(new Vec3(60.0, 0.0, 0.0)) < 1.0e-6, "the ground does not move: " + first[0]);
-            // The ship falls: the way begins where it is seen from the projector as it stands now, and rises from there.
+            // The ship falls: the way begins where it is seen from the middle of her two blocks as she lies now, and rises from there.
             Vec3[] second = found.getLast();
-            Vec3 expected = start.subtract(center(level, ship[0]));
+            Vec3 expected = start.subtract(center(level, ship[0]).add(0.0, -0.5, 0.0));
             helper.assertTrue(second[0].distanceTo(expected) < 1.0e-6, "seen from aboard it begins at " + second[0] + ", not " + expected);
             helper.assertTrue(second[second.length - 1].y > second[0].y, "the ship falls: " + second[0] + " to " + second[second.length - 1]);
             found.clear();

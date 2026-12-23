@@ -2,7 +2,8 @@ use super::*;
 use crate::WorldSim;
 
 const GROUND: u32 = 1;
-const SHIP: u32 = 2;
+/// Shields and ships share one row of numbers.
+const SHIP: u32 = 9000;
 const AP: u32 = 0;
 const EMP: u32 = 5;
 const HOME: [i32; 3] = [0; 3];
@@ -371,7 +372,7 @@ fn a_round_of_our_own_fares_as_a_shot_does() {
     let by_round = |w: &mut WorldSim, kind: DamageKind, damage: f32| {
         let mut facts = vec![];
         let mut batch = ShieldBatch::new(&w.balance.shields, &mut facts, None);
-        let hit = w.shields.entry(1, from, to).and_then(|entry| w.shields.take(&entry, kind, damage, 4, &mut batch));
+        let hit = w.shields.entry(1, from, to, &mut Ships::default()).and_then(|entry| w.shields.take(&entry, kind, damage, 4, &mut batch));
         assert_eq!(hit.is_some_and(|h| h.absorbed), !facts.is_empty(), "each hit is told");
         facts.first().copied()
     };
@@ -386,19 +387,19 @@ fn a_round_of_our_own_fares_as_a_shot_does() {
         assert_eq!(share(&one, 1), share(&two, 1));
     }
     assert_eq!(share(&two, 1), 0.0, "it broke");
-    assert_eq!(two.shields.entry(1, from, to), None, "a broken one lets everything through");
+    assert_eq!(two.shields.entry(1, from, to, &mut Ships::default()), None, "a broken one lets everything through");
 }
 
 #[test]
 fn a_way_comes_in_at_the_surface_and_who_is_inside_goes_out() {
     let w = one_shield();
-    let entry = w.shields.entry(1, Vec3::X * -17.5, Vec3::X * 2.5).unwrap();
+    let entry = w.shields.entry(1, Vec3::X * -17.5, Vec3::X * 2.5, &mut Ships::default()).unwrap();
     assert_eq!((entry.share, entry.point, entry.angle_deg), (0.5, Vec3::X * -7.5, 0.0));
-    let slanted = w.shields.entry(1, Vec3::new(-20.0, 5.0, 0.0), Vec3::new(4.0, 5.0, 0.0)).unwrap();
+    let slanted = w.shields.entry(1, Vec3::new(-20.0, 5.0, 0.0), Vec3::new(4.0, 5.0, 0.0), &mut Ships::default()).unwrap();
     assert!((slanted.point.length() - 7.5).abs() < 1e-4 && (slanted.angle_deg - (5.0_f32 / 7.5).asin().to_degrees()).abs() < 0.01, "{slanted:?}");
-    assert_eq!(w.shields.entry(1, Vec3::X * -3.0, Vec3::X * -20.0), None);
-    assert_eq!(w.shields.entry(1, Vec3::X * -20.0, Vec3::X * -8.0), None);
-    assert_eq!(w.shields.entry(77, Vec3::X * -20.0, Vec3::ZERO), None, "there is no such shield");
+    assert_eq!(w.shields.entry(1, Vec3::X * -3.0, Vec3::X * -20.0, &mut Ships::default()), None);
+    assert_eq!(w.shields.entry(1, Vec3::X * -20.0, Vec3::X * -8.0, &mut Ships::default()), None);
+    assert_eq!(w.shields.entry(77, Vec3::X * -20.0, Vec3::ZERO, &mut Ships::default()), None, "there is no such shield");
 }
 
 #[test]
@@ -503,28 +504,39 @@ fn a_ships_shield_has_the_oval_it_was_given() {
     let blast = [RawCommand::blast(6, 8.0, 80.0, 0), RawCommand::blast_at(1, middle + Vec3::X * 45.0), RawCommand::blast_at(1, middle + Vec3::Y * 19.0), RawCommand::blast_at(1, middle)];
     assert_eq!(hits(&run(&mut w, 0.0, &blast)), [(6, 1, 0)], "5 blocks off, 9 above, and inside");
 
-    // A second block makes the same oval. Asked for is the first, and when that one is broken the second takes its place at once.
-    let far = 59;
-    run(&mut w, 0.0, &[placed(2, SHIP, [HOME[0] + far, HOME[1], HOME[2]], 0), vec![RawCommand::shield_oval(2, middle - Vec3::X * far as f32, half)]].concat());
-    run(&mut w, 0.0, &placed(3, SHIP, HOME, 0)); // a ball on the same ship, as of a wing, is another body
-    let path = [(1, middle + Vec3::X * 80.0, middle)];
-    let batch = [shot(9, AP, 1e6, &path), shot(8, AP, 1.0, &path), shot(7, AP, 1e6, &path), shot(6, AP, 1.0, &path)].concat();
-    let facts = run(&mut w, 0.0, &batch);
-    assert_eq!(hits(&facts).iter().map(|h| (h.0, h.1)).collect::<Vec<_>>(), [(9, 1), (8, 2), (7, 2)], "then both are broken");
-    let point = |f: &RawEvent| Vec3::from_array([f.a, f.b, f.c].map(f32::from_bits));
-    let seen: Vec<_> = facts.iter().filter(|f| f.opcode == EVT_SHIELD_HIT).map(point).collect();
-    assert_eq!((seen[0], seen[1]), (middle + Vec3::X * 40.0, middle + Vec3::X * (40 - far) as f32), "each sees it from its own block");
-    // The same for an explosion, which costs only one of them.
-    let mut w = WorldSim::new();
-    let second = middle - Vec3::X * far as f32;
-    run(&mut w, 0.0, &[placed(1, SHIP, HOME, 0), placed(2, SHIP, [HOME[0] + far, HOME[1], HOME[2]], 0), vec![RawCommand::shield_oval(1, middle, half), RawCommand::shield_oval(2, second, half)]].concat());
-    let blast = |damage| [RawCommand::blast(6, 8.0, damage, 0), RawCommand::blast_at(1, middle + Vec3::X * 41.0)];
-    let facts = run(&mut w, 0.0, &[blast(1e6), blast(1.0)].concat());
-    assert_eq!(hits(&facts).iter().map(|h| h.1).collect::<Vec<_>>(), [1, 2]);
-
     // Numbers no ship can have change nothing.
     let bad = [Vec3::NAN, Vec3::ZERO, Vec3::X * -5.0, Vec3::splat(1e9)];
     run(&mut w, 0.0, &bad.map(|half| RawCommand::shield_oval(1, middle, half)));
     run(&mut w, 0.0, &[RawCommand::shield_oval(1, Vec3::INFINITY, half), RawCommand::shield_oval(99, middle, half)]);
     assert_eq!((w.shields.placed[0].volume.local_center, w.shields.placed[0].volume.half), (middle, half));
+}
+
+/// All projectors of a ship make one oval. Who shoots at her names the ship, and the lowest number that stands takes the hit,
+/// whoever has just got a place, was broken in this very batch, or is gone.
+#[test]
+fn a_ship_is_asked_for_and_her_first_standing_projector_pays() {
+    let mut w = WorldSim::new();
+    let half = Vec3::new(35.133_04, 10.0, 12.0);
+    let make = |id: u32, x: i32| [placed(id, SHIP, [x, 0, 0], 0), vec![RawCommand::shield_oval(id, M - Vec3::X * x as f32, half)]].concat();
+    let ship = |tag, damage| shot(tag, AP, damage, &[(SHIP, at(half.x + 10.0), at(half.x - 10.0))]);
+    let payers = |facts: &[RawEvent]| hits(facts).iter().map(|h| (h.0, h.1)).collect::<Vec<_>>();
+    assert_eq!(payers(&run(&mut w, 0.0, &ship(1, 1.0))), [], "nobody is there");
+    // A wing on the same ship has a ball of its own, and another ship is another ship.
+    run(&mut w, 0.0, &[RawCommand::shield_place(3, SHIP, true, HOME, 0).made_by(SHIELD_MAKER_FIORWING), RawCommand::shield_restore(3, 1.0, 0.0, 0.0, false)]);
+    run(&mut w, 0.0, &[RawCommand::shield_place(4, SHIP + 1, true, HOME, 0), RawCommand::shield_restore(4, 1.0, 0.0, 0.0, false)]);
+    assert_eq!(payers(&run(&mut w, 0.0, &ship(1, 1.0))), []);
+    // The second gets a place in the batch of the shot, and the first one, which waited longer, in the batch after it.
+    assert_eq!(payers(&run(&mut w, 0.0, &[make(20, 30), ship(2, 1.0)].concat())), [(2, 20)]);
+    assert_eq!(payers(&run(&mut w, 0.0, &[make(10, -29), ship(3, 1.0)].concat())), [(3, 10)]);
+    // The first breaks, and the next shot of the same batch is the second's. Each sees it from its own block, at one moment.
+    let facts = run(&mut w, 0.0, &[ship(4, 1e6), ship(5, 1.0)].concat());
+    assert_eq!(payers(&facts), [(4, 10), (5, 20)]);
+    let hit: Vec<_> = facts.iter().filter(|f| f.opcode == EVT_SHIELD_HIT).map(|f| (f32::from_bits(f.a), f32::from_bits(f.d))).collect();
+    assert!((hit[0].0 - (0.5 + half.x + 29.0)).abs() < 1e-4 && (hit[1].0 - (0.5 + half.x - 30.0)).abs() < 1e-4, "{hit:?}");
+    assert_eq!(hit[0].1, hit[1].1);
+    // An explosion costs one of them, and so does the next.
+    run(&mut w, 0.0, &[RawCommand::shield_restore(10, 1.0, 0.0, 0.0, false)]);
+    let blast = |damage| [RawCommand::blast(6, 8.0, damage, 0), RawCommand::blast_at(SHIP, at(half.x + 1.0))];
+    assert_eq!(payers(&run(&mut w, 0.0, &[blast(1e6), blast(1.0)].concat())), [(6, 10), (6, 20)]);
+    assert_eq!(payers(&run(&mut w, 0.0, &[vec![RawCommand::shield_remove(20)], ship(7, 1.0)].concat())), [], "one is gone and one broken");
 }
