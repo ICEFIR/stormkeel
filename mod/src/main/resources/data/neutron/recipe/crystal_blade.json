@@ -1,0 +1,21 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "R",
+    "R",
+    "N"
+  ],
+  "key": {
+    "R": {
+      "item": "neutron:resonant_crystal"
+    },
+    "N": {
+      "item": "minecraft:gold_nugget"
+    }
+  },
+  "result": {
+    "id": "neutron:crystal_blade",
+    "count": 4
+  }
+}

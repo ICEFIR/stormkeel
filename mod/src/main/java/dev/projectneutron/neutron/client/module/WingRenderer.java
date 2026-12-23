@@ -2,7 +2,7 @@ package dev.projectneutron.neutron.client.module;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
-import dev.projectneutron.neutron.NeutronMod;
+import dev.projectneutron.neutron.Neutron;
 import dev.projectneutron.neutron.client.mesh.KeptFaces;
 import dev.projectneutron.neutron.client.module.WingPattern.Stuff;
 import dev.projectneutron.neutron.module.ModuleFootEntity;
@@ -72,7 +72,7 @@ public final class WingRenderer implements BlockEntityRenderer<ModuleFootEntity>
     }
 
     private static ResourceLocation texture(String name) {
-        return ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, "block/" + name);
+        return ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, "block/" + name);
     }
 
     static TextureAtlasSprite sprite(Stuff stuff) {

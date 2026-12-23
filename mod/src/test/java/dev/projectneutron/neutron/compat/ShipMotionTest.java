@@ -1,12 +1,15 @@
 package dev.projectneutron.neutron.compat;
 
 import dev.ryanhcode.sable.companion.math.Pose3d;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Quaterniond;
 import org.joml.Vector3d;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** A ship that flies and turns evenly: what the adapter foresees must be where the ship then is. */
@@ -38,6 +41,58 @@ public class ShipMotionTest {
                 assertNear(SHIELD, motion.localAt(world(tick + time, SHIELD), time));
             }
         }
+    }
+
+    /** Two poses say the same as the motion they come from, at every moment and for a point far from the middle. */
+    @Test
+    void twoPosesHoldTheWholeMotion() {
+        for (double turn : new double[] {0.0, 1.0e-9, 1.0e-4, 0.6, 3.0, -0.6, Math.PI - 1.0e-8, 1.0e-8 - Math.PI, Math.PI, Math.PI + 1.0e-8}) {
+            for (double pitch : new double[] {0.3, 0.301, -2.0, 1.7}) { // near half a circle rounding differs from one heading to the next
+                Vector3d middle = new Vector3d(PLOT.x + 0.5, PLOT.y, PLOT.z);
+                Quaterniond heading = new Quaterniond().rotateXYZ(pitch, 1.1, -0.4);
+                Pose3d before = new Pose3d(new Vector3d(100.0, 90.0, -50.0), heading, middle, new Vector3d(1.0));
+                Pose3d now = new Pose3d(new Vector3d(100.4, 89.7, -50.0), new Quaterniond().rotationAxis(turn, 0.6, 0.8, 0.0).mul(heading), middle, new Vector3d(1.0));
+                var motion = new SubLevelAdapter.Motion(now, before, PLOT);
+                SubLevelAdapter.Poses poses = motion.poses();
+                Vec3 far = new Vec3(120.5, 9.5, -40.5);
+                for (double time : new double[] {0.0, 0.25, 0.5, 1.0}) {
+                    ShipPose pose = ShipPose.lerp(poses.before(), poses.now(), time);
+                    assertNear(motion.worldAt(far, time), pose.toWorld(far.add(PLOT)));
+                    assertNear(far.add(PLOT), pose.toHost(motion.worldAt(far, time)));
+                }
+                assertEquals(poses.before().pivot(), poses.now().pivot());
+                Vec3 from = motion.worldAt(far, 0.0);
+                assertTrue(from.distanceTo(motion.worldAt(far, 1.0)) <= motion.reach(new AABB(from, from)) + 1.0e-6, "reach");
+            }
+        }
+    }
+
+    @Test
+    void aBoxThatOnlySharesAFaceTouches() {
+        Pose3d rests = new Pose3d(new Vector3d(100.0, 90.0, -50.0), new Quaterniond(), new Vector3d(), new Vector3d(1.0));
+        var motion = new SubLevelAdapter.Motion(rests, rests, PLOT);
+        AABB ship = new AABB(100, 90, -50, 104, 92, -48);
+        assertTrue(motion.mayTouch(ship, new AABB(104, 90, -50, 105, 92, -48)));
+        assertTrue(motion.mayTouch(ship, new AABB(104, 92, -48, 105, 93, -47)), "a corner is enough");
+        assertFalse(motion.mayTouch(ship, new AABB(104.01, 90, -50, 105, 92, -48)));
+    }
+
+    @Test
+    void aScaledShipHasNoPose() {
+        Pose3d large = new Pose3d(new Vector3d(), new Quaterniond(), new Vector3d(), new Vector3d(1.5));
+        assertNull(new SubLevelAdapter.Motion(large, large, PLOT).poses());
+    }
+
+    /** What a client asks of the pose it draws, also between two ticks in which the size changes. */
+    @Test
+    void onlyAShipOfItsOwnSizeIsTrueToSize() {
+        Pose3d own = pose(5);
+        Pose3d grown = new Pose3d(own.position(), own.orientation(), own.rotationPoint(), new Vector3d(1.0, 1.2, 1.0));
+        assertTrue(SubLevelAdapter.isTrueToSize(own));
+        assertTrue(SubLevelAdapter.isTrueToSize(pose(4).lerp(own, 0.3, new Pose3d())), "drawn between two ticks");
+        assertFalse(SubLevelAdapter.isTrueToSize(grown), "one direction is enough");
+        assertFalse(SubLevelAdapter.isTrueToSize(own.lerp(grown, 0.01, new Pose3d())), "from the first moment it grows");
+        assertTrue(SubLevelAdapter.isTrueToSize(null, SubLevelAdapter.MAIN_WORLD_SUBLEVEL_ID), "the ground");
     }
 
     /** The middle of a shield moves on an arc: straight pieces stay close to it, and on the axis there is no arc. */

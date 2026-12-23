@@ -1,6 +1,6 @@
 package dev.projectneutron.neutron.client;
 
-import dev.projectneutron.neutron.compat.SubLevelAdapter;
+import dev.projectneutron.neutron.compat.Ships;
 import dev.projectneutron.neutron.net.NeutronSimEventsPayload;
 import dev.projectneutron.neutron.sim.NativeSimBridge;
 import dev.projectneutron.neutron.sound.NeutronSounds;
@@ -16,7 +16,7 @@ import net.minecraft.world.phys.Vec3;
  * Client-only dispatcher for server-authoritative Rust sim audio & VFX cues.
  *
  * Never referenced directly on dedicated servers; always invoked behind a `Dist.CLIENT` guard.
- * Resolves ship/sub-level coordinates via `SubLevelAdapter` so effects anchor cleanly to moving
+ * Resolves ship/sub-level coordinates via {@link Ships} so effects anchor cleanly to moving
  * Create: Aeronautics / Sable airships (D-001).
  */
 public final class NeutronClientEventDispatcher {
@@ -34,7 +34,7 @@ public final class NeutronClientEventDispatcher {
             if (event == null) {
                 continue;
             }
-            Vec3 worldPos = SubLevelAdapter.toWorldPos(
+            Vec3 worldPos = Ships.get().drawnAt(
                 level,
                 cue.subLevelId(),
                 new Vec3(cue.localX(), cue.localY(), cue.localZ())
@@ -63,7 +63,7 @@ public final class NeutronClientEventDispatcher {
         }
 
         for (NeutronSimEventsPayload.VfxCueDto vfx : payload.vfxCues()) {
-            Vec3 worldPos = SubLevelAdapter.toWorldPos(
+            Vec3 worldPos = Ships.get().drawnAt(
                 level,
                 vfx.subLevelId(),
                 new Vec3(vfx.localX(), vfx.localY(), vfx.localZ())

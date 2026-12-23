@@ -3,7 +3,7 @@ package dev.projectneutron.neutron.client;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
-import dev.projectneutron.neutron.NeutronMod;
+import dev.projectneutron.neutron.Neutron;
 import dev.projectneutron.neutron.net.NeutronFlightsPayload;
 import dev.projectneutron.neutron.net.ShellFlight;
 import net.minecraft.client.Minecraft;
@@ -13,15 +13,9 @@ import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.client.resources.model.ModelResourceLocation;
-import net.minecraft.core.BlockPos;
-import net.minecraft.core.particles.BlockParticleOption;
-import net.minecraft.core.particles.ParticleOptions;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.sounds.SoundSource;
-import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.ClipContext;
-import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
@@ -45,7 +39,7 @@ import java.util.Map;
  */
 final class ShellRenderer {
     private static final ModelResourceLocation MODEL =
-        ModelResourceLocation.standalone(ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, "block/shell_in_flight"));
+        ModelResourceLocation.standalone(ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, "block/shell_in_flight"));
     /** From where a shell starts to the end of the barrel, in blocks. */
     private static final double BARREL = 1.6;
     /** Longer than this no word takes, so what waits for one was forgotten. */
@@ -60,7 +54,6 @@ final class ShellRenderer {
         /** What the server said, to be shown with the next tick: where it is by then, and how it goes on, if it does. */
         @Nullable Vec3 told;
         @Nullable Vec3 toldSpeed;
-        int why = NeutronFlightsPayload.LAUNCHED;
         boolean over;
         int waits;
         int ticks;
@@ -86,6 +79,7 @@ final class ShellRenderer {
 
     static void onClientLoggingOut(ClientPlayerNetworkEvent.LoggingOut event) {
         SHELLS.clear();
+        Impacts.clear();
         level = null;
     }
 
@@ -94,11 +88,11 @@ final class ShellRenderer {
         if (level == null) {
             return;
         }
+        Impacts.add(payload.hits());
         for (NeutronFlightsPayload.End end : payload.ends()) {
             Shell shell = SHELLS.get(end.id());
             if (shell != null) {
                 shell.told = end.at();
-                shell.why = end.why();
                 shell.over = true;
             }
         }
@@ -112,7 +106,6 @@ final class ShellRenderer {
             } else {
                 shell.told = round.at();
                 shell.toldSpeed = round.speed();
-                shell.why = round.why();
             }
         }
     }
@@ -121,6 +114,7 @@ final class ShellRenderer {
         ClientLevel now = Minecraft.getInstance().level;
         if (level != now) {
             SHELLS.clear();
+            Impacts.clear();
             level = now;
         }
     }
@@ -131,13 +125,13 @@ final class ShellRenderer {
         forgetOtherWorlds();
         if (level != null && !Minecraft.getInstance().isPaused() && level.tickRateManager().runsNormally()) {
             SHELLS.values().removeIf(shell -> !fly(shell));
+            Impacts.show(level);
         }
     }
 
     /** One tick. False if it is gone. */
     private static boolean fly(Shell shell) {
         if (shell.over && shell.told == null) {
-            end(shell);
             return false;
         }
         shell.before = shell.at;
@@ -153,9 +147,6 @@ final class ShellRenderer {
             shell.told = null;
             shell.waits = 0;
             if (!shell.over) {
-                if (shell.why == NeutronFlightsPayload.BOUNCED) {
-                    burst(ParticleTypes.FIREWORK, shell.at, shell.toldSpeed.normalize(), 10, 0.35, 0.25);
-                }
                 shell.speed = shell.toldSpeed;
             }
             return true;
@@ -178,34 +169,10 @@ final class ShellRenderer {
     private static void flash(Vec3 from, Vec3 way) {
         Vec3 muzzle = from.add(way.scale(BARREL));
         level.addAlwaysVisibleParticle(ParticleTypes.FLASH, true, muzzle.x, muzzle.y, muzzle.z, 0.0, 0.0, 0.0);
-        burst(ParticleTypes.FLAME, muzzle, way, 24, 0.45, 0.1);
-        burst(ParticleTypes.LAVA, muzzle, way, 4, 0.2, 0.1);
-        burst(ParticleTypes.LARGE_SMOKE, muzzle, way, 16, 0.25, 0.08);
-        burst(ParticleTypes.CAMPFIRE_COSY_SMOKE, muzzle, way, 8, 0.12, 0.03);
-    }
-
-    /** Particles that fly off in one direction, all with another speed and a little to the side. */
-    private static void burst(ParticleOptions kind, Vec3 at, Vec3 way, int count, double speed, double spread) {
-        RandomSource random = level.random;
-        for (int i = 0; i < count; i++) {
-            Vec3 v = way.scale(speed * random.nextDouble()).add(random.nextGaussian() * spread, random.nextGaussian() * spread, random.nextGaussian() * spread);
-            level.addAlwaysVisibleParticle(kind, true, at.x, at.y, at.z, v.x, v.y, v.z);
-        }
-    }
-
-    private static void end(Shell shell) {
-        if (shell.why != NeutronFlightsPayload.STOPPED) {
-            return; // a shield shows its own hits
-        }
-        Vec3 way = shell.speed.normalize();
-        BlockPos into = BlockPos.containing(shell.at.add(way.scale(0.1)));
-        BlockState block = level.getBlockState(into);
-        burst(ParticleTypes.LARGE_SMOKE, shell.at, way.scale(-1.0), 6, 0.1, 0.03);
-        burst(ParticleTypes.CRIT, shell.at, way.scale(-1.0), 12, 0.6, 0.3);
-        if (!block.isAir()) {
-            burst(new BlockParticleOption(ParticleTypes.BLOCK, block), shell.at, way.scale(-1.0), 24, 0.4, 0.15);
-            level.playLocalSound(shell.at.x, shell.at.y, shell.at.z, block.getSoundType(level, into, null).getBreakSound(), SoundSource.BLOCKS, 2.0f, 0.6f, false);
-        }
+        Impacts.burst(level, ParticleTypes.FLAME, muzzle, way, 24, 0.45, 0.1, 1.0f);
+        Impacts.burst(level, ParticleTypes.LAVA, muzzle, way, 4, 0.2, 0.1, 1.0f);
+        Impacts.burst(level, ParticleTypes.LARGE_SMOKE, muzzle, way, 16, 0.25, 0.08, 1.0f);
+        Impacts.burst(level, ParticleTypes.CAMPFIRE_COSY_SMOKE, muzzle, way, 8, 0.12, 0.03, 1.0f);
     }
 
     static void onRenderLevelStage(RenderLevelStageEvent event) {

@@ -3,7 +3,7 @@ package dev.projectneutron.neutron.flora;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import dev.projectneutron.neutron.NeutronMod;
+import dev.projectneutron.neutron.Neutron;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -37,7 +37,7 @@ import net.neoforged.neoforge.registries.DeferredRegister;
  */
 public final class FaeFlora {
     private static final String TABLE = "/data/neutron/fae_flora.json";
-    private static final ResourceKey<CreativeModeTab> TAB = ResourceKey.create(Registries.CREATIVE_MODE_TAB, ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, "building"));
+    private static final ResourceKey<CreativeModeTab> TAB = ResourceKey.create(Registries.CREATIVE_MODE_TAB, ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, "building"));
 
     /**
      * One row of the table.
@@ -48,12 +48,12 @@ public final class FaeFlora {
      */
     public record Row(String id, String shape, int light, String stands, int grows) {
         TagKey<Block> ground() {
-            return TagKey.create(Registries.BLOCK, ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, stands));
+            return TagKey.create(Registries.BLOCK, ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, stands));
         }
     }
 
-    private static final DeferredRegister.Blocks BLOCKS = DeferredRegister.createBlocks(NeutronMod.MOD_ID);
-    private static final DeferredRegister.Items ITEMS = DeferredRegister.createItems(NeutronMod.MOD_ID);
+    private static final DeferredRegister.Blocks BLOCKS = DeferredRegister.createBlocks(Neutron.MOD_ID);
+    private static final DeferredRegister.Items ITEMS = DeferredRegister.createItems(Neutron.MOD_ID);
     private static final Map<Row, DeferredBlock<Block>> ALL = new LinkedHashMap<>();
 
     static {

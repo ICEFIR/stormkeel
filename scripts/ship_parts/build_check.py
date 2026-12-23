@@ -21,6 +21,7 @@ from ship_parts.block_grid import KINDS, LINES, SLOPES
 from ship_parts.block_mesh import BlockMesh
 from ship_parts.clearance import Matter, meets
 from ship_parts.contact import CLEARANCE, Lumps, lumps, places, through, touch as meet
+from ship_parts.furniture import FURNITURE, SIDES as FROM_SOUTH, fills, whole as fills_its_cell
 from ship_parts.game_blocks import listed
 from ship_parts.lines import strands as line_strands
 from ship_parts.solaric_blocks import SOLARIC
@@ -43,31 +44,55 @@ FAMILIES: dict[str, tuple[str, dict[str, tuple[str, ...]]]] = {
     "bars": (PARTIAL, _ARMS | _DRY),
     "pane": (PARTIAL, _ARMS | _DRY),
     "trapdoor": (PARTIAL, _FLAT | {"half": ("bottom", "top"), "open": _OFF, "powered": ("false",)} | _DRY),
-    **dict.fromkeys(SLOPES, (PARTIAL, _FLAT | {"half": ("lower", "upper")} | _DRY)),
+    **dict.fromkeys(("steep", "shallow"), (PARTIAL, _FLAT | {"half": ("lower", "upper")} | _DRY)),
+    "diagonal": (PARTIAL, _FLAT | _DRY),
     "sail": (PARTIAL, {"facing": (*SIDES, "up", "down")}),
     "door": (HELD, _FLAT | {"half": ("lower", "upper"), "hinge": ("left", "right"), "open": _OFF, "powered": ("false",)}),
     "lantern": (HELD, {"hanging": _OFF} | _DRY),
     "chain": (HELD, {"axis": ("y", "x", "z")} | _DRY),
+    "ladder": (HELD, _FLAT | _DRY),
     "fluid": (FLUID, {"level": ("0",)}),
     # Thin lines on a surface fall off it when it goes; small models stand by themselves and carry what stands on them.
     "line": (HELD, {"down": ("true", "false")} | dict.fromkeys(("up", *SIDES), _OFF) | _DRY),
     "half_line": (HELD, {"face": ("down", "up", *SIDES), "side": (*SIDES, "up", "down"), "corner": _OFF} | _DRY),
     "cut_crystal": (PARTIAL, {"facing": ("up", "down", *SIDES)} | _DRY),
     "crystal_spire": (PARTIAL, {"facing": ("up", "down", *SIDES), "part": ("shaft", "base", "tip")} | _DRY),
+    "crystal_blade": (PARTIAL, {"facing": SIDES, "turned": _OFF, "part": ("bud", "foot", "shaft", "shoulder", "tip")} | _DRY),
     "petal_hinge": (PARTIAL, {"axis": ("y", "x", "z"), "part": ("axle", "drum")} | _DRY),
 }
-CUBES = {"neutron:honeyglass": {"axis": ("y", "x", "z")}, "neutron:holdstone_pillar": {"axis": ("y", "x", "z")}, "neutron:ember_plate": {"heat": ("0", "1", "2", "3")},
-         "neutron:ember_seam": {"facing": ("down", "up", *SIDES)}, "neutron:gold_trim": {"axis": ("y", "x", "z")}, "neutron:crystal_panel": {"lit": ("true", "false"), "tone": ("calm", "amber", "gold")}, "neutron:ember_line": {"glow": ("dull", "dark", "lit")}, "neutron:quenchglass": {"axis": ("y", "x", "z")},
-         "neutron:forge_lava": {"crust": ("lake", "rim", "set", "furnace", "blaze")}, "neutron:forge_lava_stream": {"facing": SIDES},
-         "neutron:gallery_window": {"lights": ("white", "blue", "amber")}, "neutron:red_canvas_seam": {"axis": ("y", "x", "z")}, "minecraft:stripped_dark_oak_log": {"axis": ("y", "x", "z")}, "minecraft:barrel": {"facing": (*SIDES, "up", "down"), "open": _OFF}}
-LIT = {f"neutron:crystal_panel{shape}": {"lit": ("true", "false")} for shape in ("_slab", "_upright_slab")} | {"neutron:gallery_window_steep_slope": {"lights": ("blue", "white", "amber")}} | dict.fromkeys(("neutron:crystal_conduit", "neutron:crystal_conduit_half"), {"glow": ("2", "0", "1", "3")})  # these shine as well
+CUBES = {   # one a line and sorted, so that two patches with new blocks do not clash
+    "create:sticker": {"facing": ("north", "south", "west", "east", "up", "down"), "extended": _OFF, "powered": _OFF},
+    "minecraft:barrel": {"facing": (*SIDES, "up", "down"), "open": _OFF},
+    "minecraft:stripped_dark_oak_log": {"axis": ("y", "x", "z")},
+    "neutron:brass_hoop": {"axis": ("y", "x", "z")},
+    "neutron:brass_strake": {"butt": ("false", "true")},
+    "neutron:cog_crest": {"facing": (*SIDES, "up", "down"), "part": tuple(map(str, range(16)))},
+    "neutron:crystal_panel": {"lit": ("true", "false"), "tone": ("calm", "amber", "gold")},
+    "neutron:ember_line": {"glow": ("dull", "dark", "lit")},
+    "neutron:ember_plate": {"heat": ("0", "1", "2", "3")},
+    "neutron:ember_seam": {"facing": ("down", "up", *SIDES)},
+    "neutron:forge_lava": {"crust": ("lake", "rim", "set", "furnace", "blaze")},
+    "neutron:forge_lava_stream": {"facing": SIDES},
+    "neutron:forged_steel": {"temper": ("plain", "black", "soot", "smoke", "warm", "straw", "violet", "dusk", "blue")},
+    "neutron:gallery_window": {"lights": ("white", "blue", "amber")},
+    "neutron:gold_trim": {"axis": ("y", "x", "z")},
+    "neutron:holdstone_pillar": {"axis": ("y", "x", "z")},
+    "neutron:honeyglass": {"axis": ("y", "x", "z")},
+    "neutron:lantern_glass": {"facing": SIDES},
+    "neutron:quenchglass": {"axis": ("y", "x", "z"), "boiling": ("false", "true")},
+    "neutron:red_canvas_seam": {"axis": ("y", "x", "z")},
+    "neutron:steel_hoop": {"axis": ("y", "x", "z")},
+    "neutron:steel_strake": {"butt": ("false", "true")},
+}
+LIT = {f"neutron:crystal_panel{shape}": {"lit": ("true", "false")} for shape in ("_slab", "_upright_slab")} | {"neutron:gallery_window_steep_slope": {"lights": ("blue", "white", "amber")}} | dict.fromkeys(("neutron:crystal_conduit", "neutron:crystal_conduit_half"), {"glow": ("2", "0", "1", "3")}) | dict.fromkeys(("neutron:blue_light_band", "neutron:blue_light_band_half", "neutron:wide_blue_light_band"), {"glow": tuple("501234")})  # these shine as well
 # Posts of a small model along the way it points, or along its axis: width, and from where to where. Half pixels are left out.
-POSTS = {"cut_crystal": ((12, 0, 5), (10, 5, 9), (7, 9, 15)), "base": ((10, 0, 2), (8, 2, 16)), "shaft": ((6, 0, 16),), "tip": ((6, 0, 8), (4, 8, 16)), "axle": ((6, 0, 16),), "drum": ((14, 0, 16),)}
+POSTS = {"cut_crystal": ((12, 0, 5), (10, 5, 9), (7, 9, 15)), "base": ((10, 0, 2), (8, 2, 16)), "shaft": ((6, 0, 16),), "tip": ((6, 0, 8), (4, 8, 16)), "axle": ((6, 0, 16),), "drum": ((14, 0, 16),),
+         **{f"blade {part}": ((wide, 0, 16),) for part, wide in (("bud", 10), ("foot", 12), ("shaft", 12), ("shoulder", 10), ("tip", 6))}}
 WAYS = {"up": (2, 1), "down": (2, -1), "east": (0, 1), "west": (0, -1), "north": (1, 1), "south": (1, -1)}  # axis, and which way along it
-JOINED = ("wall", "fence", "bars", "pane", "stairs")  # families whose neighbours decide part of their state
+JOINED = ("wall", "fence", "bars", "pane", "stairs", "crystal_blade")  # families whose neighbours decide part of their state
 FLUIDS = ("minecraft:lava", "minecraft:water")
 _FULL = {n.partition("[")[0] for k in TABLE.values() for n in (k.cube,) if n}
-_WRITTEN = re.compile(r"([a-z0-9_]+:[a-z0-9_]+)(?:\[([a-z_]+=[a-z0-9_]+(?:,[a-z_]+=[a-z0-9_]+)*)\])?")
+_WRITTEN = re.compile(r"([a-z0-9_]+:[a-z0-9_]+)(?:\[([a-z0-9_]+=[a-z0-9_]+(?:,[a-z0-9_]+=[a-z0-9_]+)*)\])?")
 
 
 ASK = "then `just joins-table` asks the game how its walls and fences treat it"
@@ -79,6 +104,8 @@ def family(plain: str) -> str:
         return "fluid"
     if plain not in listed():
         raise KeyError(f"{plain} is not in the material table: enter it in KINDS or LINES of block_grid.py and run `python3 scripts/ship_parts/game_blocks.py`; {ASK}")
+    if plain in FURNITURE:
+        return "cube" if fills_its_cell(plain) else "thing"
     if plain in _FULL:
         if listed()[plain] and plain not in CUBES:
             raise KeyError(f"nobody has listed the states of {plain}: enter them in CUBES of build_check.py; {ASK}")
@@ -94,6 +121,13 @@ def family(plain: str) -> str:
     return end
 
 
+def states_of(plain: str) -> dict[str, tuple[str, ...]]:
+    if plain in FURNITURE:
+        return FURNITURE[plain].states
+    kin = family(plain)
+    return CUBES.get(plain, {}) if kin == "cube" else FAMILIES[kin][1] | LIT.get(plain, {})
+
+
 @lru_cache(maxsize=None)
 def read(state: str) -> tuple[str, str, dict[str, str]]:
     """Id, family and complete state of a block written as in a command."""
@@ -102,7 +136,7 @@ def read(state: str) -> tuple[str, str, dict[str, str]]:
         raise KeyError("not written as a block")
     plain, rest = found.groups()
     kin = family(plain)
-    allowed = CUBES.get(plain, {}) if kin == "cube" else FAMILIES[kin][1] | LIT.get(plain, {})
+    allowed = states_of(plain)
     pairs = [p.split("=") for p in rest.split(",")] if rest else []
     if len({k for k, _ in pairs}) < len(pairs):
         raise KeyError("one property given twice")
@@ -123,14 +157,16 @@ def melt(state: str) -> bool:
 
 
 def role(state: str) -> str:
-    kin = read(state)[1]
+    plain, kin, _ = read(state)
+    if kin == "thing":
+        return HELD if FURNITURE[plain].held else PARTIAL
     return SOLID if kin == "cube" else FAMILIES[kin][0]
 
 
 @lru_cache(maxsize=None)
 def boxes(state: str) -> list[np.ndarray]:
     """What a solid or partial block or a chain fills, as spans of x, y and z in sixteenths of its cell."""
-    _, kin, s = read(state)
+    plain, kin, s = read(state)
     flat, up = (0, 16), s.get("half") == "top" or s.get("type") == "top"
     near, far = ((8, 16), (0, 8)) if up else ((0, 8), (8, 16))
     way = s.get("facing", s.get("side"))
@@ -153,6 +189,8 @@ def boxes(state: str) -> list[np.ndarray]:
         out = [(0, (7, 9), (7, 9), flat)] + [(n, (7, 9), (8, 16), flat) for n, _ in arms]
     elif kin == "trapdoor":
         out = [(turns, flat, (0, 3), flat)] if s["open"] == "true" else [(0, flat, flat, (13, 16) if up else (0, 3))]
+    elif kin == "diagonal":
+        out = [(turns, flat, (n, n + 4), (n, n + 4)) for n in range(0, 16, 4)]
     elif kin in SLOPES:  # the four steps that a body feels, as `SlopeBlock` has them: how far each reaches from the back, or up
         steep = kin == "steep"
         reach = [(16 if steep == (s["half"] == "lower") else 8) - (4 * n + 2) // 2 for n in range(4)]
@@ -165,6 +203,13 @@ def boxes(state: str) -> list[np.ndarray]:
         for wide, a, b in POSTS[s.get("part", kin)]:
             along, across = (a, b) if to > 0 else (16 - b, 16 - a), (8 - wide // 2, 8 + wide // 2)
             out.append((0, *(along if n == axis else across for n in range(3))))
+    elif kin == "crystal_blade":   # square whichever way it leans
+        (wide, a, b), = POSTS[f"blade {s['part']}"]
+        out = [(0, *[(8 - wide // 2, 8 + wide // 2)] * 2, (a, b))]
+    elif kin == "thing":
+        out = [(FROM_SOUTH.index(way) if way in FROM_SOUTH else 0, *box) for box in fills(plain, way or "", s.get("axis", ""))]
+    elif kin == "ladder":   # thin, against the block behind it; seen from there it is a full face, to which a fence reaches out
+        out = [((turns + 2) % 4, flat, (13, 16), flat)]
     elif kin == "chain":
         out = [(0, *((flat if a == s["axis"] else (7, 9)) for a in "xzy"))]
     else:
@@ -305,6 +350,12 @@ def hovering(cells: dict[Cell, str]) -> list[Cell]:
     return sorted(c for c, s in cells.items() if melt(s) and not ((under := cells.get(beside(c, 2, -1))) and (melt(under) or carries_lava(under, s))))
 
 
+def stops(state: str) -> bool:
+    """Whether a body cannot walk through a block, so that walls and fences take notice of it."""
+    plain = read(state)[0]
+    return plain not in FURNITURE or FURNITURE[plain].body
+
+
 @lru_cache(maxsize=None)
 def sturdy(state: str, side: str) -> bool:
     """Whether one side of a block is a full face, to which a wall, fence, bar or pane reaches out."""
@@ -313,7 +364,7 @@ def sturdy(state: str, side: str) -> bool:
         turn = 2 if s["open"] == "false" else 1 if s["hinge"] == "left" else 3
         return side == SIDES[(SIDES.index(s["facing"]) + turn) % 4]
     axis, end = {"north": (1, 1), "south": (1, 0), "east": (0, 1), "west": (0, 0)}[side]
-    return bool(patch(state, axis, end).all())
+    return stops(state) and bool(patch(state, axis, end).all())
 
 
 @lru_cache(maxsize=None)
@@ -327,7 +378,7 @@ def rests(state: str, side: str) -> bool:
     if kin == "lantern":
         return side == "post" and s["hanging"] == "false"
     foot = patch(state, 2, 0)  # x east, y north
-    return bool({"post": foot[7:9, 7:9], "north": foot[7:9, 7:], "south": foot[7:9, :9], "east": foot[7:, 7:9], "west": foot[:9, 7:9]}[side].all())
+    return stops(state) and bool({"post": foot[7:9, 7:9], "north": foot[7:9, 7:], "south": foot[7:9, :9], "east": foot[7:, 7:9], "west": foot[:9, 7:9]}[side].all())
 
 
 def links(cells: dict[Cell, str], cell: Cell) -> dict[str, str]:
@@ -346,6 +397,14 @@ def links(cells: dict[Cell, str], cell: Cell) -> dict[str, str]:
             if f and f not in (up, back[up]) and flight(back[f] if bend == "outer" else f) != up:
                 return {"shape": f"{bend}_{'left' if f == left[up] else 'right'}"}
         return {"shape": "straight"}
+    if kin == "crystal_blade":
+        def goes_on(up: int) -> bool:
+            """Whether the piece so far above or below belongs to the same blade."""
+            other = cells.get((cell[0], cell[1], cell[2] + up))
+            return other is not None and read(other)[1] == kin and all(read(other)[2][k] == s[k] for k in ("facing", "turned"))
+        if not goes_on(1):
+            return {"part": "tip" if goes_on(-1) else "bud"}
+        return {"part": "foot" if not goes_on(-1) else "shaft" if goes_on(2) else "shoulder"}
     friends = {"fence": ("fence",), "wall": ("wall", "bars", "pane")}.get(kin, ("bars", "pane", "wall"))
     arms = {side: at[side] is not None and (read(at[side])[1] in friends or sturdy(at[side], back[side])) for side in SIDES}
     if kin != "wall":
@@ -387,7 +446,7 @@ def surface(state: str, face: str) -> bool:
 
 
 def unheld(cells: dict[Cell, str]) -> list[Cell]:
-    """Doors, lanterns, chains and lines with nothing of their own assembly to hold them."""
+    """Doors, lanterns, chains, ladders and lines with nothing of their own assembly to hold them."""
     waiting, held = {c for c, s in cells.items() if role(s) == HELD}, set()
 
     def carries(cell: Cell, axis: int, way: int, whole: bool = False) -> bool:
@@ -399,12 +458,19 @@ def unheld(cells: dict[Cell, str]) -> list[Cell]:
         return bool(face.all() if whole else face[7:9, 7:9].all())
 
     def holds(cell: Cell) -> bool:
-        _, kin, s = read(cells[cell])
+        plain, kin, s = read(cells[cell])
+        if kin == "thing":
+            axis, way = (2, 1) if FURNITURE[plain].held == "floor" else WAYS[s["facing"]]
+            under = cells.get(beside(cell, 2, -1), "")
+            return carries(cell, axis, -way) or s.get("sunk", "0") != "0" and bool(under) and read(under)[1] == "slab"   # let down onto half a block
         if kin in ("line", "half_line"):  # each of its strands for itself: one that falls off leaves another block behind
             faces = [strand.face for strand in line_strands({cell: cells[cell]}, cell)] if kin == "half_line" else [way for way in WAYS if s[way] == "true"]
             return bool(faces) and all((n := beside(cell, *WAYS[face])) in cells and surface(cells[n], face) for face in faces)
         if kin == "chain":
             return any(carries(cell, "xzy".index(s["axis"]), way) for way in (-1, 1))
+        if kin == "ladder":   # on the whole face of the block behind it
+            axis, way = WAYS[s["facing"]]
+            return carries(cell, axis, -way, whole=True)
         if kin == "lantern":
             return carries(cell, 2, 1) if s["hanging"] == "true" else carries(cell, 2, -1) and beside(cell, 2, -1) not in held
         lower = s["half"] == "lower"

@@ -141,6 +141,16 @@ class FactionBlockTiles(unittest.TestCase):
             front, head = name.split("_")
             self.assertEqual((SIDES[front][0], SIDES[head][0]), (_turned((0, 0, -1), x % 360, y % 360), _turned((0, 1, 0), x % 360, y % 360)), name)
 
+    def test_a_blade_is_white_at_its_root_and_grows_deeper_and_clearer_without_a_joint(self) -> None:
+        rows = [row for part in ("foot", "shaft", "shaft", "shoulder", "tip") for row in reversed(fb.crystal_blade(part).pixels())]   # from the lowest up
+        self.assertGreater(min(rows[3][8][:3]), 200)
+        for low, high in zip(rows, rows[1:]):
+            for a, b in zip(low, high):
+                self.assertTrue(all(q <= p for p, q in zip(a, b)), "never brighter or thicker further up")
+                self.assertLess(max(p - q for p, q in zip(a[:3], b[:3])), 90, "no hard edge")
+        self.assertEqual(rows[16:32], rows[32:48])
+        self.assertLess(sum(rows[-1][8][:3]), sum(rows[24][8][:3]) * 0.75)
+
     def test_window_rings_run_on_and_the_middle_is_clear(self) -> None:
         both = fb.crystal_window(0b1010).rows
         self.assertTrue(all(len(set(row)) == 1 for row in both))
@@ -151,7 +161,10 @@ class FactionBlockTiles(unittest.TestCase):
         shape = {(x, y) for x in range(4) for y in range(5)} - {(x, y) for x in (2, 3) for y in (0, 1)}
         near = [(0, -1), (1, 0), (0, 1), (-1, 0), (1, -1), (1, 1), (-1, 1), (-1, -1)]
         mask = {(x, y): sum(1 << i for i, (dx, dy) in enumerate(near) if (x + dx, y + dy) in shape) for x, y in shape}
-        for name, draw in fb.JOINED.items():
+        mask = {p: k & 15 | sum(corner for corner, sides in ((16, 3), (32, 6), (64, 12), (128, 9)) if k & corner and k & sides == sides) for p, k in mask.items()}   # as the client counts: a corner only between two joined sides
+        for name, draw in ((n, d) for n, d in fb.JOINED.items() if n != "lantern_side"):   # that one has a test of its own
+            if name.endswith("_hoop"):
+                continue    # a ring has no corners: round the barrel it never ends, so only its two rims are drawn
             with self.subTest(name):
                 if name in self.tiles and not name.endswith("_window") and not name.startswith("petal"):   # these are framed when alone too
                     self.assertEqual(draw(0).pixels(), self.tiles[name].pixels())
@@ -212,6 +225,19 @@ class FactionBlockTiles(unittest.TestCase):
                 self.assertEqual(want.tobytes(), picture.crop((0, high * i, picture.width, high * (i + 1))).tobytes(), f"{name}, frame {i}: run `just assets-gen`")
         loops = {json.loads((TEXTURES / f"forge_lava_{k}.png.mcmeta").read_text(encoding="utf-8"))["animation"]["frametime"] * gen.LAVA[f"forge_lava_{k}"][1] for k in ("lake", "rim")}
         self.assertEqual({160}, loops)
+
+    def test_committed_water_matches_the_drawing_and_runs_on_without_a_jump(self) -> None:
+        import cooling_water as water
+        import numpy as np
+        from PIL import Image
+        for name, kind in gen.WATER.items():
+            strip = water.strip(kind)
+            with Image.open(TEXTURES / f"{name}.png") as im:
+                self.assertEqual(gen.water_size(), im.size)
+                self.assertTrue(np.array_equal(water.SHADES[strip], np.array(im.convert("RGB"))), f"{name}: run `just assets-gen`")
+            frames = water.SHADES[strip].astype(float).reshape(water.FRAMES, water.SIZE, water.SIZE, 3)
+            steps = [abs(frames[i] - frames[i - 1]).mean() for i in range(water.FRAMES)]
+            self.assertLess(steps[0], 1.2 * max(steps[1:]), name)   # from the last picture to the first
 
 
 class CommittedScenes(unittest.TestCase):
@@ -345,11 +371,61 @@ class BuildingBlocks(unittest.TestCase):
         self.assertEqual(16 * 16 - 8 * 8 + 4 * 4, full)
         self.assertGreater(light(fb.shell_iron().pixels()[8][15]), light(fb.shell_iron().pixels()[8][12]) + 5)
 
+    def test_no_two_blocks_have_the_same_recipe(self) -> None:
+        seen: dict[object, str] = {}
+        for path in sorted((SCRIPTS.parent / "mod/src/main/resources/data/neutron/recipe").rglob("*.json")):
+            r = json.loads(path.read_text(encoding="utf-8"))
+            if r.get("type") == "minecraft:crafting_shaped":
+                rows = tuple(tuple(json.dumps(r["key"].get(c), sort_keys=True) for c in row) for row in r["pattern"])
+                key: object = min(rows, tuple(row[::-1] for row in rows))   # the game takes a recipe mirrored too
+            elif r.get("type") == "minecraft:crafting_shapeless":
+                key = ("shapeless", *sorted(json.dumps(i, sort_keys=True) for i in r["ingredients"]))
+            else:
+                continue
+            self.assertNotIn(key, seen, f"{path.stem} is made as {seen.get(key)} is")
+            seen[key] = path.stem
+        self.assertGreater(len(seen), 100)
+
+    def test_fae_glass_is_one_window(self) -> None:
+        """Every set of neighbours has its place four times; the edge is only where the window ends, and a glint runs on from block to block and up to the edge."""
+        self.assertEqual(256, len(fb.joined_sheets()["faeglass_joined"]))
+        self.assertEqual({(k, piece) for k in fb.JOINS for piece in range(4)}, set(fb.GLASS_TILES.values()))
+        at = {want: tile for tile, want in fb.GLASS_TILES.items()}
+        edge = {fb.rgba(*ink) for ink in fb.FAE_EDGE}
+        inside = [fb.faeglass(at[255, piece]).pixels() for piece in range(4)]
+        self.assertFalse(edge & {p for tile in inside for row in tile for p in row})
+        for k in (15 - 1, 0):   # open above; alone
+            rim = fb.faeglass(at[k, 0]).pixels()
+            self.assertEqual([fb.rgba(*ink) for ink in fb.FAE_EDGE], [rim[y][8] for y in range(3)])
+        wide = [[inside[{0: 1, 6: 2, 1: 3}.get((x // 16 - (3 - y // 16)) % 7, 0)][y % 16][x % 16] for x in range(7 * 16)] for y in range(4 * 16)]
+        for y in range(1, 4 * 16):
+            self.assertEqual(wide[y][:-1], wide[y - 1][1:], f"row {y}: the glints break")
+        self.assertGreater(len(set(wide[0])), 4)
+
+    def test_a_narrow_side_of_lantern_glass_is_one_thing_only(self) -> None:
+        """It is drawn from two sheets with one number: whatever the number, one of them shows nothing. And all fire of the hearth window is there."""
+        empty = lambda tile: {ink[3] for row in tile.pixels() for ink in row} == {0}
+        spare = [k for k in range(256) if k not in fb.JOINS]
+        used = spare[:len(fb.JOINS) + 1]
+        for k in range(256):
+            self.assertEqual((k in fb.JOINS, k in spare), (not empty(fb.lantern_glass(k)), not empty(fb.lantern_side(k))), k)
+        for n, k in enumerate(fb.JOINS):
+            self.assertEqual(fb.hearth_window_joined(k).pixels(), fb.lantern_side(used[n]).pixels())
+        self.assertEqual(fb.shipped_tiles()["riveted_iron"].pixels(), fb.lantern_side(used[-1]).pixels())
+
+    def test_the_tank_in_hand_is_full(self) -> None:
+        """The game draws an item without the water that the tank's loader adds, so its model must be a plain one with still water on every side."""
+        item = next(r for path, r in bb.resources().items() if path.endswith("models/item/quenchglass.json"))
+        self.assertEqual("minecraft:block/cube_column", item["parent"])
+        for texture in ("side", "end"):
+            tile = fb.shipped_tiles()[item["textures"][texture].removeprefix("neutron:block/")].pixels()
+            self.assertTrue(all(ink[3] == 255 for row in tile for ink in row), f"one sees through the {texture}")
+
     def test_every_tile_is_used_and_every_used_tile_is_drawn(self) -> None:
-        used = {v.removeprefix("neutron:block/") for r in bb.resources().values() for v in r.get("textures", {}).values() if v.startswith("neutron:")}
+        used = {v.removeprefix("neutron:block/") for r in bb.resources().values() for m in (r, r.get("shape", {}), *r.get("children", {}).values()) for v in m.get("textures", {}).values() if v.startswith("neutron:")}
         for renderer in (SCRIPTS.parent / "mod/src/main/java").rglob("*Renderer.java"):  # what is drawn by code names its tiles there
             used |= set(re.findall(r'\btexture\("(\w+)"\)', renderer.read_text(encoding="utf-8")))
-        self.assertEqual(set(fb.shipped_tiles()) | set(gen.LAVA) | set(gen.WIDE_SIZE), used)
+        self.assertEqual(set(fb.shipped_tiles()) | set(gen.LAVA) | set(gen.WATER) | set(gen.WIDE_SIZE), used)
 
     def test_a_block_goes_without_smooth_light_only_for_a_reason(self) -> None:
         """Without it the light jumps from block to block. A part may do so if it shines, and a whole model if it is named here."""
@@ -457,6 +533,23 @@ class AssetGenerator(unittest.TestCase):
             tag = json.loads(pickaxe.read_text(encoding="utf-8"))
             self.assertEqual([optional, "#other:tag", "other:block", "other:block", ours_as_object], tag["values"][:5])
             self.assertFalse([v for v in tag["values"] if isinstance(v, str) and "riveted_iron" in v])
+
+    def test_a_model_that_git_lfs_has_not_fetched_is_named_as_such(self) -> None:
+        try:
+            import PIL  # noqa: F401
+        except ImportError:
+            self.skipTest("Pillow is not installed")
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            gen.write_building_blocks(root)
+            self.assertEqual([], gen.check_building_blocks(root))
+            pointer, wrong = (root / gen.RESOURCES / f"assets/neutron/models/block/{n}.obj" for n in ("clock_face", "cut_crystal"))
+            pointer.write_text("version https://git-lfs.github.com/spec/v1\noid sha256:0\nsize 1\n", encoding="utf-8")
+            wrong.write_text("v 0 0 0\n", encoding="utf-8")
+            errors = sorted(gen.check_building_blocks(root))
+        self.assertEqual(2, len(errors), errors)
+        self.assertRegex(errors[0], "clock_face.obj is not fetched.*git lfs pull")
+        self.assertRegex(errors[1], "cut_crystal.obj differs from the list.*assets-gen")
 
     def test_generating_removes_its_own_leftovers_only(self) -> None:
         try:

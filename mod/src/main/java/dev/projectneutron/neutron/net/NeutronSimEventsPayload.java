@@ -1,6 +1,6 @@
 package dev.projectneutron.neutron.net;
 
-import dev.projectneutron.neutron.NeutronMod;
+import dev.projectneutron.neutron.Neutron;
 import dev.projectneutron.neutron.sim.NativeSimBridge;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
@@ -29,7 +29,7 @@ public record NeutronSimEventsPayload(
     public static final int VFX_CUE_WIRE_BYTES = 26;
 
     public static final CustomPacketPayload.Type<NeutronSimEventsPayload> TYPE =
-        new CustomPacketPayload.Type<>(ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, "sim_events"));
+        new CustomPacketPayload.Type<>(ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, "sim_events"));
 
     public static final StreamCodec<FriendlyByteBuf, NeutronSimEventsPayload> STREAM_CODEC =
         StreamCodec.of(NeutronSimEventsPayload::encode, NeutronSimEventsPayload::decode);

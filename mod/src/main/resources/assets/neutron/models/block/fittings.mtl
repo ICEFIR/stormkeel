@@ -18,6 +18,10 @@ newmtl crystal
 Ka 0.6667 0.6667 0.6667
 Kd 1 1 1
 map_Kd #crystal
+newmtl clear
+Ka 0.9333 0.9333 0.9333
+Kd 1 1 1
+map_Kd #clear
 newmtl heart
 Ka 1 1 1
 Kd 1 1 1

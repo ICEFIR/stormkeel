@@ -1,0 +1,12 @@
+{
+  "parent": "minecraft:block/cube",
+  "textures": {
+    "down": "neutron:block/forged_steel_blue",
+    "up": "neutron:block/cog_crest_5",
+    "north": "neutron:block/forged_steel_blue",
+    "east": "neutron:block/forged_steel_blue",
+    "south": "neutron:block/forged_steel_blue",
+    "west": "neutron:block/forged_steel_blue",
+    "particle": "neutron:block/forged_steel_blue"
+  }
+}

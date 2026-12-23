@@ -1,6 +1,6 @@
 package dev.projectneutron.neutron.gametest;
 
-import dev.projectneutron.neutron.NeutronMod;
+import dev.projectneutron.neutron.Neutron;
 import dev.projectneutron.neutron.block.BuildingBlocks;
 import dev.projectneutron.neutron.flora.BoughBlock;
 import dev.projectneutron.neutron.flora.ClimbingFlowerBlock;
@@ -38,7 +38,7 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import net.neoforged.neoforge.registries.DeferredBlock;
 
 /** The fae plants: where they stand, what falls with what, how a tree joins up and how a light crystal grows and is harvested. */
-@GameTestHolder(NeutronMod.MOD_ID)
+@GameTestHolder(Neutron.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class FloraGameTests {
     private static final BlockPos FOOT = new BlockPos(2, 2, 2), GROUND = FOOT.below();

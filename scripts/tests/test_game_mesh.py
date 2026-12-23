@@ -11,7 +11,7 @@ import zipfile
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from ship_parts.game_mesh import CORNERS, faces, lines, materials  # noqa: E402
-from ship_parts.game_textures import GameFiles  # noqa: E402
+from ship_parts.game_textures import GameFiles, _texture  # noqa: E402, _texture
 
 SQUARE = "v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nvt 0 0\nvt 1 0\nvt 1 1\nvt 0 1\n"
 SKINS = "newmtl a\nmap_Kd #a\nnewmtl b\nmap_Kd #b\n"
@@ -150,6 +150,14 @@ class Models(unittest.TestCase):
             files = GameFiles([jar])
             self.assertEqual([((0, 0), (1, 0), (1, 1), (0, 1)), ((0, 1), (1, 1), (1, 0), (0, 0))], [files.mesh(f"block/{n}")[0].uv for n in ("own", "up")])   # `flip_v` counts them upwards
             self.assertEqual({"own": 1, "child": 1, "boxes": 0, "box": 0, "bare": 0, "line": 0}, {n: len(files.mesh(f"block/{n}")) for n in ("own", "child", "boxes", "box", "bare", "line")})
+            both = {"loader": "neoforge:composite", "textures": {"particle": "block/p"}, "children": {
+                "a": {"textures": {"s": "block/a"}, "elements": [{"from": [0, 0, 0], "to": [16, 16, 16], "faces": {"south": {"texture": "#s"}, "east": {"texture": "#s"}}}]},
+                "b": {"textures": {"s": "#t", "t": "block/b"}, "elements": [{"from": [0, 0, 0], "to": [16, 16, 16], "faces": {"north": {"texture": "#s"}, "east": {"texture": "#s"}}}]}}}
+            files._json = lambda *_: both   # type: ignore[method-assign]
+            skin, boxes = files._model("block/both")
+            self.assertEqual([{"south": "minecraft:block/a", "east": "minecraft:block/a"}, {"north": "minecraft:block/b"}], [{side: _texture(skin, f["texture"]) for side, f in b["faces"].items()} for b in boxes])
+            self.assertEqual([], files.mesh("block/both"))
+            del files._json
             for name, what in (("pieces", "neoforge:composite"), ("moved", "transform"), ("hidden", "visibility")):
                 with self.assertRaisesRegex(ValueError, f"block/{name}: {what} is not drawn here"):
                     files.mesh(f"block/{name}")
