@@ -13,7 +13,10 @@ import json
 from pathlib import Path
 import re
 
-from ship_parts.build_check import patch, read
+import numpy as np
+
+from ship_parts.block_grid import SLOPES
+from ship_parts.build_check import WAYS, patch, read
 
 Cell = tuple[int, int, int]
 Span = tuple[int, int]
@@ -110,10 +113,25 @@ def _family(state: str) -> str:
     return kin if kin in SHAPED else ""
 
 
+def _filled(state: str, axis: int, side: int) -> np.ndarray:
+    """What light finds shut on one side of a block. A slope closes it as far as its true outline reaches, not only as far as the steps a body feels."""
+    out, (_, kin, s) = patch(state, axis, side).copy(), read(state)
+    if kin in SLOPES and kin != "diagonal":
+        outline = SLOPES[kin][s["half"] in ("upper", "top")]   # points by their way from the back and their height
+        along, to = WAYS[s["facing"]]   # towards the back
+        if axis == 2:
+            reach = int(16 * max((depth for depth, high in outline if high == side), default=0))
+            np.moveaxis(out, along, 0)[slice(16 - reach, 16) if to > 0 else slice(reach)] = True
+        elif axis == along:
+            heights = [int(16 * high) for depth, high in outline if depth == (0 if (to > 0) == bool(side) else 1)] or [0]
+            out[:, min(heights):max(heights)] = True
+    return out
+
+
 @lru_cache(maxsize=None)
 def _shut(a: str, b: str, axis: int, way: int) -> bool:
     """Whether the sides of two neighbours, from `a` to `b`, together leave no gap."""
-    sides = [patch(_alike(s), axis, side) for s, side in ((a, int(way > 0)), (b, int(way < 0))) if s and _family(s) in SHAPED]
+    sides = [_filled(_alike(s), axis, side) for s, side in ((a, int(way > 0)), (b, int(way < 0))) if s and _family(s) in SHAPED]
     return bool(sides) and bool((sides[0] | sides[-1]).all())
 
 

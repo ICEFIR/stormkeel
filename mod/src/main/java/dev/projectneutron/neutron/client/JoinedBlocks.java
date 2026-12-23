@@ -295,7 +295,7 @@ final class JoinedBlocks {
                 @Override
                 public List<BakedQuad> getQuads(@Nullable BlockState state, @Nullable Direction side, RandomSource random, ModelData data, @Nullable RenderType layer) {
                     List<BakedQuad> quads = super.getQuads(state, side, random, data, layer);
-                    return state == null ? quads : quads.stream().map(q -> q.getDirection() == EvenSlopeBlock.slant(state) ? evenlyLit(q) : q).toList();
+                    return state == null || quads.isEmpty() ? quads : quads.stream().map(q -> q.getDirection() == EvenSlopeBlock.slant(state) ? evenlyLit(q) : q).toList();
                 }
             });
             return this;

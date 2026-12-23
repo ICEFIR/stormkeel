@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import numpy as np
 
 import joins_table
-from ship_parts.block_grid import FITTED, LINES, Blocks, Kind, _outline
+from ship_parts.block_grid import FITTED, LINES, STEP, Blocks, Kind, _outline
 from ship_parts.block_mesh import BlockMesh
 from ship_parts.build_check import EFFECTS, PARTIAL, SIDES, SOLID, TABLE, WAYS, Machine, Moving, Pin, Placed, boxes, check, hovering, family, links, read, role, structure, surface
 from ship_parts.clearance import Matter
@@ -113,6 +113,25 @@ class BuildCheck(unittest.TestCase):
                 line, cross = joined(wall, up=state, east=IRON, west=IRON), joined(wall, up=state, east=IRON, west=IRON, north=IRON, south=IRON)
                 above = bit(line["up"] == "true") + "".join(bit(cross[side] == "tall") for side in ("north", "west", "south", "east")) + bit(cross["up"] == "true")
                 self.assertEqual(f"{beside} {above}", said, state)
+
+    def test_a_build_joins_a_slope_as_the_game_says(self) -> None:
+        """What a build writes out by itself, held against the same answers: for the slope beside a fence, bars and a wall, and over a wall."""
+        said = json.loads(joins_table.KEPT.read_text())["answers"]
+        for facing, (dx, dy) in enumerate(STEP):
+            for top in (False, True):
+                def built(what: str, shape: str, at: tuple, others: list[tuple]) -> dict[str, str]:
+                    g = Blocks()
+                    g.put(0, 0, 0, what, shape)
+                    g.put(*at, "dark_iron", "slope", facing, top)
+                    for x, y in others:
+                        g.put(x, y, 0, "iron")
+                    return read(g.states()[0, 0, 0])[2]
+
+                beside = "".join("01"[built(what, shape, (1, 0, 0), [])["east"] not in ("none", "false")] for what, shape in (("fence", "own"), ("bars", "own"), ("iron", "wall")))
+                line, cross = built("iron", "wall", (0, 0, 1), [(1, 0), (-1, 0)]), built("iron", "wall", (0, 0, 1), STEP)
+                above = "01"[line["up"] == "true"] + "".join("01"[cross[side] == "tall"] for side in ("north", "west", "south", "east")) + "01"[cross["up"] == "true"]
+                state = f"slope[facing={('north', 'west', 'south', 'east')[facing]},half={'top' if top else 'bottom'}]"
+                self.assertEqual(said[state], f"{beside} {above}", state)
 
     @staticmethod
     def unasked(asked: dict[str, int]) -> list[str]:

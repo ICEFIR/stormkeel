@@ -85,7 +85,7 @@ public class EvenSlopeBlock extends Block implements SimpleWaterloggedBlock {
     /** Whether the plate runs on into the next slope, to the right or the left of one who looks at the slant. */
     public static boolean runsOn(BlockGetter level, BlockPos pos, BlockState state, boolean right) {
         Direction facing = state.getValue(FACING);
-        BlockState next = level.getBlockState(pos.relative(right ? facing.getClockWise() : facing.getCounterClockWise()));
+        BlockState next = SubLevelAdapter.getNeighborState(level, pos, pos.relative(right ? facing.getClockWise() : facing.getCounterClockWise()));
         return next.is(state.getBlock()) && next.getValue(FACING) == facing && next.getValue(HALF) == state.getValue(HALF);
     }
 

@@ -6,6 +6,7 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from building_blocks import BLOCKS
+from ship_parts.build_check import WAYS
 from ship_parts.room_light import CLEAR, _family, floors, measure, shines, spread
 
 STONE, LAMP = "minecraft:stone_bricks", "minecraft:lantern[hanging=false]"
@@ -41,6 +42,21 @@ class RoomLight(unittest.TestCase):
         self.assertEqual(11, beside("minecraft:stone_brick_slab[type=bottom]"))
         self.assertEqual(0, beside("minecraft:stone_brick_stairs[facing=east]"))
         self.assertEqual(11, beside("minecraft:stone_brick_stairs[facing=north]"))
+
+    def test_a_slope_stops_light_through_its_whole_sides_and_no_other(self) -> None:
+        """The lamp lies in the middle; the slope stands beside, over or under it, and light may come out only behind the slope."""
+        for name, half, whole in (("dark_iron_slope", "bottom", ("back", "down")), ("dark_iron_slope", "top", ("back", "up")), ("white_ceramic_steep_slope", "lower", ("back", "down")),
+                                  ("white_ceramic_steep_slope", "upper", ("back",)), ("white_ceramic_shallow_slope", "lower", ("down",)), ("white_ceramic_shallow_slope", "upper", ("back", "down"))):
+            for facing in ("north", "west", "south", "east"):
+                shut = {facing if side == "back" else side for side in whole}
+                for side, (axis, way) in WAYS.items():   # the side of the slope that looks at the lamp
+                    lamp, behind = (tuple(k * way * (n == axis) for n in range(3)) for k in (1, -1))
+                    cells = {(x, y, z): STONE for x in range(-2, 3) for y in range(-2, 3) for z in range(-2, 3)}
+                    del cells[behind]
+                    cells |= {lamp: LAMP, (0, 0, 0): f"neutron:{name}[facing={facing},half={half}]"}
+                    opposite = next(n for n, w in WAYS.items() if w == (axis, -way))
+                    with self.subTest(name, half=half, facing=facing, side=side):
+                        self.assertEqual(not shut & {side, opposite}, behind in spread(cells, ((-1, 1),) * 3))
 
     def test_two_half_sides_shut_a_way_together(self) -> None:
         cells = corridor(high=1) | {(3, 0, 0): "minecraft:stone_brick_slab[type=bottom]", (4, 0, 0): "minecraft:stone_brick_slab[type=top]"}

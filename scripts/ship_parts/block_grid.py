@@ -289,9 +289,9 @@ class Blocks:
             if "facing=down" in b.id or "facing=up" in b.id:
                 raise ValueError(f"{b.id} has no form upside down")
             fitted = b.shape == "own" and b.kind in FITTED
-            if not fitted and b.shape not in ("cube", "half", "slab", "stairs", "corner"):
+            if not fitted and b.shape not in ("cube", "half", "slab", "stairs", "corner", "slope"):
                 raise ValueError(f"a {b.shape} of {b.kind} has no form upside down")
-            g.cells[x, y, -z - 1] = b._replace(top=not b.top) if fitted or b.shape in ("slab", "stairs", "corner") else b
+            g.cells[x, y, -z - 1] = b._replace(top=not b.top) if fitted or b.shape in ("slab", "stairs", "corner", "slope") else b
         return g
 
     def states(self) -> dict[Cell, str]:
@@ -416,7 +416,7 @@ class Blocks:
         if b.shape in ("stairs", "corner"):
             bend = self.links(cell)["shape"]
             return not bend.startswith("outer") and back == 0 or bend == "inner_left" and back == 3 or bend == "inner_right" and back == 1
-        if b.shape == "half":
+        if b.shape in ("half", "slope"):
             return back == 0
         return b.shape == "cube" or b.kind in ("door", "shutter") and back == 0
 
@@ -442,6 +442,8 @@ class Blocks:
             return False
         if b.shape in ("cube", "slab", "stairs", "corner"):
             return b.shape == "cube" or not b.top
+        if b.shape == "slope":   # the lowest of its four steps ends short of its open side
+            return not b.top and f != b.facing
         if b.shape == "wall" or reaches(b):
             return f is None or COMPASS[f] in self.links(cell)
         return f is None and (b.kind == "chain" or b.kind == "lantern" and not b.top)
