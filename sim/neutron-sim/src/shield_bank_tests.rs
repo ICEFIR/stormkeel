@@ -419,6 +419,19 @@ fn minecraft_damage_is_counted_in_its_own_unit() {
     assert!((share(&w, 1) - (1.0 - 40.0 / 600.0)).abs() < 1e-5);
 }
 
+/// Its maker says how large and strong a shield is, also after another crystal; a maker nobody knows makes none.
+#[test]
+fn each_maker_has_a_shield_of_its_own() {
+    let mut w = WorldSim::new();
+    let place = |id| RawCommand::shield_place(id, GROUND, false, HOME, 0);
+    run(&mut w, 0.0, &[place(1).made_by(SHIELD_MAKER_PROJECTOR), place(2).made_by(SHIELD_MAKER_FIORWING), place(3).made_by(7), RawCommand::shield_tune(2, 1), RawCommand::shield_tune(2, 0)]);
+    let config = &w.balance.shields;
+    let sizes: Vec<_> = w.shields.placed.iter().map(|s| (s.id, s.volume.radius, s.volume.max_integrity)).collect();
+    let of = |id, maker: &crate::balance::ShieldMakerSpec| (id, maker.radius, maker.strength);
+    assert_eq!(sizes, [of(1, &config.projector), of(2, &config.fiorwing)]);
+    assert_ne!(config.projector.radius, config.fiorwing.radius);
+}
+
 #[test]
 fn numbers_that_are_none_change_nothing() {
     let mut w = one_shield();

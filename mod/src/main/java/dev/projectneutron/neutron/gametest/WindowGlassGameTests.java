@@ -1,6 +1,6 @@
 package dev.projectneutron.neutron.gametest;
 
-import dev.projectneutron.neutron.NeutronMod;
+import dev.projectneutron.neutron.Neutron;
 import dev.projectneutron.neutron.block.BuildingBlocks;
 import dev.projectneutron.neutron.block.SlopeBlock;
 import dev.projectneutron.neutron.block.WindowGlass;
@@ -26,7 +26,7 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /** One window out of many pieces has an edge only where it ends. */
-@GameTestHolder(NeutronMod.MOD_ID)
+@GameTestHolder(Neutron.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class WindowGlassGameTests {
     private static final int QUIET = Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE | Block.UPDATE_SUPPRESS_DROPS;
@@ -35,7 +35,7 @@ public final class WindowGlassGameTests {
     private WindowGlassGameTests() {}
 
     private static BlockState slope(String pitch, Direction facing, DoubleBlockHalf half) {
-        return BuiltInRegistries.BLOCK.get(ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, "faeglass_" + pitch + "_slope")).defaultBlockState().setValue(SlopeBlock.FACING, facing).setValue(SlopeBlock.HALF, half);
+        return BuiltInRegistries.BLOCK.get(ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, "faeglass_" + pitch + "_slope")).defaultBlockState().setValue(SlopeBlock.FACING, facing).setValue(SlopeBlock.HALF, half);
     }
 
     private static void put(ServerLevel level, Map<BlockPos, BlockState> scene) {
@@ -159,7 +159,7 @@ public final class WindowGlassGameTests {
     public static void aDiagonalFieldIsOneWindow(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos low = helper.absolutePos(new BlockPos(3, 30, 3));
-        Block diagonal = BuiltInRegistries.BLOCK.get(ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, "faeglass_diagonal"));
+        Block diagonal = BuiltInRegistries.BLOCK.get(ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, "faeglass_diagonal"));
         for (Direction in : Direction.Plane.HORIZONTAL) {
             Direction along = in.getClockWise();
             Map<BlockPos, BlockState> scene = new LinkedHashMap<>();
@@ -259,7 +259,7 @@ public final class WindowGlassGameTests {
         helper.assertTrue(GLASS.skipRendering(GLASS, Direction.UP) && !GLASS.skipRendering(Blocks.GLASS.defaultBlockState(), Direction.EAST) && !GLASS.skipRendering(BuildingBlocks.CLEARGLASS.get().defaultBlockState(), Direction.EAST), "only its own window hides a side");
         BlockState low = slope("steep", Direction.NORTH, DoubleBlockHalf.LOWER), high = slope("steep", Direction.NORTH, DoubleBlockHalf.UPPER);
         helper.assertTrue(GLASS.skipRendering(low, Direction.UP) && GLASS.skipRendering(low, Direction.NORTH) && !GLASS.skipRendering(high, Direction.UP) && !GLASS.skipRendering(low, Direction.EAST) && !GLASS.skipRendering(low, Direction.SOUTH), "only the side from which a slant leads on lies within the window");
-        for (BlockState state : List.of(GLASS, slope("steep", Direction.NORTH, DoubleBlockHalf.LOWER), slope("shallow", Direction.NORTH, DoubleBlockHalf.UPPER), BuiltInRegistries.BLOCK.get(ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, "faeglass_diagonal")).defaultBlockState())) {
+        for (BlockState state : List.of(GLASS, slope("steep", Direction.NORTH, DoubleBlockHalf.LOWER), slope("shallow", Direction.NORTH, DoubleBlockHalf.UPPER), BuiltInRegistries.BLOCK.get(ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, "faeglass_diagonal")).defaultBlockState())) {
             helper.assertTrue(state.propagatesSkylightDown(level, at) && state.getLightBlock(level, at) == 0 && !state.canOcclude() && state.getShadeBrightness(level, at) == 1, state + " takes light away");
         }
         helper.succeed();

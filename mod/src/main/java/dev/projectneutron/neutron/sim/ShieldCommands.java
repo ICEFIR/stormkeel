@@ -83,8 +83,8 @@ public final class ShieldCommands {
     }
 
     /** A new, empty shield without power. A space is one ship or the ground of one dimension, with a number of its own. */
-    public void place(int id, int space, boolean aboard, BlockPos block, int shieldType) {
-        must(PLACE, id, space, block.getX(), block.getY(), block.getZ(), shieldType | (aboard ? 1 << 8 : 0), 0);
+    public void place(int id, int space, boolean aboard, BlockPos block, ShieldSource.Maker maker, int shieldType) {
+        must(PLACE, id, space, block.getX(), block.getY(), block.getZ(), shieldType | (aboard ? 1 << 8 : 0) | maker.ordinal() << 16, 0);
     }
 
     /** Strength in points, out of so many when it was saved. */

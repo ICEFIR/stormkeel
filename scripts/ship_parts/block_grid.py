@@ -14,6 +14,7 @@ from typing import NamedTuple
 import numpy as np
 
 from block_meshes import BLADE, FITTINGS
+from ship_parts.furniture import FURNITURE, fills
 from ship_parts.block_mesh import BlockMesh
 from ship_parts.dwarven_kit import Range, noise
 from ship_parts.forge_lava import LOOKS, Look
@@ -75,9 +76,12 @@ KINDS: dict[str, Kind] = {
     "pane": Kind("window", "neutron:hearth_window"),
     "lantern_glass": Kind("window", "neutron:lantern_glass[facing=?]"),   # burns towards its facing, clear from the other side; a picture shows the back of its fire there
     "basalt": _family("basalt", "minecraft:polished_blackstone_brick"),
+    "sea": Kind("basalt_dk", "minecraft:polished_deepslate", "minecraft:polished_deepslate_slab"),   # on maps
     "basalt_worn": Kind("basalt_lt", "minecraft:cracked_polished_blackstone_bricks"),
     "basalt_dk": _family("basalt_dk", "minecraft:blackstone", "minecraft:blackstone"),
-    "banner": Kind("banner", "neutron:crimson_canvas"),
+    "banner": Kind("banner", "neutron:crimson_canvas", "neutron:crimson_canvas_slab", half="neutron:crimson_canvas_upright_slab"),
+    "teal": Kind("teal", "neutron:teal_canvas", "neutron:teal_canvas_slab", half="neutron:teal_canvas_upright_slab"),
+    "ochre": Kind("ochre", "neutron:ochre_canvas", "neutron:ochre_canvas_slab", half="neutron:ochre_canvas_upright_slab"),
     "brass": Kind("trim", "neutron:riveted_bronze", "neutron:riveted_bronze_slab", "neutron:riveted_bronze_stairs", "neutron:riveted_bronze_wall", half="neutron:riveted_bronze_upright_slab"),
     "casing": Kind("trim_dk", "neutron:bronze_trim", "neutron:bronze_trim_slab", "neutron:bronze_trim_stairs", half="neutron:bronze_trim_upright_slab"),
     "hoop": Kind("hoop", "neutron:riveted_bronze", "neutron:riveted_bronze_slab"),
@@ -98,6 +102,7 @@ KINDS: dict[str, Kind] = {
     "crack_x": Kind("crack_x", "neutron:ember_seam[facing=?]"),  # the same block with its glowing foot towards its facing: the stern, for rings round an engine
     "ember": Kind("ember", "neutron:ember_line[glow=dull]"),
     "honey": Kind("honey", "neutron:honeyglass"),
+    "clearglass": Kind("clearglass", "neutron:clearglass"),   # where one has to see what happens outside
     "amberglass": Kind("amberglass", "neutron:amberglass", other="neutron:amberglass_pane"),   # window glass; one frame runs round a whole window
     "cyan": Kind("cyan", "neutron:quenchglass[axis=?]"),
     "seam": Kind("seam", "neutron:ember_line[glow=lit]"),
@@ -106,11 +111,13 @@ KINDS: dict[str, Kind] = {
     "bars": Kind("iron_dk", other="create:andesite_bars"),
     "joist": Kind("oak_dk", "minecraft:dark_oak_planks", "minecraft:dark_oak_slab", "minecraft:dark_oak_stairs"),
     "fence": Kind("oak_dk", other="minecraft:dark_oak_fence"),
-    "grate": Kind("iron_dk", other="neutron:riveted_iron_trapdoor"),
+    "grate": Kind("iron_dk", other="neutron:riveted_iron_trapdoor"), "iron_board": Kind("iron_dk", other="neutron:riveted_iron_trapdoor"),
     "door": Kind("timber", other="minecraft:spruce_door"),
+    "door_dk": Kind("oak_dk", other="minecraft:dark_oak_door"),
     "shutter": Kind("timber", other="minecraft:spruce_trapdoor"),
     "lantern": Kind("lamp", other="minecraft:lantern"),
     "chain": Kind("chain", other="minecraft:chain"),
+    "ladder": Kind("timber", other="minecraft:ladder[facing=?]"),   # it looks away from the wall it hangs on
 }
 
 
@@ -178,13 +185,12 @@ def reaches(b: Block) -> str:
     return "fence" if name.endswith("_fence") else "pane" if name.endswith(("_pane", "_bars")) else ""
 
 
-
 def _thin(b: Block) -> bool:
     """Whether a block is a thin pane of glass."""
     return b.shape == "own" and b.id.partition("[")[0].endswith("_pane")
 
 
-CLEAR = {"amberglass", "faeglass"}   # whole blocks one sees through: what stands behind them is drawn
+CLEAR = {"amberglass", "clearglass", "faeglass"}   # whole blocks one sees through: what stands behind them is drawn
 AIR = Block("air", "none")   # a cell that was emptied on purpose: no cube, so nothing takes it for a block to stand on
 
 
@@ -429,7 +435,7 @@ class Blocks:
             return not bend.startswith("outer") and back == 0 or bend == "inner_left" and back == 3 or bend == "inner_right" and back == 1
         if b.shape == "half":
             return back == 0
-        return b.shape == "cube" or b.kind in ("door", "shutter") and back == 0
+        return b.shape == "cube" or b.kind in ("door", "door_dk", "shutter") and back == 0
 
     def firm(self, cell: Cell, f: int) -> bool:
         """Whether something can be fixed to side f of a block: it fills part of that side, joined to its neighbours as it is. Lava holds nothing."""
@@ -503,12 +509,12 @@ def _state(b: Block, links: dict[str, str]) -> str:
         s |= {"facing": COMPASS[(b.facing + 2) % 4]} | ({"half": "upper" if b.top else "lower"} if b.shape != "diagonal" else {})
     elif b.kind in FITTED and "axis" not in s:
         s["facing"] = "down" if b.top else "up"
-    elif b.kind == "door":
+    elif b.kind in ("door", "door_dk"):
         s |= {"facing": COMPASS[b.facing], "half": "upper" if b.top else "lower"}
     elif b.kind == "shutter":
         s |= {"facing": COMPASS[b.facing], "open": "true"}
-    elif b.kind == "grate":
-        s |= {"facing": COMPASS[b.facing], "half": "top"}
+    elif b.kind in ("grate", "iron_board"):
+        s |= {"facing": COMPASS[b.facing], "half": "top" if b.kind == "grate" else "bottom"}
     elif b.kind == "lantern":
         s["hanging"] = "true" if b.top else "false"
     elif b.kind == "chain":
@@ -627,10 +633,12 @@ def _outline(b: Block, links: dict[str, str]) -> list[tuple[Box, str]]:
     elif b.kind == "fence":
         rails = [_turned(((7 * p, 9 * p), (0, 6 * p), z), f) for f, k in enumerate(COMPASS) if k in links for z in ((6 * p, 9 * p), (12 * p, 15 * p))]
         return [(((6 * p, 10 * p), (6 * p, 10 * p), full), tile)] + [(r, tile) for r in rails]
+    elif b.kind == "iron_board":  # the same, lying low in its cell
+        parts = [((full, full, (0, 3 * p)), tile)]
     elif b.kind == "grate":  # closed iron trapdoor, level with the deck
         z = (13 * p, 1)
         parts = [((full, (y * p, (y + 3) * p), z), tile) for y in (0, 13)] + [((((x * p), (x + 2) * p), full, z), tile) for x in (0, 4, 7, 10, 14)]
-    elif b.kind == "door":
+    elif b.kind in ("door", "door_dk"):
         parts = [((full, (13 * p, 1), full), tile)] + [(((p, 1 - p), (12.4 * p, 13 * p), (z * p, (z + 1.5) * p)), "iron_dk") for z in (3, 11)]
     elif b.kind == "shutter":  # an open trapdoor folded flat against the wall behind it
         parts = [((full, (13 * p, 1), full), tile), (((3 * p, 13 * p), (12.4 * p, 13 * p), (7 * p, 9 * p)), "iron_dk")]
@@ -641,6 +649,10 @@ def _outline(b: Block, links: dict[str, str]) -> list[tuple[Box, str]]:
         parts += [(((7 * p, 9 * p), (7 * p, 9 * p), (z + 9 * p, 1)), "chain")] if b.top else []
     elif b.kind == "chain":
         parts = [(((6.5 * p, 9.5 * p), (7.5 * p, 8.5 * p), full), tile), (((7.5 * p, 8.5 * p), (6.5 * p, 9.5 * p), full), tile)]
+    elif (plain := b.kind.partition("[")[0]) in FURNITURE:
+        parts = [(tuple((lo * p, hi * p) for lo, hi in box), FURNITURE[plain].tile) for box in fills(plain, *(b.kind.partition(f"{word}=")[2].partition(",")[0].rstrip("]") for word in ("facing", "axis")))]
+    elif b.kind == "ladder":
+        parts = [((x, (14 * p, 15 * p), full), tile) for x in ((2 * p, 4 * p), (12 * p, 14 * p))] + [(((p, 15 * p), (15 * p, 1), (z * p, (z + 2) * p)), tile) for z in (1, 5, 9, 13)]
     else:
         raise KeyError(f"no outline for {b}")
     return [(_turned(box, b.facing), t) for box, t in parts]

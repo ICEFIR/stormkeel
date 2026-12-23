@@ -269,5 +269,8 @@
   "block.neutron.wide_blue_light_band": "Wide Blue Light Band",
   "block.neutron.crystal_blade": "Crystal Blade",
   "block.neutron.faeglass_pane": "Fae Glass Pane",
-  "block.neutron.midnight_plate": "Midnight Plate"
+  "block.neutron.midnight_plate": "Midnight Plate",
+  "block.neutron.shield_projector.fae": "Fae Shield Projector",
+  "block.neutron.shield_projector.human": "Human Shield Projector",
+  "block.neutron.shield_projector.dwarf": "Dwarven Shield Projector"
 }

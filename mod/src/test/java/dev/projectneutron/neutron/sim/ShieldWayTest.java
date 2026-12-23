@@ -1,9 +1,9 @@
 package dev.projectneutron.neutron.sim;
 
-import dev.projectneutron.neutron.compat.ShipMotionTest;
-import dev.projectneutron.neutron.compat.SubLevelAdapter;
+import dev.projectneutron.neutron.compat.ShipPose;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.phys.Vec3;
+import org.joml.Quaterniond;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -16,11 +16,16 @@ class ShieldWayTest {
     private static final double RADIUS = 7.5;
     private static final Vec3 ON_AXIS = new Vec3(0.5, 0.5, 0.5);
 
+    /** A ship that drifts and turns by so much in a tick about the block at its middle. */
+    private static ShipMotion turning(double degrees, Vec3 drift) {
+        return new ShipMotion(new ShipPose(drift.scale(-1.0), new Quaterniond(), ON_AXIS), new ShipPose(Vec3.ZERO, new Quaterniond().rotateY(Math.toRadians(degrees)), ON_AXIS));
+    }
+
     /** What Rust says of this flight, or null if it meets nothing. */
     private static NativeSimBridge.SimEvent decide(Vec3[] seen) {
         try (NativeSimBridge bridge = new NativeSimBridge(8192, 8192)) {
             ShieldCommands out = bridge.shields();
-            out.place(1, 1, true, BlockPos.ZERO, NativeSimBridge.SHIELD_TYPE_BALANCED_HEX);
+            out.place(1, 1, true, BlockPos.ZERO, ShieldSource.Maker.PROJECTOR, NativeSimBridge.SHIELD_TYPE_BALANCED_HEX);
             out.restore(1, 1.0f, 1.0f, 0.0f, 0.0f, false);
             out.shot(0, NativeSimBridge.DMG_KINETIC_AP, 5.0f, 1.0f);
             int pieces = seen.length - 1;
@@ -37,11 +42,11 @@ class ShieldWayTest {
     /** A shield on the axis only spins. What stays outside of it is no hit, though the ship sees it cut the corner. */
     @Test
     void aNearMissStaysAMissHoweverFastTheShipTurns() {
-        SubLevelAdapter.Motion motion = ShipMotionTest.turning(10.0, Vec3.ZERO);
+        ShipMotion motion = turning(10.0, Vec3.ZERO);
         Vec3 start = motion.worldAt(ON_AXIS, 0.0).add(7.51, 0.0, 0.0);
         Vec3 end = start.add(0.001, 0.0, 0.0);
         // The straight line in the eyes of the ship goes through the shield.
-        double nearest = motion.localAt(start, 0.0).lerp(motion.localAt(end, 1.0), 0.5).distanceTo(ON_AXIS);
+        double nearest = motion.onShipAt(start, 0.0).lerp(motion.onShipAt(end, 1.0), 0.5).distanceTo(ON_AXIS);
         assertTrue(nearest < RADIUS, "the ship would see it at " + nearest);
         Vec3[] seen = ShieldWay.seen(motion, ON_AXIS, start, end);
         assertEquals(2, seen.length);
@@ -53,7 +58,7 @@ class ShieldWayTest {
     /** Far from the axis the shield swings against a shot that hangs still, and also when it only brushes it on the arc. */
     @Test
     void aShieldThatSwingsMeetsWhatHangsInItsWay() {
-        SubLevelAdapter.Motion motion = ShipMotionTest.turning(30.0, new Vec3(0.2, 0.0, 0.0));
+        ShipMotion motion = turning(30.0, new Vec3(0.2, 0.0, 0.0));
         Vec3 shield = new Vec3(40.5, 0.5, 0.5);
         Vec3 middle = motion.worldAt(ON_AXIS, 0.5);
         Vec3 halfWay = motion.worldAt(shield, 0.5);

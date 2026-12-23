@@ -9,7 +9,7 @@ use crate::WorldSim;
 
 const MARK: &[u8; 4] = b"NSIM";
 /// Raise it when the layout of any stored struct changes. Other versions are refused, not guessed at.
-const VERSION: u32 = 4;
+const VERSION: u32 = 5;
 const HEAD: usize = 4 + 4 + 8;
 
 /// Why bytes are not a world. It ends up in the server's log.
@@ -335,10 +335,21 @@ mod tests {
 
     /// Written by the code of that time. It has a tick, ships and shields, but no rounds in the air.
     #[test]
-    fn a_save_from_before_the_guns_is_refused_by_its_version() {
-        let old = include_bytes!("../tests/saves/version-3.nsim");
-        let Err(Refused(said)) = WorldSim::from_snapshot(old) else { panic!("it was read") };
-        assert_eq!(said, "written in version 3, but this is version 4");
+    fn saves_of_older_versions_are_refused_by_their_version() {
+        // 3 is from before the guns. 4 holds three projectors, from before a shield said what makes it.
+        for (version, old) in [(3, &include_bytes!("../tests/saves/version-3.nsim")[..]), (4, include_bytes!("../tests/saves/version-4.nsim"))] {
+            let Err(Refused(said)) = WorldSim::from_snapshot(old) else { panic!("version {version} was read") };
+            assert_eq!(said, format!("written in version {version}, but this is version {VERSION}"));
+        }
+    }
+
+    /// If only the size changes here, the layout of something stored has changed: raise the version, and keep a save of the old one.
+    #[test]
+    fn a_layout_belongs_to_one_version() {
+        let size = |w: &WorldSim| w.encode().unwrap().len();
+        let (empty, mut one) = (WorldSim::new(), WorldSim::new());
+        one.shields.add(ShieldVolume::new(1, Vec3::ZERO, 8.0, 250.0));
+        assert_eq!((VERSION, size(&world()), size(&one) - size(&empty)), (5, 40977, 70));
     }
 
     #[test]

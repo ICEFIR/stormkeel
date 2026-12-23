@@ -1,7 +1,7 @@
 package dev.projectneutron.neutron.block;
 
 import com.mojang.serialization.MapCodec;
-import dev.projectneutron.neutron.item.NeutronItems;
+import dev.projectneutron.neutron.item.CombatItems;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.InteractionHand;
@@ -70,7 +70,7 @@ public final class DeckGunBlock extends BaseEntityBlock {
 
     @Override
     public <T extends BlockEntity> @Nullable BlockEntityTicker<T> getTicker(Level level, BlockState state, BlockEntityType<T> type) {
-        return createTickerHelper(type, NeutronBlocks.DECK_GUN_ENTITY.get(), level.isClientSide
+        return createTickerHelper(type, CombatBlocks.DECK_GUN_ENTITY.get(), level.isClientSide
             ? (l, p, s, gun) -> gun.clientTick()
             : (l, p, s, gun) -> gun.serverTick());
     }
@@ -79,7 +79,7 @@ public final class DeckGunBlock extends BaseEntityBlock {
     protected ItemInteractionResult useItemOn(
         ItemStack stack, BlockState state, Level level, BlockPos pos, Player player, InteractionHand hand, BlockHitResult hit
     ) {
-        if (!stack.is(NeutronItems.ARMOUR_PIERCING_SHELL)) {
+        if (!stack.is(CombatItems.ARMOUR_PIERCING_SHELL)) {
             return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
         }
         if (!level.isClientSide && level.getBlockEntity(pos) instanceof DeckGunBlockEntity gun && gun.load(player)) {
@@ -99,7 +99,7 @@ public final class DeckGunBlock extends BaseEntityBlock {
     @Override
     protected void onRemove(BlockState state, Level level, BlockPos pos, BlockState now, boolean movedByPiston) {
         if (!state.is(now.getBlock()) && level.getBlockEntity(pos) instanceof DeckGunBlockEntity gun && gun.isLoaded()) {
-            popResource(level, pos, new ItemStack(NeutronItems.ARMOUR_PIERCING_SHELL.get()));
+            popResource(level, pos, new ItemStack(CombatItems.ARMOUR_PIERCING_SHELL.get()));
         }
         super.onRemove(state, level, pos, now, movedByPiston);
     }

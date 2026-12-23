@@ -2,7 +2,7 @@ package dev.projectneutron.neutron.sim;
 
 import com.google.common.collect.BiMap;
 import com.google.common.collect.HashBiMap;
-import dev.projectneutron.neutron.NeutronMod;
+import dev.projectneutron.neutron.Neutron;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtAccounter;
@@ -139,7 +139,7 @@ public final class NeutronWorldSavedData extends SavedData {
                 clock = now.clock();
             } catch (RuntimeException e) {
                 // Not even with new ship ids: an old simulation and its own list belong together.
-                NeutronMod.LOGGER.error("The simulation could not be saved; {} stays as it is, older than the level", file, e);
+                Neutron.LOGGER.error("The simulation could not be saved; {} stays as it is, older than the level", file, e);
                 return;
             }
         }
