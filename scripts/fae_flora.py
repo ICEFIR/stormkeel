@@ -209,6 +209,29 @@ def climb() -> list[list[Pixel]]:
     return c.g
 
 
+def foliage(ramp: str = "") -> list[list[Pixel]]:
+    """Small pointed leaves over dark ones, with clear gaps between them; it tiles. With a colour, blossoms are painted among them."""
+    g: list[list[Pixel]] = [[None] * 16 for _ in range(16)]
+    leaf = ((0, 0, 3), (1, 0, 2), (2, 0, 2), (1, 1, 2), (2, 1, 1), (3, 1, 1), (2, 2, 0))   # one leaf: where, and its step
+    for k, (x, y) in enumerate((4 * i + 2 * (j % 2) + (j * 3 + i) % 2, 2 * j + (i * 5 + j) % 2) for j in range(8) for i in range(4)):
+        if k in (5, 18, 27):
+            continue   # a gap
+        for a, b, step in leaf:
+            g[(y + b) % 16][(x + (a if k % 3 else 3 - a)) % 16] = _ink("leaf", step)
+    for x, y in ((3, 4), (11, 10), (12, 2), (5, 13), (8, 7)) if ramp else ():
+        for a, b, name, step in ((0, -1, ramp, 4), (-1, 0, ramp, 3), (1, 0, ramp, 3), (0, 1, ramp, 2), (0, 0, "heart", 2)):
+            g[(y + b) % 16][(x + a) % 16] = _ink(name, step)
+    return g
+
+
+def spray() -> list[list[Pixel]]:
+    """A ragged edge of leaves, 16 wide and 7 high, dense at its foot."""
+    c = Canvas()
+    for k, x in enumerate((1.5, 4, 6.4, 8.8, 11.6, 14.4)):
+        c.blade("leaf", (x + (1.2 if k % 2 else -1), (2, 0, 1.4, 0.4, 2.4, 1)[k]), (x, 7), 3.4, (0, -1)[k % 2])
+    return c.g
+
+
 def twigs() -> list[list[Pixel]]:
     """Small leaves along a hanging strand."""
     c = Canvas()
@@ -265,10 +288,11 @@ PICTURES: dict[str, Callable[[int, int, int], tuple[str, int]]] = {
 
 def pictures() -> dict[str, list[list[Pixel]]]:
     out = {name: _picture(ink) for name, ink in PICTURES.items()}
-    out |= {"leaves": leaf_fan(), "calyx": leaf_fan(True), "blades": leaf_blades(), "cross": leaf_cross(), "pad": pad(7.9), "pad_small": pad(5.6), "climb": climb(), "twigs": twigs()}
+    out |= {"leaves": leaf_fan(), "calyx": leaf_fan(True), "blades": leaf_blades(), "cross": leaf_cross(), "pad": pad(7.9), "pad_small": pad(5.6), "climb": climb(), "twigs": twigs(), "foliage": foliage(), "spray": spray()}
     for name in dict.fromkeys(p.colour for p in PLANTS if p.colour):
         ramp, rim, _ = COLOURS[name]
         out |= {f"petals_{name}": fan(ramp, rim), f"petals_in_{name}": fan(ramp, rim, 7), f"small_{name}": small(ramp, rim)}
+    out |= {f"blossoms_{p.colour}": foliage(COLOURS[p.colour][0]) for p in PLANTS if p.shape == "tier"}
     return {f"fae_flora_{name}": rows for name, rows in out.items()}
 
 
@@ -423,7 +447,7 @@ def _cut(b: Box, low: float) -> Box | None:
 def model(parts: list[Part], low: float | None = None, colour: str = "pearl") -> Json:
     """The game's model of the parts with petals of a colour, or of the one block of them that starts at height `low`; without it nothing is cut."""
     elements, skins, boxes = [], {}, [b for b in parts if isinstance(b, Box)]
-    picture = lambda skin: f"{NS}:block/fae_flora_{skin}" + (f"_{colour}" if skin in ("petals", "petals_in", "small") else "")
+    picture = lambda skin: f"{NS}:block/fae_flora_{skin}" + (f"_{colour}" if skin in ("petals", "petals_in", "small", "blossoms") else "")
     for b in parts:
         if isinstance(b, Sheet):
             if low is None or low <= b.at[1] < low + 16:
@@ -551,20 +575,28 @@ def _rim_blossom(out: float, y: float, along: float, quarter: int) -> list[Part]
 
 
 def crown(size: str, place: str = "") -> list[Part]:
-    """A crown with cut corners and three steps, blossoms on it and on its rims. It hangs in the middle of its block, `raised` half a block higher, or sits on the trunk below it."""
-    y, bush = 7, lambda x, h, z: _wood(x, h, z, "bush")
+    """A cloud of leaves: uneven heaps that lie into each other and reach far over the block, so that neighbouring crowns close into one.
+
+    It hangs in the middle of its block, `raised` half a block higher, or sits on the trunk below it. The game turns each one by its place, so no two neighbours look alike.
+    """
+    heap = lambda x, h, z, skin="foliage": _wood(x, h, z, skin)
+    lie = lambda x, y, z: _blossom(x, y, z)
+    edge = lambda out, y, along, k: turned(Sheet((8 + along, y, 8), out, 16, 7, ("spray", 0, 0), ("spray", 0, 0), lean=45), k)
     if size == "large":
-        body = [bush((3, 13), (y - 2, y), (3, 13)), bush((-2, 8), (y, y + 4), (2, 14)), bush((8, 18), (y, y + 4), (2, 14)), bush((2, 14), (y, y + 4), (-2, 2)), bush((2, 14), (y, y + 4), (14, 18)),
-                bush((0, 16), (y + 4, y + 6), (1, 15)), bush((3, 13), (y + 6, y + 8), (4, 12)), *_blossom(2.5, y + 6, 11), *_blossom(8, y + 8, 7)]
+        parts = [_wood((0.3, 15.7), (3.4, 13), (0.3, 15.7), "bush"),   # dark and dense inside, so that nobody looks through the gaps
+                 heap((-3, 13), (2, 11), (-1, 14.5), "blossoms"), heap((4, 20), (4, 13.5), (2.5, 18)), heap((-1, 11.5), (5, 15), (5, 20.5), "blossoms"), heap((2, 17.5), (3, 12.5), (-4.5, 9), "blossoms"),
+                 heap((3, 14.5), (9, 17.5), (1.5, 13), "blossoms"), heap((6.5, 12), (15, 19.5), (4.5, 10)),
+                 edge(11, 4, 1, 0), edge(11.5, 6, -2, 1), edge(12, 5, 2, 2), edge(11, 3, -1, 3),
+                 *lie(4.5, 17.5, 9.5), *lie(12.5, 13.5, 15), *lie(1, 15, 16.5), *_rim_blossom(12.5, 6, 3, 0), *_rim_blossom(12, 8, -3, 1), *_rim_blossom(12.5, 9, -4, 2), *_rim_blossom(11, 5, 2, 3)]
     else:
-        body = [bush((3, 13), (y - 2, y), (3, 13)), bush((0, 16), (y, y + 4), (3, 13)), bush((3, 13), (y, y + 4), (0, 3)), bush((3, 13), (y, y + 4), (13, 16)), bush((3, 13), (y + 4, y + 6), (3, 13)), *_blossom(8, y + 6, 8)]
-    rim = [b for k in range(4) for b in _rim_blossom(10 if size == "large" else 8, y - 0.5, (3, -3, 2, -2)[k], k) if size == "large" or k < 3]
-    return raised([*body, *rim], {"": 0, "raised": 8, "seated": 2 - y}[place])
+        parts = [_wood((2, 14), (4.4, 12), (2, 14), "bush"), heap((-1, 11.5), (3, 11), (1, 13), "blossoms"), heap((5, 16.5), (5, 12.5), (3.5, 16), "blossoms"), heap((3, 13.5), (4, 13.5), (-1.5, 9)), heap((4.5, 12.5), (10, 16), (4, 11.5), "blossoms"),
+                 edge(8.5, 4, 1, 0), edge(8, 5, 0, 1), edge(8, 4, -1, 2), edge(8.5, 4, 1, 3), *lie(9, 16, 7.5), *lie(13.5, 12.5, 13), *_rim_blossom(9.5, 6, 2, 0), *_rim_blossom(9, 6, -1, 3)]
+    return raised(parts, {"": 0, "raised": 8, "seated": -4}[place])
 
 
 def carried(high: bool = False) -> list[Part]:
-    """The end of an arm that comes from the trunk to the north and holds the crown from below."""
-    return raised([_wood((6.5, 9.5), (3, 6), (0, 6))], 8 * high)
+    """The end of an arm that comes from the trunk to the north, rises and forks inside the leaves."""
+    return raised([_wood((6.5, 9.5), (3, 6), (0, 5)), _wood((5.5, 7.5), (4, 9), (4, 6.5)), _wood((8.5, 10.5), (5, 11), (3.5, 6))], 8 * high)
 
 
 def crystal(age: int) -> list[Part]:
@@ -625,7 +657,8 @@ def _bough_state(p: Plant) -> Json:
 
 
 def _tier_state(p: Plant) -> Json:
-    parts = [{"when": {"size": size, "place": place}, "apply": _use(f"{p.id}_{size}" + ("" if place == "hanging" else f"_{place}"))} for size in ("large", "small") for place in ("hanging", "raised", "seated")]
+    turned_by_place = lambda name: [_use(name, y) for y in (0, 90, 180, 270)]   # the game picks one
+    parts = [{"when": {"size": size, "place": place}, "apply": turned_by_place(f"{p.id}_{size}" + ("" if place == "hanging" else f"_{place}"))} for size in ("large", "small") for place in ("hanging", "raised", "seated")]
     return {"multipart": parts + [{"when": {"place": place, way: "true"}, "apply": _use(f"{p.id}_arm" + "_high" * (place == "raised"), y)} for place in ("hanging", "raised") for way, y in NORTH.items()]}
 
 
