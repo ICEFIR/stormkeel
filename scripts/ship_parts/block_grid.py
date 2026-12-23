@@ -106,6 +106,7 @@ KINDS: dict[str, Kind] = {
     "fence": Kind("oak_dk", other="minecraft:dark_oak_fence"),
     "grate": Kind("iron_dk", other="neutron:riveted_iron_trapdoor"),
     "door": Kind("timber", other="minecraft:spruce_door"),
+    "door_dk": Kind("oak_dk", other="minecraft:dark_oak_door"),
     "shutter": Kind("timber", other="minecraft:spruce_trapdoor"),
     "lantern": Kind("lamp", other="minecraft:lantern"),
     "chain": Kind("chain", other="minecraft:chain"),
@@ -407,7 +408,7 @@ class Blocks:
             return not bend.startswith("outer") and back == 0 or bend == "inner_left" and back == 3 or bend == "inner_right" and back == 1
         if b.shape == "half":
             return back == 0
-        return b.shape == "cube" or b.kind in ("door", "shutter") and back == 0
+        return b.shape == "cube" or b.kind in ("door", "door_dk", "shutter") and back == 0
 
     def firm(self, cell: Cell, f: int) -> bool:
         """Whether something can be fixed to side f of a block: it fills part of that side, joined to its neighbours as it is. Lava holds nothing."""
@@ -480,7 +481,7 @@ def _state(b: Block, links: dict[str, str]) -> str:
         s |= {"facing": COMPASS[(b.facing + 2) % 4], "half": "upper" if b.top else "lower"}
     elif b.kind in FITTED and "axis" not in s:
         s["facing"] = "down" if b.top else "up"
-    elif b.kind == "door":
+    elif b.kind in ("door", "door_dk"):
         s |= {"facing": COMPASS[b.facing], "half": "upper" if b.top else "lower"}
     elif b.kind == "shutter":
         s |= {"facing": COMPASS[b.facing], "open": "true"}
@@ -579,7 +580,7 @@ def _outline(b: Block, links: dict[str, str]) -> list[tuple[Box, str]]:
     elif b.kind == "grate":  # closed iron trapdoor, level with the deck
         z = (13 * p, 1)
         parts = [((full, (y * p, (y + 3) * p), z), tile) for y in (0, 13)] + [((((x * p), (x + 2) * p), full, z), tile) for x in (0, 4, 7, 10, 14)]
-    elif b.kind == "door":
+    elif b.kind in ("door", "door_dk"):
         parts = [((full, (13 * p, 1), full), tile)] + [(((p, 1 - p), (12.4 * p, 13 * p), (z * p, (z + 1.5) * p)), "iron_dk") for z in (3, 11)]
     elif b.kind == "shutter":  # an open trapdoor folded flat against the wall behind it
         parts = [((full, (13 * p, 1), full), tile), (((3 * p, 13 * p), (12.4 * p, 13 * p), (7 * p, 9 * p)), "iron_dk")]

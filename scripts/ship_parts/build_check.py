@@ -415,7 +415,8 @@ def unheld(cells: dict[Cell, str]) -> list[Cell]:
         plain, kin, s = read(cells[cell])
         if kin == "thing":
             axis, way = (2, 1) if FURNITURE[plain].held == "floor" else WAYS[s["facing"]]
-            return carries(cell, axis, -way)
+            under = cells.get(beside(cell, 2, -1), "")
+            return carries(cell, axis, -way) or s.get("sunk", "0") != "0" and bool(under) and read(under)[1] == "slab"   # let down onto half a block
         if kin in ("line", "half_line"):  # each of its strands for itself: one that falls off leaves another block behind
             faces = [s["face"]] if kin == "half_line" else [way for way in WAYS if s[way] == "true"]
             return bool(faces) and all((n := beside(cell, *WAYS[face])) in cells and surface(cells[n], face) for face in faces)
