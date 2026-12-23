@@ -468,7 +468,9 @@ def check_texture_sizes(textures: Path) -> list[str]:
 
     From 128 upwards it needs a reason in `faction_blocks.LARGE`, and 512 is for one single picture on a model, not for blocks that repeat.
     """
-    repeats = {*faction_blocks.shipped_tiles(), *faction_blocks.joined_names(), *WIDE, *LAVA, *WATER}
+    tiles = faction_blocks.shipped_tiles()
+    repeats = {*tiles, *faction_blocks.joined_names(), *WIDE, *LAVA, *WATER}
+    plain = {name for name, tile in tiles.items() if len({ink for row in tile.rows for ink in row}) == 1}   # one color all over shows no pixels, so it fits beside any size
     errors, pixels = [], {}
     for png in sorted(textures.rglob("*.png")):
         where = f"{png.relative_to(textures.parent)}"
@@ -487,7 +489,7 @@ def check_texture_sizes(textures: Path) -> list[str]:
             errors.append(f"{where}: {size} pixels a block need a reason in faction_blocks.LARGE")
         if size == 512 and png.stem in repeats:
             errors.append(f"{where}: 512 pixels a block are for one single picture on a model, not for blocks that repeat")
-        if png.parent.name == "block":
+        if png.parent.name == "block" and png.stem not in plain:
             pixels[png.stem] = size
     for family in families():
         sizes = {t: pixels[t] for t in sorted(family) if t in pixels}

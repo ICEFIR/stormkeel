@@ -70,7 +70,7 @@ class TextureSizes(unittest.TestCase):
     def test_a_family_has_pixels_of_one_size(self) -> None:
         self.assertEqual([], self.errors(("block/red_canvas", 32, 32), ("block/red_canvas_seam", 32, 32), ("block/riveted_iron", 16, 16)))
         for one, other in (("block/red_canvas", ("block/red_canvas_seam", 32, 32)), ("block/faeglass", ("block/faeglass_joined", 512, 512)), ("block/crystal_blade_bud", ("block/crystal_blade_tip", 64, 64)),
-                           ("block/hearth_window", ("block/lantern_side", 32, 32)), ("block/sash_paint", ("block/sash_glass", 32, 32))):
+                           ("block/hearth_window", ("block/lantern_side", 32, 32)), ("block/petal_glass_calm", ("block/petal_glass_vein_left_1_calm", 32, 32))):
             (found,) = self.errors((one, 16, 16), other)
             self.assertIn("one family have pixels of different size", found, one)
 
@@ -85,6 +85,9 @@ class TextureSizes(unittest.TestCase):
             (found,) = self.errors(*pictures)
             self.assertIn("models/block/tree.json: one model has pixels of different size: bark 64, blossom 32", found)
             self.assertEqual([], self.errors(pictures[0], ("block/blossom", 64, 64)))
+        # A plain color shows no pixels.
+        (models / "tree.json").write_text(json.dumps({"textures": {"rim": "neutron:block/gold_plain", "wood": "neutron:block/bark"}}))
+        self.assertEqual([], self.errors(pictures[0], ("block/gold_plain", 16, 16)))
         # Neither the particles nor a texture of the game itself count.
         (models / "tree.json").write_text(json.dumps({"textures": {"particle": "neutron:block/blossom", "wood": "neutron:block/bark", "soil": "minecraft:block/dirt"}}))
         self.assertEqual([], self.errors(*pictures))
