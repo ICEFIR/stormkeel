@@ -13,8 +13,9 @@ import numpy as np
 
 BLOCK, WIDE = 32, 8                 # pixels of a block, and blocks after which the picture repeats
 PLATE = (4, 2)                      # blocks of a plate, along and up
-METALS = {"dark_iron": (0.242, 0.215, 0.194), "dark_bronze": (0.272, 0.187, 0.110), "worn_iron": (0.291, 0.262, 0.238), "old_bronze": (0.225, 0.158, 0.106)}
+METALS = {"dark_iron": (0.242, 0.215, 0.194), "dark_bronze": (0.348, 0.228, 0.123), "worn_iron": (0.291, 0.262, 0.238), "old_bronze": (0.288, 0.193, 0.114)}
 JOINT, SEAM = 0.55, 0.52            # darkness of a joint between two plates, and of the outermost line of the rim
+BRONZE = ("dark_bronze", "old_bronze")   # smoother than iron, with a brighter upper edge: long dark strokes would read as the grain of wood
 LIT = {"up": 1.55, "left": 1.30, "right": 0.84, "down": 0.72}   # second line of the rim: light falls from above and from the left
 RIVET = ((0, 0, 1.34), (1, 0, 1.18), (0, 1, 1.12), (1, 1, 0.66), (2, 1, 0.80), (1, 2, 0.74))   # its pixels and their shares of the plate's tone
 
@@ -23,6 +24,15 @@ Ink = Callable[[str, int, int], "tuple[int, int, int, int] | None"]
 
 def _color(metal: str, share: np.ndarray | float) -> np.ndarray:
     return np.clip(np.asarray(share)[..., None] * METALS[metal] * 255 + 0.5, 0, 255).astype(np.uint8)
+
+
+def _dents(shares: np.ndarray, count: int, rng: np.random.Generator) -> None:
+    """Marks of the hammer on bronze: small round dents, each a touch lighter above and darker below."""
+    size = len(shares)
+    for _ in range(count):
+        x, y, k = rng.integers(size), rng.integers(size), rng.choice((0.02, 0.03))
+        for row, half, share in ((0, 1, 1 + k), (1, 2, 1 + k / 2), (2, 1, 1 - k)):
+            shares[(y + row) % size, (x + np.arange(-half, half + 1)) % size] = share
 
 
 def _strokes(shares: np.ndarray, count: int, rng: np.random.Generator) -> None:
@@ -36,13 +46,13 @@ def _strokes(shares: np.ndarray, count: int, rng: np.random.Generator) -> None:
 
 
 @functools.cache
-def _shares() -> np.ndarray:
+def _shares(bronze: bool) -> np.ndarray:
     """The picture as shares of the metal's own color."""
     size, (w, h), rng = BLOCK * WIDE, (PLATE[0] * BLOCK, PLATE[1] * BLOCK), np.random.default_rng(7)
     rows, along = size // h, size // w
     tones = rng.permutation(np.linspace(0.94, 1.05, rows * along))
     out = np.ones((size, size))
-    _strokes(out, 620, rng)
+    (_dents if bronze else _strokes)(out, 620, rng)
     for n, tone in enumerate(tones):
         row, place = divmod(n, along)
         ys, xs = (row * h + np.arange(h)) % size, (place * w + row % 2 * w // 2 + np.arange(w)) % size
@@ -52,7 +62,9 @@ def _shares() -> np.ndarray:
         plate[:, -1] *= 0.88
         plate[-1] *= 0.80
         plate[:, 1] *= 1.20
-        plate[1] *= np.where((np.arange(w) * 5 + row * 11) % 23 < 15, 1.42, 1.22)
+        plate[1] *= np.where((np.arange(w) * 5 + row * 11) % 23 < 15, *((1.60, 1.40) if bronze else (1.42, 1.22)))
+        if bronze:
+            plate[2] *= 1.15
         plate[0] = plate[:, 0] = JOINT
         for left in range(8, w, 16):
             for top in (5, h - 7):
@@ -64,7 +76,7 @@ def _shares() -> np.ndarray:
 
 def picture(metal: str) -> np.ndarray:
     """Rows from the top, 256 x 256 x 3, from 0 to 255."""
-    return _color(metal, _shares())
+    return _color(metal, _shares(metal in BRONZE))
 
 
 def ink(metal: str) -> Ink:
@@ -72,14 +84,14 @@ def ink(metal: str) -> Ink:
     def at(side: str, depth: int, along: int) -> tuple[int, int, int, int] | None:
         if depth > 1:
             return None
-        return (*_color(metal, LIT[side] if depth else SEAM).tolist(), 255)
+        return (*_color(metal, SEAM if not depth else 1.75 if side == "up" and metal in BRONZE else LIT[side]).tolist(), 255)
     return at
 
 
 def tile(metal: str) -> np.ndarray:
     """One small plate of 32 x 32 with its own edge and four rivets, for teeth and other parts that turn."""
     out, last = np.ones((BLOCK, BLOCK)), BLOCK - 1
-    _strokes(out, 9, np.random.default_rng(3))
+    (_dents if metal in BRONZE else _strokes)(out, 9, np.random.default_rng(3))
     for depth, share in ((2, {"up": 1.16, "left": 1.08, "right": 0.94, "down": 0.88}), (1, LIT), (0, dict.fromkeys(LIT, SEAM))):
         inner = slice(depth, last - depth + 1)
         out[inner, depth], out[inner, last - depth] = share["left"], share["right"]
