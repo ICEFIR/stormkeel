@@ -33,6 +33,9 @@ import net.minecraft.core.Vec3i;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestSequence;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.InteractionHand;
@@ -51,6 +54,8 @@ import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.border.WorldBorder;
+import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.chunk.storage.ChunkSerializer;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructurePlaceSettings;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate;
 import net.minecraft.world.level.material.PushReaction;
@@ -422,6 +427,35 @@ public final class OrnamentGameTests {
             }
             clear(helper);
         }).thenSucceed();
+    }
+
+    /** With its wall in the next chunk nothing changes in the sign's own when that goes; still the look to come must be saved with it, else the sign would hang there for good. */
+    @GameTest(template = "empty", batch = "signs_border", timeoutTicks = 60)
+    public static void aLookAcrossAChunkBorderIsSaved(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos inside = helper.absolutePos(MIDDLE).above(20);
+        GameTestSequence steps = helper.startSequence();
+        for (Direction side : List.of(Direction.EAST, Direction.SOUTH)) {
+            BlockPos at = side == Direction.EAST ? new BlockPos(inside.getX() & ~15, inside.getY(), inside.getZ()) : new BlockPos(inside.getX(), inside.getY(), inside.getZ() & ~15), wall = at.relative(side.getOpposite());
+            steps.thenExecute(() -> {
+                signs(level, at);
+                level.setBlock(wall, Blocks.STONE.defaultBlockState(), QUIET);
+                level.setBlock(at, sign(0, side), QUIET);
+                LevelChunk own = level.getChunkAt(at);
+                helper.assertTrue(own != level.getChunkAt(wall), "both lie in one chunk");
+                own.setUnsaved(false);   // as after the game has been saved
+                level.setBlock(wall, Blocks.STONE_BRICKS.defaultBlockState(), Block.UPDATE_ALL);
+                helper.assertTrue(!own.isUnsaved() && !level.getBlockTicks().hasScheduledTick(at, SIGNS.getFirst()), "another wall is nothing to look at");
+                level.setBlock(wall, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
+                helper.assertTrue(level.getBlockTicks().hasScheduledTick(at, SIGNS.getFirst()) && own.isUnsaved(), "the look to the " + side + " is not saved");
+                ListTag kept = ChunkSerializer.write(level, own).getList("block_ticks", Tag.TAG_COMPOUND);
+                helper.assertTrue(kept.stream().map(CompoundTag.class::cast).anyMatch(t -> new BlockPos(t.getInt("x"), t.getInt("y"), t.getInt("z")).equals(at)), "the saved chunk has no look at " + at + ": " + kept);
+            }).thenIdle(6).thenExecute(() -> {
+                int fell = signs(level, at);
+                helper.assertTrue(level.getBlockState(at).isAir() && fell == 1, "without its wall in the next chunk: " + level.getBlockState(at) + ", dropped " + fell);
+            });
+        }
+        steps.thenSucceed();
     }
 
     /** `/fill`, structures and their undoing set blocks in any order and take a wall away for a moment: nothing drops while it comes back in the same tick or the next. */
