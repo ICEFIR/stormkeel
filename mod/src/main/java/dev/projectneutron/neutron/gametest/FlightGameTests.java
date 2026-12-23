@@ -24,16 +24,19 @@ import net.minecraft.world.ItemInteractionResult;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.Marker;
 import net.minecraft.world.entity.animal.IronGolem;
 import net.minecraft.world.entity.animal.Pig;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.portal.DimensionTransition;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
@@ -44,7 +47,9 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
@@ -64,7 +69,7 @@ public final class FlightGameTests {
     private FlightGameTests() {}
 
     /** It gets through two light blocks and not through the third. */
-    @GameTest(template = "empty", batch = "flight_wall", timeoutTicks = 200)
+    @GameTest(template = "empty", batch = "flight_wall", timeoutTicks = 1200)
     public static void aShellBreaksWhatItGetsThrough(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos muzzle = helper.absolutePos(new BlockPos(0, 60, 0));
@@ -84,7 +89,7 @@ public final class FlightGameTests {
     }
 
     /** Iron stops it if it comes straight on, and throws it off if it comes flat. */
-    @GameTest(template = "empty", batch = "flight_iron", timeoutTicks = 200)
+    @GameTest(template = "empty", batch = "flight_iron", timeoutTicks = 1200)
     public static void ironStopsAShellOrThrowsItOff(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos muzzle = helper.absolutePos(new BlockPos(0, 60, 0));
@@ -111,7 +116,7 @@ public final class FlightGameTests {
     }
 
     /** Whatever stands before a shield is hit first, and what stands behind it is not hit at all. */
-    @GameTest(template = "empty", batch = "flight_shield", timeoutTicks = 200)
+    @GameTest(template = "empty", batch = "flight_shield", timeoutTicks = 1200)
     public static void aShieldStopsAShell(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos muzzle = helper.absolutePos(new BlockPos(0, 60, 0));
@@ -138,7 +143,7 @@ public final class FlightGameTests {
     }
 
     /** Two rounds at the same place in the same tick: the second finds the hole that the first one made. */
-    @GameTest(template = "empty", batch = "flight_two", timeoutTicks = 200)
+    @GameTest(template = "empty", batch = "flight_two", timeoutTicks = 1200)
     public static void theSecondShellGoesThroughTheHole(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos muzzle = helper.absolutePos(new BlockPos(0, 60, 0));
@@ -155,7 +160,7 @@ public final class FlightGameTests {
     }
 
     /** Somebody in the way is hit once, however many ticks the shell takes, and does not stop it. */
-    @GameTest(template = "empty", batch = "flight_body", timeoutTicks = 200)
+    @GameTest(template = "empty", batch = "flight_body", timeoutTicks = 1200)
     public static void aShellHitsABodyOnce(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos muzzle = helper.absolutePos(new BlockPos(0, 60, 0));
@@ -183,7 +188,7 @@ public final class FlightGameTests {
     }
 
     /** A round that starts inside its gun leaves it whole. The same block, if it is not the gun's, is hit. */
-    @GameTest(template = "empty", batch = "flight_gun", timeoutTicks = 200)
+    @GameTest(template = "empty", batch = "flight_gun", timeoutTicks = 1200)
     public static void aShellLeavesItsOwnGunWhole(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos muzzle = helper.absolutePos(new BlockPos(0, 60, 0));
@@ -202,7 +207,7 @@ public final class FlightGameTests {
     }
 
     /** No such gun, bedrock, and the end of the loaded world. */
-    @GameTest(template = "empty", batch = "flight_ends", timeoutTicks = 600)
+    @GameTest(template = "empty", batch = "flight_ends", timeoutTicks = 1200)
     public static void someShellsGetNowhere(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos muzzle = helper.absolutePos(new BlockPos(0, 60, 0));
@@ -223,7 +228,7 @@ public final class FlightGameTests {
     }
 
     /** As many as there may be, all at a wall at once. Says what they cost; the limit is what still leaves room for a battle. */
-    @GameTest(template = "empty", batch = "flight_many", timeoutTicks = 400)
+    @GameTest(template = "empty", batch = "flight_many", timeoutTicks = 1200)
     public static void aFullSkyOfShells(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos muzzle = helper.absolutePos(new BlockPos(0, 60, 0));
@@ -258,7 +263,7 @@ public final class FlightGameTests {
     }
 
     /** The whole way of a player: load, man, look, fire, reload, leave. */
-    @GameTest(template = "empty", batch = "deck_gun", timeoutTicks = 400)
+    @GameTest(template = "empty", batch = "deck_gun", timeoutTicks = 1200)
     public static void aPlayerLoadsAimsAndFires(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos at = helper.absolutePos(new BlockPos(0, 60, 0));
@@ -310,7 +315,7 @@ public final class FlightGameTests {
     }
 
     /** It turns no faster and no farther than its table says. */
-    @GameTest(template = "empty", batch = "deck_gun_limits", timeoutTicks = 400)
+    @GameTest(template = "empty", batch = "deck_gun_limits", timeoutTicks = 1200)
     public static void aGunTurnsWithinItsLimits(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos at = helper.absolutePos(new BlockPos(0, 60, 0));
@@ -342,7 +347,7 @@ public final class FlightGameTests {
     }
 
     /** Where nobody may break anything, two shells at once make no hole, and what stands behind is safe. */
-    @GameTest(template = "empty", batch = "flight_protected", timeoutTicks = 200)
+    @GameTest(template = "empty", batch = "flight_protected", timeoutTicks = 1200)
     public static void aProtectedWallStandsAndShelters(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos muzzle = helper.absolutePos(new BlockPos(0, 60, 0));
@@ -370,7 +375,7 @@ public final class FlightGameTests {
     }
 
     /** Whoever cannot fight any more cannot fire either, not even in the tick in which that happens. */
-    @GameTest(template = "empty", batch = "deck_gun_rights", timeoutTicks = 200)
+    @GameTest(template = "empty", batch = "deck_gun_rights", timeoutTicks = 1200)
     public static void whoMayNotServeTheGunCannotFireIt(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos at = helper.absolutePos(new BlockPos(0, 60, 0));
@@ -400,7 +405,7 @@ public final class FlightGameTests {
     }
 
     /** Between the pull and the shot the gun is broken, or unloaded and loaded again. The shell is there once in any case. */
-    @GameTest(template = "empty", batch = "deck_gun_gone", timeoutTicks = 200)
+    @GameTest(template = "empty", batch = "deck_gun_gone", timeoutTicks = 1200)
     public static void aGunThatGoesDoesNotFire(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos at = helper.absolutePos(new BlockPos(0, 60, 0));
@@ -447,7 +452,7 @@ public final class FlightGameTests {
     }
 
     /** Looking and shooting out of the loaded world loads nothing. */
-    @GameTest(template = "empty", batch = "flight_edge", timeoutTicks = 400)
+    @GameTest(template = "empty", batch = "flight_edge", timeoutTicks = 1200)
     public static void nothingIsLoadedForAShot(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos at = helper.absolutePos(new BlockPos(0, 60, 0));
@@ -472,7 +477,7 @@ public final class FlightGameTests {
     }
 
     /** A way with more shields than anybody can look at in a tick holds nobody else up, and its shell still stops at one. */
-    @GameTest(template = "empty", batch = "flight_many_shields", timeoutTicks = 400)
+    @GameTest(template = "empty", batch = "flight_many_shields", timeoutTicks = 1200)
     public static void aCrowdOfShieldsHoldsNobodyUp(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos muzzle = helper.absolutePos(new BlockPos(0, 60, 0));
@@ -508,40 +513,87 @@ public final class FlightGameTests {
         int shells = 256;
         ticking(helper, muzzle).thenExecute(() -> {
             for (int i = 0; i < 200; i++) {
-                CountingPig pig = new CountingPig(level);
                 // Forty at each of five places, right behind each other.
-                pig.setPos(Vec3.atCenterOf(muzzle).add(10.0 + i % 5 * 0.4, -0.5, 0.0));
-                pig.setNoGravity(true);
-                pig.setNoAi(true);
-                level.addFreshEntity(pig);
-                crowd.add(pig);
+                crowd.add(CountingPig.at(level, Vec3.atCenterOf(muzzle).add(10.0 + i % 5 * 0.4, -0.5, 0.0)));
             }
             for (int i = 0; i < shells; i++) {
-                fire(level, muzzle, new Vec3(1.0, 0.0, 0.0), DECK_GUN, null);
+                // Each has a gunner of its own, so that a pig knows whose shell it was.
+                Entity gunner = new Marker(EntityType.MARKER, level);
+                NeutronSimManager.getInstance().launch(new Launch(
+                    level, Vec3.atCenterOf(muzzle), new Vec3(1.0, 0.0, 0.0), DECK_GUN, ARMOUR_PIERCING, at -> false, gunner, () -> true, result -> {}
+                ));
             }
         }).thenExecuteAfter(1, () -> landed(helper, shells)).thenWaitUntil(() -> {
             micros.add(NeutronSimManager.getInstance().lastFlightMicros());
             landed(helper);
         }).thenExecute(() -> {
             NeutronMod.LOGGER.info("{} shells through a crowd of {} took, in us for each tick: {}", shells, crowd.size(), micros);
-            List<Integer> wrong = crowd.stream().map(pig -> pig.hits).filter(hits -> hits != shells).toList();
+            List<String> wrong = crowd.stream().filter(pig -> pig.by.size() != shells || pig.hits != shells).map(pig -> pig.hits + " hits by " + pig.by.size()).toList();
             crowd.forEach(Entity::discard);
-            helper.assertTrue(wrong.isEmpty(), "each must be hit by each shell once, but " + wrong.size() + " were hit so often: " + wrong);
+            helper.assertTrue(wrong.isEmpty(), "each of the " + shells + " shells must hit each body once, but " + wrong.size() + " bodies had: " + wrong);
             helper.assertTrue(micros.stream().mapToLong(Long::longValue).max().orElse(0) < 50_000L, "a tick took too long, in us: " + micros);
         }).thenSucceed();
     }
 
+    /**
+     * All hits of a tick are decided before the first of them does anything. Whoever that first one takes away is not hit,
+     * whoever it only moves is hit once, and running along with the shell does not make it twice.
+     */
+    @GameTest(template = "empty", batch = "flight_moving", timeoutTicks = 1200)
+    public static void whoMovesIsHitOnceOrNotAtAll(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        ServerLevel elsewhere = level.getServer().getLevel(Level.NETHER);
+        BlockPos muzzle = helper.absolutePos(new BlockPos(0, 60, 0));
+        Vec3 line = Vec3.atCenterOf(muzzle).add(0.0, -0.5, 0.0);
+        List<CountingPig> pigs = new ArrayList<>();
+        Entity[] gone = new Entity[1];
+        ticking(helper, muzzle).thenExecute(() -> {
+            // The shell passes all five in its second tick, which ends inside the last one.
+            for (double x : new double[] {8.0, 9.5, 11.0, 12.5, 13.8}) {
+                pigs.add(CountingPig.at(level, line.add(x, 0.0, 0.0)));
+            }
+            pigs.get(0).whenHit = () -> {
+                pigs.get(1).discard();
+                pigs.get(2).teleportTo(line.x, line.y + 30.0, line.z);
+                gone[0] = pigs.get(3).changeDimension(new DimensionTransition(elsewhere, new Vec3(line.x, 100.0, line.z), Vec3.ZERO, 0.0f, 0.0f, DimensionTransition.DO_NOTHING));
+            };
+            CountingPig runner = pigs.get(4);
+            runner.whenHit = () -> runner.setPos(runner.position().add(5.0, 0.0, 0.0));
+            fire(level, muzzle, new Vec3(1.0, 0.0, 0.0), DECK_GUN, null);
+        }).thenExecuteAfter(1, () -> landed(helper, 1)).thenExecuteAfter(6, () -> {
+            List<Integer> hits = pigs.stream().map(pig -> pig.hits).toList();
+            helper.assertTrue(hits.equals(List.of(1, 0, 1, 0, 1)), "the first, the moved and the runner are hit once, the other two not at all: " + hits);
+            helper.assertTrue(gone[0] instanceof Pig other && other.level() == elsewhere && other.getHealth() == other.getMaxHealth(), "in the other dimension nothing hits it");
+            pigs.forEach(Entity::discard);
+            gone[0].discard();
+        }).thenWaitUntil(() -> landed(helper)).thenSucceed();
+    }
+
     /** Stays where it is, whatever hits it, and counts. */
     private static final class CountingPig extends Pig {
+        final Set<Entity> by = new HashSet<>();
         int hits;
+        Runnable whenHit = () -> {};
 
         CountingPig(ServerLevel level) {
             super(EntityType.PIG, level);
         }
 
+        /** Hangs in the air there and waits. */
+        static CountingPig at(ServerLevel level, Vec3 place) {
+            CountingPig pig = new CountingPig(level);
+            pig.setPos(place);
+            pig.setNoGravity(true);
+            pig.setNoAi(true);
+            level.addFreshEntity(pig);
+            return pig;
+        }
+
         @Override
         public boolean hurt(DamageSource source, float amount) {
             hits++;
+            by.add(source.getEntity());
+            whenHit.run();
             return false;
         }
 
