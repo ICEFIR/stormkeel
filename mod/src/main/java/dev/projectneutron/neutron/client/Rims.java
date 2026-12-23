@@ -43,13 +43,18 @@ final class Rims {
             if (Math.abs(turn) < 1 - FLAT || Math.abs(new Vector3f(point).sub(corners.getFirst()).dot(normal)) > FLAT) {
                 return 0;
             }
+            return !around(point) ? 0 : turn > 0 ? 1 : -1;
+        }
+
+        /** Whether a point of its plane lies within its corners. */
+        private boolean around(Vector3f point) {
             for (int i = 0; i < corners.size(); i++) {
                 Vector3f from = corners.get(i), along = new Vector3f(corners.get((i + 1) % corners.size())).sub(from);
                 if (along.cross(new Vector3f(point).sub(from)).dot(normal) < 0) {
-                    return 0;
+                    return false;
                 }
             }
-            return turn > 0 ? 1 : -1;
+            return true;
         }
     }
 
@@ -127,6 +132,23 @@ final class Rims {
         }
     }
 
+    /**
+     * Whether the metal of this shape fills a point: then the first side that a line from there meets is seen from behind. Models leave out sides
+     * that lie buried in them, as stairs do under their high half, so a side against the point is not enough to look for.
+     */
+    private boolean fills(Vector3f point, Vector3f way) {
+        float nearest = Float.MAX_VALUE;
+        boolean leaves = false;
+        for (Side side : sides) {
+            float turn = side.normal().dot(way), far = new Vector3f(side.corners().getFirst()).sub(point).dot(side.normal()) / turn;
+            if (Math.abs(turn) > FLAT && far >= 0 && far < nearest && side.around(new Vector3f(way).mul(far).add(point))) {
+                nearest = far;
+                leaves = turn > 0;
+            }
+        }
+        return leaves;
+    }
+
     private BitSet[] beside(Rims other) {
         return known.computeIfAbsent(other, o -> {
             BitSet[] out = new BitSet[2 * AROUND];
@@ -141,6 +163,9 @@ final class Rims {
                         if (at != 0) {
                             (at > 0 ? on : before).set(m);
                         }
+                    }
+                    if (o.fills(new Vector3f(facing).mul(NEAR).add(point), facing)) {
+                        before.set(m);
                     }
                 }
                 out[place] = on;

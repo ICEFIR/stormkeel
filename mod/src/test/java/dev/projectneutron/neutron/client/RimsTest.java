@@ -1,14 +1,28 @@
 package dev.projectneutron.neutron.client;
 
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Objects;
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
 import net.minecraft.core.Direction;
+import org.joml.Quaternionf;
 import org.joml.Vector3f;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Which edges of a block's sides get a rim, from what stands around it. */
 class RimsTest {
@@ -112,6 +126,95 @@ class RimsTest {
         assertEquals(1, Arrays.stream(end).filter(tile -> tile >= Rims.SLANTS && tile < Rims.HALVES).count());
         assertEquals(0, Arrays.stream(end).filter(tile -> tile / 9 == Rims.RIGHT).count());
         assertEquals(2, Arrays.stream(end).filter(tile -> tile / 9 == Rims.DOWN).count());
+    }
+
+    /** A shape as its block state and the game's own model describe it, with only the sides that the model has. */
+    private static Rims shape(JsonObject variant) {
+        JsonObject model = json(variant.get("model").getAsString(), "models");
+        while (!model.has("elements")) {
+            model = model.has("base") ? model.getAsJsonObject("base") : model.has("shape") ? model.getAsJsonObject("shape") : json(model.get("parent").getAsString(), "models");
+        }
+        int x = variant.has("x") ? variant.get("x").getAsInt() : 0, y = variant.has("y") ? variant.get("y").getAsInt() : 0;
+        Quaternionf turn = new Quaternionf().rotateYXZ((float) Math.toRadians(-y), (float) Math.toRadians(-x), 0);
+        List<Rims.Side> sides = new ArrayList<>();
+        for (JsonElement one : model.getAsJsonArray("elements")) {
+            float[][] ends = {numbers(one, "from"), numbers(one, "to")};
+            for (Rims.Side side : box(ends[0][0], ends[0][1], ends[0][2], ends[1][0], ends[1][1], ends[1][2]).sides()) {
+                if (one.getAsJsonObject().getAsJsonObject("faces").has(side.face().getSerializedName())) {
+                    Vector3f way = turn.transform(side.face().step());
+                    sides.add(Rims.Side.of(Direction.getNearest(way.x, way.y, way.z), side.corners().stream().map(c -> turn.transform(new Vector3f(c).sub(0.5f, 0.5f, 0.5f)).add(0.5f, 0.5f, 0.5f)).toList()));
+                }
+            }
+        }
+        return new Rims(sides);
+    }
+
+    private static float[] numbers(JsonElement of, String name) {
+        JsonArray at = of.getAsJsonObject().getAsJsonArray(name);
+        return new float[] {at.get(0).getAsFloat() / 16, at.get(1).getAsFloat() / 16, at.get(2).getAsFloat() / 16};
+    }
+
+    private static JsonObject json(String id, String folder) {
+        String[] name = id.contains(":") ? id.split(":") : new String[] {"minecraft", id};
+        try (InputStream in = (name[0].equals("minecraft") ? Direction.class : RimsTest.class).getResourceAsStream("/assets/" + name[0] + "/" + folder + "/" + name[1] + ".json")) {
+            return JsonParser.parseReader(new InputStreamReader(Objects.requireNonNull(in, id), StandardCharsets.UTF_8)).getAsJsonObject();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    /** Which eighths of its space stairs fill, from the words of their state alone. */
+    private static boolean stairsFill(String state, Vector3f at) {
+        if (at.x < 0 || at.y < 0 || at.z < 0 || at.x > 1 || at.y > 1 || at.z > 1) {
+            return false;
+        }
+        if (at.y > 0.5f == state.contains("half=top")) {
+            return true;
+        }
+        Direction high = Stream.of(Direction.values()).filter(way -> state.contains("facing=" + way.getSerializedName())).findFirst().orElseThrow();
+        Direction side = state.contains("_left") ? high.getCounterClockWise() : high.getClockWise();
+        Vector3f from = new Vector3f(at).sub(0.5f, 0.5f, 0.5f);
+        boolean back = from.dot(high.step()) > 0, beside = from.dot(side.step()) > 0;
+        return state.contains("outer") ? back && beside : state.contains("inner") ? back || beside : back;
+    }
+
+    /** The game's stairs leave out sides that lie buried in them. Every turn of them, all round full and half plates: an edge stays open only where metal lies under it and none before it. */
+    @Test
+    void stairsCloseTheEdgesTheyStandBefore() {
+        JsonObject variants = json("neutron:dark_iron_stairs", "blockstates").getAsJsonObject("variants");
+        assertEquals(40, variants.size());
+        float[][] halves = {{0.25f, -1, 0}, {0.75f, -1, 1}, {2, 0.25f, 2}, {2, 0.75f, 5}, {0.25f, 2, 6}, {0.75f, 2, 7}, {-1, 0.25f, 0}, {-1, 0.75f, 3}};   // by edge: across, down, and the place of the tile
+        int closed = 0, open = 0;
+        for (String state : variants.keySet()) {
+            Rims stairs = shape(variants.getAsJsonObject(state));
+            for (Rims mine : List.of(CUBE, LOWER, UPPER)) {
+                for (Direction face : mine == CUBE ? Direction.values() : new Direction[] {mine == LOWER ? Direction.UP : Direction.DOWN}) {
+                    Vector3f right = PictureModel.right(face).step(), down = PictureModel.down(face).step(), out = face.step();
+                    for (int place = 0; place < Rims.AROUND; place++) {
+                        int x = place % 3 - 1, y = place / 9 - 1, z = place / 3 % 3 - 1;
+                        if (place == Rims.SELF) {
+                            continue;
+                        }
+                        List<Integer> lines = new ArrayList<>();
+                        int[] ended = new int[4];
+                        for (int i = 0; i < 8; i++) {
+                            float u = Math.clamp(halves[i][0], -0.02f, 1.02f), v = Math.clamp(halves[i][1], -0.02f, 1.02f);
+                            Vector3f at = new Vector3f(0.5f, 0.5f, 0.5f).add(new Vector3f(right).mul(u - 0.5f)).add(new Vector3f(down).mul(v - 0.5f)).add(new Vector3f(out).mul(mine == CUBE ? 0.5f : 0)).sub(x, y, z);
+                            boolean runs = stairsFill(state, new Vector3f(out).mul(-0.01f).add(at)) && !stairsFill(state, new Vector3f(out).mul(0.01f).add(at));
+                            if (!runs) {
+                                lines.add(9 * (i / 2) + (int) halves[i][2]);
+                                ended[i / 2]++;
+                            }
+                            closed += runs ? 0 : 1;
+                            open += runs ? 1 : 0;
+                        }
+                        int[] want = Arrays.stream(ended).anyMatch(n -> n == 1) ? lines.stream().mapToInt(n -> n).toArray() : new int[] {whole(IntStream.range(0, 4).filter(e -> ended[e] == 2).toArray())};
+                        assertArrayEquals(want, Arrays.stream(tiles(mine, face, x, y, z, stairs)).sorted().toArray(), state + " at " + x + " " + y + " " + z + " of " + face + (mine == CUBE ? " of a block" : " of a half"));
+                    }
+                }
+            }
+        }
+        assertTrue(open > 1000 && closed > open, open + " open, " + closed + " closed");
     }
 
     @Test

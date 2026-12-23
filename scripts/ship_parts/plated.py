@@ -111,9 +111,22 @@ def _on(s: Side, point: np.ndarray, facing: np.ndarray) -> int:
     turn = float(n @ facing)
     if abs(turn) < 1 - FLAT or abs(float((point - s.corners[0]) @ n)) > FLAT:
         return 0
-    if any(float(np.cross(np.subtract(b, a), point - a) @ n) < 0 for a, b in zip(s.corners, s.corners[1:] + s.corners[:1])):
-        return 0
-    return 1 if turn > 0 else -1
+    return 0 if not _around(s, point) else 1 if turn > 0 else -1
+
+
+def _around(s: Side, point: np.ndarray) -> bool:
+    """Whether a point of its plane lies within its corners."""
+    return all(float(np.cross(np.subtract(b, a), point - a) @ s.normal) >= 0 for a, b in zip(s.corners, s.corners[1:] + s.corners[:1]))
+
+
+def _fills(sides: tuple[Side, ...], point: np.ndarray, way: np.ndarray) -> bool:
+    """Whether the metal of a shape fills a point: then the first side that a line from there meets is seen from behind. Models leave out sides
+    that lie buried in them, as stairs do under their high half, so a side against the point is not enough to look for."""
+    nearest, leaves = np.inf, False
+    for s in sides:
+        if abs(turn := float(way @ s.normal)) > FLAT and 0 <= (far := float((np.array(s.corners[0]) - point) @ s.normal) / turn) < nearest and _around(s, point + far * way):
+            nearest, leaves = far, turn > 0
+    return leaves
 
 
 @cache
@@ -125,6 +138,8 @@ def _beside(mine: tuple[Side, ...], other: tuple[Side, ...], step: tuple[int, in
         for s in other:
             if at := _on(s, point, facing):
                 found[at < 0].add(m)
+        if _fills(other, point + NEAR * facing, facing):
+            found[1].add(m)
     return frozenset(found[0]), frozenset(found[1])
 
 

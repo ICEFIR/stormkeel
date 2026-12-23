@@ -68,6 +68,16 @@ class Rule(unittest.TestCase):
         self.assertEqual([sheets.HALVES + 30 + (1 | 4 | 8) - 1], tiles(LOWER, "south", {(1, 0, 0): LOWER}))
         self.assertEqual([9 * RIGHT + 2], [t for t in tiles(CUBE, "south", {(1, 0, 0): LOWER}) if 9 * RIGHT <= t < 9 * DOWN])
 
+    def test_stairs_leave_out_the_side_under_their_high_half(self) -> None:
+        """A half plate goes on over the low half of stairs, and ends where the high half stands beside it."""
+        low, high = box((0, 0, 0), (1, 0.5, 1)), tuple(s for s in box((0, 0.5, 0), (0.5, 1, 1)) if s.face != "down")   # as the game's model has them, high in the west
+        turned = tuple(plated.side(np.array([(1 - x, y, 1 - z) for x, y, z in s.corners])) for s in low + high)
+        self.assertEqual(whole(UP, RIGHT, DOWN, LEFT), tiles(LOWER, "up", {(1, 0, 0): low + high}))
+        self.assertEqual(whole(UP, DOWN, LEFT), tiles(LOWER, "up", {(1, 0, 0): turned}))
+        upside = lambda sides: tuple(plated.side(np.array([(x, 1 - y, 1 - z) for x, y, z in s.corners])) for s in sides)
+        self.assertEqual(whole(UP, RIGHT, DOWN, LEFT), tiles(upside(LOWER), "down", {(1, 0, 0): upside(low + high)}))
+        self.assertEqual(whole(UP, DOWN, LEFT), tiles(upside(LOWER), "down", {(1, 0, 0): upside(turned)}))
+
     def test_slopes(self) -> None:
         self.assertEqual(whole(UP, DOWN, LEFT), tiles(SLOPE, "up", {(1, 0, 0): SLOPE}))
         self.assertEqual(whole(RIGHT, DOWN, LEFT), tiles(SLOPE, "up", {(0, 1, -1): SLOPE}))

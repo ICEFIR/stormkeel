@@ -4,6 +4,7 @@ import com.google.gson.JsonDeserializationContext;
 import com.google.gson.JsonObject;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.VertexFormatElement;
+import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -145,7 +146,7 @@ public record RimModel(BlockModel base) implements IUnbakedGeometry<RimModel> {
             BlockState[] states = new BlockState[Rims.AROUND];
             boolean seen = false;
             for (int place : BESIDE) {
-                BlockState other = states[place] = level.getBlockState(put(at, pos, place));
+                BlockState other = states[place] = SubLevelAdapter.getNeighborState(level, pos, put(at, pos, place));
                 seen |= !other.isSolidRender(level, at);
             }
             if (!seen) {   // most blocks of a thick wall
@@ -154,7 +155,7 @@ public record RimModel(BlockModel base) implements IUnbakedGeometry<RimModel> {
             BlockModelShaper models = Minecraft.getInstance().getBlockRenderer().getBlockModelShaper();
             Rims[] around = new Rims[Rims.AROUND];
             for (int place = 0; place < Rims.AROUND; place++) {
-                BlockState other = place == Rims.SELF ? state : states[place] != null ? states[place] : level.getBlockState(put(at, pos, place));
+                BlockState other = place == Rims.SELF ? state : states[place] != null ? states[place] : SubLevelAdapter.getNeighborState(level, pos, put(at, pos, place));
                 around[place] = other == state ? rims : !other.isAir() && models.getBlockModel(other) instanceof Baked baked && baked.sheet == sheet ? baked.rims : null;
             }
             if (known.size() > MOST) {
