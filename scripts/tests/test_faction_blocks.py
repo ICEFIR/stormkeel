@@ -170,14 +170,15 @@ class FactionBlockTiles(unittest.TestCase):
                 if name in self.tiles and not name.endswith("_window") and not name.startswith("petal"):   # these are framed when alone too
                     self.assertEqual(draw(0).pixels(), self.tiles[name].pixels())
                 middle = draw(255).pixels()
-                wall = {(16 * x + i, 16 * y + j): ink for (x, y), k in mask.items() for j, row in enumerate(draw(k).pixels()) for i, ink in enumerate(row)}
+                size = len(middle)
+                wall = {(size * x + i, size * y + j): ink for (x, y), k in mask.items() for j, row in enumerate(draw(k).pixels()) for i, ink in enumerate(row)}
                 rim = {p for p in wall if any((p[0] + dx, p[1] + dy) not in wall for dx, dy in near)}
-                same = [p for p in rim if wall[p] == middle[p[1] % 16][p[0] % 16]]
+                same = [p for p in rim if wall[p] == middle[p[1] % size][p[0] % size]]
                 if name == "amberglass_pane":   # the one without a frame: only its streak in the corner differs from the middle
                     self.assertGreater(len(same), 0.8 * len(rim))
                 else:
                     self.assertTrue(not same or name.endswith("_glow") or name in ("hearth_window", "brass_window") and len(same) < len(rim) / 2, f"the edge has a gap at {same[:3]}")
-                self.assertEqual([], [p for p in wall if self._depth(p, wall, near) > 13 and wall[p] != middle[p[1] % 16][p[0] % 16]][:3], "a mark lies far inside")
+                self.assertEqual([], [p for p in wall if self._depth(p, wall, near) > 13 * size // 16 and wall[p] != middle[p[1] % size][p[0] % size]][:3], "a mark lies far inside")
 
     def test_a_plate_of_a_gun_has_one_bolt_in_each_corner_and_a_slope_one_at_each_end(self) -> None:
         base = fb.GUN_METALS["dark_iron"]
