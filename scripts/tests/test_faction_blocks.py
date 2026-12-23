@@ -183,6 +183,20 @@ class FactionBlockTiles(unittest.TestCase):
                 self.assertEqual(gen.sheet_image(sheet).tobytes(), im.convert("RGBA").tobytes(), f"{name}: run `just assets-gen`")
 
 
+    def test_wide_pictures_match_their_drawing_and_repeat_without_a_seam(self) -> None:
+        import numpy as np
+        from PIL import Image
+        self.assertEqual(set(gen.WIDE_SIZE), set(gen.wide_pictures()))
+        for name, want in gen.wide_pictures().items():
+            with Image.open(TEXTURES / f"{name}.png") as im:
+                self.assertEqual(gen.WIDE_SIZE[name], im.size)
+                self.assertTrue(np.array_equal(want, np.array(im.convert("RGB"))), f"{name}: run `just assets-gen`")
+            p = want.astype(float)
+            step = lambda a, b: abs(a - b).mean()
+            for q in (p, p.swapaxes(0, 1)):   # over the end of the picture it changes no more than between two blocks inside
+                inside = [step(q[k], q[k - 1]) for k in range(16, len(q), 16)]
+                self.assertLess(step(q[0], q[-1]), 1.2 * max(inside), name)
+
     def test_committed_lava_matches_the_drawing(self) -> None:
         """Three moments of each loop; the lake and its rim run in step, so that they line up."""
         from PIL import Image
@@ -313,7 +327,7 @@ class BuildingBlocks(unittest.TestCase):
 
     def test_every_tile_is_used_and_every_used_tile_is_drawn(self) -> None:
         used = {v.removeprefix("neutron:block/") for r in bb.resources().values() for v in r.get("textures", {}).values() if v.startswith("neutron:")}
-        self.assertEqual(set(fb.shipped_tiles()) | set(gen.LAVA), used)
+        self.assertEqual(set(fb.shipped_tiles()) | set(gen.LAVA) | set(gen.WIDE_SIZE), used)
 
     def test_copper_slabs_have_the_roof_top_of_their_full_block(self) -> None:
         models = {p.rsplit("/", 1)[1].removesuffix(".json"): r for p, r in bb.resources().items() if "/models/block/copper_shingle" in p}
