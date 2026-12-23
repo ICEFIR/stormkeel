@@ -1074,7 +1074,7 @@ def gun_plate(joined: int, base) -> Tile:
     each end, in the middle of its width; the slopes between the flat sides of a barrel are such plates."""
     tone = lambda k: rgba(tuple(k * c for c in base))
     rows = _forged_field()
-    out = [[tone({"b": 0.90, "d": 1.13}.get(k, 1.0)) for k in row] for row in rows]
+    out = [[tone({"b": 0.94, "d": 1.07}.get(k, 1.0)) for k in row] for row in rows]
     for y in range(N):
         for x in range(N):
             depth, side = _edge(joined, x, y)
@@ -1100,7 +1100,7 @@ def gun_slope_end(base) -> Tile:
     for y in range(N):
         for x in range(N):
             depth, side = min(((y - x) * 5 // 7, "up"), (x, "left"), (N - 1 - y, "down"))
-            out[y][x] = tone({"up": 1.34, "left": 1.12, "down": 0.58}[side] if depth <= 0 else (1.0, 1.0, 0.65, 1.27)[depth - 1] if depth < 5 else 1.0)
+            out[y][x] = tone({"up": 1.34, "left": 1.12, "down": 0.58}[side] if depth <= 0 else 0.65 if depth == 3 else 1.0)
     return _drawn(out)
 
 
