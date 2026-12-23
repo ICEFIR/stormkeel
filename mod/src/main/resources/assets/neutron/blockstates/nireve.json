@@ -1,0 +1,16 @@
+{
+  "variants": {
+    "open=0": {
+      "model": "neutron:block/nireve_0"
+    },
+    "open=1": {
+      "model": "neutron:block/nireve_1"
+    },
+    "open=2": {
+      "model": "neutron:block/nireve_2"
+    },
+    "open=3": {
+      "model": "neutron:block/nireve_3"
+    }
+  }
+}

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+from collections.abc import Callable
 import functools
 import hashlib
 import importlib
@@ -22,6 +23,8 @@ from pathlib import Path
 from typing import Any
 
 import building_blocks
+import fae_decor
+import fae_flora
 import faction_blocks
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -311,11 +314,7 @@ def build_textures() -> dict[str, Any]:
 
 def tile_image(tile: faction_blocks.Tile) -> Any:
     Image, _ = _pil()
-    img = Image.new("RGBA", (tile.size, tile.size))
-    for y, row in enumerate(tile.pixels()):
-        for x, color in enumerate(row):
-            img.putpixel((x, y), color)
-    return img
+    return Image.frombytes("RGBA", (tile.size, tile.size), bytes(v for row in tile.pixels() for color in row for v in color))
 
 
 def sheet_image(tiles: list[faction_blocks.Tile]) -> Any:
@@ -328,6 +327,14 @@ def sheet_image(tiles: list[faction_blocks.Tile]) -> Any:
     for i, tile in enumerate(tiles):
         img.paste(tile_image(tile), (size * (i % 16), size * (i // 16)))
     return img
+
+
+@functools.cache
+def joined_file(draw: Callable[[int], faction_blocks.Tile]) -> bytes:
+    """The picture of a block that joins, as a file. Drawing its 256 tiles takes long, so it is done once."""
+    file = io.BytesIO()
+    sheet_image([draw(k) for k in range(256)]).save(file, "PNG")
+    return file.getvalue()
 
 
 def write_tiling_sheet(out_path: Path) -> None:
@@ -589,8 +596,8 @@ def write_building_blocks(root: Path) -> None:
         (base / "assets" / "neutron" / "textures" / "block" / name).write_bytes(data)
     for name, picture in wide_pictures().items():
         _pil()[0].fromarray(picture).save(base / "assets" / "neutron" / "textures" / "block" / f"{name}.png", optimize=True)
-    for name, tiles in faction_blocks.joined_sheets().items():
-        sheet_image(tiles).save(base / "assets" / "neutron" / "textures" / "block" / f"{name}.png")
+    for name, draw in faction_blocks.JOINED.items():
+        (base / "assets" / "neutron" / "textures" / "block" / f"{name}_joined.png").write_bytes(joined_file(draw))
     for rel in sorted({*before["tags"], *now["tags"]}):
         path, ours = base / rel, now["tags"].get(rel, [])
         found = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
@@ -1149,6 +1156,8 @@ def generate_all(root: Path) -> None:
         lpath.parent.mkdir(parents=True, exist_ok=True)
         lpath.write_text(json.dumps(named, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     write_building_blocks(root)
+    fae_flora.write(root)
+    fae_decor.write(root)
 
     write_preview_atlas(textures, root / "docs" / "assets" / "concept" / "texture-atlas-preview.png")
     write_isometric_models_preview(models, textures, root / "docs" / "assets" / "concept" / "models-3d-preview.png")
@@ -1200,6 +1209,8 @@ def check_all(root: Path) -> list[str]:
                     errors.append(f"{model_file.relative_to(root)} texture `{key}`: missing `{tex_ref}`")
 
     errors += check_building_blocks(root)
+    errors += fae_flora.check(root)
+    errors += fae_decor.check(root)
 
     # 4. Verify every Blockbench mockup parses cleanly with valid cube elements and texture refs
     bb_files = sorted(bb_dir.glob("*.bbmodel")) if bb_dir.is_dir() else []

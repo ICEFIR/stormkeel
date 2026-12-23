@@ -1,0 +1,12 @@
+{
+  "parent": "minecraft:block/block",
+  "render_type": "minecraft:cutout",
+  "ambientocclusion": false,
+  "textures": {
+    "hedge": "neutron:block/fae_flora_hedge",
+    "particle": "neutron:block/fae_flora_hedge"
+  },
+  "elements": [
+    {"from": [0, 0, 0], "to": [16, 16, 16], "faces": {"down": {"uv": [0, 0, 16, 16], "texture": "#hedge", "cullface": "down"}, "up": {"uv": [0, 0, 16, 16], "texture": "#hedge", "cullface": "up"}, "north": {"uv": [0, 0, 16, 16], "texture": "#hedge", "cullface": "north"}, "south": {"uv": [0, 0, 16, 16], "texture": "#hedge", "cullface": "south"}, "west": {"uv": [0, 0, 16, 16], "texture": "#hedge", "cullface": "west"}, "east": {"uv": [0, 0, 16, 16], "texture": "#hedge", "cullface": "east"}}}
+  ]
+}

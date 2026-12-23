@@ -11,8 +11,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      # The game's own models lie in Git LFS. Only those: the whole store is far larger.
-      - run: git lfs install --local && git lfs pull --include "mod/src/main/resources/**"
+      # The game's own models and those its tests read lie in Git LFS. Only those: the whole store is far larger.
+      - run: git lfs install --local && git lfs pull --include "mod/src/main/resources/**,mod/src/test/resources/**"
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -21,7 +21,7 @@ jobs:
       - run: python3 -m pip install numpy pillow scipy
       - run: python3 scripts/docs-check.py
       - run: python3 scripts/generate_assets.py --check
-      - run: python3 -m unittest discover -s scripts/tests -v
+      - run: python3 scripts/run_tests.py
 
   rust-sim:
     name: Rust Sim (${{ matrix.os }})
@@ -46,8 +46,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      # The game's own models lie in Git LFS. Only those: the whole store is far larger.
-      - run: git lfs install --local && git lfs pull --include "mod/src/main/resources/**"
+      # The game's own models and those its tests read lie in Git LFS. Only those: the whole store is far larger.
+      - run: git lfs install --local && git lfs pull --include "mod/src/main/resources/**,mod/src/test/resources/**"
       - uses: dtolnay/rust-toolchain@stable
       - uses: actions/setup-java@v4
         with:

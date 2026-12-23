@@ -64,23 +64,28 @@ public final class MachineRenderer implements BlockEntityRenderer<MachineFootEnt
         if (faces == null) {
             return;
         }
-        Matrix4f[] places = foot.placesAt(faces.machine(), (double) foot.getLevel().getGameTime() + partial);
-        Seen[] seen = SEEN.compute(foot, (f, was) -> was != null && was.length == places.length ? was : new Seen[places.length]);
+        double tick = (double) foot.getLevel().getGameTime() + partial;
+        Matrix4f[] places = foot.placesAt(faces.machine(), tick);
+        int all = places.length + faces.machine().things().size();
+        Seen[] seen = SEEN.compute(foot, (f, was) -> was != null && was.length == all ? was : new Seen[all]);
         for (int i = 0; i < places.length; i++) {
-            Shape shape = faces.shape(i);
-            Matrix4f place = places[i];
-            Matrix3f turn = place.normal(new Matrix3f());
-            int lit = light(foot, seen, i, place, shape);
-            pose.pushPose();
-            pose.mulPose(place);
-            if (!shape.solid().isEmpty()) {
-                solid(foot, i, shape, turn, lit, pose, buffers);
-            }
-            if (!shape.clear().isEmpty()) {
-                write(shape.clear(), n -> shade(turn.transform(n, new Vector3f())), lit, pose.last(), buffers.getBuffer(RenderType.translucent()), MachineRenderer::sprite);
-            }
-            pose.popPose();
+            draw(foot, seen, i, faces.shape(i), places[i], pose, buffers);
         }
+        foot.thingsAt(places, tick).forEach((thing, place) -> draw(foot, seen, places.length + thing, faces.shapeOfThing(thing), place, pose, buffers));   // numbered behind the parts
+    }
+
+    private static void draw(MachineFootEntity foot, Seen[] seen, int i, Shape shape, Matrix4f place, PoseStack pose, MultiBufferSource buffers) {
+        Matrix3f turn = place.normal(new Matrix3f());
+        int lit = light(foot, seen, i, place, shape);
+        pose.pushPose();
+        pose.mulPose(place);
+        if (!shape.solid().isEmpty()) {
+            solid(foot, i, shape, turn, lit, pose, buffers);
+        }
+        if (!shape.clear().isEmpty()) {
+            write(shape.clear(), n -> shade(turn.transform(n, new Vector3f())), lit, pose.last(), buffers.getBuffer(RenderType.translucent()), MachineRenderer::sprite);
+        }
+        pose.popPose();
     }
 
     /** At rest a part is one mesh that carries its brightness. Turned, it is drawn side by side, each with one brightness for all of it. */

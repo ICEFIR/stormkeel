@@ -1,0 +1,10 @@
+{
+  "variants": {
+    "half=lower": {
+      "model": "neutron:block/rosalor_pearl_lower"
+    },
+    "half=upper": {
+      "model": "neutron:block/rosalor_pearl_upper"
+    }
+  }
+}
