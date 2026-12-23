@@ -66,7 +66,10 @@ def _lake(t: float) -> tuple[np.ndarray, ...]:
     vein = (0.40 * np.exp(-(broad / 0.09) ** 1.4) + 0.16 * np.exp(-(broad / 0.30) ** 2)) * alive  # a white-hot thread in a warm bed
     heat = deep + vein * (1 + 0.12 * grain)
     raft = coarse(_waves(x, y, 0, 9, (2, 5)) + 0.13 * _waves(x, y, 0, 10, (14, 24)) + 0.10 * grain)  # crust keeps its shape while it sways
-    return heat, raft, np.exp(-(np.abs(_waves(x, y, 0, 11, (6, 12))) / 0.08) ** 2), coarse(_soft(_waves(x, y, 0, 12, (10, 22)), -0.3, 1.2))
+    out = heat, raft, np.exp(-(np.abs(_waves(x, y, 0, 11, (6, 12))) / 0.08) ** 2), coarse(_soft(_waves(x, y, 0, 12, (10, 22)), -0.3, 1.2))
+    for a in out:
+        a.setflags(write=False)
+    return out
 
 
 def lake(t: float = 0.0, cold: float = 0.0) -> np.ndarray:

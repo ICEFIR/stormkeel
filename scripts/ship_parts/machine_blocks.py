@@ -186,6 +186,8 @@ class _Prisms:
     def __init__(self, rings: np.ndarray, ends: np.ndarray):
         self.rings, self.ends = rings, ends
         self.low, self.high = (np.column_stack([f(rings[..., 0], axis=1), f(ends, axis=1), f(rings[..., 1], axis=1)]) for f in (np.min, np.max))
+        if not len(ends):
+            return
         self.axis = int(np.argmax(self.high.max(0) - self.low.min(0)))  # along the longest way only a few blocks lie beside each other
         self.order = np.argsort(self.low[:, self.axis])
         self.sorted, self.widest = self.low[self.order, self.axis], (self.high - self.low)[:, self.axis].max()
@@ -200,6 +202,8 @@ class _Prisms:
 
     def pairs(self) -> Iterator[tuple[np.ndarray, np.ndarray]]:
         """All blocks that share matter or a face, as many pairs at a time as are asked in one go."""
+        if not len(self.ends):
+            return
         ends = np.searchsorted(self.sorted, self.high[self.order, self.axis] + 1)
         ways = ends - np.arange(len(ends)) - 1  # how many of those that begin later may reach each of them
         for i in np.split(np.arange(len(ends)), np.flatnonzero(np.diff(np.cumsum(ways) // 1_000_000)) + 1):
