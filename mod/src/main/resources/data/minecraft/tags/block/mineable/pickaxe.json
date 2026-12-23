@@ -119,6 +119,11 @@
     "neutron:umber_bronze_upright_slab",
     "neutron:amberglass",
     "neutron:amberglass_pane",
+    "neutron:gun_shell",
+    "neutron:chalk_marks",
+    "neutron:kettle",
+    "neutron:clearglass",
+    "neutron:mugs",
     "neutron:pearl",
     "neutron:pearl_stairs",
     "neutron:pearl_slab",
@@ -126,6 +131,7 @@
     "neutron:night_blue",
     "neutron:night_blue_upright_slab",
     "neutron:light_band",
-    "neutron:light_band_half"
+    "neutron:light_band_half",
+    "neutron:brass_sash_window"
   ]
 }
