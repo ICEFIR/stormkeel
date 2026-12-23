@@ -791,7 +791,7 @@ SHAPES: dict[str, Callable[[], dict[str, tuple[list[Part], float | None]]]] = {
     "orb": lambda: {"": (orb(), None)},
     "night": lambda: {f"_{step}": (night(step), None) for step in range(4)},
     "garland": lambda: {"": (garland(False), None), "_close": (garland(True), None)},
-    "hedge": lambda: {"": ([Box((0, 0, 0), (16, 16, 16), "hedge", 0, "all")], None), "_foot": ([Box((0, 0, 0), (16, 16, 16), "hedge_foot", 0, "all")], None)},
+    "hedge": lambda: {"": ([Box((0, 0, 0), (16, 16, 16), "hedge", 0, "all")], None), "_foot": ([Box((0, 0, 0), (16, 2, 16), "hedge_foot", 0, "all"), Box((0, 2, 0), (16, 16, 16), "hedge", 0, "all")], None)},
     "showpiece": lambda: {"_lower": (showpiece(), 0), "_upper": (showpiece(), 16)},
     "crystal": lambda: {"_bud": (crystal(0), None), "_growing": (crystal(1), None), "_ripe_lower": (crystal(2), 0), "_ripe_upper": (crystal(2), 16)},
 }
