@@ -151,11 +151,16 @@ public final class Moved {
 
     /** Somebody goes on their own beside, on or against boxes that stand still. Returns how far they get. */
     public static Vec3 walk(World world, List<Turned> boxes, AABB person, Vec3 way) {
+        return walk(world, world, boxes, person, way);
+    }
+
+    /** The same if the boxes push them back through another world than the one they walk in. */
+    static Vec3 walk(World world, World pushed, List<Turned> boxes, AABB person, Vec3 way) {
         AABB at = person;
         int bits = Math.max(1, (int) Math.ceil(way.length() / BIT));
         for (int i = 0; i < bits; i++) {
             AABB next = at.move(world.go(at, way.scale(1.0 / bits)));
-            AABB free = free(world, boxes, next);
+            AABB free = free(pushed, boxes, next);
             if (free == null && deep(boxes, next) <= deep(boxes, at)) {
                 free = next;   // who is caught may always get out by themselves
             }

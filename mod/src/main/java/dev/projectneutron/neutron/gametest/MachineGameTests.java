@@ -17,7 +17,10 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.decoration.ArmorStand;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.chunk.LevelChunk;
@@ -266,6 +269,30 @@ public final class MachineGameTests {
     @GameTest(template = "empty", batch = "machine_between_2", timeoutTicks = 300)
     public static void norIfThatOneWasThereFirst(GameTestHelper helper) {
         between(helper, false);
+    }
+
+    /** The way under the press is so low that one must crouch. Who lets go of the key there stays down, until the press is up again. */
+    @GameTest(template = "empty", batch = "machine_crouch", timeoutTicks = 200)
+    public static void nobodyStandsUpIntoAPart(GameTestHelper helper) {
+        MachineFootEntity foot = machine(helper);
+        Player player = helper.makeMockPlayer(GameType.SURVIVAL);
+        player.setPos(Vec3.atBottomCenterOf(foot.getBlockPos()).add(6, 0, 0));
+        Runnable tick = () -> {
+            player.tick();
+            player.tick();
+        };
+        player.setShiftKeyDown(true);
+        tick.run();
+        helper.assertTrue(player.getPose() == Pose.CROUCHING, "they must crouch, not " + player.getPose());
+        helper.startSequence().thenExecuteAfter(5, () -> send(helper, foot, "press", -2.4, 0.2)).thenExecuteAfter(20, () -> {
+            player.setShiftKeyDown(false);
+            tick.run();
+            helper.assertTrue(player.getPose() == Pose.CROUCHING, "under the press they must stay down, not go to " + player.getPose());
+            send(helper, foot, "press", 0, 0.2);
+        }).thenExecuteAfter(20, () -> {
+            tick.run();
+            helper.assertTrue(player.getPose() == Pose.STANDING, "now they must stand up, not stay in " + player.getPose());
+        }).thenSucceed();
     }
 
     /** Solid stone about the press, from so far below its floor to so far above; only the place under the press is free. */

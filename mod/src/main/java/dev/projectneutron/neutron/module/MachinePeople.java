@@ -195,13 +195,24 @@ public final class MachinePeople {
         return (float) Mth.wrapDegrees(Math.toDegrees(Math.atan2(-now.x, now.z) - Math.atan2(-before.x, before.z)));
     }
 
+    /** Whether a part is in the way of somebody who wants to be this high. Only what they would add counts: who stands is not made to crouch. */
+    public static boolean over(LivingEntity one, float height) {
+        AABB person = one.getBoundingBox();
+        if (height <= person.getYsize() || !counts(one)) {
+            return false;
+        }
+        AABB added = new AABB(person.minX, person.maxY, person.minZ, person.maxX, person.minY + height, person.maxZ);
+        return MachineNear.about(one.level(), added).stream().anyMatch(body -> Moved.cuts(body.solid(), added));
+    }
+
     /** How far somebody gets who walks this way. `blocks` says it for blocks alone, for where they are when it is asked. */
     public static Vec3 walk(Entity entity, Vec3 way, UnaryOperator<Vec3> blocks) {
         if (!(entity instanceof LivingEntity one) || entity instanceof ServerPlayer || !counts(one)) {
             return blocks.apply(way);   // the server takes a player's word for their own steps
         }
         AABB person = entity.getBoundingBox(), all = person.expandTowards(way).inflate(0.2);
-        List<Turned> solid = MachineNear.about(entity.level(), all).stream().flatMap(body -> body.solid().stream()).filter(box -> box.around().intersects(all)).toList();
+        List<MachineBody> about = MachineNear.about(entity.level(), all);
+        List<Turned> solid = about.stream().flatMap(body -> body.solid().stream()).filter(box -> box.around().intersects(all)).toList();
         if (solid.isEmpty()) {
             return blocks.apply(way);
         }
@@ -209,7 +220,7 @@ public final class MachinePeople {
             return Moved.walk((at, to) -> {
                 entity.setBoundingBox(at);
                 return blocks.apply(to);
-            }, solid, person, way);
+            }, blocks(entity, about, about.stream().map(body -> body.ship(false)).toList()), solid, person, way);   // `blocks` knows no ship's deck when a part pushes
         } finally {
             entity.setBoundingBox(person);
         }
