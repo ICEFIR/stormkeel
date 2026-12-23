@@ -329,6 +329,24 @@ class BuildingBlocks(unittest.TestCase):
         used = {v.removeprefix("neutron:block/") for r in bb.resources().values() for v in r.get("textures", {}).values() if v.startswith("neutron:")}
         self.assertEqual(set(fb.shipped_tiles()) | set(gen.LAVA) | set(gen.WIDE_SIZE), used)
 
+    def test_a_block_goes_without_smooth_light_only_for_a_reason(self) -> None:
+        """Without it the light jumps from block to block. A part may do so if it shines, and a whole model if it is named here."""
+        alone = {"clock_face": "thin layers, whose shadows on each other would look like dirt", "great_clock_face": "the same", "fishing_net": "loose cords with nothing solid behind"}
+        for path, r in bb.resources().items():
+            if "/models/block/" not in path:
+                continue
+            name = path.rsplit("/", 1)[1].removesuffix(".json")
+            if r.get("ambientocclusion") is False:
+                self.assertTrue(any(name.startswith(k) for k in alone), f"{name}: say here why its light is not smooth")
+            for e in r.get("elements", []):
+                extra = e.get("neoforge_data", {})
+                self.assertTrue(extra.get("ambient_occlusion", True) or extra.get("block_light", 0) > 0, f"{name}: a part without smooth light that does not shine")
+
+    def test_every_model_of_ours_begins_its_faces_in_one_place(self) -> None:
+        """`Faces.begin` asks for smooth light; a model that makes a face by itself can forget it."""
+        made = [p.name for p in (SCRIPTS.parent / "mod/src/main/java").rglob("*.java") if "new QuadBakingVertexConsumer(" in p.read_text(encoding="utf-8")]
+        self.assertEqual(["Faces.java"], made)
+
     def test_copper_slabs_have_the_roof_top_of_their_full_block(self) -> None:
         models = {p.rsplit("/", 1)[1].removesuffix(".json"): r for p, r in bb.resources().items() if "/models/block/copper_shingle" in p}
         faces = models["copper_shingle_upright_slab"]["elements"][0]["faces"]

@@ -133,11 +133,7 @@ public record PictureModel(int blocks, int light, @Nullable BlockModel shape) im
 
     /** One side of a full block with a part of a picture of `columns` by `rows` blocks; `right` and `down` say how it lies on that side. */
     static BakedQuad quad(Direction side, Direction right, Direction down, TextureAtlasSprite sprite, int column, int columns, int row, int rows, int light) {
-        QuadBakingVertexConsumer quad = new QuadBakingVertexConsumer();
-        quad.setSprite(sprite);
-        quad.setDirection(side);
-        quad.setShade(light == 0);
-        quad.setHasAmbientOcclusion(light == 0);   // off by default, and with it the light would jump from block to block
+        QuadBakingVertexConsumer quad = Faces.begin(sprite, side, light);
         Vector3f out = side.step();
         int[][] corners = right.step().cross(down.step()).dot(out) < 0 ? new int[][] {{0, 0}, {0, 1}, {1, 1}, {1, 0}} : new int[][] {{0, 0}, {1, 0}, {1, 1}, {0, 1}};   // counterclockwise from outside
         for (int[] corner : corners) {
