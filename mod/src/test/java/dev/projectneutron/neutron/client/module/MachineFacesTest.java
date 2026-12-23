@@ -138,8 +138,9 @@ class MachineFacesTest {
             refused("is no number", obj.replaceFirst("\nvt " + Pattern.quote(tile), "\nvt " + bad), mtl);
             refused("is no number", obj, mtl.replace("Ka 1 1 1", "Ka " + bad + " 1 1"));
         }
-        refused("not between 0 and 1", obj, mtl.replace("Ka 1 1 1", "Ka 1.2 1 1"));
-        refused("not between 0 and 1", obj, mtl.replace("Ka 1 1 1", "Ka -1 1 1"));
+        for (String bad : List.of("1.2", "1.01", "-0.01", "-1")) {
+            refused("not between 0 and 1", obj, mtl.replace("Ka 1 1 1", "Ka " + bad + " 1 1"));
+        }
         refused("has no area", obj + "o more\nusemtl iron\nf 1/1 1/1 1/1\n", mtl);
         refused("no material wood", obj + "o more\nusemtl wood\nf 1/1 2/2 3/3\n", mtl);
         refused("Made:block/glass", obj, mtl.replace("made:block/glass", "Made:block/glass"));

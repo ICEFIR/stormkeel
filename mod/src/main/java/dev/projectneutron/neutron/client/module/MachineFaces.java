@@ -74,8 +74,9 @@ record MachineFaces(Machine machine, Map<String, List<Face>> meshes, Map<String,
                     light = 0;
                 }
                 case "Ka" -> {
-                    light = Math.round(number(w[1]) * 15);
-                    check(light >= 0 && light <= 15, name + " shines with " + w[1] + ", which is not between 0 and 1");
+                    float shine = number(w[1]);
+                    light = Math.round(shine * 15);
+                    check(shine >= 0 && shine <= 1, name + " shines with " + w[1] + ", which is not between 0 and 1");
                 }
                 case "map_Kd" -> {
                     ResourceLocation texture = ResourceLocation.tryParse(w[1]);
