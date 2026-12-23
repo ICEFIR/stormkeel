@@ -37,8 +37,18 @@ public record ShipPose(Vec3 position, Quaterniond rotation, Vec3 pivot) {
         return (float) (Mth.atan2(forward.z, forward.x) * Mth.RAD_TO_DEG);
     }
 
-    /** Between two poses with the same pivot. */
+    /**
+     * Between two poses with the same pivot, the short way round. A turn of half a circle has two short ways: the signs of the
+     * two rotations tell which, so a rounding error must not change it, as it does in a plain slerp.
+     */
     public static ShipPose lerp(ShipPose from, ShipPose to, double t) {
-        return new ShipPose(from.position.lerp(to.position, t), from.rotation.slerp(to.rotation, t, new Quaterniond()), to.pivot);
+        Quaterniond turn = to.rotation.mul(from.rotation.conjugate(new Quaterniond()), new Quaterniond());
+        if (turn.w < -1.0e-9) {
+            turn.set(-turn.x, -turn.y, -turn.z, -turn.w);
+        }
+        double length = Math.sqrt(turn.x * turn.x + turn.y * turn.y + turn.z * turn.z);
+        double angle = 2.0 * Math.atan2(length, turn.w);
+        Quaterniond rotation = length == 0.0 ? new Quaterniond() : new Quaterniond().rotationAxis(angle * t, turn.x / length, turn.y / length, turn.z / length);
+        return new ShipPose(from.position.lerp(to.position, t), rotation.mul(from.rotation), to.pivot);
     }
 }

@@ -238,6 +238,8 @@ public final class SubLevelAdapter {
         /** So far may a straight piece be from the arc it stands for, in blocks. */
         private static final double PIECE_ERROR = 0.01;
         private static final int MAX_PIECES = 64;
+        /** Boxes this close touch: Minecraft says no if they only share a face, and rounding may part them. */
+        private static final double TOUCH = 1.0e-3;
         private static final Motion REST = new Motion(null, null, Vec3.ZERO);
 
         private final @Nullable Pose3dc now;
@@ -308,6 +310,11 @@ public final class SubLevelAdapter {
             return drift.length() + angle * Math.sqrt(x * x + y * y + z * z);
         }
 
+        /** Whether anything within these bounds may touch the box in this tick, if only with its face. The way counts twice, in case the bounds are still those of the tick before. */
+        boolean mayTouch(AABB bounds, AABB box) {
+            return bounds.inflate(2.0 * reach(bounds) + TOUCH).intersects(box);
+        }
+
         /** Into how many straight pieces the way of this point is cut: one, unless it swings about the axis. */
         public int pieces(Vec3 local) {
             if (angle == 0.0) {
@@ -345,10 +352,8 @@ public final class SubLevelAdapter {
         LongList near = new LongArrayList();
         for (ServerSubLevel subLevel : SubLevelContainer.getContainer(level).getAllSubLevels()) {
             if (!subLevel.isRemoved()) {
-                AABB bounds = subLevel.boundingBox().toMojang();
-                // Twice, in case the bounds are still those of the tick before.
-                double reach = 2.0 * new Motion(subLevel.logicalPose(), subLevel.lastPose(), Vec3.ZERO).reach(bounds);
-                if (bounds.inflate(reach).intersects(world)) {
+                Motion motion = new Motion(subLevel.logicalPose(), subLevel.lastPose(), Vec3.ZERO);
+                if (motion.mayTouch(subLevel.boundingBox().toMojang(), world)) {
                     near.add(idOf(level, subLevel));
                 }
             }
