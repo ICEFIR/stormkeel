@@ -24,6 +24,7 @@ from ship_parts.game_blocks import parse
 from ship_parts.game_mesh import MeshFace, faces
 from ship_parts.pictures import refuse_pointer
 
+COMPOSITE = "neoforge:composite"
 LINE = "neutron:line"  # thin lines join their neighbours; `lines` draws them
 RESOURCES = Path(__file__).resolve().parents[2] / "mod" / "src" / "main" / "resources"
 SIDE = ("side", "all", "texture", "wall", "pane", "north", "front", "bars", "edge", "particle")
@@ -250,8 +251,28 @@ class GameFiles:
             space, path = _split(name)
             data = self._json(space, "models", path)
             skin = data.get("textures", {}) | skin
+            if not elements and data.get("loader") == COMPOSITE:
+                extra, elements = self._pieces(name, data)
+                skin = extra | skin
             elements = elements or data.get("elements", [])
             name = data.get("parent", "")
+        return skin, elements
+
+    def _pieces(self, name: str, data: dict[str, Any]) -> tuple[dict[str, str], list[dict[str, Any]]]:
+        """Textures and elements of a model of several pieces, each with textures of its own. Where two pieces have the same side of the same box, the first is
+        taken: the client shows only one of them, as on the narrow side of lantern glass, and in a picture two faces in one place would flicker."""
+        skin, elements, taken = {}, [], set()
+        for piece, model in data["children"].items():
+            own, boxes, parent = dict(model.get("textures", {})), model.get("elements", []), model.get("parent", "")
+            if parent:
+                above, more = self._model(parent)
+                own, boxes = above | own, boxes or more
+            skin |= {f"{piece}/{k}": f"#{piece}/{v[1:]}" if v.startswith("#") else v for k, v in own.items()}
+            for e in boxes:
+                place = (tuple(e["from"]), tuple(e["to"]), json.dumps(e.get("rotation"), sort_keys=True))
+                sides = {side: f | {"texture": f"#{piece}/{f['texture'].removeprefix('#')}"} for side, f in e.get("faces", {}).items() if (place, side) not in taken}
+                taken |= {(place, side) for side in sides}
+                elements.append(e | {"faces": sides})
         return skin, elements
 
     def mesh(self, name: str) -> list[MeshFace]:
@@ -261,7 +282,8 @@ class GameFiles:
         kind = data.get("loader", "")
         if not kind and "elements" not in data and "parent" in data and not _split(data["parent"])[1].startswith("builtin/"):
             return self.mesh(data["parent"])
-        if kind in ("", LINE):
+        pieces = data.get("children", {}).values() if kind == COMPOSITE else ()
+        if kind in ("", LINE) or pieces and not any("loader" in piece for piece in pieces):
             return []
         if kind != "neoforge:obj" or (more := {"transform", "visibility"} & data.keys()):
             raise ValueError(f"model {name}: {kind if kind != 'neoforge:obj' else ' and '.join(more)} is not drawn here")
