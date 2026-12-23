@@ -42,6 +42,7 @@ FURNITURE: dict[str, Piece] = {
     "create:large_cogwheel": Piece({"axis": ("x", "y", "z")}, (((4, 12), (1, 15), (1, 15)), AXLE), tile="gilt"),
     "neutron:tool_board": FLAT, "neutron:chalk_marks": FLAT._replace(tile="canvas"),
     "neutron:wood_carving": FLAT._replace(states={"carving": ("ship", "names", "tally"), "facing": (*SIDES, "up", "down")}),
+    "neutron:kettle": Piece({"facing": SIDES, "sunk": ("0", "1", "2")}, (((3, 13), (3, 13), (0, 12)),), "floor", "iron_black"),
     "neutron:mugs": Piece({"facing": SIDES, "mugs": ("1", "2", "3"), "sunk": ("0", "1", "2")}, (((1, 15), (1, 15), (0, 7)),), "floor", "hoop"),
     "minecraft:lever": Piece({"face": ("floor",), "facing": SIDES, "powered": NO}, (((5, 11), (4, 12), (0, 3)), ((7, 9), (7, 9), (3, 10))), "floor", "hoop"),
 }
