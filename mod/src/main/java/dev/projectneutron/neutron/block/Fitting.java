@@ -200,7 +200,7 @@ public abstract class Fitting extends Block implements SimpleWaterloggedBlock {
         public static final EnumProperty<Part> PART = EnumProperty.create("part", Part.class);
 
         public enum Part implements StringRepresentable {
-            BUD("bud", 12, 10), FOOT("foot", 12, 12), SHAFT("shaft", 10, 12), SHOULDER("shoulder", 8, 10), TIP("tip", 6, 6);
+            BUD("bud", 13, 10), FOOT("foot", 14, 12), SHAFT("shaft", 12, 12), SHOULDER("shoulder", 11, 10), TIP("tip", 9, 6);
 
             private final String id;
             final int light;

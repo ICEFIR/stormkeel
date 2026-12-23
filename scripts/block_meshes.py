@@ -110,7 +110,7 @@ BLADE = {
     "shoulder": ((6, -4, 4, 0, 3), (5, -4, 3, 3, 8), (4, -4, 2, 8, 13), (3, -4, 1, 13, 16)),
     "tip": ((3, -4, 1, 0, 3), (2, -4, 0, 3, 8), (1, -4, -1, 8, 12), (0.5, -4, -2, 12, 16)),
 }
-BLADE_LIGHT = {"bud": 12, "foot": 12, "shaft": 10, "shoulder": 8, "tip": 6}   # brightest where it stands, so that it lies as a pool on the floor
+BLADE_LIGHT = {"bud": 13, "foot": 14, "shaft": 12, "shoulder": 11, "tip": 9}   # brightest where it stands, so that it lies as a pool on the floor
 
 
 def blade_parts(high: int) -> list[str]:

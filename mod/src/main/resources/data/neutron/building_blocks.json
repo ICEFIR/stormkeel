@@ -1285,11 +1285,11 @@
         "part": "bud"
       },
       "light": {
-        "part=bud": 12,
-        "part=foot": 12,
-        "part=shaft": 10,
-        "part=shoulder": 8,
-        "part=tip": 6
+        "part=bud": 13,
+        "part=foot": 14,
+        "part=shaft": 12,
+        "part=shoulder": 11,
+        "part=tip": 9
       },
       "tool": "pickaxe",
       "stone_tool": false
