@@ -12,7 +12,7 @@ import numpy as np
 
 import faction_blocks as fb
 from faction_blocks import CREST, TEMPER, Tile  # noqa: F401  (the ships ask here for them)
-from ship_parts.block_grid import COMPASS, EAST, NORTH, SOUTH, WEST
+from ship_parts.block_grid import EAST, NORTH, SOUTH, WEST, shown
 from ship_parts.game_textures import SIDES
 
 
@@ -46,9 +46,10 @@ def _add(a, b, k: int = 1):
 def around(cells: dict, at, out, right, down) -> int:
     """The eight neighbours a face runs on into, as bits in the order of `faction_blocks`; places and ways in the ship's axes."""
     kind = cells[at].kind.partition(" ")[0]
-    axis = 0 if cells[at].facing in (EAST, WEST) else 1
+    along = lambda b: 0 if b.facing in (EAST, WEST) else 1
+    axis = along(cells[at])
     mine = JOINED[kind]
-    same = lambda c: (b := cells.get(c)) is not None and (k := JOINED.get(b.kind.partition(" ")[0])) is not None and k.group == mine.group
+    same = lambda c: (b := cells.get(c)) is not None and (k := JOINED.get(b.kind.partition(" ")[0])) is not None and k.group == mine.group and (not mine.hoop or along(b) == axis)
     up, left = tuple(-v for v in down), tuple(-v for v in right)
 
     def on(step) -> bool:
@@ -75,8 +76,8 @@ def skin(cells: dict, solid=lambda b: b.shape == "cube"):
             if front is not None and solid(front):
                 continue
             joined = around(cells, at, out, right, down)
-            if name == "cog_crest" and face == (look.partition(" ")[2] or COMPASS[b.facing]):
-                spec = (name, look.split()[0], 0)
+            if name == "cog_crest" and face == (state := shown(b))["facing"]:
+                spec = (name, state["part"], 0)
             else:
                 spec = ("forged_steel", "blue", joined) if name == "cog_crest" else (name, look, joined)
             if spec not in tiles:

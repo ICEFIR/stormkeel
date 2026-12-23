@@ -1,6 +1,8 @@
 package dev.projectneutron.neutron.block;
 
 import com.mojang.serialization.MapCodec;
+import com.simibubi.create.api.contraption.transformable.TransformableBlock;
+import com.simibubi.create.content.contraptions.StructureTransform;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -25,7 +27,7 @@ import java.util.function.UnaryOperator;
  * One of the sixteen blocks of a brass cog let into forged steel, four wide and four high. `PART` counts from the upper left, row by row, as
  * seen from the side it faces. A block set beside another part goes on with the picture.
  */
-public class CogCrestBlock extends DirectionalBlock {
+public class CogCrestBlock extends DirectionalBlock implements TransformableBlock {
     public static final int SIDE = 4;
     public static final IntegerProperty PART = IntegerProperty.create("part", 0, SIDE * SIDE - 1);
     private static final MapCodec<CogCrestBlock> CODEC = simpleCodec(CogCrestBlock::new);
@@ -87,35 +89,30 @@ public class CogCrestBlock extends DirectionalBlock {
         return ByHand.cycle(state, PART, level, pos, player, SoundEvents.CHISELED_BOOKSHELF_INSERT, 1, 0.7f);
     }
 
-    /** On a floor or a ceiling the model keeps its head, so there the parts change places instead. */
     @Override
     protected BlockState rotate(BlockState state, Rotation rotation) {
-        BlockState out = state.setValue(FACING, rotation.rotate(state.getValue(FACING)));
-        if (state.getValue(FACING).getAxis().isHorizontal()) {
-            return out;
-        }
-        Direction facing = state.getValue(FACING);
-        int column = state.getValue(PART) % SIDE, row = state.getValue(PART) / SIDE;
-        return out.setValue(PART, moved(facing, 2 * column - SIDE + 1, SIDE - 1 - 2 * row, rotation::rotate));
+        return turned(state, rotation::rotate);
     }
 
-    /** A cog looks the same from both sides, so a mirrored one stays whole when its columns change places. */
     @Override
     protected BlockState mirror(BlockState state, Mirror mirror) {
-        Direction facing = state.getValue(FACING), now = mirror.mirror(facing);
-        int column = state.getValue(PART) % SIDE, row = state.getValue(PART) / SIDE;
-        int x = 2 * column - SIDE + 1, y = SIDE - 1 - 2 * row;
-        if (facing.getAxis().isHorizontal()) {
-            boolean flipped = mirror.mirror(right(facing)) != right(now);
-            return state.setValue(FACING, now).setValue(PART, part(flipped ? -x : x, y));
-        }
-        return state.setValue(PART, moved(facing, x, y, mirror::mirror));
+        return turned(state, mirror::mirror);
     }
 
-    /** The part at a place `x` right and `y` up of the middle, in half blocks, after its ways have been turned. */
-    private static int moved(Direction facing, int x, int y, UnaryOperator<Direction> turn) {
-        Direction right = right(facing), up = up(facing), a = turn.apply(right), b = turn.apply(up);
-        return part(x * along(a, right) + y * along(b, right), x * along(a, up) + y * along(b, up));
+    /** A contraption turns about any axis, not only upright as `rotate` does. */
+    @Override
+    public BlockState transform(BlockState state, StructureTransform transform) {
+        return turned(state, way -> transform.rotateFacing(transform.mirrorFacing(way)));
+    }
+
+    /**
+     * The model of a side never turns its head, so where the picture leaves that side turned or mirrored, the parts change places.
+     * A cog looks the same from every quarter and from both sides, so it stays whole.
+     */
+    private static BlockState turned(BlockState state, UnaryOperator<Direction> turn) {
+        Direction facing = state.getValue(FACING), now = turn.apply(facing), right = turn.apply(right(facing)), up = turn.apply(up(facing));
+        int x = 2 * (state.getValue(PART) % SIDE) - SIDE + 1, y = SIDE - 1 - 2 * (state.getValue(PART) / SIDE);   // from the middle, in half blocks
+        return state.setValue(FACING, now).setValue(PART, part(x * along(right, right(now)) + y * along(up, right(now)), x * along(right, up(now)) + y * along(up, up(now))));
     }
 
     private static int part(int x, int y) {

@@ -194,7 +194,12 @@ final class JoinedBlocks {
 
         @Override
         public boolean connectsTo(BlockState state, BlockState other, BlockAndTintGetter level, BlockPos pos, BlockPos otherPos, Direction face) {
-            return blocks.stream().anyMatch(b -> other.is(b.get())) && !isBeingBlocked(state, level, pos, otherPos, face);
+            for (Supplier<? extends Block> block : blocks) {
+                if (other.is(block.get())) {
+                    return !isBeingBlocked(state, level, pos, otherPos, face);
+                }
+            }
+            return false;
         }
     }
 
