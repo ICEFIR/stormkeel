@@ -1103,6 +1103,8 @@ impl World {
         self.wreckage.debris.clear();
         // An unusual tick should not cost memory for good.
         self.wreckage.debris.shrink_to(KEPT_DEBRIS);
+        self.wreckage.blocks.shrink_to(KEPT_DEBRIS);
+        self.wreckage.terrain.shrink_to(KEPT_DEBRIS);
         self.wreckage.gone.clear();
         self.wreckage.fallen.clear();
         self.stats.groups = plan.count as u32;

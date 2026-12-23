@@ -1274,6 +1274,38 @@ fn only_damage_ends_a_small_ship() {
     }
 }
 
+/// Both halves of a ship that was broken up count as damaged until the step, whichever keeps the name.
+#[test]
+fn both_halves_of_a_break_were_damaged() {
+    for steps in [false, true] {
+        let mut world = space(1);
+        let h = world
+            .insert(7, body(cells([0; 3], [129, 1, 1]), DVec3::ZERO))
+            .unwrap();
+        assert!(world.grant(100..200));
+        let part = world.break_blocks(h, &[[64, 0, 0]]).unwrap().severed[0];
+        if steps {
+            world.step().unwrap();
+        }
+        for h in [h, part] {
+            // Mined down to seven in a row and one apart, which falls off.
+            let list = world.get(h).unwrap().hull().block_list();
+            let mut all: Vec<_> = list.iter().map(|b| b.at).collect();
+            all.sort_unstable();
+            let gone: Vec<_> = (7..64).filter(|i| *i != 8).map(|i| all[i]).collect();
+            world.edit(h, &away(&gone)).unwrap().unwrap();
+        }
+        world.step().unwrap();
+        // What was settled by a step before is no damage any more.
+        let left = if steps {
+            vec![(7, 7), (100, 7)]
+        } else {
+            vec![]
+        };
+        assert_eq!(ids(&world), left);
+    }
+}
+
 /// A small ship as a slow model has it: its blocks, each with the tie it hangs on, and where the ties hang.
 #[derive(Clone, Default)]
 struct Slow {
