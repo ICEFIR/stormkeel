@@ -46,6 +46,7 @@ final class NearBodies {
     private final Long2ObjectMap<List<Body>> cells = new Long2ObjectOpenHashMap<>();
     private final IntSet seen = new IntOpenHashSet();
     private int lookedAt;
+    private int asked;
 
     NearBodies(Source source) {
         this.source = source;
@@ -54,6 +55,11 @@ final class NearBodies {
     /** How many bodies all ways together have looked at so far. */
     int lookedAt() {
         return lookedAt;
+    }
+
+    /** How often the level was asked for bodies: once for each section, however many ways lead through it. */
+    int asked() {
+        return asked;
     }
 
     void look(Vec3 from, Vec3 to, Visitor visitor) {
@@ -85,6 +91,7 @@ final class NearBodies {
     /** Puts the bodies of one section into its cells, each into all that it touches. */
     private void fill(int x, int y, int z) {
         AABB section = new AABB(x * CELL, y * CELL, z * CELL, (x + CELLS) * CELL, (y + CELLS) * CELL, (z + CELLS) * CELL);
+        asked++;
         source.bodiesIn(section, body -> {
             AABB box = body.box;
             for (int cx = first(box.minX, x); cx <= last(box.maxX, x); cx++) {

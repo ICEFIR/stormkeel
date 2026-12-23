@@ -269,5 +269,10 @@
   "block.neutron.wide_blue_light_band": "Wide Blue Light Band",
   "block.neutron.faeglass_pane": "Fae Glass Pane",
   "block.neutron.still_water": "Still Water",
-  "item.neutron.still_water_bucket": "Still Water Bucket"
+  "item.neutron.still_water_bucket": "Still Water Bucket",
+  "block.neutron.crystal_blade": "Crystal Blade",
+  "block.neutron.midnight_plate": "Midnight Plate",
+  "block.neutron.shield_projector.fae": "Fae Shield Projector",
+  "block.neutron.shield_projector.human": "Human Shield Projector",
+  "block.neutron.shield_projector.dwarf": "Dwarven Shield Projector"
 }

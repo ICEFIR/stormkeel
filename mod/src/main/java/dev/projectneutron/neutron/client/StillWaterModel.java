@@ -3,7 +3,7 @@ package dev.projectneutron.neutron.client;
 import com.google.gson.JsonDeserializationContext;
 import com.google.gson.JsonObject;
 import com.mojang.blaze3d.vertex.VertexConsumer;
-import dev.projectneutron.neutron.NeutronMod;
+import dev.projectneutron.neutron.Neutron;
 import dev.projectneutron.neutron.block.StillWaterBlock;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import java.util.ArrayList;
@@ -65,7 +65,7 @@ public record StillWaterModel(int blocks, int light) implements IUnbakedGeometry
 
     /** Tells the game to leave the drawing of the liquid to the block's model, and what an eye below the surface sees. */
     public static final IClientFluidTypeExtensions LIQUID = new IClientFluidTypeExtensions() {
-        private static final ResourceLocation PLAIN = ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, "block/still_water_plain");
+        private static final ResourceLocation PLAIN = ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, "block/still_water_plain");
 
         @Override
         public ResourceLocation getStillTexture() {

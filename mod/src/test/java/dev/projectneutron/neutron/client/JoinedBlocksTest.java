@@ -7,7 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.simibubi.create.foundation.block.connected.CTModel;
 import com.simibubi.create.foundation.block.connected.ConnectedTextureBehaviour.CTContext;
 import com.simibubi.create.foundation.block.connected.ConnectedTextureBehaviour.ContextRequirement;
-import dev.projectneutron.neutron.NeutronMod;
+import dev.projectneutron.neutron.Neutron;
 import dev.projectneutron.neutron.block.BuildingBlocks;
 import dev.projectneutron.neutron.block.LanternGlassBlock;
 import dev.projectneutron.neutron.block.WindowGlass;
@@ -169,7 +169,7 @@ class JoinedBlocksTest {
     void everySideOfFaeGlassHasATile() {
         int groups = Integer.getInteger("neutron.window.groups", 1000), threads = Integer.getInteger("neutron.window.threads", 1);
         List<BlockState> pieces = Stream.of("faeglass", "faeglass_steep_slope", "faeglass_shallow_slope", "faeglass_diagonal")
-            .flatMap(name -> BuiltInRegistries.BLOCK.get(ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, name)).getStateDefinition().getPossibleStates().stream()).toList();
+            .flatMap(name -> BuiltInRegistries.BLOCK.get(ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, name)).getStateDefinition().getPossibleStates().stream()).toList();
         assertTrue(pieces.size() > 40 && pieces.stream().allMatch(state -> state.getBlock() instanceof WindowGlass), "fae glass: " + pieces);
         long[] sides = IntStream.range(0, threads).parallel().mapToObj(n -> tiles(new Random(n), 4 * groups / threads, pieces)).reduce(new long[256], (a, b) -> IntStream.range(0, 256).mapToLong(k -> a[k] + b[k]).toArray());
         System.out.println("window tiles: " + 4 * groups + " groups, " + LongStream.of(sides).sum() + " sides, " + LongStream.of(sides).filter(n -> n > 0).count() + " tiles seen");

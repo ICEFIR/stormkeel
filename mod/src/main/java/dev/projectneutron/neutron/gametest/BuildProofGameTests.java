@@ -1,7 +1,7 @@
 package dev.projectneutron.neutron.gametest;
 
 import com.mojang.logging.LogUtils;
-import dev.projectneutron.neutron.NeutronMod;
+import dev.projectneutron.neutron.Neutron;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -33,7 +33,7 @@ import java.util.TreeMap;
  * The game as judge of a ship exported by {@code just verify-build --export}: stands it in the world, lets the world run,
  * and compares every block, and the air round it, with the file.
  */
-@GameTestHolder(NeutronMod.MOD_ID)
+@GameTestHolder(Neutron.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class BuildProofGameTests {
     private static final Logger LOG = LogUtils.getLogger();

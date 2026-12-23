@@ -5,6 +5,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.simibubi.create.content.contraptions.StructureTransform;
+import dev.projectneutron.neutron.Neutron;
 import dev.projectneutron.neutron.NeutronMod;
 import dev.projectneutron.neutron.block.BuildingBlocks;
 import dev.projectneutron.neutron.block.ClockFaceBlock;
@@ -96,7 +97,7 @@ import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 /** Every building block in every shape and state, with the data generated for it. */
-@GameTestHolder(NeutronMod.MOD_ID)
+@GameTestHolder(Neutron.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class BuildingBlockGameTests {
     /** Blocks that drop without a tool. One a line and sorted, so that two patches with new blocks do not clash. */
@@ -378,6 +379,7 @@ public final class BuildingBlockGameTests {
                     : state.hasProperty(ForgeLavaBlock.CRUST) ? Map.of(ForgeLavaBlock.Crust.LAKE, 15, ForgeLavaBlock.Crust.RIM, 10, ForgeLavaBlock.Crust.SET, 3, ForgeLavaBlock.Crust.FURNACE, 15, ForgeLavaBlock.Crust.BLAZE, 15).get(state.getValue(ForgeLavaBlock.CRUST))
                     : state.hasProperty(GreatClockBlock.PART) ? (state.getValue(GreatClockBlock.PART) == GreatClockBlock.MIDDLE ? 9 : 0)
                     : state.hasProperty(Fitting.Spire.PART) ? (state.getValue(Fitting.Spire.PART) == Fitting.Spire.Part.TIP ? 6 : 0)
+                    : state.hasProperty(Fitting.Blade.PART) ? Map.of(Fitting.Blade.Part.BUD, 13, Fitting.Blade.Part.FOOT, 14, Fitting.Blade.Part.SHAFT, 12, Fitting.Blade.Part.SHOULDER, 11, Fitting.Blade.Part.TIP, 9).get(state.getValue(Fitting.Blade.PART))
                     : state.hasProperty(LightBandBlock.GLOW) ? 2 * state.getValue(LightBandBlock.GLOW)
                     : state.hasProperty(ConduitBlock.GLOW) ? List.of(0, 3, 6, 10).get(state.getValue(ConduitBlock.GLOW))
                     : state.hasProperty(RuneInlayBlock.GLOW) ? Map.of(RuneInlayBlock.Glow.DARK, 0, RuneInlayBlock.Glow.DULL, 2, RuneInlayBlock.Glow.LIT, 7).get(state.getValue(RuneInlayBlock.GLOW))
@@ -957,6 +959,43 @@ public final class BuildingBlockGameTests {
         helper.succeed();
     }
 
+    /** Pieces of a crystal blade choose their part by what stands above and below them, as they come and go, and a blade goes on the way it began. */
+    @GameTest(template = "empty")
+    public static void bladesGrowAndShrink(GameTestHelper helper) {
+        BlockPos floor = new BlockPos(2, 0, 2);
+        helper.setBlock(floor, Blocks.STONE);
+        Block blade = BuildingBlocks.CRYSTAL_BLADE.get();
+        List<List<Fitting.Blade.Part>> wanted = List.of(
+            List.of(Fitting.Blade.Part.BUD),
+            List.of(Fitting.Blade.Part.FOOT, Fitting.Blade.Part.TIP),
+            List.of(Fitting.Blade.Part.FOOT, Fitting.Blade.Part.SHOULDER, Fitting.Blade.Part.TIP),
+            List.of(Fitting.Blade.Part.FOOT, Fitting.Blade.Part.SHAFT, Fitting.Blade.Part.SHOULDER, Fitting.Blade.Part.TIP));
+        for (int high = 1; high <= wanted.size(); high++) {   // the first is set by a player who looks to the north-east, the others by one who looks elsewhere
+            click(helper, blade, floor.above(high - 1), Direction.UP, new Vec3(0.5, 1, 0.5), high == 1 ? -135 : 20);
+            blade(helper, floor, wanted.get(high - 1));
+        }
+        helper.setBlock(floor.above(4), Blocks.AIR);
+        blade(helper, floor, wanted.get(2));
+        BlockState shoulder = helper.getBlockState(floor.above(2));
+        for (Mirror mirror : Mirror.values()) {
+            for (Rotation rotation : Rotation.values()) {
+                BlockState there = shoulder.rotate(rotation).mirror(mirror), back = there.mirror(mirror);
+                helper.assertTrue(back.equals(shoulder.rotate(rotation)), "mirrored twice by " + mirror + ": " + back);
+            }
+        }
+        BlockState west = shoulder.mirror(Mirror.FRONT_BACK);
+        helper.assertTrue(west.getValue(Fitting.Blade.FACING) == Direction.WEST && west.getValue(Fitting.Blade.TURNED), "north-east in a mirror is north-west, got " + west);
+        helper.succeed();
+    }
+
+    private static void blade(GameTestHelper helper, BlockPos floor, List<Fitting.Blade.Part> parts) {
+        for (int i = 0; i < parts.size(); i++) {
+            BlockState state = helper.getBlockState(floor.above(i + 1));
+            helper.assertTrue(state.is(BuildingBlocks.CRYSTAL_BLADE.get()) && state.getValue(Fitting.Blade.PART) == parts.get(i) && state.getValue(Fitting.Blade.FACING) == Direction.NORTH && state.getValue(Fitting.Blade.TURNED),
+                "piece " + i + " of " + parts + " to the north-east, got " + state);
+        }
+    }
+
     /** A bearing turns ships' parts about any axis: every fitting then points where its neighbours along it have gone, and keeps all else. An axle looks the same from both ends. */
     @GameTest(template = "empty")
     public static void fittingsTurnAboutEveryAxis(GameTestHelper helper) {
@@ -1053,7 +1092,7 @@ public final class BuildingBlockGameTests {
     }
 
     private static Block named(String id) {
-        return BuiltInRegistries.BLOCK.get(ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, id));
+        return BuiltInRegistries.BLOCK.get(ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, id));
     }
 
     /** A window goes on facing as the one it is added to, whichever way the player looks; alone it faces the player. */

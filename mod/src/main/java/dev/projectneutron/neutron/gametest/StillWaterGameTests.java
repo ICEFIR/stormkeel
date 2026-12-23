@@ -1,7 +1,7 @@
 package dev.projectneutron.neutron.gametest;
 
 import com.mojang.authlib.GameProfile;
-import dev.projectneutron.neutron.NeutronMod;
+import dev.projectneutron.neutron.Neutron;
 import dev.projectneutron.neutron.block.NeutronBlocks;
 import dev.projectneutron.neutron.block.StillWaterBlock;
 import dev.projectneutron.neutron.block.StillWaterBlock.Look;
@@ -38,7 +38,7 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /** A pond stays exactly where it was poured, and is otherwise used like water. */
-@GameTestHolder(NeutronMod.MOD_ID)
+@GameTestHolder(Neutron.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class StillWaterGameTests {
     private static final int LONG = 60;   // ticks; water needs 5 for each block it runs
@@ -205,7 +205,7 @@ public final class StillWaterGameTests {
         helper.onEachTick(() -> wet[0] |= pig.isInFluidType(NeutronBlocks.STILL_WATER_TYPE.get()));
         helper.startSequence().thenExecuteAfter(LONG, () -> {
             whole.run();
-            NeutronMod.LOGGER.info("A pig that fell on a pond aboard: in the water {}, health {}", wet[0], pig.getHealth());
+            Neutron.LOGGER.info("A pig that fell on a pond aboard: in the water {}, health {}", wet[0], pig.getHealth());
             pig.discard();
             for (BlockPos at : BlockPos.betweenClosed(home.offset(-2, -3, -2), home.offset(6, 3, 2))) {
                 helper.assertTrue(level.getFluidState(at).isEmpty() || ship.containsKey(at.subtract(home)), "the pond ran to " + at.subtract(home));

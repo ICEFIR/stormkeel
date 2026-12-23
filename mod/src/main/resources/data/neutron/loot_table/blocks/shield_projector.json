@@ -7,7 +7,16 @@
       "entries": [
         {
           "type": "minecraft:item",
-          "name": "neutron:shield_projector"
+          "name": "neutron:shield_projector",
+          "functions": [
+            {
+              "function": "minecraft:copy_components",
+              "source": "block_entity",
+              "include": [
+                "neutron:shield_people"
+              ]
+            }
+          ]
         }
       ],
       "conditions": [

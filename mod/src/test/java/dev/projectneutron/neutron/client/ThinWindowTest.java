@@ -4,7 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import dev.projectneutron.neutron.NeutronMod;
+import dev.projectneutron.neutron.Neutron;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -40,7 +40,7 @@ class ThinWindowTest {
         /** Panes and stones at some places, each pane with an arm towards every neighbour, as the game sets them. */
         static Scene of(Set<BlockPos> panes, Set<BlockPos> stones) {
             Scene scene = new Scene();
-            BlockState pane = BuiltInRegistries.BLOCK.get(ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, "faeglass_pane")).defaultBlockState();
+            BlockState pane = BuiltInRegistries.BLOCK.get(ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, "faeglass_pane")).defaultBlockState();
             stones.forEach(pos -> scene.blocks.put(pos, Blocks.STONE.defaultBlockState()));
             for (BlockPos pos : panes) {
                 BlockState state = pane;

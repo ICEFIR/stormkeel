@@ -1,7 +1,9 @@
 package dev.projectneutron.neutron.gametest;
 
+import dev.projectneutron.neutron.block.Turbines;
 import dev.projectneutron.neutron.NeutronConfig;
-import dev.projectneutron.neutron.NeutronMod;
+import dev.projectneutron.neutron.Neutron;
+import dev.projectneutron.neutron.block.CombatBlocks;
 import dev.projectneutron.neutron.block.NeutronBlocks;
 import dev.projectneutron.neutron.block.ShieldProjectorBlockEntity;
 import dev.projectneutron.neutron.item.NeutronItems;
@@ -39,7 +41,7 @@ import java.util.function.Consumer;
  * Verifies real block placement, diegetic right-click interactions, live Rust SIMD JNI
  * inside a running Minecraft server, `/neutron` commands, and Overworld `SavedData` snapshots.
  */
-@GameTestHolder(NeutronMod.MOD_ID)
+@GameTestHolder(Neutron.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class NeutronGameTests {
     private NeutronGameTests() {}
@@ -58,7 +60,7 @@ public final class NeutronGameTests {
         NeutronSimManager mgr = NeutronSimManager.getInstance();
         helper.assertTrue(mgr.isRunning(), "Rust SIMD NativeSimBridge must be live inside GameTest server");
 
-        helper.setBlock(new BlockPos(0, 1, 0), NeutronBlocks.SHIELD_PROJECTOR.get());
+        helper.setBlock(new BlockPos(0, 1, 0), CombatBlocks.SHIELD_PROJECTOR.get());
         helper.setBlock(new BlockPos(1, 1, 0), NeutronBlocks.KINETIC_FLUX_GENERATOR.get());
         helper.setBlock(new BlockPos(2, 1, 0), NeutronBlocks.VISCOUS_TURBINE.get());
         helper.setBlock(new BlockPos(3, 1, 0), NeutronBlocks.EMP_TURRET_BASE.get());
@@ -66,7 +68,7 @@ public final class NeutronGameTests {
         helper.setBlock(new BlockPos(1, 1, 2), NeutronBlocks.ACCELERATOR_COIL.get());
         helper.setBlock(new BlockPos(2, 1, 2), NeutronBlocks.NEUTRON_CRYSTAL_BLOCK.get());
 
-        helper.assertBlockPresent(NeutronBlocks.SHIELD_PROJECTOR.get(), new BlockPos(0, 1, 0));
+        helper.assertBlockPresent(CombatBlocks.SHIELD_PROJECTOR.get(), new BlockPos(0, 1, 0));
         helper.assertBlockPresent(NeutronBlocks.KINETIC_FLUX_GENERATOR.get(), new BlockPos(1, 1, 0));
         helper.assertBlockPresent(NeutronBlocks.VISCOUS_TURBINE.get(), new BlockPos(2, 1, 0));
         helper.assertBlockPresent(NeutronBlocks.EMP_TURRET_BASE.get(), new BlockPos(3, 1, 0));
@@ -75,7 +77,7 @@ public final class NeutronGameTests {
         helper.assertBlockPresent(NeutronBlocks.NEUTRON_CRYSTAL_BLOCK.get(), new BlockPos(2, 1, 2));
 
         // Guard against X-ray neighbor face culling on all 6 non-full-cube machinery models.
-        helper.assertTrue(!NeutronBlocks.SHIELD_PROJECTOR.get().defaultBlockState().canOcclude(), "shield_projector must set noOcclusion()");
+        helper.assertTrue(!CombatBlocks.SHIELD_PROJECTOR.get().defaultBlockState().canOcclude(), "shield_projector must set noOcclusion()");
         helper.assertTrue(!NeutronBlocks.KINETIC_FLUX_GENERATOR.get().defaultBlockState().canOcclude(), "kinetic_flux_generator must set noOcclusion()");
         helper.assertTrue(!NeutronBlocks.VISCOUS_TURBINE.get().defaultBlockState().canOcclude(), "viscous_turbine must set noOcclusion()");
         helper.assertTrue(!NeutronBlocks.EMP_TURRET_BASE.get().defaultBlockState().canOcclude(), "emp_turret_base must set noOcclusion()");
@@ -97,7 +99,7 @@ public final class NeutronGameTests {
         BlockPos valvePos = new BlockPos(0, 1, 2);
         BlockPos empPos = new BlockPos(1, 1, 2);
 
-        helper.setBlock(shieldPos, NeutronBlocks.SHIELD_PROJECTOR.get());
+        helper.setBlock(shieldPos, CombatBlocks.SHIELD_PROJECTOR.get());
         helper.setBlock(breechPos, NeutronBlocks.ACCELERATOR_BREECH.get());
         helper.setBlock(coil1Pos, NeutronBlocks.ACCELERATOR_COIL.get());
         helper.setBlock(coil2Pos, NeutronBlocks.ACCELERATOR_COIL.get());
@@ -251,7 +253,7 @@ public final class NeutronGameTests {
             "neutron_blueprint"
         };
         for (String r : expectedRecipes) {
-            ResourceLocation id = ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, r);
+            ResourceLocation id = ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, r);
             helper.assertTrue(
                 server.getRecipeManager().byKey(id).isPresent(),
                 "Missing Survival crafting recipe: " + id
@@ -261,7 +263,7 @@ public final class NeutronGameTests {
         // Verify ShieldProjectorBlock adds tracked state on click and evicts it cleanly on removal.
         NeutronSimManager mgr = NeutronSimManager.getInstance();
         BlockPos pos = new BlockPos(2, 1, 2);
-        helper.setBlock(pos, NeutronBlocks.SHIELD_PROJECTOR.get());
+        helper.setBlock(pos, CombatBlocks.SHIELD_PROJECTOR.get());
         helper.useBlock(pos, helper.makeMockPlayer(GameType.SURVIVAL));
         int trackedAfterClick = mgr.trackedShieldCount();
         helper.assertTrue(trackedAfterClick >= 1, "shield projector must register on click");
@@ -309,7 +311,7 @@ public final class NeutronGameTests {
         );
         helper.assertTrue(drydock.drydocksRegistered() == 1, "Drydock slipway must register 1 hologram zone");
 
-        NeutronBattleSnapshotPayload snap = mgr.buildDimensionSnapshot(helper.getLevel().dimension(), ship -> true);
+        NeutronBattleSnapshotPayload snap = Turbines.snapshot(helper.getLevel().dimension(), ship -> true);
         helper.assertTrue(!mgr.shieldDomes(helper.getLevel().dimension(), ship -> true).isEmpty(), "players must be told of active shield domes");
         helper.assertTrue(!snap.drydockHolos().isEmpty(), "Battle snapshot must include active drydock holos");
 
