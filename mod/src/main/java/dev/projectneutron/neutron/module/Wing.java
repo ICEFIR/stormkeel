@@ -88,6 +88,9 @@ public final class Wing {
     private int clear;
     private int held;
     private boolean landing;      // it has just come to rest and is not solid yet
+    private boolean calm;         // on a client: what the server said last
+    private int heard;            // how often it was loaded, on a client from what the server sends
+    private int told = -1;        // what clients know of whether it can be changed
 
     Wing(BlockPos foot, Direction out, Lie lie, Keeper keeper) {
         this.foot = foot;
@@ -140,9 +143,9 @@ public final class Wing {
         return phase == Phase.REST && looked && body.done();
     }
 
-    /** Whether it is at rest and only waits for something in the way of its body, if at all. */
+    /** Whether it is at rest and only waits for something in the way of its body, if at all. A client knows it from the server. */
     boolean calm() {
-        return phase == Phase.REST && looked && body.open() == 0;
+        return phase == Phase.REST && (site.looksOnly() ? calm : looked && !body.changing());
     }
 
     public @Nullable BlockPos stuck() {
@@ -269,10 +272,10 @@ public final class Wing {
         return null;
     }
 
-    /** Whether the drum of a new foot has room here. */
-    public static boolean fits(Site site, BlockPos foot, Direction out, int roll) {
-        return obstacle(site, foot, WingShape.drum(foot, out, roll), site.creatures(foot, new AABB(foot).inflate(WingShape.REACH)), new HashMap<>()) == null
-            && new WingBody(foot).taken(site, WingShape.fills(foot, out, new Pose(Pose.NEW.shut(), Pose.NEW.open(), roll), List.of(), 0)) == null;
+    /** Whether a new foot cannot stand here. A client asks the same before the click. */
+    static @Nullable Refusal refusesFoot(Site site, BlockPos foot, Direction out, int roll) {
+        return noRoom(site, foot, new WingBody(foot), WingShape.drum(foot, out, roll), site.creatures(foot, new AABB(foot).inflate(WingShape.REACH)),
+            WingShape.fills(foot, out, new Pose(Pose.NEW.shut(), Pose.NEW.open(), roll), List.of(), 0));
     }
 
     // --- Movement -------------------------------------------------------------------------------------
@@ -309,6 +312,11 @@ public final class Wing {
             case WAIT -> await();
             case BREATH -> breathe();
             case TRAVEL -> travel();
+        }
+        int state = !moving() ? calm() ? 2 : 1 : 0;
+        if (state != told) {   // so that a ghost promises nothing the server would refuse
+            told = state;
+            keeper.tell();
         }
     }
 
@@ -444,6 +452,9 @@ public final class Wing {
         return Component.translatable("neutron.module." + key, with);
     }
 
+    /** The server has so much to do for modules that the next piece has to wait. A ghost neither knows nor promises that. */
+    static final Refusal BUSY = new Refusal(say("busy"), null);
+
     /** A new foot turns its drum and keeps its spaces free at once. */
     void placed(int roll) {
         pose = new Pose(pose.shut(), pose.open(), roll);
@@ -467,7 +478,10 @@ public final class Wing {
         return whole;
     }
 
-    /** Whether a blade cannot take this part now. Only reads, so a client may ask before the click; the server's answer counts. */
+    /**
+     * Whether a blade cannot take this part now. Only reads, so a client may ask before the click; the server's answer counts. It is about
+     * what a player can see and change: place, room, owner and the state of the wing, not how much the server has to do.
+     */
     public @Nullable Refusal refuses(BlockState part, boolean lower) {
         boolean tip = part.is(NeutronBlocks.FIORWING_TIP.get());
         int rows = rows(lower);
@@ -478,14 +492,18 @@ public final class Wing {
             return new Refusal(say("has_tip"), null);
         }
         if (tip ? rows < FEWEST_ROWS : rows >= MOST_ROWS) {
-            return new Refusal(tip ? say("too_short", FEWEST_ROWS) : say("too_long", MOST_ROWS), null);
+            int more = FEWEST_ROWS - rows;
+            return new Refusal(!tip ? say("too_long", MOST_ROWS) : more == 1 ? say("one_more_row") : say("more_rows", more), null);
         }
         return noRoom(List.of(WingShape.part(foot, out, pose, next(lower), from)), added(next(lower)));
     }
 
     /** Adds a row or the tip at the end of a blade, unless that is refused. */
     public @Nullable Refusal grow(BlockState part, boolean lower) {
-        Refusal refusal = busy(site) != null ? busy(site) : refuses(part, lower);
+        Refusal refusal = refuses(part, lower);
+        if (refusal == null && site.work().busy()) {
+            return BUSY;
+        }
         if (refusal == null) {
             BlockPos place = next(lower);
             grown.blocks().put(place, part);
@@ -496,13 +514,12 @@ public final class Wing {
         return refusal;
     }
 
-    /** Whether so much was built just now that the next piece has to wait. */
-    static @Nullable Refusal busy(Site site) {
-        return site.work().busy() ? new Refusal(say("busy"), null) : null;
+    private @Nullable Refusal noRoom(List<Turned> boxes, Map<Space, Fill> fills) {
+        return noRoom(site, foot, body, boxes, creatures(), fills);
     }
 
-    private @Nullable Refusal noRoom(List<Turned> boxes, Map<Space, Fill> fills) {
-        BlockPos hit = obstacle(site, foot, boxes, creatures(), new HashMap<>());
+    private static @Nullable Refusal noRoom(Site site, BlockPos foot, WingBody body, List<Turned> boxes, List<AABB> creatures, Map<Space, Fill> fills) {
+        BlockPos hit = obstacle(site, foot, boxes, creatures, new HashMap<>());
         if (hit == null) {
             BlockPos taken = body.taken(site, fills);
             if (taken == null) {
@@ -528,9 +545,9 @@ public final class Wing {
             : new Pose(pose.shut(), Math.clamp(pose.open() + by, pose.shut() + Pose.STEP, Pose.MOST_OPEN), pose.roll());
     }
 
-    /** Whether the wing cannot take a pose now. A client does not know whether the last change is finished; the server does. */
+    /** Whether the wing cannot take a pose now. */
     public @Nullable Refusal refuses(Pose then) {
-        if (moving() || !site.looksOnly() && !calm()) {
+        if (!calm()) {
             return new Refusal(say("moving"), null);
         }
         List<Turned> boxes = new ArrayList<>(blades(then, from));
@@ -652,8 +669,19 @@ public final class Wing {
         }
     }
 
+    /** For a client: also whether it can be changed now. */
+    void saveForClients(CompoundTag tag) {
+        save(tag);
+        tag.putBoolean("calm", calm());
+    }
+
     private static int[] numbers(Pose pose) {
         return new int[] {pose.shut(), pose.open(), pose.roll()};
+    }
+
+    /** Counts up whenever a client hears something new of it. */
+    public int heard() {
+        return heard;
     }
 
     /** Takes only what a wing can be. What makes no sense is left out, and the wing is at rest as far open as it can be told. */
@@ -677,9 +705,11 @@ public final class Wing {
             next = null;
         }
         waiting = tag.getBoolean("waiting");
+        calm = tag.getBoolean("calm");
         stuck = tag.contains("stuck") ? lie.from(before, BlockPos.of(tag.getLong("stuck"))) : null;
         known = looked = false;
         powered = null;
+        heard++;
     }
 
     private static double opening(double saved) {

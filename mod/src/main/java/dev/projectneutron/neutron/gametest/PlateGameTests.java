@@ -1,5 +1,12 @@
 package dev.projectneutron.neutron.gametest;
 
+import com.simibubi.create.AllBlocks;
+import com.simibubi.create.AllItems;
+import com.simibubi.create.content.kinetics.base.DirectionalKineticBlock;
+import com.simibubi.create.content.kinetics.base.IRotate;
+import com.simibubi.create.content.kinetics.deployer.DeployerBlockEntity;
+import com.simibubi.create.content.kinetics.motor.CreativeMotorBlock;
+import com.simibubi.create.content.kinetics.motor.CreativeMotorBlockEntity;
 import dev.projectneutron.neutron.NeutronMod;
 import dev.projectneutron.neutron.block.BuildingBlocks;
 import dev.projectneutron.neutron.block.NeutronBlocks;
@@ -9,9 +16,11 @@ import dev.projectneutron.neutron.module.Fills;
 import dev.projectneutron.neutron.module.LevelSite;
 import dev.projectneutron.neutron.module.ModuleBodyBlock;
 import dev.projectneutron.neutron.module.ModuleBodyEntity;
+import dev.projectneutron.neutron.module.ModuleFootEntity;
 import dev.projectneutron.neutron.module.Part;
 import dev.projectneutron.neutron.module.Plate;
 import dev.projectneutron.neutron.module.PlatePlacement;
+import dev.projectneutron.neutron.module.WingShape.Pose;
 import dev.projectneutron.neutron.module.Plates;
 import dev.ryanhcode.sable.api.SubLevelAssemblyHelper;
 import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
@@ -20,6 +29,7 @@ import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import dev.ryanhcode.sable.sublevel.storage.SubLevelRemovalReason;
 import dev.ryanhcode.sable.sublevel.storage.serialization.SubLevelData;
 import dev.ryanhcode.sable.sublevel.storage.serialization.SubLevelSerializer;
+import io.netty.buffer.Unpooled;
 import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
@@ -38,12 +48,16 @@ import net.minecraft.gametest.framework.GameTestSequence;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtIo;
 import net.minecraft.nbt.Tag;
+import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -58,7 +72,9 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.level.BlockEvent;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import org.joml.Vector3d;
@@ -74,6 +90,7 @@ public final class PlateGameTests {
     private static BlockPos place(GameTestHelper helper) {
         BlockPos at = helper.absolutePos(new BlockPos(2, 70, 2));
         clear(helper.getLevel(), at);
+        ModuleGameTests.whenOver(helper, () -> clear(helper.getLevel(), at));
         return at;
     }
 
@@ -168,9 +185,7 @@ public final class PlateGameTests {
         helper.assertTrue(site.put(block, stranger, Fill.of(-1), Set.of()), "another module has the space");
         refused(helper, set(level, ramp(at)), "another_module");
         site.take(block, stranger);
-        ArmorStand someone = new ArmorStand(level, at.getX() + 2, at.getY() + 2.6, at.getZ() + 3);
-        someone.setNoGravity(true);
-        level.addFreshEntity(someone);
+        ArmorStand someone = ModuleGameTests.stand(helper, new Vec3(at.getX() + 2, at.getY() + 2.6, at.getZ() + 3));
         refused(helper, set(level, ramp(at)), "somebody");
         someone.discard();
         helper.assertTrue(bodies(level, at).isEmpty(), "a refusal leaves nothing behind");
@@ -185,7 +200,6 @@ public final class PlateGameTests {
             level.setBlock(all(level, at).getFirst().keeper(), Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
             helper.runAfterDelay(2 * FALLS, () -> {
                 gone(helper, at, 20);   // with its keeper the plate itself is gone, and the rest of it goes without a trace
-                clear(level, at);
                 helper.succeed();
             });
         });
@@ -264,7 +278,6 @@ public final class PlateGameTests {
         stands(helper, at, kept, 1, player, 24, "it is as thick as can be");
         helper.assertTrue(Plates.takeAway(level, kept, true) && !Plates.takeAway(level, kept, true), "it goes once");
         gone(helper, at, 40);
-        clear(level, at);
         helper.succeed();
     }
 
@@ -295,7 +308,6 @@ public final class PlateGameTests {
         } finally {
             NeoForge.EVENT_BUS.unregister(guard);
         }
-        clear(level, at);
         helper.succeed();
     }
 
@@ -306,15 +318,12 @@ public final class PlateGameTests {
         BlockPos at = place(helper);
         stone(level, at.offset(0, 0, 4));
         stone(level, at.offset(0, 1, 0));
-        ArmorStand someone = new ArmorStand(level, at.getX() + 2, at.getY() + 1.98, at.getZ() + 3.05);
-        someone.setNoGravity(true);
-        level.addFreshEntity(someone);
+        ArmorStand someone = ModuleGameTests.stand(helper, new Vec3(at.getX() + 2, at.getY() + 1.98, at.getZ() + 3.05));
         double[] low = {0, 1, 4, 4, 1, 4, 4, 2, 1, 0, 2, 1};
         refused(helper, set(level, at(at, low)), "somebody");
         someone.moveTo(at.getX() + 2, at.getY() + 2.01, at.getZ() + 3.05);
         built(helper, set(level, at(at, low)), "two pixels higher nothing touches them");
         someone.discard();
-        clear(level, at);
         helper.succeed();
     }
 
@@ -340,7 +349,6 @@ public final class PlateGameTests {
         level.getBlockState(shared).onDestroyedByPlayer(level, shared, player, true, Fluids.EMPTY.defaultFluidState());
         List<Plates.Kept> left = all(level, at);
         helper.assertTrue(left.size() == 1 && left.getFirst().plate().around().maxX < at.getX() + 4 && dropped(level, at) == 18, left.size() + " left, " + dropped(level, at) + " items");
-        clear(level, at);
         helper.succeed();
     }
 
@@ -367,7 +375,6 @@ public final class PlateGameTests {
         helper.assertTrue(shared == 2, shared + " shared corners");
         built(helper, set(level, at(at, 3, 1, 5, 7, 1, 5, 7, 1, 1, 3, 4, 1)), "twisted into the gap");
         helper.assertTrue(all(level, at).stream().anyMatch(k -> k.plate().faces().size() == 2 && k.plate().fold() > 20), "it folds along its diagonal");
-        clear(level, at);
         helper.succeed();
     }
 
@@ -389,7 +396,6 @@ public final class PlateGameTests {
             level.destroyBlock(at.offset(0, 3, 0), false);
         }).thenExecuteAfter(FALLS, () -> {
             gone(helper, at, 20);
-            clear(level, at);
         }).thenSucceed();
     }
 
@@ -434,7 +440,6 @@ public final class PlateGameTests {
             level.explode(null, hold.getX() - 0.5, hold.getY() + 0.5, hold.getZ() - 0.5, 0.9f, Level.ExplosionInteraction.TNT);
         }).thenExecuteAfter(FALLS, () -> {
             helper.assertTrue(level.getBlockState(hold).isAir() && all(level, at).isEmpty() && bodies(level, at).isEmpty(), "blown up: " + level.getBlockState(hold));
-            clear(level, at);
         }).thenSucceed();
     }
 
@@ -464,8 +469,137 @@ public final class PlateGameTests {
         }
         level.getBlockState(space).onDestroyedByPlayer(level, space, player, true, Fluids.EMPTY.defaultFluidState());
         helper.assertTrue(all(level, at).size() == 1 && body.fills().of(wing) != null, "a look at the sky breaks neither");
-        clear(level, at);
         helper.succeed();
+    }
+
+    /**
+     * A plate and the drum of a wing stand in one space, each in cells of its own. Whichever was there first, ghost, use, wrench, pick and
+     * breaking all reach the one that is seen.
+     */
+    @GameTest(template = "empty", batch = "plate_beside_drum", timeoutTicks = 600)
+    public static void aClickReachesWhatIsSeenOfPlateAndDrum(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos at = place(helper), space = at.offset(2, 2, 3);
+        Vector3d[] corners = at(at, 3, 3, 0, 3, 2, 0, 3, 2, 4, 3, 3, 4);
+        ModuleFootEntity[] foot = new ModuleFootEntity[1];
+        int[] shut = new int[1];
+        Player player = helper.makeMockPlayer(GameType.SURVIVAL);
+        Vec3 low = Vec3.atLowerCornerOf(at), fromAbove = low.add(2.5, 8, 3.5), onDrum = low.add(2.5, 2.4, 3.5),   // right on the border of the drum's cells, where a machine aims
+             fromEast = low.add(8, 2.5, 3.5), onPlate = low.add(2.9, 2.5, 3.5);
+        var steps = helper.startSequence();
+        for (boolean plateFirst : new boolean[] {true, false}) {
+            for (boolean breakPlate : new boolean[] {true, false}) {
+                String what = (plateFirst ? "plate" : "drum") + " first, ";
+                Runnable plate = () -> built(helper, Plates.place(level, at.offset(2, 2, 2), corners, Plate.STEPS[0], BuildingBlocks.RIVETED_IRON.get().defaultBlockState()), what + "the plate");
+                steps.thenExecute(() -> {
+                    clear(level, at);
+                    stone(level, at.offset(2, 2, -1));
+                    stone(level, at.offset(2, 2, 4));
+                    stone(level, at.north());
+                    if (plateFirst) {
+                        plate.run();
+                    }
+                    foot[0] = ModuleGameTests.foot(level, at, Direction.SOUTH);
+                }).thenWaitUntil(() -> ModuleGameTests.at(helper, foot[0], 0, what + "the drum")).thenExecute(() -> {
+                    if (!plateFirst) {
+                        plate.run();
+                    }
+                }).thenExecuteAfter(2, () -> {
+                    ModuleBodyEntity body = (ModuleBodyEntity) level.getBlockEntity(space);
+                    List<Part> parts = List.copyOf(body.fills().parts().keySet());
+                    helper.assertTrue(parts.size() == 2 && (parts.getFirst().number() < 0) == plateFirst, what + "both must be here in this order: " + parts);
+                    BlockState state = level.getBlockState(space);
+                    ItemStack row = new ItemStack(NeutronBlocks.FIORWING_ROW.get(), 3), plates = new ItemStack(NeutronItems.ARMOR_PLATE.get());
+
+                    BlockHitResult click = look(level, player, fromEast, onPlate, space);
+                    helper.assertTrue(body.struck(player, click) == level.getBlockEntity(parts.get(plateFirst ? 0 : 1).owner()), what + "a ghost must not show the wing behind a plate");
+                    helper.assertTrue(!state.useItemOn(row, level, player, InteractionHand.MAIN_HAND, click).consumesAction() && foot[0].wing().rows(false) == 0, what + "a row on the plate must build nothing");
+                    helper.assertTrue(wrenched(level, player, click) == InteractionResult.PASS, what + "a wrench on the plate must not turn the wing");
+                    helper.assertTrue(state.getCloneItemStack(click, level, space, player).is(NeutronItems.ARMOR_PLATE.get()), what + "the plate must be picked");
+
+                    click = look(level, player, fromAbove, onDrum, space);
+                    helper.assertTrue(body.struck(player, click) == foot[0], what + "a ghost must show the wing whose drum is seen");
+                    BlockHitResult close = new BlockHitResult(click.getLocation().with(Direction.Axis.X, space.getX() + 0.49999999), click.getDirection(), space, false);
+                    helper.assertTrue(body.struck(player, close) == foot[0] && body.struck(player, sent(close)) == foot[0], what + "just beside the border ghost and server must agree");
+                    helper.assertTrue(state.getCloneItemStack(click, level, space, player).is(NeutronBlocks.FAE_FOOT.get().asItem()), what + "the drum must be picked");
+                    shut[0] = foot[0].wing().pose().shut();
+                    helper.assertTrue(wrenched(level, player, click).consumesAction(), what + "a wrench must reach the drum");
+                }).thenWaitUntil(() -> {
+                    ModuleGameTests.at(helper, foot[0], 0, what + "turned by the wrench");
+                    helper.assertTrue(foot[0].wing().pose().shut() == shut[0] + Pose.STEP, what + "the wrench must have turned it, from " + shut[0] + " to " + foot[0].wing().pose().shut());
+                }).thenExecute(() -> {
+                    BlockHitResult click = look(level, player, fromAbove, onDrum, space);
+                    ItemStack row = new ItemStack(NeutronBlocks.FIORWING_ROW.get(), 3);
+                    helper.assertTrue(level.getBlockState(space).useItemOn(row, level, player, InteractionHand.MAIN_HAND, click).consumesAction() && foot[0].wing().rows(false) == 1 && row.getCount() == 2, what + "a row on the drum must be built");
+
+                    look(level, player, breakPlate ? fromEast : fromAbove, breakPlate ? onPlate : onDrum, space);
+                    level.getBlockState(space).onDestroyedByPlayer(level, space, player, true, Fluids.EMPTY.defaultFluidState());
+                    boolean drum = level.getBlockEntity(at) instanceof ModuleFootEntity;
+                    helper.assertTrue(all(level, at).isEmpty() == breakPlate && drum == breakPlate, what + "only the " + (breakPlate ? "plate" : "drum") + " must break, plates left " + all(level, at).size() + ", drum left " + drum);
+                });
+            }
+        }
+        steps.thenSucceed();
+    }
+
+    /** A deployer has no eyes: it aims down the middle of the block, where the cells of the drum just end. */
+    @GameTest(template = "empty", batch = "plate_drum_deployer", timeoutTicks = 1200)
+    public static void aDeployerReachesTheDrumBesideAPlate(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos at = place(helper), space = at.offset(2, 2, 3), machine = space.above(2);
+        for (int x = -16; x <= 16; x += 16) {
+            for (int z = -16; z <= 16; z += 16) {
+                level.setChunkForced(at.getX() + x >> 4, at.getZ() + z >> 4, true);   // machines stand still elsewhere
+            }
+        }
+        stone(level, at.offset(2, 2, -1));
+        stone(level, at.offset(2, 2, 4));
+        stone(level, at.north());
+        built(helper, Plates.place(level, at.offset(2, 2, 2), at(at, 3, 3, 0, 3, 2, 0, 3, 2, 4, 3, 3, 4), Plate.STEPS[0], BuildingBlocks.RIVETED_IRON.get().defaultBlockState()), "the plate");
+        ModuleFootEntity foot = ModuleGameTests.foot(level, at, Direction.SOUTH);
+        int[] shut = new int[1];
+        helper.startSequence().thenWaitUntil(() -> ModuleGameTests.at(helper, foot, 0, "the drum")).thenExecute(() -> {
+            BlockState deployer = AllBlocks.DEPLOYER.getDefaultState().setValue(DirectionalKineticBlock.FACING, Direction.DOWN);
+            level.setBlock(machine, deployer, Block.UPDATE_ALL);
+            Direction shaft = Direction.stream().filter(side -> ((IRotate) deployer.getBlock()).hasShaftTowards(level, machine, deployer, side)).findFirst().orElseThrow();
+            level.setBlock(machine.relative(shaft), AllBlocks.CREATIVE_MOTOR.getDefaultState().setValue(CreativeMotorBlock.FACING, shaft.getOpposite()), Block.UPDATE_ALL);
+            ((CreativeMotorBlockEntity) level.getBlockEntity(machine.relative(shaft))).generatedSpeed.setValue(128);
+        }).thenWaitUntil(() -> helper.assertTrue(((DeployerBlockEntity) level.getBlockEntity(machine)).getPlayer() != null, "the machine must have its hand")).thenExecute(() ->
+            give(level, machine, new ItemStack(NeutronBlocks.FIORWING_ROW.get()))
+        ).thenWaitUntil(() -> helper.assertTrue(foot.wing().rows(false) == 1, "the deployer must build the row, it holds " + hand(level, machine))).thenWaitUntil(() -> ModuleGameTests.at(helper, foot, 0, "with a row")).thenExecute(() -> {
+            helper.assertTrue(hand(level, machine).isEmpty(), "the row must be used up");
+            shut[0] = foot.wing().pose().shut();
+            give(level, machine, AllItems.WRENCH.asStack());
+        }).thenWaitUntil(() -> helper.assertTrue(foot.wing().pose().shut() > shut[0], "the deployer must turn the wing, it stays at " + shut[0])).thenExecute(() -> {
+            helper.assertTrue(all(level, at).size() == 1 && level.getBlockEntity(space) instanceof ModuleBodyEntity, "and leave the plate alone");
+        }).thenSucceed();
+    }
+
+    private static ItemStack hand(ServerLevel level, BlockPos machine) {
+        return ((DeployerBlockEntity) level.getBlockEntity(machine)).getPlayer().getMainHandItem();
+    }
+
+    private static void give(ServerLevel level, BlockPos machine, ItemStack what) {
+        ((DeployerBlockEntity) level.getBlockEntity(machine)).getPlayer().setItemInHand(InteractionHand.MAIN_HAND, what);
+    }
+
+    /** As the packet of a click brings it to the server. */
+    private static BlockHitResult sent(BlockHitResult click) {
+        FriendlyByteBuf packet = new FriendlyByteBuf(Unpooled.buffer());
+        packet.writeBlockHitResult(click);
+        return packet.readBlockHitResult();
+    }
+
+    /** Lets a player look from one place at another and says what they would click in this space. */
+    private static BlockHitResult look(ServerLevel level, Player player, Vec3 from, Vec3 to, BlockPos space) {
+        player.moveTo(from.x, from.y - player.getEyeHeight(), from.z);
+        player.lookAt(EntityAnchorArgument.Anchor.EYES, to);
+        return level.getBlockState(space).getShape(level, space).clip(from, from.add(to.subtract(from).scale(2)), space);
+    }
+
+    private static InteractionResult wrenched(ServerLevel level, Player player, BlockHitResult click) {
+        BlockState state = level.getBlockState(click.getBlockPos());
+        return ((ModuleBodyBlock) state.getBlock()).onWrenched(state, new UseOnContext(level, player, InteractionHand.MAIN_HAND, ItemStack.EMPTY, click));
     }
 
     /** Ten plates in a row that lose all blocks but the first, and a ring that leads to no block: none of them holds another up. */
@@ -492,7 +626,6 @@ public final class PlateGameTests {
         }
         helper.runAfterDelay(120, () -> {
             helper.assertTrue(all(level, at).isEmpty() && bodies(level, at).isEmpty(), all(level, at).size() + " plates still stand");
-            clear(level, at);
             helper.succeed();
         });
     }
@@ -532,7 +665,6 @@ public final class PlateGameTests {
                 helper.assertTrue(read.look == was.look && read.inner[i].distance(was.inner[i]) + read.outer[i].distance(was.outer[i]) < 1e-3, "corner " + i + " read again");
             }
         }
-        clear(level, at);
         helper.succeed();
     }
 
@@ -559,7 +691,6 @@ public final class PlateGameTests {
         stone(level, BlockPos.containing(ramp[2].x - 2, ramp[2].y - 0.5, ramp[2].z - 3.5));
         built(helper, set(level, new Vector3d[] {ramp[3], ramp[2], new Vector3d(ramp[2]).add(0, 0, -3), new Vector3d(ramp[3]).add(0, 0, -3)}), "a deck behind it");
         check.run();
-        clear(level, at);
         helper.succeed();
     }
 
@@ -577,7 +708,6 @@ public final class PlateGameTests {
         helper.runAfterDelay(100, () -> {
             helper.assertTrue(level.getBlockState(loose).isAir(), "the copy is still there");
             helper.assertTrue(all(level, at).size() == 1 && bodies(level, at).size() == spaces && dropped(level, at) == 0, "the plate itself stays");
-            clear(level, at);
             helper.succeed();
         });
     }
@@ -619,7 +749,7 @@ public final class PlateGameTests {
         for (int i = 0; i < steps.size(); i++) {
             sequence.thenExecuteAfter(i % 2 == 0 ? 1 : 12, steps.get(i));
         }
-        sequence.thenExecute(() -> clear(level, at)).thenSucceed();
+        sequence.thenSucceed();
     }
 
     // --- Aboard --------------------------------------------------------------------------------------
@@ -636,7 +766,7 @@ public final class PlateGameTests {
         List<Plate> before = sorted(level, at);
         int spaces = bodies(level, at).size();
         List<BlockPos> blocks = BlockPos.betweenClosedStream(at.offset(-1, -1, -1), at.offset(9, 6, 8)).map(BlockPos::immutable).filter(p -> !level.getBlockState(p).isAir()).toList();
-        ServerSubLevel ship = SubLevelAssemblyHelper.assembleBlocks(level, at, blocks, new BoundingBox3i(at.getX() - 1, at.getY() - 1, at.getZ() - 1, at.getX() + 9, at.getY() + 6, at.getZ() + 8));
+        ServerSubLevel ship = ModuleGameTests.ship(helper, SubLevelAssemblyHelper.assembleBlocks(level, at, blocks, new BoundingBox3i(at.getX() - 1, at.getY() - 1, at.getZ() - 1, at.getX() + 9, at.getY() + 6, at.getZ() + 8)));
         SubLevelContainer container = SubLevelContainer.getContainer(level);
         ServerSubLevel[] back = new ServerSubLevel[1];
         helper.startSequence().thenExecuteAfter(FALLS, () -> {
@@ -644,15 +774,13 @@ public final class PlateGameTests {
             same(helper, before, spaces, ship.getPlot().getCenterBlock(), "after assembly");
             SubLevelData saved = SubLevelSerializer.toData(ship, List.of());
             container.removeSubLevel(ship, SubLevelRemovalReason.UNLOADED);
-            back[0] = SubLevelSerializer.fullyLoad(level, SubLevelSerializer.fromData(saved.fullTag()));
+            back[0] = ModuleGameTests.ship(helper, SubLevelSerializer.fullyLoad(level, SubLevelSerializer.fromData(saved.fullTag())));
         }).thenExecuteAfter(FALLS + 40, () -> {
             BlockPos hold = back[0].getPlot().getCenterBlock();
             same(helper, before, spaces, hold, "after it was away");
             BlockPos.betweenClosed(hold.offset(0, 1, 0), hold.offset(7, 3, 0)).forEach(p -> level.destroyBlock(p, false));
         }).thenExecuteAfter(FALLS, () -> {
             helper.assertTrue(all(level, back[0].getPlot().getCenterBlock()).isEmpty(), "aboard too they fall without a hold");
-            container.removeSubLevel(back[0], SubLevelRemovalReason.REMOVED);
-            clear(level, at);
         }).thenSucceed();
     }
 
