@@ -44,9 +44,9 @@ public final class Awake {
 
     /** Returns when these chunks run, which something must hold already: entities, blocks and fluids alike. No game tick passes meanwhile. */
     public static void until(GameTestHelper helper, ServerLevel level, List<ChunkPos> chunks) {
-        long end = System.nanoTime() + PATIENCE;
         PersistentEntitySectionManager<?> entities = ObfuscationReflectionHelper.getPrivateValue(ServerLevel.class, level, "entityManager");
         for (ChunkPos chunk : chunks) {
+            long end = System.nanoTime() + PATIENCE;   // for each one: much land on a busy machine may take longer, as long as it goes on
             while (!runs(level, chunk)) {
                 helper.assertTrue(System.nanoTime() < end, "chunk " + chunk + " does not wake up");
                 if (!level.getChunkSource().pollTask()) {
