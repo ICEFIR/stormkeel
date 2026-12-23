@@ -1130,6 +1130,7 @@ TILES: dict[str, dict[str, Callable[[], Tile]]] = {
         **{f"gallery_window_{k}{v and '_'}{v}{end}": (lambda k=k, v=v, end=end: gallery_window(k, v, bool(end))) for k in ("white", "blue", "amber") for v in ("", "left", "right", "bright") for end in ("", "_lights")},
         "ceramic_plain": lambda: solid(Grid(), "ceramic", CERAMIC), "gold_plain": lambda: solid(Grid(), "court_gold"), "vermilion_plain": lambda: solid(Grid(), "vermilion"), "bore": lambda: Tile(Grid("u").rows(), {"u": rgba((0.05, 0.06, 0.08))}), "crystal_facet": crystal_facet,
         **{f"petal_glass_vein_{v}_{t}": (lambda v=v, t=t: petal_glass_vein(v, t)) for v in VEINS for t in PETAL},
+        "fiorwing_pane": lambda: Tile(Grid("p").rows(), {"p": rgba((0.38, 0.68, 1.0))}), "fiorwing_pale": lambda: Tile(Grid("p").rows(), {"p": rgba((0.84, 0.94, 0.98))}),   # one calm sheet, so no lines
         "crystal_window": lambda: crystal_window(0), "crystal_window_glow": lambda: crystal_window(0, True),
     },
     "solaric": {"brass_plate": brass_plate, "brass_window": brass_window, "red_canvas": lambda: red_canvas(False), **{f"{dye}_canvas": (lambda dye=dye: red_canvas(False, dye)) for dye in ("crimson", "teal", "ochre")}, "red_canvas_seam": lambda: red_canvas(True), "cream_plaster": cream_plaster, "oxblood_panel": oxblood_panel,

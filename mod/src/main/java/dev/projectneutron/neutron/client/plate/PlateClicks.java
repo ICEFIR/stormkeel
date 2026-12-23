@@ -3,6 +3,7 @@ package dev.projectneutron.neutron.client.plate;
 import dev.projectneutron.neutron.block.NeutronBlocks;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import dev.projectneutron.neutron.item.NeutronItems;
+import dev.projectneutron.neutron.module.Part;
 import dev.projectneutron.neutron.module.Plate;
 import dev.projectneutron.neutron.module.PlatePlacement;
 import dev.projectneutron.neutron.module.PlateSpan;
@@ -73,6 +74,9 @@ public final class PlateClicks {
         Vec3 from = SubLevelAdapter.asSeenFrom(level, pos, eye), to = SubLevelAdapter.asSeenFrom(level, pos, end);
         BlockState state = SubLevelAdapter.getNeighborState(level, pos, pos);
         BlockHitResult near = state.is(NeutronBlocks.MODULE_BODY.get()) ? null : state.getShape(level, pos).clip(from, to, pos);
+        if (Plates.hit(player, pos, hit) instanceof Part part && part.number() >= 0) {
+            return null;   // a wing is before whatever lies behind it
+        }
         Plates.Seen seen = Plates.seen(level, pos, from, to);
         if (seen != null && (near == null || seen.hit().at().distanceToSqr(from) <= near.getLocation().distanceToSqr(from) + 0.01)) {
             return new Aim(plateSnap(seen.kept().plate(), v(seen.hit().at()), v(seen.hit().normal())), seen.kept(), pos, hit.getDirection());
