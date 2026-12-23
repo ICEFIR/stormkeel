@@ -137,8 +137,8 @@ public class GunShellBlock extends Fitting implements TransformableBlock {
         BlockState state = defaultBlockState();
         Direction[] out = new Direction[2];
         int n = 0;
-        for (Direction way : outward(facing, 0)) {   // its axis goes through the corner next to the click, so the shell grows that way
-            out[n++] = in.dot(Vec3.atLowerCornerOf(way.getNormal())) > 0 ? way.getOpposite() : way;
+        for (Direction way : outward(facing, 0)) {   // it lies on what was clicked; else its axis goes through the corner next to the click, so the shell grows that way
+            out[n++] = way.getAxis() == clicked.getAxis() ? clicked : in.dot(Vec3.atLowerCornerOf(way.getNormal())) > 0 ? way.getOpposite() : way;
         }
         return at(state, facing, Set.of(out[0], out[1]));
     }
