@@ -164,6 +164,16 @@
     "neutron:midnight_plate",
     "neutron:pearl_tiles",
     "neutron:pearl_tiles_stairs",
-    "neutron:pearl_tiles_slab"
+    "neutron:pearl_tiles_slab",
+    "neutron:pearl_pot",
+    "neutron:pearl_urn",
+    "neutron:pearl_planter",
+    "neutron:hanging_basket",
+    "neutron:pearl_vase",
+    "neutron:window_box",
+    "neutron:pearl_railing",
+    "neutron:forged_dark_brass",
+    "neutron:bolted_steel",
+    "neutron:dark_brass_strake"
   ]
 }

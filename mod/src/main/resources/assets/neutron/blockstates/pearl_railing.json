@@ -1,0 +1,57 @@
+{
+  "multipart": [
+    {
+      "when": {
+        "OR": [
+          {
+            "up": "true"
+          },
+          {
+            "north": "low|tall",
+            "east": "low|tall",
+            "south": "low|tall",
+            "west": "low|tall"
+          }
+        ]
+      },
+      "apply": {
+        "model": "neutron:block/pearl_railing_post"
+      }
+    },
+    {
+      "when": {
+        "north": "low|tall"
+      },
+      "apply": {
+        "model": "neutron:block/pearl_railing_side"
+      }
+    },
+    {
+      "when": {
+        "east": "low|tall"
+      },
+      "apply": {
+        "model": "neutron:block/pearl_railing_side",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "south": "low|tall"
+      },
+      "apply": {
+        "model": "neutron:block/pearl_railing_side",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "west": "low|tall"
+      },
+      "apply": {
+        "model": "neutron:block/pearl_railing_side",
+        "y": 270
+      }
+    }
+  ]
+}

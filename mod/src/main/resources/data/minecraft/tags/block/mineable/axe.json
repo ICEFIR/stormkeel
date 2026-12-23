@@ -21,6 +21,8 @@
     "neutron:ochre_canvas",
     "neutron:ochre_canvas_slab",
     "neutron:ochre_canvas_upright_slab",
-    "neutron:sash_window"
+    "neutron:sash_window",
+    "neutron:alenbark",
+    "neutron:alenbark_bough"
   ]
 }

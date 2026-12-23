@@ -1,0 +1,119 @@
+{
+  "parent": "minecraft:block/block",
+  "render_type": "minecraft:cutout",
+  "ambientocclusion": false,
+  "textures": {
+    "fronds": "neutron:block/fae_flora_fronds",
+    "particle": "neutron:block/fae_flora_fronds"
+  },
+  "display": {
+    "gui": {
+      "rotation": [
+        25,
+        45,
+        0
+      ],
+      "translation": [
+        0,
+        0.41,
+        0
+      ],
+      "scale": [
+        0.75,
+        0.75,
+        0.75
+      ]
+    },
+    "ground": {
+      "translation": [
+        0,
+        2,
+        0
+      ],
+      "scale": [
+        0.3,
+        0.3,
+        0.3
+      ]
+    },
+    "fixed": {
+      "translation": [
+        0,
+        0.41,
+        0
+      ],
+      "scale": [
+        0.75,
+        0.75,
+        0.75
+      ]
+    },
+    "thirdperson_righthand": {
+      "rotation": [
+        75,
+        45,
+        0
+      ],
+      "translation": [
+        0,
+        2.5,
+        0
+      ],
+      "scale": [
+        0.375,
+        0.375,
+        0.375
+      ]
+    },
+    "firstperson_righthand": {
+      "rotation": [
+        0,
+        45,
+        0
+      ],
+      "translation": [
+        0,
+        1,
+        0
+      ],
+      "scale": [
+        0.35,
+        0.35,
+        0.35
+      ]
+    },
+    "firstperson_lefthand": {
+      "rotation": [
+        0,
+        225,
+        0
+      ],
+      "translation": [
+        0,
+        1,
+        0
+      ],
+      "scale": [
+        0.35,
+        0.35,
+        0.35
+      ]
+    }
+  },
+  "elements": [
+    {"from": [0.0, 0, 7.9], "to": [16.0, 15, 8.1], "faces": {"north": {"uv": [0, 0, 16, 15], "texture": "#fronds"}, "south": {"uv": [16, 0, 0, 15], "texture": "#fronds"}}, "shade": false},
+    {"from": [7.9, 0, 0.0], "to": [8.1, 15, 16.0], "faces": {"east": {"uv": [0, 0, 16, 15], "texture": "#fronds"}, "west": {"uv": [16, 0, 0, 15], "texture": "#fronds"}}, "shade": false},
+    {"from": [0.0, 0, 7.1], "to": [16.0, 14, 7.3], "faces": {"north": {"uv": [0, 0, 16, 14], "texture": "#fronds"}, "south": {"uv": [16, 0, 0, 14], "texture": "#fronds"}}, "shade": false, "rotation": {"axis": "x", "angle": -45, "origin": [8, 0, 7.2]}},
+    {"from": [8.7, 0, 0.0], "to": [8.9, 14, 16.0], "faces": {"east": {"uv": [0, 0, 16, 14], "texture": "#fronds"}, "west": {"uv": [16, 0, 0, 14], "texture": "#fronds"}}, "shade": false, "rotation": {"axis": "z", "angle": -45, "origin": [8.8, 0, 8]}},
+    {"from": [0.0, 0, 8.7], "to": [16.0, 14, 8.9], "faces": {"south": {"uv": [0, 0, 16, 14], "texture": "#fronds"}, "north": {"uv": [16, 0, 0, 14], "texture": "#fronds"}}, "shade": false, "rotation": {"axis": "x", "angle": 45, "origin": [8, 0, 8.8]}},
+    {"from": [7.1, 0, 0.0], "to": [7.3, 14, 16.0], "faces": {"west": {"uv": [0, 0, 16, 14], "texture": "#fronds"}, "east": {"uv": [16, 0, 0, 14], "texture": "#fronds"}}, "shade": false, "rotation": {"axis": "z", "angle": 45, "origin": [7.199999999999999, 0, 8]}},
+    {"from": [5.0, 0, 6.7], "to": [11.0, 13, 6.9], "faces": {"north": {"uv": [5, 0, 11, 13], "texture": "#fronds"}, "south": {"uv": [11, 0, 5, 13], "texture": "#fronds"}}, "shade": false, "rotation": {"axis": "y", "angle": 45.0, "origin": [8, 0, 8]}},
+    {"from": [9.1, 0, 5.0], "to": [9.3, 13, 11.0], "faces": {"east": {"uv": [5, 0, 11, 13], "texture": "#fronds"}, "west": {"uv": [11, 0, 5, 13], "texture": "#fronds"}}, "shade": false, "rotation": {"axis": "y", "angle": 45.0, "origin": [8, 0, 8]}},
+    {"from": [5.0, 0, 9.1], "to": [11.0, 13, 9.3], "faces": {"south": {"uv": [5, 0, 11, 13], "texture": "#fronds"}, "north": {"uv": [11, 0, 5, 13], "texture": "#fronds"}}, "shade": false, "rotation": {"axis": "y", "angle": 45.0, "origin": [8, 0, 8]}},
+    {"from": [6.7, 0, 5.0], "to": [6.9, 13, 11.0], "faces": {"west": {"uv": [5, 0, 11, 13], "texture": "#fronds"}, "east": {"uv": [11, 0, 5, 13], "texture": "#fronds"}}, "shade": false, "rotation": {"axis": "y", "angle": 45.0, "origin": [8, 0, 8]}},
+    {"from": [0.0, -0.1, -5.4], "to": [16.0, 0.1, 7.6], "faces": {"up": {"uv": [0, 0, 16, 13], "texture": "#fronds"}, "down": {"uv": [16, 0, 0, 13], "texture": "#fronds", "rotation": 180}}, "shade": false, "rotation": {"axis": "x", "angle": 22.5, "origin": [8, 0, 7.6]}},
+    {"from": [8.4, -0.1, 0.0], "to": [21.4, 0.1, 16.0], "faces": {"up": {"uv": [0, 0, 16, 13], "texture": "#fronds", "rotation": 90}, "down": {"uv": [16, 0, 0, 13], "texture": "#fronds", "rotation": 90}}, "shade": false, "rotation": {"axis": "z", "angle": 22.5, "origin": [8.4, 0, 8]}},
+    {"from": [0.0, -0.1, 8.4], "to": [16.0, 0.1, 21.4], "faces": {"up": {"uv": [0, 0, 16, 13], "texture": "#fronds", "rotation": 180}, "down": {"uv": [16, 0, 0, 13], "texture": "#fronds"}}, "shade": false, "rotation": {"axis": "x", "angle": -22.5, "origin": [8, 0, 8.4]}},
+    {"from": [-5.4, -0.1, 0.0], "to": [7.6, 0.1, 16.0], "faces": {"up": {"uv": [0, 0, 16, 13], "texture": "#fronds", "rotation": 270}, "down": {"uv": [16, 0, 0, 13], "texture": "#fronds", "rotation": 270}}, "shade": false, "rotation": {"axis": "z", "angle": -22.5, "origin": [7.6, 0, 8]}}
+  ]
+}

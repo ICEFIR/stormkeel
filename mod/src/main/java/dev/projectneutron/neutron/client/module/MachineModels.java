@@ -3,6 +3,7 @@ package dev.projectneutron.neutron.client.module;
 import com.google.gson.JsonParseException;
 import com.mojang.logging.LogUtils;
 import dev.projectneutron.neutron.module.Machine;
+import dev.projectneutron.neutron.module.MachineMoves;
 import dev.projectneutron.neutron.module.Machines;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -60,10 +61,10 @@ public final class MachineModels extends SimplePreparableReloadListener<Map<Reso
 
     /** Call when the machines of the server have changed. */
     public static void join() {
-        all = join(Machines.ofClient(), looks);
+        all = join(Machines.ofClient(), Machines.movesOfClient(), looks);
     }
 
-    static Map<ResourceLocation, MachineFaces> join(Map<ResourceLocation, Machine> machines, Map<ResourceLocation, Files> looks) {
+    static Map<ResourceLocation, MachineFaces> join(Map<ResourceLocation, Machine> machines, Map<ResourceLocation, MachineMoves> moves, Map<ResourceLocation, Files> looks) {
         Map<ResourceLocation, MachineFaces> out = new HashMap<>();
         machines.forEach((id, machine) -> {
             Files look = looks.get(id);
@@ -72,7 +73,7 @@ public final class MachineModels extends SimplePreparableReloadListener<Map<Reso
                 return;
             }
             try {
-                out.put(id, MachineFaces.of(machine, look.obj, look.mtl));
+                out.put(id, MachineFaces.of(machine, moves.get(id), look.obj, look.mtl));
             } catch (JsonParseException | ResourceLocationException e) {
                 LOG.error("machine {} cannot be drawn: {}", id, e.getMessage());
             }

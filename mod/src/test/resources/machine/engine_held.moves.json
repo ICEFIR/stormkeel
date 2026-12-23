@@ -1,0 +1,73 @@
+{
+ "format": 1,
+ "machine": "engine",
+ "rest": {
+  "tap": 0
+ },
+ "needs": [
+  {
+   "to move": "tap",
+   "joint": "wheel",
+   "at": 90,
+   "server": true
+  }
+ ],
+ "sequences": {
+  "feed": {
+   "length": 20,
+   "steps": [
+    {
+     "name": "open",
+     "start": 0,
+     "length": 10,
+     "moves": [
+      {
+       "joint": "tap",
+       "from": 0,
+       "to": 60,
+       "start": 0,
+       "length": 10,
+       "curve": "ease"
+      }
+     ]
+    },
+    {
+     "name": "go on",
+     "start": 10,
+     "length": 10,
+     "wait": "take"
+    }
+   ]
+  },
+  "take": {
+   "length": 60,
+   "carried": {
+    "egg": [
+     {
+      "by": "tap",
+      "at": 4
+     },
+     {
+      "by": "head",
+      "at": 23
+     },
+     {
+      "by": "rod",
+      "at": 40
+     },
+     {
+      "by": null,
+      "at": 55
+     }
+    ]
+   },
+   "steps": [
+    {
+     "name": "hand on",
+     "start": 0,
+     "length": 60
+    }
+   ]
+  }
+ }
+}
