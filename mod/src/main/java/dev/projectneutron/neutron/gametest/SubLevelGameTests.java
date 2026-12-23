@@ -12,6 +12,7 @@ import dev.projectneutron.neutron.block.PetalGlassVeinBlock;
 import dev.projectneutron.neutron.block.SashWindowBlock;
 import dev.projectneutron.neutron.block.SlopeBlock;
 import dev.projectneutron.neutron.block.ViscousTurbineBlockEntity;
+import dev.projectneutron.neutron.compat.ShipPose;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import dev.projectneutron.neutron.net.NeutronBattleSnapshotPayload;
 import dev.projectneutron.neutron.net.NeutronBattleSnapshotPayload.DrydockHoloDto;
@@ -36,6 +37,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.gametest.framework.GameTestSequence;
 import net.minecraft.network.Connection;
 import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
@@ -55,14 +57,17 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import net.neoforged.neoforge.network.registration.NetworkRegistry;
+import org.joml.Quaterniond;
 import org.joml.Vector3d;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -157,6 +162,44 @@ public final class SubLevelGameTests {
 
             shieldStateIsShipLocal(helper, level, shield, plotOrigin.east(SHIELD));
             staleIdsDoNotResolve(helper, level, ship, dock, row, id, breechLocal);
+        }).thenSucceed();
+    }
+
+    /** What guns ask of a ship that flies and turns: its two poses, and whether it is near. */
+    @GameTest(template = "empty", batch = "sable_poses")
+    public static void posesAndBoundsFollowAFlyingShip(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos dock = helper.absolutePos(new BlockPos(0, 40, 0));
+        ServerSubLevel ship = assembleShip(level, dock, Collections.nCopies(12, Blocks.IRON_BLOCK.defaultBlockState()));
+        BlockPos plotOrigin = ship.getPlot().getCenterBlock();
+        long id = SubLevelAdapter.anchorOf(level, plotOrigin).subLevelId();
+        Vec3 tip = new Vec3(11.9, 0.5, 0.5);
+        double mass = ship.getMassTracker().getMass();
+        double[] turned = new double[1];
+        GameTestSequence steps = helper.startSequence().thenExecuteAfter(SETTLE_TICKS, () ->
+            helper.assertTrue(SubLevelAdapter.applyImpulse(level, id, tip, new Vec3(0.0, 0.0, 2.0 * mass)), "it must turn"));
+        for (int tick = 0; tick < 12; tick++) {
+            steps.thenExecuteAfter(1, () -> {
+                SubLevelAdapter.Motion motion = SubLevelAdapter.motionOf(level, id);
+                SubLevelAdapter.Poses poses = SubLevelAdapter.posesOf(level, id);
+                helper.assertTrue(poses != null, "a loaded ship must have its poses");
+                for (double time : new double[] {0.0, 0.5, 1.0}) {
+                    Vec3 at = motion.worldAt(tip, time);
+                    ShipPose pose = ShipPose.lerp(poses.before(), poses.now(), time);
+                    assertNear(helper, "tip at " + time, pose.toWorld(tip.add(Vec3.atLowerCornerOf(plotOrigin))), at, 1.0e-6);
+                    helper.assertTrue(SubLevelAdapter.shipsNear(level, AABB.ofSize(at, 0.01, 0.01, 0.01)).contains(id), "the ship must be near its own tip at " + time);
+                }
+                assertNear(helper, "tip now", motion.worldAt(tip, 0.0), world(helper, level, id, tip), 1.0e-6);
+                helper.assertTrue(!SubLevelAdapter.shipsNear(level, AABB.ofSize(motion.worldAt(tip, 0.0).add(0.0, 40.0, 0.0), 1.0, 1.0, 1.0)).contains(id), "nothing is near 40 blocks above it");
+                turned[0] = Math.max(turned[0], poses.before().rotation().difference(poses.now().rotation(), new Quaterniond()).normalize().angle());
+            });
+        }
+        steps.thenExecute(() -> {
+            helper.assertTrue(turned[0] > 0.01, "the ship must have turned, at most " + turned[0]);
+            helper.assertTrue(SubLevelAdapter.posesOf(level, SubLevelAdapter.MAIN_WORLD_SUBLEVEL_ID) == null, "the ground is no ship");
+            AABB around = AABB.ofSize(world(helper, level, id, tip), 4.0, 4.0, 4.0);
+            SubLevelContainer.getContainer(level).removeSubLevel(ship, SubLevelRemovalReason.REMOVED);
+            helper.assertTrue(SubLevelAdapter.posesOf(level, id) == null && !SubLevelAdapter.shipsNear(level, around).contains(id), "a ship that is gone is nowhere");
         }).thenSucceed();
     }
 

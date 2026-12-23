@@ -1,12 +1,14 @@
 package dev.projectneutron.neutron.compat;
 
 import dev.ryanhcode.sable.companion.math.Pose3d;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Quaterniond;
 import org.joml.Vector3d;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** A ship that flies and turns evenly: what the adapter foresees must be where the ship then is. */
@@ -38,6 +40,34 @@ public class ShipMotionTest {
                 assertNear(SHIELD, motion.localAt(world(tick + time, SHIELD), time));
             }
         }
+    }
+
+    /** Two poses say the same as the motion they come from, at every moment and for a point far from the middle. */
+    @Test
+    void twoPosesHoldTheWholeMotion() {
+        for (double turn : new double[] {0.0, 1.0e-4, 2.0e-3, 0.6, 3.0, -0.6}) { // hardly any turn is the hard case
+            Vector3d middle = new Vector3d(PLOT.x + 0.5, PLOT.y, PLOT.z);
+            Quaterniond heading = new Quaterniond().rotateXYZ(0.3, 1.1, -0.4);
+            Pose3d before = new Pose3d(new Vector3d(100.0, 90.0, -50.0), heading, middle, new Vector3d(1.0));
+            Pose3d now = new Pose3d(new Vector3d(100.4, 89.7, -50.0), new Quaterniond().rotationAxis(turn, 0.6, 0.8, 0.0).mul(heading), middle, new Vector3d(1.0));
+            var motion = new SubLevelAdapter.Motion(now, before, PLOT);
+            SubLevelAdapter.Poses poses = motion.poses();
+            Vec3 far = new Vec3(120.5, 9.5, -40.5);
+            for (double time : new double[] {0.0, 0.25, 0.5, 1.0}) {
+                ShipPose pose = ShipPose.lerp(poses.before(), poses.now(), time);
+                assertNear(motion.worldAt(far, time), pose.toWorld(far.add(PLOT)));
+                assertNear(far.add(PLOT), pose.toHost(motion.worldAt(far, time)));
+            }
+            assertEquals(poses.before().pivot(), poses.now().pivot());
+            Vec3 from = motion.worldAt(far, 0.0);
+            assertTrue(from.distanceTo(motion.worldAt(far, 1.0)) <= motion.reach(new AABB(from, from)) + 1.0e-6, "reach");
+        }
+    }
+
+    @Test
+    void aScaledShipHasNoPose() {
+        Pose3d large = new Pose3d(new Vector3d(), new Quaterniond(), new Vector3d(), new Vector3d(1.5));
+        assertNull(new SubLevelAdapter.Motion(large, large, PLOT).poses());
     }
 
     /** The middle of a shield moves on an arc: straight pieces stay close to it, and on the axis there is no arc. */
