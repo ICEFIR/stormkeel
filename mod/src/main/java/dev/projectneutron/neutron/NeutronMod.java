@@ -74,6 +74,7 @@ public final class NeutronMod {
         NeoForge.EVENT_BUS.addListener(BodyWork::onLevelTick);
         NeoForge.EVENT_BUS.addListener(MachinePeople::onLevelTick);
         NeoForge.EVENT_BUS.addListener(MachinePeople::onEntityTick);
+        NeoForge.EVENT_BUS.addListener(MachinePeople::onEntityTicked);
         NeoForge.EVENT_BUS.addListener((AddReloadListenerEvent event) -> event.addListener(new Machines()));
         NeoForge.EVENT_BUS.addListener(Machines::onDatapackSync);
         NeoForge.EVENT_BUS.addListener((BlockEvent.NeighborNotifyEvent event) -> {

@@ -219,6 +219,38 @@ public final class SubLevelAdapter {
         return new View(corner, new Quaterniond());
     }
 
+    /**
+     * Where the block stored at {@code levelPos} is in this tick, or was in the one before. `ship` is null on the ground. Of the two, a
+     * ship's people have gone along with the later one only after their own turn in the tick.
+     */
+    public record Frame(Vec3 corner, Quaterniond turn, @Nullable UUID ship) {}
+
+    public static Frame frameOf(Level level, BlockPos levelPos, boolean before) {
+        Vec3 corner = Vec3.atLowerCornerOf(levelPos);
+        if (SableCompanion.INSTANCE.getContaining(level, levelPos) instanceof SubLevel ship) {
+            Pose3dc pose = before ? ship.lastPose() : ship.logicalPose();
+            return new Frame(pose.transformPosition(corner), new Quaterniond(pose.orientation()), ship.getUniqueId());
+        }
+        return new Frame(corner, new Quaterniond(), null);
+    }
+
+    /** Whether a ship takes this one along by itself, for they stand on its blocks. */
+    public static boolean ridesOnBlocks(Entity entity) {
+        return SableCompanion.INSTANCE.getTrackingSubLevel(entity) != null;
+    }
+
+    /** The solid boxes of a ship's blocks in an area, both counted from the corner of the block at {@code levelPos}, which must be one of the ship. */
+    public static List<AABB> solidNear(Level level, BlockPos levelPos, AABB area) {
+        List<AABB> found = new ArrayList<>();
+        BlockPos lo = BlockPos.containing(area.getMinPosition()), hi = BlockPos.containing(area.getMaxPosition());
+        for (BlockPos at : BlockPos.betweenClosed(lo, hi)) {
+            BlockPos there = levelPos.offset(at);
+            Vec3 corner = Vec3.atLowerCornerOf(at);
+            getNeighborState(level, levelPos, there).getCollisionShape(level, there).forAllBoxes((x0, y0, z0, x1, y1, z1) -> found.add(new AABB(x0, y0, z0, x1, y1, z1).move(corner)));
+        }
+        return found;
+    }
+
     /** Local point of a world position, at the current physics pose. Null when the sub-level is no longer loaded. */
     public static @Nullable Vec3 toLocalPos(ServerLevel level, long subLevelId, Vec3 worldPos) {
         if (subLevelId == MAIN_WORLD_SUBLEVEL_ID) {

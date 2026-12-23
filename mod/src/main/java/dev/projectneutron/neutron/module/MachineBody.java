@@ -1,5 +1,6 @@
 package dev.projectneutron.neutron.module;
 
+import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import dev.projectneutron.neutron.module.Moved.Moving;
 import dev.projectneutron.neutron.module.Moved.Pose;
 import java.util.ArrayList;
@@ -33,30 +34,41 @@ final class MachineBody {
     private List<Pose> last = List.of(), now = List.of();
     private List<Turned> solid = List.of();
     private @Nullable AABB around;
-    private boolean stepped;
+    private boolean stepped, aboard;
+    private @Nullable Pose shown;   // the ship as it was for `solid`
     private long tick;
 
     MachineBody(MachineFootEntity foot) {
         this.foot = foot;
     }
 
-    /** Where all boxes are with these joints, in the world. */
+    /** Where all boxes are with these joints, counted from the corner of the foot. */
     private List<Pose> at(Map<Integer, Double> joints) {
         if (groups.isEmpty()) {
             return List.of();
         }
         Matrix4f[] places = foot.places(machine, joints);
-        Vec3 corner = Vec3.atLowerCornerOf(foot.getBlockPos());
         Pose[] of = new Pose[places.length];
         List<Pose> out = new ArrayList<>(groups.size());
         for (Group group : groups) {
             if (of[group.part] == null) {
                 Matrix4f m = places[group.part];
-                of[group.part] = new Pose(new Vector3d(m.m30() + corner.x, m.m31() + corner.y, m.m32() + corner.z), new Quaterniond().setFromNormalized(m).normalize());
+                of[group.part] = new Pose(new Vector3d(m.m30(), m.m31(), m.m32()), new Quaterniond().setFromNormalized(m).normalize());
             }
             out.add(of[group.part].with(group.at, group.turn));
         }
         return out;
+    }
+
+    /** Where the corner of the foot is and how its ship is turned, in this tick or in the one before. */
+    Pose ship(boolean before) {
+        SubLevelAdapter.Frame frame = SubLevelAdapter.frameOf(foot.getLevel(), foot.getBlockPos(), before);
+        aboard = frame.ship() != null;
+        return new Pose(new Vector3d(frame.corner().x, frame.corner().y, frame.corner().z), frame.turn());
+    }
+
+    boolean aboard() {
+        return aboard;
     }
 
     /** Whether there is a machine; looks for it again, for a reload may bring another. */
@@ -96,7 +108,11 @@ final class MachineBody {
         lastJoints = joints;
         if (fresh || to != tick) {
             joints = foot.joints().at(machine, to);
-            set(at(joints));
+            List<Pose> next = at(joints);
+            if (!next.equals(now)) {   // most machines stand still most of the time
+                now = next;
+                shown = null;
+            }
             tick = to;
         }
         if (fresh) {
@@ -104,6 +120,7 @@ final class MachineBody {
             lastJoints = joints;
         }
         stepped = true;
+        solid();
     }
 
     /** Where every part is drawn between the last tick and this one, counted from the corner of the foot. */
@@ -116,22 +133,24 @@ final class MachineBody {
         return foot.places(of, between);
     }
 
-    private void set(List<Pose> poses) {
-        if (stepped && poses.equals(now)) {
-            return;   // most machines stand still most of the time
-        }
-        now = poses;
-        solid = moving(now, now).stream().flatMap(part -> part.to().of(part.boxes()).stream()).toList();
-        around = solid.stream().map(Turned::around).reduce(AABB::minmax).orElse(null);
-    }
-
     boolean moves() {
         return !last.equals(now);
     }
 
-    /** Where it is now. */
+    /** Where it is now, in the world. */
     List<Turned> solid() {
+        Pose ship = ship(false);
+        if (!ship.equals(shown)) {
+            shown = ship;
+            solid = moving(ship, now, ship, now).stream().flatMap(part -> part.to().of(part.boxes()).stream()).toList();
+            around = solid.stream().map(Turned::around).reduce(AABB::minmax).orElse(null);
+        }
         return solid;
+    }
+
+    /** The room it takes in the world, as of the last time anybody asked in full. */
+    boolean near(AABB person, double reach) {
+        return around != null && around.inflate(reach).intersects(person);
     }
 
     /** Null until the first {@link #step}, and if nothing of it is solid. */
@@ -139,27 +158,30 @@ final class MachineBody {
         return around;
     }
 
-    private List<Moving> moving(List<Pose> from, List<Pose> to) {
+    private List<Moving> moving(Pose shipFrom, List<Pose> from, Pose shipTo, List<Pose> to) {
         List<Moving> out = new ArrayList<>(groups.size());
         for (int i = 0; i < groups.size(); i++) {
-            out.add(new Moving(groups.get(i).boxes, from.get(i), to.get(i)));
+            out.add(new Moving(groups.get(i).boxes, on(shipFrom, from.get(i)), on(shipTo, to.get(i))));
         }
         return out;
     }
 
-    /** From the last tick to this one. */
-    List<Moving> moving() {
-        return moving(last, now);
+    private static Pose on(Pose ship, Pose part) {
+        return ship.with(part.at(), part.turn());
     }
 
-    /** From this tick to a later one, if nothing is ordered meanwhile. */
-    List<Moving> ahead(int ticks) {
-        return moving(now, at(foot.joints().at(machine, tick + ticks)));
+    /** From the last tick to this one, with the ship as it goes meanwhile. */
+    List<Moving> moving(Pose shipFrom, Pose shipTo) {
+        return moving(shipFrom, last, shipTo, now);
+    }
+
+    /** From this tick to a later one, if nothing is ordered meanwhile, on a ship that stands still. */
+    List<Moving> ahead(Pose ship, int ticks) {
+        return moving(ship, now, ship, at(foot.joints().at(machine, tick + ticks)));
     }
 
     /** What somebody stood on a tick ago; if it is two parts, the one that rides on the other. */
-    @Nullable Moving under(AABB person) {
-        List<Moving> all = moving();
+    static @Nullable Moving under(List<Moving> all, AABB person) {
         for (int i = all.size() - 1; i >= 0; i--) {
             if (Moved.on(all.get(i).from().of(all.get(i).boxes()), person)) {
                 return all.get(i);
@@ -169,7 +191,18 @@ final class MachineBody {
     }
 
     /** The boxes of `was`, found under somebody a tick ago or longer, as they go now; null if the machine is another one. */
-    @Nullable Moving again(Moving was) {
-        return moving().stream().filter(part -> part.boxes() == was.boxes()).findFirst().orElse(null);
+    static @Nullable Moving again(List<Moving> all, Moving was) {
+        return all.stream().filter(part -> part.boxes() == was.boxes()).findFirst().orElse(null);
+    }
+
+    /** The ship's own blocks about somebody, for the game asks the world's alone when a machine moves them. */
+    List<Turned> shipBlocks(Pose ship, AABB room) {
+        AABB local = null;
+        for (int i = 0; i < 8; i++) {
+            Vec3 corner = ship.in(new Vec3((i & 1) == 0 ? room.minX : room.maxX, (i & 2) == 0 ? room.minY : room.maxY, (i & 4) == 0 ? room.minZ : room.maxZ));
+            AABB point = new AABB(corner, corner);
+            local = local == null ? point : local.minmax(point);
+        }
+        return ship.of(SubLevelAdapter.solidNear(foot.getLevel(), foot.getBlockPos(), local));
     }
 }

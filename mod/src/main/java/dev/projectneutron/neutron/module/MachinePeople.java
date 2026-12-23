@@ -1,7 +1,9 @@
 package dev.projectneutron.neutron.module;
 
+import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import dev.projectneutron.neutron.mixin.PlayerConnectionAccessor;
 import dev.projectneutron.neutron.module.Moved.Moving;
+import dev.projectneutron.neutron.module.Moved.Pose;
 import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -31,12 +33,16 @@ import org.joml.Vector3d;
 public final class MachinePeople {
     /** A player hears of a wait some ticks late, so the server looks so far ahead for them. */
     private static final int AHEAD = 4;
-    private static final double REACH = 6, NEAR = 2, JUMP = 3;
+    private static final double REACH = 6, NEAR = 2, JUMP = 3, FAR = 8;   // no ship goes further in a tick than the last one
 
     private record Ride(MachineBody on, Moving part) {}
 
+    private record Left(MachineBody from, Vec3 at) {}
+
     private static final Map<Level, Set<MachineFootEntity>> FEET = Collections.synchronizedMap(new WeakHashMap<>());
     private static final Map<Entity, Ride> RIDERS = Collections.synchronizedMap(new WeakHashMap<>());
+
+    private static final Map<Entity, Left> LEFT = Collections.synchronizedMap(new WeakHashMap<>());
 
     private MachinePeople() {}
 
@@ -98,19 +104,27 @@ public final class MachinePeople {
         return !one.isPassenger() && !one.noPhysics && !one.isSpectator() && one.isAlive();
     }
 
-    private static Moved.World blocks(Entity entity) {
-        return (person, way) -> Entity.collideBoundingBox(entity, way, person, entity.level(), List.of());
+    private static Moved.World blocks(Entity entity, MachineBody body, Pose ship) {
+        Moved.World world = (person, way) -> Entity.collideBoundingBox(entity, way, person, entity.level(), List.of());
+        return !body.aboard() ? world : (person, way) -> {
+            Vec3 allowed = world.go(person, way);
+            return Moved.walk((p, w) -> w, body.shipBlocks(ship, person.expandTowards(allowed).inflate(0.1)), person, allowed);
+        };
     }
 
     private static boolean stuck(MachineBody body, LivingEntity one) {
-        Vec3 moved = Moved.carry(blocks(one), body.moving(), one.getBoundingBox());
-        return moved == null || one instanceof ServerPlayer && Moved.carry(blocks(one), body.ahead(AHEAD), one.getBoundingBox().move(moved)) == null;
+        Pose ship = body.ship(false);
+        Moved.World blocks = blocks(one, body, ship);
+        Vec3 moved = Moved.carry(blocks, body.moving(ship, ship), one.getBoundingBox());
+        return moved == null || one instanceof ServerPlayer && Moved.carry(blocks, body.ahead(ship, AHEAD), one.getBoundingBox().move(moved)) == null;
     }
 
     private static void putAside(MachineBody body, LivingEntity one) {
         AABB person = one.getBoundingBox();
-        if (Moved.carry(blocks(one), body.moving(), person) == null
-            && Moved.nearestRoom(blocks(one), there -> one.level().noCollision(one, there), body.solid(), person, REACH) instanceof Vec3 way) {
+        Pose ship = body.ship(false);
+        Moved.World blocks = blocks(one, body, ship);
+        if (Moved.carry(blocks, body.moving(ship, ship), person) == null
+            && Moved.nearestRoom(blocks, there -> one.level().noCollision(one, there) && (!body.aboard() || !Moved.cuts(body.shipBlocks(ship, there), there)), body.solid(), person, REACH) instanceof Vec3 way) {
             one.teleportTo(one.getX() + way.x, one.getY() + way.y, one.getZ() + way.z);
         }
     }
@@ -125,16 +139,44 @@ public final class MachinePeople {
             return;
         }
         for (MachineBody body : bodies(level)) {
-            if (body.around().inflate(NEAR + JUMP).intersects(one.getBoundingBox())) {
+            if (body.near(one.getBoundingBox(), FAR)) {
                 take(body, one);
             }
         }
     }
 
+    /** At the end of their tick: where they are from the ship, to see in the next one who has moved them already. */
+    public static void onEntityTicked(EntityTickEvent.Post event) {
+        if (event.getEntity() instanceof LivingEntity one) {
+            for (MachineBody body : bodies(one.level())) {
+                if (body.aboard() && body.near(one.getBoundingBox(), FAR)) {
+                    LEFT.put(one, new Left(body, body.ship(false).in(one.position())));
+                    return;
+                }
+            }
+            LEFT.remove(one);
+        }
+    }
+
+    /** Whether somebody or something has taken them along with the ship already in this tick. */
+    private static boolean movedAlong(MachineBody body, LivingEntity one, Pose before, Pose now) {
+        if (!(LEFT.get(one) instanceof Left left) || left.from != body) {
+            return SubLevelAdapter.ridesOnBlocks(one);
+        }
+        return before.in(one.position()).distanceToSqr(left.at) >= now.in(one.position()).distanceToSqr(left.at);
+    }
+
     private static void take(MachineBody body, LivingEntity one) {
         AABB person = one.getBoundingBox();
-        Moving under = body.under(person);
-        Moving with = under != null ? under : jumping(body, one);
+        Pose now = body.ship(false), before = body.aboard() ? body.ship(true) : now;
+        Pose from = before == now || movedAlong(body, one, before, now) ? now : before, to = now;
+        List<Moving> parts = body.moving(from, to);
+        Moving under = MachineBody.under(parts, person);
+        if (body.aboard() && under == null && SubLevelAdapter.ridesOnBlocks(one)) {
+            from = to = before;   // the ship moves them later in this tick; until then all is as it was
+            parts = body.moving(from, to);
+        }
+        Moving with = under != null ? under : jumping(body, parts, one);
         if (with == null) {
             if (RIDERS.get(one) instanceof Ride ride && ride.on == body) {
                 RIDERS.remove(one);
@@ -142,11 +184,12 @@ public final class MachinePeople {
         } else {
             RIDERS.put(one, new Ride(body, with));
         }
-        if (!body.moves()) {
+        if (!body.moves() && from.equals(to)) {
             return;
         }
         Vec3 feet = one.position();
-        Vec3 moved = with != null && under == null ? blocks(one).go(person, with.to().out(with.from().in(feet)).subtract(feet)) : Moved.carry(blocks(one), body.moving(), person);
+        Moved.World blocks = blocks(one, body, to);
+        Vec3 moved = with != null && under == null ? blocks.go(person, with.to().out(with.from().in(feet)).subtract(feet)) : Moved.carry(blocks, parts, person);
         if (moved == null) {
             return;   // without room they stay, and the server sees to it
         }
@@ -161,8 +204,8 @@ public final class MachinePeople {
     }
 
     /** What somebody jumped from and is still above. */
-    private static @Nullable Moving jumping(MachineBody body, LivingEntity one) {
-        if (one.onGround() || !(RIDERS.get(one) instanceof Ride ride) || ride.on != body || !(body.again(ride.part) instanceof Moving part)) {
+    private static @Nullable Moving jumping(MachineBody body, List<Moving> parts, LivingEntity one) {
+        if (one.onGround() || !(RIDERS.get(one) instanceof Ride ride) || ride.on != body || !(MachineBody.again(parts, ride.part) instanceof Moving part)) {
             return null;
         }
         Vec3 there = part.from().in(one.position());
@@ -181,7 +224,7 @@ public final class MachinePeople {
             return blocks.apply(way);   // the server takes a player's word for their own steps
         }
         AABB person = entity.getBoundingBox(), all = person.expandTowards(way).inflate(0.2);
-        List<Turned> solid = bodies(entity.level()).stream().filter(body -> body.around().intersects(all)).flatMap(body -> body.solid().stream()).filter(box -> box.around().intersects(all)).toList();
+        List<Turned> solid = bodies(entity.level()).stream().filter(body -> body.near(all, FAR)).flatMap(body -> body.solid().stream()).filter(box -> box.around().intersects(all)).toList();
         if (solid.isEmpty()) {
             return blocks.apply(way);
         }
