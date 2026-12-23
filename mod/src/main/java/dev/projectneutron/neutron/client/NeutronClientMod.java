@@ -1,12 +1,18 @@
 package dev.projectneutron.neutron.client;
 
 import dev.projectneutron.neutron.NeutronMod;
+import dev.projectneutron.neutron.block.NeutronBlocks;
 import dev.projectneutron.neutron.client.line.LineModel;
+import dev.projectneutron.neutron.client.mesh.SolidMesh;
+import dev.projectneutron.neutron.client.module.WingAtRest;
+import dev.projectneutron.neutron.client.module.WingGhost;
+import dev.projectneutron.neutron.client.module.WingRenderer;
 import dev.projectneutron.neutron.net.NeutronNetworking;
 import net.minecraft.resources.ResourceLocation;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
+import net.neoforged.neoforge.client.event.EntityRenderersEvent;
 import net.neoforged.neoforge.client.event.ModelEvent;
 import net.neoforged.neoforge.common.NeoForge;
 
@@ -25,10 +31,17 @@ public final class NeutronClientMod {
             event.register(ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, "stream"), StreamModel.Loader.INSTANCE);
             event.register(ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, "picture"), PictureModel.Loader.INSTANCE);
         });
+        modEventBus.addListener(WingAtRest::onTextures);
+        modEventBus.addListener((EntityRenderersEvent.RegisterRenderers event) -> event.registerBlockEntityRenderer(NeutronBlocks.MODULE_FOOT_ENTITY.get(), context -> new WingRenderer()));
         NeutronNetworking.registerClientHandler(NeutronClientEventDispatcher::dispatch);
         NeutronNetworking.registerSnapshotHandler(NeutronClientRenderer::applyBattleSnapshot);
+        NeutronNetworking.registerShieldsHandler(NeutronClientRenderer::applyShields);
         NeutronNetworking.registerOpenLabHandler(NeutronLabScreen::openFromPayload);
         NeoForge.EVENT_BUS.addListener(NeutronClientRenderer::onRenderLevelStage);
+        NeoForge.EVENT_BUS.addListener(WingGhost::onRenderLevelStage);
+        NeoForge.EVENT_BUS.addListener(WingGhost::onClientLoggingOut);
+        NeoForge.EVENT_BUS.addListener(SolidMesh::onFrame);
+        NeoForge.EVENT_BUS.addListener(WingAtRest::onClientTick);
         NeoForge.EVENT_BUS.addListener(NeutronClientRenderer::onClientLoggingOut);
         NeoForge.EVENT_BUS.addListener(NeutronLabHudOverlay::onRenderGuiPost);
     }

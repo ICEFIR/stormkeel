@@ -125,8 +125,7 @@ public final class ModuleBodyBlock extends BaseEntityBlock implements IWrenchabl
     }
 
     private static InteractionResult wrench(UseOnContext context, boolean back) {
-        List<BodyOwner> owners = owners(context.getLevel(), context.getClickedPos(), true);
-        return owners.isEmpty() ? InteractionResult.PASS : owners.getFirst().bodyWrenched(context, back);
+        return context.getLevel().getBlockEntity(context.getClickedPos()) instanceof ModuleBodyEntity body && body.struck() instanceof BodyOwner owner ? owner.bodyWrenched(context, back) : InteractionResult.PASS;
     }
 
     /** The owner takes away what was hit, and with it this space. */

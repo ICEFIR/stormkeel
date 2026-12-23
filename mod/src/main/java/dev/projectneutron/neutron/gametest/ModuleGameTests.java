@@ -410,6 +410,50 @@ public final class ModuleGameTests {
         }).thenWaitUntil(() -> at(helper, foot, 1, "after they left")).thenSucceed();
     }
 
+    /** One wing keeps part of a space free for its landing, another one grows into the rest of it. A click there reaches the second. */
+    @GameTest(template = "empty", batch = "module_shared", timeoutTicks = LONG)
+    public static void clickReachesTheRightOneOfTwoWings(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos at = side(helper), shared = at.offset(-2, 6, 2);
+        ModuleFootEntity opening = wing(helper, at, 8), growing = foot(level, at.offset(0, 7, 7), Direction.UP);
+        helper.startSequence().thenWaitUntil(() -> {
+            at(helper, opening, 0, "grown");
+            at(helper, growing, 0, "placed");
+        }).thenExecute(() -> power(level, at, true)).thenWaitUntil(() -> helper.assertTrue(opening.wing().opened(0) > 0.05, "on its way")).thenExecute(() -> {
+            for (int i = 0; i < 3; i++) {
+                helper.assertTrue(add(growing, NeutronBlocks.FIORWING_ROW.get()) == null, "there is room for row " + (i + 1));
+            }
+        }).thenWaitUntil(() -> {
+            Map<Part, Fill> parts = level.getBlockEntity(shared) instanceof ModuleBodyEntity body ? body.fills().parts() : Map.of();
+            helper.assertTrue(parts.size() == 2 && parts.values().iterator().next().solid() == 0 && parts.get(new Part(growing.getBlockPos(), 1)).solid() != 0, "the first only keeps cells free, the second is solid: " + parts);
+        }).thenExecute(() -> {
+            helper.assertTrue(((ModuleBodyEntity) level.getBlockEntity(shared)).struck() == growing, "a ghost must show the one that is solid");
+            Player player = helper.makeMockPlayer(GameType.CREATIVE);
+            BlockState state = level.getBlockState(shared);
+            state.onDestroyedByPlayer(level, shared, player, true, state.getFluidState());
+            helper.assertTrue(growing.wing().rows(false) == 2 && opening.wing().rows(false) == 8 && opening.wing().tip(false), "and the click must reach it");
+        }).thenWaitUntil(() -> at(helper, opening, 1, "open")).thenWaitUntil(() -> at(helper, growing, 0, "two rows")).thenExecute(() -> nobodyShares(helper, at)).thenSucceed();
+    }
+
+    /** Ghost and click ask the same question, and it knows what the game itself would refuse. */
+    @GameTest(template = "empty", batch = "module_drum_click", timeoutTicks = LONG)
+    public static void drumIsRefusedWhereAClickCouldNotPlaceIt(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos at = side(helper);
+        ModuleFootBlock drum = (ModuleFootBlock) NeutronBlocks.FAE_FOOT.get();
+        Player player = helper.makeMockPlayer(GameType.CREATIVE);
+        BlockPlaceContext click = new BlockPlaceContext(player, InteractionHand.MAIN_HAND, new ItemStack(drum), new BlockHitResult(Vec3.atCenterOf(at).add(0.4, 0.4, -0.5), Direction.SOUTH, at.north(), false));
+        helper.assertTrue(click.getClickedPos().equals(at) && drum.refuses(click) == null, "on a clear wall it has room");
+        level.setBlock(at, Blocks.STONE_BUTTON.defaultBlockState(), Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
+        helper.assertTrue(drum.refuses(click) != null && !((BlockItem) drum.asItem()).place(click).consumesAction() && level.getBlockState(at).is(Blocks.STONE_BUTTON), "a button beside the click is in the way");
+        level.setBlock(at, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+        level.setBlock(at.offset(2, 0, 2), Blocks.STONE.defaultBlockState(), Block.UPDATE_CLIENTS);
+        helper.assertTrue(drum.refuses(click) != null && drum.getStateForPlacement(click) == null, "and so is a stone in the drum's room");
+        level.setBlock(at.offset(2, 0, 2), Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+        helper.assertTrue(drum.refuses(click) == null && ((BlockItem) drum.asItem()).place(click).consumesAction() && level.getBlockState(at).is(drum), "without them it can be placed");
+        helper.succeed();
+    }
+
     /** What is only kept free cannot be hit; what is solid can. */
     @GameTest(template = "empty", batch = "module_blast", timeoutTicks = LONG)
     public static void blastTakesOnlyWhatIsSolid(GameTestHelper helper) {
