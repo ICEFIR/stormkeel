@@ -1015,6 +1015,46 @@
       "tool": "pickaxe",
       "stone_tool": false
     },
+    "neutron:faeglass": {
+      "default": {},
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": false
+    },
+    "neutron:faeglass_steep_slope": {
+      "default": {
+        "facing": "north",
+        "half": "lower"
+      },
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": false
+    },
+    "neutron:faeglass_shallow_slope": {
+      "default": {
+        "facing": "north",
+        "half": "lower"
+      },
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": false
+    },
+    "neutron:faeglass_diagonal": {
+      "default": {
+        "facing": "north"
+      },
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": false
+    },
     "neutron:petal_glass_vein": {
       "default": {
         "tone": "calm",
@@ -1480,6 +1520,16 @@
         "": 0
       },
       "tool": "axe",
+      "stone_tool": false
+    },
+    "neutron:lantern_glass": {
+      "default": {
+        "facing": "north"
+      },
+      "light": {
+        "": 13
+      },
+      "tool": "pickaxe",
       "stone_tool": false
     },
     "neutron:crimson_canvas": {
@@ -3388,6 +3438,88 @@
       "result": "neutron:petal_glass_panel",
       "count": 16
     },
+    "neutron:faeglass": {
+      "width": 3,
+      "grid": [
+        "minecraft:quartz",
+        "minecraft:glass",
+        "minecraft:quartz",
+        "minecraft:glass",
+        "neutron:resonant_crystal",
+        "minecraft:glass",
+        "minecraft:quartz",
+        "minecraft:glass",
+        "minecraft:quartz"
+      ],
+      "result": "neutron:faeglass",
+      "count": 8
+    },
+    "neutron:faeglass_steep_slope": {
+      "width": 2,
+      "grid": [
+        "neutron:faeglass",
+        "minecraft:air",
+        "neutron:faeglass",
+        "minecraft:air",
+        "neutron:faeglass",
+        "neutron:faeglass"
+      ],
+      "result": "neutron:faeglass_steep_slope",
+      "count": 8
+    },
+    "neutron:faeglass_steep_slope_from_stonecutting": {
+      "width": 0,
+      "grid": [
+        "neutron:faeglass"
+      ],
+      "result": "neutron:faeglass_steep_slope",
+      "count": 2
+    },
+    "neutron:faeglass_shallow_slope": {
+      "width": 3,
+      "grid": [
+        "neutron:faeglass",
+        "minecraft:air",
+        "minecraft:air",
+        "neutron:faeglass",
+        "neutron:faeglass",
+        "neutron:faeglass"
+      ],
+      "result": "neutron:faeglass_shallow_slope",
+      "count": 8
+    },
+    "neutron:faeglass_shallow_slope_from_stonecutting": {
+      "width": 0,
+      "grid": [
+        "neutron:faeglass"
+      ],
+      "result": "neutron:faeglass_shallow_slope",
+      "count": 2
+    },
+    "neutron:faeglass_diagonal": {
+      "width": 3,
+      "grid": [
+        "minecraft:air",
+        "minecraft:air",
+        "neutron:faeglass",
+        "minecraft:air",
+        "neutron:faeglass",
+        "minecraft:air",
+        "neutron:faeglass",
+        "minecraft:air",
+        "minecraft:air"
+      ],
+      "result": "neutron:faeglass_diagonal",
+      "count": 6
+    },
+    "neutron:faeglass_diagonal_from_stonecutting": {
+      "width": 0,
+      "grid": [
+        "neutron:faeglass"
+      ],
+      "result": "neutron:faeglass_diagonal",
+      "count": 2
+    },
     "neutron:petal_glass_vein": {
       "width": 3,
       "grid": [
@@ -3930,6 +4062,17 @@
       ],
       "result": "neutron:red_canvas_upright_slab",
       "count": 2
+    },
+    "neutron:lantern_glass": {
+      "width": 2,
+      "grid": [
+        "neutron:hearth_window",
+        "neutron:clearglass",
+        "neutron:clearglass",
+        "neutron:hearth_window"
+      ],
+      "result": "neutron:lantern_glass",
+      "count": 4
     },
     "neutron:crimson_canvas": {
       "width": 3,
