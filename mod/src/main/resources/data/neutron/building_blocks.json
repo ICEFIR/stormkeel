@@ -406,6 +406,18 @@
       "tool": "pickaxe",
       "stone_tool": false
     },
+    "neutron:gun_shell": {
+      "default": {
+        "facing": "up",
+        "corner": "0",
+        "part": "base"
+      },
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": true
+    },
     "neutron:ember_plate": {
       "default": {
         "heat": "0"
@@ -1986,6 +1998,22 @@
       ],
       "result": "neutron:amberglass_pane",
       "count": 16
+    },
+    "neutron:gun_shell": {
+      "width": 3,
+      "grid": [
+        "neutron:blackened_iron",
+        "neutron:blackened_iron",
+        "neutron:blackened_iron",
+        "neutron:blackened_iron",
+        "neutron:blackened_iron",
+        "neutron:blackened_iron",
+        "neutron:riveted_bronze",
+        "neutron:riveted_bronze",
+        "neutron:riveted_bronze"
+      ],
+      "result": "neutron:gun_shell",
+      "count": 8
     },
     "neutron:ember_plate": {
       "width": 3,

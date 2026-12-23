@@ -87,6 +87,7 @@ public final class BuildingBlocks {
     public static final DeferredBlock<HoneyglassBlock> QUENCHGLASS =
         add("quenchglass", HoneyglassBlock::new, () -> glass(MapColor.COLOR_CYAN).lightLevel(s -> 5));
     public static final DeferredBlock<TransparentBlock> AMBERGLASS = add("amberglass", TransparentBlock::new, () -> glass(MapColor.COLOR_ORANGE).lightLevel(s -> 6));
+    public static final DeferredBlock<GunShellBlock> GUN_SHELL = add("gun_shell", GunShellBlock::new, () -> metal(MapColor.COLOR_BLACK, 4, 9).noOcclusion());
     public static final DeferredBlock<EmberPlateBlock> EMBER_PLATE =
         add("ember_plate", EmberPlateBlock::new, () -> metal(MapColor.COLOR_BLACK, 4, 9).lightLevel(s -> 4 * s.getValue(HEAT)));
     public static final DeferredBlock<ForgeLavaBlock> FORGE_LAVA =

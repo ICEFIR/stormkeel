@@ -316,6 +316,34 @@ def quenchglass_end() -> Tile:
     return solid(g, "bronze_dark", METAL, {k: rgba(v, 0.78) for k, v in QUENCH.items()})
 
 
+def shell_iron() -> Tile:
+    """Forged iron with its grain along the shell. The last column is a tone lighter: the model lays it along the outer edge of every step."""
+    g = Grid()
+    for x, y, long, ink in ((0, 2, 5, "b"), (2, 9, 4, "d"), (3, 0, 4, "b"), (4, 12, 4, "b"), (5, 5, 5, "d"), (7, 10, 6, "b"), (8, 1, 5, "d"), (9, 7, 3, "b"), (10, 11, 4, "d"), (11, 3, 5, "b"), (13, 8, 6, "b"), (13, 0, 3, "d")):
+        g.box((x, x + 1), (y, y + long), ink)
+    return solid(g.box((15, 16), (0, 16), "e"), "black_iron", (0.7, 0.86, 1.0, 1.16, 1.75))
+
+
+def shell_bronze() -> Tile:
+    """Worn bronze, lighter along its outer edge like the iron."""
+    g = Grid().box((2, 5), (3, 4), "d").box((8, 12), (6, 7), "b").box((4, 7), (10, 11), "b").box((10, 13), (12, 13), "d").box((6, 9), (1, 2), "b").box((0, 2), (14, 15), "d")
+    return solid(g.box((15, 16), (0, 16), "e"), "bronze_aged", (0.7, 0.88, 1.0, 1.1, 1.3))
+
+
+def shell_groove() -> Tile:
+    return solid(Grid("b").box((4, 9), (5, 6), "a").box((10, 14), (11, 12), "c"), "black_iron", (0.5, 0.62, 0.8, 1.0, 1.0))
+
+
+def shell_foot() -> Tile:
+    """A quarter of the foot plate, its axis in the upper left corner: a dark ring round a bronze cap."""
+    g = Grid()
+    for x in range(N):
+        for y in range(N):
+            away = max(x, y, 0.75 * (x + y))
+            g.dots("k" if 5 <= away < 8 else "b" if away < 1 or away in (12, 13) else "c", (x, y))
+    return solid(g, "bronze_aged", (0.7, 0.88, 1.0, 1.1, 1.3), {"k": rgba(tuple(0.6 * c for c in BASE["black_iron"]))})
+
+
 def ember_plate(heat: int) -> Tile:
     """Dark plate split by lava seams. Heat 0 is cold, 1 dull red, 2 orange, 3 white hot.
 
@@ -795,6 +823,7 @@ TILES: dict[str, dict[str, Callable[[], Tile]]] = {
         "amberglass": lambda: amberglass(0), "amberglass_pane": lambda: amberglass(0, False), "amberglass_edge": amberglass_edge, "umber_bronze": lambda: smooth("umber_bronze", (0.6, 0.72, 1.0, 1.1, 1.2)), "riveted_umber_bronze": lambda: riveted_bronze("umber_bronze"),
         "honeyglass": honeyglass, "honeyglass_end": honeyglass_end, "quenchglass": quenchglass, "quenchglass_end": quenchglass_end, "hearth_window": hearth_window,
         **{f"ember_plate_{h}": (lambda h=h: ember_plate(h)) for h in range(4)},
+        "shell_iron": shell_iron, "shell_bronze": shell_bronze, "shell_groove": shell_groove, "shell_foot": shell_foot,
         "ember_seam": ember_seam, "ember_seam_end": ember_seam_end,
         "rune_plate": rune_plate, **{f"rune_plate_{sign}{end}": (lambda sign=sign, end=end: rune_plate(sign, bool(end), end == "_glow")) for sign in RUNES for end in ("", "_lit", "_glow")},
         **{f"{name}_{glow}": (lambda draw=draw, glow=glow: draw(glow)) for name, draw in (("rune_inlay", rune_inlay), ("ember_line", ember_line)) for glow in ("dark", "dull", "lit")},

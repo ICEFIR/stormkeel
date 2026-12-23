@@ -311,6 +311,25 @@ class BuildingBlocks(unittest.TestCase):
                         self.assertGreater(size, 0)
                         self.assertTrue(all(-8 <= x <= 8 and 0 <= y <= 16 and -8 <= z <= 8 for face in solid for x, y, z in face.corners))
 
+    def test_the_gun_shell_is_light_along_every_outer_edge(self) -> None:
+        """The last column of its textures is the light one, so on each side face it must lie where the face ends away from the axis; and four quarters are one round body."""
+        import gun_shell
+        axis = {"east": 2, "west": 2, "north": 0, "south": 0}   # along which coordinate the columns run, and from where
+        for part in gun_shell.LAYERS:
+            for corner, signs in enumerate(gun_shell.CORNERS):
+                sign = {0: signs[0], 2: signs[1]}
+                for e in gun_shell.quarter(part, corner)["elements"]:
+                    for side, face in e["faces"].items():
+                        self.assertTrue(all(0 <= c <= 16 for c in face["uv"]), (part, corner, side, face))
+                        if side in axis and "cullface" not in face:
+                            k = axis[side]
+                            start = "to" if side in ("east", "north") else "from"   # the first column lies at the high end on these two sides
+                            outer = "to" if sign[k] > 0 else "from"
+                            self.assertEqual(16, face["uv"][0 if start == outer else 2], (part, corner, side))
+        full = sum((a[1] - a[0]) * (b[1] - b[0]) for a, b in gun_shell.steps(16))
+        self.assertEqual(16 * 16 - 8 * 8 + 4 * 4, full)
+        self.assertGreater(light(fb.shell_iron().pixels()[8][15]), light(fb.shell_iron().pixels()[8][12]) + 5)
+
     def test_every_tile_is_used_and_every_used_tile_is_drawn(self) -> None:
         used = {v.removeprefix("neutron:block/") for r in bb.resources().values() for v in r.get("textures", {}).values() if v.startswith("neutron:")}
         self.assertEqual(set(fb.shipped_tiles()) | set(gen.LAVA), used)

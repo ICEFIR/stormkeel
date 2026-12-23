@@ -51,6 +51,7 @@
     "neutron:umber_bronze",
     "neutron:umber_bronze_stairs",
     "neutron:umber_bronze_slab",
-    "neutron:umber_bronze_upright_slab"
+    "neutron:umber_bronze_upright_slab",
+    "neutron:gun_shell"
   ]
 }
