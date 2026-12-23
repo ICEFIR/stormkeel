@@ -31,7 +31,7 @@ class Material(NamedTuple):
     title: str
     shapes: tuple[str, ...]
     recipe: Recipe = Recipe((), {}, 0)   # of the full block
-    cube: str = "all"          # all, column, foot, heat, lit, tone, lamps, vein, framed, seam, rune, inlay, lights, line, half_line, trim, half_trim, stream, crust, fitting, clock, great_clock, shell, sign, net or sash: how the full block picks its textures
+    cube: str = "all"          # all, column, foot, heat, lit, tone, lamps, vein, framed, seam, rune, inlay, lights, line, half_line, band, half_band, trim, half_trim, stream, crust, fitting, clock, great_clock, shell, sign, net or sash: how the full block picks its textures
     end: str = ""              # texture of a column's ends, or of the top and bottom of shapes with a `base`
     pane_edge: str = ""
     clear: bool = False        # see-through
@@ -57,6 +57,7 @@ TEMPERS = ("black", "soot", "smoke", "plain", "warm", "straw", "violet", "dusk",
 PLANKS = ("run", "butt", "up_run", "up_butt")   # a block of a level or an upright plank, and one where such a plank ends
 STATES |= {"temper": ("temper", dict.fromkeys(TEMPERS, 0), "plain"), "strake": ("plank", dict.fromkeys(PLANKS, 0), "run")}
 CREST = 16   # blocks of the cog that is set into a breech, four by four
+STATES["band"] = STATES["half_band"] = ("glow", {str(n): 2 * n for n in range(6)}, "5")
 
 
 def _r(count: int, *pattern: str, **key: str) -> Recipe:
@@ -115,6 +116,9 @@ BLOCKS: tuple[Material, ...] = (
     *(Material(f"{metal}_{kind}", f"{metal.title()} {kind.title()}", ("block",), Recipe(("T",) if kind == "line" else ("T", "T"), {"T": f"{NS}:{block}"}, 16), "trim" if kind == "line" else "half_trim") for metal, block in (("vermilion", "vermilion_inlay_slab"), ("gold", "gold_trim_slab")) for kind in ("line", "border")),
     Material("light_band", "Light Band", ("block",), _r(8, "CCC", "GGG", "CCC", C=f"{NS}:white_ceramic_slab", G="glowstone_dust"), "trim", light=14),
     Material("light_band_half", "Light Band Half", ("block",), Recipe(("B",), {"B": f"{NS}:light_band"}, 2), "half_trim", light=14),
+    Material("blue_light_band", "Blue Light Band", ("block",), _r(8, "CCC", "RGR", "CCC", C=f"{NS}:white_ceramic_slab", G="glowstone_dust", R=CRYSTAL), "band"),
+    Material("blue_light_band_half", "Blue Light Band Half", ("block",), Recipe(("B",), {"B": f"{NS}:blue_light_band"}, 2), "half_band"),
+    Material("wide_blue_light_band", "Wide Blue Light Band", ("block",), Recipe(("B", "B"), {"B": f"{NS}:blue_light_band"}, 1), "band"),
     Material("crystal_spire", "Crystal Spire", ("block",), _r(6, "R", "C", "G", R=CRYSTAL, C=f"{NS}:white_ceramic", G="gold_nugget"), "fitting"),
     Material("cut_crystal", "Cut Crystal", ("block",), _r(2, "R", "N", R=CRYSTAL, N="gold_nugget"), "fitting"),
     Material("ceramic_barrel", "Ceramic Barrel", ("block",), _r(6, "CC", "CC", "CC", C=f"{NS}:white_ceramic_slab"), "fitting"),
@@ -204,9 +208,9 @@ def default_state(m: Material, shape: str) -> dict[str, str]:
     look = {STATES[m.cube][0]: STATES[m.cube][2]} if m.cube in STATES else {"column": {"axis": "y"}, "hoop": {"axis": "y"}, "crest": {"facing": "north", "part": "0"}, "foot": {"facing": "down"}, "framed": {"facing": "north"}}.get(m.cube, {}) if shape == "block" else {}
     if m.cube == "vein":
         look |= {"axis": "z", "vein": "point_down"}
-    if m.cube in ("line", "trim"):
+    if m.cube in ("line", "band", "trim"):
         look |= dict.fromkeys(("up", *_SIDES), "false") | {"down": "true"}
-    if m.cube in ("half_line", "half_trim"):
+    if m.cube in ("half_line", "half_band", "half_trim"):
         look |= {"face": "down", "side": "north", "corner": "false"}
     if m.cube == "stream":
         look |= {"facing": "north"}
@@ -313,6 +317,15 @@ def _cube(m: Material) -> tuple[Json, dict[str, Json]]:
     if m.cube == "crust":   # a picture 16 blocks wide, of which the model shows the part that belongs to its place
         shine = {"lake": {"light": 15}, "rim": {"light": 9}, "set": {}, "furnace": {"blocks": 4, "light": 15}, "blaze": {"blocks": 4, "light": 15}}
         return {"variants": {f"crust={c}": _use(f"{m.id}_{c}") for c in shine}}, {f"{m.id}_{c}": {"parent": "minecraft:block/block", "loader": f"{NS}:picture", "blocks": 16} | light | {"textures": {"all": _tex(f"{m.id}_{c}"), "particle": _tex(f"{m.id}_{c}")}} for c, light in shine.items()}
+    if m.cube in ("band", "half_band"):   # the same rail, and on it a light whose brightness hangs on its level; unlit it takes the light around it
+        levels = STATES[m.cube][1]
+        def band(g: str) -> Json:
+            glow = {"width": 8, "height": 1, "texture": "glow"} if m.id.startswith("wide") else {"width": 4, "height": 2, "texture": "glow"}
+            layers = ([] if m.id.startswith("wide") else [{"width": 6, "height": 1, "texture": "rail"}]) + [glow | ({"light": 14} if int(g) else {})]
+            textures = {"glow": _tex(f"blue_light_band_{g}"), "particle": _tex("blue_light_band_5")} | ({} if m.id.startswith("wide") else {"rail": _tex("ceramic_plain")})
+            return {"parent": "minecraft:block/block", "loader": f"{NS}:line", "layers": layers, "textures": textures}
+        name = m.id.removesuffix("_half")
+        return {"variants": {f"glow={g}": _use(f"{name}_{g}") for g in levels}}, {f"{name}_{g}": band(g) for g in levels} if m.cube == "band" else {}
     if m.id.startswith("light_band"):   # a pale rail, and on it the light, always equally bright
         rail, glow = _tex("ceramic_plain"), _tex("light_band")
         return {"variants": {"": _use("light_band")}}, {} if m.cube == "half_trim" else {"light_band": {"parent": "minecraft:block/block", "loader": f"{NS}:line", "layers": [{"width": 6, "height": 1, "texture": "rail"}, {"width": 4, "height": 2, "texture": "glow", "light": 15}], "textures": {"rail": rail, "glow": glow, "particle": glow}}}
@@ -779,7 +792,9 @@ def _item(m: Material, shape: str) -> Json:
     out: Json = {"parent": _tex((m.id if m.cube != "half_line" else "crystal_conduit") + look)} if m.cube in ("line", "half_line") else {"parent": _tex(block_id(m, shape) + {"wall": "_inventory", "trapdoor": "_bottom", "steep_slope": "_lower", "shallow_slope": "_lower"}.get(shape, "") + (look if shape in ("block", "panel") else ""))}
     if m.id == "light_band_half":
         out["parent"] = _tex("light_band")
-    if m.cube in ("line", "half_line", "trim", "half_trim"):   # seen from above, as large as a block's icon
+    if m.cube in ("band", "half_band"):
+        out["parent"] = _tex(m.id.removesuffix("_half") + "_5")
+    if m.cube in ("line", "half_line", "band", "half_band", "trim", "half_trim"):   # seen from above, as large as a block's icon
         size = 0.6 if m.cube.startswith("half") else 1.0
         out["display"] = {"gui": {"rotation": [45, 45, 0], "translation": [0, 4, 0], "scale": [size, size, size]}}
     if m.cube == "lights" and shape in SLOPES:
@@ -804,10 +819,10 @@ def _drops(name: str, shape: str) -> Json:
     if name == "mugs":
         entry["functions"] = [{"function": "minecraft:set_count", "count": float(n), "add": False, "conditions": [{"condition": "minecraft:block_state_property", "block": f"{NS}:{name}", "properties": {"mugs": str(n)}}]} for n in (2, 3)] + [{"function": "minecraft:explosion_decay"}]
         return {"type": "minecraft:block", "pools": [{"rolls": 1.0, "bonus_rolls": 0.0, "entries": [entry]}], "random_sequence": f"{NS}:blocks/{name}"}
-    if find(name)[0].cube in ("half_line", "half_trim"):   # two in an inner corner
+    if find(name)[0].cube in ("half_line", "half_band", "half_trim"):   # two in an inner corner
         entry["functions"] = [{"function": "minecraft:set_count", "count": 2.0, "add": False, "conditions": [{"condition": "minecraft:block_state_property", "block": f"{NS}:{name}", "properties": {"corner": "true"}}]}, {"function": "minecraft:explosion_decay"}]
         return {"type": "minecraft:block", "pools": [{"rolls": 1.0, "bonus_rolls": 0.0, "entries": [entry]}], "random_sequence": f"{NS}:blocks/{name}"}
-    if find(name)[0].cube in ("line", "trim"):   # one for each face it lies on
+    if find(name)[0].cube in ("line", "band", "trim"):   # one for each face it lies on
         sides = [{"function": "minecraft:set_count", "count": 1.0, "add": True, "conditions": [{"condition": "minecraft:block_state_property", "block": f"{NS}:{name}", "properties": {f: "true"}}]} for f in ("down", "up", *_SIDES)]
         entry["functions"] = [{"function": "minecraft:set_count", "count": 0.0, "add": False}, *sides, {"function": "minecraft:explosion_decay"}]
         return {"type": "minecraft:block", "pools": [{"rolls": 1.0, "bonus_rolls": 0.0, "entries": [entry]}], "random_sequence": f"{NS}:blocks/{name}"}

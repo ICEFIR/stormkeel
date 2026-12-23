@@ -5,6 +5,7 @@
     "neutron:kinetic_flux_generator",
     "neutron:viscous_turbine",
     "neutron:emp_turret_base",
+    "neutron:deck_gun",
     "neutron:accelerator_breech",
     "neutron:accelerator_coil",
     "neutron:neutron_crystal_block",
@@ -141,6 +142,9 @@
     "neutron:brass_strake",
     "neutron:steel_strake",
     "neutron:cog_crest",
+    "neutron:blue_light_band",
+    "neutron:blue_light_band_half",
+    "neutron:wide_blue_light_band",
     "neutron:forged_dark_brass",
     "neutron:bolted_steel",
     "neutron:dark_brass_strake"

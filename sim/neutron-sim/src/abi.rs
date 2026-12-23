@@ -8,7 +8,7 @@
 //! layered AA, bounded `<= 200 ms` server lag compensation, GPU VFX, and priority-budgeted spatial
 //! audio (`EVT_AUDIO_EMIT`) with zero per-entity JNI calls (D-002).
 
-pub const ABI_VERSION: u32 = 12;
+pub const ABI_VERSION: u32 = 13;
 
 /// Fixed 32-byte input header placed at the start of the reusable direct `ByteBuffer` each tick.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -100,6 +100,33 @@ pub const CMD_BLAST_AT: u32 = 30;
 pub const CMD_SHOT_PART: u32 = 31;
 /// The last command of a batch: more paths of the open shot come in the next one, and only then does it land.
 pub const CMD_SHOT_HOLD: u32 = 32;
+// Whatever was fired and flies, see `flights.rs`. A batch first says how ships move, then what was found on each way, then
+// what is launched. A place in the world is a block (3 words) and an offset from its corner, so it is exact everywhere.
+/// Space; block, offset: the middle that the ship turns around. Its motion follows.
+pub const CMD_SHIP_MIDDLE: u32 = 40;
+/// Space; speed in blocks per second, turn in radians per second, both along the axes of the world.
+pub const CMD_SHIP_MOTION: u32 = 41;
+/// The caller's number for this launch; space of the gun, block of the muzzle, `gun | shell << 8`, number of the gun.
+pub const CMD_LAUNCH: u32 = 42;
+/// Offset of the muzzle, direction of the bore. This one launches.
+pub const CMD_LAUNCH_FROM: u32 = 43;
+/// Slot of a round; generation, share of its way that was looked along, whether nothing is loaded beyond. What was found
+/// there follows, in any order.
+pub const CMD_LOOK: u32 = 44;
+/// Space; block, `material | plate << 8 | it is the round's own gun << 16`, the side that is met (see `pack_normal`), share.
+/// A material that is not in the table breaks for nothing.
+pub const CMD_FOUND_BLOCK: u32 = 45;
+/// The caller's number of a body; share.
+pub const CMD_FOUND_BODY: u32 = 46;
+/// The shields after this one see only a part of the way: from this share to that.
+pub const CMD_FOUND_PART: u32 = 47;
+/// Shield id; the way as seen from its block, from, to.
+pub const CMD_FOUND_SHIELD: u32 = 48;
+pub const CMD_FLIGHT_FIRST: u32 = CMD_SHIP_MIDDLE;
+pub const CMD_FLIGHT_LAST: u32 = CMD_FOUND_SHIELD;
+/// Most rounds in the air at once.
+pub const MAX_FLIGHTS: usize = 1024;
+
 /// Damage counts in Minecraft's half hearts instead of the simulation's own unit.
 pub const IN_HALF_HEARTS: u32 = 1;
 
@@ -127,6 +154,27 @@ pub const EVT_SHIELD_HIT: u32 = 17;
 pub const EVT_SHIELD_STATE: u32 = 18;
 /// Id of a shield (`a` = 0) or helper (`a` = 1) there is no room for; how many there can be.
 pub const EVT_SHIELD_REFUSED: u32 = 19;
+
+/// Where a round is: slot; `generation << 32 | slot`; block (3 words), `gun | shell << 8 | still in its own gun << 16`.
+pub const EVT_FLIGHT: u32 = 40;
+/// Its way in the next tick: slot; offset x and y, z; the way. Comes right behind [`EVT_FLIGHT`], and in the order to look.
+pub const EVT_FLIGHT_WAY: u32 = 41;
+/// The caller's number; the round as in [`EVT_FLIGHT`], or all ones in the lower half if there is none; push on the gun in
+/// newton seconds, speed of the round.
+pub const EVT_LAUNCHED: u32 = 42;
+/// Space; the round; block, share.
+pub const EVT_BLOCK_BROKEN: u32 = 43;
+/// The caller's number of the body; the round; damage, speed of the round.
+pub const EVT_BODY_HIT: u32 = 44;
+/// Slot; the round; its new speed, share.
+pub const EVT_FLIGHT_BOUNCED: u32 = 45;
+/// Slot; `generation << 32 | why`; how far it came from where the tick began, share.
+pub const EVT_FLIGHT_OVER: u32 = 46;
+pub const OVER_STOPPED: u32 = 1;
+pub const OVER_SHIELD: u32 = 2;
+/// It left the world that is loaded.
+pub const OVER_LOST: u32 = 3;
+pub const OVER_OLD: u32 = 4;
 
 /// The exact state of every shield, sorted by id, behind a header with their number. The caller keeps it to save blocks.
 pub const MIRROR_HEADER: usize = 8;
@@ -449,6 +497,55 @@ impl RawCommand {
     pub fn shot_path(id: u32, from: glam::Vec3, to: glam::Vec3) -> Self {
         let ([a, b, c], [d, e, f]) = (from.to_array().map(f32::to_bits), to.to_array().map(f32::to_bits));
         Self::with(CMD_SHOT_PATH, id, [a, b, c, d, e, f])
+    }
+
+    fn words(block: [i32; 3], v: glam::Vec3) -> [u32; 6] {
+        let ([a, b, c], [d, e, f]) = (block.map(|v| v as u32), v.to_array().map(f32::to_bits));
+        [a, b, c, d, e, f]
+    }
+
+    fn vectors(v: glam::Vec3, w: glam::Vec3) -> [u32; 6] {
+        let ([a, b, c], [d, e, f]) = (v.to_array().map(f32::to_bits), w.to_array().map(f32::to_bits));
+        [a, b, c, d, e, f]
+    }
+
+    pub fn ship_middle(space: u32, block: [i32; 3], offset: glam::Vec3) -> Self {
+        Self::with(CMD_SHIP_MIDDLE, space, Self::words(block, offset))
+    }
+
+    pub fn ship_motion(space: u32, vel: glam::Vec3, spin: glam::Vec3) -> Self {
+        Self::with(CMD_SHIP_MOTION, space, Self::vectors(vel, spin))
+    }
+
+    pub fn launch(tag: u32, space: u32, block: [i32; 3], gun: u8, shell: u8, owner: u32) -> Self {
+        let [x, y, z] = block.map(|v| v as u32);
+        Self::with(CMD_LAUNCH, tag, [space, x, y, z, u32::from(gun) | u32::from(shell) << 8, owner])
+    }
+
+    pub fn launch_from(offset: glam::Vec3, bore: glam::Vec3) -> Self {
+        Self::with(CMD_LAUNCH_FROM, 0, Self::vectors(offset, bore))
+    }
+
+    pub fn look(round: crate::handles::SlotHandle, seen_to: f32, ends: bool) -> Self {
+        Self::with(CMD_LOOK, round.index, [round.generation, seen_to.to_bits(), u32::from(ends), 0, 0, 0])
+    }
+
+    pub fn found_block(space: u32, block: [i32; 3], material: u8, plate: u8, own: bool, normal: glam::Vec3, share: f32) -> Self {
+        let [x, y, z] = block.map(|v| v as u32);
+        let what = u32::from_le_bytes([material, plate, u8::from(own), 0]);
+        Self::with(CMD_FOUND_BLOCK, space, [x, y, z, what, crate::flights::pack_normal(normal), share.to_bits()])
+    }
+
+    pub fn found_body(id: u32, share: f32) -> Self {
+        Self::with(CMD_FOUND_BODY, id, [share.to_bits(), 0, 0, 0, 0, 0])
+    }
+
+    pub fn found_part(from: f32, to: f32) -> Self {
+        Self::with(CMD_FOUND_PART, 0, [from.to_bits(), to.to_bits(), 0, 0, 0, 0])
+    }
+
+    pub fn found_shield(id: u32, from: glam::Vec3, to: glam::Vec3) -> Self {
+        Self::with(CMD_FOUND_SHIELD, id, Self::vectors(from, to))
     }
 
     pub fn shot_part(from: f32, to: f32) -> Self {

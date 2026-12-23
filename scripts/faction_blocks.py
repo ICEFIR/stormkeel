@@ -629,6 +629,15 @@ def light_band() -> Tile:
     return Tile(g.rows(), {"c": rgba((0.80, 0.92, 1.0)), "d": rgba((0.90, 0.97, 1.0))})
 
 
+# The blue band from unlit to full. By night the unlit one is as dark as what surrounds it, so the first steps are close to it; full is the blue of a lit crystal panel.
+BLUE_BAND = ((0.21, 0.28, 0.39), (0.20, 0.33, 0.47), (0.19, 0.39, 0.55), (0.18, 0.45, 0.62), (0.18, 0.51, 0.69), (0.19, 0.58, 0.76))
+
+
+def blue_light_band(level: int) -> Tile:
+    """Even light: no dashes, which would read as the marking of a road."""
+    return Tile(Grid("d").rows(), {"d": rgba(BLUE_BAND[level])})
+
+
 def night_blue() -> Tile:
     """Deep blue lacquer for walls beside the pearl: short dashes in three close shades, a light line above and a dark one below and right.
     Lighter than it needs to be by day, for under lamps a darker blue is black."""
@@ -1138,7 +1147,7 @@ TILES: dict[str, dict[str, Callable[[], Tile]]] = {
         "crystal_panel_slab": lambda: crystal_panel_slab(True), "crystal_panel_slab_off": lambda: crystal_panel_slab(False),
         **{f"petal_glass_{t}{end}": (lambda t=t, end=end: petal_glass(t, bool(end))) for t in PETAL for end in ("", "_glint")}, "blossom_lamp": blossom_lamp,
         "conduit_bed": conduit_bed, **{f"conduit_{part}_{k}": (lambda k=k, part=part: conduit(k, part == "heart")) for part in ("crystal", "heart") for k in range(4)},
-        "dusk_plate": dusk_plate, "night_blue": night_blue, "light_band": light_band, **{f"dusk_window_{k}{end}": (lambda k=k, end=end: dusk_window(k, bool(end))) for k in range(len(_LAMPS)) for end in ("", "_lights")},
+        "dusk_plate": dusk_plate, "night_blue": night_blue, "light_band": light_band, **{f"blue_light_band_{k}": (lambda k=k: blue_light_band(k)) for k in range(6)}, **{f"dusk_window_{k}{end}": (lambda k=k, end=end: dusk_window(k, bool(end))) for k in range(len(_LAMPS)) for end in ("", "_lights")},
         **{f"gallery_window_{k}{v and '_'}{v}{end}": (lambda k=k, v=v, end=end: gallery_window(k, v, bool(end))) for k in ("white", "blue", "amber") for v in ("", "left", "right", "bright") for end in ("", "_lights")},
         "ceramic_plain": lambda: solid(Grid(), "ceramic", CERAMIC), "gold_plain": lambda: solid(Grid(), "court_gold"), "vermilion_plain": lambda: solid(Grid(), "vermilion"), "bore": lambda: Tile(Grid("u").rows(), {"u": rgba((0.05, 0.06, 0.08))}), "crystal_facet": crystal_facet,
         **{f"petal_glass_vein_{v}_{t}": (lambda v=v, t=t: petal_glass_vein(v, t)) for v in VEINS for t in PETAL},
