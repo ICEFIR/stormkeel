@@ -274,5 +274,6 @@
   "block.neutron.midnight_plate": "Midnight Plate",
   "block.neutron.shield_projector.fae": "Fae Shield Projector",
   "block.neutron.shield_projector.human": "Human Shield Projector",
-  "block.neutron.shield_projector.dwarf": "Dwarven Shield Projector"
+  "block.neutron.shield_projector.dwarf": "Dwarven Shield Projector",
+  "block.neutron.machine_foot": "Machine Bed"
 }

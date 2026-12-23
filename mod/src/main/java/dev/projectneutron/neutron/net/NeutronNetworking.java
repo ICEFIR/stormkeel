@@ -19,6 +19,7 @@ import java.util.function.Consumer;
 public final class NeutronNetworking {
     private static volatile Consumer<NeutronBattleSnapshotPayload> snapshotHandler = payload -> {};
     private static volatile Consumer<NeutronOpenLabPayload> openLabHandler = payload -> {};
+    private static volatile Consumer<NeutronMachinesPayload> machinesHandler = payload -> {};
 
     private NeutronNetworking() {}
 
@@ -26,6 +27,10 @@ public final class NeutronNetworking {
         if (handler != null) {
             snapshotHandler = handler;
         }
+    }
+
+    public static void registerMachinesHandler(Consumer<NeutronMachinesPayload> handler) {
+        machinesHandler = handler;
     }
 
     public static void registerOpenLabHandler(Consumer<NeutronOpenLabPayload> handler) {
@@ -46,6 +51,7 @@ public final class NeutronNetworking {
             NeutronBattleSnapshotPayload.STREAM_CODEC,
             NeutronNetworking::handleBattleSnapshotOnClient
         );
+        registrar.playToClient(NeutronMachinesPayload.TYPE, NeutronMachinesPayload.STREAM_CODEC, (payload, context) -> context.enqueueWork(() -> machinesHandler.accept(payload)));
         registrar.playToClient(
             NeutronOpenLabPayload.TYPE,
             NeutronOpenLabPayload.STREAM_CODEC,
