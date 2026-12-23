@@ -119,6 +119,18 @@ public final class MachineManners {
         return floor(blocks, person.deflate(person.getXsize() / 2 - 0.05, 0, person.getZsize() / 2 - 0.05));
     }
 
+    /** The same under all four corners. A moving ship and a player's own computer disagree a little about where they land, so this leaves room for it. */
+    private static boolean firm(Moved.World blocks, AABB person) {
+        double x = person.getXsize() / 2 - 0.05, z = person.getZsize() / 2 - 0.05;
+        AABB middle = person.deflate(x, 0, z);
+        for (int i = 0; i < 4; i++) {
+            if (!floor(blocks, middle.move((i & 1) == 0 ? x : -x, 0, (i & 2) == 0 ? z : -z))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     /** Puts the first of them aside, and takes them off the list. False if there is no place for them. */
     private static boolean helpOne(MachineBody body, Map<LivingEntity, Trouble> stuck) {
         Iterator<Map.Entry<LivingEntity, Trouble>> first = stuck.entrySet().iterator();
@@ -167,8 +179,9 @@ public final class MachineManners {
             }
             return true;
         };
-        Predicate<AABB> ground = there -> free.test(there) && footing(blocks, there);
-        Vec3 way = Moved.nearestRoom(blocks, ground, soon, person, REACH);
+        Predicate<AABB> ground = there -> free.test(there) && footing(blocks, there), firm = there -> free.test(there) && firm(blocks, there);
+        Vec3 way = Moved.nearestRoom(blocks, firm, soon, person, REACH);
+        way = way != null ? way : Moved.nearestRoom(blocks, firm, solid, person, REACH);
         way = way != null ? way : Moved.nearestRoom(blocks, ground, solid, person, REACH);
         if (way == null && trouble == Trouble.NO_ROOM) {
             for (double up = REACH; way == null && up <= HIGHEST; up += 0.5) {   // shut in on all sides: on top of it all
