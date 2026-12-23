@@ -409,6 +409,24 @@ class MachineRunTest {
         assertTrue(said.contains(why), said);
     }
 
+    @Test
+    void theWayOfAFollowerShowsEveryCornerThatItsLeaderPasses() {
+        Machine.Follow ramp = new Machine.Follow(0, 0, new float[] {0, 360}, new float[] {0, 2}), two = new Machine.Follow(0, 0, new float[] {0, 360, 720}, new float[] {0, 1, 0}),
+            hill = new Machine.Follow(0, 0, new float[] {-0.1f, 90, 359.9f}, new float[] {0, 2, 0}), times = new Machine.Follow(0, -2, null, null);
+        assertEquals(List.of(0.0, 2.0), way(ramp, 0, 360));                // one full turn that does not close: it does not begin again
+        assertEquals(List.of(0.0, 2.0), way(ramp, -500, 900));
+        assertEquals(List.of(0.0, 1.0), way(two, 0, 1080));
+        assertEquals(List.of(0.0, 2.0), way(hill, 350, 460));              // past the seam, up and over the second hill
+        assertEquals(List.of(0.0, 2.0), way(hill, -300, 10));
+        assertEquals(2, way(hill, 80, 100).get(1));
+        assertEquals(List.of(-20.0, 10.0), way(times, -5, 10));
+    }
+
+    private static List<Double> way(Machine.Follow follow, double low, double high) {
+        double[] way = follow.over(low, high);
+        return List.of(way[0] + 0.0, way[1] + 0.0);
+    }
+
     private static JsonObject row(JsonObject json, String name) {
         for (var e : json.getAsJsonArray("parts")) {
             if (e.getAsJsonObject().get("name").getAsString().equals(name)) {

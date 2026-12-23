@@ -42,23 +42,11 @@ public record Machine(String id, Vector3f foot, List<Part> parts, Map<Integer, F
 
     /** What a part does while another one leads: so many times its value, or a list of corners read at its value, straight in between. */
     public record Follow(int leader, float times, float @Nullable [] at, float @Nullable [] value) {
-        /** Its least and greatest value while the leader goes from `low` to `high`. */
-        double[] over(double low, double high) {
-            double a = of(low), b = of(high), least = Math.min(a, b), most = Math.max(a, b);
-            if (at != null) {
-                double span = at[at.length - 1] - at[0];
-                long first = span >= 360 ? (long) Math.floor((low - at[0]) / span) : 0, last = span >= 360 ? Math.min(first + 1, (long) Math.floor((high - at[0]) / span)) : 0;   // two rounds show all
-                for (long round = first; round <= last; round++) {
-                    for (int k = 0; k < at.length; k++) {
-                        double corner = at[k] + round * span;
-                        if (low < corner && corner < high) {
-                            least = Math.min(least, value[k]);
-                            most = Math.max(most, value[k]);
-                        }
-                    }
-                }
-            }
-            return new double[] {least, most};
+        private static final float SAME = 1e-3f;
+
+        /** Whether the list begins again after its end: it goes once round and ends as it began. `sequence.py` has the same rule. */
+        private boolean round() {
+            return Math.abs(at[at.length - 1] - at[0] - 360) < SAME && Math.abs(value[at.length - 1] - value[0]) < SAME;
         }
 
         double of(double led) {
@@ -66,12 +54,31 @@ public record Machine(String id, Vector3f foot, List<Part> parts, Map<Integer, F
                 return led * times;
             }
             double first = at[0], span = at[at.length - 1] - first;
-            double x = span >= 360 ? led - span * Math.floor((led - first) / span) : Math.clamp(led, first, first + span);   // a full turn begins again
+            double x = round() ? led - 360 * Math.floor((led - first) / 360) : Math.clamp(led, first, first + span);
             int k = 1;
             while (k < at.length - 1 && at[k] < x) {
                 k++;
             }
             return value[k - 1] + (value[k] - value[k - 1]) * (x - at[k - 1]) / (at[k] - at[k - 1]);
+        }
+
+        /** Its least and greatest value while the leader goes from `low` to `high`. */
+        double[] over(double low, double high) {
+            double a = of(low), b = of(high), least = Math.min(a, b), most = Math.max(a, b);
+            if (at != null) {
+                boolean round = round();
+                long first = round ? (long) Math.floor((low - at[0]) / 360) : 0, last = round ? Math.min(first + 1, (long) Math.floor((high - at[0]) / 360)) : 0;   // two rounds show all
+                for (long k = first; k <= last; k++) {
+                    for (int i = 0; i < at.length; i++) {
+                        double corner = at[i] + 360.0 * k;
+                        if (low < corner && corner < high) {
+                            least = Math.min(least, value[i]);
+                            most = Math.max(most, value[i]);
+                        }
+                    }
+                }
+            }
+            return new double[] {least, most};
         }
     }
 

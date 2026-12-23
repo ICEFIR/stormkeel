@@ -97,6 +97,14 @@ public final class Machines extends SimplePreparableReloadListener<Map<ResourceL
         files = read;
     }
 
+    /** Server only: one more until the next reload, for tests. `moves` may be empty. Players who are here already do not hear of it. */
+    public static void learn(ResourceLocation id, String machine, String moves) {
+        Map<ResourceLocation, Files> all = new TreeMap<>(files);
+        all.put(id, new Files(machine, moves));
+        server = known(all);
+        files = all;
+    }
+
     public static void onDatapackSync(OnDatapackSyncEvent event) {
         var all = NeutronMachinesPayload.all(files);
         event.getRelevantPlayers().forEach(player -> all.forEach(one -> PacketDistributor.sendToPlayer(player, one)));

@@ -21,6 +21,7 @@ from ship_parts.motion import Node, Pose, Travel, world_matrices
 FORMAT = 1
 TICKS = 20          # in a second
 SAME = 1e-6         # two values of a joint that differ less are one
+ROUND = 1e-3        # so far the ends of a list may lie from a full turn and from each other, and it still begins again: `Machine.Follow` in the mod has the same rule
 LIKE = 1e-4         # the same for a joint that follows another, whose corners are rounded in the part file
 CLOSE = 0.005       # blocks by which the straight pieces of `tracks` may leave the curve
 MOST = 1_000_000    # ticks, blocks or degrees: no time and no value lies further from 0
@@ -54,7 +55,7 @@ class Follower(NamedTuple):
 
     def _round(self) -> bool:
         """Whether the corners cover a whole turn of the leader and end as they began: then they repeat."""
-        return not isinstance(self.how, (int, float)) and abs(self.how[-1][0] - self.how[0][0] - 360) < SAME and abs(self.how[-1][1] - self.how[0][1]) < SAME
+        return not isinstance(self.how, (int, float)) and abs(self.how[-1][0] - self.how[0][0] - 360) < ROUND and abs(self.how[-1][1] - self.how[0][1]) < ROUND
 
     def at(self, value: float) -> float:
         if isinstance(self.how, (int, float)):

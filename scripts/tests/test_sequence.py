@@ -266,6 +266,12 @@ class FollowerTests(unittest.TestCase):
     def test_a_follower_of_a_joint_that_the_file_leaves_alone_is_left_out(self) -> None:
         self.assertEqual(self.machine([("wheel", 0, 5, 0, 40, "even")], {"stage": Follower("ladle", 2, self.ROD)}).pose(0), {"wheel": 0})
 
+    def test_only_one_full_turn_that_ends_as_it_began_begins_again(self) -> None:
+        for corners, looks in ((((0.0, 0.0), (360.0, 2.0)), {360: 2, 400: 2, -5: 0}), (((0.0, 0.0), (360.0, 1.0), (720.0, 0.0)), {360: 1, 720: 0, 1080: 0}),
+                               (((-0.1, 0.12345), (90.0, 2.0), (359.9, 0.12346)), {-270: 2, 450: 2, 810: 2})):
+            for at, value in looks.items():
+                self.assertAlmostEqual(Follower("wheel", corners, self.ROD).at(at), value, 4, (corners, at))
+
     def test_faults(self) -> None:
         for followers, words in (({"wheel": Follower("ladle", 1, self.FREE)}, "cannot be driven too"), ({"a": Follower("b", 1, self.FREE), "b": Follower("a", 1, self.FREE)}, "follows itself"),
                                  ({"a": Follower("claw", 1, self.FREE)}, '"a" follows "claw", which is no joint'), ({"a": Follower("wheel", float("nan"), self.FREE)}, "neither a number nor corners"),
