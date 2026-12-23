@@ -12,8 +12,9 @@ import com.simibubi.create.content.contraptions.glue.SuperGlueEntity;
 import dev.projectneutron.neutron.NeutronMod;
 import dev.projectneutron.neutron.block.BuildingBlocks;
 import dev.projectneutron.neutron.block.line.ConduitBlock;
-import dev.projectneutron.neutron.block.line.Joints;
 import dev.projectneutron.neutron.block.line.Joints.Arm;
+import dev.projectneutron.neutron.block.line.Joints;
+import dev.projectneutron.neutron.block.line.LightBandBlock;
 import dev.projectneutron.neutron.block.line.LineBlock;
 import dev.projectneutron.neutron.block.line.SurfaceLine;
 import dev.ryanhcode.sable.api.SubLevelAssemblyHelper;
@@ -139,6 +140,36 @@ public final class LineGameTests {
                 String got = joints(helper.getLevel(), helper.absolutePos(at(e.getKey())), d -> d), wanted = wanted(e.getValue().getAsJsonObject());
                 helper.assertTrue(got.equals(wanted), test.get("name").getAsString() + ", at " + e.getKey() + ": wanted " + wanted + ", got " + got);
             });
+        }
+        clear(helper);
+        helper.succeed();
+    }
+
+    /** A sneaking player with an empty hand steps a blue band through all its levels and round again; how it lies and its water stay. */
+    @GameTest(template = "empty", batch = "lines")
+    public static void blueBandsAreSetByHand(GameTestHelper helper) {
+        BlockPos space = new BlockPos(2, 2, 2), pos = helper.absolutePos(space);
+        Player player = helper.makeMockPlayer(GameType.SURVIVAL);
+        BlockHitResult hit = new BlockHitResult(Vec3.atCenterOf(pos), Direction.SOUTH, pos, false);
+        BlockState wall = BuildingBlocks.BLUE_LIGHT_BAND.get().defaultBlockState().setValue(SurfaceLine.FACES.get(Direction.DOWN), false).setValue(SurfaceLine.FACES.get(Direction.NORTH), true);
+        BlockState half = BuildingBlocks.BLUE_LIGHT_BAND_HALF.get().defaultBlockState().setValue(SurfaceLine.Half.FACE, Direction.NORTH).setValue(SurfaceLine.Half.SIDE, Direction.UP);
+        clear(helper);
+        helper.setBlock(space.north(), Blocks.STONE);
+        for (BlockState placed : List.of(wall, BuildingBlocks.WIDE_BLUE_LIGHT_BAND.get().withPropertiesOf(wall), half)) {
+            for (boolean wet : new boolean[] {false, true}) {
+                BlockState start = placed.setValue(SurfaceLine.WATERLOGGED, wet);
+                helper.getLevel().setBlock(pos, start, QUIET);
+                for (int step = 0; step <= 6; step++) {
+                    int level = (5 + step) % 6;
+                    BlockState now = helper.getBlockState(space);
+                    helper.assertTrue(now == start.setValue(LightBandBlock.GLOW, level) && now.getLightEmission() == 2 * level, "after " + step + " clicks wanted level " + level + " of " + start + ", got " + now + " with light " + now.getLightEmission());
+                    player.setShiftKeyDown(false);
+                    now.useWithoutItem(helper.getLevel(), player, hit);
+                    helper.assertTrue(helper.getBlockState(space) == now, "a plain click must change nothing");
+                    player.setShiftKeyDown(true);
+                    now.useWithoutItem(helper.getLevel(), player, hit);
+                }
+            }
         }
         clear(helper);
         helper.succeed();
