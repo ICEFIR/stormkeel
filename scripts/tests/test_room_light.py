@@ -1,0 +1,71 @@
+"""Light in rooms so small that one can count the steps."""
+from pathlib import Path
+import sys
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from ship_parts.room_light import measure, shines, spread
+
+STONE, LAMP = "minecraft:stone_bricks", "minecraft:lantern[hanging=false]"
+
+
+def corridor(length: int = 20, high: int = 3) -> dict:
+    """One block wide, closed all round, floor at z = 0 and lamp on it at x = 0."""
+    out = {(x, y, z): STONE for x in range(-1, length + 1) for y in (-1, 0, 1) for z in range(-1, high + 1) if y or z in (-1, high) or x in (-1, length)}
+    return out | {(0, 0, 0): LAMP}
+
+
+class RoomLight(unittest.TestCase):
+    ROOM = ((0, 19), (0, 0), (0, 2))
+
+    def test_each_step_costs_one_and_full_blocks_stop_it(self) -> None:
+        light = spread(corridor(), self.ROOM)
+        self.assertEqual([15 - x for x in range(15)], [light[x, 0, 0] for x in range(15)])
+        self.assertNotIn((15, 0, 0), light)
+        self.assertNotIn((3, 1, 0), light)
+
+    def test_light_goes_round_a_corner_not_through_it(self) -> None:
+        cells = corridor() | {(3, 0, 0): STONE, (3, 0, 1): STONE}
+        self.assertEqual(15 - 8, spread(cells, self.ROOM)[4, 0, 0])   # up two, along four, down two
+        self.assertNotIn((4, 0, 0), spread(cells | {(3, 0, 2): STONE}, self.ROOM))
+
+    def test_slabs_and_stairs_stop_light_only_through_a_side_they_fill(self) -> None:
+        over = lambda s: spread({(0, 0, 0): LAMP, (0, 0, -1): STONE} | {(x, y, 1): s if (x, y) == (0, 0) else STONE for x in (-1, 0, 1) for y in (-1, 0, 1)}
+                                | {(x, y, 0): STONE for x in (-1, 0, 1) for y in (-1, 0, 1) if (x, y) != (0, 0)}, ((0, 0), (0, 0), (0, 2))).get((0, 0, 2), 0)
+        self.assertEqual(13, over("minecraft:dark_oak_fence"))
+        for state in ("minecraft:stone_brick_slab[type=bottom]", "minecraft:stone_brick_slab[type=top]", "minecraft:stone_brick_stairs[half=bottom]", STONE):
+            self.assertEqual(0, over(state), state)
+        beside = lambda s: spread(corridor(high=1) | {(3, 0, 0): s}, self.ROOM).get((4, 0, 0), 0)
+        self.assertEqual(11, beside("minecraft:stone_brick_slab[type=bottom]"))
+        self.assertEqual(0, beside("minecraft:stone_brick_stairs[facing=east]"))
+        self.assertEqual(11, beside("minecraft:stone_brick_stairs[facing=north]"))
+
+    def test_two_half_sides_shut_a_way_together(self) -> None:
+        cells = corridor(high=1) | {(3, 0, 0): "minecraft:stone_brick_slab[type=bottom]", (4, 0, 0): "minecraft:stone_brick_slab[type=top]"}
+        light = spread(cells, self.ROOM)
+        self.assertIn((3, 0, 0), light)
+        self.assertNotIn((4, 0, 0), light)
+
+    def test_our_lamps_have_the_level_of_their_state(self) -> None:
+        self.assertEqual(13, shines("neutron:brass_window"))
+        self.assertEqual((10, 0), (shines("neutron:crystal_panel"), shines("neutron:crystal_panel[lit=false]")))
+        self.assertEqual((0, 9), (shines("minecraft:candle"), shines("minecraft:candle[candles=3,lit=true]")))
+        self.assertEqual((0, 15), (shines("minecraft:redstone_lamp"), shines("minecraft:campfire")))
+
+    def test_the_report_counts_only_floor_and_finds_the_dark_end(self) -> None:
+        cells = corridor() | {(5, 0, 1): STONE, (8, 0, 0): "minecraft:stone_brick_slab[type=bottom]", (9, 0, 0): "minecraft:chest"}
+        light = measure(cells.items(), self.ROOM)
+        self.assertNotIn((0, 0, 0), light.level)   # the lamp stands there
+        self.assertNotIn((5, 0, 0), light.level)   # one block high
+        self.assertNotIn((8, 0, 0), light.level)
+        self.assertEqual((19, 0, 0), max(light.level))
+        self.assertFalse(light.ok)
+        self.assertEqual(0, light.level[light.darkest()[0]])
+        self.assertEqual(({"minecraft:lantern": 1}, ["minecraft:chest"]), (light.lamps, light.unknown))
+        self.assertIn(f"{light.level[4, 0, 0]:x}.", light.map())
+        self.assertTrue(measure(corridor(9).items(), ((0, 8), (0, 0), (0, 2))).ok)
+
+
+if __name__ == "__main__":
+    unittest.main()
