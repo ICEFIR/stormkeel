@@ -1,5 +1,6 @@
 package dev.projectneutron.neutron.module;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.projectneutron.neutron.block.NeutronBlocks;
@@ -16,6 +17,7 @@ import java.util.Objects;
 import java.util.Random;
 import java.util.Set;
 import java.util.function.UnaryOperator;
+import java.util.stream.Collectors;
 import java.util.stream.LongStream;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -162,6 +164,45 @@ class WingsAtRandomTest {
         assertTrue(campers > 5 && taken > 5, "somebody must have camped, " + campers + " did, and " + taken + " spaces were taken");
     }
 
+    /** On its way a wing keeps its landing free, though nobody can feel that yet. A ghost beside it must know whose it is, in every tick. */
+    @Test
+    void aGhostSeesWhatOthersKeepFree() {
+        BlockPos south = new BlockPos(14, 64, 2), north = new BlockPos(14, 64, -11);
+        for (BlockPos moving : List.of(south, north)) {
+            BlockPos asking = moving == south ? north : south;
+            int kept = 0;
+            Set<String> met = new HashSet<>();
+            for (int rows = 0; rows < Wing.MOST_ROWS; rows++) {
+                World world = new World(0);
+                Wing wing = world.feet.get(moving);
+                for (int i = 0; i < Wing.MOST_ROWS; i++) {
+                    wing.grow(ROW, false);
+                }
+                wing.grow(TIP, false);
+                world.powered.add(moving);
+                wing.signalChanged();
+                world.rest();
+                for (int i = 0; i < rows; i++) {
+                    world.click(asking, ROW, false);
+                }
+                world.rest();
+                world.powered.remove(moving);
+                wing.signalChanged();
+                for (int tick = 0; tick < 120; tick++) {
+                    world.tick();
+                    for (int question = 0; question < 10; question++) {
+                        world.compare(asking, question);
+                    }
+                    Wing.Refusal why = world.feet.get(asking).refuses(ROW, false);
+                    Fills there = why == null || why.where() == null ? null : world.bodies.get(asking.offset(why.where()));
+                    kept += there != null && there.solid(asking) == 0 && there.parts().keySet().stream().anyMatch(part -> part.owner().equals(moving)) ? 1 : 0;
+                    met.add(rows + " rows: " + (why == null ? "room" : why.why().getString() + " " + why.where()));
+                }
+            }
+            assertTrue(kept > 10, "the wing at " + asking + " must have met what is only kept free, " + kept + " times, but met " + met);
+        }
+    }
+
     /** In its breath a wing has let go of where it lay, but may have to stay there after all. Until it is off, nobody gets that room. */
     @Test
     void itCanComeBackFromTheBreath() {
@@ -207,15 +248,28 @@ class WingsAtRandomTest {
             world.feet.get(at).grow(TIP, false);
         }
         world.rest();
-        int drums = 0, gone = 0, open = 0;
+        BlockPos stone = BlockPos.containing(WingShape.part(new BlockPos(14, 64, -11), Direction.NORTH, world.feet.get(new BlockPos(14, 64, -11)).pose(), new BlockPos(0, 1, 0), 0).around().getCenter());
+        assertTrue(world.at(stone, stone) == Fills.NONE, "there must be room for the stone");
+        world.stones.add(stone);
+        int drums = 0, gone = 0, open = 0, refused = 0;
         for (int tick = 1; tick <= 400; tick++) {
             BlockPos next = new BlockPos(14, 64, 80 + 8 * drums);
-            if (Wing.busy(world) == null) {
+            if (!world.work.busy()) {
                 world.foot(next, Direction.SOUTH, 0);
                 drums++;
             }
+            if (world.work.busy() && tick < 50) {
+                BlockPos struck = new BlockPos(20, 64, 2);
+                assertTrue(world.ghost(struck).refuses(ROW, false) == null, "its ghost must show that there is room");
+                assertTrue(world.click(struck, ROW, false) == Wing.BUSY, "and just this click must wait");
+                // What can never go there is not called a matter of time, whether the blade or a block is why.
+                Wing.Refusal early = world.click(struck, TIP, false), blocked = world.click(new BlockPos(14, 64, -11), ROW, false);
+                assertTrue(early != null && early != Wing.BUSY && early.where() == null, "a tip without rows gets " + early);
+                assertTrue(blocked != null && blocked != Wing.BUSY && blocked.where() != null, "a row into a stone gets " + blocked);
+                refused++;
+            }
             if (tick == 50) {
-                assertTrue(Wing.busy(world) != null || drums > 45, "it must be a load, " + drums + " drums");
+                assertTrue(world.work.busy() || drums > 45, "it must be a load, " + drums + " drums");
                 world.remove(broken);
                 world.powered.add(moving);
                 world.feet.get(moving).signalChanged();
@@ -224,6 +278,7 @@ class WingsAtRandomTest {
             gone = gone == 0 && tick > 50 && world.bodies.values().stream().noneMatch(f -> f.parts().keySet().stream().anyMatch(p -> p.owner().equals(broken))) ? tick : gone;
             open = open == 0 && world.feet.get(moving).settled() && world.feet.get(moving).opened(0) == 1 ? tick : open;
         }
+        assertTrue(refused > 0, "some click must have come at a bad time");
         assertTrue(gone > 0 && gone < 50 + 60 && open > 0 && open < 50 + 150, "what was broken went at tick " + gone + ", the wing was open at " + open + ", beside " + drums + " new drums");
     }
 
@@ -296,7 +351,7 @@ class WingsAtRandomTest {
 
     private static final class World extends Site {
         final List<String> done = new ArrayList<>();
-        private final Random random;
+        private final Random random, asks;
         private final BodyWork work = new BodyWork();
         private final Map<BlockPos, Fills> bodies = new HashMap<>();
         private final Map<BlockPos, BlockState> states = new HashMap<>();   // of bodies and feet
@@ -317,6 +372,7 @@ class WingsAtRandomTest {
 
         World(long seed) {
             random = new Random(seed);
+            asks = new Random(~seed);
             peaceful = seed % 2 == 0;
             foot(new BlockPos(14, 64, 2), Direction.SOUTH, 0);
             foot(new BlockPos(14, 64, -11), Direction.NORTH, 0);
@@ -444,10 +500,95 @@ class WingsAtRandomTest {
         }
 
         private void foot(BlockPos at, Direction out, int roll) {
-            if (at(at, at) == Fills.NONE && Wing.fits(this, at, out, roll)) {
+            Wing.Refusal shown = Wing.refusesFoot(client, at, out, roll), given = Wing.refusesFoot(this, at, out, roll);
+            assertEquals(given, shown, "what a ghost shows of a new drum at " + at);
+            if (at(at, at) == Fills.NONE && given == null) {
                 wing(at, NeutronBlocks.FAE_FOOT.get().defaultBlockState().setValue(ModuleFootBlock.FACING, out)).placed(roll);
             }
         }
+
+        /** The same world as a client sees it: it believes every owner that it sees. */
+        private final Site client = new Site() {
+            @Override
+            boolean loaded(BlockPos at) {
+                return World.this.loaded(at);
+            }
+
+            @Override
+            @Nullable Fills at(BlockPos from, BlockPos space) {
+                return World.this.at(from, space);
+            }
+
+            @Override
+            void write(BlockPos space, Fills fills) {
+                throw new AssertionError("a client only looks");
+            }
+
+            @Override
+            void dropPlates(BlockPos space, int count) {
+                throw new AssertionError("a client only looks");
+            }
+
+            @Override
+            @Nullable PlateKeeper keeper(BlockPos from, BlockPos at) {
+                return World.this.keeper(from, at);
+            }
+
+            @Override
+            VoxelShape wall(BlockPos from, BlockPos at) {
+                return World.this.wall(from, at);
+            }
+
+            @Override
+            void lookAtPlates(BlockPos keeper, int ticks) {
+                throw new AssertionError("only the server looks after plates");
+            }
+
+            @Override
+            boolean owned(BlockPos space, Part part) {
+                return feet.containsKey(part.owner()) && area(space) == area(part.owner());
+            }
+
+            @Override
+            BodyWork work() {
+                throw new AssertionError("a client knows nothing of the server's work");
+            }
+
+            @Override
+            long time() {
+                return now;
+            }
+
+            @Override
+            boolean looksOnly() {
+                return true;
+            }
+
+            @Override
+            BlockState state(BlockPos from, BlockPos at) {
+                return World.this.state(from, at);
+            }
+
+            @Override
+            VoxelShape shape(BlockPos from, BlockPos at) {
+                return World.this.shape(from, at);
+            }
+
+            @Override
+            boolean signal(BlockPos from, BlockPos at) {
+                throw new AssertionError("only the server moves a wing");
+            }
+
+            @Override
+            List<AABB> creatures(BlockPos from, AABB area) {
+                return World.this.creatures(from, area);
+            }
+
+            @Override
+            Vec3 down(BlockPos from) {
+                return World.this.down(from);
+            }
+        };
 
         // --- what happens ---
 
@@ -484,10 +625,10 @@ class WingsAtRandomTest {
                 int rows = random.nextInt(10);
                 done.add("grow " + at + " by " + rows + (lower ? " below" : ""));
                 for (int i = 0; i < rows; i++) {
-                    grown += wing.grow(ROW, lower) == null ? 1 : 0;
+                    grown += click(at, ROW, lower) == null ? 1 : 0;
                 }
                 if (random.nextInt(4) != 0) {
-                    grown += wing.grow(TIP, lower) == null ? 1 : 0;
+                    grown += click(at, TIP, lower) == null ? 1 : 0;
                 }
             } else if (what < 9) {
                 done.add((powered.remove(at) || !powered.add(at) ? "shut " : "open ") + at);
@@ -561,6 +702,36 @@ class WingsAtRandomTest {
                 }
             }
             rules();
+        }
+
+        /**
+         * A click with a part in hand, and why it was refused. The answer must be what a ghost says in the same moment, the reason and the
+         * place included. Only a ghost that shows room may be wrong, for want of time. A refused click must change nothing anywhere.
+         */
+        private Wing.@Nullable Refusal click(BlockPos at, BlockState part, boolean lower) {
+            boolean busy = work.busy();
+            Wing.Refusal shown = ghost(at).refuses(part, lower);
+            Object before = all();
+            Wing.Refusal answer = feet.get(at).grow(part, lower);
+            assertEquals(shown == null && busy ? Wing.BUSY : shown, answer, "what a click at " + at + " gets, and its ghost showed" + (busy ? " under load" : ""));
+            assertTrue(answer == null || before.equals(all()), "a refused click must change nothing");
+            return answer;
+        }
+
+        /** Everything there is, to be compared. */
+        private Object all() {
+            return List.of(feet.keySet().stream().collect(Collectors.toMap(p -> p, this::save)), Map.copyOf(bodies), Map.copyOf(states), Set.copyOf(told), writes, dropped);
+        }
+
+        /** A wing as a client has it that has just heard of it. */
+        private Wing ghost(BlockPos at) {
+            CompoundTag tag = new CompoundTag();
+            feet.get(at).saveForClients(tag);
+            BlockState state = states.get(at);
+            Wing wing = new Wing(at, state.getValue(ModuleFootBlock.FACING), Lie.of(state), null);
+            wing.load(tag);
+            wing.enter(client);
+            return wing;
         }
 
         private void remove(BlockPos at) {
@@ -758,18 +929,32 @@ class WingsAtRandomTest {
             });
             told.retainAll(feet.keySet());
             for (BlockPos at : told) {
-                CompoundTag tag = new CompoundTag();
-                feet.get(at).save(tag);
-                BlockState state = states.get(at);
-                Wing wing = new Wing(at, state.getValue(ModuleFootBlock.FACING), Lie.of(state), null);
-                wing.load(tag);
-                seen.put(at, wing);
+                seen.put(at, ghost(at));
             }
             told.clear();
             feet.forEach((at, wing) -> {
                 double shown = seen.get(at).opened(0);
                 assertTrue(Math.abs(shown - wing.opened(0)) < 1e-9, "a client shows " + at + " at " + shown + ", the server has it at " + wing.opened(0));
             });
+            if (!feet.isEmpty() && asks.nextInt(4) == 0) {
+                BlockPos at = List.copyOf(feet.keySet()).get(asks.nextInt(feet.size()));
+                compare(at, asks.nextInt(10));
+            }
+        }
+
+        /** What a ghost would show and what a click would get: the same function, asked by a client and by the server. */
+        private void compare(BlockPos at, int question) {
+            Wing server = feet.get(at), ghost = seen.get(at);
+            Wing.Refusal shown, given;
+            if (question < 4) {
+                shown = ghost.refuses(question % 2 == 0 ? ROW : TIP, question < 2);
+                given = server.refuses(question % 2 == 0 ? ROW : TIP, question < 2);
+            } else {
+                Direction side = Direction.values()[question - 4];
+                shown = ghost.refuses(ghost.turned(side, false));
+                given = server.refuses(server.turned(side, false));
+            }
+            assertEquals(given, shown, "what a ghost at " + at + " shows of question " + question);
         }
 
         /** No cell has two owners. What an owner keeps free that is away or has no use for it does not count. */
@@ -800,6 +985,7 @@ class WingsAtRandomTest {
                 if (feet.values().stream().allMatch(Wing::calm)) {
                     wrong = wrong();
                     if (wrong.isEmpty()) {
+                        feet.keySet().forEach(at -> compare(at, asks.nextInt(10)));
                         shaken.clear();
                         return;
                     }

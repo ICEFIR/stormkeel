@@ -7,7 +7,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.Deque;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -157,33 +156,40 @@ public final class Plates {
         return first;
     }
 
-    /**
-     * The part of a module that a player hits in a space: the one alone there, or the one whose own cells the look meets first. Where several
-     * have those cells, it is the plate whose true side is seen; if there is none, or the look meets nothing here, nobody can tell: null.
-     */
+    /** The part that a player looks at in a space; null if it is not clear which, or the look meets nothing here and several are. */
     public static @Nullable Part hit(Player player, BlockPos space) {
+        return hit(player, space, null);
+    }
+
+    /**
+     * The one answer to whom a click in a space reaches, for ghosts, use, the wrench, picking and breaking alike: the part alone there, or the
+     * one that has the small cell at the clicked point. Where several plates have that cell, it is the one whose true side is seen; if there
+     * is none, nobody can tell: null. `click`: the point and side that were clicked, or null to look for them from the player's eye.
+     */
+    public static @Nullable Part hit(Player player, BlockPos space, @Nullable BlockHitResult click) {
         Level level = player.level();
-        LevelSite site = new LevelSite(level);
-        Fills fills = site.at(space, space);
+        Fills fills = new LevelSite(level).at(space, space);
         List<Part> here = fills == null ? List.of() : fills.parts().entrySet().stream().filter(e -> e.getValue().solid() != 0).map(Map.Entry::getKey).toList();
-        if (here.isEmpty() || here.size() == 1 || here.stream().allMatch(part -> part.number() >= 0 && part.owner().equals(here.getFirst().owner()))) {
-            return here.isEmpty() ? null : here.getFirst();   // one owner's alone, and that one knows its parts
+        if (here.isEmpty() || one(here)) {
+            return here.isEmpty() ? null : here.getFirst();
         }
         Vec3 eye = player.getEyePosition(), from = SubLevelAdapter.asSeenFrom(level, space, eye), to = SubLevelAdapter.asSeenFrom(level, space, eye.add(player.getLookAngle().scale(REACH)));
-        Map<Part, Double> met = new HashMap<>();
-        for (Part part : here) {
-            BlockHitResult hit = Fill.shape(fills.of(part).solid()).clip(from, to, space);
-            if (hit != null) {
-                met.put(part, hit.getLocation().distanceTo(from));
-            }
+        BlockHitResult point = click != null ? click : Fill.shape(fills.solid(null)).clip(from, to, space);
+        if (point == null) {
+            return null;
         }
-        double first = met.values().stream().mapToDouble(d -> d).min().orElse(0);
-        met.values().removeIf(d -> d > first + 1e-4);
-        if (met.size() < 2) {
-            return met.isEmpty() ? null : met.keySet().iterator().next();
+        long cell = Fill.cell(point.getLocation().subtract(Vec3.atLowerCornerOf(space)), point.getDirection(), fills.solid(null));
+        List<Part> met = here.stream().filter(part -> (fills.of(part).solid() & cell) != 0).toList();
+        if (met.isEmpty() || one(met)) {
+            return met.isEmpty() ? null : met.getFirst();
         }
         Seen seen = seen(level, space, from, to);
-        return seen != null && met.containsKey(seen.kept.part()) ? seen.kept.part() : null;
+        return seen != null && met.contains(seen.kept.part()) ? seen.kept.part() : null;
+    }
+
+    /** Whether these are one part, or all of one wing, which knows its parts itself. */
+    private static boolean one(List<Part> parts) {
+        return parts.size() == 1 || parts.stream().allMatch(part -> part.number() >= 0 && part.owner().equals(parts.getFirst().owner()));
     }
 
     // --- Room and hold -------------------------------------------------------------------------------

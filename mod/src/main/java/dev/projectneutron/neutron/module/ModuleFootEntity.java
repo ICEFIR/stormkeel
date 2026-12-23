@@ -146,7 +146,9 @@ public final class ModuleFootEntity extends BlockEntity implements BodyOwner, Wi
 
     @Override
     public CompoundTag getUpdateTag(HolderLookup.Provider registries) {
-        return saveCustomOnly(registries);
+        CompoundTag tag = new CompoundTag();
+        wing.saveForClients(tag);
+        return tag;
     }
 
     @Override
