@@ -1,7 +1,6 @@
 package dev.projectneutron.ships;
 
 import com.simibubi.create.AllItems;
-import dev.projectneutron.neutron.gametest.Awake;
 import java.util.List;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Vec3i;
@@ -140,7 +139,6 @@ public final class CreateShipGameTests {
     @GameTest(template = "empty", timeoutTicks = 200)
     public static void shipDropsStayOnTheDeck(GameTestHelper helper) {
         ServerShip ship = launch(helper);
-        Awake.until(helper, ship.host, ship.chunks());
         DemoDeck.on(ship).build();
         BlockPos chest = ship.at(13, 1, 5); // Away from the belt, which would carry the drops off.
         ship.host.setBlockAndUpdate(chest, Blocks.BARREL.defaultBlockState());

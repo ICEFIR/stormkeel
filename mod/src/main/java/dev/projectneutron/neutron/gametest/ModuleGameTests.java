@@ -32,9 +32,6 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
-import net.minecraft.gametest.framework.GameTestInfo;
-import net.minecraft.gametest.framework.GameTestListener;
-import net.minecraft.gametest.framework.GameTestRunner;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.server.level.ServerLevel;
@@ -82,23 +79,7 @@ public final class ModuleGameTests {
 
     /** Once a test has ended, well or not. What it leaves standing would live on beside the next one, and a wing would mend its body into it. */
     static void whenOver(GameTestHelper helper, Runnable then) {
-        helper.testInfo.addListener(new GameTestListener() {
-            @Override
-            public void testStructureLoaded(GameTestInfo test) {}
-
-            @Override
-            public void testPassed(GameTestInfo test, GameTestRunner runner) {
-                then.run();
-            }
-
-            @Override
-            public void testFailed(GameTestInfo test, GameTestRunner runner) {
-                then.run();
-            }
-
-            @Override
-            public void testAddedForRerun(GameTestInfo test, GameTestInfo again, GameTestRunner runner) {}
-        });
+        Awake.whenOver(helper, then);
     }
 
     /** A ship that goes when the test does, if it is still there. */

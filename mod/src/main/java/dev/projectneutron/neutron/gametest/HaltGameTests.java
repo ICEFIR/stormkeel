@@ -94,7 +94,7 @@ public final class HaltGameTests {
         drives(helper, level, zero, -RUN + 3, Direction.EAST, rider, 0, 2, Direction.WEST);
     }
 
-    /** The start of a lane in chunks of its own: whichever test ends first lets go of its chunks, and a cart beside it would freeze with them. */
+    /** The start of a lane in chunks of its own. */
     private static BlockPos zero(GameTestHelper helper, int lane) {
         ServerLevel level = helper.getLevel();
         BlockPos zero = new BlockPos(FAR, LEVEL, FAR + 8 + 32 * lane);
@@ -161,9 +161,6 @@ public final class HaltGameTests {
                 done[0] = true;
                 cart.ejectPassengers();
                 cart.discard();
-                for (int c = zero.getX() - RUN - 16 >> 4; c <= zero.getX() + RUN + 20 >> 4; c++) {
-                    Awake.hold(level, c, zero.getZ() >> 4, false);
-                }
                 helper.assertTrue(arrived, "the cart " + (pressed[0] ? "did not go on: it is at " : "never came to rest: it is at ") + x);
                 helper.succeed();
             }
