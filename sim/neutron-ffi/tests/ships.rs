@@ -11,6 +11,9 @@ use hearthcrag::scenery::{empty_sky, palette, solid_box};
 use hearthcrag::world::World;
 use neutron_ffi::ships::*;
 
+mod ship_bytes;
+use ship_bytes::*;
+
 /// A ship to insert, as Java would write it.
 #[derive(Clone)]
 struct Plan {
@@ -54,13 +57,17 @@ impl Plan {
         out.extend_from_slice(&self.abi.to_le_bytes());
         out.extend_from_slice(&[0; 4]);
         out.extend_from_slice(&self.id.to_le_bytes());
+        out.extend_from_slice(&[0; 8]);
         put(&mut out, &self.position);
         put(&mut out, &self.attitude);
         put(&mut out, &self.velocity);
         put(&mut out, &self.spin);
+        assert_eq!(out.len(), JOIN_BYTES);
+        out.extend_from_slice(&self.abi.to_le_bytes());
+        out.extend_from_slice(&[0; 4]);
         out.extend_from_slice(&(self.materials.len() as u32).to_le_bytes());
         out.extend_from_slice(&(self.blocks.len() as u32).to_le_bytes());
-        assert_eq!(out.len(), INSERT_HEADER);
+        assert_eq!(out.len(), SHIP_HEADER);
         for (kg, strength, key) in &self.materials {
             out.extend_from_slice(&kg.to_le_bytes());
             out.extend_from_slice(&[0; 4]);
@@ -385,19 +392,19 @@ fn a_refused_ship_leaves_no_trace() {
     }
     let bytes = good.bytes();
     let mut out = [0; INSERTED_BYTES];
-    for len in [0, INSERT_HEADER - 1, INSERT_HEADER, bytes.len() - 1] {
+    for len in [0, JOIN_BYTES - 1, JOIN_BYTES, SHIP_HEADER - 1, SHIP_HEADER, bytes.len() - 1] {
         assert_eq!(
             insert(world, &bytes[..len], &mut out).err(),
             no(Status::Size, 0)
         );
     }
     assert_eq!(
-        insert(world, &bytes, &mut out[..15]).err(),
+        build(&bytes[JOIN_BYTES..], &mut [0; BUILT_BYTES - 1]).err(),
         no(Status::Size, 0)
     );
     // A count that no buffer could hold is refused before it is multiplied.
     let mut huge = bytes.clone();
-    huge[124..128].fill(0xff);
+    huge[SHIP_HEADER - 4..SHIP_HEADER].fill(0xff);
     assert_eq!(insert(world, &huge, &mut out).err(), no(Status::TooMany, 0));
 
     assert_eq!(go(world, &[]), Ok((1, vec![])));
@@ -640,7 +647,7 @@ fn a_plate_falls_and_is_named() {
     let hull = ship.blocks.len() as u32;
     let plate: Vec<_> = (0..9).map(|i| ([i % 9, 3, 1], 1)).collect();
     ship.blocks.extend(&plate);
-    let bytes_of = |ties: &[_]| tied(ship.bytes(), 4, ties);
+    let bytes_of = |ties: &[_]| tied(ship.bytes(), JOIN_BYTES + 4, ties);
     let mut out = [0; INSERTED_BYTES];
     // Each half hangs on a block of its own. The number of a tie at fault is told.
     let good = [(5, on(1), hull, 4), (u64::MAX, on(8), hull + 4, 5)];
@@ -718,6 +725,14 @@ struct Books {
     ties: BTreeMap<u64, ([i32; 3], Cells)>,
 }
 
+/// Writes a plan over the bytes of a ship with ties, which it keeps.
+fn same_ties(bytes: &mut [u8], ship: &Plan) {
+    let ties = bytes[JOIN_BYTES + 4..][..4].to_vec();
+    let plan = ship.bytes();
+    bytes[..plan.len()].copy_from_slice(&plan);
+    bytes[JOIN_BYTES + 4..][..4].copy_from_slice(&ties);
+}
+
 /// Two boxes with a narrow waist between them, a plate over each end that hangs on one block, and one tie without
 /// blocks.
 fn plated(id: u64, size: [i32; 3]) -> (Vec<u8>, Plan, Books) {
@@ -743,7 +758,7 @@ fn plated(id: u64, size: [i32; 3]) -> (Vec<u8>, Plan, Books) {
     ties.push((3, on, 0, 0));
     books.ties.insert(3, (on, Cells::new()));
     books.cells = ship.blocks.iter().map(|b| b.0).collect();
-    (tied(ship.bytes(), 4, &ties), ship, books)
+    (tied(ship.bytes(), JOIN_BYTES + 4, &ties), ship, books)
 }
 
 /// Crashes into each other and into the ground. A host that takes away what it is told, and nothing else, has the
@@ -781,8 +796,7 @@ fn what_a_crash_breaks_is_told_once() {
                 ship.materials.iter_mut().for_each(|m| m.1 *= 0.04);
             }
             // All but the ties is as it was, but for where it is, how fast and how strong.
-            let head = ship.bytes()[16..].to_vec();
-            bytes[16..16 + head.len()].copy_from_slice(&head);
+            same_ties(&mut bytes, &ship);
             insert(world, &bytes, &mut [0; INSERTED_BYTES]).unwrap();
             books.insert(id, book);
         }
@@ -904,8 +918,7 @@ fn the_news_of_a_tick_outlives_its_ships() {
     (ship.materials[0].1, ship.materials[1].1) = (3e5, 3e6);
     let hull = ship.blocks.iter_mut().filter(|b| (0..24).contains(&b.0[0]));
     hull.filter(|b| b.0 != [0, 2, 2]).for_each(|b| b.1 = 2);
-    let head = ship.bytes()[16..].to_vec();
-    bytes[16..16 + head.len()].copy_from_slice(&head);
+    same_ties(&mut bytes, &ship);
     insert(world, &bytes, &mut [0; INSERTED_BYTES]).unwrap();
     // Another one looks on.
     enter(
@@ -972,11 +985,12 @@ fn the_layout_adds_up() {
         .collect();
     let numbers = COMMAND_BYTES - 16;
     let should = [
-        ("insert", INSERT_HEADER),
+        ("hull", HULL_HEADER),
         ("material", MATERIAL_BYTES),
         ("block", BLOCK_BYTES),
         ("tie", TIE_BYTES),
-        ("inserted", INSERTED_BYTES),
+        ("built", BUILT_BYTES),
+        ("join", JOIN_BYTES),
         ("tick", TICK_HEADER),
         ("command", COMMAND_BYTES),
         ("helm", numbers),
@@ -1583,4 +1597,93 @@ fn loads_belong_to_their_batch() {
     let most = loaded(nothing, &many[1..]);
     assert_eq!(change(world, &[], &most).unwrap().refused, []);
     close(world).unwrap();
+}
+
+/// Builds the hull of a plan and gives its handle.
+fn hull_of(plan: &Plan) -> u64 {
+    let mut out = [0; BUILT_BYTES];
+    build(&plan.bytes()[JOIN_BYTES..], &mut out).unwrap();
+    u64::from_le_bytes(out[..8].try_into().unwrap())
+}
+
+fn join_with(world: i64, plan: &Plan, hull: u64) -> Result<(), Refusal> {
+    let mut head = plan.bytes()[..JOIN_BYTES].to_vec();
+    head[16..24].copy_from_slice(&hull.to_le_bytes());
+    join(world, &head)
+}
+
+/// A hull may come from any thread, joins once, and is used up even if the world refuses the ship.
+#[test]
+fn a_hull_joins_once_or_is_given_back() {
+    let world = create(1, 0, 0, false);
+    let ship = plan(1, [9, 4, 5]);
+    let hulls = std::thread::scope(|s| {
+        let each = |_| s.spawn(|| hull_of(&ship));
+        let all: Vec<_> = (0..4).map(each).collect();
+        all.into_iter().map(|t| t.join().unwrap()).collect::<BTreeSet<_>>()
+    });
+    let [a, b, c, d] = hulls.into_iter().collect::<Vec<_>>()[..] else {
+        panic!("each has a handle of its own");
+    };
+    assert_eq!(join_with(world, &ship, a), Ok(()));
+    assert_eq!(join_with(world, &ship, a).err(), no(Status::NoHull, 0));
+    assert_eq!(join_with(world, &ship, b).err(), no(Status::IdTaken, 0));
+    assert_eq!(join_with(world, &plan(2, [1; 3]), b).err(), no(Status::NoHull, 0));
+    assert_eq!(discard(c), Ok(()));
+    assert_eq!(discard(c).err(), no(Status::NoHull, 0));
+    assert_eq!(discard(0).err(), no(Status::NoHull, 0));
+    // It outlives the world for which it was built, and another one takes it.
+    close(world).unwrap();
+    let other = create(1, 0, 0, false);
+    assert_eq!(join_with(other, &plan(2, [1; 3]), d), Ok(()));
+    assert_eq!(go(other, &[]).unwrap().1[0].blocks, 9 * 4 * 5);
+    close(other).unwrap();
+}
+
+/// Ships whose hulls were built elsewhere, in any order, fly bit for bit like those built on the spot, with any number
+/// of threads.
+#[test]
+fn where_a_hull_was_built_changes_nothing() {
+    let plans: Vec<_> = (1..=6)
+        .map(|id| Plan {
+            // Close enough to meet.
+            position: [7.0 * id as f64, 80.0, 0.0],
+            ..plan(id, [6 + id as i32, 3, 4])
+        })
+        .collect();
+    let fly = |threads: i32, apart: bool| {
+        let world = create(threads, 0, 0, true);
+        grant(world, 1000, 1100).unwrap();
+        // Two threads build at a time, from the last to the first.
+        let half = |odd: u64| {
+            let mine = plans.iter().rev().filter(|p| p.id % 2 == odd);
+            mine.map(|p| (p.id, hull_of(p))).collect::<Vec<_>>()
+        };
+        let mut hulls = BTreeMap::new();
+        if apart {
+            std::thread::scope(|s| {
+                let other = s.spawn(|| half(0));
+                hulls.extend(half(1));
+                hulls.extend(other.join().unwrap());
+            });
+        }
+        let mut all = Vec::new();
+        for tick in 0..120u64 {
+            // Two join in every tenth tick, while the others fly.
+            for p in plans.iter().filter(|p| (p.id - 1) / 2 * 10 == tick) {
+                match hulls.get(&p.id) {
+                    Some(hull) => join_with(world, p, *hull).unwrap(),
+                    None => enter(world, p).map(drop).unwrap(),
+                }
+            }
+            go(world, &[helm(1, [30.0, 0.0, 0.0])]).unwrap();
+            all.push(stored(world));
+        }
+        close(world).unwrap();
+        all
+    };
+    let here = fly(1, false);
+    for threads in [1, 2, 8] {
+        assert!(fly(threads, true) == here, "{threads} threads");
+    }
 }

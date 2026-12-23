@@ -1,0 +1,28 @@
+{
+  "parent": "minecraft:block/block",
+  "render_type": "minecraft:cutout",
+  "ambientocclusion": false,
+  "textures": {
+    "wreath": "neutron:block/fae_flora_wreath",
+    "small_pearl": "neutron:block/fae_flora_small_pearl",
+    "heart": "neutron:block/fae_flora_heart",
+    "small_rose": "neutron:block/fae_flora_small_rose",
+    "particle": "neutron:block/fae_flora_wreath"
+  },
+  "elements": [
+    {"from": [0.0, 0, 20.8], "to": [16.0, 16, 21.0], "faces": {"north": {"uv": [0, 0, 16, 16], "texture": "#wreath"}, "south": {"uv": [16, 0, 0, 16], "texture": "#wreath"}}, "shade": false},
+    {"from": [0.0, 0.4, 20.4], "to": [16.0, 16.4, 20.6], "faces": {"north": {"uv": [0, 0, 16, 16], "texture": "#wreath"}, "south": {"uv": [16, 0, 0, 16], "texture": "#wreath"}}, "shade": false},
+    {"from": [5.5, 11.5, 20.0], "to": [10.5, 16.5, 20.2], "faces": {"north": {"uv": [9, 9, 14, 14], "texture": "#small_pearl"}, "south": {"uv": [14, 9, 9, 14], "texture": "#small_pearl"}}, "shade": false},
+    {"from": [7.5, 13.5, 19.5], "to": [8.5, 14.5, 20.299999999999997], "faces": {"down": {"uv": [7, 0, 8.0, 1], "texture": "#heart"}, "up": {"uv": [7, 0, 8.0, 1], "texture": "#heart"}, "north": {"uv": [7.0, 0.0, 8.0, 1.0], "texture": "#heart"}, "south": {"uv": [7.0, 0.0, 8.0, 1.0], "texture": "#heart"}, "west": {"uv": [7.200000000000003, 0.0, 8.0, 1.0], "texture": "#heart"}, "east": {"uv": [7.200000000000003, 0.0, 8.0, 1.0], "texture": "#heart"}}, "shade": false, "neoforge_data": {"block_light": 15, "sky_light": 15, "ambient_occlusion": false}},
+    {"from": [10.5, 8.7, 20.0], "to": [15.5, 13.7, 20.2], "faces": {"north": {"uv": [9, 9, 14, 14], "texture": "#small_rose"}, "south": {"uv": [14, 9, 9, 14], "texture": "#small_rose"}}, "shade": false},
+    {"from": [12.5, 10.7, 19.5], "to": [13.5, 11.7, 20.299999999999997], "faces": {"down": {"uv": [7, 0, 8.0, 1], "texture": "#heart"}, "up": {"uv": [7, 0, 8.0, 1], "texture": "#heart"}, "north": {"uv": [7.0, 0.0, 8.0, 1.0], "texture": "#heart"}, "south": {"uv": [7.0, 0.0, 8.0, 1.0], "texture": "#heart"}, "west": {"uv": [7.200000000000003, 0.0, 8.0, 1.0], "texture": "#heart"}, "east": {"uv": [7.200000000000003, 0.0, 8.0, 1.0], "texture": "#heart"}}, "shade": false, "neoforge_data": {"block_light": 15, "sky_light": 15, "ambient_occlusion": false}},
+    {"from": [10.5, 2.5, 20.0], "to": [15.5, 7.5, 20.2], "faces": {"north": {"uv": [9, 9, 14, 14], "texture": "#small_pearl"}, "south": {"uv": [14, 9, 9, 14], "texture": "#small_pearl"}}, "shade": false},
+    {"from": [12.5, 4.5, 19.5], "to": [13.5, 5.5, 20.299999999999997], "faces": {"down": {"uv": [7, 0, 8.0, 1], "texture": "#heart"}, "up": {"uv": [7, 0, 8.0, 1], "texture": "#heart"}, "north": {"uv": [7.0, 0.0, 8.0, 1.0], "texture": "#heart"}, "south": {"uv": [7.0, 0.0, 8.0, 1.0], "texture": "#heart"}, "west": {"uv": [7.200000000000003, 0.0, 8.0, 1.0], "texture": "#heart"}, "east": {"uv": [7.200000000000003, 0.0, 8.0, 1.0], "texture": "#heart"}}, "shade": false, "neoforge_data": {"block_light": 15, "sky_light": 15, "ambient_occlusion": false}},
+    {"from": [5.5, -0.3, 20.0], "to": [10.5, 4.7, 20.2], "faces": {"north": {"uv": [9, 9, 14, 14], "texture": "#small_rose"}, "south": {"uv": [14, 9, 9, 14], "texture": "#small_rose"}}, "shade": false},
+    {"from": [7.5, 1.7000000000000002, 19.5], "to": [8.5, 2.7, 20.299999999999997], "faces": {"down": {"uv": [7, 0, 8.0, 1], "texture": "#heart"}, "up": {"uv": [7, 0, 8.0, 1], "texture": "#heart"}, "north": {"uv": [7.0, 0.0, 8.0, 1.0], "texture": "#heart"}, "south": {"uv": [7.0, 0.0, 8.0, 1.0], "texture": "#heart"}, "west": {"uv": [7.200000000000003, 0.0, 8.0, 1.0], "texture": "#heart"}, "east": {"uv": [7.200000000000003, 0.0, 8.0, 1.0], "texture": "#heart"}}, "shade": false, "neoforge_data": {"block_light": 15, "sky_light": 15, "ambient_occlusion": false}},
+    {"from": [0.5, 2.5, 20.0], "to": [5.5, 7.5, 20.2], "faces": {"north": {"uv": [9, 9, 14, 14], "texture": "#small_pearl"}, "south": {"uv": [14, 9, 9, 14], "texture": "#small_pearl"}}, "shade": false},
+    {"from": [2.5, 4.5, 19.5], "to": [3.5, 5.5, 20.299999999999997], "faces": {"down": {"uv": [7, 0, 8.0, 1], "texture": "#heart"}, "up": {"uv": [7, 0, 8.0, 1], "texture": "#heart"}, "north": {"uv": [7.0, 0.0, 8.0, 1.0], "texture": "#heart"}, "south": {"uv": [7.0, 0.0, 8.0, 1.0], "texture": "#heart"}, "west": {"uv": [7.200000000000003, 0.0, 8.0, 1.0], "texture": "#heart"}, "east": {"uv": [7.200000000000003, 0.0, 8.0, 1.0], "texture": "#heart"}}, "shade": false, "neoforge_data": {"block_light": 15, "sky_light": 15, "ambient_occlusion": false}},
+    {"from": [0.5, 8.7, 20.0], "to": [5.5, 13.7, 20.2], "faces": {"north": {"uv": [9, 9, 14, 14], "texture": "#small_rose"}, "south": {"uv": [14, 9, 9, 14], "texture": "#small_rose"}}, "shade": false},
+    {"from": [2.5, 10.7, 19.5], "to": [3.5, 11.7, 20.299999999999997], "faces": {"down": {"uv": [7, 0, 8.0, 1], "texture": "#heart"}, "up": {"uv": [7, 0, 8.0, 1], "texture": "#heart"}, "north": {"uv": [7.0, 0.0, 8.0, 1.0], "texture": "#heart"}, "south": {"uv": [7.0, 0.0, 8.0, 1.0], "texture": "#heart"}, "west": {"uv": [7.200000000000003, 0.0, 8.0, 1.0], "texture": "#heart"}, "east": {"uv": [7.200000000000003, 0.0, 8.0, 1.0], "texture": "#heart"}}, "shade": false, "neoforge_data": {"block_light": 15, "sky_light": 15, "ambient_occlusion": false}}
+  ]
+}

@@ -39,8 +39,10 @@ class GunAimTest {
     }
 
     @Test
-    void theShippedGunHasSensibleNumbers() {
+    void theShippedGunsHaveSensibleNumbers() {
         GunTuning gun = GunTuning.DECK_GUN;
         assertTrue(gun.id() == 1 && gun.turnPerTick() > 0.0f && gun.traverse() > 0.0f && gun.lowest() < gun.highest() && gun.reloadTicks() > 0);
+        GunTuning great = GunTuning.GREAT_GUN;
+        assertTrue(great.id() == 2 && great.turnPerTick() > 0.0f && great.traverse() == 0.0f && great.lowest() < great.highest() && great.reloadTicks() > gun.reloadTicks());
     }
 }
