@@ -1,0 +1,8 @@
+{
+  "parent": "minecraft:block/slab_top",
+  "textures": {
+    "bottom": "neutron:block/crimson_canvas",
+    "side": "neutron:block/crimson_canvas",
+    "top": "neutron:block/crimson_canvas"
+  }
+}
