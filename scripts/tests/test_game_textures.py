@@ -128,6 +128,16 @@ class GameTextures(unittest.TestCase):
         hands = {tuple(np.concatenate([f.corners for f in Models(self.files).faces(f"neutron:great_clock_face[hour={h}]")]).round(4).ravel()) for h in range(12)}
         self.assertEqual(12, len(hands))
 
+    def test_lantern_glass_burns_on_one_side_and_is_clear_on_the_other(self) -> None:
+        """Its model has several pieces. A picture shows each side once: fire, clear pane, and iron for the narrow ones."""
+        for facing, back in (("south", "north"), ("east", "west"), ("north", "south"), ("west", "east")):
+            block = f"neutron:lantern_glass[facing={facing}]"
+            wanted = dict.fromkeys(("north", "south", "west", "east", "up", "down"), "neutron:block/lantern_side") | {facing: "neutron:block/hearth_window", back: "neutron:block/lantern_glass"}
+            self.assertEqual(wanted, {side: shown.texture for side, shown in self.files.sides(block).items()})
+            self.assertTrue(self.files.clear(block))
+            drawn = Models(self.files).draw({(0, 0, 0): block})
+            self.assertEqual({"neutron:block/hearth_window": 1, "neutron:block/lantern_glass": 1, "neutron:block/lantern_side": 4}, {texture: len(at) for (texture, _, _), (at, _) in drawn.items()})
+
     def test_a_pillar_runs_along_its_axis(self) -> None:
         for axis, ends, along in (("x", ("east", "west"), 0), ("y", ("up", "down"), 1), ("z", ("north", "south"), 2)):
             for side, shown in self.files.sides(f"neutron:holdstone_pillar[axis={axis}]").items():
