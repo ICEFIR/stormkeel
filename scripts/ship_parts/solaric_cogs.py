@@ -198,11 +198,12 @@ GLOW = 16   # blocks that its drawing is wide
 
 
 def glow() -> np.ndarray:
-    """Light on a wall: full in the middle, gone at the edge of the circle."""
+    """Light on a wall: full in the middle, as good as gone at the edge of the circle."""
     x, z = _plane(GLOW, FINE)
     r = np.clip(1 - np.hypot(x, z) / (8 * GLOW), 0, 1)
     full = np.clip(1.5 * r * r * (3 - 2 * r), 0, 1)
-    return np.dstack([*(np.full(r.shape, c) for c in WARM), 255 * full]).round().astype(np.uint8)
+    alpha = np.maximum(255 * full, 1)   # nowhere quite clear: in a picture with a clear pixel the game drops all that is faint when it shrinks it, and the light gets a hard rim
+    return np.dstack([*(np.full(r.shape, c) for c in WARM), alpha]).round().astype(np.uint8)
 
 
 SMOOTH = {("forged_steel", "soot"): "cog_iron", ("forged_brass", ""): "cog_brass", ("forged_dark_brass", ""): "cog_dark_brass"}   # metal that goes on to all sides
