@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -38,6 +39,17 @@ public abstract class Site {
 
     /** What of a block that is no body a module must not touch. */
     abstract VoxelShape shape(BlockPos from, BlockPos at);
+
+    /** What of a block that is no body carries a module: its walls. Nothing where nothing is loaded. */
+    abstract VoxelShape wall(BlockPos from, BlockPos at);
+
+    /** The plates that a space keeps; null if it is not loaded, is no body or belongs to another ship. */
+    abstract @Nullable PlateKeeper keeper(BlockPos from, BlockPos at);
+
+    /** Has the plates that a space keeps looked at in so many ticks. */
+    abstract void lookAtPlates(BlockPos keeper, int ticks);
+
+    abstract void dropPlates(BlockPos at, int count);
 
     abstract boolean signal(BlockPos from, BlockPos at);
 
@@ -112,6 +124,8 @@ public abstract class Site {
             write(space, Fills.NONE);   // placed by hand, or its data was damaged
             return Found.CHANGED;
         }
+        now.parts().keySet().stream().filter(part -> part.number() < 0 && owned(space, part) && !new ChunkPos(part.owner()).equals(new ChunkPos(space)))
+            .forEach(part -> lookAtPlates(part.owner(), 2));   // while this space was not loaded, a block beside it may have gone that held the plate
         boolean unsure = false;
         for (Map.Entry<Part, Fill> e : now.parts().entrySet()) {
             if (!owned(space, e.getKey())) {

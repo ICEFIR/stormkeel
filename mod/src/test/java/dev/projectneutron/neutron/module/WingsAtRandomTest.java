@@ -447,6 +447,22 @@ class WingsAtRandomTest {
         }
 
         @Override
+        VoxelShape wall(BlockPos from, BlockPos at) {
+            return shape(from, at);
+        }
+
+        @Override
+        @Nullable PlateKeeper keeper(BlockPos from, BlockPos at) {
+            return null;   // no plates here
+        }
+
+        @Override
+        void lookAtPlates(BlockPos keeper, int ticks) {}
+
+        @Override
+        void dropPlates(BlockPos at, int count) {}
+
+        @Override
         boolean signal(BlockPos from, BlockPos at) {
             return powered.contains(from);
         }
@@ -506,6 +522,26 @@ class WingsAtRandomTest {
             @Override
             void write(BlockPos space, Fills fills) {
                 throw new AssertionError("a client only looks");
+            }
+
+            @Override
+            void dropPlates(BlockPos space, int count) {
+                throw new AssertionError("a client only looks");
+            }
+
+            @Override
+            @Nullable PlateKeeper keeper(BlockPos from, BlockPos at) {
+                return World.this.keeper(from, at);
+            }
+
+            @Override
+            VoxelShape wall(BlockPos from, BlockPos at) {
+                return World.this.wall(from, at);
+            }
+
+            @Override
+            void lookAtPlates(BlockPos keeper, int ticks) {
+                throw new AssertionError("only the server looks after plates");
             }
 
             @Override

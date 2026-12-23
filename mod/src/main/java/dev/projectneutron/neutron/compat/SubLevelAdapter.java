@@ -20,6 +20,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.ClipContext;
@@ -30,6 +31,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 import org.joml.AxisAngle4d;
@@ -377,6 +379,25 @@ public final class SubLevelAdapter {
             }
         }
         return found;
+    }
+
+    /** A place in the world in the positions Minecraft passes to block callbacks at {@code levelPos}: where a player's eye is as seen from a ship. */
+    public static Vec3 asSeenFrom(Level level, BlockPos levelPos, Vec3 world) {
+        if (!(SableCompanion.INSTANCE.getContaining(level, levelPos) instanceof SubLevel subLevel)) {
+            return world;
+        }
+        Pose3dc pose = subLevel instanceof ClientSubLevelAccess client ? client.renderPose() : subLevel.logicalPose();
+        return pose.transformPositionInverse(world);
+    }
+
+    /** Which ship a place belongs to, or null for the ground. A ship that comes to lie where another one was has an id of its own. */
+    public static @Nullable UUID shipAt(Level level, BlockPos levelPos) {
+        return SableCompanion.INSTANCE.getContaining(level, levelPos) instanceof SubLevel subLevel ? subLevel.getUniqueId() : null;
+    }
+
+    /** The first block that a player's look meets, on any ship or on the ground; its place is the one Minecraft passes to block callbacks there. */
+    public static BlockHitResult look(Player player, Vec3 eye, Vec3 end) {
+        return player.level().clip(new ClipContext(eye, end, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player));
     }
 
     /** Which way things fall at a block, as seen from its ship. */
