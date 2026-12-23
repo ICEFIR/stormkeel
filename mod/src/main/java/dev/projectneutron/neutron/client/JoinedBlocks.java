@@ -60,7 +60,7 @@ final class JoinedBlocks {
             new Hoop(hoop).register(hoop);
         }
         new Pane("crystal_panel", "crystal_panel_off", "crystal_panel_amber", "crystal_panel_gold").register("crystal_panel");
-        for (String glass : List.of("amberglass", "amberglass_pane")) {
+        for (String glass : List.of("amberglass", "amberglass_pane", "clearglass")) {
             new Glass(glass).register(glass);
         }
         new Joined("crystal_window", "crystal_window_glow").register("crystal_window");

@@ -3,6 +3,7 @@ package dev.projectneutron.neutron.gametest;
 import dev.projectneutron.neutron.NeutronConfig;
 import dev.projectneutron.neutron.NeutronMod;
 import dev.projectneutron.neutron.block.NeutronBlocks;
+import dev.projectneutron.neutron.block.ShieldProjectorBlockEntity;
 import dev.projectneutron.neutron.item.NeutronItems;
 import dev.projectneutron.neutron.lab.NeutronLabService;
 import dev.projectneutron.neutron.lab.PremadeShipBlueprints;
@@ -17,6 +18,7 @@ import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.ItemStack;
@@ -28,6 +30,7 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 import java.io.IOException;
+import java.util.List;
 import java.util.function.Consumer;
 
 /**
@@ -46,6 +49,7 @@ public final class NeutronGameTests {
         event.register(SubLevelGameTests.class);
         event.register(BuildingBlockGameTests.class);
         event.register(ModuleGameTests.class);
+        event.register(PlateGameTests.class);
     }
 
     @GameTest(template = "empty")
@@ -290,6 +294,8 @@ public final class NeutronGameTests {
         NeutronSimManager mgr = NeutronSimManager.getInstance();
         helper.assertTrue(mgr.isRunning(), "Rust SIMD bridge must be live for E2E journey");
 
+        ServerLevel level = helper.getLevel();
+        int before = mgr.trackedShieldCount();
         BlockPos origin = helper.absolutePos(new BlockPos(0, 2, 0));
         PremadeShipBlueprints.SpawnResult skiff = PremadeShipBlueprints.spawn(
             helper.getLevel(), origin, PremadeShipBlueprints.Preset.GUNBOAT_SKIFF, 0
@@ -303,7 +309,7 @@ public final class NeutronGameTests {
         helper.assertTrue(drydock.drydocksRegistered() == 1, "Drydock slipway must register 1 hologram zone");
 
         NeutronBattleSnapshotPayload snap = mgr.buildDimensionSnapshot(helper.getLevel().dimension(), ship -> true);
-        helper.assertTrue(!snap.shieldDomes().isEmpty(), "Battle snapshot must include active shield domes");
+        helper.assertTrue(!mgr.shieldDomes(helper.getLevel().dimension(), ship -> true).isEmpty(), "players must be told of active shield domes");
         helper.assertTrue(!snap.drydockHolos().isEmpty(), "Battle snapshot must include active drydock holos");
 
         int[] labScenarios = {
@@ -344,6 +350,13 @@ public final class NeutronGameTests {
             helper.fail("Command syntax error: " + e.getMessage());
             return;
         }
+        // The ships stay, but not their shields: whatever loads these chunks again would have them beside its own. The skiff and
+        // the destroyer of the command, which stands a little off, have one each.
+        for (BlockPos projector : List.of(skiff.origin().offset(0, 2, 2), origin.offset(0, 5, 25))) {
+            helper.assertTrue(level.getBlockEntity(projector) instanceof ShieldProjectorBlockEntity, "a ship's shield projector must stand at " + projector + ", not " + level.getBlockState(projector));
+            level.setBlockAndUpdate(projector, Blocks.AIR.defaultBlockState());
+        }
+        helper.assertTrue(mgr.trackedShieldCount() == before, "all shields built here must go, " + mgr.trackedShieldCount() + " are left of " + before + " before");
         helper.succeed();
     }
 }

@@ -1,0 +1,28 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "neutron:block/crew_cloth"
+    },
+    "facing=east": {
+      "model": "neutron:block/crew_cloth",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "neutron:block/crew_cloth",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "neutron:block/crew_cloth",
+      "y": 270
+    },
+    "facing=down": {
+      "model": "neutron:block/crew_cloth",
+      "x": 90
+    },
+    "facing=up": {
+      "model": "neutron:block/crew_cloth",
+      "x": 270,
+      "y": 180
+    }
+  }
+}

@@ -17,9 +17,9 @@ WAYS: dict[str, Cell] = {"down": (0, -1, 0), "up": (0, 1, 0), "north": (0, 0, -1
 BACK = {"down": "up", "up": "down", "north": "south", "south": "north", "west": "east", "east": "west"}
 AXIS = {"down": 1, "up": 1, "north": 2, "south": 2, "west": 0, "east": 0}
 POSITIVE = ("east", "up", "south")   # by axis
-FAMILIES = {"neutron:crystal_conduit": "crystal_conduit", "neutron:crystal_conduit_half": "crystal_conduit"} | {f"neutron:{metal}_{kind}": f"{metal}_{kind}" for metal in ("vermilion", "gold") for kind in ("line", "border")}
+FAMILIES = {"neutron:crystal_conduit": "crystal_conduit", "neutron:crystal_conduit_half": "crystal_conduit"} | {f"neutron:{metal}_{kind}": f"{metal}_{kind}" for metal in ("vermilion", "gold") for kind in ("line", "border")} | {"neutron:light_band": "light_band", "neutron:light_band_half": "light_band"}
 # Cross-sections: width and height of each layer in sixteenths, and what it is made of.
-LAYERS = {"crystal_conduit": ((12, 1, "bed"), (8, 2, "crystal"), (4, 3, "heart"))} | {f"{metal}_{kind}": ((width, 1, "paint"),) for metal in ("vermilion", "gold") for kind, width in (("line", 6), ("border", 12))}
+LAYERS = {"crystal_conduit": ((12, 1, "bed"), (8, 2, "crystal"), (4, 3, "heart"))} | {f"{metal}_{kind}": ((width, 1, "paint"),) for metal in ("vermilion", "gold") for kind, width in (("line", 6), ("border", 12))} | {"light_band": ((6, 1, "rail"), (4, 2, "glow"))}
 # Crystals a line may end at, the tag `crystal_conduit_ends` in the game, by the state that shapes them: square posts by width, foot and head
 # along the way they point, the same as in `block/Fitting.java`.
 FULL = {"": ((16, 0, 16),)}
@@ -92,12 +92,22 @@ def surface(block: str | None, face: str) -> Surface | None:
     return None if any(name.endswith(k) for k in OPEN) or name in FAMILIES else Surface()
 
 
+def _clockwise(face: str, axis: int) -> str:
+    """The next direction round an axis, in the game's order."""
+    ring = {AXIS["east"]: ("up", "north", "down", "south"), AXIS["up"]: ("north", "east", "south", "west"), AXIS["south"]: ("up", "east", "down", "west")}[axis]
+    return ring[(ring.index(face) + 1) % 4]
+
+
 def strands(blocks: Mapping[Cell, str], at: Cell) -> list[Strand]:
     name, state = parse(blocks.get(at, ""))
     if name not in FAMILIES:
         return []
     if "face" in state or name.endswith(("_half", "_border")):
         faces, side = [state.get("face", "down")], state.get("side", "north")
+        if AXIS[side] == AXIS[faces[0]]:   # no player can build that; the game takes it for this one too
+            side = "north" if AXIS[faces[0]] == AXIS["up"] else "down"
+        if state.get("corner") == "true":   # an inner corner: also the next wall about the axis of its side
+            faces.append(_clockwise(faces[0], AXIS[side]))
     else:
         faces, side = [f for f in WAYS if state.get(f, "true" if f == "down" else "false") == "true"], ""
     return [Strand(f, side, surface(blocks.get(_step(at, f)), f) or Surface()) for f in faces]
@@ -204,8 +214,7 @@ def neighbours(blocks: Mapping[Cell, str], at: Cell) -> set[Cell]:
                 continue
             out |= {p.space for climb in range(1, 17) for p in [_meeting(port, near, climb)] if p}
             out |= {p.space for drop in range(1, 17) for p in near if _meeting(p, [port], drop)}
-    if strands(blocks, at) and strands(blocks, at)[0].side:   # the other half of the same line, back to back and equally high all along their common edge
-        mine = strands(blocks, at)[0]
+    for mine in (s for s in strands(blocks, at) if s.side):   # the other half of the same line, back to back and equally high all along their common edge
         beside = _step(at, mine.side)
         runs = [w for w in WAYS if AXIS[w] not in (AXIS[mine.face], AXIS[mine.side])]
         edge = lambda s: [s.surface.at(s.side) + s.surface.at(w) - s.surface.depth for w in runs]

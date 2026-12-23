@@ -9,7 +9,7 @@ import java.nio.ByteOrder;
  * All byte offsets mirror `sim/neutron-sim/src/abi.rs`.
  */
 public final class NativeSimBridge implements AutoCloseable {
-    public static final int ABI_VERSION = 11;
+    public static final int ABI_VERSION = 12;
     /** Largest world that can be stored, as in `abi.rs`. */
     public static final int MAX_SNAPSHOT_BYTES = 16 * 1024 * 1024;
     public static final int INPUT_HEADER_SIZE = 32;
@@ -40,7 +40,6 @@ public final class NativeSimBridge implements AutoCloseable {
     public static final int CMD_DRYDOCK_REPAIR_STEP = 8;
     public static final int CMD_EMIT_AUDIO_CUE = 9;
     public static final int CMD_EVAL_ARMOR_IMPACT = 10;
-    public static final int CMD_EVAL_TYPED_SHIELD_HIT = 11;
     public static final int CMD_SOLVE_FIRE_CONTROL = 12;
     public static final int CMD_EVAL_TORPEDO_INTERCEPT = 13;
     public static final int CMD_EVAL_SHELL_FUSE = 14;
@@ -62,13 +61,26 @@ public final class NativeSimBridge implements AutoCloseable {
     public static final int EVT_VFX_EMIT = 7;
     public static final int EVT_AUDIO_EMIT = 8;
     public static final int EVT_ARMOR_IMPACT_RESULT = 9;
-    public static final int EVT_SHIELD_HIT_RESULT = 10;
     public static final int EVT_FIRE_CONTROL_SOLUTION = 11;
     public static final int EVT_TORPEDO_STATUS = 12;
     public static final int EVT_SHELL_FUSE_RESULT = 13;
     public static final int EVT_AA_ENGAGEMENT_RESULT = 14;
     public static final int EVT_STRIKE_WING_STATUS = 15;
     public static final int EVT_LAG_COMP_HIT_RESULT = 16;
+    public static final int EVT_SHIELD_HIT = 17;
+    public static final int EVT_SHIELD_STATE = 18;
+    public static final int EVT_SHIELD_REFUSED = 19;
+
+    public static final int SHIELD_BOUNCED = 1;
+    public static final int SHIELD_BROKE = 4;
+    /** One of our own rounds hit it, so there is no arrow to stop. */
+    public static final int SHIELD_BY_ROUND = 8;
+    public static final int MAX_SHIELDS = 4096;
+    public static final int EMPIRE_INDEPENDENT = 3;
+    private static final int MIRROR_HEADER = 8;
+    private static final int MIRROR_ENTRY = 24;
+    /** One fact for each command at most, and one command for each shield near an explosion. */
+    private static final int NARROW_COMMANDS = MAX_SHIELDS + 16;
 
     // Carrier strike craft & AA weapon IDs (`sim/neutron-sim/src/carrier.rs`)
     public static final int CRAFT_INTERCEPTOR = 1;
@@ -215,10 +227,18 @@ public final class NativeSimBridge implements AutoCloseable {
 
     private final ByteBuffer inputBuf;
     private final ByteBuffer outputBuf;
-    private final int maxCommands;
+    private final ShieldCommands commands;
+    /** For explosions, which cannot wait for the next batch. */
+    private final ByteBuffer narrowIn;
+    private final ByteBuffer narrowOut;
+    private final ShieldCommands narrow;
+    private int shieldCalls;
+    /** The exact state of every shield, written by Rust after each batch. */
+    private final ByteBuffer mirror;
     private final int maxEvents;
-    private int queuedCommands;
     private int lastEventCount;
+    private final Thread owner = Thread.currentThread();
+    private boolean inUse;
     private long worldHandle;
 
     public record StepSummary(
@@ -358,36 +378,31 @@ public final class NativeSimBridge implements AutoCloseable {
             return Float.intBitsToFloat(d);
         }
 
-        public int shieldTypeId() {
-            return (int) (primaryU64 & 0xFFL);
+        /** {@code EVT_SHIELD_HIT}: which shield; the position is where it was hit, from the corner of its block. */
+        public int shieldId() {
+            return (int) primaryU64;
         }
 
-        public boolean shieldAbsorbed() {
-            return ((primaryU64 >>> 32) & 1L) != 0L;
+        public int shieldFlags() {
+            return (int) (primaryU64 >>> 32);
         }
 
-        public boolean shieldDeflected() {
-            return ((primaryU64 >>> 33) & 1L) != 0L;
+        public boolean shieldBounced() {
+            return (shieldFlags() & SHIELD_BOUNCED) != 0;
         }
 
-        public boolean shieldReflected() {
-            return ((primaryU64 >>> 34) & 1L) != 0L;
+        /** The share of the shot's way at which it was hit. */
+        public float shieldHitTime() {
+            return Float.intBitsToFloat(d);
         }
 
-        public boolean shieldOverloaded() {
-            return ((primaryU64 >>> 35) & 1L) != 0L;
+        /** {@code EVT_SHIELD_STATE}, with the shield in {@code tagOrBloc}. */
+        public int shieldStep() {
+            return (int) primaryU64;
         }
 
-        public float shieldDamageApplied() {
-            return Float.intBitsToFloat(a);
-        }
-
-        public float shieldRemainingIntegrity() {
-            return Float.intBitsToFloat(b);
-        }
-
-        public float shieldRemainingFraction() {
-            return Float.intBitsToFloat(c);
+        public boolean shieldRefusedIsHelper() {
+            return a != 0;
         }
 
         public boolean fireControlSolvable() {
@@ -526,9 +541,12 @@ public final class NativeSimBridge implements AutoCloseable {
         int outCap = Math.max(outputCapacityBytes, OUTPUT_HEADER_SIZE);
         this.inputBuf = ByteBuffer.allocateDirect(inCap).order(ByteOrder.LITTLE_ENDIAN);
         this.outputBuf = ByteBuffer.allocateDirect(outCap).order(ByteOrder.LITTLE_ENDIAN);
-        this.maxCommands = Math.min((inCap - INPUT_HEADER_SIZE) / COMMAND_SIZE, MAX_COMMANDS_PER_TICK);
+        this.commands = new ShieldCommands(inputBuf, INPUT_HEADER_SIZE, Math.min((inCap - INPUT_HEADER_SIZE) / COMMAND_SIZE, MAX_COMMANDS_PER_TICK));
+        this.narrowIn = ByteBuffer.allocateDirect(NARROW_COMMANDS * COMMAND_SIZE).order(ByteOrder.LITTLE_ENDIAN);
+        this.narrowOut = ByteBuffer.allocateDirect(NARROW_COMMANDS * EVENT_SIZE).order(ByteOrder.LITTLE_ENDIAN);
+        this.narrow = new ShieldCommands(narrowIn, 0, NARROW_COMMANDS);
+        this.mirror = ByteBuffer.allocateDirect(MIRROR_HEADER + MAX_SHIELDS * MIRROR_ENTRY).order(ByteOrder.LITTLE_ENDIAN);
         this.maxEvents = (outCap - OUTPUT_HEADER_SIZE) / EVENT_SIZE;
-        this.queuedCommands = 0;
         this.lastEventCount = 0;
         this.worldHandle = nativeCreateWorld();
         if (this.worldHandle == 0L) {
@@ -542,22 +560,145 @@ public final class NativeSimBridge implements AutoCloseable {
         }
     }
 
+    /**
+     * Rust writes into buffers that Java reads and fills again, so one thread owns them, the one that opened the bridge.
+     * And one use has to be over before the next begins: from the first command to the last answer that is read.
+     */
+    void begin() {
+        ensureMine();
+        if (inUse) {
+            throw new IllegalStateException("The simulation is in use: an answer to what was asked before is still being read");
+        }
+        inUse = true;
+    }
+
+    void end() {
+        inUse = false;
+    }
+
+    private void ensureMine() {
+        ensureOpen();
+        if (Thread.currentThread() != owner) {
+            throw new IllegalStateException("The simulation belongs to " + owner.getName() + ", not to " + Thread.currentThread().getName());
+        }
+    }
+
     private boolean pushRawCommand(int opcode, int tag, int p0, int p1, int p2, int p3, int p4, int p5) {
         ensureOpen();
-        if (queuedCommands >= maxCommands) {
-            return false;
+        return commands.push(opcode, tag, p0, p1, p2, p3, p4, p5);
+    }
+
+    /** Commands about shields for the next batch. */
+    public ShieldCommands shields() {
+        ensureMine();
+        return commands;
+    }
+
+    /** Commands about shields for {@link #sendShieldsNow}. */
+    public ShieldCommands shieldsNow() {
+        ensureMine();
+        return narrow;
+    }
+
+    /**
+     * The one exception to a single call for each tick (D-062): what explosions ask of shields. It touches nothing but
+     * those shields, takes no hash of the world and passes no time.
+     *
+     * @return how many facts there are to read
+     */
+    public int sendShieldsNow() {
+        ensureMine();
+        int count = narrow.count();
+        narrow.clear();
+        shieldCalls++;
+        int facts = nativeShieldBatch(worldHandle, narrowIn, count * COMMAND_SIZE, narrowOut, narrowOut.capacity(), mirror, mirror.capacity());
+        if (facts < 0) {
+            throw new IllegalStateException("Rust refused " + count + " commands about shields: status " + -facts);
         }
-        int off = INPUT_HEADER_SIZE + queuedCommands * COMMAND_SIZE;
-        inputBuf.putInt(off, opcode);
-        inputBuf.putInt(off + 4, tag);
-        inputBuf.putInt(off + 8, p0);
-        inputBuf.putInt(off + 12, p1);
-        inputBuf.putInt(off + 16, p2);
-        inputBuf.putInt(off + 20, p3);
-        inputBuf.putInt(off + 24, p4);
-        inputBuf.putInt(off + 28, p5);
-        queuedCommands++;
-        return true;
+        return facts;
+    }
+
+    /** Calls of {@link #sendShieldsNow} so far. */
+    int shieldCalls() {
+        return shieldCalls;
+    }
+
+    int shieldsAsked() {
+        return narrow.asked();
+    }
+
+    int factOpcode(int i) {
+        return narrowOut.getInt(i * EVENT_SIZE);
+    }
+
+    int factTag(int i) {
+        return narrowOut.getInt(i * EVENT_SIZE + 4);
+    }
+
+    /** The shield that was hit; of a refusal, how many there can be. */
+    int factShield(int i) {
+        return narrowOut.getInt(i * EVENT_SIZE + 8);
+    }
+
+    int factFlags(int i) {
+        return narrowOut.getInt(i * EVENT_SIZE + 12);
+    }
+
+    boolean factRefusedIsHelper(int i) {
+        return narrowOut.getInt(i * EVENT_SIZE + 16) != 0;
+    }
+
+    float factX(int i) {
+        return narrowOut.getFloat(i * EVENT_SIZE + 16);
+    }
+
+    float factY(int i) {
+        return narrowOut.getFloat(i * EVENT_SIZE + 20);
+    }
+
+    float factZ(int i) {
+        return narrowOut.getFloat(i * EVENT_SIZE + 24);
+    }
+
+    /** Where the exact state of a shield is in the mirror, or less than 0 if Rust has none with this id. */
+    public int mirrorIndex(int id) {
+        ensureMine();
+        int low = 0;
+        int high = mirror.getInt(0) - 1;
+        while (low <= high) {
+            int middle = (low + high) >>> 1;
+            int found = mirror.getInt(MIRROR_HEADER + middle * MIRROR_ENTRY);
+            if (found == id) {
+                return middle;
+            }
+            if (found < id) {
+                low = middle + 1;
+            } else {
+                high = middle - 1;
+            }
+        }
+        return -1;
+    }
+
+    /** In points, out of {@link #mirrorFullStrength}. */
+    public float mirrorStrength(int index) {
+        return mirror.getFloat(MIRROR_HEADER + index * MIRROR_ENTRY + 4);
+    }
+
+    public float mirrorFullStrength(int index) {
+        return mirror.getFloat(MIRROR_HEADER + index * MIRROR_ENTRY + 8);
+    }
+
+    public float mirrorQuietSeconds(int index) {
+        return mirror.getFloat(MIRROR_HEADER + index * MIRROR_ENTRY + 12);
+    }
+
+    public float mirrorBrokenSeconds(int index) {
+        return mirror.getFloat(MIRROR_HEADER + index * MIRROR_ENTRY + 16);
+    }
+
+    public boolean mirrorBroken(int index) {
+        return mirror.getInt(MIRROR_HEADER + index * MIRROR_ENTRY + 20) != 0;
     }
 
     public boolean queueStepMacroHours(int tag, int hours) {
@@ -783,41 +924,6 @@ public final class NativeSimBridge implements AutoCloseable {
         );
     }
 
-    public boolean queueEvalTypedShieldHit(
-        int tag,
-        int shieldTypeId,
-        int damageKind,
-        int empireStyle,
-        float currentIntegrity,
-        float maxIntegrity,
-        float impactAngleDeg,
-        float rawDamage,
-        int shipIdx
-    ) {
-        if (shieldTypeId < SHIELD_TYPE_BALANCED_HEX || shieldTypeId > SHIELD_TYPE_FARADAY_WARD
-            || damageKind < DMG_KINETIC_AP || damageKind > DMG_EMP_PULSE
-            || empireStyle < 0 || empireStyle > 3
-            || shipIdx < -1 || shipIdx >= MAX_SHIPS
-            || !Float.isFinite(currentIntegrity) || currentIntegrity < 0.0f
-            || !Float.isFinite(maxIntegrity) || maxIntegrity <= 0.0f
-            || !Float.isFinite(impactAngleDeg) || impactAngleDeg < 0.0f || impactAngleDeg > 89.0f
-            || !Float.isFinite(rawDamage) || rawDamage < 0.0f) {
-            return false;
-        }
-        int packedP0 = ((empireStyle & 0xFF) << 16) | ((damageKind & 0xFF) << 8) | (shieldTypeId & 0xFF);
-        int encodedShipIdx = (shipIdx < 0) ? -1 : shipIdx;
-        return pushRawCommand(
-            CMD_EVAL_TYPED_SHIELD_HIT,
-            tag,
-            packedP0,
-            Float.floatToRawIntBits(currentIntegrity),
-            Float.floatToRawIntBits(maxIntegrity),
-            Float.floatToRawIntBits(impactAngleDeg),
-            Float.floatToRawIntBits(rawDamage),
-            encodedShipIdx
-        );
-    }
-
     public boolean queueSolveFireControl(
         int tag,
         float relX,
@@ -1032,9 +1138,9 @@ public final class NativeSimBridge implements AutoCloseable {
     }
 
     public StepSummary stepTick(long tick, float dtSeconds, int flags) {
-        ensureOpen();
-        int cmdCount = this.queuedCommands;
-        this.queuedCommands = 0;
+        ensureMine();
+        int cmdCount = commands.count();
+        commands.clear();
 
         inputBuf.putInt(0, ABI_VERSION);
         inputBuf.putInt(4, 0);
@@ -1045,7 +1151,7 @@ public final class NativeSimBridge implements AutoCloseable {
         inputBuf.putInt(28, 0);
 
         int inputLen = INPUT_HEADER_SIZE + cmdCount * COMMAND_SIZE;
-        int status = nativeStepWorld(worldHandle, inputBuf, inputLen, outputBuf, outputBuf.capacity());
+        int status = nativeStepWorld(worldHandle, inputBuf, inputLen, outputBuf, outputBuf.capacity(), mirror, mirror.capacity());
         if (status != STATUS_OK && status != STATUS_EVENT_OVERFLOW) {
             this.lastEventCount = 0;
             return new StepSummary(ABI_VERSION, status, 0, 0, 0, 0, 0, 0, 0L);
@@ -1113,7 +1219,8 @@ public final class NativeSimBridge implements AutoCloseable {
     public void importWorldSnapshot(byte[] snapshot) {
         ensureOpen();
         nativeImportSnapshot(worldHandle, snapshot);
-        this.queuedCommands = 0;
+        commands.clear();
+        narrow.clear();
         this.lastEventCount = 0;
     }
 
@@ -1121,8 +1228,10 @@ public final class NativeSimBridge implements AutoCloseable {
     public void close() {
         long handle = this.worldHandle;
         if (handle != 0L) {
+            ensureMine();
             this.worldHandle = 0L;
-            this.queuedCommands = 0;
+            commands.clear();
+            narrow.clear();
             this.lastEventCount = 0;
             nativeDestroyWorld(handle);
         }
@@ -1146,7 +1255,19 @@ public final class NativeSimBridge implements AutoCloseable {
         ByteBuffer inputBuf,
         int inputLen,
         ByteBuffer outputBuf,
-        int outputCap
+        int outputCap,
+        ByteBuffer mirror,
+        int mirrorCap
+    );
+
+    private static native int nativeShieldBatch(
+        long worldHandle,
+        ByteBuffer commands,
+        int commandsLen,
+        ByteBuffer facts,
+        int factsCap,
+        ByteBuffer mirror,
+        int mirrorCap
     );
 
     private static native byte[] nativeExportSnapshot(long worldHandle);

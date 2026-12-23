@@ -117,6 +117,14 @@ public final class BuildingBlocks {
     public static final DeferredBlock<HoneyglassBlock> QUENCHGLASS =
         add("quenchglass", HoneyglassBlock::new, () -> glass(MapColor.COLOR_CYAN).lightLevel(s -> 5));
     public static final DeferredBlock<TransparentBlock> AMBERGLASS = add("amberglass", TransparentBlock::new, () -> glass(MapColor.COLOR_ORANGE).lightLevel(s -> 6));
+    public static final DeferredBlock<TransparentBlock> CLEARGLASS = add("clearglass", TransparentBlock::new, () -> glass(MapColor.NONE));
+    public static final DeferredBlock<GunShellBlock> GUN_SHELL = add("gun_shell", GunShellBlock::new, () -> metal(MapColor.COLOR_BLACK, 4, 9).noOcclusion());
+    public static final DeferredBlock<WallSignBlock> CHALK_MARKS = add("chalk_marks", p -> new WallSignBlock(0.5, p), () -> small(SoundType.CALCITE));
+    public static final DeferredBlock<WallSignBlock> TOOL_BOARD = add("tool_board", p -> new WallSignBlock(4, p), () -> small(SoundType.WOOD).ignitedByLava());
+    public static final DeferredBlock<StandingBlock> KETTLE = add("kettle", p -> new StandingBlock(Block.box(3, 0, 3, 13, 12, 13), p), () -> small(SoundType.LANTERN));
+    public static final DeferredBlock<MugsBlock> MUGS = add("mugs", MugsBlock::new, () -> small(SoundType.LANTERN));
+    public static final DeferredBlock<WoodCarvingBlock> WOOD_CARVING = add("wood_carving", WoodCarvingBlock::new, () -> small(SoundType.WOOD).ignitedByLava());
+    public static final DeferredBlock<WallSignBlock> CREW_CLOTH = add("crew_cloth", p -> new WallSignBlock(1, p), () -> small(SoundType.WOOL).ignitedByLava());
     public static final DeferredBlock<EmberPlateBlock> EMBER_PLATE =
         add("ember_plate", EmberPlateBlock::new, () -> metal(MapColor.COLOR_BLACK, 4, 9).lightLevel(s -> 4 * s.getValue(HEAT)));
     public static final DeferredBlock<ForgeLavaBlock> FORGE_LAVA =
@@ -154,6 +162,8 @@ public final class BuildingBlocks {
     public static final DeferredBlock<SurfaceLine.Half> VERMILION_BORDER = add("vermilion_border", p -> new SurfaceLine.Half("vermilion_border", 12, 1, p), BuildingBlocks::paint);
     public static final DeferredBlock<SurfaceLine> GOLD_LINE = add("gold_line", p -> new SurfaceLine("gold_line", 6, 1, p), BuildingBlocks::paint);
     public static final DeferredBlock<SurfaceLine.Half> GOLD_BORDER = add("gold_border", p -> new SurfaceLine.Half("gold_border", 12, 1, p), BuildingBlocks::paint);
+    public static final DeferredBlock<SurfaceLine> LIGHT_BAND = add("light_band", p -> new SurfaceLine("light_band", 6, 2, p), () -> line().lightLevel(s -> 14));
+    public static final DeferredBlock<SurfaceLine.Half> LIGHT_BAND_HALF = add("light_band_half", p -> new SurfaceLine.Half("light_band", 6, 2, p), () -> line().lightLevel(s -> 14));
     public static final DeferredBlock<Fitting.Spire> CRYSTAL_SPIRE = add("crystal_spire", Fitting.Spire::new, () -> ceramic().noOcclusion().lightLevel(s -> s.getValue(Fitting.Spire.PART) == Fitting.Spire.Part.TIP ? 6 : 0));
     public static final DeferredBlock<Fitting.CutCrystal> CUT_CRYSTAL =
         add("cut_crystal", Fitting.CutCrystal::new, () -> hard(MapColor.COLOR_LIGHT_BLUE, 2, 4, SoundType.AMETHYST).noOcclusion().lightLevel(s -> 6));
@@ -175,8 +185,12 @@ public final class BuildingBlocks {
     public static final DeferredBlock<StrakeBlock> STEEL_STRAKE = add("steel_strake", StrakeBlock::new, BuildingBlocks::iron);
     public static final DeferredBlock<CogCrestBlock> COG_CREST = add("cog_crest", CogCrestBlock::new, BuildingBlocks::iron);
     public static final DeferredBlock<Block> BRASS_WINDOW = block("brass_window", BuildingBlocks::hearth);
+    public static final DeferredBlock<SashWindowBlock> SASH_WINDOW = add("sash_window", SashWindowBlock::new, () -> glass(MapColor.SAND));
+    public static final DeferredBlock<SashWindowBlock> BRASS_SASH_WINDOW = add("brass_sash_window", SashWindowBlock::new, () -> glass(MapColor.COLOR_ORANGE));
     public static final DeferredBlock<Block> RED_CANVAS = block("red_canvas", BuildingBlocks::canvas);
     public static final DeferredBlock<Block> CRIMSON_CANVAS = block("crimson_canvas", BuildingBlocks::canvas);
+    public static final DeferredBlock<Block> TEAL_CANVAS = block("teal_canvas", () -> canvas().mapColor(MapColor.TERRACOTTA_CYAN));
+    public static final DeferredBlock<Block> OCHRE_CANVAS = block("ochre_canvas", () -> canvas().mapColor(MapColor.TERRACOTTA_YELLOW));
     public static final DeferredBlock<RotatedPillarBlock> RED_CANVAS_SEAM = add("red_canvas_seam", RotatedPillarBlock::new, BuildingBlocks::canvas);
     public static final DeferredBlock<Block> CREAM_PLASTER = block("cream_plaster", BuildingBlocks::plaster);
     public static final DeferredBlock<Block> OXBLOOD_PANEL =
@@ -237,6 +251,9 @@ public final class BuildingBlocks {
         add("brass_window_pane", PaneBlock::new, () -> pane(MapColor.COLOR_ORANGE).lightLevel(s -> 13));
         add("red_canvas_slab", SlabBlock::new, BuildingBlocks::canvas);
         add("red_canvas_upright_slab", UprightSlabBlock::new, BuildingBlocks::canvas);
+        slabs("crimson_canvas", BuildingBlocks::canvas);
+        slabs("teal_canvas", () -> canvas().mapColor(MapColor.TERRACOTTA_CYAN));
+        slabs("ochre_canvas", () -> canvas().mapColor(MapColor.TERRACOTTA_YELLOW));
         add("red_canvas_seam_slab", SeamedCanvas.Slab::new, BuildingBlocks::canvas);
         add("red_canvas_seam_upright_slab", SeamedCanvas.UprightSlab::new, BuildingBlocks::canvas);
         add("cream_plaster_upright_slab", UprightSlabBlock::new, BuildingBlocks::plaster);
@@ -263,6 +280,11 @@ public final class BuildingBlocks {
 
     private static DeferredBlock<Block> block(String id, Supplier<Properties> properties) {
         return add(id, Block::new, properties);
+    }
+
+    private static void slabs(String id, Supplier<Properties> properties) {
+        add(id + "_slab", SlabBlock::new, properties);
+        add(id + "_upright_slab", UprightSlabBlock::new, properties);
     }
 
     private static void stairsAndSlab(DeferredBlock<? extends Block> base, Supplier<Properties> properties) {
@@ -339,6 +361,11 @@ public final class BuildingBlocks {
 
     private static Properties crystal() {
         return hard(MapColor.COLOR_LIGHT_BLUE, 2, 4, SoundType.AMETHYST).lightLevel(s -> s.getValue(LIT) ? 10 : 0);
+    }
+
+    /** A small thing of the household that a hand takes away. */
+    private static Properties small(SoundType sound) {
+        return Properties.of().strength(0.3f).sound(sound).noCollission().noOcclusion();
     }
 
     private static Properties glass(MapColor color) {
