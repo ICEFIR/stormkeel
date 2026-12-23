@@ -22,6 +22,7 @@ import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NbtAccounter;
 import net.minecraft.nbt.NbtIo;
 import net.minecraft.nbt.Tag;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
@@ -34,6 +35,7 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.neoforge.common.IOUtilities;
 import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerContainerEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.level.LevelEvent;
@@ -58,7 +60,9 @@ public final class ServerShips {
     private static final String REGISTRY = "neutron_ships";
     /** Entities tick in the ship's chunks and in the ring around them, so nothing freezes on its way over the edge. */
     private static final int TICKET_DISTANCE = 3;
-    private static final TicketType<Integer> TICKET = TicketType.create("neutron_ship", Integer::compare);
+    /** Belongs to one {@link ServerShip}, not to its number: another that has come back with the same number has tickets of its own. */
+    private static final TicketType<Long> TICKET = TicketType.create("neutron_ship", Long::compare);
+
 
     @Nullable
     private static ServerShips instance;
@@ -66,6 +70,8 @@ public final class ServerShips {
     private final Map<Integer, ServerShip> ships = new LinkedHashMap<>();
     /** By identity: a player who respawns is a new object that equals the old one. */
     private final Map<ServerPlayer, ShipPlayer> players = new IdentityHashMap<>();
+    /** The engine worlds, one per dimension in which a ship has been launched. */
+    private final Map<ResourceKey<Level>, ShipFleet> fleets = new LinkedHashMap<>();
     private final MinecraftServer server;
     private ShipHostLevel host;
     private Registry registry;
@@ -78,7 +84,14 @@ public final class ServerShips {
 
     public static void register() {
         NeoForge.EVENT_BUS.addListener(ServerShips::onStarting);
-        NeoForge.EVENT_BUS.addListener((ServerStoppedEvent event) -> instance = null);
+        NeoForge.EVENT_BUS.addListener((ServerStoppedEvent event) -> {
+            ServerShips stopped = instance;
+            instance = null;
+            if (stopped != null) { // Null if the server never came as far as starting.
+                stopped.fleets.values().forEach(ShipFleet::close);
+            }
+        });
+        NeoForge.EVENT_BUS.addListener((RegisterCommandsEvent event) -> FlightCommand.register(event.getDispatcher()));
         NeoForge.EVENT_BUS.addListener((ServerTickEvent.Pre event) -> get().advance());
         NeoForge.EVENT_BUS.addListener((ServerTickEvent.Post event) -> get().sync());
         NeoForge.EVENT_BUS.addListener(EntityTraffic::onJoinWorld);
@@ -180,9 +193,12 @@ public final class ServerShips {
 
     /** Loads the plot now and keeps its machines ticking. */
     public void load(ServerShip ship) {
+        if (ships.get(ship.id) != ship) {
+            return; // From before a restart. Nobody would ever give these tickets back.
+        }
         long start = System.nanoTime();
         for (ChunkPos chunk : ship.chunks()) {
-            host.getChunkSource().addRegionTicket(TICKET, chunk, TICKET_DISTANCE, ship.id, true);
+            host.getChunkSource().addRegionTicket(TICKET, chunk, TICKET_DISTANCE, ship.ticket, true);
             host.getChunk(chunk.x, chunk.z);
         }
         long took = (System.nanoTime() - start) / 1_000_000;
@@ -191,10 +207,11 @@ public final class ServerShips {
         }
     }
 
-    /** Lets the plot unload; its blocks stay on disk. */
+    /** Lets the plot unload; its blocks stay on disk. A ship in flight stops first: nothing aboard would go along any more. */
     public void unload(ServerShip ship) {
+        land(ship);
         for (ChunkPos chunk : ship.chunks()) {
-            host.getChunkSource().removeRegionTicket(TICKET, chunk, TICKET_DISTANCE, ship.id, true);
+            host.getChunkSource().removeRegionTicket(TICKET, chunk, TICKET_DISTANCE, ship.ticket, true);
         }
     }
 
@@ -243,6 +260,7 @@ public final class ServerShips {
             return;
         }
         ship.removal = new ShipRemoval(ship, false);
+        land(ship);
         registry.setDirty();
         List.copyOf(players.values()).forEach(player -> player.shipRemoved(ship));
         for (ServerPlayer watcher : ship.watchers) {
@@ -284,7 +302,54 @@ public final class ServerShips {
         return server.overworld().getGameTime();
     }
 
+    /** Lets the engine move the ship from the next tick on. Gives the reason if the engine refuses it; then it stands still. */
+    @Nullable
+    public String launch(ServerShip ship, Course course) {
+        if (ships.get(ship.id) != ship || ship.removal != null) {
+            return "this ship is gone"; // Or on its way out: nobody sees it any more.
+        }
+        String closed = whyNoLaunch(ship.world);
+        return closed != null ? closed : fleets.get(ship.world).launch(ship, course);
+    }
+
+    /** What would stop any launch in this dimension now, or null. Asked before somebody builds a ship for nothing. */
+    @Nullable
+    String whyNoLaunch(ResourceKey<Level> dimension) {
+        try {
+            return fleets.computeIfAbsent(dimension, world -> new ShipFleet()).whyNoLaunch();
+        } catch (LinkageError | IllegalStateException | UnsupportedOperationException missing) { // No library for this machine, or an old one.
+            NeutronShips.LOGGER.error("The ship engine cannot start", missing);
+            return "the ship engine cannot start: " + missing.getMessage();
+        }
+    }
+
+    /** False if the ship is not flying. Only this very ship counts, not another that has come back with the same number. */
+    public boolean steer(ServerShip ship, Course course) {
+        ShipFleet fleet = fleets.get(ship.world);
+        return fleet != null && fleet.steer(ship, course);
+    }
+
+    /** Takes the ship out of the engine, if it is in it. It stands where it is. */
+    private void land(ServerShip ship) {
+        ShipFleet fleet = fleets.get(ship.world);
+        if (fleet != null) {
+            fleet.remove(ship);
+        }
+    }
+
+    @Nullable
+    ShipFleet fleet(ResourceKey<Level> world) {
+        return fleets.get(world);
+    }
+
     private void advance() {
+        for (ShipFleet fleet : fleets.values()) {
+            String failure = fleet.step();
+            if (failure != null) {
+                server.getPlayerList().getPlayers().stream().filter(player -> server.getPlayerList().isOp(player.getGameProfile()))
+                    .forEach(player -> player.sendSystemMessage(Component.literal(failure)));
+            }
+        }
         for (ServerShip ship : ships.values()) {
             advance(ship);
         }
@@ -382,6 +447,7 @@ public final class ServerShips {
 
     ServerShip restore(Saved saved) {
         ServerShip ship = add(saved.id, saved.world, saved.size, saved.pose);
+        ship.trial = saved.trial;
         ship.cargo.load(saved.cargo);
         ship.removal = saved.removing ? new ShipRemoval(ship, saved.emptied) : null;
         if (!saved.emptied) {
@@ -390,20 +456,21 @@ public final class ServerShips {
         return ship;
     }
 
-    /** For tests: what a stop of the server does to a ship, without the saving. */
+    /** Forgets a ship that nobody has seen yet, and that holds nothing. Tests use it for what a stop of the server does. */
     void drop(ServerShip ship) {
-        ships.remove(ship.id);
-        host.forget(ship);
         unload(ship);
+        ships.remove(ship.id, ship);
+        host.forget(ship);
+        registry.setDirty();
     }
 
     /** What is known of a ship before its plot is loaded. The plot of one that has been emptied is never loaded again. */
-    record Saved(int id, ResourceKey<Level> world, Vec3i size, ShipPose pose, boolean removing, boolean emptied, ListTag cargo) {
+    record Saved(int id, ResourceKey<Level> world, Vec3i size, ShipPose pose, boolean trial, boolean removing, boolean emptied, ListTag cargo) {
         static Saved read(CompoundTag tag) {
             int[] size = tag.getIntArray("Size");
             return new Saved(
                 tag.getInt("Id"), ResourceKey.create(Registries.DIMENSION, ResourceLocation.parse(tag.getString("World"))),
-                new Vec3i(size[0], size[1], size[2]), readPose(tag), tag.getBoolean("Removing"),
+                new Vec3i(size[0], size[1], size[2]), readPose(tag), tag.getBoolean("Trial"), tag.getBoolean("Removing"),
                 tag.getBoolean("Emptied"), tag.getList("Cargo", Tag.TAG_COMPOUND)
             );
         }
@@ -435,7 +502,7 @@ public final class ServerShips {
         tag.put(name, list);
     }
 
-    /** A loaded ship stands where it was saved. */
+    /** A loaded ship stands where it was saved until somebody launches it again. */
     private static ShipPose readPose(CompoundTag tag) {
         ListTag at = tag.getList("Position", Tag.TAG_DOUBLE);
         ListTag turn = tag.getList("Rotation", Tag.TAG_DOUBLE);
@@ -460,6 +527,7 @@ public final class ServerShips {
                 CompoundTag entry = new CompoundTag();
                 entry.putInt("Id", ship.id);
                 entry.putString("World", ship.world.location().toString());
+                entry.putBoolean("Trial", ship.trial);
                 if (ship.removal != null) {
                     entry.putBoolean("Removing", true);
                     entry.putBoolean("Emptied", ship.removal.isEmptied());

@@ -9,6 +9,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use crate::economy::Commodity;
+use crate::cannon::CaliberTier;
 use crate::factions::{FactionsConfig, EMBEDDED_FACTIONS};
 use crate::great_works::WorksConfig;
 
@@ -205,9 +206,9 @@ pub struct MinecraftShieldRules {
     pub other_fireball: f32,
 }
 
-/// The shield of one projector before its crystal changes it.
+/// The shield of one maker before its crystal changes it.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ProjectorSpec {
+pub struct ShieldMakerSpec {
     pub radius: f32,
     pub strength: f32,
     pub recharge_per_sec: f32,
@@ -216,7 +217,8 @@ pub struct ProjectorSpec {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ShieldsConfig {
     pub rules: ShieldRules,
-    pub projector: ProjectorSpec,
+    pub projector: ShieldMakerSpec,
+    pub fiorwing: ShieldMakerSpec,
     pub minecraft: MinecraftShieldRules,
     pub shield_type: Vec<ShieldTypeSpec>,
 }
@@ -236,6 +238,37 @@ pub struct ShellSpec {
     pub proximity_radius_m: f32,
     pub is_tandem: bool,
     pub ammo_cost_mult: f32,
+}
+
+/// What one shot of a gun does. Speed and recoil follow from caliber and barrel, see `cannon.rs`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GunSpec {
+    pub id: u8,
+    pub key: String,
+    pub name: String,
+    /// One of the calibers in `cannon.rs`.
+    pub caliber_mm: f32,
+    /// In segments.
+    pub barrel_length: u32,
+    pub penetration: f32,
+    /// Of one round.
+    pub damage: f32,
+    /// What it takes to shoot the round down.
+    pub shell_hull: f32,
+    // How it turns and loads is the game's business; here it is only checked.
+    pub turn_deg_per_s: f32,
+    /// To each side.
+    pub traverse_deg: f32,
+    pub lowest_deg: f32,
+    pub highest_deg: f32,
+    pub reload_seconds: f32,
+}
+
+impl GunSpec {
+    pub fn caliber(&self) -> Option<CaliberTier> {
+        use CaliberTier::*;
+        [Light100mm, Cruiser203mm, Battleship380mm, Dreadnought460mm, Leviathan800mm].into_iter().find(|c| c.caliber_mm() as f32 == self.caliber_mm)
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -272,8 +305,19 @@ pub struct TorpedoSpec {
     pub shield_drain_aura: f32,
 }
 
+/// What holds for every round in the air.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FlightRules {
+    /// Share of speed, damage and penetration that is left after a bounce.
+    pub bounce_keeps: f32,
+    /// A round with less damage than this has stopped.
+    pub spent_damage: f32,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MunitionsConfig {
+    pub flight: FlightRules,
+    pub gun: Vec<GunSpec>,
     pub shell: Vec<ShellSpec>,
     pub missile_warhead: Vec<MissileWarheadSpec>,
     pub torpedo: Vec<TorpedoSpec>,
@@ -491,7 +535,7 @@ impl BalanceConfig {
         if self.shields.shield_type.is_empty() {
             return Err("shields.toml must define at least one shield_type".into());
         }
-        let (rules, projector) = (&self.shields.rules, &self.shields.projector);
+        let rules = &self.shields.rules;
         check_f32("shield rules.quiet_seconds", rules.quiet_seconds, 0.0, 60.0)?;
         check_f32("shield rules.break_seconds", rules.break_seconds, 0.0, 120.0)?;
         check_f32("shield rules.fade_share_per_sec", rules.fade_share_per_sec, 0.0, 1.0)?;
@@ -513,9 +557,11 @@ impl BalanceConfig {
         ] {
             check_f32(&format!("shield minecraft.{name}"), value, low, high)?;
         }
-        check_f32("shield projector.radius", projector.radius, 1.0, 64.0)?;
-        check_f32("shield projector.strength", projector.strength, 1.0, 1_000_000.0)?;
-        check_f32("shield projector.recharge_per_sec", projector.recharge_per_sec, 0.0, 100_000.0)?;
+        for (name, maker) in [("projector", &self.shields.projector), ("fiorwing", &self.shields.fiorwing)] {
+            check_f32(&format!("shield {name}.radius"), maker.radius, 1.0, 64.0)?;
+            check_f32(&format!("shield {name}.strength"), maker.strength, 1.0, 1_000_000.0)?;
+            check_f32(&format!("shield {name}.recharge_per_sec"), maker.recharge_per_sec, 0.0, 100_000.0)?;
+        }
         let mut seen_shield_ids = [false; 16];
         let mut seen_shield_keys = std::collections::HashSet::new();
         for sh in &self.shields.shield_type {
@@ -539,6 +585,21 @@ impl BalanceConfig {
         }
 
         // Validate munitions.toml
+        check_f32("flight bounce_keeps", self.munitions.flight.bounce_keeps, 0.0, 1.0)?;
+        check_f32("flight spent_damage", self.munitions.flight.spent_damage, 0.0, 100_000.0)?;
+        let guns = &self.munitions.gun;
+        for (i, gun) in guns.iter().enumerate() {
+            if gun.caliber().is_none() || guns[..i].iter().any(|g| g.id == gun.id) || !(1..=64).contains(&gun.barrel_length) {
+                return Err(format!("munitions.toml gun {}: an id of its own, a known caliber and 1 to 64 segments", gun.key));
+            }
+            for (name, v) in [("penetration", gun.penetration), ("damage", gun.damage), ("shell_hull", gun.shell_hull)] {
+                check_f32(&format!("gun {} {name}", gun.key), v, 1.0, 100_000.0)?;
+            }
+            let turns = [("turn_deg_per_s", gun.turn_deg_per_s, 0.1, 3600.0), ("traverse_deg", gun.traverse_deg, 0.0, 180.0), ("reload_seconds", gun.reload_seconds, 0.0, 600.0)];
+            for (name, v, least, most) in turns.into_iter().chain([("lowest_deg", gun.lowest_deg, -90.0, 90.0), ("highest_deg", gun.highest_deg, gun.lowest_deg, 90.0)]) {
+                check_f32(&format!("gun {} {name}", gun.key), v, least, most)?;
+            }
+        }
         if self.munitions.shell.is_empty()
             || self.munitions.missile_warhead.is_empty()
             || self.munitions.torpedo.is_empty()

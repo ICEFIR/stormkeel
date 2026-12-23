@@ -107,6 +107,7 @@ public final class ClientShips {
         });
         NeoForge.EVENT_BUS.addListener(ShipRenderer::onRenderStage);
         NeoForge.EVENT_BUS.addListener(ShipSound::onPlay);
+        TwoPlayersClient.registerIfRequested();
     }
 
     static Iterable<ClientShip> all() {
@@ -313,8 +314,9 @@ public final class ClientShips {
      */
     @Nullable
     public static Packet<?> address(Packet<?> packet) {
-        ClientShip ship = ClientFrame.current();
-        if (ship == null && (packet instanceof ServerboundCustomPayloadPacket || packet instanceof ServerboundSignUpdatePacket)) {
+        // A sign's text comes from its screen as that closes, even if a packet of another ship has just opened the next one.
+        ClientShip ship = packet instanceof ServerboundSignUpdatePacket ? shipOfScreen() : ClientFrame.current();
+        if (ship == null && packet instanceof ServerboundCustomPayloadPacket) {
             ship = shipOfScreen();
         }
         if (ship == null) {

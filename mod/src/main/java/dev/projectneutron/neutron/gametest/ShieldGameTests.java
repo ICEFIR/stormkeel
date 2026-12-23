@@ -288,7 +288,7 @@ public final class ShieldGameTests {
         }).thenExecuteAfter(3, () -> {
             Vec3 start = Vec3.atCenterOf(ground.above()).add(-20.0, 0.0, 0.0);
             List<Vec3[]> found = new ArrayList<>();
-            manager.shieldsNear(level, start, start.add(80.0, 0.0, 0.0), (shield, seen) -> found.add(seen));
+            manager.shieldsNear(level, start, start.add(80.0, 0.0, 0.0), (shield, radius, seen) -> found.add(seen));
             helper.assertTrue(found.size() == 2, "both must be found, not " + found.size());
             found.sort(Comparator.comparingDouble(seen -> -seen[0].x));
             Vec3[] first = found.getFirst();
@@ -299,7 +299,7 @@ public final class ShieldGameTests {
             helper.assertTrue(second[0].distanceTo(expected) < 1.0e-6, "seen from aboard it begins at " + second[0] + ", not " + expected);
             helper.assertTrue(second[second.length - 1].y > second[0].y, "the ship falls: " + second[0] + " to " + second[second.length - 1]);
             found.clear();
-            manager.shieldsNear(level, start.add(0.0, 30.0, 0.0), start.add(80.0, 30.0, 0.0), (shield, seen) -> found.add(seen));
+            manager.shieldsNear(level, start.add(0.0, 30.0, 0.0), start.add(80.0, 30.0, 0.0), (shield, radius, seen) -> found.add(seen));
             helper.assertTrue(found.isEmpty(), "far above there is none");
             SubLevelContainer.getContainer(level).removeSubLevel(ship[0], SubLevelRemovalReason.REMOVED);
             clear(level, ground);
@@ -707,7 +707,7 @@ public final class ShieldGameTests {
         Vec3 there = Vec3.atCenterOf(motor.above()).add(EDGE);
         Map<String, Runnable> faults = new TreeMap<>(Map.of(
             "nothing", () -> {},
-            "the search for shields", () -> manager.shieldsNear(level, there, there, (shield, seen) -> {}),
+            "the search for shields", () -> manager.shieldsNear(level, there, there, (shield, radius, seen) -> {}),
             "the call into Rust", () -> manager.bridge().sendShieldsNow() // with no question in it
         ));
         faults.forEach((fault, twice) -> steps.thenExecute(() -> powered(level, motor, BALANCED, 1.0f, FULL_SPEED)).thenExecuteAfter(2, () -> {
@@ -775,7 +775,7 @@ public final class ShieldGameTests {
         helper.startSequence().thenExecuteAfter(3, () -> {
             Vec3 center = Vec3.atCenterOf(motor.above());
             level.explode(null, center.x + 8.5, center.y, center.z, 4.0f, Level.ExplosionInteraction.NONE);
-            helper.assertTrue(shield.isBroken() && shield.strengthStep() == NeutronShieldsPayload.STEP_BROKEN, "it must break");
+            helper.assertTrue(shield.isBroken() && shield.charge().step() == NeutronShieldsPayload.STEP_BROKEN, "it must break");
         }).thenExecuteAfter(40, () -> {
             CompoundTag saved = shield.saveWithoutMetadata(level.registryAccess());
             clear(level, motor);
@@ -792,7 +792,7 @@ public final class ShieldGameTests {
     }
 
     /** Arrows and motors stand still where chunks do not tick, and a test's own chunks are few. */
-    private static GameTestSequence ticking(GameTestHelper helper, BlockPos around, int reach) {
+    static GameTestSequence ticking(GameTestHelper helper, BlockPos around, int reach) {
         ServerLevel level = helper.getLevel();
         BlockPos.betweenClosedStream(-reach / 16, 0, -reach / 16, reach / 16, 0, reach / 16)
             .forEach(at -> level.setChunkForced((around.getX() >> 4) + at.getX(), (around.getZ() >> 4) + at.getZ(), true));
@@ -801,7 +801,7 @@ public final class ShieldGameTests {
         ));
     }
 
-    private static ShieldProjectorBlockEntity powered(ServerLevel level, BlockPos motor, int type, float strength, int speed) {
+    static ShieldProjectorBlockEntity powered(ServerLevel level, BlockPos motor, int type, float strength, int speed) {
         motor(level, motor, speed);
         CompoundTag tag = new CompoundTag();
         tag.putInt("shield_type", type);
@@ -816,7 +816,7 @@ public final class ShieldGameTests {
         ((CreativeMotorBlockEntity) level.getBlockEntity(pos)).generatedSpeed.setValue(speed);
     }
 
-    private static ShieldProjectorBlockEntity projector(ServerLevel level, BlockPos pos, CompoundTag saved) {
+    static ShieldProjectorBlockEntity projector(ServerLevel level, BlockPos pos, CompoundTag saved) {
         level.setBlock(pos, NeutronBlocks.SHIELD_PROJECTOR.get().defaultBlockState(), Block.UPDATE_ALL);
         ShieldProjectorBlockEntity projector = (ShieldProjectorBlockEntity) level.getBlockEntity(pos);
         projector.loadCustomOnly(saved, level.registryAccess());

@@ -3,11 +3,15 @@ package dev.projectneutron.neutron.client.module;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.projectneutron.neutron.NeutronMod;
+import dev.projectneutron.neutron.client.mesh.KeptFaces;
 import dev.projectneutron.neutron.client.module.WingPattern.Stuff;
 import dev.projectneutron.neutron.module.ModuleFootEntity;
 import dev.projectneutron.neutron.module.Wing;
 import dev.projectneutron.neutron.module.WingShape;
+import dev.projectneutron.neutron.module.WingShape.Pose;
+import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
 import net.minecraft.client.Minecraft;
@@ -20,6 +24,7 @@ import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.AABB;
@@ -79,34 +84,64 @@ public final class WingRenderer implements BlockEntityRenderer<ModuleFootEntity>
         return Math.min(1, n.x * n.x * 0.6f + n.y * n.y * (3 + n.y) / 4 + n.z * n.z * 0.8f);
     }
 
-    /** The brightest light in some places around a piece: its own places may lie in shade or in a solid block. */
-    private static int light(ModuleFootEntity foot, Quaternionf turn, Vector3d from, float reach) {
-        int block = 0, sky = 0;
+    /** The places around a piece whose light counts. In doubles, as a ship's blocks lie millions of blocks out. */
+    static List<BlockPos> around(Quaternionf turn, Vector3d from, float reach) {
+        List<BlockPos> places = new ArrayList<>(6);
         for (float along = 1; along <= Math.max(1, reach); along += 3) {
             for (int side = -2; side <= 2; side += 4) {
                 Vector3f at = turn.transform(new Vector3f(0, along, side));
-                int here = LevelRenderer.getLightColor(foot.getLevel(), BlockPos.containing(from.x + at.x, from.y + at.y, from.z + at.z));
-                block = Math.max(block, LightTexture.block(here));
-                sky = Math.max(sky, LightTexture.sky(here));
+                places.add(BlockPos.containing(from.x + at.x, from.y + at.y, from.z + at.z));
             }
         }
+        return places;
+    }
+
+    /** The brightest of these places: a single one may lie in shade or in a solid block. */
+    private static int light(ModuleFootEntity foot, Quaternionf turn, Vector3d from, float reach) {
+        int block = 0, sky = 0;
+        for (BlockPos at : around(turn, from, reach)) {
+            int here = LevelRenderer.getLightColor(foot.getLevel(), at);
+            block = Math.max(block, LightTexture.block(here));
+            sky = Math.max(sky, LightTexture.sky(here));
+        }
         return LightTexture.pack(block, sky);
+    }
+
+    /** One stiff piece of a wing: how it is turned, where it turns from the foot's corner, and the light on it. */
+    private record Piece(WingMesh mesh, Quaternionf turn, Vector3f at, int light) {}
+
+    /** All that the finished faces of a wing at rest depend on. */
+    private record Look(int heard, Direction out, Pose pose, double opened, List<Integer> light) {}
+
+    private static List<Piece> pieces(ModuleFootEntity foot, double opened) {
+        Vector3d corner = new Vector3d(foot.getBlockPos().getX(), foot.getBlockPos().getY(), foot.getBlockPos().getZ());
+        Quaternionf still = new Quaternionf(WingShape.frame(foot.wing().out(), foot.wing().pose().roll()));
+        List<Piece> pieces = new ArrayList<>(3);
+        pieces.add(new Piece(DRUM, still, new Vector3f(0.5f, 0.5f, 0.5f), light(foot, new Quaternionf(still).rotateX((float) Math.PI / 2), new Vector3d(corner).add(0.5, 0.5, 0.5), 4)));
+        for (boolean lower : new boolean[] {false, true}) {
+            int rows = foot.wing().rows(lower);
+            if (rows > 0) {
+                Quaternionf turn = new Quaternionf(WingShape.turn(foot.wing().out(), foot.wing().pose(), lower, opened));
+                Vector3d hinge = WingShape.hinge(foot.wing().out(), foot.wing().pose(), lower).add(0.5, 0.5, 0.5);
+                pieces.add(new Piece(blade(rows, foot.wing().tip(lower)), turn, new Vector3f((float) hinge.x, (float) hinge.y, (float) hinge.z), light(foot, turn, hinge.add(corner), rows)));
+            }
+        }
+        return pieces;
     }
 
     @Override
     public void render(ModuleFootEntity foot, float partial, PoseStack pose, MultiBufferSource buffers, int light, int overlay) {
         double opened = foot.wing().opened(partial);
-        float glow = Mth.lerp((float) Mth.smoothstep(Mth.clamp((opened - 0.8) / 0.2, 0, 1)), 0.7f, 1);   // the light comes up as the movement ends
-        Vector3d corner = new Vector3d(foot.getBlockPos().getX(), foot.getBlockPos().getY(), foot.getBlockPos().getZ());
-        Quaternionf still = new Quaternionf(WingShape.frame(foot.wing().out(), foot.wing().pose().roll()));
-        piece(DRUM, still, new Vector3f(0.5f, 0.5f, 0.5f), glow, light(foot, new Quaternionf(still).rotateX((float) Math.PI / 2), new Vector3d(corner).add(0.5, 0.5, 0.5), 4), pose, buffers);
-        for (boolean lower : new boolean[] {false, true}) {
-            int rows = foot.wing().rows(lower);
-            if (rows > 0) {
-                Quaternionf turn = new Quaternionf(WingShape.turn(foot.wing().out(), foot.wing().pose(), lower, opened));
-                Vector3d hinge = WingShape.hinge(foot.wing().out(), foot.wing().pose(), lower).add(corner).add(0.5, 0.5, 0.5);
-                piece(blade(rows, foot.wing().tip(lower)), turn, new Vector3f((float) (hinge.x - corner.x), (float) (hinge.y - corner.y), (float) (hinge.z - corner.z)), glow, light(foot, turn, hinge, rows), pose, buffers);
-            }
+        List<Piece> pieces = pieces(foot, opened);
+        boolean near = pose.last().pose().getTranslation(new Vector3f()).lengthSquared() < FAR * FAR;
+        if (foot.wing().moving()) {
+            faces(pieces, opened, false, pose, buffers.getBuffer(RenderType.solid()));
+        } else {
+            Look look = new Look(foot.wing().heard(), foot.wing().out(), foot.wing().pose(), opened, pieces.stream().map(Piece::light).toList());
+            KeptFaces.draw(foot, 0, look, pose, buffers, 1, (at, out) -> faces(pieces, opened, false, at, out));
+        }
+        if (near) {   // each frame, also at rest: shader packs show a kept copy of this layer far too bright
+            faces(pieces, opened, true, pose, buffers.getBuffer(RenderType.eyes(TextureAtlas.LOCATION_BLOCKS)));   // adds light; shader packs let this layer glow
         }
         if (foot.wing().stuck() != null) {
             float beat = 0.5f + 0.5f * Mth.sin((foot.getLevel().getGameTime() % 1000 + partial) * 0.6f);
@@ -114,18 +149,18 @@ public final class WingRenderer implements BlockEntityRenderer<ModuleFootEntity>
         }
     }
 
-    private static void piece(WingMesh mesh, Quaternionf turn, Vector3f at, float glow, int light, PoseStack pose, MultiBufferSource buffers) {
-        pose.pushPose();
-        pose.translate(at.x, at.y, at.z);
-        pose.mulPose(turn);
-        draw(mesh, turn, glow, light, pose, buffers.getBuffer(RenderType.solid()), false, PLAIN, WingRenderer::sprite);
-        if (pose.last().pose().getTranslation(new Vector3f()).lengthSquared() < FAR * FAR) {
-            draw(mesh, turn, 0.12f * glow * glow, LightTexture.FULL_BRIGHT, pose, buffers.getBuffer(RenderType.eyes(TextureAtlas.LOCATION_BLOCKS)), true, PLAIN, WingRenderer::sprite);   // adds light; shader packs let this layer glow
+    private static void faces(List<Piece> pieces, double opened, boolean shining, PoseStack pose, VertexConsumer out) {
+        float glow = Mth.lerp((float) Mth.smoothstep(Mth.clamp((opened - 0.8) / 0.2, 0, 1)), 0.7f, 1);   // the light comes up as the movement ends
+        for (Piece piece : pieces) {
+            pose.pushPose();
+            pose.translate(piece.at.x, piece.at.y, piece.at.z);
+            pose.mulPose(piece.turn);
+            draw(piece.mesh, piece.turn, shining ? 0.12f * glow * glow : glow, shining ? LightTexture.FULL_BRIGHT : piece.light, pose, out, shining, PLAIN, WingRenderer::sprite);
+            pose.popPose();
         }
-        pose.popPose();
     }
 
-    /** All faces, or `lit` only those that shine. */
+    /** All faces, or `lit` only those that shine, a little before the pane: in one plane with it they would come and go. */
     static void draw(WingMesh mesh, Quaternionf turn, float glow, int light, PoseStack pose, VertexConsumer out, boolean lit, float[] tint, Function<Stuff, TextureAtlasSprite> sprites) {
         Stuff last = null;
         TextureAtlasSprite sprite = null;
@@ -141,8 +176,9 @@ public final class WingRenderer implements BlockEntityRenderer<ModuleFootEntity>
             }
             float bright = shines ? glow : shade(turn.transform(face.normal(), normal));
             float[] c = face.corners();
+            float before = lit ? 0.01f : 0;
             for (int i = 0; i < 20; i += 5) {
-                out.addVertex(pose.last(), c[i], c[i + 1], c[i + 2]).setColor(bright * tint[0], bright * tint[1], bright * tint[2], tint[3]).setUv(sprite.getU(c[i + 3]), sprite.getV(c[i + 4]))
+                out.addVertex(pose.last(), c[i] + before * face.normal().x, c[i + 1] + before * face.normal().y, c[i + 2] + before * face.normal().z).setColor(bright * tint[0], bright * tint[1], bright * tint[2], tint[3]).setUv(sprite.getU(c[i + 3]), sprite.getV(c[i + 4]))
                     .setOverlay(OverlayTexture.NO_OVERLAY).setLight(shines ? LightTexture.FULL_BRIGHT : light).setNormal(pose.last(), face.normal().x, face.normal().y, face.normal().z);
             }
         }

@@ -26,6 +26,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.packs.resources.ResourceMetadata;
 import org.joml.Quaternionf;
+import org.joml.Vector3d;
 import org.joml.Vector3f;
 import org.junit.jupiter.api.Test;
 
@@ -69,6 +70,22 @@ class WingRendererTest {
             }
         }
         return false;
+    }
+
+    /** A ship's blocks lie about 20 million blocks out. Its wings must take their light from the same places as on the ground. */
+    @Test
+    void lightIsTakenAtTheSamePlacesAboard() {
+        BlockPos far = new BlockPos(20_000_000, 64, -20_480_000);
+        for (Direction out : Direction.values()) {
+            for (boolean lower : new boolean[] {false, true}) {
+                for (double opened : new double[] {0, 0.4, 1}) {
+                    Quaternionf turn = new Quaternionf(WingShape.turn(out, POSE, lower, opened));
+                    Vector3d hinge = WingShape.hinge(out, POSE, lower).add(0.5, 0.5, 0.5);
+                    List<BlockPos> there = WingRenderer.around(turn, new Vector3d(hinge).add(far.getX(), far.getY(), far.getZ()), 8).stream().map(at -> at.subtract(far)).toList();
+                    assertEquals(WingRenderer.around(turn, hinge, 8), there, out + ", opened " + opened);
+                }
+            }
+        }
     }
 
     @Test

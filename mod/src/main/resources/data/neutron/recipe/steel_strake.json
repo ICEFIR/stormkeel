@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "SS",
+    "SS",
+    "SS"
+  ],
+  "key": {
+    "S": {
+      "item": "neutron:forged_steel"
+    }
+  },
+  "result": {
+    "id": "neutron:steel_strake",
+    "count": 6
+  }
+}

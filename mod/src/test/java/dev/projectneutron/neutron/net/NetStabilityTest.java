@@ -2,8 +2,10 @@ package dev.projectneutron.neutron.net;
 
 import io.netty.buffer.Unpooled;
 import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -158,6 +160,33 @@ class NetStabilityTest {
         hostile.writeBoolean(true);
         hostile.writeVarInt(999);
         assertThrows(IllegalArgumentException.class, () -> NeutronBattleSnapshotPayload.STREAM_CODEC.decode(hostile));
+    }
+
+    @Test
+    void flightsRoundTripAndEndsGoFirst() {
+        List<NeutronFlightsPayload.Round> rounds = new ArrayList<>();
+        for (int i = 0; i < 10; i++) {
+            rounds.add(new NeutronFlightsPayload.Round(NeutronFlightsPayload.id(i, 70_000), i % 3, new Vec3(-2.0e7 - 10.0 * i, 64.25, 0.1), new Vec3(130.0, -1.5, 0.25)));
+        }
+        List<NeutronFlightsPayload.End> ends = List.of(new NeutronFlightsPayload.End(NeutronFlightsPayload.id(1023, 2), NeutronFlightsPayload.AT_SHIELD, new Vec3(1.0, 2.0, 3.0)));
+        NeutronFlightsPayload all = new NeutronFlightsPayload(rounds, ends);
+        FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
+        NeutronFlightsPayload.STREAM_CODEC.encode(buf, all);
+        assertTrue(buf.readableBytes() <= all.wireBytes(), "it must not count itself too small");
+        assertEquals(all, NeutronFlightsPayload.STREAM_CODEC.decode(buf));
+
+        // Somebody at the far end sees the last three, and the end in any case.
+        NeutronFlightsPayload some = all.within(NeutronFlightsPayload.HEADER_BYTES + NeutronFlightsPayload.END_BYTES + 3 * NeutronFlightsPayload.ROUND_BYTES, new Vec3(-2.1e7, 64.0, 0.0));
+        assertEquals(ends, some.ends());
+        assertEquals(List.of(rounds.get(9), rounds.get(8), rounds.get(7)), some.rounds());
+        assertTrue(all.within(0, Vec3.ZERO).isEmpty());
+
+        FriendlyByteBuf hostile = new FriendlyByteBuf(Unpooled.buffer());
+        hostile.writeVarInt(1 << 28);
+        assertThrows(IllegalArgumentException.class, () -> NeutronFlightsPayload.STREAM_CODEC.decode(hostile));
+        FriendlyByteBuf nowhere = new FriendlyByteBuf(Unpooled.buffer());
+        NeutronFlightsPayload.STREAM_CODEC.encode(nowhere, new NeutronFlightsPayload(List.of(), List.of(new NeutronFlightsPayload.End(1, 1, new Vec3(0.0, Double.NaN, 0.0)))));
+        assertThrows(IllegalArgumentException.class, () -> NeutronFlightsPayload.STREAM_CODEC.decode(nowhere));
     }
 
     @Test
