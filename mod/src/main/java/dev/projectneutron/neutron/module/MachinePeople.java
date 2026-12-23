@@ -29,6 +29,8 @@ import org.joml.Vector3d;
  */
 public final class MachinePeople {
     private static final double JUMP = 3;
+    /** Nobody gets further than this on their own in a tick. */
+    private static final double PUT = 1;
 
     /** What somebody stands on or has jumped from. */
     private record Ride(MachineBody on, Moving part) {}
@@ -127,10 +129,14 @@ public final class MachinePeople {
 
     /** Whether somebody or something has taken them along with this one's ship already in this tick. */
     private static boolean movedAlong(MachineBody body, List<MachineBody> about, LivingEntity one) {
+        if (taken(one)) {
+            return true;
+        }
         if (!(LEFT.get(one) instanceof Left left) || !about.contains(left.from) || !body.shipId().equals(left.from.shipId())) {
             return false;   // a tick begins with the ship ahead of everybody on it
         }
-        return left.from.ship(true).in(one.position()).distanceToSqr(left.at) >= left.from.ship(false).in(one.position()).distanceToSqr(left.at);
+        double before = left.from.ship(true).in(one.position()).distanceToSqr(left.at), now = left.from.ship(false).in(one.position()).distanceToSqr(left.at);
+        return now <= before && now < PUT * PUT;   // who was put elsewhere since then is not moved along yet either
     }
 
     /** The ship as it was when somebody last stood where they are now: that is what they and all parts about them must be counted from. */
