@@ -5,6 +5,7 @@
     "neutron:kinetic_flux_generator",
     "neutron:viscous_turbine",
     "neutron:emp_turret_base",
+    "neutron:deck_gun",
     "neutron:accelerator_breech",
     "neutron:accelerator_coil",
     "neutron:neutron_crystal_block",
@@ -136,6 +137,9 @@
     "neutron:faeglass_steep_slope",
     "neutron:faeglass_shallow_slope",
     "neutron:brass_sash_window",
-    "neutron:faeglass_diagonal"
+    "neutron:faeglass_diagonal",
+    "neutron:blue_light_band",
+    "neutron:blue_light_band_half",
+    "neutron:wide_blue_light_band"
   ]
 }
