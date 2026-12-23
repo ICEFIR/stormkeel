@@ -122,8 +122,8 @@ public record PlatePlacement(BlockPos at, Direction side, Vector3d[] corners, in
         if (number != 0 && (clicked == null || clicked.plate().around().distanceToSqr(eye) > reach * reach)) {
             return Plates.Refusal.of("gone");
         }
-        if (Wing.busy(site) instanceof Wing.Refusal busy) {
-            return new Plates.Refusal(busy.why(), null);
+        if (site.work().busy()) {
+            return Plates.Refusal.of("busy");
         }
         Plates.Kept grows = corners.length == 0 ? clicked : null;
         Plate plate;

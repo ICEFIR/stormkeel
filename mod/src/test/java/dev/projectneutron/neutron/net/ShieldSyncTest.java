@@ -3,6 +3,7 @@ package dev.projectneutron.neutron.net;
 import dev.projectneutron.neutron.block.ShieldPeople;
 import dev.projectneutron.neutron.net.NeutronShieldsPayload.Dome;
 import dev.projectneutron.neutron.net.NeutronShieldsPayload.Hit;
+import io.netty.buffer.ByteBufUtil;
 import io.netty.buffer.Unpooled;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.FriendlyByteBuf;
@@ -183,6 +184,20 @@ class ShieldSyncTest {
         step(1, BROKEN);
         assertTrue(tick(1000));
         assertEquals(server, client);
+    }
+
+    /** Whoever changes these bytes must raise the version as well: another version is refused before anything is read. */
+    @Test
+    void theBytesBelongToThisNetworkVersion() {
+        assertEquals("8", NeutronNetworking.PROTOCOL_VERSION);
+        FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
+        NeutronShieldsPayload.encode(buf, new NeutronShieldsPayload(true, List.of(3), List.of(new Dome(5, 6L, new BlockPos(1, -2, 16_777_217), 7.5f, 2, ShieldPeople.DWARF, 32)),
+            List.of(new NeutronShieldsPayload.Strength(4, BROKEN)), List.of(Hit.of(5, new Vec3(0, -2, 0)))));
+        assertEquals("01" + "0100000003" + "01000000050000000000000006" + "00000001fffffffe01000001" + "40f00000" + "3220" + "0100000004ff" + "0100000005008100", ByteBufUtil.hexDump(buf));
+
+        // What version 7 sent for a player without news of hits. It ends before the number of hits.
+        FriendlyByteBuf old = new FriendlyByteBuf(Unpooled.wrappedBuffer(ByteBufUtil.decodeHexDump("01000000")));
+        assertThrows(IndexOutOfBoundsException.class, () -> NeutronShieldsPayload.decode(old));
     }
 
     @Test

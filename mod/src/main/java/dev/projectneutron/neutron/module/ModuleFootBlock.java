@@ -6,7 +6,8 @@ import dev.projectneutron.neutron.block.NeutronBlocks;
 import java.util.Map;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.ItemInteractionResult;
@@ -70,7 +71,7 @@ public final class ModuleFootBlock extends BaseEntityBlock implements IWrenchabl
 
     @Override
     protected RenderShape getRenderShape(BlockState state) {
-        return RenderShape.MODEL;
+        return RenderShape.INVISIBLE;   // the whole drum is drawn at once
     }
 
     @Override
@@ -79,26 +80,38 @@ public final class ModuleFootBlock extends BaseEntityBlock implements IWrenchabl
     }
 
     /** On the side of a hull the blades lie above and below; on a deck they lie before and behind the player. */
-    private static int roll(Direction out, LivingEntity player) {
+    public static int roll(Direction out, LivingEntity player) {
         return out.getAxis() == Direction.Axis.Y ? WingShape.rollToward(out, player.getDirection()) : 0;
+    }
+
+    /** Whether a click cannot place a drum. The game asks it on the server, a ghost before the click. */
+    public Wing.@Nullable Refusal refuses(BlockPlaceContext context) {
+        Level level = context.getLevel();
+        BlockPos at = context.getClickedPos();
+        if (!context.canPlace()) {
+            return new Wing.Refusal(Wing.say("in_the_way", level.getBlockState(at).getBlock().getName()), BlockPos.ZERO);
+        }
+        Player player = context.getPlayer();
+        BlockState state = defaultBlockState().setValue(FACING, context.getClickedFace());
+        if (!level.isUnobstructed(state, at, player == null ? CollisionContext.empty() : CollisionContext.of(player))) {
+            return new Wing.Refusal(Wing.say("someone_in_the_way"), BlockPos.ZERO);
+        }
+        return Wing.refusesFoot(new LevelSite(level), at, context.getClickedFace(), player == null ? 0 : roll(context.getClickedFace(), player));
     }
 
     @Override
     public @Nullable BlockState getStateForPlacement(BlockPlaceContext context) {
-        Direction out = context.getClickedFace();
-        Player player = context.getPlayer();
-        Wing.Refusal busy = Wing.busy(new LevelSite(context.getLevel()));
-        if (busy != null) {
-            if (player != null) {
-                player.displayClientMessage(busy.why(), true);
+        Wing.Refusal refusal = refuses(context);
+        if (refusal == null && context.getLevel() instanceof ServerLevel level && BodyWork.of(level).busy()) {
+            refusal = Wing.BUSY;
+            if (context.getPlayer() instanceof ServerPlayer player) {
+                player.inventoryMenu.sendAllDataToRemote();   // the client expected it to work and has counted the item off
             }
-            return null;
         }
-        if (player == null || Wing.fits(new LevelSite(context.getLevel()), context.getClickedPos(), out, roll(out, player))) {
-            return defaultBlockState().setValue(FACING, out);
+        if (refusal != null && context.getPlayer() != null) {
+            context.getPlayer().displayClientMessage(refusal.why(), true);
         }
-        player.displayClientMessage(Component.translatable("neutron.module.no_room_for_foot"), true);
-        return null;
+        return refusal == null ? defaultBlockState().setValue(FACING, context.getClickedFace()) : null;
     }
 
     @Override
