@@ -134,6 +134,7 @@ ILORA_KINDS: dict[str, Kind] = {  # the fae fleet
     "cut_crystal": Kind("sapphire_hot", other="neutron:cut_crystal"),
     **{f"spire_{part}": Kind("ivory", other=f"neutron:crystal_spire[part={part}]") for part in ("base", "shaft", "tip")},
     **{f"hinge_{part}": Kind("gold", other=f"neutron:petal_hinge[axis=?,part={part}]") for part in ("axle", "drum")},
+    **{f"pond_{look}": Kind("sapphire", f"neutron:still_water[axis=?,look={look}]") for look in ("plain", "faint", "glimmer", "bright", "gold")},   # still water, and how much light lies on it
     "collector": _PANE, "collector_lamp": _LAMP,
     "drive": _PANE, "drive_lamp": _LAMP,
 }

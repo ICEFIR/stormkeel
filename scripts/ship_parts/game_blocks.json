@@ -253,6 +253,7 @@
   "neutron:riveted_umber_bronze_upright_slab": {"side": ["double", "east", "north", "south", "west"]},
   "neutron:steel_hoop": {"axis": ["x", "y", "z"]},
   "neutron:steel_strake": {"butt": ["false", "true"]},
+  "neutron:still_water": {"axis": ["x", "z"], "look": ["bright", "faint", "glimmer", "gold", "plain"]},
   "neutron:umber_bronze": {},
   "neutron:umber_bronze_slab": {"type": ["bottom", "double", "top"]},
   "neutron:umber_bronze_stairs": {"facing": ["east", "north", "south", "west"], "half": ["bottom", "top"], "shape": ["inner_left", "inner_right", "outer_left", "outer_right", "straight"]},

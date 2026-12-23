@@ -10,6 +10,7 @@ import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.CreativeModeTab;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.registries.DeferredHolder;
 import net.neoforged.neoforge.registries.DeferredItem;
@@ -52,7 +53,7 @@ public final class NeutronItems {
     public static final DeferredItem<ModulePartBlock.Item> FIORWING_TIP =
         ITEMS.register("fiorwing_tip", () -> new ModulePartBlock.Item(NeutronBlocks.FIORWING_TIP.get(), new Item.Properties()));
 
-    // Standalone items (4)
+    // Standalone items (5)
     public static final DeferredItem<Item> RESONANT_CRYSTAL = ITEMS.register(
         "resonant_crystal",
         () -> new Item(new Item.Properties().stacksTo(64))
@@ -71,6 +72,11 @@ public final class NeutronItems {
     public static final DeferredItem<NeutronBlueprintItem> NEUTRON_BLUEPRINT = ITEMS.register(
         "neutron_blueprint",
         () -> new NeutronBlueprintItem(new Item.Properties().stacksTo(16))
+    );
+
+    public static final DeferredItem<StillWaterBucketItem> STILL_WATER_BUCKET = ITEMS.register(
+        "still_water_bucket",
+        () -> new StillWaterBucketItem(new Item.Properties().stacksTo(1).craftRemainder(Items.BUCKET))
     );
 
     public static final DeferredHolder<CreativeModeTab, CreativeModeTab> NEUTRON_TAB = CREATIVE_TABS.register(
@@ -105,7 +111,10 @@ public final class NeutronItems {
             .title(Component.translatable("itemGroup.neutron.building"))
             .withTabsBefore(NEUTRON_TAB.getId())
             .icon(() -> new ItemStack(BuildingBlocks.RIVETED_BRONZE.get()))
-            .displayItems((params, output) -> BuildingBlocks.all().forEach(block -> output.accept(block.get())))
+            .displayItems((params, output) -> {
+                BuildingBlocks.all().forEach(block -> output.accept(block.get()));
+                output.accept(STILL_WATER_BUCKET.get());
+            })
             .build()
     );
 

@@ -217,13 +217,14 @@ class FactionBlockTiles(unittest.TestCase):
         self.assertEqual({160}, loops)
 
     def test_committed_water_matches_the_drawing_and_runs_on_without_a_jump(self) -> None:
-        import cooling_water as water
+        import importlib
         import numpy as np
         from PIL import Image
-        for name, kind in gen.WATER.items():
+        for name, (module, kind) in gen.WATER.items():
+            water = importlib.import_module(module)
             strip = water.strip(kind)
             with Image.open(TEXTURES / f"{name}.png") as im:
-                self.assertEqual(gen.water_size(), im.size)
+                self.assertEqual(gen.water_size(name), im.size)
                 self.assertTrue(np.array_equal(water.SHADES[strip], np.array(im.convert("RGB"))), f"{name}: run `just assets-gen`")
             frames = water.SHADES[strip].astype(float).reshape(water.FRAMES, water.SIZE, water.SIZE, 3)
             steps = [abs(frames[i] - frames[i - 1]).mean() for i in range(water.FRAMES)]
@@ -415,7 +416,8 @@ class BuildingBlocks(unittest.TestCase):
         used = {v.removeprefix("neutron:block/") for r in bb.resources().values() for m in (r, r.get("shape", {}), *r.get("children", {}).values()) for v in m.get("textures", {}).values() if v.startswith("neutron:")}
         for renderer in (SCRIPTS.parent / "mod/src/main/java").rglob("*Renderer.java"):  # what is drawn by code names its tiles there
             used |= set(re.findall(r'\btexture\("(\w+)"\)', renderer.read_text(encoding="utf-8")))
-        self.assertEqual(set(fb.shipped_tiles()) | set(gen.LAVA) | set(gen.WATER) | set(gen.WIDE_SIZE), used)
+        pond = {name for name, (module, _) in gen.WATER.items() if module == "still_water"}   # a liquid, not a building block: see test_still_water
+        self.assertEqual(set(fb.shipped_tiles()) | set(gen.LAVA) | set(gen.WATER) - pond | set(gen.WIDE_SIZE), used)
 
     def test_a_block_goes_without_smooth_light_only_for_a_reason(self) -> None:
         """Without it the light jumps from block to block. A part may do so if it shines, and a whole model if it is named here."""

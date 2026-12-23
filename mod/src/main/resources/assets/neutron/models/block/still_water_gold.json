@@ -1,0 +1,9 @@
+{
+  "loader": "neutron:still_water",
+  "blocks": 8,
+  "textures": {
+    "surface": "neutron:block/still_water_gold",
+    "side": "neutron:block/still_water_plain",
+    "particle": "neutron:block/still_water_plain"
+  }
+}
