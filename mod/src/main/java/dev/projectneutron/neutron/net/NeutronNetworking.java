@@ -22,6 +22,7 @@ public final class NeutronNetworking {
     private static volatile Consumer<NeutronSimEventsPayload> clientHandler = payload -> {};
     private static volatile Consumer<NeutronBattleSnapshotPayload> snapshotHandler = payload -> {};
     private static volatile Consumer<NeutronShieldsPayload> shieldsHandler = payload -> {};
+    private static volatile Consumer<NeutronFlightsPayload> flightsHandler = payload -> {};
     private static volatile Consumer<NeutronOpenLabPayload> openLabHandler = payload -> {};
 
     private NeutronNetworking() {}
@@ -41,6 +42,12 @@ public final class NeutronNetworking {
     public static void registerShieldsHandler(Consumer<NeutronShieldsPayload> handler) {
         if (handler != null) {
             shieldsHandler = handler;
+        }
+    }
+
+    public static void registerFlightsHandler(Consumer<NeutronFlightsPayload> handler) {
+        if (handler != null) {
+            flightsHandler = handler;
         }
     }
 
@@ -71,6 +78,11 @@ public final class NeutronNetworking {
             NeutronShieldsPayload.TYPE,
             NeutronShieldsPayload.STREAM_CODEC,
             (payload, context) -> context.enqueueWork(() -> shieldsHandler.accept(payload))
+        );
+        registrar.playToClient(
+            NeutronFlightsPayload.TYPE,
+            NeutronFlightsPayload.STREAM_CODEC,
+            (payload, context) -> context.enqueueWork(() -> flightsHandler.accept(payload))
         );
         registrar.playToClient(
             NeutronOpenLabPayload.TYPE,

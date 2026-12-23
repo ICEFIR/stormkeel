@@ -7,6 +7,7 @@ import dev.projectneutron.neutron.block.ViscousTurbineBlockEntity;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import dev.projectneutron.neutron.net.NetworkBudgetManager;
 import dev.projectneutron.neutron.net.NeutronBattleSnapshotPayload;
+import dev.projectneutron.neutron.net.NeutronFlightsPayload;
 import dev.projectneutron.neutron.net.NeutronShieldsPayload;
 import dev.projectneutron.neutron.net.NeutronShipIdsPayload;
 import dev.projectneutron.neutron.net.NeutronSimEventsPayload;
@@ -555,6 +556,7 @@ public final class NeutronSimManager {
         soundsToPlay.clear();
         staleSnapshots.clear();
         shields.endSync();
+        flights.endSync();
     }
 
     /** One tick with somebody on the server. The next step moves the living world if an hour is full. */
@@ -592,6 +594,11 @@ public final class NeutronSimManager {
             }
         }
         syncShields(player, sync, dimension);
+        NeutronFlightsPayload flown = flights.newsFor(dimension, player.getEyePosition()).within(sync.remainingBytes() * 3 / 4, player.getEyePosition());
+        if (!flown.isEmpty()) {
+            sync.spend(flown.wireBytes());
+            PacketDistributor.sendToPlayer(player, flown);
+        }
     }
 
     /** Breaks first, the rest as far as this tick's bytes go. A quarter stays free for sounds and sparks. */

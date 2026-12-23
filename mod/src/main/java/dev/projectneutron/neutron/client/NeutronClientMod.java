@@ -31,6 +31,11 @@ public final class NeutronClientMod {
         NeutronNetworking.registerOpenLabHandler(NeutronLabScreen::openFromPayload);
         DeckGunRenderer.register(modEventBus);
         NeoForge.EVENT_BUS.addListener(DeckGunRenderer::onAttackKey);
+        ShellRenderer.register(modEventBus);
+        NeutronNetworking.registerFlightsHandler(ShellRenderer::accept);
+        NeoForge.EVENT_BUS.addListener(ShellRenderer::onTick);
+        NeoForge.EVENT_BUS.addListener(ShellRenderer::onRenderLevelStage);
+        NeoForge.EVENT_BUS.addListener(ShellRenderer::onClientLoggingOut);
         NeoForge.EVENT_BUS.addListener(NeutronClientRenderer::onRenderLevelStage);
         NeoForge.EVENT_BUS.addListener(NeutronClientRenderer::onClientLoggingOut);
         NeoForge.EVENT_BUS.addListener(NeutronLabHudOverlay::onRenderGuiPost);

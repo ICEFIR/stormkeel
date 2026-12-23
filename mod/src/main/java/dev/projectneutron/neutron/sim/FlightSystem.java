@@ -1,6 +1,8 @@
 package dev.projectneutron.neutron.sim;
 
 import dev.projectneutron.neutron.NeutronMod;
+import dev.projectneutron.neutron.net.NeutronFlightsPayload;
+import dev.projectneutron.neutron.net.ShellFlight;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
@@ -54,12 +56,21 @@ final class FlightSystem {
     /** A round is thick: it still hits a body so far beside its way. */
     private static final double BODY_MARGIN = 0.1;
 
+    /** Players this near are told of a round. */
+    private static final double SEEN_FROM = 384.0;
+    private static final int NOTHING_NEW = -1;
+    private static final NeutronFlightsPayload NO_NEWS = new NeutronFlightsPayload(List.of(), List.of());
+
     private static final class Round {
         final Launch launch;
         final int space;
         int generation;
         /** Whom it has hit already. */
         final IntSet bodies = new IntOpenHashSet(2);
+        /** Why players have to be told of it when its next way is known, or less than 0. */
+        int news = NeutronFlightsPayload.LAUNCHED;
+        /** Where its last way began. */
+        Vec3 from = Vec3.ZERO;
 
         Round(Launch launch, int space) {
             this.launch = launch;
@@ -82,6 +93,8 @@ final class FlightSystem {
     private final Map<ResourceKey<Level>, Integer> spaces = new HashMap<>();
     private final List<Way> ways = new ArrayList<>();
     private final List<Runnable> decided = new ArrayList<>();
+    /** What players in each dimension have to know of this tick. */
+    private final Map<ResourceKey<Level>, NeutronFlightsPayload> news = new HashMap<>();
 
     private final List<Find> finds = new ArrayList<>();
     private final List<NearShield> shields = new ArrayList<>();
@@ -104,6 +117,7 @@ final class FlightSystem {
         spaces.clear();
         ways.clear();
         decided.clear();
+        news.clear();
     }
 
     void launch(Launch launch) {
@@ -129,9 +143,12 @@ final class FlightSystem {
                 manager.sendFullBatch();
             }
             FlightCommands out = new FlightCommands(bridge.shields());
+            boolean room = true;
             for (Way way : ways) {
-                if (!look(way, out)) {
-                    break;
+                room = room && look(way, out);
+                Round round = roundOf(way.slot, way.generation);
+                if (round != null && round.news < 0 && (!room || seenTo < 1.0)) {
+                    round.news = NeutronFlightsPayload.FLIES_ON; // later than players think
                 }
             }
             while (!waiting.isEmpty() && out.room() >= FlightCommands.FOR_LAUNCH) {
@@ -261,7 +278,20 @@ final class FlightSystem {
         int generation = (int) (event.primaryU64() >>> 32);
         switch (event.opcode()) {
             case NativeSimBridge.EVT_FLIGHT -> place = event;
-            case NativeSimBridge.EVT_FLIGHT_WAY -> ways.add(way(place, event));
+            case NativeSimBridge.EVT_FLIGHT_WAY -> {
+                Way way = way(place, event);
+                ways.add(way);
+                Round round = roundOf(way.slot, way.generation);
+                if (round != null) {
+                    round.from = way.from;
+                    if (round.news >= 0) {
+                        newsOf(round).rounds().add(new NeutronFlightsPayload.Round(
+                            NeutronFlightsPayload.id(way.slot, way.generation), round.news, way.from, ShellFlight.speed(way.to.subtract(way.from))
+                        ));
+                        round.news = NOTHING_NEW;
+                    }
+                }
+            }
             case NativeSimBridge.EVT_LAUNCHED -> {
                 Round round = launched.remove(event.tagOrBloc());
                 boolean flew = slot != -1;
@@ -278,6 +308,7 @@ final class FlightSystem {
                 Round round = roundOf(slot, generation);
                 BlockPos block = new BlockPos(event.a(), event.b(), event.c());
                 if (round != null) {
+                    round.news = NeutronFlightsPayload.FLIES_ON; // where the block stood, players let it wait
                     decided.add(() -> round.launch.level().destroyBlock(block, false, round.launch.shooter()));
                 }
             }
@@ -288,13 +319,40 @@ final class FlightSystem {
                     decided.add(() -> hurt(round.launch, event.tagOrBloc(), event.posX()));
                 }
             }
+            case NativeSimBridge.EVT_FLIGHT_BOUNCED -> {
+                Round round = roundOf(slot, generation);
+                if (round != null) {
+                    round.news = NeutronFlightsPayload.BOUNCED;
+                }
+            }
             case NativeSimBridge.EVT_FLIGHT_OVER -> {
-                if (roundOf(event.tagOrBloc(), generation) != null) {
+                Round round = roundOf(event.tagOrBloc(), generation);
+                if (round != null) {
                     flying.remove(event.tagOrBloc());
+                    // In this event the lower half is not the slot but the reason.
+                    newsOf(round).ends().add(new NeutronFlightsPayload.End(
+                        NeutronFlightsPayload.id(event.tagOrBloc(), generation), slot, round.from.add(event.posX(), event.posY(), event.posZ())
+                    ));
                 }
             }
             default -> { }
         }
+    }
+
+    private NeutronFlightsPayload newsOf(Round round) {
+        return news.computeIfAbsent(round.launch.level().dimension(), d -> new NeutronFlightsPayload(new ArrayList<>(), new ArrayList<>()));
+    }
+
+    /** What happened since {@link #endSync} that somebody at this place can see. */
+    NeutronFlightsPayload newsFor(ResourceKey<Level> dimension, Vec3 eye) {
+        NeutronFlightsPayload all = news.get(dimension);
+        return all == null ? NO_NEWS : new NeutronFlightsPayload(
+            all.rounds().stream().filter(r -> r.at().closerThan(eye, SEEN_FROM)).toList(), all.ends().stream().filter(e -> e.at().closerThan(eye, 2.0 * SEEN_FROM)).toList()
+        );
+    }
+
+    void endSync() {
+        news.clear();
     }
 
     private static Way way(NativeSimBridge.SimEvent at, NativeSimBridge.SimEvent way) {

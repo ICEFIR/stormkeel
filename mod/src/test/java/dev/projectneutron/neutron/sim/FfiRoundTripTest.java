@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.Map;
 import java.util.HashMap;
+import dev.projectneutron.neutron.net.ShellFlight;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.Test;
@@ -746,6 +747,34 @@ class FfiRoundTripTest {
             assertEquals(block, new BlockPos(broken.a(), broken.b(), broken.c()));
             assertEquals(NativeSimBridge.EVT_FLIGHT_OVER, bridge.readEvent(2).opcode());
             assertEquals(3, bridge.lastEventCount(), "nothing flies any more");
+        }
+    }
+
+    /** What a client flies without being told must be what Rust flies. */
+    @Test
+    void aClientFliesAShellAsRustDoes() {
+        try (NativeSimBridge bridge = new NativeSimBridge(8192, 8192)) {
+            FlightCommands out = new FlightCommands(bridge.shields());
+            out.launch(9, 1, new Vec3(1_000_000.5, 200.0, -7.25), new Vec3(3.0, 1.0, -2.0), 1, 1);
+            Vec3 at = null;
+            Vec3 speed = null;
+            for (int tick = 1; tick <= 200; tick++) {
+                bridge.stepTick(tick, 0.05f, 0);
+                NativeSimBridge.SimEvent place = bridge.readEvent(bridge.lastEventCount() - 2);
+                NativeSimBridge.SimEvent way = bridge.readEvent(bridge.lastEventCount() - 1);
+                assertEquals(NativeSimBridge.EVT_FLIGHT_WAY, way.opcode());
+                Vec3 told = new Vec3(
+                    place.a() + (double) Float.intBitsToFloat((int) way.primaryU64()), place.b() + (double) Float.intBitsToFloat((int) (way.primaryU64() >>> 32)), place.c() + (double) way.posX()
+                );
+                if (at == null) {
+                    at = told;
+                    speed = ShellFlight.speed(new Vec3(way.posY(), way.posZ(), Float.intBitsToFloat(way.d())));
+                }
+                assertEquals(0.0, at.distanceTo(told), 0.02, "after " + tick + " ticks");
+                at = at.add(ShellFlight.way(speed));
+                speed = ShellFlight.after(speed);
+                out.look((int) place.primaryU64(), (int) (place.primaryU64() >>> 32), 1.0, false);
+            }
         }
     }
 
