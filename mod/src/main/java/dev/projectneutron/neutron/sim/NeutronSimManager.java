@@ -43,6 +43,7 @@ import org.jetbrains.annotations.Nullable;
 
 import java.io.EOFException;
 import java.io.IOException;
+import java.lang.management.ManagementFactory;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -58,7 +59,6 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.LongPredicate;
 import java.util.function.Supplier;
-import java.util.stream.Collectors;
 import java.util.zip.ZipException;
 
 /**
@@ -227,9 +227,9 @@ public final class NeutronSimManager {
         return shields.lastLongestMicros();
     }
 
-    /** Every explosion of the last tick at which shields took over a millisecond: its number in the tick and the microseconds. */
-    public Map<Integer, Long> lastSlowBlasts() {
-        return shields.lastSlow().stream().collect(Collectors.toMap(ShieldSystem.SlowBlast::number, ShieldSystem.SlowBlast::micros));
+    /** The time this thread itself works on some explosions, and for shields in it. While other programs have its processor it does not count. */
+    public ExplosionMeter.Result measureExplosions(Runnable explosions) {
+        return shields.measure(ManagementFactory.getThreadMXBean()::getCurrentThreadCpuTime, explosions);
     }
 
     /** Before anything moves in this tick: changes, then shots, then time. */

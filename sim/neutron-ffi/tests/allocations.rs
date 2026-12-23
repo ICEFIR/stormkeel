@@ -239,7 +239,7 @@ fn an_explosion_at_shields_allocates_nothing() {
     destroy_world_inner(world);
 }
 
-/// A plate of 660 blocks that goes and comes takes no memory once that has happened before.
+/// A petal of 660 blocks that goes and comes takes no memory once that has happened before.
 #[test]
 fn a_petal_that_opens_and_closes_takes_no_memory() {
     let world = create(1, 0, 0);
@@ -258,18 +258,32 @@ fn a_petal_that_opens_and_closes_takes_no_memory() {
             .collect()
     };
     ship.extend(sets(&blocks, 1));
+    // Some of the deck are plates that hang on it.
+    ship[4..8].copy_from_slice(&2u32.to_le_bytes());
+    for (key, first) in [(3u64, 0u32), (4, 1700)] {
+        ship.extend_from_slice(&key.to_le_bytes());
+        let numbers = [30, 0, 2, first, 49, 0];
+        ship.extend(numbers.into_iter().flat_map(u32::to_le_bytes));
+    }
     insert(world, &ship, &mut [0; INSERTED_BYTES]).unwrap();
-    let batch = |material| {
-        let head = [1, 0, BUILD, petal.len() as u32, SAME_HELM, 0, 0, 0];
+    // While it is out it is a load, at three places one after the other.
+    let batch = |petal: &[[i32; 3]], material, kg: f64, x: f64| {
+        let head = [1, 0, BUILD, petal.len() as u32, SAME_HELM, 0, 0, 0, 1, 0];
         let head = head.into_iter().flat_map(u32::to_le_bytes);
-        head.chain(sets(&petal, material)).collect::<Vec<u8>>()
+        let mut out: Vec<u8> = head.chain(sets(petal, material)).collect();
+        out.extend_from_slice(&5u64.to_le_bytes());
+        put(&mut out, &[kg, x, 11.0, 15.5]);
+        put(&mut out, &[kg, kg, kg, 0.0, 0.0, 0.0]);
+        out.extend(sets(&[[10, 0, 15]], 0));
+        out
     };
-    let (open, closed) = (batch(0), batch(1));
+    let (open, closed) = (batch(&petal, 0, 5e5, 26.5), batch(&petal, 1, 0.0, 26.5));
+    let moves = batch(&[], 0, 5e5, 30.0);
     let input = [&SHIP_ABI.to_le_bytes()[..], &[0; 28]].concat();
     let mut out = vec![0; RESULT_BYTES];
     let mut round = |world| {
         let before = COUNT.get();
-        for (batch, blocks) in [(&open, 1800u64), (&closed, 2460)] {
+        for (batch, blocks) in [(&open, 1800u64), (&moves, 1800), (&closed, 2460)] {
             tick(world, &input, &[], batch, &mut out).unwrap();
             assert_eq!(out[TICKED_HEADER + 8..][..8], blocks.to_le_bytes());
         }

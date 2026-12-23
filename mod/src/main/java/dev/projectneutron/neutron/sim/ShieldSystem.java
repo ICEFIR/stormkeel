@@ -47,6 +47,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.IntConsumer;
 import java.util.function.LongPredicate;
+import java.util.function.LongSupplier;
 
 /**
  * The game's side of shields: which projectors are loaded, what they are fed, and what flies at them. Rust decides
@@ -80,10 +81,6 @@ final class ShieldSystem {
     /** So far before a shield a shot is put that waits for it. */
     private static final double BEFORE_SHIELD = 0.02;
 
-    private static final long SLOW_NANOS = 1_000_000L;
-
-    /** An explosion that took long: which one of its tick, counted from 0. */
-    record SlowBlast(int number, long micros) {}
 
     private record Place(ResourceKey<Level> dimension, long shipId) {}
 
@@ -204,13 +201,11 @@ final class ShieldSystem {
     /** Everything shields cost in this tick. */
     private long workNanos;
     private long longestNanos;
-    /** Explosions of this tick so far, also those that had nothing to ask. */
-    private int seen;
+    /** Only while a test measures. */
+    private @Nullable ExplosionMeter meter;
     private int lastBlasts;
     private long lastWorkNanos;
     private long lastLongestNanos;
-    private final List<SlowBlast> slow = new ArrayList<>();
-    private List<SlowBlast> lastSlow = List.of();
 
     private final ShieldTuning tuning = ShieldTuning.SHIPPED;
     private final NeutronSimManager manager;
@@ -620,9 +615,6 @@ final class ShieldSystem {
         workNanos = 0L;
         lastLongestNanos = longestNanos;
         longestNanos = 0L;
-        lastSlow = List.copyOf(slow);
-        slow.clear();
-        seen = 0;
     }
 
     /** For the time that shields cost outside of explosions. */
@@ -645,9 +637,14 @@ final class ShieldSystem {
         return lastLongestNanos / 1000L;
     }
 
-    /** Every explosion of the last tick that took over a millisecond. */
-    List<SlowBlast> lastSlow() {
-        return lastSlow;
+    /** Measures these explosions and what shields take of them. Both run on the thread that calls this and on no other. */
+    ExplosionMeter.Result measure(LongSupplier clock, Runnable explosions) {
+        meter = new ExplosionMeter(clock);
+        try {
+            return meter.measure(explosions);
+        } finally {
+            meter = null;
+        }
     }
 
     // --- Shots ---
@@ -974,6 +971,9 @@ final class ShieldSystem {
         if (bridge == null || shields.isEmpty() || !(reach > 0.0f) || explosion.getBlockInteraction() == Explosion.BlockInteraction.TRIGGER_BLOCK) {
             return;
         }
+        ExplosionMeter meter = this.meter;
+        long begun = meter == null ? 0L : meter.now();
+        int before = blasts;
         long start = System.nanoTime();
         bridge.begin();
         try {
@@ -983,10 +983,9 @@ final class ShieldSystem {
             long took = System.nanoTime() - start;
             workNanos += took;
             longestNanos = Math.max(longestNanos, took);
-            if (took > SLOW_NANOS) {
-                slow.add(new SlowBlast(seen, took / 1000L));
+            if (meter != null) {
+                meter.add(begun, blasts > before);
             }
-            seen++;
         }
     }
 
