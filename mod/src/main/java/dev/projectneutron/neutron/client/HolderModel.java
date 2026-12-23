@@ -2,6 +2,7 @@ package dev.projectneutron.neutron.client;
 
 import com.mojang.math.Transformation;
 import dev.projectneutron.neutron.flora.FaeDecor;
+import dev.projectneutron.neutron.flora.FaeSaplingBlock;
 import dev.projectneutron.neutron.flora.HolderEntity;
 import java.util.ArrayList;
 import java.util.List;
@@ -95,7 +96,8 @@ final class HolderModel extends BakedModelWrapper<BakedModel> {
             return own;   // no neighbour hides a flower, so all of it comes with the faces that are always drawn
         }
         List<BakedQuad> quads = new ArrayList<>(own);
-        if (leaves != null && (type == null || leaves.getRenderTypes(state, random, ModelData.EMPTY).contains(type))) {
+        boolean tree = shown.stream().flatMap(List::stream).anyMatch(flower -> flower != null && flower.getBlock() instanceof FaeSaplingBlock);   // a small tree stands in bare earth
+        if (leaves != null && !tree && (type == null || leaves.getRenderTypes(state, random, ModelData.EMPTY).contains(type))) {
             quads.addAll(QuadTransformers.applying(new Transformation(turn)).process(leaves.getQuads(state, null, random, ModelData.EMPTY, type)));
         }
         for (int i = 0; i < Math.min(slots.size(), shown.size()); i++) {

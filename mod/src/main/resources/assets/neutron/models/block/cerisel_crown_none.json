@@ -1,0 +1,10 @@
+{
+  "parent": "minecraft:block/block",
+  "render_type": "minecraft:cutout",
+  "textures": {
+    "particle": "neutron:block/fae_flora_petal_cerisel"
+  },
+  "elements": [
+
+  ]
+}

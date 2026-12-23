@@ -15,11 +15,15 @@ public final class ByHand {
     private ByHand() {}
 
     public static InteractionResult cycle(BlockState state, Property<?> look, Level level, BlockPos pos, Player player, SoundEvent sound, float volume, float pitch) {
+        return change(state.cycle(look), level, pos, player, sound, volume, pitch);
+    }
+
+    public static InteractionResult change(BlockState next, Level level, BlockPos pos, Player player, SoundEvent sound, float volume, float pitch) {
         if (!player.isSecondaryUseActive() || !player.getMainHandItem().isEmpty() || !player.mayBuild()) {
             return InteractionResult.PASS;
         }
         if (!level.isClientSide) {
-            level.setBlock(pos, state.cycle(look), Block.UPDATE_ALL);
+            level.setBlock(pos, next, Block.UPDATE_ALL);
             level.playSound(null, pos, sound, SoundSource.BLOCKS, volume, pitch);
         }
         return InteractionResult.sidedSuccess(level.isClientSide);

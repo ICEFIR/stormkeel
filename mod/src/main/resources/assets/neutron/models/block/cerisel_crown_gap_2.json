@@ -1,0 +1,12 @@
+{
+  "parent": "minecraft:block/block",
+  "render_type": "minecraft:cutout",
+  "ambientocclusion": false,
+  "textures": {
+    "core_0_cerisel": "neutron:block/fae_flora_core_0_cerisel",
+    "particle": "neutron:block/fae_flora_core_0_cerisel"
+  },
+  "elements": [
+    {"from": [0.0, -5, 2.3], "to": [16.0, 6, 2.5], "faces": {"north": {"uv": [0, 3, 16, 14], "texture": "#core_0_cerisel"}}, "shade": false}
+  ]
+}
