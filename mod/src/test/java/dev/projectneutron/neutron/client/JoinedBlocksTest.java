@@ -185,9 +185,15 @@ class JoinedBlocksTest {
             Space space = new Space();
             BlockPos corner = new BlockPos(random.nextInt(-40, 40), random.nextInt(-40, 40), random.nextInt(-40, 40));   // the glints go by the place
             int whole = random.nextInt(90);
+            boolean rows = random.nextBoolean(), eastward = random.nextBoolean();
             for (int k = random.nextInt(2, 14); k > 0; k--) {
                 BlockState state = random.nextInt(100) < 5 ? Blocks.STONE.defaultBlockState() : random.nextInt(100) < whole ? pieces.getFirst() : pieces.get(random.nextInt(pieces.size()));
-                space.others.put(corner.offset(random.nextInt(3), random.nextInt(3), random.nextInt(3)), state);
+                int x = random.nextInt(3), y = random.nextInt(3), z = random.nextInt(3);
+                for (int n = 0; n < 3; n++) {   // one block, or a row of them as in a window
+                    if (rows || n == 0) {
+                        space.others.put(corner.offset(rows && eastward ? n : x, y, rows && !eastward ? n : z), state);
+                    }
+                }
             }
             space.others.forEach((pos, state) -> {
                 if (!(state.getBlock() instanceof WindowGlass)) {

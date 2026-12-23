@@ -286,31 +286,39 @@ class WindowJoinsTest {
 
     // --- The search ---
 
-    private record Found(long groups, long sides, long corners, long guarded) {
+    /** What a search saw: corners of the window that go on along a slant or over one, and those that are drawn because a block out of sight decides them. */
+    private record Found(long groups, long sides, long corners, long slanted, long guarded) {
         Found plus(Found more) {
-            return new Found(groups + more.groups, sides + more.sides, corners + more.corners, guarded + more.guarded);
+            return new Found(groups + more.groups, sides + more.sides, corners + more.corners, slanted + more.slanted, guarded + more.guarded);
         }
     }
 
-    /** Random groups in a space of 3 by 3 by 2, laid any way: each drawn face, each side and each corner of it, asked of the rule and of the reference. */
+    /** Random groups in a space of 3 by 3 by 2, laid any way, some of them in rows as windows are built: each drawn face, each side and each corner of it, asked of the rule and of the reference. */
     private static Found search(long seed, int groups, int least, int most, int share) {
         Random random = new Random(seed);
         List<Piece> slants = slants();
         List<BlockPos> space = BlockPos.betweenClosedStream(MIDDLE, MIDDLE.offset(2, 1, 2)).map(BlockPos::immutable).toList(), upright = BlockPos.betweenClosedStream(MIDDLE, MIDDLE.offset(2, 2, 1)).map(BlockPos::immutable).toList(),
             across = BlockPos.betweenClosedStream(MIDDLE, MIDDLE.offset(1, 2, 2)).map(BlockPos::immutable).toList();
-        long sides = 0, corners = 0, guarded = 0;
+        long sides = 0, corners = 0, slanted = 0, guarded = 0;
         for (int i = 0; i < groups; i++) {
             Scene scene = new Scene();
             List<BlockPos> cells = List.of(space, upright, across).get(random.nextInt(3));
             Direction in = Direction.from2DDataValue(random.nextInt(4));
-            boolean oneWay = random.nextBoolean();   // half of the groups have slants along one axis only, so that they meet more often
+            boolean oneWay = random.nextBoolean(), rows = oneWay && random.nextBoolean();   // half of the groups have slants along one axis only, so that they meet more often; half of those have rows of the same piece across it
             for (int k = least + random.nextInt(most - least + 1); k > 0; k--) {
                 int pick = random.nextInt(100);
                 Piece slant = slants.get(random.nextInt(slants.size()));
                 while (oneWay && slant.in().getAxis() != in.getAxis()) {
                     slant = slants.get(random.nextInt(slants.size()));
                 }
-                scene.blocks.put(cells.get(random.nextInt(cells.size())), pick < share ? Piece.WHOLE : pick < share + 4 ? Piece.OPAQUE : slant);
+                Piece piece = pick < share ? Piece.WHOLE : pick < share + 4 ? Piece.OPAQUE : slant;
+                BlockPos at = cells.get(random.nextInt(cells.size()));
+                scene.blocks.put(at, piece);
+                for (BlockPos beside : rows ? cells : List.<BlockPos>of()) {
+                    if (beside.getY() == at.getY() && beside.get(in.getAxis()) == at.get(in.getAxis()) && random.nextInt(10) > 0) {
+                        scene.blocks.put(beside, piece);
+                    }
+                }
             }
             Reference reference = new Reference(scene);
             for (Map.Entry<BlockPos, Piece> each : Map.copyOf(scene.blocks).entrySet()) {
@@ -357,13 +365,14 @@ class WindowJoinsTest {
                                 assertTrue(unknown(scene, sheet, to, two), own + " at " + pos + ", face " + face + ", corner " + to + " " + two + " is drawn for nothing, in " + scene.blocks);
                                 guarded++;
                             }
+                            slanted += corner && (own.slanted() || reference.slantAt(pos, face, to) != null || reference.slantAt(pos, face, two) != null) ? 1 : 0;
                             corners++;
                         }
                     }
                 }
             }
         }
-        return new Found(groups, sides, corners, guarded);
+        return new Found(groups, sides, corners, slanted, guarded);
     }
 
     /** The Fae Queen's windows: a stepped row of whole blocks one course high, and a steep roof of two courses, both between opaque blocks. */
@@ -405,8 +414,9 @@ class WindowJoinsTest {
     void theRuleSaysWhatTheGeometrySays() {
         int groups = Integer.getInteger("neutron.window.groups", 1000), threads = Integer.getInteger("neutron.window.threads", 1);
         for (int[] kind : new int[][] {{2, 5, 40}, {3, 6, 75}, {8, 18, 85}}) {   // few pieces of all kinds, few and mostly whole, full of whole blocks
-            Found all = IntStream.range(0, threads).parallel().mapToObj(n -> search(31 * n + kind[1], groups / threads, kind[0], kind[1], kind[2])).reduce(new Found(0, 0, 0, 0), Found::plus);
+            Found all = IntStream.range(0, threads).parallel().mapToObj(n -> search(31 * n + kind[1], groups / threads, kind[0], kind[1], kind[2])).reduce(new Found(0, 0, 0, 0, 0), Found::plus);
             System.out.println("window groups of " + kind[0] + " to " + kind[1] + " pieces, " + kind[2] + " % whole: " + all);
+            assertTrue(all.slanted() > 100, "too few corners at slants: " + all);
             assertTrue(all.guarded() * 20 < all.corners(), "too many corners drawn for want of sight: " + all);
         }
     }
