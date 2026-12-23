@@ -174,7 +174,7 @@ public final class MachineGameTests {
         ArmorStand one = someone(helper, foot, new Vec3(6, 0, 0));
         helper.startSequence().thenExecuteAfter(5, () -> send(helper, foot, "press", -2.9, 0.1)).thenExecuteAfter(80, () -> {
             helper.assertTrue(Math.abs(foot.joints().at("press", level.getGameTime()) + 2.9) < 1e-6, "it must come down in the end");
-            near(helper, place(foot, one), new Vec3(6, 9, 0), "on top of the stone");
+            near(helper, place(foot, one), new Vec3(6, 9, 0), "on top of the stone, with its ground under them");
             helper.assertTrue(one.isAlive() && one.getHealth() == one.getMaxHealth(), "hurt");
         }).thenSucceed();
     }
@@ -189,7 +189,7 @@ public final class MachineGameTests {
         int[] waited = new int[1];
         helper.startSequence().thenExecuteAfter(5, () -> send(helper, foot, "bar", -170, 3)).thenExecuteFor(100, () -> {
             waited[0] += foot.waiting() ? 1 : 0;
-            helper.assertTrue(Math.abs(place(foot, one).y) < 1e-3, "they fall, at " + place(foot, one));
+            helper.assertTrue(place(foot, one).y > -1e-3 && place(foot, one).y < 0.6, "they fall, at " + place(foot, one));
         }).thenExecute(() -> {
             helper.assertTrue(waited[0] >= 18 && waited[0] <= 44, "it waited " + waited[0] + " ticks");
             helper.assertTrue(Math.abs(foot.joints().at("bar", level.getGameTime()) + 170) < 1e-6, "it must get there in the end");

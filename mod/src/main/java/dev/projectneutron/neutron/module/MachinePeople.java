@@ -240,11 +240,11 @@ public final class MachinePeople {
             if (way == null && stuck.get(one) == Trouble.AN_EDGE) {
                 continue;   // no ground anywhere near: nobody may stop a machine for ever from a perch
             }
-            way = way != null ? way : Moved.nearestRoom(blocks, free, solid, person, REACH);
             for (double up = REACH; way == null && up <= HIGHEST; up += 0.5) {   // shut in on all sides: on top of it all
                 AABB there = person.move(0, up, 0);
-                way = free.test(there) && !Moved.cuts(solid, there) ? new Vec3(0, up, 0) : null;
+                way = ground.test(there) && !Moved.cuts(solid, there) ? new Vec3(0, up, 0) : null;
             }
+            way = way != null ? way : Moved.nearestRoom(blocks, free, solid, person, REACH);   // no ground at all: they were in the air before
             if (way == null) {
                 return null;
             }
