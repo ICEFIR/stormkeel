@@ -27,6 +27,7 @@ import fae_cherry
 import fae_decor
 import fae_flora
 import faction_blocks
+from ship_parts import solaric_cogs
 
 ROOT = Path(__file__).resolve().parent.parent
 MOD_ASSETS = ROOT / "mod" / "src" / "main" / "resources" / "assets" / "neutron"
@@ -427,7 +428,13 @@ def wide_pictures() -> dict[str, Any]:
     return {"pearl": pearl_tile.picture()}
 
 
+def texts() -> dict[str, str]:
+    """Files that are written as they are: meshes, and machines of many parts."""
+    return building_blocks.meshes() | solaric_cogs.files()
+
+
 WIDE_SIZE = {m.id: (16 * m.wide, 16 * m.wide) for m in building_blocks.BLOCKS if m.wide}
+MACHINE_SIZE = {name: (picture.shape[1], picture.shape[0]) for name, picture in solaric_cogs.pictures().items()}   # drawings that only a machine shows
 
 
 OWNED = Path("assets-src") / "building_blocks.json"
@@ -438,7 +445,7 @@ LANG = "assets/neutron/lang/en_us.json"
 def owned_by_building_blocks() -> dict[str, Any]:
     """All that the building blocks put into the mod: whole files, and entries in files shared with other content."""
     tiles = [f"assets/neutron/textures/block/{name}.png" for name in faction_blocks.shipped_tiles()]
-    return {"files": sorted([*building_blocks.files(), *building_blocks.meshes(), *tiles, *(f"assets/neutron/textures/block/{n}.png" for n in faction_blocks.joined_names()), *(f"assets/neutron/textures/block/{f}" for f in (*LAVA_FILES, *WATER_FILES)), *(f"assets/neutron/textures/block/{n}.png" for n in WIDE_SIZE)]), "tags": building_blocks.tags(), "names": sorted(building_blocks.names())}
+    return {"files": sorted([*building_blocks.files(), *texts(), *tiles, *(f"assets/neutron/textures/block/{n}.png" for n in faction_blocks.joined_names()), *(f"assets/neutron/textures/block/{f}" for f in (*LAVA_FILES, *WATER_FILES)), *(f"assets/neutron/textures/block/{n}.png" for n in (*WIDE_SIZE, *MACHINE_SIZE))]), "tags": building_blocks.tags(), "names": sorted(building_blocks.names())}
 
 
 def _member(value: Any) -> str:
@@ -471,7 +478,8 @@ def write_building_blocks(root: Path) -> None:
 
     for rel, data in building_blocks.files().items():
         write(rel, data)
-    for rel, text in building_blocks.meshes().items():
+    for rel, text in texts().items():
+        (base / rel).parent.mkdir(parents=True, exist_ok=True)
         (base / rel).write_text(text, encoding="utf-8")
     for name, tile in faction_blocks.shipped_tiles().items():
         path = base / "assets" / "neutron" / "textures" / "block" / f"{name}.png"
@@ -479,7 +487,7 @@ def write_building_blocks(root: Path) -> None:
         tile_image(tile).save(path)
     for name, data in (lava_files() | water_files()).items():
         (base / "assets" / "neutron" / "textures" / "block" / name).write_bytes(data)
-    for name, picture in wide_pictures().items():
+    for name, picture in (wide_pictures() | solaric_cogs.pictures()).items():
         _pil()[0].fromarray(picture).save(base / "assets" / "neutron" / "textures" / "block" / f"{name}.png", optimize=True)
     for name, draw in faction_blocks.JOINED.items():
         (base / "assets" / "neutron" / "textures" / "block" / f"{name}_joined.png").write_bytes(joined_file(draw))
@@ -510,7 +518,7 @@ def check_building_blocks(root: Path) -> list[str]:
         return [f"{OWNED} does not match scripts/building_blocks.py; {fix}"]
     errors = [f"{rel} is missing; {fix}" for rel in now["files"] if not (base / rel).is_file()]
     errors += [f"{rel} differs from the list; {fix}" for rel, data in building_blocks.files().items() if (base / rel).is_file() and json.loads((base / rel).read_text(encoding="utf-8")) != data]
-    for rel, wanted in building_blocks.meshes().items():
+    for rel, wanted in texts().items():
         there = (base / rel).read_text(encoding="utf-8") if (base / rel).is_file() else wanted
         if there.startswith(LFS_POINTER):
             errors.append(f"{rel} is not fetched, only its Git LFS pointer is here; run `{FETCH_MODELS}`")
@@ -1072,7 +1080,7 @@ def check_all(root: Path) -> list[str]:
     for png in tex_files:
         try:
             size = _png_dimensions(png)
-            allowed = (lava_size(png.stem),) if png.stem in LAVA else (water_size(png.stem),) if png.stem in WATER else (WIDE_SIZE[png.stem],) if png.stem in WIDE_SIZE else ((256, 256),) if png.stem in faction_blocks.joined_names() else ((16, 16), (32, 32))
+            allowed = (lava_size(png.stem),) if png.stem in LAVA else (water_size(png.stem),) if png.stem in WATER else (WIDE_SIZE[png.stem],) if png.stem in WIDE_SIZE else (MACHINE_SIZE[png.stem],) if png.stem in MACHINE_SIZE else ((256, 256),) if png.stem in faction_blocks.joined_names() else ((16, 16), (32, 32))
             if size not in allowed:
                 errors.append(f"{png.relative_to(root)}: expected {' or '.join(f'{w}x{h}' for w, h in allowed)} texture, got {size}")
         except Exception as exc:
