@@ -26,7 +26,7 @@ class ShotQueueTest {
         try (NativeSimBridge bridge = new NativeSimBridge(NativeSimBridge.INPUT_HEADER_SIZE + 64 * NativeSimBridge.COMMAND_SIZE, 1 << 16)) {
             ShieldCommands out = bridge.shields();
             for (int id = 1; id <= 40; id++) {
-                bridge.shieldsNow().place(id, 1, false, BlockPos.ZERO, NativeSimBridge.SHIELD_TYPE_BALANCED_HEX);
+                bridge.shieldsNow().place(id, 1, false, BlockPos.ZERO, ShieldSource.Maker.PROJECTOR, NativeSimBridge.SHIELD_TYPE_BALANCED_HEX);
                 bridge.shieldsNow().restore(id, 1.0f, 1.0f, 0.0f, 0.0f, false);
             }
             bridge.sendShieldsNow();

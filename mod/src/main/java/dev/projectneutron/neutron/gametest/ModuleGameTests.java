@@ -70,7 +70,7 @@ public final class ModuleGameTests {
 
     // --- A hull five blocks high whose south side carries the drum; shut blades lie on its deck and under its belly ---------
 
-    private static BlockPos side(GameTestHelper helper) {
+    static BlockPos side(GameTestHelper helper) {
         BlockPos at = helper.absolutePos(new BlockPos(2, 40, 2));
         ServerLevel level = helper.getLevel();
         for (int x = -16; x <= 16; x += 16) {
@@ -157,21 +157,21 @@ public final class ModuleGameTests {
         return foot.wing().grow(part.defaultBlockState(), false);
     }
 
-    private static void blade(GameTestHelper helper, ModuleFootEntity foot, int rows, boolean lower) {
+    static void blade(GameTestHelper helper, ModuleFootEntity foot, int rows, boolean lower) {
         for (int i = 0; i < rows; i++) {
             helper.assertTrue(foot.wing().grow(NeutronBlocks.FIORWING_ROW.get().defaultBlockState(), lower) == null, "row " + (i + 1) + " must grow");
         }
         helper.assertTrue(foot.wing().grow(NeutronBlocks.FIORWING_TIP.get().defaultBlockState(), lower) == null, "the tip must grow");
     }
 
-    private static ModuleFootEntity wing(GameTestHelper helper, BlockPos at, int rows) {
+    static ModuleFootEntity wing(GameTestHelper helper, BlockPos at, int rows) {
         ModuleFootEntity foot = foot(helper.getLevel(), at, Direction.SOUTH);
         blade(helper, foot, rows, false);
         return foot;
     }
 
     /** Redstone at the side of the drum, two blocks from the foot. */
-    private static void power(ServerLevel level, BlockPos foot, boolean on) {
+    static void power(ServerLevel level, BlockPos foot, boolean on) {
         level.setBlockAndUpdate(foot.offset(3, 0, 1), on ? Blocks.REDSTONE_BLOCK.defaultBlockState() : Blocks.AIR.defaultBlockState());
     }
 
@@ -729,7 +729,7 @@ public final class ModuleGameTests {
         }).thenSucceed();
     }
 
-    private static ServerSubLevel launch(GameTestHelper helper, BlockPos at) {
+    static ServerSubLevel launch(GameTestHelper helper, BlockPos at) {
         ServerLevel level = helper.getLevel();
         Set<BlockPos> all = new LinkedHashSet<>();
         BlockPos low = at.offset(-12, -14, -14), high = at.offset(12, 14, 12);
@@ -741,7 +741,7 @@ public final class ModuleGameTests {
         return ship(helper, SubLevelAssemblyHelper.assembleBlocks(level, at, all, new BoundingBox3i(low.getX(), low.getY(), low.getZ(), high.getX(), high.getY(), high.getZ())));
     }
 
-    private static void nothingLeft(GameTestHelper helper, BlockPos at) {
+    static void nothingLeft(GameTestHelper helper, BlockPos at) {
         ServerLevel level = helper.getLevel();
         int dropped = 0;
         for (Block part : new Block[] {NeutronBlocks.FIORWING_ROW.get(), NeutronBlocks.FIORWING_TIP.get(), NeutronBlocks.FAE_FOOT.get()}) {
@@ -856,7 +856,7 @@ public final class ModuleGameTests {
     }
 
     /** Back to the terrain, turned or not: the other way from a launch. */
-    private static void land(ServerLevel level, BlockPos from, BlockPos to, Rotation turned) {
+    static void land(ServerLevel level, BlockPos from, BlockPos to, Rotation turned) {
         List<BlockPos> all = new ArrayList<>();
         BlockPos.betweenClosed(from.offset(-14, -14, -14), from.offset(14, 14, 14)).forEach(p -> {
             if (!level.getBlockState(p).isAir()) {
@@ -935,5 +935,67 @@ public final class ModuleGameTests {
     @GameTest(template = "empty", batch = "module_lands_travel", timeoutTicks = 2000)
     public static void wingLandsTurnedOnTheWay(GameTestHelper helper) {
         landsIn(helper, "travel");
+    }
+
+    /**
+     * A shut wing lies across the border of a chunk, and one of the two chunks goes: that of its foot, or that of its outer rows. Beside a
+     * loaded chunk the game keeps it in memory, but nobody can reach it. Then both go, and come back from the disk. This happens at rest,
+     * when the wing is about to open, and on its way back. Once all is there again it must be whole.
+     */
+    @GameTest(template = "empty", batch = "module_half_unloaded", timeoutTicks = 8000)
+    public static void wingIsWholeAgainAfterHalfOfItWasUnloaded(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos near = helper.absolutePos(new BlockPos(2, 40, 2));
+        BlockPos at = new BlockPos((near.getX() >> 4 << 4) + 408, near.getY(), (near.getZ() >> 4 << 4) + 403);   // far from the chunks of all other tests
+        int x = at.getX() >> 4, z = at.getZ() >> 4;
+        ModuleFootEntity[] foot = new ModuleFootEntity[1];
+        Map<BlockPos, Map<Part, Fill>> shut = new HashMap<>();
+        level.setChunkForced(x, z, true);
+        whenOver(helper, () -> {
+            clear(level, at, 14);
+            for (int k = -3; k <= 2; k++) {
+                level.setChunkForced(x, z + k, false);
+            }
+        });
+        var steps = helper.startSequence().thenWaitUntil(() -> helper.assertTrue(level.isPositionEntityTicking(at), "its chunk must tick")).thenExecute(() -> foot[0] = wing(helper, at, 8))
+            .thenWaitUntil(() -> at(helper, foot[0], 0, "grown")).thenExecute(() -> {
+                shut.putAll(ledger(level, at));
+                helper.assertTrue(shut.keySet().stream().anyMatch(p -> p.getZ() >> 4 == z - 1) && shut.keySet().stream().anyMatch(p -> p.getZ() >> 4 == z), "it must lie in both chunks");
+            });
+        for (String gone : List.of("without its foot", "without its rows", "without both")) {
+            // A chunk two away from a forced one is still there, the next is not.
+            boolean both = gone.equals("without both"), footGoes = gone.equals("without its foot");
+            int stays = footGoes ? z - 1 : z, goes = footGoes ? z : z - 1, beyond = footGoes ? z - 3 : z + 2;
+            for (String phase : List.of("rest", "claim", "breath", "travel", "claim back", "travel back")) {
+                String what = gone + ", " + phase + ": ";
+                boolean back = phase.endsWith("back");
+                steps.thenExecute(() -> {
+                    if (!phase.equals("rest")) {
+                        power(level, at, true);
+                    }
+                });
+                if (back) {
+                    steps.thenWaitUntil(() -> at(helper, foot[0], 1, what + "open")).thenExecute(() -> power(level, at, false));
+                }
+                steps.thenWaitUntil(() -> helper.assertTrue(foot[0].getUpdateTag(level.registryAccess()).getString("phase").equals(phase.replace(" back", "")), what + "waiting for it")).thenExecute(() -> {
+                    level.setChunkForced(x, beyond, !both);
+                    level.setChunkForced(x, z, false);
+                }).thenWaitUntil(() -> {
+                    helper.assertTrue(level.getChunkSource().getChunkNow(x, goes) == null, what + "one half must go");
+                    helper.assertTrue(both ? foot[0].isRemoved() : level.getChunkSource().getChunkNow(x, stays) != null, what + (both ? "and be unloaded for good" : "and the other stay"));
+                }).thenExecuteAfter(40, () -> {
+                    helper.assertTrue(level.getChunkSource().getChunkNow(x, goes) == null && (level.getChunkSource().getChunkNow(x, stays) == null) == both, what + "nobody may load it meanwhile");
+                    level.setChunkForced(x, z, true);
+                    level.setChunkForced(x, beyond, false);
+                }).thenWaitUntil(() -> helper.assertTrue(level.isPositionEntityTicking(at) && level.isLoaded(at.north(16)), what + "all must be back")).thenExecute(() -> {
+                    ModuleFootEntity now = (ModuleFootEntity) level.getBlockEntity(at);
+                    helper.assertTrue(both == (now != foot[0]), what + "the foot must be " + (both ? "a new one" : "the same"));
+                    foot[0] = now;
+                    power(level, at, false);
+                }).thenExecuteAfter(4, () -> {}).thenWaitUntil(() -> at(helper, foot[0], 0, what + "shut again"))
+                    .thenExecute(() -> helper.assertTrue(ledger(level, at).equals(shut), what + "every part must have its cells again"));
+            }
+        }
+        steps.thenSucceed();
     }
 }

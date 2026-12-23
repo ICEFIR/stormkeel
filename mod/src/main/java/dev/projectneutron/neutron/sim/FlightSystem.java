@@ -24,7 +24,6 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
-import java.lang.management.ManagementFactory;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -125,13 +124,15 @@ final class FlightSystem {
     private final List<Find> finds = new ArrayList<>();
     /** The first bodies on a way, the last of them on top. */
     private final PriorityQueue<Find> first = new PriorityQueue<>(MOST_FINDS + 1, IN_TIME.reversed());
-    private final NearShields shields = new NearShields(ShieldTuning.SHIPPED.radius(), MOST_FOR_SHIELDS);
+    private final NearShields shields = new NearShields(MOST_FOR_SHIELDS);
     /** Where bodies are in this tick. */
     private final Map<ServerLevel, NearBodies> bodies = new HashMap<>();
     private NativeSimBridge.SimEvent place;
     private double seenTo;
     private boolean ends;
-    private FlightWork work = new FlightWork(0, 0);
+    private FlightWork work = new FlightWork(0, 0, 0, 0);
+    private int waysSearched;
+    private int blocksWalked;
     private long workNanos;
     private long lastWorkNanos;
 
@@ -170,11 +171,6 @@ final class FlightSystem {
         return work;
     }
 
-    /** Time of this thread alone: while other programs have its processor it stands still. */
-    private static long clock() {
-        return ManagementFactory.getThreadMXBean().getCurrentThreadCpuTime();
-    }
-
     /** Everything rounds in the air cost the game in the last tick, without what Rust did. */
     long lastWorkMicros() {
         return lastWorkNanos / 1000L;
@@ -184,9 +180,11 @@ final class FlightSystem {
 
     /** @param runs false while the game is frozen; then every round stands still, and nothing is launched */
     void queue(NativeSimBridge bridge, boolean runs) {
-        long start = clock();
+        long start = System.nanoTime();
         allowed.clear();
         broken.clear();
+        waysSearched = 0;
+        blocksWalked = 0;
         if (runs) {
             if (!ways.isEmpty() && bridge.shields().room() < NativeSimBridge.MAX_COMMANDS_PER_TICK / 2) {
                 manager.sendFullBatch();
@@ -212,9 +210,9 @@ final class FlightSystem {
             }
         }
         ways.clear();
-        work = new FlightWork(bodies.values().stream().mapToInt(NearBodies::asked).sum(), lookedAt());
+        work = new FlightWork(waysSearched, blocksWalked, bodies.values().stream().mapToInt(NearBodies::asked).sum(), lookedAt());
         bodies.clear();
-        workNanos = clock() - start;
+        workNanos = System.nanoTime() - start;
     }
 
     private int spaceOf(ServerLevel level) {
@@ -265,6 +263,8 @@ final class FlightSystem {
         LoadedTerrain terrain = new LoadedTerrain(level);
         double end = terrain.look(way.from, way.to, (pos, state, hit, share) -> findBlock(round, terrain, pos, state, hit, share));
         seenTo = Math.min(seenTo, end);
+        waysSearched++;
+        blocksWalked += terrain.walked();
         findBodies(round, way, level);
         finds.sort(IN_TIME);
         if (finds.size() > MOST_FINDS) {
@@ -475,12 +475,12 @@ final class FlightSystem {
 
     /** Changes the world. Only when no answer of Rust is being read, as an explosion may ask shields. */
     void carryOut() {
-        long start = clock();
+        long start = System.nanoTime();
         List<Runnable> now = new ArrayList<>(answered);
         now.addAll(decided);
         answered.clear();
         decided.clear();
         now.forEach(Runnable::run);
-        lastWorkNanos = workNanos + clock() - start;
+        lastWorkNanos = workNanos + System.nanoTime() - start;
     }
 }

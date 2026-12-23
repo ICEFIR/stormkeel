@@ -48,7 +48,6 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -66,6 +65,8 @@ import java.util.stream.IntStream;
 @PrefixGameTestTemplate(false)
 public final class FlightGameTests {
     private static final int DECK_GUN = 1;
+    /** So many blocks a way of one tick leads through at most. */
+    private static final int MOST_BLOCKS = 32;
     private static final int ARMOUR_PIERCING = 1;
     private static final BlockState GLASS = Blocks.GLASS.defaultBlockState();
     private static final BlockState IRON = Blocks.IRON_BLOCK.defaultBlockState();
@@ -231,7 +232,10 @@ public final class FlightGameTests {
         }).thenExecuteAfter(1, () -> landed(helper, 1)).thenWaitUntil(() -> landed(helper)).thenSucceed();
     }
 
-    /** As many as there may be, all at a wall at once. Says what they cost; the limit is what still leaves room for a battle. */
+    /**
+     * As many as there may be, all at a wall at once. Each is searched for once in a tick, along its own way and no more. The time
+     * is only told, as that of a busy machine proves nothing.
+     */
     @GameTest(template = "empty", batch = "flight_many", timeoutTicks = 1200)
     public static void aFullSkyOfShells(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
@@ -239,6 +243,7 @@ public final class FlightGameTests {
         List<BlockPos> wall = BlockPos.betweenClosedStream(muzzle.offset(40, -16, -16), muzzle.offset(42, 15, 15)).map(BlockPos::immutable).toList();
         List<Launch.Result> results = new ArrayList<>();
         List<Long> micros = new ArrayList<>();
+        List<FlightWork> work = new ArrayList<>();
         ticking(helper, muzzle).thenExecute(() -> {
             wall.forEach(at -> level.setBlock(at, GLASS, Block.UPDATE_CLIENTS));
             for (int y = -16; y < 16; y++) {
@@ -254,16 +259,25 @@ public final class FlightGameTests {
             helper.assertTrue(results.size() == 1025 && !results.getLast().flew(), "but there is no room for it in the air");
         }).thenWaitUntil(() -> {
             micros.add(NeutronSimManager.getInstance().lastFlightMicros());
+            work.add(NeutronSimManager.getInstance().lastFlightWork());
             landed(helper);
         }).thenExecute(() -> {
             long left = wall.stream().filter(at -> level.getBlockState(at).is(Blocks.GLASS)).count();
-            Neutron.LOGGER.info("1024 shells in the air took, in us for each tick: {}; {} blocks of glass are left", micros, left);
+            Neutron.LOGGER.info("1024 shells in the air took, in us for each tick: {}, for {}; {} blocks of glass are left", micros, work, left);
             // A shell falls by half a block on its way, so a few meet a hole that another one made.
             helper.assertTrue(left > 900 && left < 1124, "each must break about two blocks, " + left + " of 3072 are left");
-            long[] sorted = micros.stream().mapToLong(Long::longValue).sorted().toArray();
-            helper.assertTrue(sorted[sorted.length / 2] < 10_000L, "too slow, in us for each tick: " + Arrays.toString(sorted));
+            assertNoWorkTwice(helper, work, 1024);
             wall.forEach(at -> level.setBlock(at, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS));
         }).thenSucceed();
+    }
+
+    /** Also that anything was counted at all: a counter that nobody feeds proves nothing. */
+    private static void assertNoWorkTwice(GameTestHelper helper, List<FlightWork> work, int shells) {
+        int ways = work.stream().mapToInt(FlightWork::ways).sum();
+        helper.assertTrue(ways >= 2 * shells && work.stream().mapToInt(FlightWork::blocks).sum() >= ways && work.stream().mapToInt(FlightWork::asked).sum() > 0, "what " + shells + " shells did must be counted: " + work);
+        helper.assertTrue(work.stream().allMatch(done -> done.ways() <= shells), "each shell must be searched for once in a tick: " + work);
+        helper.assertTrue(work.stream().allMatch(done -> done.blocks() <= MOST_BLOCKS * done.ways()), "each only along its own way: " + work);
+        helper.assertTrue(work.stream().allMatch(done -> done.asked() <= 64), "bodies must be asked for once in each section and not for each shell: " + work);
     }
 
     /** Players are told what a shell hit, where, and what it did there. */
@@ -560,7 +574,7 @@ public final class FlightGameTests {
 
     /**
      * A dense crowd in the way of a full sky of shells: each body is hit once by each, and no tick takes too long. What makes it
-     * long is a search of the crowd for every shell, so searches and looks are counted; the time is only that of this thread.
+     * long is a search of the crowd for every shell, so searches and looks are counted. The time is only told, see {@link #aFullSkyOfShells}.
      */
     @GameTest(template = "empty", batch = "flight_crowd", timeoutTicks = 1200)
     public static void aDenseCrowdIsHitWholeAndInTime(GameTestHelper helper) {
@@ -594,7 +608,7 @@ public final class FlightGameTests {
             helper.assertTrue(work.stream().mapToInt(FlightWork::lookedAt).sum() >= shells * crowd.size(), "each shell must have looked at each body: " + work);
             // Once for each section with a shell in it, of which there are a handful at most. One way may go over the 40,000 looks that all have.
             helper.assertTrue(work.stream().allMatch(done -> done.asked() <= 8 && done.lookedAt() <= 40_000 + 2 * crowd.size()), "the crowd must not be searched anew for every shell: " + work);
-            helper.assertTrue(micros.stream().mapToLong(Long::longValue).max().orElse(0) < 50_000L, "a tick took too long, in us: " + micros);
+            assertNoWorkTwice(helper, work, shells);
         }).thenSucceed();
     }
 

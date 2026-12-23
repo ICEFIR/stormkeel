@@ -25,7 +25,7 @@ class ShieldWayTest {
     private static NativeSimBridge.SimEvent decide(Vec3[] seen) {
         try (NativeSimBridge bridge = new NativeSimBridge(8192, 8192)) {
             ShieldCommands out = bridge.shields();
-            out.place(1, 1, true, BlockPos.ZERO, NativeSimBridge.SHIELD_TYPE_BALANCED_HEX);
+            out.place(1, 1, true, BlockPos.ZERO, ShieldSource.Maker.PROJECTOR, NativeSimBridge.SHIELD_TYPE_BALANCED_HEX);
             out.restore(1, 1.0f, 1.0f, 0.0f, 0.0f, false);
             out.shot(0, NativeSimBridge.DMG_KINETIC_AP, 5.0f, 1.0f);
             int pieces = seen.length - 1;

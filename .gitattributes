@@ -1,3 +1,8 @@
+# The same line ends on every system. Windows would otherwise check out CRLF, and files that are built into the native
+# library (config/balance) would differ from those on Linux.
+*           text=auto eol=lf
+*.bat       -text
+
 # Selective Git LFS (Cloudflare R2 public-read / auth-write Worker via .lfsconfig).
 #
 # ONLY heavy studio/authoring, 3D model, HDR, raw audio, and video binaries go to R2 LFS ($0 egress, anonymous public pull).
