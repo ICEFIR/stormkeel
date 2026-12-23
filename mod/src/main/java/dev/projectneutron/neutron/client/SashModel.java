@@ -46,7 +46,7 @@ public record SashModel(boolean curtains) implements IUnbakedGeometry<SashModel>
         }
     }
 
-    enum Part { FRAME, GLASS, CURTAIN }
+    enum Part { FRAME, GLASS, GLINT, CURTAIN }
 
     /** In sixteenths, seen from outside: x to the right, y up, z out of the room. */
     record Box(Part part, double x0, double y0, double z0, double x1, double y1, double z1) {}
@@ -54,14 +54,14 @@ public record SashModel(boolean curtains) implements IUnbakedGeometry<SashModel>
     @Override
     public BakedModel bake(IGeometryBakingContext context, ModelBaker baker, Function<Material, TextureAtlasSprite> sprites, ModelState state, ItemOverrides overrides) {
         Function<String, TextureAtlasSprite> sprite = name -> sprites.apply(context.getMaterial(name));
-        return new Baked(sprite.apply("frame"), sprite.apply("glass"), curtains ? sprite.apply("curtain") : null, context.getTransforms());
+        return new Baked(sprite.apply("frame"), sprite.apply("glass"), sprite.apply("glint"), curtains ? sprite.apply("curtain") : null, context.getTransforms());
     }
 
-    /** The parts of one block. `joined` says on which sides, and across which corners, the window goes on. */
-    static List<Box> boxes(int joined, boolean curtains) {
+    /** The parts of one block. `joined` says on which sides, and across which corners, the window goes on, and `hung` on which sides its curtain does; -1 for none. */
+    static List<Box> boxes(int joined, int hung) {
         boolean left = (joined & LEFT) != 0, right = (joined & RIGHT) != 0, up = (joined & UP) != 0, down = (joined & DOWN) != 0;
         List<Box> boxes = new ArrayList<>();
-        boxes.add(new Box(Part.GLASS, 0, 0, 8.99, 16, 16, 9));
+        boxes.add(new Box(left || up ? Part.GLASS : Part.GLINT, 0, 0, 8.99, 16, 16, 9));
         double x0 = left ? 0 : 2, x1 = right ? 16 : 14;
         // sides: a frame where the window ends, else half of a bar that the next block completes
         boxes.add(left ? new Box(Part.FRAME, 0, 0, 8.5, 0.5, 16, 9.5) : new Box(Part.FRAME, 0, 0, 8, 2, 16, 10));
@@ -80,14 +80,14 @@ public record SashModel(boolean curtains) implements IUnbakedGeometry<SashModel>
         // bars; the level one is a little thinner, so the two never lie in one plane
         boxes.add(new Box(Part.FRAME, 7.5, down ? 0 : 2, 8.5, 8.5, up ? 16 : 14, 9.5));
         boxes.add(new Box(Part.FRAME, left ? 0.5 : 2, 7.5, 8.6, right ? 15.5 : 14, 8.5, 9.4));
-        if (curtains) {
-            if (!left) {
+        if (hung >= 0) {
+            if ((hung & LEFT) == 0) {
                 boxes.add(new Box(Part.CURTAIN, 0, 0, 5.5, 4.5, 16, 6.5));
             }
-            if (!right) {
+            if ((hung & RIGHT) == 0) {
                 boxes.add(new Box(Part.CURTAIN, 11.5, 0, 5.5, 16, 16, 6.5));
             }
-            if (!up) {
+            if ((hung & UP) == 0) {
                 boxes.add(new Box(Part.CURTAIN, 0, 12.5, 5.2, 16, 16, 6.8));
             }
         }
@@ -101,19 +101,20 @@ public record SashModel(boolean curtains) implements IUnbakedGeometry<SashModel>
     }
 
     static final class Baked implements IDynamicBakedModel {
-        private static final ModelProperty<Integer> JOINED = new ModelProperty<>();
+        private static final ModelProperty<Integer> JOINED = new ModelProperty<>(), HUNG = new ModelProperty<>();
         private static final ChunkRenderTypeSet LAYERS = ChunkRenderTypeSet.of(RenderType.solid(), RenderType.translucent());
 
-        private record Look(Direction facing, int joined, boolean glass) {}
+        private record Look(Direction facing, int joined, int hung, boolean glass) {}
 
-        private final TextureAtlasSprite frame, glass;
+        private final TextureAtlasSprite frame, glass, glint;
         private final @Nullable TextureAtlasSprite curtain;
         private final ItemTransforms transforms;
         private final Map<Look, List<BakedQuad>> drawn = new ConcurrentHashMap<>();
 
-        Baked(TextureAtlasSprite frame, TextureAtlasSprite glass, @Nullable TextureAtlasSprite curtain, ItemTransforms transforms) {
+        Baked(TextureAtlasSprite frame, TextureAtlasSprite glass, TextureAtlasSprite glint, @Nullable TextureAtlasSprite curtain, ItemTransforms transforms) {
             this.frame = frame;
             this.glass = glass;
+            this.glint = glint;
             this.curtain = curtain;
             this.transforms = transforms;
         }
@@ -123,11 +124,15 @@ public record SashModel(boolean curtains) implements IUnbakedGeometry<SashModel>
             Direction right = right(state.getValue(SashWindowBlock.FACING)), left = right.getOpposite();
             BlockPos above = pos.above(), below = pos.below();
             BlockPos[] around = {pos.relative(left), pos.relative(right), above, below, above.relative(left), above.relative(right), below.relative(left), below.relative(right)};
-            int joined = 0;
+            int joined = 0, hung = 0;
             for (int i = 0; i < around.length; i++) {
-                joined |= SashWindowBlock.joins(state, level.getBlockState(around[i])) ? 1 << i : 0;
+                BlockState other = level.getBlockState(around[i]);
+                if (SashWindowBlock.joins(state, other)) {
+                    joined |= 1 << i;
+                    hung |= other.getValue(SashWindowBlock.CURTAIN) == state.getValue(SashWindowBlock.CURTAIN) ? 1 << i : 0;
+                }
             }
-            return data.derive().with(JOINED, joined).build();
+            return data.derive().with(JOINED, joined).with(HUNG, hung).build();
         }
 
         /** The right hand of whoever looks at the window from outside. */
@@ -145,32 +150,45 @@ public record SashModel(boolean curtains) implements IUnbakedGeometry<SashModel>
             if (side != null) {
                 return List.of();
             }
-            Direction facing = state == null ? Direction.SOUTH : state.getValue(SashWindowBlock.FACING);
-            int joined = data.has(JOINED) ? data.get(JOINED) : 0;
+            Direction facing = state == null ? Direction.NORTH : state.getValue(SashWindowBlock.FACING);
+            int joined = data.has(JOINED) ? data.get(JOINED) : 0, hung = curtain == null ? -1 : data.has(HUNG) ? data.get(HUNG) : 0;
             if (type != null) {
-                return drawn.computeIfAbsent(new Look(facing, joined, type == RenderType.translucent()), this::draw);
+                return drawn.computeIfAbsent(new Look(facing, joined, hung, type == RenderType.translucent()), this::draw);
             }
-            List<BakedQuad> all = new ArrayList<>(drawn.computeIfAbsent(new Look(facing, joined, false), this::draw));   // items, and cracks while it is broken
-            all.addAll(drawn.computeIfAbsent(new Look(facing, joined, true), this::draw));
+            List<BakedQuad> all = new ArrayList<>(drawn.computeIfAbsent(new Look(facing, joined, hung, false), this::draw));   // items, and cracks while it is broken
+            all.addAll(drawn.computeIfAbsent(new Look(facing, joined, hung, true), this::draw));
             return all;
         }
 
         private List<BakedQuad> draw(Look look) {
             List<BakedQuad> quads = new ArrayList<>();
-            for (Box box : boxes(look.joined, curtain != null)) {
-                if (look.glass == (box.part == Part.GLASS)) {
+            for (Box box : boxes(look.joined, look.hung)) {
+                if (look.glass == clear(box.part)) {
                     draw(box, look.facing, quads);
                 }
             }
             return List.copyOf(quads);
         }
 
+        private static boolean clear(Part part) {
+            return part == Part.GLASS || part == Part.GLINT;
+        }
+
+        private TextureAtlasSprite sprite(Part part) {
+            return switch (part) {
+                case FRAME -> frame;
+                case GLASS -> glass;
+                case GLINT -> glint;
+                case CURTAIN -> curtain;
+            };
+        }
+
         private void draw(Box box, Direction facing, List<BakedQuad> quads) {
-            TextureAtlasSprite sprite = box.part == Part.GLASS ? glass : box.part == Part.CURTAIN ? curtain : frame;
+            TextureAtlasSprite sprite = sprite(box.part);
             double[] low = {box.x0, box.y0, box.z0}, high = {box.x1, box.y1, box.z1};
             Direction[] axes = {right(facing), Direction.UP, facing};
             for (int axis = 0; axis < 3; axis++) {
-                if (box.part == Part.GLASS && axis != 2) {
+                if (clear(box.part) && axis != 2) {
                     continue;   // a pane shows no edges
                 }
                 int s = axis == 0 ? 2 : 0, t = axis == 1 ? 2 : 1;

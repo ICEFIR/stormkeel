@@ -98,7 +98,7 @@ BLOCKS: tuple[Material, ...] = (
     Material("blossom_lamp", "Blossom Lamp", ("block",), _r(4, "NRN", "RGR", "NRN", N="gold_nugget", R=CRYSTAL, G="glowstone"), light=15),
     Material("brass_plate", "Brass Plate", (*FAMILY, "upright_slab", "wall"), _r(8, "CCC", "CNC", "CCC", C="copper_ingot", N="gold_nugget"), stone_tool=True),
     Material("brass_window", "Brass Window", ("block", "pane"), _r(4, "PGP", "GLG", "PGP", P=f"{NS}:brass_plate", G="glass", L="glowstone_dust"), pane_edge="brass_plate", light=13),
-    Material("sash_window", "Sash Window", ("block",), _r(6, "PGP", "GGG", "PGP", P="stripped_birch_log", G="glass"), "sash", tool="axe", clear=True),
+    Material("sash_window", "Sash Window", ("block",), _r(6, "PGP", "GGG", "PGP", P="birch_planks", G="glass"), "sash", tool="axe", clear=True),
     Material("brass_sash_window", "Brass Sash Window", ("block",), _r(6, "PGP", "GGG", "PGP", P=f"{NS}:brass_plate", G="glass"), "sash", clear=True),
     Material("red_canvas", "Red Canvas", ("block", "slab", "upright_slab"), _r(8, "WWW", "WSW", "WWW", W="red_wool", S="string"), tool="axe"),
     Material("crimson_canvas", "Crimson Canvas", ("block",), _r(8, "CCC", "CDC", "CCC", C=f"{NS}:red_canvas", D="black_dye"), tool="axe"),
@@ -281,7 +281,7 @@ def _cube(m: Material) -> tuple[Json, dict[str, Json]]:
         return {"variants": {f"facing={side},form={form}": _use(f"{m.id}_{form}", 0, 90 * i) for i, side in enumerate(_SIDES) for form in NET_FORMS}}, {f"{m.id}_{form}": _net_model(form) for form in NET_FORMS}
     if m.cube == "sash":   # the model turns with `facing` and joins its neighbours; see `client/SashModel.java`
         frame = _tex("sash_paint" if m.id == "sash_window" else "sash_brass")
-        skin = lambda c: {"frame": frame, "glass": _tex("sash_glass"), "particle": frame} | ({} if c == "none" else {"curtain": _tex(f"curtain_{c}")})
+        skin = lambda c: {"frame": frame, "glass": _tex("sash_glass"), "glint": _tex("sash_glint"), "particle": frame} | ({} if c == "none" else {"curtain": _tex(f"curtain_{c}")})
         return {"variants": {f"curtain={c}": _use(f"{m.id}_{c}") for c in CURTAINS}}, {f"{m.id}_{c}": {"parent": "minecraft:block/block", "loader": f"{NS}:sash", "textures": skin(c)} for c in CURTAINS}
     if m.cube == "rune":
         models = {}

@@ -4,6 +4,7 @@
   "textures": {
     "frame": "neutron:block/sash_brass",
     "glass": "neutron:block/sash_glass",
+    "glint": "neutron:block/sash_glint",
     "particle": "neutron:block/sash_brass",
     "curtain": "neutron:block/curtain_blue"
   }

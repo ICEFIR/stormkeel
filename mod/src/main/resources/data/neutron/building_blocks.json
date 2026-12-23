@@ -2770,15 +2770,15 @@
     "neutron:sash_window": {
       "width": 3,
       "grid": [
-        "minecraft:stripped_birch_log",
+        "minecraft:birch_planks",
         "minecraft:glass",
-        "minecraft:stripped_birch_log",
+        "minecraft:birch_planks",
         "minecraft:glass",
         "minecraft:glass",
         "minecraft:glass",
-        "minecraft:stripped_birch_log",
+        "minecraft:birch_planks",
         "minecraft:glass",
-        "minecraft:stripped_birch_log"
+        "minecraft:birch_planks"
       ],
       "result": "neutron:sash_window",
       "count": 6

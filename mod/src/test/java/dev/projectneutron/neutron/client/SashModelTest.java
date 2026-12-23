@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import dev.projectneutron.neutron.client.SashModel.Box;
 import dev.projectneutron.neutron.client.SashModel.Part;
 import java.util.List;
+import java.util.function.ToLongFunction;
 import net.minecraft.core.Direction;
 import org.junit.jupiter.api.Test;
 
@@ -18,7 +19,7 @@ class SashModelTest {
     @Test
     void theFrameRunsOnlyWhereTheWindowEnds() {
         for (int joined = 0; joined < 256; joined++) {
-            List<Box> boxes = SashModel.boxes(joined, true);
+            List<Box> boxes = SashModel.boxes(joined, joined & 15);
             for (Box b : boxes) {
                 assertTrue(0 <= b.x0() && b.x0() < b.x1() && b.x1() <= 16 && 0 <= b.y0() && b.y0() < b.y1() && b.y1() <= 16 && 0 <= b.z0() && b.z0() < b.z1() && b.z1() <= 16, joined + ": " + b);
             }
@@ -37,7 +38,7 @@ class SashModelTest {
     @Test
     void noTwoPartsShowInOnePlane() {
         for (int joined = 0; joined < 256; joined++) {
-            List<Box> boxes = SashModel.boxes(joined, true);
+            List<Box> boxes = SashModel.boxes(joined, joined & 15);
             for (Box a : boxes) {
                 for (Box b : boxes) {
                     boolean overlap = Math.min(a.x1(), b.x1()) > Math.max(a.x0(), b.x0()) && Math.min(a.y1(), b.y1()) > Math.max(a.y0(), b.y0());
@@ -45,6 +46,15 @@ class SashModelTest {
                 }
             }
         }
+    }
+
+    /** A curtain hangs as a complete pair, also beside one of another colour in the same window. */
+    @Test
+    void curtainsHangInPairs() {
+        ToLongFunction<Integer> pieces = hung -> SashModel.boxes(SashModel.LEFT | SashModel.RIGHT, hung).stream().filter(b -> b.part() == Part.CURTAIN).count();
+        assertEquals(3, pieces.applyAsLong(0));
+        assertEquals(1, pieces.applyAsLong(SashModel.LEFT | SashModel.RIGHT));
+        assertEquals(0, pieces.applyAsLong(-1));
     }
 
     @Test
