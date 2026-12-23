@@ -49,6 +49,7 @@ final class ShieldLook {
     private float since;
     private float strength;
     private Vector3f failsFrom;
+    private float rest;
     // Used again and again, as it draws many pieces.
     private final Vector3f middle = new Vector3f();
     private final Vector3f flat = new Vector3f();
@@ -114,9 +115,11 @@ final class ShieldLook {
 
     /**
      * @param eye     where the player looks from, in radii from the middle
+     * @param rest    how bright it is at rest, 1 by day; at night less light is enough to see it
      * @param crystal its colour, for a shape that has none of its own
      */
-    void draw(Canvas canvas, Vector3f eye, ShieldShape shape, float[] crystal, float now) {
+    void draw(Canvas canvas, Vector3f eye, ShieldShape shape, float rest, float[] crystal, float now) {
+        this.rest = rest;
         float age = now - since;
         if (phase == Phase.RISING && age >= RISE_S) {
             enter(Phase.UP, now);
@@ -194,13 +197,17 @@ final class ShieldLook {
         turn(plate, angle, out.set(patch.out()));
         float seen = facing(eye, middle, out);
         float rim = (1.0f - Math.abs(seen)) * (1.0f - Math.abs(seen));
-        float rest = switch (patch.kind()) {
+        float calm = rest * switch (patch.kind()) {
             case TILE -> (shape.tile() + shape.rim() * rim * rim) * (0.6f + 0.8f * chance);
-            case EDGE -> shape.edge() * (0.5f + rim) + 0.4f * glow;
-            case RUNE -> shape.rune() + 0.5f * glow;
+            case EDGE -> shape.edge() * (0.5f + rim);
+            case RUNE -> shape.rune();
+        } + glow * switch (patch.kind()) {
+            case TILE -> 0.0f;
+            case EDGE -> 0.4f;
+            case RUNE -> 0.5f;
         };
         float dim = eye.lengthSquared() < 1.0f ? 0.45f : 1.0f; // a hit must not blind the crew
-        float alpha = left * (rest * unrest(weakness, chance, now) + extra * (tile ? 0.35f + 0.65f * rim : 0.8f) + 0.95f * light * dim);
+        float alpha = left * (calm * unrest(weakness, chance, now) + extra * (tile ? 0.35f + 0.65f * rim : 0.8f) + 0.95f * light * dim);
         if (alpha <= NOTHING) {
             return;
         }

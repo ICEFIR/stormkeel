@@ -25,7 +25,7 @@ class ShieldDomesTest {
         Dome dome = new Dome(1, 0L, 0f, 0f, 0f, 7.5f, 0, ShieldPeople.PLAIN, NeutronShieldsPayload.STRENGTH_STEPS);
         ShieldLook look = new ShieldLook(1, dome.step(), false, 0f);
         look.strength(NeutronShieldsPayload.STEP_BROKEN, 1f); // as it fails nearly every tile is lit
-        ShieldDomes.draw(bounds, new Matrix4f(), look, dome, cam, center, new Vec3(0, 0, 1), new Vec3(0, 1, 0), new Vec3(-1, 0, 0), 1f);
+        ShieldDomes.draw(bounds, new Matrix4f(), look, 1f, dome, cam, center, new Vec3(0, 0, 1), new Vec3(0, 1, 0), new Vec3(-1, 0, 0), 1f);
 
         assertTrue(bounds.vertices.size() > 2000);
         assertEquals(15.0, bounds.size(1), 0.2);

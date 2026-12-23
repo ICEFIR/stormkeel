@@ -25,6 +25,8 @@ class ShieldLookTest {
         double lightBelow;
     }
 
+    private static float daylight = 1;
+
     private static Seen see(ShieldLook look, Vector3f eye, float now) {
         return see(look, eye, now, ShieldPeople.PLAIN);
     }
@@ -44,7 +46,7 @@ class ShieldLookTest {
             seen.brightest = Math.max(seen.brightest, alpha);
             seen.lightLeft += a.x < 0 ? alpha : 0;
             seen.lightBelow += a.y < 0 ? alpha : 0;
-        }, eye, ShieldShape.of(people, 10), new float[] {0.2f, 0.9f, 1f}, now);
+        }, eye, ShieldShape.of(people, 10), daylight, new float[] {0.2f, 0.9f, 1f}, now);
         return seen;
     }
 
@@ -53,6 +55,16 @@ class ShieldLookTest {
         ShieldLook look = new ShieldLook(3, FULL, false, 0);
         assertTrue(see(look, OUTSIDE, 1).brightest < 0.25);
         assertTrue(see(look, new Vector3f(), 1).brightest < 0.03, "from the middle there is no rim");
+        double day = see(look, OUTSIDE, 1).brightest;
+        look.hit(LEFT, 1);
+        double hit = see(look, OUTSIDE, 1.05f).brightest;
+        daylight = 0.5f;
+        try {
+            assertEquals(hit, see(look, OUTSIDE, 1.05f).brightest, 0.1, "a hit is as bright at night");
+            assertEquals(0.5 * day, see(new ShieldLook(3, FULL, false, 0), OUTSIDE, 1).brightest, 1.0e-3);
+        } finally {
+            daylight = 1;
+        }
     }
 
     @Test

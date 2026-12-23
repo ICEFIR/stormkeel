@@ -104,6 +104,7 @@ final class ShieldDomes {
         MultiBufferSource.BufferSource buffers = Minecraft.getInstance().renderBuffers().bufferSource();
         VertexConsumer out = buffers.getBuffer(Paint.LIGHT);
         float now = now();
+        float rest = 0.4f + 0.6f * level.getSkyDarken(event.getPartialTick().getGameTimeDeltaPartialTick(false)); // 0.2 at night, 1 by day
         for (Shown shown : SHOWN.values()) {
             Dome dome = shown.dome;
             Vec3 middle = inWorld(level, dome, 0, 0, 0);
@@ -115,7 +116,7 @@ final class ShieldDomes {
             Vec3 y = inWorld(level, dome, 0, 1, 0);
             Vec3 z = inWorld(level, dome, 0, 0, 1);
             if (x != null && y != null && z != null) {
-                draw(out, event.getPoseStack().last().pose(), shown.look, dome, eye, middle, x.subtract(middle), y.subtract(middle), z.subtract(middle), now);
+                draw(out, event.getPoseStack().last().pose(), shown.look, rest, dome, eye, middle, x.subtract(middle), y.subtract(middle), z.subtract(middle), now);
             }
         }
         buffers.endBatch(Paint.LIGHT);
@@ -126,7 +127,7 @@ final class ShieldDomes {
     }
 
     /** @param x how the first axis of its ship lies in the world; `y` and `z` the others */
-    static void draw(VertexConsumer out, Matrix4f pose, ShieldLook look, Dome dome, Vec3 eye, Vec3 middle, Vec3 x, Vec3 y, Vec3 z, float now) {
+    static void draw(VertexConsumer out, Matrix4f pose, ShieldLook look, float rest, Dome dome, Vec3 eye, Vec3 middle, Vec3 x, Vec3 y, Vec3 z, float now) {
         // From the camera on: a float cannot hold places far from the origin.
         Vec3 away = middle.subtract(eye);
         float radius = dome.radius();
@@ -142,7 +143,7 @@ final class ShieldDomes {
             for (Vector3f corner : new Vector3f[] {a, b, c, d}) {
                 out.addVertex(toCamera, corner.x, corner.y, corner.z).setColor(red, green, blue, alpha);
             }
-        }, from, ShieldShape.of(dome.people(), along), color(dome.shieldType()), now);
+        }, from, ShieldShape.of(dome.people(), along), rest, color(dome.shieldType()), now);
     }
 
     private static float[] color(int shieldType) {
