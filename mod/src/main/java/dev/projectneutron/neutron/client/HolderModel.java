@@ -2,15 +2,16 @@ package dev.projectneutron.neutron.client;
 
 import com.mojang.math.Transformation;
 import dev.projectneutron.neutron.flora.FaeDecor;
-import dev.projectneutron.neutron.flora.HolderBlock;
 import dev.projectneutron.neutron.flora.HolderEntity;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.block.BlockModelShaper;
 import net.minecraft.client.renderer.block.model.BakedQuad;
 import net.minecraft.client.resources.model.BakedModel;
+import net.minecraft.client.resources.model.ModelBakery;
 import net.minecraft.client.resources.model.ModelResourceLocation;
 import net.minecraft.core.Direction;
 import net.minecraft.resources.ResourceLocation;
@@ -30,13 +31,13 @@ final class HolderModel extends BakedModelWrapper<BakedModel> {
     private final List<FaeDecor.Slot> slots;
     private final Matrix4f turn;
     /** What spills over the edge as soon as a flower stands in it. */
-    private final BakedModel leaves;
+    private final @Nullable BakedModel leaves;
 
-    private HolderModel(BakedModel holder, BlockState state, BakedModel leaves) {
+    /** `angle` turns it from the north, to which it is drawn. */
+    HolderModel(BakedModel holder, List<FaeDecor.Slot> slots, float angle, @Nullable BakedModel leaves) {
         super(holder);
         this.leaves = leaves;
-        slots = ((HolderBlock) state.getBlock()).row.slots();
-        float angle = state.getOptionalValue(HorizontalDirectionalBlock.FACING).map(way -> 180 - way.toYRot()).orElse(0f);   // drawn as it looks north
+        this.slots = slots;
         turn = new Matrix4f().translate(0.5f, 0, 0.5f).rotateY((float) Math.toRadians(angle)).translate(-0.5f, 0, -0.5f);
     }
 
@@ -48,12 +49,23 @@ final class HolderModel extends BakedModelWrapper<BakedModel> {
         FaeDecor.holders().forEach(holder -> event.register(leaves(holder.getId())));
     }
 
+    /** The leaves of a holder, or null if they could not be loaded or baked: then it does without them. */
+    static @Nullable BakedModel leaves(Map<ModelResourceLocation, BakedModel> baked, ResourceLocation holder) {
+        BakedModel leaves = baked.get(leaves(holder));
+        return leaves == baked.get(ModelBakery.MISSING_MODEL_VARIANT) ? null : leaves;
+    }
+
     static void wrap(ModelEvent.ModifyBakingResult event) {
         for (var holder : FaeDecor.holders()) {
+            BakedModel leaves = leaves(event.getModels(), holder.getId());
             for (BlockState state : holder.get().getStateDefinition().getPossibleStates()) {
-                event.getModels().computeIfPresent(BlockModelShaper.stateToModelLocation(state), (at, model) -> new HolderModel(model, state, event.getModels().get(leaves(holder.getId()))));
+                event.getModels().computeIfPresent(BlockModelShaper.stateToModelLocation(state), (at, model) -> new HolderModel(model, holder.get().row.slots(), angle(state), leaves));
             }
         }
+    }
+
+    private static float angle(BlockState state) {
+        return state.getOptionalValue(HorizontalDirectionalBlock.FACING).map(way -> 180 - way.toYRot()).orElse(0f);
     }
 
     private static BakedModel of(BlockState flower) {
@@ -68,7 +80,9 @@ final class HolderModel extends BakedModelWrapper<BakedModel> {
     @Override
     public ChunkRenderTypeSet getRenderTypes(BlockState state, RandomSource random, ModelData data) {
         List<ChunkRenderTypeSet> types = new ArrayList<>(List.of(super.getRenderTypes(state, random, data)));
-        types.add(leaves.getRenderTypes(state, random, ModelData.EMPTY));
+        if (leaves != null) {
+            types.add(leaves.getRenderTypes(state, random, ModelData.EMPTY));
+        }
         shown(data).forEach(slot -> slot.forEach(flower -> types.add(of(flower).getRenderTypes(flower, random, ModelData.EMPTY))));
         return ChunkRenderTypeSet.union(types);
     }
@@ -81,7 +95,7 @@ final class HolderModel extends BakedModelWrapper<BakedModel> {
             return own;   // no neighbour hides a flower, so all of it comes with the faces that are always drawn
         }
         List<BakedQuad> quads = new ArrayList<>(own);
-        if (type == null || leaves.getRenderTypes(state, random, ModelData.EMPTY).contains(type)) {
+        if (leaves != null && (type == null || leaves.getRenderTypes(state, random, ModelData.EMPTY).contains(type))) {
             quads.addAll(QuadTransformers.applying(new Transformation(turn)).process(leaves.getQuads(state, null, random, ModelData.EMPTY, type)));
         }
         for (int i = 0; i < Math.min(slots.size(), shown.size()); i++) {

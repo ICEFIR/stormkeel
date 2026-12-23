@@ -717,8 +717,9 @@ def crown(size: str, place: str = "") -> list[Part]:
     else:
         parts = [_wood((2, 14), (4.4, 12), (2, 14), "bush"), *_heap((-1, 11.5), (3, 11), (1, 13), "blossoms"), *_heap((5, 16.5), (5, 12.5), (3.5, 16), "blossoms"), *_heap((3, 13.5), (4, 13.5), (-1.5, 9)), *_heap((4.5, 12.5), (10, 16), (4, 11.5), "blossoms"),
                  edge(8.5, 4, 1, 0), edge(8, 5, 0, 1), edge(8, 4, -1, 2), edge(8.5, 4, 1, 3), *lie(9, 16, 7.5), *lie(13.5, 12.5, 13), *_rim_blossom(9.5, 6, 2, 0), *_rim_blossom(9, 6, -1, 3)]
-    half = 11 if size == "large" else 8   # tips hang from the lower edge
-    parts += [b for k in range(4) for b in _hung(half - k % 2, 5 + k % 3, (11, 9, 13, 10)[k], turns=(k,))]
+    # Tips hang from the lower edge. No two of these distances add up to a block, and each place has its own, or strands of neighbours would lie in one plane and flicker.
+    halves = (11.2, 10.2, 10.9, 10.5) if size == "large" else (7.6, 7.0, 7.3, 6.6)
+    parts += [b for k in range(4) for b in _hung(halves[k] - {"": 0, "raised": 0.25, "seated": 0.5}[place], 5 + k % 3, (11, 9, 13, 10)[k], turns=(k,))]
     return raised(parts, {"": 0, "raised": 8, "seated": -4}[place])
 
 
@@ -746,10 +747,10 @@ def bell() -> list[Part]:
         square = lambda r: ((x - r, x + r), (z - r, z + r))
         (cx, cz), (bx, bz), (lx, lz) = square(cap), square(body), square(lip)
         return [*([up(cx, (y - 1, y), cz, "cup", y + 2)] if wide > 2.5 else []), up(bx, (y - 4, y - 1), bz, "cup", y), up(lx, (y - 5, y - 4), lz, "cup"), up((x - lip - 0.4, x + lip + 0.4), (y - 5.5, y - 5), (z - lip - 0.4, z + lip + 0.4), "heart")]
-    blades, thin, drop = ("blades", 0, 6), (7.4, 8.6), (7.5, 8.5)   # what hangs is a hair thinner than what it hangs from
+    blades, thin, drop = ("blades", 2, 6), (7.4, 8.6), (7.5, 8.5)   # what hangs is a hair thinner than what it hangs from
     return [up((5, 7), (0, 20), (7, 9), "stem"), up((6, 9), (20, 21.5), (7.2, 8.8), "stem"), up((8, 13), (21, 22.4), (7.3, 8.7), "stem"), up((12.5, 13.5), (17, 21.5), drop, "stem"),
             up((2, 5), (16.5, 17.7), thin, "stem"), up((1.5, 2.5), (13.4, 17), drop, "stem"), up((7, 9.4), (15.5, 16.7), thin, "stem"), up((8.7, 9.7), (11.4, 16), drop, "stem"),
-            *(Sheet((6, 0, 8), 0, 16, 10, blades, blades, quarter=k) for k in (0, 1)), *hung(13, 17, 8, 2.8), *hung(2, 14.5, 8, 2.1), *hung(9.2, 12.5, 8, 2.1), *_skirt(1, 8)]
+            *(Sheet((6, 0, 8), 0, 12, 10, blades, blades, quarter=k) for k in (0, 1)), *hung(13, 17, 8, 2.8), *hung(2, 14.5, 8, 2.1), *hung(9.2, 12.5, 8, 2.1), *_skirt(1, 8)]
 
 
 def spire() -> list[Part]:

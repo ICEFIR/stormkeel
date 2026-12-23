@@ -144,6 +144,32 @@ class FaeFloraTest(unittest.TestCase):
         for hue, strong, bright in hsv("pearl")[1:]:
             self.assertTrue(strong < 0.04 and bright > 0.9)
 
+    def test_leaves_of_neighbours_never_share_a_plane(self) -> None:
+        """Sheets square to the grid, in every turn that the game may give a plant and the one beside, and for tree crowns also the one above."""
+        def upright(data: dict, turns: int) -> list[tuple]:
+            out = []
+            for e in data["elements"]:
+                thin = [i for i in (0, 2) if abs(e["to"][i] - e["from"][i] - 2 * fae_flora.THIN) < 1e-3]
+                if "rotation" in e or not thin:
+                    continue
+                (x0, y0, z0), (x1, y1, z1), axis = e["from"], e["to"], thin[0]
+                for _ in range(turns):
+                    x0, x1, z0, z1, axis = 16 - z1, 16 - z0, x0, x1, 2 - axis
+                out.append((axis, (x0, y0, z0), (x1, y1, z1)))
+            return out
+
+        for plant in fae_flora.PLANTS:
+            crown = plant.shape == "tier"
+            models = {n: m for n, m in fae_flora.models(plant).items() if not n.endswith(("_arm", "_arm_high"))}
+            turns = range(4) if crown or fae_flora.BLOCKSTATES[plant.shape] is fae_flora._any_way else (0,)
+            sheets = {(n, k): upright(m, k) for n, m in models.items() for k in turns}
+            for (one, a), (two, b) in itertools.product(sheets.items(), repeat=2):
+                for off in ((16, 0, 0), (0, 0, 16), *([(0, 16, 0)] if crown and not two[0].endswith("_seated") else [])):   # a seated one has a trunk below it
+                    for (axis, lo, hi), (axis2, lo2, hi2) in itertools.product(a, b):
+                        if axis == axis2 and abs(lo[axis] - lo2[axis] - off[axis]) < 0.04:
+                            shared = all(min(hi[i], hi2[i] + off[i]) - max(lo[i], lo2[i] + off[i]) > 0.05 for i in range(3) if i != axis)
+                            self.assertFalse(shared, f"{one} and {two} beside it at {off}: {lo} {lo2}")
+
     def test_a_wet_reed_keeps_its_lights(self) -> None:
         reeds = fae_flora.models(next(p for p in fae_flora.PLANTS if p.shape == "reed"))
         lights = {end: [e["to"][1] for e in reeds[f"calireed_{end}"]["elements"] if any(f["texture"] == "#heart" for f in e["faces"].values())] for end in ("upper", "upper_wet")}

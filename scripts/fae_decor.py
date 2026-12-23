@@ -121,7 +121,7 @@ def spill(holder: str) -> list[Part]:
     strand = lambda x, half, top, long, first, k=0: turned(Sheet((x, top - long, 8), half, 5, long, ("drape", first, 0), ("drape", first, 0)), k)   # one strand of the picture, where it is wanted
     if holder == "window_box":   # at both ends and once between, so that the rim and the line of gold stay in sight
         tufts = [Sheet((x, 9.6, 8), 0.4, wide, 4, ("spray", first, 0), ("spray", first, 0), lean=45) for x, wide, first in ((2.6, 5, 0), (13, 6, 9))]
-        return [strand(2.5, 0.9, 10.9, 9, 4), strand(13.4, 0.9, 10.9, 11, 11), strand(9, 0.9, 10.9, 5, 8), *tufts, Sheet((8, 9.4, 8), -5, 16, 4, look, look)]
+        return [strand(2.5, 0.9, 10.9, 9, 4), strand(13.4, 0.9, 10.9, 11, 11), strand(8.2, 0.9, 10.9, 5, 8), *tufts, Sheet((8, 9.4, 8), -5, 16, 4, look, look)]
     half, top, long = {"pearl_pot": (6.3, 10.3, 7), "pearl_urn": (6.3, 15.3, 9), "pearl_planter": (8.3, 9.3, 7), "hanging_basket": (5.8, 7.3, 10), "pearl_vase": (2.7, 9.4, 5)}[holder]
     side = max(0.0, half - 3)
     tufts = [turned(Sheet((8 + at, top - 1.2, 8), half - 2.4 if half > 3 else 0.6, 5, 4.6, ("spray", first, 0), ("spray", first, 0), lean=45), k) for at, first, k in ((-side, 0, 0), (side, 9, 1), (0, 5, 2))]

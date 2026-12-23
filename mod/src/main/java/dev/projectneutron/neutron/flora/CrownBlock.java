@@ -56,6 +56,9 @@ public class CrownBlock extends Block {
     private static final Map<Direction, BooleanProperty> ARMS = PipeBlock.PROPERTY_BY_DIRECTION;
     private static final VoxelShape HANGS = box(0, 5, 0, 16, 13, 16), HIGH = box(0, 13, 0, 16, 21, 16), SITS = box(0, 0, 0, 16, 10, 16);
 
+    /** Half a pixel at most. */
+    private static final float HAIR = 0.03f;
+
     CrownBlock(Properties properties) {
         super(properties);
         BlockState state = defaultBlockState().setValue(SIZE, Size.LARGE).setValue(PLACE, Place.HANGING);
@@ -63,6 +66,17 @@ public class CrownBlock extends Block {
             state = state.setValue(ARMS.get(way), false);
         }
         registerDefaultState(state);
+    }
+
+    /** Each crown is drawn a hair off its place, so that heaps of leaves that reach into each other do not lie in one plane and flicker. */
+    @Override
+    public float getMaxHorizontalOffset() {
+        return HAIR;
+    }
+
+    @Override
+    public float getMaxVerticalOffset() {
+        return HAIR;
     }
 
     @Override
