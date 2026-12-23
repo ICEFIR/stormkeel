@@ -121,6 +121,7 @@ KINDS: dict[str, Kind] = {
     "lantern": Kind("lamp", other="minecraft:lantern"),
     "chain": Kind("chain", other="minecraft:chain"),
     "ladder": Kind("timber", other="minecraft:ladder[facing=?]"),   # it looks away from the wall it hangs on
+    "rungs": Kind("iron_dk", other="create:andesite_ladder[facing=?]"),   # the same of dark iron
 }
 
 
@@ -667,7 +668,7 @@ def _outline(b: Block, links: dict[str, str]) -> list[tuple[Box, str]]:
         parts = [(tuple((lo * p, hi * p) for lo, hi in box), FURNITURE[plain].tile) for box in fills(plain, *(b.kind.partition(f"{word}=")[2].partition(",")[0].rstrip("]") for word in ("facing", "axis")))]
     elif b.kind == "machine_foot":
         parts = [((full, full, (0, 4 * p)), tile)]
-    elif b.kind == "ladder":
+    elif b.kind in ("ladder", "rungs"):
         parts = [((x, (14 * p, 15 * p), full), tile) for x in ((2 * p, 4 * p), (12 * p, 14 * p))] + [(((p, 15 * p), (15 * p, 1), (z * p, (z + 2) * p)), tile) for z in (1, 5, 9, 13)]
     else:
         raise KeyError(f"no outline for {b}")
