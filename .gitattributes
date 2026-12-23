@@ -43,3 +43,11 @@
 *.bin       filter=lfs diff=lfs merge=lfs -text
 *.zip       filter=lfs diff=lfs merge=lfs -text
 *.7z        filter=lfs diff=lfs merge=lfs -text
+
+# Lists that every new block adds to. `scripts/merge_lists.py` says how Git merges them entry by entry.
+mod/src/main/resources/assets/neutron/lang/*.json merge=lists
+mod/src/main/resources/data/*/tags/**/*.json merge=lists
+mod/src/main/resources/data/neutron/building_blocks.json merge=lists
+assets-src/building_blocks.json merge=lists
+scripts/ship_parts/game_blocks.json merge=lists
+scripts/tests/joins_by_the_game.json merge=lists
