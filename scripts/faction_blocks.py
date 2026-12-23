@@ -1281,7 +1281,7 @@ def cog_crest(row: int, column: int, temper: str = "blue") -> Tile:
 
 
 HOOP_STEEL = tuple(0.82 * c for c in STEEL)
-GUN_METALS = {"dark_iron": (0.286, 0.267, 0.251), "dark_bronze": (0.416, 0.294, 0.161), "worn_iron": (0.388, 0.365, 0.341), "old_bronze": (0.290, 0.212, 0.149)}
+GUN_METALS = {"dark_iron": (0.208, 0.183, 0.163), "dark_bronze": (0.298, 0.206, 0.118), "worn_iron": (0.252, 0.226, 0.203), "old_bronze": (0.235, 0.165, 0.110)}
 STRAKES = {"brass_strake": BASE["brass"], "dark_brass_strake": BASE["dark_brass"], "steel_strake": tuple(1.06 * c for c in STEEL)}
 
 
