@@ -41,11 +41,14 @@ import org.jetbrains.annotations.Nullable;
  * |---|---|---|
  * | slant (`Leaning`) | its foot and its head, see `ends` | any slant with foot or head there, also over a ridge; a whole block with a corner there, if the slant leads away from it |
  * | slant | its two flanks | the same piece beside it |
- * | whole block | the edges of its sides | a whole block beside it; such a slant; round a corner of two or three walls one block thick |
- * | pane | the edges of its arms | another pane: it stands in the middle of its space, where no other piece ends |
+ * | whole block | the edges of its sides | a whole block beside it; such a slant, on that very edge; round a corner of two or three walls one block thick |
+ * | pane | the edges of its arms | another pane with the same arms: it stands in the middle of its space, where no other piece ends |
  *
- * The client asks `runs` for each side of each face, and draws anew only the blocks around a change. So nothing here looks further than one
- * block from the block that is drawn, corners included.
+ * A side of a whole block from which a slant right beside it leads on is not drawn, and so none of its edges is.
+ *
+ * Two things are decided, no faults. Thin panes end in a frame at slopes and whole blocks; at the foot of a slope use whole blocks. And since
+ * the client draws anew only the blocks around a change, nothing here looks further than one block from the block that is drawn: where a
+ * glass wall inside meets two others, a corner of the edge, one pixel, may show although the window goes on there.
  */
 public interface WindowGlass {
     /** Pieces with the same name belong to one window. */
@@ -96,12 +99,16 @@ public interface WindowGlass {
         boolean runs(BlockPos pos, Direction face, Direction to) {
             BlockState own = at(pos), next = at(pos.relative(to));
             if (own.getBlock() instanceof Pane) {
-                return next.getBlock() instanceof Pane && same(own, next) && (to.getAxis().isVertical() || own.getValue(PipeBlock.PROPERTY_BY_DIRECTION.get(to)) && next.getValue(PipeBlock.PROPERTY_BY_DIRECTION.get(to.getOpposite())));
+                return next.getBlock() instanceof Pane && same(own, next) && (to.getAxis().isVertical() ? arm(own, face.getClockWise()) == arm(next, face.getClockWise()) && arm(own, face.getCounterClockWise()) == arm(next, face.getCounterClockWise()) : arm(own, to) && arm(next, to.getOpposite()));
             }
             if (own.getBlock() instanceof Leaning) {
                 return beside(own, to) ? carries(pos, to) : partner(pos, up(own, to)) != null;
             }
             return whole(pos.relative(to)) || leaning(pos, face, to) != null || turns(pos, face, to);
+        }
+
+        static boolean arm(BlockState pane, Direction way) {
+            return pane.getValue(PipeBlock.PROPERTY_BY_DIRECTION.get(way));
         }
 
         /** Round a corner go two walls one block thick, each on from this block, and perhaps a third that fills the place between them. Else it is the end of a wall or a thick lump, and those have edges. */
@@ -160,7 +167,7 @@ public interface WindowGlass {
             return null;
         }
 
-        /** The slant into which a whole block goes on at either of two sides; the edge between them is then none. */
+        /** The slant into which a whole block goes on over the edge between two of its sides. */
         private @Nullable BlockPos leaning(BlockPos pos, Direction one, Direction two) {
             if (one.getAxis().isVertical() == two.getAxis().isVertical()) {
                 return null;
@@ -169,9 +176,12 @@ public interface WindowGlass {
             for (BlockPos other : around(pos, axis)) {
                 BlockState there = at(other);
                 if (there.getBlock() instanceof Leaning && same(at(pos), there) && there.getValue(HorizontalDirectionalBlock.FACING).getAxis() == axis) {
-                    for (Direction side : List.of(one, two)) {
-                        if ((leaves(pos, side, other, there, true) || leaves(pos, side, other, there, false)) && !at(pos.relative(side)).canOcclude()) {
-                            return other;
+                    for (boolean head : new boolean[] {true, false}) {
+                        boolean here = touches(pos, one, other, there, head) && touches(pos, two, other, there, head);
+                        for (Direction side : List.of(one, two)) {
+                            if (leaves(pos, side, other, there, head) && (here && !at(pos.relative(side)).canOcclude() || other.equals(pos.relative(side)))) {
+                                return other;
+                            }
                         }
                     }
                 }
@@ -192,13 +202,17 @@ public interface WindowGlass {
         return new int[] {2 * pos.get(in.getAxis()) + (in.getAxisDirection() == Direction.AxisDirection.POSITIVE ? end[0] : 2 - end[0]), 2 * pos.getY() + end[1]};
     }
 
-    /** Whether a slant begins on an edge of one side of a whole block and leads away beyond that side. */
+    /** Whether a slant ends in the plane of one side of a whole block. */
+    private static boolean touches(BlockPos block, Direction side, BlockPos pos, BlockState slant, boolean head) {
+        return line(pos, slant, head)[side.getAxis().isVertical() ? 1 : 0] == 2 * block.get(side.getAxis()) + (side.getAxisDirection() == Direction.AxisDirection.POSITIVE ? 2 : 0);
+    }
+
+    /** Whether a slant ends on an edge of one side of a whole block and leads away beyond that side. */
     private static boolean leaves(BlockPos block, Direction side, BlockPos pos, BlockState slant, boolean head) {
-        int[] here = line(pos, slant, head), there = line(pos, slant, !head);
-        int[] low = {2 * block.get(slant.getValue(HorizontalDirectionalBlock.FACING).getAxis()), 2 * block.getY()};
-        int k = side.getAxis().isVertical() ? 1 : 0;
-        boolean corner = (here[0] == low[0] || here[0] == low[0] + 2) && (here[1] == low[1] || here[1] == low[1] + 2);
-        return corner && (side.getAxisDirection() == Direction.AxisDirection.POSITIVE ? here[k] == low[k] + 2 && there[k] > here[k] : here[k] == low[k] && there[k] < here[k]);
+        Direction in = slant.getValue(HorizontalDirectionalBlock.FACING), across = side.getAxis().isVertical() ? in : Direction.UP;
+        int k = side.getAxis().isVertical() ? 1 : 0, away = line(pos, slant, !head)[k] - line(pos, slant, head)[k];
+        return touches(block, side, pos, slant, head) && (touches(block, across, pos, slant, head) || touches(block, across.getOpposite(), pos, slant, head))
+            && (side.getAxisDirection() == Direction.AxisDirection.POSITIVE ? away > 0 : away < 0);
     }
 
     /** A slanted piece, steep or shallow, in two halves. Only its slant is drawn, from outside and inside, so that no steps show behind it. */
@@ -391,7 +405,7 @@ public interface WindowGlass {
 
         @Override
         protected boolean skipRendering(BlockState state, BlockState neighbor, Direction side) {
-            return side.getAxis().isVertical() && neighbor.getBlock() instanceof Pane && same(state, neighbor);   // to the sides it has nothing to hide; if it said so, Create would not join the faces that look there from the inside of a corner
+            return side.getAxis().isVertical() && neighbor.getBlock() instanceof Pane && same(state, neighbor) && Direction.Plane.HORIZONTAL.stream().allMatch(way -> !View.arm(state, way) || View.arm(neighbor, way));   // to the sides it has nothing to hide; if it said so, Create would not join the faces that look there from the inside of a corner
         }
     }
 }

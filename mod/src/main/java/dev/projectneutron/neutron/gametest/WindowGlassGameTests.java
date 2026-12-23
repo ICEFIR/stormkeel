@@ -6,9 +6,13 @@ import dev.projectneutron.neutron.block.SlopeBlock;
 import dev.projectneutron.neutron.block.WindowGlass;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.function.Predicate;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -204,10 +208,8 @@ public final class WindowGlassGameTests {
             BlockPos head = low.relative(in, 5).above(5), foot = low.relative(in.getOpposite()).below();
             put(level, Map.of(head, GLASS, foot, GLASS));
             side(helper, low.relative(in, 4).above(4), Direction.UP, in, true, "into a standing pane over it");
-            for (Direction face : List.of(in, in.getOpposite())) {
-                side(helper, head, face, Direction.DOWN, true, "from a standing block down the slant");
-                side(helper, foot, face, Direction.UP, true, "from the block before its foot up the slant");
-            }
+            side(helper, head, in.getOpposite(), Direction.DOWN, true, "from a standing block down the slant");
+            side(helper, foot, in, Direction.UP, true, "from the block before its foot up the slant");
             side(helper, low, Direction.UP, in.getOpposite(), true, "down into a pane before its foot");
             clear(level, scene);
             clear(level, Map.of(head, GLASS, foot, GLASS));
@@ -287,7 +289,82 @@ public final class WindowGlassGameTests {
         return out;
     }
 
-    /** Every shape beside, above and across from every other one: either both have an edge there or neither has. */
+    /** The lines, each by its two ends in halves of a block, over which a piece goes on. Sides that are not drawn are left out, and so are their far edges. */
+    private static Set<Set<List<Integer>>> goingOn(Scene scene, BlockPos pos, BlockState other, BlockPos by) {
+        BlockState own = scene.blocks.get(pos);
+        Predicate<Direction> open = side -> !BlockPos.ZERO.relative(side).equals(by) || !own.skipRendering(other, side);
+        Set<Set<List<Integer>>> out = new HashSet<>();
+        for (Direction[] side : sides(own)) {
+            if (WindowGlass.runs(scene, pos, side[0], side[1]) && (own.getBlock() != GLASS.getBlock() || open.test(side[0]) && (open.test(side[1]) || other.getBlock() == own.getBlock()))) {
+                out.add(line(own, pos, side[0], side[1]));
+            }
+        }
+        if (own.getBlock() == GLASS.getBlock() && other.getBlock() instanceof WindowGlass.Leaning) {   // of a side that a slant closes, the edge on which it stands
+            for (Direction[] side : sides(own)) {
+                Set<List<Integer>> line = line(own, pos, side[0], side[1]);
+                if (!open.test(side[1]) && WindowGlass.runs(scene, pos, side[0], side[1]) && Stream.of(true, false).anyMatch(up -> line.equals(end(other, pos.offset(by), up)))) {
+                    out.add(line);
+                }
+            }
+        }
+        return out;
+    }
+
+    private static Set<List<Integer>> line(BlockState piece, BlockPos pos, Direction face, Direction to) {
+        if (piece.getBlock() instanceof WindowGlass.Leaning) {
+            Direction in = piece.getValue(SlopeBlock.FACING);
+            if (to.getAxis() == in.getAxis() || to.getAxis().isVertical()) {
+                return end(piece, pos, to == in || to == Direction.UP);
+            }
+            return Stream.of(true, false).map(up -> end(piece, pos, up).stream().filter(p -> p.get(to.getAxis().ordinal()) == 2 * pos.get(to.getAxis()) + (to.getAxisDirection().getStep() + 1)).findFirst().orElseThrow()).collect(Collectors.toSet());
+        }
+        Direction.Axis along = Stream.of(Direction.Axis.values()).filter(a -> a != face.getAxis() && a != to.getAxis()).findFirst().orElseThrow();
+        Set<List<Integer>> out = new HashSet<>();
+        for (int end : new int[] {0, 2}) {
+            Integer[] at = new Integer[3];
+            at[face.getAxis().ordinal()] = 2 * pos.get(face.getAxis()) + (piece.getBlock() instanceof IronBarsBlock ? 1 : face.getAxisDirection().getStep() + 1);
+            at[to.getAxis().ordinal()] = 2 * pos.get(to.getAxis()) + to.getAxisDirection().getStep() + 1;
+            at[along.ordinal()] = 2 * pos.get(along) + end;
+            out.add(List.of(at));
+        }
+        return out;
+    }
+
+    /** Foot or head of a slant. */
+    private static Set<List<Integer>> end(BlockState slant, BlockPos pos, boolean head) {
+        Direction in = slant.getValue(SlopeBlock.FACING);
+        int[] end = ((WindowGlass.Leaning) slant.getBlock()).ends(slant)[head ? 1 : 0];
+        Set<List<Integer>> out = new HashSet<>();
+        for (int side : new int[] {0, 2}) {
+            Integer[] at = new Integer[3];
+            at[in.getAxis().ordinal()] = 2 * pos.get(in.getAxis()) + (in.getAxisDirection() == Direction.AxisDirection.POSITIVE ? end[0] : 2 - end[0]);
+            at[1] = 2 * pos.getY() + end[1];
+            at[in.getClockWise().getAxis().ordinal()] = 2 * pos.get(in.getClockWise().getAxis()) + side;
+            out.add(List.of(at));
+        }
+        return out;
+    }
+
+    /** A diagonal that stands with its foot on one edge of a whole block, and one that hangs with its head under one: only that edge goes on. */
+    @GameTest(template = "empty", batch = "window_pairs")
+    public static void aDiagonalOpensOneEdgeOfABlock(GameTestHelper helper) {
+        for (BlockState diagonal : shapes().stream().filter(s -> s.getBlock() instanceof WindowGlass.Diagonal).toList()) {
+            Direction in = diagonal.getValue(SlopeBlock.FACING);
+            for (boolean foot : new boolean[] {true, false}) {
+                Scene scene = new Scene();
+                Direction way = foot ? in : in.getOpposite(), high = foot ? Direction.UP : Direction.DOWN;
+                scene.blocks.put(MIDDLE, GLASS);
+                scene.blocks.put(MIDDLE.relative(high).relative(way), diagonal);
+                for (Direction[] side : sides(GLASS)) {
+                    boolean wanted = Set.of(side).equals(Set.of(way, high));
+                    helper.assertTrue(WindowGlass.runs(scene, MIDDLE, side[0], side[1]) == wanted, "a block at the " + (foot ? "foot" : "head") + " of a diagonal that leans " + in + " has " + (wanted ? "an" : "no") + " edge between " + side[0] + " and " + side[1]);
+                }
+            }
+        }
+        helper.succeed();
+    }
+
+    /** Every shape beside, above and across from every other one: each goes on over just the lines in space over which the other does. */
     @GameTest(template = "empty", batch = "window_pairs")
     public static void bothSidesAgreeWhereAWindowEnds(GameTestHelper helper) {
         int joined = 0, mixed = 0;
@@ -301,11 +378,11 @@ public final class WindowGlassGameTests {
                     Scene scene = new Scene();
                     scene.blocks.put(MIDDLE, one);
                     scene.blocks.put(other, two);
-                    boolean here = sides(one).stream().anyMatch(s -> WindowGlass.runs(scene, MIDDLE, s[0], s[1])), there = sides(two).stream().anyMatch(s -> WindowGlass.runs(scene, other, s[0], s[1]));
-                    helper.assertTrue(here == there, one + (here ? " goes on" : " ends") + " towards " + two + " at " + by.toShortString() + ", which " + (there ? "goes on" : "ends") + " towards it");
-                    joined += here ? 1 : 0;
-                    mixed += here && one.getBlock() != two.getBlock() ? 1 : 0;
-                    helper.assertTrue(!here || one.getBlock() instanceof IronBarsBlock == two.getBlock() instanceof IronBarsBlock, "a pane goes on into " + one + " or " + two);
+                    Set<Set<List<Integer>>> here = goingOn(scene, MIDDLE, two, by), there = goingOn(scene, other, one, BlockPos.ZERO.subtract(by));
+                    helper.assertTrue(here.equals(there), one + " beside " + two + " at " + by.toShortString() + ": the one goes on over " + here + ", the other over " + there);
+                    joined += here.isEmpty() ? 0 : 1;
+                    mixed += !here.isEmpty() && one.getBlock() != two.getBlock() ? 1 : 0;
+                    helper.assertTrue(here.isEmpty() || one.getBlock() instanceof IronBarsBlock == two.getBlock() instanceof IronBarsBlock, "a pane goes on into " + one + " or " + two);
                 }
             }
         }
