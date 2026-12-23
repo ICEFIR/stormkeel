@@ -242,6 +242,7 @@ class TrackTests(unittest.TestCase):
 
 class FollowerTests(unittest.TestCase):
     CRANK = ((0.0, 0.0), (90.0, 2.0), (270.0, -2.0), (360.0, 0.0))
+    ROD, FREE = Joint(-2, 2, False), Joint(-180, 180, True)
 
     def machine(self, moves, followers, rest=("wheel",), joints=None):
         data = small(*moves)
@@ -249,7 +250,7 @@ class FollowerTests(unittest.TestCase):
         return read(data, joints or {"wheel": Joint(-1000, 1000, True), "ladle": Joint(0, 14, False)}, (), followers).sequences["s"]
 
     def test_poses_and_tables_agree(self) -> None:
-        followers = {"rod": Follower("cog", self.CRANK, False), "cog": Follower("wheel", -2, True), "stage": Follower("ladle", ((0.0, 0.0), (7.0, 0.0), (14.0, 7.0)), False)}
+        followers = {"rod": Follower("cog", self.CRANK, self.ROD), "cog": Follower("wheel", -2, self.FREE), "stage": Follower("ladle", ((0.0, 0.0), (7.0, 0.0), (14.0, 7.0)), Joint(0, 7, False))}
         seq = self.machine([("wheel", 0, 500, 0, 30, "ease"), ("wheel", 500, -100, 30, 10, "power 2"), ("ladle", 0, 14, 0, 40, "heavy .5")], followers, ("wheel", "ladle"))
         self.assertEqual(list(seq.followers), ["cog", "rod", "stage"])
         tracks = seq.tracks({"wheel": 3, "cog": 9})
@@ -258,25 +259,66 @@ class FollowerTests(unittest.TestCase):
             for k, far in (("wheel", 3), ("cog", 9), ("rod", None), ("ladle", None), ("stage", None)):
                 off = abs(pose[k] - table[k])
                 self.assertLess(np.radians(off) * far if far else off, 0.005 + 1e-9, f"{k} at {t}")
-        self.assertAlmostEqual(self.machine([("wheel", 0, 45, 0, 40, "even")], {"rod": Follower("wheel", self.CRANK, False)}).end()["rod"], 1)
+        self.assertAlmostEqual(self.machine([("wheel", 0, 45, 0, 40, "even")], {"rod": Follower("wheel", self.CRANK, self.ROD)}).end()["rod"], 1)
         with self.assertRaisesRegex(ValueError, '"cog" turns: say in `reach`'):
             seq.tracks({"wheel": 3})
 
     def test_a_follower_of_a_joint_that_the_file_leaves_alone_is_left_out(self) -> None:
-        self.assertEqual(self.machine([("wheel", 0, 5, 0, 40, "even")], {"stage": Follower("ladle", 2, False)}).pose(0), {"wheel": 0})
+        self.assertEqual(self.machine([("wheel", 0, 5, 0, 40, "even")], {"stage": Follower("ladle", 2, self.ROD)}).pose(0), {"wheel": 0})
 
     def test_faults(self) -> None:
-        for followers, words in (({"wheel": Follower("ladle", 1, True)}, "cannot be driven too"), ({"a": Follower("b", 1, True), "b": Follower("a", 1, True)}, "follows itself"),
-                                 ({"a": Follower("claw", 1, True)}, '"a" follows "claw", which is no joint'), ({"a": Follower("wheel", float("nan"), True)}, "neither a number nor corners"),
-                                 ({"a": Follower("wheel", ((1.0, 0.0), (0.0, 1.0)), True)}, "neither a number nor corners")):
+        for followers, words in (({"wheel": Follower("ladle", 1, self.FREE)}, "cannot be driven too"), ({"a": Follower("b", 1, self.FREE), "b": Follower("a", 1, self.FREE)}, "follows itself"),
+                                 ({"a": Follower("claw", 1, self.FREE)}, '"a" follows "claw", which is no joint'), ({"a": Follower("wheel", float("nan"), self.FREE)}, "neither a number nor corners"),
+                                 ({"a": Follower("wheel", ((1.0, 0.0), (0.0, 1.0)), self.FREE)}, "neither a number nor corners")):
             with self.subTest(words), self.assertRaisesRegex(ValueError, words):
                 self.machine([], followers)
         with self.assertRaisesRegex(ValueError, 'no joint "cog"'):
-            self.machine([("cog", 0, 5, 0, 40, "even")], {"cog": Follower("wheel", 1, True)})
+            self.machine([("cog", 0, 5, 0, 40, "even")], {"cog": Follower("wheel", 1, self.FREE)})
+
+    def test_a_loop_closes_only_if_its_followers_do(self) -> None:
+        def loop(followers):
+            data = small(("wheel", 0, 360, 0, 40, "even"), loop=True)
+            data["rest"] = {"wheel": 0}
+            return read(data, {"wheel": self.FREE}, (), followers)
+
+        loop({"cog": Follower("wheel", -2, self.FREE), "rod": Follower("cog", self.CRANK, self.ROD)})
+        for followers, who in (({"slow": Follower("wheel", 0.5, self.FREE)}, '"slow" begins at 0 and ends at 180'), ({"rack": Follower("wheel", 0.01, Joint(0, 9, False))}, '"rack" begins at 0 and ends at 3.6'),
+                               ({"slow": Follower("wheel", 1.25, self.FREE), "rod": Follower("slow", self.CRANK, self.ROD)}, '"rod" begins at 0 and ends at 2')):      # by way of another one
+            with self.subTest(who), self.assertRaisesRegex(ValueError, f"the loop does not close: {who}"):
+                loop(followers)
+
+    def test_a_follower_keeps_to_its_own_way_also_between_the_ends(self) -> None:
+        hill = ((0.0, 0.0), (90.0, 2.0), (360.0, 0.0))
+        for to, most, fine in ((360, 2, True), (360, 1, False), (40, 1, True), (-300, 1, False), (720, 1.99, False)):
+            followers = {"rod": Follower("wheel", hill, Joint(0, most, False))}
+            with self.subTest(to=to, most=most):
+                if fine:
+                    self.machine([("wheel", 0, to, 0, 40, "even")], followers)
+                else:
+                    with self.assertRaisesRegex(ValueError, f'"rod" follows "wheel" to 2, but its way is 0 to {most}'):
+                        self.machine([("wheel", 0, to, 0, 40, "even")], followers)
+        with self.assertRaisesRegex(ValueError, '"tip" follows "rod" to 6'):       # by way of another one
+            self.machine([("wheel", 0, 360, 0, 40, "even")], {"rod": Follower("wheel", hill, Joint(0, 2, False)), "tip": Follower("rod", 3, Joint(0, 5, False))})
+
+    def test_a_turn_without_end_may_go_on_and_a_short_one_not(self) -> None:
+        self.machine([("wheel", 0, 5000, 0, 40, "even")], {}, joints={"wheel": Joint(-180, 180, True)})
+        with self.assertRaisesRegex(ValueError, "its way is -90 to 90"):
+            self.machine([("wheel", 0, 91, 0, 40, "even")], {}, joints={"wheel": Joint(-90, 90, True)})
+        with self.assertRaisesRegex(ValueError, "its way is -180 to 180"):      # blocks have an end
+            self.machine([("wheel", 0, 181, 0, 40, "even")], {}, joints={"wheel": Joint(-180, 180, False)})
+
+    def test_times_always_rise(self) -> None:
+        for first in (-0.1, 0.1, -1 / 3, 0.7, -123.456):
+            follower = Follower("wheel", ((first, 0.0), (first + 90.3, 1.0), (first + 200, -1.0), (first + 360, 0.0)), self.ROD)
+            for leader in ([(0.0, -360.0), (40.0, 360.0)], [(0.0, 1080.0), (7.0, first), (40.0, -1080.0)], [(0.0, first - 360), (13.0, first + 720), (14.0, first + 720), (40.0, first)]):
+                track = follower.track(leader)
+                self.assertTrue((np.diff([t for t, _ in track]) > 0).all(), (first, leader))
+                looks = np.linspace(0, 40, 4001)
+                np.testing.assert_allclose(np.interp(looks, *zip(*track)), [follower.at(v) for v in np.interp(looks, *zip(*leader))], atol=1e-9)
 
     def test_from_a_part_file(self) -> None:
         part = {"parts": [{"name": "wheel", "turn": [0, 360]}, {"name": "rod", "slide": [-2, 2]}, {"name": "cog", "turn": [0, 720]}], "geared": {"rod": ["wheel", [[0, 0], [360, 2]]], "cog": ["wheel", -2]}}
-        self.assertEqual(followers_of_part(part), {"rod": Follower("wheel", ((0, 0), (360, 2)), False), "cog": Follower("wheel", -2, True)})
+        self.assertEqual(followers_of_part(part), {"rod": Follower("wheel", ((0, 0), (360, 2)), Joint(-2, 2, False)), "cog": Follower("wheel", -2, Joint(0, 720, True))})
 
 
 def box(*sides) -> BlockMesh:
@@ -325,6 +367,33 @@ class LoadTests(unittest.TestCase):
         late = json.loads(json.dumps(self.data))
         late["sequences"]["s"]["carried"]["shell"][1]["at"] = 16               # the chain runs already, the shell still lies there
         self.assertIn("cuts into", self.run_checks(late)[0][0])
+
+    def test_a_thing_that_nobody_holds_is_seen_however_short_its_time(self) -> None:
+        nodes = [Node("slide", mesh="slide", travel="slide", slide=(1, 0, 0))]
+        data = {"format": 1, "machine": "m", "rest": {"slide": 0}, "sequences": {"s": {"length": 40, "steps": [], "carried": {"shell": [{"by": "slide", "at": 1}, {"by": None, "at": 2}]}}}}
+        seq = read(data, {"slide": Joint(0, 9, False)}).sequences["s"]
+        for high, words in ((10, ["shell 1 on slide is not held"]), (1, [])):
+            more, parts, there = seq.loads("shell", box((0, 1), (0, 1), (high, high + 1)), nodes)
+            name = parts[0].name
+            found = check_held(Sweep({"slide": box((0, 1), (0, 1), (0, 1))} | more, [*nodes, *parts]), seq.tracks(), {name: {"slide": CONTACT}}, {name: "slide"}, lambda t: absent(there, t))
+            self.assertEqual([line.split(" at ")[0] for line in found], words)
+
+    def test_a_handover_in_the_middle_of_a_move_is_exact_in_the_table(self) -> None:
+        self.data["sequences"]["s"]["carried"]["shell"] = [{"by": "tray", "at": 3}, {"by": "chain", "at": 13}, {"by": "barrel", "at": 17}]
+        followed = {"cam": Follower("arm", ((0.0, 0.0), (50.0, 1.0), (90.0, 0.0)), Joint(0, 1, False))}
+        seq = read(self.data, self.joints, ("tray", "barrel"), followed).sequences["s"]
+        nodes = [*self.nodes, Node("cam", travel="cam", slide=(1, 0, 0))]
+        more, parts, _ = seq.loads("shell", self.shell, nodes)
+        for close in (0.005, 5):        # also in the coarsest table
+            tracks = seq.tracks({"arm": 8}, close)
+            for tick in (3, 13, 17):
+                for k, v in seq.pose(tick).items():
+                    self.assertIn(tick, [t for t, _ in tracks[k]])
+                    self.assertAlmostEqual(pose_from(tracks, tick)[k], v, 12)
+            for tick, old, new in ((13, *parts[:2]), (17, *parts[1:])):
+                world = world_matrices([*nodes, *parts], pose_from(tracks, tick))
+                a, b = (np.sort((more[n.name].triangles() @ world[n.name][:3, :3].T + world[n.name][:3, 3]).reshape(-1, 3).round(7) + 0.0, 0) for n in (old, new))
+                np.testing.assert_allclose(a, b, atol=1e-6)
 
     def test_a_thing_that_is_gone(self) -> None:
         self.data["sequences"]["s"]["carried"]["shell"] = [{"by": "tray", "at": 3}, {"by": None, "at": 9}]
