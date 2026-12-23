@@ -8,7 +8,7 @@
 //! layered AA, bounded `<= 200 ms` server lag compensation, GPU VFX, and priority-budgeted spatial
 //! audio (`EVT_AUDIO_EMIT`) with zero per-entity JNI calls (D-002).
 
-pub const ABI_VERSION: u32 = 12;
+pub const ABI_VERSION: u32 = 13;
 
 /// Fixed 32-byte input header placed at the start of the reusable direct `ByteBuffer` each tick.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -73,9 +73,11 @@ pub const CMD_RECORD_SHIP_POSE: u32 = 17;
 pub const CMD_LAG_COMP_RAYCAST: u32 = 18;
 /// Where the rest of the batch emits effects that belong to no mounted ship.
 pub const CMD_SET_EFFECT_ORIGIN: u32 = 19;
+pub const SHIELD_MAKER_PROJECTOR: u32 = 0;
+pub const SHIELD_MAKER_FIORWING: u32 = 1;
 // Shields. A batch first says what changed about projectors, then what is shot, then what explodes. Every position counts
 // from the corner of the shield's own block, so it is as exact at the border of the world as at its origin.
-/// Id; space, block (3 words), `type | aboard a ship << 8`. A space is one ship or the ground of one dimension.
+/// Id; space, block (3 words), `type | aboard a ship << 8 | maker << 16`. A space is one ship or the ground of one dimension.
 pub const CMD_SHIELD_PLACE: u32 = 20;
 /// Broken, full strength when it was saved, unused; strength, seconds until it recharges and until it comes back.
 pub const CMD_SHIELD_RESTORE: u32 = 21;
@@ -410,6 +412,11 @@ impl RawCommand {
     pub fn shield_place(id: u32, space: u32, aboard: bool, block: [i32; 3], shield_type: u32) -> Self {
         let [x, y, z] = block.map(|v| v as u32);
         Self::with(CMD_SHIELD_PLACE, id, [space, x, y, z, shield_type | u32::from(aboard) << 8, 0])
+    }
+
+    /// For a [`Self::shield_place`]: what makes this shield.
+    pub fn made_by(self, maker: u32) -> Self {
+        Self { p4: self.p4 | maker << 16, ..self }
     }
 
     /// By its share of the full strength.

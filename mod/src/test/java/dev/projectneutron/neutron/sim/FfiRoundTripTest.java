@@ -654,7 +654,7 @@ class FfiRoundTripTest {
             ShieldCommands out = bridge.shields();
             int room = out.room();
             out.clearAll();
-            out.place(7, 5, true, block, NativeSimBridge.SHIELD_TYPE_KINETIC_DEFLECTOR);
+            out.place(7, 5, true, block, ShieldSource.Maker.PROJECTOR, NativeSimBridge.SHIELD_TYPE_KINETIC_DEFLECTOR);
             out.restore(7, 0.5f, 1.0f, 1.5f, 0.0f, false);
             out.power(7, 1.0f);
             out.helper(8, 5, true, BlockPos.ZERO, 0.5f);
@@ -703,7 +703,7 @@ class FfiRoundTripTest {
     @Test
     void theGameReadsTheNumbersRustHas() {
         ShieldTuning tuning = ShieldTuning.SHIPPED;
-        assertTrue(tuning.radius() > 0.0f && tuning.fullSpeedRpm() > 0.0f && tuning.stressPerRpm() > 0.0f && tuning.blastPerBlock() > 0.0f);
+        assertTrue(tuning.radius(ShieldSource.Maker.PROJECTOR) > 0.0f && tuning.fullSpeedRpm() > 0.0f && tuning.stressPerRpm() > 0.0f && tuning.blastPerBlock() > 0.0f);
     }
 
     @Test
@@ -999,7 +999,7 @@ class FfiRoundTripTest {
             ShieldCommands out = bridge.shields();
             assertEquals(4, out.room());
             for (int id = 1; id <= 9; id++) {
-                out.place(id, 1, false, BlockPos.ZERO, NativeSimBridge.SHIELD_TYPE_KINETIC_DEFLECTOR);
+                out.place(id, 1, false, BlockPos.ZERO, ShieldSource.Maker.PROJECTOR, NativeSimBridge.SHIELD_TYPE_KINETIC_DEFLECTOR);
                 out.restore(id, 1.0f, 1.0f, 0.0f, 0.0f, false);
                 bridge.stepTick(1L, 0.0f, NativeSimBridge.FLAG_COMMANDS_ONLY);
             }
@@ -1027,7 +1027,7 @@ class FfiRoundTripTest {
     void aSavedShieldComesBackToTheLastDigit() {
         try (NativeSimBridge bridge = new NativeSimBridge(4096, 4096)) {
             ShieldCommands out = bridge.shieldsNow();
-            out.place(7, 1, false, BlockPos.ZERO, NativeSimBridge.SHIELD_TYPE_BALANCED_HEX);
+            out.place(7, 1, false, BlockPos.ZERO, ShieldSource.Maker.PROJECTOR, NativeSimBridge.SHIELD_TYPE_BALANCED_HEX);
             for (float left : new float[] {20.0f, 0.1f, 33.333f, 599.99994f}) {
                 out.restore(7, left, 600.0f, 0.0f, 0.0f, false);
                 bridge.sendShieldsNow();
@@ -1042,7 +1042,7 @@ class FfiRoundTripTest {
     void onlyItsOwnThreadUsesTheSimulationAndOnlyOnceAtATime() throws InterruptedException {
         try (NativeSimBridge bridge = new NativeSimBridge(4096, 4096)) {
             ShieldCommands now = bridge.shieldsNow();
-            now.place(7, 1, false, BlockPos.ZERO, NativeSimBridge.SHIELD_TYPE_BALANCED_HEX);
+            now.place(7, 1, false, BlockPos.ZERO, ShieldSource.Maker.PROJECTOR, NativeSimBridge.SHIELD_TYPE_BALANCED_HEX);
             now.restore(7, 0.5f, 1.0f, 0.0f, 0.0f, false);
             bridge.sendShieldsNow();
             now.blast(1, 8.0f, 5.0f);

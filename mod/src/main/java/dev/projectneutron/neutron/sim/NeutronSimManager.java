@@ -2,7 +2,6 @@ package dev.projectneutron.neutron.sim;
 
 import dev.projectneutron.neutron.NeutronConfig;
 import dev.projectneutron.neutron.NeutronMod;
-import dev.projectneutron.neutron.block.ShieldProjectorBlockEntity;
 import dev.projectneutron.neutron.block.ViscousTurbineBlockEntity;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import dev.projectneutron.neutron.net.NetworkBudgetManager;
@@ -174,17 +173,17 @@ public final class NeutronSimManager {
     }
 
     /** A projector was loaded, tuned, or got another speed. */
-    public void updateShield(ShieldProjectorBlockEntity projector) {
-        shields.update(projector);
+    public void updateShield(ShieldSource source) {
+        shields.update(source);
     }
 
-    public void removeShield(ShieldProjectorBlockEntity projector) {
-        shields.remove(projector);
+    public void removeShield(ShieldSource source) {
+        shields.remove(source);
     }
 
     /** Whether the server already holds as many shields as it can. */
-    public boolean isShieldRefused(ShieldProjectorBlockEntity projector) {
-        return shields.isRefused(projector);
+    public boolean isShieldRefused(ShieldSource source) {
+        return shields.isRefused(source);
     }
 
     /**
@@ -212,8 +211,8 @@ public final class NeutronSimManager {
     }
 
     /** Gives a projector the exact strength and waits of its shield, for a save. */
-    public void keepExactShield(ShieldProjectorBlockEntity projector) {
-        shields.keepExact(projector);
+    public void keepExactShield(ShieldSource source) {
+        shields.keepExact(source);
     }
 
     /** Explosions that asked shields in the last tick, and the microseconds that everything about shields took in it. */
