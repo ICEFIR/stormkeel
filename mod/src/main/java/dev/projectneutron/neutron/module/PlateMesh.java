@@ -1,16 +1,18 @@
 package dev.projectneutron.neutron.module;
 
 import java.util.ArrayList;
-import java.util.List;
+import java.util.Arrays;
 import java.util.Comparator;
+import java.util.List;
 import java.util.Set;
 import net.minecraft.core.BlockPos;
 import org.jetbrains.annotations.Nullable;
+import org.joml.Quaterniond;
 import org.joml.Vector3d;
 
 /**
  * The faces of a plate as they are drawn, worked out without the client. Its picture runs along its most level edge, one tile of the block's
- * picture for each block of length and width, so that neighbours match.
+ * picture for each block of length and width, so that neighbours match. On a twisted plate it runs on across the fold.
  */
 public final class PlateMesh {
     public enum Skin { FACE, EDGE }
@@ -58,6 +60,7 @@ public final class PlateMesh {
 
     private void build() {
         List<int[]> faces = plate.faces();
+        Vector3d zero = null, u = null, v = null, normal = null;
         for (int[] given : faces) {
             int n = given.length, start = 0;
             double level = 2, low = 1e9;
@@ -79,10 +82,22 @@ public final class PlateMesh {
                 in[i] = corner(plate.inner, face[i]);
                 up[i] = corner(plate.outer, face[i]);
             }
-            Vector3d u = new Vector3d(in[1]).sub(in[0]).normalize(), normal = new Vector3d(u).cross(new Vector3d(in[n - 1]).sub(in[0])).normalize(), v = new Vector3d(normal).cross(u);
+            Vector3d along = new Vector3d(in[1]).sub(in[0]).normalize(), up1 = new Vector3d(along).cross(new Vector3d(in[n - 1]).sub(in[0])).normalize();
+            if (normal == null) {
+                zero = in[0];
+                u = along;
+                v = new Vector3d(up1).cross(u);
+            } else {   // the second half carries on the picture of the first, turned about the fold
+                Quaterniond turn = new Quaterniond().rotationTo(normal, up1);
+                Vector3d fold = corner(plate.inner, Arrays.stream(given).filter(c -> Arrays.stream(faces.getFirst()).anyMatch(d -> c == d)).findFirst().orElseThrow());
+                zero = turn.transform(new Vector3d(zero).sub(fold)).add(fold);
+                u = turn.transform(new Vector3d(u));
+                v = new Vector3d(up1).cross(u);
+            }
+            normal = up1;
             skin = Skin.FACE;
-            sheet(up, up[0], in[0], u, v, normal, false);
-            sheet(in, in[0], in[0], u, v, new Vector3d(normal).negate(), true);
+            sheet(up, up[0], zero, u, v, normal, false);
+            sheet(in, in[0], zero, u, v, new Vector3d(normal).negate(), true);
             skin = Skin.EDGE;
             if (banded && faces.size() == 1) {
                 band(up, normal);

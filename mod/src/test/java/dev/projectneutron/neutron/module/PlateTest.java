@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Random;
 import java.util.Set;
@@ -56,6 +57,56 @@ class PlateTest {
             }
         }
         assertTrue(faces > 20000, "only " + faces + " faces");
+    }
+
+    /** The picture of a twisted plate has no break along its fold: on the inner side both halves show the same spot of a tile at the same place. */
+    @Test
+    void thePictureRunsOnAcrossTheFold() {
+        for (Plate plate : List.of(plate(1, 0, 1, 6, 7, 1.5, 3.7, 7, 7, -2, 0, 7, 0), plate(2, 0, 0, 0, 6, 0, 0, 7, 4, -4, 0, 5, -3), plate(3, 0, 0, 0, 5, 1, 1, 5, 5, -2, -1, 4, -4))) {
+            List<int[]> faces = plate.faces();
+            assertEquals(2, faces.size());
+            int[] fold = Arrays.stream(faces.get(0)).filter(c -> Arrays.stream(faces.get(1)).anyMatch(d -> c == d)).toArray();
+            Vector3d a = plate.inner[fold[0]], b = plate.inner[fold[1]];
+            int asked = 0;
+            for (double t = 0.05; t < 0.96; t += 0.013) {
+                Vector3d at = new Vector3d(a).lerp(b, t);
+                List<double[]> seen = new ArrayList<>();
+                for (int[] face : faces) {
+                    Vector3d back = plate.normal(face).negate();
+                    for (PlateMesh.Face drawn : PlateMesh.of(plate, List.of(), false)) {
+                        if (drawn.normal().dot(back) > 0.99999) {
+                            double[] spot = spot(drawn, at);
+                            if (spot != null) {
+                                seen.add(spot);
+                                break;
+                            }
+                        }
+                    }
+                }
+                if (seen.size() == 2) {
+                    asked++;
+                    for (int i = 0; i < 2; i++) {
+                        double off = Math.abs(seen.get(0)[i] - seen.get(1)[i]);
+                        assertTrue(Math.min(off, 1 - off) < 0.02, "plate " + plate.id + " at " + t + ": " + Arrays.toString(seen.get(0)) + " beside " + Arrays.toString(seen.get(1)));
+                    }
+                }
+            }
+            assertTrue(asked > 50, "plate " + plate.id + ": only " + asked + " places");
+        }
+    }
+
+    /** Where in its tile a place on a drawn face lies, or nothing if it is not on it. */
+    private static double[] spot(PlateMesh.Face face, Vector3d p) {
+        Vector3d a = face.at()[0];
+        for (int i = 1; i + 1 < face.at().length; i++) {
+            Vector3d b = new Vector3d(face.at()[i]).sub(a), c = new Vector3d(face.at()[i + 1]).sub(a), q = new Vector3d(p).sub(a);
+            double bb = b.dot(b), bc = b.dot(c), cc = c.dot(c), qb = q.dot(b), qc = q.dot(c), all = bb * cc - bc * bc, s = (cc * qb - bc * qc) / all, t = (bb * qc - bc * qb) / all;
+            if (all > 1e-9 && s > -0.01 && t > -0.01 && s + t < 1.01) {
+                float[][] uv = face.uv();
+                return new double[] {uv[0][0] + s * (uv[i][0] - uv[0][0]) + t * (uv[i + 1][0] - uv[0][0]), uv[0][1] + s * (uv[i][1] - uv[0][1]) + t * (uv[i + 1][1] - uv[0][1])};
+            }
+        }
+        return null;
     }
 
     /** What is drawn on the outer side covers it once: no gap and nothing twice. */
