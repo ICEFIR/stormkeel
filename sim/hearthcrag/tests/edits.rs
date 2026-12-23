@@ -1216,6 +1216,388 @@ fn ties_are_in_the_hash_and_survive_a_save() {
     assert_eq!(marks(&world), marks(&again));
 }
 
+/// What damage loosens is damage, also when it only falls ticks later or after a save. What an edit loosens is not,
+/// whatever hangs on the block.
+#[test]
+fn only_damage_ends_a_small_ship() {
+    let rod = |n: i32, ties: &[Tie]| {
+        let mut world = space(1);
+        let h = world
+            .insert(7, body(cells([0; 3], [n, 1, 1]), DVec3::ZERO))
+            .unwrap();
+        world.change(h, &[], &[], ties).unwrap().unwrap();
+        world.step().unwrap();
+        (world, h)
+    };
+    let two = [[8, 0, 0], [9, 0, 0]];
+    for mined in [false, true] {
+        let take = |world: &mut World, h, c: [i32; 3]| {
+            if mined {
+                world.edit(h, &away(&[c])).unwrap().unwrap();
+            } else {
+                world.hit(h, &[c]);
+            }
+        };
+        // Seven are left once the plate is off.
+        for parked in [false, true] {
+            let (mut world, h) = rod(10, &[tie(1, [7, 0, 0], &two)]);
+            take(&mut world, h, [7, 0, 0]);
+            if parked {
+                assert_eq!(world.park(h), mined.then_some(7));
+            } else {
+                world.step().unwrap();
+            }
+            assert_eq!(fell(&world), [(h, 1, two.to_vec())]);
+            let gone: &[_] = if mined { &[] } else { &[(h, 7)] };
+            assert_eq!(world.wreckage.gone, gone);
+            assert_eq!(world.wreckage.debris.len(), if mined { 0 } else { 7 });
+        }
+        // Without blocks a tie takes nothing, and mining leaves seven.
+        let (mut world, h) = rod(8, &[tie(1, [7, 0, 0], &[])]);
+        take(&mut world, h, [7, 0, 0]);
+        world.step().unwrap();
+        assert_eq!(ids(&world), if mined { vec![(7, 7)] } else { vec![] });
+        assert_eq!(fell(&world).len(), mined as usize);
+        // A cut that has to wait for ids, and over a save, still knows what made it.
+        let (mut world, h) = rod(15, &[]);
+        take(&mut world, h, [7, 0, 0]);
+        world.step().unwrap();
+        assert_eq!(ids(&world), [(7, 14)]);
+        let mut again = restored(&world, 0);
+        for world in [&mut world, &mut again] {
+            assert!(world.grant(100..200));
+            world.step().unwrap();
+            assert_eq!(ids(world), if mined { vec![(7, 7)] } else { vec![] });
+            let lost = if mined { 7 } else { 14 };
+            assert_eq!(world.wreckage.debris.len(), lost);
+        }
+    }
+}
+
+/// A small ship as a slow model has it: its blocks, each with the tie it hangs on, and where the ties hang.
+#[derive(Clone, Default)]
+struct Slow {
+    blocks: BTreeMap<[i32; 3], Option<u64>>,
+    ties: BTreeMap<u64, [i32; 3]>,
+    /// Damage came before, and something may still fall for it.
+    hurt: bool,
+}
+
+/// What became of it: ties that fell with their cells, debris, and whether it ended.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct End {
+    fallen: BTreeMap<u64, Vec<[i32; 3]>>,
+    debris: BTreeSet<[i32; 3]>,
+    gone: bool,
+}
+
+impl Slow {
+    fn frame(&self) -> BTreeSet<[i32; 3]> {
+        let holds = self.blocks.iter().filter(|b| b.1.is_none());
+        holds.map(|b| *b.0).collect()
+    }
+
+    fn drop_ties(&mut self, lost: impl Fn(&[i32; 3]) -> bool, end: &mut End) {
+        let keys: Vec<u64> = self
+            .ties
+            .iter()
+            .filter(|t| lost(t.1))
+            .map(|t| *t.0)
+            .collect();
+        for key in keys {
+            self.ties.remove(&key);
+            let cells: Vec<_> = self
+                .blocks
+                .iter()
+                .filter(|b| *b.1 == Some(key))
+                .map(|b| *b.0)
+                .collect();
+            cells.iter().for_each(|c| _ = self.blocks.remove(c));
+            end.fallen.insert(key, cells);
+        }
+    }
+
+    /// Whatever hangs on nothing falls, then all but the largest piece. `worn` if damage took blocks just now.
+    fn fall_apart(&mut self, splits: bool, mut worn: bool) -> End {
+        let (mut end, before) = (End::default(), self.blocks.len());
+        let frame = self.frame();
+        self.drop_ties(|c| !frame.contains(c), &mut end);
+        let mut all = pieces(&frame);
+        if splits && all.len() > 1 {
+            let low = |p: &BTreeSet<[i32; 3]>| p.iter().map(|c| (c[1], c[2], c[0])).min();
+            all.sort_by_key(|p| (std::cmp::Reverse(p.len()), low(p)));
+            for piece in all.drain(1..) {
+                self.drop_ties(|c| piece.contains(c), &mut end);
+                piece.iter().for_each(|c| _ = self.blocks.remove(c));
+                end.debris.extend(piece);
+            }
+        }
+        worn |= self.hurt && self.blocks.len() < before;
+        if worn && self.blocks.len() < 8 {
+            end.debris
+                .extend(std::mem::take(&mut self.blocks).into_keys());
+            end.gone = true;
+        }
+        // Everything hung on the last block that was mined.
+        end.gone |= self.blocks.is_empty();
+        end
+    }
+}
+
+/// Small ships with plates are mined, shot, broken up, parked, stored and brought back, in any order, and ids come late.
+/// They lose what a slow model says, in the same tick, and end only by damage. One that was brought back goes on
+/// exactly as the first.
+#[test]
+fn small_ships_end_only_by_damage_whatever_happens() {
+    let all = std::thread::scope(|scope| {
+        let some = |i: u64| scope.spawn(move || (0..500).map(|n| mishaps(i * 500 + n)).collect());
+        let all: Vec<_> = (0..8).map(some).collect();
+        let all: Vec<Vec<[usize; 7]>> = all.into_iter().map(|t| t.join().unwrap()).collect();
+        all.concat()
+    });
+    let sum: [usize; 7] = std::array::from_fn(|k| all.iter().map(|a| a[k]).sum());
+    println!(
+        "fell, ended in a step, by a hit, by parking, small ones alive, twins, twins that waited: {sum:?}"
+    );
+    let least = [2000, 100, 300, 20, 300, 2000, 100];
+    assert!(sum.iter().zip(least).all(|(s, l)| *s > l), "{sum:?}");
+}
+
+fn mishaps(seed: u64) -> [usize; 7] {
+    let mut roll = dice(seed + 31_000);
+    let mut seen = [0; 7];
+    let n = 9 + roll(14);
+    let mut start: BTreeSet<_> = cells([0; 3], [n, 1, 1]).into_iter().collect();
+    for _ in 0..roll(20) {
+        let from = *start.iter().nth(roll(start.len() as i32) as usize).unwrap();
+        let next = [from[0] + roll(2), from[1] + roll(2), from[2] + roll(2)];
+        start.insert(next);
+    }
+    start = pieces(&start)
+        .into_iter()
+        .max_by_key(BTreeSet::len)
+        .unwrap();
+    let mut slow = Slow::default();
+    slow.blocks.extend(start.iter().map(|&c| (c, None)));
+    let mut world = space(1);
+    world.insert(7, body(start, DVec3::ZERO)).unwrap();
+    let mut worlds = vec![world];
+    let granted_at = roll(8);
+    for tick in 0..12 {
+        let when = format!("seed {seed}, tick {tick}");
+        if tick == granted_at {
+            worlds.iter_mut().for_each(|w| assert!(w.grant(100..200)));
+        }
+        let splits = tick >= granted_at;
+        for _ in 0..roll(4) {
+            let list: Vec<_> = slow.blocks.keys().copied().collect();
+            let mut some: Vec<_> = (0..1 + roll(2))
+                .map(|_| list[roll(list.len() as i32) as usize])
+                .collect();
+            // Mostly what something hangs on.
+            if roll(2) == 0 && !slow.ties.is_empty() {
+                some = vec![
+                    *slow
+                        .ties
+                        .values()
+                        .nth(roll(slow.ties.len() as i32) as usize)
+                        .unwrap(),
+                ];
+            }
+            let mut end = End::default();
+            let way = roll(6);
+            match way {
+                // Mined, or set again.
+                0 | 1 => {
+                    let material = u8::from(roll(4) == 0);
+                    let mut then = slow.blocks.clone();
+                    for c in &some {
+                        let on = then.remove(c).flatten();
+                        if material > 0 {
+                            then.insert(*c, on);
+                        }
+                    }
+                    let batch: Vec<_> = some.iter().map(|&at| Block { at, material }).collect();
+                    for world in &mut worlds {
+                        let h = world.bodies().next().unwrap().0;
+                        assert_eq!(world.edit(h, &batch).unwrap().is_err(), then.is_empty());
+                    }
+                    if !then.is_empty() {
+                        slow.blocks = then;
+                    }
+                    continue;
+                }
+                // A plate, perhaps without blocks.
+                2 | 3 => {
+                    let frame: Vec<_> = slow.frame().into_iter().collect();
+                    let carries = |c: &[i32; 3]| slow.ties.values().any(|t| t == c);
+                    let to = frame.get(roll(frame.len().max(1) as i32) as usize).copied();
+                    let Some(to) = to else { continue };
+                    let mut hung: Vec<_> = (0..roll(5))
+                        .map(|_| list[roll(list.len() as i32) as usize])
+                        .collect();
+                    hung.retain(|c| *c != to && !carries(c));
+                    let key = roll(3) as u64;
+                    for on in slow.blocks.values_mut().filter(|on| **on == Some(key)) {
+                        *on = None;
+                    }
+                    hung.iter()
+                        .for_each(|c| _ = slow.blocks.insert(*c, Some(key)));
+                    slow.ties.insert(key, to);
+                    for world in &mut worlds {
+                        let h = world.bodies().next().unwrap().0;
+                        world
+                            .change(h, &[], &[], &[tie(key, to, &hung)])
+                            .unwrap()
+                            .unwrap();
+                    }
+                    continue;
+                }
+                _ => {}
+            }
+            // Shot, or broken up at once. A miss changes nothing.
+            if !some.iter().any(|c| slow.blocks.contains_key(c)) {
+                continue;
+            }
+            some.iter().for_each(|c| _ = slow.blocks.remove(c));
+            slow.hurt = true;
+            if way == 5 {
+                end = slow.fall_apart(splits, true);
+            } else if slow.blocks.len() < 8 {
+                end.gone = true;
+                end.debris = std::mem::take(&mut slow.blocks).into_keys().collect();
+            }
+            for world in &mut worlds {
+                let h = world.bodies().next().unwrap().0;
+                let broken = if way == 5 {
+                    world.break_blocks(h, &some).unwrap()
+                } else {
+                    world.hit(h, &some)
+                };
+                let told = End {
+                    fallen: broken.fallen.iter().map(|f| (f.0, sorted(&f.1))).collect(),
+                    debris: broken.debris.iter().map(|b| b.at).collect(),
+                    gone: broken.gone,
+                };
+                assert_eq!(told, end, "{when}");
+            }
+            seen[0] += end.fallen.len();
+            if end.gone {
+                seen[2] += 1;
+                return seen;
+            }
+        }
+        // Then a step, or it is parked, perhaps for good, and comes back.
+        let parks = roll(3) == 0;
+        let end = slow.fall_apart(splits && !parks, false);
+        for world in &mut worlds {
+            let h = world.bodies().next().unwrap().0;
+            let w = &world.wreckage;
+            let old = if parks {
+                [w.fallen.len(), w.debris.len(), w.gone.len()]
+            } else {
+                [0; 3]
+            };
+            if parks {
+                assert_eq!(world.park(h).is_none(), end.gone, "{when}");
+            } else {
+                world.step().unwrap();
+            }
+            let w = &world.wreckage;
+            let told = End {
+                fallen: w.fallen[old[0]..]
+                    .iter()
+                    .map(|f| (f.1, sorted(&f.2)))
+                    .collect(),
+                debris: w.debris[old[1]..].iter().map(|b| b.1.at).collect(),
+                gone: w.gone.len() > old[2],
+            };
+            assert_eq!(told, end, "{when}, parks {parks}");
+        }
+        seen[0] += end.fallen.len();
+        if end.gone {
+            seen[if parks { 3 } else { 1 }] += 1;
+            return seen;
+        }
+        let look = |w: &World| -> (u64, Record, Hull, Vec<Load>) {
+            let b = if parks {
+                w.parked(7).unwrap()
+            } else {
+                w.bodies().next().unwrap().1
+            };
+            let hull = Hull::build_in(b.hull().room(), &b.hull().block_list(), palette()).unwrap();
+            (
+                mark(b),
+                b.record(w.tick()).unwrap(),
+                hull,
+                b.loads().to_vec(),
+            )
+        };
+        let (now, record, mut hull, loads) = look(&worlds[0]);
+        let cells: BTreeSet<_> = hull.block_list().iter().map(|b| b.at).collect();
+        assert!(cells.iter().eq(slow.blocks.keys()), "{when}");
+        assert!(
+            worlds.iter().all(|w| look(w).0 == now),
+            "{when}: the twin is another ship"
+        );
+        // A look close by may leave a doubt where nothing is loose.
+        assert!(pieces(&slow.frame()).len() < 2 || record.doubt != hearthcrag::hull::Doubt::None);
+        slow.hurt &= record.doubt != hearthcrag::hull::Doubt::None;
+        assert_eq!(record.hurt, slow.hurt, "{when}");
+        seen[4] += (cells.len() < 8) as usize;
+        if roll(3) == 0 {
+            worlds.truncate(1);
+            let hung: Vec<(u64, [i32; 3], Vec<_>)> = slow
+                .ties
+                .iter()
+                .map(|(k, to)| {
+                    (
+                        *k,
+                        *to,
+                        slow.blocks
+                            .iter()
+                            .filter(|b| *b.1 == Some(*k))
+                            .map(|b| *b.0)
+                            .collect(),
+                    )
+                })
+                .collect();
+            let ties: Vec<_> = hung
+                .iter()
+                .map(|(k, to, cells)| tie(*k, *to, cells))
+                .collect();
+            hull.tie(&ties).unwrap();
+            let bytes = record.to_bytes();
+            let ship = Record::from_bytes(&bytes)
+                .unwrap()
+                .restore(hull, &loads)
+                .unwrap();
+            let mut twin = space(1);
+            let h = twin.insert(7, ship).unwrap();
+            if splits {
+                assert!(twin.grant(100..200));
+            }
+            if parks {
+                assert_eq!(twin.park(h), Some(7));
+            }
+            assert_eq!(look(&twin).0, now, "{when}: brought back as another ship");
+            worlds.push(twin);
+            seen[5] += 1;
+            seen[6] += record.hurt as usize;
+        }
+        if parks {
+            worlds.iter_mut().for_each(|w| _ = w.unpark(7).unwrap());
+        }
+    }
+    seen
+}
+
+fn sorted(blocks: &[Block]) -> Vec<[i32; 3]> {
+    let mut cells: Vec<_> = blocks.iter().map(|b| b.at).collect();
+    cells.sort_unstable();
+    cells
+}
+
 // ---- The rule for all of them.
 
 /// What decides how a ship goes on, as a number.

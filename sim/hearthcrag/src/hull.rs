@@ -546,6 +546,8 @@ impl Hull {
         }
         self.set_blocks(&[], ties, &mut added);
         self.recheck();
+        // All of it has just been looked at.
+        self.unsettled = false;
         Ok(())
     }
 
@@ -890,6 +892,8 @@ impl Hull {
     /// Splits off loose parts, if blocks were lost that could have held some. The piece with the cell `helm`
     /// stays here if it is large enough to live on, else the largest one.
     pub fn separate(&mut self, min_part: u64, helm: Option<[i32; 3]>, damage: &mut Damage) {
+        // Ties go by the blocks they hang on, so those that lost theirs are settled first.
+        self.drop_fallen(damage);
         let doubt = self.settle();
         (self.loose, self.parted) = (false, false);
         if !doubt {
@@ -1459,6 +1463,35 @@ mod tests {
         }
     }
 
+    /// Called directly, a break settles first what lost its hold, also far from what is cut off.
+    #[test]
+    fn a_direct_break_drops_plates_first() {
+        for way in 0..2 {
+            let mut hull = built((0..132).map(|x| [x, 0, 0]));
+            hull.tie(&[Tie {
+                key: 4,
+                to: Some([0; 3]),
+                cells: &[[131, 0, 0]],
+            }])
+            .unwrap();
+            let mut damage = Damage::default();
+            if way == 0 {
+                damage = hull.break_blocks(&[[0; 3], [65, 0, 0]], 64);
+            } else {
+                hull.crush(hull.to_hull([0; 3]));
+                hull.crush(hull.to_hull([65, 0, 0]));
+                hull.separate(64, None, &mut damage);
+            }
+            let fallen: Vec<_> = damage.fallen.iter().map(|f| (f.0, f.1.len())).collect();
+            assert_eq!(fallen, [(4, 1)]);
+            assert_eq!(
+                (hull.blocks, damage.severed.len(), damage.debris.len()),
+                (65, 1, 0)
+            );
+            assert_eq!(damage.severed[0].blocks, 64);
+        }
+    }
+
     /// Random ships whose blocks and ties come and go, are shot and break. Always the same as a slow model that
     /// knows nothing of grids, and as a hull that is built anew.
     #[test]
@@ -1633,7 +1666,11 @@ mod tests {
                 }
                 // The step looks.
                 let mut damage = Damage::default();
-                hull.drop_fallen(&mut damage);
+                // Or `separate` does that itself.
+                let direct = roll(2) == 0;
+                if !direct {
+                    hull.drop_fallen(&mut damage);
+                }
                 let gone: Vec<u64> = model
                     .ties
                     .iter()
@@ -1647,16 +1684,20 @@ mod tests {
                         .collect()
                 };
                 let should: Vec<_> = gone.iter().map(|&k| (k, model.take(k))).collect();
-                assert_eq!(told(&damage.fallen), should, "{when}");
+                if !direct {
+                    assert_eq!(told(&damage.fallen), should, "{when}");
+                }
                 fell += should.len();
                 bare += should.iter().filter(|f| f.1.is_empty()).count();
-                if hull.blocks == 0 {
-                    break;
+                if !direct {
+                    if hull.blocks == 0 {
+                        break;
+                    }
+                    model.is(&hull, &when);
                 }
-                model.is(&hull, &when);
                 let all = model.pieces();
                 assert!(
-                    hull.is_in_doubt() || all.len() <= 1,
+                    direct || hull.is_in_doubt() || all.len() <= 1,
                     "{when}: it missed a cut"
                 );
                 let mut damage = Damage::default();
@@ -1674,7 +1715,10 @@ mod tests {
                     }
                 }
                 assert!(!hull.is_unsettled());
-                let mut fallen = BTreeMap::new();
+                if direct && hull.blocks == 0 {
+                    break;
+                }
+                let mut fallen: BTreeMap<u64, BTreeMap<Cell, u8>> = BTreeMap::new();
                 let mut debris = BTreeSet::new();
                 for piece in all {
                     let first = piece.blocks.iter().find(|b| b.1.1.is_none()).unwrap().0;
@@ -1698,6 +1742,9 @@ mod tests {
                     debris.extend(piece.blocks.keys().copied());
                 }
                 crumbled += fallen.len();
+                if direct {
+                    fallen.extend(should);
+                }
                 assert_eq!(
                     told(&damage.fallen),
                     fallen.into_iter().collect::<Vec<_>>(),

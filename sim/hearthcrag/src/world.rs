@@ -423,16 +423,22 @@ impl World {
     }
 
     /// Takes a ship out of the simulation and keeps it as it is: nothing moves or harms it, and its id
-    /// stays taken. For ships whose surroundings are not loaded, or that the host cannot house yet.
+    /// stays taken. For ships whose surroundings are not loaded, or that the host cannot house yet. First falls what
+    /// lost its hold since the last step, as in a step, and is added to [`World::wreckage`]. If damage leaves too
+    /// little then, the ship ends and there is none to park.
     pub fn park(&mut self, handle: SlotHandle) -> Option<u64> {
         self.get(handle)?;
         // What the host set last has to be put right first, as before a step.
         self.check(self.place_of(handle));
         let id = self.get(handle)?.id;
         self.let_fall(id, handle);
+        self.clear_remnant(id, handle);
         let mut body = self.remove(handle)?;
         // It can be stored from now on, though no step comes.
-        body.hull.settle();
+        body.hurt &= body.hull.settle();
+        // As when it is put in, so that one that was stored and brought back is the same.
+        body.note_pose();
+        body.mark_sound();
         let at = self.parked.partition_point(|p| p.0 < id);
         self.parked.insert(at, (id, body));
         Some(id)
@@ -795,14 +801,16 @@ impl World {
         self.check(self.place_of(handle));
         let left = self.parts_left();
         let body = self.body_mut(handle)?;
+        body.hurt = true;
         let (helm, hull) = (body.helm, &mut body.hull);
         let mut damage = Damage::default();
         for &c in cells {
             damage.removed.extend(hull.crush(hull.to_hull(c)).0);
         }
-        hull.drop_fallen(&mut damage);
         if Self::most_parts(hull) <= left {
             hull.separate(MIN_PART, helm, &mut damage);
+        } else {
+            hull.drop_fallen(&mut damage);
         }
         let removed = std::mem::take(&mut damage.removed);
         let mut broken = Broken {
@@ -967,7 +975,7 @@ impl World {
         // A load belongs to the block that carries it, and to the ship if that block is lost.
         body.loads
             .retain(|l| !parts.iter().any(|p| p.loads.contains(l)));
-        body.after_damage();
+        body.after_fall();
         energy -= body.kinetic_energy();
         // A new centre of mass can make a ship seem a little faster.
         let mut limited = body.limit_speed(DVec3::ZERO, MAX_SPEED);
@@ -1163,18 +1171,28 @@ impl World {
         self.follow_ground(news);
     }
 
-    /// Ends ships that contact left next to nothing of.
+    /// Ends ships that damage left next to nothing of.
     fn clear_remnants(&mut self) {
         for at in (0..self.live.len()).rev() {
             let (id, slot) = self.live[at];
-            let handle = self.handle(slot);
-            let mut broken = Broken::default();
-            self.end_if_worn(handle, &mut broken);
-            if broken.gone {
-                self.wreckage.gone.push((handle, id));
-                let debris = broken.debris.into_iter().map(|b| (handle, b));
-                self.wreckage.debris.extend(debris);
+            self.clear_remnant(id, self.handle(slot));
+            // What waits for ids or room is still to fall.
+            if let Some(body) = self.slots[slot].body.as_deref_mut() {
+                body.hurt &= body.hull.in_pieces();
             }
+        }
+    }
+
+    fn clear_remnant(&mut self, id: u64, handle: SlotHandle) {
+        if self.get(handle).is_none() {
+            return;
+        }
+        let mut broken = Broken::default();
+        self.end_if_worn(handle, &mut broken);
+        if broken.gone {
+            self.wreckage.gone.push((handle, id));
+            let debris = broken.debris.into_iter().map(|b| (handle, b));
+            self.wreckage.debris.extend(debris);
         }
     }
 
@@ -1186,7 +1204,10 @@ impl World {
         if damage.fallen.is_empty() {
             return;
         }
-        self.take_damage(handle, Vec::new());
+        // A tie without blocks takes nothing off the ship.
+        if damage.fallen.iter().any(|f| !f.1.is_empty()) {
+            self.take_damage(handle, Vec::new());
+        }
         let fallen = damage.fallen.into_iter();
         self.wreckage
             .fallen

@@ -255,8 +255,11 @@ pub struct Body {
     pub(crate) parts: bool,
     /// For how many ticks it has waited to be rid of loose parts, if it may have some.
     pub(crate) waited: Option<u32>,
-    /// Lost blocks since the world last looked whether enough is left.
+    /// Lost blocks by damage since the world last looked whether enough is left.
     pub(crate) worn: bool,
+    /// It was damaged, and not all that may fall off for it has. Whatever falls until then is damage too; what an
+    /// edit alone cuts loose is not.
+    pub(crate) hurt: bool,
     /// Fastest any point of the ship may move this tick, m/s.
     pub(crate) limit: f64,
     /// Substep slices the ship was moved through.
@@ -271,7 +274,7 @@ pub struct Body {
 }
 
 digested!(Body {
-    hull, entered, waited, loads, motion, com, mass, drag, spin_drag, radius, extent, id, worn, sound, repaired,
+    hull, entered, waited, loads, motion, com, mass, drag, spin_drag, radius, extent, id, worn, hurt, sound, repaired,
     seen,
 } skip {
     ground: "belongs to the world, which looks at it itself",
@@ -324,6 +327,7 @@ impl Body {
             parts: false,
             waited: None,
             worn: false,
+            hurt: false,
             limit: 0.0,
             age: 0,
             sound: None,
@@ -365,8 +369,14 @@ impl Body {
     /// Follows the hull after blocks were removed. Blocks that stay keep their velocity, so the centre
     /// of mass takes over the velocity of the point it moved to and the spin does not change.
     pub(crate) fn after_damage(&mut self) {
+        (self.worn, self.hurt) = (true, true);
         self.follow_hull();
-        self.worn = true;
+    }
+
+    /// Follows the hull after something fell off, which is damage only if damage came before.
+    pub(crate) fn after_fall(&mut self) {
+        self.worn |= self.hurt;
+        self.follow_hull();
     }
 
     /// Follows a change of blocks or loads. Every point of the ship keeps its velocity. What the host wrote
@@ -461,6 +471,7 @@ impl Body {
             entered: self.entered,
             doubt: self.hull.doubt(),
             waited: self.waited,
+            hurt: self.hurt,
         })
     }
 
@@ -496,7 +507,7 @@ impl Body {
     }
 
     /// The body of a part that broke off this one, moving exactly as it did while attached.
-    /// Call before [`Body::after_damage`].
+    /// Call before [`Body::after_fall`].
     pub(crate) fn severed(&self, hull: Hull) -> Body {
         let mut part = Body::new(hull, self.host_to_world(DVec3::ZERO), self.motion.rot);
         part.vel = self.velocity_at(part.pos);
