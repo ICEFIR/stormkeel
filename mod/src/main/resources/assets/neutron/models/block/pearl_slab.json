@@ -1,0 +1,17 @@
+{
+  "parent": "minecraft:block/block",
+  "loader": "neutron:picture",
+  "blocks": 16,
+  "textures": {
+    "all": "neutron:block/pearl",
+    "particle": "neutron:block/pearl"
+  },
+  "shape": {
+    "parent": "minecraft:block/slab",
+    "textures": {
+      "bottom": "neutron:block/pearl",
+      "side": "neutron:block/pearl",
+      "top": "neutron:block/pearl"
+    }
+  }
+}
