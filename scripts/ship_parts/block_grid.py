@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Container
+from functools import lru_cache
 import re
 from typing import NamedTuple
 
@@ -224,15 +225,13 @@ def join(parts: dict[str, "Blocks"], over: dict[str, set[str]] | None = None) ->
     g, owner = Blocks(), {}
     for name, part in parts.items():
         allowed = (over or {}).get(name, set())
-        for cell in part.cells:
-            if cell in owner and owner[cell] not in allowed:
-                raise Overlap(f"{name} would take the cell {tuple(map(int, cell))} of {owner[cell]}")
+        if any(owner[cell] not in allowed for cell in owner.keys() & part.cells.keys()):
+            first = next(cell for cell in part.cells if cell in owner and owner[cell] not in allowed)
+            raise Overlap(f"{name} would take the cell {tuple(map(int, first))} of {owner[first]}")
         g.place(part, over=True)
-        for cell, b in part.cells.items():
-            if b is AIR:
-                owner.pop(cell, None)
-            else:
-                owner[cell] = name
+        owner.update(dict.fromkeys(part.cells, name))
+        for cell in [cell for cell, b in part.cells.items() if b is AIR]:
+            del owner[cell]
     return g
 
 
@@ -286,19 +285,32 @@ class Blocks:
         """Add a module, turned `turns` quarters to the left about its own origin.
 
         It is refused where it would take or cut a filled cell, unless it is laid `over` what is there."""
+        (ax, ay, az), cells, turned = at, self.cells, {}
+        turns %= 4
+        if over and not (turns or ax or ay or az) and {b.facing for b in other.cells.values()} <= {0, 1, 2, 3}:
+            cells.update(other.cells)
+            return
         for (x, y, z), b in other.cells.items():
-            for _ in range(turns % 4):
-                x, y = -y - 1, x
-            cell = x + at[0], y + at[1], z + at[2]
-            if not over and self.cells.get(cell, AIR) is not AIR:
-                raise Overlap(f"a {b.kind} block would take the cell {tuple(map(int, cell))} of a {self.cells[cell].kind} block")
-            self.cells[cell] = b if b is AIR else b._replace(facing=(b.facing + turns) % 4)
+            if turns:
+                x, y = (-y - 1, x) if turns == 1 else (-x - 1, -y - 1) if turns == 2 else (y, -x - 1)
+            cell = x + ax, y + ay, z + az
+            if not over and cells.get(cell, AIR) is not AIR:
+                raise Overlap(f"a {b.kind} block would take the cell {tuple(map(int, cell))} of a {cells[cell].kind} block")
+            if b is not AIR and (turns or not 0 <= b.facing < 4):
+                if (new := turned.get(id(b))) is None:  # `other` keeps the block, so its id stays its own
+                    new = turned[id(b)] = b._replace(facing=(b.facing + turns) % 4)
+                b = new
+            cells[cell] = b
 
     def mirrored(self) -> "Blocks":
         """The same build on the other side of the plane y = 0."""
-        g, flip, corner = Blocks(), (NORTH, EAST, SOUTH, WEST), (EAST, SOUTH, WEST, NORTH)  # a corner is low on two sides
+        g, flip, corner, seen = Blocks(), (NORTH, EAST, SOUTH, WEST), (EAST, SOUTH, WEST, NORTH), {}  # a corner is low on two sides
         for (x, y, z), b in self.cells.items():
-            g.cells[x, -y - 1, z] = b if b is AIR else b._replace(facing=(corner if b.shape == "corner" else flip)[b.facing], flipped=b.flipped != _handed(b.id))
+            if b is not AIR:
+                if (new := seen.get(b)) is None:
+                    new = seen[b] = b._replace(facing=(corner if b.shape == "corner" else flip)[b.facing], flipped=b.flipped != _handed(b.id))
+                b = new
+            g.cells[x, -y - 1, z] = b
         return g
 
     def upended(self) -> "Blocks":
@@ -495,6 +507,7 @@ def _is_door(name: str) -> bool:
     return name.partition("[")[0].endswith("_door")
 
 
+@lru_cache(maxsize=None)
 def _handed(name: str) -> bool:
     """Whether a block looks different in a mirror in a way its direction does not tell."""
     return _is_door(name) or bool(_HANDED.search(name) or _PIECE.search(name)) or "turned=true" in name
