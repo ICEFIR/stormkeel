@@ -102,7 +102,7 @@ record ShieldShape(List<Plate> plates, float tile, float rim, float edge, float 
             });
         }
         return new ShieldShape(all.plates, 0.004f, 0.1f, 0.07f, 0, 0.35f, 0,
-            new float[][] {{0.62f, 0.82f, 1.0f}, {0.88f, 0.95f, 1.0f}, {1.0f, 1.0f, 1.0f}});
+            new float[][] {{1.0f, 0.76f, 0.86f}, {1.0f, 0.95f, 0.94f}, {1.0f, 1.0f, 1.0f}});
     }
 
     // --- Humans: three toothed rings that turn, and light between them like steam ---
