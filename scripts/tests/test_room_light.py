@@ -6,7 +6,7 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from building_blocks import BLOCKS
-from ship_parts.room_light import CLEAR, _family, measure, shines, spread
+from ship_parts.room_light import CLEAR, _family, floors, measure, shines, spread
 
 STONE, LAMP = "minecraft:stone_bricks", "minecraft:lantern[hanging=false]"
 
@@ -53,6 +53,15 @@ class RoomLight(unittest.TestCase):
         self.assertEqual((10, 0), (shines("neutron:crystal_panel"), shines("neutron:crystal_panel[lit=false]")))
         self.assertEqual((0, 9), (shines("minecraft:candle"), shines("minecraft:candle[candles=3,lit=true]")))
         self.assertEqual((0, 15), (shines("minecraft:redstone_lamp"), shines("minecraft:campfire")))
+        self.assertEqual((14, 14), (shines("neutron:light_band[down=true]"), shines("neutron:light_band_half")))
+
+    def test_the_games_own_lamps_shine_as_in_the_game(self) -> None:
+        """Levels as the game itself gives them for each state."""
+        for state, level in {"furnace[facing=north,lit=true]": 13, "smoker[facing=north,lit=true]": 13, "blast_furnace[facing=north,lit=true]": 13, "furnace": 0, "smoker[facing=north]": 0, "blast_furnace[lit=false]": 0,
+                             "copper_bulb": 0, "copper_bulb[lit=true]": 15, "waxed_exposed_copper_bulb[lit=true,powered=false]": 12, "weathered_copper_bulb[lit=true]": 8, "oxidized_copper_bulb[lit=true]": 4,
+                             "redstone_torch": 7, "redstone_torch[lit=false]": 0, "ender_chest": 7, "respawn_anchor[charges=3]": 11, "sea_pickle[pickles=2,waterlogged=true]": 9, "sea_pickle[pickles=2,waterlogged=false]": 0,
+                             "red_candle_cake[lit=true]": 3, "cave_vines[berries=true]": 14, "stone": 0, "chest": 0}.items():
+            self.assertEqual(level, shines(f"minecraft:{state}"), state)
 
     def test_blocks_outside_the_material_table_stop_light_by_their_shape(self) -> None:
         beside = lambda s: spread(corridor(high=1) | {(3, 0, 0): s}, self.ROOM).get((4, 0, 0), 0)
@@ -64,14 +73,36 @@ class RoomLight(unittest.TestCase):
         self.assertEqual((19, []), (len(light.level), light.unknown))
 
     def test_every_full_block_of_ours_is_known(self) -> None:
-        """A new block must be a cube, clear, or named as thin."""
-        thin = {"stream", "line", "half_line", "trim", "half_trim", "fitting", "clock", "great_clock", "net"}
+        """A new full block must stand in the table or among the names. A new kind of block counts as full only if it is entered here."""
+        full = {"all", "column", "foot", "heat", "lit", "tone", "lamps", "vein", "framed", "seam", "rune", "inlay", "lights", "crust"}
         for m in BLOCKS:
-            if "block" in m.shapes and m.cube not in thin:
-                self.assertEqual("" if m.clear else "cube", _family(f"neutron:{m.id}"), m.id)
-                self.assertEqual(m.clear, f"neutron:{m.id}" in CLEAR, m.id)
-            elif "block" in m.shapes:
-                self.assertNotEqual("cube", _family(f"neutron:{m.id}"), m.id)
+            if "block" in m.shapes:
+                self.assertEqual("cube" if m.cube in full and not m.clear else "", _family(f"neutron:{m.id}").replace("line", ""), m.id)
+                self.assertEqual(m.cube in full and m.clear, f"neutron:{m.id}" in CLEAR, m.id)
+
+    def test_what_is_not_known_is_named_wherever_it_matters(self) -> None:
+        far = lambda x: corridor() | {(x, 0, 1): "create:mystery", (x, 0, 0): "neutron:sky_ribbon"}
+        self.assertEqual(["create:mystery", "neutron:sky_ribbon"], measure(far(19 + 15).items(), self.ROOM).unknown)   # its light could just reach the room
+        self.assertEqual([], measure(far(19 + 16).items(), self.ROOM).unknown)
+        wall = {c: "create:mystery" if c[1] == 1 else s for c, s in corridor().items()}
+        self.assertIn("create:mystery", measure(wall.items(), self.ROOM).text())
+        nowhere = measure(wall.items(), ((0, 19), (0, 0), (1, 1)))
+        self.assertEqual({}, nowhere.level)
+        self.assertIn("no floor", nowhere.text())
+        self.assertIn("create:mystery", nowhere.text())
+        beside = measure((corridor() | {(3, 1, 0): "minecraft:lantern", (4, 1, 0): "minecraft:vault"}).items(), self.ROOM)
+        self.assertEqual(({"minecraft:lantern": 1}, ["minecraft:vault"]), (beside.lamps, beside.unknown))   # lamps are counted in the room only
+
+    def test_one_stands_on_deck_grates_but_not_in_chains(self) -> None:
+        grate = lambda state: {(x, 0, -1): f"minecraft:spruce_trapdoor[{state}]" for x in range(5)}
+        room = ((0, 4), (0, 0), (0, 0))
+        self.assertEqual(5, len(floors(grate("half=top,open=false"), room)))
+        self.assertEqual(0, len(floors(grate("half=bottom,open=false"), room)) + len(floors(grate("half=top,open=true"), room)))
+        closed = grate("half=top,open=false")
+        self.assertEqual(11, spread(closed | {(0, 0, -4): LAMP}, room)[0, 0, 0])   # and light comes up through them
+        for z in (0, 1):
+            self.assertEqual(4, len(floors(closed | {(2, 0, z): "minecraft:chain[axis=y]"}, room)))
+        self.assertEqual(5, len(floors(closed | {(2, 0, 2): "minecraft:chain[axis=y]", (1, 0, 0): "minecraft:torch", (3, 0, 0): "minecraft:red_carpet"}, room)))
 
     def test_hidden_light_can_be_left_out_and_nobody_bumps_into_it(self) -> None:
         cells = corridor() | {(10, 0, 0): "minecraft:light[level=12]"}
@@ -81,7 +112,7 @@ class RoomLight(unittest.TestCase):
         self.assertEqual([], with_it.unknown)
 
     def test_the_report_counts_only_floor_and_finds_the_dark_end(self) -> None:
-        cells = corridor() | {(5, 0, 1): STONE, (8, 0, 0): "minecraft:stone_brick_slab[type=bottom]", (9, 0, 0): "minecraft:chest"}
+        cells = corridor() | {(5, 0, 1): STONE, (8, 0, 0): "minecraft:stone_brick_slab[type=bottom]", (9, 0, 0): "create:mystery"}
         light = measure(cells.items(), self.ROOM)
         self.assertNotIn((0, 0, 0), light.level)   # the lamp stands there
         self.assertNotIn((5, 0, 0), light.level)   # one block high
@@ -89,7 +120,7 @@ class RoomLight(unittest.TestCase):
         self.assertEqual((19, 0, 0), max(light.level))
         self.assertFalse(light.ok)
         self.assertEqual(0, light.level[light.darkest()[0]])
-        self.assertEqual(({"minecraft:lantern": 1}, ["minecraft:chest"]), (light.lamps, light.unknown))
+        self.assertEqual(({"minecraft:lantern": 1}, ["create:mystery"]), (light.lamps, light.unknown))
         self.assertIn(f"{light.level[4, 0, 0]:x}.", light.map())
         self.assertTrue(measure(corridor(9).items(), ((0, 8), (0, 0), (0, 2))).ok)
 
