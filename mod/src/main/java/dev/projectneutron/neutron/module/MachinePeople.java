@@ -232,7 +232,11 @@ public final class MachinePeople {
                 AABB there = body.aboard() ? at.expandTowards(0, LIFT, 0) : at;
                 return one.level().noCollision(one, there) && (!body.aboard() || !Moved.cuts(body.shipBlocks(ship, there), there));
             };
-            Vec3 way = Moved.nearestRoom(blocks, there -> free.test(there) && floor(blocks, there), solid, person, REACH);
+            Predicate<AABB> ground = there -> free.test(there) && floor(blocks, there);
+            List<Turned> soon = new ArrayList<>(solid);
+            soon.addAll(body.until(ship, 20));
+            Vec3 way = Moved.nearestRoom(blocks, ground, soon, person, REACH);   // where it does not come right after them
+            way = way != null ? way : Moved.nearestRoom(blocks, ground, solid, person, REACH);
             if (way == null && stuck.get(one) == Trouble.AN_EDGE) {
                 continue;   // no ground anywhere near: nobody may stop a machine for ever from a perch
             }

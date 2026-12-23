@@ -194,6 +194,15 @@ final class MachineBody {
         return moving(ship, now, ship, at(foot.values(machine, tick + ticks)));
     }
 
+    /** Its boxes at some moments up to so many ticks from now, if nothing is ordered meanwhile: where nobody should be put. */
+    List<Turned> until(Pose ship, int ticks) {
+        List<Turned> out = new ArrayList<>();
+        for (int k = 1; k <= 5; k++) {
+            ahead(ship, ticks * k / 5).forEach(part -> out.addAll(part.to().of(part.boxes())));
+        }
+        return out;
+    }
+
     /** What somebody stood on a tick ago; if it is two parts, the one that rides on the other. */
     static @Nullable Moving under(List<Moving> all, AABB person) {
         for (int i = all.size() - 1; i >= 0; i--) {
