@@ -106,7 +106,7 @@ KINDS: dict[str, Kind] = {
     "bars": Kind("iron_dk", other="create:andesite_bars"),
     "joist": Kind("oak_dk", "minecraft:dark_oak_planks", "minecraft:dark_oak_slab", "minecraft:dark_oak_stairs"),
     "fence": Kind("oak_dk", other="minecraft:dark_oak_fence"),
-    "grate": Kind("iron_dk", other="neutron:riveted_iron_trapdoor"),
+    "grate": Kind("iron_dk", other="neutron:riveted_iron_trapdoor"), "iron_board": Kind("iron_dk", other="neutron:riveted_iron_trapdoor"),
     "door": Kind("timber", other="minecraft:spruce_door"),
     "door_dk": Kind("oak_dk", other="minecraft:dark_oak_door"),
     "shutter": Kind("timber", other="minecraft:spruce_trapdoor"),
@@ -491,8 +491,8 @@ def _state(b: Block, links: dict[str, str]) -> str:
         s |= {"facing": COMPASS[b.facing], "half": "upper" if b.top else "lower"}
     elif b.kind == "shutter":
         s |= {"facing": COMPASS[b.facing], "open": "true"}
-    elif b.kind == "grate":
-        s |= {"facing": COMPASS[b.facing], "half": "top"}
+    elif b.kind in ("grate", "iron_board"):
+        s |= {"facing": COMPASS[b.facing], "half": "top" if b.kind == "grate" else "bottom"}
     elif b.kind == "lantern":
         s["hanging"] = "true" if b.top else "false"
     elif b.kind == "chain":
@@ -583,6 +583,8 @@ def _outline(b: Block, links: dict[str, str]) -> list[tuple[Box, str]]:
     elif b.kind == "fence":
         rails = [_turned(((7 * p, 9 * p), (0, 6 * p), z), f) for f, k in enumerate(COMPASS) if k in links for z in ((6 * p, 9 * p), (12 * p, 15 * p))]
         return [(((6 * p, 10 * p), (6 * p, 10 * p), full), tile)] + [(r, tile) for r in rails]
+    elif b.kind == "iron_board":  # the same, lying low in its cell
+        parts = [((full, full, (0, 3 * p)), tile)]
     elif b.kind == "grate":  # closed iron trapdoor, level with the deck
         z = (13 * p, 1)
         parts = [((full, (y * p, (y + 3) * p), z), tile) for y in (0, 13)] + [((((x * p), (x + 2) * p), full, z), tile) for x in (0, 4, 7, 10, 14)]

@@ -37,7 +37,6 @@ FURNITURE: dict[str, Piece] = {
     "minecraft:black_carpet": Piece({}, ((ALL, ALL, (0, 1)),), "floor", "iron_black"),
     "create:copper_valve_handle": Piece({"facing": (*SIDES, "up", "down"), "waterlogged": ("false",)}, (((1, 15), (11, 16), (1, 15)),), "back", "rust"),
     "minecraft:potted_fern": POT, "minecraft:potted_red_tulip": POT,
-    "minecraft:dark_oak_trapdoor": Piece({"facing": SIDES, "half": ("bottom",), "open": ("false",), "powered": ("false",), "waterlogged": ("false",)}, ((ALL, ALL, (0, 3)),), tile="oak_dk"),   # shut: a thin board
     "neutron:rune_plate": Piece({"sign": ("bell", "flame", "gear", "helm", "keep", "mountain", "pickaxe", "shield"), "lit": NO,
                                  "orientation": (*(f"{side}_up" for side in SIDES), *(f"up_{side}" for side in SIDES))}, CUBE, tile="iron_plate"),
     "neutron:clock_face": FLAT._replace(states={"facing": (*SIDES, "up", "down"), "hour": tuple(map(str, range(12))), "quarter": tuple(map(str, range(4)))}, tile="canvas"),
