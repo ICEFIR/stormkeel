@@ -1,0 +1,80 @@
+package dev.projectneutron.neutron.sim;
+
+import dev.projectneutron.neutron.compat.ShipMotionTest;
+import dev.projectneutron.neutron.compat.SubLevelAdapter;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.phys.Vec3;
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/** Shots at the shield of a ship that turns, decided by Rust. The shield is a ball of 7.5 blocks. */
+class ShieldWayTest {
+    private static final double RADIUS = 7.5;
+    private static final Vec3 ON_AXIS = new Vec3(0.5, 0.5, 0.5);
+
+    /** What Rust says of this flight, or null if it meets nothing. */
+    private static NativeSimBridge.SimEvent decide(Vec3[] seen) {
+        try (NativeSimBridge bridge = new NativeSimBridge(8192, 8192)) {
+            ShieldCommands out = bridge.shields();
+            out.place(1, 1, true, BlockPos.ZERO, NativeSimBridge.SHIELD_TYPE_BALANCED_HEX);
+            out.restore(1, 1.0f, 1.0f, 0.0f, 0.0f, false);
+            out.shot(0, NativeSimBridge.DMG_KINETIC_AP, 5.0f, 1.0f);
+            int pieces = seen.length - 1;
+            for (int i = 0; i < pieces; i++) {
+                out.part((float) i / pieces, (float) (i + 1) / pieces);
+                out.path(1, seen[i], seen[i + 1]);
+            }
+            bridge.stepTick(1L, 0.0f, NativeSimBridge.FLAG_COMMANDS_ONLY);
+            NativeSimBridge.SimEvent first = bridge.readEvent(0);
+            return first.opcode() == NativeSimBridge.EVT_SHIELD_HIT ? first : null;
+        }
+    }
+
+    /** A shield on the axis only spins. What stays outside of it is no hit, though the ship sees it cut the corner. */
+    @Test
+    void aNearMissStaysAMissHoweverFastTheShipTurns() {
+        SubLevelAdapter.Motion motion = ShipMotionTest.turning(10.0, Vec3.ZERO);
+        Vec3 start = motion.worldAt(ON_AXIS, 0.0).add(7.51, 0.0, 0.0);
+        Vec3 end = start.add(0.001, 0.0, 0.0);
+        // The straight line in the eyes of the ship goes through the shield.
+        double nearest = motion.localAt(start, 0.0).lerp(motion.localAt(end, 1.0), 0.5).distanceTo(ON_AXIS);
+        assertTrue(nearest < RADIUS, "the ship would see it at " + nearest);
+        Vec3[] seen = ShieldWay.seen(motion, ON_AXIS, start, end);
+        assertEquals(2, seen.length);
+        assertNull(decide(seen));
+        assertEquals(Double.POSITIVE_INFINITY, ShieldWay.entry(seen, RADIUS));
+        assertNotNull(decide(ShieldWay.seen(motion, ON_AXIS, start, start.add(-0.02, 0.0, 0.0))));
+    }
+
+    /** Far from the axis the shield swings against a shot that hangs still, and also when it only brushes it on the arc. */
+    @Test
+    void aShieldThatSwingsMeetsWhatHangsInItsWay() {
+        SubLevelAdapter.Motion motion = ShipMotionTest.turning(30.0, new Vec3(0.2, 0.0, 0.0));
+        Vec3 shield = new Vec3(40.5, 0.5, 0.5);
+        Vec3 middle = motion.worldAt(ON_AXIS, 0.5);
+        Vec3 halfWay = motion.worldAt(shield, 0.5);
+        Vec3 outward = halfWay.subtract(middle).normalize();
+        for (double gap : new double[] {-0.03, 0.03}) {
+            // It is touched only at the outermost point of the arc, which a straight way would miss by more than a block.
+            Vec3 shot = halfWay.add(outward.scale(RADIUS + gap));
+            NativeSimBridge.SimEvent hit = decide(ShieldWay.seen(motion, shield, shot, shot));
+            assertEquals(gap < 0.0, hit != null, "gap " + gap);
+            if (hit != null) {
+                assertEquals(0.5, hit.shieldHitTime(), 0.1);
+            }
+        }
+        Vec3 ahead = motion.worldAt(shield, 1.0);
+        Vec3[] seen = ShieldWay.seen(motion, shield, ahead, ahead);
+        NativeSimBridge.SimEvent hit = decide(seen);
+        assertNotNull(hit);
+        assertEquals(ShieldWay.entry(seen, RADIUS), hit.shieldHitTime(), 1.0e-5);
+        // Where it was hit lies on the shield as it stood at that moment.
+        Vec3 at = ShieldWay.at(seen, hit.shieldHitTime());
+        assertEquals(RADIUS, at.length(), 1.0e-3);
+        assertTrue(at.distanceTo(new Vec3(hit.posX() - 0.5, hit.posY() - 0.5, hit.posZ() - 0.5)) < 1.0e-3);
+    }
+}

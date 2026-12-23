@@ -311,12 +311,12 @@ public final class SubLevelGameTests {
     }
 
     /** Applies recorded packets in order and fails on any reference to a ship the client has not been told about. */
-    private static final class ClientReplay {
+    static final class ClientReplay {
         private final GameTestHelper helper;
         private final EmbeddedChannel channel;
         private final Map<Long, UUID> ships = new HashMap<>();
         private final Set<Long> cuesFrom = new HashSet<>();
-        private final List<NeutronShieldsPayload.Dome> domes = new ArrayList<>();
+        final List<NeutronShieldsPayload.Dome> domes = new ArrayList<>();
 
         ClientReplay(GameTestHelper helper, ServerPlayer player) {
             this.helper = helper;

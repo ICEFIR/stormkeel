@@ -18,7 +18,7 @@ use jni::sys::{jbyteArray, jint, jlong, jlongArray};
 use jni::JNIEnv;
 
 use neutron_sim::abi::{
-    CMD_BLAST_AT, CMD_SHIELD_PLACE, MIRROR_ENTRY, MIRROR_HEADER,
+    CMD_SHIELD_PLACE, CMD_SHOT_HOLD, MIRROR_ENTRY, MIRROR_HEADER,
     RawCommand, RawEvent, StepInputHeader, StepOutputHeader, ABI_VERSION, MAX_COMMANDS_PER_TICK, MAX_SNAPSHOT_BYTES,
     STATUS_ABI_MISMATCH, STATUS_BUFFER_TOO_SMALL, STATUS_EVENT_OVERFLOW,
     STATUS_INVALID_WORLD, STATUS_PANIC_RECOVERED,
@@ -69,7 +69,7 @@ fn write_events(events: &[RawEvent], out: &mut [u8]) {
 /// Shields come out of a batch as at most one fact for each command. With less room than that nothing is done at all,
 /// so what was decided always arrives.
 fn facts_fit(cmds: impl Iterator<Item = RawCommand>, room: usize) -> bool {
-    cmds.filter(|c| (CMD_SHIELD_PLACE..=CMD_BLAST_AT).contains(&c.opcode)).count() <= room
+    cmds.filter(|c| (CMD_SHIELD_PLACE..=CMD_SHOT_HOLD).contains(&c.opcode)).count() <= room
 }
 
 /// The narrow way for explosions: `input` holds only commands about shields. Writes their facts and what these changed in

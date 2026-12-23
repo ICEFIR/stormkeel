@@ -19,14 +19,17 @@ import net.minecraft.world.level.block.state.BlockState;
 public final class ShieldProjectorBlockEntity extends KineticBlockEntity {
     public static final int SHIELD_TYPES = 5;
     private static final int UNTUNED = -1;
+    private static final float MOST_POINTS = 1.0e9f;
     private static final String TAG_SHIELD_TYPE = "shield_type";
     private static final String TAG_STRENGTH = "shield_strength";
+    private static final String TAG_FULL = "shield_full_strength";
     private static final String TAG_QUIET = "shield_quiet_seconds";
     private static final String TAG_BROKEN = "shield_broken_seconds";
 
     private int shieldType = UNTUNED;
-    /** Share of the full strength. A new shield is empty. */
+    /** In points as Rust counts them, to the last digit: as a share it would come back a little different. A new one is empty. */
     private float strength;
+    private float fullStrength = 1.0f;
     private float quietSeconds;
     private boolean broken;
     private float brokenSeconds;
@@ -49,9 +52,24 @@ public final class ShieldProjectorBlockEntity extends KineticBlockEntity {
         return Math.min(Math.abs(getSpeed()) / ShieldTuning.SHIPPED.fullSpeedRpm(), 1.0f);
     }
 
+    /** Share of the full strength. */
     public float strength() {
         askRust();
+        return share();
+    }
+
+    public float strengthPoints() {
+        askRust();
         return strength;
+    }
+
+    public float fullStrengthPoints() {
+        askRust();
+        return fullStrength;
+    }
+
+    private float share() {
+        return Mth.clamp(strength / fullStrength, 0.0f, 1.0f);
     }
 
     public float quietSeconds() {
@@ -71,7 +89,7 @@ public final class ShieldProjectorBlockEntity extends KineticBlockEntity {
 
     /** What players see of the values held here, see {@link NeutronShieldsPayload#STRENGTH_STEPS}. */
     public int strengthStep() {
-        return broken ? NeutronShieldsPayload.STEP_BROKEN : Mth.ceil(strength * NeutronShieldsPayload.STRENGTH_STEPS);
+        return broken ? NeutronShieldsPayload.STEP_BROKEN : Mth.ceil(share() * NeutronShieldsPayload.STRENGTH_STEPS);
     }
 
     private void askRust() {
@@ -81,8 +99,9 @@ public final class ShieldProjectorBlockEntity extends KineticBlockEntity {
     }
 
     /** The exact state of its shield in Rust. */
-    public void keep(float share, float quiet, boolean isBroken, float brokenFor) {
-        strength = share;
+    public void keep(float points, float full, float quiet, boolean isBroken, float brokenFor) {
+        strength = points;
+        fullStrength = full;
         quietSeconds = quiet;
         broken = isBroken;
         brokenSeconds = brokenFor;
@@ -125,6 +144,7 @@ public final class ShieldProjectorBlockEntity extends KineticBlockEntity {
             askRust();
             tag.putInt(TAG_SHIELD_TYPE, shieldType);
             tag.putFloat(TAG_STRENGTH, strength);
+            tag.putFloat(TAG_FULL, fullStrength);
             tag.putFloat(TAG_QUIET, quietSeconds);
             if (broken) {
                 tag.putFloat(TAG_BROKEN, brokenSeconds);
@@ -140,7 +160,9 @@ public final class ShieldProjectorBlockEntity extends KineticBlockEntity {
         }
         shieldType = tag.contains(TAG_SHIELD_TYPE) ? Math.floorMod(tag.getInt(TAG_SHIELD_TYPE), SHIELD_TYPES) : UNTUNED;
         broken = tag.contains(TAG_BROKEN);
-        strength = broken ? 0.0f : finite(tag.getFloat(TAG_STRENGTH), 1.0f);
+        float full = finite(tag.getFloat(TAG_FULL), MOST_POINTS);
+        fullStrength = full > 0.0f ? full : 1.0f; // without it the strength is a share
+        strength = broken ? 0.0f : finite(tag.getFloat(TAG_STRENGTH), fullStrength);
         quietSeconds = finite(tag.getFloat(TAG_QUIET), 600.0f);
         brokenSeconds = finite(tag.getFloat(TAG_BROKEN), 600.0f);
     }

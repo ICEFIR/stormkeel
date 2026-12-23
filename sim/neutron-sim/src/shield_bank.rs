@@ -64,12 +64,15 @@ pub struct ShieldBank {
 
 hashed!(ShieldBank { placed, helpers } if Self::fits);
 
+/// A shot whose paths are being gathered.
 #[derive(Debug, Clone, Copy)]
-struct Shot {
+pub struct Shot {
     tag: u32,
     kind: DamageKind,
     damage: f32,
     limit: f32,
+    /// The part of its way that the next paths are about.
+    part: (f32, f32),
     /// When it enters which shield, and where; the earliest found so far.
     first: Option<(f32, u32, Vec3, f32)>,
 }
@@ -87,19 +90,28 @@ pub struct ShieldBatch<'a> {
     pub facts: &'a mut Vec<RawEvent>,
     /// Commands with numbers that were not usable.
     pub refused_numbers: u32,
+    /// A shot with more paths than one batch holds. It goes on in the next one.
+    pub held: Option<Shot>,
     shot: Option<Shot>,
     blast: Option<Blast>,
     bonuses_changed: bool,
 }
 
 impl<'a> ShieldBatch<'a> {
-    pub fn new(config: &'a ShieldsConfig, facts: &'a mut Vec<RawEvent>) -> Self {
-        Self { config, facts, refused_numbers: 0, shot: None, blast: None, bonuses_changed: false }
+    /// `held` is what the batch before left.
+    pub fn new(config: &'a ShieldsConfig, facts: &'a mut Vec<RawEvent>, held: Option<Shot>) -> Self {
+        Self { config, facts, refused_numbers: 0, held: None, shot: held, blast: None, bonuses_changed: false }
     }
 
     fn refuse_numbers(&mut self) {
         self.refused_numbers = self.refused_numbers.saturating_add(1);
     }
+}
+
+/// Strength as it is, unless the full strength is another one now: a detour over the share would change its last digits,
+/// and with them which hit breaks the shield.
+fn rescaled(strength: f32, from: f32, to: f32) -> f32 {
+    if from == to { strength.clamp(0.0, to) } else { to * (strength / from).clamp(0.0, 1.0) }
 }
 
 fn spec_of(config: &ShieldsConfig, kind: ShieldFieldType) -> &ShieldTypeSpec {
@@ -137,7 +149,7 @@ impl ShieldBank {
 
     /// Works off one command. Says whether it was one about shields.
     pub fn command(&mut self, cmd: &RawCommand, batch: &mut ShieldBatch) -> bool {
-        if cmd.opcode != CMD_SHOT_PATH {
+        if !matches!(cmd.opcode, CMD_SHOT_PATH | CMD_SHOT_PART | CMD_SHOT_HOLD) {
             self.land(batch);
         }
         if batch.bonuses_changed && matches!(cmd.opcode, CMD_SHOT | CMD_BLAST) {
@@ -165,12 +177,21 @@ impl ShieldBank {
                 let (kind, damage, limit) = (u8::try_from(cmd.p0).ok().and_then(DamageKind::from_u8), f32::from_bits(cmd.p1), f32::from_bits(cmd.p3));
                 match kind {
                     Some(kind) if damage.is_finite() && damage >= 0.0 && limit.is_finite() => {
-                        batch.shot = Some(Shot { tag: cmd.tag, kind, damage: (damage * unit(cmd.p2, batch.config)).min(f32::MAX), limit, first: None });
+                        batch.shot = Some(Shot { tag: cmd.tag, kind, damage: (damage * unit(cmd.p2, batch.config)).min(f32::MAX), limit, part: (0.0, 1.0), first: None });
                     }
                     _ => batch.refuse_numbers(),
                 }
             }
             CMD_SHOT_PATH => self.path(cmd, batch),
+            CMD_SHOT_PART => {
+                let part = (first, f32::from_bits(cmd.p1));
+                match &mut batch.shot {
+                    _ if !(0.0 <= part.0 && part.0 < part.1 && part.1 <= 1.0) => batch.refuse_numbers(),
+                    Some(shot) => shot.part = part,
+                    None => {}
+                }
+            }
+            CMD_SHOT_HOLD => batch.held = batch.shot.take(),
             CMD_BLAST => {
                 let (reach, damage) = (first, f32::from_bits(cmd.p1));
                 batch.blast = (reach.is_finite() && reach > 0.0 && damage.is_finite() && damage >= 0.0)
@@ -208,12 +229,12 @@ impl ShieldBank {
 
     /// Puts back what was saved with the block.
     fn restore(&mut self, cmd: &RawCommand, batch: &mut ShieldBatch) {
-        let Vec3 { x: share, y: quiet, z: overload } = cmd.last_pos();
-        if !(share.is_finite() && quiet.is_finite() && overload.is_finite()) {
+        let (full, Vec3 { x: strength, y: quiet, z: overload }) = (f32::from_bits(cmd.p1), cmd.last_pos());
+        if !(full.is_finite() && full > 0.0 && strength.is_finite() && quiet.is_finite() && overload.is_finite()) {
             return batch.refuse_numbers();
         }
         let (Some(PlacedShield { volume, .. }), broken) = (self.get(cmd.tag), cmd.p0 != 0) else { return };
-        volume.integrity = if broken { 0.0 } else { volume.max_integrity * share.clamp(0.0, 1.0) };
+        volume.integrity = if broken { 0.0 } else { rescaled(strength, full, volume.max_integrity) };
         volume.quiet_timer = quiet.clamp(0.0, volume.quiet_seconds);
         volume.overload_timer = if broken { overload.clamp(0.0, volume.overload_cooldown) } else { 0.0 };
         volume.state = if broken { ShieldState::OverloadedCooldown } else { ShieldState::Active };
@@ -225,7 +246,7 @@ impl ShieldBank {
         let Some(PlacedShield { volume, .. }) = self.get(cmd.tag) else { return };
         let new = new_volume(volume.sub_level_id, kind, batch.config);
         *volume = ShieldVolume {
-            integrity: new.max_integrity * volume.integrity_fraction(),
+            integrity: rescaled(volume.integrity, volume.max_integrity, new.max_integrity),
             quiet_timer: volume.quiet_timer,
             overload_timer: volume.overload_timer,
             power: volume.power,
@@ -275,9 +296,10 @@ impl ShieldBank {
             return batch.refuse_numbers();
         }
         let Some(shield) = self.get(cmd.tag) else { return };
-        let Some(t) = shield.volume.entry(from, to).filter(|t| *t <= shot.limit) else { return };
-        if shot.first.is_none_or(|(best, id, ..)| (t, cmd.tag) < (best, id)) {
-            let point = from.lerp(to, t);
+        let Some(along) = shield.volume.entry(from, to) else { return };
+        let t = shot.part.0 + (shot.part.1 - shot.part.0) * along;
+        if t <= shot.limit && shot.first.is_none_or(|(best, id, ..)| (t, cmd.tag) < (best, id)) {
+            let point = from.lerp(to, along);
             let outward = (point - shield.volume.local_center).normalize_or(Vec3::Y);
             let angle = outward.dot((from - to).normalize_or_zero()).clamp(0.0, 1.0).acos().to_degrees();
             shot.first = Some((t, cmd.tag, point, angle));
@@ -377,7 +399,7 @@ impl PlacedShield {
     fn mirror(&self, out: &mut [u8; MIRROR_ENTRY]) {
         let v = &self.volume;
         let broken = u32::from(v.state != ShieldState::Active);
-        let words = [self.id, v.integrity_fraction().to_bits(), v.quiet_timer.to_bits(), v.overload_timer.to_bits(), broken];
+        let words = [self.id, v.integrity.to_bits(), v.max_integrity.to_bits(), v.quiet_timer.to_bits(), v.overload_timer.to_bits(), broken];
         for (out, word) in out.as_chunks_mut::<4>().0.iter_mut().zip(words) {
             *out = word.to_le_bytes();
         }

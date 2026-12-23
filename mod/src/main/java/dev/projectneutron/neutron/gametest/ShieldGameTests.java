@@ -17,11 +17,13 @@ import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import dev.ryanhcode.sable.sublevel.storage.SubLevelRemovalReason;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestSequence;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.animal.Pig;
 import net.minecraft.world.entity.projectile.AbstractArrow;
@@ -29,6 +31,7 @@ import net.minecraft.world.entity.projectile.Arrow;
 import net.minecraft.world.entity.projectile.LargeFireball;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -39,7 +42,10 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
+import java.lang.management.GarbageCollectorMXBean;
+import java.lang.management.ManagementFactory;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -195,6 +201,7 @@ public final class ShieldGameTests {
         BlockPos ground = helper.absolutePos(new BlockPos(0, 120, 0));
         BlockPos dock = ground.east(4);
         ShieldProjectorBlockEntity[] onGround = new ShieldProjectorBlockEntity[1];
+        float[] before = new float[1];
         ServerSubLevel[] ship = new ServerSubLevel[1];
         Arrow[] shot = new Arrow[1];
         ticking(helper, ground, 32).thenExecute(() -> {
@@ -210,6 +217,14 @@ public final class ShieldGameTests {
             float aboard = aboard(helper, level, ship[0]).strength();
             helper.assertTrue(shot[0].isRemoved(), "the arrow must be stopped");
             helper.assertTrue(left < 0.85f && aboard > 0.88f, "only the first shield must pay: the ground's has " + left + ", the ship's " + aboard);
+            // From the east it is the ship's, though the ground's was there before it.
+            before[0] = left;
+            shot[0] = arrow(level, center(level, ship[0]).add(9.0, 0.0, 0.0), new Vec3(-8.0, 0.0, 0.0));
+        }).thenExecuteAfter(2, () -> {
+            float left = onGround[0].strength();
+            float aboard = aboard(helper, level, ship[0]).strength();
+            helper.assertTrue(shot[0].isRemoved(), "the second arrow must be stopped");
+            helper.assertTrue(left > before[0] - 0.02f && aboard < 0.85f, "only the first shield must pay: the ground's had " + before[0] + " and has " + left + ", the ship's " + aboard);
             SubLevelContainer.getContainer(level).removeSubLevel(ship[0], SubLevelRemovalReason.REMOVED);
             clear(level, ground);
         }).thenSucceed();
@@ -277,6 +292,94 @@ public final class ShieldGameTests {
         }).thenSucceed();
     }
 
+    /**
+     * An arrow that pierces flies on after the first it hits, within the same tick. The shield is the end of its way: who
+     * stands before it is hit, who stands behind it is not. Once the shield is down both are.
+     */
+    @GameTest(template = "empty", batch = "shield_pierce", timeoutTicks = 200)
+    public static void aPiercingArrowEndsAtTheShieldToo(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos motor = helper.absolutePos(new BlockPos(0, 60, 0));
+        Vec3 center = Vec3.atCenterOf(motor.above());
+        ItemStack crossbow = new ItemStack(Items.CROSSBOW);
+        crossbow.enchant(level.registryAccess().lookupOrThrow(Registries.ENCHANTMENT).getOrThrow(Enchantments.PIERCING), 1);
+        ShieldProjectorBlockEntity[] shield = new ShieldProjectorBlockEntity[1];
+        Arrow[] shot = new Arrow[1];
+        Pig[] pigs = new Pig[2];
+        float health = 10.0f;
+        Runnable fire = () -> {
+            pigs[0] = pig(level, center.add(-9.0, -0.5, 0.0));
+            pigs[1] = pig(level, center.add(-6.0, -0.5, 0.0));
+            shot[0] = new Arrow(level, center.x - 11.0, center.y, center.z, new ItemStack(Items.ARROW), crossbow);
+            shot[0].setNoGravity(true);
+            shot[0].setDeltaMovement(6.0, 0.0, 0.0);
+            helper.assertTrue(shot[0].getPierceLevel() == 1, "it must pierce");
+            level.addFreshEntity(shot[0]);
+        };
+        ticking(helper, motor, 32).thenExecute(() -> shield[0] = powered(level, motor, BALANCED, 0.9f, FULL_SPEED)).thenExecuteAfter(3, fire)
+            .thenWaitUntil(() -> helper.assertTrue(pigs[0].getHealth() < health, "the one before the shield must be hit"))
+            .thenExecute(() -> {
+                double gap = shot[0].position().distanceTo(center);
+                helper.assertTrue(!shot[0].isRemoved() && gap > 7.5 && gap < 7.6, "it must wait right before the shield, not " + gap + " from its middle");
+                helper.assertTrue(pigs[1].getHealth() == health, "the one behind it must be spared, it has " + pigs[1].getHealth());
+            }).thenExecuteAfter(2, () -> {
+                helper.assertTrue(shot[0].isRemoved() && pigs[1].getHealth() == health, "the shield must stop it, and the one behind it has " + pigs[1].getHealth());
+                helper.assertTrue(shield[0].strength() < 0.88f, "and pay for it, it has " + shield[0].strength());
+                for (Pig pig : pigs) {
+                    pig.discard();
+                }
+                clear(level, motor);
+                fire.run();
+            }).thenWaitUntil(() -> helper.assertTrue(pigs[1].getHealth() < health, "without a shield it must go through both"))
+            .thenExecute(() -> {
+                helper.assertTrue(pigs[0].getHealth() < health, "without a shield it must go through both");
+                shot[0].discard();
+                for (Pig pig : pigs) {
+                    pig.discard();
+                }
+            }).thenSucceed();
+    }
+
+    /** With all places taken a projector waits. When one goes it gets the place, and who stands there already sees it. */
+    @GameTest(template = "empty", batch = "shield_full", timeoutTicks = 1200)
+    public static void aShieldThatGetsAPlaceLaterIsSeen(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        NeutronSimManager manager = NeutronSimManager.getInstance();
+        BlockPos corner = helper.absolutePos(new BlockPos(0, 60, 0));
+        List<BlockPos> all = new ArrayList<>();
+        int[] newest = new int[1];
+        CompoundTag tuned = new CompoundTag();
+        tuned.putInt("shield_type", BALANCED);
+        ServerPlayer player = SubLevelGameTests.joinWithRecordedPackets(level);
+        player.setNoGravity(true);
+        player.setPos(Vec3.atCenterOf(corner));
+        SubLevelGameTests.ClientReplay client = new SubLevelGameTests.ClientReplay(helper, player);
+        ticking(helper, corner, 48).thenExecute(() -> {
+            for (int free = NeutronShieldsPayload.MAX_SHIELDS - manager.trackedShieldCount(); all.size() <= free; ) {
+                BlockPos at = corner.offset(all.size() % 32, 2 * (all.size() / 1024), all.size() / 32 % 32);
+                projector(level, at, tuned);
+                all.add(at);
+            }
+        }).thenWaitUntil(() -> {
+            client.replay();
+            helper.assertTrue(client.domes.size() == NeutronShieldsPayload.MAX_SHIELDS, "all that have a place must be seen, not " + client.domes.size());
+        }).thenExecute(() -> {
+            BlockPos last = all.getLast();
+            helper.assertTrue(manager.isShieldRefused((ShieldProjectorBlockEntity) level.getBlockEntity(last)), "the last one must wait");
+            newest[0] = client.domes.stream().mapToInt(NeutronShieldsPayload.Dome::id).max().orElseThrow();
+            level.setBlock(all.getFirst(), Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
+        }).thenExecuteAfter(5, () -> {
+            client.replay();
+            BlockPos last = all.getLast();
+            helper.assertTrue(!manager.isShieldRefused((ShieldProjectorBlockEntity) level.getBlockEntity(last)), "it must get the free place");
+            // Numbers go up, and the last one never had a place before.
+            helper.assertTrue(client.domes.stream().anyMatch(dome -> dome.id() > newest[0]), "and be seen by who is there");
+            helper.assertTrue(client.domes.size() == NeutronShieldsPayload.MAX_SHIELDS, "the removed one must be gone: " + client.domes.size());
+            level.getServer().getPlayerList().remove(player);
+            all.forEach(at -> level.setBlock(at, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS));
+        }).thenSucceed();
+    }
+
     /** A dispenser fires after this tick's look at what flies, right before the shield. */
     @GameTest(template = "empty", batch = "shield_dispenser", timeoutTicks = 200)
     public static void theFirstBitOfAFlightCountsToo(GameTestHelper helper) {
@@ -328,10 +431,11 @@ public final class ShieldGameTests {
         float[] left = new float[1];
         ticking(helper, motor, 32).thenExecute(() -> shield[0] = powered(level, motor, BALANCED, 1.0f, FULL_SPEED)).thenExecuteAfter(5, () -> {
             level.explode(null, center.x + 8.0, center.y, center.z, 0.4f, Level.ExplosionInteraction.NONE);
+            // Saved before anybody asks for its strength, or that would do the work.
+            CompoundTag saved = shield[0].saveWithoutMetadata(level.registryAccess());
             left[0] = shield[0].strength();
             helper.assertTrue(left[0] < 1.0f && left[0] > 0.97f, "less than a step, it has " + left[0]);
-            CompoundTag saved = shield[0].saveWithoutMetadata(level.registryAccess());
-            helper.assertTrue(saved.getFloat("shield_strength") == left[0] && saved.getFloat("shield_quiet_seconds") == 3.0f, "the save must hold it exactly: " + saved);
+            helper.assertTrue(saved.getFloat("shield_strength") == shield[0].strengthPoints() && saved.getFloat("shield_full_strength") == 600.0f && saved.getFloat("shield_quiet_seconds") == 3.0f, "the save must hold it exactly: " + saved);
             clear(level, motor);
             motor(level, motor, FULL_SPEED);
             shield[0] = projector(level, motor.above(), saved);
@@ -372,60 +476,77 @@ public final class ShieldGameTests {
         }).thenSucceed();
     }
 
+    private static final int WARM_UP = 3;
+    private static final int RUNS = 15;
+    /** For all that shields do in a tick with a thousand explosions, D-062: in the middle of the runs, and in the worst. */
+    private static final long MIDDLE_MICROS = 5_000L;
+    private static final long WORST_MICROS = 10_000L;
+
+    /** Where a thousand explosions go off, and how many of them at least and at most ask a shield. */
+    private record Chain(String where, Vec3 fromMiddle, boolean four, int least, int most) {}
+
     /**
-     * What shields add to a thousand explosions in one tick: beside four of them, in the middle of four, and so far off that
-     * the shield holds and nearly every one has to ask. The last is done twice, because Java starts slowly. At last a
-     * little nearer, where the shield lasts longest while every explosion still reaches blocks behind it.
+     * What shields cost in a tick with a thousand explosions, those that had nothing to ask included: beside four shields
+     * that soon break; in the middle of four; so far off that the shield holds and nearly every one asks; and a little
+     * nearer, where it lasts longest while every explosion still reaches blocks behind it.
      */
-    @GameTest(template = "empty", batch = "shield_tnt", timeoutTicks = 1200)
+    @GameTest(template = "empty", batch = "shield_tnt", timeoutTicks = 2400)
     public static void aThousandExplosionsInOneTick(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos motor = helper.absolutePos(new BlockPos(0, 60, 0));
         List<BlockPos> motors = List.of(motor, motor.east(3), motor.south(3), motor.east(3).south(3));
         NeutronSimManager manager = NeutronSimManager.getInstance();
-        ticking(helper, motor, 32).thenExecute(() -> motors.forEach(at -> powered(level, at, BALANCED, 1.0f, FULL_SPEED)))
-            .thenExecuteAfter(2, () -> explodeOften(level, Vec3.atCenterOf(motor.above()).add(-9.0, 0.0, 0.0)))
-            .thenExecuteAfter(1, () -> report(helper, manager, "beside four shields", 1))
-            .thenExecute(() -> {
-                motors.forEach(at -> clear(level, at));
-                motors.forEach(at -> powered(level, at, BALANCED, 1.0f, FULL_SPEED));
-            })
-            .thenExecuteAfter(2, () -> explodeOften(level, Vec3.atCenterOf(motor.above()).add(1.5, 1.5, 1.5)))
-            .thenExecuteAfter(1, () -> {
-                helper.assertTrue(manager.lastBlasts() == 0, "nobody inside has to ask");
-                motors.forEach(at -> clear(level, at));
-                powered(level, motor, BALANCED, 1.0f, FULL_SPEED);
-            })
-            .thenExecuteAfter(2, () -> explodeOften(level, Vec3.atCenterOf(motor.above()).add(-7.5 - 7.99, 0.0, 0.0)))
-            .thenExecuteAfter(1, () -> {
-                report(helper, manager, "at the edge of its reach", 900);
-                clear(level, motor);
-                powered(level, motor, BALANCED, 1.0f, FULL_SPEED);
-            })
-            .thenExecuteAfter(2, () -> explodeOften(level, Vec3.atCenterOf(motor.above()).add(-7.5 - 7.99, 0.0, 0.0)))
-            .thenExecuteAfter(1, () -> {
-                report(helper, manager, "at the edge of its reach, once more", 900);
-                clear(level, motor);
-                powered(level, motor, BALANCED, 1.0f, FULL_SPEED);
-            })
-            .thenExecuteAfter(2, () -> explodeOften(level, Vec3.atCenterOf(motor.above()).add(-7.5 - 7.79, 0.0, 0.0)))
-            .thenExecuteAfter(1, () -> {
-                report(helper, manager, "just near enough to reach behind it", 100);
-                clear(level, motor);
-            }).thenSucceed();
-    }
-
-    private static void explodeOften(ServerLevel level, Vec3 at) {
-        for (int i = 0; i < 1000; i++) {
-            level.explode(null, at.x, at.y, at.z, 4.0f, Level.ExplosionInteraction.NONE);
+        GameTestSequence steps = ticking(helper, motor, 32);
+        List<String> slow = new ArrayList<>();
+        for (Chain chain : List.of(
+            new Chain("beside four", new Vec3(-9.0, 0.0, 0.0), true, 1, 100), new Chain("in the middle of four", new Vec3(1.5, 1.5, 1.5), true, 0, 0),
+            new Chain("at the edge of its reach", new Vec3(-7.5 - 7.99, 0.0, 0.0), false, 900, 1000),
+            new Chain("just near enough to reach behind it", new Vec3(-7.5 - 7.79, 0.0, 0.0), false, 100, 900)
+        )) {
+            long[] micros = new long[RUNS];
+            String[] about = new String[RUNS];
+            long[] lost = new long[2];
+            int[] asked = new int[1];
+            for (int run = -WARM_UP; run < RUNS; run++) {
+                int at = run;
+                steps.thenExecute(() -> {
+                    for (BlockPos each : chain.four ? motors : List.of(motor)) {
+                        powered(level, each, BALANCED, 1.0f, FULL_SPEED);
+                    }
+                }).thenExecuteAfter(2, () -> {
+                    Vec3 middle = Vec3.atCenterOf(motor.above()).add(chain.fromMiddle);
+                    long[] before = clocks();
+                    for (int i = 0; i < 1000; i++) {
+                        level.explode(null, middle.x, middle.y, middle.z, 4.0f, Level.ExplosionInteraction.NONE);
+                    }
+                    long[] after = clocks();
+                    lost[0] = (after[0] - before[0] - after[1] + before[1]) / 1000L;
+                    lost[1] = after[2] - before[2];
+                }).thenExecuteAfter(1, () -> {
+                    asked[0] = manager.lastBlasts();
+                    helper.assertTrue(asked[0] >= chain.least && asked[0] <= chain.most, chain.where + ": " + asked[0] + " asked");
+                    if (at >= 0) {
+                        micros[at] = manager.lastShieldMicros();
+                        about[at] = micros[at] + " (one alone " + manager.lastLongestBlastMicros() + ", " + lost[0] + " without the processor, " + lost[1] + " clean-ups)";
+                    }
+                    motors.forEach(each -> clear(level, each));
+                });
+            }
+            steps.thenExecute(() -> {
+                Arrays.sort(micros);
+                NeutronMod.LOGGER.info("1000 explosions {}: {} asked, shields took {} us in the middle of {} runs and {} us in the worst: {}", chain.where, asked[0], micros[RUNS / 2], RUNS, micros[RUNS - 1], Arrays.toString(about));
+                if (micros[RUNS / 2] > MIDDLE_MICROS || micros[RUNS - 1] > WORST_MICROS) {
+                    slow.add(chain.where + ": " + Arrays.toString(about));
+                }
+            });
         }
+        steps.thenExecute(() -> helper.assertTrue(slow.isEmpty(), "they took too long, in us: " + slow)).thenSucceed();
     }
 
-    private static void report(GameTestHelper helper, NeutronSimManager manager, String where, int least) {
-        NeutronMod.LOGGER.info("1000 explosions {} in one tick: {} asked, {} us in all", where, manager.lastBlasts(), manager.lastBlastMicros());
-        helper.assertTrue(manager.lastBlasts() >= least, "only " + manager.lastBlasts() + " asked");
-        // The aim is 5 ms. A machine full of other work may hold one of them up.
-        helper.assertTrue(manager.lastBlastMicros() < 25_000L, "they took " + manager.lastBlastMicros() + " us");
+    /** Time gone by and time this thread ran, in nanoseconds, and how often Java cleaned its memory up. */
+    private static long[] clocks() {
+        long cleanUps = ManagementFactory.getGarbageCollectorMXBeans().stream().mapToLong(GarbageCollectorMXBean::getCollectionCount).sum();
+        return new long[] {System.nanoTime(), ManagementFactory.getThreadMXBean().getCurrentThreadCpuTime(), cleanUps};
     }
 
     @GameTest(template = "empty", batch = "shield_power", timeoutTicks = 300)

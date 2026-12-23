@@ -1,5 +1,6 @@
 package dev.projectneutron.neutron.sim;
 
+import java.util.List;
 import java.util.Set;
 import java.util.Map;
 import java.util.HashMap;
@@ -652,14 +653,14 @@ class FfiRoundTripTest {
             Vec3 center = Vec3.atCenterOf(block);
             ShieldCommands out = bridge.shields();
             int room = out.room();
-            assertTrue(out.clearAll());
-            assertTrue(out.place(7, 5, true, block, NativeSimBridge.SHIELD_TYPE_KINETIC_DEFLECTOR));
-            assertTrue(out.restore(7, 0.5f, 1.5f, 0.0f, false));
-            assertTrue(out.power(7, 1.0f));
-            assertTrue(out.helper(8, 5, true, BlockPos.ZERO, 0.5f));
+            out.clearAll();
+            out.place(7, 5, true, block, NativeSimBridge.SHIELD_TYPE_KINETIC_DEFLECTOR);
+            out.restore(7, 0.5f, 1.0f, 1.5f, 0.0f, false);
+            out.power(7, 1.0f);
+            out.helper(8, 5, true, BlockPos.ZERO, 0.5f);
             // Along the edge of the dome, so that gold makes it bounce.
-            assertTrue(out.shot(11, NativeSimBridge.DMG_KINETIC_AP, 10.0f, 1.0f));
-            assertTrue(out.path(7, block, center.add(-20.0, 7.0, 0.0), center.add(20.0, 7.0, 0.0)));
+            out.shot(11, NativeSimBridge.DMG_KINETIC_AP, 10.0f, 1.0f);
+            out.path(7, new Vec3(-20.0, 7.0, 0.0), new Vec3(20.0, 7.0, 0.0));
             assertEquals(room - 7, out.room());
             assertEquals(-1, bridge.mirrorIndex(7));
             NativeSimBridge.StepSummary step = bridge.stepTick(1L, 0.0f, NativeSimBridge.FLAG_COMMANDS_ONLY);
@@ -674,14 +675,15 @@ class FfiRoundTripTest {
             assertEquals(7.5f, hit.posY(), 0.001f);
             assertEquals(0.5f - Math.sqrt(7.5 * 7.5 - 49.0) / 40.0, hit.shieldHitTime(), 0.0001f);
             int at = bridge.mirrorIndex(7);
-            assertEquals(0.5f - 5.0f / 570.0f, bridge.mirrorShare(at), 1.0e-5f);
+            assertEquals(570.0f, bridge.mirrorFullStrength(at));
+            assertEquals(280.0f, bridge.mirrorStrength(at));
             assertEquals(3.0f, bridge.mirrorQuietSeconds(at));
             assertFalse(bridge.mirrorBroken(at));
 
             // An explosion beside it, by the narrow way.
             ShieldCommands now = bridge.shieldsNow();
-            assertTrue(now.blast(12, 8.0f, 1.0e6f));
-            assertTrue(now.blastAt(7, block, center.add(0.0, 0.0, 8.5)));
+            now.blast(12, 8.0f, 1.0e6f);
+            now.blastAt(7, block, center.add(0.0, 0.0, 8.5));
             assertEquals(1, bridge.sendShieldsNow());
             assertEquals(NativeSimBridge.EVT_SHIELD_HIT, bridge.factOpcode(0));
             assertEquals(12, bridge.factTag(0));
@@ -987,6 +989,92 @@ class FfiRoundTripTest {
                 }
             }
             assertTrue(saw150msHit && saw500msBlocked);
+        }
+    }
+
+    /** One batch holds four commands here, and the nearest of nine shields stands last in the line. */
+    @Test
+    void aShotPastMoreShieldsThanABatchHoldsStillMeetsTheNearest() {
+        try (NativeSimBridge bridge = new NativeSimBridge(NativeSimBridge.INPUT_HEADER_SIZE + 4 * NativeSimBridge.COMMAND_SIZE, 8192)) {
+            ShieldCommands out = bridge.shields();
+            assertEquals(4, out.room());
+            for (int id = 1; id <= 9; id++) {
+                out.place(id, 1, false, BlockPos.ZERO, NativeSimBridge.SHIELD_TYPE_KINETIC_DEFLECTOR);
+                out.restore(id, 1.0f, 1.0f, 0.0f, 0.0f, false);
+                bridge.stepTick(1L, 0.0f, NativeSimBridge.FLAG_COMMANDS_ONLY);
+            }
+            out.shot(0, NativeSimBridge.DMG_KINETIC_AP, 10.0f, 1.0f);
+            for (int id = 9; id >= 1; id--) {
+                if (out.room() == 1) {
+                    out.hold();
+                    bridge.stepTick(1L, 0.0f, NativeSimBridge.FLAG_COMMANDS_ONLY);
+                    assertEquals(0, bridge.lastEventCount(), "nobody pays before all are known");
+                }
+                out.path(id, new Vec3(-20.0 - id, 0.0, 0.0), new Vec3(4.0 - id, 0.0, 0.0));
+            }
+            bridge.stepTick(1L, 0.0f, NativeSimBridge.FLAG_COMMANDS_ONLY);
+            assertEquals(NativeSimBridge.EVT_SHIELD_HIT, bridge.readEvent(0).opcode());
+            assertEquals(1, bridge.readEvent(0).shieldId());
+            while (out.room() > 0) {
+                out.power(1, 1.0f);
+            }
+            assertThrows(IllegalStateException.class, () -> out.remove(1), "a command about a shield is never lost in silence");
+        }
+    }
+
+    /** What is left of a shield is saved to the last digit. A detour over the share made 20.000002 of 20. */
+    @Test
+    void aSavedShieldComesBackToTheLastDigit() {
+        try (NativeSimBridge bridge = new NativeSimBridge(4096, 4096)) {
+            ShieldCommands out = bridge.shieldsNow();
+            out.place(7, 1, false, BlockPos.ZERO, NativeSimBridge.SHIELD_TYPE_BALANCED_HEX);
+            for (float left : new float[] {20.0f, 0.1f, 33.333f, 599.99994f}) {
+                out.restore(7, left, 600.0f, 0.0f, 0.0f, false);
+                bridge.sendShieldsNow();
+                int at = bridge.mirrorIndex(7);
+                assertEquals(left, bridge.mirrorStrength(at));
+                assertEquals(600.0f, bridge.mirrorFullStrength(at));
+            }
+        }
+    }
+
+    @Test
+    void onlyItsOwnThreadUsesTheSimulationAndOnlyOnceAtATime() throws InterruptedException {
+        try (NativeSimBridge bridge = new NativeSimBridge(4096, 4096)) {
+            ShieldCommands now = bridge.shieldsNow();
+            now.place(7, 1, false, BlockPos.ZERO, NativeSimBridge.SHIELD_TYPE_BALANCED_HEX);
+            now.restore(7, 0.5f, 1.0f, 0.0f, 0.0f, false);
+            bridge.sendShieldsNow();
+            now.blast(1, 8.0f, 5.0f);
+
+            List<Runnable> uses = List.of(
+                bridge::begin, bridge::shields, bridge::shieldsNow, bridge::sendShieldsNow, () -> bridge.mirrorIndex(7),
+                () -> bridge.stepTick(1L, 0.0f, NativeSimBridge.FLAG_COMMANDS_ONLY), bridge::close
+            );
+            int[] refused = {0};
+            Thread other = new Thread(() -> {
+                for (Runnable use : uses) {
+                    try {
+                        use.run();
+                    } catch (IllegalStateException e) {
+                        refused[0]++;
+                    }
+                }
+            });
+            other.start();
+            other.join();
+            assertEquals(uses.size(), refused[0]);
+
+            bridge.begin();
+            assertThrows(IllegalStateException.class, bridge::begin, "a second use inside the first");
+            bridge.end();
+            bridge.begin();
+            bridge.end();
+
+            // Neither has touched what was queued or known.
+            now.blastAt(7, BlockPos.ZERO, new Vec3(0.5, 0.5, 9.0));
+            assertEquals(300.0f, bridge.mirrorStrength(bridge.mirrorIndex(7)));
+            assertEquals(1, bridge.sendShieldsNow());
         }
     }
 }

@@ -70,7 +70,7 @@ use crate::fluid::FluidVessel;
 use crate::lag_comp::PoseHistoryRing;
 use crate::missile::MissileBank;
 use crate::politics::EmpireId;
-use crate::shield_bank::{ShieldBank, ShieldBatch};
+use crate::shield_bank::{ShieldBank, ShieldBatch, Shot};
 use crate::ship_graph::{ShipSubsystemGraph, VfxEmission, VfxKind};
 use crate::state_hash::{hashed, must, StateHash};
 use crate::torpedo::{evaluate_torpedo_intercept, TorpedoStatus};
@@ -135,6 +135,8 @@ pub struct WorldSim {
     events_scratch: Vec<RawEvent>,
     #[serde(skip)]
     facts_scratch: Vec<RawEvent>,
+    #[serde(skip)]
+    held_shot: Option<Shot>,
     #[serde(skip, default = "any_number")]
     event_room: usize,
 }
@@ -144,11 +146,11 @@ fn any_number() -> usize {
 }
 
 // Not in the hash: `balance` is built into the program, private and never changed, and every buffer is emptied before
-// it is filled again. What a buffer holds after a step was already told to the caller.
+// it is filled again. What a buffer holds after a step was already told to the caller. A held shot lands in the next batch.
 hashed!(WorldSim {
     tick, missiles, shields, fluid_vessels, ships, squadrons, pose_history, macro_world,
 } leaves out {
-    balance, bubble_positions_scratch, bubble_events_scratch, vfx_scratch, squadron_updates_scratch, audio_coalescer, events_scratch, facts_scratch, event_room,
+    balance, bubble_positions_scratch, bubble_events_scratch, vfx_scratch, squadron_updates_scratch, audio_coalescer, events_scratch, facts_scratch, held_shot, event_room,
 } if Self::fits);
 
 fn rules() -> BalanceConfig {
@@ -185,6 +187,7 @@ impl WorldSim {
             audio_coalescer: AudioCoalescer::new(),
             events_scratch: Vec::with_capacity(128),
             facts_scratch: Vec::with_capacity(128),
+            held_shot: None,
             event_room: any_number(),
         }
     }
@@ -226,7 +229,7 @@ impl WorldSim {
         let mut bubble_dehydrate_r = 384.0_f32;
         let mut effect_origin = EffectFrame::default();
         self.facts_scratch.clear();
-        let mut shields = ShieldBatch::new(&self.balance.shields, &mut self.facts_scratch);
+        let mut shields = ShieldBatch::new(&self.balance.shields, &mut self.facts_scratch, self.held_shot.take());
 
         for cmd in commands {
             if self.shields.command(cmd, &mut shields) {
@@ -1147,6 +1150,7 @@ impl WorldSim {
 
         // Before time passes: what is told is part of the state the hash covers. Facts and everything else go first.
         self.shields.finish(&mut shields);
+        self.held_shot = shields.held;
         nan_sanitized_cmds = nan_sanitized_cmds.saturating_add(shields.refused_numbers);
         let room = self.event_room.saturating_sub(self.facts_scratch.len() + self.events_scratch.len());
         self.shields.tell(room, &mut self.events_scratch);
@@ -1189,13 +1193,14 @@ impl WorldSim {
     /// time, no hash, nothing else of the world. The facts are in [`Self::last_facts`]. Says whether shields came or went.
     pub fn shield_batch(&mut self, commands: impl Iterator<Item = RawCommand>) -> bool {
         self.facts_scratch.clear();
-        let mut batch = ShieldBatch::new(&self.balance.shields, &mut self.facts_scratch);
+        let mut batch = ShieldBatch::new(&self.balance.shields, &mut self.facts_scratch, self.held_shot.take());
         let mut moved = false;
         for cmd in commands {
             moved |= !matches!(cmd.opcode, abi::CMD_BLAST | abi::CMD_BLAST_AT | abi::CMD_SHOT | abi::CMD_SHOT_PATH);
             self.shields.command(&cmd, &mut batch);
         }
         self.shields.finish(&mut batch);
+        self.held_shot = batch.held;
         moved
     }
 }

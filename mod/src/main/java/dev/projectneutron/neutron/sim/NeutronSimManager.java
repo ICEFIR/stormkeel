@@ -27,6 +27,7 @@ import net.minecraft.world.level.storage.LevelResource;
 import net.minecraft.world.level.storage.LevelStorageSource;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
+import net.neoforged.neoforge.event.entity.ProjectileImpactEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.level.ChunkEvent;
 import net.neoforged.neoforge.event.level.ExplosionEvent;
@@ -201,13 +202,18 @@ public final class NeutronSimManager {
         shields.keepExact(projector);
     }
 
-    /** Explosions that asked shields in the last tick, and the microseconds all of them took. */
+    /** Explosions that asked shields in the last tick, and the microseconds that everything about shields took in it. */
     public int lastBlasts() {
         return shields.lastBlasts();
     }
 
-    public long lastBlastMicros() {
-        return shields.lastBlastMicros();
+    public long lastShieldMicros() {
+        return shields.lastWorkMicros();
+    }
+
+    /** The part of {@link #lastShieldMicros} that the slowest explosion took. */
+    public long lastLongestBlastMicros() {
+        return shields.lastLongestMicros();
     }
 
     /** Before anything moves in this tick: changes, then shots, then time. */
@@ -235,10 +241,17 @@ public final class NeutronSimManager {
                 );
             }
         }
-        shields.queueChanges(bridge);
-        shields.queueShots(bridge, serverTickCounter);
-        stepAndDispatch(server.overworld(), FIXED_TICK_DT, 0);
-        shields.endBatch();
+        bridge.begin();
+        try {
+            long start = System.nanoTime();
+            shields.queueChanges(bridge);
+            shields.queueShots(bridge, serverTickCounter);
+            shields.addWork(System.nanoTime() - start);
+            stepAndDispatch(server.overworld(), FIXED_TICK_DT, 0);
+            shields.endBatch();
+        } finally {
+            bridge.end();
+        }
     }
 
     /** More than one slab holds. What is queued goes off without passing time, and the order stays. */
@@ -250,6 +263,19 @@ public final class NeutronSimManager {
     public void onEntityTickPre(EntityTickEvent.Pre event) {
         if (event.getEntity() instanceof Projectile shot && !shot.level().isClientSide && shields.mustWait(shot, serverTickCounter)) {
             event.setCanceled(true);
+        }
+    }
+
+    /** What a shield shelters is not hit, even if somebody before it was. */
+    public void onProjectileImpact(ProjectileImpactEvent event) {
+        if (!event.getProjectile().level().isClientSide && shields.isSheltered(event.getProjectile(), event.getRayTraceResult())) {
+            event.setCanceled(true);
+        }
+    }
+
+    public void onEntityTickPost(EntityTickEvent.Post event) {
+        if (event.getEntity() instanceof Projectile shot && !shot.level().isClientSide) {
+            shields.afterFlight(shot);
         }
     }
 
@@ -616,6 +642,17 @@ public final class NeutronSimManager {
             return List.of();
         }
         BlockPos at = origin.localPos();
+        bridge.begin();
+        try {
+            return executeCommandBatch(targetLevel, origin, at, commandWriter);
+        } finally {
+            bridge.end();
+        }
+    }
+
+    private List<NativeSimBridge.SimEvent> executeCommandBatch(
+        ServerLevel targetLevel, SubLevelAdapter.Anchor origin, BlockPos at, java.util.function.Consumer<NativeSimBridge> commandWriter
+    ) {
         shields.queueChanges(bridge);
         bridge.queueSetEffectOrigin(origin.subLevelId(), at.getX() + 0.5f, at.getY() + 0.5f, at.getZ() + 0.5f);
         commandWriter.accept(bridge);
@@ -659,7 +696,9 @@ public final class NeutronSimManager {
                     ev.vfxIntensity()
                 ));
             } else {
+                long start = System.nanoTime();
                 shields.accept(ev);
+                shields.addWork(System.nanoTime() - start);
             }
         }
 

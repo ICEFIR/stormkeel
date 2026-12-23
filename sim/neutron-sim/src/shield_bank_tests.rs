@@ -144,6 +144,49 @@ fn each_shot_meets_what_the_one_before_left() {
     assert_eq!(hits(&run(&mut w, 0.0, &volley)), [(0, 1, 0), (1, 1, 0), (2, 1, 4)], "the fourth flies through");
 }
 
+/// A long way may lead past more shields than one batch holds. The nearest wins wherever it stands in the line.
+#[test]
+fn a_shot_with_many_paths_goes_on_in_the_next_batch() {
+    let paths: Vec<_> = (1..=9).map(|id| RawCommand::shot_path(id, at(-20.0 - id as f32), at(4.0 - id as f32))).collect(); // 1 is the nearest
+    for nearest_last in [false, true] {
+        let mut w = WorldSim::new();
+        run(&mut w, 0.0, &(1..=9).flat_map(|id| placed(id, GROUND, HOME, 0)).collect::<Vec<_>>());
+        let line: Vec<_> = if nearest_last { paths.iter().rev().copied().collect() } else { paths.clone() };
+        let mut seen = vec![];
+        for (n, some) in line.chunks(2).enumerate() {
+            let mut batch = if n == 0 { vec![RawCommand::shot(0, AP, 60.0, 0, 1.0)] } else { vec![] };
+            batch.extend(some);
+            if n < 4 {
+                batch.push(RawCommand::shot_hold());
+            } else {
+                batch.extend(shot(1, AP, 60.0, &[(9, at(-20.0), at(4.0))]));
+            }
+            seen.push(hits(&run(&mut w, 0.0, &batch)));
+        }
+        assert_eq!(seen, [vec![], vec![], vec![], vec![], vec![(0, 1, 0), (1, 9, 0)]], "nearest last: {nearest_last}");
+    }
+    // If nothing follows it lands with the next batch, whatever that is.
+    let mut w = one_shield();
+    run(&mut w, 0.0, &[RawCommand::shot(5, AP, 60.0, 0, 1.0), RawCommand::shot_path(1, at(-20.0), at(0.0)), RawCommand::shot_hold()]);
+    assert_eq!(hits(&run(&mut w, 0.0, &[])), [(5, 1, 0)]);
+}
+
+/// The way of a shield that turns with its ship comes in pieces, and the times of all are on one scale.
+#[test]
+fn a_flight_in_pieces_is_met_in_the_right_one() {
+    let mut w = WorldSim::new();
+    run(&mut w, 0.0, &[placed(1, SHIP, HOME, 0), placed(2, GROUND, HOME, 0)].concat());
+    let flight = |limit: f32| [
+        RawCommand::shot(4, AP, 5.0, 0, limit), RawCommand::shot_part(0.5, 1.0), RawCommand::shot_path(1, at(-9.0), at(-6.0)), // in at 0.75
+        RawCommand::shot_part(0.0, 0.5), RawCommand::shot_path(1, at(-20.0), at(-9.0)),
+        RawCommand::shot_part(0.0, 1.0), RawCommand::shot_path(2, at(-15.5), at(-5.5)), // in at 0.8
+    ];
+    let events = run(&mut w, 0.0, &flight(1.0));
+    assert_eq!(hits(&events), [(4, 1, 0)]);
+    assert_eq!(f32::from_bits(events[0].d), 0.75);
+    assert_eq!(hits(&run(&mut w, 0.0, &flight(0.7))), []);
+}
+
 /// Blocker 2: a wall before the shield stops the shot first.
 #[test]
 fn a_shot_that_something_else_stops_first_costs_nothing() {
@@ -204,24 +247,45 @@ fn the_mirror_is_exact_where_a_step_is_not() {
     let mut mirror = vec![0; w.shields.mirror_bytes()];
     w.shields.mirror(&mut mirror);
     let word = |m: &[u8], i: usize| u32::from_le_bytes(m[i * 4..i * 4 + 4].try_into().unwrap());
-    let entry = |m: &[u8], n: usize| (word(m, 2 + n * 5), f32::from_bits(word(m, 3 + n * 5)), f32::from_bits(word(m, 4 + n * 5)), f32::from_bits(word(m, 5 + n * 5)), word(m, 6 + n * 5));
-    assert_eq!((word(&mirror, 0), entry(&mirror, 0)), (2, (3, 1.0, 0.0, 0.0, 0)));
-    assert_eq!(entry(&mirror, 1), (8, 596.0 / 600.0, 3.0, 0.0, 0));
+    let entry = |m: &[u8], n: usize| {
+        let [strength, full, quiet, overload] = std::array::from_fn(|i| f32::from_bits(word(m, 3 + n * 6 + i)));
+        (word(m, 2 + n * 6), strength, full, quiet, overload, word(m, 7 + n * 6))
+    };
+    assert_eq!((word(&mirror, 0), entry(&mirror, 0)), (2, (3, 600.0, 600.0, 0.0, 0.0, 0)));
+    assert_eq!(entry(&mirror, 1), (8, 596.0, 600.0, 3.0, 0.0, 0));
 
     // Saved and set again it goes on as if nothing had happened.
     let mut twin = WorldSim::new();
-    let (_, share, quiet, overload, _) = entry(&mirror, 1);
-    run(&mut twin, 0.0, &[RawCommand::shield_place(8, SHIP, true, HOME, 0), RawCommand::shield_restore(8, share, quiet, overload, false), RawCommand::shield_power(8, 1.0)]);
+    let (_, strength, full, quiet, overload, _) = entry(&mirror, 1);
+    run(&mut twin, 0.0, &[RawCommand::shield_place(8, SHIP, true, HOME, 0), RawCommand::shield_restore_exact(8, strength, full, quiet, overload, false), RawCommand::shield_power(8, 1.0)]);
     for w in [&mut w, &mut twin] {
         run(w, 3.05, &[]);
     }
     let (a, b) = (&w.shields.placed[1].volume, &twin.shields.placed[0].volume);
-    assert!((a.integrity - b.integrity).abs() < 1e-3 && a.quiet_timer == b.quiet_timer, "{} {}", a.integrity, b.integrity);
+    assert_eq!((a.integrity, a.quiet_timer), (b.integrity, b.quiet_timer), "to the last digit");
 
     w.shield_batch([RawCommand::blast(1, 8.0, 1e6, 0), RawCommand::blast_at(8, at(9.0))].into_iter());
     w.shields.mirror_hits(w.last_facts(), &mut mirror);
-    assert_eq!(entry(&mirror, 1), (8, 0.0, 3.0, 6.0, 1));
-    assert_eq!(entry(&mirror, 0), (3, 1.0, 0.0, 0.0, 0));
+    assert_eq!(entry(&mirror, 1), (8, 0.0, 600.0, 3.0, 6.0, 1));
+    assert_eq!(entry(&mirror, 0), (3, 600.0, 600.0, 0.0, 0.0, 0));
+}
+
+/// With 20 left, a hit of 20 breaks it. As a share of 600 it came back as 20.000002, held, and swallowed one shot more.
+#[test]
+fn a_saved_shield_breaks_at_the_very_same_hit() {
+    for left in [20.0, 0.1, 7.3, 33.333, 599.99994] {
+        let mut w = one_shield();
+        run(&mut w, 0.0, &[RawCommand::shield_restore_exact(1, left, 600.0, 0.0, 0.0, false)]);
+        let volume = &w.shields.placed[0].volume;
+        assert_eq!((volume.integrity, volume.max_integrity), (left, 600.0));
+        // Another crystal of the same full strength is no reason to reckon either.
+        run(&mut w, 0.0, &[RawCommand::shield_tune(1, 0)]);
+        let two = [1, 2].map(|tag| shot(tag, AP, left, &[(1, at(-20.0), at(-1.0))])).concat();
+        assert_eq!(hits(&run(&mut w, 0.0, &two)), [(1, 1, 4)], "{left}: the first breaks it, the second meets nothing");
+    }
+    let mut w = one_shield();
+    run(&mut w, 0.0, &[RawCommand::shield_restore_exact(1, 100.0, 400.0, 0.0, 0.0, false)]);
+    assert_eq!(w.shields.placed[0].volume.integrity, 150.0, "a quarter stays a quarter if its full strength was changed");
 }
 
 /// Blocker 7: an explosion does not touch the rest of the world, and comes out the same as in a full batch.
@@ -325,11 +389,12 @@ fn numbers_that_are_none_change_nothing() {
         RawCommand::blast(1, 9.0, 9.0, 0), RawCommand::blast_at(1, nan), RawCommand::shot(1, 99, 5.0, 0, 1.0), RawCommand::shot_path(1, at(-20.0), at(0.0)),
         RawCommand::shot(1, AP, 5.0, 0, f32::NAN), RawCommand::shot_path(1, at(-20.0), at(0.0)), RawCommand::shot(1, AP, 5.0, 0, 1.0), RawCommand::shot_path(1, nan, at(0.0)),
         // Paths without a shot and shields that are gone are no fault, only late.
-        RawCommand::shield_power(77, 1.0), RawCommand::blast_at(77, at(9.0)), RawCommand::shot_path(1, at(-20.0), at(0.0)),
+        RawCommand::shield_restore_exact(1, 5.0, 0.0, 0.0, 0.0, false), RawCommand::shot(1, AP, 5.0, 0, 1.0), RawCommand::shot_part(0.5, 0.5), RawCommand::shot_part(f32::NAN, 1.0),
+        RawCommand::shield_power(77, 1.0), RawCommand::shot_part(0.0, 1.0), RawCommand::blast_at(77, at(9.0)), RawCommand::shot_path(1, at(-20.0), at(0.0)),
     ];
     let mut head = header(&w, bad.len(), FLAG_COMMANDS_ONLY);
     head.tick = w.tick;
-    assert_eq!(w.step_with_commands(head, &bad).nan_sanitized_count, 10);
+    assert_eq!(w.step_with_commands(head, &bad).nan_sanitized_count, 13);
     assert_eq!((w.state_hash(), w.last_facts().len()), (before, 0));
 
     // The strongest hit there can be breaks it and leaves only numbers behind.

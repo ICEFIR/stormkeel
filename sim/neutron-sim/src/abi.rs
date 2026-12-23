@@ -77,6 +77,7 @@ pub const CMD_SET_EFFECT_ORIGIN: u32 = 19;
 // from the corner of the shield's own block, so it is as exact at the border of the world as at its origin.
 /// Id; space, block (3 words), `type | aboard a ship << 8`. A space is one ship or the ground of one dimension.
 pub const CMD_SHIELD_PLACE: u32 = 20;
+/// Broken, full strength when it was saved, unused; strength, seconds until it recharges and until it comes back.
 pub const CMD_SHIELD_RESTORE: u32 = 21;
 pub const CMD_SHIELD_POWER: u32 = 22;
 pub const CMD_SHIELD_TUNE: u32 = 23;
@@ -94,6 +95,11 @@ pub const CMD_SHOT_PATH: u32 = 28;
 pub const CMD_BLAST: u32 = 29;
 /// Shield id; middle of the explosion.
 pub const CMD_BLAST_AT: u32 = 30;
+/// The paths after this one are only a part of the shot's flight: from this share of the way to that. A shield that turns
+/// with its ship moves on an arc, which is sent as a few straight pieces.
+pub const CMD_SHOT_PART: u32 = 31;
+/// The last command of a batch: more paths of the open shot come in the next one, and only then does it land.
+pub const CMD_SHOT_HOLD: u32 = 32;
 /// Damage counts in Minecraft's half hearts instead of the simulation's own unit.
 pub const IN_HALF_HEARTS: u32 = 1;
 
@@ -123,8 +129,8 @@ pub const EVT_SHIELD_REFUSED: u32 = 19;
 
 /// The exact state of every shield, sorted by id, behind a header with their number. The caller keeps it to save blocks.
 pub const MIRROR_HEADER: usize = 8;
-/// Id; share of strength; seconds until it recharges; seconds until it comes back; broken.
-pub const MIRROR_ENTRY: usize = 20;
+/// Id; strength; full strength; seconds until it recharges; seconds until it comes back; broken.
+pub const MIRROR_ENTRY: usize = 24;
 
 /// Fixed 32-byte command record placed sequentially after `StepInputHeader`.
 /// Layout (all little-endian):
@@ -405,8 +411,13 @@ impl RawCommand {
         Self::with(CMD_SHIELD_PLACE, id, [space, x, y, z, shield_type | u32::from(aboard) << 8, 0])
     }
 
+    /// By its share of the full strength.
     pub fn shield_restore(id: u32, share: f32, quiet_timer: f32, overload_timer: f32, broken: bool) -> Self {
-        Self::with(CMD_SHIELD_RESTORE, id, [u32::from(broken), 0, 0, share.to_bits(), quiet_timer.to_bits(), overload_timer.to_bits()])
+        Self::shield_restore_exact(id, share, 1.0, quiet_timer, overload_timer, broken)
+    }
+
+    pub fn shield_restore_exact(id: u32, strength: f32, full: f32, quiet_timer: f32, overload_timer: f32, broken: bool) -> Self {
+        Self::with(CMD_SHIELD_RESTORE, id, [u32::from(broken), full.to_bits(), 0, strength.to_bits(), quiet_timer.to_bits(), overload_timer.to_bits()])
     }
 
     pub fn shield_power(id: u32, power: f32) -> Self {
@@ -437,6 +448,14 @@ impl RawCommand {
     pub fn shot_path(id: u32, from: glam::Vec3, to: glam::Vec3) -> Self {
         let ([a, b, c], [d, e, f]) = (from.to_array().map(f32::to_bits), to.to_array().map(f32::to_bits));
         Self::with(CMD_SHOT_PATH, id, [a, b, c, d, e, f])
+    }
+
+    pub fn shot_part(from: f32, to: f32) -> Self {
+        Self::with(CMD_SHOT_PART, 0, [from.to_bits(), to.to_bits(), 0, 0, 0, 0])
+    }
+
+    pub fn shot_hold() -> Self {
+        Self::with(CMD_SHOT_HOLD, 0, [0; 6])
     }
 
     pub fn blast(tag: u32, reach: f32, damage: f32, unit: u32) -> Self {

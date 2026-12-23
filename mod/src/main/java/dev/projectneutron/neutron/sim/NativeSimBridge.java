@@ -76,7 +76,7 @@ public final class NativeSimBridge implements AutoCloseable {
     public static final int MAX_SHIELDS = 4096;
     public static final int EMPIRE_INDEPENDENT = 3;
     private static final int MIRROR_HEADER = 8;
-    private static final int MIRROR_ENTRY = 20;
+    private static final int MIRROR_ENTRY = 24;
     /** One fact for each command at most, and one command for each shield near an explosion. */
     private static final int NARROW_COMMANDS = MAX_SHIELDS + 16;
 
@@ -234,6 +234,8 @@ public final class NativeSimBridge implements AutoCloseable {
     private final ByteBuffer mirror;
     private final int maxEvents;
     private int lastEventCount;
+    private final Thread owner = Thread.currentThread();
+    private boolean inUse;
     private long worldHandle;
 
     public record StepSummary(
@@ -555,6 +557,29 @@ public final class NativeSimBridge implements AutoCloseable {
         }
     }
 
+    /**
+     * Rust writes into buffers that Java reads and fills again, so one thread owns them, the one that opened the bridge.
+     * And one use has to be over before the next begins: from the first command to the last answer that is read.
+     */
+    void begin() {
+        ensureMine();
+        if (inUse) {
+            throw new IllegalStateException("The simulation is in use: an answer to what was asked before is still being read");
+        }
+        inUse = true;
+    }
+
+    void end() {
+        inUse = false;
+    }
+
+    private void ensureMine() {
+        ensureOpen();
+        if (Thread.currentThread() != owner) {
+            throw new IllegalStateException("The simulation belongs to " + owner.getName() + ", not to " + Thread.currentThread().getName());
+        }
+    }
+
     private boolean pushRawCommand(int opcode, int tag, int p0, int p1, int p2, int p3, int p4, int p5) {
         ensureOpen();
         return commands.push(opcode, tag, p0, p1, p2, p3, p4, p5);
@@ -562,13 +587,13 @@ public final class NativeSimBridge implements AutoCloseable {
 
     /** Commands about shields for the next batch. */
     public ShieldCommands shields() {
-        ensureOpen();
+        ensureMine();
         return commands;
     }
 
     /** Commands about shields for {@link #sendShieldsNow}. */
     public ShieldCommands shieldsNow() {
-        ensureOpen();
+        ensureMine();
         return narrow;
     }
 
@@ -579,7 +604,7 @@ public final class NativeSimBridge implements AutoCloseable {
      * @return how many facts there are to read
      */
     public int sendShieldsNow() {
-        ensureOpen();
+        ensureMine();
         int count = narrow.count();
         narrow.clear();
         int facts = nativeShieldBatch(worldHandle, narrowIn, count * COMMAND_SIZE, narrowOut, narrowOut.capacity(), mirror, mirror.capacity());
@@ -624,6 +649,7 @@ public final class NativeSimBridge implements AutoCloseable {
 
     /** Where the exact state of a shield is in the mirror, or less than 0 if Rust has none with this id. */
     public int mirrorIndex(int id) {
+        ensureMine();
         int low = 0;
         int high = mirror.getInt(0) - 1;
         while (low <= high) {
@@ -641,20 +667,25 @@ public final class NativeSimBridge implements AutoCloseable {
         return -1;
     }
 
-    public float mirrorShare(int index) {
+    /** In points, out of {@link #mirrorFullStrength}. */
+    public float mirrorStrength(int index) {
         return mirror.getFloat(MIRROR_HEADER + index * MIRROR_ENTRY + 4);
     }
 
-    public float mirrorQuietSeconds(int index) {
+    public float mirrorFullStrength(int index) {
         return mirror.getFloat(MIRROR_HEADER + index * MIRROR_ENTRY + 8);
     }
 
-    public float mirrorBrokenSeconds(int index) {
+    public float mirrorQuietSeconds(int index) {
         return mirror.getFloat(MIRROR_HEADER + index * MIRROR_ENTRY + 12);
     }
 
+    public float mirrorBrokenSeconds(int index) {
+        return mirror.getFloat(MIRROR_HEADER + index * MIRROR_ENTRY + 16);
+    }
+
     public boolean mirrorBroken(int index) {
-        return mirror.getInt(MIRROR_HEADER + index * MIRROR_ENTRY + 16) != 0;
+        return mirror.getInt(MIRROR_HEADER + index * MIRROR_ENTRY + 20) != 0;
     }
 
     public boolean queueStepMacroHours(int tag, int hours) {
@@ -1094,7 +1125,7 @@ public final class NativeSimBridge implements AutoCloseable {
     }
 
     public StepSummary stepTick(long tick, float dtSeconds, int flags) {
-        ensureOpen();
+        ensureMine();
         int cmdCount = commands.count();
         commands.clear();
 
@@ -1184,9 +1215,10 @@ public final class NativeSimBridge implements AutoCloseable {
     public void close() {
         long handle = this.worldHandle;
         if (handle != 0L) {
+            ensureMine();
             this.worldHandle = 0L;
             commands.clear();
-        narrow.clear();
+            narrow.clear();
             this.lastEventCount = 0;
             nativeDestroyWorld(handle);
         }
