@@ -85,7 +85,7 @@ public final class MachineGameTests {
         ArmorStand one = someone(helper, foot, new Vec3(2.5, 4, 0)), beside = someone(helper, foot, new Vec3(-6, 0, 5));
         helper.startSequence().thenExecuteAfter(30, () -> {
             near(helper, place(foot, one), new Vec3(2.5, 2, 0), "fallen on the bar");
-            helper.assertTrue(one.onGround(), "it is their ground");
+            helper.assertTrue(one.onGround() && one.getDeltaMovement().y > -0.1, "it is their ground, but they fall by " + one.getDeltaMovement().y);
             send(helper, foot, "bar", 90, 3);
         }).thenExecuteAfter(15, () -> helper.assertTrue(foot.joints().at("bar", helper.getLevel().getGameTime()) > 30, "it must turn")).thenExecuteAfter(25, () -> {
             near(helper, place(foot, one), new Vec3(0, 2, -2.5), "after a quarter turn");
@@ -97,7 +97,7 @@ public final class MachineGameTests {
     @GameTest(template = "empty", batch = "machine_push", timeoutTicks = 200)
     public static void whoIsInTheWayIsPushedAndNeverInside(GameTestHelper helper) {
         MachineFootEntity foot = machine(helper);
-        ArmorStand one = someone(helper, foot, new Vec3(2.5, 0, 1.6));
+        ArmorStand one = someone(helper, foot, new Vec3(1.2, 0, 1.6));
         double[] farthest = new double[1];
         Vec3[] last = {place(foot, one)};
         helper.startSequence().thenExecuteAfter(5, () -> send(helper, foot, "bar", -170, 3)).thenExecuteFor(65, () -> {
@@ -108,7 +108,7 @@ public final class MachineGameTests {
             farthest[0] = Math.max(farthest[0], at.distanceTo(last[0]));
             last[0] = at;
         }).thenExecute(() -> {
-            helper.assertTrue(last[0].distanceTo(new Vec3(2.5, 0, 1.6)) > 1.5, "nothing pushed them, they are at " + last[0]);
+            helper.assertTrue(last[0].length() > 3.2, "the bar must have pushed them out of its circle, they are at " + last[0]);
             helper.assertTrue(farthest[0] < 0.6, "not gently: " + farthest[0] + " blocks in a tick");
             helper.assertTrue(one.isAlive() && one.getHealth() == one.getMaxHealth(), "hurt");
         }).thenSucceed();
