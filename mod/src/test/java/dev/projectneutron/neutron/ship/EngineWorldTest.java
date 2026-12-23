@@ -66,7 +66,7 @@ class EngineWorldTest {
 
     @Test
     void theFirstShipFliesTurnsAndHoldsItsHeight() throws EngineFault {
-        try (EngineWorld world = EngineWorld.open(1, 0, 0)) {
+        try (EngineWorld world = EngineWorld.open(1, 0, 0, false)) {
             Vector3d start = new Vector3d(100, 200, -50);
             assertEquals(120, launch(world, 7, start).blocks());
             Quaterniond course = new Quaterniond().rotateY(Math.PI / 2);
@@ -96,7 +96,7 @@ class EngineWorldTest {
 
     @Test
     void pushesAndFallingAreWhatTheySay() throws EngineFault {
-        try (EngineWorld world = EngineWorld.open(2, 0, 0)) {
+        try (EngineWorld world = EngineWorld.open(2, 0, 0, false)) {
             launch(world, 2, new Vector3d(0, 100, 0));
             launch(world, 1, new Vector3d(0, 300, 0));
             List<State> before = next(world);
@@ -116,7 +116,7 @@ class EngineWorldTest {
 
     @Test
     void whatWasReadPutsAShipBack() throws EngineFault {
-        try (EngineWorld world = EngineWorld.open(1, 0, 0); EngineWorld again = EngineWorld.open(1, 0, 0)) {
+        try (EngineWorld world = EngineWorld.open(1, 0, 0, false); EngineWorld again = EngineWorld.open(1, 0, 0, false)) {
             Inserted first = launch(world, 3, new Vector3d(0, 100, 0));
             Quaterniond course = new Quaterniond().rotateY(1);
             State ship = null;
@@ -156,7 +156,7 @@ class EngineWorldTest {
 
     @Test
     void mistakesAreRefusedWithAReasonAndChangeNothing() throws EngineFault {
-        try (EngineWorld world = EngineWorld.open(1, 0, 0); EngineWorld twin = EngineWorld.open(1, 0, 0)) {
+        try (EngineWorld world = EngineWorld.open(1, 0, 0, false); EngineWorld twin = EngineWorld.open(1, 0, 0, false)) {
             launch(world, 1, NONE);
             launch(twin, 1, NONE);
             Vector3d nan = new Vector3d(0, Double.NaN, 0);
@@ -208,7 +208,7 @@ class EngineWorldTest {
             assertTrue(pushed.getFirst().velocity().x() > 1);
             assertEquals(next(twin), pushed);
         }
-        assertThrows(IllegalArgumentException.class, () -> EngineWorld.open(0, 0, 0));
+        assertThrows(IllegalArgumentException.class, () -> EngineWorld.open(0, 0, 0, false));
     }
 
     /** Calls a native method, which nobody but {@link EngineWorld} can do without tricks. */
@@ -226,7 +226,7 @@ class EngineWorldTest {
     void theLibraryRefusesWrongBuffersByItself() throws Exception {
         NativeSimLoader.ensureLoaded();
         int room = EngineWorld.RESULT_BYTES;
-        long world = raw("Create", 1, 0, 0);
+        long world = raw("Create", 1, 0, 0, false);
         ByteBuffer in = ByteBuffer.allocateDirect(room).order(ByteOrder.LITTLE_ENDIAN).putInt(0, EngineWorld.nameOf(EngineWorld.LAYOUT));
         ByteBuffer out = ByteBuffer.allocateDirect(room).order(ByteOrder.LITTLE_ENDIAN);
         ByteBuffer none = ByteBuffer.allocateDirect(16).order(ByteOrder.LITTLE_ENDIAN);
@@ -253,6 +253,8 @@ class EngineWorldTest {
         assertEquals(size, raw("Tick", world, in, 32, none, 0, none, 0, out, room - 1), "room for less than there may be");
         assertEquals(size, raw("Lost", world, out.asReadOnlyBuffer(), room));
         assertEquals(size, raw("Lost", world, null, 0));
+        assertEquals(size, raw("Dug", world, out.asReadOnlyBuffer(), room));
+        assertEquals(size, raw("Dug", world, null, 0));
         assertEquals(size, raw("Cells", world, 1L, out.asReadOnlyBuffer(), room));
         assertEquals(size, raw("Insert", world, in, 127, out, 16));
         assertEquals(size, raw("Records", world, out, 15));
@@ -264,14 +266,14 @@ class EngineWorldTest {
         assertEquals(0L, raw("Close", world));
         assertEquals(4L, raw("Tick", world, in, 32, none, 0, none, 0, out, room));
         assertEquals(4L, raw("Close", world));
-        long next = raw("Create", 1, 0, 0);
+        long next = raw("Create", 1, 0, 0, false);
         assertNotEquals(world, next, "a handle names one world for good");
         assertEquals(0L, raw("Close", next));
     }
 
     @Test
     void aLibraryWithAnotherLayoutIsNamedAsSuch() {
-        EngineWorld.open(1, 0, 0).close();
+        EngineWorld.open(1, 0, 0, false).close();
         int other = EngineWorld.nameOf(EngineWorld.LAYOUT.replace("velocity 3f64, spin 3f64", "spin 3f64, velocity 3f64"));
         String why = assertThrows(IllegalStateException.class, () -> EngineWorld.checkLayout(other)).getMessage();
         assertTrue(why.contains(String.format("%08x", other)), why);
@@ -279,7 +281,7 @@ class EngineWorldTest {
 
     @Test
     void aClosedWorldAndAnotherThreadAreRefused() throws Exception {
-        EngineWorld world = EngineWorld.open(1, 0, 0);
+        EngineWorld world = EngineWorld.open(1, 0, 0, false);
         launch(world, 1, NONE);
         AtomicReference<Throwable> thrown = new AtomicReference<>();
         EngineWorld.Ships ships = world.tick();
@@ -310,8 +312,9 @@ class EngineWorldTest {
     /** Something of each type that a method may ask for, good enough to get past every other check. */
     private static Object any(Class<?> type) {
         Object[] some = {
-            1L, 0, 0.5, NONE, LEVEL, new Vector3d(), new Vector3i(), Ground.SOFT, new long[64], MATERIALS, deck(2, 2), new Edits(),
-            (EngineWorld.Sections) (x, y, z, bits) -> { }, (EngineWorld.Lost) (ship, x, y, z, material) -> { }
+            1L, 0, 0.5, false, NONE, LEVEL, new Vector3d(), new Vector3i(), Ground.SOFT, new long[64], MATERIALS, deck(2, 2), new Edits(),
+            (EngineWorld.Sections) (x, y, z, bits) -> { }, (EngineWorld.Lost) (ship, x, y, z, material, crushed) -> { },
+            (EngineWorld.Dug) (x, y, z) -> { }
         };
         Class<?> boxed = MethodType.methodType(type).wrap().returnType();
         return Arrays.stream(some).filter(boxed::isInstance).findFirst().orElseThrow(() -> new AssertionError("Nothing to give for a " + type));
@@ -348,7 +351,7 @@ class EngineWorldTest {
     @Test
     void noMethodWorksFromAnotherThreadOrOnceTheWorldHasEnded() throws Exception {
         System.setProperty(EngineWorld.TEST_FAULTS, "true");
-        try (EngineWorld world = EngineWorld.open(1, 0, 1)) {
+        try (EngineWorld world = EngineWorld.open(1, 0, 1, false)) {
             launch(world, 1, NONE);
             EngineWorld.Ships ships = world.tick();
             List<Map<String, Class<?>>> elsewhere = new ArrayList<>();
@@ -369,7 +372,7 @@ class EngineWorldTest {
             // Closes it too, somewhere in between, and that alone is no mistake.
             allThrow(IllegalStateException.class, thrownByAll(world), "close[");
             allThrow(IllegalStateException.class, thrownByAll(world), "close[");
-            allThrow(IndexOutOfBoundsException.class, thrownByAll(ships), "count[", "refused[", "splits[", "ended[", "lost[", "fallen[");
+            allThrow(IndexOutOfBoundsException.class, thrownByAll(ships), "count[", "refused[", "splits[", "ended[", "lost[", "fallen[", "dug[");
             assertEquals(0, ships.count());
 
             Thread late = new Thread(() -> elsewhere.set(0, thrownByAll(world)));
@@ -386,7 +389,7 @@ class EngineWorldTest {
         AtomicReference<Throwable> thrown = new AtomicReference<>();
         Thread.ofVirtual().start(() -> {
             try {
-                EngineWorld.open(1, 0, 0);
+                EngineWorld.open(1, 0, 0, false);
             } catch (Throwable e) {
                 thrown.set(e);
             }
@@ -403,7 +406,7 @@ class EngineWorldTest {
     @Test
     void aWarmTickMakesNoGarbage() throws EngineFault {
         var threads = (com.sun.management.ThreadMXBean) ManagementFactory.getThreadMXBean();
-        try (EngineWorld world = EngineWorld.open(1, 100, 101)) {
+        try (EngineWorld world = EngineWorld.open(1, 100, 101, false)) {
             for (int id = 0; id < EngineWorld.MAX_SHIPS; id++) {
                 world.insert(id, MATERIALS, new Blocks().add(0, 0, 0, 1), new Vector3d(50 * id, 0, 0), LEVEL, NONE, NONE);
             }
@@ -442,7 +445,7 @@ class EngineWorldTest {
             world.edit(tick, edits.clear().set(0, 0, 0, 1 + tick % 2).helm(0, 0, 0).load(3, 10, into.set(tick, 0, 0), 0, 0, 0));
             sum += world.roughLeft() + world.plainLeft() + world.setsLeft() + world.batchesLeft() + world.loadsLeft() + world.idsLeft();
             EngineWorld.Ships ships = world.tick();
-            sum += ships.refused().size() + ships.splits().size() + ships.ended().size() + ships.lost() + ships.fallen().size();
+            sum += ships.refused().size() + ships.splits().size() + ships.ended().size() + ships.lost() + ships.fallen().size() + ships.dug();
             for (int i = 0; i < ships.count(); i++) {
                 sum += ships.id(i) + ships.blocks(i) + ships.mass(i) + ships.position(i, into).x + ships.attitude(i, turn).w
                     + ships.centre(i, into).x + ships.velocity(i, into).x + ships.spin(i, into).x
@@ -454,7 +457,7 @@ class EngineWorldTest {
 
     @Test
     void theViewFollowsTheShipsThatComeAndGo() throws EngineFault {
-        try (EngineWorld world = EngineWorld.open(1, 0, 0)) {
+        try (EngineWorld world = EngineWorld.open(1, 0, 0, false)) {
             for (long id : new long[] {5, 1, 9, 3}) {
                 world.insert(id, MATERIALS, deck(3, 3), new Vector3d(100 * id, 0, 0), LEVEL, NONE, NONE);
             }
@@ -479,9 +482,9 @@ class EngineWorldTest {
 
     @Test
     void aPanicInTheEngineEndsThisWorldAndNoOther() throws EngineFault {
-        try (EngineWorld other = EngineWorld.open(1, 0, 0)) {
+        try (EngineWorld other = EngineWorld.open(1, 0, 0, false)) {
             launch(other, 1, NONE);
-            try (EngineWorld world = EngineWorld.open(1, 0, 0)) {
+            try (EngineWorld world = EngineWorld.open(1, 0, 0, false)) {
                 launch(world, 1, NONE);
                 next(world);
                 System.clearProperty(EngineWorld.TEST_FAULTS);
@@ -515,7 +518,7 @@ class EngineWorldTest {
 
     @Test
     void theFirstShipLandsOnRealGround() throws EngineFault {
-        try (EngineWorld world = EngineWorld.open(1, -2, 6)) {
+        try (EngineWorld world = EngineWorld.open(1, -2, 6, false)) {
             launch(world, 1, new Vector3d(2, 9, 2));
             State ship = next(world).getFirst();
             assertEquals(Waits.FOR_GROUND, ship.waits());
@@ -549,7 +552,7 @@ class EngineWorldTest {
 
     @Test
     void aShipInsideTheGroundSaysWhere() throws EngineFault {
-        try (EngineWorld world = EngineWorld.open(1, -2, 6)) {
+        try (EngineWorld world = EngineWorld.open(1, -2, 6, false)) {
             sendFlat(world);
             world.setCell(5, 21, 3, Ground.HARD);
             launch(world, 1, new Vector3d(2, 20, 2));
@@ -563,7 +566,7 @@ class EngineWorldTest {
 
     @Test
     void groundThatCannotBeIsRefused() throws EngineFault {
-        try (EngineWorld world = EngineWorld.open(1, -2, 6)) {
+        try (EngineWorld world = EngineWorld.open(1, -2, 6, false)) {
             refused(() -> world.setCell(0, 96, 0, Ground.SOFT));
             refused(() -> world.setCell(0, -33, 0, Ground.SOFT));
             refused(() -> world.sendSection(0, 6, 0, Ground.EMPTY));
@@ -593,12 +596,12 @@ class EngineWorldTest {
         }
         refusedToOpen(3, 2);
         refusedToOpen(0, 1 << 21);
-        try (EngineWorld sky = EngineWorld.open(1, 0, 0)) {
+        try (EngineWorld sky = EngineWorld.open(1, 0, 0, false)) {
             refused(() -> sky.sendSection(0, 0, 0, Ground.SOFT));
         }
     }
 
     private static void refusedToOpen(int low, int high) {
-        refused(() -> EngineWorld.open(1, low, high));
+        refused(() -> EngineWorld.open(1, low, high, false));
     }
 }

@@ -53,7 +53,7 @@ fn one_block(id: u64, at: [f64; 3]) -> Vec<u8> {
 
 #[test]
 fn a_warm_tick_through_the_bridge_allocates_nothing() {
-    let world = create(1, 0, 0);
+    let world = create(1, 0, 0, false);
     let mut input = SHIP_ABI.to_le_bytes().to_vec();
     input.extend_from_slice(&(MAX_SHIPS as u32).to_le_bytes());
     input.extend_from_slice(&[0; 24]);
@@ -109,7 +109,7 @@ impl News {
 /// one for the cells near a block, its own or a neighbour's.
 #[test]
 fn news_about_the_ground_takes_memory_only_for_new_ground() {
-    let world = create(1, 0, 8);
+    let world = create(1, 0, 8, false);
     let input = [&SHIP_ABI.to_le_bytes()[..], &[0; 28]].concat();
     let mut out = vec![0; RESULT_BYTES];
     let mut takes = |news: &News| {
@@ -179,7 +179,7 @@ fn news_about_the_ground_takes_memory_only_for_new_ground() {
 /// Each ship has its own copy of the ground, which follows.
 #[test]
 fn news_beside_a_ship_at_rest_takes_no_memory() {
-    let world = create(1, 0, 1);
+    let world = create(1, 0, 1, false);
     let input = [&SHIP_ABI.to_le_bytes()[..], &[0; 28]].concat();
     let mut out = vec![0; RESULT_BYTES];
     // A floor of four blocks, and the ship on it.
@@ -220,7 +220,7 @@ fn news_beside_a_ship_at_rest_takes_no_memory() {
 /// A petal of 660 blocks that goes and comes takes no memory once that has happened before.
 #[test]
 fn a_petal_that_opens_and_closes_takes_no_memory() {
-    let world = create(1, 0, 0);
+    let world = create(1, 0, 0, false);
     let deck = (0..60 * 30).map(|i| [i % 60, 0, i / 60]);
     let petal: Vec<_> = (0..660).map(|i| [10 + i % 33, 1 + i / 33, 15]).collect();
     let blocks: Vec<_> = deck.chain(petal.iter().copied()).collect();

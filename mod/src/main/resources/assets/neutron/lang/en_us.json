@@ -208,5 +208,11 @@
   "neutron.plate.not_enough": "Not enough plates: %s of %s",
   "neutron.plate.no_plates": "No plates in hand",
   "neutron.plate.no_thinner": "No thinner plate there",
-  "item.neutron.armor_plate": "Armor Plate"
+  "item.neutron.armor_plate": "Armor Plate",
+  "block.neutron.pearl": "Pearl",
+  "block.neutron.pearl_stairs": "Pearl Stairs",
+  "block.neutron.pearl_slab": "Pearl Slab",
+  "block.neutron.pearl_upright_slab": "Pearl Upright Slab",
+  "block.neutron.night_blue": "Night Blue",
+  "block.neutron.night_blue_upright_slab": "Night Blue Upright Slab"
 }

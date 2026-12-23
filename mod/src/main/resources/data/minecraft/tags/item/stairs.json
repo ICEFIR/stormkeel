@@ -11,6 +11,7 @@
     "neutron:dusk_plate_stairs",
     "neutron:brass_plate_stairs",
     "neutron:riveted_umber_bronze_stairs",
-    "neutron:umber_bronze_stairs"
+    "neutron:umber_bronze_stairs",
+    "neutron:pearl_stairs"
   ]
 }
