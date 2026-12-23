@@ -123,6 +123,17 @@ public final class GunShellGameTests {
         helper.assertTrue(put(helper, at, Direction.UP, new Vec3(0.2, -0.5, 0.2), false, 0).getValue(GunShellBlock.FACING) == Direction.UP, "stands on a floor");
         BlockState lying = put(helper, new BlockPos(6, 2, 6), Direction.UP, new Vec3(0.2, -0.5, 0.2), true, 90);
         helper.assertTrue(lying.getValue(GunShellBlock.FACING) == Direction.WEST && GunShellBlock.outward(lying).contains(Direction.DOWN), "lies with its lower half on the floor, got " + lying + " " + GunShellBlock.outward(lying));
+        for (float yaw : new float[] {0, 90, 180, 270}) {   // whatever way it is laid, four clicks on the floor and on what lies there make a ring above the floor
+            clear(helper);
+            BlockPos first = new BlockPos(5, 2, 5);
+            Direction nose = Direction.fromYRot(yaw), beside = nose.getClockWise();
+            put(helper, first, Direction.UP, Vec3.atLowerCornerOf(beside.getNormal()).scale(0.3).add(0, -0.5, 0), true, yaw);
+            List<BlockPos> places = List.of(first, first.relative(beside), first.relative(beside).above(), first.above());
+            places.subList(1, 4).forEach(p -> put(helper, p, Direction.UP, new Vec3(0, -0.5, 0), true, yaw));
+            ring(helper, places, nose, Part.BASE, "laid to the " + nose);
+        }
+        clear(helper);
+        put(helper, at, Direction.UP, new Vec3(0.2, -0.5, 0.2), false, 0);
         BlockState stands = helper.getBlockState(at);
         Direction outer = GunShellBlock.outward(stands).iterator().next();
         BlockState other = put(helper, at.relative(outer), Direction.UP, Vec3.atLowerCornerOf(outer.getNormal()).scale(0.3).add(0, -0.5, 0), false, 0);
