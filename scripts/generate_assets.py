@@ -464,7 +464,11 @@ def _textures(model: Any) -> list[str]:
 
 
 def check_texture_sizes(textures: Path) -> list[str]:
-    """Every texture has 16, 32, 64 or 128 pixels for each block it shows, and those of one model or one family have the same (D-084)."""
+    """Every texture has one of our sizes, counted in pixels for each block it shows, and those of one model or one family have the same (D-084).
+
+    From 128 upwards it needs a reason in `faction_blocks.LARGE`, and 512 is for one single picture on a model, not for blocks that repeat.
+    """
+    repeats = {*faction_blocks.shipped_tiles(), *faction_blocks.joined_names(), *WIDE, *LAVA, *WATER}
     errors, pixels = [], {}
     for png in sorted(textures.rglob("*.png")):
         where = f"{png.relative_to(textures.parent)}"
@@ -478,7 +482,12 @@ def check_texture_sizes(textures: Path) -> list[str]:
         if size not in faction_blocks.SIZES or (wide, high) != (size * across, size * down):
             wanted = ", ".join(f"{s * across}x{s * down}" for s in faction_blocks.SIZES)
             errors.append(f"{where}: {wide}x{high} pixels; it may have {wanted}")
-        elif png.parent.name == "block":
+            continue
+        if size >= 128 and not faction_blocks.LARGE.get(png.stem, "").strip():
+            errors.append(f"{where}: {size} pixels a block need a reason in faction_blocks.LARGE")
+        if size == 512 and png.stem in repeats:
+            errors.append(f"{where}: 512 pixels a block are for one single picture on a model, not for blocks that repeat")
+        if png.parent.name == "block":
             pixels[png.stem] = size
     for family in families():
         sizes = {t: pixels[t] for t in sorted(family) if t in pixels}

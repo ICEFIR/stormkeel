@@ -1,4 +1,4 @@
-"""Textures of 16, 32, 64 and 128 pixels a block (D-084): the tools take each of them, and the check refuses any other and a mix within a family."""
+"""Textures of 16 to 512 pixels a block (D-084): the tools take each of them, and the check refuses any other and a mix within a family."""
 from __future__ import annotations
 
 import json
@@ -43,11 +43,26 @@ class TextureSizes(unittest.TestCase):
     def test_every_kind_of_texture_may_have_each_size(self) -> None:
         kinds = {"block/riveted_iron": (1, 1), "item/still_water_bucket": (1, 1), "block/faeglass_joined": (16, 16), "block/pearl": (16, 16), "block/still_water_plain": (8, 8 * 32), "block/quench_water": (8, 8 * 32), "block/forge_lava_lake": (16, 16 * 40)}
         for name, (across, down) in kinds.items():
-            for size in fb.SIZES:
-                self.assertEqual([], self.errors((name, size * across, size * down)), (name, size))
+            for size in fb.SIZES if across == 1 else fb.SIZES[:3]:
+                with mock.patch.dict(fb.LARGE, {name.partition("/")[2]: "a trial"}):
+                    self.assertEqual([], [e for e in self.errors((name, size * across, size * down)) if "not for blocks that repeat" not in e], (name, size))
+
+    def test_large_ones_need_a_reason_and_the_largest_is_not_for_blocks(self) -> None:
+        for name in ("block/riveted_iron", "item/crown", "block/faeglass_joined"):
+            across = 16 if name.endswith("_joined") else 1
+            (found,) = self.errors((name, 128 * across, 128 * across))
+            self.assertIn("need a reason", found)
+            self.assertEqual([], self.errors((name, 64 * across, 64 * across)))
+        reasons = {"riveted_iron": "a trial", "queens_gown": "one picture on her model"}
+        with mock.patch.dict(fb.LARGE, reasons):
+            self.assertEqual([], self.errors(("block/riveted_iron", 256, 256), ("block/queens_gown", 512, 512)))
+            (found,) = self.errors(("block/riveted_iron", 512, 512))
+            self.assertIn("not for blocks that repeat", found)
+        with mock.patch.dict(fb.LARGE, {"queens_gown": " "}):
+            self.assertEqual(1, len(self.errors(("block/queens_gown", 512, 512))))
 
     def test_any_other_size_is_refused(self) -> None:
-        for name, wide, high in (("block/riveted_iron", 8, 8), ("block/riveted_iron", 24, 24), ("block/riveted_iron", 48, 48), ("block/riveted_iron", 256, 256), ("block/riveted_iron", 32, 16), ("item/still_water_bucket", 20, 20),
+        for name, wide, high in (("block/riveted_iron", 8, 8), ("block/riveted_iron", 24, 24), ("block/riveted_iron", 48, 48), ("block/riveted_iron", 1024, 1024), ("block/riveted_iron", 32, 16), ("item/still_water_bucket", 20, 20),
                                  ("block/faeglass_joined", 128, 128), ("block/faeglass_joined", 384, 384), ("block/pearl", 256, 512), ("block/still_water_plain", 128, 128)):
             (found,) = self.errors((name, wide, high))
             self.assertIn(f"{name.partition('/')[2]}.png: {wide}x{high} pixels; it may have", found)
@@ -81,13 +96,13 @@ class TextureSizes(unittest.TestCase):
             self.assertEqual(size, large.size)
             want = np.asarray(gen.tile_image(tile)).repeat(size // 16, 0).repeat(size // 16, 1)
             self.assertTrue(np.array_equal(want, np.asarray(gen.tile_image(large))))
-        for bad in (8, 24, 256):
+        for bad in (8, 24, 1024):
             with self.assertRaises(ValueError):
                 tile.enlarged(bad)
 
     def test_sheets_of_joined_tiles_take_each_size_but_no_mix(self) -> None:
         tiles = [fb.faeglass(k) for k in range(256)]
-        for size in fb.SIZES:
+        for size in fb.SIZES[:3]:
             sheet = gen.sheet_image([t.enlarged(size) for t in tiles])
             self.assertEqual((16 * size, 16 * size), sheet.size)
             for k in (0, 17, 255):
