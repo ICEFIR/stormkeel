@@ -17,7 +17,7 @@ import numpy as np
 import joins_table
 from ship_parts.block_grid import FITTED, LINES, Blocks, Kind, _outline
 from ship_parts.block_mesh import BlockMesh
-from ship_parts.build_check import EFFECTS, PARTIAL, SIDES, SOLID, TABLE, WAYS, Machine, Moving, Pin, Placed, boxes, check, hovering, family, links, read, role, structure, surface
+from ship_parts.build_check import EFFECTS, PARTIAL, SIDES, SOLID, TABLE, WAYS, Machine, Moving, Pin, Placed, boxes, check, hovering, family, links, read, role, structure, surface, unheld
 from ship_parts.clearance import Matter
 from ship_parts.koldrun_escort import escort
 from ship_parts.koldrun_parts import Ship
@@ -439,6 +439,17 @@ class BuildCheck(unittest.TestCase):
         for bad in (mast[1:], [((0, 0, 2), "neutron:cut_crystal")], [((0, 0, 1), "neutron:cut_crystal"), ((0, 0, 2), IRON)],   # it ends one pixel below the next space
                     [((0, 0, 1), "neutron:cut_crystal[facing=down]")], [((-1, 0, 0), "neutron:petal_hinge[axis=z]")]):
             self.one(ship(*bad), WHOLE)
+
+    def test_what_lies_on_a_wall_lies_on_a_floor_as_well(self) -> None:
+        board = "neutron:tool_board[facing={}]".format
+        for way, axis, side in (("south", 1, 1), ("north", 1, 0), ("up", 2, 0), ("down", 2, 1)):
+            with self.subTest(way):
+                box, = boxes(board(way))
+                self.assertEqual((box[axis][side], box[axis][1 - side]), (16 * side, 15 if side else 1))
+                behind = [0, 0, 0]
+                behind[axis] = 1 if side else -1
+                self.assertEqual(unheld({(0, 0, 0): board(way), tuple(behind): "minecraft:stone_bricks"}), [])
+                self.assertEqual(unheld({(0, 0, 0): board(way)}), [(0, 0, 0)])
 
     def test_an_unknown_block_is_refused_with_the_way_to_enter_it(self) -> None:
         with mock.patch.dict(TABLE, {"invented": Kind("wall", "neutron:invented")}), mock.patch("ship_parts.build_check.listed", lambda: {"neutron:invented": {}}):

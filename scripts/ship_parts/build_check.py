@@ -21,7 +21,7 @@ from ship_parts.block_grid import KINDS, LINES, SLOPES
 from ship_parts.block_mesh import BlockMesh
 from ship_parts.clearance import Matter, meets
 from ship_parts.contact import CLEARANCE, Lumps, lumps, places, through, touch as meet
-from ship_parts.furniture import FURNITURE, whole as fills_its_cell
+from ship_parts.furniture import FURNITURE, SIDES as FROM_SOUTH, fills, whole as fills_its_cell
 from ship_parts.game_blocks import listed
 from ship_parts.solaric_blocks import SOLARIC
 from ship_parts.solaric_kit import HUMAN
@@ -177,7 +177,7 @@ def boxes(state: str) -> list[np.ndarray]:
             along, across = (a, b) if to > 0 else (16 - b, 16 - a), (8 - wide // 2, 8 + wide // 2)
             out.append((0, *(along if n == axis else across for n in range(3))))
     elif kin == "thing":
-        out = [(turns, *box) for box in FURNITURE[plain].boxes]
+        out = [(FROM_SOUTH.index(way) if way in FROM_SOUTH else 0, *box) for box in fills(plain, way or "")]
     elif kin == "chain":
         out = [(0, *((flat if a == s["axis"] else (7, 9)) for a in "xzy"))]
     else:

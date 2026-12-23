@@ -35,9 +35,17 @@ FURNITURE: dict[str, Piece] = {
     "neutron:rune_plate": Piece({"sign": ("bell", "flame", "gear", "helm", "keep", "mountain", "pickaxe", "shield"), "lit": NO,
                                  "orientation": (*(f"{side}_up" for side in SIDES), *(f"up_{side}" for side in SIDES))}, CUBE, tile="iron_plate"),
     "neutron:tool_board": FLAT, "neutron:chalk_marks": FLAT._replace(tile="canvas"),
+    "neutron:wood_carving": FLAT._replace(states={"carving": ("ship", "names", "tally"), "facing": (*SIDES, "up", "down")}),
     "neutron:mugs": Piece({"facing": SIDES, "mugs": ("1", "2", "3"), "sunk": ("0", "1", "2")}, (((1, 15), (1, 15), (0, 7)),), "floor", "hoop"),
     "minecraft:lever": Piece({"face": ("floor",), "facing": SIDES, "powered": NO}, (((5, 11), (4, 12), (0, 3)), ((7, 9), (7, 9), (3, 10))), "floor", "hoop"),
 }
+
+
+def fills(plain: str, way: str = "") -> tuple[tuple[Span, Span, Span], ...]:
+    """The boxes of a thing. What lies on a wall may lie on a floor or under a ceiling as well: then its front points `up` or `down`."""
+    if way in ("up", "down"):
+        return tuple((x, z, y if way == "down" else (16 - y[1], 16 - y[0])) for x, y, z in FURNITURE[plain].boxes)
+    return FURNITURE[plain].boxes
 
 
 def whole(plain: str) -> bool:
