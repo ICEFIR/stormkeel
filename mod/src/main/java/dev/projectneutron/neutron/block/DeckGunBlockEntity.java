@@ -104,7 +104,8 @@ public final class DeckGunBlockEntity extends BlockEntity {
 
     /** Whether this very gun still stands in the world. */
     private boolean isWorking() {
-        return !isRemoved() && level instanceof ServerLevel ground && ground.isLoaded(worldPosition) && ground.getBlockEntity(worldPosition) == this;
+        BlockPos pos = getBlockPos();
+        return !isRemoved() && level instanceof ServerLevel ground && ground.isLoaded(pos) && ground.getBlockEntity(pos) == this;
     }
 
     private boolean isReloading() {
