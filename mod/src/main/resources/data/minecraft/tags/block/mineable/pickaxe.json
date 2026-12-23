@@ -179,6 +179,11 @@
     "neutron:forged_dark_brass",
     "neutron:bolted_steel",
     "neutron:dark_brass_strake",
-    "neutron:blackened_iron_upright_slab"
+    "neutron:blackened_iron_upright_slab",
+    "neutron:pearl_tiles",
+    "neutron:pearl_tiles_stairs",
+    "neutron:pearl_tiles_slab",
+    "neutron:dark_iron_ladder",
+    "neutron:pearl_ladder"
   ]
 }

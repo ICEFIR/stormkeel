@@ -39,6 +39,14 @@ class FaeDecorTest(unittest.TestCase):
                 self.assertTrue(soil and 0 <= soil[0].hi[1] - slot.y < 1, f"{h.id}: {slot} does not stand on its soil")
                 self.assertTrue(0 < slot.size <= 1)
 
+    def test_leaves_spill_in_few_places(self) -> None:
+        models = fae_decor.models()
+        for h in fae_decor.HOLDERS:
+            leaves = models[f"{h.id}_leaves"]["elements"]
+            rim = fae_decor._outline(h.parts())[4] if h.hangs != "ceiling" else 7
+            hanging = [e for e in leaves if "rotation" not in e and e["from"][1] < rim - 2]
+            self.assertTrue(2 <= len(hanging) <= 3 and len(leaves) <= 6, f"{h.id}: {len(hanging)} of {len(leaves)}")
+
     def test_what_fits(self) -> None:
         files = fae_decor.files()
         small, large = (files[f"data/neutron/tags/block/{tag}.json"]["values"] for tag in (fae_decor.SMALL, fae_decor.LARGE))

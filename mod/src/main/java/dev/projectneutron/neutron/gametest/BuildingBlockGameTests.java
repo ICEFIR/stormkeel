@@ -58,6 +58,7 @@ import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.LadderBlock;
 import net.minecraft.world.level.block.Mirror;
 import net.minecraft.world.level.block.RotatedPillarBlock;
 import net.minecraft.world.level.block.Rotation;
@@ -119,6 +120,7 @@ public final class BuildingBlockGameTests {
         "crimson_canvas_upright_slab",
         "crystal_conduit",
         "crystal_conduit_half",
+        "dark_iron_ladder",
         "faeglass",
         "faeglass_diagonal",
         "faeglass_pane",
@@ -139,6 +141,7 @@ public final class BuildingBlockGameTests {
         "ochre_canvas_slab",
         "ochre_canvas_upright_slab",
         "oxblood_panel",
+        "pearl_ladder",
         "petal_glass",
         "petal_glass_panel",
         "petal_glass_vein",
@@ -929,6 +932,31 @@ public final class BuildingBlockGameTests {
         });
         helper.setBlock(middle, Blocks.AIR);
         helper.succeed();
+    }
+
+    /** Both are state by state the same as the game's ladder, one climbs them, and they fall with the wall they hang on. */
+    @GameTest(template = "empty")
+    public static void ourLaddersAreLadders(GameTestHelper helper) {
+        for (Block ladder : List.of(BuildingBlocks.DARK_IRON_LADDER.get(), BuildingBlocks.PEARL_LADDER.get())) {
+            hangsAndClimbsLikeTheGames(helper, ladder);
+        }
+        helper.succeed();
+    }
+
+    private static void hangsAndClimbsLikeTheGames(GameTestHelper helper, Block ladder) {
+        helper.assertTrue(ladder.getStateDefinition().getProperties().equals(Blocks.LADDER.getStateDefinition().getProperties()), "its states differ from a ladder's");
+        BlockPos middle = new BlockPos(2, 2, 2), at = helper.absolutePos(middle);
+        ServerLevel level = helper.getLevel();
+        for (Direction facing : Direction.Plane.HORIZONTAL) {
+            BlockPos wall = middle.relative(facing.getOpposite());
+            helper.setBlock(wall, Blocks.STONE);
+            BlockState state = ladder.defaultBlockState().setValue(LadderBlock.FACING, facing), wood = Blocks.LADDER.defaultBlockState().setValue(LadderBlock.FACING, facing);
+            helper.setBlock(middle, state);
+            helper.assertTrue(state.getShape(level, at).equals(wood.getShape(level, at)) && state.getCollisionShape(level, at).equals(wood.getCollisionShape(level, at)), "its body differs from a ladder's towards the " + facing);
+            helper.assertTrue(state.isLadder(level, at, helper.makeMockPlayer(GameType.SURVIVAL)), "nobody can climb it");
+            helper.setBlock(wall, Blocks.AIR);
+            helper.assertTrue(helper.getBlockState(middle).isAir(), "without its wall there stands " + helper.getBlockState(middle));
+        }
     }
 
     /** A click with another mug adds it, up to three; then the space is full. They stand on a slab like the kettle. */

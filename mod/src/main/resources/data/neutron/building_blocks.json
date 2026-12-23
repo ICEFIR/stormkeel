@@ -425,6 +425,16 @@
       "tool": "pickaxe",
       "stone_tool": false
     },
+    "neutron:dark_iron_ladder": {
+      "default": {
+        "facing": "north"
+      },
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": false
+    },
     "neutron:gun_shell": {
       "default": {
         "facing": "up",
@@ -682,6 +692,16 @@
       "tool": "pickaxe",
       "stone_tool": false
     },
+    "neutron:pearl_ladder": {
+      "default": {
+        "facing": "north"
+      },
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": false
+    },
     "neutron:pearl": {
       "default": {},
       "light": {
@@ -715,6 +735,36 @@
     "neutron:pearl_upright_slab": {
       "default": {
         "side": "north"
+      },
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": false
+    },
+    "neutron:pearl_tiles": {
+      "default": {},
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": false
+    },
+    "neutron:pearl_tiles_stairs": {
+      "default": {
+        "facing": "north",
+        "half": "bottom",
+        "shape": "straight"
+      },
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": false
+    },
+    "neutron:pearl_tiles_slab": {
+      "default": {
+        "type": "bottom"
       },
       "light": {
         "": 0
@@ -2719,6 +2769,22 @@
       "result": "neutron:clearglass",
       "count": 8
     },
+    "neutron:dark_iron_ladder": {
+      "width": 3,
+      "grid": [
+        "minecraft:iron_nugget",
+        "minecraft:air",
+        "minecraft:iron_nugget",
+        "minecraft:iron_nugget",
+        "neutron:blackened_iron",
+        "minecraft:iron_nugget",
+        "minecraft:iron_nugget",
+        "minecraft:air",
+        "minecraft:iron_nugget"
+      ],
+      "result": "neutron:dark_iron_ladder",
+      "count": 6
+    },
     "neutron:gun_shell": {
       "width": 3,
       "grid": [
@@ -3088,6 +3154,22 @@
       "result": "neutron:white_ceramic_shallow_slope",
       "count": 2
     },
+    "neutron:pearl_ladder": {
+      "width": 3,
+      "grid": [
+        "neutron:pearl_slab",
+        "minecraft:air",
+        "neutron:pearl_slab",
+        "neutron:pearl_slab",
+        "neutron:pearl_slab",
+        "neutron:pearl_slab",
+        "neutron:pearl_slab",
+        "minecraft:air",
+        "neutron:pearl_slab"
+      ],
+      "result": "neutron:pearl_ladder",
+      "count": 6
+    },
     "neutron:pearl": {
       "width": 3,
       "grid": [
@@ -3162,6 +3244,59 @@
         "neutron:pearl"
       ],
       "result": "neutron:pearl_upright_slab",
+      "count": 2
+    },
+    "neutron:pearl_tiles": {
+      "width": 2,
+      "grid": [
+        "neutron:pearl",
+        "neutron:pearl",
+        "neutron:pearl",
+        "neutron:pearl"
+      ],
+      "result": "neutron:pearl_tiles",
+      "count": 4
+    },
+    "neutron:pearl_tiles_stairs": {
+      "width": 3,
+      "grid": [
+        "neutron:pearl_tiles",
+        "minecraft:air",
+        "minecraft:air",
+        "neutron:pearl_tiles",
+        "neutron:pearl_tiles",
+        "minecraft:air",
+        "neutron:pearl_tiles",
+        "neutron:pearl_tiles",
+        "neutron:pearl_tiles"
+      ],
+      "result": "neutron:pearl_tiles_stairs",
+      "count": 4
+    },
+    "neutron:pearl_tiles_stairs_from_stonecutting": {
+      "width": 0,
+      "grid": [
+        "neutron:pearl_tiles"
+      ],
+      "result": "neutron:pearl_tiles_stairs",
+      "count": 1
+    },
+    "neutron:pearl_tiles_slab": {
+      "width": 3,
+      "grid": [
+        "neutron:pearl_tiles",
+        "neutron:pearl_tiles",
+        "neutron:pearl_tiles"
+      ],
+      "result": "neutron:pearl_tiles_slab",
+      "count": 6
+    },
+    "neutron:pearl_tiles_slab_from_stonecutting": {
+      "width": 0,
+      "grid": [
+        "neutron:pearl_tiles"
+      ],
+      "result": "neutron:pearl_tiles_slab",
       "count": 2
     },
     "neutron:gilded_ceramic": {

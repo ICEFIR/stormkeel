@@ -15,6 +15,7 @@ import numpy as np
 SCRIPTS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SCRIPTS))
 
+import building_blocks  # noqa: E402
 import plate_metals  # noqa: E402
 import plate_rims as sheets  # noqa: E402
 from ship_parts import plated  # noqa: E402
@@ -129,6 +130,11 @@ class Rule(unittest.TestCase):
 
     def test_a_picture_lies_on_six_slopes_of_eight_blocks(self) -> None:
         self.assertEqual((8, 6, 11), (plated.steps(8, 0), plated.steps(8, 0.5**0.5), plated.steps(16, 0.5**0.5)))
+
+
+    def test_no_shape_is_forgotten(self) -> None:
+        """A new shape with a rim belongs into `SHAPES` here and into `RimsTest.shapes`."""
+        self.assertEqual({"block", "stairs", "slab", "upright_slab", "slope"}, {shape for m in building_blocks.BLOCKS if m.rim for shape in m.shapes})
 
 
 class Stamps(unittest.TestCase):
