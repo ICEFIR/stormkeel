@@ -591,8 +591,8 @@ impl BalanceConfig {
         check_f32("flight spent_damage", self.munitions.flight.spent_damage, 0.0, 100_000.0)?;
         let guns = &self.munitions.gun;
         for (i, gun) in guns.iter().enumerate() {
-            if gun.caliber().is_none() || guns[..i].iter().any(|g| g.id == gun.id) || !(1..=64).contains(&gun.barrel_length) {
-                return Err(format!("munitions.toml gun {}: an id of its own, a known caliber and a barrel of 1 to 64 blocks", gun.key));
+            if gun.caliber().is_none() || guns[..i].iter().any(|g| g.id == gun.id) || !(1..=128).contains(&gun.barrel_length) {
+                return Err(format!("munitions.toml gun {}: an id of its own, a known caliber and a barrel of 1 to 128 blocks", gun.key));
             }
             for (name, v) in [("muzzle_speed", gun.muzzle_speed), ("penetration", gun.penetration), ("damage", gun.damage), ("shell_hull", gun.shell_hull)] {
                 check_f32(&format!("gun {} {name}", gun.key), v, 1.0, 100_000.0)?;
