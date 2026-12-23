@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "XXX"
+  ],
+  "key": {
+    "X": {
+      "item": "neutron:crimson_canvas"
+    }
+  },
+  "result": {
+    "id": "neutron:crimson_canvas_slab",
+    "count": 6
+  }
+}
