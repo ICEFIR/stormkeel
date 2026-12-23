@@ -9,6 +9,8 @@
     "neutron:holdstone_brick_stairs",
     "neutron:gold_trim_stairs",
     "neutron:dusk_plate_stairs",
-    "neutron:brass_plate_stairs"
+    "neutron:brass_plate_stairs",
+    "neutron:riveted_umber_bronze_stairs",
+    "neutron:umber_bronze_stairs"
   ]
 }
