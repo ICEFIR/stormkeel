@@ -41,6 +41,14 @@ class MergeLists(unittest.TestCase):
         self.assertEqual([new], merged([plain], [new], [plain]))
         self.assertEqual(["#a:b", "a:b"], merged(["a:b"], ["#a:b", "a:b"], ["a:b"]))   # a tag and a block of one name are two things
 
+    def test_a_recipe_grid_is_one_value(self) -> None:
+        old, new, other = ({"grid": list(grid)} for grid in ("aabb", "aaab", "abbb"))
+        self.assertEqual(new, merged(old, new, old))
+        self.assertEqual(new, merged(old, old, new))
+        with self.assertRaises(Contradiction):
+            merged(old, new, other)
+        self.assertEqual(old, _parsed(json.dumps(old)))
+
     def test_an_entry_that_stands_twice_stops_the_merge(self) -> None:
         """Else one of the two values would be gone, and nobody told."""
         once, more, twice = '{\n  "a": "A"\n}\n', '{\n  "a": "A",\n  "b": "B"\n}\n', '{\n  "a": "HAND EDIT",\n  "a": "A"\n}\n'

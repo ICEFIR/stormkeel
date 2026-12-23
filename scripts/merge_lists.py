@@ -45,6 +45,7 @@ def style(text: str) -> Callable[[Any], str]:
 
 
 _GONE = object()
+ORDERED = {"grid"}   # lists in which place and number count, as in a recipe: each is one value, never put together from two sides
 
 
 def _once(pairs: list[tuple[str, Any]], where: str = "") -> dict[str, Any]:
@@ -54,6 +55,10 @@ def _once(pairs: list[tuple[str, Any]], where: str = "") -> dict[str, Any]:
         names = [k for k, _ in pairs]
         raise Contradiction(f"{next(k for k in names if names.count(k) > 1)} stands twice in {where or 'one table'}")
     return out
+
+
+def _ordered(where: str) -> bool:
+    return where.rpartition("/")[2] in ORDERED
 
 
 def _by_name(members: list[Any], where: str) -> dict[str, Any]:
@@ -71,7 +76,7 @@ def _parsed(text: str) -> Any:
     parts = [("", data)]
     while parts:
         where, part = parts.pop()
-        inner = _by_name(part, where) if isinstance(part, list) else part if isinstance(part, dict) else {}
+        inner = part if isinstance(part, dict) else _by_name(part, where) if isinstance(part, list) and not _ordered(where) else {}
         parts += [(f"{where}/{k}", v) for k, v in inner.items()]
     return data
 
@@ -89,7 +94,7 @@ def merged(base: Any, ours: Any, theirs: Any, where: str = "") -> Any:
             if value is not _GONE:
                 out[k] = value
         return dict(sorted(out.items())) if list(ours) == sorted(ours) and list(theirs) == sorted(theirs) else out
-    if isinstance(ours, list) and isinstance(theirs, list) and (base is _GONE or isinstance(base, list)):
+    if isinstance(ours, list) and isinstance(theirs, list) and not _ordered(where) and (base is _GONE or isinstance(base, list)):
         out = list(merged({} if base is _GONE else _by_name(base, where), _by_name(ours, where), _by_name(theirs, where), where).values())
         return sorted(out) if all(isinstance(v, str) for v in out) and ours == sorted(ours) and theirs == sorted(theirs) else out
     raise Contradiction(f"both sides changed {where or 'the file'}")
