@@ -32,8 +32,8 @@ import org.joml.Vector3f;
 public final class MachineRenderer implements BlockEntityRenderer<MachineFootEntity> {
     /** Ticks after which the light on a part that has not gone elsewhere is looked at again. */
     static final int LIGHT_AGAIN = 40;
-    /** More sides than any mesh has: the numbers under which the sides of one part are kept. */
-    private static final int SIDES = 4096;
+    /** The numbers under which one part is kept: one for its whole mesh, then one for each side. */
+    private static final int KEYS = 1 + MachineFaces.SIDES;
 
     /** What was last seen of the parts of each machine. */
     private static final Map<MachineFootEntity, Seen[]> SEEN = new WeakHashMap<>();
@@ -86,14 +86,14 @@ public final class MachineRenderer implements BlockEntityRenderer<MachineFootEnt
     /** At rest a part is one mesh that carries its brightness. Turned, it is drawn side by side, each with one brightness for all of it. */
     private static void solid(MachineFootEntity foot, int part, Shape shape, Matrix3f turn, int lit, PoseStack pose, MultiBufferSource buffers) {
         if (turn.equals(new Matrix3f(), 1e-4f)) {
-            KeptFaces.draw(foot, part * SIDES, new Look(shape, lit), pose, buffers, 1, (at, out) -> write(shape.solid(), MachineRenderer::shade, lit, at.last(), out, MachineRenderer::sprite));
+            KeptFaces.draw(foot, part * KEYS, new Look(shape, lit), pose, buffers, 1, (at, out) -> write(shape.solid(), MachineRenderer::shade, lit, at.last(), out, MachineRenderer::sprite));
             return;
         }
         Vector3f normal = new Vector3f();
         for (int k = 0; k < shape.sides().size(); k++) {
             Side side = shape.sides().get(k);
             float bright = side.light() > 0 ? 1 : shade(turn.transform(side.normal(), normal));
-            KeptFaces.draw(foot, part * SIDES + 1 + k, new Look(side, lit), pose, buffers, bright, (at, out) -> write(side.faces(), n -> 1, lit, at.last(), out, MachineRenderer::sprite));
+            KeptFaces.draw(foot, part * KEYS + 1 + k, new Look(side, lit), pose, buffers, bright, (at, out) -> write(side.faces(), n -> 1, lit, at.last(), out, MachineRenderer::sprite));
         }
     }
 
@@ -160,6 +160,6 @@ public final class MachineRenderer implements BlockEntityRenderer<MachineFootEnt
     @Override
     public AABB getRenderBoundingBox(MachineFootEntity foot) {
         MachineFaces faces = foot.machine() == null ? null : MachineModels.get(foot.machine());
-        return new AABB(foot.getBlockPos()).inflate(faces == null ? 1 : faces.reach());
+        return faces == null ? new AABB(foot.getBlockPos()) : faces.box(foot.getBlockPos(), foot.frame(faces.machine()));
     }
 }
