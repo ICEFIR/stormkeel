@@ -57,7 +57,7 @@ FAMILIES: dict[str, tuple[str, dict[str, tuple[str, ...]]]] = {
     "petal_hinge": (PARTIAL, {"axis": ("y", "x", "z"), "part": ("axle", "drum")} | _DRY),
 }
 CUBES = {"neutron:honeyglass": {"axis": ("y", "x", "z")}, "neutron:holdstone_pillar": {"axis": ("y", "x", "z")}, "neutron:ember_plate": {"heat": ("0", "1", "2", "3")},
-         "neutron:ember_seam": {"facing": ("down", "up", *SIDES)}, "neutron:gold_trim": {"axis": ("y", "x", "z")}, "neutron:crystal_panel": {"lit": ("true", "false"), "tone": ("calm", "amber", "gold")}, "neutron:ember_line": {"glow": ("dull", "dark", "lit")}, "neutron:quenchglass": {"axis": ("y", "x", "z")},
+         "neutron:ember_seam": {"facing": ("down", "up", *SIDES)}, "neutron:gold_trim": {"axis": ("y", "x", "z")}, "neutron:crystal_panel": {"lit": ("true", "false"), "tone": ("calm", "amber", "gold")}, "neutron:ember_line": {"glow": ("dull", "dark", "lit")}, "neutron:quenchglass": {"axis": ("y", "x", "z"), "boiling": ("false", "true")},
          "neutron:forge_lava": {"crust": ("lake", "rim", "set", "furnace", "blaze")}, "neutron:forge_lava_stream": {"facing": SIDES},
          "neutron:gallery_window": {"lights": ("white", "blue", "amber")}, "neutron:red_canvas_seam": {"axis": ("y", "x", "z")}, "minecraft:stripped_dark_oak_log": {"axis": ("y", "x", "z")}, "minecraft:barrel": {"facing": (*SIDES, "up", "down"), "open": _OFF},
          "create:sticker": {"facing": ("north", "south", "west", "east", "up", "down"), "extended": _OFF, "powered": _OFF}, "neutron:forged_steel": {"temper": ("plain", "black", "soot", "smoke", "warm", "straw", "violet", "dusk", "blue")}, "neutron:steel_hoop": {"axis": ("y", "x", "z")}, "neutron:brass_hoop": {"axis": ("y", "x", "z")},

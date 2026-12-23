@@ -215,6 +215,19 @@ class FactionBlockTiles(unittest.TestCase):
         loops = {json.loads((TEXTURES / f"forge_lava_{k}.png.mcmeta").read_text(encoding="utf-8"))["animation"]["frametime"] * gen.LAVA[f"forge_lava_{k}"][1] for k in ("lake", "rim")}
         self.assertEqual({160}, loops)
 
+    def test_committed_water_matches_the_drawing_and_runs_on_without_a_jump(self) -> None:
+        import cooling_water as water
+        import numpy as np
+        from PIL import Image
+        for name, kind in gen.WATER.items():
+            strip = water.strip(kind)
+            with Image.open(TEXTURES / f"{name}.png") as im:
+                self.assertEqual(gen.water_size(), im.size)
+                self.assertTrue(np.array_equal(water.SHADES[strip], np.array(im.convert("RGB"))), f"{name}: run `just assets-gen`")
+            frames = water.SHADES[strip].astype(float).reshape(water.FRAMES, water.SIZE, water.SIZE, 3)
+            steps = [abs(frames[i] - frames[i - 1]).mean() for i in range(water.FRAMES)]
+            self.assertLess(steps[0], 1.2 * max(steps[1:]), name)   # from the last picture to the first
+
 
 class CommittedScenes(unittest.TestCase):
     def test_no_scene_holds_images_of_other_games(self) -> None:
@@ -347,11 +360,19 @@ class BuildingBlocks(unittest.TestCase):
         self.assertEqual(16 * 16 - 8 * 8 + 4 * 4, full)
         self.assertGreater(light(fb.shell_iron().pixels()[8][15]), light(fb.shell_iron().pixels()[8][12]) + 5)
 
+    def test_the_tank_in_hand_is_full(self) -> None:
+        """The game draws an item without the water that the tank's loader adds, so its model must be a plain one with still water on every side."""
+        item = next(r for path, r in bb.resources().items() if path.endswith("models/item/quenchglass.json"))
+        self.assertEqual("minecraft:block/cube_column", item["parent"])
+        for texture in ("side", "end"):
+            tile = fb.shipped_tiles()[item["textures"][texture].removeprefix("neutron:block/")].pixels()
+            self.assertTrue(all(ink[3] == 255 for row in tile for ink in row), f"one sees through the {texture}")
+
     def test_every_tile_is_used_and_every_used_tile_is_drawn(self) -> None:
-        used = {v.removeprefix("neutron:block/") for r in bb.resources().values() for v in r.get("textures", {}).values() if v.startswith("neutron:")}
+        used = {v.removeprefix("neutron:block/") for r in bb.resources().values() for m in (r, r.get("shape", {})) for v in m.get("textures", {}).values() if v.startswith("neutron:")}
         for renderer in (SCRIPTS.parent / "mod/src/main/java").rglob("*Renderer.java"):  # what is drawn by code names its tiles there
             used |= set(re.findall(r'\btexture\("(\w+)"\)', renderer.read_text(encoding="utf-8")))
-        self.assertEqual(set(fb.shipped_tiles()) | set(gen.LAVA) | set(gen.WIDE_SIZE), used)
+        self.assertEqual(set(fb.shipped_tiles()) | set(gen.LAVA) | set(gen.WATER) | set(gen.WIDE_SIZE), used)
 
     def test_a_block_goes_without_smooth_light_only_for_a_reason(self) -> None:
         """Without it the light jumps from block to block. A part may do so if it shines, and a whole model if it is named here."""

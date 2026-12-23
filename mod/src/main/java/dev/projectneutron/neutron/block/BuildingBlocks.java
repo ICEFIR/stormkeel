@@ -106,7 +106,7 @@ public final class BuildingBlocks {
     public static final DeferredBlock<HoneyglassBlock> HONEYGLASS =
         add("honeyglass", HoneyglassBlock::new, () -> glass(MapColor.COLOR_ORANGE).lightLevel(s -> 8));
     public static final DeferredBlock<HoneyglassBlock> QUENCHGLASS =
-        add("quenchglass", HoneyglassBlock::new, () -> glass(MapColor.COLOR_CYAN).lightLevel(s -> 5));
+        add("quenchglass", QuenchglassBlock::new, () -> glass(MapColor.COLOR_BLACK));
     public static final DeferredBlock<TransparentBlock> AMBERGLASS = add("amberglass", TransparentBlock::new, () -> glass(MapColor.COLOR_ORANGE).lightLevel(s -> 6));
     public static final DeferredBlock<TransparentBlock> CLEARGLASS = add("clearglass", TransparentBlock::new, () -> glass(MapColor.NONE));
     public static final DeferredBlock<GunShellBlock> GUN_SHELL = add("gun_shell", GunShellBlock::new, () -> metal(MapColor.COLOR_BLACK, 4, 9).noOcclusion());
@@ -213,7 +213,7 @@ public final class BuildingBlocks {
         add("holdstone_brick_wall", WallBlock::new, () -> holdstone().forceSolidOn());
         add("honeyglass_pane", PaneBlock::new, () -> pane(MapColor.COLOR_ORANGE).lightLevel(s -> 8));
         add("amberglass_pane", PaneBlock::new, () -> pane(MapColor.COLOR_ORANGE).lightLevel(s -> 6));
-        add("quenchglass_pane", PaneBlock::new, () -> pane(MapColor.COLOR_CYAN).lightLevel(s -> 5));
+        add("quenchglass_pane", PaneBlock::new, () -> pane(MapColor.COLOR_BLACK));
         add("hearth_window_pane", PaneBlock::new, () -> pane(MapColor.COLOR_ORANGE).lightLevel(s -> 13));
         stairsAndSlab(WHITE_CERAMIC, BuildingBlocks::ceramic);
         add("white_ceramic_upright_slab", UprightSlabBlock::new, BuildingBlocks::ceramic);
@@ -402,6 +402,32 @@ public final class BuildingBlocks {
         @Override
         protected float getShadeBrightness(BlockState state, BlockGetter level, BlockPos pos) {
             return 1.0f;
+        }
+    }
+
+    /** Tank of cooling water. The server lets it boil after a shot; one placed by hand is at rest. */
+    public static class QuenchglassBlock extends HoneyglassBlock {
+        public static final BooleanProperty BOILING = BooleanProperty.create("boiling");
+
+        QuenchglassBlock(Properties properties) {
+            super(properties);
+            registerDefaultState(defaultBlockState().setValue(BOILING, false));
+        }
+
+        /** Whether two blocks hold one body of water. Tubes that run another way are tanks of their own, with glass between: the picture of the water lies across each tube, so it could not run on. */
+        public static boolean together(BlockState one, BlockState other) {
+            return other.is(one.getBlock()) && other.getValue(AXIS) == one.getValue(AXIS);
+        }
+
+        @Override
+        protected boolean skipRendering(BlockState state, BlockState neighbor, Direction side) {
+            return neighbor.is(this) ? together(state, neighbor) : super.skipRendering(state, neighbor, side);
+        }
+
+        @Override
+        protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
+            super.createBlockStateDefinition(builder);
+            builder.add(BOILING);
         }
     }
 

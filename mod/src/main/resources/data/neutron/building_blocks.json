@@ -364,10 +364,11 @@
     },
     "neutron:quenchglass": {
       "default": {
-        "axis": "y"
+        "axis": "y",
+        "boiling": "false"
       },
       "light": {
-        "": 5
+        "": 0
       },
       "tool": "pickaxe",
       "stone_tool": false
@@ -380,7 +381,7 @@
         "west": "false"
       },
       "light": {
-        "": 5
+        "": 0
       },
       "tool": "pickaxe",
       "stone_tool": false

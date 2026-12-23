@@ -31,7 +31,7 @@ class Material(NamedTuple):
     title: str
     shapes: tuple[str, ...]
     recipe: Recipe = Recipe((), {}, 0)   # of the full block
-    cube: str = "all"          # all, column, foot, heat, lit, tone, lamps, vein, framed, seam, rune, inlay, lights, line, half_line, band, half_band, trim, half_trim, stream, crust, fitting, clock, great_clock, shell, sign, net or sash: how the full block picks its textures
+    cube: str = "all"          # all, column, foot, heat, lit, tone, lamps, vein, framed, seam, rune, inlay, lights, line, half_line, band, half_band, trim, half_trim, stream, crust, tank, fitting, clock, great_clock, shell, sign, net or sash: how the full block picks its textures
     end: str = ""              # texture of a column's ends, or of the top and bottom of shapes with a `base`
     pane_edge: str = ""
     clear: bool = False        # see-through
@@ -77,7 +77,7 @@ BLOCKS: tuple[Material, ...] = (
     Material("holdstone_bricks", "Holdstone Bricks", (*FAMILY, "wall"), _r(4, "HH", "HH", H=f"{NS}:holdstone"), cut_from="holdstone"),
     Material("holdstone_pillar", "Holdstone Pillar", ("block",), _r(2, "H", "H", H=f"{NS}:holdstone"), "column", "holdstone_pillar_end", cut_from="holdstone"),
     Material("honeyglass", "Honeyglass", ("block", "pane"), _r(8, "GCG", "GHG", "GCG", G="glass", C="copper_ingot", H="honey_block"), "column", "honeyglass_end", "bronze_trim", True, light=8),
-    Material("quenchglass", "Quenchglass", ("block", "pane"), _r(8, "GCG", "GWG", "GCG", G="glass", C="copper_ingot", W="water_bucket"), "column", "quenchglass_end", "bronze_trim", True, light=5),
+    Material("quenchglass", "Quenchglass", ("block", "pane"), _r(8, "GCG", "GWG", "GCG", G="glass", C="copper_ingot", W="water_bucket"), "tank", "quenchglass_end", "bronze_trim", True, pane_face="quenchglass_glass"),
     Material("amberglass", "Amberglass", ("block", "pane"), _r(8, "GGG", "GHG", "GGG", G="glass", H="honeycomb"), pane_edge="amberglass_edge", pane_face="amberglass_pane", clear=True, light=6, shine=15),
     Material("clearglass", "Clearglass", ("block",), _r(8, "GGG", "GBG", "GGG", G="glass", B=f"{NS}:riveted_bronze"), clear=True),
     Material("gun_shell", "Gun Shell", ("block",), _r(8, "III", "III", "BBB", I=f"{NS}:blackened_iron", B=f"{NS}:riveted_bronze"), "shell", stone_tool=True),
@@ -201,7 +201,7 @@ SHAPE_DEFAULTS: dict[str, dict[str, str]] = {
 
 def default_state(m: Material, shape: str) -> dict[str, str]:
     """All properties of a newly placed block, water aside. A GameTest holds this against the registry."""
-    look = {STATES[m.cube][0]: STATES[m.cube][2]} if m.cube in STATES else {"column": {"axis": "y"}, "hoop": {"axis": "y"}, "crest": {"facing": "north", "part": "0"}, "foot": {"facing": "down"}, "framed": {"facing": "north"}}.get(m.cube, {}) if shape == "block" else {}
+    look = {STATES[m.cube][0]: STATES[m.cube][2]} if m.cube in STATES else {"column": {"axis": "y"}, "tank": {"axis": "y", "boiling": "false"}, "hoop": {"axis": "y"}, "crest": {"facing": "north", "part": "0"}, "foot": {"facing": "down"}, "framed": {"facing": "north"}}.get(m.cube, {}) if shape == "block" else {}
     if m.cube == "vein":
         look |= {"axis": "z", "vein": "point_down"}
     if m.cube in ("line", "band", "trim"):
@@ -265,6 +265,9 @@ def _model(parent: str, textures: dict[str, str], clear: bool = False) -> Json:
     return out | {"textures": {k: _tex(v) for k, v in textures.items()}}
 
 
+WATER, WATER_WIDE = "quench_water", 8   # the moving picture behind the glass, and how many blocks it covers each way
+
+
 # --- Blockstates and models by shape ----------------------------------------------------------------
 
 
@@ -273,6 +276,13 @@ def _cube(m: Material) -> tuple[Json, dict[str, Json]]:
         skin = {"end": m.end, "side": m.id}
         models = {m.id: _model("cube_column", skin, m.clear), f"{m.id}_horizontal": _model("cube_column_horizontal", skin, m.clear)}
         return {"variants": {"axis=x": _use(f"{m.id}_horizontal", 90, 90), "axis=y": _use(m.id), "axis=z": _use(f"{m.id}_horizontal", 90)}}, models
+    if m.cube == "tank":   # moving water behind the glass, which is a column as above; see `client/TankModel`
+        glass = {"end": m.end, "side": f"{m.id}_glass"}
+        def tank(form: str, water: str) -> Json:
+            return {"parent": "minecraft:block/block", "loader": f"{NS}:tank", "blocks": WATER_WIDE, "textures": {"water": _tex(water), "side": _tex(m.id), "particle": _tex(m.id)}, "shape": _model(form, glass, True)}
+        turns = {"x": ("_horizontal", 90, 90), "y": ("", 0, 0), "z": ("_horizontal", 90, 0)}
+        variants = {f"axis={a},boiling={b}": _use(m.id + end + ("_boiling" if b == "true" else ""), x, y) for a, (end, x, y) in turns.items() for b in ("false", "true")}
+        return {"variants": variants}, {m.id + end + state: tank(f"cube_column{end}", WATER + state) for end in ("", "_horizontal") for state in ("", "_boiling")}
     if m.cube == "foot":   # drawn standing on its foot, then turned towards `facing`
         turns = {"down": (0, 0), "up": (180, 0), "north": (270, 0), "east": (270, 90), "south": (270, 180), "west": (270, 270)}
         return {"variants": {f"facing={f}": _use(m.id, x, y) for f, (x, y) in turns.items()}}, {m.id: _seam_model(m)}
@@ -529,7 +539,13 @@ def _pane(m: Material) -> tuple[Json, dict[str, Json]]:
         return {"multipart": parts}, _lit_pane(m, name)
     face = m.pane_face or m.id
     skin = {"edge": m.pane_edge, "pane": face}
-    return {"multipart": parts}, {f"{name}_{k}": _model(f"template_glass_pane_{k}", {"pane": face} if k.startswith("noside") else skin, m.clear) for k in ("post", "side", "side_alt", "noside", "noside_alt")}
+    models = {f"{name}_{k}": _model(f"template_glass_pane_{k}", {"pane": face} if k.startswith("noside") else skin, m.clear) for k in ("post", "side", "side_alt", "noside", "noside_alt")}
+    if m.cube == "tank":   # half a pixel behind the glass on both sides, a sheet of the moving water
+        for k, box in (("post", ([7.5, 0, 7.5], [8.5, 16, 8.5])), ("side", ([7.5, 0, 0], [8.5, 16, 7.5]))):
+            shape = {"parent": "minecraft:block/block", "textures": {"all": _tex(WATER)}, "elements": [{"from": box[0], "to": box[1], "faces": {f: {"texture": "#all"} for f in _SIDES}}]}
+            models[f"{name}_water_{k}"] = {"parent": "minecraft:block/block", "loader": f"{NS}:picture", "blocks": WATER_WIDE, "textures": {"all": _tex(WATER), "particle": _tex(m.id)}, "shape": shape}
+        parts += [{"apply": _use(f"{name}_water_post")}] + [{"apply": _use(f"{name}_water_side", 0, 90 * i), "when": {side: "true"}} for i, side in enumerate(_SIDES)]
+    return {"multipart": parts}, models
 
 
 def _trapdoor(m: Material) -> tuple[Json, dict[str, Json]]:
@@ -780,6 +796,8 @@ def _item(m: Material, shape: str) -> Json:
         return {"parent": "minecraft:item/generated", "textures": {"layer0": _tex(m.id)}} | ({"render_type": "minecraft:translucent"} if m.clear else {})
     if m.id in ("chalk_marks", "wood_carving"):
         return {"parent": "minecraft:item/generated", "textures": {"layer0": _tex(m.id + {"chalk_marks": "_0", "wood_carving": "_ship"}[m.id])}, "render_type": "minecraft:translucent"}
+    if m.cube == "tank":   # an item is drawn without the loader's water, so it is a still picture of the filled tank
+        return _model("cube_column", {"end": f"{m.end}_still", "side": m.id})
     if m.cube == "sign":
         return {"parent": _tex(m.id + {"kettle": "_0", "mugs": "_3_0"}.get(m.id, ""))}
     if m.cube == "shell":
