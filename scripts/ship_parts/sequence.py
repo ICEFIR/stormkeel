@@ -571,6 +571,10 @@ def read(data: Mapping[str, Any] | str | Path, joints: Joints, nodes: Iterable[s
         seq = Sequence(key, length, tuple(steps), tuple(m for m in moves if m.joint in rest), tuple(marks), carried, r.yes(f"{where}, loop", s.get("loop", False)), start,
                        frozenset(k for k in rest if joints[k].turns), {k: f for k, f in followers.items() if _root(followers, k) in rest})
         done[key] = seq
+        moved = {m.joint for m in seq.moves}
+        for n in needs:
+            if carried and n.server and n.move in moved and abs(n.at) > SAME:
+                r.fault(where, f'it carries a thing while "{n.joint}" is held at {n.at:g}: a handover is worked out with every joint at 0 that something else steers')
         r.joined(where, seq)
         r.needed(where, seq, needs)
         for k, v in seq._pose(length).items() if key in hosts else ():

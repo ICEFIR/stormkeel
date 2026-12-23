@@ -1,7 +1,9 @@
 package dev.projectneutron.neutron.module;
 
 import dev.projectneutron.neutron.block.NeutronBlocks;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
@@ -60,6 +62,13 @@ public final class MachineFootEntity extends BlockEntity {
             frame.mul(place, place);
         }
         return places;
+    }
+
+    /** What it carries at a tick, by the index of the thing: the way from the thing's middle to the corner of this block. `places` are those of the same tick. */
+    public Map<Integer, Matrix4f> thingsAt(Matrix4f[] places, double tick) {
+        Map<Integer, Matrix4f> out = new HashMap<>();
+        run.carries(moves(), tick).forEach((thing, hold) -> out.put(thing, new Matrix4f(places[hold.by()]).mul(hold.way())));
+        return out;
     }
 
     /** Server only: sets the first joint going, or stops it. Not while a sequence holds it. */

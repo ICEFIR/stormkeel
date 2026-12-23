@@ -95,6 +95,19 @@ class PoseTests(unittest.TestCase):
         way = read(data, joints_of_tree(nodes, {"a": (0, 90)})).sequences["s"].ridden("egg", nodes, 10)
         np.testing.assert_allclose(way @ (2, 0, 0, 1), (1, 1, 0, 1), atol=1e-9)
 
+    def test_nothing_is_carried_while_a_steered_joint_is_held_off_its_rest(self) -> None:
+        joints = {**JOINTS, "turret": Joint(-90, 90, True)}
+        for at, thing in ((0, True), (30, False), (30, True)):
+            data = press()
+            data["needs"].append({"to move": "chain", "joint": "turret", "at": at, "server": True})
+            if not thing:
+                del data["sequences"]["load"]["carried"]
+            if at and thing:
+                with self.assertRaisesRegex(ValueError, 'carries a thing while "turret" is held at 30'):
+                    read(data, joints, NODES)
+            else:
+                read(data, joints, NODES)
+
     def test_a_row_of_equal_joints(self) -> None:
         joints = {f"lid {k}": Joint(0, 3, False) for k in "abc"}
         data = {"format": 1, "machine": "m", "rest": dict.fromkeys(joints, 0), "sequences": {"open": {"length": 20, "steps": [

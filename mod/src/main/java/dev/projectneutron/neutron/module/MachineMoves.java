@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.jetbrains.annotations.Nullable;
+import org.joml.Matrix4f;
 
 /**
  * What a machine does, step by step, as its sequence file says: which joint moves when, how far and with which curve. The films read the same
@@ -26,9 +27,10 @@ import org.jetbrains.annotations.Nullable;
  *
  * <p>A clock is a number of ticks in a sequence, whole or not. Nothing here knows the time of the level.
  *
+ * @param loads by sequence, the way of each thing that it carries; empty if the machine was not known when the file was read
  * @param print a number that is another one for any other file, so that a saved state is never played from a file it does not belong to
  */
-public record MachineMoves(String machine, Map<String, Double> rest, Map<String, Sequence> sequences, List<Need> needs, long print) {
+public record MachineMoves(String machine, Map<String, Double> rest, Map<String, Sequence> sequences, List<Need> needs, Map<String, List<Load>> loads, long print) {
     private static final int FORMAT = 1;
     /** No time and no value lies further from 0. */
     private static final int MOST = 1_000_000;
@@ -98,6 +100,16 @@ public record MachineMoves(String machine, Map<String, Double> rest, Map<String,
 
     /** From `at` on a carried thing rides on this part; null: it is gone. */
     public record Ride(int at, @Nullable String by) {}
+
+    /** A thing of the machine, by its index, and who holds it when. */
+    public record Load(int thing, List<Hold> holds) {}
+
+    /**
+     * From `at` on the part `by` holds it; -1: it is gone.
+     *
+     * @param way from the thing's middle to the part's hinge, the same as long as it is held
+     */
+    public record Hold(int at, int by, Matrix4f way) {}
 
     /**
      * @param moves   by joint, each list in the order of time; they never overlap
@@ -205,7 +217,51 @@ public record MachineMoves(String machine, Map<String, Double> rest, Map<String,
                 }
             }
         }
-        return moves;
+        Map<String, List<Load>> loads = new HashMap<>();
+        moves.sequences.values().stream().filter(s -> !s.carried.isEmpty()).forEach(s -> loads.put(s.name, loads(machine, moves, s)));
+        return new MachineMoves(moves.machine, moves.rest, moves.sequences, moves.needs, Map.copyOf(loads), moves.print);
+    }
+
+    /** At each handover a thing stays where it is, and the next part takes it along from there. Joints that something else steers count as 0 here, so none may be held elsewhere. */
+    private static List<Load> loads(Machine machine, MachineMoves moves, Sequence s) {
+        for (Need need : MachineClock.conditions(moves, s)) {
+            if (need.server && Math.abs(need.at) > SAME) {
+                throw new JsonParseException(machine.id() + ": " + s.name + " carries a thing while " + need.joint + " is held at " + need.at);
+            }
+        }
+        List<Load> out = new ArrayList<>();
+        s.carried.forEach((name, rides) -> {
+            int thing = machine.thing(name);
+            if (thing < 0) {
+                throw new JsonParseException(machine.id() + ": " + s.name + " carries " + name + ", which is not among the things of the machine");
+            }
+            List<Hold> holds = new ArrayList<>();
+            Matrix4f lies = new Matrix4f().translation(machine.things().get(thing).at()), way = null;
+            int by = -1;
+            for (Ride ride : rides) {
+                Matrix4f[] places = MachinePose.of(machine, joints(machine, s.values(ride.at)));
+                if (way != null) {
+                    lies = new Matrix4f(places[by]).mul(way);
+                }
+                by = ride.by == null ? -1 : machine.part(ride.by);
+                way = by < 0 ? new Matrix4f() : new Matrix4f(places[by]).invertAffine().mul(lies);
+                holds.add(new Hold(ride.at, by, way));
+            }
+            out.add(new Load(thing, List.copyOf(holds)));
+        });
+        return List.copyOf(out);
+    }
+
+    /** By the index of their parts, for {@link MachinePose}. A joint that the machine does not have, or that follows another, is left out. */
+    static Map<Integer, Double> joints(Machine machine, Map<String, Double> values) {
+        Map<Integer, Double> out = new HashMap<>();
+        values.forEach((joint, value) -> {
+            int part = machine.part(joint);
+            if (part >= 0 && Joints.leads(machine, part)) {
+                out.put(part, value);
+            }
+        });
+        return out;
     }
 
     /** The number as the file writes it: 47.3 as a float is off by more than two values may differ. */
@@ -293,7 +349,7 @@ public record MachineMoves(String machine, Map<String, Double> rest, Map<String,
                     });
                 }
             }
-            return new MachineMoves(text("machine", json.get("machine")), Map.copyOf(rest), Map.copyOf(done), List.copyOf(needs), print());
+            return new MachineMoves(text("machine", json.get("machine")), Map.copyOf(rest), Map.copyOf(done), List.copyOf(needs), Map.of(), print());
         }
 
         private static boolean against(Need a, Need b) {

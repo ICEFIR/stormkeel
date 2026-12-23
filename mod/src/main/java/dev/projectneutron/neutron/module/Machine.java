@@ -21,8 +21,8 @@ import org.joml.Vector3f;
  *
  * <p>All places count from the machine's origin, in blocks, everything at rest. A parent stands before its children in the list.
  */
-public record Machine(String id, Vector3f foot, List<Part> parts, Map<Integer, Follow> geared, Set<String> clear, List<List<Box>> boxes) {
-    private static final int MOST_BOXES = 512, MOST_PARTS = 256, MOST_CORNERS = 8192, LONGEST_NAME = 64;   // a client reads what a server sends
+public record Machine(String id, Vector3f foot, List<Part> parts, Map<Integer, Follow> geared, Set<String> clear, List<List<Box>> boxes, List<Thing> things) {
+    private static final int MOST_BOXES = 512, MOST_PARTS = 256, MOST_CORNERS = 8192, LONGEST_NAME = 64, MOST_THINGS = 64;   // a client reads what a server sends
 
     /**
      * @param parent   index of the part that carries it, -1 for the first one
@@ -40,6 +40,9 @@ public record Machine(String id, Vector3f foot, List<Part> parts, Map<Integer, F
 
     /** A solid box of a part at rest, counted from the part's own hinge like its mesh; `tilt` turns it about its middle. */
     public record Box(AABB box, @Nullable Quaternionf tilt) {}
+
+    /** What parts carry for a time, such as a shell. Its mesh counts from its middle; `at` is where that lies when it first appears in a sequence. Nobody can touch it. */
+    public record Thing(String name, String mesh, Vector3f at) {}
 
     /** What a part does while another one leads: so many times its value, or a list of corners read at its value, straight in between. */
     public record Follow(int leader, double times, double @Nullable [] at, double @Nullable [] value) {
@@ -100,6 +103,15 @@ public record Machine(String id, Vector3f foot, List<Part> parts, Map<Integer, F
         return -1;
     }
 
+    public int thing(String name) {
+        for (int i = 0; i < things.size(); i++) {
+            if (things.get(i).name.equals(name)) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
     private record Reader(String id, JsonObject json) {
         Machine machine() {
             List<Part> parts = new ArrayList<>();
@@ -134,7 +146,22 @@ public record Machine(String id, Vector3f foot, List<Part> parts, Map<Integer, F
             if (json.has("clear")) {
                 json.getAsJsonArray("clear").forEach(e -> clear.add(e.getAsString()));
             }
-            return new Machine(id, vector(json, "foot"), List.copyOf(parts), Map.copyOf(geared), Set.copyOf(clear), boxes(index, parts));
+            return new Machine(id, vector(json, "foot"), List.copyOf(parts), Map.copyOf(geared), Set.copyOf(clear), boxes(index, parts), things());
+        }
+
+        private List<Thing> things() {
+            List<Thing> out = new ArrayList<>();
+            if (json.has("things")) {
+                JsonArray rows = json.getAsJsonArray("things");
+                check(rows.size() <= MOST_THINGS, "has " + rows.size() + " things to carry, more than " + MOST_THINGS);
+                for (JsonElement e : rows) {
+                    JsonObject row = e.getAsJsonObject();
+                    String name = need(row, "name").getAsString();
+                    check(!name.isBlank() && name.length() <= LONGEST_NAME && out.stream().noneMatch(o -> o.name.equals(name)), "a thing has no name of its own of at most " + LONGEST_NAME + " letters");
+                    out.add(new Thing(name, need(row, "mesh").getAsString(), vector(row, "at")));
+                }
+            }
+            return List.copyOf(out);
         }
 
         /** For each part its boxes; a file without any is a machine that nobody can touch. */
