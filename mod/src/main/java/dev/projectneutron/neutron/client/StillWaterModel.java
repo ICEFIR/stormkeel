@@ -12,6 +12,7 @@ import java.util.function.Function;
 import net.minecraft.client.Camera;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.FogRenderer;
+import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.block.model.BakedQuad;
 import net.minecraft.client.renderer.block.model.ItemOverrides;
@@ -42,9 +43,10 @@ import org.joml.Vector3f;
 
 /**
  * A block of still water: its surface shows its part of a picture `blocks` wide, by its place, like {@link PictureModel}, and its strokes of light lie
- * across the block's axis. Where the pond has no wall or floor, plain water shows there. All of it is opaque, so nothing has to be sorted or drawn twice.
+ * across the block's axis. Where the pond has no wall or floor, plain water shows there. It is drawn at `light` at least, all looks alike: at night the
+ * strokes stay turquoise, no edge shows between two looks, and the pond is no black hole. All of it is opaque, so nothing has to be sorted or drawn twice.
  */
-public record StillWaterModel(int blocks) implements IUnbakedGeometry<StillWaterModel> {
+public record StillWaterModel(int blocks, int light) implements IUnbakedGeometry<StillWaterModel> {
     static final float HEIGHT = 14 / 16f;
 
     public static final class Loader implements IGeometryLoader<StillWaterModel> {
@@ -52,13 +54,13 @@ public record StillWaterModel(int blocks) implements IUnbakedGeometry<StillWater
 
         @Override
         public StillWaterModel read(JsonObject json, JsonDeserializationContext context) {
-            return new StillWaterModel(GsonHelper.getAsInt(json, "blocks"));
+            return new StillWaterModel(GsonHelper.getAsInt(json, "blocks"), GsonHelper.getAsInt(json, "light"));
         }
     }
 
     @Override
     public BakedModel bake(IGeometryBakingContext context, ModelBaker baker, Function<Material, TextureAtlasSprite> sprites, ModelState state, ItemOverrides overrides) {
-        return new Baked(blocks, sprites.apply(context.getMaterial("surface")), sprites.apply(context.getMaterial("side")));
+        return new Baked(blocks, LightTexture.pack(light, 0), sprites.apply(context.getMaterial("surface")), sprites.apply(context.getMaterial("side")));
     }
 
     /** Tells the game to leave the drawing of the liquid to the block's model, and what an eye below the surface sees. */
@@ -100,11 +102,12 @@ public record StillWaterModel(int blocks) implements IUnbakedGeometry<StillWater
         private static final Place ALONE = new Place(BlockPos.ZERO, false);
         private static final ChunkRenderTypeSet LAYERS = ChunkRenderTypeSet.of(RenderType.solid());
 
-        private final int blocks;
+        private final int blocks, light;
         private final TextureAtlasSprite surface, side;
 
-        Baked(int blocks, TextureAtlasSprite surface, TextureAtlasSprite side) {
+        Baked(int blocks, int light, TextureAtlasSprite surface, TextureAtlasSprite side) {
             this.blocks = blocks;
+            this.light = light;
             this.surface = surface;
             this.side = side;
         }
@@ -138,7 +141,7 @@ public record StillWaterModel(int blocks) implements IUnbakedGeometry<StillWater
         /** The side `at` of the block, up to `height`, with its part of the picture; seen from within if `below`. */
         private BakedQuad quad(Direction at, Direction right, Direction down, TextureAtlasSprite sprite, BlockPos pos, float height, boolean below) {
             Direction out = below ? at.getOpposite() : at;
-            QuadBakingVertexConsumer quad = Faces.begin(sprite, out, 0);
+            QuadBakingVertexConsumer quad = Faces.begin(sprite, out, 0);   // smooth light goes on above our own least light
             boolean level = at.getAxis() == Direction.Axis.Y;
             float top = level ? 0 : 1 - height, depth = level && at == Direction.UP ? height : 1;
             float[][] corners = {{0, top}, {0, 1}, {1, 1}, {1, top}};
@@ -148,7 +151,7 @@ public record StillWaterModel(int blocks) implements IUnbakedGeometry<StillWater
             for (int i = 0; i < 4; i++) {
                 float[] corner = corners[turned ? 3 - i : i];
                 Vector3f p = new Vector3f(0.5f).add(at.step().mul(depth - 0.5f)).add(right.step().mul(corner[0] - 0.5f)).add(down.step().mul(corner[1] - 0.5f));
-                quad.addVertex(p.x, p.y, p.z).setColor(-1).setUv(sprite.getU((column + corner[0]) / blocks), sprite.getV((row + corner[1]) / blocks)).setLight(0).setNormal(normal.x, normal.y, normal.z);
+                quad.addVertex(p.x, p.y, p.z).setColor(-1).setUv(sprite.getU((column + corner[0]) / blocks), sprite.getV((row + corner[1]) / blocks)).setLight(light).setNormal(normal.x, normal.y, normal.z);
             }
             return quad.bakeQuad();
         }

@@ -1,6 +1,7 @@
 {
   "loader": "neutron:still_water",
   "blocks": 8,
+  "light": 13,
   "textures": {
     "surface": "neutron:block/still_water_faint",
     "side": "neutron:block/still_water_plain",

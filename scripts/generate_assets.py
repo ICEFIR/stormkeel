@@ -954,7 +954,7 @@ def write_still_water(mod_assets: Path) -> None:
     files = {"blockstates/still_water": {"variants": {f"axis={axis},look={look}": {"model": f"neutron:block/still_water_{look}"} for look in looks for axis in "xz"}},
              "models/item/still_water_bucket": {"parent": "minecraft:item/generated", "textures": {"layer0": "minecraft:item/bucket", "layer1": "neutron:item/still_water_bucket"}}}
     for look in looks:
-        files[f"models/block/still_water_{look}"] = {"loader": "neutron:still_water", "blocks": 8, "textures": {"surface": f"neutron:block/still_water_{look}", "side": "neutron:block/still_water_plain", "particle": "neutron:block/still_water_plain"}}
+        files[f"models/block/still_water_{look}"] = {"loader": "neutron:still_water", "blocks": 8, "light": 13, "textures": {"surface": f"neutron:block/still_water_{look}", "side": "neutron:block/still_water_plain", "particle": "neutron:block/still_water_plain"}}
     for rel, data in files.items():
         path = mod_assets / f"{rel}.json"
         path.parent.mkdir(parents=True, exist_ok=True)
