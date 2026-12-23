@@ -1232,6 +1232,82 @@
       "tool": "axe",
       "stone_tool": false
     },
+    "neutron:crimson_canvas_slab": {
+      "default": {
+        "type": "bottom"
+      },
+      "light": {
+        "": 0
+      },
+      "tool": "axe",
+      "stone_tool": false
+    },
+    "neutron:crimson_canvas_upright_slab": {
+      "default": {
+        "side": "north"
+      },
+      "light": {
+        "": 0
+      },
+      "tool": "axe",
+      "stone_tool": false
+    },
+    "neutron:teal_canvas": {
+      "default": {},
+      "light": {
+        "": 0
+      },
+      "tool": "axe",
+      "stone_tool": false
+    },
+    "neutron:teal_canvas_slab": {
+      "default": {
+        "type": "bottom"
+      },
+      "light": {
+        "": 0
+      },
+      "tool": "axe",
+      "stone_tool": false
+    },
+    "neutron:teal_canvas_upright_slab": {
+      "default": {
+        "side": "north"
+      },
+      "light": {
+        "": 0
+      },
+      "tool": "axe",
+      "stone_tool": false
+    },
+    "neutron:ochre_canvas": {
+      "default": {},
+      "light": {
+        "": 0
+      },
+      "tool": "axe",
+      "stone_tool": false
+    },
+    "neutron:ochre_canvas_slab": {
+      "default": {
+        "type": "bottom"
+      },
+      "light": {
+        "": 0
+      },
+      "tool": "axe",
+      "stone_tool": false
+    },
+    "neutron:ochre_canvas_upright_slab": {
+      "default": {
+        "side": "north"
+      },
+      "light": {
+        "": 0
+      },
+      "tool": "axe",
+      "stone_tool": false
+    },
     "neutron:red_canvas_seam": {
       "default": {
         "axis": "y"
@@ -3291,6 +3367,146 @@
       ],
       "result": "neutron:crimson_canvas",
       "count": 8
+    },
+    "neutron:crimson_canvas_slab": {
+      "width": 3,
+      "grid": [
+        "neutron:crimson_canvas",
+        "neutron:crimson_canvas",
+        "neutron:crimson_canvas"
+      ],
+      "result": "neutron:crimson_canvas_slab",
+      "count": 6
+    },
+    "neutron:crimson_canvas_slab_from_stonecutting": {
+      "width": 0,
+      "grid": [
+        "neutron:crimson_canvas"
+      ],
+      "result": "neutron:crimson_canvas_slab",
+      "count": 2
+    },
+    "neutron:crimson_canvas_upright_slab": {
+      "width": 1,
+      "grid": [
+        "neutron:crimson_canvas",
+        "neutron:crimson_canvas",
+        "neutron:crimson_canvas"
+      ],
+      "result": "neutron:crimson_canvas_upright_slab",
+      "count": 6
+    },
+    "neutron:crimson_canvas_upright_slab_from_stonecutting": {
+      "width": 0,
+      "grid": [
+        "neutron:crimson_canvas"
+      ],
+      "result": "neutron:crimson_canvas_upright_slab",
+      "count": 2
+    },
+    "neutron:teal_canvas": {
+      "width": 3,
+      "grid": [
+        "minecraft:cyan_wool",
+        "minecraft:cyan_wool",
+        "minecraft:cyan_wool",
+        "minecraft:cyan_wool",
+        "minecraft:black_dye",
+        "minecraft:cyan_wool",
+        "minecraft:cyan_wool",
+        "minecraft:cyan_wool",
+        "minecraft:cyan_wool"
+      ],
+      "result": "neutron:teal_canvas",
+      "count": 8
+    },
+    "neutron:teal_canvas_slab": {
+      "width": 3,
+      "grid": [
+        "neutron:teal_canvas",
+        "neutron:teal_canvas",
+        "neutron:teal_canvas"
+      ],
+      "result": "neutron:teal_canvas_slab",
+      "count": 6
+    },
+    "neutron:teal_canvas_slab_from_stonecutting": {
+      "width": 0,
+      "grid": [
+        "neutron:teal_canvas"
+      ],
+      "result": "neutron:teal_canvas_slab",
+      "count": 2
+    },
+    "neutron:teal_canvas_upright_slab": {
+      "width": 1,
+      "grid": [
+        "neutron:teal_canvas",
+        "neutron:teal_canvas",
+        "neutron:teal_canvas"
+      ],
+      "result": "neutron:teal_canvas_upright_slab",
+      "count": 6
+    },
+    "neutron:teal_canvas_upright_slab_from_stonecutting": {
+      "width": 0,
+      "grid": [
+        "neutron:teal_canvas"
+      ],
+      "result": "neutron:teal_canvas_upright_slab",
+      "count": 2
+    },
+    "neutron:ochre_canvas": {
+      "width": 3,
+      "grid": [
+        "minecraft:yellow_wool",
+        "minecraft:yellow_wool",
+        "minecraft:yellow_wool",
+        "minecraft:yellow_wool",
+        "minecraft:brown_dye",
+        "minecraft:yellow_wool",
+        "minecraft:yellow_wool",
+        "minecraft:yellow_wool",
+        "minecraft:yellow_wool"
+      ],
+      "result": "neutron:ochre_canvas",
+      "count": 8
+    },
+    "neutron:ochre_canvas_slab": {
+      "width": 3,
+      "grid": [
+        "neutron:ochre_canvas",
+        "neutron:ochre_canvas",
+        "neutron:ochre_canvas"
+      ],
+      "result": "neutron:ochre_canvas_slab",
+      "count": 6
+    },
+    "neutron:ochre_canvas_slab_from_stonecutting": {
+      "width": 0,
+      "grid": [
+        "neutron:ochre_canvas"
+      ],
+      "result": "neutron:ochre_canvas_slab",
+      "count": 2
+    },
+    "neutron:ochre_canvas_upright_slab": {
+      "width": 1,
+      "grid": [
+        "neutron:ochre_canvas",
+        "neutron:ochre_canvas",
+        "neutron:ochre_canvas"
+      ],
+      "result": "neutron:ochre_canvas_upright_slab",
+      "count": 6
+    },
+    "neutron:ochre_canvas_upright_slab_from_stonecutting": {
+      "width": 0,
+      "grid": [
+        "neutron:ochre_canvas"
+      ],
+      "result": "neutron:ochre_canvas_upright_slab",
+      "count": 2
     },
     "neutron:red_canvas_seam": {
       "width": 3,

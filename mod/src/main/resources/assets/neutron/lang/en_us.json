@@ -174,5 +174,13 @@
   "block.neutron.clearglass": "Clearglass",
   "block.neutron.mugs": "Mugs",
   "block.neutron.wood_carving": "Wood Carving",
-  "block.neutron.crew_cloth": "Crew Cloth"
+  "block.neutron.crew_cloth": "Crew Cloth",
+  "block.neutron.crimson_canvas_slab": "Crimson Canvas Slab",
+  "block.neutron.crimson_canvas_upright_slab": "Crimson Canvas Upright Slab",
+  "block.neutron.teal_canvas": "Teal Canvas",
+  "block.neutron.teal_canvas_slab": "Teal Canvas Slab",
+  "block.neutron.teal_canvas_upright_slab": "Teal Canvas Upright Slab",
+  "block.neutron.ochre_canvas": "Ochre Canvas",
+  "block.neutron.ochre_canvas_slab": "Ochre Canvas Slab",
+  "block.neutron.ochre_canvas_upright_slab": "Ochre Canvas Upright Slab"
 }

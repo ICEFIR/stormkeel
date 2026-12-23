@@ -142,6 +142,8 @@ public final class BuildingBlocks {
     public static final DeferredBlock<Block> BRASS_WINDOW = block("brass_window", BuildingBlocks::hearth);
     public static final DeferredBlock<Block> RED_CANVAS = block("red_canvas", BuildingBlocks::canvas);
     public static final DeferredBlock<Block> CRIMSON_CANVAS = block("crimson_canvas", BuildingBlocks::canvas);
+    public static final DeferredBlock<Block> TEAL_CANVAS = block("teal_canvas", () -> canvas().mapColor(MapColor.TERRACOTTA_CYAN));
+    public static final DeferredBlock<Block> OCHRE_CANVAS = block("ochre_canvas", () -> canvas().mapColor(MapColor.TERRACOTTA_YELLOW));
     public static final DeferredBlock<RotatedPillarBlock> RED_CANVAS_SEAM = add("red_canvas_seam", RotatedPillarBlock::new, BuildingBlocks::canvas);
     public static final DeferredBlock<Block> CREAM_PLASTER = block("cream_plaster", BuildingBlocks::plaster);
     public static final DeferredBlock<Block> OXBLOOD_PANEL =
@@ -199,6 +201,9 @@ public final class BuildingBlocks {
         add("brass_window_pane", PaneBlock::new, () -> pane(MapColor.COLOR_ORANGE).lightLevel(s -> 13));
         add("red_canvas_slab", SlabBlock::new, BuildingBlocks::canvas);
         add("red_canvas_upright_slab", UprightSlabBlock::new, BuildingBlocks::canvas);
+        slabs("crimson_canvas", BuildingBlocks::canvas);
+        slabs("teal_canvas", () -> canvas().mapColor(MapColor.TERRACOTTA_CYAN));
+        slabs("ochre_canvas", () -> canvas().mapColor(MapColor.TERRACOTTA_YELLOW));
         add("red_canvas_seam_slab", SeamedCanvas.Slab::new, BuildingBlocks::canvas);
         add("red_canvas_seam_upright_slab", SeamedCanvas.UprightSlab::new, BuildingBlocks::canvas);
         add("cream_plaster_upright_slab", UprightSlabBlock::new, BuildingBlocks::plaster);
@@ -225,6 +230,11 @@ public final class BuildingBlocks {
 
     private static DeferredBlock<Block> block(String id, Supplier<Properties> properties) {
         return add(id, Block::new, properties);
+    }
+
+    private static void slabs(String id, Supplier<Properties> properties) {
+        add(id + "_slab", SlabBlock::new, properties);
+        add(id + "_upright_slab", UprightSlabBlock::new, properties);
     }
 
     private static void stairsAndSlab(DeferredBlock<? extends Block> base, Supplier<Properties> properties) {

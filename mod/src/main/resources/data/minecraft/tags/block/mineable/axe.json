@@ -12,6 +12,14 @@
     "neutron:fishing_net",
     "neutron:tool_board",
     "neutron:wood_carving",
-    "neutron:crew_cloth"
+    "neutron:crew_cloth",
+    "neutron:crimson_canvas_slab",
+    "neutron:crimson_canvas_upright_slab",
+    "neutron:teal_canvas",
+    "neutron:teal_canvas_slab",
+    "neutron:teal_canvas_upright_slab",
+    "neutron:ochre_canvas",
+    "neutron:ochre_canvas_slab",
+    "neutron:ochre_canvas_upright_slab"
   ]
 }
