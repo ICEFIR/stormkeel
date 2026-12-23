@@ -1455,6 +1455,22 @@
       "tool": "pickaxe",
       "stone_tool": true
     },
+    "neutron:forged_dark_brass": {
+      "default": {},
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": true
+    },
+    "neutron:bolted_steel": {
+      "default": {},
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": true
+    },
     "neutron:steel_hoop": {
       "default": {
         "axis": "y"
@@ -1477,22 +1493,39 @@
     },
     "neutron:brass_strake": {
       "default": {
-        "butt": "false"
+        "plank": "run"
       },
       "light": {
-        "butt=false": 0,
-        "butt=true": 0
+        "plank=run": 0,
+        "plank=butt": 0,
+        "plank=up_run": 0,
+        "plank=up_butt": 0
       },
       "tool": "pickaxe",
       "stone_tool": true
     },
     "neutron:steel_strake": {
       "default": {
-        "butt": "false"
+        "plank": "run"
       },
       "light": {
-        "butt=false": 0,
-        "butt=true": 0
+        "plank=run": 0,
+        "plank=butt": 0,
+        "plank=up_run": 0,
+        "plank=up_butt": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": true
+    },
+    "neutron:dark_brass_strake": {
+      "default": {
+        "plank": "run"
+      },
+      "light": {
+        "plank=run": 0,
+        "plank=butt": 0,
+        "plank=up_run": 0,
+        "plank=up_butt": 0
       },
       "tool": "pickaxe",
       "stone_tool": true
@@ -4080,6 +4113,38 @@
       "result": "neutron:forged_bronze",
       "count": 8
     },
+    "neutron:forged_dark_brass": {
+      "width": 3,
+      "grid": [
+        "neutron:forged_brass",
+        "neutron:forged_brass",
+        "neutron:forged_brass",
+        "neutron:forged_brass",
+        "minecraft:coal",
+        "neutron:forged_brass",
+        "neutron:forged_brass",
+        "neutron:forged_brass",
+        "neutron:forged_brass"
+      ],
+      "result": "neutron:forged_dark_brass",
+      "count": 8
+    },
+    "neutron:bolted_steel": {
+      "width": 3,
+      "grid": [
+        "neutron:forged_steel",
+        "minecraft:iron_nugget",
+        "neutron:forged_steel",
+        "minecraft:iron_nugget",
+        "minecraft:air",
+        "minecraft:iron_nugget",
+        "neutron:forged_steel",
+        "minecraft:iron_nugget",
+        "neutron:forged_steel"
+      ],
+      "result": "neutron:bolted_steel",
+      "count": 4
+    },
     "neutron:steel_hoop": {
       "width": 3,
       "grid": [
@@ -4136,6 +4201,19 @@
         "neutron:forged_steel"
       ],
       "result": "neutron:steel_strake",
+      "count": 6
+    },
+    "neutron:dark_brass_strake": {
+      "width": 2,
+      "grid": [
+        "neutron:forged_dark_brass",
+        "neutron:forged_dark_brass",
+        "neutron:forged_dark_brass",
+        "neutron:forged_dark_brass",
+        "neutron:forged_dark_brass",
+        "neutron:forged_dark_brass"
+      ],
+      "result": "neutron:dark_brass_strake",
       "count": 6
     },
     "neutron:cog_crest": {

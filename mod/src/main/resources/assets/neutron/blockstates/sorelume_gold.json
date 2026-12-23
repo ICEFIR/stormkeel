@@ -1,0 +1,10 @@
+{
+  "variants": {
+    "tip=true": {
+      "model": "neutron:block/sorelume_gold"
+    },
+    "tip=false": {
+      "model": "neutron:block/sorelume_gold_strand"
+    }
+  }
+}

@@ -54,7 +54,8 @@ STATES["vein"] = STATES["tone"]
 STATES |= {"rune": ("lit", {"false": 0, "true": 7}, "false"), "inlay": ("glow", {"dark": 0, "dull": 2, "lit": 7}, "dull"), "line": ("glow", {"0": 0, "1": 3, "2": 6, "3": 10}, "2"), "crust": ("crust", {"lake": 15, "rim": 10, "set": 3, "furnace": 15, "blaze": 15}, "lake"), "lights": ("lights", {"white": 6, "blue": 6, "amber": 6}, "white")}
 STATES["half_line"] = STATES["line"]
 TEMPERS = ("black", "soot", "smoke", "plain", "warm", "straw", "violet", "dusk", "blue")   # what heat did to steel; the tiles are drawn for just these
-STATES |= {"temper": ("temper", dict.fromkeys(TEMPERS, 0), "plain"), "strake": ("butt", {"false": 0, "true": 0}, "false")}
+PLANKS = ("run", "butt", "up_run", "up_butt")   # a block of a level or an upright plank, and one where such a plank ends
+STATES |= {"temper": ("temper", dict.fromkeys(TEMPERS, 0), "plain"), "strake": ("plank", dict.fromkeys(PLANKS, 0), "run")}
 CREST = 16   # blocks of the cog that is set into a breech, four by four
 STATES["band"] = STATES["half_band"] = ("glow", {str(n): 2 * n for n in range(6)}, "5")
 
@@ -132,10 +133,13 @@ BLOCKS: tuple[Material, ...] = (
     Material("forged_steel", "Forged Steel", ("block",), _r(8, "III", "ICI", "III", I="iron_ingot", C="coal"), "temper", stone_tool=True),
     Material("forged_brass", "Forged Brass", ("block",), _r(8, "BBB", "BNB", "BBB", B=f"{NS}:brass_plate", N="iron_nugget"), stone_tool=True),
     Material("forged_bronze", "Forged Bronze", ("block",), _r(8, "BBB", "BNB", "BBB", B=f"{NS}:riveted_bronze", N="iron_nugget"), stone_tool=True),
+    Material("forged_dark_brass", "Forged Dark Brass", ("block",), _r(8, "BBB", "BCB", "BBB", B=f"{NS}:forged_brass", C="coal"), stone_tool=True),
+    Material("bolted_steel", "Bolted Steel", ("block",), _r(4, "SNS", "N N", "SNS", S=f"{NS}:forged_steel", N="iron_nugget"), stone_tool=True),
     Material("steel_hoop", "Steel Hoop", ("block",), _r(8, "SSS", "SNS", "SSS", S=f"{NS}:forged_steel", N="iron_nugget"), "hoop", stone_tool=True),
     Material("brass_hoop", "Brass Hoop", ("block",), _r(8, "BBB", "BNB", "BBB", B=f"{NS}:forged_brass", N="iron_nugget"), "hoop", stone_tool=True),
     Material("brass_strake", "Brass Strake", ("block",), _r(6, "BB", "BB", "BB", B=f"{NS}:brass_plate"), "strake", stone_tool=True),
     Material("steel_strake", "Steel Strake", ("block",), _r(6, "SS", "SS", "SS", S=f"{NS}:forged_steel"), "strake", stone_tool=True),
+    Material("dark_brass_strake", "Dark Brass Strake", ("block",), _r(6, "BB", "BB", "BB", B=f"{NS}:forged_dark_brass"), "strake", stone_tool=True),
     Material("cog_crest", "Cog Crest", ("block",), _r(8, "SBS", "B B", "SBS", S=f"{NS}:forged_steel", B=f"{NS}:forged_brass"), "crest", stone_tool=True),
     *(Material(name, title, ("block", "slope"), _r(8, "MMM", "MNM", "MMM", M=f"{NS}:{of}", N="iron_nugget"), stone_tool=True) for name, title, of in (
         ("dark_iron", "Dark Iron", "blackened_iron"), ("dark_bronze", "Dark Bronze", "riveted_umber_bronze"), ("worn_iron", "Worn Iron", "riveted_iron"), ("old_bronze", "Old Bronze", "aged_bronze"))),
@@ -312,7 +316,7 @@ def _cube(m: Material) -> tuple[Json, dict[str, Json]]:
     if m.cube == "temper":
         return {"variants": {f"temper={t}": _use(f"{m.id}_{t}") for t in TEMPERS}}, {f"{m.id}_{t}": _model("cube_all", {"all": f"{m.id}_{t}"}) for t in TEMPERS}
     if m.cube == "strake":   # a plank's ends are open; where one ends stands a block with a joint
-        return {"variants": {"butt=false": _use(f"{m.id}_run"), "butt=true": _use(f"{m.id}_butt")}}, {f"{m.id}_{k}": _model("cube_all", {"all": f"{m.id}_{k}"}) for k in ("run", "butt")}
+        return {"variants": {f"plank={k}": _use(f"{m.id}_{k}") for k in PLANKS}}, {f"{m.id}_{k}": _model("cube_all", {"all": f"{m.id}_{k}"}) for k in PLANKS}
     if m.cube == "hoop":   # never turned: the client joins its sides by the axis it reads from the state
         return {"variants": {f"axis={a}": _use(m.id) for a in "xyz"}}, {m.id: _model("cube_all", {"all": m.id})}
     if m.cube == "crest":   # never turned either, so that its other sides join the steel beside them

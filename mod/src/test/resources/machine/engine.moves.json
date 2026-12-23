@@ -1,0 +1,104 @@
+{
+ "format": 1,
+ "machine": "engine",
+ "rest": {
+  "tap": 0,
+  "wheel": 0
+ },
+ "sequences": {
+  "feed": {
+   "length": 60,
+   "carried": {
+    "egg": [
+     {
+      "by": "tap",
+      "at": 4
+     },
+     {
+      "by": "head",
+      "at": 23
+     },
+     {
+      "by": "rod",
+      "at": 40
+     },
+     {
+      "by": null,
+      "at": 55
+     }
+    ]
+   },
+   "steps": [
+    {
+     "name": "all",
+     "start": 0,
+     "length": 60,
+     "wait": "steam",
+     "moves": [
+      {
+       "joint": "tap",
+       "from": 0,
+       "to": 90,
+       "start": 0,
+       "length": 30,
+       "curve": "ease"
+      },
+      {
+       "joint": "tap",
+       "from": 90,
+       "to": 10,
+       "start": 30,
+       "length": 30,
+       "curve": "power 2"
+      },
+      {
+       "joint": "wheel",
+       "from": 0,
+       "to": 170,
+       "start": 10,
+       "length": 50,
+       "curve": "heavy .5"
+      }
+     ]
+    }
+   ]
+  },
+  "again": {
+   "after": "feed",
+   "length": 30,
+   "carried": {
+    "egg": [
+     {
+      "by": "tap",
+      "at": 0
+     }
+    ]
+   },
+   "steps": [
+    {
+     "name": "back",
+     "start": 0,
+     "length": 30,
+     "moves": [
+      {
+       "joint": "tap",
+       "from": 10,
+       "to": 0,
+       "start": 0,
+       "length": 30,
+       "curve": "even"
+      },
+      {
+       "joint": "wheel",
+       "from": 170,
+       "to": 0,
+       "start": 0,
+       "length": 20,
+       "curve": "ease"
+      }
+     ]
+    }
+   ]
+  }
+ }
+}

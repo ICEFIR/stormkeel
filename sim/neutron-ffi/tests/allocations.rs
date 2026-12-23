@@ -8,6 +8,9 @@ use neutron_ffi::ships::*;
 use neutron_ffi::{create_world_inner, destroy_world_inner, shield_batch_buffers, MIRROR_ROOM};
 use neutron_sim::abi::{RawCommand, RawEvent};
 
+mod ship_bytes;
+use ship_bytes::*;
+
 struct Counting;
 
 thread_local! {
@@ -40,9 +43,12 @@ fn one_block(id: u64, at: [f64; 3]) -> Vec<u8> {
     let mut ship = SHIP_ABI.to_le_bytes().to_vec();
     ship.extend_from_slice(&[0; 4]);
     ship.extend_from_slice(&id.to_le_bytes());
+    ship.extend_from_slice(&[0; 8]);
     put(&mut ship, &at);
     put(&mut ship, &[0.0, 0.0, 0.0, 1.0]);
     put(&mut ship, &[0.0; 6]);
+    ship.extend_from_slice(&SHIP_ABI.to_le_bytes());
+    ship.extend_from_slice(&[0; 4]);
     ship.extend_from_slice(&1u32.to_le_bytes());
     ship.extend_from_slice(&1u32.to_le_bytes());
     ship.extend_from_slice(&900u32.to_le_bytes());
@@ -247,8 +253,8 @@ fn a_petal_that_opens_and_closes_takes_no_memory() {
     let petal: Vec<_> = (0..660).map(|i| [10 + i % 33, 1 + i / 33, 15]).collect();
     let blocks: Vec<_> = deck.chain(petal.iter().copied()).collect();
     let mut ship = one_block(1, [0.0; 3]);
-    ship.truncate(INSERT_HEADER + MATERIAL_BYTES);
-    ship[INSERT_HEADER - 4..INSERT_HEADER].copy_from_slice(&(blocks.len() as u32).to_le_bytes());
+    ship.truncate(SHIP_HEADER + MATERIAL_BYTES);
+    ship[SHIP_HEADER - 4..SHIP_HEADER].copy_from_slice(&(blocks.len() as u32).to_le_bytes());
     let sets = |cells: &[[i32; 3]], material: u32| -> Vec<u8> {
         let set = |c: &[i32; 3]| [c[0] as u32, c[1] as u32, c[2] as u32, material];
         cells
@@ -259,7 +265,7 @@ fn a_petal_that_opens_and_closes_takes_no_memory() {
     };
     ship.extend(sets(&blocks, 1));
     // Some of the deck are plates that hang on it.
-    ship[4..8].copy_from_slice(&2u32.to_le_bytes());
+    ship[JOIN_BYTES + 4..][..4].copy_from_slice(&2u32.to_le_bytes());
     for (key, first) in [(3u64, 0u32), (4, 1700)] {
         ship.extend_from_slice(&key.to_le_bytes());
         let numbers = [30, 0, 2, first, 49, 0];

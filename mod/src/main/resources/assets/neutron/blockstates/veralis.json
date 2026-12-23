@@ -1,0 +1,21 @@
+{
+  "variants": {
+    "": [
+      {
+        "model": "neutron:block/veralis"
+      },
+      {
+        "model": "neutron:block/veralis",
+        "y": 90
+      },
+      {
+        "model": "neutron:block/veralis",
+        "y": 180
+      },
+      {
+        "model": "neutron:block/veralis",
+        "y": 270
+      }
+    ]
+  }
+}

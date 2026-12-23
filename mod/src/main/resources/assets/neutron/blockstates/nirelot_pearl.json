@@ -1,0 +1,13 @@
+{
+  "variants": {
+    "form=bloom": {
+      "model": "neutron:block/nirelot_pearl_bloom"
+    },
+    "form=bud": {
+      "model": "neutron:block/nirelot_pearl_bud"
+    },
+    "form=pad": {
+      "model": "neutron:block/nirelot_pearl_pad"
+    }
+  }
+}

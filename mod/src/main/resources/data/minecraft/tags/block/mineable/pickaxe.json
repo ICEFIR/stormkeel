@@ -163,6 +163,16 @@
     "neutron:crystal_blade",
     "neutron:midnight_plate",
     "neutron:dark_iron_ladder",
-    "neutron:pearl_ladder"
+    "neutron:pearl_ladder",
+    "neutron:pearl_pot",
+    "neutron:pearl_urn",
+    "neutron:pearl_planter",
+    "neutron:hanging_basket",
+    "neutron:pearl_vase",
+    "neutron:window_box",
+    "neutron:pearl_railing",
+    "neutron:forged_dark_brass",
+    "neutron:bolted_steel",
+    "neutron:dark_brass_strake"
   ]
 }

@@ -1,0 +1,16 @@
+{
+  "variants": {
+    "half=lower,waterlogged=false": {
+      "model": "neutron:block/calireed_lower"
+    },
+    "half=lower,waterlogged=true": {
+      "model": "neutron:block/calireed_lower_wet"
+    },
+    "half=upper,wet=false": {
+      "model": "neutron:block/calireed_upper"
+    },
+    "half=upper,wet=true": {
+      "model": "neutron:block/calireed_upper_wet"
+    }
+  }
+}
