@@ -154,4 +154,6 @@ tasks.named('test', Test) {
     // Allow local dev & CI unit tests to load the host-built Rust FFI cdylib directly.
     def nativeDir = rootProject.file('../sim/target/release')
     systemProperty 'neutron.native.dir', nativeDir.absolutePath
+    // More rounds of the wings' random test: -PwingSeeds=1000:2000
+    systemProperty 'neutron.wing.seeds', findProperty('wingSeeds') ?: '0:24'
 }
