@@ -50,11 +50,7 @@ public final class MachineGameTests {
     private static MachineFootEntity machine(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos at = helper.absolutePos(new BlockPos(2, 40, 2));
-        for (int x = -16; x <= 16; x += 16) {
-            for (int z = -16; z <= 16; z += 16) {
-                level.setChunkForced(at.getX() + x >> 4, at.getZ() + z >> 4, true);
-            }
-        }
+        ModuleGameTests.load(level, at);
         whenOver(helper, () -> BlockPos.betweenClosed(at.offset(-14, -8, -14), at.offset(14, 20, 14)).forEach(p -> level.setBlockAndUpdate(p, Blocks.AIR.defaultBlockState())));
         BlockPos.betweenClosed(at.offset(-10, -1, -10), at.offset(10, -1, 10)).forEach(p -> level.setBlockAndUpdate(p, Blocks.STONE.defaultBlockState()));
         Machines.learn(ID, JSON, "");
