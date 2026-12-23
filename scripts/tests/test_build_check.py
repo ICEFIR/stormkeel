@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import numpy as np
 
 import joins_table
-from ship_parts.block_grid import FITTED, LINES, Blocks, Kind, _outline
+from ship_parts.block_grid import BLADES, FITTED, LINES, Blocks, Kind, _outline
 from ship_parts.block_mesh import BlockMesh
 from ship_parts.build_check import EFFECTS, PARTIAL, SIDES, SOLID, TABLE, WAYS, Machine, Moving, Pin, Placed, boxes, check, hovering, family, links, read, role, structure, surface
 from ship_parts.clearance import Matter
@@ -483,7 +483,7 @@ class BuildCheck(unittest.TestCase):
             seen[role(state)] += 1
             if b.shape == "cube" or role(state) not in (SOLID, PARTIAL) or read(state)[1] == "pane":  # panes are drawn by the game's own model
                 continue
-            if b.kind in FITTED:
+            if b.kind in FITTED or b.kind in BLADES:
                 own = Blocks()
                 own.cells[0, 0, 0] = b
                 drawn = np.array([np.stack([f.min((0, 1)), f.max((0, 1))], 1) for f in own.mesh().solids]) * 16

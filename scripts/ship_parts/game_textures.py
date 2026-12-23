@@ -35,6 +35,7 @@ GLOW = {
     "blue_light_band": (0.6, ""),
     "blue_light_band_half": (0.6, ""),
     "brass_window": (0.75, "opq"),
+    "crystal_blade": (0.5, ""),
     "crystal_conduit": (0.5, ""),
     "crystal_conduit_half": (0.5, ""),
     "crystal_panel": (0.5, "abcde"),

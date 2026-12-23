@@ -121,6 +121,7 @@ BLOCKS: tuple[Material, ...] = (
     Material("wide_blue_light_band", "Wide Blue Light Band", ("block",), Recipe(("B", "B"), {"B": f"{NS}:blue_light_band"}, 1), "band"),
     Material("crystal_spire", "Crystal Spire", ("block",), _r(6, "R", "C", "G", R=CRYSTAL, C=f"{NS}:white_ceramic", G="gold_nugget"), "fitting"),
     Material("cut_crystal", "Cut Crystal", ("block",), _r(2, "R", "N", R=CRYSTAL, N="gold_nugget"), "fitting"),
+    Material("crystal_blade", "Crystal Blade", ("block",), _r(4, "R", "R", "N", R=CRYSTAL, N="gold_nugget"), "fitting"),
     Material("ceramic_barrel", "Ceramic Barrel", ("block",), _r(6, "CC", "CC", "CC", C=f"{NS}:white_ceramic_slab"), "fitting"),
     Material("petal_hinge", "Petal Hinge", ("block",), _r(4, "NNN", "NIN", "NNN", N="gold_nugget", I="iron_ingot"), "fitting"),
     Material("blossom_lamp", "Blossom Lamp", ("block",), _r(4, "NRN", "RGR", "NRN", N="gold_nugget", R=CRYSTAL, G="glowstone"), light=15),
@@ -213,7 +214,7 @@ def default_state(m: Material, shape: str) -> dict[str, str]:
     if m.cube == "stream":
         look |= {"facing": "north"}
     if m.cube == "fitting":
-        look |= {"crystal_spire": {"facing": "up", "part": "shaft"}, "cut_crystal": {"facing": "up"}, "ceramic_barrel": {"facing": "north", "part": "tube"}, "petal_hinge": {"axis": "y", "part": "axle"}}[m.id]
+        look |= {"crystal_spire": {"facing": "up", "part": "shaft"}, "cut_crystal": {"facing": "up"}, "crystal_blade": {"facing": "north", "turned": "false", "part": "bud"}, "ceramic_barrel": {"facing": "north", "part": "tube"}, "petal_hinge": {"axis": "y", "part": "axle"}}[m.id]
     if m.cube == "rune":
         look |= {"orientation": "north_up", "sign": "flame"}
     if m.cube == "lit" and shape == "block":
@@ -343,9 +344,12 @@ def _cube(m: Material) -> tuple[Json, dict[str, Json]]:
     if m.cube == "fitting":
         turns: dict[str, dict[str, tuple[int, int]]] = {"crystal_spire": {f"facing={f}": t for f, t in FROM_UP.items()}, "cut_crystal": {f"facing={f}": t for f, t in FROM_UP.items()}, "ceramic_barrel": {f"facing={f}": t for f, t in FROM_UP.items()}, "petal_hinge": {"axis=x": (90, 90), "axis=y": (0, 0), "axis=z": (90, 0)}}.get(m.id, {"": (0, 0)})
         name = lambda part: f"{m.id}_{part}" if part else m.id
-        skin = {"white": "ceramic_plain", "gold": "gold_plain", "dark": "conduit_bed", "bore": "bore", "crystal": "crystal_facet", "heart": "conduit_heart_2", "particle": "gold_plain" if m.id == "petal_hinge" else "ceramic_plain"}
+        skin = {"white": "ceramic_plain", "gold": "gold_plain", "dark": "conduit_bed", "bore": "bore", "crystal": "crystal_facet", "clear": "crystal_clear", "heart": "conduit_heart_2", "particle": "gold_plain" if m.id == "petal_hinge" else "ceramic_plain"}
         used = lambda part: {f.material for solid in block_meshes.FITTINGS[m.id][part].solids for f in solid} | {"particle"}
         models = {name(part): {"parent": "minecraft:block/block", "loader": "neoforge:obj", "model": f"{NS}:models/block/{name(part)}.obj", "textures": {k: _tex(v) for k, v in skin.items() if k in used(part)}} for part in block_meshes.FITTINGS[m.id]}
+        if m.id == "crystal_blade":   # clear, and it stands in eight ways: four turns of each of two models
+            models = {k: v | {"render_type": "minecraft:translucent"} for k, v in models.items()}
+            return {"variants": {f"facing={side},part={part},turned={str(bool(end)).lower()}": _use(name(part + end), 0, 90 * i) for i, side in enumerate(_SIDES) for part in block_meshes.BLADE for end in ("", "_turned")}}, models
         return {"variants": {",".join(k for k in (turn, f"part={part}" if part else "") if k): _use(name(part), x, y) for turn, (x, y) in turns.items() for part in block_meshes.FITTINGS[m.id]}}, models
     if m.cube == "lights":   # by position, some blocks have a light out or one that is brighter
         return {"variants": {f"lights={c}": [_use(f"{m.id}_{c}{v}") for v in GALLERY] for c in STATES["lights"][1]}}, {f"{m.id}_{c}{v}": _lamp_model(f"{m.id}_{c}{v}") for c in STATES["lights"][1] for v in GALLERY}
@@ -844,7 +848,7 @@ def _item(m: Material, shape: str) -> Json:
         return {"parent": _tex(m.id + {"kettle": "_0", "mugs": "_3_0"}.get(m.id, ""))}
     if m.cube == "shell":
         return gun_shell.icon()
-    look = {"heat": "_2", "tone": "_calm", "lamps": "_0", "vein": "_point_down_calm", "rune": "_flame", "inlay": "_dull", "crust": "_lake", "fitting": {"crystal_spire": "_tip", "ceramic_barrel": "_muzzle", "petal_hinge": "_drum"}.get(m.id, ""), "line": "_2", "half_line": "_2", "lights": "_white", "temper": "_plain", "strake": "_butt", "crest": "_east_5", "clock": "_whole", "great_clock": "_whole", "net": "_heap", "sash": "_none"}.get(m.cube, "")
+    look = {"heat": "_2", "tone": "_calm", "lamps": "_0", "vein": "_point_down_calm", "rune": "_flame", "inlay": "_dull", "crust": "_lake", "fitting": {"crystal_spire": "_tip", "crystal_blade": "_bud", "ceramic_barrel": "_muzzle", "petal_hinge": "_drum"}.get(m.id, ""), "line": "_2", "half_line": "_2", "lights": "_white", "temper": "_plain", "strake": "_butt", "crest": "_east_5", "clock": "_whole", "great_clock": "_whole", "net": "_heap", "sash": "_none"}.get(m.cube, "")
     out: Json = {"parent": _tex((m.id if m.cube != "half_line" else "crystal_conduit") + look)} if m.cube in ("line", "half_line") else {"parent": _tex(block_id(m, shape) + {"wall": "_inventory", "trapdoor": "_bottom", "steep_slope": "_lower", "shallow_slope": "_lower"}.get(shape, "") + (look if shape in ("block", "panel") else ""))}
     if m.id == "light_band_half":
         out["parent"] = _tex("light_band")

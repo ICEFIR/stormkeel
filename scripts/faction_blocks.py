@@ -793,6 +793,17 @@ def crystal_facet() -> Tile:
     return solid(g, "sapphire", GEM)
 
 
+def crystal_clear() -> Tile:
+    """Clear crystal of the blades: upright bands that run on from block to block, so that a tall one shows no joint."""
+    g = Grid("b")
+    for y in range(N):
+        g.dots("c", (3, y), (4, y), (9, y), (13, y)).dots("d", (5, y), (14, y))
+    for x, y, long in ((1, 2, 5), (7, 9, 4), (11, 5, 6), (15, 12, 5)):   # short glints, none across the end of a tile
+        for k in range(long):
+            g.dots("e", (x, (y + k) % N))
+    return Tile(g.rows(), {"b": rgba((0.16, 0.62, 0.78), 0.62), "c": rgba((0.24, 0.72, 0.86), 0.62), "d": rgba((0.42, 0.84, 0.94), 0.70), "e": rgba((0.72, 0.95, 1.0), 0.80)})
+
+
 def conduit_bed() -> Tile:
     return solid(Grid(), "dusk_dark")
 
@@ -1248,6 +1259,7 @@ TILES: dict[str, dict[str, Callable[[], Tile]]] = {
         "bore": lambda: Tile(Grid("u").rows(), {"u": rgba((0.05, 0.06, 0.08))}),
         "ceramic_plain": lambda: solid(Grid(), "ceramic", CERAMIC),
         "conduit_bed": conduit_bed,
+        "crystal_clear": crystal_clear,
         "crystal_facet": crystal_facet,
         "crystal_panel": crystal_panel,
         "crystal_panel_half": lambda: crystal_panel_half(True),

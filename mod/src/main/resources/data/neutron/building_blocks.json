@@ -1278,6 +1278,22 @@
       "tool": "pickaxe",
       "stone_tool": false
     },
+    "neutron:crystal_blade": {
+      "default": {
+        "facing": "north",
+        "turned": "false",
+        "part": "bud"
+      },
+      "light": {
+        "part=bud": 12,
+        "part=foot": 12,
+        "part=shaft": 10,
+        "part=shoulder": 8,
+        "part=tip": 6
+      },
+      "tool": "pickaxe",
+      "stone_tool": false
+    },
     "neutron:ceramic_barrel": {
       "default": {
         "facing": "north",
@@ -3685,6 +3701,16 @@
       ],
       "result": "neutron:cut_crystal",
       "count": 2
+    },
+    "neutron:crystal_blade": {
+      "width": 1,
+      "grid": [
+        "neutron:resonant_crystal",
+        "neutron:resonant_crystal",
+        "minecraft:gold_nugget"
+      ],
+      "result": "neutron:crystal_blade",
+      "count": 4
     },
     "neutron:ceramic_barrel": {
       "width": 2,
