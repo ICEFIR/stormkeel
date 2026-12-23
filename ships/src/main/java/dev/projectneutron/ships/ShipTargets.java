@@ -330,15 +330,13 @@ final class ShipTargets implements ShipsForWeapons {
         return !state.isAir() && !(state.getBlock() instanceof LiquidBlock) && !state.is(Blocks.BUBBLE_COLUMN);
     }
 
-    /** All blocks aboard that hold something. Minecraft's own count of a section has some water twice after loading, so it only serves where there is none. */
+    /** All blocks aboard that hold something. Minecraft's own count of a section is no help: it has blocks with water twice after loading, and keeps that when they dry. */
     private static int blocksOf(ServerShip ship) {
         int[] blocks = new int[1];
         for (ChunkPos chunk : ship.chunks()) {
             for (LevelChunkSection section : ship.host.getChunk(chunk.x, chunk.z).getSections()) {
-                if (section.maybeHas(state -> !state.getFluidState().isEmpty())) {
+                if (section.maybeHas(ShipTargets::holds)) {
                     section.getStates().count((state, count) -> blocks[0] += holds(state) ? count : 0);
-                } else {
-                    blocks[0] += section.nonEmptyBlockCount;
                 }
             }
         }

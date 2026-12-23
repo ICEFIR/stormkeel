@@ -14,10 +14,12 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.Container;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.animal.Bee;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -274,7 +276,28 @@ public final class ShipTargetGameTests {
         return ship;
     }
 
-    /** What counts as a tenth of a ship is the same before and after it is loaded again. */
+    /** All water goes, and so many kinds of blocks come that the section forgets there ever was any. The number of blocks stays the same. */
+    private static void dry(ServerShip ship) {
+        BlockPos.betweenClosed(ship.origin, ship.at(19, 3, 9)).forEach(pos -> {
+            if (ship.host.getBlockState(pos).hasProperty(StairBlock.WATERLOGGED)) {
+                ship.host.setBlock(pos, ship.host.getBlockState(pos).setValue(StairBlock.WATERLOGGED, false), Block.UPDATE_CLIENTS);
+            }
+        });
+        BlockPos.betweenClosed(ship.origin, ship.at(19, 3, 9)).forEach(pos -> {
+            if (!ship.host.getFluidState(pos).isEmpty()) {
+                ship.host.setBlock(pos, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+            }
+        });
+        for (DyeColor color : DyeColor.values()) {
+            for (String kind : List.of("_wool", "_concrete")) {
+                Block block = BuiltInRegistries.BLOCK.get(ResourceLocation.withDefaultNamespace(color.getName() + kind));
+                int place = 10 + 2 * color.getId() + (kind.equals("_wool") ? 0 : 1);
+                ship.host.setBlock(ship.at(place % 8, 0, place / 8), block.defaultBlockState(), Block.UPDATE_CLIENTS);
+            }
+        }
+    }
+
+    /** What counts as a tenth of a ship is the same before and after it is loaded again, and also when its water has gone since. */
     @GameTest(template = "empty", timeoutTicks = 600)
     public static void targetWithWaterCountsTheSameOnceLoadedAgain(GameTestHelper helper) {
         ServerShips ships = ServerShips.get();
@@ -282,28 +305,34 @@ public final class ShipTargetGameTests {
         ServerShip fresh = wet(helper, 54);
         ServerShip whole = wet(helper, 56);
         ServerShip cut = wet(helper, 58);
+        ServerShip dried = wet(helper, 52);
         shoot(fresh, bridge, bridge);
         shoot(cut, bridge, bridge); // Saved before anyone has looked what that cut off.
-        List<ServerShips.Saved> saved = ships.saveAndRead().stream().filter(each -> each.id() == whole.id || each.id() == cut.id).toList();
+        List<ServerShips.Saved> saved = ships.saveAndRead().stream().filter(each -> each.id() == whole.id || each.id() == cut.id || each.id() == dried.id).toList();
         List<ServerShip> again = new ArrayList<>();
         fresh.host.getChunkSource().save(true);
         ships.drop(whole);
         ships.drop(cut);
+        ships.drop(dried);
         helper.startSequence()
             .thenIdle(3)
-            .thenWaitUntil(() -> helper.assertTrue(List.of(whole, cut).stream().flatMap(ship -> ship.chunks().stream())
+            .thenWaitUntil(() -> helper.assertTrue(List.of(whole, cut, dried).stream().flatMap(ship -> ship.chunks().stream())
                 .allMatch(chunk -> fresh.host.getChunkSource().getChunkNow(chunk.x, chunk.z) == null), "chunk still loaded"))
             .thenExecute(() -> {
                 saved.forEach(each -> again.add(ships.restore(each)));
                 again.stream().filter(ship -> ship.id == whole.id).forEach(ship -> shoot(ship, bridge, bridge));
+                again.stream().filter(ship -> ship.id == dried.id).forEach(ship -> {
+                    dry(ship);
+                    shoot(ship, bridge, bridge);
+                });
             })
             .thenIdle(3)
             .thenExecute(() -> {
-                helper.assertTrue(again.size() == 2, "both must come back");
+                helper.assertTrue(again.size() == 3, "all must come back");
                 again.add(fresh);
                 for (ServerShip ship : again) {
                     helper.assertTrue(ship.host.getBlockState(ship.at(8, 0, 5)).isAir() && ship.host.getBlockState(ship.at(19, 0, 5)).is(Blocks.STONE), "the bridge goes and the piece of eleven stays, ship " + ship.id);
-                    helper.assertTrue(ship.host.getBlockState(ship.at(2, 1, 4)).getValue(StairBlock.WATERLOGGED), "the stairs stand in water");
+                    helper.assertTrue(ship.host.getBlockState(ship.at(2, 1, 4)).getValue(StairBlock.WATERLOGGED) == (ship.id != dried.id), "the stairs stand in water, but for the ship that was dried");
                     ships.remove(ship);
                 }
             })
