@@ -35,7 +35,7 @@ def small(*moves, length=40, **more) -> dict:
 class CurveTests(unittest.TestCase):
     def test_every_curve_runs_from_0_to_1_without_turning_back(self) -> None:
         u = np.linspace(0, 1, 201)
-        for name in ("even", "ease", "power 1.7", "power 4", "heavy .01", "heavy .35", "heavy 1"):
+        for name in ("even", "ease", "power 1.7", "power 4", "brake 1", "brake 1.8", "brake 4", "heavy .01", "heavy .35", "heavy 1"):
             y = np.array([curve(name).way(v) for v in u])
             with self.subTest(name):
                 self.assertAlmostEqual(y[0], 0)
@@ -48,11 +48,11 @@ class CurveTests(unittest.TestCase):
                     self.assertTrue((np.diff(part) >= -1e-12).all() or (np.diff(part) <= 1e-12).all())
 
     def test_values_in_between(self) -> None:
-        for name, u, y in (("even", .25, .25), ("ease", .25, .15625), ("power 2", .5, .25), ("heavy .5", .25, 1 / 12), ("heavy .5", .75, 2 / 3)):
+        for name, u, y in (("even", .25, .25), ("ease", .25, .15625), ("power 2", .5, .25), ("brake 2", .25, .4375), ("heavy .5", .25, 1 / 12), ("heavy .5", .75, 2 / 3)):
             self.assertAlmostEqual(curve(name).way(u), y, msg=name)
 
     def test_other_names_are_refused(self) -> None:
-        for name in ("", "bounce", "power", "power 0.5", "power 4.1", "power nan", "power 1e999", "heavy 0", "heavy 0.001", "heavy 2", "ease 2"):
+        for name in ("", "bounce", "power", "power 0.5", "power 4.1", "power nan", "power 1e999", "brake 0.9", "brake 5", "heavy 0", "heavy 0.001", "heavy 2", "ease 2"):
             with self.subTest(name), self.assertRaisesRegex(ValueError, "is no curve"):
                 curve(name)
 
@@ -178,7 +178,7 @@ class PoseTests(unittest.TestCase):
 
 class TrackTests(unittest.TestCase):
     def test_straight_pieces_stay_close_to_the_curve(self) -> None:
-        for how in ("ease", "power 1", "power 1.2", "power 4", "heavy .01", "heavy .35"):
+        for how in ("ease", "power 1", "power 1.2", "power 4", "brake 1.2", "brake 4", "heavy .01", "heavy .35"):
             for long in (1, 9, 40):
                 with self.subTest(how, long=long):
                     seq = read(small(("chain", 0, 20, 0, long, how)), JOINTS).sequences["s"]

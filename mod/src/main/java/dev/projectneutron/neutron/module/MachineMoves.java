@@ -46,9 +46,9 @@ public record MachineMoves(String machine, Map<String, Double> rest, Map<String,
     /** `move` may move only while `joint` stands at `at`. `server`: the joint is steered by something else, so only the server can look. */
     public record Need(String move, String joint, double at, boolean server) {}
 
-    /** How far a move has come, 0 to 1, when `u` of its time is over. The same four formulas stand in `sequence.py`; a new one goes into both. */
+    /** How far a move has come, 0 to 1, when `u` of its time is over. The same formulas stand in `sequence.py`; a new one goes into both. */
     public record Curve(Kind kind, double n) {
-        public enum Kind { EVEN, EASE, POWER, HEAVY }
+        public enum Kind { EVEN, EASE, POWER, BRAKE, HEAVY }
 
         static @Nullable Curve of(String name) {
             if (name.equals("even") || name.equals("ease")) {
@@ -57,7 +57,7 @@ public record MachineMoves(String machine, Map<String, Double> rest, Map<String,
             int gap = name.indexOf(' ');
             try {
                 double n = gap < 0 ? Double.NaN : Double.parseDouble(name.substring(gap + 1));
-                return name.startsWith("power ") && n >= 1 && n <= 4 ? new Curve(Kind.POWER, n) : name.startsWith("heavy ") && n >= 0.01 && n <= 1 ? new Curve(Kind.HEAVY, n) : null;
+                return name.startsWith("power ") && n >= 1 && n <= 4 ? new Curve(Kind.POWER, n) : name.startsWith("brake ") && n >= 1 && n <= 4 ? new Curve(Kind.BRAKE, n) : name.startsWith("heavy ") && n >= 0.01 && n <= 1 ? new Curve(Kind.HEAVY, n) : null;
             } catch (NumberFormatException e) {
                 return null;
             }
@@ -68,6 +68,7 @@ public record MachineMoves(String machine, Map<String, Double> rest, Map<String,
                 case EVEN -> u;
                 case EASE -> u * u * (3 - 2 * u);
                 case POWER -> Math.pow(u, n);
+                case BRAKE -> 1 - Math.pow(1 - u, n);
                 case HEAVY -> (u < n ? u * u / (2 * n) : u - n / 2) / (1 - n / 2);
             };
         }
