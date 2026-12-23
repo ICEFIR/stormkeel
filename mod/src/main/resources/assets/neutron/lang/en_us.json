@@ -324,5 +324,16 @@
   "block.neutron.pearl_vase": "Pearl Vase",
   "block.neutron.window_box": "Window Box",
   "block.neutron.fae_wreath": "Fae Wreath",
-  "block.neutron.pearl_railing": "Pearl Railing"
+  "block.neutron.pearl_railing": "Pearl Railing",
+  "block.neutron.still_water": "Still Water",
+  "item.neutron.still_water_bucket": "Still Water Bucket",
+  "block.neutron.machine_foot": "Machine Bed",
+  "block.neutron.dark_iron": "Dark Iron",
+  "block.neutron.dark_iron_slope": "Dark Iron Slope",
+  "block.neutron.dark_bronze": "Dark Bronze",
+  "block.neutron.dark_bronze_slope": "Dark Bronze Slope",
+  "block.neutron.worn_iron": "Worn Iron",
+  "block.neutron.worn_iron_slope": "Worn Iron Slope",
+  "block.neutron.old_bronze": "Old Bronze",
+  "block.neutron.old_bronze_slope": "Old Bronze Slope"
 }

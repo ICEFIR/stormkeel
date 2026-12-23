@@ -1,9 +1,11 @@
 package dev.projectneutron.neutron.block.line;
 
+import dev.projectneutron.neutron.block.EvenSlopeBlock;
 import dev.projectneutron.neutron.block.SlopeBlock;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
@@ -36,6 +38,9 @@ public record Surface(int depth, @Nullable Direction deeper, int tilt) {
             if (slope.pitch() == SlopeBlock.Pitch.SHALLOW && face == Direction.DOWN) {
                 return new Surface(upper ? 4 : 12, back.getOpposite(), 4);
             }
+        }
+        if (support.getBlock() instanceof EvenSlopeBlock && !Block.isFaceFull(support.getOcclusionShape(level, pos.relative(face)), face.getOpposite())) {
+            return null;   // a line lies on its two full sides only
         }
         VoxelShape shape = support.getBlockSupportShape(level, pos.relative(face));
         if (shape.isEmpty()) {

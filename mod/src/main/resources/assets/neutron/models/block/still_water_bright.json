@@ -1,0 +1,14 @@
+{
+  "loader": "neutron:still_water",
+  "blocks": 8,
+  "light": 13,
+  "textures": {
+    "all": "neutron:block/still_water_bright",
+    "particle": "neutron:block/still_water_plain",
+    "plain": "neutron:block/still_water_plain",
+    "faint": "neutron:block/still_water_faint",
+    "glimmer": "neutron:block/still_water_glimmer",
+    "bright": "neutron:block/still_water_bright",
+    "gold": "neutron:block/still_water_gold"
+  }
+}

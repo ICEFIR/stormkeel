@@ -1,0 +1,11 @@
+{
+  "parent": "minecraft:block/block",
+  "loader": "neoforge:obj",
+  "model": "neutron:models/block/slope_bottom.obj",
+  "textures": {
+    "side": "neutron:block/dark_bronze",
+    "slant": "neutron:block/dark_bronze",
+    "end": "neutron:block/dark_bronze_slope_end",
+    "particle": "neutron:block/dark_bronze"
+  }
+}

@@ -159,6 +159,15 @@
     "neutron:hanging_basket",
     "neutron:pearl_vase",
     "neutron:window_box",
-    "neutron:pearl_railing"
+    "neutron:pearl_railing",
+    "neutron:dark_iron",
+    "neutron:dark_iron_slope",
+    "neutron:dark_bronze",
+    "neutron:dark_bronze_slope",
+    "neutron:worn_iron",
+    "neutron:worn_iron_slope",
+    "neutron:old_bronze",
+    "neutron:old_bronze_slope",
+    "neutron:machine_foot"
   ]
 }

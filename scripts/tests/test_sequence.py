@@ -35,7 +35,7 @@ def small(*moves, length=40, **more) -> dict:
 class CurveTests(unittest.TestCase):
     def test_every_curve_runs_from_0_to_1_without_turning_back(self) -> None:
         u = np.linspace(0, 1, 201)
-        for name in ("even", "ease", "power 1.7", "power 4", "heavy .01", "heavy .35", "heavy 1"):
+        for name in ("even", "ease", "power 1.7", "power 4", "brake 1", "brake 1.8", "brake 4", "heavy .01", "heavy .35", "heavy 1"):
             y = np.array([curve(name).way(v) for v in u])
             with self.subTest(name):
                 self.assertAlmostEqual(y[0], 0)
@@ -48,11 +48,11 @@ class CurveTests(unittest.TestCase):
                     self.assertTrue((np.diff(part) >= -1e-12).all() or (np.diff(part) <= 1e-12).all())
 
     def test_values_in_between(self) -> None:
-        for name, u, y in (("even", .25, .25), ("ease", .25, .15625), ("power 2", .5, .25), ("heavy .5", .25, 1 / 12), ("heavy .5", .75, 2 / 3)):
+        for name, u, y in (("even", .25, .25), ("ease", .25, .15625), ("power 2", .5, .25), ("brake 2", .25, .4375), ("heavy .5", .25, 1 / 12), ("heavy .5", .75, 2 / 3)):
             self.assertAlmostEqual(curve(name).way(u), y, msg=name)
 
     def test_other_names_are_refused(self) -> None:
-        for name in ("", "bounce", "power", "power 0.5", "power 4.1", "power nan", "power 1e999", "heavy 0", "heavy 0.001", "heavy 2", "ease 2"):
+        for name in ("", "bounce", "power", "power 0.5", "power 4.1", "power nan", "power 1e999", "brake 0.9", "brake 5", "heavy 0", "heavy 0.001", "heavy 2", "ease 2"):
             with self.subTest(name), self.assertRaisesRegex(ValueError, "is no curve"):
                 curve(name)
 
@@ -178,7 +178,7 @@ class PoseTests(unittest.TestCase):
 
 class TrackTests(unittest.TestCase):
     def test_straight_pieces_stay_close_to_the_curve(self) -> None:
-        for how in ("ease", "power 1", "power 1.2", "power 4", "heavy .01", "heavy .35"):
+        for how in ("ease", "power 1", "power 1.2", "power 4", "brake 1.2", "brake 4", "heavy .01", "heavy .35"):
             for long in (1, 9, 40):
                 with self.subTest(how, long=long):
                     seq = read(small(("chain", 0, 20, 0, long, how)), JOINTS).sequences["s"]
@@ -265,6 +265,12 @@ class FollowerTests(unittest.TestCase):
 
     def test_a_follower_of_a_joint_that_the_file_leaves_alone_is_left_out(self) -> None:
         self.assertEqual(self.machine([("wheel", 0, 5, 0, 40, "even")], {"stage": Follower("ladle", 2, self.ROD)}).pose(0), {"wheel": 0})
+
+    def test_only_one_full_turn_that_ends_as_it_began_begins_again(self) -> None:
+        for corners, looks in ((((0.0, 0.0), (360.0, 2.0)), {360: 2, 400: 2, -5: 0}), (((0.0, 0.0), (360.0, 1.0), (720.0, 0.0)), {360: 1, 720: 0, 1080: 0}),
+                               (((-0.1, 0.12345), (90.0, 2.0), (359.9, 0.12345)), {-270: 2, 450: 2, 810: 2})):
+            for at, value in looks.items():
+                self.assertAlmostEqual(Follower("wheel", corners, self.ROD).at(at), value, 4, (corners, at))
 
     def test_faults(self) -> None:
         for followers, words in (({"wheel": Follower("ladle", 1, self.FREE)}, "cannot be driven too"), ({"a": Follower("b", 1, self.FREE), "b": Follower("a", 1, self.FREE)}, "follows itself"),
@@ -543,6 +549,15 @@ class RefusedTests(unittest.TestCase):
         data = small(("ladle", 0, 5, 0, 10, "even"))
         data["sequences"]["s"]["steps"].append({"name": "b", "start": 5, "length": 5, "wait": "steam"})
         self.refused(data, 'under way at tick 5, where the clock waits for "steam"')
+
+    def test_names_and_waits_have_a_limit(self) -> None:
+        self.refused(small(**{"after": "x" * 65}), "is not a name of at most 64 letters")
+        def nested(deep: int) -> dict:
+            data = small(length=1)
+            data["sequences"] = {f"s{k}": {"length": 1, "steps": [{"name": "a", "start": 0, "length": 1, **({"wait": f"s{k + 1}"} if k < deep else {})}]} for k in range(deep + 1)}
+            return data
+        read(nested(8), JOINTS)
+        self.refused(nested(9), 'sequence "s9": more than 8 sequences wait for each other')
 
     def test_all_faults_are_named_at_once_and_a_name_written_twice_too(self) -> None:
         data = press()

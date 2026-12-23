@@ -12,7 +12,7 @@ import numpy as np
 
 import faction_blocks as fb
 from faction_blocks import CREST, TEMPER, Tile  # noqa: F401  (the ships ask here for them)
-from ship_parts.block_grid import EAST, NORTH, SOUTH, WEST, shown
+from ship_parts.block_grid import EAST, NORTH, SOUTH, STEP, WEST, shown
 from ship_parts.game_textures import SIDES
 
 
@@ -22,6 +22,7 @@ class Joined(NamedTuple):
 
 
 JOINED = {"forged_steel": Joined("steel"), "steel_hoop": Joined("steel hoop", True), "brass_hoop": Joined("brass hoop", True), "cog_crest": Joined("steel"),
+          **{name: Joined(name) for name in fb.GUN_METALS},
           "forged_brass": Joined("brass"), "forged_bronze": Joined("bronze"), "brass_strake": Joined("strake"), "steel_strake": Joined("steel strake")}
 
 
@@ -49,7 +50,7 @@ def around(cells: dict, at, out, right, down) -> int:
     along = lambda b: 0 if b.facing in (EAST, WEST) else 1
     axis = along(cells[at])
     mine = JOINED[kind]
-    same = lambda c: (b := cells.get(c)) is not None and (k := JOINED.get(b.kind.partition(" ")[0])) is not None and k.group == mine.group and (not mine.hoop or along(b) == axis)
+    same = lambda c: (b := cells.get(c)) is not None and (k := JOINED.get(b.kind.partition(" ")[0])) is not None and b.shape == "cube" and k.group == mine.group and (not mine.hoop or along(b) == axis)
     up, left = tuple(-v for v in down), tuple(-v for v in right)
 
     def on(step) -> bool:
@@ -68,7 +69,7 @@ def skin(cells: dict, solid=lambda b: b.shape == "cube"):
     tiles: dict[tuple, Tile] = {}
     for at, b in cells.items():
         name, _, look = b.kind.partition(" ")
-        if name not in JOINED:
+        if name not in JOINED or b.shape != "cube":
             continue
         for face, (o, r, d) in SIDES.items():
             out, right, down = map(TO_SHIP, (o, r, d))
@@ -85,6 +86,31 @@ def skin(cells: dict, solid=lambda b: b.shape == "cube"):
             corner = np.array(at) + 0.5 + 0.5 * np.array(out)
             r_, d_ = 0.5 * np.array(right), 0.5 * np.array(down)
             yield np.array([corner - r_ + d_, corner + r_ + d_, corner + r_ - d_, corner - r_ - d_]), tiles[spec], face
+
+
+def slopes(cells: dict, solid=lambda b: b.shape == "cube"):
+    """Every open side of the slopes of 45 degrees, in the ship's axes: its corners against the clock from outside, where each lies on its tile
+    (to the right and down, from 0 to 1), and the tile. A slope runs on into others of its kind and turn at its ends, as `JoinedBlocks` has it."""
+    for at, b in cells.items():
+        if b.shape != "slope":
+            continue
+        out, right = (*STEP[b.facing], 0), (*STEP[(b.facing + 1) % 4], 0)   # from the back to the open side, and to the right of one who looks at it
+        same = lambda c: (o := cells.get(c)) is not None and (o.kind, o.shape, o.facing, o.top) == (b.kind, b.shape, b.facing, b.top)
+        joined = 2 * same(_add(at, right)) + 8 * same(_add(at, right, -1))
+        place = lambda across, depth, high: np.array(at) + 0.5 + (across - 0.5) * np.array(right) + (depth - 0.5) * np.array(out) + (0, 0, high - 0.5)
+        foot, head = ((0, 0), (1, 1)) if b.top else ((1, 0), (0, 1))     # of the slant: depth and height
+        yield np.array([place(0, *foot), place(1, *foot), place(1, *head), place(0, *head)]), ((0, 1), (1, 1), (1, 0), (0, 0)), tile(b.kind, "", joined)
+        for way, across in ((1, 1), (-1, 0)):
+            beside = cells.get(n := _add(at, right, way))
+            if beside is None or not (solid(beside) or same(n)):
+                corners = [(0, 0), foot, head] if not b.top else [(0, 0), (1, 1), (0, 1)]
+                corners = corners if way < 0 else corners[::-1]
+                yield np.array([place(across, *c) for c in corners]), tuple((d, h if b.top else 1 - h) for d, h in corners), fb.shipped_tile(f"{b.kind}_slope_end")
+        level = 1 if b.top else 0
+        for step, ring in ((tuple(-v for v in out), [(1, 0, 0), (0, 0, 0), (0, 0, 1), (1, 0, 1)]),
+                           ((0, 0, 2 * level - 1), [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)] if not level else [(0, 1, 1), (1, 1, 1), (1, 0, 1), (0, 0, 1)])):
+            if (beside := cells.get(_add(at, step))) is None or not solid(beside):
+                yield np.array([place(*c) for c in ring]), ((0, 1), (1, 1), (1, 0), (0, 0)), tile(b.kind, "", 0)
 
 
 def crest_cells(x: int, r: int):
