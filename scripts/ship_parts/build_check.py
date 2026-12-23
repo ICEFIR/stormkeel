@@ -290,6 +290,7 @@ class Placed:
     loose: list[tuple[str, BlockMesh]] = field(default_factory=list)   # drawn, but placed by nobody
     wrong: list[str] = field(default_factory=list)                     # where the drawing and the blocks part ways
     effects: dict[str, BlockMesh] = field(default_factory=dict)        # fire, smoke and light, by the node that draws it
+    glow: dict[Cell, int] = field(default_factory=dict)                # light without a lamp, in cells that are free
     planned: int = 0                                                   # floors and walls inside that nobody has placed yet
     cap: int = CAP
 
@@ -698,6 +699,7 @@ def structure(ship: Placed) -> bytes:
     if not ship.blocks:
         raise ValueError(f"{ship.name} has no block to stand on")
     at = {(x, z, -y - 1): read(s) for (x, y, z), s in [(c, s) for c, s, _ in ship.blocks] + [b for m in ship.moving for b in m.blocks.items()]}
+    at = {(x, z, -y - 1): ("minecraft:light", "", {"level": str(level), "waterlogged": "false"}) for (x, y, z), level in ship.glow.items()} | at
     low = [min(c[a] for c in at) for a in range(3)]
     text = lambda s: struct.pack(">H", len(s.encode())) + s.encode()
     named = lambda kind, name, body: bytes([kind]) + text(name) + body

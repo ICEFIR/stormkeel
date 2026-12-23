@@ -104,6 +104,9 @@ KINDS: dict[str, Kind] = {
     "crack": Kind("crack", "neutron:ember_seam[facing=down]"),      # a dark plate with one glowing line along its foot
     "crack_x": Kind("crack_x", "neutron:ember_seam[facing=?]"),  # the same block with its glowing foot towards its facing: the stern, for rings round an engine
     "ember": Kind("ember", "neutron:ember_line[glow=dull]"),
+    "flag": Kind("rock_lt", "minecraft:polished_andesite", "minecraft:polished_andesite_slab", "minecraft:polished_andesite_stairs", "minecraft:andesite_wall"),   # large grey flagstones, and the rough stone between them
+    "flag_rough": Kind("rock_lt", "minecraft:andesite"),
+    "embers": Kind("ember", "neutron:ember_plate[heat=3]"),   # a bed of them, bright and without smoke
     "honey": Kind("honey", "neutron:honeyglass"),
     "clearglass": Kind("clearglass", "neutron:clearglass"),   # where one has to see what happens outside
     "amberglass": Kind("amberglass", "neutron:amberglass", other="neutron:amberglass_pane"),   # window glass; one frame runs round a whole window
@@ -393,15 +396,16 @@ class Blocks:
         if b.shape != "wall":
             return {COMPASS[f]: "true" for f in arms}
         above = (cell[0], cell[1], cell[2] + 1)
-        out = {COMPASS[f]: "tall" if self._covers(above, f) else "low" for f in arms}
-        n, e, w, so = ((NORTH in arms), (EAST in arms), (WEST in arms), (SOUTH in arms))
         over = self._at(above)
-        if over.shape == "wall" and self.links(above)["up"] == "true" or not arms or n != so or e != w:
+        joins = self.links(above) if over.shape == "wall" or reaches(over) else {}   # asked once: twice for each block of a high wall would double with every course
+        out = {COMPASS[f]: "tall" if self._covers(over, f, joins) else "low" for f in arms}
+        n, e, w, so = ((NORTH in arms), (EAST in arms), (WEST in arms), (SOUTH in arms))
+        if over.shape == "wall" and joins["up"] == "true" or not arms or n != so or e != w:
             up = True
         elif any(all(out.get(COMPASS[f]) == "tall" for f in pair) for pair in ((NORTH, SOUTH), (EAST, WEST))):
             up = False
         else:
-            up = self._covers(above, None)
+            up = self._covers(over, None, joins)
         return out | {"up": "true" if up else "false"}
 
     def _at(self, cell: Cell) -> Block:
@@ -462,9 +466,9 @@ class Blocks:
             return len(on) > 2 and bool(np.ptp(on[:, 2]) > 0)
         return any(abs(box[axis][edge > 0] - max(edge, 0)) < 1e-6 for box, _ in _outline(b, self.links(cell)))
 
-    def _covers(self, cell: Cell, f: int | None) -> bool:
-        """Whether the block above a wall rests on its arm on side f, or on its post."""
-        b = self._at(cell)
+    @staticmethod
+    def _covers(b: Block, f: int | None, joins: dict[str, str]) -> bool:
+        """Whether the block above a wall, with its own `joins`, rests on the wall's arm on side f, or on its post."""
         if b is AIR:
             return False
         if b.shape in ("cube", "slab", "stairs", "corner"):
@@ -472,7 +476,7 @@ class Blocks:
         if b.shape == "slope":   # the lowest of its four steps ends short of its open side
             return not b.top and f != b.facing
         if b.shape == "wall" or reaches(b):
-            return f is None or COMPASS[f] in self.links(cell)
+            return f is None or COMPASS[f] in joins
         return f is None and (b.kind == "chain" or b.kind == "lantern" and not b.top)
 
 

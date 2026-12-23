@@ -452,6 +452,13 @@ class BuildCheck(unittest.TestCase):
             for side in SIDES:   # from any side the upper half has it
                 self.assertEqual(surface(f"minecraft:spruce_slab[type={half}]", side), holds, (half, side))
 
+    def test_a_high_wall_is_joined_without_asking_twice(self) -> None:
+        g = Blocks()
+        g.fill((0, 3), (0, 1), (0, 60), "iron", "wall")
+        with mock.patch.object(Blocks, "links", autospec=True, side_effect=Blocks.links) as asked:
+            said = g.links((1, 0, 0))
+        self.assertEqual((said["east"], said["west"], asked.call_count), ("tall", "tall", 60))
+
     def test_no_line_lies_on_top_of_a_fence_or_a_wall(self) -> None:
         for post in ("minecraft:dark_oak_fence", "minecraft:cobbled_deepslate_wall"):
             self.one(ship(((5, 1, 1), post), ((5, 1, 2), "neutron:gold_line")), HELD)
