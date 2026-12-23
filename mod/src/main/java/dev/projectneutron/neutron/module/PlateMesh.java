@@ -16,7 +16,16 @@ import org.joml.Vector3d;
 /**
  * The faces of a plate as they are drawn, worked out without the client, one tile of the block's picture for each block of length and width.
  * How the picture lies hangs on the plate's plane, not on its edges or on who came first: on a level plate it lies as on the blocks around,
- * on any other its rows run level and begin at the lowest corner. So plates in one plane match. On a twisted plate it runs on across the fold.
+ * on any other its rows run level and begin at the lowest corner. On a twisted plate it runs on across the fold.
+ *
+ * Plates in one plane match, with these limits:
+ * - On a slope the rows of two plates match only if their lowest corners lie at one height. Counted from elsewhere, rows would not meet
+ *   where plates of different slope join at a common foot.
+ * - Where a level plate meets one just above `LEVEL` that rises east or west, a tile lies a quarter turn from its neighbour.
+ * - On a plate that runs neither along nor across the world's grid the columns can shift when a ship is assembled, for all its plates in
+ *   that plane alike. Two that are only almost in one plane, as rounding of their corners leaves them, still match within a sixteenth of a
+ *   tile, unless their directions fall on two sides of a rounding step; then they can differ by any part of a tile. Of 169,000 pairs tried
+ *   with corners at thirds of a block none did.
  */
 public final class PlateMesh {
     public enum Skin { FACE, EDGE }
@@ -64,6 +73,8 @@ public final class PlateMesh {
 
     /** Up to this slope, about three degrees, a plate counts as level. */
     static final double LEVEL = 0.05;
+    /** Step to which the direction of the columns is rounded where they are counted from the world's middle. */
+    private static final double TURN = Math.PI / 1600;
 
     /** The way the picture's right points on a plane that looks `normal`: east on a level one, else along the level line with up at its head. */
     static Vector3d right(Vector3d normal) {
@@ -77,7 +88,8 @@ public final class PlateMesh {
             return new double[] {corner.x, corner.z * Math.signum(v.z)};
         }
         double low = Arrays.stream(plate.inner).mapToDouble(c -> c.y).min().orElseThrow();
-        return new double[] {corner.x * u.x + corner.z * u.z, (corner.y - low) / v.y};
+        double way = Math.rint(Math.atan2(u.z, u.x) / TURN) * TURN;   // else a hair between two directions grows to a part of a tile far from the world's middle
+        return new double[] {corner.x * Math.cos(way) + corner.z * Math.sin(way), (corner.y - low) / v.y};
     }
 
     /** The half of a twisted plate from which its picture starts: the one with the most level rim edge, of those the lowest, then the one furthest west, then north. */

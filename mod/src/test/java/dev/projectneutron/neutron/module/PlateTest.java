@@ -10,6 +10,7 @@ import java.util.Objects;
 import java.util.Random;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.phys.Vec3;
@@ -150,7 +151,24 @@ class PlateTest {
         across(new double[] {0, 0, 0, 5, 0, 0, 5, 6, 0, 0, 6, 0}, new double[] {5, 0, 0, 7, 0, 0, 7, 3, 0, 5, 6, 0}, 5, 0, 0, 5, 6, 0);   // upright
     }
 
+    /** Corners are kept on a fine grid, so two plates in one plane may differ by a hair; that must not grow with the distance from the world's middle, nor when a ship is assembled far away. */
+    @Test
+    void platesFarFromTheMiddleStillMatchTheirNeighbours() {
+        double[] one = {0, 0, 0, 3, 0, 1, 3, 2, -4, 0, 2, -5}, two = {3, 0, 1, 4, 0, 4 / 3.0, 4, 2, -11 / 3.0, 3, 2, -4}, edge = {3, 0, 1, 3, 2, -4};
+        for (double[] by : new double[][] {{0, 0, 0}, {1000, 0, 0}, {300_000, 0, 0}, {1_000_000, 0, 0}, {-1_000_000, 64, 1_000_000}, {20_480_016, 128, -20_480_032}}) {
+            across(moved(one, by), moved(two, by), 1 / 16.0, moved(edge, by));
+        }
+    }
+
+    private static double[] moved(double[] corners, double[] by) {
+        return IntStream.range(0, corners.length).mapToDouble(i -> corners[i] + by[i % 3]).toArray();
+    }
+
     private static void across(double[] one, double[] two, double... edge) {
+        across(one, two, 0.02, edge);
+    }
+
+    private static void across(double[] one, double[] two, double most, double[] edge) {
         Vector3d from = new Vector3d(edge[0], edge[1], edge[2]), to = new Vector3d(edge[3], edge[4], edge[5]);
         for (int turned = 0; turned < 12; turned++) {
             Plate a = plate(1, turned(one, turned % 4)), b = plate(2, turned(two, turned % 3));
@@ -165,8 +183,8 @@ class PlateTest {
                     double[] here = spot(PlateMesh.of(a, List.of(b), false), a, a.faces().getFirst(), outside, at), there = spot(PlateMesh.of(b, List.of(a), false), b, b.faces().getFirst(), outside, at), before = spot(alone, a, a.faces().getFirst(), outside, at);
                     String where = Arrays.toString(one) + " beside " + Arrays.toString(two) + ", turned " + turned + (outside ? ", outside" : ", inside") + " at " + t;
                     assertTrue(here != null && there != null && before != null, "nothing drawn: " + where);
-                    same(here, there, 0.02, where);
-                    same(here, before, 0.02, "alone or joined, " + where);
+                    same(here, there, most, where);
+                    same(here, before, most, "alone or joined, " + where);
                 }
             }
         }
@@ -220,7 +238,8 @@ class PlateTest {
         for (int i = 1; i + 1 < face.at().length; i++) {
             Vector3d b = new Vector3d(face.at()[i]).sub(a), c = new Vector3d(face.at()[i + 1]).sub(a), q = new Vector3d(p).sub(a);
             double bb = b.dot(b), bc = b.dot(c), cc = c.dot(c), qb = q.dot(b), qc = q.dot(c), all = bb * cc - bc * bc, s = (cc * qb - bc * qc) / all, t = (bb * qc - bc * qb) / all;
-            if (all > 1e-9 && s > -0.03 && t > -0.03 && s + t < 1.03) {
+            double hair = 0.02 * Math.max(1, Math.sqrt(Math.max(bb, cc) / all));   // two hundredths of a block, also on a thin tile
+            if (all > 1e-9 && s > -hair && t > -hair && s + t < 1 + hair) {
                 float[][] uv = face.uv();
                 return new double[] {uv[0][0] + s * (uv[i][0] - uv[0][0]) + t * (uv[i + 1][0] - uv[0][0]), uv[0][1] + s * (uv[i][1] - uv[0][1]) + t * (uv[i + 1][1] - uv[0][1])};
             }
