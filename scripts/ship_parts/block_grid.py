@@ -279,7 +279,8 @@ class Blocks:
             cell = x + at[0], y + at[1], z + at[2]
             if not over and self.cells.get(cell, AIR) is not AIR:
                 raise Overlap(f"a {b.kind} block would take the cell {tuple(map(int, cell))} of a {self.cells[cell].kind} block")
-            self.cells[cell] = b if b is AIR else b._replace(facing=(b.facing + turns) % 4)
+            facing = (b.facing + turns) % 4
+            self.cells[cell] = b if b is AIR or facing == b.facing else b._replace(facing=facing)
 
     def mirrored(self) -> "Blocks":
         """The same build on the other side of the plane y = 0."""

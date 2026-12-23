@@ -6,7 +6,8 @@ cases. Axes as in the game, x east, y up, z south; blocks are written as in a co
 """
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping
+from collections.abc import Mapping
+from functools import lru_cache
 import json
 from pathlib import Path
 from typing import NamedTuple
@@ -62,7 +63,8 @@ class Port(NamedTuple):
 
 
 def _step(at: Cell, way: str, n: int = 1) -> Cell:
-    return tuple(a + n * d for a, d in zip(at, WAYS[way]))
+    (x, y, z), (a, b, c) = at, WAYS[way]
+    return x + n * a, y + n * b, z + n * c
 
 
 def parse(block: str) -> tuple[str, dict[str, str]]:
@@ -70,6 +72,7 @@ def parse(block: str) -> tuple[str, dict[str, str]]:
     return name, dict(p.split("=") for p in rest.removesuffix("]").split(",")) if rest else {}
 
 
+@lru_cache(maxsize=1 << 14)
 def surface(block: str | None, face: str) -> Surface | None:
     """The support that a block gives to a line on `face` of the space beside it, or nothing. Blocks of unknown shape count as full."""
     if not block:
@@ -113,13 +116,16 @@ def strands(blocks: Mapping[Cell, str], at: Cell) -> list[Strand]:
     return [Strand(f, side, surface(blocks.get(_step(at, f)), f) or Surface()) for f in faces]
 
 
-def _ports(space: Cell, strand: Strand) -> Iterator[Port]:
+@lru_cache(maxsize=1 << 16)
+def _ports(space: Cell, strand: Strand) -> tuple[Port, ...]:
+    out = []
     for toward in WAYS:
         if AXIS[toward] == AXIS[strand.face] or toward == strand.side:
             continue
         at = _step(_step(tuple(16 * c + 8 for c in space), strand.face, 8 + strand.surface.at(toward)), toward, 8)
         end = "whole" if not strand.side else "flank" if toward == BACK[strand.side] else "half"
-        yield Port(strand, toward, end, _step(at, strand.side, 6) if end == "half" else at, space)
+        out.append(Port(strand, toward, end, _step(at, strand.side, 6) if end == "half" else at, space))
+    return tuple(out)
 
 
 def _near(blocks: Mapping[Cell, str], port: Port) -> list[Port]:
@@ -134,9 +140,11 @@ def _near(blocks: Mapping[Cell, str], port: Port) -> list[Port]:
 def _meeting(port: Port, near: list[Port], climb: int) -> Port | None:
     at = _step(port.at, BACK[port.strand.face], climb)
     for other in near:
+        if other.at != at:
+            continue
         facing = climb == 0 or (other.strand.face, other.toward) in ((port.strand.face, BACK[port.toward]), (port.toward, port.strand.face))
         fits = {port.end, other.end} == {"flank", "whole"} or port.end == other.end != "flank"
-        if facing and fits and other.at == at and (other.space, other.strand) != (port.space, port.strand):
+        if facing and fits and (other.space, other.strand) != (port.space, port.strand):
             return other
     return None
 

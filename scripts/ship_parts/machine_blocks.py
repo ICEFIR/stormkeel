@@ -6,6 +6,8 @@ with visible play.
 """
 from __future__ import annotations
 
+from collections import Counter
+from collections.abc import Iterator
 import math
 
 import numpy as np
@@ -184,12 +186,38 @@ class _Prisms:
     def __init__(self, rings: np.ndarray, ends: np.ndarray):
         self.rings, self.ends = rings, ends
         self.low, self.high = (np.column_stack([f(rings[..., 0], axis=1), f(ends, axis=1), f(rings[..., 1], axis=1)]) for f in (np.min, np.max))
+        self.axis = int(np.argmax(self.high.max(0) - self.low.min(0)))  # along the longest way only a few blocks lie beside each other
+        self.order = np.argsort(self.low[:, self.axis])
+        self.sorted, self.widest = self.low[self.order, self.axis], (self.high - self.low)[:, self.axis].max()
 
     def near(self, n: int) -> tuple[np.ndarray, np.ndarray]:
         """The blocks that share matter with block `n`, and those that touch one of its faces. An edge alone does not count."""
-        others = np.flatnonzero(((self.low < self.high[n] + SLACK) & (self.high > self.low[n] - SLACK)).all(1))
-        others = others[others != n]
-        a, b = np.broadcast_to(self.rings[n], (len(others), 4, 2)), self.rings[others]
+        first = np.searchsorted(self.sorted, self.low[n, self.axis] - self.widest - 1)
+        some = np.sort(self.order[first:np.searchsorted(self.sorted, self.high[n, self.axis] + 1)])  # all others lie too far along that way
+        others = some[self._close(n, some) & (some != n)]
+        shares, faces = self._meet(np.full(len(others), n), others)
+        return others[shares], others[faces]
+
+    def pairs(self) -> Iterator[tuple[np.ndarray, np.ndarray]]:
+        """All blocks that share matter or a face, as many pairs at a time as are asked in one go."""
+        ends = np.searchsorted(self.sorted, self.high[self.order, self.axis] + 1)
+        ways = ends - np.arange(len(ends)) - 1  # how many of those that begin later may reach each of them
+        for i in np.split(np.arange(len(ends)), np.flatnonzero(np.diff(np.cumsum(ways) // 1_000_000)) + 1):
+            a = np.repeat(i, ways[i])
+            b = a + 1 + np.arange(len(a)) - np.repeat(np.cumsum(ways[i]) - ways[i], ways[i])
+            a, b = self.order[a], self.order[b]
+            close = self._close(a, b)
+            a, b = a[close], b[close]
+            for k in range(0, len(a), 100_000):
+                shares, faces = self._meet(a[k:k + 100_000], b[k:k + 100_000])
+                yield a[k:k + 100_000][shares | faces], b[k:k + 100_000][shares | faces]
+
+    def _close(self, a: np.ndarray | int, b: np.ndarray) -> np.ndarray:
+        return ((self.low[b] < self.high[a] + SLACK) & (self.high[b] > self.low[a] - SLACK)).all(1)
+
+    def _meet(self, one: np.ndarray, other: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """Whether two blocks share matter, and whether they touch with a face, for each pair."""
+        a, b = self.rings[one], self.rings[other]
         edges = np.concatenate([r[:, 1:3] - r[:, 0:2] for r in (a, b)], 1)
         edges = edges / np.linalg.norm(edges, axis=-1, keepdims=True)
         ways, sides = np.concatenate([edges, -edges], 1), np.concatenate([edges[..., ::-1] * (1, -1)] * 2, 1)
@@ -199,9 +227,9 @@ class _Prisms:
         rows = [(np.where(on, s, np.inf).min(-1), np.where(on, s, -np.inf).max(-1)) for on, s in ((pa > pa.max(-1, keepdims=True) - SLACK, sa), (pb < pb.min(-1, keepdims=True) + SLACK, sb))]
         shared = np.minimum(rows[0][1], rows[1][1]) - np.maximum(rows[0][0], rows[1][0])  # length of side that lies on side, in each direction
         side = ((abs(gaps) <= SLACK) & (shared > SLACK)).any(-1)
-        along = np.maximum(self.ends[others, 0] - self.ends[n, 1], self.ends[n, 0] - self.ends[others, 1])
+        along = np.maximum(self.ends[other, 0] - self.ends[one, 1], self.ends[one, 0] - self.ends[other, 1])
         faces = (across < -SLACK) & (abs(along) <= SLACK) | (abs(across) <= SLACK) & side & (along < -SLACK)
-        return others[np.maximum(across, along) < -SLACK], others[faces]
+        return np.maximum(across, along) < -SLACK, faces
 
 
 def loose(parts: dict[str, Part], nodes: list[Node]) -> list[str]:
@@ -221,15 +249,17 @@ def loose(parts: dict[str, Part], nodes: list[Node]) -> list[str]:
     out = []
     for name, pieces in bodies.items():
         blocks = _Prisms(*(np.concatenate(p) for p in zip(*pieces)))
-        left, sizes = set(range(len(blocks.ends))), []
-        while left:
-            todo, size = [left.pop()], 1
-            while todo:
-                new = left.intersection(np.concatenate(blocks.near(todo.pop())).tolist())
-                left -= new
-                size += len(new)
-                todo += new
-            sizes.append(size)
+        piece = list(range(len(blocks.ends)))  # each block points on to another of its piece, the last one to itself
+
+        def last(n: int) -> int:
+            while piece[n] != n:
+                piece[n] = n = piece[piece[n]]
+            return n
+
+        for one, other in blocks.pairs():
+            for a, b in zip(one.tolist(), other.tolist()):
+                piece[last(a)] = last(b)
+        sizes = Counter(map(last, range(len(piece)))).values()
         if len(sizes) > 1:
             out.append(f"{name}: {sum(sizes) - max(sizes)} blocks hang on nothing")
     return out

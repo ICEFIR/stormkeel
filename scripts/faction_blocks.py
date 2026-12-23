@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Callable
+import functools
 import math
 from typing import NamedTuple
 
@@ -100,6 +101,7 @@ SIDES = ("up", "right", "down", "left")
 CORNERS = (("up", "right"), ("down", "right"), ("down", "left"), ("up", "left"))
 
 
+@functools.cache
 def _edge(joined: int, x: int, y: int) -> tuple[int, str]:
     """Distance to the nearest edge of a band or pane made of several blocks, and the side that edge is on.
 

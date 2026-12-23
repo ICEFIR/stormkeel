@@ -23,24 +23,26 @@ def _clip(faces: list[np.ndarray], axis: int, limit: float, below: bool) -> list
     """Part of a convex solid on one side of an axis plane, closed again with a cap."""
     sign = 1.0 if below else -1.0
     out, rim, lost = [], [], False
-    for f in faces:
-        s = sign * (f[:, axis] - limit)
-        rim += list(f[np.abs(s) <= 1e-9])
-        if (s <= 1e-9).all():
+    for f in faces:  # plain numbers: for a handful of corners arrays are far slower, and the results are the same
+        points = f.tolist()
+        s = [sign * (p[axis] - limit) for p in points]
+        rim += [p for p, a in zip(points, s) if abs(a) <= 1e-9]
+        if max(s) <= 1e-9:
             out.append(f)
             continue
         lost = True
         kept = []
-        for p, q, a, b in zip(f, np.roll(f, -1, 0), s, np.roll(s, -1)):
+        for i, (p, a) in enumerate(zip(points, s)):
             if a <= 1e-9:
                 kept.append(p)
+            q, b = points[(i + 1) % len(points)], s[(i + 1) % len(points)]
             if (a < -1e-9 and b > 1e-9) or (a > 1e-9 and b < -1e-9):
-                kept.append(p + (q - p) * a / (a - b))
+                kept.append([u + (v - u) * a / (a - b) for u, v in zip(p, q)])
                 rim.append(kept[-1])
-        if len(kept) > 2 and (s < -1e-9).any():
+        if len(kept) > 2 and min(s) < -1e-9:
             out.append(np.array(kept))
     if lost and out and len(rim) > 2:
-        pts = np.unique(np.round(rim, 9), axis=0)
+        pts = np.array(sorted(set(map(tuple, np.round(rim, 9).tolist()))))
         u, v = [k for k in range(3) if k != axis]
         d = pts - pts.mean(0)
         turn = np.argsort(np.arctan2(d[:, v], d[:, u]) * sign * (1 if axis != 1 else -1))
