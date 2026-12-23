@@ -74,8 +74,8 @@ pub struct ShieldEntry {
     pub angle_deg: f32,
 }
 
-/// The tag of a hit by one of our own rounds. It is no arrow of the caller's.
-const NO_TAG: u32 = u32::MAX;
+/// Marks a hit by one of our own rounds, whose tag is no arrow of the caller's.
+const BY_ROUND: u64 = 8;
 
 /// A shot whose paths are being gathered.
 #[derive(Debug, Clone, Copy)]
@@ -337,10 +337,15 @@ impl ShieldBank {
     }
 
     /// The shield takes this hit, with the damage in its own points. The hit that breaks it is swallowed whole. Call it after
-    /// [`Self::finish`], when all changes and shots of the batch have been worked off; the caller learns of it as a fact.
-    pub fn take(&mut self, id: u32, entry: &ShieldEntry, kind: DamageKind, damage: f32, batch: &mut ShieldBatch) -> Option<ShieldHitResult> {
+    /// [`Self::finish`], when all changes and shots of the batch have been worked off; the caller learns of it as a fact with
+    /// this tag. If nothing was absorbed, the shield is gone or down by now, or there was no damage, and the round flies on.
+    #[allow(clippy::too_many_arguments)]
+    pub fn take(&mut self, id: u32, entry: &ShieldEntry, kind: DamageKind, damage: f32, tag: u32, batch: &mut ShieldBatch) -> Option<ShieldHitResult> {
         let middle = self.get(id)?.volume.local_center;
-        self.absorb(id, NO_TAG, entry.point + middle, entry.share, kind, entry.angle_deg, damage, batch)
+        let facts = batch.facts.len();
+        let hit = self.absorb(id, tag, entry.point + middle, entry.share, kind, entry.angle_deg, damage, batch);
+        batch.facts[facts..].iter_mut().for_each(|fact| fact.primary_u64 |= BY_ROUND << 32);
+        hit
     }
 
     /// All paths of the shot are known: the first shield it enters takes it, no other pays.
@@ -373,7 +378,7 @@ impl ShieldBank {
             batch.refuse_numbers();
         }
         if hit.absorbed {
-            let flags = u64::from(hit.deflected) | u64::from(hit.reflected) << 1 | u64::from(hit.overloaded) << 2 | u64::from(tag == NO_TAG) << 3;
+            let flags = u64::from(hit.deflected) | u64::from(hit.reflected) << 1 | u64::from(hit.overloaded) << 2;
             let [a, b, c] = point.to_array().map(f32::to_bits);
             batch.facts.push(RawEvent { opcode: EVT_SHIELD_HIT, tag_or_bloc: tag, primary_u64: flags << 32 | u64::from(id), a, b, c, d: t.to_bits() });
         }

@@ -371,7 +371,7 @@ fn a_round_of_our_own_fares_as_a_shot_does() {
     let by_round = |w: &mut WorldSim, kind: DamageKind, damage: f32| {
         let mut facts = vec![];
         let mut batch = ShieldBatch::new(&w.balance.shields, &mut facts, None);
-        let hit = w.shields.entry(1, from, to).and_then(|entry| w.shields.take(1, &entry, kind, damage, &mut batch));
+        let hit = w.shields.entry(1, from, to).and_then(|entry| w.shields.take(1, &entry, kind, damage, 4, &mut batch));
         assert_eq!(hit.is_some_and(|h| h.absorbed), !facts.is_empty(), "each hit is told");
         facts.first().copied()
     };
@@ -382,7 +382,7 @@ fn a_round_of_our_own_fares_as_a_shot_does() {
     for (code, damage) in [(0, 20.0), (1, 50.0), (EMP, 60.0), (0, 400.0), (0, 400.0), (0, 400.0)] {
         let (a, b) = (by_command(&mut one, code, damage), by_round(&mut two, DamageKind::from_u8(code as u8).unwrap(), damage));
         assert_eq!(a.map(|e| (e.primary_u64 | 8 << 32, e.a, e.b, e.c, e.d)), b.map(|e| (e.primary_u64, e.a, e.b, e.c, e.d)));
-        assert!(b.is_none_or(|e| e.tag_or_bloc == u32::MAX));
+        assert!(b.is_none_or(|e| e.tag_or_bloc == 4));
         assert_eq!(share(&one, 1), share(&two, 1));
     }
     assert_eq!(share(&two, 1), 0.0, "it broke");
