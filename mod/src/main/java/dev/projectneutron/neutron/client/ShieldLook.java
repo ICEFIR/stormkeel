@@ -200,7 +200,7 @@ final class ShieldLook {
             case RUNE -> shape.rune() + 0.5f * glow;
         };
         float dim = eye.lengthSquared() < 1.0f ? 0.45f : 1.0f; // a hit must not blind the crew
-        float alpha = left * (rest * unrest(weakness, chance, now) + extra * (tile ? 0.35f + 0.65f * rim : 0.8f) + 0.85f * light * dim);
+        float alpha = left * (rest * unrest(weakness, chance, now) + extra * (tile ? 0.35f + 0.65f * rim : 0.8f) + 0.95f * light * dim);
         if (alpha <= NOTHING) {
             return;
         }
@@ -209,7 +209,7 @@ final class ShieldLook {
             corners[i].lerp(middle, 1.0f - size);
             corners[i].y -= drop;
         }
-        put(canvas, seen > 0.0f, paint[patch.kind().ordinal()], Math.min(1.0f, light * light + 0.4f * extra), Math.min(0.9f, alpha));
+        put(canvas, seen > 0.0f, paint[patch.kind().ordinal()], Math.min(1.0f, (tile ? 1.15f * light : light * light) + 0.4f * extra), Math.min(0.9f, alpha));
     }
 
     private static void turn(ShieldShape.Plate plate, float angle, Vector3f place) {

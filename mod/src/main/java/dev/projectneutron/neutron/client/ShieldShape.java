@@ -47,6 +47,11 @@ record ShieldShape(List<Plate> plates, float tile, float rim, float edge, float 
 
     private static ShieldShape plain(int perSide) {
         Builder all = new Builder();
+        ball(all, perSide, 1);
+        return new ShieldShape(all.plates, 0.012f, 0.13f, 0, 0, 0, 0, null);
+    }
+
+    private static void ball(Builder all, int perSide, float radius) {
         for (int side = 0; side < 6; side++) {
             int s = side;
             for (int i = 0; i < perSide; i++) {
@@ -54,12 +59,11 @@ record ShieldShape(List<Plate> plates, float tile, float rim, float edge, float 
                     Vector3f[] c = {onBall(s, i, j, perSide), onBall(s, i + 1, j, perSide), onBall(s, i + 1, j + 1, perSide), onBall(s, i, j + 1, perSide)};
                     all.plate(new String[] {"."}, 1, (u, v) -> {
                         float a = 0.03f + 0.94f * u;
-                        return new Vector3f(c[0]).lerp(c[1], a).lerp(new Vector3f(c[3]).lerp(c[2], a), 0.03f + 0.94f * v);
+                        return new Vector3f(c[0]).lerp(c[1], a).lerp(new Vector3f(c[3]).lerp(c[2], a), 0.03f + 0.94f * v).mul(radius);
                     });
                 }
             }
         }
-        return new ShieldShape(all.plates, 0.012f, 0.13f, 0, 0, 0, 0, null);
     }
 
     private static Vector3f onBall(int side, int i, int j, int perSide) {
@@ -105,36 +109,39 @@ record ShieldShape(List<Plate> plates, float tile, float rim, float edge, float 
             new float[][] {{1.0f, 0.76f, 0.86f}, {1.0f, 0.95f, 0.94f}, {1.0f, 1.0f, 1.0f}});
     }
 
-    // --- Humans: three toothed rings that turn, and light between them like steam ---
+    // --- Humans: three brass rings of an old astrolabe that turn inside each other. The ball between them shows only where it is hit. ---
 
     private static ShieldShape rings() {
         Builder all = new Builder();
-        int pieces = 24;
-        Vector3f[] axes = {new Vector3f(0.1f, 1, 0.05f).normalize(), new Vector3f(1, 0.35f, 0.3f).normalize(), new Vector3f(-0.35f, 0.4f, 1).normalize()};
-        for (int ring = 0; ring < 3; ring++) {
-            Vector3f axis = axes[ring];
-            Vector3f one = new Vector3f(axis).cross(ring == 0 ? new Vector3f(1, 0, 0) : new Vector3f(0, 1, 0)).normalize();
-            Vector3f two = new Vector3f(axis).cross(one);
-            double out = 1.0 - 0.03 * ring;
+        ball(all, 10, 0.99f);
+        int pieces = 48;
+        Vector3f[] axes = {new Vector3f(0.12f, 1, 0.05f).normalize(), new Vector3f(1, 0.3f, 0.35f).normalize(), new Vector3f(-0.45f, 0.35f, 1).normalize()};
+        for (int ring = 0; ring < axes.length; ring++) {
+            // It turns round a line through the ring, so that one sees it turn.
+            Vector3f across = axes[ring];
+            Vector3f one = new Vector3f(across).cross(ring == 0 ? new Vector3f(1, 0, 0) : new Vector3f(0, 1, 0)).normalize();
+            Vector3f two = new Vector3f(across).cross(one);
+            float outer = 0.98f - 0.085f * ring;
+            float inner = outer - 0.055f;
+            float half = 0.085f;
             for (int i = 0; i < pieces; i++) {
                 double from = 2 * Math.PI * i / pieces;
-                all.plate(new String[] {"##  ", "####", i % 3 == 0 ? "RRR#" : "#..#", "####", "##  "}, 4, axis, ring == 1 ? -1 : 1, (u, v) -> {
-                    double a = from + 2 * Math.PI / pieces * u;
-                    return new Vector3f(one).mul((float) (Math.cos(a) * out)).add(new Vector3f(two).mul((float) (Math.sin(a) * out))).add(new Vector3f(axis).mul(0.17f * (v - 0.5f)));
-                });
-            }
-        }
-        for (int band = 0; band < 9; band++) {
-            double low = Math.toRadians(-81 + 18 * band);
-            for (int i = 0; i < 24; i++) {
-                double from = 2 * Math.PI * i / 24;
-                if ((band * 31 + i * 17) % 7 != 0) { // steam has holes
-                    all.plate(new String[] {i % 2 == 0 ? ". " : " .", ".."}, 2, (u, v) -> place(from + 2 * Math.PI / 24 * u, low + Math.toRadians(12) * v, 0.93));
+                Surface[] sides = {
+                    (u, v) -> onRing(one, two, across, from + 2 * Math.PI / pieces * u, outer, half * (2 * v - 1)),
+                    (u, v) -> onRing(one, two, across, from + 2 * Math.PI / pieces * u, inner, half * (2 * v - 1)),
+                    (u, v) -> onRing(one, two, across, from + 2 * Math.PI / pieces * u, inner + (outer - inner) * v, half),
+                    (u, v) -> onRing(one, two, across, from + 2 * Math.PI / pieces * u, inner + (outer - inner) * v, -half)};
+                for (int side = 0; side < sides.length; side++) {
+                    all.plate(side == 0 && i % 6 == 0 ? new String[] {"#", "R", "#"} : new String[] {"#"}, 1, one, ring == 1 ? -1 : 1, sides[side]);
                 }
             }
         }
-        return new ShieldShape(all.plates, 0.006f, 0.08f, 0.07f, 0.16f, 0.3f, 0.02f,
-            new float[][] {{1.0f, 0.78f, 0.42f}, {0.88f, 0.55f, 0.2f}, {1.0f, 0.88f, 0.48f}});
+        return new ShieldShape(all.plates, 0, 0.035f, 0.075f, 0.16f, 0, 0.02f,
+            new float[][] {{1.0f, 0.86f, 0.6f}, {0.92f, 0.62f, 0.24f}, {1.0f, 0.9f, 0.55f}});
+    }
+
+    private static Vector3f onRing(Vector3f one, Vector3f two, Vector3f across, double angle, float radius, float beside) {
+        return new Vector3f(one).mul((float) Math.cos(angle) * radius).fma((float) Math.sin(angle) * radius, two).fma(beside, across);
     }
 
     // --- Dwarves: eight tall shields that overlap, with a lid of six above and below, a rune on each ---
