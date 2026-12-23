@@ -348,6 +348,8 @@ def _sheet(b: Sheet) -> tuple[Json, set[str]]:
     element: Json = {"from": lo, "to": hi, "faces": out}
     if turn["angle"]:
         element["rotation"] = turn | {"origin": pivot}
+    for end in ("from", "to"):
+        element[end] = [round(c, 4) for c in element[end]]
     return element, {skin for skin, _, _ in (b.front, b.back)}
 
 
@@ -720,7 +722,12 @@ def _png(rows: list[list[Pixel]]) -> bytes:
 
 
 def _text(data: Json) -> bytes:
-    return (json.dumps(data, indent=2, ensure_ascii=False) + "\n").encode()
+    """Indented as other data here, but each box of a model on a line of its own: they are many, and nobody edits them."""
+    if "elements" not in data:
+        return (json.dumps(data, indent=2, ensure_ascii=False) + "\n").encode()
+    head = json.dumps({k: v for k, v in data.items() if k != "elements"}, indent=2, ensure_ascii=False)
+    boxes = ",\n".join("    " + json.dumps(e, ensure_ascii=False) for e in data["elements"])
+    return f'{head[:-2]},\n  "elements": [\n{boxes}\n  ]\n}}\n'.encode()
 
 
 def _whole() -> dict[str, bytes]:
