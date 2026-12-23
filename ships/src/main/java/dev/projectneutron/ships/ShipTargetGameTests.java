@@ -58,6 +58,11 @@ public final class ShipTargetGameTests {
         helper.assertTrue(refused == null, "launch: " + refused);
     }
 
+    /** A large one is read first. */
+    private static void flies(GameTestHelper helper, ServerShip ship) {
+        helper.assertTrue(ServerShips.get().fleet(ship.world).carries(ship), "still being read");
+    }
+
     static ShipsForWeapons.Ship target(ServerShip ship) {
         return ServerShips.get().forWeapons().of(ship.host, ship.origin);
     }
@@ -80,6 +85,7 @@ public final class ShipTargetGameTests {
     }
 
     static void agree(GameTestHelper helper, ServerShip ship, int blocks) {
+        flies(helper, ship);
         Set<BlockPos> level = hullInLevel(ship);
         Set<BlockPos> engine;
         try {
@@ -415,11 +421,15 @@ public final class ShipTargetGameTests {
             launch(helper, ship, HOVER);
         }
         Vec3 before = other.pose().position();
-        for (int i = 0; i < 40 * EngineWorld.MAX_COMMANDS; i++) {
-            target(busy).push(Vec3.atLowerCornerOf(busy.origin).add(4, 1, 4), new Vec3(0, i % 2 == 0 ? 1 : -1, 0));
-        }
-        helper.assertTrue(target(other).push(Vec3.atLowerCornerOf(other.origin).add(4, 1, 4), new Vec3(5.0E6, 0, 0)), "push");
         helper.startSequence()
+            .thenWaitUntil(() -> flies(helper, busy))
+            .thenWaitUntil(() -> flies(helper, other))
+            .thenExecute(() -> {
+                for (int i = 0; i < 40 * EngineWorld.MAX_COMMANDS; i++) {
+                    target(busy).push(Vec3.atLowerCornerOf(busy.origin).add(4, 1, 4), new Vec3(0, i % 2 == 0 ? 1 : -1, 0));
+                }
+                helper.assertTrue(target(other).push(Vec3.atLowerCornerOf(other.origin).add(4, 1, 4), new Vec3(5.0E6, 0, 0)), "push");
+            })
             .thenIdle(20)
             .thenExecute(() -> {
                 helper.assertTrue(other.pose().position().x > before.x + 0.5, "it must have been pushed, is at " + other.pose().position() + " and was at " + before);
@@ -457,6 +467,7 @@ public final class ShipTargetGameTests {
         launch(helper, ship, HOVER);
         long[] took = new long[1];
         helper.startSequence()
+            .thenWaitUntil(() -> flies(helper, ship))
             .thenIdle(5)
             .thenExecute(() -> {
                 long start = System.nanoTime();
@@ -489,6 +500,7 @@ public final class ShipTargetGameTests {
         helper.startSequence()
             .thenIdle(5)
             .thenExecute(() -> target(ship).shootAway(hit))
+            .thenWaitUntil(() -> flies(helper, ship))
             .thenIdle(10) // All ships together share what the engine takes in a tick.
             .thenExecute(() -> {
                 int left = hullInLevel(ship).size();

@@ -73,10 +73,11 @@ public final class ServerShips {
     private final Map<ServerPlayer, ShipPlayer> players = new IdentityHashMap<>();
     /** The engine worlds, one per dimension in which a ship has been launched. */
     private final Map<ResourceKey<Level>, ShipFleet> fleets = new LinkedHashMap<>();
-    /** For measurements: nanoseconds of the last tick for finding what was cut off, for the engine's step, and for taking crushed blocks out. */
-    record Spent(long loose, long step, long crushed) {}
+    /** For measurements: nanoseconds of the last tick for finding what was cut off, for reading hulls and how much of that went into the engine, for the engine's step, and for taking crushed blocks out. */
+    record Spent(long loose, long read, long inserted, long step, long crushed) {}
 
-    Spent spent = new Spent(0, 0, 0);
+    Spent spent = new Spent(0, 0, 0, 0, 0);
+    private final HullBlocks.Budget readingBudget = new HullBlocks.Budget();
     private final ShipTargets targets = new ShipTargets(this);
     private final MinecraftServer server;
     private ShipHostLevel host;
@@ -310,14 +311,17 @@ public final class ServerShips {
         return server.overworld().getGameTime();
     }
 
-    /** Lets the engine move the ship from the next tick on. Gives the reason if the engine refuses it; then it stands still. */
+    /**
+     * Lets the engine move the ship from the next tick on, or a large one as soon as its blocks are read. Gives the reason if
+     * that cannot be; then it stands still.
+     */
     @Nullable
     public String launch(ServerShip ship, Course course) {
         if (ships.get(ship.id) != ship || ship.removal != null) {
             return "this ship is gone"; // Or on its way out: nobody sees it any more.
         }
         String closed = openFleet(ship.world);
-        return closed != null ? closed : fleets.get(ship.world).launch(ship, course);
+        return closed != null ? closed : fleets.get(ship.world).launch(ship, course, ships.values(), tick());
     }
 
     /** What would stop any launch in this dimension now, or null. Asked before somebody builds a ship for nothing. */
@@ -330,7 +334,7 @@ public final class ServerShips {
     @Nullable
     private String openFleet(ResourceKey<Level> dimension) {
         try {
-            fleets.computeIfAbsent(dimension, world -> new ShipFleet());
+            fleets.computeIfAbsent(dimension, world -> new ShipFleet(readingBudget));
             return null;
         } catch (LinkageError | IllegalStateException | UnsupportedOperationException missing) { // No library for this machine, or an old one.
             NeutronShips.LOGGER.error("The ship engine cannot start", missing);
@@ -397,6 +401,7 @@ public final class ServerShips {
         long start = System.nanoTime();
         dropLoose();
         long loose = System.nanoTime();
+        readingBudget.nextTick();
         for (ShipFleet fleet : fleets.values()) {
             String failure = fleet.step(ships.values(), tick());
             if (failure != null) {
@@ -409,7 +414,8 @@ public final class ServerShips {
         }
         long moved = System.nanoTime();
         fleets.values().forEach(this::applyDamage);
-        spent = new Spent(loose - start, moved - loose, System.nanoTime() - moved);
+        long read = fleets.values().stream().mapToLong(fleet -> fleet.spentReading).sum();
+        spent = new Spent(loose - start, read, fleets.values().stream().mapToLong(fleet -> fleet.spentInserting).sum(), moved - loose - read, System.nanoTime() - moved);
         players.values().removeIf(ShipPlayer::isGone);
         List.copyOf(players.values()).forEach(ShipPlayer::tick);
         EntityTraffic.tick(this);

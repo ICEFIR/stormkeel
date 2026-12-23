@@ -22,106 +22,250 @@ import net.minecraft.world.level.chunk.LevelChunkSection;
  * that hang together by their faces. A real ship can have more pieces, held by stairs, a chest or a rope, or left so by a
  * hit. The largest goes to the engine; the others fly along in the level, but neither weigh anything nor collide.
  *
- * @param mass in kilograms
+ * <p>A flagship is too large to be read in one tick, so this goes on bit by bit, see {@link Budget}. What is shot away in
+ * the meantime has to be told to the engine afterwards. Any other change may be seen or not, as if made in flight.
  */
-record HullBlocks(List<EngineWorld.Material> materials, EngineWorld.Blocks blocks, double mass) {
-    static HullBlocks of(ServerShip ship) {
-        List<EngineWorld.Material> materials = new ArrayList<>();
-        byte[] cells = read(ship, materials);
-        BitSet joined = largestPiece(ship, cells);
-        EngineWorld.Blocks blocks = new EngineWorld.Blocks();
-        int wide = ship.size.getX();
-        int deep = ship.size.getZ();
-        double mass = 0;
-        for (int cell = joined.nextSetBit(0); cell >= 0; cell = joined.nextSetBit(cell + 1)) {
-            blocks.add(cell % wide, cell / wide / deep, cell / wide % deep, cells[cell] & 0xff);
-            mass += materials.get((cells[cell] & 0xff) - 1).kg();
+final class HullBlocks {
+    /**
+     * How much may be read in one tick, for all ships together. Counted in steps and not in time, so that a ship is ready
+     * in the same tick on every machine. A step is about the work of looking at one cell.
+     */
+    static final class Budget {
+        static final int PER_TICK = 120_000;
+        /** So little that it is read at once, even if a large ship has used up the tick. The next ones make up for it. */
+        private static final int SMALL = 20_000;
+        private int left = PER_TICK;
+
+        void nextTick() {
+            left = Math.min(PER_TICK, left + PER_TICK);
         }
-        return new HullBlocks(materials, blocks, mass);
+
+        private boolean allows(HullBlocks hull) {
+            return left > 0 || hull.most <= SMALL && left > -PER_TICK;
+        }
+    }
+
+    /** What the steps cost, in the time of looking at one cell. */
+    private static final int JOIN = 3;
+    private static final int LIST = 1;
+    private static final int EMPTY_SECTION = 8;
+
+    private final ServerShip ship;
+    private final List<ChunkPos> chunks;
+    private final int wide;
+    private final int layer;
+    /** The most steps that all of it can take. */
+    private final int most;
+
+    // First, section by section: the place of each cell's material in the list, from 1, or 0 where the engine knows no block.
+    private final byte[] cells;
+    private final List<EngineWorld.Material> materials = new ArrayList<>();
+    private final Map<HullMaterial, Byte> numbers = new HashMap<>();
+    private final Map<BlockState, Byte> known = new IdentityHashMap<>();
+    private int chunk;
+    private int section;
+
+    // Then what hangs together. All cells in the order in which they are found, so each piece is one stretch of the list.
+    private final BitSet left;
+    private final IntArrayList found = new IntArrayList();
+    private int next;
+    private int searchedTo;
+    private int pieceStart;
+    private int largestStart;
+    private int largestEnd;
+
+    // At last the blocks of the largest piece, in the order of their cells.
+    private final BitSet largest;
+    private int marked = -1;
+    private int listed;
+    private EngineWorld.Blocks blocks;
+    private double mass;
+    private boolean read;
+
+    HullBlocks(ServerShip ship) {
+        this.ship = ship;
+        chunks = ship.chunks();
+        wide = ship.size.getX();
+        layer = wide * ship.size.getZ();
+        most = mostSteps(ship);
+        cells = new byte[layer * ship.size.getY()];
+        left = new BitSet(cells.length);
+        largest = new BitSet(cells.length);
+    }
+
+    /** From the size of the ship alone. Most ships are hollow and take far less. */
+    static int mostSteps(ServerShip ship) {
+        long cells = (long) ship.size.getX() * ship.size.getY() * ship.size.getZ();
+        return (int) Math.min(Integer.MAX_VALUE, cells * (3 + JOIN + LIST));
+    }
+
+    int mostSteps() {
+        return most;
+    }
+
+    /** Reads on as far as the budget of this tick goes. */
+    void read(Budget budget) {
+        while (!read && budget.allows(this)) {
+            budget.left -= readOn();
+        }
     }
 
     /**
-     * The place of each cell's material in the list, from 1, or 0 where the engine knows no block. A parked flagship is read
-     * within one tick when something comes near, so this goes by section, and asks each kind of block only once.
+     * All is read, and the engine may have it now. It takes all blocks in one go, so a large ship goes in before anything else
+     * is read in a tick, and takes all of that tick.
+     *
+     * @param first whether nothing has been read in this tick yet
      */
-    private static byte[] read(ServerShip ship, List<EngineWorld.Material> materials) {
-        byte[] cells = new byte[ship.size.getX() * ship.size.getY() * ship.size.getZ()];
-        Map<HullMaterial, Byte> numbers = new HashMap<>();
-        Map<BlockState, Byte> known = new IdentityHashMap<>();
+    boolean isReady(Budget budget, boolean first) {
+        if (!read || !budget.allows(this) || !first && most > Budget.SMALL) {
+            return false;
+        }
+        budget.left -= Math.min(Budget.PER_TICK, blocks.count() * LIST);
+        return true;
+    }
+
+    boolean isRead() {
+        return read;
+    }
+
+    List<EngineWorld.Material> materials() {
+        return materials;
+    }
+
+    EngineWorld.Blocks blocks() {
+        return blocks;
+    }
+
+    /** In kilograms. */
+    double mass() {
+        return mass;
+    }
+
+    /** Whether the engine gets a block here. Only once all is read. */
+    boolean has(BlockPos cell) {
+        return largest.get(cell.getY() * layer + cell.getZ() * wide + cell.getX());
+    }
+
+    /** One small part of the work. Gives the steps it took. */
+    private int readOn() {
+        if (chunk < chunks.size()) {
+            return readSection();
+        }
+        if (marked < 0) {
+            return join();
+        }
+        return list();
+    }
+
+    private int readSection() {
+        ChunkPos at = chunks.get(chunk);
+        LevelChunk from = ship.host.getChunk(at.x, at.z);
+        BlockPos far = ship.origin.offset(ship.size).offset(-1, -1, -1);
+        int first = from.getSectionIndex(ship.origin.getY());
+        LevelChunkSection blocks = from.getSection(first + section);
+        int low = SectionPos.sectionToBlockCoord(from.getSectionYFromSectionIndex(first + section));
+        if (first + ++section > from.getSectionIndex(far.getY())) {
+            section = 0;
+            chunk++;
+        }
+        if (blocks.hasOnlyAir()) {
+            return EMPTY_SECTION;
+        }
+        int steps = 0;
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
-        for (ChunkPos at : ship.chunks()) {
-            LevelChunk chunk = ship.host.getChunk(at.x, at.z);
-            for (int i = 0; i < chunk.getSectionsCount(); i++) {
-                LevelChunkSection section = chunk.getSection(i);
-                if (section.hasOnlyAir()) {
-                    continue;
-                }
-                int low = SectionPos.sectionToBlockCoord(chunk.getSectionYFromSectionIndex(i));
-                for (int cell = 0; cell < 4096; cell++) {
-                    BlockState state = section.getBlockState(cell & 15, cell >> 8, cell >> 4 & 15);
-                    if (state.isAir()) {
-                        continue;
-                    }
-                    pos.set(at.getMinBlockX() + (cell & 15), low + (cell >> 8), at.getMinBlockZ() + (cell >> 4 & 15));
-                    Byte number = known.get(state);
-                    if (number == null) {
-                        number = isHull(state, ship.host, pos) ? numbers.computeIfAbsent(HullMaterial.of(state), material -> {
-                            materials.add(material.toEngine());
-                            return (byte) materials.size();
-                        }) : 0;
-                        if (!state.getBlock().hasDynamicShape()) {
-                            known.put(state, number);
-                        }
-                    }
+        for (int y = Math.max(low, ship.origin.getY()); y <= Math.min(low + 15, far.getY()); y++) {
+            for (int z = Math.max(at.getMinBlockZ(), ship.origin.getZ()); z <= Math.min(at.getMaxBlockZ(), far.getZ()); z++) {
+                for (int x = Math.max(at.getMinBlockX(), ship.origin.getX()); x <= Math.min(at.getMaxBlockX(), far.getX()); x++) {
+                    steps++;
+                    BlockState state = blocks.getBlockState(x & 15, y & 15, z & 15);
+                    byte number = state.isAir() ? 0 : numberOf(state, pos.set(x, y, z));
                     if (number != 0) {
-                        cells[((pos.getY() - ship.origin.getY()) * ship.size.getZ() + pos.getZ() - ship.origin.getZ()) * ship.size.getX()
-                            + pos.getX() - ship.origin.getX()] = number;
+                        int cell = (y - ship.origin.getY()) * layer + (z - ship.origin.getZ()) * wide + x - ship.origin.getX();
+                        cells[cell] = number;
+                        left.set(cell);
+                        steps++;
                     }
                 }
             }
         }
-        return cells;
+        return steps;
     }
 
-    private static BitSet largestPiece(ServerShip ship, byte[] cells) {
-        int wide = ship.size.getX();
-        int layer = wide * ship.size.getZ();
-        BitSet left = new BitSet(cells.length);
-        for (int cell = 0; cell < cells.length; cell++) {
-            if (cells[cell] != 0) {
-                left.set(cell);
+    /** Each kind of block is asked only once, if its shape does not depend on where it is. */
+    private byte numberOf(BlockState state, BlockPos pos) {
+        Byte number = known.get(state);
+        if (number == null) {
+            number = isHull(state, ship.host, pos) ? numbers.computeIfAbsent(HullMaterial.of(state), material -> {
+                materials.add(material.toEngine());
+                return (byte) materials.size();
+            }) : 0;
+            if (!state.getBlock().hasDynamicShape()) {
+                known.put(state, number);
             }
         }
-        BitSet largest = new BitSet();
-        IntArrayList open = new IntArrayList();
-        for (int start = left.nextSetBit(0); start >= 0 && left.cardinality() > largest.cardinality(); start = left.nextSetBit(start)) {
-            BitSet piece = new BitSet(cells.length);
-            left.clear(start);
-            open.add(start);
-            while (!open.isEmpty()) {
-                int cell = open.popInt();
-                piece.set(cell);
-                int x = cell % wide;
-                int z = cell % layer / wide;
-                visit(left, open, cell - 1, x > 0);
-                visit(left, open, cell + 1, x < wide - 1);
-                visit(left, open, cell - wide, z > 0);
-                visit(left, open, cell + wide, z < ship.size.getZ() - 1);
-                visit(left, open, cell - layer, cell >= layer);
-                visit(left, open, cell + layer, cell + layer < cells.length);
-            }
-            if (piece.cardinality() > largest.cardinality()) {
-                largest = piece;
-            }
-        }
-        return largest;
+        return number;
     }
 
-    private static void visit(BitSet left, IntArrayList open, int cell, boolean inside) {
+    private int join() {
+        int steps = 0;
+        for (; steps < 1024 && next < found.size(); steps++) {
+            int cell = found.getInt(next++);
+            int x = cell % wide;
+            int inLayer = cell % layer;
+            visit(cell - 1, x > 0);
+            visit(cell + 1, x < wide - 1);
+            visit(cell - wide, inLayer >= wide);
+            visit(cell + wide, inLayer < layer - wide);
+            visit(cell - layer, cell >= layer);
+            visit(cell + layer, cell + layer < cells.length);
+        }
+        if (next == found.size()) {
+            if (next - pieceStart > largestEnd - largestStart) {
+                largestStart = pieceStart;
+                largestEnd = next;
+            }
+            pieceStart = next;
+            // The cells before the start of the last piece are all found, so this never looks twice at the same.
+            int start = left.nextSetBit(searchedTo);
+            if (start < 0) {
+                marked = largestStart;
+            } else {
+                searchedTo = start;
+                visit(start, true);
+            }
+        }
+        return Math.max(1, steps) * JOIN;
+    }
+
+    private void visit(int cell, boolean inside) {
         if (inside && left.get(cell)) {
             left.clear(cell);
-            open.add(cell);
+            found.add(cell);
         }
+    }
+
+    private int list() {
+        int steps = 0;
+        for (; steps < 1024 && marked < largestEnd; steps++) {
+            largest.set(found.getInt(marked++));
+        }
+        if (steps > 0) {
+            return steps;
+        }
+        if (blocks == null) {
+            blocks = new EngineWorld.Blocks(largestEnd - largestStart);
+        }
+        for (; steps < 1024; steps++) {
+            int cell = largest.nextSetBit(listed);
+            if (cell < 0) {
+                read = true;
+                break;
+            }
+            mass += materials.get((cells[cell] & 0xff) - 1).kg();
+            blocks.add(cell % wide, cell / layer, cell % layer / wide, cells[cell] & 0xff);
+            listed = cell + 1;
+        }
+        return Math.max(1, steps) * LIST;
     }
 
     /** Whether the engine knows of a block like this. */
