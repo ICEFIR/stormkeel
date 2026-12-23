@@ -64,6 +64,8 @@ if __name__ == "__main__":
         file.write_text("\n".join(ids()) + "\n")
     else:
         rows = answers(Path(f"{file}.out").read_text().splitlines())
+        if lost := sorted(set(ids()) - {state.partition("[")[0] for state in rows}):
+            sys.exit(f"none of the states that the game named is known here, a property is missing in the table: {', '.join(lost)}")
         kept = {"asked": dict(sorted(Counter(state.partition("[")[0] for state in rows).items())), "answers": packed(rows)}
         KEPT.write_text("{" + ",".join(f"\n{json.dumps(part)}: {{\n" + ",\n".join(f"{json.dumps(k)}: {json.dumps(v)}" for k, v in table.items()) + "\n}" for part, table in kept.items()) + "\n}\n")
         print(f"{KEPT.name}: {len(rows)} states of {len(kept['asked'])} blocks, {len(kept['answers'])} answers")
