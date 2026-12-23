@@ -72,7 +72,7 @@ public record TankModel(int blocks, BlockModel shape) implements IUnbakedGeometr
 
     /** Which way the picture's right runs on a side. Above and below, the water crosses a lying tube. */
     static Direction right(Direction side, Direction.Axis tube) {
-        return side.getAxis() == Direction.Axis.Y && tube == Direction.Axis.Z ? Direction.NORTH : PictureModel.right(side);
+        return side.getAxis() == Direction.Axis.Y && tube == Direction.Axis.Z ? side == Direction.UP ? Direction.NORTH : Direction.SOUTH : PictureModel.right(side);
     }
 
     static Direction down(Direction side, Direction.Axis tube) {
