@@ -394,6 +394,7 @@ pub(crate) mod tests {
             .unwrap();
         w.pose_history.record_pose(1, 1, Vec3::ONE, Vec3::ONE, 8.0);
         w.missiles.spawn(missile());
+        crate::flights::tests::one_in_the_air(&mut w);
         w
     }
 

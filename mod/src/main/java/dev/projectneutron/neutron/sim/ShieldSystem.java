@@ -687,7 +687,7 @@ final class ShieldSystem {
             if (space.level == level && space.motion != null) {
                 findNear(space, start, end);
                 for (Shield shield : near) {
-                    visit.near(shield.id, ShieldWay.seen(space.motion, shield.center, start, end));
+                    visit.near(shield.id, shield.radius, ShieldWay.seen(space.motion, shield.center, start, end));
                 }
             }
         }

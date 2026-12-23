@@ -1,0 +1,6 @@
+{
+  "values": {
+    "minecraft:iron_block": { "material": 2 },
+    "neutron:riveted_iron": { "material": 2 }
+  }
+}
