@@ -1,6 +1,7 @@
 package dev.projectneutron.neutron.client;
 
 import dev.projectneutron.neutron.net.NeutronShieldsPayload;
+import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
 import java.util.ArrayDeque;
@@ -54,6 +55,9 @@ final class ShieldLook {
     private final Vector3f middle = new Vector3f();
     private final Vector3f flat = new Vector3f();
     private final Vector3f out = new Vector3f();
+    private final Quaternionf turned = new Quaternionf();
+    private Vector3f turnedAxis;
+    private float turnedAngle;
     private final Vector3f[] corners = {new Vector3f(), new Vector3f(), new Vector3f(), new Vector3f()};
 
     /** @param rises whether players see it come up, or it was there before they came */
@@ -189,6 +193,9 @@ final class ShieldLook {
         float light = struck;
         float glow = 0.0f;
         for (Hit hit : hits) {
+            if (hit.towards.dot(flat) <= 0.0f) {
+                continue; // neither the wave nor the glow gets a quarter round the ball
+            }
             float away = away(hit.towards, flat);
             light = Math.max(light, wave(away, (now - hit.at) / HIT_S) * (0.75f + 0.25f * chance));
             glow = Math.max(glow, Math.max(0.0f, 1.0f - away / 1.1f) * (1.0f - (now - hit.at) / GLOW_S));
@@ -219,14 +226,24 @@ final class ShieldLook {
         put(canvas, seen > 0.0f, paint[patch.kind().ordinal()], Math.min(1.0f, (tile ? 1.15f * light : light * light) + 0.4f * extra), Math.min(0.9f, alpha));
     }
 
-    private static void turn(ShieldShape.Plate plate, float angle, Vector3f place) {
-        if (plate.axis() != null) {
-            place.rotateAxis(angle, plate.axis().x, plate.axis().y, plate.axis().z);
+    private void turn(ShieldShape.Plate plate, float angle, Vector3f place) {
+        if (plate.axis() == null) {
+            return;
         }
+        if (plate.axis() != turnedAxis || angle != turnedAngle) { // hundreds of plates turn as one
+            turnedAxis = plate.axis();
+            turnedAngle = angle;
+            turned.rotationAxis(angle, turnedAxis);
+        }
+        place.rotate(turned);
     }
 
-    private static float away(Vector3f one, Vector3f other) {
-        return (float) Math.acos(Math.max(-1.0f, Math.min(1.0f, one.dot(other))));
+    /** The angle between two directions, a ten-thousandth off at most: every piece asks every hit, and `Math.acos` took most of the time of a frame. */
+    static float away(Vector3f one, Vector3f other) {
+        float cos = one.dot(other);
+        float x = Math.min(1.0f, Math.abs(cos));
+        float angle = (float) Math.sqrt(1.0f - x) * (1.5707288f + x * (-0.2121144f + x * (0.0742610f - 0.0187293f * x)));
+        return cos < 0.0f ? (float) Math.PI - angle : angle;
     }
 
     /** A weak shield flickers slowly. */

@@ -227,7 +227,7 @@ record ShieldShape(List<Plate> plates, float tile, float rim, float edge, float 
             plate(rows, longest, tallest, null, 1, surface);
         }
 
-        /** Equal pixels side by side become one piece, up to `longest` of them, and the same piece in the rows below too, up to `tallest` rows. */
+        /** Equal pixels side by side become one piece, up to `longest` of them, and so do the rows below that begin and end it at the same places, up to `tallest`. */
         void plate(String[] rows, int longest, int tallest, @Nullable Vector3f axis, int way, Surface surface) {
             List<Patch> made = new ArrayList<>();
             Vector3f sum = new Vector3f();
@@ -243,7 +243,7 @@ record ShieldShape(List<Plate> plates, float tile, float rim, float edge, float 
                     }
                     if (what != ' ' && !taken[row][from]) {
                         int below = row + 1;
-                        while (below < rows.length && below - row < tallest && isFree(rows[below], taken[below], from, to, what)) {
+                        while (below < rows.length && below - row < tallest && isSame(rows[row], rows[below], taken[below], from, to)) {
                             Arrays.fill(taken[below], from, to, true);
                             below++;
                         }
@@ -257,7 +257,11 @@ record ShieldShape(List<Plate> plates, float tile, float rim, float edge, float 
                             corners = new Vector3f[] {corners[3], corners[2], corners[1], corners[0]};
                             out.negate();
                         }
-                        made.add(new Patch(patches++, what == '#' ? Kind.EDGE : what == 'R' ? Kind.RUNE : Kind.TILE, corners, middle, out.normalize()));
+                        out.normalize();
+                        for (Vector3f corner : corners) { // four places on a ball are bent: seen along it, half of the piece would turn its back
+                            corner.fma(-out.dot(new Vector3f(corner).sub(middle)), out);
+                        }
+                        made.add(new Patch(patches++, what == '#' ? Kind.EDGE : what == 'R' ? Kind.RUNE : Kind.TILE, corners, middle, out));
                         sum.add(middle);
                     }
                     from = to;
@@ -266,13 +270,16 @@ record ShieldShape(List<Plate> plates, float tile, float rim, float edge, float 
             plates.add(new Plate(sum.normalize(), axis, way, List.copyOf(made)));
         }
 
-        private static boolean isFree(String line, boolean[] taken, int from, int to, char what) {
+        /** A piece out of the middle of a longer line would leave crumbs beside it. */
+        private static boolean isSame(String line, String below, boolean[] taken, int from, int to) {
+            char what = line.charAt(from);
             for (int x = from; x < to; x++) {
-                if (line.charAt(x) != what || taken[x]) {
+                if (below.charAt(x) != what || taken[x]) {
                     return false;
                 }
             }
-            return true;
+            return (from == 0 || line.charAt(from - 1) == what || below.charAt(from - 1) != what)
+                && (to == line.length() || line.charAt(to) == what || below.charAt(to) != what);
         }
     }
 }

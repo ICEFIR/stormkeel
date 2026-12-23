@@ -167,7 +167,7 @@ class ShieldSyncTest {
         }
         sync.hit(Hit.of(9, way), 30);
         sync.hit(Hit.of(10, way), -4);
-        sync.hit(Hit.of(11, way), NeutronShieldsPayload.SEEN_FROM + 1);
+        sync.hit(Hit.of(11, way), NeutronShieldsPayload.SEEN_FROM);
         assertTrue(tick(100_000));
         assertEquals(NeutronShieldsPayload.MAX_HITS, last.hits().size());
         assertEquals(List.of(10, 9, 1), last.hits().stream().map(Hit::id).distinct().limit(3).toList());

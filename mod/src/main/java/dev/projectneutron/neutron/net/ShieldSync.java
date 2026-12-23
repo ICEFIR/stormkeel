@@ -69,7 +69,7 @@ public final class ShieldSync {
      * @param away how far the player is from the shield, below 0 inside it. If not all find room, the nearest do.
      */
     public void hit(Hit hit, double away) {
-        if (away <= NeutronShieldsPayload.SEEN_FROM && known.containsKey(hit.id())) {
+        if (away < NeutronShieldsPayload.SEEN_FROM && known.containsKey(hit.id())) {
             hits.add(new Candidate(hit, away));
         }
     }

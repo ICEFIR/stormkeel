@@ -148,6 +148,15 @@ class ShieldLookTest {
         }
     }
 
+    @Test
+    void anglesAreRightWithoutTheSlowWay() {
+        for (int i = 0; i <= 1800; i++) {
+            double angle = Math.toRadians(i / 10.0);
+            assertEquals(angle, ShieldLook.away(new Vector3f(1, 0, 0), new Vector3f((float) Math.cos(angle), (float) Math.sin(angle), 0)), 5.0e-4);
+        }
+        assertEquals(0, ShieldLook.away(new Vector3f(1.0000001f, 0, 0), new Vector3f(1.0000001f, 0, 0)), 1.0e-3, "rounding may make a direction too long");
+    }
+
     private static double area(ShieldShape shape) {
         return shape.plates().stream().flatMap(plate -> plate.patches().stream()).map(ShieldShape.Patch::corners)
             .mapToDouble(c -> 0.5 * new Vector3f(c[2]).sub(c[0]).cross(new Vector3f(c[3]).sub(c[1])).length()).sum();
