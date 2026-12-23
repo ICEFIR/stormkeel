@@ -1140,25 +1140,65 @@ def _forged_field() -> list[str]:
     return g.rows()
 
 
-def forged_plate(joined: int, base) -> Tile:
-    """A plate of any size with one faintly lit and one dark edge, and nothing between its blocks. Hands and ropes have worn it brighter at
-    its corners only: a mark inside every block would run along a rod like stitches."""
-    faint = _metal_inks(base, (0.60, 0.95, 1.0, 1.045, 1.42))
-    edge = _metal_inks(base, (0.58, 0.80, 1.0, 1.12, 1.34)) | {"w": rgba(tuple(1.58 * c for c in base))}
+FINE = 32   # pixels a side of the forged metals and planks, the standard (D-084)
+
+
+def _tones(base, rows: list[list[float]]) -> Tile:
+    """A tile from how bright each pixel is against `base`; shadows lean a little to blue, lights to red."""
+    def ink(k: float) -> RGBA:
+        lean = max(-0.03, min(0.02, 0.07 * (k - 1)))
+        return rgba((base[0] * k * (1 + lean), base[1] * k, base[2] * k * (1 - lean)))
+    known: dict[float, RGBA] = {}
+    return _drawn([[known.setdefault(k, known.get(k) or ink(k)) for k in row] for row in rows])
+
+
+# Faint long strokes of hammer and brush: x, y, length and tone. They lead over the edge of the tile and stay clear of each other.
+STROKES = ((2, 6, 13, 1.03), (19, 3, 9, 0.97), (24, 11, 14, 1.025), (7, 13, 9, 0.97), (13, 19, 11, 1.03), (28, 22, 11, 0.975), (4, 26, 12, 1.025), (20, 28, 8, 0.97), (11, 9, 5, 0.98), (17, 24, 5, 1.02))
+
+
+def _brushed(strokes=STROKES) -> list[list[float]]:
+    out = [[1.0] * FINE for _ in range(FINE)]
+    for x, y, long, tone in strokes:
+        for i in range(long):
+            out[y][(x + i) % FINE] = round(1 + (tone - 1) * (0.5 if i in (0, long - 1) else 1), 4)
+    return out
+
+
+# From the edge inwards: one bright or dark line, and two soft steps into the plate.
+EDGES = {"up": (1.36, 1.12, 1.04), "left": (1.14, 1.05, 1.02), "right": (0.80, 0.93, 0.975), "down": (0.58, 0.82, 0.93)}
+WORN = 1.56   # where hands and ropes have rubbed the edge bright
+
+
+def _forged(joined: int) -> list[list[float]]:
+    out = _brushed()
     up, right, _, left = (not joined >> i & 1 for i in range(4))
-    rows = _forged_field()
-    out = [[faint[k] for k in row] for row in rows]
-    for y in range(N):
-        for x in range(N):
-            depth, side = _edge(joined, x, y)
-            if depth == 0:
-                out[y][x] = edge[{"up": "e", "left": "d", "right": "b", "down": "a"}[side]]
+    for y in range(FINE):
+        for x in range(FINE):
+            depth, side = _edge(joined, x, y, FINE)
+            if depth < 3:
+                out[y][x] = EDGES[side][depth]
                 along = x if side in ("up", "down") else y
-                if side in ("up", "left") and up and (left and 0 < along < 11 or side == "up" and right and 9 < along < 15):
-                    out[y][x] = edge["w"]
-            elif depth == 1:
-                out[y][x] = edge[{"up": "d", "left": "c", "right": "c", "down": "b"}[side]]
-    return _drawn(out)
+                if depth == 0 and up and (side in ("up", "left") and left and 0 < along < 20 or side == "up" and right and 20 < along < 30):
+                    out[y][x] = WORN
+    return out
+
+
+def _knob(out: list[list[float]], cx: float, cy: float, r: float, high: float) -> None:
+    """A round head, lit from the upper left, in a soft shadow to the lower right."""
+    for y in range(FINE):
+        for x in range(FINE):
+            dx, dy = x + 0.5 - cx, y + 0.5 - cy
+            d, slant = math.hypot(dx, dy), (dx + dy) / (1.414 * r)
+            if d <= r:
+                out[y][x] = round(max(0.7, 1 + high * (0.55 - 1.1 * slant)), 3)
+            elif math.hypot(dx - 1, dy - 1) <= r:
+                out[y][x] = round(out[y][x] * 0.74, 3)
+
+
+def forged_plate(joined: int, base) -> Tile:
+    """A plate of any size with one thin lit and one thin dark edge, and nothing between its blocks. Hands and ropes have worn it brighter at
+    its corners only: a mark inside every block would run along a rod like stitches."""
+    return _tones(base, _forged(joined))
 
 
 def forged_steel(joined: int, temper: str = "plain") -> Tile:
@@ -1167,25 +1207,18 @@ def forged_steel(joined: int, temper: str = "plain") -> Tile:
 
 def forged_riveted(joined: int, base) -> Tile:
     """The same with a rivet on each block along its edges; a strip one block wide has a single row, and a block alone, such as a tooth, none."""
-    px, inks = forged_plate(joined, base).pixels(), _metal_inks(base, (0.62, 0.82, 1.0, 1.2, 1.5))
+    out = _forged(joined)
     up, right, down, left = (not joined >> i & 1 for i in range(4))
     if (up or right or down or left) and not (up and right and down and left):
-        x = 6 if left == right else 3 if left else 10
-        y = 6 if up == down else 3 if up else 10
-        for a, b, ink in ((0, 0, "e"), (1, 0, "d"), (0, 1, "d"), (1, 1, "b"), (2, 1, "a"), (1, 2, "a"), (2, 2, "a")):
-            px[y + b][x + a] = inks[ink]
-    return _drawn(px)
+        _knob(out, 16 if left == right else 8 if left else 24, 16 if up == down else 8 if up else 24, 3.0, 0.55)
+    return _tones(base, out)
 
 
 def bolted(joined: int, base) -> Tile:
     """A plate with one broad bolt head on each block, for the rings where a door or a flange is held."""
-    px, inks = forged_plate(joined, base).pixels(), _metal_inks(base, (0.60, 0.80, 1.0, 1.25, 1.6))
-    for y in range(6):
-        for x in range(6):
-            if (x, y) in ((0, 0), (5, 0), (0, 5), (5, 5)):
-                continue
-            px[5 + y][5 + x] = inks["a" if x == 5 or y == 5 else "e" if x == 0 or y == 0 else "d"]
-    return _drawn(px)
+    out = _forged(joined)
+    _knob(out, 16, 16, 6.2, 0.34)
+    return _tones(base, out)
 
 
 def gun_plate(joined: int, base) -> Tile:
@@ -1223,40 +1256,40 @@ def gun_slope_end(base) -> Tile:
     return _drawn(out)
 
 
+GRAIN = ((3, 7, 15, 1.03), (21, 12, 13, 1.025), (29, 5, 8, 0.98), (8, 17, 10, 0.97), (24, 21, 12, 0.965), (5, 25, 9, 0.975))
+
+
 def strake(butt: bool, base, upright: bool = False) -> Tile:
     """One block of a long plank on a hull or a wall. Nothing is joined: its ends are open, and where a plank ends stands a `butt`."""
-    inks = _metal_inks(base, (0.58, 0.86, 1.0, 1.08, 1.34))
-    g = Grid("c").box((0, 16), (0, 1), "d").box((0, 16), (15, 16), "a").box((0, 16), (14, 15), "b")
-    for x, y, long in ((2, 5, 6), (10, 9, 5), (15, 5, 3), (4, 11, 4)):
-        g.box((x, x + long), (y, y + 1), "l" if y < 10 else "k")
-    inks |= {"l": rgba(tuple(1.035 * c for c in base)), "k": rgba(tuple(0.955 * c for c in base))}
+    out = _brushed(GRAIN)
+    for y, tone in ((0, 1.12), (1, 1.05), (2, 1.02), (29, 0.95), (30, 0.84), (31, 0.58)):
+        out[y] = [tone] * FINE
     if butt:
-        g.box((0, 1), (1, 15), "a").box((1, 2), (1, 14), "e")
-        for y in (4, 10):
-            g.box((3, 5), (y, y + 2), "e").dots("a", (5, y + 2), (4, y + 2), (5, y + 1)).dots("d", (4, y + 1))
-    rows = g.rows()
-    return Tile(["".join(c) for c in zip(*rows)] if upright else rows, inks)
+        for y in range(1, 31):
+            out[y][0], out[y][1], out[y][2] = 0.60, 1.24, 1.06
+        for y in (9, 22):
+            _knob(out, 8, y, 2.6, 0.5)
+    return _tones(base, [list(c) for c in zip(*out)] if upright else out)
 
 
 def forged_hoop(joined: int, base, rivets: bool) -> Tile:
     """A band about a barrel, bordered only where it ends along the barrel; `joined` says so for each side."""
-    inks = _metal_inks(base, (0.52, 0.80, 1.0, 1.16, 1.50)) | {"r": rgba(tuple(1.75 * c for c in base)), "s": rgba(tuple(2.4 * c for c in base))}
-    g = Grid("c")
-    ends = [s for i, s in enumerate(("up", "right", "down", "left")) if not joined >> i & 1]
-    for side in ends:
+    out = _brushed()
+    for i, side in enumerate(("up", "right", "down", "left")):
+        if joined >> i & 1:
+            continue
         lit = side in ("up", "left")
-        for depth, ink in enumerate("ed" if lit else "ab"):
-            at = {"up": ((0, N), (depth, depth + 1)), "down": ((0, N), (N - 1 - depth, N - depth)), "left": ((depth, depth + 1), (0, N)), "right": ((N - 1 - depth, N - depth), (0, N))}[side]
-            g.box(*at, ink)
-        if rivets:
-            for along in (3, 11):
-                k = 4 if lit else N - 6
-                x, y = (along, k) if side in ("up", "down") else (k, along)
-                g.box((x, x + 3), (y, y + 3), "a").box((x, x + 2), (y, y + 2), "r").dots("s", (x, y))
-        else:   # a turned groove beside the border
-            k = 4 if lit else N - 5
-            g.box(*(((0, N), (k, k + 1)) if side in ("up", "down") else ((k, k + 1), (0, N))), "b")
-    return Tile(g.rows(), inks)
+        lines = dict(enumerate((1.46, 1.20, 1.07) if lit else (0.52, 0.78, 0.92)))
+        if not rivets:   # a fine turned groove beside the border
+            lines |= {8: 0.78, 9: 1.10} if lit else {9: 0.78, 8: 1.10}
+        for depth, tone in lines.items():
+            for k in range(FINE):
+                x, y = {"up": (k, depth), "down": (k, 31 - depth), "left": (depth, k), "right": (31 - depth, k)}[side]
+                out[y][x] = tone
+        for along in (8, 24) if rivets else ():
+            at = 10 if lit else 22
+            _knob(out, *((along, at) if side in ("up", "down") else (at, along)), 3.0, 0.85)
+    return _tones(base, out)
 
 
 def _in_crest(dx: float, dy: float) -> bool:
@@ -1267,19 +1300,20 @@ def _in_crest(dx: float, dy: float) -> bool:
 
 def cog_crest(row: int, column: int, temper: str = "blue") -> Tile:
     """One block of the ship's cog, brass let into the steel: a dark joint runs round it."""
-    size, field = CREST * N, forged_steel(255, temper).pixels()
-    brass, dark = _metal_inks(BASE["brass"], (0.55, 0.80, 1.0, 1.14, 1.34)), _metal_inks(TEMPER[temper], FORGED_STEPS)["a"]
-    mid = (size - 1) / 2
-    inside = lambda x, y: _in_crest(x - mid, y - mid)
+    metal = lambda base, k: _tones(base, [[k]]).pixels()[0][0]
+    steel, brass, dark = _brushed(), BASE["brass"], metal(TEMPER[temper], FORGED_STEPS[0])
+    mid = CREST * FINE / 2 - 0.5
+    inside = lambda x, y: _in_crest((x - mid) * 16 / FINE, (y - mid) * 16 / FINE)
     out = []
-    for j in range(N):
+    for j in range(FINE):
         line = []
-        for i in range(N):
-            x, y = column * N + i, row * N + j
+        for i in range(FINE):
+            x, y = column * FINE + i, row * FINE + j
             if inside(x, y):
-                line.append(brass["a"] if not inside(x + 1, y) or not inside(x, y + 1) else brass["e"] if not inside(x - 1, y) or not inside(x, y - 1) else brass["c"])
+                near = lambda k: (not inside(x + k, y) or not inside(x, y + k))
+                line.append(metal(brass, 0.60 if near(1) else 1.30 if near(-1) else 0.86 if near(2) else 1.10 if near(-2) else steel[j][i]))
             else:
-                line.append(dark if any(inside(x + a, y + b) for a in (-1, 0, 1) for b in (-1, 0, 1)) else field[j][i])
+                line.append(dark if any(inside(x + a, y + b) for a in (-1, 0, 1) for b in (-1, 0, 1)) else metal(TEMPER[temper], steel[j][i]))
         out.append(line)
     return _drawn(out)
 
