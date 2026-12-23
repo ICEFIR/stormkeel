@@ -20,7 +20,10 @@ public class PackedModelsTest {
             List<Path> meshes = files.filter(file -> file.toString().endsWith(".obj")).toList();
             assertFalse(meshes.isEmpty());
             for (Path mesh : meshes) {
-                assertTrue(Files.readAllLines(mesh).stream().anyMatch(line -> line.startsWith("f ")), mesh + " has no faces; run `git lfs pull`");
+                assertTrue(
+                    Files.readAllLines(mesh).stream().anyMatch(line -> line.startsWith("f ")),
+                    mesh + " has no faces; run `git lfs pull --include \"mod/src/main/resources/**\"`"
+                );
             }
         }
     }
