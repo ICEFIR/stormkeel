@@ -273,6 +273,15 @@ class CommittedScenes(unittest.TestCase):
 class BuildingBlocks(unittest.TestCase):
     RESOURCES = SCRIPTS.parent / "mod/src/main/resources"
 
+    def test_ladders_are_closed_towards_the_wall(self) -> None:
+        """They may hang on glass, through which one sees their ends."""
+        for name, ends in (("dark_iron_ladder", 4), ("pearl_ladder", 8)):
+            model = bb.SHAPES["block"](next(m for m in bb.BLOCKS if m.id == name))[1][name]
+            feet = [part for part in model["elements"] if part["to"][2] == 16]
+            self.assertEqual(ends, len(feet))
+            for foot in feet:
+                self.assertEqual("south", foot["faces"]["south"]["cullface"])
+
     def test_committed_files_match_the_catalogue(self) -> None:
         self.assertEqual([], gen.check_building_blocks(SCRIPTS.parent))
 

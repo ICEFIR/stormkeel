@@ -341,5 +341,7 @@
   "block.neutron.pearl_railing": "Pearl Railing",
   "block.neutron.forged_dark_brass": "Forged Dark Brass",
   "block.neutron.bolted_steel": "Bolted Steel",
-  "block.neutron.dark_brass_strake": "Dark Brass Strake"
+  "block.neutron.dark_brass_strake": "Dark Brass Strake",
+  "block.neutron.dark_iron_ladder": "Dark Iron Ladder",
+  "block.neutron.pearl_ladder": "Pearl Ladder"
 }

@@ -1924,6 +1924,26 @@
       },
       "tool": "axe",
       "stone_tool": false
+    },
+    "neutron:dark_iron_ladder": {
+      "default": {
+        "facing": "north"
+      },
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": false
+    },
+    "neutron:pearl_ladder": {
+      "default": {
+        "facing": "north"
+      },
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": false
     }
   },
   "recipes": {
@@ -4886,6 +4906,38 @@
       ],
       "result": "neutron:fishing_net",
       "count": 4
+    },
+    "neutron:dark_iron_ladder": {
+      "width": 3,
+      "grid": [
+        "minecraft:iron_nugget",
+        "minecraft:air",
+        "minecraft:iron_nugget",
+        "minecraft:iron_nugget",
+        "neutron:blackened_iron",
+        "minecraft:iron_nugget",
+        "minecraft:iron_nugget",
+        "minecraft:air",
+        "minecraft:iron_nugget"
+      ],
+      "result": "neutron:dark_iron_ladder",
+      "count": 6
+    },
+    "neutron:pearl_ladder": {
+      "width": 3,
+      "grid": [
+        "neutron:pearl_slab",
+        "minecraft:air",
+        "neutron:pearl_slab",
+        "neutron:pearl_slab",
+        "neutron:pearl_slab",
+        "neutron:pearl_slab",
+        "neutron:pearl_slab",
+        "minecraft:air",
+        "neutron:pearl_slab"
+      ],
+      "result": "neutron:pearl_ladder",
+      "count": 6
     }
   },
   "borrowed_textures": [

@@ -68,6 +68,18 @@ class Walking(unittest.TestCase):
         g.put(2, 0, 3, "stone")
         self.assertNotIn((6, 0, 4.0), walk(g, (0, 0, 0)))
 
+    def test_each_kind_of_ladder_leads_up(self):
+        for rungs in ("ladder", "iron_ladder", "pearl_ladder"):
+            g = lane()
+            for z in range(3):
+                g.put(4, 0, z, "stone")
+            self.assertNotIn((4, 0, 3.0), walk(g, (0, 0, 0)))
+            for z in range(3):
+                g.put(3, 0, z, rungs, "own", WEST)
+            self.assertIn((4, 0, 3.0), walk(g, (0, 0, 0)), rungs)
+            del g.cells[3, 0, 2], g.cells[3, 0, 1]
+            self.assertNotIn((4, 0, 3.0), walk(g, (0, 0, 0)), rungs)
+
     def test_nobody_squeezes_past_half_a_block(self):
         g = lane()
         g.put(2, 0, 0, "cream", "half", SOUTH)

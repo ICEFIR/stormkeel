@@ -27,9 +27,9 @@ STEPS = "abcde"
 # Base colors in sRGB, those of the ship models. Bronze, gold and red are stronger than theirs, which pale at ship
 # scale; warm iron, holdstone, glass, brass and canvas colors are new.
 BASE: dict[str, RGB] = {
-    "bronze": (0.485, 0.315, 0.145), "bronze_dark": (0.39, 0.212, 0.12), "warm_iron": (0.235, 0.21, 0.19), "black_iron": (0.161, 0.136, 0.119), "bronze_aged": (0.418, 0.26, 0.094), "umber_bronze": (0.262, 0.189, 0.122), "iron_dark": (0.17, 0.165, 0.18), "basalt": (0.125, 0.125, 0.15),
+    "bronze": (0.485, 0.315, 0.145), "bronze_dark": (0.39, 0.212, 0.12), "warm_iron": (0.235, 0.21, 0.19), "black_iron": (0.161, 0.136, 0.119), "ladder_iron": (0.225, 0.225, 0.235), "bronze_aged": (0.418, 0.26, 0.094), "umber_bronze": (0.262, 0.189, 0.122), "iron_dark": (0.17, 0.165, 0.18), "basalt": (0.125, 0.125, 0.15),
     "holdstone": (0.43, 0.408, 0.385),
-    "ceramic": (0.85, 0.835, 0.815), "court_gold": (0.81, 0.695, 0.43), "vermilion": (0.465, 0.085, 0.15), "dusk": (0.38, 0.40, 0.46), "dusk_dark": (0.19, 0.215, 0.275), "midnight": (0.26, 0.253, 0.397),
+    "ceramic": (0.85, 0.835, 0.815), "pearl": (0.83, 0.87, 0.91), "court_gold": (0.81, 0.695, 0.43), "vermilion": (0.465, 0.085, 0.15), "dusk": (0.38, 0.40, 0.46), "dusk_dark": (0.19, 0.215, 0.275), "midnight": (0.26, 0.253, 0.397),
     "sapphire": (0.17, 0.56, 0.74), "sapphire_off": (0.10, 0.15, 0.25), "crystal_amber": (0.82, 0.38, 0.05), "crystal_gold": (0.84, 0.70, 0.26),
     "dark_brass": (0.56, 0.375, 0.14), "brass": (0.73, 0.535, 0.255), "canvas": (0.47, 0.085, 0.08), "crimson": (0.302, 0.027, 0.020), "teal": (0.047, 0.294, 0.306), "ochre": (0.345, 0.222, 0.066), "rope": (0.67, 0.56, 0.39), "enamel": (0.93, 0.89, 0.79), "cream": (0.86, 0.785, 0.65), "oxblood": (0.40, 0.08, 0.065),
 }
@@ -211,6 +211,26 @@ def riveted_iron(metal: str = "warm_iron") -> Tile:
     for x in (2, 6, 10, 13):
         g.dots("e", (x, 2), (x, 12)).dots("a", (x, 3), (x, 13))
     return solid(g.box((3, 8), (6, 7), "d").box((8, 13), (9, 10), "b"), metal)
+
+
+def dark_iron_ladder() -> Tile:
+    """Two flat bars and four rungs, clear between them. A run of ladders has no seam: the rungs lie a quarter of a block apart. They are a step lighter than the bars, for one looks for them in the dark."""
+    g = Grid("-", 32)
+    for y in range(2, 32, 8):
+        for k, ink in enumerate("eddb"):   # lit above, in shadow below, as a round rung is
+            g.box((6, 26), (y + k, y + k + 1), ink)
+    for x in (2, 26):
+        for k, ink in enumerate("dcca"):
+            g.box((x + k, x + k + 1), (0, 32), ink)
+    return solid(g, "ladder_iron", (0.62, 0.80, 1.0, 1.45, 1.75), extra={"-": (0, 0, 0, 0)})
+
+
+def pearl_ladder() -> Tile:
+    """Four thin rungs and nothing between: lit above and in soft shadow below, so they show on a pearl wall close by and vanish from afar."""
+    g = Grid("-", 32)
+    for y in range(2, 32, 8):
+        g.box((6, 26), (y, y + 1), "d").box((6, 26), (y + 1, y + 2), "a")
+    return solid(g, "pearl", CERAMIC, extra={"-": (0, 0, 0, 0)})
 
 
 def blackened_iron_slab() -> Tile:
@@ -1338,6 +1358,7 @@ TILES: dict[str, dict[str, Callable[[], Tile]]] = {
         "shell_foot": shell_foot,
         "shell_groove": shell_groove,
         "shell_iron": shell_iron,
+        "dark_iron_ladder": dark_iron_ladder,
         "tool_board": tool_board,
         "umber_bronze": lambda: dark_bronze(smooth("umber_bronze").rows, (0.6, 0.74, 1.0, 1.14, 1.3)),
         **{name: (lambda base=base: gun_plate(0, base)) for name, base in GUN_METALS.items()},
@@ -1381,6 +1402,7 @@ TILES: dict[str, dict[str, Callable[[], Tile]]] = {
         "vermilion_inlay_slab": vermilion_inlay_slab,
         "vermilion_lacquer": lambda: smooth("vermilion"),
         "vermilion_plain": lambda: solid(Grid(), "vermilion"),
+        "pearl_ladder": pearl_ladder,
         "white_ceramic": white_ceramic,
         **{f"crystal_panel_{t}": (lambda t=t: crystal_panel_hot(t)) for t in ("amber", "gold")},
         **{f"petal_glass_{t}{end}": (lambda t=t, end=end: petal_glass(t, bool(end))) for t in PETAL for end in ("", "_glint")},
