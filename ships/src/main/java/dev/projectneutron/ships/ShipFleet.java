@@ -62,6 +62,8 @@ final class ShipFleet implements AutoCloseable {
         private double speed;
         /** In kilograms, as the engine has it. */
         private double mass;
+        /** The most that one of its blocks weighs. */
+        private int heaviest;
         /** At least as far as from any place aboard to its furthest corner. */
         private final double reach;
         /** Cells that are gone from the level and that the engine has not been told of. */
@@ -246,7 +248,9 @@ final class ShipFleet implements AutoCloseable {
         if (flight.pushes.isEmpty()) {
             return box.inflate(NEAR + flight.speed);
         }
-        double faster = flight.pushes.stream().mapToDouble(push -> push.impulse.length()).sum() / flight.mass;
+        // The engine takes the damage first, so what is pushed can weigh far less than it does now.
+        double lightest = Math.max(1, flight.mass - (double) flight.damage.size() * flight.heaviest);
+        double faster = Math.min(EngineWorld.MAX_SPEED, flight.pushes.stream().mapToDouble(push -> push.impulse.length()).sum() / lightest);
         return box.minmax(new AABB(box.getCenter(), box.getCenter()).inflate(flight.reach)).inflate(NEAR + flight.speed + faster);
     }
 
@@ -435,6 +439,7 @@ final class ShipFleet implements AutoCloseable {
         LOGGER.info("Ship {} is in the engine with {} blocks, which took {} ms", ship.id, inserted.blocks(), (System.nanoTime() - start) / 1_000_000);
         Flight flight = new Flight(ship, course);
         flight.mass = hull.mass();
+        flight.heaviest = hull.materials().stream().mapToInt(EngineWorld.Material::kg).max().orElse(0);
         flights.put(ship.id, flight);
         ship.motion = flight;
         return flight;

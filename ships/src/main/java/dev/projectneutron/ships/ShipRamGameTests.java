@@ -226,12 +226,15 @@ public final class ShipRamGameTests {
             .thenSucceed();
     }
 
+    // The next two shoot ships off at up to 1,000 m/s, which wakes whatever is parked within a second's flight. So each pair is
+    // thousands of blocks away from everything else, also from the pair that it is compared with.
+
     /** Faster in one tick than the way to the next ship. It must be hit all the same, whether it is parked or in flight. */
     @GameTest(template = "empty", timeoutTicks = 200)
     public static void ramByAPushIsNotTooFastForAParkedShip(GameTestHelper helper) {
         Vec3i size = new Vec3i(4, 4, 4);
-        Crash parked = new Crash(helper, 40, size, 4, Blocks.STONE, Blocks.STONE, 0, 10);
-        Crash flying = new Crash(helper, 41, size, 4, Blocks.STONE, Blocks.STONE, 0, 10);
+        Crash parked = new Crash(helper, 120, size, 4, Blocks.STONE, Blocks.STONE, 0, 10);
+        Crash flying = new Crash(helper, 140, size, 4, Blocks.STONE, Blocks.STONE, 0, 10);
         parked.parked = true;
         parked.start(helper);
         flying.start(helper);
@@ -251,6 +254,40 @@ public final class ShipRamGameTests {
                     "both must lose the same, " + left + " blocks are left of the parked one and " + hullInLevel(flying.rammed).size() + " of the other");
                 parked.end();
                 flying.end();
+            })
+            .thenSucceed();
+    }
+
+    /** A shell takes nearly all of a ship away and pushes the rest in the same tick. What is left is light, and far too fast for a look at its old weight. */
+    @GameTest(template = "empty", timeoutTicks = 200)
+    public static void ramByWhatIsLeftOfAShipHitsAParkedOne(GameTestHelper helper) {
+        Vec3i size = new Vec3i(4, 4, 4);
+        List<Crash> crashes = List.of(new Crash(helper, 80, size, 4, Blocks.IRON_BLOCK, Blocks.WHITE_WOOL, 0, 24), new Crash(helper, 100, size, 4, Blocks.IRON_BLOCK, Blocks.WHITE_WOOL, 0, 24));
+        crashes.getFirst().parked = true;
+        List<BlockPos> shell = new ArrayList<>();
+        BlockPos.betweenClosed(0, 0, 0, 3, 3, 3).forEach(pos -> shell.add(pos.immutable()));
+        shell.removeIf(pos -> pos.getX() % 3 != 0 && pos.getY() % 3 != 0 && pos.getZ() % 3 != 0);
+        for (Crash crash : crashes) {
+            fill(crash.rammer, new BlockPos(1, 1, 1), new BlockPos(2, 2, 2), Blocks.WHITE_WOOL);
+            crash.start(helper);
+        }
+        boolean[] awake = new boolean[1];
+        helper.onEachTick(() -> awake[0] |= ServerShips.get().fleet(crashes.getFirst().rammed.world).carries(crashes.getFirst().rammed));
+        helper.startSequence()
+            .thenIdle(10)
+            .thenExecute(() -> {
+                helper.assertTrue(!awake[0], "24 blocks away it sleeps");
+                for (Crash crash : crashes) {
+                    target(crash.rammer).shootAway(shell.stream().map(crash.rammer.origin::offset).toList());
+                    helper.assertTrue(target(crash.rammer).push(Vec3.atLowerCornerOf(crash.rammer.origin).add(2, 2, 2), new Vec3(2.0E6, 0, 0)), "push");
+                }
+            })
+            .thenWaitUntil(() -> crashes.forEach(crash -> helper.assertTrue(hullInLevel(crash.rammed).size() < 64, "it must be hit, awake: " + awake[0])))
+            .thenIdle(5)
+            .thenExecute(() -> {
+                int left = hullInLevel(crashes.getFirst().rammed).size();
+                helper.assertTrue(left == hullInLevel(crashes.getLast().rammed).size(), "both must lose the same, " + left + " blocks are left of the parked one and " + hullInLevel(crashes.getLast().rammed).size() + " of the other");
+                crashes.forEach(crash -> List.of(crash.rammer, crash.rammed).stream().filter(ship -> ship.removal == null).forEach(ServerShips.get()::remove));
             })
             .thenSucceed();
     }
@@ -338,7 +375,9 @@ public final class ShipRamGameTests {
             helper.getLevel().save(null, false, false);
             Set<Integer> known = new HashSet<>();
             ships.saveAndRead().forEach(saved -> helper.assertTrue(known.add(saved.id()), "ship " + saved.id() + " is saved twice"));
-            helper.assertTrue(ships.all().stream().allMatch(ship -> known.contains(ship.id)), "every ship there is must be saved");
+            Set<Integer> all = new HashSet<>();
+            ships.all().forEach(ship -> all.add(ship.id));
+            helper.assertTrue(known.equals(all), "exactly the ships there are must be saved, " + known + " but not " + all);
         };
         helper.onEachTick(() -> {
             if (saving[0]) {
