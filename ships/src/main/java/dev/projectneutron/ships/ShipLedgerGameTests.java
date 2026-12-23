@@ -4,8 +4,11 @@ import static dev.projectneutron.ships.ShipRulesGameTests.around;
 import static dev.projectneutron.ships.ShipRulesGameTests.fill;
 import static dev.projectneutron.ships.ShipRulesGameTests.host;
 
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Random;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
@@ -14,6 +17,7 @@ import net.minecraft.core.Vec3i;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NbtUtils;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
@@ -379,6 +383,8 @@ public final class ShipLedgerGameTests {
         ship.motion = ShipMotion.standing(ship.pose());
         ServerLevel world = helper.getLevel();
         Entity[] cow = {EntityType.COW.create(ship.host)};
+        Refusal refusal = new Refusal(world);
+        refusal.travel.add(cow[0].getUUID()); // So that it can be looked at on its way.
         helper.startSequence()
             .thenWaitUntil(() -> ShipEntityGameTests.waitForLand(helper, ship))
             .thenExecute(() -> {
@@ -390,12 +396,185 @@ public final class ShipLedgerGameTests {
                 ship.host.addFreshEntity(cow[0]);
                 ServerShips.get().remove(ship); // Before its first tick.
             })
+            .thenIdle(3)
+            .thenExecute(() -> {
+                // In the world it would look for its post at the place aboard, make one there, and tear itself loose.
+                ListTag waiting = ship.cargo.save();
+                helper.assertTrue(waiting.size() == 1 && !waiting.getCompound(0).getCompound("Entity").contains("leash"), "it must not take its post along: " + waiting);
+                refusal.end();
+            })
             .thenWaitUntil(() -> helper.assertTrue(ServerShips.get().byId(ship.id) == null, "still being emptied"))
             .thenIdle(3)
             .thenExecute(() -> {
                 expect(helper, "in the end", around(world, ship.pose().position()), "cow", 1, "minecraft:lead", 1);
                 Cow landed = (Cow) world.getEntity(cow[0].getUUID());
                 helper.assertTrue(landed != null && landed != cow[0] && landed.getLeashData() == null, "it must be free");
+            })
+            .thenSucceed();
+    }
+
+    /** Not allowed to travel: it waits in the list, not in the void beside the deck, and gets no older. */
+    @GameTest(template = "empty", timeoutTicks = 800)
+    public static void refusedTravelOverTheEdgeWaits(GameTestHelper helper) {
+        ServerShip ship = ShipEntityGameTests.lonelyDeck(helper, 4500);
+        ship.motion = ShipMotion.standing(ship.pose());
+        Refusal refusal = new Refusal(helper.getLevel());
+        helper.startSequence()
+            .thenWaitUntil(() -> ShipEntityGameTests.waitForLand(helper, ship))
+            .thenIdle(5)
+            .thenExecute(() -> {
+                ItemEntity item = new ItemEntity(ship.host, 0, 0, 0, new ItemStack(Items.EMERALD, 2), 0, 0.1, 0.4);
+                item.setPos(host(ship, 8, 1.2, 15.8));
+                item.lifespan = 100;
+                refusal.travel.add(item.getUUID());
+                ship.host.addFreshEntity(item);
+            })
+            .thenIdle(200)
+            .thenExecute(() -> {
+                expect(helper, "while refused", everywhere(ship), "minecraft:emerald", 0);
+                helper.assertTrue(ship.cargo.save().size() == 1, "one must wait, there are " + ship.cargo.save().size());
+                refusal.end();
+            })
+            .thenWaitUntil(() -> helper.assertTrue(ship.cargo.isEmpty(), "may leave now"))
+            .thenExecute(() -> expect(helper, "in the end", everywhere(ship), "minecraft:emerald", 2))
+            .thenSucceed();
+    }
+
+    /** Whoever was not let aboard has never left, so it needs no leave to come back, also after a stop of the server. */
+    @GameTest(template = "empty", timeoutTicks = 800)
+    public static void refusedBoardingNeedsNoWayBack(GameTestHelper helper) {
+        ServerShips ships = ServerShips.get();
+        ServerShip ship = ShipEntityGameTests.lonelyDeck(helper, 4800);
+        ship.motion = ShipMotion.standing(ship.pose());
+        ServerLevel world = helper.getLevel();
+        Refusal aboard = new Refusal(ship.host);
+        Refusal outside = new Refusal(world);
+        Entity pig = EntityType.PIG.create(world);
+        UUID id = pig.getUUID();
+        Consumer<EntityTravelToDimensionEvent> noWayOut = event -> {
+            if (event.getEntity().getUUID().equals(id) && event.getDimension() == world.dimension()) {
+                event.setCanceled(true);
+            }
+        };
+        NeoForge.EVENT_BUS.addListener(EntityTravelToDimensionEvent.class, noWayOut);
+        ServerShip[] again = new ServerShip[1];
+        helper.startSequence()
+            .thenWaitUntil(() -> ShipEntityGameTests.waitForLand(helper, ship))
+            .thenIdle(5)
+            .thenExecute(() -> {
+                aboard.join.add(id);
+                over(ship, pig, 8.5, 8.5);
+            })
+            .thenIdle(5)
+            .thenExecute(() -> {
+                helper.assertTrue(world.getEntity(id) != null && world.getEntity(id) != pig && ship.cargo.isEmpty(), "it must be back in the world at once");
+                outside.join.add(id); // The next time not even that works.
+            })
+            .thenWaitUntil(() -> helper.assertTrue(!ship.cargo.isEmpty(), "waiting for its next attempt to board"))
+            .thenExecute(() -> {
+                ServerShips.Saved saved = onDisk(ship);
+                ships.drop(ship);
+                again[0] = ships.restore(saved);
+                outside.join.clear();
+            })
+            .thenIdle(CargoLedger.RETRY + 5)
+            .thenExecute(() -> {
+                helper.assertTrue(world.getEntity(id) != null && again[0].cargo.isEmpty(), "it must be back in the world, with nobody's leave");
+                aboard.end();
+                outside.end();
+                NeoForge.EVENT_BUS.unregister(noWayOut);
+            })
+            .thenSucceed();
+    }
+
+    /** Anyone may refuse anything at any moment. At every moment each one is in exactly one place, and in the end in the world. */
+    @GameTest(template = "empty", timeoutTicks = 1200)
+    public static void randomRefusalsLoseNobody(GameTestHelper helper) {
+        long seed = System.nanoTime();
+        Random random = new Random(seed);
+        ServerShips ships = ServerShips.get();
+        ServerShip[] ship = {ShipEntityGameTests.lonelyDeck(helper, 5100)};
+        ship[0].motion = ShipMotion.standing(ship[0].pose());
+        ServerLevel world = helper.getLevel();
+        ServerLevel host = ship[0].host;
+        Set<UUID> all = new HashSet<>();
+        boolean[] moody = {true};
+        Consumer<EntityTravelToDimensionEvent> travel = event -> {
+            if (moody[0] && all.contains(event.getEntity().getUUID()) && random.nextInt(3) == 0) {
+                event.setCanceled(true);
+            }
+        };
+        Consumer<EntityJoinLevelEvent> join = event -> {
+            if (moody[0] && all.contains(event.getEntity().getUUID()) && random.nextInt(3) == 0) {
+                event.setCanceled(true);
+            }
+        };
+        Consumer<EntityMountEvent> mount = event -> {
+            if (moody[0] && all.contains(event.getEntityMounting().getUUID()) && random.nextInt(3) == 0) {
+                event.setCanceled(true);
+            }
+        };
+        Runnable once = () -> {
+            Map<UUID, Integer> places = new HashMap<>();
+            for (ServerLevel level : new ServerLevel[] {world, host}) {
+                all.stream().filter(id -> level.getEntity(id) != null).forEach(id -> places.merge(id, 1, Integer::sum));
+            }
+            if (ships.byId(ship[0].id) != null) {
+                ship[0].cargo.save().forEach(entry -> places.merge(((CompoundTag) entry).getCompound("Entity").getUUID("UUID"), 1, Integer::sum));
+            }
+            helper.assertTrue(places.size() == all.size() && places.values().stream().allMatch(count -> count == 1),
+                "with seed " + seed + " there are " + places.size() + " of " + all.size() + ": " + places);
+        };
+        boolean[] watching = new boolean[1];
+        helper.onEachTick(() -> {
+            if (watching[0]) {
+                once.run();
+            }
+        });
+        helper.startSequence()
+            .thenWaitUntil(() -> ShipEntityGameTests.waitForLand(helper, ship[0]))
+            .thenIdle(5)
+            .thenExecute(() -> {
+                for (int i = 0; i < 6; i++) {
+                    Entity boat = EntityType.BOAT.create(world);
+                    Entity pig = EntityType.PIG.create(world);
+                    over(ship[0], boat, 2.5 + 2.2 * i, 4);
+                    over(ship[0], pig, 2.5 + 2.2 * i, 4);
+                    pig.startRiding(boat, true);
+                    Entity cart = EntityType.CHEST_MINECART.create(world);
+                    over(ship[0], cart, 2.5 + 2.2 * i, 11);
+                    Entity cow = EntityType.COW.create(host); // Beside the deck, on its way out.
+                    cow.setPos(host(ship[0], 2.5 + 2.2 * i, 1.5, 17.5));
+                    cow.setNoGravity(true);
+                    ((Mob) cow).setNoAi(true);
+                    host.addFreshEntity(cow);
+                    all.addAll(List.of(boat.getUUID(), pig.getUUID(), cart.getUUID(), cow.getUUID()));
+                }
+                NeoForge.EVENT_BUS.addListener(EntityTravelToDimensionEvent.class, travel);
+                NeoForge.EVENT_BUS.addListener(EntityJoinLevelEvent.class, join);
+                NeoForge.EVENT_BUS.addListener(EntityMountEvent.class, mount);
+                watching[0] = true;
+            })
+            .thenIdle(150)
+            .thenExecute(() -> ships.remove(ship[0]))
+            .thenIdle(5)
+            .thenExecute(() -> {
+                if (ships.byId(ship[0].id) != null) {
+                    ServerShips.Saved saved = onDisk(ship[0]);
+                    ships.drop(ship[0]);
+                    ship[0] = ships.restore(saved);
+                }
+            })
+            .thenIdle(60)
+            .thenExecute(() -> moody[0] = false)
+            .thenWaitUntil(() -> helper.assertTrue(ships.byId(ship[0].id) == null, "all may leave now"))
+            .thenExecute(() -> {
+                once.run();
+                watching[0] = false;
+                all.forEach(id -> helper.assertTrue(world.getEntity(id) != null, "with seed " + seed + " not in the world: " + id));
+                NeoForge.EVENT_BUS.unregister(travel);
+                NeoForge.EVENT_BUS.unregister(join);
+                NeoForge.EVENT_BUS.unregister(mount);
             })
             .thenSucceed();
     }

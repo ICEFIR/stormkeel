@@ -93,17 +93,18 @@ final class CargoLedger {
         /** What it rode on. If that is there when this arrives, it mounts again, else it stands beside it. */
         @Nullable
         final UUID vehicle;
+        /** It was refused aboard and never left the world, so it needs nobody's leave to be there again. */
+        final boolean returning;
         /** For the first attempt only: a copy that also knows what is not saved, such as who threw it. */
         @Nullable
         Entity copy;
-        /** Whether everybody who may forbid the journey has been asked already. For the first attempt only. */
-        boolean asked;
         boolean refused;
         long due;
 
-        Entry(CompoundTag entity, @Nullable UUID vehicle) {
+        Entry(CompoundTag entity, @Nullable UUID vehicle, boolean returning) {
             this.entity = entity;
             this.vehicle = vehicle;
+            this.returning = returning;
         }
 
         UUID id() {
@@ -147,8 +148,14 @@ final class CargoLedger {
 
     // --- Out of the ship. ---
 
-    /** Takes an entity and all that ride on it out of the ship. Kinds that cannot cross end here, as when the server stops. */
-    void take(Entity entity, boolean asked) {
+    /**
+     * Takes an entity and all that ride on it out of the ship. Whether they may travel is asked later, for each on its own:
+     * whoever waits for that waits in the list, not in the empty air beside the deck. Kinds that cannot cross end here, as
+     * when the server stops.
+     *
+     * @param returning whether it comes from the world and has never been let into the ship's level
+     */
+    void take(Entity entity, boolean returning) {
         if (entity.isRemoved()) {
             return; // It has just left with what it rode on, and is no passenger any more.
         }
@@ -158,9 +165,8 @@ final class CargoLedger {
         for (Entity each : all) {
             if (each.getType().canSerialize()) {
                 Place place = Place.of(each).toWorld(ship);
-                Entry entry = new Entry(write(each, place), each.getVehicle() == null ? null : each.getVehicle().getUUID());
+                Entry entry = new Entry(write(each, place), each.getVehicle() == null ? null : each.getVehicle().getUUID(), returning);
                 entry.copy = copy(each, world, place);
-                entry.asked = asked;
                 put(entry);
             }
         }
@@ -187,7 +193,7 @@ final class CargoLedger {
         List<Entry> written = new ArrayList<>();
         for (Entity each : all) {
             Place place = Place.of(each);
-            Entry entry = new Entry(write(each, place), each.getVehicle() == null ? null : each.getVehicle().getUUID());
+            Entry entry = new Entry(write(each, place), each.getVehicle() == null ? null : each.getVehicle().getUUID(), true);
             entry.copy = copy(each, ship.host, place.toHost(ship));
             written.add(entry);
         }
@@ -318,14 +324,12 @@ final class CargoLedger {
     }
 
     private boolean arrives(Entry entry, ServerLevel world) {
-        boolean asked = entry.asked;
         Entity copy = entry.copy;
-        entry.asked = false;
         entry.copy = null;
         if (world.getEntity(entry.id()) != null) {
             return true;
         }
-        if (!asked) {
+        if (!entry.returning) {
             // Whoever forbids the journey is asked with the entity still in the ship's level, as with every change of dimension.
             Entity traveller = read(entry, ship.host);
             if (traveller == null || !CommonHooks.onTravelToDimension(traveller, world.dimension())) {
@@ -355,6 +359,7 @@ final class CargoLedger {
             if (entry.vehicle != null) {
                 tag.putUUID("Vehicle", entry.vehicle);
             }
+            tag.putBoolean("Returning", entry.returning);
             list.add(tag);
         }
         return list;
@@ -363,7 +368,7 @@ final class CargoLedger {
     void load(ListTag saved) {
         for (Tag each : saved) {
             CompoundTag tag = (CompoundTag) each;
-            put(new Entry(tag.getCompound("Entity"), tag.hasUUID("Vehicle") ? tag.getUUID("Vehicle") : null));
+            put(new Entry(tag.getCompound("Entity"), tag.hasUUID("Vehicle") ? tag.getUUID("Vehicle") : null, tag.getBoolean("Returning")));
         }
     }
 }

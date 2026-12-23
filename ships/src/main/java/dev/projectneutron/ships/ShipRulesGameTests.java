@@ -431,7 +431,7 @@ public final class ShipRulesGameTests {
     @GameTest(template = "empty", timeoutTicks = 1200)
     public static void riderAtTheEndOfALongShip(GameTestHelper helper) {
         ServerShip ship = ServerShips.get().create(
-            helper.getLevel().dimension(), Vec3.atCenterOf(helper.absolutePos(BlockPos.ZERO)).add(300, 100, 0), new Vec3i(600, 8, 8)
+            helper.getLevel().dimension(), Vec3.atCenterOf(helper.absolutePos(BlockPos.ZERO)).add(300, 100, -1300), new Vec3i(600, 8, 8) // Away from the lanes of the smaller ships.
         );
         for (int x = 560; x < 600; x++) {
             for (int z = 0; z < 8; z++) {
@@ -561,7 +561,7 @@ public final class ShipRulesGameTests {
     @GameTest(template = "empty", timeoutTicks = 600)
     public static void denseShipArrivesInPieces(GameTestHelper helper) {
         ServerShip ship = ServerShips.get().create(
-            helper.getLevel().dimension(), Vec3.atCenterOf(helper.absolutePos(BlockPos.ZERO)).add(0, 150, 0), new Vec3i(48, 8, 48)
+            helper.getLevel().dimension(), Vec3.atCenterOf(helper.absolutePos(BlockPos.ZERO)).add(0, 150, -900), new Vec3i(48, 8, 48) // Away from the lanes of the smaller ships.
         );
         SignText text = new SignText();
         for (int line = 0; line < 4; line++) {
@@ -772,6 +772,143 @@ public final class ShipRulesGameTests {
                 home.setDefaultSpawnPos(spawn, 0);
                 net.neoforged.neoforge.common.NeoForge.EVENT_BUS.unregister(claim);
                 ShipIsolationGameTests.leave(player[0]);
+            })
+            .thenSucceed();
+    }
+
+    /** Their own place to respawn is in a dimension they may not enter. The world's spawn is as good. */
+    @GameTest(template = "empty", timeoutTicks = 400)
+    public static void refusedRespawnLeadsToTheNextPlace(GameTestHelper helper) {
+        ServerLevel nether = helper.getLevel().getServer().getLevel(Level.NETHER);
+        BlockPos bed = new BlockPos(40, 64, 40);
+        BlockPos.betweenClosed(bed.offset(-2, -1, -2), bed.offset(2, 2, 2)).forEach(pos ->
+            nether.setBlock(pos, (pos.getY() < bed.getY() ? Blocks.STONE : Blocks.AIR).defaultBlockState(), 2));
+        ServerLevel end = helper.getLevel().getServer().getLevel(Level.END);
+        ServerShip ship = ServerShips.get().create(end.dimension(), new Vec3(-500, 100, 500), DemoDeck.SIZE);
+        ServerPlayer player = inTheEnd(helper, ship, new GameProfile(UUID.randomUUID(), "exile"));
+        player.setRespawnPosition(Level.NETHER, bed, 0, true, false);
+        List<Object> asked = new ArrayList<>();
+        java.util.function.Consumer<net.neoforged.neoforge.event.entity.EntityTravelToDimensionEvent> closed = event -> {
+            if (event.getEntity() == player && event.getDimension() == Level.NETHER) {
+                asked.add(event.getDimension());
+                event.setCanceled(true);
+            }
+        };
+        net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener(net.neoforged.neoforge.event.entity.EntityTravelToDimensionEvent.class, closed);
+        helper.startSequence()
+            .thenIdle(5)
+            .thenExecute(() -> {
+                ServerShips.get().remove(ship);
+                helper.assertTrue(!asked.isEmpty(), "their own place must have been tried first");
+                helper.assertTrue(player.level().dimension() == Level.OVERWORLD && onGround(player), "must stand at the world's spawn, is at " + player.position());
+                helper.assertTrue(!ShipPlayer.of(player).isHeld() && !player.isNoGravity(), "nobody needs to be held");
+                net.neoforged.neoforge.common.NeoForge.EVENT_BUS.unregister(closed);
+                ShipIsolationGameTests.leave(player);
+            })
+            .thenSucceed();
+    }
+
+    private static ServerPlayer inTheEnd(GameTestHelper helper, ServerShip ship, GameProfile profile) {
+        floor(ship, 0);
+        ServerPlayer player = ShipIsolationGameTests.member(helper, profile);
+        player.setGameMode(GameType.SURVIVAL);
+        Vec3 at = ship.pose().position();
+        player.teleportTo(ship.worldLevel(), at.x, at.y + 2, at.z, 0, 0);
+        ServerShips.get().board(player, ship, host(ship, 5.5, 1, 5.5));
+        return player;
+    }
+
+    private static void clear(ServerLevel level, BlockPos centre, int around) {
+        BlockPos.betweenClosed(centre.offset(-around, 0, -around), centre.offset(around, 0, around)).forEach(column -> {
+            for (int y = level.getMinBuildHeight(); y < level.getMinBuildHeight() + 8; y++) {
+                level.setBlock(column.atY(y), Blocks.AIR.defaultBlockState(), 2);
+            }
+        });
+    }
+
+    /** Players who may go nowhere today, build nowhere, or only now and then. In the end everybody stands on firm ground. */
+    @GameTest(template = "empty", batch = "spawn2", timeoutTicks = 900)
+    public static void randomRefusalsStrandNobody(GameTestHelper helper) {
+        long seed = System.nanoTime();
+        java.util.Random random = new java.util.Random(seed);
+        ServerLevel home = helper.getLevel().getServer().overworld();
+        BlockPos spawn = home.getSharedSpawnPos();
+        BlockPos nowhere = helper.absolutePos(BlockPos.ZERO).offset(0, 0, -6000).atY(150); // High above the ground, which goes on further out.
+        clear(home, nowhere, 19);
+        ServerLevel end = helper.getLevel().getServer().getLevel(Level.END);
+        ServerShip ship = ServerShips.get().create(end.dimension(), new Vec3(-500, 100, -500), DemoDeck.SIZE);
+        List<GameProfile> profiles = new ArrayList<>();
+        List<ServerPlayer> players = new ArrayList<>();
+        for (int i = 0; i < 6; i++) {
+            profiles.add(new GameProfile(UUID.randomUUID(), "stray" + i));
+            players.add(inTheEnd(helper, ship, profiles.get(i)));
+        }
+        players.get(0).setGameMode(GameType.ADVENTURE);
+        boolean[] moody = {true};
+        java.util.function.Predicate<Entity> refuse = entity -> moody[0] && entity != null
+            && profiles.stream().anyMatch(each -> each.getId().equals(entity.getUUID())) && random.nextInt(4) != 0;
+        java.util.function.Consumer<net.neoforged.neoforge.event.entity.EntityTravelToDimensionEvent> travel = event -> {
+            if (refuse.test(event.getEntity())) {
+                event.setCanceled(true);
+            }
+        };
+        java.util.function.Consumer<net.neoforged.neoforge.event.level.BlockEvent.EntityPlaceEvent> place = event -> {
+            if (refuse.test(event.getEntity())) {
+                event.setCanceled(true);
+            }
+        };
+        Runnable safe = () -> {
+            for (ServerPlayer player : players) {
+                boolean held = ShipPlayer.of(player).isHeld();
+                helper.assertTrue(held == player.isNoGravity() && (held || onGround(player)), "with seed " + seed + " neither held nor on firm ground: " + player);
+            }
+        };
+        helper.startSequence()
+            .thenIdle(5)
+            .thenExecute(() -> {
+                home.setDefaultSpawnPos(nowhere, 0);
+                // Alone in the empty world, whoever may not build finds no place, and leaves none behind.
+                players.subList(1, 6).forEach(ShipIsolationGameTests::leave);
+                moody[0] = false;
+                net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener(net.neoforged.neoforge.event.entity.EntityTravelToDimensionEvent.class, travel);
+                net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener(net.neoforged.neoforge.event.level.BlockEvent.EntityPlaceEvent.class, place);
+                ServerShips.get().remove(ship);
+                helper.assertTrue(ShipPlayer.of(players.get(0)).isHeld(), "in adventure mode nobody builds");
+                BlockPos.betweenClosed(nowhere.offset(-3, -1, -3), nowhere.offset(3, 3, 3)).forEach(pos ->
+                    helper.assertTrue(home.isEmptyBlock(pos), "something was built at " + pos));
+                moody[0] = true;
+                for (int i = 1; i < 6; i++) {
+                    players.set(i, ShipIsolationGameTests.member(helper, profiles.get(i)));
+                }
+                safe.run();
+            })
+            .thenIdle(50)
+            .thenExecute(() -> {
+                safe.run();
+                for (int i = 0; i < 6; i += 2) {
+                    ShipIsolationGameTests.leave(players.get(i));
+                    players.set(i, ShipIsolationGameTests.member(helper, profiles.get(i)));
+                }
+                safe.run();
+            })
+            .thenIdle(50)
+            .thenExecute(() -> {
+                safe.run();
+                moody[0] = false;
+                if (players.stream().allMatch(player -> ShipPlayer.of(player).isHeld())) {
+                    players.get(0).setGameMode(GameType.SURVIVAL); // Someone has to be able to build.
+                }
+            })
+            .thenIdle(45)
+            .thenExecute(() -> {
+                for (ServerPlayer player : players) {
+                    helper.assertTrue(!ShipPlayer.of(player).isHeld() && !player.isNoGravity() && onGround(player) && player.level() == home,
+                        "with seed " + seed + " still not home: " + player);
+                }
+                home.setDefaultSpawnPos(spawn, 0);
+                net.neoforged.neoforge.common.NeoForge.EVENT_BUS.unregister(travel);
+                net.neoforged.neoforge.common.NeoForge.EVENT_BUS.unregister(place);
+                players.forEach(ShipIsolationGameTests::leave);
             })
             .thenSucceed();
     }

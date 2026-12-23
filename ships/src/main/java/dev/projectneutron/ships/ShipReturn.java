@@ -12,6 +12,7 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.portal.DimensionTransition;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.common.CommonHooks;
 import net.neoforged.neoforge.common.util.BlockSnapshot;
 import net.neoforged.neoforge.event.EventHooks;
 import org.jetbrains.annotations.Nullable;
@@ -29,30 +30,32 @@ final class ShipReturn {
 
     /**
      * To safe ground at this place in the player's world, else to their own respawn point, else to the world's spawn, else
-     * to a small platform in the empty air there. False if not even that is possible now; then the player has not moved.
+     * to a small platform in the empty air there. Each is tried until the player really is there: a refusal leads to the
+     * next, never to nothing. False if none is possible now; then the player has not moved.
      */
     static boolean home(ServerPlayer player, Vec3 from) {
-        ServerLevel level = player.serverLevel();
-        Vec3 place = near(level, BlockPos.containing(from));
-        if (place == null) {
-            DimensionTransition own = player.findRespawnPositionAndUseSpawnBlock(true, DimensionTransition.DO_NOTHING); // True: costs an anchor nothing.
-            level = own.missingRespawnBlock() || own.newLevel() instanceof ShipHostLevel ? player.server.overworld() : own.newLevel();
-            place = near(level, own.missingRespawnBlock() ? level.getSharedSpawnPos() : BlockPos.containing(own.pos()));
+        ServerLevel here = player.serverLevel();
+        ServerLevel overworld = player.server.overworld();
+        if (arrives(player, here, near(here, BlockPos.containing(from)))) {
+            return true;
         }
-        if (place == null) {
-            level = player.server.overworld();
-            place = near(level, level.getSharedSpawnPos());
+        DimensionTransition own = player.findRespawnPositionAndUseSpawnBlock(true, DimensionTransition.DO_NOTHING); // True: costs an anchor nothing.
+        if (!own.missingRespawnBlock() && !(own.newLevel() instanceof ShipHostLevel)
+            && arrives(player, own.newLevel(), near(own.newLevel(), BlockPos.containing(own.pos())))) {
+            return true;
         }
-        if (place == null) {
-            place = platform(player, level);
-        }
+        return arrives(player, overworld, near(overworld, overworld.getSharedSpawnPos())) || arrives(player, overworld, platform(player, overworld));
+    }
+
+    /** Another mod can forbid the journey, so the player is asked afterwards where they are. */
+    private static boolean arrives(ServerPlayer player, ServerLevel level, @Nullable Vec3 place) {
         if (place == null) {
             return false;
         }
         player.stopRiding();
         player.teleportTo(level, place.x, place.y, place.z, player.getYRot(), player.getXRot());
         if (player.level() != level || !player.position().closerThan(place, 1)) {
-            return false; // Another mod can forbid the journey.
+            return false;
         }
         player.resetFallDistance();
         NeutronShips.LOGGER.info("{} was set down at {} in {}, because their ship is gone", player, place, level.dimension().location());
@@ -66,6 +69,9 @@ final class ShipReturn {
     @Nullable
     private static Vec3 platform(ServerPlayer player, ServerLevel level) {
         BlockPos spawn = level.getSharedSpawnPos();
+        if (player.level() != level && !CommonHooks.onTravelToDimension(player, level.dimension())) {
+            return null; // Nothing is built for someone who may not come.
+        }
         int lowest = Math.clamp(spawn.getY(), level.getMinBuildHeight() + 1, level.getMaxBuildHeight() - 4);
         for (int distance : PLATFORM_DISTANCES) {
             for (int x = -1; x <= 1; x++) {
@@ -95,6 +101,9 @@ final class ShipReturn {
     }
 
     private static boolean mayBuildAt(ServerPlayer player, ServerLevel level, BlockPos feet) {
+        if (!player.mayBuild()) { // Adventure mode.
+            return false;
+        }
         for (BlockPos pos : BlockPos.betweenClosed(feet.offset(-2, -1, -2), feet.offset(2, 2, 2))) {
             if (!level.isEmptyBlock(pos) || !level.mayInteract(player, pos)) {
                 return false;

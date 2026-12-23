@@ -21,7 +21,6 @@ import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.neoforge.common.CommonHooks;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.event.entity.EntityMountEvent;
 import net.neoforged.neoforge.network.bundle.PacketAndPayloadAcceptor;
@@ -52,7 +51,7 @@ final class EntityTraffic {
             ServerShip ship = ships.byHostPos(entity.getX(), entity.getZ());
             if (ship != null && !entity.isPassenger() && !staysWithBlocks(entity)
                 && !space(ship).inflate(entity.tickCount < 2 ? 0 : EDGE).contains(entity.position())) { // Born outside: never was aboard.
-                disembark(entity, ship);
+                ship.cargo.take(entity, false);
             }
         }
         for (ServerShip ship : ships.all()) {
@@ -139,15 +138,6 @@ final class EntityTraffic {
                 }
                 return;
             }
-        }
-    }
-
-    // --- Ship to world. ---
-
-    /** If something does not let it go, it stays aboard. */
-    private static void disembark(Entity entity, ServerShip ship) {
-        if (!entity.isRemoved() && entity.getSelfAndPassengers().allMatch(each -> CommonHooks.onTravelToDimension(each, ship.world))) {
-            ship.cargo.take(entity, true);
         }
     }
 

@@ -84,7 +84,7 @@ public final class ShipLightGameTests {
 
     @GameTest(template = "empty", timeoutTicks = 600)
     public static void hullIsLitRight(GameTestHelper helper) {
-        ServerShip ship = FixedPath.launch(helper.getLevel().dimension(), Vec3.atCenterOf(helper.absolutePos(BlockPos.ZERO)).add(0, 60, 0), HULL);
+        ServerShip ship = FixedPath.launch(helper.getLevel().dimension(), Vec3.atCenterOf(helper.absolutePos(BlockPos.ZERO)).add(0, 60, -700), HULL); // Away from the lanes of the smaller ships.
         helper.startSequence()
             .thenIdle(10)
             .thenExecute(() -> {

@@ -111,8 +111,13 @@ public final class ShipEntityGameTests {
                 Entity item = aboard(ship, ItemEntity.class);
                 Entity pig = aboard(ship, Pig.class);
                 Entity cart = aboard(ship, net.minecraft.world.entity.vehicle.Minecart.class);
-                helper.assertTrue(item != null && pig != null && cart != null, "all three must come aboard: " + item + pig + cart
-                    + ", still in the world: " + helper.getLevel().getEntitiesOfClass(ItemEntity.class, AABB.ofSize(ship.pose().position(), 200, 200, 200)));
+                String others = "";
+                for (ServerShip other : ServerShips.get().all()) { // A ship in the way would take what is meant for this one.
+                    others += aboard(other, net.minecraft.world.entity.vehicle.Minecart.class) == null ? "" : " ship " + other.id + " at " + other.pose().position();
+                }
+                helper.assertTrue(item != null && pig != null && cart != null, "all three must come aboard ship " + ship.id + " at " + ship.pose().position() + ": "
+                    + item + pig + cart + ", carts on" + others + ", in the world: "
+                    + helper.getLevel().getEntitiesOfClass(net.minecraft.world.entity.vehicle.Minecart.class, AABB.ofSize(ship.pose().position(), 400, 400, 400)));
                 for (Entity entity : List.of(item, pig, cart)) {
                     helper.assertTrue(entity.onGround(), entity + " must rest on the deck");
                     helper.assertTrue(Math.abs(entity.getY() - ship.origin.getY() - 1) < 0.01, entity + " must rest at deck height");
