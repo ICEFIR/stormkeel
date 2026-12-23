@@ -264,7 +264,7 @@ def model(boxes: list[Box], low: float = 0, colour: str = "pearl") -> Json:
 def _small_bloom(x: float, z: float, y: float) -> list[Box]:
     """A pearl cup six wide: four petals apart from each other, so the heart shows between them."""
     petals = [((x - 1, x + 1), (z - 3, z - 2)), ((x - 1, x + 1), (z + 2, z + 3)), ((x - 3, x - 2), (z - 1, z + 1)), ((x + 2, x + 3), (z - 1, z + 1))]
-    return [up((x - 2, x + 2), (y, y + 1), (z - 2, z + 2), "petal", y + 11), up((x - 1, x + 1), (y + 1, y + 3), (z - 1, z + 1), "heart"), *(up(a, (y, y + 4), b, "petal", y + 4) for a, b in petals)]
+    return [up((x - 2, x + 2), (y, y + 2), (z - 2, z + 2), "petal", y + 7), up((x - 1, x + 1), (y + 2, y + 3), (z - 1, z + 1), "heart"), *(up(a, (y + 1, y + 4), b, "petal", y + 4) for a, b in petals)]
 
 
 def low() -> list[Box]:
@@ -275,22 +275,22 @@ def low() -> list[Box]:
 
 def _stalk(top: float, leaf_at: float) -> list[Box]:
     """A straight stem with two upright leaves in steps, one on each side."""
-    blade = [up((9, 11), (leaf_at, leaf_at + 3), (7, 9), "leaf", leaf_at + 10), up((11, 13), (leaf_at + 2, leaf_at + 7), (7, 9), "leaf", leaf_at + 10), up((13, 14), (leaf_at + 5, leaf_at + 10), (7, 9), "leaf")]
+    blade = [up((9, 11), (leaf_at, leaf_at + 3), (7, 9), "leaf", leaf_at + 8), up((10, 13), (leaf_at + 3, leaf_at + 5), (7, 9), "leaf", leaf_at + 8), up((12, 15), (leaf_at + 5, leaf_at + 7), (7, 9), "leaf", leaf_at + 8), up((14, 15), (leaf_at + 7, leaf_at + 8), (7, 9), "leaf")]
     return [up((7, 9), (0, top), (7, 9), "stem"), *blade, *(turned(b, 2) for b in moved(blade, y=2))]
 
 
 def tall() -> list[Box]:
-    bloom = [*ring(up((6, 10), (0, 2), (3, 5), "leaf")), up((5, 11), (1, 2), (5, 11), "leaf", 6), up((4, 12), (2, 4), (4, 12), "petal", 13),
-             *ring(up((6, 10), (4, 10), (4, 5), "petal", 13), up((7, 9), (10, 13), (4, 5), "petal", 13), up((7, 9), (3, 8), (2, 4), "petal", 9)),
-             *ring(up((3, 5), (3, 8), (3, 5), "petal", 11), up((2, 4), (7, 10), (2, 4), "petal", 11), up((2, 3), (10, 11), (2, 3), "petal", 11)),
+    bloom = [*ring(up((6, 10), (0, 2), (3, 5), "leaf")), up((5, 11), (1, 2), (5, 11), "leaf", 6), up((4, 12), (2, 4), (4, 12), "petal", 12),
+             *ring(up((6, 10), (3, 7), (3, 4), "petal", 11), up((6, 10), (6, 9), (2, 3), "petal", 11), up((7, 9), (8, 11), (1, 2), "petal", 11)),
+             *ring(up((3, 5), (3, 9), (3, 5), "petal", 13), up((2, 4), (8, 12), (2, 4), "petal", 13), up((1, 3), (11, 13), (1, 3), "petal", 13)),
              up((7, 9), (4, 10), (7, 9), "heart")]
     return [*_stalk(14, 2), *moved(bloom, y=13)]
 
 
 def queen() -> list[Box]:
     bloom = [*ring(up((6, 10), (0, 2), (3, 5), "leaf")), up((6, 10), (0, 1), (6, 10), "gold"), up((5, 11), (1, 2), (5, 11), "leaf", 6), up((4, 12), (2, 4), (4, 12), "petal", 11),
-             *ring(up((6, 10), (3, 8), (3, 4), "petal", 10), up((6, 10), (7, 9), (2, 3), "petal", 9), up((7, 9), (8, 11), (1, 2), "petal", 11)),
-             *ring(up((3, 5), (3, 10), (3, 5), "petal", 12), up((2, 4), (9, 12), (2, 4), "petal", 12)),
+             *ring(up((5, 11), (3, 7), (3, 4), "petal", 10), up((6, 10), (6, 9), (2, 3), "petal", 10), up((7, 9), (8, 10), (1, 2), "petal", 10)),
+             *ring(up((3, 5), (3, 9), (3, 5), "petal", 12), up((2, 4), (7, 11), (2, 4), "petal", 11), up((1, 3), (10, 12), (1, 3), "petal", 12)),
              up((7, 9), (4, 10), (7, 9), "heart")]
     return [*_stalk(10, 0), *moved(bloom, y=9)]
 
@@ -307,9 +307,9 @@ def lily(form: str) -> list[Box]:
         return [*pad, up((7, 9), (1, 7), (7, 9), "stem"), up((5, 11), (6, 9), (5, 11), "leaf"), *ring(up((7, 9), (8, 11), (4, 5), "leaf")),
                 up((6, 10), (9, 13), (6, 10), "petal", 21), up((7, 9), (13, 15), (7, 9), "petal", 21)]
     return [*_pad(), up((4, 12), (1, 2), (4, 12), "petal", 9),
-            *ring(up((6, 10), (1, 3), (2, 4), "petal", 6), up((7, 9), (2, 5), (1, 2), "petal", 6)),
-            *ring(up((3, 5), (2, 5), (3, 5), "petal", 8), up((2, 4), (4, 7), (2, 4), "petal", 8), up((2, 3), (7, 8), (2, 3), "petal", 8)),
-            *ring(up((6, 10), (2, 6), (4, 5), "petal", 9), up((7, 9), (6, 9), (4, 5), "petal", 9)), up((7, 9), (2, 7), (7, 9), "heart")]
+            *ring(flat((5, 11), (1, 2), (2, 4), "north", -4, "petal"), up((6, 10), (2, 4), (1, 2), "petal", 5), up((7, 9), (3, 5), (0, 1), "petal", 5)),
+            *ring(up((3, 5), (2, 5), (3, 5), "petal", 8), up((2, 4), (4, 7), (2, 4), "petal", 7)),
+            *ring(up((6, 10), (2, 5), (4, 5), "petal", 7), up((7, 9), (5, 7), (4, 5), "petal", 7)), up((7, 9), (2, 7), (7, 9), "heart")]
 
 
 def _star(x: float, y: float) -> list[Box]:
@@ -320,10 +320,11 @@ def _star(x: float, y: float) -> list[Box]:
 
 def climber(top: bool) -> list[Box]:
     """Grows on the south side of its space, on the wall behind."""
-    leaf = lambda y, side: [flat((9, 12), (y, y + 2), (15, 16), "east", 15), flat((12, 15), (y + 1, y + 3), (15, 16), "east", 15)] if side > 0 else [flat((4, 7), (y, y + 2), (15, 16), "west", 1), flat((1, 4), (y + 1, y + 3), (15, 16), "west", 1)]
+    leaf = lambda y: [up((9, 12), (y, y + 2), (15, 16), "leaf", y + 4), up((10, 14), (y + 2, y + 3), (15, 16), "leaf", y + 4), up((12, 15), (y + 3, y + 4), (15, 16), "leaf")]
+    mirror = lambda boxes: [b._replace(lo=(16 - b.hi[0], *b.lo[1:]), hi=(16 - b.lo[0], *b.hi[1:])) for b in boxes]
     if top:
-        return [up((7, 9), (0, 11), (15, 16), "stem"), *leaf(1, 1), *leaf(1, -1), *_star(8, 11)]
-    return [up((7, 9), (0, 16), (15, 16), "stem"), *leaf(0, 1), *leaf(8, -1), *_star(4, 4), *_star(12, 12)]
+        return [up((7, 9), (0, 11), (15, 16), "stem"), *leaf(2), *mirror(leaf(2)), *_star(8, 11)]
+    return [up((7, 9), (0, 16), (15, 16), "stem"), *leaf(1), *mirror(leaf(9)), *_star(4, 4), *_star(12, 12)]
 
 
 def _twigs(y: float) -> list[Box]:
@@ -340,8 +341,8 @@ def lantern(tip: bool) -> list[Box]:
 def bough(part: str) -> list[Box]:
     """Pieces of a thin trunk: the middle, an arm to the north or up, and the foot on the ground."""
     bark = lambda x, y, z: Box((x[0], y[0], z[0]), (x[1], y[1], z[1]), "bark", 0, "all")
-    return {"core": [bark((5, 11), (5, 11), (5, 11))], "north": [bark((6, 10), (3, 7), (0, 5))], "up": [bark((5, 11), (11, 16), (5, 11))], "down": [bark((5, 11), (0, 5), (5, 11))],
-            "foot": [bark((5, 11), (0, 5), (5, 11)), *(b for b in ring(bark((6, 10), (0, 2), (3, 5)), bark((7, 9), (0, 1), (1, 3))))]}[part]
+    return {"core": [bark((5, 11), (5, 11), (5, 11))], "north": [bark((6, 10), (2, 6), (3, 5)), bark((6, 10), (4, 7), (0, 3))], "up": [bark((5, 11), (11, 16), (5, 11))], "down": [bark((5, 11), (0, 5), (5, 11))],
+            "foot": [bark((5, 11), (0, 5), (5, 11)), *(b for b in ring(bark((5, 11), (0, 3), (3, 5)), bark((6, 10), (0, 1), (1, 3))))]}[part]
 
 
 def _blossom(x: float, y: float, z: float) -> list[Box]:
