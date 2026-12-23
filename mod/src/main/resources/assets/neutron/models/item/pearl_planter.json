@@ -1,0 +1,105 @@
+{
+  "parent": "minecraft:block/block",
+  "render_type": "minecraft:cutout",
+  "ambientocclusion": false,
+  "textures": {
+    "china": "neutron:block/fae_flora_china",
+    "gold": "neutron:block/fae_flora_gold",
+    "soil": "neutron:block/fae_flora_soil",
+    "particle": "neutron:block/fae_flora_china"
+  },
+  "display": {
+    "gui": {
+      "rotation": [
+        25,
+        45,
+        0
+      ],
+      "translation": [
+        0,
+        2.52,
+        0
+      ],
+      "scale": [
+        0.72,
+        0.72,
+        0.72
+      ]
+    },
+    "fixed": {
+      "translation": [
+        0,
+        2.52,
+        0
+      ],
+      "scale": [
+        0.72,
+        0.72,
+        0.72
+      ]
+    },
+    "ground": {
+      "translation": [
+        0,
+        2,
+        0
+      ],
+      "scale": [
+        0.3,
+        0.3,
+        0.3
+      ]
+    },
+    "thirdperson_righthand": {
+      "rotation": [
+        75,
+        45,
+        0
+      ],
+      "translation": [
+        0,
+        2.5,
+        0
+      ],
+      "scale": [
+        0.375,
+        0.375,
+        0.375
+      ]
+    },
+    "firstperson_righthand": {
+      "rotation": [
+        0,
+        45,
+        0
+      ],
+      "scale": [
+        0.4,
+        0.4,
+        0.4
+      ]
+    },
+    "firstperson_lefthand": {
+      "rotation": [
+        0,
+        225,
+        0
+      ],
+      "scale": [
+        0.4,
+        0.4,
+        0.4
+      ]
+    }
+  },
+  "elements": [
+    {"from": [1, 0, 1], "to": [15, 1.5, 15], "faces": {"down": {"uv": [1, 1, 15, 15], "texture": "#china", "cullface": "down"}, "up": {"uv": [1, 1, 15, 15], "texture": "#china"}, "north": {"uv": [1, 14.5, 15, 16], "texture": "#china"}, "south": {"uv": [1, 14.5, 15, 16], "texture": "#china"}, "west": {"uv": [1, 14.5, 15, 16], "texture": "#china"}, "east": {"uv": [1, 14.5, 15, 16], "texture": "#china"}}},
+    {"from": [1.5, 1.5, 1.5], "to": [14.5, 6, 14.5], "faces": {"north": {"uv": [1.5, 10, 14.5, 14.5], "texture": "#china"}, "south": {"uv": [1.5, 10, 14.5, 14.5], "texture": "#china"}, "west": {"uv": [1.5, 10, 14.5, 14.5], "texture": "#china"}, "east": {"uv": [1.5, 10, 14.5, 14.5], "texture": "#china"}}},
+    {"from": [1.2999999999999998, 6, 1.2999999999999998], "to": [14.7, 6.6, 14.7], "faces": {"down": {"uv": [1.2999999999999998, 1.3000000000000007, 14.7, 14.7], "texture": "#gold"}, "up": {"uv": [1.2999999999999998, 1.2999999999999998, 14.7, 14.7], "texture": "#gold"}, "north": {"uv": [1.3000000000000007, 9.4, 14.7, 10], "texture": "#gold"}, "south": {"uv": [1.2999999999999998, 9.4, 14.7, 10], "texture": "#gold"}, "west": {"uv": [1.2999999999999998, 9.4, 14.7, 10], "texture": "#gold"}, "east": {"uv": [1.3000000000000007, 9.4, 14.7, 10], "texture": "#gold"}}},
+    {"from": [0, 6.6, 0], "to": [16, 9, 1.5], "faces": {"down": {"uv": [0, 14.5, 16, 16], "texture": "#china"}, "up": {"uv": [0, 0, 16, 1.5], "texture": "#china"}, "north": {"uv": [0, 7, 16, 9.4], "texture": "#china", "cullface": "north"}, "south": {"uv": [0, 7, 16, 9.4], "texture": "#china"}, "west": {"uv": [0, 7, 1.5, 9.4], "texture": "#china", "cullface": "west"}, "east": {"uv": [14.5, 7, 16, 9.4], "texture": "#china", "cullface": "east"}}},
+    {"from": [0, 6.6, 14.5], "to": [16, 9, 16], "faces": {"down": {"uv": [0, 0, 16, 1.5], "texture": "#china"}, "up": {"uv": [0, 14.5, 16, 16], "texture": "#china"}, "north": {"uv": [0, 7, 16, 9.4], "texture": "#china"}, "south": {"uv": [0, 7, 16, 9.4], "texture": "#china", "cullface": "south"}, "west": {"uv": [14.5, 7, 16, 9.4], "texture": "#china", "cullface": "west"}, "east": {"uv": [0, 7, 1.5, 9.4], "texture": "#china", "cullface": "east"}}},
+    {"from": [0, 6.6, 1.5], "to": [1.5, 9, 14.5], "faces": {"down": {"uv": [0, 1.5, 1.5, 14.5], "texture": "#china"}, "up": {"uv": [0, 1.5, 1.5, 14.5], "texture": "#china"}, "west": {"uv": [1.5, 7, 14.5, 9.4], "texture": "#china", "cullface": "west"}, "east": {"uv": [1.5, 7, 14.5, 9.4], "texture": "#china"}}},
+    {"from": [14.5, 6.6, 1.5], "to": [16, 9, 14.5], "faces": {"down": {"uv": [14.5, 1.5, 16, 14.5], "texture": "#china"}, "up": {"uv": [14.5, 1.5, 16, 14.5], "texture": "#china"}, "west": {"uv": [1.5, 7, 14.5, 9.4], "texture": "#china"}, "east": {"uv": [1.5, 7, 14.5, 9.4], "texture": "#china", "cullface": "east"}}},
+    {"from": [1.5, 6.6, 1.5], "to": [14.5, 8, 14.5], "faces": {"up": {"uv": [1.5, 1.5, 14.5, 14.5], "texture": "#soil"}}}
+  ]
+}

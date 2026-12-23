@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from ship_parts.block_mesh import BlockMesh
 from ship_parts.clearance import CONTACT, Sweep, absent, check_held, check_motion, pose_from
 from ship_parts.motion import Node, world_matrices
-from ship_parts.sequence import MOST, Follower, Joint, curve, followers_of_part, joints_of_part, joints_of_tree, read
+from ship_parts.sequence import MOST, Follower, Joint, Sequence, curve, followers_of_part, joints_of_part, joints_of_tree, read
 
 PAGE = Path(__file__).resolve().parents[2] / "docs/design/machine-sequences.md"
 JOINTS = {"ladle": Joint(0, 12, False), "chain": Joint(0, 20, False), "breech": Joint(0, 9, False)}
@@ -94,6 +94,30 @@ class PoseTests(unittest.TestCase):
             {"name": "turn", "start": 0, "length": 10, "moves": [{"joint": "arm", "from": 0, "to": 90, "start": 0, "length": 10, "curve": "even"}]}]}}}
         way = read(data, joints_of_tree(nodes, {"a": (0, 90)})).sequences["s"].ridden("egg", nodes, 10)
         np.testing.assert_allclose(way @ (2, 0, 0, 1), (1, 1, 0, 1), atol=1e-9)
+
+    def handed(self, turret_need: dict | None = None, both: bool = False) -> tuple[Sequence, list[Node]]:
+        """A shell goes from a tray to a barrel on the hull. The tray stands on a turret that somebody turns; with `both` what takes it stands there too."""
+        nodes = [Node("turret", axis="z", travel="t"), Node("tray", parent="turret", at=(3, 0, 0), travel="s", slide=(0, 0, 1)), Node("barrel", at=(3, 0, 5)), Node("breech", parent="turret", at=(3, 0, 5))]
+        data = {"format": 1, "machine": "m", "rest": {"tray": 0}, "needs": [turret_need] if turret_need else [], "sequences": {"load": {
+            "length": 20, "carried": {"shell": [{"by": "tray", "at": 0}, {"by": "breech" if both else "barrel", "at": 10}]},
+            "steps": [{"name": "up", "start": 0, "length": 10, "moves": [{"joint": "tray", "from": 0, "to": 5, "start": 0, "length": 10, "curve": "even"}]}]}}}
+        return read(data, joints_of_tree(nodes, {"t": (-180, 180), "s": (0, 5)}), [n.name for n in nodes]).sequences["load"], nodes
+
+    def test_a_handover_that_depends_on_a_free_joint_is_refused(self) -> None:
+        load, nodes = self.handed()
+        with self.assertRaisesRegex(ValueError, 'hands "shell" to "barrel", but there it would jump: nothing holds turret still'):
+            load.ridden("shell", nodes, 0)
+        with self.assertRaisesRegex(ValueError, "nothing holds turret still"):
+            load.loads("shell", BlockMesh(), nodes)
+
+    def test_a_joint_that_carries_both_may_stand_anywhere(self) -> None:
+        load, nodes = self.handed(both=True)
+        np.testing.assert_allclose(load.ridden("shell", nodes, 20)[:3, 3], (0, 0, 5))
+
+    def test_a_joint_that_is_held_away_from_rest_counts_where_it_is_held(self) -> None:
+        load, nodes = self.handed({"to move": "tray", "joint": "turret", "at": 90, "server": True})
+        np.testing.assert_allclose(load.ridden("shell", nodes, 9.999999)[:3, 3], load.ridden("shell", nodes, 10)[:3, 3], atol=1e-5)
+        self.assertEqual(load.tracks()["turret"], [(0, 90), (10, 90), (20, 90)])
 
     def test_a_row_of_equal_joints(self) -> None:
         joints = {f"lid {k}": Joint(0, 3, False) for k in "abc"}
