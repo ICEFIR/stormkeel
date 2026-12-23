@@ -178,7 +178,7 @@ public final class Plates {
         if (point == null) {
             return null;
         }
-        long cell = Fill.cell(point.getLocation().subtract(Vec3.atLowerCornerOf(space)), point.getDirection());
+        long cell = Fill.cell(point.getLocation().subtract(Vec3.atLowerCornerOf(space)), point.getDirection(), fills.solid(null));
         List<Part> met = here.stream().filter(part -> (fills.of(part).solid() & cell) != 0).toList();
         if (met.isEmpty() || one(met)) {
             return met.isEmpty() ? null : met.getFirst();

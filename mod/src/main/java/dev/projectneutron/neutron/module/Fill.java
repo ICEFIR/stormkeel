@@ -89,10 +89,35 @@ public record Fill(long solid, long claimed, int weight) {
         return before.equals(now) ? this : new Fill(turned(solid, before, now), turned(claimed, before, now), weight);
     }
 
-    /** The cell behind a point on its side, both seen from the space's lower corner. */
-    static long cell(Vec3 point, Direction side) {
-        Vec3 in = point.subtract(Vec3.atLowerCornerOf(side.getNormal()).scale(0.01)).scale(4);
-        return 1L << Math.clamp((int) Math.floor(in.x), 0, 3) + 4 * Math.clamp((int) Math.floor(in.y), 0, 3) + 16 * Math.clamp((int) Math.floor(in.z), 0, 3);
+    /** A ray meets a box also this little beside it, and a click is sent to the server as a float. In blocks, with room to spare. */
+    private static final double BORDER = 1e-6;
+
+    /**
+     * The one way from a clicked point to the cell that was hit: a point on a side of something solid, seen from the space's lower corner.
+     * In the plane of that side it may lie on the border of two cells or on the corner of four, and only some of them are `solid`. Then it is
+     * the first solid one, counted from the lower corner. 0 if none is.
+     */
+    static long cell(Vec3 point, Direction side, long solid) {
+        int[][] near = new int[3][];
+        for (Direction.Axis axis : Direction.Axis.values()) {
+            double at = (float) point.get(axis);   // as the server gets it, so that a ghost never finds another cell
+            near[axis.ordinal()] = axis == side.getAxis() ? new int[] {index(at - 0.01 * side.getAxisDirection().getStep())} : new int[] {index(at - BORDER), index(at + BORDER)};
+        }
+        for (int z : near[2]) {
+            for (int y : near[1]) {
+                for (int x : near[0]) {
+                    long cell = 1L << x + 4 * y + 16 * z;
+                    if ((solid & cell) != 0) {
+                        return cell;
+                    }
+                }
+            }
+        }
+        return 0;
+    }
+
+    private static int index(double at) {
+        return Math.clamp((int) Math.floor(4 * at), 0, 3);
     }
 
     static VoxelShape shape(long cells) {

@@ -1,5 +1,12 @@
 package dev.projectneutron.neutron.gametest;
 
+import com.simibubi.create.AllBlocks;
+import com.simibubi.create.AllItems;
+import com.simibubi.create.content.kinetics.base.DirectionalKineticBlock;
+import com.simibubi.create.content.kinetics.base.IRotate;
+import com.simibubi.create.content.kinetics.deployer.DeployerBlockEntity;
+import com.simibubi.create.content.kinetics.motor.CreativeMotorBlock;
+import com.simibubi.create.content.kinetics.motor.CreativeMotorBlockEntity;
 import dev.projectneutron.neutron.NeutronMod;
 import dev.projectneutron.neutron.block.BuildingBlocks;
 import dev.projectneutron.neutron.block.NeutronBlocks;
@@ -13,6 +20,7 @@ import dev.projectneutron.neutron.module.ModuleFootEntity;
 import dev.projectneutron.neutron.module.Part;
 import dev.projectneutron.neutron.module.Plate;
 import dev.projectneutron.neutron.module.PlatePlacement;
+import dev.projectneutron.neutron.module.WingShape.Pose;
 import dev.projectneutron.neutron.module.Plates;
 import dev.ryanhcode.sable.api.SubLevelAssemblyHelper;
 import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
@@ -21,6 +29,7 @@ import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import dev.ryanhcode.sable.sublevel.storage.SubLevelRemovalReason;
 import dev.ryanhcode.sable.sublevel.storage.serialization.SubLevelData;
 import dev.ryanhcode.sable.sublevel.storage.serialization.SubLevelSerializer;
+import io.netty.buffer.Unpooled;
 import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
@@ -39,6 +48,7 @@ import net.minecraft.gametest.framework.GameTestSequence;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtIo;
 import net.minecraft.nbt.Tag;
+import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionHand;
@@ -481,8 +491,10 @@ public final class PlateGameTests {
         BlockPos at = place(helper), space = at.offset(2, 2, 3);
         Vector3d[] corners = at(at, 3, 3, 0, 3, 2, 0, 3, 2, 4, 3, 3, 4);
         ModuleFootEntity[] foot = new ModuleFootEntity[1];
+        int[] shut = new int[1];
         Player player = helper.makeMockPlayer(GameType.SURVIVAL);
-        Vec3 low = Vec3.atLowerCornerOf(at), fromAbove = low.add(2.25, 8, 3.5), onDrum = low.add(2.25, 2.4, 3.5), fromEast = low.add(8, 2.5, 3.5), onPlate = low.add(2.9, 2.5, 3.5);
+        Vec3 low = Vec3.atLowerCornerOf(at), fromAbove = low.add(2.5, 8, 3.5), onDrum = low.add(2.5, 2.4, 3.5),   // right on the border of the drum's cells, where a machine aims
+             fromEast = low.add(8, 2.5, 3.5), onPlate = low.add(2.9, 2.5, 3.5);
         var steps = helper.startSequence();
         for (boolean plateFirst : new boolean[] {true, false}) {
             for (boolean breakPlate : new boolean[] {true, false}) {
@@ -516,9 +528,15 @@ public final class PlateGameTests {
 
                     click = look(level, player, fromAbove, onDrum, space);
                     helper.assertTrue(body.struck(player, click) == foot[0], what + "a ghost must show the wing whose drum is seen");
+                    BlockHitResult close = new BlockHitResult(click.getLocation().with(Direction.Axis.X, space.getX() + 0.49999999), click.getDirection(), space, false);
+                    helper.assertTrue(body.struck(player, close) == foot[0] && body.struck(player, sent(close)) == foot[0], what + "just beside the border ghost and server must agree");
                     helper.assertTrue(state.getCloneItemStack(click, level, space, player).is(NeutronBlocks.FAE_FOOT.get().asItem()), what + "the drum must be picked");
+                    shut[0] = foot[0].wing().pose().shut();
                     helper.assertTrue(wrenched(level, player, click).consumesAction(), what + "a wrench must reach the drum");
-                }).thenWaitUntil(() -> ModuleGameTests.at(helper, foot[0], 0, what + "turned by the wrench")).thenExecute(() -> {
+                }).thenWaitUntil(() -> {
+                    ModuleGameTests.at(helper, foot[0], 0, what + "turned by the wrench");
+                    helper.assertTrue(foot[0].wing().pose().shut() == shut[0] + Pose.STEP, what + "the wrench must have turned it, from " + shut[0] + " to " + foot[0].wing().pose().shut());
+                }).thenExecute(() -> {
                     BlockHitResult click = look(level, player, fromAbove, onDrum, space);
                     ItemStack row = new ItemStack(NeutronBlocks.FIORWING_ROW.get(), 3);
                     helper.assertTrue(level.getBlockState(space).useItemOn(row, level, player, InteractionHand.MAIN_HAND, click).consumesAction() && foot[0].wing().rows(false) == 1 && row.getCount() == 2, what + "a row on the drum must be built");
@@ -531,6 +549,55 @@ public final class PlateGameTests {
             }
         }
         steps.thenExecute(() -> clear(level, at)).thenSucceed();
+    }
+
+    /** A deployer has no eyes: it aims down the middle of the block, where the cells of the drum just end. */
+    @GameTest(template = "empty", batch = "plate_drum_deployer", timeoutTicks = 1200)
+    public static void aDeployerReachesTheDrumBesideAPlate(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos at = place(helper), space = at.offset(2, 2, 3), machine = space.above(2);
+        for (int x = -16; x <= 16; x += 16) {
+            for (int z = -16; z <= 16; z += 16) {
+                level.setChunkForced(at.getX() + x >> 4, at.getZ() + z >> 4, true);   // machines stand still elsewhere
+            }
+        }
+        stone(level, at.offset(2, 2, -1));
+        stone(level, at.offset(2, 2, 4));
+        stone(level, at.north());
+        built(helper, Plates.place(level, at.offset(2, 2, 2), at(at, 3, 3, 0, 3, 2, 0, 3, 2, 4, 3, 3, 4), Plate.STEPS[0], BuildingBlocks.RIVETED_IRON.get().defaultBlockState()), "the plate");
+        ModuleFootEntity foot = ModuleGameTests.foot(level, at, Direction.SOUTH);
+        int[] shut = new int[1];
+        helper.startSequence().thenWaitUntil(() -> ModuleGameTests.at(helper, foot, 0, "the drum")).thenExecute(() -> {
+            BlockState deployer = AllBlocks.DEPLOYER.getDefaultState().setValue(DirectionalKineticBlock.FACING, Direction.DOWN);
+            level.setBlock(machine, deployer, Block.UPDATE_ALL);
+            Direction shaft = Direction.stream().filter(side -> ((IRotate) deployer.getBlock()).hasShaftTowards(level, machine, deployer, side)).findFirst().orElseThrow();
+            level.setBlock(machine.relative(shaft), AllBlocks.CREATIVE_MOTOR.getDefaultState().setValue(CreativeMotorBlock.FACING, shaft.getOpposite()), Block.UPDATE_ALL);
+            ((CreativeMotorBlockEntity) level.getBlockEntity(machine.relative(shaft))).generatedSpeed.setValue(128);
+        }).thenWaitUntil(() -> helper.assertTrue(((DeployerBlockEntity) level.getBlockEntity(machine)).getPlayer() != null, "the machine must have its hand")).thenExecute(() ->
+            give(level, machine, new ItemStack(NeutronBlocks.FIORWING_ROW.get()))
+        ).thenWaitUntil(() -> helper.assertTrue(foot.wing().rows(false) == 1, "the deployer must build the row, it holds " + hand(level, machine))).thenWaitUntil(() -> ModuleGameTests.at(helper, foot, 0, "with a row")).thenExecute(() -> {
+            helper.assertTrue(hand(level, machine).isEmpty(), "the row must be used up");
+            shut[0] = foot.wing().pose().shut();
+            give(level, machine, AllItems.WRENCH.asStack());
+        }).thenWaitUntil(() -> helper.assertTrue(foot.wing().pose().shut() > shut[0], "the deployer must turn the wing, it stays at " + shut[0])).thenExecute(() -> {
+            helper.assertTrue(all(level, at).size() == 1 && level.getBlockEntity(space) instanceof ModuleBodyEntity, "and leave the plate alone");
+            clear(level, at);
+        }).thenSucceed();
+    }
+
+    private static ItemStack hand(ServerLevel level, BlockPos machine) {
+        return ((DeployerBlockEntity) level.getBlockEntity(machine)).getPlayer().getMainHandItem();
+    }
+
+    private static void give(ServerLevel level, BlockPos machine, ItemStack what) {
+        ((DeployerBlockEntity) level.getBlockEntity(machine)).getPlayer().setItemInHand(InteractionHand.MAIN_HAND, what);
+    }
+
+    /** As the packet of a click brings it to the server. */
+    private static BlockHitResult sent(BlockHitResult click) {
+        FriendlyByteBuf packet = new FriendlyByteBuf(Unpooled.buffer());
+        packet.writeBlockHitResult(click);
+        return packet.readBlockHitResult();
     }
 
     /** Lets a player look from one place at another and says what they would click in this space. */
