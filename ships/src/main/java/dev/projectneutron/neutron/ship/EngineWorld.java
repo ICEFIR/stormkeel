@@ -61,11 +61,12 @@ public final class EngineWorld implements AutoCloseable {
 
     /** Every field of every buffer, in order: the same text as in {@code ships.rs}. Change it there and here with the code. */
     static final String LAYOUT =
-        "insert: abi u32, ties u32, id u64, position 3f64, attitude 4f64, velocity 3f64, spin 3f64, materials u32, blocks u32; "
+        "hull: abi u32, ties u32, materials u32, blocks u32; "
             + "material: kg u32, zero u32, strength f64, key u64; "
             + "block: cell 3i32, material u32; "
             + "tie: key u64, to 3i32, first u32, count u32, ends u32; "
-            + "inserted: blocks u64, fingerprint u64; "
+            + "built: hull u64, blocks u64, fingerprint u64; "
+            + "join: abi u32, zero u32, id u64, hull u64, position 3f64, attitude 4f64, velocity 3f64, spin 3f64; "
             + "tick: abi u32, commands u32, zero 3u64; "
             + "command: ship u64, kind u32, zero u32, numbers 10f64; "
             + "helm: velocity 3f64, facing 4f64, accel f64, turn f64, lift f64; "
@@ -89,10 +90,11 @@ public final class EngineWorld implements AutoCloseable {
             + "records: abi u32, ships u32, tick u64; "
             + "stored: id u64, record 208u8";
     private static final int ABI = nameOf(LAYOUT);
-    static final int INSERT_HEADER = 128;
+    static final int HULL_HEADER = 16;
     static final int MATERIAL_BYTES = 24;
     static final int BLOCK_BYTES = 16;
-    static final int INSERTED_BYTES = 16;
+    static final int BUILT_BYTES = 24;
+    static final int JOIN_BYTES = 128;
     static final int TICK_HEADER = 32;
     static final int COMMAND_BYTES = 96;
     static final int SHIP_BYTES = 168;
@@ -155,11 +157,13 @@ public final class EngineWorld implements AutoCloseable {
         "there is no block in the cell of the helm", "a batch makes no sense",
         "the ids do not lie above all that were granted or used before", "a load cannot be on this ship",
         "a tie needs blocks that are there, on one that is there and hangs on none",
+        "this hull was never built, joined already or was given back",
     };
 
     private final Thread owner = Thread.currentThread();
     private final ByteBuffer commands = buffer(TICK_HEADER + MAX_COMMANDS * COMMAND_BYTES);
     private final ByteBuffer results = buffer(RESULT_BYTES);
+    private final ByteBuffer joining = buffer(JOIN_BYTES);
     private final ByteBuffer changes = buffer(
         MAX_BATCHES * BATCH_BYTES + MAX_SETS * SET_BYTES + MAX_LOADS * LOAD_BYTES
             + MAX_TIES * TIE_BYTES
@@ -713,11 +717,30 @@ public final class EngineWorld implements AutoCloseable {
         }
     }
 
-    /** The blocks of a ship to be: full solid cubes in its own coordinates. */
+    /**
+     * The blocks of a ship to be: full solid cubes in its own coordinates. They are written down as the engine reads them, so
+     * that a ship with hundreds of thousands costs little more than the engine's own work when it goes in.
+     */
     public static final class Blocks {
-        private int[] numbers = new int[1024];
-        private int size;
+        /** Room before the blocks for the numbers of the ship and its materials. */
+        private static final int FRONT = HULL_HEADER + MAX_MATERIALS * MATERIAL_BYTES;
+        private ByteBuffer bytes;
         private final Ties ties = new Ties();
+
+        public Blocks() {
+            this(256);
+        }
+
+        /** @param expected how many there will be; more is no fault */
+        public Blocks(int expected) {
+            bytes = buffer(FRONT + Math.clamp(expected, 1, MAX_BLOCKS) * BLOCK_BYTES).position(FRONT);
+        }
+
+        private void makeRoom(int more) {
+            if (bytes.remaining() < more) {
+                bytes = buffer(Math.max(bytes.position() + more, 2 * bytes.capacity())).put(bytes.flip());
+            }
+        }
 
         /** Hangs all blocks that were added since number {@code from} on the one at x, y, z, like {@link Edits#tie}. No cell may be added twice. */
         public Blocks tie(long key, int x, int y, int z, int from) {
@@ -727,21 +750,109 @@ public final class EngineWorld implements AutoCloseable {
 
         /** @param material place in the list of materials, from 1 */
         public Blocks add(int x, int y, int z, int material) {
-            if (size == MAX_BLOCKS * 4) {
+            if (count() == MAX_BLOCKS) {
                 throw new IllegalArgumentException("More than " + MAX_BLOCKS + " blocks");
             }
-            if (size == numbers.length) {
-                numbers = Arrays.copyOf(numbers, size * 2);
-            }
-            numbers[size++] = x;
-            numbers[size++] = y;
-            numbers[size++] = z;
-            numbers[size++] = material;
+            makeRoom(BLOCK_BYTES);
+            bytes.putInt(x).putInt(y).putInt(z).putInt(material);
             return this;
         }
 
         public int count() {
-            return size / 4;
+            return (bytes.position() - FRONT) / BLOCK_BYTES;
+        }
+
+        /** All that the engine wants to know, up to the position of what comes back. More blocks may be added afterwards. */
+        private ByteBuffer written(List<Material> materials) {
+            int count = count();
+            makeRoom(ties.count * TIE_BYTES);
+            int start = FRONT - materials.size() * MATERIAL_BYTES - HULL_HEADER;
+            int end = bytes.position() + ties.count * TIE_BYTES;
+            ByteBuffer in = bytes.slice(start, end - start).order(ByteOrder.LITTLE_ENDIAN);
+            in.putInt(ABI).putInt(ties.count).putInt(materials.size()).putInt(count);
+            for (Material m : materials) {
+                in.putInt(m.kg).putInt(0).putDouble(m.strength).putLong(m.key);
+            }
+            in.position(in.position() + count * BLOCK_BYTES);
+            ties.put(in);
+            return in;
+        }
+    }
+
+    /**
+     * A hull that is built and waits to join a world. To build it is nearly all the work of bringing in a ship, and it
+     * touches no world, so any thread may do it, also a virtual one. One thread at a time may use it. It lies outside of
+     * Java's memory: {@link #join} uses it up, or somebody has to close it.
+     */
+    public static final class Hull implements AutoCloseable {
+        private final long handle;
+        private final Inserted made;
+        private boolean gone;
+
+        private Hull(long handle, Inserted made) {
+            this.handle = handle;
+            this.made = made;
+        }
+
+        /**
+         * Refuses what is no ship: no blocks, two in one cell, or blocks in more than one piece. No world notices.
+         *
+         * @param table  its materials; blocks name them by their place in it, from 1
+         * @param blocks belong to the engine until this is over
+         */
+        public static Hull build(List<Material> table, Blocks blocks) {
+            List<Material> materials = List.copyOf(table);
+            if (materials.size() > MAX_MATERIALS) {
+                throw new IllegalArgumentException("More than " + MAX_MATERIALS + " materials");
+            }
+            for (int i = 0; i < materials.size(); i++) {
+                Material m = materials.get(i);
+                // Not a number is not above anything.
+                if (m.kg <= 0 || !(m.strength > 0) || Double.isInfinite(m.strength)) {
+                    throw new IllegalArgumentException("Material " + (i + 1) + " needs a weight and a strength above 0: " + m);
+                }
+            }
+            NativeSimLoader.ensureLoaded();
+            ByteBuffer in = blocks.written(materials);
+            ByteBuffer out = buffer(BUILT_BYTES);
+            long status = nativeBuild(in, in.position(), out, BUILT_BYTES);
+            if ((int) status == FAULT) {
+                throw new IllegalStateException("The ship engine failed over the hull of a ship to be");
+            }
+            if (status != OK) {
+                throw refused("A hull with this many blocks: ", blocks.count(), status);
+            }
+            return new Hull(out.getLong(0), new Inserted(out.getLong(8), out.getLong(16)));
+        }
+
+        /** What the engine made of the blocks. */
+        public Inserted made() {
+            return made;
+        }
+
+        private long use() {
+            if (gone) {
+                throw new IllegalStateException("This hull joined a world already, or was closed");
+            }
+            gone = true;
+            return handle;
+        }
+
+        /** Gives it back if it has not joined a world. */
+        @Override
+        public void close() {
+            if (!gone) {
+                long status = nativeDiscard(use());
+                if (status != OK) {
+                    throw refused("Giving back hull ", handle, status);
+                }
+            }
+        }
+
+        /** How many hulls the library holds that neither joined a world nor were given back. For tests. */
+        static int waiting() {
+            NativeSimLoader.ensureLoaded();
+            return nativeHullsWaiting();
         }
     }
 
@@ -803,59 +914,52 @@ public final class EngineWorld implements AutoCloseable {
     }
 
     /**
-     * Puts a ship into the world. The id must never have named another ship.
+     * Builds a hull and puts the ship into the world, all at once. For small ships; the hull of a large one is better
+     * built beside the tick, see {@link Slipway}.
      *
      * @param table    its materials; blocks name them by their place in it, from 1
-     * @param position of the ship's own (0, 0, 0)
-     * @param velocity of its centre of mass
      */
     public Inserted insert(
         long id, List<Material> table, Blocks blocks, Vector3dc position, Quaterniondc attitude, Vector3dc velocity, Vector3dc spin
     ) throws EngineFault {
-        List<Material> materials = List.copyOf(table);
-        Vector3d place = new Vector3d(position);
-        Quaterniond turn = new Quaterniond(attitude);
-        Vector3d speed = new Vector3d(velocity);
-        Vector3d turning = new Vector3d(spin);
         check();
-        if (id < 0) {
-            throw new IllegalArgumentException("Ship ids start at 0, not at " + id);
-        }
-        if (materials.size() > MAX_MATERIALS) {
-            throw new IllegalArgumentException("More than " + MAX_MATERIALS + " materials");
-        }
-        for (int i = 0; i < materials.size(); i++) {
-            Material m = materials.get(i);
-            // Not a number is not above anything.
-            if (m.kg <= 0 || !(m.strength > 0) || Double.isInfinite(m.strength)) {
-                throw new IllegalArgumentException("Material " + (i + 1) + " needs a weight and a strength above 0: " + m);
+        Hull hull = Hull.build(table, blocks);
+        join(id, hull, position, attitude, velocity, spin);
+        return hull.made;
+    }
+
+    /**
+     * Puts a ship into the world, with a hull that was built before. That takes some microseconds, whatever its size. The
+     * hull is used up, also if the ship is refused. The id must never have named another ship.
+     *
+     * @param position of the ship's own (0, 0, 0)
+     * @param velocity of its centre of mass
+     */
+    public void join(long id, Hull hull, Vector3dc position, Quaterniondc attitude, Vector3dc velocity, Vector3dc spin) throws EngineFault {
+        try (hull) {
+            // Whoever reads them out may call this world, so they come before anything else.
+            Vector3d place = new Vector3d(position);
+            Quaterniond turn = new Quaterniond(attitude);
+            Vector3d speed = new Vector3d(velocity);
+            Vector3d turning = new Vector3d(spin);
+            check();
+            if (id < 0) {
+                throw new IllegalArgumentException("Ship ids start at 0, not at " + id);
             }
+            joining.clear().putInt(ABI).putInt(0).putLong(id).putLong(hull.handle);
+            put(joining, place);
+            put(joining, turn);
+            put(joining, speed);
+            put(joining, turning);
+            hull.use();
+            judge("Ship ", id, nativeJoin(handle, joining, JOIN_BYTES));
         }
-        ByteBuffer in = buffer(
-            INSERT_HEADER + materials.size() * MATERIAL_BYTES + blocks.count() * BLOCK_BYTES + blocks.ties.count * TIE_BYTES
-        );
-        in.putInt(ABI).putInt(blocks.ties.count).putLong(id);
-        put(in, place);
-        put(in, turn);
-        put(in, speed);
-        put(in, turning);
-        in.putInt(materials.size()).putInt(blocks.count());
-        for (Material m : materials) {
-            in.putInt(m.kg).putInt(0).putDouble(m.strength).putLong(m.key);
-        }
-        for (int i = 0; i < blocks.size; i++) {
-            in.putInt(blocks.numbers[i]);
-        }
-        blocks.ties.put(in);
-        ByteBuffer out = buffer(INSERTED_BYTES);
-        judge("Ship ", id, nativeInsert(handle, in, in.position(), out, INSERTED_BYTES));
         int at = -1 - find(id);
         System.arraycopy(ids, at, ids, at + 1, ships - at);
         System.arraycopy(steered, at, steered, at + 1, ships - at);
         ids[at] = id;
         steered[at] = false;
         ships++;
-        return new Inserted(out.getLong(0), out.getLong(8));
     }
 
     /** Takes a ship out, with what was asked of it for the next tick. */
@@ -1403,7 +1507,13 @@ public final class EngineWorld implements AutoCloseable {
 
     private static native long nativeClose(long world);
 
-    private static native long nativeInsert(long world, ByteBuffer in, int inLength, ByteBuffer out, int outLength);
+    private static native long nativeBuild(ByteBuffer in, int inLength, ByteBuffer out, int outLength);
+
+    private static native long nativeDiscard(long hull);
+
+    private static native int nativeHullsWaiting();
+
+    private static native long nativeJoin(long world, ByteBuffer in, int inLength);
 
     private static native long nativeTick(
         long world, ByteBuffer in, int inLength, ByteBuffer ground, int groundLength, ByteBuffer changes, int changesLength, ByteBuffer out,
