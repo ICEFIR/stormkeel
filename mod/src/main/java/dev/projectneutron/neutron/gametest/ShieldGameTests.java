@@ -271,12 +271,17 @@ public final class ShieldGameTests {
         }).thenWaitUntil(() -> helper.assertTrue(below.stream().anyMatch(Arrow::isRemoved), "an arrow must be stopped"))
             .thenExecute(() -> {
                 // The ship moves on after the shield was hit, by less than a block in this tick.
+                BlockPos projector = ship[0].getPlot().getCenterBlock().above();
+                Vec3 middle = center(level, ship[0]);
+                ShieldBody[] body = new ShieldBody[1];
+                NeutronSimManager.getInstance().shieldsNear(level, middle, middle, (id, found, way) -> body[0] = found);
+                helper.assertTrue(body[0].half().x > body[0].half().y + 3.0, "a long ship has a long shield, not " + body[0]);
                 for (Arrow arrow : below) {
-                    double gap = center(level, ship[0]).distanceTo(arrow.position());
+                    double gap = body[0].gap(SubLevelAdapter.asSeenFrom(level, projector, arrow.position()).subtract(Vec3.atCenterOf(projector)));
                     if (arrow.isRemoved()) {
-                        Neutron.LOGGER.info("A turning ship's shield stopped an arrow {} blocks from its middle", gap);
+                        Neutron.LOGGER.info("A turning ship's shield stopped an arrow {} blocks outside of it", gap);
                     }
-                    helper.assertTrue(arrow.isRemoved() ? gap > 6.4 && gap < 8.6 : gap > 6.4, "it must be stopped at the shield, not " + gap + " blocks from the middle");
+                    helper.assertTrue(gap > -1.1 && (gap < 1.1 || !arrow.isRemoved()), "it must be stopped at the shield, not " + gap + " blocks outside of it");
                     arrow.discard();
                 }
                 helper.assertTrue(!aboard[0].isRemoved(), "a shot from aboard must leave the ship");
