@@ -345,7 +345,7 @@ def _sheet(b: Sheet) -> tuple[Json, set[str]]:
         (x0, y0, z0), (x1, y1, z1), (px, py, pz) = lo, hi, pivot
         lo, hi, pivot = [x + z - z1, y0, z - x + x0], [x + z - z0, y1, z - x + x1], [x + z - pz, py, z - x + px]
         turn = {"axis": "z", "angle": turn["angle"]} if turn["axis"] == "x" else {"axis": "x", "angle": -turn["angle"]} if turn["axis"] == "z" else turn
-    element: Json = {"from": lo, "to": hi, "faces": out}
+    element: Json = {"from": lo, "to": hi, "faces": out, "shade": False}   # as with the flowers of the game, which would otherwise darken leaning petals
     if turn["angle"]:
         element["rotation"] = turn | {"origin": pivot}
     for end in ("from", "to"):
