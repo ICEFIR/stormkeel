@@ -151,6 +151,7 @@ class FactionBlockTiles(unittest.TestCase):
         shape = {(x, y) for x in range(4) for y in range(5)} - {(x, y) for x in (2, 3) for y in (0, 1)}
         near = [(0, -1), (1, 0), (0, 1), (-1, 0), (1, -1), (1, 1), (-1, 1), (-1, -1)]
         mask = {(x, y): sum(1 << i for i, (dx, dy) in enumerate(near) if (x + dx, y + dy) in shape) for x, y in shape}
+        mask = {p: k & 15 | sum(corner for corner, sides in ((16, 3), (32, 6), (64, 12), (128, 9)) if k & corner and k & sides == sides) for p, k in mask.items()}   # as the client counts: a corner only between two joined sides
         for name, draw in fb.JOINED.items():
             with self.subTest(name):
                 if name in self.tiles and not name.endswith("_window") and not name.startswith("petal"):   # these are framed when alone too
