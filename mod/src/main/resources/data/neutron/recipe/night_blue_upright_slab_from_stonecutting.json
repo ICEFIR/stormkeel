@@ -1,0 +1,10 @@
+{
+  "type": "minecraft:stonecutting",
+  "ingredient": {
+    "item": "neutron:night_blue"
+  },
+  "result": {
+    "id": "neutron:night_blue_upright_slab",
+    "count": 2
+  }
+}
