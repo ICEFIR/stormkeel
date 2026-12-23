@@ -29,7 +29,7 @@ RESOURCES = Path(__file__).resolve().parents[2] / "mod" / "src" / "main" / "reso
 SIDE = ("side", "all", "texture", "wall", "pane", "north", "front", "bars", "edge", "particle")
 TOP = ("top", "up", "end", "all", "texture", "wall", "side", "edge", "pane", "particle")
 # How strongly a block's own light shows. Ours go by material, with the inks of its tile that shine, and only in states that give light.
-GLOW = {"hearth_window": (0.75, "opq"), "blossom_lamp": (0.9, "lmns"), "crystal_panel": (0.5, "abcde"), "amberglass": (0.3, "opq"), "honeyglass": (0.35, "hijk"), "quenchglass": (0.15, "hijk"), "petal_glass": (0.3, "uvwx"),
+GLOW = {"hearth_window": (0.75, "opq"), "blossom_lamp": (0.9, "lmns"), "crystal_panel": (0.5, "abcde"), "amberglass": (0.3, "opq"), "honeyglass": (0.35, "hijk"), "petal_glass": (0.3, "uvwx"),
         "ember_plate": (0.9, "st"), "ember_seam": (0.9, "st"), "forge_lava": (0.9, ""), "forge_lava_stream": (0.9, ""), "cut_crystal": (0.5, ""), "crystal_spire": (0.5, ""), "crystal_conduit": (0.5, ""), "crystal_conduit_half": (0.5, ""), "light_band": (0.9, ""), "light_band_half": (0.9, ""), "rune_plate": (0.9, "z"), "rune_inlay": (0.3, "abcdefghi"), "ember_line": (0.3, "abc"), "dusk_window": (0.9, "wlg"), "gallery_window": (0.9, "wlg"), "brass_window": (0.75, "opq"), "petal_glass_vein": (0.3, "uvwx"), "crystal_window": (0.3, "uvmn"), "great_clock_face": (0.25, "abcde")}
 OTHER_GLOW = {f"minecraft:{k}": v for k, v in {
     "glowstone": 0.8, "sea_lantern": 0.8, "shroomlight": 0.8, "ochre_froglight": 0.8, "verdant_froglight": 0.8, "pearlescent_froglight": 0.8, "jack_o_lantern": 0.5, "beacon": 0.8,

@@ -271,7 +271,7 @@ def honeyglass_end() -> Tile:
     return solid(g, "bronze_dark", METAL, {k: rgba(v, 0.72) for k, v in HONEY.items()})
 
 
-QUENCH = {"h": (0.03, 0.31, 0.36), "j": (0.05, 0.42, 0.46), "i": (0.10, 0.55, 0.57), "k": (0.38, 0.78, 0.74)}
+QUENCH = {"h": (0.031, 0.051, 0.075), "j": (0.063, 0.094, 0.125), "i": (0.122, 0.173, 0.224), "k": (0.298, 0.420, 0.522)}   # cold and nearly black, as `cooling_water`
 
 
 AMBER_PANE = {"p": ((1.0, 0.65, 0.10), 0.40), "r": ((1.0, 0.76, 0.28), 0.43), "q": ((1.0, 0.86, 0.48), 0.48), "o": ((0.70, 0.34, 0.03), 0.62)}
@@ -321,14 +321,30 @@ def _still_water(g: Grid) -> Grid:
 
 
 def quenchglass() -> Tile:
-    """Cold sister of honeyglass: quench water behind the same hoops."""
-    g = _still_water(Grid("j")).box((0, 16), (0, 1), "d").box((0, 16), (1, 2), "b").dots("e", (3, 0), (11, 0))
-    return solid(g, "bronze_dark", METAL, {k: rgba(v, 0.78) for k, v in QUENCH.items()})
+    """One still picture of the cooling water and its hoop, for chips and small pictures. In the game the water moves; see `cooling_water`."""
+    return _hooped(_still_water(Grid("j")), {k: rgba(v) for k, v in QUENCH.items()})
+
+
+CLEAR_TANK = {"p": (200, 222, 236, 6), "r": (200, 222, 236, 15), "s": (150, 196, 204, 150), "t": (150, 196, 204, 90), "v": (150, 196, 204, 40)}
+
+
+def _hooped(g: Grid, inks: dict[str, RGBA]) -> Tile:
+    return solid(g.box((0, 16), (0, 1), "d").box((0, 16), (1, 2), "b").dots("e", (3, 0), (11, 0)), "bronze_dark", METAL, inks)
+
+
+def _tank_glass() -> Grid:
+    """Clear glass with a faint still reflection across it."""
+    return Grid("p").dots("r", *((x, y) for y in range(N) for x in range(N) if 13 <= x + y <= 16 and -7 <= x - y <= 9))
+
+
+def quenchglass_glass() -> Tile:
+    """What stands before the water: honeyglass's hoop, a thin light line below it, and clear glass."""
+    return _hooped(_tank_glass().box((0, 16), (2, 3), "s").dots("t", *((x, 2) for x in range(0, N, 5))).box((0, 16), (3, 4), "v"), CLEAR_TANK)
 
 
 def quenchglass_end() -> Tile:
-    g = _still_water(Grid("j")).box((0, 16), (0, 2), "d").box((0, 16), (14, 16), "b").box((0, 2), (0, 16), "d").box((14, 16), (1, 16), "b").dots("e", (1, 1), (14, 1), (1, 14), (14, 14))
-    return solid(g, "bronze_dark", METAL, {k: rgba(v, 0.78) for k, v in QUENCH.items()})
+    g = _tank_glass().box((0, 16), (0, 2), "d").box((0, 16), (14, 16), "b").box((0, 2), (0, 16), "d").box((14, 16), (1, 16), "b").dots("e", (1, 1), (14, 1), (1, 14), (14, 14))
+    return solid(g, "bronze_dark", METAL, CLEAR_TANK)
 
 
 def shell_iron() -> Tile:
@@ -983,7 +999,7 @@ TILES: dict[str, dict[str, Callable[[], Tile]]] = {
     "koldrun": {
         "riveted_bronze": riveted_bronze, "bronze_trim": bronze_trim, "riveted_iron": riveted_iron, "blackened_iron": lambda: riveted_iron("black_iron"), "blackened_iron_slab": blackened_iron_slab, "aged_bronze": lambda: riveted_bronze("bronze_aged"), "aged_bronze_slab": aged_bronze_slab, "holdstone": holdstone, "holdstone_bricks": holdstone_bricks, "holdstone_pillar": holdstone_pillar, "holdstone_pillar_end": holdstone_pillar_end,
         "amberglass": lambda: amberglass(0), "amberglass_pane": lambda: amberglass(0, False), "amberglass_edge": amberglass_edge, "clearglass": lambda: clearglass(0), "umber_bronze": lambda: dark_bronze(smooth("umber_bronze").rows, (0.6, 0.74, 1.0, 1.14, 1.3)), "riveted_umber_bronze": lambda: dark_bronze(riveted_bronze().rows, (0.6, 0.86, 1.0, 1.16, 1.6)),
-        "honeyglass": honeyglass, "honeyglass_end": honeyglass_end, "quenchglass": quenchglass, "quenchglass_end": quenchglass_end, "hearth_window": hearth_window,
+        "honeyglass": honeyglass, "honeyglass_end": honeyglass_end, "quenchglass": quenchglass, "quenchglass_glass": quenchglass_glass, "quenchglass_end": quenchglass_end, "hearth_window": hearth_window,
         **{f"ember_plate_{h}": (lambda h=h: ember_plate(h)) for h in range(4)},
         "shell_iron": shell_iron, "shell_bronze": shell_bronze, "shell_groove": shell_groove, "shell_foot": shell_foot,
         "forged_iron": lambda: forged_iron(True), "kettle_iron": lambda: forged_iron(False), "tool_board": tool_board, "leather": lambda: leather(1), "leather_shade": lambda: leather(0.62), "leather_cuff": lambda: leather(1.25), **{f"chalk_marks_{k}": (lambda k=k: chalk_marks(k)) for k in range(3)},
