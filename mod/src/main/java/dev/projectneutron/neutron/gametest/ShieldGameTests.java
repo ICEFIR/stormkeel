@@ -42,11 +42,11 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
-import java.lang.management.GarbageCollectorMXBean;
-import java.lang.management.ManagementFactory;
+import org.jetbrains.annotations.Nullable;
+
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
+import java.util.stream.Collectors;
 
 /**
  * Shields in the running game: a Create motor feeds a projector, real arrows and explosions hit it, on the ground and on
@@ -481,6 +481,31 @@ public final class ShieldGameTests {
     /** For all that shields do in a tick with a thousand explosions, D-062: in the middle of the runs, and in the worst. */
     private static final long MIDDLE_MICROS = 5_000L;
     private static final long WORST_MICROS = 10_000L;
+    /** One explosion takes a tenth of this. If one alone takes longer, the whole game stood still, and not for our work. */
+    private static final long PAUSE_MICROS = 1_000L;
+    private static final int MOST_PAUSES = 3;
+
+    /** All that shields took in a tick, and the slowest explosion alone: how long, and which one in the row. */
+    record Timing(long micros, long slowest, int number) {}
+
+    /**
+     * What is wrong with these times, or null. A run over the limit is only forgiven if one explosion alone held it up, at a
+     * place in the row where no other run was held up: a pause falls anywhere, our own work comes at the same place again.
+     */
+    static @Nullable String tooSlow(List<Timing> runs) {
+        long middle = runs.stream().mapToLong(Timing::micros).sorted().toArray()[runs.size() / 2];
+        if (middle > MIDDLE_MICROS) {
+            return "the middle is " + middle + " us";
+        }
+        List<Timing> over = runs.stream().filter(run -> run.micros > WORST_MICROS).toList();
+        for (Timing run : over) {
+            long same = runs.stream().filter(other -> other.slowest > PAUSE_MICROS && other.number == run.number).count();
+            if (run.slowest <= PAUSE_MICROS || same > 1) {
+                return "one run took " + run.micros + " us, and that was no pause";
+            }
+        }
+        return over.size() > MOST_PAUSES ? over.size() + " runs were held up" : null;
+    }
 
     /** Where a thousand explosions go off, and how many of them at least and at most ask a shield. */
     private record Chain(String where, Vec3 fromMiddle, boolean four, int least, int most) {}
@@ -503,9 +528,7 @@ public final class ShieldGameTests {
             new Chain("at the edge of its reach", new Vec3(-7.5 - 7.99, 0.0, 0.0), false, 900, 1000),
             new Chain("just near enough to reach behind it", new Vec3(-7.5 - 7.79, 0.0, 0.0), false, 100, 900)
         )) {
-            long[] micros = new long[RUNS];
-            String[] about = new String[RUNS];
-            long[] lost = new long[2];
+            List<Timing> runs = new ArrayList<>();
             int[] asked = new int[1];
             for (int run = -WARM_UP; run < RUNS; run++) {
                 int at = run;
@@ -515,38 +538,27 @@ public final class ShieldGameTests {
                     }
                 }).thenExecuteAfter(2, () -> {
                     Vec3 middle = Vec3.atCenterOf(motor.above()).add(chain.fromMiddle);
-                    long[] before = clocks();
                     for (int i = 0; i < 1000; i++) {
                         level.explode(null, middle.x, middle.y, middle.z, 4.0f, Level.ExplosionInteraction.NONE);
                     }
-                    long[] after = clocks();
-                    lost[0] = (after[0] - before[0] - after[1] + before[1]) / 1000L;
-                    lost[1] = after[2] - before[2];
                 }).thenExecuteAfter(1, () -> {
                     asked[0] = manager.lastBlasts();
                     helper.assertTrue(asked[0] >= chain.least && asked[0] <= chain.most, chain.where + ": " + asked[0] + " asked");
                     if (at >= 0) {
-                        micros[at] = manager.lastShieldMicros();
-                        about[at] = micros[at] + " (one alone " + manager.lastLongestBlastMicros() + ", " + lost[0] + " without the processor, " + lost[1] + " clean-ups)";
+                        runs.add(new Timing(manager.lastShieldMicros(), manager.lastLongestBlastMicros(), manager.lastLongestBlast()));
                     }
                     motors.forEach(each -> clear(level, each));
                 });
             }
             steps.thenExecute(() -> {
-                Arrays.sort(micros);
-                NeutronMod.LOGGER.info("1000 explosions {}: {} asked, shields took {} us in the middle of {} runs and {} us in the worst: {}", chain.where, asked[0], micros[RUNS / 2], RUNS, micros[RUNS - 1], Arrays.toString(about));
-                if (micros[RUNS / 2] > MIDDLE_MICROS || micros[RUNS - 1] > WORST_MICROS) {
-                    slow.add(chain.where + ": " + Arrays.toString(about));
+                String all = runs.stream().map(run -> run.micros + " (number " + run.number + " alone " + run.slowest + ")").collect(Collectors.joining(", "));
+                NeutronMod.LOGGER.info("1000 explosions {}: {} asked, shields took, in us: {}", chain.where, asked[0], all);
+                if (tooSlow(runs) instanceof String why) {
+                    slow.add(chain.where + ": " + why + ": " + all);
                 }
             });
         }
-        steps.thenExecute(() -> helper.assertTrue(slow.isEmpty(), "they took too long, in us: " + slow)).thenSucceed();
-    }
-
-    /** Time gone by and time this thread ran, in nanoseconds, and how often Java cleaned its memory up. */
-    private static long[] clocks() {
-        long cleanUps = ManagementFactory.getGarbageCollectorMXBeans().stream().mapToLong(GarbageCollectorMXBean::getCollectionCount).sum();
-        return new long[] {System.nanoTime(), ManagementFactory.getThreadMXBean().getCurrentThreadCpuTime(), cleanUps};
+        steps.thenExecute(() -> helper.assertTrue(slow.isEmpty(), "shields took too long: " + slow)).thenSucceed();
     }
 
     @GameTest(template = "empty", batch = "shield_power", timeoutTicks = 300)

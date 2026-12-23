@@ -216,6 +216,11 @@ public final class NeutronSimManager {
         return shields.lastLongestMicros();
     }
 
+    /** Which explosion of the tick that was, counted from 0. */
+    public int lastLongestBlast() {
+        return shields.lastLongest();
+    }
+
     /** Before anything moves in this tick: changes, then shots, then time. */
     public void onServerTickPre(ServerTickEvent.Pre event) {
         serverTickCounter++;

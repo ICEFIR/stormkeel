@@ -198,9 +198,13 @@ final class ShieldSystem {
     /** Everything shields cost in this tick. */
     private long workNanos;
     private long longestNanos;
+    private int longest;
+    /** Explosions of this tick so far, also those that had nothing to ask. */
+    private int seen;
     private int lastBlasts;
     private long lastWorkNanos;
     private long lastLongestNanos;
+    private int lastLongest;
 
     private final ShieldTuning tuning = ShieldTuning.SHIPPED;
     private final NeutronSimManager manager;
@@ -607,6 +611,9 @@ final class ShieldSystem {
         workNanos = 0L;
         lastLongestNanos = longestNanos;
         longestNanos = 0L;
+        lastLongest = longest;
+        longest = 0;
+        seen = 0;
     }
 
     /** For the time that shields cost outside of explosions. */
@@ -627,6 +634,11 @@ final class ShieldSystem {
     /** The most one explosion took in the last tick. Far more than the others means that the whole game stood still. */
     long lastLongestMicros() {
         return lastLongestNanos / 1000L;
+    }
+
+    /** Which one that was, counted from 0. */
+    int lastLongest() {
+        return lastLongest;
     }
 
     // --- Shots ---
@@ -955,7 +967,11 @@ final class ShieldSystem {
             bridge.end();
             long took = System.nanoTime() - start;
             workNanos += took;
-            longestNanos = Math.max(longestNanos, took);
+            if (took > longestNanos) {
+                longestNanos = took;
+                longest = seen;
+            }
+            seen++;
         }
     }
 
