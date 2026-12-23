@@ -32,6 +32,9 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.gametest.framework.GameTestInfo;
+import net.minecraft.gametest.framework.GameTestListener;
+import net.minecraft.gametest.framework.GameTestRunner;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.server.level.ServerLevel;
@@ -75,9 +78,42 @@ public final class ModuleGameTests {
                 level.setChunkForced(at.getX() + x >> 4, at.getZ() + z >> 4, true);   // the test's own chunk may end two blocks away, and beyond it nobody would fall
             }
         }
-        clear(level, at, 14);   // also what the test before left beside it
+        takeDown(level, at);   // also what somebody else left here
+        whenOver(helper, () -> takeDown(level, at));
         BlockPos.betweenClosed(at.offset(-4, -2, -12), at.offset(4, 2, -1)).forEach(p -> level.setBlock(p, BuildingBlocks.WHITE_CERAMIC.get().defaultBlockState(), Block.UPDATE_CLIENTS));
         return at;
+    }
+
+    /** Once a test has ended, well or not. What it leaves standing would live on beside the next one, and a wing would mend its body into it. */
+    static void whenOver(GameTestHelper helper, Runnable then) {
+        helper.testInfo.addListener(new GameTestListener() {
+            @Override
+            public void testStructureLoaded(GameTestInfo test) {}
+
+            @Override
+            public void testPassed(GameTestInfo test, GameTestRunner runner) {
+                then.run();
+            }
+
+            @Override
+            public void testFailed(GameTestInfo test, GameTestRunner runner) {
+                then.run();
+            }
+
+            @Override
+            public void testAddedForRerun(GameTestInfo test, GameTestInfo again, GameTestRunner runner) {}
+        });
+    }
+
+    /** Clears the room of a test, and before that every wing that reaches into it, wherever its foot is. */
+    private static void takeDown(ServerLevel level, BlockPos at) {
+        for (int x = -32; x <= 32; x += 16) {
+            for (int z = -32; z <= 32; z += 16) {
+                List.copyOf(level.getChunk(at.getX() + x >> 4, at.getZ() + z >> 4).getBlockEntities().values()).stream()
+                    .filter(ModuleFootEntity.class::isInstance).forEach(foot -> clear(level, foot.getBlockPos(), 14));
+            }
+        }
+        clear(level, at, 14);
     }
 
     private static void clear(ServerLevel level, BlockPos at, int wide) {

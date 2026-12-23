@@ -90,6 +90,7 @@ public final class PlateGameTests {
     private static BlockPos place(GameTestHelper helper) {
         BlockPos at = helper.absolutePos(new BlockPos(2, 70, 2));
         clear(helper.getLevel(), at);
+        ModuleGameTests.whenOver(helper, () -> clear(helper.getLevel(), at));
         return at;
     }
 
@@ -201,7 +202,6 @@ public final class PlateGameTests {
             level.setBlock(all(level, at).getFirst().keeper(), Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
             helper.runAfterDelay(2 * FALLS, () -> {
                 gone(helper, at, 20);   // with its keeper the plate itself is gone, and the rest of it goes without a trace
-                clear(level, at);
                 helper.succeed();
             });
         });
@@ -280,7 +280,6 @@ public final class PlateGameTests {
         stands(helper, at, kept, 1, player, 24, "it is as thick as can be");
         helper.assertTrue(Plates.takeAway(level, kept, true) && !Plates.takeAway(level, kept, true), "it goes once");
         gone(helper, at, 40);
-        clear(level, at);
         helper.succeed();
     }
 
@@ -311,7 +310,6 @@ public final class PlateGameTests {
         } finally {
             NeoForge.EVENT_BUS.unregister(guard);
         }
-        clear(level, at);
         helper.succeed();
     }
 
@@ -330,7 +328,6 @@ public final class PlateGameTests {
         someone.moveTo(at.getX() + 2, at.getY() + 2.01, at.getZ() + 3.05);
         built(helper, set(level, at(at, low)), "two pixels higher nothing touches them");
         someone.discard();
-        clear(level, at);
         helper.succeed();
     }
 
@@ -356,7 +353,6 @@ public final class PlateGameTests {
         level.getBlockState(shared).onDestroyedByPlayer(level, shared, player, true, Fluids.EMPTY.defaultFluidState());
         List<Plates.Kept> left = all(level, at);
         helper.assertTrue(left.size() == 1 && left.getFirst().plate().around().maxX < at.getX() + 4 && dropped(level, at) == 18, left.size() + " left, " + dropped(level, at) + " items");
-        clear(level, at);
         helper.succeed();
     }
 
@@ -383,7 +379,6 @@ public final class PlateGameTests {
         helper.assertTrue(shared == 2, shared + " shared corners");
         built(helper, set(level, at(at, 3, 1, 5, 7, 1, 5, 7, 1, 1, 3, 4, 1)), "twisted into the gap");
         helper.assertTrue(all(level, at).stream().anyMatch(k -> k.plate().faces().size() == 2 && k.plate().fold() > 20), "it folds along its diagonal");
-        clear(level, at);
         helper.succeed();
     }
 
@@ -405,7 +400,6 @@ public final class PlateGameTests {
             level.destroyBlock(at.offset(0, 3, 0), false);
         }).thenExecuteAfter(FALLS, () -> {
             gone(helper, at, 20);
-            clear(level, at);
         }).thenSucceed();
     }
 
@@ -450,7 +444,6 @@ public final class PlateGameTests {
             level.explode(null, hold.getX() - 0.5, hold.getY() + 0.5, hold.getZ() - 0.5, 0.9f, Level.ExplosionInteraction.TNT);
         }).thenExecuteAfter(FALLS, () -> {
             helper.assertTrue(level.getBlockState(hold).isAir() && all(level, at).isEmpty() && bodies(level, at).isEmpty(), "blown up: " + level.getBlockState(hold));
-            clear(level, at);
         }).thenSucceed();
     }
 
@@ -480,7 +473,6 @@ public final class PlateGameTests {
         }
         level.getBlockState(space).onDestroyedByPlayer(level, space, player, true, Fluids.EMPTY.defaultFluidState());
         helper.assertTrue(all(level, at).size() == 1 && body.fills().of(wing) != null, "a look at the sky breaks neither");
-        clear(level, at);
         helper.succeed();
     }
 
@@ -551,7 +543,7 @@ public final class PlateGameTests {
                 });
             }
         }
-        steps.thenExecute(() -> clear(level, at)).thenSucceed();
+        steps.thenSucceed();
     }
 
     /** A deployer has no eyes: it aims down the middle of the block, where the cells of the drum just end. */
@@ -584,7 +576,6 @@ public final class PlateGameTests {
             give(level, machine, AllItems.WRENCH.asStack());
         }).thenWaitUntil(() -> helper.assertTrue(foot.wing().pose().shut() > shut[0], "the deployer must turn the wing, it stays at " + shut[0])).thenExecute(() -> {
             helper.assertTrue(all(level, at).size() == 1 && level.getBlockEntity(space) instanceof ModuleBodyEntity, "and leave the plate alone");
-            clear(level, at);
         }).thenSucceed();
     }
 
@@ -639,7 +630,6 @@ public final class PlateGameTests {
         }
         helper.runAfterDelay(120, () -> {
             helper.assertTrue(all(level, at).isEmpty() && bodies(level, at).isEmpty(), all(level, at).size() + " plates still stand");
-            clear(level, at);
             helper.succeed();
         });
     }
@@ -679,7 +669,6 @@ public final class PlateGameTests {
                 helper.assertTrue(read.look == was.look && read.inner[i].distance(was.inner[i]) + read.outer[i].distance(was.outer[i]) < 1e-3, "corner " + i + " read again");
             }
         }
-        clear(level, at);
         helper.succeed();
     }
 
@@ -706,7 +695,6 @@ public final class PlateGameTests {
         stone(level, BlockPos.containing(ramp[2].x - 2, ramp[2].y - 0.5, ramp[2].z - 3.5));
         built(helper, set(level, new Vector3d[] {ramp[3], ramp[2], new Vector3d(ramp[2]).add(0, 0, -3), new Vector3d(ramp[3]).add(0, 0, -3)}), "a deck behind it");
         check.run();
-        clear(level, at);
         helper.succeed();
     }
 
@@ -724,7 +712,6 @@ public final class PlateGameTests {
         helper.runAfterDelay(100, () -> {
             helper.assertTrue(level.getBlockState(loose).isAir(), "the copy is still there");
             helper.assertTrue(all(level, at).size() == 1 && bodies(level, at).size() == spaces && dropped(level, at) == 0, "the plate itself stays");
-            clear(level, at);
             helper.succeed();
         });
     }
@@ -766,7 +753,7 @@ public final class PlateGameTests {
         for (int i = 0; i < steps.size(); i++) {
             sequence.thenExecuteAfter(i % 2 == 0 ? 1 : 12, steps.get(i));
         }
-        sequence.thenExecute(() -> clear(level, at)).thenSucceed();
+        sequence.thenSucceed();
     }
 
     // --- Aboard --------------------------------------------------------------------------------------
@@ -799,7 +786,6 @@ public final class PlateGameTests {
         }).thenExecuteAfter(FALLS, () -> {
             helper.assertTrue(all(level, back[0].getPlot().getCenterBlock()).isEmpty(), "aboard too they fall without a hold");
             container.removeSubLevel(back[0], SubLevelRemovalReason.REMOVED);
-            clear(level, at);
         }).thenSucceed();
     }
 
