@@ -19,8 +19,8 @@ import java.util.List;
  * opened it may use it. When to call what within a server tick is written in
  * {@code docs/design/hearthcrag-host-contract.md}; the layout of the buffers in {@code sim/neutron-ffi/src/ships.rs}.
  *
- * <p>Metres, seconds, kilograms. Positions of a ship are those of its own (0, 0, 0) in the world. Collisions break
- * nothing yet; blocks are lost only to {@link #damage} and {@link #edit}.
+ * <p>Metres, seconds, kilograms. Positions of a ship are those of its own (0, 0, 0) in the world. Whether
+ * collisions break anything is said when a world is opened.
  *
  * <p>A mistake of the caller throws {@link IllegalArgumentException} or {@link IllegalStateException} and changes
  * nothing: what was asked for this tick before stays. A mistake of the engine throws {@link EngineFault}, and then the
@@ -75,13 +75,14 @@ public final class EngineWorld implements AutoCloseable {
             + "batch: ship u64, kind u32, sets u32, helm u32, at 3i32, loads u32, ties u32; "
             + "set: at 3i32, material u32; "
             + "load: key u64, kg f64, point 3f64, own 6f64, on 3i32, zero u32; "
-            + "ticked: abi u32, ships u32, tick u64, micros u32, refused u32, splits u32, ended u32, lost u32, fallen u32, ids u64; "
+            + "ticked: abi u32, ships u32, tick u64, micros u32, refused u32, splits u32, ended u32, lost u32, fallen u32, ids u64, dug u32, zero u32; "
             + "refused: batch u32, status u32, ship u64, at 3i32, zero u32; "
             + "split: ship u64, part u64; "
             + "ended: ship u64; "
             + "cells: abi u32, sections u32; "
             + "section: at 3i32, zero u32, bits 64u64; "
-            + "lost: ship u64, at 3i32, material u32; "
+            + "lost: ship u64, at 3i32, material u32, crushed u32, zero u32; "
+            + "dug: at 3i32; "
             + "fallen: ship u64, key u64; "
             + "ship: id u64, blocks u64, mass f64, position 3f64, attitude 4f64, centre 3f64, velocity 3f64, spin 3f64, waits u32, inside 3i32; "
             + "fault: abi u32, ships u32; "
@@ -101,13 +102,14 @@ public final class EngineWorld implements AutoCloseable {
     static final int SET_BYTES = 16;
     static final int LOAD_BYTES = 104;
     static final int TIE_BYTES = 32;
-    static final int TICKED_HEADER = 48;
+    static final int TICKED_HEADER = 56;
     static final int REFUSED_BYTES = 32;
     static final int SPLIT_BYTES = 16;
     static final int ENDED_BYTES = 8;
     static final int CELLS_HEADER = 8;
     static final int SECTION_BYTES = 528;
-    static final int LOST_BYTES = 24;
+    static final int LOST_BYTES = 32;
+    static final int DUG_BYTES = 12;
     static final int FALLEN_BYTES = 16;
     static final int RESULT_BYTES =
         TICKED_HEADER + MAX_BODIES * (SHIP_BYTES + SPLIT_BYTES + ENDED_BYTES) + MAX_BATCHES * REFUSED_BYTES;
@@ -192,6 +194,7 @@ public final class EngineWorld implements AutoCloseable {
     private List<Long> ended = List.of();
     private List<Fallen> fallen = List.of();
     private int lost;
+    private int dug;
     private long idsLeft;
     private long tick;
     private boolean spent;
@@ -212,7 +215,7 @@ public final class EngineWorld implements AutoCloseable {
     /** What a cell of the ground holds. By number, as on the other side. */
     public enum Ground {
         EMPTY,
-        /** Will break under enough force, once there is damage. */
+        /** Breaks under enough force, if collisions break anything. */
         SOFT,
         /** Never breaks. */
         HARD
@@ -327,10 +330,16 @@ public final class EngineWorld implements AutoCloseable {
             return ended;
         }
 
-        /** How many blocks fell off as crumbs or were left of ships that ended. Those that a batch named do not count. */
+        /** How many blocks contact crushed, fell off as crumbs or were left of ships that ended. Those that a batch named do not count. */
         public int lost() {
             checkThread();
             return lost;
+        }
+
+        /** How many cells of the ground ships crushed. {@link EngineWorld#dug} names them. */
+        public int dug() {
+            checkThread();
+            return dug;
         }
 
         /**
@@ -386,7 +395,14 @@ public final class EngineWorld implements AutoCloseable {
 
     @FunctionalInterface
     public interface Lost {
-        void accept(long ship, int x, int y, int z, int material);
+        /** @param crushed whether contact destroyed it. Otherwise it fell off, or was left of a ship that ended. */
+        void accept(long ship, int x, int y, int z, int material, boolean crushed);
+    }
+
+    /** Takes cells of the world. */
+    @FunctionalInterface
+    public interface Dug {
+        void accept(int x, int y, int z);
     }
 
     /** Blocks that hang on another, by their place among those added before. */
@@ -729,10 +745,10 @@ public final class EngineWorld implements AutoCloseable {
         }
     }
 
-    private EngineWorld(int threads, int low, int high) {
+    private EngineWorld(int threads, int low, int high, boolean crushing) {
         this.low = low;
         this.high = high;
-        handle = nativeCreate(threads, low, high);
+        handle = nativeCreate(threads, low, high, crushing);
         if (handle == 0) {
             throw new IllegalStateException("Too many worlds are open, or the engine could not start");
         }
@@ -745,8 +761,10 @@ public final class EngineWorld implements AutoCloseable {
      * @param low  lowest section with ground, by its place in sections of 16 blocks
      * @param high the one above the highest. If it is the same, there is only sky. Otherwise ships wait until the sections
      *             around them are sent.
+     * @param crushing whether collisions break blocks of ships and ground that is {@link Ground#SOFT}. Then what
+     *                 {@link #lost} and {@link #dug} name has to go from the level after each tick.
      */
-    public static EngineWorld open(int threads, int low, int high) {
+    public static EngineWorld open(int threads, int low, int high, boolean crushing) {
         if (threads < 1 || threads > 64) {
             throw new IllegalArgumentException("Between 1 and 64 threads, not " + threads);
         }
@@ -764,7 +782,7 @@ public final class EngineWorld implements AutoCloseable {
             throw new IllegalStateException("The native library is older than this mod: it has no ship engine", e);
         }
         checkLayout(layout);
-        return new EngineWorld(threads, low, high);
+        return new EngineWorld(threads, low, high, crushing);
     }
 
     static void checkLayout(int theirs) {
@@ -995,7 +1013,30 @@ public final class EngineWorld implements AutoCloseable {
         telling = true;
         try {
             for (int at = 0; at < bytes; at += LOST_BYTES) {
-                to.accept(out.getLong(at), out.getInt(at + 8), out.getInt(at + 12), out.getInt(at + 16), out.getInt(at + 20));
+                to.accept(out.getLong(at), out.getInt(at + 8), out.getInt(at + 12), out.getInt(at + 16), out.getInt(at + 20), out.getInt(at + 24) != 0);
+            }
+        } finally {
+            telling = outer;
+        }
+    }
+
+    /**
+     * Names the cells of the ground that {@link Ships#dug} counts, each once. The engine has taken them out already, so do not
+     * send that change back. To keep a block, send its cell again with {@link #setCell}. Good until the next tick.
+     */
+    public void dug(Dug to) throws EngineFault {
+        check();
+        if (dug == 0) {
+            return;
+        }
+        int bytes = dug * DUG_BYTES;
+        ByteBuffer out = !telling && bytes <= more.capacity() ? more : buffer(bytes);
+        judge("Dug cells of tick ", tick, nativeDug(handle, out, bytes));
+        boolean outer = telling;
+        telling = true;
+        try {
+            for (int at = 0; at < bytes; at += DUG_BYTES) {
+                to.accept(out.getInt(at), out.getInt(at + 4), out.getInt(at + 8));
             }
         } finally {
             telling = outer;
@@ -1207,6 +1248,7 @@ public final class EngineWorld implements AutoCloseable {
         lost = results.getInt(32);
         int fell = results.getInt(36);
         idsLeft = results.getLong(40);
+        dug = results.getInt(48);
         int at = TICKED_HEADER + seen * SHIP_BYTES;
         refused = refusals == 0 ? List.of() : new ArrayList<>();
         for (int i = 0; i < refusals; i++, at += REFUSED_BYTES) {
@@ -1240,6 +1282,7 @@ public final class EngineWorld implements AutoCloseable {
     private void forgetNews() {
         seen = 0;
         lost = 0;
+        dug = 0;
         refused = List.of();
         splits = List.of();
         ended = List.of();
@@ -1356,7 +1399,7 @@ public final class EngineWorld implements AutoCloseable {
 
     private static native int nativeLayout();
 
-    private static native long nativeCreate(int threads, int low, int high);
+    private static native long nativeCreate(int threads, int low, int high, boolean crushing);
 
     private static native long nativeClose(long world);
 
@@ -1372,6 +1415,8 @@ public final class EngineWorld implements AutoCloseable {
     private static native long nativeCells(long world, long ship, ByteBuffer out, int outLength);
 
     private static native long nativeLost(long world, ByteBuffer out, int outLength);
+
+    private static native long nativeDug(long world, ByteBuffer out, int outLength);
 
     private static native long nativeFallen(long world, ByteBuffer out, int outLength);
 

@@ -24,7 +24,7 @@ use hearthcrag::world::{
 use jni::JNIEnv;
 use jni::objects::{JByteBuffer, JClass, JMethodID};
 use jni::signature::{Primitive, ReturnType};
-use jni::sys::{jint, jlong};
+use jni::sys::{jboolean, jint, jlong};
 use neutron_sim::handles::SlotHandle;
 
 use crate::ranges_disjoint;
@@ -54,13 +54,14 @@ rough: bits 64u64; \
 batch: ship u64, kind u32, sets u32, helm u32, at 3i32, loads u32, ties u32; \
 set: at 3i32, material u32; \
 load: key u64, kg f64, point 3f64, own 6f64, on 3i32, zero u32; \
-ticked: abi u32, ships u32, tick u64, micros u32, refused u32, splits u32, ended u32, lost u32, fallen u32, ids u64; \
+ticked: abi u32, ships u32, tick u64, micros u32, refused u32, splits u32, ended u32, lost u32, fallen u32, ids u64, dug u32, zero u32; \
 refused: batch u32, status u32, ship u64, at 3i32, zero u32; \
 split: ship u64, part u64; \
 ended: ship u64; \
 cells: abi u32, sections u32; \
 section: at 3i32, zero u32, bits 64u64; \
-lost: ship u64, at 3i32, material u32; \
+lost: ship u64, at 3i32, material u32, crushed u32, zero u32; \
+dug: at 3i32; \
 fallen: ship u64, key u64; \
 ship: id u64, blocks u64, mass f64, position 3f64, attitude 4f64, centre 3f64, velocity 3f64, spin 3f64, waits u32, inside 3i32; \
 fault: abi u32, ships u32; \
@@ -112,13 +113,14 @@ pub const SET_BYTES: usize = 16;
 pub const LOAD_BYTES: usize = 104;
 pub const TIE_BYTES: usize = 32;
 pub const FALLEN_BYTES: usize = 16;
-pub const TICKED_HEADER: usize = 48;
+pub const TICKED_HEADER: usize = 56;
 pub const REFUSED_BYTES: usize = 32;
 pub const SPLIT_BYTES: usize = 16;
 pub const ENDED_BYTES: usize = 8;
 pub const CELLS_HEADER: usize = 8;
 pub const SECTION_BYTES: usize = 528;
-pub const LOST_BYTES: usize = 24;
+pub const LOST_BYTES: usize = 32;
+pub const DUG_BYTES: usize = 12;
 /// What the buffer for the results of a tick has to hold, so that whatever happens fits.
 pub const RESULT_BYTES: usize = TICKED_HEADER
     + MAX_BODIES * (SHIP_BYTES + SPLIT_BYTES + ENDED_BYTES)
@@ -330,7 +332,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 /// Opens a world of its own for the calling thread. From the section `low` up to `high`, that one excluded,
 /// ships wait until they know the ground around them; elsewhere there is nothing. Gives 0 if there are too
 /// many worlds, or a number makes no sense.
-pub fn create(threads: i32, low: i32, high: i32) -> i64 {
+pub fn create(threads: i32, low: i32, high: i32, crushing: bool) -> i64 {
     let heights = -MOST_HEIGHT..=MOST_HEIGHT;
     let sound = heights.contains(&low) && heights.contains(&high) && low <= high;
     if !(1..=MAX_THREADS).contains(&threads) || !sound {
@@ -340,8 +342,7 @@ pub fn create(threads: i32, low: i32, high: i32) -> i64 {
         return 0;
     };
     let env = Env {
-        // What collisions crush is not reported yet, so nothing may be crushed.
-        crushing: false,
+        crushing,
         ..Env::default()
     };
     let mut world = World::new(ground, env, threads as usize);
@@ -819,13 +820,16 @@ impl Ships {
         Ok(())
     }
 
-    /// Notes what the step broke, by id.
+    /// The id of a ship that the newest wreckage names. It may have ended.
+    fn id_of(world: &World, h: SlotHandle) -> u64 {
+        let gone = || world.wreckage.gone.iter().find(|g| g.0 == h).map(|g| g.1);
+        world.get(h).map(Body::id).or_else(gone).unwrap()
+    }
+
+    /// Notes what the step broke, by id. What it crushed stays where it is until somebody asks.
     fn note_wreckage(&mut self) {
         let (world, wreckage) = (&self.world, &self.world.wreckage);
-        let id = |h: SlotHandle| {
-            let gone = || wreckage.gone.iter().find(|g| g.0 == h).map(|g| g.1);
-            world.get(h).map(Body::id).or_else(gone).unwrap()
-        };
+        let id = |h: SlotHandle| Self::id_of(world, h);
         for part in wreckage.debris.chunk_by(|a, b| a.0 == b.0) {
             let ship = id(part[0].0);
             self.lost.extend(part.iter().map(|&(_, b)| (ship, b)));
@@ -946,12 +950,14 @@ pub fn tick(handle: i64, input: &[u8], ground: &[u8], changes: &[u8], out: &mut 
             ships.refused.len(),
             parts,
             ships.ended.len(),
-            ships.lost.len(),
+            ships.world.wreckage.blocks.len() + ships.lost.len(),
             ships.fallen.len(),
         ] {
             write.put(&(count as u32).to_le_bytes());
         }
         write.put(&ships.world.ids_left().to_le_bytes());
+        write.put(&(ships.world.wreckage.terrain.len() as u32).to_le_bytes());
+        write.put(&[0; 4]);
         for (_, body) in ships.world.bodies() {
             write.put(&body.id().to_le_bytes());
             write.put(&body.hull().blocks().to_le_bytes());
@@ -1058,18 +1064,44 @@ pub fn fallen(handle: i64, out: &mut [u8]) -> Outcome {
     })
 }
 
-/// Names the blocks of all fragments of the newest tick, as many as it said.
+/// Names the blocks that ships lost in the newest tick, as many as it said: first what contact crushed, then
+/// fragments and what was left of ships that ended.
 pub fn lost(handle: i64, out: &mut [u8]) -> Outcome {
     with(handle, |ships| {
-        if out.len() < ships.lost.len() * LOST_BYTES {
+        let world = &ships.world;
+        let crushed = &world.wreckage.blocks;
+        if out.len() < (crushed.len() + ships.lost.len()) * LOST_BYTES {
             return refuse(Status::Size);
         }
         let mut write = Writer(out);
-        for (ship, block) in &ships.lost {
+        let mut put = |ship: u64, block: &Block, crushed: u32| {
             write.put(&ship.to_le_bytes());
             block.at.iter().for_each(|v| write.put(&v.to_le_bytes()));
             write.put(&u32::from(block.material).to_le_bytes());
+            write.put(&crushed.to_le_bytes());
+            write.put(&[0; 4]);
+        };
+        for (h, block) in crushed {
+            put(Ships::id_of(world, *h), block, 1);
         }
+        ships
+            .lost
+            .iter()
+            .for_each(|(ship, block)| put(*ship, block, 0));
+        Ok(())
+    })
+}
+
+/// Names the cells of the ground that ships crushed in the newest tick, as many as it said.
+pub fn dug(handle: i64, out: &mut [u8]) -> Outcome {
+    with(handle, |ships| {
+        let cells = &ships.world.wreckage.terrain;
+        if out.len() < cells.len() * DUG_BYTES {
+            return refuse(Status::Size);
+        }
+        let mut write = Writer(out);
+        let all = cells.iter().flatten();
+        all.for_each(|v| write.put(&v.to_le_bytes()));
         Ok(())
     })
 }
@@ -1205,8 +1237,9 @@ pub extern "system" fn Java_dev_projectneutron_neutron_ship_EngineWorld_nativeCr
     threads: jint,
     low: jint,
     high: jint,
+    crushing: jboolean,
 ) -> jlong {
-    catch_unwind(|| create(threads, low, high)).unwrap_or(0)
+    catch_unwind(|| create(threads, low, high, crushing != 0)).unwrap_or(0)
 }
 
 #[unsafe(no_mangle)]
@@ -1324,6 +1357,17 @@ pub extern "system" fn Java_dev_projectneutron_neutron_ship_EngineWorld_nativeFa
     out_len: jint,
 ) -> jlong {
     guarded(|| with_out(&mut env, &out, out_len, |out| fallen(world, out)))
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_projectneutron_neutron_ship_EngineWorld_nativeDug(
+    mut env: JNIEnv,
+    _class: JClass,
+    world: jlong,
+    out: JByteBuffer,
+    out_len: jint,
+) -> jlong {
+    guarded(|| with_out(&mut env, &out, out_len, |out| dug(world, out)))
 }
 
 #[unsafe(no_mangle)]

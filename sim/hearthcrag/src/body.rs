@@ -513,6 +513,8 @@ impl Body {
         part.vel = self.velocity_at(part.pos);
         part.spin = self.motion.spin;
         part.entered = self.entered;
+        // Until the next step it may lose more for the same damage.
+        part.hurt = self.hurt;
         part.engines = self
             .engines
             .iter()

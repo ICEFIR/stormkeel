@@ -3,6 +3,7 @@ package dev.projectneutron.neutron.ship;
 import dev.projectneutron.neutron.ship.EngineWorld.Blocks;
 import dev.projectneutron.neutron.ship.EngineWorld.Edits;
 import dev.projectneutron.neutron.ship.EngineWorld.Fallen;
+import dev.projectneutron.neutron.ship.EngineWorld.Ground;
 import dev.projectneutron.neutron.ship.EngineWorld.Material;
 import dev.projectneutron.neutron.ship.EngineWorld.Moving;
 import dev.projectneutron.neutron.ship.EngineWorld.Refused;
@@ -82,7 +83,7 @@ class EngineWorldChangesTest {
 
     @Test
     void aShipBreaksAndEveryBlockIsFound() throws EngineFault {
-        try (EngineWorld world = EngineWorld.open(1, 0, 0)) {
+        try (EngineWorld world = EngineWorld.open(1, 0, 0, false)) {
             launch(world, 1);
             launch(world, 2);
             TreeSet<String> whole = cells(world, 1);
@@ -120,7 +121,7 @@ class EngineWorldChangesTest {
 
     @Test
     void aBatchIsRefusedWithItsReason() throws EngineFault {
-        try (EngineWorld world = EngineWorld.open(1, 0, 0)) {
+        try (EngineWorld world = EngineWorld.open(1, 0, 0, false)) {
             launch(world, 1);
             launch(world, 2);
             Edits edits = new Edits().set(X, Y, Z, 0);
@@ -145,7 +146,7 @@ class EngineWorldChangesTest {
 
     @Test
     void whatFellOffIsNamedOnceAndTheEndIsTheEnd() throws EngineFault {
-        try (EngineWorld world = EngineWorld.open(1, 0, 0)) {
+        try (EngineWorld world = EngineWorld.open(1, 0, 0, false)) {
             launch(world, 1);
             launch(world, 2);
             world.grant(50, 60);
@@ -167,21 +168,21 @@ class EngineWorldChangesTest {
             assertEquals(Map.of(1L, 216L), blocks(ships));
             assertEquals(63 + 4, ships.lost());
             List<String> lost = new ArrayList<>();
-            world.lost((ship, x, y, z, material) -> lost.add(ship + ": " + x + " " + y + " " + z + " " + material));
+            world.lost((ship, x, y, z, material, crushed) -> lost.add(ship + ": " + x + " " + y + " " + z + " " + material));
             assertEquals(67, new TreeSet<>(lost).size());
             assertTrue(lost.contains("2: " + (X + 5) + " " + (Y + 5) + " " + (Z + 5) + " 1"), lost::toString);
             assertTrue(lost.contains("1: " + (X + 13) + " " + (Y + 3) + " " + (Z + 1) + " 1"), lost::toString);
             assertThrows(IllegalArgumentException.class, () -> world.edit(2, new Edits()));
             assertThrows(IllegalArgumentException.class, () -> launch(world, 2));
             assertEquals(0, world.tick().lost());
-            world.lost((ship, x, y, z, material) -> lost.clear());
+            world.lost((ship, x, y, z, material, crushed) -> lost.clear());
             assertFalse(lost.isEmpty());
         }
     }
 
     @Test
     void whatDoesNotFitIsRefusedAtOnce() throws EngineFault {
-        try (EngineWorld world = EngineWorld.open(1, 0, 0)) {
+        try (EngineWorld world = EngineWorld.open(1, 0, 0, false)) {
             launch(world, 1);
             launch(world, 2);
             Edits full = new Edits();
@@ -222,7 +223,7 @@ class EngineWorldChangesTest {
     /** More sections than there is room kept for. */
     @Test
     void aLongShipTellsAllItsCells() throws EngineFault {
-        try (EngineWorld world = EngineWorld.open(1, 0, 0)) {
+        try (EngineWorld world = EngineWorld.open(1, 0, 0, false)) {
             Blocks blocks = new Blocks();
             for (int i = 0; i < 1200; i++) {
                 blocks.add(i - 600, 17, -33, 1);
@@ -241,7 +242,7 @@ class EngineWorldChangesTest {
         TreeSet<Long> used = new TreeSet<>();
         for (int run = 0; run < 3; run++) {
             ShipIds ids = new ShipIds(disk[0], end -> disk[0] = end);
-            try (EngineWorld here = EngineWorld.open(1, 0, 0); EngineWorld there = EngineWorld.open(1, 0, 0)) {
+            try (EngineWorld here = EngineWorld.open(1, 0, 0, false); EngineWorld there = EngineWorld.open(1, 0, 0, false)) {
                 for (int i = 0; i < 3; i++) {
                     for (EngineWorld world : List.of(here, there)) {
                         ids.topUp(world);
@@ -262,7 +263,7 @@ class EngineWorldChangesTest {
         assertEquals(3 * 3 * 2 * 2, used.size());
         // Many in a row, across blocks and with grants in between.
         ShipIds ids = new ShipIds(disk[0], end -> disk[0] = end);
-        try (EngineWorld world = EngineWorld.open(1, 0, 0)) {
+        try (EngineWorld world = EngineWorld.open(1, 0, 0, false)) {
             for (int i = 0; i < 2 * ShipIds.BLOCK + 5; i++) {
                 if (i == 100) {
                     ids.topUp(world);
@@ -288,7 +289,7 @@ class EngineWorldChangesTest {
     /** Whoever stores the number cannot ask for one meanwhile, or two ships would get the same. */
     @Test
     void theCounterIsNotAskedWhileItIsStored() throws EngineFault {
-        try (EngineWorld world = EngineWorld.open(1, 0, 0)) {
+        try (EngineWorld world = EngineWorld.open(1, 0, 0, false)) {
             ShipIds[] ids = new ShipIds[1];
             List<Class<?>> thrown = new ArrayList<>();
             ids[0] = new ShipIds(0, end -> {
@@ -312,7 +313,7 @@ class EngineWorldChangesTest {
     /** Whoever is being told about one ship may ask for another, or for the lost blocks, or even make the next tick. */
     @Test
     void oneReadWithinAnother() throws EngineFault {
-        try (EngineWorld world = EngineWorld.open(1, 0, 0)) {
+        try (EngineWorld world = EngineWorld.open(1, 0, 0, false)) {
             for (int id = 1; id <= 2; id++) {
                 Blocks rod = new Blocks();
                 for (int i = 0; i < 32; i++) {
@@ -330,7 +331,7 @@ class EngineWorldChangesTest {
             world.cells(1, (x, y, z, bits) -> {
                 outer.add(x);
                 try {
-                    world.lost((ship, bx, by, bz, material) -> lost.add(ship));
+                    world.lost((ship, bx, by, bz, material, crushed) -> lost.add(ship));
                     world.cells(2, (x2, y2, z2, bits2) -> inner.add(x2));
                 } catch (EngineFault e) {
                     throw new AssertionError(e);
@@ -343,8 +344,8 @@ class EngineWorldChangesTest {
 
             List<String> all = new ArrayList<>();
             List<String> disturbed = new ArrayList<>();
-            world.lost((ship, x, y, z, material) -> all.add(x + " " + y + " " + z));
-            world.lost((ship, x, y, z, material) -> {
+            world.lost((ship, x, y, z, material, crushed) -> all.add(x + " " + y + " " + z));
+            world.lost((ship, x, y, z, material, crushed) -> {
                 disturbed.add(x + " " + y + " " + z);
                 try {
                     world.cells(2, (x2, y2, z2, bits2) -> inner.add(x2));
@@ -374,7 +375,7 @@ class EngineWorldChangesTest {
      */
     @Test
     void recordsAreAlwaysThoseOfTheNewestTick() throws EngineFault {
-        try (EngineWorld world = EngineWorld.open(1, 0, 0)) {
+        try (EngineWorld world = EngineWorld.open(1, 0, 0, false)) {
             launch(world, 1);
             launch(world, 2);
             world.tick();
@@ -426,7 +427,7 @@ class EngineWorldChangesTest {
     void aVectorMayCallTheWorldWhileItIsRead() throws EngineFault {
         List<Map<Long, Vector3d>> speeds = new ArrayList<>();
         for (boolean meddles : new boolean[] {true, false}) {
-            try (EngineWorld world = EngineWorld.open(1, 0, 0)) {
+            try (EngineWorld world = EngineWorld.open(1, 0, 0, false)) {
                 Vector3d push = new Vector3d(2e5, -1e5, 3e5);
                 Vector3d wish = new Vector3d(1, 2, 3);
                 Runnable third = () -> {
@@ -461,7 +462,7 @@ class EngineWorldChangesTest {
         assertEquals(3, speeds.getFirst().size());
         assertEquals(speeds.get(1), speeds.get(0));
         // The same for a ship that comes in: another one comes in between.
-        try (EngineWorld world = EngineWorld.open(1, 0, 0)) {
+        try (EngineWorld world = EngineWorld.open(1, 0, 0, false)) {
             Vector3d position = meddler(() -> {
                 try {
                     launch(world, 1);
@@ -479,7 +480,7 @@ class EngineWorldChangesTest {
     /** A petal becomes a load and comes back, a hundred times. Weight, middle and spin are as before, each time. */
     @Test
     void aPetalOpensAHundredTimes() throws EngineFault {
-        try (EngineWorld world = EngineWorld.open(1, 0, 0)) {
+        try (EngineWorld world = EngineWorld.open(1, 0, 0, false)) {
             launch(world, 1);
             // One wall of the large box, without its corners' neighbours to the rod.
             Edits out = new Edits();
@@ -540,7 +541,7 @@ class EngineWorldChangesTest {
 
     /** What the same push does to the spin of a ship with this turret on its foot, or with a load instead. */
     private static Vector3d pushed(List<int[]> turret, Edits instead, boolean blocks) throws EngineFault {
-        try (EngineWorld world = EngineWorld.open(1, 0, 0)) {
+        try (EngineWorld world = EngineWorld.open(1, 0, 0, false)) {
             Blocks ship = new Blocks();
             for (int i = 0; i < 9; i++) {
                 ship.add(15 + i % 3, 0, 15 + i / 3, 1);
@@ -587,7 +588,7 @@ class EngineWorldChangesTest {
 
     @Test
     void aLoadThatCannotBeIsRefused() throws EngineFault {
-        try (EngineWorld world = EngineWorld.open(1, 0, 0)) {
+        try (EngineWorld world = EngineWorld.open(1, 0, 0, false)) {
             launch(world, 1);
             Edits edits = new Edits();
             Vector3d here = new Vector3d(X, Y, Z);
@@ -650,7 +651,7 @@ class EngineWorldChangesTest {
 
     @Test
     void platesFallAndAreNamed() throws EngineFault {
-        try (EngineWorld world = EngineWorld.open(1, 0, 0)) {
+        try (EngineWorld world = EngineWorld.open(1, 0, 0, false)) {
             world.insert(1, MATERIALS, plated(), new Vector3d(), new Quaterniond(), NONE, NONE);
             world.grant(100, 110);
             EngineWorld.Ships ships = world.tick();
@@ -692,7 +693,7 @@ class EngineWorldChangesTest {
     @Test
     void aPlateWithoutBlocksIsNamedOnce() throws EngineFault {
         for (boolean loaded : new boolean[] {false, true}) {
-            try (EngineWorld world = EngineWorld.open(1, 0, 0)) {
+            try (EngineWorld world = EngineWorld.open(1, 0, 0, false)) {
                 Blocks blocks = plated();
                 if (loaded) {
                     blocks.tie(50, X + 2, Y, Z, blocks.count());
@@ -716,7 +717,7 @@ class EngineWorldChangesTest {
 
     @Test
     void aTieThatCannotBeIsRefused() throws EngineFault {
-        try (EngineWorld world = EngineWorld.open(1, 0, 0)) {
+        try (EngineWorld world = EngineWorld.open(1, 0, 0, false)) {
             launch(world, 1);
             Edits edits = new Edits().set(X, Y, Z, 1);
             assertThrows(IllegalArgumentException.class, () -> edits.tie(1, X + 1, Y, Z, 2));
@@ -745,6 +746,74 @@ class EngineWorldChangesTest {
             assertEquals(List.of(), ships.refused());
             assertEquals(Map.of(3L, 283L), blocks(ships));
             assertEquals(EngineWorld.MAX_TIES, world.tiesLeft());
+        }
+    }
+
+    /** A cube of 5 blocks falls on the ground at 90 m/s. Its lowest layer is softer than the rock, the rest is harder. */
+    private static EngineWorld fallen(Ground ground, boolean crushing) throws EngineFault {
+        EngineWorld world = EngineWorld.open(1, -2, 4, crushing);
+        for (int i = 0; i < 6 * 6 * 6; i++) {
+            world.sendSection(i % 6 - 3, i / 36 - 2, i / 6 % 6 - 3, i / 36 < 2 ? ground : Ground.EMPTY);
+        }
+        Blocks cube = new Blocks();
+        for (int i = 0; i < 125; i++) {
+            cube.add(X + i % 5, Y + i / 5 % 5, Z + i / 25, i / 5 % 5 == 0 ? 1 : 2);
+        }
+        world.insert(1, MATERIALS, cube, new Vector3d(-X, 2 - Y, -Z), new Quaterniond(), new Vector3d(3, -90, 1), NONE);
+        world.grant(100, 200);
+        return world;
+    }
+
+    @Test
+    void aCrashTellsWhatItCrushed() throws EngineFault {
+        TreeSet<String> dug = new TreeSet<>();
+        int[] hole = new int[3];
+        try (EngineWorld world = fallen(Ground.SOFT, true)) {
+            TreeSet<String> blocks = cells(world, 1);
+            int crushed = 0;
+            for (int tick = 0; tick < 30; tick++) {
+                EngineWorld.Ships ships = world.tick();
+                int[] count = new int[2];
+                world.lost((ship, x, y, z, material, byContact) -> {
+                    assertTrue(blocks.remove(x + " " + y + " " + z));
+                    assertEquals(y == Y ? 1 : 2, material);
+                    count[byContact ? 0 : 1]++;
+                });
+                assertEquals(ships.lost(), count[0] + count[1]);
+                crushed += count[0];
+                int before = dug.size();
+                world.dug((x, y, z) -> {
+                    assertTrue(y < 0 && dug.add(x + " " + y + " " + z));
+                    hole[0] = x;
+                    hole[1] = y;
+                    hole[2] = z;
+                });
+                assertEquals(ships.dug(), dug.size() - before);
+            }
+            assertTrue(crushed > 0 && !dug.isEmpty(), crushed + " and " + dug.size());
+            // The engine has taken the cell out. Whoever keeps the block sends it again.
+            world.remove(1);
+            Vector3d there = new Vector3d(hole[0], hole[1], hole[2]);
+            for (boolean kept : new boolean[] {false, true}) {
+                if (kept) {
+                    world.remove(2);
+                    world.setCell(hole[0], hole[1], hole[2], Ground.SOFT);
+                }
+                world.insert(kept ? 3 : 2, MATERIALS, new Blocks().add(0, 0, 0, 1), there, new Quaterniond(), NONE, NONE);
+                assertEquals(kept ? EngineWorld.Waits.INSIDE_GROUND : EngineWorld.Waits.NO, world.tick().waits(0));
+            }
+        }
+        // Bedrock holds, and without crushing everything does.
+        for (Ground ground : new Ground[] {Ground.HARD, Ground.SOFT}) {
+            try (EngineWorld world = fallen(ground, ground == Ground.HARD)) {
+                int lost = 0;
+                for (int tick = 0; tick < 30; tick++) {
+                    EngineWorld.Ships ships = world.tick();
+                    lost += ships.lost();
+                    assertEquals(0, ships.dug());
+                }
+                assertEquals(ground == Ground.HARD, lost > 0);
+            }
         }
     }
 }
