@@ -38,9 +38,11 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.DoublePlantBlock;
 import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.SimpleWaterloggedBlock;
+import net.minecraft.world.level.block.WallBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
+import net.minecraft.world.level.block.state.properties.WallSide;
 import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
@@ -466,6 +468,10 @@ public final class FloraGameTests {
             helper.setBlock(behind, Blocks.AIR);
             helper.assertBlockPresent(Blocks.AIR, FOOT);
         }
+        BlockState wall = Blocks.COBBLESTONE_WALL.defaultBlockState().setValue(WallBlock.UP, false).setValue(WallBlock.EAST_WALL, WallSide.LOW).setValue(WallBlock.WEST_WALL, WallSide.LOW);
+        helper.setBlock(FOOT.north(), wall);
+        helper.assertTrue(put(helper, garland, FOOT.north(), Direction.SOUTH), "a garland must hang between the posts of a wall");
+        is(helper, FOOT, GarlandBlock.CLOSE, true, "between the posts of a wall");
         helper.succeed();
     }
 

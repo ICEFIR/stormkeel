@@ -152,6 +152,13 @@
     "neutron:wide_blue_light_band",
     "neutron:crystal_blade",
     "neutron:faeglass_pane",
-    "neutron:midnight_plate"
+    "neutron:midnight_plate",
+    "neutron:pearl_pot",
+    "neutron:pearl_urn",
+    "neutron:pearl_planter",
+    "neutron:hanging_basket",
+    "neutron:pearl_vase",
+    "neutron:window_box",
+    "neutron:pearl_railing"
   ]
 }

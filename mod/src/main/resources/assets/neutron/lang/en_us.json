@@ -316,5 +316,13 @@
   "block.neutron.nireve": "Nireve",
   "block.neutron.elorgarland": "Elorgarland",
   "block.neutron.talenhedge": "Talenhedge",
-  "block.neutron.alorcrown": "Alorcrown"
+  "block.neutron.alorcrown": "Alorcrown",
+  "block.neutron.pearl_pot": "Pearl Pot",
+  "block.neutron.pearl_urn": "Pearl Urn",
+  "block.neutron.pearl_planter": "Pearl Planter",
+  "block.neutron.hanging_basket": "Hanging Basket",
+  "block.neutron.pearl_vase": "Pearl Vase",
+  "block.neutron.window_box": "Window Box",
+  "block.neutron.fae_wreath": "Fae Wreath",
+  "block.neutron.pearl_railing": "Pearl Railing"
 }

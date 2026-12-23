@@ -754,9 +754,12 @@ def night(step: int) -> list[Part]:
     return [*leaves, *ring_of(2, 14, 12, "lilac", lean=45), *ring_of(2.4, 14, 11, "blue", lean=22.5), *ring_of(4, 10, 9, "blue", diagonal=True), heart]
 
 
+CLOSER = 5.6   # how far what hangs moves in to a railing; with it, it ends just short of the sides of a wall, five pixels in
+
+
 def garland(close: bool) -> list[Part]:
     """Hangs on the south side of its space; `close` reaches back to a thin railing in the middle of the next one."""
-    z = 21 if close else 15.2
+    z = 15.2 + CLOSER * close
     look, stars = ("swag", 0, 0), []
     for x, y, skin in ((3, 10.4, "small_rose"), (8, 7.4, "small_pearl"), (13, 10.4, "small_rose")):
         stars += [Sheet((x, y - 2.5, z - 0.7), 0, 5, 5, (skin, 9, 9), (skin, 9, 9)), up((x - 0.5, x + 0.5), (y - 0.5, y + 0.5), (z - 1.3, z - 0.5), "heart")]
@@ -952,12 +955,25 @@ def _text(data: Json) -> bytes:
     return f'{head[:-2]},\n  "elements": [\n{boxes}\n  ]\n}}\n'.encode()
 
 
-def _whole() -> dict[str, bytes]:
-    return {rel: _text(data) for rel, data in files().items()} | {f"assets/{NS}/textures/block/{name}.png": _png(rows) for name, rows in pictures().items()}
+class Owned(NamedTuple):
+    """All that one table puts into the mod: whole files, and entries in files shared with others. `record` lists it, so that its own leftovers can be removed."""
+
+    record: Path
+    source: str
+    files: dict[str, bytes]
+    tags: dict[str, list[str]]
+    names: dict[str, str]
+
+    def listed(self) -> Json:
+        return {"files": sorted(self.files), "tags": self.tags, "names": sorted(self.names)}
 
 
-def _record() -> Json:
-    return {"files": sorted(_whole()), "tags": tags(), "names": sorted(names())}
+def whole(data: dict[str, Json], drawn: dict[str, list[list[Pixel]]]) -> dict[str, bytes]:
+    return {rel: _text(d) for rel, d in data.items()} | {f"assets/{NS}/textures/block/{name}.png": _png(rows) for name, rows in drawn.items()}
+
+
+def owned() -> Owned:
+    return Owned(RECORD, "scripts/fae_flora.py", whole(files(), pictures()), tags(), names())
 
 
 def _read(path: Path) -> Json:
@@ -969,37 +985,39 @@ def _member(value: Any) -> str:
     return value["id"] if isinstance(value, dict) else value
 
 
-def write(root: Path) -> None:
+def write(root: Path, ours: Owned | None = None) -> None:
     """Write the current files and entries, and remove those that an earlier run made and the table no longer has."""
-    base, before = root / RESOURCES, {"files": [], "tags": {}, "names": []} | _read(root / RECORD)
-    new = _whole()
+    ours = ours or owned()
+    base, before = root / RESOURCES, {"files": [], "tags": {}, "names": []} | _read(root / ours.record)
+    new = dict(ours.files)
     for rel in set(before["files"]) - set(new):
         path = (base / rel).resolve()
         if not path.is_relative_to(base.resolve()):
-            raise ValueError(f"{RECORD} names a file outside the resources: {rel}")
+            raise ValueError(f"{ours.record} names a file outside the resources: {rel}")
         path.unlink(missing_ok=True)
-    for rel, ours in {**{rel: [] for rel in before["tags"]}, **tags()}.items():
+    for rel, members in {**{rel: [] for rel in before["tags"]}, **ours.tags}.items():
         found = _read(base / rel) or {"replace": False, "values": []}
-        dropped = set(before["tags"].get(rel, [])) - set(ours)
+        dropped = set(before["tags"].get(rel, [])) - set(members)
         kept = [v for v in found["values"] if not (isinstance(v, str) and v in dropped)]   # an entry that somebody wrote as an object is theirs
         there = {_member(v) for v in kept}
-        new[rel] = _text(found | {"values": kept + [m for m in ours if m not in there]})
-    lang = {k: v for k, v in _read(base / LANG).items() if k not in before["names"] or k in names()}
-    new[LANG] = _text(lang | names())
+        new[rel] = _text(found | {"values": kept + [m for m in members if m not in there]})
+    lang = {k: v for k, v in _read(base / LANG).items() if k not in before["names"] or k in ours.names}
+    new[LANG] = _text(lang | ours.names)
     for rel, data in new.items():
         path = base / rel
         if not path.is_file() or path.read_bytes() != data:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(data)
-    (root / RECORD).write_bytes(_text(_record()))
+    (root / ours.record).write_bytes(_text(ours.listed()))
 
 
-def check(root: Path) -> list[str]:
+def check(root: Path, ours: Owned | None = None) -> list[str]:
     """Differences between the table and the files on disk."""
+    ours = ours or owned()
     base, fix = root / RESOURCES, "run `just assets-gen`"
-    if _read(root / RECORD) != _record():
-        return [f"{RECORD} does not match scripts/fae_flora.py; {fix}"]
-    errors = [f"{rel} differs from the table; {fix}" for rel, data in _whole().items() if not (base / rel).is_file() or (base / rel).read_bytes() != data]
-    errors += [f"{rel} lacks {m}; {fix}" for rel, ours in tags().items() for m in ours if m not in {_member(v) for v in _read(base / rel).get("values", [])}]
+    if _read(root / ours.record) != ours.listed():
+        return [f"{ours.record} does not match {ours.source}; {fix}"]
+    errors = [f"{rel} differs from the table; {fix}" for rel, data in ours.files.items() if not (base / rel).is_file() or (base / rel).read_bytes() != data]
+    errors += [f"{rel} lacks {m}; {fix}" for rel, members in ours.tags.items() for m in members if m not in {_member(v) for v in _read(base / rel).get("values", [])}]
     lang = _read(base / LANG)
-    return errors + [f"{LANG} lacks {k}; {fix}" for k, v in names().items() if lang.get(k) != v]
+    return errors + [f"{LANG} lacks {k}; {fix}" for k, v in ours.names.items() if lang.get(k) != v]

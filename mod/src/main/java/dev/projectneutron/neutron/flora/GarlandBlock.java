@@ -25,7 +25,7 @@ public class GarlandBlock extends HorizontalDirectionalBlock {
     private static final MapCodec<GarlandBlock> CODEC = simpleCodec(GarlandBlock::new);
     public static final BooleanProperty CLOSE = BooleanProperty.create("close");
     /** How far the close one reaches into the space of its holder; `garland` in `scripts/fae_flora.py` draws it. */
-    private static final double REACH = 5.1 / 16;
+    private static final double REACH = 4.9 / 16;
 
     GarlandBlock(Properties properties) {
         super(properties);
