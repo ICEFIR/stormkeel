@@ -62,47 +62,77 @@ def _half(v: float) -> int:
     return n if 0 <= n <= 2 and abs(2 * v - n) < 2 * FLAT else -1
 
 
-class _Mark(NamedTuple):
+class _Line(NamedTuple):
+    """A line of the rim along half an edge: `edge` is -1 if it lies within the side or slants, `middle` the middle of its quarter, or -1."""
     side: int
     tile: int
     edge: int
-    beyond: np.ndarray
+    beyond: int
+    middle: int
+
+
+class _Dot(NamedTuple):
+    """A dot in an inner corner, which counts only between two open ends."""
+    side: int
+    tile: int
+    beyond: int
+    before: int
+    after: int
+    middle: int
 
 
 @cache
-def _outline(sides: tuple[Side, ...]) -> tuple[list[_Mark], list[tuple[_Mark, int, int]]]:
-    """All lines a rim may have, with the point that has to be covered for each to go, and the dots of inner corners between two of them."""
-    marks: list[_Mark] = []
-    dots: list[tuple[_Mark, int, int]] = []
+def _outline(sides: tuple[Side, ...]) -> tuple[list[tuple[int, np.ndarray]], list[_Line], list[_Dot]]:
+    """The points that metal may go on under or stand before, each with its side, and all lines and dots that a rim may have."""
+    points: list[tuple[int, np.ndarray]] = []
+    lines: list[_Line] = []
+    dots: list[_Dot] = []
+
+    def put(s: int, at: np.ndarray) -> int:
+        points.append((s, at))
+        return len(points) - 1
+
     for s, one in enumerate(sides):
-        n, corners, normal = len(one.corners), [np.array(c) for c in one.corners], np.array(one.normal)
+        at = [tuple(map(_half, flat(one.face, np.array(c)))) for c in one.corners]
+        (u0, v0), (u1, v1) = map(min, zip(*at)), map(max, zip(*at))
+        if min(u0, v0) >= 0 and len(at) == 4 and all(u in (u0, u1) and v in (v0, v1) for u, v in at):   # quarter by quarter
+            first, right, down = (np.array(one.corners[at.index(c)]) for c in ((u0, v0), (u1, v0), (u0, v1)))
+            across, along, near = (right - first) / (u1 - u0), (down - first) / (v1 - v0), 2 * NEAR
+            for x, y in product(range(u0, u1), range(v0, v1)):
+                spot = lambda a, b: put(s, first + (x - u0 + a) * across + (y - v0 + b) * along)
+                middle, up, east, low, west = spot(0.5, 0.5), spot(0.5, -near), spot(1 + near, 0.5), spot(0.5, 1 + near), spot(-near, 0.5)
+                lines += [_Line(s, 9 * UP + x + 3 * y, UP if y == v0 else -1, up, middle), _Line(s, 9 * RIGHT + x + 1 + 3 * y, RIGHT if x + 1 == u1 else -1, east, middle),
+                          _Line(s, 9 * DOWN + x + 3 * (y + 1), DOWN if y + 1 == v1 else -1, low, middle), _Line(s, 9 * LEFT + x + 3 * y, LEFT if x == u0 else -1, west, middle)]
+                dots += [_Dot(s, CORNERS + x + 3 * y, spot(-near, -near), up, west, middle), _Dot(s, CORNERS + 9 + x + 1 + 3 * y, spot(1 + near, -near), up, east, middle),
+                         _Dot(s, CORNERS + 18 + x + 1 + 3 * (y + 1), spot(1 + near, 1 + near), low, east, middle), _Dot(s, CORNERS + 27 + x + 3 * (y + 1), spot(-near, 1 + near), low, west, middle)]
+            continue
+        n, corners, normal = len(one.corners), [np.array(c) for c in one.corners], np.array(one.normal)   # along the corners
         ends, out = [(-1, -1)] * n, []
         for i in range(n):
             a, b = corners[i], corners[(i + 1) % n]
             away = np.cross(b - a, normal)
             out.append(away / np.linalg.norm(away) * NEAR)
-            (u0, v0), (u1, v1) = (tuple(map(_half, flat(one.face, p))) for p in (a, b))
+            (u0, v0), (u1, v1) = at[i], at[(i + 1) % n]
             if min(u0, v0, u1, v1) < 0:
                 continue
             if u0 != u1 and v0 != v1:
-                marks.append(_Mark(s, SLANTS + 9 * (u0 + 3 * v0) + u1 + 3 * v1, -1, (a + b) / 2 + out[i]))
+                lines.append(_Line(s, SLANTS + 9 * (u0 + 3 * v0) + u1 + 3 * v1, -1, put(s, (a + b) / 2 + out[i]), -1))
                 continue
             du, dv = int(np.sign(u1 - u0)), int(np.sign(v1 - v0))
             long, edge = abs(u1 - u0) + abs(v1 - v0), UP if du < 0 else DOWN if du > 0 else RIGHT if dv < 0 else LEFT
-            first = len(marks)
+            begun = len(lines)
             for k in range(long):
                 u, v = min(u0 + k * du, u0 + (k + 1) * du), min(v0 + k * dv, v0 + (k + 1) * dv)
-                marks.append(_Mark(s, 9 * edge + u + 3 * v, edge, a + (b - a) * (k + 0.5) / long + out[i]))
-            ends[i] = first, len(marks) - 1
+                lines.append(_Line(s, 9 * edge + u + 3 * v, edge, put(s, a + (b - a) * (k + 0.5) / long + out[i]), -1))
+            ends[i] = begun, len(lines) - 1
         for i in range(n):
-            before, after = ends[i - 1][1], ends[i][0]
-            if before < 0 or after < 0:
+            if ends[i - 1][1] < 0 or ends[i][0] < 0:
                 continue
-            u, v = flat(one.face, corners[i])
-            edges = {marks[before].edge, marks[after].edge}
+            before, after = lines[ends[i - 1][1]], lines[ends[i][0]]
+            edges = {before.edge, after.edge}
             quarter = (0 if LEFT in edges else 1) if UP in edges else 3 if LEFT in edges else 2
-            dots.append((_Mark(s, CORNERS + 9 * quarter + _half(u) + 3 * _half(v), -1, corners[i] + out[i - 1] + out[i]), before, after))
-    return marks, dots
+            dots.append(_Dot(s, CORNERS + 9 * quarter + at[i][0] + 3 * at[i][1], put(s, corners[i] + out[i - 1] + out[i]), before.beyond, after.beyond, -1))
+    return points, lines, dots
 
 
 def _on(s: Side, point: np.ndarray, facing: np.ndarray) -> int:
@@ -131,13 +161,14 @@ def _fills(sides: tuple[Side, ...], point: np.ndarray, way: np.ndarray) -> bool:
 
 @cache
 def _beside(mine: tuple[Side, ...], other: tuple[Side, ...], step: tuple[int, int, int]) -> tuple[frozenset[int], frozenset[int]]:
-    marks, dots = _outline(mine)
     found: tuple[set[int], set[int]] = (set(), set())
-    for m, mark in enumerate([*marks, *(d[0] for d in dots)]):
-        point, facing = mark.beyond - step, np.array(mine[mark.side].normal)
-        for s in other:
-            if at := _on(s, point, facing):
-                found[at < 0].add(m)
+    for m, (s, at) in enumerate(_outline(mine)[0]):
+        point, facing = at - step, np.array(mine[s].normal)
+        if point.min() < -FLAT or point.max() > 1 + FLAT:
+            continue   # no metal of that block reaches there
+        for o in other:
+            if lies := _on(o, point, facing):
+                found[lies < 0].add(m)
         if _fills(other, point + NEAR * facing, facing):
             found[1].add(m)
     return frozenset(found[0]), frozenset(found[1])
@@ -163,15 +194,16 @@ def rims(mine: tuple[Side, ...], near: Callable[[tuple[int, int, int]], "tuple[S
             on |= goes
             before |= stands
     on -= before
-    marks, dots = _outline(mine)
+    _, lines, dots = _outline(mine)
     out: list[list[int]] = [[] for _ in mine]
     for s, one in enumerate(mine):
-        own = [(m, mark) for m, mark in enumerate(marks) if mark.side == s]
-        out[s] = [mark.tile for m, mark in own if m not in on]
-        edges = [[m in on for m, mark in own if mark.edge == e] for e in range(4)]
-        if (first := _board(one)) >= 0 and out[s] and all(len(set(e)) == 1 for e in edges):
+        own = [line for line in lines if line.side == s and line.middle not in before]
+        out[s] = [line.tile for line in own if line.beyond not in on]
+        whole = len(own) == sum(line.side == s for line in lines) and all(line.beyond in on for line in own if line.edge < 0)
+        edges = [[line.beyond in on for line in own if line.edge == e] for e in range(4)]
+        if whole and out[s] and (first := _board(one)) >= 0 and all(len(set(e)) == 1 for e in edges):
             out[s] = [first - 1 + sum(1 << e for e in range(4) if not edges[e][0])]
-    for d, (mark, a, b) in enumerate(dots):
-        if a in on and b in on and len(marks) + d not in on:
-            out[mark.side].append(mark.tile)
+    for dot in dots:
+        if dot.before in on and dot.after in on and dot.beyond not in on and dot.middle not in before:
+            out[dot.side].append(dot.tile)
     return out

@@ -1,16 +1,20 @@
 package dev.projectneutron.neutron.client;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.BitSet;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BiFunction;
+import java.util.stream.IntStream;
 import net.minecraft.core.Direction;
 import org.joml.Vector3f;
 
 /**
  * Where the flat sides of a block end, and where they run on into blocks around it: the rule behind {@link RimModel}, for any shape made of
  * flat sides. An edge stays open if a side of a neighbour of the same kind goes on in the same plane, and nothing of that kind stands before it.
+ * The same holds for each quarter of a side, so a rim also runs along the foot of what stands on a part of it, as on the tread of stairs.
  */
 final class Rims {
     /** Sides of a tile, as one looks at it from outside. */
@@ -58,14 +62,18 @@ final class Rims {
         }
     }
 
-    /** A line or a dot of the rim: its tile, and the point that has to be covered for it to go. */
-    private record Mark(int side, int tile, int edge, Vector3f beyond) {}
+    /** A point that metal may go on under or stand before, looked at from one side. */
+    private record Point(int side, Vector3f at) {}
+
+    /** A line of the rim along half an edge. `edge` is -1 if it lies within the side or slants; `middle` is the middle of its quarter, or -1. */
+    private record Line(int side, int tile, int edge, int beyond, int middle) {}
 
     /** A dot in an inner corner, which counts only between two open ends. */
-    private record Dot(Mark mark, int before, int after) {}
+    private record Dot(int side, int tile, int beyond, int before, int after, int middle) {}
 
     private final List<Side> sides;
-    private final List<Mark> marks = new ArrayList<>();
+    private final List<Point> points = new ArrayList<>();
+    private final List<Line> lines = new ArrayList<>();
     private final List<Dot> dots = new ArrayList<>();
     private final Map<Rims, BitSet[]> known = new ConcurrentHashMap<>();   // by neighbour and place: what it goes on with, then what it stands before
 
@@ -92,43 +100,95 @@ final class Rims {
         return half >= 0 && half <= 2 && Math.abs(2 * at - half) < 2 * FLAT ? half : -1;
     }
 
+    private int point(int side, Vector3f at) {
+        points.add(new Point(side, at));
+        return points.size() - 1;
+    }
+
     private void outline(int s) {
         Side side = sides.get(s);
         int n = side.corners().size();
-        int[] first = new int[n], last = new int[n];   // the marks at both ends of each edge
+        int[] u = new int[n], v = new int[n];
+        for (int i = 0; i < n; i++) {
+            float[] at = flat(side.face(), side.corners().get(i));
+            u[i] = half(at[0]);
+            v[i] = half(at[1]);
+        }
+        int u0 = Arrays.stream(u).min().orElseThrow(), v0 = Arrays.stream(v).min().orElseThrow(), u1 = Arrays.stream(u).max().orElseThrow(), v1 = Arrays.stream(v).max().orElseThrow();
+        if (u0 >= 0 && v0 >= 0 && n == 4 && IntStream.range(0, n).allMatch(i -> (u[i] == u0 || u[i] == u1) && (v[i] == v0 || v[i] == v1))) {
+            quarters(s, u, v, u0, v0, u1, v1);
+        } else {
+            corners(s, u, v);
+        }
+    }
+
+    /** The lines and dots of an upright rectangle, quarter by quarter. */
+    private void quarters(int s, int[] u, int[] v, int u0, int v0, int u1, int v1) {
+        List<Vector3f> corners = sides.get(s).corners();
+        Vector3f first = null, right = null, down = null;
+        for (int i = 0; i < 4; i++) {
+            if (u[i] == u0 && v[i] == v0) {
+                first = corners.get(i);
+            } else if (v[i] == v0) {
+                right = corners.get(i);
+            } else if (u[i] == u0) {
+                down = corners.get(i);
+            }
+        }
+        Vector3f origin = first, across = new Vector3f(right).sub(first).div(u1 - u0), along = new Vector3f(down).sub(first).div(v1 - v0);   // for each half
+        float near = 2 * NEAR;
+        for (int y = v0; y < v1; y++) {
+            for (int x = u0; x < u1; x++) {
+                int left = x - u0, top = y - v0;
+                BiFunction<Float, Float, Integer> put = (a, b) -> point(s, new Vector3f(origin).add(new Vector3f(across).mul(left + a)).add(new Vector3f(along).mul(top + b)));
+                int middle = put.apply(0.5f, 0.5f), up = put.apply(0.5f, -near), east = put.apply(1 + near, 0.5f), low = put.apply(0.5f, 1 + near), west = put.apply(-near, 0.5f);
+                lines.add(new Line(s, 9 * UP + x + 3 * y, y == v0 ? UP : -1, up, middle));
+                lines.add(new Line(s, 9 * RIGHT + x + 1 + 3 * y, x + 1 == u1 ? RIGHT : -1, east, middle));
+                lines.add(new Line(s, 9 * DOWN + x + 3 * (y + 1), y + 1 == v1 ? DOWN : -1, low, middle));
+                lines.add(new Line(s, 9 * LEFT + x + 3 * y, x == u0 ? LEFT : -1, west, middle));
+                dots.add(new Dot(s, CORNERS + x + 3 * y, put.apply(-near, -near), up, west, middle));
+                dots.add(new Dot(s, CORNERS + 9 + x + 1 + 3 * y, put.apply(1 + near, -near), up, east, middle));
+                dots.add(new Dot(s, CORNERS + 18 + x + 1 + 3 * (y + 1), put.apply(1 + near, 1 + near), low, east, middle));
+                dots.add(new Dot(s, CORNERS + 27 + x + 3 * (y + 1), put.apply(-near, 1 + near), low, west, middle));
+            }
+        }
+    }
+
+    /** Those of any other shape, along its corners. */
+    private void corners(int s, int[] u, int[] v) {
+        Side side = sides.get(s);
+        int n = u.length;
+        int[] first = new int[n], last = new int[n];   // the lines at both ends of each edge
         Vector3f[] out = new Vector3f[n];
         for (int i = 0; i < n; i++) {
-            Vector3f a = side.corners().get(i), b = side.corners().get((i + 1) % n);
+            int j = (i + 1) % n, u0 = u[i], v0 = v[i], u1 = u[j], v1 = v[j];
+            Vector3f a = side.corners().get(i), b = side.corners().get(j);
             out[i] = new Vector3f(b).sub(a).cross(side.normal()).normalize(NEAR);
             first[i] = last[i] = -1;
-            float[] from = flat(side.face(), a), to = flat(side.face(), b);
-            int u0 = half(from[0]), v0 = half(from[1]), u1 = half(to[0]), v1 = half(to[1]);
             if (u0 < 0 || v0 < 0 || u1 < 0 || v1 < 0) {
                 continue;
             }
             if (u0 != u1 && v0 != v1) {
-                marks.add(new Mark(s, SLANTS + 9 * (u0 + 3 * v0) + u1 + 3 * v1, -1, new Vector3f(a).lerp(b, 0.5f).add(out[i])));
+                lines.add(new Line(s, SLANTS + 9 * (u0 + 3 * v0) + u1 + 3 * v1, -1, point(s, new Vector3f(a).lerp(b, 0.5f).add(out[i])), -1));
                 continue;
             }
             int halves = Math.abs(u1 - u0) + Math.abs(v1 - v0), edge = u1 < u0 ? UP : u1 > u0 ? DOWN : v1 < v0 ? RIGHT : LEFT;
             for (int k = 0; k < halves; k++) {
-                int u = Math.min(u0 + k * Integer.signum(u1 - u0), u0 + (k + 1) * Integer.signum(u1 - u0)), v = Math.min(v0 + k * Integer.signum(v1 - v0), v0 + (k + 1) * Integer.signum(v1 - v0));
-                last[i] = marks.size();
+                int x = Math.min(u0 + k * Integer.signum(u1 - u0), u0 + (k + 1) * Integer.signum(u1 - u0)), y = Math.min(v0 + k * Integer.signum(v1 - v0), v0 + (k + 1) * Integer.signum(v1 - v0));
+                last[i] = lines.size();
                 first[i] = k == 0 ? last[i] : first[i];
-                marks.add(new Mark(s, 9 * edge + u + 3 * v, edge, new Vector3f(a).lerp(b, (k + 0.5f) / halves).add(out[i])));
+                lines.add(new Line(s, 9 * edge + x + 3 * y, edge, point(s, new Vector3f(a).lerp(b, (k + 0.5f) / halves).add(out[i])), -1));
             }
         }
         for (int i = 0; i < n; i++) {
-            int before = last[(i + n - 1) % n], after = first[i];
-            if (before < 0 || after < 0) {
+            if (last[(i + n - 1) % n] < 0 || first[i] < 0) {
                 continue;
             }
-            Vector3f corner = side.corners().get(i);
-            float[] at = flat(side.face(), corner);
-            boolean up = marks.get(before).edge() == UP || marks.get(after).edge() == UP, left = marks.get(before).edge() == LEFT || marks.get(after).edge() == LEFT;
+            Line before = lines.get(last[(i + n - 1) % n]), after = lines.get(first[i]);
+            boolean up = before.edge() == UP || after.edge() == UP, left = before.edge() == LEFT || after.edge() == LEFT;
             int quarter = up ? left ? 0 : 1 : left ? 3 : 2;
-            Vector3f beyond = new Vector3f(corner).add(out[(i + n - 1) % n]).add(out[i]);
-            dots.add(new Dot(new Mark(s, CORNERS + 9 * quarter + half(at[0]) + 3 * half(at[1]), -1, beyond), before, after));
+            int beyond = point(s, new Vector3f(side.corners().get(i)).add(out[(i + n - 1) % n]).add(out[i]));
+            dots.add(new Dot(s, CORNERS + 9 * quarter + u[i] + 3 * v[i], beyond, before.beyond(), after.beyond(), -1));
         }
     }
 
@@ -155,9 +215,11 @@ final class Rims {
             for (int place = 0; place < AROUND; place++) {
                 BitSet on = new BitSet(), before = new BitSet();
                 Vector3f shift = new Vector3f(place % 3 - 1, place / 9 - 1, place / 3 % 3 - 1);
-                for (int m = 0; m < marks.size() + dots.size(); m++) {
-                    Mark mark = m < marks.size() ? marks.get(m) : dots.get(m - marks.size()).mark();
-                    Vector3f point = new Vector3f(mark.beyond()).sub(shift), facing = sides.get(mark.side()).normal();
+                for (int m = 0; m < points.size(); m++) {
+                    Vector3f point = new Vector3f(points.get(m).at()).sub(shift), facing = sides.get(points.get(m).side()).normal();
+                    if (Math.min(point.x, Math.min(point.y, point.z)) < -FLAT || Math.max(point.x, Math.max(point.y, point.z)) > 1 + FLAT) {
+                        continue;   // no metal of that block reaches there
+                    }
                     for (Side side : o.sides) {
                         int at = side.at(point, facing);
                         if (at != 0) {
@@ -190,20 +252,20 @@ final class Rims {
         List<List<Integer>> out = new ArrayList<>();
         sides.forEach(side -> out.add(new ArrayList<>()));
         int[][] ended = new int[sides.size()][4], length = new int[sides.size()][4];   // in halves of a block, by edge
-        for (int m = 0; m < marks.size(); m++) {
-            Mark mark = marks.get(m);
-            if (mark.edge() >= 0) {
-                length[mark.side()][mark.edge()]++;
+        boolean[] parted = new boolean[sides.size()];   // a line lies within the side, or a quarter is covered
+        for (Line line : lines) {
+            boolean covered = line.middle() >= 0 && before.get(line.middle()), closed = !covered && !on.get(line.beyond());
+            if (line.edge() >= 0) {
+                length[line.side()][line.edge()]++;
+                ended[line.side()][line.edge()] += closed ? 1 : 0;
             }
-            if (!on.get(m)) {
-                out.get(mark.side()).add(mark.tile());
-                if (mark.edge() >= 0) {
-                    ended[mark.side()][mark.edge()]++;
-                }
+            if (closed) {
+                out.get(line.side()).add(line.tile());
             }
+            parted[line.side()] |= covered || closed && line.edge() < 0;
         }
         for (int s = 0; s < sides.size(); s++) {   // a full or half side whose edges end as a whole takes one tile for all of them
-            int first = board(sides.get(s)), mask = 0;
+            int first = parted[s] ? -1 : board(sides.get(s)), mask = 0;
             for (int edge = 0; first >= 0 && edge < 4; edge++) {
                 if (ended[s][edge] == length[s][edge]) {
                     mask |= 1 << edge;
@@ -215,10 +277,9 @@ final class Rims {
                 out.set(s, new ArrayList<>(List.of(first + mask - 1)));
             }
         }
-        for (int d = 0; d < dots.size(); d++) {
-            Dot dot = dots.get(d);
-            if (on.get(dot.before()) && on.get(dot.after()) && !on.get(marks.size() + d)) {
-                out.get(dot.mark().side()).add(dot.mark().tile());
+        for (Dot dot : dots) {
+            if (on.get(dot.before()) && on.get(dot.after()) && !on.get(dot.beyond()) && (dot.middle() < 0 || !before.get(dot.middle()))) {
+                out.get(dot.side()).add(dot.tile());
             }
         }
         return out.stream().map(list -> list.stream().mapToInt(Integer::intValue).toArray()).toArray(int[][]::new);

@@ -78,6 +78,58 @@ class Rule(unittest.TestCase):
         self.assertEqual(whole(UP, RIGHT, DOWN, LEFT), tiles(upside(LOWER), "down", {(1, 0, 0): upside(low + high)}))
         self.assertEqual(whole(UP, DOWN, LEFT), tiles(upside(LOWER), "down", {(1, 0, 0): upside(turned)}))
 
+    def test_on_all_that_is_seen_a_rim_lies_where_the_metal_ends(self) -> None:
+        """Pixel for pixel on the real sheet: stairs, half plates and blocks alone, in a row, and in heaps thrown together."""
+        ink = sheets.sheet(lambda side, depth, along: (255, 255, 255, 255) if depth < 2 else None)[..., 3] > 0
+        drawn = lambda tiles: np.any([ink[t // 16 * 32:t // 16 * 32 + 32, t % 16 * 32:t % 16 * 32 + 32] for t in tiles] or [np.zeros((32, 32), bool)], axis=0)
+
+        def check(at: dict) -> None:
+            def metal(p: np.ndarray) -> bool:
+                cell = tuple(np.floor(p).astype(int))
+                return cell in at and at[cell][1][tuple((2 * (p - cell)).astype(int))]
+            for s, tiles in zip(at[0, 0, 0][0], plated.rims(at[0, 0, 0][0], lambda step: at[step][0] if step in at else None)):
+                out, right, down = (np.array(v, float) for v in SIDES[s.face])
+                level = 0.5 + float((np.array(s.corners[0]) - 0.5) @ out) * out
+                seen = np.zeros((4, 4), bool)   # quarters of the plane, those around the side included
+                for v, u in np.ndindex(4, 4):
+                    p = 0.5 + (0.5 * u - 0.75) * right + (0.5 * v - 0.75) * down + (level - 0.5) * np.abs(out)
+                    seen[v, u] = metal(p - 0.01 * out) and not metal(p + 0.01 * out)
+                pixels = np.pad(seen.repeat(16, 0).repeat(16, 1), 2)
+                ends = ~np.all([pixels[18 + b:50 + b, 18 + a:50 + a] for a in (-2, 0, 2) for b in (-2, 0, 2)], axis=0)
+                (u0, v0), (u1, v1) = (f([plated.flat(s.face, np.array(c)) for c in s.corners], axis=0) for f in (np.min, np.max))
+                own = np.zeros((32, 32), bool)
+                own[round(32 * v0):round(32 * v1), round(32 * u0):round(32 * u1)] = True
+                own &= pixels[18:50, 18:50]
+                np.testing.assert_array_equal(ends & own, drawn(tiles) & own, f"{s} {tiles} {[k for k in at]}")
+
+        def shape(*boxes: tuple, buried: tuple = ()) -> tuple:
+            fills = np.zeros((2, 2, 2), bool)
+            for low, high in boxes:
+                fills[tuple(slice(round(2 * a), round(2 * b)) for a, b in zip(low, high))] = True
+            return tuple(s for n, b in enumerate(boxes) for s in box(*b) if (n, s.face) not in buried), fills
+
+        def turned(of: tuple, turns: int, over: bool) -> tuple:
+            sides, fills = of
+            if over:
+                sides, fills = tuple(plated.side(np.array([(x, 1 - y, 1 - z) for x, y, z in s.corners])) for s in sides), fills[:, ::-1, ::-1]
+            for _ in range(turns):
+                sides, fills = tuple(plated.side(np.array([(1 - z, y, x) for x, y, z in s.corners])) for s in sides), fills.transpose(2, 1, 0)[::-1]
+            return sides, fills
+
+        low = ((0, 0, 0), (1, 0.5, 1))   # the sides that the game's stairs leave out lie buried in them
+        straight = shape(low, ((0.5, 0.5, 0), (1, 1, 1)), buried=((1, "down"),))
+        outer = shape(low, ((0.5, 0.5, 0.5), (1, 1, 1)), buried=((1, "down"),))
+        inner = shape(low, ((0.5, 0.5, 0), (1, 1, 1)), ((0, 0.5, 0.5), (0.5, 1, 1)), buried=((1, "down"), (2, "down"), (2, "east")))
+        full = shape(((0, 0, 0), (1, 1, 1)))
+        shapes = [full, shape(low), turned(shape(low), 0, True), *(turned(shape(((0, 0, 0), (1, 1, 0.5))), n, False) for n in range(4)), *(turned(k, n, over) for k in (straight, outer, inner) for n in range(4) for over in (False, True))]
+        for one in shapes:
+            check({(0, 0, 0): one})
+            check({(0, 0, z): one for z in (-1, 0, 1)})
+            check({(x, 0, 0): one for x in (-1, 0, 1)})
+        rng = np.random.default_rng(1)
+        for _ in range(150):
+            check({step: full if rng.integers(3) == 0 else shapes[rng.integers(len(shapes))] for step in plated.AROUND if step == (0, 0, 0) or rng.integers(3)})
+
     def test_slopes(self) -> None:
         self.assertEqual(whole(UP, DOWN, LEFT), tiles(SLOPE, "up", {(1, 0, 0): SLOPE}))
         self.assertEqual(whole(RIGHT, DOWN, LEFT), tiles(SLOPE, "up", {(0, 1, -1): SLOPE}))
