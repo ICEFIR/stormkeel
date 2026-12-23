@@ -1,0 +1,250 @@
+{
+ "format": 1,
+ "machine": "works",
+ "rest": {
+  "lid a": 0,
+  "lid b": 0,
+  "lid c": 0,
+  "ladle": 14.4,
+  "tip": 90,
+  "wheel": 0,
+  "tap": 0
+ },
+ "needs": [
+  {
+   "to move": "ladle",
+   "joint": "turret",
+   "at": 0,
+   "server": true
+  },
+  {
+   "to move": "tap",
+   "joint": "lid a",
+   "at": 3
+  }
+ ],
+ "sequences": {
+  "vent": {
+   "length": 14,
+   "steps": [
+    {
+     "name": "open and shut",
+     "start": 0,
+     "length": 14,
+     "moves": [
+      {
+       "joint": "tap",
+       "from": 0,
+       "to": 5,
+       "start": 1,
+       "length": 6,
+       "curve": "ease"
+      },
+      {
+       "joint": "tap",
+       "from": 5,
+       "to": 0,
+       "start": 7,
+       "length": 7,
+       "curve": "power 2.6"
+      }
+     ],
+     "marks": [
+      {
+       "name": "hiss",
+       "at": 3,
+       "node": "tap"
+      }
+     ]
+    }
+   ]
+  },
+  "load": {
+   "length": 90,
+   "carried": {
+    "shell": [
+     {
+      "by": "ladle",
+      "at": 0
+     },
+     {
+      "by": "tap",
+      "at": 40
+     },
+     {
+      "by": null,
+      "at": 80
+     }
+    ]
+   },
+   "steps": [
+    {
+     "name": "ladle rises",
+     "start": 5,
+     "length": 30,
+     "moves": [
+      {
+       "joint": "ladle",
+       "from": 14.4,
+       "to": 0,
+       "start": 0,
+       "length": 30,
+       "curve": "heavy .5"
+      }
+     ]
+    },
+    {
+     "name": "ladle swings",
+     "start": 28,
+     "length": 22,
+     "moves": [
+      {
+       "joint": "tip",
+       "from": 90,
+       "to": 20.5,
+       "start": 0,
+       "length": 9,
+       "curve": "power 1.7"
+      },
+      {
+       "joint": "tip",
+       "from": 20.5,
+       "to": 0,
+       "start": 9,
+       "length": 13,
+       "curve": "heavy .35"
+      }
+     ]
+    },
+    {
+     "name": "lids",
+     "start": 28,
+     "length": 20,
+     "repeat": {
+      "each": [
+       "a",
+       "b",
+       "c"
+      ],
+      "every": 6
+     },
+     "moves": [
+      {
+       "joint": "lid #",
+       "from": 0,
+       "to": 3,
+       "start": 1,
+       "length": 7,
+       "curve": "ease"
+      }
+     ],
+     "marks": [
+      {
+       "name": "clack #",
+       "at": 8,
+       "node": "lid #",
+       "server": true
+      }
+     ]
+    },
+    {
+     "name": "steam goes off",
+     "start": 60,
+     "length": 30,
+     "wait": "vent",
+     "moves": [
+      {
+       "joint": "ladle",
+       "from": 0,
+       "to": 0.1,
+       "start": 11,
+       "length": 1,
+       "curve": "even"
+      },
+      {
+       "joint": "ladle",
+       "from": 0.1,
+       "to": 2,
+       "start": 20,
+       "length": 10,
+       "curve": "power 4"
+      }
+     ],
+     "marks": [
+      {
+       "name": "done",
+       "at": 30,
+       "node": "ladle",
+       "server": true
+      },
+      {
+       "name": "bell",
+       "at": 30,
+       "node": "tap"
+      }
+     ]
+    }
+   ]
+  },
+  "round": {
+   "after": "start",
+   "length": 40,
+   "loop": true,
+   "steps": [
+    {
+     "name": "round",
+     "start": 0,
+     "length": 40,
+     "moves": [
+      {
+       "joint": "wheel",
+       "from": 90,
+       "to": 450,
+       "start": 0,
+       "length": 40,
+       "curve": "even"
+      }
+     ],
+     "marks": [
+      {
+       "name": "first",
+       "at": 0,
+       "node": "wheel"
+      },
+      {
+       "name": "click",
+       "at": 13,
+       "node": "wheel"
+      },
+      {
+       "name": "last",
+       "at": 40,
+       "node": "wheel"
+      }
+     ]
+    }
+   ]
+  },
+  "start": {
+   "after": "load",
+   "length": 20,
+   "steps": [
+    {
+     "name": "start",
+     "start": 0,
+     "length": 20,
+     "moves": [
+      {
+       "joint": "wheel",
+       "from": 0,
+       "to": 90,
+       "start": 0,
+       "length": 20,
+       "curve": "brake 1.8"
+      }
+     ]
+    }
+   ]
+  }
+ }
+}

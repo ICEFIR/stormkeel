@@ -24,7 +24,7 @@ STEPS = "abcde"
 BASE: dict[str, RGB] = {
     "bronze": (0.485, 0.315, 0.145), "bronze_dark": (0.39, 0.212, 0.12), "warm_iron": (0.235, 0.21, 0.19), "black_iron": (0.161, 0.136, 0.119), "bronze_aged": (0.418, 0.26, 0.094), "umber_bronze": (0.262, 0.189, 0.122), "iron_dark": (0.17, 0.165, 0.18), "basalt": (0.125, 0.125, 0.15),
     "holdstone": (0.43, 0.408, 0.385),
-    "ceramic": (0.85, 0.835, 0.815), "court_gold": (0.81, 0.695, 0.43), "vermilion": (0.465, 0.085, 0.15), "dusk": (0.38, 0.40, 0.46), "dusk_dark": (0.19, 0.215, 0.275),
+    "ceramic": (0.85, 0.835, 0.815), "court_gold": (0.81, 0.695, 0.43), "vermilion": (0.465, 0.085, 0.15), "dusk": (0.38, 0.40, 0.46), "dusk_dark": (0.19, 0.215, 0.275), "midnight": (0.215, 0.27, 0.54),
     "sapphire": (0.17, 0.56, 0.74), "sapphire_off": (0.10, 0.15, 0.25), "crystal_amber": (0.82, 0.38, 0.05), "crystal_gold": (0.84, 0.70, 0.26),
     "dark_brass": (0.455, 0.332, 0.135), "brass": (0.73, 0.535, 0.255), "canvas": (0.47, 0.085, 0.08), "crimson": (0.302, 0.027, 0.020), "teal": (0.047, 0.294, 0.306), "ochre": (0.345, 0.222, 0.066), "rope": (0.67, 0.56, 0.39), "enamel": (0.93, 0.89, 0.79), "cream": (0.86, 0.785, 0.65), "oxblood": (0.40, 0.08, 0.065),
 }
@@ -758,6 +758,11 @@ def dusk_plate() -> Tile:
     return solid(g, "dusk_dark", (0.74, 0.90, 1.0, 1.08, 1.20))
 
 
+def midnight_plate() -> Tile:
+    """The dark hull plate in midnight blue, for domes: a shade lighter, for under weak lamps the hull's own plate is black. Its joints run on into that plate."""
+    return solid(Grid().plate((0, 16), (0, 16)).box((3, 8), (4, 5), "d").box((8, 13), (11, 12), "b"), "midnight", (0.76, 0.92, 1.0, 1.07, 1.16))
+
+
 # Lights of a dark window by pattern: deck, slot and color (w white, l blue, g warm gold, o unlit). Decks and slots line up from block to block.
 _LAMPS = ("ll/..", "../wl", "gg/..", "oo/ll", "../oo", "lw/..")
 _LAMP_INKS = {"w": (0.90, 0.98, 1.0), "l": (0.36, 0.76, 0.94), "g": (1.0, 0.80, 0.42), "o": (0.09, 0.16, 0.24)}
@@ -796,6 +801,33 @@ def crystal_facet() -> Tile:
     for y in range(N):
         g.dots("d", ((y + 2) % N, y), ((y + 3) % N, y), ((y + 10) % N, y)).dots("e", ((y + 4) % N, y)).dots("b", ((y + 12) % N, y), ((y + 13) % N, y))
     return solid(g, "sapphire", GEM)
+
+
+# How a crystal blade looks from its glowing root to its clear end: how far up, colour, and how much of what is behind it hides.
+BLADE_LOOK = ((0.0, (0.94, 1.0, 1.0), 0.97), (0.25, (0.82, 0.98, 1.0), 0.93), (0.42, (0.50, 0.89, 0.95), 0.82), (0.55, (0.24, 0.71, 0.83), 0.70), (1.0, (0.05, 0.36, 0.54), 0.56))
+BLADE_SPAN = {"bud": (0.0, 1.0), "foot": (0.0, 0.55), "shaft": (0.55, 0.55), "shoulder": (0.55, 0.8), "tip": (0.8, 1.0)}   # what of it each piece shows
+FACETS = ((0, 5, 0.94, 1), (5, 6, 1.32, 1), (6, 11, 1.10, 0), (11, 12, 0.72, 2), (12, 16, 0.80, 2))   # from, to, how bright, and by how much its steps are set off
+
+
+def crystal_blade(part: str) -> Tile:
+    """Clear crystal of a blade in three broad facets. Its light climbs from a white root to a deep, clear end in steps, which every facet takes elsewhere;
+    the middle piece is the same from end to end, so that a tall blade shows no joint."""
+    low, high = BLADE_SPAN[part]
+    stone = 2 if low == 0 else 0          # so much of the root stands in its foot
+    inks: dict[tuple[float, float], str] = {}
+    g = Grid()
+    for y in range(N):
+        for a, b, bright, off in FACETS:
+            up = 0.0 if low == high else min(max((N - 1 - y - off - stone) // 2 * 2 / (N - 2 - stone), 0.0), 1.0)
+            g.box((a, b), (y, y + 1), inks.setdefault((round(low + (high - low) * up, 4), bright), chr(ord("A") + len(inks))))
+    look = {}
+    for (at, bright), ink in inks.items():
+        (h0, c0, a0), (h1, c1, a1) = next((p, q) for p, q in zip(BLADE_LOOK, BLADE_LOOK[1:]) if at <= q[0])
+        k = (at - h0) / (h1 - h0)
+        glow = 1 - min(at / BLADE_LOOK[-2][0], 1.0)           # the white root shows its facets hardly at all
+        shade = bright + (1 - bright) * 0.8 * glow
+        look[ink] = rgba(tuple((u + (v - u) * k) * shade for u, v in zip(c0, c1)), a0 + (a1 - a0) * k)
+    return Tile(g.rows(), look)
 
 
 def conduit_bed() -> Tile:
@@ -1304,6 +1336,11 @@ TILES: dict[str, dict[str, Callable[[], Tile]]] = {
         "bore": lambda: Tile(Grid("u").rows(), {"u": rgba((0.05, 0.06, 0.08))}),
         "ceramic_plain": lambda: solid(Grid(), "ceramic", CERAMIC),
         "conduit_bed": conduit_bed,
+        "crystal_blade_bud": lambda: crystal_blade("bud"),
+        "crystal_blade_foot": lambda: crystal_blade("foot"),
+        "crystal_blade_shaft": lambda: crystal_blade("shaft"),
+        "crystal_blade_shoulder": lambda: crystal_blade("shoulder"),
+        "crystal_blade_tip": lambda: crystal_blade("tip"),
         "crystal_facet": crystal_facet,
         "crystal_panel": crystal_panel,
         "crystal_panel_half": lambda: crystal_panel_half(True),
@@ -1321,6 +1358,7 @@ TILES: dict[str, dict[str, Callable[[], Tile]]] = {
         "gold_plain": lambda: solid(Grid(), "court_gold"),
         "gold_trim": lambda: smooth("court_gold"),
         "light_band": light_band,
+        "midnight_plate": midnight_plate,
         "night_blue": night_blue,
         "vermilion_inlay": vermilion_inlay,
         "vermilion_inlay_slab": vermilion_inlay_slab,

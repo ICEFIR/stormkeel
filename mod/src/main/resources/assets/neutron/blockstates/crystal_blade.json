@@ -1,0 +1,154 @@
+{
+  "variants": {
+    "facing=north,part=bud,turned=false": {
+      "model": "neutron:block/crystal_blade_bud"
+    },
+    "facing=north,part=bud,turned=true": {
+      "model": "neutron:block/crystal_blade_bud_turned"
+    },
+    "facing=north,part=foot,turned=false": {
+      "model": "neutron:block/crystal_blade_foot"
+    },
+    "facing=north,part=foot,turned=true": {
+      "model": "neutron:block/crystal_blade_foot_turned"
+    },
+    "facing=north,part=shaft,turned=false": {
+      "model": "neutron:block/crystal_blade_shaft"
+    },
+    "facing=north,part=shaft,turned=true": {
+      "model": "neutron:block/crystal_blade_shaft_turned"
+    },
+    "facing=north,part=shoulder,turned=false": {
+      "model": "neutron:block/crystal_blade_shoulder"
+    },
+    "facing=north,part=shoulder,turned=true": {
+      "model": "neutron:block/crystal_blade_shoulder_turned"
+    },
+    "facing=north,part=tip,turned=false": {
+      "model": "neutron:block/crystal_blade_tip"
+    },
+    "facing=north,part=tip,turned=true": {
+      "model": "neutron:block/crystal_blade_tip_turned"
+    },
+    "facing=east,part=bud,turned=false": {
+      "model": "neutron:block/crystal_blade_bud",
+      "y": 90
+    },
+    "facing=east,part=bud,turned=true": {
+      "model": "neutron:block/crystal_blade_bud_turned",
+      "y": 90
+    },
+    "facing=east,part=foot,turned=false": {
+      "model": "neutron:block/crystal_blade_foot",
+      "y": 90
+    },
+    "facing=east,part=foot,turned=true": {
+      "model": "neutron:block/crystal_blade_foot_turned",
+      "y": 90
+    },
+    "facing=east,part=shaft,turned=false": {
+      "model": "neutron:block/crystal_blade_shaft",
+      "y": 90
+    },
+    "facing=east,part=shaft,turned=true": {
+      "model": "neutron:block/crystal_blade_shaft_turned",
+      "y": 90
+    },
+    "facing=east,part=shoulder,turned=false": {
+      "model": "neutron:block/crystal_blade_shoulder",
+      "y": 90
+    },
+    "facing=east,part=shoulder,turned=true": {
+      "model": "neutron:block/crystal_blade_shoulder_turned",
+      "y": 90
+    },
+    "facing=east,part=tip,turned=false": {
+      "model": "neutron:block/crystal_blade_tip",
+      "y": 90
+    },
+    "facing=east,part=tip,turned=true": {
+      "model": "neutron:block/crystal_blade_tip_turned",
+      "y": 90
+    },
+    "facing=south,part=bud,turned=false": {
+      "model": "neutron:block/crystal_blade_bud",
+      "y": 180
+    },
+    "facing=south,part=bud,turned=true": {
+      "model": "neutron:block/crystal_blade_bud_turned",
+      "y": 180
+    },
+    "facing=south,part=foot,turned=false": {
+      "model": "neutron:block/crystal_blade_foot",
+      "y": 180
+    },
+    "facing=south,part=foot,turned=true": {
+      "model": "neutron:block/crystal_blade_foot_turned",
+      "y": 180
+    },
+    "facing=south,part=shaft,turned=false": {
+      "model": "neutron:block/crystal_blade_shaft",
+      "y": 180
+    },
+    "facing=south,part=shaft,turned=true": {
+      "model": "neutron:block/crystal_blade_shaft_turned",
+      "y": 180
+    },
+    "facing=south,part=shoulder,turned=false": {
+      "model": "neutron:block/crystal_blade_shoulder",
+      "y": 180
+    },
+    "facing=south,part=shoulder,turned=true": {
+      "model": "neutron:block/crystal_blade_shoulder_turned",
+      "y": 180
+    },
+    "facing=south,part=tip,turned=false": {
+      "model": "neutron:block/crystal_blade_tip",
+      "y": 180
+    },
+    "facing=south,part=tip,turned=true": {
+      "model": "neutron:block/crystal_blade_tip_turned",
+      "y": 180
+    },
+    "facing=west,part=bud,turned=false": {
+      "model": "neutron:block/crystal_blade_bud",
+      "y": 270
+    },
+    "facing=west,part=bud,turned=true": {
+      "model": "neutron:block/crystal_blade_bud_turned",
+      "y": 270
+    },
+    "facing=west,part=foot,turned=false": {
+      "model": "neutron:block/crystal_blade_foot",
+      "y": 270
+    },
+    "facing=west,part=foot,turned=true": {
+      "model": "neutron:block/crystal_blade_foot_turned",
+      "y": 270
+    },
+    "facing=west,part=shaft,turned=false": {
+      "model": "neutron:block/crystal_blade_shaft",
+      "y": 270
+    },
+    "facing=west,part=shaft,turned=true": {
+      "model": "neutron:block/crystal_blade_shaft_turned",
+      "y": 270
+    },
+    "facing=west,part=shoulder,turned=false": {
+      "model": "neutron:block/crystal_blade_shoulder",
+      "y": 270
+    },
+    "facing=west,part=shoulder,turned=true": {
+      "model": "neutron:block/crystal_blade_shoulder_turned",
+      "y": 270
+    },
+    "facing=west,part=tip,turned=false": {
+      "model": "neutron:block/crystal_blade_tip",
+      "y": 270
+    },
+    "facing=west,part=tip,turned=true": {
+      "model": "neutron:block/crystal_blade_tip_turned",
+      "y": 270
+    }
+  }
+}

@@ -15,9 +15,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import numpy as np
 
 import joins_table
-from ship_parts.block_grid import FITTED, LINES, STEP, Blocks, Kind, _outline, reaches
+from block_meshes import blade_parts
+from ship_parts.block_grid import BLADES, FITTED, LINES, STEP, Blocks, Kind, _outline, reaches
 from ship_parts.block_mesh import BlockMesh
-from ship_parts.build_check import EFFECTS, PARTIAL, SIDES, SOLID, TABLE, WAYS, Machine, Moving, Pin, Placed, boxes, check, hovering, family, links, read, role, structure, surface
+from ship_parts.build_check import EFFECTS, PARTIAL, SIDES, SOLID, TABLE, WAYS, Machine, Moving, Pin, Placed, boxes, check, hovering, family, links, read, role, structure, surface, unheld
 from ship_parts.clearance import Matter
 from ship_parts.koldrun_escort import escort
 from ship_parts.koldrun_parts import Ship
@@ -99,6 +100,23 @@ class BuildCheck(unittest.TestCase):
         self.assertTrue(check(Placed("row", [*row, ((0, 0, 1), fence("east"), "row"), ((1, 0, 1), fence("east", "west"), "row"), ((2, 0, 1), fence("west"), "row")])).ok)
         self.one(Placed("row", [*row, ((0, 0, 1), "minecraft:dark_oak_fence", "row"), ((1, 0, 1), fence("west"), "row")]), JOINED, "at x 0")  # one that should reach out and does not
 
+    def test_the_pieces_of_a_blade_are_those_the_game_makes_of_the_stack(self) -> None:
+        def faults(*pieces: tuple[int, str, str, bool]) -> str:
+            cells = [((0, 0, z), f"neutron:crystal_blade[facing={facing},part={part},turned={str(turned).lower()},waterlogged=false]", "blade") for z, part, facing, turned in pieces]
+            return "".join(check(Placed("blade", cells)).faults[JOINED])
+        stack = lambda parts, facing="north", turned=False, low=0: [(low + z, part, facing, turned) for z, part in enumerate(parts)]
+        for high in range(1, 9):
+            self.assertEqual(faults(*stack(blade_parts(high))), "", high)
+        self.assertIn("part=foot", faults(*stack(["bud", "bud"])))
+        self.assertIn("part=tip", faults(*stack(["bud", "bud"])))
+        self.assertIn("part=shaft", faults(*stack(["foot", "shoulder", "shoulder", "tip"])))
+        self.assertIn("part=shoulder", faults(*stack(["foot", "shaft", "tip"])))
+        whole = blade_parts(5)                                    # a gap in the middle leaves two blades, and so does one that leans elsewhere
+        self.assertIn("part=tip", faults(*(p for p in stack(whole) if p[0] != 2)))
+        for other in (("south", False), ("north", True)):
+            self.assertEqual(faults(*stack(blade_parts(2)), *stack(blade_parts(3), *other, low=2)), "")
+            self.assertIn("part=tip", faults(*stack(["foot", "shaft"]), *stack(["shaft", "shoulder", "tip"], *other, low=2)))
+
     def test_every_state_joins_as_the_game_says(self) -> None:
         """`joins_by_the_game.json` holds the game's own answers for a block beside and above; `just joins-table` asks again."""
         kept = json.loads(joins_table.KEPT.read_text())
@@ -176,7 +194,7 @@ class BuildCheck(unittest.TestCase):
     def test_the_materials_of_all_peoples_are_known(self) -> None:
         for state in ("neutron:cream_plaster", "neutron:brass_plate", "neutron:red_canvas", "neutron:brass_window", "neutron:brass_window_pane", "neutron:oxblood_panel"):
             self.assertIn(role(state), (SOLID, PARTIAL))
-        fault = check(ship(((0, 0, 1), "minecraft:red_bed"), ((1, 0, 1), "minecraft:red_bed"))).faults[KNOWN]
+        fault = check(ship(((0, 0, 1), "minecraft:loom"), ((1, 0, 1), "minecraft:loom"))).faults[KNOWN]
         self.assertEqual(1, len(fault))
         self.assertIn("2 times, first at x 0, y 0, z 1", fault[0])
 
@@ -465,6 +483,17 @@ class BuildCheck(unittest.TestCase):
                     [((0, 0, 1), "neutron:cut_crystal[facing=down]")], [((-1, 0, 0), "neutron:petal_hinge[axis=z]")]):
             self.one(ship(*bad), WHOLE)
 
+    def test_what_lies_on_a_wall_lies_on_a_floor_as_well(self) -> None:
+        board = "neutron:tool_board[facing={}]".format
+        for way, axis, side in (("south", 1, 1), ("north", 1, 0), ("up", 2, 0), ("down", 2, 1)):
+            with self.subTest(way):
+                box, = boxes(board(way))
+                self.assertEqual((box[axis][side], box[axis][1 - side]), (16 * side, 15 if side else 1))
+                behind = [0, 0, 0]
+                behind[axis] = 1 if side else -1
+                self.assertEqual(unheld({(0, 0, 0): board(way), tuple(behind): "minecraft:stone_bricks"}), [])
+                self.assertEqual(unheld({(0, 0, 0): board(way)}), [(0, 0, 0)])
+
     def test_an_unknown_block_is_refused_with_the_way_to_enter_it(self) -> None:
         with mock.patch.dict(TABLE, {"invented": Kind("wall", "neutron:invented")}), mock.patch("ship_parts.build_check.listed", lambda: {"neutron:invented": {}}):
             for state, where in (("neutron:invented", "FAMILIES of build_check.py"), ("neutron:unheard_of", "KINDS or LINES of block_grid.py")):
@@ -508,7 +537,7 @@ class BuildCheck(unittest.TestCase):
             seen[role(state)] += 1
             if b.shape == "cube" or role(state) not in (SOLID, PARTIAL):
                 continue
-            if b.kind in FITTED:
+            if b.kind in FITTED or b.kind in BLADES:
                 own = Blocks()
                 own.cells[0, 0, 0] = b
                 drawn = np.array([np.stack([f.min((0, 1)), f.max((0, 1))], 1) for f in own.mesh().solids]) * 16
