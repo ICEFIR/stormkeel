@@ -1,4 +1,5 @@
-"""Tiles of the three empires' building blocks, drawn from code: 16 pixels a side, or 32, 64 or 128 where a surface needs it (D-084).
+"""Tiles of the three empires' building blocks, drawn from code. The standard is 32 pixels a side, and more where a thing needs it (D-084).
+The older tiles still have 16, until their family is drawn anew.
 
 Every tile is a grid of ink letters. Inks "a" (joint) to "e" (catch edge) are five flat steps of one base
 color, and `settle` moves them until the material averages exactly the color the ships are painted in. Other
@@ -17,7 +18,9 @@ from typing import NamedTuple
 RGB = tuple[float, float, float]
 RGBA = tuple[int, int, int, int]
 N = 16   # pixels along a side, where a tile does not say otherwise
-SIZES = (16, 32, 64, 128)   # all that a block may have
+SIZES = (16, 32, 64, 128, 256, 512)   # pixels a block that a texture may have
+LARGE: dict[str, str] = {   # a texture of 128 or more by folder and name, such as "block/throne", and in one line why it needs them
+}
 STEPS = "abcde"
 
 # Base colors in sRGB, those of the ship models. Bronze, gold and red are stronger than theirs, which pale at ship
