@@ -615,8 +615,10 @@ public final class ShieldGameTests {
 
     /**
      * Where a thousand explosions go off, how many of them at least and at most ask a shield, and how much shields may take
-     * there for every thousand microseconds of Minecraft's, see {@link #middleShare}: 1.6 times what one run measured on
-     * 2026-12-22 with other jobs beside it. That includes reading the clock twice for each explosion.
+     * there for every thousand microseconds of Minecraft's, see {@link #middleShare}: 1.5 times what the busier of two
+     * runs measured on 2026-12-22. The same code took up to twice as much of the processor's time while other jobs kept its
+     * caches busy, so this finds shields that need about three times as long, and not a small loss. That includes reading the
+     * clock twice for each explosion.
      */
     private record Chain(String where, Vec3 fromMiddle, boolean four, int least, int most, double share) {}
 
@@ -634,10 +636,10 @@ public final class ShieldGameTests {
         GameTestSequence steps = ticking(helper, motor, 32);
         List<String> slow = new ArrayList<>();
         for (Chain chain : List.of(
-            new Chain("beside four", new Vec3(-9.0, 0.0, 0.0), true, 1, 100, 1.8), // measured: 1.10
-            new Chain("in the middle of four", new Vec3(1.5, 1.5, 1.5), true, 0, 0, 1.1), // measured: 0.70
-            new Chain("at the edge of its reach", new Vec3(-7.5 - 7.99, 0.0, 0.0), false, 900, 1000, 3.3), // measured: 2.08
-            new Chain("just near enough to reach behind it", new Vec3(-7.5 - 7.79, 0.0, 0.0), false, 100, 900, 3.6) // measured: 2.25
+            new Chain("beside four", new Vec3(-9.0, 0.0, 0.0), true, 1, 100, 3.1), // measured: 1.10 and 2.04
+            new Chain("in the middle of four", new Vec3(1.5, 1.5, 1.5), true, 0, 0, 2.1), // measured: 0.70 and 1.41
+            new Chain("at the edge of its reach", new Vec3(-7.5 - 7.99, 0.0, 0.0), false, 900, 1000, 4.8), // measured: 2.08 and 3.20
+            new Chain("just near enough to reach behind it", new Vec3(-7.5 - 7.79, 0.0, 0.0), false, 100, 900, 4.7) // measured: 2.25 and 3.14
         )) {
             List<Timing> runs = new ArrayList<>();
             int[] asked = new int[1];
