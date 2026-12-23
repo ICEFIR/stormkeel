@@ -105,7 +105,10 @@ def play(clients: dict[str, list[str]], port: int, world: str, limit: float = LI
         for game in games.values():
             game.stdout.close()
         if folder and (saved := folder / "saves" / world).exists():  # Its name is of this run alone.
-            shutil.rmtree(saved, onexc=lambda _, path, why: faults.append(f"the world could not be deleted: {path}: {why}"))
+            try:
+                shutil.rmtree(saved)
+            except OSError as why:
+                faults.append(f"the world could not be deleted: {why}")
         elif not faults:
             faults.append(f"the world of this run is not where it should be, in {folder}")
     return faults[0] if faults else None

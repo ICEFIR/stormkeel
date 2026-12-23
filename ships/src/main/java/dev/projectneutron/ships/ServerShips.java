@@ -60,7 +60,8 @@ public final class ServerShips {
     private static final String REGISTRY = "neutron_ships";
     /** Entities tick in the ship's chunks and in the ring around them, so nothing freezes on its way over the edge. */
     private static final int TICKET_DISTANCE = 3;
-    private static final TicketType<Integer> TICKET = TicketType.create("neutron_ship", Integer::compare);
+    /** Belongs to one {@link ServerShip}, not to its number: another that has come back with the same number has tickets of its own. */
+    private static final TicketType<Long> TICKET = TicketType.create("neutron_ship", Long::compare);
 
 
     @Nullable
@@ -192,9 +193,12 @@ public final class ServerShips {
 
     /** Loads the plot now and keeps its machines ticking. */
     public void load(ServerShip ship) {
+        if (ships.get(ship.id) != ship) {
+            return; // From before a restart. Nobody would ever give these tickets back.
+        }
         long start = System.nanoTime();
         for (ChunkPos chunk : ship.chunks()) {
-            host.getChunkSource().addRegionTicket(TICKET, chunk, TICKET_DISTANCE, ship.id, true);
+            host.getChunkSource().addRegionTicket(TICKET, chunk, TICKET_DISTANCE, ship.ticket, true);
             host.getChunk(chunk.x, chunk.z);
         }
         long took = (System.nanoTime() - start) / 1_000_000;
@@ -207,7 +211,7 @@ public final class ServerShips {
     public void unload(ServerShip ship) {
         land(ship);
         for (ChunkPos chunk : ship.chunks()) {
-            host.getChunkSource().removeRegionTicket(TICKET, chunk, TICKET_DISTANCE, ship.id, true);
+            host.getChunkSource().removeRegionTicket(TICKET, chunk, TICKET_DISTANCE, ship.ticket, true);
         }
     }
 
@@ -455,7 +459,7 @@ public final class ServerShips {
     /** Forgets a ship that nobody has seen yet, and that holds nothing. Tests use it for what a stop of the server does. */
     void drop(ServerShip ship) {
         unload(ship);
-        ships.remove(ship.id);
+        ships.remove(ship.id, ship);
         host.forget(ship);
         registry.setDirty();
     }

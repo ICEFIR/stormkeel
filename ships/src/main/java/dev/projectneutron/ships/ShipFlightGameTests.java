@@ -316,7 +316,7 @@ public final class ShipFlightGameTests {
     }
 
     /** Somebody holds on to a ship from before a restart. The one that flies now has its number, but not its orders. */
-    @GameTest(template = "empty", timeoutTicks = 200)
+    @GameTest(template = "empty", timeoutTicks = 400)
     public static void flightObeysOnlyTheShipItself(GameTestHelper helper) {
         ServerShips ships = ServerShips.get();
         ServerShip old = gunboat(helper, 22);
@@ -325,11 +325,22 @@ public final class ShipFlightGameTests {
         helper.assertTrue(ships.launch(old, ahead) == null, "launch");
         ships.drop(old);
         ServerShip now = ships.restore(saved);
+        int tickets = tickets();
         helper.assertTrue(ships.launch(now, ahead) == null, "launch after the restart");
         helper.assertTrue(!ships.steer(old, Course.hover(new Quaterniond())) && !ships.fleet(now.world).carries(old), "the old one is nobody");
+        ships.load(old);
         ships.unload(old);
-        helper.assertTrue(ships.fleet(now.world).carries(now) && ships.steer(now, ahead), "the new one flies on and obeys");
-        ships.remove(now);
-        helper.succeed();
+        ships.drop(old);
+        helper.assertTrue(tickets() == tickets, "the old one must not touch the plot, had " + tickets + " tickets, now " + tickets());
+        helper.assertTrue(ships.byId(now.id) == now && ships.fleet(now.world).carries(now) && ships.steer(now, ahead), "the new one flies on and obeys");
+        Vec3 at = now.pose().position();
+        helper.startSequence()
+            .thenIdle(100) // Longer than a plot stays without tickets.
+            .thenExecute(() -> {
+                helper.assertTrue(now.chunks().stream().allMatch(chunk -> now.host.isPositionEntityTicking(chunk.getWorldPosition())), "its plot must be active");
+                helper.assertTrue(now.pose().position().distanceTo(at) > 4, "and it must have flown on");
+                ships.remove(now);
+            })
+            .thenSucceed();
     }
 }
