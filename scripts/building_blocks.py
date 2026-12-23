@@ -538,7 +538,7 @@ def _upright_slab(m: Material) -> tuple[Json, dict[str, Json]]:
         return {"variants": variants}, {name: striped({}), f"{name}_upright": striped({"rotation": 90}), f"{name}_double": _model("cube_bottom_top", {"side": m.id, "top": plain, "bottom": plain})}
     model = _upright_model({"all": skin}, faces)
     if m.edge:   # one strip of the picture lies along each thin side, with its upper edge at the back of the slab
-        strips = {"up": {"uv": [0, 0, 16, 8]}, "down": {"uv": [0, 8, 16, 0]}, "east": {"uv": [0, 0, 16, 8], "rotation": 90}, "west": {"uv": [0, 0, 16, 8], "rotation": 270}}
+        strips = {"up": {"uv": [0, 0, 16, 8]}, "down": {"uv": [16, 8, 0, 0]}, "east": {"uv": [0, 0, 16, 8], "rotation": 90}, "west": {"uv": [0, 0, 16, 8], "rotation": 270}}
         model = _upright_model({"all": skin, "edge": m.edge}, faces | {f: faces[f] | {"texture": "#edge"} | strip for f, strip in strips.items()})
     if m.base and m.end:
         model = _upright_model({"all": skin, "end": m.end}, faces | {f: faces[f] | {"texture": "#end"} for f in ("up", "down")})

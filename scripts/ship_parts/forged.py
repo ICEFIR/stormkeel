@@ -141,7 +141,8 @@ def halves(cells: dict, solid=lambda b: b.shape == "cube"):
             along = np.cross(-head, -np.array(out))
             c = middle + 0.5 * np.array(out) + 0.25 * across
             u, v = 0.5 * along, 0.25 * head
-            yield np.array([c - u - v, c + u - v, c + u + v, c - u + v]), ((0, 0.5), (1, 0.5), (1, 0), (0, 0)), fb.shipped_tile(f"{b.kind}_edge")
+            low = 0.5 if b.shape == "slab" and not b.top else 0     # a lying half shows the part of the picture that lies at its height
+            yield np.array([c - u - v, c + u - v, c + u + v, c - u + v]), ((0, low + 0.5), (1, low + 0.5), (1, low), (0, low)), fb.shipped_tile(f"{b.kind}_edge")
 
 
 def crest_cells(x: int, r: int):
