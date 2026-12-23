@@ -142,7 +142,7 @@ class EngineWorldTest {
             assertEquals(208, record.capacity());
             // Version, then after the box: id, loads, blocks, fingerprint, tick; at the end, that it has moved.
             assertEquals(1, record.getInt(196));
-            assertEquals(6, record.getInt(0));
+            assertEquals(7, record.getInt(0));
             assertEquals(3, record.getLong(28));
             assertEquals(first.blocks(), record.getLong(44));
             assertEquals(first.fingerprint(), record.getLong(52));
@@ -369,7 +369,7 @@ class EngineWorldTest {
             // Closes it too, somewhere in between, and that alone is no mistake.
             allThrow(IllegalStateException.class, thrownByAll(world), "close[");
             allThrow(IllegalStateException.class, thrownByAll(world), "close[");
-            allThrow(IndexOutOfBoundsException.class, thrownByAll(ships), "count[", "refused[", "splits[", "ended[", "lost[");
+            allThrow(IndexOutOfBoundsException.class, thrownByAll(ships), "count[", "refused[", "splits[", "ended[", "lost[", "fallen[");
             assertEquals(0, ships.count());
 
             Thread late = new Thread(() -> elsewhere.set(0, thrownByAll(world)));
@@ -439,10 +439,10 @@ class EngineWorldTest {
             world.sendSection(5, 100, 3, Ground.SOFT);
             world.setCell(50, 1605, 50, tick % 2 == 0 ? Ground.HARD : Ground.EMPTY);
             world.forgetSection(7, 100, 3);
-            world.edit(tick, edits.clear().set(0, 0, 0, 1 + tick % 2).helm(0, 0, 0));
-            sum += world.roughLeft() + world.plainLeft() + world.setsLeft() + world.batchesLeft() + world.idsLeft();
+            world.edit(tick, edits.clear().set(0, 0, 0, 1 + tick % 2).helm(0, 0, 0).load(3, 10, into.set(tick, 0, 0), 0, 0, 0));
+            sum += world.roughLeft() + world.plainLeft() + world.setsLeft() + world.batchesLeft() + world.loadsLeft() + world.idsLeft();
             EngineWorld.Ships ships = world.tick();
-            sum += ships.refused().size() + ships.splits().size() + ships.ended().size() + ships.lost();
+            sum += ships.refused().size() + ships.splits().size() + ships.ended().size() + ships.lost() + ships.fallen().size();
             for (int i = 0; i < ships.count(); i++) {
                 sum += ships.id(i) + ships.blocks(i) + ships.mass(i) + ships.position(i, into).x + ships.attitude(i, turn).w
                     + ships.centre(i, into).x + ships.velocity(i, into).x + ships.spin(i, into).x
