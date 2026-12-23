@@ -1,0 +1,30 @@
+{
+ "format": 1,
+ "machine": "cog_pair_mirrored",
+ "rest": {
+  "large_wheel": 0
+ },
+ "sequences": {
+  "turn": {
+   "length": 1350,
+   "loop": true,
+   "steps": [
+    {
+     "name": "turn",
+     "start": 0,
+     "length": 1350,
+     "moves": [
+      {
+       "joint": "large_wheel",
+       "from": 0,
+       "to": 3240,
+       "start": 0,
+       "length": 1350,
+       "curve": "even"
+      }
+     ]
+    }
+   ]
+  }
+ }
+}
