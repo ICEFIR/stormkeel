@@ -1,0 +1,13 @@
+{
+  "variants": {
+    "axis=x": {
+      "model": "neutron:block/steel_hoop"
+    },
+    "axis=y": {
+      "model": "neutron:block/steel_hoop"
+    },
+    "axis=z": {
+      "model": "neutron:block/steel_hoop"
+    }
+  }
+}

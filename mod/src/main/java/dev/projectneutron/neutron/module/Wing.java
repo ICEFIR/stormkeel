@@ -428,6 +428,11 @@ public final class Wing {
         } else if (wanted() != goal) {
             goal = wanted();
             from = Swing.setOut(now, goal);
+            if (from == goal) {   // it had not left yet
+                stop(goal, null);
+                keeper.changed();
+                return;
+            }
             went = Swing.BREATH;   // there is no second breath
             phase = Phase.WAIT;
             aim();
