@@ -9,7 +9,7 @@ import java.nio.ByteOrder;
  * All byte offsets mirror `sim/neutron-sim/src/abi.rs`.
  */
 public final class NativeSimBridge implements AutoCloseable {
-    public static final int ABI_VERSION = 12;
+    public static final int ABI_VERSION = 14;
     /** Largest world that can be stored, as in `abi.rs`. */
     public static final int MAX_SNAPSHOT_BYTES = 16 * 1024 * 1024;
     public static final int INPUT_HEADER_SIZE = 32;
@@ -70,6 +70,13 @@ public final class NativeSimBridge implements AutoCloseable {
     public static final int EVT_SHIELD_HIT = 17;
     public static final int EVT_SHIELD_STATE = 18;
     public static final int EVT_SHIELD_REFUSED = 19;
+    public static final int EVT_FLIGHT = 40;
+    public static final int EVT_FLIGHT_WAY = 41;
+    public static final int EVT_LAUNCHED = 42;
+    public static final int EVT_BLOCK_BROKEN = 43;
+    public static final int EVT_BODY_HIT = 44;
+    public static final int EVT_FLIGHT_BOUNCED = 45;
+    public static final int EVT_FLIGHT_OVER = 46;
 
     public static final int SHIELD_BOUNCED = 1;
     public static final int SHIELD_BROKE = 4;

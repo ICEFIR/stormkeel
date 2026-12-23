@@ -2,13 +2,18 @@ package dev.projectneutron.neutron.block;
 
 import com.mojang.serialization.MapCodec;
 import dev.projectneutron.neutron.block.line.ConduitBlock;
+import dev.projectneutron.neutron.block.line.LightBandBlock;
 import dev.projectneutron.neutron.block.line.SurfaceLine;
 import dev.projectneutron.neutron.item.NeutronItems;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.sounds.SoundEvents;
 import net.minecraft.util.StringRepresentable;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.DirectionalBlock;
 import net.minecraft.world.level.block.IronBarsBlock;
@@ -31,6 +36,7 @@ import net.minecraft.world.level.block.state.properties.EnumProperty;
 import net.minecraft.world.level.block.state.properties.IntegerProperty;
 import net.minecraft.world.level.material.MapColor;
 import net.minecraft.world.level.material.PushReaction;
+import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import net.neoforged.neoforge.registries.DeferredBlock;
@@ -38,6 +44,7 @@ import net.neoforged.neoforge.registries.DeferredBlock;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
@@ -70,6 +77,20 @@ public final class BuildingBlocks {
         }
     }
 
+    /** What heat did to a piece of forged steel: soot at a muzzle, straw, violet and blue about a chamber. */
+    public enum Temper implements StringRepresentable {
+        BLACK, SOOT, SMOKE, PLAIN, WARM, STRAW, VIOLET, DUSK, BLUE;
+
+        @Override
+        public String getSerializedName() {
+            return name().toLowerCase(Locale.ROOT);
+        }
+    }
+
+    public static final EnumProperty<Temper> TEMPER = EnumProperty.create("temper", Temper.class);
+    /** Whether a plank ends in this block. */
+    public static final BooleanProperty BUTT = BooleanProperty.create("butt");
+
     private static final List<DeferredBlock<? extends Block>> ALL = new ArrayList<>();
 
     public static final DeferredBlock<Block> RIVETED_IRON = block("riveted_iron", BuildingBlocks::iron);
@@ -85,7 +106,7 @@ public final class BuildingBlocks {
     public static final DeferredBlock<HoneyglassBlock> HONEYGLASS =
         add("honeyglass", HoneyglassBlock::new, () -> glass(MapColor.COLOR_ORANGE).lightLevel(s -> 8));
     public static final DeferredBlock<HoneyglassBlock> QUENCHGLASS =
-        add("quenchglass", HoneyglassBlock::new, () -> glass(MapColor.COLOR_CYAN).lightLevel(s -> 5));
+        add("quenchglass", QuenchglassBlock::new, () -> glass(MapColor.COLOR_BLACK));
     public static final DeferredBlock<TransparentBlock> AMBERGLASS = add("amberglass", TransparentBlock::new, () -> glass(MapColor.COLOR_ORANGE).lightLevel(s -> 6));
     public static final DeferredBlock<TransparentBlock> CLEARGLASS = add("clearglass", TransparentBlock::new, () -> glass(MapColor.NONE));
     public static final DeferredBlock<GunShellBlock> GUN_SHELL = add("gun_shell", GunShellBlock::new, () -> metal(MapColor.COLOR_BLACK, 4, 9).noOcclusion());
@@ -134,6 +155,9 @@ public final class BuildingBlocks {
     public static final DeferredBlock<SurfaceLine.Half> GOLD_BORDER = add("gold_border", p -> new SurfaceLine.Half("gold_border", 12, 1, p), BuildingBlocks::paint);
     public static final DeferredBlock<SurfaceLine> LIGHT_BAND = add("light_band", p -> new SurfaceLine("light_band", 6, 2, p), () -> line().lightLevel(s -> 14));
     public static final DeferredBlock<SurfaceLine.Half> LIGHT_BAND_HALF = add("light_band_half", p -> new SurfaceLine.Half("light_band", 6, 2, p), () -> line().lightLevel(s -> 14));
+    public static final DeferredBlock<LightBandBlock> BLUE_LIGHT_BAND = add("blue_light_band", p -> new LightBandBlock("blue_light_band", 6, 2, p), BuildingBlocks::line);
+    public static final DeferredBlock<LightBandBlock> WIDE_BLUE_LIGHT_BAND = add("wide_blue_light_band", p -> new LightBandBlock("wide_blue_light_band", 8, 1, p), BuildingBlocks::line);
+    public static final DeferredBlock<LightBandBlock.Half> BLUE_LIGHT_BAND_HALF = add("blue_light_band_half", LightBandBlock.Half::new, BuildingBlocks::line);
     public static final DeferredBlock<Fitting.Spire> CRYSTAL_SPIRE = add("crystal_spire", Fitting.Spire::new, () -> ceramic().noOcclusion().lightLevel(s -> s.getValue(Fitting.Spire.PART) == Fitting.Spire.Part.TIP ? 6 : 0));
     public static final DeferredBlock<Fitting.CutCrystal> CUT_CRYSTAL =
         add("cut_crystal", Fitting.CutCrystal::new, () -> hard(MapColor.COLOR_LIGHT_BLUE, 2, 4, SoundType.AMETHYST).noOcclusion().lightLevel(s -> 6));
@@ -143,6 +167,14 @@ public final class BuildingBlocks {
         block("blossom_lamp", () -> Properties.of().mapColor(MapColor.COLOR_LIGHT_BLUE).strength(0.8f).sound(SoundType.GLASS).lightLevel(s -> 15));
 
     public static final DeferredBlock<Block> BRASS_PLATE = block("brass_plate", BuildingBlocks::brass);
+    public static final DeferredBlock<ForgedSteelBlock> FORGED_STEEL = add("forged_steel", ForgedSteelBlock::new, BuildingBlocks::iron);
+    public static final DeferredBlock<Block> FORGED_BRASS = block("forged_brass", BuildingBlocks::brass);
+    public static final DeferredBlock<Block> FORGED_BRONZE = block("forged_bronze", BuildingBlocks::bronze);
+    public static final DeferredBlock<RotatedPillarBlock> STEEL_HOOP = add("steel_hoop", RotatedPillarBlock::new, BuildingBlocks::iron);
+    public static final DeferredBlock<RotatedPillarBlock> BRASS_HOOP = add("brass_hoop", RotatedPillarBlock::new, BuildingBlocks::brass);
+    public static final DeferredBlock<StrakeBlock> BRASS_STRAKE = add("brass_strake", StrakeBlock::new, BuildingBlocks::brass);
+    public static final DeferredBlock<StrakeBlock> STEEL_STRAKE = add("steel_strake", StrakeBlock::new, BuildingBlocks::iron);
+    public static final DeferredBlock<CogCrestBlock> COG_CREST = add("cog_crest", CogCrestBlock::new, BuildingBlocks::iron);
     public static final DeferredBlock<Block> BRASS_WINDOW = block("brass_window", BuildingBlocks::hearth);
     public static final DeferredBlock<SashWindowBlock> SASH_WINDOW = add("sash_window", SashWindowBlock::new, () -> glass(MapColor.SAND));
     public static final DeferredBlock<SashWindowBlock> BRASS_SASH_WINDOW = add("brass_sash_window", SashWindowBlock::new, () -> glass(MapColor.COLOR_ORANGE));
@@ -181,7 +213,7 @@ public final class BuildingBlocks {
         add("holdstone_brick_wall", WallBlock::new, () -> holdstone().forceSolidOn());
         add("honeyglass_pane", PaneBlock::new, () -> pane(MapColor.COLOR_ORANGE).lightLevel(s -> 8));
         add("amberglass_pane", PaneBlock::new, () -> pane(MapColor.COLOR_ORANGE).lightLevel(s -> 6));
-        add("quenchglass_pane", PaneBlock::new, () -> pane(MapColor.COLOR_CYAN).lightLevel(s -> 5));
+        add("quenchglass_pane", PaneBlock::new, () -> pane(MapColor.COLOR_BLACK));
         add("hearth_window_pane", PaneBlock::new, () -> pane(MapColor.COLOR_ORANGE).lightLevel(s -> 13));
         stairsAndSlab(WHITE_CERAMIC, BuildingBlocks::ceramic);
         add("white_ceramic_upright_slab", UprightSlabBlock::new, BuildingBlocks::ceramic);
@@ -370,6 +402,68 @@ public final class BuildingBlocks {
         @Override
         protected float getShadeBrightness(BlockState state, BlockGetter level, BlockPos pos) {
             return 1.0f;
+        }
+    }
+
+    /** Tank of cooling water. The server lets it boil after a shot; one placed by hand is at rest. */
+    public static class QuenchglassBlock extends HoneyglassBlock {
+        public static final BooleanProperty BOILING = BooleanProperty.create("boiling");
+
+        QuenchglassBlock(Properties properties) {
+            super(properties);
+            registerDefaultState(defaultBlockState().setValue(BOILING, false));
+        }
+
+        /** Whether two blocks hold one body of water. Tubes that run another way are tanks of their own, with glass between: the picture of the water lies across each tube, so it could not run on. */
+        public static boolean together(BlockState one, BlockState other) {
+            return other.is(one.getBlock()) && other.getValue(AXIS) == one.getValue(AXIS);
+        }
+
+        @Override
+        protected boolean skipRendering(BlockState state, BlockState neighbor, Direction side) {
+            return neighbor.is(this) ? together(state, neighbor) : super.skipRendering(state, neighbor, side);
+        }
+
+        @Override
+        protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
+            super.createBlockStateDefinition(builder);
+            builder.add(BOILING);
+        }
+    }
+
+    /** Steel that joins into long plates; sneak with an empty hand to change its colour. */
+    public static class ForgedSteelBlock extends Block {
+        ForgedSteelBlock(Properties properties) {
+            super(properties);
+            registerDefaultState(defaultBlockState().setValue(TEMPER, Temper.PLAIN));
+        }
+
+        @Override
+        protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
+            builder.add(TEMPER);
+        }
+
+        @Override
+        protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player, BlockHitResult hit) {
+            return ByHand.cycle(state, TEMPER, level, pos, player, SoundEvents.ANVIL_USE, 0.3f, 1.4f);
+        }
+    }
+
+    /** A piece of a level plank on a hull. It joins nothing: a plank ends where a player sets a joint, by sneaking with an empty hand. */
+    public static class StrakeBlock extends Block {
+        StrakeBlock(Properties properties) {
+            super(properties);
+            registerDefaultState(defaultBlockState().setValue(BUTT, false));
+        }
+
+        @Override
+        protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
+            builder.add(BUTT);
+        }
+
+        @Override
+        protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player, BlockHitResult hit) {
+            return ByHand.cycle(state, BUTT, level, pos, player, SoundEvents.CHISELED_BOOKSHELF_INSERT, 1, 0.7f);
         }
     }
 

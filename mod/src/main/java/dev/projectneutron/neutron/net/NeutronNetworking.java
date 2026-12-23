@@ -1,5 +1,6 @@
 package dev.projectneutron.neutron.net;
 
+import dev.projectneutron.neutron.block.DeckGunBlockEntity;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import dev.projectneutron.neutron.lab.NeutronLabService;
 import dev.projectneutron.neutron.module.PlatePlacement;
@@ -17,13 +18,13 @@ import java.util.function.Consumer;
  * (`Dist.CLIENT`) registers the concrete client handlers at client startup.
  */
 public final class NeutronNetworking {
-    public static final String PROTOCOL_VERSION = "6";
+    public static final String PROTOCOL_VERSION = "7";
 
     private static volatile Consumer<NeutronSimEventsPayload> clientHandler = payload -> {};
     private static volatile Consumer<NeutronBattleSnapshotPayload> snapshotHandler = payload -> {};
     private static volatile Consumer<NeutronShieldsPayload> shieldsHandler = payload -> {};
+    private static volatile Consumer<NeutronFlightsPayload> flightsHandler = payload -> {};
     private static volatile Consumer<NeutronOpenLabPayload> openLabHandler = payload -> {};
-
     private static volatile Consumer<NeutronMachinesPayload> machinesHandler = payload -> {};
 
     private NeutronNetworking() {}
@@ -48,6 +49,12 @@ public final class NeutronNetworking {
 
     public static void registerMachinesHandler(Consumer<NeutronMachinesPayload> handler) {
         machinesHandler = handler;
+    }
+
+    public static void registerFlightsHandler(Consumer<NeutronFlightsPayload> handler) {
+        if (handler != null) {
+            flightsHandler = handler;
+        }
     }
 
     public static void registerOpenLabHandler(Consumer<NeutronOpenLabPayload> handler) {
@@ -80,6 +87,11 @@ public final class NeutronNetworking {
         );
         registrar.playToClient(NeutronMachinesPayload.TYPE, NeutronMachinesPayload.STREAM_CODEC, (payload, context) -> context.enqueueWork(() -> machinesHandler.accept(payload)));
         registrar.playToClient(
+            NeutronFlightsPayload.TYPE,
+            NeutronFlightsPayload.STREAM_CODEC,
+            (payload, context) -> context.enqueueWork(() -> flightsHandler.accept(payload))
+        );
+        registrar.playToClient(
             NeutronOpenLabPayload.TYPE,
             NeutronOpenLabPayload.STREAM_CODEC,
             NeutronNetworking::handleOpenLabOnClient
@@ -88,6 +100,11 @@ public final class NeutronNetworking {
             NeutronLabActionPayload.TYPE,
             NeutronLabActionPayload.STREAM_CODEC,
             NeutronNetworking::handleLabActionOnServer
+        );
+        registrar.playToServer(
+            NeutronPullTriggerPayload.TYPE,
+            NeutronPullTriggerPayload.STREAM_CODEC,
+            (payload, context) -> context.enqueueWork(() -> DeckGunBlockEntity.pullTrigger(context.player()))
         );
         registrar.playToServer(PlatePlacement.TYPE, PlatePlacement.CODEC, (payload, context) -> context.enqueueWork(() -> payload.handle(context.player())));
     }
