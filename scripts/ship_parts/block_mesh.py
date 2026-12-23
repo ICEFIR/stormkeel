@@ -93,7 +93,9 @@ class BlockMesh:
         lo = np.array([min(x), min(y), min(z)], float)
         size = np.array([max(x), max(y), max(z)], float) - lo
         if size.min() > 1e-6:
-            self.solid(lo + _BOX * size, mat)
+            q = (lo + _BOX * size)[_SOLID_QUADS]  # as `solid` does; a box always has the right hand
+            self.quads.setdefault(mat, []).append(q)
+            self.solids.append(q)
 
     def prism(self, poly: Sequence[Sequence[float]], z: Sequence[float], mat: str, top: Sequence[Sequence[float]] | None = None) -> None:
         """XY polygon between z[0] and z[1]; `top` may give a different polygon of equal length."""
