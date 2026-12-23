@@ -1,0 +1,10 @@
+{
+  "type": "minecraft:stonecutting",
+  "ingredient": {
+    "item": "neutron:riveted_umber_bronze"
+  },
+  "result": {
+    "id": "neutron:riveted_umber_bronze_stairs",
+    "count": 1
+  }
+}
