@@ -261,13 +261,16 @@ public final class NeutronCommands {
         NativeSimBridge.StepSummary s = mgr.lastSummary();
         src.sendSuccess(
             () -> Component.literal(String.format(
-                "[Neutron Perf] ABI v%d | serverTick=%d simSteps=%d | lastStep=%dus | shieldsTracked=%d turbinesTracked=%d | shedCues=%d | nanSanitized=%d",
+                "[Neutron Perf] ABI v%d | serverTick=%d simSteps=%d | lastStep=%dus | shieldsTracked=%d turbinesTracked=%d | blastsAtShields=%d shields=%dus (longest blast %dus) | shedCues=%d | nanSanitized=%d",
                 s.abiVersion(),
                 mgr.currentTick(),
                 mgr.totalSimSteps(),
                 s.stepMicros(),
                 mgr.trackedShieldCount(),
                 mgr.trackedTurbineCount(),
+                mgr.lastBlasts(),
+                mgr.lastShieldMicros(),
+                mgr.lastLongestBlastMicros(),
                 mgr.totalDroppedCosmeticPackets(),
                 s.nanSanitizedCount()
             )),

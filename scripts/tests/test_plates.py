@@ -38,7 +38,7 @@ class RuleTests(unittest.TestCase):
         for case in RULES["pairs"]:
             for thick in case["thick"]:
                 with self.subTest(case["name"], thick=thick):
-                    one, two = placed(RULES["first"], thick), placed(case["second"], thick)
+                    one, two = placed(case.get("first", RULES["first"]), thick), placed(case["second"], thick)
                     self.assertEqual((one.cuts(two), two.cuts(one)), (case["same_place"],) * 2)
 
     def test_a_shared_corner_hides_no_overlap(self) -> None:

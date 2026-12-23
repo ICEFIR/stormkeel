@@ -1,0 +1,10 @@
+{
+  "type": "minecraft:stonecutting",
+  "ingredient": {
+    "item": "neutron:teal_canvas"
+  },
+  "result": {
+    "id": "neutron:teal_canvas_slab",
+    "count": 2
+  }
+}

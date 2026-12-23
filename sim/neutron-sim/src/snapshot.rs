@@ -9,7 +9,7 @@ use crate::WorldSim;
 
 const MARK: &[u8; 4] = b"NSIM";
 /// Raise it when the layout of any stored struct changes. Other versions are refused, not guessed at.
-const VERSION: u32 = 2;
+const VERSION: u32 = 3;
 const HEAD: usize = 4 + 4 + 8;
 
 /// Why bytes are not a world. It ends up in the server's log.
@@ -142,7 +142,11 @@ mod tests {
             "missiles: 0: " w.missiles.age[0] = f32::NAN;
             "1 are flying, but 2" w.squadrons.active_count += 1;
             "squadrons: 0: " w.squadrons.target_pos[0].z = f32::NAN;
-            "integrity: NaN" w.shields[0].integrity = f32::NAN;
+            "integrity: NaN" w.shields.placed[0].volume.integrity = f32::NAN;
+            "out of order" w.shields.placed.push(w.shields.placed[0].clone());
+            "out of order" w.shields.helpers.push(w.shields.helpers[0].clone());
+            "4097 shields" while w.shields.placed.len() <= crate::shield_bank::MAX_SHIELDS { w.shields.add(ShieldVolume::new(1, Vec3::ZERO, 8.0, 250.0)) };
+            "4097 helpers" w.shields.helpers = vec![w.shields.helpers[0].clone(); 4097];
             "slosh_vel: " w.fluid_vessels[0].slosh_vel.y = f32::NEG_INFINITY;
             "tick" w.tick = u64::MAX;
             "no cities" w.macro_world.cities.clear();
@@ -293,13 +297,13 @@ mod tests {
         let mut one = world();
         for i in 2..4 {
             one.ships.push(ShipSubsystemGraph::canonical_cruiser(i, EmpireId::Solaric));
-            one.shields.push(ShieldVolume::new(i, Vec3::ZERO, 8.0, 250.0));
+            one.shields.add(ShieldVolume::new(i, Vec3::ZERO, 8.0, 250.0));
             one.fluid_vessels.push(FluidVessel::new(i, FluidKind::CryoCoolant, 6.0, 0.5));
         }
         let mut twin = reloaded(&one);
         for tick in 2..=800 {
-            one.shields[0].integrity -= 0.7;
-            twin.shields[0].integrity -= 0.7;
+            one.shields.placed[0].volume.integrity -= 0.7;
+            twin.shields.placed[0].volume.integrity -= 0.7;
             assert_eq!(step(&mut one, tick), step(&mut twin, tick), "tick {tick}");
             if tick <= 200 {
                 twin = reloaded(&twin);

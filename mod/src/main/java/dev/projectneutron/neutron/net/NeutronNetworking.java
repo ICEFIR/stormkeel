@@ -2,6 +2,7 @@ package dev.projectneutron.neutron.net;
 
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import dev.projectneutron.neutron.lab.NeutronLabService;
+import dev.projectneutron.neutron.module.PlatePlacement;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
@@ -16,10 +17,11 @@ import java.util.function.Consumer;
  * (`Dist.CLIENT`) registers the concrete client handlers at client startup.
  */
 public final class NeutronNetworking {
-    public static final String PROTOCOL_VERSION = "5";
+    public static final String PROTOCOL_VERSION = "6";
 
     private static volatile Consumer<NeutronSimEventsPayload> clientHandler = payload -> {};
     private static volatile Consumer<NeutronBattleSnapshotPayload> snapshotHandler = payload -> {};
+    private static volatile Consumer<NeutronShieldsPayload> shieldsHandler = payload -> {};
     private static volatile Consumer<NeutronOpenLabPayload> openLabHandler = payload -> {};
 
     private NeutronNetworking() {}
@@ -33,6 +35,12 @@ public final class NeutronNetworking {
     public static void registerSnapshotHandler(Consumer<NeutronBattleSnapshotPayload> handler) {
         if (handler != null) {
             snapshotHandler = handler;
+        }
+    }
+
+    public static void registerShieldsHandler(Consumer<NeutronShieldsPayload> handler) {
+        if (handler != null) {
+            shieldsHandler = handler;
         }
     }
 
@@ -60,6 +68,11 @@ public final class NeutronNetworking {
             NeutronNetworking::handleBattleSnapshotOnClient
         );
         registrar.playToClient(
+            NeutronShieldsPayload.TYPE,
+            NeutronShieldsPayload.STREAM_CODEC,
+            (payload, context) -> context.enqueueWork(() -> shieldsHandler.accept(payload))
+        );
+        registrar.playToClient(
             NeutronOpenLabPayload.TYPE,
             NeutronOpenLabPayload.STREAM_CODEC,
             NeutronNetworking::handleOpenLabOnClient
@@ -69,6 +82,7 @@ public final class NeutronNetworking {
             NeutronLabActionPayload.STREAM_CODEC,
             NeutronNetworking::handleLabActionOnServer
         );
+        registrar.playToServer(PlatePlacement.TYPE, PlatePlacement.CODEC, (payload, context) -> context.enqueueWork(() -> payload.handle(context.player())));
     }
 
     private static void handleSimEventsOnClient(NeutronSimEventsPayload payload, IPayloadContext context) {
