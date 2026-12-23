@@ -8,6 +8,7 @@ import dev.projectneutron.neutron.block.NeutronBlocks;
 import dev.projectneutron.neutron.block.ShieldProjectorBlockEntity;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import dev.projectneutron.neutron.net.NeutronShieldsPayload;
+import dev.projectneutron.neutron.sim.ExplosionMeter;
 import dev.projectneutron.neutron.sim.NeutronSimManager;
 import dev.projectneutron.neutron.sim.ShieldTuning;
 import dev.ryanhcode.sable.api.SubLevelAssemblyHelper;
@@ -46,6 +47,7 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.IntSummaryStatistics;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -551,15 +553,28 @@ public final class ShieldGameTests {
         }).thenSucceed();
     }
 
+    /**
+     * {@code just shield-timing} sets this, with the machine to itself: then the milliseconds of D-062 count too. Every other
+     * run only goes by what shields take beside Minecraft's own work.
+     */
+    private static final boolean TIMING = Boolean.getBoolean("neutron.shieldTiming");
     private static final int WARM_UP = 3;
     private static final int RUNS = 15;
-    /** For all that shields do in a tick with a thousand explosions, D-062: in the middle of the runs, and in the worst. */
+    /** For what shields do at a thousand explosions, D-062: in the middle of the runs, and in the worst. */
     private static final long MIDDLE_MICROS = 5_000L;
     private static final long WORST_MICROS = 10_000L;
     private static final int MOST_EXCLUDED = 3;
 
-    /** All that shields took in a tick, and every explosion that alone took over a millisecond, ten times the usual, by its number. */
-    record Timing(long micros, Map<Integer, Long> slow) {}
+    /**
+     * What shields took at a thousand explosions, every explosion at which they alone took over a millisecond, by its number, and
+     * what Minecraft took for the same explosions. All of it is the processor time of the server's thread, which does all this work.
+     */
+    record Timing(long micros, Map<Integer, Long> slow, long minecraft) {
+        /** What shields took for every thousand microseconds that Minecraft took for the same explosions. */
+        double share() {
+            return 1000.0 * micros / minecraft;
+        }
+    }
 
     /**
      * The runs over the limit that do not count, because of single outliers: without its slow explosions the run is within the
@@ -586,19 +601,47 @@ public final class ShieldGameTests {
         return excluded.size() > MOST_EXCLUDED ? excluded.size() + " runs with single outliers are too many to exclude" : null;
     }
 
+    /** What shields take for every thousand microseconds of Minecraft's, in the middle of the runs. */
+    static double middleShare(List<Timing> runs) {
+        return runs.stream().mapToDouble(Timing::share).sorted().toArray()[runs.size() / 2];
+    }
+
+    private static String shares(List<Timing> runs) {
+        return runs.stream().map(Timing::share).sorted().map(share -> String.format("%.2f", share)).collect(Collectors.joining(" "));
+    }
+
     private static String describe(List<Timing> runs) {
         return runs.isEmpty() ? "none" : runs.stream().map(run -> run.micros + (run.slow.isEmpty() ? "" : " (slow: " + new TreeMap<>(run.slow) + ")")).collect(Collectors.joining(", "));
     }
 
-    /** Where a thousand explosions go off, and how many of them at least and at most ask a shield. */
-    private record Chain(String where, Vec3 fromMiddle, boolean four, int least, int most) {}
+    /**
+     * So many microseconds shields may take for every thousand of Minecraft's, see {@link #middleShare}: one percent. Measured on
+     * 2026-12-22: 0.7 to 3.2, the most on a machine that was full, where the same code takes up to twice as long. Whether shields
+     * do more than before is not a question of time, but of {@link ExplosionMeter.Work}.
+     */
+    private static final double MOST_SHARE = 10.0;
 
     /**
-     * What shields cost in a tick with a thousand explosions, those that had nothing to ask included: beside four shields
+     * Where a thousand explosions go off, and what shields do there: exactly that, but for blocks, which Minecraft picks by
+     * chance. In 18 runs their number was less than one in a hundred off, and three are allowed.
+     */
+    private record Chain(String where, Vec3 fromMiddle, boolean four, ExplosionMeter.Work work) {
+        boolean isAsPlanned(ExplosionMeter.Work done) {
+            return done.looks() == work.looks() && done.asked() == work.asked() && done.calls() == work.calls()
+                && Math.abs(done.blocks() - work.blocks()) <= work.blocks() * 3 / 100;
+        }
+    }
+
+    /** So far from a shield that it is still asked each time, and holds. */
+    private static final Vec3 EDGE = new Vec3(-7.5 - 7.99, 0.0, 0.0);
+    private static final ExplosionMeter.Work AT_THE_EDGE = new ExplosionMeter.Work(1000, 1000, 1000, 0);
+
+    /**
+     * What shields cost at a thousand explosions in one tick, those that had nothing to ask included: beside four shields
      * that soon break; in the middle of four; so far off that the shield holds and nearly every one asks; and a little
      * nearer, where it lasts longest while every explosion still reaches blocks behind it.
      */
-    @GameTest(template = "empty", batch = "shield_tnt", timeoutTicks = 2400)
+    @GameTest(template = "empty", batch = "shield_tnt", timeoutTicks = 2600)
     public static void aThousandExplosionsInOneTick(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos motor = helper.absolutePos(new BlockPos(0, 60, 0));
@@ -607,41 +650,71 @@ public final class ShieldGameTests {
         GameTestSequence steps = ticking(helper, motor, 32);
         List<String> slow = new ArrayList<>();
         for (Chain chain : List.of(
-            new Chain("beside four", new Vec3(-9.0, 0.0, 0.0), true, 1, 100), new Chain("in the middle of four", new Vec3(1.5, 1.5, 1.5), true, 0, 0),
-            new Chain("at the edge of its reach", new Vec3(-7.5 - 7.99, 0.0, 0.0), false, 900, 1000),
-            new Chain("just near enough to reach behind it", new Vec3(-7.5 - 7.79, 0.0, 0.0), false, 100, 900)
+            new Chain("beside four", new Vec3(-9.0, 0.0, 0.0), true, new ExplosionMeter.Work(4000, 23, 8, 9040)),
+            new Chain("in the middle of four", new Vec3(1.5, 1.5, 1.5), true, new ExplosionMeter.Work(4000, 0, 0, 0)),
+            new Chain("at the edge of its reach", EDGE, false, AT_THE_EDGE),
+            new Chain("just near enough to reach behind it", new Vec3(-7.5 - 7.79, 0.0, 0.0), false, new ExplosionMeter.Work(1000, 106, 106, 121_000))
         )) {
             List<Timing> runs = new ArrayList<>();
-            int[] asked = new int[1];
+            List<ExplosionMeter.Work> done = new ArrayList<>();
             for (int run = -WARM_UP; run < RUNS; run++) {
                 int at = run;
                 steps.thenExecute(() -> {
-                    for (BlockPos each : chain.four ? motors : List.of(motor)) {
-                        powered(level, each, BALANCED, 1.0f, FULL_SPEED);
+                    for (BlockPos one : chain.four ? motors : List.of(motor)) {
+                        powered(level, one, BALANCED, 1.0f, FULL_SPEED);
                     }
                 }).thenExecuteAfter(2, () -> {
                     Vec3 middle = Vec3.atCenterOf(motor.above()).add(chain.fromMiddle);
-                    for (int i = 0; i < 1000; i++) {
-                        level.explode(null, middle.x, middle.y, middle.z, 4.0f, Level.ExplosionInteraction.NONE);
+                    ExplosionMeter.Result took = manager.measureExplosions(() -> {
+                        for (int i = 0; i < 1000; i++) {
+                            level.explode(null, middle.x, middle.y, middle.z, 4.0f, Level.ExplosionInteraction.NONE);
+                        }
+                    });
+                    done.add(took.work());
+                    if (at >= 0) {
+                        runs.add(new Timing(took.shields(), took.slow(), took.all() - took.shields()));
                     }
                 }).thenExecuteAfter(1, () -> {
-                    asked[0] = manager.lastBlasts();
-                    helper.assertTrue(asked[0] >= chain.least && asked[0] <= chain.most, chain.where + ": " + asked[0] + " asked");
-                    if (at >= 0) {
-                        runs.add(new Timing(manager.lastShieldMicros(), manager.lastSlowBlasts()));
-                    }
-                    motors.forEach(each -> clear(level, each));
+                    motors.forEach(one -> clear(level, one));
                 });
             }
             steps.thenExecute(() -> {
                 String all = describe(runs);
-                NeutronMod.LOGGER.info("1000 explosions {}: {} asked, shields took, in us: {}; excluded single outliers: {}", chain.where, asked[0], all, describe(excluded(runs)));
-                if (tooSlow(runs) instanceof String why) {
+                NeutronMod.LOGGER.info("1000 explosions {}: {}; for 1000 us of Minecraft shields took {} us in the middle, of {}; the limit is {}",
+                    chain.where, done.getLast(), String.format("%.2f", middleShare(runs)), shares(runs), MOST_SHARE);
+                NeutronMod.LOGGER.info("1000 explosions {}: shields took, in us: {}; excluded single outliers: {}; Minecraft took, in ms: {}",
+                    chain.where, all, describe(excluded(runs)), runs.stream().map(run -> run.minecraft / 1000L).sorted().toList());
+                IntSummaryStatistics blocks = done.stream().mapToInt(ExplosionMeter.Work::blocks).summaryStatistics();
+                NeutronMod.LOGGER.info("1000 explosions {}: {} to {} blocks compared in {} runs", chain.where, blocks.getMin(), blocks.getMax(), blocks.getCount());
+                done.stream().filter(work -> !chain.isAsPlanned(work)).findFirst().ifPresent(work ->
+                    slow.add(chain.where + ": shields did " + work + ", planned are " + chain.work));
+                if (middleShare(runs) > MOST_SHARE) {
+                    slow.add(chain.where + ": more than " + MOST_SHARE + " us for 1000 us of Minecraft: " + shares(runs));
+                }
+                if (TIMING && tooSlow(runs) instanceof String why) {
                     slow.add(chain.where + ": " + why + ": " + all);
                 }
             });
         }
-        steps.thenExecute(() -> helper.assertTrue(slow.isEmpty(), "shields took too long: " + slow)).thenSucceed();
+        // Work that is done twice has to be noticed, although it changes nothing. One shield is enough for that.
+        Vec3 there = Vec3.atCenterOf(motor.above()).add(EDGE);
+        Map<String, Runnable> faults = new TreeMap<>(Map.of(
+            "nothing", () -> {},
+            "the search for shields", () -> manager.shieldsNear(level, there, there, (shield, seen) -> {}),
+            "the call into Rust", () -> manager.bridge().sendShieldsNow() // with no question in it
+        ));
+        faults.forEach((fault, twice) -> steps.thenExecute(() -> powered(level, motor, BALANCED, 1.0f, FULL_SPEED)).thenExecuteAfter(2, () -> {
+            ExplosionMeter.Work done = manager.measureExplosions(() -> {
+                for (int i = 0; i < 1000; i++) {
+                    level.explode(null, there.x, there.y, there.z, 4.0f, Level.ExplosionInteraction.NONE);
+                    twice.run();
+                }
+            }).work();
+            if (new Chain(fault, EDGE, false, AT_THE_EDGE).isAsPlanned(done) != fault.equals("nothing")) {
+                slow.add("done twice: " + fault + ", and counted: " + done);
+            }
+        }).thenExecuteAfter(1, () -> clear(level, motor)));
+        steps.thenExecute(() -> helper.assertTrue(slow.isEmpty(), "shields do too much or take too long: " + slow)).thenSucceed();
     }
 
     @GameTest(template = "empty", batch = "shield_power", timeoutTicks = 300)

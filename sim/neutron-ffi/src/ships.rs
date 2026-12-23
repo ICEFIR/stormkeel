@@ -14,15 +14,17 @@ use std::thread::ThreadId;
 use std::time::Instant;
 
 use glam::{DQuat, DVec3};
-use hearthcrag::body::{Body, Env};
+use hearthcrag::body::{Body, Env, Load};
 use hearthcrag::helm::Helm;
 use hearthcrag::hull::{Block, Hull, Materials, Refused as Unfit, SECTION as SIDE};
 use hearthcrag::record::RECORD_BYTES;
-use hearthcrag::world::{Bits, Cells, Fault, Ground, MAX_SPEED, Terrain, Unwelcome, Waits, World};
+use hearthcrag::world::{
+    Bits, Cells, Fault, Ground, MAX_SPEED, Terrain, Tie, Unwelcome, Waits, World,
+};
 use jni::JNIEnv;
 use jni::objects::{JByteBuffer, JClass, JMethodID};
 use jni::signature::{Primitive, ReturnType};
-use jni::sys::{jint, jlong};
+use jni::sys::{jboolean, jint, jlong};
 use neutron_sim::handles::SlotHandle;
 
 use crate::ranges_disjoint;
@@ -30,15 +32,18 @@ use crate::ranges_disjoint;
 /// Every field of every buffer, in order. `EngineWorld.java` has the same text. The calls below read and
 /// write one field after the other, so whoever changes their order changes the text as well.
 ///
-/// `insert` is followed by its materials and blocks, `tick` by its commands, `ticked` and `records` by their
+/// `insert` is followed by its materials, blocks and `tie`s, `tick` by its commands, `ticked` and `records` by their
 /// ships, and `fault` by ids. The numbers of a command are those of `helm` or `push`. The ground comes in a
 /// buffer of its own: any number of `ground`, each followed by `rough` if it is a [`ROUGH`] section. So do
-/// changes of ships: any number of `batch`, each followed by its `set`s. After the ships of `ticked` come its
+/// changes of ships: any number of `batch`, each followed by its `set`s, its `load`s and its
+/// `tie`s. A tie names its blocks by their place among the blocks or `set`s before it, perhaps none. If it
+/// `ends`, that is 1 and it names none. After the ships of `ticked` come its
 /// `refused`, then its `split`s, then its `ended`. `cells` is followed by its `section`s.
 pub const LAYOUT: &str = "\
-insert: abi u32, zero u32, id u64, position 3f64, attitude 4f64, velocity 3f64, spin 3f64, materials u32, blocks u32; \
+insert: abi u32, ties u32, id u64, position 3f64, attitude 4f64, velocity 3f64, spin 3f64, materials u32, blocks u32; \
 material: kg u32, zero u32, strength f64, key u64; \
 block: cell 3i32, material u32; \
+tie: key u64, to 3i32, first u32, count u32, ends u32; \
 inserted: blocks u64, fingerprint u64; \
 tick: abi u32, commands u32, zero 3u64; \
 command: ship u64, kind u32, zero u32, numbers 10f64; \
@@ -46,15 +51,18 @@ helm: velocity 3f64, facing 4f64, accel f64, turn f64, lift f64; \
 push: point 3f64, impulse 3f64, zero 4f64; \
 ground: at 3i32, what u32; \
 rough: bits 64u64; \
-batch: ship u64, kind u32, sets u32, helm u32, at 3i32; \
+batch: ship u64, kind u32, sets u32, helm u32, at 3i32, loads u32, ties u32; \
 set: at 3i32, material u32; \
-ticked: abi u32, ships u32, tick u64, micros u32, refused u32, splits u32, ended u32, lost u32, zero u32, ids u64; \
+load: key u64, kg f64, point 3f64, own 6f64, on 3i32, zero u32; \
+ticked: abi u32, ships u32, tick u64, micros u32, refused u32, splits u32, ended u32, lost u32, fallen u32, ids u64, dug u32, zero u32; \
 refused: batch u32, status u32, ship u64, at 3i32, zero u32; \
 split: ship u64, part u64; \
 ended: ship u64; \
 cells: abi u32, sections u32; \
 section: at 3i32, zero u32, bits 64u64; \
-lost: ship u64, at 3i32, material u32; \
+lost: ship u64, at 3i32, material u32, crushed u32, zero u32; \
+dug: at 3i32; \
+fallen: ship u64, key u64; \
 ship: id u64, blocks u64, mass f64, position 3f64, attitude 4f64, centre 3f64, velocity 3f64, spin 3f64, waits u32, inside 3i32; \
 fault: abi u32, ships u32; \
 records: abi u32, ships u32, tick u64; \
@@ -79,6 +87,11 @@ pub const MAX_BODIES: usize = 1024;
 /// Changes of ships in one tick: batches, and cells in all of them.
 pub const MAX_BATCHES: usize = 64;
 pub const MAX_SETS: usize = 8192;
+/// Loads in all batches of a tick.
+pub const MAX_LOADS: usize = 1024;
+/// Ties in all batches of a tick, and those of a ship that comes in.
+pub const MAX_TIES: usize = 1024;
+pub const MAX_SHIP_TIES: usize = 1 << 16;
 pub const MAX_COMMANDS: usize = 1024;
 pub const MAX_BLOCKS: usize = 1 << 20;
 /// Rough sections in one tick, and all other entries about the ground.
@@ -95,15 +108,19 @@ pub const SHIP_BYTES: usize = 168;
 pub const GROUND_BYTES: usize = 16;
 pub const ROUGH_BYTES: usize = 512;
 pub const RECORDS_HEADER: usize = 16;
-pub const BATCH_BYTES: usize = 32;
+pub const BATCH_BYTES: usize = 40;
 pub const SET_BYTES: usize = 16;
-pub const TICKED_HEADER: usize = 48;
+pub const LOAD_BYTES: usize = 104;
+pub const TIE_BYTES: usize = 32;
+pub const FALLEN_BYTES: usize = 16;
+pub const TICKED_HEADER: usize = 56;
 pub const REFUSED_BYTES: usize = 32;
 pub const SPLIT_BYTES: usize = 16;
 pub const ENDED_BYTES: usize = 8;
 pub const CELLS_HEADER: usize = 8;
 pub const SECTION_BYTES: usize = 528;
-pub const LOST_BYTES: usize = 24;
+pub const LOST_BYTES: usize = 32;
+pub const DUG_BYTES: usize = 12;
 /// What the buffer for the results of a tick has to hold, so that whatever happens fits.
 pub const RESULT_BYTES: usize = TICKED_HEADER
     + MAX_BODIES * (SHIP_BYTES + SPLIT_BYTES + ENDED_BYTES)
@@ -118,7 +135,8 @@ pub const PUSH: u32 = 2;
 
 /// A batch of which nothing is done. The ship was taken out after the host had asked for it.
 pub const NOTHING: u32 = 0;
-/// Sets cells to what the host has there now, material 0 for no block. Everything happens or nothing.
+/// Sets cells to what the host has there now, material 0 for no block, and loads, 0 kg for none. Everything
+/// happens or nothing.
 pub const BUILD: u32 = 1;
 /// Shoots cells away. Whatever is named as their material is not looked at. A ship of which too little is left ends.
 pub const DAMAGE: u32 = 2;
@@ -192,10 +210,16 @@ pub enum Status {
     Outside = 18,
     /// There is no block in the cell of the helm.
     NoHelm = 19,
-    /// Detail: which batch. A kind that does not exist, or something about the helm that does not.
+    /// Detail: which batch. A kind that does not exist, something about the helm that does not, or damage with
+    /// a load.
     Batch = 20,
     /// The ids are none, or do not lie above all that were granted, or a ship has one of them.
     Ids = 21,
+    /// A load with a weight or a place that cannot be. The cell that should carry it is named.
+    Load = 22,
+    /// A tie that cannot be: a block of it is not there, or the one that it hangs on is not or hangs on another.
+    /// Detail on insert: which tie.
+    Tie = 23,
 }
 
 /// Why a call was refused, and where.
@@ -235,13 +259,48 @@ struct Ships {
     /// The cells of a batch.
     sets: Vec<Block>,
     cut: Vec<[i32; 3]>,
+    loads: Vec<Load>,
+    ties: Vec<TieRange>,
     /// What came of the newest tick: batches that were refused, ships that are no more, and the blocks of
     /// fragments.
     refused: Vec<Refused>,
     ended: Vec<u64>,
     lost: Vec<(u64, Block)>,
+    /// The same for what contact crushed.
+    crushed: Vec<(u64, Block)>,
+    /// Ties that fell, by ship and key.
+    fallen: Vec<(u64, u64)>,
     /// All ships that ever ended here. None may come back under its id.
     gone: HashSet<u64>,
+}
+
+/// A tie as it lies in a buffer: key, carrier if it does not end, and which of the cells before it.
+type TieRange = (u64, Option<[i32; 3]>, std::ops::Range<usize>);
+
+/// Reads ties whose blocks are among so many cells.
+fn read_ties(bytes: &[u8], cells: usize, ties: &mut Vec<TieRange>) -> Result<(), u32> {
+    ties.clear();
+    for (i, tie) in bytes.as_chunks::<TIE_BYTES>().0.iter().enumerate() {
+        let mut read = Reader(tie);
+        let key = read.u64();
+        let to = [read.u32(), read.u32(), read.u32()].map(|v| v as i32);
+        let (first, count, ends) = (read.u32() as usize, read.u32() as usize, read.u32());
+        if first + count > cells || ends > 1 || ends == 1 && count > 0 {
+            return Err(i as u32);
+        }
+        ties.push((key, (ends == 0).then_some(to), first..first + count));
+    }
+    Ok(())
+}
+
+/// The ties that these ranges of cells stand for.
+fn ties_of<'a>(ranges: &[TieRange], cells: &'a [[i32; 3]]) -> Vec<Tie<'a>> {
+    let one = |(key, to, range): &TieRange| Tie {
+        key: *key,
+        to: *to,
+        cells: &cells[range.clone()],
+    };
+    ranges.iter().map(one).collect()
 }
 
 /// A batch that was refused, by its number, with the first cell at fault.
@@ -275,7 +334,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 /// Opens a world of its own for the calling thread. From the section `low` up to `high`, that one excluded,
 /// ships wait until they know the ground around them; elsewhere there is nothing. Gives 0 if there are too
 /// many worlds, or a number makes no sense.
-pub fn create(threads: i32, low: i32, high: i32) -> i64 {
+pub fn create(threads: i32, low: i32, high: i32, crushing: bool) -> i64 {
     let heights = -MOST_HEIGHT..=MOST_HEIGHT;
     let sound = heights.contains(&low) && heights.contains(&high) && low <= high;
     if !(1..=MAX_THREADS).contains(&threads) || !sound {
@@ -285,8 +344,7 @@ pub fn create(threads: i32, low: i32, high: i32) -> i64 {
         return 0;
     };
     let env = Env {
-        // What collisions crush is not reported yet, so nothing may be crushed.
-        crushing: false,
+        crushing,
         ..Env::default()
     };
     let mut world = World::new(ground, env, threads as usize);
@@ -304,9 +362,13 @@ pub fn create(threads: i32, low: i32, high: i32) -> i64 {
             spare: Vec::new(),
             sets: Vec::new(),
             cut: Vec::new(),
+            loads: Vec::new(),
+            ties: Vec::new(),
+            fallen: Vec::new(),
             refused: Vec::new(),
             ended: Vec::new(),
             lost: Vec::new(),
+            crushed: Vec::new(),
             gone: HashSet::new(),
         }),
     });
@@ -439,7 +501,7 @@ pub fn insert(handle: i64, input: &[u8], out: &mut [u8]) -> Outcome {
             return refuse(Status::Abi);
         }
         let number = Refusal(Status::Number, 0);
-        read.zeros::<4>().ok_or(number)?;
+        let ties = read.u32() as usize;
         let id = read.u64();
         let position = read.vector(f64::MAX).ok_or(number)?;
         let rotation = read.rotation().ok_or(Refusal(Status::Place, 0))?;
@@ -447,10 +509,11 @@ pub fn insert(handle: i64, input: &[u8], out: &mut [u8]) -> Outcome {
         let velocity = read.vector(2.0 * MAX_SPEED).ok_or(number)?;
         let spin = read.vector(MAX_SPIN).ok_or(number)?;
         let (materials, blocks) = (read.u32() as usize, read.u32() as usize);
-        if materials > 255 || blocks > MAX_BLOCKS {
+        if materials > 255 || blocks > MAX_BLOCKS || ties > MAX_SHIP_TIES {
             return refuse(Status::TooMany);
         }
-        if input.len() != INSERT_HEADER + materials * MATERIAL_BYTES + blocks * BLOCK_BYTES {
+        let end = INSERT_HEADER + materials * MATERIAL_BYTES + blocks * BLOCK_BYTES;
+        if input.len() != end + ties * TIE_BYTES {
             return refuse(Status::Size);
         }
         if ships.world.bodies().count() >= MAX_SHIPS {
@@ -487,13 +550,25 @@ pub fn insert(handle: i64, input: &[u8], out: &mut [u8]) -> Outcome {
                 material: material as u8,
             });
         }
-        let hull = Hull::build(&list, Arc::new(palette)).map_err(|why| match why {
+        let mut hull = Hull::build(&list, Arc::new(palette)).map_err(|why| match why {
             Unfit::Empty => Refusal(Status::NoBlocks, 0),
             Unfit::BadMaterial(m) => Refusal(Status::Material, u32::from(m)),
-            Unfit::TooLarge | Unfit::Outside | Unfit::TooMany => Refusal(Status::TooLarge, 0),
+            _ => Refusal(Status::TooLarge, 0),
         })?;
         if hull.blocks() != blocks as u64 {
             return refuse(Status::CellTwice);
+        }
+        if ties > 0 {
+            let cells: Vec<[i32; 3]> = list.iter().map(|b| b.at).collect();
+            let mut ranges = Vec::new();
+            let bad = |at| Refusal(Status::Tie, at);
+            read_ties(&input[end..], cells.len(), &mut ranges).map_err(bad)?;
+            let ties = ties_of(&ranges, &cells);
+            let which = |at: [i32; 3]| {
+                let names = |t: &Tie| t.to == Some(at) || t.cells.contains(&at);
+                bad(ties.iter().position(names).unwrap_or(0) as u32)
+            };
+            hull.tie(&ties).map_err(which)?;
         }
         if hull.in_pieces() {
             return refuse(Status::InPieces);
@@ -614,11 +689,13 @@ struct Batch<'a> {
     helm: u32,
     at: [i32; 3],
     sets: &'a [u8],
+    loads: &'a [u8],
+    ties: &'a [u8],
 }
 
 /// All batches of a buffer, by their number. Stops at what does not hold together.
 fn batches(bytes: &[u8]) -> impl Iterator<Item = Result<(u32, Batch<'_>), Refusal>> {
-    let (mut rest, mut number, mut sets) = (bytes, 0, 0);
+    let (mut rest, mut number, mut sets, mut loads, mut ties) = (bytes, 0, 0, 0, 0);
     std::iter::from_fn(move || {
         if rest.is_empty() {
             return None;
@@ -630,14 +707,25 @@ fn batches(bytes: &[u8]) -> impl Iterator<Item = Result<(u32, Batch<'_>), Refusa
         let mut read = Reader(head);
         let (ship, kind, count, helm) = (read.u64(), read.u32(), read.u32() as usize, read.u32());
         let at = [read.u32(), read.u32(), read.u32()].map(|v| v as i32);
+        let (more, tied) = (read.u32() as usize, read.u32() as usize);
         sets += count.min(MAX_SETS + 1);
-        if number as usize == MAX_BATCHES || sets > MAX_SETS {
+        loads += more.min(MAX_LOADS + 1);
+        ties += tied.min(MAX_TIES + 1);
+        let many = sets > MAX_SETS || loads > MAX_LOADS || ties > MAX_TIES;
+        if number as usize == MAX_BATCHES || many {
             return Some(refuse(Status::TooMany));
         }
-        let Some((sets, after)) = body.split_at_checked(count * SET_BYTES) else {
+        let end = [count * SET_BYTES, more * LOAD_BYTES, tied * TIE_BYTES];
+        if body.len() < end.iter().sum() {
             return Some(refuse(Status::Size));
-        };
-        if kind > DAMAGE || helm > NO_HELM || kind == DAMAGE && helm != SAME_HELM {
+        }
+        let (sets, body) = body.split_at(end[0]);
+        let (loads, body) = body.split_at(end[1]);
+        let (ties, after) = body.split_at(end[2]);
+        if kind > DAMAGE
+            || helm > NO_HELM
+            || kind == DAMAGE && (helm != SAME_HELM || more + tied > 0)
+        {
             return Some(Err(Refusal(Status::Batch, number)));
         }
         (rest, number) = (after, number + 1);
@@ -647,6 +735,8 @@ fn batches(bytes: &[u8]) -> impl Iterator<Item = Result<(u32, Batch<'_>), Refusa
             helm,
             at,
             sets,
+            loads,
+            ties,
         };
         Some(Ok((number - 1, batch)))
     })
@@ -688,12 +778,39 @@ impl Ships {
                 return Err((Status::NoHelm, batch.at));
             }
         }
-        if !self.sets.is_empty() {
-            let done = self.world.edit(handle, &self.sets).unwrap();
+        self.loads.clear();
+        self.loads
+            .extend(batch.loads.as_chunks::<LOAD_BYTES>().0.iter().map(|load| {
+                let mut read = Reader(load);
+                Load {
+                    key: read.u64(),
+                    kg: read.f64(),
+                    at: DVec3::new(read.f64(), read.f64(), read.f64()),
+                    own: std::array::from_fn(|_| read.f64()),
+                    on: [read.u32(), read.u32(), read.u32()].map(|v| v as i32),
+                }
+            }));
+        read_ties(batch.ties, self.sets.len(), &mut self.ties)
+            .map_err(|_| (Status::Tie, [0; 3]))?;
+        // Making ties takes memory, like all that is new.
+        let ties = if self.ties.is_empty() {
+            Vec::new()
+        } else {
+            self.cut.clear();
+            self.cut.extend(self.sets.iter().map(|b| b.at));
+            ties_of(&self.ties, &self.cut)
+        };
+        if !self.sets.is_empty() || !self.loads.is_empty() || !ties.is_empty() {
+            let done = self
+                .world
+                .change(handle, &self.sets, &self.loads, &ties)
+                .unwrap();
             done.map_err(|bad| {
                 let status = match bad[0].1 {
                     Unfit::Empty => Status::NoBlocks,
                     Unfit::BadMaterial(_) => Status::Material,
+                    Unfit::BadLoad => Status::Load,
+                    Unfit::BadTie => Status::Tie,
                     _ => Status::Outside,
                 };
                 (status, bad[0].0)
@@ -706,17 +823,22 @@ impl Ships {
         Ok(())
     }
 
-    /// Notes what the step broke, by id.
+    /// Notes what the step broke, by id: the ships may be gone when somebody reads it.
     fn note_wreckage(&mut self) {
         let (world, wreckage) = (&self.world, &self.world.wreckage);
         let id = |h: SlotHandle| {
             let gone = || wreckage.gone.iter().find(|g| g.0 == h).map(|g| g.1);
             world.get(h).map(Body::id).or_else(gone).unwrap()
         };
+        let crushed = wreckage.blocks.iter();
+        self.crushed
+            .extend(crushed.map(|&(h, block)| (id(h), block)));
         for part in wreckage.debris.chunk_by(|a, b| a.0 == b.0) {
             let ship = id(part[0].0);
             self.lost.extend(part.iter().map(|&(_, b)| (ship, b)));
         }
+        let fallen = wreckage.fallen.iter();
+        self.fallen.extend(fallen.map(|(h, key, _)| (id(*h), *key)));
         self.ended.extend(wreckage.gone.iter().map(|g| g.1));
         self.gone.extend(&self.ended);
     }
@@ -782,6 +904,10 @@ pub fn tick(handle: i64, input: &[u8], ground: &[u8], changes: &[u8], out: &mut 
         ships.ended.clear();
         ships.lost.clear();
         ships.lost.shrink_to(KEPT_LOST);
+        ships.crushed.clear();
+        ships.crushed.shrink_to(KEPT_LOST);
+        ships.fallen.clear();
+        ships.fallen.shrink_to(KEPT_LOST);
         for (number, batch) in batches(changes).map(Result::unwrap) {
             if let Err((status, at)) = ships.carry_out(&batch) {
                 ships.refused.push(Refused {
@@ -829,12 +955,14 @@ pub fn tick(handle: i64, input: &[u8], ground: &[u8], changes: &[u8], out: &mut 
             ships.refused.len(),
             parts,
             ships.ended.len(),
-            ships.lost.len(),
-            0,
+            ships.crushed.len() + ships.lost.len(),
+            ships.fallen.len(),
         ] {
             write.put(&(count as u32).to_le_bytes());
         }
         write.put(&ships.world.ids_left().to_le_bytes());
+        write.put(&(ships.world.wreckage.terrain.len() as u32).to_le_bytes());
+        write.put(&[0; 4]);
         for (_, body) in ships.world.bodies() {
             write.put(&body.id().to_le_bytes());
             write.put(&body.hull().blocks().to_le_bytes());
@@ -926,18 +1054,54 @@ pub fn cells(handle: i64, id: u64, out: &mut [u8]) -> Outcome {
     })
 }
 
-/// Names the blocks of all fragments of the newest tick, as many as it said.
-pub fn lost(handle: i64, out: &mut [u8]) -> Outcome {
+/// Names the ties that fell in the newest tick, as many as it said.
+pub fn fallen(handle: i64, out: &mut [u8]) -> Outcome {
     with(handle, |ships| {
-        if out.len() < ships.lost.len() * LOST_BYTES {
+        if out.len() < ships.fallen.len() * FALLEN_BYTES {
             return refuse(Status::Size);
         }
         let mut write = Writer(out);
-        for (ship, block) in &ships.lost {
+        for (ship, key) in &ships.fallen {
+            write.put(&ship.to_le_bytes());
+            write.put(&key.to_le_bytes());
+        }
+        Ok(())
+    })
+}
+
+/// Names the blocks that ships lost in the newest tick, as many as it said: first what contact crushed, then
+/// fragments and what was left of ships that ended.
+pub fn lost(handle: i64, out: &mut [u8]) -> Outcome {
+    with(handle, |ships| {
+        if out.len() < (ships.crushed.len() + ships.lost.len()) * LOST_BYTES {
+            return refuse(Status::Size);
+        }
+        let mut write = Writer(out);
+        let mut put = |ship: u64, block: &Block, crushed: u32| {
             write.put(&ship.to_le_bytes());
             block.at.iter().for_each(|v| write.put(&v.to_le_bytes()));
             write.put(&u32::from(block.material).to_le_bytes());
+            write.put(&crushed.to_le_bytes());
+            write.put(&[0; 4]);
+        };
+        for (lost, crushed) in [(&ships.crushed, 1), (&ships.lost, 0)] {
+            lost.iter()
+                .for_each(|(ship, block)| put(*ship, block, crushed));
         }
+        Ok(())
+    })
+}
+
+/// Names the cells of the ground that ships crushed in the newest tick, as many as it said.
+pub fn dug(handle: i64, out: &mut [u8]) -> Outcome {
+    with(handle, |ships| {
+        let cells = &ships.world.wreckage.terrain;
+        if out.len() < cells.len() * DUG_BYTES {
+            return refuse(Status::Size);
+        }
+        let mut write = Writer(out);
+        let all = cells.iter().flatten();
+        all.for_each(|v| write.put(&v.to_le_bytes()));
         Ok(())
     })
 }
@@ -1073,8 +1237,9 @@ pub extern "system" fn Java_dev_projectneutron_neutron_ship_EngineWorld_nativeCr
     threads: jint,
     low: jint,
     high: jint,
+    crushing: jboolean,
 ) -> jlong {
-    catch_unwind(|| create(threads, low, high)).unwrap_or(0)
+    catch_unwind(|| create(threads, low, high, crushing != 0)).unwrap_or(0)
 }
 
 #[unsafe(no_mangle)]
@@ -1181,6 +1346,28 @@ pub extern "system" fn Java_dev_projectneutron_neutron_ship_EngineWorld_nativeCe
 ) -> jlong {
     let call = |out: &mut [u8]| cells(world, ship as u64, out);
     guarded(|| with_out(&mut env, &out, out_len, call))
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_projectneutron_neutron_ship_EngineWorld_nativeFallen(
+    mut env: JNIEnv,
+    _class: JClass,
+    world: jlong,
+    out: JByteBuffer,
+    out_len: jint,
+) -> jlong {
+    guarded(|| with_out(&mut env, &out, out_len, |out| fallen(world, out)))
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_projectneutron_neutron_ship_EngineWorld_nativeDug(
+    mut env: JNIEnv,
+    _class: JClass,
+    world: jlong,
+    out: JByteBuffer,
+    out_len: jint,
+) -> jlong {
+    guarded(|| with_out(&mut env, &out, out_len, |out| dug(world, out)))
 }
 
 #[unsafe(no_mangle)]

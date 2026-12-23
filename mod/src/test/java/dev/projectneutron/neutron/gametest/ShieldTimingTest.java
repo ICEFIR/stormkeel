@@ -15,7 +15,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 class ShieldTimingTest {
     /** A run in which these explosions were slow, by their number. */
     private static Timing run(long micros, Map<Integer, Long> slow) {
-        return new Timing(micros, slow);
+        return new Timing(micros, slow, 400_000);
     }
 
     private static List<Timing> runs(Timing... special) {
@@ -55,6 +55,16 @@ class ShieldTimingTest {
     void slowWorkOfOursCannotHideBehindABiggerOutlier() {
         fails("the same place in three runs", run(14_000, Map.of(500, 3_000L, 20, 9_000L)), run(13_000, Map.of(500, 3_000L, 801, 8_000L)), run(15_000, Map.of(500, 3_000L, 333, 9_500L)));
         fails("in two are enough", run(14_000, Map.of(500, 1_200L, 20, 9_000L)), run(13_000, Map.of(500, 1_100L, 801, 9_000L)));
+    }
+
+    /** Shields take 4.2 us for 1000 of Minecraft's. In a few runs Minecraft takes half as long again, and that hides nothing. */
+    @Test
+    void aSlowMinecraftInSomeRunsDoesNotHideSlowShields() {
+        List<Timing> runs = new ArrayList<>();
+        for (int run = 0; run < 15; run++) {
+            runs.add(new Timing(4_200, Map.of(), run < 4 ? 1_500_000 : 1_000_000));
+        }
+        assertEquals(4.2, ShieldGameTests.middleShare(runs), 1.0e-9);
     }
 
     @Test

@@ -88,6 +88,11 @@ class Part:
         for corners, kind in other.teeth:
             self.teeth.append((corners * (1, -1 if mirror else 1, 1) + at, kind))
 
+    def recolour(self, kinds: dict[str, str]) -> None:
+        """Every block of one kind in another, by a table of kinds."""
+        self.cells = {c: (kinds.get(kind, kind), half) for c, (kind, half) in self.cells.items()}
+        self.teeth = [(corners, kinds.get(kind, kind)) for corners, kind in self.teeth]
+
     def boxes(self) -> list[tuple[np.ndarray, str]]:
         """Every block as (low, high), with its kind."""
         out = []

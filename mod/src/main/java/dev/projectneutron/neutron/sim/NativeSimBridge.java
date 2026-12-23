@@ -239,6 +239,7 @@ public final class NativeSimBridge implements AutoCloseable {
     private final ByteBuffer narrowIn;
     private final ByteBuffer narrowOut;
     private final ShieldCommands narrow;
+    private int shieldCalls;
     /** The exact state of every shield, written by Rust after each batch. */
     private final ByteBuffer mirror;
     private final int maxEvents;
@@ -616,11 +617,21 @@ public final class NativeSimBridge implements AutoCloseable {
         ensureMine();
         int count = narrow.count();
         narrow.clear();
+        shieldCalls++;
         int facts = nativeShieldBatch(worldHandle, narrowIn, count * COMMAND_SIZE, narrowOut, narrowOut.capacity(), mirror, mirror.capacity());
         if (facts < 0) {
             throw new IllegalStateException("Rust refused " + count + " commands about shields: status " + -facts);
         }
         return facts;
+    }
+
+    /** Calls of {@link #sendShieldsNow} so far. */
+    int shieldCalls() {
+        return shieldCalls;
+    }
+
+    int shieldsAsked() {
+        return narrow.asked();
     }
 
     int factOpcode(int i) {

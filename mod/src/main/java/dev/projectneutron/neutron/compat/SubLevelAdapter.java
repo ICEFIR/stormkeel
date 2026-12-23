@@ -15,9 +15,11 @@ import dev.ryanhcode.sable.sublevel.SubLevel;
 import dev.ryanhcode.sable.sublevel.plot.LevelPlot;
 import dev.ryanhcode.sable.sublevel.storage.SubLevelRemovalReason;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.ClipContext;
@@ -27,17 +29,21 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 import org.joml.AxisAngle4d;
 import org.joml.Quaterniond;
 import org.joml.Vector3d;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.LongConsumer;
+import java.util.function.UnaryOperator;
 
 /**
  * Boundary between Stormkeel gameplay code and Sable / Create: Aeronautics sub-levels (D-001).
@@ -338,6 +344,64 @@ public final class SubLevelAdapter {
             }
             return last == null ? levelPos : last.logicalPose().transformPosition(levelPos);
         }
+    }
+
+    /**
+     * People and animals in an area around the block at {@code levelPos}, both in the positions Minecraft passes to block callbacks.
+     * Each is the box around it as seen from the ship: a little too large when the ship leans, never too small.
+     */
+    public static List<AABB> creaturesNear(Level level, BlockPos levelPos, AABB area) {
+        List<AABB> found = new ArrayList<>();
+        if (!(SableCompanion.INSTANCE.getContaining(level, levelPos) instanceof SubLevel subLevel)) {
+            level.getEntitiesOfClass(LivingEntity.class, area, e -> !e.isSpectator()).forEach(e -> found.add(e.getBoundingBox()));
+            return found;
+        }
+        Pose3dc pose = subLevel.logicalPose();
+        for (LivingEntity creature : level.getEntitiesOfClass(LivingEntity.class, around(area, pose::transformPosition), e -> !e.isSpectator())) {
+            AABB box = around(creature.getBoundingBox(), pose::transformPositionInverse);
+            if (box.intersects(area)) {
+                found.add(box);
+            }
+        }
+        return found;
+    }
+
+    /** Which way things fall at a block, as seen from its ship. */
+    public static Vec3 downAt(Level level, BlockPos levelPos) {
+        Vec3 down = new Vec3(0, -1, 0);
+        return SableCompanion.INSTANCE.getContaining(level, levelPos) instanceof SubLevel subLevel ? subLevel.logicalPose().transformNormalInverse(down) : down;
+    }
+
+    /** Whether redstone reaches a block from its own ship or terrain, never from the ship in the next plot; `levelPos` is a block of the same one. */
+    public static boolean hasSignal(Level level, BlockPos levelPos, BlockPos at) {
+        for (Direction side : Direction.values()) {
+            BlockPos beside = at.relative(side);
+            BlockState state = getNeighborState(level, levelPos, beside);
+            if (state.is(Blocks.VOID_AIR)) {
+                continue;
+            }
+            if (state.getSignal(level, beside, side) > 0) {
+                return true;
+            }
+            if (state.shouldCheckWeakPower(level, beside, side)) {
+                for (Direction way : Direction.values()) {
+                    BlockPos behind = beside.relative(way);
+                    if (getNeighborState(level, levelPos, behind).getDirectSignal(level, behind, way) > 0) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    private static AABB around(AABB box, UnaryOperator<Vec3> moved) {
+        AABB out = null;
+        for (int i = 0; i < 8; i++) {
+            Vec3 corner = moved.apply(new Vec3((i & 1) == 0 ? box.minX : box.maxX, (i & 2) == 0 ? box.minY : box.maxY, (i & 4) == 0 ? box.minZ : box.maxZ));
+            out = out == null ? new AABB(corner, corner) : out.minmax(new AABB(corner, corner));
+        }
+        return out;
     }
 
     /**

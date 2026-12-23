@@ -44,6 +44,7 @@ import org.jetbrains.annotations.Nullable;
 
 import java.io.EOFException;
 import java.io.IOException;
+import java.lang.management.ManagementFactory;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -59,7 +60,6 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.LongPredicate;
 import java.util.function.Supplier;
-import java.util.stream.Collectors;
 import java.util.zip.ZipException;
 
 /**
@@ -206,6 +206,9 @@ public final class NeutronSimManager {
      * Every shield that something could touch which flies straight from one place in the world to another in this tick, on
      * the ground and on ships that move and turn. Whether it does, Rust decides. For use before anything moves in the tick;
      * the visitor may not ask for another way.
+     *
+     * <p>The shields come in no order. Whoever calls sorts the hits along the whole flight, those at the same moment by the
+     * number of the shield, stops at the first shield that absorbs, and never sends the same hit twice: nobody else notices.
      */
     public void shieldsNear(ServerLevel level, Vec3 start, Vec3 end, ShieldVisitor visitor) {
         shields.near(level, start, end, serverTickCounter, visitor);
@@ -260,9 +263,9 @@ public final class NeutronSimManager {
         return shields.lastLongestMicros();
     }
 
-    /** Every explosion of the last tick at which shields took over a millisecond: its number in the tick and the microseconds. */
-    public Map<Integer, Long> lastSlowBlasts() {
-        return shields.lastSlow().stream().collect(Collectors.toMap(ShieldSystem.SlowBlast::number, ShieldSystem.SlowBlast::micros));
+    /** The time this thread itself works on some explosions, and for shields in it. While other programs have its processor it does not count. */
+    public ExplosionMeter.Result measureExplosions(Runnable explosions) {
+        return shields.measure(ManagementFactory.getThreadMXBean()::getCurrentThreadCpuTime, explosions);
     }
 
     /** Before anything moves in this tick: changes, then shots, then time. */
