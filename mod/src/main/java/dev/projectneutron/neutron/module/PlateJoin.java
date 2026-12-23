@@ -13,8 +13,8 @@ record PlateJoin(Vector3d a, Vector3d b) {
     private static final double NEAR = 2.25;
     /** Pieces that go the same way from an edge by more than this lie on each other; those that turn less close in a point (`Plate.SHARP`). */
     private static final double SAME = 0.75;
-    /** No corner is a join where the pieces lie closer than 5 degrees to each other. */
-    private static final double APART = 0.9962;
+    /** No corner is a join where the pieces lie closer than 2 degrees to each other. */
+    private static final double APART = 0.9994;
 
     /**
      * Whether two solids over the inner sides p and q are in the same place. All that they have in common must lie close to one join: no

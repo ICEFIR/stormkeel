@@ -19,7 +19,7 @@ THICK = 0.5            # of a plate that names no other; the game has quarters o
 SHARP = -0.75          # two plates that turn further from each other than this do not close
 FLAT, PLAY, TOUCH = 1 / 32, 0.03, 0.07        # off a plane, into a block, from what holds it
 JOIN = 2.25            # so many thicknesses from a join two plates may still cut each other
-APART = 0.9962         # and no corner is a join where they lie closer than 5 degrees to each other
+APART = 0.9994         # and no corner is a join where they lie closer than 2 degrees to each other
 FINE = 65536           # parts of a block in which the game keeps a corner
 
 
