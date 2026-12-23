@@ -74,6 +74,22 @@ class Ship:
                     raise ValueError(f"{name}: {lost}") from None
 
 
+DARK = {"gilt": "umber_riv", "brass": "umber_riv", "hoop": "umber_riv", "gilt_dk": "umber_riv", "casing": "umber", "copper": "umber", "hoop_dk": "umber"}
+
+
+def dark_bronze(g: Blocks) -> Blocks:
+    """Turns every bronze of a finished piece into the dwarves' own dark one, in place: next to it glass and fire are what shines."""
+    for c, b in g.cells.items():
+        if b.kind in DARK:
+            dark = b._replace(kind=DARK[b.kind])
+            try:
+                dark.id                                                  # the block it would be
+            except KeyError:
+                raise ValueError(f"the {b.kind} at {tuple(map(int, c))} cannot become dark bronze, which has no {b.shape}: give that part another stone") from None
+            g.cells[c] = dark
+    return g
+
+
 def pair(g: Blocks, module: Blocks, x: int, d: int, z: int, turns: int = 0, both: bool = True, over: bool = False) -> None:
     """Place a wall piece with its wall face d blocks to port, and its mirror image to starboard. Named features keep their side."""
     one = Named()
