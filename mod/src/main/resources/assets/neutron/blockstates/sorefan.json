@@ -1,0 +1,21 @@
+{
+  "variants": {
+    "": [
+      {
+        "model": "neutron:block/sorefan"
+      },
+      {
+        "model": "neutron:block/sorefan",
+        "y": 90
+      },
+      {
+        "model": "neutron:block/sorefan",
+        "y": 180
+      },
+      {
+        "model": "neutron:block/sorefan",
+        "y": 270
+      }
+    ]
+  }
+}
