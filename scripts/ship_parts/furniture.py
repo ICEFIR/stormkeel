@@ -35,7 +35,7 @@ FURNITURE: dict[str, Piece] = {
     "minecraft:powered_rail": Piece({"shape": ("north_south", "east_west"), "powered": NO, "waterlogged": ("false",)}, ((ALL, ALL, (0, 2)),), "floor", "gilt"),
     "minecraft:polished_blackstone_button": Piece({"face": ("floor",), "facing": SIDES, "powered": NO}, (((5, 11), (6, 10), (0, 2)),), "floor", "iron_black"),
     "minecraft:redstone_block": Piece({}, CUBE, tile="banner"),
-    "minecraft:lightning_rod": Piece({"facing": ("up",), "powered": NO, "waterlogged": ("false",)}, (((7, 9), (7, 9), ALL), ((6, 10), (6, 10), (12, 16))), tile="rust"),
+    "minecraft:lightning_rod": Piece({"facing": ("up",), "powered": NO, "waterlogged": ("false",)}, (((7, 9), ALL, (7, 9)), ((6, 10), (0, 4), (6, 10))), tile="rust"),
     "minecraft:black_carpet": Piece({}, ((ALL, ALL, (0, 1)),), "floor", "iron_black"),
     "create:copper_valve_handle": Piece({"facing": (*SIDES, "up", "down"), "waterlogged": ("false",)}, (((1, 15), (11, 16), (1, 15)),), "back", "rust"),
     "minecraft:potted_fern": POT, "minecraft:potted_red_tulip": POT,
