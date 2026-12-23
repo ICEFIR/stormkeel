@@ -9,6 +9,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use crate::economy::Commodity;
+use crate::cannon::CaliberTier;
 use crate::factions::{FactionsConfig, EMBEDDED_FACTIONS};
 use crate::great_works::WorksConfig;
 
@@ -238,6 +239,30 @@ pub struct ShellSpec {
     pub ammo_cost_mult: f32,
 }
 
+/// What one shot of a gun does. Speed and recoil follow from caliber and barrel, see `cannon.rs`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GunSpec {
+    pub id: u8,
+    pub key: String,
+    pub name: String,
+    /// One of the calibers in `cannon.rs`.
+    pub caliber_mm: f32,
+    /// In segments.
+    pub barrel_length: u32,
+    pub penetration: f32,
+    /// Of one round.
+    pub damage: f32,
+    /// What it takes to shoot the round down.
+    pub shell_hull: f32,
+}
+
+impl GunSpec {
+    pub fn caliber(&self) -> Option<CaliberTier> {
+        use CaliberTier::*;
+        [Light100mm, Cruiser203mm, Battleship380mm, Dreadnought460mm, Leviathan800mm].into_iter().find(|c| c.caliber_mm() as f32 == self.caliber_mm)
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MissileWarheadSpec {
     pub id: u8,
@@ -274,6 +299,7 @@ pub struct TorpedoSpec {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MunitionsConfig {
+    pub gun: Vec<GunSpec>,
     pub shell: Vec<ShellSpec>,
     pub missile_warhead: Vec<MissileWarheadSpec>,
     pub torpedo: Vec<TorpedoSpec>,
@@ -539,6 +565,15 @@ impl BalanceConfig {
         }
 
         // Validate munitions.toml
+        let guns = &self.munitions.gun;
+        for (i, gun) in guns.iter().enumerate() {
+            if gun.caliber().is_none() || guns[..i].iter().any(|g| g.id == gun.id) || !(1..=64).contains(&gun.barrel_length) {
+                return Err(format!("munitions.toml gun {}: an id of its own, a known caliber and 1 to 64 segments", gun.key));
+            }
+            for (name, v) in [("penetration", gun.penetration), ("damage", gun.damage), ("shell_hull", gun.shell_hull)] {
+                check_f32(&format!("gun {} {name}", gun.key), v, 1.0, 100_000.0)?;
+            }
+        }
         if self.munitions.shell.is_empty()
             || self.munitions.missile_warhead.is_empty()
             || self.munitions.torpedo.is_empty()

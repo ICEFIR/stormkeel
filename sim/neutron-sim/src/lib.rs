@@ -14,6 +14,7 @@ pub mod economy;
 pub mod factions;
 pub mod fire_control;
 pub mod fleet;
+pub mod flights;
 pub mod fluid;
 pub mod great_works;
 pub mod handles;
@@ -70,6 +71,7 @@ use crate::fluid::FluidVessel;
 use crate::lag_comp::PoseHistoryRing;
 use crate::missile::MissileBank;
 use crate::politics::EmpireId;
+use crate::flights::{FlightBank, FlightBatch, ShieldEntry, Shields};
 use crate::shield_bank::{ShieldBank, ShieldBatch, Shot};
 use crate::ship_graph::{ShipSubsystemGraph, VfxEmission, VfxKind};
 use crate::state_hash::{hashed, must, StateHash};
@@ -112,6 +114,7 @@ pub struct CpuSimdBackend;
 pub struct WorldSim {
     pub tick: u64,
     pub missiles: MissileBank,
+    pub flights: FlightBank,
     pub shields: ShieldBank,
     pub fluid_vessels: Vec<FluidVessel>,
     pub ships: Vec<ShipSubsystemGraph>,
@@ -137,8 +140,27 @@ pub struct WorldSim {
     facts_scratch: Vec<RawEvent>,
     #[serde(skip)]
     held_shot: Option<Shot>,
+    #[serde(skip)]
+    flight_batch: FlightBatch,
     #[serde(skip, default = "any_number")]
     event_room: usize,
+}
+
+/// Until the bank of shields has calls for our own rounds, they meet none.
+struct NoShields<'a>(&'a mut Vec<RawEvent>);
+
+impl Shields for NoShields<'_> {
+    fn entry(&self, _id: u32, _from: Vec3, _to: Vec3) -> Option<ShieldEntry> {
+        None
+    }
+
+    fn take(&mut self, _id: u32, _entry: &ShieldEntry, _kind: armor::DamageKind, _damage: f32, _tag: u32) -> bool {
+        false
+    }
+
+    fn facts(&mut self) -> &mut Vec<RawEvent> {
+        self.0
+    }
 }
 
 fn any_number() -> usize {
@@ -148,9 +170,9 @@ fn any_number() -> usize {
 // Not in the hash: `balance` is built into the program, private and never changed, and every buffer is emptied before
 // it is filled again. What a buffer holds after a step was already told to the caller. A held shot lands in the next batch.
 hashed!(WorldSim {
-    tick, missiles, shields, fluid_vessels, ships, squadrons, pose_history, macro_world,
+    tick, missiles, flights, shields, fluid_vessels, ships, squadrons, pose_history, macro_world,
 } leaves out {
-    balance, bubble_positions_scratch, bubble_events_scratch, vfx_scratch, squadron_updates_scratch, audio_coalescer, events_scratch, facts_scratch, held_shot, event_room,
+    balance, bubble_positions_scratch, bubble_events_scratch, vfx_scratch, squadron_updates_scratch, audio_coalescer, events_scratch, facts_scratch, held_shot, flight_batch, event_room,
 } if Self::fits);
 
 fn rules() -> BalanceConfig {
@@ -173,6 +195,7 @@ impl WorldSim {
         Self {
             tick: 0,
             missiles: MissileBank::with_capacity(256),
+            flights: FlightBank::default(),
             shields: ShieldBank::default(),
             fluid_vessels: Vec::new(),
             ships: Vec::with_capacity(16),
@@ -188,6 +211,7 @@ impl WorldSim {
             events_scratch: Vec::with_capacity(128),
             facts_scratch: Vec::with_capacity(128),
             held_shot: None,
+            flight_batch: FlightBatch::default(),
             event_room: any_number(),
         }
     }
@@ -230,9 +254,13 @@ impl WorldSim {
         let mut effect_origin = EffectFrame::default();
         self.facts_scratch.clear();
         let mut shields = ShieldBatch::new(&self.balance.shields, &mut self.facts_scratch, self.held_shot.take());
+        self.flight_batch.begin();
 
         for cmd in commands {
             if self.shields.command(cmd, &mut shields) {
+                continue;
+            }
+            if self.flights.command(cmd, &self.balance, &mut self.flight_batch, &mut NoShields(shields.facts)) {
                 continue;
             }
             match cmd.opcode {
@@ -1150,8 +1178,14 @@ impl WorldSim {
 
         // Before time passes: what is told is part of the state the hash covers. Facts and everything else go first.
         self.shields.finish(&mut shields);
+        self.flights.finish(&self.balance, &mut self.flight_batch, &mut NoShields(shields.facts));
         self.held_shot = shields.held;
-        nan_sanitized_cmds = nan_sanitized_cmds.saturating_add(shields.refused_numbers);
+        nan_sanitized_cmds = nan_sanitized_cmds.saturating_add(shields.refused_numbers).saturating_add(self.flight_batch.refused_numbers);
+        if !commands_only {
+            // Ways before looks of shields: a round without one stands still.
+            let room = self.event_room.saturating_sub(self.facts_scratch.len());
+            self.flights.step(&mut self.flight_batch, room, &mut self.events_scratch);
+        }
         let room = self.event_room.saturating_sub(self.facts_scratch.len() + self.events_scratch.len());
         self.shields.tell(room, &mut self.events_scratch);
 
