@@ -185,9 +185,7 @@ public final class PlateGameTests {
         helper.assertTrue(site.put(block, stranger, Fill.of(-1), Set.of()), "another module has the space");
         refused(helper, set(level, ramp(at)), "another_module");
         site.take(block, stranger);
-        ArmorStand someone = new ArmorStand(level, at.getX() + 2, at.getY() + 2.6, at.getZ() + 3);
-        someone.setNoGravity(true);
-        level.addFreshEntity(someone);
+        ArmorStand someone = ModuleGameTests.stand(helper, new Vec3(at.getX() + 2, at.getY() + 2.6, at.getZ() + 3));
         refused(helper, set(level, ramp(at)), "somebody");
         someone.discard();
         helper.assertTrue(bodies(level, at).isEmpty(), "a refusal leaves nothing behind");
@@ -320,9 +318,7 @@ public final class PlateGameTests {
         BlockPos at = place(helper);
         stone(level, at.offset(0, 0, 4));
         stone(level, at.offset(0, 1, 0));
-        ArmorStand someone = new ArmorStand(level, at.getX() + 2, at.getY() + 1.98, at.getZ() + 3.05);
-        someone.setNoGravity(true);
-        level.addFreshEntity(someone);
+        ArmorStand someone = ModuleGameTests.stand(helper, new Vec3(at.getX() + 2, at.getY() + 1.98, at.getZ() + 3.05));
         double[] low = {0, 1, 4, 4, 1, 4, 4, 2, 1, 0, 2, 1};
         refused(helper, set(level, at(at, low)), "somebody");
         someone.moveTo(at.getX() + 2, at.getY() + 2.01, at.getZ() + 3.05);
@@ -770,7 +766,7 @@ public final class PlateGameTests {
         List<Plate> before = sorted(level, at);
         int spaces = bodies(level, at).size();
         List<BlockPos> blocks = BlockPos.betweenClosedStream(at.offset(-1, -1, -1), at.offset(9, 6, 8)).map(BlockPos::immutable).filter(p -> !level.getBlockState(p).isAir()).toList();
-        ServerSubLevel ship = SubLevelAssemblyHelper.assembleBlocks(level, at, blocks, new BoundingBox3i(at.getX() - 1, at.getY() - 1, at.getZ() - 1, at.getX() + 9, at.getY() + 6, at.getZ() + 8));
+        ServerSubLevel ship = ModuleGameTests.ship(helper, SubLevelAssemblyHelper.assembleBlocks(level, at, blocks, new BoundingBox3i(at.getX() - 1, at.getY() - 1, at.getZ() - 1, at.getX() + 9, at.getY() + 6, at.getZ() + 8)));
         SubLevelContainer container = SubLevelContainer.getContainer(level);
         ServerSubLevel[] back = new ServerSubLevel[1];
         helper.startSequence().thenExecuteAfter(FALLS, () -> {
@@ -778,14 +774,13 @@ public final class PlateGameTests {
             same(helper, before, spaces, ship.getPlot().getCenterBlock(), "after assembly");
             SubLevelData saved = SubLevelSerializer.toData(ship, List.of());
             container.removeSubLevel(ship, SubLevelRemovalReason.UNLOADED);
-            back[0] = SubLevelSerializer.fullyLoad(level, SubLevelSerializer.fromData(saved.fullTag()));
+            back[0] = ModuleGameTests.ship(helper, SubLevelSerializer.fullyLoad(level, SubLevelSerializer.fromData(saved.fullTag())));
         }).thenExecuteAfter(FALLS + 40, () -> {
             BlockPos hold = back[0].getPlot().getCenterBlock();
             same(helper, before, spaces, hold, "after it was away");
             BlockPos.betweenClosed(hold.offset(0, 1, 0), hold.offset(7, 3, 0)).forEach(p -> level.destroyBlock(p, false));
         }).thenExecuteAfter(FALLS, () -> {
             helper.assertTrue(all(level, back[0].getPlot().getCenterBlock()).isEmpty(), "aboard too they fall without a hold");
-            container.removeSubLevel(back[0], SubLevelRemovalReason.REMOVED);
         }).thenSucceed();
     }
 
