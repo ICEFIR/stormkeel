@@ -122,7 +122,7 @@ BLOCKS: tuple[Material, ...] = (
     Material("sash_window", "Sash Window", ("block",), _r(6, "PGP", "GGG", "PGP", P="birch_planks", G="glass"), "sash", tool="axe", clear=True),
     Material("brass_sash_window", "Brass Sash Window", ("block",), _r(6, "PGP", "GGG", "PGP", P=f"{NS}:brass_plate", G="glass"), "sash", clear=True),
     Material("red_canvas", "Red Canvas", ("block", "slab", "upright_slab"), _r(8, "WWW", "WSW", "WWW", W="red_wool", S="string"), tool="axe"),
-    Material("lantern_glass", "Lantern Glass", ("block",), _r(4, "HG", "GH", H=f"{NS}:hearth_window", G=f"{NS}:clearglass"), "lantern", "riveted_iron", clear=True, light=13),
+    Material("lantern_glass", "Lantern Glass", ("block",), _r(4, "HG", "GH", H=f"{NS}:hearth_window", G=f"{NS}:clearglass"), "lantern", "lantern_side", clear=True, light=13),
     Material("crimson_canvas", "Crimson Canvas", ("block", "slab", "upright_slab"), _r(8, "CCC", "CDC", "CCC", C=f"{NS}:red_canvas", D="black_dye"), tool="axe"),
     Material("teal_canvas", "Teal Canvas", ("block", "slab", "upright_slab"), _r(8, "WWW", "WDW", "WWW", W="cyan_wool", D="black_dye"), tool="axe"),
     Material("ochre_canvas", "Ochre Canvas", ("block", "slab", "upright_slab"), _r(8, "WWW", "WDW", "WWW", W="yellow_wool", D="brown_dye"), tool="axe"),

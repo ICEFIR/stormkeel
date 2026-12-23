@@ -19,6 +19,7 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.BiPredicate;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
@@ -51,7 +52,7 @@ final class JoinedBlocks {
         for (String block : List.of("bronze_trim", "vermilion_inlay")) {
             new Joined(block).register(block);
         }
-        new Burning("hearth_window", "lantern_glass").register("hearth_window").register("lantern_glass");
+        new Burning("hearth_window", "lantern_glass", "lantern_side").register("hearth_window").register("lantern_glass");
         new Pane("crystal_panel", "crystal_panel_off", "crystal_panel_amber", "crystal_panel_gold").register("crystal_panel");
         for (String glass : List.of("amberglass", "amberglass_pane", "clearglass")) {
             new Glass(glass).register(glass);
@@ -137,8 +138,24 @@ final class JoinedBlocks {
         }
 
         static Direction right(Direction face) {
-            Vec3i right = head(face).getNormal().cross(face.getNormal());
+            return right(face, head(face));
+        }
+
+        static Direction right(Direction face, Direction up) {
+            Vec3i right = up.getNormal().cross(face.getNormal());
             return Direction.fromDelta(right.getX(), right.getY(), right.getZ());
+        }
+
+        /** The set of neighbours for a rule of its own, which says whether a face goes on to a side and to a corner between two. */
+        static int joined(BiPredicate<Direction, Direction> runs, Corner corner, Direction face, Direction up) {
+            Direction right = right(face, up), down = up.getOpposite(), left = right.getOpposite();
+            return (runs.test(face, up) ? UP : 0) | (runs.test(face, right) ? RIGHT : 0) | (runs.test(face, down) ? DOWN : 0) | (runs.test(face, left) ? LEFT : 0)
+                | (corner.runs(face, up, right) ? UP_RIGHT : 0) | (corner.runs(face, down, right) ? DOWN_RIGHT : 0)
+                | (corner.runs(face, down, left) ? DOWN_LEFT : 0) | (corner.runs(face, up, left) ? UP_LEFT : 0);
+        }
+
+        interface Corner {
+            boolean runs(Direction face, Direction one, Direction two);
         }
 
         /** Create turns both around again for some sides, so they are given to it turned. */
@@ -183,19 +200,21 @@ final class JoinedBlocks {
         }
     }
 
-    /** Hearth windows, and the burning side of lantern glass, which runs on into them; within, lantern glass joins only its own kind. */
+    /** Hearth windows and lantern glass, whose fire runs on from one into the other; `LanternGlassBlock.Joins` holds the rule. */
     static class Burning extends Joined {
+        private static final int RIM = UP_RIGHT;   // no set of neighbours looks so; there the sheet of the side holds plain iron
+
         Burning(String... textures) {
             super(textures);
         }
 
-        private static boolean burns(BlockState state, Direction face) {
-            return state.is(BuildingBlocks.HEARTH_WINDOW) || state.is(BuildingBlocks.LANTERN_GLASS) && state.getValue(LanternGlassBlock.FACING) == face;
-        }
-
         @Override
-        public boolean connectsTo(BlockState state, BlockState other, BlockAndTintGetter level, BlockPos pos, BlockPos otherPos, Direction face) {
-            return burns(state, face) ? burns(other, face) && !burns(SubLevelAdapter.getNeighborState(level, pos, otherPos.relative(face)), face) : super.connectsTo(state, other, level, pos, otherPos, face);
+        public CTContext buildContext(BlockAndTintGetter level, BlockPos pos, BlockState state, Direction face, ContextRequirement requirement) {
+            LanternGlassBlock.Joins joins = new LanternGlassBlock.Joins(at -> SubLevelAdapter.getNeighborState(level, pos, at), pos);
+            CTContext near = new CTContext();
+            boolean pane = state.is(BuildingBlocks.LANTERN_GLASS) && face == state.getValue(LanternGlassBlock.FACING).getOpposite();
+            show(near, pane || joins.burns(face) || state.is(BuildingBlocks.HEARTH_WINDOW) ? joined(joins::runs, joins::runs, face, head(face)) : RIM);
+            return near;
         }
     }
 
@@ -264,15 +283,10 @@ final class JoinedBlocks {
         @Override
         public CTContext buildContext(BlockAndTintGetter level, BlockPos pos, BlockState state, Direction face, ContextRequirement requirement) {
             Direction up = ((WindowGlass) state.getBlock()).head(state, face, head(face));
-            Vec3i side = up.getNormal().cross(face.getNormal());
-            Direction right = Direction.fromDelta(side.getX(), side.getY(), side.getZ()), down = up.getOpposite(), left = right.getOpposite();
+            Direction right = right(face, up);
             WindowJoins joins = WindowGlass.joins(level, pos);
-            int joined = (joins.runs(face, up) ? UP : 0) | (joins.runs(face, right) ? RIGHT : 0)
-                | (joins.runs(face, down) ? DOWN : 0) | (joins.runs(face, left) ? LEFT : 0)
-                | (joins.runs(face, up, right) ? UP_RIGHT : 0) | (joins.runs(face, down, right) ? DOWN_RIGHT : 0)
-                | (joins.runs(face, down, left) ? DOWN_LEFT : 0) | (joins.runs(face, up, left) ? UP_LEFT : 0);
             CTContext near = new CTContext();
-            show(near, finish(joined, pos, face, right, up));
+            show(near, finish(joined(joins::runs, joins::runs, face, up), pos, face, right, up));
             return near;
         }
     }

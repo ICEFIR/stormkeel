@@ -1,5 +1,6 @@
 package dev.projectneutron.neutron.client;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -7,6 +8,8 @@ import com.simibubi.create.foundation.block.connected.CTModel;
 import com.simibubi.create.foundation.block.connected.ConnectedTextureBehaviour.CTContext;
 import com.simibubi.create.foundation.block.connected.ConnectedTextureBehaviour.ContextRequirement;
 import dev.projectneutron.neutron.NeutronMod;
+import dev.projectneutron.neutron.block.BuildingBlocks;
+import dev.projectneutron.neutron.block.LanternGlassBlock;
 import dev.projectneutron.neutron.block.WindowGlass;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -210,5 +213,80 @@ class JoinedBlocksTest {
             });
         }
         return seen;
+    }
+
+    private static int[] fire(Space space, JoinedBlocks.Joined look, BlockPos pos) {
+        return Stream.of(Direction.values()).mapToInt(face -> tile(look, space, pos, face)).toArray();
+    }
+
+    /** A burning wall that turns outward, steps back and turns inward: one band with an edge only above and below, no iron between; and the clear side has none either. */
+    @Test
+    void lanternGlassBurnsRoundCorners() {
+        JoinedBlocks.Joined look = new JoinedBlocks.Burning();
+        BlockState south = BuildingBlocks.LANTERN_GLASS.get().defaultBlockState().setValue(LanternGlassBlock.FACING, Direction.SOUTH), east = south.setValue(LanternGlassBlock.FACING, Direction.EAST);
+        BlockPos corner = new BlockPos(5, 70, 5);
+        Space space = new Space();
+        for (int i = 1; i <= 3; i++) {
+            space.others.put(corner.west(i), south);
+            space.others.put(corner.offset(i, 0, -2), south);   // the wall steps back by two, then goes on
+        }
+        space.others.put(corner, south);
+        space.others.put(corner.north(), east);
+        space.others.put(corner.north(2), east);
+        int along = 2 | 8, iron = 16;
+        assertEquals(along, tile(look, space, corner, Direction.SOUTH), "the end of the wall");
+        assertEquals(along, tile(look, space, corner, Direction.EAST), "round the outer corner");
+        assertEquals(along, tile(look, space, corner.north(), Direction.EAST), "into the inner corner");
+        assertEquals(along, tile(look, space, corner.offset(1, 0, -2), Direction.SOUTH), "out of the inner corner");
+        assertEquals(iron, tile(look, space, corner.offset(3, 0, -2), Direction.EAST), "the free end of a wall");
+        assertEquals(iron, tile(look, space, corner, Direction.UP), "the upper side");
+        assertEquals(along, tile(look, space, corner.west(), Direction.NORTH), "the clear side in the corner");
+        assertEquals(along, tile(look, space, corner.north(), Direction.WEST), "the clear side of the other wall");
+        assertTrue(south.skipRendering(east, Direction.NORTH) && !south.skipRendering(Blocks.STONE.defaultBlockState(), Direction.NORTH), "a pane is drawn inside the corner");
+    }
+
+    /** Random groups of lantern glass and hearth windows: whatever goes on over an edge also comes back over it, every side has a tile, and a change is seen only by the blocks that touch it. */
+    @Test
+    void theFireOfLanternGlassAgreesOnBothSides() {
+        Random random = new Random(5);
+        JoinedBlocks.Joined look = new JoinedBlocks.Burning();
+        BlockState lantern = BuildingBlocks.LANTERN_GLASS.get().defaultBlockState();
+        List<BlockState> pieces = Stream.concat(Direction.Plane.HORIZONTAL.stream().map(way -> lantern.setValue(LanternGlassBlock.FACING, way)), Stream.of(BuildingBlocks.HEARTH_WINDOW.get().defaultBlockState(), Blocks.STONE.defaultBlockState())).toList();
+        BlockPos corner = new BlockPos(0, 64, 0);
+        int turned = 0;
+        for (int i = 0; i < 4000; i++) {
+            Space space = new Space();
+            for (int k = random.nextInt(2, 12); k > 0; k--) {
+                space.others.put(corner.offset(random.nextInt(3), random.nextInt(2), random.nextInt(3)), pieces.get(random.nextInt(pieces.size())));
+            }
+            Map<BlockPos, int[]> before = new HashMap<>();
+            for (BlockPos pos : space.others.keySet()) {
+                if (space.others.get(pos).is(Blocks.STONE)) {
+                    continue;
+                }
+                before.put(pos, fire(space, look, pos));
+                LanternGlassBlock.Joins joins = new LanternGlassBlock.Joins(at -> space.getBlockState(at), pos);
+                for (Direction face : Direction.values()) {
+                    for (Direction to : Direction.values()) {
+                        if (to.getAxis() == face.getAxis() || !joins.burns(face) || !joins.runs(face, to)) {
+                            continue;
+                        }
+                        BlockPos beside = pos.relative(to), front = beside.relative(face);
+                        boolean flat = new LanternGlassBlock.Joins(space::getBlockState, beside).burns(face) && new LanternGlassBlock.Joins(space::getBlockState, beside).runs(face, to.getOpposite());
+                        boolean out = joins.burns(to) && joins.runs(to, face), in = new LanternGlassBlock.Joins(space::getBlockState, front).burns(to.getOpposite()) && new LanternGlassBlock.Joins(space::getBlockState, front).runs(to.getOpposite(), face.getOpposite());
+                        assertTrue(flat || out || in, "the fire of " + pos + " goes on from " + face + " to " + to + " and does not come back, in " + space.others);
+                        turned += flat ? 0 : 1;
+                    }
+                }
+            }
+            BlockPos gone = List.copyOf(space.others.keySet()).get(random.nextInt(space.others.size()));
+            space.others.remove(gone);
+            before.forEach((pos, tiles) -> {
+                if (!pos.equals(gone) && Math.max(Math.abs(pos.getX() - gone.getX()), Math.abs(pos.getZ() - gone.getZ())) > 1) {
+                    assertArrayEquals(tiles, fire(space, look, pos), pos + " looks different without " + gone);
+                }
+            });
+        }
+        assertTrue(turned > 100, "only " + turned + " corners");
     }
 }

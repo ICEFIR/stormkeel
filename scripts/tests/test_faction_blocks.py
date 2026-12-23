@@ -154,7 +154,7 @@ class FactionBlockTiles(unittest.TestCase):
         mask = {p: k & 15 | sum(corner for corner, sides in ((16, 3), (32, 6), (64, 12), (128, 9)) if k & corner and k & sides == sides) for p, k in mask.items()}   # as the client counts: a corner only between two joined sides
         for name, draw in fb.JOINED.items():
             with self.subTest(name):
-                if name in self.tiles and not name.endswith("_window") and not name.startswith("petal"):   # these are framed when alone too
+                if name in self.tiles and not name.endswith("_window") and not name.startswith("petal") and name != "lantern_side":   # these are framed when alone too
                     self.assertEqual(draw(0).pixels(), self.tiles[name].pixels())
                 middle = draw(255).pixels()
                 wall = {(16 * x + i, 16 * y + j): ink for (x, y), k in mask.items() for j, row in enumerate(draw(k).pixels()) for i, ink in enumerate(row)}
@@ -163,7 +163,7 @@ class FactionBlockTiles(unittest.TestCase):
                 if name == "amberglass_pane":   # the one without a frame: only its streak in the corner differs from the middle
                     self.assertGreater(len(same), 0.8 * len(rim))
                 else:
-                    self.assertTrue(not same or name.endswith("_glow") or name in ("hearth_window", "brass_window") and len(same) < len(rim) / 2, f"the edge has a gap at {same[:3]}")
+                    self.assertTrue(not same or name.endswith("_glow") or name in ("hearth_window", "brass_window", "lantern_side") and len(same) < len(rim) / 2, f"the edge has a gap at {same[:3]}")
                 self.assertEqual([], [p for p in wall if self._depth(p, wall, near) > 13 and wall[p] != middle[p[1] % 16][p[0] % 16]][:3], "a mark lies far inside")
 
     @staticmethod

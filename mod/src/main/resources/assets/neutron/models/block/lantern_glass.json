@@ -10,7 +10,7 @@
       "render_type": "minecraft:solid",
       "textures": {
         "front": "neutron:block/hearth_window",
-        "side": "neutron:block/riveted_iron",
+        "side": "neutron:block/lantern_side",
         "pane": "neutron:block/lantern_glass",
         "particle": "neutron:block/hearth_window"
       },
@@ -56,7 +56,7 @@
       "render_type": "minecraft:translucent",
       "textures": {
         "front": "neutron:block/hearth_window",
-        "side": "neutron:block/riveted_iron",
+        "side": "neutron:block/lantern_side",
         "pane": "neutron:block/lantern_glass",
         "particle": "neutron:block/hearth_window"
       },
