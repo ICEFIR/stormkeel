@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import numpy as np
 
 import joins_table
-from ship_parts.block_grid import FITTED, LINES, Blocks, Kind, _outline
+from ship_parts.block_grid import FITTED, LINES, Blocks, Kind, _outline, reaches
 from ship_parts.block_mesh import BlockMesh
 from ship_parts.build_check import EFFECTS, PARTIAL, SIDES, SOLID, TABLE, WAYS, Machine, Moving, Pin, Placed, boxes, check, hovering, family, links, read, role, structure, surface
 from ship_parts.clearance import Matter
@@ -481,13 +481,13 @@ class BuildCheck(unittest.TestCase):
                     g.put(4 * i, 4 * j, 4 * facing, kind, shape, facing, facing % 2 == 1)
                     if shape == "stairs":  # a neighbour that bends it
                         g.put(4 * i + (1, 0, -1, 0)[facing], 4 * j + (0, 1, 0, -1)[facing], 4 * facing, kind, shape, (facing + 1) % 4, facing % 2 == 1)
-                    elif shape == "wall" or kind in ("bars", "fence"):
+                    elif shape == "wall" or shape == "own" and reaches(g.cells[4 * i, 4 * j, 4 * facing]):
                         g.put(4 * i + 1, 4 * j, 4 * facing, "iron")
         seen = Counter()
         for cell, state in g.states().items():
             b = g.cells[cell]
             seen[role(state)] += 1
-            if b.shape == "cube" or role(state) not in (SOLID, PARTIAL) or read(state)[1] == "pane":  # panes are drawn by the game's own model
+            if b.shape == "cube" or role(state) not in (SOLID, PARTIAL):
                 continue
             if b.kind in FITTED:
                 own = Blocks()

@@ -1,0 +1,9 @@
+{
+  "parent": "minecraft:block/block",
+  "loader": "neutron:thin_window",
+  "textures": {
+    "pane": "neutron:block/faeglass",
+    "edge": "neutron:block/faeglass_edge",
+    "particle": "neutron:block/faeglass_edge"
+  }
+}
