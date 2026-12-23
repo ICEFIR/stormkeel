@@ -8,7 +8,49 @@
       "grows": 0
     },
     {
+      "id": "lirabel_rose",
+      "shape": "low",
+      "light": 3,
+      "stands": "fae_soil",
+      "grows": 0
+    },
+    {
+      "id": "lirabel_blue",
+      "shape": "low",
+      "light": 3,
+      "stands": "fae_soil",
+      "grows": 0
+    },
+    {
+      "id": "lirabel_gold",
+      "shape": "low",
+      "light": 3,
+      "stands": "fae_soil",
+      "grows": 0
+    },
+    {
       "id": "rosalor",
+      "shape": "tall",
+      "light": 5,
+      "stands": "fae_soil",
+      "grows": 0
+    },
+    {
+      "id": "rosalor_pearl",
+      "shape": "tall",
+      "light": 5,
+      "stands": "fae_soil",
+      "grows": 0
+    },
+    {
+      "id": "rosalor_blue",
+      "shape": "tall",
+      "light": 5,
+      "stands": "fae_soil",
+      "grows": 0
+    },
+    {
+      "id": "rosalor_lilac",
       "shape": "tall",
       "light": 5,
       "stands": "fae_soil",
@@ -22,7 +64,49 @@
       "grows": 0
     },
     {
+      "id": "nirelot_pearl",
+      "shape": "lily",
+      "light": 4,
+      "stands": "fae_lily_waters",
+      "grows": 0
+    },
+    {
+      "id": "nirelot_blue",
+      "shape": "lily",
+      "light": 4,
+      "stands": "fae_lily_waters",
+      "grows": 0
+    },
+    {
+      "id": "nirelot_gold",
+      "shape": "lily",
+      "light": 4,
+      "stands": "fae_lily_waters",
+      "grows": 0
+    },
+    {
       "id": "alorvine",
+      "shape": "climber",
+      "light": 3,
+      "stands": "wall",
+      "grows": 0
+    },
+    {
+      "id": "alorvine_pearl",
+      "shape": "climber",
+      "light": 3,
+      "stands": "wall",
+      "grows": 0
+    },
+    {
+      "id": "alorvine_rose",
+      "shape": "climber",
+      "light": 3,
+      "stands": "wall",
+      "grows": 0
+    },
+    {
+      "id": "alorvine_lilac",
       "shape": "climber",
       "light": 3,
       "stands": "wall",
@@ -33,6 +117,160 @@
       "shape": "lantern",
       "light": 11,
       "stands": "ceiling",
+      "grows": 0
+    },
+    {
+      "id": "sorelume_pearl",
+      "shape": "lantern",
+      "light": 11,
+      "stands": "ceiling",
+      "grows": 0
+    },
+    {
+      "id": "sorelume_lilac",
+      "shape": "lantern",
+      "light": 11,
+      "stands": "ceiling",
+      "grows": 0
+    },
+    {
+      "id": "sorelume_gold",
+      "shape": "lantern",
+      "light": 11,
+      "stands": "ceiling",
+      "grows": 0
+    },
+    {
+      "id": "veralis",
+      "shape": "bell",
+      "light": 3,
+      "stands": "fae_soil",
+      "grows": 0
+    },
+    {
+      "id": "veralis_pearl",
+      "shape": "bell",
+      "light": 3,
+      "stands": "fae_soil",
+      "grows": 0
+    },
+    {
+      "id": "veralis_rose",
+      "shape": "bell",
+      "light": 3,
+      "stands": "fae_soil",
+      "grows": 0
+    },
+    {
+      "id": "veralis_lilac",
+      "shape": "bell",
+      "light": 3,
+      "stands": "fae_soil",
+      "grows": 0
+    },
+    {
+      "id": "liraspire",
+      "shape": "spire",
+      "light": 4,
+      "stands": "fae_soil",
+      "grows": 0
+    },
+    {
+      "id": "liraspire_pearl",
+      "shape": "spire",
+      "light": 4,
+      "stands": "fae_soil",
+      "grows": 0
+    },
+    {
+      "id": "liraspire_blue",
+      "shape": "spire",
+      "light": 4,
+      "stands": "fae_soil",
+      "grows": 0
+    },
+    {
+      "id": "liraspire_lilac",
+      "shape": "spire",
+      "light": 4,
+      "stands": "fae_soil",
+      "grows": 0
+    },
+    {
+      "id": "alenorb",
+      "shape": "orb",
+      "light": 5,
+      "stands": "",
+      "grows": 0
+    },
+    {
+      "id": "alenorb_rose",
+      "shape": "orb",
+      "light": 5,
+      "stands": "",
+      "grows": 0
+    },
+    {
+      "id": "alenorb_blue",
+      "shape": "orb",
+      "light": 5,
+      "stands": "",
+      "grows": 0
+    },
+    {
+      "id": "alenorb_gold",
+      "shape": "orb",
+      "light": 5,
+      "stands": "",
+      "grows": 0
+    },
+    {
+      "id": "sorefan",
+      "shape": "fan",
+      "light": 0,
+      "stands": "fae_soil",
+      "grows": 0
+    },
+    {
+      "id": "miremoss",
+      "shape": "mat",
+      "light": 1,
+      "stands": "",
+      "grows": 0
+    },
+    {
+      "id": "calireed",
+      "shape": "reed",
+      "light": 4,
+      "stands": "fae_shore",
+      "grows": 0
+    },
+    {
+      "id": "nireve",
+      "shape": "night",
+      "light": 6,
+      "stands": "fae_soil",
+      "grows": 0
+    },
+    {
+      "id": "elorgarland",
+      "shape": "garland",
+      "light": 2,
+      "stands": "",
+      "grows": 0
+    },
+    {
+      "id": "talenhedge",
+      "shape": "hedge",
+      "light": 0,
+      "stands": "",
+      "grows": 0
+    },
+    {
+      "id": "alorcrown",
+      "shape": "showpiece",
+      "light": 7,
+      "stands": "fae_soil",
       "grows": 0
     },
     {

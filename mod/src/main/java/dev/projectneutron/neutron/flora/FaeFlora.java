@@ -20,6 +20,7 @@ import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.CreativeModeTab;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.CarpetBlock;
 import net.minecraft.world.level.block.RotatedPillarBlock;
 import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.block.state.BlockBehaviour.Properties;
@@ -98,15 +99,21 @@ public final class FaeFlora {
     private static Block make(Row row) {
         int light = row.light();
         return switch (row.shape()) {
-            case "low" -> new LowFlowerBlock(row, plant(SoundType.GRASS).lightLevel(s -> light));
-            case "tall", "queen" -> new TallFaeFlowerBlock(row, plant(SoundType.GRASS).lightLevel(s -> TallFaeFlowerBlock.blooms(s) ? light : 0));
+            case "low" -> new LowFlowerBlock(row, 9, plant(SoundType.GRASS).lightLevel(s -> light));
+            case "bell", "fan" -> new LowFlowerBlock(row, 15, plant(SoundType.GRASS).lightLevel(s -> light));
+            case "night" -> new NightFlowerBlock(row, plant(SoundType.GRASS).randomTicks().lightLevel(s -> light * s.getValue(NightFlowerBlock.OPEN) / NightFlowerBlock.WIDE));
+            case "mat" -> new CarpetBlock(Properties.of().mapColor(MapColor.PLANT).strength(0.1f).sound(SoundType.MOSS_CARPET).pushReaction(PushReaction.DESTROY).lightLevel(s -> light));
+            case "reed" -> new ReedBlock(row, plant(SoundType.WET_GRASS).lightLevel(s -> TallFaeFlowerBlock.blooms(s) ? light : 0));
+            case "orb" -> new Block(leaves().lightLevel(s -> light));
+            case "hedge" -> new HedgeBlock(leaves());
+            case "garland" -> new GarlandBlock(plant(SoundType.VINE).lightLevel(s -> light));
+            case "tall", "queen", "spire", "showpiece" -> new TallFaeFlowerBlock(row, plant(SoundType.GRASS).lightLevel(s -> TallFaeFlowerBlock.blooms(s) ? light : 0));
             case "lily" -> new FaeLilyBlock(row, plant(SoundType.LILY_PAD).lightLevel(s -> s.getValue(FaeLilyBlock.FORM) == FaeLilyBlock.Form.BLOOM ? light : 0));
             case "climber" -> new ClimbingFlowerBlock(plant(SoundType.VINE).lightLevel(s -> light));
             case "lantern" -> new HangingLanternBlock(plant(SoundType.CAVE_VINES).lightLevel(s -> s.getValue(HangingLanternBlock.TIP) ? light : 0));
             case "bark" -> new RotatedPillarBlock(wood());
             case "bough" -> new BoughBlock(wood().noOcclusion());
-            case "tier" -> new CrownBlock(Properties.of().mapColor(MapColor.WARPED_NYLIUM).strength(0.2f).sound(SoundType.CHERRY_LEAVES).noOcclusion().ignitedByLava().lightLevel(s -> light)
-                .isValidSpawn((s, l, p, type) -> false).isSuffocating((s, l, p) -> false).isViewBlocking((s, l, p) -> false));
+            case "tier" -> new CrownBlock(leaves().lightLevel(s -> light));
             case "crystal" -> new LightCrystalBlock(row, plant(SoundType.AMETHYST_CLUSTER).randomTicks().lightLevel(s -> light * s.getValue(LightCrystalBlock.AGE) / LightCrystalBlock.RIPE));
             default -> throw new IllegalStateException(TABLE + " has a shape without a block: " + row.shape());
         };
@@ -114,6 +121,11 @@ public final class FaeFlora {
 
     private static Properties plant(SoundType sound) {
         return Properties.of().mapColor(MapColor.PLANT).noCollission().noOcclusion().instabreak().sound(sound).pushReaction(PushReaction.DESTROY);
+    }
+
+    private static Properties leaves() {
+        return Properties.of().mapColor(MapColor.WARPED_NYLIUM).strength(0.2f).sound(SoundType.CHERRY_LEAVES).noOcclusion().ignitedByLava()
+            .isValidSpawn((s, l, p, type) -> false).isSuffocating((s, l, p) -> false).isViewBlocking((s, l, p) -> false);
     }
 
     private static Properties wood() {

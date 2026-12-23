@@ -10,17 +10,20 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 
 /** A flower one block high, on earth, moss or our pearl stone. */
 class LowFlowerBlock extends BushBlock implements GrowsMore {
-    private static final VoxelShape SHAPE = box(1, 0, 1, 15, 9, 15);
+    private final int height;
+    private final VoxelShape shape;
     private final FaeFlora.Row row;
 
-    LowFlowerBlock(FaeFlora.Row row, Properties properties) {
+    LowFlowerBlock(FaeFlora.Row row, int height, Properties properties) {
         super(properties);
         this.row = row;
+        this.height = height;
+        this.shape = box(1, 0, 1, 15, height, 15);
     }
 
     @Override
     protected MapCodec<? extends LowFlowerBlock> codec() {
-        return simpleCodec(p -> new LowFlowerBlock(row, p));
+        return simpleCodec(p -> new LowFlowerBlock(row, height, p));
     }
 
     @Override
@@ -30,6 +33,6 @@ class LowFlowerBlock extends BushBlock implements GrowsMore {
 
     @Override
     protected VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
-        return SHAPE;
+        return shape;
     }
 }
