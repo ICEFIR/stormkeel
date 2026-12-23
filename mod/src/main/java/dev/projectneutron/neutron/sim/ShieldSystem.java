@@ -111,6 +111,8 @@ final class ShieldSystem {
         boolean isMade;
         /** The body round all of her, its middle counted from the ship's corner; null before the first. */
         @Nullable ShieldBody body;
+        /** The same as what a shot is asked about. */
+        @Nullable Target oval;
         /** From a place aboard, counted from the ship's corner, to the same in its level. */
         final Vec3i offset;
 
@@ -207,11 +209,7 @@ final class ShieldSystem {
      * @param center of its block or, for a ship, of her oval; the body is counted from there
      * @param one    null for a ship
      */
-    private record Target(int number, Space space, Vec3 center, ShieldBody body, @Nullable Shield one) {
-        static Target ship(Space space) {
-            return new Target(space.number, space, space.body.middle().add(Vec3.atLowerCornerOf(space.offset)), new ShieldBody(Vec3.ZERO, space.body.half()), null);
-        }
-    }
+    private record Target(int number, Space space, Vec3 center, ShieldBody body, @Nullable Shield one) {}
 
     /** One target a shot may meet, the flight in the world, and how it looks from there, see {@link ShieldWay}. */
     private record Path(Target target, Vec3 start, Vec3 end, Vec3[] seen) {}
@@ -546,6 +544,19 @@ final class ShieldSystem {
         }
     }
 
+    /**
+     * Before anybody asks about shields between two ticks: who waited gets the place that became free, and a ship that has just come has
+     * her body. So what is asked, and what Rust is told before it, fit together.
+     */
+    private void makeReady(ServerLevel level) {
+        freed = readmit(waiting, changed, freed);
+        for (Space space : spaces.values()) {
+            if (space.level == level && space.isShip() && space.body == null && space.shields.stream().anyMatch(ShieldSystem::isRoundShip) && Ships.get().byId(level, space.shipId) instanceof Ships.Ship ship) {
+                shape(space, ship);
+            }
+        }
+    }
+
     private static boolean isRoundShip(Shield shield) {
         return shield.space.isShip() && shield.source.maker() == ShieldSource.Maker.PROJECTOR && shield.source.isActive();
     }
@@ -556,6 +567,7 @@ final class ShieldSystem {
         ship.eachColumn((x, z, low, high) -> outline.add(x - corner.getX(), z - corner.getZ(), low - corner.getY(), high - corner.getY()));
         if (!outline.isEmpty()) {
             space.body = ShieldFit.around(outline);
+            space.oval = new Target(space.number, space, space.body.middle().add(Vec3.atLowerCornerOf(corner)), new ShieldBody(Vec3.ZERO, space.body.half()), null);
             space.shields.forEach(this::wear);
         }
     }
@@ -683,7 +695,8 @@ final class ShieldSystem {
 
     private @Nullable Dome dome(Shield s) {
         ShieldSource p = s.source;
-        return !p.isActive() || waiting.contains(s) ? null : new Dome(
+        boolean hasNoBodyYet = s.space.body == null && isRoundShip(s);
+        return !p.isActive() || waiting.contains(s) || hasNoBodyYet ? null : new Dome(
             s.id, s.space.shipId, s.space.aboard(s.block), s.body, p.shieldType(), p.people(), s.placed ? s.step : p.charge().step()
         );
     }
@@ -902,8 +915,7 @@ final class ShieldSystem {
         for (Path path : flight.guards) {
             double entry = ShieldWay.entry(path.seen, path.target.body);
             Shield one = path.target.one;
-            boolean isUp = one == null ? mayStand(path.target.space) : byId.get(one.id) == one && !waiting.contains(one) && !isDown(manager.bridge(), one);
-            if (entry <= best && isUp) {
+            if (entry <= best && (one == null ? path.target.space.shields.stream().anyMatch(s -> isRoundShip(s) && stands(s)) : stands(one))) {
                 first = path;
                 best = entry;
             }
@@ -928,6 +940,7 @@ final class ShieldSystem {
             return false;
         }
         ServerLevel level = (ServerLevel) entity.level();
+        makeReady(level);
         for (Space space : spaces.values()) {
             if (space.level == level && !space.shields.isEmpty()) {
                 space.motion = ShipMotion.of(level, space.shipId);
@@ -967,11 +980,8 @@ final class ShieldSystem {
         near.clear();
         if (space.isShip()) {
             addNear(space.shields, from, to, reach);
-            if (space.body != null && mayStand(space)) {
-                Target ship = Target.ship(space);
-                if (comesNear(ship.center, ship.body, from, to, reach)) {
-                    near.add(ship);
-                }
+            if (space.oval != null && comesNear(space.oval.center, space.oval.body, from, to, reach) && mayStand(space)) {
+                near.add(space.oval);
             }
             return;
         }
@@ -1145,14 +1155,12 @@ final class ShieldSystem {
         Vec3 middle = Ships.get().inWorld(level, explosion.center());
         ShieldCommands out = bridge.shieldsNow();
         held.clear();
+        makeReady(level);
         boolean open = false;
         for (Space space : spaces.values()) {
             ShipMotion motion = space.level != level || space.shields.isEmpty() ? null : ShipMotion.of(level, space.shipId);
             if (motion == null) {
                 continue;
-            }
-            if (space.body == null && space.shields.stream().anyMatch(ShieldSystem::isRoundShip) && Ships.get().byId(level, space.shipId) instanceof Ships.Ship ship) {
-                shape(space, ship); // she came in this very tick
             }
             Vec3 local = motion.onShipAt(middle, 0.0);
             findNear(space, local, local, reach);
@@ -1189,6 +1197,12 @@ final class ShieldSystem {
                 }
             }
         }
+    }
+
+    /** Whether it stood after the last call to Rust, whatever is to be told next. */
+    private boolean stands(Shield shield) {
+        int at = byId.get(shield.id) == shield && shield.placed ? manager.bridge().mirrorIndex(shield.id) : -1;
+        return at >= 0 && manager.bridge().mirrorStrength(at) > 0.0f;
     }
 
     /** Whether it surely stops nothing: Rust has it, nothing about it waits to be sent, and it is broken or empty. */

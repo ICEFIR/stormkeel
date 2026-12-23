@@ -16,6 +16,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /** Shots at the shield of a ship that turns, decided by Rust. The shield is a ball of 7.5 blocks. */
 class ShieldWayTest {
     private static final double RADIUS = 7.5;
+    private static final int SHIP = 2;
     private static final ShieldBody BALL = ShieldBody.ball(RADIUS);
     private static final Vec3 ON_AXIS = new Vec3(0.5, 0.5, 0.5);
 
@@ -32,7 +33,7 @@ class ShieldWayTest {
     private static NativeSimBridge.SimEvent decide(Vec3[] seen, ShieldBody body) {
         try (NativeSimBridge bridge = new NativeSimBridge(8192, 8192)) {
             ShieldCommands out = bridge.shields();
-            out.place(1, 1, true, BlockPos.ZERO, ShieldSource.Maker.PROJECTOR, NativeSimBridge.SHIELD_TYPE_BALANCED_HEX);
+            out.place(1, SHIP, true, BlockPos.ZERO, ShieldSource.Maker.PROJECTOR, NativeSimBridge.SHIELD_TYPE_BALANCED_HEX);
             out.restore(1, 1.0f, 1.0f, 0.0f, 0.0f, false);
             if (!body.isBall()) {
                 out.body(1, body);
@@ -41,7 +42,7 @@ class ShieldWayTest {
             int pieces = seen.length - 1;
             for (int i = 0; i < pieces; i++) {
                 out.part((float) i / pieces, (float) (i + 1) / pieces);
-                out.path(1, seen[i], seen[i + 1]);
+                out.path(body.isBall() ? 1 : SHIP, seen[i], seen[i + 1]); // the oval is asked for by the ship's number
             }
             bridge.stepTick(1L, 0.0f, NativeSimBridge.FLAG_COMMANDS_ONLY);
             NativeSimBridge.SimEvent first = bridge.readEvent(0);
@@ -122,13 +123,14 @@ class ShieldWayTest {
                     first = time;
                 }
             }
-            Vec3[] seen = ShieldWay.seen(motion, oval, ON_AXIS, start, end);
+            ShieldBody fromItsMiddle = new ShieldBody(Vec3.ZERO, oval.half());
+            Vec3[] seen = ShieldWay.seen(motion, fromItsMiddle, ON_AXIS.add(oval.middle()), start, end);
             NativeSimBridge.SimEvent hit = decide(seen, oval);
             assertEquals(first > 0.0 && first <= 1.0, hit != null, "run " + run + ": " + first);
             if (hit != null) {
                 hits++;
                 assertEquals(first, hit.shieldHitTime(), 2.0e-3);
-                assertEquals(ShieldWay.entry(seen, oval), hit.shieldHitTime(), 1.0e-5);
+                assertEquals(ShieldWay.entry(seen, fromItsMiddle), hit.shieldHitTime(), 1.0e-5);
                 Vec3 at = new Vec3(hit.posX() - 0.5, hit.posY() - 0.5, hit.posZ() - 0.5);
                 assertEquals(0.0, oval.gap(at), 0.01);
                 assertTrue(ShieldWay.inWorld(motion, oval, ON_AXIS, at, hit.shieldHitTime()).distanceTo(start.lerp(end, hit.shieldHitTime())) < 0.02);
