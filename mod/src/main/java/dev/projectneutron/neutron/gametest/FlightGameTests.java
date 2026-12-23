@@ -51,7 +51,7 @@ public final class FlightGameTests {
 
     private FlightGameTests() {}
 
-    /** It gets through one light block and not through the second. */
+    /** It gets through two light blocks and not through the third. */
     @GameTest(template = "empty", batch = "flight_wall", timeoutTicks = 200)
     public static void aShellBreaksWhatItGetsThrough(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
@@ -65,8 +65,8 @@ public final class FlightGameTests {
             helper.assertTrue(results.size() == 1 && results.getFirst().flew() && results.getFirst().push() > 0.0f, "it must fly and push its gun: " + results);
             helper.assertTrue(inTheAir() == 1 && level.getBlockState(wall.getFirst()).is(Blocks.GLASS), "it is on its way");
         }).thenWaitUntil(() -> landed(helper)).thenExecute(() -> {
-            helper.assertTrue(level.getBlockState(wall.get(0)).isAir(), "the first block must break");
-            helper.assertTrue(level.getBlockState(wall.get(1)).is(Blocks.GLASS), "the second must stop it");
+            helper.assertTrue(level.getBlockState(wall.get(0)).isAir() && level.getBlockState(wall.get(1)).isAir(), "two blocks must break");
+            helper.assertTrue(level.getBlockState(wall.get(2)).is(Blocks.GLASS), "the third must stop it");
             clear(level, wall);
         }).thenSucceed();
     }
@@ -130,14 +130,14 @@ public final class FlightGameTests {
     public static void theSecondShellGoesThroughTheHole(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos muzzle = helper.absolutePos(new BlockPos(0, 60, 0));
-        List<BlockPos> wall = List.of(muzzle.east(12), muzzle.east(13), muzzle.east(14));
+        List<BlockPos> wall = List.of(muzzle.east(12), muzzle.east(13), muzzle.east(14), muzzle.east(15), muzzle.east(16));
         ticking(helper, muzzle).thenExecute(() -> {
             wall.forEach(at -> level.setBlockAndUpdate(at, GLASS));
             fire(level, muzzle, new Vec3(1.0, 0.0, 0.0), DECK_GUN, null);
             fire(level, muzzle, new Vec3(1.0, 0.0, 0.0), DECK_GUN, null);
         }).thenExecuteAfter(1, () -> landed(helper, 2)).thenWaitUntil(() -> landed(helper)).thenExecute(() -> {
-            helper.assertTrue(level.getBlockState(wall.get(0)).isAir() && level.getBlockState(wall.get(1)).isAir(), "each must break one block");
-            helper.assertTrue(level.getBlockState(wall.get(2)).is(Blocks.GLASS), "neither gets farther");
+            helper.assertTrue(wall.stream().limit(4).allMatch(at -> level.getBlockState(at).isAir()), "each must break two blocks");
+            helper.assertTrue(level.getBlockState(wall.get(4)).is(Blocks.GLASS), "neither gets farther");
             clear(level, wall);
         }).thenSucceed();
     }
@@ -215,7 +215,7 @@ public final class FlightGameTests {
     public static void aFullSkyOfShells(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos muzzle = helper.absolutePos(new BlockPos(0, 60, 0));
-        List<BlockPos> wall = BlockPos.betweenClosedStream(muzzle.offset(40, -16, -16), muzzle.offset(41, 15, 15)).map(BlockPos::immutable).toList();
+        List<BlockPos> wall = BlockPos.betweenClosedStream(muzzle.offset(40, -16, -16), muzzle.offset(42, 15, 15)).map(BlockPos::immutable).toList();
         List<Launch.Result> results = new ArrayList<>();
         List<Long> micros = new ArrayList<>();
         ticking(helper, muzzle).thenExecute(() -> {
@@ -235,7 +235,7 @@ public final class FlightGameTests {
             long left = wall.stream().filter(at -> level.getBlockState(at).is(Blocks.GLASS)).count();
             NeutronMod.LOGGER.info("1024 shells in the air took, in us for each tick: {}; {} blocks of glass are left", micros, left);
             // A shell falls by half a block on its way, so a few meet a hole that another one made.
-            helper.assertTrue(left > 900 && left < 1124, "each must break about one block, " + left + " of 2048 are left");
+            helper.assertTrue(left > 900 && left < 1124, "each must break about two blocks, " + left + " of 3072 are left");
             long[] sorted = micros.stream().mapToLong(Long::longValue).sorted().toArray();
             helper.assertTrue(sorted[sorted.length / 2] < 10_000L, "too slow, in us for each tick: " + Arrays.toString(sorted));
             wall.forEach(at -> level.setBlock(at, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS));
@@ -300,7 +300,7 @@ public final class FlightGameTests {
             level.setBlockAndUpdate(at, NeutronBlocks.DECK_GUN.get().defaultBlockState().setValue(DeckGunBlock.FACING, Direction.SOUTH));
             player.setPos(at.getX() + 0.5, at.getY() + 1.0, at.getZ() + 0.5);
             use(level, at, player, ItemStack.EMPTY);
-            player.setYRot(175.0f);
+            player.setYHeadRot(175.0f);
             player.setXRot(-85.0f);
         }).thenExecuteAfter(10, () -> {
             float side = gun(level, at).aim().side();
@@ -308,7 +308,7 @@ public final class FlightGameTests {
         }).thenExecuteAfter(turning, () -> {
             GunAim aim = gun(level, at).aim();
             helper.assertTrue(aim.side() == gun.traverse() && aim.up() == gun.highest(), "it must stop at its limits, not at " + aim);
-            player.setYRot(0.0f);
+            player.setYHeadRot(0.0f);
             player.setXRot(85.0f);
         }).thenExecuteAfter(turning, () -> {
             GunAim aim = gun(level, at).aim();

@@ -64,6 +64,9 @@ final class ShellRenderer {
         boolean over;
         int waits;
         int ticks;
+        /** How far it has come, in blocks, one tick ago and now. */
+        double flownBefore;
+        double flown;
 
         Shell(Vec3 at, Vec3 speed) {
             this.before = at;
@@ -138,6 +141,13 @@ final class ShellRenderer {
             return false;
         }
         shell.before = shell.at;
+        shell.flownBefore = shell.flown;
+        boolean goesOn = move(shell);
+        shell.flown += shell.at.distanceTo(shell.before);
+        return goesOn;
+    }
+
+    private static boolean move(Shell shell) {
         if (shell.told != null) {
             shell.at = shell.told;
             shell.told = null;
@@ -208,6 +218,10 @@ final class ShellRenderer {
         MultiBufferSource.BufferSource buffers = mc.renderBuffers().bufferSource();
         PoseStack pose = event.getPoseStack();
         for (Shell shell : SHELLS.values()) {
+            double flown = shell.flownBefore + (shell.flown - shell.flownBefore) * partial;
+            if (flown < BARREL) {
+                continue; // still in the gun
+            }
             Vec3 at = shell.before.lerp(shell.at, partial).subtract(eye);
             float yaw = (float) Math.toDegrees(Math.atan2(shell.speed.x, shell.speed.z));
             float up = (float) Math.toDegrees(Math.atan2(shell.speed.y, shell.speed.horizontalDistance()));
@@ -216,7 +230,7 @@ final class ShellRenderer {
             pose.mulPose(Axis.YP.rotationDegrees(yaw));
             pose.mulPose(Axis.XP.rotationDegrees(-up));
             if (shell.waits == 0) {
-                trail(buffers.getBuffer(RenderType.lightning()), pose.last().pose(), Math.min(TRAIL, (shell.ticks + partial) * TRAIL));
+                trail(buffers.getBuffer(RenderType.lightning()), pose.last().pose(), (float) Math.min(TRAIL, flown - BARREL));
             }
             pose.translate(-0.5f, -0.5f, -0.5f);
             mc.getBlockRenderer().getModelRenderer().renderModel(
