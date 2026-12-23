@@ -6,7 +6,8 @@
 It finds exactly the tests that `python -m unittest discover -s scripts/tests` finds. One class stays in one process, so
 what it builds once is still built once. Only a long class that prepares nothing of its own is spread test by test.
 The longest go first, by the times of earlier runs, which lie beside git's own files and so serve every worktree.
-A file that puts its tests together itself (`load_tests`) is refused: a test is handed out by its name alone.
+The word `load_tests` is refused anywhere under the folder: a test is handed out by its name, so no file may put its
+tests together itself.
 Prints failures and a summary. Ends with 1 if a test fails, does not run, or a process does not end well.
 """
 from __future__ import annotations
@@ -90,20 +91,42 @@ def find(folder: Path, names: list[str]) -> dict:
             whole = any(hasattr(module, f) for f in ("setUpModule", "tearDownModule"))
             free = not whole and all(getattr(cls, f).__func__ is getattr(unittest.TestCase, f).__func__ for f in FIXTURES)
             groups[cls.__module__, "" if whole else cls.__qualname__, free].append(t.id())
-    ours = {type(t).__module__ for t in found} | {p.stem for p in folder.glob("test*.py")}
-    return {"groups": [(free, ids) for (_, _, free), ids in groups.items()], "broken": broken, "own": sorted(n for n in ours if hasattr(sys.modules.get(n), "load_tests"))}
+    return {"groups": [(free, ids) for (_, _, free), ids in groups.items()], "broken": broken}
 
 
-def end(worker: subprocess.Popen) -> None:
-    """End a process with all that it has started."""
+def end_tree(pid: int) -> None:
+    """End a process that `start` has started, with all that it has started itself."""
     if os.name == "nt":
-        subprocess.run(["taskkill", "/T", "/F", "/PID", str(worker.pid)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     else:
         try:
-            os.killpg(worker.pid, signal.SIGKILL)  # it leads a group of its own
+            os.killpg(pid, signal.SIGKILL)
         except ProcessLookupError:
             pass
-    worker.kill()
+
+
+def start(*args: str) -> subprocess.Popen:
+    """This script again, as the leader of a group of its own. It ends with its group when its input closes too early."""
+    return subprocess.Popen([sys.executable, __file__, *args], cwd=ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8", process_group=None if os.name == "nt" else 0)
+
+
+def search(folder: Path, names: list[str]) -> tuple[int, dict | None]:
+    """The tests, found by a process of its own: what a test file does to its process must not reach the verdict."""
+    finder = start("--find", str(folder), *names)
+    try:
+        said = finder.stdout.read()
+        code = finder.wait()
+    except BaseException:
+        end_tree(finder.pid)
+        finder.wait()
+        raise
+    finally:
+        finder.stdin.close()
+        finder.stdout.close()
+    try:
+        return code, json.loads(said)
+    except ValueError:
+        return code, None
 
 
 # --- one process ---
@@ -140,17 +163,37 @@ def listen(asked: IO[str], units_: queue.Queue, busy: threading.Event) -> None:
         busy.set()
         units_.put(line)
     if busy.is_set():
-        if os.name != "nt":
-            os.killpg(0, signal.SIGKILL)
+        end_tree(os.getpid())
         os._exit(1)
     units_.put(None)
 
 
+def own_ends() -> tuple[int, int]:
+    """Input and output for this process alone. The tests and their children read nothing, and print to the errors."""
+    ends = os.dup(0), os.dup(1)
+    os.dup2(os.open(os.devnull, os.O_RDONLY), 0)
+    os.dup2(2, 1)
+    return ends
+
+
+def answer_find(folder: Path, names: list[str]) -> None:
+    asked, answers = own_ends()
+
+    def watch() -> None:
+        os.read(asked, 1)  # nothing is ever sent: this returns when the runner is gone
+        end_tree(os.getpid())
+        os._exit(1)
+
+    threading.Thread(target=watch, daemon=True).start()
+    found = json.dumps(find(folder, names))
+    with os.fdopen(answers, "w", encoding="utf-8") as out:
+        out.write(found)
+
+
 def work(folder: Path) -> None:
     """Read one unit a line, answer one line. What the tests and their children print goes to a file of this process."""
-    asked, answers = os.fdopen(os.dup(0), encoding="utf-8"), os.fdopen(os.dup(1), "w", encoding="utf-8")
-    nothing = os.open(os.devnull, os.O_RDONLY)
-    os.dup2(nothing, 0)
+    ends = own_ends()
+    asked, answers = os.fdopen(ends[0], encoding="utf-8"), os.fdopen(ends[1], "w", encoding="utf-8")
     units_, busy = queue.Queue(), threading.Event()
     threading.Thread(target=listen, args=(asked, units_, busy), daemon=True).start()
     as_discover(folder)
@@ -191,15 +234,15 @@ class Run:
                     break
                 unit = self.waiting.pop()
                 if worker is None:
-                    worker = subprocess.Popen([sys.executable, __file__, "--worker", str(self.folder)], cwd=ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8", process_group=None if os.name == "nt" else 0)
+                    worker = start("--worker", str(self.folder))
                     self.processes.add(worker)
             try:
                 worker.stdin.write(json.dumps(unit) + "\n")
                 worker.stdin.flush()
                 answer = json.loads(worker.stdout.readline())
             except (OSError, ValueError):
-                end(worker)
-                why = f"its process ended with {worker.wait()} and gave no result; it had to run: {', '.join(unit)}"
+                end_tree(worker.pid)
+                why = f"its process ended with {self.gone(worker)} and gave no result; it had to run: {', '.join(unit)}"
                 answer, worker = {"ran": [], "times": {}, "spent": 0.0, "bad": [("ERROR", unit[0], why)], "said": "", "skipped": [], "memory": 0.0}, None
             with self.lock:
                 self.answers.append((unit, answer))
@@ -207,18 +250,24 @@ class Run:
                     show(answer)
         if worker is not None:
             worker.stdin.close()
-            code = worker.wait()
+            code = self.gone(worker)
             with self.lock:
                 if code and not self.over:  # something went wrong after its last test, as an `atexit` can
                     answer = {"ran": [], "times": {}, "spent": 0.0, "bad": [("ERROR", "the end of a process", f"it ended with {code}, after all its tests")], "said": "", "skipped": [], "memory": 0.0}
                     self.answers.append(([], answer))
                     show(answer)
 
+    def gone(self, worker: subprocess.Popen) -> int:
+        code = worker.wait()
+        with self.lock:
+            self.processes.discard(worker)  # its number may soon belong to somebody else
+        return code
+
     def stop(self) -> None:
         with self.lock:
             self.over = True
             for p in self.processes:
-                end(p)
+                end_tree(p.pid)
 
 
 def show(answer: dict) -> None:
@@ -237,15 +286,16 @@ def main() -> int:
     if args.jobs < 1:
         p.error("at least one process is needed")
     signal.signal(signal.SIGTERM, signal.default_int_handler)  # a stopped gate leaves no process behind
-    start = time.perf_counter()
-    # The runner itself never loads a test file: what such a file does to its process must not reach the verdict.
-    with tempfile.TemporaryDirectory() as td:
-        answer = Path(td) / "found.json"
-        code = subprocess.run([sys.executable, __file__, "--find", str(args.folder), str(answer), *args.tests], cwd=ROOT).returncode
-        try:
-            found = json.loads(answer.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            found = None
+    since = time.perf_counter()
+    own = sorted(str(f.relative_to(args.folder)) for f in args.folder.rglob("*.py") if b"load_tests" in f.read_bytes())
+    if own:
+        print(f"run_tests: `load_tests` is not allowed here, but stands in {', '.join(own)}", file=sys.stderr)
+        return 1
+    try:
+        code, found = search(args.folder, args.tests)
+    except KeyboardInterrupt:
+        print("run_tests: stopped", file=sys.stderr)
+        return 130
     if code or found is None:
         print(f"run_tests: the search for the tests ended with {code}{'' if found else ' and found nothing'}", file=sys.stderr)
         return 1
@@ -253,8 +303,8 @@ def main() -> int:
     for test, why in broken:
         show({"bad": [("ERROR", test, why)], "said": ""})
     twice = sorted(i for i, n in Counter(tests).items() if n > 1)
-    if found["own"] or twice:
-        print(f"run_tests: these files put their tests together themselves, and this runner cannot: {', '.join(found['own'])}" if found["own"] else f"run_tests: found twice: {', '.join(twice)}", file=sys.stderr)
+    if twice:
+        print(f"run_tests: found twice: {', '.join(twice)}", file=sys.stderr)
         return 1
     if not tests:
         print("run_tests: no tests found", file=sys.stderr)
@@ -289,7 +339,7 @@ def main() -> int:
     print("Slowest: " + ", ".join(f"{i.split('.', 1)[1]} {s:.0f} s" for s, i in slow))
     for i, why in skipped:
         print(f"skipped: {i}: {why}")
-    print(f"Found {len(tests) + len(broken)} tests, ran {len(ran)} in {time.perf_counter() - start:.0f} s ({sum(a['spent'] for a in answers):.0f} s of work, {len(threads)} processes of up to {max((a['memory'] for a in answers), default=0):.1f} GB), skipped {len(skipped)}")
+    print(f"Found {len(tests) + len(broken)} tests, ran {len(ran)} in {time.perf_counter() - since:.0f} s ({sum(a['spent'] for a in answers):.0f} s of work, {len(threads)} processes of up to {max((a['memory'] for a in answers), default=0):.1f} GB), skipped {len(skipped)}")
     print("OK" if not bad and not missing else f"FAILED ({bad + len(missing)})")
     return int(bool(bad or missing))
 
@@ -298,6 +348,6 @@ if __name__ == "__main__":
     if sys.argv[1:2] == ["--worker"]:
         work(Path(sys.argv[2]))
     elif sys.argv[1:2] == ["--find"]:
-        Path(sys.argv[3]).write_text(json.dumps(find(Path(sys.argv[2]), sys.argv[4:])), encoding="utf-8")
+        answer_find(Path(sys.argv[2]), sys.argv[3:])
     else:
         sys.exit(main())

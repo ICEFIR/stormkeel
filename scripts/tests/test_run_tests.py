@@ -94,22 +94,32 @@ class RunTests(unittest.TestCase):
                 self.assertRegex(done.stdout, r"FAILED \(1\)\s*$")
                 self.assertIn("ran 4" if name in ("class", "import", "dies") else "ran 5", done.stdout)  # the others still ran
 
-    def test_a_file_that_puts_its_tests_together_itself_is_refused(self) -> None:
-        self.write("test_own", """
+    def test_a_file_or_package_that_puts_its_tests_together_itself_is_refused(self) -> None:
+        word = "load" + "_tests"  # in two parts: the runner refuses the whole word in this file too
+        (self.folder / "cases").mkdir()
+        self.write("cases/checks", """
             import unittest
-            class Own(unittest.TestCase):
+            class Example(unittest.TestCase):
                 value = True
                 def test_configured(self): self.assertTrue(self.value)
-            def load_tests(loader, tests, pattern):
-                case = Own("test_configured")
-                case.value = False
-                return unittest.TestSuite([case])
         """)
-        for names in (), ("test_own",):
-            done = self.run_it(*names)
-            self.assertEqual(done.returncode, 1, done.stdout)
-            self.assertRegex(done.stderr, "put their tests together themselves.*test_own")
-        (self.folder / "test_own.py").unlink()
+        for file in "cases/__init__", "test_own":
+            self.write(file, f"""
+                import unittest
+                def {word}(loader, tests, pattern):
+                    from cases.checks import Example
+                    case = Example("test_configured")
+                    case.value = False
+                    return unittest.TestSuite([case])
+            """)
+            for names in (), (file.split("/")[0],):
+                with self.subTest(file, names=names):
+                    done = self.run_it(*names)
+                    self.assertEqual(done.returncode, 1, done.stdout)
+                    self.assertIn(f"stands in {file}.py", done.stderr)
+            self.write(file, "")
+
+    def test_a_test_that_is_found_twice_is_refused(self) -> None:
         done = self.run_it("test_good.First", "test_good.First.test_a")
         self.assertEqual(done.returncode, 1, done.stdout)
         self.assertIn("found twice: test_good.First.test_a", done.stderr)
@@ -124,9 +134,9 @@ class RunTests(unittest.TestCase):
         sys.path.insert(0, str(ROOT / "scripts"))
         self.addCleanup(sys.path.remove, str(ROOT / "scripts"))
         import run_tests
-        find = subprocess.run([sys.executable, str(RUNNER), "--find", str(self.folder), str(self.folder / "found.json")], timeout=60)
-        self.assertEqual(find.returncode, 0)
-        groups = json.loads((self.folder / "found.json").read_text())["groups"]
+        code, found = run_tests.search(self.folder, [])
+        self.assertEqual(code, 0)
+        groups = found["groups"]
         x, y, a, b = "test_long.Free.test_x", "test_long.Free.test_y", "test_good.First.test_a", "test_good.First.test_b"
         self.assertIn([x, y], run_tests.units(groups, {}))
         self.assertEqual(run_tests.units(groups, {x: 20, y: 25, a: 40, b: 40})[:3], [[a, b], [y], [x]])
@@ -153,31 +163,36 @@ class RunTests(unittest.TestCase):
 
     @unittest.skipIf(os.name == "nt", "Windows ends a process without a signal")
     def test_a_stopped_or_killed_run_leaves_no_process_behind(self) -> None:
-        self.write("test_slow", """
+        waits = """
             import os, pathlib, subprocess, sys, unittest
+            def wait():
+                here = pathlib.Path(__file__).parent
+                child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(100)"])
+                (here / "pids.new").write_text(f"{os.getpid()} {child.pid}"); (here / "pids.new").rename(here / "pids")
+                child.wait()
+        """
+        in_a_test = """
             class Slow(unittest.TestCase):
-                def test_it(self):
-                    here = pathlib.Path(__file__).parent
-                    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(100)"])
-                    (here / "pids.new").write_text(f"{os.getpid()} {child.pid}"); (here / "pids.new").rename(here / "pids")
-                    child.wait()
-        """)
-        for how, code in (signal.SIGTERM, 130), (signal.SIGKILL, -signal.SIGKILL):
-            with self.subTest(how.name):
-                run = subprocess.Popen([sys.executable, str(RUNNER), "--folder", str(self.folder)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                self.addCleanup(run.wait)
-                self.addCleanup(run.kill)
-                end = time.monotonic() + 60
-                while not (self.folder / "pids").exists():
-                    self.assertLess(time.monotonic(), end)
-                    time.sleep(0.05)
-                left = [int(n) for n in (self.folder / "pids").read_text().split()]
-                (self.folder / "pids").unlink()
-                run.send_signal(how)
-                self.assertEqual(run.wait(30), code)
-                while left := [n for n in left if alive(n)]:
-                    self.assertLess(time.monotonic(), end, f"still running: {left}")
-                    time.sleep(0.05)
+                def test_it(self): wait()
+        """
+        for where, text in ("in a test", waits + in_a_test), ("in the search", waits + "    wait()\n"):
+            self.write("test_slow", text)
+            for how, code in (signal.SIGTERM, 130), (signal.SIGKILL, -signal.SIGKILL):
+                with self.subTest(where, how=how.name):
+                    run = subprocess.Popen([sys.executable, str(RUNNER), "--folder", str(self.folder)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    self.addCleanup(run.wait)
+                    self.addCleanup(run.kill)
+                    end = time.monotonic() + 60
+                    while not (self.folder / "pids").exists():
+                        self.assertLess(time.monotonic(), end)
+                        time.sleep(0.05)
+                    left = [int(n) for n in (self.folder / "pids").read_text().split()]
+                    (self.folder / "pids").unlink()
+                    run.send_signal(how)
+                    self.assertEqual(run.wait(30), code)
+                    while left := [n for n in left if alive(n)]:
+                        self.assertLess(time.monotonic(), end, f"still running: {left}")
+                        time.sleep(0.05)
 
 
 if __name__ == "__main__":
