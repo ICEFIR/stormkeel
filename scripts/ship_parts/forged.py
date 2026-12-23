@@ -12,6 +12,7 @@ import numpy as np
 
 import faction_blocks as fb
 from faction_blocks import CREST, TEMPER, Tile  # noqa: F401  (the ships ask here for them)
+from ship_parts.block_grid import EAST, WEST
 from ship_parts.game_textures import SIDES
 
 
@@ -42,9 +43,10 @@ def _add(a, b, k: int = 1):
     return tuple(x + k * y for x, y in zip(a, b))
 
 
-def around(cells: dict, at, out, right, down, axis: int = 0) -> int:
+def around(cells: dict, at, out, right, down) -> int:
     """The eight neighbours a face runs on into, as bits in the order of `faction_blocks`; places and ways in the ship's axes."""
     kind = cells[at].kind.partition(" ")[0]
+    axis = 0 if cells[at].facing in (EAST, WEST) else 1
     mine = JOINED[kind]
     same = lambda c: (b := cells.get(c)) is not None and (k := JOINED.get(b.kind.partition(" ")[0])) is not None and k.group == mine.group
     up, left = tuple(-v for v in down), tuple(-v for v in right)
