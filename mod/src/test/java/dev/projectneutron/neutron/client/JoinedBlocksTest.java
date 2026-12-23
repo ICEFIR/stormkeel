@@ -221,6 +221,17 @@ class JoinedBlocksTest {
         return fire ? joins.burns(face) : joins.clear(face);
     }
 
+    /** Whether a narrow side ends a burning wall behind its block and also a clear one before it. It can be only one, so it burns, and nobody sees both walls. */
+    private static boolean torn(Space space, BlockPos pos, Direction face) {
+        BlockState state = space.getBlockState(pos);
+        if (!state.is(BuildingBlocks.LANTERN_GLASS) || state.getValue(LanternGlassBlock.FACING).getAxis() == face.getAxis()) {
+            return false;
+        }
+        Direction out = state.getValue(LanternGlassBlock.FACING);
+        BlockState behind = space.getBlockState(pos.relative(out.getOpposite())), before = space.getBlockState(pos.relative(out));
+        return behind.is(BuildingBlocks.LANTERN_GLASS) && behind.getValue(LanternGlassBlock.FACING) == face && before.is(BuildingBlocks.LANTERN_GLASS) && before.getValue(LanternGlassBlock.FACING) == face.getOpposite();
+    }
+
     private static int[] fire(Space space, JoinedBlocks.Joined look, BlockPos pos) {
         return Stream.of(Direction.values()).mapToInt(face -> tile(look, space, pos, face)).toArray();
     }
@@ -263,7 +274,8 @@ class JoinedBlocksTest {
         List<BlockState> pieces = Stream.concat(Direction.Plane.HORIZONTAL.stream().map(way -> lantern.setValue(LanternGlassBlock.FACING, way)), Stream.of(BuildingBlocks.HEARTH_WINDOW.get().defaultBlockState(), Blocks.STONE.defaultBlockState())).toList();
         BlockPos corner = new BlockPos(0, 64, 0);
         int turned = 0, torn = 0;
-        for (int i = 0; i < 4000; i++) {
+        int groups = 4 * Integer.getInteger("neutron.window.groups", 1000);
+        for (int i = 0; i < groups; i++) {
             Space space = new Space();
             for (int k = random.nextInt(2, 12); k > 0; k--) {
                 space.others.put(corner.offset(random.nextInt(3), random.nextInt(2), random.nextInt(3)), pieces.get(random.nextInt(pieces.size())));
@@ -283,7 +295,7 @@ class JoinedBlocksTest {
                         BlockPos beside = pos.relative(to), front = beside.relative(face);
                         boolean fire = joins.burns(face), flat = shows(space, beside, face, fire) && new LanternGlassBlock.Joins(space::getBlockState, beside).runs(face, to.getOpposite());
                         boolean out = shows(space, pos, to, fire) && joins.runs(to, face), in = shows(space, front, to.getOpposite(), fire) && new LanternGlassBlock.Joins(space::getBlockState, front).runs(to.getOpposite(), face.getOpposite());
-                        if (!fire && shows(space, beside, face, true)) {   // its narrow side ends a burning wall behind it and a clear one before it; it can be only one, and nobody sees both walls
+                        if (!flat && !out && !in && !fire && (torn(space, beside, face) || torn(space, front, to.getOpposite()))) {
                             torn++;
                             continue;
                         }
@@ -300,6 +312,23 @@ class JoinedBlocksTest {
                 }
             });
         }
+        System.out.println("lantern joins: " + groups + " groups, " + turned + " corners, " + torn + " torn");
         assertTrue(turned > 100 && torn * 50 < turned, turned + " corners, " + torn + " torn");
+    }
+
+    /** The one place where a clear wall may lack a line of its edge, found by chance in many groups; and the same without the wall that burns there, where nothing is torn. */
+    @Test
+    void onlyAWallThatWouldBurnAndBeClearAtOnceIsTorn() {
+        BlockState lantern = BuildingBlocks.LANTERN_GLASS.get().defaultBlockState();
+        BlockPos a = new BlockPos(5, 70, 5), b = a.south(), c = b.west(), d = c.west();
+        Space space = new Space();
+        space.others.put(a, lantern.setValue(LanternGlassBlock.FACING, Direction.EAST));
+        space.others.put(b, lantern.setValue(LanternGlassBlock.FACING, Direction.SOUTH));
+        space.others.put(c, lantern.setValue(LanternGlassBlock.FACING, Direction.EAST));
+        assertTrue(new LanternGlassBlock.Joins(space::getBlockState, a).runs(Direction.WEST, Direction.SOUTH));
+        assertTrue(shows(space, c, Direction.NORTH, false) && new LanternGlassBlock.Joins(space::getBlockState, c).runs(Direction.NORTH, Direction.EAST) && !torn(space, c, Direction.NORTH), "the clear side goes round the corner and back");
+        space.others.put(d, lantern.setValue(LanternGlassBlock.FACING, Direction.NORTH));
+        assertTrue(shows(space, c, Direction.NORTH, true) && torn(space, c, Direction.NORTH), "now it burns there");
+        assertTrue(!torn(space, b, Direction.WEST) && !torn(space, a, Direction.NORTH));
     }
 }

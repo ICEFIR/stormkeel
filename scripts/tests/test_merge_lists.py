@@ -10,7 +10,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from merge_lists import Contradiction, merged, style
+from merge_lists import Contradiction, _parsed, merged, style
 
 
 def git(*args: str, cwd: Path = ROOT) -> str:
@@ -30,13 +30,53 @@ class MergeLists(unittest.TestCase):
             with self.assertRaises(Contradiction):
                 merged(base, ours, theirs)
 
+    def test_a_tag_member_is_one_block_in_both_ways_of_writing_it(self) -> None:
+        plain, loose, new = "neutron:hand", {"id": "neutron:hand", "required": False}, "neutron:new"
+        for ours, theirs in (([new], [loose]), ([loose], [new])):   # one side deletes it, the other makes it optional
+            with self.assertRaises(Contradiction):
+                merged([plain], ours, theirs)
+        with self.assertRaises(Contradiction):
+            merged([], [plain], [loose])
+        self.assertEqual([loose, "a:b", new], merged([plain], [loose, "a:b"], [plain, new]))
+        self.assertEqual([new], merged([plain], [new], [plain]))
+        self.assertEqual(["#a:b", "a:b"], merged(["a:b"], ["#a:b", "a:b"], ["a:b"]))   # a tag and a block of one name are two things
+
+    def test_a_recipe_grid_is_one_value(self) -> None:
+        old, new, other = ({"grid": list(grid)} for grid in ("aabb", "aaab", "abbb"))
+        self.assertEqual(new, merged(old, new, old))
+        self.assertEqual(new, merged(old, old, new))
+        with self.assertRaises(Contradiction):
+            merged(old, new, other)
+        self.assertEqual(old, _parsed(json.dumps(old)))
+
+    def test_an_entry_that_stands_twice_stops_the_merge(self) -> None:
+        """Else one of the two values would be gone, and nobody told."""
+        once, more, twice = '{\n  "a": "A"\n}\n', '{\n  "a": "A",\n  "b": "B"\n}\n', '{\n  "a": "HAND EDIT",\n  "a": "A"\n}\n'
+        write = lambda data: json.dumps(data, indent=2) + "\n"
+        tag = {"replace": False, "values": ["a:b"]}
+        double = tag | {"values": ["a:b", {"id": "a:b", "required": False}]}
+        deep = lambda values: write({"tags": {"x": {"values": values}}, "n": 1})
+        inputs = [(once, more, twice), (once, twice, more), (twice, once, more)]
+        for one, other in ((tag | {"replace": True}, double), (tag, double), (tag | {"values": ["a:b", "c:d"]}, double)):   # also where only one side has touched the list
+            inputs += [(write(tag), write(one), write(other)), (write(tag), write(other), write(one)), (write(double), write(one), write(one))]
+        inputs += [(deep(["a"]), deep(["a"]), deep(["a", "a"])), (deep(["a", "a"]), deep(["a", "a"]), deep(["a", "a"]))]
+        with tempfile.TemporaryDirectory() as d:
+            for files in inputs:
+                paths = [Path(d) / name for name in ("base", "ours", "theirs")]
+                for path, text in zip(paths, files):
+                    path.write_text(text)
+                self.assertEqual(1, subprocess.run([sys.executable, str(ROOT / "scripts/merge_lists.py"), *map(str, paths), "names.json"], capture_output=True).returncode)
+                self.assertEqual(files[1], paths[1].read_text())
+        with self.assertRaises(Contradiction):
+            merged(["c"], ["c", "x", "x"], ["c", "d"])
+
     def test_every_marked_file_can_be_written_as_it_is(self) -> None:
         marked = [line.split(": ")[0] for line in git("check-attr", "merge", "--", *git("ls-files", "*.json").split()).splitlines() if line.endswith(": lists")]
         self.assertGreater(len(marked), 8)
         for name in marked:
             with self.subTest(name):
                 text = (ROOT / name).read_text(encoding="utf-8")
-                self.assertEqual(text, style(text)(json.loads(text)))
+                self.assertEqual(text, style(text)(_parsed(text)))   # and nothing in it stands twice
 
     def test_git_uses_it(self) -> None:
         with tempfile.TemporaryDirectory() as d:
