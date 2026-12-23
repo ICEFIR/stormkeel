@@ -211,12 +211,17 @@ public final class MachinePeople {
 
     /** Whether a push takes somebody from where they stand to where they would fall. Who rides on a part goes where it goes. */
     private static boolean overAnEdge(Moved.World blocks, List<Moving> parts, AABB person, Vec3 moved) {
-        return moved.lengthSqr() > 1e-8 && MachineBody.under(parts, person) == null && floor(blocks, person) && !floor(blocks, person.move(moved));
+        return moved.lengthSqr() > 1e-8 && MachineBody.under(parts, person) == null && floor(blocks, person) && !footing(blocks, person.move(moved));
     }
 
     /** Whether there is ground so near below that a fall does not hurt. */
     private static boolean floor(Moved.World blocks, AABB person) {
         return blocks.go(person, new Vec3(0, -HARMLESS, 0)).y > -HARMLESS + 1e-3;
+    }
+
+    /** The same under the middle of the body: who has ground only under a corner stands, but the next small push takes them off it. */
+    private static boolean footing(Moved.World blocks, AABB person) {
+        return floor(blocks, person.deflate(person.getXsize() / 2 - 0.05, 0, person.getZsize() / 2 - 0.05));
     }
 
     /** Where to put everybody whom the machine would press or push over an edge, counted from where they are, before it does; null if one of them has no place at all, for then it may not go on. */
@@ -232,7 +237,7 @@ public final class MachinePeople {
                 AABB there = body.aboard() ? at.expandTowards(0, LIFT, 0) : at;
                 return one.level().noCollision(one, there) && (!body.aboard() || !Moved.cuts(body.shipBlocks(ship, there), there));
             };
-            Predicate<AABB> ground = there -> free.test(there) && floor(blocks, there);
+            Predicate<AABB> ground = there -> free.test(there) && footing(blocks, there);
             List<Turned> soon = new ArrayList<>(solid);
             soon.addAll(body.until(ship, 20));
             Vec3 way = Moved.nearestRoom(blocks, ground, soon, person, REACH);   // where it does not come right after them
