@@ -37,7 +37,7 @@ import net.neoforged.neoforge.registries.DeferredRegister;
  */
 public final class FaeFlora {
     private static final String TABLE = "/data/neutron/fae_flora.json";
-    private static final ResourceKey<CreativeModeTab> TAB = ResourceKey.create(Registries.CREATIVE_MODE_TAB, ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, "building"));
+    static final ResourceKey<CreativeModeTab> TAB = ResourceKey.create(Registries.CREATIVE_MODE_TAB, ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, "building"));
 
     /**
      * One row of the table.
@@ -82,11 +82,16 @@ public final class FaeFlora {
     }
 
     private static Iterable<Row> rows() {
-        try (InputStream in = FaeFlora.class.getResourceAsStream(TABLE)) {
+        return table(TABLE).getAsJsonArray("plants").asList().stream().map(JsonElement::getAsJsonObject).map(FaeFlora::row).toList();
+    }
+
+    /** A table that the asset generator wrote into the mod. */
+    static JsonObject table(String path) {
+        try (InputStream in = FaeFlora.class.getResourceAsStream(path)) {
             if (in == null) {
-                throw new IllegalStateException(TABLE + " is missing; run `just assets-gen`");
+                throw new IllegalStateException(path + " is missing; run `just assets-gen`");
             }
-            return JsonParser.parseReader(new InputStreamReader(in, StandardCharsets.UTF_8)).getAsJsonObject().getAsJsonArray("plants").asList().stream().map(JsonElement::getAsJsonObject).map(FaeFlora::row).toList();
+            return JsonParser.parseReader(new InputStreamReader(in, StandardCharsets.UTF_8)).getAsJsonObject();
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
@@ -106,7 +111,7 @@ public final class FaeFlora {
             case "reed" -> new ReedBlock(row, plant(SoundType.WET_GRASS).lightLevel(s -> TallFaeFlowerBlock.blooms(s) ? light : 0));
             case "orb" -> new Block(leaves().lightLevel(s -> light));
             case "hedge" -> new HedgeBlock(leaves());
-            case "garland" -> new GarlandBlock(plant(SoundType.VINE).lightLevel(s -> light));
+            case "garland" -> new GarlandBlock(plant(SoundType.VINE).lightLevel(s -> light), 4);
             case "tall", "queen", "spire", "showpiece" -> new TallFaeFlowerBlock(row, plant(SoundType.GRASS).lightLevel(s -> TallFaeFlowerBlock.blooms(s) ? light : 0));
             case "lily" -> new FaeLilyBlock(row, plant(SoundType.LILY_PAD).lightLevel(s -> s.getValue(FaeLilyBlock.FORM) == FaeLilyBlock.Form.BLOOM ? light : 0));
             case "climber" -> new ClimbingFlowerBlock(plant(SoundType.VINE).lightLevel(s -> light));
@@ -119,7 +124,7 @@ public final class FaeFlora {
         };
     }
 
-    private static Properties plant(SoundType sound) {
+    static Properties plant(SoundType sound) {
         return Properties.of().mapColor(MapColor.PLANT).noCollission().noOcclusion().instabreak().sound(sound).pushReaction(PushReaction.DESTROY);
     }
 

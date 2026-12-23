@@ -35,7 +35,7 @@ FURNITURE: dict[str, Piece] = {
     "minecraft:chiseled_bookshelf": Piece({"facing": SIDES} | {f"slot_{n}_occupied": NO for n in range(6)}, CUBE),
     "minecraft:white_carpet": Piece({}, ((ALL, ALL, (0, 1)),), "floor", "canvas"),
     "minecraft:rail": Piece({"shape": ("north_south", "east_west", "south_east", "south_west", "north_west", "north_east")} | DRY, ((ALL, ALL, (0, 2)),), "floor", "iron_plate", False),
-    "minecraft:powered_rail": Piece({"shape": ("north_south", "east_west"), "powered": NO} | DRY, ((ALL, ALL, (0, 2)),), "floor", "gilt", False),
+    "minecraft:powered_rail": Piece({"shape": ("north_south", "east_west", *(f"ascending_{side}" for side in SIDES)), "powered": NO} | DRY, ((ALL, ALL, (0, 2)),), "floor", "gilt", False),
     "minecraft:polished_blackstone_button": Piece({"face": ("floor",), "facing": SIDES, "powered": NO}, (((5, 11), (6, 10), (0, 2)),), "floor", "iron_black", False),
     "minecraft:redstone_block": Piece({}, CUBE, tile="banner"),
     "minecraft:lightning_rod": Piece({"facing": ("up",), "powered": NO} | DRY, (((7, 9), ALL, (7, 9)), ((6, 10), (0, 4), (6, 10))), tile="rust"),

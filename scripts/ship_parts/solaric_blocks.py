@@ -21,9 +21,9 @@ SOLARIC = {
     "dial": Kind("dial", "minecraft:smooth_quartz"),
 }
 SOLARIC |= {k: Kind(k, f"neutron:forged_steel[temper={k.split()[1]}]") for k in (f"forged_steel {t}" for t in forged.TEMPER)}
-SOLARIC |= {k: Kind(k, f"neutron:{k}") for k in ("forged_brass", "forged_bronze")}
+SOLARIC |= {k: Kind(k, f"neutron:{k}") for k in ("forged_brass", "forged_bronze", "forged_dark_brass", "bolted_steel")}
 SOLARIC |= {k: Kind(k, f"neutron:{k}[axis=?]") for k in ("steel_hoop", "brass_hoop")}
-SOLARIC |= {f"{s} {k}": Kind(f"{s} {k}", f"neutron:{s}[butt={'true' if k == 'butt' else 'false'}]") for s in ("brass_strake", "steel_strake") for k in ("run", "butt")}
+SOLARIC |= {f"{s} {k}": Kind(f"{s} {k}", f"neutron:{s}[plank={k}]") for s in ("brass_strake", "steel_strake", "dark_brass_strake") for k in ("run", "butt", "up_run", "up_butt")}
 SOLARIC |= {f"cog_crest {n}{way}": Kind(f"cog_crest {n}{way}", f"neutron:cog_crest[facing={way.strip() or '?'},part={n}]") for n in range(forged.CREST ** 2) for way in ("", " up")}
 if taken := KINDS.keys() & SOLARIC.keys():   # another people's houses would change with ours
     raise ValueError(f"other blocks go by these names already: {sorted(taken)}")

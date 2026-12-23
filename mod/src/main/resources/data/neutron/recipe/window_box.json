@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "building",
+  "ingredients": [
+    {
+      "item": "neutron:pearl_slab"
+    },
+    {
+      "item": "neutron:pearl_slab"
+    },
+    {
+      "item": "minecraft:gold_nugget"
+    }
+  ],
+  "result": {
+    "id": "neutron:window_box",
+    "count": 1
+  }
+}

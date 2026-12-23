@@ -38,9 +38,12 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.DoublePlantBlock;
 import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.SimpleWaterloggedBlock;
+import net.minecraft.world.level.block.WallBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.BooleanProperty;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
+import net.minecraft.world.level.block.state.properties.WallSide;
 import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
@@ -426,11 +429,16 @@ public final class FloraGameTests {
         helper.setBlock(GROUND, Blocks.SAND);
         helper.assertTrue(put(helper, reed, GROUND, Direction.UP), "reed stands on dry sand");
         is(helper, FOOT, BlockStateProperties.WATERLOGGED, false, "on dry sand");
+        BooleanProperty wet = (BooleanProperty) reed.getStateDefinition().getProperty("wet");
+        is(helper, FOOT.above(), wet, false, "over a dry foot");
+        helper.setBlock(FOOT, helper.getBlockState(FOOT).setValue(BlockStateProperties.WATERLOGGED, true));
+        is(helper, FOOT.above(), wet, true, "after a bucket of water");
         helper.getLevel().removeBlock(helper.absolutePos(FOOT), false);
         helper.setBlock(FOOT, Blocks.WATER);
         helper.assertTrue(put(helper, reed, GROUND, Direction.UP), "reed stands in water one block deep");
         is(helper, FOOT, BlockStateProperties.WATERLOGGED, true, "in water");
         is(helper, FOOT.above(), BlockStateProperties.WATERLOGGED, false, "its head");
+        is(helper, FOOT.above(), wet, true, "over a foot in water");
         SimpleWaterloggedBlock vessel = (SimpleWaterloggedBlock) reed;
         BlockPos foot = helper.absolutePos(FOOT);
         helper.assertTrue(!vessel.canPlaceLiquid(null, helper.getLevel(), foot, helper.getBlockState(FOOT), Fluids.WATER), "a wet foot takes no second bucket");
@@ -467,6 +475,10 @@ public final class FloraGameTests {
             helper.setBlock(behind, Blocks.AIR);
             helper.assertBlockPresent(Blocks.AIR, FOOT);
         }
+        BlockState wall = Blocks.COBBLESTONE_WALL.defaultBlockState().setValue(WallBlock.UP, false).setValue(WallBlock.EAST_WALL, WallSide.LOW).setValue(WallBlock.WEST_WALL, WallSide.LOW);
+        helper.setBlock(FOOT.north(), wall);
+        helper.assertTrue(put(helper, garland, FOOT.north(), Direction.SOUTH), "a garland must hang between the posts of a wall");
+        is(helper, FOOT, GarlandBlock.CLOSE, true, "between the posts of a wall");
         helper.succeed();
     }
 

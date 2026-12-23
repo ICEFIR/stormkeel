@@ -63,7 +63,14 @@ public final class MachinePose {
             Vector3f there = other.transformPosition(new Vector3f(p.aimPlace()).sub(machine.parts().get(p.aim()).hinge()));
             new Matrix4f(m).invertAffine().transformPosition(there);
             Vector3f before = new Vector3f(p.aimPlace()).sub(p.hinge());
-            if (there.length() > 1e-3f) {
+            Vector3f axis = p.aimAxis();
+            if (axis != null) {      // only what lies across the axis counts, as in `motion.py`
+                before.sub(new Vector3f(axis).mul(axis.dot(before)));
+                there.sub(new Vector3f(axis).mul(axis.dot(there)));
+                if (there.length() > 1e-3f) {
+                    m.rotate((float) Math.atan2(new Vector3f(before).cross(there).dot(axis), before.dot(there)), axis);
+                }
+            } else if (there.length() > 1e-3f) {
                 m.rotate(new Quaternionf().rotationTo(before, there));
             }
         }

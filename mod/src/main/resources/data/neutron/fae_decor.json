@@ -1,0 +1,166 @@
+{
+  "holders": [
+    {
+      "id": "pearl_pot",
+      "hangs": "floor",
+      "takes": "fits_small_holders",
+      "outline": [
+        2,
+        0,
+        2,
+        14,
+        10,
+        14
+      ],
+      "slots": [
+        [
+          8,
+          9,
+          8,
+          0.75
+        ]
+      ]
+    },
+    {
+      "id": "pearl_urn",
+      "hangs": "floor",
+      "takes": "fits_large_holders",
+      "outline": [
+        2,
+        0,
+        2,
+        14,
+        15,
+        14
+      ],
+      "slots": [
+        [
+          8,
+          14,
+          8,
+          0.85
+        ]
+      ]
+    },
+    {
+      "id": "pearl_planter",
+      "hangs": "floor",
+      "takes": "fits_large_holders",
+      "outline": [
+        0,
+        0,
+        0,
+        16,
+        9,
+        16
+      ],
+      "slots": [
+        [
+          8,
+          8,
+          8,
+          0.9
+        ]
+      ]
+    },
+    {
+      "id": "hanging_basket",
+      "hangs": "ceiling",
+      "takes": "fits_small_holders",
+      "outline": [
+        2.5,
+        0,
+        2.5,
+        13.5,
+        16.0,
+        13.5
+      ],
+      "slots": [
+        [
+          8,
+          6,
+          4.9,
+          0.55
+        ],
+        [
+          11,
+          6,
+          9.6,
+          0.55
+        ],
+        [
+          5,
+          6,
+          9.6,
+          0.55
+        ]
+      ]
+    },
+    {
+      "id": "pearl_vase",
+      "hangs": "floor",
+      "takes": "fits_small_holders",
+      "outline": [
+        5.2,
+        0,
+        5.2,
+        10.8,
+        9.2,
+        10.8
+      ],
+      "slots": [
+        [
+          8.5,
+          8,
+          8,
+          0.62
+        ],
+        [
+          7,
+          8,
+          8.4,
+          0.5
+        ]
+      ]
+    },
+    {
+      "id": "window_box",
+      "hangs": "wall",
+      "takes": "fits_small_holders",
+      "outline": [
+        0,
+        0.5,
+        7.5,
+        16,
+        10.5,
+        16
+      ],
+      "slots": [
+        [
+          3,
+          9.4,
+          12,
+          0.5
+        ],
+        [
+          8,
+          9.4,
+          12,
+          0.56
+        ],
+        [
+          13,
+          9.4,
+          12,
+          0.5
+        ]
+      ]
+    }
+  ],
+  "garlands": [
+    "fae_wreath"
+  ],
+  "railings": [
+    "pearl_railing"
+  ]
+}
