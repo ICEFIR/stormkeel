@@ -26,7 +26,7 @@ BASE: dict[str, RGB] = {
     "holdstone": (0.43, 0.408, 0.385),
     "ceramic": (0.85, 0.835, 0.815), "court_gold": (0.81, 0.695, 0.43), "vermilion": (0.465, 0.085, 0.15), "dusk": (0.38, 0.40, 0.46), "dusk_dark": (0.19, 0.215, 0.275), "midnight": (0.215, 0.27, 0.54),
     "sapphire": (0.17, 0.56, 0.74), "sapphire_off": (0.10, 0.15, 0.25), "crystal_amber": (0.82, 0.38, 0.05), "crystal_gold": (0.84, 0.70, 0.26),
-    "brass": (0.73, 0.535, 0.255), "canvas": (0.47, 0.085, 0.08), "crimson": (0.302, 0.027, 0.020), "teal": (0.047, 0.294, 0.306), "ochre": (0.345, 0.222, 0.066), "rope": (0.67, 0.56, 0.39), "enamel": (0.93, 0.89, 0.79), "cream": (0.86, 0.785, 0.65), "oxblood": (0.40, 0.08, 0.065),
+    "dark_brass": (0.56, 0.375, 0.14), "brass": (0.73, 0.535, 0.255), "canvas": (0.47, 0.085, 0.08), "crimson": (0.302, 0.027, 0.020), "teal": (0.047, 0.294, 0.306), "ochre": (0.345, 0.222, 0.066), "rope": (0.67, 0.56, 0.39), "enamel": (0.93, 0.89, 0.79), "cream": (0.86, 0.785, 0.65), "oxblood": (0.40, 0.08, 0.065),
 }
 
 
@@ -1104,7 +1104,7 @@ def fishing_net_float() -> Tile:
 
 STEEL = (0.318, 0.325, 0.345)
 # What heat does to bright steel, in steps small enough to run into each other: soot at the muzzle, straw, violet and blue where the charge burns.
-TEMPER = {"black": (0.236, 0.238, 0.248), "soot": (0.264, 0.268, 0.281), "smoke": (0.291, 0.297, 0.313), "plain": STEEL,
+TEMPER = {"black": (0.170, 0.170, 0.178), "soot": (0.215, 0.217, 0.227), "smoke": (0.265, 0.270, 0.285), "plain": STEEL,
           "warm": (0.332, 0.320, 0.315), "straw": (0.342, 0.308, 0.270), "violet": (0.292, 0.268, 0.300), "dusk": (0.250, 0.262, 0.330), "blue": (0.212, 0.245, 0.340)}
 CREST = 4   # blocks across the cog set into a breech
 
@@ -1126,9 +1126,11 @@ def _forged_field() -> list[str]:
 
 
 def forged_plate(joined: int, base) -> Tile:
-    """A plate of any size with one lit and one dark edge, and nothing between its blocks."""
-    faint = _metal_inks(base, (0.60, 0.925, 1.0, 1.065, 1.42))
-    edge = _metal_inks(base, FORGED_STEPS) | {"w": rgba(tuple(1.75 * c for c in base))}   # and where hands and ropes have worn it bright
+    """A plate of any size with one faintly lit and one dark edge, and nothing between its blocks. Hands and ropes have worn it brighter at
+    its corners only: a mark inside every block would run along a rod like stitches."""
+    faint = _metal_inks(base, (0.60, 0.95, 1.0, 1.045, 1.42))
+    edge = _metal_inks(base, (0.58, 0.80, 1.0, 1.12, 1.34)) | {"w": rgba(tuple(1.58 * c for c in base))}
+    up, right, _, left = (not joined >> i & 1 for i in range(4))
     rows = _forged_field()
     out = [[faint[k] for k in row] for row in rows]
     for y in range(N):
@@ -1137,10 +1139,8 @@ def forged_plate(joined: int, base) -> Tile:
             if depth == 0:
                 out[y][x] = edge[{"up": "e", "left": "d", "right": "b", "down": "a"}[side]]
                 along = x if side in ("up", "down") else y
-                if side in ("up", "left") and along in (2, 3, 4, 9, 14):
+                if side in ("up", "left") and up and (left and 0 < along < 11 or side == "up" and right and 9 < along < 15):
                     out[y][x] = edge["w"]
-            elif depth == 1 and side == "up" and x in (3, 14):
-                out[y][x] = edge["e"]
             elif depth == 1:
                 out[y][x] = edge[{"up": "d", "left": "c", "right": "c", "down": "b"}[side]]
     return _drawn(out)
@@ -1151,15 +1151,25 @@ def forged_steel(joined: int, temper: str = "plain") -> Tile:
 
 
 def forged_riveted(joined: int, base) -> Tile:
-    """The same with a rivet every half block along each of its edges."""
+    """The same with a rivet on each block along its edges; a strip one block wide has a single row, and a block alone, such as a tooth, none."""
     px, inks = forged_plate(joined, base).pixels(), _metal_inks(base, (0.62, 0.82, 1.0, 1.2, 1.5))
-    for i, side in enumerate(("up", "right", "down", "left")):
-        if joined >> i & 1:
-            continue
-        for along in (3, 11):
-            x, y = {"up": (along, 4), "down": (along, 10), "left": (4, along), "right": (10, along)}[side]
-            for a, b, ink in ((0, 0, "e"), (1, 0, "d"), (0, 1, "d"), (1, 1, "b"), (2, 1, "a"), (1, 2, "a"), (2, 2, "a")):
-                px[y + b][x + a] = inks[ink]
+    up, right, down, left = (not joined >> i & 1 for i in range(4))
+    if (up or right or down or left) and not (up and right and down and left):
+        x = 6 if left == right else 3 if left else 10
+        y = 6 if up == down else 3 if up else 10
+        for a, b, ink in ((0, 0, "e"), (1, 0, "d"), (0, 1, "d"), (1, 1, "b"), (2, 1, "a"), (1, 2, "a"), (2, 2, "a")):
+            px[y + b][x + a] = inks[ink]
+    return _drawn(px)
+
+
+def bolted(joined: int, base) -> Tile:
+    """A plate with one broad bolt head on each block, for the rings where a door or a flange is held."""
+    px, inks = forged_plate(joined, base).pixels(), _metal_inks(base, (0.60, 0.80, 1.0, 1.25, 1.6))
+    for y in range(6):
+        for x in range(6):
+            if (x, y) in ((0, 0), (5, 0), (0, 5), (5, 5)):
+                continue
+            px[5 + y][5 + x] = inks["a" if x == 5 or y == 5 else "e" if x == 0 or y == 0 else "d"]
     return _drawn(px)
 
 
@@ -1198,17 +1208,19 @@ def gun_slope_end(base) -> Tile:
     return _drawn(out)
 
 
-def strake(butt: bool, base) -> Tile:
+def strake(butt: bool, base, upright: bool = False) -> Tile:
     """One block of a long plank on a hull or a wall. Nothing is joined: its ends are open, and where a plank ends stands a `butt`."""
     inks = _metal_inks(base, (0.58, 0.86, 1.0, 1.08, 1.34))
     g = Grid("c").box((0, 16), (0, 1), "d").box((0, 16), (15, 16), "a").box((0, 16), (14, 15), "b")
     for x, y, long in ((2, 5, 6), (10, 9, 5), (15, 5, 3), (4, 11, 4)):
-        g.box((x, x + long), (y, y + 1), "d" if y < 10 else "b")
+        g.box((x, x + long), (y, y + 1), "l" if y < 10 else "k")
+    inks |= {"l": rgba(tuple(1.035 * c for c in base)), "k": rgba(tuple(0.955 * c for c in base))}
     if butt:
         g.box((0, 1), (1, 15), "a").box((1, 2), (1, 14), "e")
         for y in (4, 10):
             g.box((3, 5), (y, y + 2), "e").dots("a", (5, y + 2), (4, y + 2), (5, y + 1)).dots("d", (4, y + 1))
-    return Tile(g.rows(), inks)
+    rows = g.rows()
+    return Tile(["".join(c) for c in zip(*rows)] if upright else rows, inks)
 
 
 def forged_hoop(joined: int, base, rivets: bool) -> Tile:
@@ -1259,7 +1271,7 @@ def cog_crest(row: int, column: int, temper: str = "blue") -> Tile:
 
 HOOP_STEEL = tuple(0.82 * c for c in STEEL)
 GUN_METALS = {"dark_iron": (0.286, 0.267, 0.251), "dark_bronze": (0.416, 0.294, 0.161), "worn_iron": (0.388, 0.365, 0.341), "old_bronze": (0.290, 0.212, 0.149)}
-STRAKES = {"brass_strake": BASE["brass"], "steel_strake": tuple(1.06 * c for c in STEEL)}
+STRAKES = {"brass_strake": BASE["brass"], "dark_brass_strake": BASE["dark_brass"], "steel_strake": tuple(1.06 * c for c in STEEL)}
 
 
 # One tile a line and sorted, so that two patches with new blocks do not clash.
@@ -1362,6 +1374,7 @@ TILES: dict[str, dict[str, Callable[[], Tile]]] = {
         **{f"petal_glass_vein_{v}_{t}": (lambda v=v, t=t: petal_glass_vein(v, t)) for v in VEINS for t in PETAL},
     },
     "solaric": {
+        "bolted_steel": lambda: bolted(0, STEEL),
         "brass_hoop": lambda: forged_hoop(10, BASE["brass"], False),
         "brass_plate": brass_plate,
         "brass_window": brass_window,
@@ -1373,6 +1386,7 @@ TILES: dict[str, dict[str, Callable[[], Tile]]] = {
         "fishing_net_heap": fishing_net_heap,
         "forged_brass": lambda: forged_riveted(0, BASE["brass"]),
         "forged_bronze": lambda: forged_riveted(0, BASE["bronze"]),
+        "forged_dark_brass": lambda: forged_plate(0, BASE["dark_brass"]),
         "oxblood_panel": oxblood_panel,
         "red_canvas": lambda: red_canvas(False),
         "red_canvas_seam": lambda: red_canvas(True),
@@ -1384,7 +1398,7 @@ TILES: dict[str, dict[str, Callable[[], Tile]]] = {
         **{f"{dye}_canvas": (lambda dye=dye: red_canvas(False, dye)) for dye in ("crimson", "teal", "ochre")},
         **{f"curtain_{c}": (lambda c=c: curtain(c)) for c in CURTAINS},
         **{f"forged_steel_{t}": (lambda t=t: forged_steel(0, t)) for t in TEMPER},
-        **{f"{name}_{'butt' if butt else 'run'}": (lambda base=base, butt=butt: strake(butt, base)) for name, base in STRAKES.items() for butt in (False, True)},
+        **{f"{name}_{'up_' if up else ''}{'butt' if butt else 'run'}": (lambda base=base, butt=butt, up=up: strake(butt, base, up)) for name, base in STRAKES.items() for butt in (False, True) for up in (False, True)},
         **{f"cog_crest_{n}": (lambda n=n: cog_crest(*divmod(n, CREST))) for n in range(CREST * CREST)},
     },
 }
@@ -1399,6 +1413,7 @@ def shipped_tiles() -> dict[str, Tile]:
 JOINED: dict[str, Callable[[int], Tile]] = {
     "amberglass": amberglass,
     "amberglass_pane": lambda k: amberglass(k, False),
+    "bolted_steel": lambda k: bolted(k, STEEL),
     "brass_hoop": lambda k: forged_hoop(k, BASE["brass"], False),
     "bronze_trim": bronze_trim_joined,
     "clearglass": clearglass,
@@ -1407,6 +1422,7 @@ JOINED: dict[str, Callable[[int], Tile]] = {
     "faeglass": faeglass,
     "forged_brass": lambda k: forged_riveted(k, BASE["brass"]),
     "forged_bronze": lambda k: forged_riveted(k, BASE["bronze"]),
+    "forged_dark_brass": lambda k: forged_plate(k, BASE["dark_brass"]),
     "hearth_window": hearth_window_joined,
     "lantern_glass": lantern_glass,
     "lantern_side": lantern_side,

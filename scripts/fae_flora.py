@@ -515,8 +515,8 @@ def _hidden(b: Box, side: str, others: list[Box]) -> bool:
 
 
 def _cut(b: Box, low: float) -> Box | None:
-    """What of a box lies in the block that starts at height `low`, seen from there."""
-    y0, y1 = max(b.lo[1], low) - low, min(b.hi[1], low + 16) - low
+    """What of a box lies in the block that starts at height `low`, seen from there; the upper block of two also draws what stands out above it."""
+    y0, y1 = max(b.lo[1], low) - low, min(b.hi[1], low + (32 if low else 16)) - low
     return None if y0 >= y1 else Box((b.lo[0], y0, b.lo[2]), (b.hi[0], y1, b.hi[2]), b.skin, b.tip - low * (b.way == "up"), b.way)
 
 
@@ -650,22 +650,26 @@ def _rim_blossom(out: float, y: float, along: float, quarter: int) -> list[Part]
     return [Sheet((8 + along, y, 8), out + 0.3, 5, 5, look, look), heart] if quarter == 0 else [turned(b, quarter) for b in _rim_blossom(out, y, along, 0)]
 
 
+def _heap(x: tuple[float, float], h: tuple[float, float], z: tuple[float, float], skin: str = "foliage", by: float = 1.7) -> list[Part]:
+    """A heap of leaves without sharp corners: a broad low box with a narrower, higher one through it."""
+    return [_wood(x, (h[0] + by, h[1] - by), z, skin), _wood((x[0] + by, x[1] - by), h, (z[0] + by, z[1] - by), skin)]
+
+
 def crown(size: str, place: str = "") -> list[Part]:
     """A cloud of leaves: uneven heaps that lie into each other and reach far over the block, so that neighbouring crowns close into one.
 
     It hangs in the middle of its block, `raised` half a block higher, or sits on the trunk below it. The game turns each one by its place, so no two neighbours look alike.
     """
-    heap = lambda x, h, z, skin="foliage": _wood(x, h, z, skin)
     lie = lambda x, y, z: _blossom(x, y, z)
     edge = lambda out, y, along, k: turned(Sheet((8 + along, y, 8), out, 16, 7, ("spray", 0, 0), ("spray", 0, 0), lean=45), k)
     if size == "large":
         parts = [_wood((0.3, 15.7), (3.4, 13), (0.3, 15.7), "bush"),   # dark and dense inside, so that nobody looks through the gaps
-                 heap((-3, 13), (2, 11), (-1, 14.5), "blossoms"), heap((4, 20), (4, 13.5), (2.5, 18)), heap((-1, 11.5), (5, 15), (5, 20.5), "blossoms"), heap((2, 17.5), (3, 12.5), (-4.5, 9), "blossoms"),
-                 heap((3, 14.5), (9, 17.5), (1.5, 13), "blossoms"), heap((6.5, 12), (15, 19.5), (4.5, 10)),
+                 *_heap((-3, 13), (2, 11), (-1, 14.5), "blossoms"), *_heap((4, 20), (4, 13.5), (2.5, 18)), *_heap((-1, 11.5), (5, 15), (5, 20.5), "blossoms"), *_heap((2, 17.5), (3, 12.5), (-4.5, 9), "blossoms"),
+                 *_heap((3, 14.5), (9, 17.5), (1.5, 13), "blossoms"), *_heap((6.5, 12), (15, 19.5), (4.5, 10), by=1.2),
                  edge(11, 4, 1, 0), edge(11.5, 6, -2, 1), edge(12, 5, 2, 2), edge(11, 3, -1, 3),
                  *lie(4.5, 17.5, 9.5), *lie(12.5, 13.5, 15), *lie(1, 15, 16.5), *_rim_blossom(12.5, 6, 3, 0), *_rim_blossom(12, 8, -3, 1), *_rim_blossom(12.5, 9, -4, 2), *_rim_blossom(11, 5, 2, 3)]
     else:
-        parts = [_wood((2, 14), (4.4, 12), (2, 14), "bush"), heap((-1, 11.5), (3, 11), (1, 13), "blossoms"), heap((5, 16.5), (5, 12.5), (3.5, 16), "blossoms"), heap((3, 13.5), (4, 13.5), (-1.5, 9)), heap((4.5, 12.5), (10, 16), (4, 11.5), "blossoms"),
+        parts = [_wood((2, 14), (4.4, 12), (2, 14), "bush"), *_heap((-1, 11.5), (3, 11), (1, 13), "blossoms"), *_heap((5, 16.5), (5, 12.5), (3.5, 16), "blossoms"), *_heap((3, 13.5), (4, 13.5), (-1.5, 9)), *_heap((4.5, 12.5), (10, 16), (4, 11.5), "blossoms"),
                  edge(8.5, 4, 1, 0), edge(8, 5, 0, 1), edge(8, 4, -1, 2), edge(8.5, 4, 1, 3), *lie(9, 16, 7.5), *lie(13.5, 12.5, 13), *_rim_blossom(9.5, 6, 2, 0), *_rim_blossom(9, 6, -1, 3)]
     return raised(parts, {"": 0, "raised": 8, "seated": -4}[place])
 
@@ -688,12 +692,12 @@ def crystal(age: int) -> list[Part]:
 
 
 def bell() -> list[Part]:
-    """A slim stem that steps over at the top and carries four hanging bells, each with a small light in its mouth."""
+    """A slim stem that steps over at the top and carries four hanging bells, each with a rim of light under its lip that shows from above too."""
     def hung(x: float, y: float, z: float, wide: float) -> list[Part]:
         cap, body, lip = wide * 0.55, wide * 0.8, wide
         square = lambda r: ((x - r, x + r), (z - r, z + r))
         (cx, cz), (bx, bz), (lx, lz) = square(cap), square(body), square(lip)
-        return [*([up(cx, (y - 1, y), cz, "cup", y + 2)] if wide > 2.5 else []), up(bx, (y - 4, y - 1), bz, "cup", y), up(lx, (y - 5, y - 4), lz, "cup"), up((x - 0.6, x + 0.6), (y - 6, y - 4.5), (z - 0.6, z + 0.6), "heart")]
+        return [*([up(cx, (y - 1, y), cz, "cup", y + 2)] if wide > 2.5 else []), up(bx, (y - 4, y - 1), bz, "cup", y), up(lx, (y - 5, y - 4), lz, "cup"), up((x - lip - 0.4, x + lip + 0.4), (y - 5.5, y - 5), (z - lip - 0.4, z + lip + 0.4), "heart")]
     blades, thin, drop = ("blades", 0, 6), (7.4, 8.6), (7.5, 8.5)   # what hangs is a hair thinner than what it hangs from
     return [up((5, 7), (0, 20), (7, 9), "stem"), up((6, 9), (20, 21.5), (7.2, 8.8), "stem"), up((8, 13), (21, 22.4), (7.3, 8.7), "stem"), up((12.5, 13.5), (17, 21.5), drop, "stem"),
             up((2, 5), (16.5, 17.7), thin, "stem"), up((1.5, 2.5), (13.4, 17), drop, "stem"), up((7, 9.4), (15.5, 16.7), thin, "stem"), up((8.7, 9.7), (11.4, 16), drop, "stem"),
@@ -721,11 +725,12 @@ def mat() -> list[Part]:
     return [Box((0, 0, 0), (16, 1, 16), "mat", 0, "all"), *hearts]
 
 
-def reed() -> list[Part]:
-    """A bundle of straight stalks two blocks high; five of them carry a seed of light."""
+def reed(more: float = 0) -> list[Part]:
+    """A bundle of straight stalks two blocks high; five of them carry a seed of light. With its foot in water it grows `more`."""
     stalks = ((7.2, 7.4, 30, True), (4.6, 6, 25, True), (10.6, 5.4, 26, True), (9.4, 10.6, 23, True), (5.6, 10.2, 21, True), (3, 9, 16, False), (12.6, 8.8, 17, False), (8.2, 3.6, 18, False), (7.6, 12.8, 14, False))
     out: list[Part] = []
     for x, z, high, seed in stalks:
+        high += more
         out.append(up((x, x + 1.4), (0, high), (z, z + 1.4), "stem"))
         if seed:
             out += [up((x - 0.1, x + 1.5), (high, high + 1), (z - 0.1, z + 1.5), "cup"), up((x + 0.2, x + 1.2), (high + 1, high + 2), (z + 0.2, z + 1.2), "heart")]
@@ -754,9 +759,12 @@ def night(step: int) -> list[Part]:
     return [*leaves, *ring_of(2, 14, 12, "lilac", lean=45), *ring_of(2.4, 14, 11, "blue", lean=22.5), *ring_of(4, 10, 9, "blue", diagonal=True), heart]
 
 
+CLOSER = 5.6   # how far what hangs moves in to a railing; with it, it ends just short of the sides of a wall, five pixels in
+
+
 def garland(close: bool) -> list[Part]:
     """Hangs on the south side of its space; `close` reaches back to a thin railing in the middle of the next one."""
-    z = 21 if close else 15.2
+    z = 15.2 + CLOSER * close
     look, stars = ("swag", 0, 0), []
     for x, y, skin in ((3, 10.4, "small_rose"), (8, 7.4, "small_pearl"), (13, 10.4, "small_rose")):
         stars += [Sheet((x, y - 2.5, z - 0.7), 0, 5, 5, (skin, 9, 9), (skin, 9, 9)), up((x - 0.5, x + 0.5), (y - 0.5, y + 0.5), (z - 1.3, z - 0.5), "heart")]
@@ -787,7 +795,7 @@ SHAPES: dict[str, Callable[[], dict[str, tuple[list[Part], float | None]]]] = {
     "spire": lambda: {"_lower": (spire(), 0), "_upper": (spire(), 16)},
     "fan": lambda: {"": (fern(), None)},
     "mat": lambda: {"": (mat(), None)},
-    "reed": lambda: {"_lower": (reed(), 0), "_upper": (reed(), 16)},
+    "reed": lambda: {"_lower": (reed(), 0), "_upper": (reed(), 16), "_lower_wet": (reed(6), 0), "_upper_wet": (reed(6), 16)},
     "orb": lambda: {"": (orb(), None)},
     "night": lambda: {f"_{step}": (night(step), None) for step in range(4)},
     "garland": lambda: {"": (garland(False), None), "_close": (garland(True), None)},
@@ -819,6 +827,11 @@ def _halves(p: Plant) -> Json:
     return {"variants": {f"half={half}": _use(f"{p.id}_{half}") for half in ("lower", "upper")}}
 
 
+def _reed_state(p: Plant) -> Json:
+    """The foot knows of the water itself, the head is told."""
+    return {"variants": {f"half={half},{knows}={wet}": _use(f"{p.id}_{half}" + "_wet" * (wet == "true")) for half, knows in (("lower", "waterlogged"), ("upper", "wet")) for wet in ("false", "true")}}
+
+
 def _bough_state(p: Plant) -> Json:
     parts = [{"when": {"girth": "thick"}, "apply": _use(f"{p.id}_thick")}]
     parts += [{"when": {"girth": girth, "facing": way}, "apply": _use(f"{p.id}_{girth}", y)} for girth in ("middle", "thin") for way, y in EAST.items()]
@@ -844,7 +857,7 @@ BLOCKSTATES: dict[str, Callable[[Plant], Json]] = {
     "orb": _any_way,
     "spire": _halves,
     "showpiece": _halves,
-    "reed": _halves,
+    "reed": _reed_state,
     "night": lambda p: {"variants": {f"open={step}": _use(f"{p.id}_{step}") for step in range(4)}},
     "garland": lambda p: {"variants": {f"close={str(close).lower()},facing={way}": _use(p.id + "_close" * close, y) for way, y in NORTH.items() for close in (False, True)}},
     "hedge": lambda p: {"variants": {"foot=false": _use(p.id), "foot=true": _use(f"{p.id}_foot")}},
@@ -952,12 +965,25 @@ def _text(data: Json) -> bytes:
     return f'{head[:-2]},\n  "elements": [\n{boxes}\n  ]\n}}\n'.encode()
 
 
-def _whole() -> dict[str, bytes]:
-    return {rel: _text(data) for rel, data in files().items()} | {f"assets/{NS}/textures/block/{name}.png": _png(rows) for name, rows in pictures().items()}
+class Owned(NamedTuple):
+    """All that one table puts into the mod: whole files, and entries in files shared with others. `record` lists it, so that its own leftovers can be removed."""
+
+    record: Path
+    source: str
+    files: dict[str, bytes]
+    tags: dict[str, list[str]]
+    names: dict[str, str]
+
+    def listed(self) -> Json:
+        return {"files": sorted(self.files), "tags": self.tags, "names": sorted(self.names)}
 
 
-def _record() -> Json:
-    return {"files": sorted(_whole()), "tags": tags(), "names": sorted(names())}
+def whole(data: dict[str, Json], drawn: dict[str, list[list[Pixel]]]) -> dict[str, bytes]:
+    return {rel: _text(d) for rel, d in data.items()} | {f"assets/{NS}/textures/block/{name}.png": _png(rows) for name, rows in drawn.items()}
+
+
+def owned() -> Owned:
+    return Owned(RECORD, "scripts/fae_flora.py", whole(files(), pictures()), tags(), names())
 
 
 def _read(path: Path) -> Json:
@@ -969,37 +995,39 @@ def _member(value: Any) -> str:
     return value["id"] if isinstance(value, dict) else value
 
 
-def write(root: Path) -> None:
+def write(root: Path, ours: Owned | None = None) -> None:
     """Write the current files and entries, and remove those that an earlier run made and the table no longer has."""
-    base, before = root / RESOURCES, {"files": [], "tags": {}, "names": []} | _read(root / RECORD)
-    new = _whole()
+    ours = ours or owned()
+    base, before = root / RESOURCES, {"files": [], "tags": {}, "names": []} | _read(root / ours.record)
+    new = dict(ours.files)
     for rel in set(before["files"]) - set(new):
         path = (base / rel).resolve()
         if not path.is_relative_to(base.resolve()):
-            raise ValueError(f"{RECORD} names a file outside the resources: {rel}")
+            raise ValueError(f"{ours.record} names a file outside the resources: {rel}")
         path.unlink(missing_ok=True)
-    for rel, ours in {**{rel: [] for rel in before["tags"]}, **tags()}.items():
+    for rel, members in {**{rel: [] for rel in before["tags"]}, **ours.tags}.items():
         found = _read(base / rel) or {"replace": False, "values": []}
-        dropped = set(before["tags"].get(rel, [])) - set(ours)
+        dropped = set(before["tags"].get(rel, [])) - set(members)
         kept = [v for v in found["values"] if not (isinstance(v, str) and v in dropped)]   # an entry that somebody wrote as an object is theirs
         there = {_member(v) for v in kept}
-        new[rel] = _text(found | {"values": kept + [m for m in ours if m not in there]})
-    lang = {k: v for k, v in _read(base / LANG).items() if k not in before["names"] or k in names()}
-    new[LANG] = _text(lang | names())
+        new[rel] = _text(found | {"values": kept + [m for m in members if m not in there]})
+    lang = {k: v for k, v in _read(base / LANG).items() if k not in before["names"] or k in ours.names}
+    new[LANG] = _text(lang | ours.names)
     for rel, data in new.items():
         path = base / rel
         if not path.is_file() or path.read_bytes() != data:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(data)
-    (root / RECORD).write_bytes(_text(_record()))
+    (root / ours.record).write_bytes(_text(ours.listed()))
 
 
-def check(root: Path) -> list[str]:
+def check(root: Path, ours: Owned | None = None) -> list[str]:
     """Differences between the table and the files on disk."""
+    ours = ours or owned()
     base, fix = root / RESOURCES, "run `just assets-gen`"
-    if _read(root / RECORD) != _record():
-        return [f"{RECORD} does not match scripts/fae_flora.py; {fix}"]
-    errors = [f"{rel} differs from the table; {fix}" for rel, data in _whole().items() if not (base / rel).is_file() or (base / rel).read_bytes() != data]
-    errors += [f"{rel} lacks {m}; {fix}" for rel, ours in tags().items() for m in ours if m not in {_member(v) for v in _read(base / rel).get("values", [])}]
+    if _read(root / ours.record) != ours.listed():
+        return [f"{ours.record} does not match {ours.source}; {fix}"]
+    errors = [f"{rel} differs from the table; {fix}" for rel, data in ours.files.items() if not (base / rel).is_file() or (base / rel).read_bytes() != data]
+    errors += [f"{rel} lacks {m}; {fix}" for rel, members in ours.tags.items() for m in members if m not in {_member(v) for v in _read(base / rel).get("values", [])}]
     lang = _read(base / LANG)
-    return errors + [f"{LANG} lacks {k}; {fix}" for k, v in names().items() if lang.get(k) != v]
+    return errors + [f"{LANG} lacks {k}; {fix}" for k, v in ours.names.items() if lang.get(k) != v]

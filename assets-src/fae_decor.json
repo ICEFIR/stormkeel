@@ -1,0 +1,79 @@
+{
+  "files": [
+    "assets/neutron/blockstates/fae_wreath.json",
+    "assets/neutron/blockstates/hanging_basket.json",
+    "assets/neutron/blockstates/pearl_planter.json",
+    "assets/neutron/blockstates/pearl_pot.json",
+    "assets/neutron/blockstates/pearl_railing.json",
+    "assets/neutron/blockstates/pearl_urn.json",
+    "assets/neutron/blockstates/pearl_vase.json",
+    "assets/neutron/blockstates/window_box.json",
+    "assets/neutron/models/block/fae_wreath.json",
+    "assets/neutron/models/block/fae_wreath_close.json",
+    "assets/neutron/models/block/hanging_basket.json",
+    "assets/neutron/models/block/pearl_planter.json",
+    "assets/neutron/models/block/pearl_pot.json",
+    "assets/neutron/models/block/pearl_railing_post.json",
+    "assets/neutron/models/block/pearl_railing_side.json",
+    "assets/neutron/models/block/pearl_urn.json",
+    "assets/neutron/models/block/pearl_vase.json",
+    "assets/neutron/models/block/window_box.json",
+    "assets/neutron/models/item/fae_wreath.json",
+    "assets/neutron/models/item/hanging_basket.json",
+    "assets/neutron/models/item/pearl_planter.json",
+    "assets/neutron/models/item/pearl_pot.json",
+    "assets/neutron/models/item/pearl_railing.json",
+    "assets/neutron/models/item/pearl_urn.json",
+    "assets/neutron/models/item/pearl_vase.json",
+    "assets/neutron/models/item/window_box.json",
+    "assets/neutron/textures/block/fae_flora_china.png",
+    "assets/neutron/textures/block/fae_flora_soil.png",
+    "assets/neutron/textures/block/fae_flora_wreath.png",
+    "data/neutron/fae_decor.json",
+    "data/neutron/loot_table/blocks/fae_wreath.json",
+    "data/neutron/loot_table/blocks/hanging_basket.json",
+    "data/neutron/loot_table/blocks/pearl_planter.json",
+    "data/neutron/loot_table/blocks/pearl_pot.json",
+    "data/neutron/loot_table/blocks/pearl_railing.json",
+    "data/neutron/loot_table/blocks/pearl_urn.json",
+    "data/neutron/loot_table/blocks/pearl_vase.json",
+    "data/neutron/loot_table/blocks/window_box.json",
+    "data/neutron/recipe/fae_wreath.json",
+    "data/neutron/recipe/hanging_basket.json",
+    "data/neutron/recipe/pearl_planter.json",
+    "data/neutron/recipe/pearl_pot.json",
+    "data/neutron/recipe/pearl_railing.json",
+    "data/neutron/recipe/pearl_urn.json",
+    "data/neutron/recipe/pearl_vase.json",
+    "data/neutron/recipe/window_box.json",
+    "data/neutron/tags/block/fits_large_holders.json",
+    "data/neutron/tags/block/fits_small_holders.json"
+  ],
+  "tags": {
+    "data/minecraft/tags/block/mineable/pickaxe.json": [
+      "neutron:pearl_pot",
+      "neutron:pearl_urn",
+      "neutron:pearl_planter",
+      "neutron:hanging_basket",
+      "neutron:pearl_vase",
+      "neutron:window_box",
+      "neutron:pearl_railing"
+    ],
+    "data/minecraft/tags/block/walls.json": [
+      "neutron:pearl_railing"
+    ],
+    "data/minecraft/tags/item/walls.json": [
+      "neutron:pearl_railing"
+    ]
+  },
+  "names": [
+    "block.neutron.fae_wreath",
+    "block.neutron.hanging_basket",
+    "block.neutron.pearl_planter",
+    "block.neutron.pearl_pot",
+    "block.neutron.pearl_railing",
+    "block.neutron.pearl_urn",
+    "block.neutron.pearl_vase",
+    "block.neutron.window_box"
+  ]
+}

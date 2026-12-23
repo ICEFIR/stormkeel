@@ -1,0 +1,16 @@
+{
+  "variants": {
+    "plank=run": {
+      "model": "neutron:block/dark_brass_strake_run"
+    },
+    "plank=butt": {
+      "model": "neutron:block/dark_brass_strake_butt"
+    },
+    "plank=up_run": {
+      "model": "neutron:block/dark_brass_strake_up_run"
+    },
+    "plank=up_butt": {
+      "model": "neutron:block/dark_brass_strake_up_butt"
+    }
+  }
+}

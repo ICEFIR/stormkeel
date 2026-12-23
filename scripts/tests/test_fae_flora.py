@@ -133,6 +133,12 @@ class FaeFloraTest(unittest.TestCase):
                 for name, data in fae_flora.models(plant).items():
                     self.assertLessEqual(len(data["elements"]), 20, name)
 
+    def test_a_wet_reed_keeps_its_lights(self) -> None:
+        reeds = fae_flora.models(next(p for p in fae_flora.PLANTS if p.shape == "reed"))
+        lights = {end: [e["to"][1] for e in reeds[f"calireed_{end}"]["elements"] if any(f["texture"] == "#heart" for f in e["faces"].values())] for end in ("upper", "upper_wet")}
+        self.assertEqual(len(lights["upper"]), 5)
+        self.assertEqual([y + 6 for y in lights["upper"]], lights["upper_wet"])
+
     def test_no_two_boxes_share_a_plane(self) -> None:
         """Two faces in one plane flicker in the game."""
         for shape, make in fae_flora.SHAPES.items():
