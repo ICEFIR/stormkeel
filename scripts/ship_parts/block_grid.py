@@ -592,7 +592,7 @@ def _outline(b: Block, links: dict[str, str]) -> list[tuple[Box, str]]:
     elif b.kind == "chain":
         parts = [(((6.5 * p, 9.5 * p), (7.5 * p, 8.5 * p), full), tile), (((7.5 * p, 8.5 * p), (6.5 * p, 9.5 * p), full), tile)]
     elif (plain := b.kind.partition("[")[0]) in FURNITURE:
-        parts = [(tuple((lo * p, hi * p) for lo, hi in box), FURNITURE[plain].tile) for box in fills(plain, b.kind.partition("facing=")[2].partition(",")[0].rstrip("]"))]
+        parts = [(tuple((lo * p, hi * p) for lo, hi in box), FURNITURE[plain].tile) for box in fills(plain, *(b.kind.partition(f"{word}=")[2].partition(",")[0].rstrip("]") for word in ("facing", "axis")))]
     else:
         raise KeyError(f"no outline for {b}")
     return [(_turned(box, b.facing), t) for box, t in parts]

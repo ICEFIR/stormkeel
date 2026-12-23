@@ -1,6 +1,7 @@
 {
   "create:andesite_bars": {"east": ["false", "true"], "north": ["false", "true"], "south": ["false", "true"], "west": ["false", "true"]},
   "create:brass_block": {},
+  "create:cogwheel": {"axis": ["x", "y", "z"]},
   "create:cut_scoria": {},
   "create:cut_scoria_slab": {"type": ["bottom", "double", "top"]},
   "create:cut_scoria_stairs": {"facing": ["east", "north", "south", "west"], "half": ["bottom", "top"], "shape": ["inner_left", "inner_right", "outer_left", "outer_right", "straight"]},
@@ -12,6 +13,7 @@
   "create:large_cogwheel": {"axis": ["x", "y", "z"]},
   "create:red_sail": {"facing": ["down", "east", "north", "south", "up", "west"]},
   "create:red_seat": {},
+  "create:shaft": {"axis": ["x", "y", "z"]},
   "create:waxed_weathered_copper_shingle_slab": {"type": ["bottom", "double", "top"]},
   "create:waxed_weathered_copper_shingle_stairs": {"facing": ["east", "north", "south", "west"], "half": ["bottom", "top"], "shape": ["inner_left", "inner_right", "outer_left", "outer_right", "straight"]},
   "create:waxed_weathered_copper_shingles": {},
@@ -171,6 +173,7 @@
   "neutron:bronze_trim_stairs": {"facing": ["east", "north", "south", "west"], "half": ["bottom", "top"], "shape": ["inner_left", "inner_right", "outer_left", "outer_right", "straight"]},
   "neutron:bronze_trim_upright_slab": {"side": ["double", "east", "north", "south", "west"]},
   "neutron:chalk_marks": {"facing": ["down", "east", "north", "south", "up", "west"]},
+  "neutron:clock_face": {"facing": ["down", "east", "north", "south", "up", "west"], "hour": ["0", "1", "10", "11", "2", "3", "4", "5", "6", "7", "8", "9"], "quarter": ["0", "1", "2", "3"]},
   "neutron:cream_plaster": {},
   "neutron:cream_plaster_upright_slab": {"side": ["double", "east", "north", "south", "west"]},
   "neutron:crew_cloth": {"facing": ["down", "east", "north", "south", "up", "west"]},

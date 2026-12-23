@@ -177,7 +177,7 @@ def boxes(state: str) -> list[np.ndarray]:
             along, across = (a, b) if to > 0 else (16 - b, 16 - a), (8 - wide // 2, 8 + wide // 2)
             out.append((0, *(along if n == axis else across for n in range(3))))
     elif kin == "thing":
-        out = [(FROM_SOUTH.index(way) if way in FROM_SOUTH else 0, *box) for box in fills(plain, way or "")]
+        out = [(FROM_SOUTH.index(way) if way in FROM_SOUTH else 0, *box) for box in fills(plain, way or "", s.get("axis", ""))]
     elif kin == "chain":
         out = [(0, *((flat if a == s["axis"] else (7, 9)) for a in "xzy"))]
     else:

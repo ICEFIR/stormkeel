@@ -21,6 +21,7 @@ class Piece(NamedTuple):
 
 
 CUBE = ((ALL, ALL, ALL),)
+AXLE = (ALL, (6, 10), (6, 10))   # of what turns: given along x
 POT = Piece({}, (((5, 11), (5, 11), (0, 6)),), tile="hoop")
 FLAT = Piece({"facing": (*SIDES, "up", "down")}, ((ALL, (15, 16), ALL),), "back", "oak_dk")   # lies on the wall behind it
 FURNITURE: dict[str, Piece] = {
@@ -34,6 +35,9 @@ FURNITURE: dict[str, Piece] = {
     "minecraft:dark_oak_trapdoor": Piece({"facing": SIDES, "half": ("bottom",), "open": ("false",), "powered": ("false",), "waterlogged": ("false",)}, ((ALL, ALL, (0, 3)),), tile="oak_dk"),   # shut: a thin board
     "neutron:rune_plate": Piece({"sign": ("bell", "flame", "gear", "helm", "keep", "mountain", "pickaxe", "shield"), "lit": NO,
                                  "orientation": (*(f"{side}_up" for side in SIDES), *(f"up_{side}" for side in SIDES))}, CUBE, tile="iron_plate"),
+    "neutron:clock_face": FLAT._replace(states={"facing": (*SIDES, "up", "down"), "hour": tuple(map(str, range(12))), "quarter": tuple(map(str, range(4)))}, tile="canvas"),
+    "create:cogwheel": Piece({"axis": ("x", "y", "z")}, (((4, 12), (2, 14), (2, 14)), AXLE), tile="gilt"),   # these would turn in the game
+    "create:large_cogwheel": Piece({"axis": ("x", "y", "z")}, (((4, 12), (1, 15), (1, 15)), AXLE), tile="gilt"),
     "neutron:tool_board": FLAT, "neutron:chalk_marks": FLAT._replace(tile="canvas"),
     "neutron:wood_carving": FLAT._replace(states={"carving": ("ship", "names", "tally"), "facing": (*SIDES, "up", "down")}),
     "neutron:mugs": Piece({"facing": SIDES, "mugs": ("1", "2", "3"), "sunk": ("0", "1", "2")}, (((1, 15), (1, 15), (0, 7)),), "floor", "hoop"),
@@ -41,8 +45,10 @@ FURNITURE: dict[str, Piece] = {
 }
 
 
-def fills(plain: str, way: str = "") -> tuple[tuple[Span, Span, Span], ...]:
+def fills(plain: str, way: str = "", axis: str = "") -> tuple[tuple[Span, Span, Span], ...]:
     """The boxes of a thing. What lies on a wall may lie on a floor or under a ceiling as well: then its front points `up` or `down`."""
+    if axis in ("y", "z"):   # up in the game is z here, and its z runs across the ship
+        return tuple((z, y, x) if axis == "y" else (y, x, z) for x, y, z in FURNITURE[plain].boxes)
     if way in ("up", "down"):
         return tuple((x, z, y if way == "down" else (16 - y[1], 16 - y[0])) for x, y, z in FURNITURE[plain].boxes)
     return FURNITURE[plain].boxes
