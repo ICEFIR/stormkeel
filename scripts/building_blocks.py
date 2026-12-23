@@ -800,7 +800,7 @@ def _clock_pieces(m: Material) -> dict[str, tuple[dict[str, str], str]]:
 
 
 def _clock(m: Material) -> tuple[Json, dict[str, Json]]:
-    skin = {"rim": _tex("riveted_bronze"), "dial": _tex("clock_dial"), "hand": _tex("clock_hand"), "particle": _tex("riveted_bronze")}
+    skin = {"rim": _tex("clock_rim"), "dial": _tex("clock_dial"), "hand": _tex("clock_hand"), "particle": _tex("riveted_bronze")}
     model = lambda end: {"parent": "minecraft:block/block", "ambientocclusion": False, "loader": "neoforge:obj", "model": f"{NS}:models/block/{m.id}{end}.obj", "textures": skin}
     pieces = _clock_pieces(m)
     parts = [{"apply": _use(f"{m.id}{end}", *turn), "when": {"facing": side} | when} for end, (when, _) in pieces.items() for side, turn in CLOCK_TURNS.items()]

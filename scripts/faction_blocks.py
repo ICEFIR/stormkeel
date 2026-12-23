@@ -1008,41 +1008,52 @@ def blossom_lamp() -> Tile:
 
 
 def brass_plate() -> Tile:
-    """Broad polished plate: a bright bevel all round, a faint band of light across it, and a rivet at the middle of its head and foot."""
-    g = Grid().plate((0, 16), (0, 16)).box((1, 15), (1, 2), "d").box((1, 2), (1, 15), "d").box((14, 15), (2, 15), "b").box((2, 15), (14, 15), "b")
-    for y in range(3, 13):
-        g.box((max(2, 13 - y), min(14, 16 - y)), (y, y + 1), "s")
-    for x, y in ((7, 2), (7, 13)):
-        g.dots("e", (x, y), (x + 1, y)).dots("a", (x, y + 1), (x + 1, y + 1))
-    r, green, b = BASE["brass"]
-    return solid(g, "brass", (0.62, 0.86, 1.0, 1.10, 1.30), {"s": rgba((1.06 * r, 1.06 * green, 1.06 * b))})
+    """Broad polished plate: a thin bright bevel, a faint band of light across it, and a rivet at the middle of its head and foot."""
+    out = [[1.0] * FINE for _ in range(FINE)]
+    for y in range(FINE):
+        for x in range(FINE):
+            depth, side = _edge(0, x, y, FINE)
+            across = abs(x + y - 30) / 2
+            if depth < 4:
+                out[y][x] = {"up": (1.30, 1.16, 1.09, 1.04), "left": (1.16, 1.10, 1.05, 1.02), "right": (0.68, 0.84, 0.92, 0.97), "down": (0.60, 0.80, 0.90, 0.96)}[side][depth]
+            elif across < 5:
+                out[y][x] = 1.05 if across < 3 else 1.025
+    for y in (5, 27):
+        _knob(out, 16, y, 2.2, 0.30)
+    return _tones(BASE["brass"], out)
 
 
 def brass_window() -> Tile:
-    """Four small lights in a brass frame."""
-    g = Grid("p").box((0, 16), (0, 2), "d").box((0, 16), (14, 16), "b").box((0, 2), (0, 16), "d").box((14, 16), (1, 16), "b")
-    g.box((7, 9), (2, 14), "c").box((8, 9), (2, 14), "a").box((2, 14), (7, 8), "b").box((0, 16), (0, 1), "e").box((0, 16), (15, 16), "a")
-    for x in (2, 9):
-        for y, h in ((2, 5), (8, 6)):
-            g.box((x, x + 5), (y, y + 1), "o").box((x + 1, x + 4), (y + 2, y + h - 1), "q")
-    return solid(g, "brass", METAL, {"o": rgba((0.84, 0.42, 0.08)), "p": rgba((0.98, 0.64, 0.20)), "q": rgba((1.0, 0.80, 0.42))})
+    """Four small lights in a thin brass frame, each brightest in its middle and deeper towards the bars."""
+    frame = _tones(BASE["brass"], [[{0: 1.34, 1: 1.14, 2: 1.0}.get(min(x, y), 0.70 if max(x, y) == 31 else 0.86 if max(x, y) > 28 else 0.74 if 16 in (x, y) else 1.0) for x in range(FINE)] for y in range(FINE)]).pixels()
+    rim, warm, heart = (0.88, 0.46, 0.10), (0.98, 0.64, 0.20), (1.0, 0.82, 0.46)
+    for (x0, x1), (y0, y1) in ((a, b) for a in ((3, 15), (18, 29)) for b in ((3, 14), (17, 29))):
+        for y in range(y0, y1):
+            for x in range(x0, x1):
+                t = min(1.0, max(abs(x + 0.5 - (x0 + x1) / 2) / ((x1 - x0) / 2), abs(y + 0.5 - (y0 + y1) / 2 - 0.5) / ((y1 - y0) / 2)))
+                a, b, k = (warm, rim, 1.0 if y == y0 else 0.45) if y == y0 or t > 0.88 else (heart, warm, 0.0 if t < 0.45 else 0.5 if t < 0.66 else 1.0)
+                frame[y][x] = rgba(tuple(p + (q - p) * k for p, q in zip(a, b)))
+    return _drawn(frame)
 
 
 def sash_glass(glint: bool) -> Tile:
     """Clear glass, hardly a tint. A window shows one short glint in its upper left corner, however large it is."""
-    g = Grid("v").dots("w", *(((4, 6), (5, 5), (6, 4), (5, 6), (6, 5)) if glint else ()))
-    return Tile(g.rows(), {"v": (205, 228, 238, 26), "w": (240, 250, 255, 90)})
+    g = Grid("v", FINE)
+    for k in range(8 if glint else 0):   # a broad soft line, and a thin one beside it
+        g.dots("w", (8 + k, 15 - k), (9 + k, 15 - k))
+        if 1 < k < 7:
+            g.dots("x", (12 + k, 16 - k))
+    return Tile(g.rows(), {"v": (205, 228, 238, 26), "w": (240, 250, 255, 90), "x": (240, 250, 255, 60)})
 
 
 CURTAINS = {"white": (0.93, 0.90, 0.84), "red": (0.66, 0.15, 0.13), "blue": (0.27, 0.42, 0.62)}
 
 
 def curtain(color: str) -> Tile:
-    """Cloth in upright folds two pixels wide with a shaded one between them."""
-    g = Grid("c")
-    for x in range(0, N, 3):
-        g.box((x, x + 1), (0, N), "b")
-    return Tile(g.rows(), {"c": rgba(CURTAINS[color]), "b": rgba(tuple(0.82 * k for k in CURTAINS[color]))})
+    """Cloth in soft upright folds, wide and narrow in turn, light on their backs and shaded between."""
+    folds = (0.80, 0.86, 0.94, 1.0, 1.02, 1.0, 0.94, 0.84, 0.88, 0.96, 1.01)   # one wide and one narrow, eleven pixels
+    row = [folds[x * 33 // 32 % 11] for x in range(FINE)]
+    return _tones(CURTAINS[color], [row] * FINE)
 
 
 def red_canvas(seam: bool, base: str = "canvas") -> Tile:
@@ -1076,12 +1087,17 @@ def oxblood_panel() -> Tile:
 
 def clock_dial() -> Tile:
     """Warm white enamel with a faint sheen, calm behind the hands."""
-    return solid(Grid().box((2, 7), (3, 4), "d").box((9, 14), (11, 12), "b"), "enamel", (0.9, 0.97, 1.0, 1.03, 1.05))
+    return _tones(BASE["enamel"], [[1.02 if abs(x + y - 22) < 4 else 0.985 if abs(x + y - 46) < 3 else 1.0 for x in range(FINE)] for y in range(FINE)])
 
 
 def clock_hand() -> Tile:
     """Blued iron, lighter along one edge."""
-    return solid(Grid().box((0, 16), (0, 2), "d").box((0, 2), (0, 16), "d"), "iron_dark")
+    return _tones(BASE["iron_dark"], [[1.30 if min(x, y) == 0 else 1.12 if min(x, y) < 3 else 1.0 for x in range(FINE)] for y in range(FINE)])
+
+
+def clock_rim() -> Tile:
+    """The cast bronze round a clock, plain: its mesh gives it its shape."""
+    return _tones(BASE["bronze"], _brushed())
 
 
 CLEAR = {".": (0, 0, 0, 0)}
@@ -1147,7 +1163,10 @@ def _tones(base, rows: list[list[float]]) -> Tile:
     """A tile from how bright each pixel is against `base`; shadows lean a little to blue, lights to red."""
     def ink(k: float) -> RGBA:
         lean = max(-0.03, min(0.02, 0.07 * (k - 1)))
-        return rgba((base[0] * k * (1 + lean), base[1] * k, base[2] * k * (1 - lean)))
+        rgb = base[0] * k * (1 + lean), base[1] * k, base[2] * k * (1 - lean)
+        if (over := max(rgb)) > 1:   # brighter than the screen can be: towards white, for a light cut off at its red turns olive
+            rgb = tuple(c / over + (1 - c / over) * min(0.5, 0.8 * (over - 1)) for c in rgb)
+        return rgba(rgb)
     known: dict[float, RGBA] = {}
     return _drawn([[known.setdefault(k, known.get(k) or ink(k)) for k in row] for row in rows])
 
@@ -1429,6 +1448,7 @@ TILES: dict[str, dict[str, Callable[[], Tile]]] = {
         "brass_window": brass_window,
         "clock_dial": clock_dial,
         "clock_hand": clock_hand,
+        "clock_rim": clock_rim,
         "cream_plaster": cream_plaster,
         "fishing_net": fishing_net,
         "fishing_net_float": fishing_net_float,
