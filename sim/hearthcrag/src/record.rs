@@ -8,7 +8,7 @@ use crate::digest::{Digest, Digested};
 use crate::hull::{Doubt, Hull};
 
 /// Version of the stored form. Older ones are refused, not guessed at.
-pub const VERSION: u32 = 6;
+pub const VERSION: u32 = 7;
 
 /// Length of the stored form in bytes.
 pub const RECORD_BYTES: usize = 4 + 6 * 4 + 21 * 8 + 3 * 4;
@@ -41,6 +41,8 @@ pub struct Record {
     /// waited longest is next.
     pub doubt: Doubt,
     pub waited: Option<u32>,
+    /// Whether damage is why, so that the ship ends if too little is left when they have gone.
+    pub hurt: bool,
 }
 
 /// Blocks of the ship have changed and no step has come since, so there is no record of it now. After the step
@@ -112,6 +114,7 @@ impl Record {
         };
         body.entered = self.entered;
         body.waited = self.waited;
+        body.hurt = self.hurt;
         body.set_state(state.about(body.centre() - self.centre));
         if !body.settle() {
             return Err(Stale::Place);
@@ -121,13 +124,17 @@ impl Record {
 
     /// Little-endian: the version, `room`, the five whole numbers `id`, `loads`, `blocks`,
     /// `fingerprint` and `tick`, then `centre`, `pos`, `vel`, `spin` and `rot`,
-    /// and in four bytes each 1 or 0 for `entered`, the number of the `doubt`, and one more than `waited` or 0.
+    /// and in four bytes each 1 for `entered` plus 2 for `hurt`, the number of the `doubt`, and one more than `waited` or 0.
     pub fn to_bytes(&self) -> [u8; RECORD_BYTES] {
         let mut out = [0; RECORD_BYTES];
         out[..4].copy_from_slice(&VERSION.to_le_bytes());
         let (rest, last) = out[4..].split_last_chunk_mut::<12>().unwrap();
         let waited = self.waited.map_or(0, |w| w.saturating_add(1));
-        let numbers = [u32::from(self.entered), self.doubt as u32, waited];
+        let numbers = [
+            u32::from(self.entered) | u32::from(self.hurt) << 1,
+            self.doubt as u32,
+            waited,
+        ];
         for (to, v) in last.as_chunks_mut::<4>().0.iter_mut().zip(numbers) {
             *to = v.to_le_bytes();
         }
@@ -192,7 +199,8 @@ impl Record {
             vel: vector(11),
             spin: vector(14),
             rot: DQuat::from_xyzw(float(17), float(18), float(19), float(20)),
-            entered: last[0] != 0,
+            entered: last[0] & 1 != 0,
+            hurt: last[0] & 2 != 0,
             doubt: match last[1] {
                 0 => Doubt::None,
                 1 => Doubt::Open,

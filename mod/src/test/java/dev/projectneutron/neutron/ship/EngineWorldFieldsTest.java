@@ -84,7 +84,7 @@ class EngineWorldFieldsTest {
         Quaterniond attitude = new Quaterniond(0.1, -0.2, 0.3, 0.9).normalize();
         Vector3d velocity = new Vector3d(4, -5, 6);
         Vector3d spin = new Vector3d(0.07, 0.08, -0.09);
-        try (EngineWorld world = EngineWorld.open(1, 0, 0)) {
+        try (EngineWorld world = EngineWorld.open(1, 0, 0, false)) {
             EngineWorld.Inserted inserted = world.insert(77, materials, blocks, position, attitude, velocity, spin);
             assertEquals(72, inserted.blocks());
             assertEquals(marks, inserted.fingerprint());
@@ -118,7 +118,7 @@ class EngineWorldFieldsTest {
     /** Cubes at rest, each asked for something else. A cube turns equally easily around every axis. */
     @Test
     void everyNumberOfACommandDoesItsOwn() throws EngineFault {
-        try (EngineWorld world = EngineWorld.open(1, 0, 0)) {
+        try (EngineWorld world = EngineWorld.open(1, 0, 0, false)) {
             for (long id = 1; id <= 4; id++) {
                 Blocks cube = new Blocks();
                 for (int i = 0; i < SIDE * SIDE * SIDE; i++) {
@@ -160,7 +160,7 @@ class EngineWorldFieldsTest {
     @Test
     void aCellAndABitArriveAtTheirPlace() throws EngineFault {
         for (boolean asSection : new boolean[] {true, false}) {
-            try (EngineWorld world = EngineWorld.open(1, -1, 5)) {
+            try (EngineWorld world = EngineWorld.open(1, -1, 5, false)) {
                 for (int i = 0; i < 6 * 6 * 6; i++) {
                     world.sendSection(i % 6 - 5, i / 36 - 1, i / 6 % 6 + 1, EngineWorld.Ground.EMPTY);
                 }
@@ -202,12 +202,16 @@ class EngineWorldFieldsTest {
         assertEquals(EngineWorld.TICKED_HEADER, sizes.get("ticked"));
         assertEquals(EngineWorld.BATCH_BYTES, sizes.get("batch"));
         assertEquals(EngineWorld.SET_BYTES, sizes.get("set"));
+        assertEquals(EngineWorld.LOAD_BYTES, sizes.get("load"));
         assertEquals(EngineWorld.REFUSED_BYTES, sizes.get("refused"));
         assertEquals(EngineWorld.SPLIT_BYTES, sizes.get("split"));
         assertEquals(EngineWorld.ENDED_BYTES, sizes.get("ended"));
         assertEquals(EngineWorld.CELLS_HEADER, sizes.get("cells"));
         assertEquals(EngineWorld.SECTION_BYTES, sizes.get("section"));
         assertEquals(EngineWorld.LOST_BYTES, sizes.get("lost"));
+        assertEquals(EngineWorld.DUG_BYTES, sizes.get("dug"));
+        assertEquals(EngineWorld.TIE_BYTES, sizes.get("tie"));
+        assertEquals(EngineWorld.FALLEN_BYTES, sizes.get("fallen"));
         assertEquals(EngineWorld.COMMAND_BYTES, sizes.get("command"));
         assertEquals(EngineWorld.COMMAND_BYTES - 16, sizes.get("helm"));
         assertEquals(EngineWorld.COMMAND_BYTES - 16, sizes.get("push"));
