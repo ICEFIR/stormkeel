@@ -50,7 +50,7 @@ public final class Moved {
 
     /** They may press into each other this far; a push leaves less. */
     static final double PLAY = 0.01;
-    private static final double LEAVES = 0.004, FLOOR = 0.7, BIT = 0.1, STRIDE = 0.25, UNDER = 0.06, SEARCH = 0.25, GENTLE = 0.3, STEP_DOWN = 1;
+    private static final double LEAVES = 0.004, FLOOR = 0.7, BIT = 0.1, STRIDE = 0.25, UNDER = 0.06, SEARCH = 0.25, CLOSE = 2, GENTLE = 0.3, STEP_DOWN = 1;
     /** Nothing that goes further than this in one go can be followed. */
     private static final double FARTHEST = 64;
 
@@ -231,10 +231,12 @@ public final class Moved {
     public static @Nullable Vec3 nearestRoom(World world, Predicate<AABB> free, List<Turned> boxes, AABB person, double reach) {
         Vec3 best = null;
         double least = Double.MAX_VALUE;
-        for (double away = 0; away <= reach && away < least; away += SEARCH) {   // rings, the nearest first
-            for (double up = -away; up <= away; up += SEARCH) {
+        double step;
+        for (double away = 0; away <= reach && away < least; away += step) {   // rings, the nearest first
+            step = away < CLOSE ? SEARCH : 2 * SEARCH;
+            for (double up = -away; up <= away; up += step) {
                 double out = Math.sqrt(Math.max(0, away * away - up * up));
-                int turns = Math.max(1, (int) Math.ceil(2 * Math.PI * out / SEARCH));
+                int turns = Math.max(1, (int) Math.ceil(2 * Math.PI * out / step));
                 for (int i = 0; i < turns; i++) {
                     double angle = 2 * Math.PI * i / turns;
                     Vec3 way = new Vec3(out * Math.cos(angle), up, out * Math.sin(angle));

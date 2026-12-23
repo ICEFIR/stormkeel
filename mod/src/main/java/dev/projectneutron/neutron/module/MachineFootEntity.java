@@ -29,7 +29,7 @@ public final class MachineFootEntity extends BlockEntity {
 
     private final MachineRun run = new MachineRun();
     private final MachineBody body = new MachineBody(this);
-    private int waited, clear;
+    private int waited, clear, again;
     private boolean tries;
     /** From the middle of the foot's underside to that of the machine, everything pointing north. */
     private final Vector3f shift = new Vector3f();
@@ -120,7 +120,11 @@ public final class MachineFootEntity extends BlockEntity {
 
     /** Whether it has waited long enough for somebody without room to look for a place where to put them. If there is none it looks again later. */
     boolean outOfPatience() {
-        return waited > 0 && waited % PATIENCE == 0;
+        return waited >= PATIENCE && waited >= again;
+    }
+
+    void lookAgainLater() {
+        again = waited + PATIENCE;
     }
 
     /** Server only: stays where it was a tick before, or goes on. `blocked`: there is somebody without room. */
@@ -131,7 +135,7 @@ public final class MachineFootEntity extends BlockEntity {
         }
         clear = blocked ? 0 : clear + 1;
         if (clear >= PATIENCE) {
-            waited = 0;
+            waited = again = 0;
         }
         tell(waits != tries);
     }
