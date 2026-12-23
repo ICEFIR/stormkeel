@@ -205,8 +205,21 @@ public final class SubLevelAdapter {
         if (subLevel == null) {
             return null;
         }
-        Pose3dc pose = subLevel instanceof ClientSubLevelAccess client ? client.renderPose() : subLevel.logicalPose();
-        return pose.transformPosition(toPlotPos(subLevel, localPos));
+        return poseNow(subLevel).transformPosition(toPlotPos(subLevel, localPos));
+    }
+
+    /** As it is drawn on a client, and as physics has it on the server. */
+    private static Pose3dc poseNow(SubLevel subLevel) {
+        return subLevel instanceof ClientSubLevelAccess client ? client.renderPose() : subLevel.logicalPose();
+    }
+
+    /** Whether a ship is drawn as large as its blocks are, by the same measure as in {@link #posesOf}. True for the ground; false if it is not there. */
+    public static boolean isTrueToSize(Level level, long subLevelId) {
+        return subLevelId == MAIN_WORLD_SUBLEVEL_ID || resolve(level, subLevelId) instanceof SubLevel subLevel && isTrueToSize(poseNow(subLevel));
+    }
+
+    static boolean isTrueToSize(Pose3dc pose) {
+        return pose.scale().equals(new Vector3d(1.0), 1.0e-9);
     }
 
     /** Where the block stored at {@code levelPos} is seen in the world: its lower corner, and how its ship is turned. Render thread. */
@@ -288,7 +301,7 @@ public final class SubLevelAdapter {
 
         /** Null if the ship is scaled. */
         @Nullable Poses poses() {
-            if (!now.scale().equals(new Vector3d(1.0), 1.0e-9)) {
+            if (!isTrueToSize(now)) {
                 return null;
             }
             Vec3 middle = new Vec3(now.rotationPoint().x(), now.rotationPoint().y(), now.rotationPoint().z());

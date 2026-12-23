@@ -83,6 +83,18 @@ public class ShipMotionTest {
         assertNull(new SubLevelAdapter.Motion(large, large, PLOT).poses());
     }
 
+    /** What a client asks of the pose it draws, also between two ticks in which the size changes. */
+    @Test
+    void onlyAShipOfItsOwnSizeIsTrueToSize() {
+        Pose3d own = pose(5);
+        Pose3d grown = new Pose3d(own.position(), own.orientation(), own.rotationPoint(), new Vector3d(1.0, 1.2, 1.0));
+        assertTrue(SubLevelAdapter.isTrueToSize(own));
+        assertTrue(SubLevelAdapter.isTrueToSize(pose(4).lerp(own, 0.3, new Pose3d())), "drawn between two ticks");
+        assertFalse(SubLevelAdapter.isTrueToSize(grown), "one direction is enough");
+        assertFalse(SubLevelAdapter.isTrueToSize(own.lerp(grown, 0.01, new Pose3d())), "from the first moment it grows");
+        assertTrue(SubLevelAdapter.isTrueToSize(null, SubLevelAdapter.MAIN_WORLD_SUBLEVEL_ID), "the ground");
+    }
+
     /** The middle of a shield moves on an arc: straight pieces stay close to it, and on the axis there is no arc. */
     @Test
     void onlyWhatSwingsAboutTheAxisIsCutIntoPieces() {

@@ -121,6 +121,11 @@ public final class SableShips extends Ships {
     }
 
     @Override
+    public boolean isTrueToSize(Level level, long ship) {
+        return SubLevelAdapter.isTrueToSize(level, ship);
+    }
+
+    @Override
     public void forgetAll() {
         SubLevelAdapter.clearClientShipIds();
     }
