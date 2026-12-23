@@ -190,6 +190,7 @@ final class ShieldSystem {
     private int freedHelpers;
     private boolean clearFirst;
     private int lastNumber;
+    private long motionsOf = -1L;
 
     /** Shields that changed since players were last told, each once. */
     private final Set<Shield> news = new LinkedHashSet<>();
@@ -242,6 +243,7 @@ final class ShieldSystem {
         news.clear();
         stale.clear();
         shots.clear();
+        motionsOf = -1L;
         clearFirst = false;
     }
 
@@ -480,8 +482,10 @@ final class ShieldSystem {
             }
             case NativeSimBridge.EVT_SHIELD_HIT -> {
                 Shield shield = byId.get(event.shieldId());
-                if (shield != null && shots.get(event.tagOrBloc()) instanceof Flight flight) {
-                    Vec3 seen = new Vec3(event.posX() - 0.5, event.posY() - 0.5, event.posZ() - 0.5);
+                Vec3 seen = new Vec3(event.posX() - 0.5, event.posY() - 0.5, event.posZ() - 0.5);
+                if (shield != null && (event.shieldFlags() & NativeSimBridge.SHIELD_BY_ROUND) != 0) {
+                    wasHit(shield, onShip(shield, seen, event.shieldHitTime()), event.shieldFlags());
+                } else if (shield != null && shots.get(event.tagOrBloc()) instanceof Flight flight) {
                     wasHit(shield, stop(flight, shield, seen, event.shieldHitTime(), event.shieldBounced()), event.shieldFlags());
                 }
             }
@@ -660,14 +664,38 @@ final class ShieldSystem {
         }
     }
 
+    /** How each ship with a shield moves in this tick. Asked once, before anything moves. */
+    private void lookAtShips(long tick) {
+        if (motionsOf != tick) {
+            motionsOf = tick;
+            for (Space space : spaces.values()) {
+                space.motion = space.shields.isEmpty() ? null : SubLevelAdapter.motionOf(space.level, space.shipId);
+            }
+        }
+    }
+
+    /** See {@link NeutronSimManager#shieldsNear}. */
+    void near(ServerLevel level, Vec3 start, Vec3 end, long tick, ShieldVisitor visit) {
+        if (shields.isEmpty()) {
+            return;
+        }
+        lookAtShips(tick);
+        for (Space space : spaces.values()) {
+            if (space.level == level && space.motion != null) {
+                findNear(space, start, end);
+                for (Shield shield : near) {
+                    visit.near(shield.id, ShieldWay.seen(space.motion, shield.center, start, end));
+                }
+            }
+        }
+    }
+
     /** Before anything moves: every way that leads near a shield in this tick. */
     void queueShots(NativeSimBridge bridge, long tick) {
         if (flights.isEmpty() || shields.isEmpty()) {
             return;
         }
-        for (Space space : spaces.values()) {
-            space.motion = space.shields.isEmpty() ? null : SubLevelAdapter.motionOf(space.level, space.shipId);
-        }
+        lookAtShips(tick);
         ShieldCommands out = bridge.shields();
         for (Flight flight : List.copyOf(flights.values())) {
             flight.sweptAt = tick;
@@ -785,7 +813,6 @@ final class ShieldSystem {
     /** Fills {@link #paths} with the shields near this way. */
     private void findPaths(ServerLevel level, Flight flight, Vec3 at, Vec3 way) {
         paths.clear();
-        double reach = tuning.radius() + MARGIN;
         for (Space space : spaces.values()) {
             if (space.level != level || space.motion == null) {
                 continue;
@@ -793,7 +820,7 @@ final class ShieldSystem {
             Vec3 end = at.add(way);
             Vec3 seen = flight.seenTo.get(space);
             Vec3 start = seen != null ? space.motion.worldAt(seen, 0.0) : at;
-            findNear(space, space.motion.localAt(start, 0.0), space.motion.localAt(end, 1.0), reach + space.motion.bulge(start, end));
+            findNear(space, start, end);
             if (near.isEmpty()) {
                 flight.seenTo.remove(space);
             }
@@ -801,6 +828,11 @@ final class ShieldSystem {
                 paths.add(new Path(shield, start, end, ShieldWay.seen(space.motion, shield.center, start, end)));
             }
         }
+    }
+
+    /** Fills {@link #near} with the shields that something may touch on this way through the world in this tick. */
+    private void findNear(Space space, Vec3 start, Vec3 end) {
+        findNear(space, space.motion.localAt(start, 0.0), space.motion.localAt(end, 1.0), tuning.radius() + MARGIN + space.motion.bulge(start, end));
     }
 
     /** Fills {@link #near} with the shields that have their centre within reach of the line from one point to the other. */
@@ -871,6 +903,12 @@ final class ShieldSystem {
 
     private static double distanceTo(Entity body, Vec3 from, Vec3 to) {
         return body.getBoundingBox().inflate(BODY_MARGIN).clip(from, to).map(p -> p.distanceTo(from)).orElse(0.0);
+    }
+
+    /** The place on its ship where a shield was hit at that time of the tick, {@code seen} from its middle. */
+    private static Vec3 onShip(Shield shield, Vec3 seen, float time) {
+        SubLevelAdapter.Motion motion = shield.space.motion;
+        return motion == null ? shield.center.add(seen) : motion.localAt(motion.worldAt(shield.center, time).add(seen), time);
     }
 
     /** Stops the shot or lets it bounce. {@code seen} is where, from the middle of the shield. Returns the place on the ship. */

@@ -73,6 +73,8 @@ public final class NativeSimBridge implements AutoCloseable {
 
     public static final int SHIELD_BOUNCED = 1;
     public static final int SHIELD_BROKE = 4;
+    /** One of our own rounds hit it, so there is no arrow to stop. */
+    public static final int SHIELD_BY_ROUND = 8;
     public static final int MAX_SHIELDS = 4096;
     public static final int EMPIRE_INDEPENDENT = 3;
     private static final int MIRROR_HEADER = 8;

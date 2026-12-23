@@ -45,6 +45,7 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -261,6 +262,39 @@ public final class ShieldGameTests {
             }
             helper.assertTrue(level.getBlockState(projector.east(6)).isAir(), "once it is broken it must protect nothing");
             SubLevelContainer.getContainer(level).removeSubLevel(ship, SubLevelRemovalReason.REMOVED);
+        }).thenSucceed();
+    }
+
+    /** What our own rounds ask before they fly: the shields on their way, on the ground and aboard, seen from their middles. */
+    @GameTest(template = "empty", batch = "shield_near", timeoutTicks = 200)
+    public static void aWayFindsTheShieldsOnTheGroundAndAboard(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        NeutronSimManager manager = NeutronSimManager.getInstance();
+        BlockPos ground = helper.absolutePos(new BlockPos(0, 120, 0));
+        BlockPos dock = ground.east(30);
+        ServerSubLevel[] ship = new ServerSubLevel[1];
+        ticking(helper, ground, 48).thenExecute(() -> {
+            powered(level, ground, BALANCED, 0.9f, 1);
+            powered(level, dock, BALANCED, 0.9f, 1);
+        }).thenExecuteAfter(3, () -> {
+            ship[0] = SubLevelAssemblyHelper.assembleBlocks(level, dock, List.of(dock, dock.above()), new BoundingBox3i(dock.getX(), dock.getY(), dock.getZ(), dock.getX(), dock.getY() + 1, dock.getZ()));
+        }).thenExecuteAfter(3, () -> {
+            Vec3 start = Vec3.atCenterOf(ground.above()).add(-20.0, 0.0, 0.0);
+            List<Vec3[]> found = new ArrayList<>();
+            manager.shieldsNear(level, start, start.add(80.0, 0.0, 0.0), (shield, seen) -> found.add(seen));
+            helper.assertTrue(found.size() == 2, "both must be found, not " + found.size());
+            found.sort(Comparator.comparingDouble(seen -> -seen[0].x));
+            Vec3[] first = found.getFirst();
+            helper.assertTrue(first[0].distanceTo(new Vec3(-20.0, 0.0, 0.0)) < 1.0e-6 && first[first.length - 1].distanceTo(new Vec3(60.0, 0.0, 0.0)) < 1.0e-6, "the ground does not move: " + first[0]);
+            // The ship has begun to fall, so the way passes above its middle and rises, but by less than a few blocks.
+            Vec3[] second = found.getLast();
+            double above = second[0].y;
+            helper.assertTrue(Math.abs(second[0].x + 50.0) < 0.5 && above > 0.0 && above < 3.0 && second[second.length - 1].y > above, "the ship falls: " + second[0] + " to " + second[second.length - 1]);
+            found.clear();
+            manager.shieldsNear(level, start.add(0.0, 30.0, 0.0), start.add(80.0, 30.0, 0.0), (shield, seen) -> found.add(seen));
+            helper.assertTrue(found.isEmpty(), "far above there is none");
+            SubLevelContainer.getContainer(level).removeSubLevel(ship[0], SubLevelRemovalReason.REMOVED);
+            clear(level, ground);
         }).thenSucceed();
     }
 
