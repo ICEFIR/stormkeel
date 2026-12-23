@@ -949,12 +949,12 @@ def quantize_to_palette(src: Path, dst: Path, size: int) -> None:
 
 
 def write_still_water(mod_assets: Path) -> None:
-    """Blockstate and models of the pond, one model for each look; the client turns the picture by the block's axis. Its bucket is the game's own with our water in it."""
+    """Blockstate and models of the pond, one model for each look, which also knows the pictures of the others for its borders; the client turns the picture by the block's axis. Its bucket is the game's own with our water in it."""
     looks = [kind for module, kind in WATER.values() if module == "still_water"]
     files = {"blockstates/still_water": {"variants": {f"axis={axis},look={look}": {"model": f"neutron:block/still_water_{look}"} for look in looks for axis in "xz"}},
              "models/item/still_water_bucket": {"parent": "minecraft:item/generated", "textures": {"layer0": "minecraft:item/bucket", "layer1": "neutron:item/still_water_bucket"}}}
     for look in looks:
-        files[f"models/block/still_water_{look}"] = {"loader": "neutron:still_water", "blocks": 8, "light": 13, "textures": {"surface": f"neutron:block/still_water_{look}", "side": "neutron:block/still_water_plain", "particle": "neutron:block/still_water_plain"}}
+        files[f"models/block/still_water_{look}"] = {"loader": "neutron:still_water", "blocks": 8, "light": 13, "textures": {"all": f"neutron:block/still_water_{look}", "particle": "neutron:block/still_water_plain"} | {other: f"neutron:block/still_water_{other}" for other in looks}}
     for rel, data in files.items():
         path = mod_assets / f"{rel}.json"
         path.parent.mkdir(parents=True, exist_ok=True)

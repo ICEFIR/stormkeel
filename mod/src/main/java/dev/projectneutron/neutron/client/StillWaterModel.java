@@ -5,9 +5,12 @@ import com.google.gson.JsonObject;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.projectneutron.neutron.Neutron;
 import dev.projectneutron.neutron.block.StillWaterBlock;
+import dev.projectneutron.neutron.block.StillWaterBlock.Look;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Function;
 import net.minecraft.client.Camera;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -25,6 +28,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.GsonHelper;
+import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.BlockAndTintGetter;
 import net.minecraft.world.level.LightLayer;
@@ -50,6 +54,7 @@ import org.joml.Vector3f;
  */
 public record StillWaterModel(int blocks, int light) implements IUnbakedGeometry<StillWaterModel> {
     static final float HEIGHT = 14 / 16f;
+    private static final int STRIP = 2;   // pixels; so broad are the strips in which strokes end at a border
     private static final int DARK = 5, LIT = 8;   // its least light where no light falls on it, and from how much on it has all of it
 
     public static final class Loader implements IGeometryLoader<StillWaterModel> {
@@ -63,7 +68,11 @@ public record StillWaterModel(int blocks, int light) implements IUnbakedGeometry
 
     @Override
     public BakedModel bake(IGeometryBakingContext context, ModelBaker baker, Function<Material, TextureAtlasSprite> sprites, ModelState state, ItemOverrides overrides) {
-        return new Baked(blocks, light, sprites.apply(context.getMaterial("surface")), sprites.apply(context.getMaterial("side")));
+        Map<Look, TextureAtlasSprite> looks = new EnumMap<>(Look.class);
+        for (Look look : Look.values()) {
+            looks.put(look, sprites.apply(context.getMaterial(look.getSerializedName())));
+        }
+        return new Baked(blocks, light, looks);
     }
 
     /** Tells the game to leave the drawing of the liquid to the block's model, and what an eye below the surface sees. */
@@ -102,28 +111,58 @@ public record StillWaterModel(int blocks, int light) implements IUnbakedGeometry
         return falls >= LIT ? light : DARK + (light - DARK) * falls / LIT;
     }
 
-    /** Where a block stands, whether more of the pond lies on it, and what light falls on its corners: north-west, north-east, south-west, south-east. */
-    private record Place(BlockPos pos, boolean covered, int[] falls) {}
+    /** At which pixel a stroke ends in the strip `row`, counted from the border `column` into the brighter block. */
+    static int end(int column, int row, int room) {
+        return Math.floorMod((int) (Mth.getSeed(column, 0, row) >> 7), room);
+    }
+
+    /** What a block shows at its border to a neighbour: that one's look if less light lies there, so that the strokes of the brighter block end in it, each at another place. */
+    static Look border(Look own, BlockState neighbor) {
+        return neighbor.getBlock() instanceof StillWaterBlock && neighbor.getValue(StillWaterBlock.LOOK).compareTo(own) < 0 ? neighbor.getValue(StillWaterBlock.LOOK) : own;
+    }
+
+    /** The way a stroke runs, and the way from one to the next; together the right and the down of the picture. */
+    private static Direction right(@Nullable BlockState state) {
+        return state == null || state.getValue(StillWaterBlock.AXIS) == Direction.Axis.Z ? Direction.EAST : Direction.SOUTH;
+    }
+
+    private static Direction down(@Nullable BlockState state) {
+        return right(state).getClockWise();
+    }
+
+    /**
+     * Where a block stands, whether more of the pond lies on it, its borders at the two ends of its strokes, and what light falls on its corners:
+     * north-west, north-east, south-west, south-east.
+     */
+    private record Place(BlockPos pos, boolean covered, Look left, Look right, int[] falls) {
+        int light(float x, float z) {
+            float a = Math.clamp(x, 0, 1), b = Math.clamp(z, 0, 1);
+            return Math.round((falls[0] * (1 - a) + falls[1] * a) * (1 - b) + (falls[2] * (1 - a) + falls[3] * a) * b);
+        }
+    }
 
     private static final class Baked implements IDynamicBakedModel {
         private static final ModelProperty<Place> PLACE = new ModelProperty<>();
-        private static final Place ALONE = new Place(BlockPos.ZERO, false, new int[] {LIT, LIT, LIT, LIT});
+        private static final Place ALONE = new Place(BlockPos.ZERO, false, Look.PLAIN, Look.PLAIN, new int[] {LIT, LIT, LIT, LIT});
         private static final ChunkRenderTypeSet LAYERS = ChunkRenderTypeSet.of(RenderType.solid());
 
         private final int blocks, light;
-        private final TextureAtlasSprite surface, side;
+        private final Map<Look, TextureAtlasSprite> looks;
+        private final TextureAtlasSprite side;
 
-        Baked(int blocks, int light, TextureAtlasSprite surface, TextureAtlasSprite side) {
+        Baked(int blocks, int light, Map<Look, TextureAtlasSprite> looks) {
             this.blocks = blocks;
             this.light = light;
-            this.surface = surface;
-            this.side = side;
+            this.looks = looks;
+            this.side = looks.get(Look.PLAIN);
         }
 
         @Override
         public ModelData getModelData(BlockAndTintGetter level, BlockPos pos, BlockState state, ModelData data) {
             boolean covered = SubLevelAdapter.getNeighborState(level, pos, pos.above()).getBlock() instanceof StillWaterBlock;
-            return data.derive().with(PLACE, new Place(pos.immutable(), covered, falls(level, pos))).build();
+            Direction right = right(state);
+            Look own = state.getValue(StillWaterBlock.LOOK), before = border(own, SubLevelAdapter.getNeighborState(level, pos, pos.relative(right.getOpposite()))), after = border(own, SubLevelAdapter.getNeighborState(level, pos, pos.relative(right)));
+            return data.derive().with(PLACE, new Place(pos.immutable(), covered, before, after, falls(level, pos))).build();
         }
 
         /** Every corner takes the brightest of the four spaces around it, so blocks that share one agree and no step shows. */
@@ -150,30 +189,50 @@ public record StillWaterModel(int blocks, int light) implements IUnbakedGeometry
             Place place = data.has(PLACE) ? data.get(PLACE) : ALONE;
             List<BakedQuad> out = new ArrayList<>();
             if (face == null && !place.covered) {   // not under UP: a block above does not touch the surface
-                boolean along = state == null || state.getValue(StillWaterBlock.AXIS) == Direction.Axis.Z;
-                Direction right = along ? Direction.EAST : Direction.SOUTH, down = along ? Direction.SOUTH : Direction.WEST;
-                out.add(quad(Direction.UP, right, down, surface, place, HEIGHT, false));
-                out.add(quad(Direction.UP, right, down, surface, place, HEIGHT, true));
+                Direction right = right(state), down = down(state);
+                Look own = state == null ? Look.PLAIN : state.getValue(StillWaterBlock.LOOK);
+                out.add(quad(Direction.UP, right, down, looks.get(own), place, HEIGHT, true, 0, 16, 0, 16));
+                if (place.left == own && place.right == own) {
+                    out.add(quad(Direction.UP, right, down, looks.get(own), place, HEIGHT, false, 0, 16, 0, 16));
+                    return out;
+                }
+                out.add(quad(Direction.UP, right, down, side, place, HEIGHT - 0.01f, false, -1, 17, -1, 17));   // so that no gap between the strips can show the floor
+                int room = place.left != own && place.right != own ? 8 : 16, column = across(right, place.pos), row = across(down, place.pos);
+                for (int strip = 0; strip < 16; strip += STRIP) {
+                    int from = place.left == own ? 0 : end(column, 16 * row + strip, room), to = place.right == own ? 16 : 16 - end(column + 1, 16 * row + strip, room);
+                    if (from > 0) {
+                        out.add(quad(Direction.UP, right, down, looks.get(place.left), place, HEIGHT, false, 0, from, strip, strip + STRIP));
+                    }
+                    if (to > from) {
+                        out.add(quad(Direction.UP, right, down, looks.get(own), place, HEIGHT, false, from, to, strip, strip + STRIP));
+                    }
+                    if (to < 16) {
+                        out.add(quad(Direction.UP, right, down, looks.get(place.right), place, HEIGHT, false, to, 16, strip, strip + STRIP));
+                    }
+                }
             } else if (face != null && face != Direction.UP) {
-                out.add(quad(face, PictureModel.right(face), PictureModel.down(face), side, place, face == Direction.DOWN || place.covered ? 1 : HEIGHT, false));
+                out.add(quad(face, PictureModel.right(face), PictureModel.down(face), side, place, 1, false, 0, 16, face == Direction.DOWN || place.covered ? 0 : Math.round(16 - 16 * HEIGHT), 16));
             }
             return out;
         }
 
-        /** The side `at` of the block, up to `height`, with its part of the picture; seen from within if `below`. */
-        private BakedQuad quad(Direction at, Direction right, Direction down, TextureAtlasSprite sprite, Place place, float height, boolean below) {
+        private static int across(Direction way, BlockPos pos) {
+            return way.getStepX() * pos.getX() + way.getStepZ() * pos.getZ();
+        }
+
+        /** A part of the block's side `at`, in pixels of its picture, `depth` from the block's middle plane outward; seen from within if `below`. */
+        private BakedQuad quad(Direction at, Direction right, Direction down, TextureAtlasSprite sprite, Place place, float depth, boolean below, int x0, int x1, int y0, int y1) {
             Direction out = below ? at.getOpposite() : at;
             QuadBakingVertexConsumer quad = Faces.begin(sprite, out, 0);   // smooth light goes on above our own least light
-            boolean level = at.getAxis() == Direction.Axis.Y;
-            float top = level ? 0 : 1 - height, depth = level && at == Direction.UP ? height : 1;
-            float[][] corners = {{0, top}, {0, 1}, {1, 1}, {1, top}};
+            int[][] corners = {{x0, y0}, {x0, y1}, {x1, y1}, {x1, y0}};
             boolean turned = right.step().cross(down.step()).dot(out.step()) > 0;   // counterclockwise as seen from outside
             int column = PictureModel.along(right, place.pos, blocks), row = PictureModel.along(down, place.pos, blocks);
             Vector3f normal = out.step();
             for (int i = 0; i < 4; i++) {
-                float[] corner = corners[turned ? 3 - i : i];
-                Vector3f p = new Vector3f(0.5f).add(at.step().mul(depth - 0.5f)).add(right.step().mul(corner[0] - 0.5f)).add(down.step().mul(corner[1] - 0.5f));
-                quad.addVertex(p.x, p.y, p.z).setColor(-1).setUv(sprite.getU((column + corner[0]) / blocks), sprite.getV((row + corner[1]) / blocks)).setLight(LightTexture.pack(least(light, place.falls[(p.x > 0.5f ? 1 : 0) + (p.z > 0.5f ? 2 : 0)]), 0)).setNormal(normal.x, normal.y, normal.z);
+                float x = corners[turned ? 3 - i : i][0] / 16f, y = corners[turned ? 3 - i : i][1] / 16f;
+                Vector3f p = new Vector3f(0.5f).add(at.step().mul(depth - 0.5f)).add(right.step().mul(x - 0.5f)).add(down.step().mul(y - 0.5f));
+                quad.addVertex(p.x, p.y, p.z).setColor(-1).setUv(sprite.getU((column + Math.clamp(x, 0, 1)) / blocks), sprite.getV((row + Math.clamp(y, 0, 1)) / blocks))
+                    .setLight(LightTexture.pack(least(light, place.light(p.x, p.z)), 0)).setNormal(normal.x, normal.y, normal.z);
             }
             return quad.bakeQuad();
         }
