@@ -48,6 +48,7 @@ FAMILIES: dict[str, tuple[str, dict[str, tuple[str, ...]]]] = {
     "door": (HELD, _FLAT | {"half": ("lower", "upper"), "hinge": ("left", "right"), "open": _OFF, "powered": ("false",)}),
     "lantern": (HELD, {"hanging": _OFF} | _DRY),
     "chain": (HELD, {"axis": ("y", "x", "z")} | _DRY),
+    "ladder": (HELD, _FLAT | _DRY),
     "fluid": (FLUID, {"level": ("0",)}),
     # Thin lines on a surface fall off it when it goes; small models stand by themselves and carry what stands on them.
     "line": (HELD, {"down": ("true", "false")} | dict.fromkeys(("up", *SIDES), _OFF) | _DRY),
@@ -167,6 +168,8 @@ def boxes(state: str) -> list[np.ndarray]:
         for wide, a, b in POSTS[s.get("part", kin)]:
             along, across = (a, b) if to > 0 else (16 - b, 16 - a), (8 - wide // 2, 8 + wide // 2)
             out.append((0, *(along if n == axis else across for n in range(3))))
+    elif kin == "ladder":   # thin, against the block behind it; seen from there it is a full face, to which a fence reaches out
+        out = [((turns + 2) % 4, flat, (13, 16), flat)]
     elif kin == "chain":
         out = [(0, *((flat if a == s["axis"] else (7, 9)) for a in "xzy"))]
     else:
@@ -389,7 +392,7 @@ def surface(state: str, face: str) -> bool:
 
 
 def unheld(cells: dict[Cell, str]) -> list[Cell]:
-    """Doors, lanterns, chains and lines with nothing of their own assembly to hold them."""
+    """Doors, lanterns, chains, ladders and lines with nothing of their own assembly to hold them."""
     waiting, held = {c for c, s in cells.items() if role(s) == HELD}, set()
 
     def carries(cell: Cell, axis: int, way: int, whole: bool = False) -> bool:
@@ -407,6 +410,9 @@ def unheld(cells: dict[Cell, str]) -> list[Cell]:
             return bool(faces) and all((n := beside(cell, *WAYS[face])) in cells and surface(cells[n], face) for face in faces)
         if kin == "chain":
             return any(carries(cell, "xzy".index(s["axis"]), way) for way in (-1, 1))
+        if kin == "ladder":   # on the whole face of the block behind it
+            axis, way = WAYS[s["facing"]]
+            return carries(cell, axis, -way, whole=True)
         if kin == "lantern":
             return carries(cell, 2, 1) if s["hanging"] == "true" else carries(cell, 2, -1) and beside(cell, 2, -1) not in held
         lower = s["half"] == "lower"

@@ -64,7 +64,7 @@ class BuildCheck(unittest.TestCase):
         self.assertEqual({"type": "bottom", "waterlogged": "false"}, read(f"{slab}[type=bottom]")[2])
         self.assertEqual("none", read(f"{wall}[east=none]")[2]["east"])
         self.assertEqual(read(slab), read(f"{slab}[waterlogged=false,type=bottom]"))
-        for state in ("minecraft:air", "minecraft:sand", "minecraft:ladder", "minecraft:redstone_wire", "riveted_iron", f"{slab}[type=sideways]", f"{slab}[type=bad,type=top]",
+        for state in ("minecraft:air", "minecraft:sand", "minecraft:scaffolding", "minecraft:redstone_wire", "riveted_iron", f"{slab}[type=sideways]", f"{slab}[type=bad,type=top]",
                       f"{slab}[type=top", f"{slab}[]", f"{slab}[waterlogged=true]", f"{LAVA}[level=3]", f"{IRON}[facing=up]", ""):
             self.one(ship(((0, 0, 1), state)), KNOWN)
         for cell in ((0.75, 0, 1), (0.0, 0, 1), (True, 0, 1)):
@@ -374,6 +374,12 @@ class BuildCheck(unittest.TestCase):
         self.assertIn("37 blocks", r.text())
         self.one(ship(machines=[replace(part("disc", (4, 1, 1), (5, 2, 1.9)), states=[IRON] * 7)], cap=36), "Within the block limit")
         self.one(ship(machines=[replace(part("disc", (4, 1, 1), (5, 2, 1.9)), states=["minecraft:sand"])]), KNOWN, "disc")
+
+    def test_a_ladder_hangs_on_the_whole_face_behind_it(self) -> None:
+        wall, ladder = ((4, 1, 1), IRON), ((5, 1, 1), "minecraft:ladder[facing=east]")
+        self.assertTrue(check(ship(wall, ladder)).ok)
+        for bad in ((ladder,), (wall, ((5, 1, 1), "minecraft:ladder[facing=north]")), (((4, 1, 1), "minecraft:spruce_slab[type=bottom]"), ladder)):
+            self.one(ship(*bad), HELD, "ladder")
 
     def test_what_hangs_is_held(self) -> None:
         up, door = "minecraft:lantern[hanging=true]", "minecraft:spruce_door"
