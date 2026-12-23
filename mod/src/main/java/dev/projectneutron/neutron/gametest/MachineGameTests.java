@@ -314,7 +314,7 @@ public final class MachineGameTests {
         waitsForARoom(helper, true);
     }
 
-    /** Two people stand on a narrow perch from which a ram pushes them both at once, and there is no other ground. Each holds it for their second, not for ever, and another machine still finds a place for whoever is in its way. */
+    /** Two people stand on a narrow perch from which a ram pushes them both at once, and there is no other ground. They hold it for a second, not for ever, and another machine still finds a place for whoever is in its way. */
     @GameTest(template = "empty", batch = "machine_perch", timeoutTicks = 300)
     public static void twoOnAPerchDoNotHoldAMachineForEver(GameTestHelper helper) {
         MachineFootEntity foot = machine(helper);
@@ -333,6 +333,29 @@ public final class MachineGameTests {
         }).thenExecuteAfter(10, () -> helper.assertTrue(foot.waiting() && under(foot, "block") < 0.01, "it must wait for them first")).thenExecuteAfter(120, () -> {
             helper.assertTrue(under(foot, "block") > 0.99, "it must go on after a while, not stand at " + under(foot, "block"));
             helper.assertTrue(under(moves, "block") > 3.99, "the other machine must go on too, not stand at " + under(moves, "block"));
+        }).thenSucceed();
+    }
+
+    /** Somebody stands on a perch, and high above somebody in the air holds the same ram. When they leave, somebody has also built ground beside the perch. That there was none before must not count any more. */
+    @GameTest(template = "empty", batch = "machine_perch_ground", timeoutTicks = 300)
+    public static void newGroundCountsAtTheMomentOfThePush(GameTestHelper helper) {
+        MachineFootEntity foot = machine(helper);
+        ServerLevel level = helper.getLevel();
+        ResourceLocation push = block("tall", "[5, 10, 3]", "[8.75, 23, 9]", 0, 1), high = block("high", "[9.26, 18, 9]", "[9.8, 23, 15]", 0, 0);
+        write(foot, tag -> tag.putString("machine", push.toString()));
+        BlockPos at = foot.getBlockPos();
+        foot(level, at.offset(0, 0, -6), high);
+        BlockPos.betweenClosed(at.offset(9, 9, 5), at.offset(9, 9, 7)).forEach(p -> level.setBlockAndUpdate(p, Blocks.STONE.defaultBlockState()));
+        ArmorStand one = someone(helper, foot, new Vec3(9, 10, 6)), above = someone(helper, foot, new Vec3(9, 19.6, 6));
+        above.setNoGravity(true);
+        helper.startSequence().thenExecuteAfter(5, () -> helper.assertTrue(foot.send(Machines.get(level, push), "block", 1, 1), "it must slide")).thenExecuteAfter(60, () -> {
+            helper.assertTrue(foot.waiting() && under(foot, "block") < 0.01, "it must wait for the one in the air, not stand at " + under(foot, "block"));
+            near(helper, place(foot, one), new Vec3(9, 10, 6), "on the perch");
+            above.discard();
+            BlockPos.betweenClosed(at.offset(8, 9, 1), at.offset(11, 9, 2)).forEach(p -> level.setBlockAndUpdate(p, Blocks.STONE.defaultBlockState()));
+        }).thenExecuteAfter(40, () -> {
+            helper.assertTrue(under(foot, "block") > 0.99, "it must go on, not stand at " + under(foot, "block"));
+            helper.assertTrue(Math.abs(place(foot, one).y - 10) < 0.05, "they must be on the new ground, not at " + place(foot, one));
         }).thenSucceed();
     }
 

@@ -1,19 +1,34 @@
 package dev.projectneutron.neutron.module;
 
 import dev.projectneutron.neutron.block.NeutronBlocks;
+import dev.projectneutron.neutron.compat.Ships;
+import dev.projectneutron.neutron.sim.Launch;
+import dev.projectneutron.neutron.sim.NativeSimBridge;
+import dev.projectneutron.neutron.sim.NeutronSimManager;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.StringTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
 import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
@@ -33,6 +48,9 @@ public final class MachineFootEntity extends BlockEntity {
     private boolean tries;
     /** From the middle of the foot's underside to that of the machine, everything pointing north. */
     private final Vector3f shift = new Vector3f();
+    private final Set<String> loaded = new TreeSet<>();
+    /** Shots that wait for the next tick, by the name of their gun. */
+    private final Map<String, Launch> shots = new HashMap<>();
 
     public MachineFootEntity(BlockPos pos, BlockState state) {
         super(NeutronBlocks.MACHINE_FOOT_ENTITY.get(), pos, state);
@@ -69,6 +87,11 @@ public final class MachineFootEntity extends BlockEntity {
         return run.at(of, moves(), tick);
     }
 
+    /** The moment that {@link #placesDrawn} shows; what the machine carries is asked for the same one. */
+    public double drawnAt(float partial) {
+        return body.drawnAt(partial);
+    }
+
     /** The same for drawing: between the last tick and this one, as the people on it are drawn. */
     public Matrix4f[] placesDrawn(Machine of, float partial) {
         return body.drawn(of, partial);
@@ -81,6 +104,13 @@ public final class MachineFootEntity extends BlockEntity {
             frame.mul(place, place);
         }
         return places;
+    }
+
+    /** What it carries at a tick, by the index of the thing: the way from the thing's middle to the corner of this block. `places` are those of the same tick. */
+    public Map<Integer, Matrix4f> thingsAt(Matrix4f[] places, double tick) {
+        Map<Integer, Matrix4f> out = new HashMap<>();
+        run.carries(moves(), tick).forEach((thing, hold) -> out.put(thing, new Matrix4f(places[hold.by()]).mul(hold.way())));
+        return out;
     }
 
     /** Server only: sets the first joint going, or stops it. Not while a sequence holds it. */
@@ -149,10 +179,41 @@ public final class MachineFootEntity extends BlockEntity {
         return !waiting() && run.free(moves(), joint) && MachineManners.mayKick(body, joint, goal);
     }
 
-    /** Server only: runs a sequence of the machine's file, see {@link MachineRun#hinders} for what may keep it from that. */
+    /** Server only: runs a sequence of the machine's file, see {@link #hinders} for what may keep it from that. */
     public boolean start(String sequence) {
+        return start(sequence, null);
+    }
+
+    /** @param who called for it. If a gun goes off in it, that was their shot. */
+    public boolean start(String sequence, @Nullable Entity who) {
         MachineMoves moves = moves();
-        return moves != null && tell(run.start(moves, sequence, level.getGameTime()));
+        return moves != null && hinders(sequence) == null && tell(run.start(moves, sequence, who == null ? null : who.getUUID(), level.getGameTime()));
+    }
+
+    /** Server only: why this sequence cannot start now, for a log or a player; null if it can. */
+    public @Nullable String hinders(String sequence) {
+        MachineMoves moves = moves();
+        if (moves == null) {
+            return "this machine does nothing by itself";
+        }
+        MachineGuns guns = MachineGuns.of(machine);
+        MachineMoves.Sequence asked = moves.sequences().get(sequence);
+        String why = run.hinders(moves, sequence, level.getGameTime());
+        if (why == null) {
+            why = guns.hinders(asked, loaded);
+        }
+        return why != null || !guns.fires(asked) || aground() ? why : "guns do not fire aboard a flying ship yet";
+    }
+
+    /** Whether this very foot stands in the world and not aboard a ship, whose blocks lie elsewhere than one sees them. Rounds start on the ground only, so far. */
+    private boolean aground() {
+        Ships.Spot spot = isRemoved() ? null : Ships.get().spotOf((ServerLevel) level, this);
+        return spot != null && spot.ship() == Ships.GROUND;
+    }
+
+    /** The names of the guns that have a shell in them. */
+    public Set<String> loaded() {
+        return Collections.unmodifiableSet(loaded);
     }
 
     /** Server only: 1 forward, 0 stops, -1 back. */
@@ -173,15 +234,61 @@ public final class MachineFootEntity extends BlockEntity {
         return moves != null && tell(run.leave(moves, level.getGameTime()));
     }
 
-    /** Every tick of the server. The marks that fire are given back; what one of them does comes with the first machine that has any. */
-    List<MachineMoves.Mark> tick() {
+    /** Every tick of the server. A mark that fires may load a gun or let it off, see {@link MachineGuns}. */
+    List<MachineClock.Fired> tick() {
         long now = level.getGameTime();
         MachineRun.Ticked ticked = run.tick(moves(), now);
         tell(ticked.told());
         if (!ticked.fires().isEmpty()) {
             level.blockEntityChanged(worldPosition);      // written together with what the mark changed
+            ticked.fires().forEach(this::passed);
         }
         return ticked.fires();
+    }
+
+    private void passed(MachineClock.Fired fired) {
+        Machine of = Machines.get(level, machine);
+        String mark = fired.mark().name();
+        for (MachineGuns.Gun gun : of == null ? List.<MachineGuns.Gun>of() : MachineGuns.of(machine).guns()) {
+            boolean loads = gun.loaded().equals(mark) && loaded.add(gun.name()), fires = gun.fired().equals(mark) && loaded.contains(gun.name()) && !shots.containsKey(gun.name());
+            if (!loads && !fires) {
+                continue;
+            }
+            MachineGuns.Bore bore = gun.bore(places(of, run.at(of, moves(), fired, level.getGameTime())));
+            if (loads) {
+                tell(true);
+                NeutronSimManager.getInstance().sound((ServerLevel) level, NativeSimBridge.SOUND_BREECH_LOCK, Ships.get().inWorld((ServerLevel) level, inLevel(bore.start())), 1.0f, 0.8f);
+            } else if (aground()) {
+                fire(gun, bore, fired.who());
+            }
+        }
+    }
+
+    private Vec3 inLevel(Vector3f fromCorner) {
+        return Vec3.atLowerCornerOf(worldPosition).add(fromCorner.x, fromCorner.y, fromCorner.z);
+    }
+
+    /**
+     * The shell is in the gun until it has really flown. The barrel runs back in any case: that is the sequence's business. What a round may break is
+     * asked in the name of whoever fired it. So if they are no longer in this level, it stays in the gun, rather than fly in nobody's name.
+     */
+    private void fire(MachineGuns.Gun gun, MachineGuns.Bore bore, @Nullable UUID who) {
+        Entity gunner = who == null ? null : ((ServerLevel) level).getEntity(who);
+        if (who != null && gunner == null) {
+            return;
+        }
+        Vec3 start = inLevel(bore.start());
+        Launch shot = new Launch((ServerLevel) level, start, new Vec3(bore.way()), gun.make(), gun.shell(), at -> false, gunner, () -> aground() && loaded.contains(gun.name()) && (gunner == null || !gunner.isRemoved() && gunner.level() == level), result -> {
+            shots.remove(gun.name());
+            if (result.flew()) {
+                loaded.remove(gun.name());
+                tell(true);
+                NeutronSimManager.getInstance().sound((ServerLevel) level, NativeSimBridge.SOUND_LEVIATHAN_CANNON, start, 1.4f, 1.0f);
+            }
+        });
+        if (NeutronSimManager.getInstance().launch(shot)) {
+            shots.put(gun.name(), shot);
+        }
     }
 
     private boolean tell(boolean changed) {
@@ -211,6 +318,11 @@ public final class MachineFootEntity extends BlockEntity {
             tag.putString("machine", machine.toString());
         }
         tag.merge(stand);
+        if (!loaded.isEmpty()) {
+            ListTag guns = new ListTag();
+            loaded.forEach(gun -> guns.add(StringTag.valueOf(gun)));
+            tag.put("loaded", guns);
+        }
         tag.putFloat("shift_x", shift.x);
         tag.putFloat("shift_y", shift.y);
         tag.putFloat("shift_z", shift.z);
@@ -220,6 +332,8 @@ public final class MachineFootEntity extends BlockEntity {
     protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
         machine = tag.contains("machine") ? ResourceLocation.tryParse(tag.getString("machine")) : null;
         run.load(tag);
+        loaded.clear();
+        tag.getList("loaded", Tag.TAG_STRING).forEach(gun -> loaded.add(gun.getAsString()));
         if (level != null) {
             run.wake(level.getGameTime());   // written into one that stands already
         }
@@ -236,6 +350,10 @@ public final class MachineFootEntity extends BlockEntity {
     @Override
     public void setRemoved() {
         super.setRemoved();
+        if (!shots.isEmpty()) {     // the shells stay in their guns
+            shots.values().forEach(NeutronSimManager.getInstance()::cancel);
+            shots.clear();
+        }
         MachineFeet.remove(this);
         MachinePeople.forget(body);
     }

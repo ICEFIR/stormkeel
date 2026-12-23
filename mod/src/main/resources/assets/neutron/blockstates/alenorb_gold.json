@@ -1,0 +1,21 @@
+{
+  "variants": {
+    "": [
+      {
+        "model": "neutron:block/alenorb_gold"
+      },
+      {
+        "model": "neutron:block/alenorb_gold",
+        "y": 90
+      },
+      {
+        "model": "neutron:block/alenorb_gold",
+        "y": 180
+      },
+      {
+        "model": "neutron:block/alenorb_gold",
+        "y": 270
+      }
+    ]
+  }
+}

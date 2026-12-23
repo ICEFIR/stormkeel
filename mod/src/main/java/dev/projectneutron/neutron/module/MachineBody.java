@@ -161,6 +161,11 @@ final class MachineBody {
         return room;
     }
 
+    /** The moment of {@link #drawn}. */
+    double drawnAt(float partial) {
+        return (stepped ? tick - 1 : foot.getLevel().getGameTime()) + (double) partial;
+    }
+
     /** Where every part is drawn between the last tick and this one, counted from the corner of the foot. */
     Matrix4f[] drawn(Machine of, float partial) {
         if (!stepped || of != machine) {

@@ -1,0 +1,34 @@
+{
+  "variants": {
+    "close=false,facing=north": {
+      "model": "neutron:block/fae_wreath"
+    },
+    "close=true,facing=north": {
+      "model": "neutron:block/fae_wreath_close"
+    },
+    "close=false,facing=east": {
+      "model": "neutron:block/fae_wreath",
+      "y": 90
+    },
+    "close=true,facing=east": {
+      "model": "neutron:block/fae_wreath_close",
+      "y": 90
+    },
+    "close=false,facing=south": {
+      "model": "neutron:block/fae_wreath",
+      "y": 180
+    },
+    "close=true,facing=south": {
+      "model": "neutron:block/fae_wreath_close",
+      "y": 180
+    },
+    "close=false,facing=west": {
+      "model": "neutron:block/fae_wreath",
+      "y": 270
+    },
+    "close=true,facing=west": {
+      "model": "neutron:block/fae_wreath_close",
+      "y": 270
+    }
+  }
+}

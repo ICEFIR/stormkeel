@@ -1,0 +1,21 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "SNS",
+    "N N",
+    "SNS"
+  ],
+  "key": {
+    "S": {
+      "item": "neutron:forged_steel"
+    },
+    "N": {
+      "item": "minecraft:iron_nugget"
+    }
+  },
+  "result": {
+    "id": "neutron:bolted_steel",
+    "count": 4
+  }
+}

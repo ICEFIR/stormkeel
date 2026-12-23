@@ -15,6 +15,7 @@ from ship_parts.game_mesh import faces as read_faces
 from ship_parts.game_textures import SIDES, GameFiles, Side
 from ship_parts.motion import Node, world_matrices
 from ship_parts.part_model import GAME, Look, part_model
+from ship_parts.sequence import followers_of_part, joints_of_part, read
 
 WAYS = {"yaw": (-90.0, 90.0), "lift": (0.0, 30.0), "kick": (0.0, 1.5)}
 
@@ -212,7 +213,7 @@ class PartModelTest(unittest.TestCase):
         for spans in (None, {"rod": [((-1, -1, 0), (1, 1, 1))]}):
             model = part_model("ship", nodes, "ship", meshes, {}, Plain(), {"go": (0, 90)}, boxes=spans)
             rod = next(p for p in model.parts if p["name"] == "rod")
-            self.assertEqual(rod["aim"], {"part": "boom", "at": [1, 1, 0]})   # the place it points at, not the hinge of what carries it
+            self.assertEqual(rod["aim"], {"part": "boom", "at": [1, 1, 0], "axis": [0, 0, 1]})   # the place it points at, not the hinge of what carries it
             for p in model.parts:
                 boxes = [(np.array(b["from"]), np.array(b["to"])) for b in model.boxes if b["part"] == p["name"]]
                 for f in model.meshes[p["mesh"]]:
@@ -317,6 +318,32 @@ class PartModelTest(unittest.TestCase):
             part_model("Big Gun", nodes, "gun", meshes, {}, Plain(), WAYS)
         with self.assertRaisesRegex(KeyError, "not on gun"):
             made(points={"muzzle": ("cannon", (0, 0, 0))})
+
+    def test_a_loop_of_two_cogs_closes_with_the_ratio_in_the_file(self) -> None:
+        """14 teeth and 9: nine turns of the large one, fourteen of the small one."""
+        nodes = [Node("cogs", None, "bed"), Node("cogs large", "cogs", "wheel", at=(0, 0, 3), axis="x", travel="large"), Node("cogs small", "cogs", "wheel", at=(0, 6, 3), axis="x", travel="small")]
+        ways = {"large": (-180.0, 180.0), "small": (-180.0, 180.0)}
+        model = part_model("cogs", nodes, "cogs", {"bed": box((-1, 1), (-1, 7), (0, 1)), "wheel": box((-1, 1), (-1, 1), (-1, 1))}, {}, Plain(), ways, geared={"cogs small": ("cogs large", -14 / 9)})
+        part = json.loads(model.files()["cogs.json"])
+        turn = {"name": "turn", "start": 0, "length": 1350, "moves": [{"joint": "large", "from": 0, "to": 3240, "start": 0, "length": 1350, "curve": "even"}]}
+        data = {"format": 1, "machine": "cogs", "rest": {"large": 0}, "sequences": {"turn": {"length": 1350, "loop": True, "steps": [turn]}}}
+        self.assertAlmostEqual(read(data, joints_of_part(part), followers=followers_of_part(part)).sequences["turn"].end()["small"], -5040, 6)
+
+    def test_a_thing_that_is_carried_counts_from_its_middle(self) -> None:
+        shell = lambda y: box((38, 39), (y, y + 0.5), (12, 12.5), "made:brass")
+        model = made(things={"shell 1": shell(-9), "shell 2": shell(-6)})
+        one, two = json.loads(model.files()["gun.json"])["things"]
+        self.assertEqual((one["name"], one["mesh"], two["mesh"]), ("shell 1", "shell_1", "shell_1"), "two that look the same are one mesh")
+        self.assertEqual((one["at"], two["at"]), ([-1.25, 3.25, -2.0], [1.75, 3.25, -2.0]))
+        corners = np.concatenate([f.corners for f in model.meshes["shell_1"]])
+        np.testing.assert_allclose((corners.min(0), corners.max(0)), ((-0.25, -0.25, -0.5), (0.25, 0.25, 0.5)))
+        for mirror in ("", "y"):     # the skin looks outward on either side of the ship
+            faces = made(mirror, things={"shell": shell(-9)}).meshes["shell"]
+            self.assertAlmostEqual(sum(float(area(f.corners) @ f.corners[0]) for f in faces) / 3, 0.25, places=5)
+        for wrong in ({" ": shell(-9)}, {"x" * 65: shell(-9)}, {f"shell {k}": shell(-9) for k in range(65)}):
+            with self.assertRaisesRegex(ValueError, "may carry 64 things"):
+                made(things=wrong)
+        self.assertNotIn('"things"', made().files()["gun.json"])
 
     def test_light_stands_in_the_materials(self) -> None:
         library = made().files()["gun.mtl"]

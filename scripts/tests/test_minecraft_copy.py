@@ -485,11 +485,14 @@ class MinecraftCopyTest(unittest.TestCase):
         self.refused("the build did not write", "gameTestServer", TESTS="2", CODE="0")
 
     def test_thread_limit_and_extra_arguments(self) -> None:
-        game = self.start("client", "--jvm=-Xmx1G", "--", "--username", "Bob", MINECRAFT_PORT=P[1], MINECRAFT_THREADS="3")
+        game = self.start("client", "--jvm=-Xmx1G", "--", "--quickPlayPath", "played.json", "--username", "Bob", MINECRAFT_PORT=P[1], MINECRAFT_THREADS="3")
         args = self.said(self.folder(f"{P[1]}-client"), game)["args"]
         self.assertIn("-XX:ActiveProcessorCount=3", args)
         self.assertLess(args.index("-Xmx3G"), args.index("-Xmx1G"))
-        self.assertEqual(args[-3:], ["args", "--username", "Bob"])
+        self.assertEqual(args[-3:], ["played.json", "--username", "Bob"])
+        self.assertNotIn("-Dneutron.endIfRefused=true", args)  # somebody plays, and reads the screen; the path is only a log
+        visit = self.start("client", "--", "--quickPlaySingleplayer", "look", MINECRAFT_PORT=P[2])
+        self.assertIn("-Dneutron.endIfRefused=true", self.said(self.folder(f"{P[2]}-client"), visit)["args"])
 
     def test_a_failed_build_starts_nothing(self) -> None:
         (self.mod / "fail").touch()
