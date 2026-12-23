@@ -67,7 +67,7 @@ public final class HaltGameTests {
     /** The pit lies at 0 to 3, with a run of track on both sides. */
     private static void pit(GameTestHelper helper, int lane, Direction to, boolean rider) {
         ServerLevel level = helper.getLevel();
-        BlockPos zero = zero(level, lane);
+        BlockPos zero = zero(helper, lane);
         track(level, zero, -RUN, 0, 3);
         track(level, zero, 4, RUN + 4, 3);
         int[] up = {-1, -2, -2, -1};
@@ -83,7 +83,7 @@ public final class HaltGameTests {
     /** The line ends in the east: its last two pieces climb, and stone stands behind them. */
     private static void end(GameTestHelper helper, int lane, boolean rider) {
         ServerLevel level = helper.getLevel();
-        BlockPos zero = zero(level, lane);
+        BlockPos zero = zero(helper, lane);
         track(level, zero, -RUN, 0, 2);
         level.setBlock(zero, slope(RailShape.ASCENDING_EAST), SET);
         level.setBlock(zero.east(), Blocks.STONE.defaultBlockState(), SET);
@@ -95,12 +95,10 @@ public final class HaltGameTests {
     }
 
     /** The start of a lane in chunks of its own: whichever test ends first lets go of its chunks, and a cart beside it would freeze with them. */
-    private static BlockPos zero(ServerLevel level, int lane) {
+    private static BlockPos zero(GameTestHelper helper, int lane) {
+        ServerLevel level = helper.getLevel();
         BlockPos zero = new BlockPos(FAR, LEVEL, FAR + 8 + 32 * lane);
-        for (int x = zero.getX() - RUN - 16 >> 4; x <= zero.getX() + RUN + 20 >> 4; x++) {
-            level.setChunkForced(x, zero.getZ() >> 4, true);
-            level.getChunk(x, zero.getZ() >> 4);
-        }
+        Awake.land(helper, zero.offset(-RUN - 16, 0, 0), zero.offset(RUN + 20, 0, 0));
         for (int x = -RUN - 1; x <= RUN + 4; x++) {
             for (int z = -1; z <= 1; z++) {
                 for (int y = -4; y < 4; y++) {
@@ -164,7 +162,7 @@ public final class HaltGameTests {
                 cart.ejectPassengers();
                 cart.discard();
                 for (int c = zero.getX() - RUN - 16 >> 4; c <= zero.getX() + RUN + 20 >> 4; c++) {
-                    level.setChunkForced(c, zero.getZ() >> 4, false);
+                    Awake.hold(level, c, zero.getZ() >> 4, false);
                 }
                 helper.assertTrue(arrived, "the cart " + (pressed[0] ? "did not go on: it is at " : "never came to rest: it is at ") + x);
                 helper.succeed();
