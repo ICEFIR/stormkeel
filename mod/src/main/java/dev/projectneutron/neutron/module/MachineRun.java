@@ -1,13 +1,14 @@
 package dev.projectneutron.neutron.module;
 
+import dev.projectneutron.neutron.module.MachineClock.Fired;
 import dev.projectneutron.neutron.module.MachineMoves.Hold;
-import dev.projectneutron.neutron.module.MachineMoves.Mark;
 import dev.projectneutron.neutron.module.MachineMoves.Need;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
 import org.jetbrains.annotations.Nullable;
@@ -78,6 +79,13 @@ public final class MachineRun {
         return out;
     }
 
+    /** The same for the moment of a mark, which may lie before the end of the tick in which it fires. */
+    Map<Integer, Double> at(Machine machine, @Nullable MachineMoves moves, Fired fired, long now) {
+        Map<Integer, Double> out = at(machine, moves, now);
+        out.putAll(MachineMoves.joints(machine, fired.at()));
+        return out;
+    }
+
     /** What the machine carries, by the index of the thing, and who holds it. Nothing once the sequence is over: then the game knows what became of it.
      * Nothing either in the moment after a reload in which an older file goes on: its numbers belong to another list of parts and things. */
     public Map<Integer, Hold> carries(@Nullable MachineMoves moves, double tick) {
@@ -132,6 +140,11 @@ public final class MachineRun {
 
     /** Takes the joints that the sequence moves. No change if anything {@link #hinders} it. */
     public boolean start(MachineMoves moves, String name, long now) {
+        return start(moves, name, null, now);
+    }
+
+    /** @param who starts it, see {@link MachineClock#who} */
+    public boolean start(MachineMoves moves, String name, @Nullable UUID who, long now) {
         if (hinders(moves, name, now) != null) {
             return false;
         }
@@ -139,7 +152,7 @@ public final class MachineRun {
         MachineClock.conditions(moves, moves.sequences().get(name)).forEach(need -> stay.add(need.joint()));
         stay.removeAll(clock.holds(moves));
         stay.forEach(joint -> joints.rest(joint, at(moves, joint, now), now));
-        clock = clock.start(moves, name, now);
+        clock = clock.start(moves, name, who, now);
         played = moves;
         saved = false;
         return true;
@@ -173,7 +186,7 @@ public final class MachineRun {
     }
 
     /** @param fires marks that change the game now */
-    public record Ticked(List<Mark> fires, boolean told) {}
+    public record Ticked(List<Fired> fires, boolean told) {}
 
     public Ticked tick(@Nullable MachineMoves moves, long now) {
         if (clock.idle()) {

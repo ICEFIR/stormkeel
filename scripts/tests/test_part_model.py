@@ -15,6 +15,7 @@ from ship_parts.game_mesh import faces as read_faces
 from ship_parts.game_textures import SIDES, GameFiles, Side
 from ship_parts.motion import Node, world_matrices
 from ship_parts.part_model import GAME, Look, part_model
+from ship_parts.sequence import followers_of_part, joints_of_part, read
 
 WAYS = {"yaw": (-90.0, 90.0), "lift": (0.0, 30.0), "kick": (0.0, 1.5)}
 
@@ -317,6 +318,16 @@ class PartModelTest(unittest.TestCase):
             part_model("Big Gun", nodes, "gun", meshes, {}, Plain(), WAYS)
         with self.assertRaisesRegex(KeyError, "not on gun"):
             made(points={"muzzle": ("cannon", (0, 0, 0))})
+
+    def test_a_loop_of_two_cogs_closes_with_the_ratio_in_the_file(self) -> None:
+        """14 teeth and 9: nine turns of the large one, fourteen of the small one."""
+        nodes = [Node("cogs", None, "bed"), Node("cogs large", "cogs", "wheel", at=(0, 0, 3), axis="x", travel="large"), Node("cogs small", "cogs", "wheel", at=(0, 6, 3), axis="x", travel="small")]
+        ways = {"large": (-180.0, 180.0), "small": (-180.0, 180.0)}
+        model = part_model("cogs", nodes, "cogs", {"bed": box((-1, 1), (-1, 7), (0, 1)), "wheel": box((-1, 1), (-1, 1), (-1, 1))}, {}, Plain(), ways, geared={"cogs small": ("cogs large", -14 / 9)})
+        part = json.loads(model.files()["cogs.json"])
+        turn = {"name": "turn", "start": 0, "length": 1350, "moves": [{"joint": "large", "from": 0, "to": 3240, "start": 0, "length": 1350, "curve": "even"}]}
+        data = {"format": 1, "machine": "cogs", "rest": {"large": 0}, "sequences": {"turn": {"length": 1350, "loop": True, "steps": [turn]}}}
+        self.assertAlmostEqual(read(data, joints_of_part(part), followers=followers_of_part(part)).sequences["turn"].end()["small"], -5040, 6)
 
     def test_a_thing_that_is_carried_counts_from_its_middle(self) -> None:
         shell = lambda y: box((38, 39), (y, y + 0.5), (12, 12.5), "made:brass")

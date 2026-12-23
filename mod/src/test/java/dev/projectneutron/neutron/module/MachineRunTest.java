@@ -9,12 +9,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
-import dev.projectneutron.neutron.module.MachineMoves.Mark;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import net.minecraft.nbt.CompoundTag;
@@ -86,8 +86,8 @@ class MachineRunTest {
         }
     }
 
-    private static List<String> names(List<Mark> marks) {
-        return marks.stream().map(Mark::name).toList();
+    private static List<String> names(List<MachineClock.Fired> marks) {
+        return marks.stream().map(fired -> fired.mark().name()).toList();
     }
 
     @Test
@@ -266,14 +266,14 @@ class MachineRunTest {
 
     @Test
     void aClientHearsEachMarkOnceAndNothingOld() {
-        MachineClock round = MachineClock.IDLE.start(works, "round", T), load = MachineClock.IDLE.start(works, "load", T);
+        MachineClock round = MachineClock.IDLE.start(works, "round", null, T), load = MachineClock.IDLE.start(works, "load", null, T);
         List<String> heard = new ArrayList<>();
         for (double t = T - 2; t < T + 85; t += 0.4) {
-            heard.addAll(names(round.heard(works, t - 0.4, t)));
+            heard.addAll(round.heard(works, t - 0.4, t).stream().map(MachineMoves.Mark::name).toList());
         }
         assertEquals(List.of("first", "click", "last", "first", "click", "last", "first"), heard);
         assertEquals(List.of(), round.heard(works, T, T + 2024));         // it was away: 2013 is more than half a second ago
-        assertEquals(List.of("click"), names(round.heard(works, T, T + 2013)));
+        assertEquals(List.of("click"), round.heard(works, T, T + 2013).stream().map(MachineMoves.Mark::name).toList());
         assertEquals(List.of(), load.paced(works, -1, T + 50).heard(works, T + 50, T + 60));
         assertEquals(List.of(), load.paced(works, 0.5, T + 50).heard(works, T + 20, T + 50.5));      // what the change jumps over was played before
     }
@@ -637,5 +637,30 @@ class MachineRunTest {
         MachineMoves.read(machine(json -> row(json, "ladle").add("slide", JsonParser.parseString("[0, 47.3]"))), to(47.3));      // no float has this number
         refused("ladle cannot go to 47.4", json -> row(json, "ladle").add("slide", JsonParser.parseString("[0, 47.3]")), to(47.4));
         refused("there is no joint tap", json -> json.getAsJsonObject("geared").add("tap", JsonParser.parseString("[\"wheel\", 1]")));
+    }
+
+    /** One calls for the loading and another for the venting that it waits for. Each mark belongs to whoever started its own run, also after the world was saved in between. */
+    @Test
+    void aMarkBelongsToWhoeverStartedItsRun() {
+        UUID one = new UUID(1, 1), other = new UUID(2, 2);
+        assertTrue(run.start(works, "load", one, now));
+        List<MachineClock.Fired> all = new ArrayList<>();
+        for (int k = 1; k <= 140; k++) {
+            now++;
+            if ("vent".equals(run.clock().awaits(works, now))) {
+                assertTrue(run.start(works, "vent", other, now));
+                assertEquals(other, run.clock().who());
+                CompoundTag saved = run.save(works, now);
+                assertFalse(run.tell(works, now).toString().contains("who"), "players need not know");
+                run = new MachineRun();
+                run.load(saved);
+                run.wake(now);
+            }
+            all.addAll(run.tick(works, now).fires());
+        }
+        assertEquals(List.of("clack a", "clack b", "clack c", "done"), names(all));
+        assertTrue(all.stream().allMatch(fired -> one.equals(fired.who())), all.toString());
+        assertTrue(run.clock().idle() && run.clock().who() == null, "nobody is kept once it is over");
+        assertTrue(run.to(works, "ladle", 14.4, 100, now) && run.to(works, "tip", 90, 100, now), "home again");
     }
 }
