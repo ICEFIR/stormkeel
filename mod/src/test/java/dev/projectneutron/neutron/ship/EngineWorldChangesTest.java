@@ -816,4 +816,27 @@ class EngineWorldChangesTest {
             }
         }
     }
+
+    /** What a tick told is good until the next one, also if the host takes the ship out first. */
+    @Test
+    void lossesOutliveTheirShip() throws EngineFault {
+        try (EngineWorld world = fallen(Ground.SOFT, true)) {
+            EngineWorld.Ships ships = world.tick();
+            for (int tick = 0; tick < 30 && (ships.lost() == 0 || ships.dug() == 0); tick++) {
+                world.tick();
+            }
+            assertTrue(ships.count() == 1 && ships.lost() > 0 && ships.dug() > 0);
+            List<String> before = new ArrayList<>();
+            world.lost((ship, x, y, z, material, crushed) -> before.add(ship + " " + x + " " + y + " " + z + " " + material + " " + crushed));
+            world.remove(1);
+            launch(world, 2);
+            List<String> after = new ArrayList<>();
+            world.lost((ship, x, y, z, material, crushed) -> after.add(ship + " " + x + " " + y + " " + z + " " + material + " " + crushed));
+            assertEquals(before, after);
+            int[] cells = new int[1];
+            world.dug((x, y, z) -> cells[0]++);
+            assertEquals(ships.dug(), cells[0]);
+            assertEquals(1, world.tick().count());
+        }
+    }
 }

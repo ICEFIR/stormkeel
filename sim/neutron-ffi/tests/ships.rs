@@ -722,6 +722,8 @@ struct Books {
 /// blocks.
 fn plated(id: u64, size: [i32; 3]) -> (Vec<u8>, Plan, Books) {
     let mut ship = plan(id, size);
+    // A second material, for who wants to tell plates and hull apart.
+    ship.materials.push(ship.materials[0]);
     let waist = size[0] / 2;
     ship.blocks
         .retain(|(c, _)| (c[0] - waist).abs() > 2 || c[1] == size[1] / 2 && c[2] == size[2] / 2);
@@ -884,6 +886,75 @@ fn what_a_crash_breaks_is_told_once() {
     println!("crushed, crumbs, dug, parts, fallen, ended: {seen:?}");
     let least = [2000, 100, 200, 10, 20, 0];
     assert!(seen.iter().zip(least).all(|(s, l)| *s >= l), "{seen:?}");
+}
+
+/// What a tick told can be read until the next one, whatever becomes of its ships meanwhile: they are taken out, and
+/// others come into their places.
+#[test]
+fn the_news_of_a_tick_outlives_its_ships() {
+    let world = create(1, -2, 4, true);
+    go_on(world, &[], &flat(None)).unwrap();
+    grant(world, 1000, 1100).unwrap();
+    // It falls on one end, so that the plate there breaks and its block too.
+    let (mut bytes, mut ship, _) = plated(1, [24, 4, 5]);
+    let half = std::f64::consts::FRAC_1_SQRT_2;
+    (ship.position, ship.attitude) = ([0.0, 3.0, 0.0], [0.0, 0.0, half, half]);
+    ship.velocity = [0.0, -120.0, 0.0];
+    // Its plates and what they hang on are softer than the rock, the rest is harder.
+    (ship.materials[0].1, ship.materials[1].1) = (3e5, 3e6);
+    let hull = ship.blocks.iter_mut().filter(|b| (0..24).contains(&b.0[0]));
+    hull.filter(|b| b.0 != [0, 2, 2]).for_each(|b| b.1 = 2);
+    let head = ship.bytes()[16..].to_vec();
+    bytes[16..16 + head.len()].copy_from_slice(&head);
+    insert(world, &bytes, &mut [0; INSERTED_BYTES]).unwrap();
+    // Another one looks on.
+    enter(
+        world,
+        &Plan {
+            position: [30.0, 20.0, 20.0],
+            ..plan(2, [3, 3, 3])
+        },
+    )
+    .unwrap();
+
+    let read = |came: &Came| {
+        let mut news = [
+            vec![0; came.lost * LOST_BYTES],
+            vec![0; came.dug * DUG_BYTES],
+        ];
+        lost(world, &mut news[0]).unwrap();
+        dug(world, &mut news[1]).unwrap();
+        (news, fell(world), cells_of(world, 2))
+    };
+    let (mut kinds, mut next) = ([0; 3], 10);
+    let mut ship = 1;
+    for _ in 0..40 {
+        let came = change(world, &[], &[]).unwrap();
+        let first = read(&came);
+        kinds[0] += came.lost;
+        kinds[1] += came.dug;
+        kinds[2] += first.1.len();
+        if came.lost == 0 || came.dug == 0 || !came.ships.iter().any(|s| s.0 == ship) {
+            continue;
+        }
+        remove(world, ship).unwrap();
+        assert_eq!(read(&came), first, "it is gone");
+        assert_eq!(
+            cells(world, ship, &mut [0; 8]).err(),
+            no(Status::UnknownShip, 0)
+        );
+        stored(world);
+        // The next one gets its place, falls the same way, and has ties before its first tick.
+        ship = next;
+        next += 1;
+        bytes[8..16].copy_from_slice(&ship.to_le_bytes());
+        insert(world, &bytes, &mut [0; INSERTED_BYTES]).unwrap();
+        assert_eq!(read(&came), first, "another one is there");
+        stored(world);
+    }
+    println!("lost, dug, fallen: {kinds:?}");
+    assert!(next > 11 && kinds.iter().all(|k| *k > 0), "{kinds:?}");
+    close(world).unwrap();
 }
 
 /// The sizes that the code works with are those of the text.

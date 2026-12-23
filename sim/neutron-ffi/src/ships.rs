@@ -266,6 +266,8 @@ struct Ships {
     refused: Vec<Refused>,
     ended: Vec<u64>,
     lost: Vec<(u64, Block)>,
+    /// The same for what contact crushed.
+    crushed: Vec<(u64, Block)>,
     /// Ties that fell, by ship and key.
     fallen: Vec<(u64, u64)>,
     /// All ships that ever ended here. None may come back under its id.
@@ -366,6 +368,7 @@ pub fn create(threads: i32, low: i32, high: i32, crushing: bool) -> i64 {
             refused: Vec::new(),
             ended: Vec::new(),
             lost: Vec::new(),
+            crushed: Vec::new(),
             gone: HashSet::new(),
         }),
     });
@@ -820,16 +823,16 @@ impl Ships {
         Ok(())
     }
 
-    /// The id of a ship that the newest wreckage names. It may have ended.
-    fn id_of(world: &World, h: SlotHandle) -> u64 {
-        let gone = || world.wreckage.gone.iter().find(|g| g.0 == h).map(|g| g.1);
-        world.get(h).map(Body::id).or_else(gone).unwrap()
-    }
-
-    /// Notes what the step broke, by id. What it crushed stays where it is until somebody asks.
+    /// Notes what the step broke, by id: the ships may be gone when somebody reads it.
     fn note_wreckage(&mut self) {
         let (world, wreckage) = (&self.world, &self.world.wreckage);
-        let id = |h: SlotHandle| Self::id_of(world, h);
+        let id = |h: SlotHandle| {
+            let gone = || wreckage.gone.iter().find(|g| g.0 == h).map(|g| g.1);
+            world.get(h).map(Body::id).or_else(gone).unwrap()
+        };
+        let crushed = wreckage.blocks.iter();
+        self.crushed
+            .extend(crushed.map(|&(h, block)| (id(h), block)));
         for part in wreckage.debris.chunk_by(|a, b| a.0 == b.0) {
             let ship = id(part[0].0);
             self.lost.extend(part.iter().map(|&(_, b)| (ship, b)));
@@ -901,6 +904,8 @@ pub fn tick(handle: i64, input: &[u8], ground: &[u8], changes: &[u8], out: &mut 
         ships.ended.clear();
         ships.lost.clear();
         ships.lost.shrink_to(KEPT_LOST);
+        ships.crushed.clear();
+        ships.crushed.shrink_to(KEPT_LOST);
         ships.fallen.clear();
         ships.fallen.shrink_to(KEPT_LOST);
         for (number, batch) in batches(changes).map(Result::unwrap) {
@@ -950,7 +955,7 @@ pub fn tick(handle: i64, input: &[u8], ground: &[u8], changes: &[u8], out: &mut 
             ships.refused.len(),
             parts,
             ships.ended.len(),
-            ships.world.wreckage.blocks.len() + ships.lost.len(),
+            ships.crushed.len() + ships.lost.len(),
             ships.fallen.len(),
         ] {
             write.put(&(count as u32).to_le_bytes());
@@ -1068,9 +1073,7 @@ pub fn fallen(handle: i64, out: &mut [u8]) -> Outcome {
 /// fragments and what was left of ships that ended.
 pub fn lost(handle: i64, out: &mut [u8]) -> Outcome {
     with(handle, |ships| {
-        let world = &ships.world;
-        let crushed = &world.wreckage.blocks;
-        if out.len() < (crushed.len() + ships.lost.len()) * LOST_BYTES {
+        if out.len() < (ships.crushed.len() + ships.lost.len()) * LOST_BYTES {
             return refuse(Status::Size);
         }
         let mut write = Writer(out);
@@ -1081,13 +1084,10 @@ pub fn lost(handle: i64, out: &mut [u8]) -> Outcome {
             write.put(&crushed.to_le_bytes());
             write.put(&[0; 4]);
         };
-        for (h, block) in crushed {
-            put(Ships::id_of(world, *h), block, 1);
+        for (lost, crushed) in [(&ships.crushed, 1), (&ships.lost, 0)] {
+            lost.iter()
+                .for_each(|(ship, block)| put(*ship, block, crushed));
         }
-        ships
-            .lost
-            .iter()
-            .for_each(|(ship, block)| put(*ship, block, 0));
         Ok(())
     })
 }

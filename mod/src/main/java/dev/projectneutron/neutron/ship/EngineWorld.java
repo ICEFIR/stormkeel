@@ -330,7 +330,7 @@ public final class EngineWorld implements AutoCloseable {
             return ended;
         }
 
-        /** How many blocks contact crushed, fell off as crumbs or were left of ships that ended. Those that a batch named do not count. */
+        /** How many blocks contact crushed, fell off as crumbs or were left of ships that ended. Those that a batch took away do not count. */
         public int lost() {
             checkThread();
             return lost;
