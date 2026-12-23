@@ -66,7 +66,14 @@ def _read(file: str) -> str:
 
 
 def _parsed(text: str) -> Any:
-    return json.loads(text, object_pairs_hook=_once)
+    """What a file says, looked through to the bottom before anything is merged: a merge takes whole parts over unread where only one side changed them."""
+    data = json.loads(text, object_pairs_hook=_once)
+    parts = [("", data)]
+    while parts:
+        where, part = parts.pop()
+        inner = _by_name(part, where) if isinstance(part, list) else part if isinstance(part, dict) else {}
+        parts += [(f"{where}/{k}", v) for k, v in inner.items()]
+    return data
 
 
 def merged(base: Any, ours: Any, theirs: Any, where: str = "") -> Any:

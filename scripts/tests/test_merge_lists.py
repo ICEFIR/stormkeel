@@ -10,7 +10,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from merge_lists import Contradiction, merged, style
+from merge_lists import Contradiction, _parsed, merged, style
 
 
 def git(*args: str, cwd: Path = ROOT) -> str:
@@ -44,8 +44,16 @@ class MergeLists(unittest.TestCase):
     def test_an_entry_that_stands_twice_stops_the_merge(self) -> None:
         """Else one of the two values would be gone, and nobody told."""
         once, more, twice = '{\n  "a": "A"\n}\n', '{\n  "a": "A",\n  "b": "B"\n}\n', '{\n  "a": "HAND EDIT",\n  "a": "A"\n}\n'
+        write = lambda data: json.dumps(data, indent=2) + "\n"
+        tag = {"replace": False, "values": ["a:b"]}
+        double = tag | {"values": ["a:b", {"id": "a:b", "required": False}]}
+        deep = lambda values: write({"tags": {"x": {"values": values}}, "n": 1})
+        inputs = [(once, more, twice), (once, twice, more), (twice, once, more)]
+        for one, other in ((tag | {"replace": True}, double), (tag, double), (tag | {"values": ["a:b", "c:d"]}, double)):   # also where only one side has touched the list
+            inputs += [(write(tag), write(one), write(other)), (write(tag), write(other), write(one)), (write(double), write(one), write(one))]
+        inputs += [(deep(["a"]), deep(["a"]), deep(["a", "a"])), (deep(["a", "a"]), deep(["a", "a"]), deep(["a", "a"]))]
         with tempfile.TemporaryDirectory() as d:
-            for files in ((once, more, twice), (once, twice, more), (twice, once, more)):
+            for files in inputs:
                 paths = [Path(d) / name for name in ("base", "ours", "theirs")]
                 for path, text in zip(paths, files):
                     path.write_text(text)
@@ -60,7 +68,7 @@ class MergeLists(unittest.TestCase):
         for name in marked:
             with self.subTest(name):
                 text = (ROOT / name).read_text(encoding="utf-8")
-                self.assertEqual(text, style(text)(json.loads(text)))
+                self.assertEqual(text, style(text)(_parsed(text)))   # and nothing in it stands twice
 
     def test_git_uses_it(self) -> None:
         with tempfile.TemporaryDirectory() as d:
