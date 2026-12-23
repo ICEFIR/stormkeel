@@ -1,0 +1,22 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "GPG",
+    "CPC"
+  ],
+  "key": {
+    "G": {
+      "item": "neutron:gold_trim"
+    },
+    "P": {
+      "item": "neutron:petal_glass"
+    },
+    "C": {
+      "item": "neutron:white_ceramic"
+    }
+  },
+  "result": {
+    "id": "neutron:fiorwing_row",
+    "count": 2
+  }
+}

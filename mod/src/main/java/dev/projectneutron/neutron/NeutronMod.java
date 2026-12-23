@@ -8,6 +8,7 @@ import dev.projectneutron.neutron.command.NeutronCommands;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import dev.projectneutron.neutron.gametest.NeutronGameTests;
 import dev.projectneutron.neutron.item.NeutronItems;
+import dev.projectneutron.neutron.module.BodyWork;
 import dev.projectneutron.neutron.net.NeutronNetworking;
 import dev.projectneutron.neutron.sim.NativeSimBridge;
 import dev.projectneutron.neutron.sim.NeutronSimManager;
@@ -51,5 +52,6 @@ public final class NeutronMod {
         NeoForge.EVENT_BUS.addListener(simManager::onPlayerLoggedOut);
         NeoForge.EVENT_BUS.addListener(simManager::onServerStopped);
         NeoForge.EVENT_BUS.addListener(NeutronCommands::onRegisterCommands);
+        NeoForge.EVENT_BUS.addListener(BodyWork::onLevelTick);
     }
 }

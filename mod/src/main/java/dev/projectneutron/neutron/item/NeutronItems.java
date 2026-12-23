@@ -3,6 +3,7 @@ package dev.projectneutron.neutron.item;
 import dev.projectneutron.neutron.NeutronMod;
 import dev.projectneutron.neutron.block.BuildingBlocks;
 import dev.projectneutron.neutron.block.NeutronBlocks;
+import dev.projectneutron.neutron.module.ModulePartBlock;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.BlockItem;
@@ -40,6 +41,14 @@ public final class NeutronItems {
     public static final DeferredItem<BlockItem> NEUTRON_CRYSTAL_BLOCK =
         ITEMS.registerSimpleBlockItem(NeutronBlocks.NEUTRON_CRYSTAL_BLOCK);
 
+    // Modules (3)
+    public static final DeferredItem<BlockItem> FAE_FOOT =
+        ITEMS.registerSimpleBlockItem(NeutronBlocks.FAE_FOOT);
+    public static final DeferredItem<ModulePartBlock.Item> FIORWING_ROW =
+        ITEMS.register("fiorwing_row", () -> new ModulePartBlock.Item(NeutronBlocks.FIORWING_ROW.get(), new Item.Properties()));
+    public static final DeferredItem<ModulePartBlock.Item> FIORWING_TIP =
+        ITEMS.register("fiorwing_tip", () -> new ModulePartBlock.Item(NeutronBlocks.FIORWING_TIP.get(), new Item.Properties()));
+
     // Standalone items (3)
     public static final DeferredItem<Item> RESONANT_CRYSTAL = ITEMS.register(
         "resonant_crystal",
@@ -69,6 +78,9 @@ public final class NeutronItems {
                 output.accept(ACCELERATOR_BREECH.get());
                 output.accept(ACCELERATOR_COIL.get());
                 output.accept(NEUTRON_CRYSTAL_BLOCK.get());
+                output.accept(FAE_FOOT.get());
+                output.accept(FIORWING_ROW.get());
+                output.accept(FIORWING_TIP.get());
                 output.accept(RESONANT_CRYSTAL.get());
                 output.accept(EMP_LAUNCHER.get());
                 output.accept(NEUTRON_BLUEPRINT.get());
