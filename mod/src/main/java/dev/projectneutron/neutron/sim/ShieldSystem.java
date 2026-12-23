@@ -82,7 +82,7 @@ final class ShieldSystem {
     private static final int LOOK_TICKS = 20;
     /** Who builds on and on gets a new shield after so many looks, though it does not rest. */
     private static final int MOST_LOOKS = 10;
-    /** After so many columns of blocks the other ships wait for the next tick. That is about one flagship. */
+    /** After so many columns of blocks the other ships wait for the next tick. That is about two flagships, or 2 ms. */
     private static final int MOST_COLUMNS = 40_000;
     /** A shot that comes this close may touch a shield, for all that rounding and the ship's own turn can do. */
     private static final double MARGIN = 0.5;

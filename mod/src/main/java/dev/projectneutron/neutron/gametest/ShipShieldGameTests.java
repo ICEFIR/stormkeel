@@ -27,6 +27,7 @@ import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestSequence;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
@@ -167,6 +168,35 @@ public final class ShipShieldGameTests {
         steps.thenExecute(() -> {
             ShieldBody longer = body(level, ship[0]);
             helper.assertTrue(longer.half().x > before[0].half().x + 2.0, "it must grow while she is built on: " + before[0] + ", then " + longer);
+        }).thenSucceed();
+    }
+
+    /** Two projectors make one body, so an explosion costs only one of them. When that one is broken the other holds. */
+    @GameTest(template = "empty", batch = "ship_shield_blast", timeoutTicks = 200)
+    public static void anExplosionIsPaidOnce(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        ServerSubLevel[] ship = new ServerSubLevel[1];
+        helper.startSequence().thenExecute(() -> {
+            BlockPos at = side(helper);
+            ShieldGameTests.powered(level, at.offset(4, 1, 0), NativeSimBridge.SHIELD_TYPE_BALANCED_HEX, 0.9f, 1);
+            ship[0] = ship(helper, at, 9);
+        }).thenExecuteAfter(4, () -> {
+            BlockPos middle = ship[0].getPlot().getCenterBlock();
+            ShieldProjectorBlockEntity[] both = {(ShieldProjectorBlockEntity) level.getBlockEntity(middle.above(3)), (ShieldProjectorBlockEntity) level.getBlockEntity(middle.offset(4, 2, 0))};
+            ShieldBody body = body(level, ship[0]);
+            Vec3 blast = SubLevelAdapter.outOfPlot(level, Vec3.atCenterOf(middle.above(3)).add(body.middle()).add(0.0, 0.0, body.half().z + 1.0));
+            float[] before = {both[0].strength(), both[1].strength()};
+            helper.assertTrue(bodies(level, ship[0]).size() == 2 && before[0] > 0.8f && before[1] > 0.8f, "both must stand: " + before[0] + " and " + before[1]);
+            level.explode(null, blast.x, blast.y, blast.z, 4.0f, Level.ExplosionInteraction.TNT);
+            float first = before[0] - both[0].strength(), second = before[1] - both[1].strength();
+            helper.assertTrue(Math.max(first, second) > 0.05f && Math.min(first, second) == 0.0f, "one must pay and the other not: " + first + " and " + second);
+            int payer = first > second ? 0 : 1;
+            for (int i = 0; i < 20 && !both[payer].isBroken(); i++) {
+                level.explode(null, blast.x, blast.y, blast.z, 4.0f, Level.ExplosionInteraction.TNT);
+            }
+            helper.assertTrue(both[payer].isBroken() && both[1 - payer].strength() == before[1 - payer], "the other must be untouched until the first is broken");
+            level.explode(null, blast.x, blast.y, blast.z, 4.0f, Level.ExplosionInteraction.TNT);
+            helper.assertTrue(both[1 - payer].strength() < before[1 - payer], "then it must hold");
         }).thenSucceed();
     }
 
