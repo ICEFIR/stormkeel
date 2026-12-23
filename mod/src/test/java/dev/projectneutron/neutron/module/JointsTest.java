@@ -53,6 +53,27 @@ class JointsTest {
         assertEquals(-44, joints.at("wheel", 501));
     }
 
+    /** Stopped on its way, it still ends at its goal, also when it was stored in between. */
+    @Test
+    void aStoppedJointKeepsItsGoal() {
+        Joints joints = new Joints();
+        joints.to("yaw", 10, 1, 0);
+        assertTrue(joints.stop("yaw", 4));
+        Joints back = new Joints();
+        back.load(joints.save(50));
+        back.wake(50);
+        for (Joints one : new Joints[] {joints, back}) {
+            assertEquals(4, one.at("yaw", 50));
+            assertFalse(one.goes("yaw", 50));
+            assertTrue(one.again("yaw", 50));
+            assertEquals(5, one.at("yaw", 51));
+            assertEquals(10, one.at("yaw", 1000));
+        }
+        joints.on("fan", 0, 0);
+        joints.stop("fan", 1);
+        assertFalse(joints.again("fan", 2), "without a pace there is nothing to go on with");
+    }
+
     /** Only what changes something is told to the clients. */
     @Test
     void theSameOrderAgainChangesNothing() {
