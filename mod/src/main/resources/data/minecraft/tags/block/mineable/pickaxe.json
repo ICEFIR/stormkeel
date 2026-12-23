@@ -8,6 +8,8 @@
     "neutron:accelerator_breech",
     "neutron:accelerator_coil",
     "neutron:neutron_crystal_block",
+    "neutron:fae_foot",
+    "neutron:module_body",
     "neutron:riveted_iron",
     "neutron:riveted_iron_stairs",
     "neutron:riveted_iron_slab",

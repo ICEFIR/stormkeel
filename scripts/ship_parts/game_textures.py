@@ -10,6 +10,7 @@ saves, as `scripts/preview_real_textures.py` does.
 from __future__ import annotations
 
 from collections.abc import Iterable, Iterator
+import io
 import json
 import os
 from pathlib import Path
@@ -253,6 +254,12 @@ class GameFiles:
         """Side textures of a block that the game draws in several patterns, as likely as each other, by position; one for any other block."""
         entry = self._entry(*self.resolve(block))
         return [self._skin(e)[0] for e in entry if entry[0].get("weight", 1) == e.get("weight", 1)] if isinstance(entry, list) else [self._skin(entry)[0]]
+
+    def clear(self, block: str) -> bool:
+        """Whether one can see through a block, even a little: then its pictures are not opaque everywhere."""
+        from PIL import Image
+
+        return any(Image.open(io.BytesIO(self.picture(t))).convert("RGBA").getchannel("A").getextrema()[0] < 255 for t in {s.texture for s in self.sides(block).values()})
 
     def sides(self, block: str) -> dict[str, Side]:
         """What each side of a placed block shows, turned as its state turns the model."""
