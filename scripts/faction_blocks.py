@@ -801,7 +801,7 @@ def fishing_net_float() -> Tile:
 
 STEEL = (0.318, 0.325, 0.345)
 # What heat does to bright steel, in steps small enough to run into each other: soot at the muzzle, straw, violet and blue where the charge burns.
-TEMPER = {"black": (0.236, 0.238, 0.248), "soot": (0.264, 0.268, 0.281), "smoke": (0.291, 0.297, 0.313), "plain": STEEL,
+TEMPER = {"black": (0.170, 0.170, 0.178), "soot": (0.215, 0.217, 0.227), "smoke": (0.265, 0.270, 0.285), "plain": STEEL,
           "warm": (0.332, 0.320, 0.315), "straw": (0.342, 0.308, 0.270), "violet": (0.292, 0.268, 0.300), "dusk": (0.250, 0.262, 0.330), "blue": (0.212, 0.245, 0.340)}
 CREST = 4   # blocks across the cog set into a breech
 
@@ -826,7 +826,7 @@ def forged_plate(joined: int, base) -> Tile:
     """A plate of any size with one faintly lit and one dark edge, and nothing between its blocks. Hands and ropes have worn it brighter at
     its corners only: a mark inside every block would run along a rod like stitches."""
     faint = _metal_inks(base, (0.60, 0.95, 1.0, 1.045, 1.42))
-    edge = _metal_inks(base, (0.62, 0.82, 1.0, 1.09, 1.20)) | {"w": rgba(tuple(1.38 * c for c in base))}
+    edge = _metal_inks(base, (0.58, 0.80, 1.0, 1.12, 1.34)) | {"w": rgba(tuple(1.58 * c for c in base))}
     up, right, _, left = (not joined >> i & 1 for i in range(4))
     rows = _forged_field()
     out = [[faint[k] for k in row] for row in rows]
