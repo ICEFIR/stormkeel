@@ -320,6 +320,11 @@ def _glint(across: int) -> float:
     return {-8: 0.04, -7: 0.07, -6: 0.10, -5: 0.12, -4: 0.12, -3: 0.12, -2: 0.12, -1: 0.10, 0: 0.07, 1: 0.04, 6: 0.09, 7: 0.14, 8: 0.09}.get(across, 0.0)
 
 
+def faeglass_edge() -> Tile:
+    """The narrow sides of a pane, where the window ends."""
+    return Tile(Grid("a").rows(), {"a": rgba(*FAE_EDGE[1])})
+
+
 def faeglass(tile: int) -> Tile:
     """Clear glass that still says that it is there: an edge of three hairs where the window ends, a cool tint that grows towards it, and long glints that run on through all blocks of a window."""
     joined, piece = GLASS_TILES.get(tile, (255, 0))
@@ -1028,7 +1033,7 @@ def fishing_net_float() -> Tile:
 TILES: dict[str, dict[str, Callable[[], Tile]]] = {
     "koldrun": {
         "riveted_bronze": riveted_bronze, "bronze_trim": bronze_trim, "riveted_iron": riveted_iron, "blackened_iron": lambda: riveted_iron("black_iron"), "blackened_iron_slab": blackened_iron_slab, "aged_bronze": lambda: riveted_bronze("bronze_aged"), "aged_bronze_slab": aged_bronze_slab, "holdstone": holdstone, "holdstone_bricks": holdstone_bricks, "holdstone_pillar": holdstone_pillar, "holdstone_pillar_end": holdstone_pillar_end,
-        "amberglass": lambda: amberglass(0), "amberglass_pane": lambda: amberglass(0, False), "amberglass_edge": amberglass_edge, "clearglass": lambda: clearglass(0), "faeglass": lambda: faeglass(0), "umber_bronze": lambda: dark_bronze(smooth("umber_bronze").rows, (0.6, 0.74, 1.0, 1.14, 1.3)), "riveted_umber_bronze": lambda: dark_bronze(riveted_bronze().rows, (0.6, 0.86, 1.0, 1.16, 1.6)),
+        "amberglass": lambda: amberglass(0), "amberglass_pane": lambda: amberglass(0, False), "amberglass_edge": amberglass_edge, "clearglass": lambda: clearglass(0), "faeglass": lambda: faeglass(0), "faeglass_edge": faeglass_edge, "umber_bronze": lambda: dark_bronze(smooth("umber_bronze").rows, (0.6, 0.74, 1.0, 1.14, 1.3)), "riveted_umber_bronze": lambda: dark_bronze(riveted_bronze().rows, (0.6, 0.86, 1.0, 1.16, 1.6)),
         "honeyglass": honeyglass, "honeyglass_end": honeyglass_end, "quenchglass": quenchglass, "quenchglass_end": quenchglass_end, "hearth_window": hearth_window,
         **{f"ember_plate_{h}": (lambda h=h: ember_plate(h)) for h in range(4)},
         "shell_iron": shell_iron, "shell_bronze": shell_bronze, "shell_groove": shell_groove, "shell_foot": shell_foot,

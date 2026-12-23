@@ -1022,6 +1022,19 @@
       "tool": "pickaxe",
       "stone_tool": false
     },
+    "neutron:faeglass_pane": {
+      "default": {
+        "north": "false",
+        "east": "false",
+        "south": "false",
+        "west": "false"
+      },
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": false
+    },
     "neutron:faeglass_steep_slope": {
       "default": {
         "facing": "north",
@@ -3355,6 +3368,19 @@
       ],
       "result": "neutron:faeglass",
       "count": 8
+    },
+    "neutron:faeglass_pane": {
+      "width": 3,
+      "grid": [
+        "neutron:faeglass",
+        "neutron:faeglass",
+        "neutron:faeglass",
+        "neutron:faeglass",
+        "neutron:faeglass",
+        "neutron:faeglass"
+      ],
+      "result": "neutron:faeglass_pane",
+      "count": 16
     },
     "neutron:faeglass_steep_slope": {
       "width": 2,

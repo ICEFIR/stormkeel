@@ -186,6 +186,7 @@ public final class BuildingBlocks {
         add("holdstone_brick_wall", WallBlock::new, () -> holdstone().forceSolidOn());
         add("honeyglass_pane", PaneBlock::new, () -> pane(MapColor.COLOR_ORANGE).lightLevel(s -> 8));
         add("amberglass_pane", PaneBlock::new, () -> pane(MapColor.COLOR_ORANGE).lightLevel(s -> 6));
+        add("faeglass_pane", WindowGlass.Pane::new, () -> glass(MapColor.NONE));
         add("faeglass_steep_slope", p -> new WindowGlass.Slope("faeglass", SlopeBlock.Pitch.STEEP, p), () -> glass(MapColor.NONE));
         add("faeglass_diagonal", p -> new WindowGlass.Diagonal("faeglass", p), () -> glass(MapColor.NONE));
         add("faeglass_shallow_slope", p -> new WindowGlass.Slope("faeglass", SlopeBlock.Pitch.SHALLOW, p), () -> glass(MapColor.NONE));

@@ -196,6 +196,7 @@
   "neutron:ember_seam": {"facing": ["down", "east", "north", "south", "up", "west"]},
   "neutron:faeglass": {},
   "neutron:faeglass_diagonal": {"facing": ["east", "north", "south", "west"]},
+  "neutron:faeglass_pane": {"east": ["false", "true"], "north": ["false", "true"], "south": ["false", "true"], "west": ["false", "true"]},
   "neutron:faeglass_shallow_slope": {"facing": ["east", "north", "south", "west"], "half": ["lower", "upper"]},
   "neutron:faeglass_steep_slope": {"facing": ["east", "north", "south", "west"], "half": ["lower", "upper"]},
   "neutron:fishing_net": {"facing": ["east", "north", "south", "west"], "form": ["draped", "hanging", "heap", "wall"], "loose": ["false", "true"]},
