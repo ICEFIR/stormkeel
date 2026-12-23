@@ -169,6 +169,7 @@
     "neutron:old_bronze",
     "neutron:old_bronze_slope",
     "neutron:machine_foot",
+    "neutron:drive_control",
     "neutron:forged_dark_brass",
     "neutron:bolted_steel",
     "neutron:dark_brass_strake"

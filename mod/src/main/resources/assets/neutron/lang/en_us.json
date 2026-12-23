@@ -328,6 +328,7 @@
   "block.neutron.still_water": "Still Water",
   "item.neutron.still_water_bucket": "Still Water Bucket",
   "block.neutron.machine_foot": "Machine Bed",
+  "block.neutron.drive_control": "Drive Control",
   "block.neutron.dark_iron": "Dark Iron",
   "block.neutron.dark_iron_slope": "Dark Iron Slope",
   "block.neutron.dark_bronze": "Dark Bronze",
