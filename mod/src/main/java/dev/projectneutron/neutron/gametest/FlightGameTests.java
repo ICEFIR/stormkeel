@@ -1,19 +1,33 @@
 package dev.projectneutron.neutron.gametest;
 
 import dev.projectneutron.neutron.NeutronMod;
+import dev.projectneutron.neutron.block.DeckGunBlock;
+import dev.projectneutron.neutron.block.DeckGunBlockEntity;
+import dev.projectneutron.neutron.block.GunAim;
+import dev.projectneutron.neutron.block.NeutronBlocks;
 import dev.projectneutron.neutron.block.ShieldProjectorBlockEntity;
+import dev.projectneutron.neutron.item.NeutronItems;
+import dev.projectneutron.neutron.sim.GunTuning;
 import dev.projectneutron.neutron.sim.Launch;
 import dev.projectneutron.neutron.sim.NeutronSimManager;
+import net.minecraft.commands.arguments.EntityAnchorArgument;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestSequence;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.ItemInteractionResult;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.animal.IronGolem;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -226,6 +240,97 @@ public final class FlightGameTests {
             helper.assertTrue(sorted[sorted.length / 2] < 10_000L, "too slow, in us for each tick: " + Arrays.toString(sorted));
             wall.forEach(at -> level.setBlock(at, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS));
         }).thenSucceed();
+    }
+
+    /** The whole way of a player: load, man, look, fire, reload, leave. */
+    @GameTest(template = "empty", batch = "deck_gun", timeoutTicks = 400)
+    public static void aPlayerLoadsAimsAndFires(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos at = helper.absolutePos(new BlockPos(0, 60, 0));
+        List<BlockPos> wall = BlockPos.betweenClosedStream(at.offset(20, -1, -6), at.offset(20, 6, 6)).map(BlockPos::immutable).toList();
+        BlockPos target = at.offset(20, 4, -4);
+        Player player = helper.makeMockPlayer(GameType.SURVIVAL);
+        Player other = helper.makeMockPlayer(GameType.SURVIVAL);
+        ItemStack shells = new ItemStack(NeutronItems.ARMOUR_PIERCING_SHELL.get(), 3);
+        ticking(helper, at).thenExecute(() -> {
+            wall.forEach(block -> level.setBlockAndUpdate(block, GLASS));
+            level.setBlockAndUpdate(at, NeutronBlocks.DECK_GUN.get().defaultBlockState().setValue(DeckGunBlock.FACING, Direction.EAST));
+            player.setPos(at.getX() - 1.0, at.getY(), at.getZ() + 0.5);
+            DeckGunBlockEntity.pullTrigger(player);
+            use(level, at, player, shells);
+            helper.assertTrue(gun(level, at).isLoaded() && shells.getCount() == 2, "it must take one shell, " + shells.getCount() + " are left");
+            use(level, at, player, shells);
+            helper.assertTrue(shells.getCount() == 2, "it holds only one");
+            use(level, at, player, ItemStack.EMPTY);
+            use(level, at, other, ItemStack.EMPTY);
+            helper.assertTrue(gun(level, at).gunner() == player, "only the first may man it");
+            player.lookAt(EntityAnchorArgument.Anchor.EYES, Vec3.atCenterOf(target));
+        }).thenExecuteAfter(15, () -> {
+            helper.assertTrue(gun(level, at).isLoaded() && inTheAir() == 0, "nobody at the gun has pulled the trigger yet");
+            DeckGunBlockEntity.pullTrigger(other);
+            DeckGunBlockEntity.pullTrigger(player);
+            DeckGunBlockEntity.pullTrigger(player);
+        }).thenExecuteAfter(1, () -> landed(helper, 1)).thenWaitUntil(() -> landed(helper)).thenExecute(() -> {
+            List<BlockPos> hit = wall.stream().filter(block -> level.getBlockState(block).isAir()).toList();
+            helper.assertTrue(hit.equals(List.of(target)), "it must hit what the player looks at, " + target + ", not " + hit);
+            helper.assertTrue(level.getBlockState(at).is(NeutronBlocks.DECK_GUN.get()), "the gun must stand");
+            use(level, at, player, shells);
+            helper.assertTrue(!gun(level, at).isLoaded() && shells.getCount() == 2, "it takes its time before it can be loaded again");
+        }).thenExecuteAfter(GunTuning.DECK_GUN.reloadTicks(), () -> {
+            use(level, at, player, shells);
+            helper.assertTrue(gun(level, at).isLoaded(), "now it can be loaded");
+            player.setShiftKeyDown(true);
+        }).thenExecuteAfter(2, () -> {
+            DeckGunBlockEntity.pullTrigger(player);
+            helper.assertTrue(gun(level, at).gunner() == null && gun(level, at).isLoaded(), "who sneaks leaves the gun");
+            clear(level, wall);
+            clear(level, List.of(at));
+        }).thenSucceed();
+    }
+
+    /** It turns no faster and no farther than its table says. */
+    @GameTest(template = "empty", batch = "deck_gun_limits", timeoutTicks = 400)
+    public static void aGunTurnsWithinItsLimits(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos at = helper.absolutePos(new BlockPos(0, 60, 0));
+        GunTuning gun = GunTuning.DECK_GUN;
+        Player player = helper.makeMockPlayer(GameType.SURVIVAL);
+        int turning = (int) Math.ceil(gun.traverse() / gun.turnPerTick());
+        ticking(helper, at).thenExecute(() -> {
+            level.setBlockAndUpdate(at, NeutronBlocks.DECK_GUN.get().defaultBlockState().setValue(DeckGunBlock.FACING, Direction.SOUTH));
+            player.setPos(at.getX() + 0.5, at.getY() + 1.0, at.getZ() + 0.5);
+            use(level, at, player, ItemStack.EMPTY);
+            player.setYRot(175.0f);
+            player.setXRot(-85.0f);
+        }).thenExecuteAfter(10, () -> {
+            float side = gun(level, at).aim().side();
+            helper.assertTrue(side > 0.0f && side <= 11 * gun.turnPerTick(), "in ten ticks it cannot have turned by " + side);
+        }).thenExecuteAfter(turning, () -> {
+            GunAim aim = gun(level, at).aim();
+            helper.assertTrue(aim.side() == gun.traverse() && aim.up() == gun.highest(), "it must stop at its limits, not at " + aim);
+            player.setYRot(0.0f);
+            player.setXRot(85.0f);
+        }).thenExecuteAfter(turning, () -> {
+            GunAim aim = gun(level, at).aim();
+            helper.assertTrue(Math.abs(aim.side()) < 1.0f && aim.up() == gun.lowest(), "it must come back and stop at its lowest, not at " + aim);
+            player.setPos(at.getX() + 0.5, at.getY() + 9.0, at.getZ() + 0.5);
+        }).thenExecuteAfter(2, () -> {
+            helper.assertTrue(gun(level, at).gunner() == null, "who goes away leaves the gun");
+            clear(level, List.of(at));
+        }).thenSucceed();
+    }
+
+    private static DeckGunBlockEntity gun(ServerLevel level, BlockPos at) {
+        return (DeckGunBlockEntity) level.getBlockEntity(at);
+    }
+
+    private static void use(ServerLevel level, BlockPos at, Player player, ItemStack inHand) {
+        player.setItemInHand(InteractionHand.MAIN_HAND, inHand);
+        BlockHitResult hit = new BlockHitResult(Vec3.atCenterOf(at), Direction.UP, at, false);
+        ItemInteractionResult taken = level.getBlockState(at).useItemOn(inHand, level, player, InteractionHand.MAIN_HAND, hit);
+        if (taken == ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION) {
+            level.getBlockState(at).useWithoutItem(level, player, hit);
+        }
     }
 
     private static void fire(ServerLevel level, BlockPos muzzle, Vec3 bore, int gun, List<Launch.Result> results) {

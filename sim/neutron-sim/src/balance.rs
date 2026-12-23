@@ -254,6 +254,13 @@ pub struct GunSpec {
     pub damage: f32,
     /// What it takes to shoot the round down.
     pub shell_hull: f32,
+    // How it turns and loads is the game's business; here it is only checked.
+    pub turn_deg_per_s: f32,
+    /// To each side.
+    pub traverse_deg: f32,
+    pub lowest_deg: f32,
+    pub highest_deg: f32,
+    pub reload_seconds: f32,
 }
 
 impl GunSpec {
@@ -572,6 +579,10 @@ impl BalanceConfig {
             }
             for (name, v) in [("penetration", gun.penetration), ("damage", gun.damage), ("shell_hull", gun.shell_hull)] {
                 check_f32(&format!("gun {} {name}", gun.key), v, 1.0, 100_000.0)?;
+            }
+            let turns = [("turn_deg_per_s", gun.turn_deg_per_s, 0.1, 3600.0), ("traverse_deg", gun.traverse_deg, 0.0, 180.0), ("reload_seconds", gun.reload_seconds, 0.0, 600.0)];
+            for (name, v, least, most) in turns.into_iter().chain([("lowest_deg", gun.lowest_deg, -90.0, 90.0), ("highest_deg", gun.highest_deg, gun.lowest_deg, 90.0)]) {
+                check_f32(&format!("gun {} {name}", gun.key), v, least, most)?;
             }
         }
         if self.munitions.shell.is_empty()

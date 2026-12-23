@@ -1,5 +1,6 @@
 package dev.projectneutron.neutron.net;
 
+import dev.projectneutron.neutron.block.DeckGunBlockEntity;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import dev.projectneutron.neutron.lab.NeutronLabService;
 import net.minecraft.server.level.ServerPlayer;
@@ -16,7 +17,7 @@ import java.util.function.Consumer;
  * (`Dist.CLIENT`) registers the concrete client handlers at client startup.
  */
 public final class NeutronNetworking {
-    public static final String PROTOCOL_VERSION = "6";
+    public static final String PROTOCOL_VERSION = "7";
 
     private static volatile Consumer<NeutronSimEventsPayload> clientHandler = payload -> {};
     private static volatile Consumer<NeutronBattleSnapshotPayload> snapshotHandler = payload -> {};
@@ -80,6 +81,11 @@ public final class NeutronNetworking {
             NeutronLabActionPayload.TYPE,
             NeutronLabActionPayload.STREAM_CODEC,
             NeutronNetworking::handleLabActionOnServer
+        );
+        registrar.playToServer(
+            NeutronPullTriggerPayload.TYPE,
+            NeutronPullTriggerPayload.STREAM_CODEC,
+            (payload, context) -> context.enqueueWork(() -> DeckGunBlockEntity.pullTrigger(context.player()))
         );
     }
 

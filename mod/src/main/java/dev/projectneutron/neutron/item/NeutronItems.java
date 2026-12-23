@@ -24,7 +24,7 @@ public final class NeutronItems {
     public static final DeferredRegister<CreativeModeTab> CREATIVE_TABS =
         DeferredRegister.create(Registries.CREATIVE_MODE_TAB, NeutronMod.MOD_ID);
 
-    // Block items (7)
+    // Block items (8)
     public static final DeferredItem<BlockItem> SHIELD_PROJECTOR =
         ITEMS.registerSimpleBlockItem(NeutronBlocks.SHIELD_PROJECTOR);
     public static final DeferredItem<BlockItem> KINETIC_FLUX_GENERATOR =
@@ -33,6 +33,8 @@ public final class NeutronItems {
         ITEMS.registerSimpleBlockItem(NeutronBlocks.VISCOUS_TURBINE);
     public static final DeferredItem<BlockItem> EMP_TURRET_BASE =
         ITEMS.registerSimpleBlockItem(NeutronBlocks.EMP_TURRET_BASE);
+    public static final DeferredItem<BlockItem> DECK_GUN =
+        ITEMS.registerSimpleBlockItem(NeutronBlocks.DECK_GUN);
     public static final DeferredItem<BlockItem> ACCELERATOR_BREECH =
         ITEMS.registerSimpleBlockItem(NeutronBlocks.ACCELERATOR_BREECH);
     public static final DeferredItem<BlockItem> ACCELERATOR_COIL =
@@ -40,10 +42,15 @@ public final class NeutronItems {
     public static final DeferredItem<BlockItem> NEUTRON_CRYSTAL_BLOCK =
         ITEMS.registerSimpleBlockItem(NeutronBlocks.NEUTRON_CRYSTAL_BLOCK);
 
-    // Standalone items (3)
+    // Standalone items (4)
     public static final DeferredItem<Item> RESONANT_CRYSTAL = ITEMS.register(
         "resonant_crystal",
         () -> new Item(new Item.Properties().stacksTo(64))
+    );
+
+    public static final DeferredItem<Item> ARMOUR_PIERCING_SHELL = ITEMS.register(
+        "armour_piercing_shell",
+        () -> new Item(new Item.Properties().stacksTo(16))
     );
 
     public static final DeferredItem<EmpLauncherItem> EMP_LAUNCHER = ITEMS.register(
@@ -66,6 +73,8 @@ public final class NeutronItems {
                 output.accept(KINETIC_FLUX_GENERATOR.get());
                 output.accept(VISCOUS_TURBINE.get());
                 output.accept(EMP_TURRET_BASE.get());
+                output.accept(DECK_GUN.get());
+                output.accept(ARMOUR_PIERCING_SHELL.get());
                 output.accept(ACCELERATOR_BREECH.get());
                 output.accept(ACCELERATOR_COIL.get());
                 output.accept(NEUTRON_CRYSTAL_BLOCK.get());

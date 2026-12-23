@@ -1,0 +1,143 @@
+{
+  "parent": "block/block",
+  "textures": {
+    "iron": "neutron:block/blackened_iron",
+    "brass": "neutron:block/brass_casing",
+    "bore": "neutron:block/bore",
+    "particle": "neutron:block/blackened_iron"
+  },
+  "elements": [
+    {
+      "name": "breech",
+      "from": [
+        5.5,
+        9.5,
+        0
+      ],
+      "to": [
+        10.5,
+        14.5,
+        8
+      ],
+      "faces": {
+        "north": {
+          "texture": "#brass"
+        },
+        "south": {
+          "texture": "#brass"
+        },
+        "east": {
+          "texture": "#brass"
+        },
+        "west": {
+          "texture": "#brass"
+        },
+        "up": {
+          "texture": "#brass"
+        },
+        "down": {
+          "texture": "#brass"
+        }
+      }
+    },
+    {
+      "name": "jacket",
+      "from": [
+        6,
+        10,
+        8
+      ],
+      "to": [
+        10,
+        14,
+        18
+      ],
+      "faces": {
+        "north": {
+          "texture": "#iron"
+        },
+        "south": {
+          "texture": "#iron"
+        },
+        "east": {
+          "texture": "#iron"
+        },
+        "west": {
+          "texture": "#iron"
+        },
+        "up": {
+          "texture": "#iron"
+        },
+        "down": {
+          "texture": "#iron"
+        }
+      }
+    },
+    {
+      "name": "barrel",
+      "from": [
+        6.5,
+        10.5,
+        18
+      ],
+      "to": [
+        9.5,
+        13.5,
+        30
+      ],
+      "faces": {
+        "north": {
+          "texture": "#iron"
+        },
+        "south": {
+          "texture": "#iron"
+        },
+        "east": {
+          "texture": "#iron"
+        },
+        "west": {
+          "texture": "#iron"
+        },
+        "up": {
+          "texture": "#iron"
+        },
+        "down": {
+          "texture": "#iron"
+        }
+      }
+    },
+    {
+      "name": "muzzle",
+      "from": [
+        6,
+        10,
+        30
+      ],
+      "to": [
+        10,
+        14,
+        32
+      ],
+      "faces": {
+        "north": {
+          "texture": "#brass"
+        },
+        "south": {
+          "texture": "#bore"
+        },
+        "east": {
+          "texture": "#brass"
+        },
+        "west": {
+          "texture": "#brass"
+        },
+        "up": {
+          "texture": "#brass"
+        },
+        "down": {
+          "texture": "#brass"
+        }
+      }
+    }
+  ]
+}

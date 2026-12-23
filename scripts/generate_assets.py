@@ -244,6 +244,21 @@ def make_item_blueprint() -> Any:
     return img
 
 
+def make_item_shell() -> Any:
+    """A shell that stands on its brass case, with a dark pointed head."""
+    Image, _ = _pil()
+    img = Image.new("RGBA", (16, 16), (0, 0, 0, 0))
+    half = {1: 1, 2: 1, 3: 2, 4: 2}
+    for y in range(1, 15):
+        r = half.get(y, 4 if y == 14 else 3)
+        for x in range(8 - r, 8 + r):
+            dark, light = x >= 8 + r - 2, x == 8 - r + 1
+            head = "iron_dark" if dark else "iron_mid"
+            case = "brass_shadow" if dark or y == 7 else "brass_light" if light else "brass_mid"
+            img.putpixel((x, y), rgba(head if y < 7 else case))
+    return img
+
+
 def build_textures() -> dict[str, Any]:
     return {
         "block/andesite_hull": make_casing_texture("andesite_mid", "andesite_dark", "andesite_light", None, 11),
@@ -259,6 +274,7 @@ def build_textures() -> dict[str, Any]:
         "item/resonant_crystal": make_item_crystal(),
         "item/emp_launcher": make_item_emp_launcher(),
         "item/neutron_blueprint": make_item_blueprint(),
+        "item/armour_piercing_shell": make_item_shell(),
     }
 
 

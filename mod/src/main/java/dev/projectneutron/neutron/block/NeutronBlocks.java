@@ -42,6 +42,11 @@ public final class NeutronBlocks {
         () -> new EmpTurretBaseBlock(metalProps(MapColor.METAL, 6.0f, 14.0f))
     );
 
+    public static final DeferredBlock<DeckGunBlock> DECK_GUN = BLOCKS.register(
+        "deck_gun",
+        () -> new DeckGunBlock(metalProps(MapColor.METAL, 6.0f, 14.0f))
+    );
+
     public static final DeferredBlock<AcceleratorBreechBlock> ACCELERATOR_BREECH = BLOCKS.register(
         "accelerator_breech",
         () -> new AcceleratorBreechBlock(metalProps(MapColor.DEEPSLATE, 8.0f, 18.0f))
@@ -75,6 +80,12 @@ public final class NeutronBlocks {
         BLOCK_ENTITIES.register(
             "viscous_turbine",
             () -> BlockEntityType.Builder.of(ViscousTurbineBlockEntity::new, VISCOUS_TURBINE.get()).build(null)
+        );
+
+    public static final Supplier<BlockEntityType<DeckGunBlockEntity>> DECK_GUN_ENTITY =
+        BLOCK_ENTITIES.register(
+            "deck_gun",
+            () -> BlockEntityType.Builder.of(DeckGunBlockEntity::new, DECK_GUN.get()).build(null)
         );
 
     private NeutronBlocks() {}

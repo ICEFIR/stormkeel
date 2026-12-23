@@ -109,6 +109,7 @@ public final class NeutronSimManager {
     private final ShieldSystem shields = new ShieldSystem(this);
     private final FlightSystem flights = new FlightSystem(this);
     private final Map<ViscousTurbineBlockEntity, SubLevelAdapter.Anchor> turbines = new LinkedHashMap<>();
+    private final Map<ResourceKey<Level>, List<NeutronSimEventsPayload.AudioCueDto>> soundsToPlay = new HashMap<>();
     /** Dimensions whose snapshot changed since the last tick. */
     private final Set<ResourceKey<Level>> staleSnapshots = new HashSet<>();
     private final Map<UUID, PlayerSyncState> playerSync = new HashMap<>();
@@ -221,6 +222,14 @@ public final class NeutronSimManager {
     /** The microseconds that rounds in the air took in the last tick, without the part of Rust. */
     public long lastFlightMicros() {
         return flights.lastWorkMicros();
+    }
+
+    /** Lets everybody near hear one of our sounds, by its number in {@link NativeSimBridge}, at a place in the world. */
+    public void sound(ServerLevel level, int sound, Vec3 at, float gain, float pitch) {
+        soundsToPlay.computeIfAbsent(level.dimension(), d -> new ArrayList<>()).add(new NeutronSimEventsPayload.AudioCueDto(
+            sound, NativeSimBridge.AUDIO_PRIORITY_P1_COMBAT, NativeSimBridge.EMPIRE_INDEPENDENT, SubLevelAdapter.MAIN_WORLD_SUBLEVEL_ID,
+            (float) at.x, (float) at.y, (float) at.z, gain, pitch, 0.0f, 0
+        ));
     }
 
     /** Gives a projector the exact strength and waits of its shield, for a save. */
@@ -540,8 +549,10 @@ public final class NeutronSimManager {
             tickAudioStaging.clear();
             tickVfxStaging.clear();
             shields.sound(level, tickAudioStaging, tickVfxStaging);
+            tickAudioStaging.addAll(soundsToPlay.getOrDefault(level.dimension(), List.of()));
             sendCues(level);
         }
+        soundsToPlay.clear();
         staleSnapshots.clear();
         shields.endSync();
     }
@@ -896,6 +907,7 @@ public final class NeutronSimManager {
         lastTickEvents.clear();
         shields.clear();
         flights.clear();
+        soundsToPlay.clear();
         turbines.clear();
         staleSnapshots.clear();
         playerLastInteractTick.clear();

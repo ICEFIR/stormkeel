@@ -126,8 +126,9 @@ tasks.withType(ProcessResources).configureEach {
         expand replaceProperties
     }
 
-    // The numbers of shields that the game itself needs. Rust has the same file built in.
-    from(rootProject.file('../config/balance/shields.toml')) {
+    // The numbers of shields and guns that the game itself needs. Rust has the same files built in.
+    from(rootProject.file('../config/balance')) {
+        include 'shields.toml', 'munitions.toml'
         into 'neutron/balance'
     }
 
