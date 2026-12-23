@@ -18,18 +18,35 @@ RGBA = tuple[int, int, int, int]
 Point = tuple[float, float, float]
 NS = "neutron"
 
-# Id of each block and the name players read.
-PLANTS: dict[str, tuple[str, str]] = {
-    "low": ("lirabel", "Lirabel"),
-    "tall": ("rosalor", "Rosalor"),
-    "lily": ("nirelot", "Nirelot"),
-    "climber": ("alorvine", "Alorvine"),
-    "lantern": ("sorelume", "Sorelume"),
-    "bark": ("alenbark", "Alenbark"),
-    "bough": ("alenbark_bough", "Alenbark Bough"),
-    "leaves": ("alenbark_leaves", "Alenbark Leaves"),
-    "crystal": ("fiorlume", "Fiorlume"),
-    "queen": ("alorrose", "Alorrose"),
+
+class Plant(NamedTuple):
+    """One block. A new plant or colouring is one more line in `PLANTS`; a colouring takes the shape of another plant."""
+
+    id: str
+    title: str
+    shape: str          # one of `SHAPES`: its boxes, and which states it has
+    colour: str = ""    # one of `COLOURS`, for the petals; nothing else changes
+    grows: str = "soil" # soil, water, wall, ceiling, or anywhere for the wood
+    light: int = 0      # what the open or lit state gives the world; hearts shine for the eye alone
+
+
+PLANTS: tuple[Plant, ...] = (
+    Plant("lirabel", "Lirabel", "low", "pearl"),
+    Plant("rosalor", "Rosalor", "tall", "rose"),
+    Plant("nirelot", "Nirelot", "lily", "blush", "water"),
+    Plant("alorvine", "Alorvine", "climber", "sky", "wall"),
+    Plant("sorelume", "Sorelume", "lantern", "", "ceiling", 11),
+    Plant("alenbark", "Alenbark", "bark", "", "anywhere"),
+    Plant("alenbark_bough", "Alenbark Bough", "bough", "", "anywhere"),
+    Plant("alenbark_leaves", "Alenbark Leaves", "tier", "rose", "anywhere"),
+    Plant("fiorlume", "Fiorlume", "crystal", "", "soil", 9),
+    Plant("alorrose", "Alorrose", "queen", "crimson"),
+)
+
+# Petals: the ramp they are drawn with, and whether their tips have a rim of gold. Crimson is the Queen's alone.
+COLOURS: dict[str, tuple[str, bool]] = {
+    "pearl": ("pearl", False), "rose": ("rose", False), "blush": ("blush", False), "sky": ("sky", False),
+    "lilac": ("lilac", False), "pale_gold": ("pale_gold", False), "crimson": ("crimson", True),
 }
 
 # --- Pictures ------------------------------------------------------------------------------------------
@@ -39,7 +56,9 @@ RAMPS: dict[str, tuple[str, ...]] = {
     "leaf": ("355A58", "456F6A", "56877D", "669A8E", "7FB0A3"),
     "pearl": ("CDC2CB", "DDD5D9", "E9E3E1", "F4F1EA", "FCFAF5"),
     "rose": ("C06C87", "D98CA2", "E7A4B6", "F0B9C8", "FAD9E1"),
-    "lily": ("DB90A7", "EBAEBF", "F3C9D3", "F8E4E6", "FDF6F3"),
+    "blush": ("DB90A7", "EBAEBF", "F3C9D3", "F8E4E6", "FDF6F3"),
+    "lilac": ("9A86BE", "B09DD0", "C6B6DF", "D9CDEB", "EEE7F7"),
+    "pale_gold": ("CDAE76", "DEC48E", "EAD6A8", "F3E5C3", "FBF4E0"),
     "crimson": ("6A1423", "851B2B", "9E2232", "B22F3E", "C9474F"),
     "gold": ("9C7634", "BF9647", "D9B25F", "E8C97E", "F6E2A8"),
     "sky": ("9DB9DC", "B7CFEA", "CFE1F3", "E3EFF9", "F5FAFD"),
@@ -60,9 +79,11 @@ def _picture(ink: Callable[[int, int, int], tuple[str, int]]) -> list[list[RGBA]
     return [[_ink(*ink(y, 7 - x if x < 8 else x - 8, x)) for x in range(16)] for y in range(16)]
 
 
-def _petal(ramp: str) -> Callable[[int, int, int], tuple[str, int]]:
-    """Light at the tip, deeper towards the heart, with a vein in the middle."""
+def _petal(ramp: str, rim: bool) -> Callable[[int, int, int], tuple[str, int]]:
+    """Light at the tip, deeper towards the heart, with a vein in the middle. A rim is one pixel of gold along the tip."""
     def ink(d: int, c: int, x: int) -> tuple[str, int]:
+        if rim:
+            return ("gold", 3) if d < 1 else (ramp, (3 if d < 4 else 2 if d < 8 else 1) - (c == 0))
         step = 4 if d < 2 else 3 if d < 6 else 2 if d < 9 else 1
         return ramp, step - (c == 0 and 2 <= d) + (c == 2 and d in (5, 8))
     return ink
@@ -74,11 +95,6 @@ def _leaf(d: int, c: int, x: int) -> tuple[str, int]:
 
 def _stem(d: int, c: int, x: int) -> tuple[str, int]:
     return "leaf", (2 if x % 2 else 1) - (d % 8 == 6)
-
-
-def _queen(d: int, c: int, x: int) -> tuple[str, int]:
-    """Gold along the tip only: a rim of one pixel, deep red below it."""
-    return ("gold", 3) if d < 1 else ("crimson", (3 if d < 4 else 2 if d < 8 else 1) - (c == 0))
 
 
 def _calyx(d: int, c: int, x: int) -> tuple[str, int]:
@@ -122,8 +138,8 @@ def _bush(d: int, c: int, x: int) -> tuple[str, int]:
 
 
 PICTURES: dict[str, Callable[[int, int, int], tuple[str, int]]] = {
-    "leaf": _leaf, "stem": _stem, "pearl": _petal("pearl"), "rose": _petal("rose"), "lily": _petal("lily"), "sky": _petal("sky"),
-    "queen": _queen, "calyx": _calyx, "gold": lambda d, c, x: ("gold", 3 if d % 4 == 0 else 2), "gem": _gem("crystal"), "gem_dull": _gem("dull"),
+    "leaf": _leaf, "stem": _stem, **{f"petal_{name}": _petal(*look) for name, look in COLOURS.items()},
+    "calyx": _calyx, "gold": lambda d, c, x: ("gold", 3 if d % 4 == 0 else 2), "gem": _gem("crystal"), "gem_dull": _gem("dull"),
     "lamp": _lamp, "heart": _heart, "bark": _bark, "bark_end": _bark_end, "bush": _bush,
 }
 
@@ -217,8 +233,8 @@ def _cut(b: Box, low: float) -> Box | None:
     return None if y0 >= y1 else Box((b.lo[0], y0, b.lo[2]), (b.hi[0], y1, b.hi[2]), b.skin, b.tip - low * (b.way == "up"), b.way)
 
 
-def model(boxes: list[Box], low: float = 0, shine: bool = True) -> Json:
-    """The game's model of the boxes, or of the block of them that starts at height `low`."""
+def model(boxes: list[Box], low: float = 0, colour: str = "pearl") -> Json:
+    """The game's model of the boxes with petals of a colour, or of the block of them that starts at height `low`."""
     elements, skins = [], {}
     for b in boxes:
         part = _cut(b, low)
@@ -235,8 +251,8 @@ def model(boxes: list[Box], low: float = 0, shine: bool = True) -> Json:
                 faces[side]["cullface"] = side
         if not faces:
             continue
-        skins[b.skin] = f"{NS}:block/fae_flora_{b.skin}"
-        light = {"shade": False, "neoforge_data": {"block_light": 15, "sky_light": 15, "ambient_occlusion": False}} if shine and b.skin in SHINES else {}
+        skins[b.skin] = f"{NS}:block/fae_flora_{b.skin}" + (f"_{colour}" if b.skin == "petal" else "")
+        light = {"shade": False, "neoforge_data": {"block_light": 15, "sky_light": 15, "ambient_occlusion": False}} if b.skin in SHINES else {}
         elements.append({"from": list(part.lo), "to": list(part.hi), "faces": faces} | light)
     particle = next((v for k, v in skins.items() if k not in ("leaf", "stem", "heart")), next(iter(skins.values())))
     return {"parent": "minecraft:block/block", "ambientocclusion": False, "textures": skins | {"particle": particle}, "elements": elements}
@@ -247,8 +263,8 @@ def model(boxes: list[Box], low: float = 0, shine: bool = True) -> Json:
 
 def _small_bloom(x: float, z: float, y: float) -> list[Box]:
     """A pearl cup five wide, open to the sky."""
-    return [up((x - 2, x + 2), (y, y + 1), (z - 2, z + 2), "pearl", y + 6), up((x - 1, x + 1), (y + 1, y + 3), (z - 1, z + 1), "heart"),
-            *(up((x + a, x + a + 2), (y + 1, y + 4), (z + b, z + b + 2), "pearl") for a, b in ((-3, -3), (1, -3), (-3, 1), (1, 1)))]
+    return [up((x - 2, x + 2), (y, y + 1), (z - 2, z + 2), "petal", y + 6), up((x - 1, x + 1), (y + 1, y + 3), (z - 1, z + 1), "heart"),
+            *(up((x + a, x + a + 2), (y + 1, y + 4), (z + b, z + b + 2), "petal") for a, b in ((-3, -3), (1, -3), (-3, 1), (1, 1)))]
 
 
 def low() -> list[Box]:
@@ -264,17 +280,17 @@ def _stalk(top: float, leaf_at: float) -> list[Box]:
 
 
 def tall() -> list[Box]:
-    bloom = [*ring(up((6, 10), (0, 2), (3, 5), "leaf")), up((5, 11), (1, 2), (5, 11), "leaf", 6), up((4, 12), (2, 4), (4, 12), "rose", 13),
-             *ring(up((6, 10), (4, 10), (4, 5), "rose", 13), up((7, 9), (10, 13), (4, 5), "rose", 13), up((7, 9), (3, 8), (2, 4), "rose", 9)),
-             *ring(up((3, 5), (3, 8), (3, 5), "rose", 11), up((2, 4), (7, 10), (2, 4), "rose", 11), up((2, 3), (10, 11), (2, 3), "rose", 11)),
+    bloom = [*ring(up((6, 10), (0, 2), (3, 5), "leaf")), up((5, 11), (1, 2), (5, 11), "leaf", 6), up((4, 12), (2, 4), (4, 12), "petal", 13),
+             *ring(up((6, 10), (4, 10), (4, 5), "petal", 13), up((7, 9), (10, 13), (4, 5), "petal", 13), up((7, 9), (3, 8), (2, 4), "petal", 9)),
+             *ring(up((3, 5), (3, 8), (3, 5), "petal", 11), up((2, 4), (7, 10), (2, 4), "petal", 11), up((2, 3), (10, 11), (2, 3), "petal", 11)),
              up((7, 9), (4, 10), (7, 9), "heart")]
     return [*_stalk(14, 2), *moved(bloom, y=13)]
 
 
 def queen() -> list[Box]:
-    bloom = [*ring(up((6, 10), (0, 2), (3, 5), "leaf")), up((6, 10), (0, 1), (6, 10), "gold"), up((5, 11), (1, 2), (5, 11), "leaf", 6), up((4, 12), (2, 4), (4, 12), "queen", 11),
-             *ring(up((6, 10), (3, 8), (3, 4), "queen", 10), up((6, 10), (7, 9), (2, 3), "queen", 9), up((7, 9), (8, 11), (1, 2), "queen", 11)),
-             *ring(up((3, 5), (3, 10), (3, 5), "queen", 12), up((2, 4), (9, 12), (2, 4), "queen", 12)),
+    bloom = [*ring(up((6, 10), (0, 2), (3, 5), "leaf")), up((6, 10), (0, 1), (6, 10), "gold"), up((5, 11), (1, 2), (5, 11), "leaf", 6), up((4, 12), (2, 4), (4, 12), "petal", 11),
+             *ring(up((6, 10), (3, 8), (3, 4), "petal", 10), up((6, 10), (7, 9), (2, 3), "petal", 9), up((7, 9), (8, 11), (1, 2), "petal", 11)),
+             *ring(up((3, 5), (3, 10), (3, 5), "petal", 12), up((2, 4), (9, 12), (2, 4), "petal", 12)),
              up((7, 9), (4, 10), (7, 9), "heart")]
     return [*_stalk(10, 0), *moved(bloom, y=9)]
 
@@ -289,16 +305,16 @@ def lily(form: str) -> list[Box]:
     if form == "bud":
         pad = [flat((4, 12), (0, 1), (3, 13), "north", 1), flat((3, 4), (0, 1), (5, 11), "north", 4), flat((12, 13), (0, 1), (5, 11), "north", 4)]
         return [*pad, up((7, 9), (1, 7), (7, 9), "stem"), up((5, 11), (6, 9), (5, 11), "leaf"), *ring(up((7, 9), (8, 11), (4, 5), "leaf")),
-                up((6, 10), (9, 13), (6, 10), "rose", 15), up((7, 9), (13, 15), (7, 9), "rose", 15)]
-    return [*_pad(), up((4, 12), (1, 2), (4, 12), "lily", 9),
-            *ring(up((6, 10), (1, 3), (2, 4), "lily", 6), up((7, 9), (2, 5), (1, 2), "lily", 6)),
-            *ring(up((3, 5), (2, 5), (3, 5), "lily", 8), up((2, 4), (4, 7), (2, 4), "lily", 8), up((2, 3), (7, 8), (2, 3), "lily", 8)),
-            *ring(up((6, 10), (2, 6), (4, 5), "lily", 9), up((7, 9), (6, 9), (4, 5), "lily", 9)), up((7, 9), (2, 7), (7, 9), "heart")]
+                up((6, 10), (9, 13), (6, 10), "petal", 21), up((7, 9), (13, 15), (7, 9), "petal", 21)]
+    return [*_pad(), up((4, 12), (1, 2), (4, 12), "petal", 9),
+            *ring(up((6, 10), (1, 3), (2, 4), "petal", 6), up((7, 9), (2, 5), (1, 2), "petal", 6)),
+            *ring(up((3, 5), (2, 5), (3, 5), "petal", 8), up((2, 4), (4, 7), (2, 4), "petal", 8), up((2, 3), (7, 8), (2, 3), "petal", 8)),
+            *ring(up((6, 10), (2, 6), (4, 5), "petal", 9), up((7, 9), (6, 9), (4, 5), "petal", 9)), up((7, 9), (2, 7), (7, 9), "heart")]
 
 
 def _star(x: float, y: float) -> list[Box]:
     """An open flower six wide on the wall behind it (the south side)."""
-    return [up((x - 3, x - 1), (y - 1, y + 1), (14, 15), "sky", y + 2), up((x + 1, x + 3), (y - 1, y + 1), (14, 15), "sky", y + 2), up((x - 1, x + 1), (y - 3, y + 3), (14, 15), "sky", y + 3),
+    return [up((x - 3, x - 1), (y - 1, y + 1), (14, 15), "petal", y + 2), up((x + 1, x + 3), (y - 1, y + 1), (14, 15), "petal", y + 2), up((x - 1, x + 1), (y - 3, y + 3), (14, 15), "petal", y + 3),
             up((x - 1, x + 1), (y - 1, y + 1), (13, 14), "heart")]
 
 
@@ -330,13 +346,13 @@ def bough(part: str) -> list[Box]:
 
 def _blossom(x: float, y: float, z: float) -> list[Box]:
     """Four petals lying open round a heart, four wide."""
-    return [up((x - 2, x + 2), (y, y + 1), (z - 1, z + 1), "rose", y + 2), up((x - 1, x + 1), (y, y + 1), (z - 2, z - 1), "rose", y + 2), up((x - 1, x + 1), (y, y + 1), (z + 1, z + 2), "rose", y + 2), up((x - 0.5, x + 0.5), (y + 1, y + 2), (z - 0.5, z + 0.5), "heart")]
+    return [up((x - 2, x + 2), (y, y + 1), (z - 1, z + 1), "petal", y + 2), up((x - 1, x + 1), (y, y + 1), (z - 2, z - 1), "petal", y + 2), up((x - 1, x + 1), (y, y + 1), (z + 1, z + 2), "petal", y + 2), up((x - 0.5, x + 0.5), (y + 1, y + 2), (z - 0.5, z + 0.5), "heart")]
 
 
 def leaves() -> list[Box]:
     """A flat tier of leaves with open blossoms on it and on its rims."""
     bush = lambda x, y, z: Box((x[0], y[0], z[0]), (x[1], y[1], z[1]), "bush", 0, "all")
-    rim = [up((3, 7), (4, 6), (-1, 0), "rose", 7), up((4, 6), (3, 4), (-1, 0), "rose", 7), up((4, 6), (6, 7), (-1, 0), "rose", 7), up((4.5, 5.5), (4.5, 5.5), (-1.5, -1), "heart")]
+    rim = [up((3, 7), (4, 6), (-1, 0), "petal", 7), up((4, 6), (3, 4), (-1, 0), "petal", 7), up((4, 6), (6, 7), (-1, 0), "petal", 7), up((4.5, 5.5), (4.5, 5.5), (-1.5, -1), "heart")]
     return [bush((3, 13), (0, 3), (3, 13)), bush((0, 16), (3, 8), (0, 16)), bush((2, 14), (8, 10), (2, 14)), *_blossom(5, 10, 11), *_blossom(11, 10, 5), *ring(*rim)]
 
 
@@ -350,3 +366,23 @@ def crystal(age: int) -> list[Box]:
     blades = ring(up((5, 11), (6, 11), (3, 4), "calyx", 14), up((6, 10), (10, 14), (2, 3), "calyx", 14)) + ring(up((3, 5), (6, 13), (3, 5), "calyx", 17), up((2, 4), (12, 17), (2, 4), "calyx", 17))
     return [up((4, 12), (0, 1), (4, 12), "leaf", 5), up((6, 10), (1, 4), (6, 10), "leaf", 5), up((5, 11), (3, 4), (5, 11), "gold"), *blades, up((4, 12), (4, 7), (4, 12), "leaf", 11),
             up((5, 11), (7, 24), (5, 11), "gem", 30), up((6, 10), (24, 27), (6, 10), "gem", 30), up((7, 9), (27, 30), (7, 9), "gem", 30)]
+
+
+# --- Shapes: every model of a plant, by the end of its name -------------------------------------------
+
+SHAPES: dict[str, Callable[[], dict[str, tuple[list[Box], float]]]] = {
+    "low": lambda: {"": (low(), 0)},
+    "tall": lambda: {"_lower": (tall(), 0), "_upper": (tall(), 16)},
+    "queen": lambda: {"_lower": (queen(), 0), "_upper": (queen(), 16)},
+    "lily": lambda: {f"_{form}": (lily(form), 0) for form in ("bloom", "bud", "pad")},
+    "climber": lambda: {"": (climber(False), 0), "_top": (climber(True), 0)},
+    "lantern": lambda: {"": (lantern(True), 0), "_strand": (lantern(False), 0)},
+    "bark": lambda: {"": ([Box((0, 0, 0), (16, 16, 16), "bark", 0, "all")], 0)},
+    "bough": lambda: {f"_{part}": (bough(part), 0) for part in ("core", "north", "up", "down", "foot")},
+    "tier": lambda: {"": (leaves(), 0)},
+    "crystal": lambda: {"_bud": (crystal(0), 0), "_growing": (crystal(1), 0), "_ripe_lower": (crystal(2), 0), "_ripe_upper": (crystal(2), 16)},
+}
+
+
+def models(plant: Plant) -> dict[str, Json]:
+    return {plant.id + end: model(boxes, start, plant.colour or "pearl") for end, (boxes, start) in SHAPES[plant.shape]().items()}
