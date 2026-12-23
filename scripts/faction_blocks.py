@@ -1,4 +1,4 @@
-"""16x16 tiles of the three empires' building blocks, drawn from code.
+"""Tiles of the three empires' building blocks, drawn from code: 16 pixels a side, or 32, 64 or 128 where a surface needs it (D-084).
 
 Every tile is a grid of ink letters. Inks "a" (joint) to "e" (catch edge) are five flat steps of one base
 color, and `settle` moves them until the material averages exactly the color the ships are painted in. Other
@@ -16,7 +16,8 @@ from typing import NamedTuple
 
 RGB = tuple[float, float, float]
 RGBA = tuple[int, int, int, int]
-N = 16
+N = 16   # pixels along a side, where a tile does not say otherwise
+SIZES = (16, 32, 64, 128)   # all that a block may have
 STEPS = "abcde"
 
 # Base colors in sRGB, those of the ship models. Bronze, gold and red are stronger than theirs, which pale at ship
@@ -24,7 +25,7 @@ STEPS = "abcde"
 BASE: dict[str, RGB] = {
     "bronze": (0.485, 0.315, 0.145), "bronze_dark": (0.39, 0.212, 0.12), "warm_iron": (0.235, 0.21, 0.19), "black_iron": (0.161, 0.136, 0.119), "bronze_aged": (0.418, 0.26, 0.094), "umber_bronze": (0.262, 0.189, 0.122), "iron_dark": (0.17, 0.165, 0.18), "basalt": (0.125, 0.125, 0.15),
     "holdstone": (0.43, 0.408, 0.385),
-    "ceramic": (0.85, 0.835, 0.815), "court_gold": (0.81, 0.695, 0.43), "vermilion": (0.465, 0.085, 0.15), "dusk": (0.38, 0.40, 0.46), "dusk_dark": (0.19, 0.215, 0.275), "midnight": (0.215, 0.27, 0.54),
+    "ceramic": (0.85, 0.835, 0.815), "court_gold": (0.81, 0.695, 0.43), "vermilion": (0.465, 0.085, 0.15), "dusk": (0.38, 0.40, 0.46), "dusk_dark": (0.19, 0.215, 0.275), "midnight": (0.26, 0.253, 0.397),
     "sapphire": (0.17, 0.56, 0.74), "sapphire_off": (0.10, 0.15, 0.25), "crystal_amber": (0.82, 0.38, 0.05), "crystal_gold": (0.84, 0.70, 0.26),
     "brass": (0.73, 0.535, 0.255), "canvas": (0.47, 0.085, 0.08), "crimson": (0.302, 0.027, 0.020), "teal": (0.047, 0.294, 0.306), "ochre": (0.345, 0.222, 0.066), "rope": (0.67, 0.56, 0.39), "enamel": (0.93, 0.89, 0.79), "cream": (0.86, 0.785, 0.65), "oxblood": (0.40, 0.08, 0.065),
 }
@@ -34,25 +35,36 @@ class Tile(NamedTuple):
     rows: list[str]
     inks: dict[str, RGBA]
 
+    @property
+    def size(self) -> int:
+        return len(self.rows)
+
     def pixels(self) -> list[list[RGBA]]:
         return [[self.inks[k] for k in row] for row in self.rows]
+
+    def enlarged(self, size: int) -> "Tile":
+        """The same picture with more pixels. So a tile can keep the size of its family before it is drawn anew."""
+        times, rest = divmod(size, self.size)
+        if rest or size not in SIZES:
+            raise ValueError(f"a tile of {self.size} pixels cannot grow to {size}")
+        return Tile(["".join(k * times for k in row) for row in self.rows for _ in range(times)], self.inks)
 
 
 class Grid:
     """Drawing surface in ink letters; x runs right, y runs down, ranges exclude their end."""
 
-    def __init__(self, ink: str = "c") -> None:
-        self.g = [[ink] * N for _ in range(N)]
+    def __init__(self, ink: str = "c", size: int = N) -> None:
+        self.size, self.g = size, [[ink] * size for _ in range(size)]
 
     def box(self, x: tuple[int, int], y: tuple[int, int], ink: str) -> "Grid":
         for j in range(*y):
             for i in range(*x):
-                self.g[j % N][i % N] = ink
+                self.g[j % self.size][i % self.size] = ink
         return self
 
     def dots(self, ink: str, *at: tuple[int, int]) -> "Grid":
         for x, y in at:
-            self.g[y % N][x % N] = ink
+            self.g[y % self.size][x % self.size] = ink
         return self
 
     def plate(self, x: tuple[int, int], y: tuple[int, int]) -> "Grid":
@@ -100,17 +112,17 @@ SIDES = ("up", "right", "down", "left")
 CORNERS = (("up", "right"), ("down", "right"), ("down", "left"), ("up", "left"))
 
 
-def _edge(joined: int, x: int, y: int) -> tuple[int, str]:
+def _edge(joined: int, x: int, y: int, size: int = N) -> tuple[int, str]:
     """Distance to the nearest edge of a band or pane made of several blocks, and the side that edge is on.
 
     `joined` has a bit for each neighbour it runs on into: the four `SIDES`, then the four `CORNERS`.
-    A missing corner block between two joined sides turns the edge inwards. Without any edge the distance is `N`.
+    A missing corner block between two joined sides turns the edge inwards. Without any edge the distance is the tile's `size`.
     """
-    far = {"up": y, "right": N - 1 - x, "down": N - 1 - y, "left": x}
+    far = {"up": y, "right": size - 1 - x, "down": size - 1 - y, "left": x}
     on = {side: bool(joined >> i & 1) for i, side in enumerate(SIDES)}
     near = [(far[s], s) for s in ("up", "down", "left", "right") if not on[s]]
     near += [max((far[a], a), (far[b], b), key=lambda e: e[0]) for i, (a, b) in enumerate(CORNERS) if on[a] and on[b] and not joined >> 4 + i & 1]
-    return min(near, default=(N, ""), key=lambda e: e[0])
+    return min(near, default=(size, ""), key=lambda e: e[0])
 
 
 def _drawn(pixels: list[list[RGBA]]) -> Tile:
@@ -759,8 +771,8 @@ def dusk_plate() -> Tile:
 
 
 def midnight_plate() -> Tile:
-    """The dark hull plate in midnight blue, for domes: a shade lighter, for under weak lamps the hull's own plate is black. Its joints run on into that plate."""
-    return solid(Grid().plate((0, 16), (0, 16)).box((3, 8), (4, 5), "d").box((8, 13), (11, 12), "b"), "midnight", (0.76, 0.92, 1.0, 1.07, 1.16))
+    """A quiet dark wall with a breath of violet: nothing but a thin joint, half a pixel of the older tiles, and one soft step before it. Lit it is nearly black; under weak lamps the hull's own plate is all black."""
+    return solid(Grid(size=32).box((30, 31), (0, 31), "b").box((0, 31), (30, 31), "b").box((31, 32), (0, 32), "a").box((0, 32), (31, 32), "a"), "midnight", (0.90, 0.965, 1.0, 1.0, 1.0))
 
 
 # Lights of a dark window by pattern: deck, slot and color (w white, l blue, g warm gold, o unlit). Decks and slots line up from block to block.

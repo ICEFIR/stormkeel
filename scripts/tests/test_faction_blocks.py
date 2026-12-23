@@ -53,24 +53,25 @@ class FactionBlockTiles(unittest.TestCase):
     def setUp(self) -> None:
         self.tiles = fb.shipped_tiles()
 
-    def test_every_tile_is_16_by_16_and_uses_only_its_own_inks(self) -> None:
+    def test_every_tile_is_a_square_of_an_allowed_size_and_uses_only_its_own_inks(self) -> None:
         for name, t in self.tiles.items():
             with self.subTest(name):
-                self.assertEqual([16] * 16, [len(r) for r in t.rows])
+                self.assertIn(t.size, fb.SIZES)
+                self.assertEqual([t.size] * t.size, [len(r) for r in t.rows])
                 self.assertLessEqual(set("".join(t.rows)), set(t.inks))
 
     def test_material_tiles_average_the_ship_color(self) -> None:
         for name, base in PLAIN.items():
             px = [p for row in self.tiles[name].pixels() for p in row]
             for c in range(3):
-                self.assertAlmostEqual(sum(p[c] for p in px) / 256 / 255, fb.BASE[base][c], delta=0.01, msg=name)
+                self.assertAlmostEqual(sum(p[c] for p in px) / len(px) / 255, fb.BASE[base][c], delta=0.01, msg=name)
 
     def test_contrast_and_color_count_stay_within_vanilla_range(self) -> None:
         for name, base in PLAIN.items():
             px = [p for row in self.tiles[name].pixels() for p in row]
             values = [light(p) for p in px]
-            mean = sum(values) / 256
-            spread = (sum((v - mean) ** 2 for v in values) / 256) ** 0.5
+            mean = sum(values) / len(px)
+            spread = (sum((v - mean) ** 2 for v in values) / len(px)) ** 0.5
             with self.subTest(name):  # quartz spreads 2, deepslate bricks 10
                 self.assertTrue(1.5 <= spread <= 11, spread)
                 self.assertLessEqual(len(set(px)), 9)
@@ -205,7 +206,7 @@ class FactionBlockTiles(unittest.TestCase):
         for name, t in fb.shipped_tiles().items():
             with Image.open(TEXTURES / f"{name}.png") as im:
                 rgba = im.convert("RGBA")
-                got = [[rgba.getpixel((x, y)) for x in range(16)] for y in range(16)]
+                got = [[rgba.getpixel((x, y)) for x in range(im.width)] for y in range(im.height)]
             self.assertEqual(t.pixels(), got, f"{name}: run `just assets-gen`")
         for name, sheet in fb.joined_sheets().items():
             with Image.open(TEXTURES / f"{name}.png") as im:
@@ -215,15 +216,14 @@ class FactionBlockTiles(unittest.TestCase):
     def test_wide_pictures_match_their_drawing_and_repeat_without_a_seam(self) -> None:
         import numpy as np
         from PIL import Image
-        self.assertEqual(set(gen.WIDE_SIZE), set(gen.wide_pictures()))
+        self.assertEqual(set(gen.WIDE), set(gen.wide_pictures()))
         for name, want in gen.wide_pictures().items():
             with Image.open(TEXTURES / f"{name}.png") as im:
-                self.assertEqual(gen.WIDE_SIZE[name], im.size)
                 self.assertTrue(np.array_equal(want, np.array(im.convert("RGB"))), f"{name}: run `just assets-gen`")
             p = want.astype(float)
             step = lambda a, b: abs(a - b).mean()
             for q in (p, p.swapaxes(0, 1)):   # over the end of the picture it changes no more than between two blocks inside
-                inside = [step(q[k], q[k - 1]) for k in range(16, len(q), 16)]
+                inside = [step(q[k], q[k - 1]) for k in range(len(q) // gen.WIDE[name], len(q), len(q) // gen.WIDE[name])]
                 self.assertLess(step(q[0], q[-1]), 1.2 * max(inside), name)
 
     def test_committed_lava_matches_the_drawing(self) -> None:
@@ -442,7 +442,7 @@ class BuildingBlocks(unittest.TestCase):
         for renderer in (SCRIPTS.parent / "mod/src/main/java").rglob("*Renderer.java"):  # what is drawn by code names its tiles there
             used |= set(re.findall(r'\btexture\("(\w+)"\)', renderer.read_text(encoding="utf-8")))
         pond = {name for name, (module, _) in gen.WATER.items() if module == "still_water"}   # a liquid, not a building block: see test_still_water
-        self.assertEqual(set(fb.shipped_tiles()) | set(gen.LAVA) | set(gen.WATER) - pond | set(gen.WIDE_SIZE), used)
+        self.assertEqual(set(fb.shipped_tiles()) | set(gen.LAVA) | set(gen.WATER) - pond | set(gen.WIDE), used)
 
     def test_a_block_goes_without_smooth_light_only_for_a_reason(self) -> None:
         """Without it the light jumps from block to block. A part may do so if it shines, and a whole model if it is named here."""

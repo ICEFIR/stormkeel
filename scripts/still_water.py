@@ -10,7 +10,7 @@ import functools
 
 import numpy as np
 
-SIZE, FRAMES, TICKS = 128, 32, 4     # pixels each way (8 blocks), pictures in a loop, and game ticks for each
+BLOCKS, SIZE, FRAMES, TICKS = 8, 128, 32, 4     # blocks and pixels each way, pictures in a loop, and game ticks for each
 SHADES = np.array([(9, 22, 31), (12, 29, 39), (15, 36, 47), (19, 46, 58), (27, 62, 74), (24, 92, 104), (42, 146, 156), (112, 214, 214), (78, 66, 38), (146, 112, 50)], np.uint8)   # water, a glint on it, turquoise light, gold light
 LOOKS: dict[str, tuple[tuple[float, int], ...]] = {   # the share of the water that shines at least so much, and in which shade
     "plain": (),
