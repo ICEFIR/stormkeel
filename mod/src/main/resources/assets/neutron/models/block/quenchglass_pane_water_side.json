@@ -1,0 +1,43 @@
+{
+  "parent": "minecraft:block/block",
+  "loader": "neutron:picture",
+  "blocks": 8,
+  "textures": {
+    "all": "neutron:block/quench_water",
+    "particle": "neutron:block/quenchglass"
+  },
+  "shape": {
+    "parent": "minecraft:block/block",
+    "textures": {
+      "all": "neutron:block/quench_water"
+    },
+    "elements": [
+      {
+        "from": [
+          7.5,
+          0,
+          0
+        ],
+        "to": [
+          8.5,
+          16,
+          7.5
+        ],
+        "faces": {
+          "north": {
+            "texture": "#all"
+          },
+          "east": {
+            "texture": "#all"
+          },
+          "south": {
+            "texture": "#all"
+          },
+          "west": {
+            "texture": "#all"
+          }
+        }
+      }
+    ]
+  }
+}

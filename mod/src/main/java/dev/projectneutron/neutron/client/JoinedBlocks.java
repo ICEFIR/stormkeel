@@ -10,12 +10,14 @@ import com.simibubi.create.foundation.block.connected.ConnectedTextureBehaviour;
 import com.simibubi.create.foundation.block.connected.ConnectedTextureBehaviour.CTContext;
 import com.simibubi.create.foundation.block.connected.ConnectedTextureBehaviour.ContextRequirement;
 import dev.projectneutron.neutron.NeutronMod;
+import dev.projectneutron.neutron.block.BuildingBlocks;
 import dev.projectneutron.neutron.block.WindowGlass;
 import dev.projectneutron.neutron.block.WindowJoins;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
@@ -25,6 +27,8 @@ import net.minecraft.core.Vec3i;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.level.BlockAndTintGetter;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.RotatedPillarBlock;
 import net.minecraft.world.level.block.state.BlockState;
 
 /**
@@ -47,6 +51,15 @@ final class JoinedBlocks {
         CTTypeRegistry.register(Neighbors.TYPE);
         for (String block : List.of("hearth_window", "bronze_trim", "vermilion_inlay")) {
             new Joined(block).register(block);
+        }
+        Joined steel = new Alike(List.of(BuildingBlocks.FORGED_STEEL, BuildingBlocks.COG_CREST), Stream.of(BuildingBlocks.Temper.values()).map(t -> "forged_steel_" + t.getSerializedName()).toArray(String[]::new));
+        steel.register("forged_steel");
+        steel.register("cog_crest");
+        for (String metal : List.of("forged_brass", "forged_bronze")) {
+            new Joined(metal).register(metal);
+        }
+        for (String hoop : List.of("steel_hoop", "brass_hoop")) {
+            new Hoop(hoop).register(hoop);
         }
         new Pane("crystal_panel", "crystal_panel_off", "crystal_panel_amber", "crystal_panel_gold").register("crystal_panel");
         for (String glass : List.of("amberglass", "amberglass_pane", "clearglass")) {
@@ -176,6 +189,43 @@ final class JoinedBlocks {
             near.bottomRight = (tile & DOWN_RIGHT) != 0;
             near.bottomLeft = (tile & DOWN_LEFT) != 0;
             near.topLeft = (tile & UP_LEFT) != 0;
+        }
+    }
+
+    /** Blocks that run on into each other whatever their states are, such as steel of any colour. */
+    static class Alike extends Joined {
+        private final List<? extends Supplier<? extends Block>> blocks;
+
+        Alike(List<? extends Supplier<? extends Block>> blocks, String... textures) {
+            super(textures);
+            this.blocks = blocks;
+        }
+
+        @Override
+        public boolean connectsTo(BlockState state, BlockState other, BlockAndTintGetter level, BlockPos pos, BlockPos otherPos, Direction face) {
+            for (Supplier<? extends Block> block : blocks) {
+                if (other.is(block.get())) {
+                    return !isBeingBlocked(state, level, pos, otherPos, face);
+                }
+            }
+            return false;
+        }
+    }
+
+    /**
+     * A ring about a barrel. Round the barrel it never ends, whatever lies there: on a stepped barrel it turns a corner at every block,
+     * and would show a border at each of them. Only along the axis does it end, where no more of it follows.
+     */
+    static class Hoop extends Joined {
+        Hoop(String texture) {
+            super(texture);
+        }
+
+        @Override
+        public boolean connectsTo(BlockState state, BlockState other, BlockAndTintGetter level, BlockPos pos, BlockPos otherPos, Direction face) {
+            Direction.Axis axis = state.getValue(RotatedPillarBlock.AXIS);
+            BlockPos step = otherPos.subtract(pos);
+            return step.distManhattan(BlockPos.ZERO) != Math.abs(step.get(axis)) || other == state;
         }
     }
 
