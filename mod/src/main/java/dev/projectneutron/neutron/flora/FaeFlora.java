@@ -23,7 +23,6 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.CarpetBlock;
 import net.minecraft.world.level.block.RotatedPillarBlock;
 import net.minecraft.world.level.block.SoundType;
-import net.minecraft.world.level.block.state.BlockBehaviour.OffsetType;
 import net.minecraft.world.level.block.state.BlockBehaviour.Properties;
 import net.minecraft.world.level.material.MapColor;
 import net.minecraft.world.level.material.PushReaction;
@@ -119,7 +118,7 @@ public final class FaeFlora {
             case "lantern" -> new HangingLanternBlock(plant(SoundType.CAVE_VINES).lightLevel(s -> s.getValue(HangingLanternBlock.TIP) ? light : 0));
             case "bark" -> new RotatedPillarBlock(wood());
             case "bough" -> new BoughBlock(wood().noOcclusion());
-            case "tier" -> new CrownBlock(leaves().lightLevel(s -> light).offsetType(OffsetType.XYZ));
+            case "tier" -> new CrownBlock(leaves().lightLevel(s -> light));
             case "crystal" -> new LightCrystalBlock(row, plant(SoundType.AMETHYST_CLUSTER).randomTicks().lightLevel(s -> light * s.getValue(LightCrystalBlock.AGE) / LightCrystalBlock.RIPE));
             default -> throw new IllegalStateException(TABLE + " has a shape without a block: " + row.shape());
         };

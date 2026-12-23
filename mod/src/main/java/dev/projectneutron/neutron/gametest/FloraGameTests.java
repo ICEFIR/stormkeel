@@ -268,20 +268,6 @@ public final class FloraGameTests {
         helper.succeed();
     }
 
-    /** Crowns reach into each other; drawn exactly on the grid, their leaves would lie in one plane. */
-    @GameTest(template = "empty", batch = "flora")
-    public static void neighbouringCrownsAreDrawnAHairApart(GameTestHelper helper) {
-        BlockState crown = of("tier").defaultBlockState();
-        int same = 0;
-        for (BlockPos at : BlockPos.betweenClosed(0, 0, 0, 31, 0, 31)) {
-            Vec3 one = crown.getOffset(helper.getLevel(), at), two = crown.getOffset(helper.getLevel(), at.east());
-            helper.assertTrue(Math.max(Math.abs(one.x), Math.max(Math.abs(one.y), Math.abs(one.z))) <= 0.031, "more than half a pixel: " + one);
-            same += one.equals(two) ? 1 : 0;
-        }
-        helper.assertTrue(same < 10, "of 1024 pairs so many lie alike: " + same);
-        helper.succeed();
-    }
-
     @GameTest(template = "empty", batch = "flora")
     public static void aLightCrystalIsHarvestedAndStartsAnew(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();

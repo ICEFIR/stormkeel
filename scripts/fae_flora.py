@@ -686,40 +686,44 @@ def raised(parts: list[Part], by: float) -> list[Part]:
 def _blossom(x: float, y: float, z: float) -> list[Part]:
     """An open blossom lying on the leaves, with its heart."""
     look = ("small", 9, 9)
-    return [Sheet((x, y + 0.3, z), -2.5, 5, 5, look, look, lies=True), up((x - 0.5, x + 0.5), (y, y + 1.2), (z - 0.5, z + 0.5), "heart")]
+    return [Sheet((x, y + 0.5, z), -2.5, 5, 5, look, look, lies=True), up((x - 0.5, x + 0.5), (y, y + 1.5), (z - 0.5, z + 0.5), "heart")]
 
 
 def _rim_blossom(out: float, y: float, along: float, quarter: int) -> list[Part]:
     """A blossom on the edge of a crown, looking outwards; `along` moves it sideways."""
     look = ("small", 9, 9)
-    heart = up((7.5 + along, 8.5 + along), (y + 2, y + 3), (8 - out - 1.2, 8 - out), "heart")
-    return [Sheet((8 + along, y, 8), out + 0.3, 5, 5, look, look), heart] if quarter == 0 else [turned(b, quarter) for b in _rim_blossom(out, y, along, 0)]
+    heart = up((7.5 + along, 8.5 + along), (y + 2, y + 3), (8 - out - 1.5, 8 - out), "heart")
+    return [Sheet((8 + along, y, 8), out + 0.5, 5, 5, look, look), heart] if quarter == 0 else [turned(b, quarter) for b in _rim_blossom(out, y, along, 0)]
 
 
-def _heap(x: tuple[float, float], h: tuple[float, float], z: tuple[float, float], skin: str = "foliage", by: float = 1.7) -> list[Part]:
+def _heap(x: tuple[float, float], h: tuple[float, float], z: tuple[float, float], skin: str = "foliage", by: float = 1.5) -> list[Part]:
     """A heap of leaves without sharp corners: a broad low box with a narrower, higher one through it."""
     return [_wood(x, (h[0] + by, h[1] - by), z, skin), _wood((x[0] + by, x[1] - by), h, (z[0] + by, z[1] - by), skin)]
 
 
+SHIFT, SHIFTS_ASIDE, SHIFTS_UP = 0.0625, (0, 1, 2, 3, 4, 5, 6, 7), (0, 4, 7, 5, 2, 6, 1, 3)   # pixels, and steps for each class of places; the same in `CrownModel.java`
+
+
 def crown(size: str, place: str = "") -> list[Part]:
     """A cloud of leaves: uneven heaps that lie into each other and reach far over the block, so that neighbouring crowns close into one.
+
+    All upright and level parts lie on a grid of half pixels: the mod draws each crown up to seven steps of `SHIFT` off its place, so that leaves of neighbours never share a plane.
 
     It hangs in the middle of its block, `raised` half a block higher, or sits on the trunk below it. The game turns each one by its place, so no two neighbours look alike.
     """
     lie = lambda x, y, z: _blossom(x, y, z)
     edge = lambda out, y, along, k: turned(Sheet((8 + along, y, 8), out, 16, 7, ("spray", 0, 0), ("spray", 0, 0), lean=45), k)
     if size == "large":
-        parts = [_wood((0.3, 15.7), (3.4, 13), (0.3, 15.7), "bush"),   # dark and dense inside, so that nobody looks through the gaps
-                 *_heap((-3, 13), (2, 11), (-1, 14.5), "blossoms"), *_heap((4, 20), (4, 13.5), (2.5, 18)), *_heap((-1, 11.5), (5, 15), (5, 20.5), "blossoms"), *_heap((2, 17.5), (3, 12.5), (-4.5, 9), "blossoms"),
-                 *_heap((3, 14.5), (9, 17.5), (1.5, 13), "blossoms"), *_heap((6.5, 12), (15, 19.5), (4.5, 10), by=1.2),
-                 edge(11, 4, 1, 0), edge(11.5, 6, -2, 1), edge(12, 5, 2, 2), edge(11, 3, -1, 3),
+        parts = [_wood((-0.5, 15.5), (4, 12), (0, 15.5), "bush"),   # dark and dense inside, so that nobody looks through the gaps
+                 *_heap((-2.5, 13), (1.5, 10.5), (-1, 14.5), "blossoms"), *_heap((4, 20), (4.5, 13), (3.5, 18)), *_heap((-1.5, 12), (5, 15), (4.5, 20.5), "blossoms"), *_heap((3, 17.5), (2, 12.5), (-4, 9), "blossoms"),
+                 *_heap((3.5, 15), (10, 17.5), (1.5, 13), "blossoms"), *_heap((6.5, 12), (15, 19.5), (5, 10.5), by=1),
+                 edge(11, 4, 1, 0), edge(12, 6, -2, 1), edge(12, 5, 2, 2), edge(11, 3, -1, 3),
                  *lie(4.5, 17.5, 9.5), *lie(12.5, 13.5, 15), *lie(1, 15, 16.5), *_rim_blossom(12.5, 6, 3, 0), *_rim_blossom(12, 8, -3, 1), *_rim_blossom(12.5, 9, -4, 2), *_rim_blossom(11, 5, 2, 3)]
     else:
-        parts = [_wood((2, 14), (4.4, 12), (2, 14), "bush"), *_heap((-1, 11.5), (3, 11), (1, 13), "blossoms"), *_heap((5, 16.5), (5, 12.5), (3.5, 16), "blossoms"), *_heap((3, 13.5), (4, 13.5), (-1.5, 9)), *_heap((4.5, 12.5), (10, 16), (4, 11.5), "blossoms"),
-                 edge(8.5, 4, 1, 0), edge(8, 5, 0, 1), edge(8, 4, -1, 2), edge(8.5, 4, 1, 3), *lie(9, 16, 7.5), *lie(13.5, 12.5, 13), *_rim_blossom(9.5, 6, 2, 0), *_rim_blossom(9, 6, -1, 3)]
-    # Tips hang from the lower edge. No two of these distances add up to a block, and each place has its own, or strands of neighbours would lie in one plane and flicker.
-    halves = (11.2, 10.2, 10.9, 10.5) if size == "large" else (7.6, 7.0, 7.3, 6.6)
-    parts += [b for k in range(4) for b in _hung(halves[k] - {"": 0, "raised": 0.25, "seated": 0.5}[place], 5 + k % 3, (11, 9, 13, 10)[k], turns=(k,))]
+        parts = [_wood((2.5, 14.5), (3.5, 13), (2.5, 14), "bush"), *_heap((-0.5, 11), (3, 11), (0.5, 13), "blossoms"), *_heap((5.5, 16.5), (5, 11.5), (3.5, 15), "blossoms"), *_heap((2, 13.5), (4, 13.5), (-1.5, 9)), *_heap((4.5, 12.5), (10, 16), (4, 11.5), "blossoms"),
+                 edge(9, 4, 1, 0), edge(8, 5, 0, 1), edge(8, 4, -1, 2), edge(9, 5, 1, 3), *lie(9, 16, 7.5), *lie(13.5, 12.5, 13), *_rim_blossom(9.5, 6, 2, 0), *_rim_blossom(9, 6, -1, 3)]
+    half = 11 if size == "large" else 8   # tips hang from the lower edge
+    parts += [b for k in range(4) for b in _hung(half - k % 2, 5 + k % 3, (11, 9, 13, 10)[k], turns=(k,))]
     return raised(parts, {"": 0, "raised": 8, "seated": -4}[place])
 
 

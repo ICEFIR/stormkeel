@@ -48,6 +48,7 @@ public final class NeutronClientMod {
         modEventBus.addListener(KeptFaces::onTextures);
         modEventBus.addListener(HolderModel::ask);
         modEventBus.addListener(HolderModel::wrap);
+        modEventBus.addListener(CrownModel::wrap);
         modEventBus.addListener((RegisterClientReloadListenersEvent event) -> event.registerReloadListener(new MachineModels()));
         modEventBus.addListener((EntityRenderersEvent.RegisterRenderers event) -> event.registerBlockEntityRenderer(NeutronBlocks.MACHINE_FOOT_ENTITY.get(), context -> new MachineRenderer()));
         modEventBus.addListener((EntityRenderersEvent.RegisterRenderers event) -> event.registerBlockEntityRenderer(NeutronBlocks.MODULE_FOOT_ENTITY.get(), context -> new WingRenderer()));
