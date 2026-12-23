@@ -88,7 +88,6 @@ public final class BuildingBlocks {
     }
 
     public static final EnumProperty<Temper> TEMPER = EnumProperty.create("temper", Temper.class);
-    /** Whether a plank ends in this block. */
     /** A block of a level or an upright plank, and one where such a plank ends. */
     public enum Plank implements StringRepresentable {
         RUN, BUTT, UP_RUN, UP_BUTT;

@@ -160,16 +160,8 @@ def bolt(blocks, places) -> None:
             blocks.cells[c] = blocks.cells[c]._replace(kind="bolted_steel")
 
 
-def planks(blocks, long: int = 9, level_only: tuple = ()) -> None:
-    """Turns the metal of what stands into planks that join nothing. Each runs the way the metal is longest there, level or upright;
-    their ends are staggered from row to row. `level_only`: planks that never stand upright. Pipes are dark steel with brass collars."""
-    new = {"plate": "brass_strake", "bright": "brass_strake", "steel": "steel_strake", "aged": "dark_brass_strake"}
-    look = {c: new[b.kind] for c, b in blocks.cells.items() if b.shape == "cube" and b.kind in new}
-    for c, b in blocks.cells.items():
-        if b.shape == "cube" and b.kind == "old_copper":
-            above, below = ((c[0], c[1], c[2] + k) in blocks.cells for k in (1, -1))
-            collar = c[0] % 8 == 0 or c[2] % 8 == 7 and above and below
-            look[c] = "brass_strake" if collar else "steel_strake"
+def _runs(look: dict) -> dict:
+    """How far one look goes on through each cell, along x, y and z."""
     run = {c: [0, 0, 0] for c in look}
     for axis, step in enumerate(((1, 0, 0), (0, 1, 0), (0, 0, 1))):
         for start, kind in look.items():
@@ -180,7 +172,24 @@ def planks(blocks, long: int = 9, level_only: tuple = ()) -> None:
                 row.append(after)
             for c in row:
                 run[c][axis] = len(row)
+    return run
+
+
+def planks(blocks, long: int = 9, least: int = 3, level_only: tuple = ()) -> None:
+    """Turns the metal of what stands into planks that join nothing. They lie level, and stand upright only where the metal is more than twice as
+    high as it is long; their ends are staggered from row to row. `level_only`: planks that never stand upright. Brass frames and bosses that are
+    shorter than `least` every way stay as they are. Pipes are dark steel with brass collars across them."""
+    new = {"plate": "brass_strake", "bright": "brass_strake", "steel": "steel_strake", "aged": "dark_brass_strake"}
+    look = {c: new[b.kind] for c, b in blocks.cells.items() if b.shape == "cube" and b.kind in new}
+    run = _runs(look)
+    small = {c for c, kind in look.items() if kind == "brass_strake" and max(run[c]) < least}
+    for c, (x, y, z) in _runs({c: "pipe" for c, b in blocks.cells.items() if b.shape == "cube" and b.kind == "old_copper"}).items():
+        ways = sorted(((x, c[0] % 8 == 0), (y, max(c[1], -c[1] - 1) % 8 == 0), (z, c[2] % 8 == 7)))   # alike on both sides of the ship
+        look[c] = "brass_strake" if ways[2][0] > 2 * ways[1][0] and ways[2][1] else "steel_strake"
+    run = _runs(look)
     for (x, y, z), kind in look.items():
+        if (x, y, z) in small:
+            continue
         a, b, up = run[x, y, z]
         level = max(a, b)
         if up > 2 * level and kind not in level_only:
