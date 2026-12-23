@@ -137,7 +137,7 @@ public final class BuildingBlockGameTests {
     @GameTest(template = "empty")
     public static void everyBuildingBlockIsMinedWithItsOwnTool(GameTestHelper helper) {
         Set<String> byHand = Set.of("blossom_lamp", "crystal_conduit", "crystal_conduit_half", "vermilion_line", "vermilion_border", "gold_line", "gold_border", "amberglass", "amberglass_pane", "honeyglass", "honeyglass_pane", "quenchglass", "quenchglass_pane", "hearth_window_pane", "brass_window_pane", "petal_glass", "petal_glass_panel", "petal_glass_vein",
-            "red_canvas", "red_canvas_slab", "red_canvas_upright_slab", "crimson_canvas", "red_canvas_seam", "red_canvas_seam_slab", "red_canvas_seam_upright_slab", "oxblood_panel", "fishing_net", "chalk_marks", "kettle", "tool_board", "clearglass", "mugs", "wood_carving");
+            "red_canvas", "red_canvas_slab", "red_canvas_upright_slab", "crimson_canvas", "red_canvas_seam", "red_canvas_seam_slab", "red_canvas_seam_upright_slab", "oxblood_panel", "fishing_net", "chalk_marks", "kettle", "tool_board", "clearglass", "mugs", "wood_carving", "crew_cloth");
         ItemStack wood = new ItemStack(Items.WOODEN_PICKAXE);
         ItemStack stone = new ItemStack(Items.STONE_PICKAXE);
         for (DeferredBlock<? extends Block> block : BuildingBlocks.all()) {
@@ -712,7 +712,7 @@ public final class BuildingBlockGameTests {
     public static void signsOfWorkFindTheirPlace(GameTestHelper helper) {
         BlockPos middle = new BlockPos(2, 2, 2);
         helper.setBlock(middle, Blocks.STONE);
-        for (Block block : List.of(BuildingBlocks.CHALK_MARKS.get(), BuildingBlocks.TOOL_BOARD.get(), BuildingBlocks.WOOD_CARVING.get())) {
+        for (Block block : List.of(BuildingBlocks.CHALK_MARKS.get(), BuildingBlocks.TOOL_BOARD.get(), BuildingBlocks.WOOD_CARVING.get(), BuildingBlocks.CREW_CLOTH.get())) {
             for (Direction face : Direction.Plane.HORIZONTAL) {
                 BlockState state = click(helper, block, middle, face, new Vec3(0.5, 0.5, 0.5).add(Vec3.atLowerCornerOf(face.getNormal()).scale(0.5)), NORTHWARD);
                 helper.assertTrue(state.getValue(BlockStateProperties.FACING) == face, block + " on the " + face + " side: " + state);
@@ -832,7 +832,7 @@ public final class BuildingBlockGameTests {
     /** Four quarter turns, or the same mirror twice, bring every picture back; two quarter turns make a half turn. */
     @GameTest(template = "empty")
     public static void picturesTurnWithTheirShip(GameTestHelper helper) {
-        for (Block block : List.of(BuildingBlocks.PETAL_GLASS_VEIN.get(), BuildingBlocks.CRYSTAL_WINDOW.get(), BuildingBlocks.RUNE_PLATE.get(), named("white_ceramic_steep_slope"), named("gallery_window_steep_slope"), BuildingBlocks.CRYSTAL_CONDUIT.get(), BuildingBlocks.CRYSTAL_CONDUIT_HALF.get(), BuildingBlocks.GOLD_LINE.get(), BuildingBlocks.GOLD_BORDER.get(), BuildingBlocks.CRYSTAL_SPIRE.get(), BuildingBlocks.CUT_CRYSTAL.get(), BuildingBlocks.CERAMIC_BARREL.get(), BuildingBlocks.PETAL_HINGE.get(), BuildingBlocks.FORGE_LAVA_STREAM.get(), BuildingBlocks.GUN_SHELL.get(), BuildingBlocks.CHALK_MARKS.get(), BuildingBlocks.TOOL_BOARD.get(), BuildingBlocks.KETTLE.get(), BuildingBlocks.MUGS.get(), BuildingBlocks.WOOD_CARVING.get())) {
+        for (Block block : List.of(BuildingBlocks.PETAL_GLASS_VEIN.get(), BuildingBlocks.CRYSTAL_WINDOW.get(), BuildingBlocks.RUNE_PLATE.get(), named("white_ceramic_steep_slope"), named("gallery_window_steep_slope"), BuildingBlocks.CRYSTAL_CONDUIT.get(), BuildingBlocks.CRYSTAL_CONDUIT_HALF.get(), BuildingBlocks.GOLD_LINE.get(), BuildingBlocks.GOLD_BORDER.get(), BuildingBlocks.CRYSTAL_SPIRE.get(), BuildingBlocks.CUT_CRYSTAL.get(), BuildingBlocks.CERAMIC_BARREL.get(), BuildingBlocks.PETAL_HINGE.get(), BuildingBlocks.FORGE_LAVA_STREAM.get(), BuildingBlocks.GUN_SHELL.get(), BuildingBlocks.CHALK_MARKS.get(), BuildingBlocks.TOOL_BOARD.get(), BuildingBlocks.KETTLE.get(), BuildingBlocks.MUGS.get(), BuildingBlocks.WOOD_CARVING.get(), BuildingBlocks.CREW_CLOTH.get())) {
             for (BlockState state : block.getStateDefinition().getPossibleStates()) {
                 BlockPos pos = helper.absolutePos(POS);
                 BlockState half = state.rotate(helper.getLevel(), pos, Rotation.CLOCKWISE_90).rotate(helper.getLevel(), pos, Rotation.CLOCKWISE_90);

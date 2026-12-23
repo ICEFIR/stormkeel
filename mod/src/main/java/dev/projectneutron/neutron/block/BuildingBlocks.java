@@ -94,6 +94,7 @@ public final class BuildingBlocks {
     public static final DeferredBlock<StandingBlock> KETTLE = add("kettle", p -> new StandingBlock(Block.box(3, 0, 3, 13, 12, 13), p), () -> small(SoundType.LANTERN));
     public static final DeferredBlock<MugsBlock> MUGS = add("mugs", MugsBlock::new, () -> small(SoundType.LANTERN));
     public static final DeferredBlock<WoodCarvingBlock> WOOD_CARVING = add("wood_carving", WoodCarvingBlock::new, () -> small(SoundType.WOOD).ignitedByLava());
+    public static final DeferredBlock<WallSignBlock> CREW_CLOTH = add("crew_cloth", p -> new WallSignBlock(1, p), () -> small(SoundType.WOOL).ignitedByLava());
     public static final DeferredBlock<EmberPlateBlock> EMBER_PLATE =
         add("ember_plate", EmberPlateBlock::new, () -> metal(MapColor.COLOR_BLACK, 4, 9).lightLevel(s -> 4 * s.getValue(HEAT)));
     public static final DeferredBlock<ForgeLavaBlock> FORGE_LAVA =

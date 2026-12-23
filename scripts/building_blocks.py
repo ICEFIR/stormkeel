@@ -81,6 +81,7 @@ BLOCKS: tuple[Material, ...] = (
     Material("tool_board", "Tool Board", ("block",), _r(1, "PIP", "PLP", "PLP", P="dark_oak_planks", I="iron_ingot", L="leather"), "sign", tool="axe", clear=True),
     Material("mugs", "Mugs", ("block",), _r(2, "N N", "NNN", N="iron_nugget"), "sign", clear=True),
     Material("wood_carving", "Wood Carving", ("block",), _r(4, "F", "P", F="flint", P="oak_planks"), "sign", tool="axe", clear=True),
+    Material("crew_cloth", "Crew Cloth", ("block",), _r(2, "SSS", " C ", " W ", S="stick", C=f"{NS}:crimson_canvas", W="white_wool"), "sign", tool="axe", clear=True),
     Material("ember_plate", "Ember Plate", ("block",), _r(8, "PMP", "MPM", "PMP", P="polished_blackstone", M="magma_block"), "heat", stone_tool=True),
     Material("forge_lava", "Forge Lava", ("block",), _r(8, "MMM", "MLM", "MMM", M="magma_block", L="lava_bucket"), "crust"),
     Material("forge_lava_stream", "Forge Lava Stream", ("block",), _r(4, "LL", "LL", L=f"{NS}:forge_lava"), "stream", light=15),

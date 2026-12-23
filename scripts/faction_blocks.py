@@ -431,6 +431,25 @@ def wood_carving(what: str) -> Tile:
 
 
 CARVINGS = ("ship", "tally", "names")
+# An upright hammer over a bucket, the sign of a crew and of no empire. It hangs from a pole in the top row.
+CREW_SIGN = ("................", "....########....", "....########....", "....########....", ".......##.......", ".......##.......", ".......##.......", "................",
+             "......####......", ".....#....#.....", "....########....", ".....######.....", ".....######.....", "......####......", "................", "................")
+
+
+def crew_cloth() -> Tile:
+    """Crimson weave with a pale sign, plain as that of a tavern; darker down both hems, and cut into three tongues below."""
+    weave = red_canvas(False, "crimson")
+    rows = [list(row) for row in weave.rows]
+    for y in range(N):
+        for x in range(N):
+            if CREW_SIGN[y][x] == "#":
+                rows[y][x] = "s" if (x + y) % 5 else "t"
+            elif x in (1, 14):
+                rows[y][x] = "a"
+        rows[y][0] = rows[y][15] = "."
+    for x in (5, 10):
+        rows[15][x] = "."
+    return Tile(["".join(r) for r in rows], weave.inks | {".": (0, 0, 0, 0), "s": rgba((0.87, 0.80, 0.66)), "t": rgba((0.80, 0.73, 0.59))})
 
 
 def chalk_marks(k: int) -> Tile:
@@ -936,7 +955,7 @@ TILES: dict[str, dict[str, Callable[[], Tile]]] = {
         **{f"ember_plate_{h}": (lambda h=h: ember_plate(h)) for h in range(4)},
         "shell_iron": shell_iron, "shell_bronze": shell_bronze, "shell_groove": shell_groove, "shell_foot": shell_foot,
         "forged_iron": lambda: forged_iron(True), "kettle_iron": lambda: forged_iron(False), "tool_board": tool_board, "leather": lambda: leather(1), "leather_shade": lambda: leather(0.62), "leather_cuff": lambda: leather(1.25), **{f"chalk_marks_{k}": (lambda k=k: chalk_marks(k)) for k in range(3)},
-        "pewter": pewter, "mug_ale": lambda: mug_top(True), "mug_empty": lambda: mug_top(False), "ale_foam": ale_foam, **{f"wood_carving_{what}": (lambda what=what: wood_carving(what)) for what in CARVINGS},
+        "pewter": pewter, "mug_ale": lambda: mug_top(True), "mug_empty": lambda: mug_top(False), "ale_foam": ale_foam, **{f"wood_carving_{what}": (lambda what=what: wood_carving(what)) for what in CARVINGS}, "crew_cloth": crew_cloth,
         "ember_seam": ember_seam, "ember_seam_end": ember_seam_end,
         "rune_plate": rune_plate, **{f"rune_plate_{sign}{end}": (lambda sign=sign, end=end: rune_plate(sign, bool(end), end == "_glow")) for sign in RUNES for end in ("", "_lit", "_glow")},
         **{f"{name}_{glow}": (lambda draw=draw, glow=glow: draw(glow)) for name, draw in (("rune_inlay", rune_inlay), ("ember_line", ember_line)) for glow in ("dark", "dull", "lit")},

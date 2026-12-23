@@ -480,6 +480,16 @@
       "tool": "axe",
       "stone_tool": false
     },
+    "neutron:crew_cloth": {
+      "default": {
+        "facing": "north"
+      },
+      "light": {
+        "": 0
+      },
+      "tool": "axe",
+      "stone_tool": false
+    },
     "neutron:ember_plate": {
       "default": {
         "heat": "0"
@@ -2154,6 +2164,22 @@
       ],
       "result": "neutron:wood_carving",
       "count": 4
+    },
+    "neutron:crew_cloth": {
+      "width": 3,
+      "grid": [
+        "minecraft:stick",
+        "minecraft:stick",
+        "minecraft:stick",
+        "minecraft:air",
+        "neutron:crimson_canvas",
+        "minecraft:air",
+        "minecraft:air",
+        "minecraft:white_wool",
+        "minecraft:air"
+      ],
+      "result": "neutron:crew_cloth",
+      "count": 2
     },
     "neutron:ember_plate": {
       "width": 3,

@@ -70,6 +70,14 @@ def mugs(count: int, sunk: float) -> Json:
     return {"parent": "minecraft:block/block", "textures": {s: f"neutron:block/{s}" for s in sorted(skins)} | {"particle": "neutron:block/pewter"}, "elements": elements}
 
 
+def cloth() -> Json:
+    """A thin cloth in front of the wall, seen from both sides, on a wooden pole that is a little wider."""
+    face = {"uv": [0, 1, 16, 16], "texture": "#cloth"}
+    pole = {side: {"uv": [0, 0, 16 if side in ("north", "up", "down") else 1, 1], "texture": "#pole"} for side in ("north", "up", "down", "east", "west")}
+    return {"parent": "minecraft:block/block", "render_type": "minecraft:cutout", "textures": {"cloth": "neutron:block/crew_cloth", "pole": "neutron:block/tool_board", "particle": "neutron:block/crew_cloth"},
+            "elements": [{"from": [0, 0, 15.5], "to": [16, 15, 15.5], "faces": {"north": face, "south": face}}, {"from": [0, 15, 15], "to": [16, 16, 16], "faces": pole}]}
+
+
 def drawing(name: str) -> Json:
     """A drawing just off the wall."""
     skin = f"neutron:block/{name}"
@@ -80,6 +88,8 @@ def models(name: str) -> tuple[dict[str, Any], dict[str, Json]]:
     """Blockstate variants, as model, x and y turn, and the models."""
     if name == "chalk_marks":   # the game picks a picture by place
         return {f"facing={f}": [(f"{name}_{k}", *t) for k in range(MARKS)] for f, t in TURNS.items()}, {f"{name}_{k}": drawing(f"{name}_{k}") for k in range(MARKS)}
+    if name == "crew_cloth":
+        return {f"facing={f}": [(name, *t)] for f, t in TURNS.items()}, {name: cloth()}
     if name == "wood_carving":
         return {f"carving={c},facing={f}": [(f"{name}_{c}", *t)] for c in CARVINGS for f, t in TURNS.items()}, {f"{name}_{c}": drawing(f"{name}_{c}") for c in CARVINGS}
     if name == "mugs":
