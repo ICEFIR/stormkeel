@@ -109,13 +109,21 @@ def forge(blocks) -> None:
 def uneven(barrel, sections: list) -> None:
     """Lets the colours of heat and soot along a barrel begin a block or two sooner on one of its long plates than on the next, so that no
     straight line runs round it. `sections`: spans of the barrel with their kinds, on its own grid."""
-    colour = {x: kind for (a, b), kind in sections for x in range(a, b) if kind.startswith("forged_steel")}
+    colour, reach = {}, {}
+    for (a, b), kind in sections:
+        if kind.startswith("forged_steel"):
+            low = reach[a - 1][0] if a - 1 in reach else a      # one piece of steel, up to the next hoop
+            colour |= dict.fromkeys(range(a, b), kind)
+            reach |= dict.fromkeys(range(low, b), (low, b - 1))
+    thick: dict = {}
+    for x, y, z in barrel.cells:
+        thick[x] = max(thick.get(x, 0), abs(y + 0.5), abs(z + 0.5))
     for (x, y, z), b in list(barrel.cells.items()):
-        if b.kind.startswith("forged_steel"):
+        if x in reach and b.kind.startswith("forged_steel"):
             across, high = abs(y + 0.5), abs(z + 0.5)
-            plate = int(min(across, high)) + 7 * (across > high) + 13 * (y < 0) + 29 * (z < 0)
-            shift = (0, 1, -1, 2, -2)[plate * 11 % 5]
-            barrel.cells[x, y, z] = b._replace(kind=colour.get(x + shift, b.kind))
+            step = 0 if max(across, high) == thick[x] else int(min(across, high))      # 0: one of the four flat plates
+            plate = 2 * step + (across > high) + ((y if across > high else z) < 0) + (step and (z if across > high else y) < 0)
+            barrel.cells[x, y, z] = b._replace(kind=colour[min(max(x + (0, 1, -1, 2, -2)[3 * plate % 5], reach[x][0]), reach[x][1])])
 
 
 def planks(blocks, long: int = 9, least: int = 3) -> None:
