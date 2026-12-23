@@ -3,6 +3,8 @@ package dev.projectneutron.neutron.client;
 import dev.projectneutron.neutron.NeutronMod;
 import dev.projectneutron.neutron.block.NeutronBlocks;
 import dev.projectneutron.neutron.client.line.LineModel;
+import dev.projectneutron.neutron.client.mesh.KeptFaces;
+import dev.projectneutron.neutron.client.mesh.SolidMesh;
 import dev.projectneutron.neutron.client.module.WingGhost;
 import dev.projectneutron.neutron.client.module.WingRenderer;
 import dev.projectneutron.neutron.client.plate.PlateClicks;
@@ -32,6 +34,7 @@ public final class NeutronClientMod {
             event.register(ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, "picture"), PictureModel.Loader.INSTANCE);
             event.register(ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, "sash"), SashModel.Loader.INSTANCE);
         });
+        modEventBus.addListener(KeptFaces::onTextures);
         modEventBus.addListener((EntityRenderersEvent.RegisterRenderers event) -> event.registerBlockEntityRenderer(NeutronBlocks.MODULE_FOOT_ENTITY.get(), context -> new WingRenderer()));
         NeutronNetworking.registerClientHandler(NeutronClientEventDispatcher::dispatch);
         NeutronNetworking.registerSnapshotHandler(NeutronClientRenderer::applyBattleSnapshot);
@@ -40,6 +43,8 @@ public final class NeutronClientMod {
         NeoForge.EVENT_BUS.addListener(NeutronClientRenderer::onRenderLevelStage);
         NeoForge.EVENT_BUS.addListener(WingGhost::onRenderLevelStage);
         NeoForge.EVENT_BUS.addListener(WingGhost::onClientLoggingOut);
+        NeoForge.EVENT_BUS.addListener(SolidMesh::onFrame);
+        NeoForge.EVENT_BUS.addListener(KeptFaces::onClientTick);
         NeoForge.EVENT_BUS.addListener(NeutronClientRenderer::onClientLoggingOut);
         NeoForge.EVENT_BUS.addListener(NeutronLabHudOverlay::onRenderGuiPost);
         NeoForge.EVENT_BUS.addListener(PlateLook::section);
