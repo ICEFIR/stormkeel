@@ -37,10 +37,18 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 public final class ShipSaveGameTests {
     private ShipSaveGameTests() {}
 
+    /** Takes a block away without what is in it: a diamond left lying would trouble the tests that come after. */
+    private static void away(ServerLevel level, BlockPos at) {
+        if (level.getBlockEntity(at) instanceof ChestBlockEntity chest) {
+            chest.clearContent();
+        }
+        level.setBlockAndUpdate(at, Blocks.AIR.defaultBlockState());
+    }
+
     /** A small ship: a deck of nine blocks, a chest with a diamond, and the foot of a machine whose joint stands at 7. */
     private static ServerSubLevel ship(GameTestHelper helper, BlockPos at) {
         ServerLevel level = helper.getLevel();
-        ModuleGameTests.whenOver(helper, () -> BlockPos.betweenClosed(at.offset(-1, -1, -1), at.offset(3, 8, 3)).forEach(p -> level.setBlockAndUpdate(p, Blocks.AIR.defaultBlockState())));
+        ModuleGameTests.whenOver(helper, () -> BlockPos.betweenClosed(at.offset(-1, -1, -1), at.offset(3, 8, 3)).forEach(p -> away(level, p)));
         BlockPos.betweenClosed(at, at.offset(2, 0, 2)).forEach(p -> level.setBlockAndUpdate(p, Blocks.STONE.defaultBlockState()));
         level.setBlockAndUpdate(at.offset(1, 1, 1), Blocks.CHEST.defaultBlockState());
         ((ChestBlockEntity) level.getBlockEntity(at.offset(1, 1, 1))).setItem(4, new ItemStack(Items.DIAMOND));
@@ -87,7 +95,7 @@ public final class ShipSaveGameTests {
                 all.add(p.immutable());
             }
         });
-        all.subList(but, all.size()).forEach(p -> level.setBlockAndUpdate(p, Blocks.AIR.defaultBlockState()));
+        all.subList(but, all.size()).forEach(p -> away(level, p));
     }
 
     private static void saves(GameTestHelper helper, Consumer<MinecraftServer> save, BiConsumer<ServerLevel, BlockPos> ends) {
@@ -174,7 +182,7 @@ public final class ShipSaveGameTests {
             }).thenExecuteAfter(10, () -> {
                 seen[now] = after(level, at, passenger[0], told.getFirst());
                 passenger[0].discard();
-                BlockPos.betweenClosed(at.offset(-1, -1, -1), at.offset(3, 8, 3)).forEach(p -> level.setBlockAndUpdate(p, Blocks.AIR.defaultBlockState()));
+                BlockPos.betweenClosed(at.offset(-1, -1, -1), at.offset(3, 8, 3)).forEach(p -> away(level, p));
             });
         }
         steps.thenExecute(() -> {
