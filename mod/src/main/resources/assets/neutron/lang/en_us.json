@@ -283,5 +283,12 @@
   "block.neutron.worn_iron": "Worn Iron",
   "block.neutron.worn_iron_slope": "Worn Iron Slope",
   "block.neutron.old_bronze": "Old Bronze",
-  "block.neutron.old_bronze_slope": "Old Bronze Slope"
+  "block.neutron.old_bronze_slope": "Old Bronze Slope",
+  "block.neutron.dark_iron_stairs": "Dark Iron Stairs",
+  "block.neutron.dark_iron_slab": "Dark Iron Slab",
+  "block.neutron.dark_iron_upright_slab": "Dark Iron Upright Slab",
+  "block.neutron.dark_bronze_stairs": "Dark Bronze Stairs",
+  "block.neutron.dark_bronze_slab": "Dark Bronze Slab",
+  "block.neutron.dark_bronze_upright_slab": "Dark Bronze Upright Slab",
+  "block.neutron.worn_iron_slab": "Worn Iron Slab"
 }

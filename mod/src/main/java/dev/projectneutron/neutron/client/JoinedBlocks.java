@@ -68,10 +68,6 @@ final class JoinedBlocks {
         for (String metal : List.of("forged_brass", "forged_bronze")) {
             new Joined(metal).register(metal);
         }
-        for (String metal : BuildingBlocks.GUN_METALS) {
-            new Joined(metal).register(metal);
-            new Slope(metal).register(metal + "_slope");
-        }
         for (String hoop : List.of("steel_hoop", "brass_hoop")) {
             new Hoop(hoop).register(hoop);
         }
@@ -276,49 +272,6 @@ final class JoinedBlocks {
             Direction.Axis axis = state.getValue(RotatedPillarBlock.AXIS);
             BlockPos step = otherPos.subtract(pos);
             return step.distManhattan(BlockPos.ZERO) != Math.abs(step.get(axis)) || other == state;
-        }
-    }
-
-    /** The slanted side of a slope runs on to the left and the right, into slopes of the same turn. Its other sides stand alone. */
-    static class Slope extends Joined {
-        Slope(String texture) {
-            super(texture);
-        }
-
-        /**
-         * Create's copy of a joined side always asks for smooth light. The game works that out for a block's six directions only, so on the
-         * slant it comes out as a dark step from one block to the next.
-         */
-        @Override
-        Joined register(String block) {
-            CreateClient.MODEL_SWAPPER.getCustomBlockModels().register(id(block), model -> new CTModel(model, this) {
-                @Override
-                public List<BakedQuad> getQuads(@Nullable BlockState state, @Nullable Direction side, RandomSource random, ModelData data, @Nullable RenderType layer) {
-                    List<BakedQuad> quads = super.getQuads(state, side, random, data, layer);
-                    return state == null || quads.isEmpty() ? quads : quads.stream().map(q -> q.getDirection() == EvenSlopeBlock.slant(state) ? evenlyLit(q) : q).toList();
-                }
-            });
-            return this;
-        }
-
-        private static BakedQuad evenlyLit(BakedQuad quad) {
-            return new BakedQuad(quad.getVertices(), quad.getTintIndex(), quad.getDirection(), quad.getSprite(), quad.isShade(), false);
-        }
-
-        /** Whatever stands before a slant never closes it. */
-        @Override
-        public boolean buildContextForOccludedDirections() {
-            return true;
-        }
-
-        @Override
-        public CTContext buildContext(BlockAndTintGetter level, BlockPos pos, BlockState state, Direction face, ContextRequirement requirement) {
-            CTContext near = new CTContext();
-            if (face == EvenSlopeBlock.slant(state)) {
-                near.right = EvenSlopeBlock.runsOn(level, pos, state, true);
-                near.left = EvenSlopeBlock.runsOn(level, pos, state, false);
-            }
-            return near;
         }
     }
 

@@ -1,0 +1,13 @@
+{
+  "variants": {
+    "type=bottom": {
+      "model": "neutron:block/worn_iron_slab"
+    },
+    "type=double": {
+      "model": "neutron:block/worn_iron"
+    },
+    "type=top": {
+      "model": "neutron:block/worn_iron_slab_top"
+    }
+  }
+}

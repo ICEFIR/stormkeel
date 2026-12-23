@@ -71,6 +71,13 @@
     "neutron:worn_iron_slope",
     "neutron:old_bronze",
     "neutron:old_bronze_slope",
-    "neutron:midnight_plate"
+    "neutron:midnight_plate",
+    "neutron:dark_iron_stairs",
+    "neutron:dark_iron_slab",
+    "neutron:dark_iron_upright_slab",
+    "neutron:dark_bronze_stairs",
+    "neutron:dark_bronze_slab",
+    "neutron:dark_bronze_upright_slab",
+    "neutron:worn_iron_slab"
   ]
 }
