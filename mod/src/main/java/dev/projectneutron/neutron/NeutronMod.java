@@ -9,6 +9,7 @@ import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import dev.projectneutron.neutron.gametest.NeutronGameTests;
 import dev.projectneutron.neutron.item.NeutronItems;
 import dev.projectneutron.neutron.module.BodyWork;
+import dev.projectneutron.neutron.module.MachineFeet;
 import dev.projectneutron.neutron.module.Machines;
 import dev.projectneutron.neutron.module.Plates;
 import dev.projectneutron.neutron.net.NeutronNetworking;
@@ -73,6 +74,9 @@ public final class NeutronMod {
         NeoForge.EVENT_BUS.addListener(BodyWork::onLevelTick);
         NeoForge.EVENT_BUS.addListener((AddReloadListenerEvent event) -> event.addListener(new Machines()));
         NeoForge.EVENT_BUS.addListener(Machines::onDatapackSync);
+        NeoForge.EVENT_BUS.addListener(MachineFeet::onChunkUnload);
+        NeoForge.EVENT_BUS.addListener(MachineFeet::onServerStopping);
+        NeoForge.EVENT_BUS.addListener(MachineFeet::onLevelUnload);
         NeoForge.EVENT_BUS.addListener((BlockEvent.NeighborNotifyEvent event) -> {
             if (event.getLevel() instanceof ServerLevel level) {
                 Plates.changed(level, event.getPos(), event.getState());

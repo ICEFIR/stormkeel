@@ -116,6 +116,13 @@ public final class MachineFootEntity extends BlockEntity {
     public void onLoad() {
         super.onLoad();
         joints.wake(level.getGameTime());
+        MachineFeet.add(this);
+    }
+
+    @Override
+    public void setRemoved() {
+        super.setRemoved();
+        MachineFeet.remove(this);
     }
 
     private static double finite(double v) {
