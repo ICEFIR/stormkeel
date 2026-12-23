@@ -3,10 +3,12 @@ package dev.projectneutron.neutron.client.module;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.projectneutron.neutron.NeutronMod;
+import dev.projectneutron.neutron.client.mesh.KeptFaces;
 import dev.projectneutron.neutron.client.module.WingPattern.Stuff;
 import dev.projectneutron.neutron.module.ModuleFootEntity;
 import dev.projectneutron.neutron.module.Wing;
 import dev.projectneutron.neutron.module.WingShape;
+import dev.projectneutron.neutron.module.WingShape.Pose;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
@@ -22,6 +24,7 @@ import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.AABB;
@@ -107,6 +110,9 @@ public final class WingRenderer implements BlockEntityRenderer<ModuleFootEntity>
     /** One stiff piece of a wing: how it is turned, where it turns from the foot's corner, and the light on it. */
     private record Piece(WingMesh mesh, Quaternionf turn, Vector3f at, int light) {}
 
+    /** All that the finished faces of a wing at rest depend on. */
+    private record Look(int heard, Direction out, Pose pose, double opened, List<Integer> light) {}
+
     private static List<Piece> pieces(ModuleFootEntity foot, double opened) {
         Vector3d corner = new Vector3d(foot.getBlockPos().getX(), foot.getBlockPos().getY(), foot.getBlockPos().getZ());
         Quaternionf still = new Quaternionf(WingShape.frame(foot.wing().out(), foot.wing().pose().roll()));
@@ -129,10 +135,10 @@ public final class WingRenderer implements BlockEntityRenderer<ModuleFootEntity>
         List<Piece> pieces = pieces(foot, opened);
         boolean near = pose.last().pose().getTranslation(new Vector3f()).lengthSquared() < FAR * FAR;
         if (foot.wing().moving()) {
-            WingAtRest.stirs(foot);
             faces(pieces, opened, false, pose, buffers.getBuffer(RenderType.solid()));
         } else {
-            WingAtRest.draw(foot, pieces.stream().map(Piece::light).toList(), pose, out -> faces(pieces, opened, false, new PoseStack(), out));
+            Look look = new Look(foot.wing().heard(), foot.wing().out(), foot.wing().pose(), opened, pieces.stream().map(Piece::light).toList());
+            KeptFaces.draw(foot, 0, look, pose.last(), out -> faces(pieces, opened, false, new PoseStack(), out));
         }
         if (near) {   // each frame, also at rest: shader packs show a kept copy of this layer far too bright
             faces(pieces, opened, true, pose, buffers.getBuffer(RenderType.eyes(TextureAtlas.LOCATION_BLOCKS)));   // adds light; shader packs let this layer glow
