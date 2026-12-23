@@ -157,7 +157,7 @@ class BuildCheck(unittest.TestCase):
     def test_the_materials_of_all_peoples_are_known(self) -> None:
         for state in ("neutron:cream_plaster", "neutron:brass_plate", "neutron:red_canvas", "neutron:brass_window", "neutron:brass_window_pane", "neutron:oxblood_panel"):
             self.assertIn(role(state), (SOLID, PARTIAL))
-        fault = check(ship(((0, 0, 1), "minecraft:red_bed"), ((1, 0, 1), "minecraft:red_bed"))).faults[KNOWN]
+        fault = check(ship(((0, 0, 1), "minecraft:loom"), ((1, 0, 1), "minecraft:loom"))).faults[KNOWN]
         self.assertEqual(1, len(fault))
         self.assertIn("2 times, first at x 0, y 0, z 1", fault[0])
 

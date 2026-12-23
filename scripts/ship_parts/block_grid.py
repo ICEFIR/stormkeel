@@ -13,6 +13,7 @@ from typing import NamedTuple
 import numpy as np
 
 from block_meshes import FITTINGS
+from ship_parts.furniture import FURNITURE
 from ship_parts.block_mesh import BlockMesh
 from ship_parts.dwarven_kit import Range, noise
 from ship_parts.forge_lava import LOOKS, Look
@@ -72,7 +73,9 @@ KINDS: dict[str, Kind] = {
     "basalt": _family("basalt", "minecraft:polished_blackstone_brick"),
     "basalt_worn": Kind("basalt_lt", "minecraft:cracked_polished_blackstone_bricks"),
     "basalt_dk": _family("basalt_dk", "minecraft:blackstone", "minecraft:blackstone"),
-    "banner": Kind("banner", "neutron:crimson_canvas"),
+    "banner": Kind("banner", "neutron:crimson_canvas", "neutron:crimson_canvas_slab", half="neutron:crimson_canvas_upright_slab"),
+    "teal": Kind("teal", "neutron:teal_canvas", "neutron:teal_canvas_slab", half="neutron:teal_canvas_upright_slab"),
+    "ochre": Kind("ochre", "neutron:ochre_canvas", "neutron:ochre_canvas_slab", half="neutron:ochre_canvas_upright_slab"),
     "brass": Kind("trim", "neutron:riveted_bronze", "neutron:riveted_bronze_slab", "neutron:riveted_bronze_stairs", "neutron:riveted_bronze_wall", half="neutron:riveted_bronze_upright_slab"),
     "casing": Kind("trim_dk", "neutron:bronze_trim", "neutron:bronze_trim_slab", "neutron:bronze_trim_stairs", half="neutron:bronze_trim_upright_slab"),
     "hoop": Kind("hoop", "neutron:riveted_bronze", "neutron:riveted_bronze_slab"),
@@ -587,6 +590,8 @@ def _outline(b: Block, links: dict[str, str]) -> list[tuple[Box, str]]:
         parts += [(((7 * p, 9 * p), (7 * p, 9 * p), (z + 9 * p, 1)), "chain")] if b.top else []
     elif b.kind == "chain":
         parts = [(((6.5 * p, 9.5 * p), (7.5 * p, 8.5 * p), full), tile), (((7.5 * p, 8.5 * p), (6.5 * p, 9.5 * p), full), tile)]
+    elif (plain := b.kind.partition("[")[0]) in FURNITURE:
+        parts = [(tuple((lo * p, hi * p) for lo, hi in box), FURNITURE[plain].tile) for box in FURNITURE[plain].boxes]
     else:
         raise KeyError(f"no outline for {b}")
     return [(_turned(box, b.facing), t) for box, t in parts]

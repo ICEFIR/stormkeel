@@ -21,6 +21,7 @@ from ship_parts.block_grid import KINDS, LINES, SLOPES
 from ship_parts.block_mesh import BlockMesh
 from ship_parts.clearance import Matter, meets
 from ship_parts.contact import CLEARANCE, Lumps, lumps, places, through, touch as meet
+from ship_parts.furniture import FURNITURE, whole as fills_its_cell
 from ship_parts.game_blocks import listed
 from ship_parts.solaric_blocks import SOLARIC
 from ship_parts.solaric_kit import HUMAN
@@ -66,7 +67,7 @@ WAYS = {"up": (2, 1), "down": (2, -1), "east": (0, 1), "west": (0, -1), "north":
 JOINED = ("wall", "fence", "bars", "pane", "stairs")  # families whose neighbours decide part of their state
 FLUIDS = ("minecraft:lava", "minecraft:water")
 _FULL = {n.partition("[")[0] for k in TABLE.values() for n in (k.cube,) if n}
-_WRITTEN = re.compile(r"([a-z0-9_]+:[a-z0-9_]+)(?:\[([a-z_]+=[a-z0-9_]+(?:,[a-z_]+=[a-z0-9_]+)*)\])?")
+_WRITTEN = re.compile(r"([a-z0-9_]+:[a-z0-9_]+)(?:\[([a-z0-9_]+=[a-z0-9_]+(?:,[a-z0-9_]+=[a-z0-9_]+)*)\])?")
 
 
 ASK = "then `just joins-table` asks the game how its walls and fences treat it"
@@ -78,6 +79,8 @@ def family(plain: str) -> str:
         return "fluid"
     if plain not in listed():
         raise KeyError(f"{plain} is not in the material table: enter it in KINDS or LINES of block_grid.py and run `python3 scripts/ship_parts/game_blocks.py`; {ASK}")
+    if plain in FURNITURE:
+        return "cube" if fills_its_cell(plain) else "thing"
     if plain in _FULL:
         if listed()[plain] and plain not in CUBES:
             raise KeyError(f"nobody has listed the states of {plain}: enter them in CUBES of build_check.py; {ASK}")
@@ -93,6 +96,13 @@ def family(plain: str) -> str:
     return end
 
 
+def states_of(plain: str) -> dict[str, tuple[str, ...]]:
+    if plain in FURNITURE:
+        return FURNITURE[plain].states
+    kin = family(plain)
+    return CUBES.get(plain, {}) if kin == "cube" else FAMILIES[kin][1] | LIT.get(plain, {})
+
+
 @lru_cache(maxsize=None)
 def read(state: str) -> tuple[str, str, dict[str, str]]:
     """Id, family and complete state of a block written as in a command."""
@@ -101,7 +111,7 @@ def read(state: str) -> tuple[str, str, dict[str, str]]:
         raise KeyError("not written as a block")
     plain, rest = found.groups()
     kin = family(plain)
-    allowed = CUBES.get(plain, {}) if kin == "cube" else FAMILIES[kin][1] | LIT.get(plain, {})
+    allowed = states_of(plain)
     pairs = [p.split("=") for p in rest.split(",")] if rest else []
     if len({k for k, _ in pairs}) < len(pairs):
         raise KeyError("one property given twice")
@@ -122,14 +132,16 @@ def melt(state: str) -> bool:
 
 
 def role(state: str) -> str:
-    kin = read(state)[1]
+    plain, kin, _ = read(state)
+    if kin == "thing":
+        return HELD if FURNITURE[plain].held else PARTIAL
     return SOLID if kin == "cube" else FAMILIES[kin][0]
 
 
 @lru_cache(maxsize=None)
 def boxes(state: str) -> list[np.ndarray]:
     """What a solid or partial block or a chain fills, as spans of x, y and z in sixteenths of its cell."""
-    _, kin, s = read(state)
+    plain, kin, s = read(state)
     flat, up = (0, 16), s.get("half") == "top" or s.get("type") == "top"
     near, far = ((8, 16), (0, 8)) if up else ((0, 8), (8, 16))
     way = s.get("facing", s.get("side"))
@@ -164,6 +176,8 @@ def boxes(state: str) -> list[np.ndarray]:
         for wide, a, b in POSTS[s.get("part", kin)]:
             along, across = (a, b) if to > 0 else (16 - b, 16 - a), (8 - wide // 2, 8 + wide // 2)
             out.append((0, *(along if n == axis else across for n in range(3))))
+    elif kin == "thing":
+        out = [(turns, *box) for box in FURNITURE[plain].boxes]
     elif kin == "chain":
         out = [(0, *((flat if a == s["axis"] else (7, 9)) for a in "xzy"))]
     else:
@@ -398,7 +412,10 @@ def unheld(cells: dict[Cell, str]) -> list[Cell]:
         return bool(face.all() if whole else face[7:9, 7:9].all())
 
     def holds(cell: Cell) -> bool:
-        _, kin, s = read(cells[cell])
+        plain, kin, s = read(cells[cell])
+        if kin == "thing":
+            axis, way = (2, 1) if FURNITURE[plain].held == "floor" else WAYS[s["facing"]]
+            return carries(cell, axis, -way)
         if kin in ("line", "half_line"):  # each of its strands for itself: one that falls off leaves another block behind
             faces = [s["face"]] if kin == "half_line" else [way for way in WAYS if s[way] == "true"]
             return bool(faces) and all((n := beside(cell, *WAYS[face])) in cells and surface(cells[n], face) for face in faces)

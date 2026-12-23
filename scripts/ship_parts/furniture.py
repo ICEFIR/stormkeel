@@ -1,0 +1,42 @@
+"""Small things that stand in the rooms of a ship: the states a room may use, what they fill, what holds them and their rough colour.
+
+The drawing of a ship (`block_grid`) and the check of her blocks (`build_check`) both read this table. Boxes are in sixteenths of the
+cell and are given for a thing that faces south, which is towards -y. The first value of a state is the one it has when nobody says more.
+"""
+from __future__ import annotations
+
+from typing import NamedTuple
+
+Span = tuple[int, int]
+SIDES = ("south", "east", "north", "west")
+ALL = (0, 16)
+NO = ("false", "true")
+
+
+class Piece(NamedTuple):
+    states: dict[str, tuple[str, ...]]
+    boxes: tuple[tuple[Span, Span, Span], ...]
+    held: str = ""          # "floor" or "back" when it falls off without the block under or behind it
+    tile: str = "timber"
+
+
+CUBE = ((ALL, ALL, ALL),)
+POT = Piece({}, (((5, 11), (5, 11), (0, 6)),), tile="hoop")
+FLAT = Piece({"facing": (*SIDES, "up", "down")}, ((ALL, (15, 16), ALL),), "back", "oak_dk")   # lies on the wall behind it
+FURNITURE: dict[str, Piece] = {
+    "minecraft:red_bed": Piece({"facing": SIDES, "part": ("foot", "head"), "occupied": ("false",)}, ((ALL, ALL, (3, 9)),), tile="banner"),
+    "minecraft:campfire": Piece({"facing": SIDES, "lit": ("true", "false"), "signal_fire": ("false",), "waterlogged": ("false",)}, ((ALL, ALL, (0, 7)),), tile="lamp"),
+    "minecraft:water_cauldron": Piece({"level": ("3", "2", "1")}, CUBE, tile="iron_black"),
+    "minecraft:brewing_stand": Piece({f"has_bottle_{n}": NO for n in range(3)}, (((1, 15), (1, 15), (0, 2)), ((7, 9), (7, 9), (2, 14))), tile="gilt"),
+    "minecraft:chiseled_bookshelf": Piece({"facing": SIDES} | {f"slot_{n}_occupied": NO for n in range(6)}, CUBE),
+    "minecraft:white_carpet": Piece({}, ((ALL, ALL, (0, 1)),), "floor", "canvas"),
+    "minecraft:potted_fern": POT, "minecraft:potted_red_tulip": POT,
+    "neutron:rune_plate": Piece({"sign": ("bell", "flame", "gear", "helm", "keep", "mountain", "pickaxe", "shield"), "lit": NO,
+                                 "orientation": tuple(f"{side}_up" for side in SIDES)}, CUBE, tile="iron_plate"),
+    "neutron:tool_board": FLAT,
+}
+
+
+def whole(plain: str) -> bool:
+    """Whether a thing fills its cell, so that fences join it and lamps hang from it."""
+    return FURNITURE[plain].boxes == CUBE and plain != "minecraft:water_cauldron"

@@ -15,19 +15,19 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from ship_parts.block_grid import LINES
-from ship_parts.build_check import CUBES, FAMILIES, FLUIDS, LIT, TABLE, family, read
+from ship_parts.build_check import FLUIDS, TABLE, family, read, states_of
+from ship_parts.furniture import FURNITURE
 
 KEPT = Path(__file__).with_name("tests") / "joins_by_the_game.json"
 
 
 def ids() -> list[str]:
-    return sorted({n.partition("[")[0] for k in TABLE.values() for n in k[1:] if n} | {*FLUIDS, *LINES})
+    return sorted({n.partition("[")[0] for k in TABLE.values() for n in k[1:] if n} | {*FLUIDS, *LINES, *FURNITURE})
 
 
 def states(plain: str) -> list[str]:
     """Every state that a ship may have of a block, written in full."""
-    kin = family(plain)
-    values = CUBES.get(plain, {}) if kin == "cube" else FAMILIES[kin][1] | LIT.get(plain, {})
+    values = states_of(plain)
     return [f"{plain}[{','.join(f'{k}={v}' for k, v in zip(values, pick))}]" for pick in product(*values.values())] if values else [plain]
 
 

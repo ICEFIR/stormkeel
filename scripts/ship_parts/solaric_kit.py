@@ -41,7 +41,7 @@ HUMAN = {
 KINDS.update(HUMAN)
 # Everything else that stands, hangs, grows or lies about.
 THINGS = frozenset("""
-    red_concrete moss_block farmland azalea_leaves create:red_seat create:white_seat neutron:fishing_net neutron:great_clock_face
+    red_concrete moss_block farmland azalea_leaves create:red_seat create:white_seat neutron:fishing_net neutron:great_clock_face neutron:rune_plate neutron:tool_board neutron:kettle neutron:mugs neutron:chalk_marks neutron:wood_carving neutron:crew_cloth
     andesite barrel blast_furnace bookshelf brewing_stand cake campfire carrots cartography_table chain cherry_leaves chest chiseled_bookshelf
     cobblestone crafting_table create:fluid_pipe create:large_cogwheel create:red_sail create:white_sail create:yellow_sail dark_oak_door
     dark_oak_fence dark_oak_stairs dark_oak_trapdoor dirt flower_pot grass_block gravel hay_block ladder lantern lectern lightning_rod loom
@@ -55,7 +55,7 @@ THINGS = frozenset("""
 # Those of them that are whole blocks: firm on every side, so fences join them and lamps hang from them.
 WHOLE = frozenset("""
     andesite barrel blast_furnace bookshelf cartography_table chiseled_bookshelf cobblestone crafting_table dirt grass_block gravel hay_block loom moss_block
-    mossy_cobblestone oak_log red_concrete red_wool sand smithing_table smoker stone stone_bricks stripped_spruce_log white_wool
+    mossy_cobblestone oak_log red_concrete red_wool sand smithing_table smoker stone stone_bricks stripped_spruce_log white_wool neutron:rune_plate
 """.split())
 
 
