@@ -2,6 +2,7 @@ package dev.projectneutron.neutron.compat;
 
 import com.simibubi.create.content.contraptions.AbstractContraptionEntity;
 import dev.projectneutron.neutron.mixin.LevelChunkSectionAccessor;
+import dev.projectneutron.neutron.module.ModuleBodyBlock;
 import dev.projectneutron.neutron.net.NeutronShipIdsPayload;
 import dev.projectneutron.neutron.sim.NeutronWorldSavedData;
 import dev.ryanhcode.sable.api.physics.handle.RigidBodyHandle;
@@ -25,6 +26,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.core.SectionPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
@@ -577,6 +579,13 @@ public final class SubLevelAdapter {
                 }
             }
         }
+        for (PlotChunkHolder holder : plot.getLoadedChunks()) {
+            for (BlockEntity block : holder.getChunk().getBlockEntities().values()) {
+                if (block instanceof MovesOnItsOwn moves) {
+                    moves.atRest(box -> visitBox(box, visit));
+                }
+            }
+        }
         // Create takes the blocks of a machine out of the level while it moves, and remembers where they stood.
         AABB all = new AABB(plot.getChunkMin().getMinBlockX(), level.getMinBuildHeight(), plot.getChunkMin().getMinBlockZ(),
             plot.getChunkMax().getMaxBlockX() + 1, level.getMaxBuildHeight(), plot.getChunkMax().getMaxBlockZ() + 1);
@@ -589,13 +598,22 @@ public final class SubLevelAdapter {
         }
     }
 
+    private static void visitBox(AABB box, Ships.Columns visit) {
+        for (int x = Mth.floor(box.minX); x < Mth.ceil(box.maxX); x++) {
+            for (int z = Mth.floor(box.minZ); z < Mth.ceil(box.maxZ); z++) {
+                visit.column(x, z, Mth.floor(box.minY), Mth.ceil(box.maxY));
+            }
+        }
+    }
+
     /** The lowest block of a column, or the highest if it looks downwards; the least number if there is none. */
     private static int edge(LevelChunk chunk, int x, int z, int step) {
         LevelChunkSection[] sections = chunk.getSections();
         for (int i = step > 0 ? 0 : sections.length - 1; i >= 0 && i < sections.length; i += step) {
             if (!sections[i].hasOnlyAir()) {
                 for (int y = step > 0 ? 0 : 15; y >= 0 && y < 16; y += step) {
-                    if (!sections[i].getBlockState(x, y, z).isAir()) {
+                    BlockState state = sections[i].getBlockState(x, y, z);
+                    if (!state.isAir() && !(state.getBlock() instanceof ModuleBodyBlock)) {
                         return SectionPos.sectionToBlockCoord(chunk.getSectionYFromSectionIndex(i), y);
                     }
                 }

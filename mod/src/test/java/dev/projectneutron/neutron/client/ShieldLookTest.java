@@ -24,6 +24,8 @@ class ShieldLookTest {
     private static final int FULL = NeutronShieldsPayload.STRENGTH_STEPS;
     private static final int BROKEN = NeutronShieldsPayload.STEP_BROKEN;
 
+    private static final ShieldStyle FAE = ShieldStyle.of(ShieldPeople.FAE, 0);
+
     static final ShieldBody STONE = ShieldBody.stone(new Vec3(3, 1, 0), new Vec3(40, 12, 15), List.of(
         new Face(new Vec3(1, 1, 0).normalize(), 30), new Face(new Vec3(0, 1, 1).normalize(), 15), new Face(new Vec3(0, 1, -1).normalize(), 15)));
 
@@ -35,17 +37,17 @@ class ShieldLookTest {
     @Test
     void itStandsBreaksStaysAwayAndWakes() {
         ShieldLook look = new ShieldLook(FULL, false, 0);
-        assertTrue(look.isSeen(0) && look.stands() && look.woken(0) == 1.0f && look.broken(0) == -1.0f);
+        assertTrue(look.isSeen(FAE, 0) && look.stands() && look.woken(FAE, 0) == 1.0f && look.broken(FAE, 0) == -1.0f);
         look.strength(BROKEN, 1);
-        assertTrue(look.isSeen(1.5f) && !look.stands() && look.broken(1.5f) > 0.4f);
-        assertFalse(look.isSeen(1.01f + ShieldLook.BREAKS));
+        assertTrue(look.isSeen(FAE, 1.5f) && !look.stands() && look.broken(FAE, 1.5f) > 0.4f);
+        assertFalse(look.isSeen(FAE, 1.01f + FAE.breaks()));
         look.strength(BROKEN, 5);
-        assertFalse(look.isSeen(5), "it does not break twice");
+        assertFalse(look.isSeen(FAE, 5), "it does not break twice");
         look.strength(10, 6);
-        assertTrue(look.isSeen(6) && look.woken(6) == 0.0f && look.stands());
-        assertTrue(look.isSeen(9) && look.woken(9) == 1.0f);
-        assertFalse(new ShieldLook(BROKEN, true, 0).isSeen(0));
-        assertFalse(new ShieldLook(0, true, 0).isSeen(0));
+        assertTrue(look.isSeen(FAE, 6) && look.woken(FAE, 6) == 0.0f && look.stands());
+        assertTrue(look.isSeen(FAE, 9) && look.woken(FAE, 9) == 1.0f);
+        assertFalse(new ShieldLook(BROKEN, true, 0).isSeen(FAE, 0));
+        assertFalse(new ShieldLook(0, true, 0).isSeen(FAE, 0));
     }
 
     @Test
@@ -55,8 +57,8 @@ class ShieldLookTest {
         look.strength(4, 1);
         assertTrue(look.light(1) < full && look.strength() == 0.125f);
         look.strength(0, 2);
-        assertTrue(look.isSeen(2.5f) && look.broken(2.5f) == -1.0f && look.light(3.4f) < look.light(2.1f));
-        assertFalse(look.isSeen(2.01f + ShieldLook.FADES));
+        assertTrue(look.isSeen(FAE, 2.5f) && look.broken(FAE, 2.5f) == -1.0f && look.light(3.4f) < look.light(2.1f));
+        assertFalse(look.isSeen(FAE, 2.01f + ShieldLook.FADES));
     }
 
     @Test
@@ -114,6 +116,7 @@ class ShieldLookTest {
             }
         }
         assertEquals(ShieldSigns.SIGNS.length, used.size());
+        assertTrue(places.get(4).turn() == 0.0 && places.get(1).turn() == 1.0, "the lowest face wakes first, the top last");
     }
 
     @Test

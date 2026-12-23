@@ -4,9 +4,11 @@ import dev.projectneutron.neutron.sim.ShieldBody;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 /**
  * The dwarves' signs on the faces of a stone: things of their own world, drawn in strokes in a square from -1 to 1. They were
@@ -27,8 +29,12 @@ final class ShieldSigns {
             join(path(true, -0.80f, -0.14f, -0.24f, -0.14f, -0.10f, -0.78f, -0.98f, -0.78f), path(true, 0.24f, -0.14f, 0.80f, -0.14f, 0.98f, -0.78f, 0.10f, -0.78f))),
     };
 
-    /** Where a sign stands on its face: its middle, one size to the right and up, and which it is. */
-    record Place(Vec3 middle, Vec3 right, Vec3 up, double size, int sign) {}
+    /**
+     * Where a sign stands on its face: its middle, one size to the right and up, and which it is.
+     *
+     * @param turn when the face wakes among the others, from 0 for the lowest to 1 for the highest
+     */
+    record Place(Vec3 middle, Vec3 right, Vec3 up, double size, int sign, double turn) {}
 
     private ShieldSigns() {}
 
@@ -83,7 +89,13 @@ final class ShieldSigns {
                 }
             }
             used[best]++;
-            places.add(new Place(middle, up.cross(out), up, 0.66 * size, best));
+            places.add(new Place(middle, up.cross(out), up, 0.66 * size, best, 0.0));
+        }
+        List<Integer> byHeight = new ArrayList<>(IntStream.range(0, places.size()).boxed().toList());
+        byHeight.sort(Comparator.comparingDouble(i -> places.get(i).middle.y));
+        for (int i = 0; i < byHeight.size(); i++) {
+            Place place = places.get(byHeight.get(i));
+            places.set(byHeight.get(i), new Place(place.middle, place.right, place.up, place.size, place.sign, (double) i / (byHeight.size() - 1)));
         }
         return places;
     }

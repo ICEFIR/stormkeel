@@ -5,9 +5,7 @@ import org.joml.Vector3f;
 
 /** What one shield is doing: it wakes, stands, was hit, grows weak, fades or breaks. How that looks is up to {@link ShieldLight}. */
 final class ShieldLook {
-    /** Seconds that waking, breaking, fading and the trace of a hit take. */
-    static final float WAKES = 1.2f;
-    static final float BREAKS = 1.1f;
+    /** Seconds that fading and the trace of a hit take. How long it wakes and breaks is in its {@link ShieldStyle}. */
     static final float FADES = 1.5f;
     static final float GLOWS = 1.1f;
     /** So many hits are seen at once: the newest. */
@@ -62,24 +60,24 @@ final class ShieldLook {
     }
 
     /** Whether there is anything to draw. */
-    boolean isSeen(float now) {
+    boolean isSeen(ShieldStyle style, float now) {
         float age = now - since;
-        if (phase == Phase.WAKING && age >= WAKES) {
+        if (phase == Phase.WAKING && age >= style.wakes()) {
             phase = Phase.UP;
-        } else if (phase == Phase.FADING && age >= FADES || phase == Phase.BREAKING && age >= BREAKS) {
+        } else if (phase == Phase.FADING && age >= FADES || phase == Phase.BREAKING && age >= style.breaks()) {
             phase = Phase.DOWN;
         }
         return phase != Phase.DOWN;
     }
 
     /** From 0 to 1. */
-    float woken(float now) {
-        return phase == Phase.WAKING ? Math.min(1.0f, (now - since) / WAKES) : 1.0f;
+    float woken(ShieldStyle style, float now) {
+        return phase == Phase.WAKING ? Math.min(1.0f, (now - since) / style.wakes()) : 1.0f;
     }
 
     /** From 0 to 1, or -1 if it is whole. */
-    float broken(float now) {
-        return phase == Phase.BREAKING ? Math.min(1.0f, (now - since) / BREAKS) : -1.0f;
+    float broken(ShieldStyle style, float now) {
+        return phase == Phase.BREAKING ? Math.min(1.0f, (now - since) / style.breaks()) : -1.0f;
     }
 
     float strength() {

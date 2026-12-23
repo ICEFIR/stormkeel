@@ -158,7 +158,7 @@ final class ShieldDomes {
         List<Shown> all = new ArrayList<>();
         Map<Long, Shown> first = new HashMap<>();
         for (Shown shown : SHOWN.values()) {
-            if (shown.look.isSeen(now)) {
+            if (shown.look.isSeen(ShieldStyle.of(shown.dome.people(), shown.dome.shieldType()), now)) {
                 all.add(shown);
                 if (shown.look.stands() && isRoundShip(shown.dome)) {
                     first.merge(shown.dome.subLevelId(), shown, (a, b) -> a.dome.id() < b.dome.id() ? a : b);

@@ -130,8 +130,8 @@ final class ShieldLight {
         put(shield.body().half());
         put(shield.eye());
         data.put(style.colour()).put(style.pale()).put(style.cold());
-        data.put(style.rest()).put(style.rim()).put(shield.showsSigns() ? 1.0f : 0.0f).put(0.0f);
-        data.put(look.woken(now)).put(look.strength()).put(look.light(now)).put(look.broken(now));
+        data.put(style.rest()).put(style.rim()).put(shield.showsSigns() ? 1.0f : 0.0f).put(style.rimAtNight());
+        data.put(look.woken(style, now)).put(look.strength()).put(look.light(now)).put(look.broken(style, now));
         for (int i = 0; i < ShieldLook.HITS; i++) {
             put(shield.hit(i));
             data.put(look.age(i, now));
@@ -184,7 +184,7 @@ final class ShieldLight {
         for (ShieldSigns.Place place : ShieldSigns.places(body, corners)) {
             put(signs, place.middle(), place.size());
             put(signs, place.right(), place.sign());
-            put(signs, place.up(), 0.0);
+            put(signs, place.up(), place.turn());
         }
         List<Vector3f> triangles = new ArrayList<>();
         List<Integer> faces = new ArrayList<>();

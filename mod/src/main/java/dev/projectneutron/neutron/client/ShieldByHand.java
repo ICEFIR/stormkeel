@@ -17,8 +17,8 @@ final class ShieldByHand {
     /** @param share of its light */
     static void draw(VertexConsumer out, Matrix4f pose, Placed shield, float share, float now) {
         ShieldLook look = shield.look();
-        float whole = look.broken(now) < 0.0f ? 1.0f : 1.0f - look.broken(now);
-        float light = share * look.light(now) * look.woken(now) * whole * (0.5f + 0.5f * look.strength());
+        float whole = look.broken(shield.style(), now) < 0.0f ? 1.0f : 1.0f - look.broken(shield.style(), now);
+        float light = share * look.light(now) * look.woken(shield.style(), now) * whole * (0.5f + 0.5f * look.strength());
         Matrix4f toCamera = shield.toCamera(pose);
         if (shield.body().isStone()) {
             stone(out, toCamera, shield, light, share * whole, now);

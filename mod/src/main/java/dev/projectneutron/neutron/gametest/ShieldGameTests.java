@@ -14,6 +14,7 @@ import dev.projectneutron.neutron.net.NeutronShieldsPayload;
 import dev.projectneutron.neutron.net.PlayerSyncState;
 import dev.projectneutron.neutron.sim.ExplosionMeter;
 import dev.projectneutron.neutron.sim.NeutronSimManager;
+import dev.projectneutron.neutron.sim.ShieldBody;
 import dev.projectneutron.neutron.sim.ShieldTuning;
 import dev.ryanhcode.sable.api.SubLevelAssemblyHelper;
 import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
@@ -341,14 +342,20 @@ public final class ShieldGameTests {
         }).thenExecuteAfter(2, () -> { // in the tick that assembles it, no explosion finds its blocks
             ServerSubLevel ship = built[0];
             BlockPos projector = ship.getPlot().getCenterBlock().above();
-            Vec3 blast = SubLevelAdapter.outOfPlot(level, Vec3.atCenterOf(projector).add(8.0, 0.0, 1.0));
-            level.explode(null, blast.x, blast.y, blast.z, 4.0f, Level.ExplosionInteraction.TNT);
-            helper.assertTrue(level.getBlockState(projector.east(6)).is(Blocks.GLASS), "the block behind the ship's shield must stand");
-            helper.assertTrue(level.getBlockState(projector.east(9)).isAir(), "the block before it must be gone");
+            Vec3 middle = SubLevelAdapter.outOfPlot(level, Vec3.atCenterOf(projector));
+            ShieldBody[] body = new ShieldBody[1];
+            NeutronSimManager.getInstance().shieldsNear(level, middle, middle, (id, found, seen) -> body[0] = found);
+            // Beside the glass at the middle of the ship, one block outside of her shield.
+            Vec3 blast = middle.add(body[0].middle()).add(0.0, 0.0, body[0].half().z + 1.0);
+            BlockPos before = BlockPos.containing(blast.add(0.0, 0.0, 2.0));
+            level.setBlockAndUpdate(before, Blocks.GLASS.defaultBlockState());
+            level.explode(null, blast.x, blast.y, blast.z, 6.0f, Level.ExplosionInteraction.TNT);
+            helper.assertTrue(level.getBlockState(projector.east(5)).is(Blocks.GLASS), "the block behind the ship's shield must stand");
+            helper.assertTrue(level.getBlockState(before).isAir(), "the block before it must be gone");
             for (int i = 0; i < 3; i++) {
-                level.explode(null, blast.x, blast.y, blast.z, 4.0f, Level.ExplosionInteraction.TNT);
+                level.explode(null, blast.x, blast.y, blast.z, 6.0f, Level.ExplosionInteraction.TNT);
             }
-            helper.assertTrue(level.getBlockState(projector.east(6)).isAir(), "once it is broken it must protect nothing");
+            helper.assertTrue(level.getBlockState(projector.east(5)).isAir(), "once it is broken it must protect nothing");
             SubLevelContainer.getContainer(level).removeSubLevel(ship, SubLevelRemovalReason.REMOVED);
         }).thenSucceed();
     }
@@ -369,7 +376,7 @@ public final class ShieldGameTests {
         }).thenExecuteAfter(3, () -> {
             Vec3 start = Vec3.atCenterOf(ground.above()).add(-20.0, 0.0, 0.0);
             List<Vec3[]> found = new ArrayList<>();
-            manager.shieldsNear(level, start, start.add(80.0, 0.0, 0.0), (shield, radius, seen) -> found.add(seen));
+            manager.shieldsNear(level, start, start.add(80.0, 0.0, 0.0), (shield, body, seen) -> found.add(seen));
             helper.assertTrue(found.size() == 2, "both must be found, not " + found.size());
             found.sort(Comparator.comparingDouble(seen -> -seen[0].x));
             Vec3[] first = found.getFirst();
@@ -380,7 +387,7 @@ public final class ShieldGameTests {
             helper.assertTrue(second[0].distanceTo(expected) < 1.0e-6, "seen from aboard it begins at " + second[0] + ", not " + expected);
             helper.assertTrue(second[second.length - 1].y > second[0].y, "the ship falls: " + second[0] + " to " + second[second.length - 1]);
             found.clear();
-            manager.shieldsNear(level, start.add(0.0, 30.0, 0.0), start.add(80.0, 30.0, 0.0), (shield, radius, seen) -> found.add(seen));
+            manager.shieldsNear(level, start.add(0.0, 30.0, 0.0), start.add(80.0, 30.0, 0.0), (shield, body, seen) -> found.add(seen));
             helper.assertTrue(found.isEmpty(), "far above there is none");
             SubLevelContainer.getContainer(level).removeSubLevel(ship[0], SubLevelRemovalReason.REMOVED);
             clear(level, ground);
@@ -803,7 +810,7 @@ public final class ShieldGameTests {
         Vec3 there = Vec3.atCenterOf(motor.above()).add(EDGE);
         Map<String, Runnable> faults = new TreeMap<>(Map.of(
             "nothing", () -> {},
-            "the search for shields", () -> manager.shieldsNear(level, there, there, (shield, radius, seen) -> {}),
+            "the search for shields", () -> manager.shieldsNear(level, there, there, (shield, body, seen) -> {}),
             "the call into Rust", () -> manager.bridge().sendShieldsNow() // with no question in it
         ));
         faults.forEach((fault, twice) -> steps.thenExecute(() -> powered(level, motor, BALANCED, 1.0f, FULL_SPEED)).thenExecuteAfter(2, () -> {
