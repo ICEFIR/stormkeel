@@ -51,6 +51,7 @@ public final class NeutronGameTests {
         event.register(SubLevelGameTests.class);
         event.register(DriveGameTests.class);
         event.register(BuildingBlockGameTests.class);
+        event.register(StillWaterGameTests.class);
         event.register(ModuleGameTests.class);
         event.register(MachineMovesGameTests.class);
         event.register(PlateGameTests.class);

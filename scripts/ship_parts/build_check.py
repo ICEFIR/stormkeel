@@ -53,6 +53,7 @@ FAMILIES: dict[str, tuple[str, dict[str, tuple[str, ...]]]] = {
     "chain": (HELD, {"axis": ("y", "x", "z")} | _DRY),
     "ladder": (HELD, _FLAT | _DRY),
     "fluid": (FLUID, {"level": ("0",)}),
+    "still_water": (FLUID, {"axis": ("z", "x"), "look": ("plain", "faint", "glimmer", "bright", "gold")}),   # it would not run out, but a pond without a wall looks like jelly
     # Thin lines on a surface fall off it when it goes; small models stand by themselves and carry what stands on them.
     "line": (HELD, {"down": ("true", "false")} | dict.fromkeys(("up", *SIDES), _OFF) | _DRY),
     "half_line": (HELD, {"face": ("down", "up", *SIDES), "side": (*SIDES, "up", "down"), "corner": _OFF} | _DRY),
@@ -66,9 +67,10 @@ CUBES = {   # one a line and sorted, so that two patches with new blocks do not 
     "minecraft:barrel": {"facing": (*SIDES, "up", "down"), "open": _OFF},
     "minecraft:stripped_dark_oak_log": {"axis": ("y", "x", "z")},
     "neutron:brass_hoop": {"axis": ("y", "x", "z")},
-    "neutron:brass_strake": {"butt": ("false", "true")},
+    "neutron:brass_strake": {"plank": ("run", "butt", "up_run", "up_butt")},
     "neutron:cog_crest": {"facing": (*SIDES, "up", "down"), "part": tuple(map(str, range(16)))},
     "neutron:crystal_panel": {"lit": ("true", "false"), "tone": ("calm", "amber", "gold")},
+    "neutron:dark_brass_strake": {"plank": ("run", "butt", "up_run", "up_butt")},
     "neutron:ember_line": {"glow": ("dull", "dark", "lit")},
     "neutron:ember_plate": {"heat": ("0", "1", "2", "3")},
     "neutron:ember_seam": {"facing": ("down", "up", *SIDES)},
@@ -83,7 +85,7 @@ CUBES = {   # one a line and sorted, so that two patches with new blocks do not 
     "neutron:quenchglass": {"axis": ("y", "x", "z"), "boiling": ("false", "true")},
     "neutron:red_canvas_seam": {"axis": ("y", "x", "z")},
     "neutron:steel_hoop": {"axis": ("y", "x", "z")},
-    "neutron:steel_strake": {"butt": ("false", "true")},
+    "neutron:steel_strake": {"plank": ("run", "butt", "up_run", "up_butt")},
 }
 LIT = {f"neutron:crystal_panel{shape}": {"lit": ("true", "false")} for shape in ("_slab", "_upright_slab")} | {"neutron:gallery_window_steep_slope": {"lights": ("blue", "white", "amber")}} | dict.fromkeys(("neutron:crystal_conduit", "neutron:crystal_conduit_half"), {"glow": ("2", "0", "1", "3")}) | dict.fromkeys(("neutron:blue_light_band", "neutron:blue_light_band_half", "neutron:wide_blue_light_band"), {"glow": tuple("501234")})  # these shine as well
 # Posts of a small model along the way it points, or along its axis: width, and from where to where. Half pixels are left out.
@@ -105,6 +107,8 @@ def family(plain: str) -> str:
         return "fluid"
     if plain not in listed():
         raise KeyError(f"{plain} is not in the material table: enter it in KINDS or LINES of block_grid.py and run `python3 scripts/ship_parts/game_blocks.py`; {ASK}")
+    if plain == "neutron:still_water":
+        return "still_water"
     if plain in FURNITURE:
         return "cube" if fills_its_cell(plain) else "thing"
     if plain in _FULL:
@@ -595,7 +599,7 @@ def check(ship: Placed) -> Report:
         if role(state) == FLUID:
             for axis, way in ((0, -1), (0, 1), (1, -1), (1, 1), (2, -1)):
                 n = everything.get(beside(cell, axis, way))
-                if n is None or n != state and read(n) != read(state) and not patch(n, axis, int(way < 0)).all():
+                if n is None or read(n)[0] != read(state)[0] and not patch(n, axis, int(way < 0)).all():
                     spill.append(f"{state} of {owner[cell]} runs out, {spot(cell)}")
                     break
     held = {name: Body(bodies[name], parts) for name, parts in fixed.items()}

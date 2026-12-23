@@ -5,6 +5,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
@@ -72,6 +73,11 @@ public final class ServerShips {
     private final Map<ServerPlayer, ShipPlayer> players = new IdentityHashMap<>();
     /** The engine worlds, one per dimension in which a ship has been launched. */
     private final Map<ResourceKey<Level>, ShipFleet> fleets = new LinkedHashMap<>();
+    /** For measurements: nanoseconds of the last tick for finding what was cut off, for the engine's step, and for taking crushed blocks out. */
+    record Spent(long loose, long step, long crushed) {}
+
+    Spent spent = new Spent(0, 0, 0);
+    private final ShipTargets targets = new ShipTargets(this);
     private final MinecraftServer server;
     private ShipHostLevel host;
     private Registry registry;
@@ -196,6 +202,7 @@ public final class ServerShips {
         if (ships.get(ship.id) != ship) {
             return; // From before a restart. Nobody would ever give these tickets back.
         }
+        ship.loaded = true;
         long start = System.nanoTime();
         for (ChunkPos chunk : ship.chunks()) {
             host.getChunkSource().addRegionTicket(TICKET, chunk, TICKET_DISTANCE, ship.ticket, true);
@@ -210,6 +217,7 @@ public final class ServerShips {
     /** Lets the plot unload; its blocks stay on disk. A ship in flight stops first: nothing aboard would go along any more. */
     public void unload(ServerShip ship) {
         land(ship);
+        ship.loaded = false;
         for (ChunkPos chunk : ship.chunks()) {
             host.getChunkSource().removeRegionTicket(TICKET, chunk, TICKET_DISTANCE, ship.ticket, true);
         }
@@ -308,15 +316,22 @@ public final class ServerShips {
         if (ships.get(ship.id) != ship || ship.removal != null) {
             return "this ship is gone"; // Or on its way out: nobody sees it any more.
         }
-        String closed = whyNoLaunch(ship.world);
+        String closed = openFleet(ship.world);
         return closed != null ? closed : fleets.get(ship.world).launch(ship, course);
     }
 
     /** What would stop any launch in this dimension now, or null. Asked before somebody builds a ship for nothing. */
     @Nullable
     String whyNoLaunch(ResourceKey<Level> dimension) {
+        String closed = openFleet(dimension);
+        return closed != null ? closed : fleets.get(dimension).whyNoLaunch();
+    }
+
+    @Nullable
+    private String openFleet(ResourceKey<Level> dimension) {
         try {
-            return fleets.computeIfAbsent(dimension, world -> new ShipFleet()).whyNoLaunch();
+            fleets.computeIfAbsent(dimension, world -> new ShipFleet());
+            return null;
         } catch (LinkageError | IllegalStateException | UnsupportedOperationException missing) { // No library for this machine, or an old one.
             NeutronShips.LOGGER.error("The ship engine cannot start", missing);
             return "the ship engine cannot start: " + missing.getMessage();
@@ -327,6 +342,42 @@ public final class ServerShips {
     public boolean steer(ServerShip ship, Course course) {
         ShipFleet fleet = fleets.get(ship.world);
         return fleet != null && fleet.steer(ship, course);
+    }
+
+    /** Our ships as weapons see them. */
+    public ShipsForWeapons forWeapons() {
+        return targets;
+    }
+
+    /** These blocks have been taken out of the level. Which of them it ever had, the engine knows best. */
+    void tellEngine(ServerShip ship, List<BlockPos> gone) {
+        ShipFleet fleet = fleets.get(ship.world);
+        if (fleet != null) {
+            fleet.damage(ship, gone);
+        }
+    }
+
+    boolean push(ServerShip ship, Vec3 hostPoint, Vec3 worldImpulse) {
+        ShipFleet fleet = fleets.get(ship.world);
+        return fleet != null && fleet.push(ship, hostPoint, worldImpulse);
+    }
+
+    /** All shots of a tick together, before the engine moves on. Those at a ship that was unloaded since wait until it is back. */
+    private void dropLoose() {
+        for (ServerShip ship : ships.values()) {
+            if (!ship.holes.isEmpty() && ship.loaded && ship.removal == null) {
+                List<BlockPos> holes = List.copyOf(ship.holes);
+                ship.holes.clear();
+                ship.changed();
+                ShipTargets.dropLoose(ship, holes);
+            }
+        }
+    }
+
+    /** A ship of which hardly a block is left ends in the engine, and is taken out of the game with its last blocks. */
+    private void applyDamage(ShipFleet fleet) {
+        fleet.takeBrokenOff().forEach(ShipTargets::breakOff);
+        fleet.takeEnded().forEach(this::remove);
     }
 
     /** Takes the ship out of the engine, if it is in it. It stands where it is. */
@@ -343,8 +394,11 @@ public final class ServerShips {
     }
 
     private void advance() {
+        long start = System.nanoTime();
+        dropLoose();
+        long loose = System.nanoTime();
         for (ShipFleet fleet : fleets.values()) {
-            String failure = fleet.step();
+            String failure = fleet.step(ships.values(), tick());
             if (failure != null) {
                 server.getPlayerList().getPlayers().stream().filter(player -> server.getPlayerList().isOp(player.getGameProfile()))
                     .forEach(player -> player.sendSystemMessage(Component.literal(failure)));
@@ -353,6 +407,9 @@ public final class ServerShips {
         for (ServerShip ship : ships.values()) {
             advance(ship);
         }
+        long moved = System.nanoTime();
+        fleets.values().forEach(this::applyDamage);
+        spent = new Spent(loose - start, moved - loose, System.nanoTime() - moved);
         players.values().removeIf(ShipPlayer::isGone);
         List.copyOf(players.values()).forEach(ShipPlayer::tick);
         EntityTraffic.tick(this);
@@ -449,6 +506,7 @@ public final class ServerShips {
         ServerShip ship = add(saved.id, saved.world, saved.size, saved.pose);
         ship.trial = saved.trial;
         ship.cargo.load(saved.cargo);
+        Arrays.stream(saved.holes).mapToObj(BlockPos::of).forEach(ship.holes::add);
         ship.removal = saved.removing ? new ShipRemoval(ship, saved.emptied) : null;
         if (!saved.emptied) {
             load(ship);
@@ -465,13 +523,13 @@ public final class ServerShips {
     }
 
     /** What is known of a ship before its plot is loaded. The plot of one that has been emptied is never loaded again. */
-    record Saved(int id, ResourceKey<Level> world, Vec3i size, ShipPose pose, boolean trial, boolean removing, boolean emptied, ListTag cargo) {
+    record Saved(int id, ResourceKey<Level> world, Vec3i size, ShipPose pose, boolean trial, boolean removing, boolean emptied, ListTag cargo, long[] holes) {
         static Saved read(CompoundTag tag) {
             int[] size = tag.getIntArray("Size");
             return new Saved(
                 tag.getInt("Id"), ResourceKey.create(Registries.DIMENSION, ResourceLocation.parse(tag.getString("World"))),
                 new Vec3i(size[0], size[1], size[2]), readPose(tag), tag.getBoolean("Trial"), tag.getBoolean("Removing"),
-                tag.getBoolean("Emptied"), tag.getList("Cargo", Tag.TAG_COMPOUND)
+                tag.getBoolean("Emptied"), tag.getList("Cargo", Tag.TAG_COMPOUND), tag.getLongArray("Holes")
             );
         }
     }
@@ -534,6 +592,9 @@ public final class ServerShips {
                 }
                 if (!ship.cargo.isEmpty()) {
                     entry.put("Cargo", ship.cargo.save());
+                }
+                if (!ship.holes.isEmpty()) {
+                    entry.putLongArray("Holes", ship.holes.stream().mapToLong(BlockPos::asLong).toArray());
                 }
                 entry.putIntArray("Size", new int[] {ship.size.getX(), ship.size.getY(), ship.size.getZ()});
                 ShipPose pose = ship.pose();

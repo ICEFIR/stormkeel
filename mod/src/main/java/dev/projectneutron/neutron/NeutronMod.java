@@ -2,12 +2,15 @@ package dev.projectneutron.neutron;
 
 import dev.projectneutron.neutron.block.NeutronBlocks;
 import dev.projectneutron.neutron.block.OrnamentBlock;
+import dev.projectneutron.neutron.block.StillWater;
 import dev.projectneutron.neutron.block.Turbines;
 import dev.projectneutron.neutron.block.line.LineMovement;
 import dev.projectneutron.neutron.command.NeutronCommands;
 import dev.projectneutron.neutron.compat.SableShips;
 import dev.projectneutron.neutron.compat.Ships;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
+import dev.projectneutron.neutron.flora.FaeDecor;
+import dev.projectneutron.neutron.flora.FaeFlora;
 import dev.projectneutron.neutron.gametest.NeutronGameTests;
 import dev.projectneutron.neutron.item.NeutronItems;
 import dev.projectneutron.neutron.module.BodyWork;
@@ -40,6 +43,8 @@ public final class NeutronMod {
         Combat.register(modEventBus, container);
         NeutronBlocks.register(modEventBus);
         NeutronItems.register(modEventBus);
+        FaeFlora.register(modEventBus);
+        FaeDecor.register(modEventBus);
         LineMovement.register();
         OrnamentBlock.registerMovement();
         modEventBus.addListener(NeutronNetworking::registerPayloads);
@@ -56,6 +61,7 @@ public final class NeutronMod {
         NeoForge.EVENT_BUS.addListener((ServerStoppedEvent event) -> Turbines.clear());
         NeoForge.EVENT_BUS.addListener(NeutronCommands::onRegisterCommands);
         NeoForge.EVENT_BUS.addListener(BodyWork::onLevelTick);
+        NeoForge.EVENT_BUS.addListener(StillWater::onFall);
         NeoForge.EVENT_BUS.addListener((AddReloadListenerEvent event) -> {
             Machines.listeners().forEach(event::addListener);
         });

@@ -1,0 +1,24 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "PPP",
+    "SNS",
+    "PPP"
+  ],
+  "key": {
+    "P": {
+      "item": "neutron:pearl_slab"
+    },
+    "S": {
+      "item": "neutron:pearl_upright_slab"
+    },
+    "N": {
+      "item": "minecraft:gold_nugget"
+    }
+  },
+  "result": {
+    "id": "neutron:pearl_railing",
+    "count": 8
+  }
+}

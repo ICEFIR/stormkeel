@@ -1,0 +1,20 @@
+{
+  "values": [
+    {
+      "id": "#minecraft:sand",
+      "required": false
+    },
+    {
+      "id": "neutron:pearl",
+      "required": false
+    },
+    {
+      "id": "neutron:white_ceramic",
+      "required": false
+    },
+    {
+      "id": "neutron:gilded_ceramic",
+      "required": false
+    }
+  ]
+}
