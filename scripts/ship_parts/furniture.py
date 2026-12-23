@@ -30,6 +30,7 @@ FURNITURE: dict[str, Piece] = {
     "minecraft:brewing_stand": Piece({f"has_bottle_{n}": NO for n in range(3)}, (((1, 15), (1, 15), (0, 2)), ((7, 9), (7, 9), (2, 14))), tile="gilt"),
     "minecraft:chiseled_bookshelf": Piece({"facing": SIDES} | {f"slot_{n}_occupied": NO for n in range(6)}, CUBE),
     "minecraft:white_carpet": Piece({}, ((ALL, ALL, (0, 1)),), "floor", "canvas"),
+    "minecraft:ladder": Piece({"facing": SIDES, "waterlogged": ("false",)}, ((ALL, (13, 16), ALL),), "back", "timber"),
     "minecraft:potted_fern": POT, "minecraft:potted_red_tulip": POT,
     "neutron:rune_plate": Piece({"sign": ("bell", "flame", "gear", "helm", "keep", "mountain", "pickaxe", "shield"), "lit": NO,
                                  "orientation": (*(f"{side}_up" for side in SIDES), *(f"up_{side}" for side in SIDES))}, CUBE, tile="iron_plate"),
