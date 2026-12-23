@@ -213,6 +213,16 @@ final class MachineBody {
         return moving(ship, now, ship, at(foot.values(machine, tick + ticks)));
     }
 
+    /** As it is now, and nothing goes anywhere. */
+    List<Moving> still(Pose ship) {
+        return moving(ship, now, ship, now);
+    }
+
+    /** Whether nothing of it is solid. */
+    boolean empty() {
+        return groups.isEmpty();
+    }
+
     /** As if one joint went to a place at once and nothing else moved. */
     List<Moving> kick(Pose ship, String joint, double goal) {
         Map<Integer, Double> then = new HashMap<>(joints);

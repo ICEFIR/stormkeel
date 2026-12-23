@@ -17,6 +17,7 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Pose;
@@ -307,6 +308,76 @@ public final class MachineGameTests {
         }).thenSucceed();
     }
 
+    /** Only a deep shaft is near. A place without ground under it is no place, so the press waits on until there is a room. */
+    @GameTest(template = "empty", batch = "machine_shaft", timeoutTicks = 400)
+    public static void nobodyIsPutIntoAShaft(GameTestHelper helper) {
+        waitsForARoom(helper, true);
+    }
+
+    /** Two people stand on a narrow perch from which a ram pushes them both at once, and there is no other ground. Each holds it for their second, not for ever, and another machine still finds a place for whoever is in its way. */
+    @GameTest(template = "empty", batch = "machine_perch", timeoutTicks = 300)
+    public static void twoOnAPerchDoNotHoldAMachineForEver(GameTestHelper helper) {
+        MachineFootEntity foot = machine(helper);
+        ServerLevel level = helper.getLevel();
+        ResourceLocation push = block("perch", "[5, 10, 3]", "[8.75, 13, 9]", 0, 1), ram = block("ram", "[0.5, 0, -1]", "[1, 3, 1]", 0, 4), wall = block("wall", "[-1, 0, -1]", "[-0.5, 3, 1]", 0, 0);
+        write(foot, tag -> tag.putString("machine", push.toString()));
+        BlockPos at = foot.getBlockPos();
+        BlockPos.betweenClosed(at.offset(9, 9, 5), at.offset(9, 9, 7)).forEach(p -> level.setBlockAndUpdate(p, Blocks.STONE.defaultBlockState()));
+        MachineFootEntity moves = foot(level, at.offset(-9, 0, -9), ram);
+        foot(level, at.offset(-6, 0, -9), wall);
+        someone(helper, foot, new Vec3(9, 10, 5.6));
+        someone(helper, foot, new Vec3(9, 10, 6.4));
+        someone(helper, foot, new Vec3(-7.5, 0, -9));
+        helper.startSequence().thenExecuteAfter(5, () -> {
+            helper.assertTrue(foot.send(Machines.get(level, push), "block", 1, 1) && moves.send(Machines.get(level, ram), "block", 4, 0.05), "both must slide");
+        }).thenExecuteAfter(10, () -> helper.assertTrue(foot.waiting() && under(foot, "block") < 0.01, "it must wait for them first")).thenExecuteAfter(120, () -> {
+            helper.assertTrue(under(foot, "block") > 0.99, "it must go on after a while, not stand at " + under(foot, "block"));
+            helper.assertTrue(under(moves, "block") > 3.99, "the other machine must go on too, not stand at " + under(moves, "block"));
+        }).thenSucceed();
+    }
+
+    /** A player jumps from a sled at rest. Then it goes and takes them along under a hammer that comes down. The server has to know that they jumped from it, or it would find nobody in the way. */
+    @GameTest(template = "empty", batch = "machine_player_jump", timeoutTicks = 100)
+    public static void theServerKnowsFromWhatAPlayerHasJumped(GameTestHelper helper) {
+        MachineFootEntity foot = machine(helper);
+        ServerLevel level = helper.getLevel();
+        ResourceLocation id = ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, "gametest_hammer");
+        Machines.learn(id, """
+            {"foot": [0, 0, 0], "parts": [{"name": "base", "parent": null, "mesh": "base", "hinge": [0, 0, 0]},
+              {"name": "head", "parent": "base", "mesh": "base", "hinge": [0, 0, 0], "axis": [0, 1, 0], "slide": [-3, 0]}],
+             "boxes": [{"part": "head", "from": [3.4, 4, -2], "to": [8, 5, 2]}]}""", "");
+        MachineFootEntity hammer = foot(level, foot.getBlockPos().offset(-9, 0, 6), id);   // it starts 0.4 before the middle of where the sled goes
+        ServerPlayer player = SubLevelGameTests.joinWithRecordedPackets(level);
+        whenOver(helper, () -> level.getServer().getPlayerList().remove(player));
+        Consumer<Double> stand = up -> {
+            player.setPos(Vec3.atBottomCenterOf(foot.getBlockPos()).add(-6, 1 + up, 6));
+            player.setOnGround(up == 0);
+        };
+        stand.accept(0.0);
+        helper.startSequence().thenExecuteFor(5, () -> stand.accept(0.0)).thenExecuteFor(2, () -> stand.accept(0.4)).thenExecute(() -> {
+            helper.assertTrue(!foot.waiting() && !hammer.waiting(), "nothing moves yet");
+            send(helper, foot, "sled", 1, 1);
+            helper.assertTrue(hammer.send(Machines.get(level, id), "head", -2.9, 2.9), "it must come down");
+        }).thenExecuteAfter(2, () -> helper.assertTrue(hammer.waiting() && foot.waiting(), "both must wait for who is taken under the hammer")).thenSucceed();
+    }
+
+    /** A machine that is just there in the next tick waits its second like any other before anybody is put aside. */
+    @GameTest(template = "empty", batch = "machine_leap", timeoutTicks = 100)
+    public static void aLeapWaitsItsSecondToo(GameTestHelper helper) {
+        MachineFootEntity foot = machine(helper);
+        ServerLevel level = helper.getLevel();
+        ResourceLocation leap = block("leap", "[5, 0, -1]", "[7, 2, 1]", -10, 0);
+        MachineFootEntity far = foot(level, foot.getBlockPos().offset(0, 0, 9), leap);
+        ArmorStand one = someone(helper, foot, new Vec3(-4, 0, 9));
+        helper.startSequence().thenExecuteAfter(5, () -> helper.assertTrue(far.send(Machines.get(level, leap), "block", -10, 10), "it must leap")).thenExecuteAfter(15, () -> {
+            helper.assertTrue(far.waiting() && under(far, "block") > -0.01, "it must wait, not stand at " + under(far, "block"));
+            near(helper, place(foot, one), new Vec3(-4, 0, 9), "nobody is put aside before their second is over");
+        }).thenExecuteAfter(20, () -> {
+            helper.assertTrue(under(far, "block") < -9.99, "then it must be there, not at " + under(far, "block"));
+            helper.assertTrue(place(foot, one).distanceTo(new Vec3(-4, 0, 9)) > 0.5 && Math.abs(place(foot, one).y) < 0.05, "they must be beside it, not at " + place(foot, one));
+        }).thenSucceed();
+    }
+
     /** Solid stone about the press, from so far below its floor to so far above; only the place under the press is free. */
     private static void shutIn(ServerLevel level, MachineFootEntity foot, int low, int high) {
         BlockPos under = foot.getBlockPos().offset(6, 0, 0);
@@ -334,12 +405,19 @@ public final class MachineGameTests {
     /** There is no place anywhere: the press waits on and presses nobody. Then a room opens near by, and it goes on. */
     @GameTest(template = "empty", batch = "machine_sealed", timeoutTicks = 400)
     public static void withoutAnyPlaceItWaitsUntilThereIsOne(GameTestHelper helper) {
+        waitsForARoom(helper, false);
+    }
+
+    private static void waitsForARoom(GameTestHelper helper, boolean shaft) {
         MachineFootEntity foot = machine(helper);
         ServerLevel level = helper.getLevel();
         shutIn(level, foot, -8, 13);
         BlockPos under = foot.getBlockPos().offset(6, 0, 0);
         whenOver(helper, () -> BlockPos.betweenClosed(under.above(14), under.above(72)).forEach(p -> level.setBlock(p, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS)));
         BlockPos.betweenClosed(under.above(14), under.above(72)).forEach(p -> level.setBlock(p, Blocks.STONE.defaultBlockState(), Block.UPDATE_CLIENTS));
+        if (shaft) {   // open to the air far below
+            BlockPos.betweenClosed(under.offset(3, -8, -1), under.offset(5, 6, 1)).forEach(p -> level.setBlock(p, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS));
+        }
         ArmorStand one = someone(helper, foot, new Vec3(6, 0, 0));
         helper.startSequence().thenExecuteAfter(5, () -> send(helper, foot, "press", -2.9, 0.1)).thenExecuteAfter(120, () -> {
             helper.assertTrue(foot.waiting() && under(foot, "press") > -2.2, "it must still wait");
@@ -465,7 +543,9 @@ public final class MachineGameTests {
         }).thenExecuteFor(18, () -> {
             double gap = aboardAt(aboard, one).x - 0.25 - 1 - under(aboard, "block");
             helper.assertTrue(gap > -0.12, "in the ram by " + -gap);
-            most[0] = gap;
+            if (under(aboard, "block") > 0.4) {   // from here on it touches them
+                most[0] = Math.max(most[0], gap);
+            }
         }).thenExecute(() -> {
             helper.assertTrue(under(aboard, "block") > 1.4, "it must have pushed, not stand at " + under(aboard, "block"));
             helper.assertTrue(most[0] < 0.2, "pushed " + most[0] + " too far, at " + aboardAt(aboard, one));

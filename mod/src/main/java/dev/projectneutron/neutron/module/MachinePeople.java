@@ -31,6 +31,8 @@ public final class MachinePeople {
     private static final double JUMP = 3;
     /** Nobody gets further than this on their own in a tick. */
     private static final double PUT = 1;
+    /** How far off a part's top the server may have the feet of a player who stands on it. */
+    static final double TREAD = 0.3;
 
     /** What somebody stands on or has jumped from. */
     private record Ride(MachineBody on, Moving part) {}
@@ -110,7 +112,7 @@ public final class MachinePeople {
         if (event.getEntity() instanceof Player player && player.isLocalPlayer()) {
             turned = 0;   // also if no machine may move them now
         }
-        if (!(event.getEntity() instanceof LivingEntity one) || one instanceof ServerPlayer || !counts(one)) {
+        if (!(event.getEntity() instanceof LivingEntity one) || !counts(one)) {
             return;
         }
         if (one.level().isClientSide && !(one instanceof Player player && player.isLocalPlayer())) {
@@ -119,9 +121,23 @@ public final class MachinePeople {
         List<MachineBody> about = MachineNear.about(one.level(), one.getBoundingBox());
         if (about.isEmpty()) {
             RIDERS.remove(one);
+        } else if (one instanceof ServerPlayer) {
+            see(about, one);
         } else {
             take(about, one);
         }
+    }
+
+    /** The server does not move players, but has to know as they do what they stand on or have jumped from, also while nothing moves. */
+    private static void see(List<MachineBody> about, LivingEntity one) {
+        List<Moving> parts = new ArrayList<>();
+        List<MachineBody> of = new ArrayList<>();
+        about.forEach(body -> add(parts, of, body, body.still(body.ship(false))));
+        Moving on = jumping(parts, one);
+        for (Moving part : parts) {
+            on = Moved.stands(part.to().of(part.boxes()), one.getBoundingBox(), TREAD) ? part : on;
+        }
+        note(one, on, parts, of);
     }
 
     /** At the end of their tick: where they are from the ship, to see in the next one who has moved them already. */
@@ -166,15 +182,16 @@ public final class MachinePeople {
 
     private static void take(List<MachineBody> about, LivingEntity one) {
         AABB person = one.getBoundingBox();
-        List<Pose> to = new ArrayList<>();
+        List<Pose> to = new ArrayList<>(), from = new ArrayList<>();
         List<Moving> parts = new ArrayList<>();
         List<MachineBody> of = new ArrayList<>();   // of each part its machine
         boolean ships = false;
         for (MachineBody body : about) {
-            Pose now = body.ship(false), from = shipOf(body, about, one);
-            ships |= !from.equals(now);
+            Pose now = body.ship(false), before = shipOf(body, about, one);
+            ships |= !before.equals(now);
+            from.add(before);
             to.add(now);
-            add(parts, of, body, body.moving(from, now));
+            add(parts, of, body, body.moving(before, now));
         }
         Moving under = MachineBody.under(parts, person);
         if (under == null && onDeck(about, one)) {   // the ship moves them later in this tick; until then all is as it was
@@ -188,7 +205,8 @@ public final class MachinePeople {
                 add(parts, of, body, body.moving(before, before));
             }
         }
-        Moving with = rides(one, parts, of);
+        Moving with = rides(one, parts);
+        note(one, with, parts, of);
         if (!ships && about.stream().noneMatch(MachineBody::moves)) {
             return;
         }
@@ -201,8 +219,8 @@ public final class MachinePeople {
         if (moved.lengthSqr() > 0) {
             one.setPos(feet.add(moved));
         }
-        if (with != null && ships) {
-            TAKEN.put(one, one.tickCount);
+        if (with != null && ships && of.get(parts.indexOf(with)) instanceof MachineBody carrier && !carrier.ship(false).equals(from.get(about.indexOf(carrier)))) {
+            TAKEN.put(one, one.tickCount);   // by a part of that ship; one that stands on the ground has not taken them along with any
         }
         if (with != null) {
             float turn = yaw(with);
@@ -212,18 +230,22 @@ public final class MachinePeople {
         }
     }
 
-    /** What somebody goes along with: what they stand on, or have jumped from and are still above. `of` has the machine of each part. */
-    static @Nullable Moving rides(LivingEntity one, List<Moving> parts, List<MachineBody> of) {
-        Moving under = MachineBody.under(parts, one.getBoundingBox()), with = under != null ? under : jumping(parts, one);
+    /** What somebody goes along with: what they stand on, or have jumped from and are still above. To ask changes nothing. */
+    static @Nullable Moving rides(LivingEntity one, List<Moving> parts) {
+        Moving under = MachineBody.under(parts, one.getBoundingBox());
+        return under != null ? under : jumping(parts, one);
+    }
+
+    /** `of` has the machine of each part. */
+    private static void note(LivingEntity one, @Nullable Moving with, List<Moving> parts, List<MachineBody> of) {
         if (with == null) {
             RIDERS.remove(one);
         } else {
             RIDERS.put(one, new Ride(of.get(parts.indexOf(with)), with));
         }
-        return with;
     }
 
-    static void add(List<Moving> parts, List<MachineBody> of, MachineBody body, List<Moving> own) {
+    private static void add(List<Moving> parts, List<MachineBody> of, MachineBody body, List<Moving> own) {
         parts.addAll(own);
         own.forEach(part -> of.add(body));
     }
