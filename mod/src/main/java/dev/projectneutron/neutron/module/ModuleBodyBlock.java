@@ -32,6 +32,7 @@ import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
+import org.jetbrains.annotations.Nullable;
 
 /** The part of modules that lies in one space of the grid: felt and hit, not seen. What happens to it, its owners decide. */
 public final class ModuleBodyBlock extends BaseEntityBlock implements IWrenchable {
@@ -117,15 +118,14 @@ public final class ModuleBodyBlock extends BaseEntityBlock implements IWrenchabl
         return level.getBlockEntity(pos) instanceof ModuleBodyEntity body ? body.owners(solid) : List.of();
     }
 
+    /** Nobody without a player: a machine does not aim. */
+    private static @Nullable BodyOwner struck(BlockGetter level, BlockPos pos, @Nullable Player player, BlockHitResult click) {
+        return player != null && level.getBlockEntity(pos) instanceof ModuleBodyEntity body ? body.struck(player, click) : null;
+    }
+
     @Override
     protected ItemInteractionResult useItemOn(ItemStack stack, BlockState state, Level level, BlockPos pos, Player player, InteractionHand hand, BlockHitResult hit) {
-        for (BodyOwner owner : owners(level, pos, true)) {
-            ItemInteractionResult done = owner.bodyUsed(stack, player, hit);
-            if (done.consumesAction()) {
-                return done;
-            }
-        }
-        return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
+        return struck(level, pos, player, hit) instanceof BodyOwner owner ? owner.bodyUsed(stack, player, hit) : ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
     }
 
     @Override
@@ -139,7 +139,8 @@ public final class ModuleBodyBlock extends BaseEntityBlock implements IWrenchabl
     }
 
     private static InteractionResult wrench(UseOnContext context, boolean back) {
-        return context.getLevel().getBlockEntity(context.getClickedPos()) instanceof ModuleBodyEntity body && body.struck() instanceof BodyOwner owner ? owner.bodyWrenched(context, back) : InteractionResult.PASS;
+        BlockHitResult click = new BlockHitResult(context.getClickLocation(), context.getClickedFace(), context.getClickedPos(), context.isInside());
+        return struck(context.getLevel(), context.getClickedPos(), context.getPlayer(), click) instanceof BodyOwner owner ? owner.bodyWrenched(context, back) : InteractionResult.PASS;
     }
 
     /** The owner takes away what was hit, and with it this space. */
@@ -182,7 +183,6 @@ public final class ModuleBodyBlock extends BaseEntityBlock implements IWrenchabl
 
     @Override
     public ItemStack getCloneItemStack(BlockState state, HitResult target, LevelReader level, BlockPos pos, Player player) {
-        List<BodyOwner> owners = owners(level, pos, true);
-        return owners.isEmpty() ? ItemStack.EMPTY : owners.getFirst().bodyPicked(pos);
+        return target instanceof BlockHitResult hit && struck(level, pos, player, hit) instanceof BodyOwner owner ? owner.bodyPicked(pos) : ItemStack.EMPTY;
     }
 }

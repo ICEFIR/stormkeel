@@ -130,10 +130,10 @@ public final class ModuleBodyEntity extends BlockEntity implements BodyOwner {
         return fills.parts().entrySet().stream().filter(e -> !solid || e.getValue().solid() != 0).map(Map.Entry::getKey).map(part -> site.owner(worldPosition, part)).filter(Objects::nonNull).distinct().toList();
     }
 
-    /** Whose solid cells a click here reaches first. A ghost asks this as well, so that it shows the wing that would change. */
-    public @Nullable BodyOwner struck() {
-        List<BodyOwner> solid = owners(true);
-        return solid.isEmpty() ? null : solid.getFirst();
+    /** Whom a click here reaches, see {@link Plates#hit}. A ghost asks this as well, so that it shows the wing that would change. */
+    public @Nullable BodyOwner struck(Player player, BlockHitResult click) {
+        Part part = Plates.hit(player, worldPosition, click);
+        return part == null ? null : new LevelSite(level).owner(worldPosition, part);
     }
 
     /** Whether nothing solid is here and nobody keeps it free. */

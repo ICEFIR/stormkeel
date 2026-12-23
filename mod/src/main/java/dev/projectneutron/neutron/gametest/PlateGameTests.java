@@ -9,6 +9,7 @@ import dev.projectneutron.neutron.module.Fills;
 import dev.projectneutron.neutron.module.LevelSite;
 import dev.projectneutron.neutron.module.ModuleBodyBlock;
 import dev.projectneutron.neutron.module.ModuleBodyEntity;
+import dev.projectneutron.neutron.module.ModuleFootEntity;
 import dev.projectneutron.neutron.module.Part;
 import dev.projectneutron.neutron.module.Plate;
 import dev.projectneutron.neutron.module.PlatePlacement;
@@ -40,10 +41,13 @@ import net.minecraft.nbt.NbtIo;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -58,7 +62,9 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.level.BlockEvent;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import org.joml.Vector3d;
@@ -463,6 +469,80 @@ public final class PlateGameTests {
         helper.assertTrue(all(level, at).size() == 1 && body.fills().of(wing) != null, "a look at the sky breaks neither");
         clear(level, at);
         helper.succeed();
+    }
+
+    /**
+     * A plate and the drum of a wing stand in one space, each in cells of its own. Whichever was there first, ghost, use, wrench, pick and
+     * breaking all reach the one that is seen.
+     */
+    @GameTest(template = "empty", batch = "plate_beside_drum", timeoutTicks = 600)
+    public static void aClickReachesWhatIsSeenOfPlateAndDrum(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos at = place(helper), space = at.offset(2, 2, 3);
+        Vector3d[] corners = at(at, 3, 3, 0, 3, 2, 0, 3, 2, 4, 3, 3, 4);
+        ModuleFootEntity[] foot = new ModuleFootEntity[1];
+        Player player = helper.makeMockPlayer(GameType.SURVIVAL);
+        Vec3 low = Vec3.atLowerCornerOf(at), fromAbove = low.add(2.25, 8, 3.5), onDrum = low.add(2.25, 2.4, 3.5), fromEast = low.add(8, 2.5, 3.5), onPlate = low.add(2.9, 2.5, 3.5);
+        var steps = helper.startSequence();
+        for (boolean plateFirst : new boolean[] {true, false}) {
+            for (boolean breakPlate : new boolean[] {true, false}) {
+                String what = (plateFirst ? "plate" : "drum") + " first, ";
+                Runnable plate = () -> built(helper, Plates.place(level, at.offset(2, 2, 2), corners, Plate.STEPS[0], BuildingBlocks.RIVETED_IRON.get().defaultBlockState()), what + "the plate");
+                steps.thenExecute(() -> {
+                    clear(level, at);
+                    stone(level, at.offset(2, 2, -1));
+                    stone(level, at.offset(2, 2, 4));
+                    stone(level, at.north());
+                    if (plateFirst) {
+                        plate.run();
+                    }
+                    foot[0] = ModuleGameTests.foot(level, at, Direction.SOUTH);
+                }).thenWaitUntil(() -> ModuleGameTests.at(helper, foot[0], 0, what + "the drum")).thenExecute(() -> {
+                    if (!plateFirst) {
+                        plate.run();
+                    }
+                }).thenExecuteAfter(2, () -> {
+                    ModuleBodyEntity body = (ModuleBodyEntity) level.getBlockEntity(space);
+                    List<Part> parts = List.copyOf(body.fills().parts().keySet());
+                    helper.assertTrue(parts.size() == 2 && (parts.getFirst().number() < 0) == plateFirst, what + "both must be here in this order: " + parts);
+                    BlockState state = level.getBlockState(space);
+                    ItemStack row = new ItemStack(NeutronBlocks.FIORWING_ROW.get(), 3), plates = new ItemStack(NeutronItems.ARMOR_PLATE.get());
+
+                    BlockHitResult click = look(level, player, fromEast, onPlate, space);
+                    helper.assertTrue(body.struck(player, click) == level.getBlockEntity(parts.get(plateFirst ? 0 : 1).owner()), what + "a ghost must not show the wing behind a plate");
+                    helper.assertTrue(!state.useItemOn(row, level, player, InteractionHand.MAIN_HAND, click).consumesAction() && foot[0].wing().rows(false) == 0, what + "a row on the plate must build nothing");
+                    helper.assertTrue(wrenched(level, player, click) == InteractionResult.PASS, what + "a wrench on the plate must not turn the wing");
+                    helper.assertTrue(state.getCloneItemStack(click, level, space, player).is(NeutronItems.ARMOR_PLATE.get()), what + "the plate must be picked");
+
+                    click = look(level, player, fromAbove, onDrum, space);
+                    helper.assertTrue(body.struck(player, click) == foot[0], what + "a ghost must show the wing whose drum is seen");
+                    helper.assertTrue(state.getCloneItemStack(click, level, space, player).is(NeutronBlocks.FAE_FOOT.get().asItem()), what + "the drum must be picked");
+                    helper.assertTrue(wrenched(level, player, click).consumesAction(), what + "a wrench must reach the drum");
+                }).thenWaitUntil(() -> ModuleGameTests.at(helper, foot[0], 0, what + "turned by the wrench")).thenExecute(() -> {
+                    BlockHitResult click = look(level, player, fromAbove, onDrum, space);
+                    ItemStack row = new ItemStack(NeutronBlocks.FIORWING_ROW.get(), 3);
+                    helper.assertTrue(level.getBlockState(space).useItemOn(row, level, player, InteractionHand.MAIN_HAND, click).consumesAction() && foot[0].wing().rows(false) == 1 && row.getCount() == 2, what + "a row on the drum must be built");
+
+                    look(level, player, breakPlate ? fromEast : fromAbove, breakPlate ? onPlate : onDrum, space);
+                    level.getBlockState(space).onDestroyedByPlayer(level, space, player, true, Fluids.EMPTY.defaultFluidState());
+                    boolean drum = level.getBlockEntity(at) instanceof ModuleFootEntity;
+                    helper.assertTrue(all(level, at).isEmpty() == breakPlate && drum == breakPlate, what + "only the " + (breakPlate ? "plate" : "drum") + " must break, plates left " + all(level, at).size() + ", drum left " + drum);
+                });
+            }
+        }
+        steps.thenExecute(() -> clear(level, at)).thenSucceed();
+    }
+
+    /** Lets a player look from one place at another and says what they would click in this space. */
+    private static BlockHitResult look(ServerLevel level, Player player, Vec3 from, Vec3 to, BlockPos space) {
+        player.moveTo(from.x, from.y - player.getEyeHeight(), from.z);
+        player.lookAt(EntityAnchorArgument.Anchor.EYES, to);
+        return level.getBlockState(space).getShape(level, space).clip(from, from.add(to.subtract(from).scale(2)), space);
+    }
+
+    private static InteractionResult wrenched(ServerLevel level, Player player, BlockHitResult click) {
+        BlockState state = level.getBlockState(click.getBlockPos());
+        return ((ModuleBodyBlock) state.getBlock()).onWrenched(state, new UseOnContext(level, player, InteractionHand.MAIN_HAND, ItemStack.EMPTY, click));
     }
 
     /** Ten plates in a row that lose all blocks but the first, and a ring that leads to no block: none of them holds another up. */

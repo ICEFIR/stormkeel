@@ -4,6 +4,8 @@ import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
 import java.util.ArrayList;
 import java.util.List;
+import net.minecraft.core.Direction;
+import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import org.jetbrains.annotations.Nullable;
@@ -85,6 +87,12 @@ public record Fill(long solid, long claimed, int weight) {
 
     Fill turned(Lie before, Lie now) {
         return before.equals(now) ? this : new Fill(turned(solid, before, now), turned(claimed, before, now), weight);
+    }
+
+    /** The cell behind a point on its side, both seen from the space's lower corner. */
+    static long cell(Vec3 point, Direction side) {
+        Vec3 in = point.subtract(Vec3.atLowerCornerOf(side.getNormal()).scale(0.01)).scale(4);
+        return 1L << Math.clamp((int) Math.floor(in.x), 0, 3) + 4 * Math.clamp((int) Math.floor(in.y), 0, 3) + 16 * Math.clamp((int) Math.floor(in.z), 0, 3);
     }
 
     static VoxelShape shape(long cells) {

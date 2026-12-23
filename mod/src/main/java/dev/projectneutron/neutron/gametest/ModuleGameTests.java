@@ -95,7 +95,7 @@ public final class ModuleGameTests {
         return foot.offset(0, (int) Math.round(row < 0 ? -up : up), (int) Math.round(2 - along * Math.cos(Math.toRadians(15))));
     }
 
-    private static ModuleFootEntity foot(ServerLevel level, BlockPos at, Direction out) {
+    static ModuleFootEntity foot(ServerLevel level, BlockPos at, Direction out) {
         BlockState state = NeutronBlocks.FAE_FOOT.get().defaultBlockState().setValue(ModuleFootBlock.FACING, out);
         level.setBlock(at, state, Block.UPDATE_ALL);
         state.getBlock().setPlacedBy(level, at, state, null, ItemStack.EMPTY);
@@ -147,7 +147,7 @@ public final class ModuleGameTests {
         return count;
     }
 
-    private static void at(GameTestHelper helper, ModuleFootEntity foot, double opened, String when) {
+    static void at(GameTestHelper helper, ModuleFootEntity foot, double opened, String when) {
         helper.assertTrue(foot.wing().settled() && Math.abs(foot.wing().opened(0) - opened) < 1e-9, when + ": opened " + foot.wing().opened(0) + ", at rest with its body " + foot.wing().settled() + ", stuck at " + foot.wing().stuck());
     }
 
@@ -427,8 +427,9 @@ public final class ModuleGameTests {
             Map<Part, Fill> parts = level.getBlockEntity(shared) instanceof ModuleBodyEntity body ? body.fills().parts() : Map.of();
             helper.assertTrue(parts.size() == 2 && parts.values().iterator().next().solid() == 0 && parts.get(new Part(growing.getBlockPos(), 1)).solid() != 0, "the first only keeps cells free, the second is solid: " + parts);
         }).thenExecute(() -> {
-            helper.assertTrue(((ModuleBodyEntity) level.getBlockEntity(shared)).struck() == growing, "a ghost must show the one that is solid");
             Player player = helper.makeMockPlayer(GameType.CREATIVE);
+            BlockHitResult click = new BlockHitResult(Vec3.atCenterOf(shared), Direction.UP, shared, false);
+            helper.assertTrue(((ModuleBodyEntity) level.getBlockEntity(shared)).struck(player, click) == growing, "a ghost must show the one that is solid");
             BlockState state = level.getBlockState(shared);
             state.onDestroyedByPlayer(level, shared, player, true, state.getFluidState());
             helper.assertTrue(growing.wing().rows(false) == 2 && opening.wing().rows(false) == 8 && opening.wing().tip(false), "and the click must reach it");
