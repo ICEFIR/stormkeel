@@ -104,7 +104,7 @@ class Canvas:
                 edge = x in (row[0], row[-1])
                 step = 3 - (t > 0.45) - (t > 0.8) + (t < 0.2) + shade - (x == row[-1] and len(row) > 2) + (x == row[0] and len(row) > 2)
                 color = _ink(ramp, max(0, step))
-                if rim and (t < 0.13 or t < 0.42 and edge):
+                if rim and (y == max(0, round(tip[1])) or t < 0.3 and x == (row[0] if tip[0] <= 8 else row[-1])):
                     color = _ink("gold", 3 if x == row[0] else 2)
                 up = foot[1] - y - 0.5
                 if up < warm:
@@ -119,24 +119,24 @@ class Canvas:
 
 
 def fan(ramp: str, rim: bool = False, warm: float = 0) -> list[list[Pixel]]:
-    """Three slender petals side by side with air between their tips, and two low ones behind; 14 wide and 13 high."""
+    """Five slender petals, 14 wide and 13 high. The middle one is low, so that a small heart shows between the two tall ones."""
     c = Canvas()
-    for tip, foot, wide, shade in (((4.9, 6), (7, 13), 3, -2), ((11.1, 6), (9, 13), 3, -2), ((2, 2.6), (6, 13), 3.6, 0), ((14, 2.6), (10, 13), 3.6, 0), ((8, 0), (8, 13), 4.4, 0)):
+    for tip, foot, wide, shade in (((1.6, 3.4), (6, 13), 3.2, -1), ((14.4, 3.4), (10, 13), 3.2, -1), ((4.9, 0), (6.8, 13), 3.8, 0), ((11.1, 0), (9.2, 13), 3.8, 0), ((8, 5.6), (8, 13), 3.4, 1)):
         c.blade(ramp, tip, foot, wide, shade, rim, warm)
     return c.g
 
 
 def small(ramp: str, rim: bool = False) -> list[list[Pixel]]:
-    """Four small pictures of 8 by 8: a cup of three petals from outside and inside, an open star, and one petal alone."""
+    """Four small pictures of 8 by 8: a cup of three petals from outside and inside, an open star, and a blossom five wide."""
     out = Canvas()
     for left, warm in ((0, 0.0), (8, 5.0)):
-        for tip, foot, wide, shade in (((1, 1.6), (3, 7), 2.6, -1), ((7, 1.6), (5, 7), 2.6, -1), ((4, 0), (4, 7), 3.6, 0)):
+        for tip, foot, wide, shade in (((1.6, 0), (3, 7), 2.8, 0), ((6.4, 0), (5, 7), 2.8, 0), ((4, 2.6), (4, 7), 2.4, 1)):
             out.blade(ramp, (left + tip[0], tip[1]), (left + foot[0], foot[1]), wide, shade, rim, warm)
         out.dots("leaf", 2, *((left + x, 7) for x in (2, 3, 4, 5)))
     for k, (x, y) in enumerate(((3, 8), (4, 8), (3, 9), (4, 9), (3, 10), (4, 10), (3, 13), (4, 13), (3, 14), (4, 14), (3, 15), (4, 15))):
         out.dots(ramp, 4 if y in (8, 15) else 3, (x, y)).dots(ramp, 4 if y in (8, 15) else 3, (y - 8, x + 8))
     out.dots(ramp, 2, (2, 10), (5, 10), (2, 13), (5, 13)).dots("heart", 2, (3, 11), (4, 11), (3, 12), (4, 12))
-    return out.blade(ramp, (12, 8), (12, 16), 4, 0, rim).g
+    return out.dots(ramp, 4, (11, 9), (9, 11), (13, 11), (11, 13)).dots(ramp, 3, (10, 10), (12, 10), (10, 12), (12, 12), (11, 10), (10, 11), (12, 11), (11, 12)).dots("heart", 2, (11, 11)).g
 
 
 def leaf_fan(rim: bool = False) -> list[list[Pixel]]:
@@ -285,7 +285,7 @@ class Sheet(NamedTuple):
     long: float
     front: tuple[str, float, float]   # picture on the outer or upper side, and where in it the part begins
     back: tuple[str, float, float]
-    lean: float = 0          # degrees its tip leans outwards, or rises if it lies: 0, 22.5 or 45
+    lean: float = 0          # degrees its tip leans outwards, or rises if it lies: 0, 22.5 or 45; less than 0 leans inwards
     lies: bool = False       # starts out flat on the ground instead of upright
     diagonal: bool = False   # stands on the corner instead of the side; such a sheet cannot lean
     quarter: int = 0
@@ -312,6 +312,8 @@ def _sheet(b: Sheet, colour: str) -> tuple[Json, set[str]]:
     out: Json = {}
     for side, (skin, u, v) in faces.items():
         uv, spin = [u, v, u + b.wide, v + b.long], 0
+        if side in ("south", "down"):   # mirrored, so that both sides have one outline
+            uv[0], uv[2] = uv[2], uv[0]
         if side == "up":
             spin = 90 * b.quarter
         elif side == "down":
@@ -357,6 +359,8 @@ def _uv(b: Box, side: str) -> tuple[list[float], int]:
     start = lambda width: 8 - math.ceil(width / 2)
     if b.way == "all":
         (x0, y0, z0), (x1, y1, z1) = b.lo, b.hi
+        inside = lambda a, b: (a, b) if 0 <= a and b <= 16 else (a % 16, a % 16 + b - a) if a % 16 + b - a <= 16 else (16 - (b - a), 16)   # parts that reach out of their block
+        (x0, x1), (z0, z1) = inside(x0, x1), inside(z0, z1)
         return {"up": [x0, z0, x1, z1], "down": [x0, 16 - z1, x1, 16 - z0], "north": [16 - x1, 16 - y1, 16 - x0, 16 - y0], "south": [x0, 16 - y1, x1, 16 - y0],
                 "west": [z0, 16 - y1, z1, 16 - y0], "east": [16 - z1, 16 - y1, 16 - z0, 16 - y0]}[side], 0
     if b.way == "up":
@@ -436,7 +440,7 @@ def _petals(at: Point, out: float, long: float, wide: float = 14, **more: Any) -
 
 
 def _cup(x: float, z: float, y: float) -> list[Part]:
-    return [*sheets((x, y, z), 1.2, 8, 8, ("small", 0, 0), ("small", 8, 0), lean=22.5), up((x - 1, x + 1), (y + 1, y + 5), (z - 1, z + 1), "heart")]
+    return [*sheets((x, y, z), 1.2, 8, 8, ("small", 0, 0), ("small", 8, 0), lean=22.5), up((x - 1, x + 1), (y + 1, y + 6), (z - 1, z + 1), "heart")]
 
 
 def low() -> list[Part]:
@@ -452,14 +456,14 @@ def _stalk(top: float) -> list[Part]:
 
 
 def tall() -> list[Part]:
-    return [*_stalk(18), *sheets((8, 17, 8), 1, 14, 5, ("leaves", 1, 0), lean=45), up((5, 11), (18, 19), (5, 11), "stem"),
-            *_petals((8, 18, 8), 2.6, 13, lean=22.5), *_petals((8, 18.5, 8), 3, 13, 6, diagonal=True), up((7, 9), (19, 27), (7, 9), "heart")]
+    return [*_stalk(18), *sheets((8, 17, 8), 1.5, 6, 6, ("leaves", 5, 0), lean=45), up((5, 11), (18, 19), (5, 11), "gold"),
+            *_petals((8, 18, 8), 2.6, 13, lean=22.5), *_petals((8, 18, 8), 3.4, 9, 6, diagonal=True), up((7, 9), (19, 27), (7, 9), "heart")]
 
 
 def queen() -> list[Part]:
     """Broader and more open than the others: two leaning rings one in the other, and a collar of gold."""
-    return [*_stalk(17), up((6, 10), (15, 16), (6, 10), "gold"), *sheets((8, 16.5, 8), 1, 14, 5, ("leaves", 1, 0), lean=45), up((4, 12), (18, 19), (4, 12), "stem"),
-            *_petals((8, 18, 8), 4, 13, lean=22.5), *_petals((8, 18.5, 8), 4, 13, 6, diagonal=True), up((7, 9), (19, 27), (7, 9), "heart")]
+    return [*_stalk(17), up((6, 10), (15, 16), (6, 10), "gold"), *sheets((8, 16.5, 8), 1.5, 6, 6, ("leaves", 5, 0), lean=45), up((5, 11), (18, 19), (5, 11), "gold"),
+            *_petals((8, 18, 8), 3.2, 13, lean=22.5), *_petals((8, 18, 8), 4, 9, 6, diagonal=True), up((7, 9), (19, 27), (7, 9), "heart")]
 
 
 def lily(form: str) -> list[Part]:
@@ -467,8 +471,9 @@ def lily(form: str) -> list[Part]:
     if form == "pad":
         return [leaf("pad")]
     if form == "bud":
-        return [leaf("pad_small"), up((7, 9), (0, 7), (7, 9), "stem"), *sheets((8, 6, 8), 2, 6, 8, ("leaves", 5, 0)), *sheets((8, 7, 8), 1.6, 4, 8, ("small", 10, 8), diagonal=True), up((6.5, 9.5), (7, 12), (6.5, 9.5), "stem")]
-    return [leaf("pad"), *_petals((8, 0.8, 8), 1, 9, lies=True, lean=22.5), *_petals((8, 0.8, 8), 2.4, 9, 12, lean=45), *_petals((8, 0.8, 8), 2.6, 8, 8, diagonal=True), up((7, 9), (0.5, 6), (7, 9), "heart")]
+        return [leaf("pad_small"), up((7, 9), (0, 7), (7, 9), "stem"), *sheets((8, 5, 8), 3.9, 6, 7, ("leaves", 5, 0), lean=-22.5),
+                *sheets((8, 6, 8), 3, 4, 9, ("petals", 3, 0), lean=-22.5), *sheets((8, 6, 8), 2.4, 4, 7, ("petals", 3, 0), diagonal=True)]
+    return [leaf("pad"), *_petals((8, 0.8, 8), 1, 9, lies=True, lean=22.5), *_petals((8, 0.8, 8), 2.4, 9, 12, lean=45), *_petals((8, 0.8, 8), 2.8, 6, 6, diagonal=True), up((7, 9), (0.5, 7), (7, 9), "heart")]
 
 
 def _star(x: float, y: float) -> list[Part]:
@@ -506,18 +511,25 @@ def bough(part: str) -> list[Part]:
 
 
 def _blossom(x: float, y: float, z: float) -> list[Part]:
-    """An open star lying on the leaves, with its heart."""
-    star = ("small", 0, 8)
-    return [Sheet((x, y + 0.3, z), -4, 8, 8, star, star, lies=True), up((x - 0.75, x + 0.75), (y, y + 1.2), (z - 0.75, z + 0.75), "heart")]
+    """An open blossom lying on the leaves, with its heart."""
+    look = ("small", 9, 9)
+    return [Sheet((x, y + 0.3, z), -2.5, 5, 5, look, look, lies=True), up((x - 0.5, x + 0.5), (y, y + 1.2), (z - 0.5, z + 0.5), "heart")]
+
+
+def _rim_blossom(out: float, y: float, along: float, quarter: int) -> list[Part]:
+    """A blossom on the edge of a crown, looking outwards; `along` moves it sideways."""
+    look = ("small", 9, 9)
+    heart = up((7.5 + along, 8.5 + along), (y + 2, y + 3), (8 - out - 1.2, 8 - out), "heart")
+    return [Sheet((8 + along, y, 8), out + 0.3, 5, 5, look, look), heart] if quarter == 0 else [turned(b, quarter) for b in _rim_blossom(out, y, along, 0)]
 
 
 def crown(size: str) -> list[Part]:
     """A flat crown with cut corners, eight high at its foot; blossoms on it and on its rims."""
-    y, out = 8, 2 if size == "large" else -1
-    rim = [Sheet((8, y - 2.5, 8), 8 + out + 0.3, 8, 8, ("small", 0, 8), ("small", 0, 8), quarter=k) for k in (range(4) if size == "large" else (1, 2))]
+    y = 8
+    rim = [b for k in range(4) for b in _rim_blossom(10 if size == "large" else 7, y - 1, (3, -3, 2, -2)[k], k) if size == "large" or k < 3]
     if size == "large":
-        return [_wood((4, 12), (y - 2, y), (4, 12), "bush"), _wood((-2, 18), (y, y + 3), (2, 14), "bush"), _wood((2, 14), (y, y + 3), (-2, 2), "bush"), _wood((2, 14), (y, y + 3), (14, 18), "bush"),
-                _wood((1, 15), (y + 3, y + 5), (2, 14), "bush"), *_blossom(4, y + 5, 11), *_blossom(11, y + 5, 6), *rim]
+        return [_wood((4, 12), (y - 2, y), (4, 12), "bush"), _wood((-2, 8), (y, y + 3), (2, 14), "bush"), _wood((8, 18), (y, y + 3), (2, 14), "bush"), _wood((2, 14), (y, y + 3), (-2, 2), "bush"), _wood((2, 14), (y, y + 3), (14, 18), "bush"),
+                _wood((1, 15), (y + 3, y + 5), (2, 14), "bush"), *_blossom(4, y + 5, 11), *_blossom(11.5, y + 5, 5.5), *rim]
     return [_wood((5, 11), (y - 2, y), (5, 11), "bush"), _wood((1, 15), (y, y + 3), (3, 13), "bush"), _wood((3, 13), (y, y + 3), (1, 3), "bush"), _wood((3, 13), (y, y + 3), (13, 15), "bush"),
             _wood((4, 12), (y + 3, y + 4), (4, 12), "bush"), *_blossom(8, y + 4, 8), *rim]
 
