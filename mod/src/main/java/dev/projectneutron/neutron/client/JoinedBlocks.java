@@ -46,7 +46,7 @@ final class JoinedBlocks {
         }
         new Pane("crystal_panel", "crystal_panel_off", "crystal_panel_amber", "crystal_panel_gold").register("crystal_panel");
         for (String glass : List.of("amberglass", "amberglass_pane")) {
-            new Pane(glass).register(glass);
+            new Glass(glass).register(glass);
         }
         new Joined("crystal_window", "crystal_window_glow").register("crystal_window");
         new Joined(Stream.of("calm", "amber", "gold").flatMap(tone -> Stream.of("petal_glass_" + tone, "petal_glass_" + tone + "_glint")).toArray(String[]::new)).register("petal_glass");
@@ -89,7 +89,7 @@ final class JoinedBlocks {
         }
     }
 
-    private static class Joined extends ConnectedTextureBehaviour.Base {
+    static class Joined extends ConnectedTextureBehaviour.Base {
         private final Map<ResourceLocation, CTSpriteShiftEntry> sheets = new HashMap<>();
 
         /** Draws each of these textures from the sheet named after it. */
@@ -142,8 +142,11 @@ final class JoinedBlocks {
             return face == Direction.DOWN || face.getAxisDirection() == Direction.AxisDirection.POSITIVE ? right(face).getOpposite() : right(face);
         }
 
-        /** The tile for a set of neighbours; glints are put in here, in places of the sheet that no set of neighbours uses. */
-        int finish(int joined, BlockAndTintGetter level, BlockState state, BlockPos pos, Direction face, Direction right, Direction up) {
+        /**
+         * The tile for a set of neighbours; glints are put in here, in places of the sheet that no set of neighbours uses. It goes by the
+         * block's place alone: the game draws anew only what touches a changed block, so a look further away would leave old pieces.
+         */
+        int finish(int joined, BlockPos pos, Direction face, Direction right, Direction up) {
             return joined;
         }
 
@@ -154,7 +157,7 @@ final class JoinedBlocks {
             near.bottomRight &= near.down && near.right;
             near.bottomLeft &= near.down && near.left;
             near.topLeft &= near.up && near.left;
-            int tile = finish(Neighbors.TYPE.getTextureIndex(near), level, state, pos, face, right(face), head(face));
+            int tile = finish(Neighbors.TYPE.getTextureIndex(near), pos, face, right(face), head(face));
             near.up = (tile & UP) != 0;
             near.right = (tile & RIGHT) != 0;
             near.down = (tile & DOWN) != 0;
@@ -171,8 +174,8 @@ final class JoinedBlocks {
      * Crystal panels, which carry a long faint glint here and there. It runs up to the right through three blocks: one, the next to
      * the right, and the one above that. Its pieces lie in the sheet where only one corner joins, which no pane ever shows.
      */
-    private static final class Pane extends Joined {
-        private static final int INSIDE = 255;
+    static class Pane extends Joined {
+        static final int INSIDE = 255;
         private static final int CELL = 4;   // at most one glint in so many blocks each way
 
         Pane(String... textures) {
@@ -180,27 +183,13 @@ final class JoinedBlocks {
         }
 
         @Override
-        int finish(int joined, BlockAndTintGetter level, BlockState state, BlockPos pos, Direction face, Direction right, Direction up) {
-            int piece = joined != INSIDE ? 0 : piece(pos, face, along(right, pos), along(up, pos));
-            if (piece == 0) {
-                return joined;
-            }
-            BlockPos first = piece == 1 ? pos : piece == 2 ? pos.relative(right, -1) : pos.relative(right, -1).relative(up, -1), next = first.relative(right);
-            boolean whole = inside(level, state, first, face, right, up) && inside(level, state, next, face, right, up) && inside(level, state, next.relative(up), face, right, up);
-            return !whole ? INSIDE : piece == 1 ? UP_RIGHT : piece == 2 ? DOWN_RIGHT : DOWN_LEFT;   // a glint that would be cut off is left out
-        }
-
-        /** Whether the pane goes on all around a block. */
-        private boolean inside(BlockAndTintGetter level, BlockState state, BlockPos pos, Direction face, Direction right, Direction up) {
-            for (int x = -1; x <= 1; x++) {
-                for (int y = -1; y <= 1; y++) {
-                    BlockPos at = pos.relative(right, x).relative(up, y);
-                    if (!connectsTo(state, level.getBlockState(at), level, pos, at, face)) {
-                        return false;
-                    }
-                }
-            }
-            return true;
+        int finish(int joined, BlockPos pos, Direction face, Direction right, Direction up) {
+            return joined != INSIDE ? joined : switch (piece(pos, face, along(right, pos), along(up, pos))) {
+                case 1 -> UP_RIGHT;
+                case 2 -> DOWN_RIGHT;
+                case 3 -> DOWN_LEFT;
+                default -> INSIDE;
+            };
         }
 
         /** Which piece of a glint, 1 to 3, lies on the side of the block `right` and `up` in its plane; 0 for none. */
@@ -209,6 +198,19 @@ final class JoinedBlocks {
             int x = Math.floorMod(right, CELL) - (int) Math.floorMod(chance >> 4, CELL - 1L), y = Math.floorMod(up, CELL) - (int) Math.floorMod(chance >> 12, CELL - 1L);
             boolean none = Math.floorMod(chance >> 20, 4L) == 0;
             return none ? 0 : x == 0 && y == 0 ? 1 : x == 1 && y == 0 ? 2 : x == 1 && y == 1 ? 3 : 0;
+        }
+    }
+
+    /** Clear glass: here and there a broad streak that lies within one block, so none is ever cut off. */
+    static class Glass extends Pane {
+        Glass(String... textures) {
+            super(textures);
+        }
+
+        @Override
+        int finish(int joined, BlockPos pos, Direction face, Direction right, Direction up) {
+            int tile = super.finish(joined, pos, face, right, up);
+            return tile == DOWN_RIGHT || tile == DOWN_LEFT ? Pane.INSIDE : tile;
         }
     }
 }

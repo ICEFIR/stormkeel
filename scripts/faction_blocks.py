@@ -279,16 +279,14 @@ def _streak(x: int, y: int, first: int, wide: int, start: int, end: int) -> str:
 
 
 def amberglass(joined: int, framed: bool = True) -> Tile:
-    """Clear amber glass, plain in most blocks. A window has one short streak in its upper left corner, and inside a large one a long streak now and then runs
-    through three blocks, whose pieces lie in the sheet where `GLINTS` has them. Only the rim of the whole window has a frame."""
-    piece = {16: (0, 0), 32: (16, 0), 64: (16, -16)}.get(joined)   # where the block lies as seen from the first one
-    if piece:
-        joined = 255
+    """Clear amber glass, plain in most blocks. A window has a streak in its upper left corner, and inside a large one some blocks carry another, a little
+    broader and whole in itself; it lies in the sheet where a glint of the crystal begins. Only the rim of the whole window has a frame."""
+    lone = joined == 16
     g = Grid()
     for y in range(N):
         for x in range(N):
-            depth = _edge(joined, x, y)[0] if framed else N
-            ink = _streak(x + piece[0], y + piece[1], 19, 8, 1, 34) if piece else "p" if joined & 0b1001 else _streak(x, y, 13, 5, -8, 8)
+            depth = _edge(255 if lone else joined, x, y)[0] if framed else N
+            ink = _streak(x, y, 12, 6, -9, 9) if lone else "p" if joined & 0b1001 else _streak(x, y, 13, 5, -8, 8)
             g.dots("c" if depth == 0 else "o" if depth == 1 else ink, (x, y))
     return Tile(g.rows(), {"c": rgba(BASE["umber_bronze"])} | {k: rgba(color, alpha) for k, (color, alpha) in AMBER_PANE.items()})
 
