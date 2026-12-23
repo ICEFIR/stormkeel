@@ -184,6 +184,7 @@ public final class BuildingBlocks {
         add("amberglass_pane", PaneBlock::new, () -> pane(MapColor.COLOR_ORANGE).lightLevel(s -> 6));
         add("faeglass_pane", p -> new WindowGlass.Pane("faeglass", p), () -> glass(MapColor.NONE));
         add("faeglass_steep_slope", p -> new WindowGlass.Slope("faeglass", SlopeBlock.Pitch.STEEP, p), () -> glass(MapColor.NONE));
+        add("faeglass_diagonal", p -> new WindowGlass.Diagonal("faeglass", p), () -> glass(MapColor.NONE));
         add("faeglass_shallow_slope", p -> new WindowGlass.Slope("faeglass", SlopeBlock.Pitch.SHALLOW, p), () -> glass(MapColor.NONE));
         add("quenchglass_pane", PaneBlock::new, () -> pane(MapColor.COLOR_CYAN).lightLevel(s -> 5));
         add("hearth_window_pane", PaneBlock::new, () -> pane(MapColor.COLOR_ORANGE).lightLevel(s -> 13));

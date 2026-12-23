@@ -49,7 +49,7 @@ final class JoinedBlocks {
         for (String glass : List.of("amberglass", "amberglass_pane", "clearglass")) {
             new Glass(glass).register(glass);
         }
-        new Window("faeglass").register("faeglass").register("faeglass_pane").register("faeglass_steep_slope").register("faeglass_shallow_slope");
+        new Window("faeglass").register("faeglass").register("faeglass_pane").register("faeglass_steep_slope").register("faeglass_shallow_slope").register("faeglass_diagonal");
         new Joined("crystal_window", "crystal_window_glow").register("crystal_window");
         new Joined(Stream.of("calm", "amber", "gold").flatMap(tone -> Stream.of("petal_glass_" + tone, "petal_glass_" + tone + "_glint")).toArray(String[]::new)).register("petal_glass");
     }
@@ -220,7 +220,7 @@ final class JoinedBlocks {
 
         @Override
         public CTContext buildContext(BlockAndTintGetter level, BlockPos pos, BlockState state, Direction face, ContextRequirement requirement) {
-            Direction up = state.getBlock() instanceof WindowGlass.Slope slope ? slope.head(state, face, head(face)) : head(face);
+            Direction up = ((WindowGlass) state.getBlock()).head(state, face, head(face));
             Vec3i side = up.getNormal().cross(face.getNormal());
             Direction right = Direction.fromDelta(side.getX(), side.getY(), side.getZ()), down = up.getOpposite(), left = right.getOpposite();
             int joined = (WindowGlass.runs(level, pos, face, up) ? UP : 0) | (WindowGlass.runs(level, pos, face, right) ? RIGHT : 0)

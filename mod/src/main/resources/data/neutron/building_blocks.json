@@ -1057,6 +1057,16 @@
       "tool": "pickaxe",
       "stone_tool": false
     },
+    "neutron:faeglass_diagonal": {
+      "default": {
+        "facing": "north"
+      },
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": false
+    },
     "neutron:petal_glass_vein": {
       "default": {
         "tone": "calm",
@@ -3352,6 +3362,30 @@
         "neutron:faeglass"
       ],
       "result": "neutron:faeglass_shallow_slope",
+      "count": 2
+    },
+    "neutron:faeglass_diagonal": {
+      "width": 3,
+      "grid": [
+        "minecraft:air",
+        "minecraft:air",
+        "neutron:faeglass",
+        "minecraft:air",
+        "neutron:faeglass",
+        "minecraft:air",
+        "neutron:faeglass",
+        "minecraft:air",
+        "minecraft:air"
+      ],
+      "result": "neutron:faeglass_diagonal",
+      "count": 6
+    },
+    "neutron:faeglass_diagonal_from_stonecutting": {
+      "width": 0,
+      "grid": [
+        "neutron:faeglass"
+      ],
+      "result": "neutron:faeglass_diagonal",
       "count": 2
     },
     "neutron:petal_glass_vein": {

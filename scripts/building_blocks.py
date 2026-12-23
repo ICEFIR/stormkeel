@@ -105,7 +105,7 @@ BLOCKS: tuple[Material, ...] = (
     Material("gallery_window", "Gallery Window", ("block", "steep_slope"), _r(6, "PPP", "GLG", "PPP", P=f"{NS}:dusk_plate", G="glass", L="glowstone_dust"), "lights", "dusk_plate", stone_tool=True),
     Material("crystal_panel", "Crystal Panel", ("block", "slab", "upright_slab"), _r(8, "GGG", "GRG", "GGG", G="glass", R=CRYSTAL), "lit"),
     Material("petal_glass", "Petal Glass", ("block", "panel"), _r(8, "RGR", "GGG", "RGR", R=CRYSTAL, G="glass"), "tone", clear=True),
-    Material("faeglass", "Fae Glass", ("block", "pane", "steep_slope", "shallow_slope"), _r(8, "GGG", "GRG", "GGG", G="glass", R=CRYSTAL), pane_edge="faeglass_edge", clear=True, upright=True),
+    Material("faeglass", "Fae Glass", ("block", "pane", "steep_slope", "shallow_slope", "diagonal"), _r(8, "GGG", "GRG", "GGG", G="glass", R=CRYSTAL), pane_edge="faeglass_edge", clear=True, upright=True),
     Material("petal_glass_vein", "Petal Glass Vein", ("block",), _r(8, "PPP", "PLP", "PPP", P=f"{NS}:petal_glass", L="lapis_lazuli"), "vein", clear=True),
     Material("crystal_window", "Crystal Window", ("block",), _r(8, "CCC", "CGC", "CCC", C=f"{NS}:crystal_panel", G="gold_ingot"), "framed", "white_ceramic", light=7),
     Material("crystal_conduit", "Crystal Conduit", ("block",), _r(16, "PPP", "RRR", "PPP", P=f"{NS}:dusk_plate", R=CRYSTAL), "line", "conduit_bed"),
@@ -136,8 +136,8 @@ BLOCKS: tuple[Material, ...] = (
     Material("great_clock_face", "Great Clock Face", ("block",), _r(1, "CCC", "CGC", "CCC", C=f"{NS}:clock_face", G="glowstone"), "great_clock", light=9),
     Material("fishing_net", "Fishing Net", ("block",), _r(4, "SRS", "SSS", "SSS", S="string", R="red_dye"), "net", tool="axe", clear=True),
 )
-SHAPE_RECIPES = {"steep_slope": (("X ", "X ", "XX"), 8), "shallow_slope": (("X  ", "XXX"), 8), "stairs": (("X  ", "XX ", "XXX"), 4), "slab": (("XXX",), 6), "upright_slab": (("X", "X", "X"), 6), "wall": (("XXX", "XXX"), 6), "trapdoor": (("XX", "XX"), 4), "pane": (("XXX", "XXX"), 16), "panel": (("XXX", "XXX"), 16)}
-CUT = {"stairs": 1, "slab": 2, "upright_slab": 2, "wall": 1, "trapdoor": 1, "steep_slope": 2, "shallow_slope": 2}   # shapes a stonecutter also makes
+SHAPE_RECIPES = {"diagonal": (("  X", " X ", "X  "), 6), "steep_slope": (("X ", "X ", "XX"), 8), "shallow_slope": (("X  ", "XXX"), 8), "stairs": (("X  ", "XX ", "XXX"), 4), "slab": (("XXX",), 6), "upright_slab": (("X", "X", "X"), 6), "wall": (("XXX", "XXX"), 6), "trapdoor": (("XX", "XX"), 4), "pane": (("XXX", "XXX"), 16), "panel": (("XXX", "XXX"), 16)}
+CUT = {"diagonal": 2, "stairs": 1, "slab": 2, "upright_slab": 2, "wall": 1, "trapdoor": 1, "steep_slope": 2, "shallow_slope": 2}   # shapes a stonecutter also makes
 TONES = ("calm", "amber", "gold")
 # Pieces of a vein, and each as seen from behind.
 VEINS = {f"{a}_{k}": f"{b}_{k}" for a, b in (("left", "right"), ("right", "left")) for k in range(1, 5)} | {k: k for k in ("point_down", "arms_down", "point_up", "arms_up")}
@@ -182,7 +182,7 @@ FROM_UP = {"up": (0, 0), "down": (180, 0), "north": (90, 0), "east": (90, 90), "
 SHAPE_DEFAULTS: dict[str, dict[str, str]] = {
     "block": {}, "stairs": {"facing": "north", "half": "bottom", "shape": "straight"}, "slab": {"type": "bottom"}, "upright_slab": {"side": "north"}, "wall": dict.fromkeys(_SIDES, "none") | {"up": "true"},
     "pane": dict.fromkeys(_SIDES, "false"), "trapdoor": {"facing": "north", "half": "bottom", "open": "false", "powered": "false"}, "panel": {"facing": "north"},
-    "steep_slope": {"facing": "north", "half": "lower"}, "shallow_slope": {"facing": "north", "half": "lower"},
+    "diagonal": {"facing": "north"}, "steep_slope": {"facing": "north", "half": "lower"}, "shallow_slope": {"facing": "north", "half": "lower"},
 }
 
 
@@ -532,7 +532,7 @@ SLOPES: dict[str, dict[str, tuple[tuple[float, float], ...]]] = {
 SLOPE_MATERIALS = "".join(f"newmtl {name}\nKa {glow} {glow} {glow}\nKd {shade} {shade} {shade}\nmap_Kd #{'slant' if name == 'steep' else name}\n" for name, glow, shade in (("side", 0, 1), ("slant", 0, 1), ("steep", 0, 0.9), ("lights", 1, 1)))
 
 
-SLANTS = {"steep_slope": {"lower": ((1, 0), (0.5, 1)), "upper": ((0.5, 0), (0, 1))}, "shallow_slope": {"lower": ((1, 0), (0, 0.5)), "upper": ((1, 0.5), (0, 1))}}   # the slanted face alone, from its foot to its head: how far south, how high
+SLANTS = {"steep_slope": {"lower": ((1, 0), (0.5, 1)), "upper": ((0.5, 0), (0, 1))}, "shallow_slope": {"lower": ((1, 0), (0, 0.5)), "upper": ((1, 0.5), (0, 1))}, "diagonal": {"": ((1, 0), (0, 1))}}   # the slanted face alone, from its foot to its head: how far south, how high
 
 
 def slope_mesh(shape: str, half: str, lights: bool) -> str:
@@ -576,6 +576,15 @@ def slant_mesh(shape: str, half: str) -> str:
     return "\n".join(out) + "\n"
 
 
+def _glass(m: Material, model: str) -> Json:
+    return {"parent": "minecraft:block/block", "render_type": "minecraft:translucent", "loader": "neoforge:obj", "shade_quads": False, "model": f"{NS}:models/block/{model}_glass.obj", "textures": {k: _tex(m.id) for k in ("slant", "particle")}}
+
+
+def _diagonal(m: Material) -> tuple[Json, dict[str, Json]]:
+    name = block_id(m, "diagonal")
+    return {"variants": {f"facing={side}": _use(name, 0, 90 * i) for i, side in enumerate(_SIDES)}}, {name: _glass(m, "diagonal")}
+
+
 def _slope(m: Material, shape: str) -> tuple[Json, dict[str, Json]]:
     """Two halves of a slanted wall or roof; `facing` is the side of the high back, as with stairs."""
     name, variants, models = block_id(m, shape), {}, {}
@@ -585,8 +594,8 @@ def _slope(m: Material, shape: str) -> tuple[Json, dict[str, Json]]:
             for kind in dict.fromkeys(GALLERY) if look else ("",):
                 model = f"{name}_{half}" + (f"_{look}{kind}" if look else "")
                 skin = {"side": m.end or m.id, "slant": m.id} | ({"slant": f"{m.id}_{look}{kind}", "lights": f"{m.id}_{look}{kind}_lights"} if look else {})
-                models[model] = {"parent": "minecraft:block/block"} | ({"render_type": "minecraft:cutout"} if look else {"render_type": "minecraft:translucent"} if m.clear else {}) | {
-                    "loader": "neoforge:obj", "model": f"{NS}:models/block/{shape}_{half}{'_lights' if look else '_glass' if m.clear else ''}.obj", "textures": {k: _tex(v) for k, v in (skin | {"particle": skin["side"]}).items()}}
+                models[model] = _glass(m, f"{shape}_{half}") if m.clear else {"parent": "minecraft:block/block"} | ({"render_type": "minecraft:cutout"} if look else {}) | {
+                    "loader": "neoforge:obj", "model": f"{NS}:models/block/{shape}_{half}{'_lights' if look else ''}.obj", "textures": {k: _tex(v) for k, v in (skin | {"particle": skin["side"]}).items()}}
                 kinds += [model] * GALLERY.count(kind)
             variants |= {f"facing={side},half={half}" + (f",lights={look}" if look else ""): [_use(k, 0, 90 * i) for k in kinds] if look else _use(kinds[0], 0, 90 * i) for i, side in enumerate(_SIDES)}
     return {"variants": variants}, models
@@ -751,11 +760,11 @@ def meshes() -> dict[str, str]:
     used = {(s, m.cube == "lights") for m in BLOCKS for s in m.shapes if s in SLOPES}
     fittings = {f"{at}/{m.id}{part and '_'}{part}.obj": mesh.obj("fittings.mtl") for m in BLOCKS if m.cube == "fitting" for part, mesh in block_meshes.FITTINGS[m.id].items()} | {f"{at}/fittings.mtl": block_meshes.library()}
     clocks = {f"{at}/{name}": text for name, text in _clock_meshes().items()}
-    glass = {f"{at}/{shape}_{half}_glass.obj": slant_mesh(shape, half) for shape in sorted({s for m in BLOCKS if m.clear for s in m.shapes if s in SLOPES}) for half in SLOPES[shape]}
+    glass = {f"{at}/{shape}_{half}_glass.obj": slant_mesh(shape, half) for shape in sorted({s for m in BLOCKS if m.clear for s in m.shapes if s in SLOPES}) for half in SLOPES[shape]} | {f"{at}/diagonal_glass.obj": slant_mesh("diagonal", "") for m in BLOCKS if "diagonal" in m.shapes}
     return fittings | clocks | glass | {f"{at}/slope.mtl": SLOPE_MATERIALS} | {f"{at}/{shape}_{half}{'_lights' if lit else ''}.obj": slope_mesh(shape, half, lit) for shape, lit in sorted(used) for half in SLOPES[shape]}
 
 
-SHAPES = {"block": _cube, "stairs": _stairs, "slab": _slab, "upright_slab": _upright_slab, "wall": _wall, "pane": _pane, "trapdoor": _trapdoor, "panel": _panel, "steep_slope": lambda m: _slope(m, "steep_slope"), "shallow_slope": lambda m: _slope(m, "shallow_slope")}
+SHAPES = {"diagonal": _diagonal, "block": _cube, "stairs": _stairs, "slab": _slab, "upright_slab": _upright_slab, "wall": _wall, "pane": _pane, "trapdoor": _trapdoor, "panel": _panel, "steep_slope": lambda m: _slope(m, "steep_slope"), "shallow_slope": lambda m: _slope(m, "shallow_slope")}
 
 
 def _item(m: Material, shape: str) -> Json:
@@ -779,7 +788,7 @@ def _item(m: Material, shape: str) -> Json:
     if m.cube in CLOCKS:
         wide = 0.9 if m.cube == "clock" else 0.33
         out["display"] = {"gui": {"rotation": [0, 180, 0], "scale": [wide] * 3}, "fixed": {"rotation": [0, 180, 0], "scale": [wide] * 3}}
-    if m.cube == "framed" or shape in SLOPES:   # an icon shows the north and east sides, and the picture is on the south
+    if m.cube == "framed" or shape in (*SLOPES, "diagonal"):   # an icon shows the north and east sides, and the picture is on the south
         out["display"] = {"gui": {"rotation": [30, 45, 0], "scale": [0.625, 0.625, 0.625]}}
     return out
 
@@ -883,5 +892,5 @@ def files() -> dict[str, Json]:
 
 
 def names() -> dict[str, str]:
-    words = {"block": "", "stairs": " Stairs", "slab": " Slab", "upright_slab": " Upright Slab", "wall": " Wall", "pane": " Pane", "trapdoor": " Trapdoor", "panel": " Panel", "steep_slope": " Steep Slope", "shallow_slope": " Shallow Slope"}
+    words = {"block": "", "diagonal": " Diagonal", "stairs": " Stairs", "slab": " Slab", "upright_slab": " Upright Slab", "wall": " Wall", "pane": " Pane", "trapdoor": " Trapdoor", "panel": " Panel", "steep_slope": " Steep Slope", "shallow_slope": " Shallow Slope"}
     return {f"block.{NS}.{block_id(m, s)}": (_one(m.title) + words[s] if words[s] else m.title) for m in BLOCKS for s in m.shapes} | {f"itemGroup.{NS}.building": "Stormkeel Building Blocks"}

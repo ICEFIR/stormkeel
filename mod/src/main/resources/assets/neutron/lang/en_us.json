@@ -237,18 +237,11 @@
   "block.neutron.ochre_canvas": "Ochre Canvas",
   "block.neutron.ochre_canvas_slab": "Ochre Canvas Slab",
   "block.neutron.ochre_canvas_upright_slab": "Ochre Canvas Upright Slab",
-  "block.neutron.pearl": "Pearl",
-  "block.neutron.pearl_stairs": "Pearl Stairs",
-  "block.neutron.pearl_slab": "Pearl Slab",
-  "block.neutron.pearl_upright_slab": "Pearl Upright Slab",
-  "block.neutron.night_blue": "Night Blue",
-  "block.neutron.night_blue_upright_slab": "Night Blue Upright Slab",
-  "block.neutron.light_band": "Light Band",
-  "block.neutron.light_band_half": "Light Band Half",
   "block.neutron.faeglass": "Fae Glass",
   "block.neutron.faeglass_pane": "Fae Glass Pane",
   "block.neutron.faeglass_steep_slope": "Fae Glass Steep Slope",
   "block.neutron.faeglass_shallow_slope": "Fae Glass Shallow Slope",
   "block.neutron.sash_window": "Sash Window",
-  "block.neutron.brass_sash_window": "Brass Sash Window"
+  "block.neutron.brass_sash_window": "Brass Sash Window",
+  "block.neutron.faeglass_diagonal": "Fae Glass Diagonal"
 }

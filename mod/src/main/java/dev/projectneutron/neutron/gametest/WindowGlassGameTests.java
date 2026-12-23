@@ -21,6 +21,8 @@ import net.minecraft.world.level.block.IronBarsBlock;
 import net.minecraft.world.level.block.PipeBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.VoxelShape;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
@@ -134,6 +136,48 @@ public final class WindowGlassGameTests {
         helper.succeed();
     }
 
+    /** Panes at 45 degrees, three wide, from a deck up to a bridge: one field with one edge; and nobody walks through it, but under it there is room. */
+    @GameTest(template = "empty", batch = "window_diagonal")
+    public static void aDiagonalFieldIsOneWindow(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos low = helper.absolutePos(new BlockPos(3, 30, 3));
+        Block diagonal = BuiltInRegistries.BLOCK.get(ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, "faeglass_diagonal"));
+        for (Direction in : Direction.Plane.HORIZONTAL) {
+            Direction along = in.getClockWise();
+            Map<BlockPos, BlockState> scene = new LinkedHashMap<>();
+            for (int i = 0; i < 3; i++) {
+                for (int n = 0; n < 5; n++) {
+                    scene.put(low.relative(along, i).relative(in, n).above(n), diagonal.defaultBlockState().setValue(SlopeBlock.FACING, in));
+                }
+            }
+            put(level, scene);
+            scene.forEach((at, state) -> {
+                for (Direction face : List.of(Direction.UP, Direction.DOWN)) {
+                    side(helper, at, face, in, scene.containsKey(at.above().relative(in)), "up a field that leans " + in);
+                    side(helper, at, face, in.getOpposite(), scene.containsKey(at.below().relative(in.getOpposite())), "down a field that leans " + in);
+                    for (Direction to : List.of(along, along.getOpposite())) {
+                        side(helper, at, face, to, scene.containsKey(at.relative(to)), "along a field that leans " + in);
+                    }
+                }
+                VoxelShape shape = state.getCollisionShape(level, at);
+                Vec3 out = Vec3.atLowerCornerOf(in.getOpposite().getNormal()).scale(0.4), centre = new Vec3(0.5, 0.5, 0.5);
+                helper.assertTrue(holds(shape, centre.add(out).subtract(0, 0.4, 0)) && holds(shape, centre.subtract(out).add(0, 0.4, 0)) && !holds(shape, centre.add(out).add(0, 0.4, 0)) && !holds(shape, centre.subtract(out).subtract(0, 0.4, 0)), state + " must be solid along its slant only: " + shape);
+            });
+            BlockPos head = low.relative(in, 5).above(5), foot = low.relative(in.getOpposite()).below();
+            put(level, Map.of(head, GLASS, foot, GLASS));
+            side(helper, low.relative(in, 4).above(4), Direction.UP, in, true, "into a standing pane over it");
+            side(helper, head, in.getOpposite(), Direction.DOWN, true, "from a standing pane down the slant");
+            side(helper, low, Direction.UP, in.getOpposite(), true, "down into a pane before its foot");
+            clear(level, scene);
+            clear(level, Map.of(head, GLASS, foot, GLASS));
+        }
+        helper.succeed();
+    }
+
+    private static boolean holds(VoxelShape shape, Vec3 at) {
+        return shape.toAabbs().stream().anyMatch(box -> box.contains(at));
+    }
+
     /** Round a corner a thin window goes on; a lone block, the end of a wall and a thick lump of glass have their edges. */
     @GameTest(template = "empty", batch = "window_corners")
     public static void aWindowTurnsACorner(GameTestHelper helper) {
@@ -176,7 +220,7 @@ public final class WindowGlassGameTests {
         BlockState joined = pane(Direction.WEST), apart = pane();
         helper.assertTrue(joined.getBlock() instanceof IronBarsBlock && GLASS.skipRendering(joined, Direction.EAST) && joined.skipRendering(GLASS, Direction.WEST) && GLASS.skipRendering(GLASS, Direction.UP), "one window");
         helper.assertTrue(!GLASS.skipRendering(apart, Direction.EAST) && !GLASS.skipRendering(Blocks.GLASS.defaultBlockState(), Direction.EAST) && !GLASS.skipRendering(BuildingBlocks.CLEARGLASS.get().defaultBlockState(), Direction.EAST), "not one window");
-        for (BlockState state : List.of(GLASS, joined, slope("steep", Direction.NORTH, DoubleBlockHalf.LOWER), slope("shallow", Direction.NORTH, DoubleBlockHalf.UPPER))) {
+        for (BlockState state : List.of(GLASS, joined, slope("steep", Direction.NORTH, DoubleBlockHalf.LOWER), slope("shallow", Direction.NORTH, DoubleBlockHalf.UPPER), BuiltInRegistries.BLOCK.get(ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, "faeglass_diagonal")).defaultBlockState())) {
             helper.assertTrue(state.propagatesSkylightDown(level, at) && state.getLightBlock(level, at) == 0 && !state.canOcclude() && state.getShadeBrightness(level, at) == 1, state + " takes light away");
         }
         helper.succeed();

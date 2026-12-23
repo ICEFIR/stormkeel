@@ -1,15 +1,31 @@
 package dev.projectneutron.neutron.block;
 
+import com.mojang.serialization.MapCodec;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
+import java.util.EnumMap;
+import java.util.Map;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.Direction.Plane;
+import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.LevelAccessor;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.HorizontalDirectionalBlock;
 import net.minecraft.world.level.block.IronBarsBlock;
 import net.minecraft.world.level.block.PipeBlock;
+import net.minecraft.world.level.block.SimpleWaterloggedBlock;
 import net.minecraft.world.level.block.TransparentBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.StateDefinition;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.BooleanProperty;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
+import net.minecraft.world.level.material.FluidState;
+import net.minecraft.world.level.material.Fluids;
+import net.minecraft.world.level.pathfinder.PathComputationType;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
@@ -21,6 +37,11 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 public interface WindowGlass {
     /** Blocks and panes with the same name belong to one window. */
     String window();
+
+    /** The way its picture points on a side: up the slant where that side is one, else as on any block. */
+    default Direction head(BlockState state, Direction face, Direction plain) {
+        return plain;
+    }
 
     static boolean same(BlockState one, BlockState other) {
         return one.getBlock() instanceof WindowGlass a && other.getBlock() instanceof WindowGlass b && a.window().equals(b.window());
@@ -34,6 +55,9 @@ public interface WindowGlass {
         BlockState own = SubLevelAdapter.getNeighborState(level, pos, pos), next = SubLevelAdapter.getNeighborState(level, pos, pos.relative(to));
         if (own.getBlock() instanceof Slope) {
             return Slope.runs(level, pos, own, next, to);
+        }
+        if (own.getBlock() instanceof Diagonal) {
+            return Diagonal.runs(level, pos, own, next, to);
         }
         boolean pane = own.getBlock() instanceof Pane;
         if (same(own, next)) {
@@ -72,7 +96,7 @@ public interface WindowGlass {
             return window;
         }
 
-        /** The way its picture points on a side: up the slant, as far as that side is the slant. */
+        @Override
         public Direction head(BlockState state, Direction face, Direction plain) {
             return pitch() == Pitch.SHALLOW && face.getAxis().isVertical() ? state.getValue(FACING) : plain;
         }
@@ -96,10 +120,10 @@ public interface WindowGlass {
                 || back && !upper && (same(own, SubLevelAdapter.getNeighborState(level, pos, foot.relative(in.getOpposite()))) || same(own, SubLevelAdapter.getNeighborState(level, pos, foot)));
         }
 
-        /** Whether a slant comes up to the lower edge of this face, one block in front of it or behind it. */
+        /** Whether a slant ends in its upper edge towards the block above and behind, where this face begins. */
         private static boolean endsUnder(BlockGetter level, BlockPos pos, BlockState own, Direction face) {
             return face.getAxis().isHorizontal() && Stream.of(face, face.getOpposite()).anyMatch(out -> SubLevelAdapter.getNeighborState(level, pos, pos.below().relative(out)) instanceof BlockState slope
-                && same(own, slope) && slope.getBlock() instanceof Slope && slope.getValue(FACING) == out.getOpposite() && slope.getValue(HALF) == DoubleBlockHalf.UPPER);
+                && same(own, slope) && (slope.getBlock() instanceof Slope && slope.getValue(HALF) == DoubleBlockHalf.UPPER || slope.getBlock() instanceof Diagonal) && slope.getValue(FACING) == out.getOpposite());
         }
 
         @Override
@@ -125,6 +149,113 @@ public interface WindowGlass {
         @Override
         protected boolean propagatesSkylightDown(BlockState state, BlockGetter level, BlockPos pos) {
             return !state.getValue(WATERLOGGED);
+        }
+    }
+
+    /** A pane at 45 degrees through one space, from its lower outer edge to its upper inner one; `FACING` is the side of its high back, as with stairs. The next one lies one block up and one in. */
+    final class Diagonal extends HorizontalDirectionalBlock implements WindowGlass, SimpleWaterloggedBlock {
+        public static final BooleanProperty WATERLOGGED = BlockStateProperties.WATERLOGGED;
+        private static final Map<Direction, VoxelShape> STEPS = new EnumMap<>(Direction.class);
+
+        static {
+            for (Direction in : Plane.HORIZONTAL) {   // four small steps along the slant, that leave the room under it free
+                STEPS.put(in, IntStream.range(0, 4).mapToObj(i -> switch (in) {
+                    case NORTH -> box(0, 4 * i, 12 - 4 * i, 16, 4 * i + 4, 16 - 4 * i);
+                    case SOUTH -> box(0, 4 * i, 4 * i, 16, 4 * i + 4, 4 * i + 4);
+                    case WEST -> box(12 - 4 * i, 4 * i, 0, 16 - 4 * i, 4 * i + 4, 16);
+                    default -> box(4 * i, 4 * i, 0, 4 * i + 4, 4 * i + 4, 16);
+                }).reduce(Shapes.empty(), Shapes::or));
+            }
+        }
+
+        private final String window;
+
+        Diagonal(String window, Properties properties) {
+            super(properties);
+            this.window = window;
+            registerDefaultState(defaultBlockState().setValue(FACING, Direction.NORTH).setValue(WATERLOGGED, false));
+        }
+
+        @Override
+        protected MapCodec<Diagonal> codec() {
+            return simpleCodec(p -> new Diagonal(window, p));
+        }
+
+        @Override
+        protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
+            builder.add(FACING, WATERLOGGED);
+        }
+
+        @Override
+        public String window() {
+            return window;
+        }
+
+        @Override
+        public Direction head(BlockState state, Direction face, Direction plain) {
+            return face.getAxis().isVertical() ? state.getValue(FACING) : plain;
+        }
+
+        private static boolean runs(BlockGetter level, BlockPos pos, BlockState own, BlockState next, Direction to) {
+            Direction in = own.getValue(FACING);
+            if (to.getAxis() == in.getAxis()) {   // at its head the next one, a standing or lying piece, or at a ridge the slant from the other side; at its foot the one before or what stands there
+                BlockPos beyond = to == in ? pos.above() : pos.below();
+                return same(own, SubLevelAdapter.getNeighborState(level, pos, beyond.relative(to))) || same(own, to == in ? next : SubLevelAdapter.getNeighborState(level, pos, beyond));
+            }
+            return same(own, next) && (!(next.getBlock() instanceof Diagonal || next.getBlock() instanceof Slope) || next == own.setValue(WATERLOGGED, next.getValue(WATERLOGGED)));
+        }
+
+        /** Turns as stairs do; put against the side of another, it carries that one on. */
+        @Override
+        public BlockState getStateForPlacement(BlockPlaceContext context) {
+            BlockPos pos = context.getClickedPos();
+            Direction face = context.getClickedFace();
+            BlockState beside = SubLevelAdapter.getNeighborState(context.getLevel(), pos, pos.relative(face.getOpposite()));
+            boolean onward = beside.is(this) && !context.replacingClickedOnBlock() && face.getAxis() == beside.getValue(FACING).getClockWise().getAxis();
+            return defaultBlockState().setValue(FACING, onward ? beside.getValue(FACING) : context.getHorizontalDirection()).setValue(WATERLOGGED, context.getLevel().getFluidState(pos).is(Fluids.WATER));
+        }
+
+        @Override
+        protected VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
+            return STEPS.get(state.getValue(FACING));
+        }
+
+        @Override
+        protected VoxelShape getOcclusionShape(BlockState state, BlockGetter level, BlockPos pos) {
+            return Shapes.empty();
+        }
+
+        @Override
+        protected VoxelShape getVisualShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
+            return Shapes.empty();
+        }
+
+        @Override
+        protected float getShadeBrightness(BlockState state, BlockGetter level, BlockPos pos) {
+            return 1;
+        }
+
+        @Override
+        protected boolean propagatesSkylightDown(BlockState state, BlockGetter level, BlockPos pos) {
+            return !state.getValue(WATERLOGGED);
+        }
+
+        @Override
+        protected boolean isPathfindable(BlockState state, PathComputationType type) {
+            return false;
+        }
+
+        @Override
+        protected FluidState getFluidState(BlockState state) {
+            return state.getValue(WATERLOGGED) ? Fluids.WATER.getSource(false) : super.getFluidState(state);
+        }
+
+        @Override
+        protected BlockState updateShape(BlockState state, Direction direction, BlockState neighbor, LevelAccessor level, BlockPos pos, BlockPos neighborPos) {
+            if (state.getValue(WATERLOGGED)) {
+                level.scheduleTick(pos, Fluids.WATER, Fluids.WATER.getTickDelay(level));
+            }
+            return super.updateShape(state, direction, neighbor, level, pos, neighborPos);
         }
     }
 
