@@ -1,0 +1,51 @@
+{
+  "parent": "block/block",
+  "textures": {
+    "ceramic": "neutron:block/white_ceramic",
+    "gold": "neutron:block/gold_trim",
+    "red": "neutron:block/vermilion_lacquer",
+    "bore": "neutron:block/bore",
+    "particle": "neutron:block/white_ceramic"
+  },
+  "elements": [
+    {
+      "name": "base",
+      "from": [1, 0, 1],
+      "to": [15, 10, 15],
+      "faces": {
+        "north": {"texture": "#ceramic", "uv": [1, 6, 15, 16]},
+        "south": {"texture": "#ceramic", "uv": [1, 6, 15, 16]},
+        "east": {"texture": "#ceramic", "uv": [1, 6, 15, 16]},
+        "west": {"texture": "#ceramic", "uv": [1, 6, 15, 16]},
+        "up": {"texture": "#ceramic", "uv": [1, 1, 15, 15]},
+        "down": {"texture": "#ceramic", "uv": [1, 1, 15, 15]}
+      }
+    },
+    {
+      "name": "red_trim",
+      "from": [0.5, 4, 0.5],
+      "to": [15.5, 6, 15.5],
+      "faces": {
+        "north": {"texture": "#red", "uv": [0, 0, 15, 2]},
+        "south": {"texture": "#red", "uv": [0, 0, 15, 2]},
+        "east": {"texture": "#red", "uv": [0, 0, 15, 2]},
+        "west": {"texture": "#red", "uv": [0, 0, 15, 2]},
+        "up": {"texture": "#red", "uv": [0, 0, 15, 15]},
+        "down": {"texture": "#red", "uv": [0, 0, 15, 15]}
+      }
+    },
+    {
+      "name": "collar",
+      "from": [2, 10, 2],
+      "to": [14, 14, 14],
+      "faces": {
+        "north": {"texture": "#gold", "uv": [2, 0, 14, 4]},
+        "south": {"texture": "#gold", "uv": [2, 0, 14, 4]},
+        "east": {"texture": "#gold", "uv": [2, 0, 14, 4]},
+        "west": {"texture": "#gold", "uv": [2, 0, 14, 4]},
+        "up": {"texture": "#bore", "uv": [2, 2, 14, 14]},
+        "down": {"texture": "#gold", "uv": [2, 2, 14, 14]}
+      }
+    }
+  ]
+}

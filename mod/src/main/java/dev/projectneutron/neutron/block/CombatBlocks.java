@@ -29,6 +29,11 @@ public final class CombatBlocks {
         () -> new DeckGunBlock(metalProps(MapColor.METAL, 6.0f, 14.0f))
     );
 
+    public static final DeferredBlock<MissileNestBlock> MISSILE_NEST = BLOCKS.register(
+        "missile_nest",
+        () -> new MissileNestBlock(metalProps(MapColor.QUARTZ, 6.0f, 14.0f))
+    );
+
     public static final Supplier<BlockEntityType<ShieldProjectorBlockEntity>> SHIELD_PROJECTOR_ENTITY =
         BLOCK_ENTITIES.register(
             "shield_projector",
@@ -39,6 +44,12 @@ public final class CombatBlocks {
         BLOCK_ENTITIES.register(
             "deck_gun",
             () -> BlockEntityType.Builder.of(DeckGunBlockEntity::new, DECK_GUN.get()).build(null)
+        );
+
+    public static final Supplier<BlockEntityType<MissileNestBlockEntity>> MISSILE_NEST_ENTITY =
+        BLOCK_ENTITIES.register(
+            "missile_nest",
+            () -> BlockEntityType.Builder.of(MissileNestBlockEntity::new, MISSILE_NEST.get()).build(null)
         );
 
     private CombatBlocks() {}
