@@ -3,6 +3,10 @@ use std::collections::BTreeMap;
 use glam::DQuat;
 
 use super::*;
+
+#[path = "homing_tests.rs"]
+mod homing_tests;
+
 use crate::WorldSim;
 use crate::politics::SplitMix64;
 
@@ -87,6 +91,8 @@ struct Host {
     spaces: Vec<Space>,
     /// Bodies stand still, each half a block around its place.
     bodies: Vec<(u32, DVec3)>,
+    /// What missiles aim at: number, place at the beginning of the tick, speed.
+    targets: Vec<(u32, DVec3, Vec3)>,
     /// Blocks of the gun, by space.
     own: Vec<(u32, [i32; 3])>,
     events: Vec<RawEvent>,
@@ -121,6 +127,7 @@ impl Host {
             door: Door::default(),
             spaces: vec![Space::new(GROUND)],
             bodies: vec![],
+            targets: vec![],
             own: vec![],
             events: vec![],
             launches: vec![],
@@ -183,6 +190,12 @@ impl Host {
             commands.push(RawCommand::ship_middle(s.id, block.to_array().map(|v| v as i32), (s.middle - block).as_vec3()));
             commands.push(RawCommand::ship_motion(s.id, s.vel, s.spin));
         }
+        for (id, at, vel) in &mut self.targets {
+            let block = at.floor();
+            commands.push(RawCommand::target(*id, block.to_array().map(|v| v as i32), (*at - block).as_vec3()));
+            commands.push(RawCommand::target_motion(*id, *vel));
+            *at += vel.as_dvec3() * f64::from(TICK_SECONDS);
+        }
         let mut left = self.all;
         for (round, from, way, inside_gun) in ways(&self.events) {
             if left == 0 {
@@ -207,7 +220,7 @@ impl Host {
         commands.append(&mut self.launches);
         self.send(&commands);
         self.events.clear();
-        self.bank.step(&mut self.batch, self.room, &mut self.events);
+        self.bank.step(&self.config, &mut self.batch, self.room, &mut self.events);
         for s in &mut self.spaces {
             (s.middle, s.rot) = s.pose(1.0);
         }
@@ -253,14 +266,24 @@ impl Host {
     }
 }
 
-/// For the tests of the whole world.
-pub(crate) fn one_in_the_air(w: &mut WorldSim) {
+/// For the tests of the whole world: a shell and a missile.
+pub(crate) fn one_of_each_in_the_air(w: &mut WorldSim) {
     let mut door = Door::default();
     let config = BalanceConfig::embedded_default().unwrap();
     let mut batch = FlightBatch::default();
     let all = [RawCommand::launch(1, GROUND, [3, 70, -4], GUN, AP, 9), RawCommand::launch_from(Vec3::splat(0.5), Vec3::ONE)];
-    all.iter().for_each(|cmd| _ = w.flights.command(cmd, &config, &mut batch, &mut door));
-    assert_eq!(w.flights.count(), 1);
+    let missile = [
+        RawCommand::target(6, [90, 80, 7], Vec3::ZERO), RawCommand::target_motion(6, Vec3::ONE),
+        RawCommand::launch_missile(2, GROUND, [3, 90, -4], 1, 30, 9), RawCommand::launch_at(6, Vec3::splat(0.5), Vec3::ONE),
+    ];
+    all.iter().chain(&missile).for_each(|cmd| _ = w.flights.command(cmd, &config, &mut batch, &mut door));
+    assert_eq!((w.flights.count(), w.flights.missiles()), (2, 1));
+}
+
+/// Looks for everything that has been told a way, and finds nothing.
+pub(crate) fn all_looks(w: &WorldSim) -> Vec<RawCommand> {
+    let told = w.flights.slots.iter().enumerate().filter(|(_, s)| s.flies && s.flight.told);
+    told.map(|(i, s)| RawCommand::look(SlotHandle { index: i as u32, generation: s.generation }, 1.0, false)).collect()
 }
 
 fn broken(facts: &[RawEvent]) -> Vec<(u32, [i32; 3])> {
@@ -594,7 +617,7 @@ fn launches_that_cannot_be() {
         assert_eq!(got, if i < MAX_FLIGHTS { i as u32 } else { u32::MAX });
     }
     h.events.clear();
-    h.bank.step(&mut h.batch, usize::MAX, &mut h.events);
+    h.bank.step(&h.config, &mut h.batch, usize::MAX, &mut h.events);
     let old = ways(&h.events)[5].0;
     let gone = RawCommand::look(old, 0.5, true);
     h.send(&[gone]);
@@ -724,10 +747,10 @@ fn a_round_that_nobody_looks_for_ends_too() {
         assert_eq!(h.bank.count(), 1, "tick {tick}");
         h.events.clear();
         // Without room to tell it, it stays.
-        h.bank.step(&mut h.batch, 0, &mut h.events);
+        h.bank.step(&h.config, &mut h.batch, 0, &mut h.events);
         assert!(h.events.is_empty());
     }
-    h.bank.step(&mut h.batch, 9, &mut h.events);
+    h.bank.step(&h.config, &mut h.batch, 9, &mut h.events);
     assert_eq!((h.bank.count(), ends(&h.events)), (0, vec![OVER_OLD]));
 }
 
@@ -766,6 +789,10 @@ fn nonsense_does_no_harm() {
             let [op, tag, p0, p1, p2, p3, p4, p5] = words;
             let opcode = CMD_FLIGHT_FIRST + op % (CMD_FLIGHT_LAST - CMD_FLIGHT_FIRST + 1);
             commands.push(RawCommand { opcode, tag: tag % 9, p0, p1, p2, p3, p4, p5 });
+            if op % 7 == 0 {
+                commands.extend([RawCommand::target(tag % 9, [p0 as i32 % 500, 80, 0], Vec3::ZERO), RawCommand::target_motion(tag % 9, Vec3::X * (p1 % 90) as f32)]);
+                commands.extend([RawCommand::launch_missile(2, 0, [0, 90, 0], 1 + (p2 % 2) as u8, p3 % 99, 0), RawCommand::launch_at(tag % 9, Vec3::ZERO, Vec3::Y)]);
+            }
             if op % 5 == 0 {
                 commands.push(RawCommand::launch(1, 0, [0; 3], GUN, AP, 0));
                 commands.push(RawCommand::launch_from(Vec3::ZERO, Vec3::Y));
@@ -803,7 +830,7 @@ fn a_full_sky_takes_this_long() {
     }
     let mut times = vec![];
     for tick in 0..200 {
-        h.bank.step(&mut batch, usize::MAX, &mut events);
+        h.bank.step(&h.config, &mut batch, usize::MAX, &mut events);
         let mut commands = vec![];
         for (round, ..) in ways(&events) {
             commands.push(RawCommand::look(round, 1.0, false));

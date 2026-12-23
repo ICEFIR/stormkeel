@@ -235,6 +235,45 @@ top_attack_slope_reduction_deg = 0.0
 is_tandem = false
 interceptable = 0.10
 
+# Missiles that steer themselves. Blocks and seconds. Rough values, not balanced yet.
+[[missile]]
+id = 1
+key = "rack_missile"
+name = "Rack Missile"
+warhead = "he_frag"
+caliber_mm = 300.0
+penetration = 45.0
+damage = 80.0
+hull = 6.0
+launch_speed = 22.0
+eject_seconds = 0.4
+burn_seconds = 8.0
+thrust = 60.0
+top_speed = 80.0
+turn = 90.0
+arm_seconds = 0.6
+fuse_radius = 2.5
+ripple_seconds = 0.5
+
+[[missile]]
+id = 2
+key = "starling"
+name = "Starling"
+warhead = "arcane_weaver"
+caliber_mm = 300.0
+penetration = 35.0
+damage = 60.0
+hull = 5.0
+launch_speed = 24.0
+eject_seconds = 0.4
+burn_seconds = 8.0
+thrust = 70.0
+top_speed = 100.0
+turn = 130.0
+arm_seconds = 0.6
+fuse_radius = 2.5
+ripple_seconds = 0.4
+
 # --- Armored Sky-Torpedoes (the Solaric Empire builds the best) ---
 
 [[torpedo]]
