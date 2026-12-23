@@ -1,0 +1,18 @@
+{
+  "parent": "minecraft:block/block",
+  "render_type": "minecraft:cutout",
+  "ambientocclusion": false,
+  "textures": {
+    "drape": "neutron:block/fae_flora_drape",
+    "spray": "neutron:block/fae_flora_spray",
+    "particle": "neutron:block/fae_flora_drape"
+  },
+  "elements": [
+    {"from": [2.2, 3.3, 1.6], "to": [7.2, 10.3, 1.8], "faces": {"north": {"uv": [4, 0, 9, 7], "texture": "#drape"}, "south": {"uv": [9, 0, 4, 7], "texture": "#drape"}}, "shade": false},
+    {"from": [14.2, 1.2, 8.8], "to": [14.4, 10.3, 13.8], "faces": {"east": {"uv": [11, 0, 16, 9.1], "texture": "#drape"}, "west": {"uv": [16, 0, 11, 9.1], "texture": "#drape"}}, "shade": false},
+    {"from": [5.5, 4.7, 14.2], "to": [10.5, 10.3, 14.4], "faces": {"south": {"uv": [8, 0, 13, 5.6000000000000005], "texture": "#drape"}, "north": {"uv": [13, 0, 8, 5.6000000000000005], "texture": "#drape"}}, "shade": false},
+    {"from": [2.2, 9.1, 4.0], "to": [7.2, 13.7, 4.2], "faces": {"north": {"uv": [0, 0, 5, 4.6], "texture": "#spray"}, "south": {"uv": [5, 0, 0, 4.6], "texture": "#spray"}}, "shade": false, "rotation": {"axis": "x", "angle": -45, "origin": [4.7, 9.100000000000001, 4.1]}},
+    {"from": [11.8, 9.1, 8.8], "to": [12.0, 13.7, 13.8], "faces": {"east": {"uv": [9, 0, 14, 4.6], "texture": "#spray"}, "west": {"uv": [14, 0, 9, 4.6], "texture": "#spray"}}, "shade": false, "rotation": {"axis": "z", "angle": -45, "origin": [11.9, 9.100000000000001, 11.3]}},
+    {"from": [5.5, 9.1, 11.8], "to": [10.5, 13.7, 12.0], "faces": {"south": {"uv": [5, 0, 10, 4.6], "texture": "#spray"}, "north": {"uv": [10, 0, 5, 4.6], "texture": "#spray"}}, "shade": false, "rotation": {"axis": "x", "angle": 45, "origin": [8, 9.100000000000001, 11.9]}}
+  ]
+}

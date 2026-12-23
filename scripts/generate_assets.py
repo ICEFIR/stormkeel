@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+from collections.abc import Callable
 import functools
 import hashlib
 import importlib
@@ -313,11 +314,7 @@ def build_textures() -> dict[str, Any]:
 
 def tile_image(tile: faction_blocks.Tile) -> Any:
     Image, _ = _pil()
-    img = Image.new("RGBA", (tile.size, tile.size))
-    for y, row in enumerate(tile.pixels()):
-        for x, color in enumerate(row):
-            img.putpixel((x, y), color)
-    return img
+    return Image.frombytes("RGBA", (tile.size, tile.size), bytes(v for row in tile.pixels() for color in row for v in color))
 
 
 def sheet_image(tiles: list[faction_blocks.Tile]) -> Any:
@@ -330,6 +327,14 @@ def sheet_image(tiles: list[faction_blocks.Tile]) -> Any:
     for i, tile in enumerate(tiles):
         img.paste(tile_image(tile), (size * (i % 16), size * (i // 16)))
     return img
+
+
+@functools.cache
+def joined_file(draw: Callable[[int], faction_blocks.Tile]) -> bytes:
+    """The picture of a block that joins, as a file. Drawing its 256 tiles takes long, so it is done once."""
+    file = io.BytesIO()
+    sheet_image([draw(k) for k in range(256)]).save(file, "PNG")
+    return file.getvalue()
 
 
 def write_tiling_sheet(out_path: Path) -> None:
@@ -591,8 +596,8 @@ def write_building_blocks(root: Path) -> None:
         (base / "assets" / "neutron" / "textures" / "block" / name).write_bytes(data)
     for name, picture in wide_pictures().items():
         _pil()[0].fromarray(picture).save(base / "assets" / "neutron" / "textures" / "block" / f"{name}.png", optimize=True)
-    for name, tiles in faction_blocks.joined_sheets().items():
-        sheet_image(tiles).save(base / "assets" / "neutron" / "textures" / "block" / f"{name}.png")
+    for name, draw in faction_blocks.JOINED.items():
+        (base / "assets" / "neutron" / "textures" / "block" / f"{name}_joined.png").write_bytes(joined_file(draw))
     for rel in sorted({*before["tags"], *now["tags"]}):
         path, ours = base / rel, now["tags"].get(rel, [])
         found = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}

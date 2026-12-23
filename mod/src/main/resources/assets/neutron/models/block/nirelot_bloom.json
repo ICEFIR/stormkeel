@@ -4,6 +4,7 @@
   "ambientocclusion": false,
   "textures": {
     "pad": "neutron:block/fae_flora_pad",
+    "pad_small": "neutron:block/fae_flora_pad_small",
     "petals": "neutron:block/fae_flora_petals_blush",
     "petals_in": "neutron:block/fae_flora_petals_in_blush",
     "heart": "neutron:block/fae_flora_heart",
@@ -11,6 +12,7 @@
   },
   "elements": [
     {"from": [0.0, 0.3, 0], "to": [16.0, 0.5, 16], "faces": {"up": {"uv": [0, 0, 16, 16], "texture": "#pad"}, "down": {"uv": [16, 0, 0, 16], "texture": "#pad", "rotation": 180}}, "shade": false},
+    {"from": [7.8, 0.1, 7.2], "to": [19.0, 0.3, 18.4], "faces": {"up": {"uv": [2.4, 2.4, 13.6, 13.6], "texture": "#pad_small"}, "down": {"uv": [13.6, 2.4, 2.4, 13.6], "texture": "#pad_small", "rotation": 180}}, "shade": false},
     {"from": [1.0, 0.7, -2], "to": [15.0, 0.9, 7], "faces": {"up": {"uv": [1.0, 0, 15.0, 9], "texture": "#petals"}, "down": {"uv": [15.0, 0, 1.0, 9], "texture": "#petals_in", "rotation": 180}}, "shade": false, "rotation": {"axis": "x", "angle": 22.5, "origin": [8, 0.8, 7]}},
     {"from": [9, 0.7, 1.0], "to": [18, 0.9, 15.0], "faces": {"up": {"uv": [1.0, 0, 15.0, 9], "texture": "#petals", "rotation": 90}, "down": {"uv": [15.0, 0, 1.0, 9], "texture": "#petals_in", "rotation": 90}}, "shade": false, "rotation": {"axis": "z", "angle": 22.5, "origin": [9, 0.8, 8]}},
     {"from": [1.0, 0.7, 9], "to": [15.0, 0.9, 18], "faces": {"up": {"uv": [1.0, 0, 15.0, 9], "texture": "#petals", "rotation": 180}, "down": {"uv": [15.0, 0, 1.0, 9], "texture": "#petals_in"}}, "shade": false, "rotation": {"axis": "x", "angle": -22.5, "origin": [8, 0.8, 9]}},
