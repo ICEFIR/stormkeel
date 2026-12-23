@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import numpy as np
 
 import joins_table
-from ship_parts.block_grid import FITTED, LINES, Blocks, Kind, _outline
+from ship_parts.block_grid import FITTED, LINES, Blocks, Kind, _outline, reaches
 from ship_parts.block_mesh import BlockMesh
 from ship_parts.build_check import EFFECTS, PARTIAL, SIDES, SOLID, TABLE, WAYS, Machine, Moving, Pin, Placed, boxes, check, hovering, family, links, read, role, structure, surface
 from ship_parts.clearance import Matter
@@ -64,7 +64,7 @@ class BuildCheck(unittest.TestCase):
         self.assertEqual({"type": "bottom", "waterlogged": "false"}, read(f"{slab}[type=bottom]")[2])
         self.assertEqual("none", read(f"{wall}[east=none]")[2]["east"])
         self.assertEqual(read(slab), read(f"{slab}[waterlogged=false,type=bottom]"))
-        for state in ("minecraft:air", "minecraft:sand", "minecraft:ladder", "minecraft:redstone_wire", "riveted_iron", f"{slab}[type=sideways]", f"{slab}[type=bad,type=top]",
+        for state in ("minecraft:air", "minecraft:sand", "minecraft:scaffolding", "minecraft:redstone_wire", "riveted_iron", f"{slab}[type=sideways]", f"{slab}[type=bad,type=top]",
                       f"{slab}[type=top", f"{slab}[]", f"{slab}[waterlogged=true]", f"{LAVA}[level=3]", f"{IRON}[facing=up]", ""):
             self.one(ship(((0, 0, 1), state)), KNOWN)
         for cell in ((0.75, 0, 1), (0.0, 0, 1), (True, 0, 1)):
@@ -375,6 +375,12 @@ class BuildCheck(unittest.TestCase):
         self.one(ship(machines=[replace(part("disc", (4, 1, 1), (5, 2, 1.9)), states=[IRON] * 7)], cap=36), "Within the block limit")
         self.one(ship(machines=[replace(part("disc", (4, 1, 1), (5, 2, 1.9)), states=["minecraft:sand"])]), KNOWN, "disc")
 
+    def test_a_ladder_hangs_on_the_whole_face_behind_it(self) -> None:
+        wall, ladder = ((4, 1, 1), IRON), ((5, 1, 1), "minecraft:ladder[facing=east]")
+        self.assertTrue(check(ship(wall, ladder)).ok)
+        for bad in ((ladder,), (wall, ((5, 1, 1), "minecraft:ladder[facing=north]")), (((4, 1, 1), "minecraft:spruce_slab[type=bottom]"), ladder)):
+            self.one(ship(*bad), HELD, "ladder")
+
     def test_what_hangs_is_held(self) -> None:
         up, door = "minecraft:lantern[hanging=true]", "minecraft:spruce_door"
         for good in ([((0, 0, 1), "minecraft:lantern")], [((0, 0, -1), "minecraft:chain"), ((0, 0, -2), "minecraft:chain"), ((0, 0, -3), up)], [((0, 0, 1), door), ((0, 0, 2), f"{door}[half=upper]")]):
@@ -475,13 +481,13 @@ class BuildCheck(unittest.TestCase):
                     g.put(4 * i, 4 * j, 4 * facing, kind, shape, facing, facing % 2 == 1)
                     if shape == "stairs":  # a neighbour that bends it
                         g.put(4 * i + (1, 0, -1, 0)[facing], 4 * j + (0, 1, 0, -1)[facing], 4 * facing, kind, shape, (facing + 1) % 4, facing % 2 == 1)
-                    elif shape == "wall" or kind in ("bars", "fence"):
+                    elif shape == "wall" or shape == "own" and reaches(g.cells[4 * i, 4 * j, 4 * facing]):
                         g.put(4 * i + 1, 4 * j, 4 * facing, "iron")
         seen = Counter()
         for cell, state in g.states().items():
             b = g.cells[cell]
             seen[role(state)] += 1
-            if b.shape == "cube" or role(state) not in (SOLID, PARTIAL) or read(state)[1] == "pane":  # panes are drawn by the game's own model
+            if b.shape == "cube" or role(state) not in (SOLID, PARTIAL):
                 continue
             if b.kind in FITTED:
                 own = Blocks()

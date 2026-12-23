@@ -133,7 +133,12 @@
     "neutron:night_blue_upright_slab",
     "neutron:light_band",
     "neutron:light_band_half",
+    "neutron:faeglass",
+    "neutron:faeglass_steep_slope",
+    "neutron:faeglass_shallow_slope",
     "neutron:brass_sash_window",
+    "neutron:faeglass_diagonal",
+    "neutron:lantern_glass",
     "neutron:forged_steel",
     "neutron:forged_brass",
     "neutron:forged_bronze",
@@ -144,6 +149,7 @@
     "neutron:cog_crest",
     "neutron:blue_light_band",
     "neutron:blue_light_band_half",
-    "neutron:wide_blue_light_band"
+    "neutron:wide_blue_light_band",
+    "neutron:faeglass_pane"
   ]
 }

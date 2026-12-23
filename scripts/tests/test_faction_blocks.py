@@ -151,7 +151,8 @@ class FactionBlockTiles(unittest.TestCase):
         shape = {(x, y) for x in range(4) for y in range(5)} - {(x, y) for x in (2, 3) for y in (0, 1)}
         near = [(0, -1), (1, 0), (0, 1), (-1, 0), (1, -1), (1, 1), (-1, 1), (-1, -1)]
         mask = {(x, y): sum(1 << i for i, (dx, dy) in enumerate(near) if (x + dx, y + dy) in shape) for x, y in shape}
-        for name, draw in fb.JOINED.items():
+        mask = {p: k & 15 | sum(corner for corner, sides in ((16, 3), (32, 6), (64, 12), (128, 9)) if k & corner and k & sides == sides) for p, k in mask.items()}   # as the client counts: a corner only between two joined sides
+        for name, draw in ((n, d) for n, d in fb.JOINED.items() if n != "lantern_side"):   # that one has a test of its own
             if name.endswith("_hoop"):
                 continue    # a ring has no corners: round the barrel it never ends, so only its two rims are drawn
             with self.subTest(name):
@@ -360,6 +361,48 @@ class BuildingBlocks(unittest.TestCase):
         self.assertEqual(16 * 16 - 8 * 8 + 4 * 4, full)
         self.assertGreater(light(fb.shell_iron().pixels()[8][15]), light(fb.shell_iron().pixels()[8][12]) + 5)
 
+    def test_no_two_blocks_have_the_same_recipe(self) -> None:
+        seen: dict[object, str] = {}
+        for path in sorted((SCRIPTS.parent / "mod/src/main/resources/data/neutron/recipe").rglob("*.json")):
+            r = json.loads(path.read_text(encoding="utf-8"))
+            if r.get("type") == "minecraft:crafting_shaped":
+                rows = tuple(tuple(json.dumps(r["key"].get(c), sort_keys=True) for c in row) for row in r["pattern"])
+                key: object = min(rows, tuple(row[::-1] for row in rows))   # the game takes a recipe mirrored too
+            elif r.get("type") == "minecraft:crafting_shapeless":
+                key = ("shapeless", *sorted(json.dumps(i, sort_keys=True) for i in r["ingredients"]))
+            else:
+                continue
+            self.assertNotIn(key, seen, f"{path.stem} is made as {seen.get(key)} is")
+            seen[key] = path.stem
+        self.assertGreater(len(seen), 100)
+
+    def test_fae_glass_is_one_window(self) -> None:
+        """Every set of neighbours has its place four times; the edge is only where the window ends, and a glint runs on from block to block and up to the edge."""
+        self.assertEqual(256, len(fb.joined_sheets()["faeglass_joined"]))
+        self.assertEqual({(k, piece) for k in fb.JOINS for piece in range(4)}, set(fb.GLASS_TILES.values()))
+        at = {want: tile for tile, want in fb.GLASS_TILES.items()}
+        edge = {fb.rgba(*ink) for ink in fb.FAE_EDGE}
+        inside = [fb.faeglass(at[255, piece]).pixels() for piece in range(4)]
+        self.assertFalse(edge & {p for tile in inside for row in tile for p in row})
+        for k in (15 - 1, 0):   # open above; alone
+            rim = fb.faeglass(at[k, 0]).pixels()
+            self.assertEqual([fb.rgba(*ink) for ink in fb.FAE_EDGE], [rim[y][8] for y in range(3)])
+        wide = [[inside[{0: 1, 6: 2, 1: 3}.get((x // 16 - (3 - y // 16)) % 7, 0)][y % 16][x % 16] for x in range(7 * 16)] for y in range(4 * 16)]
+        for y in range(1, 4 * 16):
+            self.assertEqual(wide[y][:-1], wide[y - 1][1:], f"row {y}: the glints break")
+        self.assertGreater(len(set(wide[0])), 4)
+
+    def test_a_narrow_side_of_lantern_glass_is_one_thing_only(self) -> None:
+        """It is drawn from two sheets with one number: whatever the number, one of them shows nothing. And all fire of the hearth window is there."""
+        empty = lambda tile: {ink[3] for row in tile.pixels() for ink in row} == {0}
+        spare = [k for k in range(256) if k not in fb.JOINS]
+        used = spare[:len(fb.JOINS) + 1]
+        for k in range(256):
+            self.assertEqual((k in fb.JOINS, k in spare), (not empty(fb.lantern_glass(k)), not empty(fb.lantern_side(k))), k)
+        for n, k in enumerate(fb.JOINS):
+            self.assertEqual(fb.hearth_window_joined(k).pixels(), fb.lantern_side(used[n]).pixels())
+        self.assertEqual(fb.shipped_tiles()["riveted_iron"].pixels(), fb.lantern_side(used[-1]).pixels())
+
     def test_the_tank_in_hand_is_full(self) -> None:
         """The game draws an item without the water that the tank's loader adds, so its model must be a plain one with still water on every side."""
         item = next(r for path, r in bb.resources().items() if path.endswith("models/item/quenchglass.json"))
@@ -369,7 +412,7 @@ class BuildingBlocks(unittest.TestCase):
             self.assertTrue(all(ink[3] == 255 for row in tile for ink in row), f"one sees through the {texture}")
 
     def test_every_tile_is_used_and_every_used_tile_is_drawn(self) -> None:
-        used = {v.removeprefix("neutron:block/") for r in bb.resources().values() for m in (r, r.get("shape", {})) for v in m.get("textures", {}).values() if v.startswith("neutron:")}
+        used = {v.removeprefix("neutron:block/") for r in bb.resources().values() for m in (r, r.get("shape", {}), *r.get("children", {}).values()) for v in m.get("textures", {}).values() if v.startswith("neutron:")}
         for renderer in (SCRIPTS.parent / "mod/src/main/java").rglob("*Renderer.java"):  # what is drawn by code names its tiles there
             used |= set(re.findall(r'\btexture\("(\w+)"\)', renderer.read_text(encoding="utf-8")))
         self.assertEqual(set(fb.shipped_tiles()) | set(gen.LAVA) | set(gen.WATER) | set(gen.WIDE_SIZE), used)
