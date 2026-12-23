@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use crate::abi::*;
 use crate::armor::DamageKind;
 use crate::balance::{ShieldRules, ShieldTypeSpec, ShieldsConfig};
-use crate::shield::{ShieldFieldType, ShieldState, ShieldVolume};
+use crate::shield::{ShieldFieldType, ShieldHitResult, ShieldState, ShieldVolume};
 use crate::state_hash::{hashed, must};
 
 pub const MAX_SHIELDS: usize = 4096;
@@ -63,6 +63,19 @@ pub struct ShieldBank {
 }
 
 hashed!(ShieldBank { placed, helpers } if Self::fits);
+
+/// Where a way comes into a shield, seen from its middle.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ShieldEntry {
+    /// After which share of the way. If the way was only a part of a flight, the caller puts it on the scale of the whole.
+    pub share: f32,
+    pub point: Vec3,
+    /// Between the way and the straight line to the middle: 0 is head on.
+    pub angle_deg: f32,
+}
+
+/// Marks a hit by one of our own rounds, whose tag is no arrow of the caller's.
+const BY_ROUND: u64 = 8;
 
 /// A shot whose paths are being gathered.
 #[derive(Debug, Clone, Copy)]
@@ -120,6 +133,15 @@ fn spec_of(config: &ShieldsConfig, kind: ShieldFieldType) -> &ShieldTypeSpec {
 
 fn type_of(v: u32) -> Option<ShieldFieldType> {
     u8::try_from(v).ok().and_then(ShieldFieldType::from_u8)
+}
+
+/// In the coordinates of the shield's own block.
+fn way_in(volume: &ShieldVolume, from: Vec3, to: Vec3) -> Option<ShieldEntry> {
+    let share = volume.entry(from, to)?;
+    let point = from.lerp(to, share);
+    let outward = (point - volume.local_center).normalize_or(Vec3::Y);
+    let angle_deg = outward.dot((from - to).normalize_or_zero()).clamp(0.0, 1.0).acos().to_degrees();
+    Some(ShieldEntry { share, point, angle_deg })
 }
 
 /// Whole blocks between two blocks. It is worked out in whole numbers, so it is exact wherever they are.
@@ -296,14 +318,35 @@ impl ShieldBank {
             return batch.refuse_numbers();
         }
         let Some(shield) = self.get(cmd.tag) else { return };
-        let Some(along) = shield.volume.entry(from, to) else { return };
-        let t = shot.part.0 + (shot.part.1 - shot.part.0) * along;
+        let Some(ShieldEntry { share, point, angle_deg }) = way_in(&shield.volume, from, to) else { return };
+        let t = shot.part.0 + (shot.part.1 - shot.part.0) * share;
         if t <= shot.limit && shot.first.is_none_or(|(best, id, ..)| (t, cmd.tag) < (best, id)) {
-            let point = from.lerp(to, along);
-            let outward = (point - shield.volume.local_center).normalize_or(Vec3::Y);
-            let angle = outward.dot((from - to).normalize_or_zero()).clamp(0.0, 1.0).acos().to_degrees();
-            shot.first = Some((t, cmd.tag, point, angle));
+            shot.first = Some((t, cmd.tag, point, angle_deg));
         }
+    }
+
+    // --- For our own rounds, which find out on their way what stops them ---
+
+    /// Where this way comes into a shield, if there is one with this number and it is up. Both ends are seen from the middle
+    /// of the shield. Who starts inside goes out freely. Of two shields at once the one with the lower number comes first.
+    pub fn entry(&self, id: u32, from: Vec3, to: Vec3) -> Option<ShieldEntry> {
+        let shield = &self.placed[self.placed.binary_search_by_key(&id, |s| s.id).ok()?];
+        let middle = shield.volume.local_center;
+        let entry = way_in(&shield.volume, from + middle, to + middle)?;
+        Some(ShieldEntry { point: entry.point - middle, ..entry })
+    }
+
+    /// The shield takes this hit, with the damage in its own points. The hit that breaks it is swallowed whole. Call it after
+    /// [`Self::finish`], when all changes and shots of the batch have been worked off; the caller learns of it as a fact with
+    /// this tag. If nothing was absorbed, the shield is gone or down by now, or there was no damage, and the round flies on.
+    /// The caller takes the hits in the order of the whole flight, stops at the first that absorbs, and sends none twice.
+    #[allow(clippy::too_many_arguments)]
+    pub fn take(&mut self, id: u32, entry: &ShieldEntry, kind: DamageKind, damage: f32, tag: u32, batch: &mut ShieldBatch) -> Option<ShieldHitResult> {
+        let middle = self.get(id)?.volume.local_center;
+        let facts = batch.facts.len();
+        let hit = self.absorb(id, tag, entry.point + middle, entry.share, kind, entry.angle_deg, damage, batch);
+        batch.facts[facts..].iter_mut().for_each(|fact| fact.primary_u64 |= BY_ROUND << 32);
+        hit
     }
 
     /// All paths of the shot are known: the first shield it enters takes it, no other pays.
@@ -329,8 +372,8 @@ impl ShieldBank {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn absorb(&mut self, id: u32, tag: u32, point: Vec3, t: f32, kind: DamageKind, angle: f32, damage: f32, batch: &mut ShieldBatch) {
-        let Some(PlacedShield { volume, .. }) = self.get(id) else { return };
+    fn absorb(&mut self, id: u32, tag: u32, point: Vec3, t: f32, kind: DamageKind, angle: f32, damage: f32, batch: &mut ShieldBatch) -> Option<ShieldHitResult> {
+        let PlacedShield { volume, .. } = self.get(id)?;
         let hit = volume.absorb_typed_hit(spec_of(batch.config, volume.field_type), kind, angle.min(89.0), damage);
         if hit.sanitized {
             batch.refuse_numbers();
@@ -340,6 +383,7 @@ impl ShieldBank {
             let [a, b, c] = point.to_array().map(f32::to_bits);
             batch.facts.push(RawEvent { opcode: EVT_SHIELD_HIT, tag_or_bloc: tag, primary_u64: flags << 32 | u64::from(id), a, b, c, d: t.to_bits() });
         }
+        Some(hit)
     }
 
     /// Lets time pass. A full shield with power costs a glance.

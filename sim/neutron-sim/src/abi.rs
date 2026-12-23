@@ -119,7 +119,8 @@ pub const EVT_SHELL_FUSE_RESULT: u32 = 13;
 pub const EVT_AA_ENGAGEMENT_RESULT: u32 = 14;
 pub const EVT_STRIKE_WING_STATUS: u32 = 15;
 pub const EVT_LAG_COMP_HIT_RESULT: u32 = 16;
-/// Tag of the shot or blast; `flags << 32 | shield id` with bounced 1, reflected 2, broke 4; where it was hit, from the
+/// Tag of the shot or blast; `flags << 32 | shield id` with bounced 1, reflected 2, broke 4, by a round of our
+/// own 8, and then the tag is that round's; where it was hit, from the
 /// shield's block; share of the shot's way.
 pub const EVT_SHIELD_HIT: u32 = 17;
 /// Shield id; its step of strength. The exact values are in the mirror.

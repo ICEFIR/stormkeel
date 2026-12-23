@@ -13,6 +13,8 @@ import org.junit.jupiter.api.Test;
 
 /** Whatever happens to its owners, what is drawn is what they look like now, and every mesh that was made is closed once. */
 class KeptTest {
+    private static final int MOST = 20;
+
     private static final class Mesh implements AutoCloseable {
         final int look;
         int closed;
@@ -28,7 +30,7 @@ class KeptTest {
     }
 
     private final List<Mesh> made = new ArrayList<>();
-    private final Kept<String, Integer, Mesh> kept = new Kept<>();
+    private final Kept<String, Integer, Mesh> kept = new Kept<>(MOST);
 
     private Mesh draw(String owner, int look) {
         return kept.of(owner, look, () -> {
@@ -47,6 +49,24 @@ class KeptTest {
         assertEquals(1, made.size());
     }
 
+    /** The game may throw a chunk away and never tell its block entities. Then another one stands at the same place. */
+    @Test
+    void whoIsForgottenDoesNotStay() {
+        for (int chunk = 0; chunk < 50; chunk++) {
+            String owner = "the wing of chunk " + chunk;   // never heard of again
+            for (int i = 0; i < 10; i++) {
+                draw(owner, 1);
+                kept.tick();
+            }
+            assertTrue(kept.size() <= 1 + MOST / 10, "too many stay: " + kept.size());
+        }
+        for (int i = 0; i <= MOST; i++) {
+            kept.tick();
+        }
+        assertEquals(0, kept.size());
+        assertTrue(made.stream().allMatch(m -> m.closed == 1), "each must be closed once");
+    }
+
     @Test
     void anythingMayHappenInAnyOrder() {
         Random random = new Random(1);
@@ -55,11 +75,10 @@ class KeptTest {
             String owner = "wing " + random.nextInt(6);
             switch (random.nextInt(8)) {
                 case 0 -> looks.merge(owner, 1, Integer::sum);
-                case 1 -> kept.drop(owner);
-                case 2 -> kept.dropIf(owner::equals);
+                case 1, 2 -> kept.tick();
                 case 3 -> {
                     if (random.nextInt(50) == 0) {
-                        kept.dropIf(any -> true);
+                        kept.clear();
                         assertEquals(0, kept.size());
                     }
                 }

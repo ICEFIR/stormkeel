@@ -1,4 +1,4 @@
-package dev.projectneutron.ships.gametest;
+package dev.projectneutron.ships;
 
 import dev.projectneutron.ships.NeutronShips;
 import java.util.List;

@@ -137,7 +137,7 @@ public final class WingGhost {
     /** Whose wing a click would reach, as the block itself answers it. */
     private static @Nullable BodyOwner struck(Sight sight) {
         BlockEntity there = sight.level().getBlockEntity(sight.hit().getBlockPos());
-        return there instanceof ModuleBodyEntity body ? body.struck() : there instanceof BodyOwner owner ? owner : null;
+        return there instanceof ModuleBodyEntity body ? body.struck(Minecraft.getInstance().player, sight.hit()) : there instanceof BodyOwner owner ? owner : null;
     }
 
     /** The square a drum needs on the hull. */

@@ -49,6 +49,7 @@ final class WorldRestartTest {
     @AfterEach
     void stop() {
         manager.close();
+        IOUtilities.waitUntilIOWorkerComplete(); // it may still look through the folder that is deleted next, and one failure breaks it for good
     }
 
     private Path file(String world) {

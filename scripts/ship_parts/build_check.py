@@ -22,6 +22,7 @@ from ship_parts.block_mesh import BlockMesh
 from ship_parts.clearance import Matter, meets
 from ship_parts.contact import CLEARANCE, Lumps, lumps, places, through, touch as meet
 from ship_parts.game_blocks import listed
+from ship_parts.lines import strands as line_strands
 from ship_parts.solaric_blocks import SOLARIC
 from ship_parts.solaric_kit import HUMAN
 
@@ -50,7 +51,7 @@ FAMILIES: dict[str, tuple[str, dict[str, tuple[str, ...]]]] = {
     "fluid": (FLUID, {"level": ("0",)}),
     # Thin lines on a surface fall off it when it goes; small models stand by themselves and carry what stands on them.
     "line": (HELD, {"down": ("true", "false")} | dict.fromkeys(("up", *SIDES), _OFF) | _DRY),
-    "half_line": (HELD, {"face": ("down", "up", *SIDES), "side": (*SIDES, "up", "down")} | _DRY),
+    "half_line": (HELD, {"face": ("down", "up", *SIDES), "side": (*SIDES, "up", "down"), "corner": _OFF} | _DRY),
     "cut_crystal": (PARTIAL, {"facing": ("up", "down", *SIDES)} | _DRY),
     "crystal_spire": (PARTIAL, {"facing": ("up", "down", *SIDES), "part": ("shaft", "base", "tip")} | _DRY),
     "petal_hinge": (PARTIAL, {"axis": ("y", "x", "z"), "part": ("axle", "drum")} | _DRY),
@@ -400,7 +401,7 @@ def unheld(cells: dict[Cell, str]) -> list[Cell]:
     def holds(cell: Cell) -> bool:
         _, kin, s = read(cells[cell])
         if kin in ("line", "half_line"):  # each of its strands for itself: one that falls off leaves another block behind
-            faces = [s["face"]] if kin == "half_line" else [way for way in WAYS if s[way] == "true"]
+            faces = [strand.face for strand in line_strands({cell: cells[cell]}, cell)] if kin == "half_line" else [way for way in WAYS if s[way] == "true"]
             return bool(faces) and all((n := beside(cell, *WAYS[face])) in cells and surface(cells[n], face) for face in faces)
         if kin == "chain":
             return any(carries(cell, "xzy".index(s["axis"]), way) for way in (-1, 1))

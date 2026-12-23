@@ -138,7 +138,7 @@ public final class WingRenderer implements BlockEntityRenderer<ModuleFootEntity>
             faces(pieces, opened, false, pose, buffers.getBuffer(RenderType.solid()));
         } else {
             Look look = new Look(foot.wing().heard(), foot.wing().out(), foot.wing().pose(), opened, pieces.stream().map(Piece::light).toList());
-            KeptFaces.draw(foot, 0, look, pose.last(), out -> faces(pieces, opened, false, new PoseStack(), out));
+            KeptFaces.draw(foot, 0, look, pose, buffers, 1, (at, out) -> faces(pieces, opened, false, at, out));
         }
         if (near) {   // each frame, also at rest: shader packs show a kept copy of this layer far too bright
             faces(pieces, opened, true, pose, buffers.getBuffer(RenderType.eyes(TextureAtlas.LOCATION_BLOCKS)));   // adds light; shader packs let this layer glow

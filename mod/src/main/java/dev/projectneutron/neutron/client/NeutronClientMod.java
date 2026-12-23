@@ -9,6 +9,8 @@ import dev.projectneutron.neutron.client.module.MachineModels;
 import dev.projectneutron.neutron.client.module.MachineRenderer;
 import dev.projectneutron.neutron.client.module.WingGhost;
 import dev.projectneutron.neutron.client.module.WingRenderer;
+import dev.projectneutron.neutron.client.plate.PlateClicks;
+import dev.projectneutron.neutron.client.plate.PlateLook;
 import dev.projectneutron.neutron.net.NeutronNetworking;
 import net.minecraft.resources.ResourceLocation;
 import net.neoforged.api.distmarker.Dist;
@@ -33,6 +35,7 @@ public final class NeutronClientMod {
             event.register(ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, "line"), LineModel.Loader.INSTANCE);
             event.register(ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, "stream"), StreamModel.Loader.INSTANCE);
             event.register(ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, "picture"), PictureModel.Loader.INSTANCE);
+            event.register(ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, "sash"), SashModel.Loader.INSTANCE);
         });
         modEventBus.addListener(KeptFaces::onTextures);
         modEventBus.addListener((RegisterClientReloadListenersEvent event) -> event.registerReloadListener(new MachineModels()));
@@ -49,5 +52,9 @@ public final class NeutronClientMod {
         NeoForge.EVENT_BUS.addListener(KeptFaces::onClientTick);
         NeoForge.EVENT_BUS.addListener(NeutronClientRenderer::onClientLoggingOut);
         NeoForge.EVENT_BUS.addListener(NeutronLabHudOverlay::onRenderGuiPost);
+        NeoForge.EVENT_BUS.addListener(PlateLook::section);
+        NeoForge.EVENT_BUS.addListener(PlateClicks::click);
+        NeoForge.EVENT_BUS.addListener(PlateClicks::wheel);
+        NeoForge.EVENT_BUS.addListener(PlateClicks::tick);
     }
 }

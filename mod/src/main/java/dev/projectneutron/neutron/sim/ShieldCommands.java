@@ -29,6 +29,7 @@ public final class ShieldCommands {
     private final int base;
     private final int max;
     private int count;
+    private int asked;
 
     ShieldCommands(ByteBuffer buffer, int base, int max) {
         this.buffer = buffer;
@@ -38,6 +39,11 @@ public final class ShieldCommands {
 
     int count() {
         return count;
+    }
+
+    /** All questions about an explosion so far. */
+    int asked() {
+        return asked;
     }
 
     /** How many more commands fit. */
@@ -133,6 +139,7 @@ public final class ShieldCommands {
     }
 
     public void blastAt(int shield, BlockPos block, Vec3 middle) {
+        asked++;
         must(BLAST_AT, shield, bits(middle.x - block.getX()), bits(middle.y - block.getY()), bits(middle.z - block.getZ()), 0, 0, 0);
     }
 }

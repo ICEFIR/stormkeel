@@ -1,0 +1,76 @@
+{
+  "variants": {
+    "carving=ship,facing=north": {
+      "model": "neutron:block/wood_carving_ship"
+    },
+    "carving=ship,facing=east": {
+      "model": "neutron:block/wood_carving_ship",
+      "y": 90
+    },
+    "carving=ship,facing=south": {
+      "model": "neutron:block/wood_carving_ship",
+      "y": 180
+    },
+    "carving=ship,facing=west": {
+      "model": "neutron:block/wood_carving_ship",
+      "y": 270
+    },
+    "carving=ship,facing=down": {
+      "model": "neutron:block/wood_carving_ship",
+      "x": 90
+    },
+    "carving=ship,facing=up": {
+      "model": "neutron:block/wood_carving_ship",
+      "x": 270,
+      "y": 180
+    },
+    "carving=tally,facing=north": {
+      "model": "neutron:block/wood_carving_tally"
+    },
+    "carving=tally,facing=east": {
+      "model": "neutron:block/wood_carving_tally",
+      "y": 90
+    },
+    "carving=tally,facing=south": {
+      "model": "neutron:block/wood_carving_tally",
+      "y": 180
+    },
+    "carving=tally,facing=west": {
+      "model": "neutron:block/wood_carving_tally",
+      "y": 270
+    },
+    "carving=tally,facing=down": {
+      "model": "neutron:block/wood_carving_tally",
+      "x": 90
+    },
+    "carving=tally,facing=up": {
+      "model": "neutron:block/wood_carving_tally",
+      "x": 270,
+      "y": 180
+    },
+    "carving=names,facing=north": {
+      "model": "neutron:block/wood_carving_names"
+    },
+    "carving=names,facing=east": {
+      "model": "neutron:block/wood_carving_names",
+      "y": 90
+    },
+    "carving=names,facing=south": {
+      "model": "neutron:block/wood_carving_names",
+      "y": 180
+    },
+    "carving=names,facing=west": {
+      "model": "neutron:block/wood_carving_names",
+      "y": 270
+    },
+    "carving=names,facing=down": {
+      "model": "neutron:block/wood_carving_names",
+      "x": 90
+    },
+    "carving=names,facing=up": {
+      "model": "neutron:block/wood_carving_names",
+      "x": 270,
+      "y": 180
+    }
+  }
+}
