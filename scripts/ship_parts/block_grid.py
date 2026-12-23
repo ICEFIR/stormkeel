@@ -104,9 +104,6 @@ KINDS: dict[str, Kind] = {
     "crack": Kind("crack", "neutron:ember_seam[facing=down]"),      # a dark plate with one glowing line along its foot
     "crack_x": Kind("crack_x", "neutron:ember_seam[facing=?]"),  # the same block with its glowing foot towards its facing: the stern, for rings round an engine
     "ember": Kind("ember", "neutron:ember_line[glow=dull]"),
-    "flag": Kind("rock_lt", "minecraft:polished_andesite", "minecraft:polished_andesite_slab", "minecraft:polished_andesite_stairs", "minecraft:andesite_wall"),   # large grey flagstones, and the rough stone between them
-    "flag_rough": Kind("rock_lt", "minecraft:andesite"),
-    "embers": Kind("ember", "neutron:ember_plate[heat=3]"),   # a bed of them, bright and without smoke
     "honey": Kind("honey", "neutron:honeyglass"),
     "clearglass": Kind("clearglass", "neutron:clearglass"),   # where one has to see what happens outside
     "amberglass": Kind("amberglass", "neutron:amberglass", other="neutron:amberglass_pane"),   # window glass; one frame runs round a whole window
