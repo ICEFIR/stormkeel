@@ -115,7 +115,7 @@ BLOCKS: tuple[Material, ...] = (
     Material("petal_glass", "Petal Glass", ("block", "panel"), _r(8, "RGR", "GGG", "RGR", R=CRYSTAL, G="glass"), "tone", clear=True),
     Material("faeglass", "Fae Glass", ("block", "pane", "steep_slope", "shallow_slope", "diagonal"), _r(8, "QGQ", "GRG", "QGQ", G="glass", Q="quartz", R=CRYSTAL), pane_edge="faeglass_edge", clear=True),
     Material("petal_glass_vein", "Petal Glass Vein", ("block",), _r(8, "PPP", "PLP", "PPP", P=f"{NS}:petal_glass", L="lapis_lazuli"), "vein", clear=True),
-    Material("crystal_window", "Crystal Window", ("block",), _r(8, "CCC", "CGC", "CCC", C=f"{NS}:crystal_panel", G="gold_ingot"), "framed", "white_ceramic", light=7),
+    Material("crystal_window", "Crystal Window", ("block",), _r(8, "CCC", "CGC", "CCC", C=f"{NS}:crystal_panel", G="gold_ingot"), "framed", "coarse_ceramic", light=7),
     Material("crystal_conduit", "Crystal Conduit", ("block",), _r(16, "PPP", "RRR", "PPP", P=f"{NS}:dusk_plate", R=CRYSTAL), "line", "conduit_bed"),
     Material("crystal_conduit_half", "Crystal Conduit Half", ("block",), Recipe(("C",), {"C": f"{NS}:crystal_conduit"}, 2), "half_line", "conduit_bed"),
     *(Material(f"{metal}_{kind}", f"{metal.title()} {kind.title()}", ("block",), Recipe(("T",) if kind == "line" else ("T", "T"), {"T": f"{NS}:{block}"}, 16), "trim" if kind == "line" else "half_trim") for metal, block in (("vermilion", "vermilion_inlay_slab"), ("gold", "gold_trim_slab")) for kind in ("line", "border")),

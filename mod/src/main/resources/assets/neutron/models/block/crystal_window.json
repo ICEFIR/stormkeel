@@ -2,9 +2,9 @@
   "parent": "minecraft:block/block",
   "textures": {
     "front": "neutron:block/crystal_window",
-    "back": "neutron:block/white_ceramic",
-    "side": "neutron:block/white_ceramic",
-    "particle": "neutron:block/white_ceramic",
+    "back": "neutron:block/coarse_ceramic",
+    "side": "neutron:block/coarse_ceramic",
+    "particle": "neutron:block/coarse_ceramic",
     "glow": "neutron:block/crystal_window_glow"
   },
   "elements": [
