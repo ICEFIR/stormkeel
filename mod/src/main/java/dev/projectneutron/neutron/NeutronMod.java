@@ -6,6 +6,7 @@ import dev.projectneutron.neutron.block.OrnamentBlock;
 import dev.projectneutron.neutron.block.line.LineMovement;
 import dev.projectneutron.neutron.command.NeutronCommands;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
+import dev.projectneutron.neutron.flora.FaeFlora;
 import dev.projectneutron.neutron.gametest.NeutronGameTests;
 import dev.projectneutron.neutron.item.NeutronItems;
 import dev.projectneutron.neutron.module.BodyWork;
@@ -41,6 +42,7 @@ public final class NeutronMod {
         // Mod-lifecycle registrations: machines, building blocks, items + creative tabs, 32 SoundEvents & CustomPacketPayloads.
         NeutronBlocks.register(modEventBus);
         NeutronItems.register(modEventBus);
+        FaeFlora.register(modEventBus);
         NeutronSounds.register(modEventBus);
         LineMovement.register();
         OrnamentBlock.registerMovement();

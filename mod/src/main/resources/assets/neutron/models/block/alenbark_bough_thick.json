@@ -1,0 +1,140 @@
+{
+  "parent": "minecraft:block/block",
+  "render_type": "minecraft:cutout",
+  "ambientocclusion": false,
+  "textures": {
+    "bark": "neutron:block/fae_flora_bark",
+    "particle": "neutron:block/fae_flora_bark"
+  },
+  "elements": [
+    {
+      "from": [
+        4,
+        0,
+        4
+      ],
+      "to": [
+        12,
+        7,
+        12
+      ],
+      "faces": {
+        "down": {
+          "uv": [
+            4,
+            4,
+            12,
+            12
+          ],
+          "texture": "#bark",
+          "cullface": "down"
+        },
+        "up": {
+          "uv": [
+            4,
+            4,
+            12,
+            12
+          ],
+          "texture": "#bark"
+        },
+        "north": {
+          "uv": [
+            4,
+            9,
+            12,
+            16
+          ],
+          "texture": "#bark"
+        },
+        "south": {
+          "uv": [
+            4,
+            9,
+            12,
+            16
+          ],
+          "texture": "#bark"
+        },
+        "west": {
+          "uv": [
+            4,
+            9,
+            12,
+            16
+          ],
+          "texture": "#bark"
+        },
+        "east": {
+          "uv": [
+            4,
+            9,
+            12,
+            16
+          ],
+          "texture": "#bark"
+        }
+      }
+    },
+    {
+      "from": [
+        4.5,
+        7,
+        4.5
+      ],
+      "to": [
+        12,
+        16,
+        11.5
+      ],
+      "faces": {
+        "up": {
+          "uv": [
+            4.5,
+            4.5,
+            12,
+            11.5
+          ],
+          "texture": "#bark",
+          "cullface": "up"
+        },
+        "north": {
+          "uv": [
+            4,
+            0,
+            11.5,
+            9
+          ],
+          "texture": "#bark"
+        },
+        "south": {
+          "uv": [
+            4.5,
+            0,
+            12,
+            9
+          ],
+          "texture": "#bark"
+        },
+        "west": {
+          "uv": [
+            4.5,
+            0,
+            11.5,
+            9
+          ],
+          "texture": "#bark"
+        },
+        "east": {
+          "uv": [
+            4.5,
+            0,
+            11.5,
+            9
+          ],
+          "texture": "#bark"
+        }
+      }
+    }
+  ]
+}

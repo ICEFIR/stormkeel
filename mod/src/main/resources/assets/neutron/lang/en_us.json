@@ -250,5 +250,15 @@
   "block.neutron.ochre_canvas_slab": "Ochre Canvas Slab",
   "block.neutron.ochre_canvas_upright_slab": "Ochre Canvas Upright Slab",
   "block.neutron.sash_window": "Sash Window",
-  "block.neutron.brass_sash_window": "Brass Sash Window"
+  "block.neutron.brass_sash_window": "Brass Sash Window",
+  "block.neutron.lirabel": "Lirabel",
+  "block.neutron.rosalor": "Rosalor",
+  "block.neutron.nirelot": "Nirelot",
+  "block.neutron.alorvine": "Alorvine",
+  "block.neutron.sorelume": "Sorelume",
+  "block.neutron.alenbark": "Alenbark",
+  "block.neutron.alenbark_bough": "Alenbark Bough",
+  "block.neutron.alenbark_leaves": "Alenbark Leaves",
+  "block.neutron.fiorlume": "Fiorlume",
+  "block.neutron.alorrose": "Alorrose"
 }

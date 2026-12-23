@@ -1,0 +1,10 @@
+{
+  "variants": {
+    "half=lower": {
+      "model": "neutron:block/alorrose_lower"
+    },
+    "half=upper": {
+      "model": "neutron:block/alorrose_upper"
+    }
+  }
+}

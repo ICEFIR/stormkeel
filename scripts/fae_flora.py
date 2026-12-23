@@ -5,13 +5,21 @@ drawn in the picture with clear pixels: one sheet shows a whole fan of slender p
 inner side of a petal is painted warm near the heart, because the game does not light it from there. Stems, crystals, lanterns and wood
 are boxes on the grid of sixteenths. A tall plant is drawn whole; each half takes the parts that start in it.
 
-Only hearts, lanterns and the two riper crystals are drawn at full strength in the dark. Standard library only.
+Only hearts, lanterns and the two riper crystals are drawn at full strength in the dark.
+
+`files` turns the table into blockstates, models, drops, recipes and `data/neutron/fae_flora.json`, from which the mod registers the blocks;
+so a new kind or colouring of a known shape needs one row here and nothing in Java. `just assets-gen` writes everything.
+`assets-src/fae_flora.json` records what this script owns, so that it removes its own leftovers and nothing else. Standard library only.
 """
 from __future__ import annotations
 
 from collections.abc import Callable
+import json
 import math
+from pathlib import Path
+import struct
 from typing import Any, NamedTuple
+import zlib
 
 Json = dict[str, Any]
 RGBA = tuple[int, int, int, int]
@@ -20,33 +28,39 @@ NS = "neutron"
 
 
 class Plant(NamedTuple):
-    """One block. A new plant or colouring is one more line in `PLANTS`; a colouring takes the shape of another plant."""
+    """One block. A new colouring takes the shape of another plant and another colour."""
 
     id: str
     title: str
-    shape: str          # one of `SHAPES`: its boxes, and which states it has
-    colour: str = ""    # one of `COLOURS`, for the petals; nothing else changes
-    grows: str = "soil" # soil, water, wall, ceiling, or anywhere for the wood
-    light: int = 0      # what the open or lit state gives the world
+    shape: str                       # one of `SHAPES`: its boxes, and what the block does
+    colour: str = ""                 # one of `COLOURS`, for the petals; nothing else changes
+    light: int = 0                   # light of the open or lit state
+    stands: str = "fae_soil"         # what bears it: a tag of `GROUNDS`, "wall", "ceiling", or "" for the wood, which needs nothing
+    grows: int = 0                   # a crop takes its next step in one of so many random ticks under the open sky by day
+    made_of: tuple[str, ...] = ()    # crafted from these, in any order
+    makes: int = 1
 
 
 PLANTS: tuple[Plant, ...] = (
-    Plant("lirabel", "Lirabel", "low", "pearl", light=3),
-    Plant("rosalor", "Rosalor", "tall", "rose", light=5),
-    Plant("nirelot", "Nirelot", "lily", "blush", "water", 4),
-    Plant("alorvine", "Alorvine", "climber", "sky", "wall", 3),
-    Plant("sorelume", "Sorelume", "lantern", "", "ceiling", 11),
-    Plant("alenbark", "Alenbark", "bark", "", "anywhere"),
-    Plant("alenbark_bough", "Alenbark Bough", "bough", "", "anywhere"),
-    Plant("alenbark_leaves", "Alenbark Leaves", "tier", "rose", "anywhere", 3),
-    Plant("fiorlume", "Fiorlume", "crystal", "", "soil", 9),
-    Plant("alorrose", "Alorrose", "queen", "crimson", light=5),
+    Plant("lirabel", "Lirabel", "low", "pearl", 3, made_of=("lily_of_the_valley", "amethyst_shard"), makes=2),
+    Plant("rosalor", "Rosalor", "tall", "rose", 5, made_of=("peony", "amethyst_shard"), makes=2),
+    Plant("nirelot", "Nirelot", "lily", "blush", 4, "fae_lily_waters", made_of=("lily_pad", "pink_tulip", "amethyst_shard"), makes=2),
+    Plant("alorvine", "Alorvine", "climber", "sky", 3, "wall", made_of=("vine", "blue_orchid", "amethyst_shard"), makes=4),
+    Plant("sorelume", "Sorelume", "lantern", light=11, stands="ceiling", made_of=("vine", "glow_berries", "amethyst_shard"), makes=3),
+    Plant("alenbark", "Alenbark", "bark", stands="", made_of=("birch_log", "birch_log", "calcite"), makes=2),
+    Plant("alenbark_bough", "Alenbark Bough", "bough", stands="", made_of=(f"{NS}:alenbark",), makes=3),
+    Plant("alenbark_leaves", "Alenbark Leaves", "tier", "rose", 3, "", made_of=("cherry_leaves", "cherry_leaves", "amethyst_shard"), makes=2),
+    Plant("fiorlume", "Fiorlume", "crystal", light=9, grows=4, made_of=("amethyst_shard", "glowstone_dust", "moss_block")),
+    Plant("alorrose", "Alorrose", "queen", "crimson", 5, made_of=(f"{NS}:rosalor", "red_dye", "gold_nugget")),
 )
 
-# Petals: the ramp they are drawn with, and whether their tips have a rim of gold. Crimson is the Queen's alone.
-COLOURS: dict[str, tuple[str, bool]] = {
-    "pearl": ("pearl", False), "rose": ("rose", False), "blush": ("blush", False), "sky": ("sky", False),
-    "lilac": ("lilac", False), "pale_gold": ("pale_gold", False), "crimson": ("crimson", True),
+# What plants stand on besides what the tags say in the game: plants of the soil take all earth and moss, lilies all still water of the game.
+GROUNDS: dict[str, tuple[str, ...]] = {"fae_soil": ("pearl", "white_ceramic", "gilded_ceramic"), "fae_lily_waters": ("still_water",)}
+
+# Petals: the ramp they are drawn with, whether their tips have a rim of gold, and the dye they give. Crimson is the Queen's alone.
+COLOURS: dict[str, tuple[str, bool, str]] = {
+    "pearl": ("pearl", False, "white"), "rose": ("rose", False, "pink"), "blush": ("blush", False, "pink"), "sky": ("sky", False, "light_blue"),
+    "lilac": ("lilac", False, "purple"), "pale_gold": ("pale_gold", False, "yellow"), "crimson": ("crimson", True, "red"),
 }
 
 # --- Pictures ------------------------------------------------------------------------------------------
@@ -104,7 +118,7 @@ class Canvas:
                 edge = x in (row[0], row[-1])
                 step = 3 - (t > 0.45) - (t > 0.8) + (t < 0.2) + shade - (x == row[-1] and len(row) > 2) + (x == row[0] and len(row) > 2)
                 color = _ink(ramp, max(0, step))
-                if rim and (y == max(0, round(tip[1])) or t < 0.3 and x == (row[0] if tip[0] <= 8 else row[-1])):
+                if rim and y == max(0, round(tip[1])):
                     color = _ink("gold", 3 if x == row[0] else 2)
                 up = foot[1] - y - 0.5
                 if up < warm:
@@ -121,6 +135,10 @@ class Canvas:
 def fan(ramp: str, rim: bool = False, warm: float = 0) -> list[list[Pixel]]:
     """Five slender petals, 14 wide and 13 high. The middle one is low, so that a small heart shows between the two tall ones."""
     c = Canvas()
+    if rim:   # the Queen's: three broad petals standing straight beside each other, the middle one a little lower
+        for tip, foot, wide, shade in (((3.6, 1), (5, 13), 4.6, 0), ((12.4, 1), (11, 13), 4.6, 0), ((8, 3), (8, 13), 4.6, 1)):
+            c.blade(ramp, tip, foot, wide, shade, rim, warm)
+        return c.g
     for tip, foot, wide, shade in (((1.6, 3.4), (6, 13), 3.2, -1), ((14.4, 3.4), (10, 13), 3.2, -1), ((4.9, 0), (6.8, 13), 3.8, 0), ((11.1, 0), (9.2, 13), 3.8, 0), ((8, 5.6), (8, 13), 3.4, 1)):
         c.blade(ramp, tip, foot, wide, shade, rim, warm)
     return c.g
@@ -248,7 +266,8 @@ PICTURES: dict[str, Callable[[int, int, int], tuple[str, int]]] = {
 def pictures() -> dict[str, list[list[Pixel]]]:
     out = {name: _picture(ink) for name, ink in PICTURES.items()}
     out |= {"leaves": leaf_fan(), "calyx": leaf_fan(True), "blades": leaf_blades(), "cross": leaf_cross(), "pad": pad(7.9), "pad_small": pad(5.6), "climb": climb(), "twigs": twigs()}
-    for name, (ramp, rim) in COLOURS.items():
+    for name in dict.fromkeys(p.colour for p in PLANTS if p.colour):
+        ramp, rim, _ = COLOURS[name]
         out |= {f"petals_{name}": fan(ramp, rim), f"petals_in_{name}": fan(ramp, rim, 7), f"small_{name}": small(ramp, rim)}
     return {f"fae_flora_{name}": rows for name, rows in out.items()}
 
@@ -299,7 +318,7 @@ def sheets(at: Point, out: float, wide: float, long: float, front: tuple[str, fl
 THIN = 0.1
 
 
-def _sheet(b: Sheet, colour: str) -> tuple[Json, set[str]]:
+def _sheet(b: Sheet) -> tuple[Json, set[str]]:
     x, y, z = b.at
     if b.lies:
         lo, hi, pivot = [x - b.wide / 2, y - THIN, z - b.out - b.long], [x + b.wide / 2, y + THIN, z - b.out], [x, y, z - b.out]
@@ -360,13 +379,13 @@ def _uv(b: Box, side: str) -> tuple[list[float], int]:
     if b.way == "all":
         (x0, y0, z0), (x1, y1, z1) = b.lo, b.hi
         inside = lambda a, b: (a, b) if 0 <= a and b <= 16 else (a % 16, a % 16 + b - a) if a % 16 + b - a <= 16 else (16 - (b - a), 16)   # parts that reach out of their block
-        (x0, x1), (z0, z1) = inside(x0, x1), inside(z0, z1)
+        (x0, x1), (y0, y1), (z0, z1) = inside(x0, x1), inside(y0, y1), inside(z0, z1)
         return {"up": [x0, z0, x1, z1], "down": [x0, 16 - z1, x1, 16 - z0], "north": [16 - x1, 16 - y1, 16 - x0, 16 - y0], "south": [x0, 16 - y1, x1, 16 - y0],
                 "west": [z0, 16 - y1, z1, 16 - y0], "east": [16 - z1, 16 - y1, 16 - z0, 16 - y0]}[side], 0
     if b.way == "up":
         first, last = b.tip - b.hi[1], b.tip - b.lo[1]
         if last > 16:   # a long stem starts over
-            first, last = first - (last - 16), 16
+            first, last = max(0, first - (last - 16)), 16
         if side in ("up", "down"):
             row = max(0, min(15, first if side == "up" else last - 1))
             if size[0] == size[2] and size[0] > 2 and row + size[2] <= 16:
@@ -399,23 +418,23 @@ def _cut(b: Box, low: float) -> Box | None:
     return None if y0 >= y1 else Box((b.lo[0], y0, b.lo[2]), (b.hi[0], y1, b.hi[2]), b.skin, b.tip - low * (b.way == "up"), b.way)
 
 
-def model(parts: list[Part], low: float = 0, colour: str = "pearl") -> Json:
-    """The game's model of the parts with petals of a colour, or of the block of them that starts at height `low`."""
+def model(parts: list[Part], low: float | None = None, colour: str = "pearl") -> Json:
+    """The game's model of the parts with petals of a colour, or of the one block of them that starts at height `low`; without it nothing is cut."""
     elements, skins, boxes = [], {}, [b for b in parts if isinstance(b, Box)]
     picture = lambda skin: f"{NS}:block/fae_flora_{skin}" + (f"_{colour}" if skin in ("petals", "petals_in", "small") else "")
     for b in parts:
         if isinstance(b, Sheet):
-            if low <= b.at[1] < low + 16:
-                element, used = _sheet(b._replace(at=(b.at[0], b.at[1] - low, b.at[2])), colour)
+            if low is None or low <= b.at[1] < low + 16:
+                element, used = _sheet(b._replace(at=(b.at[0], b.at[1] - (low or 0), b.at[2])))
                 elements.append(element)
                 skins |= {skin: picture(skin) for skin in sorted(used)}
             continue
-        part = _cut(b, low)
+        part = b if low is None else _cut(b, low)
         if part is None:
             continue
         faces = {}
         for side in SIDES:
-            if _hidden(b, side, boxes) or side == "up" and b.hi[1] > low + 16 or side == "down" and b.lo[1] < low:
+            if _hidden(b, side, boxes) or low is not None and (side == "up" and b.hi[1] > low + 16 or side == "down" and b.lo[1] < low):
                 continue
             uv, turn = _uv(part, side)
             faces[side] = {"uv": uv, "texture": f"#{b.skin}"} | ({"rotation": turn} if turn else {})
@@ -461,9 +480,9 @@ def tall() -> list[Part]:
 
 
 def queen() -> list[Part]:
-    """Broader and more open than the others: two leaning rings one in the other, and a collar of gold."""
-    return [*_stalk(17), up((6, 10), (15, 16), (6, 10), "gold"), *sheets((8, 16.5, 8), 1.5, 6, 6, ("leaves", 5, 0), lean=45), up((5, 11), (18, 19), (5, 11), "gold"),
-            *_petals((8, 18, 8), 3.2, 13, lean=22.5), *_petals((8, 18, 8), 4, 9, 6, diagonal=True), up((7, 9), (19, 27), (7, 9), "heart")]
+    """Calmer than the others: broad petals in two even rings, the inner one closer and more upright, and a collar of gold."""
+    return [*_stalk(17), up((6, 10), (15, 16), (6, 10), "gold"), *sheets((8, 16, 8), 1.5, 6, 6, ("leaves", 5, 0), lean=45), up((5, 11), (18, 19), (5, 11), "gold"),
+            *_petals((8, 18, 8), 3, 13, 12, lean=22.5), *_petals((8, 18, 8), 3.6, 11, 6, diagonal=True), up((7, 9), (19, 27), (7, 9), "heart")]
 
 
 def lily(form: str) -> list[Part]:
@@ -501,13 +520,19 @@ def _wood(x: tuple[float, float], y: tuple[float, float], z: tuple[float, float]
 
 
 def bough(part: str) -> list[Part]:
-    """Pieces of a trunk that grows thinner upwards. The middle one stands one pixel aside, so the trunk bends a little.
+    """Pieces of a trunk that grows thinner upwards. It bends once, to the east: the middle piece leads from the foot over to the thin one.
 
-    `arm` reaches north and rises; the crown beside it carries it on. `roots` spread on the ground.
+    `arm` reaches north and rises, `arm_high` half a block further up; the crown beside it carries it on. `roots` spread on the ground.
     """
-    return {"thick": [_wood((4, 12), (0, 7), (4, 12)), _wood((5, 12), (7, 16), (5, 12))], "middle": [_wood((6, 12), (0, 9), (5, 11)), _wood((6, 11), (9, 16), (6, 11))], "thin": [_wood((6, 10), (0, 16), (6, 10))],
-            "arm": [_wood((6, 10), (0, 4), (3, 6)), _wood((6.5, 9.5), (2, 6), (0, 3))],
-            "roots": ring(_wood((5, 11), (0, 3), (2, 4)), _wood((6, 10), (0, 1.5), (-1, 2)))}[part]
+    arm = [_wood((6, 10), (0, 4), (3, 8)), _wood((6.5, 9.5), (2, 6), (0, 3))]
+    return {"thick": [_wood((4, 12), (0, 7), (4, 12)), _wood((4.5, 12), (7, 16), (4.5, 11.5))],
+            "middle": [_wood((5, 12), (0, 5), (4.5, 11)), _wood((6, 12.5), (5, 11), (5, 11)), _wood((7.5, 13), (11, 16), (5.5, 10.5))], "thin": [_wood((8.5, 12.5), (0, 16), (6, 10))],
+            "arm": arm, "arm_high": raised(arm, 8), "roots": ring(_wood((5, 11), (0, 3), (2, 4)), _wood((6, 10), (0, 1.5), (-1, 2)))}[part]
+
+
+def raised(parts: list[Part], by: float) -> list[Part]:
+    lift = lambda p: (p[0], p[1] + by, p[2])
+    return [b._replace(at=lift(b.at)) if isinstance(b, Sheet) else b._replace(lo=lift(b.lo), hi=lift(b.hi), tip=b.tip + by * (b.way == "up")) for b in parts]
 
 
 def _blossom(x: float, y: float, z: float) -> list[Part]:
@@ -523,22 +548,21 @@ def _rim_blossom(out: float, y: float, along: float, quarter: int) -> list[Part]
     return [Sheet((8 + along, y, 8), out + 0.3, 5, 5, look, look), heart] if quarter == 0 else [turned(b, quarter) for b in _rim_blossom(out, y, along, 0)]
 
 
-def crown(size: str) -> list[Part]:
-    """A flat crown with cut corners, eight high at its foot; blossoms on it and on its rims."""
-    y = 8
-    rim = [b for k in range(4) for b in _rim_blossom(10 if size == "large" else 7, y - 1, (3, -3, 2, -2)[k], k) if size == "large" or k < 3]
+def crown(size: str, place: str = "") -> list[Part]:
+    """A crown with cut corners and three steps, blossoms on it and on its rims. It hangs in the middle of its block, `raised` half a block higher, or sits on the trunk below it."""
+    y, bush = 7, lambda x, h, z: _wood(x, h, z, "bush")
     if size == "large":
-        return [_wood((4, 12), (y - 2, y), (4, 12), "bush"), _wood((-2, 8), (y, y + 3), (2, 14), "bush"), _wood((8, 18), (y, y + 3), (2, 14), "bush"), _wood((2, 14), (y, y + 3), (-2, 2), "bush"), _wood((2, 14), (y, y + 3), (14, 18), "bush"),
-                _wood((1, 15), (y + 3, y + 5), (2, 14), "bush"), *_blossom(4, y + 5, 11), *_blossom(11.5, y + 5, 5.5), *rim]
-    return [_wood((5, 11), (y - 2, y), (5, 11), "bush"), _wood((1, 15), (y, y + 3), (3, 13), "bush"), _wood((3, 13), (y, y + 3), (1, 3), "bush"), _wood((3, 13), (y, y + 3), (13, 15), "bush"),
-            _wood((4, 12), (y + 3, y + 4), (4, 12), "bush"), *_blossom(8, y + 4, 8), *rim]
+        body = [bush((3, 13), (y - 2, y), (3, 13)), bush((-2, 8), (y, y + 4), (2, 14)), bush((8, 18), (y, y + 4), (2, 14)), bush((2, 14), (y, y + 4), (-2, 2)), bush((2, 14), (y, y + 4), (14, 18)),
+                bush((0, 16), (y + 4, y + 6), (1, 15)), bush((3, 13), (y + 6, y + 8), (4, 12)), *_blossom(2.5, y + 6, 11), *_blossom(8, y + 8, 7)]
+    else:
+        body = [bush((3, 13), (y - 2, y), (3, 13)), bush((0, 16), (y, y + 4), (3, 13)), bush((3, 13), (y, y + 4), (0, 3)), bush((3, 13), (y, y + 4), (13, 16)), bush((3, 13), (y + 4, y + 6), (3, 13)), *_blossom(8, y + 6, 8)]
+    rim = [b for k in range(4) for b in _rim_blossom(10 if size == "large" else 8, y - 0.5, (3, -3, 2, -2)[k], k) if size == "large" or k < 3]
+    return raised([*body, *rim], {"": 0, "raised": 8, "seated": 2 - y}[place])
 
 
-def carried(side: str) -> list[Part]:
-    """What holds a crown: a stub from the trunk below it, or the end of an arm that comes from the north."""
-    if side == "below":
-        return [_wood((6, 10), (0, 7), (6, 10))]
-    return [_wood((6.5, 9.5), (3, 6), (-0.0, 4)), _wood((6.5, 9.5), (4, 7), (4, 8))]
+def carried(high: bool = False) -> list[Part]:
+    """The end of an arm that comes from the trunk to the north and holds the crown from below."""
+    return raised([_wood((6.5, 9.5), (3, 6), (0, 6))], 8 * high)
 
 
 def crystal(age: int) -> list[Part]:
@@ -555,19 +579,191 @@ def crystal(age: int) -> list[Part]:
 
 # --- Shapes: every model of a plant, by the end of its name -------------------------------------------
 
-SHAPES: dict[str, Callable[[], dict[str, tuple[list[Part], float]]]] = {
-    "low": lambda: {"": (low(), 0)},
+SHAPES: dict[str, Callable[[], dict[str, tuple[list[Part], float | None]]]] = {
+    "low": lambda: {"": (low(), None)},
     "tall": lambda: {"_lower": (tall(), 0), "_upper": (tall(), 16)},
     "queen": lambda: {"_lower": (queen(), 0), "_upper": (queen(), 16)},
-    "lily": lambda: {f"_{form}": (lily(form), 0) for form in ("bloom", "bud", "pad")},
-    "climber": lambda: {"": (climber(False), 0), "_top": (climber(True), 0)},
-    "lantern": lambda: {"": (lantern(True), 0), "_strand": (lantern(False), 0)},
-    "bark": lambda: {"": ([Box((0, 0, 0), (16, 16, 16), "bark", 0, "all")], 0)},
-    "bough": lambda: {f"_{part}": (bough(part), 0) for part in ("thick", "middle", "thin", "arm", "roots")},
-    "tier": lambda: {f"_{size}": (crown(size), 0) for size in ("large", "small")} | {f"_{side}": (carried(side), 0) for side in ("below", "beside")},
-    "crystal": lambda: {"_bud": (crystal(0), 0), "_growing": (crystal(1), 0), "_ripe_lower": (crystal(2), 0), "_ripe_upper": (crystal(2), 16)},
+    "lily": lambda: {f"_{form}": (lily(form), None) for form in ("bloom", "bud", "pad")},
+    "climber": lambda: {"": (climber(False), None), "_top": (climber(True), None)},
+    "lantern": lambda: {"": (lantern(True), None), "_strand": (lantern(False), None)},
+    "bark": lambda: {"": ([Box((0, 0, 0), (16, 16, 16), "bark", 0, "all")], None)},
+    "bough": lambda: {f"_{part}": (bough(part), None) for part in ("thick", "middle", "thin", "arm", "arm_high", "roots")},
+    "tier": lambda: {f"_{size}{place and '_' + place}": (crown(size, place), None) for size in ("large", "small") for place in ("", "raised", "seated")} | {"_arm": (carried(), None), "_arm_high": (carried(True), None)},
+    "crystal": lambda: {"_bud": (crystal(0), None), "_growing": (crystal(1), None), "_ripe_lower": (crystal(2), 0), "_ripe_upper": (crystal(2), 16)},
 }
 
 
 def models(plant: Plant) -> dict[str, Json]:
     return {plant.id + end: model(parts, start, plant.colour or "pearl") for end, (parts, start) in SHAPES[plant.shape]().items()}
+
+
+# --- States, drops, recipes and names ------------------------------------------------------------------
+
+EAST = {"east": 0, "south": 90, "west": 180, "north": 270}    # quarter turns of a model that looks east
+NORTH = {"north": 0, "east": 90, "south": 180, "west": 270}   # and of one that looks north
+
+
+def _block(name: str) -> str:
+    return f"{NS}:block/{name}"
+
+
+def _use(name: str, y: int = 0) -> Json:
+    return {"model": _block(name)} | ({"y": y} if y else {})
+
+
+def _halves(p: Plant) -> Json:
+    return {"variants": {f"half={half}": _use(f"{p.id}_{half}") for half in ("lower", "upper")}}
+
+
+def _bough_state(p: Plant) -> Json:
+    parts = [{"when": {"girth": "thick"}, "apply": _use(f"{p.id}_thick")}]
+    parts += [{"when": {"girth": girth, "facing": way}, "apply": _use(f"{p.id}_{girth}", y)} for girth in ("middle", "thin") for way, y in EAST.items()]
+    parts += [{"when": {way: arm}, "apply": _use(f"{p.id}_arm" + "_high" * (arm == "high"), y)} for way, y in NORTH.items() for arm in ("low", "high")]
+    return {"multipart": [*parts, {"when": {"roots": "true"}, "apply": _use(f"{p.id}_roots")}]}
+
+
+def _tier_state(p: Plant) -> Json:
+    parts = [{"when": {"size": size, "place": place}, "apply": _use(f"{p.id}_{size}" + ("" if place == "hanging" else f"_{place}"))} for size in ("large", "small") for place in ("hanging", "raised", "seated")]
+    return {"multipart": parts + [{"when": {"place": place, way: "true"}, "apply": _use(f"{p.id}_arm" + "_high" * (place == "raised"), y)} for place in ("hanging", "raised") for way, y in NORTH.items()]}
+
+
+BLOCKSTATES: dict[str, Callable[[Plant], Json]] = {
+    "low": lambda p: {"variants": {"": _use(p.id)}},
+    "tall": _halves,
+    "queen": _halves,
+    "lily": lambda p: {"variants": {f"form={form}": _use(f"{p.id}_{form}") for form in ("bloom", "bud", "pad")}},
+    "climber": lambda p: {"variants": {f"facing={way},top={str(top).lower()}": _use(p.id + "_top" * top, y) for way, y in NORTH.items() for top in (False, True)}},
+    "lantern": lambda p: {"variants": {"tip=true": _use(p.id), "tip=false": _use(f"{p.id}_strand")}},
+    "bark": lambda p: {"variants": {"axis=y": _use(p.id), "axis=x": {"model": _block(p.id), "x": 90, "y": 90}, "axis=z": {"model": _block(p.id), "x": 90}}},
+    "bough": _bough_state,
+    "tier": _tier_state,
+    "crystal": lambda p: {"variants": {f"age={age},half={half}": _use(p.id + (("_bud", "_growing")[age] if age < 2 else f"_ripe_{half}")) for age in range(3) for half in ("lower", "upper")}},
+}
+# What the item shows: the parts of a plant, and how large, so that all of it is in the picture.
+ICONS: dict[str, tuple[Callable[[], list[Part]], float]] = {
+    "low": (low, 0.8), "tall": (tall, 0.52), "queen": (queen, 0.52), "lily": (lambda: lily("bloom"), 0.7), "climber": (lambda: climber(False), 0.75), "lantern": (lambda: lantern(True), 0.8),
+    "bough": (lambda: [*bough("thick"), *bough("roots")], 0.62), "tier": (lambda: crown("large"), 0.5), "crystal": (lambda: crystal(2), 0.52),
+}
+
+
+def _icon(p: Plant) -> Json:
+    if p.shape not in ICONS:
+        return {"parent": _block(p.id)}
+    parts, size = ICONS[p.shape]
+    out = model(parts(), None, p.colour or "pearl")
+    heights = [e[end][1] for e in out["elements"] for end in ("from", "to")]
+    sink = round((8 - (min(heights) + max(heights)) / 2) * size, 2)
+    wall = p.shape == "climber"
+    return out | {"display": {"gui": {"rotation": [0, 180, 0] if wall else [25, 45, 0], "translation": [0, sink, 0], "scale": [size] * 3}, "ground": {"translation": [0, 2, 0], "scale": [0.3] * 3},
+                              "fixed": {"translation": [0, sink, 0], "scale": [size] * 3}, "thirdperson_righthand": {"rotation": [75, 45, 0], "translation": [0, 2.5, 0], "scale": [0.375] * 3},
+                              "firstperson_righthand": {"rotation": [0, 45, 0], "translation": [0, 1, 0], "scale": [0.35] * 3}, "firstperson_lefthand": {"rotation": [0, 225, 0], "translation": [0, 1, 0], "scale": [0.35] * 3}}}
+
+
+def _drops(p: Plant) -> Json:
+    """Each gives itself back; of two halves the lower one does. A ripe crystal is the upper half of its plant and gives a bud of its own."""
+    pool: Json = {"rolls": 1.0, "bonus_rolls": 0.0, "entries": [{"type": "minecraft:item", "name": f"{NS}:{p.id}"}], "conditions": [{"condition": "minecraft:survives_explosion"}]}
+    if p.shape in ("tall", "queen"):
+        pool["conditions"].append({"condition": "minecraft:block_state_property", "block": f"{NS}:{p.id}", "properties": {"half": "lower"}})
+    return {"type": "minecraft:block", "pools": [pool], "random_sequence": f"{NS}:blocks/{p.id}"}
+
+
+def _shapeless(made_of: tuple[str, ...], result: str, count: int, category: str) -> Json:
+    full = lambda i: i if ":" in i else f"minecraft:{i}"
+    return {"type": "minecraft:crafting_shapeless", "category": category, "ingredients": [{"item": full(i)} for i in made_of], "result": {"id": full(result), "count": count}}
+
+
+FLOWERS = {"low": 1, "tall": 2, "queen": 2, "lily": 1, "climber": 1}   # shapes whose petals give dye, and how much
+DATA = f"data/{NS}/fae_flora.json"
+
+
+def files() -> dict[str, Json]:
+    """Every file written whole, by its path under src/main/resources."""
+    out: dict[str, Json] = {}
+    for p in PLANTS:
+        out[f"assets/{NS}/blockstates/{p.id}.json"] = BLOCKSTATES[p.shape](p)
+        out |= {f"assets/{NS}/models/block/{name}.json": m for name, m in models(p).items()}
+        out[f"assets/{NS}/models/item/{p.id}.json"] = _icon(p)
+        out[f"data/{NS}/loot_table/blocks/{p.id}.json"] = _drops(p)
+        if p.made_of:
+            out[f"data/{NS}/recipe/{p.id}.json"] = _shapeless(p.made_of, f"{NS}:{p.id}", p.makes, "building")
+        if p.shape in FLOWERS:
+            dye = COLOURS[p.colour][2]
+            out[f"data/{NS}/recipe/{dye}_dye_from_{p.id}.json"] = _shapeless((f"{NS}:{p.id}",), f"{dye}_dye", FLOWERS[p.shape], "misc") | {"group": f"{dye}_dye"}
+    out |= {f"data/{NS}/tags/block/{tag}.json": {"values": [{"id": f"{NS}:{b}", "required": False} for b in blocks]} for tag, blocks in GROUNDS.items()}
+    out[DATA] = {"plants": [{"id": p.id, "shape": p.shape, "light": p.light, "stands": p.stands, "grows": p.grows} for p in PLANTS]}
+    return out
+
+
+def tags() -> dict[str, list[str]]:
+    """Members to add to tags of the game; whatever else is in those files stays."""
+    of = lambda *shapes: [f"{NS}:{p.id}" for p in PLANTS if p.shape in shapes]
+    out = {f"{kind}/{tag}": of(*shapes) for kind in ("block", "item") for tag, shapes in (("small_flowers", ("low",)), ("tall_flowers", ("tall", "queen")))}
+    out |= {"block/mineable/axe": of("bark", "bough"), "block/mineable/hoe": of("tier")}
+    return {f"data/minecraft/tags/{k}.json": v for k, v in out.items()}
+
+
+def names() -> dict[str, str]:
+    return {f"block.{NS}.{p.id}": p.title for p in PLANTS}
+
+
+# --- Writing -------------------------------------------------------------------------------------------
+
+RESOURCES, RECORD, LANG = Path("mod/src/main/resources"), Path("assets-src/fae_flora.json"), f"assets/{NS}/lang/en_us.json"
+
+
+def _png(rows: list[list[Pixel]]) -> bytes:
+    """A small PNG file, the same bytes on every machine."""
+    raw = b"".join(b"\0" + b"".join(bytes(c or (0, 0, 0, 0)) for c in row) for row in rows)
+    chunk = lambda kind, data: struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    stored = b"\x78\x01\x01" + struct.pack("<HH", len(raw), len(raw) ^ 0xFFFF) + raw + struct.pack(">I", zlib.adler32(raw))   # not packed: packers differ from one library to the next
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", len(rows[0]), len(rows), 8, 6, 0, 0, 0)) + chunk(b"IDAT", stored) + chunk(b"IEND", b"")
+
+
+def _text(data: Json) -> bytes:
+    return (json.dumps(data, indent=2, ensure_ascii=False) + "\n").encode()
+
+
+def _whole() -> dict[str, bytes]:
+    return {rel: _text(data) for rel, data in files().items()} | {f"assets/{NS}/textures/block/{name}.png": _png(rows) for name, rows in pictures().items()}
+
+
+def _record() -> Json:
+    return {"files": sorted(_whole()), "tags": tags(), "names": sorted(names())}
+
+
+def _read(path: Path) -> Json:
+    return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+
+
+def write(root: Path) -> None:
+    """Write the current files and entries, and remove those that an earlier run made and the table no longer has."""
+    base, before = root / RESOURCES, {"files": [], "tags": {}, "names": []} | _read(root / RECORD)
+    new = _whole()
+    for rel in set(before["files"]) - set(new):
+        path = (base / rel).resolve()
+        if not path.is_relative_to(base.resolve()):
+            raise ValueError(f"{RECORD} names a file outside the resources: {rel}")
+        path.unlink(missing_ok=True)
+    for rel, ours in {**{rel: [] for rel in before["tags"]}, **tags()}.items():
+        found = _read(base / rel) or {"replace": False, "values": []}
+        kept = [v for v in found["values"] if v not in before["tags"].get(rel, []) or v in ours]
+        new[rel] = _text(found | {"values": kept + [m for m in ours if m not in kept]})
+    lang = {k: v for k, v in _read(base / LANG).items() if k not in before["names"] or k in names()}
+    new[LANG] = _text(lang | names())
+    for rel, data in new.items():
+        path = base / rel
+        if not path.is_file() or path.read_bytes() != data:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+    (root / RECORD).write_bytes(_text(_record()))
+
+
+def check(root: Path) -> list[str]:
+    """Differences between the table and the files on disk."""
+    base, fix = root / RESOURCES, "run `just assets-gen`"
+    if _read(root / RECORD) != _record():
+        return [f"{RECORD} does not match scripts/fae_flora.py; {fix}"]
+    errors = [f"{rel} differs from the table; {fix}" for rel, data in _whole().items() if not (base / rel).is_file() or (base / rel).read_bytes() != data]
+    errors += [f"{rel} lacks {m}; {fix}" for rel, ours in tags().items() for m in ours if m not in _read(base / rel).get("values", [])]
+    lang = _read(base / LANG)
+    return errors + [f"{LANG} lacks {k}; {fix}" for k, v in names().items() if lang.get(k) != v]
