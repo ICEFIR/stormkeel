@@ -20,4 +20,5 @@ pub mod record;
 pub mod scenery;
 pub mod snapshot;
 pub mod solver;
+pub mod tie;
 pub mod world;

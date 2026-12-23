@@ -7,6 +7,7 @@ faces its low side.
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Container
 import re
 from typing import NamedTuple
 
@@ -66,6 +67,7 @@ KINDS: dict[str, Kind] = {
     "base": _family("base", "create:cut_scoria", "create:cut_scoria"),
     "gilt": Kind("gilt", "neutron:riveted_bronze", "neutron:riveted_bronze_slab", "neutron:riveted_bronze_stairs", "neutron:riveted_bronze_wall", half="neutron:riveted_bronze_upright_slab"),
     "gilt_dk": Kind("gilt_dk", "neutron:riveted_bronze"),
+    "umber_riv": Kind("umber_riv", "neutron:riveted_umber_bronze", "neutron:riveted_umber_bronze_slab", "neutron:riveted_umber_bronze_stairs", half="neutron:riveted_umber_bronze_upright_slab"),
     "rust": Kind("rust", "create:weathered_iron_block"),
     "hull_lt": _family("hull_lt", "minecraft:deepslate_tile")._replace(half="neutron:deepslate_tile_upright_slab"),
     "shade": Kind("bore", "minecraft:blackstone"),
@@ -172,6 +174,7 @@ def reaches(b: Block) -> str:
     return "fence" if name.endswith("_fence") else "pane" if name.endswith(("_pane", "_bars")) else ""
 
 
+CLEAR = {"amberglass"}   # whole blocks one sees through: what stands behind them is drawn
 AIR = Block("air", "none")   # a cell that was emptied on purpose: no cube, so nothing takes it for a block to stand on
 
 
@@ -311,10 +314,11 @@ class Blocks:
 
     # --- Drawing ----------------------------------------------------------------------------------
 
-    def mesh(self, exact: bool = False) -> BlockMesh:
+    def mesh(self, exact: bool = False, clear: Container[str] = ()) -> BlockMesh:
         """Visible faces of the cubes, and the vanilla outline of every other shape. Only what the game has is drawn.
 
-        Faces are grouped by the tile of their kind or, when `exact`, by the block and state that stands there."""
+        Faces are grouped by the tile of their kind or, when `exact`, by the block and state that stands there. Behind the states in
+        `clear` one sees what is there: only a neighbor of the same state goes without its face."""
         states = self.states()
         m = BlockMesh()
         m.made = list(states.values())
@@ -327,7 +331,9 @@ class Blocks:
                 key = states[cell] if exact else KINDS[b.kind].tile
                 cubes.setdefault(key, []).append(cell)
                 for step, corners in _FACES:
-                    if not self.solid((cell[0] + step[0], cell[1] + step[1], cell[2] + step[2])):
+                    beside = (cell[0] + step[0], cell[1] + step[1], cell[2] + step[2])
+                    if (not self.solid(beside) or states[beside] in clear and states[beside] != states[cell]
+                            or self.cells[beside].kind in CLEAR and b.kind not in CLEAR):
                         faces.setdefault(key, []).append(corners + cell)
             elif b.kind in FITTED:
                 _fitting(m, b, cell, states[cell] if exact else "")
