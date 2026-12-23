@@ -22,7 +22,7 @@ class Joined(NamedTuple):
 
 
 JOINED = {"forged_steel": Joined("steel"), "steel_hoop": Joined("steel hoop", True), "brass_hoop": Joined("brass hoop", True), "cog_crest": Joined("steel"),
-          "forged_brass": Joined("brass"), "forged_dark_brass": Joined("dark brass"), "brass_strake": Joined("strake"), "steel_strake": Joined("steel strake"), "dark_brass_strake": Joined("dark strake"), "bolted_steel": Joined("steel")}
+          "forged_brass": Joined("brass"), "forged_bronze": Joined("bronze"), "forged_dark_brass": Joined("dark brass"), "brass_strake": Joined("strake"), "steel_strake": Joined("steel strake"), "dark_brass_strake": Joined("dark strake"), "bolted_steel": Joined("steel")}
 
 
 def tile(kind: str, look: str, joined: int) -> Tile:
