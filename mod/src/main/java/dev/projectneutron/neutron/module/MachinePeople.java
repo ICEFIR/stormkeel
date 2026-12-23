@@ -36,7 +36,7 @@ import org.joml.Vector3d;
 public final class MachinePeople {
     /** A player hears of a wait some ticks late, so the server looks so far ahead for them. */
     private static final int AHEAD = 4;
-    private static final double REACH = 6, HIGHEST = 64, ABOUT = 2, JUMP = 3, HARMLESS = 3;
+    private static final double REACH = 6, HIGHEST = 64, ABOUT = 2, JUMP = 3, HARMLESS = 3, LIFT = 0.3;
     /** Added to the room of a machine, for its ship may go on after it was measured. */
     private static final double FAR = 8;
     /** How far off a part's top the server may have the feet of a player who stands on it. */
@@ -156,14 +156,20 @@ public final class MachinePeople {
             return;
         }
         List<LivingEntity> near = level.getEntitiesOfClass(LivingEntity.class, body.room().inflate(ABOUT), MachinePeople::counts);
-        List<LivingEntity> stuck = near.stream().filter(one -> body.leapt() ? Moved.cuts(body.solid(), one.getBoundingBox()) : body.moves() && stuck(body, one)).toList();
+        Map<LivingEntity, Trouble> stuck = new HashMap<>();
+        for (LivingEntity one : near) {
+            Trouble trouble = trouble(body, one);
+            if (trouble != Trouble.NONE) {
+                stuck.put(one, trouble);
+            }
+        }
         Map<LivingEntity, Vec3> aside = !stuck.isEmpty() && (body.leapt() || foot.outOfPatience()) ? places(body, stuck) : null;
         foot.waits(!stuck.isEmpty() && aside == null, !stuck.isEmpty(), tick);
         if (!stuck.isEmpty() && aside == null) {
             body.step(tick - 1);    // back to where it was, and there it stays
             body.step(tick);
         } else if (aside != null) {
-            aside.forEach((one, at) -> one.teleportTo(at.x, at.y, at.z));
+            aside.forEach((one, way) -> putAside(body, one, way));
         }
         for (LivingEntity one : near) {
             if (one instanceof ServerPlayer player && Moved.stands(body.solid(), player.getBoundingBox(), TREAD)) {
@@ -184,15 +190,23 @@ public final class MachinePeople {
         };
     }
 
-    /** Whether somebody has no way out, or none but over an edge. */
-    private static boolean stuck(MachineBody body, LivingEntity one) {
+    private enum Trouble { NONE, NO_ROOM, AN_EDGE }
+
+    /** What keeps somebody from being pushed. A player's own computer pushes them and is some ticks ahead of what we see, so for them it is asked that early. */
+    private static Trouble trouble(MachineBody body, LivingEntity one) {
+        if (body.leapt()) {
+            return Moved.cuts(body.solid(), one.getBoundingBox()) ? Trouble.NO_ROOM : Trouble.NONE;
+        }
+        if (!body.moves()) {
+            return Trouble.NONE;
+        }
         Pose ship = body.ship(false);
         Moved.World blocks = blocks(one, body, ship);
         List<Moving> parts = body.moving(ship, ship);
         AABB person = one.getBoundingBox();
         Vec3 moved = Moved.carry(blocks, parts, person);
         Vec3 later = moved == null || !(one instanceof ServerPlayer) ? Vec3.ZERO : Moved.carry(blocks, body.ahead(ship, AHEAD), person.move(moved));
-        return moved == null || later == null || overAnEdge(blocks, parts, person, moved.add(later));
+        return moved == null || later == null ? Trouble.NO_ROOM : overAnEdge(blocks, parts, person, moved.add(later)) ? Trouble.AN_EDGE : Trouble.NONE;
     }
 
     /** Whether a push takes somebody from where they stand to where they would fall. Who rides on a part goes where it goes. */
@@ -205,23 +219,21 @@ public final class MachinePeople {
         return blocks.go(person, new Vec3(0, -HARMLESS, 0)).y > -HARMLESS + 1e-3;
     }
 
-    /** Where to put everybody whom the machine would press or push over an edge, before it does; null if one of them has no place at all, for then it may not go on. */
-    private static @Nullable Map<LivingEntity, Vec3> places(MachineBody body, List<LivingEntity> stuck) {
+    /** Where to put everybody whom the machine would press or push over an edge, counted from where they are, before it does; null if one of them has no place at all, for then it may not go on. */
+    private static @Nullable Map<LivingEntity, Vec3> places(MachineBody body, Map<LivingEntity, Trouble> stuck) {
         Map<LivingEntity, Vec3> out = new HashMap<>();
-        for (LivingEntity one : stuck) {
+        for (LivingEntity one : stuck.keySet()) {
             AABB person = one.getBoundingBox();
             Pose ship = body.ship(false);
             Moved.World blocks = blocks(one, body, ship);
-            List<Moving> parts = body.moving(ship, ship);
-            Vec3 moved = body.leapt() ? null : Moved.carry(blocks, parts, person);
-            if (moved != null && !overAnEdge(blocks, parts, person, moved)) {
-                continue;   // for now it can still push them
-            }
             List<Turned> solid = new ArrayList<>(body.solid());
             about(one.level(), person).stream().filter(other -> other != body).forEach(other -> solid.addAll(other.solid()));
-            Predicate<AABB> free = there -> one.level().noCollision(one, there) && (!body.aboard() || !Moved.cuts(body.shipBlocks(ship, there), there));
+            Predicate<AABB> free = at -> {
+                AABB there = body.aboard() ? at.expandTowards(0, LIFT, 0) : at;
+                return one.level().noCollision(one, there) && (!body.aboard() || !Moved.cuts(body.shipBlocks(ship, there), there));
+            };
             Vec3 way = Moved.nearestRoom(blocks, there -> free.test(there) && floor(blocks, there), solid, person, REACH);
-            if (way == null && moved != null) {
+            if (way == null && stuck.get(one) == Trouble.AN_EDGE) {
                 continue;   // no ground anywhere near: nobody may stop a machine for ever from a perch
             }
             way = way != null ? way : Moved.nearestRoom(blocks, free, solid, person, REACH);
@@ -232,9 +244,22 @@ public final class MachinePeople {
             if (way == null) {
                 return null;
             }
-            out.put(one, one.position().add(way));
+            out.put(one, way);
         }
         return out;
+    }
+
+    /** Aboard the place counts from the ship, which flies on until somebody's own computer hears of it. So they are put a little ahead of it and above the deck. */
+    private static void putAside(MachineBody body, LivingEntity one, Vec3 way) {
+        Vec3 to = one.position().add(way);
+        if (body.aboard()) {
+            Pose now = body.ship(false);
+            Vec3 there = now.in(to), step = to.subtract(body.ship(true).out(there));
+            int late = one instanceof ServerPlayer player ? 2 + Math.min(player.connection.latency() / 50, 8) : 0;
+            to = to.add(step.scale(late)).add(0, LIFT, 0);
+            LEFT.put(one, new Left(body, now.in(to)));
+        }
+        one.teleportTo(to.x, to.y, to.z);
     }
 
     /** In somebody's own tick, so that what is drawn between two ticks glides. */
