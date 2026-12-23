@@ -219,7 +219,8 @@ public final class FloraGameTests {
         helper.succeed();
     }
 
-    @GameTest(template = "empty", batch = "flora")
+    /** Its crown is higher than the ceiling of the test room, so the room is left open. */
+    @GameTest(template = "empty", batch = "flora", skyAccess = true)
     public static void aTreeJoinsUp(GameTestHelper helper) {
         Block bough = of("bough"), crown = of("tier");
         helper.setBlock(GROUND, Blocks.GRASS_BLOCK);
