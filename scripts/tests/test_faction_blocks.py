@@ -4,6 +4,7 @@ from __future__ import annotations
 import ast
 import json
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -346,6 +347,8 @@ class BuildingBlocks(unittest.TestCase):
 
     def test_every_tile_is_used_and_every_used_tile_is_drawn(self) -> None:
         used = {v.removeprefix("neutron:block/") for r in bb.resources().values() for v in r.get("textures", {}).values() if v.startswith("neutron:")}
+        for renderer in (SCRIPTS.parent / "mod/src/main/java").rglob("*Renderer.java"):  # what is drawn by code names its tiles there
+            used |= set(re.findall(r'\btexture\("(\w+)"\)', renderer.read_text(encoding="utf-8")))
         self.assertEqual(set(fb.shipped_tiles()) | set(gen.LAVA) | set(gen.WIDE_SIZE), used)
 
     def test_a_block_goes_without_smooth_light_only_for_a_reason(self) -> None:
@@ -454,6 +457,23 @@ class AssetGenerator(unittest.TestCase):
             tag = json.loads(pickaxe.read_text(encoding="utf-8"))
             self.assertEqual([optional, "#other:tag", "other:block", "other:block", ours_as_object], tag["values"][:5])
             self.assertFalse([v for v in tag["values"] if isinstance(v, str) and "riveted_iron" in v])
+
+    def test_a_model_that_git_lfs_has_not_fetched_is_named_as_such(self) -> None:
+        try:
+            import PIL  # noqa: F401
+        except ImportError:
+            self.skipTest("Pillow is not installed")
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            gen.write_building_blocks(root)
+            self.assertEqual([], gen.check_building_blocks(root))
+            pointer, wrong = (root / gen.RESOURCES / f"assets/neutron/models/block/{n}.obj" for n in ("clock_face", "cut_crystal"))
+            pointer.write_text("version https://git-lfs.github.com/spec/v1\noid sha256:0\nsize 1\n", encoding="utf-8")
+            wrong.write_text("v 0 0 0\n", encoding="utf-8")
+            errors = sorted(gen.check_building_blocks(root))
+        self.assertEqual(2, len(errors), errors)
+        self.assertRegex(errors[0], "clock_face.obj is not fetched.*git lfs pull")
+        self.assertRegex(errors[1], "cut_crystal.obj differs from the list.*assets-gen")
 
     def test_generating_removes_its_own_leftovers_only(self) -> None:
         try:

@@ -9,7 +9,7 @@ use crate::WorldSim;
 
 const MARK: &[u8; 4] = b"NSIM";
 /// Raise it when the layout of any stored struct changes. Other versions are refused, not guessed at.
-const VERSION: u32 = 3;
+const VERSION: u32 = 4;
 const HEAD: usize = 4 + 4 + 8;
 
 /// Why bytes are not a world. It ends up in the server's log.
@@ -331,6 +331,14 @@ mod tests {
             let Err(Refused(said)) = WorldSim::from_snapshot(bytes) else { panic!("accepted: {why}") };
             assert!(said.contains(why), "{said}");
         }
+    }
+
+    /// Written by the code of that time. It has a tick, ships and shields, but no rounds in the air.
+    #[test]
+    fn a_save_from_before_the_guns_is_refused_by_its_version() {
+        let old = include_bytes!("../tests/saves/version-3.nsim");
+        let Err(Refused(said)) = WorldSim::from_snapshot(old) else { panic!("it was read") };
+        assert_eq!(said, "written in version 3, but this is version 4");
     }
 
     #[test]

@@ -1,0 +1,443 @@
+package dev.projectneutron.neutron.sim;
+
+import dev.projectneutron.neutron.NeutronMod;
+import dev.projectneutron.neutron.compat.LoadedTerrain;
+import dev.projectneutron.neutron.net.NeutronFlightsPayload;
+import dev.projectneutron.neutron.net.ShellFlight;
+import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
+import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
+import it.unimi.dsi.fastutil.ints.IntSet;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.damagesource.DamageType;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.Vec3;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.Deque;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.PriorityQueue;
+
+/**
+ * The game's side of rounds in the air. Rust flies them and decides what they do ({@code flights.rs}); here somebody looks
+ * along the ways it told, and carries out what it decided.
+ *
+ * <p>The order of a tick, before anything in the world moves: along each way that was told in the tick before, blocks,
+ * bodies and shields are found and sent, each with its share of the way. Then new rounds are launched. When the call is over
+ * and nobody reads the answer any more, blocks break and bodies are hurt, because that sets off whatever else the world
+ * does.
+ *
+ * <p>How much one way and all ways together may take is limited. A way with too much on it is looked at only as far as the
+ * limit goes, and no find up to there is ever left out. Who gets no turn stands still for that tick and is among the first
+ * in the next: Rust tells the ways in this order.
+ *
+ * <p>Whether a block may be broken is asked before Rust hears of it ({@link BreakPermission}). One that may not stops
+ * everything, like bedrock.
+ *
+ * <p>Rounds are not kept over a restart. Those in a stored simulation are unknown here, and end.
+ */
+final class FlightSystem {
+    static final ResourceKey<DamageType> SHELL = ResourceKey.create(Registries.DAMAGE_TYPE, ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, "shell"));
+
+    /** More blocks and bodies than this on one way wait for the next tick. Hardly any round gets through so many. */
+    private static final int MOST_FINDS = 16;
+    /** Commands about shields for one way: 256 of them, if none swings about. The rest wait for the next tick. */
+    private static final int MOST_FOR_SHIELDS = 512;
+    /** So many bodies near their ways all rounds together look at in one tick. Who gets no turn is first in the next. */
+    private static final int MOST_LOOKED_AT = 40_000;
+    /** As many wishes to fire as rounds can be in the air. */
+    private static final int MOST_WAITING = NeutronFlightsPayload.MOST;
+    /** So many launches always find room. */
+    private static final int KEPT_FOR_LAUNCHES = 64 * FlightCommands.FOR_LAUNCH;
+    /** A round is thick: it still hits a body so far beside its way. */
+    private static final double BODY_MARGIN = 0.1;
+
+    /** Players this near are told of a round. */
+    private static final double SEEN_FROM = 384.0;
+    private static final int NOTHING_NEW = -1;
+    private static final int NOBODY = -1;
+    private static final NeutronFlightsPayload NO_NEWS = new NeutronFlightsPayload(List.of(), List.of());
+
+    private static final class Round {
+        final Launch launch;
+        final int space;
+        int generation;
+        /** Whom it has hit already. */
+        final IntSet bodies = new IntOpenHashSet(2);
+        /** Why players have to be told of it when its next way is known, or less than 0. */
+        int news = NeutronFlightsPayload.LAUNCHED;
+        /** Where its last way began. */
+        Vec3 from = Vec3.ZERO;
+
+        Round(Launch launch, int space) {
+            this.launch = launch;
+            this.space = space;
+        }
+    }
+
+    /** A way as Rust told it. */
+    private record Way(int slot, int generation, Vec3 from, Vec3 to, boolean inGun) {}
+
+    private record Find(double share, BlockPos block, Armour armour, boolean own, Vec3 normal, int body) {}
+
+    /** As Rust sorts them: at the same moment bodies before blocks, then by number or place. */
+    private static final Comparator<Find> IN_TIME = Comparator.comparingDouble(Find::share).thenComparing(find -> find.block != null)
+        .thenComparingInt(Find::body).thenComparing(Find::block, Comparator.nullsFirst(Comparator.naturalOrder()));
+
+    private final NeutronSimManager manager;
+    private final Deque<Launch> waiting = new ArrayDeque<>();
+    /** Launched, but Rust has not said yet what became of them. */
+    private final Int2ObjectMap<Round> launched = new Int2ObjectOpenHashMap<>();
+    private final Int2ObjectMap<Round> flying = new Int2ObjectOpenHashMap<>();
+    private final Map<ResourceKey<Level>, Integer> spaces = new HashMap<>();
+    private final List<Way> ways = new ArrayList<>();
+    /** Launches come first: a gun that is hit in the same tick must not have its round any more. */
+    private final List<Runnable> answered = new ArrayList<>();
+    private final List<Runnable> decided = new ArrayList<>();
+    /** The blocks that may be broken in this tick, and what they were when that was asked. */
+    private final Map<ServerLevel, Map<BlockPos, BlockState>> allowed = new HashMap<>();
+    /** What players in each dimension have to know of this tick. */
+    private final Map<ResourceKey<Level>, NeutronFlightsPayload> news = new HashMap<>();
+
+    private final List<Find> finds = new ArrayList<>();
+    /** The first bodies on a way, the last of them on top. */
+    private final PriorityQueue<Find> first = new PriorityQueue<>(MOST_FINDS + 1, IN_TIME.reversed());
+    private final NearShields shields = new NearShields(ShieldTuning.SHIPPED.radius(), MOST_FOR_SHIELDS);
+    /** Where bodies are in this tick. */
+    private final Map<ServerLevel, NearBodies> bodies = new HashMap<>();
+    private NativeSimBridge.SimEvent place;
+    private double seenTo;
+    private boolean ends;
+    private long workNanos;
+    private long lastWorkNanos;
+
+    FlightSystem(NeutronSimManager manager) {
+        this.manager = manager;
+    }
+
+    void clear() {
+        waiting.clear();
+        launched.clear();
+        flying.clear();
+        spaces.clear();
+        ways.clear();
+        answered.clear();
+        decided.clear();
+        allowed.clear();
+        news.clear();
+    }
+
+    /** False, and nothing comes of it, if too many wait already. */
+    boolean launch(Launch launch) {
+        return waiting.size() < MOST_WAITING && waiting.add(launch);
+    }
+
+    /** The gun is gone or does not want to any more. Nobody is told. */
+    void cancel(Launch launch) {
+        waiting.removeIf(other -> other == launch);
+    }
+
+    int inTheAir() {
+        return flying.size();
+    }
+
+    /** Everything rounds in the air cost the game in the last tick, without what Rust did. */
+    long lastWorkMicros() {
+        return lastWorkNanos / 1000L;
+    }
+
+    // --- Java to Rust ---
+
+    /** @param runs false while the game is frozen; then every round stands still, and nothing is launched */
+    void queue(NativeSimBridge bridge, boolean runs) {
+        long start = System.nanoTime();
+        allowed.clear();
+        if (runs) {
+            if (!ways.isEmpty() && bridge.shields().room() < NativeSimBridge.MAX_COMMANDS_PER_TICK / 2) {
+                manager.sendFullBatch();
+            }
+            FlightCommands out = new FlightCommands(bridge.shields());
+            for (Way way : ways) {
+                boolean looked = out.room() > KEPT_FOR_LAUNCHES && lookedAt() < MOST_LOOKED_AT && look(way, out);
+                Round round = roundOf(way.slot, way.generation);
+                if (round != null && round.news < 0 && (!looked || seenTo < 1.0)) {
+                    round.news = NeutronFlightsPayload.FLIES_ON; // later than players think
+                }
+            }
+            while (!waiting.isEmpty() && out.room() >= FlightCommands.FOR_LAUNCH) {
+                Launch launch = waiting.poll();
+                if (!launch.ready().getAsBoolean()) {
+                    answered.add(() -> launch.after().accept(Launch.REFUSED));
+                    continue;
+                }
+                Round round = new Round(launch, spaceOf(launch.level()));
+                int tag = manager.nextTag();
+                launched.put(tag, round);
+                out.launch(tag, round.space, launch.muzzle(), launch.bore(), launch.gun(), launch.shell());
+            }
+        }
+        ways.clear();
+        bodies.clear();
+        workNanos = System.nanoTime() - start;
+    }
+
+    private int spaceOf(ServerLevel level) {
+        return spaces.computeIfAbsent(level.dimension(), d -> spaces.size() + 1);
+    }
+
+    private Round roundOf(int slot, int generation) {
+        Round round = flying.get(slot);
+        return round != null && round.generation == generation ? round : null;
+    }
+
+    /** Sends what is on this way. False if there was no room for it; the ways after it may still find some. */
+    private boolean look(Way way, FlightCommands out) {
+        int room = out.room() - KEPT_FOR_LAUNCHES;
+        Round round = roundOf(way.slot, way.generation);
+        if (round == null) {
+            out.look(way.slot, way.generation, 0.0, true);
+            return true;
+        }
+        find(round, way);
+        if (1 + finds.size() + shields.commands() > room) {
+            return false; // never more than half of an empty batch, so its turn comes
+        }
+        out.look(way.slot, way.generation, seenTo, ends);
+        for (Find find : finds) {
+            if (find.block != null) {
+                out.block(round.space, find.block, find.armour, find.own, find.normal, find.share);
+            } else {
+                out.body(find.body, find.share);
+            }
+        }
+        for (NearShields.Near shield : shields.all()) {
+            out.shield(shield.id(), shield.seen());
+        }
+        return true;
+    }
+
+    /**
+     * Fills {@link #finds} and {@link #shields}, by their time, and says how far it has looked. Up to there nothing is left
+     * out. There are never more than {@link #MOST_FINDS} and {@link #MOST_FOR_SHIELDS} of them.
+     */
+    private void find(Round round, Way way) {
+        finds.clear();
+        shields.clear();
+        seenTo = 1.0;
+        ServerLevel level = round.launch.level();
+        LoadedTerrain terrain = new LoadedTerrain(level);
+        double end = terrain.look(way.from, way.to, (pos, state, hit, share) -> findBlock(round, terrain, pos, state, hit, share));
+        seenTo = Math.min(seenTo, end);
+        findBodies(round, way, level);
+        finds.sort(IN_TIME);
+        if (finds.size() > MOST_FINDS) {
+            finds.subList(MOST_FINDS, finds.size()).clear();
+            seenTo = finds.getLast().share;
+        }
+        manager.shieldsNear(level, way.from, way.to, shields::add);
+        double shieldsTo = shields.choose(seenTo);
+        if (shieldsTo < 0.0) {
+            // More shields at one place than anybody can look at. It cannot come any farther, so it ends here.
+            finds.clear();
+            shields.clear();
+            seenTo = 0.0;
+            ends = true;
+            return;
+        }
+        seenTo = shieldsTo;
+        finds.removeIf(find -> find.share > seenTo);
+        ends = end < 1.0 && seenTo == end;
+    }
+
+    private boolean findBlock(Round round, LoadedTerrain terrain, BlockPos block, BlockState state, BlockHitResult hit, double share) {
+        ServerLevel level = round.launch.level();
+        boolean own = round.launch.own().test(block);
+        Armour armour = Armour.of(state, terrain, block);
+        if (!own && armour.isBreakable()) {
+            if (BreakPermission.given(level, block, state, round.launch.shooter())) {
+                allowed.computeIfAbsent(level, l -> new HashMap<>()).put(block, state);
+            } else {
+                armour = Armour.NEVER;
+            }
+        }
+        finds.add(new Find(share, block, armour, own, Vec3.atLowerCornerOf(hit.getDirection().getNormal()), 0));
+        if (own || armour.isBreakable() && finds.size() < MOST_FINDS) {
+            return true;
+        }
+        seenTo = share; // it gets no farther, or the rest comes in the next tick
+        return false;
+    }
+
+    /** Finds the first {@link #MOST_FINDS} bodies on the way, those it has not hit yet. They count where they are when the tick begins. */
+    private void findBodies(Round round, Way way, ServerLevel level) {
+        first.clear();
+        int gunner = way.inGun && round.launch.shooter() != null ? round.launch.shooter().getId() : NOBODY;
+        bodies.computeIfAbsent(level, FlightSystem::bodiesOf).look(way.from, way.to, new NearBodies.Visitor() {
+            @Override
+            public void meets(int id, double share) {
+                if (goesOn(share) && id != gunner && !round.bodies.contains(id)) {
+                    first.add(new Find(share, null, null, false, null, id));
+                    if (first.size() > MOST_FINDS) {
+                        first.poll();
+                    }
+                }
+            }
+
+            @Override
+            public boolean goesOn(double share) {
+                return share <= seenTo && (first.size() < MOST_FINDS || share <= first.peek().share);
+            }
+        });
+        if (first.size() == MOST_FINDS) {
+            seenTo = Math.min(seenTo, first.peek().share); // there may be more behind the last of them
+        }
+        finds.addAll(first);
+    }
+
+    private static NearBodies bodiesOf(ServerLevel level) {
+        return new NearBodies((box, to) -> level.getEntities((Entity) null, box.inflate(BODY_MARGIN), Entity::canBeHitByProjectile)
+            .forEach(body -> to.accept(new NearBodies.Body(body.getId(), body.getBoundingBox().inflate(BODY_MARGIN)))));
+    }
+
+    private int lookedAt() {
+        int all = 0;
+        for (NearBodies near : bodies.values()) {
+            all += near.lookedAt();
+        }
+        return all;
+    }
+
+    // --- Rust to Java ---
+
+    /** What was decided is noted, and carried out by {@link #carryOut}. */
+    void accept(NativeSimBridge.SimEvent event) {
+        int slot = (int) event.primaryU64();
+        int generation = (int) (event.primaryU64() >>> 32);
+        switch (event.opcode()) {
+            case NativeSimBridge.EVT_FLIGHT -> place = event;
+            case NativeSimBridge.EVT_FLIGHT_WAY -> {
+                Way way = way(place, event);
+                ways.add(way);
+                Round round = roundOf(way.slot, way.generation);
+                if (round != null) {
+                    round.from = way.from;
+                    if (round.news >= 0) {
+                        newsOf(round).rounds().add(new NeutronFlightsPayload.Round(
+                            NeutronFlightsPayload.id(way.slot, way.generation), round.news, way.from, ShellFlight.speed(way.to.subtract(way.from))
+                        ));
+                        round.news = NOTHING_NEW;
+                    }
+                }
+            }
+            case NativeSimBridge.EVT_LAUNCHED -> {
+                Round round = launched.remove(event.tagOrBloc());
+                boolean flew = slot != -1;
+                if (round != null) {
+                    if (flew) {
+                        round.generation = generation;
+                        flying.put(slot, round);
+                    }
+                    Launch.Result result = new Launch.Result(flew, event.posX(), new Vec3(event.posY(), event.posZ(), Float.intBitsToFloat(event.d())));
+                    answered.add(() -> round.launch.after().accept(result));
+                }
+            }
+            case NativeSimBridge.EVT_BLOCK_BROKEN -> {
+                Round round = roundOf(slot, generation);
+                BlockPos block = new BlockPos(event.a(), event.b(), event.c());
+                if (round != null) {
+                    round.news = NeutronFlightsPayload.FLIES_ON; // where the block stood, players let it wait
+                    decided.add(() -> breakBlock(round.launch, block));
+                }
+            }
+            case NativeSimBridge.EVT_BODY_HIT -> {
+                Round round = roundOf(slot, generation);
+                if (round != null) {
+                    round.bodies.add(event.tagOrBloc());
+                    decided.add(() -> hurt(round.launch, event.tagOrBloc(), event.posX()));
+                }
+            }
+            case NativeSimBridge.EVT_FLIGHT_BOUNCED -> {
+                Round round = roundOf(slot, generation);
+                if (round != null) {
+                    round.news = NeutronFlightsPayload.BOUNCED;
+                }
+            }
+            case NativeSimBridge.EVT_FLIGHT_OVER -> {
+                Round round = roundOf(event.tagOrBloc(), generation);
+                if (round != null) {
+                    flying.remove(event.tagOrBloc());
+                    // In this event the lower half is not the slot but the reason.
+                    newsOf(round).ends().add(new NeutronFlightsPayload.End(
+                        NeutronFlightsPayload.id(event.tagOrBloc(), generation), slot, round.from.add(event.posX(), event.posY(), event.posZ())
+                    ));
+                }
+            }
+            default -> { }
+        }
+    }
+
+    private NeutronFlightsPayload newsOf(Round round) {
+        return news.computeIfAbsent(round.launch.level().dimension(), d -> new NeutronFlightsPayload(new ArrayList<>(), new ArrayList<>()));
+    }
+
+    /** What happened since {@link #endSync} that somebody at this place can see. */
+    NeutronFlightsPayload newsFor(ResourceKey<Level> dimension, Vec3 eye) {
+        NeutronFlightsPayload all = news.get(dimension);
+        return all == null ? NO_NEWS : new NeutronFlightsPayload(
+            all.rounds().stream().filter(r -> r.at().closerThan(eye, SEEN_FROM)).toList(), all.ends().stream().filter(e -> e.at().closerThan(eye, 2.0 * SEEN_FROM)).toList()
+        );
+    }
+
+    void endSync() {
+        news.clear();
+    }
+
+    private static Way way(NativeSimBridge.SimEvent at, NativeSimBridge.SimEvent way) {
+        Vec3 from = new Vec3(
+            at.a() + (double) Float.intBitsToFloat((int) way.primaryU64()),
+            at.b() + (double) Float.intBitsToFloat((int) (way.primaryU64() >>> 32)),
+            at.c() + (double) way.posX()
+        );
+        Vec3 to = from.add(way.posY(), way.posZ(), Float.intBitsToFloat(way.d()));
+        return new Way((int) at.primaryU64(), (int) (at.primaryU64() >>> 32), from, to, (at.d() >> 16 & 1) != 0);
+    }
+
+    /** Only what stood there when it was asked whether it may be broken: something else may have come in its place since. */
+    private void breakBlock(Launch launch, BlockPos block) {
+        BlockState was = allowed.getOrDefault(launch.level(), Map.of()).get(block);
+        if (was != null && launch.level().getBlockState(block) == was) {
+            launch.level().destroyBlock(block, false, launch.shooter());
+        }
+    }
+
+    private static void hurt(Launch launch, int id, float damage) {
+        Entity body = launch.level().getEntityOrPart(id);
+        if (body != null) {
+            body.hurt(new DamageSource(launch.level().registryAccess().registryOrThrow(Registries.DAMAGE_TYPE).getHolderOrThrow(SHELL), launch.shooter()), damage);
+        }
+    }
+
+    /** Changes the world. Only when no answer of Rust is being read, as an explosion may ask shields. */
+    void carryOut() {
+        long start = System.nanoTime();
+        List<Runnable> now = new ArrayList<>(answered);
+        now.addAll(decided);
+        answered.clear();
+        decided.clear();
+        now.forEach(Runnable::run);
+        lastWorkNanos = workNanos + System.nanoTime() - start;
+    }
+}
