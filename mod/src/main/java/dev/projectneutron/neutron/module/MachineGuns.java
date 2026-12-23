@@ -53,9 +53,24 @@ public record MachineGuns(List<Gun> guns) {
     /** Refuses, by name, what could never be loaded or fired. */
     static MachineGuns read(Machine machine, @Nullable MachineMoves moves, JsonObject json) {
         try {
-            return new MachineGuns(json.entrySet().stream().map(e -> gun(machine, moves, e.getKey(), e.getValue().getAsJsonObject())).toList());
+            MachineGuns guns = new MachineGuns(json.entrySet().stream().map(e -> gun(machine, moves, e.getKey(), e.getValue().getAsJsonObject())).toList());
+            for (Sequence s : moves == null ? List.<Sequence>of() : moves.sequences().values()) {
+                guns.once(machine, moves, s);
+            }
+            return guns;
         } catch (IllegalStateException | ClassCastException | NumberFormatException | UnsupportedOperationException e) {
             throw new JsonParseException("the guns of " + machine.id() + ": " + e.getMessage(), e);
+        }
+    }
+
+    /** While a sequence runs, one that waits for it included, a gun is loaded or fired, and that once. Otherwise a shell could go into a full gun, or into one whose shot is still to come. */
+    private void once(Machine machine, MachineMoves moves, Sequence s) {
+        for (Gun gun : guns) {
+            int count = 0;
+            for (Sequence run = s; run != null; run = moves.host(run.name())) {
+                count += (has(run, gun.loaded) ? 1 : 0) + (has(run, gun.fired) ? 1 : 0);
+            }
+            check(count <= 1, machine, gun.name + " would be loaded or fired more than once while " + s.name() + " runs");
         }
     }
 
@@ -63,10 +78,17 @@ public record MachineGuns(List<Gun> guns) {
 
     private static Gun gun(Machine machine, @Nullable MachineMoves moves, String name, JsonObject row) {
         check(row.keySet().equals(FIELDS), machine, name + " needs " + new TreeSet<>(FIELDS) + " and has " + new TreeSet<>(row.keySet()));
-        Gun gun = new Gun(name, row.get("make").getAsInt(), row.get("shell").getAsInt(), point(machine, row.get("breech")), point(machine, row.get("muzzle")), mark(machine, moves, row.get("loaded")), mark(machine, moves, row.get("fired")));
+        Gun gun = new Gun(name, number(machine, name, row.get("make")), number(machine, name, row.get("shell")), point(machine, row.get("breech")), point(machine, row.get("muzzle")), mark(machine, moves, row.get("loaded")), mark(machine, moves, row.get("fired")));
         check(!gun.loaded.equals(gun.fired), machine, name + " is loaded and fired by one mark");
         check(gun.breech.part() == gun.muzzle.part() && gun.breech.at().distance(gun.muzzle.at()) > 1e-2, machine, name + " needs a breech and a muzzle apart from each other on one part");
         return gun;
+    }
+
+    /** The simulation takes both numbers in one byte each. */
+    private static int number(Machine machine, String gun, JsonElement e) {
+        double v = e.getAsDouble();
+        check(v >= 1 && v <= 255 && v == Math.rint(v), machine, gun + " has " + e + ", which is no number of munitions.toml: they are whole and go from 1 to 255");
+        return (int) v;
     }
 
     private static Machine.Point point(Machine machine, JsonElement name) {
@@ -99,7 +121,7 @@ public record MachineGuns(List<Gun> guns) {
         if (!fires.isEmpty() && fires.stream().noneMatch(gun -> loaded.contains(gun.name))) {
             return "no gun is loaded";
         }
-        return guns.stream().filter(gun -> has(s, gun.loaded) && !fires.contains(gun) && loaded.contains(gun.name)).findFirst().map(gun -> gun.name + " is loaded already").orElse(null);
+        return guns.stream().filter(gun -> has(s, gun.loaded) && loaded.contains(gun.name)).findFirst().map(gun -> gun.name + " is loaded already").orElse(null);
     }
 
     boolean fires(@Nullable Sequence s) {

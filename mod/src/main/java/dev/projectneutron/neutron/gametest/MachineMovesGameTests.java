@@ -8,16 +8,24 @@ import dev.projectneutron.neutron.module.Machine;
 import dev.projectneutron.neutron.module.MachineFootEntity;
 import dev.projectneutron.neutron.module.MachineGuns;
 import dev.projectneutron.neutron.module.Machines;
+import dev.projectneutron.neutron.sim.NeutronSimManager;
+import dev.ryanhcode.sable.api.SubLevelAssemblyHelper;
+import dev.ryanhcode.sable.companion.math.BoundingBox3i;
+import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import java.util.List;
 import java.util.Set;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import org.joml.Matrix4f;
@@ -163,12 +171,57 @@ public final class MachineMovesGameTests {
             CompoundTag saved = foot[0].saveWithoutMetadata(level.registryAccess());
             foot[0] = foot(level, at, tag -> tag.merge(saved));
             helper.assertTrue(foot[0].loaded().equals(Set.of("only")), "the world must keep the shell");
-        }).thenExecuteAfter(2, () -> helper.assertTrue(foot[0].start("fire"), "it must fire: " + foot[0].hinders("fire"))).thenWaitUntil(() -> {
+        }).thenExecuteAfter(2, () -> helper.assertTrue(foot[0].start("fire", ModuleGameTests.stand(helper, Vec3.atCenterOf(at.above(3)))), "it must fire: " + foot[0].hinders("fire"))).thenWaitUntil(() -> {
             helper.assertTrue(foot[0].loaded().isEmpty(), "the shell must fly");
             helper.assertTrue(level.getBlockState(wall.get(0)).isAir() && level.getBlockState(wall.get(1)).isAir(), "it must break two blocks of glass");
         }).thenExecuteAfter(15, () -> {
             helper.assertTrue(level.getBlockState(wall.get(2)).is(Blocks.GLASS), "the third must stop it");
             helper.assertTrue(foot[0].clock().idle() && !foot[0].start("fire") && foot[0].start("load"), "it is empty and can be loaded again");
         }).thenSucceed();
+    }
+
+    /** The gun is loaded and told to fire, and then something comes between that and the shot. The shell stays in the gun, and nothing in the world breaks. */
+    private static void keepsItsShell(GameTestHelper helper, BiConsumer<MachineFootEntity, BlockPos> between, Function<BlockPos, MachineFootEntity> later) {
+        ServerLevel level = helper.getLevel();
+        BlockPos at = helper.absolutePos(new BlockPos(0, 60, 0)), glass = at.east(12);
+        whenOver(helper, () -> List.of(at, glass).forEach(block -> level.setBlockAndUpdate(block, Blocks.AIR.defaultBlockState())));
+        Machines.learn(GUN, GUN_MACHINE, GUN_MOVES);
+        MachineGuns.learn(GUN, GUN_MARKS);
+        MachineFootEntity[] foot = new MachineFootEntity[1];
+        ShieldGameTests.ticking(helper, at, 48).thenExecute(() -> {
+            level.setBlockAndUpdate(glass, Blocks.GLASS.defaultBlockState());
+            foot[0] = foot(level, at, tag -> tag.putString("machine", GUN.toString()));
+        }).thenExecuteAfter(2, () -> helper.assertTrue(foot[0].start("load"), "it must load: " + foot[0].hinders("load"))).thenExecuteAfter(10, () -> {
+            between.accept(foot[0], at);
+            foot[0] = later.apply(at);
+            helper.assertTrue(foot[0].clock().sequence().equals("fire"), "it must be about to fire");
+        }).thenExecuteAfter(25, () -> {
+            helper.assertTrue(foot[0].clock().idle() && foot[0].loaded().equals(Set.of("only")), "the sequence is over and the shell still there: " + foot[0].loaded());
+            helper.assertTrue(level.getBlockState(glass).is(Blocks.GLASS) && NeutronSimManager.getInstance().roundsInTheAir() == 0, "nothing may have flown");
+        }).thenSucceed();
+    }
+
+    /** Aboard a ship the blocks lie millions of blocks from where one sees them. A round would start there. */
+    @GameTest(template = "empty", batch = "machine_gun_aboard", timeoutTicks = 1200)
+    public static void aGunThatComesAboardBeforeItsShotDoesNotFire(GameTestHelper helper) {
+        ServerSubLevel[] ship = new ServerSubLevel[1];
+        keepsItsShell(helper, (foot, at) -> {
+            helper.assertTrue(foot.start("fire"), "on the ground it may");
+            ship[0] = ModuleGameTests.ship(helper, SubLevelAssemblyHelper.assembleBlocks(helper.getLevel(), at, List.of(at), new BoundingBox3i(at.getX(), at.getY(), at.getZ(), at.getX(), at.getY(), at.getZ())));
+        }, at -> {
+            MachineFootEntity aboard = (MachineFootEntity) helper.getLevel().getBlockEntity(ship[0].getPlot().getCenterBlock());
+            helper.assertTrue(aboard.hinders("fire") != null && aboard != helper.getLevel().getBlockEntity(at), "aboard it could not even start");
+            return aboard;
+        });
+    }
+
+    /** What a round may break is asked in the gunner's name, so without the gunner none flies. */
+    @GameTest(template = "empty", batch = "machine_gun_left", timeoutTicks = 1200)
+    public static void aShotWhoseGunnerHasGoneIsNotFired(GameTestHelper helper) {
+        keepsItsShell(helper, (foot, at) -> {
+            ArmorStand gunner = ModuleGameTests.stand(helper, Vec3.atCenterOf(at.above(3)));
+            helper.assertTrue(foot.start("fire", gunner), "the gunner is here");
+            gunner.discard();
+        }, at -> (MachineFootEntity) helper.getLevel().getBlockEntity(at));
     }
 }

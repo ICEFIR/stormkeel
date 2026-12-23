@@ -28,7 +28,7 @@ class MachineLoadsTest {
 
     /** Standing at this tick, with every wait let go. */
     private static MachineClock at(MachineMoves moves, String sequence, double tick) {
-        return new MachineClock(1, sequence, tick, 0, 0, 1, 0, moves.print(), null);
+        return new MachineClock(1, sequence, tick, 0, 0, 1, 0, moves.print(), null, null);
     }
 
     @Test

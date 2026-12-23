@@ -182,7 +182,12 @@ public record MachineMoves(String machine, Map<String, Double> rest, Map<String,
 
     /** Whether this sequence runs only while another one waits for it. */
     boolean hosted(String name) {
-        return sequences.values().stream().anyMatch(s -> s.steps.stream().anyMatch(step -> step.await.equals(name)));
+        return host(name) != null;
+    }
+
+    /** The one that waits for it; null if there is none. */
+    @Nullable Sequence host(String name) {
+        return sequences.values().stream().filter(s -> s.steps.stream().anyMatch(step -> step.await.equals(name))).findFirst().orElse(null);
     }
 
     /** Refuses, by name, whatever could not be played later. `joints`: those that nothing else drives. `parts`: the names of all parts. */

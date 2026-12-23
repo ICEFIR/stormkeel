@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
@@ -44,7 +45,6 @@ public final class MachineFootEntity extends BlockEntity {
     private final Set<String> loaded = new TreeSet<>();
     /** Shots that wait for the next tick, by the name of their gun. */
     private final Map<String, Launch> shots = new HashMap<>();
-    private @Nullable Entity gunner;
 
     public MachineFootEntity(BlockPos pos, BlockState state) {
         super(NeutronBlocks.MACHINE_FOOT_ENTITY.get(), pos, state);
@@ -73,8 +73,12 @@ public final class MachineFootEntity extends BlockEntity {
 
     /** Where every part of the machine stands at a tick, counted from the corner of this block. Drawing and touching ask the same. */
     public Matrix4f[] placesAt(Machine of, double tick) {
+        return places(of, run.at(of, moves(), tick));
+    }
+
+    private Matrix4f[] places(Machine of, Map<Integer, Double> joints) {
         Matrix4f frame = frame(of);
-        Matrix4f[] places = MachinePose.of(of, run.at(of, moves(), tick));
+        Matrix4f[] places = MachinePose.of(of, joints);
         for (Matrix4f place : places) {
             frame.mul(place, place);
         }
@@ -125,11 +129,7 @@ public final class MachineFootEntity extends BlockEntity {
     /** @param who called for it. If a gun goes off in it, that was their shot. */
     public boolean start(String sequence, @Nullable Entity who) {
         MachineMoves moves = moves();
-        if (moves == null || hinders(sequence) != null || !run.start(moves, sequence, level.getGameTime())) {
-            return false;
-        }
-        gunner = who;
-        return tell(true);
+        return moves != null && hinders(sequence) == null && tell(run.start(moves, sequence, who == null ? null : who.getUUID(), level.getGameTime()));
     }
 
     /** Server only: why this sequence cannot start now, for a log or a player; null if it can. */
@@ -144,8 +144,13 @@ public final class MachineFootEntity extends BlockEntity {
         if (why == null) {
             why = guns.hinders(asked, loaded);
         }
-        // rounds start on the ground only, so far
-        return why != null || !guns.fires(asked) || Ships.get().spotOf((ServerLevel) level, worldPosition).ship() == Ships.GROUND ? why : "guns do not fire aboard a flying ship yet";
+        return why != null || !guns.fires(asked) || aground() ? why : "guns do not fire aboard a flying ship yet";
+    }
+
+    /** Whether this very foot stands in the world and not aboard a ship, whose blocks lie elsewhere than one sees them. Rounds start on the ground only, so far. */
+    private boolean aground() {
+        Ships.Spot spot = isRemoved() ? null : Ships.get().spotOf((ServerLevel) level, this);
+        return spot != null && spot.ship() == Ships.GROUND;
     }
 
     /** The names of the guns that have a shell in them. */
@@ -172,7 +177,7 @@ public final class MachineFootEntity extends BlockEntity {
     }
 
     /** Every tick of the server. A mark that fires may load a gun or let it off, see {@link MachineGuns}. */
-    List<MachineMoves.Mark> tick() {
+    List<MachineClock.Fired> tick() {
         long now = level.getGameTime();
         MachineRun.Ticked ticked = run.tick(moves(), now);
         tell(ticked.told());
@@ -183,15 +188,20 @@ public final class MachineFootEntity extends BlockEntity {
         return ticked.fires();
     }
 
-    private void passed(MachineMoves.Mark mark) {
+    private void passed(MachineClock.Fired fired) {
         Machine of = Machines.get(level, machine);
+        String mark = fired.mark().name();
         for (MachineGuns.Gun gun : of == null ? List.<MachineGuns.Gun>of() : MachineGuns.of(machine).guns()) {
-            if (gun.loaded().equals(mark.name()) && loaded.add(gun.name())) {
-                tell(true);
-                NeutronSimManager.getInstance().sound((ServerLevel) level, NativeSimBridge.SOUND_BREECH_LOCK, inLevel(gun.bore(placesAt(of, level.getGameTime())).start()), 1.0f, 0.8f);
+            boolean loads = gun.loaded().equals(mark) && loaded.add(gun.name()), fires = gun.fired().equals(mark) && loaded.contains(gun.name()) && !shots.containsKey(gun.name());
+            if (!loads && !fires) {
+                continue;
             }
-            if (gun.fired().equals(mark.name()) && loaded.contains(gun.name()) && !shots.containsKey(gun.name())) {
-                fire(gun, gun.bore(placesAt(of, level.getGameTime())));
+            MachineGuns.Bore bore = gun.bore(places(of, run.at(of, moves(), fired, level.getGameTime())));
+            if (loads) {
+                tell(true);
+                NeutronSimManager.getInstance().sound((ServerLevel) level, NativeSimBridge.SOUND_BREECH_LOCK, Ships.get().inWorld((ServerLevel) level, inLevel(bore.start())), 1.0f, 0.8f);
+            } else if (aground()) {
+                fire(gun, bore, fired.who());
             }
         }
     }
@@ -200,10 +210,17 @@ public final class MachineFootEntity extends BlockEntity {
         return Vec3.atLowerCornerOf(worldPosition).add(fromCorner.x, fromCorner.y, fromCorner.z);
     }
 
-    /** The shell is in the gun until it has really flown. The barrel runs back in any case: that is the sequence's business. */
-    private void fire(MachineGuns.Gun gun, MachineGuns.Bore bore) {
+    /**
+     * The shell is in the gun until it has really flown. The barrel runs back in any case: that is the sequence's business. What a round may break is
+     * asked in the name of whoever fired it. So if they are no longer in this level, it stays in the gun, rather than fly in nobody's name.
+     */
+    private void fire(MachineGuns.Gun gun, MachineGuns.Bore bore, @Nullable UUID who) {
+        Entity gunner = who == null ? null : ((ServerLevel) level).getEntity(who);
+        if (who != null && gunner == null) {
+            return;
+        }
         Vec3 start = inLevel(bore.start());
-        Launch shot = new Launch((ServerLevel) level, start, new Vec3(bore.way()), gun.make(), gun.shell(), at -> false, gunner, () -> !isRemoved() && loaded.contains(gun.name()), result -> {
+        Launch shot = new Launch((ServerLevel) level, start, new Vec3(bore.way()), gun.make(), gun.shell(), at -> false, gunner, () -> aground() && loaded.contains(gun.name()) && (gunner == null || !gunner.isRemoved() && gunner.level() == level), result -> {
             shots.remove(gun.name());
             if (result.flew()) {
                 loaded.remove(gun.name());
