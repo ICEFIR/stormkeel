@@ -23,7 +23,7 @@ STEPS = "abcde"
 # Base colors in sRGB, those of the ship models. Bronze, gold and red are stronger than theirs, which pale at ship
 # scale; warm iron, holdstone, glass, brass and canvas colors are new.
 BASE: dict[str, RGB] = {
-    "bronze": (0.485, 0.315, 0.145), "bronze_dark": (0.39, 0.212, 0.12), "warm_iron": (0.235, 0.21, 0.19), "black_iron": (0.161, 0.136, 0.119), "bronze_aged": (0.418, 0.26, 0.094), "umber_bronze": (0.262, 0.189, 0.122), "iron_dark": (0.17, 0.165, 0.18), "basalt": (0.125, 0.125, 0.15),
+    "bronze": (0.485, 0.315, 0.145), "bronze_dark": (0.39, 0.212, 0.12), "warm_iron": (0.235, 0.21, 0.19), "black_iron": (0.161, 0.136, 0.119), "ladder_iron": (0.225, 0.225, 0.235), "bronze_aged": (0.418, 0.26, 0.094), "umber_bronze": (0.262, 0.189, 0.122), "iron_dark": (0.17, 0.165, 0.18), "basalt": (0.125, 0.125, 0.15),
     "holdstone": (0.43, 0.408, 0.385),
     "ceramic": (0.85, 0.835, 0.815), "court_gold": (0.81, 0.695, 0.43), "vermilion": (0.465, 0.085, 0.15), "dusk": (0.38, 0.40, 0.46), "dusk_dark": (0.19, 0.215, 0.275), "midnight": (0.26, 0.253, 0.397),
     "sapphire": (0.17, 0.56, 0.74), "sapphire_off": (0.10, 0.15, 0.25), "crystal_amber": (0.82, 0.38, 0.05), "crystal_gold": (0.84, 0.70, 0.26),
@@ -209,13 +209,15 @@ def riveted_iron(metal: str = "warm_iron") -> Tile:
 
 
 def dark_iron_ladder() -> Tile:
-    """Two flat bars and four rungs, clear between them. The rungs lie four pixels apart, so a run of ladders has no seam."""
-    g = Grid("-")
-    for y in range(1, 16, 4):
-        g.box((3, 13), (y, y + 1), "d").box((3, 13), (y + 1, y + 2), "b")
-    for x in (1, 13):
-        g.box((x, x + 1), (0, 16), "d").box((x + 1, x + 2), (0, 16), "b")
-    return solid(g, "black_iron", extra={"-": (0, 0, 0, 0)})
+    """Two flat bars and four rungs, clear between them. A run of ladders has no seam: the rungs lie a quarter of a block apart. They are a step lighter than the bars, for one looks for them in the dark."""
+    g = Grid("-", 32)
+    for y in range(2, 32, 8):
+        for k, ink in enumerate("eddb"):   # lit above, in shadow below, as a round rung is
+            g.box((6, 26), (y + k, y + k + 1), ink)
+    for x in (2, 26):
+        for k, ink in enumerate("dcca"):
+            g.box((x + k, x + k + 1), (0, 32), ink)
+    return solid(g, "ladder_iron", (0.62, 0.80, 1.0, 1.45, 1.75), extra={"-": (0, 0, 0, 0)})
 
 
 def blackened_iron_slab() -> Tile:
