@@ -238,7 +238,7 @@ fn mark(b: &Body) -> u64 {
 
 /// The ship after a trip through what a host stores.
 fn stored(b: &Body, tick: u64) -> Box<Body> {
-    let record = Record::from_bytes(&b.record(tick).to_bytes()).unwrap();
+    let record = Record::from_bytes(&b.record(tick).unwrap().to_bytes()).unwrap();
     let hull = Hull::build_in(record.room, &b.hull().block_list(), materials()).unwrap();
     let mut body = record.restore(hull, b.loads()).unwrap();
     body.engines = b.engines.clone();
@@ -443,7 +443,7 @@ fn run(seed: u64, ticks: u64, totals: &Totals) {
                     }
                     // Out and in again: parked, or through what the host stores.
                     15 => {
-                        let stored = ship.body().record(tick).to_bytes();
+                        let stored = ship.body().record(tick).unwrap().to_bytes();
                         if dice.one_in(2) {
                             assert_eq!(world.park(h), Some(id));
                             assert!(world.insert(id, fresh_box()).is_err());
