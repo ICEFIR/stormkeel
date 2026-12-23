@@ -23,7 +23,8 @@ public record Armour(int material, int plate) {
     private static final int UNBREAKABLE = 255;
 
     private static final Armour DEFAULT = new Armour(LIGHT_HULL, FULL_PLATE);
-    private static final Armour NEVER = new Armour(UNBREAKABLE, FULL_PLATE);
+    /** Nothing breaks it. */
+    static final Armour NEVER = new Armour(UNBREAKABLE, FULL_PLATE);
 
     private static final Codec<Armour> CODEC = RecordCodecBuilder.create(armour -> armour.group(
         Codec.intRange(1, UNBREAKABLE).fieldOf("material").forGetter(Armour::material),
@@ -35,6 +36,10 @@ public record Armour(int material, int plate) {
 
     public static void register(RegisterDataMapTypesEvent event) {
         event.register(OF_BLOCK);
+    }
+
+    boolean isBreakable() {
+        return material != UNBREAKABLE;
     }
 
     static Armour of(BlockState state, BlockGetter level, BlockPos pos) {

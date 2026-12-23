@@ -1,6 +1,7 @@
 package dev.projectneutron.neutron.sim;
 
 import dev.projectneutron.neutron.NeutronMod;
+import dev.projectneutron.neutron.compat.LoadedTerrain;
 import dev.projectneutron.neutron.net.NeutronFlightsPayload;
 import dev.projectneutron.neutron.net.ShellFlight;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
@@ -8,7 +9,6 @@ import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 import it.unimi.dsi.fastutil.ints.IntSet;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.SectionPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
@@ -18,11 +18,9 @@ import net.minecraft.world.damagesource.DamageType;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
-import net.minecraft.world.phys.shapes.VoxelShape;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -31,6 +29,7 @@ import java.util.Deque;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.PriorityQueue;
 
 /**
  * The game's side of rounds in the air. Rust flies them and decides what they do ({@code flights.rs}); here somebody looks
@@ -41,16 +40,28 @@ import java.util.Map;
  * and nobody reads the answer any more, blocks break and bodies are hurt, because that sets off whatever else the world
  * does.
  *
- * <p>If there is not enough room for all, a round is looked for as far as the room goes, and no find is ever left out. The
- * rest stand still for that tick and are the first in the next: Rust tells the ways in this order.
+ * <p>How much one way and all ways together may take is limited. A way with too much on it is looked at only as far as the
+ * limit goes, and no find up to there is ever left out. Who gets no turn stands still for that tick and is among the first
+ * in the next: Rust tells the ways in this order.
+ *
+ * <p>Whether a block may be broken is asked before Rust hears of it ({@link BreakPermission}). One that may not stops
+ * everything, like bedrock.
  *
  * <p>Rounds are not kept over a restart. Those in a stored simulation are unknown here, and end.
  */
 final class FlightSystem {
     static final ResourceKey<DamageType> SHELL = ResourceKey.create(Registries.DAMAGE_TYPE, ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, "shell"));
 
-    /** More finds than this on one way wait for the next tick. Hardly any round gets through so many. */
+    /** More blocks and bodies than this on one way wait for the next tick. Hardly any round gets through so many. */
     private static final int MOST_FINDS = 16;
+    /** Commands about shields for one way: 256 of them, if none swings about. The rest wait for the next tick. */
+    private static final int MOST_FOR_SHIELDS = 512;
+    /** Bodies are looked for piece by piece, in blocks, so that the first ones are found first. */
+    private static final double PIECE = 4.0;
+    /** So many bodies near their ways all rounds together look at in one tick. Who gets no turn is first in the next. */
+    private static final int MOST_LOOKED_AT = 40_000;
+    /** As many wishes to fire as rounds can be in the air. */
+    private static final int MOST_WAITING = NeutronFlightsPayload.MOST;
     /** So many launches always find room. */
     private static final int KEPT_FOR_LAUNCHES = 64 * FlightCommands.FOR_LAUNCH;
     /** A round is thick: it still hits a body so far beside its way. */
@@ -83,7 +94,9 @@ final class FlightSystem {
 
     private record Find(double share, BlockPos block, Armour armour, boolean own, Vec3 normal, int body) {}
 
-    private record NearShield(int id, Vec3[] seen) {}
+    /** As Rust sorts them: at the same moment bodies before blocks, then by number or place. */
+    private static final Comparator<Find> IN_TIME = Comparator.comparingDouble(Find::share).thenComparing(find -> find.block != null)
+        .thenComparingInt(Find::body).thenComparing(Find::block, Comparator.nullsFirst(Comparator.naturalOrder()));
 
     private final NeutronSimManager manager;
     private final Deque<Launch> waiting = new ArrayDeque<>();
@@ -92,17 +105,22 @@ final class FlightSystem {
     private final Int2ObjectMap<Round> flying = new Int2ObjectOpenHashMap<>();
     private final Map<ResourceKey<Level>, Integer> spaces = new HashMap<>();
     private final List<Way> ways = new ArrayList<>();
+    /** Launches come first: a gun that is hit in the same tick must not have its round any more. */
+    private final List<Runnable> answered = new ArrayList<>();
     private final List<Runnable> decided = new ArrayList<>();
+    /** The blocks that may be broken in this tick, and what they were when that was asked. */
+    private final Map<ServerLevel, Map<BlockPos, BlockState>> allowed = new HashMap<>();
     /** What players in each dimension have to know of this tick. */
     private final Map<ResourceKey<Level>, NeutronFlightsPayload> news = new HashMap<>();
 
     private final List<Find> finds = new ArrayList<>();
-    private final List<NearShield> shields = new ArrayList<>();
+    /** The first bodies on a way, the last of them on top. */
+    private final PriorityQueue<Find> first = new PriorityQueue<>(MOST_FINDS + 1, IN_TIME.reversed());
+    private final NearShields shields = new NearShields(ShieldTuning.SHIPPED.radius(), MOST_FOR_SHIELDS);
+    private int lookedAt;
     private NativeSimBridge.SimEvent place;
     private double seenTo;
     private boolean ends;
-    private int blocks;
-    private LevelChunk chunk;
     private long workNanos;
     private long lastWorkNanos;
 
@@ -116,12 +134,20 @@ final class FlightSystem {
         flying.clear();
         spaces.clear();
         ways.clear();
+        answered.clear();
         decided.clear();
+        allowed.clear();
         news.clear();
     }
 
-    void launch(Launch launch) {
-        waiting.add(launch);
+    /** False, and nothing comes of it, if too many wait already. */
+    boolean launch(Launch launch) {
+        return waiting.size() < MOST_WAITING && waiting.add(launch);
+    }
+
+    /** The gun is gone or does not want to any more. Nobody is told. */
+    void cancel(Launch launch) {
+        waiting.removeIf(other -> other == launch);
     }
 
     int inTheAir() {
@@ -138,21 +164,26 @@ final class FlightSystem {
     /** @param runs false while the game is frozen; then every round stands still, and nothing is launched */
     void queue(NativeSimBridge bridge, boolean runs) {
         long start = System.nanoTime();
+        allowed.clear();
         if (runs) {
             if (!ways.isEmpty() && bridge.shields().room() < NativeSimBridge.MAX_COMMANDS_PER_TICK / 2) {
                 manager.sendFullBatch();
             }
             FlightCommands out = new FlightCommands(bridge.shields());
-            boolean room = true;
+            lookedAt = 0;
             for (Way way : ways) {
-                room = room && look(way, out);
+                boolean looked = out.room() > KEPT_FOR_LAUNCHES && lookedAt < MOST_LOOKED_AT && look(way, out);
                 Round round = roundOf(way.slot, way.generation);
-                if (round != null && round.news < 0 && (!room || seenTo < 1.0)) {
+                if (round != null && round.news < 0 && (!looked || seenTo < 1.0)) {
                     round.news = NeutronFlightsPayload.FLIES_ON; // later than players think
                 }
             }
             while (!waiting.isEmpty() && out.room() >= FlightCommands.FOR_LAUNCH) {
                 Launch launch = waiting.poll();
+                if (!launch.ready().getAsBoolean()) {
+                    answered.add(() -> launch.after().accept(Launch.REFUSED));
+                    continue;
+                }
                 Round round = new Round(launch, spaceOf(launch.level()));
                 int tag = manager.nextTag();
                 launched.put(tag, round);
@@ -172,26 +203,17 @@ final class FlightSystem {
         return round != null && round.generation == generation ? round : null;
     }
 
-    /** Sends what is on this way. False if there was no room for it. */
+    /** Sends what is on this way. False if there was no room for it; the ways after it may still find some. */
     private boolean look(Way way, FlightCommands out) {
         int room = out.room() - KEPT_FOR_LAUNCHES;
         Round round = roundOf(way.slot, way.generation);
         if (round == null) {
-            if (room > 0) {
-                out.look(way.slot, way.generation, 0.0, true);
-            }
-            return room > 0;
+            out.look(way.slot, way.generation, 0.0, true);
+            return true;
         }
         find(round, way);
-        int needed = 1 + shields.stream().mapToInt(s -> FlightCommands.forShield(s.seen.length)).sum();
-        int most = room - needed;
-        if (most < Math.min(1, finds.size())) {
-            return false;
-        }
-        if (finds.size() > most) {
-            finds.subList(most, finds.size()).clear();
-            seenTo = finds.getLast().share;
-            ends = false;
+        if (1 + finds.size() + shields.commands() > room) {
+            return false; // never more than half of an empty batch, so its turn comes
         }
         out.look(way.slot, way.generation, seenTo, ends);
         for (Find find : finds) {
@@ -201,71 +223,105 @@ final class FlightSystem {
                 out.body(find.body, find.share);
             }
         }
-        for (NearShield shield : shields) {
-            out.shield(shield.id, shield.seen);
+        for (NearShields.Near shield : shields.all()) {
+            out.shield(shield.id(), shield.seen());
         }
         return true;
     }
 
-    /** Fills {@link #finds}, by their time, and {@link #shields}, and says how far it has looked. */
+    /**
+     * Fills {@link #finds} and {@link #shields}, by their time, and says how far it has looked. Up to there nothing is left
+     * out. There are never more than {@link #MOST_FINDS} and {@link #MOST_FOR_SHIELDS} of them.
+     */
     private void find(Round round, Way way) {
         finds.clear();
         shields.clear();
         seenTo = 1.0;
-        ends = false;
-        blocks = 0;
-        chunk = null;
         ServerLevel level = round.launch.level();
-        BlockPos.MutableBlockPos at = new BlockPos.MutableBlockPos();
-        VoxelWalk.walk(way.from, way.to, (x, y, z, share) -> findBlock(round, way, level, at.set(x, y, z), share));
+        LoadedTerrain terrain = new LoadedTerrain(level);
+        double end = terrain.look(way.from, way.to, (pos, state, hit, share) -> findBlock(round, terrain, pos, state, hit, share));
+        seenTo = Math.min(seenTo, end);
         findBodies(round, way, level);
-        finds.sort(Comparator.comparingDouble(Find::share));
-        manager.shieldsNear(level, way.from, way.to, (id, seen) -> shields.add(new NearShield(id, seen)));
+        finds.sort(IN_TIME);
+        if (finds.size() > MOST_FINDS) {
+            finds.subList(MOST_FINDS, finds.size()).clear();
+            seenTo = finds.getLast().share;
+        }
+        manager.shieldsNear(level, way.from, way.to, shields::add);
+        double shieldsTo = shields.choose(seenTo);
+        if (shieldsTo < 0.0) {
+            // More shields at one place than anybody can look at. It cannot come any farther, so it ends here.
+            finds.clear();
+            shields.clear();
+            seenTo = 0.0;
+            ends = true;
+            return;
+        }
+        seenTo = shieldsTo;
+        finds.removeIf(find -> find.share > seenTo);
+        ends = end < 1.0 && seenTo == end;
     }
 
-    private boolean findBlock(Round round, Way way, ServerLevel level, BlockPos.MutableBlockPos at, double share) {
-        int chunkX = SectionPos.blockToSectionCoord(at.getX());
-        int chunkZ = SectionPos.blockToSectionCoord(at.getZ());
-        if (chunk == null || chunk.getPos().x != chunkX || chunk.getPos().z != chunkZ) {
-            chunk = level.getChunkSource().getChunkNow(chunkX, chunkZ);
+    private boolean findBlock(Round round, LoadedTerrain terrain, BlockPos block, BlockState state, BlockHitResult hit, double share) {
+        ServerLevel level = round.launch.level();
+        boolean own = round.launch.own().test(block);
+        Armour armour = Armour.of(state, terrain, block);
+        if (!own && armour.isBreakable()) {
+            if (BreakPermission.given(level, block, state, round.launch.shooter())) {
+                allowed.computeIfAbsent(level, l -> new HashMap<>()).put(block, state);
+            } else {
+                armour = Armour.NEVER;
+            }
         }
-        if (chunk == null || at.getY() < level.getMinBuildHeight()) {
-            seenTo = share;
-            ends = true;
-            return false;
-        }
-        BlockState state = chunk.getBlockState(at);
-        if (state.isAir()) {
+        finds.add(new Find(share, block, armour, own, Vec3.atLowerCornerOf(hit.getDirection().getNormal()), 0));
+        if (own || armour.isBreakable() && finds.size() < MOST_FINDS) {
             return true;
         }
-        VoxelShape shape = state.getCollisionShape(level, at);
-        BlockHitResult hit = shape.isEmpty() ? null : shape.clip(way.from, way.to, at);
-        if (hit == null) {
-            return true;
-        }
-        BlockPos block = at.immutable();
-        double met = Math.clamp(hit.getLocation().distanceTo(way.from) / way.to.distanceTo(way.from), 0.0, 1.0);
-        finds.add(new Find(met, block, Armour.of(state, level, block), round.launch.own().test(block), Vec3.atLowerCornerOf(hit.getDirection().getNormal()), 0));
-        if (++blocks < MOST_FINDS) {
-            return true;
-        }
-        seenTo = met;
+        seenTo = share; // it gets no farther, or the rest comes in the next tick
         return false;
     }
 
-    /** Bodies count where they are when the tick begins. */
+    /**
+     * Finds the first {@link #MOST_FINDS} bodies on the way. They count where they are when the tick begins. It looks at one
+     * piece of the way after the other and stops when it has enough, so a crowd farther along costs nothing.
+     */
     private void findBodies(Round round, Way way, ServerLevel level) {
-        Vec3 to = way.from.lerp(way.to, seenTo);
+        first.clear();
         double length = way.to.distanceTo(way.from);
-        for (Entity body : level.getEntities((Entity) null, new AABB(way.from, to).inflate(BODY_MARGIN), Entity::canBeHitByProjectile)) {
-            if (round.bodies.contains(body.getId()) || way.inGun && body == round.launch.shooter()) {
-                continue;
+        double step = PIECE / Math.max(length, PIECE);
+        double at = 0.0;
+        do {
+            Vec3 from = way.from.lerp(way.to, at);
+            Vec3 to = way.from.lerp(way.to, Math.min(seenTo, at + step));
+            level.getEntities((Entity) null, new AABB(from, to).inflate(BODY_MARGIN), body -> {
+                lookedAt++;
+                if (!round.bodies.contains(body.getId()) && !(way.inGun && body == round.launch.shooter()) && body.canBeHitByProjectile()) {
+                    keepFirst(way, length, body);
+                }
+                return false; // nobody needs the list
+            });
+            at += step;
+        } while (at < seenTo && first.size() < MOST_FINDS);
+        if (first.size() == MOST_FINDS) {
+            seenTo = Math.min(seenTo, first.peek().share); // there may be more behind the last of them
+        }
+        finds.addAll(first);
+    }
+
+    private void keepFirst(Way way, double length, Entity body) {
+        AABB box = body.getBoundingBox().inflate(BODY_MARGIN);
+        double share = 0.0;
+        if (!box.contains(way.from)) {
+            Vec3 hit = box.clip(way.from, way.to).orElse(null);
+            if (hit == null) {
+                return;
             }
-            AABB box = body.getBoundingBox().inflate(BODY_MARGIN);
-            if (box.contains(way.from)) {
-                finds.add(new Find(0.0, null, null, false, null, body.getId()));
-            } else {
-                box.clip(way.from, to).ifPresent(hit -> finds.add(new Find(Math.clamp(hit.distanceTo(way.from) / length, 0.0, seenTo), null, null, false, null, body.getId())));
+            share = hit.distanceTo(way.from) / length;
+        }
+        if (share <= seenTo && first.stream().noneMatch(find -> find.body == body.getId())) { // a long body lies in two pieces
+            first.add(new Find(share, null, null, false, null, body.getId()));
+            if (first.size() > MOST_FINDS) {
+                first.poll();
             }
         }
     }
@@ -301,7 +357,7 @@ final class FlightSystem {
                         flying.put(slot, round);
                     }
                     Launch.Result result = new Launch.Result(flew, event.posX(), new Vec3(event.posY(), event.posZ(), Float.intBitsToFloat(event.d())));
-                    decided.add(() -> round.launch.after().accept(result));
+                    answered.add(() -> round.launch.after().accept(result));
                 }
             }
             case NativeSimBridge.EVT_BLOCK_BROKEN -> {
@@ -309,7 +365,7 @@ final class FlightSystem {
                 BlockPos block = new BlockPos(event.a(), event.b(), event.c());
                 if (round != null) {
                     round.news = NeutronFlightsPayload.FLIES_ON; // where the block stood, players let it wait
-                    decided.add(() -> round.launch.level().destroyBlock(block, false, round.launch.shooter()));
+                    decided.add(() -> breakBlock(round.launch, block));
                 }
             }
             case NativeSimBridge.EVT_BODY_HIT -> {
@@ -365,6 +421,14 @@ final class FlightSystem {
         return new Way((int) at.primaryU64(), (int) (at.primaryU64() >>> 32), from, to, (at.d() >> 16 & 1) != 0);
     }
 
+    /** Only what stood there when it was asked whether it may be broken: something else may have come in its place since. */
+    private void breakBlock(Launch launch, BlockPos block) {
+        BlockState was = allowed.getOrDefault(launch.level(), Map.of()).get(block);
+        if (was != null && launch.level().getBlockState(block) == was) {
+            launch.level().destroyBlock(block, false, launch.shooter());
+        }
+    }
+
     private static void hurt(Launch launch, int id, float damage) {
         Entity body = launch.level().getEntityOrPart(id);
         if (body != null) {
@@ -375,7 +439,9 @@ final class FlightSystem {
     /** Changes the world. Only when no answer of Rust is being read, as an explosion may ask shields. */
     void carryOut() {
         long start = System.nanoTime();
-        List<Runnable> now = List.copyOf(decided);
+        List<Runnable> now = new ArrayList<>(answered);
+        now.addAll(decided);
+        answered.clear();
         decided.clear();
         now.forEach(Runnable::run);
         lastWorkNanos = workNanos + System.nanoTime() - start;

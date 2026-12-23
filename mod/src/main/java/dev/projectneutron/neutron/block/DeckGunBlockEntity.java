@@ -1,5 +1,6 @@
 package dev.projectneutron.neutron.block;
 
+import dev.projectneutron.neutron.compat.LoadedTerrain;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import dev.projectneutron.neutron.sim.GunTuning;
 import dev.projectneutron.neutron.sim.Launch;
@@ -15,7 +16,6 @@ import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.ChunkPos;
-import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
@@ -51,11 +51,14 @@ public final class DeckGunBlockEntity extends BlockEntity {
     private static @Nullable DeckGunBlockEntity mine;
 
     private GunAim aim = GunAim.AHEAD;
+    /** Until the shell has really flown it is in the gun, whatever happens to the gun in between. */
     private boolean loaded;
-    private int wait;
-    /** A round is on its way out, and nobody knows yet whether it will fly. */
-    private boolean firing;
+    /** The level's time from which on it can be loaded again. */
+    private long readyAt;
+    private @Nullable Launch pending;
     private @Nullable Player gunner;
+    /** The level's time of the last pull. Only the first in a tick counts. */
+    private long pulledAt = Long.MIN_VALUE;
 
     // As the client sees it.
     private GunAim shownBefore = GunAim.AHEAD;
@@ -93,13 +96,29 @@ public final class DeckGunBlockEntity extends BlockEntity {
 
     // --- Server ---
 
+    /** The one rule for who may serve this gun: asked when somebody takes it, in every tick, and at every shot. */
+    private boolean mayServe(Player player) {
+        return isWorking() && player.level() == level && player.isAlive() && !player.isRemoved() && !player.isSpectator()
+            && !player.isShiftKeyDown() && player.position().closerThan(pivot(), REACH);
+    }
+
+    /** Whether this very gun still stands in the world. */
+    private boolean isWorking() {
+        return !isRemoved() && level instanceof ServerLevel ground && ground.isLoaded(worldPosition) && ground.getBlockEntity(worldPosition) == this;
+    }
+
+    private boolean isReloading() {
+        long left = readyAt - level.getGameTime();
+        return left > 0 && left <= GUN.reloadTicks(); // more is left over from another time of the world
+    }
+
     /** @return whether it took the shell */
     boolean load(Player player) {
-        if (loaded || firing) {
+        if (loaded) {
             tell(player, "already_loaded");
             return false;
         }
-        if (wait > 0) {
+        if (isReloading()) {
             tell(player, "reloading");
             return false;
         }
@@ -113,14 +132,17 @@ public final class DeckGunBlockEntity extends BlockEntity {
     void man(Player player) {
         if (SubLevelAdapter.anchorOf((ServerLevel) level, worldPosition).subLevelId() != SubLevelAdapter.MAIN_WORLD_SUBLEVEL_ID) {
             tell(player, "aboard");
-        } else if (gunner != null && gunner != player) {
+        } else if (!mayServe(player)) {
+            return;
+        } else if (gunner != null && gunner != player && mayServe(gunner)) {
             tell(player, "taken");
-        } else if (gunner == null) {
-            DeckGunBlockEntity before = MANNED.put(player, this);
+        } else if (gunner != player) {
+            leave();
+            DeckGunBlockEntity before = MANNED.get(player);
             if (before != null) {
-                before.gunner = null;
-                before.sync();
+                before.leave();
             }
+            MANNED.put(player, this);
             gunner = player;
             tell(player, "manned");
             sync();
@@ -131,19 +153,28 @@ public final class DeckGunBlockEntity extends BlockEntity {
         if (gunner != null) {
             MANNED.remove(gunner, this);
             gunner = null;
+            if (isWorking()) {
+                sync();
+            }
         }
     }
 
-    /** The player who asks may be anybody, so it only counts if they man a gun. */
+    /** The player who asks may be anybody, so it only counts if they man a gun, and may still do so at this moment. */
     public static void pullTrigger(Player player) {
         DeckGunBlockEntity gun = MANNED.get(player);
-        if (gun != null && gun.level == player.level()) {
+        if (gun == null) {
+            return;
+        }
+        if (!gun.mayServe(player)) {
+            gun.leave();
+        } else if (gun.pulledAt != gun.level.getGameTime()) {
+            gun.pulledAt = gun.level.getGameTime();
             gun.fire(player);
         }
     }
 
     private void fire(Player player) {
-        if (firing || wait > 0) {
+        if (pending != null || isReloading()) {
             tell(player, "reloading");
             return;
         }
@@ -151,40 +182,42 @@ public final class DeckGunBlockEntity extends BlockEntity {
             tell(player, "empty");
             return;
         }
-        firing = true;
-        loaded = false;
-        setChanged();
-        ServerLevel ground = (ServerLevel) level;
         BlockPos own = worldPosition;
         // It starts inside the gun, so nothing that stands right before the barrel is skipped.
-        NeutronSimManager.getInstance().launch(new Launch(ground, pivot(), aim.direction(front()), GUN.id(), ARMOUR_PIERCING, own::equals, player, this::fired));
+        Launch shot = new Launch(
+            (ServerLevel) level, pivot(), aim.direction(front()), GUN.id(), ARMOUR_PIERCING, own::equals, player, () -> loaded && isWorking(), this::fired
+        );
+        if (NeutronSimManager.getInstance().launch(shot)) {
+            pending = shot;
+        }
     }
 
     private void fired(Launch.Result result) {
-        firing = false;
-        if (isRemoved()) {
-            return;
-        }
+        pending = null;
         if (!result.flew()) {
-            loaded = true;
-        } else {
-            wait = GUN.reloadTicks();
-            level.blockEvent(worldPosition, getBlockState().getBlock(), EVENT_KICK, 0);
-            NeutronSimManager.getInstance().sound((ServerLevel) level, NativeSimBridge.SOUND_LEVIATHAN_CANNON, pivot(), 1.2f, 1.45f);
+            return; // the shell is still there
         }
+        loaded = false;
+        readyAt = level.getGameTime() + GUN.reloadTicks();
         setChanged();
+        level.blockEvent(worldPosition, getBlockState().getBlock(), EVENT_KICK, 0);
+        NeutronSimManager.getInstance().sound((ServerLevel) level, NativeSimBridge.SOUND_LEVIATHAN_CANNON, pivot(), 1.2f, 1.45f);
+    }
+
+    /** What is wanted of a gun that goes, or is no longer loaded, is not done. Its shell stays where it is. */
+    private void cancelShot() {
+        if (pending != null) {
+            NeutronSimManager.getInstance().cancel(pending);
+            pending = null;
+        }
     }
 
     void serverTick() {
-        if (wait > 0) {
-            wait--;
-        }
         if (gunner == null) {
             return;
         }
-        if (gunner.isRemoved() || !gunner.isAlive() || gunner.level() != level || gunner.isShiftKeyDown() || !gunner.position().closerThan(pivot(), REACH)) {
+        if (!mayServe(gunner)) {
             leave();
-            sync();
             return;
         }
         GunAim next = aim.towards(GunAim.at(lookedAt(gunner).subtract(pivot()), front()), GUN);
@@ -195,13 +228,17 @@ public final class DeckGunBlockEntity extends BlockEntity {
         }
     }
 
-    /** The place in the world that somebody looks at. */
+    /** The place in the world that somebody looks at, as far as the world is loaded. */
     private Vec3 lookedAt(Player player) {
         Vec3 eye = player.getEyePosition();
         Vec3 look = player.getViewVector(1.0f);
         Vec3 far = eye.add(look.scale(SIGHT));
-        Vec3 hit = level.clip(new ClipContext(eye, far, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, player)).getLocation();
-        return hit.closerThan(pivot(), TOO_NEAR) ? far : hit;
+        Vec3[] seen = {far};
+        new LoadedTerrain((ServerLevel) level).look(eye, far, (pos, state, hit, share) -> {
+            seen[0] = hit.getLocation();
+            return false;
+        });
+        return seen[0].closerThan(pivot(), TOO_NEAR) ? far : seen[0];
     }
 
     /** Tells everybody near how it stands, without a new picture of the blocks around, as a whole update would mean. */
@@ -213,6 +250,7 @@ public final class DeckGunBlockEntity extends BlockEntity {
     @Override
     public void setRemoved() {
         super.setRemoved();
+        cancelShot();
         leave();
         if (mine == this) {
             mine = null;
@@ -238,8 +276,8 @@ public final class DeckGunBlockEntity extends BlockEntity {
         super.saveAdditional(tag, registries);
         tag.putFloat("side", aim.side());
         tag.putFloat("up", aim.up());
-        tag.putBoolean("loaded", loaded || firing);
-        tag.putInt("wait", wait);
+        tag.putBoolean("loaded", loaded);
+        tag.putLong("ready_at", readyAt);
     }
 
     @Override
@@ -247,7 +285,7 @@ public final class DeckGunBlockEntity extends BlockEntity {
         super.loadAdditional(tag, registries);
         aim = new GunAim(tag.getFloat("side"), tag.getFloat("up"));
         loaded = tag.getBoolean("loaded");
-        wait = Math.clamp(tag.getInt("wait"), 0, GUN.reloadTicks());
+        readyAt = tag.getLong("ready_at");
         gunnerId = tag.contains("gunner") ? tag.getInt("gunner") : NOBODY;
     }
 

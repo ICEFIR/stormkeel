@@ -1,4 +1,4 @@
-package dev.projectneutron.neutron.sim;
+package dev.projectneutron.neutron.compat;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.phys.Vec3;

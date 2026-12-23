@@ -304,8 +304,18 @@ pub struct TorpedoSpec {
     pub shield_drain_aura: f32,
 }
 
+/// What holds for every round in the air.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FlightRules {
+    /// Share of speed, damage and penetration that is left after a bounce.
+    pub bounce_keeps: f32,
+    /// A round with less damage than this has stopped.
+    pub spent_damage: f32,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MunitionsConfig {
+    pub flight: FlightRules,
     pub gun: Vec<GunSpec>,
     pub shell: Vec<ShellSpec>,
     pub missile_warhead: Vec<MissileWarheadSpec>,
@@ -572,6 +582,8 @@ impl BalanceConfig {
         }
 
         // Validate munitions.toml
+        check_f32("flight bounce_keeps", self.munitions.flight.bounce_keeps, 0.0, 1.0)?;
+        check_f32("flight spent_damage", self.munitions.flight.spent_damage, 0.0, 100_000.0)?;
         let guns = &self.munitions.gun;
         for (i, gun) in guns.iter().enumerate() {
             if gun.caliber().is_none() || guns[..i].iter().any(|g| g.id == gun.id) || !(1..=64).contains(&gun.barrel_length) {

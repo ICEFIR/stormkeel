@@ -211,9 +211,17 @@ public final class NeutronSimManager {
         shields.near(level, start, end, serverTickCounter, visitor);
     }
 
-    /** Fires a round with the next tick. What becomes of it, {@link Launch#after} is told. */
-    public void launch(Launch launch) {
-        flights.launch(launch);
+    /**
+     * Fires a round with the next tick. What becomes of it, {@link Launch#after} is told. False if too many wait already;
+     * then nothing comes of it.
+     */
+    public boolean launch(Launch launch) {
+        return isRunning() && flights.launch(launch);
+    }
+
+    /** Takes back a wish to fire that has not been met yet. */
+    public void cancel(Launch launch) {
+        flights.cancel(launch);
     }
 
     public int roundsInTheAir() {

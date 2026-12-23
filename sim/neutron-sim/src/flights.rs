@@ -6,6 +6,7 @@
 //! tick. Then the round flies, meets the finds by their time, and what happened is told. So there is one call per tick and
 //! no copy of the world.
 //!
+//! - Every round has an end: after a minute at the latest, also if nobody looks for it.
 //! - A round flies no farther than the caller looked. The rest comes in the next tick, so no find is ever dropped.
 //! - The order in which ways are told is the order to look: who has waited longest, then the lowest slot. A round nobody
 //!   looked for stands still for that tick, and is among the first in the next.
@@ -36,10 +37,6 @@ pub const TICK_SECONDS: f32 = 0.05;
 pub const GRAVITY: f32 = 9.81;
 /// After a minute it is gone, wherever it is.
 const MOST_TICKS: u32 = 1200;
-/// Share of its speed that a round keeps when it bounces.
-const BOUNCE_KEEPS: f32 = 0.6;
-/// A round this weak has stopped.
-const SPENT: f32 = 1.0;
 /// So far before the surface a round goes on after a bounce, in blocks.
 const OFF_SURFACE: f64 = 0.01;
 
@@ -82,6 +79,15 @@ pub struct FlightSlot {
 }
 
 hashed!(FlightSlot { generation, flies, flight });
+
+impl FlightSlot {
+    /// Nothing of a round stays once it is over: where it ended may be out of all bounds, and everything here is stored.
+    fn clear_if_over(&mut self) {
+        if !self.flies {
+            self.flight = Flight::default();
+        }
+    }
+}
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct FlightBank {
@@ -396,6 +402,7 @@ impl FlightBank {
         let slot = self.slots.get_mut(handle.index as usize).filter(|s| s.flies && s.generation == handle.generation && s.flight.told);
         if let Some(slot) = slot {
             slot.flies = meet(&mut slot.flight, handle, &finds, seen_to, ends, config, batch, shields);
+            slot.clear_if_over();
         }
         finds.clear();
         batch.finds = finds;
@@ -420,6 +427,14 @@ impl FlightBank {
                 flight.waited += 1;
             }
             flight.told = false;
+            // Whoever looks ends it when its time is up. This is for a round that nobody looks for.
+            if flight.ticks > MOST_TICKS + 1 && events.len() < room {
+                let gone = u64::from(slot.generation) << 32 | u64::from(OVER_OLD);
+                events.push(fact(EVT_FLIGHT_OVER, i as u32, gone, [0; 4]));
+                slot.flies = false;
+                slot.clear_if_over();
+                continue;
+            }
             batch.order.push((std::cmp::Reverse(flight.waited), i as u32));
         }
         batch.order.sort_unstable();
@@ -456,6 +471,7 @@ fn meet(
         let [x, y, z] = bits(way * share);
         fact(EVT_FLIGHT_OVER, handle.index, u64::from(handle.generation) << 32 | u64::from(why), [x, y, z, share.to_bits()])
     };
+    let rules = &config.munitions.flight;
     let mut touches_gun = false;
     let kind = config.find_shell_by_id(flight.shell).and_then(|s| DamageKind::from_weapon_kind(&s.damage_kind)).unwrap_or(DamageKind::KineticAp);
     for find in finds {
@@ -512,10 +528,14 @@ fn meet(
                     }
                     ArmorOutcomeKind::Ricochet | ArmorOutcomeKind::Reflected => {
                         flight.set_pos(along(share) + (normal.as_dvec3() * OFF_SURFACE));
-                        flight.vel = hit.deflected_dir * (speed * BOUNCE_KEEPS) + ground;
-                        flight.damage *= BOUNCE_KEEPS;
-                        flight.penetration *= BOUNCE_KEEPS;
+                        flight.vel = hit.deflected_dir * (speed * rules.bounce_keeps) + ground;
+                        flight.damage *= rules.bounce_keeps;
+                        flight.penetration *= rules.bounce_keeps;
                         (flight.waited, flight.left_gun) = (0, flight.left_gun || !touches_gun);
+                        if !flight.is_sane() {
+                            shields.facts().push(over(share, OVER_LOST));
+                            return false;
+                        }
                         let [x, y, z] = bits(flight.vel);
                         shields.facts().push(fact(EVT_FLIGHT_BOUNCED, handle.index, handle.pack(), [x, y, z, share.to_bits()]));
                         return true;
@@ -540,7 +560,7 @@ fn meet(
         OVER_LOST
     } else if flight.ticks >= MOST_TICKS {
         OVER_OLD
-    } else if flight.damage < SPENT {
+    } else if flight.damage < rules.spent_damage {
         OVER_STOPPED
     } else {
         return true;

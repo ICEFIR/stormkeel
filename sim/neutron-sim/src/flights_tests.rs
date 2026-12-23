@@ -325,7 +325,7 @@ fn a_flat_hit_bounces() {
         if let Some(b) = facts.iter().find(|f| f.opcode == EVT_FLIGHT_BOUNCED) {
             let after = Vec3::from_array([b.a, b.b, b.c].map(f32::from_bits));
             assert!(after.y > 0.0 && after.x > 0.0);
-            assert!((after.length() - before.length() * BOUNCE_KEEPS).abs() < 1.0);
+            assert!((after.length() - before.length() * h.config.munitions.flight.bounce_keeps).abs() < 1.0);
             let height = h.only().y;
             assert!((0.0..0.1).contains(&height), "{height}");
             h.tick();
@@ -660,6 +660,73 @@ fn a_real_shield_stops_a_round() {
         assert_eq!((ours, ends(&seen), w.flights.count()), if broken_before { (0, vec![], 1) } else { (1, vec![OVER_SHIELD], 0) });
         assert_eq!(w.shields.placed[0].volume.integrity_fraction() > 0.8, !broken_before);
     }
+}
+
+/// At the edge of what can be stored a round is over, whether it flies out or bounces out, and the world can still be saved.
+#[test]
+fn a_round_at_the_edge_leaves_a_world_that_can_be_saved() {
+    let edge = *PLACE.end() as i32;
+    for bounce in [false, true] {
+        let mut w = WorldSim::new();
+        let step = |w: &mut WorldSim, commands: &[RawCommand]| {
+            let header = StepInputHeader { abi_version: ABI_VERSION, _pad0: 0, tick: w.tick + 1, dt_seconds: 0.05, command_count: commands.len() as u32, flags: 0, _reserved: 0 };
+            w.step_with_commands(header, commands);
+            (w.last_facts().to_vec(), w.last_events().to_vec())
+        };
+        // Along the edge if it bounces: the block throws it out over the edge.
+        let bore = if bounce { Vec3::new(0.05, 0.0, 1.0) } else { Vec3::X };
+        let events = step(&mut w, &[RawCommand::launch(1, GROUND, [edge, 90, 0], GUN, AP, 4), RawCommand::launch_from(Vec3::ZERO, bore)]).1;
+        let round = ways(&events)[0].0;
+        w.to_snapshot().unwrap();
+        let mut commands = vec![RawCommand::look(round, 1.0, false)];
+        if bounce {
+            // It comes from below this face, flat, and glances off to the outside.
+            w.flights.slots[0].flight.vel.x = -10.0;
+            w.flights.slots[0].flight.way.x = -0.5;
+            commands.push(RawCommand::found_block(GROUND, [edge - 1, 90, 0], STEEL, FULL, false, Vec3::X, 0.0));
+        }
+        let facts = step(&mut w, &commands).0;
+        assert_eq!((ends(&facts), w.flights.count()), (vec![OVER_LOST], 0), "bounce {bounce}: {facts:?}");
+        let stored = w.to_snapshot().expect("it can be saved");
+        assert_eq!(WorldSim::from_snapshot(&stored).unwrap().state_hash(), w.state_hash());
+        // Its place is used again, under another name.
+        let again = step(&mut w, &[RawCommand::launch(2, GROUND, [0, 90, 0], GUN, AP, 4), RawCommand::launch_from(Vec3::ZERO, Vec3::X)]).0;
+        let new = SlotHandle::unpack(again[0].primary_u64);
+        assert_eq!((new.index, new.generation), (round.index, round.generation + 1));
+    }
+}
+
+/// Nobody ever looks for this round. It stands still and is over after a minute, and the caller is told.
+#[test]
+fn a_round_that_nobody_looks_for_ends_too() {
+    let mut h = Host::new();
+    h.send(&[RawCommand::launch(8, GROUND, [1, 2, 3], GUN, AP, 0), RawCommand::launch_from(Vec3::ZERO, Vec3::X)]);
+    for tick in 0..=MOST_TICKS + 1 {
+        assert_eq!(h.bank.count(), 1, "tick {tick}");
+        h.events.clear();
+        // Without room to tell it, it stays.
+        h.bank.step(&mut h.batch, 0, &mut h.events);
+        assert!(h.events.is_empty());
+    }
+    h.bank.step(&mut h.batch, 9, &mut h.events);
+    assert_eq!((h.bank.count(), ends(&h.events)), (0, vec![OVER_OLD]));
+}
+
+/// The table says how much is left after a bounce, and when a round has stopped.
+#[test]
+fn the_rules_of_flight_come_from_the_table() {
+    let glance = |keeps: f32, spent: f32| {
+        let mut h = Host::new();
+        (h.config.munitions.flight.bounce_keeps, h.config.munitions.flight.spent_damage) = (keeps, spent);
+        h.put(GROUND, [0, 60, -1], [80, 60, 1], STEEL);
+        h.launch(GROUND, DVec3::new(0.5, 63.0, 0.5), Vec3::new(1.0, -0.15, 0.0));
+        let facts = (0..8).flat_map(|_| h.tick()).collect::<Vec<_>>();
+        let speed = facts.iter().find(|f| f.opcode == EVT_FLIGHT_BOUNCED).map(|f| speed_in(f).length());
+        (speed.unwrap(), h.bank.count())
+    };
+    let ((half, flies), (nine, _), (_, stopped)) = (glance(0.5, 1.0), glance(0.9, 1.0), glance(0.5, 50.0));
+    assert!((nine / half - 1.8).abs() < 0.02, "{half} and {nine}");
+    assert_eq!((flies, stopped), (1, 0), "what is left of 60 is less than 50");
 }
 
 /// Whatever is sent, in whatever order: no panic, no more facts than commands, and a world that can be stored.

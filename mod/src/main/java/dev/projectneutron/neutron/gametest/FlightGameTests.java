@@ -1,5 +1,6 @@
 package dev.projectneutron.neutron.gametest;
 
+import com.mojang.authlib.GameProfile;
 import dev.projectneutron.neutron.NeutronMod;
 import dev.projectneutron.neutron.block.DeckGunBlock;
 import dev.projectneutron.neutron.block.DeckGunBlockEntity;
@@ -16,25 +17,36 @@ import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestSequence;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.ItemInteractionResult;
+import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.animal.IronGolem;
+import net.minecraft.world.entity.animal.Pig;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.level.BlockEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.UUID;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 
 /**
@@ -268,9 +280,15 @@ public final class FlightGameTests {
         }).thenExecuteAfter(15, () -> {
             helper.assertTrue(gun(level, at).isLoaded() && inTheAir() == 0, "nobody at the gun has pulled the trigger yet");
             DeckGunBlockEntity.pullTrigger(other);
+        }).thenExecuteAfter(2, () -> {
+            helper.assertTrue(gun(level, at).isLoaded() && inTheAir() == 0, "who does not man it cannot fire it");
             DeckGunBlockEntity.pullTrigger(player);
             DeckGunBlockEntity.pullTrigger(player);
-        }).thenExecuteAfter(1, () -> landed(helper, 1)).thenWaitUntil(() -> landed(helper)).thenExecute(() -> {
+            helper.assertTrue(gun(level, at).isLoaded(), "until it flies the shell is in the gun");
+        }).thenExecuteAfter(1, () -> {
+            landed(helper, 1);
+            helper.assertTrue(!gun(level, at).isLoaded(), "now it is not");
+        }).thenWaitUntil(() -> landed(helper)).thenExecute(() -> {
             List<BlockPos> hit = wall.stream().filter(block -> level.getBlockState(block).isAir()).toList();
             helper.assertTrue(hit.equals(List.of(target)), "it must hit what the player looks at, " + target + ", not " + hit);
             helper.assertTrue(level.getBlockState(at).is(NeutronBlocks.DECK_GUN.get()), "the gun must stand");
@@ -320,6 +338,238 @@ public final class FlightGameTests {
         }).thenSucceed();
     }
 
+    /** Where nobody may break anything, two shells at once make no hole, and what stands behind is safe. */
+    @GameTest(template = "empty", batch = "flight_protected", timeoutTicks = 200)
+    public static void aProtectedWallStandsAndShelters(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos muzzle = helper.absolutePos(new BlockPos(0, 60, 0));
+        BlockPos wall = muzzle.east(12);
+        BlockPos behind = muzzle.east(14);
+        int[] asked = new int[1];
+        Consumer<BlockEvent.BreakEvent> protection = event -> {
+            if (event.getPos().equals(wall)) {
+                asked[0]++;
+                event.setCanceled(true);
+            }
+        };
+        ticking(helper, muzzle).thenExecute(() -> {
+            NeoForge.EVENT_BUS.addListener(protection);
+            level.setBlockAndUpdate(wall, GLASS);
+            level.setBlockAndUpdate(behind, GLASS);
+            fire(level, muzzle, new Vec3(1.0, 0.0, 0.0), DECK_GUN, null);
+            fire(level, muzzle, new Vec3(1.0, 0.0, 0.0), DECK_GUN, null);
+        }).thenExecuteAfter(1, () -> landed(helper, 2)).thenWaitUntil(() -> landed(helper)).thenExecute(() -> {
+            NeoForge.EVENT_BUS.unregister(protection);
+            helper.assertTrue(asked[0] == 2, "each shell must ask once, not " + asked[0] + " times");
+            helper.assertTrue(level.getBlockState(wall).is(Blocks.GLASS) && level.getBlockState(behind).is(Blocks.GLASS), "both must stand");
+            clear(level, List.of(wall, behind));
+        }).thenSucceed();
+    }
+
+    /** Whoever cannot fight any more cannot fire either, not even in the tick in which that happens. */
+    @GameTest(template = "empty", batch = "deck_gun_rights", timeoutTicks = 200)
+    public static void whoMayNotServeTheGunCannotFireIt(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos at = helper.absolutePos(new BlockPos(0, 60, 0));
+        List<Consumer<TestPlayer>> faults = List.of(
+            player -> player.spectates = true, player -> player.setHealth(0.0f), player -> player.setShiftKeyDown(true),
+            player -> player.setPos(at.getX() + 9.0, at.getY(), at.getZ()), Entity::discard
+        );
+        GameTestSequence steps = ticking(helper, at).thenExecute(() -> {
+            level.setBlockAndUpdate(at, NeutronBlocks.DECK_GUN.get().defaultBlockState());
+            use(level, at, helper.makeMockPlayer(GameType.SURVIVAL), new ItemStack(NeutronItems.ARMOUR_PIERCING_SHELL.get()));
+        });
+        for (int i = 0; i < faults.size(); i++) {
+            int fault = i;
+            steps.thenExecute(() -> {
+                TestPlayer player = new TestPlayer(level);
+                player.setPos(at.getX() + 0.5, at.getY() + 1.0, at.getZ() + 0.5);
+                use(level, at, player, ItemStack.EMPTY);
+                helper.assertTrue(gun(level, at).gunner() == player, "fault " + fault + ": the player must get the gun first");
+                faults.get(fault).accept(player);
+                DeckGunBlockEntity.pullTrigger(player);
+                helper.assertTrue(gun(level, at).gunner() == null, "fault " + fault + ": the gun must be free");
+                use(level, at, player, ItemStack.EMPTY);
+                helper.assertTrue(gun(level, at).gunner() == null, "fault " + fault + ": the player must not get it again");
+            }).thenExecuteAfter(2, () -> helper.assertTrue(inTheAir() == 0 && gun(level, at).isLoaded(), "fault " + fault + ": it must not fire"));
+        }
+        steps.thenExecute(() -> clear(level, List.of(at))).thenSucceed();
+    }
+
+    /** Between the pull and the shot the gun is broken, or unloaded and loaded again. The shell is there once in any case. */
+    @GameTest(template = "empty", batch = "deck_gun_gone", timeoutTicks = 200)
+    public static void aGunThatGoesDoesNotFire(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos at = helper.absolutePos(new BlockPos(0, 60, 0));
+        AABB around = new AABB(at).inflate(4.0);
+        TestPlayer player = new TestPlayer(level);
+        player.setPos(at.getX() + 0.5, at.getY() + 1.0, at.getZ() + 0.5);
+        Runnable pull = () -> {
+            level.setBlockAndUpdate(at, NeutronBlocks.DECK_GUN.get().defaultBlockState());
+            use(level, at, player, new ItemStack(NeutronItems.ARMOUR_PIERCING_SHELL.get()));
+            use(level, at, player, ItemStack.EMPTY);
+            DeckGunBlockEntity.pullTrigger(player);
+        };
+        ticking(helper, at).thenExecute(() -> {
+            pull.run();
+            level.setBlockAndUpdate(at, Blocks.AIR.defaultBlockState());
+        }).thenExecuteAfter(2, () -> {
+            List<ItemEntity> dropped = level.getEntitiesOfClass(ItemEntity.class, around);
+            helper.assertTrue(inTheAir() == 0, "a gun that is gone must not fire");
+            helper.assertTrue(dropped.size() == 1 && dropped.getFirst().getItem().getCount() == 1, "its shell must lie there once, not " + dropped);
+            dropped.forEach(Entity::discard);
+            pull.run();
+            CompoundTag saved = gun(level, at).saveWithFullMetadata(level.registryAccess());
+            level.removeBlockEntity(at);
+            level.setBlockEntity(BlockEntity.loadStatic(at, level.getBlockState(at), saved, level.registryAccess()));
+        }).thenExecuteAfter(2, () -> {
+            helper.assertTrue(inTheAir() == 0 && gun(level, at).isLoaded() && gun(level, at).gunner() == null, "the loaded gun has its shell, and nobody fired it");
+            // The same with the wait after a shot.
+            use(level, at, player, ItemStack.EMPTY);
+            DeckGunBlockEntity.pullTrigger(player);
+        }).thenExecuteAfter(1, () -> {
+            landed(helper, 1);
+            CompoundTag saved = gun(level, at).saveWithFullMetadata(level.registryAccess());
+            level.removeBlockEntity(at);
+            level.setBlockEntity(BlockEntity.loadStatic(at, level.getBlockState(at), saved, level.registryAccess()));
+        }).thenExecuteAfter(GunTuning.DECK_GUN.reloadTicks() / 2, () -> {
+            use(level, at, player, new ItemStack(NeutronItems.ARMOUR_PIERCING_SHELL.get()));
+            helper.assertTrue(!gun(level, at).isLoaded(), "it must still be reloading");
+        }).thenExecuteAfter(GunTuning.DECK_GUN.reloadTicks() / 2, () -> {
+            use(level, at, player, new ItemStack(NeutronItems.ARMOUR_PIERCING_SHELL.get()));
+            helper.assertTrue(gun(level, at).isLoaded(), "no time may be lost by loading the world");
+            clear(level, List.of(at));
+            level.getEntitiesOfClass(ItemEntity.class, around).forEach(Entity::discard);
+        }).thenWaitUntil(() -> landed(helper)).thenSucceed();
+    }
+
+    /** Looking and shooting out of the loaded world loads nothing. */
+    @GameTest(template = "empty", batch = "flight_edge", timeoutTicks = 400)
+    public static void nothingIsLoadedForAShot(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos at = helper.absolutePos(new BlockPos(0, 60, 0));
+        TestPlayer player = new TestPlayer(level);
+        int[] loaded = new int[2];
+        ticking(helper, at).thenExecuteAfter(20, () -> {
+            while (level.getChunkSource().getChunkNow((at.getX() >> 4) + loaded[1], at.getZ() >> 4) != null) {
+                loaded[1]++;
+            }
+            helper.assertTrue(loaded[1] * 16 < 180, "the edge must be in sight, it is " + loaded[1] + " chunks away");
+            loaded[0] = level.getChunkSource().getLoadedChunksCount();
+            level.setBlockAndUpdate(at, NeutronBlocks.DECK_GUN.get().defaultBlockState().setValue(DeckGunBlock.FACING, Direction.EAST));
+            player.setPos(at.getX() + 0.5, at.getY() + 1.0, at.getZ() + 0.5);
+            player.setYHeadRot(-90.0f);
+            use(level, at, player, new ItemStack(NeutronItems.ARMOUR_PIERCING_SHELL.get()));
+            use(level, at, player, ItemStack.EMPTY);
+        }).thenExecuteAfter(20, () -> DeckGunBlockEntity.pullTrigger(player)).thenExecuteAfter(1, () -> landed(helper, 1)).thenWaitUntil(() -> landed(helper)).thenExecute(() -> {
+            helper.assertTrue(level.getChunkSource().getChunkNow((at.getX() >> 4) + loaded[1], at.getZ() >> 4) == null, "the chunk behind the edge must not be there");
+            helper.assertTrue(level.getChunkSource().getLoadedChunksCount() <= loaded[0], "no chunk may come, there were " + loaded[0] + ", now " + level.getChunkSource().getLoadedChunksCount());
+            clear(level, List.of(at));
+        }).thenSucceed();
+    }
+
+    /** A way with more shields than anybody can look at in a tick holds nobody else up, and its shell still stops at one. */
+    @GameTest(template = "empty", batch = "flight_many_shields", timeoutTicks = 400)
+    public static void aCrowdOfShieldsHoldsNobodyUp(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos muzzle = helper.absolutePos(new BlockPos(0, 60, 0));
+        BlockPos free = muzzle.south(30);
+        List<BlockPos> projectors = BlockPos.betweenClosedStream(muzzle.offset(12, -4, -4), muzzle.offset(18, 5, 4)).filter(at -> (at.getX() + at.getZ()) % 2 == 0)
+            .map(BlockPos::immutable).toList();
+        List<BlockPos> glass = List.of(free.east(8));
+        ticking(helper, muzzle).thenExecute(() -> {
+            CompoundTag tag = new CompoundTag();
+            tag.putInt("shield_type", 0);
+            tag.putFloat("shield_strength", 1.0f);
+            projectors.forEach(at -> ShieldGameTests.projector(level, at, tag));
+            glass.forEach(at -> level.setBlockAndUpdate(at, GLASS));
+        }).thenExecuteAfter(3, () -> {
+            helper.assertTrue(projectors.size() > 300, "that is no crowd: " + projectors.size());
+            fire(level, muzzle, new Vec3(1.0, 0.0, 0.0), DECK_GUN, null);
+            fire(level, free, new Vec3(1.0, 0.0, 0.0), DECK_GUN, null);
+        }).thenExecuteAfter(1, () -> landed(helper, 2)).thenExecuteAfter(4, () -> {
+            helper.assertTrue(level.getBlockState(glass.getFirst()).isAir(), "the other shell must not have waited");
+        }).thenWaitUntil(() -> landed(helper)).thenExecute(() -> {
+            helper.assertTrue(projectors.stream().allMatch(at -> level.getBlockState(at).is(NeutronBlocks.SHIELD_PROJECTOR.get())), "every projector must stand");
+            clear(level, projectors);
+        }).thenSucceed();
+    }
+
+    /** A dense crowd in the way of a full sky of shells: each body is hit once by each, and no tick takes too long. */
+    @GameTest(template = "empty", batch = "flight_crowd", timeoutTicks = 1200)
+    public static void aDenseCrowdIsHitWholeAndInTime(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos muzzle = helper.absolutePos(new BlockPos(0, 60, 0));
+        List<CountingPig> crowd = new ArrayList<>();
+        List<Long> micros = new ArrayList<>();
+        int shells = 256;
+        ticking(helper, muzzle).thenExecute(() -> {
+            for (int i = 0; i < 200; i++) {
+                CountingPig pig = new CountingPig(level);
+                // Forty at each of five places, right behind each other.
+                pig.setPos(Vec3.atCenterOf(muzzle).add(10.0 + i % 5 * 0.4, -0.5, 0.0));
+                pig.setNoGravity(true);
+                pig.setNoAi(true);
+                level.addFreshEntity(pig);
+                crowd.add(pig);
+            }
+            for (int i = 0; i < shells; i++) {
+                fire(level, muzzle, new Vec3(1.0, 0.0, 0.0), DECK_GUN, null);
+            }
+        }).thenExecuteAfter(1, () -> landed(helper, shells)).thenWaitUntil(() -> {
+            micros.add(NeutronSimManager.getInstance().lastFlightMicros());
+            landed(helper);
+        }).thenExecute(() -> {
+            NeutronMod.LOGGER.info("{} shells through a crowd of {} took, in us for each tick: {}", shells, crowd.size(), micros);
+            List<Integer> wrong = crowd.stream().map(pig -> pig.hits).filter(hits -> hits != shells).toList();
+            crowd.forEach(Entity::discard);
+            helper.assertTrue(wrong.isEmpty(), "each must be hit by each shell once, but " + wrong.size() + " were hit so often: " + wrong);
+            helper.assertTrue(micros.stream().mapToLong(Long::longValue).max().orElse(0) < 50_000L, "a tick took too long, in us: " + micros);
+        }).thenSucceed();
+    }
+
+    /** Stays where it is, whatever hits it, and counts. */
+    private static final class CountingPig extends Pig {
+        int hits;
+
+        CountingPig(ServerLevel level) {
+            super(EntityType.PIG, level);
+        }
+
+        @Override
+        public boolean hurt(DamageSource source, float amount) {
+            hits++;
+            return false;
+        }
+
+        @Override
+        public boolean isPushable() {
+            return false;
+        }
+
+        @Override
+        protected void doPush(Entity other) {}
+    }
+
+    /** A player whose way of playing can change. */
+    private static final class TestPlayer extends Player {
+        boolean spectates;
+
+        TestPlayer(ServerLevel level) {
+            super(level, BlockPos.ZERO, 0.0f, new GameProfile(UUID.randomUUID(), "gunner"));
+        }
+
+        @Override
+        public boolean isSpectator() {
+            return spectates;
+        }
+
+        @Override
+        public boolean isCreative() {
+            return false;
+        }
+    }
+
     private static DeckGunBlockEntity gun(ServerLevel level, BlockPos at) {
         return (DeckGunBlockEntity) level.getBlockEntity(at);
     }
@@ -338,7 +588,7 @@ public final class FlightGameTests {
     }
 
     private static void fire(ServerLevel level, BlockPos muzzle, Vec3 bore, int gun, int shell, Predicate<BlockPos> own, List<Launch.Result> results) {
-        NeutronSimManager.getInstance().launch(new Launch(level, Vec3.atCenterOf(muzzle), bore, gun, shell, own, null, result -> {
+        NeutronSimManager.getInstance().launch(new Launch(level, Vec3.atCenterOf(muzzle), bore, gun, shell, own, null, () -> true, result -> {
             if (results != null) {
                 results.add(result);
             }
