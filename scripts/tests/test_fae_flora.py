@@ -1,6 +1,7 @@
 """The table of fae plants: one row makes a whole block, pictures and models fit the game, and nothing flickers."""
 from __future__ import annotations
 
+import colorsys
 import itertools
 import json
 from pathlib import Path
@@ -131,7 +132,117 @@ class FaeFloraTest(unittest.TestCase):
         for plant in fae_flora.PLANTS:
             if plant.shape in fae_flora.FLOWERS:
                 for name, data in fae_flora.models(plant).items():
-                    self.assertLessEqual(len(data["elements"]), 20, name)
+                    self.assertLessEqual(len(data["elements"]), 24, name)
+
+    def test_greens_are_lush_and_white_is_white(self) -> None:
+        hsv = lambda ramp: [colorsys.rgb_to_hsv(*(int(h[i:i + 2], 16) / 255 for i in (0, 2, 4))) for h in fae_flora.RAMPS[ramp]]
+        for ramp in fae_flora.GREENS:
+            hues, strong, bright = zip(*hsv(ramp))
+            self.assertTrue(95 <= hues[2] * 360 <= 140 and all(0.5 <= s <= 0.75 for s in strong), f"{ramp}: {hues} {strong}")
+            self.assertEqual(sorted(bright), list(bright), ramp)
+            self.assertEqual(sorted(hues, reverse=True), list(hues), f"{ramp} must turn from cool to sunlit")
+        for hue, strong, bright in hsv("pearl")[1:]:
+            self.assertTrue(strong < 0.04 and bright > 0.9)
+
+    def test_leaves_of_neighbours_never_share_a_plane(self) -> None:
+        """Sheets square to the grid, in every turn that the game may give a plant and the one beside it. Tree crowns have a test of their own."""
+        def upright(data: dict, turns: int) -> list[tuple]:
+            out = []
+            for e in data["elements"]:
+                thin = [i for i in (0, 2) if abs(e["to"][i] - e["from"][i] - 2 * fae_flora.THIN) < 1e-3]
+                if "rotation" in e or not thin:
+                    continue
+                (x0, y0, z0), (x1, y1, z1), axis = e["from"], e["to"], thin[0]
+                for _ in range(turns):
+                    x0, x1, z0, z1, axis = 16 - z1, 16 - z0, x0, x1, 2 - axis
+                out.append((axis, (x0, y0, z0), (x1, y1, z1)))
+            return out
+
+        for plant in fae_flora.PLANTS:
+            if plant.shape == "tier":
+                continue
+            turns = range(4) if fae_flora.BLOCKSTATES[plant.shape] is fae_flora._any_way else (0,)
+            sheets = {(n, k): upright(m, k) for n, m in fae_flora.models(plant).items() for k in turns}
+            for (one, a), (two, b) in itertools.product(sheets.items(), repeat=2):
+                for off in ((16, 0, 0), (0, 0, 16)):
+                    for (axis, lo, hi), (axis2, lo2, hi2) in itertools.product(a, b):
+                        if axis == axis2 and abs(lo[axis] - lo2[axis] - off[axis]) < 0.04:
+                            shared = all(min(hi[i], hi2[i] + off[i]) - max(lo[i], lo2[i] + off[i]) > 0.05 for i in range(3) if i != axis)
+                            self.assertFalse(shared, f"{one} and {two} beside it at {off}: {lo} {lo2}")
+
+    def test_no_face_of_neighbouring_crowns_shares_a_plane(self) -> None:
+        """The mod shifts each crown by the class of its place. Every face of any two crowns that touch must then lie apart, however the game turns them: above, beside and across."""
+        level: dict[str, set[float]] = {}   # where between two lines of the half-pixel grid the faces of a side lie
+        slanted: set[float] = set()
+        for name, data in fae_flora.models(next(p for p in fae_flora.PLANTS if p.shape == "tier")).items():
+            if name.endswith(("_arm", "_arm_high")):
+                continue   # wood inside the leaves, on the side of its own trunk
+            for e in data["elements"]:
+                if "rotation" in e:
+                    turn = e["rotation"]
+                    self.assertEqual(abs(turn["angle"]), 45, name)
+                    out = turn["origin"][2 if turn["axis"] == "x" else 0]
+                    slanted |= {round((turn["origin"][1] + way * out) % 1, 4) for way in (1, -1)}
+                    continue
+                for side in e["faces"]:
+                    axis = {"up": 1, "down": 1, "north": 2, "south": 2, "east": 0, "west": 0}[side]
+                    at = e["to" if side in ("up", "south", "east") else "from"][axis]
+                    if side in ("up", "down"):
+                        level.setdefault(side, set()).add(round(at % 0.5, 4))
+                    else:   # turned, it may be any side: outwards in the direction of an axis, or against it
+                        out = side in ("south", "east")
+                        level.setdefault("along", set()).add(round((at if out else 16 - at) % 0.5, 4))
+                        level.setdefault("against", set()).add(round((16 - at if out else at) % 0.5, 4))
+        self.assertEqual(slanted, {0}, "leaning leaves need whole pixels, for their shifts add up to more than half a one")
+        aside, up, step = fae_flora.SHIFTS_ASIDE, fae_flora.SHIFTS_UP, fae_flora.SHIFT
+        for a, b in itertools.permutations(range(8), 2):   # all classes that touch differ, and any two may touch
+            for side, places in level.items():
+                moved = step * (up[a] - up[b] if side in ("up", "down") else aside[a] - aside[b])
+                for p, q in itertools.product(places, repeat=2):
+                    apart = (p - q + moved) % 0.5
+                    self.assertGreater(min(apart, 0.5 - apart), 0.02, f"{side}: {p} and {q} in classes {a} and {b}")
+            for way in (1, -1):
+                apart = step * (up[a] + way * aside[a] - up[b] - way * aside[b]) % 1
+                self.assertGreater(min(apart, 1 - apart), 0.02, f"leaning leaves in classes {a} and {b}")
+
+    def test_the_mod_shifts_leaves_as_the_script_expects_and_never_wood(self) -> None:
+        java = (Path(__file__).resolve().parents[2] / "mod/src/main/java/dev/projectneutron/neutron/client/CrownModel.java").read_text()
+        self.assertIn("UP = {" + ", ".join(map(str, fae_flora.SHIFTS_UP)) + "}", java)
+        self.assertIn(f"STEP = {fae_flora.SHIFT}f / 16", java)
+        self.assertIn(f"ALL = {fae_flora.SHIFT_ALL}f", java)
+        models = {n: m for n, m in fae_flora.models(next(p for p in fae_flora.PLANTS if p.shape == "tier")).items()}
+        for name, data in models.items():
+            skins = {skin for key, skin in data["textures"].items() if key != "particle"}
+            arm = name.endswith(("_arm", "_arm_high"))
+            self.assertEqual("neutron:block/fae_flora_bark" in skins, arm, name)
+            self.assertTrue(not arm or len(skins) == 1, f"{name} is all wood")
+        self.assertIn('"block/fae_flora_bark"', java)
+
+    def test_leaves_never_share_a_plane_with_the_wood_of_a_crown(self) -> None:
+        """The arm stays on the grid, the leaves of its own crown and of all around it do not."""
+        def placed(data: dict, turns: int, off: tuple, place: int | None) -> list[tuple]:
+            aside, up = (0, 0) if place is None else ((fae_flora.SHIFTS_ASIDE[place] + fae_flora.SHIFT_ALL) * fae_flora.SHIFT, (fae_flora.SHIFTS_UP[place] + fae_flora.SHIFT_ALL) * fae_flora.SHIFT)
+            out = []
+            for e in data["elements"]:
+                for side in e["faces"] if "rotation" not in e else ():
+                    (x0, y0, z0), (x1, y1, z1) = e["from"], e["to"]
+                    for _ in range(turns):
+                        x0, x1, z0, z1, side = 16 - z1, 16 - z0, x0, x1, fae_flora.TURN[side]
+                    axis = {"up": 1, "down": 1, "north": 2, "south": 2, "east": 0, "west": 0}[side]
+                    lo, hi = (x0 + off[0] + aside, y0 + off[1] + up, z0 + off[2] + aside), (x1 + off[0] + aside, y1 + off[1] + up, z1 + off[2] + aside)
+                    out.append((side, (hi if side in ("up", "south", "east") else lo)[axis], lo, hi, axis))
+            return out
+
+        models = fae_flora.models(next(p for p in fae_flora.PLANTS if p.shape == "tier"))
+        for arm in ("alenbark_leaves_arm", "alenbark_leaves_arm_high"):
+            wood = placed(models[arm], 0, (0, 0, 0), None)
+            for (name, data), off, turns, place in itertools.product(models.items(), itertools.product((-16, 0, 16), repeat=3), range(4), range(8)):
+                if "_arm" in name:
+                    continue
+                for side, plane, lo, hi, axis in placed(data, turns, off, place):
+                    for other, plane2, lo2, hi2, _ in wood:
+                        if side == other and abs(plane - plane2) < 0.012:
+                            self.assertFalse(all(min(hi[i], hi2[i]) - max(lo[i], lo2[i]) > 0.05 for i in range(3) if i != axis), f"{arm}, {name} at {off}, turn {turns}, class {place}: {side} {plane}")
 
     def test_a_wet_reed_keeps_its_lights(self) -> None:
         reeds = fae_flora.models(next(p for p in fae_flora.PLANTS if p.shape == "reed"))

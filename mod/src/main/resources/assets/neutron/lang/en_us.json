@@ -335,5 +335,8 @@
   "block.neutron.worn_iron": "Worn Iron",
   "block.neutron.worn_iron_slope": "Worn Iron Slope",
   "block.neutron.old_bronze": "Old Bronze",
-  "block.neutron.old_bronze_slope": "Old Bronze Slope"
+  "block.neutron.old_bronze_slope": "Old Bronze Slope",
+  "block.neutron.forged_dark_brass": "Forged Dark Brass",
+  "block.neutron.bolted_steel": "Bolted Steel",
+  "block.neutron.dark_brass_strake": "Dark Brass Strake"
 }
