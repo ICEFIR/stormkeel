@@ -26,6 +26,8 @@ final class MachineBody {
 
     /** Ticks by which a client's clock may be set right without its people being left behind. */
     private static final int SAME = 5;
+    /** Blocks a part may go in a tick and still take people along. What goes further is just there, and whoever is in its new place is put aside. */
+    private static final double LEAP = 8.01;
 
     private final MachineFootEntity foot;
     private @Nullable Machine machine;
@@ -33,7 +35,8 @@ final class MachineBody {
     private Map<Integer, Double> lastJoints = Map.of(), joints = Map.of();
     private List<Pose> last = List.of(), now = List.of();
     private List<Turned> solid = List.of();
-    private @Nullable AABB around;
+    private @Nullable AABB around, room;
+    private boolean leapt;
     private boolean stepped, aboard;
     private @Nullable Pose shown;   // the ship as it was for `solid`
     private long tick;
@@ -121,6 +124,27 @@ final class MachineBody {
         }
         stepped = true;
         solid();
+        double far = moves() ? moving(shown, shown).stream().mapToDouble(Moving::farthest).max().orElse(0) : 0;
+        leapt = !(far <= LEAP);
+        if (leapt) {
+            last = now;
+        }
+        // A turning corner swings out of both its places, but never further from either than it goes.
+        room = around == null || last.equals(now) ? around : moving(shown, last, shown, last).stream().flatMap(part -> part.to().of(part.boxes()).stream()).map(Turned::around).reduce(around, AABB::minmax).inflate(far);
+    }
+
+    /** Whether it went too far in this tick to take anybody along. */
+    boolean leapt() {
+        return leapt;
+    }
+
+    MachineFootEntity foot() {
+        return foot;
+    }
+
+    /** All the room it went through in this tick, as its ship was at the last {@link #step}; null if nothing of it is solid. */
+    @Nullable AABB room() {
+        return room;
     }
 
     /** Where every part is drawn between the last tick and this one, counted from the corner of the foot. */
@@ -146,16 +170,6 @@ final class MachineBody {
             around = solid.stream().map(Turned::around).reduce(AABB::minmax).orElse(null);
         }
         return solid;
-    }
-
-    /** The room it takes in the world, as of the last time anybody asked in full. */
-    boolean near(AABB person, double reach) {
-        return around != null && around.inflate(reach).intersects(person);
-    }
-
-    /** Null until the first {@link #step}, and if nothing of it is solid. */
-    @Nullable AABB around() {
-        return around;
     }
 
     private List<Moving> moving(Pose shipFrom, List<Pose> from, Pose shipTo, List<Pose> to) {

@@ -210,6 +210,29 @@ class MovedTest {
         assertTrue(Moved.walk(wall, boxes, caught, new Vec3(0, 0, 0.2)).z > 0.19, "but along the wall");
     }
 
+    /** Only feet at the top of a box count as standing: not somebody deep in it, beside it or high above. */
+    @Test
+    void whoIsInABoxDoesNotStandOnIt() {
+        List<Turned> tall = new Pose(new Vector3d(), new Quaterniond()).of(List.of(new AABB(-5, 0, -5, 5, 10, 5)));
+        for (double y : new double[] {9.8, 9.99, 10, 10.2}) {
+            assertTrue(Moved.stands(tall, person(0, y, 0), 0.3), "at " + y);
+        }
+        for (double y : new double[] {0, 6, 9.6, 10.4, 12}) {
+            assertTrue(!Moved.stands(tall, person(0, y, 0), 0.3), "at " + y);
+        }
+        assertTrue(!Moved.stands(tall, person(5.4, 10, 0), 0.3), "beside it");
+    }
+
+    /** A way that nobody can follow ends at once, and says so. */
+    @Test
+    void aWayWithoutMeasureIsNotWalked() {
+        Blocks none = new Blocks(List.of());
+        Pose here = new Pose(new Vector3d(), new Quaterniond());
+        for (double far : new double[] {65, 6e8, Double.MAX_VALUE, Double.POSITIVE_INFINITY, Double.NaN}) {
+            assertTrue(Moved.carry(none, List.of(new Moved.Moving(HOUSE, here, new Pose(new Vector3d(far, 0, 0), new Quaterniond()))), person(0, 5, 0)) == null, "went " + far);
+        }
+    }
+
     /** Free ways come back to the last digit, far from the origin too. */
     @Test
     void aFreeWayIsNotABump() {

@@ -1,16 +1,21 @@
 package dev.projectneutron.neutron.module;
 
+import com.google.gson.JsonElement;
 import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
+import com.google.gson.stream.JsonReader;
+import com.google.gson.stream.JsonToken;
 import com.mojang.logging.LogUtils;
 import dev.projectneutron.neutron.net.NeutronMachinesPayload;
 import java.io.IOException;
+import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.TreeMap;
 import net.minecraft.resources.FileToIdConverter;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.packs.resources.Resource;
 import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.server.packs.resources.SimplePreparableReloadListener;
 import net.minecraft.util.profiling.ProfilerFiller;
@@ -25,6 +30,7 @@ import org.slf4j.Logger;
  * joints and boxes, whatever resource packs a player has. In a world of one's own both sides live in one program and still keep to theirs.
  */
 public final class Machines extends SimplePreparableReloadListener<Map<ResourceLocation, String>> {
+    private static final int MOST_BYTES = 1 << 20, DEEPEST = 16;
     private static final Logger LOG = LogUtils.getLogger();
     private static final FileToIdConverter FILES = FileToIdConverter.json("machines");
     private static final NeutronMachinesPayload.Arriving ARRIVING = new NeutronMachinesPayload.Arriving();
@@ -44,11 +50,20 @@ public final class Machines extends SimplePreparableReloadListener<Map<ResourceL
 
     @Override
     protected Map<ResourceLocation, String> prepare(ResourceManager from, ProfilerFiller profiler) {
+        return read(FILES.listMatchingResources(from));
+    }
+
+    /** One file that is no good is left out, by name, and the others are read. */
+    static Map<ResourceLocation, String> read(Map<ResourceLocation, Resource> from) {
         Map<ResourceLocation, String> read = new TreeMap<>();
-        for (var file : FILES.listMatchingResources(from).entrySet()) {
+        for (var file : from.entrySet()) {
             ResourceLocation id = FILES.fileToId(file.getKey());
             try (var in = file.getValue().open()) {
-                String text = JsonParser.parseString(new String(in.readAllBytes(), StandardCharsets.UTF_8)).toString();
+                byte[] raw = in.readNBytes(MOST_BYTES + 1);
+                if (raw.length > MOST_BYTES) {
+                    throw new JsonParseException("it is longer than " + MOST_BYTES + " bytes");
+                }
+                String text = json(new String(raw, StandardCharsets.UTF_8)).toString();
                 if (text.length() > NeutronMachinesPayload.MOST_LETTERS) {
                     throw new JsonParseException("it has " + text.length() + " letters, more than " + NeutronMachinesPayload.MOST_LETTERS);
                 }
@@ -95,6 +110,7 @@ public final class Machines extends SimplePreparableReloadListener<Map<ResourceL
     /** The player leaves the server. */
     public static void forget() {
         client = Map.of();
+        ARRIVING.clear();
     }
 
     private static Map<ResourceLocation, Machine> parse(Map<ResourceLocation, String> texts) {
@@ -110,6 +126,31 @@ public final class Machines extends SimplePreparableReloadListener<Map<ResourceL
     }
 
     private static Machine parse(ResourceLocation id, String text) {
-        return Machine.read(id.toString(), JsonParser.parseString(text).getAsJsonObject());
+        return Machine.read(id.toString(), json(text).getAsJsonObject());
+    }
+
+    /** Looks how deep it goes before it is parsed: the parser calls itself for every level, and too many end the whole reload. */
+    private static JsonElement json(String text) {
+        try (JsonReader reader = new JsonReader(new StringReader(text))) {
+            reader.setLenient(true);   // as the parser is
+            int depth = 0;
+            for (JsonToken next = reader.peek(); next != JsonToken.END_DOCUMENT; next = reader.peek()) {
+                switch (next) {
+                    case BEGIN_ARRAY -> reader.beginArray();
+                    case BEGIN_OBJECT -> reader.beginObject();
+                    case END_ARRAY -> reader.endArray();
+                    case END_OBJECT -> reader.endObject();
+                    case NAME -> reader.nextName();
+                    default -> reader.skipValue();
+                }
+                depth += next == JsonToken.BEGIN_ARRAY || next == JsonToken.BEGIN_OBJECT ? 1 : next == JsonToken.END_ARRAY || next == JsonToken.END_OBJECT ? -1 : 0;
+                if (depth > DEEPEST) {
+                    throw new JsonParseException("it goes more than " + DEEPEST + " levels deep");
+                }
+            }
+        } catch (IOException e) {
+            throw new JsonParseException(e.getMessage(), e);
+        }
+        return JsonParser.parseString(text);
     }
 }

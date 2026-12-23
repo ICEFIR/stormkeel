@@ -105,18 +105,22 @@ public final class MachineFootEntity extends BlockEntity {
         joints.goOn(tick - 1);
     }
 
-    /** Server only: whether it stays where it was a tick before, for somebody who has no room. Not for ever: one sheep must not stop a ship's gun. */
-    boolean waits(boolean blocked, long tick) {
-        boolean waits = blocked && waited < PATIENCE;
+    /** Whether it has waited long enough for somebody without room to look for a place where to put them. If there is none it looks again later. */
+    boolean outOfPatience() {
+        return waited > 0 && waited % PATIENCE == 0;
+    }
+
+    /** Server only: stays where it was a tick before, or goes on. `blocked`: there is somebody without room. */
+    void waits(boolean waits, boolean blocked, long tick) {
         if (waits) {
             joints.waitAt(tick - 1);
             waited++;
-            clear = 0;
-        } else if (!blocked && ++clear >= PATIENCE) {
+        }
+        clear = blocked ? 0 : clear + 1;
+        if (clear >= PATIENCE) {
             waited = 0;
         }
         tell(waits != tries);
-        return waits;
     }
 
     private void tell(boolean changed) {
@@ -164,13 +168,14 @@ public final class MachineFootEntity extends BlockEntity {
     public void onLoad() {
         super.onLoad();
         joints.wake(level.getGameTime());
-        MachinePeople.add(this);
+        MachineFeet.add(this);
     }
 
     @Override
     public void setRemoved() {
         super.setRemoved();
-        MachinePeople.remove(this);
+        MachineFeet.remove(this);
+        MachinePeople.forget(body);
     }
 
     private static double finite(double v) {

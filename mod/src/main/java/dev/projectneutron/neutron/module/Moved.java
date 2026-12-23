@@ -51,6 +51,8 @@ public final class Moved {
     /** They may press into each other this far; a push leaves less. */
     static final double PLAY = 0.01;
     private static final double LEAVES = 0.004, FLOOR = 0.7, BIT = 0.1, STRIDE = 0.25, UNDER = 0.06, SEARCH = 0.25, GENTLE = 0.3, STEP_DOWN = 1;
+    /** Nothing that goes further than this in one go can be followed. */
+    private static final double FARTHEST = 64;
 
     private Moved() {}
 
@@ -105,6 +107,12 @@ public final class Moved {
     public static boolean on(List<Turned> boxes, AABB person) {
         AABB lower = person.move(0, -UNDER, 0);
         return boxes.stream().anyMatch(b -> b.around().intersects(lower) && out(b, lower) instanceof Vec3 up && up.x == 0 && up.z == 0 && up.y > 0);
+    }
+
+    /** Whether somebody's feet are at the top of a box, not further above or below it than `play`. Who is in it deeper does not stand. */
+    static boolean stands(List<Turned> boxes, AABB person, double play) {
+        AABB lower = person.move(0, -play, 0);
+        return boxes.stream().anyMatch(b -> b.around().intersects(lower) && out(b, lower) instanceof Vec3 up && up.x == 0 && up.z == 0 && up.y > 0 && up.y <= 2 * play);
     }
 
     /** The way out of the box that holds somebody most; null if none does. */
@@ -167,7 +175,7 @@ public final class Moved {
 
     /** Boxes that go together, from one place to the next. Of a gun each part is one of these: the house, the cradle, every barrel. */
     public record Moving(List<AABB> boxes, Pose from, Pose to) {
-        private double farthest() {
+        double farthest() {
             double far = 0;
             for (AABB box : boxes) {
                 for (int i = 0; i < 8; i++) {
@@ -189,7 +197,11 @@ public final class Moved {
      * parts must stay where they are.
      */
     public static @Nullable Vec3 carry(World world, List<Moving> parts, AABB person) {
-        int bits = (int) Math.ceil(parts.stream().mapToDouble(Moving::farthest).max().orElse(0) / STRIDE);   // a quick slide would jump over somebody
+        double far = parts.stream().mapToDouble(Moving::farthest).max().orElse(0);
+        if (!(far <= FARTHEST)) {
+            return null;   // also what is no number
+        }
+        int bits = (int) Math.ceil(far / STRIDE);   // a quick slide would jump over somebody
         AABB at = person;
         for (int i = 1; i <= bits; i++) {
             double before = (double) (i - 1) / bits, now = (double) i / bits;

@@ -5,6 +5,7 @@ import static dev.projectneutron.neutron.gametest.ModuleGameTests.whenOver;
 import dev.projectneutron.neutron.NeutronMod;
 import dev.projectneutron.neutron.block.NeutronBlocks;
 import dev.projectneutron.neutron.module.Machine;
+import dev.projectneutron.neutron.module.MachineFeet;
 import dev.projectneutron.neutron.module.MachineFootEntity;
 import dev.projectneutron.neutron.module.Machines;
 import net.minecraft.core.BlockPos;
@@ -17,7 +18,9 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.event.level.ChunkEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
@@ -31,8 +34,10 @@ public final class MachineGameTests {
         {"foot": [0, 0, 0], "parts": [
           {"name": "base", "parent": null, "mesh": "base", "hinge": [0, 0, 0]},
           {"name": "bar", "parent": "base", "mesh": "base", "hinge": [0, 1, 0], "axis": [0, 1, 0], "turn": [-180, 180]},
-          {"name": "press", "parent": "base", "mesh": "base", "hinge": [6, 4, 0], "axis": [0, 1, 0], "slide": [-3, 0]}],
-         "boxes": [{"part": "bar", "from": [-3, 1, -1], "to": [3, 2, 1]}, {"part": "press", "from": [5, 4, -1], "to": [7, 5, 1]}]}""";
+          {"name": "press", "parent": "base", "mesh": "base", "hinge": [6, 4, 0], "axis": [0, 1, 0], "slide": [-3, 0]},
+          {"name": "sled", "parent": "base", "mesh": "base", "hinge": [-6, 0, 6], "axis": [1, 0, 0], "slide": [0, 40]}],
+         "boxes": [{"part": "bar", "from": [-3, 1, -1], "to": [3, 2, 1]}, {"part": "press", "from": [5, 4, -1], "to": [7, 5, 1]},
+                   {"part": "sled", "from": [-6.5, 0, 5.5], "to": [-5.5, 1, 6.5]}]}""";
 
     private MachineGameTests() {}
 
@@ -45,7 +50,7 @@ public final class MachineGameTests {
                 level.setChunkForced(at.getX() + x >> 4, at.getZ() + z >> 4, true);
             }
         }
-        whenOver(helper, () -> BlockPos.betweenClosed(at.offset(-10, -1, -10), at.offset(10, 6, 10)).forEach(p -> level.setBlockAndUpdate(p, Blocks.AIR.defaultBlockState())));
+        whenOver(helper, () -> BlockPos.betweenClosed(at.offset(-14, -1, -14), at.offset(14, 14, 14)).forEach(p -> level.setBlockAndUpdate(p, Blocks.AIR.defaultBlockState())));
         BlockPos.betweenClosed(at.offset(-10, -1, -10), at.offset(10, -1, 10)).forEach(p -> level.setBlockAndUpdate(p, Blocks.STONE.defaultBlockState()));
         Machines.learn(ID, JSON);
         level.setBlockAndUpdate(at, NeutronBlocks.MACHINE_FOOT.get().defaultBlockState());
@@ -140,6 +145,52 @@ public final class MachineGameTests {
             Vec3 at = place(foot, one);
             helper.assertTrue(at.y > 1.9 || Math.abs(at.x - 6) > 1.2 || Math.abs(at.z) > 1.2, "still under the press, at " + at);
             helper.assertTrue(at.distanceTo(new Vec3(6, 0, 0)) < 6 && one.isAlive() && one.getHealth() == one.getMaxHealth(), "hurt or far away, at " + at);
+        }).thenSucceed();
+    }
+
+    /** A platform one block wide that goes eight in a single tick: neither its old nor its new place alone would find who stood on it. */
+    @GameTest(template = "empty", batch = "machine_quick", timeoutTicks = 100)
+    public static void aQuickPlatformTakesItsRiderAlong(GameTestHelper helper) {
+        MachineFootEntity foot = machine(helper);
+        ArmorStand one = someone(helper, foot, new Vec3(-6, 1, 6));
+        helper.startSequence().thenExecuteAfter(10, () -> send(helper, foot, "sled", 8, 8)).thenExecuteAfter(3, () -> near(helper, place(foot, one), new Vec3(2, 1, 6), "on the platform"))
+            .thenExecute(() -> send(helper, foot, "sled", 40, 1000)).thenExecuteAfter(3, () -> {
+                helper.assertTrue(foot.joints().at("sled", helper.getLevel().getGameTime()) == 40, "it must be there at once");
+                helper.assertTrue(Math.abs(place(foot, one).x - 2) < 0.05, "what is too quick takes nobody along, they are at " + place(foot, one));
+            }).thenSucceed();
+    }
+
+    /** Stone on all sides, farther than the search for a free place goes. They end on top of it, not in the press. */
+    @GameTest(template = "empty", batch = "machine_shut_in", timeoutTicks = 200)
+    public static void whoIsShutInByStoneIsPutOnTop(GameTestHelper helper) {
+        MachineFootEntity foot = machine(helper);
+        ServerLevel level = helper.getLevel();
+        BlockPos under = foot.getBlockPos().offset(6, 0, 0);
+        BlockPos.betweenClosed(under.offset(-7, 0, -7), under.offset(7, 8, 7)).forEach(p -> {
+            if (!p.equals(foot.getBlockPos()) && !p.equals(under) && !p.equals(under.above())) {
+                level.setBlockAndUpdate(p, Blocks.STONE.defaultBlockState());
+            }
+        });
+        ArmorStand one = someone(helper, foot, new Vec3(6, 0, 0));
+        helper.startSequence().thenExecuteAfter(5, () -> send(helper, foot, "press", -2.9, 0.1)).thenExecuteAfter(80, () -> {
+            helper.assertTrue(Math.abs(foot.joints().at("press", level.getGameTime()) + 2.9) < 1e-6, "it must come down in the end");
+            near(helper, place(foot, one), new Vec3(6, 9, 0), "on top of the stone");
+            helper.assertTrue(one.isAlive() && one.getHealth() == one.getMaxHealth(), "hurt");
+        }).thenSucceed();
+    }
+
+    /** The world wrote the chunk while the bar turned. When it goes, it must be written again, though nothing has changed it since. */
+    @GameTest(template = "empty", batch = "machine_leaves", timeoutTicks = 100)
+    public static void aRunningJointIsWrittenBeforeItsChunkGoes(GameTestHelper helper) {
+        MachineFootEntity foot = machine(helper);
+        LevelChunk chunk = helper.getLevel().getChunkAt(foot.getBlockPos());
+        helper.startSequence().thenExecuteAfter(2, () -> send(helper, foot, "bar", 1e6, 1)).thenExecuteAfter(20, () -> {
+            chunk.setUnsaved(false);
+            MachineFeet.onChunkUnload(new ChunkEvent.Unload(chunk));
+            helper.assertTrue(chunk.isUnsaved(), "its last place would be lost");
+            double is = foot.joints().at("bar", helper.getLevel().getGameTime());
+            double kept = foot.saveWithoutMetadata(helper.getLevel().registryAccess()).getList("joints", 10).getCompound(0).getDouble("value");
+            helper.assertTrue(is > 10 && kept == is, "written at " + kept + ", but it stands at " + is);
         }).thenSucceed();
     }
 }

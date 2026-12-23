@@ -57,6 +57,11 @@ public final class Joints {
         }
     }
 
+    /** Whether any of them has gone on by itself since its last order, so that it may stand elsewhere than the world last heard. */
+    boolean moved() {
+        return all.values().stream().anyMatch(Joint::goes);
+    }
+
     /** The joint a click sets going: the first one. Null if there is none. */
     public @Nullable String first() {
         return all.isEmpty() ? null : all.keySet().iterator().next();
