@@ -1,5 +1,6 @@
 package dev.projectneutron.neutron.block;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Function;
 import java.util.stream.IntStream;
@@ -80,9 +81,9 @@ public record WindowJoins(Function<BlockPos, Piece> blocks, BlockPos middle) {
     private boolean runs(BlockPos pos, Direction face, Direction to) {
         Piece own = blocks.apply(pos);
         if (own.slanted()) {
-            return to.getAxis().isVertical() || to.getAxis() == own.in().getAxis() ? partner(pos, to == Direction.UP || to == own.in()) != null : carries(pos, to);
+            return to.getAxis().isVertical() || to.getAxis() == own.in().getAxis() ? !partners(pos, to == Direction.UP || to == own.in()).isEmpty() : carries(pos, to);
         }
-        return whole(pos.relative(to)) || slantOver(pos, face, to) != null || turns(pos, face, to);
+        return whole(pos.relative(to)) || !slantsOver(pos, face, to).isEmpty() || turns(pos, face, to);
     }
 
     /** Round a corner go two walls one block thick, each on from this block, and perhaps a third that fills the place between them. Else it is the end of a wall or a thick lump, and those have edges. */
@@ -101,13 +102,13 @@ public record WindowJoins(Function<BlockPos, Piece> blocks, BlockPos middle) {
         BlockPos next = middle.relative(one);
         if (own.slanted()) {
             boolean along = two.getAxis().isVertical() || two.getAxis() == own.in().getAxis();
-            return along ? partner(next, two == Direction.UP || two == own.in()) != null : carries(partner(middle, one == Direction.UP || one == own.in()), two);
+            return along ? !partners(next, two == Direction.UP || two == own.in()).isEmpty() : partners(middle, one == Direction.UP || one == own.in()).stream().allMatch(other -> carries(other, two));
         }
         if (whole(next)) {   // on in the same plane, or up the wall that stands on it
             return whole(next.relative(face)) ? runs(next.relative(face), one.getOpposite(), two) : runs(next, face, two);
         }
-        BlockPos slant = slantOver(middle, face, one);
-        return slant != null ? carries(slant, two) : runs(middle, one, two);   // else round the corner, on this block's other side
+        List<BlockPos> slants = slantsOver(middle, face, one);
+        return slants.isEmpty() ? runs(middle, one, two) : slants.stream().allMatch(slant -> carries(slant, two));   // else round the corner, on this block's other side
     }
 
     /** Whether the same piece stands beside this one. */
@@ -116,27 +117,29 @@ public record WindowJoins(Function<BlockPos, Piece> blocks, BlockPos middle) {
         return near(next) && blocks.apply(next).equals(blocks.apply(pos));
     }
 
-    /** The piece into which a slant goes on at its head or foot. */
-    private @Nullable BlockPos partner(BlockPos pos, boolean head) {
+    /** The pieces into which a slant goes on at its head or foot; where more than two meet on one line, all count, so that nothing hangs on which is found first. */
+    private List<BlockPos> partners(BlockPos pos, boolean head) {
         Piece own = blocks.apply(pos);
+        List<BlockPos> out = new ArrayList<>();
         for (BlockPos other : around(pos, own.in().getAxis())) {
             Piece there = near(other) ? blocks.apply(other) : Piece.AIR;
             if (there.slanted() ? there.in().getAxis() == own.in().getAxis() && (meet(pos, own, head, other, there, true) || meet(pos, own, head, other, there, false))
                 : there.kind() == Kind.WHOLE && Stream.of(Direction.UP, Direction.DOWN, own.in(), own.in().getOpposite()).anyMatch(side -> leaves(other, side, pos, own, head) && !shut(other.relative(side)))) {
-                return other;
+                out.add(other);
             }
         }
-        return null;
+        return out;
     }
 
     private static boolean meet(BlockPos pos, Piece one, boolean head, BlockPos other, Piece two, boolean its) {
         return one.end(pos, head, true) == two.end(other, its, true) && one.end(pos, head, false) == two.end(other, its, false);
     }
 
-    /** The slant into which a whole block goes on over the edge between two of its sides. */
-    private @Nullable BlockPos slantOver(BlockPos pos, Direction one, Direction two) {
+    /** The slants into which a whole block goes on over the edge between two of its sides. */
+    private List<BlockPos> slantsOver(BlockPos pos, Direction one, Direction two) {
+        List<BlockPos> out = new ArrayList<>();
         if (one.getAxis().isVertical() == two.getAxis().isVertical()) {
-            return null;
+            return out;
         }
         Direction.Axis axis = one.getAxis().isVertical() ? two.getAxis() : one.getAxis();
         for (BlockPos other : around(pos, axis)) {
@@ -145,14 +148,14 @@ public record WindowJoins(Function<BlockPos, Piece> blocks, BlockPos middle) {
                 for (boolean head : new boolean[] {true, false}) {
                     boolean here = touches(pos, one, other, there, head) && touches(pos, two, other, there, head);
                     for (Direction side : List.of(one, two)) {
-                        if (leaves(pos, side, other, there, head) && (here && !shut(pos.relative(side)) || other.equals(pos.relative(side)))) {
-                            return other;
+                        if (leaves(pos, side, other, there, head) && (here && !shut(pos.relative(side)) || other.equals(pos.relative(side))) && !out.contains(other)) {
+                            out.add(other);
                         }
                     }
                 }
             }
         }
-        return null;
+        return out;
     }
 
     private static List<BlockPos> around(BlockPos pos, Direction.Axis axis) {

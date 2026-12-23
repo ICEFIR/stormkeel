@@ -165,8 +165,9 @@ class WindowJoinsTest {
             return !scene.whole(block.relative(side)) && !closed(block, side);
         }
 
-        /** The slant that goes on from the edge between two sides of a block. */
-        BlockPos slantAt(BlockPos block, Direction face, Direction to) {
+        /** The slants that go on from the edge between two sides of a block. */
+        Set<BlockPos> slantsAt(BlockPos block, Direction face, Direction to) {
+            Set<BlockPos> out = new HashSet<>();
             Line line = edge(block, face, to);
             for (BlockPos cell : around(block)) {
                 Piece slant = scene.at(cell);
@@ -178,12 +179,12 @@ class WindowJoinsTest {
                         boolean over = end(cell, slant, head).equals(line) && scene.at(block.relative(side)).kind() != Kind.OPAQUE;
                         boolean beside = cell.equals(block.relative(side)) && onEdge(block, end(cell, slant, head)) && other(face.getAxis(), to.getAxis()) == slant.in().getClockWise().getAxis();   // the side is not there, nor are its edges
                         if ((over || beside) && out(block, side, cell, slant, head)) {
-                            return cell;
+                            out.add(cell);
                         }
                     }
                 }
             }
-            return null;
+            return out;
         }
 
         /** Two thin walls that meet at an edge, or three at a corner. */
@@ -210,32 +211,33 @@ class WindowJoinsTest {
         boolean open(Sheet s, Direction to) {
             Piece own = scene.at(s.cell());
             if (!own.slanted()) {
-                return scene.whole(s.cell().relative(to)) || slantAt(s.cell(), s.face(), to) != null || thinCorner(s.cell(), s.face(), to);
+                return scene.whole(s.cell().relative(to)) || !slantsAt(s.cell(), s.face(), to).isEmpty() || thinCorner(s.cell(), s.face(), to);
             }
             if (to.getAxis() == own.in().getClockWise().getAxis()) {
                 Piece next = scene.at(s.cell().relative(to));
                 return next.slanted() && next.in().getAxis() == own.in().getAxis() && flank(s.cell().relative(to), next, to.getOpposite()).equals(flank(s.cell(), own, to));
             }
-            return partner(s.cell(), to == Direction.UP || to == own.in()) != null;
+            return !partners(s.cell(), to == Direction.UP || to == own.in()).isEmpty();
         }
 
-        BlockPos partner(BlockPos cell, boolean head) {
+        Set<BlockPos> partners(BlockPos cell, boolean head) {
+            Set<BlockPos> out = new HashSet<>();
             Piece own = scene.at(cell);
             Line line = end(cell, own, head);
             for (BlockPos q : around(cell)) {
                 Piece there = scene.at(q);
                 if (there.slanted() && (end(q, there, true).equals(line) || end(q, there, false).equals(line))) {
-                    return q;
+                    out.add(q);
                 }
                 if (there.kind() == Kind.WHOLE && onEdge(q, line)) {
                     for (Direction side : Direction.values()) {
                         if (out(q, side, cell, own, head) && scene.at(q.relative(side)).kind() != Kind.OPAQUE) {
-                            return q;
+                            out.add(q);
                         }
                     }
                 }
             }
-            return null;
+            return out;
         }
 
         /** Whether the glass goes on all round the end point that two sides of a sheet share. */
@@ -249,15 +251,14 @@ class WindowJoinsTest {
                 if (one.getAxis() == own.in().getClockWise().getAxis()) {
                     return open(new Sheet(s.cell().relative(one), s.face()), two);
                 }
-                BlockPos q = partner(s.cell(), one == Direction.UP || one == own.in());
-                return scene.at(q).slanted() ? open(new Sheet(q, s.face()), two) : scene.whole(q.relative(two));
+                return partners(s.cell(), one == Direction.UP || one == own.in()).stream().allMatch(q -> scene.at(q).slanted() ? open(new Sheet(q, s.face()), two) : scene.whole(q.relative(two)));
             }
             BlockPos next = s.cell().relative(one), stands = next.relative(s.face());
             if (scene.whole(next)) {
                 return scene.whole(stands) ? open(new Sheet(stands, one.getOpposite()), two) : open(new Sheet(next, s.face()), two);
             }
-            BlockPos slant = slantAt(s.cell(), s.face(), one);
-            return slant != null ? open(new Sheet(slant, s.face()), two) : open(new Sheet(s.cell(), one), two);
+            Set<BlockPos> slants = slantsAt(s.cell(), s.face(), one);
+            return slants.isEmpty() ? open(new Sheet(s.cell(), one), two) : slants.stream().allMatch(slant -> open(new Sheet(slant, s.face()), two));
         }
     }
 
@@ -365,7 +366,7 @@ class WindowJoinsTest {
                                 assertTrue(unknown(scene, sheet, to, two), own + " at " + pos + ", face " + face + ", corner " + to + " " + two + " is drawn for nothing, in " + scene.blocks);
                                 guarded++;
                             }
-                            slanted += corner && (own.slanted() || reference.slantAt(pos, face, to) != null || reference.slantAt(pos, face, two) != null) ? 1 : 0;
+                            slanted += corner && (own.slanted() || !reference.slantsAt(pos, face, to).isEmpty() || !reference.slantsAt(pos, face, two).isEmpty()) ? 1 : 0;
                             corners++;
                         }
                     }
@@ -407,6 +408,25 @@ class WindowJoinsTest {
                 }
             }
         }
+    }
+
+    /** On one line meet a wall, the block beside it and the slants below, so that a corner has several neighbours at once: whichever way it stands, the answer is the same. */
+    @Test
+    void whereMoreThanTwoMeetTheirOrderDoesNotMatter() {
+        Set<List<Boolean>> answers = new HashSet<>();
+        for (Direction out : Direction.Plane.HORIZONTAL) {
+            Direction in = out.getOpposite(), along = out.getClockWise();
+            Scene scene = new Scene();
+            for (int i = 0; i < 3; i++) {
+                scene.blocks.put(MIDDLE.relative(along, i), steep(out, false));
+                scene.blocks.put(MIDDLE.relative(along, i).below(), steep(in, true));
+                scene.blocks.put(MIDDLE.relative(along, i).relative(in), i == 0 ? shallow(in, false) : Piece.WHOLE);
+            }
+            BlockPos at = MIDDLE.relative(along);
+            WindowJoins rule = new WindowJoins(scene::at, at);
+            answers.add(List.of(rule.runs(in, Direction.DOWN), rule.runs(in, along.getOpposite()), rule.runs(in, Direction.DOWN, along.getOpposite()), rule.runs(in, Direction.DOWN, along)));
+        }
+        assertEquals(Set.of(List.of(true, true, false, true)), answers);
     }
 
     /** The rule against the reference. `-PwindowGroups` and `-PwindowThreads` search longer. */
