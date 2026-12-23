@@ -193,11 +193,11 @@
 "start": {"poses": [
 [-0.015625, "start", {"ladle": 2.0, "lid a": 3.0, "lid b": 3.0, "lid c": 3.0, "tap": 0.0, "tip": 0.0, "wheel": 0.0}],
 [0, "start", {"ladle": 2.0, "lid a": 3.0, "lid b": 3.0, "lid c": 3.0, "tap": 0.0, "tip": 0.0, "wheel": 0.0}],
-[0.015625, "start", {"ladle": 2.0, "lid a": 3.0, "lid b": 3.0, "lid c": 3.0, "tap": 0.0, "tip": 0.0, "wheel": 5.493164062500001e-05}],
-[4.2010000000000005, "start", {"ladle": 2.0, "lid a": 3.0, "lid b": 3.0, "lid c": 3.0, "tap": 0.0, "tip": 0.0, "wheel": 3.9708902250000007}],
-[10.001, "start", {"ladle": 2.0, "lid a": 3.0, "lid b": 3.0, "lid c": 3.0, "tap": 0.0, "tip": 0.0, "wheel": 22.504500224999997}],
-[16.601, "start", {"ladle": 2.0, "lid a": 3.0, "lid b": 3.0, "lid c": 3.0, "tap": 0.0, "tip": 0.0, "wheel": 62.00847022499999}],
-[19.984375, "start", {"ladle": 2.0, "lid a": 3.0, "lid b": 3.0, "lid c": 3.0, "tap": 0.0, "tip": 0.0, "wheel": 89.85942993164063}],
+[0.015625, "start", {"ladle": 2.0, "lid a": 3.0, "lid b": 3.0, "lid c": 3.0, "tap": 0.0, "tip": 0.0, "wheel": 0.1265229471583229}],
+[4.2010000000000005, "start", {"ladle": 2.0, "lid a": 3.0, "lid b": 3.0, "lid c": 3.0, "tap": 0.0, "tip": 0.0, "wheel": 31.126236950768693}],
+[10.001, "start", {"ladle": 2.0, "lid a": 3.0, "lid b": 3.0, "lid c": 3.0, "tap": 0.0, "tip": 0.0, "wheel": 64.15893905481408}],
+[16.601, "start", {"ladle": 2.0, "lid a": 3.0, "lid b": 3.0, "lid c": 3.0, "tap": 0.0, "tip": 0.0, "wheel": 86.29472357271642}],
+[19.984375, "start", {"ladle": 2.0, "lid a": 3.0, "lid b": 3.0, "lid c": 3.0, "tap": 0.0, "tip": 0.0, "wheel": 89.99977024521549}],
 [20, "start", {"ladle": 2.0, "lid a": 3.0, "lid b": 3.0, "lid c": 3.0, "tap": 0.0, "tip": 0.0, "wheel": 90.0}],
 [20.015625, "start", {"ladle": 2.0, "lid a": 3.0, "lid b": 3.0, "lid c": 3.0, "tap": 0.0, "tip": 0.0, "wheel": 90.0}]],
 "marks": [

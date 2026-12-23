@@ -38,7 +38,7 @@ def works() -> dict:
                  "marks": [{"name": "done", "at": 30, "node": "ladle", "server": True}, {"name": "bell", "at": 30, "node": "tap"}]}]},
             "round": {"after": "start", "length": 40, "loop": True, "steps": [{"name": "round", "start": 0, "length": 40, "moves": [_move("wheel", 90, 450, 0, 40, "even")],
                                                                               "marks": [{"name": "first", "at": 0, "node": "wheel"}, {"name": "click", "at": 13, "node": "wheel"}, {"name": "last", "at": 40, "node": "wheel"}]}]},
-            "start": {"after": "load", "length": 20, "steps": [{"name": "start", "start": 0, "length": 20, "moves": [_move("wheel", 0, 90, 0, 20, "power 2")]}]}}}
+            "start": {"after": "load", "length": 20, "steps": [{"name": "start", "start": 0, "length": 20, "moves": [_move("wheel", 0, 90, 0, 20, "brake 1.8")]}]}}}
 
 
 def clocks(seq: Sequence) -> list[float]:

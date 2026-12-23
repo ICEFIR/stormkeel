@@ -240,7 +240,7 @@
        "to": 90,
        "start": 0,
        "length": 20,
-       "curve": "power 2"
+       "curve": "brake 1.8"
       }
      ]
     }

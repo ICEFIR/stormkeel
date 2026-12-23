@@ -116,16 +116,18 @@ def curve(name: str) -> Curve:
         return Curve(lambda u: u, lambda u: 1.0)
     if name == "ease":
         return Curve(lambda u: u * u * (3 - 2 * u), lambda u: 6 * u * (1 - u), 0.5)
-    if kind in ("power", "heavy"):
+    if kind in ("power", "brake", "heavy"):
         try:
             n = float(number)
         except ValueError:
             n = -1.0
         if kind == "power" and 1 <= n <= STEEPEST:
             return Curve(lambda u: u ** n, lambda u: n * u ** (n - 1))
+        if kind == "brake" and 1 <= n <= STEEPEST:
+            return Curve(lambda u: 1 - (1 - u) ** n, lambda u: n * (1 - u) ** (n - 1))
         if kind == "heavy" and 0.01 <= n <= 1:
             return Curve(lambda u: (u * u / (2 * n) if u < n else u - n / 2) / (1 - n / 2), lambda u: min(u / n, 1.0) / (1 - n / 2))
-    raise ValueError(f'"{name}" is no curve: there are even, ease, power 1 to {STEEPEST} and heavy 0.01 to 1')
+    raise ValueError(f'"{name}" is no curve: there are even, ease, power 1 to {STEEPEST}, brake 1 to {STEEPEST} and heavy 0.01 to 1')
 
 
 @dataclass(frozen=True)
