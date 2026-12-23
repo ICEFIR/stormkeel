@@ -319,6 +319,12 @@ def hovering(cells: dict[Cell, str]) -> list[Cell]:
     return sorted(c for c, s in cells.items() if melt(s) and not ((under := cells.get(beside(c, 2, -1))) and (melt(under) or carries_lava(under, s))))
 
 
+def stops(state: str) -> bool:
+    """Whether a body cannot walk through a block, so that walls and fences take notice of it."""
+    plain = read(state)[0]
+    return plain not in FURNITURE or FURNITURE[plain].body
+
+
 @lru_cache(maxsize=None)
 def sturdy(state: str, side: str) -> bool:
     """Whether one side of a block is a full face, to which a wall, fence, bar or pane reaches out."""
@@ -327,7 +333,7 @@ def sturdy(state: str, side: str) -> bool:
         turn = 2 if s["open"] == "false" else 1 if s["hinge"] == "left" else 3
         return side == SIDES[(SIDES.index(s["facing"]) + turn) % 4]
     axis, end = {"north": (1, 1), "south": (1, 0), "east": (0, 1), "west": (0, 0)}[side]
-    return bool(patch(state, axis, end).all())
+    return stops(state) and bool(patch(state, axis, end).all())
 
 
 @lru_cache(maxsize=None)
@@ -341,7 +347,7 @@ def rests(state: str, side: str) -> bool:
     if kin == "lantern":
         return side == "post" and s["hanging"] == "false"
     foot = patch(state, 2, 0)  # x east, y north
-    return bool({"post": foot[7:9, 7:9], "north": foot[7:9, 7:], "south": foot[7:9, :9], "east": foot[7:, 7:9], "west": foot[:9, 7:9]}[side].all())
+    return stops(state) and bool({"post": foot[7:9, 7:9], "north": foot[7:9, 7:], "south": foot[7:9, :9], "east": foot[7:, 7:9], "west": foot[:9, 7:9]}[side].all())
 
 
 def links(cells: dict[Cell, str], cell: Cell) -> dict[str, str]:
