@@ -107,7 +107,7 @@ final class ShieldDomes {
         for (Shown shown : SHOWN.values()) {
             Dome dome = shown.dome;
             Vec3 middle = inWorld(level, dome, 0, 0, 0);
-            double reach = 2.2 * dome.radius(); // it bursts as far as this
+            double reach = 1.2 * dome.radius(); // its tiles drop when it fails
             if (middle == null || !middle.closerThan(eye, SEEN_FROM) || !event.getFrustum().isVisible(AABB.ofSize(middle, 2.0 * reach, 2.0 * reach, 2.0 * reach))) {
                 continue;
             }

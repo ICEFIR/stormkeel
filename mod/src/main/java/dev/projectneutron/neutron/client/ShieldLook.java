@@ -9,8 +9,9 @@ import java.util.HashMap;
 import java.util.Map;
 
 /**
- * What one shield looks like: a ball of square tiles that is hardly there at rest. A hit runs over it from tile to tile,
- * below a third of its strength it has cracks, it bursts into its tiles, and it comes back from the bottom to the top.
+ * What one shield looks like: a calm ball of square tiles that is hardly there at rest. A hit shows where it struck, and a
+ * ripple runs out from there. Below a third of its strength it has cracks. It fails from the last hit on, tile by tile, and
+ * comes back from the bottom to the top. It is a machine at work and no magic: nothing flies about.
  *
  * Everything is measured from the middle of the shield along the axes of its ship, in radii. Times are in seconds.
  */
@@ -22,18 +23,19 @@ final class ShieldLook {
 
     static final float RISE_S = 1.6f;
     static final float FADE_S = 0.8f;
-    static final float BURST_S = 1.1f;
-    static final float HIT_S = 0.9f;
+    static final float FAIL_S = 1.3f;
+    private static final float TILE_FAILS_S = 0.35f;
+    static final float HIT_S = 0.8f;
     /** Share of its strength below which it shows cracks. */
     static final float WEAK = 1.0f / 3.0f;
     private static final int MOST_HITS = 8;
     /** How fast a hit runs, in radians a second at first, and how wide the lit band is. */
-    private static final float WAVE_SPEED = 4.6f;
-    private static final float WAVE_WIDTH = 0.34f;
+    private static final float WAVE_SPEED = 3.4f;
+    private static final float WAVE_WIDTH = 0.2f;
     /** Less light than this nobody sees. */
     private static final float NOTHING = 0.008f;
 
-    private enum Phase { UP, RISING, FADING, BURSTING, DOWN }
+    private enum Phase { UP, RISING, FADING, FAILING, DOWN }
 
     private record Hit(Vector3f towards, float at) {}
 
@@ -41,6 +43,7 @@ final class ShieldLook {
     private Phase phase;
     private float since;
     private float strength;
+    private Vector3f failsFrom;
     private final int seed;
 
     /** @param rises whether players see it come up, or it was there before they came */
@@ -61,7 +64,8 @@ final class ShieldLook {
         boolean stood = phase == Phase.UP || phase == Phase.RISING;
         if (step == NeutronShieldsPayload.STEP_BROKEN) {
             if (stood) {
-                enter(Phase.BURSTING, now);
+                failsFrom = hits.isEmpty() ? new Vector3f(0.0f, 1.0f, 0.0f) : hits.getLast().towards;
+                enter(Phase.FAILING, now);
             }
         } else if (share <= 0.0f) {
             if (stood) {
@@ -96,7 +100,7 @@ final class ShieldLook {
         float age = now - since;
         if (phase == Phase.RISING && age >= RISE_S) {
             enter(Phase.UP, now);
-        } else if (phase == Phase.FADING && age >= FADE_S || phase == Phase.BURSTING && age >= BURST_S) {
+        } else if (phase == Phase.FADING && age >= FADE_S || phase == Phase.FAILING && age >= FAIL_S) {
             enter(Phase.DOWN, now);
         }
         hits.removeIf(hit -> now - hit.at >= HIT_S);
@@ -124,8 +128,8 @@ final class ShieldLook {
                 extra = 0.55f * Math.max(0.0f, 1.0f - own * 2.6f);
             }
             case FADING -> left = Math.max(0.0f, Math.min(1.0f, 2.0f - 2.0f * age / FADE_S + 0.5f * (tile.middle.y - 1.0f)));
-            case BURSTING -> {
-                burst(canvas, color, age, tile, chance, corners);
+            case FAILING -> {
+                fail(canvas, eye, color, age, tile, chance, corners);
                 return;
             }
             default -> { }
@@ -138,7 +142,7 @@ final class ShieldLook {
         float seen = facing(eye, tile.middle);
         float rim = (1.0f - Math.abs(seen)) * (1.0f - Math.abs(seen));
         float weakness = Math.max(0.0f, 1.0f - strength / WEAK);
-        float unrest = 1.0f - 0.6f * weakness * (0.5f + 0.5f * (float) Math.sin(now * 11.0f + 6.3f * chance));
+        float unrest = 1.0f - 0.6f * weakness * (0.5f + 0.5f * (float) Math.sin(now * 5.0f + 6.3f * chance));
         float alpha = left * ((0.012f + 0.13f * rim * rim) * (0.6f + 0.8f * chance) * unrest + extra * (0.35f + 0.65f * rim) + (eye.lengthSquared() < 1.0f ? 0.4f : 0.85f) * light); // a hit must not blind the crew
         if (alpha > NOTHING) {
             corners(tile, size, corners);
@@ -160,24 +164,24 @@ final class ShieldLook {
         float away = (float) Math.acos(Math.max(-1.0f, Math.min(1.0f, hit.towards.dot(place))));
         float front = WAVE_SPEED * HIT_S * (age - 0.5f * age * age);
         float band = Math.max(0.0f, 1.0f - Math.abs(away - front) / WAVE_WIDTH);
-        float middle = Math.max(0.0f, 1.0f - away / 0.42f) * Math.max(0.0f, 1.0f - 2.2f * age);
-        return Math.max(middle, band * (1.0f - age) * (1.0f - age));
+        float middle = Math.max(0.0f, 1.0f - away / 0.3f) * Math.max(0.0f, 1.0f - 1.6f * age);
+        return Math.max(middle, 0.6f * band * (1.0f - age) * (1.0f - age));
     }
 
-    /** The tile flies off, turns, falls a little and goes out. */
-    private void burst(Canvas canvas, float[] color, float age, Tile tile, float chance, Vector3f[] corners) {
-        float t = age / BURST_S;
-        float speed = 0.35f + 0.55f * chance(tile.number, 2);
-        corners(tile, 0.94f * (1.0f - 0.55f * t), corners);
-        Vector3f axis = new Vector3f(chance(tile.number, 3) - 0.5f, chance(tile.number, 4) - 0.5f, chance(tile.number, 5) - 0.5f).normalize();
-        float turn = 5.0f * t * (chance - 0.5f);
-        Vector3f way = new Vector3f(tile.middle).mul(speed * (t + 0.6f * t * (1.0f - t))).add(0.0f, -0.35f * t * t, 0.0f);
-        for (Vector3f corner : corners) {
-            corner.sub(tile.middle).rotateAxis(turn, axis.x, axis.y, axis.z).add(tile.middle).add(way);
+    /** The tile holds until the failure gets to it, lights up once more, drops a little and is out. */
+    private void fail(Canvas canvas, Vector3f eye, float[] color, float age, Tile tile, float chance, Vector3f[] corners) {
+        float away = (float) Math.acos(Math.max(-1.0f, Math.min(1.0f, failsFrom.dot(tile.middle))));
+        float own = (age - (FAIL_S - TILE_FAILS_S) * (0.85f * away / (float) Math.PI + 0.15f * chance)) / TILE_FAILS_S;
+        if (own >= 1.0f) {
+            return;
         }
-        float light = (1.0f - t) * (1.0f - t) * (0.3f + 0.6f * chance);
-        put(canvas, corners, true, color, Math.max(0.0f, 1.0f - 3.0f * t), light);
-        put(canvas, corners, false, color, Math.max(0.0f, 1.0f - 3.0f * t), light);
+        float gone = Math.max(0.0f, own);
+        float near = Math.max(0.0f, 1.0f + 2.5f * Math.min(0.0f, own)); // it feels the failure come
+        corners(tile, 0.94f * (1.0f - 0.35f * gone), corners);
+        for (Vector3f corner : corners) {
+            corner.y -= 0.12f * gone * gone;
+        }
+        put(canvas, corners, facing(eye, tile.middle) > 0.0f, color, 0.3f * near * (1.0f - gone), (0.05f + 0.45f * near * (0.6f + 0.4f * chance)) * (1.0f - gone));
     }
 
     /** A line in steps from one side of the tile to the other, as pixels would draw it. */

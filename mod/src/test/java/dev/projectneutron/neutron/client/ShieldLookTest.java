@@ -51,7 +51,7 @@ class ShieldLookTest {
         look.hit(LEFT, 1);
         look.hit(new Vector3f(), 1); // no direction: nothing to show
         Seen soon = see(look, OUTSIDE, 1.05f);
-        assertTrue(soon.brightest > 0.5 && soon.lightLeft > 0.6 * soon.light, soon.brightest + " " + soon.lightLeft / soon.light);
+        assertTrue(soon.brightest > 0.5 && soon.lightLeft > 0.5 * soon.light, soon.brightest + " " + soon.lightLeft / soon.light);
         assertTrue(see(look, new Vector3f(0, 0, 0.1f), 1.05f).brightest < 0.4, "the crew is not blinded");
         assertEquals(see(new ShieldLook(3, FULL, false, 0), OUTSIDE, 2.5f).light, see(look, OUTSIDE, 2.5f).light, 1.0e-3);
     }
@@ -66,12 +66,15 @@ class ShieldLookTest {
     }
 
     @Test
-    void itBurstsStaysAwayAndComesBackFromBelow() {
+    void itFailsFromTheHitOnStaysAwayAndComesBackFromBelow() {
         ShieldLook look = new ShieldLook(3, FULL, false, 0);
+        look.hit(LEFT, 1);
         look.strength(BROKEN, 1);
-        assertTrue(see(look, OUTSIDE, 1.1f).brightest > 0.4);
-        look.strength(BROKEN, 1.2f); // told twice: it does not burst twice
-        assertEquals(0, see(look, OUTSIDE, 1.01f + ShieldLook.BURST_S).pieces);
+        assertTrue(see(look, OUTSIDE, 1.1f).brightest > 0.3);
+        Seen half = see(look, OUTSIDE, 1.7f);
+        assertTrue(half.pieces > 100 && half.pieces < 500 && half.lightLeft < 0.35 * half.light, half.pieces + " " + half.lightLeft / half.light);
+        look.strength(BROKEN, 1.8f); // told twice: it does not fail twice
+        assertEquals(0, see(look, OUTSIDE, 1.01f + ShieldLook.FAIL_S).pieces);
         look.hit(LEFT, 3);
         assertEquals(0, see(look, OUTSIDE, 3.1f).pieces, "nothing is there to be hit");
         look.strength(FULL / 2, 4);
