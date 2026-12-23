@@ -39,16 +39,6 @@
           "texture": "#edge",
           "cullface": "down"
         },
-        "south": {
-          "uv": [
-            7,
-            0,
-            9,
-            16
-          ],
-          "texture": "#edge",
-          "cullface": "south"
-        },
         "west": {
           "uv": [
             9,

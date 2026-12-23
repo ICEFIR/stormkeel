@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -92,6 +93,37 @@ public final class WindowGlassGameTests {
             }
             clear(level, scene);
         }
+        helper.succeed();
+    }
+
+    /** A house with a roof has no edge on any side, also not where three walls meet; a solid lump of glass has one along each. And a pane hides nothing sideways, so that the client joins the inner sides of a corner too. */
+    @GameTest(template = "empty", batch = "window_house")
+    public static void aHouseHasNoEdgeWhereItsWallsMeet(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos low = helper.absolutePos(new BlockPos(1, 30, 1));
+        for (boolean solid : new boolean[] {false, true}) {
+            Map<BlockPos, BlockState> scene = new LinkedHashMap<>();
+            for (BlockPos at : BlockPos.betweenClosed(BlockPos.ZERO, new BlockPos(4, 4, 4))) {
+                if (solid || Stream.of(at.getX(), at.getY(), at.getZ()).anyMatch(c -> c == 0 || c == 4)) {
+                    scene.put(low.offset(at), GLASS);
+                }
+            }
+            put(level, scene);
+            for (BlockPos at : scene.keySet()) {
+                for (Direction face : Direction.values()) {
+                    if (!scene.containsKey(at.relative(face)) && (solid || !at.relative(face).closerThan(low.offset(2, 2, 2), 1.8))) {   // from outside
+                        for (Direction to : Direction.values()) {
+                            if (to.getAxis() != face.getAxis()) {
+                                side(helper, at, face, to, !solid || scene.containsKey(at.relative(to)), solid ? "a lump of glass" : "a house of glass");
+                            }
+                        }
+                    }
+                }
+            }
+            clear(level, scene);
+        }
+        BlockState corner = pane(Direction.EAST, Direction.SOUTH), wall = pane(Direction.NORTH, Direction.SOUTH);
+        helper.assertTrue(!corner.skipRendering(wall, Direction.SOUTH) && corner.skipRendering(corner, Direction.UP), "a pane must hide its faces above and below another, and none sideways");
         helper.succeed();
     }
 

@@ -306,24 +306,46 @@ def clearglass(joined: int) -> Tile:
     return amberglass(joined, inks=CLEAR_PANE)
 
 
-# Nothing in the middle but a breath of blue white; the edge is one pearly hair.
-FAE_PANE = {"p": ((0.80, 0.92, 1.0), 0.035), "f": ((0.92, 0.97, 1.0), 0.15), "a": ((0.93, 0.90, 0.88), 0.90)}
+# Sheet of the fae glass. A set of neighbours in which a corner joins without its two sides never shows; these places hold the other sets
+# once more with a glint in them, three pieces for each. `client/JoinedBlocks.java` counts them in the same order.
+JOINS = [k for k in range(256) if all(not k & corner or k & a and k & b for corner, a, b in ((16, 1, 2), (32, 4, 2), (64, 4, 8), (128, 1, 8)))]
+_SPARE = [k for k in range(256) if k not in JOINS]
+GLASS_TILES = {k: (k, 0) for k in JOINS} | {_SPARE[len(JOINS) * piece + n]: (k, piece + 1) for piece in range(3) for n, k in enumerate(JOINS)}
+FAE_EDGE = (((0.34, 0.40, 0.52), 0.55), ((0.95, 0.93, 0.92), 0.95), ((0.50, 0.80, 1.0), 0.60))   # from outside: a slight shadow, so that the line stands out on a white wall, the pearl, a hair of blue light
+FAE_TINT, FAE_GLINT = (0.70, 0.86, 1.0), (0.95, 0.99, 1.0)
 
 
-def faeglass(joined: int, inks: dict[str, tuple[RGB, float]] = FAE_PANE) -> Tile:
-    """Truly clear glass. Only the rim of the whole window has an edge, and deep inside a large one lies a long thin glint, in pieces like those of the crystal."""
-    (first, last), diagonals = GLINTS.get(joined, ((0, 0), ()))
-    g = Grid()
+def _glint(across: int) -> float:
+    """Strength of the long glint, by the pixels from its middle line: a broad soft one and a thin one beside it."""
+    return {-8: 0.04, -7: 0.07, -6: 0.10, -5: 0.12, -4: 0.12, -3: 0.12, -2: 0.12, -1: 0.10, 0: 0.07, 1: 0.04, 6: 0.09, 7: 0.14, 8: 0.09}.get(across, 0.0)
+
+
+def faeglass(tile: int) -> Tile:
+    """Clear glass that still says that it is there: an edge of three hairs where the window ends, a cool tint that grows towards it, and long glints that run on through all blocks of a window."""
+    joined, piece = GLASS_TILES.get(tile, (255, 0))
+    middle = {0: None, 1: 0, 2: 16, 3: -16}[piece]   # how far the glint's middle line lies from the diagonal of this block
+    inks: dict[RGBA, str] = {}
+    rows = []
     for y in range(N):
+        row = ""
         for x in range(N):
-            rim = not diagonals and _edge(joined, x, y)[0] == 0
-            g.dots("a" if rim else "f" if first <= x < last and x + y in diagonals else "p", (x, y))
-    return Tile(g.rows(), {k: rgba(color, alpha) for k, (color, alpha) in inks.items()})
+            depth = _edge(joined, x, y)[0]
+            if depth < len(FAE_EDGE):
+                color = rgba(*FAE_EDGE[depth])
+            else:
+                near = max(0.0, 1 - (depth - len(FAE_EDGE)) / 11)
+                tint = 0.04 + 0.15 * round(near * near * 6) / 6
+                shine = _glint(x - (N - 1 - y) - middle) if middle is not None else 0.0
+                alpha = shine + tint * (1 - shine)
+                color = rgba(tuple((g * shine + t * tint * (1 - shine)) / alpha for g, t in zip(FAE_GLINT, FAE_TINT)), alpha)
+            row += inks.setdefault(color, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"[len(inks)])
+        rows.append(row)
+    return Tile(rows, {k: v for v, k in inks.items()})
 
 
 def faeglass_edge() -> Tile:
     """The narrow sides of a pane, where the window ends."""
-    return Tile(Grid("a").rows(), {"a": rgba(*FAE_PANE["a"])})
+    return Tile(Grid("a").rows(), {"a": rgba(*FAE_EDGE[1])})
 
 
 def amberglass_edge() -> Tile:

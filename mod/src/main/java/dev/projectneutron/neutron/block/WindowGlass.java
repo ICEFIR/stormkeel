@@ -66,8 +66,12 @@ public interface WindowGlass {
         if (to == Direction.DOWN && Slope.endsUnder(level, pos, own, face)) {
             return true;
         }
-        BlockPos behind = pos.relative(face.getOpposite());
-        return !pane && !next.canOcclude() && same(own, SubLevelAdapter.getNeighborState(level, pos, behind)) && !same(own, SubLevelAdapter.getNeighborState(level, pos, behind.relative(to.getOpposite())));   // else it is a thick block of glass, which has edges
+        BlockPos behind = pos.relative(face.getOpposite()), inside = behind.relative(to.getOpposite());
+        if (pane || next.canOcclude() || !same(own, SubLevelAdapter.getNeighborState(level, pos, behind))) {
+            return false;
+        }
+        return !same(own, SubLevelAdapter.getNeighborState(level, pos, inside)) || Stream.of(Direction.values()).anyMatch(third -> third.getAxis() != face.getAxis() && third.getAxis() != to.getAxis()   // where three walls meet, it is the third
+            && same(own, SubLevelAdapter.getNeighborState(level, pos, pos.relative(third))) && !same(own, SubLevelAdapter.getNeighborState(level, pos, inside.relative(third))));   // else it is a thick block of glass, which has edges
     }
 
     /** The same for the corner between two sides. */
@@ -293,7 +297,7 @@ public interface WindowGlass {
 
         @Override
         protected boolean skipRendering(BlockState state, BlockState neighbor, Direction side) {
-            return same(state, neighbor) && joins(state, neighbor, side);
+            return side.getAxis().isVertical() && same(state, neighbor);   // to the sides it has nothing to hide; if it said so, Create would not join the faces that look there from the inside of a corner
         }
     }
 }

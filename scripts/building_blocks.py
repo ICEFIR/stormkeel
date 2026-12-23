@@ -362,9 +362,10 @@ def _lit(m: Material, textures: dict[str, str], low: tuple[int, int, int], high:
 def _lit_pane(m: Material, name: str) -> dict[str, Json]:
     """The five pieces of a pane two pixels thick; both of its sides carry the picture the right way round, as joined panes need it."""
     skin, ends = {"pane": m.pane_face or m.id, "edge": m.pane_edge}, {"up": ("edge", 0, 0), "down": ("edge", 0, 0)}
+    shut = lambda side: {} if m.upright else {side: ("edge", 7, 9)}   # fae glass has nothing where an arm meets what it holds on to
     boxes = {"post": ((7, 0, 7), (9, 16, 9), ends),
-             "side": ((7, 0, 0), (9, 16, 7), ends | {"north": ("edge", 7, 9), "west": ("pane", 0, 7), "east": ("pane", 9, 16)}),
-             "side_alt": ((7, 0, 9), (9, 16, 16), ends | {"south": ("edge", 7, 9), "west": ("pane", 9, 16), "east": ("pane", 0, 7)}),
+             "side": ((7, 0, 0), (9, 16, 7), ends | shut("north") | {"west": ("pane", 0, 7), "east": ("pane", 9, 16)}),
+             "side_alt": ((7, 0, 9), (9, 16, 16), ends | shut("south") | {"west": ("pane", 9, 16), "east": ("pane", 0, 7)}),
              "noside": ((7, 0, 7), (9, 16, 9), {"north": ("pane", 7, 9)}), "noside_alt": ((7, 0, 7), (9, 16, 9), {"east": ("pane", 7, 9)})}
     return {f"{name}_{k}": _lit(m, skin, *box) for k, box in boxes.items()}
 

@@ -11,9 +11,11 @@ import com.simibubi.create.foundation.block.connected.ConnectedTextureBehaviour.
 import com.simibubi.create.foundation.block.connected.ConnectedTextureBehaviour.ContextRequirement;
 import dev.projectneutron.neutron.NeutronMod;
 import dev.projectneutron.neutron.block.WindowGlass;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.core.BlockPos;
@@ -182,15 +184,10 @@ final class JoinedBlocks {
      */
     static class Pane extends Joined {
         static final int INSIDE = 255;
-        private final int cell;   // at most one glint in so many blocks each way
+        private static final int CELL = 4;   // at most one glint in so many blocks each way
 
         Pane(String... textures) {
-            this(4, textures);
-        }
-
-        Pane(int cell, String... textures) {
             super(textures);
-            this.cell = cell;
         }
 
         @Override
@@ -205,17 +202,40 @@ final class JoinedBlocks {
 
         /** Which piece of a glint, 1 to 3, lies on the side of the block `right` and `up` in its plane; 0 for none. */
         private int piece(BlockPos pos, Direction face, int right, int up) {
-            long chance = Mth.getSeed(Math.floorDiv(right, cell), 6 * along(face, pos) + face.ordinal(), Math.floorDiv(up, cell));
-            int x = Math.floorMod(right, cell) - (int) Math.floorMod(chance >> 4, cell - 1L), y = Math.floorMod(up, cell) - (int) Math.floorMod(chance >> 12, cell - 1L);
+            long chance = Mth.getSeed(Math.floorDiv(right, CELL), 6 * along(face, pos) + face.ordinal(), Math.floorDiv(up, CELL));
+            int x = Math.floorMod(right, CELL) - (int) Math.floorMod(chance >> 4, CELL - 1L), y = Math.floorMod(up, CELL) - (int) Math.floorMod(chance >> 12, CELL - 1L);
             boolean none = Math.floorMod(chance >> 20, 4L) == 0;
             return none ? 0 : x == 0 && y == 0 ? 1 : x == 1 && y == 0 ? 2 : x == 1 && y == 1 ? 3 : 0;
         }
     }
 
-    /** Fae glass: one window out of blocks and panes, also round corners, with a long faint glint here and there. */
-    static class Window extends Pane {
+    /**
+     * Fae glass: one window out of blocks and panes, also round corners, with long glints that run on through the whole of it, rim and all. The sheet
+     * holds every set of neighbours four times: plain, and with each piece of a glint.
+     */
+    static class Window extends Joined {
+        private static final int APART = 7;   // blocks from one glint to the next, along the window
+        private static final int[] JOINS = IntStream.range(0, 256).filter(Window::shows).toArray(), SPARE = IntStream.range(0, 256).filter(k -> !shows(k)).toArray();
+
         Window(String... textures) {
-            super(7, textures);
+            super(textures);
+        }
+
+        /** Whether some block has just these neighbours: a corner counts only between two joined sides. */
+        private static boolean shows(int k) {
+            return ((k & UP_RIGHT) == 0 || (k & UP) != 0 && (k & RIGHT) != 0) && ((k & DOWN_RIGHT) == 0 || (k & DOWN) != 0 && (k & RIGHT) != 0)
+                && ((k & DOWN_LEFT) == 0 || (k & DOWN) != 0 && (k & LEFT) != 0) && ((k & UP_LEFT) == 0 || (k & UP) != 0 && (k & LEFT) != 0);
+        }
+
+        @Override
+        int finish(int joined, BlockPos pos, Direction face, Direction right, Direction up) {
+            int piece = switch (Math.floorMod(along(right, pos) - along(up, pos), APART)) {
+                case 0 -> 1;
+                case APART - 1 -> 2;
+                case 1 -> 3;
+                default -> 0;
+            };
+            return piece == 0 ? joined : SPARE[JOINS.length * (piece - 1) + Arrays.binarySearch(JOINS, joined)];
         }
 
         @Override
