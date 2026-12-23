@@ -472,44 +472,78 @@ def _textures(model: Any) -> list[str]:
     return [t for v in model for t in _textures(v)] if isinstance(model, list) else []
 
 
-def check_texture_sizes(textures: Path) -> list[str]:
-    """Every texture has one of our sizes, counted in pixels for each block it shows, and those of one model or one family have the same (D-084).
+def _look(name: str, models: dict[str, Any]) -> set[str]:
+    """All textures that a model of ours shows: its own, those of its parts, and what it takes over from the models above it, with every slot filled in."""
+    def shown(model: Any, slots: dict[str, str]) -> set[str]:
+        if isinstance(model, list):
+            return set().union(*(shown(part, slots) for part in model))
+        if not isinstance(model, dict):
+            return set()
+        line, above = [model], model.get("parent")
+        while isinstance(above, str) and above.startswith("neutron:") and above.removeprefix("neutron:") in models and len(line) < 50:
+            line.append(models[above.removeprefix("neutron:")])
+            above = line[-1].get("parent")
+        for one in reversed(line):   # the nearest word on a slot counts
+            slots = slots | {k: v for k, v in one.get("textures", {}).items() if isinstance(v, str)}
+        def filled(texture: str) -> str:
+            for _ in range(50):
+                if not texture.startswith("#"):
+                    break
+                texture = slots.get(texture[1:], "")
+            return texture
+        own = {filled(slots[k]) for one in line for k in one.get("textures", {}) if k != "particle" and k in slots}
+        return own.union(*(shown(part, slots) for one in line for k, part in one.items() if k != "textures"))
+    return shown(models[name], {})
 
-    From 128 upwards it needs a reason in `faction_blocks.LARGE`, and 512 is for one single picture on a model, not for blocks that repeat.
+
+def check_texture_sizes(textures: Path) -> list[str]:
+    """Every texture has one of our sizes, counted in pixels for each block it shows, and those of one family, one model or one block have the same (D-084).
+
+    From 128 upwards it needs a reason in `faction_blocks.LARGE`. 512 is for one single picture on a model that our own code draws, so it is
+    refused in the folders `block` and `item`, whose pictures all go into the one atlas of the blocks.
     """
-    tiles = faction_blocks.shipped_tiles()
-    repeats = {*tiles, *faction_blocks.joined_names(), *WIDE, *LAVA, *WATER}
-    plain = {name for name, tile in tiles.items() if len({ink for row in tile.rows for ink in row}) == 1}   # one color all over shows no pixels, so it fits beside any size
+    plain = {f"block/{name}" for name, tile in faction_blocks.shipped_tiles().items() if len({ink for row in tile.rows for ink in row}) == 1}   # one color all over shows no pixels, so it fits beside any size
     errors, pixels = [], {}
     for png in sorted(textures.rglob("*.png")):
-        where = f"{png.relative_to(textures.parent)}"
+        name, where = png.relative_to(textures).with_suffix("").as_posix(), f"{png.relative_to(textures.parent)}"
         try:
             wide, high = _png_dimensions(png)
         except Exception as exc:
             errors.append(f"{where}: invalid PNG ({exc})")
             continue
-        across, down = blocks_across(png.stem) if png.parent.name == "block" else (1, 1)
+        across, down = blocks_across(name.removeprefix("block/")) if name.startswith("block/") else (1, 1)
         size = wide // across
         if size not in faction_blocks.SIZES or (wide, high) != (size * across, size * down):
             wanted = ", ".join(f"{s * across}x{s * down}" for s in faction_blocks.SIZES)
             errors.append(f"{where}: {wide}x{high} pixels; it may have {wanted}")
             continue
-        if size >= 128 and not faction_blocks.LARGE.get(png.stem, "").strip():
+        if size >= 128 and not faction_blocks.LARGE.get(name, "").strip():
             errors.append(f"{where}: {size} pixels a block need a reason in faction_blocks.LARGE")
-        if size == 512 and png.stem in repeats:
-            errors.append(f"{where}: 512 pixels a block are for one single picture on a model, not for blocks that repeat")
-        if png.parent.name == "block" and png.stem not in plain:
-            pixels[png.stem] = size
+        if size == 512 and name.startswith(("block/", "item/")):
+            errors.append(f"{where}: 512 pixels are for one single picture outside the atlas of the blocks, not for blocks and items")
+        if name not in plain:
+            pixels[name] = size
+
+    def mixed(used: Any) -> str:
+        sizes = {t: pixels[t] for t in sorted({t.removeprefix("neutron:") for t in used}) if t in pixels}
+        return ", ".join(f"{t.removeprefix('block/')} {s}" for t, s in sizes.items()) if len(set(sizes.values())) > 1 else ""
+
     for family in families():
-        sizes = {t: pixels[t] for t in sorted(family) if t in pixels}
-        if len(set(sizes.values())) > 1:
-            usual = max(sizes.values(), key=list(sizes.values()).count)
-            errors.append(f"textures of one family have pixels of different size: {', '.join(f'{t} {s}' for t, s in sizes.items() if s != usual)}, the others {usual} a block")
-    for path in sorted((textures.parent / "models").rglob("*.json")):
-        used = {t.removeprefix("neutron:block/") for t in _textures(json.loads(path.read_text(encoding="utf-8"))) if t.startswith("neutron:block/")}
-        sizes = {t: pixels[t] for t in sorted(used) if t in pixels}
-        if len(set(sizes.values())) > 1:
-            errors.append(f"{path.relative_to(textures.parent)}: one model has pixels of different size: {', '.join(f'{t} {s}' for t, s in sizes.items())}; draw a copy in the model's own size")
+        if found := mixed(f"block/{t}" for t in family):
+            errors.append(f"textures of one family have pixels of different size: {found}")
+    for group in building_blocks.DRAWN_TOGETHER:
+        if found := mixed(f"block/{t}" for t in group):
+            errors.append(f"textures that the game's code puts on one thing have pixels of different size: {found}")
+    folder = textures.parent / "models"
+    models = {path.relative_to(folder).with_suffix("").as_posix(): json.loads(path.read_text(encoding="utf-8")) for path in sorted(folder.rglob("*.json"))}
+    looks = {name: _look(name, models) for name in models}
+    for name, used in looks.items():
+        if found := mixed(used):
+            errors.append(f"models/{name}.json: one model has pixels of different size: {found}; draw a copy in the model's own size")
+    for path in sorted((textures.parent / "blockstates").glob("*.json")):
+        parts = {ref.removeprefix("neutron:") for ref in state_models(json.loads(path.read_text(encoding="utf-8")))}
+        if not any(mixed(looks.get(part, ())) for part in parts) and (found := mixed(t for part in parts for t in looks.get(part, ()))):
+            errors.append(f"blockstates/{path.name}: one block has pixels of different size: {found}")
     return errors
 
 
