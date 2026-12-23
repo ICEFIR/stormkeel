@@ -1,5 +1,6 @@
 package dev.projectneutron.neutron.lab;
 
+import dev.projectneutron.neutron.block.Turbines;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import dev.projectneutron.neutron.net.NeutronLabActionPayload;
 import dev.projectneutron.neutron.net.NeutronOpenLabPayload;
@@ -39,7 +40,7 @@ public final class NeutronLabService {
                 mgr.currentTick(),
                 Math.max(0, s.stepMicros()),
                 mgr.trackedShieldCount(),
-                mgr.trackedDrydockCount()
+                Turbines.drydocks()
             )
         );
     }

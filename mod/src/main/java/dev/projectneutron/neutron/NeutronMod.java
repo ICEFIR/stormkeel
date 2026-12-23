@@ -2,6 +2,7 @@ package dev.projectneutron.neutron;
 
 import dev.projectneutron.neutron.block.NeutronBlocks;
 import dev.projectneutron.neutron.block.OrnamentBlock;
+import dev.projectneutron.neutron.block.Turbines;
 import dev.projectneutron.neutron.block.line.LineMovement;
 import dev.projectneutron.neutron.command.NeutronCommands;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
@@ -22,6 +23,7 @@ import net.neoforged.fml.config.ModConfig;
 import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.level.BlockEvent;
+import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 
 @Mod(Neutron.MOD_ID)
 public final class NeutronMod {
@@ -47,6 +49,9 @@ public final class NeutronMod {
         // Server-authoritative simulation runtime & /neutron command tree.
         NeutronSimManager simManager = NeutronSimManager.getInstance();
         SubLevelAdapter.registerShipListener(simManager::releaseShip);
+        SubLevelAdapter.registerShipListener(Turbines::releaseShip);
+        simManager.tellPlayersToo(Turbines::tell);
+        NeoForge.EVENT_BUS.addListener((ServerStoppedEvent event) -> Turbines.clear());
         NeoForge.EVENT_BUS.addListener(simManager::onServerAboutToStart);
         NeoForge.EVENT_BUS.addListener(simManager::onServerStarted);
         NeoForge.EVENT_BUS.addListener(simManager::onServerTickPre);

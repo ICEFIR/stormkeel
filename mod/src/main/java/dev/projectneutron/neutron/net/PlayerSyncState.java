@@ -28,14 +28,12 @@ public final class PlayerSyncState {
 
     private final Set<Long> knownShips = new LinkedHashSet<>();
     private int remainingBytes;
-    private boolean snapshotStale = true;
-    private ResourceKey<Level> dimension;
+    private int shipChanges;
     private final ShieldSync shields = new ShieldSync();
     private boolean shieldsStale = true;
     private ResourceKey<Level> shieldDimension;
     /** Where the player was when they were last told which shields are around. */
     private Vec3 shieldsFrom = Vec3.ZERO;
-    private List<NeutronBattleSnapshotPayload.DrydockHoloDto> sentHolos = List.of();
 
     public void beginTick(int budgetBytes) {
         remainingBytes = budgetBytes;
@@ -108,19 +106,15 @@ public final class PlayerSyncState {
             payload.ships().forEach(ship -> knownShips.add(ship.id()));
             payload.retired().forEach(knownShips::remove);
             spend(payload.wireBytes());
-            snapshotStale = true;
+            shipChanges++;
             shieldsStale = true;
         }
         return payload;
     }
 
-    /** Whether the last snapshot may be out of date for a player now in this dimension, however they got there. */
-    public boolean needsSnapshot(ResourceKey<Level> current) {
-        if (current != dimension) {
-            dimension = current;
-            snapshotStale = true;
-        }
-        return snapshotStale;
+    /** Goes up whenever the player gets to know other ships than before. */
+    public int shipChanges() {
+        return shipChanges;
     }
 
     /** The shields this player was told of. */
@@ -148,16 +142,5 @@ public final class PlayerSyncState {
             shieldsFrom = from;
         }
         return stale;
-    }
-
-    /** Record a rebuilt snapshot. Returns whether it differs from the last one sent and has to go out. */
-    public boolean updateSnapshot(NeutronBattleSnapshotPayload snapshot) {
-        snapshotStale = false;
-        if (snapshot.drydockHolos().equals(sentHolos)) {
-            return false;
-        }
-        sentHolos = snapshot.drydockHolos();
-        spend(snapshot.wireBytes());
-        return true;
     }
 }

@@ -2,6 +2,7 @@ package dev.projectneutron.neutron.gametest;
 
 import com.mojang.authlib.GameProfile;
 import com.simibubi.create.AllBlocks;
+import dev.projectneutron.neutron.block.Turbines;
 import dev.projectneutron.neutron.Neutron;
 import dev.projectneutron.neutron.block.BuildingBlocks;
 import dev.projectneutron.neutron.block.CrystalWindowBlock;
@@ -663,7 +664,7 @@ public final class SubLevelGameTests {
     }
 
     private static List<DrydockHoloDto> holosOn(ServerLevel level, long subLevelId) {
-        return NeutronSimManager.getInstance().buildDimensionSnapshot(level.dimension(), ship -> true).drydockHolos().stream()
+        return Turbines.snapshot(level.dimension(), ship -> true).drydockHolos().stream()
             .filter(holo -> holo.subLevelId() == subLevelId)
             .toList();
     }

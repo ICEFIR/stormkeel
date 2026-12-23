@@ -5,6 +5,7 @@ import com.mojang.brigadier.arguments.BoolArgumentType;
 import com.mojang.brigadier.arguments.FloatArgumentType;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
+import dev.projectneutron.neutron.block.Turbines;
 import dev.projectneutron.neutron.lab.NeutronLabService;
 import dev.projectneutron.neutron.lab.PremadeShipBlueprints;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
@@ -267,7 +268,7 @@ public final class NeutronCommands {
                 mgr.totalSimSteps(),
                 s.stepMicros(),
                 mgr.trackedShieldCount(),
-                mgr.trackedTurbineCount(),
+                Turbines.count(),
                 mgr.lastBlasts(),
                 mgr.lastShieldMicros(),
                 mgr.lastLongestBlastMicros(),
