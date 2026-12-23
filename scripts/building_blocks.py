@@ -40,7 +40,7 @@ class Material(NamedTuple):
     base: str = ""             # full block of the game or Create that these shapes belong to; its own texture is only pointed at, never copied
     cut_skin: str = ""         # texture of stairs and slabs, where that of the full block would be cut apart
     pane_face: str = ""        # texture of the pane, where that of the full block has a frame
-    shine: int = 0             # block light that see-through sides show at least, so that a large window has no dark patches at night
+    shine: int = 0             # light level at which see-through sides are drawn at least, so that a window glows evenly at night; the world gets only `light`
 
 
 # Look of a block that the server sets: the property, its light level by value, and the value of a new block.
@@ -71,7 +71,7 @@ BLOCKS: tuple[Material, ...] = (
     Material("holdstone_pillar", "Holdstone Pillar", ("block",), _r(2, "H", "H", H=f"{NS}:holdstone"), "column", "holdstone_pillar_end", cut_from="holdstone"),
     Material("honeyglass", "Honeyglass", ("block", "pane"), _r(8, "GCG", "GHG", "GCG", G="glass", C="copper_ingot", H="honey_block"), "column", "honeyglass_end", "bronze_trim", True, light=8),
     Material("quenchglass", "Quenchglass", ("block", "pane"), _r(8, "GCG", "GWG", "GCG", G="glass", C="copper_ingot", W="water_bucket"), "column", "quenchglass_end", "bronze_trim", True, light=5),
-    Material("amberglass", "Amberglass", ("block", "pane"), _r(8, "GGG", "GHG", "GGG", G="glass", H="honeycomb"), pane_edge="amberglass_edge", pane_face="amberglass_pane", clear=True, light=6, shine=10),
+    Material("amberglass", "Amberglass", ("block", "pane"), _r(8, "GGG", "GHG", "GGG", G="glass", H="honeycomb"), pane_edge="amberglass_edge", pane_face="amberglass_pane", clear=True, light=6, shine=15),
     Material("ember_plate", "Ember Plate", ("block",), _r(8, "PMP", "MPM", "PMP", P="polished_blackstone", M="magma_block"), "heat", stone_tool=True),
     Material("forge_lava", "Forge Lava", ("block",), _r(8, "MMM", "MLM", "MMM", M="magma_block", L="lava_bucket"), "crust"),
     Material("forge_lava_stream", "Forge Lava Stream", ("block",), _r(4, "LL", "LL", L=f"{NS}:forge_lava"), "stream", light=15),
@@ -301,8 +301,7 @@ def _cube(m: Material) -> tuple[Json, dict[str, Json]]:
 
 
 def _lit(m: Material, textures: dict[str, str], low: tuple[int, int, int], high: tuple[int, int, int], faces: dict[str, tuple[str, int, int]]) -> Json:
-    """A see-through box that never looks darker than its own faint light. `faces`: texture, and the columns of it, on each side; the ends show a strip as deep as the box."""
-    light = {"neoforge_data": {"block_light": m.shine, "ambient_occlusion": False}}
+    """A see-through box that never looks darker than its own glow. `faces`: texture, and the columns of it, on each side; the ends show a strip as deep as the box."""
     at = {"north": (2, 0), "south": (2, 16), "west": (0, 0), "east": (0, 16), "down": (1, 0), "up": (1, 16)}
     out: Json = {}
     for side, (skin, first, last) in faces.items():
@@ -311,7 +310,7 @@ def _lit(m: Material, textures: dict[str, str], low: tuple[int, int, int], high:
         if (low if side in ("north", "west", "down") else high)[axis] == edge:
             out[side]["cullface"] = side
     return {"parent": "minecraft:block/block", "render_type": "minecraft:translucent", "textures": {k: _tex(v) for k, v in textures.items()} | {"particle": _tex(next(iter(textures.values())))},
-            "elements": [{"from": list(low), "to": list(high), "faces": out} | light]}
+            "elements": [{"from": list(low), "to": list(high), "faces": out} | _shining(m.shine)]}
 
 
 def _lit_pane(m: Material, name: str) -> dict[str, Json]:

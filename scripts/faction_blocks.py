@@ -267,7 +267,7 @@ def honeyglass_end() -> Tile:
 QUENCH = {"h": (0.03, 0.31, 0.36), "j": (0.05, 0.42, 0.46), "i": (0.10, 0.55, 0.57), "k": (0.38, 0.78, 0.74)}
 
 
-AMBER_PANE = {"p": ((0.90, 0.45, 0.04), 0.60), "r": ((0.94, 0.55, 0.13), 0.61), "q": ((0.98, 0.64, 0.22), 0.63), "o": ((0.58, 0.24, 0.02), 0.74)}
+AMBER_PANE = {"p": ((1.0, 0.65, 0.10), 0.40), "r": ((1.0, 0.76, 0.28), 0.43), "q": ((1.0, 0.86, 0.48), 0.48), "o": ((0.70, 0.34, 0.03), 0.62)}
 
 
 def _streak(x: int, y: int, first: int, wide: int, start: int, end: int) -> str:
@@ -295,7 +295,7 @@ def amberglass(joined: int, framed: bool = True) -> Tile:
 
 def amberglass_edge() -> Tile:
     """The narrow sides of a pane: so faint that panes on top of each other show no line."""
-    return Tile(Grid("p").rows(), {"p": rgba(AMBER_PANE["p"][0], 0.2)})
+    return Tile(Grid("p").rows(), {"p": rgba(AMBER_PANE["p"][0], 0.13)})
 
 
 def _still_water(g: Grid) -> Grid:
