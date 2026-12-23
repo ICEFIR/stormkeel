@@ -5,6 +5,7 @@ import dev.projectneutron.neutron.block.NeutronBlocks;
 import dev.projectneutron.neutron.client.line.LineModel;
 import dev.projectneutron.neutron.client.module.WingGhost;
 import dev.projectneutron.neutron.client.module.WingRenderer;
+import dev.projectneutron.neutron.client.module.WingStill;
 import dev.projectneutron.neutron.net.NeutronNetworking;
 import net.minecraft.resources.ResourceLocation;
 import net.neoforged.api.distmarker.Dist;
@@ -37,6 +38,8 @@ public final class NeutronClientMod {
         NeoForge.EVENT_BUS.addListener(NeutronClientRenderer::onRenderLevelStage);
         NeoForge.EVENT_BUS.addListener(WingGhost::onRenderLevelStage);
         NeoForge.EVENT_BUS.addListener(WingGhost::onClientLoggingOut);
+        NeoForge.EVENT_BUS.addListener(WingStill::onClientTick);
+        NeoForge.EVENT_BUS.addListener(WingStill::onSection);
         NeoForge.EVENT_BUS.addListener(NeutronClientRenderer::onClientLoggingOut);
         NeoForge.EVENT_BUS.addListener(NeutronLabHudOverlay::onRenderGuiPost);
     }
