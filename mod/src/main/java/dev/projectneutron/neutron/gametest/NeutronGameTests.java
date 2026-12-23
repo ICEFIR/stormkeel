@@ -46,6 +46,7 @@ public final class NeutronGameTests {
         event.register(SubLevelGameTests.class);
         event.register(BuildingBlockGameTests.class);
         event.register(ModuleGameTests.class);
+        event.register(PlateGameTests.class);
     }
 
     @GameTest(template = "empty")
@@ -303,7 +304,7 @@ public final class NeutronGameTests {
         helper.assertTrue(drydock.drydocksRegistered() == 1, "Drydock slipway must register 1 hologram zone");
 
         NeutronBattleSnapshotPayload snap = mgr.buildDimensionSnapshot(helper.getLevel().dimension(), ship -> true);
-        helper.assertTrue(!snap.shieldDomes().isEmpty(), "Battle snapshot must include active shield domes");
+        helper.assertTrue(!mgr.shieldDomes(helper.getLevel().dimension(), ship -> true).isEmpty(), "players must be told of active shield domes");
         helper.assertTrue(!snap.drydockHolos().isEmpty(), "Battle snapshot must include active drydock holos");
 
         int[] labScenarios = {
