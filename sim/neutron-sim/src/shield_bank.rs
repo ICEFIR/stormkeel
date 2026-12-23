@@ -67,7 +67,7 @@ pub struct ShieldBank {
 
 hashed!(ShieldBank { placed, helpers } if Self::fits);
 
-/// Where a way comes into a shield, seen from its middle.
+/// Where a way comes into a shield, seen from the middle of its block.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ShieldEntry {
     /// After which share of the way. If the way was only a part of a flight, the caller puts it on the scale of the whole.
@@ -164,6 +164,19 @@ impl ShieldBank {
     pub fn add(&mut self, volume: ShieldVolume) {
         let id = self.placed.last().map_or(1, |s| s.id + 1);
         self.placed.push(PlacedShield { id, block: [0; 3], aboard: false, maker: 0, told: STEP_UNKNOWN, volume });
+    }
+
+    fn find(&self, id: u32) -> Option<&PlacedShield> {
+        self.placed.binary_search_by_key(&id, |s| s.id).ok().map(|at| &self.placed[at])
+    }
+
+    /// Whether both are one oval round one ship, made by two blocks. Seen from two blocks a way comes in at two moments that
+    /// differ in the last digit. They count as one, so that the lower number takes the hit: that is the one players see.
+    pub fn same_body(&self, a: u32, b: u32) -> bool {
+        let (Some(a), Some(b)) = (self.find(a), self.find(b)) else { return false };
+        let apart: [f32; 3] = std::array::from_fn(|i| (i64::from(b.block[i]) - i64::from(a.block[i])) as f32);
+        a.aboard && b.aboard && a.volume.sub_level_id == b.volume.sub_level_id && a.volume.half == b.volume.half
+            && (Vec3::from_array(apart) + b.volume.local_center - a.volume.local_center).length() < 0.01
     }
 
     fn get(&mut self, id: u32) -> Option<&mut PlacedShield> {
@@ -335,10 +348,10 @@ impl ShieldBank {
         if !(from.is_finite() && to.is_finite()) {
             return batch.refuse_numbers();
         }
-        let Some(shield) = self.get(cmd.tag) else { return };
+        let Some(shield) = self.find(cmd.tag) else { return };
         let Some(ShieldEntry { share, point, angle_deg }) = way_in(&shield.volume, from, to) else { return };
         let t = shot.part.0 + (shot.part.1 - shot.part.0) * share;
-        if t <= shot.limit && shot.first.is_none_or(|(best, id, ..)| (t, cmd.tag) < (best, id)) {
+        if t <= shot.limit && shot.first.is_none_or(|(best, id, ..)| if self.same_body(id, cmd.tag) { cmd.tag < id } else { (t, cmd.tag) < (best, id) }) {
             shot.first = Some((t, cmd.tag, point, angle_deg));
         }
     }
@@ -346,12 +359,10 @@ impl ShieldBank {
     // --- For our own rounds, which find out on their way what stops them ---
 
     /// Where this way comes into a shield, if there is one with this number and it is up. Both ends are seen from the middle
-    /// of the shield. Who starts inside goes out freely. Of two shields at once the one with the lower number comes first.
+    /// of its block. Who starts inside goes out freely. Of two shields at once the one with the lower number comes first.
     pub fn entry(&self, id: u32, from: Vec3, to: Vec3) -> Option<ShieldEntry> {
-        let shield = &self.placed[self.placed.binary_search_by_key(&id, |s| s.id).ok()?];
-        let middle = shield.volume.local_center;
-        let entry = way_in(&shield.volume, from + middle, to + middle)?;
-        Some(ShieldEntry { point: entry.point - middle, ..entry })
+        let entry = way_in(&self.find(id)?.volume, from + MIDDLE, to + MIDDLE)?;
+        Some(ShieldEntry { point: entry.point - MIDDLE, ..entry })
     }
 
     /// The shield takes this hit, with the damage in its own points. The hit that breaks it is swallowed whole. Call it after
@@ -360,9 +371,8 @@ impl ShieldBank {
     /// The caller takes the hits in the order of the whole flight, stops at the first that absorbs, and sends none twice.
     #[allow(clippy::too_many_arguments)]
     pub fn take(&mut self, id: u32, entry: &ShieldEntry, kind: DamageKind, damage: f32, tag: u32, batch: &mut ShieldBatch) -> Option<ShieldHitResult> {
-        let middle = self.get(id)?.volume.local_center;
         let facts = batch.facts.len();
-        let hit = self.absorb(id, tag, entry.point + middle, entry.share, kind, entry.angle_deg, damage, batch);
+        let hit = self.absorb(id, tag, entry.point + MIDDLE, entry.share, kind, entry.angle_deg, damage, batch);
         batch.facts[facts..].iter_mut().for_each(|fact| fact.primary_u64 |= BY_ROUND << 32);
         hit
     }

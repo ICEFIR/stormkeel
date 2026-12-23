@@ -274,8 +274,9 @@ public final class ShieldGameTests {
                 BlockPos projector = ship[0].getPlot().getCenterBlock().above();
                 Vec3 middle = center(level, ship[0]);
                 ShieldBody[] body = new ShieldBody[1];
-                NeutronSimManager.getInstance().shieldsNear(level, middle, middle, (id, found, way) -> body[0] = found);
-                helper.assertTrue(body[0].half().x > body[0].half().y + 3.0, "a long ship has a long shield, not " + body[0]);
+                NeutronSimManager.getInstance().shieldsNear(level, middle, middle, (id, found, way) -> body[0] = found.isBall() ? body[0] : found);
+                // Worked out by hand for 12 blocks in a row with one on top of the last, so that no wrong oval is taken as the measure.
+                helper.assertTrue(body[0].middle().distanceTo(new Vec3(-5.5, -0.5, 0.0)) < 0.5 && body[0].half().distanceTo(new Vec3(12.5, 6.9, 6.9)) < 0.5, "it must fit the ship, not be " + body[0]);
                 for (Arrow arrow : below) {
                     double gap = body[0].gap(SubLevelAdapter.asSeenFrom(level, projector, arrow.position()).subtract(Vec3.atCenterOf(projector)));
                     if (arrow.isRemoved()) {

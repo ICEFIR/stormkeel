@@ -46,6 +46,7 @@ final class ShieldDomes {
                 .setShaderState(RenderStateShard.POSITION_COLOR_SHADER)
                 .setTransparencyState(RenderStateShard.TRANSLUCENT_TRANSPARENCY)
                 .setWriteMaskState(RenderStateShard.COLOR_WRITE)
+                .setCullState(RenderStateShard.NO_CULL)
                 .createCompositeState(false));
     }
 
@@ -141,9 +142,7 @@ final class ShieldDomes {
         }
         BufferUploader.reset();
         Paint.LIGHT.setupRenderState();
-        RenderSystem.disableCull();
         light.draw(new Matrix4f(RenderSystem.getProjectionMatrix()).mul(RenderSystem.getModelViewMatrix()).mul(pose), inOrder(seen), day, now);
-        RenderSystem.enableCull();
         Paint.LIGHT.clearRenderState();
         BufferUploader.reset();
     }

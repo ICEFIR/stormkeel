@@ -18,7 +18,7 @@ use jni::sys::{jbyteArray, jint, jlong, jlongArray};
 use jni::JNIEnv;
 
 use neutron_sim::abi::{
-    CMD_SHIELD_PLACE, CMD_FLIGHT_FIRST, CMD_FLIGHT_LAST, CMD_SHOT_HOLD, MIRROR_ENTRY, MIRROR_HEADER,
+    CMD_SHIELD_PLACE, CMD_FLIGHT_FIRST, CMD_FLIGHT_LAST, CMD_SHIELD_OVAL, MIRROR_ENTRY, MIRROR_HEADER,
     RawCommand, RawEvent, StepInputHeader, StepOutputHeader, ABI_VERSION, MAX_COMMANDS_PER_TICK, MAX_SNAPSHOT_BYTES,
     STATUS_ABI_MISMATCH, STATUS_BUFFER_TOO_SMALL, STATUS_EVENT_OVERFLOW,
     STATUS_INVALID_WORLD, STATUS_PANIC_RECOVERED,
@@ -69,7 +69,7 @@ fn write_events(events: &[RawEvent], out: &mut [u8]) {
 /// Shields come out of a batch as at most one fact for each command. With less room than that nothing is done at all,
 /// so what was decided always arrives.
 fn facts_fit(cmds: impl Iterator<Item = RawCommand>, room: usize) -> bool {
-    let tells = |c: &RawCommand| (CMD_SHIELD_PLACE..=CMD_SHOT_HOLD).contains(&c.opcode) || (CMD_FLIGHT_FIRST..=CMD_FLIGHT_LAST).contains(&c.opcode);
+    let tells = |c: &RawCommand| (CMD_SHIELD_PLACE..=CMD_SHIELD_OVAL).contains(&c.opcode) || (CMD_FLIGHT_FIRST..=CMD_FLIGHT_LAST).contains(&c.opcode);
     cmds.filter(tells).count() <= room
 }
 
@@ -593,6 +593,14 @@ mod tests {
         assert_eq!(shield_batch_buffers(handle, &blast, &mut out, &mut mirror), count as i32);
         assert_eq!(shield_batch_buffers(handle, &blast, &mut out, &mut mirror[..100]), -(STATUS_BUFFER_TOO_SMALL as i32));
         assert_eq!(shield_batch_buffers(-1, &blast, &mut out, &mut mirror), -(STATUS_INVALID_WORLD as i32));
+
+        // A shot that was held lands with the next command, whichever that is.
+        let one = |cmd: RawCommand| slab(&[cmd]);
+        let held = slab(&[RawCommand::shot(7, 0, 1.0, 0, 1.0), RawCommand::shot_path(1, neutron_sim_vec(20.0), neutron_sim_vec(0.5)), RawCommand::shot_hold()]);
+        assert_eq!(shield_batch_buffers(handle, &held, &mut out, &mut mirror), 0);
+        let oval = one(RawCommand::shield_oval(1, neutron_sim_vec(0.0), glam::Vec3::splat(7.5)));
+        assert_eq!(shield_batch_buffers(handle, &oval, &mut [], &mut mirror), -(STATUS_BUFFER_TOO_SMALL as i32));
+        assert_eq!(shield_batch_buffers(handle, &oval, &mut out, &mut mirror), 1);
 
         // In a tick the facts come first, and news take what room is left.
         let cmds = 1000;

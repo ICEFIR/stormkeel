@@ -154,6 +154,26 @@ class ShieldSyncTest {
         assertEquals(NeutronShieldsPayload.MAX_HITS, last.hits().size());
     }
 
+    /** A shield that got another body is told whole, and a hit on it means nothing before that. */
+    @Test
+    void noHitIsToldBeforeTheBodyItIsOn() {
+        shields(2, 20);
+        sync.see(new ArrayList<>(server.values()));
+        tick(1000);
+        server.computeIfPresent(1, (id, d) -> new Dome(1, 0L, d.block(), new ShieldBody(Vec3.ZERO, new Vec3(40, 9, 12)), d.shieldType(), d.people(), 19));
+        sync.see(new ArrayList<>(server.values()));
+        sync.changed(1);
+        for (int id = 1; id <= 2; id++) {
+            sync.hit(Hit.of(id, new Vec3(1, 0, 0)), 5);
+        }
+        assertTrue(tick(NeutronShieldsPayload.HEADER_BYTES + NeutronShieldsPayload.STRENGTH_BYTES + 2 * NeutronShieldsPayload.HIT_BYTES));
+        assertEquals(List.of(2), last.hits().stream().map(Hit::id).toList());
+        sync.hit(Hit.of(1, new Vec3(1, 0, 0)), 5);
+        assertTrue(tick(1000));
+        assertEquals(1, last.hits().size(), "with its body it is told");
+        assertEquals(server, client);
+    }
+
     /** Eight far shields that take eight hits each would fill the message before the first hit on the player's own ship. */
     @Test
     void theNearestHitsAreToldFirst() {

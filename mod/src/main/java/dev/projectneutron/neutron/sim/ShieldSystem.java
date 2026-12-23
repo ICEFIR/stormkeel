@@ -80,6 +80,10 @@ final class ShieldSystem {
     private static final int ROOM = 5;
     /** So often it is looked whether a ship was built on. */
     private static final int LOOK_TICKS = 20;
+    /** Who builds on and on gets a new shield after so many looks, though it does not rest. */
+    private static final int MOST_LOOKS = 10;
+    /** After so many columns of blocks the other ships wait for the next tick. That is about one flagship. */
+    private static final int MOST_COLUMNS = 40_000;
     /** A shot that comes this close may touch a shield, for all that rounding and the ship's own turn can do. */
     private static final double MARGIN = 0.5;
     /** So many hits of one shield players see in one tick. */
@@ -104,7 +108,11 @@ final class ShieldSystem {
         /** What {@link Ships.Ship#blocksMark} said when the body was made, and at the last look. */
         long madeFor;
         long lastMark;
+        /** So often it was seen to be another ship than the body was made for. */
+        int looks;
         boolean isMade;
+        /** The body round all of her, its middle counted from the ship's corner; null before the first. */
+        @Nullable ShieldBody body;
         /** From a place aboard, counted from the ship's corner, to the same in its level. */
         final Vec3i offset;
 
@@ -295,6 +303,7 @@ final class ShieldSystem {
             shield.space.bySection.computeIfAbsent(SectionPos.asLong(shield.block), s -> new ArrayList<>()).add(shield);
         }
         if (source.isActive()) {
+            wear(shield); // it may have been tuned only now
             changed.add(shield);
         }
     }
@@ -502,10 +511,14 @@ final class ShieldSystem {
 
     /**
      * The shield of a ship goes round all of her. Looks now and then whether a ship was built on, and makes a new body when
-     * nothing has changed since the look before.
+     * nothing has changed since the look before, or when she has been built on for long.
      */
     void shapeShips(long tick) {
+        int columns = 0;
         for (Space space : spaces.values()) {
+            if (columns >= MOST_COLUMNS) {
+                return;
+            }
             if (!space.isShip() || space.isMade && (tick + space.number) % LOOK_TICKS != 0 || space.shields.stream().noneMatch(ShieldSystem::isRoundShip)) {
                 continue;
             }
@@ -513,10 +526,13 @@ final class ShieldSystem {
             long mark = ship == null ? 0L : ship.blocksMark();
             boolean rests = !space.isMade || mark == space.lastMark;
             space.lastMark = mark;
-            if (ship != null && rests && !(space.isMade && mark == space.madeFor)) {
+            if (ship == null || space.isMade && mark == space.madeFor) {
+                space.looks = 0;
+            } else if (rests || ++space.looks >= MOST_LOOKS) {
+                space.looks = 0;
                 space.isMade = true;
                 space.madeFor = mark;
-                shape(space, ship);
+                columns += shape(space, ship);
             }
         }
     }
@@ -525,24 +541,30 @@ final class ShieldSystem {
         return shield.source.maker() == ShieldSource.Maker.PROJECTOR && shield.source.isActive();
     }
 
-    private void shape(Space space, Ships.Ship ship) {
+    /** How many columns of blocks she has. */
+    private int shape(Space space, Ships.Ship ship) {
         ShieldFit.Outline outline = new ShieldFit.Outline();
         Vec3i corner = space.offset;
         ship.eachColumn((x, z, low, high) -> outline.add(x - corner.getX(), z - corner.getZ(), low - corner.getY(), high - corner.getY()));
-        if (outline.isEmpty()) {
+        if (!outline.isEmpty()) {
+            space.body = ShieldFit.around(outline);
+            space.shields.forEach(this::wear);
+        }
+        return outline.columns();
+    }
+
+    /** Gives a shield the body round its ship, if it goes round one and there is a body yet. */
+    private void wear(Shield shield) {
+        ShieldBody made = shield.space.body;
+        if (made == null || !isRoundShip(shield)) {
             return;
         }
-        ShieldBody made = ShieldFit.around(outline);
-        for (Shield shield : space.shields) {
-            if (isRoundShip(shield)) {
-                ShieldBody body = new ShieldBody(made.middle().add(Vec3.atLowerCornerOf(corner)).subtract(shield.center), made.half());
-                if (!body.equals(shield.body)) {
-                    shield.body = body;
-                    shield.reshaped = true;
-                    changed.add(shield);
-                    stale.add(space.level.dimension());
-                }
-            }
+        ShieldBody body = new ShieldBody(made.middle().add(Vec3.atLowerCornerOf(shield.space.offset)).subtract(shield.center), made.half());
+        if (!body.equals(shield.body)) {
+            shield.body = body;
+            shield.reshaped = true;
+            changed.add(shield);
+            stale.add(shield.space.level.dimension());
         }
     }
 
@@ -1101,10 +1123,17 @@ final class ShieldSystem {
             }
             Vec3 local = motion.onShipAt(middle, 0.0);
             findNear(space, local, local, reach);
+            boolean isTaken = false;
             for (int i = 0; i < near.size(); i++) {
                 Shield shield = near.get(i);
                 if (isDown(bridge, shield) || isDeepInside(shield, local)) {
                     continue;
+                }
+                if (space.isShip() && isRoundShip(shield)) { // all of them have one body, and the first that stands takes it
+                    if (isTaken) {
+                        continue;
+                    }
+                    isTaken = shield.placed && !changed.contains(shield);
                 }
                 if (!open) {
                     queueChanges(out, sendNow);

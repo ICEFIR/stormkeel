@@ -4,6 +4,7 @@ import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Random;
 
@@ -33,31 +34,61 @@ class ShieldFitTest {
         return ShieldFit.around(outline);
     }
 
-    /** From the nearest corner of a block to the body; below 0 if one sticks out. */
-    private static double room(List<int[]> columns, ShieldBody body) {
-        double least = Double.POSITIVE_INFINITY;
+    /** Whether so many blocks are free round every corner of a block, in each of many directions. */
+    private static boolean hasRoom(List<int[]> columns, ShieldBody body, double room) {
         for (int[] c : columns) {
             for (int corner = 0; corner < 8; corner++) {
-                least = Math.min(least, -body.gap(new Vec3(c[0] + (corner & 1), corner < 4 ? c[2] : c[3], c[1] + (corner >> 1 & 1))));
+                Vec3 at = new Vec3(c[0] + (corner & 1), corner < 4 ? c[2] : c[3], c[1] + (corner >> 1 & 1));
+                if (!body.holds(at)) {
+                    return false;
+                }
+                for (int i = 0; i < 400 && body.gap(at) > -3.0 * ShieldFit.ROOM; i++) { // the nearest place is never farther than that
+                    double y = (2 * i + 1) / 400.0 - 1.0;
+                    double turn = i * Math.PI * (3.0 - Math.sqrt(5.0));
+                    double flat = Math.sqrt(1.0 - y * y);
+                    if (!body.holds(at.add(room * flat * Math.cos(turn), room * y, room * flat * Math.sin(turn)))) {
+                        return false;
+                    }
+                }
             }
         }
-        return least;
+        return true;
     }
 
     @Test
     void everyBlockIsInsideWithRoomAndTheOvalStaysCalm() {
-        int[][] sizes = {{300, 58, 18}, {240, 28, 35}, {166, 36, 16}, {40, 6, 5}, {14, 3, 3}, {120, 4, 4}, {30, 30, 4}, {8, 2, 20}, {1, 1, 1}};
+        int[][] sizes = {{300, 58, 18}, {240, 28, 35}, {166, 36, 16}, {40, 6, 5}, {14, 3, 3}, {120, 4, 4}, {30, 30, 4}, {8, 2, 20}, {1, 1, 1}, {1, 1, 60}, {48, 6, 4}};
         for (int[] size : sizes) {
             for (boolean alongZ : new boolean[] {false, true}) {
                 List<int[]> ship = ship(size[0], size[1], size[2], alongZ);
                 String name = String.join(" ", java.util.Arrays.stream(size).mapToObj(String::valueOf).toList()) + (alongZ ? " along z" : "");
                 ShieldBody oval = around(ship);
-                assertTrue(room(ship, oval) > 3.9, name + ": room for " + room(ship, oval));
-                double longest = Math.max(oval.half().x, oval.half().z);
+                assertTrue(hasRoom(ship, oval, 3.99), name + ": too little room in " + oval);
+                double longest = oval.reach();
                 double least = Math.min(oval.half().y, Math.min(oval.half().x, oval.half().z));
                 assertTrue(longest <= ShieldFit.LONGEST * least + 1.0e-6, name + ": " + oval);
                 assertEquals(alongZ ? size[0] / 2.0 : 0.0, oval.middle().z, 1.0e-9, "bow and stern have the same room");
                 assertEquals(alongZ ? 0.0 : size[0] / 2.0, oval.middle().x, 1.0e-9);
+            }
+        }
+    }
+
+    /** Chunks come in no order. The same ship always gets the very same oval, also where two sides are equally long. */
+    @Test
+    void theOrderOfTheBlocksDoesNotCount() {
+        List<int[]> corner = new ArrayList<>();
+        for (int i = 0; i < 16 * 32; i++) {
+            corner.add(new int[] {i / 32, i % 32, 0, 1});
+        }
+        for (int x = 16; x < 32; x++) {
+            corner.add(new int[] {x, 0, 0, 2});
+        }
+        for (List<int[]> ship : List.of(corner, ship(120, 20, 9, false), ship(40, 6, 5, true), ship(30, 30, 4, false))) {
+            ShieldBody oval = around(ship);
+            Random random = new Random(5);
+            for (int run = 0; run < 30; run++) {
+                Collections.shuffle(ship, random);
+                assertEquals(oval, around(ship));
             }
         }
     }

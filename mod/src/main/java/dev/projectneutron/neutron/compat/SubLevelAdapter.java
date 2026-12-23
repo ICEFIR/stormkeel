@@ -1,7 +1,6 @@
 package dev.projectneutron.neutron.compat;
 
 import com.simibubi.create.content.contraptions.AbstractContraptionEntity;
-import dev.projectneutron.neutron.mixin.LevelChunkSectionAccessor;
 import dev.projectneutron.neutron.module.ModuleBodyBlock;
 import dev.projectneutron.neutron.net.NeutronShipIdsPayload;
 import dev.projectneutron.neutron.sim.NeutronWorldSavedData;
@@ -553,20 +552,14 @@ public final class SubLevelAdapter {
         return true;
     }
 
-    /** How many blocks are in each section of a ship, as one number. 0 if it is not loaded. */
+    /** One number for where the blocks of a ship are, see {@link BlocksMark}. 0 if it is not loaded. */
     static long blocksMark(ServerLevel level, long subLevelId) {
         SubLevel subLevel = resolve(level, subLevelId);
         long mark = 0L;
         if (subLevel != null) {
             for (PlotChunkHolder holder : subLevel.getPlot().getLoadedChunks()) {
-                LevelChunk chunk = holder.getChunk();
-                LevelChunkSection[] sections = chunk.getSections();
-                for (int i = 0; i < sections.length; i++) {
-                    int blocks = ((LevelChunkSectionAccessor) sections[i]).neutron$blocks();
-                    if (blocks != 0) { // chunks come in no order, so this only adds up
-                        mark += HashCommon.mix(chunk.getPos().toLong() * 31L + i) * blocks;
-                    }
-                }
+                LevelChunk chunk = holder.getChunk(); // they come in no order, so this only adds up
+                mark += HashCommon.mix(chunk.getPos().toLong() + 1L) + ((BlocksMark) chunk).neutron$blocksMark();
             }
         }
         return mark;

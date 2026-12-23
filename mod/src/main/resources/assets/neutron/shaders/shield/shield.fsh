@@ -17,7 +17,7 @@ float hill(float x) { return exp(-x * x); }
 void ring(vec4 hit, vec3 p, float far) {
     if (hit.w >= 1.0) return;
     float q = distance(p, hit.xyz), r = far * (0.05 + 0.30 * pow(hit.w, 0.8)), wide = far * (0.018 + 0.028 * hit.w), k = pow(1.0 - hit.w, 1.3);
-    dense += (1.0 - dense) * k * (0.72 * hill((q - r) / wide) + 0.26 * hill(q / (0.9 * r)) * smoothstep(1.05 * r, 0.6 * r, q));
+    dense += (1.0 - dense) * k * (0.72 * hill((q - r) / wide) + 0.26 * hill(q / (0.9 * r)) * (1.0 - smoothstep(0.6 * r, 1.05 * r, q)));
     pale += k * 1.1 * hill((q - r - 0.15 * wide) / (0.75 * wide));
 }
 
@@ -30,7 +30,7 @@ void oval() {
     pale = mix(0.25, 0.55, day) * rim;
     if (l.x < 1.0) {
         float along = 0.5 + 0.5 * (h.z > h.x ? n.z : n.x), front = 1.2 * l.x;
-        dense = dense * smoothstep(front + 0.02, front - 0.10, along) + 0.20 * hill((along - front) / 0.055) * (0.55 + 0.65 * rim) * (1.0 - l.x * l.x);
+        dense = dense * (1.0 - smoothstep(front - 0.10, front + 0.02, along)) + 0.20 * hill((along - front) / 0.055) * (0.55 + 0.65 * rim) * (1.0 - l.x * l.x);
     }
     ring(b, p, far);
     if (l.w < 0.0) {

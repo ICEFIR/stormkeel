@@ -37,6 +37,8 @@ pub const TICK_SECONDS: f32 = 0.05;
 pub const GRAVITY: f32 = 9.81;
 /// After a minute it is gone, wherever it is.
 const MOST_TICKS: u32 = 1200;
+/// Two blocks see one body met at the same moment, but for rounding. By this share of a way it stays below.
+const SAME_MOMENT: f32 = 1e-3;
 /// So far before the surface a round goes on after a bounce, in blocks.
 const OFF_SURFACE: f64 = 0.01;
 
@@ -100,6 +102,8 @@ hashed!(FlightBank { slots } if Self::fits);
 pub trait Shields {
     /// Where this way comes in, if the shield is up.
     fn entry(&self, id: u32, from: Vec3, to: Vec3) -> Option<ShieldEntry>;
+    /// Whether two shields are one body round one ship.
+    fn same_body(&self, a: u32, b: u32) -> bool;
     /// The shield takes this hit, if it is still up. Whatever hits it ends there.
     fn take(&mut self, id: u32, entry: &ShieldEntry, kind: DamageKind, damage: f32, tag: u32) -> bool;
     fn facts(&mut self) -> &mut Vec<RawEvent>;
@@ -335,6 +339,9 @@ impl FlightBank {
                     batch.refuse();
                 } else if let Some(entry) = shields.entry(cmd.tag, from, to) {
                     let share = batch.part.0 + (batch.part.1 - batch.part.0) * entry.share;
+                    // One body is met at one moment, by whichever block it is made.
+                    let met = |f: &Find| matches!(f.what, What::Shield { id, .. } if (f.share - share).abs() < SAME_MOMENT && shields.same_body(id, cmd.tag));
+                    let share = batch.finds.iter().find(|f| met(f)).map_or(share, |f| f.share);
                     batch.finds.push(Find { share, what: What::Shield { id: cmd.tag, entry: ShieldEntry { share, ..entry } } });
                 }
             }

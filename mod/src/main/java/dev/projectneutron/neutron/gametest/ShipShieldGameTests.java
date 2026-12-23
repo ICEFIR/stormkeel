@@ -10,6 +10,8 @@ import com.simibubi.create.AllBlocks;
 import com.simibubi.create.content.contraptions.bearing.MechanicalBearingBlock;
 import com.simibubi.create.content.contraptions.bearing.MechanicalBearingBlockEntity;
 import dev.projectneutron.neutron.Neutron;
+import dev.projectneutron.neutron.block.CombatBlocks;
+import dev.projectneutron.neutron.block.ShieldProjectorBlockEntity;
 import dev.projectneutron.neutron.compat.Ships;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import dev.projectneutron.neutron.module.ModuleFootEntity;
@@ -19,16 +21,21 @@ import dev.projectneutron.neutron.sim.ShieldBody;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.SectionPos;
+import net.minecraft.core.Vec3i;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.gametest.framework.GameTestSequence;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -104,6 +111,70 @@ public final class ShipShieldGameTests {
             helper.assertTrue(holds(longer, middle.offset(14, 0, 0), middle.above(3)) && longer.half().x > before[0].half().x, "it must grow with her: " + before[0] + ", then " + longer);
             helper.assertTrue(Math.abs(longer.middle().x - 2.5) < 1.0e-6, "its middle must be hers again, not at " + longer.middle());
         }).thenSucceed();
+    }
+
+    /** Here one block moves to the bow within one section of 16 blocks, so their number stays the same. */
+    @GameTest(template = "empty", batch = "ship_shield_moved_block", timeoutTicks = 400)
+    public static void aBlockThatOnlyMovesCountsToo(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        ServerSubLevel[] ship = new ServerSubLevel[1];
+        ShieldBody[] before = new ShieldBody[1];
+        BlockPos[] moved = new BlockPos[2];
+        helper.startSequence().thenExecute(() -> ship[0] = ship(helper, side(helper), 3)).thenExecuteAfter(3, () -> {
+            BlockPos middle = ship[0].getPlot().getCenterBlock();
+            int way = SectionPos.sectionRelative(middle.getX()) < 8 ? 1 : -1; // away from the edge of the section
+            moved[0] = middle.offset(way, 0, 0).above();
+            moved[1] = middle.offset(7 * way, 0, 0);
+            level.setBlockAndUpdate(moved[0], Blocks.STONE.defaultBlockState());
+            for (int x = 4; x < 7; x++) {
+                level.setBlockAndUpdate(middle.offset(x * way, 0, 0), Blocks.STONE.defaultBlockState());
+            }
+        }).thenExecuteAfter(SEEN, () -> {
+            helper.assertTrue(SectionPos.asLong(moved[0]) == SectionPos.asLong(moved[1]), "both must be in one section");
+            before[0] = body(level, ship[0]);
+            level.setBlockAndUpdate(moved[0], Blocks.AIR.defaultBlockState());
+            level.setBlockAndUpdate(moved[1], Blocks.STONE.defaultBlockState());
+        }).thenExecuteAfter(SEEN, () -> {
+            ShieldBody after = body(level, ship[0]);
+            helper.assertTrue(after.half().x > before[0].half().x + 0.3 && holds(after, moved[1], ship[0].getPlot().getCenterBlock().above(3)), "it must grow: " + before[0] + ", then " + after);
+        }).thenSucceed();
+    }
+
+    /** A second projector that gets its crystal later goes round the whole ship at once, and who builds on and on does not wait for ever. */
+    @GameTest(template = "empty", batch = "ship_shield_second", timeoutTicks = 600)
+    public static void whatComesLaterGoesRoundTheShipToo(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        ServerSubLevel[] ship = new ServerSubLevel[1];
+        ShieldBody[] before = new ShieldBody[1];
+        GameTestSequence steps = helper.startSequence().thenExecute(() -> {
+            BlockPos at = side(helper);
+            level.setBlockAndUpdate(at.offset(9, 1, 0), CombatBlocks.SHIELD_PROJECTOR.get().defaultBlockState());
+            ship[0] = ship(helper, at, 9);
+        }).thenExecuteAfter(SEEN, () -> {
+            BlockPos middle = ship[0].getPlot().getCenterBlock();
+            ShieldProjectorBlockEntity second = (ShieldProjectorBlockEntity) level.getBlockEntity(middle.offset(9, 1, 0));
+            helper.assertTrue(bodies(level, ship[0]).size() == 1, "without a crystal it makes none");
+            second.setShieldType(NativeSimBridge.SHIELD_TYPE_BALANCED_HEX);
+        }).thenExecuteAfter(2, () -> {
+            List<ShieldBody> both = bodies(level, ship[0]);
+            helper.assertTrue(both.size() == 2 && both.stream().noneMatch(ShieldBody::isBall) && both.get(0).half().equals(both.get(1).half()), "both must go round her: " + both);
+            before[0] = body(level, ship[0]);
+        });
+        for (int i = 0; i < 26; i++) { // something else at every look
+            Vec3i next = i < 5 ? new Vec3i(10 + i, 0, 0) : new Vec3i(i - 14, 0, 1);
+            steps.thenExecuteAfter(10, () -> level.setBlockAndUpdate(ship[0].getPlot().getCenterBlock().offset(next), Blocks.STONE.defaultBlockState()));
+        }
+        steps.thenExecute(() -> {
+            ShieldBody longer = body(level, ship[0]);
+            helper.assertTrue(longer.half().x > before[0].half().x + 2.0, "it must grow while she is built on: " + before[0] + ", then " + longer);
+        }).thenSucceed();
+    }
+
+    private static List<ShieldBody> bodies(ServerLevel level, ServerSubLevel ship) {
+        Vec3 there = SubLevelAdapter.outOfPlot(level, Vec3.atCenterOf(ship.getPlot().getCenterBlock().above(3)));
+        List<ShieldBody> found = new ArrayList<>();
+        NeutronSimManager.getInstance().shieldsNear(level, there, there, (id, body, seen) -> found.add(body));
+        return found;
     }
 
     /** A wing may reach out through the shield when it opens. The shield stays as it is. */

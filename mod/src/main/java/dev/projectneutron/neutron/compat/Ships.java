@@ -114,7 +114,7 @@ public abstract class Ships {
         /** Where it is at its end. That may be foreseen, from how it moved in the tick before, and not be quite where it gets to. */
         ShipPose now();
 
-        /** Another number as soon as blocks came or went, and sometimes also if none did. Costs little. */
+        /** Another number as soon as the places change where she has blocks, and sometimes also if none did. Costs little. */
         long blocksMark();
 
         /**

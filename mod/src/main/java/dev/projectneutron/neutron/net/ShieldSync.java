@@ -113,7 +113,7 @@ public final class ShieldSync {
             }
         }
         tell(told, left, now, false);
-        hitsNow.removeIf(hit -> !known.containsKey(hit.id()));
+        hitsNow.removeIf(hit -> !known.containsKey(hit.id()) || unplaced.contains(hit.id())); // on its old body it would be seen elsewhere
         hitsNow.subList(Math.min(hitsNow.size(), Math.min(NeutronShieldsPayload.MAX_HITS, left[0] / NeutronShieldsPayload.HIT_BYTES)), hitsNow.size()).clear();
         boolean first = reset;
         reset = false;
