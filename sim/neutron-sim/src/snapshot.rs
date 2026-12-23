@@ -9,7 +9,7 @@ use crate::WorldSim;
 
 const MARK: &[u8; 4] = b"NSIM";
 /// Raise it when the layout of any stored struct changes. Other versions are refused, not guessed at.
-const VERSION: u32 = 5;
+const VERSION: u32 = 6;
 const HEAD: usize = 4 + 4 + 8;
 
 /// Why bytes are not a world. It ends up in the server's log.
@@ -349,7 +349,7 @@ mod tests {
         let size = |w: &WorldSim| w.encode().unwrap().len();
         let (empty, mut one) = (WorldSim::new(), WorldSim::new());
         one.shields.add(ShieldVolume::new(1, Vec3::ZERO, 8.0, 250.0));
-        assert_eq!((VERSION, size(&world()), size(&one) - size(&empty)), (5, 40977, 70));
+        assert_eq!((VERSION, size(&world()), size(&one) - size(&empty)), (6, 40985, 78));
     }
 
     #[test]
