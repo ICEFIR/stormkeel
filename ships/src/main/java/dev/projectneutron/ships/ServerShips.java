@@ -5,6 +5,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
@@ -339,11 +340,11 @@ public final class ServerShips {
         return targets;
     }
 
-    /** Blocks of the hull have been taken out of the level. */
-    void tellEngine(ServerShip ship, List<BlockPos> hull) {
+    /** These blocks have been taken out of the level. Which of them it ever had, the engine knows best. */
+    void tellEngine(ServerShip ship, List<BlockPos> gone) {
         ShipFleet fleet = fleets.get(ship.world);
         if (fleet != null) {
-            fleet.damage(ship, hull);
+            fleet.damage(ship, gone);
         }
     }
 
@@ -352,15 +353,14 @@ public final class ServerShips {
         return fleet != null && fleet.push(ship, hostPoint, worldImpulse);
     }
 
-    /** All shots of a tick together, before the engine moves on. */
+    /** All shots of a tick together, before the engine moves on. Those at a ship that was unloaded since wait until it is back. */
     private void dropLoose() {
         for (ServerShip ship : ships.values()) {
-            if (!ship.holes.isEmpty()) {
+            if (!ship.holes.isEmpty() && ship.loaded && ship.removal == null) {
                 List<BlockPos> holes = List.copyOf(ship.holes);
                 ship.holes.clear();
-                if (ship.loaded && ship.removal == null) {
-                    ShipTargets.dropLoose(ship, holes);
-                }
+                ship.changed();
+                ShipTargets.dropLoose(ship, holes);
             }
         }
     }
@@ -495,6 +495,7 @@ public final class ServerShips {
         ServerShip ship = add(saved.id, saved.world, saved.size, saved.pose);
         ship.trial = saved.trial;
         ship.cargo.load(saved.cargo);
+        Arrays.stream(saved.holes).mapToObj(BlockPos::of).forEach(ship.holes::add);
         ship.removal = saved.removing ? new ShipRemoval(ship, saved.emptied) : null;
         if (!saved.emptied) {
             load(ship);
@@ -511,13 +512,13 @@ public final class ServerShips {
     }
 
     /** What is known of a ship before its plot is loaded. The plot of one that has been emptied is never loaded again. */
-    record Saved(int id, ResourceKey<Level> world, Vec3i size, ShipPose pose, boolean trial, boolean removing, boolean emptied, ListTag cargo) {
+    record Saved(int id, ResourceKey<Level> world, Vec3i size, ShipPose pose, boolean trial, boolean removing, boolean emptied, ListTag cargo, long[] holes) {
         static Saved read(CompoundTag tag) {
             int[] size = tag.getIntArray("Size");
             return new Saved(
                 tag.getInt("Id"), ResourceKey.create(Registries.DIMENSION, ResourceLocation.parse(tag.getString("World"))),
                 new Vec3i(size[0], size[1], size[2]), readPose(tag), tag.getBoolean("Trial"), tag.getBoolean("Removing"),
-                tag.getBoolean("Emptied"), tag.getList("Cargo", Tag.TAG_COMPOUND)
+                tag.getBoolean("Emptied"), tag.getList("Cargo", Tag.TAG_COMPOUND), tag.getLongArray("Holes")
             );
         }
     }
@@ -580,6 +581,9 @@ public final class ServerShips {
                 }
                 if (!ship.cargo.isEmpty()) {
                     entry.put("Cargo", ship.cargo.save());
+                }
+                if (!ship.holes.isEmpty()) {
+                    entry.putLongArray("Holes", ship.holes.stream().mapToLong(BlockPos::asLong).toArray());
                 }
                 entry.putIntArray("Size", new int[] {ship.size.getX(), ship.size.getY(), ship.size.getZ()});
                 ShipPose pose = ship.pose();

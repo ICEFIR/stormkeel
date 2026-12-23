@@ -5,6 +5,8 @@ import dev.projectneutron.neutron.ship.EngineFault;
 import dev.projectneutron.neutron.ship.EngineWorld;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.Deque;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -33,8 +35,8 @@ final class ShipFleet implements AutoCloseable {
     private static final double MAX_TURN = 0.5;
     private static final String FAILED = "The ship engine failed. All ships of this dimension stand still; you can leave them safely.";
 
-    /** In coordinates and along the axes of the ship. */
-    private record Push(Vector3d point, Vector3d impulse) {}
+    /** @param point in coordinates of the ship, while the impulse goes along the axes of the world */
+    private record Push(Vector3d point, Vec3 impulse) {}
 
     /** One ship under way. */
     private static final class Flight implements ShipMotion {
@@ -67,6 +69,7 @@ final class ShipFleet implements AutoCloseable {
     private final List<ServerShip> ended = new ArrayList<>();
     private EngineWorld.Ships newest;
     private boolean failed;
+    private int turn;
 
     ShipFleet() {
         // Only sky for now, and collisions break nothing: both wait for the host to tell the engine what the ground is.
@@ -176,6 +179,7 @@ final class ShipFleet implements AutoCloseable {
             }
             engine.steer(flight.ship.id, vector(wish.velocity()), wish.facing(), MAX_PUSH, MAX_TURN, 1);
         }
+        turn = (turn + 1) % flights.size();
         try {
             tellPushes();
             tellDamage();
@@ -195,10 +199,10 @@ final class ShipFleet implements AutoCloseable {
 
     // --- Damage and pushes. The level has changed already; the engine follows as fast as its limits for one tick allow. ---
 
-    /** These blocks of the hull are gone. They count from the next tick on, in this order. */
-    void damage(ServerShip ship, List<BlockPos> hull) {
+    /** These blocks are gone, and the engine takes those of them that it has. They count from the next tick on, in this order. */
+    void damage(ServerShip ship, List<BlockPos> gone) {
         if (carries(ship)) {
-            hull.forEach(pos -> flights.get(ship.id).damage.add(pos.subtract(ship.origin)));
+            gone.forEach(pos -> flights.get(ship.id).damage.add(pos.subtract(ship.origin)));
         }
     }
 
@@ -208,26 +212,39 @@ final class ShipFleet implements AutoCloseable {
         if (!carries(ship) || !(worldImpulse.length() <= EngineWorld.MAX_IMPULSE) || !(point.length() <= EngineWorld.MAX_REACH)) {
             return false; // Not a number is not below anything.
         }
-        Vector3d along = ship.pose().rotation().transformInverse(vector(worldImpulse), new Vector3d());
-        flights.get(ship.id).pushes.add(new Push(vector(point), along));
+        flights.get(ship.id).pushes.add(new Push(vector(point), worldImpulse));
         return true;
+    }
+
+    /** Each tick another ship comes first, for when there are more of them than fit into one. */
+    private List<Flight> inTurn() {
+        List<Flight> all = new ArrayList<>(flights.values());
+        Collections.rotate(all, turn);
+        return all;
     }
 
     /** After the helms, which every ship needs. What does not fit comes next time. */
     private void tellPushes() {
         int room = EngineWorld.MAX_COMMANDS - flights.size();
-        for (Flight flight : flights.values()) {
-            for (; room > 0 && !flight.pushes.isEmpty(); room--) {
+        List<Flight> waiting = inTurn();
+        waiting.removeIf(flight -> flight.pushes.isEmpty());
+        for (; room > 0 && !waiting.isEmpty(); waiting.removeIf(flight -> flight.pushes.isEmpty())) {
+            for (Flight flight : waiting.subList(0, Math.min(room, waiting.size()))) { // One for each, and again.
+                room--;
                 Push push = flight.pushes.poll();
-                engine.push(flight.ship.id, push.point, push.impulse);
+                engine.push(flight.ship.id, push.point, flight.pose.rotation().transformInverse(vector(push.impulse), new Vector3d()));
             }
         }
     }
 
     private void tellDamage() {
-        for (Flight flight : flights.values()) {
-            int count = Math.min(flight.damage.size(), engine.setsLeft());
-            if (count == 0 || engine.batchesLeft() == 0) {
+        List<Flight> waiting = inTurn();
+        waiting.removeIf(flight -> flight.damage.isEmpty());
+        waiting.sort(Comparator.comparingInt(flight -> flight.damage.size())); // What the small ones leave over is for the large ones.
+        int ships = Math.min(waiting.size(), engine.batchesLeft());
+        for (Flight flight : waiting.subList(0, ships)) {
+            int count = Math.min(flight.damage.size(), engine.setsLeft() / ships--);
+            if (count == 0) {
                 continue;
             }
             EngineWorld.Edits edits = new EngineWorld.Edits();

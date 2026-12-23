@@ -1,22 +1,34 @@
 package dev.projectneutron.ships;
 
 import dev.projectneutron.neutron.ship.EngineFault;
+import dev.projectneutron.neutron.ship.EngineWorld;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Consumer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Vec3i;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
 import net.minecraft.world.Container;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.animal.Bee;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.StairBlock;
+import net.minecraft.world.level.block.entity.BeehiveBlockEntity;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import org.joml.Quaterniond;
@@ -82,6 +94,17 @@ public final class ShipTargetGameTests {
             .filter(each -> each.getItem().is(item)).mapToInt(each -> each.getItem().getCount()).sum();
     }
 
+    /** Aboard, on the way out of the ship, or in the world below: what lies on a part that is gone falls, sooner or later. */
+    static int everywhere(ServerShip ship, Item item) {
+        return aboardOrWaiting(ship, item) + ship.worldLevel().getEntitiesOfClass(ItemEntity.class, AABB.ofSize(ship.pose().position(), 80, 400, 80)).stream()
+            .filter(each -> each.getItem().is(item)).mapToInt(each -> each.getItem().getCount()).sum();
+    }
+
+    static int aboardOrWaiting(ServerShip ship, Item item) {
+        return lying(ship, item) + ship.cargo.save().stream().map(entry -> ((CompoundTag) entry).getCompound("Entity").getCompound("Item"))
+            .filter(stack -> stack.getString("id").equals(BuiltInRegistries.ITEM.getKey(item).toString())).mapToInt(stack -> stack.getInt("count")).sum();
+    }
+
     @GameTest(template = "empty", timeoutTicks = 200)
     public static void targetsAreFoundWhereTheyFly(GameTestHelper helper) {
         ServerShip ship = ship(helper, 0, new Vec3i(8, 4, 8));
@@ -130,7 +153,7 @@ public final class ShipTargetGameTests {
             })
             .thenIdle(3)
             .thenExecute(() -> {
-                helper.assertTrue(lying(ship, Items.DIAMOND) == 5 && lying(ship, Items.EMERALD) == 3, "what was inside must lie there");
+                helper.assertTrue(everywhere(ship, Items.DIAMOND) == 5 && everywhere(ship, Items.EMERALD) == 3, "what was inside must lie there");
                 helper.assertTrue(lying(ship, Items.CHEST) + lying(ship, Items.SHULKER_BOX) + lying(ship, Items.STONE_SLAB) + lying(ship, Items.COBBLESTONE) == 0, "the blocks drop nothing");
                 int lost = ship.host.getBlockState(ship.at(7, 2, 5)).isAir() ? before - hullInLevel(ship).size() : -1;
                 agree(helper, ship, before - lost);
@@ -143,16 +166,23 @@ public final class ShipTargetGameTests {
     /** A small part hangs on a thin bridge of stone and one of stairs. Only when both are gone does it fall off, with its chest. */
     @GameTest(template = "empty", timeoutTicks = 300)
     public static void targetLosesASmallPieceThatIsCutOff(GameTestHelper helper) {
-        cutInTwo(helper, 2, 2, true);
+        cutInTwo(helper, 2, 2, true, false);
     }
 
     /** Half a ship does not vanish. It stays, for the level and for the engine. */
     @GameTest(template = "empty", timeoutTicks = 300)
     public static void targetKeepsALargePieceThatIsCutOff(GameTestHelper helper) {
-        cutInTwo(helper, 7, 12, false);
+        cutInTwo(helper, 7, 12, false, false);
     }
 
-    private static void cutInTwo(GameTestHelper helper, int lane, int length, boolean falls) {
+    /** The last stair leaves its water behind, and that is no bridge. */
+    @GameTest(template = "empty", timeoutTicks = 300)
+    public static void targetIsNotHeldTogetherByWater(GameTestHelper helper) {
+        cutInTwo(helper, 50, 2, true, true);
+    }
+
+    /** Thirty long, then three blocks of stone and three stairs side by side, then a small part with a chest of diamonds. */
+    private static ServerShip onTwoBridges(GameTestHelper helper, int lane, int length) {
         ServerShip ship = ship(helper, lane, new Vec3i(48, 5, 8));
         fill(ship, BlockPos.ZERO, new BlockPos(29, 1, 7), Blocks.STONE);
         fill(ship, new BlockPos(33, 0, 0), new BlockPos(32 + length, 1, 7), Blocks.STONE);
@@ -160,6 +190,14 @@ public final class ShipTargetGameTests {
         fill(ship, new BlockPos(30, 0, 5), new BlockPos(32, 0, 5), Blocks.STONE_STAIRS);
         ship.host.setBlockAndUpdate(ship.at(34, 2, 4), Blocks.CHEST.defaultBlockState());
         ((Container) ship.host.getBlockEntity(ship.at(34, 2, 4))).setItem(0, new ItemStack(Items.DIAMOND, 5));
+        return ship;
+    }
+
+    private static void cutInTwo(GameTestHelper helper, int lane, int length, boolean falls, boolean flooded) {
+        ServerShip ship = onTwoBridges(helper, lane, length);
+        if (flooded) {
+            ship.host.setBlockAndUpdate(ship.at(31, 0, 5), Blocks.STONE_STAIRS.defaultBlockState().setValue(StairBlock.WATERLOGGED, true));
+        }
         int large = 30 * 2 * 8;
         int small = length * 2 * 8;
         launch(helper, ship, HOVER);
@@ -179,8 +217,138 @@ public final class ShipTargetGameTests {
                 agree(helper, ship, falls ? large + 1 : large + small + 2); // With the stump of the bridge that is on its side.
                 helper.assertTrue(ship.host.getBlockState(ship.at(34, 2, 4)).isAir() == falls && ship.host.getBlockState(ship.at(32, 0, 5)).isAir() == falls,
                     "chest and stairs go with the piece they stand on");
+                helper.assertTrue(everywhere(ship, Items.DIAMOND) == (falls ? 5 : 0), "five diamonds must fall out with the chest, or stay in it, there are " + everywhere(ship, Items.DIAMOND));
+                helper.assertTrue(ship.host.getFluidState(ship.at(31, 0, 5)).isEmpty() != flooded, "the water stays");
                 helper.assertTrue(ship.host.getBlockState(ship.at(30, 0, 5)).is(Blocks.STONE_STAIRS), "the other stump stays");
                 ServerShips.get().remove(ship);
+            })
+            .thenSucceed();
+    }
+
+    /** The ship is unloaded, and then the server stops, before anyone has looked what the last shot cut off. */
+    @GameTest(template = "empty", timeoutTicks = 600)
+    public static void targetLosesWhatWasCutOffBeforeAStop(GameTestHelper helper) {
+        ServerShips ships = ServerShips.get();
+        ServerShip unloaded = onTwoBridges(helper, 41, 2);
+        ServerShip stopped = onTwoBridges(helper, 42, 2);
+        ServerShip[] again = new ServerShip[1];
+        ServerShips.Saved[] saved = new ServerShips.Saved[1];
+        for (ServerShip ship : List.of(unloaded, stopped)) {
+            shoot(ship, new BlockPos(31, 0, 2), new BlockPos(31, 0, 2));
+            shoot(ship, new BlockPos(31, 0, 5), new BlockPos(31, 0, 5));
+        }
+        saved[0] = ships.saveAndRead().stream().filter(each -> each.id() == stopped.id).findAny().orElseThrow();
+        stopped.host.getChunkSource().save(true);
+        ships.drop(stopped);
+        ships.unload(unloaded);
+        helper.startSequence()
+            .thenIdle(3)
+            .thenWaitUntil(() -> helper.assertTrue(stopped.host.getChunkSource().getChunkNow(stopped.chunks().getFirst().x, stopped.chunks().getFirst().z) == null, "chunk still loaded"))
+            .thenExecute(() -> {
+                ships.load(unloaded);
+                again[0] = ships.restore(saved[0]);
+            })
+            .thenIdle(3)
+            // What lies there is seen only once the entities of its chunk are loaded, on another thread.
+            .thenWaitUntil(() -> helper.assertTrue(everywhere(unloaded, Items.DIAMOND) > 0 && everywhere(again[0], Items.DIAMOND) > 0, "diamonds must have fallen out of both"))
+            .thenIdle(5)
+            .thenExecute(() -> {
+                for (ServerShip ship : List.of(unloaded, again[0])) {
+                    helper.assertTrue(ship.host.getBlockState(ship.at(34, 2, 4)).isAir() && ship.host.getBlockState(ship.at(33, 0, 0)).isAir(), "the part must be gone");
+                    helper.assertTrue(hullInLevel(ship).size() == 30 * 2 * 8 + 1, "the rest must be there");
+                    helper.assertTrue(everywhere(ship, Items.DIAMOND) == 5, "its five diamonds must be somewhere, there are " + everywhere(ship, Items.DIAMOND) + ", of them " + lying(ship, Items.DIAMOND) + " aboard, on the way out " + ship.cargo.save());
+                    ships.remove(ship);
+                }
+            })
+            .thenSucceed();
+    }
+
+    /** A closed box is a full block for the engine, an open one is not. */
+    @GameTest(template = "empty", timeoutTicks = 200)
+    public static void targetLosesABoxThatWasOpenedInFlight(GameTestHelper helper) {
+        ServerShip ship = ship(helper, 43, new Vec3i(8, 4, 8));
+        BlockPos at = new BlockPos(3, 1, 3);
+        fill(ship, BlockPos.ZERO, new BlockPos(7, 0, 7), Blocks.STONE);
+        fill(ship, at, at, Blocks.SHULKER_BOX);
+        ((Container) ship.host.getBlockEntity(ship.origin.offset(at))).setItem(3, new ItemStack(Items.EMERALD, 3));
+        launch(helper, ship, HOVER);
+        helper.startSequence()
+            .thenIdle(5)
+            .thenExecute(() -> {
+                agree(helper, ship, 65);
+                ship.host.getBlockEntity(ship.origin.offset(at)).triggerEvent(1, 1); // Somebody looks into it.
+            })
+            .thenIdle(15)
+            .thenExecute(() -> {
+                helper.assertTrue(hullInLevel(ship).size() == 64, "it must be open now");
+                shoot(ship, at, at);
+            })
+            .thenIdle(3)
+            .thenExecute(() -> {
+                agree(helper, ship, 64);
+                helper.assertTrue(everywhere(ship, Items.EMERALD) == 3, "what was inside must be somewhere");
+                ServerShips.get().remove(ship);
+            })
+            .thenSucceed();
+    }
+
+    /** Three bees live in the hive. Another mod wants no emeralds aboard, so they have to go to the world. */
+    @GameTest(template = "empty", timeoutTicks = 200)
+    public static void targetLosesNeitherBeesNorWhatIsRefused(GameTestHelper helper) {
+        ServerShip ship = ship(helper, 44, new Vec3i(8, 6, 8));
+        fill(ship, BlockPos.ZERO, new BlockPos(7, 0, 7), Blocks.STONE);
+        fill(ship, new BlockPos(3, 1, 3), new BlockPos(3, 1, 3), Blocks.BEEHIVE);
+        fill(ship, new BlockPos(5, 1, 3), new BlockPos(5, 1, 3), Blocks.BARREL);
+        BeehiveBlockEntity hive = (BeehiveBlockEntity) ship.host.getBlockEntity(ship.at(3, 1, 3));
+        for (int i = 0; i < 3; i++) {
+            hive.addOccupant(EntityType.BEE.create(ship.host));
+        }
+        ((Container) ship.host.getBlockEntity(ship.at(5, 1, 3))).setItem(0, new ItemStack(Items.EMERALD, 3));
+        Consumer<EntityJoinLevelEvent> refusal = event -> {
+            if (event.getLevel() == ship.host && event.getEntity() instanceof ItemEntity item && item.getItem().is(Items.EMERALD) && ship.contains(item.blockPosition())) {
+                event.setCanceled(true);
+            }
+        };
+        helper.startSequence()
+            .thenWaitUntil(() -> helper.assertTrue(ship.chunks().stream().allMatch(chunk -> ship.host.areEntitiesLoaded(chunk.toLong())), "the level does not show yet who is there"))
+            .thenExecute(() -> {
+                helper.assertTrue(hive.getOccupantCount() == 3 && ship.cargo.isEmpty(), "three must be in it");
+                NeoForge.EVENT_BUS.addListener(EntityJoinLevelEvent.class, refusal);
+                try {
+                    shoot(ship, new BlockPos(3, 1, 3), new BlockPos(5, 1, 3));
+                } finally {
+                    NeoForge.EVENT_BUS.unregister(refusal);
+                }
+                int bees = ship.host.getEntitiesOfClass(Bee.class, EntityTraffic.space(ship).inflate(4)).size();
+                helper.assertTrue(bees == 3, "three bees must be out, there are " + bees);
+                helper.assertTrue(lying(ship, Items.EMERALD) == 0, "no emerald may be aboard");
+                ListTag waiting = ship.cargo.save();
+                helper.assertTrue(waiting.size() == 1 && waiting.toString().contains("minecraft:emerald") && waiting.toString().contains("count:3"), "three emeralds must be on their way to the world: " + waiting);
+                ServerShips.get().remove(ship);
+            })
+            .thenSucceed();
+    }
+
+    /** One ship is under such fire that its pushes alone fill every tick. The other must feel its own all the same. */
+    @GameTest(template = "empty", timeoutTicks = 200)
+    public static void targetIsPushedThoughAnotherIsPushedAllTheTime(GameTestHelper helper) {
+        ServerShip busy = ship(helper, 45, new Vec3i(8, 2, 8));
+        ServerShip other = ship(helper, 46, new Vec3i(8, 2, 8));
+        for (ServerShip ship : List.of(busy, other)) {
+            fill(ship, BlockPos.ZERO, new BlockPos(7, 1, 7), Blocks.STONE);
+            launch(helper, ship, HOVER);
+        }
+        Vec3 before = other.pose().position();
+        for (int i = 0; i < 40 * EngineWorld.MAX_COMMANDS; i++) {
+            target(busy).push(Vec3.atLowerCornerOf(busy.origin).add(4, 1, 4), new Vec3(0, i % 2 == 0 ? 1 : -1, 0));
+        }
+        helper.assertTrue(target(other).push(Vec3.atLowerCornerOf(other.origin).add(4, 1, 4), new Vec3(5.0E6, 0, 0)), "push");
+        helper.startSequence()
+            .thenIdle(20)
+            .thenExecute(() -> {
+                helper.assertTrue(other.pose().position().x > before.x + 0.5, "it must have been pushed, is at " + other.pose().position() + " and was at " + before);
+                ServerShips.get().remove(busy);
+                ServerShips.get().remove(other);
             })
             .thenSucceed();
     }

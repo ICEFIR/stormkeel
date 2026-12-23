@@ -19,6 +19,10 @@ import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.LiquidBlock;
+import net.minecraft.world.level.block.entity.BeehiveBlockEntity;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.ShulkerBoxBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
@@ -111,21 +115,16 @@ final class ShipTargets implements ShipsForWeapons {
 
         @Override
         public void shootAway(Collection<BlockPos> hostBlocks) {
-            List<BlockPos> hull = new ArrayList<>();
             List<BlockPos> gone = new ArrayList<>();
             for (BlockPos pos : hostBlocks) {
                 BlockState state = ship.contains(pos) ? ship.host.getBlockState(pos) : null;
                 if (state == null || state.isAir() || state.getDestroySpeed(ship.host, pos) < 0) {
                     continue;
                 }
-                if (HullBlocks.isHull(state, ship.host, pos)) {
-                    hull.add(pos.immutable());
-                }
                 gone.add(pos.immutable());
             }
-            destroy(ship, gone);
-            ship.holes.addAll(gone);
-            ServerShips.get().tellEngine(ship, hull);
+            breakOff(ship, gone);
+            ServerShips.get().tellEngine(ship, gone);
         }
 
         @Override
@@ -141,10 +140,13 @@ final class ShipTargets implements ShipsForWeapons {
     private static void destroy(ServerShip ship, Collection<BlockPos> blocks) {
         List<ItemEntity> stacks = new ArrayList<>();
         for (Entity fallen : ship.host.catchNewEntities(() -> blocks.forEach(pos -> {
-            // Most containers let go of what they hold by themselves; shulker boxes keep it in their item.
-            if (ship.host.getBlockEntity(pos) instanceof ShulkerBoxBlockEntity box) {
+            // Most blocks let go of what they hold by themselves. Shulker boxes keep it in their item, and hives their bees.
+            BlockEntity holder = ship.host.getBlockEntity(pos);
+            if (holder instanceof ShulkerBoxBlockEntity box) {
                 Containers.dropContents(ship.host, pos, box);
                 box.clearContent();
+            } else if (holder instanceof BeehiveBlockEntity hive) {
+                hive.emptyAllLivingFromHive(null, hive.getBlockState(), BeehiveBlockEntity.BeeReleaseStatus.EMERGENCY);
             }
             ship.host.removeBlock(pos, false);
         }))) {
@@ -154,10 +156,17 @@ final class ShipTargets implements ShipsForWeapons {
                     stacks.add(item);
                 }
             } else {
-                ship.host.addFreshEntity(fallen);
+                letIn(ship, fallen);
             }
         }
-        stacks.forEach(ship.host::addFreshEntity);
+        stacks.forEach(stack -> letIn(ship, stack));
+    }
+
+    /** If another mod does not want it aboard, it goes to the world. */
+    private static void letIn(ServerShip ship, Entity entity) {
+        if (!ship.host.addFreshEntity(entity) && !entity.isRemoved()) {
+            ship.cargo.take(entity, true);
+        }
     }
 
     private static void moveInto(ItemEntity stack, ItemEntity more) {
@@ -225,19 +234,14 @@ final class ShipTargets implements ShipsForWeapons {
         if (lost.isEmpty()) {
             return;
         }
-        List<BlockPos> hull = new ArrayList<>();
         List<BlockPos> gone = new ArrayList<>();
         found.int2ObjectEntrySet().fastForEach(each -> {
             if (lost.contains(each.getValue().whole())) {
-                BlockPos pos = cells.at(each.getIntKey());
-                if (HullBlocks.isHull(ship.host.getBlockState(pos), ship.host, pos)) {
-                    hull.add(pos);
-                }
-                gone.add(pos);
+                gone.add(cells.at(each.getIntKey()));
             }
         });
         destroy(ship, gone);
-        ServerShips.get().tellEngine(ship, hull);
+        ServerShips.get().tellEngine(ship, gone);
     }
 
     /** The blocks of a ship by number, read straight from their sections: a search asks for a hundred thousand of them in a tick. */
@@ -283,7 +287,7 @@ final class ShipTargets implements ShipsForWeapons {
             int y = ship.origin.getY() + cell / layer;
             int z = ship.origin.getZ() + cell % layer / wide;
             LevelChunk chunk = chunks[((z >> 4) - firstZ) * chunksWide + (x >> 4) - firstX];
-            return !chunk.getSection(chunk.getSectionIndex(y)).getBlockState(x & 15, y & 15, z & 15).isAir();
+            return holds(chunk.getSection(chunk.getSectionIndex(y)).getBlockState(x & 15, y & 15, z & 15));
         }
 
         /** One step of one search. */
@@ -321,12 +325,22 @@ final class ShipTargets implements ShipsForWeapons {
         }
     }
 
-    /** All blocks aboard. Minecraft counts them for each section itself. */
+    /** Water and lava hold nothing together. A stair with water in it does. */
+    private static boolean holds(BlockState state) {
+        return !state.isAir() && !(state.getBlock() instanceof LiquidBlock) && !state.is(Blocks.BUBBLE_COLUMN);
+    }
+
+    /** All blocks aboard. Minecraft counts them for each section itself, but with the water. */
     private static int blocksOf(ServerShip ship) {
         int blocks = 0;
         for (ChunkPos chunk : ship.chunks()) {
             for (LevelChunkSection section : ship.host.getChunk(chunk.x, chunk.z).getSections()) {
                 blocks += section.nonEmptyBlockCount;
+                if (section.maybeHas(state -> !state.isAir() && !holds(state))) {
+                    int[] loose = new int[1];
+                    section.getStates().count((state, count) -> loose[0] += state.isAir() || holds(state) ? 0 : count);
+                    blocks -= loose[0];
+                }
             }
         }
         return blocks;
@@ -354,9 +368,10 @@ final class ShipTargets implements ShipsForWeapons {
         }
     }
 
-    /** The engine has done without these blocks already: a collision crushed them, or they were the last of a ship. */
+    /** Takes them out of the level. The engine is not told: it may have crushed them itself. */
     static void breakOff(ServerShip ship, Collection<BlockPos> gone) {
         destroy(ship, gone);
         ship.holes.addAll(gone);
+        ship.changed();
     }
 }

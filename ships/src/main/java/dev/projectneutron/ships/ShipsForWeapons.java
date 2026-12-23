@@ -45,8 +45,9 @@ public interface ShipsForWeapons {
 
         /**
          * Takes these blocks away at once. They drop nothing, but what they held falls out. The engine hears of it with its
-         * next tick. What does not fit into that waits here and goes to it in one of the next, in the same order; none is lost. What this cuts off from the ship is lost at the start of the
-         * next tick; for now no part flies on as a ship of its own. A piece of more than a tenth of the ship stays on it.
+         * next tick. What does not fit into that waits here and goes to it in one of the next, in the same order; none is lost.
+         * What this cuts off from the ship is lost at the start of the next tick; for now no part flies on as a ship of its own.
+         * A piece of more than a tenth of the ship stays on it.
          */
         void shootAway(Collection<BlockPos> hostBlocks);
 

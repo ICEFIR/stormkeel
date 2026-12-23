@@ -36,7 +36,7 @@ public final class ServerShip {
     public final ResourceKey<Level> world;
     public final ShipHostLevel host;
     ShipMotion motion;
-    /** Where blocks were shot away since the last step, which looks for what that has cut off. */
+    /** Where blocks were shot away since the last step, which looks for what that has cut off. Saved, for it may not come to that. */
     final Set<BlockPos> holes = new LinkedHashSet<>();
     /** Whether all of its plot is there. */
     boolean loaded;
@@ -54,23 +54,30 @@ public final class ServerShip {
     /** Entities aboard, by id, that each watcher with all chunks has not been told of yet. */
     final Map<ServerPlayer, Deque<Integer>> unpaired = new HashMap<>();
     final ShipRelayPlayer relay;
+    private final Runnable onChange;
     /** Poses of the last ticks: what a client shows, and acts on, is a little old. */
     private final NavigableMap<Long, ShipPose> recentPoses = new TreeMap<>();
     private ShipPose pose;
     private ShipPose previousPose;
 
-    ServerShip(int id, BlockPos origin, Vec3i size, ResourceKey<Level> world, ShipHostLevel host, ShipPose pose, long tick, Runnable onCargo) {
+    ServerShip(int id, BlockPos origin, Vec3i size, ResourceKey<Level> world, ShipHostLevel host, ShipPose pose, long tick, Runnable onChange) {
         this.id = id;
         this.origin = origin;
         this.size = size;
         this.world = world;
         this.host = host;
         this.motion = ShipMotion.standing(pose);
-        this.cargo = new CargoLedger(this, onCargo);
+        this.cargo = new CargoLedger(this, onChange);
+        this.onChange = onChange;
         this.relay = new ShipRelayPlayer(this);
         this.pose = pose;
         this.previousPose = pose;
         recentPoses.put(tick, pose);
+    }
+
+    /** What is saved of it beside its blocks is no longer up to date. */
+    void changed() {
+        onChange.run();
     }
 
     void advance(long tick) {
