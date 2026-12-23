@@ -1,0 +1,11 @@
+{
+  "parent": "minecraft:block/block",
+  "render_type": "minecraft:translucent",
+  "loader": "neoforge:obj",
+  "shade_quads": false,
+  "model": "neutron:models/block/diagonal_glass.obj",
+  "textures": {
+    "slant": "neutron:block/faeglass",
+    "particle": "neutron:block/faeglass"
+  }
+}

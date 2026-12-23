@@ -68,7 +68,7 @@ public record PictureModel(int blocks, int light, @Nullable BlockModel shape) im
     }
 
     /** Which way a texture's right and down run across a side, as on any full block. */
-    private static Direction right(Direction side) {
+    static Direction right(Direction side) {
         return switch (side) {
             case NORTH -> Direction.WEST;
             case WEST -> Direction.SOUTH;
@@ -77,12 +77,12 @@ public record PictureModel(int blocks, int light, @Nullable BlockModel shape) im
         };
     }
 
-    private static Direction down(Direction side) {
+    static Direction down(Direction side) {
         return side == Direction.UP ? Direction.SOUTH : side == Direction.DOWN ? Direction.NORTH : Direction.DOWN;
     }
 
     /** The block's place along a way, counted within the picture. */
-    private static int along(Direction way, BlockPos pos, int blocks) {
+    static int along(Direction way, BlockPos pos, int blocks) {
         Vec3i n = way.getNormal();
         return Math.floorMod(n.getX() * pos.getX() + n.getY() * pos.getY() + n.getZ() * pos.getZ(), blocks);
     }

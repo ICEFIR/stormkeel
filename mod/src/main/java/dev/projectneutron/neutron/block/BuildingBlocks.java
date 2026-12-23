@@ -116,7 +116,7 @@ public final class BuildingBlocks {
     public static final DeferredBlock<HoneyglassBlock> HONEYGLASS =
         add("honeyglass", HoneyglassBlock::new, () -> glass(MapColor.COLOR_ORANGE).lightLevel(s -> 8));
     public static final DeferredBlock<HoneyglassBlock> QUENCHGLASS =
-        add("quenchglass", HoneyglassBlock::new, () -> glass(MapColor.COLOR_CYAN).lightLevel(s -> 5));
+        add("quenchglass", QuenchglassBlock::new, () -> glass(MapColor.COLOR_BLACK));
     public static final DeferredBlock<TransparentBlock> AMBERGLASS = add("amberglass", TransparentBlock::new, () -> glass(MapColor.COLOR_ORANGE).lightLevel(s -> 6));
     public static final DeferredBlock<TransparentBlock> CLEARGLASS = add("clearglass", TransparentBlock::new, () -> glass(MapColor.NONE));
     public static final DeferredBlock<GunShellBlock> GUN_SHELL = add("gun_shell", GunShellBlock::new, () -> metal(MapColor.COLOR_BLACK, 4, 9).noOcclusion());
@@ -140,6 +140,7 @@ public final class BuildingBlocks {
         add("rune_inlay", RuneInlayBlock::new, BuildingBlocks::inlaidRune);
     public static final DeferredBlock<RuneInlayBlock> EMBER_LINE = add("ember_line", RuneInlayBlock::new, BuildingBlocks::inlaidRune);
     public static final DeferredBlock<Block> HEARTH_WINDOW = block("hearth_window", BuildingBlocks::hearth);
+    public static final DeferredBlock<LanternGlassBlock> LANTERN_GLASS = add("lantern_glass", LanternGlassBlock::new, () -> glass(MapColor.COLOR_ORANGE).lightLevel(s -> 13));
     public static final DeferredBlock<Block> WHITE_CERAMIC = block("white_ceramic", BuildingBlocks::ceramic);
     public static final DeferredBlock<Block> PEARL = block("pearl", BuildingBlocks::ceramic);
     public static final DeferredBlock<RotatedPillarBlock> GILDED_CERAMIC = add("gilded_ceramic", RotatedPillarBlock::new, BuildingBlocks::ceramic);
@@ -153,6 +154,7 @@ public final class BuildingBlocks {
     public static final DeferredBlock<GalleryWindow> GALLERY_WINDOW = add("gallery_window", GalleryWindow::new, () -> dusk().lightLevel(s -> 6));
     public static final DeferredBlock<CrystalPanelBlock> CRYSTAL_PANEL = add("crystal_panel", CrystalPanelBlock::new, BuildingBlocks::crystal);
     public static final DeferredBlock<PetalGlassBlock> PETAL_GLASS = add("petal_glass", PetalGlassBlock::new, BuildingBlocks::petal);
+    public static final DeferredBlock<WindowGlass.Full> FAEGLASS = add("faeglass", p -> new WindowGlass.Full("faeglass", p), () -> glass(MapColor.NONE));
     public static final DeferredBlock<PetalGlassPanelBlock> PETAL_GLASS_PANEL = add("petal_glass_panel", PetalGlassPanelBlock::new, BuildingBlocks::petal);
     public static final DeferredBlock<PetalGlassVeinBlock> PETAL_GLASS_VEIN = add("petal_glass_vein", PetalGlassVeinBlock::new, BuildingBlocks::petal);
     public static final DeferredBlock<CrystalWindowBlock> CRYSTAL_WINDOW =
@@ -175,6 +177,9 @@ public final class BuildingBlocks {
     public static final DeferredBlock<Fitting.Hinge> PETAL_HINGE = add("petal_hinge", Fitting.Hinge::new, () -> gold().noOcclusion());
     public static final DeferredBlock<Block> BLOSSOM_LAMP =
         block("blossom_lamp", () -> Properties.of().mapColor(MapColor.COLOR_LIGHT_BLUE).strength(0.8f).sound(SoundType.GLASS).lightLevel(s -> 15));
+
+    /** Heavy plates of the old dwarven guns: each comes as a block and as a slope. */
+    public static final List<String> GUN_METALS = List.of("dark_iron", "dark_bronze", "worn_iron", "old_bronze");
 
     public static final DeferredBlock<Block> BRASS_PLATE = block("brass_plate", BuildingBlocks::brass);
     public static final DeferredBlock<ForgedSteelBlock> FORGED_STEEL = add("forged_steel", ForgedSteelBlock::new, BuildingBlocks::iron);
@@ -207,6 +212,11 @@ public final class BuildingBlocks {
         add("fishing_net", FishingNetBlock::new, () -> Properties.of().mapColor(MapColor.WOOD).strength(0.3f).sound(SoundType.WOOL).noCollission().noOcclusion().ignitedByLava());
 
     static {
+        for (String metal : GUN_METALS) {
+            Supplier<Properties> properties = metal.endsWith("iron") ? BuildingBlocks::iron : BuildingBlocks::bronze;
+            block(metal, properties);
+            add(metal + "_slope", EvenSlopeBlock::new, properties);
+        }
         stairsAndSlab(RIVETED_IRON, BuildingBlocks::iron);
         add("riveted_iron_upright_slab", UprightSlabBlock::new, BuildingBlocks::iron);
         add("riveted_iron_wall", WallBlock::new, () -> iron().forceSolidOn());
@@ -226,7 +236,11 @@ public final class BuildingBlocks {
         add("holdstone_brick_wall", WallBlock::new, () -> holdstone().forceSolidOn());
         add("honeyglass_pane", PaneBlock::new, () -> pane(MapColor.COLOR_ORANGE).lightLevel(s -> 8));
         add("amberglass_pane", PaneBlock::new, () -> pane(MapColor.COLOR_ORANGE).lightLevel(s -> 6));
-        add("quenchglass_pane", PaneBlock::new, () -> pane(MapColor.COLOR_CYAN).lightLevel(s -> 5));
+        add("faeglass_pane", WindowGlass.Pane::new, () -> glass(MapColor.NONE));
+        add("faeglass_steep_slope", p -> new WindowGlass.Slope("faeglass", SlopeBlock.Pitch.STEEP, p), () -> glass(MapColor.NONE));
+        add("faeglass_diagonal", p -> new WindowGlass.Diagonal("faeglass", p), () -> glass(MapColor.NONE));
+        add("faeglass_shallow_slope", p -> new WindowGlass.Slope("faeglass", SlopeBlock.Pitch.SHALLOW, p), () -> glass(MapColor.NONE));
+        add("quenchglass_pane", PaneBlock::new, () -> pane(MapColor.COLOR_BLACK));
         add("hearth_window_pane", PaneBlock::new, () -> pane(MapColor.COLOR_ORANGE).lightLevel(s -> 13));
         stairsAndSlab(WHITE_CERAMIC, BuildingBlocks::ceramic);
         add("white_ceramic_upright_slab", UprightSlabBlock::new, BuildingBlocks::ceramic);
@@ -415,6 +429,32 @@ public final class BuildingBlocks {
         @Override
         protected float getShadeBrightness(BlockState state, BlockGetter level, BlockPos pos) {
             return 1.0f;
+        }
+    }
+
+    /** Tank of cooling water. The server lets it boil after a shot; one placed by hand is at rest. */
+    public static class QuenchglassBlock extends HoneyglassBlock {
+        public static final BooleanProperty BOILING = BooleanProperty.create("boiling");
+
+        QuenchglassBlock(Properties properties) {
+            super(properties);
+            registerDefaultState(defaultBlockState().setValue(BOILING, false));
+        }
+
+        /** Whether two blocks hold one body of water. Tubes that run another way are tanks of their own, with glass between: the picture of the water lies across each tube, so it could not run on. */
+        public static boolean together(BlockState one, BlockState other) {
+            return other.is(one.getBlock()) && other.getValue(AXIS) == one.getValue(AXIS);
+        }
+
+        @Override
+        protected boolean skipRendering(BlockState state, BlockState neighbor, Direction side) {
+            return neighbor.is(this) ? together(state, neighbor) : super.skipRendering(state, neighbor, side);
+        }
+
+        @Override
+        protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
+            super.createBlockStateDefinition(builder);
+            builder.add(BOILING);
         }
     }
 

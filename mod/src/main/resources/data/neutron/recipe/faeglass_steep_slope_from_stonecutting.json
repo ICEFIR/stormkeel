@@ -1,0 +1,10 @@
+{
+  "type": "minecraft:stonecutting",
+  "ingredient": {
+    "item": "neutron:faeglass"
+  },
+  "result": {
+    "id": "neutron:faeglass_steep_slope",
+    "count": 2
+  }
+}

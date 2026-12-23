@@ -13,7 +13,10 @@ import json
 from pathlib import Path
 import re
 
-from ship_parts.build_check import patch, read
+import numpy as np
+
+from ship_parts.block_grid import SLOPES
+from ship_parts.build_check import WAYS, patch, read
 
 Cell = tuple[int, int, int]
 Span = tuple[int, int]
@@ -36,10 +39,10 @@ LAMPS: dict[str, Shine] = {f"minecraft:{name}": shine for name, shine in {
     "respawn_anchor": ("charges=0", (("charges=1", 3), ("charges=2", 7), ("charges=3", 11), ("charges=4", 15))),
     "sea_pickle": ("pickles=1,waterlogged=true", (("waterlogged=false", 0), ("pickles=1", 6), ("pickles=2", 9), ("pickles=3", 12), ("pickles=4", 15)))}.items()}
 UNSURE = {"minecraft:trial_spawner", "minecraft:vault"}   # shine by what they are doing
-CLEAR = {"minecraft:glass", "neutron:honeyglass", "neutron:quenchglass", "neutron:amberglass", "neutron:clearglass", "neutron:petal_glass", "neutron:petal_glass_vein",
+CLEAR = {"minecraft:glass", "neutron:honeyglass", "neutron:quenchglass", "neutron:amberglass", "neutron:clearglass", "neutron:lantern_glass", "neutron:faeglass", "neutron:petal_glass", "neutron:petal_glass_vein",
          *(f"minecraft:{dye}_stained_glass" for dye in "white orange magenta light_blue yellow lime pink gray light_gray cyan purple blue brown green red black".split()),
          *(f"minecraft:{wax}{age}copper_grate" for wax in ("", "waxed_") for age in ("", "exposed_", "weathered_", "oxidized_"))}   # full blocks that light passes
-SHAPED = {"slab", "stairs", "upright", "steep", "shallow"}   # families whose filled sides stop light
+SHAPED = {"slab", "stairs", "upright", "steep", "shallow", "slope"}   # families whose filled sides stop light
 # What the material table does not have is told by its name, if it stands here; all else is named in the report.
 OUR_FULL = {f"neutron:{name}" for name in ("aged_bronze", "riveted_umber_bronze", "umber_bronze", "ember_plate", "rune_plate", "rune_inlay", "ember_line", "pearl", "gilded_ceramic", "vermilion_lacquer",
                                            "night_blue", "dusk_window", "crystal_window", "teal_canvas", "ochre_canvas")}
@@ -99,7 +102,7 @@ def _alike(state: str) -> str:
 @lru_cache(maxsize=None)
 def _family(state: str) -> str:
     """`cube` for what stops all light, one of `SHAPED`, or nothing."""
-    if _parts(state)[0] in CLEAR:
+    if _parts(state)[0] in CLEAR or state.startswith("neutron:faeglass_"):
         return ""
     try:
         _, kin, s = read(_alike(state))
@@ -110,10 +113,41 @@ def _family(state: str) -> str:
     return kin if kin in SHAPED else ""
 
 
+def _layers(kin: str, upper: bool) -> list[tuple[Span, Span]]:
+    """What a slope hides, seen from its end: spans from its back and in height. Eight layers that stay behind the slant, as `SlopeBlock` and `EvenSlopeBlock` have them."""
+    layers = [(2 * n, 2 * n + 2) for n in range(8)]
+    if kin == "slope":
+        return [((0, 14 - a), (16 - b, 16 - a) if upper else (a, b)) for a, b in layers]
+    reach = [(16 if (kin == "steep") != upper else 8) - b // 2 for _, b in layers]
+    return [((0, r), layer) if kin == "steep" else (layer, (0, r)) for r, layer in zip(reach, layers)]
+
+
+def _filled(state: str, axis: int, side: int) -> np.ndarray:
+    """What light finds shut on one side of a block. For a slope that is not what a body feels: its whole sides reach to the edge, and its ends stay behind the slant."""
+    _, kin, s = read(state)
+    if kin not in SLOPES or kin == "diagonal":
+        return patch(state, axis, side)
+    out, upper, (along, to) = np.zeros((16, 16), bool), s["half"] in ("upper", "top"), WAYS[s["facing"]]   # `along`: towards the back
+    outline = [(int(16 * depth), int(16 * high)) for depth, high in SLOPES[kin][upper]]
+    if axis == 2:
+        spans = [((0, max((depth for depth, high in outline if high == 16 * side), default=0)), (0, 16))]
+    elif axis == along:
+        heights = [high for depth, high in outline if depth == (0 if (to > 0) == bool(side) else 16)] or [0]
+        spans = [((0, 16), (min(heights), max(heights)))]
+    else:
+        spans = _layers(kin, upper)
+    for (a, b), (low, high) in spans:
+        out[a:b, low:high] = True
+    if axis == along:
+        return out
+    from_back = out if to < 0 else out[::-1]   # counted from the back so far
+    return from_back.T if axis == 2 and along == 1 else from_back
+
+
 @lru_cache(maxsize=None)
 def _shut(a: str, b: str, axis: int, way: int) -> bool:
     """Whether the sides of two neighbours, from `a` to `b`, together leave no gap."""
-    sides = [patch(_alike(s), axis, side) for s, side in ((a, int(way > 0)), (b, int(way < 0))) if s and _family(s) in SHAPED]
+    sides = [_filled(_alike(s), axis, side) for s, side in ((a, int(way > 0)), (b, int(way < 0))) if s and _family(s) in SHAPED]
     return bool(sides) and bool((sides[0] | sides[-1]).all())
 
 

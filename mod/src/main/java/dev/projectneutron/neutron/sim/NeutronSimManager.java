@@ -1,15 +1,11 @@
 package dev.projectneutron.neutron.sim;
 
 import dev.projectneutron.neutron.NeutronConfig;
-import dev.projectneutron.neutron.NeutronMod;
-import dev.projectneutron.neutron.block.ShieldProjectorBlockEntity;
-import dev.projectneutron.neutron.block.ViscousTurbineBlockEntity;
-import dev.projectneutron.neutron.compat.SubLevelAdapter;
+import dev.projectneutron.neutron.Neutron;
+import dev.projectneutron.neutron.compat.Ships;
 import dev.projectneutron.neutron.net.NetworkBudgetManager;
-import dev.projectneutron.neutron.net.NeutronBattleSnapshotPayload;
 import dev.projectneutron.neutron.net.NeutronFlightsPayload;
 import dev.projectneutron.neutron.net.NeutronShieldsPayload;
-import dev.projectneutron.neutron.net.NeutronShipIdsPayload;
 import dev.projectneutron.neutron.net.NeutronSimEventsPayload;
 import dev.projectneutron.neutron.net.PlayerSyncState;
 import dev.projectneutron.neutron.net.ShieldSync;
@@ -49,8 +45,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -58,6 +52,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.BiConsumer;
 import java.util.function.LongPredicate;
 import java.util.function.Supplier;
 import java.util.zip.ZipException;
@@ -103,16 +98,11 @@ public final class NeutronSimManager {
     private final List<NeutronSimEventsPayload.VfxCueDto> tickVfxStaging = new ArrayList<>(64);
     private final List<NativeSimBridge.SimEvent> lastTickEvents = new ArrayList<>(64);
 
-    /**
-     * Loaded blocks with synced state and the anchor each had when it was added. The anchor names the owning ship, so
-     * a block stays that ship's until it is removed, whoever takes over its plot.
-     */
     private final ShieldSystem shields = new ShieldSystem(this);
     private final FlightSystem flights = new FlightSystem(this);
-    private final Map<ViscousTurbineBlockEntity, SubLevelAdapter.Anchor> turbines = new LinkedHashMap<>();
     private final Map<ResourceKey<Level>, List<NeutronSimEventsPayload.AudioCueDto>> soundsToPlay = new HashMap<>();
-    /** Dimensions whose snapshot changed since the last tick. */
-    private final Set<ResourceKey<Level>> staleSnapshots = new HashSet<>();
+    /** What else players are told of in every tick. */
+    private final List<BiConsumer<ServerPlayer, PlayerSyncState>> alsoTold = new ArrayList<>();
     private final Map<UUID, PlayerSyncState> playerSync = new HashMap<>();
     private final Map<UUID, Long> playerLastInteractTick = new HashMap<>();
 
@@ -177,17 +167,17 @@ public final class NeutronSimManager {
     }
 
     /** A projector was loaded, tuned, or got another speed. */
-    public void updateShield(ShieldProjectorBlockEntity projector) {
-        shields.update(projector);
+    public void updateShield(ShieldSource source) {
+        shields.update(source);
     }
 
-    public void removeShield(ShieldProjectorBlockEntity projector) {
-        shields.remove(projector);
+    public void removeShield(ShieldSource source) {
+        shields.remove(source);
     }
 
     /** Whether the server already holds as many shields as it can. */
-    public boolean isShieldRefused(ShieldProjectorBlockEntity projector) {
-        return shields.isRefused(projector);
+    public boolean isShieldRefused(ShieldSource source) {
+        return shields.isRefused(source);
     }
 
     /**
@@ -227,8 +217,18 @@ public final class NeutronSimManager {
         flights.cancel(launch);
     }
 
+    /** What happened to rounds in the air in this tick that somebody at this place can see. */
+    public NeutronFlightsPayload flightNews(ResourceKey<Level> dimension, Vec3 eye) {
+        return flights.newsFor(dimension, eye);
+    }
+
     public int roundsInTheAir() {
         return flights.inTheAir();
+    }
+
+    /** What the search for bodies in the way of rounds did in the last tick. */
+    public FlightWork lastFlightWork() {
+        return flights.lastWork();
     }
 
     /** The microseconds that rounds in the air took in the last tick, without the part of Rust. */
@@ -239,14 +239,14 @@ public final class NeutronSimManager {
     /** Lets everybody near hear one of our sounds, by its number in {@link NativeSimBridge}, at a place in the world. */
     public void sound(ServerLevel level, int sound, Vec3 at, float gain, float pitch) {
         soundsToPlay.computeIfAbsent(level.dimension(), d -> new ArrayList<>()).add(new NeutronSimEventsPayload.AudioCueDto(
-            sound, NativeSimBridge.AUDIO_PRIORITY_P1_COMBAT, NativeSimBridge.EMPIRE_INDEPENDENT, SubLevelAdapter.MAIN_WORLD_SUBLEVEL_ID,
+            sound, NativeSimBridge.AUDIO_PRIORITY_P1_COMBAT, NativeSimBridge.EMPIRE_INDEPENDENT, Ships.GROUND,
             (float) at.x, (float) at.y, (float) at.z, gain, pitch, 0.0f, 0
         ));
     }
 
     /** Gives a projector the exact strength and waits of its shield, for a save. */
-    public void keepExactShield(ShieldProjectorBlockEntity projector) {
-        shields.keepExact(projector);
+    public void keepExactShield(ShieldSource source) {
+        shields.keepExact(source);
     }
 
     /** Explosions that asked shields in the last tick, and the microseconds that everything about shields took in it. */
@@ -357,40 +357,9 @@ public final class NeutronSimManager {
         }
     }
 
-    public void trackTurbine(ViscousTurbineBlockEntity turbine) {
-        track(turbines, turbine);
-    }
-
-    public void untrackTurbine(ViscousTurbineBlockEntity turbine) {
-        untrack(turbines, turbine);
-    }
-
     /** Drop everything tracked for a ship that is being removed or unloaded. */
     public void releaseShip(long shipId) {
         shields.releaseShip(shipId);
-        turbines.entrySet().removeIf(entry -> {
-            boolean released = entry.getValue().subLevelId() == shipId;
-            if (released) {
-                staleSnapshots.add(entry.getKey().getLevel().dimension());
-            }
-            return released;
-        });
-    }
-
-    private <T extends BlockEntity> void track(Map<T, SubLevelAdapter.Anchor> tracked, T blockEntity) {
-        if (blockEntity.getLevel() instanceof ServerLevel level) {
-            SubLevelAdapter.Anchor anchor = SubLevelAdapter.anchorOf(level, blockEntity);
-            if (anchor != null) {
-                tracked.put(blockEntity, anchor);
-                staleSnapshots.add(level.dimension());
-            }
-        }
-    }
-
-    private void untrack(Map<? extends BlockEntity, SubLevelAdapter.Anchor> tracked, BlockEntity blockEntity) {
-        if (tracked.remove(blockEntity) != null) {
-            staleSnapshots.add(blockEntity.getLevel().dimension());
-        }
     }
 
     public int ensureCanonicalShipRegistered(long subLevelId, int empireStyle) {
@@ -423,12 +392,12 @@ public final class NeutronSimManager {
         NativeSimBridge.WorldState state = bridge.worldState();
         serverTickCounter = state.tick();
         registeredCanonicalShips = state.ships();
-        NeutronMod.LOGGER.info(
+        Neutron.LOGGER.info(
             "Simulation runs from tick {} with {} ships, hash {} (ABI v{})",
             state.tick(), state.ships(), Long.toHexString(state.hash()), NativeSimBridge.ABI_VERSION
         );
         // Register default canonical flagship graph slot 0 for immediate drydock/damage testing.
-        ensureCanonicalShipRegistered(SubLevelAdapter.MAIN_WORLD_SUBLEVEL_ID, 0);
+        ensureCanonicalShipRegistered(Ships.GROUND, 0);
     }
 
     /** Why a server would not start with this world, or `null` if it would. Lets go of a refused world, so that its folder is free. */
@@ -474,7 +443,7 @@ public final class NeutronSimManager {
             if (stored != null) {
                 throw new Refused(file, Reason.NO_LIBRARY, e);
             }
-            NeutronMod.LOGGER.error("The native simulation cannot start; this new world runs without it", e);
+            Neutron.LOGGER.error("The native simulation cannot start; this new world runs without it", e);
             return null;
         }
         try {
@@ -565,7 +534,6 @@ public final class NeutronSimManager {
             sendCues(level);
         }
         soundsToPlay.clear();
-        staleSnapshots.clear();
         shields.endSync();
         flights.endSync();
     }
@@ -573,7 +541,7 @@ public final class NeutronSimManager {
     /** One tick with somebody on the server. The next step moves the living world if an hour is full. */
     void tickWorldClock(int speedPercent) {
         if (worldClock.tick(speedPercent) && !bridge.queueStepMacroHours(nextTag(), 1)) {
-            NeutronMod.LOGGER.warn("An hour of the living world was lost: too many commands in one tick");
+            Neutron.LOGGER.warn("An hour of the living world was lost: too many commands in one tick");
         }
     }
 
@@ -587,94 +555,65 @@ public final class NeutronSimManager {
         playerSync.put(event.getEntity().getUUID(), new PlayerSyncState());
     }
 
+    /**
+     * For other parts of a mod that tell players something: is asked for each player in every tick, right after they were told
+     * of their ships. It may only speak of ships they know, and has to {@link PlayerSyncState#spend} what it sends.
+     */
+    public void tellPlayersToo(BiConsumer<ServerPlayer, PlayerSyncState> teller) {
+        alsoTold.add(teller);
+    }
+
     private PlayerSyncState syncStateOf(UUID player) {
         return playerSync.computeIfAbsent(player, id -> new PlayerSyncState());
     }
 
-    /** Start a player's tick: first the ships they track, then the snapshot of those ships if it changed. */
+    /** Start a player's tick: first the ships they track, then what there is to tell of them. */
     private void syncPlayer(ServerPlayer player) {
         PlayerSyncState sync = syncStateOf(player.getUUID());
         sync.beginTick(DEFAULT_PLAYER_BYTES_PER_TICK);
-        sendShipIds(player, sync.syncShips(SubLevelAdapter.shipsTrackedBy(player)));
+        introduce(player, sync.syncShips(Ships.get().seenBy(player)));
 
         ResourceKey<Level> dimension = player.level().dimension();
-        if (sync.needsSnapshot(dimension) || staleSnapshots.contains(dimension)) {
-            NeutronBattleSnapshotPayload snapshot = buildDimensionSnapshot(dimension, sync::knows);
-            if (sync.updateSnapshot(snapshot)) {
-                PacketDistributor.sendToPlayer(player, snapshot);
-            }
+        alsoTold.forEach(teller -> teller.accept(player, sync));
+        NeutronShieldsPayload shieldNews = shieldNews(sync, dimension, player.getEyePosition());
+        if (shieldNews != null) {
+            sync.spend(shieldNews.wireBytes());
+            PacketDistributor.sendToPlayer(player, shieldNews);
         }
-        syncShields(player, sync, dimension);
-        NeutronFlightsPayload flown = flights.newsFor(dimension, player.getEyePosition()).within(sync.remainingBytes() * 3 / 4, player.getEyePosition());
+        NeutronFlightsPayload flown = flightNews(dimension, player.getEyePosition()).within(sync.remainingBytes() * 3 / 4, player.getEyePosition());
         if (!flown.isEmpty()) {
             sync.spend(flown.wireBytes());
             PacketDistributor.sendToPlayer(player, flown);
         }
     }
 
-    /** Breaks first, the rest as far as this tick's bytes go. A quarter stays free for sounds and sparks. */
-    private void syncShields(ServerPlayer player, PlayerSyncState sync, ResourceKey<Level> dimension) {
+    /**
+     * What a player who looks from there has to be told about shields now, or null. Breaks first, the rest as far as this tick's
+     * bytes go. A quarter stays free for sounds and sparks.
+     */
+    public @Nullable NeutronShieldsPayload shieldNews(PlayerSyncState sync, ResourceKey<Level> dimension, Vec3 eye) {
         ShieldSync told = sync.shields();
-        if (sync.needsShields(dimension) || shields.isStale(dimension)) {
-            told.see(shields.domes(dimension, sync::knows));
+        if (sync.needsShields(dimension, eye) || shields.isStale(dimension)) {
+            told.see(shields.domes(dimension, sync::knows, eye));
         }
-        shields.eachNews(dimension, told::changed);
-        NeutronShieldsPayload next = told.next(sync.remainingBytes() * 3 / 4, shields::dome);
-        if (next != null) {
-            sync.spend(next.wireBytes());
-            PacketDistributor.sendToPlayer(player, next);
-        }
+        shields.eachNews(dimension, eye, told::changed, told::hit);
+        return told.next(sync.remainingBytes() * 3 / 4, shields::dome);
     }
 
-    /** Raised shields in a dimension, on terrain and on the ships that pass the filter. */
+    /** Raised shields in a dimension, on terrain and on the ships that pass the filter, however far off. */
     public List<NeutronShieldsPayload.Dome> shieldDomes(ResourceKey<Level> dimension, LongPredicate visibleShips) {
-        return shields.domes(dimension, visibleShips);
+        return shields.domes(dimension, visibleShips, null);
     }
 
-    private static void sendShipIds(ServerPlayer player, NeutronShipIdsPayload payload) {
-        if (!payload.isEmpty()) {
-            PacketDistributor.sendToPlayer(player, payload);
+    private static void introduce(ServerPlayer player, PlayerSyncState.ShipNews news) {
+        if (!news.isEmpty()) {
+            Ships.get().introduce(player, news.more(), news.noLonger());
         }
-    }
-
-    /** Drydock holograms in a dimension, on terrain and on the ships that pass the filter. */
-    public NeutronBattleSnapshotPayload buildDimensionSnapshot(ResourceKey<Level> dimension, LongPredicate visibleShips) {
-        List<NeutronBattleSnapshotPayload.DrydockHoloDto> holos = new ArrayList<>();
-        for (Map.Entry<ViscousTurbineBlockEntity, SubLevelAdapter.Anchor> entry : turbines.entrySet()) {
-            if (holos.size() >= NeutronBattleSnapshotPayload.MAX_DRYDOCK_HOLOS) {
-                break;
-            }
-            SubLevelAdapter.Anchor anchor = entry.getValue();
-            ViscousTurbineBlockEntity.DrydockHolo holo = entry.getKey().drydockHolo();
-            if (holo == null
-                || !entry.getKey().getLevel().dimension().equals(dimension)
-                || !visibleShips.test(anchor.subLevelId())) {
-                continue;
-            }
-            BlockPos p = anchor.localPos();
-            holos.add(new NeutronBattleSnapshotPayload.DrydockHoloDto(
-                anchor.subLevelId(),
-                p.getX() + 0.5f,
-                p.getY() + 0.5f,
-                p.getZ() + 0.5f,
-                holo.progressFrac(),
-                holo.empireStyle()
-            ));
-        }
-        return new NeutronBattleSnapshotPayload(serverTickCounter, true, holos);
     }
 
     /** Loaded projectors with a raised shield. */
     public int trackedShieldCount() {
         return shields.count();
-    }
-
-    public int trackedTurbineCount() {
-        return turbines.size();
-    }
-
-    public int trackedDrydockCount() {
-        return (int) turbines.keySet().stream().filter(turbine -> turbine.drydockHolo() != null).count();
     }
 
     public void onPlayerLoggedOut(PlayerEvent.PlayerLoggedOutEvent event) {
@@ -697,13 +636,13 @@ public final class NeutronSimManager {
      */
     public List<NativeSimBridge.SimEvent> executeCommandBatch(
         ServerLevel targetLevel,
-        SubLevelAdapter.Anchor origin,
+        Ships.Spot origin,
         java.util.function.Consumer<NativeSimBridge> commandWriter
     ) {
         if (bridge == null || targetLevel == null) {
             return List.of();
         }
-        BlockPos at = origin.localPos();
+        BlockPos at = origin.block();
         bridge.begin();
         try {
             return executeCommandBatch(targetLevel, origin, at, commandWriter);
@@ -713,10 +652,10 @@ public final class NeutronSimManager {
     }
 
     private List<NativeSimBridge.SimEvent> executeCommandBatch(
-        ServerLevel targetLevel, SubLevelAdapter.Anchor origin, BlockPos at, java.util.function.Consumer<NativeSimBridge> commandWriter
+        ServerLevel targetLevel, Ships.Spot origin, BlockPos at, java.util.function.Consumer<NativeSimBridge> commandWriter
     ) {
         shields.queueChanges(bridge);
-        bridge.queueSetEffectOrigin(origin.subLevelId(), at.getX() + 0.5f, at.getY() + 0.5f, at.getZ() + 0.5f);
+        bridge.queueSetEffectOrigin(origin.ship(), at.getX() + 0.5f, at.getY() + 0.5f, at.getZ() + 0.5f);
         commandWriter.accept(bridge);
         stepAndDispatch(targetLevel, 0.0f, NativeSimBridge.FLAG_COMMANDS_ONLY);
         return List.copyOf(lastTickEvents);
@@ -766,7 +705,7 @@ public final class NeutronSimManager {
         }
 
         if (lastSummary.statusCode() == NativeSimBridge.STATUS_EVENT_OVERFLOW) {
-            NeutronMod.LOGGER.warn("The simulation had more to tell than fits into one answer; what shields decided came first and is whole");
+            Neutron.LOGGER.warn("The simulation had more to tell than fits into one answer; what shields decided came first and is whole");
         }
         sendCues(targetLevel);
     }
@@ -797,7 +736,7 @@ public final class NeutronSimManager {
             }
         }
         if (!critical.isEmpty() || !other.isEmpty()) {
-            sendShipIds(player, sync.introduceShips(critical, other, SubLevelAdapter.shipsTrackedBy(player)));
+            introduce(player, sync.introduceShips(critical, other, Ships.get().seenBy(player)));
         }
 
         BudgetedBatch batch = buildBudgetedBatch(
@@ -898,7 +837,7 @@ public final class NeutronSimManager {
             try {
                 bridge.close();
             } catch (Throwable t) {
-                NeutronMod.LOGGER.warn("Error closing NativeSimBridge", t);
+                Neutron.LOGGER.warn("Error closing NativeSimBridge", t);
             }
             bridge = null;
         }
@@ -908,7 +847,7 @@ public final class NeutronSimManager {
     void close() {
         if (bridge != null) {
             NativeSimBridge.WorldState state = bridge.worldState();
-            NeutronMod.LOGGER.info(
+            Neutron.LOGGER.info(
                 "Simulation ends at tick {} with {} ships, hash {}", state.tick(), state.ships(), Long.toHexString(state.hash())
             );
         }
@@ -926,8 +865,6 @@ public final class NeutronSimManager {
         shields.clear();
         flights.clear();
         soundsToPlay.clear();
-        turbines.clear();
-        staleSnapshots.clear();
         playerLastInteractTick.clear();
     }
 }

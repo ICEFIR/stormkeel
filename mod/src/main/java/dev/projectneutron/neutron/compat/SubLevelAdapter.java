@@ -14,6 +14,8 @@ import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import dev.ryanhcode.sable.sublevel.SubLevel;
 import dev.ryanhcode.sable.sublevel.plot.LevelPlot;
 import dev.ryanhcode.sable.sublevel.storage.SubLevelRemovalReason;
+import it.unimi.dsi.fastutil.longs.LongArrayList;
+import it.unimi.dsi.fastutil.longs.LongList;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
@@ -203,8 +205,21 @@ public final class SubLevelAdapter {
         if (subLevel == null) {
             return null;
         }
-        Pose3dc pose = subLevel instanceof ClientSubLevelAccess client ? client.renderPose() : subLevel.logicalPose();
-        return pose.transformPosition(toPlotPos(subLevel, localPos));
+        return poseNow(subLevel).transformPosition(toPlotPos(subLevel, localPos));
+    }
+
+    /** As it is drawn on a client, and as physics has it on the server. */
+    private static Pose3dc poseNow(SubLevel subLevel) {
+        return subLevel instanceof ClientSubLevelAccess client ? client.renderPose() : subLevel.logicalPose();
+    }
+
+    /** Whether a ship is drawn as large as its blocks are, by the same measure as in {@link #posesOf}. True for the ground; false if it is not there. */
+    public static boolean isTrueToSize(Level level, long subLevelId) {
+        return subLevelId == MAIN_WORLD_SUBLEVEL_ID || resolve(level, subLevelId) instanceof SubLevel subLevel && isTrueToSize(poseNow(subLevel));
+    }
+
+    static boolean isTrueToSize(Pose3dc pose) {
+        return pose.scale().equals(new Vector3d(1.0), 1.0e-9);
     }
 
     /** Where the block stored at {@code levelPos} is seen in the world: its lower corner, and how its ship is turned. Render thread. */
@@ -236,6 +251,8 @@ public final class SubLevelAdapter {
         /** So far may a straight piece be from the arc it stands for, in blocks. */
         private static final double PIECE_ERROR = 0.01;
         private static final int MAX_PIECES = 64;
+        /** Boxes this close touch: Minecraft says no if they only share a face, and rounding may part them. */
+        private static final double TOUCH = 1.0e-3;
         private static final Motion REST = new Motion(null, null, Vec3.ZERO);
 
         private final @Nullable Pose3dc now;
@@ -282,6 +299,35 @@ public final class SubLevelAdapter {
             return now.transformPositionInverse(new Vec3(arm.x, arm.y, arm.z)).subtract(plot);
         }
 
+        /** Null if the ship is scaled. */
+        @Nullable Poses poses() {
+            if (!isTrueToSize(now)) {
+                return null;
+            }
+            Vec3 middle = new Vec3(now.rotationPoint().x(), now.rotationPoint().y(), now.rotationPoint().z());
+            Quaterniond start = new Quaterniond(now.orientation()).normalize();
+            return new Poses(
+                new ShipPose(new Vec3(pivot.x, pivot.y, pivot.z), start, middle),
+                new ShipPose(
+                    new Vec3(pivot.x + drift.x, pivot.y + drift.y, pivot.z + drift.z),
+                    new Quaterniond().rotationAxis(angle, axis.x, axis.y, axis.z).mul(start), middle
+                )
+            );
+        }
+
+        /** So far at most does anything within these bounds in the world get in one tick. */
+        double reach(AABB bounds) {
+            double x = Math.max(Math.abs(bounds.minX - pivot.x), Math.abs(bounds.maxX - pivot.x));
+            double y = Math.max(Math.abs(bounds.minY - pivot.y), Math.abs(bounds.maxY - pivot.y));
+            double z = Math.max(Math.abs(bounds.minZ - pivot.z), Math.abs(bounds.maxZ - pivot.z));
+            return drift.length() + angle * Math.sqrt(x * x + y * y + z * z);
+        }
+
+        /** Whether anything within these bounds may touch the box in this tick, if only with its face. The way counts twice, in case the bounds are still those of the tick before. */
+        boolean mayTouch(AABB bounds, AABB box) {
+            return bounds.inflate(2.0 * reach(bounds) + TOUCH).intersects(box);
+        }
+
         /** Into how many straight pieces the way of this point is cut: one, unless it swings about the axis. */
         public int pieces(Vec3 local) {
             if (angle == 0.0) {
@@ -300,6 +346,32 @@ public final class SubLevelAdapter {
             double far = Math.max(pivot.distance(start.x, start.y, start.z), pivot.distance(end.x, end.y, end.z)) + drift.length();
             return angle * angle / 8.0 * far + angle * start.distanceTo(end) / 2.0;
         }
+    }
+
+    /** A ship at the beginning of a tick and at its end, which is foreseen: it goes on as in the tick before, see {@link Motion}. */
+    public record Poses(ShipPose before, ShipPose now) {}
+
+    /**
+     * One ship over the tick that begins. Null if it is not loaded, and for the ground. A ship drawn larger or smaller than it is
+     * counts as not loaded, as a {@link ShipPose} has no scale: for whoever asks here shells fly through it and its shields stop nothing.
+     */
+    public static @Nullable Poses posesOf(ServerLevel level, long subLevelId) {
+        Motion motion = subLevelId == MAIN_WORLD_SUBLEVEL_ID ? null : motionOf(level, subLevelId);
+        return motion == null ? null : motion.poses();
+    }
+
+    /** Ids of the loaded ships that touch this box in the world at some time in the tick that begins. It may name one too many. */
+    public static LongList shipsNear(ServerLevel level, AABB world) {
+        LongList near = new LongArrayList();
+        for (ServerSubLevel subLevel : SubLevelContainer.getContainer(level).getAllSubLevels()) {
+            if (!subLevel.isRemoved()) {
+                Motion motion = new Motion(subLevel.logicalPose(), subLevel.lastPose(), Vec3.ZERO);
+                if (motion.mayTouch(subLevel.boundingBox().toMojang(), world)) {
+                    near.add(idOf(level, subLevel));
+                }
+            }
+        }
+        return near;
     }
 
     /** Null if the ship is not loaded. */

@@ -264,5 +264,22 @@
   "block.neutron.wide_blue_light_band": "Wide Blue Light Band",
   "block.neutron.forged_dark_brass": "Forged Dark Brass",
   "block.neutron.bolted_steel": "Bolted Steel",
-  "block.neutron.dark_brass_strake": "Dark Brass Strake"
+  "block.neutron.dark_brass_strake": "Dark Brass Strake",
+  "block.neutron.shield_projector.fae": "Fae Shield Projector",
+  "block.neutron.shield_projector.human": "Human Shield Projector",
+  "block.neutron.shield_projector.dwarf": "Dwarven Shield Projector",
+  "block.neutron.faeglass": "Fae Glass",
+  "block.neutron.faeglass_steep_slope": "Fae Glass Steep Slope",
+  "block.neutron.faeglass_shallow_slope": "Fae Glass Shallow Slope",
+  "block.neutron.faeglass_diagonal": "Fae Glass Diagonal",
+  "block.neutron.lantern_glass": "Lantern Glass",
+  "block.neutron.dark_iron": "Dark Iron",
+  "block.neutron.dark_iron_slope": "Dark Iron Slope",
+  "block.neutron.dark_bronze": "Dark Bronze",
+  "block.neutron.dark_bronze_slope": "Dark Bronze Slope",
+  "block.neutron.worn_iron": "Worn Iron",
+  "block.neutron.worn_iron_slope": "Worn Iron Slope",
+  "block.neutron.old_bronze": "Old Bronze",
+  "block.neutron.old_bronze_slope": "Old Bronze Slope",
+  "block.neutron.faeglass_pane": "Fae Glass Pane"
 }

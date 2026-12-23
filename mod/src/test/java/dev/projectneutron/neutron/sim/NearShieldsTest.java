@@ -18,10 +18,10 @@ class NearShieldsTest {
     /** As many shields as a server can hold, all on one way: never too many commands, and none left out up to the share it says. */
     @Test
     void aWayWithEveryShieldThereIsStillGoesOn() {
-        NearShields near = new NearShields(RADIUS, 512);
+        NearShields near = new NearShields(512);
         near.clear();
         for (int i = 0; i < 4096; i++) {
-            near.add(i, at(10.0 + 25.0 * i / 4096.0));
+            near.add(i, RADIUS, at(10.0 + 25.0 * i / 4096.0));
         }
         double to = near.choose(1.0);
         assertEquals(512, near.commands());
@@ -34,24 +34,37 @@ class NearShieldsTest {
 
     @Test
     void whatIsBehindOrBesideDoesNotCount() {
-        NearShields near = new NearShields(RADIUS, 512);
+        NearShields near = new NearShields(512);
         near.clear();
-        near.add(1, at(60.0));
-        near.add(2, new Vec3[] {new Vec3(-20.0, 9.0, 0.0), new Vec3(20.0, 9.0, 0.0)});
-        near.add(3, at(30.0));
-        near.add(4, at(20.0));
+        near.add(1, RADIUS, at(60.0));
+        near.add(2, RADIUS, new Vec3[] {new Vec3(-20.0, 9.0, 0.0), new Vec3(20.0, 9.0, 0.0)});
+        near.add(3, RADIUS, at(30.0));
+        near.add(4, RADIUS, at(20.0));
         assertEquals(0.4, near.choose(0.4));
         assertEquals(4, near.all().getFirst().id());
         assertEquals(1, near.all().size());
     }
 
+    /** Each counts by its own size: passing 8 blocks beside them, a round meets the wing's wider one and not the projector's. */
+    @Test
+    void eachShieldCountsByItsOwnRadius() {
+        Vec3[] beside = {new Vec3(-20.0, 8.6, 0.0), new Vec3(20.0, 8.6, 0.0)};
+        NearShields near = new NearShields(512);
+        near.clear();
+        near.add(1, RADIUS, beside);
+        near.add(2, 9.0, beside);
+        near.choose(1.0);
+        assertEquals(1, near.all().size());
+        assertEquals(2, near.all().getFirst().id());
+    }
+
     /** More at the very beginning than there is room for: then there is no way on. */
     @Test
     void tooManyAtOnePlaceAreToldApart() {
-        NearShields near = new NearShields(RADIUS, 512);
+        NearShields near = new NearShields(512);
         near.clear();
         for (int i = 0; i < 300; i++) {
-            near.add(i, at(7.6));
+            near.add(i, RADIUS, at(7.6));
         }
         assertTrue(near.choose(1.0) < 0.0);
     }

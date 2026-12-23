@@ -1,6 +1,7 @@
 package dev.projectneutron.neutron.net;
 
 import dev.projectneutron.neutron.net.NeutronShieldsPayload.Dome;
+import dev.projectneutron.neutron.net.NeutronShieldsPayload.Hit;
 import dev.projectneutron.neutron.net.NeutronShieldsPayload.Strength;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
@@ -9,19 +10,23 @@ import it.unimi.dsi.fastutil.ints.IntLinkedOpenHashSet;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.function.IntFunction;
 
 /**
  * The shields one player has been told about, and what still has to be said. Each shield waits at most once, however
- * often it changed, and is told as it is when its turn comes: breaks first, then what is gone, new ones, other steps.
+ * often it changed, and is told as it is when its turn comes: breaks first, then what is gone, new ones, other steps, and last where they were hit, the nearest first.
  */
 public final class ShieldSync {
+    private record Candidate(Hit hit, double away) {}
+
     /** What the player was told of each shield, with the step at that time. */
     private final Int2ObjectMap<Dome> known = new Int2ObjectOpenHashMap<>();
     private final IntLinkedOpenHashSet gone = new IntLinkedOpenHashSet();
     private final IntLinkedOpenHashSet unplaced = new IntLinkedOpenHashSet();
     private final IntLinkedOpenHashSet untold = new IntLinkedOpenHashSet();
+    private final List<Candidate> hits = new ArrayList<>();
     private boolean reset;
 
     /** Another dimension: nothing the player knows is there. */
@@ -30,6 +35,7 @@ public final class ShieldSync {
         gone.clear();
         unplaced.clear();
         untold.clear();
+        hits.clear();
         reset = true;
     }
 
@@ -58,12 +64,26 @@ public final class ShieldSync {
     }
 
     /**
+     * Told with the next message or never: a hit is only worth seeing at once.
+     *
+     * @param away how far the player is from the shield, below 0 inside it. If not all find room, the nearest do.
+     */
+    public void hit(Hit hit, double away) {
+        if (away < NeutronShieldsPayload.SEEN_FROM && known.containsKey(hit.id())) {
+            hits.add(new Candidate(hit, away));
+        }
+    }
+
+    /**
      * As much as fits into this many bytes; null if there is nothing to say or no room for it.
      *
      * @param now a shield as it is now, or null if it is no more
      */
     public @Nullable NeutronShieldsPayload next(int bytes, IntFunction<@Nullable Dome> now) {
-        if (!reset && gone.isEmpty() && unplaced.isEmpty() && untold.isEmpty()) {
+        hits.sort(Comparator.comparingDouble(Candidate::away));
+        List<Hit> hitsNow = new ArrayList<>(hits.stream().map(Candidate::hit).toList());
+        hits.clear();
+        if (!reset && gone.isEmpty() && unplaced.isEmpty() && untold.isEmpty() && hitsNow.isEmpty()) {
             return null;
         }
         int[] left = {bytes - NeutronShieldsPayload.HEADER_BYTES};
@@ -90,9 +110,12 @@ public final class ShieldSync {
             }
         }
         tell(told, left, now, false);
+        hitsNow.removeIf(hit -> !known.containsKey(hit.id()));
+        hitsNow.subList(Math.min(hitsNow.size(), Math.min(NeutronShieldsPayload.MAX_HITS, left[0] / NeutronShieldsPayload.HIT_BYTES)), hitsNow.size()).clear();
         boolean first = reset;
         reset = false;
-        return first || !told.isEmpty() || !goneNow.isEmpty() || !placed.isEmpty() ? new NeutronShieldsPayload(first, goneNow, placed, told) : null;
+        return first || !told.isEmpty() || !goneNow.isEmpty() || !placed.isEmpty() || !hitsNow.isEmpty()
+            ? new NeutronShieldsPayload(first, goneNow, placed, told, hitsNow) : null;
     }
 
     private void tell(List<Strength> told, int[] left, IntFunction<@Nullable Dome> now, boolean breaksOnly) {

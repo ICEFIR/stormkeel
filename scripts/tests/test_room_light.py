@@ -6,6 +6,7 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from building_blocks import BLOCKS
+from ship_parts.build_check import WAYS
 from ship_parts.room_light import CLEAR, _family, floors, measure, shines, spread
 
 STONE, LAMP = "minecraft:stone_bricks", "minecraft:lantern[hanging=false]"
@@ -42,6 +43,33 @@ class RoomLight(unittest.TestCase):
         self.assertEqual(0, beside("minecraft:stone_brick_stairs[facing=east]"))
         self.assertEqual(11, beside("minecraft:stone_brick_stairs[facing=north]"))
 
+    def test_a_slope_stops_light_through_its_whole_sides_and_no_other(self) -> None:
+        """The lamp lies in the middle; the slope stands beside, over or under it, and light may come out only behind the slope."""
+        for name, half, whole in (("dark_iron_slope", "bottom", ("back", "down")), ("dark_iron_slope", "top", ("back", "up")), ("white_ceramic_steep_slope", "lower", ("back", "down")),
+                                  ("white_ceramic_steep_slope", "upper", ("back",)), ("white_ceramic_shallow_slope", "lower", ("down",)), ("white_ceramic_shallow_slope", "upper", ("back", "down"))):
+            for facing in ("north", "west", "south", "east"):
+                shut = {facing if side == "back" else side for side in whole}
+                for side, (axis, way) in WAYS.items():   # the side of the slope that looks at the lamp
+                    lamp, behind = (tuple(k * way * (n == axis) for n in range(3)) for k in (1, -1))
+                    cells = {(x, y, z): STONE for x in range(-2, 3) for y in range(-2, 3) for z in range(-2, 3)}
+                    del cells[behind]
+                    cells |= {lamp: LAMP, (0, 0, 0): f"neutron:{name}[facing={facing},half={half}]"}
+                    opposite = next(n for n, w in WAYS.items() if w == (axis, -way))
+                    with self.subTest(name, half=half, facing=facing, side=side):
+                        self.assertEqual(not shut & {side, opposite}, behind in spread(cells, ((-1, 1),) * 3))
+
+    def test_the_ends_of_slopes_shut_a_way_only_where_the_game_hides_all_of_it(self) -> None:
+        """Eight layers stay a little behind each slant, so two slopes that fill a block between them still leave a slit."""
+        even, steep, shallow = (f"neutron:{name}[facing={{}},half={{}}]" for name in ("dark_iron_slope", "white_ceramic_steep_slope", "white_ceramic_shallow_slope"))
+        low, high = "minecraft:stone_brick_slab[type=bottom]", "minecraft:stone_brick_slab[type=top]"
+        for one, other, shut in ((even.format("north", "bottom"), even.format("south", "top"), False), (even.format("north", "bottom"), even.format("south", "bottom"), False),
+                                 (steep.format("north", "lower"), steep.format("south", "lower"), True), (steep.format("north", "lower"), steep.format("south", "upper"), False),
+                                 (steep.format("north", "lower"), steep.format("north", "upper"), False), (shallow.format("north", "upper"), high, True), (shallow.format("north", "upper"), low, False),
+                                 (shallow.format("north", "lower"), high, False), (even.format("north", "bottom"), high, False)):
+            for pair in ((one, other), (other, one)):
+                with self.subTest(pair):
+                    self.assertEqual(shut, (4, 0, 0) not in spread(corridor(high=1) | {(3, 0, 0): pair[0], (4, 0, 0): pair[1]}, self.ROOM))
+
     def test_two_half_sides_shut_a_way_together(self) -> None:
         cells = corridor(high=1) | {(3, 0, 0): "minecraft:stone_brick_slab[type=bottom]", (4, 0, 0): "minecraft:stone_brick_slab[type=top]"}
         light = spread(cells, self.ROOM)
@@ -74,7 +102,28 @@ class RoomLight(unittest.TestCase):
 
     def test_every_full_block_of_ours_is_known(self) -> None:
         """A new full block must stand in the table or among the names. A new kind of block counts as full only if it is entered here."""
-        full = {"all", "column", "foot", "heat", "lit", "tone", "lamps", "vein", "framed", "seam", "rune", "inlay", "lights", "crust", "temper", "hoop", "strake", "crest"}
+        full = {
+            "all",
+            "column",
+            "crest",
+            "crust",
+            "foot",
+            "framed",
+            "heat",
+            "hoop",
+            "inlay",
+            "lamps",
+            "lantern",
+            "lights",
+            "lit",
+            "rune",
+            "seam",
+            "strake",
+            "tank",
+            "temper",
+            "tone",
+            "vein",
+        }
         for m in BLOCKS:
             if "block" in m.shapes:
                 self.assertEqual("cube" if m.cube in full and not m.clear else "", _family(f"neutron:{m.id}").replace("line", ""), m.id)

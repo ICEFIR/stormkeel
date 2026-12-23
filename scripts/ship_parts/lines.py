@@ -27,7 +27,7 @@ ENDS = {"crystal_conduit": {"neutron:crystal_panel": FULL, "neutron:petal_glass"
                             "neutron:crystal_spire": {"base": ((10, 0, 2), (8, 2, 16)), "": ((6, 0, 16),), "tip": ((6, 0, 8), (4, 8, 16))}}}
 WIDEST_GAP = 3
 STAGGER = 0.05   # at a crystal each layer ends so far behind the one below it
-OPEN = ("air", "_pane", "_wall", "_fence", "torch", "water", "lava")
+OPEN = ("air", "_pane", "_diagonal", "_wall", "_fence", "torch", "water", "lava")
 
 
 class Arm(NamedTuple):
@@ -83,6 +83,8 @@ def surface(block: str | None, face: str) -> Surface | None:
         if face == "down":
             return Surface(4 if state.get("half") == "upper" else 12, BACK[state.get("facing", "north")], 4)
         return Surface() if face == "up" else None
+    if name.endswith("_slope"):   # of 45 degrees: only its two full sides
+        return Surface() if face in (BACK[state.get("facing", "north")], "down" if state.get("half") == "top" else "up") else None
     if name.endswith("_upright_slab"):
         side = state.get("side", "north")
         return Surface() if side in ("double", BACK[face]) else Surface(8) if side == face else None

@@ -12,7 +12,8 @@ import java.util.Objects;
 
 /** What the game needs to know of {@code config/balance/shields.toml}. Rust reads and checks the same file. */
 public record ShieldTuning(
-    float radius,
+    float projectorRadius,
+    float fiorwingRadius,
     float fullSpeedRpm,
     float stressPerRpm,
     float bounceSpeed,
@@ -27,11 +28,23 @@ public record ShieldTuning(
 
     public static final ShieldTuning SHIPPED = read();
 
+    public float radius(ShieldSource.Maker maker) {
+        return switch (maker) {
+            case PROJECTOR -> projectorRadius;
+            case FIORWING -> fiorwingRadius;
+        };
+    }
+
+    float largestRadius() {
+        return Math.max(projectorRadius, fiorwingRadius);
+    }
+
     private static ShieldTuning read() {
         try (InputStream in = Objects.requireNonNull(ShieldTuning.class.getResourceAsStream(FILE), FILE)) {
             UnmodifiableConfig file = new TomlParser().parse(new InputStreamReader(in, StandardCharsets.UTF_8));
             return new ShieldTuning(
                 number(file, "projector.radius"),
+                number(file, "fiorwing.radius"),
                 number(file, "minecraft.full_speed_rpm"),
                 number(file, "minecraft.stress_per_rpm"),
                 number(file, "minecraft.bounce_speed"),
