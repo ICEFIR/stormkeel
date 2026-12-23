@@ -387,14 +387,21 @@ def _cube(m: Material) -> tuple[Json, dict[str, Json]]:
         model["elements"].append({"from": [0, 0, 0], "to": [16, 16, 16], "faces": {"south": {"texture": "#glow", "cullface": "south"}}} | _shining(12))   # the pane is softer than a lamp
         return {"variants": {f"facing={f}": _use(m.id, 0, y) for f, y in (("south", 0), ("west", 90), ("north", 180), ("east", 270))}}, {m.id: model}
     if m.cube == "lantern":   # burns to the outside; every side is drawn from its own side only, so from within one sees out through the fire
-        full, skin = {"from": [0, 0, 0], "to": [16, 16, 16]}, {"front": _tex("hearth_window"), "side": _tex(m.end), "pane": _tex(m.id), "particle": _tex("hearth_window")}
-        part = lambda layer, sides: {"parent": "minecraft:block/block", "render_type": f"minecraft:{layer}", "textures": skin, "elements": [full | {"faces": {f: {"texture": f"#{t}", "cullface": f} for f, t in sides.items()}}]}
-        model = {"parent": "minecraft:block/block", "loader": "neoforge:composite", "textures": {"particle": skin["particle"]},
-                 "children": {"fire": part("solid", {"south": "front"} | dict.fromkeys(("down", "up", "west", "east"), "side")), "pane": part("translucent", {"north": "pane"})}}
-        return {"variants": {f"facing={f}": _use(m.id, 0, y) for f, y in (("south", 0), ("west", 90), ("north", 180), ("east", 270))}}, {m.id: model}
+        return {"variants": {f"facing={f}": _use(m.id, 0, y) for f, y in (("south", 0), ("west", 90), ("north", 180), ("east", 270))}}, {m.id: _lantern(m, ("north", *_ENDS))}
     if m.shine:
         return {"variants": {"": _use(m.id)}}, {m.id: _lit(m, {"glass": m.id}, (0, 0, 0), (16, 16, 16), {f: ("glass", 0, 16) for f in ("down", "up", *_SIDES)})}
     return {"variants": {"": _use(m.id)}}, {m.id: _model("cube_all", {"all": m.id}, m.clear)}
+
+
+_ENDS = ("west", "east")   # the narrow sides of a burning window that looks south
+
+
+def _lantern(m: Material, clear: tuple[str, ...]) -> Json:
+    """Fire and iron, and the clear pane on the sides `clear`. On a narrow side the client shows only one of the two; see `JoinedBlocks.Burning`."""
+    full, skin = {"from": [0, 0, 0], "to": [16, 16, 16]}, {"front": _tex("hearth_window"), "side": _tex(m.end), "pane": _tex(m.id), "particle": _tex("hearth_window")}
+    part = lambda layer, sides: {"parent": "minecraft:block/block", "render_type": f"minecraft:{layer}", "textures": skin, "elements": [full | {"faces": {f: {"texture": f"#{t}", "cullface": f} for f, t in sides.items()}}]}
+    return {"parent": "minecraft:block/block", "loader": "neoforge:composite", "textures": {"particle": skin["particle"]},
+            "children": {"fire": part("cutout_mipped", {"south": "front"} | dict.fromkeys(("down", "up", *_ENDS), "side")), "pane": part("translucent", dict.fromkeys(clear, "pane"))}}
 
 
 def _lit(m: Material, textures: dict[str, str], low: tuple[int, int, int], high: tuple[int, int, int], faces: dict[str, tuple[str, int, int]]) -> Json:
@@ -829,6 +836,8 @@ def _item(m: Material, shape: str) -> Json:
         return {"parent": "minecraft:item/generated", "textures": {"layer0": _tex(m.id)}} | ({"render_type": "minecraft:translucent"} if m.clear else {})
     if m.id in ("chalk_marks", "wood_carving"):
         return {"parent": "minecraft:item/generated", "textures": {"layer0": _tex(m.id + {"chalk_marks": "_0", "wood_carving": "_ship"}[m.id])}, "render_type": "minecraft:translucent"}
+    if m.cube == "lantern":   # nobody joins the sides of an item, so they are iron alone
+        return _lantern(m, ("north",)) | {"display": {"gui": {"rotation": [30, 45, 0], "scale": [0.625, 0.625, 0.625]}}}
     if m.cube == "tank":   # an item is drawn without the loader's water, so it is a still picture of the filled tank
         return _model("cube_column", {"end": f"{m.end}_still", "side": m.id})
     if m.cube == "sign":
@@ -849,7 +858,7 @@ def _item(m: Material, shape: str) -> Json:
     if m.cube in CLOCKS:
         wide = 0.9 if m.cube == "clock" else 0.33
         out["display"] = {"gui": {"rotation": [0, 180, 0], "scale": [wide] * 3}, "fixed": {"rotation": [0, 180, 0], "scale": [wide] * 3}}
-    if m.cube in ("framed", "lantern") or shape in (*SLOPES, "diagonal"):   # an icon shows the north and east sides, and the picture is on the south
+    if m.cube == "framed" or shape in (*SLOPES, "diagonal"):   # an icon shows the north and east sides, and the picture is on the south
         out["display"] = {"gui": {"rotation": [30, 45, 0], "scale": [0.625, 0.625, 0.625]}}
     return out
 

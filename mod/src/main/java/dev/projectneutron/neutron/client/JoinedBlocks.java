@@ -214,7 +214,8 @@ final class JoinedBlocks {
 
     /** Hearth windows and lantern glass, whose fire runs on from one into the other; `LanternGlassBlock.Joins` holds the rule. */
     static class Burning extends Joined {
-        private static final int RIM = UP_RIGHT;   // no set of neighbours looks so; there the sheet of the side holds plain iron
+        // A narrow side is drawn twice, from the sheet of the pane and from its own. Sets of neighbours are pane in the one and nothing in the other; the places after them the other way round, fire and then plain iron.
+        private static final int RIM = Window.SPARE[Window.JOINS.length];
 
         Burning(String... textures) {
             super(textures);
@@ -224,8 +225,9 @@ final class JoinedBlocks {
         public CTContext buildContext(BlockAndTintGetter level, BlockPos pos, BlockState state, Direction face, ContextRequirement requirement) {
             LanternGlassBlock.Joins joins = new LanternGlassBlock.Joins(at -> SubLevelAdapter.getNeighborState(level, pos, at), pos);
             CTContext near = new CTContext();
-            boolean pane = state.is(BuildingBlocks.LANTERN_GLASS) && face == state.getValue(LanternGlassBlock.FACING).getOpposite();
-            show(near, pane || joins.burns(face) || state.is(BuildingBlocks.HEARTH_WINDOW) ? joined(joins::runs, joins::runs, face, head(face)) : RIM);
+            int set = joined(joins::runs, joins::runs, face, head(face));
+            boolean narrow = state.is(BuildingBlocks.LANTERN_GLASS) && face != state.getValue(LanternGlassBlock.FACING) && !joins.clear(face);
+            show(near, !narrow ? set : joins.burns(face) ? Window.SPARE[Arrays.binarySearch(Window.JOINS, set)] : RIM);
             return near;
         }
     }
@@ -304,7 +306,7 @@ final class JoinedBlocks {
      */
     static class Window extends Joined {
         private static final int APART = 7;   // blocks from one glint to the next, along the window
-        private static final int[] JOINS = IntStream.range(0, 256).filter(Window::shows).toArray(), SPARE = IntStream.range(0, 256).filter(k -> !shows(k)).toArray();
+        static final int[] JOINS = IntStream.range(0, 256).filter(Window::shows).toArray(), SPARE = IntStream.range(0, 256).filter(k -> !shows(k)).toArray();
 
         Window(String... textures) {
             super(textures);

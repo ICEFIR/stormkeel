@@ -11,6 +11,7 @@ import dev.projectneutron.neutron.NeutronMod;
 import dev.projectneutron.neutron.block.BuildingBlocks;
 import dev.projectneutron.neutron.block.LanternGlassBlock;
 import dev.projectneutron.neutron.block.WindowGlass;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -215,6 +216,11 @@ class JoinedBlocksTest {
         return seen;
     }
 
+    private static boolean shows(Space space, BlockPos pos, Direction face, boolean fire) {
+        LanternGlassBlock.Joins joins = new LanternGlassBlock.Joins(space::getBlockState, pos);
+        return fire ? joins.burns(face) : joins.clear(face);
+    }
+
     private static int[] fire(Space space, JoinedBlocks.Joined look, BlockPos pos) {
         return Stream.of(Direction.values()).mapToInt(face -> tile(look, space, pos, face)).toArray();
     }
@@ -233,9 +239,12 @@ class JoinedBlocksTest {
         space.others.put(corner, south);
         space.others.put(corner.north(), east);
         space.others.put(corner.north(2), east);
-        int along = 2 | 8, iron = 16;
+        int along = 2 | 8, fire = JoinedBlocks.Window.SPARE[Arrays.binarySearch(JoinedBlocks.Window.JOINS, along)], iron = JoinedBlocks.Window.SPARE[JoinedBlocks.Window.JOINS.length];
         assertEquals(along, tile(look, space, corner, Direction.SOUTH), "the end of the wall");
-        assertEquals(along, tile(look, space, corner, Direction.EAST), "round the outer corner");
+        assertEquals(fire, tile(look, space, corner, Direction.EAST), "round the outer corner");
+        assertEquals(along, tile(look, space, corner.north(2), Direction.NORTH), "within, round the corner that stands into the room");
+        assertEquals(along, tile(look, space, corner.north(2), Direction.WEST), "and before it");
+        assertEquals(along, tile(look, space, corner.offset(1, 0, -2), Direction.NORTH), "and behind it");
         assertEquals(along, tile(look, space, corner.north(), Direction.EAST), "into the inner corner");
         assertEquals(along, tile(look, space, corner.offset(1, 0, -2), Direction.SOUTH), "out of the inner corner");
         assertEquals(iron, tile(look, space, corner.offset(3, 0, -2), Direction.EAST), "the free end of a wall");
@@ -253,7 +262,7 @@ class JoinedBlocksTest {
         BlockState lantern = BuildingBlocks.LANTERN_GLASS.get().defaultBlockState();
         List<BlockState> pieces = Stream.concat(Direction.Plane.HORIZONTAL.stream().map(way -> lantern.setValue(LanternGlassBlock.FACING, way)), Stream.of(BuildingBlocks.HEARTH_WINDOW.get().defaultBlockState(), Blocks.STONE.defaultBlockState())).toList();
         BlockPos corner = new BlockPos(0, 64, 0);
-        int turned = 0;
+        int turned = 0, torn = 0;
         for (int i = 0; i < 4000; i++) {
             Space space = new Space();
             for (int k = random.nextInt(2, 12); k > 0; k--) {
@@ -268,13 +277,17 @@ class JoinedBlocksTest {
                 LanternGlassBlock.Joins joins = new LanternGlassBlock.Joins(at -> space.getBlockState(at), pos);
                 for (Direction face : Direction.values()) {
                     for (Direction to : Direction.values()) {
-                        if (to.getAxis() == face.getAxis() || !joins.burns(face) || !joins.runs(face, to)) {
+                        if (to.getAxis() == face.getAxis() || !joins.burns(face) && !joins.clear(face) || !joins.runs(face, to)) {
                             continue;
                         }
                         BlockPos beside = pos.relative(to), front = beside.relative(face);
-                        boolean flat = new LanternGlassBlock.Joins(space::getBlockState, beside).burns(face) && new LanternGlassBlock.Joins(space::getBlockState, beside).runs(face, to.getOpposite());
-                        boolean out = joins.burns(to) && joins.runs(to, face), in = new LanternGlassBlock.Joins(space::getBlockState, front).burns(to.getOpposite()) && new LanternGlassBlock.Joins(space::getBlockState, front).runs(to.getOpposite(), face.getOpposite());
-                        assertTrue(flat || out || in, "the fire of " + pos + " goes on from " + face + " to " + to + " and does not come back, in " + space.others);
+                        boolean fire = joins.burns(face), flat = shows(space, beside, face, fire) && new LanternGlassBlock.Joins(space::getBlockState, beside).runs(face, to.getOpposite());
+                        boolean out = shows(space, pos, to, fire) && joins.runs(to, face), in = shows(space, front, to.getOpposite(), fire) && new LanternGlassBlock.Joins(space::getBlockState, front).runs(to.getOpposite(), face.getOpposite());
+                        if (!fire && shows(space, beside, face, true)) {   // its narrow side ends a burning wall behind it and a clear one before it; it can be only one, and nobody sees both walls
+                            torn++;
+                            continue;
+                        }
+                        assertTrue(flat || out || in, "the " + (fire ? "fire" : "pane") + " of " + pos + " goes on from " + face + " to " + to + " and does not come back, in " + space.others);
                         turned += flat ? 0 : 1;
                     }
                 }
@@ -287,6 +300,6 @@ class JoinedBlocksTest {
                 }
             });
         }
-        assertTrue(turned > 100, "only " + turned + " corners");
+        assertTrue(turned > 100 && torn * 50 < turned, turned + " corners, " + torn + " torn");
     }
 }

@@ -152,11 +152,11 @@ class FactionBlockTiles(unittest.TestCase):
         near = [(0, -1), (1, 0), (0, 1), (-1, 0), (1, -1), (1, 1), (-1, 1), (-1, -1)]
         mask = {(x, y): sum(1 << i for i, (dx, dy) in enumerate(near) if (x + dx, y + dy) in shape) for x, y in shape}
         mask = {p: k & 15 | sum(corner for corner, sides in ((16, 3), (32, 6), (64, 12), (128, 9)) if k & corner and k & sides == sides) for p, k in mask.items()}   # as the client counts: a corner only between two joined sides
-        for name, draw in fb.JOINED.items():
+        for name, draw in ((n, d) for n, d in fb.JOINED.items() if n != "lantern_side"):   # that one has a test of its own
             if name.endswith("_hoop"):
                 continue    # a ring has no corners: round the barrel it never ends, so only its two rims are drawn
             with self.subTest(name):
-                if name in self.tiles and not name.endswith("_window") and not name.startswith("petal") and name != "lantern_side":   # these are framed when alone too
+                if name in self.tiles and not name.endswith("_window") and not name.startswith("petal"):   # these are framed when alone too
                     self.assertEqual(draw(0).pixels(), self.tiles[name].pixels())
                 middle = draw(255).pixels()
                 wall = {(16 * x + i, 16 * y + j): ink for (x, y), k in mask.items() for j, row in enumerate(draw(k).pixels()) for i, ink in enumerate(row)}
@@ -165,7 +165,7 @@ class FactionBlockTiles(unittest.TestCase):
                 if name == "amberglass_pane":   # the one without a frame: only its streak in the corner differs from the middle
                     self.assertGreater(len(same), 0.8 * len(rim))
                 else:
-                    self.assertTrue(not same or name.endswith("_glow") or name in ("hearth_window", "brass_window", "lantern_side") and len(same) < len(rim) / 2, f"the edge has a gap at {same[:3]}")
+                    self.assertTrue(not same or name.endswith("_glow") or name in ("hearth_window", "brass_window") and len(same) < len(rim) / 2, f"the edge has a gap at {same[:3]}")
                 self.assertEqual([], [p for p in wall if self._depth(p, wall, near) > 13 and wall[p] != middle[p[1] % 16][p[0] % 16]][:3], "a mark lies far inside")
 
     @staticmethod
@@ -391,6 +391,17 @@ class BuildingBlocks(unittest.TestCase):
         for y in range(1, 4 * 16):
             self.assertEqual(wide[y][:-1], wide[y - 1][1:], f"row {y}: the glints break")
         self.assertGreater(len(set(wide[0])), 4)
+
+    def test_a_narrow_side_of_lantern_glass_is_one_thing_only(self) -> None:
+        """It is drawn from two sheets with one number: whatever the number, one of them shows nothing. And all fire of the hearth window is there."""
+        empty = lambda tile: {ink[3] for row in tile.pixels() for ink in row} == {0}
+        spare = [k for k in range(256) if k not in fb.JOINS]
+        used = spare[:len(fb.JOINS) + 1]
+        for k in range(256):
+            self.assertEqual((k in fb.JOINS, k in spare), (not empty(fb.lantern_glass(k)), not empty(fb.lantern_side(k))), k)
+        for n, k in enumerate(fb.JOINS):
+            self.assertEqual(fb.hearth_window_joined(k).pixels(), fb.lantern_side(used[n]).pixels())
+        self.assertEqual(fb.shipped_tiles()["riveted_iron"].pixels(), fb.lantern_side(used[-1]).pixels())
 
     def test_the_tank_in_hand_is_full(self) -> None:
         """The game draws an item without the water that the tank's loader adds, so its model must be a plain one with still water on every side."""

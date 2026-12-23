@@ -7,7 +7,7 @@
   "children": {
     "fire": {
       "parent": "minecraft:block/block",
-      "render_type": "minecraft:solid",
+      "render_type": "minecraft:cutout_mipped",
       "textures": {
         "front": "neutron:block/hearth_window",
         "side": "neutron:block/lantern_side",
@@ -76,6 +76,14 @@
             "north": {
               "texture": "#pane",
               "cullface": "north"
+            },
+            "west": {
+              "texture": "#pane",
+              "cullface": "west"
+            },
+            "east": {
+              "texture": "#pane",
+              "cullface": "east"
             }
           }
         }
