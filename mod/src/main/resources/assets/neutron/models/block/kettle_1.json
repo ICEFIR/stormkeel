@@ -1,0 +1,760 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "shell_groove": "neutron:block/shell_groove",
+    "kettle_iron": "neutron:block/kettle_iron",
+    "forged_iron": "neutron:block/forged_iron",
+    "shell_bronze": "neutron:block/shell_bronze",
+    "particle": "neutron:block/kettle_iron"
+  },
+  "elements": [
+    {
+      "from": [
+        5,
+        -4,
+        5
+      ],
+      "to": [
+        11,
+        -3,
+        11
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            5,
+            7,
+            11,
+            8
+          ],
+          "texture": "#shell_groove"
+        },
+        "south": {
+          "uv": [
+            5,
+            7,
+            11,
+            8
+          ],
+          "texture": "#shell_groove"
+        },
+        "east": {
+          "uv": [
+            5,
+            7,
+            11,
+            8
+          ],
+          "texture": "#shell_groove"
+        },
+        "west": {
+          "uv": [
+            5,
+            7,
+            11,
+            8
+          ],
+          "texture": "#shell_groove"
+        },
+        "up": {
+          "uv": [
+            5,
+            7,
+            11,
+            13
+          ],
+          "texture": "#shell_groove"
+        },
+        "down": {
+          "uv": [
+            5,
+            7,
+            11,
+            13
+          ],
+          "texture": "#shell_groove"
+        }
+      }
+    },
+    {
+      "from": [
+        3,
+        -3,
+        3
+      ],
+      "to": [
+        13,
+        1,
+        13
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            3,
+            3,
+            13,
+            7
+          ],
+          "texture": "#kettle_iron"
+        },
+        "south": {
+          "uv": [
+            3,
+            3,
+            13,
+            7
+          ],
+          "texture": "#kettle_iron"
+        },
+        "east": {
+          "uv": [
+            3,
+            3,
+            13,
+            7
+          ],
+          "texture": "#kettle_iron"
+        },
+        "west": {
+          "uv": [
+            3,
+            3,
+            13,
+            7
+          ],
+          "texture": "#kettle_iron"
+        },
+        "up": {
+          "uv": [
+            3,
+            3,
+            13,
+            13
+          ],
+          "texture": "#kettle_iron"
+        },
+        "down": {
+          "uv": [
+            3,
+            3,
+            13,
+            13
+          ],
+          "texture": "#kettle_iron"
+        }
+      }
+    },
+    {
+      "from": [
+        4,
+        1,
+        4
+      ],
+      "to": [
+        12,
+        3,
+        12
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            4,
+            1,
+            12,
+            3
+          ],
+          "texture": "#kettle_iron"
+        },
+        "south": {
+          "uv": [
+            4,
+            1,
+            12,
+            3
+          ],
+          "texture": "#kettle_iron"
+        },
+        "east": {
+          "uv": [
+            4,
+            1,
+            12,
+            3
+          ],
+          "texture": "#kettle_iron"
+        },
+        "west": {
+          "uv": [
+            4,
+            1,
+            12,
+            3
+          ],
+          "texture": "#kettle_iron"
+        },
+        "up": {
+          "uv": [
+            4,
+            1,
+            12,
+            9
+          ],
+          "texture": "#kettle_iron"
+        },
+        "down": {
+          "uv": [
+            4,
+            1,
+            12,
+            9
+          ],
+          "texture": "#kettle_iron"
+        }
+      }
+    },
+    {
+      "from": [
+        5,
+        3,
+        5
+      ],
+      "to": [
+        11,
+        4,
+        11
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            5,
+            0,
+            11,
+            1
+          ],
+          "texture": "#forged_iron"
+        },
+        "south": {
+          "uv": [
+            5,
+            0,
+            11,
+            1
+          ],
+          "texture": "#forged_iron"
+        },
+        "east": {
+          "uv": [
+            5,
+            0,
+            11,
+            1
+          ],
+          "texture": "#forged_iron"
+        },
+        "west": {
+          "uv": [
+            5,
+            0,
+            11,
+            1
+          ],
+          "texture": "#forged_iron"
+        },
+        "up": {
+          "uv": [
+            5,
+            0,
+            11,
+            6
+          ],
+          "texture": "#forged_iron"
+        },
+        "down": {
+          "uv": [
+            5,
+            0,
+            11,
+            6
+          ],
+          "texture": "#forged_iron"
+        }
+      }
+    },
+    {
+      "from": [
+        7,
+        4,
+        7
+      ],
+      "to": [
+        9,
+        5,
+        9
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            7,
+            7,
+            9,
+            8
+          ],
+          "texture": "#shell_bronze"
+        },
+        "south": {
+          "uv": [
+            7,
+            7,
+            9,
+            8
+          ],
+          "texture": "#shell_bronze"
+        },
+        "east": {
+          "uv": [
+            7,
+            7,
+            9,
+            8
+          ],
+          "texture": "#shell_bronze"
+        },
+        "west": {
+          "uv": [
+            7,
+            7,
+            9,
+            8
+          ],
+          "texture": "#shell_bronze"
+        },
+        "up": {
+          "uv": [
+            7,
+            7,
+            9,
+            9
+          ],
+          "texture": "#shell_bronze"
+        },
+        "down": {
+          "uv": [
+            7,
+            7,
+            9,
+            9
+          ],
+          "texture": "#shell_bronze"
+        }
+      }
+    },
+    {
+      "from": [
+        2,
+        -2,
+        7
+      ],
+      "to": [
+        3,
+        0,
+        9
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            5,
+            4,
+            6,
+            6
+          ],
+          "texture": "#kettle_iron"
+        },
+        "south": {
+          "uv": [
+            5,
+            4,
+            6,
+            6
+          ],
+          "texture": "#kettle_iron"
+        },
+        "east": {
+          "uv": [
+            5,
+            4,
+            7,
+            6
+          ],
+          "texture": "#kettle_iron"
+        },
+        "west": {
+          "uv": [
+            5,
+            4,
+            7,
+            6
+          ],
+          "texture": "#kettle_iron"
+        },
+        "up": {
+          "uv": [
+            5,
+            4,
+            6,
+            6
+          ],
+          "texture": "#kettle_iron"
+        },
+        "down": {
+          "uv": [
+            5,
+            4,
+            6,
+            6
+          ],
+          "texture": "#kettle_iron"
+        }
+      }
+    },
+    {
+      "from": [
+        1,
+        -1,
+        7
+      ],
+      "to": [
+        2,
+        2,
+        9
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            6,
+            2,
+            7,
+            5
+          ],
+          "texture": "#kettle_iron"
+        },
+        "south": {
+          "uv": [
+            6,
+            2,
+            7,
+            5
+          ],
+          "texture": "#kettle_iron"
+        },
+        "east": {
+          "uv": [
+            6,
+            2,
+            8,
+            5
+          ],
+          "texture": "#kettle_iron"
+        },
+        "west": {
+          "uv": [
+            6,
+            2,
+            8,
+            5
+          ],
+          "texture": "#kettle_iron"
+        },
+        "up": {
+          "uv": [
+            6,
+            2,
+            7,
+            4
+          ],
+          "texture": "#kettle_iron"
+        },
+        "down": {
+          "uv": [
+            6,
+            2,
+            7,
+            4
+          ],
+          "texture": "#kettle_iron"
+        }
+      }
+    },
+    {
+      "from": [
+        0,
+        1,
+        7
+      ],
+      "to": [
+        1,
+        3,
+        9
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            7,
+            1,
+            8,
+            3
+          ],
+          "texture": "#forged_iron"
+        },
+        "south": {
+          "uv": [
+            7,
+            1,
+            8,
+            3
+          ],
+          "texture": "#forged_iron"
+        },
+        "east": {
+          "uv": [
+            7,
+            1,
+            9,
+            3
+          ],
+          "texture": "#forged_iron"
+        },
+        "west": {
+          "uv": [
+            7,
+            1,
+            9,
+            3
+          ],
+          "texture": "#forged_iron"
+        },
+        "up": {
+          "uv": [
+            7,
+            1,
+            8,
+            3
+          ],
+          "texture": "#forged_iron"
+        },
+        "down": {
+          "uv": [
+            7,
+            1,
+            8,
+            3
+          ],
+          "texture": "#forged_iron"
+        }
+      }
+    },
+    {
+      "from": [
+        11,
+        3,
+        7
+      ],
+      "to": [
+        12,
+        7,
+        9
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            4,
+            5,
+            5,
+            9
+          ],
+          "texture": "#shell_groove"
+        },
+        "south": {
+          "uv": [
+            4,
+            5,
+            5,
+            9
+          ],
+          "texture": "#shell_groove"
+        },
+        "east": {
+          "uv": [
+            4,
+            5,
+            6,
+            9
+          ],
+          "texture": "#shell_groove"
+        },
+        "west": {
+          "uv": [
+            4,
+            5,
+            6,
+            9
+          ],
+          "texture": "#shell_groove"
+        },
+        "up": {
+          "uv": [
+            4,
+            5,
+            5,
+            7
+          ],
+          "texture": "#shell_groove"
+        },
+        "down": {
+          "uv": [
+            4,
+            5,
+            5,
+            7
+          ],
+          "texture": "#shell_groove"
+        }
+      }
+    },
+    {
+      "from": [
+        4,
+        3,
+        7
+      ],
+      "to": [
+        5,
+        7,
+        9
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            3,
+            5,
+            4,
+            9
+          ],
+          "texture": "#shell_groove"
+        },
+        "south": {
+          "uv": [
+            3,
+            5,
+            4,
+            9
+          ],
+          "texture": "#shell_groove"
+        },
+        "east": {
+          "uv": [
+            3,
+            5,
+            5,
+            9
+          ],
+          "texture": "#shell_groove"
+        },
+        "west": {
+          "uv": [
+            3,
+            5,
+            5,
+            9
+          ],
+          "texture": "#shell_groove"
+        },
+        "up": {
+          "uv": [
+            3,
+            5,
+            4,
+            7
+          ],
+          "texture": "#shell_groove"
+        },
+        "down": {
+          "uv": [
+            3,
+            5,
+            4,
+            7
+          ],
+          "texture": "#shell_groove"
+        }
+      }
+    },
+    {
+      "from": [
+        4,
+        7,
+        7
+      ],
+      "to": [
+        12,
+        8,
+        9
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            4,
+            4,
+            12,
+            5
+          ],
+          "texture": "#shell_groove"
+        },
+        "south": {
+          "uv": [
+            4,
+            4,
+            12,
+            5
+          ],
+          "texture": "#shell_groove"
+        },
+        "east": {
+          "uv": [
+            4,
+            4,
+            6,
+            5
+          ],
+          "texture": "#shell_groove"
+        },
+        "west": {
+          "uv": [
+            4,
+            4,
+            6,
+            5
+          ],
+          "texture": "#shell_groove"
+        },
+        "up": {
+          "uv": [
+            4,
+            4,
+            12,
+            6
+          ],
+          "texture": "#shell_groove"
+        },
+        "down": {
+          "uv": [
+            4,
+            4,
+            12,
+            6
+          ],
+          "texture": "#shell_groove"
+        }
+      }
+    }
+  ]
+}

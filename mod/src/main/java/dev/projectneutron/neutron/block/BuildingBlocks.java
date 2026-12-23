@@ -88,6 +88,9 @@ public final class BuildingBlocks {
         add("quenchglass", HoneyglassBlock::new, () -> glass(MapColor.COLOR_CYAN).lightLevel(s -> 5));
     public static final DeferredBlock<TransparentBlock> AMBERGLASS = add("amberglass", TransparentBlock::new, () -> glass(MapColor.COLOR_ORANGE).lightLevel(s -> 6));
     public static final DeferredBlock<GunShellBlock> GUN_SHELL = add("gun_shell", GunShellBlock::new, () -> metal(MapColor.COLOR_BLACK, 4, 9).noOcclusion());
+    public static final DeferredBlock<WallSignBlock> CHALK_MARKS = add("chalk_marks", p -> new WallSignBlock(0.5, p), () -> small(SoundType.CALCITE));
+    public static final DeferredBlock<WallSignBlock> TOOL_BOARD = add("tool_board", p -> new WallSignBlock(4, p), () -> small(SoundType.WOOD).ignitedByLava());
+    public static final DeferredBlock<KettleBlock> KETTLE = add("kettle", KettleBlock::new, () -> small(SoundType.LANTERN));
     public static final DeferredBlock<EmberPlateBlock> EMBER_PLATE =
         add("ember_plate", EmberPlateBlock::new, () -> metal(MapColor.COLOR_BLACK, 4, 9).lightLevel(s -> 4 * s.getValue(HEAT)));
     public static final DeferredBlock<ForgeLavaBlock> FORGE_LAVA =
@@ -294,6 +297,11 @@ public final class BuildingBlocks {
 
     private static Properties crystal() {
         return hard(MapColor.COLOR_LIGHT_BLUE, 2, 4, SoundType.AMETHYST).lightLevel(s -> s.getValue(LIT) ? 10 : 0);
+    }
+
+    /** A small thing of the household that a hand takes away. */
+    private static Properties small(SoundType sound) {
+        return Properties.of().strength(0.3f).sound(sound).noCollission().noOcclusion();
     }
 
     private static Properties glass(MapColor color) {

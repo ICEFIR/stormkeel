@@ -117,6 +117,8 @@
     "neutron:umber_bronze_upright_slab",
     "neutron:amberglass",
     "neutron:amberglass_pane",
-    "neutron:gun_shell"
+    "neutron:gun_shell",
+    "neutron:chalk_marks",
+    "neutron:kettle"
   ]
 }

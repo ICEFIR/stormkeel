@@ -344,6 +344,56 @@ def shell_foot() -> Tile:
     return solid(g, "bronze_aged", (0.7, 0.88, 1.0, 1.1, 1.3), {"k": rgba(tuple(0.6 * c for c in BASE["black_iron"]))})
 
 
+def _toned(g: Grid, base: RGB, steps: tuple[float, ...]) -> Tile:
+    return Tile(g.rows(), {k: rgba(tuple(c * s for c in base)) for k, s in zip("abcde", steps)})
+
+
+def forged_iron(bright: bool) -> Tile:
+    """Iron of small things: dark on a kettle, worn bright on tools by many hands."""
+    g = Grid()
+    for x, y, long, ink in ((1, 3, 5, "d"), (6, 1, 4, "b"), (10, 6, 5, "d"), (3, 10, 4, "b"), (8, 13, 6, "d"), (12, 2, 3, "b"), (0, 14, 4, "b")):
+        g.box((x, x + long), (y, y + 1), ink)
+    return _toned(g, (0.41, 0.385, 0.36) if bright else (0.25, 0.225, 0.205), (0.8, 0.9, 1.0, 1.1, 1.2))
+
+
+def leather(shade: float) -> Tile:
+    """Thick hide, a little blotched; darker in folds, lighter at the cuff."""
+    g = Grid()
+    for x, y, ink in ((2, 2, "b"), (3, 2, "b"), (7, 4, "d"), (8, 4, "d"), (12, 7, "b"), (4, 9, "d"), (10, 11, "b"), (11, 11, "b"), (6, 14, "b"), (14, 13, "d"), (1, 12, "d")):
+        g.dots(ink, (x, y))
+    return _toned(g, (0.50 * shade, 0.32 * shade, 0.175 * shade), (0.8, 0.9, 1.0, 1.08, 1.15))
+
+
+def tool_board() -> Tile:
+    """Three dark boards, plain enough for tools to stand out."""
+    g = Grid()
+    for x, y, long, ink in ((2, 2, 6, "b"), (9, 4, 5, "d"), (1, 8, 5, "d"), (8, 9, 6, "b"), (3, 13, 7, "b"), (11, 14, 4, "d")):
+        g.box((x, x + long), (y, y + 1), ink)
+    return _toned(g.box((0, 16), (6, 7), "a").box((0, 16), (11, 12), "a"), (0.265, 0.175, 0.10), (0.62, 0.9, 1.0, 1.1, 1.2))
+
+
+def chalk_marks(k: int) -> Tile:
+    """Strokes in fives, two pixels clear of the edge; a sleeve has gone over some of them."""
+    rows = [["." for _ in range(N)] for _ in range(N)]
+    noise = lambda x, y: (x * 73 + y * 151 + x * y * 37 + k * 59) % 97 / 97
+    if k != 1:   # a smear that thins out to its edge
+        for y in range(8, 14):
+            for x in range(6, 14):
+                near = 1 - ((x - 10) / 4.5) ** 2 - ((y - 11) / 3.2) ** 2
+                if near > 0 and noise(x, y) < 0.35 + 0.6 * near:
+                    rows[y][x] = "2" if near > 0.55 else "1"
+    for x0, y0, count, high, crossed in ([(3, 4, 4, 8, True)], [(3, 2, 4, 5, True), (3, 9, 2, 5, False)], [(3, 3, 4, 9, False)])[k]:
+        for i in range(count):
+            for y in range(y0, y0 + high):
+                worn = noise(3 * i, y) + (0.22 * i if k == 2 else 0)
+                rows[y][x0 + 3 * i] = "s" if worn < 0.7 else "m" if worn < 1.05 else "w"
+        if crossed:
+            for i in range(12):
+                rows[y0 + high - 2 - i * (high - 3) // 11][x0 - 1 + i] = "t"
+    chalk = (0.84, 0.81, 0.75)
+    return Tile(["".join(r) for r in rows], {".": rgba(chalk, 0), "1": rgba(chalk, 0.07), "2": rgba(chalk, 0.13), "w": rgba(chalk, 0.32), "m": rgba(chalk, 0.52), "s": rgba(chalk, 0.74), "t": rgba((0.89, 0.87, 0.80), 0.92)})
+
+
 def ember_plate(heat: int) -> Tile:
     """Dark plate split by lava seams. Heat 0 is cold, 1 dull red, 2 orange, 3 white hot.
 
@@ -824,6 +874,7 @@ TILES: dict[str, dict[str, Callable[[], Tile]]] = {
         "honeyglass": honeyglass, "honeyglass_end": honeyglass_end, "quenchglass": quenchglass, "quenchglass_end": quenchglass_end, "hearth_window": hearth_window,
         **{f"ember_plate_{h}": (lambda h=h: ember_plate(h)) for h in range(4)},
         "shell_iron": shell_iron, "shell_bronze": shell_bronze, "shell_groove": shell_groove, "shell_foot": shell_foot,
+        "forged_iron": lambda: forged_iron(True), "kettle_iron": lambda: forged_iron(False), "tool_board": tool_board, "leather": lambda: leather(1), "leather_shade": lambda: leather(0.62), "leather_cuff": lambda: leather(1.25), **{f"chalk_marks_{k}": (lambda k=k: chalk_marks(k)) for k in range(3)},
         "ember_seam": ember_seam, "ember_seam_end": ember_seam_end,
         "rune_plate": rune_plate, **{f"rune_plate_{sign}{end}": (lambda sign=sign, end=end: rune_plate(sign, bool(end), end == "_glow")) for sign in RUNES for end in ("", "_lit", "_glow")},
         **{f"{name}_{glow}": (lambda draw=draw, glow=glow: draw(glow)) for name, draw in (("rune_inlay", rune_inlay), ("ember_line", ember_line)) for glow in ("dark", "dull", "lit")},

@@ -418,6 +418,37 @@
       "tool": "pickaxe",
       "stone_tool": true
     },
+    "neutron:chalk_marks": {
+      "default": {
+        "facing": "north"
+      },
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": false
+    },
+    "neutron:kettle": {
+      "default": {
+        "facing": "north",
+        "sunk": "0"
+      },
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": false
+    },
+    "neutron:tool_board": {
+      "default": {
+        "facing": "north"
+      },
+      "light": {
+        "": 0
+      },
+      "tool": "axe",
+      "stone_tool": false
+    },
     "neutron:ember_plate": {
       "default": {
         "heat": "0"
@@ -2014,6 +2045,46 @@
       ],
       "result": "neutron:gun_shell",
       "count": 8
+    },
+    "neutron:chalk_marks": {
+      "width": 1,
+      "grid": [
+        "minecraft:calcite"
+      ],
+      "result": "neutron:chalk_marks",
+      "count": 8
+    },
+    "neutron:kettle": {
+      "width": 3,
+      "grid": [
+        "minecraft:air",
+        "minecraft:iron_nugget",
+        "minecraft:air",
+        "minecraft:iron_ingot",
+        "minecraft:air",
+        "minecraft:iron_ingot",
+        "minecraft:air",
+        "minecraft:iron_ingot",
+        "minecraft:air"
+      ],
+      "result": "neutron:kettle",
+      "count": 1
+    },
+    "neutron:tool_board": {
+      "width": 3,
+      "grid": [
+        "minecraft:dark_oak_planks",
+        "minecraft:iron_ingot",
+        "minecraft:dark_oak_planks",
+        "minecraft:dark_oak_planks",
+        "minecraft:leather",
+        "minecraft:dark_oak_planks",
+        "minecraft:dark_oak_planks",
+        "minecraft:leather",
+        "minecraft:dark_oak_planks"
+      ],
+      "result": "neutron:tool_board",
+      "count": 1
     },
     "neutron:ember_plate": {
       "width": 3,

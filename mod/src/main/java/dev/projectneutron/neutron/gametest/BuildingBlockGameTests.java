@@ -17,6 +17,7 @@ import dev.projectneutron.neutron.block.ForgeStreamBlock;
 import dev.projectneutron.neutron.block.Fitting;
 import dev.projectneutron.neutron.block.GalleryWindow;
 import dev.projectneutron.neutron.block.GreatClockBlock;
+import dev.projectneutron.neutron.block.KettleBlock;
 import dev.projectneutron.neutron.block.PetalGlassVeinBlock;
 import dev.projectneutron.neutron.block.RuneInlayBlock;
 import dev.projectneutron.neutron.block.RunePlateBlock;
@@ -133,7 +134,7 @@ public final class BuildingBlockGameTests {
     @GameTest(template = "empty")
     public static void everyBuildingBlockIsMinedWithItsOwnTool(GameTestHelper helper) {
         Set<String> byHand = Set.of("blossom_lamp", "crystal_conduit", "crystal_conduit_half", "vermilion_line", "vermilion_border", "gold_line", "gold_border", "amberglass", "amberglass_pane", "honeyglass", "honeyglass_pane", "quenchglass", "quenchglass_pane", "hearth_window_pane", "brass_window_pane", "petal_glass", "petal_glass_panel", "petal_glass_vein",
-            "red_canvas", "red_canvas_slab", "red_canvas_upright_slab", "crimson_canvas", "red_canvas_seam", "red_canvas_seam_slab", "red_canvas_seam_upright_slab", "oxblood_panel", "fishing_net");
+            "red_canvas", "red_canvas_slab", "red_canvas_upright_slab", "crimson_canvas", "red_canvas_seam", "red_canvas_seam_slab", "red_canvas_seam_upright_slab", "oxblood_panel", "fishing_net", "chalk_marks", "kettle", "tool_board");
         ItemStack wood = new ItemStack(Items.WOODEN_PICKAXE);
         ItemStack stone = new ItemStack(Items.STONE_PICKAXE);
         for (DeferredBlock<? extends Block> block : BuildingBlocks.all()) {
@@ -703,6 +704,33 @@ public final class BuildingBlockGameTests {
         helper.succeed();
     }
 
+    /** Chalk and boards look away from the wall they are put on. A kettle stands on what is below it, also on a slab or a pipe. */
+    @GameTest(template = "empty")
+    public static void signsOfWorkFindTheirPlace(GameTestHelper helper) {
+        BlockPos middle = new BlockPos(2, 2, 2);
+        helper.setBlock(middle, Blocks.STONE);
+        for (Block block : List.of(BuildingBlocks.CHALK_MARKS.get(), BuildingBlocks.TOOL_BOARD.get())) {
+            for (Direction face : Direction.Plane.HORIZONTAL) {
+                BlockState state = click(helper, block, middle, face, new Vec3(0.5, 0.5, 0.5).add(Vec3.atLowerCornerOf(face.getNormal()).scale(0.5)), NORTHWARD);
+                helper.assertTrue(state.getValue(BlockStateProperties.FACING) == face, block + " on the " + face + " side: " + state);
+                BlockPos at = helper.absolutePos(middle.relative(face));
+                VoxelShape shape = state.getShape(helper.getLevel(), at);
+                double gap = face.getAxisDirection() == Direction.AxisDirection.POSITIVE ? shape.min(face.getAxis()) : 1 - shape.max(face.getAxis());
+                helper.assertTrue(gap == 0 && shape.max(face.getAxis()) - shape.min(face.getAxis()) < 0.3 && state.getCollisionShape(helper.getLevel(), at).isEmpty(), state + " must lie flat on its wall and stop nobody: " + shape);
+                helper.setBlock(middle.relative(face), Blocks.AIR);
+            }
+        }
+        Map<BlockState, Integer> floors = Map.of(Blocks.STONE.defaultBlockState(), 0, Blocks.STONE_SLAB.defaultBlockState(), 2, Blocks.DAYLIGHT_DETECTOR.defaultBlockState(), 2, Blocks.CAMPFIRE.defaultBlockState(), 2, Blocks.STONECUTTER.defaultBlockState(), 2, Blocks.ENCHANTING_TABLE.defaultBlockState(), 1);
+        floors.forEach((floor, sunk) -> {
+            helper.setBlock(middle, floor);
+            BlockState state = click(helper, BuildingBlocks.KETTLE.get(), middle, Direction.UP, new Vec3(0.5, 0.5, 0.5), NORTHWARD);
+            helper.assertTrue(state.getValue(KettleBlock.SUNK).equals(sunk) && state.getValue(KettleBlock.FACING) == Direction.SOUTH, "a kettle on " + floor + ": " + state);
+            helper.setBlock(middle.above(), Blocks.AIR);
+        });
+        helper.setBlock(middle, Blocks.AIR);
+        helper.succeed();
+    }
+
     /** Fittings point away from the surface they are clicked onto. */
     @GameTest(template = "empty")
     public static void fittingsPointAwayFromTheirSurface(GameTestHelper helper) {
@@ -761,7 +789,7 @@ public final class BuildingBlockGameTests {
     /** Four quarter turns, or the same mirror twice, bring every picture back; two quarter turns make a half turn. */
     @GameTest(template = "empty")
     public static void picturesTurnWithTheirShip(GameTestHelper helper) {
-        for (Block block : List.of(BuildingBlocks.PETAL_GLASS_VEIN.get(), BuildingBlocks.CRYSTAL_WINDOW.get(), BuildingBlocks.RUNE_PLATE.get(), named("white_ceramic_steep_slope"), named("gallery_window_steep_slope"), BuildingBlocks.CRYSTAL_CONDUIT.get(), BuildingBlocks.CRYSTAL_CONDUIT_HALF.get(), BuildingBlocks.GOLD_LINE.get(), BuildingBlocks.GOLD_BORDER.get(), BuildingBlocks.CRYSTAL_SPIRE.get(), BuildingBlocks.CUT_CRYSTAL.get(), BuildingBlocks.CERAMIC_BARREL.get(), BuildingBlocks.PETAL_HINGE.get(), BuildingBlocks.FORGE_LAVA_STREAM.get(), BuildingBlocks.GUN_SHELL.get())) {
+        for (Block block : List.of(BuildingBlocks.PETAL_GLASS_VEIN.get(), BuildingBlocks.CRYSTAL_WINDOW.get(), BuildingBlocks.RUNE_PLATE.get(), named("white_ceramic_steep_slope"), named("gallery_window_steep_slope"), BuildingBlocks.CRYSTAL_CONDUIT.get(), BuildingBlocks.CRYSTAL_CONDUIT_HALF.get(), BuildingBlocks.GOLD_LINE.get(), BuildingBlocks.GOLD_BORDER.get(), BuildingBlocks.CRYSTAL_SPIRE.get(), BuildingBlocks.CUT_CRYSTAL.get(), BuildingBlocks.CERAMIC_BARREL.get(), BuildingBlocks.PETAL_HINGE.get(), BuildingBlocks.FORGE_LAVA_STREAM.get(), BuildingBlocks.GUN_SHELL.get(), BuildingBlocks.CHALK_MARKS.get(), BuildingBlocks.TOOL_BOARD.get(), BuildingBlocks.KETTLE.get())) {
             for (BlockState state : block.getStateDefinition().getPossibleStates()) {
                 BlockPos pos = helper.absolutePos(POS);
                 BlockState half = state.rotate(helper.getLevel(), pos, Rotation.CLOCKWISE_90).rotate(helper.getLevel(), pos, Rotation.CLOCKWISE_90);

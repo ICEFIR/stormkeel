@@ -9,6 +9,7 @@
     "neutron:red_canvas_seam_upright_slab",
     "neutron:oxblood_panel",
     "neutron:crimson_canvas",
-    "neutron:fishing_net"
+    "neutron:fishing_net",
+    "neutron:tool_board"
   ]
 }
