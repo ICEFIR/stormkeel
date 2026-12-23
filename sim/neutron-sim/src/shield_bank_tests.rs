@@ -481,3 +481,38 @@ fn soak_a_thousand_shields() {
     println!("1000 shields: {:.0} us a tick at rest, {:.0} us with 200 shots; 1000 blasts at four shields each: {:.0} us", fastest[0], fastest[1], fastest[2]);
     assert!(fastest[1] < 2000.0 && fastest[2] < 2000.0, "{fastest:?} us");
 }
+
+/// A long oval round a ship, and a stone with one corner cut off: shots, blasts and another crystal all meet the same body.
+#[test]
+fn a_ships_shield_has_the_body_it_was_given() {
+    let mut w = WorldSim::new();
+    let (middle, half) = (Vec3::new(10.0, 2.0, 0.5), Vec3::new(40.0, 10.0, 12.0));
+    let cut = Vec3::new(1.0, 1.0, 0.0).normalize();
+    run(&mut w, 0.0, &[placed(1, SHIP, HOME, 0), vec![RawCommand::shield_oval(1, middle, half)], placed(2, SHIP, HOME, 0),
+        vec![RawCommand::shield_stone(2, middle, half), RawCommand::shield_cut(2, cut, 30.0)]].concat());
+    let share_of = |w: &mut WorldSim, id: u32, from: Vec3, to: Vec3| {
+        let facts = run(w, 0.0, &shot(9, AP, 1.0, &[(id, middle + from, middle + to)]));
+        facts.iter().find(|f| f.opcode == EVT_SHIELD_HIT).map(|f| f32::from_bits(f.d))
+    };
+    for _ in 0..2 {
+        for id in [1, 2] {
+            assert_eq!(share_of(&mut w, id, Vec3::X * -80.0, Vec3::ZERO), Some(0.5), "bow of {id}");
+            assert_eq!(share_of(&mut w, id, Vec3::Z * 24.0, Vec3::ZERO), Some(0.5), "side of {id}");
+            assert_eq!(share_of(&mut w, id, Vec3::Y * 20.0, Vec3::ZERO), Some(0.5), "above {id}");
+        }
+        let corner = Vec3::new(38.0, 9.0, 0.0);
+        assert_eq!(share_of(&mut w, 1, corner * 2.0, corner), None, "an oval has no corners");
+        assert_eq!(share_of(&mut w, 2, corner * 2.0, corner), None, "this one is cut off");
+        assert!(share_of(&mut w, 2, corner * Vec3::new(-2.0, 2.0, 1.0), corner * Vec3::new(-1.0, 1.0, 1.0)).is_some(), "the others are not");
+        run(&mut w, 0.0, &[RawCommand::shield_tune(1, 1), RawCommand::shield_tune(2, 1)]); // another crystal, the same body
+    }
+    let blast = [RawCommand::blast(6, 8.0, 80.0, 0), RawCommand::blast_at(1, middle + Vec3::X * 45.0), RawCommand::blast_at(2, middle + cut * 35.0), RawCommand::blast_at(1, middle + Vec3::Y * 19.0), RawCommand::blast_at(1, middle)];
+    assert_eq!(hits(&run(&mut w, 0.0, &blast)), [(6, 1, 0), (6, 2, 0)], "5 blocks off each, 9 above, and inside");
+
+    // Numbers no ship can have change nothing.
+    let before = w.shields.placed[0].volume.body.clone();
+    let bad = [Vec3::NAN, Vec3::ZERO, Vec3::X * -5.0, Vec3::splat(1e9)];
+    run(&mut w, 0.0, &bad.map(|half| RawCommand::shield_oval(1, middle, half)));
+    run(&mut w, 0.0, &[RawCommand::shield_cut(1, cut, 5.0), RawCommand::shield_cut(2, Vec3::ONE, 5.0), RawCommand::shield_cut(2, cut, f32::NAN), RawCommand::shield_oval(99, middle, half)]);
+    assert_eq!((&w.shields.placed[0].volume.body, w.shields.placed[1].volume.body.cuts.len()), (&before, 1));
+}

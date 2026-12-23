@@ -89,6 +89,12 @@ public abstract class Ships {
         Vec3 inWorld(Vec3 position);
     }
 
+    @FunctionalInterface
+    public interface Columns {
+        /** From the bottom of its lowest block to the top of its highest. */
+        void column(int x, int z, int low, int high);
+    }
+
     /** One ship, for the length of this tick. */
     public interface Ship {
         /** Stays the same when the ship is saved and loaded. */
@@ -107,6 +113,15 @@ public abstract class Ships {
 
         /** Where it is at its end. That may be foreseen, from how it moved in the tick before, and not be quite where it gets to. */
         ShipPose now();
+
+        /** Another number as soon as blocks came or went, and sometimes also if none did. Costs little. */
+        long blocksMark();
+
+        /**
+         * Every column of its blocks, in its level. What a machine moves about counts where it stands at rest. Costs
+         * milliseconds for a large ship.
+         */
+        void eachColumn(Columns visit);
 
         /** Takes blocks away at once. They drop nothing. What the engine cannot take in this tick waits; none is lost. */
         void shootAway(Collection<BlockPos> hostBlocks);

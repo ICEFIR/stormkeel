@@ -149,19 +149,19 @@ impl PackedScene {
         });
     }
 
-    fn push_shield_wireframe(&mut self, center: Vec3, radius: f32, color: [f32; 4]) {
+    fn push_shield_wireframe(&mut self, center: Vec3, half: Vec3, color: [f32; 4]) {
         let lat_rings = 7;
         let segs = 28;
         for r in 1..lat_rings {
             let phi = (r as f32 / lat_rings as f32) * std::f32::consts::PI;
-            let y = center.y + radius * phi.cos();
-            let ring_r = radius * phi.sin();
+            let y = center.y + half.y * phi.cos();
+            let ring = half * phi.sin();
             for s in 0..segs {
                 let a0 = (s as f32 / segs as f32) * TAU;
                 let a1 = ((s + 1) as f32 / segs as f32) * TAU;
                 self.push_line(
-                    Vec3::new(center.x + ring_r * a0.cos(), y, center.z + ring_r * a0.sin()),
-                    Vec3::new(center.x + ring_r * a1.cos(), y, center.z + ring_r * a1.sin()),
+                    Vec3::new(center.x + ring.x * a0.cos(), y, center.z + ring.z * a0.sin()),
+                    Vec3::new(center.x + ring.x * a1.cos(), y, center.z + ring.z * a1.sin()),
                     color,
                     color,
                 );
@@ -175,9 +175,9 @@ impl PackedScene {
                 let p1 = ((k + 1) as f32 / steps as f32) * std::f32::consts::PI;
                 let pt = |phi: f32| {
                     Vec3::new(
-                        center.x + radius * phi.sin() * theta.cos(),
-                        center.y + radius * phi.cos(),
-                        center.z + radius * phi.sin() * theta.sin(),
+                        center.x + half.x * phi.sin() * theta.cos(),
+                        center.y + half.y * phi.cos(),
+                        center.z + half.z * phi.sin() * theta.sin(),
                     )
                 };
                 self.push_line(pt(p0), pt(p1), color, color);
@@ -300,7 +300,7 @@ pub fn simulate_and_pack_battle(ticks: u64) -> PackedScene {
         } else {
             [0.72, 0.40, 1.0, 1.0]
         };
-        scene.push_shield_wireframe(s.local_center, s.radius, col);
+        scene.push_shield_wireframe(s.local_center, s.body.half, col);
     }
 
     // Live curving missile trails + missile warhead boxes straight from `world.missiles`

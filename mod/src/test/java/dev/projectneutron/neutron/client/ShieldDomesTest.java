@@ -5,6 +5,7 @@ import dev.projectneutron.neutron.block.ShieldPeople;
 import dev.projectneutron.neutron.client.ShieldDomes.Placed;
 import dev.projectneutron.neutron.net.NeutronShieldsPayload;
 import dev.projectneutron.neutron.net.NeutronShieldsPayload.Dome;
+import dev.projectneutron.neutron.sim.ShieldBody;
 import io.netty.buffer.Unpooled;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.FriendlyByteBuf;
@@ -27,10 +28,9 @@ class ShieldDomesTest {
         Vec3 center = cam.add(1.25, 0.5, -1.25);
         Bounds bounds = new Bounds();
 
-        Dome dome = new Dome(1, 0L, BlockPos.ZERO, 7.5f, 0, ShieldPeople.PLAIN, NeutronShieldsPayload.STRENGTH_STEPS);
-        ShieldLook look = new ShieldLook(1, dome.step(), false, 0f);
-        look.strength(NeutronShieldsPayload.STEP_BROKEN, 1f); // as it fails nearly every tile is lit
-        ShieldDomes.draw(bounds, new Matrix4f(), Placed.of(look, dome, cam, center, new Vec3(0, 0, 1), new Vec3(0, 1, 0), new Vec3(-1, 0, 0)), 1f, 1f, 1f);
+        Dome dome = new Dome(1, 0L, BlockPos.ZERO, ShieldBody.ball(7.5), 0, ShieldPeople.PLAIN, NeutronShieldsPayload.STRENGTH_STEPS);
+        ShieldLook look = new ShieldLook(dome.step(), false, 0f);
+        ShieldByHand.draw(bounds, new Matrix4f(), Placed.of(look, dome, cam, center, new Vec3(0, 0, 1), new Vec3(0, 1, 0), new Vec3(-1, 0, 0)), 1f, 1f);
 
         assertTrue(bounds.vertices.size() > 2000);
         assertEquals(15.0, bounds.size(1), 0.2);
@@ -47,17 +47,16 @@ class ShieldDomesTest {
             for (int sign : new int[] {1, -1}) {
                 BlockPos block = new BlockPos(sign * far, 70, -sign * far);
                 FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
-                NeutronShieldsPayload.encode(buf, new NeutronShieldsPayload(true, List.of(), List.of(new Dome(1, 0L, block, 7.5f, 0, ShieldPeople.PLAIN, 32)), List.of(), List.of()));
+                NeutronShieldsPayload.encode(buf, new NeutronShieldsPayload(true, List.of(), List.of(new Dome(1, 0L, block, ShieldBody.ball(7.5), 0, ShieldPeople.PLAIN, 32)), List.of(), List.of()));
                 Dome dome = NeutronShieldsPayload.decode(buf).placed().getFirst();
 
                 Vec3 middle = ShieldDomes.inWorld(null, dome, 0, 0, 0);
                 assertEquals(new Vec3(sign * (double) far + 0.5, 70.5, -sign * (double) far + 0.5), middle);
                 Vec3 eye = middle.subtract(20.25, -3.0, 4.5);
-                ShieldLook look = new ShieldLook(1, dome.step(), false, 0f);
-                look.strength(NeutronShieldsPayload.STEP_BROKEN, 1f);
+                ShieldLook look = new ShieldLook(dome.step(), false, 0f);
                 Bounds bounds = new Bounds();
-                ShieldDomes.draw(bounds, new Matrix4f(), Placed.of(look, dome, eye, middle, ShieldDomes.inWorld(null, dome, 1, 0, 0).subtract(middle),
-                    ShieldDomes.inWorld(null, dome, 0, 1, 0).subtract(middle), ShieldDomes.inWorld(null, dome, 0, 0, 1).subtract(middle)), 1f, 1f, 1f);
+                ShieldByHand.draw(bounds, new Matrix4f(), Placed.of(look, dome, eye, middle, ShieldDomes.inWorld(null, dome, 1, 0, 0).subtract(middle),
+                    ShieldDomes.inWorld(null, dome, 0, 1, 0).subtract(middle), ShieldDomes.inWorld(null, dome, 0, 0, 1).subtract(middle)), 1f, 1f);
                 double[] at = {20.25, -3.0, 4.5};
                 for (int axis = 0; axis < 3; axis++) {
                     assertEquals(15.0, bounds.size(axis), 0.2, "size along " + axis + " at " + block);
@@ -81,19 +80,20 @@ class ShieldDomesTest {
     void theOrderOfOverlappingShieldsDoesNotDependOnTheCamera() {
         List<ShieldLook> looks = new ArrayList<>();
         List<List<String>> orders = new ArrayList<>();
-        for (Vec3 eye : new Vec3[] {new Vec3(-20, 5, 0), new Vec3(30, 5, 0), new Vec3(4, 0, -25), new Vec3(-90, 0, 0), new Vec3(101, 0, 0)}) { // the last two: some of them nearer than 96 blocks, some farther
+        for (Vec3 eye : new Vec3[] {new Vec3(-20, 5, 0), new Vec3(30, 5, 0), new Vec3(4, 0, -25), new Vec3(-90, 0, 0), new Vec3(101, 0, 0)}) {
             List<Placed> seen = new ArrayList<>();
             for (int i = 0; i < 12; i++) {
                 if (looks.size() == i) {
-                    looks.add(new ShieldLook(i, i % 2 == 0 ? 32 : 4, false, 0f)); // each second one has cracks
+                    looks.add(new ShieldLook(i % 2 == 0 ? 32 : 4, false, 0f));
                 }
-                Dome dome = new Dome(i, 0L, new BlockPos(i, 0, 0), 5f + i % 3, 0, ShieldPeople.of(i % 4), 32);
+                Dome dome = new Dome(i, 0L, new BlockPos(i, 0, 0), i % 3 == 2 ? ShieldLookTest.STONE : ShieldBody.ball(5 + i % 3), 0, ShieldPeople.of(i % 4), 32);
                 seen.add(Placed.of(looks.get(i), dome, eye, dome.middle(), new Vec3(1, 0, 0), new Vec3(0, 1, 0), new Vec3(0, 0, 1)));
             }
-            orders.add(ShieldCard.plan(ShieldDomes.inOrder(seen)).stream().flatMap(draw -> draw.shields().stream().map(shield -> looks.indexOf(shield.look()) + (draw.cracks() ? " cracks" : ""))).toList());
+            orders.add(ShieldDomes.inOrder(seen).stream().map(shield -> looks.indexOf(shield.look()) + "").toList());
         }
         assertEquals(1, new HashSet<>(orders).size(), orders.toString());
-        assertEquals(18, orders.getFirst().size());
+        assertEquals(12, orders.getFirst().size());
+        assertEquals(List.of("2", "5", "8", "11"), orders.getFirst().subList(8, 12), "the stones last, each kind together for one draw");
     }
 
     /** Records vertex positions; the ball is symmetric, so its bounds are centred on the shield. */

@@ -23,6 +23,9 @@ public final class ShieldCommands {
     private static final int BLAST_AT = 30;
     private static final int SHOT_PART = 31;
     private static final int SHOT_HOLD = 32;
+    private static final int OVAL = 33;
+    private static final int STONE = 34;
+    private static final int CUT = 35;
     private static final int IN_HALF_HEARTS = 1;
 
     private final ByteBuffer buffer;
@@ -100,6 +103,16 @@ public final class ShieldCommands {
         must(TUNE, id, shieldType, 0, 0, 0, 0, 0);
     }
 
+    /** The body round a whole ship instead of the ball of its maker. Takes a command more for each cut. */
+    public void body(int id, ShieldBody body) {
+        Vec3 middle = body.middle();
+        Vec3 half = body.half();
+        must(body.isStone() ? STONE : OVAL, id, bits(middle.x + 0.5), bits(middle.y + 0.5), bits(middle.z + 0.5), bits(half.x), bits(half.y), bits(half.z));
+        for (ShieldBody.Face cut : body.cuts()) {
+            must(CUT, id, bits(cut.outward().x), bits(cut.outward().y), bits(cut.outward().z), bits(cut.distance()), 0, 0);
+        }
+    }
+
     public void remove(int id) {
         must(REMOVE, id, 0, 0, 0, 0, 0, 0);
     }
@@ -118,7 +131,7 @@ public final class ShieldCommands {
         must(SHOT, tag, damageKind, bits(halfHearts), IN_HALF_HEARTS, bits(limit), 0, 0);
     }
 
-    /** The flight of the last {@link #shot}, or a part of it, as seen from the middle of this shield. */
+    /** The flight of the last {@link #shot}, or a part of it, as seen from this shield, see {@link ShieldWay}. */
     public void path(int shield, Vec3 from, Vec3 to) {
         must(SHOT_PATH, shield, bits(from.x + 0.5), bits(from.y + 0.5), bits(from.z + 0.5), bits(to.x + 0.5), bits(to.y + 0.5), bits(to.z + 0.5));
     }

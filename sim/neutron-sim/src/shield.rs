@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::armor::DamageKind;
 use crate::balance::{ShieldRules, ShieldTypeSpec};
+use crate::shield_body::ShieldBody;
 use crate::state_hash::{hashed, hashed_as_number, HEALTH, PLACE, SECONDS, SHARE};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -56,7 +57,7 @@ pub struct ShieldHitResult {
 pub struct ShieldVolume {
     pub sub_level_id: u64,
     pub local_center: Vec3,
-    pub radius: f32,
+    pub body: ShieldBody,
     pub field_type: ShieldFieldType,
     pub integrity: f32,
     pub max_integrity: f32,
@@ -79,7 +80,7 @@ pub struct ShieldVolume {
 }
 
 hashed!(ShieldVolume {
-    sub_level_id, local_center in PLACE, radius in 0.0..=1e6, field_type, integrity in HEALTH, max_integrity in HEALTH,
+    sub_level_id, local_center in PLACE, body, field_type, integrity in HEALTH, max_integrity in HEALTH,
     recharge_per_sec in HEALTH, fade_per_sec in HEALTH, quiet_seconds in SECONDS, quiet_timer in SECONDS,
     overload_timer in SECONDS, overload_cooldown in SECONDS, return_share in SHARE, power in SHARE, bonus in 0.0..=100.0, state,
 });
@@ -104,7 +105,7 @@ impl ShieldVolume {
         Self {
             sub_level_id,
             local_center: safe_center,
-            radius: safe_rad,
+            body: ShieldBody::ball(safe_rad),
             field_type: ShieldFieldType::BalancedHex,
             integrity: safe_max,
             max_integrity: safe_max,
@@ -289,24 +290,15 @@ impl ShieldVolume {
         }
     }
 
-    /// Where a shot flying straight from `from` to `to` comes in, as a share of the way. A shot that starts inside goes
-    /// out freely, and a shield that is down or empty stops nothing.
-    pub fn entry(&self, from: Vec3, to: Vec3) -> Option<f32> {
+    /// Where a shot flying straight from `from` to `to` comes in, as a share of the way, and the outward direction there.
+    /// A shot that starts inside goes out freely, and a shield that is down or empty stops nothing.
+    pub fn entry(&self, from: Vec3, to: Vec3) -> Option<(f32, Vec3)> {
         if self.state != ShieldState::Active || self.integrity <= 0.0 {
             return None;
         }
-        // Twice as exact as the input: a long way squared would swallow the radius.
-        let (start, radius) = (from.as_dvec3() - self.local_center.as_dvec3(), f64::from(self.radius));
-        let way = to.as_dvec3() - from.as_dvec3();
-        let (length, inward) = (way.length_squared(), -start.dot(way));
-        // What rounds to the surface is outside, so that no shot slips in between two ticks.
-        if inward <= 0.0 || start.length() < radius * (1.0 - 1e-6) {
-            return None;
-        }
-        let miss = start.cross(way).length_squared() / length;
-        let half = (radius * radius - miss) / length;
-        let t = if half > 0.0 { (inward / length - half.sqrt()).max(0.0) } else { return None };
-        (t <= 1.0).then_some(t as f32)
+        let middle = self.local_center.as_dvec3();
+        let (share, outward) = self.body.entry(from.as_dvec3() - middle, to.as_dvec3() - middle)?;
+        Some((share as f32, outward))
     }
 }
 

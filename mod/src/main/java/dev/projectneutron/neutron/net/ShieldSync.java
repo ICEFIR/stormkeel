@@ -100,13 +100,16 @@ public final class ShieldSync {
             left[0] -= NeutronShieldsPayload.GONE_BYTES;
         }
         List<Dome> placed = new ArrayList<>();
-        for (IntIterator it = unplaced.iterator(); it.hasNext() && left[0] >= NeutronShieldsPayload.DOME_BYTES; it.remove()) {
+        for (IntIterator it = unplaced.iterator(); it.hasNext(); it.remove()) {
             Dome dome = now.apply(it.nextInt());
+            if (dome != null && dome.wireBytes() > left[0]) {
+                break; // it waits for the next message
+            }
             if (dome != null) {
                 placed.add(dome);
                 known.put(dome.id(), dome);
                 untold.remove(dome.id());
-                left[0] -= NeutronShieldsPayload.DOME_BYTES;
+                left[0] -= dome.wireBytes();
             }
         }
         tell(told, left, now, false);
