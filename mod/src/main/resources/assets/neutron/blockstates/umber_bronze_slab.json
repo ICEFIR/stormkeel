@@ -1,0 +1,13 @@
+{
+  "variants": {
+    "type=bottom": {
+      "model": "neutron:block/umber_bronze_slab"
+    },
+    "type=double": {
+      "model": "neutron:block/umber_bronze"
+    },
+    "type=top": {
+      "model": "neutron:block/umber_bronze_slab_top"
+    }
+  }
+}

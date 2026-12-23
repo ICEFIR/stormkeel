@@ -45,6 +45,9 @@ final class JoinedBlocks {
             new Joined(block).register(block);
         }
         new Pane("crystal_panel", "crystal_panel_off", "crystal_panel_amber", "crystal_panel_gold").register("crystal_panel");
+        for (String glass : List.of("amberglass", "amberglass_pane")) {
+            new Glass(glass).register(glass);
+        }
         new Joined("crystal_window", "crystal_window_glow").register("crystal_window");
         new Joined(Stream.of("calm", "amber", "gold").flatMap(tone -> Stream.of("petal_glass_" + tone, "petal_glass_" + tone + "_glint")).toArray(String[]::new)).register("petal_glass");
     }
@@ -86,7 +89,7 @@ final class JoinedBlocks {
         }
     }
 
-    private static class Joined extends ConnectedTextureBehaviour.Base {
+    static class Joined extends ConnectedTextureBehaviour.Base {
         private final Map<ResourceLocation, CTSpriteShiftEntry> sheets = new HashMap<>();
 
         /** Draws each of these textures from the sheet named after it. */
@@ -139,7 +142,10 @@ final class JoinedBlocks {
             return face == Direction.DOWN || face.getAxisDirection() == Direction.AxisDirection.POSITIVE ? right(face).getOpposite() : right(face);
         }
 
-        /** The tile for a set of neighbours; glints are put in here, in places of the sheet that no set of neighbours uses. */
+        /**
+         * The tile for a set of neighbours; glints are put in here, in places of the sheet that no set of neighbours uses. It goes by the
+         * block's place alone: the game draws anew only what touches a changed block, so a look further away would leave old pieces.
+         */
         int finish(int joined, BlockPos pos, Direction face, Direction right, Direction up) {
             return joined;
         }
@@ -168,8 +174,8 @@ final class JoinedBlocks {
      * Crystal panels, which carry a long faint glint here and there. It runs up to the right through three blocks: one, the next to
      * the right, and the one above that. Its pieces lie in the sheet where only one corner joins, which no pane ever shows.
      */
-    private static final class Pane extends Joined {
-        private static final int INSIDE = 255;
+    static class Pane extends Joined {
+        static final int INSIDE = 255;
         private static final int CELL = 4;   // at most one glint in so many blocks each way
 
         Pane(String... textures) {
@@ -192,6 +198,19 @@ final class JoinedBlocks {
             int x = Math.floorMod(right, CELL) - (int) Math.floorMod(chance >> 4, CELL - 1L), y = Math.floorMod(up, CELL) - (int) Math.floorMod(chance >> 12, CELL - 1L);
             boolean none = Math.floorMod(chance >> 20, 4L) == 0;
             return none ? 0 : x == 0 && y == 0 ? 1 : x == 1 && y == 0 ? 2 : x == 1 && y == 1 ? 3 : 0;
+        }
+    }
+
+    /** Clear glass: here and there a broad streak that lies within one block, so none is ever cut off. */
+    static class Glass extends Pane {
+        Glass(String... textures) {
+            super(textures);
+        }
+
+        @Override
+        int finish(int joined, BlockPos pos, Direction face, Direction right, Direction up) {
+            int tile = super.finish(joined, pos, face, right, up);
+            return tile == DOWN_RIGHT || tile == DOWN_LEFT ? Pane.INSIDE : tile;
         }
     }
 }
