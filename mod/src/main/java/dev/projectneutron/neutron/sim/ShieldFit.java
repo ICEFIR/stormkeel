@@ -34,10 +34,6 @@ final class ShieldFit {
             numbers[size++] = high;
         }
 
-        int columns() {
-            return size / 4;
-        }
-
         boolean isEmpty() {
             return size == 0;
         }

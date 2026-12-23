@@ -14,8 +14,10 @@ import org.joml.Matrix4f;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Random;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -89,6 +91,7 @@ class ShieldDomesTest {
                 Dome dome = new Dome(i, 0L, new BlockPos(i, 0, 0), i % 3 == 2 ? new ShieldBody(Vec3.ZERO, new Vec3(40, 12, 15)) : ShieldBody.ball(5 + i % 3), 0, ShieldPeople.of(i % 4), 32);
                 seen.add(Placed.of(looks.get(i), dome, eye, dome.middle(), new Vec3(1, 0, 0), new Vec3(0, 1, 0), new Vec3(0, 0, 1)));
             }
+            Collections.shuffle(seen, new Random(orders.size()));
             orders.add(ShieldDomes.inOrder(seen).stream().map(shield -> looks.indexOf(shield.look()) + "").toList());
         }
         assertEquals(1, new HashSet<>(orders).size(), orders.toString());

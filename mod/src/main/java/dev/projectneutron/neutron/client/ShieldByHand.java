@@ -20,6 +20,10 @@ final class ShieldByHand {
         float hitLight = share * whole;
         Matrix4f toCamera = shield.toCamera(pose);
         Vec3 half = shield.body().half();
+        Vec3[] hits = new Vec3[ShieldLook.HITS]; // those that still show
+        for (int hit = 0; hit < hits.length; hit++) {
+            hits[hit] = look.age(hit, now) < 1.0f ? shield.hit(hit) : null;
+        }
         for (int i = 0; i < ALONG; i++) {
             for (int k = 0; k < ROUND; k++) {
                 for (int corner = 0; corner < 4; corner++) {
@@ -30,9 +34,12 @@ final class ShieldByHand {
                     Vec3 outward = on.multiply(1.0 / half.x, 1.0 / half.y, 1.0 / half.z).normalize();
                     double slant = Math.abs(outward.dot(place.subtract(shield.eye()).normalize()));
                     double dense = light * (shield.style().rest() + shield.style().rim() * hill(slant / 0.30));
-                    for (int hit = 0; hit < ShieldLook.HITS; hit++) {
-                        float age = shield.look().age(hit, now);
-                        double away = place.distanceTo(shield.hit(hit)) / shield.body().reach();
+                    for (int hit = 0; hit < hits.length; hit++) {
+                        if (hits[hit] == null) {
+                            continue;
+                        }
+                        float age = look.age(hit, now);
+                        double away = place.distanceTo(hits[hit]) / shield.body().reach();
                         dense += hitLight * (1.0 - age) * 0.5 * hill((away - 0.05 - 0.30 * age) / 0.07);
                     }
                     put(out, toCamera, place, shield.style().colour(), dense * 0.5); // both sides are seen

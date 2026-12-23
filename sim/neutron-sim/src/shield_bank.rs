@@ -67,9 +67,11 @@ pub struct ShieldBank {
 
 hashed!(ShieldBank { placed, helpers } if Self::fits);
 
-/// Where a way comes into a shield, seen from the middle of its block.
+/// Where a way comes into a shield.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ShieldEntry {
+    /// Which shield takes the hit. `point` is seen from its block.
+    pub id: u32,
     /// After which share of the way. If the way was only a part of a flight, the caller puts it on the scale of the whole.
     pub share: f32,
     pub point: Vec3,
@@ -139,11 +141,11 @@ fn type_of(v: u32) -> Option<ShieldFieldType> {
 }
 
 /// In the coordinates of the shield's own block.
-fn way_in(volume: &ShieldVolume, from: Vec3, to: Vec3) -> Option<ShieldEntry> {
+fn way_in(PlacedShield { id, volume, .. }: &PlacedShield, from: Vec3, to: Vec3) -> Option<ShieldEntry> {
     let (share, outward) = volume.entry(from, to)?;
     let point = from.lerp(to, share);
     let angle_deg = outward.dot((from - to).normalize_or_zero()).clamp(0.0, 1.0).acos().to_degrees();
-    Some(ShieldEntry { share, point, angle_deg })
+    Some(ShieldEntry { id: *id, share, point, angle_deg })
 }
 
 /// Whole blocks between two blocks. It is worked out in whole numbers, so it is exact wherever they are.
@@ -170,13 +172,19 @@ impl ShieldBank {
         self.placed.binary_search_by_key(&id, |s| s.id).ok().map(|at| &self.placed[at])
     }
 
-    /// Whether both are one oval round one ship, made by two blocks. Seen from two blocks a way comes in at two moments that
-    /// differ in the last digit. They count as one, so that the lower number takes the hit: that is the one players see.
-    pub fn same_body(&self, a: u32, b: u32) -> bool {
-        let (Some(a), Some(b)) = (self.find(a), self.find(b)) else { return false };
-        let apart: [f32; 3] = std::array::from_fn(|i| (i64::from(b.block[i]) - i64::from(a.block[i])) as f32);
-        a.aboard && b.aboard && a.volume.sub_level_id == b.volume.sub_level_id && a.volume.half == b.volume.half
-            && (Vec3::from_array(apart) + b.volume.local_center - a.volume.local_center).length() < 0.01
+    /// Who takes what comes at this shield, and from its block to that one's. All projectors of a ship make one oval round her, so
+    /// the caller asks for one of them only, and while that one is down the lowest number that stands takes its place.
+    fn standing(&self, id: u32) -> Option<(&PlacedShield, Vec3)> {
+        let asked = self.find(id)?;
+        if asked.volume.stands() {
+            return Some((asked, Vec3::ZERO));
+        }
+        let shift = |other: &PlacedShield| Vec3::from_array(std::array::from_fn(|i| (i64::from(asked.block[i]) - i64::from(other.block[i])) as f32));
+        let same = |other: &PlacedShield| {
+            other.aboard && other.volume.sub_level_id == asked.volume.sub_level_id && other.volume.half == asked.volume.half
+                && (asked.volume.local_center + shift(other) - other.volume.local_center).length() < 0.01
+        };
+        self.placed.iter().filter(|_| asked.aboard).find(|other| other.volume.stands() && same(other)).map(|other| (other, shift(other)))
     }
 
     fn get(&mut self, id: u32) -> Option<&mut PlacedShield> {
@@ -348,11 +356,11 @@ impl ShieldBank {
         if !(from.is_finite() && to.is_finite()) {
             return batch.refuse_numbers();
         }
-        let Some(shield) = self.find(cmd.tag) else { return };
-        let Some(ShieldEntry { share, point, angle_deg }) = way_in(&shield.volume, from, to) else { return };
+        let Some((shield, shift)) = self.standing(cmd.tag) else { return };
+        let Some(ShieldEntry { id, share, point, angle_deg }) = way_in(shield, from + shift, to + shift) else { return };
         let t = shot.part.0 + (shot.part.1 - shot.part.0) * share;
-        if t <= shot.limit && shot.first.is_none_or(|(best, id, ..)| if self.same_body(id, cmd.tag) { cmd.tag < id } else { (t, cmd.tag) < (best, id) }) {
-            shot.first = Some((t, cmd.tag, point, angle_deg));
+        if t <= shot.limit && shot.first.is_none_or(|(best, other, ..)| (t, id) < (best, other)) {
+            shot.first = Some((t, id, point, angle_deg));
         }
     }
 
@@ -361,7 +369,8 @@ impl ShieldBank {
     /// Where this way comes into a shield, if there is one with this number and it is up. Both ends are seen from the middle
     /// of its block. Who starts inside goes out freely. Of two shields at once the one with the lower number comes first.
     pub fn entry(&self, id: u32, from: Vec3, to: Vec3) -> Option<ShieldEntry> {
-        let entry = way_in(&self.find(id)?.volume, from + MIDDLE, to + MIDDLE)?;
+        let (shield, shift) = self.standing(id)?;
+        let entry = way_in(shield, from + shift + MIDDLE, to + shift + MIDDLE)?;
         Some(ShieldEntry { point: entry.point - MIDDLE, ..entry })
     }
 
@@ -370,9 +379,9 @@ impl ShieldBank {
     /// this tag. If nothing was absorbed, the shield is gone or down by now, or there was no damage, and the round flies on.
     /// The caller takes the hits in the order of the whole flight, stops at the first that absorbs, and sends none twice.
     #[allow(clippy::too_many_arguments)]
-    pub fn take(&mut self, id: u32, entry: &ShieldEntry, kind: DamageKind, damage: f32, tag: u32, batch: &mut ShieldBatch) -> Option<ShieldHitResult> {
+    pub fn take(&mut self, entry: &ShieldEntry, kind: DamageKind, damage: f32, tag: u32, batch: &mut ShieldBatch) -> Option<ShieldHitResult> {
         let facts = batch.facts.len();
-        let hit = self.absorb(id, tag, entry.point + MIDDLE, entry.share, kind, entry.angle_deg, damage, batch);
+        let hit = self.absorb(entry.id, tag, entry.point + MIDDLE, entry.share, kind, entry.angle_deg, damage, batch);
         batch.facts[facts..].iter_mut().for_each(|fact| fact.primary_u64 |= BY_ROUND << 32);
         hit
     }
@@ -390,11 +399,11 @@ impl ShieldBank {
         if !middle.is_finite() {
             return batch.refuse_numbers();
         }
-        let Some(PlacedShield { volume, .. }) = self.get(cmd.tag) else { return };
-        let Some((gap, point)) = shield_oval::away(volume.half, (middle - volume.local_center).as_dvec3()) else { return };
+        let Some((&PlacedShield { id, ref volume, .. }, shift)) = self.standing(cmd.tag) else { return };
+        let Some((gap, point)) = shield_oval::away(volume.half, (middle + shift - volume.local_center).as_dvec3()) else { return };
         let (gap, point) = (gap as f32, volume.local_center + point);
         if gap < reach {
-            self.absorb(cmd.tag, tag, point, 0.0, DamageKind::ExplosiveHe, 0.0, damage * (1.0 - gap / reach), batch);
+            self.absorb(id, tag, point, 0.0, DamageKind::ExplosiveHe, 0.0, damage * (1.0 - gap / reach), batch);
         }
     }
 

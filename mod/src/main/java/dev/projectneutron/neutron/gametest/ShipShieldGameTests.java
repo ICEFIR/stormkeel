@@ -59,11 +59,11 @@ public final class ShipShieldGameTests {
         return launch(helper, at);
     }
 
-    /** The one shield near the projector that is no ball, or null. */
+    /** The one shield round the ship, or null if there is none or it is a ball. Its middle is seen from the projector that {@link #ship} made. */
     private static ShieldBody body(ServerLevel level, ServerSubLevel ship) {
         Vec3 there = SubLevelAdapter.outOfPlot(level, Vec3.atCenterOf(ship.getPlot().getCenterBlock().above(3)));
         ShieldBody[] found = new ShieldBody[1];
-        NeutronSimManager.getInstance().shieldsNear(level, there, there, (id, body, seen) -> found[0] = body.isBall() ? found[0] : body);
+        NeutronSimManager.getInstance().shieldsNear(level, there, there, (id, body, seen) -> found[0] = body.isBall() ? found[0] : new ShieldBody(body.middle().subtract(seen[0]), body.half()));
         return found[0];
     }
 
@@ -154,12 +154,12 @@ public final class ShipShieldGameTests {
         }).thenExecuteAfter(SEEN, () -> {
             BlockPos middle = ship[0].getPlot().getCenterBlock();
             ShieldProjectorBlockEntity second = (ShieldProjectorBlockEntity) level.getBlockEntity(middle.offset(9, 1, 0));
-            helper.assertTrue(bodies(level, ship[0]).size() == 1, "without a crystal it makes none");
-            second.setShieldType(NativeSimBridge.SHIELD_TYPE_BALANCED_HEX);
-        }).thenExecuteAfter(2, () -> {
-            List<ShieldBody> both = bodies(level, ship[0]);
-            helper.assertTrue(both.size() == 2 && both.stream().noneMatch(ShieldBody::isBall) && both.get(0).half().equals(both.get(1).half()), "both must go round her: " + both);
             before[0] = body(level, ship[0]);
+            second.setShieldType(NativeSimBridge.SHIELD_TYPE_BALANCED_HEX);
+            level.removeBlock(middle.above(3), false); // the first is gone
+        }).thenExecuteAfter(2, () -> {
+            ShieldBody after = body(level, ship[0]);
+            helper.assertTrue(after != null && after.half().distanceTo(before[0].half()) < 1.0 && after.middle().distanceTo(before[0].middle()) < 1.0, "the second must go round her: " + before[0] + ", then " + after);
         });
         for (int i = 0; i < 26; i++) { // something else at every look
             Vec3i next = i < 5 ? new Vec3i(10 + i, 0, 0) : new Vec3i(i - 14, 0, 1);
@@ -168,6 +168,24 @@ public final class ShipShieldGameTests {
         steps.thenExecute(() -> {
             ShieldBody longer = body(level, ship[0]);
             helper.assertTrue(longer.half().x > before[0].half().x + 2.0, "it must grow while she is built on: " + before[0] + ", then " + longer);
+        }).thenSucceed();
+    }
+
+    /** She breaks in two. What is left of her has a shield of its own size, not of the whole. */
+    @GameTest(template = "empty", batch = "ship_shield_split", timeoutTicks = 400)
+    public static void aShipThatBreaksInTwoHasASmallerShield(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        ServerSubLevel[] ship = new ServerSubLevel[1];
+        ShieldBody[] before = new ShieldBody[1];
+        BlockPos[] middle = new BlockPos[1];
+        helper.startSequence().thenExecute(() -> ship[0] = ship(helper, side(helper), 9)).thenExecuteAfter(SEEN, () -> {
+            middle[0] = ship[0].getPlot().getCenterBlock();
+            before[0] = body(level, ship[0]);
+            level.removeBlock(middle[0].offset(4, 0, 0), false);
+        }).thenExecuteAfter(SEEN, () -> {
+            helper.assertTrue(level.getBlockState(middle[0].offset(6, 0, 0)).isAir(), "the bow must be gone from her");
+            ShieldBody after = body(level, ship[0]);
+            helper.assertTrue(Math.abs(after.middle().x + 3.0) < 1.0e-6 && after.half().x < before[0].half().x - 1.0, "it must fit what is left: " + before[0] + ", then " + after);
         }).thenSucceed();
     }
 
@@ -186,11 +204,15 @@ public final class ShipShieldGameTests {
             ShieldBody body = body(level, ship[0]);
             Vec3 blast = SubLevelAdapter.outOfPlot(level, Vec3.atCenterOf(middle.above(3)).add(body.middle()).add(0.0, 0.0, body.half().z + 1.0));
             float[] before = {both[0].strength(), both[1].strength()};
-            helper.assertTrue(bodies(level, ship[0]).size() == 2 && before[0] > 0.8f && before[1] > 0.8f, "both must stand: " + before[0] + " and " + before[1]);
+            helper.assertTrue(bodies(level, ship[0]).size() == 1 && before[0] > 0.8f && before[1] > 0.8f, "both must stand and be one body: " + before[0] + " and " + before[1]);
             level.explode(null, blast.x, blast.y, blast.z, 4.0f, Level.ExplosionInteraction.TNT);
             float first = before[0] - both[0].strength(), second = before[1] - both[1].strength();
             helper.assertTrue(Math.max(first, second) > 0.05f && Math.min(first, second) == 0.0f, "one must pay and the other not: " + first + " and " + second);
             int payer = first > second ? 0 : 1;
+            float left = both[payer].strength();
+            both[payer].setShieldType(NativeSimBridge.SHIELD_TYPE_BALANCED_HEX); // something about it still waits to be told
+            level.explode(null, blast.x, blast.y, blast.z, 4.0f, Level.ExplosionInteraction.TNT);
+            helper.assertTrue(both[payer].strength() < left && both[1 - payer].strength() == before[1 - payer], "the same must pay again, and alone");
             for (int i = 0; i < 20 && !both[payer].isBroken(); i++) {
                 level.explode(null, blast.x, blast.y, blast.z, 4.0f, Level.ExplosionInteraction.TNT);
             }
@@ -200,6 +222,7 @@ public final class ShipShieldGameTests {
         }).thenSucceed();
     }
 
+    /** What a shot is told of near the ship. */
     private static List<ShieldBody> bodies(ServerLevel level, ServerSubLevel ship) {
         Vec3 there = SubLevelAdapter.outOfPlot(level, Vec3.atCenterOf(ship.getPlot().getCenterBlock().above(3)));
         List<ShieldBody> found = new ArrayList<>();

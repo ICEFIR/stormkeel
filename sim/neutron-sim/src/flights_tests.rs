@@ -65,15 +65,11 @@ impl Shields for Door {
         let inside = |i: usize| from.lerp(to, i as f32 / steps as f32).length() < ball.radius;
         let first = (0..=steps).find(|&i| inside(i)).filter(|i| *i > 0)?;
         let share = first as f32 / steps as f32;
-        Some(ShieldEntry { share, point: from.lerp(to, share), angle_deg: 0.0 })
+        Some(ShieldEntry { id, share, point: from.lerp(to, share), angle_deg: 0.0 })
     }
 
-    fn same_body(&self, _: u32, _: u32) -> bool {
-        false
-    }
-
-    fn take(&mut self, id: u32, _: &ShieldEntry, _: DamageKind, damage: f32, _: u32) -> bool {
-        let Some(ball) = self.balls.iter_mut().find(|b| b.id == id && b.strength > 0.0) else { return false };
+    fn take(&mut self, entry: &ShieldEntry, _: DamageKind, damage: f32, _: u32) -> bool {
+        let Some(ball) = self.balls.iter_mut().find(|b| b.id == entry.id && b.strength > 0.0) else { return false };
         ball.strength -= damage;
         true
     }
@@ -685,8 +681,8 @@ fn a_real_shield_stops_a_round() {
     }
 }
 
-/// The oval of a ship lies round her middle, not round the block that makes it. Two blocks make the same one, and the lower
-/// number takes the hit, also where the other seems to be met a hair earlier.
+/// The oval of a ship lies round her middle, not round the block that makes it. Two blocks make the same one: only the first is
+/// asked for, and if that one is broken the other takes the hit.
 #[test]
 fn a_round_meets_the_oval_where_it_is() {
     let step = |w: &mut WorldSim, commands: &[RawCommand]| {
@@ -699,31 +695,24 @@ fn a_round_meets_the_oval_where_it_is() {
     // Block 3 is 30 west of her middle and block 4 is 29 east of it.
     let (west, east) = (Vec3::X * 30.0, Vec3::X * -29.0);
     for low_is_up in [true, false] {
-        for order in [[3, 4], [4, 3]] {
-            let mut w = WorldSim::new();
-            let mut up = vec![];
-            for (id, x, middle) in [(3, 0, west), (4, 59, east)] {
-                up.extend([RawCommand::shield_place(id, SHIP, true, [x, 90, 0], 0), RawCommand::shield_oval(id, middle + 0.5, half), RawCommand::shield_power(id, 1.0)]);
-                up.push(RawCommand::shield_restore(id, 1.0, 0.0, 1e3, id == 3 && !low_is_up));
-            }
-            step(&mut w, &up);
-            assert!(w.shields.same_body(3, 4));
-            let events = step(&mut w, &[RawCommand::launch(1, GROUND, [0, 90, 0], GUN, AP, 4), RawCommand::launch_from(Vec3::splat(0.5), Vec3::X)]).1;
-            let round = ways(&events)[0].0;
-            // Whatever the way of the round was, this is where the ship sees it: from 36.01 to 34.01 east of her middle.
-            let mut commands = vec![RawCommand::look(round, 1.0, false), RawCommand::found_part(0.0, 1.0)];
-            commands.extend(order.map(|id| {
-                let middle = if id == 3 { west } else { east };
-                RawCommand::found_shield(id, middle + Vec3::X * 36.01, middle + Vec3::X * 34.01)
-            }));
-            let facts = step(&mut w, &commands).0;
-            let hit: Vec<_> = facts.iter().filter(|f| f.opcode == EVT_SHIELD_HIT).collect();
-            let (id, middle) = if low_is_up { (3, west) } else { (4, east) };
-            assert_eq!((hit.len(), hit[0].primary_u64 as u32), (1, id), "asked in the order {order:?}");
-            assert!((f32::from_bits(hit[0].d) - (36.01 - half.x) / 2.0).abs() < 1e-4, "after {}", f32::from_bits(hit[0].d));
-            let point = Vec3::from_array([hit[0].a, hit[0].b, hit[0].c].map(f32::from_bits));
-            assert!((point - (middle + 0.5 + Vec3::X * half.x)).length() < 1e-3, "it is told where the block sees it: {point}");
+        let mut w = WorldSim::new();
+        let mut up = vec![];
+        for (id, x, middle) in [(3, 0, west), (4, 59, east)] {
+            up.extend([RawCommand::shield_place(id, SHIP, true, [x, 90, 0], 0), RawCommand::shield_oval(id, middle + 0.5, half), RawCommand::shield_power(id, 1.0)]);
+            up.push(RawCommand::shield_restore(id, 1.0, 0.0, 1e3, id == 3 && !low_is_up));
         }
+        step(&mut w, &up);
+        let events = step(&mut w, &[RawCommand::launch(1, GROUND, [0, 90, 0], GUN, AP, 4), RawCommand::launch_from(Vec3::splat(0.5), Vec3::X)]).1;
+        let round = ways(&events)[0].0;
+        // Whatever the way of the round was, this is where the ship sees it: from 36.01 to 34.01 east of her middle.
+        let commands = [RawCommand::look(round, 1.0, false), RawCommand::found_part(0.0, 1.0), RawCommand::found_shield(3, west + Vec3::X * 36.01, west + Vec3::X * 34.01)];
+        let facts = step(&mut w, &commands).0;
+        let hit: Vec<_> = facts.iter().filter(|f| f.opcode == EVT_SHIELD_HIT).collect();
+        let (id, middle) = if low_is_up { (3, west) } else { (4, east) };
+        assert_eq!((hit.len(), hit[0].primary_u64 as u32), (1, id));
+        assert!((f32::from_bits(hit[0].d) - (36.01 - half.x) / 2.0).abs() < 1e-4, "after {}", f32::from_bits(hit[0].d));
+        let point = Vec3::from_array([hit[0].a, hit[0].b, hit[0].c].map(f32::from_bits));
+        assert!((point - (middle + 0.5 + Vec3::X * half.x)).length() < 1e-3, "it is told where the block sees it: {point}");
     }
 }
 

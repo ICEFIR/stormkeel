@@ -2,7 +2,6 @@ package dev.projectneutron.neutron.mixin;
 
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import dev.projectneutron.neutron.compat.BlocksMark;
-import it.unimi.dsi.fastutil.HashCommon;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
@@ -24,8 +23,7 @@ abstract class LevelChunkMixin implements BlocksMark {
     @ModifyExpressionValue(method = "setBlockState", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/level/chunk/LevelChunkSection;setBlockState(IIILnet/minecraft/world/level/block/state/BlockState;)Lnet/minecraft/world/level/block/state/BlockState;"))
     private BlockState neutron$markBlocks(BlockState old, BlockPos pos, BlockState state, boolean isMoving) {
         if (old.isAir() != state.isAir()) {
-            long place = HashCommon.mix(pos.asLong());
-            neutron$mark += state.isAir() ? -place : place;
+            neutron$mark++;
         }
         return old;
     }

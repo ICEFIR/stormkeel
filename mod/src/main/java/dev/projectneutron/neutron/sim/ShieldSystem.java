@@ -82,8 +82,6 @@ final class ShieldSystem {
     private static final int LOOK_TICKS = 20;
     /** Who builds on and on gets a new shield after so many looks, though it does not rest. */
     private static final int MOST_LOOKS = 10;
-    /** After so many columns of blocks the other ships wait for the next tick. That is about two flagships, or 2 ms. */
-    private static final int MOST_COLUMNS = 40_000;
     /** A shot that comes this close may touch a shield, for all that rounding and the ship's own turn can do. */
     private static final double MARGIN = 0.5;
     /** So many hits of one shield players see in one tick. */
@@ -511,14 +509,11 @@ final class ShieldSystem {
 
     /**
      * The shield of a ship goes round all of her. Looks now and then whether a ship was built on, and makes a new body when
-     * nothing has changed since the look before, or when she has been built on for long.
+     * nothing has changed since the look before, or when she has been built on for long. The first body comes at once, or shots would
+     * pass where it is missing. Ships look in different ticks.
      */
     void shapeShips(long tick) {
-        int columns = 0;
         for (Space space : spaces.values()) {
-            if (columns >= MOST_COLUMNS) {
-                return;
-            }
             if (!space.isShip() || space.isMade && (tick + space.number) % LOOK_TICKS != 0 || space.shields.stream().noneMatch(ShieldSystem::isRoundShip)) {
                 continue;
             }
@@ -532,7 +527,7 @@ final class ShieldSystem {
                 space.looks = 0;
                 space.isMade = true;
                 space.madeFor = mark;
-                columns += shape(space, ship);
+                shape(space, ship);
             }
         }
     }
@@ -541,8 +536,7 @@ final class ShieldSystem {
         return shield.source.maker() == ShieldSource.Maker.PROJECTOR && shield.source.isActive();
     }
 
-    /** How many columns of blocks she has. */
-    private int shape(Space space, Ships.Ship ship) {
+    private void shape(Space space, Ships.Ship ship) {
         ShieldFit.Outline outline = new ShieldFit.Outline();
         Vec3i corner = space.offset;
         ship.eachColumn((x, z, low, high) -> outline.add(x - corner.getX(), z - corner.getZ(), low - corner.getY(), high - corner.getY()));
@@ -550,7 +544,6 @@ final class ShieldSystem {
             space.body = ShieldFit.around(outline);
             space.shields.forEach(this::wear);
         }
-        return outline.columns();
     }
 
     /** Gives a shield the body round its ship, if it goes round one and there is a body yet. */
@@ -894,7 +887,9 @@ final class ShieldSystem {
         double best = 1.0;
         for (Path path : flight.guards) {
             double entry = ShieldWay.entry(path.seen, path.shield.body);
-            if (entry <= best && byId.get(path.shield.id) == path.shield && !waiting.contains(path.shield) && !isDown(manager.bridge(), path.shield)) {
+            boolean isUp = isRoundShip(path.shield) ? front(path.shield.space) != null
+                : byId.get(path.shield.id) == path.shield && !waiting.contains(path.shield) && !isDown(manager.bridge(), path.shield);
+            if (entry <= best && isUp) {
                 first = path;
                 best = entry;
             }
@@ -958,6 +953,10 @@ final class ShieldSystem {
         near.clear();
         if (space.isShip()) {
             addNear(space.shields, from, to, reach);
+            if (near.size() > 1) {
+                Shield front = front(space);
+                near.removeIf(shield -> isRoundShip(shield) && shield != front);
+            }
             return;
         }
         double most = reach + tuning.largestRadius();
@@ -981,6 +980,19 @@ final class ShieldSystem {
                 }
             }
         }
+    }
+
+    /**
+     * All projectors of a ship make one body, so only one of them is asked about: the first that may be up. If Rust finds it down
+     * by then, the next takes its place there. Null if none is up.
+     */
+    private @Nullable Shield front(Space space) {
+        for (Shield shield : space.shields) {
+            if (isRoundShip(shield) && !waiting.contains(shield) && !isDown(manager.bridge(), shield)) {
+                return shield;
+            }
+        }
+        return null;
     }
 
     private void addNear(List<Shield> some, Vec3 from, Vec3 to, double reach) {
@@ -1123,17 +1135,10 @@ final class ShieldSystem {
             }
             Vec3 local = motion.onShipAt(middle, 0.0);
             findNear(space, local, local, reach);
-            boolean isTaken = false;
             for (int i = 0; i < near.size(); i++) {
                 Shield shield = near.get(i);
                 if (isDown(bridge, shield) || isDeepInside(shield, local)) {
                     continue;
-                }
-                if (space.isShip() && isRoundShip(shield)) { // all of them have one body, and the first that stands takes it
-                    if (isTaken) {
-                        continue;
-                    }
-                    isTaken = shield.placed && !changed.contains(shield);
                 }
                 if (!open) {
                     queueChanges(out, sendNow);

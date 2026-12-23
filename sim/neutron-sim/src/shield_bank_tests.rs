@@ -371,7 +371,7 @@ fn a_round_of_our_own_fares_as_a_shot_does() {
     let by_round = |w: &mut WorldSim, kind: DamageKind, damage: f32| {
         let mut facts = vec![];
         let mut batch = ShieldBatch::new(&w.balance.shields, &mut facts, None);
-        let hit = w.shields.entry(1, from, to).and_then(|entry| w.shields.take(1, &entry, kind, damage, 4, &mut batch));
+        let hit = w.shields.entry(1, from, to).and_then(|entry| w.shields.take(&entry, kind, damage, 4, &mut batch));
         assert_eq!(hit.is_some_and(|h| h.absorbed), !facts.is_empty(), "each hit is told");
         facts.first().copied()
     };
@@ -503,16 +503,24 @@ fn a_ships_shield_has_the_oval_it_was_given() {
     let blast = [RawCommand::blast(6, 8.0, 80.0, 0), RawCommand::blast_at(1, middle + Vec3::X * 45.0), RawCommand::blast_at(1, middle + Vec3::Y * 19.0), RawCommand::blast_at(1, middle)];
     assert_eq!(hits(&run(&mut w, 0.0, &blast)), [(6, 1, 0)], "5 blocks off, 9 above, and inside");
 
-    // A second block makes the same oval. The lower number pays, though the other seems to be met a hair earlier.
-    let (long, far) = (Vec3::new(35.133_04, 10.0, 12.0), Vec3::X * 59.0);
-    let middles = [(1, Vec3::X * 30.0 + 0.5), (2, Vec3::X * 30.0 + 0.5 - far)];
-    let there = [HOME[0] + 59, HOME[1], HOME[2]];
-    run(&mut w, 0.0, &[placed(2, SHIP, there, 0), middles.map(|(id, m)| RawCommand::shield_oval(id, m, long)).to_vec()].concat());
-    for order in [[0, 1], [1, 0]] {
-        let paths = order.map(|i| (middles[i].0, middles[i].1 + Vec3::X * 36.01, middles[i].1 + Vec3::X * 34.01));
-        assert_eq!(hits(&run(&mut w, 0.0, &shot(9, AP, 1.0, &paths))), [(9, 1, 0)], "{order:?}");
-    }
-    run(&mut w, 0.0, &[RawCommand::shield_oval(1, middle, half)]);
+    // A second block makes the same oval. Asked for is the first, and when that one is broken the second takes its place at once.
+    let far = 59;
+    run(&mut w, 0.0, &[placed(2, SHIP, [HOME[0] + far, HOME[1], HOME[2]], 0), vec![RawCommand::shield_oval(2, middle - Vec3::X * far as f32, half)]].concat());
+    run(&mut w, 0.0, &placed(3, SHIP, HOME, 0)); // a ball on the same ship, as of a wing, is another body
+    let path = [(1, middle + Vec3::X * 80.0, middle)];
+    let batch = [shot(9, AP, 1e6, &path), shot(8, AP, 1.0, &path), shot(7, AP, 1e6, &path), shot(6, AP, 1.0, &path)].concat();
+    let facts = run(&mut w, 0.0, &batch);
+    assert_eq!(hits(&facts).iter().map(|h| (h.0, h.1)).collect::<Vec<_>>(), [(9, 1), (8, 2), (7, 2)], "then both are broken");
+    let point = |f: &RawEvent| Vec3::from_array([f.a, f.b, f.c].map(f32::from_bits));
+    let seen: Vec<_> = facts.iter().filter(|f| f.opcode == EVT_SHIELD_HIT).map(point).collect();
+    assert_eq!((seen[0], seen[1]), (middle + Vec3::X * 40.0, middle + Vec3::X * (40 - far) as f32), "each sees it from its own block");
+    // The same for an explosion, which costs only one of them.
+    let mut w = WorldSim::new();
+    let second = middle - Vec3::X * far as f32;
+    run(&mut w, 0.0, &[placed(1, SHIP, HOME, 0), placed(2, SHIP, [HOME[0] + far, HOME[1], HOME[2]], 0), vec![RawCommand::shield_oval(1, middle, half), RawCommand::shield_oval(2, second, half)]].concat());
+    let blast = |damage| [RawCommand::blast(6, 8.0, damage, 0), RawCommand::blast_at(1, middle + Vec3::X * 41.0)];
+    let facts = run(&mut w, 0.0, &[blast(1e6), blast(1.0)].concat());
+    assert_eq!(hits(&facts).iter().map(|h| h.1).collect::<Vec<_>>(), [1, 2]);
 
     // Numbers no ship can have change nothing.
     let bad = [Vec3::NAN, Vec3::ZERO, Vec3::X * -5.0, Vec3::splat(1e9)];

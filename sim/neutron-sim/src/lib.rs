@@ -158,13 +158,9 @@ impl Shields for ShieldsForRounds<'_, '_> {
         self.bank.entry(id, from, to)
     }
 
-    fn same_body(&self, a: u32, b: u32) -> bool {
-        self.bank.same_body(a, b)
-    }
-
-    fn take(&mut self, id: u32, entry: &ShieldEntry, kind: armor::DamageKind, damage: f32, tag: u32) -> bool {
+    fn take(&mut self, entry: &ShieldEntry, kind: armor::DamageKind, damage: f32, tag: u32) -> bool {
         // An arrow before it has landed: the bank works it off as soon as a command comes that is not about it.
-        self.bank.take(id, entry, kind, damage, tag, self.batch).is_some_and(|hit| hit.absorbed)
+        self.bank.take(entry, kind, damage, tag, self.batch).is_some_and(|hit| hit.absorbed)
     }
 
     fn facts(&mut self) -> &mut Vec<RawEvent> {
