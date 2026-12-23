@@ -33,8 +33,8 @@ class MachineLoadsTest {
 
     @Test
     void theEggLiesWhereThePythonReaderHasIt() throws IOException {
-        assertEquals(14, agrees("engine.moves.json", "engine_loads.json"));
-        assertEquals(8, agrees("engine_held.moves.json", "engine_held_loads.json"));
+        assertEquals(103, agrees("engine.moves.json", "engine_loads.json"));
+        assertEquals(63, agrees("engine_held.moves.json", "engine_held_loads.json"));
     }
 
     private static int agrees(String file, String expected) throws IOException {
@@ -51,7 +51,7 @@ class MachineLoadsTest {
             }
             there++;
             Hold hold = carries.get(0);
-            Matrix4f lies = MachinePose.of(machine, MachineMoves.joints(machine, MachineMoves.held(moves, moves.sequences().get(row.get(0).getAsString()), row.get(1).getAsDouble())))[hold.by()].mul(hold.way());
+            Matrix4f lies = MachinePose.of(machine, MachineMoves.joints(machine, moves.sequences().get(row.get(0).getAsString()).pose(row.get(1).getAsDouble())))[hold.by()].mul(hold.way());
             Matrix4f gone = lies.mul(new Matrix4f().translation(machine.things().getFirst().at()).invertAffine());      // from where it lay at first, as the other reader tells it
             for (int i = 0; i < 3; i++) {
                 for (int k = 0; k < 4; k++) {

@@ -79,20 +79,25 @@ def held_moves() -> dict:
         "take": {"length": 60, "carried": {"egg": [{"by": "tap", "at": 4}, {"by": "head", "at": 23}, {"by": "rod", "at": 40}, {"by": None, "at": 55}]}, "steps": [{"name": "hand on", "start": 0, "length": 60}]}}}
 
 
-def loads(data: dict, part: dict, nodes: list[Node]) -> list:
-    """How the egg has gone from where it lay at first, in the game's axes: sequence, clock, matrix by rows; no matrix while it is not there."""
+def by_short_names(nodes: list[Node]) -> list[Node]:
+    """The same tree with the names of the part file."""
     name = lambda n: n and _short(n, "bed")
-    nodes = [replace(n, name=name(n.name), parent=name(n.parent), aim=name(n.aim) or "") for n in nodes]
+    return [replace(n, name=name(n.name), parent=name(n.parent), aim=name(n.aim) or "") for n in nodes]
+
+
+def loads(data: dict, part: dict, nodes: list[Node]) -> list:
+    """How the egg has gone from where it lay at first, in the game's axes, at every tick and right before and after some: sequence, clock,
+    matrix by rows; no matrix while it is not there."""
+    nodes = by_short_names(nodes)
     machine = read(data, joints_of_part(part), [n.name for n in nodes], followers_of_part(part))
     turn, out = np.eye(4)[[*GAME, 3]], []
     home = world_matrices(nodes, {})["base"][:3, 3]
     shift = np.eye(4)
     shift[:3, 3] = -home
     for key, seq in ((k, s) for k, s in machine.sequences.items() if s.carried):
-        for t in (0, 3.9, 4, 12.3, 22.9, 23, 31.7, 40, 47.2, 54.9, 55, 60):
-            if t <= seq.length:
-                way = seq.ridden("egg", nodes, t)
-                out.append([key, t, None if way is None else ((turn @ shift @ way @ np.linalg.inv(shift) @ turn.T).round(5) + 0.0).tolist()])
+        for t in sorted({*range(seq.length + 1), *(k + d for k in range(seq.length) for d in (0.001, 0.37, 0.999) if k in (3, 12, 22, 39, 54))}):
+            way = seq.ridden("egg", nodes, t)
+            out.append([key, t, None if way is None else ((turn @ shift @ way @ np.linalg.inv(shift) @ turn.T).round(5) + 0.0)[:3].tolist()])
     return out
 
 
