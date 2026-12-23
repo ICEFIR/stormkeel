@@ -44,7 +44,6 @@ class Material(NamedTuple):
     pane_face: str = ""        # texture of the pane, where that of the full block has a frame
     wide: int = 0              # its picture covers so many blocks each way, and every block shows the part that belongs to its place
     shine: int = 0             # light level at which see-through sides are drawn at least, so that a window glows evenly at night; the world gets only `light`
-    upright: bool = False      # both sides of its pane carry the picture the right way round, so that panes can join
 
 
 # Look of a block that the server sets: the property, its light level by value, and the value of a new block.
@@ -105,7 +104,7 @@ BLOCKS: tuple[Material, ...] = (
     Material("gallery_window", "Gallery Window", ("block", "steep_slope"), _r(6, "PPP", "GLG", "PPP", P=f"{NS}:dusk_plate", G="glass", L="glowstone_dust"), "lights", "dusk_plate", stone_tool=True),
     Material("crystal_panel", "Crystal Panel", ("block", "slab", "upright_slab"), _r(8, "GGG", "GRG", "GGG", G="glass", R=CRYSTAL), "lit"),
     Material("petal_glass", "Petal Glass", ("block", "panel"), _r(8, "RGR", "GGG", "RGR", R=CRYSTAL, G="glass"), "tone", clear=True),
-    Material("faeglass", "Fae Glass", ("block", "pane", "steep_slope", "shallow_slope", "diagonal"), _r(8, "QGQ", "GRG", "QGQ", G="glass", Q="quartz", R=CRYSTAL), pane_edge="faeglass_edge", clear=True, upright=True),
+    Material("faeglass", "Fae Glass", ("block", "steep_slope", "shallow_slope", "diagonal"), _r(8, "QGQ", "GRG", "QGQ", G="glass", Q="quartz", R=CRYSTAL), clear=True),
     Material("petal_glass_vein", "Petal Glass Vein", ("block",), _r(8, "PPP", "PLP", "PPP", P=f"{NS}:petal_glass", L="lapis_lazuli"), "vein", clear=True),
     Material("crystal_window", "Crystal Window", ("block",), _r(8, "CCC", "CGC", "CCC", C=f"{NS}:crystal_panel", G="gold_ingot"), "framed", "white_ceramic", light=7),
     Material("crystal_conduit", "Crystal Conduit", ("block",), _r(16, "PPP", "RRR", "PPP", P=f"{NS}:dusk_plate", R=CRYSTAL), "line", "conduit_bed"),
@@ -356,16 +355,15 @@ def _lit(m: Material, textures: dict[str, str], low: tuple[int, int, int], high:
         if (low if side in ("north", "west", "down") else high)[axis] == edge:
             out[side]["cullface"] = side
     return {"parent": "minecraft:block/block", "render_type": "minecraft:translucent", "textures": {k: _tex(v) for k, v in textures.items()} | {"particle": _tex(next(iter(textures.values())))},
-            "elements": [{"from": list(low), "to": list(high), "faces": out} | (_shining(m.shine) if m.shine else {})]}
+            "elements": [{"from": list(low), "to": list(high), "faces": out} | _shining(m.shine)]}
 
 
 def _lit_pane(m: Material, name: str) -> dict[str, Json]:
     """The five pieces of a pane two pixels thick; both of its sides carry the picture the right way round, as joined panes need it."""
     skin, ends = {"pane": m.pane_face or m.id, "edge": m.pane_edge}, {"up": ("edge", 0, 0), "down": ("edge", 0, 0)}
-    shut = lambda side: {} if m.upright else {side: ("edge", 7, 9)}   # fae glass has nothing where an arm meets what it holds on to
     boxes = {"post": ((7, 0, 7), (9, 16, 9), ends),
-             "side": ((7, 0, 0), (9, 16, 7), ends | shut("north") | {"west": ("pane", 0, 7), "east": ("pane", 9, 16)}),
-             "side_alt": ((7, 0, 9), (9, 16, 16), ends | shut("south") | {"west": ("pane", 9, 16), "east": ("pane", 0, 7)}),
+             "side": ((7, 0, 0), (9, 16, 7), ends | {"north": ("edge", 7, 9), "west": ("pane", 0, 7), "east": ("pane", 9, 16)}),
+             "side_alt": ((7, 0, 9), (9, 16, 16), ends | {"south": ("edge", 7, 9), "west": ("pane", 9, 16), "east": ("pane", 0, 7)}),
              "noside": ((7, 0, 7), (9, 16, 9), {"north": ("pane", 7, 9)}), "noside_alt": ((7, 0, 7), (9, 16, 9), {"east": ("pane", 7, 9)})}
     return {f"{name}_{k}": _lit(m, skin, *box) for k, box in boxes.items()}
 
@@ -493,7 +491,7 @@ def _pane(m: Material) -> tuple[Json, dict[str, Json]]:
         parts.append({"apply": _use(f"{name}_{model}", 0, y), "when": {side: "true"}})
     for side, model, y in (("north", "noside", 0), ("east", "noside_alt", 0), ("south", "noside_alt", 90), ("west", "noside", 270)):
         parts.append({"apply": _use(f"{name}_{model}", 0, y), "when": {side: "false"}})
-    if m.shine or m.upright:
+    if m.shine:
         return {"multipart": parts}, _lit_pane(m, name)
     face = m.pane_face or m.id
     skin = {"edge": m.pane_edge, "pane": face}

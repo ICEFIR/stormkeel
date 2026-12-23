@@ -11,6 +11,7 @@ import com.simibubi.create.foundation.block.connected.ConnectedTextureBehaviour.
 import com.simibubi.create.foundation.block.connected.ConnectedTextureBehaviour.ContextRequirement;
 import dev.projectneutron.neutron.NeutronMod;
 import dev.projectneutron.neutron.block.WindowGlass;
+import dev.projectneutron.neutron.block.WindowJoins;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
@@ -51,7 +52,7 @@ final class JoinedBlocks {
         for (String glass : List.of("amberglass", "amberglass_pane", "clearglass")) {
             new Glass(glass).register(glass);
         }
-        new Window("faeglass").register("faeglass").register("faeglass_pane").register("faeglass_steep_slope").register("faeglass_shallow_slope").register("faeglass_diagonal");
+        new Window("faeglass").register("faeglass").register("faeglass_steep_slope").register("faeglass_shallow_slope").register("faeglass_diagonal");
         new Joined("crystal_window", "crystal_window_glow").register("crystal_window");
         new Joined(Stream.of("calm", "amber", "gold").flatMap(tone -> Stream.of("petal_glass_" + tone, "petal_glass_" + tone + "_glint")).toArray(String[]::new)).register("petal_glass");
     }
@@ -210,7 +211,7 @@ final class JoinedBlocks {
     }
 
     /**
-     * Fae glass: one window out of blocks and panes, also round corners, with long glints that run on through the whole of it, rim and all. The sheet
+     * Fae glass: one window out of blocks and slopes, also round corners, with long glints that run on through the whole of it, rim and all. The sheet
      * holds every set of neighbours four times: plain, and with each piece of a glint.
      */
     static class Window extends Joined {
@@ -243,10 +244,11 @@ final class JoinedBlocks {
             Direction up = ((WindowGlass) state.getBlock()).head(state, face, head(face));
             Vec3i side = up.getNormal().cross(face.getNormal());
             Direction right = Direction.fromDelta(side.getX(), side.getY(), side.getZ()), down = up.getOpposite(), left = right.getOpposite();
-            int joined = (WindowGlass.runs(level, pos, face, up) ? UP : 0) | (WindowGlass.runs(level, pos, face, right) ? RIGHT : 0)
-                | (WindowGlass.runs(level, pos, face, down) ? DOWN : 0) | (WindowGlass.runs(level, pos, face, left) ? LEFT : 0)
-                | (WindowGlass.runs(level, pos, face, up, right) ? UP_RIGHT : 0) | (WindowGlass.runs(level, pos, face, down, right) ? DOWN_RIGHT : 0)
-                | (WindowGlass.runs(level, pos, face, down, left) ? DOWN_LEFT : 0) | (WindowGlass.runs(level, pos, face, up, left) ? UP_LEFT : 0);
+            WindowJoins joins = WindowGlass.joins(level, pos);
+            int joined = (joins.runs(face, up) ? UP : 0) | (joins.runs(face, right) ? RIGHT : 0)
+                | (joins.runs(face, down) ? DOWN : 0) | (joins.runs(face, left) ? LEFT : 0)
+                | (joins.runs(face, up, right) ? UP_RIGHT : 0) | (joins.runs(face, down, right) ? DOWN_RIGHT : 0)
+                | (joins.runs(face, down, left) ? DOWN_LEFT : 0) | (joins.runs(face, up, left) ? UP_LEFT : 0);
             CTContext near = new CTContext();
             show(near, finish(joined, pos, face, right, up));
             return near;

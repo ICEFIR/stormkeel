@@ -157,4 +157,6 @@ tasks.named('test', Test) {
     systemProperty 'neutron.plate.rules', rootProject.file('../scripts/tests/plate_rules.json').absolutePath
     // More rounds of the random tests of wings and plates: -PwingSeeds=1000:2000
     systemProperty 'neutron.wing.seeds', findProperty('wingSeeds') ?: '0:24'
+    systemProperty 'neutron.window.groups', findProperty('windowGroups') ?: '1000'   // -PwindowGroups=1000000 searches long, on `windowThreads` threads
+    systemProperty 'neutron.window.threads', findProperty('windowThreads') ?: '1'
 }
