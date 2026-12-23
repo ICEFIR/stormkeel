@@ -153,6 +153,7 @@ fn build_fleet(
                 spec.shield_hp,
                 spec.shield_regen_per_sec,
                 &shield_spec,
+                &cfg.shields.rules,
             );
             s.overload_cooldown = 7.0;
             s

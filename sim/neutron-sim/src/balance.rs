@@ -179,8 +179,45 @@ pub struct ShieldTypeSpec {
     pub beam_reflect_prob: f32,
 }
 
+/// How every shield recharges, fades and breaks.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ShieldRules {
+    pub quiet_seconds: f32,
+    pub break_seconds: f32,
+    pub return_share: f32,
+    pub fade_share_per_sec: f32,
+    pub max_bonus: f32,
+    pub ground_reach: f32,
+}
+
+/// What only the game needs. Java reads the same file; it is checked here with the rest.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MinecraftShieldRules {
+    pub per_half_heart: f32,
+    pub full_speed_rpm: f32,
+    pub stress_per_rpm: f32,
+    pub bounce_speed: f32,
+    pub blast_per_block: f32,
+    pub small_fireball: f32,
+    pub large_fireball: f32,
+    pub wither_skull: f32,
+    pub wind_charge: f32,
+    pub other_fireball: f32,
+}
+
+/// The shield of one projector before its crystal changes it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProjectorSpec {
+    pub radius: f32,
+    pub strength: f32,
+    pub recharge_per_sec: f32,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ShieldsConfig {
+    pub rules: ShieldRules,
+    pub projector: ProjectorSpec,
+    pub minecraft: MinecraftShieldRules,
     pub shield_type: Vec<ShieldTypeSpec>,
 }
 
@@ -454,6 +491,31 @@ impl BalanceConfig {
         if self.shields.shield_type.is_empty() {
             return Err("shields.toml must define at least one shield_type".into());
         }
+        let (rules, projector) = (&self.shields.rules, &self.shields.projector);
+        check_f32("shield rules.quiet_seconds", rules.quiet_seconds, 0.0, 60.0)?;
+        check_f32("shield rules.break_seconds", rules.break_seconds, 0.0, 120.0)?;
+        check_f32("shield rules.fade_share_per_sec", rules.fade_share_per_sec, 0.0, 1.0)?;
+        check_f32("shield rules.max_bonus", rules.max_bonus, 0.0, 10.0)?;
+        check_f32("shield rules.ground_reach", rules.ground_reach, 1.0, 128.0)?;
+        check_f32("shield rules.return_share", rules.return_share, 0.0, 1.0)?;
+        let game = &self.shields.minecraft;
+        for (name, value, low, high) in [
+            ("per_half_heart", game.per_half_heart, 0.01, 1_000.0),
+            ("full_speed_rpm", game.full_speed_rpm, 1.0, 256.0),
+            ("stress_per_rpm", game.stress_per_rpm, 0.0, 1_024.0),
+            ("bounce_speed", game.bounce_speed, 0.0, 1.0),
+            ("blast_per_block", game.blast_per_block, 0.0, 1_000.0),
+            ("small_fireball", game.small_fireball, 0.0, 1_000.0),
+            ("large_fireball", game.large_fireball, 0.0, 1_000.0),
+            ("wither_skull", game.wither_skull, 0.0, 1_000.0),
+            ("wind_charge", game.wind_charge, 0.0, 1_000.0),
+            ("other_fireball", game.other_fireball, 0.0, 1_000.0),
+        ] {
+            check_f32(&format!("shield minecraft.{name}"), value, low, high)?;
+        }
+        check_f32("shield projector.radius", projector.radius, 1.0, 64.0)?;
+        check_f32("shield projector.strength", projector.strength, 1.0, 1_000_000.0)?;
+        check_f32("shield projector.recharge_per_sec", projector.recharge_per_sec, 0.0, 100_000.0)?;
         let mut seen_shield_ids = [false; 16];
         let mut seen_shield_keys = std::collections::HashSet::new();
         for sh in &self.shields.shield_type {

@@ -5,8 +5,8 @@ use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
 use crate::armor::DamageKind;
-use crate::balance::ShieldTypeSpec;
-use crate::state_hash::{hashed, hashed_as_number, HEALTH, PLACE, SECONDS};
+use crate::balance::{ShieldRules, ShieldTypeSpec};
+use crate::state_hash::{hashed, hashed_as_number, HEALTH, PLACE, SECONDS, SHARE};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(u8)]
@@ -61,14 +61,27 @@ pub struct ShieldVolume {
     pub integrity: f32,
     pub max_integrity: f32,
     pub recharge_per_sec: f32,
+    /// What an unpowered shield loses per second.
+    pub fade_per_sec: f32,
+    /// How long it must stay unhit before it recharges.
+    pub quiet_seconds: f32,
+    /// What is left of that wait.
+    pub quiet_timer: f32,
     pub overload_timer: f32,
     pub overload_cooldown: f32,
+    /// Share of its strength with which it comes back.
+    pub return_share: f32,
+    /// Share of the power it needs. Without any it fades, and once broken it stays down.
+    pub power: f32,
+    /// How much faster other blocks make it recharge; `1` doubles it.
+    pub bonus: f32,
     pub state: ShieldState,
 }
 
 hashed!(ShieldVolume {
     sub_level_id, local_center in PLACE, radius in 0.0..=1e6, field_type, integrity in HEALTH, max_integrity in HEALTH,
-    recharge_per_sec in HEALTH, overload_timer in SECONDS, overload_cooldown in SECONDS, state,
+    recharge_per_sec in HEALTH, fade_per_sec in HEALTH, quiet_seconds in SECONDS, quiet_timer in SECONDS,
+    overload_timer in SECONDS, overload_cooldown in SECONDS, return_share in SHARE, power in SHARE, bonus in 0.0..=100.0, state,
 });
 
 impl ShieldVolume {
@@ -96,8 +109,14 @@ impl ShieldVolume {
             integrity: safe_max,
             max_integrity: safe_max,
             recharge_per_sec: safe_max * 0.12,
+            fade_per_sec: 0.0,
+            quiet_seconds: 0.0,
+            quiet_timer: 0.0,
             overload_timer: 0.0,
             overload_cooldown: 6.0,
+            return_share: 0.35,
+            power: 1.0,
+            bonus: 0.0,
             state: ShieldState::Active,
         }
     }
@@ -109,6 +128,7 @@ impl ShieldVolume {
         base_max_integrity: f32,
         base_recharge_per_sec: f32,
         spec: &ShieldTypeSpec,
+        rules: &ShieldRules,
     ) -> Self {
         let raw_max = base_max_integrity * spec.capacity_scale;
         let max_int = if raw_max.is_finite() && raw_max > 0.0 {
@@ -125,33 +145,11 @@ impl ShieldVolume {
         let mut vol = Self::new(sub_level_id, local_center, radius, max_int);
         vol.field_type = ShieldFieldType::from_u8(spec.id).unwrap_or(ShieldFieldType::BalancedHex);
         vol.recharge_per_sec = recharge;
+        vol.fade_per_sec = max_int * rules.fade_share_per_sec;
+        vol.quiet_seconds = rules.quiet_seconds;
+        vol.overload_cooldown = rules.break_seconds;
+        vol.return_share = rules.return_share;
         vol
-    }
-
-    /// Legacy simple hit helper (maps to generic or EMP damage).
-    pub fn absorb_hit(&mut self, raw_damage: f32, is_emp: bool) -> bool {
-        if self.state != ShieldState::Active
-            || !self.integrity.is_finite()
-            || self.integrity <= 0.0
-            || !raw_damage.is_finite()
-            || raw_damage <= 0.0
-        {
-            return false;
-        }
-        let effective = if is_emp { raw_damage * 3.0 } else { raw_damage };
-        if !effective.is_finite() {
-            self.integrity = 0.0;
-            self.state = ShieldState::OverloadedCooldown;
-            self.overload_timer = self.overload_cooldown;
-            return true;
-        }
-        self.integrity -= effective;
-        if self.integrity <= 0.0 {
-            self.integrity = 0.0;
-            self.state = ShieldState::OverloadedCooldown;
-            self.overload_timer = self.overload_cooldown;
-        }
-        true
     }
 
     /// Typed energy-field damage resolution using `config/balance/shields.toml` multipliers,
@@ -226,6 +224,7 @@ impl ShieldVolume {
             (self.integrity, true)
         };
 
+        self.quiet_timer = self.quiet_seconds;
         self.integrity -= damage_applied;
         let overloaded = if !self.integrity.is_finite() || self.integrity <= 0.0 {
             self.integrity = 0.0;
@@ -263,22 +262,26 @@ impl ShieldVolume {
         if !dt.is_finite() || dt <= 0.0 {
             return;
         }
+        let powered = self.power > 0.0;
         match self.state {
+            ShieldState::Active if !powered => {
+                self.quiet_timer = (self.quiet_timer - dt).max(0.0);
+                self.integrity = (self.integrity - self.fade_per_sec * dt).max(0.0);
+            }
             ShieldState::Active => {
-                if self.integrity.is_finite()
-                    && self.recharge_per_sec.is_finite()
-                    && self.recharge_per_sec > 0.0
-                    && self.integrity < self.max_integrity
-                {
-                    self.integrity =
-                        (self.integrity + self.recharge_per_sec * dt).min(self.max_integrity);
+                let waited = self.quiet_timer.min(dt);
+                self.quiet_timer -= waited;
+                if self.integrity < self.max_integrity {
+                    let gained = self.recharge_per_sec * self.power * (1.0 + self.bonus) * (dt - waited);
+                    self.integrity = (self.integrity + gained).min(self.max_integrity);
                 }
             }
+            // The wait does not need power, coming back does.
             ShieldState::OverloadedCooldown => {
-                self.overload_timer -= dt;
-                if self.overload_timer <= 0.0 {
-                    self.overload_timer = 0.0;
-                    self.integrity = self.max_integrity * 0.35;
+                self.overload_timer = (self.overload_timer - dt).max(0.0);
+                if self.overload_timer == 0.0 && powered {
+                    self.integrity = self.max_integrity * self.return_share;
+                    self.quiet_timer = 0.0;
                     self.state = ShieldState::Active;
                 }
             }
@@ -286,28 +289,24 @@ impl ShieldVolume {
         }
     }
 
-    /// Ray-sphere intersection in sub-level local space. Returns nearest entry distance `t >= 0`.
-    pub fn ray_intersect(&self, origin: Vec3, dir: Vec3, max_dist: f32) -> Option<f32> {
-        if self.state != ShieldState::Active {
+    /// Where a shot flying straight from `from` to `to` comes in, as a share of the way. A shot that starts inside goes
+    /// out freely, and a shield that is down or empty stops nothing.
+    pub fn entry(&self, from: Vec3, to: Vec3) -> Option<f32> {
+        if self.state != ShieldState::Active || self.integrity <= 0.0 {
             return None;
         }
-        let d = dir.normalize_or_zero();
-        if d.length_squared() < 0.5 {
+        // Twice as exact as the input: a long way squared would swallow the radius.
+        let (start, radius) = (from.as_dvec3() - self.local_center.as_dvec3(), f64::from(self.radius));
+        let way = to.as_dvec3() - from.as_dvec3();
+        let (length, inward) = (way.length_squared(), -start.dot(way));
+        // What rounds to the surface is outside, so that no shot slips in between two ticks.
+        if inward <= 0.0 || start.length() < radius * (1.0 - 1e-6) {
             return None;
         }
-        let oc = origin - self.local_center;
-        let b = oc.dot(d);
-        let c = oc.length_squared() - self.radius * self.radius;
-        let disc = b * b - c;
-        if disc < 0.0 {
-            return None;
-        }
-        let t = -b - disc.sqrt();
-        if t >= 0.0 && t <= max_dist {
-            Some(t)
-        } else {
-            None
-        }
+        let miss = start.cross(way).length_squared() / length;
+        let half = (radius * radius - miss) / length;
+        let t = if half > 0.0 { (inward / length - half.sqrt()).max(0.0) } else { return None };
+        (t <= 1.0).then_some(t as f32)
     }
 }
 
@@ -325,23 +324,23 @@ mod tests {
         let faraday_spec = cfg.find_shield_type("faraday_ward").unwrap();
         let hex_spec = cfg.find_shield_type("balanced_hex").unwrap();
 
-        let mut kin = ShieldVolume::new_typed(1, Vec3::ZERO, 8.0, 1000.0, 20.0, kinetic_spec);
+        let mut kin = ShieldVolume::new_typed(1, Vec3::ZERO, 8.0, 1000.0, 20.0, kinetic_spec, &cfg.shields.rules);
         let r_kin = kin.absorb_typed_hit(kinetic_spec, DamageKind::KineticAp, 60.0, 200.0);
         assert!(r_kin.absorbed && r_kin.deflected && !r_kin.overloaded);
         assert!(r_kin.damage_applied < 30.0);
 
-        let mut prism = ShieldVolume::new_typed(1, Vec3::ZERO, 8.0, 1000.0, 20.0, prism_spec);
+        let mut prism = ShieldVolume::new_typed(1, Vec3::ZERO, 8.0, 1000.0, 20.0, prism_spec, &cfg.shields.rules);
         let r_beam = prism.absorb_typed_hit(prism_spec, DamageKind::EnergyBeam, 40.0, 200.0);
         assert!(r_beam.absorbed && r_beam.reflected);
         assert!(r_beam.damage_applied < 70.0);
 
-        let mut blast = ShieldVolume::new_typed(1, Vec3::ZERO, 8.0, 1000.0, 20.0, blast_spec);
+        let mut blast = ShieldVolume::new_typed(1, Vec3::ZERO, 8.0, 1000.0, 20.0, blast_spec, &cfg.shields.rules);
         let r_he_blast = blast.absorb_typed_hit(blast_spec, DamageKind::ExplosiveHe, 0.0, 200.0);
         let r_he_prism = prism.absorb_typed_hit(prism_spec, DamageKind::ExplosiveHe, 0.0, 200.0);
         assert!(r_he_blast.damage_applied < r_he_prism.damage_applied * 0.45);
 
-        let mut faraday = ShieldVolume::new_typed(1, Vec3::ZERO, 8.0, 500.0, 15.0, faraday_spec);
-        let mut hex = ShieldVolume::new_typed(1, Vec3::ZERO, 8.0, 500.0, 15.0, hex_spec);
+        let mut faraday = ShieldVolume::new_typed(1, Vec3::ZERO, 8.0, 500.0, 15.0, faraday_spec, &cfg.shields.rules);
+        let mut hex = ShieldVolume::new_typed(1, Vec3::ZERO, 8.0, 500.0, 15.0, hex_spec, &cfg.shields.rules);
         let r_emp_far = faraday.absorb_typed_hit(faraday_spec, DamageKind::EmpPulse, 0.0, 250.0);
         let r_emp_hex = hex.absorb_typed_hit(hex_spec, DamageKind::EmpPulse, 0.0, 250.0);
         assert!(!r_emp_far.overloaded && faraday.state == ShieldState::Active);

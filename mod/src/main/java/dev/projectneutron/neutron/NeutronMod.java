@@ -17,6 +17,7 @@ import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.config.ModConfig;
+import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import org.slf4j.Logger;
 
@@ -40,6 +41,7 @@ public final class NeutronMod {
         LineMovement.register();
         OrnamentBlock.registerMovement();
         modEventBus.addListener(NeutronNetworking::registerPayloads);
+        modEventBus.addListener((FMLCommonSetupEvent event) -> event.enqueueWork(NeutronBlocks::registerStress));
         modEventBus.addListener(NeutronGameTests::registerGameTests);
 
         // Server-authoritative simulation runtime & /neutron command tree.
@@ -47,7 +49,16 @@ public final class NeutronMod {
         SubLevelAdapter.registerShipListener(simManager::releaseShip);
         NeoForge.EVENT_BUS.addListener(simManager::onServerAboutToStart);
         NeoForge.EVENT_BUS.addListener(simManager::onServerStarted);
+        NeoForge.EVENT_BUS.addListener(simManager::onServerTickPre);
         NeoForge.EVENT_BUS.addListener(simManager::onServerTickPost);
+        NeoForge.EVENT_BUS.addListener(simManager::onEntityJoin);
+        NeoForge.EVENT_BUS.addListener(simManager::onEntityLeave);
+        NeoForge.EVENT_BUS.addListener(simManager::onExplosion);
+        NeoForge.EVENT_BUS.addListener(simManager::onEntityTickPre);
+        NeoForge.EVENT_BUS.addListener(simManager::onEntityTickPost);
+        NeoForge.EVENT_BUS.addListener(simManager::onProjectileImpact);
+        NeoForge.EVENT_BUS.addListener(simManager::onChunkUnload);
+        NeoForge.EVENT_BUS.addListener(simManager::onServerStopping);
         NeoForge.EVENT_BUS.addListener(simManager::onPlayerLoggedIn);
         NeoForge.EVENT_BUS.addListener(simManager::onPlayerLoggedOut);
         NeoForge.EVENT_BUS.addListener(simManager::onServerStopped);
