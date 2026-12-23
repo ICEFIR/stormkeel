@@ -11,9 +11,9 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from ship_parts.block_mesh import BlockMesh
-from ship_parts.clearance import Sweep, check_motion, pose_from
-from ship_parts.motion import Node
-from ship_parts.sequence import MOST, Joint, curve, joints_of_part, joints_of_tree, read
+from ship_parts.clearance import CONTACT, Sweep, absent, check_held, check_motion, pose_from
+from ship_parts.motion import Node, world_matrices
+from ship_parts.sequence import MOST, Follower, Joint, curve, followers_of_part, joints_of_part, joints_of_tree, read
 
 PAGE = Path(__file__).resolve().parents[2] / "docs/design/machine-sequences.md"
 JOINTS = {"ladle": Joint(0, 12, False), "chain": Joint(0, 20, False), "breech": Joint(0, 9, False)}
@@ -238,6 +238,98 @@ class TrackTests(unittest.TestCase):
             tracks = read(data, JOINTS, NODES).sequences["load"].tracks()
             del tracks["ladle"]     # it is not in this small tree
             self.assertEqual(len(check_motion(sweep, tracks, expected=("chain", "breech"))), faults, back)
+
+
+class FollowerTests(unittest.TestCase):
+    CRANK = ((0.0, 0.0), (90.0, 2.0), (270.0, -2.0), (360.0, 0.0))
+
+    def machine(self, moves, followers, rest=("wheel",), joints=None):
+        data = small(*moves)
+        data["rest"] = dict.fromkeys(rest, 0)
+        return read(data, joints or {"wheel": Joint(-1000, 1000, True), "ladle": Joint(0, 14, False)}, (), followers).sequences["s"]
+
+    def test_poses_and_tables_agree(self) -> None:
+        followers = {"rod": Follower("cog", self.CRANK, False), "cog": Follower("wheel", -2, True), "stage": Follower("ladle", ((0.0, 0.0), (7.0, 0.0), (14.0, 7.0)), False)}
+        seq = self.machine([("wheel", 0, 500, 0, 30, "ease"), ("wheel", 500, -100, 30, 10, "power 2"), ("ladle", 0, 14, 0, 40, "heavy .5")], followers, ("wheel", "ladle"))
+        self.assertEqual(list(seq.followers), ["cog", "rod", "stage"])
+        tracks = seq.tracks({"wheel": 3, "cog": 9})
+        for t in np.linspace(0, 40, 3001):
+            pose, table = seq.pose(t), pose_from(tracks, t)
+            for k, far in (("wheel", 3), ("cog", 9), ("rod", None), ("ladle", None), ("stage", None)):
+                off = abs(pose[k] - table[k])
+                self.assertLess(np.radians(off) * far if far else off, 0.005 + 1e-9, f"{k} at {t}")
+        self.assertAlmostEqual(self.machine([("wheel", 0, 45, 0, 40, "even")], {"rod": Follower("wheel", self.CRANK, False)}).end()["rod"], 1)
+        with self.assertRaisesRegex(ValueError, '"cog" turns: say in `reach`'):
+            seq.tracks({"wheel": 3})
+
+    def test_a_follower_of_a_joint_that_the_file_leaves_alone_is_left_out(self) -> None:
+        self.assertEqual(self.machine([("wheel", 0, 5, 0, 40, "even")], {"stage": Follower("ladle", 2, False)}).pose(0), {"wheel": 0})
+
+    def test_faults(self) -> None:
+        for followers, words in (({"wheel": Follower("ladle", 1, True)}, "cannot be driven too"), ({"a": Follower("b", 1, True), "b": Follower("a", 1, True)}, "follows itself"),
+                                 ({"a": Follower("claw", 1, True)}, '"a" follows "claw", which is no joint'), ({"a": Follower("wheel", float("nan"), True)}, "neither a number nor corners"),
+                                 ({"a": Follower("wheel", ((1.0, 0.0), (0.0, 1.0)), True)}, "neither a number nor corners")):
+            with self.subTest(words), self.assertRaisesRegex(ValueError, words):
+                self.machine([], followers)
+        with self.assertRaisesRegex(ValueError, 'no joint "cog"'):
+            self.machine([("cog", 0, 5, 0, 40, "even")], {"cog": Follower("wheel", 1, True)})
+
+    def test_from_a_part_file(self) -> None:
+        part = {"parts": [{"name": "wheel", "turn": [0, 360]}, {"name": "rod", "slide": [-2, 2]}, {"name": "cog", "turn": [0, 720]}], "geared": {"rod": ["wheel", [[0, 0], [360, 2]]], "cog": ["wheel", -2]}}
+        self.assertEqual(followers_of_part(part), {"rod": Follower("wheel", ((0, 0), (360, 2)), False), "cog": Follower("wheel", -2, True)})
+
+
+def box(*sides) -> BlockMesh:
+    m = BlockMesh()
+    m.box(*sides, "iron")
+    return m
+
+
+class LoadTests(unittest.TestCase):
+    """A tray turns over a block's width above the floor, and a chain pushes the shell off it into a barrel."""
+
+    def setUp(self) -> None:
+        self.nodes = [Node("arm", at=(0, 0, 5), mirror="y", axis="x", travel="arm"), Node("tray", parent="arm", mesh="tray"), Node("chain", mesh="chain", travel="chain", slide=(1, 0, 0)), Node("barrel", mesh="barrel")]
+        self.meshes = {"tray": box((0, 6), (-1, 1), (-2, -1)), "chain": box((-9, 0), (-1, 1), (4, 6)), "barrel": box((6, 20), (-1, 1), (3, 4))}
+        self.joints = joints_of_tree(self.nodes, {"arm": (0, 90), "chain": (0, 20)})
+        self.shell = box((0, 6), (-1, 1), (4, 6)).mapped(lambda g: g - (0, 0, 5)).turned("x", -90).moved((0, 0, 5))      # it lies on the tray, which is turned by 90 degrees and mirrored
+        self.data = {"format": 1, "machine": "m", "rest": {"arm": 90, "chain": 0}, "sequences": {"s": {"length": 30, "carried": {"shell": [{"by": "tray", "at": 0}, {"by": "chain", "at": 12}, {"by": "barrel", "at": 24}]}, "steps": [
+            {"name": "all", "start": 0, "length": 30, "moves": [{"joint": "arm", "from": 90, "to": 0, "start": 0, "length": 10, "curve": "ease"},
+                                                                 {"joint": "chain", "from": 0, "to": 8, "start": 12, "length": 12, "curve": "power 1.7"}]}]}}}
+
+    def run_checks(self, data=None, **meshes) -> tuple[list[str], list[str]]:
+        seq = read(data or self.data, self.joints, ("tray", "barrel")).sequences["s"]
+        more, parts, there = seq.loads("shell", self.shell, self.nodes)
+        sweep, tracks = Sweep(self.meshes | meshes | more, [*self.nodes, *parts]), seq.tracks({"arm": 8})
+        chain = "shell 2 on chain"      # looked at only while the arm lies level: `check_held` takes parts square to the ship
+        held = check_held(sweep, {k: [(t, v) for t, v in track if t >= 12] for k, track in tracks.items()},
+                          {chain: {"tray": CONTACT, "barrel": CONTACT}}, {chain: "chain"}, lambda t: absent(there, t))
+        return check_motion(sweep, tracks, [(0, 30)], there), held
+
+    def test_each_part_stands_where_the_thing_is(self) -> None:
+        seq = read(self.data, self.joints, ("tray", "barrel")).sequences["s"]
+        meshes, parts, there = seq.loads("shell", self.shell, self.nodes)
+        self.assertEqual({k: v[0] for k, v in there.items()}, {"shell 1 on tray": (0, 12), "shell 2 on chain": (12, 24), "shell 3 on barrel": (24, float("inf"))})
+        for t in (0, 3.3, 11.9, 12, 17.7, 24, 30):
+            name = next(k for k, ((a, b),) in there.items() if a <= t < b)
+            world, way = world_matrices([*self.nodes, *parts], seq.pose(t))[name], seq.ridden("shell", self.nodes, t)
+            corners = lambda mesh, m: np.sort((mesh.triangles() @ m[:3, :3].T + m[:3, 3]).reshape(-1, 3).round(6) + 0.0, 0)
+            np.testing.assert_allclose(corners(meshes[name], world), corners(self.shell, way), atol=1e-5)
+
+    def test_a_clean_loading_and_planted_faults(self) -> None:
+        self.assertEqual(self.run_checks(), ([], []))
+        hit, _ = self.run_checks(barrel=box((6, 20), (-1, 1), (3, 4.5)))        # the barrel's floor stands in the way
+        self.assertIn("barrel cuts into shell 2 on chain", [line.split(" at ")[0] for line in hit])
+        _, loose = self.run_checks(barrel=box((11, 20), (-1, 1), (3, 4)))       # the gap before the barrel is so wide that the shell tips
+        self.assertIn("shell 2 on chain is not held", loose[0])
+        late = json.loads(json.dumps(self.data))
+        late["sequences"]["s"]["carried"]["shell"][1]["at"] = 16               # the chain runs already, the shell still lies there
+        self.assertIn("cuts into", self.run_checks(late)[0][0])
+
+    def test_a_thing_that_is_gone(self) -> None:
+        self.data["sequences"]["s"]["carried"]["shell"] = [{"by": "tray", "at": 3}, {"by": None, "at": 9}]
+        _, parts, there = read(self.data, self.joints, ("tray",)).sequences["s"].loads("shell", self.shell, self.nodes)
+        self.assertEqual((len(parts), there), (1, {"shell 1 on tray": [(3, 9)]}))
 
 
 class RefusedTests(unittest.TestCase):
