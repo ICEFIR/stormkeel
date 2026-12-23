@@ -4,6 +4,7 @@ from __future__ import annotations
 import ast
 import json
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -327,6 +328,8 @@ class BuildingBlocks(unittest.TestCase):
 
     def test_every_tile_is_used_and_every_used_tile_is_drawn(self) -> None:
         used = {v.removeprefix("neutron:block/") for r in bb.resources().values() for v in r.get("textures", {}).values() if v.startswith("neutron:")}
+        for renderer in (SCRIPTS.parent / "mod/src/main/java").rglob("*Renderer.java"):  # what is drawn by code names its tiles there
+            used |= set(re.findall(r'\btexture\("(\w+)"\)', renderer.read_text(encoding="utf-8")))
         self.assertEqual(set(fb.shipped_tiles()) | set(gen.LAVA) | set(gen.WIDE_SIZE), used)
 
     def test_a_block_goes_without_smooth_light_only_for_a_reason(self) -> None:
