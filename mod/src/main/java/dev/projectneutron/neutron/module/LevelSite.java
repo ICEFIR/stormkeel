@@ -5,6 +5,7 @@ import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import dev.projectneutron.neutron.item.NeutronItems;
 import java.util.List;
 import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
@@ -69,7 +70,7 @@ public final class LevelSite extends Site {
 
     @Override
     BodyWork work() {
-        return BodyWork.of(level);
+        return BodyWork.of((ServerLevel) level);   // a client does no work and knows nothing of it
     }
 
     @Override
