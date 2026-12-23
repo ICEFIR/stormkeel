@@ -307,6 +307,63 @@ def clearglass(joined: int) -> Tile:
     return amberglass(joined, inks=CLEAR_PANE)
 
 
+LANTERN_PANE = {"p": ((1.0, 0.72, 0.36), 0.09), "r": ((1.0, 0.82, 0.52), 0.15), "q": ((1.0, 0.90, 0.68), 0.22), "o": ((1.0, 0.66, 0.28), 0.38)}
+
+
+# Sheet of the fae glass. A set of neighbours in which a corner joins without its two sides never shows; these places hold the other sets
+# once more with a glint in them, three pieces for each. `client/JoinedBlocks.java` counts them in the same order.
+JOINS = [k for k in range(256) if all(not k & corner or k & a and k & b for corner, a, b in ((16, 1, 2), (32, 4, 2), (64, 4, 8), (128, 1, 8)))]
+_SPARE = [k for k in range(256) if k not in JOINS]
+GLASS_TILES = {k: (k, 0) for k in JOINS} | {_SPARE[len(JOINS) * piece + n]: (k, piece + 1) for piece in range(3) for n, k in enumerate(JOINS)}
+FAE_EDGE = (((0.34, 0.40, 0.52), 0.55), ((0.95, 0.93, 0.92), 0.95), ((0.50, 0.80, 1.0), 0.60))   # from outside: a slight shadow, so that the line stands out on a white wall, the pearl, a hair of blue light
+FAE_TINT, FAE_GLINT = (0.70, 0.86, 1.0), (0.95, 0.99, 1.0)
+
+
+LANTERN_NOTHING = Tile(Grid("n").rows(), {"n": (0, 0, 0, 0)})
+
+
+def lantern_glass(tile: int) -> Tile:
+    """The inner side of a burning window: clear, faintly warm, in an iron frame. In all other places nothing, for narrow sides that are not clear."""
+    if tile not in JOINS:
+        return LANTERN_NOTHING
+    pane = amberglass(tile, inks=LANTERN_PANE)
+    return Tile(pane.rows, pane.inks | {"c": rgba(BASE["iron_dark"])})
+
+
+def lantern_side(tile: int) -> Tile:
+    """The narrow side of a burning window: nothing where it is clear, after that the fire for the end of a wall at an outer corner, and last plain iron. `JoinedBlocks.Burning` counts in the same way."""
+    place = _SPARE.index(tile) if tile in _SPARE else -1
+    return LANTERN_NOTHING if place < 0 else hearth_window_joined(JOINS[place]) if place < len(JOINS) else shipped_tile("riveted_iron")
+
+
+def _glint(across: int) -> float:
+    """Strength of the long glint, by the pixels from its middle line: a broad soft one and a thin one beside it."""
+    return {-8: 0.04, -7: 0.07, -6: 0.10, -5: 0.12, -4: 0.12, -3: 0.12, -2: 0.12, -1: 0.10, 0: 0.07, 1: 0.04, 6: 0.09, 7: 0.14, 8: 0.09}.get(across, 0.0)
+
+
+def faeglass(tile: int) -> Tile:
+    """Clear glass that still says that it is there: an edge of three hairs where the window ends, a cool tint that grows towards it, and long glints that run on through all blocks of a window."""
+    joined, piece = GLASS_TILES.get(tile, (255, 0))
+    middle = {0: None, 1: 0, 2: 16, 3: -16}[piece]   # how far the glint's middle line lies from the diagonal of this block
+    inks: dict[RGBA, str] = {}
+    rows = []
+    for y in range(N):
+        row = ""
+        for x in range(N):
+            depth = _edge(joined, x, y)[0]
+            if depth < len(FAE_EDGE):
+                color = rgba(*FAE_EDGE[depth])
+            else:
+                near = max(0.0, 1 - (depth - len(FAE_EDGE)) / 11)
+                tint = 0.04 + 0.15 * round(near * near * 6) / 6
+                shine = _glint(x - (N - 1 - y) - middle) if middle is not None else 0.0
+                alpha = shine + tint * (1 - shine)
+                color = rgba(tuple((g * shine + t * tint * (1 - shine)) / alpha for g, t in zip(FAE_GLINT, FAE_TINT)), alpha)
+            row += inks.setdefault(color, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"[len(inks)])
+        rows.append(row)
+    return Tile(rows, {k: v for v, k in inks.items()})
+
+
 def amberglass_edge() -> Tile:
     """The narrow sides of a pane: so faint that panes on top of each other show no line."""
     return Tile(Grid("p").rows(), {"p": rgba(AMBER_PANE["p"][0], 0.13)})
@@ -1135,7 +1192,7 @@ STRAKES = {"brass_strake": BASE["brass"], "steel_strake": tuple(1.06 * c for c i
 TILES: dict[str, dict[str, Callable[[], Tile]]] = {
     "koldrun": {
         "riveted_bronze": riveted_bronze, "bronze_trim": bronze_trim, "riveted_iron": riveted_iron, "blackened_iron": lambda: riveted_iron("black_iron"), "blackened_iron_slab": blackened_iron_slab, "aged_bronze": lambda: riveted_bronze("bronze_aged"), "aged_bronze_slab": aged_bronze_slab, "holdstone": holdstone, "holdstone_bricks": holdstone_bricks, "holdstone_pillar": holdstone_pillar, "holdstone_pillar_end": holdstone_pillar_end,
-        "amberglass": lambda: amberglass(0), "amberglass_pane": lambda: amberglass(0, False), "amberglass_edge": amberglass_edge, "clearglass": lambda: clearglass(0), "umber_bronze": lambda: dark_bronze(smooth("umber_bronze").rows, (0.6, 0.74, 1.0, 1.14, 1.3)), "riveted_umber_bronze": lambda: dark_bronze(riveted_bronze().rows, (0.6, 0.86, 1.0, 1.16, 1.6)),
+        "amberglass": lambda: amberglass(0), "amberglass_pane": lambda: amberglass(0, False), "amberglass_edge": amberglass_edge, "clearglass": lambda: clearglass(0), "lantern_glass": lambda: lantern_glass(0), "lantern_side": lambda: shipped_tile("riveted_iron"), "faeglass": lambda: faeglass(0), "umber_bronze": lambda: dark_bronze(smooth("umber_bronze").rows, (0.6, 0.74, 1.0, 1.14, 1.3)), "riveted_umber_bronze": lambda: dark_bronze(riveted_bronze().rows, (0.6, 0.86, 1.0, 1.16, 1.6)),
         "honeyglass": honeyglass, "honeyglass_end": honeyglass_end, "quenchglass": quenchglass, "quenchglass_glass": quenchglass_glass, "quenchglass_end": quenchglass_end, "quenchglass_end_still": lambda: quenchglass_end(True), "hearth_window": hearth_window,
         **{f"ember_plate_{h}": (lambda h=h: ember_plate(h)) for h in range(4)},
         "shell_iron": shell_iron, "shell_bronze": shell_bronze, "shell_groove": shell_groove, "shell_foot": shell_foot,
@@ -1176,7 +1233,7 @@ def shipped_tiles() -> dict[str, Tile]:
 
 # Blocks that join into one large plate: a tile for every set of neighbours, by the texture it stands in for.
 JOINED: dict[str, Callable[[int], Tile]] = {
-    "hearth_window": hearth_window_joined, "amberglass": amberglass, "amberglass_pane": lambda k: amberglass(k, False), "clearglass": clearglass,
+    "hearth_window": hearth_window_joined, "amberglass": amberglass, "amberglass_pane": lambda k: amberglass(k, False), "clearglass": clearglass, "lantern_glass": lantern_glass, "lantern_side": lantern_side, "faeglass": faeglass,
     "bronze_trim": bronze_trim_joined, "vermilion_inlay": vermilion_inlay_joined,
     **{f"petal_glass_{t}{end}": (lambda k, t=t, end=end: petal_glass_joined(t, bool(end), k)) for t in PETAL for end in ("", "_glint")},
     **{f"crystal_panel{end}": (lambda k, end=end: crystal_panel_joined(shipped_tile(f"crystal_panel{end}"), k)) for end in ("", "_off", "_amber", "_gold")},

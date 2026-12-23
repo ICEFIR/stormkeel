@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=south": {
+      "model": "neutron:block/lantern_glass"
+    },
+    "facing=west": {
+      "model": "neutron:block/lantern_glass",
+      "y": 90
+    },
+    "facing=north": {
+      "model": "neutron:block/lantern_glass",
+      "y": 180
+    },
+    "facing=east": {
+      "model": "neutron:block/lantern_glass",
+      "y": 270
+    }
+  }
+}

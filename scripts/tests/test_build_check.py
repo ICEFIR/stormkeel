@@ -375,6 +375,12 @@ class BuildCheck(unittest.TestCase):
         self.one(ship(machines=[replace(part("disc", (4, 1, 1), (5, 2, 1.9)), states=[IRON] * 7)], cap=36), "Within the block limit")
         self.one(ship(machines=[replace(part("disc", (4, 1, 1), (5, 2, 1.9)), states=["minecraft:sand"])]), KNOWN, "disc")
 
+    def test_a_ladder_hangs_on_the_whole_face_behind_it(self) -> None:
+        wall, ladder = ((4, 1, 1), IRON), ((5, 1, 1), "minecraft:ladder[facing=east]")
+        self.assertTrue(check(ship(wall, ladder)).ok)
+        for bad in ((ladder,), (wall, ((5, 1, 1), "minecraft:ladder[facing=north]")), (((4, 1, 1), "minecraft:spruce_slab[type=bottom]"), ladder)):
+            self.one(ship(*bad), HELD, "ladder")
+
     def test_what_hangs_is_held(self) -> None:
         up, door = "minecraft:lantern[hanging=true]", "minecraft:spruce_door"
         for good in ([((0, 0, 1), "minecraft:lantern")], [((0, 0, -1), "minecraft:chain"), ((0, 0, -2), "minecraft:chain"), ((0, 0, -3), up)], [((0, 0, 1), door), ((0, 0, 2), f"{door}[half=upper]")]):

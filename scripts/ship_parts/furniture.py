@@ -41,7 +41,6 @@ FURNITURE: dict[str, Piece] = {
     "minecraft:lightning_rod": Piece({"facing": ("up",), "powered": NO} | DRY, (((7, 9), ALL, (7, 9)), ((6, 10), (0, 4), (6, 10))), tile="rust"),
     "minecraft:black_carpet": Piece({}, ((ALL, ALL, (0, 1)),), "floor", "iron_black"),
     "create:copper_valve_handle": Piece({"facing": (*SIDES, "up", "down")} | DRY, (((1, 15), (11, 16), (1, 15)),), "back", "rust"),
-    "minecraft:ladder": Piece({"facing": SIDES} | DRY, ((ALL, (13, 16), ALL),), "back", "timber"),
     "minecraft:potted_fern": POT, "minecraft:potted_red_tulip": POT,
     "neutron:rune_plate": Piece({"sign": ("bell", "flame", "gear", "helm", "keep", "mountain", "pickaxe", "shield"), "lit": NO,
                                  "orientation": (*(f"{side}_up" for side in SIDES), *(f"up_{side}" for side in SIDES))}, CUBE, tile="iron_plate"),

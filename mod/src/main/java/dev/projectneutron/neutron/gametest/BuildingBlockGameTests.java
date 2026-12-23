@@ -195,7 +195,7 @@ public final class BuildingBlockGameTests {
     @GameTest(template = "empty")
     public static void everyBuildingBlockIsMinedWithItsOwnTool(GameTestHelper helper) {
         Set<String> byHand = Set.of("blossom_lamp", "crystal_conduit", "crystal_conduit_half", "vermilion_line", "vermilion_border", "gold_line", "gold_border", "light_band", "light_band_half", "blue_light_band", "blue_light_band_half", "wide_blue_light_band", "amberglass", "amberglass_pane", "honeyglass", "honeyglass_pane", "quenchglass", "quenchglass_pane", "hearth_window_pane", "brass_window_pane", "petal_glass", "petal_glass_panel", "petal_glass_vein",
-            "red_canvas", "red_canvas_slab", "red_canvas_upright_slab", "crimson_canvas", "crimson_canvas_slab", "crimson_canvas_upright_slab", "teal_canvas", "teal_canvas_slab", "teal_canvas_upright_slab", "ochre_canvas", "ochre_canvas_slab", "ochre_canvas_upright_slab", "red_canvas_seam", "red_canvas_seam_slab", "red_canvas_seam_upright_slab", "oxblood_panel", "fishing_net", "chalk_marks", "kettle", "tool_board", "clearglass", "mugs", "wood_carving", "crew_cloth", "sash_window", "brass_sash_window");
+            "red_canvas", "red_canvas_slab", "red_canvas_upright_slab", "crimson_canvas", "crimson_canvas_slab", "crimson_canvas_upright_slab", "teal_canvas", "teal_canvas_slab", "teal_canvas_upright_slab", "ochre_canvas", "ochre_canvas_slab", "ochre_canvas_upright_slab", "red_canvas_seam", "red_canvas_seam_slab", "red_canvas_seam_upright_slab", "oxblood_panel", "fishing_net", "chalk_marks", "kettle", "tool_board", "clearglass", "lantern_glass", "faeglass", "faeglass_steep_slope", "faeglass_shallow_slope", "faeglass_diagonal", "sash_window", "brass_sash_window", "mugs", "wood_carving", "crew_cloth");
         ItemStack wood = new ItemStack(Items.WOODEN_PICKAXE);
         ItemStack stone = new ItemStack(Items.STONE_PICKAXE);
         for (DeferredBlock<? extends Block> block : BuildingBlocks.all()) {
@@ -293,7 +293,7 @@ public final class BuildingBlockGameTests {
     public static void everyStateGivesItsOwnLight(GameTestHelper helper) {
         Map<String, Integer> steady = new TreeMap<>(Map.of("amberglass", 6, "amberglass_pane", 6, "gallery_window", 6, "gallery_window_steep_slope", 6, "cut_crystal", 6, "forge_lava_stream", 15));
         steady.putAll(Map.of("honeyglass", 8, "honeyglass_pane", 8, "ember_seam", 3, "hearth_window", 13, "hearth_window_pane", 13, "brass_window", 13, "brass_window_pane", 13, "blossom_lamp", 15, "dusk_window", 6, "crystal_window", 7));
-        steady.putAll(Map.of("light_band", 14, "light_band_half", 14));
+        steady.putAll(Map.of("lantern_glass", 13, "light_band", 14, "light_band_half", 14));
         Map<BuildingBlocks.Tone, Integer> tones = Map.of(BuildingBlocks.Tone.CALM, 6, BuildingBlocks.Tone.AMBER, 9, BuildingBlocks.Tone.GOLD, 12);
         for (DeferredBlock<? extends Block> block : BuildingBlocks.all()) {
             for (BlockState state : block.get().getStateDefinition().getPossibleStates()) {
