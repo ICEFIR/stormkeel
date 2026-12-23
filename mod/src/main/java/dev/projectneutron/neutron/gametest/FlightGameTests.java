@@ -53,6 +53,8 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
+import java.util.stream.IntStream;
 
 /**
  * Shells in the running game: they are launched without a gun and meet real blocks, bodies and shields. How they fly and
@@ -451,27 +453,29 @@ public final class FlightGameTests {
         }).thenWaitUntil(() -> landed(helper)).thenSucceed();
     }
 
-    /** Looking and shooting out of the loaded world loads nothing. */
+    /**
+     * Looking and shooting out of the loaded world loads nothing. The place is far from all other tests, and the chunks that
+     * are watched lie within the gunner's sight but farther out than anything the test itself keeps loaded.
+     */
     @GameTest(template = "empty", batch = "flight_edge", timeoutTicks = 1200)
     public static void nothingIsLoadedForAShot(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
-        BlockPos at = helper.absolutePos(new BlockPos(0, 60, 0));
+        BlockPos at = helper.absolutePos(new BlockPos(0, 60, 0)).north(3000);
         TestPlayer player = new TestPlayer(level);
-        int[] loaded = new int[2];
-        ticking(helper, at).thenExecuteAfter(20, () -> {
-            while (level.getChunkSource().getChunkNow((at.getX() >> 4) + loaded[1], at.getZ() >> 4) != null) {
-                loaded[1]++;
-            }
-            helper.assertTrue(loaded[1] * 16 < 180, "the edge must be in sight, it is " + loaded[1] + " chunks away");
-            loaded[0] = level.getChunkSource().getLoadedChunksCount();
+        Supplier<List<Integer>> loaded = () -> IntStream.rangeClosed(8, 11)
+            .filter(away -> level.getChunkSource().getChunkNow((at.getX() >> 4) + away, at.getZ() >> 4) != null).boxed().toList();
+        ticking(helper, at).thenExecute(() -> {
+            helper.assertTrue(loaded.get().isEmpty(), "nothing may be loaded there yet: " + loaded.get());
             level.setBlockAndUpdate(at, NeutronBlocks.DECK_GUN.get().defaultBlockState().setValue(DeckGunBlock.FACING, Direction.EAST));
             player.setPos(at.getX() + 0.5, at.getY() + 1.0, at.getZ() + 0.5);
             player.setYHeadRot(-90.0f);
             use(level, at, player, new ItemStack(NeutronItems.ARMOUR_PIERCING_SHELL.get()));
             use(level, at, player, ItemStack.EMPTY);
-        }).thenExecuteAfter(20, () -> DeckGunBlockEntity.pullTrigger(player)).thenExecuteAfter(1, () -> landed(helper, 1)).thenWaitUntil(() -> landed(helper)).thenExecute(() -> {
-            helper.assertTrue(level.getChunkSource().getChunkNow((at.getX() >> 4) + loaded[1], at.getZ() >> 4) == null, "the chunk behind the edge must not be there");
-            helper.assertTrue(level.getChunkSource().getLoadedChunksCount() <= loaded[0], "no chunk may come, there were " + loaded[0] + ", now " + level.getChunkSource().getLoadedChunksCount());
+        }).thenExecuteAfter(20, () -> {
+            helper.assertTrue(gun(level, at).gunner() == player && loaded.get().isEmpty(), "aiming must load nothing: " + loaded.get());
+            DeckGunBlockEntity.pullTrigger(player);
+        }).thenExecuteAfter(1, () -> landed(helper, 1)).thenWaitUntil(() -> landed(helper)).thenExecute(() -> {
+            helper.assertTrue(loaded.get().isEmpty(), "the shell must load nothing: " + loaded.get());
             clear(level, List.of(at));
         }).thenSucceed();
     }
