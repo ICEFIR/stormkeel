@@ -1,5 +1,6 @@
 package dev.projectneutron.neutron.net;
 
+import dev.projectneutron.neutron.block.ShieldPeople;
 import dev.projectneutron.neutron.net.NeutronShieldsPayload.Dome;
 import dev.projectneutron.neutron.net.NeutronShieldsPayload.Hit;
 import io.netty.buffer.Unpooled;
@@ -29,7 +30,7 @@ class ShieldSyncTest {
 
     private void shields(int count, int step) {
         for (int id = 1; id <= count; id++) {
-            server.put(id, new Dome(id, 0L, id, 64.0f, -id, 7.5f, id % 5, step));
+            server.put(id, new Dome(id, 0L, id, 64.0f, -id, 7.5f, id % 5, ShieldPeople.of(id % 4), step));
         }
     }
 
@@ -113,8 +114,8 @@ class ShieldSyncTest {
         sync.see(new ArrayList<>(server.values()));
         tick(1000);
         server.remove(4);
-        server.put(9, new Dome(9, 7L, 1, 2, 3, 7.5f, 2, 5));
-        server.computeIfPresent(1, (id, d) -> new Dome(1, 0L, d.x(), d.y(), d.z(), 7.5f, 4, 11));
+        server.put(9, new Dome(9, 7L, 1, 2, 3, 7.5f, 2, ShieldPeople.DWARF, 5));
+        server.computeIfPresent(1, (id, d) -> new Dome(1, 0L, d.x(), d.y(), d.z(), 7.5f, 4, ShieldPeople.FAE, 11));
         sync.see(new ArrayList<>(server.values()));
         tick(1000);
         assertEquals(List.of(4), last.gone());

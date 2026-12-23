@@ -1,6 +1,7 @@
 package dev.projectneutron.neutron.lab;
 
 import dev.projectneutron.neutron.block.NeutronBlocks;
+import dev.projectneutron.neutron.block.ShieldPeople;
 import dev.projectneutron.neutron.block.ShieldProjectorBlockEntity;
 import dev.projectneutron.neutron.block.ViscousTurbineBlockEntity;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
@@ -197,7 +198,7 @@ public final class PremadeShipBlueprints {
         place(level, origin.offset(0, 2, 8), NeutronBlocks.NEUTRON_CRYSTAL_BLOCK.get().defaultBlockState(), stats);
         place(level, origin.offset(0, 3, 9), NeutronBlocks.EMP_TURRET_BASE.get().defaultBlockState(), stats);
 
-        placeShield(level, origin.offset(0, 2, 2), 0, stats);
+        placeShield(level, origin.offset(0, 2, 2), 0, empireStyle, stats);
 
         return new SpawnResult(Preset.GUNBOAT_SKIFF, origin, stats[0], stats[1], stats[2], null);
     }
@@ -233,7 +234,7 @@ public final class PremadeShipBlueprints {
         place(level, origin.offset(0, 2, 13), NeutronBlocks.NEUTRON_CRYSTAL_BLOCK.get().defaultBlockState(), stats);
         place(level, origin.offset(0, 2, 14), NeutronBlocks.NEUTRON_CRYSTAL_BLOCK.get().defaultBlockState(), stats);
 
-        placeShield(level, origin.offset(0, 3, 11), 3, stats);
+        placeShield(level, origin.offset(0, 3, 11), 3, empireStyle, stats);
 
         return new SpawnResult(Preset.AA_FLAK_DESTROYER, origin, stats[0], stats[1], stats[2], null);
     }
@@ -268,8 +269,8 @@ public final class PremadeShipBlueprints {
         place(level, origin.offset(-4, 2, 8), NeutronBlocks.EMP_TURRET_BASE.get().defaultBlockState(), stats);
         place(level, origin.offset(4, 2, 8), NeutronBlocks.EMP_TURRET_BASE.get().defaultBlockState(), stats);
 
-        placeShield(level, origin.offset(0, 3, 4), 2, stats);
-        placeShield(level, origin.offset(0, 3, 18), 1, stats);
+        placeShield(level, origin.offset(0, 3, 4), 2, empireStyle, stats);
+        placeShield(level, origin.offset(0, 3, 18), 1, empireStyle, stats);
 
         return new SpawnResult(Preset.BEAM_CRUISER, origin, stats[0], stats[1], stats[2], null);
     }
@@ -338,9 +339,14 @@ public final class PremadeShipBlueprints {
         return false;
     }
 
-    private static void placeShield(ServerLevel level, BlockPos pos, int shieldType, int[] stats) {
+    private static void placeShield(ServerLevel level, BlockPos pos, int shieldType, int empireStyle, int[] stats) {
         if (place(level, pos, NeutronBlocks.SHIELD_PROJECTOR.get().defaultBlockState(), stats)
             && level.getBlockEntity(pos) instanceof ShieldProjectorBlockEntity projector) {
+            projector.setPeople(switch (empireStyle) {
+                case 1 -> ShieldPeople.DWARF;
+                case 2 -> ShieldPeople.FAE;
+                default -> ShieldPeople.HUMAN;
+            });
             projector.setShieldType(shieldType);
             stats[1]++;
         }

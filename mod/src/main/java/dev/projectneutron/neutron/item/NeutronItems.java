@@ -4,6 +4,8 @@ import dev.projectneutron.neutron.NeutronMod;
 import dev.projectneutron.neutron.block.BuildingBlocks;
 import dev.projectneutron.neutron.block.NeutronBlocks;
 import dev.projectneutron.neutron.module.ModulePartBlock;
+import dev.projectneutron.neutron.block.ShieldPeople;
+import net.minecraft.core.component.DataComponentType;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.BlockItem;
@@ -25,9 +27,22 @@ public final class NeutronItems {
     public static final DeferredRegister<CreativeModeTab> CREATIVE_TABS =
         DeferredRegister.create(Registries.CREATIVE_MODE_TAB, NeutronMod.MOD_ID);
 
+    public static final DeferredRegister.DataComponents COMPONENTS =
+        DeferredRegister.createDataComponents(Registries.DATA_COMPONENT_TYPE, NeutronMod.MOD_ID);
+
+    /** Whose craft a shield projector is; its recipe sets it. Without it: plain. */
+    public static final DeferredHolder<DataComponentType<?>, DataComponentType<ShieldPeople>> SHIELD_PEOPLE =
+        COMPONENTS.registerComponentType("shield_people", type -> type.persistent(ShieldPeople.CODEC).networkSynchronized(ShieldPeople.STREAM_CODEC));
+
     // Block items (7)
-    public static final DeferredItem<BlockItem> SHIELD_PROJECTOR =
-        ITEMS.registerSimpleBlockItem(NeutronBlocks.SHIELD_PROJECTOR);
+    public static final DeferredItem<BlockItem> SHIELD_PROJECTOR = ITEMS.register("shield_projector",
+        () -> new BlockItem(NeutronBlocks.SHIELD_PROJECTOR.get(), new Item.Properties()) {
+            @Override
+            public String getDescriptionId(ItemStack stack) {
+                ShieldPeople people = stack.getOrDefault(SHIELD_PEOPLE, ShieldPeople.PLAIN);
+                return people == ShieldPeople.PLAIN ? super.getDescriptionId(stack) : super.getDescriptionId(stack) + "." + people.getSerializedName();
+            }
+        });
     public static final DeferredItem<BlockItem> KINETIC_FLUX_GENERATOR =
         ITEMS.registerSimpleBlockItem(NeutronBlocks.KINETIC_FLUX_GENERATOR);
     public static final DeferredItem<BlockItem> VISCOUS_TURBINE =
@@ -71,7 +86,13 @@ public final class NeutronItems {
             .title(Component.translatable("itemGroup.neutron"))
             .icon(() -> new ItemStack(RESONANT_CRYSTAL.get()))
             .displayItems((params, output) -> {
-                output.accept(SHIELD_PROJECTOR.get());
+                for (ShieldPeople people : ShieldPeople.values()) {
+                    ItemStack projector = new ItemStack(SHIELD_PROJECTOR.get());
+                    if (people != ShieldPeople.PLAIN) {
+                        projector.set(SHIELD_PEOPLE, people);
+                    }
+                    output.accept(projector);
+                }
                 output.accept(KINETIC_FLUX_GENERATOR.get());
                 output.accept(VISCOUS_TURBINE.get());
                 output.accept(EMP_TURRET_BASE.get());
@@ -101,6 +122,7 @@ public final class NeutronItems {
     private NeutronItems() {}
 
     public static void register(IEventBus modEventBus) {
+        COMPONENTS.register(modEventBus);
         ITEMS.register(modEventBus);
         CREATIVE_TABS.register(modEventBus);
     }

@@ -137,11 +137,12 @@ final class ShieldDomes {
             (float) away.x, (float) away.y, (float) away.z, 1.0f));
         Vector3f from = new Vector3f((float) -away.dot(x), (float) -away.dot(y), (float) -away.dot(z)).div(radius);
         int tiles = Math.max(6, Math.min(24, Math.round(1.3f * radius)));
+        int along = away.lengthSqr() > FAR * FAR ? Math.max(5, tiles / 2) : tiles;
         look.draw((a, b, c, d, red, green, blue, alpha) -> {
             for (Vector3f corner : new Vector3f[] {a, b, c, d}) {
                 out.addVertex(toCamera, corner.x, corner.y, corner.z).setColor(red, green, blue, alpha);
             }
-        }, from, away.lengthSqr() > FAR * FAR ? Math.max(5, tiles / 2) : tiles, color(dome.shieldType()), now);
+        }, from, ShieldShape.of(dome.people(), along), color(dome.shieldType()), now);
     }
 
     private static float[] color(int shieldType) {

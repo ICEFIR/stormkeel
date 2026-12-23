@@ -576,7 +576,7 @@ final class ShieldSystem {
     private @Nullable Dome dome(Shield s) {
         ShieldProjectorBlockEntity p = s.projector;
         return !p.isActive() || waiting.contains(s) ? null : new Dome(
-            s.id, s.space.shipId, (float) s.center.x, (float) s.center.y, (float) s.center.z, tuning.radius(), p.shieldType(), s.placed ? s.step : p.strengthStep()
+            s.id, s.space.shipId, (float) s.center.x, (float) s.center.y, (float) s.center.z, tuning.radius(), p.shieldType(), p.people(), s.placed ? s.step : p.strengthStep()
         );
     }
 

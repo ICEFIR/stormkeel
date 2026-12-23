@@ -1,5 +1,8 @@
 package dev.projectneutron.neutron.gametest;
 
+import net.minecraft.world.item.crafting.RecipeType;
+import dev.projectneutron.neutron.item.NeutronItems;
+import dev.projectneutron.neutron.block.ShieldPeople;
 import com.simibubi.create.AllBlocks;
 import com.simibubi.create.content.kinetics.motor.CreativeMotorBlock;
 import com.simibubi.create.content.kinetics.motor.CreativeMotorBlockEntity;
@@ -65,6 +68,33 @@ public final class ShieldGameTests {
     private static final int FULL_SPEED = (int) ShieldTuning.SHIPPED.fullSpeedRpm();
 
     private ShieldGameTests() {}
+
+    @GameTest(template = "empty")
+    public static void aProjectorKeepsItsPeople(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos at = helper.absolutePos(new BlockPos(1, 2, 1));
+        for (ShieldPeople people : ShieldPeople.values()) {
+            level.setBlockAndUpdate(at, Blocks.AIR.defaultBlockState());
+            level.setBlockAndUpdate(at, NeutronBlocks.SHIELD_PROJECTOR.get().defaultBlockState());
+            ShieldProjectorBlockEntity placed = (ShieldProjectorBlockEntity) level.getBlockEntity(at);
+            ItemStack item = new ItemStack(NeutronItems.SHIELD_PROJECTOR.get());
+            if (people != ShieldPeople.PLAIN) {
+                item.set(NeutronItems.SHIELD_PEOPLE, people);
+            }
+            placed.applyComponentsFromItemStack(item);
+            placed.setShieldType(GOLD);
+            ShieldProjectorBlockEntity loaded = new ShieldProjectorBlockEntity(at, placed.getBlockState());
+            loaded.loadCustomOnly(placed.saveCustomOnly(level.registryAccess()), level.registryAccess());
+            helper.assertTrue(loaded.people() == people, people + " must be saved, not " + loaded.people());
+            ItemStack drop = Block.getDrops(placed.getBlockState(), level, at, placed).getFirst();
+            helper.assertTrue(ItemStack.isSameItemSameComponents(item, drop), people + " must drop as it was made, not " + drop.getComponentsPatch());
+        }
+        level.setBlockAndUpdate(at, Blocks.AIR.defaultBlockState());
+        long recipes = level.getRecipeManager().getAllRecipesFor(RecipeType.CRAFTING).stream().map(r -> r.value().getResultItem(level.registryAccess()))
+            .filter(made -> made.is(NeutronItems.SHIELD_PROJECTOR.get())).map(made -> made.getOrDefault(NeutronItems.SHIELD_PEOPLE, ShieldPeople.PLAIN)).distinct().count();
+        helper.assertTrue(recipes == ShieldPeople.values().length, "each people needs a recipe, there are " + recipes);
+        helper.succeed();
+    }
 
     @GameTest(template = "empty", batch = "shield_arrows", timeoutTicks = 200)
     public static void arrowsAreStoppedOutsideAndFlyOutFromInside(GameTestHelper helper) {

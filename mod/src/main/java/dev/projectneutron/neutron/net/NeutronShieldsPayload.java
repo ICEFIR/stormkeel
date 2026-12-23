@@ -1,6 +1,7 @@
 package dev.projectneutron.neutron.net;
 
 import dev.projectneutron.neutron.NeutronMod;
+import dev.projectneutron.neutron.block.ShieldPeople;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
@@ -36,9 +37,9 @@ public record NeutronShieldsPayload(boolean reset, List<Integer> gone, List<Dome
     /** More hits than this in one tick nobody can tell apart. */
     public static final int MAX_HITS = 64;
 
-    public record Dome(int id, long subLevelId, float x, float y, float z, float radius, int shieldType, int step) {
+    public record Dome(int id, long subLevelId, float x, float y, float z, float radius, int shieldType, ShieldPeople people, int step) {
         public Dome withStep(int newStep) {
-            return new Dome(id, subLevelId, x, y, z, radius, shieldType, newStep);
+            return new Dome(id, subLevelId, x, y, z, radius, shieldType, people, newStep);
         }
     }
 
@@ -85,7 +86,7 @@ public record NeutronShieldsPayload(boolean reset, List<Integer> gone, List<Dome
             buf.writeFloat(d.y);
             buf.writeFloat(d.z);
             buf.writeFloat(d.radius);
-            buf.writeByte(d.shieldType);
+            buf.writeByte(d.shieldType | d.people.ordinal() << 4);
             buf.writeByte(d.step);
         }
         buf.writeVarInt(payload.told.size());
@@ -112,10 +113,14 @@ public record NeutronShieldsPayload(boolean reset, List<Integer> gone, List<Dome
         count = count(buf);
         List<Dome> placed = new ArrayList<>(count);
         for (int i = 0; i < count; i++) {
-            placed.add(new Dome(
-                buf.readInt(), buf.readLong(), sound(buf.readFloat(), -1e8f, 1e8f), sound(buf.readFloat(), -1e8f, 1e8f), sound(buf.readFloat(), -1e8f, 1e8f),
-                sound(buf.readFloat(), 1.0f, 64.0f), Math.min(4, buf.readUnsignedByte()), soundStep(buf.readUnsignedByte())
-            ));
+            int id = buf.readInt();
+            long subLevelId = buf.readLong();
+            float x = sound(buf.readFloat(), -1e8f, 1e8f);
+            float y = sound(buf.readFloat(), -1e8f, 1e8f);
+            float z = sound(buf.readFloat(), -1e8f, 1e8f);
+            float radius = sound(buf.readFloat(), 1.0f, 64.0f);
+            int kind = buf.readUnsignedByte();
+            placed.add(new Dome(id, subLevelId, x, y, z, radius, Math.min(4, kind & 15), ShieldPeople.of(kind >> 4), soundStep(buf.readUnsignedByte())));
         }
         count = count(buf);
         List<Strength> told = new ArrayList<>(count);

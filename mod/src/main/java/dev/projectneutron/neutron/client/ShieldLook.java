@@ -5,13 +5,12 @@ import org.joml.Vector3f;
 
 import java.util.ArrayDeque;
 import java.util.Deque;
-import java.util.HashMap;
-import java.util.Map;
 
 /**
- * What one shield looks like: a calm ball of square tiles that is hardly there at rest. A hit shows where it struck, and a
- * ripple runs out from there. Below a third of its strength it has cracks, most where it was hit last. It fails from the last hit on, tile by tile, and
- * comes back from the bottom to the top. It is a machine at work and no magic: nothing flies about.
+ * What one shield looks like: calm and hardly there at rest. A hit shows where it struck, with the pattern of its people,
+ * and a ripple runs out from there. Below a third of its strength it has cracks round the last hits. It fails from the
+ * last hit on, piece by piece, and comes back from the bottom to the top. It is a machine at work and no magic: nothing
+ * flies about.
  *
  * Everything is measured from the middle of the shield along the axes of its ship, in radii. Times are in seconds.
  */
@@ -24,8 +23,10 @@ final class ShieldLook {
     static final float RISE_S = 1.6f;
     static final float FADE_S = 0.8f;
     static final float FAIL_S = 1.3f;
-    private static final float TILE_FAILS_S = 0.35f;
+    private static final float PATCH_FAILS_S = 0.35f;
     static final float HIT_S = 0.8f;
+    /** So long the pattern stays to be seen round a hit. */
+    static final float GLOW_S = 2.5f;
     /** Share of its strength below which it shows cracks. */
     static final float WEAK = 1.0f / 3.0f;
     private static final int MOST_HITS = 8;
@@ -41,13 +42,18 @@ final class ShieldLook {
     private record Hit(Vector3f towards, float at) {}
 
     private final Deque<Hit> hits = new ArrayDeque<>();
+    /** Where it was hit last, also after the light of the hit is gone: there it cracks. */
+    private final Deque<Vector3f> sore = new ArrayDeque<>();
+    private final int seed;
     private Phase phase;
     private float since;
     private float strength;
     private Vector3f failsFrom;
-    /** Where it was hit last, also after the light of the hit is gone: there it cracks. */
-    private final Deque<Vector3f> sore = new ArrayDeque<>();
-    private final int seed;
+    // Used again and again, as it draws many pieces.
+    private final Vector3f middle = new Vector3f();
+    private final Vector3f flat = new Vector3f();
+    private final Vector3f out = new Vector3f();
+    private final Vector3f[] corners = {new Vector3f(), new Vector3f(), new Vector3f(), new Vector3f()};
 
     /** @param rises whether players see it come up, or it was there before they came */
     ShieldLook(int seed, int step, boolean rises, float now) {
@@ -70,7 +76,7 @@ final class ShieldLook {
         boolean stood = phase == Phase.UP || phase == Phase.RISING;
         if (step == NeutronShieldsPayload.STEP_BROKEN) {
             if (stood) {
-                failsFrom = hits.isEmpty() ? new Vector3f(0.0f, 1.0f, 0.0f) : hits.getLast().towards;
+                failsFrom = sore.getLast();
                 enter(Phase.FAILING, now);
             }
         } else if (share <= 0.0f) {
@@ -81,7 +87,7 @@ final class ShieldLook {
             enter(Phase.RISING, now);
         }
         if (share > 0.0f) {
-            strength = share; // else it breaks or fades with the look it had
+            strength = share; // else it fails or fades with the look it had
         }
     }
 
@@ -106,210 +112,199 @@ final class ShieldLook {
         sore.addLast(towards);
     }
 
-    /** @param eye where the player looks from, in radii from the middle */
-    void draw(Canvas canvas, Vector3f eye, int tilesPerSide, float[] color, float now) {
+    /**
+     * @param eye     where the player looks from, in radii from the middle
+     * @param crystal its colour, for a shape that has none of its own
+     */
+    void draw(Canvas canvas, Vector3f eye, ShieldShape shape, float[] crystal, float now) {
         float age = now - since;
         if (phase == Phase.RISING && age >= RISE_S) {
             enter(Phase.UP, now);
         } else if (phase == Phase.FADING && age >= FADE_S || phase == Phase.FAILING && age >= FAIL_S) {
             enter(Phase.DOWN, now);
         }
-        hits.removeIf(hit -> now - hit.at >= HIT_S);
+        hits.removeIf(hit -> now - hit.at >= GLOW_S);
         if (phase == Phase.DOWN) {
             return;
         }
-        Vector3f[] corners = new Vector3f[4];
-        for (Tile tile : TILES.computeIfAbsent(tilesPerSide, ShieldLook::tiles)) {
-            drawTile(canvas, eye, color, now, age, tile, corners);
+        float[][] paint = shape.paint() == null ? new float[][] {crystal, crystal, crystal} : shape.paint();
+        float weakness = Math.max(0.0f, 1.0f - strength / WEAK);
+        for (ShieldShape.Plate plate : shape.plates()) {
+            float angle = plate.axis() == null ? 0.0f : (float) (2.0 * Math.PI * (plate.way() * shape.turnsPerSecond() * now % 1.0f));
+            float struck = 0.0f;
+            if (shape.plate() > 0.0f && !hits.isEmpty()) {
+                turn(plate, angle, flat.set(plate.middle()));
+                for (Hit hit : hits) {
+                    struck = Math.max(struck, Math.max(0.0f, 1.0f - away(hit.towards, flat) / 0.5f) * Math.max(0.0f, 1.0f - (now - hit.at) / HIT_S));
+                }
+            }
+            for (ShieldShape.Patch patch : plate.patches()) {
+                drawPatch(canvas, eye, shape, paint, plate, patch, angle, struck * shape.plate(), weakness, now, age);
+            }
+        }
+        if (weakness > 0.0f && phase != Phase.FAILING && phase != Phase.RISING) {
+            float left = phase == Phase.FADING ? 1.0f - age / FADE_S : 1.0f;
+            for (Vector3f spot : sore) {
+                cracks(canvas, eye, spot, weakness, left * unrest(weakness, 0.0f, now), paint[1]);
+            }
         }
     }
 
-    private void drawTile(Canvas canvas, Vector3f eye, float[] color, float now, float age, Tile tile, Vector3f[] corners) {
-        float chance = chance(tile.number, 0);
-        float size = 0.94f;
+    private void drawPatch(Canvas canvas, Vector3f eye, ShieldShape shape, float[][] paint, ShieldShape.Plate plate, ShieldShape.Patch patch,
+                           float angle, float struck, float weakness, float now, float age) {
+        turn(plate, angle, middle.set(patch.middle()));
+        flat.set(middle).normalize();
+        float chance = chance(patch.number(), 0);
+        boolean tile = patch.kind() == ShieldShape.Kind.TILE;
+        float size = 1.0f;
+        float drop = 0.0f;
         float extra = 0.0f;
         float left = 1.0f;
         switch (phase) {
-            case RISING -> {
-                float own = age / RISE_S * 1.45f - 0.36f * (tile.middle.y + 1.0f) - 0.12f * chance; // from the bottom up
+            case RISING -> { // from the bottom up, the pattern first
+                float own = age / RISE_S * 1.45f - 0.36f * (flat.y + 1.0f) - (tile ? 0.12f * chance : 0.0f);
                 if (own <= 0.0f) {
                     return;
                 }
-                size *= Math.min(1.0f, own * 5.0f);
+                size = tile ? Math.min(1.0f, own * 5.0f) : 1.0f;
                 extra = 0.55f * Math.max(0.0f, 1.0f - own * 2.6f);
             }
-            case FADING -> left = Math.max(0.0f, Math.min(1.0f, 2.0f - 2.0f * age / FADE_S + 0.5f * (tile.middle.y - 1.0f)));
-            case FAILING -> {
-                fail(canvas, eye, color, age, tile, chance, corners);
-                return;
+            case FADING -> left = Math.max(0.0f, Math.min(1.0f, 2.0f - 2.0f * age / FADE_S + 0.5f * (flat.y - 1.0f)));
+            case FAILING -> { // it holds until the failure gets there, lights up once more, drops a little and is out
+                float own = (age - (FAIL_S - PATCH_FAILS_S) * (0.85f * away(failsFrom, flat) / (float) Math.PI + 0.15f * chance)) / PATCH_FAILS_S;
+                if (own >= 1.0f) {
+                    return;
+                }
+                float gone = Math.max(0.0f, own);
+                extra = 0.5f * Math.max(0.0f, 1.0f + 2.5f * Math.min(0.0f, own)) * (0.6f + 0.4f * chance);
+                left = 1.0f - gone;
+                size = 1.0f - 0.35f * gone;
+                drop = 0.12f * gone * gone;
             }
             default -> { }
         }
-        float light = 0.0f;
+        float light = struck;
+        float glow = 0.0f;
         for (Hit hit : hits) {
-            light = Math.max(light, wave(hit, tile.middle, now) * (0.75f + 0.25f * chance));
+            float away = away(hit.towards, flat);
+            light = Math.max(light, wave(away, (now - hit.at) / HIT_S) * (0.75f + 0.25f * chance));
+            glow = Math.max(glow, Math.max(0.0f, 1.0f - away / 1.1f) * (1.0f - (now - hit.at) / GLOW_S));
         }
         // Seen from the side a shell of light is thicker: at rest only its rim shows.
-        float seen = facing(eye, tile.middle);
+        turn(plate, angle, out.set(patch.out()));
+        float seen = facing(eye, middle, out);
         float rim = (1.0f - Math.abs(seen)) * (1.0f - Math.abs(seen));
-        float weakness = Math.max(0.0f, 1.0f - strength / WEAK);
-        float unrest = 1.0f - 0.6f * weakness * (0.5f + 0.5f * (float) Math.sin(now * 5.0f + 6.3f * chance));
-        float alpha = left * ((0.012f + 0.13f * rim * rim) * (0.6f + 0.8f * chance) * unrest + extra * (0.35f + 0.65f * rim) + (eye.lengthSquared() < 1.0f ? 0.4f : 0.85f) * light); // a hit must not blind the crew
-        if (alpha > NOTHING) {
-            corners(tile, size, corners);
-            float white = Math.min(1.0f, light * light + 0.4f * extra);
-            put(canvas, corners, seen > 0.0f, color, white, Math.min(0.9f, alpha));
-        }
-        float line = left * unrest * (0.35f + 0.4f * weakness);
-        if (weakness > 0.0f && line > NOTHING && size > 0.9f && chance(tile.number, 1) < strain(tile.middle, weakness)) {
-            crack(canvas, color, tile, seen > 0.0f, line, corners);
-        }
-    }
-
-    /** Share of the tiles around this place that are cracked. */
-    private float strain(Vector3f place, float weakness) {
-        float most = 0.0f;
-        for (Vector3f spot : sore) {
-            float away = (float) Math.acos(Math.max(-1.0f, Math.min(1.0f, spot.dot(place))));
-            most = Math.max(most, 1.0f - away / (0.45f + 0.55f * weakness)); // the weaker, the further they reach
-        }
-        return 0.03f * weakness + (0.35f + 0.65f * weakness) * most;
-    }
-
-    /** Light of a hit at this place: white where it struck, then a band that runs outwards and gets weaker. */
-    private static float wave(Hit hit, Vector3f place, float now) {
-        float age = (now - hit.at) / HIT_S;
-        if (age < 0.0f) {
-            return 0.0f;
-        }
-        float away = (float) Math.acos(Math.max(-1.0f, Math.min(1.0f, hit.towards.dot(place))));
-        float front = WAVE_SPEED * HIT_S * (age - 0.5f * age * age);
-        float band = Math.max(0.0f, 1.0f - Math.abs(away - front) / WAVE_WIDTH);
-        float middle = Math.max(0.0f, 1.0f - away / 0.3f) * Math.max(0.0f, 1.0f - 1.6f * age);
-        return Math.max(middle, 0.6f * band * (1.0f - age) * (1.0f - age));
-    }
-
-    /** The tile holds until the failure gets to it, lights up once more, drops a little and is out. */
-    private void fail(Canvas canvas, Vector3f eye, float[] color, float age, Tile tile, float chance, Vector3f[] corners) {
-        float away = (float) Math.acos(Math.max(-1.0f, Math.min(1.0f, failsFrom.dot(tile.middle))));
-        float own = (age - (FAIL_S - TILE_FAILS_S) * (0.85f * away / (float) Math.PI + 0.15f * chance)) / TILE_FAILS_S;
-        if (own >= 1.0f) {
+        float rest = switch (patch.kind()) {
+            case TILE -> (shape.tile() + shape.rim() * rim * rim) * (0.6f + 0.8f * chance);
+            case EDGE -> shape.edge() * (0.5f + rim) + 0.4f * glow;
+            case RUNE -> shape.rune() + 0.5f * glow;
+        };
+        float dim = eye.lengthSquared() < 1.0f ? 0.45f : 1.0f; // a hit must not blind the crew
+        float alpha = left * (rest * unrest(weakness, chance, now) + extra * (tile ? 0.35f + 0.65f * rim : 0.8f) + 0.85f * light * dim);
+        if (alpha <= NOTHING) {
             return;
         }
-        float gone = Math.max(0.0f, own);
-        float near = Math.max(0.0f, 1.0f + 2.5f * Math.min(0.0f, own)); // it feels the failure come
-        corners(tile, 0.94f * (1.0f - 0.35f * gone), corners);
-        for (Vector3f corner : corners) {
-            corner.y -= 0.12f * gone * gone;
-        }
-        put(canvas, corners, facing(eye, tile.middle) > 0.0f, color, 0.3f * near * (1.0f - gone), (0.05f + 0.45f * near * (0.6f + 0.4f * chance)) * (1.0f - gone));
-    }
-
-    /** A line in steps from one side of the tile to the other, as pixels would draw it. */
-    private void crack(Canvas canvas, float[] color, Tile tile, boolean outside, float alpha, Vector3f[] corners) {
-        boolean across = chance(tile.number, 6) < 0.5f;
-        float at = 0.25f + 0.5f * chance(tile.number, 7);
-        float from = 0.0f;
         for (int i = 0; i < 4; i++) {
-            float to = i == 3 ? 1.0f : from + 0.17f + 0.14f * chance(tile.number, 8 + i);
-            line(canvas, color, tile, outside, alpha, corners, across, from, to + PIXEL, at, at + PIXEL);
-            if (i < 3) {
-                float next = Math.max(0.05f, Math.min(0.9f, at + (chance(tile.number, 12 + i) < 0.5f ? -1.0f : 1.0f) * (0.12f + 0.2f * chance(tile.number, 16 + i))));
-                line(canvas, color, tile, outside, alpha, corners, across, to, to + PIXEL, Math.min(at, next), Math.max(at, next) + PIXEL);
-                at = next;
-            }
-            from = to;
+            turn(plate, angle, corners[i].set(patch.corners()[i]));
+            corners[i].lerp(middle, 1.0f - size);
+            corners[i].y -= drop;
+        }
+        put(canvas, seen > 0.0f, paint[patch.kind().ordinal()], Math.min(1.0f, light * light + 0.4f * extra), Math.min(0.9f, alpha));
+    }
+
+    private static void turn(ShieldShape.Plate plate, float angle, Vector3f place) {
+        if (plate.axis() != null) {
+            place.rotateAxis(angle, plate.axis().x, plate.axis().y, plate.axis().z);
         }
     }
 
-    private static final float PIXEL = 0.055f;
+    private static float away(Vector3f one, Vector3f other) {
+        return (float) Math.acos(Math.max(-1.0f, Math.min(1.0f, one.dot(other))));
+    }
 
-    private static void line(Canvas canvas, float[] color, Tile tile, boolean outside, float alpha, Vector3f[] corners, boolean across,
-                             float from, float to, float low, float high) {
-        to = Math.min(1.0f, to);
-        high = Math.min(1.0f, high);
-        corners[0] = across ? tile.at(from, low) : tile.at(low, from);
-        corners[1] = across ? tile.at(to, low) : tile.at(high, from);
-        corners[2] = tile.at(across ? to : high, across ? high : to);
-        corners[3] = across ? tile.at(from, high) : tile.at(low, to);
-        put(canvas, corners, outside, color, 0.75f, alpha);
+    /** A weak shield flickers slowly. */
+    private static float unrest(float weakness, float chance, float now) {
+        return 1.0f - 0.6f * weakness * (0.5f + 0.5f * (float) Math.sin(now * 5.0f + 6.3f * chance));
+    }
+
+    /** Light so far from a hit: bright where it struck, then a thin band that runs outwards and gets weaker. Age goes from 0 to 1. */
+    private static float wave(float away, float age) {
+        if (age < 0.0f || age >= 1.0f) {
+            return 0.0f;
+        }
+        float front = WAVE_SPEED * HIT_S * (age - 0.5f * age * age);
+        float band = Math.max(0.0f, 1.0f - Math.abs(away - front) / WAVE_WIDTH);
+        float struck = Math.max(0.0f, 1.0f - away / 0.3f) * Math.max(0.0f, 1.0f - 1.6f * age);
+        return Math.max(struck, 0.6f * band * (1.0f - age) * (1.0f - age));
+    }
+
+    // --- Cracks: lines in steps, as pixels would draw them, that run out from a sore place. The weaker, the further. ---
+
+    private static final int RAYS = 5;
+    private static final float LINE = 0.0085f;
+
+    private void cracks(Canvas canvas, Vector3f eye, Vector3f spot, float weakness, float light, float[] color) {
+        int own = Float.floatToIntBits(spot.x) * 31 + Float.floatToIntBits(spot.y); // the same cracks as long as it is sore
+        Vector3f side = new Vector3f(spot).cross(Math.abs(spot.y) < 0.9f ? new Vector3f(0.0f, 1.0f, 0.0f) : new Vector3f(1.0f, 0.0f, 0.0f)).normalize();
+        Vector3f up = new Vector3f(spot).cross(side);
+        for (int ray = 0; ray < RAYS; ray++) {
+            float reach = (0.18f + 0.75f * weakness) * (0.45f + 0.75f * chance(own, 30 + ray));
+            float way = 2.0f * (float) Math.PI * (ray + 0.6f * chance(own, 40 + ray)) / RAYS;
+            float out = 0.03f;
+            float beside = 0.0f;
+            for (int step = 0; out < reach; step++) {
+                float on = out + 0.05f + 0.07f * chance(own, 100 + 16 * ray + step);
+                float shift = beside + (chance(own, 300 + 16 * ray + step) < 0.5f ? -1.0f : 1.0f) * (0.03f + 0.05f * chance(own, 500 + 16 * ray + step));
+                float alpha = light * (0.35f + 0.4f * weakness) * (1.0f - 0.7f * out / reach);
+                line(canvas, eye, spot, side, up, way, out + LINE, on - LINE, beside - LINE, beside + LINE, color, alpha);
+                line(canvas, eye, spot, side, up, way, on - LINE, on + LINE, Math.min(beside, shift) - LINE, Math.max(beside, shift) + LINE, color, alpha);
+                out = on;
+                beside = shift;
+            }
+        }
+    }
+
+    /** From..to along the crack, low..high across it, laid onto the ball. */
+    private void line(Canvas canvas, Vector3f eye, Vector3f spot, Vector3f side, Vector3f up, float way, float from, float to, float low, float high, float[] color, float alpha) {
+        if (alpha <= NOTHING) {
+            return;
+        }
+        float cos = (float) Math.cos(way);
+        float sin = (float) Math.sin(way);
+        for (int i = 0; i < 4; i++) {
+            float along = i == 0 || i == 3 ? from : to;
+            float across = i < 2 ? low : high;
+            corners[i].set(spot).fma(along * cos - across * sin, side).fma(along * sin + across * cos, up).normalize();
+        }
+        middle.set(corners[0]).add(corners[2]).normalize();
+        put(canvas, facing(eye, middle, middle) > 0.0f, color, 0.75f, alpha);
     }
 
     /** 1 where the shield is seen straight from outside, 0 along it, below 0 from inside. */
-    private static float facing(Vector3f eye, Vector3f place) {
+    private static float facing(Vector3f eye, Vector3f place, Vector3f out) {
         float x = eye.x - place.x;
         float y = eye.y - place.y;
         float z = eye.z - place.z;
-        return (x * place.x + y * place.y + z * place.z) / Math.max(1.0e-4f, (float) Math.sqrt(x * x + y * y + z * z));
+        return (x * out.x + y * out.y + z * out.z) / Math.max(1.0e-4f, (float) Math.sqrt(x * x + y * y + z * z));
     }
 
-    private static void corners(Tile tile, float size, Vector3f[] out) {
-        float low = 0.5f - 0.5f * size;
-        float high = 0.5f + 0.5f * size;
-        out[0] = tile.at(low, low);
-        out[1] = tile.at(high, low);
-        out[2] = tile.at(high, high);
-        out[3] = tile.at(low, high);
-    }
-
-    private static void put(Canvas canvas, Vector3f[] c, boolean outside, float[] color, float white, float alpha) {
+    /** Draws `corners`, on the side that is seen. */
+    private void put(Canvas canvas, boolean outside, float[] color, float white, float alpha) {
         float red = color[0] + (1.0f - color[0]) * white;
         float green = color[1] + (1.0f - color[1]) * white;
         float blue = color[2] + (1.0f - color[2]) * white;
         if (outside) {
-            canvas.quad(c[0], c[1], c[2], c[3], red, green, blue, alpha);
+            canvas.quad(corners[0], corners[1], corners[2], corners[3], red, green, blue, alpha);
         } else {
-            canvas.quad(c[3], c[2], c[1], c[0], red, green, blue, alpha);
+            canvas.quad(corners[3], corners[2], corners[1], corners[0], red, green, blue, alpha);
         }
     }
 
-    /** From 0 to 1, always the same for this tile of this shield. */
-    private float chance(int tile, int what) {
-        int h = seed * 0x9E3779B9 + tile * 0x85EBCA6B + what * 0xC2B2AE35;
+    /** From 0 to 1, always the same for this piece of this shield. */
+    private float chance(int piece, int what) {
+        int h = seed * 0x9E3779B9 + piece * 0x85EBCA6B + what * 0xC2B2AE35;
         h = (h ^ h >>> 15) * 0x2C1B3C6D;
         h = (h ^ h >>> 12) * 0x297A2D39;
         return ((h ^ h >>> 15) & 0xFFFF) / 65536.0f;
-    }
-
-    // --- The ball: the six sides of a cube, blown up, so that the tiles are nearly squares of one size ---
-
-    private static final Map<Integer, Tile[]> TILES = new HashMap<>();
-
-    private record Tile(int number, Vector3f middle, Vector3f[] corners) {
-        /** A point of the flat tile, from 0 to 1 along both sides. */
-        Vector3f at(float u, float v) {
-            Vector3f low = new Vector3f(corners[0]).lerp(corners[1], u);
-            return low.lerp(new Vector3f(corners[3]).lerp(corners[2], u), v);
-        }
-    }
-
-    private static Tile[] tiles(int perSide) {
-        Tile[] tiles = new Tile[6 * perSide * perSide];
-        int number = 0;
-        for (int side = 0; side < 6; side++) {
-            for (int i = 0; i < perSide; i++) {
-                for (int j = 0; j < perSide; j++) {
-                    Vector3f[] c = {onBall(side, i, j, perSide), onBall(side, i + 1, j, perSide), onBall(side, i + 1, j + 1, perSide), onBall(side, i, j + 1, perSide)};
-                    Vector3f middle = new Vector3f(c[0]).add(c[1]).add(c[2]).add(c[3]).normalize();
-                    tiles[number] = new Tile(number, middle, c);
-                    number++;
-                }
-            }
-        }
-        return tiles;
-    }
-
-    private static Vector3f onBall(int side, int i, int j, int perSide) {
-        float u = (float) Math.tan(Math.PI / 4.0 * (2.0 * i / perSide - 1.0)); // equal angles
-        float v = (float) Math.tan(Math.PI / 4.0 * (2.0 * j / perSide - 1.0));
-        Vector3f p = switch (side) { // u, v and the way out turn the same way round on every side
-            case 0 -> new Vector3f(1.0f, u, v);
-            case 1 -> new Vector3f(-1.0f, v, u);
-            case 2 -> new Vector3f(v, 1.0f, u);
-            case 3 -> new Vector3f(u, -1.0f, v);
-            case 4 -> new Vector3f(u, v, 1.0f);
-            default -> new Vector3f(v, u, -1.0f);
-        };
-        return p.normalize();
     }
 }

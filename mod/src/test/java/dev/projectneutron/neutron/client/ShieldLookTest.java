@@ -1,5 +1,6 @@
 package dev.projectneutron.neutron.client;
 
+import dev.projectneutron.neutron.block.ShieldPeople;
 import dev.projectneutron.neutron.net.NeutronShieldsPayload;
 import org.joml.Vector3f;
 import org.junit.jupiter.api.Test;
@@ -16,6 +17,8 @@ class ShieldLookTest {
 
     private static final class Seen {
         int pieces;
+        /** Cracks are nearly white. */
+        int white;
         double light;
         double brightest;
         double lightLeft;
@@ -23,18 +26,25 @@ class ShieldLookTest {
     }
 
     private static Seen see(ShieldLook look, Vector3f eye, float now) {
+        return see(look, eye, now, ShieldPeople.PLAIN);
+    }
+
+    private static Seen see(ShieldLook look, Vector3f eye, float now, ShieldPeople people) {
         Seen seen = new Seen();
         look.draw((a, b, c, d, red, green, blue, alpha) -> {
             for (Vector3f corner : new Vector3f[] {a, b, c, d}) {
                 assertTrue(corner.isFinite());
             }
+            Vector3f out = new Vector3f(b).sub(a).cross(new Vector3f(d).sub(a));
+            assertTrue(out.dot(new Vector3f(eye).sub(a)) > -1.0e-3, "a piece that turns its back is not drawn by the game");
             assertTrue(alpha > 0 && alpha <= 1 && red >= 0 && red <= 1 && green >= 0 && green <= 1 && blue >= 0 && blue <= 1);
             seen.pieces++;
+            seen.white += red > 0.7 ? 1 : 0;
             seen.light += alpha;
             seen.brightest = Math.max(seen.brightest, alpha);
             seen.lightLeft += a.x < 0 ? alpha : 0;
             seen.lightBelow += a.y < 0 ? alpha : 0;
-        }, eye, 10, new float[] {0.2f, 0.9f, 1f}, now);
+        }, eye, ShieldShape.of(people, 10), new float[] {0.2f, 0.9f, 1f}, now);
         return seen;
     }
 
@@ -53,16 +63,15 @@ class ShieldLookTest {
         Seen soon = see(look, OUTSIDE, 1.05f);
         assertTrue(soon.brightest > 0.5 && soon.lightLeft > 0.5 * soon.light, soon.brightest + " " + soon.lightLeft / soon.light);
         assertTrue(see(look, new Vector3f(0, 0, 0.1f), 1.05f).brightest < 0.4, "the crew is not blinded");
-        assertEquals(see(new ShieldLook(3, FULL, false, 0), OUTSIDE, 2.5f).light, see(look, OUTSIDE, 2.5f).light, 1.0e-3);
+        assertEquals(see(new ShieldLook(3, FULL, false, 0), OUTSIDE, 3.6f).light, see(look, OUTSIDE, 3.6f).light, 1.0e-3);
     }
 
     @Test
     void onlyAWeakOneHasCracksAndMoreTheWeakerItIs() {
-        int whole = see(new ShieldLook(3, FULL, false, 0), OUTSIDE, 1).pieces;
-        assertTrue(see(new ShieldLook(3, FULL / 2, false, 0), OUTSIDE, 1).pieces <= whole);
-        int cracked = see(new ShieldLook(3, FULL / 4, false, 0), OUTSIDE, 1).pieces;
-        int nearlyBroken = see(new ShieldLook(3, 1, false, 0), OUTSIDE, 1).pieces;
-        assertTrue(whole + 40 < cracked && cracked + 200 < nearlyBroken, whole + " " + cracked + " " + nearlyBroken);
+        assertEquals(0, see(new ShieldLook(3, FULL / 2, false, 0), OUTSIDE, 1).white);
+        int cracked = see(new ShieldLook(3, FULL / 4, false, 0), OUTSIDE, 1).white;
+        int nearlyBroken = see(new ShieldLook(3, 1, false, 0), OUTSIDE, 1).white;
+        assertTrue(cracked > 20 && nearlyBroken > 1.5 * cracked, cracked + " " + nearlyBroken);
     }
 
     @Test
@@ -73,9 +82,9 @@ class ShieldLookTest {
             hit.hit(new Vector3f(-1, 0.1f * i, 0), 1);
             other.hit(new Vector3f(1, 0.1f * i, 0), 1);
         }
-        Seen left = see(hit, OUTSIDE, 3); // the light of the hits is long gone
-        Seen right = see(other, OUTSIDE, 3);
-        assertTrue(left.lightLeft > 0.7 * left.light && right.lightLeft < 0.3 * right.light, left.lightLeft / left.light + " " + right.lightLeft / right.light);
+        Seen left = see(hit, OUTSIDE, 4); // the light of the hits is long gone
+        Seen right = see(other, OUTSIDE, 4);
+        assertTrue(left.lightLeft > 0.6 * left.light && right.lightLeft < 0.4 * right.light, left.lightLeft / left.light + " " + right.lightLeft / right.light);
     }
 
     @Test
@@ -107,5 +116,24 @@ class ShieldLookTest {
         look.strength(BROKEN, 3); // it is down already
         assertEquals(0, see(look, OUTSIDE, 3.1f).pieces);
         assertFalse(see(new ShieldLook(3, 0, true, 0), OUTSIDE, 1).pieces > 0);
+    }
+
+    /** Loud only where it is hit, whatever it is made of. */
+    @Test
+    void everyPeopleIsQuietAtRestAndShowsItsPatternAtAHit() {
+        for (ShieldPeople people : ShieldPeople.values()) {
+            ShieldLook look = new ShieldLook(3, FULL, false, 0);
+            Seen rest = see(look, OUTSIDE, 1, people);
+            assertTrue(rest.pieces > 100 && rest.brightest < 0.25, people + " " + rest.pieces + " " + rest.brightest);
+            look.hit(LEFT, 1);
+            Seen struck = see(look, OUTSIDE, 1.1f, people);
+            assertTrue(struck.brightest > 0.4 && struck.light > 1.3 * rest.light, people + " " + struck.brightest + " " + struck.light / rest.light);
+            see(look, new Vector3f(0.1f, 0.2f, 0), 1.2f, people);
+            look.strength(1, 2);
+            see(look, OUTSIDE, 2.1f, people);
+            look.strength(BROKEN, 3);
+            assertTrue(see(look, OUTSIDE, 3.2f, people).pieces > 100);
+            assertEquals(0, see(look, OUTSIDE, 3.01f + ShieldLook.FAIL_S, people).pieces);
+        }
     }
 }
