@@ -11,8 +11,10 @@ import dev.projectneutron.neutron.flora.HangingLanternBlock;
 import dev.projectneutron.neutron.flora.LightCrystalBlock;
 import java.util.List;
 import java.util.Map;
+import net.minecraft.advancements.critereon.BlockPredicate;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerLevel;
@@ -20,6 +22,7 @@ import net.minecraft.util.RandomSource;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.AdventureModePredicate;
 import net.minecraft.world.item.BoneMealItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -33,6 +36,8 @@ import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.common.util.FakePlayer;
+import net.neoforged.neoforge.common.util.FakePlayerFactory;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import net.neoforged.neoforge.registries.DeferredBlock;
@@ -148,6 +153,30 @@ public final class FloraGameTests {
         helper.succeed();
     }
 
+    /** By the item, on the water one looks at; in adventure mode only with leave to build on water. */
+    @GameTest(template = "empty", batch = "flora")
+    public static void aLilyIsPutOnTheWaterOneLooksAt(GameTestHelper helper) {
+        Block lily = of("lily");
+        helper.setBlock(GROUND, Blocks.WATER);
+        FakePlayer player = FakePlayerFactory.getMinecraft(helper.getLevel());
+        BlockPos water = helper.absolutePos(GROUND);
+        player.moveTo(water.getX() + 0.5, water.getY() + 1.2, water.getZ() + 0.5, 0, 90);
+        for (int round = 0; round < 3; round++) {   // may build, may not, may build on water
+            player.gameMode.changeGameModeForPlayer(round == 0 ? GameType.SURVIVAL : GameType.ADVENTURE);
+            ItemStack stack = new ItemStack(lily);
+            if (round == 2) {
+                stack.set(DataComponents.CAN_PLACE_ON, new AdventureModePredicate(List.of(BlockPredicate.Builder.block().of(Blocks.WATER).build()), true));
+            }
+            player.setItemInHand(InteractionHand.MAIN_HAND, stack);
+            stack.use(helper.getLevel(), player, InteractionHand.MAIN_HAND);
+            helper.assertTrue(helper.getBlockState(FOOT).is(round == 1 ? Blocks.AIR : lily), "round " + round + ": above the water is " + helper.getBlockState(FOOT));
+            helper.setBlock(FOOT, Blocks.AIR);
+        }
+        player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+        player.gameMode.changeGameModeForPlayer(GameType.SURVIVAL);
+        helper.succeed();
+    }
+
     @GameTest(template = "empty", batch = "flora")
     public static void aClimberNeedsItsWallAndFlowersAtTheTop(GameTestHelper helper) {
         Block climber = of("climber");
@@ -258,6 +287,38 @@ public final class FloraGameTests {
             helper.assertTrue(helper.getBlockState(FOOT).is(half == 0 ? Blocks.AIR : crystal), "what is left of half " + half + ": " + helper.getBlockState(FOOT));
             helper.assertBlockPresent(Blocks.AIR, FOOT.above());
         }
+        helper.succeed();
+    }
+
+    /** At the top of the world it cannot ripen, and halves that do not belong together leave their neighbours alone. */
+    @GameTest(template = "empty", batch = "flora")
+    public static void aLightCrystalKeepsToItsOwnHalves(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        LightCrystalBlock crystal = (LightCrystalBlock) of("crystal");
+        int quiet = Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE | Block.UPDATE_SUPPRESS_DROPS;
+        BlockPos highest = helper.absolutePos(FOOT).atY(level.getMaxBuildHeight() - 1);
+        BlockState growing = crystal.defaultBlockState().setValue(LightCrystalBlock.AGE, 1);
+        level.setBlock(highest.below(), Blocks.GRASS_BLOCK.defaultBlockState(), quiet);
+        level.setBlock(highest, growing, quiet);
+        crystal.grow(growing, level, highest);
+        BlockState after = level.getBlockState(highest);
+        level.setBlock(highest, Blocks.AIR.defaultBlockState(), quiet);
+        level.setBlock(highest.below(), Blocks.AIR.defaultBlockState(), quiet);
+        helper.assertTrue(after == growing, "nothing ripens at the top of the world, got " + after);
+
+        BlockPos foot = helper.absolutePos(FOOT);
+        Player player = helper.makeMockPlayer(GameType.SURVIVAL);
+        BlockState lower = growing.setValue(LightCrystalBlock.AGE, LightCrystalBlock.RIPE), upper = lower.setValue(LightCrystalBlock.HALF, DoubleBlockHalf.UPPER);
+        level.setBlock(foot, Blocks.GOLD_BLOCK.defaultBlockState(), quiet);
+        level.setBlock(foot.above(), upper, quiet);
+        use(helper, FOOT.above(), player);
+        helper.assertBlockPresent(Blocks.GOLD_BLOCK, FOOT);
+        level.setBlock(foot, lower, quiet);
+        level.setBlock(foot.above(), Blocks.GOLD_BLOCK.defaultBlockState(), quiet);
+        crystal.playerWillDestroy(level, foot, lower, helper.makeMockPlayer(GameType.CREATIVE));
+        helper.assertBlockPresent(Blocks.GOLD_BLOCK, FOOT.above());
+        level.setBlock(foot, Blocks.AIR.defaultBlockState(), quiet);
+        level.setBlock(foot.above(), Blocks.AIR.defaultBlockState(), quiet);
         helper.succeed();
     }
 

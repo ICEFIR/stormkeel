@@ -19,7 +19,6 @@ import net.minecraft.tags.TagKey;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.CreativeModeTab;
 import net.minecraft.world.item.Item;
-import net.minecraft.world.item.PlaceOnWaterBlockItem;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.RotatedPillarBlock;
 import net.minecraft.world.level.block.SoundType;
@@ -59,7 +58,7 @@ public final class FaeFlora {
     static {
         for (Row row : rows()) {
             DeferredBlock<Block> block = BLOCKS.register(row.id(), () -> make(row));
-            ITEMS.register(row.id(), () -> row.shape().equals("lily") ? new PlaceOnWaterBlockItem(block.get(), new Item.Properties()) : new BlockItem(block.get(), new Item.Properties()));
+            ITEMS.register(row.id(), () -> row.shape().equals("lily") ? new FaeLilyBlock.Item(block.get(), new Item.Properties()) : new BlockItem(block.get(), new Item.Properties()));
             ALL.put(row, block);
         }
     }

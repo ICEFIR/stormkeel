@@ -55,6 +55,33 @@ class FaeFloraTest(unittest.TestCase):
             self.assertEqual(json.loads(axe.read_text())["values"][0], "neutron:tool_board")
             self.assertEqual(json.loads(lang.read_text())["block.neutron.pearl"], "Pearl")
 
+    def test_a_member_stands_in_a_tag_once(self) -> None:
+        """Also when somebody wrote it as an optional object; theirs stays, whether the plant is in the table or not."""
+        optional = {"id": "neutron:lirabel", "required": False}
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            tag = root / fae_flora.RESOURCES / "data/minecraft/tags/block/small_flowers.json"
+            tag.parent.mkdir(parents=True)
+            tag.write_text(json.dumps({"replace": False, "values": [optional]}))
+            (root / "assets-src").mkdir()
+            fae_flora.write(root)
+            self.assertEqual(json.loads(tag.read_text())["values"], [optional])
+            self.assertEqual(fae_flora.check(root), [])
+            with mock.patch.object(fae_flora, "PLANTS", fae_flora.PLANTS[1:]):
+                fae_flora.write(root)
+                self.assertEqual(json.loads(tag.read_text())["values"], [optional])
+
+    def test_every_arm_holds_on_to_its_trunk(self) -> None:
+        """All ways a trunk can bend and reach out: the arm runs into it, and no two faces lie in one plane."""
+        turned = lambda name, k: [fae_flora.turned(b, k) for b in fae_flora.bough(name)]
+        for girth, bend, side, arm in itertools.product(("thick", "middle", "thin"), range(4), range(4), ("arm", "arm_high")):
+            trunk, reach = turned(girth, bend), turned(arm, side)
+            overlap = [(a, b) for a in trunk for b in reach if all(min(a.hi[i], b.hi[i]) > max(a.lo[i], b.lo[i]) for i in range(3))]
+            self.assertTrue(overlap, f"{arm} to side {side} does not touch a {girth} trunk bent to {bend}")
+            for a, b in overlap:
+                for axis in (0, 2):
+                    self.assertFalse({a.lo[axis], a.hi[axis]} & {b.lo[axis], b.hi[axis]}, f"{arm} {side} and {girth} {bend} share a plane")
+
     def test_every_shape_is_complete(self) -> None:
         java = JAVA.read_text(encoding="utf-8")
         for shape in fae_flora.SHAPES:
