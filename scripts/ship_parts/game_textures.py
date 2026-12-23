@@ -24,13 +24,42 @@ from ship_parts.game_blocks import parse
 from ship_parts.game_mesh import MeshFace, faces
 from ship_parts.pictures import refuse_pointer
 
+COMPOSITE = "neoforge:composite"
 LINE = "neutron:line"  # thin lines join their neighbours; `lines` draws them
 RESOURCES = Path(__file__).resolve().parents[2] / "mod" / "src" / "main" / "resources"
 SIDE = ("side", "all", "texture", "wall", "pane", "north", "front", "bars", "edge", "particle")
 TOP = ("top", "up", "end", "all", "texture", "wall", "side", "edge", "pane", "particle")
 # How strongly a block's own light shows. Ours go by material, with the inks of its tile that shine, and only in states that give light.
-GLOW = {"hearth_window": (0.75, "opq"), "blossom_lamp": (0.9, "lmns"), "crystal_panel": (0.5, "abcde"), "amberglass": (0.3, "opq"), "honeyglass": (0.35, "hijk"), "petal_glass": (0.3, "uvwx"),
-        "ember_plate": (0.9, "st"), "ember_seam": (0.9, "st"), "forge_lava": (0.9, ""), "forge_lava_stream": (0.9, ""), "cut_crystal": (0.5, ""), "crystal_spire": (0.5, ""), "crystal_conduit": (0.5, ""), "crystal_conduit_half": (0.5, ""), "light_band": (0.9, ""), "blue_light_band": (0.6, ""), "blue_light_band_half": (0.6, ""), "wide_blue_light_band": (0.6, ""), "light_band_half": (0.9, ""), "rune_plate": (0.9, "z"), "rune_inlay": (0.3, "abcdefghi"), "ember_line": (0.3, "abc"), "dusk_window": (0.9, "wlg"), "gallery_window": (0.9, "wlg"), "brass_window": (0.75, "opq"), "petal_glass_vein": (0.3, "uvwx"), "crystal_window": (0.3, "uvmn"), "great_clock_face": (0.25, "abcde")}
+GLOW = {
+    "amberglass": (0.3, "opq"),
+    "blossom_lamp": (0.9, "lmns"),
+    "blue_light_band": (0.6, ""),
+    "blue_light_band_half": (0.6, ""),
+    "brass_window": (0.75, "opq"),
+    "crystal_conduit": (0.5, ""),
+    "crystal_conduit_half": (0.5, ""),
+    "crystal_panel": (0.5, "abcde"),
+    "crystal_spire": (0.5, ""),
+    "crystal_window": (0.3, "uvmn"),
+    "cut_crystal": (0.5, ""),
+    "dusk_window": (0.9, "wlg"),
+    "ember_line": (0.3, "abc"),
+    "ember_plate": (0.9, "st"),
+    "ember_seam": (0.9, "st"),
+    "forge_lava": (0.9, ""),
+    "forge_lava_stream": (0.9, ""),
+    "gallery_window": (0.9, "wlg"),
+    "great_clock_face": (0.25, "abcde"),
+    "hearth_window": (0.75, "opq"),
+    "honeyglass": (0.35, "hijk"),
+    "light_band": (0.9, ""),
+    "light_band_half": (0.9, ""),
+    "petal_glass": (0.3, "uvwx"),
+    "petal_glass_vein": (0.3, "uvwx"),
+    "rune_inlay": (0.3, "abcdefghi"),
+    "rune_plate": (0.9, "z"),
+    "wide_blue_light_band": (0.6, ""),
+}
 OTHER_GLOW = {f"minecraft:{k}": v for k, v in {
     "glowstone": 0.8, "sea_lantern": 0.8, "shroomlight": 0.8, "ochre_froglight": 0.8, "verdant_froglight": 0.8, "pearlescent_froglight": 0.8, "jack_o_lantern": 0.5, "beacon": 0.8,
     "lantern": 0.8, "soul_lantern": 0.6, "campfire": 0.6, "soul_campfire": 0.5, "end_rod": 0.8, "torch": 0.8, "soul_torch": 0.6, "crying_obsidian": 0.4, "magma_block": 0.35,
@@ -221,8 +250,28 @@ class GameFiles:
             space, path = _split(name)
             data = self._json(space, "models", path)
             skin = data.get("textures", {}) | skin
+            if not elements and data.get("loader") == COMPOSITE:
+                extra, elements = self._pieces(name, data)
+                skin = extra | skin
             elements = elements or data.get("elements", [])
             name = data.get("parent", "")
+        return skin, elements
+
+    def _pieces(self, name: str, data: dict[str, Any]) -> tuple[dict[str, str], list[dict[str, Any]]]:
+        """Textures and elements of a model of several pieces, each with textures of its own. Where two pieces have the same side of the same box, the first is
+        taken: the client shows only one of them, as on the narrow side of lantern glass, and in a picture two faces in one place would flicker."""
+        skin, elements, taken = {}, [], set()
+        for piece, model in data["children"].items():
+            own, boxes, parent = dict(model.get("textures", {})), model.get("elements", []), model.get("parent", "")
+            if parent:
+                above, more = self._model(parent)
+                own, boxes = above | own, boxes or more
+            skin |= {f"{piece}/{k}": f"#{piece}/{v[1:]}" if v.startswith("#") else v for k, v in own.items()}
+            for e in boxes:
+                place = (tuple(e["from"]), tuple(e["to"]), json.dumps(e.get("rotation"), sort_keys=True))
+                sides = {side: f | {"texture": f"#{piece}/{f['texture'].removeprefix('#')}"} for side, f in e.get("faces", {}).items() if (place, side) not in taken}
+                taken |= {(place, side) for side in sides}
+                elements.append(e | {"faces": sides})
         return skin, elements
 
     def mesh(self, name: str) -> list[MeshFace]:
@@ -232,7 +281,8 @@ class GameFiles:
         kind = data.get("loader", "")
         if not kind and "elements" not in data and "parent" in data and not _split(data["parent"])[1].startswith("builtin/"):
             return self.mesh(data["parent"])
-        if kind in ("", LINE):
+        pieces = data.get("children", {}).values() if kind == COMPOSITE else ()
+        if kind in ("", LINE) or pieces and not any("loader" in piece for piece in pieces):
             return []
         if kind != "neoforge:obj" or (more := {"transform", "visibility"} & data.keys()):
             raise ValueError(f"model {name}: {kind if kind != 'neoforge:obj' else ' and '.join(more)} is not drawn here")

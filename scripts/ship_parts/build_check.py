@@ -43,7 +43,9 @@ FAMILIES: dict[str, tuple[str, dict[str, tuple[str, ...]]]] = {
     "bars": (PARTIAL, _ARMS | _DRY),
     "pane": (PARTIAL, _ARMS | _DRY),
     "trapdoor": (PARTIAL, _FLAT | {"half": ("bottom", "top"), "open": _OFF, "powered": ("false",)} | _DRY),
-    **dict.fromkeys(SLOPES, (PARTIAL, _FLAT | {"half": ("lower", "upper")} | _DRY)), "slope": (PARTIAL, _FLAT | {"half": ("bottom", "top")} | _DRY),
+    **dict.fromkeys(("steep", "shallow"), (PARTIAL, _FLAT | {"half": ("lower", "upper")} | _DRY)),
+    "diagonal": (PARTIAL, _FLAT | _DRY),
+    "slope": (PARTIAL, _FLAT | {"half": ("bottom", "top")} | _DRY),
     "sail": (PARTIAL, {"facing": (*SIDES, "up", "down")}),
     "door": (HELD, _FLAT | {"half": ("lower", "upper"), "hinge": ("left", "right"), "open": _OFF, "powered": ("false",)}),
     "lantern": (HELD, {"hanging": _OFF} | _DRY),
@@ -57,12 +59,30 @@ FAMILIES: dict[str, tuple[str, dict[str, tuple[str, ...]]]] = {
     "crystal_spire": (PARTIAL, {"facing": ("up", "down", *SIDES), "part": ("shaft", "base", "tip")} | _DRY),
     "petal_hinge": (PARTIAL, {"axis": ("y", "x", "z"), "part": ("axle", "drum")} | _DRY),
 }
-CUBES = {"neutron:honeyglass": {"axis": ("y", "x", "z")}, "neutron:holdstone_pillar": {"axis": ("y", "x", "z")}, "neutron:ember_plate": {"heat": ("0", "1", "2", "3")},
-         "neutron:ember_seam": {"facing": ("down", "up", *SIDES)}, "neutron:gold_trim": {"axis": ("y", "x", "z")}, "neutron:crystal_panel": {"lit": ("true", "false"), "tone": ("calm", "amber", "gold")}, "neutron:ember_line": {"glow": ("dull", "dark", "lit")}, "neutron:quenchglass": {"axis": ("y", "x", "z"), "boiling": ("false", "true")},
-         "neutron:forge_lava": {"crust": ("lake", "rim", "set", "furnace", "blaze")}, "neutron:forge_lava_stream": {"facing": SIDES},
-         "neutron:gallery_window": {"lights": ("white", "blue", "amber")}, "neutron:red_canvas_seam": {"axis": ("y", "x", "z")}, "minecraft:stripped_dark_oak_log": {"axis": ("y", "x", "z")}, "minecraft:barrel": {"facing": (*SIDES, "up", "down"), "open": _OFF},
-         "create:sticker": {"facing": ("north", "south", "west", "east", "up", "down"), "extended": _OFF, "powered": _OFF}, "neutron:forged_steel": {"temper": ("plain", "black", "soot", "smoke", "warm", "straw", "violet", "dusk", "blue")}, "neutron:steel_hoop": {"axis": ("y", "x", "z")}, "neutron:brass_hoop": {"axis": ("y", "x", "z")},
-         "neutron:brass_strake": {"butt": ("false", "true")}, "neutron:steel_strake": {"butt": ("false", "true")}, "neutron:cog_crest": {"facing": (*SIDES, "up", "down"), "part": tuple(map(str, range(16)))}}
+CUBES = {   # one a line and sorted, so that two patches with new blocks do not clash
+    "create:sticker": {"facing": ("north", "south", "west", "east", "up", "down"), "extended": _OFF, "powered": _OFF},
+    "minecraft:barrel": {"facing": (*SIDES, "up", "down"), "open": _OFF},
+    "minecraft:stripped_dark_oak_log": {"axis": ("y", "x", "z")},
+    "neutron:brass_hoop": {"axis": ("y", "x", "z")},
+    "neutron:brass_strake": {"butt": ("false", "true")},
+    "neutron:cog_crest": {"facing": (*SIDES, "up", "down"), "part": tuple(map(str, range(16)))},
+    "neutron:crystal_panel": {"lit": ("true", "false"), "tone": ("calm", "amber", "gold")},
+    "neutron:ember_line": {"glow": ("dull", "dark", "lit")},
+    "neutron:ember_plate": {"heat": ("0", "1", "2", "3")},
+    "neutron:ember_seam": {"facing": ("down", "up", *SIDES)},
+    "neutron:forge_lava": {"crust": ("lake", "rim", "set", "furnace", "blaze")},
+    "neutron:forge_lava_stream": {"facing": SIDES},
+    "neutron:forged_steel": {"temper": ("plain", "black", "soot", "smoke", "warm", "straw", "violet", "dusk", "blue")},
+    "neutron:gallery_window": {"lights": ("white", "blue", "amber")},
+    "neutron:gold_trim": {"axis": ("y", "x", "z")},
+    "neutron:holdstone_pillar": {"axis": ("y", "x", "z")},
+    "neutron:honeyglass": {"axis": ("y", "x", "z")},
+    "neutron:lantern_glass": {"facing": SIDES},
+    "neutron:quenchglass": {"axis": ("y", "x", "z"), "boiling": ("false", "true")},
+    "neutron:red_canvas_seam": {"axis": ("y", "x", "z")},
+    "neutron:steel_hoop": {"axis": ("y", "x", "z")},
+    "neutron:steel_strake": {"butt": ("false", "true")},
+}
 LIT = {f"neutron:crystal_panel{shape}": {"lit": ("true", "false")} for shape in ("_slab", "_upright_slab")} | {"neutron:gallery_window_steep_slope": {"lights": ("blue", "white", "amber")}} | dict.fromkeys(("neutron:crystal_conduit", "neutron:crystal_conduit_half"), {"glow": ("2", "0", "1", "3")}) | dict.fromkeys(("neutron:blue_light_band", "neutron:blue_light_band_half", "neutron:wide_blue_light_band"), {"glow": tuple("501234")})  # these shine as well
 # Posts of a small model along the way it points, or along its axis: width, and from where to where. Half pixels are left out.
 POSTS = {"cut_crystal": ((12, 0, 5), (10, 5, 9), (7, 9, 15)), "base": ((10, 0, 2), (8, 2, 16)), "shaft": ((6, 0, 16),), "tip": ((6, 0, 8), (4, 8, 16)), "axle": ((6, 0, 16),), "drum": ((14, 0, 16),)}
@@ -158,6 +178,8 @@ def boxes(state: str) -> list[np.ndarray]:
         out = [(turns, flat, (0, 3), flat)] if s["open"] == "true" else [(0, flat, flat, (13, 16) if up else (0, 3))]
     elif kin == "slope":  # as `EvenSlopeBlock` has them
         out = [(turns, flat, (2 + 4 * n, 16), (12 - 4 * n, 16 - 4 * n) if up else (4 * n, 4 * n + 4)) for n in range(4)]
+    elif kin == "diagonal":
+        out = [(turns, flat, (n, n + 4), (n, n + 4)) for n in range(0, 16, 4)]
     elif kin in SLOPES:  # the four steps that a body feels, as `SlopeBlock` has them: how far each reaches from the back, or up
         steep = kin == "steep"
         reach = [(16 if steep == (s["half"] == "lower") else 8) - (4 * n + 2) // 2 for n in range(4)]

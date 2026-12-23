@@ -27,7 +27,7 @@ ENDS = {"crystal_conduit": {"neutron:crystal_panel": FULL, "neutron:petal_glass"
                             "neutron:crystal_spire": {"base": ((10, 0, 2), (8, 2, 16)), "": ((6, 0, 16),), "tip": ((6, 0, 8), (4, 8, 16))}}}
 WIDEST_GAP = 3
 STAGGER = 0.05   # at a crystal each layer ends so far behind the one below it
-OPEN = ("air", "_pane", "_wall", "_fence", "torch", "water", "lava")
+OPEN = ("air", "_pane", "_diagonal", "_wall", "_fence", "torch", "water", "lava")
 
 
 class Arm(NamedTuple):
