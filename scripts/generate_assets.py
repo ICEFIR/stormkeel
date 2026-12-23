@@ -244,6 +244,21 @@ def make_item_blueprint() -> Any:
     return img
 
 
+def make_item_shell() -> Any:
+    """A shell that stands on its brass case, with a dark pointed head."""
+    Image, _ = _pil()
+    img = Image.new("RGBA", (16, 16), (0, 0, 0, 0))
+    half = {1: 1, 2: 1, 3: 2, 4: 2}
+    for y in range(1, 15):
+        r = half.get(y, 4 if y == 14 else 3)
+        for x in range(8 - r, 8 + r):
+            dark, light = x >= 8 + r - 2, x == 8 - r + 1
+            head = "iron_dark" if dark else "iron_mid"
+            case = "brass_shadow" if dark or y == 7 else "brass_light" if light else "brass_mid"
+            img.putpixel((x, y), rgba(head if y < 7 else case))
+    return img
+
+
 def make_item_armor_plate() -> Any:
     """A riveted plate seen slanted, with its thickness on the lower side."""
     Image, _ = _pil()
@@ -277,6 +292,7 @@ def build_textures() -> dict[str, Any]:
         "item/resonant_crystal": make_item_crystal(),
         "item/emp_launcher": make_item_emp_launcher(),
         "item/neutron_blueprint": make_item_blueprint(),
+        "item/armour_piercing_shell": make_item_shell(),
     }
 
 
@@ -330,6 +346,8 @@ LAVA = {"forge_lava_lake": ("lake", 40), "forge_lava_rim": ("rim", 40), "forge_l
         **{f"forge_lava_stream_{k}": (k, 40) for k in ("run", "fall", "thread", "flakes")}}
 HOTTER = {"forge_lava_furnace": 1, "forge_lava_blaze": 2}   # shades above the picture as drawn
 LAVA_FILES = [f"{name}.png" for name in LAVA] + [f"{name}.png.mcmeta" for name, (_, frames) in LAVA.items() if frames > 1]
+WATER = {"quench_water": "rest", "quench_water_boiling": "boiling"}   # moving pictures of `cooling_water`, by texture name
+WATER_FILES = [f"{name}.png{end}" for name in WATER for end in ("", ".mcmeta")]
 
 
 def lava_frame(sheet: str, moment: float, hotter: int = 0) -> Any:
@@ -364,6 +382,23 @@ def lava_files() -> dict[str, bytes]:
     return out
 
 
+def water_size() -> tuple[int, int]:
+    import cooling_water
+    return cooling_water.SIZE, cooling_water.SIZE * cooling_water.FRAMES
+
+
+@functools.cache
+def water_files() -> dict[str, bytes]:
+    import cooling_water
+    out = {}
+    for name, kind in WATER.items():
+        img = _pil()[0].fromarray(cooling_water.strip(kind), "P")
+        img.putpalette(cooling_water.SHADES.tobytes())
+        file = io.BytesIO()
+        img.save(file, "PNG", optimize=True)
+        out |= {f"{name}.png": file.getvalue(), f"{name}.png.mcmeta": (json.dumps(cooling_water.mcmeta(), indent=2) + "\n").encode()}
+    return out
+
 
 def wide_pictures() -> dict[str, Any]:
     """Pictures that cover many blocks, of which each block shows its part, by texture name."""
@@ -382,7 +417,7 @@ LANG = "assets/neutron/lang/en_us.json"
 def owned_by_building_blocks() -> dict[str, Any]:
     """All that the building blocks put into the mod: whole files, and entries in files shared with other content."""
     tiles = [f"assets/neutron/textures/block/{name}.png" for name in faction_blocks.shipped_tiles()]
-    return {"files": sorted([*building_blocks.files(), *building_blocks.meshes(), *tiles, *(f"assets/neutron/textures/block/{n}.png" for n in faction_blocks.joined_names()), *(f"assets/neutron/textures/block/{f}" for f in LAVA_FILES), *(f"assets/neutron/textures/block/{n}.png" for n in WIDE_SIZE)]), "tags": building_blocks.tags(), "names": sorted(building_blocks.names())}
+    return {"files": sorted([*building_blocks.files(), *building_blocks.meshes(), *tiles, *(f"assets/neutron/textures/block/{n}.png" for n in faction_blocks.joined_names()), *(f"assets/neutron/textures/block/{f}" for f in (*LAVA_FILES, *WATER_FILES)), *(f"assets/neutron/textures/block/{n}.png" for n in WIDE_SIZE)]), "tags": building_blocks.tags(), "names": sorted(building_blocks.names())}
 
 
 def _member(value: Any) -> str:
@@ -421,7 +456,7 @@ def write_building_blocks(root: Path) -> None:
         path = base / "assets" / "neutron" / "textures" / "block" / f"{name}.png"
         path.parent.mkdir(parents=True, exist_ok=True)
         tile_image(tile).save(path)
-    for name, data in lava_files().items():
+    for name, data in (lava_files() | water_files()).items():
         (base / "assets" / "neutron" / "textures" / "block" / name).write_bytes(data)
     for name, picture in wide_pictures().items():
         _pil()[0].fromarray(picture).save(base / "assets" / "neutron" / "textures" / "block" / f"{name}.png", optimize=True)
@@ -442,6 +477,10 @@ def write_building_blocks(root: Path) -> None:
     record.write_text(json.dumps(now, indent=1) + "\n", encoding="utf-8")
 
 
+LFS_POINTER = "version https://git-lfs"
+FETCH_MODELS = 'git lfs pull --include "mod/src/main/resources/**"'
+
+
 def check_building_blocks(root: Path) -> list[str]:
     """Differences between the list and the files on disk, leftovers included."""
     base, now, fix = root / RESOURCES, owned_by_building_blocks(), "run `just assets-gen`"
@@ -450,7 +489,12 @@ def check_building_blocks(root: Path) -> list[str]:
         return [f"{OWNED} does not match scripts/building_blocks.py; {fix}"]
     errors = [f"{rel} is missing; {fix}" for rel in now["files"] if not (base / rel).is_file()]
     errors += [f"{rel} differs from the list; {fix}" for rel, data in building_blocks.files().items() if (base / rel).is_file() and json.loads((base / rel).read_text(encoding="utf-8")) != data]
-    errors += [f"{rel} differs from the list; {fix}" for rel, text in building_blocks.meshes().items() if (base / rel).is_file() and (base / rel).read_text(encoding="utf-8") != text]
+    for rel, wanted in building_blocks.meshes().items():
+        there = (base / rel).read_text(encoding="utf-8") if (base / rel).is_file() else wanted
+        if there.startswith(LFS_POINTER):
+            errors.append(f"{rel} is not fetched, only its Git LFS pointer is here; run `{FETCH_MODELS}`")
+        elif there != wanted:
+            errors.append(f"{rel} differs from the list; {fix}")
     for rel, members in now["tags"].items():
         there = json.loads((base / rel).read_text(encoding="utf-8")).get("values", []) if (base / rel).is_file() else []
         lost = set(members) - {_member(v) for v in there}
@@ -988,7 +1032,7 @@ def check_all(root: Path) -> list[str]:
     for png in tex_files:
         try:
             size = _png_dimensions(png)
-            allowed = (lava_size(png.stem),) if png.stem in LAVA else (WIDE_SIZE[png.stem],) if png.stem in WIDE_SIZE else ((256, 256),) if png.stem in faction_blocks.joined_names() else ((16, 16), (32, 32))
+            allowed = (lava_size(png.stem),) if png.stem in LAVA else (water_size(),) if png.stem in WATER else (WIDE_SIZE[png.stem],) if png.stem in WIDE_SIZE else ((256, 256),) if png.stem in faction_blocks.joined_names() else ((16, 16), (32, 32))
             if size not in allowed:
                 errors.append(f"{png.relative_to(root)}: expected {' or '.join(f'{w}x{h}' for w, h in allowed)} texture, got {size}")
         except Exception as exc:

@@ -13,6 +13,7 @@ import dev.projectneutron.neutron.module.MachinePeople;
 import dev.projectneutron.neutron.module.Machines;
 import dev.projectneutron.neutron.module.Plates;
 import dev.projectneutron.neutron.net.NeutronNetworking;
+import dev.projectneutron.neutron.sim.Armour;
 import dev.projectneutron.neutron.sim.NativeSimBridge;
 import dev.projectneutron.neutron.sim.NeutronSimManager;
 import dev.projectneutron.neutron.sound.NeutronSounds;
@@ -46,6 +47,7 @@ public final class NeutronMod {
         NeutronSounds.register(modEventBus);
         LineMovement.register();
         OrnamentBlock.registerMovement();
+        modEventBus.addListener(Armour::register);
         modEventBus.addListener(NeutronNetworking::registerPayloads);
         modEventBus.addListener((FMLCommonSetupEvent event) -> event.enqueueWork(NeutronBlocks::registerStress));
         modEventBus.addListener(NeutronGameTests::registerGameTests);

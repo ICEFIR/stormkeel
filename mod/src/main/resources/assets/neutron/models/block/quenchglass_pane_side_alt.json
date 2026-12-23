@@ -3,6 +3,6 @@
   "render_type": "minecraft:translucent",
   "textures": {
     "edge": "neutron:block/bronze_trim",
-    "pane": "neutron:block/quenchglass"
+    "pane": "neutron:block/quenchglass_glass"
   }
 }
