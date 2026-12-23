@@ -2,16 +2,32 @@ package dev.projectneutron.ships;
 
 import java.util.ArrayDeque;
 import java.util.Deque;
+import java.util.UUID;
 import java.util.function.BooleanSupplier;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Vec3i;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.animal.Cow;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.SignBlock;
+import net.minecraft.world.level.block.entity.ChestBlockEntity;
+import net.minecraft.world.level.block.entity.SignBlockEntity;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.entity.EntityTravelToDimensionEvent;
 import org.joml.Quaterniond;
 
 /**
- * The server's part of the test with two real clients, see {@code scripts/two_players.py}: both board, the ship flies
+ * The server's part of the test with two real clients, see {@code scripts/two_players.py}: both board, Alice writes on signs
+ * of two ships at once, one of them is taken out of the game but cannot be emptied, the other flies
  * while Bob walks on it, Alice leaves, Bob loses his connection and comes back. Then the server stops with both aboard and
  * starts again. Judged only by what the server knows.
  */
@@ -20,6 +36,8 @@ public final class TwoPlayers {
     public static final String RECONNECT = "#reconnect";
     private static final int PATIENCE = 20 * 60;
     private static final double SPEED = 8;
+    private static final BlockPos SIGN = new BlockPos(1, 2, 8);
+    private static final BlockPos WRECK_SIGN = new BlockPos(4, 1, 4);
 
     private record Step(String what, BooleanSupplier done) {}
 
@@ -36,8 +54,23 @@ public final class TwoPlayers {
     private boolean over;
     private boolean failed;
 
+    /** A second ship beside the first, which is taken out of the game while its cow may not leave. */
+    private ServerShip wreck;
+    private Vec3 wreckAt;
+    private UUID cow;
+    /** Nobody lets this one into another dimension. It outlives the server, as another mod would. */
+    private static UUID forbidden;
+
+    static {
+        NeoForge.EVENT_BUS.addListener((EntityTravelToDimensionEvent event) -> {
+            if (event.getEntity().getUUID().equals(forbidden)) {
+                event.setCanceled(true);
+            }
+        });
+    }
+
     /** What must be the same after a restart. */
-    public record Left(int ship, ShipPose pose, Vec3 alice) {}
+    public record Left(int ship, ShipPose pose, Vec3 alice, int wreck, Vec3 wreckAt, UUID cow) {}
 
     /** After the restart. */
     public TwoPlayers(MinecraftServer server, Left left) {
@@ -58,13 +91,46 @@ public final class TwoPlayers {
         after(100, "it flies again with both", () -> {
             expect(ship.pose().position().distanceTo(start) > 10, "it must fly");
             expect(aboard("Alice") && aboard("Bob") && state("Bob").placement() == bobPlacement, "both must ride on undisturbed");
+            ServerShip waiting = ServerShips.get().byId(left.wreck);
+            expect(waiting != null && waiting.removal != null && waiting.removal.isEmptied() && waiting.cargo.save().size() == 1, "the cow must still wait to leave the wreck");
+            forbidden = null;
+        });
+        step("the wreck is gone, and everything of it is in the world once", () -> {
+            if (ServerShips.get().byId(left.wreck) != null) {
+                return false;
+            }
+            expectLanded(left.wreckAt, left.cow, 1);
+            return true;
         });
     }
 
     public TwoPlayers(MinecraftServer server) {
         this.server = server;
         step("both players join", () -> player("Alice") != null && player("Bob") != null);
-        after(100, "both board and the engine takes the ship", this::board);
+        after(100, "both board", this::board);
+        after(60, "Alice writes on a sign of the first ship", () -> {
+            expect(wreck.watchers.contains(player("Alice")) && !wreck.unsent.containsKey(player("Alice")), "she must see the wreck");
+            write(ship, SIGN);
+        });
+        after(20, "a sign of the second ship takes its place", () -> {
+            expect(writer(ship, SIGN) != null, "she must still be writing");
+            write(wreck, WRECK_SIGN);
+        });
+        after(20, "what she wrote went to the first ship", () -> {
+            expect(writer(ship, SIGN) == null, "the text of the first sign went somewhere else");
+            expect(writer(wreck, WRECK_SIGN) != null, "she must be writing on the second sign");
+            forbidden = cow;
+            ServerShips.get().remove(wreck);
+        });
+        after(60, "the wreck gives up all but its cow, and the engine takes the first ship", () -> {
+            expect(ServerShips.get().byId(wreck.id) == wreck && wreck.cargo.save().size() == 1, "only the cow must wait");
+            expectLanded(wreckAt, cow, 0);
+            start = ship.pose().position();
+            walked = 0;
+            bobPlacement = state("Bob").placement();
+            String refused = ServerShips.get().launch(ship, Course.fly(new Vec3(0, 0, -SPEED), new Quaterniond()));
+            expect(refused == null, "the engine refused the ship: " + refused);
+        });
         after(300, "both ride for fifteen seconds while Bob walks", () -> {
             expect(aboard("Alice") && aboard("Bob"), "both must still be aboard");
             double off = local("Alice").distanceTo(aliceSpot);
@@ -107,9 +173,38 @@ public final class TwoPlayers {
             player.setInvulnerable(true);
             ServerShips.get().board(player, ship, Vec3.atLowerCornerOf(ship.origin).add(player == alice ? aliceSpot : Gunboat.DECK));
         }
-        bobPlacement = state("Bob").placement();
-        String refused = ServerShips.get().launch(ship, Course.fly(new Vec3(0, 0, -SPEED), new Quaterniond()));
-        expect(refused == null, "the engine refused the ship: " + refused);
+        ship.host.setBlockAndUpdate(ship.at(SIGN.getX(), SIGN.getY(), SIGN.getZ()), Blocks.OAK_SIGN.defaultBlockState());
+        wreckAt = start.add(-9, 0, 0);
+        wreck = ServerShips.get().create(alice.serverLevel().dimension(), wreckAt, new Vec3i(6, 5, 8));
+        for (BlockPos pos : BlockPos.betweenClosed(0, 0, 0, 5, 0, 7)) {
+            wreck.host.setBlockAndUpdate(wreck.at(pos.getX(), 0, pos.getZ()), Blocks.OAK_PLANKS.defaultBlockState());
+        }
+        wreck.host.setBlockAndUpdate(wreck.at(WRECK_SIGN.getX(), WRECK_SIGN.getY(), WRECK_SIGN.getZ()), Blocks.OAK_SIGN.defaultBlockState());
+        wreck.host.setBlockAndUpdate(wreck.at(1, 1, 1), Blocks.CHEST.defaultBlockState());
+        ((ChestBlockEntity) wreck.host.getBlockEntity(wreck.at(1, 1, 1))).setItem(0, new ItemStack(Items.DIAMOND, 5));
+        Cow animal = EntityType.COW.create(wreck.host);
+        animal.setPos(Vec3.atBottomCenterOf(wreck.at(2, 1, 5)));
+        animal.setNoAi(true);
+        wreck.host.addFreshEntity(animal);
+        cow = animal.getUUID();
+    }
+
+    private void write(ServerShip on, BlockPos local) {
+        BlockPos pos = on.at(local.getX(), local.getY(), local.getZ());
+        ShipFrame.run(player("Alice"), on, () -> ((SignBlock) Blocks.OAK_SIGN).openTextEdit(player("Alice"), (SignBlockEntity) on.host.getBlockEntity(pos), true));
+    }
+
+    private UUID writer(ServerShip on, BlockPos local) {
+        return ((SignBlockEntity) on.host.getBlockEntity(on.at(local.getX(), local.getY(), local.getZ()))).getPlayerWhoMayEdit();
+    }
+
+    private void expectLanded(Vec3 around, UUID cow, int cows) {
+        AABB below = AABB.ofSize(around, 60, 300, 60);
+        int diamonds = server.overworld().getEntitiesOfClass(ItemEntity.class, below).stream().map(ItemEntity::getItem)
+            .filter(stack -> stack.is(Items.DIAMOND)).mapToInt(ItemStack::getCount).sum();
+        expect(diamonds == 5, "five diamonds must lie there, there are " + diamonds);
+        long found = server.overworld().getEntitiesOfClass(Cow.class, below).stream().filter(each -> each.getUUID().equals(cow)).count();
+        expect(found == cows, cows + " cow must be there, there are " + found);
     }
 
     /** Once per server tick. True when the test has ended, either way. */
@@ -142,7 +237,7 @@ public final class TwoPlayers {
 
     /** Asked when the server has stopped: the last it knew. */
     public Left left() {
-        return new Left(ship.id, ship.pose(), aliceSpot);
+        return new Left(ship.id, ship.pose(), aliceSpot, wreck.id, wreckAt, cow);
     }
 
     private void measureWalk() {
