@@ -573,6 +573,7 @@ public final class LineGameTests {
     private static void click(GameTestHelper helper, Block block, BlockPos clicked, Direction face, Vec3 at, float yaw, float pitch) {
         Player player = helper.makeMockPlayer(GameType.CREATIVE);
         player.setYRot(yaw);
+        player.setYHeadRot(yaw);   // the game asks the head where somebody looks
         player.setXRot(pitch);
         ItemStack stack = new ItemStack(block);
         player.setItemInHand(InteractionHand.MAIN_HAND, stack);
