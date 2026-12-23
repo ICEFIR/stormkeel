@@ -240,9 +240,10 @@ final class ShipFleet implements AutoCloseable {
     private void tellDamage() {
         List<Flight> waiting = inTurn();
         waiting.removeIf(flight -> flight.damage.isEmpty());
-        waiting.sort(Comparator.comparingInt(flight -> flight.damage.size())); // What the small ones leave over is for the large ones.
         int ships = Math.min(waiting.size(), engine.batchesLeft());
-        for (Flight flight : waiting.subList(0, ships)) {
+        waiting = waiting.subList(0, ships); // Whose turn it is counts first.
+        waiting.sort(Comparator.comparingInt(flight -> flight.damage.size())); // What the small ones leave over is for the large ones.
+        for (Flight flight : waiting) {
             int count = Math.min(flight.damage.size(), engine.setsLeft() / ships--);
             if (count == 0) {
                 continue;

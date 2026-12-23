@@ -263,6 +263,53 @@ public final class ShipTargetGameTests {
             .thenSucceed();
     }
 
+    /** Exactly a hundred blocks are left with the piece, ten of them stairs in water, so one of eleven is too large to be lost. */
+    private static ServerShip wet(GameTestHelper helper, int lane) {
+        ServerShip ship = ship(helper, lane, new Vec3i(20, 4, 10));
+        fill(ship, BlockPos.ZERO, new BlockPos(7, 0, 9), Blocks.STONE);
+        ship.host.removeBlock(ship.at(0, 0, 0), false);
+        fill(ship, new BlockPos(8, 0, 5), new BlockPos(19, 0, 5), Blocks.STONE);
+        BlockPos.betweenClosed(2, 1, 4, 6, 1, 5).forEach(pos ->
+            ship.host.setBlockAndUpdate(ship.origin.offset(pos), Blocks.STONE_STAIRS.defaultBlockState().setValue(StairBlock.WATERLOGGED, true)));
+        return ship;
+    }
+
+    /** What counts as a tenth of a ship is the same before and after it is loaded again. */
+    @GameTest(template = "empty", timeoutTicks = 600)
+    public static void targetWithWaterCountsTheSameOnceLoadedAgain(GameTestHelper helper) {
+        ServerShips ships = ServerShips.get();
+        BlockPos bridge = new BlockPos(8, 0, 5);
+        ServerShip fresh = wet(helper, 54);
+        ServerShip whole = wet(helper, 56);
+        ServerShip cut = wet(helper, 58);
+        shoot(fresh, bridge, bridge);
+        shoot(cut, bridge, bridge); // Saved before anyone has looked what that cut off.
+        List<ServerShips.Saved> saved = ships.saveAndRead().stream().filter(each -> each.id() == whole.id || each.id() == cut.id).toList();
+        List<ServerShip> again = new ArrayList<>();
+        fresh.host.getChunkSource().save(true);
+        ships.drop(whole);
+        ships.drop(cut);
+        helper.startSequence()
+            .thenIdle(3)
+            .thenWaitUntil(() -> helper.assertTrue(List.of(whole, cut).stream().flatMap(ship -> ship.chunks().stream())
+                .allMatch(chunk -> fresh.host.getChunkSource().getChunkNow(chunk.x, chunk.z) == null), "chunk still loaded"))
+            .thenExecute(() -> {
+                saved.forEach(each -> again.add(ships.restore(each)));
+                again.stream().filter(ship -> ship.id == whole.id).forEach(ship -> shoot(ship, bridge, bridge));
+            })
+            .thenIdle(3)
+            .thenExecute(() -> {
+                helper.assertTrue(again.size() == 2, "both must come back");
+                again.add(fresh);
+                for (ServerShip ship : again) {
+                    helper.assertTrue(ship.host.getBlockState(ship.at(8, 0, 5)).isAir() && ship.host.getBlockState(ship.at(19, 0, 5)).is(Blocks.STONE), "the bridge goes and the piece of eleven stays, ship " + ship.id);
+                    helper.assertTrue(ship.host.getBlockState(ship.at(2, 1, 4)).getValue(StairBlock.WATERLOGGED), "the stairs stand in water");
+                    ships.remove(ship);
+                }
+            })
+            .thenSucceed();
+    }
+
     /** A closed box is a full block for the engine, an open one is not. */
     @GameTest(template = "empty", timeoutTicks = 200)
     public static void targetLosesABoxThatWasOpenedInFlight(GameTestHelper helper) {

@@ -165,7 +165,7 @@ final class ShipTargets implements ShipsForWeapons {
     /** If another mod does not want it aboard, it goes to the world. */
     private static void letIn(ServerShip ship, Entity entity) {
         if (!ship.host.addFreshEntity(entity) && !entity.isRemoved()) {
-            ship.cargo.take(entity, true);
+            ship.cargo.take(entity, false);
         }
     }
 
@@ -330,20 +330,19 @@ final class ShipTargets implements ShipsForWeapons {
         return !state.isAir() && !(state.getBlock() instanceof LiquidBlock) && !state.is(Blocks.BUBBLE_COLUMN);
     }
 
-    /** All blocks aboard. Minecraft counts them for each section itself, but with the water. */
+    /** All blocks aboard that hold something. Minecraft's own count of a section has some water twice after loading, so it only serves where there is none. */
     private static int blocksOf(ServerShip ship) {
-        int blocks = 0;
+        int[] blocks = new int[1];
         for (ChunkPos chunk : ship.chunks()) {
             for (LevelChunkSection section : ship.host.getChunk(chunk.x, chunk.z).getSections()) {
-                blocks += section.nonEmptyBlockCount;
-                if (section.maybeHas(state -> !state.isAir() && !holds(state))) {
-                    int[] loose = new int[1];
-                    section.getStates().count((state, count) -> loose[0] += state.isAir() || holds(state) ? 0 : count);
-                    blocks -= loose[0];
+                if (section.maybeHas(state -> !state.getFluidState().isEmpty())) {
+                    section.getStates().count((state, count) -> blocks[0] += holds(state) ? count : 0);
+                } else {
+                    blocks[0] += section.nonEmptyBlockCount;
                 }
             }
         }
-        return blocks;
+        return blocks[0];
     }
 
     private static final class Search {
