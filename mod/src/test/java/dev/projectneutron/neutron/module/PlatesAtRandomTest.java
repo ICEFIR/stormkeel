@@ -97,7 +97,7 @@ class PlatesAtRandomTest {
             return !loaded(space) || stones.contains(space) ? null : bodies.getOrDefault(space, Fills.NONE);
         }
 
-        /** As the game does it: with a body its keeper goes, and owners that still have a use for the space hear of it. */
+        /** As the game does it: with a body its keeper goes, and with that its plates; owners that still have a use for the space hear of it. */
         @Override
         void write(BlockPos space, Fills fills) {
             assertTrue(loaded(space), "wrote to a space that is not loaded");
@@ -110,16 +110,15 @@ class PlatesAtRandomTest {
                 return;
             }
             Fills was = bodies.get(space);
-            Map<BlockPos, PlateKeeper> owners = new HashMap<>();
             for (Part part : was == null ? Set.<Part>of() : was.parts().keySet()) {
                 if (owned(space, part)) {
-                    owners.put(part.owner(), keepers.get(part.owner()));
+                    lookAtPlates(part.owner(), 2);
                 }
             }
             bodies.remove(space);
-            keepers.remove(space);
-            for (Map.Entry<BlockPos, PlateKeeper> e : owners.entrySet()) {
-                broken(space, e.getKey(), e.getValue());
+            if (keepers.remove(space) instanceof PlateKeeper keeper) {
+                dropped += keeper.all().stream().mapToInt(Plate::items).sum();   // gone for good, but accounted for
+                keeper.spaces(space).forEach(work::lookSoon);
             }
         }
 

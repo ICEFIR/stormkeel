@@ -38,6 +38,11 @@ public final class PlateKeeper {
         return plates.get(number) instanceof Plate plate && plate.fills().containsKey(off);
     }
 
+    /** All spaces that plates kept at this place fill. */
+    List<BlockPos> spaces(BlockPos here) {
+        return plates.values().stream().flatMap(plate -> plate.fills().keySet().stream()).distinct().map(here::offset).toList();
+    }
+
     void put(Plate plate) {
         plates.put(plate.id, plate);
         changed.run();

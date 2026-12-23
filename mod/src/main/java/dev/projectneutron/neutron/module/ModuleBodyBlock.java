@@ -97,7 +97,9 @@ public final class ModuleBodyBlock extends BaseEntityBlock implements IWrenchabl
     @Override
     protected void onRemove(BlockState state, Level level, BlockPos pos, BlockState now, boolean moved) {
         List<BodyOwner> owners = now.is(this) || level.isClientSide ? List.of() : owners(level, pos, false);
+        List<BlockPos> orphans = now.is(this) || level.isClientSide || !(level.getBlockEntity(pos) instanceof ModuleBodyEntity body) ? List.of() : body.plates().spaces(pos);
         super.onRemove(state, level, pos, now, moved);
+        orphans.forEach(BodyWork.of(level)::lookSoon);   // the plates that were kept here
         owners.forEach(owner -> owner.bodyLost(pos));
     }
 

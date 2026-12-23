@@ -147,7 +147,7 @@ public final class PlateGameTests {
 
     // --- Standing ------------------------------------------------------------------------------------
 
-    @GameTest(template = "empty", batch = "plate_stands")
+    @GameTest(template = "empty", batch = "plate_stands", timeoutTicks = 300)
     public static void aPlateStandsBetweenTwoEdgesOrSaysWhyNot(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos at = place(helper), block = at.offset(1, 2, 3);
@@ -177,11 +177,18 @@ public final class PlateGameTests {
         built(helper, set(level, ramp(at)), "a plate");
         refused(helper, set(level, at(at, 1, 0.5, 2, 3, 0.5, 2, 3, 4.5, 5, 1, 4.5, 5)), "no_hold");
         helper.assertTrue(all(level, at).size() == 1 && bodies(level, at).stream().anyMatch(b -> b.getBlockState().getValue(ModuleBodyBlock.FILLED) > 1), "one plate, with weight");
-        ModuleBodyEntity any = bodies(level, at).getFirst();
+        ModuleBodyEntity any = bodies(level, at).stream().filter(b -> b.plates().all().isEmpty()).findFirst().orElseThrow();
         level.setBlock(any.getBlockPos(), Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);   // as a command does
-        gone(helper, at, 20);
-        clear(level, at);
-        helper.succeed();
+        helper.runAfterDelay(FALLS, () -> {
+            gone(helper, at, 20);
+            built(helper, set(level, ramp(at)), "a plate again");
+            level.setBlock(all(level, at).getFirst().keeper(), Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
+            helper.runAfterDelay(2 * FALLS, () -> {
+                gone(helper, at, 20);   // with its keeper the plate itself is gone, and the rest of it goes without a trace
+                clear(level, at);
+                helper.succeed();
+            });
+        });
     }
 
     /** What a client sends when it clicks on the upper block. */
@@ -409,11 +416,11 @@ public final class PlateGameTests {
             level.setBlock(hold.south(2), Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
             level.setBlock(hold.south(), Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
         }).thenExecuteAfter(10, () -> {
-            level.setBlock(hold, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
-            build.run();
+            level.setBlock(hold, Blocks.DIRT.defaultBlockState(), Block.UPDATE_ALL);   // softer than the plate
+            built(helper, set(level, ramp), "a plate that touches a corner of dirt");
         }).thenExecuteAfter(FALLS, () -> {
             helper.assertTrue(all(level, at).size() == 1, "it stands a third time");
-            level.explode(null, hold.getX() - 0.5, hold.getY() + 0.5, hold.getZ() - 0.5, 1.2f, Level.ExplosionInteraction.TNT);
+            level.explode(null, hold.getX() - 0.5, hold.getY() + 0.5, hold.getZ() - 0.5, 0.9f, Level.ExplosionInteraction.TNT);
         }).thenExecuteAfter(FALLS, () -> {
             helper.assertTrue(level.getBlockState(hold).isAir() && all(level, at).isEmpty() && bodies(level, at).isEmpty(), "blown up: " + level.getBlockState(hold));
             clear(level, at);
@@ -542,7 +549,7 @@ public final class PlateGameTests {
         ends(level, at);
         stone(level, at.offset(7, 0, 4));
         built(helper, set(level, ramp(at)), "a plate");
-        built(helper, set(level, at(at, 4, 1, 5, 7.5, 1, 4.5, 7, 1, 4, 4, 4, 1)), "a twisted one beside it");
+        built(helper, set(level, at(at, 4, 1, 5, 7.5, 1, 4.5, 7, 2, 1, 4, 4, 1)), "a twisted one beside it");
         int bodies = bodies(level, at).size(), items = all(level, at).stream().mapToInt(k -> k.plate().items()).sum();
         StructureTemplate copy = new StructureTemplate();
         copy.fillFromWorld(level, at, new Vec3i(9, 7, 7), false, null);

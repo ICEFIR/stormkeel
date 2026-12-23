@@ -44,6 +44,8 @@ public final class Plates {
     /** In degrees, about the diagonal of a twisted plate. */
     static final double SHARPEST = 75;
     private static final double PLAY = 0.03, TOUCH = 0.07;
+    /** For people hardly any: whoever stands in a block, however little, falls through it. */
+    private static final double GRAZE = 1e-5;
     /** So many plates are asked at most when a hold is looked for. */
     public static final int ASKED = 64;
     /** So many parts of modules may lie in a space with a plate in it. */
@@ -544,7 +546,7 @@ public final class Plates {
 
     /** Whether anyone would stand in these cells. */
     private static boolean somebody(List<AABB> creatures, BlockPos at, long cells) {
-        return !creatures.isEmpty() && Fill.shape(cells).toAabbs().stream().anyMatch(box -> creatures.stream().anyMatch(body -> body.deflate(PLAY).intersects(box.move(at))));
+        return !creatures.isEmpty() && Fill.shape(cells).toAabbs().stream().anyMatch(box -> creatures.stream().anyMatch(body -> body.deflate(GRAZE).intersects(box.move(at))));
     }
 
     static void look(LevelSite site, BlockPos keeper, PlateKeeper home, Level level) {

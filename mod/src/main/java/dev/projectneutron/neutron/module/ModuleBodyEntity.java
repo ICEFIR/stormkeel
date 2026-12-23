@@ -78,12 +78,16 @@ public final class ModuleBodyEntity extends BlockEntity implements BodyOwner {
         return plates.fills(part, space.subtract(worldPosition));
     }
 
+    /**
+     * Not decided at once: when a ship is put together, all spaces of a plate go one after the other, and it stands aboard by then. If only
+     * this one is gone, the plate falls a moment later. Whatever takes the space of the keeper itself takes the plate with it.
+     */
     @Override
     public void bodyLost(BlockPos space) {
-        bodyBroken(space, true);
+        new LevelSite(level).lookAtPlates(worldPosition, 2);
     }
 
-    /** A blast or a command takes a whole space, and with it every plate that lies there. Whoever breaks one by hand takes the one that is hit. */
+    /** A blast takes a whole space, and with it every plate that lies there. Whoever breaks one by hand takes the one that is hit. */
     @Override
     public void bodyBroken(BlockPos space, boolean drops) {
         for (Plate plate : plates.all()) {
