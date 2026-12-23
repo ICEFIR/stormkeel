@@ -5,7 +5,8 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from ship_parts.room_light import measure, shines, spread
+from building_blocks import BLOCKS
+from ship_parts.room_light import CLEAR, _family, measure, shines, spread
 
 STONE, LAMP = "minecraft:stone_bricks", "minecraft:lantern[hanging=false]"
 
@@ -52,6 +53,32 @@ class RoomLight(unittest.TestCase):
         self.assertEqual((10, 0), (shines("neutron:crystal_panel"), shines("neutron:crystal_panel[lit=false]")))
         self.assertEqual((0, 9), (shines("minecraft:candle"), shines("minecraft:candle[candles=3,lit=true]")))
         self.assertEqual((0, 15), (shines("minecraft:redstone_lamp"), shines("minecraft:campfire")))
+
+    def test_blocks_outside_the_material_table_stop_light_by_their_shape(self) -> None:
+        beside = lambda s: spread(corridor(high=1) | {(3, 0, 0): s}, self.ROOM).get((4, 0, 0), 0)
+        for full in ("neutron:pearl", "neutron:night_blue", "neutron:vermilion_lacquer", "minecraft:moss_block", "minecraft:pearlescent_froglight", "minecraft:cherry_planks", "neutron:pearl_stairs[facing=east]"):
+            self.assertEqual(14 if "froglight" in full else 0, beside(full), full)
+        for passing in ("minecraft:cherry_leaves", "minecraft:honey_block", "minecraft:melon_stem", "minecraft:copper_grate", "neutron:petal_glass", "neutron:clock_face", "neutron:pearl_slab"):
+            self.assertGreaterEqual(beside(passing), 11, passing)
+        light = measure({c: "neutron:pearl" if s == STONE else s for c, s in corridor().items()}.items(), self.ROOM)
+        self.assertEqual((19, []), (len(light.level), light.unknown))
+
+    def test_every_full_block_of_ours_is_known(self) -> None:
+        """A new block must be a cube, clear, or named as thin."""
+        thin = {"stream", "line", "half_line", "trim", "half_trim", "fitting", "clock", "great_clock", "net"}
+        for m in BLOCKS:
+            if "block" in m.shapes and m.cube not in thin:
+                self.assertEqual("" if m.clear else "cube", _family(f"neutron:{m.id}"), m.id)
+                self.assertEqual(m.clear, f"neutron:{m.id}" in CLEAR, m.id)
+            elif "block" in m.shapes:
+                self.assertNotEqual("cube", _family(f"neutron:{m.id}"), m.id)
+
+    def test_hidden_light_can_be_left_out_and_nobody_bumps_into_it(self) -> None:
+        cells = corridor() | {(10, 0, 0): "minecraft:light[level=12]"}
+        with_it, seen = (measure(cells.items(), self.ROOM, hidden=h) for h in (True, False))
+        self.assertEqual((12, 5), (with_it.level[10, 0, 0], seen.level[10, 0, 0]))
+        self.assertEqual(({"minecraft:lantern": 1, "minecraft:light": 1}, {"minecraft:lantern": 1}), (with_it.lamps, seen.lamps))
+        self.assertEqual([], with_it.unknown)
 
     def test_the_report_counts_only_floor_and_finds_the_dark_end(self) -> None:
         cells = corridor() | {(5, 0, 1): STONE, (8, 0, 0): "minecraft:stone_brick_slab[type=bottom]", (9, 0, 0): "minecraft:chest"}

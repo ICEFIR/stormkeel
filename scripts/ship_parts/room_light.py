@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 import json
 from pathlib import Path
+import re
 
 from ship_parts.build_check import patch, read
 
@@ -26,6 +27,17 @@ LAMPS = {f"minecraft:{name}": level for name, level in {
 ONLY_LIT = {"minecraft:campfire": 15, "minecraft:soul_campfire": 10, "minecraft:redstone_lamp": 15}   # with `lit=true`
 CLEAR = {"minecraft:glass", "neutron:honeyglass", "neutron:quenchglass", "neutron:amberglass", "neutron:petal_glass", "neutron:petal_glass_vein"}   # full blocks that light passes
 SHAPED = {"slab", "stairs", "upright", "steep", "shallow"}   # families whose filled sides stop light
+# What the material table does not have is told by its name: our blocks from the catalogue but for the thin ones, and the game's full blocks.
+THIN = {f"neutron:{name}" for name in ("forge_lava_stream", "vermilion_border", "gold_border", "ceramic_barrel", "clock_face", "great_clock_face", "fishing_net")}
+SHAPE = re.compile(r"(?<=_)(stairs|upright_slab|slab|steep_slope|shallow_slope)$")
+FULL = re.compile(r"""minecraft:(
+    .*_(planks|log|wood|hyphae|wool|concrete|concrete_powder|terracotta|ore|bricks|tiles|nylium|froglight|sandstone|copper|copper_bulb|(?<!enchanting_)table|pillar|deepslate|(?<!honey_)(?<!slime_)block)
+    | (crimson|warped|stripped_crimson|stripped_warped)_stem | (polished_|smooth_)?(stone|granite|diorite|andesite|tuff|basalt|blackstone|quartz)
+    | terracotta | bricks | cobblestone | mossy_cobblestone | deepslate | calcite | prismarine | dark_prismarine | sandstone | end_stone | obsidian | crying_obsidian | bedrock | netherrack
+    | dirt | coarse_dirt | rooted_dirt | podzol | mycelium | mud | packed_mud | clay | gravel | sand | red_sand | soul_soil | packed_ice | blue_ice
+    | bookshelf | chiseled_bookshelf | copper_bulb | jukebox | dispenser | dropper | observer | crafter | target | lodestone | tnt | beehive | bee_nest | soul_sand | sculk | infested_stone | infested_cobblestone | ancient_debris | gilded_blackstone | chiseled_polished_blackstone | chiseled_tuff | barrel | blast_furnace | furnace | smoker | loom | bamboo_mosaic | melon | pumpkin | carved_pumpkin | jack_o_lantern | glowstone | shroomlight | sea_lantern | redstone_lamp | sponge | wet_sponge | tinted_glass
+)""", re.VERBOSE)
+HIDDEN = "minecraft:light"   # shines without a lamp that one could see
 LOW, GOOD, HIGH = 5, 7, 10   # no floor below the first; most of it between the other two
 
 
@@ -51,12 +63,27 @@ def shines(state: str) -> int:
 
 
 @lru_cache(maxsize=None)
+def _alike(state: str) -> str:
+    """The block itself if the material table has it, else one from the table with the same shape; nothing if its name does not tell."""
+    plain, bracket, rest = state.partition("[")
+    shape = SHAPE.search(plain)
+    stand_in = f"neutron:white_ceramic_{shape[0]}{bracket}{rest}" if shape else "neutron:white_ceramic" if plain in OURS.keys() - THIN - CLEAR and not plain.endswith(("_pane", "_panel")) or FULL.fullmatch(plain) else ""
+    for s in (state, stand_in):
+        try:
+            read(s)
+            return s
+        except KeyError:
+            pass
+    return ""
+
+
+@lru_cache(maxsize=None)
 def _family(state: str) -> str:
     """`cube` for what stops all light, one of `SHAPED`, or nothing."""
     if _parts(state)[0] in CLEAR:
         return ""
     try:
-        _, kin, s = read(state)
+        _, kin, s = read(_alike(state))
     except KeyError:
         return ""   # furniture and the like; `Light.unknown` names it
     if kin == "cube" or "double" in (s.get("type"), s.get("side")):
@@ -67,7 +94,7 @@ def _family(state: str) -> str:
 @lru_cache(maxsize=None)
 def _shut(a: str, b: str, axis: int, way: int) -> bool:
     """Whether the sides of two neighbours, from `a` to `b`, together leave no gap."""
-    sides = [patch(s, axis, side) for s, side in ((a, int(way > 0)), (b, int(way < 0))) if s and _family(s) in SHAPED]
+    sides = [patch(_alike(s), axis, side) for s, side in ((a, int(way > 0)), (b, int(way < 0))) if s and _family(s) in SHAPED]
     return bool(sides) and bool((sides[0] | sides[-1]).all())
 
 
@@ -98,8 +125,10 @@ def spread(cells: dict[Cell, str], room: Room) -> dict[Cell, int]:
 @lru_cache(maxsize=None)
 def _in_the_way(state: str) -> bool:
     """Whether a block fills enough of its cell that nobody stands in it."""
+    if _parts(state)[0] == HIDDEN:
+        return False
     try:
-        kin = read(state)[1]
+        kin = read(_alike(state))[1]
     except KeyError:
         return not state.partition("[")[0].endswith(("carpet", "_torch", "_door", "_sign", "_button", "pressure_plate"))
     return kin not in ("door", "line", "half_line", "chain")
@@ -107,7 +136,7 @@ def _in_the_way(state: str) -> bool:
 
 def floors(cells: dict[Cell, str], room: Room) -> list[Cell]:
     """Free cells two high over a full, flat top. Stairs and low slabs are not counted."""
-    flat = lambda s: _family(s) == "cube" or _parts(s)[0] in CLEAR or _family(s) in SHAPED and bool(patch(s, 2, 1).all())
+    flat = lambda s: _family(s) == "cube" or _parts(s)[0] in CLEAR or _family(s) in SHAPED and bool(patch(_alike(s), 2, 1).all())
     (x0, x1), (y0, y1), (z0, z1) = room
     return [(x, y, z) for x in range(x0, x1 + 1) for y in range(y0, y1 + 1) for z in range(z0, z1 + 1)
             if (under := cells.get((x, y, z - 1))) and flat(under) and not any((s := cells.get((x, y, z + k))) and _in_the_way(s) for k in (0, 1))]
@@ -155,13 +184,13 @@ class Light:
                f"  below {LOW}: {self.share(0, LOW - 1):.0%}   {LOW} to {GOOD - 1}: {self.share(LOW, GOOD - 1):.0%}   {GOOD} to {HIGH}: {self.share(GOOD, HIGH):.0%}   above {HIGH}: {self.share(HIGH + 1):.0%}",
                "  lamps: " + (", ".join(f"{n} {k}" for k, n in sorted(self.lamps.items(), key=lambda p: -p[1])) or "none")]
         out += ["  too dark at " + ", ".join(f"{c} ({self.level[c]})" for c in self.darkest())] if not self.ok else []
-        out += ["  not in the material table, taken as letting light pass: " + ", ".join(self.unknown)] if self.unknown else []
+        out += ["  shape not known, taken as letting light pass: " + ", ".join(self.unknown)] if self.unknown else []
         return "\n".join(out)
 
 
-def measure(blocks: Iterable[tuple[Cell, str]], room: Room) -> Light:
-    """Light on the floors of a room, given all blocks around it as cell and state."""
-    cells = dict(blocks)
+def measure(blocks: Iterable[tuple[Cell, str]], room: Room, hidden: bool = True) -> Light:
+    """Light on the floors of a room, given all blocks around it as cell and state; without `hidden`, only from lamps one can see."""
+    cells = {c: s for c, s in blocks if hidden or _parts(s)[0] != HIDDEN}
     level = spread(cells, room)
     within = [s for c, s in cells.items() if all(a <= v <= b for v, (a, b) in zip(c, room))]
     lamps: dict[str, int] = {}
@@ -170,8 +199,6 @@ def measure(blocks: Iterable[tuple[Cell, str]], room: Room) -> Light:
         plain = _parts(s)[0]
         if shines(s):
             lamps[plain] = lamps.get(plain, 0) + 1
-        try:
-            read(s)
-        except KeyError:
+        if plain not in CLEAR and plain != HIDDEN and not _alike(s):
             unknown.add(plain)
     return Light(room, {c: level.get(c, 0) for c in floors(cells, room)}, lamps, sorted(unknown))
