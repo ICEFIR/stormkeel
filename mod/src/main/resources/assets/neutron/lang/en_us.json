@@ -284,5 +284,6 @@
   "block.neutron.worn_iron_slope": "Worn Iron Slope",
   "block.neutron.old_bronze": "Old Bronze",
   "block.neutron.old_bronze_slope": "Old Bronze Slope",
-  "block.neutron.dark_iron_ladder": "Dark Iron Ladder"
+  "block.neutron.dark_iron_ladder": "Dark Iron Ladder",
+  "block.neutron.pearl_ladder": "Pearl Ladder"
 }

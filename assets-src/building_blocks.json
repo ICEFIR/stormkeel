@@ -111,6 +111,7 @@
   "assets/neutron/blockstates/old_bronze_slope.json",
   "assets/neutron/blockstates/oxblood_panel.json",
   "assets/neutron/blockstates/pearl.json",
+  "assets/neutron/blockstates/pearl_ladder.json",
   "assets/neutron/blockstates/pearl_slab.json",
   "assets/neutron/blockstates/pearl_stairs.json",
   "assets/neutron/blockstates/pearl_upright_slab.json",
@@ -687,6 +688,7 @@
   "assets/neutron/models/block/old_bronze_slope_top.json",
   "assets/neutron/models/block/oxblood_panel.json",
   "assets/neutron/models/block/pearl.json",
+  "assets/neutron/models/block/pearl_ladder.json",
   "assets/neutron/models/block/pearl_slab.json",
   "assets/neutron/models/block/pearl_slab_top.json",
   "assets/neutron/models/block/pearl_stairs.json",
@@ -999,6 +1001,7 @@
   "assets/neutron/models/item/old_bronze_slope.json",
   "assets/neutron/models/item/oxblood_panel.json",
   "assets/neutron/models/item/pearl.json",
+  "assets/neutron/models/item/pearl_ladder.json",
   "assets/neutron/models/item/pearl_slab.json",
   "assets/neutron/models/item/pearl_stairs.json",
   "assets/neutron/models/item/pearl_upright_slab.json",
@@ -1279,6 +1282,7 @@
   "assets/neutron/textures/block/old_bronze_slope_end.png",
   "assets/neutron/textures/block/oxblood_panel.png",
   "assets/neutron/textures/block/pearl.png",
+  "assets/neutron/textures/block/pearl_ladder.png",
   "assets/neutron/textures/block/petal_glass_amber.png",
   "assets/neutron/textures/block/petal_glass_amber_glint.png",
   "assets/neutron/textures/block/petal_glass_amber_glint_joined.png",
@@ -1518,6 +1522,7 @@
   "data/neutron/loot_table/blocks/old_bronze_slope.json",
   "data/neutron/loot_table/blocks/oxblood_panel.json",
   "data/neutron/loot_table/blocks/pearl.json",
+  "data/neutron/loot_table/blocks/pearl_ladder.json",
   "data/neutron/loot_table/blocks/pearl_slab.json",
   "data/neutron/loot_table/blocks/pearl_stairs.json",
   "data/neutron/loot_table/blocks/pearl_upright_slab.json",
@@ -1732,6 +1737,7 @@
   "data/neutron/recipe/old_bronze_slope_from_stonecutting.json",
   "data/neutron/recipe/oxblood_panel.json",
   "data/neutron/recipe/pearl.json",
+  "data/neutron/recipe/pearl_ladder.json",
   "data/neutron/recipe/pearl_slab.json",
   "data/neutron/recipe/pearl_slab_from_stonecutting.json",
   "data/neutron/recipe/pearl_stairs.json",
@@ -1893,6 +1899,7 @@
    "neutron:white_ceramic_wall",
    "neutron:white_ceramic_steep_slope",
    "neutron:white_ceramic_shallow_slope",
+   "neutron:pearl_ladder",
    "neutron:pearl",
    "neutron:pearl_stairs",
    "neutron:pearl_slab",
@@ -2177,7 +2184,8 @@
    "neutron:riveted_iron_trapdoor"
   ],
   "data/minecraft/tags/block/climbable.json": [
-   "neutron:dark_iron_ladder"
+   "neutron:dark_iron_ladder",
+   "neutron:pearl_ladder"
   ]
  },
  "names": [
@@ -2292,6 +2300,7 @@
   "block.neutron.old_bronze_slope",
   "block.neutron.oxblood_panel",
   "block.neutron.pearl",
+  "block.neutron.pearl_ladder",
   "block.neutron.pearl_slab",
   "block.neutron.pearl_stairs",
   "block.neutron.pearl_upright_slab",

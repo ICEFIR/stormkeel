@@ -682,6 +682,16 @@
       "tool": "pickaxe",
       "stone_tool": false
     },
+    "neutron:pearl_ladder": {
+      "default": {
+        "facing": "north"
+      },
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": false
+    },
     "neutron:pearl": {
       "default": {},
       "light": {
@@ -2978,6 +2988,22 @@
       ],
       "result": "neutron:white_ceramic_shallow_slope",
       "count": 2
+    },
+    "neutron:pearl_ladder": {
+      "width": 3,
+      "grid": [
+        "neutron:pearl_slab",
+        "minecraft:air",
+        "neutron:pearl_slab",
+        "neutron:pearl_slab",
+        "neutron:pearl_slab",
+        "neutron:pearl_slab",
+        "neutron:pearl_slab",
+        "minecraft:air",
+        "neutron:pearl_slab"
+      ],
+      "result": "neutron:pearl_ladder",
+      "count": 6
     },
     "neutron:pearl": {
       "width": 3,
