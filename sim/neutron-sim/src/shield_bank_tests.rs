@@ -360,6 +360,47 @@ fn neither_a_new_projector_nor_another_crystal_repairs_a_shield() {
     assert_eq!(w.shields.placed[0].volume.state, ShieldState::OverloadedCooldown);
 }
 
+/// Our own rounds ask the bank themselves. They must fare just as an arrow would.
+#[test]
+fn a_round_of_our_own_fares_as_a_shot_does() {
+    let (from, to) = (Vec3::new(-20.0, 5.0, 0.0), Vec3::new(4.0, 5.0, 0.0));
+    let by_command = |w: &mut WorldSim, kind: u32, damage: f32| {
+        run(w, 0.0, &shot(4, kind, damage, &[(1, M + from, M + to)]));
+        w.last_facts().first().copied()
+    };
+    let by_round = |w: &mut WorldSim, kind: DamageKind, damage: f32| {
+        let mut facts = vec![];
+        let mut batch = ShieldBatch::new(&w.balance.shields, &mut facts, None);
+        let hit = w.shields.entry(1, from, to).and_then(|entry| w.shields.take(1, &entry, kind, damage, 4, &mut batch));
+        assert_eq!(hit.is_some_and(|h| h.absorbed), !facts.is_empty(), "each hit is told");
+        facts.first().copied()
+    };
+    let (mut one, mut two) = (WorldSim::new(), WorldSim::new());
+    for w in [&mut one, &mut two] {
+        run(w, 0.0, &placed(1, GROUND, HOME, 1)); // gold, off which much bounces
+    }
+    for (code, damage) in [(0, 20.0), (1, 50.0), (EMP, 60.0), (0, 400.0), (0, 400.0), (0, 400.0)] {
+        let (a, b) = (by_command(&mut one, code, damage), by_round(&mut two, DamageKind::from_u8(code as u8).unwrap(), damage));
+        assert_eq!(a.map(|e| (e.primary_u64 | 8 << 32, e.a, e.b, e.c, e.d)), b.map(|e| (e.primary_u64, e.a, e.b, e.c, e.d)));
+        assert!(b.is_none_or(|e| e.tag_or_bloc == 4));
+        assert_eq!(share(&one, 1), share(&two, 1));
+    }
+    assert_eq!(share(&two, 1), 0.0, "it broke");
+    assert_eq!(two.shields.entry(1, from, to), None, "a broken one lets everything through");
+}
+
+#[test]
+fn a_way_comes_in_at_the_surface_and_who_is_inside_goes_out() {
+    let w = one_shield();
+    let entry = w.shields.entry(1, Vec3::X * -17.5, Vec3::X * 2.5).unwrap();
+    assert_eq!((entry.share, entry.point, entry.angle_deg), (0.5, Vec3::X * -7.5, 0.0));
+    let slanted = w.shields.entry(1, Vec3::new(-20.0, 5.0, 0.0), Vec3::new(4.0, 5.0, 0.0)).unwrap();
+    assert!((slanted.point.length() - 7.5).abs() < 1e-4 && (slanted.angle_deg - (5.0_f32 / 7.5).asin().to_degrees()).abs() < 0.01, "{slanted:?}");
+    assert_eq!(w.shields.entry(1, Vec3::X * -3.0, Vec3::X * -20.0), None);
+    assert_eq!(w.shields.entry(1, Vec3::X * -20.0, Vec3::X * -8.0), None);
+    assert_eq!(w.shields.entry(77, Vec3::X * -20.0, Vec3::ZERO), None, "there is no such shield");
+}
+
 #[test]
 fn news_comes_only_when_a_shield_looks_different() {
     let mut w = WorldSim::new();

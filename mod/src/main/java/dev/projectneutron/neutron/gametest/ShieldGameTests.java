@@ -46,6 +46,8 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.IntSummaryStatistics;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -262,6 +264,40 @@ public final class ShieldGameTests {
             }
             helper.assertTrue(level.getBlockState(projector.east(6)).isAir(), "once it is broken it must protect nothing");
             SubLevelContainer.getContainer(level).removeSubLevel(ship, SubLevelRemovalReason.REMOVED);
+        }).thenSucceed();
+    }
+
+    /** What our own rounds ask before they fly: the shields on their way, on the ground and aboard, seen from their middles. */
+    @GameTest(template = "empty", batch = "shield_near", timeoutTicks = 200)
+    public static void aWayFindsTheShieldsOnTheGroundAndAboard(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        NeutronSimManager manager = NeutronSimManager.getInstance();
+        BlockPos ground = helper.absolutePos(new BlockPos(0, 120, 0));
+        BlockPos dock = ground.east(30);
+        ServerSubLevel[] ship = new ServerSubLevel[1];
+        ticking(helper, ground, 48).thenExecute(() -> {
+            powered(level, ground, BALANCED, 0.9f, 1);
+            powered(level, dock, BALANCED, 0.9f, 1);
+        }).thenExecuteAfter(3, () -> {
+            ship[0] = SubLevelAssemblyHelper.assembleBlocks(level, dock, List.of(dock, dock.above()), new BoundingBox3i(dock.getX(), dock.getY(), dock.getZ(), dock.getX(), dock.getY() + 1, dock.getZ()));
+        }).thenExecuteAfter(3, () -> {
+            Vec3 start = Vec3.atCenterOf(ground.above()).add(-20.0, 0.0, 0.0);
+            List<Vec3[]> found = new ArrayList<>();
+            manager.shieldsNear(level, start, start.add(80.0, 0.0, 0.0), (shield, seen) -> found.add(seen));
+            helper.assertTrue(found.size() == 2, "both must be found, not " + found.size());
+            found.sort(Comparator.comparingDouble(seen -> -seen[0].x));
+            Vec3[] first = found.getFirst();
+            helper.assertTrue(first[0].distanceTo(new Vec3(-20.0, 0.0, 0.0)) < 1.0e-6 && first[first.length - 1].distanceTo(new Vec3(60.0, 0.0, 0.0)) < 1.0e-6, "the ground does not move: " + first[0]);
+            // The ship falls: the way begins where it is seen from the projector as it stands now, and rises from there.
+            Vec3[] second = found.getLast();
+            Vec3 expected = start.subtract(center(level, ship[0]));
+            helper.assertTrue(second[0].distanceTo(expected) < 1.0e-6, "seen from aboard it begins at " + second[0] + ", not " + expected);
+            helper.assertTrue(second[second.length - 1].y > second[0].y, "the ship falls: " + second[0] + " to " + second[second.length - 1]);
+            found.clear();
+            manager.shieldsNear(level, start.add(0.0, 30.0, 0.0), start.add(80.0, 30.0, 0.0), (shield, seen) -> found.add(seen));
+            helper.assertTrue(found.isEmpty(), "far above there is none");
+            SubLevelContainer.getContainer(level).removeSubLevel(ship[0], SubLevelRemovalReason.REMOVED);
+            clear(level, ground);
         }).thenSucceed();
     }
 
@@ -579,18 +615,33 @@ public final class ShieldGameTests {
     }
 
     /**
-     * Where a thousand explosions go off, how many of them at least and at most ask a shield, and how much shields may take
-     * there for every thousand microseconds of Minecraft's, see {@link #middleShare}: 1.6 times what one run measured on
-     * 2026-12-22 with other jobs beside it. That includes reading the clock twice for each explosion.
+     * So many microseconds shields may take for every thousand of Minecraft's, see {@link #middleShare}: one percent. Measured on
+     * 2026-12-22: 0.7 to 3.2, the most on a machine that was full, where the same code takes up to twice as long. Whether shields
+     * do more than before is not a question of time, but of {@link ExplosionMeter.Work}.
      */
-    private record Chain(String where, Vec3 fromMiddle, boolean four, int least, int most, double share) {}
+    private static final double MOST_SHARE = 10.0;
+
+    /**
+     * Where a thousand explosions go off, and what shields do there: exactly that, but for blocks, which Minecraft picks by
+     * chance. In 18 runs their number was less than one in a hundred off, and three are allowed.
+     */
+    private record Chain(String where, Vec3 fromMiddle, boolean four, ExplosionMeter.Work work) {
+        boolean isAsPlanned(ExplosionMeter.Work done) {
+            return done.looks() == work.looks() && done.asked() == work.asked() && done.calls() == work.calls()
+                && Math.abs(done.blocks() - work.blocks()) <= work.blocks() * 3 / 100;
+        }
+    }
+
+    /** So far from a shield that it is still asked each time, and holds. */
+    private static final Vec3 EDGE = new Vec3(-7.5 - 7.99, 0.0, 0.0);
+    private static final ExplosionMeter.Work AT_THE_EDGE = new ExplosionMeter.Work(1000, 1000, 1000, 0);
 
     /**
      * What shields cost at a thousand explosions in one tick, those that had nothing to ask included: beside four shields
      * that soon break; in the middle of four; so far off that the shield holds and nearly every one asks; and a little
      * nearer, where it lasts longest while every explosion still reaches blocks behind it.
      */
-    @GameTest(template = "empty", batch = "shield_tnt", timeoutTicks = 2400)
+    @GameTest(template = "empty", batch = "shield_tnt", timeoutTicks = 2600)
     public static void aThousandExplosionsInOneTick(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos motor = helper.absolutePos(new BlockPos(0, 60, 0));
@@ -599,13 +650,13 @@ public final class ShieldGameTests {
         GameTestSequence steps = ticking(helper, motor, 32);
         List<String> slow = new ArrayList<>();
         for (Chain chain : List.of(
-            new Chain("beside four", new Vec3(-9.0, 0.0, 0.0), true, 1, 100, 1.8), // measured: 1.10
-            new Chain("in the middle of four", new Vec3(1.5, 1.5, 1.5), true, 0, 0, 1.1), // measured: 0.70
-            new Chain("at the edge of its reach", new Vec3(-7.5 - 7.99, 0.0, 0.0), false, 900, 1000, 3.3), // measured: 2.08
-            new Chain("just near enough to reach behind it", new Vec3(-7.5 - 7.79, 0.0, 0.0), false, 100, 900, 3.6) // measured: 2.25
+            new Chain("beside four", new Vec3(-9.0, 0.0, 0.0), true, new ExplosionMeter.Work(4000, 23, 8, 9040)),
+            new Chain("in the middle of four", new Vec3(1.5, 1.5, 1.5), true, new ExplosionMeter.Work(4000, 0, 0, 0)),
+            new Chain("at the edge of its reach", EDGE, false, AT_THE_EDGE),
+            new Chain("just near enough to reach behind it", new Vec3(-7.5 - 7.79, 0.0, 0.0), false, new ExplosionMeter.Work(1000, 106, 106, 121_000))
         )) {
             List<Timing> runs = new ArrayList<>();
-            int[] asked = new int[1];
+            List<ExplosionMeter.Work> done = new ArrayList<>();
             for (int run = -WARM_UP; run < RUNS; run++) {
                 int at = run;
                 steps.thenExecute(() -> {
@@ -619,8 +670,7 @@ public final class ShieldGameTests {
                             level.explode(null, middle.x, middle.y, middle.z, 4.0f, Level.ExplosionInteraction.NONE);
                         }
                     });
-                    asked[0] = took.asked();
-                    helper.assertTrue(asked[0] >= chain.least && asked[0] <= chain.most, chain.where + ": " + asked[0] + " asked");
+                    done.add(took.work());
                     if (at >= 0) {
                         runs.add(new Timing(took.shields(), took.slow(), took.all() - took.shields()));
                     }
@@ -630,19 +680,41 @@ public final class ShieldGameTests {
             }
             steps.thenExecute(() -> {
                 String all = describe(runs);
-                NeutronMod.LOGGER.info("1000 explosions {}: {} asked; for 1000 us of Minecraft shields took {} us in the middle, of {}; the limit is {}",
-                    chain.where, asked[0], String.format("%.2f", middleShare(runs)), shares(runs), chain.share);
+                NeutronMod.LOGGER.info("1000 explosions {}: {}; for 1000 us of Minecraft shields took {} us in the middle, of {}; the limit is {}",
+                    chain.where, done.getLast(), String.format("%.2f", middleShare(runs)), shares(runs), MOST_SHARE);
                 NeutronMod.LOGGER.info("1000 explosions {}: shields took, in us: {}; excluded single outliers: {}; Minecraft took, in ms: {}",
                     chain.where, all, describe(excluded(runs)), runs.stream().map(run -> run.minecraft / 1000L).sorted().toList());
-                if (middleShare(runs) > chain.share) {
-                    slow.add(chain.where + ": more than " + chain.share + " us for 1000 us of Minecraft: " + shares(runs));
+                IntSummaryStatistics blocks = done.stream().mapToInt(ExplosionMeter.Work::blocks).summaryStatistics();
+                NeutronMod.LOGGER.info("1000 explosions {}: {} to {} blocks compared in {} runs", chain.where, blocks.getMin(), blocks.getMax(), blocks.getCount());
+                done.stream().filter(work -> !chain.isAsPlanned(work)).findFirst().ifPresent(work ->
+                    slow.add(chain.where + ": shields did " + work + ", planned are " + chain.work));
+                if (middleShare(runs) > MOST_SHARE) {
+                    slow.add(chain.where + ": more than " + MOST_SHARE + " us for 1000 us of Minecraft: " + shares(runs));
                 }
                 if (TIMING && tooSlow(runs) instanceof String why) {
                     slow.add(chain.where + ": " + why + ": " + all);
                 }
             });
         }
-        steps.thenExecute(() -> helper.assertTrue(slow.isEmpty(), "shields took too long: " + slow)).thenSucceed();
+        // Work that is done twice has to be noticed, although it changes nothing. One shield is enough for that.
+        Vec3 there = Vec3.atCenterOf(motor.above()).add(EDGE);
+        Map<String, Runnable> faults = new TreeMap<>(Map.of(
+            "nothing", () -> {},
+            "the search for shields", () -> manager.shieldsNear(level, there, there, (shield, seen) -> {}),
+            "the call into Rust", () -> manager.bridge().sendShieldsNow() // with no question in it
+        ));
+        faults.forEach((fault, twice) -> steps.thenExecute(() -> powered(level, motor, BALANCED, 1.0f, FULL_SPEED)).thenExecuteAfter(2, () -> {
+            ExplosionMeter.Work done = manager.measureExplosions(() -> {
+                for (int i = 0; i < 1000; i++) {
+                    level.explode(null, there.x, there.y, there.z, 4.0f, Level.ExplosionInteraction.NONE);
+                    twice.run();
+                }
+            }).work();
+            if (new Chain(fault, EDGE, false, AT_THE_EDGE).isAsPlanned(done) != fault.equals("nothing")) {
+                slow.add("done twice: " + fault + ", and counted: " + done);
+            }
+        }).thenExecuteAfter(1, () -> clear(level, motor)));
+        steps.thenExecute(() -> helper.assertTrue(slow.isEmpty(), "shields do too much or take too long: " + slow)).thenSucceed();
     }
 
     @GameTest(template = "empty", batch = "shield_power", timeoutTicks = 300)

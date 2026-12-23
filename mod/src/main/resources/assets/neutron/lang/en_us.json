@@ -188,5 +188,7 @@
   "block.neutron.pearl_slab": "Pearl Slab",
   "block.neutron.pearl_upright_slab": "Pearl Upright Slab",
   "block.neutron.night_blue": "Night Blue",
-  "block.neutron.night_blue_upright_slab": "Night Blue Upright Slab"
+  "block.neutron.night_blue_upright_slab": "Night Blue Upright Slab",
+  "block.neutron.light_band": "Light Band",
+  "block.neutron.light_band_half": "Light Band Half"
 }
