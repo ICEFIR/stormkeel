@@ -42,7 +42,7 @@ KINDS.update(HUMAN)
 # Everything else that stands, hangs, grows or lies about.
 THINGS = frozenset("""
     red_concrete moss_block farmland azalea_leaves create:red_seat create:white_seat neutron:fishing_net neutron:great_clock_face neutron:rune_plate neutron:tool_board neutron:kettle neutron:mugs neutron:chalk_marks neutron:wood_carving neutron:crew_cloth
-    andesite barrel blast_furnace bookshelf brewing_stand cake campfire carrots cartography_table chain cherry_leaves chest chiseled_bookshelf
+    black_carpet create:copper_valve_handle andesite barrel blast_furnace bookshelf brewing_stand cake campfire carrots cartography_table chain cherry_leaves chest chiseled_bookshelf
     cobblestone crafting_table create:fluid_pipe create:large_cogwheel create:cogwheel create:shaft neutron:clock_face create:red_sail create:white_sail create:yellow_sail dark_oak_door
     dark_oak_fence dark_oak_stairs dark_oak_trapdoor dirt flower_pot grass_block gravel hay_block ladder lantern lectern lever lightning_rod loom
     mangrove_door mossy_cobblestone oak_leaves oak_log oak_trapdoor oxeye_daisy polished_blackstone_button poppy potted_azalea_bush
