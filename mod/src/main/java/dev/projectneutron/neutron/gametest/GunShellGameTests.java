@@ -15,6 +15,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Random;
 import java.util.Set;
 import java.util.stream.Collectors;
 import net.minecraft.core.BlockPos;
@@ -55,6 +56,7 @@ public final class GunShellGameTests {
         BlockPlaceContext context = new BlockPlaceContext(player, InteractionHand.MAIN_HAND, new ItemStack(BuildingBlocks.GUN_SHELL.get()), new BlockHitResult(Vec3.atCenterOf(pos).add(in), face, pos, false));
         BlockState state = BuildingBlocks.GUN_SHELL.get().getStateForPlacement(context);
         helper.setBlock(at, state);
+        state.getBlock().setPlacedBy(helper.getLevel(), pos, state, player, context.getItemInHand());
         return state;
     }
 
@@ -115,7 +117,7 @@ public final class GunShellGameTests {
         helper.succeed();
     }
 
-    /** On a floor it stands, and lies down for a sneaking player; one more beside the flat outer side begins a shell of its own. */
+    /** On a floor it stands, and lies down for a sneaking player. */
     @GameTest(template = "empty", batch = "gun_shell_lying")
     public static void sneakingLaysAShellDown(GameTestHelper helper) {
         clear(helper);
@@ -133,11 +135,40 @@ public final class GunShellGameTests {
             ring(helper, places, nose, Part.BASE, "laid to the " + nose);
         }
         clear(helper);
-        put(helper, at, Direction.UP, new Vec3(0.2, -0.5, 0.2), false, 0);
-        BlockState stands = helper.getBlockState(at);
-        Direction outer = GunShellBlock.outward(stands).iterator().next();
-        BlockState other = put(helper, at.relative(outer), Direction.UP, Vec3.atLowerCornerOf(outer.getNormal()).scale(0.3).add(0, -0.5, 0), false, 0);
-        helper.assertTrue(GunShellBlock.outward(other).contains(outer.getOpposite()) && other.getValue(GunShellBlock.PART) == Part.BASE, "a second shell beside the first, got " + other + " to the " + outer);
+        helper.succeed();
+    }
+
+    /**
+     * In every order, wherever in its space each one is clicked, four quarters on a floor make one ring; four more right beside it make a second
+     * one and leave the first alone. Then both grow by a layer, first a quarter of each in turn.
+     */
+    @GameTest(template = "empty", batch = "gun_shell_orders")
+    public static void quartersFindEachOtherInAnyOrder(GameTestHelper helper) {
+        List<BlockPos> one = List.of(new BlockPos(3, 2, 3), new BlockPos(4, 2, 3), new BlockPos(4, 2, 4), new BlockPos(3, 2, 4));
+        Random random = new Random(11);
+        for (int order = 0; order < 256; order++) {
+            List<Integer> picks = List.of(order % 4, order / 4 % 4, order / 16 % 4, order / 64);
+            if (Set.copyOf(picks).size() < 4) {
+                continue;
+            }
+            for (Direction beside : Direction.Plane.HORIZONTAL) {
+                clear(helper);
+                List<BlockPos> two = one.stream().map(p -> p.relative(beside, 2)).toList();
+                for (List<BlockPos> places : List.of(one, two)) {
+                    picks.forEach(i -> put(helper, places.get(i), Direction.UP, new Vec3(random.nextDouble() - 0.5, -0.5, random.nextDouble() - 0.5), false, 0));
+                    ring(helper, one, Direction.UP, Part.BASE, "the first in the order " + picks + ", the other to the " + beside);
+                }
+                ring(helper, two, Direction.UP, Part.BASE, "the second in the order " + picks + " to the " + beside);
+                for (int i : picks) {
+                    put(helper, one.get(i).above(), Direction.UP, new Vec3(0, -0.5, 0), false, 0);
+                    put(helper, two.get(i).above(), Direction.UP, new Vec3(0, -0.5, 0), false, 0);
+                }
+                for (List<BlockPos> places : List.of(one, two)) {
+                    ring(helper, places, Direction.UP, Part.BASE, "under a second layer in the order " + picks);
+                    ring(helper, places.stream().map(BlockPos::above).toList(), Direction.UP, Part.BAND, "the second layer in the order " + picks + " to the " + beside);
+                }
+            }
+        }
         clear(helper);
         helper.succeed();
     }
