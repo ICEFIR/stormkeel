@@ -65,6 +65,15 @@ class StillWater(unittest.TestCase):
                 b.put(x, y, 0, kind, shape)
                 b.put(x, y, 1, f"pond_{look}", facing=facing)   # above a wall it does not make its arms tall
                 self.assertEqual([], misjoined(b.states()), (look, facing, x, y, kind))
+        for look in water.LOOKS:   # a pond on a wall makes neither its arms tall nor its post stand
+            b = Blocks()
+            for x in range(3):
+                b.put(x, 0, 0, "brick", "wall")
+                b.put(x, 0, 1, f"pond_{look}")
+            self.assertEqual([], misjoined(b.states()), look)
+            self.assertEqual({"east": "low", "west": "low", "up": "false"}, b.links((1, 0, 0)))
+        b = Blocks()
+        b.put(0, 0, 0, "pond_plain")
         self.assertFalse(b.solid((0, 0, 0)) or b.bears((0, 0, 0)) or any(b.firm((0, 0, 0), f) for f in range(4)))
 
     def test_a_pond_has_no_faces_between_its_blocks(self) -> None:
