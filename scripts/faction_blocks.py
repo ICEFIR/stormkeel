@@ -793,15 +793,31 @@ def crystal_facet() -> Tile:
     return solid(g, "sapphire", GEM)
 
 
-def crystal_clear() -> Tile:
-    """Clear crystal of the blades: upright bands that run on from block to block, so that a tall one shows no joint."""
-    g = Grid("b")
+# How a crystal blade looks from its glowing root to its clear end: how far up, colour, and how much of what is behind it hides.
+BLADE_LOOK = ((0.0, (0.94, 1.0, 1.0), 0.97), (0.25, (0.82, 0.98, 1.0), 0.93), (0.42, (0.50, 0.89, 0.95), 0.82), (0.55, (0.24, 0.71, 0.83), 0.70), (1.0, (0.05, 0.36, 0.54), 0.56))
+BLADE_SPAN = {"bud": (0.0, 1.0), "foot": (0.0, 0.55), "shaft": (0.55, 0.55), "shoulder": (0.55, 0.8), "tip": (0.8, 1.0)}   # what of it each piece shows
+FACETS = ((0, 5, 0.94, 1), (5, 6, 1.32, 1), (6, 11, 1.10, 0), (11, 12, 0.72, 2), (12, 16, 0.80, 2))   # from, to, how bright, and by how much its steps are set off
+
+
+def crystal_blade(part: str) -> Tile:
+    """Clear crystal of a blade in three broad facets. Its light climbs from a white root to a deep, clear end in steps, which every facet takes elsewhere;
+    the middle piece is the same from end to end, so that a tall blade shows no joint."""
+    low, high = BLADE_SPAN[part]
+    stone = 2 if low == 0 else 0          # so much of the root stands in its foot
+    inks: dict[tuple[float, float], str] = {}
+    g = Grid()
     for y in range(N):
-        g.dots("c", (3, y), (4, y), (9, y), (13, y)).dots("d", (5, y), (14, y))
-    for x, y, long in ((1, 2, 5), (7, 9, 4), (11, 5, 6), (15, 12, 5)):   # short glints, none across the end of a tile
-        for k in range(long):
-            g.dots("e", (x, (y + k) % N))
-    return Tile(g.rows(), {"b": rgba((0.16, 0.62, 0.78), 0.62), "c": rgba((0.24, 0.72, 0.86), 0.62), "d": rgba((0.42, 0.84, 0.94), 0.70), "e": rgba((0.72, 0.95, 1.0), 0.80)})
+        for a, b, bright, off in FACETS:
+            up = 0.0 if low == high else min(max((N - 1 - y - off - stone) // 2 * 2 / (N - 2 - stone), 0.0), 1.0)
+            g.box((a, b), (y, y + 1), inks.setdefault((round(low + (high - low) * up, 4), bright), chr(ord("A") + len(inks))))
+    look = {}
+    for (at, bright), ink in inks.items():
+        (h0, c0, a0), (h1, c1, a1) = next((p, q) for p, q in zip(BLADE_LOOK, BLADE_LOOK[1:]) if at <= q[0])
+        k = (at - h0) / (h1 - h0)
+        glow = 1 - min(at / BLADE_LOOK[-2][0], 1.0)           # the white root shows its facets hardly at all
+        shade = bright + (1 - bright) * 0.8 * glow
+        look[ink] = rgba(tuple((u + (v - u) * k) * shade for u, v in zip(c0, c1)), a0 + (a1 - a0) * k)
+    return Tile(g.rows(), look)
 
 
 def conduit_bed() -> Tile:
@@ -1259,7 +1275,11 @@ TILES: dict[str, dict[str, Callable[[], Tile]]] = {
         "bore": lambda: Tile(Grid("u").rows(), {"u": rgba((0.05, 0.06, 0.08))}),
         "ceramic_plain": lambda: solid(Grid(), "ceramic", CERAMIC),
         "conduit_bed": conduit_bed,
-        "crystal_clear": crystal_clear,
+        "crystal_blade_bud": lambda: crystal_blade("bud"),
+        "crystal_blade_foot": lambda: crystal_blade("foot"),
+        "crystal_blade_shaft": lambda: crystal_blade("shaft"),
+        "crystal_blade_shoulder": lambda: crystal_blade("shoulder"),
+        "crystal_blade_tip": lambda: crystal_blade("tip"),
         "crystal_facet": crystal_facet,
         "crystal_panel": crystal_panel,
         "crystal_panel_half": lambda: crystal_panel_half(True),

@@ -150,7 +150,7 @@ FITTINGS = {
     "crystal_blade": {part + end: blade(part).turned() if end else blade(part) for part in BLADE for end in ("", "_turned")},
     "ceramic_barrel": {part: barrel(part) for part in ("tube", "muzzle")}, "petal_hinge": {part: hinge(part) for part in ("axle", "drum")},
 }
-LIGHT = {"crystal": 10, "clear": 12, "heart": 15}   # what shines by itself, and how brightly
+LIGHT = {"crystal": 10, "clear": 14, "heart": 15}   # what shines by itself, and how brightly
 GIVEN = 6   # light that a piece with a crystal gives to the blocks around it
 MATERIALS = ("white", "gold", "dark", "bore", "crystal", "clear", "heart")
 
