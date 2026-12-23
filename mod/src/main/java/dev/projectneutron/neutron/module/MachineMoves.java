@@ -5,6 +5,10 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import com.google.gson.JsonPrimitive;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -21,15 +25,21 @@ import org.jetbrains.annotations.Nullable;
  * A data pack may bring others, so all that {@link MachineClock} relies on is checked here again; whether `needs` are kept is not.
  *
  * <p>A clock is a number of ticks in a sequence, whole or not. Nothing here knows the time of the level.
+ *
+ * @param print a number that is another one for any other file, so that a saved state is never played from a file it does not belong to
  */
-public record MachineMoves(String machine, Map<String, Double> rest, Map<String, Sequence> sequences, List<Need> needs) {
+public record MachineMoves(String machine, Map<String, Double> rest, Map<String, Sequence> sequences, List<Need> needs, long print) {
     private static final int FORMAT = 1;
     /** No time and no value lies further from 0. */
     private static final int MOST = 1_000_000;
     /** Two values of a joint that differ less are one. */
     private static final double SAME = 1e-6;
-    /** The same for a joint that follows another: the part file rounds its corners. */
-    private static final double ROUNDED = 1e-3;
+    /** The same for a joint that follows another, at the ends of a loop: the part file rounds its corners. */
+    private static final double LIKE = 1e-4;
+    /** Letters of a name. It is saved with the machine and sent to every player. */
+    private static final int LONGEST_NAME = 64;
+    /** So many sequences may wait for each other, one in the other. */
+    static final int MOST_HOSTS = 8;
 
     /** How far a joint may go. Of a turn of 360 degrees or more there is no end. */
     public record Joint(double least, double most, boolean turns) {
@@ -156,6 +166,11 @@ public record MachineMoves(String machine, Map<String, Double> rest, Map<String,
         }
     }
 
+    /** Whether this sequence runs only while another one waits for it. */
+    boolean hosted(String name) {
+        return sequences.values().stream().anyMatch(s -> s.steps.stream().anyMatch(step -> step.await.equals(name)));
+    }
+
     /** Refuses, by name, whatever could not be played later. `joints`: those that nothing else drives. `parts`: the names of all parts. */
     public static MachineMoves read(String id, JsonObject json, Map<String, Joint> joints, Set<String> parts) {
         try {
@@ -181,11 +196,11 @@ public record MachineMoves(String machine, Map<String, Double> rest, Map<String,
             for (int follower : machine.geared().keySet()) {
                 Machine.Part part = machine.parts().get(follower);
                 double[] way = over(machine, follower, s);
-                if (!part.endless() && (way[0] < part.least() - ROUNDED || way[1] > part.most() + ROUNDED)) {
+                if (!part.endless() && (way[0] < decimal(part.least()) - SAME || way[1] > decimal(part.most()) + SAME)) {
                     throw new JsonParseException(machine.id() + ": " + s.name + " takes " + part.name() + " from " + way[0] + " to " + way[1]);
                 }
                 double off = value(machine, follower, s.values(s.length)) - value(machine, follower, s.start);
-                if (s.loop && Math.abs(part.slides() ? off : Math.IEEEremainder(off, 360)) > ROUNDED) {
+                if (s.loop && Math.abs(part.slides() ? off : Math.IEEEremainder(off, 360)) > LIKE) {
                     throw new JsonParseException(machine.id() + ": " + s.name + " does not close: " + part.name() + ", which follows, is off by " + off);
                 }
             }
@@ -242,6 +257,7 @@ public record MachineMoves(String machine, Map<String, Double> rest, Map<String,
             json.getAsJsonObject("rest").entrySet().forEach(e -> rest.put(joint(e.getKey()), value("rest", e.getKey(), e.getValue())));
             JsonObject rows = json.getAsJsonObject("sequences");
             for (String name : rows.keySet()) {
+                text("sequences", new JsonPrimitive(name));
                 for (JsonElement step : list(rows.getAsJsonObject(name), "steps")) {
                     JsonElement await = step.getAsJsonObject().get("wait");
                     if (await != null && rows.has(text("wait", await))) {
@@ -249,14 +265,47 @@ public record MachineMoves(String machine, Map<String, Double> rest, Map<String,
                     }
                 }
             }
+            for (String name : rows.keySet()) {
+                int deep = 0;
+                for (String host = hosts.get(name); host != null; host = hosts.get(host)) {
+                    check(++deep <= MOST_HOSTS, name + ": more than " + MOST_HOSTS + " sequences wait for each other");
+                }
+            }
             rows.keySet().forEach(name -> sequence(name, rows, new HashSet<>()));
             List<Need> needs = new ArrayList<>();
             for (JsonElement e : list(json, "needs")) {
                 JsonObject row = e.getAsJsonObject();
                 fields("needs", row, Set.of("to move", "joint", "at"), Set.of("server"));
-                needs.add(new Need(joint(text("needs", row.get("to move"))), joint(text("needs", row.get("joint"))), number("needs", row.get("at")), yes(row, "server")));
+                String joint = joint(text("needs", row.get("joint")));
+                Need need = new Need(joint(text("needs", row.get("to move"))), joint, value("needs", joint, row.get("at")), yes(row, "server"));
+                check(rest.containsKey(need.move), "needs: rest does not say where " + need.move + " stands");
+                check(need.server != rest.containsKey(joint), "needs: " + joint + (need.server ? " is in rest, so the server does not steer it" : " is not in rest: name it there, or say \"server\": true if something else steers it"));
+                check(!need.move.equals(joint) && needs.stream().noneMatch(o -> against(o, need) && o.move.equals(need.move)), "needs: " + need.move + " asks for " + joint + " at " + need.at + ", which cannot be together with the rest of the file");
+                needs.add(need);
             }
-            return new MachineMoves(text("machine", json.get("machine")), Map.copyOf(rest), Map.copyOf(done), List.copyOf(needs));
+            for (Sequence s : done.values()) {      // it can never start if two of its moves, or of those that wait for it, ask for the same joint at two places
+                List<Need> held = new ArrayList<>();
+                for (String run = s.name; run != null; run = hosts.get(run)) {
+                    Sequence at = done.get(run);
+                    needs.stream().filter(n -> n.server && at.moves.containsKey(n.move)).forEach(n -> {
+                        check(held.stream().noneMatch(o -> against(o, n)), s.name + " can never start: " + n.move + " asks for " + n.joint + " at " + n.at + ", another move elsewhere");
+                        held.add(n);
+                    });
+                }
+            }
+            return new MachineMoves(text("machine", json.get("machine")), Map.copyOf(rest), Map.copyOf(done), List.copyOf(needs), print());
+        }
+
+        private static boolean against(Need a, Need b) {
+            return a.joint.equals(b.joint) && Math.abs(a.at - b.at) > SAME;
+        }
+
+        private long print() {
+            try {
+                return ByteBuffer.wrap(MessageDigest.getInstance("SHA-256").digest(json.toString().getBytes(StandardCharsets.UTF_8))).getLong();
+            } catch (NoSuchAlgorithmException e) {
+                throw new IllegalStateException(e);      // every Java has it
+            }
         }
 
         private Sequence sequence(String name, JsonObject rows, Set<String> asked) {
@@ -284,6 +333,8 @@ public record MachineMoves(String machine, Map<String, Double> rest, Map<String,
             for (JsonElement e : list(row, "steps")) {
                 step(name, e.getAsJsonObject(), length, steps, moves, marks);
             }
+            check(steps.stream().map(Step::name).distinct().count() == steps.size(), name + ": two steps have the same name");
+            check(marks.stream().noneMatch(m -> m.server && marks.stream().filter(o -> o.name.equals(m.name)).count() > 1), name + ": a mark for the server is there twice");
             steps.sort(Comparator.comparingInt(Step::start));
             marks.sort(Comparator.comparingInt(Mark::at));
             for (Map.Entry<String, List<Move>> e : moves.entrySet()) {
@@ -302,7 +353,7 @@ public record MachineMoves(String machine, Map<String, Double> rest, Map<String,
             moves.replaceAll((joint, list) -> List.copyOf(list));
             Map<String, List<Ride>> carried = new HashMap<>();
             if (row.has("carried")) {
-                row.getAsJsonObject("carried").entrySet().forEach(e -> carried.put(e.getKey(), rides(name + ", " + e.getKey(), e.getValue().getAsJsonArray(), length)));
+                row.getAsJsonObject("carried").entrySet().forEach(e -> carried.put(text(name, new JsonPrimitive(e.getKey())), rides(name + ", " + e.getKey(), e.getValue().getAsJsonArray(), length)));
             }
             Sequence out = new Sequence(name, length, yes(row, "loop"), List.copyOf(steps), Map.copyOf(moves), List.copyOf(marks), Map.copyOf(carried), Map.copyOf(start));
             Map<String, Double> end = out.values(length);
@@ -332,6 +383,7 @@ public record MachineMoves(String machine, Map<String, Double> rest, Map<String,
                 for (JsonElement e : list(repeat, "each")) {
                     each.add(text(where, e));
                 }
+                check(!each.isEmpty() && new HashSet<>(each).size() == each.size(), where + ": repeat needs names that differ");
             }
             for (int k = 0; k < each.size(); k++) {
                 String one = each.get(k);
@@ -407,6 +459,7 @@ public record MachineMoves(String machine, Map<String, Double> rest, Map<String,
 
         private String text(String where, JsonElement e) {
             check(e instanceof JsonPrimitive p && p.isString() && !p.getAsString().isBlank(), where + ": " + e + " is no name");
+            check(e.getAsString().length() <= LONGEST_NAME, where + ": a name has " + e.getAsString().length() + " letters, more than " + LONGEST_NAME);
             return e.getAsString();
         }
 

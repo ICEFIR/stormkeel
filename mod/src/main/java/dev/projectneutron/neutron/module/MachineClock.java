@@ -4,6 +4,7 @@ import dev.projectneutron.neutron.module.MachineMoves.Mark;
 import dev.projectneutron.neutron.module.MachineMoves.Need;
 import dev.projectneutron.neutron.module.MachineMoves.Sequence;
 import dev.projectneutron.neutron.module.MachineMoves.Step;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -26,15 +27,16 @@ import org.jetbrains.annotations.Nullable;
  * @param since    the server's game time at the last change
  * @param released how many waits of this run were let go
  * @param fired    how many server marks of this run have fired
+ * @param print    of the file it was started from, see {@link MachineMoves#print}
  * @param under    the clock that waits until this sequence has ended
  */
-public record MachineClock(int run, String sequence, double value, double pace, long since, int released, int fired, @Nullable MachineClock under) {
+public record MachineClock(int run, String sequence, double value, double pace, long since, int released, int fired, long print, @Nullable MachineClock under) {
     /** Ticks after which a client no longer plays a mark that it learns of late. */
     static final int STALE = 10;
     /** Of a clock read from the world, until {@link #wake}: no tick is after it, so it stands. */
     private static final long ASLEEP = Long.MAX_VALUE;
 
-    public static final MachineClock IDLE = new MachineClock(0, "", 0, 0, 0, 0, 0, null);
+    public static final MachineClock IDLE = new MachineClock(0, "", 0, 0, 0, 0, 0, 0, null);
 
     public boolean idle() {
         return sequence.isEmpty();
@@ -60,13 +62,17 @@ public record MachineClock(int run, String sequence, double value, double pace, 
             return way;
         }
         List<Step> waits = waits(s);
-        double most = released < waits.size() ? waits.get(released).start() : s.length(), least = least(s);
+        double most = released < waits.size() ? waits.get(released).start() : s.length(), least = passed(s) == 0 ? 0 : serverMarks(s).get(passed(s) - 1).at();
         return Math.min(Math.max(way, least), Math.max(most, least));
     }
 
-    private double least(Sequence s) {
-        List<Mark> marks = serverMarks(s);
-        return fired <= 0 || marks.isEmpty() ? 0 : marks.get(Math.min(fired, marks.size()) - 1).at();
+    /** How many server marks lie behind it: those that have fired, and those up to `value`, for there it has been, whichever way it goes now. */
+    private int passed(Sequence s) {
+        return Math.max(Math.min(fired, serverMarks(s).size()), upTo(s, value));
+    }
+
+    private static int upTo(Sequence s, double place) {
+        return (int) serverMarks(s).stream().filter(mark -> mark.at() <= place).count();
     }
 
     /** The joints that it moves, and where they are at a game time. It has no say about any other. */
@@ -91,9 +97,9 @@ public record MachineClock(int run, String sequence, double value, double pace, 
         return out;
     }
 
-    /** What the server has to see to before this sequence starts. */
+    /** Where joints that this sequence does not move itself have to stand, from its start to its end. */
     static List<Need> conditions(MachineMoves moves, Sequence s) {
-        return moves.needs().stream().filter(need -> need.server() && s.moves().containsKey(need.move())).toList();
+        return moves.needs().stream().filter(need -> s.moves().containsKey(need.move()) && !s.moves().containsKey(need.joint())).toList();
     }
 
     /** What the machine waits for at this time: the name of a condition or of a sequence; null if it does not wait. */
@@ -105,16 +111,21 @@ public record MachineClock(int run, String sequence, double value, double pace, 
 
     /** Whether the clock is free for this sequence. Where the joints stand is not asked here. */
     boolean mayStart(MachineMoves moves, String name, long now) {
-        return moves.sequences().containsKey(name) && (idle() ? moves.sequences().values().stream().noneMatch(s -> waits(s).stream().anyMatch(w -> w.await().equals(name))) : name.equals(awaits(moves, now)));
+        return moves.sequences().containsKey(name) && (idle() ? !moves.hosted(name) : name.equals(awaits(moves, now)));
     }
 
     MachineClock start(MachineMoves moves, String name, long now) {
-        return new MachineClock(run + 1, name, 0, 1, now, 0, 0, idle() ? null : anchored(moves, now));
+        return new MachineClock(run + 1, name, 0, 1, now, 0, 0, moves.print(), idle() ? null : anchored(moves, now));
+    }
+
+    /** No sequence, but the runs are still counted. */
+    MachineClock over(long now) {
+        return new MachineClock(run, "", 0, 0, now, 0, 0, 0, null);
     }
 
     /** The same moment, counted from now on. */
     private MachineClock anchored(MachineMoves moves, long now) {
-        return new MachineClock(run, sequence, at(moves, now), pace, now, released, fired, under);
+        return new MachineClock(run, sequence, at(moves, now), pace, now, released, fired, print, under);
     }
 
     boolean mayPace(MachineMoves moves, double pace) {
@@ -123,12 +134,12 @@ public record MachineClock(int run, String sequence, double value, double pace, 
     }
 
     MachineClock paced(MachineMoves moves, double pace, long now) {
-        return new MachineClock(run, sequence, at(moves, now), pace, now, released, fired, under);
+        return new MachineClock(run, sequence, at(moves, now), pace, now, released, fired, print, under);
     }
 
     /** Past the wait at which it stands. */
     MachineClock released(MachineMoves moves, long now) {
-        return new MachineClock(run, sequence, at(moves, now), pace, now, released + 1, fired, under);
+        return new MachineClock(run, sequence, at(moves, now), pace, now, released + 1, fired, print, under);
     }
 
     boolean loops(MachineMoves moves) {
@@ -150,22 +161,33 @@ public record MachineClock(int run, String sequence, double value, double pace, 
             return new Ticked(this, List.of(), Map.of(), false);
         }
         double at = at(moves, now);
-        List<Mark> fires = pace <= 0 ? List.of() : serverMarks(s).stream().skip(fired).filter(m -> m.at() <= at).toList();
-        MachineClock out = fires.isEmpty() ? this : new MachineClock(run, sequence, value, pace, since, released, fired + fires.size(), under);
-        // stopped or going back it is not over, or a mark at its very end would be lost
-        boolean done = pace > 0 && !s.loop() && at >= s.length(), undone = pace < 0 && at <= 0;
+        List<Mark> fires = new ArrayList<>(), marks = serverMarks(s);
+        MachineClock host = under == null ? null : under.settled(moves, fires);      // what it passed on its last way to the wait
+        int passed = Math.max(passed(s), pace > 0 ? upTo(s, at) : 0);
+        fires.addAll(marks.subList(Math.min(fired, passed), passed));
+        MachineClock out = fires.isEmpty() ? this : new MachineClock(run, sequence, value, pace, since, released, passed, print, host);
+        // stopped at its end it stands there until it may go on; turned back there it cannot leave any more once a mark at the very end has fired
+        boolean done = !s.loop() && at >= s.length() && (pace > 0 || pace < 0 && passed > 0 && marks.get(passed - 1).at() >= s.length()), undone = pace < 0 && at <= 0;
         return done || undone ? out.over(moves, now, done, fires) : new Ticked(out, fires, Map.of(), false);
+    }
+
+    /** With all marks fired that lie behind it. */
+    private MachineClock settled(MachineMoves moves, List<Mark> fires) {
+        Sequence s = of(moves);
+        MachineClock host = under == null ? null : under.settled(moves, fires);
+        fires.addAll(serverMarks(s).subList(Math.min(fired, passed(s)), passed(s)));
+        return new MachineClock(run, sequence, value, pace, since, released, passed(s), print, host);
     }
 
     /** Ends it here. A loop has no end of its own. */
     Ticked over(MachineMoves moves, long now, boolean done, List<Mark> fires) {
         Map<String, Double> gives = moves(moves, now);
         if (under == null) {
-            return new Ticked(new MachineClock(run, "", 0, 0, now, 0, 0, null), fires, gives, true);
+            return new Ticked(over(now), fires, gives, true);
         }
         under.moves(moves, now).keySet().forEach(gives::remove);
         // it keeps the newer number of the run, so that the next start gets one that nobody has seen; what has fired stays counted
-        return new Ticked(new MachineClock(run, under.sequence, under.value, under.pace, now, under.released + (done ? 1 : 0), under.fired, under.under), fires, gives, true);
+        return new Ticked(new MachineClock(run, under.sequence, under.value, under.pace, now, under.released + (done ? 1 : 0), under.fired, under.print, under.under), fires, gives, true);
     }
 
     /** The marks that a client plays between two moments of its own drawing. What it learns of too late, or while the clock goes back, stays silent. */
@@ -189,6 +211,7 @@ public record MachineClock(int run, String sequence, double value, double pace, 
         tag.putLong("since", since);
         tag.putInt("released", released);
         tag.putInt("fired", fired);
+        tag.putLong("print", print);
         if (under != null) {
             tag.put("under", under.tell());
         }
@@ -208,26 +231,42 @@ public record MachineClock(int run, String sequence, double value, double pace, 
     }
 
     private static MachineClock read(CompoundTag tag, int depth) {
-        MachineClock under = tag.contains("under") && depth < 8 ? read(tag.getCompound("under"), depth + 1) : null;
+        MachineClock under = tag.contains("under") && depth < MachineMoves.MOST_HOSTS ? read(tag.getCompound("under"), depth + 1) : null;
         double value = tag.getDouble("value"), pace = tag.getDouble("pace");
         int released = tag.getInt("released"), fired = tag.getInt("fired");
         if (released < 0 || fired < 0 || !Double.isFinite(value) || !(Math.abs(pace) <= 1) || under != null && under.idle()) {
-            return new MachineClock(tag.getInt("run"), "", 0, 0, 0, 0, 0, null);
+            return new MachineClock(tag.getInt("run"), "", 0, 0, 0, 0, 0, 0, null);
         }
-        return new MachineClock(tag.getInt("run"), tag.getString("sequence"), value, pace, tag.contains("since") ? tag.getLong("since") : ASLEEP, released, fired, under);
+        return new MachineClock(tag.getInt("run"), tag.getString("sequence"), value, pace, tag.contains("since") ? tag.getLong("since") : ASLEEP, released, fired, tag.getLong("print"), under);
     }
 
     MachineClock wake(long now) {
-        return since == ASLEEP ? new MachineClock(run, sequence, value, pace, now, released, fired, under) : this;
+        return since == ASLEEP ? new MachineClock(run, sequence, value, pace, now, released, fired, print, under) : this;
     }
 
-    /** Whether it can go on with this file; after an update or a reload the file may be another one. */
-    boolean fits(MachineMoves moves) {
+    /**
+     * Whether it can go on with this file: it was started from the very same, and its numbers go together.
+     *
+     * @param saved it comes from the world, where `value` is the place at which it was saved. In what players are told, more marks may have
+     *              fired since the place that `value` names.
+     */
+    boolean fits(MachineMoves moves, boolean saved) {
         if (idle()) {
             return under == null;
         }
         Sequence s = of(moves);
-        return s != null && value >= 0 && (s.loop() || value <= s.length()) && released >= 0 && released <= waits(s).size() && fired >= 0 && fired <= serverMarks(s).size()
-            && (pace >= 0 || !s.loop()) && (under == null || under.fits(moves) && sequence.equals(under.awaits(moves, under.since)));
+        if (s == null || print != moves.print() || pace < 0 && s.loop() || value < 0 || !s.loop() && value > s.length()) {
+            return false;
+        }
+        List<Step> waits = waits(s);
+        List<Mark> marks = serverMarks(s);
+        return released <= waits.size() && (released == 0 || waits.get(released - 1).start() <= value) && (released == waits.size() || value <= waits.get(released).start())
+            && fired <= marks.size() && (!saved || fired == 0 || marks.get(fired - 1).at() <= value)
+            && (under == null ? !moves.hosted(sequence) : under.fits(moves, saved) && under.awaitsAt(moves, sequence));
+    }
+
+    private boolean awaitsAt(MachineMoves moves, String name) {
+        List<Step> waits = waits(of(moves));
+        return released < waits.size() && value == waits.get(released).start() && waits.get(released).await().equals(name);
     }
 }

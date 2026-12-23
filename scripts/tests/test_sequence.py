@@ -268,7 +268,7 @@ class FollowerTests(unittest.TestCase):
 
     def test_only_one_full_turn_that_ends_as_it_began_begins_again(self) -> None:
         for corners, looks in ((((0.0, 0.0), (360.0, 2.0)), {360: 2, 400: 2, -5: 0}), (((0.0, 0.0), (360.0, 1.0), (720.0, 0.0)), {360: 1, 720: 0, 1080: 0}),
-                               (((-0.1, 0.12345), (90.0, 2.0), (359.9, 0.12346)), {-270: 2, 450: 2, 810: 2})):
+                               (((-0.1, 0.12345), (90.0, 2.0), (359.9, 0.12345)), {-270: 2, 450: 2, 810: 2})):
             for at, value in looks.items():
                 self.assertAlmostEqual(Follower("wheel", corners, self.ROD).at(at), value, 4, (corners, at))
 
@@ -549,6 +549,15 @@ class RefusedTests(unittest.TestCase):
         data = small(("ladle", 0, 5, 0, 10, "even"))
         data["sequences"]["s"]["steps"].append({"name": "b", "start": 5, "length": 5, "wait": "steam"})
         self.refused(data, 'under way at tick 5, where the clock waits for "steam"')
+
+    def test_names_and_waits_have_a_limit(self) -> None:
+        self.refused(small(**{"after": "x" * 65}), "is not a name of at most 64 letters")
+        def nested(deep: int) -> dict:
+            data = small(length=1)
+            data["sequences"] = {f"s{k}": {"length": 1, "steps": [{"name": "a", "start": 0, "length": 1, **({"wait": f"s{k + 1}"} if k < deep else {})}]} for k in range(deep + 1)}
+            return data
+        read(nested(8), JOINTS)
+        self.refused(nested(9), 'sequence "s9": more than 8 sequences wait for each other')
 
     def test_all_faults_are_named_at_once_and_a_name_written_twice_too(self) -> None:
         data = press()

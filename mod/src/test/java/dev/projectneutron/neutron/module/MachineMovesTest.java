@@ -91,6 +91,10 @@ class MachineMovesTest {
         return json.getAsJsonObject("sequences").getAsJsonObject(name);
     }
 
+    private static JsonObject need(String move, double at) {
+        return JsonParser.parseString("{\"to move\": \"" + move + "\", \"joint\": \"turret\", \"at\": " + at + ", \"server\": true}").getAsJsonObject();
+    }
+
     private static JsonObject first(JsonObject json, String sequence) {
         return sequence(json, sequence).getAsJsonArray("steps").get(0).getAsJsonObject();
     }
@@ -127,6 +131,17 @@ class MachineMovesTest {
         refused("on the very tick at which it waits", json -> step(json, 3).getAsJsonArray("marks").get(1).getAsJsonObject().addProperty("at", 0));
         refused("round does not close: wheel begins at 90.0 and ends at 449.0", json -> first(json, "round").getAsJsonArray("moves").get(0).getAsJsonObject().addProperty("to", 449));
         refused("vent must end as it began, because load waits for it: tap", json -> first(json, "vent").getAsJsonArray("moves").get(1).getAsJsonObject().addProperty("to", 1));
+        refused("needs: turret is not in rest: name it there", json -> json.getAsJsonArray("needs").get(0).getAsJsonObject().remove("server"));
+        refused("needs: lid a is in rest, so the server does not steer it", json -> json.getAsJsonArray("needs").get(1).getAsJsonObject().addProperty("server", true));
+        refused("lid a cannot go to 4.0", json -> json.getAsJsonArray("needs").get(1).getAsJsonObject().addProperty("at", 4));
+        refused("which cannot be together", json -> json.getAsJsonArray("needs").add(need("ladle", 5)));
+        refused("can never start: tip asks for turret at 5.0", json -> json.getAsJsonArray("needs").add(need("tip", 5)));
+        refused("vent can never start", json -> json.getAsJsonArray("needs").add(need("tap", 5)));          // with load, which waits for it
+        refused("repeat needs names that differ", json -> step(json, 2).getAsJsonObject("repeat").add("each", new JsonArray()));
+        refused("repeat needs names that differ", json -> step(json, 2).getAsJsonObject("repeat").getAsJsonArray("each").add("a"));
+        refused("two steps have the same name", json -> step(json, 1).addProperty("name", "lids"));
+        refused("a mark for the server is there twice", json -> step(json, 2).getAsJsonArray("marks").get(0).getAsJsonObject().addProperty("name", "clack"));
+        refused("a name has 65 letters", json -> step(json, 1).addProperty("name", "x".repeat(65)));
         refused("round is a loop", json -> first(json, "round").getAsJsonArray("marks").get(0).getAsJsonObject().addProperty("server", true));
         refused("vent begins where load waits for it", json -> sequence(json, "vent").addProperty("after", "load"));
         refused("ends after its sequence", json -> sequence(json, "load").addProperty("length", 80));

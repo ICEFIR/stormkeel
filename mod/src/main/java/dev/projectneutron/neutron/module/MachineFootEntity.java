@@ -81,6 +81,11 @@ public final class MachineFootEntity extends BlockEntity {
         return true;
     }
 
+    /** Whether the world has to hear once more where it is, see {@link MachineFeet}. */
+    boolean moved() {
+        return run.moved();
+    }
+
     /** Whether a goal may move this joint now. A gun asks this of its barrel before it fires. */
     public boolean free(String joint) {
         return run.free(moves(), joint);
@@ -113,11 +118,10 @@ public final class MachineFootEntity extends BlockEntity {
     /** Every tick of the server. The marks that fire are given back; what one of them does comes with the first machine that has any. */
     List<MachineMoves.Mark> tick() {
         long now = level.getGameTime();
-        boolean arrives = run.arrives(moves(), now);
         MachineRun.Ticked ticked = run.tick(moves(), now);
         tell(ticked.told());
-        if (arrives || !ticked.fires().isEmpty()) {
-            level.blockEntityChanged(worldPosition);      // or the world would keep the place where it set off
+        if (!ticked.fires().isEmpty()) {
+            level.blockEntityChanged(worldPosition);      // written together with what the mark changed
         }
         return ticked.fires();
     }

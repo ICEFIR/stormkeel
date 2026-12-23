@@ -38,13 +38,13 @@ public final class MachineFeet {
 
     /** The game writes the chunk after this. */
     public static void onChunkUnload(ChunkEvent.Unload event) {
-        if (!event.getLevel().isClientSide() && event.getChunk().getBlockEntitiesPos().stream().anyMatch(at -> event.getChunk().getBlockEntity(at) instanceof MachineFootEntity foot && foot.joints().moved())) {
+        if (!event.getLevel().isClientSide() && event.getChunk().getBlockEntitiesPos().stream().anyMatch(at -> event.getChunk().getBlockEntity(at) instanceof MachineFootEntity foot && foot.moved())) {
             event.getChunk().setUnsaved(true);
         }
     }
 
     public static void onServerStopping(ServerStoppingEvent event) {
-        event.getServer().getAllLevels().forEach(level -> of(level).stream().filter(foot -> foot.joints().moved()).forEach(foot -> level.blockEntityChanged(foot.getBlockPos())));
+        event.getServer().getAllLevels().forEach(level -> of(level).stream().filter(foot -> foot.moved()).forEach(foot -> level.blockEntityChanged(foot.getBlockPos())));
     }
 
     /** A foot holds its level, so the map must let go of both. */

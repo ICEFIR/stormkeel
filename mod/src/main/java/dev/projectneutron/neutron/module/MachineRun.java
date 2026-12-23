@@ -23,8 +23,10 @@ public final class MachineRun {
 
     private final Joints joints = new Joints();
     private MachineClock clock = MachineClock.IDLE;
-    /** On the server: the file that the running sequence was last played from. */
+    /** The file that the running sequence was last played from. */
     private @Nullable MachineMoves played;
+    /** The clock comes from the world and has not been ticked yet. */
+    private boolean saved;
 
     public Joints joints() {
         return joints;
@@ -36,7 +38,25 @@ public final class MachineRun {
 
     /** Whether a goal may move this joint now. A gun must ask this of its barrel before it fires, for its kick is a goal too. */
     public boolean free(@Nullable MachineMoves moves, String joint) {
-        return moves == null || clock.idle() || !clock.holds(moves).contains(joint);
+        MachineMoves file = file(moves);
+        return file == null || clock.idle() || !clock.holds(file).contains(joint);
+    }
+
+    /**
+     * The file for the running sequence. After a reload a player has the new one a moment before the server's word about this machine; until
+     * then the old one goes on. Null if neither fits.
+     */
+    private @Nullable MachineMoves file(@Nullable MachineMoves moves) {
+        if (moves != null && clock.fits(moves, saved)) {
+            played = moves;
+            return moves;
+        }
+        return played != null && clock.fits(played, saved) ? played : null;
+    }
+
+    /** Whether an order from the server can be carried out with this file. */
+    private boolean knows(MachineMoves moves) {
+        return clock.fits(moves, saved);
     }
 
     private double at(@Nullable MachineMoves moves, String joint, double tick) {
@@ -50,8 +70,9 @@ public final class MachineRun {
             put(machine, moves.rest(), out);
         }
         out.putAll(joints.at(machine, tick));
-        if (moves != null && clock.fits(moves)) {
-            put(machine, clock.moves(moves, tick), out);
+        MachineMoves file = file(moves);
+        if (file != null) {
+            put(machine, clock.moves(file, tick), out);
         }
         return out;
     }
@@ -65,12 +86,9 @@ public final class MachineRun {
         });
     }
 
-    /**
-     * Whether something is on its way that will arrive, so that the world must keep where it is now. What runs on and on, a wheel or a loop, does
-     * not count: its chunk would be written every few seconds for ever, and nobody sees at which angle a wheel comes back.
-     */
-    boolean arrives(@Nullable MachineMoves moves, long now) {
-        return joints.anyArrives(now) || moves != null && !clock.idle() && !clock.loops(moves) && clock.pace() != 0 && clock.awaits(moves, now) == null;
+    /** Whether anything has gone on by itself since its last order, and so may stand elsewhere than the world last heard. It stays so after an arrival. */
+    boolean moved() {
+        return joints.moved() || !clock.idle() && clock.pace() != 0;
     }
 
     // What follows is for the server alone. Each returns whether anything changed, and so has to be told.
@@ -88,18 +106,21 @@ public final class MachineRun {
 
     /** Why this sequence cannot start now, for a log or a player; null if it can. */
     public @Nullable String hinders(MachineMoves moves, String name, long now) {
+        if (!knows(moves)) {
+            return "the file of " + clock.sequence() + " has changed";
+        }
         if (!clock.mayStart(moves, name, now)) {
             return !moves.sequences().containsKey(name) ? "there is no sequence " + name : clock.idle() ? name + " runs only while another sequence waits for it" : clock.sequence() + " is running";
         }
         MachineMoves.Sequence s = moves.sequences().get(name);
-        Set<String> held = clock.idle() ? Set.of() : clock.moves(moves, now).keySet();
+        Map<String, Double> held = clock.idle() ? Map.of() : clock.moves(moves, now);
         for (String joint : s.moves().keySet()) {
-            if (!held.contains(joint) && !stands(moves, joint, s.start().get(joint), now)) {
+            if (!held.containsKey(joint) && !stands(moves, joint, s.start().get(joint), now)) {
                 return joint + " does not stand at " + s.start().get(joint);
             }
         }
         for (Need need : MachineClock.conditions(moves, s)) {
-            if (!stands(moves, need.joint(), need.at(), now)) {
+            if (held.containsKey(need.joint()) ? Math.abs(held.get(need.joint()) - need.at()) > NEAR : !stands(moves, need.joint(), need.at(), now)) {
                 return need.joint() + " does not stand at " + need.at();
             }
         }
@@ -117,15 +138,17 @@ public final class MachineRun {
         }
         Set<String> stay = new HashSet<>();
         MachineClock.conditions(moves, moves.sequences().get(name)).forEach(need -> stay.add(need.joint()));
+        stay.removeAll(clock.holds(moves));
         stay.forEach(joint -> joints.rest(joint, at(moves, joint, now), now));
         clock = clock.start(moves, name, now);
         played = moves;
+        saved = false;
         return true;
     }
 
     /** 1 forward, 0 stops, -1 back; in between when power is short. */
     public boolean pace(MachineMoves moves, double pace, long now) {
-        if (!clock.mayPace(moves, pace) || pace == clock.pace()) {
+        if (!knows(moves) || !clock.mayPace(moves, pace) || pace == clock.pace()) {
             return false;
         }
         clock = clock.paced(moves, pace, now);
@@ -134,7 +157,7 @@ public final class MachineRun {
 
     /** What the sequence waits for has come. No change if it waits for something else. A sequence that was waited for lets go by itself. */
     public boolean release(MachineMoves moves, String condition, long now) {
-        if (!condition.equals(clock.awaits(moves, now)) || moves.sequences().containsKey(condition)) {
+        if (!knows(moves) || !condition.equals(clock.awaits(moves, now)) || moves.sequences().containsKey(condition)) {
             return false;
         }
         clock = clock.released(moves, now);
@@ -143,7 +166,7 @@ public final class MachineRun {
 
     /** Ends a loop where it stands. */
     public boolean leave(MachineMoves moves, long now) {
-        if (!clock.loops(moves)) {
+        if (!knows(moves) || !clock.loops(moves)) {
             return false;
         }
         take(clock.over(moves, now, true, List.of()), now);
@@ -157,14 +180,17 @@ public final class MachineRun {
         if (clock.idle()) {
             return new Ticked(List.of(), false);
         }
-        if (moves == null || !clock.fits(moves)) {      // another file: the sequence is dropped, and its joints stay where the old one had them
-            if (played != null && clock.fits(played)) {
-                clock.moves(played, now).forEach((joint, value) -> joints.rest(joint, value, now));
+        if (moves == null || !knows(moves)) {      // another file: the sequence is dropped, and its joints stay where the old one had them
+            MachineMoves old = file(moves);
+            if (old != null) {
+                clock.moves(old, now).forEach((joint, value) -> joints.rest(joint, value, now));
             }
-            clock = new MachineClock(clock.run(), "", 0, 0, now, 0, 0, null);
+            clock = clock.over(now);
+            saved = false;
             return new Ticked(List.of(), true);
         }
         played = moves;
+        saved = false;
         MachineClock.Ticked ticked = clock.tick(moves, now);
         take(ticked, now);
         return new Ticked(ticked.fires(), ticked.told());
@@ -178,7 +204,7 @@ public final class MachineRun {
     CompoundTag tell() {
         CompoundTag tag = new CompoundTag();
         tag.put("joints", joints.tell());
-        if (!clock.idle()) {
+        if (clock.run() > 0) {      // also while nothing runs, or the runs would be counted anew
             tag.put("clock", clock.tell());
         }
         return tag;
@@ -187,16 +213,17 @@ public final class MachineRun {
     CompoundTag save(@Nullable MachineMoves moves, long now) {
         CompoundTag tag = new CompoundTag();
         Joints stand = joints;
-        if (moves != null && clock.fits(moves) && !clock.idle()) {      // the held ones too, in case the world is opened with another file
+        MachineMoves file = clock.idle() ? null : file(moves);
+        if (file != null) {      // the held ones too, in case the world is opened with another file
             stand = new Joints();
             stand.load(joints.tell());
-            for (var held : clock.moves(moves, now).entrySet()) {
+            for (var held : clock.moves(file, now).entrySet()) {
                 stand.rest(held.getKey(), held.getValue(), now);
             }
         }
         tag.put("joints", stand.save(now));
-        if (!clock.idle()) {
-            tag.put("clock", clock.save(moves, now));
+        if (clock.run() > 0) {      // also while nothing runs, or the runs would be counted anew
+            tag.put("clock", clock.save(file, now));
         }
         return tag;
     }
@@ -205,6 +232,7 @@ public final class MachineRun {
     void load(CompoundTag tag) {
         joints.load(tag.getList("joints", Tag.TAG_COMPOUND));
         clock = tag.contains("clock") ? MachineClock.read(tag.getCompound("clock")) : MachineClock.IDLE;
+        saved = !tag.getCompound("clock").contains("since");
     }
 
     void wake(long now) {

@@ -21,10 +21,11 @@ from ship_parts.motion import Node, Pose, Travel, world_matrices
 FORMAT = 1
 TICKS = 20          # in a second
 SAME = 1e-6         # two values of a joint that differ less are one
-ROUND = 1e-3        # so far the ends of a list may lie from a full turn and from each other, and it still begins again: `Machine.Follow` in the mod has the same rule
 LIKE = 1e-4         # the same for a joint that follows another, whose corners are rounded in the part file
 CLOSE = 0.005       # blocks by which the straight pieces of `tracks` may leave the curve
 MOST = 1_000_000    # ticks, blocks or degrees: no time and no value lies further from 0
+LONGEST = 64        # letters of a name: the game saves it with every machine
+HOSTS = 8           # so many sequences may wait for each other, one in the other
 STEEPEST = 4        # highest power of a curve
 
 
@@ -55,7 +56,7 @@ class Follower(NamedTuple):
 
     def _round(self) -> bool:
         """Whether the corners cover a whole turn of the leader and end as they began: then they repeat."""
-        return not isinstance(self.how, (int, float)) and abs(self.how[-1][0] - self.how[0][0] - 360) < ROUND and abs(self.how[-1][1] - self.how[0][1]) < ROUND
+        return not isinstance(self.how, (int, float)) and abs(self.how[-1][0] - self.how[0][0] - 360) < SAME and abs(self.how[-1][1] - self.how[0][1]) < SAME
 
     def at(self, value: float) -> float:
         if isinstance(self.how, (int, float)):
@@ -360,9 +361,9 @@ class _Reader:
         return {}
 
     def text(self, where: str, v: Any) -> str | None:
-        if isinstance(v, str) and v.strip():
+        if isinstance(v, str) and v.strip() and len(v) <= LONGEST:
             return v
-        self.fault(where, f"{_short(v)} is not a name")
+        self.fault(where, f"{_short(v)} is not a name of at most {LONGEST} letters")
         return None
 
     def tick(self, where: str, v: Any, least: int = 0) -> int:
@@ -537,6 +538,14 @@ def read(data: Mapping[str, Any] | str | Path, joints: Joints, nodes: Iterable[s
         for step in s["steps"] if isinstance(s, dict) and isinstance(s.get("steps"), list) else []:
             if isinstance(step, dict) and isinstance(step.get("wait"), str) and step["wait"] in rows:
                 hosts.setdefault(step["wait"], []).append(key)
+    for key in rows:
+        chain, up = [key], key
+        while up in hosts and hosts[up][0] not in chain:     # a ring is refused below
+            up = hosts[up][0]
+            chain.append(up)
+        if len(chain) > HOSTS + 1:
+            r.faults.append(f'sequence "{key}": more than {HOSTS} sequences wait for each other')
+            raise ValueError("\n".join(dict.fromkeys(r.faults)))
     done: dict[str, Sequence] = {}
 
     def build(key: str, asked: tuple[str, ...]) -> Sequence | None:

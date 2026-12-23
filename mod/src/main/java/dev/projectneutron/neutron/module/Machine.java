@@ -42,7 +42,7 @@ public record Machine(String id, Vector3f foot, List<Part> parts, Map<Integer, F
     public record Box(AABB box, @Nullable Quaternionf tilt) {}
 
     /** What a part does while another one leads: so many times its value, or a list of corners read at its value, straight in between. */
-    public record Follow(int leader, float times, double @Nullable [] at, double @Nullable [] value) {
+    public record Follow(int leader, double times, double @Nullable [] at, double @Nullable [] value) {
         private static final double SAME = 1e-6;
 
         /** Whether the list begins again after its end: it goes once round and ends as it began. `sequence.py` has the same rule. */
@@ -215,7 +215,7 @@ public record Machine(String id, Vector3f foot, List<Part> parts, Map<Integer, F
             int leader = of(index, row.get(0).getAsString());
             check(parts.get(leader).axis != null, name + " follows " + parts.get(leader).name + ", which does not move");
             if (!row.get(1).isJsonArray()) {
-                return new Follow(leader, number(row.get(1)), null, null);
+                return new Follow(leader, exact(row.get(1)), null, null);
             }
             JsonArray corners = row.get(1).getAsJsonArray();
             check(corners.size() > 1 && corners.size() <= MOST_CORNERS, name + " needs two corners at least, and has " + corners.size());
