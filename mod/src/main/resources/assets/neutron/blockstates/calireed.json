@@ -1,0 +1,10 @@
+{
+  "variants": {
+    "half=lower": {
+      "model": "neutron:block/calireed_lower"
+    },
+    "half=upper": {
+      "model": "neutron:block/calireed_upper"
+    }
+  }
+}

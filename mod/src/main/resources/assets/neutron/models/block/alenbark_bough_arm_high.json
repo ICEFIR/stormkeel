@@ -1,0 +1,13 @@
+{
+  "parent": "minecraft:block/block",
+  "render_type": "minecraft:cutout",
+  "ambientocclusion": false,
+  "textures": {
+    "bark": "neutron:block/fae_flora_bark",
+    "particle": "neutron:block/fae_flora_bark"
+  },
+  "elements": [
+    {"from": [6.1, 8, 2.9], "to": [9.9, 12, 9], "faces": {"down": {"uv": [6.1, 7, 9.9, 13.1], "texture": "#bark"}, "up": {"uv": [6.1, 2.9, 9.9, 9], "texture": "#bark"}, "north": {"uv": [6.1, 4, 9.9, 8], "texture": "#bark"}, "south": {"uv": [6.1, 4, 9.9, 8], "texture": "#bark"}, "west": {"uv": [2.9, 4, 9, 8], "texture": "#bark"}, "east": {"uv": [7, 4, 13.1, 8], "texture": "#bark"}}},
+    {"from": [6.5, 10, 0], "to": [9.5, 14, 3], "faces": {"down": {"uv": [6.5, 13, 9.5, 16], "texture": "#bark"}, "up": {"uv": [6.5, 0, 9.5, 3], "texture": "#bark"}, "north": {"uv": [6.5, 2, 9.5, 6], "texture": "#bark", "cullface": "north"}, "south": {"uv": [6.5, 2, 9.5, 6], "texture": "#bark"}, "west": {"uv": [0, 2, 3, 6], "texture": "#bark"}, "east": {"uv": [13, 2, 16, 6], "texture": "#bark"}}}
+  ]
+}

@@ -27,6 +27,7 @@ from ship_parts.pictures import refuse_pointer
 COMPOSITE = "neoforge:composite"
 LINE = "neutron:line"  # thin lines join their neighbours; `lines` draws them
 THIN = "neutron:thin_window"  # thin panes that join; `panes` draws them
+POND = "neutron:still_water"  # `block_models` draws its surface
 RESOURCES = Path(__file__).resolve().parents[2] / "mod" / "src" / "main" / "resources"
 SIDE = ("side", "all", "texture", "wall", "pane", "north", "front", "bars", "edge", "particle")
 TOP = ("top", "up", "end", "all", "texture", "wall", "side", "edge", "pane", "particle")
@@ -284,7 +285,7 @@ class GameFiles:
         if not kind and "elements" not in data and "parent" in data and not _split(data["parent"])[1].startswith("builtin/"):
             return self.mesh(data["parent"])
         pieces = data.get("children", {}).values() if kind == COMPOSITE else ()
-        if kind in ("", LINE, THIN) or pieces and not any("loader" in piece for piece in pieces):
+        if kind in ("", LINE, THIN, POND) or pieces and not any("loader" in piece for piece in pieces):
             return []
         if kind != "neoforge:obj" or (more := {"transform", "visibility"} & data.keys()):
             raise ValueError(f"model {name}: {kind if kind != 'neoforge:obj' else ' and '.join(more)} is not drawn here")
