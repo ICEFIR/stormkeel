@@ -207,19 +207,19 @@ class PartModelTest(unittest.TestCase):
                 with_(Node("tray", "gun", "box", axis="z", travel="go"), way=way)
 
     def test_nobody_walks_through_a_part_at_an_angle(self) -> None:
-        nodes = [Node("ship", None, "base"), Node("mark", "ship", at=(0.0, 1.0, 1.0)), Node("rod", "ship", "rod", axis="x", aim="mark")]
+        nodes = [Node("ship", None, "base"), Node("boom", "ship", "base", at=(9.0, 0, 0), axis="x", travel="go"), Node("mark", "boom", at=(-9.0, 1.0, 1.0)), Node("rod", "ship", "rod", axis="x", aim="mark")]
         meshes = {"base": box((-1, 1), (-1, 1), (-1, 0)), "rod": box((-1, 1), (-1, 1), (0, 1))}
         for spans in (None, {"rod": [((-1, -1, 0), (1, 1, 1))]}):
-            model = part_model("ship", nodes, "ship", meshes, {}, Plain(), {}, boxes=spans)
+            model = part_model("ship", nodes, "ship", meshes, {}, Plain(), {"go": (0, 90)}, boxes=spans)
             rod = next(p for p in model.parts if p["name"] == "rod")
-            self.assertEqual(rod["aim"], {"part": "base", "at": [1, 1, 0]})   # the place it points at, not the hinge of what carries it
+            self.assertEqual(rod["aim"], {"part": "boom", "at": [1, 1, 0]})   # the place it points at, not the hinge of what carries it
             for p in model.parts:
                 boxes = [(np.array(b["from"]), np.array(b["to"])) for b in model.boxes if b["part"] == p["name"]]
                 for f in model.meshes[p["mesh"]]:
                     for at in f.corners + p["hinge"]:
                         self.assertTrue(any((at >= low - 1e-4).all() and (at <= high + 1e-4).all() for low, high in boxes), f"{p['name']} {at}")
         with self.assertRaisesRegex(ValueError, "people would (walk|fall) through rod"):
-            part_model("ship", nodes, "ship", meshes, {}, Plain(), {}, boxes={"rod": [((-1, -1, 0), (0, 0, 1))]})
+            part_model("ship", nodes, "ship", meshes, {}, Plain(), {"go": (0, 90)}, boxes={"rod": [((-1, -1, 0), (0, 0, 1))]})
 
     def test_nobody_falls_through_a_deck(self) -> None:
         def deck(*spans, mesh=box((0, 3), (0, 2), (0, 1)), **more):
@@ -264,6 +264,36 @@ class PartModelTest(unittest.TestCase):
         nodes = [Node("ship", None, "base"), Node("pane", "ship", "glass", at=(0, 0, 1.0), axis="x", travel="go")]
         model = part_model("ship", nodes, "ship", {"base": box((0, 1), (0, 1), (0, 1)), "glass": g}, {}, Plain(), {"go": (0, 90)})
         self.assertEqual([p["faces"] for p in model.parts], [6, 6])
+
+    def test_a_link_on_its_own_part_is_part_of_it(self) -> None:
+        """A wheel whose rim is drawn as links that point at the wheel itself, one of them standing on another."""
+        nodes = [Node("bed", None, "bed"), Node("wheel", "bed", "hub", at=(0, 0, 3.0), axis="y", travel="spin"), Node("wheel mark", "wheel", at=(0, 0, 2.0)),
+                 Node("spoke", "wheel", "spoke", axis="y", aim="wheel mark"), Node("tooth", "spoke", "tooth", at=(0, 0, 1.0), axis="y", aim="wheel mark"),
+                 Node("rod", "bed", "spoke", at=(5.0, 0, 3.0), axis="y", aim="wheel mark")]
+        meshes = {"bed": box((-1, 6), (-1, 1), (0, 1)), "hub": box((-0.5, 0.5), (-0.5, 0.5), (-0.5, 0.5)), "spoke": box((-0.1, 0.1), (-0.1, 0.1), (0, 1)), "tooth": box((-0.2, 0.2), (-0.2, 0.2), (0, 0.5))}
+        make = lambda **more: part_model("works", nodes, "bed", meshes, {}, Plain(), {"spin": (-180, 180)}, **more)
+        model = make()
+        self.assertEqual([p["name"] for p in model.parts], ["base", "wheel", "rod"])   # the rod stands on the bed and points at the wheel: it moves
+        reach = np.concatenate([f.corners for f in model.meshes["hub"]])
+        self.assertAlmostEqual(reach[:, 1].max(), 1.5)
+        self.assertEqual(make(untouched=["wheel", "spoke", "tooth"]).parts[1]["touch"], "none")
+        with self.assertRaisesRegex(ValueError, "'spoke' cannot be left untouched"):
+            make(untouched=["spoke"])
+
+    def test_what_follows_what_stands_in_the_file(self) -> None:
+        nodes = [Node("bed", None, "box"), Node("wheel", "bed", "box", at=(0, 0, 3.0), axis="y", travel="spin"), Node("pinion", "bed", "box", at=(3.0, 0, 3.0), axis="y", travel="spin"),
+                 Node("rack", "bed", "box", at=(6.0, 0, 3.0), slide=(2.0, 0, 0), travel="slip"), Node("head", "bed", "box", at=(9.0, 0, 3.0), slide=(0, 0, 0.5), travel="slip")]
+        make = lambda geared: part_model("works", nodes, "bed", {"box": box((0, 1), (0, 1), (0, 1))}, {}, Plain(), {"spin": (-180, 180), "slip": (-1, 1)}, geared=geared)
+        crank = [(-180, 1.0), (0, 0.0), (90, -0.5), (180, 1.0)]
+        said = json.loads(make({"pinion": ("wheel", -1.75), "rack": ("pinion", 0.01), "head": ("wheel", crank)}).files()["works.json"])["geared"]
+        self.assertEqual(said, {"pinion": ["wheel", -1.75], "rack": ["pinion", 0.02], "head": ["wheel", [[-180, 0.5], [0, 0], [90, -0.25], [180, 0.5]]]})   # slides in blocks
+        self.assertEqual(json.loads(make({"head": ("rack", 1.0)}).files()["works.json"])["geared"], {"head": ["rack", 0.25]})
+        self.assertEqual(json.loads(make(None).files()["works.json"])["geared"], {})
+        for wrong, word in (({"pinion": ("wheel", 1.0), "wheel": ("pinion", 1.0)}, "follows itself"), ({"pinion": ("pinion", 1.0)}, "follows itself"), ({"pinion": ("nobody", 1.0)}, "'nobody' is no joint"),
+                            ({"bed": ("wheel", 1.0)}, "'bed' is no joint"), ({"head": ("wheel", [(0, 0), (0, 1)])}, "rising"), ({"head": ("wheel", [(0, 0)])}, "two corners"),
+                            ({"head": ("wheel", [(-90, 0), (90, 1)])}, "not at rest"), ({"head": ("wheel", [(10, 0), (90, 1)])}, "not at rest"), ({"pinion": ("wheel", float("nan"))}, "no number")):
+            with self.subTest(word=word, wrong=wrong), self.assertRaisesRegex((KeyError, ValueError), word):
+                make(wrong)
 
     def test_a_slope_keeps_whole_tiles(self) -> None:
         m = BlockMesh()
