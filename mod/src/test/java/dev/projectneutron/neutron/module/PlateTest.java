@@ -6,8 +6,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Objects;
 import java.util.Random;
 import java.util.Set;
+import java.util.stream.Collectors;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.phys.Vec3;
@@ -59,39 +61,114 @@ class PlateTest {
         assertTrue(faces > 20000, "only " + faces + " faces");
     }
 
-    /** The picture of a twisted plate has no break along its fold: on the inner side both halves show the same spot of a tile at the same place. */
+    private static final double[][] TWISTED = {{0, 1, 6, 7, 1.5, 3.7, 7, 7, -2, 0, 7, 0}, {0, 0, 0, 6, 0, 0, 7, 4, -4, 0, 5, -3}, {0, 0, 0, 5, 1, 1, 5, 5, -2, -1, 4, -4}};
+
+    /** The picture of a twisted plate has no break along its fold, on neither side: both halves show the same spot of a tile at the same place. */
     @Test
     void thePictureRunsOnAcrossTheFold() {
-        for (Plate plate : List.of(plate(1, 0, 1, 6, 7, 1.5, 3.7, 7, 7, -2, 0, 7, 0), plate(2, 0, 0, 0, 6, 0, 0, 7, 4, -4, 0, 5, -3), plate(3, 0, 0, 0, 5, 1, 1, 5, 5, -2, -1, 4, -4))) {
-            List<int[]> faces = plate.faces();
-            assertEquals(2, faces.size());
-            int[] fold = Arrays.stream(faces.get(0)).filter(c -> Arrays.stream(faces.get(1)).anyMatch(d -> c == d)).toArray();
-            Vector3d a = plate.inner[fold[0]], b = plate.inner[fold[1]];
-            int asked = 0;
-            for (double t = 0.05; t < 0.96; t += 0.013) {
-                Vector3d at = new Vector3d(a).lerp(b, t);
-                List<double[]> seen = new ArrayList<>();
-                for (int[] face : faces) {
-                    Vector3d back = plate.normal(face).negate();
-                    for (PlateMesh.Face drawn : PlateMesh.of(plate, List.of(), false)) {
-                        if (drawn.normal().dot(back) > 0.99999) {
-                            double[] spot = spot(drawn, at);
-                            if (spot != null) {
-                                seen.add(spot);
-                                break;
+        for (int p = 0; p < TWISTED.length; p++) {
+            double[] c = TWISTED[p];
+            Plate alone = plate(p, c), joined = plate(p, c), beside = plate(9, c[3], c[4], c[5], c[3] + 5, c[4], c[5] - 3, c[6] + 5, c[7], c[8] - 3, c[6], c[7], c[8]);
+            joined.meet(List.of(beside));
+            assertTrue(joined.outer[1].distance(alone.outer[1]) > 0.01, "plate " + p + ": the neighbour changes nothing");
+            for (boolean outside : new boolean[] {true, false}) {
+                runsOn(alone, List.of(), outside);
+                runsOn(joined, List.of(beside), outside);
+            }
+        }
+    }
+
+    private static void runsOn(Plate plate, List<Plate> others, boolean outside) {
+        List<int[]> faces = plate.faces();
+        assertEquals(2, faces.size());
+        int[] fold = Arrays.stream(faces.get(0)).filter(c -> Arrays.stream(faces.get(1)).anyMatch(d -> c == d)).toArray();
+        List<PlateMesh.Face> drawn = PlateMesh.of(plate, others, false);
+        int asked = 0;
+        for (double t = 0.05; t < 0.96; t += 0.013) {
+            List<double[]> seen = new ArrayList<>();
+            for (int[] face : faces) {
+                double[] spot = spot(drawn, plate, face, outside, new Vector3d((outside ? plate.outer : plate.inner)[fold[0]]).lerp((outside ? plate.outer : plate.inner)[fold[1]], t));
+                if (spot != null) {
+                    seen.add(spot);
+                }
+            }
+            if (seen.size() == 2) {
+                asked++;
+                same(seen.get(0), seen.get(1), 0.02, "plate " + plate.id + (outside ? " outside" : " inside") + (others.isEmpty() ? "" : ", joined,") + " at " + t);
+            }
+        }
+        assertTrue(asked > 50, "plate " + plate.id + (outside ? " outside" : " inside") + (others.isEmpty() ? "" : ", joined") + ": only " + asked + " places on " + Arrays.toString(plate.outer) + ", fold " + plate.fold());
+    }
+
+    /** The same shape has the same picture whichever corner was set first, and whatever stands beside it. */
+    @Test
+    void thePictureHangsOnTheShapeAlone() {
+        List<double[]> shapes = new ArrayList<>(Arrays.asList(TWISTED));
+        shapes.add(new double[] {0, 0, 0, 0, 0, 6, 6, 0, 6, 6, 0, 0});   // level: all four edges are as good
+        shapes.add(new double[] {0, 0, 0, 7, 0, 0, 7, 6, 0, 0, 6, 0});
+        shapes.add(new double[] {0, 0, 0, 5, 0, 0, 2, 4, -3});
+        for (double[] c : shapes) {
+            Plate first = plate(0, c);
+            int n = c.length / 3;
+            for (int by = 0; by < n; by++) {
+                double[] turned = new double[c.length];
+                for (int i = 0; i < c.length; i++) {
+                    turned[i] = c[(i + 3 * by) % c.length];
+                }
+                Plate again = new Plate(0, at(turned), 0.5, null), beside = plate(9, c[3], c[4], c[5], c[3] + 5, c[4], c[5] - 3, c[6] + 5, c[7], c[8] - 3, c[6], c[7], c[8]);
+                for (List<Plate> others : List.of(List.<Plate>of(), List.of(beside))) {
+                    List<PlateMesh.Face> one = PlateMesh.of(first, List.of(), false), two = PlateMesh.of(again, others, false);
+                    int asked = 0;
+                    for (int[] face : first.faces()) {
+                        for (boolean outside : new boolean[] {true, false}) {
+                            Vector3d[] corners = Plate.pick(outside ? first.outer : first.inner, face);
+                            for (double t = 0.1; t < 0.9; t += 0.09) {
+                                Vector3d p = new Vector3d(corners[0]).lerp(corners[1], t).lerp(corners[2], 0.37);
+                                double[] here = spot(one, first, face, outside, p), there = spot(two, first, face, outside, p);
+                                if (here != null && there != null) {
+                                    asked++;
+                                    same(here, there, 0.005, Arrays.toString(c) + " turned by " + by + (outside ? " outside" : " inside") + " at " + p);
+                                }
                             }
                         }
                     }
-                }
-                if (seen.size() == 2) {
-                    asked++;
-                    for (int i = 0; i < 2; i++) {
-                        double off = Math.abs(seen.get(0)[i] - seen.get(1)[i]);
-                        assertTrue(Math.min(off, 1 - off) < 0.02, "plate " + plate.id + " at " + t + ": " + Arrays.toString(seen.get(0)) + " beside " + Arrays.toString(seen.get(1)));
-                    }
+                    assertTrue(asked >= 16, "only " + asked + " places on " + Arrays.toString(c) + " turned by " + by);
                 }
             }
-            assertTrue(asked > 50, "plate " + plate.id + ": only " + asked + " places");
+        }
+    }
+
+    private static void same(double[] a, double[] b, double most, String where) {
+        for (int i = 0; i < 2; i++) {
+            double off = Math.abs(a[i] - b[i]) % 1;
+            assertTrue(Math.min(off, 1 - off) < most, where + ": " + Arrays.toString(a) + " beside " + Arrays.toString(b));
+        }
+    }
+
+    /** Where in its tile a place on one broad side of a plate lies, seen on the half `face`. */
+    private static double[] spot(List<PlateMesh.Face> drawn, Plate plate, int[] face, boolean outside, Vector3d at) {
+        Vector3d way = PlateSolid.normal(Plate.pick(outside ? plate.outer : plate.inner, face)).mul(outside ? 1 : -1);
+        return drawn.stream().filter(f -> f.normal().dot(way) > 0.99999 && Math.abs(new Vector3d(f.at()[0]).sub(at).dot(way)) < 0.02).map(f -> spot(f, at)).filter(Objects::nonNull).findFirst().orElse(null);
+    }
+
+    /** Tiles meet corner to corner, also across the fold: then no speck of what lies behind shows between them. */
+    @Test
+    void theHalvesOfATwistedPlateShareTheirCornersAlongTheFold() {
+        for (int p = 0; p < TWISTED.length; p++) {
+            Plate plate = plate(p, TWISTED[p]);
+            int[] fold = Arrays.stream(plate.faces().get(0)).filter(c -> Arrays.stream(plate.faces().get(1)).anyMatch(d -> c == d)).toArray();
+            for (Vector3d[] side : List.of(plate.inner, plate.outer)) {
+                Vector3d a = side[fold[0]], way = new Vector3d(side[fold[1]]).sub(a).normalize();
+                double long1 = a.distance(side[fold[1]]);
+                List<Set<Vector3d>> on = new ArrayList<>();
+                for (int[] face : plate.faces()) {
+                    Vector3d up = PlateSolid.normal(Plate.pick(side, face)).mul(side == plate.outer ? 1 : -1);
+                    on.add(PlateMesh.of(plate, List.of(), false).stream().filter(f -> f.skin() == PlateMesh.Skin.FACE && f.normal().dot(up) > 0.99999).flatMap(f -> Arrays.stream(f.at()))
+                        .filter(v -> new Vector3d(v).sub(a).cross(way).length() < 1e-3 && new Vector3d(v).sub(a).dot(way) > 0.1 && new Vector3d(v).sub(a).dot(way) < long1 - 0.1).collect(Collectors.toSet()));
+                }
+                assertTrue(on.get(0).size() > 5, "plate " + p + ": " + on.get(0).size());
+                assertEquals(on.get(0), on.get(1), "plate " + p);
+            }
         }
     }
 
@@ -101,7 +178,7 @@ class PlateTest {
         for (int i = 1; i + 1 < face.at().length; i++) {
             Vector3d b = new Vector3d(face.at()[i]).sub(a), c = new Vector3d(face.at()[i + 1]).sub(a), q = new Vector3d(p).sub(a);
             double bb = b.dot(b), bc = b.dot(c), cc = c.dot(c), qb = q.dot(b), qc = q.dot(c), all = bb * cc - bc * bc, s = (cc * qb - bc * qc) / all, t = (bb * qc - bc * qb) / all;
-            if (all > 1e-9 && s > -0.01 && t > -0.01 && s + t < 1.01) {
+            if (all > 1e-9 && s > -0.03 && t > -0.03 && s + t < 1.03) {
                 float[][] uv = face.uv();
                 return new double[] {uv[0][0] + s * (uv[i][0] - uv[0][0]) + t * (uv[i + 1][0] - uv[0][0]), uv[0][1] + s * (uv[i][1] - uv[0][1]) + t * (uv[i + 1][1] - uv[0][1])};
             }

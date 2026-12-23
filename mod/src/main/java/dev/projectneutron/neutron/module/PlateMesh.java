@@ -2,9 +2,12 @@ package dev.projectneutron.neutron.module;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Set;
+import java.util.function.IntToDoubleFunction;
+import java.util.stream.IntStream;
 import net.minecraft.core.BlockPos;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Quaterniond;
@@ -58,49 +61,40 @@ public final class PlateMesh {
         return new Vector3d(plate.inner[(i + 1) % plate.inner.length]).sub(plate.inner[i]).cross(new Vector3d(plate.outer[i]).sub(plate.inner[i])).normalize();
     }
 
+    /**
+     * The edge along which the picture runs, by its first corner: the most level one, of those the lowest, and of equals the one that begins
+     * furthest west, then north. It hangs on the shape alone, not on the corner somebody clicked first nor on what stands beside it.
+     */
+    private int anchor() {
+        int n = plate.inner.length;
+        List<Integer> left = IntStream.range(0, n).boxed().toList();
+        List<IntToDoubleFunction> rules = List.of(i -> Math.abs(new Vector3d(plate.inner[(i + 1) % n]).sub(plate.inner[i]).normalize().y), i -> plate.inner[i].y, i -> plate.inner[i].x, i -> plate.inner[i].z);
+        for (IntToDoubleFunction rule : rules) {
+            double least = left.stream().mapToDouble(rule::applyAsDouble).min().orElseThrow();
+            left = left.stream().filter(i -> rule.applyAsDouble(i) < least + 1e-3).toList();
+        }
+        return left.getFirst();
+    }
+
     private void build() {
-        List<int[]> faces = plate.faces();
-        Vector3d zero = null, u = null, v = null, normal = null;
-        for (int[] given : faces) {
-            int n = given.length, start = 0;
-            double level = 2, low = 1e9;
-            for (int i = 0; i < n; i++) {   // from the most level edge, the lower one of two
-                Vector3d way = new Vector3d(plate.inner[given[(i + 1) % n]]).sub(plate.inner[given[i]]);
-                double steep = Math.abs(way.normalize().y), height = plate.inner[given[i]].y;
-                if (steep < level - 1e-3 || steep < level + 1e-3 && height < low - 1e-3) {
-                    level = steep;
-                    low = height;
-                    start = i;
-                }
-            }
-            int[] face = new int[n];
-            for (int i = 0; i < n; i++) {
-                face[i] = given[(start + i) % n];
-            }
+        int start = anchor(), after = (start + 1) % plate.inner.length;
+        List<int[]> faces = new ArrayList<>(plate.faces());
+        if (Arrays.stream(faces.getFirst()).filter(c -> c == start || c == after).count() < 2) {   // the half with that edge comes first
+            Collections.reverse(faces);
+        }
+        skin = Skin.FACE;
+        broad(plate.outer, faces, start, after, false);
+        broad(plate.inner, faces, start, after, true);
+        skin = Skin.EDGE;
+        for (int[] face : faces) {
+            int n = face.length;
             Vector3d[] in = new Vector3d[n], up = new Vector3d[n];
             for (int i = 0; i < n; i++) {
                 in[i] = corner(plate.inner, face[i]);
                 up[i] = corner(plate.outer, face[i]);
             }
-            Vector3d along = new Vector3d(in[1]).sub(in[0]).normalize(), up1 = new Vector3d(along).cross(new Vector3d(in[n - 1]).sub(in[0])).normalize();
-            if (normal == null) {
-                zero = in[0];
-                u = along;
-                v = new Vector3d(up1).cross(u);
-            } else {   // the second half carries on the picture of the first, turned about the fold
-                Quaterniond turn = new Quaterniond().rotationTo(normal, up1);
-                Vector3d fold = corner(plate.inner, Arrays.stream(given).filter(c -> Arrays.stream(faces.getFirst()).anyMatch(d -> c == d)).findFirst().orElseThrow());
-                zero = turn.transform(new Vector3d(zero).sub(fold)).add(fold);
-                u = turn.transform(new Vector3d(u));
-                v = new Vector3d(up1).cross(u);
-            }
-            normal = up1;
-            skin = Skin.FACE;
-            sheet(up, up[0], zero, u, v, normal, false);
-            sheet(in, in[0], zero, u, v, new Vector3d(normal).negate(), true);
-            skin = Skin.EDGE;
             if (banded && faces.size() == 1) {
-                band(up, normal);
+                band(up, plate.normal(face));
             }
             for (int i = 0; i < n; i++) {
                 int step = Math.floorMod(face[(i + 1) % n] - face[i], plate.inner.length);
@@ -111,19 +105,51 @@ public final class PlateMesh {
         }
     }
 
-    /** One broad side, cut into tiles of one block. `base` lies in its plane; `zero` is where the texture starts. */
-    private void sheet(Vector3d[] corners, Vector3d base, Vector3d zero, Vector3d u, Vector3d v, Vector3d normal, boolean back) {
-        List<double[]> outline = new ArrayList<>();
+    /** One broad side with one picture: its second half carries on that of the first, turned about the fold of this very side. */
+    private void broad(Vector3d[] side, List<int[]> faces, int start, int after, boolean back) {
+        Vector3d zero = plate.inner[start], u = null, last = null;
+        double[][] laid = new double[side.length][];   // where in the picture each corner lies
+        for (int[] face : faces) {
+            Vector3d normal = PlateSolid.normal(Plate.pick(side, face));
+            if (last == null) {
+                u = new Vector3d(plate.inner[after]).sub(plate.inner[start]);
+            } else {
+                Quaterniond turn = new Quaterniond().rotationTo(last, normal);
+                int[] first = faces.getFirst();
+                Vector3d fold = side[Arrays.stream(face).filter(c -> Arrays.stream(first).anyMatch(d -> c == d)).findFirst().orElseThrow()];
+                zero = turn.transform(new Vector3d(zero).sub(fold)).add(fold);
+                u = turn.transform(new Vector3d(u));
+            }
+            u.sub(new Vector3d(normal).mul(u.dot(normal))).normalize();
+            last = normal;
+            Vector3d v = new Vector3d(normal).cross(u);
+            Vector3d[] corners = new Vector3d[face.length];
+            double[][] places = new double[face.length][];
+            for (int i = 0; i < face.length; i++) {
+                corners[i] = corner(side, face[i]);
+                if (laid[face[i]] == null) {   // both halves have the ends of the fold at the very same place
+                    Vector3d from = new Vector3d(corners[i]).sub(zero);
+                    laid[face[i]] = new double[] {from.dot(u), from.dot(v)};
+                }
+                places[i] = laid[face[i]];
+            }
+            sheet(corners, places, back ? new Vector3d(normal).negate() : normal, back);
+        }
+    }
+
+    /** A flat face cut into tiles of one block; `places` says where in the picture its corners lie. */
+    private void sheet(Vector3d[] corners, double[][] places, Vector3d normal, boolean back) {
+        int n = corners.length;
+        List<double[]> outline = Arrays.asList(places);
         double u0 = 1e9, u1 = -1e9, v0 = 1e9, v1 = -1e9;
-        for (Vector3d c : corners) {
-            double[] p = {new Vector3d(c).sub(zero).dot(u), new Vector3d(c).sub(zero).dot(v)};
-            outline.add(p);
+        for (double[] p : places) {
             u0 = Math.min(u0, p[0]);
             u1 = Math.max(u1, p[0]);
             v0 = Math.min(v0, p[1]);
             v1 = Math.max(v1, p[1]);
         }
-        double height = new Vector3d(base).sub(zero).dot(normal);
+        Vector3d a = new Vector3d(corners[1]).sub(corners[0]), b = new Vector3d(corners[n - 1]).sub(corners[0]);
+        double au = places[1][0] - places[0][0], av = places[1][1] - places[0][1], bu = places[n - 1][0] - places[0][0], bv = places[n - 1][1] - places[0][1], all = au * bv - av * bu;
         for (int i = (int) Math.floor(u0 + 1e-6); i < u1 - 1e-6; i++) {
             for (int j = (int) Math.floor(v0 + 1e-6); j < v1 - 1e-6; j++) {
                 List<double[]> piece = cut(cut(cut(cut(outline, 0, i, 1), 0, i + 1, -1), 1, j, 1), 1, j + 1, -1);
@@ -134,7 +160,9 @@ public final class PlateMesh {
                 float[][] uv = new float[piece.size()][];
                 for (int k = 0; k < at.length; k++) {
                     double[] p = piece.get(back ? at.length - 1 - k : k);
-                    at[k] = new Vector3d(zero).add(new Vector3d(u).mul(p[0])).add(new Vector3d(v).mul(p[1])).add(new Vector3d(normal).mul(height));
+                    double pu = p[0] - places[0][0], pv = p[1] - places[0][1];
+                    at[k] = new Vector3d(corners[0]).add(new Vector3d(a).mul((pu * bv - pv * bu) / all)).add(new Vector3d(b).mul((pv * au - pu * av) / all));
+                    at[k].set(exact(at[k].x), exact(at[k].y), exact(at[k].z));   // tiles that meet, also across the fold, share the very same corners, else specks show between them
                     uv[k] = new float[] {(float) (p[0] - i), (float) (1 - (p[1] - j))};
                 }
                 polygon(at, uv, normal);
@@ -156,8 +184,8 @@ public final class PlateMesh {
             }
             if (da > 0 && db < 0 || da < 0 && db > 0) {
                 double t = da / (da - db);
-                double other = exact(a[1 - axis] + (b[1 - axis] - a[1 - axis]) * t);
-                out.add(axis == 0 ? new double[] {at, other} : new double[] {other, at});   // tiles that meet share the very same corners, else specks show between them
+                double other = a[1 - axis] + (b[1 - axis] - a[1 - axis]) * t;
+                out.add(axis == 0 ? new double[] {at, other} : new double[] {other, at});
             }
         }
         return out;
