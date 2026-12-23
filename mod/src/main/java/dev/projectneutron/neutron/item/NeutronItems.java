@@ -42,6 +42,8 @@ public final class NeutronItems {
         ITEMS.registerSimpleBlockItem(NeutronBlocks.NEUTRON_CRYSTAL_BLOCK);
 
     // Modules (3)
+    public static final DeferredItem<BlockItem> MACHINE_FOOT =
+        ITEMS.registerSimpleBlockItem(NeutronBlocks.MACHINE_FOOT);
     public static final DeferredItem<BlockItem> FAE_FOOT =
         ITEMS.registerSimpleBlockItem(NeutronBlocks.FAE_FOOT);
     public static final DeferredItem<ModulePartBlock.Item> FIORWING_ROW =
@@ -78,6 +80,7 @@ public final class NeutronItems {
                 output.accept(ACCELERATOR_BREECH.get());
                 output.accept(ACCELERATOR_COIL.get());
                 output.accept(NEUTRON_CRYSTAL_BLOCK.get());
+                output.accept(MACHINE_FOOT.get());
                 output.accept(FAE_FOOT.get());
                 output.accept(FIORWING_ROW.get());
                 output.accept(FIORWING_TIP.get());

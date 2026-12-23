@@ -3,6 +3,8 @@ package dev.projectneutron.neutron.block;
 import com.simibubi.create.api.stress.BlockStressValues;
 import dev.projectneutron.neutron.NeutronMod;
 import dev.projectneutron.neutron.sim.ShieldTuning;
+import dev.projectneutron.neutron.module.MachineFootBlock;
+import dev.projectneutron.neutron.module.MachineFootEntity;
 import dev.projectneutron.neutron.module.ModuleBodyBlock;
 import dev.projectneutron.neutron.module.ModuleBodyEntity;
 import dev.projectneutron.neutron.module.ModuleFootBlock;
@@ -74,6 +76,11 @@ public final class NeutronBlocks {
         () -> new ModuleFootBlock(metalProps(MapColor.GOLD, 4.0f, 10.0f).pushReaction(PushReaction.BLOCK))
     );
 
+    public static final DeferredBlock<MachineFootBlock> MACHINE_FOOT = BLOCKS.register(
+        "machine_foot",
+        () -> new MachineFootBlock(metalProps(MapColor.GOLD, 4.0f, 10.0f).pushReaction(PushReaction.BLOCK))
+    );
+
     public static final DeferredBlock<ModulePartBlock> FIORWING_ROW = BLOCKS.register(
         "fiorwing_row",
         () -> new ModulePartBlock(ceramicProps())
@@ -108,6 +115,12 @@ public final class NeutronBlocks {
         BLOCK_ENTITIES.register(
             "module_foot",
             () -> BlockEntityType.Builder.of(ModuleFootEntity::new, FAE_FOOT.get()).build(null)
+        );
+
+    public static final Supplier<BlockEntityType<MachineFootEntity>> MACHINE_FOOT_ENTITY =
+        BLOCK_ENTITIES.register(
+            "machine_foot",
+            () -> BlockEntityType.Builder.of(MachineFootEntity::new, MACHINE_FOOT.get()).build(null)
         );
 
     public static final Supplier<BlockEntityType<ModuleBodyEntity>> MODULE_BODY_ENTITY =

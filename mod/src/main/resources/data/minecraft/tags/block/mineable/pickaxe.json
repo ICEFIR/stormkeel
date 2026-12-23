@@ -9,6 +9,7 @@
     "neutron:accelerator_coil",
     "neutron:neutron_crystal_block",
     "neutron:fae_foot",
+    "neutron:machine_foot",
     "neutron:module_body",
     "neutron:riveted_iron",
     "neutron:riveted_iron_stairs",
