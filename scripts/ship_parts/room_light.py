@@ -110,6 +110,11 @@ def _family(state: str) -> str:
     return kin if kin in SHAPED else ""
 
 
+def is_wall(state: str) -> bool:
+    """Whether a block is good for a wall: whole, dark, and nobody sees through it."""
+    return _family(state) == "cube" and not shines(state)
+
+
 @lru_cache(maxsize=None)
 def _shut(a: str, b: str, axis: int, way: int) -> bool:
     """Whether the sides of two neighbours, from `a` to `b`, together leave no gap."""
