@@ -63,6 +63,11 @@ import java.util.stream.Collectors;
 @GameTestHolder(NeutronMod.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class ShieldGameTests {
+    /**
+     * So many ticks a short test may take. Most of them are for its chunks: a server that is behind, as after a thousand
+     * explosions, runs through hundreds of ticks in a second or two, while other threads still load them.
+     */
+    private static final int ROOM = 1200;
     private static final int BALANCED = 0;
     private static final int GOLD = 1;
     private static final int FULL_SPEED = (int) ShieldTuning.SHIPPED.fullSpeedRpm();
@@ -96,7 +101,7 @@ public final class ShieldGameTests {
         helper.succeed();
     }
 
-    @GameTest(template = "empty", batch = "shield_arrows", timeoutTicks = 200)
+    @GameTest(template = "empty", batch = "shield_arrows", timeoutTicks = ROOM)
     public static void arrowsAreStoppedOutsideAndFlyOutFromInside(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos motor = helper.absolutePos(new BlockPos(0, 60, 0));
@@ -127,7 +132,7 @@ public final class ShieldGameTests {
             }).thenSucceed();
     }
 
-    @GameTest(template = "empty", batch = "shield_bounce", timeoutTicks = 200)
+    @GameTest(template = "empty", batch = "shield_bounce", timeoutTicks = ROOM)
     public static void goldBouncesAGlancingArrow(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos motor = helper.absolutePos(new BlockPos(0, 60, 0));
@@ -177,7 +182,7 @@ public final class ShieldGameTests {
      * A long ship falls and turns, with the shield at its far end. It meets an arrow that hardly moves and takes its
      * strength along from the ground.
      */
-    @GameTest(template = "empty", batch = "shield_ship", timeoutTicks = 300)
+    @GameTest(template = "empty", batch = "shield_ship", timeoutTicks = ROOM)
     public static void aFallingTurningShipMeetsAShotAtItsShield(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos dock = helper.absolutePos(new BlockPos(0, 160, 0));
@@ -230,7 +235,7 @@ public final class ShieldGameTests {
     }
 
     /** One arrow flies through where the shield of a ship and that of the ground overlap. */
-    @GameTest(template = "empty", batch = "shield_once", timeoutTicks = 200)
+    @GameTest(template = "empty", batch = "shield_once", timeoutTicks = ROOM)
     public static void anArrowPaysAtOneShieldOnly(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos ground = helper.absolutePos(new BlockPos(0, 120, 0));
@@ -266,7 +271,7 @@ public final class ShieldGameTests {
     }
 
     /** The blocks of a ship lie in a plot far away, and the explosion is in the world. */
-    @GameTest(template = "empty", batch = "shield_ship_blast", timeoutTicks = 200)
+    @GameTest(template = "empty", batch = "shield_ship_blast", timeoutTicks = ROOM)
     public static void anExplosionSparesWhatIsBehindTheShieldOfAShip(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos dock = helper.absolutePos(new BlockPos(0, 120, 0));
@@ -298,7 +303,7 @@ public final class ShieldGameTests {
     }
 
     /** What our own rounds ask before they fly: the shields on their way, on the ground and aboard, seen from their middles. */
-    @GameTest(template = "empty", batch = "shield_near", timeoutTicks = 200)
+    @GameTest(template = "empty", batch = "shield_near", timeoutTicks = ROOM)
     public static void aWayFindsTheShieldsOnTheGroundAndAboard(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         NeutronSimManager manager = NeutronSimManager.getInstance();
@@ -332,7 +337,7 @@ public final class ShieldGameTests {
     }
 
     /** Whatever stands before a shield is hit first, and an arrow that already sticks in it is no shot. */
-    @GameTest(template = "empty", batch = "shield_wall", timeoutTicks = 200)
+    @GameTest(template = "empty", batch = "shield_wall", timeoutTicks = ROOM)
     public static void aWallBeforeTheShieldTakesTheArrow(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos motor = helper.absolutePos(new BlockPos(0, 60, 0));
@@ -365,7 +370,7 @@ public final class ShieldGameTests {
      * An arrow that pierces flies on after the first it hits, within the same tick. The shield is the end of its way: who
      * stands before it is hit, who stands behind it is not. Once the shield is down both are.
      */
-    @GameTest(template = "empty", batch = "shield_pierce", timeoutTicks = 200)
+    @GameTest(template = "empty", batch = "shield_pierce", timeoutTicks = ROOM)
     public static void aPiercingArrowEndsAtTheShieldToo(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos motor = helper.absolutePos(new BlockPos(0, 60, 0));
@@ -412,7 +417,7 @@ public final class ShieldGameTests {
      * This one only grazes the shield: a hundredth of a block farther out it would pass. Who stands behind that place on its way is
      * spared, and the shield pays for it, though the arrow had to wait there for a tick.
      */
-    @GameTest(template = "empty", batch = "shield_graze", timeoutTicks = 200)
+    @GameTest(template = "empty", batch = "shield_graze", timeoutTicks = ROOM)
     public static void aPiercingArrowThatGrazesTheShieldIsPaidForToo(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos motor = helper.absolutePos(new BlockPos(0, 60, 0));
@@ -488,7 +493,7 @@ public final class ShieldGameTests {
     }
 
     /** A dispenser fires after this tick's look at what flies, right before the shield. */
-    @GameTest(template = "empty", batch = "shield_dispenser", timeoutTicks = 200)
+    @GameTest(template = "empty", batch = "shield_dispenser", timeoutTicks = ROOM)
     public static void theFirstBitOfAFlightCountsToo(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos motor = helper.absolutePos(new BlockPos(0, 60, 0));
@@ -509,7 +514,7 @@ public final class ShieldGameTests {
     }
 
     /** What happened to projectors counts for the very next hit, without a tick between them. */
-    @GameTest(template = "empty", batch = "shield_order", timeoutTicks = 200)
+    @GameTest(template = "empty", batch = "shield_order", timeoutTicks = ROOM)
     public static void aProjectorCountsFromTheMomentItIsThereUntilItIsGone(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos motor = helper.absolutePos(new BlockPos(0, 60, 0));
@@ -529,7 +534,7 @@ public final class ShieldGameTests {
     }
 
     /** A hit too weak to be seen still costs its strength and its wait, however soon the block is saved. */
-    @GameTest(template = "empty", batch = "shield_exact", timeoutTicks = 200)
+    @GameTest(template = "empty", batch = "shield_exact", timeoutTicks = ROOM)
     public static void aHitNobodySeesIsSaved(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos motor = helper.absolutePos(new BlockPos(0, 60, 0));
@@ -554,7 +559,7 @@ public final class ShieldGameTests {
         }).thenSucceed();
     }
 
-    @GameTest(template = "empty", batch = "shield_fireball", timeoutTicks = 200)
+    @GameTest(template = "empty", batch = "shield_fireball", timeoutTicks = ROOM)
     public static void aFireballDoesNotReachWhoIsBehindTheShield(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos motor = helper.absolutePos(new BlockPos(0, 60, 0));
@@ -670,14 +675,18 @@ public final class ShieldGameTests {
      * What shields cost at a thousand explosions in one tick, those that had nothing to ask included: beside four shields
      * that soon break; in the middle of four; so far off that the shield holds and nearly every one asks; and a little
      * nearer, where it lasts longest while every explosion still reaches blocks behind it.
+     *
+     * <p>An explosion looks at every shield that is loaded, and blocks of other tests may be loaded anywhere in the world. So only
+     * looks at the test's own shields count, and one that is none of them stands by all the time.
      */
     @GameTest(template = "empty", batch = "shield_tnt", timeoutTicks = 2600)
     public static void aThousandExplosionsInOneTick(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos motor = helper.absolutePos(new BlockPos(0, 60, 0));
         List<BlockPos> motors = List.of(motor, motor.east(3), motor.south(3), motor.east(3).south(3));
+        BlockPos stranger = motor.east(28);
         NeutronSimManager manager = NeutronSimManager.getInstance();
-        GameTestSequence steps = ticking(helper, motor, 32);
+        GameTestSequence steps = ticking(helper, motor, 32).thenExecute(() -> powered(level, stranger, BALANCED, 1.0f, FULL_SPEED));
         List<String> slow = new ArrayList<>();
         for (Chain chain : List.of(
             new Chain("beside four", new Vec3(-9.0, 0.0, 0.0), true, new ExplosionMeter.Work(4000, 23, 8, 9040)),
@@ -700,13 +709,11 @@ public final class ShieldGameTests {
                             level.explode(null, middle.x, middle.y, middle.z, 4.0f, Level.ExplosionInteraction.NONE);
                         }
                     });
-                    done.add(took.work());
+                    done.add(ownWork(level, motors, middle, took.work()));
                     if (at >= 0) {
                         runs.add(new Timing(took.shields(), took.slow(), took.all() - took.shields()));
                     }
-                }).thenExecuteAfter(1, () -> {
-                    motors.forEach(one -> clear(level, one));
-                });
+                }).thenIdle(1);
             }
             steps.thenExecute(() -> {
                 String all = describe(runs);
@@ -734,20 +741,30 @@ public final class ShieldGameTests {
             "the call into Rust", () -> manager.bridge().sendShieldsNow() // with no question in it
         ));
         faults.forEach((fault, twice) -> steps.thenExecute(() -> powered(level, motor, BALANCED, 1.0f, FULL_SPEED)).thenExecuteAfter(2, () -> {
-            ExplosionMeter.Work done = manager.measureExplosions(() -> {
+            ExplosionMeter.Work done = ownWork(level, motors, there, manager.measureExplosions(() -> {
                 for (int i = 0; i < 1000; i++) {
                     level.explode(null, there.x, there.y, there.z, 4.0f, Level.ExplosionInteraction.NONE);
                     twice.run();
                 }
-            }).work();
+            }).work());
             if (new Chain(fault, EDGE, false, AT_THE_EDGE).isAsPlanned(done) != fault.equals("nothing")) {
                 slow.add("done twice: " + fault + ", and counted: " + done);
             }
-        }).thenExecuteAfter(1, () -> clear(level, motor)));
-        steps.thenExecute(() -> helper.assertTrue(slow.isEmpty(), "shields do too much or take too long: " + slow)).thenSucceed();
+        }).thenIdle(1));
+        steps.thenExecute(() -> clear(level, stranger)).thenExecute(() -> helper.assertTrue(slow.isEmpty(), "shields do too much or take too long: " + slow)).thenSucceed();
     }
 
-    @GameTest(template = "empty", batch = "shield_power", timeoutTicks = 300)
+    /**
+     * What a thousand explosions made shields do, without the looks at shields of others. Those are counted in the same tick, after
+     * the test's own are gone, so none can come or go in between.
+     */
+    private static ExplosionMeter.Work ownWork(ServerLevel level, List<BlockPos> own, Vec3 at, ExplosionMeter.Work all) {
+        own.forEach(motor -> clear(level, motor));
+        int others = NeutronSimManager.getInstance().measureExplosions(() -> level.explode(null, at.x, at.y, at.z, 4.0f, Level.ExplosionInteraction.NONE)).work().looks();
+        return new ExplosionMeter.Work(all.looks() - 1000 * others, all.asked(), all.calls(), all.blocks());
+    }
+
+    @GameTest(template = "empty", batch = "shield_power", timeoutTicks = ROOM)
     public static void powerAndHelpersDecideHowFastItRecharges(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos plain = helper.absolutePos(new BlockPos(0, 60, 0));
@@ -780,7 +797,7 @@ public final class ShieldGameTests {
     }
 
     /** A saved projector that is set again goes on as it was; a new one has to charge first. */
-    @GameTest(template = "empty", batch = "shield_saved", timeoutTicks = 300)
+    @GameTest(template = "empty", batch = "shield_saved", timeoutTicks = ROOM)
     public static void aBrokenShieldStaysBrokenWhenItIsLoadedAgain(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos motor = helper.absolutePos(new BlockPos(0, 60, 0));
