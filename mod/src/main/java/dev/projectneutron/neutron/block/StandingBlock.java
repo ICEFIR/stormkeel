@@ -17,23 +17,24 @@ import net.minecraft.world.level.block.state.properties.IntegerProperty;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
-/** Small iron kettle, for show. It stands on what is below it, also on a slab or a pipe that does not fill its space. */
-public class KettleBlock extends OrnamentBlock {
-    /** The side that the spout is to the left of. */
+/** A small thing that stands on what is below it, also on a slab or a pipe that does not fill its space. For show: a kettle, or mugs. */
+public class StandingBlock extends OrnamentBlock {
+    /** The side towards the player who put it down. */
     public static final DirectionProperty FACING = BlockStateProperties.HORIZONTAL_FACING;
     /** Quarters of a block that it stands lower, down to a slab. */
     public static final IntegerProperty SUNK = IntegerProperty.create("sunk", 0, 2);
-    private static final MapCodec<KettleBlock> CODEC = simpleCodec(KettleBlock::new);
-    private static final VoxelShape SHAPE = box(3, 0, 3, 13, 12, 13);
 
-    KettleBlock(Properties properties) {
+    private final VoxelShape shape;
+
+    StandingBlock(VoxelShape shape, Properties properties) {
         super(properties);
+        this.shape = shape;
         registerDefaultState(defaultBlockState().setValue(FACING, Direction.NORTH).setValue(SUNK, 0));
     }
 
     @Override
-    protected MapCodec<KettleBlock> codec() {
-        return CODEC;
+    protected MapCodec<? extends StandingBlock> codec() {
+        return simpleCodec(p -> new StandingBlock(shape, p));
     }
 
     @Override
@@ -65,6 +66,6 @@ public class KettleBlock extends OrnamentBlock {
 
     @Override
     protected VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
-        return SHAPE.move(0, -state.getValue(SUNK) / 4.0, 0);
+        return shape.move(0, -state.getValue(SUNK) / 4.0, 0);
     }
 }

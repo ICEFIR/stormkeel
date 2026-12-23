@@ -74,10 +74,13 @@ BLOCKS: tuple[Material, ...] = (
     Material("honeyglass", "Honeyglass", ("block", "pane"), _r(8, "GCG", "GHG", "GCG", G="glass", C="copper_ingot", H="honey_block"), "column", "honeyglass_end", "bronze_trim", True, light=8),
     Material("quenchglass", "Quenchglass", ("block", "pane"), _r(8, "GCG", "GWG", "GCG", G="glass", C="copper_ingot", W="water_bucket"), "column", "quenchglass_end", "bronze_trim", True, light=5),
     Material("amberglass", "Amberglass", ("block", "pane"), _r(8, "GGG", "GHG", "GGG", G="glass", H="honeycomb"), pane_edge="amberglass_edge", pane_face="amberglass_pane", clear=True, light=6, shine=15),
+    Material("clearglass", "Clearglass", ("block",), _r(8, "GGG", "GBG", "GGG", G="glass", B=f"{NS}:riveted_bronze"), clear=True),
     Material("gun_shell", "Gun Shell", ("block",), _r(8, "III", "III", "BBB", I=f"{NS}:blackened_iron", B=f"{NS}:riveted_bronze"), "shell", stone_tool=True),
     Material("chalk_marks", "Chalk Marks", ("block",), _r(8, "C", C="calcite"), "sign", clear=True),
     Material("kettle", "Kettle", ("block",), _r(1, " N ", "I I", " I ", N="iron_nugget", I="iron_ingot"), "sign", clear=True),
     Material("tool_board", "Tool Board", ("block",), _r(1, "PIP", "PLP", "PLP", P="dark_oak_planks", I="iron_ingot", L="leather"), "sign", tool="axe", clear=True),
+    Material("mugs", "Mugs", ("block",), _r(2, "N N", "NNN", N="iron_nugget"), "sign", clear=True),
+    Material("wood_carving", "Wood Carving", ("block",), _r(4, "F", "P", F="flint", P="oak_planks"), "sign", tool="axe", clear=True),
     Material("ember_plate", "Ember Plate", ("block",), _r(8, "PMP", "MPM", "PMP", P="polished_blackstone", M="magma_block"), "heat", stone_tool=True),
     Material("forge_lava", "Forge Lava", ("block",), _r(8, "MMM", "MLM", "MMM", M="magma_block", L="lava_bucket"), "crust"),
     Material("forge_lava_stream", "Forge Lava Stream", ("block",), _r(4, "LL", "LL", L=f"{NS}:forge_lava"), "stream", light=15),
@@ -195,7 +198,7 @@ def default_state(m: Material, shape: str) -> dict[str, str]:
     if m.cube in CLOCKS:
         look = {"facing": "north", "hour": "0", "quarter": "0"} | ({"part": "4"} if m.cube == "great_clock" else {})
     if m.cube == "sign":
-        look = {"facing": "north"} | ({"sunk": "0"} if m.id == "kettle" else {})
+        look = {"facing": "north"} | {"kettle": {"sunk": "0"}, "mugs": {"mugs": "1", "sunk": "0"}, "wood_carving": {"carving": "ship"}}.get(m.id, {})
     if m.cube == "shell":
         look = {"facing": "up", "corner": "0", "part": "base"}
     if m.cube == "net":
@@ -714,10 +717,10 @@ SHAPES = {"block": _cube, "stairs": _stairs, "slab": _slab, "upright_slab": _upr
 def _item(m: Material, shape: str) -> Json:
     if shape == "pane":
         return {"parent": "minecraft:item/generated", "textures": {"layer0": _tex(m.id)}} | ({"render_type": "minecraft:translucent"} if m.clear else {})
-    if m.id == "chalk_marks":
-        return {"parent": "minecraft:item/generated", "textures": {"layer0": _tex("chalk_marks_0")}, "render_type": "minecraft:translucent"}
+    if m.id in ("chalk_marks", "wood_carving"):
+        return {"parent": "minecraft:item/generated", "textures": {"layer0": _tex(m.id + {"chalk_marks": "_0", "wood_carving": "_ship"}[m.id])}, "render_type": "minecraft:translucent"}
     if m.cube == "sign":
-        return {"parent": _tex("kettle_0" if m.id == "kettle" else m.id)}
+        return {"parent": _tex(m.id + {"kettle": "_0", "mugs": "_3_0"}.get(m.id, ""))}
     if m.cube == "shell":
         return gun_shell.icon()
     look = {"heat": "_2", "tone": "_calm", "lamps": "_0", "vein": "_point_down_calm", "rune": "_flame", "inlay": "_dull", "crust": "_lake", "fitting": {"crystal_spire": "_tip", "ceramic_barrel": "_muzzle", "petal_hinge": "_drum"}.get(m.id, ""), "line": "_2", "half_line": "_2", "lights": "_white", "clock": "_whole", "great_clock": "_whole", "net": "_heap"}.get(m.cube, "")
@@ -743,6 +746,9 @@ def _drops(name: str, shape: str) -> Json:
     if shape in ("slab", "upright_slab"):  # a double slab gives both halves back
         entry["functions"] = [{"function": "minecraft:set_count", "count": 2.0, "add": False, "conditions": [
             {"condition": "minecraft:block_state_property", "block": f"{NS}:{name}", "properties": {"type" if shape == "slab" else "side": "double"}}]}, {"function": "minecraft:explosion_decay"}]
+        return {"type": "minecraft:block", "pools": [{"rolls": 1.0, "bonus_rolls": 0.0, "entries": [entry]}], "random_sequence": f"{NS}:blocks/{name}"}
+    if name == "mugs":
+        entry["functions"] = [{"function": "minecraft:set_count", "count": float(n), "add": False, "conditions": [{"condition": "minecraft:block_state_property", "block": f"{NS}:{name}", "properties": {"mugs": str(n)}}]} for n in (2, 3)] + [{"function": "minecraft:explosion_decay"}]
         return {"type": "minecraft:block", "pools": [{"rolls": 1.0, "bonus_rolls": 0.0, "entries": [entry]}], "random_sequence": f"{NS}:blocks/{name}"}
     if find(name)[0].cube in ("line", "trim"):   # one for each face it lies on
         sides = [{"function": "minecraft:set_count", "count": 1.0, "add": True, "conditions": [{"condition": "minecraft:block_state_property", "block": f"{NS}:{name}", "properties": {f: "true"}}]} for f in ("down", "up", *_SIDES)]

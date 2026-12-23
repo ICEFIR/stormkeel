@@ -10,6 +10,7 @@
     "neutron:oxblood_panel",
     "neutron:crimson_canvas",
     "neutron:fishing_net",
-    "neutron:tool_board"
+    "neutron:tool_board",
+    "neutron:wood_carving"
   ]
 }

@@ -170,5 +170,8 @@
   "block.neutron.gun_shell": "Gun Shell",
   "block.neutron.chalk_marks": "Chalk Marks",
   "block.neutron.kettle": "Kettle",
-  "block.neutron.tool_board": "Tool Board"
+  "block.neutron.tool_board": "Tool Board",
+  "block.neutron.clearglass": "Clearglass",
+  "block.neutron.mugs": "Mugs",
+  "block.neutron.wood_carving": "Wood Carving"
 }

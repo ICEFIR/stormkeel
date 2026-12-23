@@ -87,10 +87,13 @@ public final class BuildingBlocks {
     public static final DeferredBlock<HoneyglassBlock> QUENCHGLASS =
         add("quenchglass", HoneyglassBlock::new, () -> glass(MapColor.COLOR_CYAN).lightLevel(s -> 5));
     public static final DeferredBlock<TransparentBlock> AMBERGLASS = add("amberglass", TransparentBlock::new, () -> glass(MapColor.COLOR_ORANGE).lightLevel(s -> 6));
+    public static final DeferredBlock<TransparentBlock> CLEARGLASS = add("clearglass", TransparentBlock::new, () -> glass(MapColor.NONE));
     public static final DeferredBlock<GunShellBlock> GUN_SHELL = add("gun_shell", GunShellBlock::new, () -> metal(MapColor.COLOR_BLACK, 4, 9).noOcclusion());
     public static final DeferredBlock<WallSignBlock> CHALK_MARKS = add("chalk_marks", p -> new WallSignBlock(0.5, p), () -> small(SoundType.CALCITE));
     public static final DeferredBlock<WallSignBlock> TOOL_BOARD = add("tool_board", p -> new WallSignBlock(4, p), () -> small(SoundType.WOOD).ignitedByLava());
-    public static final DeferredBlock<KettleBlock> KETTLE = add("kettle", KettleBlock::new, () -> small(SoundType.LANTERN));
+    public static final DeferredBlock<StandingBlock> KETTLE = add("kettle", p -> new StandingBlock(Block.box(3, 0, 3, 13, 12, 13), p), () -> small(SoundType.LANTERN));
+    public static final DeferredBlock<MugsBlock> MUGS = add("mugs", MugsBlock::new, () -> small(SoundType.LANTERN));
+    public static final DeferredBlock<WoodCarvingBlock> WOOD_CARVING = add("wood_carving", WoodCarvingBlock::new, () -> small(SoundType.WOOD).ignitedByLava());
     public static final DeferredBlock<EmberPlateBlock> EMBER_PLATE =
         add("ember_plate", EmberPlateBlock::new, () -> metal(MapColor.COLOR_BLACK, 4, 9).lightLevel(s -> 4 * s.getValue(HEAT)));
     public static final DeferredBlock<ForgeLavaBlock> FORGE_LAVA =

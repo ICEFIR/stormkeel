@@ -406,6 +406,14 @@
       "tool": "pickaxe",
       "stone_tool": false
     },
+    "neutron:clearglass": {
+      "default": {},
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": false
+    },
     "neutron:gun_shell": {
       "default": {
         "facing": "up",
@@ -442,6 +450,29 @@
     "neutron:tool_board": {
       "default": {
         "facing": "north"
+      },
+      "light": {
+        "": 0
+      },
+      "tool": "axe",
+      "stone_tool": false
+    },
+    "neutron:mugs": {
+      "default": {
+        "facing": "north",
+        "mugs": "1",
+        "sunk": "0"
+      },
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": false
+    },
+    "neutron:wood_carving": {
+      "default": {
+        "facing": "north",
+        "carving": "ship"
       },
       "light": {
         "": 0
@@ -2030,6 +2061,22 @@
       "result": "neutron:amberglass_pane",
       "count": 16
     },
+    "neutron:clearglass": {
+      "width": 3,
+      "grid": [
+        "minecraft:glass",
+        "minecraft:glass",
+        "minecraft:glass",
+        "minecraft:glass",
+        "neutron:riveted_bronze",
+        "minecraft:glass",
+        "minecraft:glass",
+        "minecraft:glass",
+        "minecraft:glass"
+      ],
+      "result": "neutron:clearglass",
+      "count": 8
+    },
     "neutron:gun_shell": {
       "width": 3,
       "grid": [
@@ -2085,6 +2132,28 @@
       ],
       "result": "neutron:tool_board",
       "count": 1
+    },
+    "neutron:mugs": {
+      "width": 3,
+      "grid": [
+        "minecraft:iron_nugget",
+        "minecraft:air",
+        "minecraft:iron_nugget",
+        "minecraft:iron_nugget",
+        "minecraft:iron_nugget",
+        "minecraft:iron_nugget"
+      ],
+      "result": "neutron:mugs",
+      "count": 2
+    },
+    "neutron:wood_carving": {
+      "width": 1,
+      "grid": [
+        "minecraft:flint",
+        "minecraft:oak_planks"
+      ],
+      "result": "neutron:wood_carving",
+      "count": 4
     },
     "neutron:ember_plate": {
       "width": 3,
