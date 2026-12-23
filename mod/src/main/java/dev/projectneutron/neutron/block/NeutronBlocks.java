@@ -8,6 +8,8 @@ import dev.projectneutron.neutron.module.ModuleBodyEntity;
 import dev.projectneutron.neutron.module.ModuleFootBlock;
 import dev.projectneutron.neutron.module.ModuleFootEntity;
 import dev.projectneutron.neutron.module.ModulePartBlock;
+import dev.projectneutron.neutron.module.StillModelBlock;
+import dev.projectneutron.neutron.module.StillModelEntity;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.SoundType;
@@ -92,6 +94,11 @@ public final class NeutronBlocks {
         () -> new ModuleBodyBlock(ceramicProps().dynamicShape().noLootTable().pushReaction(PushReaction.BLOCK))
     );
 
+    public static final DeferredBlock<StillModelBlock> STILL_MODEL = BLOCKS.register(
+        "still_model",
+        () -> new StillModelBlock(BlockBehaviour.Properties.of().noCollission().noOcclusion().noLootTable().strength(-1, 3600000).pushReaction(PushReaction.BLOCK))
+    );
+
     private static final DeferredRegister<FluidType> FLUID_TYPES = DeferredRegister.create(NeoForgeRegistries.Keys.FLUID_TYPES, Neutron.MOD_ID);
     private static final DeferredRegister<Fluid> FLUIDS = DeferredRegister.create(Registries.FLUID, Neutron.MOD_ID);
 
@@ -128,6 +135,12 @@ public final class NeutronBlocks {
         BLOCK_ENTITIES.register(
             "module_body",
             () -> BlockEntityType.Builder.of(ModuleBodyEntity::new, MODULE_BODY.get()).build(null)
+        );
+
+    public static final Supplier<BlockEntityType<StillModelEntity>> STILL_MODEL_ENTITY =
+        BLOCK_ENTITIES.register(
+            "still_model",
+            () -> BlockEntityType.Builder.of(StillModelEntity::new, STILL_MODEL.get()).build(null)
         );
 
     private NeutronBlocks() {}

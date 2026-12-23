@@ -4,6 +4,7 @@ import com.google.gson.JsonParseException;
 import dev.projectneutron.neutron.module.Machine;
 import dev.projectneutron.neutron.module.MachineMoves;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -26,7 +27,7 @@ record MachineFaces(Machine machine, Map<String, List<Face>> meshes, Map<String,
     /** Four corners against the clock, in blocks from the hinge of the part; a triangle has its last corner twice, because the game draws quads. */
     record Face(ResourceLocation texture, int light, boolean clear, float[] at, float[] uv, Vector3f normal) {}
 
-    private record Skin(ResourceLocation texture, int light, boolean clear) {}
+    record Skin(ResourceLocation texture, int light, boolean clear) {}
 
     private static final Pattern GAP = Pattern.compile("\\s+");
 
@@ -37,7 +38,7 @@ record MachineFaces(Machine machine, Map<String, List<Face>> meshes, Map<String,
     static MachineFaces of(Machine machine, @Nullable MachineMoves moves, String obj, String mtl) {
         String id = machine.id();
         try {
-            Map<String, List<Face>> meshes = meshes(obj, skins(mtl, machine));
+            Map<String, List<Face>> meshes = meshes(obj, skins(mtl, machine.clear()));
             for (Machine.Part part : machine.parts()) {
                 if (!meshes.containsKey(part.mesh())) {
                     throw new JsonParseException(id + ": there is no mesh " + part.mesh() + " for " + part.name());
@@ -68,7 +69,7 @@ record MachineFaces(Machine machine, Map<String, List<Face>> meshes, Map<String,
         return v;
     }
 
-    private static Map<String, Skin> skins(String mtl, Machine machine) {
+    static Map<String, Skin> skins(String mtl, Collection<String> clear) {
         Map<String, Skin> skins = new HashMap<>();
         String name = "";
         int light = 0;
@@ -87,7 +88,7 @@ record MachineFaces(Machine machine, Map<String, List<Face>> meshes, Map<String,
                 case "map_Kd" -> {
                     ResourceLocation texture = ResourceLocation.tryParse(w[1]);
                     check(texture != null, name + " has a texture that cannot be named so: " + w[1]);
-                    skins.put(name, new Skin(texture, light, machine.clear().contains(name)));
+                    skins.put(name, new Skin(texture, light, clear.contains(name)));
                 }
                 default -> { }
             }
@@ -95,7 +96,7 @@ record MachineFaces(Machine machine, Map<String, List<Face>> meshes, Map<String,
         return skins;
     }
 
-    private static Map<String, List<Face>> meshes(String obj, Map<String, Skin> skins) {
+    static Map<String, List<Face>> meshes(String obj, Map<String, Skin> skins) {
         Map<String, List<Face>> meshes = new HashMap<>();
         List<float[]> v = new ArrayList<>(), vt = new ArrayList<>();
         List<Face> mesh = null;

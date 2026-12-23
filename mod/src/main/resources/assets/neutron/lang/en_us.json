@@ -172,6 +172,7 @@
   "block.neutron.fiorwing_row": "Fiorwing Row",
   "block.neutron.fiorwing_tip": "Fiorwing Tip",
   "block.neutron.module_body": "Module",
+  "block.neutron.still_model": "Still Models",
   "neutron.module.moving": "It is moving",
   "neutron.module.busy": "The wing is still settling, try again in a moment",
   "neutron.module.has_tip": "It ends in a tip: take that off first",
