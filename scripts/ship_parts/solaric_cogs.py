@@ -249,7 +249,7 @@ def bearings(iron: str, brass: str) -> BlockMesh:
 
 
 ROOT = "cog pair"
-LOOP, RPM = "turn", 8       # what runs with the drive of the ship, and turns of the large wheel in a minute at full speed
+LOOP, RPM = "turn", 4       # what runs with the drive of the ship, and turns of the large wheel in a minute at full speed
 
 
 class _Own:

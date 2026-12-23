@@ -6,20 +6,20 @@
  },
  "sequences": {
   "turn": {
-   "length": 1350,
+   "length": 2700,
    "loop": true,
    "steps": [
     {
      "name": "turn",
      "start": 0,
-     "length": 1350,
+     "length": 2700,
      "moves": [
       {
        "joint": "large_wheel",
        "from": 0,
        "to": 3240,
        "start": 0,
-       "length": 1350,
+       "length": 2700,
        "curve": "even"
       }
      ]
