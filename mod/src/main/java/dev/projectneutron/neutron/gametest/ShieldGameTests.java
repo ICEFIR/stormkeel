@@ -602,8 +602,8 @@ public final class ShieldGameTests {
             level.setBlockAndUpdate(dock.east(2), Blocks.IRON_BLOCK.defaultBlockState());
             ship[0] = SubLevelAssemblyHelper.assembleBlocks(level, dock, List.of(dock, dock.east(), dock.east(2), dock.offset(3, -1, 0), dock.east(3)),
                 new BoundingBox3i(dock.getX(), dock.getY() - 1, dock.getZ(), dock.getX() + 3, dock.getY(), dock.getZ()));
-            // The untuned one takes no place yet, and one more has to wait.
-            fill(level, corner, all, NeutronShieldsPayload.MAX_SHIELDS - manager.trackedShieldCount() + 2);
+            // The untuned one is not counted and takes no place yet, and one of these has to wait.
+            fill(level, corner, all, NeutronShieldsPayload.MAX_SHIELDS - manager.trackedShieldCount() + 1);
         }).thenExecuteAfter(5, () -> {
             helper.assertTrue(manager.isShieldRefused((ShieldProjectorBlockEntity) level.getBlockEntity(all.getLast())), "no place must be left");
             BlockPos first = ship[0].getPlot().getCenterBlock();
