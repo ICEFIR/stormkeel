@@ -31,7 +31,6 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Collectors;
 
 /** The shields this client knows, and where they are drawn. Only the client's main thread uses this. */
 final class ShieldDomes {
@@ -144,7 +143,6 @@ final class ShieldDomes {
         Paint.LIGHT.setupRenderState();
         RenderSystem.disableCull();
         light.draw(new Matrix4f(RenderSystem.getProjectionMatrix()).mul(RenderSystem.getModelViewMatrix()).mul(pose), inOrder(seen), day, now);
-        light.keepOnly(SHOWN.values().stream().map(shown -> shown.dome.body()).collect(Collectors.toSet()));
         RenderSystem.enableCull();
         Paint.LIGHT.clearRenderState();
         BufferUploader.reset();
@@ -173,9 +171,9 @@ final class ShieldDomes {
         return dome.subLevelId() != Ships.GROUND && !dome.body().isBall();
     }
 
-    /** The order in which they lie over each other: the ovals, then the stones, each as they came. It does not depend on where the camera is, so nothing jumps. */
+    /** The order in which they lie over each other: as they came. It does not depend on where the camera is, so nothing jumps. */
     static List<Placed> inOrder(List<Placed> seen) {
-        seen.sort(Comparator.comparingInt((Placed shield) -> shield.body().isStone() ? 1 : 0).thenComparingInt(Placed::id));
+        seen.sort(Comparator.comparingInt(Placed::id));
         return seen;
     }
 
@@ -230,29 +228,12 @@ final class ShieldDomes {
     record Placed(int id, ShieldLook look, ShieldBody body, ShieldStyle style, Vec3 away, Vec3 x, Vec3 y, Vec3 z, Vec3 eye) {
         static Placed of(ShieldLook look, Dome dome, Vec3 eye, Vec3 middle, Vec3 x, Vec3 y, Vec3 z) {
             Vec3 away = middle.subtract(eye); // from the camera on: a float cannot hold places far from the origin
-            return new Placed(dome.id(), look, dome.body().aroundMiddle(), ShieldStyle.of(dome.people(), dome.shieldType()), away, x, y, z, new Vec3(-away.dot(x), -away.dot(y), -away.dot(z)));
+            return new Placed(dome.id(), look, new ShieldBody(Vec3.ZERO, dome.body().half()), ShieldStyle.of(dome.people(), dome.shieldType()), away, x, y, z, new Vec3(-away.dot(x), -away.dot(y), -away.dot(z)));
         }
 
-        boolean showsSigns() {
-            return style.ripple() == ShieldStyle.Ripple.SIGN && body.isStone();
-        }
-
-        /** Where one of the last hits is: the number of the face for a sign, else the place on the shield. */
+        /** Where one of the last hits is on it, seen from its middle. */
         Vec3 hit(int number) {
-            Vec3 way = new Vec3(look.towards(number));
-            if (!body.isStone()) {
-                return way.scale(1.0 / way.multiply(1.0 / body.half().x, 1.0 / body.half().y, 1.0 / body.half().z).length());
-            }
-            int face = 0;
-            double most = 0.0; // the face that the way from the middle leaves through
-            for (int i = 0; i < body.faces().size(); i++) {
-                double reach = way.dot(body.faces().get(i).outward()) / body.faces().get(i).distance();
-                if (reach > most) {
-                    most = reach;
-                    face = i;
-                }
-            }
-            return showsSigns() ? new Vec3(face, 0, 0) : way.scale(1.0 / most);
+            return body.towards(new Vec3(look.towards(number)));
         }
 
         /** From along the axes of the ship to the camera's. */

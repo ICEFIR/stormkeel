@@ -86,14 +86,13 @@ class ShieldDomesTest {
                 if (looks.size() == i) {
                     looks.add(new ShieldLook(i % 2 == 0 ? 32 : 4, false, 0f));
                 }
-                Dome dome = new Dome(i, 0L, new BlockPos(i, 0, 0), i % 3 == 2 ? ShieldLookTest.STONE : ShieldBody.ball(5 + i % 3), 0, ShieldPeople.of(i % 4), 32);
+                Dome dome = new Dome(i, 0L, new BlockPos(i, 0, 0), i % 3 == 2 ? new ShieldBody(Vec3.ZERO, new Vec3(40, 12, 15)) : ShieldBody.ball(5 + i % 3), 0, ShieldPeople.of(i % 4), 32);
                 seen.add(Placed.of(looks.get(i), dome, eye, dome.middle(), new Vec3(1, 0, 0), new Vec3(0, 1, 0), new Vec3(0, 0, 1)));
             }
             orders.add(ShieldDomes.inOrder(seen).stream().map(shield -> looks.indexOf(shield.look()) + "").toList());
         }
         assertEquals(1, new HashSet<>(orders).size(), orders.toString());
         assertEquals(12, orders.getFirst().size());
-        assertEquals(List.of("2", "5", "8", "11"), orders.getFirst().subList(8, 12), "the stones last, each kind together for one draw");
     }
 
     /** Records vertex positions; the ball is symmetric, so its bounds are centred on the shield. */

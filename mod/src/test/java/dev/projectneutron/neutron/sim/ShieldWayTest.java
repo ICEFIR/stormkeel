@@ -6,7 +6,6 @@ import net.minecraft.world.phys.Vec3;
 import org.joml.Quaterniond;
 import org.junit.jupiter.api.Test;
 
-import java.util.List;
 import java.util.Random;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -108,33 +107,31 @@ class ShieldWayTest {
     /** A long shield turns with its ship. Where Rust says it was hit is on her shield, whatever the ship does in that tick. */
     @Test
     void aShotMeetsALongShieldAsItStandsAtThatMoment() {
-        ShieldBody oval = new ShieldBody(new Vec3(4.0, 2.0, 0.0), new Vec3(60.0, 14.0, 20.0), List.of());
-        ShieldBody stone = ShieldBody.stone(new Vec3(4.0, 2.0, 0.0), new Vec3(60.0, 14.0, 20.0), List.of(new ShieldBody.Face(new Vec3(1.0, 1.0, 0.0).normalize(), 40.0)));
+        ShieldBody oval = new ShieldBody(new Vec3(4.0, 2.0, 0.0), new Vec3(60.0, 14.0, 20.0));
         Random random = new Random(4);
         int hits = 0;
         for (int run = 0; run < 400; run++) {
             ShipMotion motion = turning(random.nextDouble(-12.0, 12.0), new Vec3(0.3, 0.1, 0.0));
-            ShieldBody body = run % 2 == 0 ? oval : stone;
             Vec3 start = new Vec3(random.nextDouble(-90.0, 90.0), random.nextDouble(-40.0, 40.0), random.nextDouble(-60.0, 60.0));
             Vec3 end = new Vec3(random.nextDouble(-50.0, 50.0), random.nextDouble(-10.0, 10.0), random.nextDouble(-15.0, 15.0));
             // Slowly, step by step, with the ship where she is at each of them.
             double first = Double.POSITIVE_INFINITY;
             for (int i = 0; i <= 4000 && first > 1.0; i++) {
                 double time = i / 4000.0;
-                if (body.holds(motion.onShipAt(start.lerp(end, time), time).subtract(ON_AXIS))) {
+                if (oval.holds(motion.onShipAt(start.lerp(end, time), time).subtract(ON_AXIS))) {
                     first = time;
                 }
             }
-            Vec3[] seen = ShieldWay.seen(motion, body, ON_AXIS, start, end);
-            NativeSimBridge.SimEvent hit = decide(seen, body);
+            Vec3[] seen = ShieldWay.seen(motion, oval, ON_AXIS, start, end);
+            NativeSimBridge.SimEvent hit = decide(seen, oval);
             assertEquals(first > 0.0 && first <= 1.0, hit != null, "run " + run + ": " + first);
             if (hit != null) {
                 hits++;
                 assertEquals(first, hit.shieldHitTime(), 2.0e-3);
-                assertEquals(ShieldWay.entry(seen, body), hit.shieldHitTime(), 1.0e-5);
+                assertEquals(ShieldWay.entry(seen, oval), hit.shieldHitTime(), 1.0e-5);
                 Vec3 at = new Vec3(hit.posX() - 0.5, hit.posY() - 0.5, hit.posZ() - 0.5);
-                assertEquals(0.0, body.gap(at), 0.01);
-                assertTrue(ShieldWay.inWorld(motion, body, ON_AXIS, at, hit.shieldHitTime()).distanceTo(start.lerp(end, hit.shieldHitTime())) < 0.02);
+                assertEquals(0.0, oval.gap(at), 0.01);
+                assertTrue(ShieldWay.inWorld(motion, oval, ON_AXIS, at, hit.shieldHitTime()).distanceTo(start.lerp(end, hit.shieldHitTime())) < 0.02);
             }
         }
         assertTrue(hits > 150, hits + " hits prove little");

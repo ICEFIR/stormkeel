@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::armor::DamageKind;
 use crate::balance::{ShieldRules, ShieldTypeSpec};
-use crate::shield_body::ShieldBody;
+use crate::shield_oval;
 use crate::state_hash::{hashed, hashed_as_number, HEALTH, PLACE, SECONDS, SHARE};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -57,7 +57,8 @@ pub struct ShieldHitResult {
 pub struct ShieldVolume {
     pub sub_level_id: u64,
     pub local_center: Vec3,
-    pub body: ShieldBody,
+    /// Half its length along each axis, see `shield_oval.rs`.
+    pub half: Vec3,
     pub field_type: ShieldFieldType,
     pub integrity: f32,
     pub max_integrity: f32,
@@ -80,7 +81,7 @@ pub struct ShieldVolume {
 }
 
 hashed!(ShieldVolume {
-    sub_level_id, local_center in PLACE, body, field_type, integrity in HEALTH, max_integrity in HEALTH,
+    sub_level_id, local_center in PLACE, half in 0.0..=1e6, field_type, integrity in HEALTH, max_integrity in HEALTH,
     recharge_per_sec in HEALTH, fade_per_sec in HEALTH, quiet_seconds in SECONDS, quiet_timer in SECONDS,
     overload_timer in SECONDS, overload_cooldown in SECONDS, return_share in SHARE, power in SHARE, bonus in 0.0..=100.0, state,
 });
@@ -105,7 +106,7 @@ impl ShieldVolume {
         Self {
             sub_level_id,
             local_center: safe_center,
-            body: ShieldBody::ball(safe_rad),
+            half: Vec3::splat(safe_rad),
             field_type: ShieldFieldType::BalancedHex,
             integrity: safe_max,
             max_integrity: safe_max,
@@ -297,7 +298,7 @@ impl ShieldVolume {
             return None;
         }
         let middle = self.local_center.as_dvec3();
-        let (share, outward) = self.body.entry(from.as_dvec3() - middle, to.as_dvec3() - middle)?;
+        let (share, outward) = shield_oval::entry(self.half, from.as_dvec3() - middle, to.as_dvec3() - middle)?;
         Some((share as f32, outward))
     }
 }

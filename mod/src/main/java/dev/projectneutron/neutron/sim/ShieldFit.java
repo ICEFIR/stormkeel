@@ -1,28 +1,20 @@
 package dev.projectneutron.neutron.sim;
 
-import dev.projectneutron.neutron.sim.ShieldBody.Face;
 import net.minecraft.world.phys.Vec3;
 
-import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.List;
 
 /**
- * Finds the body of a shield round a whole ship: a calm oval, or for the dwarves a stone with faces that lie as near as they can.
- * It is worked out once, when the ship is loaded or was built on, never in a tick of a fight.
+ * Finds the calm oval of a shield round a whole ship. It is worked out once, when the ship is loaded or was built on, never in a tick of a fight.
  *
  * <p>Every block is inside, masts and flags as well. The middle lies in the middle of the ship's length and width.
  */
 final class ShieldFit {
     /** So many blocks at least are left between ship and shield. */
-    static final double ROOM_OVAL = 5.0;
-    static final double ROOM_STONE = 3.0;
-    /** An oval is never longer than so many times its width or height, or it would look like a needle. */
+    static final double ROOM = 5.0;
+    /** It is never longer than so many times its width or height, or it would look like a needle. */
     static final double LONGEST = 4.0;
-    /** A stone has six sides and no more than so many cuts. */
-    static final int CUTS = 8;
     private static final int ROUNDS = 100;
-    private static final double[] SLOPES = {0.35, 0.6, 1.0, 1.7, 3.0};
 
     /** The ship as columns of blocks: for each its place, and where its lowest block begins and its highest ends. */
     static final class Outline {
@@ -47,7 +39,7 @@ final class ShieldFit {
     private ShieldFit() {}
 
     /** @param outline must not be empty; counted from where the {@link ShieldBody#middle} is to be counted from */
-    static ShieldBody around(Outline outline, boolean stone) {
+    static ShieldBody around(Outline outline) {
         double[] n = outline.numbers;
         double[] low = {Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY};
         double[] high = {Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY};
@@ -60,7 +52,6 @@ final class ShieldFit {
             high[2] = Math.max(high[2], n[i + 1] + 1.0);
         }
         Vec3 middle = new Vec3(low[0] + high[0], low[1] + high[1], low[2] + high[2]).scale(0.5);
-        Vec3 half = new Vec3(high[0] - low[0], high[1] - low[1], high[2] - low[2]).scale(0.5);
         // Seen from the middle the corners of a column that are farthest out; the two sides of a ship and its two ends count alike.
         double[] corners = new double[outline.size / 4 * 3 * 2];
         for (int i = 0, at = 0; i < outline.size; i += 4) {
@@ -70,10 +61,8 @@ final class ShieldFit {
                 corners[at++] = Math.abs(n[i + 1] + 0.5 - middle.z) + 0.5;
             }
         }
-        return stone ? stone(outline, middle, half) : oval(corners, middle);
+        return oval(corners, middle);
     }
-
-    // --- The oval ---
 
     /** The smallest oval round these corners that is not too long. Only a few of them carry it, so it starts with few and takes up what sticks out. */
     private static ShieldBody oval(double[] corners, Vec3 middle) {
@@ -102,7 +91,7 @@ final class ShieldFit {
             }
             if (most < 1.01 || turn == 60) {
                 double grow = Math.max(1.0, Math.sqrt(most)); // the rest of what sticks out
-                return new ShieldBody(middle.add(0.0, oval[3], 0.0), new Vec3(oval[0], oval[1], oval[2]).scale(grow).add(ROOM_OVAL, ROOM_OVAL, ROOM_OVAL), List.of());
+                return new ShieldBody(middle.add(0.0, oval[3], 0.0), new Vec3(oval[0], oval[1], oval[2]).scale(grow).add(ROOM, ROOM, ROOM));
             }
             some = Arrays.copyOf(some, some.length + 3);
             System.arraycopy(corners, worst, some, some.length - 3, 3);
@@ -174,56 +163,5 @@ final class ShieldFit {
             sum += corners[i] * corners[i];
         }
         return sum;
-    }
-
-    // --- The stone ---
-
-    /** A box with blunt ends: of many slants those stay that save the most air, each moved in until it nearly touches the ship. */
-    private static ShieldBody stone(Outline outline, Vec3 middle, Vec3 half) {
-        List<List<Face>> slants = new ArrayList<>(); // the two sides of a ship are cut alike, her ends each for itself
-        for (double slope : SLOPES) {
-            for (int side = 1; side >= -1; side -= 2) {
-                slants.add(List.of(touching(outline, middle, new Vec3(0, side * slope, 1)), touching(outline, middle, new Vec3(0, side * slope, -1))));
-                slants.add(List.of(touching(outline, middle, new Vec3(side, 0, slope)), touching(outline, middle, new Vec3(side, 0, -slope))));
-                slants.add(List.of(touching(outline, middle, new Vec3(1, side * slope, 0))));
-                slants.add(List.of(touching(outline, middle, new Vec3(-1, side * slope, 0))));
-            }
-        }
-        ShieldBody best = ShieldBody.stone(middle, half.add(ROOM_STONE, ROOM_STONE, ROOM_STONE), List.of());
-        while (true) {
-            ShieldBody next = null;
-            double volume = best.volume();
-            double most = volume * 0.001; // saved by each face
-            for (List<Face> slant : slants) {
-                if (best.cuts().size() + slant.size() <= CUTS) {
-                    List<Face> cuts = new ArrayList<>(best.cuts());
-                    cuts.addAll(slant);
-                    ShieldBody body = ShieldBody.stone(middle, best.half(), cuts);
-                    double saved = (volume - body.volume()) / slant.size();
-                    if (saved > most) {
-                        most = saved;
-                        next = body;
-                    }
-                }
-            }
-            if (next == null) {
-                return best;
-            }
-            best = next;
-        }
-    }
-
-    /** The face that looks this way and touches the ship but for the room. */
-    private static Face touching(Outline outline, Vec3 middle, Vec3 way) {
-        Vec3 out = way.normalize();
-        double[] n = outline.numbers;
-        double most = Double.NEGATIVE_INFINITY;
-        for (int i = 0; i < outline.size; i += 4) {
-            double x = n[i] + (out.x > 0.0 ? 1.0 : 0.0) - middle.x;
-            double z = n[i + 1] + (out.z > 0.0 ? 1.0 : 0.0) - middle.z;
-            double y = (out.y > 0.0 ? n[i + 3] : n[i + 2]) - middle.y;
-            most = Math.max(most, x * out.x + y * out.y + z * out.z);
-        }
-        return new Face(out, most + ROOM_STONE);
     }
 }

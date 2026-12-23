@@ -300,7 +300,7 @@ pub fn simulate_and_pack_battle(ticks: u64) -> PackedScene {
         } else {
             [0.72, 0.40, 1.0, 1.0]
         };
-        scene.push_shield_wireframe(s.local_center, s.body.half, col);
+        scene.push_shield_wireframe(s.local_center, s.half, col);
     }
 
     // Live curving missile trails + missile warhead boxes straight from `world.missiles`

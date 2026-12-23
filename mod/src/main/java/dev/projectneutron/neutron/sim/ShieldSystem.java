@@ -77,7 +77,7 @@ final class ShieldSystem {
     /** From any point of a block to its middle, rounded up. */
     private static final double HALF_DIAGONAL = 0.867;
     /** The most commands one shield needs, and so many are kept free for the end of a batch. */
-    private static final int ROOM = 5 + 1 + ShieldFit.CUTS;
+    private static final int ROOM = 5;
     /** So often it is looked whether a ship was built on. */
     private static final int LOOK_TICKS = 20;
     /** A shot that comes this close may touch a shield, for all that rounding and the ship's own turn can do. */
@@ -101,7 +101,7 @@ final class ShieldSystem {
         final Long2ObjectMap<List<Shield>> bySection = new Long2ObjectOpenHashMap<>();
         /** How the ship moves in this tick; null if it is not loaded. */
         @Nullable ShipMotion motion;
-        /** What {@link Ships.Ship#blocksMark} said when the bodies were made, and at the last look. */
+        /** What {@link Ships.Ship#blocksMark} said when the body was made, and at the last look. */
         long madeFor;
         long lastMark;
         boolean isMade;
@@ -489,7 +489,6 @@ final class ShieldSystem {
             out.body(shield.id, shield.body);
         }
         if (shield.type != type || shield.people != source.people()) {
-            shield.space.isMade &= shield.people == source.people();
             shield.type = type;
             shield.people = source.people();
             stale.add(shield.space.level.dimension());
@@ -502,7 +501,7 @@ final class ShieldSystem {
     }
 
     /**
-     * The shield of a ship goes round all of her, and has the body of the people who made it. Looks now and then whether
+     * The shield of a ship goes round all of her. Looks now and then whether
      * a ship was built on, and makes a new body when nothing has changed since the look before.
      */
     void shapeShips(long tick) {
@@ -533,14 +532,10 @@ final class ShieldSystem {
         if (outline.isEmpty()) {
             return;
         }
-        ShieldBody[] made = new ShieldBody[2];
+        ShieldBody made = ShieldFit.around(outline);
         for (Shield shield : space.shields) {
             if (isRoundShip(shield)) {
-                int kind = shield.source.people() == ShieldPeople.DWARF ? 1 : 0;
-                if (made[kind] == null) {
-                    made[kind] = ShieldFit.around(outline, kind == 1);
-                }
-                ShieldBody body = made[kind].seenFrom(shield.center.subtract(Vec3.atLowerCornerOf(corner)));
+                ShieldBody body = new ShieldBody(made.middle().add(Vec3.atLowerCornerOf(corner)).subtract(shield.center), made.half());
                 if (!body.equals(shield.body)) {
                     shield.body = body;
                     shield.reshaped = true;

@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use crate::abi::*;
 use crate::armor::DamageKind;
 use crate::balance::{ShieldMakerSpec, ShieldRules, ShieldTypeSpec, ShieldsConfig};
-use crate::shield_body::{Cut, ShieldBody, MOST_CUTS, MOST_HALF};
+use crate::shield_oval::{self, MOST_HALF};
 use crate::shield::{ShieldFieldType, ShieldHitResult, ShieldState, ShieldVolume};
 use crate::state_hash::{hashed, must};
 
@@ -190,16 +190,7 @@ impl ShieldBank {
                 }
             }
             CMD_SHIELD_TUNE => self.tune(cmd, batch),
-            CMD_SHIELD_OVAL | CMD_SHIELD_STONE => self.shape(cmd, batch),
-            CMD_SHIELD_CUT => {
-                let (outward, distance) = (cmd.first_pos(), f32::from_bits(cmd.p3));
-                if !(outward.is_normalized() && distance > 0.0 && distance <= 2.0 * MOST_HALF) {
-                    return { batch.refuse_numbers(); true };
-                }
-                if let Some(s) = self.get(cmd.tag).filter(|s| s.volume.body.stone && s.volume.body.cuts.len() < MOST_CUTS) {
-                    s.volume.body.cuts.push(Cut { outward, distance });
-                }
-            }
+            CMD_SHIELD_OVAL => self.shape(cmd, batch),
             CMD_SHIELD_REMOVE => {
                 if let Ok(at) = self.placed.binary_search_by_key(&cmd.tag, |s| s.id) {
                     self.placed.remove(at);
@@ -283,7 +274,7 @@ impl ShieldBank {
         let new = new_volume(volume.sub_level_id, kind, size, batch.config);
         *volume = ShieldVolume {
             local_center: volume.local_center,
-            body: std::mem::replace(&mut volume.body, ShieldBody::ball(0.0)),
+            half: volume.half,
             integrity: rescaled(volume.integrity, volume.max_integrity, new.max_integrity),
             quiet_timer: volume.quiet_timer,
             overload_timer: volume.overload_timer,
@@ -294,7 +285,7 @@ impl ShieldBank {
         };
     }
 
-    /// The body round a whole ship. Nothing else about the shield changes.
+    /// The oval round a whole ship. Nothing else about the shield changes.
     fn shape(&mut self, cmd: &RawCommand, batch: &mut ShieldBatch) {
         let (middle, half) = (cmd.first_pos(), cmd.last_pos());
         if !(middle.is_finite() && middle.abs().max_element() <= 2.0 * MOST_HALF && half.is_finite() && half.min_element() >= 0.5 && half.max_element() <= MOST_HALF) {
@@ -302,7 +293,7 @@ impl ShieldBank {
         }
         let Some(PlacedShield { volume, .. }) = self.get(cmd.tag) else { return };
         volume.local_center = middle;
-        volume.body = ShieldBody { half, stone: cmd.opcode == CMD_SHIELD_STONE, cuts: vec![] };
+        volume.half = half;
     }
 
     /// The one way a block influences shields: how much faster it makes them recharge. It can only help; nothing makes
@@ -390,7 +381,7 @@ impl ShieldBank {
             return batch.refuse_numbers();
         }
         let Some(PlacedShield { volume, .. }) = self.get(cmd.tag) else { return };
-        let Some((gap, point)) = volume.body.away((middle - volume.local_center).as_dvec3()) else { return };
+        let Some((gap, point)) = shield_oval::away(volume.half, (middle - volume.local_center).as_dvec3()) else { return };
         let (gap, point) = (gap as f32, volume.local_center + point);
         if gap < reach {
             self.absorb(cmd.tag, tag, point, 0.0, DamageKind::ExplosiveHe, 0.0, damage * (1.0 - gap / reach), batch);

@@ -104,10 +104,6 @@ pub const CMD_SHOT_PART: u32 = 31;
 pub const CMD_SHOT_HOLD: u32 = 32;
 /// Shield id; middle, half its length along each axis: a smooth oval. Without it a shield is the ball of its maker.
 pub const CMD_SHIELD_OVAL: u32 = 33;
-/// The same numbers for a box. Its cuts follow, [`CMD_SHIELD_CUT`].
-pub const CMD_SHIELD_STONE: u32 = 34;
-/// Shield id; outward direction and distance from the middle of one more flat face.
-pub const CMD_SHIELD_CUT: u32 = 35;
 // Whatever was fired and flies, see `flights.rs`. A batch first says how ships move, then what was found on each way, then
 // what is launched. A place in the world is a block (3 words) and an offset from its corner, so it is exact everywhere.
 /// Space; block, offset: the middle that the ship turns around. Its motion follows.
@@ -563,14 +559,6 @@ impl RawCommand {
 
     pub fn shield_oval(id: u32, middle: glam::Vec3, half: glam::Vec3) -> Self {
         Self::with(CMD_SHIELD_OVAL, id, Self::vectors(middle, half))
-    }
-
-    pub fn shield_stone(id: u32, middle: glam::Vec3, half: glam::Vec3) -> Self {
-        Self::with(CMD_SHIELD_STONE, id, Self::vectors(middle, half))
-    }
-
-    pub fn shield_cut(id: u32, outward: glam::Vec3, distance: f32) -> Self {
-        Self::with(CMD_SHIELD_CUT, id, Self::vectors(outward, glam::Vec3::X * distance))
     }
 
     pub fn shot_part(from: f32, to: f32) -> Self {

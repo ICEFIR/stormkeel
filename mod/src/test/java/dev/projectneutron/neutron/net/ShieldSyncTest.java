@@ -194,7 +194,7 @@ class ShieldSyncTest {
         FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
         NeutronShieldsPayload.encode(buf, new NeutronShieldsPayload(true, List.of(3), List.of(new Dome(5, 6L, new BlockPos(1, -2, 16_777_217), ShieldBody.ball(7.5), 2, ShieldPeople.DWARF, 32)),
             List.of(new NeutronShieldsPayload.Strength(4, BROKEN)), List.of(Hit.of(5, new Vec3(0, -2, 0)))));
-        assertEquals("01" + "0100000003" + "01000000050000000000000006" + "00000001fffffffe01000001" + "0040f00000" + "3220" + "0100000004ff" + "0100000005008100", ByteBufUtil.hexDump(buf));
+        assertEquals("01" + "0100000003" + "01000000050000000000000006" + "00000001fffffffe01000001" + "0140f00000" + "3220" + "0100000004ff" + "0100000005008100", ByteBufUtil.hexDump(buf));
 
         // What version 7 sent for a player without news of hits. It ends before the number of hits.
         FriendlyByteBuf old = new FriendlyByteBuf(Unpooled.wrappedBuffer(ByteBufUtil.decodeHexDump("01000000")));
@@ -212,9 +212,9 @@ class ShieldSyncTest {
     /** The body of a ship's shield comes over as it was, and its size counts for how much fits. */
     @Test
     void everyKindOfBodyArrives() {
-        ShieldBody oval = new ShieldBody(new Vec3(12.5, -3.0, 0.5), new Vec3(187.0, 50.5, 99.5), List.of());
-        ShieldBody stone = ShieldBody.stone(new Vec3(1.0, 2.0, 3.0), new Vec3(86.0, 26.5, 39.0), List.of(new ShieldBody.Face(new Vec3(1.0, 0.0, 0.0), 80.0), new ShieldBody.Face(new Vec3(0.0, 1.0, 0.0), 20.0)));
-        List<Dome> domes = List.of(new Dome(1, 7L, BlockPos.ZERO, oval, 0, ShieldPeople.FAE, 32), new Dome(2, 8L, BlockPos.ZERO, stone, 0, ShieldPeople.DWARF, 32), new Dome(3, 0L, BlockPos.ZERO, ShieldBody.ball(7.5), 0, ShieldPeople.PLAIN, 32));
+        ShieldBody oval = new ShieldBody(new Vec3(12.5, -3.0, 0.5), new Vec3(187.0, 50.5, 99.5));
+        ShieldBody other = new ShieldBody(new Vec3(1.0, 2.0, 3.0), new Vec3(86.0, 26.5, 39.0));
+        List<Dome> domes = List.of(new Dome(1, 7L, BlockPos.ZERO, oval, 0, ShieldPeople.FAE, 32), new Dome(2, 8L, BlockPos.ZERO, other, 0, ShieldPeople.DWARF, 32), new Dome(3, 0L, BlockPos.ZERO, ShieldBody.ball(7.5), 0, ShieldPeople.PLAIN, 32));
         NeutronShieldsPayload payload = new NeutronShieldsPayload(true, List.of(), domes, List.of(), List.of());
         FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
         NeutronShieldsPayload.encode(buf, payload);

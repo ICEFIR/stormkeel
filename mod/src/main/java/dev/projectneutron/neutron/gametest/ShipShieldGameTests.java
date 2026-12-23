@@ -10,8 +10,6 @@ import com.simibubi.create.AllBlocks;
 import com.simibubi.create.content.contraptions.bearing.MechanicalBearingBlock;
 import com.simibubi.create.content.contraptions.bearing.MechanicalBearingBlockEntity;
 import dev.projectneutron.neutron.Neutron;
-import dev.projectneutron.neutron.block.ShieldPeople;
-import dev.projectneutron.neutron.block.ShieldProjectorBlockEntity;
 import dev.projectneutron.neutron.compat.Ships;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import dev.projectneutron.neutron.module.ModuleFootEntity;
@@ -53,10 +51,6 @@ public final class ShipShieldGameTests {
         return launch(helper, at);
     }
 
-    private static ShieldProjectorBlockEntity projector(ServerLevel level, ServerSubLevel ship) {
-        return (ShieldProjectorBlockEntity) level.getBlockEntity(ship.getPlot().getCenterBlock().above(3));
-    }
-
     /** The one shield near the projector that is no ball, or null. */
     private static ShieldBody body(ServerLevel level, ServerSubLevel ship) {
         Vec3 there = SubLevelAdapter.outOfPlot(level, Vec3.atCenterOf(ship.getPlot().getCenterBlock().above(3)));
@@ -96,7 +90,7 @@ public final class ShipShieldGameTests {
         helper.startSequence().thenExecute(() -> ship[0] = ship(helper, side(helper), 9)).thenExecuteAfter(3, () -> {
             BlockPos middle = ship[0].getPlot().getCenterBlock();
             before[0] = body(level, ship[0]);
-            helper.assertTrue(before[0] != null && !before[0].isStone(), "it must be an oval, not " + before[0]);
+            helper.assertTrue(before[0] != null, "it must be no ball, but there is " + before[0]);
             for (int x = -9; x <= 9; x++) {
                 helper.assertTrue(holds(before[0], middle.offset(x, 0, 0), middle.above(3)), "the floor must be inside at " + x);
             }
@@ -109,11 +103,6 @@ public final class ShipShieldGameTests {
             ShieldBody longer = body(level, ship[0]);
             helper.assertTrue(holds(longer, middle.offset(14, 0, 0), middle.above(3)) && longer.half().x > before[0].half().x, "it must grow with her: " + before[0] + ", then " + longer);
             helper.assertTrue(Math.abs(longer.middle().x - 2.5) < 1.0e-6, "its middle must be hers again, not at " + longer.middle());
-            projector(level, ship[0]).setPeople(ShieldPeople.DWARF);
-        }).thenExecuteAfter(3, () -> {
-            ShieldBody stone = body(level, ship[0]);
-            helper.assertTrue(stone.isStone(), "a dwarven one must be a stone, not " + stone);
-            helper.assertTrue(holds(stone, ship[0].getPlot().getCenterBlock().offset(14, 0, 0), ship[0].getPlot().getCenterBlock().above(3)), "it must hold her as well");
         }).thenSucceed();
     }
 

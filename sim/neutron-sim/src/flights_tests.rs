@@ -647,7 +647,7 @@ fn a_real_shield_stops_a_round() {
             // The next look ends this one in the middle of the batch.
             commands.push(RawCommand::look(SlotHandle::INVALID, 1.0, false));
             let (facts, next) = step(&mut w, &commands);
-            let radius = w.shields.placed[0].volume.body.half.x;
+            let radius = w.shields.placed[0].volume.half.x;
             for hit in facts.iter().filter(|f| f.opcode == EVT_SHIELD_HIT && f.primary_u64 >> 35 & 1 == 1) {
                 let entered = (from.lerp(to, f32::from_bits(hit.d))).length();
                 assert!((entered - radius).abs() < 0.05, "it is told where it came in: {entered} of {radius}");

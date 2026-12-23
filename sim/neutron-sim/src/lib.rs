@@ -25,7 +25,7 @@ pub mod politics;
 pub mod relief;
 pub mod shield;
 pub mod shield_bank;
-pub mod shield_body;
+pub mod shield_oval;
 pub mod ship_csp;
 pub mod ship_graph;
 pub mod ship_router;

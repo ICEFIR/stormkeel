@@ -54,7 +54,7 @@ public record NeutronShieldsPayload(boolean reset, List<Integer> gone, List<Dome
         }
 
         public int wireBytes() {
-            return DOME_BYTES + (body.isBall() ? 4 : 24 + 16 * body.cuts().size());
+            return DOME_BYTES + (body.isBall() ? 4 : 24);
         }
 
         public Dome withStep(int newStep) {
@@ -155,40 +155,22 @@ public record NeutronShieldsPayload(boolean reset, List<Integer> gone, List<Dome
         return new NeutronShieldsPayload(reset, gone, placed, told, hits);
     }
 
-    /** What kind it is: 0 a ball, 1 an oval, from 2 on a stone with so many cuts. */
     private static void writeBody(FriendlyByteBuf buf, ShieldBody body) {
         if (body.isBall()) {
-            buf.writeByte(0);
+            buf.writeBoolean(true);
             buf.writeFloat((float) body.half().x);
             return;
         }
-        buf.writeByte(body.isStone() ? 2 + body.cuts().size() : 1);
+        buf.writeBoolean(false);
         write(buf, body.middle());
         write(buf, body.half());
-        for (ShieldBody.Face cut : body.cuts()) {
-            write(buf, cut.outward());
-            buf.writeFloat((float) cut.distance());
-        }
     }
 
     private static ShieldBody readBody(FriendlyByteBuf buf) {
-        int kind = buf.readUnsignedByte();
-        if (kind == 0) {
+        if (buf.readBoolean()) {
             return ShieldBody.ball(sound(buf.readFloat(), 1.0f, 64.0f));
         }
-        if (kind > 2 + ShieldBody.MOST_CUTS) {
-            throw new IllegalArgumentException("Unknown body of a shield: " + kind);
-        }
-        Vec3 middle = read(buf, -MOST_HALF, MOST_HALF);
-        Vec3 half = read(buf, 1.0f, MOST_HALF);
-        if (kind == 1) {
-            return new ShieldBody(middle, half, List.of());
-        }
-        List<ShieldBody.Face> cuts = new ArrayList<>(kind - 2);
-        for (int i = 2; i < kind; i++) {
-            cuts.add(new ShieldBody.Face(read(buf, -1.0f, 1.0f).normalize(), sound(buf.readFloat(), 0.5f, 2.0f * MOST_HALF)));
-        }
-        return ShieldBody.stone(middle, half, cuts);
+        return new ShieldBody(read(buf, -MOST_HALF, MOST_HALF), read(buf, 1.0f, MOST_HALF));
     }
 
     private static void write(FriendlyByteBuf buf, Vec3 value) {

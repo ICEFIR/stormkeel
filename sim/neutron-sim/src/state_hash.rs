@@ -350,7 +350,6 @@ pub(crate) mod tests {
     use crate::politics::{EmpireId, PowerBlocId};
     use crate::shield::{ShieldFieldType, ShieldState, ShieldVolume};
     use crate::shield_bank::ShieldHelper;
-    use crate::shield_body::Cut;
     use crate::ship_graph::{LinkKind, ShipSubsystemGraph, SubsystemKind};
     use crate::world_graph::{ContractKind, SettlementTier};
     use crate::WorldSim;
@@ -383,7 +382,6 @@ pub(crate) mod tests {
         crate::great_works::tests::start_building(&mut w.macro_world);
         crate::relief::tests::send_relief(&mut w.macro_world);
         w.shields.add(ShieldVolume::new(1, Vec3::ZERO, 8.0, 250.0));
-        w.shields.placed[0].volume.body.cuts.push(Cut { outward: Vec3::Y, distance: 6.0 });
         w.shields.helpers.push(ShieldHelper { id: 1, space: 1, block: [0; 3], bonus: 0.5 });
         w.fluid_vessels
             .push(FluidVessel::new(1, FluidKind::Honey, 6.0, 0.75));
@@ -422,11 +420,7 @@ pub(crate) mod tests {
             w.shields.helpers[0].bonus += 0.1;
             w.shields.placed[0].volume.sub_level_id += 1;
             w.shields.placed[0].volume.local_center.y = 1.0;
-            w.shields.placed[0].volume.body.half.z += 1.0;
-            w.shields.placed[0].volume.body.stone ^= true;
-            w.shields.placed[0].volume.body.cuts.clear();
-            w.shields.placed[0].volume.body.cuts[0].outward.y -= 0.1;
-            w.shields.placed[0].volume.body.cuts[0].distance += 1.0;
+            w.shields.placed[0].volume.half.z += 1.0;
             w.shields.placed[0].volume.field_type = other(w.shields.placed[0].volume.field_type, [ShieldFieldType::BalancedHex, ShieldFieldType::FaradayWard]);
             w.shields.placed[0].volume.integrity -= 1.0;
             w.shields.placed[0].volume.max_integrity += 1.0;
