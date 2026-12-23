@@ -59,6 +59,12 @@ impl<T: Digested> Digested for [T] {
     }
 }
 
+impl<T: Digested> Digested for Box<T> {
+    fn digest(&self, d: &mut Digest) {
+        (**self).digest(d);
+    }
+}
+
 impl<T: Digested> Digested for Vec<T> {
     fn digest(&self, d: &mut Digest) {
         self[..].digest(d);

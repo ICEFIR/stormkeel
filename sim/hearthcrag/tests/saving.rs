@@ -20,7 +20,7 @@ fn dice(seed: u64) -> impl FnMut(usize) -> usize {
 /// has to change, so does the version of the record.
 #[test]
 fn the_mark_of_a_block_is_fixed() {
-    assert_eq!(hearthcrag::record::VERSION, 6);
+    assert_eq!(hearthcrag::record::VERSION, 7);
     for (key, at, mark) in [
         (0, [0, 0, 0], 0x2382_75bc_38fc_be91),
         (1, [1, 0, 0], 0xd515_9b73_432a_2795),
@@ -180,6 +180,7 @@ fn a_save_while_parts_wait_changes_nothing() {
             at: DVec3::splat(3.0),
             on: [3; 3],
             kg: 5e4,
+            own: [0.0; 6]
         }));
         body.engines = [[4, 2, 6], [35, 2, 6]]
             .map(|at| Engine {

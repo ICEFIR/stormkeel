@@ -270,6 +270,7 @@ fn an_old_position_with_a_new_balance_is_a_new_place() {
         at: DVec3::new(2.0, 1.0, 2.0),
         on: [1, 1, 1],
         kg: 1e7,
+        own: [0.0; 6],
     };
     assert!(b.set_load(load));
     b.pos = home;
@@ -323,6 +324,7 @@ fn memory_of_the_ground_is_never_wrong() {
                             at: DVec3::new(3.0, at.abs(), 3.0),
                             on: [3, 2, 3],
                             kg: 1e6,
+                            own: [0.0; 6],
                         })),
                         // The whole floor, or a layer on top of it, comes or goes.
                         4 => {

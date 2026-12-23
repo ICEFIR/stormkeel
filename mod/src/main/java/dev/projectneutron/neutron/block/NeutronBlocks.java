@@ -1,12 +1,18 @@
 package dev.projectneutron.neutron.block;
 
 import dev.projectneutron.neutron.NeutronMod;
+import dev.projectneutron.neutron.module.ModuleBodyBlock;
+import dev.projectneutron.neutron.module.ModuleBodyEntity;
+import dev.projectneutron.neutron.module.ModuleFootBlock;
+import dev.projectneutron.neutron.module.ModuleFootEntity;
+import dev.projectneutron.neutron.module.ModulePartBlock;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.material.MapColor;
+import net.minecraft.world.level.material.PushReaction;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.registries.DeferredBlock;
 import net.neoforged.neoforge.registries.DeferredRegister;
@@ -60,6 +66,27 @@ public final class NeutronBlocks {
             .lightLevel(s -> 12))
     );
 
+    // Modules that players build: a foot, what grows on it, and the invisible body of both.
+    public static final DeferredBlock<ModuleFootBlock> FAE_FOOT = BLOCKS.register(
+        "fae_foot",
+        () -> new ModuleFootBlock(metalProps(MapColor.GOLD, 4.0f, 10.0f).pushReaction(PushReaction.BLOCK))
+    );
+
+    public static final DeferredBlock<ModulePartBlock> FIORWING_ROW = BLOCKS.register(
+        "fiorwing_row",
+        () -> new ModulePartBlock(ceramicProps())
+    );
+
+    public static final DeferredBlock<ModulePartBlock> FIORWING_TIP = BLOCKS.register(
+        "fiorwing_tip",
+        () -> new ModulePartBlock(ceramicProps())
+    );
+
+    public static final DeferredBlock<ModuleBodyBlock> MODULE_BODY = BLOCKS.register(
+        "module_body",
+        () -> new ModuleBodyBlock(ceramicProps().dynamicShape().noLootTable().pushReaction(PushReaction.BLOCK))
+    );
+
     private static final DeferredRegister<BlockEntityType<?>> BLOCK_ENTITIES =
         DeferredRegister.create(Registries.BLOCK_ENTITY_TYPE, NeutronMod.MOD_ID);
 
@@ -75,12 +102,32 @@ public final class NeutronBlocks {
             () -> BlockEntityType.Builder.of(ViscousTurbineBlockEntity::new, VISCOUS_TURBINE.get()).build(null)
         );
 
+    public static final Supplier<BlockEntityType<ModuleFootEntity>> MODULE_FOOT_ENTITY =
+        BLOCK_ENTITIES.register(
+            "module_foot",
+            () -> BlockEntityType.Builder.of(ModuleFootEntity::new, FAE_FOOT.get()).build(null)
+        );
+
+    public static final Supplier<BlockEntityType<ModuleBodyEntity>> MODULE_BODY_ENTITY =
+        BLOCK_ENTITIES.register(
+            "module_body",
+            () -> BlockEntityType.Builder.of(ModuleBodyEntity::new, MODULE_BODY.get()).build(null)
+        );
+
     private NeutronBlocks() {}
 
     public static void register(IEventBus modEventBus) {
         BuildingBlocks.load();
         BLOCKS.register(modEventBus);
         BLOCK_ENTITIES.register(modEventBus);
+    }
+
+    private static BlockBehaviour.Properties ceramicProps() {
+        return BlockBehaviour.Properties.of()
+            .mapColor(MapColor.TERRACOTTA_WHITE)
+            .strength(2.0f, 8.0f)
+            .noOcclusion()
+            .sound(SoundType.CALCITE);
     }
 
     private static BlockBehaviour.Properties metalProps(MapColor color, float destroyTime, float explosionResistance) {
