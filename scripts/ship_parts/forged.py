@@ -22,7 +22,7 @@ class Joined(NamedTuple):
 
 
 JOINED = {"forged_steel": Joined("steel"), "steel_hoop": Joined("steel hoop", True), "brass_hoop": Joined("brass hoop", True), "cog_crest": Joined("steel"),
-          "forged_brass": Joined("brass"), "forged_bronze": Joined("bronze"), "brass_strake": Joined("strake"), "steel_strake": Joined("steel strake")}
+          "forged_brass": Joined("brass"), "forged_bronze": Joined("bronze"), "forged_dark_brass": Joined("dark brass"), "brass_strake": Joined("strake"), "steel_strake": Joined("steel strake"), "dark_brass_strake": Joined("dark strake"), "bolted_steel": Joined("steel")}
 
 
 def tile(kind: str, look: str, joined: int) -> Tile:
@@ -97,7 +97,7 @@ def crest_cells(x: int, r: int):
         yield (x + column, half - 1 - row, r - 1), f"cog_crest {n} up", None
 
 
-FORGE = {"steel": "forged_steel plain", "plate": "forged_brass", "bright": "forged_brass", "aged": "forged_bronze"}
+FORGE = {"steel": "forged_steel plain", "plate": "forged_brass", "bright": "forged_brass", "aged": "forged_dark_brass", "old_copper": "forged_dark_brass"}
 
 
 def forge(blocks) -> None:
@@ -127,22 +127,47 @@ def uneven(barrel, sections: list) -> None:
             barrel.cells[x, y, z] = b._replace(kind=colour[min(max(x + (0, 1, -1, 2, -2)[3 * plate % 5], reach[x][0]), reach[x][1])])
 
 
-def planks(blocks, long: int = 9, least: int = 3) -> None:
-    """Turns the brass and the steel of a hull into planks that lie level; their ends are staggered from row to row. Brass frames and bosses, which
-    are shorter than `least`, stay as they are."""
-    for old, new in (("plate", "brass_strake"), ("steel", "steel_strake")):
-        whole = {c for c, b in blocks.cells.items() if b.shape == "cube" and b.kind == old}
-        run = dict.fromkeys(whole, 0)
-        for step in ((1, 0, 0), (0, 1, 0)):
-            for start in whole:
-                if _add(start, step, -1) in whole:
-                    continue
-                row = [start]
-                while (after := _add(row[-1], step)) in whole:
-                    row.append(after)
-                for c in row:
-                    run[c] = max(run[c], len(row))
-        for x, y, z in whole:
-            if old == "plate" and run[x, y, z] < least:
+def bolt(blocks, places) -> None:
+    """A bolt head on each of these blocks of steel."""
+    for c in places:
+        if c in blocks.cells and blocks.cells[c].kind.startswith("forged_steel"):
+            blocks.cells[c] = blocks.cells[c]._replace(kind="bolted_steel")
+
+
+def _runs(look: dict) -> dict:
+    """How far one look goes on through each cell, along x, y and z."""
+    run = {c: [0, 0, 0] for c in look}
+    for axis, step in enumerate(((1, 0, 0), (0, 1, 0), (0, 0, 1))):
+        for start, kind in look.items():
+            if look.get(_add(start, step, -1)) == kind:
                 continue
-            blocks.cells[x, y, z] = blocks.cells[x, y, z]._replace(kind=f"{new} {'butt' if (x + y + 4 * (z % 5) + 2 * (z // 5)) % long == 0 else 'run'}")
+            row = [start]
+            while look.get(after := _add(row[-1], step)) == kind:
+                row.append(after)
+            for c in row:
+                run[c][axis] = len(row)
+    return run
+
+
+def planks(blocks, long: int = 9, least: int = 3, level_only: tuple = ()) -> None:
+    """Turns the metal of what stands into planks that join nothing. They lie level, and stand upright only where the metal is more than twice as
+    high as it is long; their ends are staggered from row to row. `level_only`: planks that never stand upright. Brass frames and bosses that are
+    shorter than `least` every way stay as they are. Pipes are dark steel with brass collars across them."""
+    new = {"plate": "brass_strake", "bright": "brass_strake", "steel": "steel_strake", "aged": "dark_brass_strake"}
+    look = {c: new[b.kind] for c, b in blocks.cells.items() if b.shape == "cube" and b.kind in new}
+    run = _runs(look)
+    small = {c for c, kind in look.items() if kind == "brass_strake" and max(run[c]) < least}
+    for c, (x, y, z) in _runs({c: "pipe" for c, b in blocks.cells.items() if b.shape == "cube" and b.kind == "old_copper"}).items():
+        ways = sorted(((x, c[0] % 8 == 0), (y, max(c[1], -c[1] - 1) % 8 == 0), (z, c[2] % 8 == 7)))   # alike on both sides of the ship
+        look[c] = "brass_strake" if ways[2][0] > 2 * ways[1][0] and ways[2][1] else "steel_strake"
+    run = _runs(look)
+    for (x, y, z), kind in look.items():
+        if (x, y, z) in small:
+            continue
+        a, b, up = run[x, y, z]
+        level = max(a, b)
+        if up > 2 * level and kind not in level_only:
+            turn = "up_butt" if up > long and (z + 4 * ((x + y) % 5)) % long == 0 else "up_run"
+        else:
+            turn = "butt" if level >= 6 and (x + y + 4 * (z % 5) + 2 * (z // 5)) % long == 0 else "run"
+        blocks.cells[x, y, z] = blocks.cells[x, y, z]._replace(kind=f"{kind} {turn}")

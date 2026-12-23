@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "building",
+  "ingredients": [
+    {
+      "item": "neutron:elorgarland"
+    },
+    {
+      "item": "neutron:elorgarland"
+    },
+    {
+      "item": "minecraft:gold_nugget"
+    }
+  ],
+  "result": {
+    "id": "neutron:fae_wreath",
+    "count": 1
+  }
+}

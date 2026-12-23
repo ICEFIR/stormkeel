@@ -1,0 +1,220 @@
+{
+  "multipart": [
+    {
+      "when": {
+        "size": "large",
+        "place": "hanging"
+      },
+      "apply": [
+        {
+          "model": "neutron:block/alenbark_leaves_large"
+        },
+        {
+          "model": "neutron:block/alenbark_leaves_large",
+          "y": 90
+        },
+        {
+          "model": "neutron:block/alenbark_leaves_large",
+          "y": 180
+        },
+        {
+          "model": "neutron:block/alenbark_leaves_large",
+          "y": 270
+        }
+      ]
+    },
+    {
+      "when": {
+        "size": "large",
+        "place": "raised"
+      },
+      "apply": [
+        {
+          "model": "neutron:block/alenbark_leaves_large_raised"
+        },
+        {
+          "model": "neutron:block/alenbark_leaves_large_raised",
+          "y": 90
+        },
+        {
+          "model": "neutron:block/alenbark_leaves_large_raised",
+          "y": 180
+        },
+        {
+          "model": "neutron:block/alenbark_leaves_large_raised",
+          "y": 270
+        }
+      ]
+    },
+    {
+      "when": {
+        "size": "large",
+        "place": "seated"
+      },
+      "apply": [
+        {
+          "model": "neutron:block/alenbark_leaves_large_seated"
+        },
+        {
+          "model": "neutron:block/alenbark_leaves_large_seated",
+          "y": 90
+        },
+        {
+          "model": "neutron:block/alenbark_leaves_large_seated",
+          "y": 180
+        },
+        {
+          "model": "neutron:block/alenbark_leaves_large_seated",
+          "y": 270
+        }
+      ]
+    },
+    {
+      "when": {
+        "size": "small",
+        "place": "hanging"
+      },
+      "apply": [
+        {
+          "model": "neutron:block/alenbark_leaves_small"
+        },
+        {
+          "model": "neutron:block/alenbark_leaves_small",
+          "y": 90
+        },
+        {
+          "model": "neutron:block/alenbark_leaves_small",
+          "y": 180
+        },
+        {
+          "model": "neutron:block/alenbark_leaves_small",
+          "y": 270
+        }
+      ]
+    },
+    {
+      "when": {
+        "size": "small",
+        "place": "raised"
+      },
+      "apply": [
+        {
+          "model": "neutron:block/alenbark_leaves_small_raised"
+        },
+        {
+          "model": "neutron:block/alenbark_leaves_small_raised",
+          "y": 90
+        },
+        {
+          "model": "neutron:block/alenbark_leaves_small_raised",
+          "y": 180
+        },
+        {
+          "model": "neutron:block/alenbark_leaves_small_raised",
+          "y": 270
+        }
+      ]
+    },
+    {
+      "when": {
+        "size": "small",
+        "place": "seated"
+      },
+      "apply": [
+        {
+          "model": "neutron:block/alenbark_leaves_small_seated"
+        },
+        {
+          "model": "neutron:block/alenbark_leaves_small_seated",
+          "y": 90
+        },
+        {
+          "model": "neutron:block/alenbark_leaves_small_seated",
+          "y": 180
+        },
+        {
+          "model": "neutron:block/alenbark_leaves_small_seated",
+          "y": 270
+        }
+      ]
+    },
+    {
+      "when": {
+        "place": "hanging",
+        "north": "true"
+      },
+      "apply": {
+        "model": "neutron:block/alenbark_leaves_arm"
+      }
+    },
+    {
+      "when": {
+        "place": "hanging",
+        "east": "true"
+      },
+      "apply": {
+        "model": "neutron:block/alenbark_leaves_arm",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "place": "hanging",
+        "south": "true"
+      },
+      "apply": {
+        "model": "neutron:block/alenbark_leaves_arm",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "place": "hanging",
+        "west": "true"
+      },
+      "apply": {
+        "model": "neutron:block/alenbark_leaves_arm",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "place": "raised",
+        "north": "true"
+      },
+      "apply": {
+        "model": "neutron:block/alenbark_leaves_arm_high"
+      }
+    },
+    {
+      "when": {
+        "place": "raised",
+        "east": "true"
+      },
+      "apply": {
+        "model": "neutron:block/alenbark_leaves_arm_high",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "place": "raised",
+        "south": "true"
+      },
+      "apply": {
+        "model": "neutron:block/alenbark_leaves_arm_high",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "place": "raised",
+        "west": "true"
+      },
+      "apply": {
+        "model": "neutron:block/alenbark_leaves_arm_high",
+        "y": 270
+      }
+    }
+  ]
+}

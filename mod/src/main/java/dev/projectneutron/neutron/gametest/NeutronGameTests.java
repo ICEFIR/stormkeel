@@ -54,6 +54,7 @@ public final class NeutronGameTests {
         event.register(ModuleGameTests.class);
         event.register(MachineMovesGameTests.class);
         event.register(PlateGameTests.class);
+        event.register(ShipSaveGameTests.class);
     }
 
     @GameTest(template = "empty")

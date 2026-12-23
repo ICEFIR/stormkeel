@@ -1,0 +1,10 @@
+{
+  "variants": {
+    "tip=true": {
+      "model": "neutron:block/sorelume_lilac"
+    },
+    "tip=false": {
+      "model": "neutron:block/sorelume_lilac_strand"
+    }
+  }
+}

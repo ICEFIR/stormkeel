@@ -22,6 +22,8 @@ from pathlib import Path
 from typing import Any
 
 import building_blocks
+import fae_decor
+import fae_flora
 import faction_blocks
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -1160,6 +1162,8 @@ def generate_all(root: Path) -> None:
         lpath.parent.mkdir(parents=True, exist_ok=True)
         lpath.write_text(json.dumps(named, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     write_building_blocks(root)
+    fae_flora.write(root)
+    fae_decor.write(root)
 
     write_preview_atlas(textures, root / "docs" / "assets" / "concept" / "texture-atlas-preview.png")
     write_isometric_models_preview(models, textures, root / "docs" / "assets" / "concept" / "models-3d-preview.png")
@@ -1211,6 +1215,8 @@ def check_all(root: Path) -> list[str]:
                     errors.append(f"{model_file.relative_to(root)} texture `{key}`: missing `{tex_ref}`")
 
     errors += check_building_blocks(root)
+    errors += fae_flora.check(root)
+    errors += fae_decor.check(root)
 
     # 4. Verify every Blockbench mockup parses cleanly with valid cube elements and texture refs
     bb_files = sorted(bb_dir.glob("*.bbmodel")) if bb_dir.is_dir() else []

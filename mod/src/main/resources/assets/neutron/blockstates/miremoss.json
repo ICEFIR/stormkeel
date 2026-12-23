@@ -1,0 +1,21 @@
+{
+  "variants": {
+    "": [
+      {
+        "model": "neutron:block/miremoss"
+      },
+      {
+        "model": "neutron:block/miremoss",
+        "y": 90
+      },
+      {
+        "model": "neutron:block/miremoss",
+        "y": 180
+      },
+      {
+        "model": "neutron:block/miremoss",
+        "y": 270
+      }
+    ]
+  }
+}
