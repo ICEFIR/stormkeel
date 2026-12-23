@@ -38,7 +38,7 @@ import org.jetbrains.annotations.Nullable;
 public abstract class Fitting extends Block implements SimpleWaterloggedBlock {
     public static final BooleanProperty WATERLOGGED = BlockStateProperties.WATERLOGGED;
 
-    private Fitting(Properties properties) {
+    Fitting(Properties properties) {
         super(properties);
         registerDefaultState(defaultBlockState().setValue(WATERLOGGED, false));
     }

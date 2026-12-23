@@ -1,0 +1,49 @@
+{
+  "variants": {
+    "facing=north,sunk=0": {
+      "model": "neutron:block/kettle_0"
+    },
+    "facing=north,sunk=1": {
+      "model": "neutron:block/kettle_1"
+    },
+    "facing=north,sunk=2": {
+      "model": "neutron:block/kettle_2"
+    },
+    "facing=east,sunk=0": {
+      "model": "neutron:block/kettle_0",
+      "y": 90
+    },
+    "facing=east,sunk=1": {
+      "model": "neutron:block/kettle_1",
+      "y": 90
+    },
+    "facing=east,sunk=2": {
+      "model": "neutron:block/kettle_2",
+      "y": 90
+    },
+    "facing=south,sunk=0": {
+      "model": "neutron:block/kettle_0",
+      "y": 180
+    },
+    "facing=south,sunk=1": {
+      "model": "neutron:block/kettle_1",
+      "y": 180
+    },
+    "facing=south,sunk=2": {
+      "model": "neutron:block/kettle_2",
+      "y": 180
+    },
+    "facing=west,sunk=0": {
+      "model": "neutron:block/kettle_0",
+      "y": 270
+    },
+    "facing=west,sunk=1": {
+      "model": "neutron:block/kettle_1",
+      "y": 270
+    },
+    "facing=west,sunk=2": {
+      "model": "neutron:block/kettle_2",
+      "y": 270
+    }
+  }
+}

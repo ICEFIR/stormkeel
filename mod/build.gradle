@@ -126,6 +126,11 @@ tasks.withType(ProcessResources).configureEach {
         expand replaceProperties
     }
 
+    // The numbers of shields that the game itself needs. Rust has the same file built in.
+    from(rootProject.file('../config/balance/shields.toml')) {
+        into 'neutron/balance'
+    }
+
     // Bundle host-built Rust native library into META-INF/natives/<platform>/ when available.
     def osName = System.getProperty('os.name').toLowerCase(Locale.ROOT)
     def osArch = System.getProperty('os.arch').toLowerCase(Locale.ROOT)
@@ -149,6 +154,7 @@ tasks.named('test', Test) {
     // Allow local dev & CI unit tests to load the host-built Rust FFI cdylib directly.
     def nativeDir = rootProject.file('../sim/target/release')
     systemProperty 'neutron.native.dir', nativeDir.absolutePath
-    // More rounds of the wings' random test: -PwingSeeds=1000:2000
+    systemProperty 'neutron.plate.rules', rootProject.file('../scripts/tests/plate_rules.json').absolutePath
+    // More rounds of the random tests of wings and plates: -PwingSeeds=1000:2000
     systemProperty 'neutron.wing.seeds', findProperty('wingSeeds') ?: '0:24'
 }

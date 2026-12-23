@@ -1,0 +1,28 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "neutron:block/tool_board"
+    },
+    "facing=east": {
+      "model": "neutron:block/tool_board",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "neutron:block/tool_board",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "neutron:block/tool_board",
+      "y": 270
+    },
+    "facing=down": {
+      "model": "neutron:block/tool_board",
+      "x": 90
+    },
+    "facing=up": {
+      "model": "neutron:block/tool_board",
+      "x": 270,
+      "y": 180
+    }
+  }
+}

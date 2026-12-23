@@ -1,4 +1,5 @@
 """Minecraft copies of one checkout stay apart. Uses a fake Gradle and a fake Java, so no game starts."""
+import contextlib
 import fcntl
 import gzip
 import hashlib
@@ -435,8 +436,9 @@ class MinecraftCopyTest(unittest.TestCase):
         self.refused("in use by another copy", "gameTestServer", MINECRAFT_PORT=P[1])
         self.assertTrue((folder / "said.json").exists() and world.is_dir())
         os.kill(pid, signal.SIGKILL)
-        while Path(f"/proc/{pid}").exists() and "State:\tZ" not in Path(f"/proc/{pid}/status").read_text():
-            time.sleep(0.02)
+        with contextlib.suppress(OSError):  # it may be gone between one look and the next
+            while "State:\tZ" not in Path(f"/proc/{pid}/status").read_text():
+                time.sleep(0.02)
         again = self.start("gameTestServer", MINECRAFT_PORT=P[1], TESTS="2", CODE="0")
         self.assertEqual(again.wait(30), 0)
         self.assertFalse(world.exists())  # what the killed run left in memory is gone too
