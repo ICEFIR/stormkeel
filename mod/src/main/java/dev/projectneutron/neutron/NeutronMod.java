@@ -19,6 +19,7 @@ import dev.projectneutron.neutron.module.MachineFeet;
 import dev.projectneutron.neutron.module.MachineGuns;
 import dev.projectneutron.neutron.module.MachineManners;
 import dev.projectneutron.neutron.module.MachinePeople;
+import dev.projectneutron.neutron.module.MachineRiders;
 import dev.projectneutron.neutron.module.Machines;
 import dev.projectneutron.neutron.module.Plates;
 import dev.projectneutron.neutron.net.NeutronNetworking;
@@ -68,6 +69,8 @@ public final class NeutronMod {
         NeoForge.EVENT_BUS.addListener(MachineManners::onLevelTick);
         NeoForge.EVENT_BUS.addListener(MachinePeople::onEntityTick);
         NeoForge.EVENT_BUS.addListener(MachinePeople::onEntityTicked);
+        NeoForge.EVENT_BUS.addListener(MachineRiders::onEntityTicked);
+        NeoForge.EVENT_BUS.addListener(MachineRiders::onStartTracking);
         NeoForge.EVENT_BUS.addListener(StillWater::onFall);
         NeoForge.EVENT_BUS.addListener((AddReloadListenerEvent event) -> {
             event.addListener(new Machines());

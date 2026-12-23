@@ -8,6 +8,7 @@ import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import dev.projectneutron.neutron.module.Machine;
 import dev.projectneutron.neutron.module.MachineFeet;
 import dev.projectneutron.neutron.module.MachineFootEntity;
+import dev.projectneutron.neutron.module.MachineRiders;
 import dev.projectneutron.neutron.module.Machines;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import java.util.function.Consumer;
@@ -382,6 +383,51 @@ public final class MachineGameTests {
             send(helper, foot, "sled", 1, 1);
             helper.assertTrue(hammer.send(Machines.get(level, id), "head", -2.9, 2.9), "it must come down");
         }).thenExecuteAfter(2, () -> helper.assertTrue(hammer.waiting() && foot.waiting(), "both must wait for who is taken under the hammer")).thenSucceed();
+    }
+
+    /** What others are told is a place on the part. So it must fit in every tick, also between two messages, and end with the ride. */
+    @GameTest(template = "empty", batch = "machine_told", timeoutTicks = 200)
+    public static void othersAreToldWhereOnThePartSomebodyIs(GameTestHelper helper) {
+        MachineFootEntity foot = machine(helper);
+        ArmorStand one = someone(helper, foot, new Vec3(2.5, 3, 0)), beside = someone(helper, foot, new Vec3(-6, 0, 5));
+        helper.startSequence().thenExecuteAfter(20, () -> send(helper, foot, "bar", 90, 3)).thenExecuteFor(40, () -> {
+            helper.assertTrue(MachineRiders.told(beside) == null, "who is beside it rides on nothing");
+            Vec3 told = MachineRiders.told(one);
+            helper.assertTrue(told != null && told.distanceTo(one.position()) < 0.01, "told to be at " + told + " and not at " + one.position());
+        }).thenExecute(() -> one.setPos(one.position().add(0, 0, -6))).thenExecuteAfter(3, () -> helper.assertTrue(MachineRiders.told(one) == null, "they have left it")).thenSucceed();
+    }
+
+    /** A player's computer says where on a part they are. The server passes on what a delay can explain, and nothing else. */
+    @GameTest(template = "empty", batch = "machine_said", timeoutTicks = 100)
+    public static void aPlayersWordCountsOnlyAsFarAsADelayExplainsIt(GameTestHelper helper) {
+        MachineFootEntity foot = machine(helper);
+        ServerLevel level = helper.getLevel();
+        ServerPlayer player = SubLevelGameTests.joinWithRecordedPackets(level);
+        whenOver(helper, () -> level.getServer().getPlayerList().remove(player));
+        Vec3 stands = Vec3.atBottomCenterOf(foot.getBlockPos()).add(2.5, 2, 0);
+        Runnable stand = () -> {
+            player.setPos(stands);
+            player.setOnGround(true);
+        };
+        Vec3[] own = new Vec3[1];
+        helper.startSequence().thenExecuteFor(5, stand).thenExecute(() -> {
+            Vec3 told = MachineRiders.told(player);
+            helper.assertTrue(told != null && told.distanceTo(stands) < 0.01, "before they say anything it is what the server sees, not " + told);
+            own[0] = MachineRiders.seenFrom(player);
+            MachineRiders.accept(new MachineRiders.Payload(0, foot.getBlockPos(), 0, own[0].add(0.5, 0, 0)), player);
+        }).thenExecuteFor(4, stand).thenExecute(() -> {
+            helper.assertTrue(Math.abs(MachineRiders.told(player).distanceTo(stands) - 0.5) < 0.01, "half a block may be a delay, but told is " + MachineRiders.told(player));
+            MachineRiders.accept(new MachineRiders.Payload(0, foot.getBlockPos(), 0, own[0].add(5, 0, 0)), player);
+        }).thenExecuteFor(4, stand).thenExecute(() -> {
+            helper.assertTrue(MachineRiders.told(player).distanceTo(stands) < 0.01, "five blocks are a lie, and told is " + MachineRiders.told(player));
+            for (Vec3 bad : new Vec3[] {new Vec3(Double.NaN, 0, 0), new Vec3(1e30, 0, 0), new Vec3(0, Double.POSITIVE_INFINITY, 0)}) {
+                MachineRiders.accept(new MachineRiders.Payload(0, foot.getBlockPos(), 0, bad), player);
+                helper.assertTrue(player.isAlive(), "no number");
+            }
+        }).thenExecuteFor(4, stand).thenExecute(() -> {
+            helper.assertTrue(MachineRiders.told(player).distanceTo(stands) < 0.01, "what is no number does not count");
+            MachineRiders.accept(new MachineRiders.Payload(0, foot.getBlockPos().offset(100_000, 0, 0), 9999, Vec3.ZERO), player);
+        }).thenExecuteFor(4, stand).thenExecute(() -> helper.assertTrue(MachineRiders.told(player).distanceTo(stands) < 0.01, "there is no machine")).thenSucceed();
     }
 
     /** A machine that is just there in the next tick waits its second like any other before anybody is put aside. */

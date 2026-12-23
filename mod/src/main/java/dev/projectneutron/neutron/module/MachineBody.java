@@ -244,6 +244,16 @@ final class MachineBody {
         return out;
     }
 
+    /** Which of its solid parts this is, the same on every computer; -1 if none, for the machine may be another one by now. */
+    int index(Moving part) {
+        for (int i = 0; i < groups.size(); i++) {
+            if (groups.get(i).boxes == part.boxes()) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
     /** What somebody stood on a tick ago; if it is two parts, the one that rides on the other. */
     static @Nullable Moving under(List<Moving> all, AABB person) {
         for (int i = all.size() - 1; i >= 0; i--) {
