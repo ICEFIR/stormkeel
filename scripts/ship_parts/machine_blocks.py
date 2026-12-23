@@ -17,6 +17,7 @@ from ship_parts.motion import Node
 Range = tuple[int, int]
 HALVES = {"-x": (0, 0), "+x": (0, 1), "-y": (1, 0), "+y": (1, 1), "-z": (2, 0), "+z": (2, 1)}  # axis, and which end of the cell is filled
 OPEN = {"-x": EAST, "+x": WEST, "-y": NORTH, "+y": SOUTH}  # the side on which an upright half leaves its cell open
+STAIRS = {"stair -x": False, "stair -x hung": True}  # lower towards -x, standing or hung upside down: the rounded nose of a shell
 CHAIN, LANTERN = "chain", "lantern"  # the two blocks here that are slimmer than their cell: a chain hanging straight down, and what hangs on it
 SLIM = {CHAIN: (0.40625, 0.59375), LANTERN: (0.3125, 0.6875)}  # their width, across x and y
 PITCH = 2.5   # one tooth and one gap, along the pitch circle
@@ -91,6 +92,9 @@ class Part:
         """Every block as (low, high), with its kind."""
         out = []
         for cell, (kind, half) in self.cells.items():
+            if half in STAIRS:
+                out += [(box, kind) for box in _stair(cell, STAIRS[half])]
+                continue
             box = np.array([cell, cell], float) + ((0,), (1,))
             if half in SLIM:
                 box[:, :2] = np.array(cell[:2]) + np.reshape(SLIM[half], (2, 1))
@@ -122,13 +126,17 @@ class Part:
         Refused when the game lacks one of the blocks, or when a tooth shares its place with another block."""
         made = self.states()
         blocks = _Prisms(*self.prisms())
-        if shared := sum(len(blocks.near(n)[0]) for n in range(len(self.cells), len(self.cells) + len(self.teeth))):
+        if shared := sum(len(blocks.near(n)[0]) for n in range(len(self.boxes()), len(self.boxes()) + len(self.teeth))):
             raise Overlap(f"teeth share their place with other blocks of the part, {shared} times")
         m, left = BlockMesh(), dict(self.cells)
         for cell in sorted(self.cells):
             if cell not in left:
                 continue
             what, (x, y, z), n = left.pop(cell), cell, 1
+            if what[1] in STAIRS:
+                for box in _stair(cell, STAIRS[what[1]]):
+                    m.box(*zip(*box.tolist()), KINDS[what[0]].tile)
+                continue
             if what[1] in SLIM:
                 low, high = SLIM[what[1]]
                 m.box((x + low, x + high), (y + low, y + high), (z, z + 1), KINDS[what[0]].tile)
@@ -147,9 +155,19 @@ class Part:
         return m
 
 
+def _stair(cell: tuple[int, int, int], hung: bool) -> list[np.ndarray]:
+    """The two boxes of a stair that is low towards -x: its flat half, and the block's rear over or under it."""
+    x, y, z = cell
+    flat, rear = (z + 0.5, z) if hung else (z, z + 0.5)
+    return [np.array([(x, y, flat), (x + 1, y + 1, flat + 0.5)]), np.array([(x + 0.5, y, rear), (x + 1, y + 1, rear + 0.5)])]
+
+
 def _placed(cells: dict[tuple[int, int, int], tuple[str, str]]) -> Blocks:
     g = Blocks()
     for cell, (kind, half) in cells.items():
+        if half in STAIRS:
+            g.put(*cell, kind, "stairs", WEST, STAIRS[half])
+            continue
         shape = "own" if half in SLIM else "slab" if half in ("-z", "+z") else "half" if half else "cube"
         g.put(*cell, kind, shape, OPEN.get(half, EAST), half in ("+z", LANTERN))  # glass lies along x, as every part does
     return g
