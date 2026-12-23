@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "XXX",
+    "XXX"
+  ],
+  "key": {
+    "X": {
+      "item": "neutron:amberglass"
+    }
+  },
+  "result": {
+    "id": "neutron:amberglass_pane",
+    "count": 16
+  }
+}

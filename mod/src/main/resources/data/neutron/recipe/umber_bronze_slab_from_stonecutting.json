@@ -1,0 +1,10 @@
+{
+  "type": "minecraft:stonecutting",
+  "ingredient": {
+    "item": "neutron:umber_bronze"
+  },
+  "result": {
+    "id": "neutron:umber_bronze_slab",
+    "count": 2
+  }
+}

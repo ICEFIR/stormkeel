@@ -440,7 +440,7 @@ fn the_hash_knows_what_is_unknown() {
     let parked = |entered: bool| {
         let mut world = one_layer(env());
         let hull = Hull::build(&solid_box([1; 3]), palette()).unwrap();
-        let record = block(8.0).record(0);
+        let record = block(8.0).record(0).unwrap();
         let body = Record { entered, ..record }.restore(hull, &[]).unwrap();
         let h = world.insert(1, body).unwrap();
         let there = world.state_hash();
@@ -460,7 +460,7 @@ fn a_restart_remembers_who_has_moved() {
     world.step().unwrap();
     world.edit_terrain(&[([8; 3], Ground::Hard)]).unwrap();
     let b = world.get(h).unwrap();
-    let bytes = b.record(world.tick()).to_bytes();
+    let bytes = b.record(world.tick()).unwrap().to_bytes();
     let record = Record::from_bytes(&bytes).unwrap();
     let hull = Hull::build_in(record.room, &b.hull().block_list(), palette()).unwrap();
     let mut again = World::new(world.terrain().clone(), world.env, 1);
@@ -474,7 +474,7 @@ fn a_restart_remembers_who_has_moved() {
     }
     // One that never moved is stored like that too.
     let new = one_layer(env()).insert(1, block(8.0)).is_ok();
-    assert!(new && !block(8.0).record(0).entered && record.entered);
+    assert!(new && !block(8.0).record(0).unwrap().entered && record.entered);
 }
 
 #[test]

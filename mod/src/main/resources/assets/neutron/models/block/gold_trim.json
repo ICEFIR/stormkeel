@@ -1,7 +1,7 @@
 {
   "parent": "minecraft:block/cube_column",
   "textures": {
-    "end": "neutron:block/gold_trim_end",
+    "end": "neutron:block/gold_trim",
     "side": "neutron:block/gold_trim"
   }
 }

@@ -204,7 +204,7 @@ fn reload(world: &World) -> World {
     // The rest of the ids, so that both name their parts alike.
     assert!(again.grant((1 << 50) - world.ids_left()..1 << 50));
     for (_, b) in world.bodies() {
-        let record = Record::from_bytes(&b.record(world.tick()).to_bytes()).unwrap();
+        let record = Record::from_bytes(&b.record(world.tick()).unwrap().to_bytes()).unwrap();
         let hull = Hull::build_in(record.room, &b.hull().block_list(), palette()).unwrap();
         let mut body = record.restore(hull, b.loads()).unwrap();
         body.engines = b.engines.clone();
@@ -252,6 +252,7 @@ fn a_stored_world_goes_on_as_if_nothing_had_happened() {
                 at,
                 on: cell(0),
                 kg,
+                own: [0.0; 6],
             };
             assert!(body.set_load(load));
             let push = Push::Lift(1e5);
@@ -307,7 +308,11 @@ fn a_stored_world_goes_on_as_if_nothing_had_happened() {
                 .count();
             for (_, b) in world.bodies() {
                 for &load in b.loads() {
-                    let mut again = b.record(0).restore(b.hull().clone(), b.loads()).unwrap();
+                    let mut again = b
+                        .record(0)
+                        .unwrap()
+                        .restore(b.hull().clone(), b.loads())
+                        .unwrap();
                     assert!(
                         again.set_load(load),
                         "seed {seed}: {load:?} was taken before"

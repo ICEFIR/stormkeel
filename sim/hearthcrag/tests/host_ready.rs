@@ -432,7 +432,12 @@ fn a_stored_ship_comes_back() {
     let first = world.break_blocks(h, &cut).unwrap().severed.len();
     assert_eq!(first, 1);
     (0..5).for_each(|_| world.step().unwrap());
-    let stored = world.get(h).unwrap().record(world.tick()).to_bytes();
+    let stored = world
+        .get(h)
+        .unwrap()
+        .record(world.tick())
+        .unwrap()
+        .to_bytes();
     let hull = world.get(h).unwrap().hull().clone();
 
     let record = Record::from_bytes(&stored).unwrap();
@@ -504,6 +509,7 @@ fn loads_shift_the_balance_and_follow_their_block() {
         at: DVec3::new(20.0 - x, 1.5, 5.0),
         on: [x as i32, 1, 5],
         kg,
+        own: [0.0; 6],
     };
     let (mass, start) = (b.mass(), b.host_to_world(DVec3::ZERO));
     assert!(b.set_load(load(1, 18.5, mass)));

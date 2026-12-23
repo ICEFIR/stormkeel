@@ -5,13 +5,13 @@ use glam::{DQuat, DVec3};
 
 use crate::body::{Body, Load, State};
 use crate::digest::{Digest, Digested};
-use crate::hull::Hull;
+use crate::hull::{Doubt, Hull};
 
 /// Version of the stored form. Older ones are refused, not guessed at.
-pub const VERSION: u32 = 5;
+pub const VERSION: u32 = 7;
 
 /// Length of the stored form in bytes.
-pub const RECORD_BYTES: usize = 4 + 6 * 4 + 21 * 8 + 4;
+pub const RECORD_BYTES: usize = 4 + 6 * 4 + 21 * 8 + 3 * 4;
 
 /// A ship between two ticks. Forces and the memory of contacts are not in it: a ship that rests settles
 /// anew when it comes back, by less than a hundredth of a block.
@@ -37,7 +37,18 @@ pub struct Record {
     pub tick: u64,
     /// Whether it has ever moved, see [`crate::ground::Waits::Inside`].
     pub entered: bool,
+    /// Whether it may have loose parts, and for how many ticks it has waited to be rid of them. The ship that has
+    /// waited longest is next.
+    pub doubt: Doubt,
+    pub waited: Option<u32>,
+    /// Whether damage is why, so that the ship ends if too little is left when they have gone.
+    pub hurt: bool,
 }
+
+/// Blocks of the ship have changed and no step has come since, so there is no record of it now. After the step
+/// there is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Unsettled;
 
 /// Why a stored record cannot be used.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -68,7 +79,9 @@ impl Record {
         if hull.room() != self.room {
             return Err(Stale::Room);
         }
-        let body = self.restore_anyway(hull, loads)?;
+        let mut body = self.restore_anyway(hull, loads)?;
+        // The blocks tell whether it is in pieces, but not whether anybody knew.
+        body.hull.set_doubt(self.doubt);
         if Self::mark(&body.loads) != self.loads {
             return Err(Stale::Loads);
         }
@@ -100,6 +113,8 @@ impl Record {
             spin: self.spin,
         };
         body.entered = self.entered;
+        body.waited = self.waited;
+        body.hurt = self.hurt;
         body.set_state(state.about(body.centre() - self.centre));
         if !body.settle() {
             return Err(Stale::Place);
@@ -109,12 +124,20 @@ impl Record {
 
     /// Little-endian: the version, `room`, the five whole numbers `id`, `loads`, `blocks`,
     /// `fingerprint` and `tick`, then `centre`, `pos`, `vel`, `spin` and `rot`,
-    /// and 1 or 0 for `entered`, in four bytes.
+    /// and in four bytes each 1 for `entered` plus 2 for `hurt`, the number of the `doubt`, and one more than `waited` or 0.
     pub fn to_bytes(&self) -> [u8; RECORD_BYTES] {
         let mut out = [0; RECORD_BYTES];
         out[..4].copy_from_slice(&VERSION.to_le_bytes());
-        let (rest, entered) = out[4..].split_last_chunk_mut::<4>().unwrap();
-        *entered = u32::from(self.entered).to_le_bytes();
+        let (rest, last) = out[4..].split_last_chunk_mut::<12>().unwrap();
+        let waited = self.waited.map_or(0, |w| w.saturating_add(1));
+        let numbers = [
+            u32::from(self.entered) | u32::from(self.hurt) << 1,
+            self.doubt as u32,
+            waited,
+        ];
+        for (to, v) in last.as_chunks_mut::<4>().0.iter_mut().zip(numbers) {
+            *to = v.to_le_bytes();
+        }
         let (room, words) = rest.split_at_mut(24);
         for (to, v) in room
             .as_chunks_mut::<4>()
@@ -155,7 +178,9 @@ impl Record {
         if bytes.len() != RECORD_BYTES {
             return Err(long);
         }
-        let (rest, entered) = rest.split_last_chunk::<4>().ok_or(long)?;
+        let (rest, last) = rest.split_last_chunk::<12>().ok_or(long)?;
+        let last = last.as_chunks::<4>().0;
+        let last = [0, 1, 2].map(|i| u32::from_le_bytes(last[i]));
         let (room, words) = rest.split_at(24);
         let (room, words) = (room.as_chunks::<4>().0, words.as_chunks::<8>().0);
         let corner = |i: usize| [0, 1, 2].map(|a| i32::from_le_bytes(room[i + a]));
@@ -174,7 +199,14 @@ impl Record {
             vel: vector(11),
             spin: vector(14),
             rot: DQuat::from_xyzw(float(17), float(18), float(19), float(20)),
-            entered: *entered != [0; 4],
+            entered: last[0] & 1 != 0,
+            hurt: last[0] & 2 != 0,
+            doubt: match last[1] {
+                0 => Doubt::None,
+                1 => Doubt::Open,
+                _ => Doubt::Parted,
+            },
+            waited: last[2].checked_sub(1),
         })
     }
 }

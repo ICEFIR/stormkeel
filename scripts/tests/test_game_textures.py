@@ -13,8 +13,9 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import building_blocks as bb  # noqa: E402
+from ship_parts.block_grid import KINDS  # noqa: E402
 from ship_parts.block_models import Models  # noqa: E402
-from ship_parts.game_textures import SIDES, GameFiles, glow_of  # noqa: E402
+from ship_parts.game_textures import SIDES, GameFiles, any_way, glow_of  # noqa: E402
 
 FILES = {
     "blockstates/post": {"variants": {"axis=y": {"model": "minecraft:block/post"}, "axis=x": {"model": "minecraft:block/post", "x": 90}}},
@@ -78,6 +79,16 @@ class GameTextures(unittest.TestCase):
         for block in ("riddle", "oven[heat=1]", "lamp[lit=maybe]", "lamp[heat=1]", "neutron:riveted_iron[lit=true]"):
             with self.subTest(block), self.assertRaises(KeyError):
                 self.files.faces(block)
+
+    def test_a_kind_that_leaves_its_direction_open_has_a_material(self) -> None:
+        open_ = [k.cube for k in KINDS.values() if k.cube and k.cube.startswith("neutron:") and "=?" in k.cube]
+        self.assertTrue(open_)
+        for block in open_:
+            with self.subTest(block):
+                self.assertRaises(KeyError, self.files.key, block)
+                self.assertTrue(self.files.faces(self.files.key(any_way(block)))[0].startswith("neutron:block/"))
+        self.assertEqual("lamp[lit=true]", any_way("lamp[facing=?,lit=true]"))
+        self.assertEqual("lamp", any_way("lamp"))
 
     def _row(self, block: str, side: str, point: tuple[float, float, float]) -> float:
         """Pixel row of the texture shown at a point of the unit block, 0 at the top."""

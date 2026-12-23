@@ -1,0 +1,30 @@
+{
+  "variants": {
+    "facing=up": {
+      "model": "neutron:block/fae_foot"
+    },
+    "facing=down": {
+      "model": "neutron:block/fae_foot",
+      "x": 180
+    },
+    "facing=north": {
+      "model": "neutron:block/fae_foot",
+      "x": 90
+    },
+    "facing=south": {
+      "model": "neutron:block/fae_foot",
+      "x": 90,
+      "y": 180
+    },
+    "facing=west": {
+      "model": "neutron:block/fae_foot",
+      "x": 90,
+      "y": 270
+    },
+    "facing=east": {
+      "model": "neutron:block/fae_foot",
+      "x": 90,
+      "y": 90
+    }
+  }
+}

@@ -115,7 +115,7 @@ struct Seen {
     waits: (u32, [i32; 3]),
 }
 
-const ROOM: usize = TICK_HEADER + MAX_SHIPS * SHIP_BYTES;
+const ROOM: usize = RESULT_BYTES;
 
 /// Ticks a world and reads what comes back.
 fn go(world: i64, commands: &[Command]) -> Result<(u64, Vec<Seen>), Refusal> {
@@ -124,12 +124,12 @@ fn go(world: i64, commands: &[Command]) -> Result<(u64, Vec<Seen>), Refusal> {
 
 fn go_on(world: i64, commands: &[Command], ground: &[u8]) -> Result<(u64, Vec<Seen>), Refusal> {
     let mut out = vec![0xaa; ROOM];
-    tick(world, &tick_bytes(commands), ground, &mut out)?;
+    tick(world, &tick_bytes(commands), ground, &[], &mut out)?;
     let word = |at: usize| u64::from_le_bytes(out[at..at + 8].try_into().unwrap());
     let half = |at: usize| u32::from_le_bytes(out[at..at + 4].try_into().unwrap());
     assert_eq!(half(0), SHIP_ABI);
     let ships = (0..half(4) as usize).map(|i| {
-        let at = TICK_HEADER + i * SHIP_BYTES;
+        let at = TICKED_HEADER + i * SHIP_BYTES;
         let f = |k: usize| f64::from_bits(word(at + 8 * k));
         Seen {
             id: word(at),
@@ -298,15 +298,21 @@ fn a_refused_tick_changes_nothing() {
     let mut out = vec![0; ROOM];
     for (i, (bytes, status, detail)) in bad.iter().enumerate() {
         assert_eq!(
-            tick(world, bytes, &[], &mut out).err(),
+            tick(world, bytes, &[], &[], &mut out).err(),
             no(*status, *detail),
             "case {i}"
         );
     }
     // Room for one ship of two.
-    let small = &mut out[..TICK_HEADER + 2 * SHIP_BYTES - 1];
-    assert_eq!(tick(world, &fine, &[], small).err(), no(Status::Size, 0));
-    assert_eq!(tick(world, &fine, &[], &mut []).err(), no(Status::Size, 0));
+    let small = &mut out[..RESULT_BYTES - 1];
+    assert_eq!(
+        tick(world, &fine, &[], &[], small).err(),
+        no(Status::Size, 0)
+    );
+    assert_eq!(
+        tick(world, &fine, &[], &[], &mut []).err(),
+        no(Status::Size, 0)
+    );
     for _ in 0..5 {
         assert_eq!(go(world, &[good]), go(twin, &[good]));
     }
@@ -428,7 +434,7 @@ fn handles_name_one_world_and_one_thread() {
     let elsewhere = std::thread::spawn(move || {
         let mut out = vec![0; ROOM];
         [
-            tick(world, &tick_bytes(&[]), &[], &mut out),
+            tick(world, &tick_bytes(&[]), &[], &[], &mut out),
             insert(world, &plan(2, [3, 3, 3]).bytes(), &mut out),
             remove(world, 1),
             records(world, &mut out),
@@ -461,7 +467,10 @@ fn a_panic_spends_its_own_world_only() {
     fail_next_tick(world).unwrap();
     let mut out = vec![0xaa; ROOM];
     let fault = no(Status::Fault, 0);
-    assert_eq!(tick(world, &tick_bytes(&[]), &[], &mut out).err(), fault);
+    assert_eq!(
+        tick(world, &tick_bytes(&[]), &[], &[], &mut out).err(),
+        fault
+    );
     // No ship is named, not even one from an older buffer.
     assert_eq!(out[4..8], [0; 4]);
     assert_eq!(go(world, &[]).err(), fault);
@@ -550,7 +559,7 @@ fn no_input_can_cause_a_fault() {
             bytes.truncate(roll(bytes.len()));
         }
         let outcome = if n % 2 == 0 {
-            tick(world, &bytes, &[], &mut out)
+            tick(world, &bytes, &[], &[], &mut out)
         } else {
             let entered = insert(world, &bytes, &mut out);
             if entered.is_ok() {
@@ -589,6 +598,115 @@ fn worlds_on_threads_of_their_own_run_side_by_side() {
     });
 }
 
+/// Instead of how many cells: the tie ends.
+const ENDS: u32 = u32::MAX;
+
+/// Ties behind a batch or a ship: name, carrier, first cell and how many.
+fn tied(mut bytes: Vec<u8>, count_at: usize, ties: &[(u64, [i32; 3], u32, u32)]) -> Vec<u8> {
+    bytes[count_at..count_at + 4].copy_from_slice(&(ties.len() as u32).to_le_bytes());
+    for (key, to, first, count) in ties {
+        bytes.extend_from_slice(&key.to_le_bytes());
+        bytes.extend_from_slice(&entry(*to, *first));
+        let (count, ends) = if *count == ENDS {
+            (0, 1u32)
+        } else {
+            (*count, 0)
+        };
+        bytes.extend_from_slice(&count.to_le_bytes());
+        bytes.extend_from_slice(&ends.to_le_bytes());
+    }
+    bytes
+}
+
+/// Ties that fell in the newest tick, and how many of them it said.
+fn fell(world: i64) -> Vec<(u64, u64)> {
+    let mut out = vec![0; 100 * FALLEN_BYTES];
+    fallen(world, &mut out).unwrap();
+    let word = |b: &[u8]| u64::from_le_bytes(b.try_into().unwrap());
+    let all = out
+        .chunks(FALLEN_BYTES)
+        .map(|f| (word(&f[..8]), word(&f[8..])));
+    all.take_while(|f| f.0 != 0).collect()
+}
+
+/// A plate comes with its ship, falls when its block is shot in the same tick, and is told by its name.
+#[test]
+fn a_plate_falls_and_is_named() {
+    let world = create(1, 0, 0);
+    let on = |x: i32| [x, 0, 1];
+    let mut ship = plan(1, [9, 3, 3]);
+    let hull = ship.blocks.len() as u32;
+    let plate: Vec<_> = (0..9).map(|i| ([i % 9, 3, 1], 1)).collect();
+    ship.blocks.extend(&plate);
+    let bytes_of = |ties: &[_]| tied(ship.bytes(), 4, ties);
+    let mut out = [0; INSERTED_BYTES];
+    // Each half hangs on a block of its own. The number of a tie at fault is told.
+    let good = [(5, on(1), hull, 4), (u64::MAX, on(8), hull + 4, 5)];
+    for (bad, status, detail) in [
+        ((6, [0, 9, 0], hull, 4), Status::Tie, 1),
+        ((6, [1, 3, 1], hull, 4), Status::Tie, 1),
+        ((6, on(2), hull, 10), Status::Tie, 1),
+        ((6, on(2), u32::MAX, u32::MAX - 1), Status::Tie, 1),
+    ] {
+        let input = bytes_of(&[good[1], bad]);
+        assert_eq!(
+            insert(world, &input, &mut out).err(),
+            no(status, detail),
+            "{bad:?}"
+        );
+    }
+    let mut odd = bytes_of(&good);
+    *odd.last_mut().unwrap() = 1;
+    assert_eq!(insert(world, &odd, &mut out).err(), no(Status::Tie, 1));
+    let short = &odd[..odd.len() - 1];
+    assert_eq!(insert(world, short, &mut out).err(), no(Status::Size, 0));
+    insert(world, &bytes_of(&good), &mut out).unwrap();
+
+    let shot = |x| bytes(&[Batch(1, DAMAGE, SAME, vec![(on(x), 0)])]);
+    let all = u64::from(hull) + 9;
+    let came = change(world, &[], &shot(8)).unwrap();
+    assert_eq!((came.ships, came.lost), (vec![(1, all - 6)], 0));
+    assert_eq!(fell(world), [(1, u64::MAX)]);
+    assert_eq!(fallen(world, &mut [0; 15]).err(), no(Status::Size, 0));
+
+    // It comes back in one batch, on another block, and both are gone from the list.
+    let half = Batch(1, BUILD, SAME, plate[4..].to_vec());
+    let back = |ties: &[_]| tied(bytes(std::slice::from_ref(&half)), 36, ties);
+    let refused = |changes: &[u8]| change(world, &[], changes).unwrap().refused;
+    let bad = [(9, on(8), 0, 5)];
+    assert_eq!(refused(&back(&bad)), [(0, Status::Tie as u32, 1, on(8))]);
+    let bad = [(9, on(7), 3, 3)];
+    assert_eq!(refused(&back(&bad)), [(0, Status::Tie as u32, 1, [0; 3])]);
+    let came = change(world, &[], &back(&[(9, on(7), 0, 5)])).unwrap();
+    assert_eq!((came.ships, came.refused), (vec![(1, all - 1)], vec![]));
+    assert_eq!(fell(world), []);
+    // An end to a tie, and to one that never was.
+    let ends = [(9, [0; 3], 0, ENDS), (77, [i32::MIN; 3], 0, ENDS)];
+    let nothing = bytes(&[Batch(1, BUILD, SAME, vec![])]);
+    let came = change(world, &[], &tied(nothing.clone(), 36, &ends)).unwrap();
+    assert_eq!(came.refused, []);
+    let came = change(world, &[], &shot(7)).unwrap();
+    assert_eq!((came.ships, fell(world)), (vec![(1, all - 2)], vec![]));
+
+    // A plate without blocks hangs on its block like any other.
+    let bare = tied(nothing.clone(), 36, &[(50, on(5), 0, 0)]);
+    assert_eq!(change(world, &[], &bare).unwrap().refused, []);
+    let came = change(world, &[], &shot(5)).unwrap();
+    assert_eq!(
+        (came.ships, fell(world)),
+        (vec![(1, all - 3)], vec![(1, 50)])
+    );
+    change(world, &[], &[]).unwrap();
+    assert_eq!(fell(world), []);
+
+    let many = vec![ends[0]; MAX_TIES + 1];
+    let too_many = tied(nothing.clone(), 36, &many);
+    assert_eq!(change(world, &[], &too_many).err(), no(Status::TooMany, 0));
+    let most = tied(nothing, 36, &many[1..]);
+    assert_eq!(change(world, &[], &most).unwrap().refused, []);
+    close(world).unwrap();
+}
+
 /// The sizes that the code works with are those of the text.
 #[test]
 fn the_layout_adds_up() {
@@ -607,6 +725,7 @@ fn the_layout_adds_up() {
         ("insert", INSERT_HEADER),
         ("material", MATERIAL_BYTES),
         ("block", BLOCK_BYTES),
+        ("tie", TIE_BYTES),
         ("inserted", INSERTED_BYTES),
         ("tick", TICK_HEADER),
         ("command", COMMAND_BYTES),
@@ -614,7 +733,17 @@ fn the_layout_adds_up() {
         ("push", numbers),
         ("ground", GROUND_BYTES),
         ("rough", ROUGH_BYTES),
-        ("ticked", TICK_HEADER),
+        ("batch", BATCH_BYTES),
+        ("set", SET_BYTES),
+        ("load", LOAD_BYTES),
+        ("ticked", TICKED_HEADER),
+        ("refused", REFUSED_BYTES),
+        ("split", SPLIT_BYTES),
+        ("ended", ENDED_BYTES),
+        ("cells", CELLS_HEADER),
+        ("section", SECTION_BYTES),
+        ("lost", LOST_BYTES),
+        ("fallen", FALLEN_BYTES),
         ("ship", SHIP_BYTES),
         ("fault", 8),
         ("records", RECORDS_HEADER),
@@ -773,4 +902,432 @@ fn ground_and_commands_are_refused_together() {
     assert_eq!(bad.map(|(low, high)| create(1, low, high)), [0; 4]);
     close(world).unwrap();
     close(twin).unwrap();
+}
+
+// ---- Ships that change.
+
+/// A batch: what it does to a ship, what it says about the helm, and its cells.
+#[derive(Clone)]
+struct Batch(u64, u32, (u32, [i32; 3]), Vec<([i32; 3], u32)>);
+
+const SAME: (u32, [i32; 3]) = (SAME_HELM, [0; 3]);
+
+fn bytes(batches: &[Batch]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for Batch(ship, kind, (helm, at), sets) in batches {
+        out.extend_from_slice(&ship.to_le_bytes());
+        out.extend_from_slice(&kind.to_le_bytes());
+        out.extend_from_slice(&(sets.len() as u32).to_le_bytes());
+        out.extend_from_slice(&helm.to_le_bytes());
+        at.iter()
+            .for_each(|v| out.extend_from_slice(&v.to_le_bytes()));
+        out.extend_from_slice(&[0; 8]);
+        for &(at, material) in sets {
+            out.extend_from_slice(&entry(at, material));
+        }
+    }
+    out
+}
+
+/// The same for one batch with loads: name, weight, place, and the cell that carries it.
+fn loaded(batch: Batch, loads: &[(u64, f64, [f64; 3], [i32; 3])]) -> Vec<u8> {
+    let mut out = bytes(&[batch]);
+    out[32..36].copy_from_slice(&(loads.len() as u32).to_le_bytes());
+    for (key, kg, at, on) in loads {
+        out.extend_from_slice(&key.to_le_bytes());
+        put(&mut out, &[*kg]);
+        put(&mut out, at);
+        put(&mut out, &[0.0; 6]);
+        out.extend_from_slice(&entry(*on, 0));
+    }
+    out
+}
+
+/// Everything that a tick tells besides the ships.
+#[derive(Debug, Default, PartialEq)]
+struct Came {
+    refused: Vec<(u32, u32, u64, [i32; 3])>,
+    splits: Vec<(u64, u64)>,
+    ended: Vec<u64>,
+    lost: usize,
+    ids: u64,
+    /// Ships and their blocks.
+    ships: Vec<(u64, u64)>,
+}
+
+fn change(world: i64, commands: &[Command], changes: &[u8]) -> Result<Came, Refusal> {
+    let mut out = vec![0xaa; ROOM];
+    tick(world, &tick_bytes(commands), &[], changes, &mut out)?;
+    let word = |at: usize| u64::from_le_bytes(out[at..at + 8].try_into().unwrap());
+    let half = |at: usize| u32::from_le_bytes(out[at..at + 4].try_into().unwrap());
+    let [ships, refused, splits, ended] = [4, 20, 24, 28].map(|at| half(at) as usize);
+    let first = TICKED_HEADER + ships * SHIP_BYTES;
+    let second = first + refused * REFUSED_BYTES;
+    let third = second + splits * SPLIT_BYTES;
+    let ship = |i| TICKED_HEADER + i * SHIP_BYTES;
+    let refusal = |i| {
+        let at = first + i * REFUSED_BYTES;
+        let cell = [16, 20, 24].map(|k| half(at + k) as i32);
+        (half(at), half(at + 4), word(at + 8), cell)
+    };
+    Ok(Came {
+        refused: (0..refused).map(refusal).collect(),
+        splits: (0..splits)
+            .map(|i| second + i * SPLIT_BYTES)
+            .map(|at| (word(at), word(at + 8)))
+            .collect(),
+        ended: (0..ended).map(|i| word(third + i * ENDED_BYTES)).collect(),
+        lost: half(32) as usize,
+        ids: word(40),
+        ships: (0..ships)
+            .map(|i| (word(ship(i)), word(ship(i) + 8)))
+            .collect(),
+    })
+}
+
+fn stored(world: i64) -> Vec<u8> {
+    let mut out = vec![0; RECORDS_HEADER + MAX_SHIPS * STORED_BYTES];
+    records(world, &mut out).unwrap();
+    out
+}
+
+/// Where a ship has blocks, by the call for it.
+fn cells_of(world: i64, ship: u64) -> Vec<[i32; 3]> {
+    let count = match cells(world, ship, &mut []) {
+        Err(Refusal(Status::Size, count)) => count as usize,
+        other => panic!("{other:?}"),
+    };
+    let mut out = vec![0; CELLS_HEADER + count * SECTION_BYTES];
+    let short = out.len() - 1;
+    let size = no(Status::Size, count as u32);
+    assert_eq!(cells(world, ship, &mut out[..short]).err(), size);
+    cells(world, ship, &mut out).unwrap();
+    assert_eq!(out[..4], SHIP_ABI.to_le_bytes());
+    assert_eq!(out[4..8], (count as u32).to_le_bytes());
+    let mut all = Vec::new();
+    for section in out[CELLS_HEADER..].chunks(SECTION_BYTES) {
+        let half = |k: usize| i32::from_le_bytes(section[k..k + 4].try_into().unwrap());
+        let at = [half(0), half(4), half(8)];
+        let mut any = false;
+        for i in 0..4096usize {
+            let word = 16 + (i >> 6) * 8;
+            let word = u64::from_le_bytes(section[word..word + 8].try_into().unwrap());
+            if word >> (i & 63) & 1 == 1 {
+                let c = [i & 15, i >> 8, i >> 4 & 15];
+                all.push([0, 1, 2].map(|a| at[a] * 16 + c[a] as i32));
+                any = true;
+            }
+        }
+        assert!(any, "an empty section");
+    }
+    all.sort_unstable();
+    all
+}
+
+/// Two boxes and a rod between them, far out in the ship's own coordinates.
+fn dumbbell(id: u64) -> Plan {
+    let boxes = (0..216).map(|i| [i % 6, i / 6 % 6, i / 36]);
+    let small = (0..64).map(|i| [10 + i % 4, i / 4 % 4, i / 16]);
+    let rod = (6..10).map(|x| [x, 0, 0]);
+    let all = boxes.chain(small).chain(rod);
+    Plan {
+        blocks: all.map(|c| ([c[0] - 9, c[1] + 30, c[2] - 40], 1)).collect(),
+        ..plan(id, [1; 3])
+    }
+}
+
+fn rod() -> Vec<([i32; 3], u32)> {
+    (6..10).map(|x| ([x - 9, 30, -40], 0)).collect()
+}
+
+#[test]
+fn one_bad_batch_leaves_the_others_alone() {
+    let world = create(1, 0, 0);
+    for id in 1..=5 {
+        enter(world, &plan(id, [4, 3, 3])).unwrap();
+    }
+    let top = |m| vec![([0, 2, 0], m)];
+    let everything: Vec<_> = plan(3, [4, 3, 3]).blocks;
+    let everything = everything.iter().map(|b| (b.0, 0)).collect();
+    let far = [4, 8, 0];
+    let batches = [
+        Batch(1, BUILD, SAME, top(0)),
+        // The first cell would do.
+        Batch(
+            2,
+            BUILD,
+            SAME,
+            vec![([0, 2, 0], 0), (far, 1), ([-1, 0, 0], 1)],
+        ),
+        Batch(9, BUILD, SAME, top(0)),
+        Batch(3, BUILD, SAME, everything),
+        Batch(4, BUILD, (HELM_AT, [0, 2, 0]), top(0)),
+        Batch(4, BUILD, SAME, vec![([1, 2, 0], 0), ([0, 2, 0], 77)]),
+        Batch(4, BUILD, SAME, vec![([1, 2, 0], 0), ([0, 2, 0], 256)]),
+        Batch(2, NOTHING, SAME, top(0)),
+        Batch(5, BUILD, (HELM_AT, [0, 2, 0]), vec![([1, 2, 0], 0)]),
+        Batch(
+            5,
+            DAMAGE,
+            SAME,
+            vec![([2, 2, 0], 999), (far, 0), ([2, 2, 0], 0)],
+        ),
+    ];
+    let came = change(world, &[helm(2, [5.0, 0.0, 0.0])], &bytes(&batches)).unwrap();
+    let refused = [
+        (1, Status::Outside, 2, far),
+        (2, Status::UnknownShip, 9, [0; 3]),
+        (3, Status::NoBlocks, 3, [0; 3]),
+        (4, Status::NoHelm, 4, [0, 2, 0]),
+        (5, Status::Material, 4, [0, 2, 0]),
+        (6, Status::Material, 4, [0, 2, 0]),
+    ];
+    assert_eq!(
+        came.refused,
+        refused.map(|(b, s, id, at)| (b, s as u32, id, at))
+    );
+    assert_eq!(came.ships, [(1, 35), (2, 36), (3, 36), (4, 36), (5, 34)]);
+    // The next tick knows nothing of it.
+    let calm = change(world, &[], &[]).unwrap();
+    assert_eq!(calm.refused, []);
+    assert_eq!(calm.ships, came.ships);
+    close(world).unwrap();
+}
+
+#[test]
+fn a_damaged_buffer_changes_nothing_at_all() {
+    let world = create(1, 0, 0);
+    enter(world, &plan(1, [4, 3, 3])).unwrap();
+    change(world, &[], &[]).unwrap();
+    let before = stored(world);
+    let good = Batch(1, BUILD, SAME, vec![([0, 2, 0], 0)]);
+    let with = |bad: Batch| bytes(&[good.clone(), bad]);
+    let many = |n: usize| vec![([0, 2, 0], 0); n];
+    let whole = with(good.clone());
+    let mut long = whole.clone();
+    long[12..16].copy_from_slice(&u32::MAX.to_le_bytes());
+    let bad = [
+        (with(Batch(1, 3, SAME, vec![])), Status::Batch, 1),
+        (with(Batch(1, BUILD, (3, [0; 3]), vec![])), Status::Batch, 1),
+        (
+            with(Batch(1, DAMAGE, (NO_HELM, [0; 3]), vec![])),
+            Status::Batch,
+            1,
+        ),
+        (whole[..whole.len() - 1].to_vec(), Status::Size, 0),
+        (
+            whole[..BATCH_BYTES + SET_BYTES + 5].to_vec(),
+            Status::Size,
+            0,
+        ),
+        (
+            bytes(&vec![good.clone(); MAX_BATCHES + 1]),
+            Status::TooMany,
+            0,
+        ),
+        (
+            with(Batch(1, BUILD, SAME, many(MAX_SETS))),
+            Status::TooMany,
+            0,
+        ),
+        (long, Status::TooMany, 0),
+    ];
+    for (i, (bytes, status, detail)) in bad.iter().enumerate() {
+        let push = [push(1, [0.0; 3], [1e6; 3])];
+        let got = change(world, &push, bytes);
+        assert_eq!(got.err(), no(*status, *detail), "{i}");
+        assert_eq!(stored(world), before, "{i}");
+    }
+    // As much as may be.
+    let most = Batch(1, BUILD, SAME, many(MAX_SETS - MAX_BATCHES + 1));
+    let mut all = vec![good; MAX_BATCHES - 1];
+    all.push(most);
+    let came = change(world, &[], &bytes(&all)).unwrap();
+    assert_eq!((came.refused, came.ships), (vec![], vec![(1, 35)]));
+    close(world).unwrap();
+}
+
+#[test]
+fn a_ship_breaks_into_ids_that_were_granted() {
+    let world = create(1, 0, 0);
+    enter(world, &dumbbell(5)).unwrap();
+    enter(world, &dumbbell(8)).unwrap();
+    // The helm of the second is on its small end.
+    let cut = |helm| [Batch(5, DAMAGE, SAME, rod()), Batch(8, BUILD, helm, rod())];
+    let cut = bytes(&cut((HELM_AT, [1, 30, -40])));
+    let came = change(world, &[], &cut).unwrap();
+    // Nobody gave ids, so they stay, less what was asked for.
+    let whole = Came {
+        ships: vec![(5, 280), (8, 280)],
+        ..Came::default()
+    };
+    assert_eq!(came, whole);
+    assert_eq!(change(world, &[], &[]).unwrap(), whole);
+    for (from, until) in [(5, 9), (3, 3), (4, 3), (1 << 63, u64::MAX)] {
+        assert_eq!(
+            grant(world, from, until).err(),
+            no(Status::Ids, 0),
+            "{from}"
+        );
+    }
+    grant(world, 20, 23).unwrap();
+    assert_eq!(grant(world, 22, 30).err(), no(Status::Ids, 0));
+    // Enough for one: there may be two parts of each.
+    let came = change(world, &[], &[]).unwrap();
+    assert_eq!((came.splits, came.ids), (vec![(5, 20)], 2));
+    let came = change(world, &[], &[]).unwrap();
+    assert_eq!((came.splits, came.ids), (vec![(8, 21)], 1));
+    assert_eq!(came.ships, [(5, 216), (8, 64), (20, 64), (21, 216)]);
+    // Cells stay where they were in the ship's own coordinates.
+    let plan = dumbbell(5);
+    let side = |small: bool| {
+        let is = |c: &[i32; 3]| if small { c[0] >= 1 } else { c[0] < -3 };
+        let mut all: Vec<_> = plan.blocks.iter().map(|b| b.0).filter(is).collect();
+        all.sort_unstable();
+        all
+    };
+    for (ship, small) in [(5, false), (20, true), (8, true), (21, false)] {
+        assert_eq!(cells_of(world, ship), side(small), "{ship}");
+    }
+    assert_eq!(cells(world, 6, &mut []).err(), no(Status::UnknownShip, 0));
+    close(world).unwrap();
+}
+
+/// A ship that is shot to pieces is gone for good, with everything that it was told in the same tick.
+#[test]
+fn a_ship_that_ended_never_comes_back() {
+    let world = create(1, 0, 0);
+    enter(world, &plan(1, [4, 3, 3])).unwrap();
+    enter(world, &dumbbell(2)).unwrap();
+    grant(world, 10, 20).unwrap();
+    let most = plan(1, [4, 3, 3]).blocks;
+    let shot = most[..30].iter().map(|b| (b.0, 0)).collect();
+    // One side of the second falls to crumbs.
+    let mut holes = rod();
+    holes.push(([1, 30, -39], 0));
+    let batches = [
+        Batch(1, DAMAGE, SAME, shot),
+        Batch(1, BUILD, SAME, vec![([0; 3], 1)]),
+        Batch(2, DAMAGE, SAME, holes),
+    ];
+    let commands = [helm(1, [1.0, 0.0, 0.0]), push(1, [0.0; 3], [1.0; 3])];
+    let came = change(world, &commands, &bytes(&batches)).unwrap();
+    assert_eq!(came.ended, [1]);
+    assert_eq!(came.refused, [(1, Status::UnknownShip as u32, 1, [0; 3])]);
+    assert_eq!(came.ships, [(2, 216)]);
+    assert_eq!(came.lost, 6 + 63);
+    let mut out = vec![0; came.lost * LOST_BYTES];
+    let short = out.len() - 1;
+    assert_eq!(lost(world, &mut out[..short]).err(), no(Status::Size, 0));
+    lost(world, &mut out).unwrap();
+    let ships = out
+        .chunks(LOST_BYTES)
+        .map(|b| u64::from_le_bytes(b[..8].try_into().unwrap()));
+    assert_eq!(ships.filter(|&s| s == 1).count(), 6);
+    let last: Vec<u8> = most[30..].iter().flat_map(|b| entry(b.0, b.1)).collect();
+    let told: Vec<u8> = out[..6 * LOST_BYTES]
+        .chunks(LOST_BYTES)
+        .flat_map(|b| &b[8..])
+        .copied()
+        .collect();
+    let sorted = |bytes: &[u8]| {
+        let mut all: Vec<_> = bytes.chunks(16).map(<[u8]>::to_vec).collect();
+        all.sort_unstable();
+        all
+    };
+    assert_eq!(sorted(&told), sorted(&last));
+
+    let again = enter(world, &plan(1, [4, 3, 3]));
+    assert_eq!(again.err(), no(Status::IdTaken, 0));
+    assert_eq!(grant(world, 1, 2).err(), no(Status::Ids, 0));
+    let came = change(world, &[], &[]).unwrap();
+    assert_eq!((came.ended, came.lost), (vec![], 0));
+    // One that was only taken out may come again.
+    remove(world, 2).unwrap();
+    enter(world, &dumbbell(2)).unwrap();
+    close(world).unwrap();
+}
+
+/// Weights that move with a ship come with its blocks or not at all.
+#[test]
+fn loads_belong_to_their_batch() {
+    let world = create(1, 0, 0);
+    enter(world, &plan(1, [4, 3, 3])).unwrap();
+    let seen = |changes: &[u8]| {
+        let mut out = vec![0; ROOM];
+        tick(world, &tick_bytes(&[]), &[], changes, &mut out).unwrap();
+        let word = |at: usize| u64::from_le_bytes(out[at..at + 8].try_into().unwrap());
+        let half = |at: usize| u32::from_le_bytes(out[at..at + 4].try_into().unwrap());
+        let ship = |k: usize| f64::from_bits(word(TICKED_HEADER + 8 * k));
+        let first = TICKED_HEADER + SHIP_BYTES;
+        let cell = [16, 20, 24].map(|k| half(first + k) as i32);
+        let refused = (half(20) > 0).then(|| (half(first + 4), cell));
+        (ship(2), [10, 11, 12].map(ship), refused)
+    };
+    let (empty, middle, _) = seen(&[]);
+    assert_eq!(middle, [2.0, 1.5, 1.5]);
+    let take = |material| Batch(1, BUILD, SAME, vec![([1, 2, 0], material)]);
+    let one = plan(1, [4, 3, 3]).materials[0].0 as f64;
+    let on = [2, 1, 1];
+    // As heavy as the ship, one block further along x, three along y, and five along z.
+    let far = [3.0, 4.5, 6.5];
+    let nothing = Batch(1, BUILD, SAME, vec![]);
+    let (mass, centre, refused) = seen(&loaded(nothing.clone(), &[(7, empty, far, on)]));
+    assert_eq!(
+        (mass, centre, refused),
+        (2.0 * empty, [2.5, 3.0, 4.0], None)
+    );
+    // The block that goes and the load that comes for it cancel, and the other load moves to the middle.
+    let both = [(9, one, [1.5, 2.5, 0.5], on), (7, empty, middle, on)];
+    let (mass, centre, refused) = seen(&loaded(take(0), &both));
+    assert_eq!((mass, refused), (2.0 * empty, None));
+    assert!((DVec3::from(centre) - DVec3::from(middle)).length() < 1e-12);
+    let bad = [
+        (9, -1.0, middle, on),
+        (9, f64::NAN, middle, on),
+        (9, 2e9, middle, on),
+        (9, 1.0, [f64::INFINITY, 0.0, 0.0], on),
+        (9, 1.0, [2e3, 0.0, 0.0], on),
+        (9, 1.0, middle, [2, 1, 8]),
+    ];
+    for (i, load) in bad.into_iter().enumerate() {
+        let (mass, now, refused) = seen(&loaded(take(1), &[(7, 0.0, middle, on), load]));
+        assert_eq!((mass, now), (2.0 * empty, centre), "{i}");
+        assert_eq!(refused, Some((Status::Load as u32, load.3)), "{i}");
+    }
+    // How hard it is to turn comes along, and has to be real too.
+    let own = |entries: [f64; 6]| {
+        let mut bytes = loaded(nothing.clone(), &[(7, empty, middle, on)]);
+        let mut six = Vec::new();
+        put(&mut six, &entries);
+        bytes[BATCH_BYTES + 40..][..48].copy_from_slice(&six);
+        seen(&bytes).2
+    };
+    assert_eq!(own([3.0, 4.0, 5.0, 0.1, 0.2, 0.3]), None);
+    let refused = Some((Status::Load as u32, on));
+    assert_eq!(own([3.0, 4.0, 9.0, 0.1, 0.2, 0.3]), refused);
+    assert_eq!(own([3.0, 4.0, 5.0, 0.1, f64::NAN, 0.3]), refused);
+    seen(&loaded(nothing.clone(), &[(7, empty, middle, on)]));
+    let gone = [(9, 0.0, middle, on), (7, 0.0, middle, on)];
+    let (mass, centre, _) = seen(&loaded(take(1), &gone));
+    assert_eq!((mass, centre), (empty, middle));
+
+    // What does not hold together refuses the tick.
+    let damage = Batch(1, DAMAGE, SAME, vec![]);
+    let many = vec![(9, 1.0, middle, on); MAX_LOADS + 1];
+    let whole = loaded(nothing.clone(), &gone);
+    let mut tied = loaded(Batch(1, DAMAGE, SAME, vec![]), &[]);
+    tied[36] = 1;
+    tied.extend([0; TIE_BYTES]);
+    for (bytes, status) in [
+        (loaded(damage, &gone), Status::Batch),
+        (loaded(nothing.clone(), &many), Status::TooMany),
+        (whole[..whole.len() - 1].to_vec(), Status::Size),
+        (tied, Status::Batch),
+    ] {
+        assert_eq!(change(world, &[], &bytes).err(), no(status, 0));
+    }
+    let most = loaded(nothing, &many[1..]);
+    assert_eq!(change(world, &[], &most).unwrap().refused, []);
+    close(world).unwrap();
 }
