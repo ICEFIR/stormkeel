@@ -1,6 +1,7 @@
 package dev.projectneutron.neutron.module;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -76,6 +77,78 @@ public final class PlateSolid {
 
     public boolean cuts(PlateSolid other, double play) {
         return !parted(other.points, other.planes.stream().map(Plane::out).toList(), other.edges, play);
+    }
+
+    /** Its centre of gravity, from bodies of four corners that fill it. */
+    Vector3d middle() {
+        Vector3d out = new Vector3d();
+        double all = 0;
+        for (int i = 2, n = points.length / 2; i < n; i++) {
+            for (int[] four : new int[][] {{0, i - 1, i, n}, {i - 1, i, n, n + i - 1}, {i, n, n + i - 1, n + i}}) {
+                Vector3d a = points[four[0]], b = points[four[1]], c = points[four[2]], d = points[four[3]];
+                double size = Math.abs(new Vector3d(b).sub(a).cross(new Vector3d(c).sub(a)).dot(new Vector3d(d).sub(a)));
+                out.add(new Vector3d(a).add(b).add(c).add(d).mul(size / 4));
+                all += size;
+            }
+        }
+        return out.div(Math.max(all, 1e-12));
+    }
+
+    /** Whether a point lies in the hull of its corners, by at least `less`. */
+    boolean spans(Vector3d point, double less) {
+        return hull().stream().allMatch(p -> p.out.dot(point) <= p.at - less);
+    }
+
+    /**
+     * The sides of all that its corners span. A side between two corners that rise different ways is twisted, as beside a fold; `planes`
+     * takes one flat plane for it, this takes all there is.
+     */
+    private List<Plane> hull() {
+        List<Plane> out = new ArrayList<>();
+        for (int i = 0; i < points.length; i++) {
+            for (int j = 0; j < i; j++) {
+                for (int k = 0; k < j; k++) {
+                    Vector3d side = new Vector3d(points[j]).sub(points[i]).cross(new Vector3d(points[k]).sub(points[i]));
+                    if (side.length() <= 1e-6) {
+                        continue;
+                    }
+                    side.normalize();
+                    for (Vector3d way : List.of(side, new Vector3d(side).negate())) {
+                        double at = way.dot(points[i]);
+                        if (Arrays.stream(points).allMatch(p -> way.dot(p) <= at + 1e-6) && out.stream().noneMatch(p -> p.out.distance(way) < 1e-4)) {
+                            out.add(new Plane(way, at));
+                        }
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
+    /**
+     * The corners of all that it has in common with another, once every side of both is moved in by `less`: every place where three sides
+     * meet and that lies behind the rest. None if they have nothing in common.
+     */
+    List<Vector3d> common(PlateSolid other, double less) {
+        List<Plane> all = hull();
+        all.addAll(other.hull());
+        List<Vector3d> out = new ArrayList<>();
+        for (int i = 0; i < all.size(); i++) {
+            for (int j = 0; j < i; j++) {
+                Vector3d line = new Vector3d(all.get(i).out).cross(all.get(j).out);
+                for (int k = 0; k < j; k++) {
+                    Plane a = all.get(i), b = all.get(j), c = all.get(k);
+                    double wide = line.dot(c.out);
+                    if (Math.abs(wide) > 1e-7) {
+                        Vector3d at = new Vector3d(b.out).cross(c.out).mul(a.at - less).add(new Vector3d(c.out).cross(a.out).mul(b.at - less)).add(new Vector3d(line).mul(c.at - less)).div(wide);
+                        if (all.stream().allMatch(p -> p.out.dot(at) <= p.at - less + 1e-7)) {
+                            out.add(at);
+                        }
+                    }
+                }
+            }
+        }
+        return out;
     }
 
     private boolean parted(Vector3d[] theirs, List<Vector3d> sides, List<Vector3d> theirEdges, double play) {

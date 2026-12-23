@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import dataclass, field
-from itertools import product
+from itertools import combinations, product
 
 import numpy as np
 
@@ -18,7 +18,8 @@ DIAGONAL = float(np.hypot(LONGEST, WIDEST))
 THICK = 0.5            # of a plate that names no other; the game has quarters of a block
 SHARP = -0.75          # two plates that turn further from each other than this do not close
 FLAT, PLAY, TOUCH = 1 / 32, 0.03, 0.07        # off a plane, into a block, from what holds it
-JOIN = 2               # so many thicknesses from a common corner two plates may still cut each other
+JOIN = 2.25            # so many thicknesses from a join two plates may still cut each other
+APART = 0.9962         # and no corner is a join where they lie closer than 5 degrees to each other
 FINE = 65536           # parts of a block in which the game keeps a corner
 
 
@@ -95,29 +96,21 @@ class Plate:
         return False
 
     def cuts(self, other: "Plate", play: float = 2 * PLAY) -> bool:
-        """Whether both would be in the same place. Along a common stretch of edge two flat pieces are a seam, however they lean, unless
-        both go the same way from it. With only a corner in common they may cut a little close to it, for the plates between them may still
-        be to come; nowhere else."""
+        """Whether both would be in the same place. All that two flat pieces have in common must lie close to one join: no further from it
+        than `JOIN` thicknesses, nor than half as far as either piece reaches, and it must hold the middle of neither. There one may cut the
+        other a little, for the plates between them may still be to come. Without a join they may have nothing in common."""
         a, b = self, other
-        common = {_key(c) for c in a.inner} & {_key(c) for c in b.inner}
-        if common:
+        if {_key(c) for c in a.inner} & {_key(c) for c in b.inner}:
             a, b = (Plate(p.inner, p.look, thick=p.thick) for p in (a, b))
             meet([a, b])
-        near, wide = JOIN * max(a.thick, b.thick), max(play, 0.6 * min(a.thick, b.thick)) if common else play
+        near = JOIN * max(a.thick, b.thick)
         for p in a.solids():
             for q in b.solids():
-                seam = _seam(p[0], q[0])
-                if seam is not None:
-                    if not seam:
-                        return True
+                if not _cut(p, *_planes(*q)[::2], np.concatenate(q)[None], 0).any():
                     continue
-                if _cut(p, *_planes(*q)[::2], np.concatenate(q)[None], wide).any():
+                both = _common(p, q, play / 2)
+                if len(both) and (_holds(q, _middle(p), play / 2) or _holds(p, _middle(q), play / 2) or not any(_far(both, *join) <= min(near, _far(p[0], *join) / 2, _far(q[0], *join) / 2) for join in _joins(p[0], q[0]))):
                     return True
-                shared = common & {_key(c) for c in p[0]} & {_key(c) for c in q[0]}
-                if shared:
-                    x, y = _beyond(p, shared, near), _beyond(q, shared, near)
-                    if x and y and _cut(x, *_planes(*y)[::2], np.concatenate(y)[None], play).any():
-                        return True
         return False
 
     def area(self) -> float:
@@ -157,36 +150,9 @@ def meet(plates: list[Plate]) -> None:
         p.outer = np.array(outer)
 
 
-def _beyond(solid: tuple[np.ndarray, np.ndarray], corners: set[tuple[int, ...]], near: float) -> tuple[np.ndarray, np.ndarray] | None:
-    """What is left of a flat piece when its tips at these corners are cut off, `near` from each, but never more than half of the way through."""
-    inner, outer = solid
-    for tip in [c for c in inner if _key(c) in corners]:
-        at = [_key(c) for c in inner].index(_key(tip))
-        ways = [inner[at - 1] - tip, inner[(at + 1) % len(inner)] - tip]
-        into = sum(w / np.linalg.norm(w) for w in ways)
-        far = (inner - tip) @ (into / np.linalg.norm(into))
-        far = far - min(near, far.max() / 2)
-        rest = []
-        for i in range(len(inner)):
-            j = (i + 1) % len(inner)
-            if far[i] > 0:
-                rest.append((inner[i], outer[i]))
-            if (far[i] > 0) != (far[j] > 0):
-                t = far[i] / (far[i] - far[j])
-                rest.append((inner[i] + (inner[j] - inner[i]) * t, outer[i] + (outer[j] - outer[i]) * t))
-        if len(rest) < 3:
-            return None
-        inner, outer = (np.array(side) for side in zip(*rest))
-    return inner, outer
-
-
-def _seam(p: np.ndarray, q: np.ndarray) -> bool | None:
-    """Nothing if two flat pieces have no stretch of edge in common; else whether they go different ways from it."""
-    def inward(c: np.ndarray, k: int) -> np.ndarray:
-        way = np.cross(_normal(c), c[(k + 1) % len(c)] - c[k])
-        return way / np.linalg.norm(way)
-
-    seam = None
+def _joins(p: np.ndarray, q: np.ndarray) -> list[tuple[np.ndarray, np.ndarray]]:
+    """Where two flat pieces are joined: every stretch of edge and every corner that both have and from which they go different ways."""
+    out = []
     for i in range(len(p)):
         way = p[(i + 1) % len(p)] - p[i]
         long = np.linalg.norm(way)
@@ -194,11 +160,83 @@ def _seam(p: np.ndarray, q: np.ndarray) -> bool | None:
         for k in range(len(q)):
             ends = q[[k, (k + 1) % len(q)]] - p[i]
             along = ends @ way
-            if (np.linalg.norm(np.cross(ends, way), axis=1) < FLAT).all() and min(along.max(), long) - max(along.min(), 0) > 0.1:
-                if inward(p, i) @ inward(q, k) > -SHARP:
-                    return False
-                seam = True
-    return seam
+            low, high = max(along.min(), 0), min(along.max(), long)
+            if (np.linalg.norm(np.cross(ends, way), axis=1) < FLAT).all() and high - low > 0.1:
+                if _inward(p, i) @ _inward(q, k) < -SHARP:
+                    out.append((p[i] + way * low, p[i] + way * high))
+            elif _key(p[i]) == _key(q[k]) and _apart(p, i, q, k) < APART:
+                out.append((p[i], p[i]))
+    return out
+
+
+def _inward(c: np.ndarray, k: int) -> np.ndarray:
+    way = np.cross(_normal(c), c[(k + 1) % len(c)] - c[k])
+    return way / np.linalg.norm(way)
+
+
+def _apart(p: np.ndarray, i: int, q: np.ndarray, k: int) -> float:
+    """The cosine of the smallest angle between two flat pieces, seen from a common corner; 1 if they lie in or across each other there."""
+    fans = []
+    for c, at in ((p, i), (q, k)):
+        after, before = c[(at + 1) % len(c)] - c[at], c[at - 1] - c[at]
+        fans.append((after / np.linalg.norm(after), before / np.linalg.norm(before), _normal(c)))
+
+    def within(way: np.ndarray, fan: tuple) -> bool:
+        return np.cross(fan[0], way) @ fan[2] >= -1e-6 and np.cross(way, fan[1]) @ fan[2] >= -1e-6
+
+    one, two = fans
+    most = max(float(u @ v) for u in one[:2] for v in two[:2])
+    for fan, other in ((one, two), (two, one)):
+        for way in fan[:2]:
+            flat = way - other[2] * (way @ other[2])
+            if np.linalg.norm(flat) > 1e-6 and within(flat, other):
+                most = max(most, float(np.linalg.norm(flat)))
+    line = np.cross(one[2], two[2])
+    return 1.0 if np.linalg.norm(line) > 1e-6 and any(within(way, one) and within(way, two) for way in (line, -line)) else most
+
+
+def _far(points: np.ndarray, a: np.ndarray, b: np.ndarray) -> float:
+    """How far the furthest of some points lies from the stretch between two others."""
+    way = b - a
+    along = np.clip((points - a) @ way / max(way @ way, 1e-12), 0, 1)
+    return float(np.linalg.norm(points - a - along[:, None] * way, axis=1).max())
+
+
+def _middle(solid: tuple[np.ndarray, np.ndarray]) -> np.ndarray:
+    """Its centre of gravity, from bodies of four corners that fill it."""
+    a, b = solid
+    four = np.array([body for i in range(2, len(a)) for body in ((a[0], a[i - 1], a[i], b[0]), (a[i - 1], a[i], b[0], b[i - 1]), (a[i], b[0], b[i - 1], b[i]))])
+    size = np.abs(np.linalg.det(four[:, 1:] - four[:, :1]))
+    return size @ four.mean(1) / max(size.sum(), 1e-12)
+
+
+def _holds(solid: tuple[np.ndarray, np.ndarray], point: np.ndarray, less: float) -> bool:
+    out, at = _hull(np.concatenate(solid))
+    return bool((out @ point <= at - less).all())
+
+
+def _hull(points: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """The outward sides of the body that a few points span and how far each lies out. A side between two corners that rise different ways is
+    twisted, as beside a fold; `_planes` takes one flat plane for it, this takes all there is."""
+    a, b, c = (points[list(k)] for k in zip(*combinations(range(len(points)), 3)))
+    out = np.cross(b - a, c - a)
+    long = np.linalg.norm(out, axis=1)
+    out, a = out[long > 1e-6] / long[long > 1e-6, None], a[long > 1e-6]
+    out, at = np.concatenate([out, -out]), np.concatenate([(out * a).sum(1), -(out * a).sum(1)])
+    whole = (out @ points.T <= at[:, None] + 1e-6).all(1)
+    _, first = np.unique(out[whole].round(4), axis=0, return_index=True)
+    return out[whole][first], at[whole][first]
+
+
+def _common(p: tuple[np.ndarray, np.ndarray], q: tuple[np.ndarray, np.ndarray], less: float) -> np.ndarray:
+    """The corners of all that two solids have in common, once every side is moved in by `less`: every place where three sides meet and
+    that lies behind the rest."""
+    (out1, at1), (out2, at2) = _hull(np.concatenate(p)), _hull(np.concatenate(q))
+    out, at = np.concatenate([out1, out2]), np.concatenate([at1, at2]) - less
+    three = np.array(list(combinations(range(len(out)), 3)))
+    three = three[np.abs(np.linalg.det(out[three])) > 1e-7]
+    points = np.linalg.solve(out[three], at[three][..., None])[..., 0]
+    return points[(points @ out.T <= at + 1e-7).all(1)]
 
 
 def _planes(inner: np.ndarray, outer: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:

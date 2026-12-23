@@ -255,9 +255,9 @@ public final class PlateGameTests {
         stands(helper, at, kept, 0.75, player, 34, "a step for 10");
         stone(level, at.offset(0, 3, -4));
         new PlatePlacement(kept.keeper(), Direction.UP, at(at, 0, 4, 1, 1, 4, 1, 1, 4, -3, 0, 4, -3), 1, kept.keeper(), id).handle(player);
-        helper.assertTrue(all(level, at).size() == 2 && has(player) == 26, "a deck set by a click on the plate it leans on: " + all(level, at).size() + " plates, " + has(player) + " items");
+        helper.assertTrue(all(level, at).size() == 2 && has(player) == 30, "a deck set by a click on the plate it leans on: " + all(level, at).size() + " plates, " + has(player) + " items");
         Plates.takeAway(level, all(level, at).stream().filter(k -> !k.equals(kept)).findFirst().orElseThrow(), false);
-        player.getInventory().add(new ItemStack(NeutronItems.ARMOR_PLATE.get(), 8));
+        player.getInventory().add(new ItemStack(NeutronItems.ARMOR_PLATE.get(), 4));
         grow(kept, 3, id).handle(player);
         stands(helper, at, kept, 1, player, 24, "another");
         grow(kept, 3, id).handle(player);

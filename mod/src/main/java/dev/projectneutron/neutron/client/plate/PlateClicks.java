@@ -157,6 +157,9 @@ public final class PlateClicks {
         if (aim == null) {
             return;
         }
+        if (start != null && !start.stillThere(player.level())) {
+            forget();
+        }
         if (edge && from == null && pending == null && aim.plate() != null) {
             grow(player, aim);
             return;

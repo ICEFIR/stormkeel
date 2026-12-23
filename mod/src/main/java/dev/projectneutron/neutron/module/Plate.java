@@ -23,7 +23,7 @@ import org.joml.Vector3d;
  */
 public final class Plate {
     /** So far off its plane a corner still counts as flat. */
-    private static final double FLAT = 1 / 32.0;
+    static final double FLAT = 1 / 32.0;
 
     private static final double FINE = 65536;
 
@@ -34,8 +34,6 @@ public final class Plate {
 
     /** Outward sides that turn away from each other further than this do not close in a point: it would grow longer than three thicknesses. */
     private static final double SHARP = -0.75;
-    /** So many thicknesses from a common corner two plates may still cut each other. */
-    private static final double JOIN = 2;
 
     public final int id;
     public final Vector3d[] inner;
@@ -129,99 +127,24 @@ public final class Plate {
         return fills().isEmpty() ? Plates.Refusal.of("too_small") : null;
     }
 
-    /**
-     * Whether both would be in the same place. Along a common stretch of edge two flat pieces are a seam, however they lean, unless both go
-     * the same way from it. With only a corner in common they may cut a little close to it, for the plates between them may still be to come;
-     * nowhere else. `scripts/ship_parts/plates.py` has the same rule, and both answer the cases in `plate_rules.json`.
-     */
+    /** Whether both would be in the same place, by more than the little that a join between them allows (`PlateJoin`). */
     public boolean cuts(Plate other, double play) {
         Plate a = this, b = other;
-        double near = JOIN * Math.max(thick, other.thick), wide = play;
         if (touches(other)) {
             a = alone();
             b = other.alone();
             a.meet(List.of(b));
             b.meet(List.of(a));
-            wide = Math.max(play, 0.6 * Math.min(thick, other.thick));
         }
         for (int[] mine : a.faces()) {
             for (int[] theirs : b.faces()) {
-                Vector3d[] p = pick(a.inner, mine), q = pick(b.inner, theirs), pUp = pick(a.outer, mine), qUp = pick(b.outer, theirs);
-                Boolean seam = seam(p, q);
-                if (seam == null ? new PlateSolid(p, pUp).cuts(new PlateSolid(q, qUp), wide) : !seam) {
+                Vector3d[] p = pick(a.inner, mine), q = pick(b.inner, theirs);
+                if (PlateJoin.cuts(p, new PlateSolid(p, pick(a.outer, mine)), q, new PlateSolid(q, pick(b.outer, theirs)), Math.max(thick, other.thick), play)) {
                     return true;
-                }
-                List<Vector3d> shared = Arrays.stream(p).filter(c -> Arrays.stream(q).anyMatch(d -> same(c, d))).toList();
-                if (seam == null && !shared.isEmpty()) {
-                    PlateSolid x = beyond(p, pUp, shared, near), y = beyond(q, qUp, shared, near);
-                    if (x != null && y != null && x.cuts(y, play)) {
-                        return true;
-                    }
                 }
             }
         }
         return false;
-    }
-
-    /** What is left of a flat piece when its tips at these corners are cut off, `near` from each, but never more than half of the way through. */
-    private static @Nullable PlateSolid beyond(Vector3d[] in, Vector3d[] up, List<Vector3d> corners, double near) {
-        for (Vector3d tip : corners) {
-            int n = in.length, at = 0;
-            while (at < n && !same(in[at], tip)) {
-                at++;
-            }
-            if (at == n) {
-                continue;   // gone with another tip
-            }
-            Vector3d into = new Vector3d(in[(at + n - 1) % n]).sub(tip).normalize().add(new Vector3d(in[(at + 1) % n]).sub(tip).normalize()).normalize();
-            double[] far = Arrays.stream(in).mapToDouble(c -> new Vector3d(c).sub(tip).dot(into)).toArray();
-            double off = Math.min(near, Arrays.stream(far).max().orElseThrow() / 2);
-            List<Vector3d> inner = new ArrayList<>(), outer = new ArrayList<>();
-            for (int i = 0; i < n; i++) {
-                int j = (i + 1) % n;
-                if (far[i] > off) {
-                    inner.add(in[i]);
-                    outer.add(up[i]);
-                }
-                if (far[i] > off != far[j] > off) {
-                    double t = (far[i] - off) / (far[i] - far[j]);
-                    inner.add(new Vector3d(in[i]).lerp(in[j], t));
-                    outer.add(new Vector3d(up[i]).lerp(up[j], t));
-                }
-            }
-            if (inner.size() < 3) {
-                return null;
-            }
-            in = inner.toArray(Vector3d[]::new);
-            up = outer.toArray(Vector3d[]::new);
-        }
-        return new PlateSolid(in, up);
-    }
-
-    /** Nothing if two flat pieces have no stretch of edge in common; else whether they go different ways from it. */
-    private static @Nullable Boolean seam(Vector3d[] p, Vector3d[] q) {
-        Boolean seam = null;
-        for (int i = 0; i < p.length; i++) {
-            Vector3d a = p[i], way = new Vector3d(p[(i + 1) % p.length]).sub(a);
-            double long1 = way.length();
-            way.div(long1);
-            for (int k = 0; k < q.length; k++) {
-                Vector3d c = new Vector3d(q[k]).sub(a), d = new Vector3d(q[(k + 1) % q.length]).sub(a);
-                double from = Math.min(c.dot(way), d.dot(way)), to = Math.max(c.dot(way), d.dot(way));
-                if (new Vector3d(c).cross(way).length() < FLAT && new Vector3d(d).cross(way).length() < FLAT && Math.min(to, long1) - Math.max(from, 0) > 0.1) {
-                    if (inward(p, i).dot(inward(q, k)) > -SHARP) {
-                        return false;
-                    }
-                    seam = true;
-                }
-            }
-        }
-        return seam;
-    }
-
-    /** The way from an edge into a flat piece. */
-    private static Vector3d inward(Vector3d[] at, int edge) {
-        return PlateSolid.normal(at).cross(new Vector3d(at[(edge + 1) % at.length]).sub(at[edge])).normalize();
     }
 
     /** What is seen, clicked and hit: one piece for each flat face. */
