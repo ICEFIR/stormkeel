@@ -38,7 +38,7 @@ public final class ServerShip {
     ShipMotion motion;
     /** Where blocks were shot away since the last step, which looks for what that has cut off. Saved, for it may not come to that. */
     final Set<BlockPos> holes = new LinkedHashSet<>();
-    /** Not before this tick is it tried again to put it into the engine, which has refused it as it was. */
+    /** Not before this tick is it tried again to put it into the engine, which has refused it as it is. */
     long unfitUntil;
     /** Whether all of its plot is there. */
     boolean loaded;

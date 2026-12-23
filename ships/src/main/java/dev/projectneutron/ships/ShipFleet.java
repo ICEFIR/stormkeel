@@ -60,7 +60,9 @@ final class ShipFleet implements AutoCloseable {
         private ShipPose pose;
         /** Of its fastest block, in metres per second, at most. */
         private double speed;
-        /** From its middle to its furthest corner. */
+        /** In kilograms, as the engine has it. */
+        private double mass;
+        /** At least as far as from any place aboard to its furthest corner. */
         private final double reach;
         /** Cells that are gone from the level and that the engine has not been told of. */
         private final Deque<BlockPos> damage = new ArrayDeque<>();
@@ -88,6 +90,8 @@ final class ShipFleet implements AutoCloseable {
     private final List<ServerShip> ended = new ArrayList<>();
     private EngineWorld.Ships newest;
     private boolean failed;
+    /** A test makes do with fewer. */
+    int mostShips = EngineWorld.MAX_SHIPS;
     private int turn;
 
     ShipFleet() {
@@ -101,17 +105,17 @@ final class ShipFleet implements AutoCloseable {
         if (failed) {
             return FAILED;
         }
-        return flights.size() < EngineWorld.MAX_SHIPS ? null : "there are " + EngineWorld.MAX_SHIPS + " ships in the air here, and that is the limit";
+        return flights.size() < mostShips ? null : "there are " + mostShips + " ships in the air here, and that is the limit";
     }
 
     /** Hands the ship to the engine. Gives the reason if the engine refuses it; then nothing has changed. */
     @Nullable
     String launch(ServerShip ship, Course course) {
-        String closed = whyNoLaunch();
+        Flight there = flights.get(ship.id);
+        String closed = there == null ? whyNoLaunch() : null; // One that rests has its place already.
         if (closed != null) {
             return closed;
         }
-        Flight there = flights.get(ship.id);
         if (there != null && !there.resting) {
             return "it is flying already";
         }
@@ -126,16 +130,13 @@ final class ShipFleet implements AutoCloseable {
             return null;
         }
         try {
-            insert(ship);
+            insert(ship, course);
         } catch (IllegalArgumentException | IllegalStateException refused) {
             return refused.getMessage();
         } catch (EngineFault fault) {
             standStill(fault);
             return FAILED;
         }
-        Flight flight = new Flight(ship, course);
-        flights.put(ship.id, flight);
-        ship.motion = flight;
         return null;
     }
 
@@ -225,6 +226,7 @@ final class ShipFleet implements AutoCloseable {
             for (int i = 0; i < moved.count(); i++) {
                 Flight flight = flights.get((int) moved.id(i));
                 flight.pose = poseOf(flight.ship, moved.position(i, corner), moved.attitude(i, attitude));
+                flight.mass = moved.mass(i);
                 flight.speed = moved.velocity(i, corner).length() + moved.spin(i, corner).length() * flight.reach;
                 flight.calm = flight.speed < STILL ? flight.calm + 1 : 0;
             }
@@ -238,6 +240,16 @@ final class ShipFleet implements AutoCloseable {
 
     // --- Parked ships are not in the engine and cost nothing, until something comes that could touch them. ---
 
+    /** Where it could be within a second, also by the pushes that it is about to get. Those may turn it any way round. */
+    private static AABB wayOf(Flight flight) {
+        AABB box = ShipTargets.box(flight.ship, flight.pose);
+        if (flight.pushes.isEmpty()) {
+            return box.inflate(NEAR + flight.speed);
+        }
+        double faster = flight.pushes.stream().mapToDouble(push -> push.impulse.length()).sum() / flight.mass;
+        return box.minmax(new AABB(box.getCenter(), box.getCenter()).inflate(flight.reach)).inflate(NEAR + flight.speed + faster);
+    }
+
     /** Puts ships into the engine that a moving one could reach within a second, and keeps those there. */
     private void wakeNeighbours(Collection<ServerShip> all, long tick) throws EngineFault {
         List<AABB> ways = new ArrayList<>();
@@ -245,7 +257,7 @@ final class ShipFleet implements AutoCloseable {
         for (Flight flight : flights.values()) {
             world = flight.ship.world;
             if (!flight.resting || flight.speed >= STILL) {
-                ways.add(ShipTargets.box(flight.ship, flight.pose).inflate(NEAR + flight.speed));
+                ways.add(wayOf(flight));
             }
         }
         if (ways.isEmpty()) {
@@ -254,7 +266,7 @@ final class ShipFleet implements AutoCloseable {
         for (ServerShip ship : all) {
             Flight flight = flights.get(ship.id);
             boolean asleep = flight == null && ship.motion instanceof ShipMotion.Standing && ship.loaded && ship.removal == null
-                && ship.unfitUntil <= tick && flights.size() < EngineWorld.MAX_SHIPS;
+                && ship.unfitUntil <= tick && flights.size() < mostShips;
             if (ship.world != world || !asleep && (flight == null || !flight.resting)) {
                 continue;
             }
@@ -268,16 +280,11 @@ final class ShipFleet implements AutoCloseable {
                 continue;
             }
             try {
-                insert(ship);
+                insert(ship, Course.fly(Vec3.ZERO, ship.pose().rotation().normalize(new Quaterniond()))).resting = true;
             } catch (IllegalArgumentException | IllegalStateException refused) {
                 LOGGER.warn("Others will fly through ship {}: {}", ship.id, refused.getMessage());
                 ship.unfitUntil = tick + 1200;
-                continue;
             }
-            Flight resting = new Flight(ship, Course.fly(Vec3.ZERO, ship.pose().rotation().normalize(new Quaterniond())));
-            resting.resting = true;
-            flights.put(ship.id, resting);
-            ship.motion = resting;
         }
     }
 
@@ -290,10 +297,10 @@ final class ShipFleet implements AutoCloseable {
         }
     }
 
-    /** False if the ship does not fly, or if that is no push. */
+    /** False if nobody has launched the ship, or if that is no push. A parked one holds its place, awake or not. */
     boolean push(ServerShip ship, Vec3 hostPoint, Vec3 worldImpulse) {
         Vec3 point = hostPoint.subtract(Vec3.atLowerCornerOf(ship.origin));
-        if (!carries(ship) || !(worldImpulse.length() <= EngineWorld.MAX_IMPULSE) || !(point.length() <= EngineWorld.MAX_REACH)) {
+        if (!carries(ship) || flights.get(ship.id).resting || !(worldImpulse.length() <= EngineWorld.MAX_IMPULSE) || !(point.length() <= EngineWorld.MAX_REACH)) {
             return false; // Not a number is not below anything.
         }
         flights.get(ship.id).pushes.add(new Push(vector(point), worldImpulse));
@@ -417,7 +424,7 @@ final class ShipFleet implements AutoCloseable {
         return new ShipPose(new Vec3(corner.x() + arm.x, corner.y() + arm.y, corner.z() + arm.z), rotation, pivot);
     }
 
-    private void insert(ServerShip ship) throws EngineFault {
+    private Flight insert(ServerShip ship, Course course) throws EngineFault {
         long start = System.nanoTime();
         HullBlocks hull = HullBlocks.of(ship);
         ShipPose pose = ship.pose();
@@ -426,6 +433,11 @@ final class ShipFleet implements AutoCloseable {
             ship.id, hull.materials(), hull.blocks(), vector(corner), pose.rotation(), new Vector3d(), new Vector3d()
         );
         LOGGER.info("Ship {} is in the engine with {} blocks, which took {} ms", ship.id, inserted.blocks(), (System.nanoTime() - start) / 1_000_000);
+        Flight flight = new Flight(ship, course);
+        flight.mass = hull.mass();
+        flights.put(ship.id, flight);
+        ship.motion = flight;
+        return flight;
     }
 
     private static Vector3d vector(Vec3 v) {

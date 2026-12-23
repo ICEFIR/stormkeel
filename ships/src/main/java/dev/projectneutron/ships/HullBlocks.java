@@ -21,8 +21,10 @@ import net.minecraft.world.level.chunk.LevelChunkSection;
  * stairs and all else that is no full cube stay out, as the contract with the engine says. The engine takes only blocks
  * that hang together by their faces. A real ship can have more pieces, held by stairs, a chest or a rope, or left so by a
  * hit. The largest goes to the engine; the others fly along in the level, but neither weigh anything nor collide.
+ *
+ * @param mass in kilograms
  */
-record HullBlocks(List<EngineWorld.Material> materials, EngineWorld.Blocks blocks) {
+record HullBlocks(List<EngineWorld.Material> materials, EngineWorld.Blocks blocks, double mass) {
     static HullBlocks of(ServerShip ship) {
         List<EngineWorld.Material> materials = new ArrayList<>();
         byte[] cells = read(ship, materials);
@@ -30,10 +32,12 @@ record HullBlocks(List<EngineWorld.Material> materials, EngineWorld.Blocks block
         EngineWorld.Blocks blocks = new EngineWorld.Blocks();
         int wide = ship.size.getX();
         int deep = ship.size.getZ();
+        double mass = 0;
         for (int cell = joined.nextSetBit(0); cell >= 0; cell = joined.nextSetBit(cell + 1)) {
             blocks.add(cell % wide, cell / wide / deep, cell / wide % deep, cells[cell] & 0xff);
+            mass += materials.get((cells[cell] & 0xff) - 1).kg();
         }
-        return new HullBlocks(materials, blocks);
+        return new HullBlocks(materials, blocks, mass);
     }
 
     /**

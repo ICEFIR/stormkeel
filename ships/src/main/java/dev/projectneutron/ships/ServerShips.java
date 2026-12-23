@@ -316,15 +316,22 @@ public final class ServerShips {
         if (ships.get(ship.id) != ship || ship.removal != null) {
             return "this ship is gone"; // Or on its way out: nobody sees it any more.
         }
-        String closed = whyNoLaunch(ship.world);
+        String closed = openFleet(ship.world);
         return closed != null ? closed : fleets.get(ship.world).launch(ship, course);
     }
 
     /** What would stop any launch in this dimension now, or null. Asked before somebody builds a ship for nothing. */
     @Nullable
     String whyNoLaunch(ResourceKey<Level> dimension) {
+        String closed = openFleet(dimension);
+        return closed != null ? closed : fleets.get(dimension).whyNoLaunch();
+    }
+
+    @Nullable
+    private String openFleet(ResourceKey<Level> dimension) {
         try {
-            return fleets.computeIfAbsent(dimension, world -> new ShipFleet()).whyNoLaunch();
+            fleets.computeIfAbsent(dimension, world -> new ShipFleet());
+            return null;
         } catch (LinkageError | IllegalStateException | UnsupportedOperationException missing) { // No library for this machine, or an old one.
             NeutronShips.LOGGER.error("The ship engine cannot start", missing);
             return "the ship engine cannot start: " + missing.getMessage();

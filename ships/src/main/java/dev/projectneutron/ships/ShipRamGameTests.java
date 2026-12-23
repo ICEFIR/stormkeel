@@ -1,6 +1,8 @@
 package dev.projectneutron.ships;
 
+import static dev.projectneutron.ships.ShipTargetGameTests.aboardOrWaiting;
 import static dev.projectneutron.ships.ShipTargetGameTests.agree;
+import static dev.projectneutron.ships.ShipTargetGameTests.everywhere;
 import static dev.projectneutron.ships.ShipTargetGameTests.fill;
 import static dev.projectneutron.ships.ShipTargetGameTests.hullInLevel;
 import static dev.projectneutron.ships.ShipTargetGameTests.launch;
@@ -27,6 +29,7 @@ import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
@@ -166,10 +169,8 @@ public final class ShipRamGameTests {
                 helper.assertTrue(own < BLOCKS && left < BLOCKS, "both must lose blocks, lost " + (BLOCKS - own) + " and " + (BLOCKS - left));
                 int barrels = (int) hullInLevel(ship).stream().filter(pos -> ship.host.getBlockState(ship.origin.offset(pos)).is(Blocks.BARREL)).count();
                 int diamonds = 2 * (32 - barrels);
-                Vec3 at = ship.pose().position();
-                int found = lying(ship, Items.DIAMOND) + ShipRulesGameTests.around(helper.getLevel(), at).getOrDefault("minecraft:diamond", 0)
-                    + lying(crash.rammer, Items.DIAMOND);
-                helper.assertTrue(barrels < 32 && found == diamonds, (32 - barrels) + " barrels broke, so " + diamonds + " diamonds must lie there, there are " + found);
+                int found = everywhere(ship, Items.DIAMOND) + aboardOrWaiting(crash.rammer, Items.DIAMOND);
+                helper.assertTrue(barrels < 32 && found == diamonds, (32 - barrels) + " barrels broke, so " + diamonds + " diamonds must be somewhere, there are " + found);
                 crash.end();
             })
             .thenSucceed();
@@ -193,14 +194,14 @@ public final class ShipRamGameTests {
     }
 
     /** It sleeps until the other comes, is hit like any ship, and sleeps again where it was pushed to. */
-    @GameTest(template = "empty", timeoutTicks = 800)
+    @GameTest(template = "empty", timeoutTicks = 1200)
     public static void parkedShipCanBeRammed(GameTestHelper helper) {
-        Crash crash = new Crash(helper, 4, SIZE, 4, Blocks.IRON_BLOCK, Blocks.OAK_PLANKS, 20, 60);
+        Crash crash = new Crash(helper, 4, SIZE, 4, Blocks.IRON_BLOCK, Blocks.OAK_PLANKS, 20, 250);
         crash.parked = true;
         ServerShips ships = ServerShips.get();
         ServerShip aside = ShipTargetGameTests.ship(helper, 0, SIZE);
         Vec3 there = crash.rammed.pose().position();
-        aside.motion = ShipMotion.standing(new ShipPose(there.add(0, 0, 60), new Quaterniond(), aside.pose().pivot()));
+        aside.motion = ShipMotion.standing(new ShipPose(there.add(0, 250, 0), new Quaterniond(), aside.pose().pivot()));
         fill(aside, BlockPos.ZERO, new BlockPos(7, 3, 7), Blocks.STONE);
         crash.start(helper);
         boolean[] asideWoke = new boolean[1];
@@ -221,6 +222,98 @@ public final class ShipRamGameTests {
                 launch(helper, crash.rammed, Course.fly(Vec3.ZERO, new Quaterniond()));
                 ships.remove(crash.rammed);
                 ships.remove(aside);
+            })
+            .thenSucceed();
+    }
+
+    /** Faster in one tick than the way to the next ship. It must be hit all the same, whether it is parked or in flight. */
+    @GameTest(template = "empty", timeoutTicks = 200)
+    public static void ramByAPushIsNotTooFastForAParkedShip(GameTestHelper helper) {
+        Vec3i size = new Vec3i(4, 4, 4);
+        Crash parked = new Crash(helper, 40, size, 4, Blocks.STONE, Blocks.STONE, 0, 10);
+        Crash flying = new Crash(helper, 41, size, 4, Blocks.STONE, Blocks.STONE, 0, 10);
+        parked.parked = true;
+        parked.start(helper);
+        flying.start(helper);
+        helper.startSequence()
+            .thenIdle(10)
+            .thenExecute(() -> {
+                helper.assertTrue(!ServerShips.get().fleet(parked.rammed.world).carries(parked.rammed), "ten blocks away it sleeps");
+                for (Crash crash : List.of(parked, flying)) {
+                    double mass = ServerShips.get().fleet(crash.rammer.world).stateOf(crash.rammer).mass();
+                    helper.assertTrue(target(crash.rammer).push(Vec3.atLowerCornerOf(crash.rammer.origin).add(2, 2, 2), new Vec3(900 * mass, 0, 0)), "push");
+                }
+            })
+            .thenIdle(5)
+            .thenExecute(() -> {
+                int left = hullInLevel(parked.rammed).size();
+                helper.assertTrue(left < 64 && left == hullInLevel(flying.rammed).size(),
+                    "both must lose the same, " + left + " blocks are left of the parked one and " + hullInLevel(flying.rammed).size() + " of the other");
+                parked.end();
+                flying.end();
+            })
+            .thenSucceed();
+    }
+
+    /** Whether something happens to be near a parked ship makes no difference to a weapon. Empty, it cannot be hit; once built, it can. */
+    @GameTest(template = "empty", timeoutTicks = 400)
+    public static void parkedShipIsNotPushed(GameTestHelper helper) {
+        Crash crash = new Crash(helper, 42, SIZE, 4, Blocks.STONE, Blocks.STONE, 0, 4);
+        ServerShip built = ServerShips.get().create(helper.getLevel().dimension(), crash.rammer.pose().position().add(0, 0, 12), SIZE);
+        ShipFleet[] fleet = new ShipFleet[1];
+        Vec3 middle = Vec3.atLowerCornerOf(crash.rammed.origin).add(4, 2, 4);
+        Vec3 before = crash.rammed.pose().position();
+        crash.parked = true;
+        helper.assertTrue(!target(crash.rammed).push(middle, new Vec3(1.0E6, 0, 0)), "asleep");
+        crash.start(helper);
+        helper.startSequence()
+            .thenIdle(5)
+            .thenExecute(() -> {
+                fleet[0] = ServerShips.get().fleet(crash.rammed.world);
+                helper.assertTrue(fleet[0].carries(crash.rammed) && !target(crash.rammed).push(middle, new Vec3(1.0E6, 0, 0)), "awake");
+                helper.assertTrue(!fleet[0].carries(built), "there is nothing of it yet");
+                fill(built, BlockPos.ZERO, new BlockPos(7, 3, 7), Blocks.STONE);
+            })
+            .thenIdle(3)
+            .thenExecute(() -> {
+                helper.assertTrue(fleet[0].carries(built), "now it can be hit");
+                helper.assertTrue(crash.rammed.pose().position().distanceTo(before) < 0.01, "it must stay where it is");
+                ServerShips.get().remove(crash.rammer);
+            })
+            .thenWaitUntil(() -> helper.assertTrue(!fleet[0].carries(crash.rammed), "it must go to sleep again"))
+            .thenExecute(() -> {
+                helper.assertTrue(!target(crash.rammed).push(middle, new Vec3(1.0E6, 0, 0)), "asleep again");
+                ServerShips.get().remove(crash.rammed);
+                ServerShips.get().remove(built);
+            })
+            .thenSucceed();
+    }
+
+    /** As many ships as there can be. A parked one that is awake is among them, so it needs no other place when it is launched. */
+    @GameTest(template = "empty", timeoutTicks = 400)
+    public static void parkedShipCanBeLaunchedAmongTheMost(GameTestHelper helper) {
+        ServerShips ships = ServerShips.get();
+        Vec3i size = new Vec3i(4, 4, 4);
+        List<ServerShip> all = new ArrayList<>();
+        for (int i = 0; i < 4; i++) {
+            ServerShip ship = ships.create(Level.END, new Vec3(i == 1 ? 8 : 40 * i, 200, 0), size);
+            fill(ship, BlockPos.ZERO, new BlockPos(3, 3, 3), Blocks.STONE);
+            all.add(ship);
+        }
+        Course hover = Course.fly(Vec3.ZERO, new Quaterniond());
+        launch(helper, all.getFirst(), hover);
+        ShipFleet fleet = ships.fleet(Level.END);
+        fleet.mostShips = 3;
+        helper.startSequence()
+            .thenIdle(2)
+            .thenExecute(() -> {
+                helper.assertTrue(fleet.carries(all.get(1)), "the ship beside it must be awake");
+                launch(helper, all.get(2), hover);
+                helper.assertTrue(ships.launch(all.getLast(), hover) != null, "there is no room for one more");
+                launch(helper, all.get(1), hover);
+                helper.assertTrue(ships.steer(all.get(1), hover), "it flies now");
+                fleet.mostShips = EngineWorld.MAX_SHIPS;
+                all.forEach(ships::remove);
             })
             .thenSucceed();
     }

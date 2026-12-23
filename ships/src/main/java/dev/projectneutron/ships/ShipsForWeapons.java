@@ -56,7 +56,7 @@ public interface ShipsForWeapons {
          *
          * @param hostPoint    where, in the ships' level
          * @param worldImpulse newton seconds along the axes of the world
-         * @return false if the ship does not fly, or if that is no push
+         * @return false if nobody has launched the ship, or if that is no push. A parked ship only loses blocks
          */
         boolean push(Vec3 hostPoint, Vec3 worldImpulse);
     }
