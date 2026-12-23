@@ -179,6 +179,24 @@ public final class MachineGameTests {
         }).thenSucceed();
     }
 
+    /** Behind them the floor ends, and it is a long way down. The bar waits a second, then they stand on the floor somewhere else. */
+    @GameTest(template = "empty", batch = "machine_edge", timeoutTicks = 200)
+    public static void nobodyIsPushedOverAnEdge(GameTestHelper helper) {
+        MachineFootEntity foot = machine(helper);
+        ServerLevel level = helper.getLevel();
+        BlockPos.betweenClosed(foot.getBlockPos().offset(-14, -1, 3), foot.getBlockPos().offset(14, -1, 14)).forEach(p -> level.setBlockAndUpdate(p, Blocks.AIR.defaultBlockState()));
+        ArmorStand one = someone(helper, foot, new Vec3(1.2, 0, 1.6));
+        int[] waited = new int[1];
+        helper.startSequence().thenExecuteAfter(5, () -> send(helper, foot, "bar", -170, 3)).thenExecuteFor(100, () -> {
+            waited[0] += foot.waiting() ? 1 : 0;
+            helper.assertTrue(Math.abs(place(foot, one).y) < 1e-3, "they fall, at " + place(foot, one));
+        }).thenExecute(() -> {
+            helper.assertTrue(waited[0] >= 18 && waited[0] <= 44, "it waited " + waited[0] + " ticks");
+            helper.assertTrue(Math.abs(foot.joints().at("bar", level.getGameTime()) + 170) < 1e-6, "it must get there in the end");
+            helper.assertTrue(one.isAlive() && one.getHealth() == one.getMaxHealth(), "hurt");
+        }).thenSucceed();
+    }
+
     /** The world wrote the chunk while the bar turned. When it goes, it must be written again, though nothing has changed it since. */
     @GameTest(template = "empty", batch = "machine_leaves", timeoutTicks = 100)
     public static void aRunningJointIsWrittenBeforeItsChunkGoes(GameTestHelper helper) {

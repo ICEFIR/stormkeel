@@ -29,14 +29,14 @@ import org.jetbrains.annotations.Nullable;
 import org.joml.Vector3d;
 
 /**
- * People at machines: who stands on a part goes along, who is in its way is pushed gently aside. Only if there is no room at all the machine
+ * People at machines: who stands on a part goes along, who is in its way is pushed gently aside. Only if there is no room, or an edge, the machine
  * waits, a second at most; then they are put to the nearest place, unharmed. A player's own computer moves them, the server everybody else,
  * and the server alone lets a machine wait.
  */
 public final class MachinePeople {
     /** A player hears of a wait some ticks late, so the server looks so far ahead for them. */
     private static final int AHEAD = 4;
-    private static final double REACH = 6, HIGHEST = 64, ABOUT = 2, JUMP = 3;
+    private static final double REACH = 6, HIGHEST = 64, ABOUT = 2, JUMP = 3, HARMLESS = 3;
     /** Added to the room of a machine, for its ship may go on after it was measured. */
     private static final double FAR = 8;
     /** How far off a part's top the server may have the feet of a player who stands on it. */
@@ -184,34 +184,55 @@ public final class MachinePeople {
         };
     }
 
+    /** Whether somebody has no way out, or none but over an edge. */
     private static boolean stuck(MachineBody body, LivingEntity one) {
         Pose ship = body.ship(false);
         Moved.World blocks = blocks(one, body, ship);
-        Vec3 moved = Moved.carry(blocks, body.moving(ship, ship), one.getBoundingBox());
-        return moved == null || one instanceof ServerPlayer && Moved.carry(blocks, body.ahead(ship, AHEAD), one.getBoundingBox().move(moved)) == null;
+        List<Moving> parts = body.moving(ship, ship);
+        AABB person = one.getBoundingBox();
+        Vec3 moved = Moved.carry(blocks, parts, person);
+        Vec3 later = moved == null || !(one instanceof ServerPlayer) ? Vec3.ZERO : Moved.carry(blocks, body.ahead(ship, AHEAD), person.move(moved));
+        return moved == null || later == null || overAnEdge(blocks, parts, person, moved.add(later));
     }
 
-    /** Where to put everybody whom the machine would press, before it does; null if one of them has no place at all, for then it may not go on. */
+    /** Whether a push takes somebody from where they stand to where they would fall. Who rides on a part goes where it goes. */
+    private static boolean overAnEdge(Moved.World blocks, List<Moving> parts, AABB person, Vec3 moved) {
+        return moved.lengthSqr() > 1e-8 && MachineBody.under(parts, person) == null && floor(blocks, person) && !floor(blocks, person.move(moved));
+    }
+
+    /** Whether there is ground so near below that a fall does not hurt. */
+    private static boolean floor(Moved.World blocks, AABB person) {
+        return blocks.go(person, new Vec3(0, -HARMLESS, 0)).y > -HARMLESS + 1e-3;
+    }
+
+    /** Where to put everybody whom the machine would press or push over an edge, before it does; null if one of them has no place at all, for then it may not go on. */
     private static @Nullable Map<LivingEntity, Vec3> places(MachineBody body, List<LivingEntity> stuck) {
         Map<LivingEntity, Vec3> out = new HashMap<>();
         for (LivingEntity one : stuck) {
             AABB person = one.getBoundingBox();
             Pose ship = body.ship(false);
             Moved.World blocks = blocks(one, body, ship);
-            if (body.leapt() || Moved.carry(blocks, body.moving(ship, ship), person) == null) {
-                List<Turned> solid = new ArrayList<>(body.solid());
-                about(one.level(), person).stream().filter(other -> other != body).forEach(other -> solid.addAll(other.solid()));
-                Predicate<AABB> free = there -> one.level().noCollision(one, there) && (!body.aboard() || !Moved.cuts(body.shipBlocks(ship, there), there));
-                Vec3 way = Moved.nearestRoom(blocks, free, solid, person, REACH);
-                for (double up = REACH; way == null && up <= HIGHEST; up += 0.5) {   // shut in on all sides: on top of it all
-                    AABB there = person.move(0, up, 0);
-                    way = free.test(there) && !Moved.cuts(solid, there) ? new Vec3(0, up, 0) : null;
-                }
-                if (way == null) {
-                    return null;
-                }
-                out.put(one, one.position().add(way));
+            List<Moving> parts = body.moving(ship, ship);
+            Vec3 moved = body.leapt() ? null : Moved.carry(blocks, parts, person);
+            if (moved != null && !overAnEdge(blocks, parts, person, moved)) {
+                continue;   // for now it can still push them
             }
+            List<Turned> solid = new ArrayList<>(body.solid());
+            about(one.level(), person).stream().filter(other -> other != body).forEach(other -> solid.addAll(other.solid()));
+            Predicate<AABB> free = there -> one.level().noCollision(one, there) && (!body.aboard() || !Moved.cuts(body.shipBlocks(ship, there), there));
+            Vec3 way = Moved.nearestRoom(blocks, there -> free.test(there) && floor(blocks, there), solid, person, REACH);
+            if (way == null && moved != null) {
+                continue;   // no ground anywhere near: nobody may stop a machine for ever from a perch
+            }
+            way = way != null ? way : Moved.nearestRoom(blocks, free, solid, person, REACH);
+            for (double up = REACH; way == null && up <= HIGHEST; up += 0.5) {   // shut in on all sides: on top of it all
+                AABB there = person.move(0, up, 0);
+                way = free.test(there) && !Moved.cuts(solid, there) ? new Vec3(0, up, 0) : null;
+            }
+            if (way == null) {
+                return null;
+            }
+            out.put(one, one.position().add(way));
         }
         return out;
     }
