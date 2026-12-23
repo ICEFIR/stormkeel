@@ -13,7 +13,7 @@ import numpy as np
 
 BLOCK, WIDE = 32, 8                 # pixels of a block, and blocks after which the picture repeats
 PLATE = (4, 2)                      # blocks of a plate, along and up
-METALS = {"dark_iron": (0.196, 0.172, 0.153), "dark_bronze": (0.272, 0.187, 0.110), "worn_iron": (0.236, 0.210, 0.188), "old_bronze": (0.225, 0.158, 0.106)}
+METALS = {"dark_iron": (0.242, 0.215, 0.194), "dark_bronze": (0.272, 0.187, 0.110), "worn_iron": (0.291, 0.262, 0.238), "old_bronze": (0.225, 0.158, 0.106)}
 JOINT, SEAM = 0.55, 0.52            # darkness of a joint between two plates, and of the outermost line of the rim
 LIT = {"up": 1.55, "left": 1.30, "right": 0.84, "down": 0.72}   # second line of the rim: light falls from above and from the left
 RIVET = ((0, 0, 1.34), (1, 0, 1.18), (0, 1, 1.12), (1, 1, 0.66), (2, 1, 0.80), (1, 2, 0.74))   # its pixels and their shares of the plate's tone
