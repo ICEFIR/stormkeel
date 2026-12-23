@@ -9,7 +9,7 @@ import java.util.Map;
 import java.util.Queue;
 import java.util.WeakHashMap;
 import net.minecraft.core.BlockPos;
-import net.minecraft.world.level.Level;
+import net.minecraft.server.level.ServerLevel;
 import net.neoforged.neoforge.event.tick.LevelTickEvent;
 
 /**
@@ -29,7 +29,7 @@ public final class BodyWork {
     private static final int LOOKS = 512;   // a tick, at spaces that may well be right
     static final int LATER = 40;            // ticks until a body is looked at that was just placed, copied or loaded
 
-    private static final Map<Level, BodyWork> LEVELS = new WeakHashMap<>();
+    private static final Map<ServerLevel, BodyWork> LEVELS = new WeakHashMap<>();
 
     private record Ask(int spaces, boolean moving) {}
 
@@ -44,13 +44,13 @@ public final class BodyWork {
     private int left;
     private int debt;
 
-    static BodyWork of(Level level) {
+    static BodyWork of(ServerLevel level) {
         return LEVELS.computeIfAbsent(level, k -> new BodyWork());
     }
 
     public static void onLevelTick(LevelTickEvent.Post event) {
-        if (!event.getLevel().isClientSide) {
-            of(event.getLevel()).look(new LevelSite(event.getLevel()));
+        if (event.getLevel() instanceof ServerLevel level) {
+            of(level).look(new LevelSite(level));
         }
     }
 
@@ -69,6 +69,7 @@ public final class BodyWork {
         debt += spaces;
     }
 
+    /** Whether the next click has to wait. */
     boolean busy() {
         return debt >= MOST_OWED;
     }

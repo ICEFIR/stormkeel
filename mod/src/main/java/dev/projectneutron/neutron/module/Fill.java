@@ -4,6 +4,8 @@ import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
 import java.util.ArrayList;
 import java.util.List;
+import net.minecraft.core.Direction;
+import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import org.jetbrains.annotations.Nullable;
@@ -85,6 +87,48 @@ public record Fill(long solid, long claimed, int weight) {
 
     Fill turned(Lie before, Lie now) {
         return before.equals(now) ? this : new Fill(turned(solid, before, now), turned(claimed, before, now), weight);
+    }
+
+    /** A ray meets a box also this little beside it, and a click is sent to the server as a float. In blocks, with room to spare. */
+    private static final double BORDER = 1e-6;
+
+    /**
+     * The one way from a clicked point to the cell that was hit: a point on a side of something solid, seen from the space's lower corner.
+     * In the plane of that side it may lie on the border of two cells or on the corner of four. Then it is a solid one that is open to that
+     * side, for nobody sees a covered one; if none is, as for a click from inside, any solid one. Of several it is the first, counted from the
+     * lower corner. 0 if none is solid.
+     */
+    static long cell(Vec3 point, Direction side, long solid) {
+        int[][] near = new int[3][];
+        for (Direction.Axis axis : Direction.Axis.values()) {
+            double at = (float) point.get(axis);   // as the server gets it, so that a ghost never finds another cell
+            near[axis.ordinal()] = axis == side.getAxis() ? new int[] {index(at - 0.01 * side.getAxisDirection().getStep())} : new int[] {index(at - BORDER), index(at + BORDER)};
+        }
+        long covered = 0;
+        for (int z : near[2]) {
+            for (int y : near[1]) {
+                for (int x : near[0]) {
+                    long cell = bit(x, y, z);
+                    if ((solid & cell) == 0) {
+                        continue;
+                    }
+                    if ((solid & bit(x + side.getStepX(), y + side.getStepY(), z + side.getStepZ())) == 0) {
+                        return cell;
+                    }
+                    covered = covered == 0 ? cell : covered;
+                }
+            }
+        }
+        return covered;
+    }
+
+    /** One cell, or 0 outside the space. */
+    private static long bit(int x, int y, int z) {
+        return (x | y | z) < 0 || x > 3 || y > 3 || z > 3 ? 0 : 1L << x + 4 * y + 16 * z;
+    }
+
+    private static int index(double at) {
+        return Math.clamp((int) Math.floor(4 * at), 0, 3);
     }
 
     static VoxelShape shape(long cells) {
