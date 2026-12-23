@@ -1,0 +1,13 @@
+{
+  "variants": {
+    "type=bottom": {
+      "model": "neutron:block/teal_canvas_slab"
+    },
+    "type=double": {
+      "model": "neutron:block/teal_canvas"
+    },
+    "type=top": {
+      "model": "neutron:block/teal_canvas_slab_top"
+    }
+  }
+}

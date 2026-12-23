@@ -1,0 +1,88 @@
+{
+  "variants": {
+    "facing=north": [
+      {
+        "model": "neutron:block/chalk_marks_0"
+      },
+      {
+        "model": "neutron:block/chalk_marks_1"
+      },
+      {
+        "model": "neutron:block/chalk_marks_2"
+      }
+    ],
+    "facing=east": [
+      {
+        "model": "neutron:block/chalk_marks_0",
+        "y": 90
+      },
+      {
+        "model": "neutron:block/chalk_marks_1",
+        "y": 90
+      },
+      {
+        "model": "neutron:block/chalk_marks_2",
+        "y": 90
+      }
+    ],
+    "facing=south": [
+      {
+        "model": "neutron:block/chalk_marks_0",
+        "y": 180
+      },
+      {
+        "model": "neutron:block/chalk_marks_1",
+        "y": 180
+      },
+      {
+        "model": "neutron:block/chalk_marks_2",
+        "y": 180
+      }
+    ],
+    "facing=west": [
+      {
+        "model": "neutron:block/chalk_marks_0",
+        "y": 270
+      },
+      {
+        "model": "neutron:block/chalk_marks_1",
+        "y": 270
+      },
+      {
+        "model": "neutron:block/chalk_marks_2",
+        "y": 270
+      }
+    ],
+    "facing=down": [
+      {
+        "model": "neutron:block/chalk_marks_0",
+        "x": 90
+      },
+      {
+        "model": "neutron:block/chalk_marks_1",
+        "x": 90
+      },
+      {
+        "model": "neutron:block/chalk_marks_2",
+        "x": 90
+      }
+    ],
+    "facing=up": [
+      {
+        "model": "neutron:block/chalk_marks_0",
+        "x": 270,
+        "y": 180
+      },
+      {
+        "model": "neutron:block/chalk_marks_1",
+        "x": 270,
+        "y": 180
+      },
+      {
+        "model": "neutron:block/chalk_marks_2",
+        "x": 270,
+        "y": 180
+      }
+    ]
+  }
+}

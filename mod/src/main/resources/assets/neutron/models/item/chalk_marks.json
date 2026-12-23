@@ -1,0 +1,7 @@
+{
+  "parent": "minecraft:item/generated",
+  "textures": {
+    "layer0": "neutron:block/chalk_marks_0"
+  },
+  "render_type": "minecraft:translucent"
+}

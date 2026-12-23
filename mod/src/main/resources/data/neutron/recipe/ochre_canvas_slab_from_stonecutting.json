@@ -1,0 +1,10 @@
+{
+  "type": "minecraft:stonecutting",
+  "ingredient": {
+    "item": "neutron:ochre_canvas"
+  },
+  "result": {
+    "id": "neutron:ochre_canvas_slab",
+    "count": 2
+  }
+}
