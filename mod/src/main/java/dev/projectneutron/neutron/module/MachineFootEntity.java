@@ -29,7 +29,7 @@ public final class MachineFootEntity extends BlockEntity {
 
     private final MachineRun run = new MachineRun();
     private final MachineBody body = new MachineBody(this);
-    private int waited, clear, again;
+    private int waited, clear;
     private boolean tries;
     /** From the middle of the foot's underside to that of the machine, everything pointing north. */
     private final Vector3f shift = new Vector3f();
@@ -118,13 +118,9 @@ public final class MachineFootEntity extends BlockEntity {
         run.goOn(tick - 1);
     }
 
-    /** Whether it has waited long enough for somebody without room to look for a place where to put them. If there is none it looks again later. */
+    /** Whether it has waited long enough for somebody without room to look for a place where to put them. */
     boolean outOfPatience() {
-        return waited >= PATIENCE && waited >= again;
-    }
-
-    void lookAgainLater() {
-        again = waited + PATIENCE;
+        return waited >= PATIENCE;
     }
 
     /** Server only: stays where it was a tick before, or goes on. `blocked`: there is somebody without room. */
@@ -135,7 +131,7 @@ public final class MachineFootEntity extends BlockEntity {
         }
         clear = blocked ? 0 : clear + 1;
         if (clear >= PATIENCE) {
-            waited = again = 0;
+            waited = 0;
         }
         tell(waits != tries);
     }
@@ -145,9 +141,12 @@ public final class MachineFootEntity extends BlockEntity {
         return run.moved();
     }
 
-    /** Whether a goal may move this joint now. A gun asks this of its barrel before it fires. */
-    public boolean free(String joint) {
-        return run.free(moves(), joint);
+    /**
+     * Server only: whether a joint may be thrown to a place now. A gun asks this of its barrel before it fires, for once fired a kick cannot
+     * wait. Not if a sequence holds the joint, somebody holds the machine, or the kick would leave somebody without room or push them over an edge.
+     */
+    public boolean mayKick(String joint, double goal) {
+        return !waiting() && run.free(moves(), joint) && MachineManners.mayKick(body, joint, goal);
     }
 
     /** Server only: runs a sequence of the machine's file, see {@link MachineRun#hinders} for what may keep it from that. */

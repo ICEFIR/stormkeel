@@ -208,6 +208,13 @@ final class MachineBody {
         return moving(ship, now, ship, at(foot.values(machine, tick + ticks)));
     }
 
+    /** As if one joint went to a place at once and nothing else moved. */
+    List<Moving> kick(Pose ship, String joint, double goal) {
+        Map<Integer, Double> then = new HashMap<>(joints);
+        then.put(machine.part(joint), goal);
+        return moving(ship, now, ship, at(then));
+    }
+
     /** Its boxes at some moments up to so many ticks from now, if nothing is ordered meanwhile: where nobody should be put. */
     List<Turned> until(Pose ship, int ticks) {
         List<Turned> out = new ArrayList<>();

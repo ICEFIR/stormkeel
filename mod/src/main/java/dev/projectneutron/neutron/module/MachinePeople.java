@@ -135,7 +135,7 @@ public final class MachinePeople {
             Pose now = body.ship(false), from = !body.aboard() || movedAlong(body, about, one) ? now : body.ship(true);
             ships |= !from.equals(now);
             to.add(now);
-            add(parts, of, body, from, now);
+            add(parts, of, body, body.moving(from, now));
         }
         Moving under = MachineBody.under(parts, person);
         if (under == null && SubLevelAdapter.ridesOnBlocks(one)) {   // the ship moves them later in this tick; until then all is as it was
@@ -146,21 +146,16 @@ public final class MachinePeople {
             for (MachineBody body : about) {
                 Pose before = body.ship(body.aboard());
                 to.add(before);
-                add(parts, of, body, before, before);
+                add(parts, of, body, body.moving(before, before));
             }
         }
-        Moving with = under != null ? under : jumping(parts, one);
-        if (with == null) {
-            RIDERS.remove(one);
-        } else {
-            RIDERS.put(one, new Ride(of.get(parts.indexOf(with)), with));
-        }
+        Moving with = rides(one, parts, of);
         if (!ships && about.stream().noneMatch(MachineBody::moves)) {
             return;
         }
         Vec3 feet = one.position();
         Moved.World blocks = blocks(one, about, to);
-        Vec3 moved = with != null && under == null ? blocks.go(person, with.to().out(with.from().in(feet)).subtract(feet)) : Moved.carry(blocks, parts, person);
+        Vec3 moved = Moved.carry(blocks, parts, person, with);
         if (moved == null) {
             return;   // without room they stay, and the server sees to it
         }
@@ -174,8 +169,18 @@ public final class MachinePeople {
         }
     }
 
-    private static void add(List<Moving> parts, List<MachineBody> of, MachineBody body, Pose from, Pose to) {
-        List<Moving> own = body.moving(from, to);
+    /** What somebody goes along with: what they stand on, or have jumped from and are still above. `of` has the machine of each part. */
+    static @Nullable Moving rides(LivingEntity one, List<Moving> parts, List<MachineBody> of) {
+        Moving under = MachineBody.under(parts, one.getBoundingBox()), with = under != null ? under : jumping(parts, one);
+        if (with == null) {
+            RIDERS.remove(one);
+        } else {
+            RIDERS.put(one, new Ride(of.get(parts.indexOf(with)), with));
+        }
+        return with;
+    }
+
+    static void add(List<Moving> parts, List<MachineBody> of, MachineBody body, List<Moving> own) {
         parts.addAll(own);
         own.forEach(part -> of.add(body));
     }

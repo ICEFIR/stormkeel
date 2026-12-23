@@ -202,6 +202,11 @@ public final class Moved {
      * parts must stay where they are.
      */
     public static @Nullable Vec3 carry(World world, List<Moving> parts, AABB person) {
+        return carry(world, parts, person, null);
+    }
+
+    /** The same for somebody who has jumped from the part `from` and goes along with it in the air. */
+    static @Nullable Vec3 carry(World world, List<Moving> parts, AABB person, @Nullable Moving from) {
         double far = parts.stream().mapToDouble(Moving::farthest).max().orElse(0);
         if (!(far <= FARTHEST)) {
             return null;   // also what is no number
@@ -210,14 +215,13 @@ public final class Moved {
         AABB at = person;
         for (int i = 1; i <= bits; i++) {
             double before = (double) (i - 1) / bits, now = (double) i / bits;
-            for (int k = parts.size() - 1; k >= 0; k--) {
-                Moving part = parts.get(k);
-                Pose from = part.at(before);
-                if (on(from.of(part.boxes), at)) {
-                    Vec3 feet = new Vec3(at.getCenter().x, at.minY, at.getCenter().z);
-                    at = at.move(world.go(at, part.at(now).out(from.in(feet)).subtract(feet)));
-                    break;
-                }
+            Moving with = from;
+            for (Moving part : parts) {
+                with = on(part.at(before).of(part.boxes), at) ? part : with;
+            }
+            if (with != null) {
+                Vec3 feet = new Vec3(at.getCenter().x, at.minY, at.getCenter().z);
+                at = at.move(world.go(at, with.at(now).out(with.at(before).in(feet)).subtract(feet)));
             }
             at = free(world, parts.stream().flatMap(part -> part.at(now).of(part.boxes).stream()).toList(), at);
             if (at == null) {
