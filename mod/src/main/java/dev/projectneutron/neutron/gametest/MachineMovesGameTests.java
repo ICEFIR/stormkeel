@@ -197,6 +197,8 @@ public final class MachineMovesGameTests {
             helper.assertTrue(foot[0].clock().sequence().equals("fire"), "it must be about to fire");
         }).thenExecuteAfter(25, () -> {
             helper.assertTrue(foot[0].clock().idle() && foot[0].loaded().equals(Set.of("only")), "the sequence is over and the shell still there: " + foot[0].loaded());
+            boolean aground = foot[0] == level.getBlockEntity(at);
+            helper.assertTrue(aground ? foot[0].hinders("fire") == null : "guns do not fire aboard a flying ship yet".equals(foot[0].hinders("fire")), "now only the ground counts: " + foot[0].hinders("fire"));
             helper.assertTrue(level.getBlockState(glass).is(Blocks.GLASS) && NeutronSimManager.getInstance().roundsInTheAir() == 0, "nothing may have flown");
         }).thenSucceed();
     }
@@ -210,7 +212,6 @@ public final class MachineMovesGameTests {
             ship[0] = ModuleGameTests.ship(helper, SubLevelAssemblyHelper.assembleBlocks(helper.getLevel(), at, List.of(at), new BoundingBox3i(at.getX(), at.getY(), at.getZ(), at.getX(), at.getY(), at.getZ())));
         }, at -> {
             MachineFootEntity aboard = (MachineFootEntity) helper.getLevel().getBlockEntity(ship[0].getPlot().getCenterBlock());
-            helper.assertTrue(aboard.hinders("fire") != null && aboard != helper.getLevel().getBlockEntity(at), "aboard it could not even start");
             return aboard;
         });
     }

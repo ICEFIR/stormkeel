@@ -280,6 +280,7 @@
   "block.neutron.old_bronze_slope": "Old Bronze Slope",
   "block.neutron.faeglass_pane": "Fae Glass Pane",
   "block.neutron.machine_foot": "Machine Bed",
+  "block.neutron.drive_control": "Drive Control",
   "block.neutron.crystal_blade": "Crystal Blade",
   "block.neutron.midnight_plate": "Midnight Plate"
 }

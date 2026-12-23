@@ -49,6 +49,7 @@ public final class NeutronGameTests {
     public static void registerGameTests(RegisterGameTestsEvent event) {
         event.register(NeutronGameTests.class);
         event.register(SubLevelGameTests.class);
+        event.register(DriveGameTests.class);
         event.register(BuildingBlockGameTests.class);
         event.register(ModuleGameTests.class);
         event.register(MachineMovesGameTests.class);
