@@ -21,8 +21,8 @@ import org.joml.Vector3f;
  *
  * <p>All places count from the machine's origin, in blocks, everything at rest. A parent stands before its children in the list.
  */
-public record Machine(String id, Vector3f foot, List<Part> parts, Map<Integer, Follow> geared, Set<String> clear, List<List<Box>> boxes, List<Thing> things) {
-    private static final int MOST_BOXES = 512, MOST_PARTS = 256, MOST_CORNERS = 8192, LONGEST_NAME = 64, MOST_THINGS = 64;   // a client reads what a server sends
+public record Machine(String id, Vector3f foot, List<Part> parts, Map<Integer, Follow> geared, Set<String> clear, List<List<Box>> boxes, List<Thing> things, Map<String, Point> points) {
+    private static final int MOST_BOXES = 512, MOST_PARTS = 256, MOST_CORNERS = 8192, LONGEST_NAME = 64, MOST_THINGS = 64, MOST_POINTS = 256;   // a client reads what a server sends
 
     /**
      * @param parent   index of the part that carries it, -1 for the first one
@@ -43,6 +43,9 @@ public record Machine(String id, Vector3f foot, List<Part> parts, Map<Integer, F
 
     /** What parts carry for a time, such as a shell. Its mesh counts from its middle; `at` is where that lies when it first appears in a sequence. Nobody can touch it. */
     public record Thing(String name, String mesh, Vector3f at) {}
+
+    /** A place on a part, such as a muzzle, counted from the part's hinge like its mesh. */
+    public record Point(int part, Vector3f at) {}
 
     /** What a part does while another one leads: so many times its value, or a list of corners read at its value, straight in between. */
     public record Follow(int leader, double times, double @Nullable [] at, double @Nullable [] value) {
@@ -146,7 +149,22 @@ public record Machine(String id, Vector3f foot, List<Part> parts, Map<Integer, F
             if (json.has("clear")) {
                 json.getAsJsonArray("clear").forEach(e -> clear.add(e.getAsString()));
             }
-            return new Machine(id, vector(json, "foot"), List.copyOf(parts), Map.copyOf(geared), Set.copyOf(clear), boxes(index, parts), things());
+            return new Machine(id, vector(json, "foot"), List.copyOf(parts), Map.copyOf(geared), Set.copyOf(clear), boxes(index, parts), things(), points(index, parts));
+        }
+
+        private Map<String, Point> points(Map<String, Integer> index, List<Part> parts) {
+            Map<String, Point> out = new HashMap<>();
+            if (json.has("points")) {
+                JsonArray rows = json.getAsJsonArray("points");
+                check(rows.size() <= MOST_POINTS, "has " + rows.size() + " points, more than " + MOST_POINTS);
+                for (JsonElement e : rows) {
+                    JsonObject row = e.getAsJsonObject();
+                    int part = of(index, need(row, "part").getAsString());
+                    String name = need(row, "name").getAsString();
+                    check(out.put(name, new Point(part, vector(row, "at").sub(parts.get(part).hinge))) == null, "two points are called " + name);
+                }
+            }
+            return Map.copyOf(out);
         }
 
         private List<Thing> things() {

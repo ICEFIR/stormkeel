@@ -6,7 +6,10 @@ import dev.projectneutron.neutron.Neutron;
 import dev.projectneutron.neutron.block.NeutronBlocks;
 import dev.projectneutron.neutron.module.Machine;
 import dev.projectneutron.neutron.module.MachineFootEntity;
+import dev.projectneutron.neutron.module.MachineGuns;
 import dev.projectneutron.neutron.module.Machines;
+import java.util.List;
+import java.util.Set;
 import java.util.function.Consumer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
@@ -117,6 +120,55 @@ public final class MachineMovesGameTests {
         }).thenExecuteAfter(13, () -> {
             helper.assertTrue(foot[0].clock().idle(), "it is over");
             stands(helper, foot[0], 3, 5, "at the end");
+        }).thenSucceed();
+    }
+
+    private static final ResourceLocation GUN = ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, "gametest_gun");
+    /** One gun that points to the east. */
+    private static final String GUN_MACHINE = """
+        {"foot": [0, 0, 0], "parts": [
+          {"name": "base", "parent": null, "mesh": "base", "hinge": [0, 0, 0]},
+          {"name": "barrel", "parent": "base", "mesh": "base", "hinge": [0, 0.5, 0], "axis": [1, 0, 0], "slide": [-2, 0]}],
+         "points": [{"name": "breech", "part": "barrel", "at": [0, 0.5, 0]}, {"name": "muzzle", "part": "barrel", "at": [3, 0.5, 0]}]}""";
+    private static final String GUN_MOVES = """
+        {"format": 1, "machine": "gametest_gun", "rest": {"barrel": 0}, "sequences": {
+          "load": {"length": 6, "steps": [{"name": "in", "start": 0, "length": 6, "marks": [{"name": "shell in", "at": 5, "node": "barrel", "server": true}]}]},
+          "fire": {"length": 12, "steps": [{"name": "off", "start": 0, "length": 12, "marks": [{"name": "shot", "at": 2, "node": "barrel", "server": true}],
+            "moves": [{"joint": "barrel", "from": 0, "to": -2, "start": 2, "length": 2, "curve": "brake 2"}, {"joint": "barrel", "from": -2, "to": 0, "start": 4, "length": 8, "curve": "ease"}]}]}}}""";
+    private static final String GUN_MARKS = """
+        {"only": {"make": 1, "shell": 1, "breech": "breech", "muzzle": "muzzle", "loaded": "shell in", "fired": "shot"}}""";
+
+    /** A mark loads the gun, the world keeps that, another mark fires a real round, and then the gun is empty. */
+    @GameTest(template = "empty", batch = "machine_gun", timeoutTicks = 1200)
+    public static void aMachineLoadsAndFiresItsGun(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos at = helper.absolutePos(new BlockPos(0, 60, 0));
+        List<BlockPos> wall = List.of(at.east(12), at.east(13), at.east(14));
+        whenOver(helper, () -> {
+            wall.forEach(glass -> level.setBlockAndUpdate(glass, Blocks.AIR.defaultBlockState()));
+            level.setBlockAndUpdate(at, Blocks.AIR.defaultBlockState());
+        });
+        Machines.learn(GUN, GUN_MACHINE, GUN_MOVES);
+        MachineGuns.learn(GUN, GUN_MARKS);
+        MachineFootEntity[] foot = new MachineFootEntity[1];
+        ShieldGameTests.ticking(helper, at, 48).thenExecute(() -> {
+            wall.forEach(glass -> level.setBlockAndUpdate(glass, Blocks.GLASS.defaultBlockState()));
+            foot[0] = foot(level, at, tag -> tag.putString("machine", GUN.toString()));
+        }).thenExecuteAfter(2, () -> {
+            helper.assertFalse(foot[0].start("fire"), "an empty gun must not fire");
+            helper.assertTrue(foot[0].start("load"), "it must load: " + foot[0].hinders("load"));
+        }).thenExecuteAfter(10, () -> {
+            helper.assertTrue(foot[0].clock().idle() && foot[0].loaded().equals(Set.of("only")), "it must be loaded: " + foot[0].loaded());
+            helper.assertFalse(foot[0].start("load"), "it is loaded already");
+            CompoundTag saved = foot[0].saveWithoutMetadata(level.registryAccess());
+            foot[0] = foot(level, at, tag -> tag.merge(saved));
+            helper.assertTrue(foot[0].loaded().equals(Set.of("only")), "the world must keep the shell");
+        }).thenExecuteAfter(2, () -> helper.assertTrue(foot[0].start("fire"), "it must fire: " + foot[0].hinders("fire"))).thenWaitUntil(() -> {
+            helper.assertTrue(foot[0].loaded().isEmpty(), "the shell must fly");
+            helper.assertTrue(level.getBlockState(wall.get(0)).isAir() && level.getBlockState(wall.get(1)).isAir(), "it must break two blocks of glass");
+        }).thenExecuteAfter(15, () -> {
+            helper.assertTrue(level.getBlockState(wall.get(2)).is(Blocks.GLASS), "the third must stop it");
+            helper.assertTrue(foot[0].clock().idle() && !foot[0].start("fire") && foot[0].start("load"), "it is empty and can be loaded again");
         }).thenSucceed();
     }
 }
