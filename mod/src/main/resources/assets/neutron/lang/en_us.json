@@ -350,5 +350,10 @@
   "block.neutron.cerisel_branch": "Cerisel Branch",
   "block.neutron.lunarel_bush": "Lunarel Bush",
   "block.neutron.lunarel_petals": "Lunarel Petals",
-  "block.neutron.lunarel_branch": "Lunarel Branch"
+  "block.neutron.lunarel_branch": "Lunarel Branch",
+  "block.neutron.pearl_tiles": "Pearl Tiles",
+  "block.neutron.pearl_tiles_stairs": "Pearl Tiles Stairs",
+  "block.neutron.pearl_tiles_slab": "Pearl Tiles Slab",
+  "block.neutron.dark_iron_ladder": "Dark Iron Ladder",
+  "block.neutron.pearl_ladder": "Pearl Ladder"
 }

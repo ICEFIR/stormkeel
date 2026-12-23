@@ -412,7 +412,7 @@ def game_is_here() -> bool:
 
 
 def load_tile(files: GameFiles, textures: list[str], inks: str = "") -> tuple[Any, Any | None]:
-    """16x16 image of a texture, or of several side by side, and the part drawn in `inks` if they are tiles of ours.
+    """Image of a texture in its own size, or of several side by side, and the part drawn in `inks` if they are tiles of ours.
 
     Only the first frame of an animated texture is used.
     """
@@ -438,7 +438,10 @@ def load_tile(files: GameFiles, textures: list[str], inks: str = "") -> tuple[An
         im.update()
         return im
 
-    px = np.concatenate([pixels(t) for t in textures], 1)
+    drawings = [pixels(t) for t in textures]
+    if len({d.shape for d in drawings}) > 1:
+        raise ValueError(f"patterns of one block have pixels of different size: {', '.join(f'{t} {d.shape[1]}' for t, d in zip(textures, drawings))}")
+    px = np.concatenate(drawings, 1)
     glow = None
     if inks:
         drawn = [faction_blocks.shipped_tiles()[_split(t)[1].removeprefix("block/")].rows for t in textures]
