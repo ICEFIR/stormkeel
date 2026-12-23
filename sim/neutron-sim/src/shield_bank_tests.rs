@@ -426,8 +426,8 @@ fn each_maker_has_a_shield_of_its_own() {
     let place = |id| RawCommand::shield_place(id, GROUND, false, HOME, 0);
     run(&mut w, 0.0, &[place(1).made_by(SHIELD_MAKER_PROJECTOR), place(2).made_by(SHIELD_MAKER_FIORWING), place(3).made_by(7), RawCommand::shield_tune(2, 1), RawCommand::shield_tune(2, 0)]);
     let config = &w.balance.shields;
-    let sizes: Vec<_> = w.shields.placed.iter().map(|s| (s.id, s.volume.radius, s.volume.max_integrity)).collect();
-    let of = |id, maker: &crate::balance::ShieldMakerSpec| (id, maker.radius, maker.strength);
+    let sizes: Vec<_> = w.shields.placed.iter().map(|s| (s.id, s.volume.half, s.volume.max_integrity)).collect();
+    let of = |id, maker: &crate::balance::ShieldMakerSpec| (id, Vec3::splat(maker.radius), maker.strength);
     assert_eq!(sizes, [of(1, &config.projector), of(2, &config.fiorwing)]);
     assert_ne!(config.projector.radius, config.fiorwing.radius);
 }
