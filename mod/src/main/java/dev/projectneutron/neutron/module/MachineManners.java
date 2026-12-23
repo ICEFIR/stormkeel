@@ -53,8 +53,6 @@ public final class MachineManners {
 
     /** Whoever is in the way, and from which tick on there may be a search for them: first come, first served, and later again if there was no place. */
     private static final Map<LivingEntity, Long> NEXT = new MapMaker().weakKeys().makeMap();
-    /** Until which tick a drop does not count for somebody on a perch. It ends by itself; so more people on one than there are searches in that time do hold a machine. */
-    private static final Map<LivingEntity, Long> LET_GO = new MapMaker().weakKeys().makeMap();
 
     private MachineManners() {}
 
@@ -116,7 +114,7 @@ public final class MachineManners {
             }
             Trouble trouble = about.stream().anyMatch(body -> body.leapt() && Moved.cuts(body.solid(), one.getBoundingBox())) ? Trouble.NO_ROOM
                 : trouble(one, about, MachineBody::moving, one instanceof ServerPlayer);
-            if (trouble == Trouble.NO_ROOM || trouble == Trouble.AN_EDGE && LET_GO.getOrDefault(one, -1L) < tick) {
+            if (trouble != Trouble.NONE) {
                 group.stuck.put(one, trouble);
                 NEXT.putIfAbsent(one, tick);
             } else {
@@ -219,23 +217,39 @@ public final class MachineManners {
         if (one == null) {
             return;
         }
-        MachineBody body = group.machines.stream().filter(MachineBody::aboard).findFirst().orElse(group.machines.iterator().next());
-        Trouble trouble = group.stuck.get(one);
-        Vec3 way = place(body, one, trouble);
         NEXT.put(one, tick + LATER);
-        if (way == null && trouble == Trouble.NO_ROOM) {
+        if (put(group, one) || group.stuck.get(one) == Trouble.NO_ROOM) {
             return;
         }
-        group.stuck.remove(one);
-        if (way == null) {   // no ground is near, and nobody may stop a machine for ever from a perch
-            LET_GO.put(one, tick + LATER);
-        } else {
-            Vec3 to = one.position().add(way);
-            one.teleportTo(to.x, to.y, to.z);
-            if (body.aboard()) {
-                MachinePeople.left(one, body);
+        // On a perch, and there is no ground near. Nobody may stop a machine for ever from there, so all go over the edge now if there is no place for any
+        // of them in this very tick. What was found earlier does not count, for somebody may have built ground since.
+        if (group.stuck.containsValue(Trouble.NO_ROOM)) {
+            return;
+        }
+        for (LivingEntity other : List.copyOf(group.stuck.keySet())) {
+            if (other != one && put(group, other)) {
+                NEXT.put(one, tick + 1);
+                return;
             }
         }
+        group.stuck.keySet().forEach(who -> NEXT.put(who, tick + 1));   // a slow push asks again, but after everybody who waits already
+        group.stuck.clear();
+    }
+
+    /** Puts somebody on good ground near by, if there is any. */
+    private static boolean put(Group group, LivingEntity one) {
+        MachineBody body = group.machines.stream().filter(MachineBody::aboard).findFirst().orElse(group.machines.iterator().next());
+        Vec3 way = place(body, one, group.stuck.get(one));
+        if (way == null) {
+            return false;
+        }
+        group.stuck.remove(one);
+        Vec3 to = one.position().add(way);
+        one.teleportTo(to.x, to.y, to.z);
+        if (body.aboard()) {
+            MachinePeople.left(one, body);
+        }
+        return true;
     }
 
     /**
