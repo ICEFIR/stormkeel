@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -28,6 +29,7 @@ final class MachineBody {
     private static final int SAME = 5;
     /** Blocks a part may go in a tick and still take people along. What goes further is just there, and whoever is in its new place is put aside. */
     private static final double LEAP = 8.01;
+    private static final double WORLD = 4e7;
 
     private final MachineFootEntity foot;
     private @Nullable Machine machine;
@@ -37,7 +39,8 @@ final class MachineBody {
     private List<Turned> solid = List.of();
     private @Nullable AABB around, room;
     private boolean leapt;
-    private boolean stepped, aboard;
+    private boolean stepped;
+    private @Nullable UUID shipId;
     private @Nullable Pose shown;   // the ship as it was for `solid`
     private long tick;
 
@@ -66,12 +69,17 @@ final class MachineBody {
     /** Where the corner of the foot is and how its ship is turned, in this tick or in the one before. */
     Pose ship(boolean before) {
         SubLevelAdapter.Frame frame = SubLevelAdapter.frameOf(foot.getLevel(), foot.getBlockPos(), before);
-        aboard = frame.ship() != null;
+        shipId = frame.ship();
         return new Pose(new Vector3d(frame.corner().x, frame.corner().y, frame.corner().z), frame.turn());
     }
 
+    /** Which ship it was on when it was last asked where that is; null on the ground. */
+    @Nullable UUID shipId() {
+        return shipId;
+    }
+
     boolean aboard() {
-        return aboard;
+        return shipId != null;
     }
 
     /** Whether there is a machine; looks for it again, for a reload may bring another. */
@@ -80,7 +88,10 @@ final class MachineBody {
         if (is != machine) {
             machine = is;
             groups = is == null ? List.of() : groups(is);
-            around = null;
+            around = room = null;
+            shown = null;
+            now = List.of();
+            solid = List.of();
             stepped = false;
         }
         return is != null;
@@ -131,6 +142,9 @@ final class MachineBody {
         }
         // A turning corner swings out of both its places, but never further from either than it goes.
         room = around == null || last.equals(now) ? around : moving(shown, last, shown, last).stream().flatMap(part -> part.to().of(part.boxes()).stream()).map(Turned::around).reduce(around, AABB::minmax).inflate(far);
+        if (room != null && !(Math.max(Math.max(-room.minX, room.maxX), Math.max(Math.max(-room.minY, room.maxY), Math.max(-room.minZ, room.maxZ))) <= WORLD)) {
+            room = null;   // damaged data put it out of the world; nobody can touch it there
+        }
     }
 
     /** Whether it went too far in this tick to take anybody along. */
@@ -142,7 +156,7 @@ final class MachineBody {
         return foot;
     }
 
-    /** All the room it went through in this tick, as its ship was at the last {@link #step}; null if nothing of it is solid. */
+    /** All the room it went through in this tick, as its ship was at the last {@link #step}; null if nothing of it is solid, or it is out of the world. */
     @Nullable AABB room() {
         return room;
     }
