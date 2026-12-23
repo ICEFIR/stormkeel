@@ -203,8 +203,9 @@ public final class ServerShips {
         }
     }
 
-    /** Lets the plot unload; its blocks stay on disk. */
+    /** Lets the plot unload; its blocks stay on disk. A ship in flight stops first: nothing aboard would go along any more. */
     public void unload(ServerShip ship) {
+        land(ship);
         for (ChunkPos chunk : ship.chunks()) {
             host.getChunkSource().removeRegionTicket(TICKET, chunk, TICKET_DISTANCE, ship.id, true);
         }
@@ -303,17 +304,22 @@ public final class ServerShips {
         if (ships.get(ship.id) != ship || ship.removal != null) {
             return "this ship is gone"; // Or on its way out: nobody sees it any more.
         }
-        ShipFleet fleet;
+        String closed = whyNoLaunch(ship.world);
+        return closed != null ? closed : fleets.get(ship.world).launch(ship, course);
+    }
+
+    /** What would stop any launch in this dimension now, or null. Asked before somebody builds a ship for nothing. */
+    @Nullable
+    String whyNoLaunch(ResourceKey<Level> dimension) {
         try {
-            fleet = fleets.computeIfAbsent(ship.world, world -> new ShipFleet());
+            return fleets.computeIfAbsent(dimension, world -> new ShipFleet()).whyNoLaunch();
         } catch (LinkageError | IllegalStateException | UnsupportedOperationException missing) { // No library for this machine, or an old one.
             NeutronShips.LOGGER.error("The ship engine cannot start", missing);
             return "the ship engine cannot start: " + missing.getMessage();
         }
-        return fleet.launch(ship, course);
     }
 
-    /** False if the ship is not flying. */
+    /** False if the ship is not flying. Only this very ship counts, not another that has come back with the same number. */
     public boolean steer(ServerShip ship, Course course) {
         ShipFleet fleet = fleets.get(ship.world);
         return fleet != null && fleet.steer(ship, course);
@@ -437,6 +443,7 @@ public final class ServerShips {
 
     ServerShip restore(Saved saved) {
         ServerShip ship = add(saved.id, saved.world, saved.size, saved.pose);
+        ship.trial = saved.trial;
         ship.cargo.load(saved.cargo);
         ship.removal = saved.removing ? new ShipRemoval(ship, saved.emptied) : null;
         if (!saved.emptied) {
@@ -445,21 +452,21 @@ public final class ServerShips {
         return ship;
     }
 
-    /** For tests: what a stop of the server does to a ship, without the saving. */
+    /** Forgets a ship that nobody has seen yet, and that holds nothing. Tests use it for what a stop of the server does. */
     void drop(ServerShip ship) {
-        land(ship);
+        unload(ship);
         ships.remove(ship.id);
         host.forget(ship);
-        unload(ship);
+        registry.setDirty();
     }
 
     /** What is known of a ship before its plot is loaded. The plot of one that has been emptied is never loaded again. */
-    record Saved(int id, ResourceKey<Level> world, Vec3i size, ShipPose pose, boolean removing, boolean emptied, ListTag cargo) {
+    record Saved(int id, ResourceKey<Level> world, Vec3i size, ShipPose pose, boolean trial, boolean removing, boolean emptied, ListTag cargo) {
         static Saved read(CompoundTag tag) {
             int[] size = tag.getIntArray("Size");
             return new Saved(
                 tag.getInt("Id"), ResourceKey.create(Registries.DIMENSION, ResourceLocation.parse(tag.getString("World"))),
-                new Vec3i(size[0], size[1], size[2]), readPose(tag), tag.getBoolean("Removing"),
+                new Vec3i(size[0], size[1], size[2]), readPose(tag), tag.getBoolean("Trial"), tag.getBoolean("Removing"),
                 tag.getBoolean("Emptied"), tag.getList("Cargo", Tag.TAG_COMPOUND)
             );
         }
@@ -516,6 +523,7 @@ public final class ServerShips {
                 CompoundTag entry = new CompoundTag();
                 entry.putInt("Id", ship.id);
                 entry.putString("World", ship.world.location().toString());
+                entry.putBoolean("Trial", ship.trial);
                 if (ship.removal != null) {
                     entry.putBoolean("Removing", true);
                     entry.putBoolean("Emptied", ship.removal.isEmptied());

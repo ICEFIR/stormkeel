@@ -57,11 +57,21 @@ final class ShipFleet implements AutoCloseable {
         engine = EngineWorld.open(1, 0, 0, false);
     }
 
+    /** What would stop any launch now, or null. */
+    @Nullable
+    String whyNoLaunch() {
+        if (failed) {
+            return FAILED;
+        }
+        return flights.size() < EngineWorld.MAX_SHIPS ? null : "there are " + EngineWorld.MAX_SHIPS + " ships in the air here, and that is the limit";
+    }
+
     /** Hands the ship to the engine. Gives the reason if the engine refuses it; then nothing has changed. */
     @Nullable
     String launch(ServerShip ship, Course course) {
-        if (failed) {
-            return FAILED;
+        String closed = whyNoLaunch();
+        if (closed != null) {
+            return closed;
         }
         if (flights.containsKey(ship.id)) {
             return "it is flying already";
@@ -86,7 +96,7 @@ final class ShipFleet implements AutoCloseable {
 
     /** False, and nothing changes, if the ship is not flying or nobody could fly that course. */
     boolean steer(ServerShip ship, Course course) {
-        Flight flight = flights.get(ship.id);
+        Flight flight = carries(ship) ? flights.get(ship.id) : null;
         if (flight == null || faultOf(course.at(0)) != null) {
             return false;
         }
@@ -96,15 +106,16 @@ final class ShipFleet implements AutoCloseable {
     }
 
     boolean carries(ServerShip ship) {
-        return flights.containsKey(ship.id);
+        Flight flight = flights.get(ship.id);
+        return flight != null && flight.ship == ship; // A number can come back after a restart, with another ship.
     }
 
     /** The ship is no longer the engine's. It stands where it is. */
     void remove(ServerShip ship) {
-        Flight flight = flights.remove(ship.id);
-        if (flight == null) {
+        if (!carries(ship)) {
             return;
         }
+        Flight flight = flights.remove(ship.id);
         ship.motion = ShipMotion.standing(flight.pose);
         try {
             engine.remove(ship.id);

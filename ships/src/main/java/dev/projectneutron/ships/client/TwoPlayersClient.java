@@ -2,16 +2,20 @@ package dev.projectneutron.ships.client;
 
 import dev.projectneutron.ships.NeutronShips;
 import dev.projectneutron.ships.TwoPlayers;
+import java.io.IOException;
+import java.net.InetAddress;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.ConnectScreen;
 import net.minecraft.client.gui.screens.DisconnectedScreen;
 import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.client.gui.screens.inventory.AbstractSignEditScreen;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.client.multiplayer.resolver.ServerAddress;
 import net.minecraft.client.server.IntegratedServer;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
 import net.minecraft.world.Difficulty;
 import net.minecraft.world.level.GameRules;
@@ -22,15 +26,24 @@ import net.minecraft.world.level.levelgen.WorldOptions;
 import net.minecraft.world.level.levelgen.presets.WorldPresets;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.client.event.ClientChatReceivedEvent;
+import net.neoforged.neoforge.client.event.ClientPauseChangeEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.entity.player.PlayerNegotiationEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
-/** The two clients of {@link TwoPlayers}. Alice hosts the world and stands still; Bob joins her and walks up and down the deck. */
+/**
+ * The two clients of {@link TwoPlayers}. Alice hosts the world and stands still; Bob joins her and walks up and down the deck.
+ * Nobody has to log in to this world, so it listens on this computer alone, announces itself to nobody, takes only these
+ * two and knows no commands. That is why it does not use Minecraft's own way of opening a world, which does the opposite.
+ */
 final class TwoPlayersClient {
     private static final String ROLE = System.getProperty("neutron.ships.player", "");
     private static final int PORT = Integer.getInteger("neutron.ships.port", 0);
-    private static final String WORLD = "two-players";
+    /** A folder of this run alone, which the script deletes. */
+    private static final String WORLD = System.getProperty("neutron.ships.world", "two-players");
+    /** The script then looks from outside where the game listens. */
+    private static final String LISTENING = "TWO PLAYERS listening";
     /** Between two attempts to join; also how long Bob stays away. */
     private static final int RETRY_TICKS = 60;
 
@@ -43,11 +56,21 @@ final class TwoPlayersClient {
     private boolean joinedOnce;
     private int waited = RETRY_TICKS;
     private double target = 11.2;
+    private AbstractSignEditScreen sign;
+    private int signs;
+    private int signOpen;
 
     static void registerIfRequested() {
         TwoPlayersClient client = new TwoPlayersClient();
         if (ROLE.equals("Alice")) {
             NeoForge.EVENT_BUS.addListener((ClientTickEvent.Pre event) -> client.host());
+            NeoForge.EVENT_BUS.addListener((ClientTickEvent.Post event) -> client.writeSigns());
+            NeoForge.EVENT_BUS.addListener((ClientPauseChangeEvent.Pre event) -> event.setCanceled(event.isPaused())); // Bob is there too.
+            NeoForge.EVENT_BUS.addListener((PlayerNegotiationEvent event) -> {
+                if (!TwoPlayers.NAMES.contains(event.getProfile().getName())) {
+                    event.getConnection().disconnect(Component.literal("This world is for Alice and Bob"));
+                }
+            });
             NeoForge.EVENT_BUS.addListener((ServerTickEvent.Post event) -> {
                 if (client.script != null && client.script.tick() && !client.ending) {
                     client.ending = true;
@@ -74,7 +97,7 @@ final class TwoPlayersClient {
         if (!creating && atMenu()) {
             creating = true;
             LevelSettings settings = new LevelSettings(
-                "two players", GameType.CREATIVE, false, Difficulty.PEACEFUL, true, new GameRules(), WorldDataConfiguration.DEFAULT
+                "two players", GameType.CREATIVE, false, Difficulty.PEACEFUL, false, new GameRules(), WorldDataConfiguration.DEFAULT
             );
             minecraft.createWorldOpenFlows().createFreshLevel(
                 WORLD, settings, new WorldOptions(1, false, false),
@@ -85,12 +108,28 @@ final class TwoPlayersClient {
         IntegratedServer server = minecraft.getSingleplayerServer();
         if (script == null && minecraft.player != null && server != null) {
             server.setUsesAuthentication(false); // Development clients have no account.
-            if (!server.publishServer(GameType.CREATIVE, true, PORT)) {
-                NeutronShips.LOGGER.error("TWO PLAYERS FAILED: port {} cannot be opened", PORT);
+            try {
+                server.getConnection().startTcpServerListener(InetAddress.getByAddress(new byte[] {127, 0, 0, 1}), PORT); // The one that Bob calls.
+            } catch (IOException | RuntimeException refused) {
+                NeutronShips.LOGGER.error("TWO PLAYERS FAILED: port {} cannot be opened", PORT, refused);
                 minecraft.stop();
                 return;
             }
+            NeutronShips.LOGGER.info(LISTENING);
             script = left == null ? new TwoPlayers(server) : new TwoPlayers(server, left);
+        }
+    }
+
+    /** Alice writes one line on each sign that opens. The first is taken from her by the second, which she closes herself. */
+    private void writeSigns() {
+        if (minecraft.screen instanceof AbstractSignEditScreen open) {
+            if (open != sign) {
+                sign = open;
+                signOpen = 0;
+                TwoPlayers.LINES.get(signs++).chars().forEach(letter -> open.charTyped((char) letter, 0));
+            } else if (++signOpen > 30) {
+                open.onClose();
+            }
         }
     }
 

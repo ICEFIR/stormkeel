@@ -221,7 +221,115 @@ public final class ShipFlightGameTests {
                 helper.assertTrue(ship.pose().position().equals(last[0]) && ship.velocityAt(ship.pose().pivot()).equals(Vec3.ZERO), "its ship must stand still where it last was");
                 helper.assertTrue(other.pose().position().x > last[1].x + 1, "ships of another dimension must fly on");
                 helper.assertTrue(ServerShips.get().launch(ship, east) != null, "nothing can be launched there any more");
+                ServerPlayer player = ShipIsolationGameTests.member(helper);
+                player.teleportTo(nether, 3000, 100, 3040, 0, 0);
+                refusedStartLeavesNothing(helper, player, east);
+                ShipIsolationGameTests.leave(player);
             })
             .thenSucceed();
+    }
+
+    private static void refusedStartLeavesNothing(GameTestHelper helper, ServerPlayer player, Course course) {
+        ServerShips ships = ServerShips.get();
+        Vec3 stood = player.position();
+        List<ServerShip> before = List.copyOf(ships.all());
+        int saved = ships.saveAndRead().size();
+        int tickets = tickets();
+        for (int i = 0; i < 3; i++) {
+            helper.assertTrue(FlightCommand.start(player, course) != null, "it must be refused");
+        }
+        helper.assertTrue(player.position().equals(stood) && ShipPlayer.of(player).ridden() == null, "nobody may be moved");
+        helper.assertTrue(List.copyOf(ships.all()).equals(before) && ships.saveAndRead().size() == saved, "no ship may stay behind");
+        helper.assertTrue(tickets() == tickets, "no land may stay loaded for it, had " + tickets + " tickets, now " + tickets());
+    }
+
+    /** How often somebody holds a chunk of the ships' level. Not counted is what Minecraft itself adds for the tick in which it reads one. */
+    private static int tickets() {
+        return ServerShips.get().host().getChunkSource().chunkMap.getDistanceManager().tickets.values().stream()
+            .mapToInt(held -> (int) held.stream().filter(ticket -> ticket.getType() != net.minecraft.server.level.TicketType.UNKNOWN).count()).sum();
+    }
+
+    /** The command's ships are few, whatever is asked and whenever the server stopped; one that is refused was never there. */
+    @GameTest(template = "empty", batch = "command", timeoutTicks = 400)
+    public static void flightCommandHasALimit(GameTestHelper helper) {
+        ServerShips ships = ServerShips.get();
+        ServerPlayer player = ShipIsolationGameTests.member(helper);
+        Vec3 at = Vec3.atCenterOf(helper.absolutePos(BlockPos.ZERO));
+        player.teleportTo(at.x, at.y + 200, at.z + 2500);
+        Course east = Course.fly(new Vec3(4, 0, 0), new Quaterniond());
+        refusedStartLeavesNothing(helper, player, Course.fly(new Vec3(1.0E9, 0, 0), new Quaterniond())); // Only the launch itself finds out.
+        helper.startSequence()
+            .thenExecute(() -> {
+                for (int i = 0; i < FlightCommand.LIMIT; i++) {
+                    String refused = FlightCommand.start(player, east);
+                    helper.assertTrue(refused == null, "ship " + i + ": " + refused);
+                    ShipPlayer.of(player).endRide();
+                    player.teleportTo(at.x, at.y + 200, at.z + 2500 + 40 * i);
+                }
+                refusedStartLeavesNothing(helper, player, east);
+                List<ServerShips.Saved> saved = ships.saveAndRead();
+                for (ServerShip ship : FlightCommand.trials()) {
+                    ships.drop(ship); // The server stops,
+                    ships.restore(saved.stream().filter(each -> each.id() == ship.id).findAny().orElseThrow()); // and starts.
+                }
+                refusedStartLeavesNothing(helper, player, east);
+                player.server.getCommands().performPrefixedCommand(player.createCommandSourceStack().withPermission(2), "flight clear");
+            })
+            .thenWaitUntil(() -> helper.assertTrue(FlightCommand.trials().isEmpty(), "still going"))
+            .thenExecute(() -> {
+                helper.assertTrue(FlightCommand.start(player, east) == null, "there must be room again");
+                FlightCommand.trials().forEach(ships::remove);
+                ShipIsolationGameTests.leave(player);
+            })
+            .thenSucceed();
+    }
+
+    /** What is not loaded does not fly on, and the others do. */
+    @GameTest(template = "empty", timeoutTicks = 600)
+    public static void flightEndsWhenThePlotIsUnloaded(GameTestHelper helper) {
+        ServerShips ships = ServerShips.get();
+        ServerShip ship = gunboat(helper, 18);
+        ServerShip other = gunboat(helper, 20);
+        Course ahead = Course.fly(new Vec3(0, 0, -SPEED), new Quaterniond());
+        Vec3[] at = new Vec3[2];
+        helper.startSequence()
+            .thenExecute(() -> helper.assertTrue(ships.launch(ship, ahead) == null && ships.launch(other, ahead) == null, "launch"))
+            .thenIdle(60)
+            .thenExecute(() -> {
+                ships.unload(ship);
+                at[0] = ship.pose().position();
+                at[1] = other.pose().position();
+            })
+            .thenWaitUntil(() -> helper.assertTrue(
+                ship.host.getChunkSource().getChunkNow(ship.chunks().getFirst().x, ship.chunks().getFirst().z) == null, "chunk still loaded"))
+            .thenIdle(20)
+            .thenExecute(() -> {
+                helper.assertTrue(!ships.fleet(ship.world).carries(ship), "the engine must have let go of it");
+                helper.assertTrue(ship.pose().position().equals(at[0]), "it must stand where it was unloaded, at " + at[0] + ", is at " + ship.pose().position());
+                helper.assertTrue(other.pose().position().distanceTo(at[1]) > 4, "the other ship must fly on");
+                ships.load(ship);
+                helper.assertTrue(ship.pose().position().equals(at[0]) && ships.launch(ship, ahead) == null, "loaded again, it can fly again");
+                ships.remove(ship);
+                ships.remove(other);
+            })
+            .thenSucceed();
+    }
+
+    /** Somebody holds on to a ship from before a restart. The one that flies now has its number, but not its orders. */
+    @GameTest(template = "empty", timeoutTicks = 200)
+    public static void flightObeysOnlyTheShipItself(GameTestHelper helper) {
+        ServerShips ships = ServerShips.get();
+        ServerShip old = gunboat(helper, 22);
+        Course ahead = Course.fly(new Vec3(0, 0, -SPEED), new Quaterniond());
+        ServerShips.Saved saved = ships.saveAndRead().stream().filter(each -> each.id() == old.id).findAny().orElseThrow();
+        helper.assertTrue(ships.launch(old, ahead) == null, "launch");
+        ships.drop(old);
+        ServerShip now = ships.restore(saved);
+        helper.assertTrue(ships.launch(now, ahead) == null, "launch after the restart");
+        helper.assertTrue(!ships.steer(old, Course.hover(new Quaterniond())) && !ships.fleet(now.world).carries(old), "the old one is nobody");
+        ships.unload(old);
+        helper.assertTrue(ships.fleet(now.world).carries(now) && ships.steer(now, ahead), "the new one flies on and obeys");
+        ships.remove(now);
+        helper.succeed();
     }
 }

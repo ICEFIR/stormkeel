@@ -2,6 +2,7 @@ package dev.projectneutron.ships;
 
 import java.util.ArrayDeque;
 import java.util.Deque;
+import java.util.List;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
 import net.minecraft.core.BlockPos;
@@ -34,6 +35,10 @@ import org.joml.Quaterniond;
 public final class TwoPlayers {
     /** The line that tells Bob's client to drop its connection and join again. */
     public static final String RECONNECT = "#reconnect";
+    /** Nobody else gets in. */
+    public static final List<String> NAMES = List.of("Alice", "Bob");
+    /** What Alice writes on the sign of the first ship, and on that of the second. */
+    public static final List<String> LINES = List.of("first ship", "second ship");
     private static final int PATIENCE = 20 * 60;
     private static final double SPEED = 8;
     private static final BlockPos SIGN = new BlockPos(1, 2, 8);
@@ -75,7 +80,7 @@ public final class TwoPlayers {
     /** After the restart. */
     public TwoPlayers(MinecraftServer server, Left left) {
         this.server = server;
-        step("both players are back after the restart", () -> player("Alice") != null && player("Bob") != null);
+        step("both players are back after the restart", this::bothAreHere);
         after(60, "the ship and its riders are where they were", () -> {
             ship = ServerShips.get().byId(left.ship);
             expect(ship != null, "the ship is gone");
@@ -106,7 +111,7 @@ public final class TwoPlayers {
 
     public TwoPlayers(MinecraftServer server) {
         this.server = server;
-        step("both players join", () -> player("Alice") != null && player("Bob") != null);
+        step("both players join", this::bothAreHere);
         after(100, "both board", this::board);
         after(60, "Alice writes on a sign of the first ship", () -> {
             expect(wreck.watchers.contains(player("Alice")) && !wreck.unsent.containsKey(player("Alice")), "she must see the wreck");
@@ -117,8 +122,13 @@ public final class TwoPlayers {
             write(wreck, WRECK_SIGN);
         });
         after(20, "what she wrote went to the first ship", () -> {
-            expect(writer(ship, SIGN) == null, "the text of the first sign went somewhere else");
-            expect(writer(wreck, WRECK_SIGN) != null, "she must be writing on the second sign");
+            expect(line(ship, SIGN).equals(LINES.get(0)), "the first sign says '" + line(ship, SIGN) + "'");
+            expect(writer(ship, SIGN) == null, "nobody may be writing on the first sign any more");
+            expect(writer(wreck, WRECK_SIGN) != null && line(wreck, WRECK_SIGN).isEmpty(), "she must still be writing on the second sign");
+        });
+        after(40, "and the rest to the second", () -> {
+            expect(line(wreck, WRECK_SIGN).equals(LINES.get(1)), "the second sign says '" + line(wreck, WRECK_SIGN) + "'");
+            expect(line(ship, SIGN).equals(LINES.get(0)), "the first sign says '" + line(ship, SIGN) + "' now");
             forbidden = cow;
             ServerShips.get().remove(wreck);
         });
@@ -163,12 +173,21 @@ public final class TwoPlayers {
         after(60, "Alice is aboard again", () -> expect(aboard("Alice"), "Alice must be aboard"));
     }
 
+    private boolean bothAreHere() {
+        if (player("Alice") == null || player("Bob") == null) {
+            return false;
+        }
+        expect(server.getPlayerList().getPlayerCount() == 2, "only these two may be here, there are " + server.getPlayerList().getPlayerCount());
+        expect(!player("Bob").hasPermissions(1), "a guest may not have commands");
+        return true;
+    }
+
     private void board() {
         ServerPlayer alice = player("Alice");
         start = alice.position().add(0, 60, 0);
         ship = Gunboat.build(alice.serverLevel(), start);
         aliceSpot = new Vec3(1.5, 2, 6.5);
-        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+        for (ServerPlayer player : List.of(alice, player("Bob"))) {
             player.setGameMode(GameType.SURVIVAL);
             player.setInvulnerable(true);
             ServerShips.get().board(player, ship, Vec3.atLowerCornerOf(ship.origin).add(player == alice ? aliceSpot : Gunboat.DECK));
@@ -190,12 +209,19 @@ public final class TwoPlayers {
     }
 
     private void write(ServerShip on, BlockPos local) {
-        BlockPos pos = on.at(local.getX(), local.getY(), local.getZ());
-        ShipFrame.run(player("Alice"), on, () -> ((SignBlock) Blocks.OAK_SIGN).openTextEdit(player("Alice"), (SignBlockEntity) on.host.getBlockEntity(pos), true));
+        ShipFrame.run(player("Alice"), on, () -> ((SignBlock) Blocks.OAK_SIGN).openTextEdit(player("Alice"), sign(on, local), true));
     }
 
-    private UUID writer(ServerShip on, BlockPos local) {
-        return ((SignBlockEntity) on.host.getBlockEntity(on.at(local.getX(), local.getY(), local.getZ()))).getPlayerWhoMayEdit();
+    private static SignBlockEntity sign(ServerShip on, BlockPos local) {
+        return (SignBlockEntity) on.host.getBlockEntity(on.at(local.getX(), local.getY(), local.getZ()));
+    }
+
+    private static UUID writer(ServerShip on, BlockPos local) {
+        return sign(on, local).getPlayerWhoMayEdit();
+    }
+
+    private static String line(ServerShip on, BlockPos local) {
+        return sign(on, local).getFrontText().getMessage(0, false).getString();
     }
 
     private void expectLanded(Vec3 around, UUID cow, int cows) {

@@ -15,6 +15,8 @@ base {
 
 java.toolchain.languageVersion = JavaLanguageVersion.of(21)
 
+apply from: '../native-library.gradle'
+
 repositories {
     mavenCentral()
     maven {
@@ -137,4 +139,22 @@ tasks.withType(ProcessResources).configureEach {
 tasks.named('test', Test) {
     useJUnitPlatform()
     systemProperty 'neutron.native.dir', nativeDir.absolutePath
+}
+
+// The finished jar must be able to fly by itself, without the folder that development runs take the library from.
+def checkJar = tasks.register('checkJar', JavaExec) {
+    group = 'verification'
+    description = 'Starts the ship engine from the finished jar alone.'
+    def jar = tasks.named('jar', Jar)
+    dependsOn jar
+    classpath = files(jar.flatMap { it.archiveFile }) + sourceSets.test.output + configurations.runtimeClasspath
+    mainClass = 'dev.projectneutron.ships.JarCheck'
+    args jar.flatMap { it.archiveFile }.get().asFile.absolutePath
+    systemProperty 'java.io.tmpdir', temporaryDir.absolutePath // Unpacked anew, not found in the cache of an earlier build.
+    doFirst {
+        delete new File(temporaryDir, 'project-neutron-natives')
+    }
+}
+tasks.named('check') {
+    dependsOn checkJar
 }

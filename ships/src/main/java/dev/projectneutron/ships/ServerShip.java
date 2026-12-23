@@ -32,6 +32,8 @@ public final class ServerShip {
     public final ResourceKey<Level> world;
     public final ShipHostLevel host;
     ShipMotion motion;
+    /** Built by {@link FlightCommand}, which only has room for a few. */
+    boolean trial;
     /** Set for good when the ship is on its way out of the game. Nobody boards it or sees it any more. */
     @Nullable
     ShipRemoval removal;
