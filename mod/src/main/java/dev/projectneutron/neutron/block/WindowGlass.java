@@ -1,5 +1,6 @@
 package dev.projectneutron.neutron.block;
 
+import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import java.util.stream.Stream;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -30,7 +31,7 @@ public interface WindowGlass {
      * blocks around only, since the game draws no others anew after a change.
      */
     static boolean runs(BlockGetter level, BlockPos pos, Direction face, Direction to) {
-        BlockState own = level.getBlockState(pos), next = level.getBlockState(pos.relative(to));
+        BlockState own = SubLevelAdapter.getNeighborState(level, pos, pos), next = SubLevelAdapter.getNeighborState(level, pos, pos.relative(to));
         if (own.getBlock() instanceof Slope) {
             return Slope.runs(level, pos, own, next, to);
         }
@@ -42,15 +43,15 @@ public interface WindowGlass {
             return true;
         }
         BlockPos behind = pos.relative(face.getOpposite());
-        return !pane && !next.canOcclude() && same(own, level.getBlockState(behind)) && !same(own, level.getBlockState(behind.relative(to.getOpposite())));   // else it is a thick block of glass, which has edges
+        return !pane && !next.canOcclude() && same(own, SubLevelAdapter.getNeighborState(level, pos, behind)) && !same(own, SubLevelAdapter.getNeighborState(level, pos, behind.relative(to.getOpposite())));   // else it is a thick block of glass, which has edges
     }
 
     /** The same for the corner between two sides. */
     static boolean runs(BlockGetter level, BlockPos pos, Direction face, Direction one, Direction two) {
-        BlockState own = level.getBlockState(pos);
+        BlockState own = SubLevelAdapter.getNeighborState(level, pos, pos);
         return runs(level, pos, face, one) && runs(level, pos, face, two)
-            && (!same(own, level.getBlockState(pos.relative(one))) || runs(level, pos.relative(one), face, two))
-            && (!same(own, level.getBlockState(pos.relative(two))) || runs(level, pos.relative(two), face, one));
+            && (!same(own, SubLevelAdapter.getNeighborState(level, pos, pos.relative(one))) || runs(level, pos.relative(one), face, two))
+            && (!same(own, SubLevelAdapter.getNeighborState(level, pos, pos.relative(two))) || runs(level, pos.relative(two), face, one));
     }
 
     private static boolean joins(BlockState own, BlockState next, Direction to) {
@@ -91,13 +92,13 @@ public interface WindowGlass {
                 return true;
             }
             BlockPos head = pos.above(), foot = pos.below();
-            return onward && upper && same(own, level.getBlockState(head.relative(in)))
-                || back && !upper && (same(own, level.getBlockState(foot.relative(in.getOpposite()))) || same(own, level.getBlockState(foot)));
+            return onward && upper && same(own, SubLevelAdapter.getNeighborState(level, pos, head.relative(in)))
+                || back && !upper && (same(own, SubLevelAdapter.getNeighborState(level, pos, foot.relative(in.getOpposite()))) || same(own, SubLevelAdapter.getNeighborState(level, pos, foot)));
         }
 
         /** Whether a slant comes up to the lower edge of this face, one block in front of it or behind it. */
         private static boolean endsUnder(BlockGetter level, BlockPos pos, BlockState own, Direction face) {
-            return face.getAxis().isHorizontal() && Stream.of(face, face.getOpposite()).anyMatch(out -> level.getBlockState(pos.below().relative(out)) instanceof BlockState slope
+            return face.getAxis().isHorizontal() && Stream.of(face, face.getOpposite()).anyMatch(out -> SubLevelAdapter.getNeighborState(level, pos, pos.below().relative(out)) instanceof BlockState slope
                 && same(own, slope) && slope.getBlock() instanceof Slope && slope.getValue(FACING) == out.getOpposite() && slope.getValue(HALF) == DoubleBlockHalf.UPPER);
         }
 
