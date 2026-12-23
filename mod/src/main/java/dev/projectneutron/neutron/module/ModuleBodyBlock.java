@@ -4,6 +4,8 @@ import com.mojang.serialization.MapCodec;
 import com.simibubi.create.content.equipment.wrench.IWrenchable;
 import java.util.List;
 import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.RandomSource;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.ItemInteractionResult;
@@ -99,6 +101,14 @@ public final class ModuleBodyBlock extends BaseEntityBlock implements IWrenchabl
         owners.forEach(owner -> owner.bodyLost(pos));
     }
 
+    /** Looks at the plates that this space keeps. */
+    @Override
+    protected void tick(BlockState state, ServerLevel level, BlockPos pos, RandomSource random) {
+        if (level.getBlockEntity(pos) instanceof ModuleBodyEntity body) {
+            Plates.look(new LevelSite(level), pos, body.plates(), level);
+        }
+    }
+
     private static List<BodyOwner> owners(BlockGetter level, BlockPos pos, boolean solid) {
         return level.getBlockEntity(pos) instanceof ModuleBodyEntity body ? body.owners(solid) : List.of();
     }
@@ -136,8 +146,14 @@ public final class ModuleBodyBlock extends BaseEntityBlock implements IWrenchabl
         if (owners.isEmpty()) {
             return super.onDestroyedByPlayer(state, level, pos, player, willHarvest, fluid);
         }
-        if (!level.isClientSide) {
-            owners.getFirst().bodyBroken(pos, !player.isCreative());
+        if (level.isClientSide) {
+            return false;
+        }
+        Plates.Kept plate = Plates.aimed(player, pos);   // of several in one space only the one that is looked at
+        if (plate != null) {
+            Plates.breakOne(player, plate);
+        } else {   // where the look meets no plate for certain, none breaks
+            owners.stream().filter(owner -> !(owner instanceof ModuleBodyEntity)).findFirst().ifPresent(owner -> owner.bodyBroken(pos, !player.isCreative()));
         }
         return false;
     }
