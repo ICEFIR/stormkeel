@@ -3,18 +3,24 @@ package dev.projectneutron.neutron.client.module;
 import com.google.gson.JsonParseException;
 import dev.projectneutron.neutron.module.Machine;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
+import org.joml.Matrix4f;
 import org.joml.Vector3f;
 
 /** A machine with the faces of its parts, as the server and the resource packs give them. */
-record MachineFaces(Machine machine, Map<String, List<Face>> meshes, Map<String, Shape> shapes) {
+record MachineFaces(Machine machine, Map<String, List<Face>> meshes, Map<String, Shape> shapes, float reach) {
+    /** Sides of one mesh at most; `MachineRenderer` numbers what it keeps of a part by them. */
+    static final int SIDES = 4095;
+
     /** Four corners against the clock, in blocks from the hinge of the part; a triangle has its last corner twice, because the game draws quads. */
     record Face(ResourceLocation texture, int light, boolean clear, float[] at, float[] uv, Vector3f normal) {}
 
@@ -35,10 +41,24 @@ record MachineFaces(Machine machine, Map<String, List<Face>> meshes, Map<String,
                     throw new JsonParseException(id + ": there is no mesh " + part.mesh() + " for " + part.name());
                 }
             }
-            return new MachineFaces(machine, meshes, meshes.entrySet().stream().collect(Collectors.toMap(Map.Entry::getKey, e -> Shape.of(e.getValue()))));
+            Map<String, Shape> shapes = meshes.entrySet().stream().collect(Collectors.toMap(Map.Entry::getKey, e -> Shape.of(e.getValue())));
+            shapes.forEach((mesh, shape) -> check(shape.sides.size() <= SIDES, "looks " + shape.sides.size() + " ways with its mesh " + mesh + ", more than " + SIDES));
+            return new MachineFaces(machine, meshes, shapes, reach(machine, meshes));
         } catch (IllegalArgumentException | IndexOutOfBoundsException | NullPointerException e) {
             throw new JsonParseException(id + ": the mesh cannot be read, " + e.getMessage(), e);
         }
+    }
+
+    private static void check(boolean right, String wrong) {
+        if (!right) {
+            throw new IllegalArgumentException(wrong);
+        }
+    }
+
+    private static float number(String word) {
+        float v = Float.parseFloat(word);
+        check(Float.isFinite(v), word + " is no number");
+        return v;
     }
 
     private static Map<String, Skin> skins(String mtl, Machine machine) {
@@ -48,9 +68,20 @@ record MachineFaces(Machine machine, Map<String, List<Face>> meshes, Map<String,
         for (String line : mtl.split("\n")) {
             String[] w = GAP.split(line.strip());
             switch (w[0]) {
-                case "newmtl" -> name = w[1];
-                case "Ka" -> light = Math.round(Float.parseFloat(w[1]) * 15);
-                case "map_Kd" -> skins.put(name, new Skin(ResourceLocation.parse(w[1]), light, machine.clear().contains(name)));
+                case "newmtl" -> {
+                    name = w[1];
+                    light = 0;
+                }
+                case "Ka" -> {
+                    float shine = number(w[1]);
+                    light = Math.round(shine * 15);
+                    check(shine >= 0 && shine <= 1, name + " shines with " + w[1] + ", which is not between 0 and 1");
+                }
+                case "map_Kd" -> {
+                    ResourceLocation texture = ResourceLocation.tryParse(w[1]);
+                    check(texture != null, name + " has a texture that cannot be named so: " + w[1]);
+                    skins.put(name, new Skin(texture, light, machine.clear().contains(name)));
+                }
                 default -> { }
             }
         }
@@ -66,11 +97,14 @@ record MachineFaces(Machine machine, Map<String, List<Face>> meshes, Map<String,
             String[] w = GAP.split(line.strip());
             switch (w[0]) {
                 case "o" -> meshes.put(w[1], mesh = new ArrayList<>());
-                case "usemtl" -> skin = skins.get(w[1]);
+                case "usemtl" -> {
+                    skin = skins.get(w[1]);
+                    check(skin != null, "there is no material " + w[1] + " with a texture");
+                }
                 case "v", "vt" -> {
                     float[] row = new float[w.length - 1];
                     for (int i = 0; i < row.length; i++) {
-                        row[i] = Float.parseFloat(w[i + 1]);
+                        row[i] = number(w[i + 1]);
                     }
                     (w[0].equals("v") ? v : vt).add(row);
                 }
@@ -94,6 +128,7 @@ record MachineFaces(Machine machine, Map<String, List<Face>> meshes, Map<String,
         for (int i = 1; i + 1 < count; i++) {
             normal.add(new Vector3f(at[i]).sub(a).cross(new Vector3f(at[i + 1]).sub(a)));
         }
+        check(normal.length() > 1e-9f, "a face at " + a.x + " " + a.y + " " + a.z + " has no area");
         normal.normalize();
         for (int first = 1; first + 1 < count; first += 2) {
             int[] four = {0, first, first + 1, Math.min(first + 2, count - 1)};
@@ -133,17 +168,30 @@ record MachineFaces(Machine machine, Map<String, List<Face>> meshes, Map<String,
         return shapes.get(machine.parts().get(part).mesh());
     }
 
-    /** The box round everything, however far its parts may turn or slide. */
-    float reach() {
+    /**
+     * How far anything of the machine can come from its origin. A part's hinge goes no further than the one that carries it, the way between the
+     * two, and what it slides; turning leaves it where it is.
+     */
+    private static float reach(Machine machine, Map<String, List<Face>> meshes) {
+        List<Machine.Part> parts = machine.parts();
+        float[] hinge = new float[parts.size()];
         float far = 0;
-        for (Machine.Part part : machine.parts()) {
-            float at = part.hinge().length() + (part.slides() ? Math.max(Math.abs(part.least()), Math.abs(part.most())) : 0);
+        for (int i = 0; i < hinge.length; i++) {
+            Machine.Part part = parts.get(i);
+            hinge[i] = (part.parent() < 0 ? part.hinge().length() : hinge[part.parent()] + part.hinge().distance(parts.get(part.parent()).hinge()))
+                + (part.slides() ? Math.max(Math.abs(part.least()), Math.abs(part.most())) : 0);
             for (Face face : meshes.get(part.mesh())) {
-                for (int i = 0; i < 12; i += 3) {
-                    far = Math.max(far, at + new Vector3f(Arrays.copyOfRange(face.at, i, i + 3)).length());
+                for (int k = 0; k < 12; k += 3) {
+                    far = Math.max(far, hinge[i] + Vector3f.length(face.at[k], face.at[k + 1], face.at[k + 2]));
                 }
             }
         }
         return far;
+    }
+
+    /** The box round everything, wherever its parts turn or slide to. `frame`: the way from the machine's origin to the corner of its foot. */
+    AABB box(BlockPos foot, Matrix4f frame) {
+        Vector3f origin = frame.getTranslation(new Vector3f());
+        return AABB.ofSize(new Vec3(foot.getX() + (double) origin.x, foot.getY() + (double) origin.y, foot.getZ() + (double) origin.z), 2 * reach, 2 * reach, 2 * reach);
     }
 }

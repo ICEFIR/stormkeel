@@ -131,9 +131,12 @@ public final class MachineFootEntity extends BlockEntity {
     }
 
     /** The way from the machine's origin to the corner of this block. */
-    private Matrix4f frame(Machine of) {
-        Direction ahead = getBlockState().getValue(MachineFootBlock.FACING);
-        return new Matrix4f().translation(0.5f, 0, 0.5f).rotateY((float) Math.toRadians(180 - ahead.toYRot())).translate(shift).translate(new Vector3f(of.foot()).negate());
+    public Matrix4f frame(Machine of) {
+        return frame(getBlockState().getValue(MachineFootBlock.FACING), shift, of.foot());
+    }
+
+    public static Matrix4f frame(Direction ahead, Vector3f shift, Vector3f foot) {
+        return new Matrix4f().translation(0.5f, 0, 0.5f).rotateY((float) Math.toRadians(180 - ahead.toYRot())).translate(shift).translate(new Vector3f(foot).negate());
     }
 
     @Override
