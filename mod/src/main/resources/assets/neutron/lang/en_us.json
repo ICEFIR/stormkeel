@@ -156,5 +156,15 @@
   "block.neutron.petal_hinge": "Petal Hinge",
   "block.neutron.crimson_canvas": "Crimson Canvas",
   "block.neutron.vermilion_lacquer": "Vermilion Lacquer",
-  "block.neutron.vermilion_lacquer_slab": "Vermilion Lacquer Slab"
+  "block.neutron.vermilion_lacquer_slab": "Vermilion Lacquer Slab",
+  "block.neutron.riveted_umber_bronze": "Riveted Umber Bronze",
+  "block.neutron.riveted_umber_bronze_stairs": "Riveted Umber Bronze Stairs",
+  "block.neutron.riveted_umber_bronze_slab": "Riveted Umber Bronze Slab",
+  "block.neutron.riveted_umber_bronze_upright_slab": "Riveted Umber Bronze Upright Slab",
+  "block.neutron.umber_bronze": "Umber Bronze",
+  "block.neutron.umber_bronze_stairs": "Umber Bronze Stairs",
+  "block.neutron.umber_bronze_slab": "Umber Bronze Slab",
+  "block.neutron.umber_bronze_upright_slab": "Umber Bronze Upright Slab",
+  "block.neutron.amberglass": "Amberglass",
+  "block.neutron.amberglass_pane": "Amberglass Pane"
 }
