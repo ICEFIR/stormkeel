@@ -215,7 +215,7 @@
   "neutron:light_band_half": {"corner": ["false", "true"], "face": ["down", "east", "north", "south", "up", "west"], "side": ["down", "east", "north", "south", "up", "west"]},
   "neutron:oxblood_panel": {},
   "neutron:petal_hinge": {"axis": ["x", "y", "z"], "part": ["axle", "drum"]},
-  "neutron:quenchglass": {"axis": ["x", "y", "z"]},
+  "neutron:quenchglass": {"axis": ["x", "y", "z"], "boiling": ["false", "true"]},
   "neutron:red_canvas": {},
   "neutron:red_canvas_seam": {"axis": ["x", "y", "z"]},
   "neutron:red_canvas_slab": {"type": ["bottom", "double", "top"]},
