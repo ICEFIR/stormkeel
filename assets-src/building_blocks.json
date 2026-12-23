@@ -47,6 +47,7 @@
   "assets/neutron/blockstates/dark_bronze.json",
   "assets/neutron/blockstates/dark_bronze_slope.json",
   "assets/neutron/blockstates/dark_iron.json",
+  "assets/neutron/blockstates/dark_iron_ladder.json",
   "assets/neutron/blockstates/dark_iron_slope.json",
   "assets/neutron/blockstates/deepslate_tile_upright_slab.json",
   "assets/neutron/blockstates/dusk_plate.json",
@@ -418,6 +419,7 @@
   "assets/neutron/models/block/dark_bronze_slope_bottom.json",
   "assets/neutron/models/block/dark_bronze_slope_top.json",
   "assets/neutron/models/block/dark_iron.json",
+  "assets/neutron/models/block/dark_iron_ladder.json",
   "assets/neutron/models/block/dark_iron_slope_bottom.json",
   "assets/neutron/models/block/dark_iron_slope_top.json",
   "assets/neutron/models/block/deepslate_tile_upright_slab.json",
@@ -933,6 +935,7 @@
   "assets/neutron/models/item/dark_bronze.json",
   "assets/neutron/models/item/dark_bronze_slope.json",
   "assets/neutron/models/item/dark_iron.json",
+  "assets/neutron/models/item/dark_iron_ladder.json",
   "assets/neutron/models/item/dark_iron_slope.json",
   "assets/neutron/models/item/deepslate_tile_upright_slab.json",
   "assets/neutron/models/item/dusk_plate.json",
@@ -1149,6 +1152,7 @@
   "assets/neutron/textures/block/dark_bronze_slope_end.png",
   "assets/neutron/textures/block/dark_iron.png",
   "assets/neutron/textures/block/dark_iron_joined.png",
+  "assets/neutron/textures/block/dark_iron_ladder.png",
   "assets/neutron/textures/block/dark_iron_slope_end.png",
   "assets/neutron/textures/block/dusk_plate.png",
   "assets/neutron/textures/block/dusk_rib.png",
@@ -1450,6 +1454,7 @@
   "data/neutron/loot_table/blocks/dark_bronze.json",
   "data/neutron/loot_table/blocks/dark_bronze_slope.json",
   "data/neutron/loot_table/blocks/dark_iron.json",
+  "data/neutron/loot_table/blocks/dark_iron_ladder.json",
   "data/neutron/loot_table/blocks/dark_iron_slope.json",
   "data/neutron/loot_table/blocks/deepslate_tile_upright_slab.json",
   "data/neutron/loot_table/blocks/dusk_plate.json",
@@ -1637,6 +1642,7 @@
   "data/neutron/recipe/dark_bronze_slope.json",
   "data/neutron/recipe/dark_bronze_slope_from_stonecutting.json",
   "data/neutron/recipe/dark_iron.json",
+  "data/neutron/recipe/dark_iron_ladder.json",
   "data/neutron/recipe/dark_iron_slope.json",
   "data/neutron/recipe/dark_iron_slope_from_stonecutting.json",
   "data/neutron/recipe/deepslate_tile_upright_slab.json",
@@ -1866,6 +1872,7 @@
    "neutron:amberglass",
    "neutron:amberglass_pane",
    "neutron:clearglass",
+   "neutron:dark_iron_ladder",
    "neutron:gun_shell",
    "neutron:chalk_marks",
    "neutron:kettle",
@@ -2168,6 +2175,9 @@
   ],
   "data/minecraft/tags/item/trapdoors.json": [
    "neutron:riveted_iron_trapdoor"
+  ],
+  "data/minecraft/tags/block/climbable.json": [
+   "neutron:dark_iron_ladder"
   ]
  },
  "names": [
@@ -2218,6 +2228,7 @@
   "block.neutron.dark_bronze",
   "block.neutron.dark_bronze_slope",
   "block.neutron.dark_iron",
+  "block.neutron.dark_iron_ladder",
   "block.neutron.dark_iron_slope",
   "block.neutron.deepslate_tile_upright_slab",
   "block.neutron.dusk_plate",

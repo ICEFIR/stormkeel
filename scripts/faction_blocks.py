@@ -196,6 +196,16 @@ def riveted_iron(metal: str = "warm_iron") -> Tile:
     return solid(g.box((3, 8), (6, 7), "d").box((8, 13), (9, 10), "b"), metal)
 
 
+def dark_iron_ladder() -> Tile:
+    """Two flat bars and four rungs, clear between them. The rungs lie four pixels apart, so a run of ladders has no seam."""
+    g = Grid("-")
+    for y in range(1, 16, 4):
+        g.box((3, 13), (y, y + 1), "d").box((3, 13), (y + 1, y + 2), "b")
+    for x in (1, 13):
+        g.box((x, x + 1), (0, 16), "d").box((x + 1, x + 2), (0, 16), "b")
+    return solid(g, "black_iron", extra={"-": (0, 0, 0, 0)})
+
+
 def blackened_iron_slab() -> Tile:
     """Two low plates, one for each half of a slab, each with a whole row of rivets."""
     g = Grid()
@@ -1309,6 +1319,7 @@ TILES: dict[str, dict[str, Callable[[], Tile]]] = {
         "shell_foot": shell_foot,
         "shell_groove": shell_groove,
         "shell_iron": shell_iron,
+        "dark_iron_ladder": dark_iron_ladder,
         "tool_board": tool_board,
         "umber_bronze": lambda: dark_bronze(smooth("umber_bronze").rows, (0.6, 0.74, 1.0, 1.14, 1.3)),
         **{name: (lambda base=base: gun_plate(0, base)) for name, base in GUN_METALS.items()},

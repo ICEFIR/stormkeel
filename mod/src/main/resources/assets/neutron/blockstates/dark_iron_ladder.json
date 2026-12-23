@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "neutron:block/dark_iron_ladder"
+    },
+    "facing=east": {
+      "model": "neutron:block/dark_iron_ladder",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "neutron:block/dark_iron_ladder",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "neutron:block/dark_iron_ladder",
+      "y": 270
+    }
+  }
+}

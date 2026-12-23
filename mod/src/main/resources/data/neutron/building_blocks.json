@@ -415,6 +415,16 @@
       "tool": "pickaxe",
       "stone_tool": false
     },
+    "neutron:dark_iron_ladder": {
+      "default": {
+        "facing": "north"
+      },
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": false
+    },
     "neutron:gun_shell": {
       "default": {
         "facing": "up",
@@ -2583,6 +2593,22 @@
       ],
       "result": "neutron:clearglass",
       "count": 8
+    },
+    "neutron:dark_iron_ladder": {
+      "width": 3,
+      "grid": [
+        "minecraft:iron_nugget",
+        "minecraft:air",
+        "minecraft:iron_nugget",
+        "minecraft:iron_nugget",
+        "neutron:blackened_iron",
+        "minecraft:iron_nugget",
+        "minecraft:iron_nugget",
+        "minecraft:air",
+        "minecraft:iron_nugget"
+      ],
+      "result": "neutron:dark_iron_ladder",
+      "count": 6
     },
     "neutron:gun_shell": {
       "width": 3,
