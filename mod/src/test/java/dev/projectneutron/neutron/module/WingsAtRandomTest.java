@@ -391,6 +391,22 @@ class WingsAtRandomTest {
         }
 
         @Override
+        VoxelShape wall(BlockPos from, BlockPos at) {
+            return shape(from, at);
+        }
+
+        @Override
+        @Nullable PlateKeeper keeper(BlockPos from, BlockPos at) {
+            return null;   // no plates here
+        }
+
+        @Override
+        void lookAtPlates(BlockPos keeper, int ticks) {}
+
+        @Override
+        void dropPlates(BlockPos at, int count) {}
+
+        @Override
         boolean signal(BlockPos from, BlockPos at) {
             return powered.contains(from);
         }
