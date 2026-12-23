@@ -173,6 +173,46 @@ public final class GunShellGameTests {
         helper.succeed();
     }
 
+    /**
+     * The first quarter is changed by hand, the others come as they are, in every order, also first the one across the axis that touches it only
+     * at an edge: the ring becomes that one part, and an empty hand on any quarter then changes all four, also where somebody mixed them.
+     */
+    @GameTest(template = "empty", batch = "gun_shell_parts")
+    public static void aRingIsOfOnePart(GameTestHelper helper) {
+        List<BlockPos> places = List.of(new BlockPos(3, 2, 3), new BlockPos(4, 2, 3), new BlockPos(4, 2, 4), new BlockPos(3, 2, 4));
+        Player player = helper.makeMockPlayer(GameType.CREATIVE);
+        player.setShiftKeyDown(true);
+        for (int order = 0; order < 256; order++) {
+            List<Integer> picks = List.of(order % 4, order / 4 % 4, order / 16 % 4, order / 64);
+            if (Set.copyOf(picks).size() < 4) {
+                continue;
+            }
+            for (Part part : Part.values()) {
+                clear(helper);
+                String when = "in the order " + picks + ", the first made a " + part;
+                for (int i : picks) {   // clicked toward the middle of the ring to come
+                    BlockPos at = places.get(i);
+                    put(helper, at, Direction.UP, new Vec3(at.getX() == 3 ? 0.3 : -0.3, -0.5, at.getZ() == 3 ? 0.3 : -0.3), false, 0);
+                    for (int n = 0; i == picks.getFirst() && n < part.ordinal(); n++) {
+                        change(helper, player, at);
+                    }
+                }
+                ring(helper, places, Direction.UP, part, when);
+                BlockPos odd = places.get(picks.get(1)), hand = places.get(picks.get(3));
+                helper.setBlock(odd, helper.getBlockState(odd).setValue(GunShellBlock.PART, Part.values()[(part.ordinal() + 2) % 4]));
+                change(helper, player, hand);
+                ring(helper, places, Direction.UP, Part.values()[(part.ordinal() + 1) % 4], when + ", one mixed in, then changed by hand");
+            }
+        }
+        clear(helper);
+        helper.succeed();
+    }
+
+    private static void change(GameTestHelper helper, Player player, BlockPos at) {
+        BlockPos pos = helper.absolutePos(at);
+        helper.getLevel().getBlockState(pos).useWithoutItem(helper.getLevel(), player, new BlockHitResult(Vec3.atCenterOf(pos), Direction.UP, pos, false));
+    }
+
     /** Turned about any axis, or mirrored, the four of a ring still are a ring around the turned axis. */
     @GameTest(template = "empty")
     public static void shellsTurnAboutEveryAxis(GameTestHelper helper) {
@@ -238,8 +278,7 @@ public final class GunShellGameTests {
         Player player = helper.makeMockPlayer(GameType.CREATIVE);
         player.setShiftKeyDown(true);
         for (Part wanted : List.of(Part.BAND, Part.BODY, Part.NOSE, Part.BASE)) {
-            BlockPos pos = helper.absolutePos(places.get(wanted.ordinal()));
-            helper.getLevel().getBlockState(pos).useWithoutItem(helper.getLevel(), player, new BlockHitResult(Vec3.atCenterOf(pos), Direction.UP, pos, false));
+            change(helper, player, places.get(wanted.ordinal()));
             ring(helper, places, Direction.UP, wanted, "changed by hand");
         }
         clear(helper);
