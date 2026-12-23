@@ -325,7 +325,7 @@ def quenchglass() -> Tile:
     return _hooped(_still_water(Grid("j")), {k: rgba(v) for k, v in QUENCH.items()})
 
 
-CLEAR_TANK = {"p": (200, 222, 236, 6), "r": (200, 222, 236, 15), "s": (150, 196, 204, 150), "t": (150, 196, 204, 90), "v": (150, 196, 204, 40)}
+CLEAR_TANK = {"p": (200, 222, 236, 6), "r": (200, 222, 236, 15), "s": (150, 196, 204, 100), "t": (150, 196, 204, 60), "v": (150, 196, 204, 27)}
 
 
 def _hooped(g: Grid, inks: dict[str, RGBA]) -> Tile:
