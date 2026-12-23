@@ -14,6 +14,7 @@ copy takes the same port. `--from` fills the fresh folder with a copy of one you
 gives saved players without gravity their weight back: such a player hangs in the air and climbs no step. `--keep` plays in the one
 lasting folder of the checkout, mod/run, instead. Game tests take neither, keep their world in memory and drop it at
 the end: writing it to a busy disk took longer than the tests.
+A client that is sent into a world (`-- --quickPlaySingleplayer NAME`) ends with an error if the mod refuses that world.
 `--project ships` starts the ship module in ships/ instead of the mod in mod/; its folders and build are its own.
 Environment: MINECRAFT_PORT sets the port, MINECRAFT_THREADS limits the threads the game thinks it has.
 
@@ -374,6 +375,8 @@ def main(argv: list[str]) -> None:
     java = [f"-Xmx{HEAP.get(run, '2G')}"]
     if threads := os.environ.get("MINECRAFT_THREADS"):
         java.append(f"-XX:ActiveProcessorCount={threads}")
+    if any(arg.startswith("--quickPlaySingleplayer") for arg in game_args):  # it visits a world by itself; else it would wait for ever at the screen that says why not
+        java.append("-Dneutron.endIfRefused=true")
     main_class = command.index("net.neoforged.devlaunch.Main")
     # Later Java arguments win, so what the run or the caller asks for beats our defaults.
     command = [command[0], *java, *command[1:main_class], *options.jvm, *command[main_class:], *game_args]
