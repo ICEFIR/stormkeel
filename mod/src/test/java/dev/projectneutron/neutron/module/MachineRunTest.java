@@ -116,7 +116,7 @@ class MachineRunTest {
         assertEquals(List.of(2.0, 0.0, 3.0, 30.0), List.of(at("ladle", now + 500), at("tip", now), at("lid b", now), at("wheel", now)));
         change(() -> run.to(works, "ladle", 14.4, 1, now));              // and a goal may move it on from there
         assertEquals(4, at("ladle", now + 2));
-        assertFalse(run.goes(works, now + 500));
+        assertFalse(run.arrives(works, now + 500));
     }
 
     @Test
@@ -142,7 +142,7 @@ class MachineRunTest {
         assertEquals(60, run.clock().at(works, T + 400));                 // also for a client that nobody has told
         assertFalse(run.release(works, "vent", T + 400));                 // that one ends by itself
         assertFalse(run.release(works, "steam", T + 400));
-        assertFalse(run.goes(works, T + 400));
+        assertFalse(run.arrives(works, T + 400));
         assertEquals("load is running", run.hinders(works, "start", T + 400));
     }
 
@@ -285,6 +285,7 @@ class MachineRunTest {
         start("load");
         until(T + 20);
         CompoundTag good = run.save(works, now);
+        List<Double> before = all(now);
         List<Consumer<CompoundTag>> damage = List.of(t -> t.putString("sequence", "gone"), t -> t.putDouble("value", 1e9), t -> t.putDouble("value", Double.NaN), t -> t.putDouble("pace", 7),
             t -> t.putInt("fired", 99), t -> t.putInt("released", -1), t -> t.put("under", t.copy()));
         for (var d : damage) {
@@ -294,17 +295,100 @@ class MachineRunTest {
             run.load(tag);
             run.wake(now);
             all(now + 3);
-            run.goes(works, now);
+            run.arrives(works, now);
             run.tick(works, now);
             assertTrue(run.clock().idle());
-            assertNull(run.hinders(works, "load", now));
+            assertEquals(before, all(now), "all stay where the world had them");
+            for (String joint : List.of("ladle", "tip")) {
+                run.to(works, joint, works.rest().get(joint), 100, now);  // and goals bring them home
+            }
+            assertNull(run.hinders(works, "load", now + 1));
         }
         run.load(good);
         run.wake(now);
         assertEquals(20, run.clock().at(works, now));
-        assertTrue(run.tick(null, now).told());                           // the machine has lost its file
+    }
+
+    @Test
+    void whenTheFileChangesNothingJumps() throws IOException {
+        JsonObject less = MachineMovesTest.file("works.moves.json");
+        for (String gone : List.of("load", "vent", "start", "round")) {
+            less.getAsJsonObject("sequences").remove(gone);
+        }
+        MachineMoves other = MachineMoves.read(machine, less);
+        for (MachineMoves next : new MachineMoves[] {null, other}) {
+            fresh();
+            start("load");
+            until(T + 20);
+            CompoundTag saved = run.save(works, now);
+            double ladle = at("ladle", now), tip = at("tip", now);
+            assertTrue(ladle > 1 && ladle < 14);
+            assertTrue(run.tick(next, now).told());                       // reloaded while it runs
+            assertTrue(run.clock().idle());
+            assertEquals(ladle, run.at(machine, next, now + 50).get(machine.part("ladle")), 1e-9);
+
+            run = new MachineRun();                                       // or opened again with that file
+            run.load(saved);
+            run.wake(now);
+            run.tick(next, now);
+            assertEquals(ladle, run.at(machine, next, now + 50).get(machine.part("ladle")), 1e-9);
+            assertEquals(tip, run.at(machine, next, now + 50).get(machine.part("tip")), 1e-9);
+        }
+    }
+
+    @Test
+    void aMarkAtTheVeryEndIsNotLostWhenItStopsThere() {
+        for (double pace : new double[] {0, -1}) {
+            fresh();
+            start("load");
+            until(T + 60);
+            start("vent");
+            until(T + 103);
+            now++;                                                        // the last tick, and the pace changes before the foot is ticked
+            change(() -> run.pace(works, pace, now));
+            fired.addAll(names(run.tick(works, now).fires()));
+            assertFalse(fired.contains("done") || run.clock().idle());
+            until(T + 110);
+            change(() -> run.pace(works, 1, now));
+            until(T + 130);
+            assertEquals(1, fired.stream().filter("done"::equals).count());
+            assertTrue(run.clock().idle());
+        }
+    }
+
+    @Test
+    void aClickAfterASequenceSendsNothingOffWithoutEnd() {
+        run.to(works, "ladle", 10, 0.5, now);
+        run.to(works, "ladle", 14.4, 0.5, now + 50);
+        now = T + 100;
+        start("load");
+        until(now + 60);
+        start("vent");
+        until(now + 60);
         assertTrue(run.clock().idle());
-        assertEquals(Map.of(machine.part("turret"), 0.0), run.at(machine, null, now));      // only what has a place of its own
+        assertFalse(run.joints().again("ladle", now));
+        assertEquals(2, at("ladle", now + 2000));
+        run.joints().on("wheel", 3, now);                                 // a wheel runs on as before
+        run.joints().rest("wheel", 30, now + 5);
+        assertTrue(run.joints().again("wheel", now + 9));
+        assertEquals(36, at("wheel", now + 11));
+    }
+
+    @Test
+    void theWorldKeepsUpOnlyWithWhatArrives() {
+        assertFalse(run.arrives(works, now));
+        run.joints().on("wheel", 3, now);
+        assertFalse(run.arrives(works, now + 1));
+        run.to(works, "tap", 5, 1, now);
+        assertTrue(run.arrives(works, now + 1));
+        assertFalse(run.arrives(works, now + 5));
+        start("load");
+        assertTrue(run.arrives(works, now + 20));
+        assertFalse(run.arrives(works, now + 60));                        // it waits
+        run = new MachineRun();
+        run.joints().rest("wheel", 90, now);
+        assertTrue(run.start(works, "round", now));
+        assertFalse(run.arrives(works, now + 5));
     }
 
     /** The file with a ladle that begins there. */

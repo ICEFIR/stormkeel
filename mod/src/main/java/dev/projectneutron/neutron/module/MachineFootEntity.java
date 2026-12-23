@@ -113,10 +113,10 @@ public final class MachineFootEntity extends BlockEntity {
     /** Every tick of the server. The marks that fire are given back; what one of them does comes with the first machine that has any. */
     List<MachineMoves.Mark> tick() {
         long now = level.getGameTime();
-        boolean goes = run.goes(moves(), now);
+        boolean arrives = run.arrives(moves(), now);
         MachineRun.Ticked ticked = run.tick(moves(), now);
         tell(ticked.told());
-        if (goes || !ticked.fires().isEmpty()) {
+        if (arrives || !ticked.fires().isEmpty()) {
             level.blockEntityChanged(worldPosition);      // or the world would keep the place where it set off
         }
         return ticked.fires();

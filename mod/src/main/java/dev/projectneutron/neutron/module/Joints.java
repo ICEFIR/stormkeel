@@ -43,15 +43,15 @@ public final class Joints {
         return all.containsKey(joint);
     }
 
-    /** Whether any joint is on its way at this tick. */
-    public boolean anyGoes(double tick) {
-        return all.keySet().stream().anyMatch(joint -> goes(joint, tick));
+    /** Whether any joint is on its way to a goal at this tick. One that runs on and on has none. */
+    boolean anyArrives(double tick) {
+        return all.entrySet().stream().anyMatch(e -> !Double.isNaN(e.getValue().goal) && goes(e.getKey(), tick));
     }
 
-    /** Stands there from now on, whatever it was doing, and keeps its pace for {@link #again}. */
+    /** Stands there from now on, whatever it was doing. One that ran on and on keeps its pace for {@link #again}; an old goal is no place to go to any more. */
     public boolean rest(String joint, double value, long now) {
         Joint j = all.get(joint);
-        return finite(value) && put(joint, new Joint(value, Double.NaN, j == null ? 0 : j.pace, now, false));
+        return finite(value) && put(joint, new Joint(value, Double.NaN, j == null || !Double.isNaN(j.goal) ? 0 : j.pace, now, false));
     }
 
     /** Where a joint is, at a tick of the level or between two. One that nobody has moved yet is at 0. */

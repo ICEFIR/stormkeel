@@ -152,7 +152,8 @@ public record MachineClock(int run, String sequence, double value, double pace, 
         double at = at(moves, now);
         List<Mark> fires = pace <= 0 ? List.of() : serverMarks(s).stream().skip(fired).filter(m -> m.at() <= at).toList();
         MachineClock out = fires.isEmpty() ? this : new MachineClock(run, sequence, value, pace, since, released, fired + fires.size(), under);
-        boolean done = !s.loop() && at >= s.length(), undone = pace < 0 && at <= 0;
+        // stopped or going back it is not over, or a mark at its very end would be lost
+        boolean done = pace > 0 && !s.loop() && at >= s.length(), undone = pace < 0 && at <= 0;
         return done || undone ? out.over(moves, now, done, fires) : new Ticked(out, fires, Map.of(), false);
     }
 
