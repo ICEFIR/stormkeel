@@ -1,11 +1,13 @@
 """Minecraft copies of one checkout stay apart. Uses a fake Gradle and a fake Java, so no game starts."""
 import fcntl
+import gzip
 import hashlib
 import json
 import os
 import shutil
 import signal
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -299,6 +301,31 @@ class MinecraftCopyTest(unittest.TestCase):
                              ["motd=x", f"server-port={port}", f"query.port={port}"])
         self.assertEqual(outside.read_text(), "motd=x")
         self.assertEqual(sorted(p.name for p in prepared.iterdir()), ["server.properties", "world"])
+
+    def test_a_saved_player_without_gravity_gets_it_back_in_the_copy_only(self) -> None:
+        text = lambda s: struct.pack(">H", len(s)) + s.encode()
+        def world(gravity: float) -> bytes:
+            entry = lambda name, base: b"\x08" + text("id") + text(name) + b"\x0b" + text("modifiers") + struct.pack(">3i", 2, 6, 6) + b"\x06" + text("base") + struct.pack(">d", base) + b"\0"
+            attributes = b"\x09" + text("attributes") + b"\x0a" + struct.pack(">i", 2) + entry("minecraft:generic.movement_speed", 0) + entry("minecraft:generic.gravity", gravity)
+            return b"\x0a" + text("") + b"\x0a" + text("Player") + attributes + b"\x01" + text("OnGround") + b"\1" + b"\0\0"
+        prepared = self.tmp / "prepared"
+        for name, gravity in (("hovers", 0), ("walks", 0.08)):
+            (prepared / f"saves/{name}/playerdata").mkdir(parents=True)
+            for file in ("level.dat", "playerdata/one.dat"):
+                (prepared / f"saves/{name}" / file).write_bytes(gzip.compress(world(gravity), mtime=1))
+        before = {f: f.read_bytes() for f in prepared.rglob("*.dat")}
+        game = subprocess.Popen([sys.executable, self.root / "scripts/minecraft_copy.py", "server", "--from", str(prepared)], env=self.env | {"MINECRAFT_PORT": P[1]}, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        self.addCleanup(game.stdout.close)
+        self.started.append(game)
+        self.said(self.folder(P[1]), game)
+        told = [game.stdout.readline() for _ in range(3)]
+        self.assertEqual(2, sum("gravity of the saved player was 0, now 0.08" in line and "saves/hovers" in line for line in told), told)
+        for file in before:
+            copied = (self.folder(P[1]) / file.relative_to(prepared)).read_bytes()
+            self.assertEqual(world(0.08), gzip.decompress(copied))
+            if "walks" in file.parts:
+                self.assertEqual(before[file], copied)
+        self.assertEqual(before, {f: f.read_bytes() for f in before})
 
     def test_the_lasting_folder_is_kept_used_by_one_and_links_are_not_followed(self) -> None:
         run, outside = self.mod / "run", self.tmp / "outside.txt"
