@@ -74,6 +74,32 @@ class JointsTest {
         assertFalse(joints.again("fan", 2), "without a pace there is nothing to go on with");
     }
 
+    /** All wait at one moment and go on from there as if nothing had been. What is ordered meanwhile begins afterwards. */
+    @Test
+    void theyWaitTogetherAndGoOn() {
+        Joints joints = new Joints(), never = new Joints();
+        for (Joints one : new Joints[] {joints, never}) {
+            one.to("yaw", 10, 1, 100);
+            one.on("wheel", -4, 100);
+        }
+        joints.waitAt(103);
+        assertTrue(joints.waiting() && joints.goes("yaw", 110), "it still has a way to go");
+        assertEquals(3, joints.at("yaw", 500));
+        assertTrue(joints.on("fan", 2, 105));
+        assertTrue(joints.stop("wheel", 106));
+        assertEquals(-12, joints.at("wheel", 500));
+        Joints stored = new Joints();
+        stored.load(joints.save(120));
+        stored.wake(120);
+        assertEquals(4, stored.at("yaw", 121), "the world does not keep a wait");
+        joints.goOn(120);
+        for (int k = 0; k < 20; k++) {
+            assertEquals(never.at("yaw", 103 + k), joints.at("yaw", 120 + k), 1e-12);
+        }
+        assertEquals(4, joints.at("fan", 122), 1e-12);
+        assertEquals(-12, joints.at("wheel", 130));
+    }
+
     /** Only what changes something is told to the clients. */
     @Test
     void theSameOrderAgainChangesNothing() {

@@ -16,7 +16,7 @@ import org.jetbrains.annotations.Nullable;
 public final class Joints {
     static final int MOST = 256;   // as many as a machine may have parts
     /** Of a joint read from the world, until {@link #wake}: no tick is after it, so the joint stands. */
-    private static final long ASLEEP = Long.MAX_VALUE;
+    private static final long ASLEEP = Long.MAX_VALUE, NEVER = Long.MAX_VALUE;
 
     /**
      * @param value degrees or blocks at `since`
@@ -33,6 +33,30 @@ public final class Joints {
 
     private final Map<String, Joint> all = new LinkedHashMap<>();   // so no joint can have two entries
 
+    /** From this tick on all of them wait, for somebody who has no room. */
+    private long waits = NEVER;
+
+    boolean waiting() {
+        return waits != NEVER;
+    }
+
+    long waits() {
+        return waits;
+    }
+
+    /** All stay where they are at this tick, whatever is ordered meanwhile. */
+    void waitAt(long tick) {
+        waits = tick;
+    }
+
+    /** They go on from where they waited, as if the time in between had not been. */
+    void goOn(long from) {
+        if (waiting()) {
+            all.replaceAll((name, j) -> new Joint(j.value, j.goal, j.pace, j.since <= waits ? j.since + from - waits : from, j.goes));
+            waits = NEVER;
+        }
+    }
+
     /** The joint a click sets going: the first one. Null if there is none. */
     public @Nullable String first() {
         return all.isEmpty() ? null : all.keySet().iterator().next();
@@ -41,13 +65,13 @@ public final class Joints {
     /** Where a joint is, at a tick of the level or between two. One that nobody has moved yet is at 0. */
     public double at(String joint, double tick) {
         Joint j = all.get(joint);
-        return j == null ? 0 : j.at(tick);
+        return j == null ? 0 : j.at(Math.min(tick, waits));
     }
 
     /** Whether it is on its way at this tick. */
     public boolean goes(String joint, double tick) {
         Joint j = all.get(joint);
-        return j != null && j.goes && j.pace != 0 && (Double.isNaN(j.goal) || j.at(tick) != j.goal);
+        return j != null && j.goes && j.pace != 0 && (Double.isNaN(j.goal) || at(joint, tick) != j.goal);
     }
 
     /** From where it is now to there. Returns whether anything changed, and so has to be told. */
@@ -63,7 +87,7 @@ public final class Joints {
     /** Stays where it is now, and keeps its goal and its pace for {@link #again}. */
     public boolean stop(String joint, long now) {
         Joint j = all.get(joint);
-        return j != null && j.goes && put(joint, new Joint(j.at(now), j.goal, j.pace, now, false));
+        return j != null && j.goes && put(joint, new Joint(at(joint, now), j.goal, j.pace, now, false));
     }
 
     /** Goes on to the goal it had, or without end if it had none. No change if it has no pace. */
@@ -87,7 +111,7 @@ public final class Joints {
         all.forEach((name, joint) -> {
             int part = machine.part(name);
             if (part >= 0 && leads(machine, part)) {
-                out.put(part, joint.at(tick));
+                out.put(part, joint.at(Math.min(tick, waits)));
             }
         });
         return out;
@@ -118,7 +142,7 @@ public final class Joints {
         all.forEach((name, joint) -> {
             CompoundTag tag = new CompoundTag();
             tag.putString("name", name);
-            tag.putDouble("value", world ? joint.at(now) : joint.value);
+            tag.putDouble("value", world ? joint.at(Math.min(now, waits)) : joint.value);
             if (!Double.isNaN(joint.goal)) {
                 tag.putDouble("goal", joint.goal);
             }
@@ -135,6 +159,7 @@ public final class Joints {
     /** Reads both kinds. Takes what makes sense; of two entries for a joint the first. */
     void load(ListTag from) {
         all.clear();
+        waits = NEVER;
         for (Tag one : from) {
             if (all.size() >= MOST || !(one instanceof CompoundTag tag)) {
                 continue;

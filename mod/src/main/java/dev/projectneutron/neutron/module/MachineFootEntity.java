@@ -24,7 +24,13 @@ import org.joml.Vector3f;
  */
 public final class MachineFootEntity extends BlockEntity {
     private @Nullable ResourceLocation machine;
+    /** Ticks a machine waits for somebody without room, and how long it must have gone on before it waits again. */
+    private static final int PATIENCE = 20;
+
     private final Joints joints = new Joints();
+    private final MachineBody body = new MachineBody(this);
+    private int waited, clear;
+    private boolean tries;
     /** From the middle of the foot's underside to that of the machine, everything pointing north. */
     private final Vector3f shift = new Vector3f();
 
@@ -74,6 +80,35 @@ public final class MachineFootEntity extends BlockEntity {
         return true;
     }
 
+    /** Whether it stands still for somebody who has no room. */
+    public boolean waiting() {
+        return joints.waiting();
+    }
+
+    MachineBody body() {
+        return body;
+    }
+
+    /** Server only: if it waits, it goes on as far as this tick, to see whether there is room by now. {@link #waits} must follow. */
+    void tryOn(long tick) {
+        tries = joints.waiting();
+        joints.goOn(tick - 1);
+    }
+
+    /** Server only: whether it stays where it was a tick before, for somebody who has no room. Not for ever: one sheep must not stop a ship's gun. */
+    boolean waits(boolean blocked, long tick) {
+        boolean waits = blocked && waited < PATIENCE;
+        if (waits) {
+            joints.waitAt(tick - 1);
+            waited++;
+            clear = 0;
+        } else if (!blocked && ++clear >= PATIENCE) {
+            waited = 0;
+        }
+        tell(waits != tries);
+        return waits;
+    }
+
     private void tell(boolean changed) {
         if (changed) {
             setChanged();
@@ -106,6 +141,9 @@ public final class MachineFootEntity extends BlockEntity {
     protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
         machine = tag.contains("machine") ? ResourceLocation.tryParse(tag.getString("machine")) : null;
         joints.load(tag.getList("joints", Tag.TAG_COMPOUND));
+        if (tag.contains("waits")) {
+            joints.waitAt(tag.getLong("waits"));
+        }
         if (level != null) {
             joints.wake(level.getGameTime());   // written into one that stands already
         }
@@ -116,6 +154,13 @@ public final class MachineFootEntity extends BlockEntity {
     public void onLoad() {
         super.onLoad();
         joints.wake(level.getGameTime());
+        MachinePeople.add(this);
+    }
+
+    @Override
+    public void setRemoved() {
+        super.setRemoved();
+        MachinePeople.remove(this);
     }
 
     private static double finite(double v) {
@@ -126,6 +171,9 @@ public final class MachineFootEntity extends BlockEntity {
     public CompoundTag getUpdateTag(HolderLookup.Provider registries) {
         CompoundTag tag = new CompoundTag();
         write(tag, joints.tell());
+        if (joints.waiting()) {
+            tag.putLong("waits", joints.waits());   // the world does not store it: whoever had no room may be gone
+        }
         return tag;
     }
 
