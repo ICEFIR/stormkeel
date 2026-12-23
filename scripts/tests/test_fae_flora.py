@@ -110,6 +110,11 @@ class FaeFloraTest(unittest.TestCase):
             if any(i.endswith("_dye") for i in plant.made_of) and plant.shape in fae_flora.FLOWERS:
                 self.assertEqual([r["result"]["count"] for r in back if r["ingredients"][0]["item"] == f"neutron:{plant.id}"], [1], plant.id)
 
+    def test_a_close_garland_reaches_as_far_as_the_mod_thinks(self) -> None:
+        java = (JAVA.parent / "GarlandBlock.java").read_text(encoding="utf-8")
+        reach = max(c for e in fae_flora.model(fae_flora.garland(True))["elements"] for c in (e["from"][2], e["to"][2])) - 16
+        self.assertIn(f"REACH = {round(reach, 4)} / 16;", java)
+
     def test_models_fit_the_game(self) -> None:
         pictures = fae_flora.pictures()
         for rel, data in written_models().items():

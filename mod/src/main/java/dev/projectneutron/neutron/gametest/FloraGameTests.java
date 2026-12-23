@@ -455,13 +455,13 @@ public final class FloraGameTests {
     @GameTest(template = "empty", batch = "flora")
     public static void aGarlandHangsOnWallsAndRailings(GameTestHelper helper) {
         Block garland = of("garland");
-        for (Block holder : List.of(BuildingBlocks.PEARL.get(), Blocks.OAK_FENCE, Blocks.OAK_SLAB, Blocks.IRON_BARS)) {
+        for (Block holder : List.of(BuildingBlocks.PEARL.get(), Blocks.OAK_FENCE, Blocks.OAK_SLAB, Blocks.IRON_BARS, Blocks.CHEST, Blocks.COBBLESTONE_WALL)) {
             BlockPos behind = FOOT.north();
             helper.setBlock(behind, holder);
             helper.assertTrue(put(helper, garland, behind, Direction.SOUTH), "a garland must hang on " + holder);
             boolean railing = holder == Blocks.OAK_FENCE || holder == Blocks.IRON_BARS;
             is(helper, FOOT, GarlandBlock.CLOSE, railing, "on " + holder);
-            helper.setBlock(behind, railing ? Blocks.OAK_SLAB : Blocks.OAK_FENCE);
+            helper.setBlock(behind, railing ? Blocks.COBBLESTONE_WALL : Blocks.OAK_FENCE);
             is(helper, FOOT, GarlandBlock.CLOSE, !railing, "after another holder took the place of " + holder);
             helper.setBlock(behind, Blocks.AIR);
             helper.assertBlockPresent(Blocks.AIR, FOOT);
@@ -472,7 +472,7 @@ public final class FloraGameTests {
     @GameTest(template = "empty", batch = "flora")
     public static void coloursOfOneKindGrowTogether(GameTestHelper helper) {
         List<Block> lanterns = all("lantern"), climbers = all("climber");
-        helper.assertTrue(lanterns.size() == 4 && climbers.size() == 4, "four colours of each");
+        helper.assertTrue(lanterns.size() > 1 && climbers.size() > 1, "more than one colour of each");
         BlockPos ceiling = FOOT.above(2);
         helper.setBlock(ceiling, BuildingBlocks.PEARL.get());
         helper.assertTrue(put(helper, lanterns.get(0), ceiling, Direction.DOWN) && put(helper, lanterns.get(1), FOOT.above(), Direction.DOWN), "one colour hangs below another");

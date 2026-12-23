@@ -24,6 +24,8 @@ import org.jetbrains.annotations.Nullable;
 public class GarlandBlock extends HorizontalDirectionalBlock {
     private static final MapCodec<GarlandBlock> CODEC = simpleCodec(GarlandBlock::new);
     public static final BooleanProperty CLOSE = BooleanProperty.create("close");
+    /** How far the close one reaches into the space of its holder; `garland` in `scripts/fae_flora.py` draws it. */
+    private static final double REACH = 5.1 / 16;
 
     GarlandBlock(Properties properties) {
         super(properties);
@@ -40,13 +42,13 @@ public class GarlandBlock extends HorizontalDirectionalBlock {
         builder.add(FACING, CLOSE);
     }
 
-    /** Close to a holder that stands back from its edge, such as a railing; a slab or a stair does not, and would swallow the flowers. */
+    /** Close only where the holder leaves room for it, as a fence does; a slab, a chest or the post of a wall would swallow the flowers. */
     private static BlockState hung(BlockState state, LevelReader level, BlockPos pos) {
         Direction out = state.getValue(FACING);
         BlockPos behind = pos.relative(out.getOpposite());
         VoxelShape holder = SubLevelAdapter.getNeighborState(level, pos, behind).getShape(level, behind);
-        boolean reachesOut = out.getAxisDirection() == Direction.AxisDirection.POSITIVE ? holder.max(out.getAxis()) > 15 / 16.0 : holder.min(out.getAxis()) < 1 / 16.0;
-        return state.setValue(CLOSE, !reachesOut);
+        double free = out.getAxisDirection() == Direction.AxisDirection.POSITIVE ? 1 - holder.max(out.getAxis()) : holder.min(out.getAxis());
+        return state.setValue(CLOSE, free >= REACH);
     }
 
     /** On the side that is clicked, else on the one the player looks at most. */
