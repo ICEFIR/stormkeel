@@ -258,15 +258,12 @@ public final class MachinePeople {
         return out;
     }
 
-    /** Aboard the place counts from the ship, which flies on until somebody's own computer hears of it. So they are put a little ahead of it and above the deck. */
+    /** Aboard they are put a little above the deck, which tilts and lifts until their own computer hears of it. Along the ship's way nothing must be added: Sable takes them along. */
     private static void putAside(MachineBody body, LivingEntity one, Vec3 way) {
         Vec3 to = one.position().add(way);
         if (body.aboard()) {
-            Pose now = body.ship(false);
-            Vec3 there = now.in(to), step = to.subtract(body.ship(true).out(there));
-            int late = one instanceof ServerPlayer player ? 2 + Math.min(player.connection.latency() / 50, 8) : 0;
-            to = to.add(step.scale(late)).add(0, LIFT, 0);
-            LEFT.put(one, new Left(body, now.in(to)));
+            to = to.add(0, LIFT, 0);
+            LEFT.put(one, new Left(body, body.ship(false).in(to)));
         }
         one.teleportTo(to.x, to.y, to.z);
     }
