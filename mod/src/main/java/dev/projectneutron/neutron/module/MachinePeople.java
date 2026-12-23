@@ -121,7 +121,7 @@ public final class MachinePeople {
     /** Whether somebody or something has taken them along with this one's ship already in this tick. */
     private static boolean movedAlong(MachineBody body, List<MachineBody> about, LivingEntity one) {
         if (!(LEFT.get(one) instanceof Left left) || !about.contains(left.from) || !body.shipId().equals(left.from.shipId())) {
-            return SubLevelAdapter.ridesOnBlocks(one);
+            return false;   // a tick begins with the ship ahead of everybody on it
         }
         return left.from.ship(true).in(one.position()).distanceToSqr(left.at) >= left.from.ship(false).in(one.position()).distanceToSqr(left.at);
     }
