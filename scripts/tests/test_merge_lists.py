@@ -30,6 +30,30 @@ class MergeLists(unittest.TestCase):
             with self.assertRaises(Contradiction):
                 merged(base, ours, theirs)
 
+    def test_a_tag_member_is_one_block_in_both_ways_of_writing_it(self) -> None:
+        plain, loose, new = "neutron:hand", {"id": "neutron:hand", "required": False}, "neutron:new"
+        for ours, theirs in (([new], [loose]), ([loose], [new])):   # one side deletes it, the other makes it optional
+            with self.assertRaises(Contradiction):
+                merged([plain], ours, theirs)
+        with self.assertRaises(Contradiction):
+            merged([], [plain], [loose])
+        self.assertEqual([loose, "a:b", new], merged([plain], [loose, "a:b"], [plain, new]))
+        self.assertEqual([new], merged([plain], [new], [plain]))
+        self.assertEqual(["#a:b", "a:b"], merged(["a:b"], ["#a:b", "a:b"], ["a:b"]))   # a tag and a block of one name are two things
+
+    def test_an_entry_that_stands_twice_stops_the_merge(self) -> None:
+        """Else one of the two values would be gone, and nobody told."""
+        once, more, twice = '{\n  "a": "A"\n}\n', '{\n  "a": "A",\n  "b": "B"\n}\n', '{\n  "a": "HAND EDIT",\n  "a": "A"\n}\n'
+        with tempfile.TemporaryDirectory() as d:
+            for files in ((once, more, twice), (once, twice, more), (twice, once, more)):
+                paths = [Path(d) / name for name in ("base", "ours", "theirs")]
+                for path, text in zip(paths, files):
+                    path.write_text(text)
+                self.assertEqual(1, subprocess.run([sys.executable, str(ROOT / "scripts/merge_lists.py"), *map(str, paths), "names.json"], capture_output=True).returncode)
+                self.assertEqual(files[1], paths[1].read_text())
+        with self.assertRaises(Contradiction):
+            merged(["c"], ["c", "x", "x"], ["c", "d"])
+
     def test_every_marked_file_can_be_written_as_it_is(self) -> None:
         marked = [line.split(": ")[0] for line in git("check-attr", "merge", "--", *git("ls-files", "*.json").split()).splitlines() if line.endswith(": lists")]
         self.assertGreater(len(marked), 8)

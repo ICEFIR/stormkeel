@@ -5,7 +5,7 @@ this script for the files that `.gitattributes` marks with `merge=lists`, if it 
 
     git -c merge.lists.driver='python3 scripts/merge_lists.py %O %A %B %P' merge <branch>
 
-Without that it merges them as text, as ever. Where both sides changed one entry in different ways, the file stays in conflict.
+Without that it merges them as text, as ever. Where both sides changed one entry in different ways, or one of them has an entry twice, the file stays in conflict.
 """
 from __future__ import annotations
 
@@ -47,6 +47,28 @@ def style(text: str) -> Callable[[Any], str]:
 _GONE = object()
 
 
+def _once(pairs: list[tuple[str, Any]], where: str = "") -> dict[str, Any]:
+    """A table from its entries. One that stands there twice is an error: Python and the game would keep one of them and say nothing."""
+    out = dict(pairs)
+    if len(out) < len(pairs):
+        names = [k for k, _ in pairs]
+        raise Contradiction(f"{next(k for k in names if names.count(k) > 1)} stands twice in {where or 'one table'}")
+    return out
+
+
+def _by_name(members: list[Any], where: str) -> dict[str, Any]:
+    """The members of a list by what they name: a tag may write one as `"a:b"` or as `{"id": "a:b", "required": false}`, and both are the same block."""
+    return _once([(v["id"] if isinstance(v, dict) and isinstance(v.get("id"), str) else v if isinstance(v, str) else json.dumps(v, sort_keys=True), v) for v in members], where)
+
+
+def _read(file: str) -> str:
+    return Path(file).read_text(encoding="utf-8")
+
+
+def _parsed(text: str) -> Any:
+    return json.loads(text, object_pairs_hook=_once)
+
+
 def merged(base: Any, ours: Any, theirs: Any, where: str = "") -> Any:
     if ours == theirs or theirs == base:
         return ours
@@ -61,18 +83,15 @@ def merged(base: Any, ours: Any, theirs: Any, where: str = "") -> Any:
                 out[k] = value
         return dict(sorted(out.items())) if list(ours) == sorted(ours) and list(theirs) == sorted(theirs) else out
     if isinstance(ours, list) and isinstance(theirs, list) and (base is _GONE or isinstance(base, list)):
-        old = [] if base is _GONE else base
-        out = [v for v in ours if v in theirs or v not in old]
-        out += [v for v in theirs if v not in ours and v not in old]
+        out = list(merged({} if base is _GONE else _by_name(base, where), _by_name(ours, where), _by_name(theirs, where), where).values())
         return sorted(out) if all(isinstance(v, str) for v in out) and ours == sorted(ours) and theirs == sorted(theirs) else out
     raise Contradiction(f"both sides changed {where or 'the file'}")
 
 
 def main(base: str, ours: str, theirs: str, name: str) -> int:
     try:
-        text = Path(ours).read_text(encoding="utf-8")
-        old = Path(base).read_text(encoding="utf-8")
-        data = merged(json.loads(old) if old.strip() else _GONE, json.loads(text), json.loads(Path(theirs).read_text(encoding="utf-8")))
+        text, old = _read(ours), _read(base)
+        data = merged(_parsed(old) if old.strip() else _GONE, _parsed(text), _parsed(_read(theirs)))
         Path(ours).write_text(style(text)(data), encoding="utf-8")
     except (Contradiction, ValueError) as e:
         print(f"{name}: {e}; merge it by hand", file=sys.stderr)
