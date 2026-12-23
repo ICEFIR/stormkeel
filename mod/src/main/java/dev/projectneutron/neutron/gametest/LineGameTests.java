@@ -9,7 +9,7 @@ import com.simibubi.create.content.contraptions.AbstractContraptionEntity;
 import com.simibubi.create.content.contraptions.Contraption;
 import com.simibubi.create.content.contraptions.StructureTransform;
 import com.simibubi.create.content.contraptions.glue.SuperGlueEntity;
-import dev.projectneutron.neutron.NeutronMod;
+import dev.projectneutron.neutron.Neutron;
 import dev.projectneutron.neutron.block.BuildingBlocks;
 import dev.projectneutron.neutron.block.line.ConduitBlock;
 import dev.projectneutron.neutron.block.line.Joints;
@@ -68,7 +68,7 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import org.jetbrains.annotations.Nullable;
 
 /** Lines that join by themselves: where they join, that they hold on, and that a ship carries them along whole. */
-@GameTestHolder(NeutronMod.MOD_ID)
+@GameTestHolder(Neutron.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class LineGameTests {
     private static final int QUIET = Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE;

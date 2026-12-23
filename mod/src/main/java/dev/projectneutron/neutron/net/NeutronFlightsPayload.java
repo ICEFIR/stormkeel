@@ -1,6 +1,6 @@
 package dev.projectneutron.neutron.net;
 
-import dev.projectneutron.neutron.NeutronMod;
+import dev.projectneutron.neutron.Neutron;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
@@ -55,7 +55,7 @@ public record NeutronFlightsPayload(List<Round> rounds, List<End> ends, List<Hit
     public record Hit(int how, Vec3 at, Vec3 way, int block) {}
 
     public static final CustomPacketPayload.Type<NeutronFlightsPayload> TYPE =
-        new CustomPacketPayload.Type<>(ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, "flights"));
+        new CustomPacketPayload.Type<>(ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, "flights"));
 
     public static final StreamCodec<FriendlyByteBuf, NeutronFlightsPayload> STREAM_CODEC =
         StreamCodec.of(NeutronFlightsPayload::encode, NeutronFlightsPayload::decode);

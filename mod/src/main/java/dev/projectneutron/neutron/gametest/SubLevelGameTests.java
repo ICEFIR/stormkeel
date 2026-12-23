@@ -2,7 +2,7 @@ package dev.projectneutron.neutron.gametest;
 
 import com.mojang.authlib.GameProfile;
 import com.simibubi.create.AllBlocks;
-import dev.projectneutron.neutron.NeutronMod;
+import dev.projectneutron.neutron.Neutron;
 import dev.projectneutron.neutron.block.BuildingBlocks;
 import dev.projectneutron.neutron.block.CrystalWindowBlock;
 import dev.projectneutron.neutron.block.NeutronBlocks;
@@ -73,7 +73,7 @@ import java.util.UUID;
  *
  * Each test runs in its own batch, 40 blocks up, so no other ship touches the body or takes its plot.
  */
-@GameTestHolder(NeutronMod.MOD_ID)
+@GameTestHolder(Neutron.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class SubLevelGameTests {
     /** A new body has no effective mass until its first physics step; see {@link SubLevelAdapter#applyImpulse}. */
@@ -121,7 +121,7 @@ public final class SubLevelGameTests {
             Vec3 breechNow = world(helper, level, id, breechLocal);
             Vec3 heading = world(helper, level, id, shieldLocal).subtract(breechNow);
             Vector3d velocity = RigidBodyHandle.of(ship).getLinearVelocity(new Vector3d());
-            NeutronMod.LOGGER.info(
+            Neutron.LOGGER.info(
                 "Sub-level {} after {} ticks: breech {} -> {}, heading {}, velocity {}",
                 id, DRIFT_TICKS, docked, breechNow, heading, velocity
             );
@@ -515,7 +515,7 @@ public final class SubLevelGameTests {
         ServerLevel level = helper.getLevel();
         BlockPos dock = helper.absolutePos(new BlockPos(0, 40, 0));
         for (Direction facing : Direction.Plane.HORIZONTAL) {
-            BlockState lower = BuiltInRegistries.BLOCK.get(ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, "white_ceramic_steep_slope")).defaultBlockState().setValue(SlopeBlock.FACING, facing);
+            BlockState lower = BuiltInRegistries.BLOCK.get(ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, "white_ceramic_steep_slope")).defaultBlockState().setValue(SlopeBlock.FACING, facing);
             ServerSubLevel ship = assembleShip(level, dock, List.of(lower, Blocks.STONE.defaultBlockState()));
             BlockPos at = ship.getPlot().getCenterBlock();
             helper.assertTrue(level.getBlockState(at).equals(lower), "assembling must leave a slope as it is, got " + level.getBlockState(at));

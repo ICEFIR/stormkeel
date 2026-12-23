@@ -6,7 +6,7 @@ import dev.projectneutron.neutron.block.ShieldPeople;
 import com.simibubi.create.AllBlocks;
 import com.simibubi.create.content.kinetics.motor.CreativeMotorBlock;
 import com.simibubi.create.content.kinetics.motor.CreativeMotorBlockEntity;
-import dev.projectneutron.neutron.NeutronMod;
+import dev.projectneutron.neutron.Neutron;
 import dev.projectneutron.neutron.block.NeutronBlocks;
 import dev.projectneutron.neutron.block.ShieldProjectorBlockEntity;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
@@ -61,7 +61,7 @@ import java.util.stream.Collectors;
  * Shields in the running game: a Create motor feeds a projector, real arrows and explosions hit it, on the ground and on
  * a real Sable ship. What a shield does with a hit is tested in Rust. Each test has a batch and a piece of sky of its own.
  */
-@GameTestHolder(NeutronMod.MOD_ID)
+@GameTestHolder(Neutron.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class ShieldGameTests {
     /**
@@ -272,7 +272,7 @@ public final class ShieldGameTests {
                 for (Arrow arrow : below) {
                     double gap = center(level, ship[0]).distanceTo(arrow.position());
                     if (arrow.isRemoved()) {
-                        NeutronMod.LOGGER.info("A turning ship's shield stopped an arrow {} blocks from its middle", gap);
+                        Neutron.LOGGER.info("A turning ship's shield stopped an arrow {} blocks from its middle", gap);
                     }
                     helper.assertTrue(arrow.isRemoved() ? gap > 6.4 && gap < 8.6 : gap > 6.4, "it must be stopped at the shield, not " + gap + " blocks from the middle");
                     arrow.discard();
@@ -767,12 +767,12 @@ public final class ShieldGameTests {
             }
             steps.thenExecute(() -> {
                 String all = describe(runs);
-                NeutronMod.LOGGER.info("1000 explosions {}: {}; for 1000 us of Minecraft shields took {} us in the middle, of {}; the limit is {}",
+                Neutron.LOGGER.info("1000 explosions {}: {}; for 1000 us of Minecraft shields took {} us in the middle, of {}; the limit is {}",
                     chain.where, done.getLast(), String.format("%.2f", middleShare(runs)), shares(runs), MOST_SHARE);
-                NeutronMod.LOGGER.info("1000 explosions {}: shields took, in us: {}; excluded single outliers: {}; Minecraft took, in ms: {}",
+                Neutron.LOGGER.info("1000 explosions {}: shields took, in us: {}; excluded single outliers: {}; Minecraft took, in ms: {}",
                     chain.where, all, describe(excluded(runs)), runs.stream().map(run -> run.minecraft / 1000L).sorted().toList());
                 IntSummaryStatistics blocks = done.stream().mapToInt(ExplosionMeter.Work::blocks).summaryStatistics();
-                NeutronMod.LOGGER.info("1000 explosions {}: {} to {} blocks compared in {} runs", chain.where, blocks.getMin(), blocks.getMax(), blocks.getCount());
+                Neutron.LOGGER.info("1000 explosions {}: {} to {} blocks compared in {} runs", chain.where, blocks.getMin(), blocks.getMax(), blocks.getCount());
                 done.stream().filter(work -> !chain.isAsPlanned(work)).findFirst().ifPresent(work ->
                     slow.add(chain.where + ": shields did " + work + ", planned are " + chain.work));
                 if (middleShare(runs) > MOST_SHARE) {
@@ -834,7 +834,7 @@ public final class ShieldGameTests {
         }).thenExecuteAfter(200, () -> {
             float gained = shields[0].strength() - before[0];
             float gainedMore = shields[1].strength() - before[1];
-            NeutronMod.LOGGER.info("Recharged in 200 ticks: {} alone, {} with help; {} is left without power", gained, gainedMore, shields[2].strength());
+            Neutron.LOGGER.info("Recharged in 200 ticks: {} alone, {} with help; {} is left without power", gained, gainedMore, shields[2].strength());
             helper.assertTrue(gained > 0.25f, "a powered shield must recharge, gained " + gained);
             helper.assertTrue(gainedMore > 1.8f * gained && gainedMore < 2.2f * gained, "help must double it at most, " + gainedMore + " against " + gained);
             helper.assertTrue(shields[2].power() == 0.0f && shields[2].strength() < 0.2f, "without power it must fade, it is " + shields[2].strength());

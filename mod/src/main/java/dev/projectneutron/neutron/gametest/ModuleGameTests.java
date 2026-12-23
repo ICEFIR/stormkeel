@@ -1,6 +1,6 @@
 package dev.projectneutron.neutron.gametest;
 
-import dev.projectneutron.neutron.NeutronMod;
+import dev.projectneutron.neutron.Neutron;
 import dev.projectneutron.neutron.block.BuildingBlocks;
 import dev.projectneutron.neutron.block.NeutronBlocks;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
@@ -61,7 +61,7 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /** A Fiorwing on its drum: growing, moving, waiting, saving, and going along with a ship. Each test has a hull of its own, high up. */
-@GameTestHolder(NeutronMod.MOD_ID)
+@GameTestHolder(Neutron.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class ModuleGameTests {
     private static final int LONG = 300;

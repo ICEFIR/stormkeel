@@ -1,7 +1,7 @@
 package dev.projectneutron.neutron.gametest;
 
 import com.mojang.authlib.GameProfile;
-import dev.projectneutron.neutron.NeutronMod;
+import dev.projectneutron.neutron.Neutron;
 import dev.projectneutron.neutron.block.DeckGunBlock;
 import dev.projectneutron.neutron.block.DeckGunBlockEntity;
 import dev.projectneutron.neutron.block.GunAim;
@@ -61,7 +61,7 @@ import java.util.stream.IntStream;
  * Shells in the running game: they are launched without a gun and meet real blocks, bodies and shields. How they fly and
  * what armour does is tested in Rust. Each test has a batch of its own, so all rounds in the air are its own.
  */
-@GameTestHolder(NeutronMod.MOD_ID)
+@GameTestHolder(Neutron.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class FlightGameTests {
     private static final int DECK_GUN = 1;
@@ -256,7 +256,7 @@ public final class FlightGameTests {
             landed(helper);
         }).thenExecute(() -> {
             long left = wall.stream().filter(at -> level.getBlockState(at).is(Blocks.GLASS)).count();
-            NeutronMod.LOGGER.info("1024 shells in the air took, in us for each tick: {}; {} blocks of glass are left", micros, left);
+            Neutron.LOGGER.info("1024 shells in the air took, in us for each tick: {}; {} blocks of glass are left", micros, left);
             // A shell falls by half a block on its way, so a few meet a hole that another one made.
             helper.assertTrue(left > 900 && left < 1124, "each must break about two blocks, " + left + " of 3072 are left");
             long[] sorted = micros.stream().mapToLong(Long::longValue).sorted().toArray();
@@ -581,7 +581,7 @@ public final class FlightGameTests {
             micros.add(NeutronSimManager.getInstance().lastFlightMicros());
             landed(helper);
         }).thenExecute(() -> {
-            NeutronMod.LOGGER.info("{} shells through a crowd of {} took, in us for each tick: {}", shells, crowd.size(), micros);
+            Neutron.LOGGER.info("{} shells through a crowd of {} took, in us for each tick: {}", shells, crowd.size(), micros);
             List<String> wrong = crowd.stream().filter(pig -> pig.by.size() != shells || pig.hits != shells).map(pig -> pig.hits + " hits by " + pig.by.size()).toList();
             crowd.forEach(Entity::discard);
             helper.assertTrue(wrong.isEmpty(), "each of the " + shells + " shells must hit each body once, but " + wrong.size() + " bodies had: " + wrong);

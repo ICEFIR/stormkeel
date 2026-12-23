@@ -1,6 +1,6 @@
 package dev.projectneutron.neutron.client;
 
-import dev.projectneutron.neutron.NeutronMod;
+import dev.projectneutron.neutron.Neutron;
 import dev.projectneutron.neutron.block.NeutronBlocks;
 import dev.projectneutron.neutron.client.line.LineModel;
 import dev.projectneutron.neutron.client.mesh.KeptFaces;
@@ -24,15 +24,15 @@ import net.neoforged.neoforge.common.NeoForge;
  * Registers `NeutronClientEventDispatcher` and `NeutronClientRenderer` so dedicated servers
  * never reference or class-load `net.minecraft.client.*` classes.
  */
-@Mod(value = NeutronMod.MOD_ID, dist = Dist.CLIENT)
+@Mod(value = Neutron.MOD_ID, dist = Dist.CLIENT)
 public final class NeutronClientMod {
     public NeutronClientMod(IEventBus modEventBus) {
         JoinedBlocks.register();
         modEventBus.addListener((ModelEvent.RegisterGeometryLoaders event) -> {
-            event.register(ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, "line"), LineModel.Loader.INSTANCE);
-            event.register(ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, "stream"), StreamModel.Loader.INSTANCE);
-            event.register(ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, "picture"), PictureModel.Loader.INSTANCE);
-            event.register(ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, "sash"), SashModel.Loader.INSTANCE);
+            event.register(ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, "line"), LineModel.Loader.INSTANCE);
+            event.register(ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, "stream"), StreamModel.Loader.INSTANCE);
+            event.register(ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, "picture"), PictureModel.Loader.INSTANCE);
+            event.register(ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, "sash"), SashModel.Loader.INSTANCE);
         });
         modEventBus.addListener(KeptFaces::onTextures);
         modEventBus.addListener((EntityRenderersEvent.RegisterRenderers event) -> event.registerBlockEntityRenderer(NeutronBlocks.MODULE_FOOT_ENTITY.get(), context -> new WingRenderer()));

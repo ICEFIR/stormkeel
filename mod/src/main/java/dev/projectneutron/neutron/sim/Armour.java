@@ -2,7 +2,7 @@ package dev.projectneutron.neutron.sim;
 
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
-import dev.projectneutron.neutron.NeutronMod;
+import dev.projectneutron.neutron.Neutron;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;
@@ -32,7 +32,7 @@ public record Armour(int material, int plate) {
     ).apply(armour, Armour::new));
 
     public static final DataMapType<Block, Armour> OF_BLOCK =
-        DataMapType.builder(ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, "armour"), Registries.BLOCK, CODEC).build();
+        DataMapType.builder(ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, "armour"), Registries.BLOCK, CODEC).build();
 
     public static void register(RegisterDataMapTypesEvent event) {
         event.register(OF_BLOCK);

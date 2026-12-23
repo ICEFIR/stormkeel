@@ -1,6 +1,6 @@
 package dev.projectneutron.neutron.sim;
 
-import dev.projectneutron.neutron.NeutronMod;
+import dev.projectneutron.neutron.Neutron;
 import dev.projectneutron.neutron.block.ShieldPeople;
 import dev.projectneutron.neutron.block.ShieldProjectorBlockEntity;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
@@ -532,7 +532,7 @@ final class ShieldSystem {
         if (isHelper) {
             Helper helper = helpersById.get(id);
             if (helper != null && waitingHelpers.add(helper)) {
-                NeutronMod.LOGGER.warn("There is no room for the block at {} to help shields: {} are the most", helper.block, most);
+                Neutron.LOGGER.warn("There is no room for the block at {} to help shields: {} are the most", helper.block, most);
             }
         } else if (byId.get(id) instanceof Shield shield) {
             shield.placed = false;
@@ -541,7 +541,7 @@ final class ShieldSystem {
             stale.add(shield.space.level.dimension());
             if (!shield.refused) {
                 shield.refused = true;
-                NeutronMod.LOGGER.warn("There is no room for the shield at {}: {} are the most a server can hold", shield.block, most);
+                Neutron.LOGGER.warn("There is no room for the shield at {}: {} are the most a server can hold", shield.block, most);
             }
         }
     }

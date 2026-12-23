@@ -3,7 +3,7 @@ package dev.projectneutron.neutron.client;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
-import dev.projectneutron.neutron.NeutronMod;
+import dev.projectneutron.neutron.Neutron;
 import dev.projectneutron.neutron.net.NeutronFlightsPayload;
 import dev.projectneutron.neutron.net.ShellFlight;
 import net.minecraft.client.Minecraft;
@@ -39,7 +39,7 @@ import java.util.Map;
  */
 final class ShellRenderer {
     private static final ModelResourceLocation MODEL =
-        ModelResourceLocation.standalone(ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, "block/shell_in_flight"));
+        ModelResourceLocation.standalone(ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, "block/shell_in_flight"));
     /** From where a shell starts to the end of the barrel, in blocks. */
     private static final double BARREL = 1.6;
     /** Longer than this no word takes, so what waits for one was forgotten. */

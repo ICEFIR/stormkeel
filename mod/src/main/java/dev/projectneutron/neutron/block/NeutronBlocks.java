@@ -1,7 +1,7 @@
 package dev.projectneutron.neutron.block;
 
 import com.simibubi.create.api.stress.BlockStressValues;
-import dev.projectneutron.neutron.NeutronMod;
+import dev.projectneutron.neutron.Neutron;
 import dev.projectneutron.neutron.sim.ShieldTuning;
 import dev.projectneutron.neutron.module.ModuleBodyBlock;
 import dev.projectneutron.neutron.module.ModuleBodyEntity;
@@ -26,7 +26,7 @@ import java.util.function.Supplier;
  */
 public final class NeutronBlocks {
     public static final DeferredRegister.Blocks BLOCKS =
-        DeferredRegister.createBlocks(NeutronMod.MOD_ID);
+        DeferredRegister.createBlocks(Neutron.MOD_ID);
 
     public static final DeferredBlock<ShieldProjectorBlock> SHIELD_PROJECTOR = BLOCKS.register(
         "shield_projector",
@@ -95,7 +95,7 @@ public final class NeutronBlocks {
     );
 
     private static final DeferredRegister<BlockEntityType<?>> BLOCK_ENTITIES =
-        DeferredRegister.create(Registries.BLOCK_ENTITY_TYPE, NeutronMod.MOD_ID);
+        DeferredRegister.create(Registries.BLOCK_ENTITY_TYPE, Neutron.MOD_ID);
 
     public static final Supplier<BlockEntityType<ShieldProjectorBlockEntity>> SHIELD_PROJECTOR_ENTITY =
         BLOCK_ENTITIES.register(

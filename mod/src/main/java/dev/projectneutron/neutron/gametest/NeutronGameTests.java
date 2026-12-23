@@ -1,7 +1,7 @@
 package dev.projectneutron.neutron.gametest;
 
 import dev.projectneutron.neutron.NeutronConfig;
-import dev.projectneutron.neutron.NeutronMod;
+import dev.projectneutron.neutron.Neutron;
 import dev.projectneutron.neutron.block.NeutronBlocks;
 import dev.projectneutron.neutron.block.ShieldProjectorBlockEntity;
 import dev.projectneutron.neutron.item.NeutronItems;
@@ -39,7 +39,7 @@ import java.util.function.Consumer;
  * Verifies real block placement, diegetic right-click interactions, live Rust SIMD JNI
  * inside a running Minecraft server, `/neutron` commands, and Overworld `SavedData` snapshots.
  */
-@GameTestHolder(NeutronMod.MOD_ID)
+@GameTestHolder(Neutron.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class NeutronGameTests {
     private NeutronGameTests() {}
@@ -250,7 +250,7 @@ public final class NeutronGameTests {
             "neutron_blueprint"
         };
         for (String r : expectedRecipes) {
-            ResourceLocation id = ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, r);
+            ResourceLocation id = ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, r);
             helper.assertTrue(
                 server.getRecipeManager().byKey(id).isPresent(),
                 "Missing Survival crafting recipe: " + id

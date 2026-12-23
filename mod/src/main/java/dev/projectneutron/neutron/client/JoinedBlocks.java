@@ -9,7 +9,7 @@ import com.simibubi.create.foundation.block.connected.CTTypeRegistry;
 import com.simibubi.create.foundation.block.connected.ConnectedTextureBehaviour;
 import com.simibubi.create.foundation.block.connected.ConnectedTextureBehaviour.CTContext;
 import com.simibubi.create.foundation.block.connected.ConnectedTextureBehaviour.ContextRequirement;
-import dev.projectneutron.neutron.NeutronMod;
+import dev.projectneutron.neutron.Neutron;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -53,7 +53,7 @@ final class JoinedBlocks {
     }
 
     private static ResourceLocation id(String path) {
-        return ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, path);
+        return ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, path);
     }
 
     private static int along(Direction way, BlockPos pos) {

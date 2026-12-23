@@ -1,6 +1,6 @@
 package dev.projectneutron.neutron.net;
 
-import dev.projectneutron.neutron.NeutronMod;
+import dev.projectneutron.neutron.Neutron;
 import dev.projectneutron.neutron.block.ShieldPeople;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.FriendlyByteBuf;
@@ -69,7 +69,7 @@ public record NeutronShieldsPayload(boolean reset, List<Integer> gone, List<Dome
     }
 
     public static final CustomPacketPayload.Type<NeutronShieldsPayload> TYPE =
-        new CustomPacketPayload.Type<>(ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, "shields"));
+        new CustomPacketPayload.Type<>(ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, "shields"));
 
     public static final StreamCodec<FriendlyByteBuf, NeutronShieldsPayload> STREAM_CODEC =
         StreamCodec.of(NeutronShieldsPayload::encode, NeutronShieldsPayload::decode);

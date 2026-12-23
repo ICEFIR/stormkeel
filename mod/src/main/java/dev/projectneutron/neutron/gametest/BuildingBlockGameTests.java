@@ -5,6 +5,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.simibubi.create.content.contraptions.StructureTransform;
+import dev.projectneutron.neutron.Neutron;
 import dev.projectneutron.neutron.NeutronMod;
 import dev.projectneutron.neutron.block.line.ConduitBlock;
 import dev.projectneutron.neutron.block.line.SurfaceLine;
@@ -92,7 +93,7 @@ import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 /** Every building block in every shape and state, with the data generated for it. */
-@GameTestHolder(NeutronMod.MOD_ID)
+@GameTestHolder(Neutron.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class BuildingBlockGameTests {
     private static final BlockPos POS = new BlockPos(1, 1, 1);
@@ -919,7 +920,7 @@ public final class BuildingBlockGameTests {
     }
 
     private static Block named(String id) {
-        return BuiltInRegistries.BLOCK.get(ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, id));
+        return BuiltInRegistries.BLOCK.get(ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, id));
     }
 
     /** A window goes on facing as the one it is added to, whichever way the player looks; alone it faces the player. */

@@ -1,6 +1,6 @@
 package dev.projectneutron.neutron.module;
 
-import dev.projectneutron.neutron.NeutronMod;
+import dev.projectneutron.neutron.Neutron;
 import dev.projectneutron.neutron.block.BuildingBlocks;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import dev.projectneutron.neutron.item.NeutronItems;
@@ -34,12 +34,12 @@ import org.joml.Vector3d;
  */
 public record PlatePlacement(BlockPos at, Direction side, Vector3d[] corners, int step, BlockPos keeper, int number) implements CustomPacketPayload {
     /** Blocks whose picture a plate can have; the one in the other hand is taken. */
-    public static final TagKey<Block> MATERIALS = TagKey.create(Registries.BLOCK, ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, "plate_materials"));
+    public static final TagKey<Block> MATERIALS = TagKey.create(Registries.BLOCK, ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, "plate_materials"));
     /** So far from the eye a corner may be. */
     public static final double FAR = 40;
     private static final Vector3d[] NONE = {};
 
-    public static final Type<PlatePlacement> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, "plate_placement"));
+    public static final Type<PlatePlacement> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, "plate_placement"));
     public static final StreamCodec<ByteBuf, PlatePlacement> CODEC = StreamCodec.of((buf, plate) -> {
         buf.writeLong(plate.at.asLong()).writeByte(plate.side.get3DDataValue()).writeByte(plate.step).writeLong(plate.keeper.asLong()).writeInt(plate.number).writeByte(plate.corners.length);
         for (Vector3d c : plate.corners) {

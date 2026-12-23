@@ -1,7 +1,7 @@
 package dev.projectneutron.neutron.sim;
 
 import dev.projectneutron.neutron.NeutronConfig;
-import dev.projectneutron.neutron.NeutronMod;
+import dev.projectneutron.neutron.Neutron;
 import dev.projectneutron.neutron.block.ShieldProjectorBlockEntity;
 import dev.projectneutron.neutron.block.ViscousTurbineBlockEntity;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
@@ -428,7 +428,7 @@ public final class NeutronSimManager {
         NativeSimBridge.WorldState state = bridge.worldState();
         serverTickCounter = state.tick();
         registeredCanonicalShips = state.ships();
-        NeutronMod.LOGGER.info(
+        Neutron.LOGGER.info(
             "Simulation runs from tick {} with {} ships, hash {} (ABI v{})",
             state.tick(), state.ships(), Long.toHexString(state.hash()), NativeSimBridge.ABI_VERSION
         );
@@ -479,7 +479,7 @@ public final class NeutronSimManager {
             if (stored != null) {
                 throw new Refused(file, Reason.NO_LIBRARY, e);
             }
-            NeutronMod.LOGGER.error("The native simulation cannot start; this new world runs without it", e);
+            Neutron.LOGGER.error("The native simulation cannot start; this new world runs without it", e);
             return null;
         }
         try {
@@ -578,7 +578,7 @@ public final class NeutronSimManager {
     /** One tick with somebody on the server. The next step moves the living world if an hour is full. */
     void tickWorldClock(int speedPercent) {
         if (worldClock.tick(speedPercent) && !bridge.queueStepMacroHours(nextTag(), 1)) {
-            NeutronMod.LOGGER.warn("An hour of the living world was lost: too many commands in one tick");
+            Neutron.LOGGER.warn("An hour of the living world was lost: too many commands in one tick");
         }
     }
 
@@ -774,7 +774,7 @@ public final class NeutronSimManager {
         }
 
         if (lastSummary.statusCode() == NativeSimBridge.STATUS_EVENT_OVERFLOW) {
-            NeutronMod.LOGGER.warn("The simulation had more to tell than fits into one answer; what shields decided came first and is whole");
+            Neutron.LOGGER.warn("The simulation had more to tell than fits into one answer; what shields decided came first and is whole");
         }
         sendCues(targetLevel);
     }
@@ -906,7 +906,7 @@ public final class NeutronSimManager {
             try {
                 bridge.close();
             } catch (Throwable t) {
-                NeutronMod.LOGGER.warn("Error closing NativeSimBridge", t);
+                Neutron.LOGGER.warn("Error closing NativeSimBridge", t);
             }
             bridge = null;
         }
@@ -916,7 +916,7 @@ public final class NeutronSimManager {
     void close() {
         if (bridge != null) {
             NativeSimBridge.WorldState state = bridge.worldState();
-            NeutronMod.LOGGER.info(
+            Neutron.LOGGER.info(
                 "Simulation ends at tick {} with {} ships, hash {}", state.tick(), state.ships(), Long.toHexString(state.hash())
             );
         }

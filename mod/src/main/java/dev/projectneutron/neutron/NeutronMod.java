@@ -1,6 +1,5 @@
 package dev.projectneutron.neutron;
 
-import com.mojang.logging.LogUtils;
 import dev.projectneutron.neutron.block.NeutronBlocks;
 import dev.projectneutron.neutron.block.OrnamentBlock;
 import dev.projectneutron.neutron.block.line.LineMovement;
@@ -23,15 +22,11 @@ import net.neoforged.fml.config.ModConfig;
 import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.level.BlockEvent;
-import org.slf4j.Logger;
 
-@Mod(NeutronMod.MOD_ID)
+@Mod(Neutron.MOD_ID)
 public final class NeutronMod {
-    public static final String MOD_ID = "neutron";
-    public static final Logger LOGGER = LogUtils.getLogger();
-
     public NeutronMod(IEventBus modEventBus, ModContainer container) {
-        LOGGER.info(
+        Neutron.LOGGER.info(
             "Stormkeel initializing (1.21.1 NeoForge + Rust SIMD sim bridge ABI v{})",
             NativeSimBridge.ABI_VERSION
         );

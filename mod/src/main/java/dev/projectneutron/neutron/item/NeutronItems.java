@@ -1,6 +1,6 @@
 package dev.projectneutron.neutron.item;
 
-import dev.projectneutron.neutron.NeutronMod;
+import dev.projectneutron.neutron.Neutron;
 import dev.projectneutron.neutron.block.BuildingBlocks;
 import dev.projectneutron.neutron.block.NeutronBlocks;
 import dev.projectneutron.neutron.module.ModulePartBlock;
@@ -22,13 +22,13 @@ import net.neoforged.neoforge.registries.DeferredRegister;
  */
 public final class NeutronItems {
     public static final DeferredRegister.Items ITEMS =
-        DeferredRegister.createItems(NeutronMod.MOD_ID);
+        DeferredRegister.createItems(Neutron.MOD_ID);
 
     public static final DeferredRegister<CreativeModeTab> CREATIVE_TABS =
-        DeferredRegister.create(Registries.CREATIVE_MODE_TAB, NeutronMod.MOD_ID);
+        DeferredRegister.create(Registries.CREATIVE_MODE_TAB, Neutron.MOD_ID);
 
     public static final DeferredRegister.DataComponents COMPONENTS =
-        DeferredRegister.createDataComponents(Registries.DATA_COMPONENT_TYPE, NeutronMod.MOD_ID);
+        DeferredRegister.createDataComponents(Registries.DATA_COMPONENT_TYPE, Neutron.MOD_ID);
 
     /** Whose craft a shield projector is; its recipe sets it. Without it: plain. */
     public static final DeferredHolder<DataComponentType<?>, DataComponentType<ShieldPeople>> SHIELD_PEOPLE =

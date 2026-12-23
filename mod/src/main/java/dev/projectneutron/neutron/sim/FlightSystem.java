@@ -1,6 +1,6 @@
 package dev.projectneutron.neutron.sim;
 
-import dev.projectneutron.neutron.NeutronMod;
+import dev.projectneutron.neutron.Neutron;
 import dev.projectneutron.neutron.compat.LoadedTerrain;
 import dev.projectneutron.neutron.net.NeutronFlightsPayload;
 import dev.projectneutron.neutron.net.ShellFlight;
@@ -54,7 +54,7 @@ import java.util.Set;
  * <p>Rounds are not kept over a restart. Those in a stored simulation are unknown here, and end.
  */
 final class FlightSystem {
-    static final ResourceKey<DamageType> SHELL = ResourceKey.create(Registries.DAMAGE_TYPE, ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, "shell"));
+    static final ResourceKey<DamageType> SHELL = ResourceKey.create(Registries.DAMAGE_TYPE, ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, "shell"));
 
     /** More blocks and bodies than this on one way wait for the next tick. Hardly any round gets through so many. */
     private static final int MOST_FINDS = 16;

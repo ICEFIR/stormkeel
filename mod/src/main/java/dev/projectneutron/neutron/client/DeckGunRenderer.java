@@ -2,7 +2,7 @@ package dev.projectneutron.neutron.client;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
-import dev.projectneutron.neutron.NeutronMod;
+import dev.projectneutron.neutron.Neutron;
 import dev.projectneutron.neutron.block.DeckGunBlockEntity;
 import dev.projectneutron.neutron.block.NeutronBlocks;
 import dev.projectneutron.neutron.net.NeutronPullTriggerPayload;
@@ -29,7 +29,7 @@ final class DeckGunRenderer implements BlockEntityRenderer<DeckGunBlockEntity> {
     private static final float KICK = 0.35f;
 
     private static ModelResourceLocation part(String name) {
-        return ModelResourceLocation.standalone(ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, "block/" + name));
+        return ModelResourceLocation.standalone(ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, "block/" + name));
     }
 
     static void register(IEventBus modEventBus) {

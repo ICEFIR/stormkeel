@@ -1,6 +1,6 @@
 package dev.projectneutron.neutron.net;
 
-import dev.projectneutron.neutron.NeutronMod;
+import dev.projectneutron.neutron.Neutron;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
@@ -32,7 +32,7 @@ public record NeutronShipIdsPayload(List<Entry> ships, List<Long> retired) imple
     }
 
     public static final CustomPacketPayload.Type<NeutronShipIdsPayload> TYPE =
-        new CustomPacketPayload.Type<>(ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, "ship_ids"));
+        new CustomPacketPayload.Type<>(ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, "ship_ids"));
 
     public static final StreamCodec<FriendlyByteBuf, NeutronShipIdsPayload> STREAM_CODEC = StreamCodec.composite(
         Entry.STREAM_CODEC.apply(ByteBufCodecs.list(MAX_LIST)), NeutronShipIdsPayload::ships,
