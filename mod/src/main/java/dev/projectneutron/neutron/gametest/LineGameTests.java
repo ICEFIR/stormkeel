@@ -240,7 +240,7 @@ public final class LineGameTests {
     @GameTest(template = "empty", batch = "lines")
     public static void theLastLineDropsAndLeavesItsWater(GameTestHelper helper) {
         BlockPos pos = new BlockPos(2, 2, 2);
-        for (Block line : List.of(BuildingBlocks.CRYSTAL_CONDUIT.get(), BuildingBlocks.CRYSTAL_CONDUIT_HALF.get(), BuildingBlocks.GOLD_LINE.get(), BuildingBlocks.GOLD_BORDER.get())) {
+        for (Block line : List.of(BuildingBlocks.CRYSTAL_CONDUIT.get(), BuildingBlocks.CRYSTAL_CONDUIT_HALF.get(), BuildingBlocks.GOLD_LINE.get(), BuildingBlocks.GOLD_BORDER.get(), BuildingBlocks.LIGHT_BAND.get(), BuildingBlocks.LIGHT_BAND_HALF.get())) {
             for (boolean wet : new boolean[] {false, true}) {
                 helper.setBlock(pos.below(), Blocks.STONE);
                 helper.setBlock(pos, line.defaultBlockState().setValue(ConduitBlock.WATERLOGGED, wet));
@@ -478,7 +478,7 @@ public final class LineGameTests {
     @GameTest(template = "empty", batch = "lines")
     public static void linesTurnWithTheirBlocksAboutEveryAxis(GameTestHelper helper) {
         List<BlockState> states = new ArrayList<>();
-        for (Block line : List.of(BuildingBlocks.CRYSTAL_CONDUIT.get(), BuildingBlocks.CRYSTAL_CONDUIT_HALF.get(), BuildingBlocks.GOLD_LINE.get(), BuildingBlocks.GOLD_BORDER.get())) {
+        for (Block line : List.of(BuildingBlocks.CRYSTAL_CONDUIT.get(), BuildingBlocks.CRYSTAL_CONDUIT_HALF.get(), BuildingBlocks.GOLD_LINE.get(), BuildingBlocks.GOLD_BORDER.get(), BuildingBlocks.LIGHT_BAND.get(), BuildingBlocks.LIGHT_BAND_HALF.get())) {
             line.getStateDefinition().getPossibleStates().stream().filter(s -> !s.hasProperty(ConduitBlock.Half.FACE) || s.getValue(ConduitBlock.Half.FACE).getAxis() != s.getValue(ConduitBlock.Half.SIDE).getAxis()).forEach(states::add);
         }
         for (Direction.Axis axis : Direction.Axis.values()) {

@@ -1040,6 +1040,32 @@
       "tool": "pickaxe",
       "stone_tool": false
     },
+    "neutron:light_band": {
+      "default": {
+        "up": "false",
+        "north": "false",
+        "east": "false",
+        "south": "false",
+        "west": "false",
+        "down": "true"
+      },
+      "light": {
+        "": 14
+      },
+      "tool": "pickaxe",
+      "stone_tool": false
+    },
+    "neutron:light_band_half": {
+      "default": {
+        "face": "down",
+        "side": "north"
+      },
+      "light": {
+        "": 14
+      },
+      "tool": "pickaxe",
+      "stone_tool": false
+    },
     "neutron:crystal_spire": {
       "default": {
         "facing": "up",
@@ -3007,6 +3033,30 @@
       ],
       "result": "neutron:gold_border",
       "count": 16
+    },
+    "neutron:light_band": {
+      "width": 3,
+      "grid": [
+        "neutron:white_ceramic_slab",
+        "neutron:white_ceramic_slab",
+        "neutron:white_ceramic_slab",
+        "minecraft:glowstone_dust",
+        "minecraft:glowstone_dust",
+        "minecraft:glowstone_dust",
+        "neutron:white_ceramic_slab",
+        "neutron:white_ceramic_slab",
+        "neutron:white_ceramic_slab"
+      ],
+      "result": "neutron:light_band",
+      "count": 8
+    },
+    "neutron:light_band_half": {
+      "width": 1,
+      "grid": [
+        "neutron:light_band"
+      ],
+      "result": "neutron:light_band_half",
+      "count": 2
     },
     "neutron:crystal_spire": {
       "width": 1,
