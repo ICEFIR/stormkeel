@@ -1,0 +1,21 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "GGG",
+    "GRG",
+    "GGG"
+  ],
+  "key": {
+    "G": {
+      "item": "minecraft:glass"
+    },
+    "R": {
+      "item": "neutron:resonant_crystal"
+    }
+  },
+  "result": {
+    "id": "neutron:faeglass",
+    "count": 8
+  }
+}

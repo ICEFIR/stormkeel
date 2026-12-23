@@ -1,0 +1,11 @@
+{
+  "parent": "minecraft:block/block",
+  "render_type": "minecraft:translucent",
+  "loader": "neoforge:obj",
+  "model": "neutron:models/block/shallow_slope_upper_glass.obj",
+  "textures": {
+    "side": "neutron:block/faeglass",
+    "slant": "neutron:block/faeglass",
+    "particle": "neutron:block/faeglass"
+  }
+}

@@ -206,5 +206,9 @@
   "block.neutron.night_blue": "Night Blue",
   "block.neutron.night_blue_upright_slab": "Night Blue Upright Slab",
   "block.neutron.light_band": "Light Band",
-  "block.neutron.light_band_half": "Light Band Half"
+  "block.neutron.light_band_half": "Light Band Half",
+  "block.neutron.faeglass": "Fae Glass",
+  "block.neutron.faeglass_pane": "Fae Glass Pane",
+  "block.neutron.faeglass_steep_slope": "Fae Glass Steep Slope",
+  "block.neutron.faeglass_shallow_slope": "Fae Glass Shallow Slope"
 }

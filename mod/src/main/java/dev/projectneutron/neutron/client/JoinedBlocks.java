@@ -10,6 +10,7 @@ import com.simibubi.create.foundation.block.connected.ConnectedTextureBehaviour;
 import com.simibubi.create.foundation.block.connected.ConnectedTextureBehaviour.CTContext;
 import com.simibubi.create.foundation.block.connected.ConnectedTextureBehaviour.ContextRequirement;
 import dev.projectneutron.neutron.NeutronMod;
+import dev.projectneutron.neutron.block.WindowGlass;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -48,6 +49,7 @@ final class JoinedBlocks {
         for (String glass : List.of("amberglass", "amberglass_pane", "clearglass")) {
             new Glass(glass).register(glass);
         }
+        new Window("faeglass").register("faeglass").register("faeglass_pane").register("faeglass_steep_slope").register("faeglass_shallow_slope");
         new Joined("crystal_window", "crystal_window_glow").register("crystal_window");
         new Joined(Stream.of("calm", "amber", "gold").flatMap(tone -> Stream.of("petal_glass_" + tone, "petal_glass_" + tone + "_glint")).toArray(String[]::new)).register("petal_glass");
     }
@@ -100,8 +102,9 @@ final class JoinedBlocks {
             }
         }
 
-        void register(String block) {
+        Joined register(String block) {
             CreateClient.MODEL_SWAPPER.getCustomBlockModels().register(id(block), model -> new CTModel(model, this));
+            return this;
         }
 
         @Override
@@ -122,11 +125,11 @@ final class JoinedBlocks {
         }
 
         /** Which way the head of the texture points on a side. */
-        private static Direction head(Direction face) {
+        static Direction head(Direction face) {
             return face == Direction.UP ? Direction.NORTH : face == Direction.DOWN ? Direction.SOUTH : Direction.UP;
         }
 
-        private static Direction right(Direction face) {
+        static Direction right(Direction face) {
             Vec3i right = head(face).getNormal().cross(face.getNormal());
             return Direction.fromDelta(right.getX(), right.getY(), right.getZ());
         }
@@ -157,7 +160,11 @@ final class JoinedBlocks {
             near.bottomRight &= near.down && near.right;
             near.bottomLeft &= near.down && near.left;
             near.topLeft &= near.up && near.left;
-            int tile = finish(Neighbors.TYPE.getTextureIndex(near), pos, face, right(face), head(face));
+            show(near, finish(Neighbors.TYPE.getTextureIndex(near), pos, face, right(face), head(face)));
+            return near;
+        }
+
+        static void show(CTContext near, int tile) {
             near.up = (tile & UP) != 0;
             near.right = (tile & RIGHT) != 0;
             near.down = (tile & DOWN) != 0;
@@ -166,7 +173,6 @@ final class JoinedBlocks {
             near.bottomRight = (tile & DOWN_RIGHT) != 0;
             near.bottomLeft = (tile & DOWN_LEFT) != 0;
             near.topLeft = (tile & UP_LEFT) != 0;
-            return near;
         }
     }
 
@@ -176,10 +182,15 @@ final class JoinedBlocks {
      */
     static class Pane extends Joined {
         static final int INSIDE = 255;
-        private static final int CELL = 4;   // at most one glint in so many blocks each way
+        private final int cell;   // at most one glint in so many blocks each way
 
         Pane(String... textures) {
+            this(4, textures);
+        }
+
+        Pane(int cell, String... textures) {
             super(textures);
+            this.cell = cell;
         }
 
         @Override
@@ -193,11 +204,32 @@ final class JoinedBlocks {
         }
 
         /** Which piece of a glint, 1 to 3, lies on the side of the block `right` and `up` in its plane; 0 for none. */
-        private static int piece(BlockPos pos, Direction face, int right, int up) {
-            long chance = Mth.getSeed(Math.floorDiv(right, CELL), 6 * along(face, pos) + face.ordinal(), Math.floorDiv(up, CELL));
-            int x = Math.floorMod(right, CELL) - (int) Math.floorMod(chance >> 4, CELL - 1L), y = Math.floorMod(up, CELL) - (int) Math.floorMod(chance >> 12, CELL - 1L);
+        private int piece(BlockPos pos, Direction face, int right, int up) {
+            long chance = Mth.getSeed(Math.floorDiv(right, cell), 6 * along(face, pos) + face.ordinal(), Math.floorDiv(up, cell));
+            int x = Math.floorMod(right, cell) - (int) Math.floorMod(chance >> 4, cell - 1L), y = Math.floorMod(up, cell) - (int) Math.floorMod(chance >> 12, cell - 1L);
             boolean none = Math.floorMod(chance >> 20, 4L) == 0;
             return none ? 0 : x == 0 && y == 0 ? 1 : x == 1 && y == 0 ? 2 : x == 1 && y == 1 ? 3 : 0;
+        }
+    }
+
+    /** Fae glass: one window out of blocks and panes, also round corners, with a long faint glint here and there. */
+    static class Window extends Pane {
+        Window(String... textures) {
+            super(7, textures);
+        }
+
+        @Override
+        public CTContext buildContext(BlockAndTintGetter level, BlockPos pos, BlockState state, Direction face, ContextRequirement requirement) {
+            Direction up = state.getBlock() instanceof WindowGlass.Slope slope ? slope.head(state, face, head(face)) : head(face);
+            Vec3i side = up.getNormal().cross(face.getNormal());
+            Direction right = Direction.fromDelta(side.getX(), side.getY(), side.getZ()), down = up.getOpposite(), left = right.getOpposite();
+            int joined = (WindowGlass.runs(level, pos, face, up) ? UP : 0) | (WindowGlass.runs(level, pos, face, right) ? RIGHT : 0)
+                | (WindowGlass.runs(level, pos, face, down) ? DOWN : 0) | (WindowGlass.runs(level, pos, face, left) ? LEFT : 0)
+                | (WindowGlass.runs(level, pos, face, up, right) ? UP_RIGHT : 0) | (WindowGlass.runs(level, pos, face, down, right) ? DOWN_RIGHT : 0)
+                | (WindowGlass.runs(level, pos, face, down, left) ? DOWN_LEFT : 0) | (WindowGlass.runs(level, pos, face, up, left) ? UP_LEFT : 0);
+            CTContext near = new CTContext();
+            show(near, finish(joined, pos, face, right, up));
+            return near;
         }
     }
 

@@ -122,6 +122,7 @@ public final class BuildingBlocks {
     public static final DeferredBlock<GalleryWindow> GALLERY_WINDOW = add("gallery_window", GalleryWindow::new, () -> dusk().lightLevel(s -> 6));
     public static final DeferredBlock<CrystalPanelBlock> CRYSTAL_PANEL = add("crystal_panel", CrystalPanelBlock::new, BuildingBlocks::crystal);
     public static final DeferredBlock<PetalGlassBlock> PETAL_GLASS = add("petal_glass", PetalGlassBlock::new, BuildingBlocks::petal);
+    public static final DeferredBlock<WindowGlass.Full> FAEGLASS = add("faeglass", p -> new WindowGlass.Full("faeglass", p), () -> glass(MapColor.NONE));
     public static final DeferredBlock<PetalGlassPanelBlock> PETAL_GLASS_PANEL = add("petal_glass_panel", PetalGlassPanelBlock::new, BuildingBlocks::petal);
     public static final DeferredBlock<PetalGlassVeinBlock> PETAL_GLASS_VEIN = add("petal_glass_vein", PetalGlassVeinBlock::new, BuildingBlocks::petal);
     public static final DeferredBlock<CrystalWindowBlock> CRYSTAL_WINDOW =
@@ -179,6 +180,9 @@ public final class BuildingBlocks {
         add("holdstone_brick_wall", WallBlock::new, () -> holdstone().forceSolidOn());
         add("honeyglass_pane", PaneBlock::new, () -> pane(MapColor.COLOR_ORANGE).lightLevel(s -> 8));
         add("amberglass_pane", PaneBlock::new, () -> pane(MapColor.COLOR_ORANGE).lightLevel(s -> 6));
+        add("faeglass_pane", p -> new WindowGlass.Pane("faeglass", p), () -> glass(MapColor.NONE));
+        add("faeglass_steep_slope", p -> new WindowGlass.Slope("faeglass", SlopeBlock.Pitch.STEEP, p), () -> glass(MapColor.NONE));
+        add("faeglass_shallow_slope", p -> new WindowGlass.Slope("faeglass", SlopeBlock.Pitch.SHALLOW, p), () -> glass(MapColor.NONE));
         add("quenchglass_pane", PaneBlock::new, () -> pane(MapColor.COLOR_CYAN).lightLevel(s -> 5));
         add("hearth_window_pane", PaneBlock::new, () -> pane(MapColor.COLOR_ORANGE).lightLevel(s -> 13));
         stairsAndSlab(WHITE_CERAMIC, BuildingBlocks::ceramic);
