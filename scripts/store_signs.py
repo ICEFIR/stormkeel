@@ -17,7 +17,7 @@ TURNS = {"north": (0, 0), "east": (0, 90), "south": (0, 180), "west": (0, 270), 
 def kettle() -> list[Box]:
     return [(DARK, (5, 0, 5), (11, 1, 11)), (IRON, (3, 1, 3), (13, 5, 13)), (IRON, (4, 5, 4), (12, 7, 12)), (LIGHT_IRON, (5, 7, 5), (11, 8, 11)), (BRONZE, (7, 8, 7), (9, 9, 9)),
             (IRON, (13, 2, 7), (14, 4, 9)), (IRON, (14, 3, 7), (15, 6, 9)), (LIGHT_IRON, (15, 5, 7), (16, 7, 9)),   # the spout rises in three steps
-            (DARK, (4, 7, 7), (5, 11, 9)), (DARK, (11, 7, 7), (12, 11, 9)), (DARK, (4, 11, 7), (12, 12, 9))]
+            (DARK, (4, 7, 7), (5, 11, 9)), (DARK, (11, 7, 7), (12, 11, 9)), (LIGHT_IRON, (4, 11, 7), (12, 12, 9))]   # its upper edge catches light, or it is lost in a dim store
 
 
 def board() -> list[Box]:
