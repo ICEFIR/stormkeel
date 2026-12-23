@@ -1,6 +1,7 @@
 package dev.projectneutron.neutron.module;
 
 import com.mojang.serialization.MapCodec;
+import dev.projectneutron.neutron.block.NeutronBlocks;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.InteractionResult;
@@ -14,6 +15,8 @@ import net.minecraft.world.level.block.Mirror;
 import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.entity.BlockEntityTicker;
+import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.StateDefinition;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
@@ -21,6 +24,7 @@ import net.minecraft.world.level.block.state.properties.DirectionProperty;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.VoxelShape;
+import org.jetbrains.annotations.Nullable;
 
 /** What a machine of many moving parts stands on. A click with an empty hand sets it going and stops it. */
 public final class MachineFootBlock extends BaseEntityBlock {
@@ -78,6 +82,11 @@ public final class MachineFootBlock extends BaseEntityBlock {
             foot.run(!foot.runs());
         }
         return InteractionResult.sidedSuccess(level.isClientSide);
+    }
+
+    @Override
+    public <T extends BlockEntity> @Nullable BlockEntityTicker<T> getTicker(Level level, BlockState state, BlockEntityType<T> type) {
+        return level.isClientSide ? null : createTickerHelper(type, NeutronBlocks.MACHINE_FOOT_ENTITY.get(), (l, pos, s, foot) -> foot.tick());
     }
 
     @Override

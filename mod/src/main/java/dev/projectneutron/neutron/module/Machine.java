@@ -42,6 +42,25 @@ public record Machine(String id, Vector3f foot, List<Part> parts, Map<Integer, F
 
     /** What a part does while another one leads: so many times its value, or a list of corners read at its value, straight in between. */
     public record Follow(int leader, float times, float @Nullable [] at, float @Nullable [] value) {
+        /** Its least and greatest value while the leader goes from `low` to `high`. */
+        double[] over(double low, double high) {
+            double a = of(low), b = of(high), least = Math.min(a, b), most = Math.max(a, b);
+            if (at != null) {
+                double span = at[at.length - 1] - at[0];
+                long first = span >= 360 ? (long) Math.floor((low - at[0]) / span) : 0, last = span >= 360 ? Math.min(first + 1, (long) Math.floor((high - at[0]) / span)) : 0;   // two rounds show all
+                for (long round = first; round <= last; round++) {
+                    for (int k = 0; k < at.length; k++) {
+                        double corner = at[k] + round * span;
+                        if (low < corner && corner < high) {
+                            least = Math.min(least, value[k]);
+                            most = Math.max(most, value[k]);
+                        }
+                    }
+                }
+            }
+            return new double[] {least, most};
+        }
+
         double of(double led) {
             if (at == null) {
                 return led * times;

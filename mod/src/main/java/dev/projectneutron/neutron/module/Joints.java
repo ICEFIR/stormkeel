@@ -38,6 +38,22 @@ public final class Joints {
         return all.isEmpty() ? null : all.keySet().iterator().next();
     }
 
+    /** Whether anything has moved or placed it yet. */
+    public boolean has(String joint) {
+        return all.containsKey(joint);
+    }
+
+    /** Whether any joint is on its way at this tick. */
+    public boolean anyGoes(double tick) {
+        return all.keySet().stream().anyMatch(joint -> goes(joint, tick));
+    }
+
+    /** Stands there from now on, whatever it was doing, and keeps its pace for {@link #again}. */
+    public boolean rest(String joint, double value, long now) {
+        Joint j = all.get(joint);
+        return finite(value) && put(joint, new Joint(value, Double.NaN, j == null ? 0 : j.pace, now, false));
+    }
+
     /** Where a joint is, at a tick of the level or between two. One that nobody has moved yet is at 0. */
     public double at(String joint, double tick) {
         Joint j = all.get(joint);

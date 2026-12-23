@@ -11,26 +11,30 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
 import org.jetbrains.annotations.Nullable;
 
-/** One of the machines a server knows, as its file has it. All of them follow each other, to whoever joins and after a reload; `of` is 0 if there is none. */
-public record NeutronMachinesPayload(int at, int of, ResourceLocation id, String json) implements CustomPacketPayload {
+/** One of the machines a server knows, as its two files have it. All of them follow each other, to whoever joins and after a reload; `of` is 0 if there is none. */
+public record NeutronMachinesPayload(int at, int of, ResourceLocation id, Files files) implements CustomPacketPayload {
     public static final int MOST = 256;
     /** Of one file, without its blanks. */
-    public static final int MOST_LETTERS = 200_000;
+    public static final int MOST_LETTERS = 200_000, MOST_LETTERS_OF_MOVES = 100_000;
+
+    /** `moves` is empty if the machine does nothing by itself. */
+    public record Files(String machine, String moves) {}
 
     public static final Type<NeutronMachinesPayload> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, "machines"));
     public static final StreamCodec<FriendlyByteBuf, NeutronMachinesPayload> STREAM_CODEC = StreamCodec.of((buf, one) -> {
         buf.writeVarInt(one.at);
         buf.writeVarInt(one.of);
         buf.writeResourceLocation(one.id);
-        buf.writeUtf(one.json, MOST_LETTERS);
-    }, buf -> new NeutronMachinesPayload(buf.readVarInt(), buf.readVarInt(), buf.readResourceLocation(), buf.readUtf(MOST_LETTERS)));
+        buf.writeUtf(one.files.machine, MOST_LETTERS);
+        buf.writeUtf(one.files.moves, MOST_LETTERS_OF_MOVES);
+    }, buf -> new NeutronMachinesPayload(buf.readVarInt(), buf.readVarInt(), buf.readResourceLocation(), new Files(buf.readUtf(MOST_LETTERS), buf.readUtf(MOST_LETTERS_OF_MOVES))));
 
-    public static List<NeutronMachinesPayload> all(Map<ResourceLocation, String> machines) {
+    public static List<NeutronMachinesPayload> all(Map<ResourceLocation, Files> machines) {
         if (machines.isEmpty()) {
-            return List.of(new NeutronMachinesPayload(0, 0, TYPE.id(), ""));
+            return List.of(new NeutronMachinesPayload(0, 0, TYPE.id(), new Files("", "")));
         }
         List<NeutronMachinesPayload> out = new ArrayList<>();
-        machines.forEach((id, json) -> out.add(new NeutronMachinesPayload(out.size(), machines.size(), id, json)));
+        machines.forEach((id, files) -> out.add(new NeutronMachinesPayload(out.size(), machines.size(), id, files)));
         return out;
     }
 
@@ -41,11 +45,11 @@ public record NeutronMachinesPayload(int at, int of, ResourceLocation id, String
 
     /** Puts together what arrives. */
     public static final class Arriving {
-        private final Map<ResourceLocation, String> so = new HashMap<>();
+        private final Map<ResourceLocation, Files> so = new HashMap<>();
         private int next;
 
         /** All machines once the last one has come, else null. What does not follow what came before is dropped. */
-        public @Nullable Map<ResourceLocation, String> take(NeutronMachinesPayload one) {
+        public @Nullable Map<ResourceLocation, Files> take(NeutronMachinesPayload one) {
             if (one.at == 0) {
                 so.clear();
                 next = 0;
@@ -55,7 +59,7 @@ public record NeutronMachinesPayload(int at, int of, ResourceLocation id, String
                 return null;
             }
             if (one.of > 0) {
-                so.put(one.id, one.json);
+                so.put(one.id, one.files);
                 next++;
             }
             return next == one.of ? Map.copyOf(so) : null;

@@ -1,0 +1,346 @@
+package dev.projectneutron.neutron.module;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParseException;
+import com.google.gson.JsonParser;
+import dev.projectneutron.neutron.module.MachineMoves.Mark;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
+import net.minecraft.nbt.CompoundTag;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+/**
+ * On the invented machine of {@link MachineMovesTest}: `load` lasts 90 ticks, has server marks at 36, 42, 48 and 90, and waits at 60 for `vent`,
+ * which lasts 14. It begins only with the turret at 0. Every change made through `change` proves that nothing jumps.
+ */
+class MachineRunTest {
+    private static final long T = 5000;
+
+    private final Machine machine = machine(json -> {});
+    private final MachineMoves works = MachineMoves.read(machine, MachineMovesTest.file("works.moves.json"));
+    private final List<String> fired = new ArrayList<>();
+    private MachineRun run;
+    private long now;
+
+    MachineRunTest() throws IOException {}
+
+    private static Machine machine(Consumer<JsonObject> change) {
+        StringBuilder rows = new StringBuilder("{\"name\": \"base\", \"parent\": null, \"mesh\": \"base\", \"hinge\": [0, 0, 0]}");
+        Map.of("lid a", "\"slide\": [0, 3]", "lid b", "\"slide\": [0, 3]", "lid c", "\"slide\": [0, 3]", "ladle", "\"slide\": [0, 14.4]", "tap", "\"slide\": [0, 5]", "tip", "\"turn\": [0, 90]",
+            "wheel", "\"turn\": [-180, 180]", "turret", "\"turn\": [-180, 180]", "hand", "\"turn\": [-180, 180]", "rod", "\"slide\": [0, 2]")
+            .forEach((name, way) -> rows.append(", {\"name\": \"" + name + "\", \"parent\": \"base\", \"mesh\": \"base\", \"hinge\": [0, 0, 0], \"axis\": [0, 1, 0], " + way + "}"));
+        JsonObject json = JsonParser.parseString("{\"foot\": [0, 0, 0], \"parts\": [" + rows + "], \"geared\": {\"hand\": [\"wheel\", 2], \"rod\": [\"wheel\", [[0, 0], [90, 2], [360, 0]]]}}").getAsJsonObject();
+        change.accept(json);
+        return Machine.read("works", json);
+    }
+
+    @BeforeEach
+    void fresh() {
+        run = new MachineRun();
+        now = T;
+        fired.clear();
+    }
+
+    private double at(String joint, double tick) {
+        return MachinePose.value(machine, machine.part(joint), run.at(machine, works, tick));
+    }
+
+    /** Where every part that can move stands, those that follow included. */
+    private List<Double> all(double tick) {
+        return machine.parts().stream().filter(p -> p.axis() != null).map(p -> at(p.name(), tick)).toList();
+    }
+
+    private void change(BooleanSupplier how) {
+        List<Double> before = all(now);
+        assertTrue(how.getAsBoolean());
+        List<Double> after = all(now);
+        for (int i = 0; i < before.size(); i++) {
+            assertEquals(before.get(i), after.get(i), 1e-3, "a jump at " + now);
+        }
+    }
+
+    private void start(String sequence) {
+        assertNull(run.hinders(works, sequence, now));
+        change(() -> run.start(works, sequence, now));
+    }
+
+    /** The server ticks until then; what ends in between may not jump either. */
+    private void until(long tick) {
+        while (now < tick) {
+            now++;
+            List<Double> before = all(now);
+            fired.addAll(names(run.tick(works, now).fires()));
+            assertEquals(before, all(now));
+        }
+    }
+
+    private static List<String> names(List<Mark> marks) {
+        return marks.stream().map(Mark::name).toList();
+    }
+
+    @Test
+    void aSequenceTakesItsJointsAndGivesThemBackWhereItLeftThem() {
+        assertEquals(14.4, at("ladle", now), 1e-6);                             // nobody has moved it: it rests where the file says
+        start("load");
+        assertEquals(Set.of("ladle", "tip", "lid a", "lid b", "lid c", "turret"), run.clock().holds(works));
+        until(T + 20);
+        assertFalse(run.to(works, "ladle", 3, 1, now));
+        assertFalse(run.free(works, "turret"));                          // it does not move, but has to stand
+        change(() -> run.to(works, "wheel", 30, 1, now));                // free
+        until(T + 60);
+        assertEquals("vent", run.clock().awaits(works, now));
+        assertTrue(run.free(works, "tap"));
+        until(T + 75);
+        start("vent");
+        assertFalse(run.free(works, "tap") || run.free(works, "ladle"));
+        until(T + 89);
+        assertEquals("load", run.clock().sequence());
+        assertTrue(run.free(works, "tap"));
+        until(T + 118);
+        assertFalse(run.clock().idle());
+        until(T + 119);
+        assertTrue(run.clock().idle());
+        assertEquals(List.of("clack a", "clack b", "clack c", "done"), fired);
+        assertEquals(List.of(2.0, 0.0, 3.0, 30.0), List.of(at("ladle", now + 500), at("tip", now), at("lid b", now), at("wheel", now)));
+        change(() -> run.to(works, "ladle", 14.4, 1, now));              // and a goal may move it on from there
+        assertEquals(4, at("ladle", now + 2));
+        assertFalse(run.goes(works, now + 500));
+    }
+
+    @Test
+    void itStartsOnlyWhereItsJointsStand() {
+        run.to(works, "ladle", 10, 1, now);
+        assertEquals("ladle does not stand at 14.4", run.hinders(works, "load", now + 50));
+        run.to(works, "ladle", 14.4, 0.1, now + 50);
+        assertEquals("ladle does not stand at 14.4", run.hinders(works, "load", now + 60));
+        assertNull(run.hinders(works, "load", now + 100));
+        run.to(works, "turret", 5, 1, now);
+        assertEquals("turret does not stand at 0.0", run.hinders(works, "load", now + 100));
+        assertEquals("vent runs only while another sequence waits for it", run.hinders(works, "vent", now));
+        assertEquals("there is no sequence dance", run.hinders(works, "dance", now));
+        assertFalse(run.start(works, "load", now + 100));
+        assertTrue(run.clock().idle());
+    }
+
+    @Test
+    void nothingRunsPastAWait() {
+        start("load");
+        assertEquals(12.25, run.clock().at(works, T + 12.25));
+        assertEquals(0, run.clock().at(works, T - 3));                    // a client that draws a little behind
+        assertEquals(60, run.clock().at(works, T + 400));                 // also for a client that nobody has told
+        assertFalse(run.release(works, "vent", T + 400));                 // that one ends by itself
+        assertFalse(run.release(works, "steam", T + 400));
+        assertFalse(run.goes(works, T + 400));
+        assertEquals("load is running", run.hinders(works, "start", T + 400));
+    }
+
+    @Test
+    void aChangeOfPaceKeepsTheExactPlace() {
+        start("load");
+        now = T + 7;
+        change(() -> run.pace(works, 0.3, now));
+        assertEquals(7 + 0.3 * 10, run.clock().at(works, T + 17));
+        now = T + 17;
+        change(() -> run.pace(works, 0, now));
+        double here = run.clock().at(works, now);
+        now = T + 9000;
+        change(() -> run.pace(works, -1, now));
+        assertEquals(here - 2, run.clock().at(works, now + 2));
+        for (double wrong : new double[] {1.5, -2, Double.NaN}) {
+            assertFalse(run.pace(works, wrong, now));
+        }
+    }
+
+    @Test
+    void backAllTheWayItIsOver() {
+        start("load");
+        until(T + 30);
+        change(() -> run.pace(works, -1, now));
+        until(T + 59);
+        assertFalse(run.clock().idle());
+        until(T + 60);
+        assertTrue(run.clock().idle());
+        assertEquals(14.4, at("ladle", now), 1e-6);
+        start("load");                                                    // and may begin anew
+        assertEquals(2, run.clock().run());
+    }
+
+    @Test
+    void itGoesBackOnlyToTheLastServerMarkAndFiresNothingThere() {
+        start("load");
+        until(T + 45);
+        change(() -> run.pace(works, -1, now));
+        until(T + 60);
+        assertEquals(42, run.clock().at(works, now));
+        assertEquals(2, fired.size());
+        change(() -> run.pace(works, 1, now));
+        until(T + 70);
+        assertEquals(List.of("clack a", "clack b", "clack c"), fired);
+    }
+
+    @Test
+    void aSequenceThatIsTakenBackAtAWaitLeavesTheOtherOneWaiting() {
+        start("load");
+        until(T + 60);
+        start("vent");
+        until(T + 65);
+        change(() -> run.pace(works, -1, now));
+        until(T + 70);
+        assertEquals("load", run.clock().sequence());
+        assertEquals("vent", run.clock().awaits(works, now + 100));
+        assertEquals(60, run.clock().at(works, now + 100));
+    }
+
+    @Test
+    void aServerMarkFiresOnceHoweverLongATickIsAndAlsoAfterSaving() {
+        start("load");
+        for (long t : new long[] {T, T + 50, T + 100}) {
+            fired.addAll(names(run.tick(works, t).fires()));
+        }
+        assertEquals(List.of("clack a", "clack b", "clack c"), fired);
+
+        fresh();
+        start("load");
+        until(T + 60);
+        start("vent");
+        for (int k = 0; k < 50; k++) {                                   // saved and opened again after every tick, a long time later
+            CompoundTag saved = run.save(works, now);
+            List<Double> before = all(now);
+            now += 777;
+            run = new MachineRun();
+            run.load(saved);
+            assertEquals(before, all(now + 5));                          // asleep: nobody has woken it
+            run.wake(now);
+            assertEquals(before, all(now));
+            until(now + 1);
+        }
+        assertEquals(List.of("clack a", "clack b", "clack c", "done"), fired);
+        assertTrue(run.clock().idle());
+    }
+
+    @Test
+    void aPlayerWhoComesLateSeesTheSame() {
+        start("load");
+        run.to(works, "wheel", 200, 1.5, now);
+        until(T + 60);
+        start("vent");
+        MachineRun other = new MachineRun(), mine = run;
+        other.load(run.tell());
+        for (double t = now; t < now + 14; t += 0.3) {
+            List<Double> here = all(t);
+            run = other;
+            assertEquals(here, all(t));
+            run = mine;
+        }
+    }
+
+    @Test
+    void aLoopRunsUntilItIsLeft() {
+        start("load");
+        until(T + 60);
+        start("vent");
+        until(T + 200);
+        start("start");
+        until(T + 220);
+        start("round");
+        long begun = now;
+        assertEquals(90.0 + 9 * 5, at("wheel", begun + 40 * 1000 + 5), 1e-6);
+        assertEquals("round is running", run.hinders(works, "load", begun + 100_000));
+        assertFalse(run.pace(works, -1, begun + 5));
+        until(begun + 50);
+        change(() -> run.leave(works, now));
+        assertEquals(180, at("wheel", now + 90));
+        assertEquals("wheel does not stand at 0.0", run.hinders(works, "start", now));
+        assertFalse(run.leave(works, now));
+    }
+
+    @Test
+    void aClientHearsEachMarkOnceAndNothingOld() {
+        MachineClock round = MachineClock.IDLE.start(works, "round", T), load = MachineClock.IDLE.start(works, "load", T);
+        List<String> heard = new ArrayList<>();
+        for (double t = T - 2; t < T + 85; t += 0.4) {
+            heard.addAll(names(round.heard(works, t - 0.4, t)));
+        }
+        assertEquals(List.of("first", "click", "last", "first", "click", "last", "first"), heard);
+        assertEquals(List.of(), round.heard(works, T, T + 2024));         // it was away: 2013 is more than half a second ago
+        assertEquals(List.of("click"), names(round.heard(works, T, T + 2013)));
+        assertEquals(List.of(), load.paced(works, -1, T + 50).heard(works, T + 50, T + 60));
+        assertEquals(List.of(), load.paced(works, 0.5, T + 50).heard(works, T + 20, T + 50.5));      // what the change jumps over was played before
+    }
+
+    @Test
+    void whatNoLongerFitsTheFileIsDropped() {
+        start("load");
+        until(T + 20);
+        CompoundTag good = run.save(works, now);
+        List<Consumer<CompoundTag>> damage = List.of(t -> t.putString("sequence", "gone"), t -> t.putDouble("value", 1e9), t -> t.putDouble("value", Double.NaN), t -> t.putDouble("pace", 7),
+            t -> t.putInt("fired", 99), t -> t.putInt("released", -1), t -> t.put("under", t.copy()));
+        for (var d : damage) {
+            CompoundTag tag = good.copy();
+            d.accept(tag.getCompound("clock"));
+            run = new MachineRun();
+            run.load(tag);
+            run.wake(now);
+            all(now + 3);
+            run.goes(works, now);
+            run.tick(works, now);
+            assertTrue(run.clock().idle());
+            assertNull(run.hinders(works, "load", now));
+        }
+        run.load(good);
+        run.wake(now);
+        assertEquals(20, run.clock().at(works, now));
+        assertTrue(run.tick(null, now).told());                           // the machine has lost its file
+        assertTrue(run.clock().idle());
+        assertEquals(Map.of(machine.part("turret"), 0.0), run.at(machine, null, now));      // only what has a place of its own
+    }
+
+    /** The file with a ladle that begins there. */
+    private static JsonObject to(double ladle) throws IOException {
+        JsonObject json = MachineMovesTest.file("works.moves.json");
+        json.getAsJsonObject("rest").addProperty("ladle", ladle);
+        json.getAsJsonObject("sequences").getAsJsonObject("load").getAsJsonArray("steps").get(0).getAsJsonObject().getAsJsonArray("moves").get(0).getAsJsonObject().addProperty("from", ladle);
+        return json;
+    }
+
+    private void refused(String why, Consumer<JsonObject> part) throws IOException {
+        refused(why, part, MachineMovesTest.file("works.moves.json"));
+    }
+
+    private void refused(String why, Consumer<JsonObject> part, JsonObject json) {
+        Machine other = machine(part);
+        String said = assertThrows(JsonParseException.class, () -> MachineMoves.read(other, json)).getMessage();
+        assertTrue(said.contains(why), said);
+    }
+
+    private static JsonObject row(JsonObject json, String name) {
+        for (var e : json.getAsJsonArray("parts")) {
+            if (e.getAsJsonObject().get("name").getAsString().equals(name)) {
+                return e.getAsJsonObject();
+            }
+        }
+        throw new AssertionError(name);
+    }
+
+    @Test
+    void jointsThatFollowKeepToTheirWayAndCloseALoop() throws IOException {
+        refused("round does not close: hand", json -> json.getAsJsonObject("geared").add("hand", JsonParser.parseString("[\"wheel\", 0.5]")));
+        refused("takes rod from 0.0 to 2.0", json -> row(json, "rod").add("slide", JsonParser.parseString("[0, 1]")));     // both ends of the round are fine
+        refused("takes hand", json -> row(json, "hand").add("turn", JsonParser.parseString("[-90, 90]")));
+        MachineMoves.read(machine(json -> row(json, "ladle").add("slide", JsonParser.parseString("[0, 47.3]"))), to(47.3));      // no float has this number
+        refused("ladle cannot go to 47.4", json -> row(json, "ladle").add("slide", JsonParser.parseString("[0, 47.3]")), to(47.4));
+        refused("there is no joint tap", json -> json.getAsJsonObject("geared").add("tap", JsonParser.parseString("[\"wheel\", 1]")));
+    }
+}

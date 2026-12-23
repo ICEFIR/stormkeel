@@ -30,7 +30,7 @@ class MachineMovesTest {
         return new MachineMoves.Joint(0, most, false);
     }
 
-    private static JsonObject file(String name) throws IOException {
+    static JsonObject file(String name) throws IOException {
         try (var in = MachineMovesTest.class.getResourceAsStream("/moves/" + name)) {
             return JsonParser.parseString(new String(in.readAllBytes(), StandardCharsets.UTF_8)).getAsJsonObject();
         }

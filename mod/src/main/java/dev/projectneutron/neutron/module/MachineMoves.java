@@ -28,6 +28,8 @@ public record MachineMoves(String machine, Map<String, Double> rest, Map<String,
     private static final int MOST = 1_000_000;
     /** Two values of a joint that differ less are one. */
     private static final double SAME = 1e-6;
+    /** The same for a joint that follows another: the part file rounds its corners. */
+    private static final double ROUNDED = 1e-3;
 
     /** How far a joint may go. Of a turn of 360 degrees or more there is no end. */
     public record Joint(double least, double most, boolean turns) {
@@ -160,6 +162,60 @@ public record MachineMoves(String machine, Map<String, Double> rest, Map<String,
         } catch (IllegalStateException | ClassCastException | NumberFormatException | UnsupportedOperationException e) {
             throw new JsonParseException(id + ": " + e.getMessage(), e);
         }
+    }
+
+    /** The same for a machine that is known, together with the joints that follow others: each keeps to its own way, and a loop closes for them too. */
+    public static MachineMoves read(Machine machine, JsonObject json) {
+        Map<String, Joint> joints = new HashMap<>();
+        Set<String> parts = new HashSet<>();
+        for (int i = 0; i < machine.parts().size(); i++) {
+            Machine.Part part = machine.parts().get(i);
+            parts.add(part.name());
+            if (Joints.leads(machine, i)) {
+                joints.put(part.name(), new Joint(decimal(part.least()), decimal(part.most()), !part.slides()));
+            }
+        }
+        MachineMoves moves = read(machine.id(), json, joints, parts);
+        for (Sequence s : moves.sequences.values()) {
+            for (int follower : machine.geared().keySet()) {
+                Machine.Part part = machine.parts().get(follower);
+                double[] way = over(machine, follower, s);
+                if (!part.endless() && (way[0] < part.least() - ROUNDED || way[1] > part.most() + ROUNDED)) {
+                    throw new JsonParseException(machine.id() + ": " + s.name + " takes " + part.name() + " from " + way[0] + " to " + way[1]);
+                }
+                double off = value(machine, follower, s.values(s.length)) - value(machine, follower, s.start);
+                if (s.loop && Math.abs(part.slides() ? off : Math.IEEEremainder(off, 360)) > ROUNDED) {
+                    throw new JsonParseException(machine.id() + ": " + s.name + " does not close: " + part.name() + ", which follows, is off by " + off);
+                }
+            }
+        }
+        return moves;
+    }
+
+    /** The number as the file writes it: 47.3 as a float is off by more than two values may differ. */
+    private static double decimal(float v) {
+        return Double.parseDouble(Float.toString(v));
+    }
+
+    /** As a joint's leader has it, before any limit. */
+    private static double value(Machine machine, int part, Map<String, Double> pose) {
+        Machine.Follow follow = machine.geared().get(part);
+        return follow == null ? pose.getOrDefault(machine.parts().get(part).name(), 0.0) : follow.of(value(machine, follow.leader(), pose));
+    }
+
+    private static double[] over(Machine machine, int part, Sequence s) {
+        Machine.Follow follow = machine.geared().get(part);
+        if (follow != null) {
+            double[] led = over(machine, follow.leader(), s);
+            return follow.over(led[0], led[1]);
+        }
+        String name = machine.parts().get(part).name();
+        double least = s.start.getOrDefault(name, 0.0), most = least;
+        for (Move move : s.moves.getOrDefault(name, List.of())) {
+            least = Math.min(least, move.to);
+            most = Math.max(most, move.to);
+        }
+        return new double[] {least, most};
     }
 
     private static final class Reader {
