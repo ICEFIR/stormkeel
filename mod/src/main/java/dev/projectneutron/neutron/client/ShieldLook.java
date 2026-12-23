@@ -4,6 +4,7 @@ import dev.projectneutron.neutron.net.NeutronShieldsPayload;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
+import java.nio.FloatBuffer;
 import java.util.ArrayDeque;
 import java.util.Deque;
 
@@ -21,22 +22,12 @@ final class ShieldLook {
         void quad(Vector3f a, Vector3f b, Vector3f c, Vector3f d, float red, float green, float blue, float alpha);
     }
 
-    static final float RISE_S = 1.6f;
-    static final float FADE_S = 0.8f;
-    static final float FAIL_S = 1.3f;
-    private static final float PATCH_FAILS_S = 0.35f;
-    static final float HIT_S = 0.8f;
-    /** So long the pattern stays to be seen round a hit. */
-    static final float GLOW_S = 2.5f;
     /** Share of its strength below which it shows cracks. */
     static final float WEAK = 1.0f / 3.0f;
-    private static final int MOST_HITS = 8;
-    private static final int SORE_PLACES = 4;
-    /** How fast a hit runs, in radians a second at first, and how wide the lit band is. */
-    private static final float WAVE_SPEED = 3.4f;
-    private static final float WAVE_WIDTH = 0.2f;
+    static final int MOST_HITS = 8;
+    static final int SORE_PLACES = 4;
     /** Less light than this nobody sees. */
-    private static final float NOTHING = 0.008f;
+    static final float NOTHING = 0.008f;
 
     private enum Phase { UP, RISING, FADING, FAILING, DOWN }
 
@@ -52,6 +43,7 @@ final class ShieldLook {
     private Vector3f failsFrom;
     private float rest;
     // Used again and again, as it draws many pieces.
+    private ShieldStyle style;
     private final Vector3f middle = new Vector3f();
     private final Vector3f flat = new Vector3f();
     private final Vector3f out = new Vector3f();
@@ -62,7 +54,7 @@ final class ShieldLook {
 
     /** @param rises whether players see it come up, or it was there before they came */
     ShieldLook(int seed, int step, boolean rises, float now) {
-        this.seed = seed;
+        this.seed = seed & 0xFFFFFF; // so many a float can hold, as the card is told it
         this.since = now;
         this.strength = shareOf(step);
         for (int i = 0; i < 2; i++) { // who comes later has not seen the hits
@@ -117,47 +109,90 @@ final class ShieldLook {
         sore.addLast(towards);
     }
 
+    /** Moves on to the next phase and forgets old hits. False: there is nothing to draw. */
+    boolean isSeen(ShieldStyle style, float now) {
+        float age = now - since;
+        if (phase == Phase.RISING && age >= style.rises()) {
+            enter(Phase.UP, now);
+        } else if (phase == Phase.FADING && age >= style.fades() || phase == Phase.FAILING && age >= style.fails()) {
+            enter(Phase.DOWN, now);
+        }
+        hits.removeIf(hit -> now - hit.at >= style.glow());
+        return phase != Phase.DOWN;
+    }
+
+    private float weakness() {
+        return Math.max(0.0f, 1.0f - strength / WEAK);
+    }
+
+    boolean hasCracks() {
+        return weakness() > 0.0f && phase != Phase.FAILING && phase != Phase.RISING;
+    }
+
+    /** So many floats `tell` writes. */
+    static final int TOLD = 4 * (4 + SORE_PLACES + MOST_HITS);
+
+    /** All that the shaders must know of it, as shield.glsl reads it: four floats at a time. Call after `isSeen`. */
+    void tell(FloatBuffer to, Vector3f eye, float rest, float[] crystal, float now) {
+        int end = to.position() + TOLD;
+        put(to, eye, rest);
+        to.put(phase.ordinal()).put(now - since).put(weakness()).put(seed);
+        to.put(crystal).put(hits.size());
+        put(to, phase == Phase.FAILING ? failsFrom : new Vector3f(), now);
+        for (Vector3f spot : sore) { // never empty
+            put(to, spot, 1.0f);
+        }
+        for (int i = sore.size(); i < SORE_PLACES; i++) {
+            put(to, new Vector3f(), 0.0f);
+        }
+        for (Hit hit : hits) {
+            put(to, hit.towards, now - hit.at);
+        }
+        while (to.position() < end) {
+            to.put(0.0f);
+        }
+    }
+
+    private static void put(FloatBuffer to, Vector3f place, float more) {
+        to.put(place.x).put(place.y).put(place.z).put(more);
+    }
+
     /**
      * @param eye     where the player looks from, in radii from the middle
      * @param rest    how bright it is at rest, 1 by day; at night less light is enough to see it
-     * @param crystal its colour, for a shape that has none of its own
+     * @param crystal its colour, for a style that has none of its own
      */
-    void draw(Canvas canvas, Vector3f eye, ShieldShape shape, float rest, float[] crystal, float now) {
+    void draw(Canvas canvas, Vector3f eye, ShieldShape shape, ShieldStyle style, float rest, float[] crystal, float now) {
         this.rest = rest;
-        float age = now - since;
-        if (phase == Phase.RISING && age >= RISE_S) {
-            enter(Phase.UP, now);
-        } else if (phase == Phase.FADING && age >= FADE_S || phase == Phase.FAILING && age >= FAIL_S) {
-            enter(Phase.DOWN, now);
-        }
-        hits.removeIf(hit -> now - hit.at >= GLOW_S);
-        if (phase == Phase.DOWN) {
+        this.style = style;
+        if (!isSeen(style, now)) {
             return;
         }
-        float[][] paint = shape.paint() == null ? new float[][] {crystal, crystal, crystal} : shape.paint();
-        float weakness = Math.max(0.0f, 1.0f - strength / WEAK);
+        float age = now - since;
+        float[][] paint = style.paint(crystal);
+        float weakness = weakness();
         for (ShieldShape.Plate plate : shape.plates()) {
-            float angle = plate.axis() == null ? 0.0f : (float) (2.0 * Math.PI * (plate.way() * shape.turnsPerSecond() * now % 1.0f));
+            float angle = plate.axis() == null ? 0.0f : (float) (2.0 * Math.PI * (plate.way() * style.turns() * now % 1.0f));
             float struck = 0.0f;
-            if (shape.plate() > 0.0f && !hits.isEmpty()) {
+            if (style.plate() > 0.0f && !hits.isEmpty()) {
                 turn(plate, angle, flat.set(plate.middle()));
                 for (Hit hit : hits) {
-                    struck = Math.max(struck, Math.max(0.0f, 1.0f - away(hit.towards, flat) / 0.5f) * Math.max(0.0f, 1.0f - (now - hit.at) / HIT_S));
+                    struck = Math.max(struck, Math.max(0.0f, 1.0f - away(hit.towards, flat) / style.plateWidth()) * Math.max(0.0f, 1.0f - (now - hit.at) / style.hit()));
                 }
             }
             for (ShieldShape.Patch patch : plate.patches()) {
-                drawPatch(canvas, eye, shape, paint, plate, patch, angle, struck * shape.plate(), weakness, now, age);
+                drawPatch(canvas, eye, paint, plate, patch, angle, struck * style.plate(), weakness, now, age);
             }
         }
-        if (weakness > 0.0f && phase != Phase.FAILING && phase != Phase.RISING) {
-            float left = phase == Phase.FADING ? 1.0f - age / FADE_S : 1.0f;
+        if (hasCracks()) {
+            float left = phase == Phase.FADING ? 1.0f - age / style.fades() : 1.0f;
             for (Vector3f spot : sore) {
                 cracks(canvas, eye, spot, weakness, left * unrest(weakness, 0.0f, now), paint[1]);
             }
         }
     }
 
-    private void drawPatch(Canvas canvas, Vector3f eye, ShieldShape shape, float[][] paint, ShieldShape.Plate plate, ShieldShape.Patch patch,
+    private void drawPatch(Canvas canvas, Vector3f eye, float[][] paint, ShieldShape.Plate plate, ShieldShape.Patch patch,
                            float angle, float struck, float weakness, float now, float age) {
         turn(plate, angle, middle.set(patch.middle()));
         flat.set(middle).normalize();
@@ -169,16 +204,16 @@ final class ShieldLook {
         float left = 1.0f;
         switch (phase) {
             case RISING -> { // from the bottom up, the pattern first
-                float own = age / RISE_S * 1.45f - 0.36f * (flat.y + 1.0f) - (tile ? 0.12f * chance : 0.0f);
+                float own = age / style.rises() * 1.45f - 0.36f * (flat.y + 1.0f) - (tile ? 0.12f * chance : 0.0f);
                 if (own <= 0.0f) {
                     return;
                 }
                 size = tile ? Math.min(1.0f, own * 5.0f) : 1.0f;
                 extra = 0.55f * Math.max(0.0f, 1.0f - own * 2.6f);
             }
-            case FADING -> left = Math.max(0.0f, Math.min(1.0f, 2.0f - 2.0f * age / FADE_S + 0.5f * (flat.y - 1.0f)));
+            case FADING -> left = Math.max(0.0f, Math.min(1.0f, 2.0f - 2.0f * age / style.fades() + 0.5f * (flat.y - 1.0f)));
             case FAILING -> { // it holds until the failure gets there, lights up once more, drops a little and is out
-                float own = (age - (FAIL_S - PATCH_FAILS_S) * (0.85f * away(failsFrom, flat) / (float) Math.PI + 0.15f * chance)) / PATCH_FAILS_S;
+                float own = (age - (style.fails() - style.pieceFails()) * (0.85f * away(failsFrom, flat) / (float) Math.PI + 0.15f * chance)) / style.pieceFails();
                 if (own >= 1.0f) {
                     return;
                 }
@@ -197,17 +232,17 @@ final class ShieldLook {
                 continue; // neither the wave nor the glow gets a quarter round the ball
             }
             float away = away(hit.towards, flat);
-            light = Math.max(light, wave(away, (now - hit.at) / HIT_S) * (0.75f + 0.25f * chance));
-            glow = Math.max(glow, Math.max(0.0f, 1.0f - away / 1.1f) * (1.0f - (now - hit.at) / GLOW_S));
+            light = Math.max(light, wave(away, (now - hit.at) / style.hit()) * (0.75f + 0.25f * chance));
+            glow = Math.max(glow, Math.max(0.0f, 1.0f - away / style.glowWidth()) * (1.0f - (now - hit.at) / style.glow()));
         }
         // Seen from the side a shell of light is thicker: at rest only its rim shows.
         turn(plate, angle, out.set(patch.out()));
         float seen = facing(eye, middle, out);
         float rim = (1.0f - Math.abs(seen)) * (1.0f - Math.abs(seen));
         float calm = rest * switch (patch.kind()) {
-            case TILE -> (shape.tile() + shape.rim() * rim * rim) * (0.6f + 0.8f * chance);
-            case EDGE -> shape.edge() * (0.5f + rim);
-            case RUNE -> shape.rune();
+            case TILE -> (style.tile() + style.rim() * rim * rim) * (0.6f + 0.8f * chance);
+            case EDGE -> style.edge() * (0.5f + rim);
+            case RUNE -> style.rune();
         } + glow * switch (patch.kind()) {
             case TILE -> 0.0f;
             case EDGE -> 0.4f;
@@ -247,25 +282,25 @@ final class ShieldLook {
     }
 
     /** A weak shield flickers slowly. */
-    private static float unrest(float weakness, float chance, float now) {
-        return 1.0f - 0.6f * weakness * (0.5f + 0.5f * (float) Math.sin(now * 5.0f + 6.3f * chance));
+    private float unrest(float weakness, float chance, float now) {
+        return 1.0f - style.flicker() * weakness * (0.5f + 0.5f * (float) Math.sin(now * style.flickerSpeed() + 6.3f * chance));
     }
 
     /** Light so far from a hit: bright where it struck, then a thin band that runs outwards and gets weaker. Age goes from 0 to 1. */
-    private static float wave(float away, float age) {
+    private float wave(float away, float age) {
         if (age < 0.0f || age >= 1.0f) {
             return 0.0f;
         }
-        float front = WAVE_SPEED * HIT_S * (age - 0.5f * age * age);
-        float band = Math.max(0.0f, 1.0f - Math.abs(away - front) / WAVE_WIDTH);
-        float struck = Math.max(0.0f, 1.0f - away / 0.3f) * Math.max(0.0f, 1.0f - 1.6f * age);
-        return Math.max(struck, 0.6f * band * (1.0f - age) * (1.0f - age));
+        float front = style.waveSpeed() * style.hit() * (age - 0.5f * age * age);
+        float band = Math.max(0.0f, 1.0f - Math.abs(away - front) / style.waveWidth());
+        float struck = Math.max(0.0f, 1.0f - away / style.struckWidth()) * Math.max(0.0f, 1.0f - 1.6f * age);
+        return Math.max(struck, style.waveLight() * band * (1.0f - age) * (1.0f - age));
     }
 
     // --- Cracks: lines in steps, as pixels would draw them, that run out from a sore place. The weaker, the further. ---
 
-    private static final int RAYS = 5;
-    private static final float LINE = 0.0085f;
+    static final int RAYS = 5;
+    static final float LINE = 0.0085f;
 
     private void cracks(Canvas canvas, Vector3f eye, Vector3f spot, float weakness, float light, float[] color) {
         int own = Float.floatToIntBits(spot.x) * 31 + Float.floatToIntBits(spot.y); // the same cracks as long as it is sore

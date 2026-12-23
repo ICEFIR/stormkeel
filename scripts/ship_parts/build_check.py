@@ -46,17 +46,20 @@ FAMILIES: dict[str, tuple[str, dict[str, tuple[str, ...]]]] = {
     "trapdoor": (PARTIAL, _FLAT | {"half": ("bottom", "top"), "open": _OFF, "powered": ("false",)} | _DRY),
     **dict.fromkeys(("steep", "shallow"), (PARTIAL, _FLAT | {"half": ("lower", "upper")} | _DRY)),
     "diagonal": (PARTIAL, _FLAT | _DRY),
+    "slope": (PARTIAL, _FLAT | {"half": ("bottom", "top")} | _DRY),
     "sail": (PARTIAL, {"facing": (*SIDES, "up", "down")}),
     "door": (HELD, _FLAT | {"half": ("lower", "upper"), "hinge": ("left", "right"), "open": _OFF, "powered": ("false",)}),
     "lantern": (HELD, {"hanging": _OFF} | _DRY),
     "chain": (HELD, {"axis": ("y", "x", "z")} | _DRY),
     "ladder": (HELD, _FLAT | _DRY),
     "fluid": (FLUID, {"level": ("0",)}),
+    "still_water": (FLUID, {"axis": ("z", "x"), "look": ("plain", "faint", "glimmer", "bright", "gold")}),   # it would not run out, but a pond without a wall looks like jelly
     # Thin lines on a surface fall off it when it goes; small models stand by themselves and carry what stands on them.
     "line": (HELD, {"down": ("true", "false")} | dict.fromkeys(("up", *SIDES), _OFF) | _DRY),
     "half_line": (HELD, {"face": ("down", "up", *SIDES), "side": (*SIDES, "up", "down"), "corner": _OFF} | _DRY),
     "cut_crystal": (PARTIAL, {"facing": ("up", "down", *SIDES)} | _DRY),
     "crystal_spire": (PARTIAL, {"facing": ("up", "down", *SIDES), "part": ("shaft", "base", "tip")} | _DRY),
+    "crystal_blade": (PARTIAL, {"facing": SIDES, "turned": _OFF, "part": ("bud", "foot", "shaft", "shoulder", "tip")} | _DRY),
     "petal_hinge": (PARTIAL, {"axis": ("y", "x", "z"), "part": ("axle", "drum")} | _DRY),
 }
 CUBES = {   # one a line and sorted, so that two patches with new blocks do not clash
@@ -85,9 +88,10 @@ CUBES = {   # one a line and sorted, so that two patches with new blocks do not 
 }
 LIT = {f"neutron:crystal_panel{shape}": {"lit": ("true", "false")} for shape in ("_slab", "_upright_slab")} | {"neutron:gallery_window_steep_slope": {"lights": ("blue", "white", "amber")}} | dict.fromkeys(("neutron:crystal_conduit", "neutron:crystal_conduit_half"), {"glow": ("2", "0", "1", "3")}) | dict.fromkeys(("neutron:blue_light_band", "neutron:blue_light_band_half", "neutron:wide_blue_light_band"), {"glow": tuple("501234")})  # these shine as well
 # Posts of a small model along the way it points, or along its axis: width, and from where to where. Half pixels are left out.
-POSTS = {"cut_crystal": ((12, 0, 5), (10, 5, 9), (7, 9, 15)), "base": ((10, 0, 2), (8, 2, 16)), "shaft": ((6, 0, 16),), "tip": ((6, 0, 8), (4, 8, 16)), "axle": ((6, 0, 16),), "drum": ((14, 0, 16),)}
+POSTS = {"cut_crystal": ((12, 0, 5), (10, 5, 9), (7, 9, 15)), "base": ((10, 0, 2), (8, 2, 16)), "shaft": ((6, 0, 16),), "tip": ((6, 0, 8), (4, 8, 16)), "axle": ((6, 0, 16),), "drum": ((14, 0, 16),),
+         **{f"blade {part}": ((wide, 0, 16),) for part, wide in (("bud", 10), ("foot", 12), ("shaft", 12), ("shoulder", 10), ("tip", 6))}}
 WAYS = {"up": (2, 1), "down": (2, -1), "east": (0, 1), "west": (0, -1), "north": (1, 1), "south": (1, -1)}  # axis, and which way along it
-JOINED = ("wall", "fence", "bars", "pane", "stairs")  # families whose neighbours decide part of their state
+JOINED = ("wall", "fence", "bars", "pane", "stairs", "crystal_blade")  # families whose neighbours decide part of their state
 FLUIDS = ("minecraft:lava", "minecraft:water")
 _FULL = {n.partition("[")[0] for k in TABLE.values() for n in (k.cube,) if n}
 _WRITTEN = re.compile(r"([a-z0-9_]+:[a-z0-9_]+)(?:\[([a-z0-9_]+=[a-z0-9_]+(?:,[a-z0-9_]+=[a-z0-9_]+)*)\])?")
@@ -102,6 +106,8 @@ def family(plain: str) -> str:
         return "fluid"
     if plain not in listed():
         raise KeyError(f"{plain} is not in the material table: enter it in KINDS or LINES of block_grid.py and run `python3 scripts/ship_parts/game_blocks.py`; {ASK}")
+    if plain == "neutron:still_water":
+        return "still_water"
     if plain in FURNITURE:
         return "cube" if fills_its_cell(plain) else "thing"
     if plain in _FULL:
@@ -113,7 +119,7 @@ def family(plain: str) -> str:
     if plain.partition(":")[2] in FAMILIES and plain.startswith("neutron:"):
         return plain.partition(":")[2]
     end = "upright" if plain.endswith("_upright_slab") else plain.rpartition("_")[2].rpartition(":")[2]
-    end = plain.split("_")[-2] if end == "slope" else end
+    end = next((k for k in ("steep", "shallow") if plain.endswith(f"_{k}_slope")), end)
     if end not in FAMILIES:
         raise KeyError(f"nobody has said what kind of block {plain} is: enter its family in FAMILIES of build_check.py, with its states, its shape in `boxes` and what holds it; {ASK}")
     return end
@@ -187,6 +193,8 @@ def boxes(state: str) -> list[np.ndarray]:
         out = [(0, (7, 9), (7, 9), flat)] + [(n, (7, 9), (8, 16), flat) for n, _ in arms]
     elif kin == "trapdoor":
         out = [(turns, flat, (0, 3), flat)] if s["open"] == "true" else [(0, flat, flat, (13, 16) if up else (0, 3))]
+    elif kin == "slope":  # as `EvenSlopeBlock` has them
+        out = [(turns, flat, (2 + 4 * n, 16), (12 - 4 * n, 16 - 4 * n) if up else (4 * n, 4 * n + 4)) for n in range(4)]
     elif kin == "diagonal":
         out = [(turns, flat, (n, n + 4), (n, n + 4)) for n in range(0, 16, 4)]
     elif kin in SLOPES:  # the four steps that a body feels, as `SlopeBlock` has them: how far each reaches from the back, or up
@@ -201,6 +209,9 @@ def boxes(state: str) -> list[np.ndarray]:
         for wide, a, b in POSTS[s.get("part", kin)]:
             along, across = (a, b) if to > 0 else (16 - b, 16 - a), (8 - wide // 2, 8 + wide // 2)
             out.append((0, *(along if n == axis else across for n in range(3))))
+    elif kin == "crystal_blade":   # square whichever way it leans
+        (wide, a, b), = POSTS[f"blade {s['part']}"]
+        out = [(0, *[(8 - wide // 2, 8 + wide // 2)] * 2, (a, b))]
     elif kin == "thing":
         out = [(FROM_SOUTH.index(way) if way in FROM_SOUTH else 0, *box) for box in fills(plain, way or "", s.get("axis", ""))]
     elif kin == "ladder":   # thin, against the block behind it; seen from there it is a full face, to which a fence reaches out
@@ -334,10 +345,10 @@ def pieces(cells: dict[Cell, str]) -> list[set[Cell]]:
 
 
 def carries_lava(under: str, lava: str) -> bool:
-    """Whether a block has a top on which lava can lie. The upper half of a steep slope ends in an edge; only the steps that a
+    """Whether a block has a top on which lava can lie. The upper half of a steep slope and one of 45 degrees end in an edge; only the steps that a
     body feels there give it a top."""
     _, kin, s = read(under)
-    return role(under) in (SOLID, PARTIAL) and (kin, s.get("half")) != ("steep", "upper") and touch(under, lava, 2)
+    return role(under) in (SOLID, PARTIAL) and (kin, s.get("half")) not in (("steep", "upper"), ("slope", "bottom")) and touch(under, lava, 2)
 
 
 def hovering(cells: dict[Cell, str]) -> list[Cell]:
@@ -392,6 +403,14 @@ def links(cells: dict[Cell, str], cell: Cell) -> dict[str, str]:
             if f and f not in (up, back[up]) and flight(back[f] if bend == "outer" else f) != up:
                 return {"shape": f"{bend}_{'left' if f == left[up] else 'right'}"}
         return {"shape": "straight"}
+    if kin == "crystal_blade":
+        def goes_on(up: int) -> bool:
+            """Whether the piece so far above or below belongs to the same blade."""
+            other = cells.get((cell[0], cell[1], cell[2] + up))
+            return other is not None and read(other)[1] == kin and all(read(other)[2][k] == s[k] for k in ("facing", "turned"))
+        if not goes_on(1):
+            return {"part": "tip" if goes_on(-1) else "bud"}
+        return {"part": "foot" if not goes_on(-1) else "shaft" if goes_on(2) else "shoulder"}
     friends = {"fence": ("fence",), "wall": ("wall", "bars", "pane")}.get(kin, ("bars", "pane", "wall"))
     arms = {side: at[side] is not None and (read(at[side])[1] in friends or sturdy(at[side], back[side])) for side in SIDES}
     if kin != "wall":
@@ -426,6 +445,8 @@ def surface(state: str, face: str) -> bool:
         return False
     if kin == "steep" and face == s["facing"] or kin == "shallow" and face == "down":
         return True
+    if kin == "slope":   # on its two full sides
+        return face == SIDES[SIDES.index(s["facing"]) - 2] or face == ("up" if s["half"] == "bottom" else "down")
     if kin in ("fence", "wall") and face == "down":  # to a body they stand half a block higher than they look, so the space above has no floor
         return False
     across = [a for a in range(3) if a != WAYS[face][0]]
@@ -577,7 +598,7 @@ def check(ship: Placed) -> Report:
         if role(state) == FLUID:
             for axis, way in ((0, -1), (0, 1), (1, -1), (1, 1), (2, -1)):
                 n = everything.get(beside(cell, axis, way))
-                if n is None or n != state and read(n) != read(state) and not patch(n, axis, int(way < 0)).all():
+                if n is None or read(n)[0] != read(state)[0] and not patch(n, axis, int(way < 0)).all():
                     spill.append(f"{state} of {owner[cell]} runs out, {spot(cell)}")
                     break
     held = {name: Body(bodies[name], parts) for name, parts in fixed.items()}

@@ -15,7 +15,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import numpy as np
 
 import joins_table
-from ship_parts.block_grid import FITTED, LINES, Blocks, Kind, _outline, reaches
+from block_meshes import blade_parts
+from ship_parts.block_grid import BLADES, FITTED, LINES, STEP, Blocks, Kind, _outline, reaches
 from ship_parts.block_mesh import BlockMesh
 from ship_parts.build_check import EFFECTS, PARTIAL, SIDES, SOLID, TABLE, WAYS, Machine, Moving, Pin, Placed, boxes, check, hovering, family, links, read, role, structure, surface, unheld
 from ship_parts.clearance import Matter
@@ -99,6 +100,23 @@ class BuildCheck(unittest.TestCase):
         self.assertTrue(check(Placed("row", [*row, ((0, 0, 1), fence("east"), "row"), ((1, 0, 1), fence("east", "west"), "row"), ((2, 0, 1), fence("west"), "row")])).ok)
         self.one(Placed("row", [*row, ((0, 0, 1), "minecraft:dark_oak_fence", "row"), ((1, 0, 1), fence("west"), "row")]), JOINED, "at x 0")  # one that should reach out and does not
 
+    def test_the_pieces_of_a_blade_are_those_the_game_makes_of_the_stack(self) -> None:
+        def faults(*pieces: tuple[int, str, str, bool]) -> str:
+            cells = [((0, 0, z), f"neutron:crystal_blade[facing={facing},part={part},turned={str(turned).lower()},waterlogged=false]", "blade") for z, part, facing, turned in pieces]
+            return "".join(check(Placed("blade", cells)).faults[JOINED])
+        stack = lambda parts, facing="north", turned=False, low=0: [(low + z, part, facing, turned) for z, part in enumerate(parts)]
+        for high in range(1, 9):
+            self.assertEqual(faults(*stack(blade_parts(high))), "", high)
+        self.assertIn("part=foot", faults(*stack(["bud", "bud"])))
+        self.assertIn("part=tip", faults(*stack(["bud", "bud"])))
+        self.assertIn("part=shaft", faults(*stack(["foot", "shoulder", "shoulder", "tip"])))
+        self.assertIn("part=shoulder", faults(*stack(["foot", "shaft", "tip"])))
+        whole = blade_parts(5)                                    # a gap in the middle leaves two blades, and so does one that leans elsewhere
+        self.assertIn("part=tip", faults(*(p for p in stack(whole) if p[0] != 2)))
+        for other in (("south", False), ("north", True)):
+            self.assertEqual(faults(*stack(blade_parts(2)), *stack(blade_parts(3), *other, low=2)), "")
+            self.assertIn("part=tip", faults(*stack(["foot", "shaft"]), *stack(["shaft", "shoulder", "tip"], *other, low=2)))
+
     def test_every_state_joins_as_the_game_says(self) -> None:
         """`joins_by_the_game.json` holds the game's own answers for a block beside and above; `just joins-table` asks again."""
         kept = json.loads(joins_table.KEPT.read_text())
@@ -113,6 +131,25 @@ class BuildCheck(unittest.TestCase):
                 line, cross = joined(wall, up=state, east=IRON, west=IRON), joined(wall, up=state, east=IRON, west=IRON, north=IRON, south=IRON)
                 above = bit(line["up"] == "true") + "".join(bit(cross[side] == "tall") for side in ("north", "west", "south", "east")) + bit(cross["up"] == "true")
                 self.assertEqual(f"{beside} {above}", said, state)
+
+    def test_a_build_joins_a_slope_as_the_game_says(self) -> None:
+        """What a build writes out by itself, held against the same answers: for the slope beside a fence, bars and a wall, and over a wall."""
+        said = json.loads(joins_table.KEPT.read_text())["answers"]
+        for facing, (dx, dy) in enumerate(STEP):
+            for top in (False, True):
+                def built(what: str, shape: str, at: tuple, others: list[tuple]) -> dict[str, str]:
+                    g = Blocks()
+                    g.put(0, 0, 0, what, shape)
+                    g.put(*at, "dark_iron", "slope", facing, top)
+                    for x, y in others:
+                        g.put(x, y, 0, "iron")
+                    return read(g.states()[0, 0, 0])[2]
+
+                beside = "".join("01"[built(what, shape, (1, 0, 0), [])["east"] not in ("none", "false")] for what, shape in (("fence", "own"), ("bars", "own"), ("iron", "wall")))
+                line, cross = built("iron", "wall", (0, 0, 1), [(1, 0), (-1, 0)]), built("iron", "wall", (0, 0, 1), STEP)
+                above = "01"[line["up"] == "true"] + "".join("01"[cross[side] == "tall"] for side in ("north", "west", "south", "east")) + "01"[cross["up"] == "true"]
+                state = f"slope[facing={('north', 'west', 'south', 'east')[facing]},half={'top' if top else 'bottom'}]"
+                self.assertEqual(said[state], f"{beside} {above}", state)
 
     @staticmethod
     def unasked(asked: dict[str, int]) -> list[str]:
@@ -472,6 +509,10 @@ class BuildCheck(unittest.TestCase):
             self.assertTrue(check(ship(*tub(state), moving=[])).faults[FLUID], state)
         self.one(ship(*[b for b in tub(IRON) if b[0] != (-1, 0, 0)], moving=[]), FLUID)
         self.one(ship(*[b for b in tub(IRON) if b[0] != (-1, 1, 1)], moving=[]), FLUID)
+        pond = [((-1, 0, 1), "neutron:still_water[axis=z,look=bright]"), ((-2, 0, 1), "neutron:still_water[axis=x,look=faint]"), ((-3, 0, 1), IRON), ((-2, -1, 1), IRON), ((-2, 1, 1), IRON), ((-2, -1, 0), IRON), ((-3, 0, 0), IRON)]
+        pool = [b for b in tub(IRON) if b[1] != LAVA and b[0] != (-2, 0, 1)] + pond   # a pond of two looks
+        self.assertTrue(check(ship(*pool, moving=[])).ok, check(ship(*pool, moving=[])).text())
+        self.one(ship(*[b for b in pool if b[0] != (-2, 1, 1)], moving=[]), FLUID)
 
     def test_what_no_block_accounts_for_and_the_limit(self) -> None:
         m = BlockMesh()
@@ -500,7 +541,7 @@ class BuildCheck(unittest.TestCase):
             seen[role(state)] += 1
             if b.shape == "cube" or role(state) not in (SOLID, PARTIAL):
                 continue
-            if b.kind in FITTED:
+            if b.kind in FITTED or b.kind in BLADES:
                 own = Blocks()
                 own.cells[0, 0, 0] = b
                 drawn = np.array([np.stack([f.min((0, 1)), f.max((0, 1))], 1) for f in own.mesh().solids]) * 16
@@ -511,7 +552,7 @@ class BuildCheck(unittest.TestCase):
                 for side in (0, 1):
                     end = lambda a: bool((np.abs(a[:, axis, side] - 16 * side) < 1e-6).any())
                     self.assertEqual(end(drawn), end(filled), (state, axis, side))
-        self.assertEqual({"solid", "partial", "needs support"}, set(seen))   # no fluid: our forge lava is a block
+        self.assertEqual({"solid", "partial", "needs support", "fluid"}, set(seen))   # the fluid is the pond: our forge lava is a block
 
     def test_the_structure_file_holds_every_block_with_its_full_state(self) -> None:
         raw = gzip.decompress(structure(ship(((0, 0, 1), "minecraft:spruce_slab"))))

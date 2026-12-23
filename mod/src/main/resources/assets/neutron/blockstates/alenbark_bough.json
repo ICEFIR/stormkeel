@@ -1,0 +1,168 @@
+{
+  "multipart": [
+    {
+      "when": {
+        "girth": "thick"
+      },
+      "apply": {
+        "model": "neutron:block/alenbark_bough_thick"
+      }
+    },
+    {
+      "when": {
+        "girth": "middle",
+        "facing": "east"
+      },
+      "apply": {
+        "model": "neutron:block/alenbark_bough_middle"
+      }
+    },
+    {
+      "when": {
+        "girth": "middle",
+        "facing": "south"
+      },
+      "apply": {
+        "model": "neutron:block/alenbark_bough_middle",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "girth": "middle",
+        "facing": "west"
+      },
+      "apply": {
+        "model": "neutron:block/alenbark_bough_middle",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "girth": "middle",
+        "facing": "north"
+      },
+      "apply": {
+        "model": "neutron:block/alenbark_bough_middle",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "girth": "thin",
+        "facing": "east"
+      },
+      "apply": {
+        "model": "neutron:block/alenbark_bough_thin"
+      }
+    },
+    {
+      "when": {
+        "girth": "thin",
+        "facing": "south"
+      },
+      "apply": {
+        "model": "neutron:block/alenbark_bough_thin",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "girth": "thin",
+        "facing": "west"
+      },
+      "apply": {
+        "model": "neutron:block/alenbark_bough_thin",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "girth": "thin",
+        "facing": "north"
+      },
+      "apply": {
+        "model": "neutron:block/alenbark_bough_thin",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "north": "low"
+      },
+      "apply": {
+        "model": "neutron:block/alenbark_bough_arm"
+      }
+    },
+    {
+      "when": {
+        "north": "high"
+      },
+      "apply": {
+        "model": "neutron:block/alenbark_bough_arm_high"
+      }
+    },
+    {
+      "when": {
+        "east": "low"
+      },
+      "apply": {
+        "model": "neutron:block/alenbark_bough_arm",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "east": "high"
+      },
+      "apply": {
+        "model": "neutron:block/alenbark_bough_arm_high",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "south": "low"
+      },
+      "apply": {
+        "model": "neutron:block/alenbark_bough_arm",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "south": "high"
+      },
+      "apply": {
+        "model": "neutron:block/alenbark_bough_arm_high",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "west": "low"
+      },
+      "apply": {
+        "model": "neutron:block/alenbark_bough_arm",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "west": "high"
+      },
+      "apply": {
+        "model": "neutron:block/alenbark_bough_arm_high",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "roots": "true"
+      },
+      "apply": {
+        "model": "neutron:block/alenbark_bough_roots"
+      }
+    }
+  ]
+}

@@ -10,6 +10,7 @@ import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.CreativeModeTab;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.registries.DeferredHolder;
 import net.neoforged.neoforge.registries.DeferredItem;
@@ -40,6 +41,8 @@ public final class NeutronItems {
         ITEMS.registerSimpleBlockItem(NeutronBlocks.NEUTRON_CRYSTAL_BLOCK);
 
     // Modules
+    public static final DeferredItem<BlockItem> MACHINE_FOOT =
+        ITEMS.registerSimpleBlockItem(NeutronBlocks.MACHINE_FOOT);
     public static final DeferredItem<BlockItem> FAE_FOOT =
         ITEMS.registerSimpleBlockItem(NeutronBlocks.FAE_FOOT);
     public static final DeferredItem<Item> ARMOR_PLATE = ITEMS.registerSimpleItem("armor_plate");
@@ -64,6 +67,11 @@ public final class NeutronItems {
         () -> new NeutronBlueprintItem(new Item.Properties().stacksTo(16))
     );
 
+    public static final DeferredItem<StillWaterBucketItem> STILL_WATER_BUCKET = ITEMS.register(
+        "still_water_bucket",
+        () -> new StillWaterBucketItem(new Item.Properties().stacksTo(1).craftRemainder(Items.BUCKET))
+    );
+
     public static final DeferredHolder<CreativeModeTab, CreativeModeTab> NEUTRON_TAB = CREATIVE_TABS.register(
         "neutron",
         () -> CreativeModeTab.builder()
@@ -79,6 +87,7 @@ public final class NeutronItems {
                 output.accept(ACCELERATOR_BREECH.get());
                 output.accept(ACCELERATOR_COIL.get());
                 output.accept(NEUTRON_CRYSTAL_BLOCK.get());
+                output.accept(MACHINE_FOOT.get());
                 output.accept(ARMOR_PLATE.get());
                 output.accept(FAE_FOOT.get());
                 output.accept(FIORWING_ROW.get());
@@ -96,7 +105,10 @@ public final class NeutronItems {
             .title(Component.translatable("itemGroup.neutron.building"))
             .withTabsBefore(NEUTRON_TAB.getId())
             .icon(() -> new ItemStack(BuildingBlocks.RIVETED_BRONZE.get()))
-            .displayItems((params, output) -> BuildingBlocks.all().forEach(block -> output.accept(block.get())))
+            .displayItems((params, output) -> {
+                BuildingBlocks.all().forEach(block -> output.accept(block.get()));
+                output.accept(STILL_WATER_BUCKET.get());
+            })
             .build()
     );
 

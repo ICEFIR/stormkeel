@@ -23,6 +23,7 @@ import dev.projectneutron.neutron.block.RuneInlayBlock;
 import dev.projectneutron.neutron.block.RunePlateBlock;
 import dev.projectneutron.neutron.block.SashWindowBlock;
 import dev.projectneutron.neutron.block.SeamedCanvas;
+import dev.projectneutron.neutron.block.EvenSlopeBlock;
 import dev.projectneutron.neutron.block.SlopeBlock;
 import dev.projectneutron.neutron.block.StandingBlock;
 import dev.projectneutron.neutron.block.UprightSlabBlock;
@@ -65,6 +66,7 @@ import net.minecraft.world.level.block.piston.PistonBaseBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
+import net.minecraft.world.level.block.state.properties.Half;
 import net.minecraft.world.level.block.state.properties.EnumProperty;
 import net.minecraft.world.level.block.state.properties.SlabType;
 import net.minecraft.world.phys.BlockHitResult;
@@ -379,6 +381,7 @@ public final class BuildingBlockGameTests {
                     : state.hasProperty(ForgeLavaBlock.CRUST) ? Map.of(ForgeLavaBlock.Crust.LAKE, 15, ForgeLavaBlock.Crust.RIM, 10, ForgeLavaBlock.Crust.SET, 3, ForgeLavaBlock.Crust.FURNACE, 15, ForgeLavaBlock.Crust.BLAZE, 15).get(state.getValue(ForgeLavaBlock.CRUST))
                     : state.hasProperty(GreatClockBlock.PART) ? (state.getValue(GreatClockBlock.PART) == GreatClockBlock.MIDDLE ? 9 : 0)
                     : state.hasProperty(Fitting.Spire.PART) ? (state.getValue(Fitting.Spire.PART) == Fitting.Spire.Part.TIP ? 6 : 0)
+                    : state.hasProperty(Fitting.Blade.PART) ? Map.of(Fitting.Blade.Part.BUD, 13, Fitting.Blade.Part.FOOT, 14, Fitting.Blade.Part.SHAFT, 12, Fitting.Blade.Part.SHOULDER, 11, Fitting.Blade.Part.TIP, 9).get(state.getValue(Fitting.Blade.PART))
                     : state.hasProperty(LightBandBlock.GLOW) ? 2 * state.getValue(LightBandBlock.GLOW)
                     : state.hasProperty(ConduitBlock.GLOW) ? List.of(0, 3, 6, 10).get(state.getValue(ConduitBlock.GLOW))
                     : state.hasProperty(RuneInlayBlock.GLOW) ? Map.of(RuneInlayBlock.Glow.DARK, 0, RuneInlayBlock.Glow.DULL, 2, RuneInlayBlock.Glow.LIT, 7).get(state.getValue(RuneInlayBlock.GLOW))
@@ -792,6 +795,52 @@ public final class BuildingBlockGameTests {
         helper.succeed();
     }
 
+    /** The slope of 45 degrees turns as stairs do, carries on beside its like, fills what it shows and runs on into its like alone. */
+    @GameTest(template = "empty")
+    public static void evenSlopesAreHalfABlockAndMakeOnePlate(GameTestHelper helper) {
+        Block block = named("dark_iron_slope");
+        BlockPos floor = new BlockPos(2, 1, 2), above = floor.above(), pos = helper.absolutePos(above);
+        BlockGetter level = helper.getLevel();
+        Map.of(180f, Direction.NORTH, -90f, Direction.EAST, 0f, Direction.SOUTH, 90f, Direction.WEST).forEach((yaw, facing) -> {
+            for (Half half : Half.values()) {
+                BlockState state = block.defaultBlockState().setValue(EvenSlopeBlock.FACING, facing).setValue(EvenSlopeBlock.HALF, half);
+                boolean top = half == Half.TOP;
+                helper.setBlock(floor, Blocks.STONE);
+                Direction near = facing.getOpposite();
+                BlockState placed = click(helper, block, floor, near, new Vec3(0.5 + 0.5 * near.getStepX(), top ? 0.8 : 0.2, 0.5 + 0.5 * near.getStepZ()), yaw);
+                helper.assertTrue(placed.equals(state), "against a wall looking " + facing + ", got " + placed);
+                helper.setBlock(floor.relative(near), Blocks.AIR);
+                helper.setBlock(above, state);
+                for (boolean right : new boolean[] {true, false}) {
+                    Direction side = right ? facing.getClockWise() : facing.getCounterClockWise();
+                    helper.assertFalse(EvenSlopeBlock.runsOn(level, pos, state, right), state + " ends alone");
+                    placed = click(helper, block, above, side, new Vec3(0.5, top ? 0.1 : 0.9, 0.5), yaw + 90);
+                    helper.assertTrue(placed.equals(state) && EvenSlopeBlock.runsOn(level, pos, state, right), "beside " + state + " comes the same, got " + placed);
+                    for (BlockState other : List.of(state.cycle(EvenSlopeBlock.HALF), state.cycle(EvenSlopeBlock.FACING), named("dark_iron").defaultBlockState(), named("worn_iron_slope").withPropertiesOf(state))) {
+                        helper.setBlock(above.relative(side), other);
+                        helper.assertFalse(EvenSlopeBlock.runsOn(level, pos, state, right), state + " must not run on into " + other);
+                    }
+                    helper.setBlock(above.relative(side), state.setValue(EvenSlopeBlock.WATERLOGGED, true));
+                    helper.assertTrue(EvenSlopeBlock.runsOn(level, pos, state, right), "water does not part " + state);
+                    helper.setBlock(above.relative(side), Blocks.AIR);
+                }
+                VoxelShape body = state.getCollisionShape(level, pos), cover = state.getOcclusionShape(level, pos);
+                for (int i = 0; i < 256; i++) {
+                    double depth = (i % 16 + 0.5) / 16, height = (i / 16 + 0.5) / 16, inside = 1 - depth - (top ? 1 - height : height);
+                    Vec3 at = new Vec3(0.5 + (0.5 - depth) * facing.getStepX(), height, 0.5 + (0.5 - depth) * facing.getStepZ());
+                    helper.assertTrue(Math.abs(inside) < 0.14 || holds(body, at) == inside > 0, state + ": body at depth " + depth + ", height " + height);
+                    helper.assertTrue(holds(cover, at) ? inside > -0.01 : inside < 0.14, state + ": cover at depth " + depth + ", height " + height);
+                }
+                for (Direction side : Direction.values()) {
+                    helper.assertTrue(Block.isFaceFull(cover, side) == (side == facing || side == (top ? Direction.UP : Direction.DOWN)), state + " closes two sides whole, and not or but " + side);
+                }
+                helper.assertFalse(Block.isFaceFull(cover, EvenSlopeBlock.slant(state)), state + " lies open before its slant");
+                helper.setBlock(above, Blocks.AIR);
+            }
+        });
+        helper.succeed();
+    }
+
     private static boolean holds(VoxelShape shape, Vec3 at) {
         return shape.toAabbs().stream().anyMatch(box -> box.contains(at));
     }
@@ -956,6 +1005,43 @@ public final class BuildingBlockGameTests {
             helper.assertTrue(crystal.getValue(BlockStateProperties.FACING) == face && barrel.getValue(BlockStateProperties.FACING) == face && hinge.getValue(Fitting.Hinge.AXIS) == face.getAxis(), "on the " + face + " side: " + crystal + ", " + barrel + ", " + hinge);
         }
         helper.succeed();
+    }
+
+    /** Pieces of a crystal blade choose their part by what stands above and below them, as they come and go, and a blade goes on the way it began. */
+    @GameTest(template = "empty")
+    public static void bladesGrowAndShrink(GameTestHelper helper) {
+        BlockPos floor = new BlockPos(2, 0, 2);
+        helper.setBlock(floor, Blocks.STONE);
+        Block blade = BuildingBlocks.CRYSTAL_BLADE.get();
+        List<List<Fitting.Blade.Part>> wanted = List.of(
+            List.of(Fitting.Blade.Part.BUD),
+            List.of(Fitting.Blade.Part.FOOT, Fitting.Blade.Part.TIP),
+            List.of(Fitting.Blade.Part.FOOT, Fitting.Blade.Part.SHOULDER, Fitting.Blade.Part.TIP),
+            List.of(Fitting.Blade.Part.FOOT, Fitting.Blade.Part.SHAFT, Fitting.Blade.Part.SHOULDER, Fitting.Blade.Part.TIP));
+        for (int high = 1; high <= wanted.size(); high++) {   // the first is set by a player who looks to the north-east, the others by one who looks elsewhere
+            click(helper, blade, floor.above(high - 1), Direction.UP, new Vec3(0.5, 1, 0.5), high == 1 ? -135 : 20);
+            blade(helper, floor, wanted.get(high - 1));
+        }
+        helper.setBlock(floor.above(4), Blocks.AIR);
+        blade(helper, floor, wanted.get(2));
+        BlockState shoulder = helper.getBlockState(floor.above(2));
+        for (Mirror mirror : Mirror.values()) {
+            for (Rotation rotation : Rotation.values()) {
+                BlockState there = shoulder.rotate(rotation).mirror(mirror), back = there.mirror(mirror);
+                helper.assertTrue(back.equals(shoulder.rotate(rotation)), "mirrored twice by " + mirror + ": " + back);
+            }
+        }
+        BlockState west = shoulder.mirror(Mirror.FRONT_BACK);
+        helper.assertTrue(west.getValue(Fitting.Blade.FACING) == Direction.WEST && west.getValue(Fitting.Blade.TURNED), "north-east in a mirror is north-west, got " + west);
+        helper.succeed();
+    }
+
+    private static void blade(GameTestHelper helper, BlockPos floor, List<Fitting.Blade.Part> parts) {
+        for (int i = 0; i < parts.size(); i++) {
+            BlockState state = helper.getBlockState(floor.above(i + 1));
+            helper.assertTrue(state.is(BuildingBlocks.CRYSTAL_BLADE.get()) && state.getValue(Fitting.Blade.PART) == parts.get(i) && state.getValue(Fitting.Blade.FACING) == Direction.NORTH && state.getValue(Fitting.Blade.TURNED),
+                "piece " + i + " of " + parts + " to the north-east, got " + state);
+        }
     }
 
     /** A bearing turns ships' parts about any axis: every fitting then points where its neighbours along it have gone, and keeps all else. An axle looks the same from both ends. */

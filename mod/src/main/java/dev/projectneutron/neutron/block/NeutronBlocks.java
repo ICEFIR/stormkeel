@@ -1,6 +1,8 @@
 package dev.projectneutron.neutron.block;
 
 import dev.projectneutron.neutron.Neutron;
+import dev.projectneutron.neutron.module.MachineFootBlock;
+import dev.projectneutron.neutron.module.MachineFootEntity;
 import dev.projectneutron.neutron.module.ModuleBodyBlock;
 import dev.projectneutron.neutron.module.ModuleBodyEntity;
 import dev.projectneutron.neutron.module.ModuleFootBlock;
@@ -11,11 +13,14 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockBehaviour;
+import net.minecraft.world.level.material.Fluid;
 import net.minecraft.world.level.material.MapColor;
 import net.minecraft.world.level.material.PushReaction;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.registries.DeferredBlock;
+import net.neoforged.neoforge.fluids.FluidType;
 import net.neoforged.neoforge.registries.DeferredRegister;
+import net.neoforged.neoforge.registries.NeoForgeRegistries;
 
 import java.util.function.Supplier;
 
@@ -67,6 +72,11 @@ public final class NeutronBlocks {
         () -> new ModuleFootBlock(CombatBlocks.metalProps(MapColor.GOLD, 4.0f, 10.0f).pushReaction(PushReaction.BLOCK))
     );
 
+    public static final DeferredBlock<MachineFootBlock> MACHINE_FOOT = BLOCKS.register(
+        "machine_foot",
+        () -> new MachineFootBlock(CombatBlocks.metalProps(MapColor.GOLD, 4.0f, 10.0f).pushReaction(PushReaction.BLOCK))
+    );
+
     public static final DeferredBlock<ModulePartBlock> FIORWING_ROW = BLOCKS.register(
         "fiorwing_row",
         () -> new ModulePartBlock(ceramicProps())
@@ -80,6 +90,17 @@ public final class NeutronBlocks {
     public static final DeferredBlock<ModuleBodyBlock> MODULE_BODY = BLOCKS.register(
         "module_body",
         () -> new ModuleBodyBlock(ceramicProps().dynamicShape().noLootTable().pushReaction(PushReaction.BLOCK))
+    );
+
+    private static final DeferredRegister<FluidType> FLUID_TYPES = DeferredRegister.create(NeoForgeRegistries.Keys.FLUID_TYPES, Neutron.MOD_ID);
+    private static final DeferredRegister<Fluid> FLUIDS = DeferredRegister.create(Registries.FLUID, Neutron.MOD_ID);
+
+    // A pond that never flows: the liquid, its kind, and the block that holds it. A bucket carries it, so there is no block item.
+    public static final Supplier<FluidType> STILL_WATER_TYPE = FLUID_TYPES.register("still_water", StillWater::type);
+    public static final Supplier<StillWater> STILL_WATER_FLUID = FLUIDS.register("still_water", StillWater::new);
+    public static final DeferredBlock<StillWaterBlock> STILL_WATER = BLOCKS.register(
+        "still_water",
+        () -> new StillWaterBlock(BlockBehaviour.Properties.of().mapColor(MapColor.WATER).replaceable().noCollission().strength(100).pushReaction(PushReaction.DESTROY).noLootTable().liquid().sound(SoundType.EMPTY))
     );
 
     private static final DeferredRegister<BlockEntityType<?>> BLOCK_ENTITIES =
@@ -97,6 +118,12 @@ public final class NeutronBlocks {
             () -> BlockEntityType.Builder.of(ModuleFootEntity::new, FAE_FOOT.get()).build(null)
         );
 
+    public static final Supplier<BlockEntityType<MachineFootEntity>> MACHINE_FOOT_ENTITY =
+        BLOCK_ENTITIES.register(
+            "machine_foot",
+            () -> BlockEntityType.Builder.of(MachineFootEntity::new, MACHINE_FOOT.get()).build(null)
+        );
+
     public static final Supplier<BlockEntityType<ModuleBodyEntity>> MODULE_BODY_ENTITY =
         BLOCK_ENTITIES.register(
             "module_body",
@@ -107,6 +134,8 @@ public final class NeutronBlocks {
 
     public static void register(IEventBus modEventBus) {
         BuildingBlocks.load();
+        FLUID_TYPES.register(modEventBus);
+        FLUIDS.register(modEventBus);
         BLOCKS.register(modEventBus);
         BLOCK_ENTITIES.register(modEventBus);
     }

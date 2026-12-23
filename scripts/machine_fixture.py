@@ -1,0 +1,83 @@
+"""An invented engine for the tests of the mod: its files, and where the Python model has its parts in some poses.
+
+`python3 scripts/machine_fixture.py --write` renews `mod/src/test/resources/machine/`; `test_machine_fixture.py` keeps both sides equal.
+"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import sys
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from ship_parts.block_mesh import BlockMesh
+from ship_parts.game_textures import SIDES, Side
+from ship_parts.motion import Node, world_matrices
+from ship_parts.part_model import GAME, Look, part_model
+
+FOLDER = Path(__file__).resolve().parents[1] / "mod/src/test/resources/machine"
+R, ROD, FAR = 2.0, 9.0, 8.0   # of the crank pin, of the rod, and from the wheel to the crosshead at rest
+WAYS = {"wheel": (-180.0, 180.0), "head": (-6.0, 6.0), "tap": (0.0, 90.0), "needle": (-60.0, 60.0)}
+POSES = (0.0, 35.0, -90.0, 180.0, 215.0, 400.0)
+
+
+class Plain:
+    """Every side of a block shows the texture of its name. Glass is clear."""
+
+    def sides(self, block: str) -> dict[str, Side]:
+        return {s: Side(f"made:block/{block.partition(':')[2]}", right, down) for s, (_, right, down) in SIDES.items()}
+
+    def clear(self, block: str) -> bool:
+        return "glass" in block
+
+
+def _box(x, y, z, look="made:iron") -> BlockMesh:
+    m = BlockMesh()
+    m.box(x, y, z, look)
+    return m
+
+
+def crosshead(turn: float) -> float:
+    """How far the crosshead has moved when the wheel has turned about y by so many degrees; its pin lies on +x at rest."""
+    a = np.radians(turn)
+    x, z = R * np.cos(a), -R * np.sin(a)
+    return float(x - np.sqrt(ROD ** 2 - z ** 2) - (R - ROD))
+
+
+def engine() -> tuple[list[Node], dict[str, BlockMesh]]:
+    head = R - ROD
+    return [Node("bed", None, "bed", at=(3.0, 2.0, 1.0)), Node("bed wheel", "bed", "wheel", at=(0, 0, 4.0), axis="y", travel="wheel"), Node("bed pin", "bed wheel", None, at=(R, 1.0, 0)),
+            Node("bed head", "bed", "head", at=(head, 0, 4.0), slide=(1.0, 0, 0), travel="head"), Node("bed rod", "bed head", "rod", at=(0, 1.0, 0), axis="y", aim="bed pin"),
+            Node("bed needle", "bed", "needle", at=(4.0, 0, 2.0), axis="x", travel="needle"), Node("bed tap", "bed", "tap", at=(-4.0, 2.0, 0.5), axis="z", travel="tap")
+            ], {"bed": _box((-9, 9), (-3, 3), (-1, 0)), "wheel": _box((-3, 3), (-0.5, 0.5), (-3, 3)), "head": _box((-1, 1), (-1, 1), (-1, 1)), "rod": _box((-0.2, 0.2), (-0.2, 0.2), (0, ROD)),
+                "needle": _box((-0.1, 0.1), (-0.1, 0.1), (0, 1), "lamp"), "tap": _box((-1, 1), (-1, 1), (0, 0.5), "made:glass")}
+
+
+def files() -> dict[str, str]:
+    nodes, meshes = engine()
+    corners = [(a, crosshead(a)) for a in range(-180, 181, 5)]
+    model = part_model("engine", nodes, "bed", meshes, {"lamp": Look("made:lamp", 15)}, Plain(), WAYS, untouched=[n.name for n in nodes if n.travel or n.aim or n.name == "bed"],
+                       geared={"bed head": ("bed wheel", corners), "bed needle": ("bed wheel", 0.25)})
+    out = model.files()
+    turn = np.eye(3)[list(GAME)]
+    poses = []
+    for wheel in POSES:
+        least, most = WAYS["needle"]
+        world = world_matrices(nodes, {"bed wheel": wheel, "bed head": crosshead(wheel), "bed needle": float(np.clip(wheel * 0.25, least, most))})
+        rest = world_matrices(nodes, {})
+        rows = {}
+        for part in model.parts:
+            n = "bed" if part["name"] == "base" else f"bed {part['name']}"
+            m, r = world[n], rest[n]
+            way = m[:3, :3] @ np.linalg.inv(r[:3, :3])   # from the part at rest, as its mesh lies, to the pose
+            rows[part["name"]] = {"at": (turn @ (m[:3, 3] - rest["bed"][:3, 3])).round(4).tolist(), "turn": (turn @ way @ turn.T).round(4).tolist()}
+        poses.append({"wheel": wheel, "parts": rows})
+    return out | {"engine_poses.json": json.dumps(poses, indent=1) + "\n"}
+
+
+if __name__ == "__main__":
+    if "--write" in sys.argv:
+        for name, text in files().items():
+            (FOLDER / name).write_text(text, encoding="utf-8")

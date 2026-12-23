@@ -253,7 +253,7 @@ fn fire(gun: &GunSpec) -> Option<(f32, f32)> {
     cannon.charge = 1.0;
     cannon.load_ammo(AmmoKind::StandardAp);
     let shot = cannon.fire()?;
-    Some((shot.muzzle_velocity, shot.recoil_impulse_ns))
+    Some((gun.muzzle_speed, shot.recoil_impulse_ns))
 }
 
 impl FlightBank {

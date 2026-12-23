@@ -12,6 +12,7 @@ import base64
 from collections.abc import Callable
 import functools
 import hashlib
+import importlib
 import io
 import json
 import math
@@ -22,6 +23,7 @@ from pathlib import Path
 from typing import Any
 
 import building_blocks
+import fae_flora
 import faction_blocks
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -277,6 +279,17 @@ def make_item_armor_plate() -> Any:
     return img
 
 
+def make_item_still_water() -> Any:
+    """The water in a bucket, laid over the game's own bucket: dark, with one stroke of light."""
+    img = _pil()[0].new("RGBA", (16, 16), (0, 0, 0, 0))
+    for y, (x0, x1) in {2: (5, 11), 3: (3, 13), 4: (4, 12), 5: (6, 10)}.items():
+        for x in range(x0, x1):
+            img.putpixel((x, y), (15, 36, 47, 255) if y > 2 else (12, 29, 39, 255))
+    for x, shade in ((5, (24, 92, 104)), (6, (42, 146, 156)), (7, (112, 214, 214)), (8, (42, 146, 156)), (9, (24, 92, 104))):
+        img.putpixel((x, 3), (*shade, 255))
+    return img
+
+
 def build_textures() -> dict[str, Any]:
     return {
         "block/andesite_hull": make_casing_texture("andesite_mid", "andesite_dark", "andesite_light", None, 11),
@@ -294,6 +307,7 @@ def build_textures() -> dict[str, Any]:
         "item/emp_launcher": make_item_emp_launcher(),
         "item/neutron_blueprint": make_item_blueprint(),
         "item/armour_piercing_shell": make_item_shell(),
+        "item/still_water_bucket": make_item_still_water(),
     }
 
 
@@ -351,7 +365,7 @@ LAVA = {"forge_lava_lake": ("lake", 40), "forge_lava_rim": ("rim", 40), "forge_l
         **{f"forge_lava_stream_{k}": (k, 40) for k in ("run", "fall", "thread", "flakes")}}
 HOTTER = {"forge_lava_furnace": 1, "forge_lava_blaze": 2}   # shades above the picture as drawn
 LAVA_FILES = [f"{name}.png" for name in LAVA] + [f"{name}.png.mcmeta" for name, (_, frames) in LAVA.items() if frames > 1]
-WATER = {"quench_water": "rest", "quench_water_boiling": "boiling"}   # moving pictures of `cooling_water`, by texture name
+WATER = {"quench_water": ("cooling_water", "rest"), "quench_water_boiling": ("cooling_water", "boiling"), **{f"still_water_{look}": ("still_water", look) for look in ("plain", "faint", "glimmer", "bright", "gold")}}   # moving pictures by texture name: who draws them, and which
 WATER_FILES = [f"{name}.png{end}" for name in WATER for end in ("", ".mcmeta")]
 
 
@@ -387,21 +401,21 @@ def lava_files() -> dict[str, bytes]:
     return out
 
 
-def water_size() -> tuple[int, int]:
-    import cooling_water
-    return cooling_water.SIZE, cooling_water.SIZE * cooling_water.FRAMES
+def water_size(name: str) -> tuple[int, int]:
+    drawn = importlib.import_module(WATER[name][0])
+    return drawn.SIZE, drawn.SIZE * drawn.FRAMES
 
 
 @functools.cache
 def water_files() -> dict[str, bytes]:
-    import cooling_water
     out = {}
-    for name, kind in WATER.items():
-        img = _pil()[0].fromarray(cooling_water.strip(kind), "P")
-        img.putpalette(cooling_water.SHADES.tobytes())
+    for name, (module, kind) in WATER.items():
+        drawn = importlib.import_module(module)
+        img = _pil()[0].fromarray(drawn.strip(kind), "P")
+        img.putpalette(drawn.SHADES.tobytes())
         file = io.BytesIO()
         img.save(file, "PNG", optimize=True)
-        out |= {f"{name}.png": file.getvalue(), f"{name}.png.mcmeta": (json.dumps(cooling_water.mcmeta(), indent=2) + "\n").encode()}
+        out |= {f"{name}.png": file.getvalue(), f"{name}.png.mcmeta": (json.dumps(drawn.mcmeta(), indent=2) + "\n").encode()}
     return out
 
 
@@ -940,6 +954,19 @@ def quantize_to_palette(src: Path, dst: Path, size: int) -> None:
     img.save(dst)
 
 
+def write_still_water(mod_assets: Path) -> None:
+    """Blockstate and models of the pond, one model for each look, which also knows the pictures of the others for its borders; the client turns the picture by the block's axis. Its bucket is the game's own with our water in it."""
+    looks = [kind for module, kind in WATER.values() if module == "still_water"]
+    files = {"blockstates/still_water": {"variants": {f"axis={axis},look={look}": {"model": f"neutron:block/still_water_{look}"} for look in looks for axis in "xz"}},
+             "models/item/still_water_bucket": {"parent": "minecraft:item/generated", "textures": {"layer0": "minecraft:item/bucket", "layer1": "neutron:item/still_water_bucket"}}}
+    for look in looks:
+        files[f"models/block/still_water_{look}"] = {"loader": "neutron:still_water", "blocks": 8, "light": 13, "textures": {"all": f"neutron:block/still_water_{look}", "particle": "neutron:block/still_water_plain"} | {other: f"neutron:block/still_water_{other}" for other in looks}}
+    for rel, data in files.items():
+        path = mod_assets / f"{rel}.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+
+
 def generate_all(root: Path) -> None:
     mod_assets = root / "mod" / "src" / "main" / "resources" / "assets" / "neutron"
     bb_dir = root / "assets-src" / "blockbench"
@@ -987,6 +1014,8 @@ def generate_all(root: Path) -> None:
             encoding="utf-8",
         )
 
+    write_still_water(mod_assets)
+
     # English language file. Names of sounds and anything else already in it stay.
     lpath = mod_assets / "lang" / "en_us.json"
     lang = json.loads(lpath.read_text(encoding="utf-8")) if lpath.is_file() else {}
@@ -1003,11 +1032,14 @@ def generate_all(root: Path) -> None:
         "item.neutron.resonant_crystal": "Resonant Neutron Crystal",
         "item.neutron.emp_launcher": "EMP Pulse Launcher",
         "item.neutron.neutron_blueprint": "Neutron Airship Blueprint",
+        "block.neutron.still_water": "Still Water",
+        "item.neutron.still_water_bucket": "Still Water Bucket",
     }
     if named != lang:
         lpath.parent.mkdir(parents=True, exist_ok=True)
         lpath.write_text(json.dumps(named, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     write_building_blocks(root)
+    fae_flora.write(root)
 
     write_preview_atlas(textures, root / "docs" / "assets" / "concept" / "texture-atlas-preview.png")
     write_isometric_models_preview(models, textures, root / "docs" / "assets" / "concept" / "models-3d-preview.png")
@@ -1036,7 +1068,7 @@ def check_all(root: Path) -> list[str]:
     for png in tex_files:
         try:
             size = _png_dimensions(png)
-            allowed = (lava_size(png.stem),) if png.stem in LAVA else (water_size(),) if png.stem in WATER else (WIDE_SIZE[png.stem],) if png.stem in WIDE_SIZE else ((256, 256),) if png.stem in faction_blocks.joined_names() else ((16, 16), (32, 32))
+            allowed = (lava_size(png.stem),) if png.stem in LAVA else (water_size(png.stem),) if png.stem in WATER else (WIDE_SIZE[png.stem],) if png.stem in WIDE_SIZE else ((256, 256),) if png.stem in faction_blocks.joined_names() else ((16, 16), (32, 32))
             if size not in allowed:
                 errors.append(f"{png.relative_to(root)}: expected {' or '.join(f'{w}x{h}' for w, h in allowed)} texture, got {size}")
         except Exception as exc:
@@ -1067,6 +1099,7 @@ def check_all(root: Path) -> list[str]:
                     errors.append(f"{model_file.relative_to(root)} texture `{key}`: missing `{tex_ref}`")
 
     errors += check_building_blocks(root)
+    errors += fae_flora.check(root)
 
     # 4. Verify every Blockbench mockup parses cleanly with valid cube elements and texture refs
     bb_files = sorted(bb_dir.glob("*.bbmodel")) if bb_dir.is_dir() else []
