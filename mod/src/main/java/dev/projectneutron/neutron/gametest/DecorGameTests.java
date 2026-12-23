@@ -15,8 +15,11 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
@@ -27,6 +30,7 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.ItemInteractionResult;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.ClipContext;
@@ -238,13 +242,14 @@ public final class DecorGameTests {
         double mass = ship.getMassTracker().getMass();
         Supplier<Vec3> bow = () -> SubLevelAdapter.toWorldPos(level, id, new Vec3(4.5, 0.5, 1.5)), stern = () -> SubLevelAdapter.toWorldPos(level, id, new Vec3(0.5, 0.5, 1.5));
         double docked = bow.get().y;
+        Set<Item> own = Stream.concat(flowers.stream(), holders.values().stream().map(BlockState::getBlock)).map(Block::asItem).collect(Collectors.toSet());   // other tests leave things lying near by
         Consumer<String> whole = when -> filled.forEach((at, before) -> {
             List<ItemStack> now = flowersAt(helper, origin.offset(at));
             helper.assertTrue(ItemStack.listMatches(before, now), when + " a holder must keep its flowers: " + before + ", got " + now);
             helper.assertTrue(level.getLightEmission(origin.offset(at)) > 0, when + " its flowers must shine");
             List<ItemEntity> lost = new ArrayList<>();
             for (Vec3 near : List.of(Vec3.atCenterOf(dock), bow.get(), Vec3.atCenterOf(origin))) {
-                lost.addAll(level.getEntitiesOfClass(ItemEntity.class, AABB.ofSize(near, 40, 40, 40)));
+                lost.addAll(level.getEntitiesOfClass(ItemEntity.class, AABB.ofSize(near, 40, 40, 40), item -> own.contains(item.getItem().getItem())));
             }
             helper.assertTrue(lost.isEmpty(), when + " nothing may fall out: " + lost);
         });
