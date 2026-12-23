@@ -122,6 +122,7 @@ ILORA_KINDS: dict[str, Kind] = {  # the fae fleet
     "quartz": Kind("ivory_hi", "minecraft:smooth_quartz", "minecraft:smooth_quartz_slab", "minecraft:smooth_quartz_stairs"),
     "dusk": Kind("slate_rib", "neutron:dusk_rib", "neutron:dusk_rib_slab", "neutron:dusk_rib_stairs", half="neutron:dusk_rib_upright_slab", steep="neutron:dusk_rib_steep_slope"),
     "night": Kind("gunmetal", _DUSK, f"{_DUSK}_slab", f"{_DUSK}_stairs", half=f"{_DUSK}_upright_slab", steep=f"{_DUSK}_steep_slope"),
+    "midnight": Kind("gunmetal", "neutron:midnight_plate"),
     "gold": Kind("gold", _GOLD, f"{_GOLD}_slab", f"{_GOLD}_stairs", half=f"{_GOLD}_upright_slab"),
     "inlay": Kind("crimson", "neutron:vermilion_inlay", "neutron:vermilion_inlay_slab"),
     # Everything that shines is named by its job, so that each job can get a block of its own.

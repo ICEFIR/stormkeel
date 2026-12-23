@@ -139,6 +139,7 @@ public final class BuildingBlocks {
     public static final DeferredBlock<Block> VERMILION_LACQUER = block("vermilion_lacquer", BuildingBlocks::inlay);
     public static final DeferredBlock<Block> DUSK_RIB = block("dusk_rib", BuildingBlocks::rib);
     public static final DeferredBlock<Block> DUSK_PLATE = block("dusk_plate", BuildingBlocks::dusk);
+    public static final DeferredBlock<Block> MIDNIGHT_PLATE = block("midnight_plate", BuildingBlocks::dusk);
     public static final DeferredBlock<Block> NIGHT_BLUE = block("night_blue", BuildingBlocks::dusk);
     public static final DeferredBlock<Block> DUSK_WINDOW = block("dusk_window", () -> dusk().lightLevel(s -> 6));
     public static final DeferredBlock<GalleryWindow> GALLERY_WINDOW = add("gallery_window", GalleryWindow::new, () -> dusk().lightLevel(s -> 6));

@@ -104,6 +104,7 @@ BLOCKS: tuple[Material, ...] = (
     Material("dusk_rib", "Dusk Rib", (*FAMILY, "upright_slab", "steep_slope"), _r(8, "DDD", "DLD", "DDD", D="polished_deepslate", L="lapis_lazuli")),
     Material("dusk_plate", "Dusk Plate", (*FAMILY, "upright_slab", "steep_slope"), _r(8, "DDD", "DID", "DDD", D="polished_deepslate", I="iron_ingot"), stone_tool=True),
     Material("night_blue", "Night Blue", ("block", "upright_slab"), _r(8, "DDD", "DLD", "DDD", D=f"{NS}:dusk_plate", L="blue_dye"), stone_tool=True),
+    Material("midnight_plate", "Midnight Plate", ("block",), _r(8, "DDD", "DLD", "DDD", D=f"{NS}:dusk_plate", L="lapis_lazuli"), stone_tool=True),
     Material("dusk_window", "Dusk Window", ("block",), _r(4, "PGP", "GLG", "PGP", P=f"{NS}:dusk_plate", G="glass", L="glowstone_dust"), "lamps", stone_tool=True, light=6),
     Material("gallery_window", "Gallery Window", ("block", "steep_slope"), _r(6, "PPP", "GLG", "PPP", P=f"{NS}:dusk_plate", G="glass", L="glowstone_dust"), "lights", "dusk_plate", stone_tool=True),
     Material("crystal_panel", "Crystal Panel", ("block", "slab", "upright_slab"), _r(8, "GGG", "GRG", "GGG", G="glass", R=CRYSTAL), "lit"),

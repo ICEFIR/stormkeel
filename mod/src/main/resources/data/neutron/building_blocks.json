@@ -920,6 +920,14 @@
       "tool": "pickaxe",
       "stone_tool": true
     },
+    "neutron:midnight_plate": {
+      "default": {},
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": true
+    },
     "neutron:dusk_window": {
       "default": {},
       "light": {
@@ -3332,6 +3340,22 @@
       ],
       "result": "neutron:night_blue_upright_slab",
       "count": 2
+    },
+    "neutron:midnight_plate": {
+      "width": 3,
+      "grid": [
+        "neutron:dusk_plate",
+        "neutron:dusk_plate",
+        "neutron:dusk_plate",
+        "neutron:dusk_plate",
+        "minecraft:lapis_lazuli",
+        "neutron:dusk_plate",
+        "neutron:dusk_plate",
+        "neutron:dusk_plate",
+        "neutron:dusk_plate"
+      ],
+      "result": "neutron:midnight_plate",
+      "count": 8
     },
     "neutron:dusk_window": {
       "width": 3,

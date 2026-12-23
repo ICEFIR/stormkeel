@@ -151,6 +151,7 @@
     "neutron:blue_light_band_half",
     "neutron:wide_blue_light_band",
     "neutron:crystal_blade",
-    "neutron:faeglass_pane"
+    "neutron:faeglass_pane",
+    "neutron:midnight_plate"
   ]
 }

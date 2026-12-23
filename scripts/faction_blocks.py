@@ -24,7 +24,7 @@ STEPS = "abcde"
 BASE: dict[str, RGB] = {
     "bronze": (0.485, 0.315, 0.145), "bronze_dark": (0.39, 0.212, 0.12), "warm_iron": (0.235, 0.21, 0.19), "black_iron": (0.161, 0.136, 0.119), "bronze_aged": (0.418, 0.26, 0.094), "umber_bronze": (0.262, 0.189, 0.122), "iron_dark": (0.17, 0.165, 0.18), "basalt": (0.125, 0.125, 0.15),
     "holdstone": (0.43, 0.408, 0.385),
-    "ceramic": (0.85, 0.835, 0.815), "court_gold": (0.81, 0.695, 0.43), "vermilion": (0.465, 0.085, 0.15), "dusk": (0.38, 0.40, 0.46), "dusk_dark": (0.19, 0.215, 0.275),
+    "ceramic": (0.85, 0.835, 0.815), "court_gold": (0.81, 0.695, 0.43), "vermilion": (0.465, 0.085, 0.15), "dusk": (0.38, 0.40, 0.46), "dusk_dark": (0.19, 0.215, 0.275), "midnight": (0.215, 0.27, 0.54),
     "sapphire": (0.17, 0.56, 0.74), "sapphire_off": (0.10, 0.15, 0.25), "crystal_amber": (0.82, 0.38, 0.05), "crystal_gold": (0.84, 0.70, 0.26),
     "brass": (0.73, 0.535, 0.255), "canvas": (0.47, 0.085, 0.08), "crimson": (0.302, 0.027, 0.020), "teal": (0.047, 0.294, 0.306), "ochre": (0.345, 0.222, 0.066), "rope": (0.67, 0.56, 0.39), "enamel": (0.93, 0.89, 0.79), "cream": (0.86, 0.785, 0.65), "oxblood": (0.40, 0.08, 0.065),
 }
@@ -758,6 +758,11 @@ def dusk_plate() -> Tile:
     return solid(g, "dusk_dark", (0.74, 0.90, 1.0, 1.08, 1.20))
 
 
+def midnight_plate() -> Tile:
+    """The dark hull plate in midnight blue, for domes: a shade lighter, for under weak lamps the hull's own plate is black. Its joints run on into that plate."""
+    return solid(Grid().plate((0, 16), (0, 16)).box((3, 8), (4, 5), "d").box((8, 13), (11, 12), "b"), "midnight", (0.76, 0.92, 1.0, 1.07, 1.16))
+
+
 # Lights of a dark window by pattern: deck, slot and color (w white, l blue, g warm gold, o unlit). Decks and slots line up from block to block.
 _LAMPS = ("ll/..", "../wl", "gg/..", "oo/ll", "../oo", "lw/..")
 _LAMP_INKS = {"w": (0.90, 0.98, 1.0), "l": (0.36, 0.76, 0.94), "g": (1.0, 0.80, 0.42), "o": (0.09, 0.16, 0.24)}
@@ -1303,6 +1308,7 @@ TILES: dict[str, dict[str, Callable[[], Tile]]] = {
         "gold_plain": lambda: solid(Grid(), "court_gold"),
         "gold_trim": lambda: smooth("court_gold"),
         "light_band": light_band,
+        "midnight_plate": midnight_plate,
         "night_blue": night_blue,
         "vermilion_inlay": vermilion_inlay,
         "vermilion_inlay_slab": vermilion_inlay_slab,
