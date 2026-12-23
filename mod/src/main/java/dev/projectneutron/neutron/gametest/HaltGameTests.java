@@ -21,6 +21,8 @@ import net.minecraft.world.level.block.state.properties.RailShape;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
+import java.util.List;
+
 /**
  * The halts of a rail line in a ship, as {@code _rail} in {@code koldrun_rooms.py} draws them: a cart comes in at full speed, stops, and goes on
  * by the button alone, with and without a rider. In the middle of a line the track dips into a pit of four braking slopes, two blocks deep; at an
@@ -134,10 +136,10 @@ public final class HaltGameTests {
         AbstractMinecart cart = EntityType.MINECART.create(level);
         cart.setPos(zero.getX() + start + 0.5, zero.getY() + 0.0625, zero.getZ() + 0.5);
         level.addFreshEntity(cart);
+        Player player = rider ? helper.makeMockPlayer(GameType.SURVIVAL) : null;
         if (rider) {
-            Player player = helper.makeMockPlayer(GameType.SURVIVAL);
             player.setPos(cart.position());
-            player.startRiding(cart, true);
+            helper.assertTrue(player.startRiding(cart, true), "the rider did not get into the cart");
         }
         int[] tick = {0}, still = {0};
         double[] last = {cart.getX()};
@@ -147,6 +149,7 @@ public final class HaltGameTests {
                 return;
             }
             double x = cart.getX() - zero.getX();
+            helper.assertTrue(rider ? cart.getPassengers().equals(List.of(player)) : cart.getPassengers().isEmpty(), "the wrong passengers at " + x);
             if (tick[0]++ == LAUNCH) {
                 cart.setDeltaMovement(0.4 * to.getStepX(), 0, 0);
             }
