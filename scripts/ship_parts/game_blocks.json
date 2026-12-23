@@ -1,5 +1,6 @@
 {
   "create:andesite_bars": {"east": ["false", "true"], "north": ["false", "true"], "south": ["false", "true"], "west": ["false", "true"]},
+  "create:andesite_ladder": {"facing": ["east", "north", "south", "west"], "waterlogged": ["false", "true"]},
   "create:brass_block": {},
   "create:cogwheel": {"axis": ["x", "y", "z"]},
   "create:copper_valve_handle": {"facing": ["down", "east", "north", "south", "up", "west"], "waterlogged": ["false", "true"]},

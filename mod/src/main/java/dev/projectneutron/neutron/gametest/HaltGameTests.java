@@ -68,8 +68,8 @@ public final class HaltGameTests {
     private static void pit(GameTestHelper helper, int lane, Direction to, boolean rider) {
         ServerLevel level = helper.getLevel();
         BlockPos zero = zero(level, lane);
-        track(level, zero, -RUN, 0);
-        track(level, zero, 4, RUN + 4);
+        track(level, zero, -RUN, 0, 3);
+        track(level, zero, 4, RUN + 4, 3);
         int[] up = {-1, -2, -2, -1};
         for (int x = 0; x < up.length; x++) {
             for (int y = -4; y < 0; y++) {
@@ -84,7 +84,7 @@ public final class HaltGameTests {
     private static void end(GameTestHelper helper, int lane, boolean rider) {
         ServerLevel level = helper.getLevel();
         BlockPos zero = zero(level, lane);
-        track(level, zero, -RUN, 0);
+        track(level, zero, -RUN, 0, 2);
         level.setBlock(zero, slope(RailShape.ASCENDING_EAST), SET);
         level.setBlock(zero.east(), Blocks.STONE.defaultBlockState(), SET);
         level.setBlock(zero.east().above(), slope(RailShape.ASCENDING_EAST), SET);
@@ -94,8 +94,9 @@ public final class HaltGameTests {
         drives(helper, level, zero, -RUN + 3, Direction.EAST, rider, 0, 2, Direction.WEST);
     }
 
+    /** The start of a lane in chunks of its own: whichever test ends first lets go of its chunks, and a cart beside it would freeze with them. */
     private static BlockPos zero(ServerLevel level, int lane) {
-        BlockPos zero = new BlockPos(FAR, LEVEL, FAR + 8 * lane);
+        BlockPos zero = new BlockPos(FAR, LEVEL, FAR + 8 + 32 * lane);
         for (int x = zero.getX() - RUN - 16 >> 4; x <= zero.getX() + RUN + 20 >> 4; x++) {
             level.setChunkForced(x, zero.getZ() >> 4, true);
             level.getChunk(x, zero.getZ() >> 4);
@@ -111,10 +112,10 @@ public final class HaltGameTests {
         return zero;
     }
 
-    /** Plain rails from {@code from} up to {@code to}; every eighth piece drives, the nearest one three away from the halt. */
-    private static void track(ServerLevel level, BlockPos zero, int from, int to) {
+    /** Plain rails from {@code from} up to {@code to}; every sixth piece drives, the first one {@code near} pieces from the halt. */
+    private static void track(ServerLevel level, BlockPos zero, int from, int to, int near) {
         for (int x = from; x < to; x++) {
-            boolean drive = (from < 0 ? to - x : x - from + 1) % 8 == 3;
+            boolean drive = (from < 0 ? to - x : x - from + 1) % 6 == near;
             if (drive) {
                 level.setBlock(zero.offset(x, -1, 0), Blocks.REDSTONE_BLOCK.defaultBlockState(), SET);
             }
