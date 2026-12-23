@@ -9,8 +9,8 @@ from __future__ import annotations
 from typing import Any
 
 BLOCKS = 16
-WHITE = (0.89, 0.942, 0.99)
-ROSE, BLUE = (1.0, 0.96, 0.985), (0.91, 0.98, 1.0)   # what a full cloud makes of the white
+WHITE = (0.90, 0.935, 0.98)
+ROSE, BLUE = (1.0, 0.968, 0.985), (0.955, 0.99, 1.005)   # what a full cloud makes of the white
 FULL = 0.62      # how much of a full cloud its middle shows
 JOINT = 0.95     # the line at the end of each block, half a sixteenth wide
 
