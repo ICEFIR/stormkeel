@@ -111,7 +111,7 @@ public final class FaeFlora {
             case "reed" -> new ReedBlock(row, plant(SoundType.WET_GRASS).lightLevel(s -> TallFaeFlowerBlock.blooms(s) ? light : 0));
             case "orb" -> new Block(leaves().lightLevel(s -> light));
             case "hedge" -> new HedgeBlock(leaves());
-            case "garland" -> new GarlandBlock(plant(SoundType.VINE).lightLevel(s -> light));
+            case "garland" -> new GarlandBlock(plant(SoundType.VINE).lightLevel(s -> light), 4);
             case "tall", "queen", "spire", "showpiece" -> new TallFaeFlowerBlock(row, plant(SoundType.GRASS).lightLevel(s -> TallFaeFlowerBlock.blooms(s) ? light : 0));
             case "lily" -> new FaeLilyBlock(row, plant(SoundType.LILY_PAD).lightLevel(s -> s.getValue(FaeLilyBlock.FORM) == FaeLilyBlock.Form.BLOOM ? light : 0));
             case "climber" -> new ClimbingFlowerBlock(plant(SoundType.VINE).lightLevel(s -> light));

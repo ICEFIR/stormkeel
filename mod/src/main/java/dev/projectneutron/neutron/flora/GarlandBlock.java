@@ -22,19 +22,22 @@ import org.jetbrains.annotations.Nullable;
 
 /** A garland on the side of anything that stands there: a wall, a lintel, a fence. On a thin railing it reaches back to it. One beside the other they hang as one. */
 public class GarlandBlock extends HorizontalDirectionalBlock {
-    private static final MapCodec<GarlandBlock> CODEC = simpleCodec(GarlandBlock::new);
     public static final BooleanProperty CLOSE = BooleanProperty.create("close");
     /** How far the close one reaches into the space of its holder; `garland` in `scripts/fae_flora.py` draws it. */
     private static final double REACH = 4.9 / 16;
 
-    GarlandBlock(Properties properties) {
+    /** How high its lowest flower hangs. */
+    private final double low;
+
+    GarlandBlock(Properties properties, double low) {
         super(properties);
+        this.low = low;
         registerDefaultState(defaultBlockState().setValue(FACING, Direction.NORTH).setValue(CLOSE, false));
     }
 
     @Override
     protected MapCodec<GarlandBlock> codec() {
-        return CODEC;
+        return simpleCodec(p -> new GarlandBlock(p, low));
     }
 
     @Override
@@ -77,10 +80,10 @@ public class GarlandBlock extends HorizontalDirectionalBlock {
     @Override
     protected VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
         return switch (state.getValue(FACING)) {
-            case SOUTH -> box(0, 4, 0, 16, 16, 2);
-            case WEST -> box(14, 4, 0, 16, 16, 16);
-            case EAST -> box(0, 4, 0, 2, 16, 16);
-            default -> box(0, 4, 14, 16, 16, 16);
+            case SOUTH -> box(0, low, 0, 16, 16, 2);
+            case WEST -> box(14, low, 0, 16, 16, 16);
+            case EAST -> box(0, low, 0, 2, 16, 16);
+            default -> box(0, low, 14, 16, 16, 16);
         };
     }
 }

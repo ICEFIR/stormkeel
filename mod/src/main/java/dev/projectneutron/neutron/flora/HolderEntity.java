@@ -9,6 +9,7 @@ import net.minecraft.network.Connection;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
 import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
+import net.minecraft.world.Clearable;
 import net.minecraft.world.ContainerHelper;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
@@ -21,7 +22,7 @@ import net.neoforged.neoforge.client.model.data.ModelData;
 import net.neoforged.neoforge.client.model.data.ModelProperty;
 
 /** The flowers in a holder, one in each slot. It never ticks; the client draws them as part of the holder's own model. */
-public class HolderEntity extends BlockEntity {
+public class HolderEntity extends BlockEntity implements Clearable {
     /** For each slot the blocks to draw in it from below; none if it is empty. */
     public static final ModelProperty<List<List<BlockState>>> SHOWN = new ModelProperty<>();
 
@@ -53,6 +54,13 @@ public class HolderEntity extends BlockEntity {
             }
         }
         return ItemStack.EMPTY;
+    }
+
+    /** Whoever moves a holder with its contents empties the old one first, so that it drops nothing. */
+    @Override
+    public void clearContent() {
+        flowers.clear();
+        changed();
     }
 
     public List<ItemStack> flowers() {
@@ -114,6 +122,9 @@ public class HolderEntity extends BlockEntity {
         super.loadAdditional(tag, registries);
         flowers.clear();
         ContainerHelper.loadAllItems(tag, flowers, registries);
+        if (level != null) {
+            light();   // filled after it was put, as a command or a ship does it
+        }
     }
 
     @Override
@@ -130,7 +141,6 @@ public class HolderEntity extends BlockEntity {
     public void onDataPacket(Connection connection, ClientboundBlockEntityDataPacket packet, HolderLookup.Provider registries) {
         super.onDataPacket(connection, packet, registries);
         requestModelDataUpdate();
-        light();
         level.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), Block.UPDATE_IMMEDIATE);
     }
 }

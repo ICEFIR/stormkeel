@@ -52,7 +52,7 @@ public final class FaeDecor {
             HOLDERS.add(add(row.id(), p -> row.hangs().equals("wall") ? new HolderBlock.OnWall(row, p) : new HolderBlock(row, p), () -> pearl().strength(0.6f).noOcclusion().pushReaction(PushReaction.DESTROY)));
         }
         for (JsonElement id : table.getAsJsonArray("garlands")) {
-            add(id.getAsString(), GarlandBlock::new, () -> FaeFlora.plant(SoundType.VINE).lightLevel(s -> 2));
+            add(id.getAsString(), p -> new GarlandBlock(p, 0), () -> FaeFlora.plant(SoundType.VINE).lightLevel(s -> 2));
         }
         for (JsonElement id : table.getAsJsonArray("railings")) {
             add(id.getAsString(), WallBlock::new, () -> pearl().strength(2.5f, 7).requiresCorrectToolForDrops().forceSolidOn());
