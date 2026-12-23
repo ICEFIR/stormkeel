@@ -15,7 +15,8 @@ import numpy as np
 from PIL import Image
 
 from ship_parts.dwarven_kit import noise
-from ship_parts.game_textures import SIDES, GameFiles, _split, _turned, shown_texture
+from ship_parts.game_textures import SIDES, THIN, GameFiles, _split, _turned, shown_texture
+from ship_parts.panes import STEP, pane_faces
 
 Cell = tuple[int, int, int]
 AWAY = {"down": (0, 0, -1), "up": (0, 0, 1), "north": (0, 1, 0), "south": (0, -1, 0), "west": (-1, 0, 0), "east": (1, 0, 0)}
@@ -70,6 +71,7 @@ class Models:
         self.files = files
         self.faces = cache(self._faces)
         self.full = cache(self._full)
+        self.thin = cache(self._thin)
 
     def _entries(self, state: str) -> list[list[dict[str, Any]]]:
         """Models a state shows; each is a list of equal choices the game picks from by position."""
@@ -89,6 +91,30 @@ class Models:
 
         return [many(p["apply"]) for p in data["multipart"] if applies(p.get("when", {}))]
 
+    def _thin(self, plain: str) -> str:
+        """The model of a thin pane that the client puts together from its neighbours, or nothing for any other block."""
+        space, name = _split(plain)
+        if not name.endswith("_pane"):
+            return ""
+        model = self._entries(plain)[0][0]["model"]
+        return model if self.files._json(space, "models", _split(model)[1]).get("loader") == THIN else ""
+
+    def pane(self, state: str, above: str = "", below: str = "") -> list[Face]:
+        """Faces of such a pane between the blocks `above` and `below` it."""
+        plain, _ = self.files.resolve(state)
+        model = self.thin(plain)
+        skin, _ = self.files._model(model)
+
+        def arms(other: str) -> list[str] | None:
+            name, s = self.files.resolve(other) if other else ("", {})
+            return [a for a in STEP if s.get(a) == "true"] if name == plain else None
+
+        out = []
+        for corners, side, narrow in pane_faces(arms(state) or [], arms(above), arms(below)):
+            game = np.stack([corners[:, 0], corners[:, 2], 1 - corners[:, 1]], 1)
+            out.append(Face(corners, _up(_flat(game, side)), shown_texture(skin, "#edge" if narrow else "#pane", model, side), "", "", True))
+        return out
+
     def _faces(self, state: str, pick: int = 0) -> list[Face]:
         plain, _, rest = state.partition("[")
         name = _split(plain)[1]
@@ -99,6 +125,8 @@ class Models:
             tex = f"minecraft:block/{name}_still"
             c = _corners(np.zeros(3), np.array([1, 14 * P, 1]), "up")
             return [Face(_blender(c), _up(_flat(c, "up")), tex, "water" if name == "water" else "", "", True)]
+        if self.thin(plain):
+            return self.pane(state)
         out = []
         if name == "fluid_pipe":   # the mod joins one pipe to the next in code
             for side in SIDES:
@@ -192,7 +220,8 @@ class Models:
             if (x + 1, y, z) in full and (x - 1, y, z) in full and (x, y + 1, z) in full and (x, y - 1, z) in full and (x, y, z + 1) in full and (x, y, z - 1) in full:
                 continue   # buried
             plain = state.partition("[")[0]
-            for f in self.faces(state, int(noise(*cell, 7) * 97)):
+            shown = self.pane(state, states.get((x, y, z + 1), ""), states.get((x, y, z - 1), "")) if self.thin(plain) else self.faces(state, int(noise(*cell, 7) * 97))
+            for f in shown:
                 if f.cull:
                     d = AWAY[f.cull]
                     n = states.get((cell[0] + d[0], cell[1] + d[1], cell[2] + d[2]))

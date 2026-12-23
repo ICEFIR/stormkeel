@@ -341,6 +341,11 @@ def _glint(across: int) -> float:
     return {-8: 0.04, -7: 0.07, -6: 0.10, -5: 0.12, -4: 0.12, -3: 0.12, -2: 0.12, -1: 0.10, 0: 0.07, 1: 0.04, 6: 0.09, 7: 0.14, 8: 0.09}.get(across, 0.0)
 
 
+def faeglass_edge() -> Tile:
+    """The narrow sides of a pane, where the window ends."""
+    return Tile(Grid("a").rows(), {"a": rgba(*FAE_EDGE[1])})
+
+
 def faeglass(tile: int) -> Tile:
     """Clear glass that still says that it is there: an edge of three hairs where the window ends, a cool tint that grows towards it, and long glints that run on through all blocks of a window."""
     joined, piece = GLASS_TILES.get(tile, (255, 0))
@@ -1233,6 +1238,7 @@ TILES: dict[str, dict[str, Callable[[], Tile]]] = {
         "ember_seam": ember_seam,
         "ember_seam_end": ember_seam_end,
         "faeglass": lambda: faeglass(0),
+        "faeglass_edge": faeglass_edge,
         "forged_iron": lambda: forged_iron(True),
         "hearth_window": hearth_window,
         "holdstone": holdstone,

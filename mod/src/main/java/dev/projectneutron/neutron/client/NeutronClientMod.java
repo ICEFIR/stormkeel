@@ -34,6 +34,7 @@ public final class NeutronClientMod {
             event.register(ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, "picture"), PictureModel.Loader.INSTANCE);
             event.register(ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, "tank"), TankModel.Loader.INSTANCE);
             event.register(ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, "sash"), SashModel.Loader.INSTANCE);
+            event.register(ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, "thin_window"), PaneModel.Loader.INSTANCE);
         });
         modEventBus.addListener(KeptFaces::onTextures);
         modEventBus.addListener((EntityRenderersEvent.RegisterRenderers event) -> event.registerBlockEntityRenderer(NeutronBlocks.MODULE_FOOT_ENTITY.get(), context -> new WingRenderer()));

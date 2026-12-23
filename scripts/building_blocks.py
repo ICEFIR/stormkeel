@@ -108,7 +108,7 @@ BLOCKS: tuple[Material, ...] = (
     Material("gallery_window", "Gallery Window", ("block", "steep_slope"), _r(6, "PPP", "GLG", "PPP", P=f"{NS}:dusk_plate", G="glass", L="glowstone_dust"), "lights", "dusk_plate", stone_tool=True),
     Material("crystal_panel", "Crystal Panel", ("block", "slab", "upright_slab"), _r(8, "GGG", "GRG", "GGG", G="glass", R=CRYSTAL), "lit"),
     Material("petal_glass", "Petal Glass", ("block", "panel"), _r(8, "RGR", "GGG", "RGR", R=CRYSTAL, G="glass"), "tone", clear=True),
-    Material("faeglass", "Fae Glass", ("block", "steep_slope", "shallow_slope", "diagonal"), _r(8, "QGQ", "GRG", "QGQ", G="glass", Q="quartz", R=CRYSTAL), clear=True),
+    Material("faeglass", "Fae Glass", ("block", "pane", "steep_slope", "shallow_slope", "diagonal"), _r(8, "QGQ", "GRG", "QGQ", G="glass", Q="quartz", R=CRYSTAL), pane_edge="faeglass_edge", clear=True),
     Material("petal_glass_vein", "Petal Glass Vein", ("block",), _r(8, "PPP", "PLP", "PPP", P=f"{NS}:petal_glass", L="lapis_lazuli"), "vein", clear=True),
     Material("crystal_window", "Crystal Window", ("block",), _r(8, "CCC", "CGC", "CCC", C=f"{NS}:crystal_panel", G="gold_ingot"), "framed", "white_ceramic", light=7),
     Material("crystal_conduit", "Crystal Conduit", ("block",), _r(16, "PPP", "RRR", "PPP", P=f"{NS}:dusk_plate", R=CRYSTAL), "line", "conduit_bed"),
@@ -550,6 +550,8 @@ def _wall(m: Material) -> tuple[Json, dict[str, Json]]:
 
 def _pane(m: Material) -> tuple[Json, dict[str, Json]]:
     name = block_id(m, "pane")
+    if m.id == "faeglass":   # the client puts it together from its neighbours; see `client/PaneModel`
+        return {"variants": {"": _use(name)}}, {name: {"parent": "minecraft:block/block", "loader": f"{NS}:thin_window", "textures": {"pane": _tex(m.id), "edge": _tex(m.pane_edge), "particle": _tex(m.pane_edge)}}}
     parts: list[Json] = [{"apply": _use(f"{name}_post")}]
     for side, model, y in (("north", "side", 0), ("east", "side", 90), ("south", "side_alt", 0), ("west", "side_alt", 90)):
         parts.append({"apply": _use(f"{name}_{model}", 0, y), "when": {side: "true"}})
