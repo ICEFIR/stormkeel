@@ -11,6 +11,7 @@ import org.spongepowered.asm.mixin.injection.At;
 abstract class LocalPlayerMixin {
     @ModifyReturnValue(method = "getViewYRot", at = @At("RETURN"))
     private float neutron$turnsWithAMachine(float yaw, float partial) {
-        return ((LocalPlayer) (Object) this).isPassenger() ? yaw : yaw - MachinePeople.yetToTurn(partial);
+        LocalPlayer player = (LocalPlayer) (Object) this;
+        return player.isPassenger() ? yaw : yaw - MachinePeople.yetToTurn(player, partial);
     }
 }

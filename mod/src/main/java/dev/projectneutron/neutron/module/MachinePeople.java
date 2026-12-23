@@ -47,7 +47,7 @@ public final class MachinePeople {
     private static final Map<Entity, Integer> TAKEN = new MapMaker().weakKeys().makeMap();
 
     /** By how much a machine has turned the player of this client in this tick. */
-    private static float turned;
+    private static final Map<Entity, Float> TURNED = new MapMaker().weakKeys().makeMap();
 
     private MachinePeople() {}
 
@@ -55,8 +55,8 @@ public final class MachinePeople {
      * What is still missing of that turn between two ticks. The game draws everybody else's look from tick to tick, but a player's own as it
      * is, for the mouse sets it; so to somebody who rides on a machine all that turns with them would shiver.
      */
-    public static float yetToTurn(float partial) {
-        return turned * (1 - partial);
+    public static float yetToTurn(Entity player, float partial) {
+        return TURNED.getOrDefault(player, 0f) * (1 - partial);
     }
 
     /** The machine is gone. */
@@ -109,9 +109,7 @@ public final class MachinePeople {
 
     /** In somebody's own tick, so that what is drawn between two ticks glides. */
     public static void onEntityTick(EntityTickEvent.Pre event) {
-        if (event.getEntity() instanceof Player player && player.isLocalPlayer()) {
-            turned = 0;   // also if no machine may move them now
-        }
+        TURNED.remove(event.getEntity());   // also if no machine may move them now
         if (!(event.getEntity() instanceof LivingEntity one) || !counts(one)) {
             return;
         }
@@ -226,7 +224,9 @@ public final class MachinePeople {
             float turn = yaw(with);
             one.setYRot(one.getYRot() + turn);
             one.setYHeadRot(one.getYHeadRot() + turn);
-            turned += one.level().isClientSide ? turn : 0;
+            if (one.level().isClientSide) {
+                TURNED.put(one, turn);
+            }
         }
     }
 
