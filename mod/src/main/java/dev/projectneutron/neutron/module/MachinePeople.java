@@ -39,6 +39,8 @@ public final class MachinePeople {
     // By the very object: the game takes a player and the same one on the server for equal, and in single player both are asked for here.
     private static final Map<Entity, Ride> RIDERS = new MapMaker().weakKeys().makeMap();
     private static final Map<Entity, Left> LEFT = new MapMaker().weakKeys().makeMap();
+    /** In which of their ticks a part last took somebody along together with its ship. */
+    private static final Map<Entity, Integer> TAKEN = new MapMaker().weakKeys().makeMap();
 
     private MachinePeople() {}
 
@@ -83,6 +85,11 @@ public final class MachinePeople {
             aboard.forEach(i -> near.addAll(about.get(i).shipBlocks(ships.get(i), person.expandTowards(allowed).inflate(0.1))));
             return Moved.walk((p, w) -> w, near, person, allowed);
         };
+    }
+
+    /** Whether a part has already taken them along with its ship in this tick. */
+    public static boolean taken(Entity one) {
+        return TAKEN.getOrDefault(one, -1) == one.tickCount;
     }
 
     /** In somebody's own tick, so that what is drawn between two ticks glides. */
@@ -173,6 +180,9 @@ public final class MachinePeople {
         }
         if (moved.lengthSqr() > 0) {
             one.setPos(feet.add(moved));
+        }
+        if (with != null && ships) {
+            TAKEN.put(one, one.tickCount);
         }
         if (with != null) {
             float turn = yaw(with);

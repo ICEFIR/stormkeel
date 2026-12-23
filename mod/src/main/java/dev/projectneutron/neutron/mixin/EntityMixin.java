@@ -11,7 +11,8 @@ import org.spongepowered.asm.mixin.Unique;
 
 /**
  * The parts of machines are solid for whoever walks. Not at the call in `move`: Sable has that one, and must ask only once. The game itself
- * asks from `move` alone; any other call is a ship that takes somebody along, and then its parts go with them and are in nobody's way.
+ * asks from `move` alone; any other call is a ship that takes somebody along, and then its parts go with them and are in nobody's way. Who
+ * stands on a part has gone along with it already, and nobody is taken twice.
  */
 @Mixin(Entity.class)
 abstract class EntityMixin {
@@ -31,6 +32,6 @@ abstract class EntityMixin {
 
     @WrapMethod(method = "collide")
     private Vec3 neutron$machines(Vec3 way, Operation<Vec3> blocks) {
-        return neutron$ownStep ? MachinePeople.walk((Entity) (Object) this, way, blocks::call) : blocks.call(way);
+        return neutron$ownStep ? MachinePeople.walk((Entity) (Object) this, way, blocks::call) : MachinePeople.taken((Entity) (Object) this) ? Vec3.ZERO : blocks.call(way);
     }
 }

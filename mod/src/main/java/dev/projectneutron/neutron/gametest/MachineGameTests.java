@@ -111,7 +111,8 @@ public final class MachineGameTests {
         Matrix4f[] places = foot.placesAt(machine, foot.getLevel().getGameTime());
         int part = machine.part(joint);
         Vector3f way = places[part].getTranslation(new Vector3f()).sub(places[0].getTranslation(new Vector3f()));
-        return machine.parts().get(part).axis().dot(way);
+        Machine.Part slide = machine.parts().get(part);
+        return slide.axis().dot(way) - slide.axis().dot(slide.hinge());
     }
 
     private static void near(GameTestHelper helper, Vec3 is, Vec3 must, String what) {
