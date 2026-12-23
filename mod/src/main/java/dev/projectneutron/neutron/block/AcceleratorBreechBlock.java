@@ -1,5 +1,6 @@
 package dev.projectneutron.neutron.block;
 
+import dev.projectneutron.neutron.compat.Ships;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import dev.projectneutron.neutron.sim.NativeSimBridge;
 import dev.projectneutron.neutron.sim.NeutronSimManager;
@@ -47,8 +48,8 @@ public final class AcceleratorBreechBlock extends Block {
         if (!mgr.allowPlayerInteraction(player.getUUID(), NeutronSimManager.BLOCK_INTERACT_COOLDOWN_TICKS)) {
             return InteractionResult.CONSUME;
         }
-        SubLevelAdapter.Anchor anchor = SubLevelAdapter.anchorOf(serverLevel, pos);
-        BlockPos local = anchor.localPos();
+        Ships.Spot anchor = Ships.get().spotOf(serverLevel, pos);
+        BlockPos local = anchor.block();
         int coils = countAdjacentCoils(level, anchor);
         float muzzleVel = 95.0f + coils * 18.0f;
 
@@ -69,7 +70,7 @@ public final class AcceleratorBreechBlock extends Block {
                     NativeSimBridge.SOUND_BREECH_LOCK,
                     NativeSimBridge.AUDIO_PRIORITY_P1_COMBAT,
                     1,
-                    anchor.subLevelId(),
+                    anchor.ship(),
                     local.getX() + 0.5f, local.getY() + 0.5f, local.getZ() + 0.5f,
                     1.0f, 1.0f, 0.0f, 0
                 );
@@ -95,13 +96,13 @@ public final class AcceleratorBreechBlock extends Block {
         return InteractionResult.CONSUME;
     }
 
-    private static int countAdjacentCoils(Level level, SubLevelAdapter.Anchor breech) {
+    private static int countAdjacentCoils(Level level, Ships.Spot breech) {
         int best = 0;
         for (Direction dir : Direction.values()) {
             int run = 0;
             for (int step = 1; step <= MAX_COIL_SCAN; step++) {
                 BlockState neighbor = SubLevelAdapter.getBlockState(
-                    level, breech.subLevelId(), breech.localPos().relative(dir, step)
+                    level, breech.ship(), breech.block().relative(dir, step)
                 );
                 if (neighbor.is(NeutronBlocks.ACCELERATOR_COIL.get())) {
                     run++;

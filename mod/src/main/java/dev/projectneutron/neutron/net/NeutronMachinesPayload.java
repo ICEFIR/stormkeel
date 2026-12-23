@@ -1,6 +1,6 @@
 package dev.projectneutron.neutron.net;
 
-import dev.projectneutron.neutron.NeutronMod;
+import dev.projectneutron.neutron.Neutron;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -20,7 +20,7 @@ public record NeutronMachinesPayload(int at, int of, ResourceLocation id, Files 
     /** `moves` is empty if the machine does nothing by itself. */
     public record Files(String machine, String moves) {}
 
-    public static final Type<NeutronMachinesPayload> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, "machines"));
+    public static final Type<NeutronMachinesPayload> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, "machines"));
     public static final StreamCodec<FriendlyByteBuf, NeutronMachinesPayload> STREAM_CODEC = StreamCodec.of((buf, one) -> {
         buf.writeVarInt(one.at);
         buf.writeVarInt(one.of);

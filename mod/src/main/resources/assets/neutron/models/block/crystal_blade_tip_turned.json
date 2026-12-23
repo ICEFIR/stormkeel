@@ -1,0 +1,12 @@
+{
+  "parent": "minecraft:block/block",
+  "loader": "neoforge:obj",
+  "model": "neutron:models/block/crystal_blade_tip_turned.obj",
+  "textures": {
+    "gold": "neutron:block/gold_plain",
+    "heart": "neutron:block/crystal_blade_tip",
+    "particle": "neutron:block/ceramic_plain",
+    "clear": "neutron:block/crystal_blade_tip"
+  },
+  "render_type": "minecraft:translucent"
+}

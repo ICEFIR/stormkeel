@@ -2,14 +2,17 @@ package dev.projectneutron.neutron.gametest;
 
 import com.mojang.authlib.GameProfile;
 import com.simibubi.create.AllBlocks;
-import dev.projectneutron.neutron.NeutronMod;
+import dev.projectneutron.neutron.block.Turbines;
+import dev.projectneutron.neutron.Neutron;
 import dev.projectneutron.neutron.block.BuildingBlocks;
 import dev.projectneutron.neutron.block.CrystalWindowBlock;
+import dev.projectneutron.neutron.block.CombatBlocks;
 import dev.projectneutron.neutron.block.NeutronBlocks;
 import dev.projectneutron.neutron.block.PetalGlassVeinBlock;
 import dev.projectneutron.neutron.block.SashWindowBlock;
 import dev.projectneutron.neutron.block.SlopeBlock;
 import dev.projectneutron.neutron.block.ViscousTurbineBlockEntity;
+import dev.projectneutron.neutron.compat.ShipPose;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import dev.projectneutron.neutron.net.NeutronBattleSnapshotPayload;
 import dev.projectneutron.neutron.net.NeutronBattleSnapshotPayload.DrydockHoloDto;
@@ -34,6 +37,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.gametest.framework.GameTestSequence;
 import net.minecraft.network.Connection;
 import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
@@ -53,14 +57,17 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import net.neoforged.neoforge.network.registration.NetworkRegistry;
+import org.joml.Quaterniond;
 import org.joml.Vector3d;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -73,7 +80,7 @@ import java.util.UUID;
  *
  * Each test runs in its own batch, 40 blocks up, so no other ship touches the body or takes its plot.
  */
-@GameTestHolder(NeutronMod.MOD_ID)
+@GameTestHolder(Neutron.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class SubLevelGameTests {
     /** A new body has no effective mass until its first physics step; see {@link SubLevelAdapter#applyImpulse}. */
@@ -121,7 +128,7 @@ public final class SubLevelGameTests {
             Vec3 breechNow = world(helper, level, id, breechLocal);
             Vec3 heading = world(helper, level, id, shieldLocal).subtract(breechNow);
             Vector3d velocity = RigidBodyHandle.of(ship).getLinearVelocity(new Vector3d());
-            NeutronMod.LOGGER.info(
+            Neutron.LOGGER.info(
                 "Sub-level {} after {} ticks: breech {} -> {}, heading {}, velocity {}",
                 id, DRIFT_TICKS, docked, breechNow, heading, velocity
             );
@@ -155,6 +162,44 @@ public final class SubLevelGameTests {
 
             shieldStateIsShipLocal(helper, level, shield, plotOrigin.east(SHIELD));
             staleIdsDoNotResolve(helper, level, ship, dock, row, id, breechLocal);
+        }).thenSucceed();
+    }
+
+    /** What guns ask of a ship that flies and turns: its two poses, and whether it is near. */
+    @GameTest(template = "empty", batch = "sable_poses")
+    public static void posesAndBoundsFollowAFlyingShip(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos dock = helper.absolutePos(new BlockPos(0, 40, 0));
+        ServerSubLevel ship = assembleShip(level, dock, Collections.nCopies(12, Blocks.IRON_BLOCK.defaultBlockState()));
+        BlockPos plotOrigin = ship.getPlot().getCenterBlock();
+        long id = SubLevelAdapter.anchorOf(level, plotOrigin).subLevelId();
+        Vec3 tip = new Vec3(11.9, 0.5, 0.5);
+        double mass = ship.getMassTracker().getMass();
+        double[] turned = new double[1];
+        GameTestSequence steps = helper.startSequence().thenExecuteAfter(SETTLE_TICKS, () ->
+            helper.assertTrue(SubLevelAdapter.applyImpulse(level, id, tip, new Vec3(0.0, 0.0, 2.0 * mass)), "it must turn"));
+        for (int tick = 0; tick < 12; tick++) {
+            steps.thenExecuteAfter(1, () -> {
+                SubLevelAdapter.Motion motion = SubLevelAdapter.motionOf(level, id);
+                SubLevelAdapter.Poses poses = SubLevelAdapter.posesOf(level, id);
+                helper.assertTrue(poses != null, "a loaded ship must have its poses");
+                for (double time : new double[] {0.0, 0.5, 1.0}) {
+                    Vec3 at = motion.worldAt(tip, time);
+                    ShipPose pose = ShipPose.lerp(poses.before(), poses.now(), time);
+                    assertNear(helper, "tip at " + time, pose.toWorld(tip.add(Vec3.atLowerCornerOf(plotOrigin))), at, 1.0e-6);
+                    helper.assertTrue(SubLevelAdapter.shipsNear(level, AABB.ofSize(at, 0.01, 0.01, 0.01)).contains(id), "the ship must be near its own tip at " + time);
+                }
+                assertNear(helper, "tip now", motion.worldAt(tip, 0.0), world(helper, level, id, tip), 1.0e-6);
+                helper.assertTrue(!SubLevelAdapter.shipsNear(level, AABB.ofSize(motion.worldAt(tip, 0.0).add(0.0, 40.0, 0.0), 1.0, 1.0, 1.0)).contains(id), "nothing is near 40 blocks above it");
+                turned[0] = Math.max(turned[0], poses.before().rotation().difference(poses.now().rotation(), new Quaterniond()).normalize().angle());
+            });
+        }
+        steps.thenExecute(() -> {
+            helper.assertTrue(turned[0] > 0.01, "the ship must have turned, at most " + turned[0]);
+            helper.assertTrue(SubLevelAdapter.posesOf(level, SubLevelAdapter.MAIN_WORLD_SUBLEVEL_ID) == null, "the ground is no ship");
+            AABB around = AABB.ofSize(world(helper, level, id, tip), 4.0, 4.0, 4.0);
+            SubLevelContainer.getContainer(level).removeSubLevel(ship, SubLevelRemovalReason.REMOVED);
+            helper.assertTrue(SubLevelAdapter.posesOf(level, id) == null && !SubLevelAdapter.shipsNear(level, around).contains(id), "a ship that is gone is nowhere");
         }).thenSucceed();
     }
 
@@ -289,10 +334,11 @@ public final class SubLevelGameTests {
     public static void shieldsReturnAfterRespawnFromAnotherDimension(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos dock = helper.absolutePos(new BlockPos(0, 40, 0));
-        level.setBlock(dock, NeutronBlocks.SHIELD_PROJECTOR.get().defaultBlockState(), Block.UPDATE_ALL);
+        level.setBlock(dock, CombatBlocks.SHIELD_PROJECTOR.get().defaultBlockState(), Block.UPDATE_ALL);
         use(helper, level, dock);
         ServerPlayer player = joinWithRecordedPackets(level);
         player.setPos(Vec3.atCenterOf(dock));
+        player.setRespawnPosition(level.dimension(), dock.east(2), 0.0f, true, false); // else it is the world's spawn, from where nobody sees this shield
         ClientReplay client = new ClientReplay(helper, player);
 
         helper.startSequence().thenExecuteAfter(SETTLE_TICKS, () -> {
@@ -305,6 +351,7 @@ public final class SubLevelGameTests {
             player.connection.player = level.getServer().getPlayerList().respawn(player, false, Entity.RemovalReason.KILLED);
         }).thenExecuteAfter(SETTLE_TICKS, () -> {
             client.replay();
+            helper.assertTrue(player.connection.player.position().closerThan(Vec3.atCenterOf(dock), 8.0), "they must respawn beside it, not at " + player.connection.player.position());
             helper.assertTrue(!client.domes.isEmpty(), "the shield must return after respawning beside it");
             level.getServer().getPlayerList().remove(player.connection.player);
             level.setBlock(dock, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
@@ -401,7 +448,7 @@ public final class SubLevelGameTests {
         SubLevelContainer container = SubLevelContainer.getContainer(level);
         List<BlockState> row = List.of(
             NeutronBlocks.VISCOUS_TURBINE.get().defaultBlockState(),
-            NeutronBlocks.SHIELD_PROJECTOR.get().defaultBlockState()
+            CombatBlocks.SHIELD_PROJECTOR.get().defaultBlockState()
         );
         layRow(level, dock, row);
         for (int i = 0; i < 3; i++) {
@@ -425,6 +472,7 @@ public final class SubLevelGameTests {
             helper.assertTrue(SubLevelAdapter.anchorOf(level, plotOrigin).subLevelId() == id, "a reloaded ship must keep its id");
             assertSettings(helper, level, id, "after reload");
             container.removeSubLevel(reloaded[0], SubLevelRemovalReason.REMOVED);
+            helper.assertTrue(domesOn(level, id).isEmpty() && holosOn(level, id).isEmpty(), "a ship that is gone for good must leave no shield and no hologram");
         }).thenSucceed();
     }
 
@@ -515,7 +563,7 @@ public final class SubLevelGameTests {
         ServerLevel level = helper.getLevel();
         BlockPos dock = helper.absolutePos(new BlockPos(0, 40, 0));
         for (Direction facing : Direction.Plane.HORIZONTAL) {
-            BlockState lower = BuiltInRegistries.BLOCK.get(ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, "white_ceramic_steep_slope")).defaultBlockState().setValue(SlopeBlock.FACING, facing);
+            BlockState lower = BuiltInRegistries.BLOCK.get(ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, "white_ceramic_steep_slope")).defaultBlockState().setValue(SlopeBlock.FACING, facing);
             ServerSubLevel ship = assembleShip(level, dock, List.of(lower, Blocks.STONE.defaultBlockState()));
             BlockPos at = ship.getPlot().getCenterBlock();
             helper.assertTrue(level.getBlockState(at).equals(lower), "assembling must leave a slope as it is, got " + level.getBlockState(at));
@@ -538,7 +586,7 @@ public final class SubLevelGameTests {
         ServerLevel level = helper.getLevel();
         BlockPos dock = helper.absolutePos(new BlockPos(0, 40, 0));
         List<BlockState> row = List.of(
-            NeutronBlocks.SHIELD_PROJECTOR.get().defaultBlockState(),
+            CombatBlocks.SHIELD_PROJECTOR.get().defaultBlockState(),
             NeutronBlocks.EMP_TURRET_BASE.get().defaultBlockState(),
             NeutronBlocks.VISCOUS_TURBINE.get().defaultBlockState()
         );
@@ -598,7 +646,7 @@ public final class SubLevelGameTests {
         helper.assertTrue(domes.size() == 1, "one ship shield must be tracked, got " + domes);
         NeutronShieldsPayload.Dome dome = domes.getFirst();
         assertNear(
-            helper, "shield dome", new Vec3(dome.x(), dome.y(), dome.z()), Vec3.atCenterOf(shield.localPos()), 1.0e-6
+            helper, "shield dome", dome.middle(), Vec3.atCenterOf(shield.localPos()), 1.0e-6
         );
 
         level.setBlock(plotPos, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
@@ -630,7 +678,7 @@ public final class SubLevelGameTests {
             NeutronBlocks.ACCELERATOR_BREECH.get().defaultBlockState(),
             NeutronBlocks.ACCELERATOR_COIL.get().defaultBlockState(),
             NeutronBlocks.ACCELERATOR_COIL.get().defaultBlockState(),
-            NeutronBlocks.SHIELD_PROJECTOR.get().defaultBlockState()
+            CombatBlocks.SHIELD_PROJECTOR.get().defaultBlockState()
         );
     }
 
@@ -663,7 +711,7 @@ public final class SubLevelGameTests {
     }
 
     private static List<DrydockHoloDto> holosOn(ServerLevel level, long subLevelId) {
-        return NeutronSimManager.getInstance().buildDimensionSnapshot(level.dimension(), ship -> true).drydockHolos().stream()
+        return Turbines.snapshot(level.dimension(), ship -> true).drydockHolos().stream()
             .filter(holo -> holo.subLevelId() == subLevelId)
             .toList();
     }

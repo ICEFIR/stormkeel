@@ -1,6 +1,6 @@
 package dev.projectneutron.neutron.client;
 
-import dev.projectneutron.neutron.NeutronMod;
+import dev.projectneutron.neutron.Neutron;
 import dev.projectneutron.neutron.block.NeutronBlocks;
 import dev.projectneutron.neutron.client.line.LineModel;
 import dev.projectneutron.neutron.client.mesh.KeptFaces;
@@ -29,32 +29,25 @@ import net.neoforged.neoforge.common.NeoForge;
  * Registers `NeutronClientEventDispatcher` and `NeutronClientRenderer` so dedicated servers
  * never reference or class-load `net.minecraft.client.*` classes.
  */
-@Mod(value = NeutronMod.MOD_ID, dist = Dist.CLIENT)
+@Mod(value = Neutron.MOD_ID, dist = Dist.CLIENT)
 public final class NeutronClientMod {
     public NeutronClientMod(IEventBus modEventBus) {
+        CombatClient.register(modEventBus);
         JoinedBlocks.register();
         modEventBus.addListener((ModelEvent.RegisterGeometryLoaders event) -> {
-            event.register(ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, "line"), LineModel.Loader.INSTANCE);
-            event.register(ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, "stream"), StreamModel.Loader.INSTANCE);
-            event.register(ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, "picture"), PictureModel.Loader.INSTANCE);
-            event.register(ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, "tank"), TankModel.Loader.INSTANCE);
-            event.register(ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, "sash"), SashModel.Loader.INSTANCE);
+            event.register(ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, "line"), LineModel.Loader.INSTANCE);
+            event.register(ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, "stream"), StreamModel.Loader.INSTANCE);
+            event.register(ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, "picture"), PictureModel.Loader.INSTANCE);
+            event.register(ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, "tank"), TankModel.Loader.INSTANCE);
+            event.register(ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, "sash"), SashModel.Loader.INSTANCE);
+            event.register(ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, "thin_window"), PaneModel.Loader.INSTANCE);
         });
         modEventBus.addListener(KeptFaces::onTextures);
         modEventBus.addListener((RegisterClientReloadListenersEvent event) -> event.registerReloadListener(new MachineModels()));
         modEventBus.addListener((EntityRenderersEvent.RegisterRenderers event) -> event.registerBlockEntityRenderer(NeutronBlocks.MACHINE_FOOT_ENTITY.get(), context -> new MachineRenderer()));
         modEventBus.addListener((EntityRenderersEvent.RegisterRenderers event) -> event.registerBlockEntityRenderer(NeutronBlocks.MODULE_FOOT_ENTITY.get(), context -> new WingRenderer()));
-        NeutronNetworking.registerClientHandler(NeutronClientEventDispatcher::dispatch);
         NeutronNetworking.registerSnapshotHandler(NeutronClientRenderer::applyBattleSnapshot);
-        NeutronNetworking.registerShieldsHandler(NeutronClientRenderer::applyShields);
         NeutronNetworking.registerOpenLabHandler(NeutronLabScreen::openFromPayload);
-        DeckGunRenderer.register(modEventBus);
-        NeoForge.EVENT_BUS.addListener(DeckGunRenderer::onAttackKey);
-        ShellRenderer.register(modEventBus);
-        NeutronNetworking.registerFlightsHandler(ShellRenderer::accept);
-        NeoForge.EVENT_BUS.addListener(ShellRenderer::onTick);
-        NeoForge.EVENT_BUS.addListener(ShellRenderer::onRenderLevelStage);
-        NeoForge.EVENT_BUS.addListener(ShellRenderer::onClientLoggingOut);
         NeoForge.EVENT_BUS.addListener(NeutronClientRenderer::onRenderLevelStage);
         NeoForge.EVENT_BUS.addListener(WingGhost::onRenderLevelStage);
         NeoForge.EVENT_BUS.addListener(WingGhost::onClientLoggingOut);

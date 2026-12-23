@@ -1,12 +1,14 @@
 package dev.projectneutron.neutron.block;
 
 import com.simibubi.create.content.kinetics.base.KineticBlockEntity;
+import dev.projectneutron.neutron.item.CombatItems;
 import dev.projectneutron.neutron.sim.NeutronSimManager;
 import dev.projectneutron.neutron.sim.ShieldCharge;
 import dev.projectneutron.neutron.sim.ShieldSource;
 import dev.projectneutron.neutron.sim.ShieldTuning;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
+import net.minecraft.core.component.DataComponentMap;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.level.block.state.BlockState;
 
@@ -19,12 +21,14 @@ public final class ShieldProjectorBlockEntity extends KineticBlockEntity impleme
     public static final int SHIELD_TYPES = 5;
     private static final int UNTUNED = -1;
     private static final String TAG_SHIELD_TYPE = "shield_type";
+    private static final String TAG_PEOPLE = "shield_people";
 
     private int shieldType = UNTUNED;
+    private ShieldPeople people = ShieldPeople.PLAIN;
     private final ShieldCharge charge = new ShieldCharge();
 
     public ShieldProjectorBlockEntity(BlockPos pos, BlockState state) {
-        super(NeutronBlocks.SHIELD_PROJECTOR_ENTITY.get(), pos, state);
+        super(CombatBlocks.SHIELD_PROJECTOR_ENTITY.get(), pos, state);
     }
 
     /** A projector raises its shield once it has been tuned. */
@@ -36,6 +40,38 @@ public final class ShieldProjectorBlockEntity extends KineticBlockEntity impleme
     @Override
     public int shieldType() {
         return shieldType;
+    }
+
+    @Override
+    public ShieldPeople people() {
+        return people;
+    }
+
+    public void setPeople(ShieldPeople maker) {
+        people = maker;
+        setChanged();
+        NeutronSimManager.getInstance().updateShield(this);
+    }
+
+    /** What the item in hand says becomes the block's, and the other way round. */
+    @Override
+    protected void applyImplicitComponents(DataComponentInput item) {
+        super.applyImplicitComponents(item);
+        people = item.getOrDefault(CombatItems.SHIELD_PEOPLE, ShieldPeople.PLAIN);
+    }
+
+    @Override
+    protected void collectImplicitComponents(DataComponentMap.Builder item) {
+        super.collectImplicitComponents(item);
+        if (people != ShieldPeople.PLAIN) { // else it would not stack with a new one
+            item.set(CombatItems.SHIELD_PEOPLE, people);
+        }
+    }
+
+    @Override
+    public void removeComponentsFromTag(CompoundTag tag) {
+        super.removeComponentsFromTag(tag);
+        tag.remove(TAG_PEOPLE);
     }
 
     /** Share of the power it needs, from the shaft below. */
@@ -112,6 +148,9 @@ public final class ShieldProjectorBlockEntity extends KineticBlockEntity impleme
     @Override
     protected void write(CompoundTag tag, HolderLookup.Provider registries, boolean clientPacket) {
         super.write(tag, registries, clientPacket);
+        if (people != ShieldPeople.PLAIN) {
+            tag.putString(TAG_PEOPLE, people.getSerializedName());
+        }
         if (isActive() && !clientPacket) {
             tag.putInt(TAG_SHIELD_TYPE, shieldType);
             chargeNow().save(tag);
@@ -121,6 +160,7 @@ public final class ShieldProjectorBlockEntity extends KineticBlockEntity impleme
     @Override
     protected void read(CompoundTag tag, HolderLookup.Provider registries, boolean clientPacket) {
         super.read(tag, registries, clientPacket);
+        people = ShieldPeople.CODEC.byName(tag.getString(TAG_PEOPLE), ShieldPeople.PLAIN);
         if (clientPacket) {
             return;
         }

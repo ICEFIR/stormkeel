@@ -2,7 +2,7 @@ package dev.projectneutron.neutron.gametest;
 
 import static dev.projectneutron.neutron.gametest.ModuleGameTests.whenOver;
 
-import dev.projectneutron.neutron.NeutronMod;
+import dev.projectneutron.neutron.Neutron;
 import dev.projectneutron.neutron.block.NeutronBlocks;
 import dev.projectneutron.neutron.module.Machine;
 import dev.projectneutron.neutron.module.MachineFootEntity;
@@ -20,10 +20,10 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import org.joml.Matrix4f;
 
 /** A machine on the ground runs a sequence, as the server ticks it. */
-@GameTestHolder(NeutronMod.MOD_ID)
+@GameTestHolder(Neutron.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class MachineMovesGameTests {
-    private static final ResourceLocation ID = ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, "gametest_moves");
+    private static final ResourceLocation ID = ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, "gametest_moves");
     private static final String MACHINE = """
         {"foot": [0, 0, 0], "parts": [
           {"name": "base", "parent": null, "mesh": "base", "hinge": [0, 0, 0]},

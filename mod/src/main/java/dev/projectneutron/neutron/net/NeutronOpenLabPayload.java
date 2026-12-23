@@ -1,6 +1,6 @@
 package dev.projectneutron.neutron.net;
 
-import dev.projectneutron.neutron.NeutronMod;
+import dev.projectneutron.neutron.Neutron;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
@@ -20,7 +20,7 @@ public record NeutronOpenLabPayload(
 ) implements CustomPacketPayload {
 
     public static final CustomPacketPayload.Type<NeutronOpenLabPayload> TYPE =
-        new CustomPacketPayload.Type<>(ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, "open_lab"));
+        new CustomPacketPayload.Type<>(ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, "open_lab"));
 
     public static final StreamCodec<FriendlyByteBuf, NeutronOpenLabPayload> STREAM_CODEC =
         StreamCodec.of(NeutronOpenLabPayload::encode, NeutronOpenLabPayload::decode);

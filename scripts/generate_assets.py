@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Deterministic 2D pixel texture, 3D Minecraft JSON model, and Blockbench (.bbmodel) pipeline (D-006).
 
-    python3 scripts/generate_assets.py --write                 # generate textures, models, blockstates, lang, .bbmodel, preview atlas
+    python3 scripts/generate_assets.py --write                 # generate textures, models, blockstates, lang, .bbmodel
     python3 scripts/generate_assets.py --check                 # validate all asset references, PNG dimensions, and .bbmodel JSON
     python3 scripts/generate_assets.py --quantize IN OUT --size 16  # quantize concept art onto Stormkeel's Create palette
 """
@@ -943,7 +943,6 @@ def generate_all(root: Path) -> None:
         path = mod_assets / "textures" / f"{rel}.png"
         path.parent.mkdir(parents=True, exist_ok=True)
         img.save(path)
-    write_tiling_sheet(root / "docs" / "assets" / "concept" / "faction-blocks-tiles.png")
 
     models = build_block_models()
     for name, model in models.items():
@@ -1097,8 +1096,9 @@ def check_all(root: Path) -> list[str]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--root", type=Path, default=ROOT)
-    parser.add_argument("--write", action="store_true", help="generate textures, models, blockstates, .bbmodel, and preview atlas")
+    parser.add_argument("--write", action="store_true", help="generate textures, models, blockstates, and .bbmodel")
     parser.add_argument("--check", action="store_true", help="validate all generated assets and references")
+    parser.add_argument("--tile-sheet", type=Path, metavar="OUT", help="draw every building-block tile, three by three, into one picture; it is not kept in the repository")
     parser.add_argument("--quantize", nargs=2, metavar=("IN", "OUT"), help="quantize an image onto Stormkeel's Create palette")
     parser.add_argument("--size", type=int, default=16, help="target pixel size for --quantize (default: 16)")
     args = parser.parse_args(argv)
@@ -1109,9 +1109,14 @@ def main(argv: list[str] | None = None) -> int:
         print(f"assets: quantized {args.quantize[0]} -> {args.quantize[1]} ({args.size}x{args.size})")
         return 0
 
+    if args.tile_sheet:
+        write_tiling_sheet(args.tile_sheet)
+        print(f"assets: {args.tile_sheet}")
+        return 0
+
     if args.write:
         generate_all(root)
-        print("assets: generated textures, 3D JSON models, blockstates, lang, Blockbench .bbmodel mockups, and preview atlas")
+        print("assets: generated textures, 3D JSON models, blockstates, lang and Blockbench .bbmodel mockups")
 
     if args.check or not args.write:
         errors = check_all(root)

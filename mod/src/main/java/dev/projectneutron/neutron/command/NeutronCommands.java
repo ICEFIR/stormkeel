@@ -7,7 +7,7 @@ import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import dev.projectneutron.neutron.lab.NeutronLabService;
 import dev.projectneutron.neutron.lab.PremadeShipBlueprints;
-import dev.projectneutron.neutron.compat.SubLevelAdapter;
+import dev.projectneutron.neutron.compat.Ships;
 import dev.projectneutron.neutron.sim.NativeSimBridge;
 import dev.projectneutron.neutron.sim.NeutronSimManager;
 import net.minecraft.commands.CommandSourceStack;
@@ -21,10 +21,10 @@ import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import java.util.List;
 
 /**
- * Live `/neutron` server command tree calling directly into the Rust SIMD `NativeSimBridge`.
+ * Live `/neutron` server command tree calling directly into the Rust SIMD `NativeSimBridge`. `status` and `perf` are in
+ * {@link CombatCommands}; the game puts both trees together.
  *
  * Subcommands:
- * - `/neutron status`
  * - `/neutron trade <cityIdx> <commodityIdx> <qty> <isSell>`
  * - `/neutron drydock <shipIdx> <budget>`
  * - `/neutron armor-test <materialId> <damageKind> <angleDeg> <caliberMm> <penetration> <damage> [plate] [era]`
@@ -45,7 +45,6 @@ public final class NeutronCommands {
         dispatcher.register(
             Commands.literal("neutron")
                 .requires(src -> src.hasPermission(2))
-                .then(Commands.literal("status").executes(ctx -> cmdStatus(ctx.getSource())))
                 .then(Commands.literal("lab").executes(ctx -> cmdOpenLab(ctx.getSource())))
                 .then(Commands.literal("spawn")
                     .then(Commands.argument("preset", StringArgumentType.word())
@@ -60,7 +59,6 @@ public final class NeutronCommands {
                                 StringArgumentType.getString(ctx, "preset"),
                                 IntegerArgumentType.getInteger(ctx, "empireStyle")
                             )))))
-                .then(Commands.literal("perf").executes(ctx -> cmdPerf(ctx.getSource())))
                 .then(Commands.literal("lagcomp-test")
                     .then(Commands.argument("rewindTicks", IntegerArgumentType.integer(0, 20))
                         .executes(ctx -> cmdLagCompTest(
@@ -180,30 +178,6 @@ public final class NeutronCommands {
         );
     }
 
-    private static int cmdStatus(CommandSourceStack src) {
-        NeutronSimManager mgr = NeutronSimManager.getInstance();
-        if (!mgr.isRunning()) {
-            src.sendFailure(Component.literal("[Neutron] Native Rust SIMD bridge is offline."));
-            return 0;
-        }
-        NativeSimBridge.StepSummary s = mgr.lastSummary();
-        src.sendSuccess(
-            () -> Component.literal(String.format(
-                "[Neutron] ABI v%d | tick=%d | step=%dus | missiles=%d shields=%d fluids=%d | hash=0x%016x | shed=%d",
-                s.abiVersion(),
-                mgr.currentTick(),
-                s.stepMicros(),
-                s.activeMissiles(),
-                s.activeShields(),
-                s.activeFluidVessels(),
-                s.stateHash(),
-                mgr.totalDroppedCosmeticPackets()
-            )),
-            false
-        );
-        return 1;
-    }
-
     private static int cmdOpenLab(CommandSourceStack src) {
         if (!(src.getEntity() instanceof ServerPlayer player)) {
             src.sendFailure(Component.literal("[Neutron Lab] /neutron lab must be run by an in-game player."));
@@ -252,35 +226,8 @@ public final class NeutronCommands {
         return 1;
     }
 
-    private static int cmdPerf(CommandSourceStack src) {
-        NeutronSimManager mgr = NeutronSimManager.getInstance();
-        if (!mgr.isRunning()) {
-            src.sendFailure(Component.literal("[Neutron Perf] Native Rust SIMD bridge is offline."));
-            return 0;
-        }
-        NativeSimBridge.StepSummary s = mgr.lastSummary();
-        src.sendSuccess(
-            () -> Component.literal(String.format(
-                "[Neutron Perf] ABI v%d | serverTick=%d simSteps=%d | lastStep=%dus | shieldsTracked=%d turbinesTracked=%d | blastsAtShields=%d shields=%dus (longest blast %dus) | shedCues=%d | nanSanitized=%d",
-                s.abiVersion(),
-                mgr.currentTick(),
-                mgr.totalSimSteps(),
-                s.stepMicros(),
-                mgr.trackedShieldCount(),
-                mgr.trackedTurbineCount(),
-                mgr.lastBlasts(),
-                mgr.lastShieldMicros(),
-                mgr.lastLongestBlastMicros(),
-                mgr.totalDroppedCosmeticPackets(),
-                s.nanSanitizedCount()
-            )),
-            false
-        );
-        return 1;
-    }
-
-    private static SubLevelAdapter.Anchor anchorOf(CommandSourceStack src) {
-        return SubLevelAdapter.anchorOf(src.getLevel(), BlockPos.containing(src.getPosition()));
+    private static Ships.Spot anchorOf(CommandSourceStack src) {
+        return Ships.get().spotOf(src.getLevel(), BlockPos.containing(src.getPosition()));
     }
 
     private static int cmdLagCompTest(CommandSourceStack src, int rewindTicks) {

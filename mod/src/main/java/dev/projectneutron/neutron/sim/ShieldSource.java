@@ -1,5 +1,6 @@
 package dev.projectneutron.neutron.sim;
 
+import dev.projectneutron.neutron.block.ShieldPeople;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -10,6 +11,9 @@ public interface ShieldSource {
     enum Maker { PROJECTOR, FIORWING }
 
     Maker maker();
+
+    /** Whose craft it is. It decides how the shield looks and nothing else. */
+    ShieldPeople people();
 
     /** Whether there is a shield at all, be it broken or without power. */
     boolean isActive();

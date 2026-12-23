@@ -7,7 +7,7 @@ import com.simibubi.create.content.kinetics.base.IRotate;
 import com.simibubi.create.content.kinetics.deployer.DeployerBlockEntity;
 import com.simibubi.create.content.kinetics.motor.CreativeMotorBlock;
 import com.simibubi.create.content.kinetics.motor.CreativeMotorBlockEntity;
-import dev.projectneutron.neutron.NeutronMod;
+import dev.projectneutron.neutron.Neutron;
 import dev.projectneutron.neutron.block.BuildingBlocks;
 import dev.projectneutron.neutron.block.NeutronBlocks;
 import dev.projectneutron.neutron.item.NeutronItems;
@@ -80,7 +80,7 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import org.joml.Vector3d;
 
 /** Armor plates between two edges: where they may stand, what holds them, and that they are saved, flown and taken away whole. Each test has its own place, high up. */
-@GameTestHolder(NeutronMod.MOD_ID)
+@GameTestHolder(Neutron.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class PlateGameTests {
     private static final int FALLS = 60;   // ticks after which a plate without a hold must be gone
@@ -653,7 +653,7 @@ public final class PlateGameTests {
         List<ModuleBodyEntity> bodies = bodies(level, at);
         int all = bodies.stream().mapToInt(b -> bytes(b, level)).sum(), keeper = bytes(level.getBlockEntity(kept.keeper()), level);
         int each = (all - keeper) / (bodies.size() - 1);
-        NeutronMod.LOGGER.info("A plate of {} spaces saves {} bytes: {} where it is kept, {} in each other space", bodies.size(), all, keeper, each);
+        Neutron.LOGGER.info("A plate of {} spaces saves {} bytes: {} where it is kept, {} in each other space", bodies.size(), all, keeper, each);
         helper.assertTrue(each < 260 && keeper < 600, "each space saves " + each + " bytes, the keeper " + keeper);
         for (ModuleBodyEntity body : bodies) {
             ModuleBodyEntity again = new ModuleBodyEntity(body.getBlockPos(), body.getBlockState());

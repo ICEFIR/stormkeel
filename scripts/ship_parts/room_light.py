@@ -36,13 +36,13 @@ LAMPS: dict[str, Shine] = {f"minecraft:{name}": shine for name, shine in {
     "respawn_anchor": ("charges=0", (("charges=1", 3), ("charges=2", 7), ("charges=3", 11), ("charges=4", 15))),
     "sea_pickle": ("pickles=1,waterlogged=true", (("waterlogged=false", 0), ("pickles=1", 6), ("pickles=2", 9), ("pickles=3", 12), ("pickles=4", 15)))}.items()}
 UNSURE = {"minecraft:trial_spawner", "minecraft:vault"}   # shine by what they are doing
-CLEAR = {"minecraft:glass", "neutron:honeyglass", "neutron:quenchglass", "neutron:amberglass", "neutron:clearglass", "neutron:petal_glass", "neutron:petal_glass_vein",
+CLEAR = {"minecraft:glass", "neutron:honeyglass", "neutron:quenchglass", "neutron:amberglass", "neutron:clearglass", "neutron:lantern_glass", "neutron:faeglass", "neutron:petal_glass", "neutron:petal_glass_vein",
          *(f"minecraft:{dye}_stained_glass" for dye in "white orange magenta light_blue yellow lime pink gray light_gray cyan purple blue brown green red black".split()),
          *(f"minecraft:{wax}{age}copper_grate" for wax in ("", "waxed_") for age in ("", "exposed_", "weathered_", "oxidized_"))}   # full blocks that light passes
 SHAPED = {"slab", "stairs", "upright", "steep", "shallow"}   # families whose filled sides stop light
 # What the material table does not have is told by its name, if it stands here; all else is named in the report.
 OUR_FULL = {f"neutron:{name}" for name in ("aged_bronze", "riveted_umber_bronze", "umber_bronze", "ember_plate", "rune_plate", "rune_inlay", "ember_line", "pearl", "gilded_ceramic", "vermilion_lacquer",
-                                           "night_blue", "dusk_window", "crystal_window", "teal_canvas", "ochre_canvas")}
+                                           "night_blue", "midnight_plate", "dusk_window", "crystal_window", "teal_canvas", "ochre_canvas")}
 SHAPE = re.compile(r"(?<=_)(stairs|upright_slab|slab|steep_slope|shallow_slope)$")
 FULL = re.compile(r"""minecraft:(
     .*_(planks|log|wood|hyphae|wool|concrete|concrete_powder|terracotta|ore|bricks|tiles|nylium|froglight|sandstone|copper|copper_bulb|(?<!enchanting_)table|pillar|deepslate|(?<!honey_)(?<!slime_)block)
@@ -99,7 +99,7 @@ def _alike(state: str) -> str:
 @lru_cache(maxsize=None)
 def _family(state: str) -> str:
     """`cube` for what stops all light, one of `SHAPED`, or nothing."""
-    if _parts(state)[0] in CLEAR:
+    if _parts(state)[0] in CLEAR or state.startswith("neutron:faeglass_"):
         return ""
     try:
         _, kin, s = read(_alike(state))

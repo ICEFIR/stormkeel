@@ -1,0 +1,20 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "HG",
+    "GH"
+  ],
+  "key": {
+    "H": {
+      "item": "neutron:hearth_window"
+    },
+    "G": {
+      "item": "neutron:clearglass"
+    }
+  },
+  "result": {
+    "id": "neutron:lantern_glass",
+    "count": 4
+  }
+}
