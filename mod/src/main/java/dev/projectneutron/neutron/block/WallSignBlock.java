@@ -78,6 +78,7 @@ public class WallSignBlock extends OrnamentBlock {
     protected BlockState updateShape(BlockState state, Direction direction, BlockState neighbor, LevelAccessor level, BlockPos pos, BlockPos neighborPos) {
         if (direction == state.getValue(FACING).getOpposite() && !hangs(state, level, pos)) {
             level.scheduleTick(pos, this, PATIENCE);
+            level.getChunk(pos).setUnsaved(true);   // where its wall lies in the next chunk nothing here has changed yet, and the look would be lost with the game saved now
         }
         return super.updateShape(state, direction, neighbor, level, pos, neighborPos);
     }
