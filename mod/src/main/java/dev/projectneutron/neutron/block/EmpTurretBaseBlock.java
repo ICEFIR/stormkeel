@@ -1,6 +1,6 @@
 package dev.projectneutron.neutron.block;
 
-import dev.projectneutron.neutron.compat.SubLevelAdapter;
+import dev.projectneutron.neutron.compat.Ships;
 import dev.projectneutron.neutron.sim.NativeSimBridge;
 import dev.projectneutron.neutron.sim.NeutronSimManager;
 import net.minecraft.core.BlockPos;
@@ -49,8 +49,8 @@ public final class EmpTurretBaseBlock extends Block {
             return InteractionResult.CONSUME;
         }
 
-        SubLevelAdapter.Anchor anchor = SubLevelAdapter.anchorOf(serverLevel, pos);
-        BlockPos local = anchor.localPos();
+        Ships.Spot anchor = Ships.get().spotOf(serverLevel, pos);
+        BlockPos local = anchor.block();
         int tag = mgr.nextTag();
         List<NativeSimBridge.SimEvent> events = mgr.executeCommandBatch(
             serverLevel,
@@ -60,7 +60,7 @@ public final class EmpTurretBaseBlock extends Block {
                     NativeSimBridge.SOUND_RADAR_PING,
                     NativeSimBridge.AUDIO_PRIORITY_P1_COMBAT,
                     0,
-                    anchor.subLevelId(),
+                    anchor.ship(),
                     local.getX() + 0.5f, local.getY() + 1.0f, local.getZ() + 0.5f,
                     0.95f, 1.0f, 0.0f, 0
                 );

@@ -1,6 +1,6 @@
 package dev.projectneutron.neutron.sound;
 
-import dev.projectneutron.neutron.NeutronMod;
+import dev.projectneutron.neutron.Neutron;
 import dev.projectneutron.neutron.sim.NativeSimBridge;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;
@@ -18,7 +18,7 @@ import java.util.List;
  */
 public final class NeutronSounds {
     public static final DeferredRegister<SoundEvent> SOUND_EVENTS =
-        DeferredRegister.create(Registries.SOUND_EVENT, NeutronMod.MOD_ID);
+        DeferredRegister.create(Registries.SOUND_EVENT, Neutron.MOD_ID);
 
     /** 1-indexed sound keys matching `SoundId` discriminants `1..=NativeSimBridge.SOUND_ID_MAX`. */
     public static final List<String> ORDERED_KEYS = Collections.unmodifiableList(List.of(
@@ -73,7 +73,7 @@ public final class NeutronSounds {
             BY_ID[id] = SOUND_EVENTS.register(
                 key,
                 () -> SoundEvent.createVariableRangeEvent(
-                    ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, key)
+                    ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, key)
                 )
             );
         }

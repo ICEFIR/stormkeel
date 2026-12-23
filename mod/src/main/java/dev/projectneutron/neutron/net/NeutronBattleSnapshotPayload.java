@@ -1,6 +1,6 @@
 package dev.projectneutron.neutron.net;
 
-import dev.projectneutron.neutron.NeutronMod;
+import dev.projectneutron.neutron.Neutron;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
@@ -21,7 +21,7 @@ public record NeutronBattleSnapshotPayload(
     public static final int MAX_DRYDOCK_HOLOS = 16;
 
     public static final CustomPacketPayload.Type<NeutronBattleSnapshotPayload> TYPE =
-        new CustomPacketPayload.Type<>(ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, "battle_snapshot"));
+        new CustomPacketPayload.Type<>(ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, "battle_snapshot"));
 
     public static final StreamCodec<FriendlyByteBuf, NeutronBattleSnapshotPayload> STREAM_CODEC =
         StreamCodec.of(NeutronBattleSnapshotPayload::encode, NeutronBattleSnapshotPayload::decode);
