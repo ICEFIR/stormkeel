@@ -94,8 +94,9 @@ public record Fill(long solid, long claimed, int weight) {
 
     /**
      * The one way from a clicked point to the cell that was hit: a point on a side of something solid, seen from the space's lower corner.
-     * In the plane of that side it may lie on the border of two cells or on the corner of four, and only some of them are `solid`. Then it is
-     * the first solid one, counted from the lower corner. 0 if none is.
+     * In the plane of that side it may lie on the border of two cells or on the corner of four. Then it is a solid one that is open to that
+     * side, for nobody sees a covered one; if none is, as for a click from inside, any solid one. Of several it is the first, counted from the
+     * lower corner. 0 if none is solid.
      */
     static long cell(Vec3 point, Direction side, long solid) {
         int[][] near = new int[3][];
@@ -103,17 +104,27 @@ public record Fill(long solid, long claimed, int weight) {
             double at = (float) point.get(axis);   // as the server gets it, so that a ghost never finds another cell
             near[axis.ordinal()] = axis == side.getAxis() ? new int[] {index(at - 0.01 * side.getAxisDirection().getStep())} : new int[] {index(at - BORDER), index(at + BORDER)};
         }
+        long covered = 0;
         for (int z : near[2]) {
             for (int y : near[1]) {
                 for (int x : near[0]) {
-                    long cell = 1L << x + 4 * y + 16 * z;
-                    if ((solid & cell) != 0) {
+                    long cell = bit(x, y, z);
+                    if ((solid & cell) == 0) {
+                        continue;
+                    }
+                    if ((solid & bit(x + side.getStepX(), y + side.getStepY(), z + side.getStepZ())) == 0) {
                         return cell;
                     }
+                    covered = covered == 0 ? cell : covered;
                 }
             }
         }
-        return 0;
+        return covered;
+    }
+
+    /** One cell, or 0 outside the space. */
+    private static long bit(int x, int y, int z) {
+        return (x | y | z) < 0 || x > 3 || y > 3 || z > 3 ? 0 : 1L << x + 4 * y + 16 * z;
     }
 
     private static int index(double at) {
