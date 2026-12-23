@@ -181,6 +181,9 @@
     "neutron:dark_iron_slab",
     "neutron:dark_iron_upright_slab",
     "neutron:worn_iron_slab",
-    "neutron:drive_control"
+    "neutron:drive_control",
+    "neutron:round_rim",
+    "neutron:round_steps",
+    "neutron:round_foot"
   ]
 }

@@ -16,6 +16,8 @@ import functools
 import math
 from typing import NamedTuple
 
+import pearl_tile
+
 RGB = tuple[float, float, float]
 RGBA = tuple[int, int, int, int]
 N = 16   # pixels along a side, where a tile does not say otherwise
@@ -1449,6 +1451,8 @@ TILES: dict[str, dict[str, Callable[[], Tile]]] = {
         "pearl_ladder": pearl_ladder,
         "white_ceramic": white_ceramic,
         **{f"crystal_panel_{t}": (lambda t=t: crystal_panel_hot(t)) for t in ("amber", "gold")},
+        "pearl_plain": lambda: Tile(Grid("p").rows(), {"p": rgba((0.886, 0.906, 0.961))}),   # as the pearl looks from afar
+        "pearl_tiles_plain": lambda: Tile(Grid("p").rows(), {"p": rgba(pearl_tile.GREY)}),   # and the grey pearl of a floor, without its joints
         **{f"petal_glass_{t}{end}": (lambda t=t, end=end: petal_glass(t, bool(end))) for t in PETAL for end in ("", "_glint")},
         **{f"conduit_{part}_{k}": (lambda k=k, part=part: conduit(k, part == "heart")) for part in ("crystal", "heart") for k in range(4)},
         **{f"blue_light_band_{k}": (lambda k=k: blue_light_band(k)) for k in range(6)},

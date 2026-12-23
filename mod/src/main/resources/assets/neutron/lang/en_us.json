@@ -360,5 +360,8 @@
   "block.neutron.dark_iron_slab": "Dark Iron Slab",
   "block.neutron.dark_iron_upright_slab": "Dark Iron Upright Slab",
   "block.neutron.worn_iron_slab": "Worn Iron Slab",
-  "block.neutron.drive_control": "Drive Control"
+  "block.neutron.drive_control": "Drive Control",
+  "block.neutron.round_rim": "Round Rim",
+  "block.neutron.round_steps": "Round Steps",
+  "block.neutron.round_foot": "Round Foot"
 }

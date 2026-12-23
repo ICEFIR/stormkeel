@@ -1,0 +1,10 @@
+{
+  "parent": "minecraft:block/block",
+  "loader": "neoforge:obj",
+  "model": "neutron:models/block/round_rim_12_mirrored.obj",
+  "textures": {
+    "floor": "neutron:block/pearl_tiles_plain",
+    "gold": "neutron:block/gold_plain",
+    "particle": "neutron:block/pearl_tiles_plain"
+  }
+}
