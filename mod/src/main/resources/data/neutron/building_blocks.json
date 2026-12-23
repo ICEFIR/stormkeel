@@ -1154,6 +1154,66 @@
       "tool": "pickaxe",
       "stone_tool": false
     },
+    "neutron:blue_light_band": {
+      "default": {
+        "glow": "5",
+        "up": "false",
+        "north": "false",
+        "east": "false",
+        "south": "false",
+        "west": "false",
+        "down": "true"
+      },
+      "light": {
+        "glow=0": 0,
+        "glow=1": 2,
+        "glow=2": 4,
+        "glow=3": 6,
+        "glow=4": 8,
+        "glow=5": 10
+      },
+      "tool": "pickaxe",
+      "stone_tool": false
+    },
+    "neutron:blue_light_band_half": {
+      "default": {
+        "glow": "5",
+        "face": "down",
+        "side": "north",
+        "corner": "false"
+      },
+      "light": {
+        "glow=0": 0,
+        "glow=1": 2,
+        "glow=2": 4,
+        "glow=3": 6,
+        "glow=4": 8,
+        "glow=5": 10
+      },
+      "tool": "pickaxe",
+      "stone_tool": false
+    },
+    "neutron:wide_blue_light_band": {
+      "default": {
+        "glow": "5",
+        "up": "false",
+        "north": "false",
+        "east": "false",
+        "south": "false",
+        "west": "false",
+        "down": "true"
+      },
+      "light": {
+        "glow=0": 0,
+        "glow=1": 2,
+        "glow=2": 4,
+        "glow=3": 6,
+        "glow=4": 8,
+        "glow=5": 10
+      },
+      "tool": "pickaxe",
+      "stone_tool": false
+    },
     "neutron:crystal_spire": {
       "default": {
         "facing": "up",
@@ -3353,6 +3413,39 @@
       ],
       "result": "neutron:light_band_half",
       "count": 2
+    },
+    "neutron:blue_light_band": {
+      "width": 3,
+      "grid": [
+        "neutron:white_ceramic_slab",
+        "neutron:white_ceramic_slab",
+        "neutron:white_ceramic_slab",
+        "neutron:resonant_crystal",
+        "minecraft:glowstone_dust",
+        "neutron:resonant_crystal",
+        "neutron:white_ceramic_slab",
+        "neutron:white_ceramic_slab",
+        "neutron:white_ceramic_slab"
+      ],
+      "result": "neutron:blue_light_band",
+      "count": 8
+    },
+    "neutron:blue_light_band_half": {
+      "width": 1,
+      "grid": [
+        "neutron:blue_light_band"
+      ],
+      "result": "neutron:blue_light_band_half",
+      "count": 2
+    },
+    "neutron:wide_blue_light_band": {
+      "width": 1,
+      "grid": [
+        "neutron:blue_light_band",
+        "neutron:blue_light_band"
+      ],
+      "result": "neutron:wide_blue_light_band",
+      "count": 1
     },
     "neutron:crystal_spire": {
       "width": 1,

@@ -93,6 +93,48 @@ class WingsAtRandomTest {
         }
     }
 
+    /**
+     * Turned back at any moment, also in the very one it sets out: client and server always say the same of it. A wing that is to go back to
+     * where it still is has not left, and so it is at rest.
+     */
+    @Test
+    void whoTurnsBackIsSeenAsItIs() {
+        for (boolean opening : new boolean[] {true, false}) {
+            int back = 0;
+            for (int ticks = 1; ticks < 60; ticks++) {
+                World world = new World(1);
+                BlockPos at = new BlockPos(14, 64, 2);
+                List.copyOf(world.feet.keySet()).stream().filter(other -> !other.equals(at)).forEach(world::remove);
+                Wing wing = world.feet.get(at);
+                for (int i = 0; i < 4; i++) {
+                    wing.grow(ROW, false);
+                }
+                wing.grow(TIP, false);
+                if (!opening) {
+                    world.powered.add(at);
+                    wing.signalChanged();
+                }
+                world.rest();
+                assertEquals(opening ? 0 : 1, wing.opened(0));
+                for (int turn = 0; turn < 2; turn++) {
+                    if (opening == (turn == 0)) {
+                        world.powered.add(at);
+                    } else {
+                        world.powered.remove(at);
+                    }
+                    wing.signalChanged();
+                    for (int i = 0; i < (turn == 0 ? ticks : 120); i++) {
+                        world.tick();
+                        assertEquals(wing.moving(), world.seen.get(at).moving(), (opening ? "opening" : "shutting") + ", turned back after " + ticks + " ticks");
+                    }
+                }
+                world.compare(at, 0);
+                back += wing.opened(0) == (opening ? 0 : 1) && !wing.moving() ? 1 : 0;
+            }
+            assertEquals(59, back, "every one must be back where it was");
+        }
+    }
+
     /** One wing on its way is out of sight, whatever its phase, and another grows where it wanted to go or come back to. */
     @Test
     void whatIsKeptFreeEndsWithTheSightOfTheFoot() {

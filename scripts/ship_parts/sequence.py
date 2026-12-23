@@ -8,18 +8,20 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 import json
-from math import degrees, floor
+from math import degrees, floor, inf, isfinite
 from pathlib import Path
 from typing import Any, NamedTuple
 
 import numpy as np
 
-from ship_parts.clearance import Tracks
+from ship_parts.block_mesh import BlockMesh
+from ship_parts.clearance import Presence, Track, Tracks
 from ship_parts.motion import Node, Pose, Travel, world_matrices
 
 FORMAT = 1
 TICKS = 20          # in a second
 SAME = 1e-6         # two values of a joint that differ less are one
+LIKE = 1e-4         # the same for a joint that follows another, whose corners are rounded in the part file
 CLOSE = 0.005       # blocks by which the straight pieces of `tracks` may leave the curve
 MOST = 1_000_000    # ticks, blocks or degrees: no time and no value lies further from 0
 STEEPEST = 4        # highest power of a curve
@@ -30,6 +32,10 @@ class Joint(NamedTuple):
     most: float
     turns: bool     # degrees; otherwise blocks
 
+    def holds(self, value: float) -> bool:
+        """Whether it may go there. A turn of 360 degrees or more has no end, as in the game."""
+        return self.turns and self.most - self.least >= 360 or self.least - SAME <= value <= self.most + SAME
+
 
 Joints = Mapping[str, Joint]
 
@@ -39,8 +45,61 @@ def joints_of_part(part: Mapping[str, Any]) -> dict[str, Joint]:
     return {p["name"]: Joint(*p[kind], kind == "turn") for p in part["parts"] for kind in ("turn", "slide") if kind in p and p["name"] not in part.get("geared", {})}
 
 
-def joints_of_tree(nodes: Iterable[Node], travel: Travel) -> dict[str, Joint]:
-    return {n.name: Joint(*travel[n.travel], n.slide is None) for n in nodes if n.travel}
+class Follower(NamedTuple):
+    """A joint that nothing drives: it takes its value from the one it follows, as `geared` in a part file says."""
+
+    leader: str
+    how: float | tuple[tuple[float, float], ...]    # times this, or straight between corners (value there, value here)
+    joint: Joint    # its own way
+
+    def _round(self) -> bool:
+        """Whether the corners cover a whole turn of the leader and end as they began: then they repeat."""
+        return not isinstance(self.how, (int, float)) and abs(self.how[-1][0] - self.how[0][0] - 360) < SAME and abs(self.how[-1][1] - self.how[0][1]) < SAME
+
+    def at(self, value: float) -> float:
+        if isinstance(self.how, (int, float)):
+            return value * self.how
+        first = self.how[0][0]
+        return float(np.interp(first + (value - first) % 360 if self._round() else value, *zip(*self.how)))
+
+    def steepest(self) -> float:
+        if isinstance(self.how, (int, float)):
+            return abs(self.how)
+        return max(abs((d - b) / (c - a)) for (a, b), (c, d) in zip(self.how, self.how[1:]))
+
+    def _corners(self, low: float, high: float) -> list[float]:
+        """Values of the leader strictly between two others at which this list has a corner. Where the list begins again, its first corner speaks for its last."""
+        if isinstance(self.how, (int, float)):
+            return []
+        if not self._round():
+            return [c for c, _ in self.how if low < c < high]
+        first = self.how[0][0]
+        return [v for k in range(floor((low - first) / 360), floor((high - first) / 360) + 1) for c, _ in self.how[:-1] if low < (v := c + 360 * k) < high]
+
+    def over(self, low: float, high: float) -> tuple[float, float]:
+        """Least and greatest value while the leader goes from one to the other."""
+        values = [self.at(v) for v in (low, *self._corners(low, high), high)]
+        return min(values), max(values)
+
+    def track(self, leader: Track) -> Track:
+        """This joint's corners from those of its leader, with one more wherever the leader passes a corner of the list. Times always rise."""
+        out = [(leader[0][0], self.at(leader[0][1]))]
+        for (t, v), (u, w) in zip(leader, leader[1:]):
+            for c in sorted(self._corners(min(v, w), max(v, w)), reverse=w < v):
+                if out[-1][0] < (when := t + (u - t) * (c - v) / (w - v)) < u:      # else it lies on a corner of the leader but for the last digit
+                    out.append((when, self.at(c)))
+            out.append((u, self.at(w)))
+        return out
+
+
+def followers_of_part(part: Mapping[str, Any]) -> dict[str, Follower]:
+    """The joints that follow another one, from the same file."""
+    ways = {p["name"]: Joint(*p[kind], kind == "turn") for p in part["parts"] for kind in ("turn", "slide") if kind in p}
+    return {k: Follower(leader, how if isinstance(how, (int, float)) else tuple(map(tuple, how)), ways[k]) for k, (leader, how) in part.get("geared", {}).items()}
+
+
+def joints_of_tree(nodes: Iterable[Node], travel: Travel, followers: Iterable[str] = ()) -> dict[str, Joint]:
+    return {n.name: Joint(*travel[n.travel], n.slide is None) for n in nodes if n.travel and n.name not in followers}
 
 
 class Curve(NamedTuple):
@@ -118,6 +177,7 @@ class Sequence:
     loop: bool          # begins again at its end
     start: Pose         # of every joint, before the first tick
     turning: frozenset[str]     # the joints that turn; the others slide
+    followers: Mapping[str, Follower]   # leaders first
 
     def _own(self, clock: float) -> float:
         """The clock brought between 0 and the end, or into its round."""
@@ -130,13 +190,19 @@ class Sequence:
                 out[m.joint] = m.at(clock)
         return out
 
+    def _whole(self, pose: Pose) -> Pose:
+        """With the joints that follow others."""
+        for k, f in self.followers.items():
+            pose[k] = f.at(pose[f.leader])
+        return pose
+
     def pose(self, clock: float) -> Pose:
         """Every joint's value when the machine's clock stands at `clock` ticks, whole or not. In a loop the clock runs on over the rounds."""
-        return self._pose(self._own(clock))
+        return self._whole(self._pose(self._own(clock)))
 
     def end(self) -> Pose:
         """The pose at the very end, in a loop before it begins again."""
-        return self._pose(self.length)
+        return self._whole(self._pose(self.length))
 
     def step(self, clock: float) -> Step | None:
         """The step that began last; of two that begin together, the one further down in the file."""
@@ -158,30 +224,46 @@ class Sequence:
 
         No joint by itself takes anything further than `close` blocks from its curve. For a joint that turns this needs `reach`: how far,
         in blocks, the outermost corner of all that rides on it lies from its axis. Where several joints carry one another, their errors add up.
+
+        Whenever a carried thing comes, changes hands or goes, every joint has a corner with its exact value. So no time of `loads` falls
+        between two looks, and a thing lies in the new hand as it lay in the old one.
         """
         if not 0 < close < MOST:
             raise ValueError(f"close: {close!r} is not a distance")
-        out: Tracks = {joint: [(0.0, v)] for joint, v in self.start.items()}
-        for m in self.moves:
-            corners, may = out[m.joint], close
-            if m.joint in self.turning:
-                if not 0 < (far := (reach or {}).get(m.joint, 0)) < MOST:
-                    raise ValueError(f'"{m.joint}" turns: say in `reach` how many blocks its outermost corner lies from its axis')
+
+        def allowed(joint: str, turns: bool) -> float:
+            """In the joint's own unit, for itself and for all that follow it."""
+            may = close
+            if turns:
+                if not 0 < (far := (reach or {}).get(joint, 0)) < MOST:
+                    raise ValueError(f'"{joint}" turns: say in `reach` how many blocks its outermost corner lies from its axis')
                 may = degrees(close / far)
+            return min([may, *(allowed(k, f.joint.turns) / f.steepest() for k, f in self.followers.items() if f.leader == joint and f.steepest())])
+
+        out: Tracks = {joint: [(0.0, v)] for joint, v in self.start.items()}
+        moving = {m.joint for m in self.moves}
+        hands = {float(ride.at) for rides in self.carried.values() for ride in rides}
+        limits = {joint: allowed(joint, joint in self.turning) for joint in moving}
+        for m in self.moves:
+            corners, may = out[m.joint], limits[m.joint]
             if m.start > corners[-1][0]:
                 corners.append((float(m.start), m.was))
-            ends = [0.0, *([m.shape.bend] if m.shape.bend else []), 1.0]
+            ends = sorted({float(m.start), float(m.end), *(k for k in hands if m.start < k < m.end), *([m.start + m.shape.bend * m.length] if m.shape.bend else [])})
             left = list(zip(ends, ends[1:]))[::-1]
             while left:     # where the slope only grows or only falls, a chord is off by at most a quarter of its length times the change of slope
                 a, b = left.pop()
-                if abs(m.to - m.was) * (b - a) / 4 * abs(m.shape.slope(b) - m.shape.slope(a)) > may:
+                if abs(m.to - m.was) * (b - a) / m.length / 4 * abs(m.shape.slope((b - m.start) / m.length) - m.shape.slope((a - m.start) / m.length)) > may:
                     left += [((a + b) / 2, b), (a, (a + b) / 2)]
                 else:
-                    at = m.start + b * m.length
-                    corners.append((at, m.at(at)))
+                    corners.append((b, m.at(b)))
         for corners in out.values():
             if corners[-1][0] < self.length:
                 corners.append((float(self.length), corners[-1][1]))
+            stands = hands - {at for at, _ in corners}      # in every move they are there already
+            corners += [(at, float(np.interp(at, *zip(*corners)))) for at in stands]
+            corners.sort()
+        for k, f in self.followers.items():
+            out[k] = f.track(out[f.leader])
         return out
 
     def ridden(self, thing: str, nodes: list[Node], clock: float) -> np.ndarray | None:
@@ -199,6 +281,29 @@ class Sequence:
             if after is None or clock < after.at:
                 break
         return way
+
+    def loads(self, thing: str, mesh: BlockMesh, nodes: list[Node]) -> tuple[dict[str, BlockMesh], list[Node], Presence]:
+        """A carried thing for the contact check: one part for each carrier, that rides on it exactly and is there only for its time. Add the
+        meshes and nodes to those of the machine, and give the times to `check_motion` as `there`, to `check_held` through `absent`.
+
+        `mesh` is the thing where it lies in the ship when it first appears. The parts are called "shell 1 on ladle", "shell 2 on chain".
+        The check compares no parts without a joint between them. So a thing is never held against the carrier it rides on just then, only
+        against the one before and the one after."""
+        meshes, parts, there = {}, [], {}
+        here = self.carried[thing]
+        for i, (ride, after) in enumerate(zip(here, [*here[1:], None])):
+            if not ride.by:
+                break
+            name = f"{thing} {i + 1} on {ride.by}"
+            if name in {n.name for n in nodes}:
+                raise ValueError(f'there is a part "{name}" already')
+            way = self.ridden(thing, nodes, ride.at)
+            local = np.linalg.inv(world_matrices(nodes, self.pose(ride.at))[ride.by]) @ way
+            step = -1 if np.linalg.det(local[:3, :3]) < 0 else 1      # a mirrored carrier: the faces must look outward in its own space
+            meshes[name] = mesh.mapped(lambda g, m=local, step=step: (g @ m[:3, :3].T + m[:3, 3])[..., ::step, :])
+            parts.append(Node(name, parent=ride.by, mesh=name))
+            there[name] = [(float(ride.at), inf if after is None else float(after.at))]
+        return meshes, parts, there
 
 
 class Need(NamedTuple):
@@ -272,7 +377,7 @@ class _Reader:
         if type(v) not in (int, float) or not -MOST <= v <= MOST:      # a comparison with NaN is false
             self.fault(where, f"{_short(v)} is not a number from -{MOST} to {MOST}")
             return 0.0
-        if (j := self.joints.get(joint)) and not j.least - SAME <= v <= j.most + SAME:
+        if (j := self.joints.get(joint)) and not j.holds(v):
             self.fault(where, f'"{joint}" goes to {v:g}, but its way is {j.least:g} to {j.most:g}')
         return float(v)
 
@@ -354,11 +459,21 @@ class _Reader:
             for m in seq.moves:
                 if s.wait and m.start < s.start < m.end:
                     self.fault(where, f'"{m.joint}" is under way at tick {s.start}, where the clock waits for "{s.wait}"')
+        low, high = dict(seq.start), dict(seq.start)
+        for m in seq.moves:
+            low[m.joint], high[m.joint] = min(low[m.joint], m.was, m.to), max(high[m.joint], m.was, m.to)
+        for k, f in seq.followers.items():
+            low[k], high[k] = f.over(low[f.leader], high[f.leader])
+            for v in (low[k], high[k]):
+                if not f.joint.holds(v):
+                    self.fault(where, f'"{k}" follows "{f.leader}" to {v:g}, but its way is {f.joint.least:g} to {f.joint.most:g}')
         if seq.loop:
-            for k, end in seq.end().items():
-                off = end - seq.start[k]
-                if abs((off + 180) % 360 - 180 if k in seq.turning else off) > SAME:
-                    self.fault(where, f'the loop does not close: "{k}" begins at {seq.start[k]:g} and ends at {end:g}')
+            begins, ends = seq._whole(dict(seq.start)), seq.end()
+            for k, end in ends.items():
+                off = end - begins[k]
+                turns = seq.followers[k].joint.turns if k in seq.followers else k in seq.turning
+                if abs((off + 180) % 360 - 180 if turns else off) > (LIKE if k in seq.followers else SAME):
+                    self.fault(where, f'the loop does not close: "{k}" begins at {begins[k]:g} and ends at {end:g}')
             if any(s.wait for s in seq.steps) or any(m.server for m in seq.marks) or seq.carried:
                 self.fault(where, "a loop cannot wait, carry a thing or have marks for the server")
 
@@ -383,14 +498,16 @@ class _Reader:
         return tuple(out)
 
 
-def read(data: Mapping[str, Any] | str | Path, joints: Joints, nodes: Iterable[str] = ()) -> Machine:
-    """The machine of a sequence file, or of what is in it. `joints` are what may be driven, `nodes` the other parts that may carry a mark or a thing."""
+def read(data: Mapping[str, Any] | str | Path, joints: Joints, nodes: Iterable[str] = (), followers: Mapping[str, Follower] | None = None) -> Machine:
+    """The machine of a sequence file, or of what is in it. `joints` are what may be driven, `nodes` the other parts that may carry a mark or a thing,
+    `followers` the joints that others take along."""
+    followers = _ordered(followers or {}, joints)
     if isinstance(data, (str, Path)):
         try:
             data = json.loads(Path(data).read_text(), object_pairs_hook=_once)
         except (ValueError, RecursionError) as e:
             raise ValueError(f"file: cannot be read: {e}") from None
-    r = _Reader(joints, nodes)
+    r = _Reader(joints, [*nodes, *followers])
     if r.fields("file", data, {"format", "machine", "rest", "sequences"}, {"needs"}) and not (type(data["format"]) is int and data["format"] == FORMAT):
         r.fault("file", f'format is {_short(data["format"])}, but this reads format {FORMAT}')
     if r.faults:
@@ -433,18 +550,18 @@ def read(data: Mapping[str, Any] | str | Path, joints: Joints, nodes: Iterable[s
             if before not in rows or before in (*asked, key):
                 r.fault(where, f'cannot come after "{before}"')
             elif first := build(before, (*asked, key)):
-                start = first.pose(next((x.start for x in first.steps if x.wait == key), 0)) if key in hosts else first.end()
+                start = first._pose(next((x.start for x in first.steps if x.wait == key), 0) if key in hosts else first.length)
         length = r.tick(f"{where}, length", s["length"], 1)
         steps, moves, marks = r.steps(where, r.rows(f"{where}, steps", s["steps"]), length)
         for k in sorted({m.joint for m in moves} - rest.keys()):
             r.fault(where, f'"{k}" moves, but "rest" does not say where it stands')
         carried = {thing: r.rides(f'{where}, "{thing}"', v, length) for thing, v in r.table(f"{where}, carried", s.get("carried", {})).items() if r.text(f"{where}, carried", thing)}
         seq = Sequence(key, length, tuple(steps), tuple(m for m in moves if m.joint in rest), tuple(marks), carried, r.yes(f"{where}, loop", s.get("loop", False)), start,
-                       frozenset(k for k in rest if joints[k].turns))
+                       frozenset(k for k in rest if joints[k].turns), {k: f for k, f in followers.items() if _root(followers, k) in rest})
         done[key] = seq
         r.joined(where, seq)
         r.needed(where, seq, needs)
-        for k, v in seq.end().items() if key in hosts else ():
+        for k, v in seq._pose(length).items() if key in hosts else ():
             if abs(v - start[k]) > SAME:
                 r.fault(where, f'"{hosts[key][0]}" waits for it and goes on from its own pose, but "{k}" ends at {v:g} and began at {start[k]:g}')
         return seq
@@ -464,6 +581,33 @@ def read(data: Mapping[str, Any] | str | Path, joints: Joints, nodes: Iterable[s
     if r.faults:
         raise ValueError("\n".join(dict.fromkeys(r.faults)))
     return Machine(name, rest, done, tuple(needs))
+
+
+def _root(followers: Mapping[str, Follower], name: str) -> str:
+    while name in followers:
+        name = followers[name].leader
+    return name
+
+
+def _ordered(followers: Mapping[str, Follower], joints: Joints) -> dict[str, Follower]:
+    """Leaders before those who follow them."""
+    out: dict[str, Follower] = {}
+    for k, f in followers.items():
+        if k in joints:
+            raise ValueError(f'"{k}" follows "{f.leader}", so it cannot be driven too')
+        numbers = [f.how] if isinstance(f.how, (int, float)) else [v for c in f.how for v in c]
+        if not all(map(isfinite, numbers)) or not isinstance(f.how, (int, float)) and (len(f.how) < 2 or any(b[0] <= a[0] for a, b in zip(f.how, f.how[1:]))):
+            raise ValueError(f'"{k}" follows "{f.leader}" by neither a number nor corners with rising values')
+        way, up = [k], f.leader
+        while up in followers and up not in out:
+            if up in way:
+                raise ValueError(f'"{k}" follows itself')
+            way.append(up)
+            up = followers[up].leader
+        if up not in joints and up not in out:
+            raise ValueError(f'"{way[-1]}" follows "{up}", which is no joint')
+        out |= {n: followers[n] for n in reversed(way)}
+    return out
 
 
 def _short(v: Any) -> str:
