@@ -1,0 +1,8 @@
+{
+  "parent": "minecraft:block/outer_stairs",
+  "textures": {
+    "bottom": "neutron:block/umber_bronze",
+    "side": "neutron:block/umber_bronze",
+    "top": "neutron:block/umber_bronze"
+  }
+}
