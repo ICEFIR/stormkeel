@@ -106,6 +106,18 @@ def forge(blocks) -> None:
             blocks.cells[at] = b._replace(kind=FORGE[b.kind])
 
 
+def uneven(barrel, sections: list) -> None:
+    """Lets the colours of heat and soot along a barrel begin a block or two sooner on one of its long plates than on the next, so that no
+    straight line runs round it. `sections`: spans of the barrel with their kinds, on its own grid."""
+    colour = {x: kind for (a, b), kind in sections for x in range(a, b) if kind.startswith("forged_steel")}
+    for (x, y, z), b in list(barrel.cells.items()):
+        if b.kind.startswith("forged_steel"):
+            across, high = abs(y + 0.5), abs(z + 0.5)
+            plate = int(min(across, high)) + 7 * (across > high) + 13 * (y < 0) + 29 * (z < 0)
+            shift = (0, 1, -1, 2, -2)[plate * 11 % 5]
+            barrel.cells[x, y, z] = b._replace(kind=colour.get(x + shift, b.kind))
+
+
 def planks(blocks, long: int = 9, least: int = 3) -> None:
     """Turns the brass and the steel of a hull into planks that lie level; their ends are staggered from row to row. Brass frames and bosses, which
     are shorter than `least`, stay as they are."""

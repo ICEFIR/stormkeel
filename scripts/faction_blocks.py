@@ -801,7 +801,7 @@ def fishing_net_float() -> Tile:
 
 STEEL = (0.318, 0.325, 0.345)
 # What heat does to bright steel, in steps small enough to run into each other: soot at the muzzle, straw, violet and blue where the charge burns.
-TEMPER = {"black": (0.205, 0.205, 0.213), "soot": (0.243, 0.246, 0.258), "smoke": (0.281, 0.286, 0.302), "plain": STEEL,
+TEMPER = {"black": (0.236, 0.238, 0.248), "soot": (0.264, 0.268, 0.281), "smoke": (0.291, 0.297, 0.313), "plain": STEEL,
           "warm": (0.332, 0.320, 0.315), "straw": (0.342, 0.308, 0.270), "violet": (0.292, 0.268, 0.300), "dusk": (0.250, 0.262, 0.330), "blue": (0.212, 0.245, 0.340)}
 CREST = 4   # blocks across the cog set into a breech
 

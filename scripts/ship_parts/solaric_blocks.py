@@ -15,6 +15,7 @@ SOLARIC = {
     "amber": Kind("amber", "neutron:brass_window"),
     "enamel": Kind("enamel", "minecraft:red_concrete"),   # painted spokes
     "clear_glass": Kind("clear_glass", "minecraft:glass"),
+    "sticker": Kind("sticker", "create:sticker[facing=up]"),   # lets go of its load at a pulse of redstone
     "slate": Kind("slate", "minecraft:deepslate_bricks"),   # behind dark machinery
     "dial": Kind("dial", "minecraft:smooth_quartz"),
 }
