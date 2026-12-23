@@ -1,4 +1,5 @@
-"""Plates stretched between two ends, by the same calculation as in the game (`Plate`, `Plates` and `Solid` of the mod's trial).
+"""Plates stretched between two ends, by the same rules as in the game (`Plate`, `Plates` and `PlateSolid` of the mod).
+`tests/plate_rules.json` holds cases that both have to answer alike.
 
 A plate has three or four corners. The first two are one end and the last two, or the last one, the other; each end must rest on
 a block or on a plate. The corners are its inner side, and its outer side lies `thick` above it. Corners run against the clock
@@ -13,9 +14,11 @@ from itertools import product
 import numpy as np
 
 LONGEST, WIDEST, SHARPEST = 16.0, 8.0, 75.0   # blocks, blocks and degrees along a fold
+DIAGONAL = float(np.hypot(LONGEST, WIDEST))
 THICK = 0.5            # of a plate that names no other; the game has quarters of a block
 SHARP = -0.75          # two plates that turn further from each other than this do not close
 FLAT, PLAY, TOUCH = 1 / 32, 0.03, 0.07        # off a plane, into a block, from what holds it
+FINE = 65536           # parts of a block in which the game keeps a corner
 
 
 def _key(p: np.ndarray) -> tuple[int, ...]:
@@ -36,7 +39,7 @@ class Plate:
     outer: np.ndarray = field(init=False)
 
     def __post_init__(self) -> None:
-        self.inner = np.asarray(self.inner, float)
+        self.inner = np.rint(np.asarray(self.inner, float) * FINE) / FINE
         self.outer = self.inner
 
     def faces(self) -> list[tuple[int, ...]]:
@@ -55,6 +58,55 @@ class Plate:
     def fold(self) -> float:
         n = self.normals()
         return 0.0 if len(n) < 2 else float(np.degrees(np.arccos(np.clip(n[0] @ n[1], -1, 1))))
+
+    def wrong(self) -> str:
+        """Which rule its shape breaks, by the name the game has for it, or nothing. What passes is a convex piece of bounded size that
+        fills at least one cell."""
+        c, n = self.inner, len(self.inner)
+        if not np.isfinite(c).all():
+            return "too_large"
+        way = np.roll(c, -1, 0) - c
+        side = np.linalg.norm(way, axis=1)
+        between = np.linalg.norm(c[:, None] - c[None], axis=2).max() * LONGEST / DIAGONAL
+        far = np.linalg.norm(np.cross(c[None] - c[:, None], way[:, None]), axis=2).max(1)   # of the corners from each side, times its length
+        across = np.divide(far, side, out=np.full(n, np.inf), where=side > 0).min()
+        if max(side.max(), between) > LONGEST + 1e-6 or across > WIDEST + 1e-6:
+            return "too_large"
+        if self.area() < 0.1:
+            return "too_small"
+        up = np.cross(c[2] - c[0], c[-1] - c[1])
+        up = up / max(np.linalg.norm(up), 1e-300)
+        if (np.cross(way, np.roll(way, -1, 0)) @ up <= 1e-3).any():
+            return "crossed"
+        if self.fold() > SHARPEST:
+            return "too_twisted"
+        return "" if self._fills() else "too_small"
+
+    def _fills(self) -> bool:
+        """Whether it holds the middle of any of the cells, four to a block each way, by which the game knows where it is."""
+        alone = Plate(self.inner, self.look, thick=self.thick)
+        meet([alone])
+        for solid in alone.solids():
+            every, (sides, at, _) = np.concatenate(solid), _planes(*solid)
+            grid = np.meshgrid(*(np.arange(np.floor(4 * a), np.floor(4 * b) + 1) / 4 + 0.125 for a, b in zip(every.min(0), every.max(0))), indexing="ij")
+            if (np.stack([g.ravel() for g in grid], 1) @ sides.T <= at + 0.02).all(1).any():
+                return True
+        return False
+
+    def cuts(self, other: "Plate", play: float = 2 * PLAY) -> bool:
+        """Whether both would be in the same place. Along a common stretch of edge two flat pieces are a seam, however they lean, unless
+        both go the same way from it. With only a corner in common they may cut a little, for the plates between them may still be to come."""
+        a, b = self, other
+        if {_key(c) for c in a.inner} & {_key(c) for c in b.inner}:
+            a, b = (Plate(p.inner, p.look, thick=p.thick) for p in (a, b))
+            meet([a, b])
+            play = max(play, 0.6 * min(a.thick, b.thick))
+        for p in a.solids():
+            for q in b.solids():
+                seam = _seam(p[0], q[0])
+                if not seam if seam is not None else _cut(p, *_planes(*q)[::2], np.concatenate(q)[None], play).any():
+                    return True
+        return False
 
     def area(self) -> float:
         return sum(float(np.linalg.norm(np.cross(self.inner[f[i - 1]] - self.inner[f[0]], self.inner[f[i]] - self.inner[f[0]]))) / 2 for f in self.faces() for i in range(2, len(f)))
@@ -91,6 +143,27 @@ def meet(plates: list[Plate]) -> None:
             far = np.linalg.norm(rise)
             outer.append(c + (rise * 3 * p.thick / far if far > 3 * p.thick else rise))
         p.outer = np.array(outer)
+
+
+def _seam(p: np.ndarray, q: np.ndarray) -> bool | None:
+    """Nothing if two flat pieces have no stretch of edge in common; else whether they go different ways from it."""
+    def inward(c: np.ndarray, k: int) -> np.ndarray:
+        way = np.cross(_normal(c), c[(k + 1) % len(c)] - c[k])
+        return way / np.linalg.norm(way)
+
+    seam = None
+    for i in range(len(p)):
+        way = p[(i + 1) % len(p)] - p[i]
+        long = np.linalg.norm(way)
+        way = way / long
+        for k in range(len(q)):
+            ends = q[[k, (k + 1) % len(q)]] - p[i]
+            along = ends @ way
+            if (np.linalg.norm(np.cross(ends, way), axis=1) < FLAT).all() and min(along.max(), long) - max(along.min(), 0) > 0.1:
+                if inward(p, i) @ inward(q, k) > -SHARP:
+                    return False
+                seam = True
+    return seam
 
 
 def _planes(inner: np.ndarray, outer: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -142,13 +215,9 @@ def faults(plates: list[Plate], boxes: dict[tuple[int, int, int], list[np.ndarra
 
     for i, p in enumerate(plates):
         name, c = f"{p.part} at {', '.join(f'{v:g}' for v in p.inner.mean(0).round(1))}", p.inner
-        sides = np.linalg.norm(np.roll(c, -1, 0) - c, axis=1)
-        if sides.max() > LONGEST + 1e-6 or min(sides[0], sides[-1]) > WIDEST + 1e-6:
-            out.append(f"{name} is too large: {sides.max():.1f} by {min(sides[0], sides[-1]):.1f}")
-        if p.area() < 0.1:
-            out.append(f"{name} is too small")
-        if p.fold() > SHARPEST:
-            out.append(f"{name} is twisted too far")
+        if wrong := p.wrong():
+            out.append(f"{name} is {wrong.replace('_', ' ')}")
+            continue
         ends = p.ends()
         if not all(firm(e) or on_plate(i, e) for e in ends):
             out.append(f"{name} hangs free at one end")
@@ -164,9 +233,7 @@ def faults(plates: list[Plate], boxes: dict[tuple[int, int, int], list[np.ndarra
                 eight = np.array([[b[k][a] for a, k in enumerate(way)] for b in boxes[cell] for way in product((0, 1), repeat=3)]).reshape(-1, 8, 3)
                 if _cut(solid, box_axes, box_axes, eight, PLAY).any():
                     out.append(f"{name} cuts into the block at {cell}")
-            for j in near:
-                if j > i and j not in links[i] and any(_cut(solid, _planes(*o)[0], _planes(*o)[2], np.concatenate(o)[None], 2 * PLAY).any() for o in plates[j].solids()):
-                    out.append(f"{name} cuts into {plates[j].part}")
+        out += [f"{name} cuts into {plates[j].part}" for j in near if j > i and p.cuts(plates[j])]
     todo = list(held)
     while todo:
         for j in links[todo.pop()] - held:

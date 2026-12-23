@@ -1,6 +1,7 @@
 """Plates stretched between two ends."""
 from __future__ import annotations
 
+import json
 import sys
 import unittest
 from pathlib import Path
@@ -14,6 +15,36 @@ from ship_parts.plates import THICK, Plate, faults, loose, meet, stand_ins
 
 def cube(*at: int) -> dict:
     return {at: [(np.array(at, float), np.array(at, float) + 1)]}
+
+
+RULES = json.loads((Path(__file__).with_name("plate_rules.json")).read_text(encoding="utf-8"))   # the game's own test answers the same cases
+
+
+def placed(corners: list, thick: float) -> Plate:
+    """From the game's axes, where height comes second and south is up the page."""
+    p = Plate([(x, -z, y) for x, y, z in corners], "w", thick=thick)
+    meet([p])
+    return p
+
+
+class RuleTests(unittest.TestCase):
+    def test_every_shape_is_refused_or_not_as_in_the_game(self) -> None:
+        for case in RULES["shapes"]:
+            with self.subTest(case["name"]):
+                self.assertEqual(placed(case["corners"], case.get("thick", THICK)).wrong(), case["refused"])
+        self.assertEqual(Plate([(0, 0, 0), (4, 0, 0), (4, float("nan"), 0), (0, 4, 0)], "w").wrong(), "too_large")
+
+    def test_two_plates_are_in_one_place_or_not_as_in_the_game(self) -> None:
+        for case in RULES["pairs"]:
+            for thick in case["thick"]:
+                with self.subTest(case["name"], thick=thick):
+                    one, two = placed(RULES["first"], thick), placed(case["second"], thick)
+                    self.assertEqual((one.cuts(two), two.cuts(one)), (case["same_place"],) * 2)
+
+    def test_a_shared_corner_hides_no_overlap(self) -> None:
+        plates = [placed(RULES["first"], THICK), placed(next(c["second"] for c in RULES["pairs"] if "across" in c["name"]), THICK)]
+        meet(plates)
+        self.assertTrue(any("cuts into" in f for f in faults(plates, {})))
 
 
 class PlateTests(unittest.TestCase):
