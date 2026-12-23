@@ -30,6 +30,9 @@ abstract class WorldOpenFlowsMixin {
         NeutronSimManager.Refused refused = NeutronSimManager.check(world);
         if (refused != null) {
             Neutron.LOGGER.error("World {} is not opened", world.getLevelId(), refused);
+            if (Boolean.getBoolean("neutron.endIfRefused")) {
+                System.exit(1); // nobody sits before the screen; an error thrown here the game takes for a broken resource pack, and goes on
+            }
             Component message = Component.translatable("neutron.world_refused.message", refused.fileIn(minecraft.gameDirectory.toPath()), refused.reason.text());
             minecraft.setScreen(new AlertScreen(back, Component.translatable("neutron.world_refused.title"), message));
             info.cancel();
