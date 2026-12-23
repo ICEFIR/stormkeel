@@ -1,29 +1,41 @@
 package dev.projectneutron.neutron.client;
 
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonParser;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.BitSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.function.BiFunction;
-import java.util.stream.IntStream;
+import java.util.concurrent.atomic.AtomicReferenceArray;
 import net.minecraft.core.Direction;
+import org.jetbrains.annotations.Nullable;
 import org.joml.Vector3f;
 
 /**
- * Where the flat sides of a block end, and where they run on into blocks around it: the rule behind {@link RimModel}, for any shape made of
- * flat sides. An edge stays open if a side of a neighbour of the same kind goes on in the same plane, and nothing of that kind stands before it.
- * The same holds for each quarter of a side, so a rim also runs along the foot of what stands on a part of it, as on the tread of stairs.
+ * Where the flat sides of a block have a rim: the rule behind {@link RimModel}, for any shape made of flat sides.
+ *
+ * <p>A side is looked at pixel by pixel, 32 to a block, with a few more round it. On each of them its surface goes on if some side of the block
+ * or of a neighbour with the same rim lies there in the same plane, and none of their metal lies on top. A rim lies on every pixel of the side
+ * from which it is less than two pixels to one where the surface does not go on. Nothing but the outlines of the shapes is asked.
+ *
+ * <p>The rim is drawn with stamps from a sheet, so that it can lie on the same corners as the side itself. `plate_rims.py` draws them and lists
+ * in `rim_stamps.json` for which places without surface each one stands.
  */
 final class Rims {
-    /** Sides of a tile, as one looks at it from outside. */
-    static final int UP = 0, RIGHT = 1, DOWN = 2, LEFT = 3;
-    /** First tile of each kind in the sheet of 16 by 16; `faction_blocks.rim_sheet` draws them in the same order. */
-    static final int CORNERS = 36, WHOLE = 72, SLANTS = 87, HALVES = 168;
+    /** Pixels of a side, those that count round it, and both together. A row of them fits into a long. */
+    static final int SIZE = 32, DEEP = 2, GRID = SIZE + 2 * DEEP;
     /** Places around a block, itself in the middle. */
     static final int AROUND = 27, SELF = 13;
-    private static final float NEAR = 0.02f, FLAT = 1e-3f;
+    private static final long ALL = (1L << GRID) - 1, OWN = (1L << SIZE) - 1 << DEEP;
+    private static final float ABOVE = 0.01f, FLAT = 1e-3f, TINY = 1e-4f;
 
     /** One flat side by its corners, counterclockwise from outside, each once. */
     record Side(Direction face, List<Vector3f> corners, Vector3f normal) {
@@ -40,47 +52,42 @@ final class Rims {
             }
             return new Side(face, List.copyOf(corners), normal.normalize());
         }
+    }
 
-        /** 1 if this side goes on under the point in the same plane, -1 if it lies against it from the front, else 0. */
-        int at(Vector3f point, Vector3f facing) {
-            float turn = normal.dot(facing);
-            if (Math.abs(turn) < 1 - FLAT || Math.abs(new Vector3f(point).sub(corners.getFirst()).dot(normal)) > FLAT) {
-                return 0;
-            }
-            return !around(point) ? 0 : turn > 0 ? 1 : -1;
-        }
-
-        /** Whether a point of its plane lies within its corners. */
-        private boolean around(Vector3f point) {
-            for (int i = 0; i < corners.size(); i++) {
-                Vector3f from = corners.get(i), along = new Vector3f(corners.get((i + 1) % corners.size())).sub(from);
-                if (along.cross(new Vector3f(point).sub(from)).dot(normal) < 0) {
-                    return false;
-                }
-            }
-            return true;
+    /** The pixels of a side's plane: where the first one lies, and the ways to the next one across and down. */
+    private record Pixels(Vector3f first, Vector3f right, Vector3f down) {
+        static Pixels of(Side side) {
+            Vector3f out = side.face().step(), right = PictureModel.right(side.face()).step(), down = PictureModel.down(side.face()).step();
+            float lean = out.dot(side.normal());
+            // Across and down as on a full block, and then out or in to the plane of the side.
+            Vector3f across = new Vector3f(out).mul(-right.dot(side.normal()) / lean).add(right), along = new Vector3f(out).mul(-down.dot(side.normal()) / lean).add(down);
+            Vector3f middle = new Vector3f(0.5f, 0.5f, 0.5f);
+            middle.add(out.mul(new Vector3f(side.corners().getFirst()).sub(middle).dot(side.normal()) / lean));
+            float start = (0.5f - DEEP) / SIZE - 0.5f;
+            return new Pixels(middle.add(new Vector3f(across).mul(start)).add(new Vector3f(along).mul(start)), across.div(SIZE), along.div(SIZE));
         }
     }
 
-    /** A point that metal may go on under or stand before, looked at from one side. */
-    private record Point(int side, Vector3f at) {}
+    /** A stamp: the pixels without surface that it stands for, and those that it fills. */
+    private record Stamp(long[] gone, long[] ink) {}
 
-    /** A line of the rim along half an edge. `edge` is -1 if it lies within the side or slants; `middle` is the middle of its quarter, or -1. */
-    private record Line(int side, int tile, int edge, int beyond, int middle) {}
-
-    /** A dot in an inner corner, which counts only between two open ends. */
-    private record Dot(int side, int tile, int beyond, int before, int after, int middle) {}
+    private static final Stamp[] STAMPS = stamps();
 
     private final List<Side> sides;
-    private final List<Point> points = new ArrayList<>();
-    private final List<Line> lines = new ArrayList<>();
-    private final List<Dot> dots = new ArrayList<>();
-    private final Map<Rims, BitSet[]> known = new ConcurrentHashMap<>();   // by neighbour and place: what it goes on with, then what it stands before
+    private final List<Pixels> pixels;
+    private final long[][] own;     // by side: its pixels
+    private final Map<Rims, AtomicReferenceArray<long[][]>> known = new ConcurrentHashMap<>();   // by neighbour and place, see `beside`
 
     Rims(List<Side> sides) {
         this.sides = List.copyOf(sides);
-        for (int s = 0; s < this.sides.size(); s++) {
-            outline(s);
+        pixels = this.sides.stream().map(Pixels::of).toList();
+        own = new long[sides.size()][];
+        for (int s = 0; s < own.length; s++) {
+            Side side = sides.get(s);
+            own[s] = within(side, pixels.get(s), new Vector3f(), new Vector3f(), true);
+            for (int y = 0; y < GRID; y++) {
+                own[s][y] &= y < DEEP || y >= DEEP + SIZE ? 0 : OWN;
+            }
         }
     }
 
@@ -94,214 +101,222 @@ final class Rims {
         return new float[] {0.5f + p.dot(PictureModel.right(face).step()), 0.5f + p.dot(PictureModel.down(face).step())};
     }
 
-    /** In halves of a block, or -1 between them. */
-    private static int half(float at) {
-        int half = Math.round(2 * at);
-        return half >= 0 && half <= 2 && Math.abs(2 * at - half) < 2 * FLAT ? half : -1;
-    }
-
-    private int point(int side, Vector3f at) {
-        points.add(new Point(side, at));
-        return points.size() - 1;
-    }
-
-    private void outline(int s) {
-        Side side = sides.get(s);
-        int n = side.corners().size();
-        int[] u = new int[n], v = new int[n];
-        for (int i = 0; i < n; i++) {
-            float[] at = flat(side.face(), side.corners().get(i));
-            u[i] = half(at[0]);
-            v[i] = half(at[1]);
-        }
-        int u0 = Arrays.stream(u).min().orElseThrow(), v0 = Arrays.stream(v).min().orElseThrow(), u1 = Arrays.stream(u).max().orElseThrow(), v1 = Arrays.stream(v).max().orElseThrow();
-        if (u0 >= 0 && v0 >= 0 && n == 4 && IntStream.range(0, n).allMatch(i -> (u[i] == u0 || u[i] == u1) && (v[i] == v0 || v[i] == v1))) {
-            quarters(s, u, v, u0, v0, u1, v1);
-        } else {
-            corners(s, u, v);
-        }
-    }
-
-    /** The lines and dots of an upright rectangle, quarter by quarter. */
-    private void quarters(int s, int[] u, int[] v, int u0, int v0, int u1, int v1) {
-        List<Vector3f> corners = sides.get(s).corners();
-        Vector3f first = null, right = null, down = null;
-        for (int i = 0; i < 4; i++) {
-            if (u[i] == u0 && v[i] == v0) {
-                first = corners.get(i);
-            } else if (v[i] == v0) {
-                right = corners.get(i);
-            } else if (u[i] == u0) {
-                down = corners.get(i);
-            }
-        }
-        Vector3f origin = first, across = new Vector3f(right).sub(first).div(u1 - u0), along = new Vector3f(down).sub(first).div(v1 - v0);   // for each half
-        float near = 2 * NEAR;
-        for (int y = v0; y < v1; y++) {
-            for (int x = u0; x < u1; x++) {
-                int left = x - u0, top = y - v0;
-                BiFunction<Float, Float, Integer> put = (a, b) -> point(s, new Vector3f(origin).add(new Vector3f(across).mul(left + a)).add(new Vector3f(along).mul(top + b)));
-                int middle = put.apply(0.5f, 0.5f), up = put.apply(0.5f, -near), east = put.apply(1 + near, 0.5f), low = put.apply(0.5f, 1 + near), west = put.apply(-near, 0.5f);
-                lines.add(new Line(s, 9 * UP + x + 3 * y, y == v0 ? UP : -1, up, middle));
-                lines.add(new Line(s, 9 * RIGHT + x + 1 + 3 * y, x + 1 == u1 ? RIGHT : -1, east, middle));
-                lines.add(new Line(s, 9 * DOWN + x + 3 * (y + 1), y + 1 == v1 ? DOWN : -1, low, middle));
-                lines.add(new Line(s, 9 * LEFT + x + 3 * y, x == u0 ? LEFT : -1, west, middle));
-                dots.add(new Dot(s, CORNERS + x + 3 * y, put.apply(-near, -near), up, west, middle));
-                dots.add(new Dot(s, CORNERS + 9 + x + 1 + 3 * y, put.apply(1 + near, -near), up, east, middle));
-                dots.add(new Dot(s, CORNERS + 18 + x + 1 + 3 * (y + 1), put.apply(1 + near, 1 + near), low, east, middle));
-                dots.add(new Dot(s, CORNERS + 27 + x + 3 * (y + 1), put.apply(-near, 1 + near), low, west, middle));
-            }
-        }
-    }
-
-    /** Those of any other shape, along its corners. */
-    private void corners(int s, int[] u, int[] v) {
-        Side side = sides.get(s);
-        int n = u.length;
-        int[] first = new int[n], last = new int[n];   // the lines at both ends of each edge
-        Vector3f[] out = new Vector3f[n];
-        for (int i = 0; i < n; i++) {
-            int j = (i + 1) % n, u0 = u[i], v0 = v[i], u1 = u[j], v1 = v[j];
-            Vector3f a = side.corners().get(i), b = side.corners().get(j);
-            out[i] = new Vector3f(b).sub(a).cross(side.normal()).normalize(NEAR);
-            first[i] = last[i] = -1;
-            if (u0 < 0 || v0 < 0 || u1 < 0 || v1 < 0) {
-                continue;
-            }
-            if (u0 != u1 && v0 != v1) {
-                lines.add(new Line(s, SLANTS + 9 * (u0 + 3 * v0) + u1 + 3 * v1, -1, point(s, new Vector3f(a).lerp(b, 0.5f).add(out[i])), -1));
-                continue;
-            }
-            int halves = Math.abs(u1 - u0) + Math.abs(v1 - v0), edge = u1 < u0 ? UP : u1 > u0 ? DOWN : v1 < v0 ? RIGHT : LEFT;
-            for (int k = 0; k < halves; k++) {
-                int x = Math.min(u0 + k * Integer.signum(u1 - u0), u0 + (k + 1) * Integer.signum(u1 - u0)), y = Math.min(v0 + k * Integer.signum(v1 - v0), v0 + (k + 1) * Integer.signum(v1 - v0));
-                last[i] = lines.size();
-                first[i] = k == 0 ? last[i] : first[i];
-                lines.add(new Line(s, 9 * edge + x + 3 * y, edge, point(s, new Vector3f(a).lerp(b, (k + 0.5f) / halves).add(out[i])), -1));
-            }
-        }
-        for (int i = 0; i < n; i++) {
-            if (last[(i + n - 1) % n] < 0 || first[i] < 0) {
-                continue;
-            }
-            Line before = lines.get(last[(i + n - 1) % n]), after = lines.get(first[i]);
-            boolean up = before.edge() == UP || after.edge() == UP, left = before.edge() == LEFT || after.edge() == LEFT;
-            int quarter = up ? left ? 0 : 1 : left ? 3 : 2;
-            int beyond = point(s, new Vector3f(side.corners().get(i)).add(out[(i + n - 1) % n]).add(out[i]));
-            dots.add(new Dot(s, CORNERS + 9 * quarter + u[i] + 3 * v[i], beyond, before.beyond(), after.beyond(), -1));
-        }
-    }
-
     /**
-     * Whether the metal of this shape fills a point: then the first side that a line from there meets is seen from behind. Models leave out sides
-     * that lie buried in them, as stairs do under their high half, so a side against the point is not enough to look for.
+     * The pixels whose lines meet a side within its corners.
+     *
+     * @param at the pixels from which the lines start, moved by `shift`
+     * @param way how the lines run; of no length if the pixels lie in the plane of the side already
+     * @param edge whether those that lie on its outline count
      */
-    private boolean fills(Vector3f point, Vector3f way) {
-        float nearest = Float.MAX_VALUE;
-        boolean leaves = false;
-        for (Side side : sides) {
-            float turn = side.normal().dot(way), far = new Vector3f(side.corners().getFirst()).sub(point).dot(side.normal()) / turn;
-            if (Math.abs(turn) > FLAT && far >= 0 && far < nearest && side.around(new Vector3f(way).mul(far).add(point))) {
-                nearest = far;
-                leaves = turn > 0;
+    private static long[] within(Side side, Pixels at, Vector3f shift, Vector3f way, boolean edge) {
+        long[] rows = new long[GRID];
+        Arrays.fill(rows, ALL);
+        float turn = side.normal().dot(way);
+        Vector3f start = new Vector3f(at.first()).add(shift);
+        for (int i = 0; i < side.corners().size(); i++) {
+            Vector3f from = side.corners().get(i), in = new Vector3f(side.normal()).cross(new Vector3f(side.corners().get((i + 1) % side.corners().size())).sub(from).normalize());
+            if (turn != 0) {   // seen along the lines, the side casts its edges onto the pixels
+                in.sub(new Vector3f(side.normal()).mul(in.dot(way) / turn));
+            }
+            float base = new Vector3f(start).sub(from).dot(in) + (edge ? TINY : -TINY), across = at.right().dot(in), down = at.down().dot(in);
+            for (int y = 0; y < GRID; y++) {   // across a row, a straight edge leaves all pixels on one side of one of them
+                float left = base + y * down;
+                if (Math.abs(across) < 1e-7f) {
+                    rows[y] &= left > 0 ? ALL : 0;
+                } else {
+                    float turnsAt = -left / across;
+                    int x = Math.clamp((int) Math.floor(turnsAt) + 1, 0, GRID);   // the first one past it
+                    long past = ALL & -1L << x;
+                    rows[y] &= across > 0 ? past : ~past & ALL;
+                }
             }
         }
-        return leaves;
+        return rows;
     }
 
-    private BitSet[] beside(Rims other) {
-        return known.computeIfAbsent(other, o -> {
-            BitSet[] out = new BitSet[2 * AROUND];
-            for (int place = 0; place < AROUND; place++) {
-                BitSet on = new BitSet(), before = new BitSet();
-                Vector3f shift = new Vector3f(place % 3 - 1, place / 9 - 1, place / 3 % 3 - 1);
-                for (int m = 0; m < points.size(); m++) {
-                    Vector3f point = new Vector3f(points.get(m).at()).sub(shift), facing = sides.get(points.get(m).side()).normal();
-                    if (Math.min(point.x, Math.min(point.y, point.z)) < -FLAT || Math.max(point.x, Math.max(point.y, point.z)) > 1 + FLAT) {
-                        continue;   // no metal of that block reaches there
-                    }
-                    for (Side side : o.sides) {
-                        int at = side.at(point, facing);
-                        if (at != 0) {
-                            (at > 0 ? on : before).set(m);
+    /** For each side, one after the other: the pixels on which a shape in that place goes on with its surface, and those that it lies on; null for none. */
+    private long[][] beside(Rims other, int place) {
+        AtomicReferenceArray<long[][]> places = known.computeIfAbsent(other, o -> new AtomicReferenceArray<>(AROUND));
+        long[][] found = places.get(place);
+        if (found != null) {
+            return found;
+        }
+        found = new long[2 * sides.size()][GRID];
+        Vector3f shift = new Vector3f(1 - place % 3, 1 - place / 9, 1 - place / 3 % 3);
+        for (int s = 0; s < sides.size(); s++) {
+            Vector3f normal = sides.get(s).normal(), above = new Vector3f(normal).mul(ABOVE).add(shift);
+            Pixels at = pixels.get(s);
+            float[] nearest = new float[GRID * GRID];
+            Arrays.fill(nearest, Float.MAX_VALUE);
+            long[] inside = new long[GRID];     // of the metal: the first side that a line from there meets is seen from behind. Models leave out sides that lie buried
+            for (Side side : other.sides) {
+                float turn = side.normal().dot(normal);
+                if (Math.abs(turn) > 1 - TINY && Math.abs(new Vector3f(at.first()).add(shift).sub(side.corners().getFirst()).dot(side.normal())) < TINY) {
+                    or(found[2 * s + (turn > 0 ? 0 : 1)], within(side, at, shift, new Vector3f(), turn > 0));
+                }
+                if (Math.abs(turn) > TINY) {
+                    long[] met = within(side, at, above, normal, false);
+                    float far = new Vector3f(side.corners().getFirst()).sub(at.first()).sub(above).dot(side.normal()) / turn, across = -at.right().dot(side.normal()) / turn, down = -at.down().dot(side.normal()) / turn;
+                    for (int y = 0; y < GRID; y++) {
+                        for (long rest = met[y]; rest != 0; rest &= rest - 1) {
+                            int x = Long.numberOfTrailingZeros(rest);
+                            float way = far + x * across + y * down;
+                            if (way >= 0 && way < nearest[y * GRID + x]) {
+                                nearest[y * GRID + x] = way;
+                                inside[y] = turn > 0 ? inside[y] | 1L << x : inside[y] & ~(1L << x);
+                            }
                         }
                     }
-                    if (o.fills(new Vector3f(facing).mul(NEAR).add(point), facing)) {
-                        before.set(m);
-                    }
                 }
-                out[place] = on;
-                out[AROUND + place] = before;
             }
-            return out;
-        });
+            or(found[2 * s + 1], inside);
+        }
+        for (int i = 0; i < found.length; i++) {   // most shapes do not even touch most sides
+            found[i] = Arrays.stream(found[i]).allMatch(row -> row == 0) ? null : found[i];
+        }
+        places.set(place, found);
+        return found;
     }
 
-    /** The tiles to lay on each side, by side; `around` holds what is of the same kind in each of the 27 places, x fastest, then z, then y. */
-    int[][] tiles(Rims[] around) {
-        BitSet on = new BitSet(), before = new BitSet();
+    private static void or(long[] to, @Nullable long[] from) {
+        for (int y = 0; from != null && y < GRID; y++) {
+            to[y] |= from[y];
+        }
+    }
+
+    /** All pixels from which it is less than two pixels to one of these. */
+    private static long[] near(long[] of) {
+        long[] out = new long[GRID];
+        for (int y = 0; y < GRID; y++) {
+            for (int down = -DEEP; down <= DEEP; down++) {
+                long row = y + down < 0 || y + down >= GRID ? 0 : of[y + down];
+                out[y] |= row | row << 1 | row >>> 1 | (Math.abs(down) == DEEP ? 0 : row << 2 | row >>> 2);
+            }
+            out[y] &= ALL;
+        }
+        return out;
+    }
+
+    /** The pixels of each side on which its surface goes on, those around it too; `around` holds what has the same rim in each of the 27 places, x fastest, then z, then y. */
+    private long[][] surface(Rims[] around) {
+        long[][] on = new long[sides.size()][GRID], over = new long[sides.size()][GRID];
         for (int place = 0; place < AROUND; place++) {
             Rims other = place == SELF ? this : around[place];
             if (other != null) {
-                BitSet[] sets = beside(other);
-                on.or(sets[place]);
-                before.or(sets[AROUND + place]);
-            }
-        }
-        on.andNot(before);
-        List<List<Integer>> out = new ArrayList<>();
-        sides.forEach(side -> out.add(new ArrayList<>()));
-        int[][] ended = new int[sides.size()][4], length = new int[sides.size()][4];   // in halves of a block, by edge
-        boolean[] parted = new boolean[sides.size()];   // a line lies within the side, or a quarter is covered
-        for (Line line : lines) {
-            boolean covered = line.middle() >= 0 && before.get(line.middle()), closed = !covered && !on.get(line.beyond());
-            if (line.edge() >= 0) {
-                length[line.side()][line.edge()]++;
-                ended[line.side()][line.edge()] += closed ? 1 : 0;
-            }
-            if (closed) {
-                out.get(line.side()).add(line.tile());
-            }
-            parted[line.side()] |= covered || closed && line.edge() < 0;
-        }
-        for (int s = 0; s < sides.size(); s++) {   // a full or half side whose edges end as a whole takes one tile for all of them
-            int first = parted[s] ? -1 : board(sides.get(s)), mask = 0;
-            for (int edge = 0; first >= 0 && edge < 4; edge++) {
-                if (ended[s][edge] == length[s][edge]) {
-                    mask |= 1 << edge;
-                } else if (ended[s][edge] != 0) {
-                    first = -1;
+                long[][] sets = beside(other, place);
+                for (int s = 0; s < on.length; s++) {
+                    or(on[s], sets[2 * s]);
+                    or(over[s], sets[2 * s + 1]);
                 }
             }
-            if (first >= 0 && mask != 0) {
-                out.set(s, new ArrayList<>(List.of(first + mask - 1)));
+        }
+        for (int s = 0; s < on.length; s++) {
+            for (int y = 0; y < GRID; y++) {
+                on[s][y] &= ~over[s][y];
             }
         }
-        for (Dot dot : dots) {
-            if (on.get(dot.before()) && on.get(dot.after()) && !on.get(dot.beyond()) && (dot.middle() < 0 || !before.get(dot.middle()))) {
-                out.get(dot.side()).add(dot.tile());
-            }
-        }
-        return out.stream().map(list -> list.stream().mapToInt(Integer::intValue).toArray()).toArray(int[][]::new);
+        return on;
     }
 
-    /** The first of the 15 tiles for a full side, or for its upper, right, lower or left half; -1 for any other. */
-    private static int board(Side side) {
-        int u0 = 2, v0 = 2, u1 = 0, v1 = 0;
-        for (Vector3f corner : side.corners()) {
-            float[] at = flat(side.face(), corner);
-            int u = half(at[0]), v = half(at[1]);
-            if (u < 0 || v < 0) {
-                return -1;
+    /** The stamps to lay on each side, by side. */
+    int[][] stamps(Rims[] around) {
+        long[][] surface = surface(around);
+        int[][] out = new int[sides.size()][];
+        for (int s = 0; s < out.length; s++) {
+            long[] want = near(gone(surface[s]));
+            for (int y = 0; y < GRID; y++) {
+                want[y] &= surface[s][y] & own[s][y];
             }
-            u0 = Math.min(u0, u);
-            v0 = Math.min(v0, v);
-            u1 = Math.max(u1, u);
-            v1 = Math.max(v1, v);
+            out[s] = lay(surface[s], want);
         }
-        if (side.corners().size() != 4 || (u1 - u0) * (v1 - v0) < 2) {
-            return -1;
+        return out;
+    }
+
+    private static long[] gone(long[] surface) {
+        return Arrays.stream(surface).map(row -> ~row & ALL).toArray();
+    }
+
+    /** Stamps that fill these pixels: only such as stand for places where there is no surface, and first the one that fills most. */
+    private static int[] lay(long[] surface, long[] want) {
+        int[] laid = {};
+        int left = count(want, want);
+        List<Integer> fits = null;
+        while (left > 0) {
+            if (fits == null) {
+                fits = new ArrayList<>();
+                for (int n = 0; n < STAMPS.length; n++) {
+                    if (count(STAMPS[n].gone(), surface) == 0) {
+                        fits.add(n);
+                    }
+                }
+            }
+            int best = -1, most = 0;
+            for (int n : fits) {
+                int fills = count(STAMPS[n].ink(), want);
+                if (fills > most) {
+                    best = n;
+                    most = fills;
+                }
+            }
+            if (best < 0) {
+                break;   // no shape of ours comes here, see `RimsTest`: a finer one needs stamps of its own
+            }
+            for (int y = 0; y < GRID; y++) {
+                want[y] &= ~STAMPS[best].ink()[y];
+            }
+            left -= most;
+            laid = Arrays.copyOf(laid, laid.length + 1);
+            laid[laid.length - 1] = best;
         }
-        return (u1 - u0) * (v1 - v0) == 4 ? WHOLE : HALVES + 15 * (v1 == 1 ? 0 : u0 == 1 ? 1 : v0 == 1 ? 2 : 3);
+        return laid;
+    }
+
+    private static int count(long[] a, long[] b) {
+        int n = 0;
+        for (int y = 0; y < GRID; y++) {
+            n += Long.bitCount(a[y] & b[y]);
+        }
+        return n;
+    }
+
+    /** The pixels that a stamp fills, a row to a long, the first one lowest and two before it. */
+    static long[] ink(int stamp) {
+        return STAMPS[stamp].ink().clone();
+    }
+
+    private static Stamp[] stamps() {
+        JsonArray list;
+        try (InputStream in = Objects.requireNonNull(Rims.class.getResourceAsStream("/assets/neutron/rim_stamps.json"))) {
+            list = JsonParser.parseReader(new InputStreamReader(in, StandardCharsets.UTF_8)).getAsJsonObject().getAsJsonArray("stamps");
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        Stamp[] out = new Stamp[list.size()];
+        for (int n = 0; n < out.length; n++) {
+            long parts = 0;
+            for (JsonElement part : list.get(n).getAsJsonArray()) {
+                parts |= 1L << part.getAsInt();
+            }
+            long[] gone = new long[GRID];
+            for (int y = 0; y < GRID; y++) {
+                for (int x = 0; x < GRID; x++) {
+                    gone[y] |= (touches(x, y) & ~parts) == 0 ? 1L << x : 0;
+                }
+            }
+            long[] ink = near(gone);
+            for (int y = 0; y < GRID; y++) {
+                ink[y] &= y < DEEP || y >= DEEP + SIZE ? 0 : OWN & ~gone[y];
+            }
+            out[n] = new Stamp(gone, ink);
+        }
+        return out;
+    }
+
+    /** The triangles that a pixel lies in, as bits, numbered as `plate_rims.part` does: each quarter has one at its upper, right, lower and left edge. */
+    private static long touches(int x, int y) {
+        int half = SIZE / 2, u = Math.floorDiv(x - DEEP, half), v = Math.floorDiv(y - DEEP, half);
+        int a = 2 * Math.floorMod(x - DEEP, half) + 1 - half, b = 2 * Math.floorMod(y - DEEP, half) + 1 - half;   // from the middle of the quarter
+        long edges = (-b >= Math.abs(a) ? 1 : 0) | (a >= Math.abs(b) ? 2 : 0) | (b >= Math.abs(a) ? 4 : 0) | (-a >= Math.abs(b) ? 8 : 0);
+        return edges << 4 * (4 * (v + 1) + u + 1);
     }
 }

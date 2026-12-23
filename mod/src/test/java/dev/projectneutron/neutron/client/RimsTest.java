@@ -4,6 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -11,10 +12,17 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.BitSet;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Random;
-import java.util.function.Predicate;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ForkJoinPool;
+import java.util.function.BiPredicate;
+import java.util.function.IntFunction;
+import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import net.minecraft.core.Direction;
@@ -22,129 +30,79 @@ import org.joml.Quaternionf;
 import org.joml.Vector3f;
 import org.junit.jupiter.api.Test;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** Which edges of a block's sides get a rim, from what stands around it. */
+/**
+ * Every shape beside every other has a rim just where its metal ends. The plain rule: a pixel of a side has a rim if from there it is less than
+ * two pixels to one where the surface does not go on, because there is no metal below it or some above it. What the test expects comes from no
+ * outline of a model: each shape is known by the words of its block state alone, as the room it fills, and metal is looked for at points in space.
+ */
 class RimsTest {
-    private static final Rims CUBE = box(0, 0, 0, 1, 1, 1), LOWER = box(0, 0, 0, 1, 0.5f, 1), UPPER = box(0, 0.5f, 0, 1, 1, 1);
-    /** Rises to the north: its slant looks up and south. */
-    private static final Rims SLOPE = new Rims(List.of(
-        side(Direction.UP, 1, 1, 0, 0, 1, 0, 0, 0, 1, 1, 0, 1),
-        side(Direction.NORTH, 0, 1, 0, 1, 1, 0, 1, 0, 0, 0, 0, 0),
-        side(Direction.DOWN, 1, 0, 1, 0, 0, 1, 0, 0, 0, 1, 0, 0),
-        side(Direction.WEST, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 1, 0),
-        side(Direction.EAST, 1, 1, 0, 1, 0, 1, 1, 0, 0, 1, 0, 0)));
+    private static final int SIZE = Rims.SIZE, DEEP = Rims.DEEP, GRID = Rims.GRID;
+    private static final List<Shape> SHAPES = shapes();
 
-    private static Rims.Side side(Direction face, float... at) {
-        List<Vector3f> corners = new ArrayList<>();
-        for (int i = 0; i < at.length; i += 3) {
-            corners.add(new Vector3f(at[i], at[i + 1], at[i + 2]));
-        }
-        return Rims.Side.of(face, corners);
-    }
-
-    /** The six sides in the order of the directions. */
-    private static Rims box(float x0, float y0, float z0, float x1, float y1, float z1) {
-        return new Rims(Arrays.stream(Direction.values()).map(face -> {
-            Vector3f right = PictureModel.right(face).step(), down = PictureModel.down(face).step(), out = face.step();
-            List<Vector3f> corners = new ArrayList<>();
-            for (int[] turn : new int[][] {{-1, -1}, {-1, 1}, {1, 1}, {1, -1}}) {   // from the upper left against the clock
-                Vector3f at = new Vector3f(right).mul(turn[0]).add(new Vector3f(down).mul(turn[1])).add(out);
-                corners.add(new Vector3f(at.x < 0 ? x0 : x1, at.y < 0 ? y0 : y1, at.z < 0 ? z0 : z1));
+    /** One state of a block: its sides as the models have them, and its words. */
+    private record Shape(int number, String state, Rims rims) {
+        /** Whether it fills a point of its space; `more` is how far outside a point may lie, or if less than nothing, how far inside it has to. */
+        boolean fills(float x, float y, float z, float more) {
+            if (Math.min(x, Math.min(y, z)) < -more || Math.max(x, Math.max(y, z)) > 1 + more) {
+                return false;
             }
-            return Rims.Side.of(face, corners);
-        }).toList());
-    }
-
-    private static int[] tiles(Rims of, Direction face, Object... others) {
-        Rims[] around = new Rims[Rims.AROUND];
-        for (int i = 0; i < others.length; i += 4) {
-            around[13 + (int) others[i] + 9 * (int) others[i + 1] + 3 * (int) others[i + 2]] = (Rims) others[i + 3];
-        }
-        int[][] all = of.tiles(around);
-        for (int s = 0; s < all.length; s++) {
-            if (of.sides().get(s).face() == face) {
-                return all[s];
+            float low = 0.5f - y;   // over nothing in the lower half, and so on for all that follow
+            if (state.isEmpty() || state.endsWith("=double")) {
+                return true;
             }
+            if (state.startsWith("type=")) {
+                return (state.endsWith("=top") ? -low : low) > -more;
+            }
+            Direction way = Stream.of(Direction.values()).filter(d -> state.contains((state.startsWith("side=") ? "side=" : "facing=") + d.getSerializedName())).findFirst().orElseThrow();
+            float back = towards(way, x, z);
+            if (state.startsWith("side=")) {
+                return back > -more;
+            }
+            if (state.contains("half=top")) {
+                low = -low;
+            }
+            if (!state.contains("shape=")) {
+                return low + back > -more;   // a slope: as high as it is far back
+            }
+            float beside = towards(state.contains("_left") ? way.getCounterClockWise() : way.getClockWise(), x, z);
+            return low > -more || (state.contains("outer") ? Math.min(back, beside) : state.contains("inner") ? Math.max(back, beside) : back) > -more;
         }
-        throw new AssertionError("no side " + face);
-    }
 
-    private static int whole(int... edges) {
-        return Rims.WHOLE - 1 + Arrays.stream(edges).map(edge -> 1 << edge).sum();
-    }
-
-    @Test
-    void aBlockAloneHasARimAllRound() {
-        for (Direction face : Direction.values()) {
-            assertArrayEquals(new int[] {whole(0, 1, 2, 3)}, tiles(CUBE, face), face.toString());
+        private static float towards(Direction way, float x, float z) {
+            return (x - 0.5f) * way.getStepX() + (z - 0.5f) * way.getStepZ();
         }
     }
 
-    /** Seen from the south, east is on the right. */
-    @Test
-    void anEdgeStaysOpenTowardsMoreOfTheSame() {
-        assertArrayEquals(new int[] {whole(Rims.UP, Rims.DOWN, Rims.LEFT)}, tiles(CUBE, Direction.SOUTH, 1, 0, 0, CUBE));
-        assertArrayEquals(new int[] {whole(Rims.UP, Rims.DOWN, Rims.RIGHT)}, tiles(CUBE, Direction.NORTH, 1, 0, 0, CUBE));
-        assertArrayEquals(new int[] {whole(Rims.RIGHT, Rims.DOWN, Rims.LEFT)}, tiles(CUBE, Direction.SOUTH, 0, 1, 0, CUBE));
-        assertArrayEquals(new int[] {whole(Rims.UP, Rims.DOWN, Rims.LEFT)}, tiles(CUBE, Direction.UP, 1, 0, 0, CUBE));
-    }
-
-    @Test
-    void whatStandsBeforeTheNeighbourClosesTheEdge() {
-        assertArrayEquals(new int[] {whole(0, 1, 2, 3)}, tiles(CUBE, Direction.SOUTH, 1, 0, 0, CUBE, 1, 0, 1, CUBE));
-    }
-
-    @Test
-    void theMiddleOfAWallHasNoRimAndAnInnerCornerADot() {
-        Object[] wall = {1, 0, 0, CUBE, -1, 0, 0, CUBE, 0, 1, 0, CUBE, 0, -1, 0, CUBE, 1, 1, 0, CUBE, -1, 1, 0, CUBE, 1, -1, 0, CUBE, -1, -1, 0, CUBE};
-        assertArrayEquals(new int[0], tiles(CUBE, Direction.SOUTH, wall));
-        Object[] gap = Arrays.copyOf(wall, wall.length - 4);   // without the one below on the left
-        assertArrayEquals(new int[] {Rims.CORNERS + 9 * 3 + 6}, tiles(CUBE, Direction.SOUTH, gap));
-    }
-
-    @Test
-    void halfPlatesFollowTheSameRule() {
-        assertArrayEquals(new int[] {Rims.HALVES + 30 + 14}, tiles(LOWER, Direction.SOUTH));
-        assertArrayEquals(new int[] {Rims.HALVES + 14}, tiles(UPPER, Direction.SOUTH));
-        assertArrayEquals(new int[] {whole(0, 1, 2, 3)}, tiles(LOWER, Direction.UP));
-        assertArrayEquals(new int[] {Rims.HALVES + 30 + (1 | 4 | 8) - 1}, tiles(LOWER, Direction.SOUTH, 1, 0, 0, LOWER));
-        // Beside a half plate a full side ends in its upper half alone.
-        int[] beside = tiles(CUBE, Direction.SOUTH, 1, 0, 0, LOWER);
-        assertEquals(1, Arrays.stream(beside).filter(tile -> tile / 9 == Rims.RIGHT && tile < Rims.CORNERS).count());
-        assertEquals(9 * Rims.RIGHT + 2, Arrays.stream(beside).filter(tile -> tile / 9 == Rims.RIGHT).findFirst().orElseThrow());
-    }
-
-    @Test
-    void aSlantRunsOnToBothSidesAndUpTheHill() {
-        assertArrayEquals(new int[] {whole(0, 1, 2, 3)}, tiles(SLOPE, Direction.UP));
-        assertArrayEquals(new int[] {whole(Rims.UP, Rims.DOWN, Rims.LEFT)}, tiles(SLOPE, Direction.UP, 1, 0, 0, SLOPE));
-        assertArrayEquals(new int[] {whole(Rims.RIGHT, Rims.DOWN, Rims.LEFT)}, tiles(SLOPE, Direction.UP, 0, 1, -1, SLOPE));
-        assertArrayEquals(new int[] {whole(0, 1, 2, 3)}, tiles(SLOPE, Direction.UP, 0, 0, -1, CUBE, 0, 0, 1, CUBE), "a bend has an edge");
-        // The end of a slope runs on into the block behind it; its slanted edge keeps its rim.
-        int[] end = tiles(SLOPE, Direction.EAST, 0, 0, -1, CUBE);
-        assertEquals(1, Arrays.stream(end).filter(tile -> tile >= Rims.SLANTS && tile < Rims.HALVES).count());
-        assertEquals(0, Arrays.stream(end).filter(tile -> tile / 9 == Rims.RIGHT).count());
-        assertEquals(2, Arrays.stream(end).filter(tile -> tile / 9 == Rims.DOWN).count());
+    private static List<Shape> shapes() {
+        List<Shape> out = new ArrayList<>();
+        for (String block : List.of("dark_iron", "dark_iron_slab", "dark_iron_upright_slab", "dark_iron_stairs", "dark_iron_slope")) {
+            JsonObject variants = json("neutron:" + block, "blockstates").getAsJsonObject("variants");
+            variants.keySet().forEach(state -> out.add(new Shape(out.size(), state, shape(variants.getAsJsonObject(state)))));
+        }
+        assertEquals(1 + 3 + 5 + 40 + 8, out.size());
+        return out;
     }
 
     /** A shape as its block state and the game's own model describe it, with only the sides that the model has. */
     private static Rims shape(JsonObject variant) {
-        JsonObject model = json(variant.get("model").getAsString(), "models");
-        while (!model.has("elements")) {
-            model = model.has("base") ? model.getAsJsonObject("base") : model.has("shape") ? model.getAsJsonObject("shape") : json(model.has("blocks") ? "block/cube" : model.get("parent").getAsString(), "models");   // a picture without a shape lies on a full block
-        }
         int x = variant.has("x") ? variant.get("x").getAsInt() : 0, y = variant.has("y") ? variant.get("y").getAsInt() : 0;
         Quaternionf turn = new Quaternionf().rotateYXZ((float) Math.toRadians(-y), (float) Math.toRadians(-x), 0);
+        JsonObject model = json(variant.get("model").getAsString(), "models");
+        while (!model.has("elements")) {
+            if (model.has("model")) {
+                return new Rims(mesh(model.get("model").getAsString()).stream().map(side -> turned(side, turn)).toList());
+            }
+            model = model.has("base") ? model.getAsJsonObject("base") : model.has("shape") ? model.getAsJsonObject("shape") : json(model.has("blocks") ? "block/cube" : model.get("parent").getAsString(), "models");   // a picture without a shape lies on a full block
+        }
         List<Rims.Side> sides = new ArrayList<>();
         for (JsonElement one : model.getAsJsonArray("elements")) {
             float[][] ends = {numbers(one, "from"), numbers(one, "to")};
-            for (Rims.Side side : box(ends[0][0], ends[0][1], ends[0][2], ends[1][0], ends[1][1], ends[1][2]).sides()) {
-                if (one.getAsJsonObject().getAsJsonObject("faces").has(side.face().getSerializedName())) {
-                    Vector3f way = turn.transform(side.face().step());
-                    sides.add(Rims.Side.of(Direction.getNearest(way.x, way.y, way.z), side.corners().stream().map(c -> turn.transform(new Vector3f(c).sub(0.5f, 0.5f, 0.5f)).add(0.5f, 0.5f, 0.5f)).toList()));
+            for (Direction face : Direction.values()) {
+                if (one.getAsJsonObject().getAsJsonObject("faces").has(face.getSerializedName())) {
+                    sides.add(turned(side(face, ends[0], ends[1]), turn));
                 }
             }
         }
@@ -165,167 +123,250 @@ class RimsTest {
         }
     }
 
-    /** One state of a block: its sides as the game's models have them, and by its name alone which eighths of its space it fills. */
-    private record Shape(String state, Rims rims) {
-        boolean fills(Vector3f at) {
-            if (at.x < 0 || at.y < 0 || at.z < 0 || at.x > 1 || at.y > 1 || at.z > 1) {
-                return false;
+    /** One side of a box, from its upper left corner against the clock. */
+    private static List<Vector3f> side(Direction face, float[] low, float[] high) {
+        Vector3f right = PictureModel.right(face).step(), down = PictureModel.down(face).step(), out = face.step();
+        List<Vector3f> corners = new ArrayList<>();
+        for (int[] way : new int[][] {{-1, -1}, {-1, 1}, {1, 1}, {1, -1}}) {
+            Vector3f at = new Vector3f(right).mul(way[0]).add(new Vector3f(down).mul(way[1])).add(out);
+            corners.add(new Vector3f(at.x < 0 ? low[0] : high[0], at.y < 0 ? low[1] : high[1], at.z < 0 ? low[2] : high[2]));
+        }
+        return corners;
+    }
+
+    private static Rims.Side turned(List<Vector3f> corners, Quaternionf turn) {
+        List<Vector3f> at = corners.stream().map(c -> turn.transform(new Vector3f(c).sub(0.5f, 0.5f, 0.5f)).add(0.5f, 0.5f, 0.5f)).toList();
+        Vector3f way = Rims.Side.of(Direction.UP, at).normal();
+        return Rims.Side.of(Direction.getNearest(way.x, way.y, way.z), at);
+    }
+
+    /** The sides of a mesh file. */
+    private static List<List<Vector3f>> mesh(String id) {
+        List<Vector3f> points = new ArrayList<>();
+        List<List<Vector3f>> sides = new ArrayList<>();
+        try (BufferedReader in = new BufferedReader(new InputStreamReader(Objects.requireNonNull(RimsTest.class.getResourceAsStream("/assets/" + id.replace(":", "/")), id), StandardCharsets.UTF_8))) {
+            for (String line : in.lines().toList()) {
+                String[] word = line.split(" ");
+                if (word[0].equals("v")) {
+                    points.add(new Vector3f(Float.parseFloat(word[1]), Float.parseFloat(word[2]), Float.parseFloat(word[3])));
+                } else if (word[0].equals("f")) {
+                    sides.add(Arrays.stream(word).skip(1).map(w -> points.get(Integer.parseInt(w.split("/")[0]) - 1)).toList());
+                }
             }
-            Vector3f from = new Vector3f(at).sub(0.5f, 0.5f, 0.5f);
-            if (state.isEmpty() || state.endsWith("=double")) {
-                return true;
-            }
-            if (state.startsWith("type=")) {
-                return from.y > 0 == state.endsWith("=top");
-            }
-            if (state.startsWith("side=")) {
-                return from.dot(way("side=").step()) > 0;
-            }
-            if (from.y > 0 == state.contains("half=top")) {
-                return true;
-            }
-            Direction high = way("facing=");
-            boolean back = from.dot(high.step()) > 0, beside = from.dot((state.contains("_left") ? high.getCounterClockWise() : high.getClockWise()).step()) > 0;
-            return state.contains("outer") ? back && beside : state.contains("inner") ? back || beside : back;
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        return sides;
+    }
+
+    /** The pixels of a plane and those round it: below them there is metal of a shape in some place, and above them. */
+    private record Looked(BitSet below, BitSet above) {}
+
+    private record Plane(Direction face, Vector3f normal, float level) {
+        static Plane of(Rims.Side side) {
+            Vector3f n = side.normal();
+            return new Plane(side.face(), new Vector3f(Math.round(n.x * 1000) / 1000f, Math.round(n.y * 1000) / 1000f, Math.round(n.z * 1000) / 1000f), Math.round(n.dot(side.corners().getFirst()) * 1000) / 1000f);
         }
 
-        private Direction way(String word) {
-            return Stream.of(Direction.values()).filter(way -> state.contains(word + way.getSerializedName())).findFirst().orElseThrow();
+        /** The middle of a pixel, across and down as on a full block, and out or in to the plane. */
+        Vector3f at(int x, int y) {
+            Vector3f out = face.step(), at = new Vector3f(PictureModel.right(face).step()).mul((x - DEEP + 0.5f) / SIZE - 0.5f).add(new Vector3f(PictureModel.down(face).step()).mul((y - DEEP + 0.5f) / SIZE - 0.5f)).add(0.5f, 0.5f, 0.5f);
+            return at.add(out.mul((level - at.dot(normal)) / out.dot(normal)));
         }
     }
 
-    private static List<Shape> shapes() {
-        List<Shape> out = new ArrayList<>();
-        for (String block : List.of("dark_iron", "dark_iron_slab", "dark_iron_upright_slab", "dark_iron_stairs")) {
-            JsonObject variants = json("neutron:" + block, "blockstates").getAsJsonObject("variants");
-            variants.keySet().forEach(state -> out.add(new Shape(state, shape(variants.getAsJsonObject(state)))));
+    private static final Map<Plane, Looked[]> SEEN = new ConcurrentHashMap<>();
+
+    private static Looked look(Plane plane, int place, Shape shape) {
+        Looked[] all = SEEN.computeIfAbsent(plane, p -> new Looked[Rims.AROUND * SHAPES.size()]);
+        int key = place * SHAPES.size() + shape.number();
+        if (all[key] == null) {
+            BitSet below = new BitSet(), above = new BitSet();
+            for (int i = 0; i < GRID * GRID; i++) {
+                Vector3f at = plane.at(i % GRID, i / GRID).sub(place % 3 - 1, place / 9 - 1, place / 3 % 3 - 1), step = new Vector3f(plane.normal()).mul(0.004f);
+                below.set(i, shape.fills(at.x - step.x, at.y - step.y, at.z - step.z, 0.001f));     // on the very edge there still is metal
+                above.set(i, shape.fills(at.x + step.x, at.y + step.y, at.z + step.z, -0.001f));
+            }
+            all[key] = new Looked(below, above);
         }
-        assertEquals(1 + 3 + 5 + 40, out.size());
+        return all[key];
+    }
+
+    /** What is wrong with the pixels that are drawn on a shape, or nothing. */
+    private static String wrong(Shape mine, Shape[] around, long[][] drawn) {
+        for (int s = 0; s < drawn.length; s++) {
+            Plane plane = Plane.of(mine.rims().sides().get(s));
+            BitSet goes = (BitSet) look(plane, Rims.SELF, mine).below().clone(), over = (BitSet) look(plane, Rims.SELF, mine).above().clone();
+            for (int place = 0; place < Rims.AROUND; place++) {
+                if (around[place] != null && place != Rims.SELF) {
+                    goes.or(look(plane, place, around[place]).below());
+                    over.or(look(plane, place, around[place]).above());
+                }
+            }
+            goes.andNot(over);
+            BitSet own = OWN.get(mine)[s];
+            for (int i = own.nextSetBit(0); i >= 0; i = own.nextSetBit(i + 1)) {
+                if (!goes.get(i)) {
+                    continue;   // buried or covered: nobody sees it
+                }
+                boolean ends = false;
+                for (int near = 0; near < 25; near++) {
+                    int x = near % 5 - 2, y = near / 5 - 2;
+                    ends |= x * x + y * y <= 5 && !goes.get(i + x + y * GRID);
+                }
+                if (ends != (drawn[s][i / GRID] >> i % GRID & 1) > 0) {
+                    return "[" + mine.state() + "] side " + s + " " + plane.face() + ", pixel " + (i % GRID - DEEP) + " " + (i / GRID - DEEP) + (ends ? " lacks its rim" : " has a rim") + " among "
+                        + IntStream.range(0, Rims.AROUND).filter(p -> p != Rims.SELF && around[p] != null).mapToObj(p -> (p % 3 - 1) + " " + (p / 9 - 1) + " " + (p / 3 % 3 - 1) + " [" + around[p].state() + "]").toList();
+                }
+            }
+        }
+        return "";
+    }
+
+    /** The pixels within the corners of each side, the outline included. */
+    private static final Map<Shape, BitSet[]> OWN = SHAPES.stream().collect(Collectors.toMap(shape -> shape, shape -> shape.rims().sides().stream().map(side -> {
+        BitSet in = new BitSet();
+        List<float[]> corners = side.corners().stream().map(c -> Rims.flat(side.face(), c)).toList();
+        for (int i = 0; i < GRID * GRID; i++) {
+            float x = (i % GRID - DEEP + 0.5f) / SIZE, y = (i / GRID - DEEP + 0.5f) / SIZE;
+            boolean inside = true;
+            for (int k = 0; k < corners.size(); k++) {   // against the clock, with down as the second way: all that is inside lies on the left
+                float[] a = corners.get(k), b = corners.get((k + 1) % corners.size());
+                inside &= (b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0]) < 1e-4;
+            }
+            in.set(i, inside);
+        }
+        return in;
+    }).toArray(BitSet[]::new)));
+
+    private static long[][] drawn(int[][] stamps) {
+        long[][] out = new long[stamps.length][GRID];
+        for (int s = 0; s < out.length; s++) {
+            for (int stamp : stamps[s]) {
+                long[] ink = Rims.ink(stamp);
+                for (int y = 0; y < GRID; y++) {
+                    out[s][y] |= ink[y];
+                }
+            }
+        }
         return out;
     }
 
-    /** Whether a tile has ink at a pixel, 32 to a side and two deep, as `plate_rims.py` lays the sheet out. */
-    private static boolean inked(int tile, int x, int y) {
-        int u = 16 * (tile % 9 % 3), v = 16 * (tile % 9 / 3);
-        if (tile < Rims.CORNERS) {
-            return switch (tile / 9) {
-                case Rims.UP -> x >= u && x < u + 16 && y >= v && y < v + 2;
-                case Rims.RIGHT -> x >= u - 2 && x < u && y >= v && y < v + 16;
-                case Rims.DOWN -> x >= u && x < u + 16 && y >= v - 2 && y < v;
-                default -> x >= u && x < u + 2 && y >= v && y < v + 16;
-            };
-        }
-        if (tile < Rims.WHOLE) {
-            int quarter = tile / 9 - 4;
-            return (quarter % 3 == 0 ? x >= u && x < u + 2 : x >= u - 2 && x < u) && (quarter < 2 ? y >= v && y < v + 2 : y >= v - 2 && y < v);
-        }
-        int half = tile < Rims.SLANTS ? -1 : (tile - Rims.HALVES) / 15, mask = tile < Rims.SLANTS ? tile - Rims.WHOLE + 1 : (tile - Rims.HALVES) % 15 + 1;
-        int x0 = half == 1 ? 16 : 0, y0 = half == 2 ? 16 : 0, x1 = half == 3 ? 16 : 32, y1 = half == 0 ? 16 : 32;
-        return x >= x0 && x < x1 && y >= y0 && y < y1 && ((mask & 1) != 0 && y < y0 + 2 || (mask & 2) != 0 && x >= x1 - 2 || (mask & 4) != 0 && y >= y1 - 2 || (mask & 8) != 0 && x < x0 + 2);
+    private static int[][] stamps(Shape mine, Shape... around) {
+        return mine.rims().stamps(Arrays.stream(around).map(one -> one == null ? null : one.rims()).toArray(Rims[]::new));
     }
 
-    /** On what can be seen of each side, there is a rim within two pixels of where the metal ends, and nowhere else. */
-    private static int check(Shape mine, Shape[] around) {
-        Rims[] rims = new Rims[Rims.AROUND];
-        for (int place = 0; place < Rims.AROUND; place++) {
-            rims[place] = around[place] == null ? null : around[place].rims();
+    private static Shape[] beside(Object... placed) {
+        Shape[] out = new Shape[Rims.AROUND];
+        for (int i = 0; i < placed.length; i += 4) {
+            out[13 + (int) placed[i] + 9 * (int) placed[i + 1] + 3 * (int) placed[i + 2]] = shape((String) placed[i + 3]);
         }
-        Predicate<Vector3f> metal = at -> {
-            int x = (int) Math.floor(at.x), y = (int) Math.floor(at.y), z = (int) Math.floor(at.z), place = 13 + x + 9 * y + 3 * z;
-            Shape there = x == 0 && y == 0 && z == 0 ? mine : around[place];
-            return there != null && there.fills(new Vector3f(at).sub(x, y, z));
-        };
-        int[][] tiles = mine.rims().tiles(rims);
-        int[] spots = {0, 1, 2, 8, 13, 14, 15, 16, 17, 18, 24, 29, 30, 31};
-        int inked = 0;
-        for (int s = 0; s < tiles.length; s++) {
-            Rims.Side side = mine.rims().sides().get(s);
-            Vector3f right = PictureModel.right(side.face()).step(), down = PictureModel.down(side.face()).step(), out = side.normal();
-            float level = new Vector3f(side.corners().getFirst()).sub(0.5f, 0.5f, 0.5f).dot(out);
-            float[][] flat = side.corners().stream().map(c -> Rims.flat(side.face(), c)).toArray(float[][]::new);
-            float u0 = 1, v0 = 1, u1 = 0, v1 = 0;
-            for (float[] at : flat) {
-                u0 = Math.min(u0, at[0]);
-                v0 = Math.min(v0, at[1]);
-                u1 = Math.max(u1, at[0]);
-                v1 = Math.max(v1, at[1]);
-            }
-            boolean[][] seen = new boolean[4][4];   // quarters of the plane, those around the side included
-            for (int u = 0; u < 4; u++) {
-                for (int v = 0; v < 4; v++) {
-                    Vector3f at = new Vector3f(0.5f, 0.5f, 0.5f).add(new Vector3f(right).mul(0.5f * u - 0.75f)).add(new Vector3f(down).mul(0.5f * v - 0.75f));
-                    seen[u][v] = metal.test(new Vector3f(out).mul(level - 0.01f).add(at)) && !metal.test(new Vector3f(out).mul(level + 0.01f).add(at));
-                }
-            }
-            for (int x : spots) {
-                for (int y : spots) {
-                    if (x < 32 * u0 || x >= 32 * u1 || y < 32 * v0 || y >= 32 * v1 || !seen[x / 16 + 1][y / 16 + 1]) {
-                        continue;
-                    }
-                    boolean ends = false, drawn = false;
-                    for (int near = 0; near < 9; near++) {
-                        ends |= !seen[(x + 2 * (near % 3) - 2 + 16) / 16][(y + 2 * (near / 3) - 2 + 16) / 16];
-                    }
-                    for (int tile : tiles[s]) {
-                        drawn |= inked(tile, x, y);
-                    }
-                    if (ends != drawn) {
-                        throw new AssertionError(mine.state() + ", side " + s + " " + side.face() + ", pixel " + x + " " + y + (ends ? " has no rim" : " has a rim") + ", tiles " + Arrays.toString(tiles[s]) + " among "
-                            + IntStream.range(0, Rims.AROUND).filter(p -> around[p] != null).mapToObj(p -> (p % 3 - 1) + " " + (p / 9 - 1) + " " + (p / 3 % 3 - 1) + " " + around[p].state()).toList());
-                    }
-                    inked += drawn ? 1 : 0;
-                }
-            }
-        }
-        return inked;
+        return out;
     }
 
-    /** The game's stairs leave out sides that lie buried in them. */
+    private static Shape shape(String state) {
+        return SHAPES.stream().filter(one -> one.state().equals(state)).findFirst().orElseThrow();
+    }
+
+    /** The test itself has to know the shapes: the sides of a model are all that can be seen of the room it fills. */
+    @Test
+    void theModelsShowTheRoomThatTheirWordsTell() {
+        for (Shape shape : SHAPES) {
+            Map<Plane, BitSet> shown = new HashMap<>();
+            for (int s = 0; s < shape.rims().sides().size(); s++) {
+                shown.computeIfAbsent(Plane.of(shape.rims().sides().get(s)), p -> new BitSet()).or(OWN.get(shape)[s]);
+            }
+            for (Shape other : SHAPES) {   // on the planes of all shapes
+                other.rims().sides().stream().map(Plane::of).forEach(plane -> {
+                    BitSet seen = (BitSet) look(plane, Rims.SELF, shape).below().clone(), sides = (BitSet) shown.getOrDefault(plane, new BitSet()).clone();
+                    seen.andNot(look(plane, Rims.SELF, shape).above());
+                    if (shown.containsKey(plane)) {
+                        sides.andNot(look(plane, Rims.SELF, shape).above());
+                        assertEquals(seen, sides, "[" + shape.state() + "] on " + plane);
+                    }
+                });
+            }
+        }
+    }
+
+    /** All that is wrong in many cases, looked at by a few threads, since other jobs run beside the tests. */
+    private static List<String> wrong(IntStream cases, IntFunction<Stream<String>> say) {
+        try (ForkJoinPool few = new ForkJoinPool(4)) {
+            return few.submit(() -> cases.parallel().mapToObj(say).flatMap(said -> said).filter(said -> !said.isEmpty()).toList()).join();
+        }
+    }
+
     @Test
     void everyShapeBesideEveryOtherHasARimWhereItsMetalEnds() {
-        List<Shape> shapes = shapes();
-        int inked = 0;
-        for (Shape mine : shapes) {
-            inked += check(mine, new Shape[Rims.AROUND]);
-            for (Shape other : shapes) {
+        List<String> wrong = wrong(IntStream.range(0, SHAPES.size()), number -> {
+            Shape mine = SHAPES.get(number);
+            List<String> found = new ArrayList<>(List.of(wrong(mine, new Shape[Rims.AROUND], drawn(stamps(mine, new Shape[Rims.AROUND])))));
+            for (Shape other : SHAPES) {
                 for (int place = 0; place < Rims.AROUND; place++) {
+                    Shape[] around = new Shape[Rims.AROUND];
+                    around[place] = other;
                     if (place != Rims.SELF) {
-                        Shape[] around = new Shape[Rims.AROUND];
-                        around[place] = other;
-                        inked += check(mine, around);
+                        found.add(wrong(mine, around, drawn(stamps(mine, around))));
                     }
                 }
             }
-        }
-        assertTrue(inked > 1_000_000, "pixels of rims: " + inked);
+            assertEquals(1 + 26 * SHAPES.size(), found.size());
+            return found.stream();
+        });
+        assertEquals(List.of(), wrong.stream().limit(5).toList(), wrong.size() + " are wrong");
     }
 
     @Test
     void anyHeapOfShapesHasARimWhereItsMetalEnds() {
-        List<Shape> shapes = shapes();
-        Random random = new Random(1);
-        for (int round = 0; round < 20_000; round++) {
+        List<String> wrong = wrong(IntStream.range(0, 40_000), round -> {
+            Random random = new Random(round);
             Shape[] around = new Shape[Rims.AROUND];
             for (int place = 0; place < Rims.AROUND; place++) {
-                around[place] = place == Rims.SELF || random.nextInt(3) == 0 ? null : random.nextInt(3) == 0 ? shapes.getFirst() : shapes.get(random.nextInt(shapes.size()));
+                around[place] = place == Rims.SELF || random.nextInt(3) == 0 ? null : random.nextInt(3) == 0 ? SHAPES.getFirst() : SHAPES.get(random.nextInt(SHAPES.size()));
             }
-            check(shapes.get(random.nextInt(shapes.size())), around);
-        }
+            Shape mine = SHAPES.get(random.nextInt(SHAPES.size()));
+            return Stream.of(wrong(mine, around, drawn(stamps(mine, around))));
+        });
+        assertEquals(List.of(), wrong.stream().limit(5).toList(), wrong.size() + " are wrong");
     }
 
-    /** Three stairs in a row: the tread ends at the riser, and runs on to both sides. */
+    /** Three places where earlier rules drew a wrong rim. The test above has to see each, and the rule has to be right there. */
     @Test
-    void aTreadHasARimAlongTheFootOfTheRiser() {
-        Shape stairs = shapes().stream().filter(one -> one.state().equals("facing=east,half=bottom,shape=straight")).findFirst().orElseThrow();
-        Shape[] around = new Shape[Rims.AROUND];
-        around[Rims.SELF - 3] = around[Rims.SELF + 3] = stairs;
-        check(stairs, around);
-        int[][] tiles = stairs.rims().tiles(Arrays.stream(around).map(one -> one == null ? null : one.rims()).toArray(Rims[]::new));
-        int tread = IntStream.range(0, tiles.length).filter(s -> stairs.rims().sides().get(s).face() == Direction.UP && stairs.rims().sides().get(s).corners().getFirst().y == 0.5f).findFirst().orElseThrow();
-        for (int y = 2; y < 30; y++) {
-            int row = y;
-            assertTrue(Arrays.stream(tiles[tread]).anyMatch(tile -> inked(tile, 14, row)) && Arrays.stream(tiles[tread]).anyMatch(tile -> inked(tile, 15, row)), "row " + y);
+    void theFaultsThatOnceWereAreFound() {
+        String high = "facing=west,half=bottom,shape=straight", stairs = "facing=east,half=bottom,shape=straight";
+        // A half plate stayed open towards the high half of stairs: its rim on the right was missing.
+        fault("type=bottom", beside(1, 0, 0, high), Direction.UP, 0.5f, (x, y) -> x >= 30 && y >= 2 && y < 30);
+        // The tread of stairs had no rim at the foot of the riser.
+        fault(stairs, beside(0, 0, -1, stairs, 0, 0, 1, stairs), Direction.UP, 0.5f, (x, y) -> x >= 14 && x < 16 && y >= 2 && y < 30);
+        // Beside the end of a slope the rim of a full block stopped half way along both edges.
+        fault("", beside(1, 0, 0, "facing=north,half=bottom"), Direction.EAST, 1, (x, y) -> x >= 16 && y < 2 || y >= 16 && x < 2);
+    }
+
+    private static void fault(String state, Shape[] around, Direction face, float level, BiPredicate<Integer, Integer> missing) {
+        Shape mine = shape(state);
+        long[][] drawn = drawn(stamps(mine, around));
+        assertEquals("", wrong(mine, around, drawn));
+        int s = IntStream.range(0, drawn.length).filter(i -> Plane.of(mine.rims().sides().get(i)).equals(new Plane(face, face.step(), level))).findFirst().orElseThrow();
+        for (int i = 0; i < SIZE * SIZE; i++) {
+            if (missing.test(i % SIZE, i / SIZE)) {
+                drawn[s][DEEP + i / SIZE] &= ~(1L << DEEP + i % SIZE);
+            }
         }
+        assertTrue(wrong(mine, around, drawn).contains("lacks its rim"), "not found: " + state);
+        for (long[] rows : drawn) {
+            Arrays.fill(rows, -1);
+        }
+        assertTrue(wrong(mine, around, drawn).contains("has a rim"), "a rim too much is not found: " + state);
+    }
+
+    /** A wall is one sheet of metal: no rim within it, and few stamps where it ends. */
+    @Test
+    void whatIsCommonTakesFewStamps() {
+        int up = Direction.UP.ordinal();
+        assertEquals(6, Arrays.stream(stamps(shape(""), new Shape[Rims.AROUND])).mapToInt(tiles -> tiles.length).sum());
+        assertEquals(0, stamps(shape(""), beside(1, 0, 0, "", -1, 0, 0, "", 0, 0, 1, "", 0, 0, -1, "", 1, 0, 1, "", 1, 0, -1, "", -1, 0, 1, "", -1, 0, -1, ""))[up].length);
+        assertEquals(1, stamps(shape(""), beside(1, 0, 0, "", -1, 0, 0, "", 0, 0, 1, "", 1, 0, 1, "", -1, 0, 1, ""))[up].length);
+        assertEquals(5, Arrays.stream(stamps(shape("facing=north,half=bottom"), new Shape[Rims.AROUND])).mapToInt(tiles -> tiles.length).sum());
     }
 
     @Test

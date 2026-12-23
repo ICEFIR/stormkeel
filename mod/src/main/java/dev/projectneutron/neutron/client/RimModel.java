@@ -41,7 +41,7 @@ import org.jetbrains.annotations.Nullable;
 import org.joml.Vector3f;
 
 /**
- * Any model of flat sides, with a rim laid over it where its material ends. The `rim` texture is a sheet of 16 by 16 tiles; blocks with the
+ * Any model of flat sides, with a rim laid over it where its material ends. The `rim` texture is a sheet of 16 by 16 stamps; blocks with the
  * same sheet run on into each other, whatever their shapes are. The rim lies on just the corners of the side below it, in the same layer, as
  * the grass lies on the side of an earth block, so the two never flicker.
  */
@@ -118,7 +118,7 @@ public record RimModel(BlockModel base) implements IUnbakedGeometry<RimModel> {
                 }
             }
             rims = new Rims(quads.stream().map(quad -> Rims.Side.of(quad.getDirection(), corners(quad))).toList());
-            alone = rims.tiles(new Rims[Rims.AROUND]);
+            alone = rims.stamps(new Rims[Rims.AROUND]);
         }
 
         private static BlockPos put(BlockPos.MutableBlockPos at, BlockPos pos, int place) {
@@ -161,7 +161,7 @@ public record RimModel(BlockModel base) implements IUnbakedGeometry<RimModel> {
             if (known.size() > MOST) {
                 known.clear();
             }
-            return below.derive().with(TILES, known.computeIfAbsent(new Near(around), near -> bare(rims.tiles(near.around)))).build();
+            return below.derive().with(TILES, known.computeIfAbsent(new Near(around), near -> bare(rims.stamps(near.around)))).build();
         }
 
         @Override

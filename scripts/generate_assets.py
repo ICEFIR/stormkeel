@@ -602,6 +602,8 @@ def write_building_blocks(root: Path) -> None:
         (base / "assets" / "neutron" / "textures" / "block" / name).write_bytes(data)
     for name, picture in (wide_pictures() | metal_pictures()).items():
         _pil()[0].fromarray(picture).save(base / "assets" / "neutron" / "textures" / "block" / f"{name}.png", optimize=True)
+    import plate_rims
+    (base / "assets" / "neutron" / "rim_stamps.json").write_text(json.dumps({"stamps": plate_rims.STAMPS}) + "\n", encoding="utf-8")
     for name, tiles in faction_blocks.joined_sheets().items():
         sheet_image(tiles).save(base / "assets" / "neutron" / "textures" / "block" / f"{name}.png")
     for rel in sorted({*before["tags"], *now["tags"]}):

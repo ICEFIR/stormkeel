@@ -80,8 +80,8 @@ def picture(metal: str) -> np.ndarray:
 
 
 def ink(metal: str) -> Ink:
-    """Color of a pixel of the rim by its side, its depth from the edge and its place along it; None where the picture shows."""
-    def at(side: str, depth: int, along: int) -> tuple[int, int, int, int] | None:
+    """Color of a pixel of the rim by the edge it lies at and its depth from there; None where the picture shows."""
+    def at(side: str, depth: int) -> tuple[int, int, int, int] | None:
         if depth > 1:
             return None
         return (*_color(metal, SEAM if not depth else 1.75 if side == "up" and metal in BRONZE else LIT[side]).tolist(), 255)
