@@ -2,9 +2,9 @@ package dev.projectneutron.neutron.compat;
 
 import net.minecraft.world.phys.Vec3;
 
-/** Every block that a straight line goes through, in the order in which it comes to them. */
-final class VoxelWalk {
-    interface Visitor {
+/** Every block, or other cube of one unit, that a straight line goes through, in the order in which it comes to them. */
+public final class VoxelWalk {
+    public interface Visitor {
         /**
          * @param share of the line after which it enters this block; 0 for the one it begins in
          * @return whether to go on
@@ -14,7 +14,7 @@ final class VoxelWalk {
 
     private VoxelWalk() {}
 
-    static void walk(Vec3 from, Vec3 to, Visitor visitor) {
+    public static void walk(Vec3 from, Vec3 to, Visitor visitor) {
         int x = (int) Math.floor(from.x);
         int y = (int) Math.floor(from.y);
         int z = (int) Math.floor(from.z);

@@ -237,9 +237,12 @@ public final class FlightGameTests {
                     fire(level, muzzle.offset(0, y, z), new Vec3(1.0, 0.0, 0.0), DECK_GUN, results);
                 }
             }
-            fire(level, muzzle, new Vec3(1.0, 0.0, 0.0), DECK_GUN, results);
+            helper.assertTrue(!fire(level, muzzle, new Vec3(1.0, 0.0, 0.0), DECK_GUN, results), "no more may wait");
         }).thenExecuteAfter(1, () -> {
-            helper.assertTrue(results.stream().filter(Launch.Result::flew).count() == 1024 && results.size() == 1025, "all but one must fly, of " + results.size());
+            helper.assertTrue(results.stream().filter(Launch.Result::flew).count() == 1024 && results.size() == 1024, "all must fly, of " + results.size());
+            helper.assertTrue(fire(level, muzzle, new Vec3(1.0, 0.0, 0.0), DECK_GUN, results), "now one may wait again");
+        }).thenExecuteAfter(1, () -> {
+            helper.assertTrue(results.size() == 1025 && !results.getLast().flew(), "but there is no room for it in the air");
         }).thenWaitUntil(() -> {
             micros.add(NeutronSimManager.getInstance().lastFlightMicros());
             landed(helper);
@@ -583,12 +586,12 @@ public final class FlightGameTests {
         }
     }
 
-    private static void fire(ServerLevel level, BlockPos muzzle, Vec3 bore, int gun, List<Launch.Result> results) {
-        fire(level, muzzle, bore, gun, ARMOUR_PIERCING, at -> false, results);
+    private static boolean fire(ServerLevel level, BlockPos muzzle, Vec3 bore, int gun, List<Launch.Result> results) {
+        return fire(level, muzzle, bore, gun, ARMOUR_PIERCING, at -> false, results);
     }
 
-    private static void fire(ServerLevel level, BlockPos muzzle, Vec3 bore, int gun, int shell, Predicate<BlockPos> own, List<Launch.Result> results) {
-        NeutronSimManager.getInstance().launch(new Launch(level, Vec3.atCenterOf(muzzle), bore, gun, shell, own, null, () -> true, result -> {
+    private static boolean fire(ServerLevel level, BlockPos muzzle, Vec3 bore, int gun, int shell, Predicate<BlockPos> own, List<Launch.Result> results) {
+        return NeutronSimManager.getInstance().launch(new Launch(level, Vec3.atCenterOf(muzzle), bore, gun, shell, own, null, () -> true, result -> {
             if (results != null) {
                 results.add(result);
             }

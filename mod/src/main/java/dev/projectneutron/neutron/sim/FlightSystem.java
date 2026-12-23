@@ -56,8 +56,6 @@ final class FlightSystem {
     private static final int MOST_FINDS = 16;
     /** Commands about shields for one way: 256 of them, if none swings about. The rest wait for the next tick. */
     private static final int MOST_FOR_SHIELDS = 512;
-    /** Bodies are looked for piece by piece, in blocks, so that the first ones are found first. */
-    private static final double PIECE = 4.0;
     /** So many bodies near their ways all rounds together look at in one tick. Who gets no turn is first in the next. */
     private static final int MOST_LOOKED_AT = 40_000;
     /** As many wishes to fire as rounds can be in the air. */
@@ -70,6 +68,7 @@ final class FlightSystem {
     /** Players this near are told of a round. */
     private static final double SEEN_FROM = 384.0;
     private static final int NOTHING_NEW = -1;
+    private static final int NOBODY = -1;
     private static final NeutronFlightsPayload NO_NEWS = new NeutronFlightsPayload(List.of(), List.of());
 
     private static final class Round {
@@ -117,7 +116,8 @@ final class FlightSystem {
     /** The first bodies on a way, the last of them on top. */
     private final PriorityQueue<Find> first = new PriorityQueue<>(MOST_FINDS + 1, IN_TIME.reversed());
     private final NearShields shields = new NearShields(ShieldTuning.SHIPPED.radius(), MOST_FOR_SHIELDS);
-    private int lookedAt;
+    /** Where bodies are in this tick. */
+    private final Map<ServerLevel, NearBodies> bodies = new HashMap<>();
     private NativeSimBridge.SimEvent place;
     private double seenTo;
     private boolean ends;
@@ -170,9 +170,8 @@ final class FlightSystem {
                 manager.sendFullBatch();
             }
             FlightCommands out = new FlightCommands(bridge.shields());
-            lookedAt = 0;
             for (Way way : ways) {
-                boolean looked = out.room() > KEPT_FOR_LAUNCHES && lookedAt < MOST_LOOKED_AT && look(way, out);
+                boolean looked = out.room() > KEPT_FOR_LAUNCHES && lookedAt() < MOST_LOOKED_AT && look(way, out);
                 Round round = roundOf(way.slot, way.generation);
                 if (round != null && round.news < 0 && (!looked || seenTo < 1.0)) {
                     round.news = NeutronFlightsPayload.FLIES_ON; // later than players think
@@ -191,6 +190,7 @@ final class FlightSystem {
             }
         }
         ways.clear();
+        bodies.clear();
         workNanos = System.nanoTime() - start;
     }
 
@@ -281,49 +281,43 @@ final class FlightSystem {
         return false;
     }
 
-    /**
-     * Finds the first {@link #MOST_FINDS} bodies on the way. They count where they are when the tick begins. It looks at one
-     * piece of the way after the other and stops when it has enough, so a crowd farther along costs nothing.
-     */
+    /** Finds the first {@link #MOST_FINDS} bodies on the way, those it has not hit yet. They count where they are when the tick begins. */
     private void findBodies(Round round, Way way, ServerLevel level) {
         first.clear();
-        double length = way.to.distanceTo(way.from);
-        double step = PIECE / Math.max(length, PIECE);
-        double at = 0.0;
-        do {
-            Vec3 from = way.from.lerp(way.to, at);
-            Vec3 to = way.from.lerp(way.to, Math.min(seenTo, at + step));
-            level.getEntities((Entity) null, new AABB(from, to).inflate(BODY_MARGIN), body -> {
-                lookedAt++;
-                if (!round.bodies.contains(body.getId()) && !(way.inGun && body == round.launch.shooter()) && body.canBeHitByProjectile()) {
-                    keepFirst(way, length, body);
+        int gunner = way.inGun && round.launch.shooter() != null ? round.launch.shooter().getId() : NOBODY;
+        bodies.computeIfAbsent(level, FlightSystem::bodiesOf).look(way.from, way.to, new NearBodies.Visitor() {
+            @Override
+            public void meets(int id, double share) {
+                if (goesOn(share) && id != gunner && !round.bodies.contains(id)) {
+                    first.add(new Find(share, null, null, false, null, id));
+                    if (first.size() > MOST_FINDS) {
+                        first.poll();
+                    }
                 }
-                return false; // nobody needs the list
-            });
-            at += step;
-        } while (at < seenTo && first.size() < MOST_FINDS);
+            }
+
+            @Override
+            public boolean goesOn(double share) {
+                return share <= seenTo && (first.size() < MOST_FINDS || share <= first.peek().share);
+            }
+        });
         if (first.size() == MOST_FINDS) {
             seenTo = Math.min(seenTo, first.peek().share); // there may be more behind the last of them
         }
         finds.addAll(first);
     }
 
-    private void keepFirst(Way way, double length, Entity body) {
-        AABB box = body.getBoundingBox().inflate(BODY_MARGIN);
-        double share = 0.0;
-        if (!box.contains(way.from)) {
-            Vec3 hit = box.clip(way.from, way.to).orElse(null);
-            if (hit == null) {
-                return;
-            }
-            share = hit.distanceTo(way.from) / length;
+    private static NearBodies bodiesOf(ServerLevel level) {
+        return new NearBodies((box, to) -> level.getEntities((Entity) null, box.inflate(BODY_MARGIN), Entity::canBeHitByProjectile)
+            .forEach(body -> to.accept(new NearBodies.Body(body.getId(), body.getBoundingBox().inflate(BODY_MARGIN)))));
+    }
+
+    private int lookedAt() {
+        int all = 0;
+        for (NearBodies near : bodies.values()) {
+            all += near.lookedAt();
         }
-        if (share <= seenTo && first.stream().noneMatch(find -> find.body == body.getId())) { // a long body lies in two pieces
-            first.add(new Find(share, null, null, false, null, body.getId()));
-            if (first.size() > MOST_FINDS) {
-                first.poll();
-            }
-        }
+        return all;
     }
 
     // --- Rust to Java ---
