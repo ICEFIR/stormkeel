@@ -29,6 +29,7 @@ class Ship:
     pins: list[tuple[str, str, str]] = field(default_factory=list)  # a pin or slider with play: its node, the node whose eye it goes through, and which of its own axes it runs along
     lines: dict[Cell, str] = field(default_factory=dict)       # thin lines on her surface, each as written in a command
     travel: Travel = field(default_factory=dict)  # least and most of a joint, by its `travel`
+    apart: list[tuple[str, str]] = field(default_factory=list)  # two joints of which one has to be at rest while the other is not
     over: dict[str, set[str]] = field(default_factory=dict)  # part: the parts it is let into
 
     def add(self, name: str, blocks: Blocks, moving: bool = False) -> None:
@@ -51,12 +52,14 @@ class Ship:
             self.nodes.append(n)
 
     def world(self, pose: Pose) -> dict[str, np.ndarray]:
-        """Where every node stands in a pose; refused when a joint leaves its travel."""
+        """Where every node stands in a pose; refused when a joint leaves its travel, or moves while another has to be at rest."""
         key = {n.name: n.travel for n in self.nodes}
         for name, value in pose.items():
             low, high = self.travel.get(key.get(name, ""), (-np.inf, np.inf))
             if not low <= value <= high:
                 raise ValueError(f"{name} = {value:g} leaves its travel, {low:g} to {high:g}")
+        if both := [p for p in self.apart if all(abs(pose.get(k, 0.0)) > 1e-4 for k in p)]:
+            raise ValueError(f"{both[0][0]} has to wait until {both[0][1]} is back at rest")
         return world_matrices(self.nodes, pose)
 
     def merged(self, moving: bool = True) -> Blocks:
