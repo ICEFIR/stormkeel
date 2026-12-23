@@ -42,6 +42,10 @@ final class ServerFiles<T> extends SimplePreparableReloadListener<Map<ResourceLo
         this.none = none;
     }
 
+    String folder() {
+        return folder;
+    }
+
     T of(@Nullable ResourceLocation machine) {
         return machine == null ? none : all.getOrDefault(machine, none);
     }
@@ -58,8 +62,12 @@ final class ServerFiles<T> extends SimplePreparableReloadListener<Map<ResourceLo
         if (machine == null) {
             throw new JsonParseException("there is no such machine");
         }
+        return read(machine, Machines.movesOfServer(id), JsonParser.parseString(json).getAsJsonObject());
+    }
+
+    T read(Machine machine, @Nullable MachineMoves moves, JsonObject json) {
         try {
-            return form.read(machine, Machines.movesOfServer(id), JsonParser.parseString(json).getAsJsonObject());
+            return form.read(machine, moves, json);
         } catch (IllegalStateException | ClassCastException | NumberFormatException | ArithmeticException | UnsupportedOperationException e) {
             throw new JsonParseException(e.getMessage(), e);
         }
