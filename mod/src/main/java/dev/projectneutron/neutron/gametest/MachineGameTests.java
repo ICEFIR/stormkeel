@@ -82,7 +82,7 @@ public final class MachineGameTests {
     @GameTest(template = "empty", batch = "machine_ride", timeoutTicks = 200)
     public static void whoFallsOnAPartStandsOnItAndTurnsWithIt(GameTestHelper helper) {
         MachineFootEntity foot = machine(helper);
-        ArmorStand one = someone(helper, foot, new Vec3(2.5, 4, 0)), beside = someone(helper, foot, new Vec3(-6, 0, 5));
+        ArmorStand one = someone(helper, foot, new Vec3(2.5, 4, 0)), beside = someone(helper, foot, new Vec3(-6, 0, 5)), middle = someone(helper, foot, new Vec3(0, 4, 0));
         helper.startSequence().thenExecuteAfter(30, () -> {
             near(helper, place(foot, one), new Vec3(2.5, 2, 0), "fallen on the bar");
             helper.assertTrue(one.onGround() && one.getDeltaMovement().y > -0.1, "it is their ground, but they fall by " + one.getDeltaMovement().y);
@@ -90,6 +90,8 @@ public final class MachineGameTests {
         }).thenExecuteAfter(15, () -> helper.assertTrue(foot.joints().at("bar", helper.getLevel().getGameTime()) > 30, "it must turn")).thenExecuteAfter(25, () -> {
             near(helper, place(foot, one), new Vec3(0, 2, -2.5), "after a quarter turn");
             helper.assertTrue(Math.abs(Mth.wrapDegrees(one.getYRot() + 90)) < 0.5, "they look along with it, not to " + one.getYRot());
+            near(helper, place(foot, middle), new Vec3(0, 2, 0), "in the very middle");
+            helper.assertTrue(Math.abs(Mth.wrapDegrees(middle.getYRot() + 90)) < 0.5, "there they turn too, not look to " + middle.getYRot());
             near(helper, place(foot, beside), new Vec3(-6, 0, 5), "who is not near it");
         }).thenSucceed();
     }

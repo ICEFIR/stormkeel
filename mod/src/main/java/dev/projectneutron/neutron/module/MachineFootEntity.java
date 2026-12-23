@@ -1,6 +1,7 @@
 package dev.projectneutron.neutron.module;
 
 import dev.projectneutron.neutron.block.NeutronBlocks;
+import java.util.Map;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
@@ -53,8 +54,17 @@ public final class MachineFootEntity extends BlockEntity {
 
     /** Where every part of the machine stands at a tick, counted from the corner of this block. Drawing and touching ask the same. */
     public Matrix4f[] placesAt(Machine of, double tick) {
+        return places(of, joints.at(of, tick));
+    }
+
+    /** The same for drawing: between the last tick and this one, as the people on it are drawn. */
+    public Matrix4f[] placesDrawn(Machine of, float partial) {
+        return body.drawn(of, partial);
+    }
+
+    Matrix4f[] places(Machine of, Map<Integer, Double> values) {
         Matrix4f frame = frame(of);
-        Matrix4f[] places = MachinePose.of(of, joints.at(of, tick));
+        Matrix4f[] places = MachinePose.of(of, values);
         for (Matrix4f place : places) {
             frame.mul(place, place);
         }

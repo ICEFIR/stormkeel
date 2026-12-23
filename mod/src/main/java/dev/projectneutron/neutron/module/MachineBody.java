@@ -3,7 +3,10 @@ package dev.projectneutron.neutron.module;
 import dev.projectneutron.neutron.module.Moved.Moving;
 import dev.projectneutron.neutron.module.Moved.Pose;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import net.minecraft.util.Mth;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
@@ -12,8 +15,9 @@ import org.joml.Quaterniond;
 import org.joml.Vector3d;
 
 /**
- * The solid boxes of one machine, where they are in this tick and where they were in the last one. It remembers the last tick and never asks
- * for it again: a new order counts from now on, so the past would come out differently.
+ * Where one machine and its solid boxes are in this tick, and where they were in the last one. It remembers the last tick and never asks for it
+ * again: a new order counts from now on, and a client's clock is set right at times, so the past would come out differently. What is drawn
+ * between two ticks goes from one to the other as well, so it moves just as the people on it do.
  */
 final class MachineBody {
     /** Boxes of one part that lie the same way: `at` and `turn` as seen from the part's hinge. */
@@ -25,18 +29,23 @@ final class MachineBody {
     private final MachineFootEntity foot;
     private @Nullable Machine machine;
     private List<Group> groups = List.of();
+    private Map<Integer, Double> lastJoints = Map.of(), joints = Map.of();
     private List<Pose> last = List.of(), now = List.of();
     private List<Turned> solid = List.of();
     private @Nullable AABB around;
+    private boolean stepped;
     private long tick;
 
     MachineBody(MachineFootEntity foot) {
         this.foot = foot;
     }
 
-    /** Where all parts are at a tick, in the world. */
-    private List<Pose> at(double tick) {
-        Matrix4f[] places = foot.placesAt(machine, tick);
+    /** Where all boxes are with these joints, in the world. */
+    private List<Pose> at(Map<Integer, Double> joints) {
+        if (groups.isEmpty()) {
+            return List.of();
+        }
+        Matrix4f[] places = foot.places(machine, joints);
         Vec3 corner = Vec3.atLowerCornerOf(foot.getBlockPos());
         Pose[] of = new Pose[places.length];
         List<Pose> out = new ArrayList<>(groups.size());
@@ -50,15 +59,16 @@ final class MachineBody {
         return out;
     }
 
-    /** Whether there is anything solid at all; looks for the machine again, for a reload may bring another. */
+    /** Whether there is a machine; looks for it again, for a reload may bring another. */
     boolean here() {
         Machine is = Machines.get(foot.getLevel(), foot.machine());
         if (is != machine) {
             machine = is;
             groups = is == null ? List.of() : groups(is);
             around = null;
+            stepped = false;
         }
-        return !groups.isEmpty();
+        return is != null;
     }
 
     private static List<Group> groups(Machine machine) {
@@ -81,24 +91,38 @@ final class MachineBody {
 
     /** Goes on to this tick. If it is there already, nothing moves any more. */
     void step(long to) {
-        boolean fresh = around == null || Math.abs(to - tick) > SAME;
+        boolean fresh = !stepped || Math.abs(to - tick) > SAME;
         last = now;
+        lastJoints = joints;
         if (fresh || to != tick) {
-            set(at(to));
+            joints = foot.joints().at(machine, to);
+            set(at(joints));
             tick = to;
         }
         if (fresh) {
             last = now;
+            lastJoints = joints;
         }
+        stepped = true;
+    }
+
+    /** Where every part is drawn between the last tick and this one, counted from the corner of the foot. */
+    Matrix4f[] drawn(Machine of, float partial) {
+        if (!stepped || of != machine) {
+            return foot.placesAt(of, foot.getLevel().getGameTime() + (double) partial);
+        }
+        Map<Integer, Double> between = new HashMap<>(joints);
+        between.replaceAll((joint, to) -> Mth.lerp(partial, lastJoints.getOrDefault(joint, 0.0), to));
+        return foot.places(of, between);
     }
 
     private void set(List<Pose> poses) {
-        if (around != null && poses.equals(now)) {
+        if (stepped && poses.equals(now)) {
             return;   // most machines stand still most of the time
         }
         now = poses;
         solid = moving(now, now).stream().flatMap(part -> part.to().of(part.boxes()).stream()).toList();
-        around = solid.stream().map(Turned::around).reduce(AABB::minmax).orElseThrow();
+        around = solid.stream().map(Turned::around).reduce(AABB::minmax).orElse(null);
     }
 
     boolean moves() {
@@ -110,7 +134,7 @@ final class MachineBody {
         return solid;
     }
 
-    /** Null until the first {@link #step}. */
+    /** Null until the first {@link #step}, and if nothing of it is solid. */
     @Nullable AABB around() {
         return around;
     }
@@ -130,7 +154,7 @@ final class MachineBody {
 
     /** From this tick to a later one, if nothing is ordered meanwhile. */
     List<Moving> ahead(int ticks) {
-        return moving(now, at(tick + ticks));
+        return moving(now, at(foot.joints().at(machine, tick + ticks)));
     }
 
     /** What somebody stood on a tick ago; if it is two parts, the one that rides on the other. */

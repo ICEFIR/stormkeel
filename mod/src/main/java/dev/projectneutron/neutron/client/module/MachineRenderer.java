@@ -64,7 +64,7 @@ public final class MachineRenderer implements BlockEntityRenderer<MachineFootEnt
         if (faces == null) {
             return;
         }
-        Matrix4f[] places = foot.placesAt(faces.machine(), (double) foot.getLevel().getGameTime() + partial);
+        Matrix4f[] places = foot.placesDrawn(faces.machine(), partial);
         Seen[] seen = SEEN.compute(foot, (f, was) -> was != null && was.length == places.length ? was : new Seen[places.length]);
         for (int i = 0; i < places.length; i++) {
             Shape shape = faces.shape(i);

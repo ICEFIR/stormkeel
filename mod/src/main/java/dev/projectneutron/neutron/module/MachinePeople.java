@@ -53,7 +53,14 @@ public final class MachinePeople {
 
     private static List<MachineBody> bodies(Level level) {
         Set<MachineFootEntity> here = FEET.get(level);
-        return here == null || here.isEmpty() ? List.of() : here.stream().map(MachineFootEntity::body).filter(MachineBody::here).toList();
+        return here == null || here.isEmpty() ? List.of() : here.stream().map(MachineFootEntity::body).filter(body -> body.here() && body.around() != null).toList();
+    }
+
+    /** On a client, before anything else in a tick. People tick before its clock goes on, and the picture then leads to the tick after that. */
+    public static void onClientTick(Level level) {
+        if (FEET.get(level) instanceof Set<MachineFootEntity> here) {
+            here.stream().map(MachineFootEntity::body).filter(MachineBody::here).forEach(body -> body.step(level.getGameTime() + 2));
+        }
     }
 
     /** Before anybody moves in this tick, the machines do, or wait. */
@@ -68,6 +75,10 @@ public final class MachinePeople {
         MachineBody body = foot.body();
         foot.tryOn(tick);
         body.step(tick);
+        if (body.around() == null) {
+            foot.waits(false, tick);
+            return;
+        }
         List<LivingEntity> near = level.getEntitiesOfClass(LivingEntity.class, body.around().inflate(NEAR), MachinePeople::counts);
         List<LivingEntity> stuck = !body.moves() ? List.of() : near.stream().filter(one -> stuck(body, one)).toList();
         if (foot.waits(!stuck.isEmpty(), tick)) {
@@ -114,10 +125,7 @@ public final class MachinePeople {
             return;
         }
         for (MachineBody body : bodies(level)) {
-            if (level.isClientSide) {
-                body.step(level.getGameTime() + 2);   // people tick before the clock does, and the picture then leads to the tick after it
-            }
-            if (body.around() != null && body.around().inflate(NEAR + JUMP).intersects(one.getBoundingBox())) {
+            if (body.around().inflate(NEAR + JUMP).intersects(one.getBoundingBox())) {
                 take(body, one);
             }
         }
@@ -139,10 +147,12 @@ public final class MachinePeople {
         }
         Vec3 feet = one.position();
         Vec3 moved = with != null && under == null ? blocks(one).go(person, with.to().out(with.from().in(feet)).subtract(feet)) : Moved.carry(blocks(one), body.moving(), person);
-        if (moved == null || moved.lengthSqr() == 0) {
+        if (moved == null) {
             return;   // without room they stay, and the server sees to it
         }
-        one.setPos(feet.add(moved));
+        if (moved.lengthSqr() > 0) {
+            one.setPos(feet.add(moved));
+        }
         if (with != null) {
             float turn = yaw(with);
             one.setYRot(one.getYRot() + turn);
@@ -171,7 +181,7 @@ public final class MachinePeople {
             return blocks.apply(way);   // the server takes a player's word for their own steps
         }
         AABB person = entity.getBoundingBox(), all = person.expandTowards(way).inflate(0.2);
-        List<Turned> solid = bodies(entity.level()).stream().filter(body -> body.around() != null && body.around().intersects(all)).flatMap(body -> body.solid().stream()).filter(box -> box.around().intersects(all)).toList();
+        List<Turned> solid = bodies(entity.level()).stream().filter(body -> body.around().intersects(all)).flatMap(body -> body.solid().stream()).filter(box -> box.around().intersects(all)).toList();
         if (solid.isEmpty()) {
             return blocks.apply(way);
         }
