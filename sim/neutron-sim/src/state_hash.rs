@@ -168,7 +168,7 @@ macro_rules! hashed_as_number {
 
 pub(crate) use {field, hashed, hashed_as_number};
 
-hashed_as_number!(bool, u8, u32, u16, i16);
+hashed_as_number!(bool, u8, u32, u16, i16, i32);
 
 impl Hashed for u64 {
     #[inline]
@@ -349,6 +349,7 @@ pub(crate) mod tests {
     use crate::missile::{GuidancePhase, MissileKind, MissileSpawn};
     use crate::politics::{EmpireId, PowerBlocId};
     use crate::shield::{ShieldFieldType, ShieldState, ShieldVolume};
+    use crate::shield_bank::ShieldHelper;
     use crate::ship_graph::{LinkKind, ShipSubsystemGraph, SubsystemKind};
     use crate::world_graph::{ContractKind, SettlementTier};
     use crate::WorldSim;
@@ -380,7 +381,8 @@ pub(crate) mod tests {
         assert!(convoys > 0 && contracts > 0, "after 1000 hours there are {convoys} convoys and {contracts} contracts, but the tests need one of each");
         crate::great_works::tests::start_building(&mut w.macro_world);
         crate::relief::tests::send_relief(&mut w.macro_world);
-        w.shields.push(ShieldVolume::new(1, Vec3::ZERO, 8.0, 250.0));
+        w.shields.add(ShieldVolume::new(1, Vec3::ZERO, 8.0, 250.0));
+        w.shields.helpers.push(ShieldHelper { id: 1, space: 1, block: [0; 3], bonus: 0.5 });
         w.fluid_vessels
             .push(FluidVessel::new(1, FluidKind::Honey, 6.0, 0.75));
         w.ships.push(ShipSubsystemGraph::canonical_cruiser(
@@ -405,17 +407,32 @@ pub(crate) mod tests {
         }
         changes! { w:
             w.tick += 1;
-            w.shields.clear();
-            w.shields[0].sub_level_id += 1;
-            w.shields[0].local_center.y = 1.0;
-            w.shields[0].radius += 1.0;
-            w.shields[0].field_type = other(w.shields[0].field_type, [ShieldFieldType::BalancedHex, ShieldFieldType::FaradayWard]);
-            w.shields[0].integrity -= 1.0;
-            w.shields[0].max_integrity += 1.0;
-            w.shields[0].recharge_per_sec += 1.0;
-            w.shields[0].overload_timer += 1.0;
-            w.shields[0].overload_cooldown += 1.0;
-            w.shields[0].state = other(w.shields[0].state, [ShieldState::Offline, ShieldState::Active]);
+            w.shields.placed.clear();
+            w.shields.placed[0].id += 1;
+            w.shields.placed[0].aboard ^= true;
+            w.shields.placed[0].block[1] -= 1;
+            w.shields.tell(1, &mut vec![]);
+            w.shields.helpers.clear();
+            w.shields.helpers[0].id += 1;
+            w.shields.helpers[0].space += 1;
+            w.shields.helpers[0].block[1] -= 1;
+            w.shields.helpers[0].bonus += 0.1;
+            w.shields.placed[0].volume.sub_level_id += 1;
+            w.shields.placed[0].volume.local_center.y = 1.0;
+            w.shields.placed[0].volume.radius += 1.0;
+            w.shields.placed[0].volume.field_type = other(w.shields.placed[0].volume.field_type, [ShieldFieldType::BalancedHex, ShieldFieldType::FaradayWard]);
+            w.shields.placed[0].volume.integrity -= 1.0;
+            w.shields.placed[0].volume.max_integrity += 1.0;
+            w.shields.placed[0].volume.recharge_per_sec += 1.0;
+            w.shields.placed[0].volume.fade_per_sec += 1.0;
+            w.shields.placed[0].volume.quiet_seconds += 1.0;
+            w.shields.placed[0].volume.quiet_timer += 1.0;
+            w.shields.placed[0].volume.power -= 0.5;
+            w.shields.placed[0].volume.bonus += 0.1;
+            w.shields.placed[0].volume.overload_timer += 1.0;
+            w.shields.placed[0].volume.return_share -= 0.1;
+            w.shields.placed[0].volume.overload_cooldown += 1.0;
+            w.shields.placed[0].volume.state = other(w.shields.placed[0].volume.state, [ShieldState::Offline, ShieldState::Active]);
             w.fluid_vessels.clear();
             w.fluid_vessels[0].sub_level_id += 1;
             w.fluid_vessels[0].fluid = FluidKind::CryoCoolant;

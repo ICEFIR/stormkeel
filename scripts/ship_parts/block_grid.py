@@ -66,6 +66,7 @@ KINDS: dict[str, Kind] = {
     "base": _family("base", "create:cut_scoria", "create:cut_scoria"),
     "gilt": Kind("gilt", "neutron:riveted_bronze", "neutron:riveted_bronze_slab", "neutron:riveted_bronze_stairs", "neutron:riveted_bronze_wall", half="neutron:riveted_bronze_upright_slab"),
     "gilt_dk": Kind("gilt_dk", "neutron:riveted_bronze"),
+    "umber_riv": Kind("umber_riv", "neutron:riveted_umber_bronze", "neutron:riveted_umber_bronze_slab", "neutron:riveted_umber_bronze_stairs", half="neutron:riveted_umber_bronze_upright_slab"),
     "rust": Kind("rust", "create:weathered_iron_block"),
     "hull_lt": _family("hull_lt", "minecraft:deepslate_tile")._replace(half="neutron:deepslate_tile_upright_slab"),
     "shade": Kind("bore", "minecraft:blackstone"),
@@ -82,6 +83,7 @@ KINDS: dict[str, Kind] = {
     "iron": Kind("iron_plate", "neutron:riveted_iron", "neutron:riveted_iron_slab", "neutron:riveted_iron_stairs", "neutron:riveted_iron_wall", half="neutron:riveted_iron_upright_slab"),
     "black": Kind("iron_black", "neutron:blackened_iron", "neutron:blackened_iron_slab"),   # the skin of old guns
     "iron_worn": Kind("iron_worn", "neutron:riveted_iron", "neutron:riveted_iron_slab", "neutron:riveted_iron_stairs", half="neutron:riveted_iron_upright_slab"),
+    "umber": Kind("umber", "neutron:umber_bronze", "neutron:umber_bronze_slab", "neutron:umber_bronze_stairs", half="neutron:umber_bronze_upright_slab"),   # dark bronze, so that window and fire are brighter than any metal
     "copper": Kind("trim_dk", "neutron:bronze_trim", "neutron:bronze_trim_slab", "neutron:bronze_trim_stairs"),  # pipes: the game's copper turns pink in evening light
     "plank": Kind("plank", "minecraft:spruce_planks", "minecraft:spruce_slab", "minecraft:spruce_stairs"),
     "timber": Kind("timber", "minecraft:spruce_planks", "minecraft:spruce_slab", "minecraft:spruce_stairs"),
@@ -93,6 +95,7 @@ KINDS: dict[str, Kind] = {
     "crack_x": Kind("crack_x", "neutron:ember_seam[facing=?]"),  # the same block with its glowing foot towards its facing: the stern, for rings round an engine
     "ember": Kind("ember", "neutron:ember_line[glow=dull]"),
     "honey": Kind("honey", "neutron:honeyglass"),
+    "amberglass": Kind("amberglass", "neutron:amberglass", other="neutron:amberglass_pane"),   # window glass; one frame runs round a whole window
     "cyan": Kind("cyan", "neutron:quenchglass[axis=?]"),
     "seam": Kind("seam", "neutron:ember_line[glow=lit]"),
     "sign": Kind("sign", "neutron:ember_line[glow=dark]"),   # a great rune at rest, and in use
@@ -131,7 +134,7 @@ ILORA_KINDS: dict[str, Kind] = {  # the fae fleet
 }
 
 
-LINES = ("neutron:crystal_conduit", "neutron:crystal_conduit_half", "neutron:vermilion_line", "neutron:gold_line")  # thin lines on a surface, see `lines`
+LINES = ("neutron:crystal_conduit", "neutron:crystal_conduit_half", "neutron:vermilion_line", "neutron:gold_line", "neutron:light_band", "neutron:light_band_half")  # thin lines on a surface, see `lines`
 # Small models with a form of their own, by the block and the part `block_meshes` draws. They stand, or hang when `top`; a hinge lies along its facing.
 FITTED = {"cut_crystal": ("cut_crystal", ""), **{f"spire_{part}": ("crystal_spire", part) for part in ("base", "shaft", "tip")}, **{f"hinge_{part}": ("petal_hinge", part) for part in ("axle", "drum")}}
 PAINT = {"white": "ivory", "gold": "gold", "crystal": "sapphire_hot", "heart": "lamp"}   # what the palette calls their materials
@@ -167,6 +170,7 @@ def reaches(b: Block) -> str:
     return "fence" if name.endswith("_fence") else "pane" if name.endswith(("_pane", "_bars")) else ""
 
 
+CLEAR = {"amberglass"}   # whole blocks one sees through: what stands behind them is drawn
 AIR = Block("air", "none")   # a cell that was emptied on purpose: no cube, so nothing takes it for a block to stand on
 
 
@@ -324,7 +328,8 @@ class Blocks:
                 cubes.setdefault(key, []).append(cell)
                 for step, corners in _FACES:
                     beside = (cell[0] + step[0], cell[1] + step[1], cell[2] + step[2])
-                    if not self.solid(beside) or states[beside] in clear and states[beside] != states[cell]:
+                    if (not self.solid(beside) or states[beside] in clear and states[beside] != states[cell]
+                            or self.cells[beside].kind in CLEAR and b.kind not in CLEAR):
                         faces.setdefault(key, []).append(corners + cell)
             elif b.kind in FITTED:
                 _fitting(m, b, cell, states[cell] if exact else "")

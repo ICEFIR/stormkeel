@@ -356,6 +356,7 @@ impl FleetBattleSandbox {
             spec.shield_hp.max(1.0),
             spec.shield_regen_per_sec.max(1.0),
             &shield_spec,
+            &self.config.shields.rules,
         );
         let radius = match spec.ship_class.as_str() {
             "strike_craft" => 7.0,

@@ -1,6 +1,8 @@
 package dev.projectneutron.neutron.block;
 
+import com.simibubi.create.api.stress.BlockStressValues;
 import dev.projectneutron.neutron.NeutronMod;
+import dev.projectneutron.neutron.sim.ShieldTuning;
 import dev.projectneutron.neutron.module.ModuleBodyBlock;
 import dev.projectneutron.neutron.module.ModuleBodyEntity;
 import dev.projectneutron.neutron.module.ModuleFootBlock;
@@ -120,6 +122,11 @@ public final class NeutronBlocks {
         BuildingBlocks.load();
         BLOCKS.register(modEventBus);
         BLOCK_ENTITIES.register(modEventBus);
+    }
+
+    /** What our machines take from a Create shaft, in stress units for each turn per minute. */
+    public static void registerStress() {
+        BlockStressValues.IMPACTS.register(SHIELD_PROJECTOR.get(), ShieldTuning.SHIPPED::stressPerRpm);
     }
 
     private static BlockBehaviour.Properties ceramicProps() {
