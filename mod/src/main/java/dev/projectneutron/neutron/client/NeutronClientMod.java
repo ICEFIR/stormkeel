@@ -32,6 +32,7 @@ public final class NeutronClientMod {
         modEventBus.addListener((EntityRenderersEvent.RegisterRenderers event) -> event.registerBlockEntityRenderer(NeutronBlocks.MODULE_FOOT_ENTITY.get(), context -> new WingRenderer()));
         NeutronNetworking.registerClientHandler(NeutronClientEventDispatcher::dispatch);
         NeutronNetworking.registerSnapshotHandler(NeutronClientRenderer::applyBattleSnapshot);
+        NeutronNetworking.registerShieldsHandler(NeutronClientRenderer::applyShields);
         NeutronNetworking.registerOpenLabHandler(NeutronLabScreen::openFromPayload);
         NeoForge.EVENT_BUS.addListener(NeutronClientRenderer::onRenderLevelStage);
         NeoForge.EVENT_BUS.addListener(WingGhost::onRenderLevelStage);
