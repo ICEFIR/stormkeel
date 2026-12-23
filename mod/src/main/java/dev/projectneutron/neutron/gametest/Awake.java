@@ -13,7 +13,6 @@ import net.neoforged.fml.util.ObfuscationReflectionHelper;
 
 import java.util.List;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.locks.LockSupport;
 
 /**
  * Land that runs. In a chunk that does not tick nothing falls, flies, flows or is counted, and the game waits for the few chunks of a
@@ -47,13 +46,15 @@ public final class Awake {
         PersistentEntitySectionManager<?> entities = ObfuscationReflectionHelper.getPrivateValue(ServerLevel.class, level, "entityManager");
         for (ChunkPos chunk : chunks) {
             long end = System.nanoTime() + PATIENCE;   // for each one: much land on a busy machine may take longer, as long as it goes on
-            while (!runs(level, chunk)) {
-                helper.assertTrue(System.nanoTime() < end, "chunk " + chunk + " does not wake up");
-                if (!level.getChunkSource().pollTask()) {
-                    entities.tick();   // takes in the entities that have been read; blocks and fluids wait for them
-                    LockSupport.parkNanos(100_000);   // others read and light it
+            level.getServer().managedBlock(() -> {   // reading entities ends in a task of the server, so its tasks must go on
+                if (runs(level, chunk)) {
+                    return true;
                 }
-            }
+                helper.assertTrue(System.nanoTime() < end, "chunk " + chunk + " does not wake up");
+                level.getChunkSource().pollTask();   // a server that is behind would leave these for later
+                entities.tick();   // takes in the entities that have been read; blocks and fluids wait for them
+                return false;
+            });
         }
     }
 
