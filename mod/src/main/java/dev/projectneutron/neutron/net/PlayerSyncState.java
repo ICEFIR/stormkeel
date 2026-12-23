@@ -24,7 +24,9 @@ public final class PlayerSyncState {
     private int remainingBytes;
     private boolean snapshotStale = true;
     private ResourceKey<Level> dimension;
-    private List<NeutronBattleSnapshotPayload.ShieldDomeDto> sentDomes = List.of();
+    private final ShieldSync shields = new ShieldSync();
+    private boolean shieldsStale = true;
+    private ResourceKey<Level> shieldDimension;
     private List<NeutronBattleSnapshotPayload.DrydockHoloDto> sentHolos = List.of();
 
     public void beginTick(int budgetBytes) {
@@ -99,6 +101,7 @@ public final class PlayerSyncState {
             payload.retired().forEach(knownShips::remove);
             spend(payload.wireBytes());
             snapshotStale = true;
+            shieldsStale = true;
         }
         return payload;
     }
@@ -112,13 +115,31 @@ public final class PlayerSyncState {
         return snapshotStale;
     }
 
+    /** The shields this player was told of. */
+    public ShieldSync shields() {
+        return shields;
+    }
+
+    /** Whether the player may see other shields than before: other ships, or another dimension. Asks once. */
+    public boolean needsShields(ResourceKey<Level> current) {
+        if (current != shieldDimension) {
+            if (shieldDimension != null) {
+                shields.forgetAll();
+            }
+            shieldDimension = current;
+            shieldsStale = true;
+        }
+        boolean stale = shieldsStale;
+        shieldsStale = false;
+        return stale;
+    }
+
     /** Record a rebuilt snapshot. Returns whether it differs from the last one sent and has to go out. */
     public boolean updateSnapshot(NeutronBattleSnapshotPayload snapshot) {
         snapshotStale = false;
-        if (snapshot.shieldDomes().equals(sentDomes) && snapshot.drydockHolos().equals(sentHolos)) {
+        if (snapshot.drydockHolos().equals(sentHolos)) {
             return false;
         }
-        sentDomes = snapshot.shieldDomes();
         sentHolos = snapshot.drydockHolos();
         spend(snapshot.wireBytes());
         return true;

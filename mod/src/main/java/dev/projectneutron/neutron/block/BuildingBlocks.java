@@ -124,6 +124,8 @@ public final class BuildingBlocks {
     public static final DeferredBlock<SurfaceLine.Half> VERMILION_BORDER = add("vermilion_border", p -> new SurfaceLine.Half("vermilion_border", 12, 1, p), BuildingBlocks::paint);
     public static final DeferredBlock<SurfaceLine> GOLD_LINE = add("gold_line", p -> new SurfaceLine("gold_line", 6, 1, p), BuildingBlocks::paint);
     public static final DeferredBlock<SurfaceLine.Half> GOLD_BORDER = add("gold_border", p -> new SurfaceLine.Half("gold_border", 12, 1, p), BuildingBlocks::paint);
+    public static final DeferredBlock<SurfaceLine> LIGHT_BAND = add("light_band", p -> new SurfaceLine("light_band", 6, 2, p), () -> line().lightLevel(s -> 14));
+    public static final DeferredBlock<SurfaceLine.Half> LIGHT_BAND_HALF = add("light_band_half", p -> new SurfaceLine.Half("light_band", 6, 2, p), () -> line().lightLevel(s -> 14));
     public static final DeferredBlock<Fitting.Spire> CRYSTAL_SPIRE = add("crystal_spire", Fitting.Spire::new, () -> ceramic().noOcclusion().lightLevel(s -> s.getValue(Fitting.Spire.PART) == Fitting.Spire.Part.TIP ? 6 : 0));
     public static final DeferredBlock<Fitting.CutCrystal> CUT_CRYSTAL =
         add("cut_crystal", Fitting.CutCrystal::new, () -> hard(MapColor.COLOR_LIGHT_BLUE, 2, 4, SoundType.AMETHYST).noOcclusion().lightLevel(s -> 6));

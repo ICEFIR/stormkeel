@@ -21,6 +21,7 @@ public final class NeutronNetworking {
 
     private static volatile Consumer<NeutronSimEventsPayload> clientHandler = payload -> {};
     private static volatile Consumer<NeutronBattleSnapshotPayload> snapshotHandler = payload -> {};
+    private static volatile Consumer<NeutronShieldsPayload> shieldsHandler = payload -> {};
     private static volatile Consumer<NeutronOpenLabPayload> openLabHandler = payload -> {};
 
     private NeutronNetworking() {}
@@ -34,6 +35,12 @@ public final class NeutronNetworking {
     public static void registerSnapshotHandler(Consumer<NeutronBattleSnapshotPayload> handler) {
         if (handler != null) {
             snapshotHandler = handler;
+        }
+    }
+
+    public static void registerShieldsHandler(Consumer<NeutronShieldsPayload> handler) {
+        if (handler != null) {
+            shieldsHandler = handler;
         }
     }
 
@@ -59,6 +66,11 @@ public final class NeutronNetworking {
             NeutronBattleSnapshotPayload.TYPE,
             NeutronBattleSnapshotPayload.STREAM_CODEC,
             NeutronNetworking::handleBattleSnapshotOnClient
+        );
+        registrar.playToClient(
+            NeutronShieldsPayload.TYPE,
+            NeutronShieldsPayload.STREAM_CODEC,
+            (payload, context) -> context.enqueueWork(() -> shieldsHandler.accept(payload))
         );
         registrar.playToClient(
             NeutronOpenLabPayload.TYPE,
