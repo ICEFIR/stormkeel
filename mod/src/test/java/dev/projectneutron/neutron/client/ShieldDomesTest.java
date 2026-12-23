@@ -26,7 +26,7 @@ class ShieldDomesTest {
         look.strength(NeutronShieldsPayload.STEP_BROKEN, 1f);
         ShieldDomes.draw(bounds, new Matrix4f(), look, dome, cam, center, new Vec3(0, 0, 1), new Vec3(0, 1, 0), new Vec3(-1, 0, 0), 1f);
 
-        assertEquals(6 * 10 * 10 * 2 * 6, bounds.vertices.size());
+        assertEquals(6 * 10 * 10 * 2 * 4, bounds.vertices.size());
         assertEquals(15.0, bounds.size(1), 0.2);
 
         assertEquals(1.25, bounds.center(0), 1.0e-3);

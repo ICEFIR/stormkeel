@@ -1,12 +1,15 @@
 package dev.projectneutron.neutron.client;
 
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.blaze3d.vertex.VertexFormat;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import dev.projectneutron.neutron.net.NeutronShieldsPayload;
 import dev.projectneutron.neutron.net.NeutronShieldsPayload.Dome;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.RenderStateShard;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -24,6 +27,17 @@ final class ShieldDomes {
     /** From here on it is drawn with a quarter of the tiles. */
     private static final double FAR = 96.0;
     private static final long START = System.nanoTime();
+
+    /** Made with the first frame: it needs the game. */
+    private static final class Paint {
+        /** Lies over what is behind it, as added light would turn gold and orange white before a blue sky. Writes no depth, or it would hide smoke and clouds. */
+        static final RenderType LIGHT = RenderType.create("neutron_shield", DefaultVertexFormat.POSITION_COLOR, VertexFormat.Mode.QUADS, 1 << 16, false, true,
+            RenderType.CompositeState.builder()
+                .setShaderState(RenderStateShard.POSITION_COLOR_SHADER)
+                .setTransparencyState(RenderStateShard.TRANSLUCENT_TRANSPARENCY)
+                .setWriteMaskState(RenderStateShard.COLOR_WRITE)
+                .createCompositeState(false));
+    }
 
     private static final class Shown {
         Dome dome;
@@ -88,8 +102,7 @@ final class ShieldDomes {
         }
         Vec3 eye = event.getCamera().getPosition();
         MultiBufferSource.BufferSource buffers = Minecraft.getInstance().renderBuffers().bufferSource();
-        RenderType light = RenderType.dragonRays(); // adds light and hides nothing behind it
-        VertexConsumer out = buffers.getBuffer(light);
+        VertexConsumer out = buffers.getBuffer(Paint.LIGHT);
         float now = now();
         for (Shown shown : SHOWN.values()) {
             Dome dome = shown.dome;
@@ -105,7 +118,7 @@ final class ShieldDomes {
                 draw(out, event.getPoseStack().last().pose(), shown.look, dome, eye, middle, x.subtract(middle), y.subtract(middle), z.subtract(middle), now);
             }
         }
-        buffers.endBatch(light);
+        buffers.endBatch(Paint.LIGHT);
     }
 
     private static Vec3 inWorld(ClientLevel level, Dome dome, int x, int y, int z) {
@@ -125,8 +138,7 @@ final class ShieldDomes {
         Vector3f from = new Vector3f((float) -away.dot(x), (float) -away.dot(y), (float) -away.dot(z)).div(radius);
         int tiles = Math.max(6, Math.min(24, Math.round(1.3f * radius)));
         look.draw((a, b, c, d, red, green, blue, alpha) -> {
-            Vector3f[] triangles = {a, b, c, a, c, d};
-            for (Vector3f corner : triangles) {
+            for (Vector3f corner : new Vector3f[] {a, b, c, d}) {
                 out.addVertex(toCamera, corner.x, corner.y, corner.z).setColor(red, green, blue, alpha);
             }
         }, from, away.lengthSqr() > FAR * FAR ? Math.max(5, tiles / 2) : tiles, color(dome.shieldType()), now);

@@ -139,7 +139,7 @@ final class ShieldLook {
         float rim = (1.0f - Math.abs(seen)) * (1.0f - Math.abs(seen));
         float weakness = Math.max(0.0f, 1.0f - strength / WEAK);
         float unrest = 1.0f - 0.6f * weakness * (0.5f + 0.5f * (float) Math.sin(now * 11.0f + 6.3f * chance));
-        float alpha = left * ((0.012f + 0.13f * rim * rim) * (0.6f + 0.8f * chance) * unrest + extra * (0.35f + 0.65f * rim) + (eye.lengthSquared() < 1.0f ? 0.35f : 0.75f) * light); // a hit must not blind the crew
+        float alpha = left * ((0.012f + 0.13f * rim * rim) * (0.6f + 0.8f * chance) * unrest + extra * (0.35f + 0.65f * rim) + (eye.lengthSquared() < 1.0f ? 0.4f : 0.85f) * light); // a hit must not blind the crew
         if (alpha > NOTHING) {
             corners(tile, size, corners);
             float white = Math.min(1.0f, light * light + 0.4f * extra);
@@ -175,7 +175,7 @@ final class ShieldLook {
         for (Vector3f corner : corners) {
             corner.sub(tile.middle).rotateAxis(turn, axis.x, axis.y, axis.z).add(tile.middle).add(way);
         }
-        float light = (1.0f - t) * (1.0f - t) * (0.14f + 0.5f * chance);
+        float light = (1.0f - t) * (1.0f - t) * (0.3f + 0.6f * chance);
         put(canvas, corners, true, color, Math.max(0.0f, 1.0f - 3.0f * t), light);
         put(canvas, corners, false, color, Math.max(0.0f, 1.0f - 3.0f * t), light);
     }
