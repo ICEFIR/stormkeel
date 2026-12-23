@@ -12,6 +12,9 @@ IRON, LIGHT_IRON, DARK, BRONZE = "kettle_iron", "forged_iron", "shell_groove", "
 LEATHER, SHADE, CUFF = "leather", "leather_shade", "leather_cuff"
 MARKS = 3   # pictures of chalk marks
 CARVINGS = ("ship", "tally", "names")
+# Smooth light takes the corners of a face from the blocks around it. On faces this small, deep inside their space, those are the table below or the
+# wall behind, and single faces turn dark with a seam across; so small things take the light of their own space, as the game's own do.
+EVEN: Json = {"ambientocclusion": False}
 TURNS = {"north": (0, 0), "east": (0, 90), "south": (0, 180), "west": (0, 270), "down": (90, 0), "up": (270, 180)}   # lying as a bearing leaves them, their heads are north
 
 
@@ -41,7 +44,7 @@ def model(boxes: list[Box], sunk: float = 0) -> Json:
         at = (x0 % 8, (16 - y1) % 8)
         faces = {side: {"uv": [min(at[0], 16 - a), min(at[1], 16 - b), min(at[0], 16 - a) + a, min(at[1], 16 - b) + b], "texture": f"#{texture}"} for side, (a, b) in size.items() if not (side == "south" and z0 == 0)}
         elements.append({"from": [16 - x1, y0 - sunk, 16 - z1], "to": [16 - x0, y1 - sunk, 16 - z0], "faces": faces})
-    return {"parent": "minecraft:block/block", "textures": {t: f"neutron:block/{t}" for t, _, _ in boxes} | {"particle": f"neutron:block/{boxes[1][0]}"}, "elements": elements}
+    return {"parent": "minecraft:block/block", **EVEN, "textures": {t: f"neutron:block/{t}" for t, _, _ in boxes} | {"particle": f"neutron:block/{boxes[1][0]}"}, "elements": elements}
 
 
 MUGS = (("pewter", "mug_ale", (4.5, 4.5), 22.5, -1), ("shell_bronze", "", (11, 5.5), -22.5, 1), ("pewter", "mug_empty", (7, 11.5), 0, 1))   # metal, what one sees in it (else foam), its middle, how far it is turned, and the side of its handle
@@ -67,7 +70,7 @@ def mugs(count: int, sunk: float) -> Json:
             skins.add(texture)
             element = {"from": [cx + x0, y0 - sunk, cz + z0], "to": [cx + x1, y1 - sunk, cz + z1], "faces": faces}
             elements.append(element | ({"rotation": {"origin": [cx, 0, cz], "axis": "y", "angle": angle}} if angle else {}))
-    return {"parent": "minecraft:block/block", "textures": {s: f"neutron:block/{s}" for s in sorted(skins)} | {"particle": "neutron:block/pewter"}, "elements": elements}
+    return {"parent": "minecraft:block/block", **EVEN, "textures": {s: f"neutron:block/{s}" for s in sorted(skins)} | {"particle": "neutron:block/pewter"}, "elements": elements}
 
 
 def cloth() -> Json:

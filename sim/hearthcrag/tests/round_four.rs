@@ -252,6 +252,7 @@ fn a_stored_world_goes_on_as_if_nothing_had_happened() {
                 at,
                 on: cell(0),
                 kg,
+                own: [0.0; 6],
             };
             assert!(body.set_load(load));
             let push = Push::Lift(1e5);

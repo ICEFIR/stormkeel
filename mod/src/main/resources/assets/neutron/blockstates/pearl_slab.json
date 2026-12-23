@@ -1,0 +1,13 @@
+{
+  "variants": {
+    "type=bottom": {
+      "model": "neutron:block/pearl_slab"
+    },
+    "type=double": {
+      "model": "neutron:block/pearl"
+    },
+    "type=top": {
+      "model": "neutron:block/pearl_slab_top"
+    }
+  }
+}

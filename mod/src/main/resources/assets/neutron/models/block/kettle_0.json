@@ -1,5 +1,6 @@
 {
   "parent": "minecraft:block/block",
+  "ambientocclusion": false,
   "textures": {
     "shell_groove": "neutron:block/shell_groove",
     "kettle_iron": "neutron:block/kettle_iron",

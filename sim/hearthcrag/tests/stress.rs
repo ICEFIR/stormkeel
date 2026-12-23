@@ -438,6 +438,7 @@ fn run(seed: u64, ticks: u64, totals: &Totals) {
                             at,
                             on: dice.cell(9),
                             kg,
+                            own: [0.0; 6],
                         });
                         ship.push(at, dice.vector(1e6));
                     }
@@ -939,6 +940,7 @@ fn stuck(seed: u64) -> u32 {
                         at: DVec3::splat(0.5),
                         on: [0; 3],
                         kg: 5e3,
+                        own: [0.0; 6],
                     };
                     ship.set_load(load);
                 }

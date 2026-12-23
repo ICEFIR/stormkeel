@@ -183,6 +183,20 @@ class FactionBlockTiles(unittest.TestCase):
                 self.assertEqual(gen.sheet_image(sheet).tobytes(), im.convert("RGBA").tobytes(), f"{name}: run `just assets-gen`")
 
 
+    def test_wide_pictures_match_their_drawing_and_repeat_without_a_seam(self) -> None:
+        import numpy as np
+        from PIL import Image
+        self.assertEqual(set(gen.WIDE_SIZE), set(gen.wide_pictures()))
+        for name, want in gen.wide_pictures().items():
+            with Image.open(TEXTURES / f"{name}.png") as im:
+                self.assertEqual(gen.WIDE_SIZE[name], im.size)
+                self.assertTrue(np.array_equal(want, np.array(im.convert("RGB"))), f"{name}: run `just assets-gen`")
+            p = want.astype(float)
+            step = lambda a, b: abs(a - b).mean()
+            for q in (p, p.swapaxes(0, 1)):   # over the end of the picture it changes no more than between two blocks inside
+                inside = [step(q[k], q[k - 1]) for k in range(16, len(q), 16)]
+                self.assertLess(step(q[0], q[-1]), 1.2 * max(inside), name)
+
     def test_committed_lava_matches_the_drawing(self) -> None:
         """Three moments of each loop; the lake and its rim run in step, so that they line up."""
         from PIL import Image
@@ -332,7 +346,25 @@ class BuildingBlocks(unittest.TestCase):
 
     def test_every_tile_is_used_and_every_used_tile_is_drawn(self) -> None:
         used = {v.removeprefix("neutron:block/") for r in bb.resources().values() for v in r.get("textures", {}).values() if v.startswith("neutron:")}
-        self.assertEqual(set(fb.shipped_tiles()) | set(gen.LAVA), used)
+        self.assertEqual(set(fb.shipped_tiles()) | set(gen.LAVA) | set(gen.WIDE_SIZE), used)
+
+    def test_a_block_goes_without_smooth_light_only_for_a_reason(self) -> None:
+        """Without it the light jumps from block to block. A part may do so if it shines, and a whole model if it is named here."""
+        alone = {"clock_face": "thin layers, whose shadows on each other would look like dirt", "great_clock_face": "the same", "fishing_net": "loose cords with nothing solid behind", **dict.fromkeys(("kettle", "mugs", "tool_board"), "small faces deep in their space, which would take the dark of the table or wall")}
+        for path, r in bb.resources().items():
+            if "/models/block/" not in path:
+                continue
+            name = path.rsplit("/", 1)[1].removesuffix(".json")
+            if r.get("ambientocclusion") is False:
+                self.assertTrue(any(name.startswith(k) for k in alone), f"{name}: say here why its light is not smooth")
+            for e in r.get("elements", []):
+                extra = e.get("neoforge_data", {})
+                self.assertTrue(extra.get("ambient_occlusion", True) or extra.get("block_light", 0) > 0, f"{name}: a part without smooth light that does not shine")
+
+    def test_every_model_of_ours_begins_its_faces_in_one_place(self) -> None:
+        """`Faces.begin` asks for smooth light; a model that makes a face by itself can forget it."""
+        made = [p.name for p in (SCRIPTS.parent / "mod/src/main/java").rglob("*.java") if "new QuadBakingVertexConsumer(" in p.read_text(encoding="utf-8")]
+        self.assertEqual(["Faces.java"], made)
 
     def test_copper_slabs_have_the_roof_top_of_their_full_block(self) -> None:
         models = {p.rsplit("/", 1)[1].removesuffix(".json"): r for p, r in bb.resources().items() if "/models/block/copper_shingle" in p}

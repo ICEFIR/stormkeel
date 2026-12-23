@@ -8,6 +8,8 @@
     "neutron:accelerator_breech",
     "neutron:accelerator_coil",
     "neutron:neutron_crystal_block",
+    "neutron:fae_foot",
+    "neutron:module_body",
     "neutron:riveted_iron",
     "neutron:riveted_iron_stairs",
     "neutron:riveted_iron_slab",
@@ -121,6 +123,12 @@
     "neutron:chalk_marks",
     "neutron:kettle",
     "neutron:clearglass",
-    "neutron:mugs"
+    "neutron:mugs",
+    "neutron:pearl",
+    "neutron:pearl_stairs",
+    "neutron:pearl_slab",
+    "neutron:pearl_upright_slab",
+    "neutron:night_blue",
+    "neutron:night_blue_upright_slab"
   ]
 }

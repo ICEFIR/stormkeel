@@ -1,5 +1,6 @@
 {
   "parent": "minecraft:block/block",
+  "ambientocclusion": false,
   "textures": {
     "mug_ale": "neutron:block/mug_ale",
     "pewter": "neutron:block/pewter",

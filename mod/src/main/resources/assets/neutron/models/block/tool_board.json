@@ -1,5 +1,6 @@
 {
   "parent": "minecraft:block/block",
+  "ambientocclusion": false,
   "textures": {
     "tool_board": "neutron:block/tool_board",
     "forged_iron": "neutron:block/forged_iron",

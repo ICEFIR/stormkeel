@@ -1,5 +1,6 @@
 {
   "parent": "minecraft:block/block",
+  "ambientocclusion": false,
   "textures": {
     "ale_foam": "neutron:block/ale_foam",
     "mug_ale": "neutron:block/mug_ale",

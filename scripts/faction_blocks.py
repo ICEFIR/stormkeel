@@ -332,11 +332,11 @@ def quenchglass_end() -> Tile:
 
 
 def shell_iron() -> Tile:
-    """Forged iron with its grain along the shell. The last column is a tone lighter: the model lays it along the outer edge of every step."""
+    """Forged iron with its grain along the shell. The last column is much lighter, so that the outline stays in a dim store: the model lays it along the outer edge of every step."""
     g = Grid()
     for x, y, long, ink in ((0, 2, 5, "b"), (2, 9, 4, "d"), (3, 0, 4, "b"), (4, 12, 4, "b"), (5, 5, 5, "d"), (7, 10, 6, "b"), (8, 1, 5, "d"), (9, 7, 3, "b"), (10, 11, 4, "d"), (11, 3, 5, "b"), (13, 8, 6, "b"), (13, 0, 3, "d")):
         g.box((x, x + 1), (y, y + long), ink)
-    return solid(g.box((15, 16), (0, 16), "e"), "black_iron", (0.7, 0.86, 1.0, 1.16, 1.75))
+    return solid(g.box((15, 16), (0, 16), "e"), "black_iron", (0.7, 0.86, 1.0, 1.16, 2.5))
 
 
 def shell_bronze() -> Tile:
@@ -618,6 +618,13 @@ def smooth(base: str, steps: tuple[float, ...] = (0.7, 0.8, 1.0, 1.05, 1.1)) -> 
     """Smooth metal or lacquer with one fine line around each block: a hair lighter above and left, a little darker below and right."""
     g = Grid().box((0, 16), (0, 1), "d").box((0, 1), (0, 16), "d").box((15, 16), (0, 16), "b").box((0, 16), (15, 16), "b")
     return solid(g, base, steps)
+
+
+def night_blue() -> Tile:
+    """Deep blue lacquer for walls beside the pearl: short dashes in three close shades, a light line above and a dark one below and right.
+    Lighter than it needs to be by day, for under lamps a darker blue is black."""
+    shades = {"a": (53, 85, 172), "b": (57, 91, 185), "c": (45, 70, 143), "d": (51, 82, 165), "e": (57, 90, 178), "f": (46, 75, 154), "g": (40, 64, 133), "h": (37, 61, 123), "i": (42, 66, 133), "j": (46, 72, 143), "k": (36, 56, 113)}
+    return Tile(["aabbbbbbbbbbbbbc", "ddddddddeedddddc", "ddddeeeeffdddddc", "fffddddddddddddc", "ffddddddeeeedddc", "ffffdddddddddddc", "ffddddddfffdfffc", "ddddffdddddddddc", "ddddddddfffdeeec", "ddddddddddddfffg", "fffdddddfffdffdc", "fffffffdddddfffc", "ddddffffeeeefffg", "ffddffddffffdddc", "dddddddddddddddc", "hhhijjjjiiiiiiik"], {k: (*c, 255) for k, c in shades.items()})
 
 
 def vermilion_inlay() -> Tile:
@@ -967,7 +974,7 @@ TILES: dict[str, dict[str, Callable[[], Tile]]] = {
         "crystal_panel_slab": lambda: crystal_panel_slab(True), "crystal_panel_slab_off": lambda: crystal_panel_slab(False),
         **{f"petal_glass_{t}{end}": (lambda t=t, end=end: petal_glass(t, bool(end))) for t in PETAL for end in ("", "_glint")}, "blossom_lamp": blossom_lamp,
         "conduit_bed": conduit_bed, **{f"conduit_{part}_{k}": (lambda k=k, part=part: conduit(k, part == "heart")) for part in ("crystal", "heart") for k in range(4)},
-        "dusk_plate": dusk_plate, **{f"dusk_window_{k}{end}": (lambda k=k, end=end: dusk_window(k, bool(end))) for k in range(len(_LAMPS)) for end in ("", "_lights")},
+        "dusk_plate": dusk_plate, "night_blue": night_blue, **{f"dusk_window_{k}{end}": (lambda k=k, end=end: dusk_window(k, bool(end))) for k in range(len(_LAMPS)) for end in ("", "_lights")},
         **{f"gallery_window_{k}{v and '_'}{v}{end}": (lambda k=k, v=v, end=end: gallery_window(k, v, bool(end))) for k in ("white", "blue", "amber") for v in ("", "left", "right", "bright") for end in ("", "_lights")},
         "ceramic_plain": lambda: solid(Grid(), "ceramic", CERAMIC), "gold_plain": lambda: solid(Grid(), "court_gold"), "vermilion_plain": lambda: solid(Grid(), "vermilion"), "bore": lambda: Tile(Grid("u").rows(), {"u": rgba((0.05, 0.06, 0.08))}), "crystal_facet": crystal_facet,
         **{f"petal_glass_vein_{v}_{t}": (lambda v=v, t=t: petal_glass_vein(v, t)) for v in VEINS for t in PETAL},

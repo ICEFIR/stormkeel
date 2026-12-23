@@ -21,6 +21,7 @@
     "neutron:umber_bronze_slab",
     "neutron:crimson_canvas_slab",
     "neutron:teal_canvas_slab",
-    "neutron:ochre_canvas_slab"
+    "neutron:ochre_canvas_slab",
+    "neutron:pearl_slab"
   ]
 }

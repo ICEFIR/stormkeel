@@ -1,0 +1,26 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "HRH",
+    "GCG",
+    "GGG"
+  ],
+  "key": {
+    "H": {
+      "item": "neutron:petal_hinge"
+    },
+    "R": {
+      "item": "minecraft:redstone"
+    },
+    "G": {
+      "item": "neutron:gold_trim"
+    },
+    "C": {
+      "item": "neutron:resonant_crystal"
+    }
+  },
+  "result": {
+    "id": "neutron:fae_foot",
+    "count": 1
+  }
+}
