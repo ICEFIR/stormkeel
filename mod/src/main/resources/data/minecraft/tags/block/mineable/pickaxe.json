@@ -136,6 +136,7 @@
     "neutron:faeglass_steep_slope",
     "neutron:faeglass_shallow_slope",
     "neutron:brass_sash_window",
-    "neutron:faeglass_diagonal"
+    "neutron:faeglass_diagonal",
+    "neutron:lantern_glass"
   ]
 }

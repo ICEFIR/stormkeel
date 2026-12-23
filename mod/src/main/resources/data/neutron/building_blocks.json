@@ -1374,6 +1374,16 @@
       "tool": "axe",
       "stone_tool": false
     },
+    "neutron:lantern_glass": {
+      "default": {
+        "facing": "north"
+      },
+      "light": {
+        "": 13
+      },
+      "tool": "pickaxe",
+      "stone_tool": false
+    },
     "neutron:crimson_canvas": {
       "default": {},
       "light": {
@@ -3749,6 +3759,17 @@
       ],
       "result": "neutron:red_canvas_upright_slab",
       "count": 2
+    },
+    "neutron:lantern_glass": {
+      "width": 2,
+      "grid": [
+        "neutron:hearth_window",
+        "neutron:clearglass",
+        "neutron:clearglass",
+        "neutron:hearth_window"
+      ],
+      "result": "neutron:lantern_glass",
+      "count": 4
     },
     "neutron:crimson_canvas": {
       "width": 3,

@@ -1,0 +1,85 @@
+{
+  "parent": "minecraft:block/block",
+  "loader": "neoforge:composite",
+  "textures": {
+    "particle": "neutron:block/hearth_window"
+  },
+  "children": {
+    "fire": {
+      "parent": "minecraft:block/block",
+      "render_type": "minecraft:solid",
+      "textures": {
+        "front": "neutron:block/hearth_window",
+        "side": "neutron:block/riveted_iron",
+        "pane": "neutron:block/lantern_glass",
+        "particle": "neutron:block/hearth_window"
+      },
+      "elements": [
+        {
+          "from": [
+            0,
+            0,
+            0
+          ],
+          "to": [
+            16,
+            16,
+            16
+          ],
+          "faces": {
+            "south": {
+              "texture": "#front",
+              "cullface": "south"
+            },
+            "down": {
+              "texture": "#side",
+              "cullface": "down"
+            },
+            "up": {
+              "texture": "#side",
+              "cullface": "up"
+            },
+            "west": {
+              "texture": "#side",
+              "cullface": "west"
+            },
+            "east": {
+              "texture": "#side",
+              "cullface": "east"
+            }
+          }
+        }
+      ]
+    },
+    "pane": {
+      "parent": "minecraft:block/block",
+      "render_type": "minecraft:translucent",
+      "textures": {
+        "front": "neutron:block/hearth_window",
+        "side": "neutron:block/riveted_iron",
+        "pane": "neutron:block/lantern_glass",
+        "particle": "neutron:block/hearth_window"
+      },
+      "elements": [
+        {
+          "from": [
+            0,
+            0,
+            0
+          ],
+          "to": [
+            16,
+            16,
+            16
+          ],
+          "faces": {
+            "north": {
+              "texture": "#pane",
+              "cullface": "north"
+            }
+          }
+        }
+      ]
+    }
+  }
+}

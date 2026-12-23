@@ -10,8 +10,11 @@ import com.simibubi.create.foundation.block.connected.ConnectedTextureBehaviour;
 import com.simibubi.create.foundation.block.connected.ConnectedTextureBehaviour.CTContext;
 import com.simibubi.create.foundation.block.connected.ConnectedTextureBehaviour.ContextRequirement;
 import dev.projectneutron.neutron.NeutronMod;
+import dev.projectneutron.neutron.block.BuildingBlocks;
+import dev.projectneutron.neutron.block.LanternGlassBlock;
 import dev.projectneutron.neutron.block.WindowGlass;
 import dev.projectneutron.neutron.block.WindowJoins;
+import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
@@ -45,9 +48,10 @@ final class JoinedBlocks {
 
     static void register() {
         CTTypeRegistry.register(Neighbors.TYPE);
-        for (String block : List.of("hearth_window", "bronze_trim", "vermilion_inlay")) {
+        for (String block : List.of("bronze_trim", "vermilion_inlay")) {
             new Joined(block).register(block);
         }
+        new Burning("hearth_window", "lantern_glass").register("hearth_window").register("lantern_glass");
         new Pane("crystal_panel", "crystal_panel_off", "crystal_panel_amber", "crystal_panel_gold").register("crystal_panel");
         for (String glass : List.of("amberglass", "amberglass_pane", "clearglass")) {
             new Glass(glass).register(glass);
@@ -176,6 +180,22 @@ final class JoinedBlocks {
             near.bottomRight = (tile & DOWN_RIGHT) != 0;
             near.bottomLeft = (tile & DOWN_LEFT) != 0;
             near.topLeft = (tile & UP_LEFT) != 0;
+        }
+    }
+
+    /** Hearth windows, and the burning side of lantern glass, which runs on into them; within, lantern glass joins only its own kind. */
+    static class Burning extends Joined {
+        Burning(String... textures) {
+            super(textures);
+        }
+
+        private static boolean burns(BlockState state, Direction face) {
+            return state.is(BuildingBlocks.HEARTH_WINDOW) || state.is(BuildingBlocks.LANTERN_GLASS) && state.getValue(LanternGlassBlock.FACING) == face;
+        }
+
+        @Override
+        public boolean connectsTo(BlockState state, BlockState other, BlockAndTintGetter level, BlockPos pos, BlockPos otherPos, Direction face) {
+            return burns(state, face) ? burns(other, face) && !burns(SubLevelAdapter.getNeighborState(level, pos, otherPos.relative(face)), face) : super.connectsTo(state, other, level, pos, otherPos, face);
         }
     }
 

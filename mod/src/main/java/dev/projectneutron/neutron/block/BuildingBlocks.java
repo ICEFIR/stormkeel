@@ -109,6 +109,7 @@ public final class BuildingBlocks {
         add("rune_inlay", RuneInlayBlock::new, BuildingBlocks::inlaidRune);
     public static final DeferredBlock<RuneInlayBlock> EMBER_LINE = add("ember_line", RuneInlayBlock::new, BuildingBlocks::inlaidRune);
     public static final DeferredBlock<Block> HEARTH_WINDOW = block("hearth_window", BuildingBlocks::hearth);
+    public static final DeferredBlock<LanternGlassBlock> LANTERN_GLASS = add("lantern_glass", LanternGlassBlock::new, () -> glass(MapColor.COLOR_ORANGE).lightLevel(s -> 13));
     public static final DeferredBlock<Block> WHITE_CERAMIC = block("white_ceramic", BuildingBlocks::ceramic);
     public static final DeferredBlock<Block> PEARL = block("pearl", BuildingBlocks::ceramic);
     public static final DeferredBlock<RotatedPillarBlock> GILDED_CERAMIC = add("gilded_ceramic", RotatedPillarBlock::new, BuildingBlocks::ceramic);

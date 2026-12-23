@@ -31,7 +31,7 @@ class Material(NamedTuple):
     title: str
     shapes: tuple[str, ...]
     recipe: Recipe = Recipe((), {}, 0)   # of the full block
-    cube: str = "all"          # all, column, foot, heat, lit, tone, lamps, vein, framed, seam, rune, inlay, lights, line, half_line, trim, half_trim, stream, crust, fitting, clock, great_clock, shell, sign, net or sash: how the full block picks its textures
+    cube: str = "all"          # all, column, foot, heat, lit, tone, lamps, vein, framed, lantern, seam, rune, inlay, lights, line, half_line, trim, half_trim, stream, crust, fitting, clock, great_clock, shell, sign, net or sash: how the full block picks its textures
     end: str = ""              # texture of a column's ends, or of the top and bottom of shapes with a `base`
     pane_edge: str = ""
     clear: bool = False        # see-through
@@ -122,6 +122,7 @@ BLOCKS: tuple[Material, ...] = (
     Material("sash_window", "Sash Window", ("block",), _r(6, "PGP", "GGG", "PGP", P="birch_planks", G="glass"), "sash", tool="axe", clear=True),
     Material("brass_sash_window", "Brass Sash Window", ("block",), _r(6, "PGP", "GGG", "PGP", P=f"{NS}:brass_plate", G="glass"), "sash", clear=True),
     Material("red_canvas", "Red Canvas", ("block", "slab", "upright_slab"), _r(8, "WWW", "WSW", "WWW", W="red_wool", S="string"), tool="axe"),
+    Material("lantern_glass", "Lantern Glass", ("block",), _r(4, "HG", "GH", H=f"{NS}:hearth_window", G=f"{NS}:clearglass"), "lantern", "riveted_iron", clear=True, light=13),
     Material("crimson_canvas", "Crimson Canvas", ("block", "slab", "upright_slab"), _r(8, "CCC", "CDC", "CCC", C=f"{NS}:red_canvas", D="black_dye"), tool="axe"),
     Material("teal_canvas", "Teal Canvas", ("block", "slab", "upright_slab"), _r(8, "WWW", "WDW", "WWW", W="cyan_wool", D="black_dye"), tool="axe"),
     Material("ochre_canvas", "Ochre Canvas", ("block", "slab", "upright_slab"), _r(8, "WWW", "WDW", "WWW", W="yellow_wool", D="brown_dye"), tool="axe"),
@@ -187,7 +188,7 @@ SHAPE_DEFAULTS: dict[str, dict[str, str]] = {
 
 def default_state(m: Material, shape: str) -> dict[str, str]:
     """All properties of a newly placed block, water aside. A GameTest holds this against the registry."""
-    look = {STATES[m.cube][0]: STATES[m.cube][2]} if m.cube in STATES else {"column": {"axis": "y"}, "foot": {"facing": "down"}, "framed": {"facing": "north"}}.get(m.cube, {}) if shape == "block" else {}
+    look = {STATES[m.cube][0]: STATES[m.cube][2]} if m.cube in STATES else {"column": {"axis": "y"}, "foot": {"facing": "down"}, "framed": {"facing": "north"}, "lantern": {"facing": "north"}}.get(m.cube, {}) if shape == "block" else {}
     if m.cube == "vein":
         look |= {"axis": "z", "vein": "point_down"}
     if m.cube in ("line", "trim"):
@@ -339,6 +340,12 @@ def _cube(m: Material) -> tuple[Json, dict[str, Json]]:
         model = _box_model({"front": m.id, "back": m.end, "side": m.end}, False)
         model["render_type"], model["textures"]["glow"] = "minecraft:cutout", _tex(f"{m.id}_glow")
         model["elements"].append({"from": [0, 0, 0], "to": [16, 16, 16], "faces": {"south": {"texture": "#glow", "cullface": "south"}}} | _shining(12))   # the pane is softer than a lamp
+        return {"variants": {f"facing={f}": _use(m.id, 0, y) for f, y in (("south", 0), ("west", 90), ("north", 180), ("east", 270))}}, {m.id: model}
+    if m.cube == "lantern":   # burns to the outside; every side is drawn from its own side only, so from within one sees out through the fire
+        full, skin = {"from": [0, 0, 0], "to": [16, 16, 16]}, {"front": _tex("hearth_window"), "side": _tex(m.end), "pane": _tex(m.id), "particle": _tex("hearth_window")}
+        part = lambda layer, sides: {"parent": "minecraft:block/block", "render_type": f"minecraft:{layer}", "textures": skin, "elements": [full | {"faces": {f: {"texture": f"#{t}", "cullface": f} for f, t in sides.items()}}]}
+        model = {"parent": "minecraft:block/block", "loader": "neoforge:composite", "textures": {"particle": skin["particle"]},
+                 "children": {"fire": part("solid", {"south": "front"} | dict.fromkeys(("down", "up", "west", "east"), "side")), "pane": part("translucent", {"north": "pane"})}}
         return {"variants": {f"facing={f}": _use(m.id, 0, y) for f, y in (("south", 0), ("west", 90), ("north", 180), ("east", 270))}}, {m.id: model}
     if m.shine:
         return {"variants": {"": _use(m.id)}}, {m.id: _lit(m, {"glass": m.id}, (0, 0, 0), (16, 16, 16), {f: ("glass", 0, 16) for f in ("down", "up", *_SIDES)})}
@@ -787,7 +794,7 @@ def _item(m: Material, shape: str) -> Json:
     if m.cube in CLOCKS:
         wide = 0.9 if m.cube == "clock" else 0.33
         out["display"] = {"gui": {"rotation": [0, 180, 0], "scale": [wide] * 3}, "fixed": {"rotation": [0, 180, 0], "scale": [wide] * 3}}
-    if m.cube == "framed" or shape in (*SLOPES, "diagonal"):   # an icon shows the north and east sides, and the picture is on the south
+    if m.cube in ("framed", "lantern") or shape in (*SLOPES, "diagonal"):   # an icon shows the north and east sides, and the picture is on the south
         out["display"] = {"gui": {"rotation": [30, 45, 0], "scale": [0.625, 0.625, 0.625]}}
     return out
 

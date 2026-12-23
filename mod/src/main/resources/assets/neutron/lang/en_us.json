@@ -243,5 +243,6 @@
   "block.neutron.faeglass_shallow_slope": "Fae Glass Shallow Slope",
   "block.neutron.sash_window": "Sash Window",
   "block.neutron.brass_sash_window": "Brass Sash Window",
-  "block.neutron.faeglass_diagonal": "Fae Glass Diagonal"
+  "block.neutron.faeglass_diagonal": "Fae Glass Diagonal",
+  "block.neutron.lantern_glass": "Lantern Glass"
 }
