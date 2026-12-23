@@ -22,7 +22,7 @@ import org.joml.Vector3f;
  * <p>All places count from the machine's origin, in blocks, everything at rest. A parent stands before its children in the list.
  */
 public record Machine(String id, Vector3f foot, List<Part> parts, Map<Integer, Follow> geared, Set<String> clear, List<List<Box>> boxes) {
-    private static final int MOST_BOXES = 512;
+    private static final int MOST_BOXES = 512, MOST_PARTS = 256, MOST_CORNERS = 8192, LONGEST_NAME = 64;   // a client reads what a server sends
 
     /**
      * @param parent   index of the part that carries it, -1 for the first one
@@ -80,8 +80,10 @@ public record Machine(String id, Vector3f foot, List<Part> parts, Map<Integer, F
             Map<String, Integer> index = new HashMap<>();
             JsonArray rows = need(json, "parts").getAsJsonArray();
             check(!rows.isEmpty(), "has no parts");
+            check(rows.size() <= MOST_PARTS, "has " + rows.size() + " parts, more than " + MOST_PARTS);
             for (JsonElement e : rows) {   // a link may point at a part further down
                 String name = need(e.getAsJsonObject(), "name").getAsString();
+                check(!name.isEmpty() && name.length() <= LONGEST_NAME, "a part has a name of " + name.length() + " letters");
                 check(index.put(name, index.size()) == null, "two parts are called " + name);
             }
             for (JsonElement e : rows) {
@@ -164,7 +166,7 @@ public record Machine(String id, Vector3f foot, List<Part> parts, Map<Integer, F
                 return new Follow(leader, number(row.get(1)), null, null);
             }
             JsonArray corners = row.get(1).getAsJsonArray();
-            check(corners.size() > 1, name + " needs two corners at least");
+            check(corners.size() > 1 && corners.size() <= MOST_CORNERS, name + " needs two corners at least, and has " + corners.size());
             float[] at = new float[corners.size()], value = new float[at.length];
             for (int i = 0; i < at.length; i++) {
                 at[i] = number(corners.get(i).getAsJsonArray().get(0));

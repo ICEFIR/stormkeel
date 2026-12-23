@@ -11,11 +11,13 @@ import dev.projectneutron.neutron.client.module.WingGhost;
 import dev.projectneutron.neutron.client.module.WingRenderer;
 import dev.projectneutron.neutron.client.plate.PlateClicks;
 import dev.projectneutron.neutron.client.plate.PlateLook;
+import dev.projectneutron.neutron.module.Machines;
 import dev.projectneutron.neutron.net.NeutronNetworking;
 import net.minecraft.resources.ResourceLocation;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
+import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.EntityRenderersEvent;
 import net.neoforged.neoforge.client.event.ModelEvent;
 import net.neoforged.neoforge.client.event.RegisterClientReloadListenersEvent;
@@ -50,6 +52,15 @@ public final class NeutronClientMod {
         NeoForge.EVENT_BUS.addListener(WingGhost::onClientLoggingOut);
         NeoForge.EVENT_BUS.addListener(SolidMesh::onFrame);
         NeoForge.EVENT_BUS.addListener(KeptFaces::onClientTick);
+        NeutronNetworking.registerMachinesHandler(one -> {
+            if (Machines.accept(one)) {
+                MachineModels.join();
+            }
+        });
+        NeoForge.EVENT_BUS.addListener((ClientPlayerNetworkEvent.LoggingOut event) -> {
+            Machines.forget();
+            MachineModels.join();
+        });
         NeoForge.EVENT_BUS.addListener(NeutronClientRenderer::onClientLoggingOut);
         NeoForge.EVENT_BUS.addListener(NeutronLabHudOverlay::onRenderGuiPost);
         NeoForge.EVENT_BUS.addListener(PlateLook::section);

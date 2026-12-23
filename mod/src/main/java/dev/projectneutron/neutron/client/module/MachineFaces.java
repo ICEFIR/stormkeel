@@ -1,7 +1,6 @@
 package dev.projectneutron.neutron.client.module;
 
 import com.google.gson.JsonParseException;
-import com.google.gson.JsonParser;
 import dev.projectneutron.neutron.module.Machine;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -14,7 +13,7 @@ import java.util.stream.Collectors;
 import net.minecraft.resources.ResourceLocation;
 import org.joml.Vector3f;
 
-/** A machine with the faces of its parts, as its three files give them. */
+/** A machine with the faces of its parts, as the server and the resource packs give them. */
 record MachineFaces(Machine machine, Map<String, List<Face>> meshes, Map<String, Shape> shapes) {
     /** Four corners against the clock, in blocks from the hinge of the part; a triangle has its last corner twice, because the game draws quads. */
     record Face(ResourceLocation texture, int light, boolean clear, float[] at, float[] uv, Vector3f normal) {}
@@ -27,8 +26,8 @@ record MachineFaces(Machine machine, Map<String, List<Face>> meshes, Map<String,
         return meshes.get(machine.parts().get(part).mesh());
     }
 
-    static MachineFaces read(String id, String json, String obj, String mtl) {
-        Machine machine = Machine.read(id, JsonParser.parseString(json).getAsJsonObject());
+    static MachineFaces of(Machine machine, String obj, String mtl) {
+        String id = machine.id();
         try {
             Map<String, List<Face>> meshes = meshes(obj, skins(mtl, machine));
             for (Machine.Part part : machine.parts()) {

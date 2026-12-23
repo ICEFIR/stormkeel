@@ -5,9 +5,12 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.google.gson.JsonParseException;
+import com.google.gson.JsonParser;
 import dev.projectneutron.neutron.module.Machine;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.Map;
+import net.minecraft.resources.ResourceLocation;
 import org.joml.Vector3f;
 import org.junit.jupiter.api.Test;
 
@@ -19,7 +22,7 @@ class MachineFacesTest {
     }
 
     private static MachineFaces engine() throws IOException {
-        return MachineFaces.read("engine", text("engine.json"), text("engine.obj"), text("engine.mtl"));
+        return MachineFaces.of(engine(text("engine.json")), text("engine.obj"), text("engine.mtl"));
     }
 
     private static double area(MachineFaces faces, String part) {
@@ -74,7 +77,27 @@ class MachineFacesTest {
     @Test
     void aMissingMeshIsNamed() throws IOException {
         String json = text("engine.json").replace("\"mesh\": \"rod\"", "\"mesh\": \"stick\""), obj = text("engine.obj"), mtl = text("engine.mtl");
-        assertTrue(assertThrows(JsonParseException.class, () -> MachineFaces.read("engine", json, obj, mtl)).getMessage().contains("no mesh stick for rod"));
-        assertThrows(JsonParseException.class, () -> MachineFaces.read("engine", text("engine.json"), obj.replace("f 1/", "f 99999/"), mtl));
+        assertTrue(assertThrows(JsonParseException.class, () -> MachineFaces.of(engine(json), obj, mtl)).getMessage().contains("no mesh stick for rod"));
+        assertThrows(JsonParseException.class, () -> MachineFaces.of(engine(text("engine.json")), obj.replace("f 1/", "f 99999/"), mtl));
+    }
+
+    private static Machine engine(String json) {
+        return Machine.read("engine", JsonParser.parseString(json).getAsJsonObject());
+    }
+
+    /** The server's half and the resource pack's half come at different times and need not fit: then nothing is drawn, and nothing breaks. */
+    @Test
+    void onlyHalvesThatFitAreDrawn() throws IOException {
+        ResourceLocation id = ResourceLocation.parse("neutron:engine");
+        var machines = Map.of(id, engine(text("engine.json")));
+        var look = new MachineModels.Files(text("engine.obj"), text("engine.mtl"));
+        assertTrue(MachineModels.join(Map.of(), Map.of(id, look)).isEmpty() && MachineModels.join(machines, Map.of()).isEmpty(), "one half is not enough");
+        MachineFaces first = MachineModels.join(machines, Map.of(id, look)).get(id), again = MachineModels.join(machines, Map.of(id, look)).get(id);
+        assertTrue(first != null && first.shape(0) != again.shape(0), "faces made anew are others, so that nobody keeps the old ones");
+        for (String bad : new String[] {look.obj().replace("o rod", "o stick"), look.obj().replace("f 1/", "f 99999/"), "f 1/1 2/2 3/3", ""}) {
+            assertTrue(MachineModels.join(machines, Map.of(id, new MachineModels.Files(bad, look.mtl()))).isEmpty(), "an older pack");
+        }
+        assertTrue(MachineModels.join(machines, Map.of(id, new MachineModels.Files(look.obj(), ""))).isEmpty(), "without its materials");
+        assertTrue(MachineModels.join(machines, Map.of(id, new MachineModels.Files(look.obj(), look.mtl().replace("map_Kd ", "map_Kd No Name:")))).isEmpty(), "a texture name that is none");
     }
 }

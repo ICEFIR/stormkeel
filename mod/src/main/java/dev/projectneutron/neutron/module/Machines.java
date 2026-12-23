@@ -1,0 +1,107 @@
+package dev.projectneutron.neutron.module;
+
+import com.google.gson.JsonParseException;
+import com.google.gson.JsonParser;
+import com.mojang.logging.LogUtils;
+import dev.projectneutron.neutron.net.NeutronMachinesPayload;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.TreeMap;
+import net.minecraft.resources.FileToIdConverter;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.packs.resources.ResourceManager;
+import net.minecraft.server.packs.resources.SimplePreparableReloadListener;
+import net.minecraft.util.profiling.ProfilerFiller;
+import net.minecraft.world.level.Level;
+import net.neoforged.neoforge.event.OnDatapackSyncEvent;
+import net.neoforged.neoforge.network.PacketDistributor;
+import org.jetbrains.annotations.Nullable;
+import org.slf4j.Logger;
+
+/**
+ * All machines, from `data/<namespace>/machines/<name>.json`. The server reads them and tells every player, so both know the same parts,
+ * joints and boxes, whatever resource packs a player has. In a world of one's own both sides live in one program and still keep to theirs.
+ */
+public final class Machines extends SimplePreparableReloadListener<Map<ResourceLocation, String>> {
+    private static final Logger LOG = LogUtils.getLogger();
+    private static final FileToIdConverter FILES = FileToIdConverter.json("machines");
+    private static final NeutronMachinesPayload.Arriving ARRIVING = new NeutronMachinesPayload.Arriving();
+
+    private static volatile Map<ResourceLocation, String> files = Map.of();
+    private static volatile Map<ResourceLocation, Machine> server = Map.of(), client = Map.of();
+
+    /** Asked anew each time, never kept: after a reload it is another one. */
+    public static @Nullable Machine get(Level level, @Nullable ResourceLocation id) {
+        return id == null ? null : (level.isClientSide ? client : server).get(id);
+    }
+
+    /** What the server has told this client. */
+    public static Map<ResourceLocation, Machine> ofClient() {
+        return client;
+    }
+
+    @Override
+    protected Map<ResourceLocation, String> prepare(ResourceManager from, ProfilerFiller profiler) {
+        Map<ResourceLocation, String> read = new TreeMap<>();
+        for (var file : FILES.listMatchingResources(from).entrySet()) {
+            ResourceLocation id = FILES.fileToId(file.getKey());
+            try (var in = file.getValue().open()) {
+                String text = JsonParser.parseString(new String(in.readAllBytes(), StandardCharsets.UTF_8)).toString();
+                if (text.length() > NeutronMachinesPayload.MOST_LETTERS) {
+                    throw new JsonParseException("it has " + text.length() + " letters, more than " + NeutronMachinesPayload.MOST_LETTERS);
+                }
+                if (read.size() >= NeutronMachinesPayload.MOST) {
+                    throw new JsonParseException("there are more than " + NeutronMachinesPayload.MOST);
+                }
+                parse(id, text);
+                read.put(id, text);
+            } catch (IOException | JsonParseException | IllegalStateException e) {
+                LOG.error("machine {} cannot be used: {}", id, e.getMessage());
+            }
+        }
+        return read;
+    }
+
+    @Override
+    protected void apply(Map<ResourceLocation, String> read, ResourceManager from, ProfilerFiller profiler) {
+        server = parse(read);
+        files = read;
+    }
+
+    public static void onDatapackSync(OnDatapackSyncEvent event) {
+        var all = NeutronMachinesPayload.all(files);
+        event.getRelevantPlayers().forEach(player -> all.forEach(one -> PacketDistributor.sendToPlayer(player, one)));
+    }
+
+    /** On a client. Returns whether the machines are others now. */
+    public static boolean accept(NeutronMachinesPayload one) {
+        Map<ResourceLocation, String> all = ARRIVING.take(one);
+        if (all != null) {
+            client = parse(all);
+        }
+        return all != null;
+    }
+
+    /** The player leaves the server. */
+    public static void forget() {
+        client = Map.of();
+    }
+
+    private static Map<ResourceLocation, Machine> parse(Map<ResourceLocation, String> texts) {
+        Map<ResourceLocation, Machine> out = new HashMap<>();
+        texts.forEach((id, text) -> {
+            try {
+                out.put(id, parse(id, text));
+            } catch (JsonParseException | IllegalStateException e) {
+                LOG.error("machine {} cannot be used: {}", id, e.getMessage());
+            }
+        });
+        return Map.copyOf(out);
+    }
+
+    private static Machine parse(ResourceLocation id, String text) {
+        return Machine.read(id.toString(), JsonParser.parseString(text).getAsJsonObject());
+    }
+}
