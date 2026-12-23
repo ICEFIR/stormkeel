@@ -14,6 +14,8 @@ SOLARIC = {
     "canvas_seam": Kind("canvas_seam", "neutron:red_canvas_seam[axis=?]"),   # every third row of a sail; its seam runs along its facing
     "amber": Kind("amber", "neutron:brass_window"),
     "enamel": Kind("enamel", "minecraft:red_concrete"),   # painted spokes
+    "clear_glass": Kind("clear_glass", "minecraft:glass"),
+    "slate": Kind("slate", "minecraft:deepslate_bricks"),   # behind dark machinery
     "dial": Kind("dial", "minecraft:smooth_quartz"),
 }
 SOLARIC |= {k: Kind(k, f"neutron:forged_steel[temper={k.split()[1]}]") for k in (f"forged_steel {t}" for t in forged.TEMPER)}
