@@ -1,0 +1,173 @@
+package dev.projectneutron.neutron.module;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParseException;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import org.jetbrains.annotations.Nullable;
+import org.joml.Vector3f;
+
+/**
+ * A machine as its file lists it: which parts it has, where each is hinged, and how it moves. `scripts/ship_parts/part_model.py` writes the
+ * file and describes its form. Nothing here draws, so the server knows the same machine as the clients.
+ *
+ * <p>All places count from the machine's origin, in blocks, everything at rest. A parent stands before its children in the list.
+ */
+public record Machine(String id, Vector3f foot, List<Part> parts, Map<Integer, Follow> geared, Set<String> clear) {
+    /**
+     * @param parent   index of the part that carries it, -1 for the first one
+     * @param axis     it turns about this axis or slides along it; null if it stands still on its parent, or is a link
+     * @param most     a turn from -180 to 180 has no end
+     * @param aim      index of the part a link points at, or -1
+     * @param aimPlace the place on that part, as it lies at rest
+     */
+    public record Part(String name, int parent, String mesh, Vector3f hinge, @Nullable Vector3f axis, boolean slides, float least, float most, int aim, @Nullable Vector3f aimPlace) {
+        public boolean endless() {
+            return axis != null && !slides && most - least >= 360;
+        }
+    }
+
+    /** What a part does while another one leads: so many times its value, or a list of corners read at its value, straight in between. */
+    public record Follow(int leader, float times, float @Nullable [] at, float @Nullable [] value) {
+        double of(double led) {
+            if (at == null) {
+                return led * times;
+            }
+            double first = at[0], span = at[at.length - 1] - first;
+            double x = span >= 360 ? led - span * Math.floor((led - first) / span) : Math.clamp(led, first, first + span);   // a full turn begins again
+            int k = 1;
+            while (k < at.length - 1 && at[k] < x) {
+                k++;
+            }
+            return value[k - 1] + (value[k] - value[k - 1]) * (x - at[k - 1]) / (at[k] - at[k - 1]);
+        }
+    }
+
+    /** Refuses, by name, whatever could not be drawn or moved later. */
+    public static Machine read(String id, JsonObject json) {
+        try {
+            return new Reader(id, json).machine();
+        } catch (IllegalStateException | ClassCastException | NumberFormatException | UnsupportedOperationException | IndexOutOfBoundsException e) {
+            throw new JsonParseException(id + ": " + e.getMessage(), e);
+        }
+    }
+
+    public int part(String name) {
+        for (int i = 0; i < parts.size(); i++) {
+            if (parts.get(i).name.equals(name)) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private record Reader(String id, JsonObject json) {
+        Machine machine() {
+            List<Part> parts = new ArrayList<>();
+            Map<String, Integer> index = new HashMap<>();
+            JsonArray rows = need(json, "parts").getAsJsonArray();
+            check(!rows.isEmpty(), "has no parts");
+            for (JsonElement e : rows) {   // a link may point at a part further down
+                String name = need(e.getAsJsonObject(), "name").getAsString();
+                check(index.put(name, index.size()) == null, "two parts are called " + name);
+            }
+            for (JsonElement e : rows) {
+                Part part = part(e.getAsJsonObject(), index, parts.size());
+                parts.add(part);
+            }
+            Map<Integer, Follow> geared = new HashMap<>();
+            if (json.has("geared")) {
+                json.getAsJsonObject("geared").entrySet().forEach(e -> geared.put(of(index, e.getKey()), follow(e.getKey(), e.getValue().getAsJsonArray(), index, parts)));
+            }
+            for (int part : geared.keySet()) {
+                Set<Integer> seen = new HashSet<>();
+                for (Integer at = part; geared.containsKey(at); at = geared.get(at).leader) {
+                    check(seen.add(at), parts.get(part).name + " follows itself");
+                }
+            }
+            Set<String> clear = new HashSet<>();
+            if (json.has("clear")) {
+                json.getAsJsonArray("clear").forEach(e -> clear.add(e.getAsString()));
+            }
+            return new Machine(id, vector(json, "foot"), List.copyOf(parts), Map.copyOf(geared), Set.copyOf(clear));
+        }
+
+        private Part part(JsonObject row, Map<String, Integer> index, int here) {
+            String name = row.get("name").getAsString();
+            JsonElement up = row.get("parent");
+            int parent = up == null || up.isJsonNull() ? -1 : of(index, up.getAsString());
+            check(parent < here && parent < 0 == (here == 0), name + " must stand behind the part that carries it, and only the first part has none");
+            boolean turns = row.has("turn"), slides = row.has("slide"), aims = row.has("aim");
+            check((turns ? 1 : 0) + (slides ? 1 : 0) + (aims ? 1 : 0) <= 1, name + " may turn, slide or point, but only one of them");
+            Vector3f axis = null, place = null;
+            float least = 0, most = 0;
+            int aim = -1;
+            if (turns || slides) {
+                axis = vector(row, "axis");
+                check(Math.abs(axis.length() - 1) < 1e-3, "the axis of " + name + " is not one block long");
+                JsonArray way = row.getAsJsonArray(turns ? "turn" : "slide");
+                least = number(way.get(0));
+                most = number(way.get(1));
+                check(way.size() == 2 && least <= most, name + " goes from a least to a most");
+            } else if (aims) {
+                JsonObject at = row.getAsJsonObject("aim");
+                aim = of(index, need(at, "part").getAsString());
+                place = vector(at, "at");
+                check(place.distance(vector(row, "hinge")) > 1e-2, name + " points at its own hinge");
+            }
+            return new Part(name, parent, need(row, "mesh").getAsString(), vector(row, "hinge"), axis, slides, least, most, aim, place);
+        }
+
+        private Follow follow(String name, JsonArray row, Map<String, Integer> index, List<Part> parts) {
+            check(row.size() == 2 && parts.get(of(index, name)).axis != null, name + " is geared to one part by one rule, and has to move");
+            int leader = of(index, row.get(0).getAsString());
+            check(parts.get(leader).axis != null, name + " follows " + parts.get(leader).name + ", which does not move");
+            if (!row.get(1).isJsonArray()) {
+                return new Follow(leader, number(row.get(1)), null, null);
+            }
+            JsonArray corners = row.get(1).getAsJsonArray();
+            check(corners.size() > 1, name + " needs two corners at least");
+            float[] at = new float[corners.size()], value = new float[at.length];
+            for (int i = 0; i < at.length; i++) {
+                at[i] = number(corners.get(i).getAsJsonArray().get(0));
+                value[i] = number(corners.get(i).getAsJsonArray().get(1));
+                check(i == 0 || at[i] > at[i - 1], "the corners of " + name + " do not rise");
+            }
+            return new Follow(leader, 0, at, value);
+        }
+
+        private int of(Map<String, Integer> index, String name) {
+            check(index.containsKey(name), "there is no part " + name);
+            return index.get(name);
+        }
+
+        private Vector3f vector(JsonObject row, String key) {
+            JsonArray a = need(row, key).getAsJsonArray();
+            check(a.size() == 3, key + " has three numbers");
+            return new Vector3f(number(a.get(0)), number(a.get(1)), number(a.get(2)));
+        }
+
+        private float number(JsonElement e) {
+            float v = e.getAsFloat();
+            check(Float.isFinite(v), e + " is no number");
+            return v;
+        }
+
+        private JsonElement need(JsonObject row, String key) {
+            check(row.has(key), "lacks \"" + key + "\"" + (row.has("name") ? " at " + row.get("name") : ""));
+            return row.get(key);
+        }
+
+        private void check(boolean right, String wrong) {
+            if (!right) {
+                throw new JsonParseException(id + ": " + wrong);
+            }
+        }
+    }
+}
