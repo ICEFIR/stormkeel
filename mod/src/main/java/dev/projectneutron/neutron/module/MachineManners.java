@@ -38,11 +38,9 @@ public final class MachineManners {
     private static final int AHEAD = 4;
     /** For so many ticks the machine should not come after them to their new place. */
     private static final int SOON = 20;
-    /** Ticks until somebody for whom there was no place is looked at again. */
+    /** Ticks until there is another search for the same person. */
     private static final int LATER = 20;
     private static final double REACH = 6, HIGHEST = 64, ABOUT = 2, HARMLESS = 3, LIFT = 0.3;
-    /** How far off a part's top the server may have the feet of a player who stands on it. */
-    private static final double TREAD = 0.3;
 
     private enum Trouble { NONE, NO_ROOM, AN_EDGE }
 
@@ -53,8 +51,10 @@ public final class MachineManners {
         boolean blocked;
     }
 
-    /** From which tick on there may be another search for somebody for whom there was no place. */
+    /** Whoever is in the way, and from which tick on there may be a search for them: first come, first served, and later again if there was no place. */
     private static final Map<LivingEntity, Long> NEXT = new MapMaker().weakKeys().makeMap();
+    /** Until which tick a drop does not count for somebody on a perch. It ends by itself; so more people on one than there are searches in that time do hold a machine. */
+    private static final Map<LivingEntity, Long> LET_GO = new MapMaker().weakKeys().makeMap();
 
     private MachineManners() {}
 
@@ -72,7 +72,7 @@ public final class MachineManners {
             body.step(tick);
         }
         MachineNear.set(level, all);
-        Collection<Group> groups = groups(level, all);
+        Collection<Group> groups = groups(level, all, tick);
         helpOne(groups, tick);
         for (Group group : groups) {
             for (MachineBody body : group.machines) {
@@ -86,7 +86,7 @@ public final class MachineManners {
     }
 
     /** Every machine is in one of them, most of them alone. */
-    private static Collection<Group> groups(ServerLevel level, List<MachineBody> all) {
+    private static Collection<Group> groups(ServerLevel level, List<MachineBody> all, long tick) {
         Map<MachineBody, Group> of = new LinkedHashMap<>();
         Set<LivingEntity> people = new LinkedHashSet<>();
         for (MachineBody body : all) {
@@ -97,11 +97,12 @@ public final class MachineManners {
         }
         for (LivingEntity one : people) {
             List<MachineBody> about = MachineNear.about(level, one.getBoundingBox());
-            if (one instanceof ServerPlayer player && about.stream().anyMatch(body -> Moved.stands(body.solid(), player.getBoundingBox(), TREAD))) {
+            if (one instanceof ServerPlayer player && about.stream().anyMatch(body -> Moved.stands(body.solid(), player.getBoundingBox(), MachinePeople.TREAD))) {
                 ((PlayerConnectionAccessor) player.connection).neutron$setAboveGroundTickCount(0);   // no block is under them, but they do not fly
             }
             List<MachineBody> moving = about.stream().filter(body -> body.moves() || body.leapt()).toList();
             if (moving.isEmpty()) {
+                NEXT.remove(one);
                 continue;
             }
             Group group = of.get(moving.getFirst());
@@ -115,8 +116,11 @@ public final class MachineManners {
             }
             Trouble trouble = about.stream().anyMatch(body -> body.leapt() && Moved.cuts(body.solid(), one.getBoundingBox())) ? Trouble.NO_ROOM
                 : trouble(one, about, MachineBody::moving, one instanceof ServerPlayer);
-            if (trouble != Trouble.NONE) {
+            if (trouble == Trouble.NO_ROOM || trouble == Trouble.AN_EDGE && LET_GO.getOrDefault(one, -1L) < tick) {
                 group.stuck.put(one, trouble);
+                NEXT.putIfAbsent(one, tick);
+            } else {
+                NEXT.remove(one);
             }
         }
         Set<Group> out = new LinkedHashSet<>(of.values());
@@ -128,20 +132,23 @@ public final class MachineManners {
         List<Moving> of(MachineBody body, Pose from, Pose to);
     }
 
-    /** What keeps somebody from being moved by all about them. A player's own computer moves them and is some ticks ahead of what we see, so for them it is asked that early. */
+    /**
+     * What keeps somebody from being moved by all about them. This runs before ships move in a tick, so everybody's place and every ship are of
+     * the same moment, the one from which {@link MachinePeople} moves them. A player's own computer moves them and is some ticks ahead of what we see, so for them
+     * it is asked that early.
+     */
     private static Trouble trouble(LivingEntity one, List<MachineBody> about, Parts move, boolean early) {
         AABB person = one.getBoundingBox();
         List<Pose> ships = about.stream().map(body -> body.ship(false)).toList();
         Moved.World blocks = MachinePeople.blocks(one, about, ships);
         List<Moving> parts = new ArrayList<>(), later = new ArrayList<>();
-        List<MachineBody> of = new ArrayList<>();
         for (int i = 0; i < about.size(); i++) {
-            MachinePeople.add(parts, of, about.get(i), move.of(about.get(i), ships.get(i), ships.get(i)));
+            parts.addAll(move.of(about.get(i), ships.get(i), ships.get(i)));
             if (early) {
                 later.addAll(about.get(i).ahead(ships.get(i), AHEAD));
             }
         }
-        Moving with = MachinePeople.rides(one, parts, of);
+        Moving with = MachinePeople.rides(one, parts);
         Vec3 moved = Moved.carry(blocks, parts, person, with);
         Vec3 then = moved == null ? null : later.isEmpty() ? Vec3.ZERO : Moved.carry(blocks, later, person.move(moved), with == null ? null : MachineBody.again(later, with));
         if (moved == null || then == null) {
@@ -152,10 +159,13 @@ public final class MachineManners {
         return edge ? Trouble.AN_EDGE : Trouble.NONE;   // who rides on a part goes where it goes
     }
 
-    /** Whether nobody would be in trouble if one joint went to a place at once. */
+    /** Whether nobody would be in trouble if one joint went to a place at once. To ask changes nothing. False if it is not known yet where the machine is. */
     static boolean mayKick(MachineBody body, String joint, double goal) {
-        if (!(body.foot().getLevel() instanceof ServerLevel level) || !body.here() || body.room() == null) {
-            return true;
+        if (!(body.foot().getLevel() instanceof ServerLevel level) || !body.here()) {
+            return false;
+        }
+        if (body.room() == null) {
+            return body.empty();
         }
         AABB room = body.kick(body.ship(false), joint, goal).stream().flatMap(part -> part.to().of(part.boxes()).stream()).map(Turned::around).reduce(body.room(), AABB::minmax);
         return level.getEntitiesOfClass(LivingEntity.class, room.inflate(ABOUT), MachinePeople::counts).stream().allMatch(one -> {
@@ -195,9 +205,9 @@ public final class MachineManners {
         LivingEntity one = null;
         long since = tick + 1;
         for (Group g : groups) {
-            if (g.blocked && g.machines.stream().anyMatch(body -> body.leapt() || body.foot().outOfPatience())) {
+            if (g.blocked && g.machines.stream().anyMatch(body -> body.foot().outOfPatience())) {
                 for (LivingEntity who : g.stuck.keySet()) {
-                    long next = NEXT.getOrDefault(who, 0L);
+                    long next = NEXT.getOrDefault(who, tick);
                     if (next < since) {
                         since = next;
                         group = g;
@@ -212,13 +222,14 @@ public final class MachineManners {
         MachineBody body = group.machines.stream().filter(MachineBody::aboard).findFirst().orElse(group.machines.iterator().next());
         Trouble trouble = group.stuck.get(one);
         Vec3 way = place(body, one, trouble);
+        NEXT.put(one, tick + LATER);
         if (way == null && trouble == Trouble.NO_ROOM) {
-            NEXT.put(one, tick + LATER);
             return;
         }
-        NEXT.remove(one);
         group.stuck.remove(one);
-        if (way != null) {   // else no ground is near, and nobody may stop a machine for ever from a perch
+        if (way == null) {   // no ground is near, and nobody may stop a machine for ever from a perch
+            LET_GO.put(one, tick + LATER);
+        } else {
             Vec3 to = one.position().add(way);
             one.teleportTo(to.x, to.y, to.z);
             if (body.aboard()) {
@@ -264,7 +275,6 @@ public final class MachineManners {
                 AABB there = person.move(0, up, 0);
                 way = !Moved.cuts(solid, there) && ground.test(there) ? new Vec3(0, up, 0) : null;
             }
-            way = way != null ? way : Moved.nearestRoom(blocks, free, solid, person, REACH);   // no ground at all: they were in the air before
         }
         return way == null ? null : way.add(0, lift, 0);
     }
