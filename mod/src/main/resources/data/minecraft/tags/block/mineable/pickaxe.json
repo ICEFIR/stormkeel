@@ -141,6 +141,15 @@
     "neutron:blue_light_band",
     "neutron:blue_light_band_half",
     "neutron:wide_blue_light_band",
-    "neutron:faeglass_pane"
+    "neutron:faeglass_pane",
+    "neutron:lantern_glass",
+    "neutron:forged_steel",
+    "neutron:forged_brass",
+    "neutron:forged_bronze",
+    "neutron:steel_hoop",
+    "neutron:brass_hoop",
+    "neutron:brass_strake",
+    "neutron:steel_strake",
+    "neutron:cog_crest"
   ]
 }

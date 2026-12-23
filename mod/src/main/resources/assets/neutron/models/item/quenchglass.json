@@ -1,3 +1,7 @@
 {
-  "parent": "neutron:block/quenchglass"
+  "parent": "minecraft:block/cube_column",
+  "textures": {
+    "end": "neutron:block/quenchglass_end_still",
+    "side": "neutron:block/quenchglass"
+  }
 }

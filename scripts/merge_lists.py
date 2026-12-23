@@ -1,0 +1,84 @@
+"""Merges JSON lists that many patches add to, entry by entry: names, tags, catalogues, the game's answers.
+
+Two patches that each add a block put lines in the same place, and Git calls that a conflict. As data there is none. Git asks
+this script for the files that `.gitattributes` marks with `merge=lists`, if it is told how:
+
+    git -c merge.lists.driver='python3 scripts/merge_lists.py %O %A %B %P' merge <branch>
+
+Without that it merges them as text, as ever. Where both sides changed one entry in different ways, the file stays in conflict.
+"""
+from __future__ import annotations
+
+from collections.abc import Callable
+import json
+from pathlib import Path
+import sys
+from typing import Any
+
+
+class Contradiction(Exception):
+    pass
+
+
+def _rows(table: dict[str, Any], indent: str) -> str:
+    return ",\n".join(f"{indent}{json.dumps(k)}: {json.dumps(v)}" for k, v in table.items())
+
+
+# How the marked files are written: by the generator, its record, `ship_parts/game_blocks.py` and `joins_table.py`.
+STYLES: tuple[Callable[[Any], str], ...] = (
+    lambda d: json.dumps(d, indent=2, ensure_ascii=False) + "\n",
+    lambda d: json.dumps(d, indent=1) + "\n",
+    lambda d: "{\n" + _rows(d, "  ") + "\n}\n",
+    lambda d: "{" + ",".join(f"\n{json.dumps(part)}: {{\n{_rows(table, '')}\n}}" for part, table in d.items()) + "\n}\n",
+)
+
+
+def style(text: str) -> Callable[[Any], str]:
+    data = json.loads(text)
+    for write in STYLES:
+        try:
+            if write(data) == text:
+                return write
+        except AttributeError:   # not a table of tables
+            continue
+    raise Contradiction("written in a way that is not known here")
+
+
+_GONE = object()
+
+
+def merged(base: Any, ours: Any, theirs: Any, where: str = "") -> Any:
+    if ours == theirs or theirs == base:
+        return ours
+    if ours == base:
+        return theirs
+    if isinstance(ours, dict) and isinstance(theirs, dict) and (base is _GONE or isinstance(base, dict)):
+        old = {} if base is _GONE else base
+        out = {}
+        for k in [*ours, *(k for k in theirs if k not in ours)]:
+            value = merged(old.get(k, _GONE), ours.get(k, _GONE), theirs.get(k, _GONE), f"{where}/{k}")
+            if value is not _GONE:
+                out[k] = value
+        return dict(sorted(out.items())) if list(ours) == sorted(ours) and list(theirs) == sorted(theirs) else out
+    if isinstance(ours, list) and isinstance(theirs, list) and (base is _GONE or isinstance(base, list)):
+        old = [] if base is _GONE else base
+        out = [v for v in ours if v in theirs or v not in old]
+        out += [v for v in theirs if v not in ours and v not in old]
+        return sorted(out) if all(isinstance(v, str) for v in out) and ours == sorted(ours) and theirs == sorted(theirs) else out
+    raise Contradiction(f"both sides changed {where or 'the file'}")
+
+
+def main(base: str, ours: str, theirs: str, name: str) -> int:
+    try:
+        text = Path(ours).read_text(encoding="utf-8")
+        old = Path(base).read_text(encoding="utf-8")
+        data = merged(json.loads(old) if old.strip() else _GONE, json.loads(text), json.loads(Path(theirs).read_text(encoding="utf-8")))
+        Path(ours).write_text(style(text)(data), encoding="utf-8")
+    except (Contradiction, ValueError) as e:
+        print(f"{name}: {e}; merge it by hand", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(*sys.argv[1:5]))

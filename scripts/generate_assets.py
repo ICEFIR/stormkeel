@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Deterministic 2D pixel texture, 3D Minecraft JSON model, and Blockbench (.bbmodel) pipeline (D-006).
 
-    python3 scripts/generate_assets.py --write                 # generate textures, models, blockstates, lang, .bbmodel, preview atlas
+    python3 scripts/generate_assets.py --write                 # generate textures, models, blockstates, lang, .bbmodel
     python3 scripts/generate_assets.py --check                 # validate all asset references, PNG dimensions, and .bbmodel JSON
     python3 scripts/generate_assets.py --quantize IN OUT --size 16  # quantize concept art onto Stormkeel's Create palette
 """
@@ -346,6 +346,8 @@ LAVA = {"forge_lava_lake": ("lake", 40), "forge_lava_rim": ("rim", 40), "forge_l
         **{f"forge_lava_stream_{k}": (k, 40) for k in ("run", "fall", "thread", "flakes")}}
 HOTTER = {"forge_lava_furnace": 1, "forge_lava_blaze": 2}   # shades above the picture as drawn
 LAVA_FILES = [f"{name}.png" for name in LAVA] + [f"{name}.png.mcmeta" for name, (_, frames) in LAVA.items() if frames > 1]
+WATER = {"quench_water": "rest", "quench_water_boiling": "boiling"}   # moving pictures of `cooling_water`, by texture name
+WATER_FILES = [f"{name}.png{end}" for name in WATER for end in ("", ".mcmeta")]
 
 
 def lava_frame(sheet: str, moment: float, hotter: int = 0) -> Any:
@@ -380,6 +382,23 @@ def lava_files() -> dict[str, bytes]:
     return out
 
 
+def water_size() -> tuple[int, int]:
+    import cooling_water
+    return cooling_water.SIZE, cooling_water.SIZE * cooling_water.FRAMES
+
+
+@functools.cache
+def water_files() -> dict[str, bytes]:
+    import cooling_water
+    out = {}
+    for name, kind in WATER.items():
+        img = _pil()[0].fromarray(cooling_water.strip(kind), "P")
+        img.putpalette(cooling_water.SHADES.tobytes())
+        file = io.BytesIO()
+        img.save(file, "PNG", optimize=True)
+        out |= {f"{name}.png": file.getvalue(), f"{name}.png.mcmeta": (json.dumps(cooling_water.mcmeta(), indent=2) + "\n").encode()}
+    return out
+
 
 def wide_pictures() -> dict[str, Any]:
     """Pictures that cover many blocks, of which each block shows its part, by texture name."""
@@ -398,7 +417,7 @@ LANG = "assets/neutron/lang/en_us.json"
 def owned_by_building_blocks() -> dict[str, Any]:
     """All that the building blocks put into the mod: whole files, and entries in files shared with other content."""
     tiles = [f"assets/neutron/textures/block/{name}.png" for name in faction_blocks.shipped_tiles()]
-    return {"files": sorted([*building_blocks.files(), *building_blocks.meshes(), *tiles, *(f"assets/neutron/textures/block/{n}.png" for n in faction_blocks.joined_names()), *(f"assets/neutron/textures/block/{f}" for f in LAVA_FILES), *(f"assets/neutron/textures/block/{n}.png" for n in WIDE_SIZE)]), "tags": building_blocks.tags(), "names": sorted(building_blocks.names())}
+    return {"files": sorted([*building_blocks.files(), *building_blocks.meshes(), *tiles, *(f"assets/neutron/textures/block/{n}.png" for n in faction_blocks.joined_names()), *(f"assets/neutron/textures/block/{f}" for f in (*LAVA_FILES, *WATER_FILES)), *(f"assets/neutron/textures/block/{n}.png" for n in WIDE_SIZE)]), "tags": building_blocks.tags(), "names": sorted(building_blocks.names())}
 
 
 def _member(value: Any) -> str:
@@ -437,7 +456,7 @@ def write_building_blocks(root: Path) -> None:
         path = base / "assets" / "neutron" / "textures" / "block" / f"{name}.png"
         path.parent.mkdir(parents=True, exist_ok=True)
         tile_image(tile).save(path)
-    for name, data in lava_files().items():
+    for name, data in (lava_files() | water_files()).items():
         (base / "assets" / "neutron" / "textures" / "block" / name).write_bytes(data)
     for name, picture in wide_pictures().items():
         _pil()[0].fromarray(picture).save(base / "assets" / "neutron" / "textures" / "block" / f"{name}.png", optimize=True)
@@ -924,7 +943,6 @@ def generate_all(root: Path) -> None:
         path = mod_assets / "textures" / f"{rel}.png"
         path.parent.mkdir(parents=True, exist_ok=True)
         img.save(path)
-    write_tiling_sheet(root / "docs" / "assets" / "concept" / "faction-blocks-tiles.png")
 
     models = build_block_models()
     for name, model in models.items():
@@ -1013,7 +1031,7 @@ def check_all(root: Path) -> list[str]:
     for png in tex_files:
         try:
             size = _png_dimensions(png)
-            allowed = (lava_size(png.stem),) if png.stem in LAVA else (WIDE_SIZE[png.stem],) if png.stem in WIDE_SIZE else ((256, 256),) if png.stem in faction_blocks.joined_names() else ((16, 16), (32, 32))
+            allowed = (lava_size(png.stem),) if png.stem in LAVA else (water_size(),) if png.stem in WATER else (WIDE_SIZE[png.stem],) if png.stem in WIDE_SIZE else ((256, 256),) if png.stem in faction_blocks.joined_names() else ((16, 16), (32, 32))
             if size not in allowed:
                 errors.append(f"{png.relative_to(root)}: expected {' or '.join(f'{w}x{h}' for w, h in allowed)} texture, got {size}")
         except Exception as exc:
@@ -1078,8 +1096,9 @@ def check_all(root: Path) -> list[str]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--root", type=Path, default=ROOT)
-    parser.add_argument("--write", action="store_true", help="generate textures, models, blockstates, .bbmodel, and preview atlas")
+    parser.add_argument("--write", action="store_true", help="generate textures, models, blockstates, and .bbmodel")
     parser.add_argument("--check", action="store_true", help="validate all generated assets and references")
+    parser.add_argument("--tile-sheet", type=Path, metavar="OUT", help="draw every building-block tile, three by three, into one picture; it is not kept in the repository")
     parser.add_argument("--quantize", nargs=2, metavar=("IN", "OUT"), help="quantize an image onto Stormkeel's Create palette")
     parser.add_argument("--size", type=int, default=16, help="target pixel size for --quantize (default: 16)")
     args = parser.parse_args(argv)
@@ -1090,9 +1109,14 @@ def main(argv: list[str] | None = None) -> int:
         print(f"assets: quantized {args.quantize[0]} -> {args.quantize[1]} ({args.size}x{args.size})")
         return 0
 
+    if args.tile_sheet:
+        write_tiling_sheet(args.tile_sheet)
+        print(f"assets: {args.tile_sheet}")
+        return 0
+
     if args.write:
         generate_all(root)
-        print("assets: generated textures, 3D JSON models, blockstates, lang, Blockbench .bbmodel mockups, and preview atlas")
+        print("assets: generated textures, 3D JSON models, blockstates, lang and Blockbench .bbmodel mockups")
 
     if args.check or not args.write:
         errors = check_all(root)
