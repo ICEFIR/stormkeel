@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "B"
+  ],
+  "key": {
+    "B": {
+      "item": "neutron:blue_light_band"
+    }
+  },
+  "result": {
+    "id": "neutron:blue_light_band_half",
+    "count": 2
+  }
+}

@@ -134,7 +134,7 @@ ILORA_KINDS: dict[str, Kind] = {  # the fae fleet
 }
 
 
-LINES = ("neutron:crystal_conduit", "neutron:crystal_conduit_half", "neutron:vermilion_line", "neutron:gold_line", "neutron:light_band", "neutron:light_band_half")  # thin lines on a surface, see `lines`
+LINES = ("neutron:crystal_conduit", "neutron:crystal_conduit_half", "neutron:vermilion_line", "neutron:gold_line", "neutron:light_band", "neutron:light_band_half", "neutron:blue_light_band", "neutron:blue_light_band_half", "neutron:wide_blue_light_band")  # thin lines on a surface, see `lines`
 # Small models with a form of their own, by the block and the part `block_meshes` draws. They stand, or hang when `top`; a hinge lies along its facing.
 FITTED = {"cut_crystal": ("cut_crystal", ""), **{f"spire_{part}": ("crystal_spire", part) for part in ("base", "shaft", "tip")}, **{f"hinge_{part}": ("petal_hinge", part) for part in ("axle", "drum")}}
 PAINT = {"white": "ivory", "gold": "gold", "crystal": "sapphire_hot", "heart": "lamp"}   # what the palette calls their materials
@@ -448,7 +448,8 @@ _OPEN = {"facing": lambda b: COMPASS[b.facing], "axis": lambda b: "x" if b.facin
 
 
 _HANDED = re.compile(r"=((?:inner_|outer_)?)(left|right)\b")   # a hinge, a half of a double chest, a corner of stairs
-_NINTH = re.compile(r"\bpart=[0-8]\b")   # a piece of something three wide and three high, counted from the upper left one
+CREST = 4   # blocks along each side of the cog of a gun
+_PIECE = re.compile(r"\bpart=(\d+)\b")   # a piece of something square, counted row by row from the upper left one
 _OTHER = {"left": "right", "right": "left"}
 
 
@@ -459,7 +460,7 @@ def _is_door(name: str) -> bool:
 
 def _handed(name: str) -> bool:
     """Whether a block looks different in a mirror in a way its direction does not tell."""
-    return _is_door(name) or bool(_HANDED.search(name) or _NINTH.search(name))
+    return _is_door(name) or bool(_HANDED.search(name) or _PIECE.search(name))
 
 
 def written(name: str) -> list[str]:
@@ -500,9 +501,20 @@ def _state(b: Block, links: dict[str, str]) -> str:
         if _is_door(plain):
             s.setdefault("hinge", "left")   # as the game hangs it when nothing is said
         s = {k: _HANDED.sub(lambda m: f"={m[1]}{_OTHER[m[2]]}", f"={v}")[1:] for k, v in s.items()}
-        if _NINTH.search(b.id):
-            s["part"] = str(int(s["part"]) + 2 - 2 * (int(s["part"]) % 3))   # the same row, the column across from it
+        if _PIECE.search(b.id):
+            wide = CREST if plain == "neutron:cog_crest" else 3
+            s["part"] = str(int(s["part"]) + wide - 1 - 2 * (int(s["part"]) % wide))   # the same row, the column across from it
+    if plain == "neutron:cog_crest" and s["facing"] == "up":   # its model keeps its head to the north, so with a turn the parts change places
+        row, column = divmod(int(s["part"]), CREST)
+        for _ in range(b.facing):
+            row, column = CREST - 1 - column, row
+        s["part"] = str(row * CREST + column)
     return f"{plain}[{','.join(f'{k}={v}' for k, v in sorted(s.items()))}]" if s else plain
+
+
+def shown(b: Block) -> dict[str, str]:
+    """What the game's state of a block says that stands alone."""
+    return parse(_state(b, {}))[1]
 
 
 def _face(axis: int, side: int) -> tuple[Cell, np.ndarray]:
