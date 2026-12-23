@@ -10,7 +10,6 @@
     "neutron:accelerator_coil",
     "neutron:neutron_crystal_block",
     "neutron:fae_foot",
-    "neutron:machine_foot",
     "neutron:module_body",
     "neutron:riveted_iron",
     "neutron:riveted_iron_stairs",
@@ -151,8 +150,17 @@
     "neutron:blue_light_band",
     "neutron:blue_light_band_half",
     "neutron:wide_blue_light_band",
-    "neutron:crystal_blade",
+    "neutron:dark_iron",
+    "neutron:dark_iron_slope",
+    "neutron:dark_bronze",
+    "neutron:dark_bronze_slope",
+    "neutron:worn_iron",
+    "neutron:worn_iron_slope",
+    "neutron:old_bronze",
+    "neutron:old_bronze_slope",
     "neutron:faeglass_pane",
+    "neutron:machine_foot",
+    "neutron:crystal_blade",
     "neutron:midnight_plate"
   ]
 }

@@ -46,6 +46,7 @@ FAMILIES: dict[str, tuple[str, dict[str, tuple[str, ...]]]] = {
     "trapdoor": (PARTIAL, _FLAT | {"half": ("bottom", "top"), "open": _OFF, "powered": ("false",)} | _DRY),
     **dict.fromkeys(("steep", "shallow"), (PARTIAL, _FLAT | {"half": ("lower", "upper")} | _DRY)),
     "diagonal": (PARTIAL, _FLAT | _DRY),
+    "slope": (PARTIAL, _FLAT | {"half": ("bottom", "top")} | _DRY),
     "sail": (PARTIAL, {"facing": (*SIDES, "up", "down")}),
     "door": (HELD, _FLAT | {"half": ("lower", "upper"), "hinge": ("left", "right"), "open": _OFF, "powered": ("false",)}),
     "lantern": (HELD, {"hanging": _OFF} | _DRY),
@@ -115,7 +116,7 @@ def family(plain: str) -> str:
     if plain.partition(":")[2] in FAMILIES and plain.startswith("neutron:"):
         return plain.partition(":")[2]
     end = "upright" if plain.endswith("_upright_slab") else plain.rpartition("_")[2].rpartition(":")[2]
-    end = plain.split("_")[-2] if end == "slope" else end
+    end = next((k for k in ("steep", "shallow") if plain.endswith(f"_{k}_slope")), end)
     if end not in FAMILIES:
         raise KeyError(f"nobody has said what kind of block {plain} is: enter its family in FAMILIES of build_check.py, with its states, its shape in `boxes` and what holds it; {ASK}")
     return end
@@ -189,6 +190,8 @@ def boxes(state: str) -> list[np.ndarray]:
         out = [(0, (7, 9), (7, 9), flat)] + [(n, (7, 9), (8, 16), flat) for n, _ in arms]
     elif kin == "trapdoor":
         out = [(turns, flat, (0, 3), flat)] if s["open"] == "true" else [(0, flat, flat, (13, 16) if up else (0, 3))]
+    elif kin == "slope":  # as `EvenSlopeBlock` has them
+        out = [(turns, flat, (2 + 4 * n, 16), (12 - 4 * n, 16 - 4 * n) if up else (4 * n, 4 * n + 4)) for n in range(4)]
     elif kin == "diagonal":
         out = [(turns, flat, (n, n + 4), (n, n + 4)) for n in range(0, 16, 4)]
     elif kin in SLOPES:  # the four steps that a body feels, as `SlopeBlock` has them: how far each reaches from the back, or up
@@ -339,10 +342,10 @@ def pieces(cells: dict[Cell, str]) -> list[set[Cell]]:
 
 
 def carries_lava(under: str, lava: str) -> bool:
-    """Whether a block has a top on which lava can lie. The upper half of a steep slope ends in an edge; only the steps that a
+    """Whether a block has a top on which lava can lie. The upper half of a steep slope and one of 45 degrees end in an edge; only the steps that a
     body feels there give it a top."""
     _, kin, s = read(under)
-    return role(under) in (SOLID, PARTIAL) and (kin, s.get("half")) != ("steep", "upper") and touch(under, lava, 2)
+    return role(under) in (SOLID, PARTIAL) and (kin, s.get("half")) not in (("steep", "upper"), ("slope", "bottom")) and touch(under, lava, 2)
 
 
 def hovering(cells: dict[Cell, str]) -> list[Cell]:
@@ -439,6 +442,8 @@ def surface(state: str, face: str) -> bool:
         return False
     if kin == "steep" and face == s["facing"] or kin == "shallow" and face == "down":
         return True
+    if kin == "slope":   # on its two full sides
+        return face == SIDES[SIDES.index(s["facing"]) - 2] or face == ("up" if s["half"] == "bottom" else "down")
     if kin in ("fence", "wall") and face == "down":  # to a body they stand half a block higher than they look, so the space above has no floor
         return False
     across = [a for a in range(3) if a != WAYS[face][0]]
