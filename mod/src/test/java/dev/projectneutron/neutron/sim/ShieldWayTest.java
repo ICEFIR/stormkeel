@@ -77,4 +77,15 @@ class ShieldWayTest {
         assertEquals(RADIUS, at.length(), 1.0e-3);
         assertTrue(at.distanceTo(new Vec3(hit.posX() - 0.5, hit.posY() - 0.5, hit.posZ() - 0.5)) < 1.0e-3);
     }
+
+    /** A shot that waits before the shield still comes in, also if it only grazes it. Moved outwards it would pass. */
+    @Test
+    void whoWaitsBeforeAShieldComesInOnTheSameLine() {
+        for (double aside : new double[] {0.0, 5.0, 7.49, 7.4999}) {
+            Vec3[] seen = {new Vec3(-5.0, 0.0, aside).add(aside < 7.0 ? new Vec3(-5.0, 0.0, 0.0) : Vec3.ZERO), new Vec3(5.0, 0.0, aside)};
+            Vec3 waits = ShieldWay.before(seen, ShieldWay.entry(seen, RADIUS), 0.02);
+            assertTrue(waits.length() > RADIUS && waits.length() < RADIUS + 0.03, "it waits " + waits.length() + " from the middle");
+            assertNotNull(decide(new Vec3[] {waits, waits.add(8.0, 0.0, 0.0)}), "aside: " + aside);
+        }
+    }
 }

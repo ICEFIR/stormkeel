@@ -44,9 +44,19 @@ final class ShieldWay {
         return Double.POSITIVE_INFINITY;
     }
 
+    /** So far back from there on the line it came along. Moved outwards instead, a shot that only grazes the shield would then miss it. */
+    static Vec3 before(Vec3[] seen, double share, double distance) {
+        int i = piece(seen, share);
+        return at(seen, share).subtract(seen[i + 1].subtract(seen[i]).normalize().scale(distance));
+    }
+
     static Vec3 at(Vec3[] seen, double share) {
         int pieces = seen.length - 1;
-        int i = Math.min((int) (share * pieces), pieces - 1);
+        int i = piece(seen, share);
         return seen[i].lerp(seen[i + 1], share * pieces - i);
+    }
+
+    private static int piece(Vec3[] seen, double share) {
+        return Math.min((int) (share * (seen.length - 1)), seen.length - 2);
     }
 }

@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 import java.util.ArrayList;
 import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
@@ -20,11 +21,12 @@ class ShieldTimingTest {
     }
 
     @Test
-    void onlyAPauseAtAPlaceOfItsOwnIsForgiven() {
+    void onlyASingleOutlierAtAPlaceOfItsOwnIsExcluded() {
         assertNull(ShieldGameTests.tooSlow(runs()));
         assertNull(ShieldGameTests.tooSlow(runs(new Timing(9_900, 90, 3))));
-        assertNotNull(ShieldGameTests.tooSlow(runs(new Timing(10_100, 90, 3))), "slow all over is no pause");
+        assertNotNull(ShieldGameTests.tooSlow(runs(new Timing(10_100, 90, 3))), "slow all over is no outlier");
         assertNull(ShieldGameTests.tooSlow(runs(new Timing(11_436, 9_735, 512))));
+        assertEquals(List.of(new Timing(11_436, 9_735, 512)), ShieldGameTests.excluded(runs(new Timing(11_436, 9_735, 512), new Timing(4_000, 1_500, 9))), "below the limit there is nothing to exclude");
         assertNotNull(ShieldGameTests.tooSlow(runs(new Timing(11_436, 9_735, 512), new Timing(12_000, 9_000, 512))), "twice at one place is our work");
         assertNotNull(ShieldGameTests.tooSlow(runs(new Timing(11_436, 9_735, 512), new Timing(4_000, 1_500, 512))), "also if the other run stayed below the limit");
         assertNull(ShieldGameTests.tooSlow(runs(new Timing(11_436, 9_735, 512), new Timing(12_000, 9_000, 513), new Timing(12_000, 9_000, 7))));

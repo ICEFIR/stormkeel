@@ -190,7 +190,7 @@ final class ShieldSystem {
     private final Set<Shield> news = new LinkedHashSet<>();
     private final Set<ResourceKey<Level>> stale = new LinkedHashSet<>();
 
-    private final List<Flight> shots = new ArrayList<>();
+    private final ShotQueue<Flight> shots = new ShotQueue<>(ROOM);
     private final List<Path> paths = new ArrayList<>();
     private final List<Shield> near = new ArrayList<>();
     private final List<Ball> held = new ArrayList<>();
@@ -475,9 +475,9 @@ final class ShieldSystem {
             }
             case NativeSimBridge.EVT_SHIELD_HIT -> {
                 Shield shield = byId.get(event.shieldId());
-                if (shield != null && event.tagOrBloc() < shots.size()) {
+                if (shield != null && shots.get(event.tagOrBloc()) instanceof Flight flight) {
                     Vec3 seen = new Vec3(event.posX() - 0.5, event.posY() - 0.5, event.posZ() - 0.5);
-                    wasHit(shield, stop(shots.get(event.tagOrBloc()), shield, seen, event.shieldHitTime(), event.shieldBounced()), event.shieldFlags());
+                    wasHit(shield, stop(flight, shield, seen, event.shieldHitTime(), event.shieldBounced()), event.shieldFlags());
                 }
             }
             case NativeSimBridge.EVT_SHIELD_REFUSED -> refuse(event.tagOrBloc(), event.shieldRefusedIsHelper(), event.primaryU64());
@@ -694,36 +694,9 @@ final class ShieldSystem {
                 flight.guardedWay = way;
                 limit = (float) body;
             }
-            queueShot(out, flight, damageOf(flight.shot, way.length()), limit);
-        }
-    }
-
-    /** The shot and all its paths. If they do not fit into one batch, Rust keeps the shot open until the last has come. */
-    private void queueShot(ShieldCommands out, Flight flight, float damage, float limit) {
-        int need = 1;
-        for (Path path : paths) {
-            need += 2 * (path.seen.length - 1);
-        }
-        if (out.room() < need + ROOM) {
-            manager.sendFullBatch(); // in this order, so shots still come one after the other
-        }
-        out.shot(shots.size(), flight.shot instanceof AbstractArrow ? NativeSimBridge.DMG_KINETIC_AP : NativeSimBridge.DMG_EXPLOSIVE_HE, damage, limit);
-        shots.add(flight);
-        boolean inParts = false;
-        for (Path path : paths) {
-            int pieces = path.seen.length - 1;
-            for (int i = 0; i < pieces; i++) {
-                if (out.room() < 3 + ROOM) {
-                    out.hold();
-                    manager.sendFullBatch();
-                    shots.add(flight); // a shot this long began a batch, so it is the first again
-                }
-                if (pieces > 1 || inParts) {
-                    out.part((float) i / pieces, (float) (i + 1) / pieces);
-                    inParts = pieces > 1;
-                }
-                out.path(path.shield.id, path.seen[i], path.seen[i + 1]);
-            }
+            int kind = flight.shot instanceof AbstractArrow ? NativeSimBridge.DMG_KINETIC_AP : NativeSimBridge.DMG_EXPLOSIVE_HE;
+            List<ShotQueue.Way> ways = paths.stream().map(path -> new ShotQueue.Way(path.shield.id, path.seen)).toList();
+            shots.add(out, manager::sendFullBatch, flight, kind, damageOf(flight.shot, way.length()), limit, ways);
         }
     }
 
@@ -757,8 +730,7 @@ final class ShieldSystem {
         double entry = ShieldWay.entry(path.seen, tuning.radius());
         double flown = shot.position().subtract(flight.guardedFrom).dot(flight.guardedWay) / flight.guardedWay.lengthSqr();
         if (flown > entry) {
-            Vec3 outward = ShieldWay.at(path.seen, entry).normalize();
-            shot.setPos(path.shield.space.motion.worldAt(path.shield.center, 1.0).add(outward.scale(tuning.radius() + BEFORE_SHIELD)));
+            shot.setPos(path.shield.space.motion.worldAt(path.shield.center, 1.0).add(ShieldWay.before(path.seen, entry, BEFORE_SHIELD)));
             shot.hasImpulse = true;
             flight.seenTo.clear();
             flight.atShield = true;

@@ -301,8 +301,7 @@ public final class ShieldGameTests {
         ServerLevel level = helper.getLevel();
         BlockPos motor = helper.absolutePos(new BlockPos(0, 60, 0));
         Vec3 center = Vec3.atCenterOf(motor.above());
-        ItemStack crossbow = new ItemStack(Items.CROSSBOW);
-        crossbow.enchant(level.registryAccess().lookupOrThrow(Registries.ENCHANTMENT).getOrThrow(Enchantments.PIERCING), 1);
+        ItemStack crossbow = piercing(level);
         ShieldProjectorBlockEntity[] shield = new ShieldProjectorBlockEntity[1];
         Arrow[] shot = new Arrow[1];
         Pig[] pigs = new Pig[2];
@@ -338,6 +337,45 @@ public final class ShieldGameTests {
                     pig.discard();
                 }
             }).thenSucceed();
+    }
+
+    /**
+     * This one only grazes the shield: a hundredth of a block farther out it would pass. Who stands behind that place on its way is
+     * spared, and the shield pays for it, though the arrow had to wait there for a tick.
+     */
+    @GameTest(template = "empty", batch = "shield_graze", timeoutTicks = 200)
+    public static void aPiercingArrowThatGrazesTheShieldIsPaidForToo(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos motor = helper.absolutePos(new BlockPos(0, 60, 0));
+        Vec3 graze = Vec3.atCenterOf(motor.above()).add(0.0, 0.0, 7.49);
+        ItemStack crossbow = piercing(level);
+        ShieldProjectorBlockEntity[] shield = new ShieldProjectorBlockEntity[1];
+        Arrow[] shot = new Arrow[1];
+        Pig[] pigs = new Pig[2];
+        float[] before = new float[1];
+        ticking(helper, motor, 32).thenExecute(() -> shield[0] = powered(level, motor, BALANCED, 0.9f, FULL_SPEED)).thenExecuteAfter(3, () -> {
+            pigs[0] = pig(level, graze.add(-3.0, -0.5, 0.0));
+            pigs[1] = pig(level, graze.add(2.5, -0.5, 0.0));
+            shot[0] = new Arrow(level, graze.x - 5.0, graze.y, graze.z, new ItemStack(Items.ARROW), crossbow);
+            shot[0].setNoGravity(true);
+            shot[0].setDeltaMovement(8.0, 0.0, 0.0);
+            before[0] = shield[0].strength();
+            level.addFreshEntity(shot[0]);
+        }).thenWaitUntil(() -> helper.assertTrue(pigs[0].getHealth() < 10.0f, "the one before the shield must be hit")).thenExecuteAfter(2, () -> {
+            helper.assertTrue(pigs[1].getHealth() == 10.0f, "the one behind it must be spared, it has " + pigs[1].getHealth());
+            helper.assertTrue(shot[0].isRemoved(), "the shield must stop it, it is at " + shot[0].position().subtract(graze));
+            helper.assertTrue(shield[0].quietSeconds() > 2.0f && shield[0].strength() < before[0], "and pay for it: it had " + before[0] + " and has " + shield[0].strength());
+            for (Pig pig : pigs) {
+                pig.discard();
+            }
+            clear(level, motor);
+        }).thenSucceed();
+    }
+
+    private static ItemStack piercing(ServerLevel level) {
+        ItemStack crossbow = new ItemStack(Items.CROSSBOW);
+        crossbow.enchant(level.registryAccess().lookupOrThrow(Registries.ENCHANTMENT).getOrThrow(Enchantments.PIERCING), 1);
+        return crossbow;
     }
 
     /** With all places taken a projector waits. When one goes it gets the place, and who stands there already sees it. */
@@ -481,30 +519,38 @@ public final class ShieldGameTests {
     /** For all that shields do in a tick with a thousand explosions, D-062: in the middle of the runs, and in the worst. */
     private static final long MIDDLE_MICROS = 5_000L;
     private static final long WORST_MICROS = 10_000L;
-    /** One explosion takes a tenth of this. If one alone takes longer, the whole game stood still, and not for our work. */
-    private static final long PAUSE_MICROS = 1_000L;
-    private static final int MOST_PAUSES = 3;
+    /** One explosion takes a tenth of this. */
+    private static final long OUTLIER_MICROS = 1_000L;
+    private static final int MOST_EXCLUDED = 3;
 
     /** All that shields took in a tick, and the slowest explosion alone: how long, and which one in the row. */
     record Timing(long micros, long slowest, int number) {}
 
     /**
-     * What is wrong with these times, or null. A run over the limit is only forgiven if one explosion alone held it up, at a
-     * place in the row where no other run was held up: a pause falls anywhere, our own work comes at the same place again.
+     * The runs over the limit that do not count, as excluded single outliers: one explosion alone made them slow, at a place
+     * in the row where no other of all the runs had a slow one. What is slow by our own work is slow there again.
      */
+    static List<Timing> excluded(List<Timing> runs) {
+        return runs.stream().filter(run -> run.micros > WORST_MICROS && run.slowest > OUTLIER_MICROS
+            && runs.stream().filter(other -> other.slowest > OUTLIER_MICROS && other.number == run.number).count() == 1).toList();
+    }
+
+    /** What is wrong with these times, or null. */
     static @Nullable String tooSlow(List<Timing> runs) {
         long middle = runs.stream().mapToLong(Timing::micros).sorted().toArray()[runs.size() / 2];
+        List<Timing> excluded = excluded(runs);
+        long worst = runs.stream().filter(run -> !excluded.contains(run)).mapToLong(Timing::micros).max().orElseThrow();
         if (middle > MIDDLE_MICROS) {
             return "the middle is " + middle + " us";
         }
-        List<Timing> over = runs.stream().filter(run -> run.micros > WORST_MICROS).toList();
-        for (Timing run : over) {
-            long same = runs.stream().filter(other -> other.slowest > PAUSE_MICROS && other.number == run.number).count();
-            if (run.slowest <= PAUSE_MICROS || same > 1) {
-                return "one run took " + run.micros + " us, and that was no pause";
-            }
+        if (worst > WORST_MICROS) {
+            return "the worst that counts is " + worst + " us";
         }
-        return over.size() > MOST_PAUSES ? over.size() + " runs were held up" : null;
+        return excluded.size() > MOST_EXCLUDED ? excluded.size() + " single outliers are too many to exclude" : null;
+    }
+
+    private static String describe(List<Timing> runs) {
+        return runs.isEmpty() ? "none" : runs.stream().map(run -> run.micros + " (number " + run.number + " alone " + run.slowest + ")").collect(Collectors.joining(", "));
     }
 
     /** Where a thousand explosions go off, and how many of them at least and at most ask a shield. */
@@ -551,8 +597,8 @@ public final class ShieldGameTests {
                 });
             }
             steps.thenExecute(() -> {
-                String all = runs.stream().map(run -> run.micros + " (number " + run.number + " alone " + run.slowest + ")").collect(Collectors.joining(", "));
-                NeutronMod.LOGGER.info("1000 explosions {}: {} asked, shields took, in us: {}", chain.where, asked[0], all);
+                String all = describe(runs);
+                NeutronMod.LOGGER.info("1000 explosions {}: {} asked, shields took, in us: {}; excluded single outliers: {}", chain.where, asked[0], all, describe(excluded(runs)));
                 if (tooSlow(runs) instanceof String why) {
                     slow.add(chain.where + ": " + why + ": " + all);
                 }
