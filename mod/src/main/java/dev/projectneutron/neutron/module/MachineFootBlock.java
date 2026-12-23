@@ -75,7 +75,7 @@ public final class MachineFootBlock extends BaseEntityBlock {
 
     @Override
     protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player, BlockHitResult hit) {
-        if (!(level.getBlockEntity(pos) instanceof MachineFootEntity foot) || foot.machine() == null) {
+        if (!(level.getBlockEntity(pos) instanceof MachineFootEntity foot) || foot.machine() == null || !player.getMainHandItem().isEmpty()) {
             return InteractionResult.PASS;
         }
         if (!level.isClientSide) {

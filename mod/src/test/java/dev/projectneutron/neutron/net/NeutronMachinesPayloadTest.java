@@ -56,6 +56,13 @@ class NeutronMachinesPayloadTest {
         assertNull(arriving.take(new NeutronMachinesPayload(1, 3, id("b"), files(""))), "and it stays so until a new row");
         assertNull(arriving.take(new NeutronMachinesPayload(0, 1_000_000, id("a"), files(""))));
         assertNull(arriving.take(new NeutronMachinesPayload(0, -1, id("a"), files(""))));
+        assertNull(arriving.take(new NeutronMachinesPayload(0, 3, id("a"), files(""))));
+        assertNull(arriving.take(new NeutronMachinesPayload(1, 2, id("b"), files(""))), "another count is another row");
+        assertNull(arriving.take(new NeutronMachinesPayload(0, 2, id("a"), files(""))));
+        assertNull(arriving.take(new NeutronMachinesPayload(1, 2, id("a"), files(""))), "one machine twice");
+        assertNull(arriving.take(new NeutronMachinesPayload(0, 2, id("a"), files(""))));
+        arriving.clear();
+        assertNull(arriving.take(new NeutronMachinesPayload(1, 2, id("b"), files(""))), "the player has left meanwhile");
         assertEquals(Map.of(id("a"), files("{}")), arriving.take(new NeutronMachinesPayload(0, 1, id("a"), files("{}"))));
         assertThrows(RuntimeException.class, () -> sent(new NeutronMachinesPayload(0, 1, id("a"), files("x".repeat(NeutronMachinesPayload.MOST_LETTERS + 1)))));
     }

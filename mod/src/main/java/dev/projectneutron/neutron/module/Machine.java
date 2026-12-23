@@ -30,8 +30,9 @@ public record Machine(String id, Vector3f foot, List<Part> parts, Map<Integer, F
      * @param most     a turn from -180 to 180 has no end
      * @param aim      index of the part a link points at, or -1
      * @param aimPlace the place on that part, as it lies at rest
+     * @param atHinge  whether that place is the other part's own hinge, which stays where it is however that part points
      */
-    public record Part(String name, int parent, String mesh, Vector3f hinge, @Nullable Vector3f axis, boolean slides, float least, float most, int aim, @Nullable Vector3f aimPlace) {
+    public record Part(String name, int parent, String mesh, Vector3f hinge, @Nullable Vector3f axis, boolean slides, float least, float most, int aim, @Nullable Vector3f aimPlace, boolean atHinge) {
         public boolean endless() {
             return axis != null && !slides && most - least >= 360;
         }
@@ -41,11 +42,11 @@ public record Machine(String id, Vector3f foot, List<Part> parts, Map<Integer, F
     public record Box(AABB box, @Nullable Quaternionf tilt) {}
 
     /** What a part does while another one leads: so many times its value, or a list of corners read at its value, straight in between. */
-    public record Follow(int leader, float times, float @Nullable [] at, float @Nullable [] value) {
-        private static final float SAME = 1e-3f;
+    public record Follow(int leader, float times, double @Nullable [] at, double @Nullable [] value) {
+        private static final double SAME = 1e-6;
 
         /** Whether the list begins again after its end: it goes once round and ends as it began. `sequence.py` has the same rule. */
-        private boolean round() {
+        public boolean round() {
             return Math.abs(at[at.length - 1] - at[0] - 360) < SAME && Math.abs(value[at.length - 1] - value[0]) < SAME;
         }
 
@@ -53,8 +54,7 @@ public record Machine(String id, Vector3f foot, List<Part> parts, Map<Integer, F
             if (at == null) {
                 return led * times;
             }
-            double first = at[0], span = at[at.length - 1] - first;
-            double x = round() ? led - 360 * Math.floor((led - first) / 360) : Math.clamp(led, first, first + span);
+            double first = at[0], x = round() ? led - 360 * Math.floor((led - first) / 360) : Math.clamp(led, first, at[at.length - 1]);
             int k = 1;
             while (k < at.length - 1 && at[k] < x) {
                 k++;
@@ -126,6 +126,10 @@ public record Machine(String id, Vector3f foot, List<Part> parts, Map<Integer, F
                     check(seen.add(at), parts.get(part).name + " follows itself");
                 }
             }
+            Set<Integer> solved = new HashSet<>();
+            for (int part = 0; part < parts.size(); part++) {
+                solve(parts, part, new HashSet<>(), solved);
+            }
             Set<String> clear = new HashSet<>();
             if (json.has("clear")) {
                 json.getAsJsonArray("clear").forEach(e -> clear.add(e.getAsString()));
@@ -158,6 +162,26 @@ public record Machine(String id, Vector3f foot, List<Part> parts, Map<Integer, F
             return out.stream().map(List::copyOf).toList();
         }
 
+        /** Two links may point at each other's hinges, since pointing moves no hinge. What rides on a link moves with it, so no link can point at that. */
+        private void solve(List<Part> parts, int part, Set<Integer> aiming, Set<Integer> solved) {
+            if (solved.contains(part)) {
+                return;
+            }
+            Part p = parts.get(part);
+            if (p.parent >= 0) {
+                solve(parts, p.parent, aiming, solved);
+            }
+            if (p.aim >= 0) {
+                check(aiming.add(part), p.name + " points at what rides on it");
+                int other = p.atHinge ? parts.get(p.aim).parent : p.aim;
+                if (other >= 0) {
+                    solve(parts, other, aiming, solved);
+                }
+                aiming.remove(part);
+            }
+            solved.add(part);
+        }
+
         private Part part(JsonObject row, Map<String, Integer> index, int here) {
             String name = row.get("name").getAsString();
             JsonElement up = row.get("parent");
@@ -168,6 +192,7 @@ public record Machine(String id, Vector3f foot, List<Part> parts, Map<Integer, F
             Vector3f axis = null, place = null;
             float least = 0, most = 0;
             int aim = -1;
+            boolean atHinge = false;
             if (turns || slides) {
                 axis = vector(row, "axis");
                 check(Math.abs(axis.length() - 1) < 1e-3, "the axis of " + name + " is not one block long");
@@ -180,8 +205,9 @@ public record Machine(String id, Vector3f foot, List<Part> parts, Map<Integer, F
                 aim = of(index, need(at, "part").getAsString());
                 place = vector(at, "at");
                 check(place.distance(vector(row, "hinge")) > 1e-2, name + " points at its own hinge");
+                atHinge = place.distance(vector(json.getAsJsonArray("parts").get(aim).getAsJsonObject(), "hinge")) < 1e-4;
             }
-            return new Part(name, parent, need(row, "mesh").getAsString(), vector(row, "hinge"), axis, slides, least, most, aim, place);
+            return new Part(name, parent, need(row, "mesh").getAsString(), vector(row, "hinge"), axis, slides, least, most, aim, place, atHinge);
         }
 
         private Follow follow(String name, JsonArray row, Map<String, Integer> index, List<Part> parts) {
@@ -193,10 +219,10 @@ public record Machine(String id, Vector3f foot, List<Part> parts, Map<Integer, F
             }
             JsonArray corners = row.get(1).getAsJsonArray();
             check(corners.size() > 1 && corners.size() <= MOST_CORNERS, name + " needs two corners at least, and has " + corners.size());
-            float[] at = new float[corners.size()], value = new float[at.length];
+            double[] at = new double[corners.size()], value = new double[at.length];
             for (int i = 0; i < at.length; i++) {
-                at[i] = number(corners.get(i).getAsJsonArray().get(0));
-                value[i] = number(corners.get(i).getAsJsonArray().get(1));
+                at[i] = exact(corners.get(i).getAsJsonArray().get(0));
+                value[i] = exact(corners.get(i).getAsJsonArray().get(1));
                 check(i == 0 || at[i] > at[i - 1], "the corners of " + name + " do not rise");
             }
             return new Follow(leader, 0, at, value);
@@ -214,8 +240,12 @@ public record Machine(String id, Vector3f foot, List<Part> parts, Map<Integer, F
         }
 
         private float number(JsonElement e) {
-            float v = e.getAsFloat();
-            check(Float.isFinite(v), e + " is no number");
+            return (float) exact(e);
+        }
+
+        private double exact(JsonElement e) {
+            double v = e.getAsDouble();
+            check(Float.isFinite((float) v), e + " is no number");
             return v;
         }
 

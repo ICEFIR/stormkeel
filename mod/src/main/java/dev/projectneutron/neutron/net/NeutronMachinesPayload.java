@@ -46,23 +46,31 @@ public record NeutronMachinesPayload(int at, int of, ResourceLocation id, Files 
     /** Puts together what arrives. */
     public static final class Arriving {
         private final Map<ResourceLocation, Files> so = new HashMap<>();
-        private int next;
+        private int next, of;
 
         /** All machines once the last one has come, else null. What does not follow what came before is dropped. */
         public @Nullable Map<ResourceLocation, Files> take(NeutronMachinesPayload one) {
             if (one.at == 0) {
-                so.clear();
-                next = 0;
+                clear();
+                of = one.of;
             }
-            if (one.of < 0 || one.of > MOST || one.at != next || one.of > 0 && one.at >= one.of) {
+            if (one.of != of || of < 0 || of > MOST || one.at != next || of > 0 && (one.at >= of || so.put(one.id, one.files) != null)) {
+                clear();
                 next = -1;   // until a new row begins
                 return null;
             }
-            if (one.of > 0) {
-                so.put(one.id, one.files);
-                next++;
+            if (of > 0 && ++next < of) {
+                return null;
             }
-            return next == one.of ? Map.copyOf(so) : null;
+            Map<ResourceLocation, Files> all = Map.copyOf(so);
+            clear();
+            next = -1;
+            return all;
+        }
+
+        public void clear() {
+            so.clear();
+            next = 0;
         }
     }
 }

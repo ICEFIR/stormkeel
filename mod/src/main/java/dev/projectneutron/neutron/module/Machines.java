@@ -1,17 +1,22 @@
 package dev.projectneutron.neutron.module;
 
+import com.google.gson.JsonElement;
 import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
+import com.google.gson.stream.JsonReader;
+import com.google.gson.stream.JsonToken;
 import com.mojang.logging.LogUtils;
 import dev.projectneutron.neutron.net.NeutronMachinesPayload;
 import dev.projectneutron.neutron.net.NeutronMachinesPayload.Files;
 import java.io.IOException;
+import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.TreeMap;
 import net.minecraft.resources.FileToIdConverter;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.packs.resources.Resource;
 import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.server.packs.resources.SimplePreparableReloadListener;
 import net.minecraft.util.profiling.ProfilerFiller;
@@ -26,6 +31,7 @@ import org.slf4j.Logger;
  * joints and boxes, whatever resource packs a player has. What a machine does by itself, `machine_moves/<name>.json`, goes with it. In a world of one's own both sides live in one program and still keep to theirs.
  */
 public final class Machines extends SimplePreparableReloadListener<Map<ResourceLocation, Files>> {
+    private static final int MOST_BYTES = 1 << 20, DEEPEST = 16;
     private static final Logger LOG = LogUtils.getLogger();
     private static final FileToIdConverter FILES = FileToIdConverter.json("machines");
     private static final NeutronMachinesPayload.Arriving ARRIVING = new NeutronMachinesPayload.Arriving();
@@ -57,33 +63,40 @@ public final class Machines extends SimplePreparableReloadListener<Map<ResourceL
 
     @Override
     protected Map<ResourceLocation, Files> prepare(ResourceManager from, ProfilerFiller profiler) {
-        Map<ResourceLocation, String> machines = texts(from, FILES, NeutronMachinesPayload.MOST_LETTERS), moves = texts(from, MOVES, NeutronMachinesPayload.MOST_LETTERS_OF_MOVES);
+        return read(FILES.listMatchingResources(from), MOVES.listMatchingResources(from));
+    }
+
+    /** One file that is no good is left out, by name, and the others are read. A machine whose moves are no good is here without them. */
+    static Map<ResourceLocation, Files> read(Map<ResourceLocation, Resource> machines, Map<ResourceLocation, Resource> moves) {
+        Map<ResourceLocation, String> texts = texts(FILES, machines, NeutronMachinesPayload.MOST_LETTERS), own = texts(MOVES, moves, NeutronMachinesPayload.MOST_LETTERS_OF_MOVES);
         Map<ResourceLocation, Files> read = new TreeMap<>();
-        machines.forEach((id, text) -> {
+        texts.forEach((id, text) -> {
             if (read.size() >= NeutronMachinesPayload.MOST) {
                 LOG.error("machine {} cannot be used: there are more than {}", id, NeutronMachinesPayload.MOST);
                 return;
             }
             Machine machine = machine(id, text);
             if (machine != null) {
-                String own = moves.get(id);
-                read.put(id, new Files(text, own == null || moves(machine, own) == null ? "" : own));
+                read.put(id, new Files(text, own.containsKey(id) && moves(machine, own.get(id)) != null ? own.get(id) : ""));
             }
         });
-        moves.keySet().stream().filter(id -> !machines.containsKey(id)).forEach(id -> LOG.error("the moves of {} belong to no machine", id));
+        own.keySet().stream().filter(id -> !texts.containsKey(id)).forEach(id -> LOG.error("the moves of {} belong to no machine", id));
         return read;
     }
 
-    private static Map<ResourceLocation, String> texts(ResourceManager from, FileToIdConverter files, int most) {
+    private static Map<ResourceLocation, String> texts(FileToIdConverter files, Map<ResourceLocation, Resource> from, int most) {
         Map<ResourceLocation, String> out = new TreeMap<>();
-        for (var file : files.listMatchingResources(from).entrySet()) {
-            ResourceLocation id = files.fileToId(file.getKey());
+        for (var file : from.entrySet()) {
             try (var in = file.getValue().open()) {
-                String text = JsonParser.parseString(new String(in.readAllBytes(), StandardCharsets.UTF_8)).toString();
+                byte[] raw = in.readNBytes(MOST_BYTES + 1);
+                if (raw.length > MOST_BYTES) {
+                    throw new JsonParseException("it is longer than " + MOST_BYTES + " bytes");
+                }
+                String text = json(new String(raw, StandardCharsets.UTF_8)).toString();
                 if (text.length() > most) {
                     throw new JsonParseException("it has " + text.length() + " letters, more than " + most);
                 }
-                out.put(id, text);
+                out.put(files.fileToId(file.getKey()), text);
             } catch (IOException | JsonParseException | IllegalStateException e) {
                 LOG.error("{} cannot be used: {}", file.getKey(), e.getMessage());
             }
@@ -122,6 +135,7 @@ public final class Machines extends SimplePreparableReloadListener<Map<ResourceL
     /** The player leaves the server. */
     public static void forget() {
         client = Known.NOTHING;
+        ARRIVING.clear();
     }
 
     private static Known known(Map<ResourceLocation, Files> texts) {
@@ -142,7 +156,7 @@ public final class Machines extends SimplePreparableReloadListener<Map<ResourceL
 
     private static @Nullable Machine machine(ResourceLocation id, String text) {
         try {
-            return Machine.read(id.toString(), JsonParser.parseString(text).getAsJsonObject());
+            return Machine.read(id.toString(), json(text).getAsJsonObject());
         } catch (JsonParseException | IllegalStateException e) {
             LOG.error("machine {} cannot be used: {}", id, e.getMessage());
             return null;
@@ -151,10 +165,35 @@ public final class Machines extends SimplePreparableReloadListener<Map<ResourceL
 
     private static @Nullable MachineMoves moves(Machine machine, String text) {
         try {
-            return MachineMoves.read(machine, JsonParser.parseString(text).getAsJsonObject());
+            return MachineMoves.read(machine, json(text).getAsJsonObject());
         } catch (JsonParseException | IllegalStateException e) {
             LOG.error("the moves of a machine cannot be used, it only follows goals: {}", e.getMessage());
             return null;
         }
+    }
+
+    /** Looks how deep it goes before it is parsed: the parser calls itself for every level, and too many end the whole reload. */
+    private static JsonElement json(String text) {
+        try (JsonReader reader = new JsonReader(new StringReader(text))) {
+            reader.setLenient(true);   // as the parser is
+            int depth = 0;
+            for (JsonToken next = reader.peek(); next != JsonToken.END_DOCUMENT; next = reader.peek()) {
+                switch (next) {
+                    case BEGIN_ARRAY -> reader.beginArray();
+                    case BEGIN_OBJECT -> reader.beginObject();
+                    case END_ARRAY -> reader.endArray();
+                    case END_OBJECT -> reader.endObject();
+                    case NAME -> reader.nextName();
+                    default -> reader.skipValue();
+                }
+                depth += next == JsonToken.BEGIN_ARRAY || next == JsonToken.BEGIN_OBJECT ? 1 : next == JsonToken.END_ARRAY || next == JsonToken.END_OBJECT ? -1 : 0;
+                if (depth > DEEPEST) {
+                    throw new JsonParseException("it goes more than " + DEEPEST + " levels deep");
+                }
+            }
+        } catch (IOException e) {
+            throw new JsonParseException(e.getMessage(), e);
+        }
+        return JsonParser.parseString(text);
     }
 }
