@@ -412,7 +412,8 @@ def texts() -> dict[str, str]:
     return building_blocks.meshes() | solaric_cogs.files()
 
 
-WIDE_SIZE = {m.id: (16 * m.wide, 16 * m.wide) for m in building_blocks.BLOCKS if m.wide} | {name: picture.shape[:2] for name, picture in solaric_cogs.pictures().items()}
+WIDE_SIZE = {m.id: (16 * m.wide, 16 * m.wide) for m in building_blocks.BLOCKS if m.wide}
+MACHINE_SIZE = {name: (picture.shape[1], picture.shape[0]) for name, picture in solaric_cogs.pictures().items()}   # drawings that only a machine shows
 
 
 OWNED = Path("assets-src") / "building_blocks.json"
@@ -423,7 +424,7 @@ LANG = "assets/neutron/lang/en_us.json"
 def owned_by_building_blocks() -> dict[str, Any]:
     """All that the building blocks put into the mod: whole files, and entries in files shared with other content."""
     tiles = [f"assets/neutron/textures/block/{name}.png" for name in faction_blocks.shipped_tiles()]
-    return {"files": sorted([*building_blocks.files(), *texts(), *tiles, *(f"assets/neutron/textures/block/{n}.png" for n in faction_blocks.joined_names()), *(f"assets/neutron/textures/block/{f}" for f in (*LAVA_FILES, *WATER_FILES)), *(f"assets/neutron/textures/block/{n}.png" for n in WIDE_SIZE)]), "tags": building_blocks.tags(), "names": sorted(building_blocks.names())}
+    return {"files": sorted([*building_blocks.files(), *texts(), *tiles, *(f"assets/neutron/textures/block/{n}.png" for n in faction_blocks.joined_names()), *(f"assets/neutron/textures/block/{f}" for f in (*LAVA_FILES, *WATER_FILES)), *(f"assets/neutron/textures/block/{n}.png" for n in (*WIDE_SIZE, *MACHINE_SIZE))]), "tags": building_blocks.tags(), "names": sorted(building_blocks.names())}
 
 
 def _member(value: Any) -> str:
@@ -1038,7 +1039,7 @@ def check_all(root: Path) -> list[str]:
     for png in tex_files:
         try:
             size = _png_dimensions(png)
-            allowed = (lava_size(png.stem),) if png.stem in LAVA else (water_size(),) if png.stem in WATER else (WIDE_SIZE[png.stem],) if png.stem in WIDE_SIZE else ((256, 256),) if png.stem in faction_blocks.joined_names() else ((16, 16), (32, 32))
+            allowed = (lava_size(png.stem),) if png.stem in LAVA else (water_size(),) if png.stem in WATER else (WIDE_SIZE[png.stem],) if png.stem in WIDE_SIZE else (MACHINE_SIZE[png.stem],) if png.stem in MACHINE_SIZE else ((256, 256),) if png.stem in faction_blocks.joined_names() else ((16, 16), (32, 32))
             if size not in allowed:
                 errors.append(f"{png.relative_to(root)}: expected {' or '.join(f'{w}x{h}' for w, h in allowed)} texture, got {size}")
         except Exception as exc:
