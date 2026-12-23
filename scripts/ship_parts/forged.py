@@ -1,0 +1,148 @@
+"""The forged look of a great gun: long plates, hoops and brass rings that run on over many blocks, and a cog set into the steel.
+
+A tile hangs on what lies around its face, as Create's connected textures draw it. `Kind` says how far a face runs on:
+`plate` like every joined block of ours; `hoop` only across its axis, since a ring on a stepped barrel turns a corner at
+every block and would show a frame round each of them.
+"""
+from __future__ import annotations
+
+from typing import NamedTuple
+
+import numpy as np
+
+import faction_blocks as fb
+from faction_blocks import CREST, TEMPER, Tile  # noqa: F401  (the ships ask here for them)
+from ship_parts.block_grid import EAST, NORTH, SOUTH, WEST, shown
+from ship_parts.game_textures import SIDES
+
+
+class Joined(NamedTuple):
+    group: str          # blocks of one group run on into each other
+    hoop: bool = False
+
+
+JOINED = {"forged_steel": Joined("steel"), "steel_hoop": Joined("steel hoop", True), "brass_hoop": Joined("brass hoop", True), "cog_crest": Joined("steel"),
+          "forged_brass": Joined("brass"), "forged_bronze": Joined("bronze"), "brass_strake": Joined("strake"), "steel_strake": Joined("steel strake")}
+
+
+def tile(kind: str, look: str, joined: int) -> Tile:
+    """The tile the game shows, by the names of its textures."""
+    if kind == "cog_crest":
+        return fb.shipped_tile(f"cog_crest_{look}")
+    if kind in fb.STRAKES:
+        return fb.shipped_tile(f"{kind}_{look}")
+    return fb.JOINED[f"{kind}_{look or 'plain'}" if kind == "forged_steel" else kind](joined)
+
+
+# --- What lies around a face --------------------------------------------------------------------------------------------
+
+TO_GAME, TO_SHIP = (lambda v: (v[0], v[2], -v[1])), (lambda v: (v[0], -v[2], v[1]))
+
+
+def _add(a, b, k: int = 1):
+    return tuple(x + k * y for x, y in zip(a, b))
+
+
+def around(cells: dict, at, out, right, down) -> int:
+    """The eight neighbours a face runs on into, as bits in the order of `faction_blocks`; places and ways in the ship's axes."""
+    kind = cells[at].kind.partition(" ")[0]
+    along = lambda b: 0 if b.facing in (EAST, WEST) else 1
+    axis = along(cells[at])
+    mine = JOINED[kind]
+    same = lambda c: (b := cells.get(c)) is not None and (k := JOINED.get(b.kind.partition(" ")[0])) is not None and k.group == mine.group and (not mine.hoop or along(b) == axis)
+    up, left = tuple(-v for v in down), tuple(-v for v in right)
+
+    def on(step) -> bool:
+        if mine.hoop and not step[axis]:
+            return True     # round the barrel a ring never ends
+        beside = _add(at, step)
+        return same(beside) and (mine.hoop or not same(_add(beside, out)))
+
+    bits = [on(s) for s in (up, right, down, left)]
+    bits += [bits[a] and bits[b] and (mine.hoop or on(_add(p, q))) for a, b, p, q in ((0, 1, up, right), (2, 1, down, right), (2, 3, down, left), (0, 3, up, left))]
+    return sum(1 << i for i, b in enumerate(bits) if b)
+
+
+def skin(cells: dict, solid=lambda b: b.shape == "cube"):
+    """Every open face of the joined blocks: its four corners against the clock from outside, and its tile. In the ship's axes."""
+    tiles: dict[tuple, Tile] = {}
+    for at, b in cells.items():
+        name, _, look = b.kind.partition(" ")
+        if name not in JOINED:
+            continue
+        for face, (o, r, d) in SIDES.items():
+            out, right, down = map(TO_SHIP, (o, r, d))
+            front = cells.get(_add(at, out))
+            if front is not None and solid(front):
+                continue
+            joined = around(cells, at, out, right, down)
+            if name == "cog_crest" and face == (state := shown(b))["facing"]:
+                spec = (name, state["part"], 0)
+            else:
+                spec = ("forged_steel", "blue", joined) if name == "cog_crest" else (name, look, joined)
+            if spec not in tiles:
+                tiles[spec] = tile(*spec)
+            corner = np.array(at) + 0.5 + 0.5 * np.array(out)
+            r_, d_ = 0.5 * np.array(right), 0.5 * np.array(down)
+            yield np.array([corner - r_ + d_, corner + r_ + d_, corner + r_ - d_, corner - r_ - d_]), tiles[spec], face
+
+
+def crest_cells(x: int, r: int):
+    """The cog on both sides and on the back of a barrel of this radius, drawn about its axis: each place with its kind and the way it looks."""
+    half = CREST // 2
+    for n in range(CREST * CREST):
+        row, column = divmod(n, CREST)
+        yield (x + column, -r, half - 1 - row), f"cog_crest {n}", SOUTH
+        yield (x + CREST - 1 - column, r - 1, half - 1 - row), f"cog_crest {n}", NORTH
+        yield (x + column, half - 1 - row, r - 1), f"cog_crest {n} up", None
+
+
+FORGE = {"steel": "forged_steel plain", "plate": "forged_brass", "bright": "forged_brass", "aged": "forged_bronze"}
+
+
+def forge(blocks) -> None:
+    """Gives the whole blocks of a machine the joined look, in place."""
+    for at, b in list(blocks.cells.items()):
+        if b.shape == "cube" and b.kind in FORGE:
+            blocks.cells[at] = b._replace(kind=FORGE[b.kind])
+
+
+def uneven(barrel, sections: list) -> None:
+    """Lets the colours of heat and soot along a barrel begin a block or two sooner on one of its long plates than on the next, so that no
+    straight line runs round it. `sections`: spans of the barrel with their kinds, on its own grid."""
+    colour, reach = {}, {}
+    for (a, b), kind in sections:
+        if kind.startswith("forged_steel"):
+            low = reach[a - 1][0] if a - 1 in reach else a      # one piece of steel, up to the next hoop
+            colour |= dict.fromkeys(range(a, b), kind)
+            reach |= dict.fromkeys(range(low, b), (low, b - 1))
+    thick: dict = {}
+    for x, y, z in barrel.cells:
+        thick[x] = max(thick.get(x, 0), abs(y + 0.5), abs(z + 0.5))
+    for (x, y, z), b in list(barrel.cells.items()):
+        if x in reach and b.kind.startswith("forged_steel"):
+            across, high = abs(y + 0.5), abs(z + 0.5)
+            step = 0 if max(across, high) == thick[x] else int(min(across, high))      # 0: one of the four flat plates
+            plate = 2 * step + (across > high) + ((y if across > high else z) < 0) + (step and (z if across > high else y) < 0)
+            barrel.cells[x, y, z] = b._replace(kind=colour[min(max(x + (0, 1, -1, 2, -2)[3 * plate % 5], reach[x][0]), reach[x][1])])
+
+
+def planks(blocks, long: int = 9, least: int = 3) -> None:
+    """Turns the brass and the steel of a hull into planks that lie level; their ends are staggered from row to row. Brass frames and bosses, which
+    are shorter than `least`, stay as they are."""
+    for old, new in (("plate", "brass_strake"), ("steel", "steel_strake")):
+        whole = {c for c, b in blocks.cells.items() if b.shape == "cube" and b.kind == old}
+        run = dict.fromkeys(whole, 0)
+        for step in ((1, 0, 0), (0, 1, 0)):
+            for start in whole:
+                if _add(start, step, -1) in whole:
+                    continue
+                row = [start]
+                while (after := _add(row[-1], step)) in whole:
+                    row.append(after)
+                for c in row:
+                    run[c] = max(run[c], len(row))
+        for x, y, z in whole:
+            if old == "plate" and run[x, y, z] < least:
+                continue
+            blocks.cells[x, y, z] = blocks.cells[x, y, z]._replace(kind=f"{new} {'butt' if (x + y + 4 * (z % 5) + 2 * (z // 5)) % long == 0 else 'run'}")
