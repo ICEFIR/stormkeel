@@ -550,7 +550,7 @@ def bough(part: str) -> list[Part]:
 
     `arm` reaches north and rises, `arm_high` half a block further up; the crown beside it carries it on. `roots` spread on the ground.
     """
-    arm = [_wood((6, 10), (0, 4), (3, 8)), _wood((6.5, 9.5), (2, 6), (0, 3))]
+    arm = [_wood((6.1, 9.9), (0, 4), (2.9, 9)), _wood((6.5, 9.5), (2, 6), (0, 3))]
     return {"thick": [_wood((4, 12), (0, 7), (4, 12)), _wood((4.5, 12), (7, 16), (4.5, 11.5))],
             "middle": [_wood((5, 12), (0, 5), (4.5, 11)), _wood((6, 12.5), (5, 11), (5, 11)), _wood((7.5, 13), (11, 16), (5.5, 10.5))], "thin": [_wood((8.5, 12.5), (0, 16), (6, 10))],
             "arm": arm, "arm_high": raised(arm, 8), "roots": ring(_wood((5, 11), (0, 3), (2, 4)), _wood((6, 10), (0, 1.5), (-1, 2)))}[part]
@@ -775,6 +775,11 @@ def _read(path: Path) -> Json:
     return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
 
 
+def _member(value: Any) -> str:
+    """Id of a member of a tag, which stands alone or in an object such as `{"id": ..., "required": false}`."""
+    return value["id"] if isinstance(value, dict) else value
+
+
 def write(root: Path) -> None:
     """Write the current files and entries, and remove those that an earlier run made and the table no longer has."""
     base, before = root / RESOURCES, {"files": [], "tags": {}, "names": []} | _read(root / RECORD)
@@ -786,8 +791,10 @@ def write(root: Path) -> None:
         path.unlink(missing_ok=True)
     for rel, ours in {**{rel: [] for rel in before["tags"]}, **tags()}.items():
         found = _read(base / rel) or {"replace": False, "values": []}
-        kept = [v for v in found["values"] if v not in before["tags"].get(rel, []) or v in ours]
-        new[rel] = _text(found | {"values": kept + [m for m in ours if m not in kept]})
+        dropped = set(before["tags"].get(rel, [])) - set(ours)
+        kept = [v for v in found["values"] if not (isinstance(v, str) and v in dropped)]   # an entry that somebody wrote as an object is theirs
+        there = {_member(v) for v in kept}
+        new[rel] = _text(found | {"values": kept + [m for m in ours if m not in there]})
     lang = {k: v for k, v in _read(base / LANG).items() if k not in before["names"] or k in names()}
     new[LANG] = _text(lang | names())
     for rel, data in new.items():
@@ -804,6 +811,6 @@ def check(root: Path) -> list[str]:
     if _read(root / RECORD) != _record():
         return [f"{RECORD} does not match scripts/fae_flora.py; {fix}"]
     errors = [f"{rel} differs from the table; {fix}" for rel, data in _whole().items() if not (base / rel).is_file() or (base / rel).read_bytes() != data]
-    errors += [f"{rel} lacks {m}; {fix}" for rel, ours in tags().items() for m in ours if m not in _read(base / rel).get("values", [])]
+    errors += [f"{rel} lacks {m}; {fix}" for rel, ours in tags().items() for m in ours if m not in {_member(v) for v in _read(base / rel).get("values", [])}]
     lang = _read(base / LANG)
     return errors + [f"{LANG} lacks {k}; {fix}" for k, v in names().items() if lang.get(k) != v]

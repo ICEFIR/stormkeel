@@ -97,10 +97,11 @@ public class LightCrystalBlock extends BushBlock {
     public void grow(BlockState state, ServerLevel level, BlockPos pos) {
         int next = state.getValue(AGE) + 1;
         if (next == RIPE) {
-            if (!SubLevelAdapter.getNeighborState(level, pos, pos.above()).isAir()) {
+            BlockPos above = pos.above();
+            if (level.isOutsideBuildHeight(above) || !SubLevelAdapter.getNeighborState(level, pos, above).isAir()
+                || !level.setBlock(above, state.setValue(AGE, RIPE).setValue(HALF, DoubleBlockHalf.UPPER), UPDATE_CLIENTS | UPDATE_KNOWN_SHAPE)) {
                 return;
             }
-            level.setBlock(pos.above(), state.setValue(AGE, RIPE).setValue(HALF, DoubleBlockHalf.UPPER), UPDATE_CLIENTS | UPDATE_KNOWN_SHAPE);
         }
         level.setBlock(pos, state.setValue(AGE, next), UPDATE_ALL);
     }
@@ -108,11 +109,11 @@ public class LightCrystalBlock extends BushBlock {
     /** By hand, with or without something in it: the lower half goes back to a bud, and with that the ripe crystal above comes off and drops. */
     @Override
     protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player, BlockHitResult hit) {
-        if (state.getValue(AGE) < RIPE || !player.mayBuild()) {
+        BlockPos foot = isTop(state) ? pos.below() : pos;
+        if (!player.mayBuild() || !isRipe(SubLevelAdapter.getNeighborState(level, pos, foot), DoubleBlockHalf.LOWER)) {
             return InteractionResult.PASS;
         }
         if (!level.isClientSide) {
-            BlockPos foot = isTop(state) ? pos.below() : pos;
             level.setBlock(foot, state.setValue(HALF, DoubleBlockHalf.LOWER).setValue(AGE, 0), UPDATE_ALL);
             level.playSound(null, foot, SoundEvents.AMETHYST_CLUSTER_BREAK, SoundSource.BLOCKS, 1, 1.2f);
             level.gameEvent(player, GameEvent.BLOCK_CHANGE, foot);
@@ -123,7 +124,7 @@ public class LightCrystalBlock extends BushBlock {
     /** In creative mode nothing drops, so the ripe crystal goes before it could fall off. */
     @Override
     public BlockState playerWillDestroy(Level level, BlockPos pos, BlockState state, Player player) {
-        if (!level.isClientSide && player.isCreative() && isRipe(state, DoubleBlockHalf.LOWER)) {
+        if (!level.isClientSide && player.isCreative() && isRipe(state, DoubleBlockHalf.LOWER) && isRipe(SubLevelAdapter.getNeighborState(level, pos, pos.above()), DoubleBlockHalf.UPPER)) {
             level.setBlock(pos.above(), Blocks.AIR.defaultBlockState(), UPDATE_CLIENTS | UPDATE_KNOWN_SHAPE | UPDATE_SUPPRESS_DROPS);
         }
         return super.playerWillDestroy(level, pos, state, player);
