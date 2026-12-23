@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "X",
+    "X",
+    "X"
+  ],
+  "key": {
+    "X": {
+      "item": "neutron:night_blue"
+    }
+  },
+  "result": {
+    "id": "neutron:night_blue_upright_slab",
+    "count": 6
+  }
+}

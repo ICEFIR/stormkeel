@@ -509,6 +509,7 @@ fn loads_shift_the_balance_and_follow_their_block() {
         at: DVec3::new(20.0 - x, 1.5, 5.0),
         on: [x as i32, 1, 5],
         kg,
+        own: [0.0; 6],
     };
     let (mass, start) = (b.mass(), b.host_to_world(DVec3::ZERO));
     assert!(b.set_load(load(1, 18.5, mass)));
