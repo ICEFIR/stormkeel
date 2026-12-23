@@ -57,6 +57,7 @@ FAMILIES: dict[str, tuple[str, dict[str, tuple[str, ...]]]] = {
     "half_line": (HELD, {"face": ("down", "up", *SIDES), "side": (*SIDES, "up", "down"), "corner": _OFF} | _DRY),
     "cut_crystal": (PARTIAL, {"facing": ("up", "down", *SIDES)} | _DRY),
     "crystal_spire": (PARTIAL, {"facing": ("up", "down", *SIDES), "part": ("shaft", "base", "tip")} | _DRY),
+    "crystal_blade": (PARTIAL, {"facing": SIDES, "turned": _OFF, "part": ("bud", "foot", "shaft", "shoulder", "tip")} | _DRY),
     "petal_hinge": (PARTIAL, {"axis": ("y", "x", "z"), "part": ("axle", "drum")} | _DRY),
 }
 CUBES = {   # one a line and sorted, so that two patches with new blocks do not clash
@@ -85,9 +86,10 @@ CUBES = {   # one a line and sorted, so that two patches with new blocks do not 
 }
 LIT = {f"neutron:crystal_panel{shape}": {"lit": ("true", "false")} for shape in ("_slab", "_upright_slab")} | {"neutron:gallery_window_steep_slope": {"lights": ("blue", "white", "amber")}} | dict.fromkeys(("neutron:crystal_conduit", "neutron:crystal_conduit_half"), {"glow": ("2", "0", "1", "3")}) | dict.fromkeys(("neutron:blue_light_band", "neutron:blue_light_band_half", "neutron:wide_blue_light_band"), {"glow": tuple("501234")})  # these shine as well
 # Posts of a small model along the way it points, or along its axis: width, and from where to where. Half pixels are left out.
-POSTS = {"cut_crystal": ((12, 0, 5), (10, 5, 9), (7, 9, 15)), "base": ((10, 0, 2), (8, 2, 16)), "shaft": ((6, 0, 16),), "tip": ((6, 0, 8), (4, 8, 16)), "axle": ((6, 0, 16),), "drum": ((14, 0, 16),)}
+POSTS = {"cut_crystal": ((12, 0, 5), (10, 5, 9), (7, 9, 15)), "base": ((10, 0, 2), (8, 2, 16)), "shaft": ((6, 0, 16),), "tip": ((6, 0, 8), (4, 8, 16)), "axle": ((6, 0, 16),), "drum": ((14, 0, 16),),
+         **{f"blade {part}": ((wide, 0, 16),) for part, wide in (("bud", 10), ("foot", 12), ("shaft", 12), ("shoulder", 10), ("tip", 6))}}
 WAYS = {"up": (2, 1), "down": (2, -1), "east": (0, 1), "west": (0, -1), "north": (1, 1), "south": (1, -1)}  # axis, and which way along it
-JOINED = ("wall", "fence", "bars", "pane", "stairs")  # families whose neighbours decide part of their state
+JOINED = ("wall", "fence", "bars", "pane", "stairs", "crystal_blade")  # families whose neighbours decide part of their state
 FLUIDS = ("minecraft:lava", "minecraft:water")
 _FULL = {n.partition("[")[0] for k in TABLE.values() for n in (k.cube,) if n}
 _WRITTEN = re.compile(r"([a-z0-9_]+:[a-z0-9_]+)(?:\[([a-z0-9_]+=[a-z0-9_]+(?:,[a-z0-9_]+=[a-z0-9_]+)*)\])?")
@@ -201,6 +203,9 @@ def boxes(state: str) -> list[np.ndarray]:
         for wide, a, b in POSTS[s.get("part", kin)]:
             along, across = (a, b) if to > 0 else (16 - b, 16 - a), (8 - wide // 2, 8 + wide // 2)
             out.append((0, *(along if n == axis else across for n in range(3))))
+    elif kin == "crystal_blade":   # square whichever way it leans
+        (wide, a, b), = POSTS[f"blade {s['part']}"]
+        out = [(0, *[(8 - wide // 2, 8 + wide // 2)] * 2, (a, b))]
     elif kin == "thing":
         out = [(FROM_SOUTH.index(way) if way in FROM_SOUTH else 0, *box) for box in fills(plain, way or "", s.get("axis", ""))]
     elif kin == "ladder":   # thin, against the block behind it; seen from there it is a full face, to which a fence reaches out
@@ -392,6 +397,14 @@ def links(cells: dict[Cell, str], cell: Cell) -> dict[str, str]:
             if f and f not in (up, back[up]) and flight(back[f] if bend == "outer" else f) != up:
                 return {"shape": f"{bend}_{'left' if f == left[up] else 'right'}"}
         return {"shape": "straight"}
+    if kin == "crystal_blade":
+        def goes_on(up: int) -> bool:
+            """Whether the piece so far above or below belongs to the same blade."""
+            other = cells.get((cell[0], cell[1], cell[2] + up))
+            return other is not None and read(other)[1] == kin and all(read(other)[2][k] == s[k] for k in ("facing", "turned"))
+        if not goes_on(1):
+            return {"part": "tip" if goes_on(-1) else "bud"}
+        return {"part": "foot" if not goes_on(-1) else "shaft" if goes_on(2) else "shoulder"}
     friends = {"fence": ("fence",), "wall": ("wall", "bars", "pane")}.get(kin, ("bars", "pane", "wall"))
     arms = {side: at[side] is not None and (read(at[side])[1] in friends or sturdy(at[side], back[side])) for side in SIDES}
     if kin != "wall":

@@ -920,6 +920,14 @@
       "tool": "pickaxe",
       "stone_tool": true
     },
+    "neutron:midnight_plate": {
+      "default": {},
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": true
+    },
     "neutron:dusk_window": {
       "default": {},
       "light": {
@@ -1287,6 +1295,22 @@
       },
       "light": {
         "": 6
+      },
+      "tool": "pickaxe",
+      "stone_tool": false
+    },
+    "neutron:crystal_blade": {
+      "default": {
+        "facing": "north",
+        "turned": "false",
+        "part": "bud"
+      },
+      "light": {
+        "part=bud": 13,
+        "part=foot": 14,
+        "part=shaft": 12,
+        "part=shoulder": 11,
+        "part=tip": 9
       },
       "tool": "pickaxe",
       "stone_tool": false
@@ -3317,6 +3341,22 @@
       "result": "neutron:night_blue_upright_slab",
       "count": 2
     },
+    "neutron:midnight_plate": {
+      "width": 3,
+      "grid": [
+        "neutron:dusk_plate",
+        "neutron:dusk_plate",
+        "neutron:dusk_plate",
+        "neutron:dusk_plate",
+        "minecraft:lapis_lazuli",
+        "neutron:dusk_plate",
+        "neutron:dusk_plate",
+        "neutron:dusk_plate",
+        "neutron:dusk_plate"
+      ],
+      "result": "neutron:midnight_plate",
+      "count": 8
+    },
     "neutron:dusk_window": {
       "width": 3,
       "grid": [
@@ -3711,6 +3751,16 @@
       ],
       "result": "neutron:cut_crystal",
       "count": 2
+    },
+    "neutron:crystal_blade": {
+      "width": 1,
+      "grid": [
+        "neutron:resonant_crystal",
+        "neutron:resonant_crystal",
+        "minecraft:gold_nugget"
+      ],
+      "result": "neutron:crystal_blade",
+      "count": 4
     },
     "neutron:ceramic_barrel": {
       "width": 2,

@@ -13,7 +13,7 @@ from typing import NamedTuple
 
 import numpy as np
 
-from block_meshes import FITTINGS
+from block_meshes import BLADE, FITTINGS
 from ship_parts.furniture import FURNITURE, fills
 from ship_parts.block_mesh import BlockMesh
 from ship_parts.dwarven_kit import Range, noise
@@ -129,6 +129,7 @@ ILORA_KINDS: dict[str, Kind] = {  # the fae fleet
     "quartz": Kind("ivory_hi", "minecraft:smooth_quartz", "minecraft:smooth_quartz_slab", "minecraft:smooth_quartz_stairs"),
     "dusk": Kind("slate_rib", "neutron:dusk_rib", "neutron:dusk_rib_slab", "neutron:dusk_rib_stairs", half="neutron:dusk_rib_upright_slab", steep="neutron:dusk_rib_steep_slope"),
     "night": Kind("gunmetal", _DUSK, f"{_DUSK}_slab", f"{_DUSK}_stairs", half=f"{_DUSK}_upright_slab", steep=f"{_DUSK}_steep_slope"),
+    "midnight": Kind("gunmetal", "neutron:midnight_plate"),
     "gold": Kind("gold", _GOLD, f"{_GOLD}_slab", f"{_GOLD}_stairs", half=f"{_GOLD}_upright_slab"),
     "inlay": Kind("crimson", "neutron:vermilion_inlay", "neutron:vermilion_inlay_slab"),
     # Everything that shines is named by its job, so that each job can get a block of its own.
@@ -139,6 +140,7 @@ ILORA_KINDS: dict[str, Kind] = {  # the fae fleet
     "channel": _PANE,  # carries energy; never a window
     "focus": _PANE,  # glows softly at rest, dimmer than the conduit that leads to it
     "cut_crystal": Kind("sapphire_hot", other="neutron:cut_crystal"),
+    **{f"blade_{part}{end}": Kind("sapphire_hot", other=f"neutron:crystal_blade[facing=?,part={part},turned={str(bool(end)).lower()}]") for part in BLADE for end in ("", "_turned")},   # leans to its facing, or to an eighth of a turn right of it
     **{f"spire_{part}": Kind("ivory", other=f"neutron:crystal_spire[part={part}]") for part in ("base", "shaft", "tip")},
     **{f"hinge_{part}": Kind("gold", other=f"neutron:petal_hinge[axis=?,part={part}]") for part in ("axle", "drum")},
     "collector": _PANE, "collector_lamp": _LAMP,
@@ -149,7 +151,8 @@ ILORA_KINDS: dict[str, Kind] = {  # the fae fleet
 LINES = ("neutron:crystal_conduit", "neutron:crystal_conduit_half", "neutron:vermilion_line", "neutron:gold_line", "neutron:light_band", "neutron:light_band_half", "neutron:blue_light_band", "neutron:blue_light_band_half", "neutron:wide_blue_light_band")  # thin lines on a surface, see `lines`
 # Small models with a form of their own, by the block and the part `block_meshes` draws. They stand, or hang when `top`; a hinge lies along its facing.
 FITTED = {"cut_crystal": ("cut_crystal", ""), **{f"spire_{part}": ("crystal_spire", part) for part in ("base", "shaft", "tip")}, **{f"hinge_{part}": ("petal_hinge", part) for part in ("axle", "drum")}}
-PAINT = {"white": "ivory", "gold": "gold", "crystal": "sapphire_hot", "heart": "lamp"}   # what the palette calls their materials
+BLADES = {f"blade_{key}": key for key in FITTINGS["crystal_blade"]}   # by the piece that is drawn
+PAINT = {"clear": "sapphire_hot", "white": "ivory", "gold": "gold", "crystal": "sapphire_hot", "heart": "lamp"}   # what the palette calls their materials
 
 
 def used_ids() -> set[str]:
@@ -350,6 +353,8 @@ class Blocks:
                         faces.setdefault(key, []).append(corners + cell)
             elif b.kind in FITTED:
                 _fitting(m, b, cell, states[cell] if exact else "")
+            elif b.kind in BLADES:
+                _blade(m, b, cell, states[cell] if exact else "")
             elif b.shape in SLOPES:
                 m.loft(_slope(b) + cell, (1, 2) if b.facing % 2 == 0 else (0, 2), states[cell] if exact else KINDS[b.kind].tile)
             elif _thin(b):
@@ -480,7 +485,7 @@ def _is_door(name: str) -> bool:
 
 def _handed(name: str) -> bool:
     """Whether a block looks different in a mirror in a way its direction does not tell."""
-    return _is_door(name) or bool(_HANDED.search(name) or _PIECE.search(name))
+    return _is_door(name) or bool(_HANDED.search(name) or _PIECE.search(name)) or "turned=true" in name
 
 
 def written(name: str) -> list[str]:
@@ -520,6 +525,8 @@ def _state(b: Block, links: dict[str, str]) -> str:
     if b.flipped:
         if _is_door(plain):
             s.setdefault("hinge", "left")   # as the game hangs it when nothing is said
+        if s.get("turned") == "true":   # an eighth right of its facing, seen in a mirror, is an eighth left of it
+            s["facing"] = COMPASS[(b.facing + 1) % 4]
         s = {k: _HANDED.sub(lambda m: f"={m[1]}{_OTHER[m[2]]}", f"={v}")[1:] for k, v in s.items()}
         if _PIECE.search(b.id):
             wide = CREST if plain == "neutron:cog_crest" else 3
@@ -584,6 +591,18 @@ def _fitting(m: BlockMesh, b: Block, cell: Cell, state: str) -> None:
         m.solids.append(faces)
         material = solid[0].material
         m.quads.setdefault(state if state and material == ("gold" if name == "petal_hinge" else "white") else PAINT[material], []).append(faces)
+
+
+def _blade(m: BlockMesh, b: Block, cell: Cell, state: str) -> None:
+    """The game's own model of a piece of a crystal blade. Its stone and gold carry the block's `state`, if one is given."""
+    for solid in FITTINGS["crystal_blade"][BLADES[b.kind]].solids:
+        x, up, z = np.array([f.corners for f in solid]).transpose(2, 0, 1) / 16
+        y = -z
+        for _ in range((b.facing + (b.flipped and b.kind.endswith("_turned")) - NORTH) % 4):   # drawn as it leans north
+            x, y = -y, x
+        faces = np.stack([x + 0.5, y + 0.5, up], -1) + cell
+        m.solids.append(faces)
+        m.quads.setdefault(state if state and solid[0].material in ("white", "gold") else PAINT[solid[0].material], []).append(faces)
 
 
 def _outline(b: Block, links: dict[str, str]) -> list[tuple[Box, str]]:
