@@ -1,13 +1,12 @@
 package dev.projectneutron.neutron.module;
 
+import com.google.common.collect.MapMaker;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import dev.projectneutron.neutron.module.Moved.Moving;
 import dev.projectneutron.neutron.module.Moved.Pose;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 import java.util.Map;
-import java.util.WeakHashMap;
 import java.util.function.UnaryOperator;
 import java.util.stream.IntStream;
 import net.minecraft.server.level.ServerPlayer;
@@ -37,8 +36,9 @@ public final class MachinePeople {
     /** Where somebody was at the end of their last tick, from a foot aboard. */
     private record Left(MachineBody from, Vec3 at) {}
 
-    private static final Map<Entity, Ride> RIDERS = Collections.synchronizedMap(new WeakHashMap<>());
-    private static final Map<Entity, Left> LEFT = Collections.synchronizedMap(new WeakHashMap<>());
+    // By the very object: the game takes a player and the same one on the server for equal, and in single player both are asked for here.
+    private static final Map<Entity, Ride> RIDERS = new MapMaker().weakKeys().makeMap();
+    private static final Map<Entity, Left> LEFT = new MapMaker().weakKeys().makeMap();
 
     private MachinePeople() {}
 

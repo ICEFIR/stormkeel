@@ -1,5 +1,6 @@
 package dev.projectneutron.neutron.module;
 
+import com.google.common.collect.MapMaker;
 import dev.projectneutron.neutron.mixin.PlayerConnectionAccessor;
 import dev.projectneutron.neutron.module.Moved.Moving;
 import dev.projectneutron.neutron.module.Moved.Pose;
@@ -10,7 +11,6 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.WeakHashMap;
 import java.util.function.Predicate;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -54,7 +54,7 @@ public final class MachineManners {
     }
 
     /** From which tick on there may be another search for somebody for whom there was no place. */
-    private static final Map<LivingEntity, Long> NEXT = new WeakHashMap<>();
+    private static final Map<LivingEntity, Long> NEXT = new MapMaker().weakKeys().makeMap();
 
     private MachineManners() {}
 
