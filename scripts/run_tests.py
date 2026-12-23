@@ -287,7 +287,7 @@ def main() -> int:
         p.error("at least one process is needed")
     signal.signal(signal.SIGTERM, signal.default_int_handler)  # a stopped gate leaves no process behind
     since = time.perf_counter()
-    own = sorted(str(f.relative_to(args.folder)) for f in args.folder.rglob("*.py") if b"load_tests" in f.read_bytes())
+    own = sorted(f.relative_to(args.folder).as_posix() for f in args.folder.rglob("*.py") if b"load_tests" in f.read_bytes())
     if own:
         print(f"run_tests: `load_tests` is not allowed here, but stands in {', '.join(own)}", file=sys.stderr)
         return 1
