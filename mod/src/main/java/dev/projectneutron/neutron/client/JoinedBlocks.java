@@ -11,6 +11,7 @@ import com.simibubi.create.foundation.block.connected.ConnectedTextureBehaviour.
 import com.simibubi.create.foundation.block.connected.ConnectedTextureBehaviour.ContextRequirement;
 import dev.projectneutron.neutron.NeutronMod;
 import dev.projectneutron.neutron.block.BuildingBlocks;
+import dev.projectneutron.neutron.block.EvenSlopeBlock;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -53,6 +54,10 @@ final class JoinedBlocks {
         steel.register("cog_crest");
         for (String metal : List.of("forged_brass", "forged_bronze")) {
             new Joined(metal).register(metal);
+        }
+        for (String metal : BuildingBlocks.GUN_METALS) {
+            new Joined(metal).register(metal);
+            new Slope(metal).register(metal + "_slope");
         }
         for (String hoop : List.of("steel_hoop", "brass_hoop")) {
             new Hoop(hoop).register(hoop);
@@ -217,6 +222,29 @@ final class JoinedBlocks {
             Direction.Axis axis = state.getValue(RotatedPillarBlock.AXIS);
             BlockPos step = otherPos.subtract(pos);
             return step.distManhattan(BlockPos.ZERO) != Math.abs(step.get(axis)) || other == state;
+        }
+    }
+
+    /** The slanted side of a slope runs on to the left and the right, into slopes of the same turn. Its other sides stand alone. */
+    static class Slope extends Joined {
+        Slope(String texture) {
+            super(texture);
+        }
+
+        /** Whatever stands before a slant never closes it. */
+        @Override
+        public boolean buildContextForOccludedDirections() {
+            return true;
+        }
+
+        @Override
+        public CTContext buildContext(BlockAndTintGetter level, BlockPos pos, BlockState state, Direction face, ContextRequirement requirement) {
+            CTContext near = new CTContext();
+            if (face == EvenSlopeBlock.slant(state)) {
+                near.right = EvenSlopeBlock.runsOn(level, pos, state, true);
+                near.left = EvenSlopeBlock.runsOn(level, pos, state, false);
+            }
+            return near;
         }
     }
 

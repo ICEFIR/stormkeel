@@ -261,5 +261,13 @@
   "block.neutron.cog_crest": "Cog Crest",
   "block.neutron.blue_light_band": "Blue Light Band",
   "block.neutron.blue_light_band_half": "Blue Light Band Half",
-  "block.neutron.wide_blue_light_band": "Wide Blue Light Band"
+  "block.neutron.wide_blue_light_band": "Wide Blue Light Band",
+  "block.neutron.dark_iron": "Dark Iron",
+  "block.neutron.dark_iron_slope": "Dark Iron Slope",
+  "block.neutron.dark_bronze": "Dark Bronze",
+  "block.neutron.dark_bronze_slope": "Dark Bronze Slope",
+  "block.neutron.worn_iron": "Worn Iron",
+  "block.neutron.worn_iron_slope": "Worn Iron Slope",
+  "block.neutron.old_bronze": "Old Bronze",
+  "block.neutron.old_bronze_slope": "Old Bronze Slope"
 }

@@ -22,6 +22,7 @@ import dev.projectneutron.neutron.block.RuneInlayBlock;
 import dev.projectneutron.neutron.block.RunePlateBlock;
 import dev.projectneutron.neutron.block.SashWindowBlock;
 import dev.projectneutron.neutron.block.SeamedCanvas;
+import dev.projectneutron.neutron.block.EvenSlopeBlock;
 import dev.projectneutron.neutron.block.SlopeBlock;
 import dev.projectneutron.neutron.block.StandingBlock;
 import dev.projectneutron.neutron.block.UprightSlabBlock;
@@ -64,6 +65,7 @@ import net.minecraft.world.level.block.piston.PistonBaseBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
+import net.minecraft.world.level.block.state.properties.Half;
 import net.minecraft.world.level.block.state.properties.EnumProperty;
 import net.minecraft.world.level.block.state.properties.SlabType;
 import net.minecraft.world.phys.BlockHitResult;
@@ -711,6 +713,52 @@ public final class BuildingBlockGameTests {
                 helper.assertTrue(state.getFluidState().isSource() == state.getValue(SlopeBlock.WATERLOGGED), state + " and its water");
             }
         }
+        helper.succeed();
+    }
+
+    /** The slope of 45 degrees turns as stairs do, carries on beside its like, fills what it shows and runs on into its like alone. */
+    @GameTest(template = "empty")
+    public static void evenSlopesAreHalfABlockAndMakeOnePlate(GameTestHelper helper) {
+        Block block = named("dark_iron_slope");
+        BlockPos floor = new BlockPos(2, 1, 2), above = floor.above(), pos = helper.absolutePos(above);
+        BlockGetter level = helper.getLevel();
+        Map.of(180f, Direction.NORTH, -90f, Direction.EAST, 0f, Direction.SOUTH, 90f, Direction.WEST).forEach((yaw, facing) -> {
+            for (Half half : Half.values()) {
+                BlockState state = block.defaultBlockState().setValue(EvenSlopeBlock.FACING, facing).setValue(EvenSlopeBlock.HALF, half);
+                boolean top = half == Half.TOP;
+                helper.setBlock(floor, Blocks.STONE);
+                Direction near = facing.getOpposite();
+                BlockState placed = click(helper, block, floor, near, new Vec3(0.5 + 0.5 * near.getStepX(), top ? 0.8 : 0.2, 0.5 + 0.5 * near.getStepZ()), yaw);
+                helper.assertTrue(placed.equals(state), "against a wall looking " + facing + ", got " + placed);
+                helper.setBlock(floor.relative(near), Blocks.AIR);
+                helper.setBlock(above, state);
+                for (boolean right : new boolean[] {true, false}) {
+                    Direction side = right ? facing.getClockWise() : facing.getCounterClockWise();
+                    helper.assertFalse(EvenSlopeBlock.runsOn(level, pos, state, right), state + " ends alone");
+                    placed = click(helper, block, above, side, new Vec3(0.5, top ? 0.1 : 0.9, 0.5), yaw + 90);
+                    helper.assertTrue(placed.equals(state) && EvenSlopeBlock.runsOn(level, pos, state, right), "beside " + state + " comes the same, got " + placed);
+                    for (BlockState other : List.of(state.cycle(EvenSlopeBlock.HALF), state.cycle(EvenSlopeBlock.FACING), named("dark_iron").defaultBlockState(), named("worn_iron_slope").withPropertiesOf(state))) {
+                        helper.setBlock(above.relative(side), other);
+                        helper.assertFalse(EvenSlopeBlock.runsOn(level, pos, state, right), state + " must not run on into " + other);
+                    }
+                    helper.setBlock(above.relative(side), state.setValue(EvenSlopeBlock.WATERLOGGED, true));
+                    helper.assertTrue(EvenSlopeBlock.runsOn(level, pos, state, right), "water does not part " + state);
+                    helper.setBlock(above.relative(side), Blocks.AIR);
+                }
+                VoxelShape body = state.getCollisionShape(level, pos), cover = state.getOcclusionShape(level, pos);
+                for (int i = 0; i < 256; i++) {
+                    double depth = (i % 16 + 0.5) / 16, height = (i / 16 + 0.5) / 16, inside = 1 - depth - (top ? 1 - height : height);
+                    Vec3 at = new Vec3(0.5 + (0.5 - depth) * facing.getStepX(), height, 0.5 + (0.5 - depth) * facing.getStepZ());
+                    helper.assertTrue(Math.abs(inside) < 0.14 || holds(body, at) == inside > 0, state + ": body at depth " + depth + ", height " + height);
+                    helper.assertTrue(holds(cover, at) ? inside > -0.01 : inside < 0.14, state + ": cover at depth " + depth + ", height " + height);
+                }
+                for (Direction side : Direction.values()) {
+                    helper.assertTrue(Block.isFaceFull(cover, side) == (side == facing || side == (top ? Direction.UP : Direction.DOWN)), state + " closes two sides whole, and not or but " + side);
+                }
+                helper.assertTrue(cover.getFaceShape(EvenSlopeBlock.slant(state)).isEmpty(), state + " lies open before its slant");
+                helper.setBlock(above, Blocks.AIR);
+            }
+        });
         helper.succeed();
     }
 

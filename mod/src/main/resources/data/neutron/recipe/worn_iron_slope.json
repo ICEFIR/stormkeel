@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "X ",
+    "XX"
+  ],
+  "key": {
+    "X": {
+      "item": "neutron:worn_iron"
+    }
+  },
+  "result": {
+    "id": "neutron:worn_iron_slope",
+    "count": 6
+  }
+}

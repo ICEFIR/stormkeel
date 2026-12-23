@@ -62,6 +62,14 @@
     "neutron:brass_hoop",
     "neutron:brass_strake",
     "neutron:steel_strake",
-    "neutron:cog_crest"
+    "neutron:cog_crest",
+    "neutron:dark_iron",
+    "neutron:dark_iron_slope",
+    "neutron:dark_bronze",
+    "neutron:dark_bronze_slope",
+    "neutron:worn_iron",
+    "neutron:worn_iron_slope",
+    "neutron:old_bronze",
+    "neutron:old_bronze_slope"
   ]
 }
