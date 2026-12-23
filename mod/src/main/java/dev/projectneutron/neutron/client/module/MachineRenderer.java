@@ -4,11 +4,8 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.projectneutron.neutron.client.mesh.KeptFaces;
 import dev.projectneutron.neutron.client.module.MachineFaces.Face;
-import dev.projectneutron.neutron.module.Machine;
 import dev.projectneutron.neutron.module.MachineFootEntity;
-import dev.projectneutron.neutron.module.MachinePose;
 import java.util.List;
-import java.util.Map;
 import java.util.function.Function;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.LevelRenderer;
@@ -27,7 +24,7 @@ import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
-/** Draws a machine part by part, each where {@link MachinePose} puts it. */
+/** Draws a machine part by part, each where its foot says it stands. */
 public final class MachineRenderer implements BlockEntityRenderer<MachineFootEntity> {
     /** Side brightness lies in the corners of a kept mesh. A turning part gets a new mesh after so many degrees, long before one sees it. */
     private static final float STEP = 10;
@@ -41,16 +38,13 @@ public final class MachineRenderer implements BlockEntityRenderer<MachineFootEnt
         if (faces == null) {
             return;
         }
-        Machine machine = faces.machine();
-        Matrix4f frame = foot.frame(machine);
-        int lead = machine.part(foot.joint());
-        Matrix4f[] places = MachinePose.of(machine, lead < 0 ? Map.of() : Map.of(lead, foot.valueAt((double) foot.getLevel().getGameTime() + partial)));
+        Matrix4f[] places = foot.placesAt(faces.machine(), (double) foot.getLevel().getGameTime() + partial);
         for (int i = 0; i < places.length; i++) {
             List<Face> mine = faces.of(i);
             if (mine.isEmpty()) {
                 continue;
             }
-            Matrix4f place = new Matrix4f(frame).mul(places[i]);
+            Matrix4f place = places[i];
             Matrix3f turn = place.normal(new Matrix3f());
             int lit = light(foot, place, mine);
             pose.pushPose();

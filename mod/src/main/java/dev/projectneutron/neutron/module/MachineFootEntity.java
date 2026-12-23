@@ -1,6 +1,7 @@
 package dev.projectneutron.neutron.module;
 
 import dev.projectneutron.neutron.block.NeutronBlocks;
+import java.util.Map;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
@@ -22,6 +23,7 @@ import org.joml.Vector3f;
  */
 public final class MachineFootEntity extends BlockEntity {
     private @Nullable ResourceLocation machine;
+    /** The joint that leads; all others follow it or rest. */
     private String joint = "";
     /** Of the leading joint at `since`: degrees or blocks. */
     private double value;
@@ -40,11 +42,6 @@ public final class MachineFootEntity extends BlockEntity {
         return machine;
     }
 
-    /** The joint that leads; all others follow it or rest. */
-    public String joint() {
-        return joint;
-    }
-
     public boolean runs() {
         return pace != 0;
     }
@@ -52,6 +49,17 @@ public final class MachineFootEntity extends BlockEntity {
     /** Where the leading joint is, at a tick of the level or between two. */
     public double valueAt(double tick) {
         return pace == 0 ? value : value + pace * Math.max(0, tick - since);
+    }
+
+    /** Where every part of the machine stands at a tick, counted from the corner of this block. Drawing and touching ask the same. */
+    public Matrix4f[] placesAt(Machine of, double tick) {
+        int lead = of.part(joint);
+        Matrix4f frame = frame(of);
+        Matrix4f[] places = MachinePose.of(of, lead < 0 ? Map.of() : Map.of(lead, valueAt(tick)));
+        for (Matrix4f place : places) {
+            frame.mul(place, place);
+        }
+        return places;
     }
 
     /** Server only. */
@@ -65,7 +73,7 @@ public final class MachineFootEntity extends BlockEntity {
     }
 
     /** The way from the machine's origin to the corner of this block. */
-    public Matrix4f frame(Machine of) {
+    private Matrix4f frame(Machine of) {
         Direction ahead = getBlockState().getValue(MachineFootBlock.FACING);
         return new Matrix4f().translation(0.5f, 0, 0.5f).rotateY((float) Math.toRadians(180 - ahead.toYRot())).translate(shift).translate(new Vector3f(of.foot()).negate());
     }
