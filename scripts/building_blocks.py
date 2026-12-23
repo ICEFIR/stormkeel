@@ -105,7 +105,7 @@ BLOCKS: tuple[Material, ...] = (
     Material("gallery_window", "Gallery Window", ("block", "steep_slope"), _r(6, "PPP", "GLG", "PPP", P=f"{NS}:dusk_plate", G="glass", L="glowstone_dust"), "lights", "dusk_plate", stone_tool=True),
     Material("crystal_panel", "Crystal Panel", ("block", "slab", "upright_slab"), _r(8, "GGG", "GRG", "GGG", G="glass", R=CRYSTAL), "lit"),
     Material("petal_glass", "Petal Glass", ("block", "panel"), _r(8, "RGR", "GGG", "RGR", R=CRYSTAL, G="glass"), "tone", clear=True),
-    Material("faeglass", "Fae Glass", ("block", "pane", "steep_slope", "shallow_slope", "diagonal"), _r(8, "GGG", "GRG", "GGG", G="glass", R=CRYSTAL), pane_edge="faeglass_edge", clear=True, upright=True),
+    Material("faeglass", "Fae Glass", ("block", "pane", "steep_slope", "shallow_slope", "diagonal"), _r(8, "QGQ", "GRG", "QGQ", G="glass", Q="quartz", R=CRYSTAL), pane_edge="faeglass_edge", clear=True, upright=True),
     Material("petal_glass_vein", "Petal Glass Vein", ("block",), _r(8, "PPP", "PLP", "PPP", P=f"{NS}:petal_glass", L="lapis_lazuli"), "vein", clear=True),
     Material("crystal_window", "Crystal Window", ("block",), _r(8, "CCC", "CGC", "CCC", C=f"{NS}:crystal_panel", G="gold_ingot"), "framed", "white_ceramic", light=7),
     Material("crystal_conduit", "Crystal Conduit", ("block",), _r(16, "PPP", "RRR", "PPP", P=f"{NS}:dusk_plate", R=CRYSTAL), "line", "conduit_bed"),

@@ -5,6 +5,7 @@ import dev.projectneutron.neutron.block.BuildingBlocks;
 import dev.projectneutron.neutron.block.SlopeBlock;
 import dev.projectneutron.neutron.block.WindowGlass;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -16,16 +17,21 @@ import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.IronBarsBlock;
 import net.minecraft.world.level.block.PipeBlock;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
+import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import org.jetbrains.annotations.Nullable;
 
 /** One window out of many pieces has an edge only where it ends. */
 @GameTestHolder(NeutronMod.MOD_ID)
@@ -60,18 +66,18 @@ public final class WindowGlassGameTests {
         helper.assertTrue(WindowGlass.runs(helper.getLevel(), at, face, to) == runs, what + ": " + helper.getLevel().getBlockState(at) + " seen from the " + face + (runs ? " has an edge" : " has no edge") + " to the " + to);
     }
 
-    /** Blocks, panes and both in one wall: no edge between any two, one all round, and one round a hole; corners count only between sides that go on. */
+    /** A wall of blocks or of panes: no edge between any two, one all round, and one round a hole; corners count only between sides that go on. */
     @GameTest(template = "empty", batch = "window_flat")
     public static void aFlatWindowHasOneEdge(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos low = helper.absolutePos(new BlockPos(1, 30, 2));
-        for (String of : List.of("blocks", "panes", "both")) {
+        for (String of : List.of("blocks", "panes")) {
             Map<BlockPos, BlockState> window = new LinkedHashMap<>(), scene = new LinkedHashMap<>();
             for (int x = -1; x <= 7; x++) {
                 for (int y = -1; y <= 5; y++) {
                     boolean glass = x >= 0 && x < 7 && y >= 0 && y < 5 && !(x == 3 && y == 2);
                     BlockPos at = low.offset(x, y, 0);
-                    scene.put(at, glass ? of.equals("blocks") || of.equals("both") && (x + y) % 2 == 0 ? GLASS : pane(Direction.EAST, Direction.WEST) : Blocks.STONE.defaultBlockState());
+                    scene.put(at, glass ? of.equals("blocks") ? GLASS : pane(Direction.EAST, Direction.WEST) : Blocks.STONE.defaultBlockState());
                     if (glass) {
                         window.put(at, scene.get(at));
                     }
@@ -198,7 +204,10 @@ public final class WindowGlassGameTests {
             BlockPos head = low.relative(in, 5).above(5), foot = low.relative(in.getOpposite()).below();
             put(level, Map.of(head, GLASS, foot, GLASS));
             side(helper, low.relative(in, 4).above(4), Direction.UP, in, true, "into a standing pane over it");
-            side(helper, head, in.getOpposite(), Direction.DOWN, true, "from a standing pane down the slant");
+            for (Direction face : List.of(in, in.getOpposite())) {
+                side(helper, head, face, Direction.DOWN, true, "from a standing block down the slant");
+                side(helper, foot, face, Direction.UP, true, "from the block before its foot up the slant");
+            }
             side(helper, low, Direction.UP, in.getOpposite(), true, "down into a pane before its foot");
             clear(level, scene);
             clear(level, Map.of(head, GLASS, foot, GLASS));
@@ -208,6 +217,189 @@ public final class WindowGlassGameTests {
 
     private static boolean holds(VoxelShape shape, Vec3 at) {
         return shape.toAabbs().stream().anyMatch(box -> box.contains(at));
+    }
+
+    private static final BlockPos MIDDLE = new BlockPos(8, 8, 8);
+
+    /** Blocks that stand nowhere, so that thousands of pairs can be asked; it also remembers how far away somebody looked. */
+    private static final class Scene implements BlockGetter {
+        private final Map<BlockPos, BlockState> blocks = new HashMap<>();
+        private int far;
+
+        @Override
+        public BlockState getBlockState(BlockPos pos) {
+            for (Direction.Axis axis : Direction.Axis.values()) {
+                far = Math.max(far, Math.abs(pos.get(axis) - MIDDLE.get(axis)));
+            }
+            return blocks.getOrDefault(pos, Blocks.AIR.defaultBlockState());
+        }
+
+        @Override
+        public @Nullable BlockEntity getBlockEntity(BlockPos pos) {
+            return null;
+        }
+
+        @Override
+        public FluidState getFluidState(BlockPos pos) {
+            return getBlockState(pos).getFluidState();
+        }
+
+        @Override
+        public int getHeight() {
+            return 256;
+        }
+
+        @Override
+        public int getMinBuildHeight() {
+            return 0;
+        }
+    }
+
+    private static List<BlockState> shapes() {
+        List<BlockState> out = new ArrayList<>(List.of(GLASS, pane(Direction.NORTH, Direction.SOUTH), pane(Direction.EAST, Direction.WEST)));
+        for (Direction in : Direction.Plane.HORIZONTAL) {
+            for (DoubleBlockHalf half : DoubleBlockHalf.values()) {
+                out.add(slope("steep", in, half));
+                out.add(slope("shallow", in, half));
+            }
+            out.add(BuiltInRegistries.BLOCK.get(ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, "faeglass_diagonal")).defaultBlockState().setValue(SlopeBlock.FACING, in));
+        }
+        return out;
+    }
+
+    /** The faces of a piece that carry the picture, and for each the ways it can go on. */
+    private static List<Direction[]> sides(BlockState state) {
+        List<Direction[]> out = new ArrayList<>();
+        for (Direction face : Direction.values()) {
+            for (Direction to : Direction.values()) {
+                boolean drawn = to.getAxis() != face.getAxis();
+                if (state.getBlock() instanceof WindowGlass.Leaning) {
+                    boolean steep = state.getBlock() instanceof SlopeBlock slope && slope.pitch() == SlopeBlock.Pitch.STEEP;
+                    drawn &= steep ? face.getAxis() == state.getValue(SlopeBlock.FACING).getAxis() : face.getAxis().isVertical();
+                } else if (state.getBlock() instanceof IronBarsBlock) {
+                    drawn &= face.getAxis().isHorizontal() && !state.getValue(PipeBlock.PROPERTY_BY_DIRECTION.get(face));
+                }
+                if (drawn) {
+                    out.add(new Direction[] {face, to});
+                }
+            }
+        }
+        return out;
+    }
+
+    /** Every shape beside, above and across from every other one: either both have an edge there or neither has. */
+    @GameTest(template = "empty", batch = "window_pairs")
+    public static void bothSidesAgreeWhereAWindowEnds(GameTestHelper helper) {
+        int joined = 0, mixed = 0;
+        for (BlockState one : shapes()) {
+            for (BlockState two : shapes()) {
+                for (BlockPos by : BlockPos.betweenClosed(-1, -1, -1, 1, 1, 1)) {
+                    if (by.equals(BlockPos.ZERO)) {
+                        continue;
+                    }
+                    BlockPos other = MIDDLE.offset(by);
+                    Scene scene = new Scene();
+                    scene.blocks.put(MIDDLE, one);
+                    scene.blocks.put(other, two);
+                    boolean here = sides(one).stream().anyMatch(s -> WindowGlass.runs(scene, MIDDLE, s[0], s[1])), there = sides(two).stream().anyMatch(s -> WindowGlass.runs(scene, other, s[0], s[1]));
+                    helper.assertTrue(here == there, one + (here ? " goes on" : " ends") + " towards " + two + " at " + by.toShortString() + ", which " + (there ? "goes on" : "ends") + " towards it");
+                    joined += here ? 1 : 0;
+                    mixed += here && one.getBlock() != two.getBlock() ? 1 : 0;
+                    helper.assertTrue(!here || one.getBlock() instanceof IronBarsBlock == two.getBlock() instanceof IronBarsBlock, "a pane goes on into " + one + " or " + two);
+                }
+            }
+        }
+        helper.assertTrue(joined > 150 && mixed > 60, "only " + joined + " pairs go on into each other, " + mixed + " of them of two shapes");
+        helper.succeed();
+    }
+
+    /** Where two steep slants meet over a ridge there is no edge, and none in a trough; a slant beside another shape ends. */
+    @GameTest(template = "empty", batch = "window_pairs")
+    public static void slantsMeetWhereTheirGlassMeets(GameTestHelper helper) {
+        for (Direction in : Direction.Plane.HORIZONTAL) {
+            Direction back = in.getOpposite(), along = in.getClockWise();
+            for (DoubleBlockHalf half : DoubleBlockHalf.values()) {
+                Scene ridge = new Scene();
+                boolean upper = half == DoubleBlockHalf.UPPER;   // heads meet over the one, feet under the other
+                BlockPos other = MIDDLE.relative(upper ? in : back);
+                ridge.blocks.put(MIDDLE, slope("steep", in, half));
+                ridge.blocks.put(other, slope("steep", back, half));
+                for (Direction face : List.of(in, back)) {
+                    helper.assertTrue(WindowGlass.runs(ridge, MIDDLE, face, upper ? Direction.UP : Direction.DOWN) && WindowGlass.runs(ridge, other, face, upper ? Direction.UP : Direction.DOWN), "a steep ridge or trough has an edge, " + in + ", " + half);
+                }
+            }
+            Scene row = new Scene();
+            row.blocks.put(MIDDLE, slope("shallow", in, DoubleBlockHalf.LOWER));
+            row.blocks.put(MIDDLE.relative(along), shapes().stream().filter(s -> s.getBlock() instanceof WindowGlass.Diagonal && s.getValue(SlopeBlock.FACING) == in).findFirst().orElseThrow());
+            helper.assertTrue(!WindowGlass.runs(row, MIDDLE, Direction.UP, along) && !WindowGlass.runs(row, MIDDLE.relative(along), Direction.UP, along.getOpposite()), "two slants of different pitch go on into each other");
+        }
+        helper.succeed();
+    }
+
+    /** The game draws anew only the blocks around a change, so what a block shows may hang on no block further away. */
+    @GameTest(template = "empty", batch = "window_pairs")
+    public static void aPieceLooksOnlyAtTheBlocksAroundIt(GameTestHelper helper) {
+        RandomSource random = RandomSource.create(5);
+        List<BlockState> shapes = shapes();
+        for (int i = 0; i < 6000; i++) {
+            Scene scene = new Scene();
+            boolean whole = i % 2 == 0;
+            for (BlockPos at : BlockPos.betweenClosed(MIDDLE.offset(-2, -2, -2), MIDDLE.offset(2, 2, 2))) {
+                if (random.nextInt(4) != 0) {
+                    scene.blocks.put(at.immutable(), whole ? GLASS : shapes.get(random.nextInt(shapes.size())));
+                }
+            }
+            scene.blocks.putIfAbsent(MIDDLE, GLASS);
+            for (Direction[] side : sides(scene.blocks.get(MIDDLE))) {
+                WindowGlass.runs(scene, MIDDLE, side[0], side[1]);
+                for (Direction two : Direction.values()) {
+                    if (two.getAxis() != side[0].getAxis() && two.getAxis() != side[1].getAxis()) {
+                        boolean corner = WindowGlass.runs(scene, MIDDLE, side[0], side[1], two);
+                        helper.assertTrue(corner == WindowGlass.runs(scene, MIDDLE, side[0], two, side[1]), "a corner hangs on which side is asked first");
+                    }
+                }
+            }
+            helper.assertTrue(scene.far <= 1, scene.blocks.get(MIDDLE) + " looked " + scene.far + " blocks away");
+        }
+        helper.succeed();
+    }
+
+    /** The Fae Queen's windows: a stepped row of whole blocks, a steep roof of two courses, both between opaque blocks. */
+    @GameTest(template = "empty", batch = "window_ship")
+    public static void theFaeQueensWindowsEndOnlyAtTheirBorders(GameTestHelper helper) {
+        Scene brow = new Scene();
+        List<BlockPos> row = List.of(MIDDLE.west(), MIDDLE, MIDDLE.north(), MIDDLE.north().east(), MIDDLE.north().east(2));   // seen from above: along, a step in, along again
+        for (BlockPos at : row) {
+            brow.blocks.put(at, GLASS);
+            brow.blocks.put(at.above(), Blocks.STONE.defaultBlockState());
+            brow.blocks.put(at.below(), Blocks.STONE.defaultBlockState());
+        }
+        for (Direction[] side : List.of(new Direction[] {Direction.SOUTH, Direction.WEST}, new Direction[] {Direction.SOUTH, Direction.EAST}, new Direction[] {Direction.EAST, Direction.NORTH}, new Direction[] {Direction.EAST, Direction.SOUTH})) {
+            helper.assertTrue(WindowGlass.runs(brow, MIDDLE, side[0], side[1]), "the brow has a line on its " + side[0] + " side to the " + side[1]);
+        }
+        helper.assertTrue(!WindowGlass.runs(brow, MIDDLE, Direction.SOUTH, Direction.UP) && !WindowGlass.runs(brow, MIDDLE, Direction.SOUTH, Direction.DOWN), "the brow has no edge at the hull");
+        for (Direction in : Direction.Plane.HORIZONTAL) {
+            Scene roof = new Scene();
+            Direction along = in.getClockWise();
+            for (int i = -1; i <= 5; i++) {
+                for (int n = 0; n < 4; n++) {
+                    BlockPos at = MIDDLE.relative(along, i).relative(in, n / 2).above(n);
+                    BlockState piece = slope("steep", in, n % 2 == 0 ? DoubleBlockHalf.LOWER : DoubleBlockHalf.UPPER);
+                    roof.blocks.put(at, i >= 0 && i < 5 ? piece : BuiltInRegistries.BLOCK.get(ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, "white_ceramic_steep_slope")).withPropertiesOf(piece));
+                }
+            }
+            for (int i = 0; i < 5; i++) {
+                for (int n = 0; n < 4; n++) {
+                    BlockPos at = MIDDLE.relative(along, i).relative(in, n / 2).above(n);
+                    for (Direction face : List.of(in, in.getOpposite())) {
+                        helper.assertTrue(WindowGlass.runs(roof, at, face, Direction.UP) == n < 3 && WindowGlass.runs(roof, at, face, Direction.DOWN) == n > 0
+                            && WindowGlass.runs(roof, at, face, along) == i < 4 && WindowGlass.runs(roof, at, face, along.getOpposite()) == i > 0, "a pane of the steep roof has a wrong edge at " + i + ", " + n + ", " + in);
+                        helper.assertTrue(WindowGlass.runs(roof, at, face, Direction.UP, along) == (n < 3 && i < 4), "a pane of the steep roof has a wrong corner at " + i + ", " + n + ", " + in);
+                    }
+                }
+            }
+        }
+        helper.succeed();
     }
 
     /** Round a corner a thin window goes on; a lone block, the end of a wall and a thick lump of glass have their edges. */
@@ -270,7 +462,9 @@ public final class WindowGlassGameTests {
         ServerLevel level = helper.getLevel();
         BlockPos at = helper.absolutePos(new BlockPos(3, 30, 3));
         BlockState joined = pane(Direction.WEST), apart = pane();
-        helper.assertTrue(joined.getBlock() instanceof IronBarsBlock && GLASS.skipRendering(joined, Direction.EAST) && !joined.skipRendering(GLASS, Direction.WEST) && GLASS.skipRendering(GLASS, Direction.UP), "one window");
+        helper.assertTrue(joined.getBlock() instanceof IronBarsBlock && !GLASS.skipRendering(joined, Direction.EAST) && !joined.skipRendering(GLASS, Direction.UP) && GLASS.skipRendering(GLASS, Direction.UP), "a pane beside a whole block leaves its side open");
+        BlockState low = slope("steep", Direction.NORTH, DoubleBlockHalf.LOWER), high = slope("steep", Direction.NORTH, DoubleBlockHalf.UPPER);
+        helper.assertTrue(GLASS.skipRendering(low, Direction.UP) && GLASS.skipRendering(low, Direction.NORTH) && !GLASS.skipRendering(high, Direction.UP) && !GLASS.skipRendering(low, Direction.EAST) && !GLASS.skipRendering(low, Direction.SOUTH), "only the side from which a slant leads on lies within the window");
         helper.assertTrue(!GLASS.skipRendering(apart, Direction.EAST) && !GLASS.skipRendering(Blocks.GLASS.defaultBlockState(), Direction.EAST) && !GLASS.skipRendering(BuildingBlocks.CLEARGLASS.get().defaultBlockState(), Direction.EAST), "not one window");
         for (BlockState state : List.of(GLASS, joined, slope("steep", Direction.NORTH, DoubleBlockHalf.LOWER), slope("shallow", Direction.NORTH, DoubleBlockHalf.UPPER), BuiltInRegistries.BLOCK.get(ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, "faeglass_diagonal")).defaultBlockState())) {
             helper.assertTrue(state.propagatesSkylightDown(level, at) && state.getLightBlock(level, at) == 0 && !state.canOcclude() && state.getShadeBrightness(level, at) == 1, state + " takes light away");

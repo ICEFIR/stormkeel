@@ -2,13 +2,16 @@
   "type": "minecraft:crafting_shaped",
   "category": "building",
   "pattern": [
-    "GGG",
+    "QGQ",
     "GRG",
-    "GGG"
+    "QGQ"
   ],
   "key": {
     "G": {
       "item": "minecraft:glass"
+    },
+    "Q": {
+      "item": "minecraft:quartz"
     },
     "R": {
       "item": "neutron:resonant_crystal"

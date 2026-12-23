@@ -346,6 +346,21 @@ class BuildingBlocks(unittest.TestCase):
         self.assertEqual(16 * 16 - 8 * 8 + 4 * 4, full)
         self.assertGreater(light(fb.shell_iron().pixels()[8][15]), light(fb.shell_iron().pixels()[8][12]) + 5)
 
+    def test_no_two_blocks_have_the_same_recipe(self) -> None:
+        seen: dict[object, str] = {}
+        for path in sorted((SCRIPTS.parent / "mod/src/main/resources/data/neutron/recipe").rglob("*.json")):
+            r = json.loads(path.read_text(encoding="utf-8"))
+            if r.get("type") == "minecraft:crafting_shaped":
+                rows = tuple(tuple(json.dumps(r["key"].get(c), sort_keys=True) for c in row) for row in r["pattern"])
+                key: object = min(rows, tuple(row[::-1] for row in rows))   # the game takes a recipe mirrored too
+            elif r.get("type") == "minecraft:crafting_shapeless":
+                key = ("shapeless", *sorted(json.dumps(i, sort_keys=True) for i in r["ingredients"]))
+            else:
+                continue
+            self.assertNotIn(key, seen, f"{path.stem} is made as {seen.get(key)} is")
+            seen[key] = path.stem
+        self.assertGreater(len(seen), 100)
+
     def test_fae_glass_is_one_window(self) -> None:
         """Every set of neighbours has its place four times; the edge is only where the window ends, and a glint runs on from block to block and up to the edge."""
         self.assertEqual(256, len(fb.joined_sheets()["faeglass_joined"]))

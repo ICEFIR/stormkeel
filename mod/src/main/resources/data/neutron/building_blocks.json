@@ -3296,15 +3296,15 @@
     "neutron:faeglass": {
       "width": 3,
       "grid": [
+        "minecraft:quartz",
         "minecraft:glass",
-        "minecraft:glass",
-        "minecraft:glass",
+        "minecraft:quartz",
         "minecraft:glass",
         "neutron:resonant_crystal",
         "minecraft:glass",
+        "minecraft:quartz",
         "minecraft:glass",
-        "minecraft:glass",
-        "minecraft:glass"
+        "minecraft:quartz"
       ],
       "result": "neutron:faeglass",
       "count": 8
