@@ -201,11 +201,12 @@ public final class MachineRun {
         clock = ticked.clock();
     }
 
-    CompoundTag tell() {
+    /** For the players. A clock from the world that will not be accepted at the first tick is not told as if it were good. */
+    CompoundTag tell(@Nullable MachineMoves moves, long now) {
         CompoundTag tag = new CompoundTag();
         tag.put("joints", joints.tell());
         if (clock.run() > 0) {      // also while nothing runs, or the runs would be counted anew
-            tag.put("clock", clock.tell());
+            tag.put("clock", (saved && file(moves) == null ? clock.over(now) : clock).tell());
         }
         return tag;
     }

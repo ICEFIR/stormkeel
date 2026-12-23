@@ -260,7 +260,8 @@ public record MachineClock(int run, String sequence, double value, double pace, 
         }
         List<Step> waits = waits(s);
         List<Mark> marks = serverMarks(s);
-        return released <= waits.size() && (released == 0 || waits.get(released - 1).start() <= value) && (released == waits.size() || value <= waits.get(released).start())
+        // a wait that was let go stays so in this run, also when the machine has gone back past it
+        return released <= waits.size() && (released == waits.size() || value <= waits.get(released).start())
             && fired <= marks.size() && (!saved || fired == 0 || marks.get(fired - 1).at() <= value)
             && (under == null ? !moves.hosted(sequence) : under.fits(moves, saved) && under.awaitsAt(moves, sequence));
     }

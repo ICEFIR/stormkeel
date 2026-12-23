@@ -188,7 +188,7 @@ public final class MachineFootEntity extends BlockEntity {
     @Override
     public CompoundTag getUpdateTag(HolderLookup.Provider registries) {
         CompoundTag tag = new CompoundTag();
-        write(tag, run.tell());
+        write(tag, run.tell(moves(), level == null ? 0 : level.getGameTime()));
         return tag;
     }
 

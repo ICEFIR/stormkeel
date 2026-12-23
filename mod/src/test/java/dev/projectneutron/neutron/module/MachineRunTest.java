@@ -235,7 +235,7 @@ class MachineRunTest {
         until(T + 60);
         start("vent");
         MachineRun other = new MachineRun(), mine = run;
-        other.load(run.tell());
+        other.load(run.tell(works, now));
         for (double t = now; t < now + 14; t += 0.3) {
             List<Double> here = all(t);
             run = other;
@@ -441,7 +441,7 @@ class MachineRunTest {
         start("load");
         until(T + 20);
         CompoundTag good = run.save(works, now);
-        for (String[] damage : new String[][] {{"fired", "3"}, {"released", "1"}}) {
+        for (String[] damage : new String[][] {{"fired", "3"}, {"released", "2"}}) {
             CompoundTag tag = good.copy();
             tag.getCompound("clock").putInt(damage[0], Integer.parseInt(damage[1]));
             run = new MachineRun();
@@ -455,9 +455,60 @@ class MachineRunTest {
         start("load");
         until(T + 43);
         MachineRun other = new MachineRun();
-        other.load(run.tell());
+        other.load(run.tell(works, now));
         assertEquals(run.at(machine, works, now), other.at(machine, works, now));
         assertEquals(43, other.clock().at(works, now));
+    }
+
+    @Test
+    void aWaitThatWasLetGoStaysSoWhenItGoesBackPastIt() {
+        for (int how = 0; how < 3; how++) {
+            fresh();
+            start("load");
+            until(T + 60);
+            start("vent");
+            until(T + 79);
+            change(() -> run.pace(works, -1, now));
+            until(T + 89);
+            assertEquals(55, run.clock().at(works, now));                 // below the wait at 60
+            if (how == 0) {
+                change(() -> run.pace(works, 0, now));
+            } else if (how == 1) {
+                CompoundTag saved = run.save(works, now);
+                now += 500;
+                run = new MachineRun();
+                run.load(saved);
+                run.wake(now);
+            }
+            until(now + 3);
+            assertEquals("load", run.clock().sequence());
+            change(() -> run.pace(works, 1, now));
+            until(now + 50);
+            assertTrue(run.clock().idle(), "it does not wait a second time");
+            assertEquals(List.of("clack a", "clack b", "clack c", "done"), fired);
+        }
+    }
+
+    @Test
+    void playersAreNotToldAClockThatTheServerWillNotTake() {
+        start("load");
+        until(T + 40);
+        CompoundTag tag = run.save(works, now);
+        List<Double> before = all(now);
+        for (int fired : new int[] {1, 3}) {
+            tag.getCompound("clock").putInt("fired", fired);
+            MachineRun server = new MachineRun(), player = new MachineRun();
+            server.load(tag);
+            server.wake(T + 100);
+            now = T + 100;
+            player.load(server.tell(works, now));                         // before the server's first tick
+            run = player;
+            assertEquals(before, all(now));
+            assertEquals(fired == 1 ? "load" : "", player.clock().sequence());
+            assertEquals(1, player.clock().run());
+            server.tick(works, now);
+            assertEquals(server.clock().sequence(), player.clock().sequence());
+        }
     }
 
     /** At which tick of its rise the ladle stands there. */
@@ -490,7 +541,7 @@ class MachineRunTest {
         change(() -> run.pace(works, -1, now));
         until(T + 1);
         assertTrue(run.clock().idle());
-        for (CompoundTag tag : List.of(run.save(works, now), run.tell())) {
+        for (CompoundTag tag : List.of(run.save(works, now), run.tell(works, now))) {
             run = new MachineRun();
             run.load(tag);
             run.wake(now);
