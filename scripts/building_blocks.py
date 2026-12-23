@@ -114,6 +114,7 @@ BLOCKS: tuple[Material, ...] = (
     Material("light_band_half", "Light Band Half", ("block",), Recipe(("B",), {"B": f"{NS}:light_band"}, 2), "half_trim", light=14),
     Material("blue_light_band", "Blue Light Band", ("block",), _r(8, "CCC", "RGR", "CCC", C=f"{NS}:white_ceramic_slab", G="glowstone_dust", R=CRYSTAL), "band"),
     Material("blue_light_band_half", "Blue Light Band Half", ("block",), Recipe(("B",), {"B": f"{NS}:blue_light_band"}, 2), "half_band"),
+    Material("wide_blue_light_band", "Wide Blue Light Band", ("block",), Recipe(("B", "B"), {"B": f"{NS}:blue_light_band"}, 1), "band"),
     Material("crystal_spire", "Crystal Spire", ("block",), _r(6, "R", "C", "G", R=CRYSTAL, C=f"{NS}:white_ceramic", G="gold_nugget"), "fitting"),
     Material("cut_crystal", "Cut Crystal", ("block",), _r(2, "R", "N", R=CRYSTAL, N="gold_nugget"), "fitting"),
     Material("ceramic_barrel", "Ceramic Barrel", ("block",), _r(6, "CC", "CC", "CC", C=f"{NS}:white_ceramic_slab"), "fitting"),
@@ -292,8 +293,13 @@ def _cube(m: Material) -> tuple[Json, dict[str, Json]]:
         return {"variants": {f"crust={c}": _use(f"{m.id}_{c}") for c in shine}}, {f"{m.id}_{c}": {"parent": "minecraft:block/block", "loader": f"{NS}:picture", "blocks": 16} | light | {"textures": {"all": _tex(f"{m.id}_{c}"), "particle": _tex(f"{m.id}_{c}")}} for c, light in shine.items()}
     if m.cube in ("band", "half_band"):   # the same rail, and on it a light whose brightness hangs on its level; unlit it takes the light around it
         levels = STATES[m.cube][1]
-        band = lambda g: {"parent": "minecraft:block/block", "loader": f"{NS}:line", "layers": [{"width": 6, "height": 1, "texture": "rail"}, {"width": 4, "height": 2, "texture": "glow"} | ({"light": 14} if int(g) else {})], "textures": {"rail": _tex("ceramic_plain"), "glow": _tex(f"blue_light_band_{g}"), "particle": _tex("blue_light_band_5")}}
-        return {"variants": {f"glow={g}": _use(f"blue_light_band_{g}") for g in levels}}, {f"blue_light_band_{g}": band(g) for g in levels} if m.cube == "band" else {}
+        def band(g: str) -> Json:
+            glow = {"width": 8, "height": 1, "texture": "glow"} if m.id.startswith("wide") else {"width": 4, "height": 2, "texture": "glow"}
+            layers = ([] if m.id.startswith("wide") else [{"width": 6, "height": 1, "texture": "rail"}]) + [glow | ({"light": 14} if int(g) else {})]
+            textures = {"glow": _tex(f"blue_light_band_{g}"), "particle": _tex("blue_light_band_5")} | ({} if m.id.startswith("wide") else {"rail": _tex("ceramic_plain")})
+            return {"parent": "minecraft:block/block", "loader": f"{NS}:line", "layers": layers, "textures": textures}
+        name = m.id.removesuffix("_half")
+        return {"variants": {f"glow={g}": _use(f"{name}_{g}") for g in levels}}, {f"{name}_{g}": band(g) for g in levels} if m.cube == "band" else {}
     if m.id.startswith("light_band"):   # a pale rail, and on it the light, always equally bright
         rail, glow = _tex("ceramic_plain"), _tex("light_band")
         return {"variants": {"": _use("light_band")}}, {} if m.cube == "half_trim" else {"light_band": {"parent": "minecraft:block/block", "loader": f"{NS}:line", "layers": [{"width": 6, "height": 1, "texture": "rail"}, {"width": 4, "height": 2, "texture": "glow", "light": 15}], "textures": {"rail": rail, "glow": glow, "particle": glow}}}
@@ -761,7 +767,7 @@ def _item(m: Material, shape: str) -> Json:
     if m.id == "light_band_half":
         out["parent"] = _tex("light_band")
     if m.cube in ("band", "half_band"):
-        out["parent"] = _tex("blue_light_band_5")
+        out["parent"] = _tex(m.id.removesuffix("_half") + "_5")
     if m.cube in ("line", "half_line", "band", "half_band", "trim", "half_trim"):   # seen from above, as large as a block's icon
         size = 0.6 if m.cube.startswith("half") else 1.0
         out["display"] = {"gui": {"rotation": [45, 45, 0], "translation": [0, 4, 0], "scale": [size, size, size]}}

@@ -134,6 +134,7 @@
     "neutron:light_band_half",
     "neutron:brass_sash_window",
     "neutron:blue_light_band",
-    "neutron:blue_light_band_half"
+    "neutron:blue_light_band_half",
+    "neutron:wide_blue_light_band"
   ]
 }

@@ -15,8 +15,8 @@
     }
   ],
   "textures": {
-    "rail": "neutron:block/ceramic_plain",
     "glow": "neutron:block/blue_light_band_3",
-    "particle": "neutron:block/blue_light_band_5"
+    "particle": "neutron:block/blue_light_band_5",
+    "rail": "neutron:block/ceramic_plain"
   }
 }

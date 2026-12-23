@@ -17,9 +17,9 @@ WAYS: dict[str, Cell] = {"down": (0, -1, 0), "up": (0, 1, 0), "north": (0, 0, -1
 BACK = {"down": "up", "up": "down", "north": "south", "south": "north", "west": "east", "east": "west"}
 AXIS = {"down": 1, "up": 1, "north": 2, "south": 2, "west": 0, "east": 0}
 POSITIVE = ("east", "up", "south")   # by axis
-FAMILIES = {"neutron:crystal_conduit": "crystal_conduit", "neutron:crystal_conduit_half": "crystal_conduit"} | {f"neutron:{metal}_{kind}": f"{metal}_{kind}" for metal in ("vermilion", "gold") for kind in ("line", "border")} | {"neutron:light_band": "light_band", "neutron:light_band_half": "light_band", "neutron:blue_light_band": "blue_light_band", "neutron:blue_light_band_half": "blue_light_band"}
+FAMILIES = {"neutron:crystal_conduit": "crystal_conduit", "neutron:crystal_conduit_half": "crystal_conduit"} | {f"neutron:{metal}_{kind}": f"{metal}_{kind}" for metal in ("vermilion", "gold") for kind in ("line", "border")} | {"neutron:light_band": "light_band", "neutron:light_band_half": "light_band", "neutron:blue_light_band": "blue_light_band", "neutron:blue_light_band_half": "blue_light_band", "neutron:wide_blue_light_band": "wide_blue_light_band"}
 # Cross-sections: width and height of each layer in sixteenths, and what it is made of.
-LAYERS = {"crystal_conduit": ((12, 1, "bed"), (8, 2, "crystal"), (4, 3, "heart"))} | {f"{metal}_{kind}": ((width, 1, "paint"),) for metal in ("vermilion", "gold") for kind, width in (("line", 6), ("border", 12))} | dict.fromkeys(("light_band", "blue_light_band"), ((6, 1, "rail"), (4, 2, "glow")))
+LAYERS = {"crystal_conduit": ((12, 1, "bed"), (8, 2, "crystal"), (4, 3, "heart"))} | {f"{metal}_{kind}": ((width, 1, "paint"),) for metal in ("vermilion", "gold") for kind, width in (("line", 6), ("border", 12))} | dict.fromkeys(("light_band", "blue_light_band"), ((6, 1, "rail"), (4, 2, "glow"))) | {"wide_blue_light_band": ((8, 1, "glow"),)}
 # Crystals a line may end at, the tag `crystal_conduit_ends` in the game, by the state that shapes them: square posts by width, foot and head
 # along the way they point, the same as in `block/Fitting.java`.
 FULL = {"": ((16, 0, 16),)}

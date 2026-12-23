@@ -11,6 +11,7 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
 import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.ItemInteractionResult;
 import net.minecraft.world.entity.player.Player;
@@ -65,7 +66,7 @@ public final class ModuleBodyEntity extends BlockEntity implements BodyOwner {
         if (level.isClientSide) {
             drawAgain(plates.all());   // its other sections may have been drawn before it came
         } else {
-            BodyWork.of(level).lookLater(worldPosition, level.getGameTime());
+            BodyWork.of((ServerLevel) level).lookLater(worldPosition, level.getGameTime());
             if (!plates.isEmpty()) {   // what was saved may not be what stands; not all at once after loading
                 new LevelSite(level).lookAtPlates(worldPosition, 20 + Math.floorMod(worldPosition.hashCode(), 40));
             }
@@ -127,6 +128,12 @@ public final class ModuleBodyEntity extends BlockEntity implements BodyOwner {
     public List<BodyOwner> owners(boolean solid) {
         LevelSite site = new LevelSite(level);
         return fills.parts().entrySet().stream().filter(e -> !solid || e.getValue().solid() != 0).map(Map.Entry::getKey).map(part -> site.owner(worldPosition, part)).filter(Objects::nonNull).distinct().toList();
+    }
+
+    /** Whom a click here reaches, see {@link Plates#hit}. A ghost asks this as well, so that it shows the wing that would change. */
+    public @Nullable BodyOwner struck(Player player, BlockHitResult click) {
+        Part part = Plates.hit(player, worldPosition, click);
+        return part == null ? null : new LevelSite(level).owner(worldPosition, part);
     }
 
     /** Whether nothing solid is here and nobody keeps it free. */

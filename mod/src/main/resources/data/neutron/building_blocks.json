@@ -1193,6 +1193,27 @@
       "tool": "pickaxe",
       "stone_tool": false
     },
+    "neutron:wide_blue_light_band": {
+      "default": {
+        "glow": "5",
+        "up": "false",
+        "north": "false",
+        "east": "false",
+        "south": "false",
+        "west": "false",
+        "down": "true"
+      },
+      "light": {
+        "glow=0": 0,
+        "glow=1": 2,
+        "glow=2": 4,
+        "glow=3": 6,
+        "glow=4": 8,
+        "glow=5": 10
+      },
+      "tool": "pickaxe",
+      "stone_tool": false
+    },
     "neutron:crystal_spire": {
       "default": {
         "facing": "up",
@@ -3416,6 +3437,15 @@
       ],
       "result": "neutron:blue_light_band_half",
       "count": 2
+    },
+    "neutron:wide_blue_light_band": {
+      "width": 1,
+      "grid": [
+        "neutron:blue_light_band",
+        "neutron:blue_light_band"
+      ],
+      "result": "neutron:wide_blue_light_band",
+      "count": 1
     },
     "neutron:crystal_spire": {
       "width": 1,

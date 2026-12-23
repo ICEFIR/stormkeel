@@ -12,15 +12,15 @@ import net.minecraft.world.level.block.state.StateDefinition;
 import net.minecraft.world.level.block.state.properties.IntegerProperty;
 import net.minecraft.world.phys.BlockHitResult;
 
-/** Even line of blue light on a pale rail, from unlit to full in six levels, so that a long one can fade. A sneaking player with an empty hand changes those of one piece. */
+/** Even line of blue light, narrow on a pale rail or half a block wide without one, from unlit to full in six levels, so that a long one can fade. A sneaking player with an empty hand changes those of one piece. */
 public class LightBandBlock extends SurfaceLine {
     /** How bright it looks, and the light it gives with it: 0 unlit, 5 full. */
     public static final IntegerProperty GLOW = IntegerProperty.create("glow", 0, 5);
     private static final int[] LIGHT = {0, 2, 4, 6, 8, 10};
-    private static final String FAMILY = "blue_light_band";
 
-    public LightBandBlock(Properties properties) {
-        super(FAMILY, 6, 2, properties.lightLevel(state -> LIGHT[state.getValue(GLOW)]));
+    /** Bands of one `family` join; `width` and `height` in sixteenths. */
+    public LightBandBlock(String family, double width, double height, Properties properties) {
+        super(family, width, height, properties.lightLevel(state -> LIGHT[state.getValue(GLOW)]));
         registerDefaultState(defaultBlockState().setValue(GLOW, 5));
     }
 
@@ -38,7 +38,7 @@ public class LightBandBlock extends SurfaceLine {
     /** Half a band, for a line exactly between two rows of blocks. */
     public static class Half extends SurfaceLine.Half {
         public Half(Properties properties) {
-            super(FAMILY, 6, 2, properties.lightLevel(state -> LIGHT[state.getValue(GLOW)]));
+            super("blue_light_band", 6, 2, properties.lightLevel(state -> LIGHT[state.getValue(GLOW)]));
             registerDefaultState(defaultBlockState().setValue(GLOW, 5));
         }
 
