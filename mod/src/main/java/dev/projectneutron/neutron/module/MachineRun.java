@@ -1,5 +1,6 @@
 package dev.projectneutron.neutron.module;
 
+import dev.projectneutron.neutron.module.MachineMoves.Hold;
 import dev.projectneutron.neutron.module.MachineMoves.Mark;
 import dev.projectneutron.neutron.module.MachineMoves.Need;
 import java.util.HashMap;
@@ -67,23 +68,21 @@ public final class MachineRun {
     public Map<Integer, Double> at(Machine machine, @Nullable MachineMoves moves, double tick) {
         Map<Integer, Double> out = new HashMap<>();
         if (moves != null) {
-            put(machine, moves.rest(), out);
+            out.putAll(MachineMoves.joints(machine, moves.rest()));
         }
         out.putAll(joints.at(machine, tick));
         MachineMoves file = file(moves);
         if (file != null) {
-            put(machine, clock.moves(file, tick), out);
+            out.putAll(MachineMoves.joints(machine, clock.moves(file, tick)));
         }
         return out;
     }
 
-    private static void put(Machine machine, Map<String, Double> values, Map<Integer, Double> out) {
-        values.forEach((joint, value) -> {
-            int part = machine.part(joint);
-            if (part >= 0 && Joints.leads(machine, part)) {
-                out.put(part, value);
-            }
-        });
+    /** What the machine carries, by the index of the thing, and who holds it. Nothing once the sequence is over: then the game knows what became of it.
+     * Nothing either in the moment after a reload in which an older file goes on: its numbers belong to another list of parts and things. */
+    public Map<Integer, Hold> carries(@Nullable MachineMoves moves, double tick) {
+        MachineMoves file = file(moves);
+        return file == null || file != moves ? Map.of() : clock.carries(file, tick);
     }
 
     /** Whether anything has gone on by itself since its last order, and so may stand elsewhere than the world last heard. It stays so after an arrival. */

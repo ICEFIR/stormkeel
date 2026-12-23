@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "building",
+  "ingredients": [
+    {
+      "item": "minecraft:azalea_leaves"
+    },
+    {
+      "item": "minecraft:azalea_leaves"
+    },
+    {
+      "item": "minecraft:amethyst_shard"
+    }
+  ],
+  "result": {
+    "id": "neutron:talenhedge",
+    "count": 2
+  }
+}

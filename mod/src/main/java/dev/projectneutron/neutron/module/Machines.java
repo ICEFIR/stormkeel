@@ -61,6 +61,11 @@ public final class Machines extends SimplePreparableReloadListener<Map<ResourceL
         return client.machines;
     }
 
+    /** What the server has told this client that they do by themselves. */
+    public static Map<ResourceLocation, MachineMoves> movesOfClient() {
+        return client.moves;
+    }
+
     @Override
     protected Map<ResourceLocation, Files> prepare(ResourceManager from, ProfilerFiller profiler) {
         return read(FILES.listMatchingResources(from), MOVES.listMatchingResources(from));

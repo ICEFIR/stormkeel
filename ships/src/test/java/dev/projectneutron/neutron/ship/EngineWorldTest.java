@@ -3,6 +3,7 @@ package dev.projectneutron.neutron.ship;
 import dev.projectneutron.neutron.ship.EngineWorld.Blocks;
 import dev.projectneutron.neutron.ship.EngineWorld.Edits;
 import dev.projectneutron.neutron.ship.EngineWorld.Ground;
+import dev.projectneutron.neutron.ship.EngineWorld.Hull;
 import dev.projectneutron.neutron.ship.EngineWorld.Inserted;
 import dev.projectneutron.neutron.ship.EngineWorld.Material;
 import dev.projectneutron.neutron.ship.EngineWorld.State;
@@ -256,7 +257,14 @@ class EngineWorldTest {
         assertEquals(size, raw("Dug", world, out.asReadOnlyBuffer(), room));
         assertEquals(size, raw("Dug", world, null, 0));
         assertEquals(size, raw("Cells", world, 1L, out.asReadOnlyBuffer(), room));
-        assertEquals(size, raw("Insert", world, in, 127, out, 16));
+        assertEquals(size, raw("Build", in, 15, out, 24));
+        assertEquals(size, raw("Build", in, 16, out, 23));
+        assertEquals(size, raw("Build", in, 16, in, 24), "one buffer for both");
+        assertEquals(size, raw("Build", in, 16, out.asReadOnlyBuffer(), 24));
+        assertEquals(size, raw("Join", world, in, 127));
+        assertEquals(size, raw("Join", world, null, 128));
+        assertEquals(24L, raw("Join", world, in, 128), "no such hull");
+        assertEquals(24L, raw("Discard", 0L));
         assertEquals(size, raw("Records", world, out, 15));
         in.putInt(0, in.getInt(0) + 1);
         assertEquals(1L, raw("Tick", world, in, 32, none, 0, none, 0, out, room), "another layout");
@@ -311,6 +319,9 @@ class EngineWorldTest {
 
     /** Something of each type that a method may ask for, good enough to get past every other check. */
     private static Object any(Class<?> type) {
+        if (type == Hull.class) {
+            return Hull.build(MATERIALS, deck(2, 2)); // Whoever gets it uses it up.
+        }
         Object[] some = {
             1L, 0, 0.5, false, NONE, LEVEL, new Vector3d(), new Vector3i(), Ground.SOFT, new long[64], MATERIALS, deck(2, 2), new Edits(),
             (EngineWorld.Sections) (x, y, z, bits) -> { }, (EngineWorld.Lost) (ship, x, y, z, material, crushed) -> { },
@@ -379,6 +390,7 @@ class EngineWorldTest {
             late.start();
             late.join();
             allThrow(IllegalStateException.class, elsewhere.getFirst());
+            assertEquals(0, Hull.waiting(), "a hull is used up, whatever becomes of the ship");
         } finally {
             System.clearProperty(EngineWorld.TEST_FAULTS);
         }

@@ -161,6 +161,10 @@ public final class ShipHostLevel extends ServerLevel {
     @Override
     public void onBlockStateChange(BlockPos pos, BlockState oldState, BlockState newState) {
         // No call to super: villagers never look for points of interest on a ship.
+        ServerShip ship = shipAt(pos.getX(), pos.getZ());
+        if (ship != null) {
+            ship.unfitUntil = 0; // The engine may take it now.
+        }
     }
 
     // --- Effects: sounds play in the world, everything else goes to the client's copy of the ship. ---

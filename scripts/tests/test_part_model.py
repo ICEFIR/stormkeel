@@ -212,7 +212,7 @@ class PartModelTest(unittest.TestCase):
         for spans in (None, {"rod": [((-1, -1, 0), (1, 1, 1))]}):
             model = part_model("ship", nodes, "ship", meshes, {}, Plain(), {"go": (0, 90)}, boxes=spans)
             rod = next(p for p in model.parts if p["name"] == "rod")
-            self.assertEqual(rod["aim"], {"part": "boom", "at": [1, 1, 0]})   # the place it points at, not the hinge of what carries it
+            self.assertEqual(rod["aim"], {"part": "boom", "at": [1, 1, 0], "axis": [0, 0, 1]})   # the place it points at, not the hinge of what carries it
             for p in model.parts:
                 boxes = [(np.array(b["from"]), np.array(b["to"])) for b in model.boxes if b["part"] == p["name"]]
                 for f in model.meshes[p["mesh"]]:
@@ -317,6 +317,22 @@ class PartModelTest(unittest.TestCase):
             part_model("Big Gun", nodes, "gun", meshes, {}, Plain(), WAYS)
         with self.assertRaisesRegex(KeyError, "not on gun"):
             made(points={"muzzle": ("cannon", (0, 0, 0))})
+
+    def test_a_thing_that_is_carried_counts_from_its_middle(self) -> None:
+        shell = lambda y: box((38, 39), (y, y + 0.5), (12, 12.5), "made:brass")
+        model = made(things={"shell 1": shell(-9), "shell 2": shell(-6)})
+        one, two = json.loads(model.files()["gun.json"])["things"]
+        self.assertEqual((one["name"], one["mesh"], two["mesh"]), ("shell 1", "shell_1", "shell_1"), "two that look the same are one mesh")
+        self.assertEqual((one["at"], two["at"]), ([-1.25, 3.25, -2.0], [1.75, 3.25, -2.0]))
+        corners = np.concatenate([f.corners for f in model.meshes["shell_1"]])
+        np.testing.assert_allclose((corners.min(0), corners.max(0)), ((-0.25, -0.25, -0.5), (0.25, 0.25, 0.5)))
+        for mirror in ("", "y"):     # the skin looks outward on either side of the ship
+            faces = made(mirror, things={"shell": shell(-9)}).meshes["shell"]
+            self.assertAlmostEqual(sum(float(area(f.corners) @ f.corners[0]) for f in faces) / 3, 0.25, places=5)
+        for wrong in ({" ": shell(-9)}, {"x" * 65: shell(-9)}, {f"shell {k}": shell(-9) for k in range(65)}):
+            with self.assertRaisesRegex(ValueError, "may carry 64 things"):
+                made(things=wrong)
+        self.assertNotIn('"things"', made().files()["gun.json"])
 
     def test_light_stands_in_the_materials(self) -> None:
         library = made().files()["gun.mtl"]

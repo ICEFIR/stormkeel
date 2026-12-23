@@ -21,8 +21,8 @@ import org.joml.Vector3f;
  *
  * <p>All places count from the machine's origin, in blocks, everything at rest. A parent stands before its children in the list.
  */
-public record Machine(String id, Vector3f foot, List<Part> parts, Map<Integer, Follow> geared, Set<String> clear, List<List<Box>> boxes) {
-    private static final int MOST_BOXES = 512, MOST_PARTS = 256, MOST_CORNERS = 8192, LONGEST_NAME = 64;   // a client reads what a server sends
+public record Machine(String id, Vector3f foot, List<Part> parts, Map<Integer, Follow> geared, Set<String> clear, List<List<Box>> boxes, List<Thing> things) {
+    private static final int MOST_BOXES = 512, MOST_PARTS = 256, MOST_CORNERS = 8192, LONGEST_NAME = 64, MOST_THINGS = 64;   // a client reads what a server sends
 
     /**
      * @param parent   index of the part that carries it, -1 for the first one
@@ -31,8 +31,9 @@ public record Machine(String id, Vector3f foot, List<Part> parts, Map<Integer, F
      * @param aim      index of the part a link points at, or -1
      * @param aimPlace the place on that part, as it lies at rest
      * @param atHinge  whether that place is the other part's own hinge, which stays where it is however that part points
+     * @param aimAxis  the only axis a link turns about; null: it turns whichever way is shortest
      */
-    public record Part(String name, int parent, String mesh, Vector3f hinge, @Nullable Vector3f axis, boolean slides, float least, float most, int aim, @Nullable Vector3f aimPlace, boolean atHinge) {
+    public record Part(String name, int parent, String mesh, Vector3f hinge, @Nullable Vector3f axis, boolean slides, float least, float most, int aim, @Nullable Vector3f aimPlace, boolean atHinge, @Nullable Vector3f aimAxis) {
         public boolean endless() {
             return axis != null && !slides && most - least >= 360;
         }
@@ -40,6 +41,9 @@ public record Machine(String id, Vector3f foot, List<Part> parts, Map<Integer, F
 
     /** A solid box of a part at rest, counted from the part's own hinge like its mesh; `tilt` turns it about its middle. */
     public record Box(AABB box, @Nullable Quaternionf tilt) {}
+
+    /** What parts carry for a time, such as a shell. Its mesh counts from its middle; `at` is where that lies when it first appears in a sequence. Nobody can touch it. */
+    public record Thing(String name, String mesh, Vector3f at) {}
 
     /** What a part does while another one leads: so many times its value, or a list of corners read at its value, straight in between. */
     public record Follow(int leader, double times, double @Nullable [] at, double @Nullable [] value) {
@@ -100,6 +104,38 @@ public record Machine(String id, Vector3f foot, List<Part> parts, Map<Integer, F
         return -1;
     }
 
+    /** Values of a joint at which one that follows it may turn back: 256 steps along its way, and the corners of a list that is read at it directly. */
+    List<Double> looks(int follower, int joint) {
+        List<Double> out = new ArrayList<>();
+        Follow follow = geared.get(follower);
+        while (geared.containsKey(follow.leader)) {
+            follow = geared.get(follow.leader);
+        }
+        if (follow.leader == joint) {
+            Part p = parts.get(joint);
+            for (int k = 0; k <= 256; k++) {
+                out.add(p.least + (p.most - (double) p.least) * k / 256);
+            }
+            if (follow.at != null) {
+                for (double corner : follow.at) {
+                    if (corner >= p.least && corner <= p.most) {
+                        out.add(corner);
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
+    public int thing(String name) {
+        for (int i = 0; i < things.size(); i++) {
+            if (things.get(i).name.equals(name)) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
     private record Reader(String id, JsonObject json) {
         Machine machine() {
             List<Part> parts = new ArrayList<>();
@@ -134,7 +170,22 @@ public record Machine(String id, Vector3f foot, List<Part> parts, Map<Integer, F
             if (json.has("clear")) {
                 json.getAsJsonArray("clear").forEach(e -> clear.add(e.getAsString()));
             }
-            return new Machine(id, vector(json, "foot"), List.copyOf(parts), Map.copyOf(geared), Set.copyOf(clear), boxes(index, parts));
+            return new Machine(id, vector(json, "foot"), List.copyOf(parts), Map.copyOf(geared), Set.copyOf(clear), boxes(index, parts), things());
+        }
+
+        private List<Thing> things() {
+            List<Thing> out = new ArrayList<>();
+            if (json.has("things")) {
+                JsonArray rows = json.getAsJsonArray("things");
+                check(rows.size() <= MOST_THINGS, "has " + rows.size() + " things to carry, more than " + MOST_THINGS);
+                for (JsonElement e : rows) {
+                    JsonObject row = e.getAsJsonObject();
+                    String name = need(row, "name").getAsString();
+                    check(!name.isBlank() && name.length() <= LONGEST_NAME && out.stream().noneMatch(o -> o.name.equals(name)), "a thing has no name of its own of at most " + LONGEST_NAME + " letters");
+                    out.add(new Thing(name, need(row, "mesh").getAsString(), vector(row, "at")));
+                }
+            }
+            return List.copyOf(out);
         }
 
         /** For each part its boxes; a file without any is a machine that nobody can touch. */
@@ -189,7 +240,7 @@ public record Machine(String id, Vector3f foot, List<Part> parts, Map<Integer, F
             check(parent < here && parent < 0 == (here == 0), name + " must stand behind the part that carries it, and only the first part has none");
             boolean turns = row.has("turn"), slides = row.has("slide"), aims = row.has("aim");
             check((turns ? 1 : 0) + (slides ? 1 : 0) + (aims ? 1 : 0) <= 1, name + " may turn, slide or point, but only one of them");
-            Vector3f axis = null, place = null;
+            Vector3f axis = null, place = null, about = null;
             float least = 0, most = 0;
             int aim = -1;
             boolean atHinge = false;
@@ -205,9 +256,14 @@ public record Machine(String id, Vector3f foot, List<Part> parts, Map<Integer, F
                 aim = of(index, need(at, "part").getAsString());
                 place = vector(at, "at");
                 check(place.distance(vector(row, "hinge")) > 1e-2, name + " points at its own hinge");
+                if (at.has("axis")) {
+                    about = vector(at, "axis");
+                    check(Math.abs(about.length() - 1) < 1e-3, "the axis of " + name + " is not one block long");
+                    check(new Vector3f(place).sub(vector(row, "hinge")).cross(about).length() > 1e-2, name + " points along the axis it turns about");
+                }
                 atHinge = place.distance(vector(json.getAsJsonArray("parts").get(aim).getAsJsonObject(), "hinge")) < 1e-4;
             }
-            return new Part(name, parent, need(row, "mesh").getAsString(), vector(row, "hinge"), axis, slides, least, most, aim, place, atHinge);
+            return new Part(name, parent, need(row, "mesh").getAsString(), vector(row, "hinge"), axis, slides, least, most, aim, place, atHinge, about);
         }
 
         private Follow follow(String name, JsonArray row, Map<String, Integer> index, List<Part> parts) {
