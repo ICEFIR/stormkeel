@@ -240,7 +240,7 @@ pub struct ShellSpec {
     pub ammo_cost_mult: f32,
 }
 
-/// What one shot of a gun does. Speed and recoil follow from caliber and barrel, see `cannon.rs`.
+/// What one shot of a gun does. Its recoil follows from caliber and barrel, see `cannon.rs`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GunSpec {
     pub id: u8,
@@ -248,8 +248,10 @@ pub struct GunSpec {
     pub name: String,
     /// One of the calibers in `cannon.rs`.
     pub caliber_mm: f32,
-    /// In segments.
+    /// In blocks, with the muzzle.
     pub barrel_length: u32,
+    /// In blocks per second.
+    pub muzzle_speed: f32,
     pub penetration: f32,
     /// Of one round.
     pub damage: f32,
@@ -589,10 +591,10 @@ impl BalanceConfig {
         check_f32("flight spent_damage", self.munitions.flight.spent_damage, 0.0, 100_000.0)?;
         let guns = &self.munitions.gun;
         for (i, gun) in guns.iter().enumerate() {
-            if gun.caliber().is_none() || guns[..i].iter().any(|g| g.id == gun.id) || !(1..=64).contains(&gun.barrel_length) {
-                return Err(format!("munitions.toml gun {}: an id of its own, a known caliber and 1 to 64 segments", gun.key));
+            if gun.caliber().is_none() || guns[..i].iter().any(|g| g.id == gun.id) || !(1..=128).contains(&gun.barrel_length) {
+                return Err(format!("munitions.toml gun {}: an id of its own, a known caliber and a barrel of 1 to 128 blocks", gun.key));
             }
-            for (name, v) in [("penetration", gun.penetration), ("damage", gun.damage), ("shell_hull", gun.shell_hull)] {
+            for (name, v) in [("muzzle_speed", gun.muzzle_speed), ("penetration", gun.penetration), ("damage", gun.damage), ("shell_hull", gun.shell_hull)] {
                 check_f32(&format!("gun {} {name}", gun.key), v, 1.0, 100_000.0)?;
             }
             let turns = [("turn_deg_per_s", gun.turn_deg_per_s, 0.1, 3600.0), ("traverse_deg", gun.traverse_deg, 0.0, 180.0), ("reload_seconds", gun.reload_seconds, 0.0, 600.0)];

@@ -336,8 +336,8 @@ mod tests {
     /// Written by the code of that time. It has a tick, ships and shields, but no rounds in the air.
     #[test]
     fn saves_of_older_versions_are_refused_by_their_version() {
-        // 3 is from before the guns. 4 holds three projectors, from before a shield said what makes it.
-        for (version, old) in [(3, &include_bytes!("../tests/saves/version-3.nsim")[..]), (4, include_bytes!("../tests/saves/version-4.nsim"))] {
+        // 3 is from before the guns. 4 holds three projectors, from before a shield said what makes it, and 5 a shield that is still a ball.
+        for (version, old) in [(3, &include_bytes!("../tests/saves/version-3.nsim")[..]), (4, include_bytes!("../tests/saves/version-4.nsim")), (5, include_bytes!("../tests/saves/version-5.nsim"))] {
             let Err(Refused(said)) = WorldSim::from_snapshot(old) else { panic!("version {version} was read") };
             assert_eq!(said, format!("written in version {version}, but this is version {VERSION}"));
         }

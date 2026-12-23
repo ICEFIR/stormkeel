@@ -480,7 +480,7 @@ final class ShieldSystem {
                 stale.add(shield.space.level.dimension());
             }
             shield.step = held.step();
-            shield.reshaped = !shield.body.isBall();
+            shield.reshaped = !shield.body.equals(ShieldBody.ball(tuning.radius(source.maker())));
         } else if (shield.type != type) {
             out.tune(shield.id, type);
         }
@@ -501,8 +501,8 @@ final class ShieldSystem {
     }
 
     /**
-     * The shield of a ship goes round all of her. Looks now and then whether
-     * a ship was built on, and makes a new body when nothing has changed since the look before.
+     * The shield of a ship goes round all of her. Looks now and then whether a ship was built on, and makes a new body when
+     * nothing has changed since the look before.
      */
     void shapeShips(long tick) {
         for (Space space : spaces.values()) {

@@ -42,6 +42,7 @@ public record NeutronShieldsPayload(boolean reset, List<Integer> gone, List<Dome
 
     /** No ship is longer than twice this, as in Rust. */
     private static final float MOST_HALF = 2048.0f;
+    private static final float MOST_BALL = 64.0f;
 
     /** From farther away nobody sees a shield. */
     public static final double SEEN_FROM = 256.0;
@@ -54,7 +55,7 @@ public record NeutronShieldsPayload(boolean reset, List<Integer> gone, List<Dome
         }
 
         public int wireBytes() {
-            return DOME_BYTES + (body.isBall() ? 4 : 24);
+            return DOME_BYTES + (isSmallBall(body) ? 4 : 24);
         }
 
         public Dome withStep(int newStep) {
@@ -155,8 +156,13 @@ public record NeutronShieldsPayload(boolean reset, List<Integer> gone, List<Dome
         return new NeutronShieldsPayload(reset, gone, placed, told, hits);
     }
 
+    /** That of a block on the ground, which there may be thousands of. */
+    private static boolean isSmallBall(ShieldBody body) {
+        return body.isBall() && body.half().x <= MOST_BALL;
+    }
+
     private static void writeBody(FriendlyByteBuf buf, ShieldBody body) {
-        if (body.isBall()) {
+        if (isSmallBall(body)) {
             buf.writeBoolean(true);
             buf.writeFloat((float) body.half().x);
             return;
@@ -168,7 +174,7 @@ public record NeutronShieldsPayload(boolean reset, List<Integer> gone, List<Dome
 
     private static ShieldBody readBody(FriendlyByteBuf buf) {
         if (buf.readBoolean()) {
-            return ShieldBody.ball(sound(buf.readFloat(), 1.0f, 64.0f));
+            return ShieldBody.ball(sound(buf.readFloat(), 1.0f, MOST_BALL));
         }
         return new ShieldBody(read(buf, -MOST_HALF, MOST_HALF), read(buf, 1.0f, MOST_HALF));
     }

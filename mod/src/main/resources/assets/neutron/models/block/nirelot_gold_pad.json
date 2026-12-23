@@ -1,0 +1,12 @@
+{
+  "parent": "minecraft:block/block",
+  "render_type": "minecraft:cutout",
+  "ambientocclusion": false,
+  "textures": {
+    "pad": "neutron:block/fae_flora_pad",
+    "particle": "neutron:block/fae_flora_pad"
+  },
+  "elements": [
+    {"from": [0.0, 0.3, 0], "to": [16.0, 0.5, 16], "faces": {"up": {"uv": [0, 0, 16, 16], "texture": "#pad"}, "down": {"uv": [16, 0, 0, 16], "texture": "#pad", "rotation": 180}}, "shade": false}
+  ]
+}

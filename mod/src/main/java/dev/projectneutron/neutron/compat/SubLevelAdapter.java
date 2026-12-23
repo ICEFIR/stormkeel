@@ -114,6 +114,17 @@ public final class SubLevelAdapter {
         });
     }
 
+    /**
+     * To be called before every save. A ship that has just landed or lost its last block has no body any more, but is only cleared away in the
+     * next tick; Sable 2.0.7 would try to save it until then, and that ends the server in the middle of saving.
+     */
+    public static void clearLostShips(ServerLevel level) {
+        SubLevelContainer container = SubLevelContainer.getContainer(level);
+        if (container != null) {
+            container.processSubLevelRemovals();
+        }
+    }
+
     /** Numbered sub-levels whose blocks and pose Sable currently sends to a player. */
     public static Map<Long, UUID> shipsTrackedBy(ServerPlayer player) {
         ServerSubLevelContainer container = SubLevelContainer.getContainer(player.serverLevel());

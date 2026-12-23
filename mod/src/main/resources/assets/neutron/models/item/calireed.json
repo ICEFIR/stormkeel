@@ -1,0 +1,126 @@
+{
+  "parent": "minecraft:block/block",
+  "render_type": "minecraft:cutout",
+  "ambientocclusion": false,
+  "textures": {
+    "stem": "neutron:block/fae_flora_stem",
+    "cup": "neutron:block/fae_flora_cup_gold",
+    "heart": "neutron:block/fae_flora_heart",
+    "particle": "neutron:block/fae_flora_cup_gold"
+  },
+  "display": {
+    "gui": {
+      "rotation": [
+        25,
+        45,
+        0
+      ],
+      "translation": [
+        0,
+        -4.4,
+        0
+      ],
+      "scale": [
+        0.55,
+        0.55,
+        0.55
+      ]
+    },
+    "ground": {
+      "translation": [
+        0,
+        2,
+        0
+      ],
+      "scale": [
+        0.3,
+        0.3,
+        0.3
+      ]
+    },
+    "fixed": {
+      "translation": [
+        0,
+        -4.4,
+        0
+      ],
+      "scale": [
+        0.55,
+        0.55,
+        0.55
+      ]
+    },
+    "thirdperson_righthand": {
+      "rotation": [
+        75,
+        45,
+        0
+      ],
+      "translation": [
+        0,
+        2.5,
+        0
+      ],
+      "scale": [
+        0.375,
+        0.375,
+        0.375
+      ]
+    },
+    "firstperson_righthand": {
+      "rotation": [
+        0,
+        45,
+        0
+      ],
+      "translation": [
+        0,
+        1,
+        0
+      ],
+      "scale": [
+        0.35,
+        0.35,
+        0.35
+      ]
+    },
+    "firstperson_lefthand": {
+      "rotation": [
+        0,
+        225,
+        0
+      ],
+      "translation": [
+        0,
+        1,
+        0
+      ],
+      "scale": [
+        0.35,
+        0.35,
+        0.35
+      ]
+    }
+  },
+  "elements": [
+    {"from": [7.2, 0, 7.4], "to": [8.6, 30, 8.8], "faces": {"down": {"uv": [7, 15, 8.399999999999999, 16], "texture": "#stem", "cullface": "down"}, "north": {"uv": [7.000000000000001, 0, 8.4, 16], "texture": "#stem"}, "south": {"uv": [7.000000000000001, 0, 8.4, 16], "texture": "#stem"}, "west": {"uv": [7.0, 0, 8.4, 16], "texture": "#stem"}, "east": {"uv": [7.0, 0, 8.4, 16], "texture": "#stem"}}},
+    {"from": [7.1000000000000005, 30, 7.300000000000001], "to": [8.7, 31, 8.9], "faces": {"down": {"uv": [7, 0, 8.599999999999998, 1], "texture": "#cup"}, "up": {"uv": [7, 0, 8.599999999999998, 1], "texture": "#cup"}, "north": {"uv": [7.000000000000001, 0, 8.6, 1], "texture": "#cup"}, "south": {"uv": [7.000000000000001, 0, 8.6, 1], "texture": "#cup"}, "west": {"uv": [7.0, 0, 8.6, 1], "texture": "#cup"}, "east": {"uv": [7.0, 0, 8.6, 1], "texture": "#cup"}}},
+    {"from": [7.4, 31, 7.6000000000000005], "to": [8.4, 32, 8.6], "faces": {"up": {"uv": [7, 0, 8.0, 1], "texture": "#heart"}, "north": {"uv": [7.0, 0, 8.0, 1], "texture": "#heart"}, "south": {"uv": [7.0, 0, 8.0, 1], "texture": "#heart"}, "west": {"uv": [7.000000000000001, 0, 8.0, 1], "texture": "#heart"}, "east": {"uv": [7.000000000000001, 0, 8.0, 1], "texture": "#heart"}}, "shade": false, "neoforge_data": {"block_light": 15, "sky_light": 15, "ambient_occlusion": false}},
+    {"from": [4.6, 0, 6], "to": [6.0, 25, 7.4], "faces": {"down": {"uv": [7, 15, 8.4, 16], "texture": "#stem", "cullface": "down"}, "north": {"uv": [7.0, 0, 8.4, 16], "texture": "#stem"}, "south": {"uv": [7.0, 0, 8.4, 16], "texture": "#stem"}, "west": {"uv": [7.0, 0, 8.4, 16], "texture": "#stem"}, "east": {"uv": [7.0, 0, 8.4, 16], "texture": "#stem"}}},
+    {"from": [4.5, 25, 5.9], "to": [6.1, 26, 7.5], "faces": {"down": {"uv": [7, 0, 8.6, 1], "texture": "#cup"}, "up": {"uv": [7, 0, 8.6, 1], "texture": "#cup"}, "north": {"uv": [7.0, 0, 8.6, 1], "texture": "#cup"}, "south": {"uv": [7.0, 0, 8.6, 1], "texture": "#cup"}, "west": {"uv": [7.0, 0, 8.6, 1], "texture": "#cup"}, "east": {"uv": [7.0, 0, 8.6, 1], "texture": "#cup"}}},
+    {"from": [4.8, 26, 6.2], "to": [5.8, 27, 7.2], "faces": {"up": {"uv": [7, 0, 8.0, 1], "texture": "#heart"}, "north": {"uv": [7.0, 0, 8.0, 1], "texture": "#heart"}, "south": {"uv": [7.0, 0, 8.0, 1], "texture": "#heart"}, "west": {"uv": [7.0, 0, 8.0, 1], "texture": "#heart"}, "east": {"uv": [7.0, 0, 8.0, 1], "texture": "#heart"}}, "shade": false, "neoforge_data": {"block_light": 15, "sky_light": 15, "ambient_occlusion": false}},
+    {"from": [10.6, 0, 5.4], "to": [12.0, 26, 6.800000000000001], "faces": {"down": {"uv": [7, 15, 8.4, 16], "texture": "#stem", "cullface": "down"}, "north": {"uv": [7.0, 0, 8.4, 16], "texture": "#stem"}, "south": {"uv": [7.0, 0, 8.4, 16], "texture": "#stem"}, "west": {"uv": [7.0, 0, 8.4, 16], "texture": "#stem"}, "east": {"uv": [7.0, 0, 8.4, 16], "texture": "#stem"}}},
+    {"from": [10.5, 26, 5.300000000000001], "to": [12.1, 27, 6.9], "faces": {"down": {"uv": [7, 0, 8.6, 1], "texture": "#cup"}, "up": {"uv": [7, 0, 8.6, 1], "texture": "#cup"}, "north": {"uv": [7.0, 0, 8.6, 1], "texture": "#cup"}, "south": {"uv": [7.0, 0, 8.6, 1], "texture": "#cup"}, "west": {"uv": [7.0, 0, 8.6, 1], "texture": "#cup"}, "east": {"uv": [7.0, 0, 8.6, 1], "texture": "#cup"}}},
+    {"from": [10.799999999999999, 27, 5.6000000000000005], "to": [11.799999999999999, 28, 6.6000000000000005], "faces": {"up": {"uv": [7, 0, 8.0, 1], "texture": "#heart"}, "north": {"uv": [7.0, 0, 8.0, 1], "texture": "#heart"}, "south": {"uv": [7.0, 0, 8.0, 1], "texture": "#heart"}, "west": {"uv": [7.0, 0, 8.0, 1], "texture": "#heart"}, "east": {"uv": [7.0, 0, 8.0, 1], "texture": "#heart"}}, "shade": false, "neoforge_data": {"block_light": 15, "sky_light": 15, "ambient_occlusion": false}},
+    {"from": [9.4, 0, 10.6], "to": [10.8, 23, 12.0], "faces": {"down": {"uv": [7, 15, 8.4, 16], "texture": "#stem", "cullface": "down"}, "north": {"uv": [7.0, 0, 8.4, 16], "texture": "#stem"}, "south": {"uv": [7.0, 0, 8.4, 16], "texture": "#stem"}, "west": {"uv": [7.0, 0, 8.4, 16], "texture": "#stem"}, "east": {"uv": [7.0, 0, 8.4, 16], "texture": "#stem"}}},
+    {"from": [9.3, 23, 10.5], "to": [10.9, 24, 12.1], "faces": {"down": {"uv": [7, 0, 8.6, 1], "texture": "#cup"}, "up": {"uv": [7, 0, 8.6, 1], "texture": "#cup"}, "north": {"uv": [7.0, 0, 8.6, 1], "texture": "#cup"}, "south": {"uv": [7.0, 0, 8.6, 1], "texture": "#cup"}, "west": {"uv": [7.0, 0, 8.6, 1], "texture": "#cup"}, "east": {"uv": [7.0, 0, 8.6, 1], "texture": "#cup"}}},
+    {"from": [9.6, 24, 10.799999999999999], "to": [10.6, 25, 11.799999999999999], "faces": {"up": {"uv": [7, 0, 8.0, 1], "texture": "#heart"}, "north": {"uv": [7.0, 0, 8.0, 1], "texture": "#heart"}, "south": {"uv": [7.0, 0, 8.0, 1], "texture": "#heart"}, "west": {"uv": [7.0, 0, 8.0, 1], "texture": "#heart"}, "east": {"uv": [7.0, 0, 8.0, 1], "texture": "#heart"}}, "shade": false, "neoforge_data": {"block_light": 15, "sky_light": 15, "ambient_occlusion": false}},
+    {"from": [5.6, 0, 10.2], "to": [7.0, 21, 11.6], "faces": {"down": {"uv": [7, 15, 8.4, 16], "texture": "#stem", "cullface": "down"}, "north": {"uv": [7.0, 0, 8.4, 16], "texture": "#stem"}, "south": {"uv": [7.0, 0, 8.4, 16], "texture": "#stem"}, "west": {"uv": [7.0, 0, 8.4, 16], "texture": "#stem"}, "east": {"uv": [7.0, 0, 8.4, 16], "texture": "#stem"}}},
+    {"from": [5.5, 21, 10.1], "to": [7.1, 22, 11.7], "faces": {"down": {"uv": [7, 0, 8.6, 1], "texture": "#cup"}, "up": {"uv": [7, 0, 8.6, 1], "texture": "#cup"}, "north": {"uv": [7.0, 0, 8.6, 1], "texture": "#cup"}, "south": {"uv": [7.0, 0, 8.6, 1], "texture": "#cup"}, "west": {"uv": [7.0, 0, 8.6, 1], "texture": "#cup"}, "east": {"uv": [7.0, 0, 8.6, 1], "texture": "#cup"}}},
+    {"from": [5.8, 22, 10.399999999999999], "to": [6.8, 23, 11.399999999999999], "faces": {"up": {"uv": [7, 0, 8.0, 1], "texture": "#heart"}, "north": {"uv": [7.0, 0, 8.0, 1], "texture": "#heart"}, "south": {"uv": [7.0, 0, 8.0, 1], "texture": "#heart"}, "west": {"uv": [7.0, 0, 8.0, 1], "texture": "#heart"}, "east": {"uv": [7.0, 0, 8.0, 1], "texture": "#heart"}}, "shade": false, "neoforge_data": {"block_light": 15, "sky_light": 15, "ambient_occlusion": false}},
+    {"from": [3, 0, 9], "to": [4.4, 16, 10.4], "faces": {"down": {"uv": [7, 15, 8.4, 16], "texture": "#stem", "cullface": "down"}, "up": {"uv": [7, 0, 8.4, 1], "texture": "#stem", "cullface": "up"}, "north": {"uv": [7.0, 0, 8.4, 16], "texture": "#stem"}, "south": {"uv": [7.0, 0, 8.4, 16], "texture": "#stem"}, "west": {"uv": [7.0, 0, 8.4, 16], "texture": "#stem"}, "east": {"uv": [7.0, 0, 8.4, 16], "texture": "#stem"}}},
+    {"from": [12.6, 0, 8.8], "to": [14.0, 17, 10.200000000000001], "faces": {"down": {"uv": [7, 15, 8.4, 16], "texture": "#stem", "cullface": "down"}, "up": {"uv": [7, 0, 8.4, 1], "texture": "#stem"}, "north": {"uv": [7.0, 0, 8.4, 16], "texture": "#stem"}, "south": {"uv": [7.0, 0, 8.4, 16], "texture": "#stem"}, "west": {"uv": [7.0, 0, 8.4, 16], "texture": "#stem"}, "east": {"uv": [7.0, 0, 8.4, 16], "texture": "#stem"}}},
+    {"from": [8.2, 0, 3.6], "to": [9.6, 18, 5.0], "faces": {"down": {"uv": [7, 15, 8.4, 16], "texture": "#stem", "cullface": "down"}, "up": {"uv": [7, 0, 8.4, 1], "texture": "#stem"}, "north": {"uv": [7.0, 0, 8.4, 16], "texture": "#stem"}, "south": {"uv": [7.0, 0, 8.4, 16], "texture": "#stem"}, "west": {"uv": [7.0, 0, 8.4, 16], "texture": "#stem"}, "east": {"uv": [7.0, 0, 8.4, 16], "texture": "#stem"}}},
+    {"from": [7.6, 0, 12.8], "to": [9.0, 14, 14.200000000000001], "faces": {"down": {"uv": [7, 13, 8.4, 14], "texture": "#stem", "cullface": "down"}, "up": {"uv": [7, 0, 8.4, 1], "texture": "#stem"}, "north": {"uv": [7.0, 0, 8.4, 14], "texture": "#stem"}, "south": {"uv": [7.0, 0, 8.4, 14], "texture": "#stem"}, "west": {"uv": [7.0, 0, 8.4, 14], "texture": "#stem"}, "east": {"uv": [7.0, 0, 8.4, 14], "texture": "#stem"}}}
+  ]
+}

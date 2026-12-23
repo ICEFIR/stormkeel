@@ -212,6 +212,8 @@ public final class ShipEntityGameTests {
         ServerShip ship = deck(helper);
         BlockPos hopper = ship.at(3, 1, 3);
         helper.startSequence()
+            // On a busy computer the land aboard may take more than the 20 ticks below until loose things are found in it.
+            .thenWaitUntil(() -> waitForLand(helper, ship))
             .thenExecute(() -> {
                 ship.host.setBlockAndUpdate(hopper, Blocks.HOPPER.defaultBlockState().setValue(HopperBlock.FACING, net.minecraft.core.Direction.DOWN));
                 ship.host.addFreshEntity(new ItemEntity(ship.host, hopper.getX() + 0.5, hopper.getY() + 1.2, hopper.getZ() + 0.5, new ItemStack(Items.COAL, 5)));
