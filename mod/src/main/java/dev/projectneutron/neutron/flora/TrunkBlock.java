@@ -25,6 +25,7 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
+import org.jetbrains.annotations.Nullable;
 
 /**
  * A slim trunk that bends. A piece finds its form from where it is put, and sneaking with an empty hand changes it. A leaning piece ends at the upper edge of its block,
@@ -134,13 +135,14 @@ public class TrunkBlock extends HorizontalDirectionalBlock {
         }
 
         @Override
-        public BlockPlaceContext updatePlacementContext(BlockPlaceContext context) {
+        public @Nullable BlockPlaceContext updatePlacementContext(BlockPlaceContext context) {
             BlockPos clicked = context.replacingClickedOnBlock() ? context.getClickedPos() : context.getClickedPos().relative(context.getClickedFace().getOpposite());
             BlockState state = SubLevelAdapter.getNeighborState(context.getLevel(), clicked, clicked);
             if (state.getBlock() instanceof TrunkBlock && state.getValue(FORM) == Form.LEAN) {
                 Direction way = state.getValue(FACING);
                 if (context.getClickedFace() == Direction.UP || context.getClickedFace() == way) {
-                    return BlockPlaceContext.at(context, clicked.above().relative(way), way.getOpposite());
+                    BlockPlaceContext led = BlockPlaceContext.at(context, clicked.above().relative(way), way.getOpposite());
+                    return led.replacingClickedOnBlock() ? led : null;   // no room there: it would fall back to another place, whatever stands in that
                 }
             }
             return context;

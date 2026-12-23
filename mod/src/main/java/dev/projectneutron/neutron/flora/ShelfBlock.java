@@ -46,7 +46,7 @@ public class ShelfBlock extends Block {
         JOINS.values().forEach(builder::add);
     }
 
-    private static boolean goesOn(BlockState neighbor) {
+    static boolean goesOn(BlockState neighbor) {
         return neighbor.getBlock() instanceof ShelfBlock || neighbor.getBlock() instanceof TrunkBlock;
     }
 

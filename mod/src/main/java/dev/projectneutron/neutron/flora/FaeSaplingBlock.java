@@ -14,6 +14,7 @@ import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelReader;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.BonemealableBlock;
 import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.state.BlockState;
@@ -56,7 +57,7 @@ public class FaeSaplingBlock extends LowFlowerBlock implements BonemealableBlock
 
     private static boolean free(Level level, BlockPos foot, BlockPos at) {
         BlockState there = SubLevelAdapter.getNeighborState(level, foot, at);
-        return !level.isOutsideBuildHeight(at) && (there.isAir() || there.canBeReplaced() && there.getFluidState().isEmpty());
+        return !level.isOutsideBuildHeight(at) && (there.isAir() && !there.is(Blocks.VOID_AIR) || there.canBeReplaced() && there.getFluidState().isEmpty());
     }
 
     /** The blocks of a tree by place, not yet joined. */
@@ -69,12 +70,12 @@ public class FaeSaplingBlock extends LowFlowerBlock implements BonemealableBlock
         return tree;
     }
 
-    /** Puts a tree into the world with its shelves joined. */
+    /** Puts a tree into the world, its shelves joined among themselves and with what already stands beside them. */
     public static void plant(ServerLevel level, Map<BlockPos, BlockState> tree) {
         tree.replaceAll((at, state) -> {
             if (state.getBlock() instanceof ShelfBlock) {
                 for (Direction way : Direction.values()) {
-                    state = state.setValue(ShelfBlock.JOINS.get(way), tree.containsKey(at.relative(way)));
+                    state = state.setValue(ShelfBlock.JOINS.get(way), tree.containsKey(at.relative(way)) || ShelfBlock.goesOn(SubLevelAdapter.getNeighborState(level, at, at.relative(way))));
                 }
             }
             return state;

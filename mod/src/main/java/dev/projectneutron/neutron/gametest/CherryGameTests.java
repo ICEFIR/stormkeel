@@ -10,6 +10,7 @@ import dev.projectneutron.neutron.flora.HangingLanternBlock;
 import dev.projectneutron.neutron.flora.HolderEntity;
 import dev.projectneutron.neutron.flora.PetalCarpetBlock;
 import dev.projectneutron.neutron.flora.ShelfBlock;
+import dev.projectneutron.neutron.flora.TrunkBlock;
 import dev.ryanhcode.sable.api.SubLevelAssemblyHelper;
 import dev.ryanhcode.sable.companion.math.BoundingBox3i;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
@@ -43,7 +44,7 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 @GameTestHolder(Neutron.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class CherryGameTests {
-    private static final BlockPos POS = new BlockPos(2, 2, 2);
+    private static final BlockPos POS = new BlockPos(2, 2, 2), HIGH = new BlockPos(2, 30, 2);   // a tree is wider than the room and must clear its walls
 
     private CherryGameTests() {}
 
@@ -72,7 +73,7 @@ public final class CherryGameTests {
     @GameTest(template = "empty", batch = "cherry_grow", skyAccess = true)
     public static void aSaplingGrowsIntoAWholeTree(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
-        BlockPos foot = helper.absolutePos(POS);
+        BlockPos foot = helper.absolutePos(HIGH);
         ModuleGameTests.whenOver(helper, () -> grown(level, foot).forEach(p -> level.setBlock(p, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS)));
         for (FaeCherry.Kind kind : FaeCherry.kinds().values()) {
             level.setBlockAndUpdate(foot.below(), BuildingBlocks.PEARL.get().defaultBlockState());
@@ -97,7 +98,7 @@ public final class CherryGameTests {
     @GameTest(template = "empty", batch = "cherry_shapes", skyAccess = true)
     public static void everyShapeFitsInEveryTurn(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
-        BlockPos foot = helper.absolutePos(POS);
+        BlockPos foot = helper.absolutePos(HIGH);
         FaeSaplingBlock sapling = FaeCherry.kinds().get("cerisel").sapling().get();
         helper.assertTrue(FaeCherry.shapes().size() == 4, "four shapes, not " + FaeCherry.shapes());
         ModuleGameTests.whenOver(helper, () -> grown(level, foot).forEach(p -> level.setBlock(p, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS)));
@@ -124,6 +125,46 @@ public final class CherryGameTests {
         helper.assertTrue(state.getValue(PipeBlock.EAST) && !state.getValue(PipeBlock.WEST) && !state.getValue(PipeBlock.UP), "a shelf joins other shelves, not stone: " + state);
         helper.setBlock(POS.east(), Blocks.AIR);
         helper.assertFalse(helper.getBlockState(POS).getValue(PipeBlock.EAST), "and closes again when one goes");
+        helper.succeed();
+    }
+
+    /** A new tree beside an old trunk joins it, and the old shelf notices the new one. */
+    @GameTest(template = "empty", batch = "cherry_beside", skyAccess = true)
+    public static void aTreeJoinsWhatStandsBesideIt(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos foot = helper.absolutePos(HIGH);
+        FaeCherry.Kind kind = FaeCherry.kinds().get("cerisel");
+        ModuleGameTests.whenOver(helper, () -> grown(level, foot).forEach(p -> level.setBlock(p, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS)));
+        Map<BlockPos, BlockState> plan = kind.sapling().get().tree("bent", Rotation.NONE, foot);
+        List<BlockPos> outside = plan.keySet().stream().filter(p -> plan.get(p).getBlock() instanceof ShelfBlock).flatMap(p -> Direction.Plane.HORIZONTAL.stream().map(p::relative)).filter(p -> !plan.containsKey(p)).distinct().limit(2).toList();
+        level.setBlockAndUpdate(outside.getFirst(), kind.trunk().get().defaultBlockState());
+        level.setBlockAndUpdate(outside.getLast(), kind.crown().get().defaultBlockState());
+        FaeSaplingBlock.plant(level, plan);
+        joined(helper, level, grown(level, foot));
+        helper.succeed();
+    }
+
+    /** Clicking on a leaning piece puts the next one where it leads, or nowhere. */
+    @GameTest(template = "empty", batch = "cherry")
+    public static void aLeaningTrunkNeverReplacesWhatIsInTheWay(GameTestHelper helper) {
+        TrunkBlock trunk = FaeCherry.kinds().get("cerisel").trunk().get();
+        Player player = helper.makeMockPlayer(GameType.SURVIVAL);
+        player.moveTo(Vec3.atCenterOf(helper.absolutePos(new BlockPos(1, 1, 4))));
+        for (Direction side : List.of(Direction.EAST, Direction.UP)) {
+            for (boolean room : new boolean[] {false, true}) {
+                helper.setBlock(POS, trunk.defaultBlockState().setValue(TrunkBlock.FORM, TrunkBlock.Form.LEAN).setValue(TrunkBlock.FACING, Direction.EAST));
+                helper.setBlock(POS.east(), Blocks.AIR);
+                helper.setBlock(POS.above(), Blocks.STONE);
+                helper.setBlock(POS.above().east(), room ? Blocks.AIR : Blocks.STONE);
+                ItemStack stack = new ItemStack(trunk);
+                player.setItemInHand(InteractionHand.MAIN_HAND, stack);
+                BlockPos at = helper.absolutePos(POS);
+                boolean placed = ((BlockItem) stack.getItem()).place(new BlockPlaceContext(player, InteractionHand.MAIN_HAND, stack, new BlockHitResult(Vec3.atCenterOf(at), side, at, false))).consumesAction();
+                helper.assertTrue(placed == room, "clicked " + side + (room ? " it must be placed" : " it must not be placed"));
+                helper.assertTrue(helper.getBlockState(POS.above()).is(Blocks.STONE), "the stone above must stay");
+                helper.assertTrue(helper.getBlockState(POS.above().east()).is(room ? trunk : Blocks.STONE), "where it leads there must be " + (room ? "the next piece" : "the stone"));
+            }
+        }
         helper.succeed();
     }
 
