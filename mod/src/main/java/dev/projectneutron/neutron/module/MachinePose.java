@@ -26,23 +26,21 @@ public final class MachinePose {
      */
     public static Matrix4f[] of(Machine machine, Map<Integer, Double> given) {
         List<Machine.Part> parts = machine.parts();
-        Matrix4f[] out = new Matrix4f[parts.size()];
+        Matrix4f[] out = new Matrix4f[parts.size()], hung = new Matrix4f[out.length];
         for (int i = 0; i < out.length; i++) {
-            place(machine, given, i, out, 0);
+            place(machine, given, i, out, hung);
         }
         return out;
     }
 
-    private static Matrix4f place(Machine machine, Map<Integer, Double> given, int i, Matrix4f[] out, int depth) {
-        if (out[i] != null) {
-            return out[i];
-        }
-        if (depth > out.length) {
-            throw new IllegalArgumentException(machine.id() + ": " + machine.parts().get(i).name() + " points at what rides on it");
+    /** A part before it is pointed at anything: its hinge is where it stays. {@link Machine#read} has made sure that this comes to an end. */
+    private static Matrix4f hang(Machine machine, Map<Integer, Double> given, int i, Matrix4f[] out, Matrix4f[] hung) {
+        if (hung[i] != null) {
+            return hung[i];
         }
         Machine.Part p = machine.parts().get(i);
         Matrix4f m = p.parent() < 0 ? new Matrix4f().translation(p.hinge())
-            : new Matrix4f(place(machine, given, p.parent(), out, depth + 1)).translate(new Vector3f(p.hinge()).sub(machine.parts().get(p.parent()).hinge()));
+            : new Matrix4f(place(machine, given, p.parent(), out, hung)).translate(new Vector3f(p.hinge()).sub(machine.parts().get(p.parent()).hinge()));
         if (p.axis() != null) {
             double v = value(machine, i, given);
             if (p.slides()) {
@@ -50,8 +48,19 @@ public final class MachinePose {
             } else {
                 m.rotate((float) Math.toRadians(v % 360), p.axis());
             }
-        } else if (p.aim() >= 0) {
-            Vector3f there = place(machine, given, p.aim(), out, depth + 1).transformPosition(new Vector3f(p.aimPlace()).sub(machine.parts().get(p.aim()).hinge()));
+        }
+        return hung[i] = m;
+    }
+
+    private static Matrix4f place(Machine machine, Map<Integer, Double> given, int i, Matrix4f[] out, Matrix4f[] hung) {
+        if (out[i] != null) {
+            return out[i];
+        }
+        Machine.Part p = machine.parts().get(i);
+        Matrix4f m = new Matrix4f(hang(machine, given, i, out, hung));
+        if (p.aim() >= 0) {
+            Matrix4f other = p.atHinge() ? hang(machine, given, p.aim(), out, hung) : place(machine, given, p.aim(), out, hung);
+            Vector3f there = other.transformPosition(new Vector3f(p.aimPlace()).sub(machine.parts().get(p.aim()).hinge()));
             new Matrix4f(m).invertAffine().transformPosition(there);
             Vector3f before = new Vector3f(p.aimPlace()).sub(p.hinge());
             if (there.length() > 1e-3f) {

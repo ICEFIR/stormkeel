@@ -6,8 +6,30 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.google.gson.JsonParseException;
 import dev.projectneutron.neutron.module.Machine;
+import dev.projectneutron.neutron.module.MachineFootEntity;
+import dev.projectneutron.neutron.module.MachinePose;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.function.Predicate;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.packs.PackResources;
+import net.minecraft.server.packs.resources.Resource;
+import net.minecraft.server.packs.resources.ResourceManager;
+import net.minecraft.util.profiling.InactiveProfiler;
+import net.minecraft.world.phys.AABB;
+import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.junit.jupiter.api.Test;
 
@@ -65,10 +87,115 @@ class MachineFacesTest {
         assertEquals(6, faces.shape(faces.machine().part("wheel")).sides().size());
     }
 
+    private static final String CUBE = "o box\nusemtl iron\nv 0 0 0\nv 1 0 0\nv 1 1 0\nvt 0 0\nvt 1 0\nvt 1 1\nf 1/1 2/2 3/3\n", IRON = "newmtl iron\nmap_Kd made:block/iron\n";
+
+    private static void everythingStaysInTheBox(MachineFaces faces, List<Map<Integer, Double>> poses) {
+        Machine machine = faces.machine();
+        for (Direction ahead : Direction.Plane.HORIZONTAL) {
+            Matrix4f frame = MachineFootEntity.frame(ahead, new Vector3f(3, 40, -25), machine.foot());
+            BlockPos foot = new BlockPos(1000, 60, -2000);
+            AABB box = faces.box(foot, frame).inflate(1e-3);
+            for (Map<Integer, Double> pose : poses) {
+                Matrix4f[] places = MachinePose.of(machine, pose);
+                for (int part = 0; part < places.length; part++) {
+                    for (MachineFaces.Face f : faces.of(part)) {
+                        for (int i = 0; i < 12; i += 3) {
+                            Vector3f at = frame.transformPosition(places[part].transformPosition(new Vector3f(f.at()[i], f.at()[i + 1], f.at()[i + 2])));
+                            assertTrue(box.contains(foot.getX() + (double) at.x, foot.getY() + (double) at.y, foot.getZ() + (double) at.z), machine.parts().get(part).name() + " at " + pose + " looking " + ahead);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     @Test
     void nothingEverLeavesTheBoxThatIsLookedFor() throws IOException {
-        assertTrue(engine().reach() >= 9 + 1);
-        assertTrue(engine().reach() < 30);
+        MachineFaces engine = engine();
+        int wheel = engine.machine().part("wheel");
+        everythingStaysInTheBox(engine, IntStream.range(0, 24).mapToObj(k -> Map.of(wheel, 15.0 * k)).toList());
+        assertTrue(engine.reach() < 40);
+        MachineFaces crane = MachineFaces.read("crane", """
+            {"foot": [0, -7, 0], "parts": [
+             {"name": "sledge", "parent": null, "mesh": "box", "hinge": [0, 0, 0], "axis": [1, 0, 0], "slide": [-2, 10]},
+             {"name": "arm", "parent": "sledge", "mesh": "box", "hinge": [10, 0, 0], "axis": [0, 1, 0], "turn": [-180, 180]},
+             {"name": "hook", "parent": "arm", "mesh": "box", "hinge": [15, 0, 0], "axis": [0, 1, 0], "slide": [-6, 0]}]}""", CUBE, IRON);
+        everythingStaysInTheBox(crane, List.of(Map.of(), Map.of(0, 10.0), Map.of(0, -2.0, 1, 180.0), Map.of(0, 10.0, 1, 90.0, 2, -6.0)));
+        assertTrue(crane.reach() > 25);
+    }
+
+    private static void refused(String why, String obj, String mtl) throws IOException {
+        String json = text("engine.json"), said = assertThrows(JsonParseException.class, () -> MachineFaces.read("engine", json, obj, mtl)).getMessage();
+        assertTrue(said.startsWith("engine: ") && said.contains(why), said);
+    }
+
+    @Test
+    void damagedMeshesAreRefusedByName() throws IOException {
+        String obj = text("engine.obj"), mtl = text("engine.mtl");
+        String corner = obj.substring(obj.indexOf("\nv ") + 3).lines().findFirst().orElseThrow().split(" ")[0], tile = obj.substring(obj.indexOf("\nvt ") + 4).lines().findFirst().orElseThrow().split(" ")[0];
+        for (String bad : List.of("NaN", "Infinity", "-1e99")) {
+            refused("is no number", obj.replaceFirst("\nv " + Pattern.quote(corner), "\nv " + bad), mtl);
+            refused("is no number", obj.replaceFirst("\nvt " + Pattern.quote(tile), "\nvt " + bad), mtl);
+            refused("is no number", obj, mtl.replace("Ka 1 1 1", "Ka " + bad + " 1 1"));
+        }
+        refused("not between 0 and 1", obj, mtl.replace("Ka 1 1 1", "Ka 1.2 1 1"));
+        refused("not between 0 and 1", obj, mtl.replace("Ka 1 1 1", "Ka -1 1 1"));
+        refused("has no area", obj + "o more\nusemtl iron\nf 1/1 1/1 1/1\n", mtl);
+        refused("no material wood", obj + "o more\nusemtl wood\nf 1/1 2/2 3/3\n", mtl);
+        refused("Made:block/glass", obj, mtl.replace("made:block/glass", "Made:block/glass"));
+    }
+
+    @Test
+    void aMaterialThatSaysNothingOfLightDoesNotShine() {
+        String json = "{\"foot\": [0, 0, 0], \"parts\": [{\"name\": \"a\", \"parent\": null, \"mesh\": \"box\", \"hinge\": [0, 0, 0]}]}";
+        assertEquals(0, MachineFaces.read("a", json, CUBE, "newmtl lamp\nKa 1 1 1\nmap_Kd made:block/lamp\n" + IRON).of(0).getFirst().light());
+    }
+
+    /** One damaged machine is left out; the others are there. */
+    @Test
+    void aDamagedMachineDoesNotKeepTheOthersAway() throws IOException {
+        Map<ResourceLocation, String> files = new HashMap<>();
+        for (String name : List.of("good", "bad_texture", "bad_rod", "bad_json", "no_mesh")) {
+            for (String end : List.of("json", "obj", "mtl")) {
+                files.put(ResourceLocation.fromNamespaceAndPath("made", "machines/" + name + "." + end), text("engine." + end));
+            }
+        }
+        files.computeIfPresent(ResourceLocation.parse("made:machines/bad_texture.mtl"), (k, t) -> t.replace("made:block/glass", "Made:block/glass"));
+        files.computeIfPresent(ResourceLocation.parse("made:machines/bad_rod.json"), (k, t) -> t.replace("\"aim\": {\"part\": \"wheel\"", "\"aim\": {\"part\": \"rod\""));
+        files.put(ResourceLocation.parse("made:machines/bad_json.json"), "[1, 2");
+        files.remove(ResourceLocation.parse("made:machines/no_mesh.obj"));
+        ResourceManager packs = new ResourceManager() {
+            @Override
+            public Set<String> getNamespaces() {
+                return Set.of("made");
+            }
+
+            @Override
+            public Optional<Resource> getResource(ResourceLocation at) {
+                return Optional.ofNullable(files.get(at)).map(t -> new Resource(null, () -> new ByteArrayInputStream(t.getBytes(StandardCharsets.UTF_8))));
+            }
+
+            @Override
+            public List<Resource> getResourceStack(ResourceLocation at) {
+                return getResource(at).stream().toList();
+            }
+
+            @Override
+            public Map<ResourceLocation, Resource> listResources(String path, Predicate<ResourceLocation> wanted) {
+                return files.keySet().stream().filter(wanted).collect(Collectors.toMap(at -> at, at -> getResource(at).orElseThrow()));
+            }
+
+            @Override
+            public Map<ResourceLocation, List<Resource>> listResourceStacks(String path, Predicate<ResourceLocation> wanted) {
+                return Map.of();
+            }
+
+            @Override
+            public Stream<PackResources> listPacks() {
+                return Stream.empty();
+            }
+        };
+        assertEquals(Set.of(ResourceLocation.parse("made:good")), new MachineModels().prepare(packs, InactiveProfiler.INSTANCE).keySet());
     }
 
     @Test

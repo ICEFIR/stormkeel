@@ -14,6 +14,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.function.Consumer;
 import org.joml.Matrix4f;
+import org.joml.Vector3f;
 import org.junit.jupiter.api.Test;
 
 /** An invented engine, written by `scripts/machine_fixture.py`, stands here as the Python model has it. */
@@ -56,6 +57,49 @@ class MachineTest {
         assertEquals(MachinePose.value(machine, head, Map.of(wheel, 140.0)), MachinePose.value(machine, head, Map.of(wheel, 140.0 + 360 * 1000)), 1e-3);
     }
 
+    private static double follows(String corners, double led) throws IOException {
+        JsonObject json = engine();
+        json.getAsJsonObject("geared").add("head", JsonParser.parseString("[\"wheel\", " + corners + "]"));
+        Machine machine = Machine.read("engine", json);
+        return machine.geared().get(machine.part("head")).of(led);
+    }
+
+    /** As `Follower` in `sequence.py` has it. */
+    @Test
+    void onlyAListThatGoesOnceRoundAndEndsAsItBeganBeginsAgain() throws IOException {
+        for (double led : new double[] {360, 361, 5000}) {
+            assertEquals(2, follows("[[0, 0], [360, 2]]", led), 1e-9);
+            assertEquals(0, follows("[[0, 0], [360, 2]]", -led), 1e-9);
+        }
+        String two = "[[0, 0], [180, 1], [360, 3], [720, 0]]";   // twice round
+        assertEquals(1.5, follows(two, 540), 1e-9);
+        assertEquals(0, follows(two, 720 + 180), 1e-9);
+        assertEquals(0, follows(two, -180), 1e-9);
+        String closed = "[[-123.45679, 0.1], [0, 0], [236.54321, 0.1]]";
+        for (int turn = -3; turn <= 3; turn++) {
+            assertEquals(0, follows(closed, 360 * turn), 1e-9);
+            assertEquals(0.05, follows(closed, 118.271605 + 360 * turn), 1e-9);
+            assertEquals(0.1, follows(closed, 236.54321 + 360 * turn), 1e-6);
+        }
+        assertEquals(0.1, follows("[[-123.4568, 0.1], [0, 0], [236.54321, 0.1]]", 360), 1e-9);   // a hair more than once round
+    }
+
+    /** Two links whose hinges lie on the wheel and on the crosshead: each points at the other's hinge, as in the Python model. */
+    @Test
+    void twoLinksMayPointAtEachOther() throws IOException {
+        JsonObject json = engine();
+        json.getAsJsonArray("parts").add(JsonParser.parseString("{'name': 'back', 'parent': 'wheel', 'mesh': 'rod', 'hinge': [1, 4, 2], 'aim': {'part': 'rod', 'at': [1, 4, -7]}}"));
+        part(json, 3).add("aim", JsonParser.parseString("{'part': 'back', 'at': [1, 4, 2]}"));
+        Machine machine = Machine.read("engine", json), plain = Machine.read("engine", engine());
+        int rod = machine.part("rod"), back = machine.part("back"), wheel = machine.part("wheel");
+        for (double turn : new double[] {0, 35, -90, 215}) {
+            Matrix4f[] places = MachinePose.of(machine, Map.of(wheel, turn)), before = MachinePose.of(plain, Map.of(wheel, turn));
+            assertTrue(places[rod].equals(before[rod], 1e-4f), "the rod at " + turn);
+            Vector3f way = places[rod].getTranslation(new Vector3f()).sub(places[back].getTranslation(new Vector3f())).normalize();
+            assertEquals(1, way.dot(places[back].transformDirection(new Vector3f(0, 0, -1))), 1e-5, "the link back at " + turn);
+        }
+    }
+
     private static void refused(String why, Consumer<JsonObject> damage) throws IOException {
         JsonObject json = engine();
         damage.accept(json);
@@ -78,6 +122,16 @@ class MachineTest {
         refused("from a least to a most", json -> part(json, 1).add("turn", JsonParser.parseString("[5, -5]")));
         refused("follows itself", json -> json.getAsJsonObject("geared").add("wheel", JsonParser.parseString("[\"needle\", 1]")));
         refused("do not rise", json -> json.getAsJsonObject("geared").add("head", JsonParser.parseString("[\"wheel\", [[0, 0], [0, 1]]]")));
+        refused("rod points at what rides on it", json -> part(json, 3).getAsJsonObject("aim").addProperty("part", "rod"));
+        refused("points at what rides on it", json -> {   // each at a place beside the other's hinge
+            json.getAsJsonArray("parts").add(JsonParser.parseString("{'name': 'back', 'parent': 'wheel', 'mesh': 'rod', 'hinge': [1, 4, 2], 'aim': {'part': 'rod', 'at': [1, 5, -7]}}"));
+            part(json, 3).add("aim", JsonParser.parseString("{'part': 'back', 'at': [1, 5, 2]}"));
+        });
+        refused("points at what rides on it", json -> {   // at its own child's hinge
+            json.getAsJsonArray("parts").add(JsonParser.parseString("{'name': 'child', 'parent': 'rod', 'mesh': 'tap', 'hinge': [1, 4, 0]}"));
+            part(json, 3).add("aim", JsonParser.parseString("{'part': 'child', 'at': [1, 4, 0]}"));
+        });
+        refused("is no number", json -> part(json, 1).add("hinge", JsonParser.parseString("[0, 1e300, 0]")));
         refused("does not move", json -> json.getAsJsonObject("geared").add("head", JsonParser.parseString("[\"base\", 1]")));
     }
 }
