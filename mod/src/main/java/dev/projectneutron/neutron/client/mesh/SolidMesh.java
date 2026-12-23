@@ -27,7 +27,7 @@ public final class SolidMesh implements AutoCloseable {
     private final VertexBuffer buffer = new VertexBuffer(VertexBuffer.Usage.STATIC);
 
     /** `faces` writes at least one face, four corners each, in the form of a block: place, colour, texture, light, normal. */
-    public SolidMesh(Consumer<VertexConsumer> faces) {
+    SolidMesh(Consumer<VertexConsumer> faces) {
         BufferBuilder out = new BufferBuilder(MEMORY, VertexFormat.Mode.QUADS, DefaultVertexFormat.BLOCK);
         faces.accept(out);
         buffer.bind();
@@ -36,7 +36,7 @@ public final class SolidMesh implements AutoCloseable {
     }
 
     /** Draws at once, as a block entity's renderer is asked to. */
-    public void draw(PoseStack.Pose pose) {
+    void draw(PoseStack.Pose pose) {
         RenderType layer = RenderType.solid();
         layer.setupRenderState();
         buffer.bind();
@@ -51,7 +51,7 @@ public final class SolidMesh implements AutoCloseable {
     }
 
     /** The form in which corners are made in this frame. It belongs to what a kept mesh looks like: switching shaders changes it. */
-    public static VertexFormat format() {
+    static VertexFormat format() {
         return format;
     }
 
