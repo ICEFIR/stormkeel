@@ -62,6 +62,7 @@ class FaeFloraTest(unittest.TestCase):
             self.assertIn(f'"{shape}"', java)
         for plant in fae_flora.PLANTS:
             self.assertIn(plant.stands, (*fae_flora.GROUNDS, "wall", "ceiling", ""))
+            self.assertEqual(plant.grows > 0, plant.shape == "crystal", f"{plant.id}: a crop, and only a crop, says how fast it grows")
             shown = {ref for ref in json.dumps(fae_flora.BLOCKSTATES[plant.shape](plant)).split('"') if ref.startswith("neutron:block/")}
             self.assertEqual(shown, {f"neutron:block/{name}" for name in fae_flora.models(plant)}, plant.id)
         self.assertEqual([p.id for p in fae_flora.PLANTS if p.colour == "crimson"], ["alorrose"], "crimson is the Queen's alone")
