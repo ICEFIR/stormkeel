@@ -3,6 +3,7 @@ package dev.projectneutron.neutron;
 import com.mojang.logging.LogUtils;
 import dev.projectneutron.neutron.block.NeutronBlocks;
 import dev.projectneutron.neutron.block.OrnamentBlock;
+import dev.projectneutron.neutron.block.StillWater;
 import dev.projectneutron.neutron.block.line.LineMovement;
 import dev.projectneutron.neutron.command.NeutronCommands;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
@@ -69,6 +70,7 @@ public final class NeutronMod {
         NeoForge.EVENT_BUS.addListener(simManager::onServerStopped);
         NeoForge.EVENT_BUS.addListener(NeutronCommands::onRegisterCommands);
         NeoForge.EVENT_BUS.addListener(BodyWork::onLevelTick);
+        NeoForge.EVENT_BUS.addListener(StillWater::onFall);
         NeoForge.EVENT_BUS.addListener((BlockEvent.NeighborNotifyEvent event) -> {
             if (event.getLevel() instanceof ServerLevel level) {
                 Plates.changed(level, event.getPos(), event.getState());

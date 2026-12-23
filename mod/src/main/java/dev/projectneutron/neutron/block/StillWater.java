@@ -16,6 +16,7 @@ import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import net.neoforged.neoforge.common.SoundActions;
+import net.neoforged.neoforge.event.entity.living.LivingFallEvent;
 import net.neoforged.neoforge.fluids.FluidType;
 
 /**
@@ -28,6 +29,13 @@ public final class StillWater extends Fluid {
     static FluidType type() {
         return new FluidType(FluidType.Properties.create().descriptionId("block.neutron.still_water").fallDistanceModifier(0).canExtinguish(true).supportsBoating(true).canHydrate(true)
             .sound(SoundActions.BUCKET_FILL, SoundEvents.BUCKET_FILL).sound(SoundActions.BUCKET_EMPTY, SoundEvents.BUCKET_EMPTY));
+    }
+
+    /** Whoever lands in a pond is not hurt. The game does this for water; in a mod's liquid it lessens the fall a tick after one is in, and a shallow pond has a floor before that. */
+    public static void onFall(LivingFallEvent event) {
+        if (event.getEntity().isInFluidType(NeutronBlocks.STILL_WATER_TYPE.get())) {
+            event.setDistance(0);
+        }
     }
 
     @Override

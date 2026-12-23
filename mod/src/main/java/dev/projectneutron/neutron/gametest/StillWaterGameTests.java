@@ -1,5 +1,6 @@
 package dev.projectneutron.neutron.gametest;
 
+import com.mojang.authlib.GameProfile;
 import dev.projectneutron.neutron.NeutronMod;
 import dev.projectneutron.neutron.block.NeutronBlocks;
 import dev.projectneutron.neutron.block.StillWaterBlock;
@@ -11,6 +12,7 @@ import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
@@ -24,7 +26,6 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ClipContext;
-import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.Rotation;
@@ -32,6 +33,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.common.util.FakePlayerFactory;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
@@ -98,7 +100,7 @@ public final class StillWaterGameTests {
     }
 
     private static Player player(GameTestHelper helper, BlockPos over, Item held, float yaw) {
-        Player player = helper.makeMockPlayer(GameType.SURVIVAL);
+        Player player = FakePlayerFactory.get(helper.getLevel(), new GameProfile(UUID.randomUUID(), "[pond]"));   // the game counts what a bucket does, for real players only
         Vec3 feet = helper.absoluteVec(Vec3.atBottomCenterOf(over));
         player.moveTo(feet.x, feet.y, feet.z, yaw, 90);
         player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(held));
@@ -161,12 +163,14 @@ public final class StillWaterGameTests {
     public static void aPondPutsOutFireAndBreaksAFall(GameTestHelper helper) {
         BlockPos corner = new BlockPos(1, 20, 1);
         basin(helper, corner);
-        Pig pig = helper.spawn(EntityType.PIG, corner.offset(2, 14, 2));
+        Pig pig = helper.spawn(EntityType.PIG, corner.offset(2, 14, 2)), dry = helper.spawn(EntityType.PIG, corner.offset(9, 13, 2));
+        helper.setBlock(corner.offset(9, 0, 2), Blocks.STONE);
         pig.igniteForSeconds(30);
         helper.startSequence().thenExecuteAfter(LONG, () -> {
             helper.assertTrue(pig.isInFluidType(NeutronBlocks.STILL_WATER_TYPE.get()), "the pig should be in the pond, not at " + helper.relativePos(pig.blockPosition()));
             helper.assertFalse(pig.isOnFire(), "the pond should put out fire");
             helper.assertTrue(pig.isAlive() && pig.getHealth() > pig.getMaxHealth() - 4, "a pond should break a fall of twelve blocks; health is " + pig.getHealth());
+            helper.assertTrue(dry.getHealth() < dry.getMaxHealth(), "the same fall beside the pond should hurt");
         }).thenSucceed();
     }
 
@@ -194,8 +198,15 @@ public final class StillWaterGameTests {
             level.setBlock(home.offset(hole), Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
             ship.put(hole, Blocks.AIR.defaultBlockState());
         }
+        Pig pig = new Pig(EntityType.PIG, level);   // falls into the plain space of the row, which has a floor
+        pig.moveTo(dock.getX() + 2.5, dock.getY() + 9, dock.getZ() + 0.5, 0, 0);
+        level.addFreshEntity(pig);
+        boolean[] wet = {false};
+        helper.onEachTick(() -> wet[0] |= pig.isInFluidType(NeutronBlocks.STILL_WATER_TYPE.get()));
         helper.startSequence().thenExecuteAfter(LONG, () -> {
             whole.run();
+            NeutronMod.LOGGER.info("A pig that fell on a pond aboard: in the water {}, health {}", wet[0], pig.getHealth());
+            pig.discard();
             for (BlockPos at : BlockPos.betweenClosed(home.offset(-2, -3, -2), home.offset(6, 3, 2))) {
                 helper.assertTrue(level.getFluidState(at).isEmpty() || ship.containsKey(at.subtract(home)), "the pond ran to " + at.subtract(home));
             }
