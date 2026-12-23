@@ -10,7 +10,9 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import net.minecraft.world.phys.AABB;
 import org.jetbrains.annotations.Nullable;
+import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
 /**
@@ -19,7 +21,9 @@ import org.joml.Vector3f;
  *
  * <p>All places count from the machine's origin, in blocks, everything at rest. A parent stands before its children in the list.
  */
-public record Machine(String id, Vector3f foot, List<Part> parts, Map<Integer, Follow> geared, Set<String> clear) {
+public record Machine(String id, Vector3f foot, List<Part> parts, Map<Integer, Follow> geared, Set<String> clear, List<List<Box>> boxes) {
+    private static final int MOST_BOXES = 512;
+
     /**
      * @param parent   index of the part that carries it, -1 for the first one
      * @param axis     it turns about this axis or slides along it; null if it stands still on its parent, or is a link
@@ -32,6 +36,9 @@ public record Machine(String id, Vector3f foot, List<Part> parts, Map<Integer, F
             return axis != null && !slides && most - least >= 360;
         }
     }
+
+    /** A solid box of a part at rest, counted from the part's own hinge like its mesh; `tilt` turns it about its middle. */
+    public record Box(AABB box, @Nullable Quaternionf tilt) {}
 
     /** What a part does while another one leads: so many times its value, or a list of corners read at its value, straight in between. */
     public record Follow(int leader, float times, float @Nullable [] at, float @Nullable [] value) {
@@ -95,7 +102,32 @@ public record Machine(String id, Vector3f foot, List<Part> parts, Map<Integer, F
             if (json.has("clear")) {
                 json.getAsJsonArray("clear").forEach(e -> clear.add(e.getAsString()));
             }
-            return new Machine(id, vector(json, "foot"), List.copyOf(parts), Map.copyOf(geared), Set.copyOf(clear));
+            return new Machine(id, vector(json, "foot"), List.copyOf(parts), Map.copyOf(geared), Set.copyOf(clear), boxes(index, parts));
+        }
+
+        /** For each part its boxes; a file without any is a machine that nobody can touch. */
+        private List<List<Box>> boxes(Map<String, Integer> index, List<Part> parts) {
+            List<List<Box>> out = new ArrayList<>();
+            parts.forEach(part -> out.add(new ArrayList<>()));
+            if (json.has("boxes")) {
+                JsonArray rows = json.getAsJsonArray("boxes");
+                check(rows.size() <= MOST_BOXES, "has " + rows.size() + " boxes, more than " + MOST_BOXES);
+                for (JsonElement e : rows) {
+                    JsonObject row = e.getAsJsonObject();
+                    int part = of(index, need(row, "part").getAsString());
+                    Vector3f hinge = parts.get(part).hinge, from = vector(row, "from").sub(hinge), to = vector(row, "to").sub(hinge);
+                    check(from.x < to.x && from.y < to.y && from.z < to.z, "a box of " + parts.get(part).name + " has no room in it");
+                    Quaternionf tilt = null;
+                    if (row.has("tilt")) {
+                        JsonObject by = row.getAsJsonObject("tilt");
+                        Vector3f axis = vector(by, "axis");
+                        check(Math.abs(axis.length() - 1) < 1e-3, "the tilt of a box of " + parts.get(part).name + " is not about an axis one block long");
+                        tilt = new Quaternionf().rotateAxis((float) Math.toRadians(number(need(by, "degrees"))), axis);
+                    }
+                    out.get(part).add(new Box(new AABB(from.x, from.y, from.z, to.x, to.y, to.z), tilt));
+                }
+            }
+            return out.stream().map(List::copyOf).toList();
         }
 
         private Part part(JsonObject row, Map<String, Integer> index, int here) {
