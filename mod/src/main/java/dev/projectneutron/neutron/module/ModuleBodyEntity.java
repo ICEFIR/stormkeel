@@ -5,7 +5,6 @@ import dev.projectneutron.neutron.item.NeutronItems;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.stream.Stream;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
@@ -63,12 +62,20 @@ public final class ModuleBodyEntity extends BlockEntity implements BodyOwner {
     @Override
     public void onLoad() {
         super.onLoad();
-        if (!level.isClientSide) {
+        if (level.isClientSide) {
+            drawAgain(plates.all());   // its other sections may have been drawn before it came
+        } else {
             BodyWork.of(level).lookLater(worldPosition, level.getGameTime());
             if (!plates.isEmpty()) {   // what was saved may not be what stands; not all at once after loading
                 new LevelSite(level).lookAtPlates(worldPosition, 20 + Math.floorMod(worldPosition.hashCode(), 40));
             }
         }
+    }
+
+    /** Every section that a plate reaches into is drawn again. */
+    private void drawAgain(List<Plate> of) {
+        of.stream().flatMap(plate -> plate.fills().keySet().stream()).map(worldPosition::offset).distinct().filter(level::isLoaded)
+            .forEach(at -> level.sendBlockUpdated(at, level.getBlockState(at), level.getBlockState(at), Block.UPDATE_IMMEDIATE));
     }
 
     // --- As the owner of plates ---------------------------------------------------------------------
@@ -146,9 +153,9 @@ public final class ModuleBodyEntity extends BlockEntity implements BodyOwner {
         fills = Fills.load(tag, worldPosition, Lie.of(getBlockState()));
         plates.load(tag, Lie.of(getBlockState()));
         shape = null;
-        if (level != null && level.isClientSide) {   // every section that a plate reaches into is drawn again
-            Stream.concat(before.stream(), plates.all().stream()).flatMap(plate -> plate.fills().keySet().stream()).map(worldPosition::offset).distinct().filter(level::isLoaded)
-                .forEach(at -> level.sendBlockUpdated(at, level.getBlockState(at), level.getBlockState(at), Block.UPDATE_IMMEDIATE));
+        if (level != null && level.isClientSide) {
+            drawAgain(before);
+            drawAgain(plates.all());
         }
     }
 

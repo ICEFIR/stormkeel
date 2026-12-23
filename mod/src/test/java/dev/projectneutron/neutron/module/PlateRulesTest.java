@@ -53,7 +53,7 @@ class PlateRulesTest {
         for (JsonElement each : table.getAsJsonArray("pairs")) {
             JsonObject row = each.getAsJsonObject();
             for (JsonElement thick : row.getAsJsonArray("thick")) {
-                Plate one = plate(1, table.getAsJsonArray("first"), thick.getAsDouble()), two = plate(2, row.getAsJsonArray("second"), thick.getAsDouble());
+                Plate one = plate(1, (row.has("first") ? row : table).getAsJsonArray("first"), thick.getAsDouble()), two = plate(2, row.getAsJsonArray("second"), thick.getAsDouble());
                 boolean wanted = row.get("same_place").getAsBoolean();
                 all.add(() -> assertEquals(wanted, one.cuts(two, 0.06), row.get("name").getAsString() + ", " + thick));
                 all.add(() -> assertEquals(wanted, two.cuts(one, 0.06), row.get("name").getAsString() + ", " + thick + ", the other way round"));

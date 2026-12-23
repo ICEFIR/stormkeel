@@ -18,6 +18,7 @@ DIAGONAL = float(np.hypot(LONGEST, WIDEST))
 THICK = 0.5            # of a plate that names no other; the game has quarters of a block
 SHARP = -0.75          # two plates that turn further from each other than this do not close
 FLAT, PLAY, TOUCH = 1 / 32, 0.03, 0.07        # off a plane, into a block, from what holds it
+JOIN = 2               # so many thicknesses from a common corner two plates may still cut each other
 FINE = 65536           # parts of a block in which the game keeps a corner
 
 
@@ -95,17 +96,28 @@ class Plate:
 
     def cuts(self, other: "Plate", play: float = 2 * PLAY) -> bool:
         """Whether both would be in the same place. Along a common stretch of edge two flat pieces are a seam, however they lean, unless
-        both go the same way from it. With only a corner in common they may cut a little, for the plates between them may still be to come."""
+        both go the same way from it. With only a corner in common they may cut a little close to it, for the plates between them may still
+        be to come; nowhere else."""
         a, b = self, other
-        if {_key(c) for c in a.inner} & {_key(c) for c in b.inner}:
+        common = {_key(c) for c in a.inner} & {_key(c) for c in b.inner}
+        if common:
             a, b = (Plate(p.inner, p.look, thick=p.thick) for p in (a, b))
             meet([a, b])
-            play = max(play, 0.6 * min(a.thick, b.thick))
+        near, wide = JOIN * max(a.thick, b.thick), max(play, 0.6 * min(a.thick, b.thick)) if common else play
         for p in a.solids():
             for q in b.solids():
                 seam = _seam(p[0], q[0])
-                if not seam if seam is not None else _cut(p, *_planes(*q)[::2], np.concatenate(q)[None], play).any():
+                if seam is not None:
+                    if not seam:
+                        return True
+                    continue
+                if _cut(p, *_planes(*q)[::2], np.concatenate(q)[None], wide).any():
                     return True
+                shared = common & {_key(c) for c in p[0]} & {_key(c) for c in q[0]}
+                if shared:
+                    x, y = _beyond(p, shared, near), _beyond(q, shared, near)
+                    if x and y and _cut(x, *_planes(*y)[::2], np.concatenate(y)[None], play).any():
+                        return True
         return False
 
     def area(self) -> float:
@@ -143,6 +155,29 @@ def meet(plates: list[Plate]) -> None:
             far = np.linalg.norm(rise)
             outer.append(c + (rise * 3 * p.thick / far if far > 3 * p.thick else rise))
         p.outer = np.array(outer)
+
+
+def _beyond(solid: tuple[np.ndarray, np.ndarray], corners: set[tuple[int, ...]], near: float) -> tuple[np.ndarray, np.ndarray] | None:
+    """What is left of a flat piece when its tips at these corners are cut off, `near` from each, but never more than half of the way through."""
+    inner, outer = solid
+    for tip in [c for c in inner if _key(c) in corners]:
+        at = [_key(c) for c in inner].index(_key(tip))
+        ways = [inner[at - 1] - tip, inner[(at + 1) % len(inner)] - tip]
+        into = sum(w / np.linalg.norm(w) for w in ways)
+        far = (inner - tip) @ (into / np.linalg.norm(into))
+        far = far - min(near, far.max() / 2)
+        rest = []
+        for i in range(len(inner)):
+            j = (i + 1) % len(inner)
+            if far[i] > 0:
+                rest.append((inner[i], outer[i]))
+            if (far[i] > 0) != (far[j] > 0):
+                t = far[i] / (far[i] - far[j])
+                rest.append((inner[i] + (inner[j] - inner[i]) * t, outer[i] + (outer[j] - outer[i]) * t))
+        if len(rest) < 3:
+            return None
+        inner, outer = (np.array(side) for side in zip(*rest))
+    return inner, outer
 
 
 def _seam(p: np.ndarray, q: np.ndarray) -> bool | None:

@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
+import java.util.Set;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.phys.Vec3;
@@ -73,6 +74,32 @@ class PlateTest {
                 }
             }
             assertEquals(plate.area(), drawn, 0.1, "plate " + plate.id);
+        }
+    }
+
+    /** On a border between sections each face is drawn by one that has a body of the plate in it; else it would be asked by nobody and be missing. */
+    @Test
+    void aFaceOnABorderBelongsToTheFilledSide() {
+        for (int border : new int[] {-32, -16, 0, 16, 48}) {
+            for (Plate plate : List.of(
+                plate(-1, border, 0, 0, border, 0, 4, border, 4, 4, border, 4, 0), plate(-2, border, 0, 4, border, 0, 0, border, 4, 0, border, 4, 4),   // upright on the border, thick to either side
+                plate(-3, 0, 1, border, 4, 1, border, 4, 5, border, 0, 5, border), plate(-4, 4, 1, border, 0, 1, border, 0, 5, border, 4, 5, border),
+                plate(-5, 1, border, 4, 5, border, 4, 5, border, 0, 1, border, 0), plate(-6, 5, border, 4, 1, border, 4, 1, border, 0, 5, border, 0),
+                plate(-7, border - 3, 1, 5, border + 1, 1, 5, border + 1, 4, 1, border - 3, 4, 1))) {
+                Set<BlockPos> bodies = plate.fills().keySet();
+                int faces = 0;
+                for (PlateMesh.Face face : PlateMesh.of(plate, List.of(), false)) {
+                    Vector3d middle = new Vector3d();
+                    for (Vector3d p : face.at()) {
+                        middle.add(p);
+                    }
+                    middle.div(face.at().length);
+                    BlockPos home = PlateMesh.home(bodies, middle, face.normal());
+                    assertTrue(bodies.contains(home) && home.getCenter().distanceTo(new Vec3(middle.x, middle.y, middle.z)) < 1.2, "plate " + plate.id + " at " + border + ": the face at " + middle + " went to " + home);
+                    faces++;
+                }
+                assertTrue(faces > 10, "plate " + plate.id);
+            }
         }
     }
 

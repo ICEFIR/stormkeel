@@ -230,6 +230,11 @@ public final class SubLevelAdapter {
         return pose.transformPositionInverse(world);
     }
 
+    /** Which ship a place belongs to, or null for the ground. A ship that comes to lie where another one was has an id of its own. */
+    public static @Nullable UUID shipAt(Level level, BlockPos levelPos) {
+        return SableCompanion.INSTANCE.getContaining(level, levelPos) instanceof SubLevel subLevel ? subLevel.getUniqueId() : null;
+    }
+
     /** The first block that a player's look meets, on any ship or on the ground; its place is the one Minecraft passes to block callbacks there. */
     public static BlockHitResult look(Player player, Vec3 eye, Vec3 end) {
         return player.level().clip(new ClipContext(eye, end, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player));

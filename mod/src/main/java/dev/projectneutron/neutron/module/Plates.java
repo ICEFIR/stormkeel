@@ -31,6 +31,7 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Vector3d;
@@ -107,9 +108,19 @@ public final class Plates {
         return out;
     }
 
-    /** The plate with this number in a space, or null. */
-    static @Nullable Kept in(Site site, BlockPos from, BlockPos space, int number) {
-        return in(site, from, Set.of(space)).stream().filter(kept -> kept.plate.id == number).findFirst().orElse(null);
+    /** The plate that a space keeps under a number, or null. */
+    static @Nullable Kept kept(Site site, BlockPos from, BlockPos keeper, int number) {
+        return site.keeper(from, keeper) instanceof PlateKeeper home && home.get(number) instanceof Plate plate ? new Kept(keeper, plate.moved(keeper, BlockPos.ZERO)) : null;
+    }
+
+    /** Whether an end of a plate lies on a block, or on another plate. */
+    static boolean holdsAnEnd(Site site, BlockPos from, Plate plate, BlockPos block) {
+        List<AABB> walls = site.wall(from, block).toAabbs().stream().map(box -> box.move(block).inflate(TOUCH)).toList();
+        return IntStream.rangeClosed(1, 2).boxed().flatMap(end -> along(plate, end)).anyMatch(p -> walls.stream().anyMatch(box -> box.contains(p.x, p.y, p.z)));
+    }
+
+    static boolean holdsAnEnd(Plate plate, Plate other) {
+        return leans(plate, 1, other) > 0 || leans(plate, 2, other) > 0;
     }
 
     private static Set<BlockPos> spaces(AABB box) {
@@ -146,19 +157,33 @@ public final class Plates {
         return first;
     }
 
-    /** The plate that a player looks at, if it is in this space; also one that is there alone, whose stepped body is hit a little beside its true side. */
-    static @Nullable Kept aimed(Player player, BlockPos space) {
+    /**
+     * The part of a module that a player hits in a space: the one alone there, or the one whose own cells the look meets first. Where several
+     * have those cells, it is the plate whose true side is seen; if there is none, or the look meets nothing here, nobody can tell: null.
+     */
+    public static @Nullable Part hit(Player player, BlockPos space) {
         Level level = player.level();
         LevelSite site = new LevelSite(level);
-        Set<Kept> here = in(site, space, Set.of(space));
-        if (here.isEmpty()) {
-            return null;
+        Fills fills = site.at(space, space);
+        List<Part> here = fills == null ? List.of() : fills.parts().entrySet().stream().filter(e -> e.getValue().solid() != 0).map(Map.Entry::getKey).toList();
+        if (here.isEmpty() || here.size() == 1 || here.stream().allMatch(part -> part.number() >= 0 && part.owner().equals(here.getFirst().owner()))) {
+            return here.isEmpty() ? null : here.getFirst();   // one owner's alone, and that one knows its parts
         }
         Vec3 eye = player.getEyePosition(), from = SubLevelAdapter.asSeenFrom(level, space, eye), to = SubLevelAdapter.asSeenFrom(level, space, eye.add(player.getLookAngle().scale(REACH)));
-        if (seen(level, space, from, to) instanceof Seen seen && here.contains(seen.kept)) {
-            return seen.kept;
+        Map<Part, Double> met = new HashMap<>();
+        for (Part part : here) {
+            BlockHitResult hit = Fill.shape(fills.of(part).solid()).clip(from, to, space);
+            if (hit != null) {
+                met.put(part, hit.getLocation().distanceTo(from));
+            }
         }
-        return site.at(space, space) instanceof Fills fills && fills.parts().size() == 1 ? here.iterator().next() : null;
+        double first = met.values().stream().mapToDouble(d -> d).min().orElse(0);
+        met.values().removeIf(d -> d > first + 1e-4);
+        if (met.size() < 2) {
+            return met.isEmpty() ? null : met.keySet().iterator().next();
+        }
+        Seen seen = seen(level, space, from, to);
+        return seen != null && met.containsKey(seen.kept.part()) ? seen.kept.part() : null;
     }
 
     // --- Room and hold -------------------------------------------------------------------------------
@@ -486,7 +511,11 @@ public final class Plates {
     }
 
     /** A player breaks a plate, which they must be allowed to do in all of its spaces. */
-    static void breakOne(Player player, Kept kept) {
+    static void breakOne(Player player, Part part) {
+        Kept kept = kept(new LevelSite(player.level()), part.owner(), part.owner(), part.number());
+        if (kept == null) {
+            return;
+        }
         if (kept.plate.fills().keySet().stream().allMatch(at -> player.level().mayInteract(player, at))) {
             takeAway(player.level(), kept, !player.isCreative());
         } else {

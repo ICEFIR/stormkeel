@@ -2,6 +2,10 @@ package dev.projectneutron.neutron.module;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Comparator;
+import java.util.Set;
+import net.minecraft.core.BlockPos;
+import org.jetbrains.annotations.Nullable;
 import org.joml.Vector3d;
 
 /**
@@ -185,5 +189,15 @@ public final class PlateMesh {
         if (normal.isFinite() && normal.lengthSquared() > 0.5 && sum.lengthSquared() > 1e-12) {
             out.add(new Face(at, uv, new Vector3d(normal), skin));
         }
+    }
+
+    /**
+     * The space whose section draws a face: the one just behind it, for a face on a border belongs to the side that is filled. Where the plate
+     * has no body there, as in a tip or inside a block, the nearest one of its own: only sections with a body in them are asked.
+     */
+    public static @Nullable BlockPos home(Set<BlockPos> bodies, Vector3d middle, Vector3d normal) {
+        Vector3d in = new Vector3d(normal).mul(-1e-3).add(middle);
+        BlockPos at = BlockPos.containing(in.x, in.y, in.z);
+        return bodies.contains(at) ? at : bodies.stream().min(Comparator.comparingDouble((BlockPos p) -> p.getCenter().distanceToSqr(in.x, in.y, in.z)).thenComparing(Comparator.naturalOrder())).orElse(null);
     }
 }

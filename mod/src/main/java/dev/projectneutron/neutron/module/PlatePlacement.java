@@ -6,7 +6,6 @@ import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import dev.projectneutron.neutron.item.NeutronItems;
 import io.netty.buffer.ByteBuf;
 import java.util.List;
-import java.util.Objects;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.Registries;
@@ -29,10 +28,11 @@ import org.jetbrains.annotations.Nullable;
 import org.joml.Vector3d;
 
 /**
- * The second click: the space and the side that were clicked, the corners that were chosen and the step of the thickness. To make a plate
- * grow: the space where it was clicked, its number and the next step, without corners. The server asks everything again before it builds.
+ * The second click: the space and the side that were clicked, the corners that were chosen and the step of the thickness. If the click was on
+ * a plate, also that one: the space that keeps it and its number, else 0. Without corners that plate is to grow to this step. The server asks
+ * everything again before it builds; only a free line of sight it does not ask for, as the game does not for blocks.
  */
-public record PlatePlacement(BlockPos at, Direction side, Vector3d[] corners, int step, int old) implements CustomPacketPayload {
+public record PlatePlacement(BlockPos at, Direction side, Vector3d[] corners, int step, BlockPos keeper, int number) implements CustomPacketPayload {
     /** Blocks whose picture a plate can have; the one in the other hand is taken. */
     public static final TagKey<Block> MATERIALS = TagKey.create(Registries.BLOCK, ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, "plate_materials"));
     /** So far from the eye a corner may be. */
@@ -41,24 +41,26 @@ public record PlatePlacement(BlockPos at, Direction side, Vector3d[] corners, in
 
     public static final Type<PlatePlacement> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, "plate_placement"));
     public static final StreamCodec<ByteBuf, PlatePlacement> CODEC = StreamCodec.of((buf, plate) -> {
-        buf.writeLong(plate.at.asLong()).writeByte(plate.side.get3DDataValue()).writeByte(plate.step).writeInt(plate.old).writeByte(plate.corners.length);
+        buf.writeLong(plate.at.asLong()).writeByte(plate.side.get3DDataValue()).writeByte(plate.step).writeLong(plate.keeper.asLong()).writeInt(plate.number).writeByte(plate.corners.length);
         for (Vector3d c : plate.corners) {
             buf.writeDouble(c.x).writeDouble(c.y).writeDouble(c.z);
         }
     }, buf -> {
         BlockPos at = BlockPos.of(buf.readLong());
         Direction side = Direction.from3DDataValue(buf.readByte());
-        int step = Math.clamp(buf.readByte(), 0, Plate.STEPS.length - 1), old = buf.readInt();
+        int step = Math.clamp(buf.readByte(), 0, Plate.STEPS.length - 1);
+        BlockPos keeper = BlockPos.of(buf.readLong());
+        int number = buf.readInt();
         Vector3d[] corners = new Vector3d[Math.clamp(buf.readByte(), 0, 4)];
         for (int i = 0; i < corners.length; i++) {
             corners[i] = new Vector3d(buf.readDouble(), buf.readDouble(), buf.readDouble());
         }
-        return new PlatePlacement(at, side, corners, step, old);
+        return new PlatePlacement(at, side, corners, step, keeper, number);
     });
 
     /** For a plate that stands to become one step thicker. */
-    public static PlatePlacement growth(BlockPos at, Direction side, Plate plate) {
-        return new PlatePlacement(at, side, NONE, plate.step() + 1, plate.id);
+    public static PlatePlacement growth(BlockPos at, Direction side, Plates.Kept kept) {
+        return new PlatePlacement(at, side, NONE, kept.plate().step() + 1, kept.keeper(), kept.plate().id);
     }
 
     @Override
@@ -112,17 +114,21 @@ public record PlatePlacement(BlockPos at, Direction side, Vector3d[] corners, in
         Level level = player.level();
         LevelSite site = new LevelSite(level);
         double reach = Plates.REACH + 1;   // the server is a moment behind
-        if (!level.isLoaded(at) || site.state(at, at).isAir() || new AABB(at).distanceToSqr(SubLevelAdapter.asSeenFrom(level, at, player.getEyePosition())) > reach * reach) {
+        Vec3 eye = level.isLoaded(at) ? SubLevelAdapter.asSeenFrom(level, at, player.getEyePosition()) : null;
+        if (eye == null || site.state(at, at).isAir() || new AABB(at).distanceToSqr(eye) > reach * reach) {
             return Plates.Refusal.of("too_far");
+        }
+        Plates.Kept clicked = number == 0 ? null : Plates.kept(site, at, keeper, number);
+        if (number != 0 && (clicked == null || clicked.plate().around().distanceToSqr(eye) > reach * reach)) {
+            return Plates.Refusal.of("gone");
         }
         if (Wing.busy(site) instanceof Wing.Refusal busy) {
             return new Plates.Refusal(busy.why(), null);
         }
-        Plates.Kept grows = null;
+        Plates.Kept grows = corners.length == 0 ? clicked : null;
         Plate plate;
-        if (old != 0) {
-            grows = Plates.in(site, at, at, old);
-            if (grows == null || step != grows.plate().step() + 1) {
+        if (grows != null) {
+            if (step != grows.plate().step() + 1) {
                 return Plates.Refusal.of("no_thinner");
             }
             plate = grows.plate().thicker(step);
@@ -135,8 +141,8 @@ public record PlatePlacement(BlockPos at, Direction side, Vector3d[] corners, in
         if (refusal != null) {
             return refusal;
         }
-        if (old == 0 && !plate.around().inflate(Plates.WIDEST).intersects(new AABB(at))) {
-            return Plates.Refusal.of("too_far");   // not where the click was
+        if (grows == null && !(clicked != null ? Plates.holdsAnEnd(plate, clicked.plate()) : Plates.holdsAnEnd(site, at, plate, at))) {
+            return Plates.Refusal.of("elsewhere");
         }
         List<BlockSnapshot> before = plate.fills().keySet().stream().filter(space -> site.at(at, space) != null).map(space -> BlockSnapshot.create(level.dimension(), level, space)).toList();
         refusal = Plates.set(site, at, plate, grows);
@@ -145,7 +151,7 @@ public record PlatePlacement(BlockPos at, Direction side, Vector3d[] corners, in
         }
         if (EventHooks.onMultiBlockPlace(player, before, side)) {   // another mod protects one of the spaces
             if (grows == null) {
-                before.stream().map(space -> Plates.in(site, at, space.getPos(), plate.id)).filter(Objects::nonNull).findFirst().ifPresent(kept -> Plates.takeAway(level, kept, false));
+                before.stream().filter(space -> Plates.kept(site, at, space.getPos(), plate.id) != null).findFirst().ifPresent(space -> Plates.takeAway(level, new Plates.Kept(space.getPos(), plate), false));
             } else {
                 Plates.set(site, at, grows.plate(), new Plates.Kept(grows.keeper(), plate));
             }

@@ -193,11 +193,11 @@ public final class PlateGameTests {
 
     /** What a client sends when it clicks on the upper block. */
     private static PlatePlacement click(BlockPos at, Vector3d[] corners, int step) {
-        return new PlatePlacement(at.offset(0, 3, 0), Direction.UP, corners, step, 0);
+        return new PlatePlacement(at.offset(0, 3, 0), Direction.UP, corners, step, BlockPos.ZERO, 0);
     }
 
     private static PlatePlacement grow(Plates.Kept kept, int step, int id) {
-        return new PlatePlacement(kept.keeper(), Direction.UP, new Vector3d[0], step, id);
+        return new PlatePlacement(kept.keeper(), Direction.UP, new Vector3d[0], step, kept.keeper(), id);
     }
 
     private static int has(Player player) {
@@ -229,11 +229,12 @@ public final class PlateGameTests {
         good.handle(player);
         helper.assertTrue(bodies(level, at).isEmpty() && has(player) == 64, "not from ninety blocks away");
         player.moveTo(at.getX(), at.getY() + 5, at.getZ() + 9);
-        new PlatePlacement(at.offset(0, 6, 0), Direction.UP, ramp(at), Plate.NORMAL, 0).handle(player);
+        new PlatePlacement(at.offset(0, 6, 0), Direction.UP, ramp(at), Plate.NORMAL, BlockPos.ZERO, 0).handle(player);
         helper.assertTrue(bodies(level, at).isEmpty() && has(player) == 64, "nobody can click on air");
-        stone(level, at.offset(0, 0, 20));
-        new PlatePlacement(at.offset(0, 0, 20), Direction.UP, ramp(at), Plate.NORMAL, 0).handle(player);
-        helper.assertTrue(bodies(level, at).isEmpty() && has(player) == 64, "the click was somewhere else");
+        BlockPos beside = at.offset(6, 0, 4);   // a block close by, that has nothing to do with it
+        stone(level, beside);
+        new PlatePlacement(beside, Direction.UP, ramp(at), Plate.NORMAL, BlockPos.ZERO, 0).handle(player);
+        helper.assertTrue(bodies(level, at).isEmpty() && has(player) == 64, "the click was on another block");
         good.handle(player);
         stands(helper, at, null, 0.5, player, 44, "20 of 64 are used");
         Plates.Kept kept = all(level, at).getFirst();
@@ -242,14 +243,21 @@ public final class PlateGameTests {
         grow(kept, 1, id).handle(player);
         grow(kept, 3, id).handle(player);
         grow(kept, 2, id + 1).handle(player);
-        new PlatePlacement(at.offset(0, 3, 0), Direction.UP, new Vector3d[0], 2, id).handle(player);
-        new PlatePlacement(at.offset(0, 3, 0), Direction.UP, new Vector3d[0], 1, 0).handle(player);
+        BlockPos other = bodies(level, at).stream().map(ModuleBodyEntity::getBlockPos).filter(p -> !p.equals(kept.keeper())).findFirst().orElseThrow();
+        new PlatePlacement(kept.keeper(), Direction.UP, new Vector3d[0], 2, other, id).handle(player);
+        new PlatePlacement(at.offset(0, 3, 0), Direction.UP, new Vector3d[0], 1, BlockPos.ZERO, 0).handle(player);
+        new PlatePlacement(at.offset(0, 3, 0), Direction.UP, at(at, 0, 4, 1, 4, 4, 1, 4, 4, -3, 0, 4, -3), 1, kept.keeper(), id + 1).handle(player);
         for (double broken : new double[] {Double.NaN, Double.POSITIVE_INFINITY, 1e300}) {
             click(at, at(at, 0, 1, 5, broken, 1, 5, 4, 4, 1, 0, 4, 1), 1).handle(player);
         }
-        stands(helper, at, kept, 0.5, player, 44, "the same again, no step, two steps, another number, the wrong space, no corners and damaged ones change nothing");
+        stands(helper, at, kept, 0.5, player, 44, "the same again, no step, two steps, another number, the wrong keeper, no corners, a click on a plate that is not there and damaged corners change nothing");
         grow(kept, 2, id).handle(player);
         stands(helper, at, kept, 0.75, player, 34, "a step for 10");
+        stone(level, at.offset(0, 3, -4));
+        new PlatePlacement(kept.keeper(), Direction.UP, at(at, 0, 4, 1, 1, 4, 1, 1, 4, -3, 0, 4, -3), 1, kept.keeper(), id).handle(player);
+        helper.assertTrue(all(level, at).size() == 2 && has(player) == 26, "a deck set by a click on the plate it leans on: " + all(level, at).size() + " plates, " + has(player) + " items");
+        Plates.takeAway(level, all(level, at).stream().filter(k -> !k.equals(kept)).findFirst().orElseThrow(), false);
+        player.getInventory().add(new ItemStack(NeutronItems.ARMOR_PLATE.get(), 8));
         grow(kept, 3, id).handle(player);
         stands(helper, at, kept, 1, player, 24, "another");
         grow(kept, 3, id).handle(player);
@@ -425,6 +433,36 @@ public final class PlateGameTests {
             helper.assertTrue(level.getBlockState(hold).isAir() && all(level, at).isEmpty() && bodies(level, at).isEmpty(), "blown up: " + level.getBlockState(hold));
             clear(level, at);
         }).thenSucceed();
+    }
+
+    /** With another module in the same space, a hit counts for the one whose own cells it meets, and for nobody where that is not clear. */
+    @GameTest(template = "empty", batch = "plate_beside_module")
+    public static void aHitBesideAnotherModuleFindsItsOwner(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos at = place(helper);
+        ends(level, at);
+        built(helper, set(level, ramp(at)), "a plate");
+        ModuleBodyEntity body = bodies(level, at).stream().filter(b -> b.getBlockPos().equals(at.offset(1, 2, 3))).findFirst().orElseThrow();
+        BlockPos space = body.getBlockPos();
+        Part plate = body.fills().parts().keySet().iterator().next(), wing = new Part(at.offset(0, 3, 0), 1);
+        long low = 0xF;   // a strip along the lowest northern edge, under the plate
+        helper.assertTrue((body.fills().of(plate).solid() & low) == 0 && new LevelSite(level).put(space, wing, Fill.of(low), Set.of()), "there is room under the plate");
+        Player player = helper.makeMockPlayer(GameType.SURVIVAL);
+        record Look(Vec3 from, Vec3 to, Part wanted, String what) {}
+        Vec3 corner = Vec3.atLowerCornerOf(space);
+        for (Look look : List.of(
+            new Look(corner.add(0.5, 6, 4), corner.add(0.5, 0.6, 0.5), plate, "from above on the plate"),
+            new Look(corner.add(0.5, -3, -1.5), corner.add(0.5, 0.1, 0.12), wing, "from below on the other"),
+            new Look(corner.add(0.5, 6, 4), corner.add(0.5, 30, 4), null, "at the sky"))) {
+            player.moveTo(look.from.x, look.from.y - player.getEyeHeight(), look.from.z);
+            player.lookAt(EntityAnchorArgument.Anchor.EYES, look.to);
+            Part hit = Plates.hit(player, space);
+            helper.assertTrue(java.util.Objects.equals(hit, look.wanted), look.what + ": hit " + hit + ", wanted " + look.wanted);
+        }
+        level.getBlockState(space).onDestroyedByPlayer(level, space, player, true, Fluids.EMPTY.defaultFluidState());
+        helper.assertTrue(all(level, at).size() == 1 && body.fills().of(wing) != null, "a look at the sky breaks neither");
+        clear(level, at);
+        helper.succeed();
     }
 
     /** Ten plates in a row that lose all blocks but the first, and a ring that leads to no block: none of them holds another up. */

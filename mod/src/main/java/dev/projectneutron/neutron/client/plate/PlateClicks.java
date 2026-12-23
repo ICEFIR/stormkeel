@@ -9,13 +9,14 @@ import dev.projectneutron.neutron.module.PlateSpan;
 import dev.projectneutron.neutron.module.PlateSpan.Kind;
 import dev.projectneutron.neutron.module.PlateSpan.Snap;
 import dev.projectneutron.neutron.module.Plates;
+import java.util.Objects;
+import java.util.UUID;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
@@ -34,8 +35,13 @@ import org.joml.Vector3d;
  * Sprint and use on a plate that stands makes it one step thicker.
  */
 public final class PlateClicks {
-    /** The space that was clicked first, and in which world: both points belong to the same ship. */
-    private record Start(ResourceKey<Level> world, BlockPos at) {}
+    /** The space that was clicked first, in which world and on which ship, if any: both points belong to the same one. */
+    private record Start(Level world, BlockPos at, @Nullable UUID ship) {
+        /** Not after joining another world, nor when another ship lies where the first one was. */
+        boolean stillThere(@Nullable Level now) {
+            return now == world && Objects.equals(ship, SubLevelAdapter.shipAt(world, at));
+        }
+    }
 
     private static @Nullable Start start;
     private static @Nullable Snap from;
@@ -156,7 +162,7 @@ public final class PlateClicks {
             return;
         }
         if (from == null && pending == null) {
-            start = new Start(player.level().dimension(), aim.at());
+            start = new Start(player.level(), aim.at(), SubLevelAdapter.shipAt(player.level(), aim.at()));
         } else if (SubLevelAdapter.getNeighborState(player.level(), start.at(), aim.at()).is(Blocks.VOID_AIR)) {
             say(player, Component.translatable("neutron.plate.other_ship").withStyle(ChatFormatting.RED));
             return;
@@ -185,9 +191,8 @@ public final class PlateClicks {
         }
         Plates.Refusal refusal = PlatePlacement.refusal(player, aim.at(), new Plate(-1, corners, Plate.STEPS[step], PlatePlacement.material(player)), null);
         if (refusal == null) {
-            PacketDistributor.sendToServer(new PlatePlacement(aim.at(), aim.side(), corners, step, 0));
-            from = null;
-            pending = null;
+            PacketDistributor.sendToServer(new PlatePlacement(aim.at(), aim.side(), corners, step, aim.plate() == null ? BlockPos.ZERO : aim.plate().keeper(), aim.plate() == null ? 0 : aim.plate().plate().id));
+            forget();
         } else {
             pending = half;   // refused: what was chosen so far stays
             say(player, refusal.why().copy().withStyle(ChatFormatting.RED));
@@ -204,7 +209,7 @@ public final class PlateClicks {
         Plate thicker = kept.plate().thicker(next);
         Plates.Refusal refusal = PlatePlacement.refusal(player, aim.at(), thicker, kept);
         if (refusal == null) {
-            PacketDistributor.sendToServer(PlatePlacement.growth(aim.at(), aim.side(), kept.plate()));
+            PacketDistributor.sendToServer(PlatePlacement.growth(aim.at(), aim.side(), kept));
             say(player, thickness(next));
         } else {
             say(player, refusal.why().copy().withStyle(ChatFormatting.RED));
@@ -215,8 +220,13 @@ public final class PlateClicks {
         if (from != null || pending != null) {
             say(Minecraft.getInstance().player, Component.translatable("neutron.plate.cancelled"));
         }
+        forget();
+    }
+
+    private static void forget() {
         from = null;
         pending = null;
+        start = null;   // holds on to a world
     }
 
     public static void wheel(InputEvent.MouseScrollingEvent event) {
@@ -243,10 +253,9 @@ public final class PlateClicks {
         }
         Minecraft mc = Minecraft.getInstance();
         Vector3d at = (from != null ? from : pending).at();
-        if (mc.player == null || mc.level == null || !mc.level.dimension().equals(start.world()) || !mc.player.getMainHandItem().is(NeutronItems.ARMOR_PLATE.get())
+        if (mc.player == null || !start.stillThere(mc.level) || !mc.player.getMainHandItem().is(NeutronItems.ARMOR_PLATE.get())
             || SubLevelAdapter.asSeenFrom(mc.level, start.at(), mc.player.getEyePosition()).distanceToSqr(at.x, at.y, at.z) > PlatePlacement.FAR * PlatePlacement.FAR) {
-            from = null;
-            pending = null;
+            forget();
         }
     }
 

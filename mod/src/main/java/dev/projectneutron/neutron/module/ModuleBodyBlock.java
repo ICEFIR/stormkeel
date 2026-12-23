@@ -151,11 +151,12 @@ public final class ModuleBodyBlock extends BaseEntityBlock implements IWrenchabl
         if (level.isClientSide) {
             return false;
         }
-        Plates.Kept plate = Plates.aimed(player, pos);   // of several in one space only the one that is looked at
-        if (plate != null) {
-            Plates.breakOne(player, plate);
-        } else {   // where the look meets no plate for certain, none breaks
-            owners.stream().filter(owner -> !(owner instanceof ModuleBodyEntity)).findFirst().ifPresent(owner -> owner.bodyBroken(pos, !player.isCreative()));
+        LevelSite site = new LevelSite(level);
+        Part part = Plates.hit(player, pos);   // of several in one space only the one that is looked at; if that is not clear, none
+        if (part != null && part.number() < 0) {
+            Plates.breakOne(player, part);
+        } else if (part != null && site.owner(pos, part) instanceof BodyOwner owner) {
+            owner.bodyBroken(pos, !player.isCreative());
         }
         return false;
     }

@@ -7,7 +7,11 @@ import dev.projectneutron.neutron.block.NeutronBlocks;
 import dev.projectneutron.neutron.module.Plate;
 import dev.projectneutron.neutron.module.PlateMesh;
 import dev.projectneutron.neutron.module.Plates;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.LightTexture;
@@ -36,15 +40,17 @@ public final class PlateLook {
         }
         AABB room = new AABB(origin.getX(), origin.getY(), origin.getZ(), origin.getX() + 16, origin.getY() + 16, origin.getZ() + 16);
         List<Plate> here = Plates.near(level, room.deflate(0.01)).stream().map(Plates.Kept::plate).toList();
+        Map<Plate, Set<BlockPos>> bodies = new HashMap<>();   // asked here, for other threads draw
+        here.forEach(plate -> bodies.put(plate, plate.fills().keySet().stream().filter(at -> !level.isLoaded(at) || level.getBlockState(at).is(NeutronBlocks.MODULE_BODY.get())).collect(Collectors.toSet())));
         if (!here.isEmpty()) {
             event.addRenderer(context -> {
                 VertexConsumer out = context.getOrCreateChunkBuffer(RenderType.solid());
-                here.forEach(plate -> draw(plate, here, room, context.getRegion(), context.getPoseStack(), out));
+                here.forEach(plate -> draw(plate, here, bodies.get(plate), room, context.getRegion(), context.getPoseStack(), out));
             });
         }
     }
 
-    private static void draw(Plate plate, List<Plate> others, AABB room, BlockAndTintGetter level, PoseStack pose, VertexConsumer out) {
+    private static void draw(Plate plate, List<Plate> others, Set<BlockPos> bodies, AABB room, BlockAndTintGetter level, PoseStack pose, VertexConsumer out) {
         boolean gilded = plate.look.is(BuildingBlocks.GILDED_CERAMIC.get());   // white in the middle, with a band of gold round it
         TextureAtlasSprite face = sprite(gilded ? BuildingBlocks.WHITE_CERAMIC.get().defaultBlockState() : plate.look), edge = gilded ? sprite(BuildingBlocks.GOLD_TRIM.get().defaultBlockState()) : face;
         for (PlateMesh.Face each : PlateMesh.of(plate, others, gilded)) {
@@ -53,10 +59,11 @@ public final class PlateLook {
                 middle.add(p);
             }
             middle.div(each.at().length);
-            if (middle.x < room.minX || middle.x >= room.maxX || middle.y < room.minY || middle.y >= room.maxY || middle.z < room.minZ || middle.z >= room.maxZ) {
+            Vector3d n = each.normal();
+            BlockPos home = PlateMesh.home(bodies, middle, n);
+            if (home == null || !room.contains(home.getCenter())) {
                 continue;   // another section draws it
             }
-            Vector3d n = each.normal();
             float shade = (float) Math.min(1, n.x * n.x * 0.6 + n.y * n.y * (3 + n.y) / 4 + n.z * n.z * 0.8);   // the game's brightness, between its values for the six directions
             int light = light(level, middle, n), count = each.at().length;
             TextureAtlasSprite sprite = each.skin() == PlateMesh.Skin.EDGE ? edge : face;

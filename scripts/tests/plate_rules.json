@@ -1,5 +1,5 @@
 {
-  "about": "What the game's rules say of plates, for the game's own test and for test_plates.py. Corners are x, height, z in blocks, in the order in which a player sets them. `refused` is the end of the key neutron.plate.*, or empty. `same_place` is what Plate.cuts answers with a play of 0.06, both ways round, for every thickness named.",
+  "about": "What the game's rules say of plates, for the game's own test and for test_plates.py. Corners are x, height, z in blocks, in the order in which a player sets them. `refused` is the end of the key neutron.plate.*, or empty. `same_place` is what Plate.cuts answers with a play of 0.06, for `first` or a row's own one,, both ways round, for every thickness named.",
   "shapes": [
     {"name": "as long and as wide as may be", "corners": [[0, 0, 0], [16, 0, 0], [16, 0, -8], [0, 0, -8]], "refused": ""},
     {"name": "4 and 12 wide, but only 6 long", "corners": [[0, 0, 0], [4, 0, 0], [8, 0, -6], [-4, 0, -6]], "refused": ""},
@@ -26,6 +26,8 @@
     {"name": "beside it", "second": [[4, 0, 4], [8, 0, 4], [8, 3, 0], [4, 3, 0]], "thick": [0.25, 0.5, 0.75, 1], "same_place": false},
     {"name": "a deck on top", "second": [[0, 3, 0], [4, 3, 0], [4, 3, -4], [0, 3, -4]], "thick": [0.25, 0.5, 0.75, 1], "same_place": false},
     {"name": "a wall on top that leans toward it", "second": [[0, 3, 0], [4, 3, 0], [4, 6, 1], [0, 6, 1]], "thick": [0.25, 0.5, 0.75, 1], "same_place": false},
-    {"name": "a wide wall on top, with only half of its edge here", "second": [[0, 3, 0], [8, 3, 0], [8, 6, 0], [0, 6, 0]], "thick": [0.25], "same_place": false}
+    {"name": "a wide wall on top, with only half of its edge here", "second": [[0, 3, 0], [8, 3, 0], [8, 6, 0], [0, 6, 0]], "thick": [0.25], "same_place": false},
+    {"name": "two narrow strips with one common corner that cross for their whole length", "first": [[0, 1, 0], [0, 1, 0.5], [4, 1, 0.5], [4, 1, 0]], "second": [[0, 1, 0], [0.5, 1, 0.5], [4.5, 1, 0], [4, 1, -0.5]], "thick": [0.25, 0.5, 0.75, 1], "same_place": true},
+    {"name": "two walls and a gap between them, close at their common corner", "first": [[0, 0, 0], [4, 0, 0], [4, 4, -1], [0, 4, -1]], "second": [[4, 0, 0], [7, 0, -3], [6, 4, -4], [4.5, 4, -2]], "thick": [0.25, 0.5], "same_place": false}
   ]
 }

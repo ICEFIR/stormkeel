@@ -202,6 +202,8 @@
   "neutron.plate.another_module": "No room: another module is in the way",
   "neutron.plate.crowded": "Too many plates meet here",
   "neutron.plate.protected": "You may not build here",
+  "neutron.plate.gone": "That plate is no longer there",
+  "neutron.plate.elsewhere": "Neither end lies on what was clicked",
   "neutron.plate.other_ship": "Both ends belong on the same ship",
   "neutron.plate.somebody": "No room: somebody is in the way",
   "neutron.plate.no_room": "No room beside the blocks",
