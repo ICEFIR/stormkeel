@@ -5,6 +5,7 @@ import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -17,8 +18,9 @@ import java.util.List;
  * @param gone   ids that are no more
  * @param placed new ones, and known ones with another crystal
  * @param told   new strength of known ones
+ * @param hits   where shields were hit since the last message; only for the eye, so any may be missing
  */
-public record NeutronShieldsPayload(boolean reset, List<Integer> gone, List<Dome> placed, List<Strength> told) implements CustomPacketPayload {
+public record NeutronShieldsPayload(boolean reset, List<Integer> gone, List<Dome> placed, List<Strength> told, List<Hit> hits) implements CustomPacketPayload {
     /** More shields than this a server cannot hold. */
     public static final int MAX_SHIELDS = 4096;
     /** Steps between an empty shield and a full one. */
@@ -26,10 +28,13 @@ public record NeutronShieldsPayload(boolean reset, List<Integer> gone, List<Dome
     /** The step of a broken shield. */
     public static final int STEP_BROKEN = 255;
 
-    public static final int HEADER_BYTES = 10;
+    public static final int HEADER_BYTES = 11;
     public static final int GONE_BYTES = 4;
     public static final int DOME_BYTES = 30;
     public static final int STRENGTH_BYTES = 5;
+    public static final int HIT_BYTES = 7;
+    /** More hits than this in one tick nobody can tell apart. */
+    public static final int MAX_HITS = 64;
 
     public record Dome(int id, long subLevelId, float x, float y, float z, float radius, int shieldType, int step) {
         public Dome withStep(int newStep) {
@@ -39,6 +44,20 @@ public record NeutronShieldsPayload(boolean reset, List<Integer> gone, List<Dome
 
     public record Strength(int id, int step) {}
 
+    /** The way from the middle of the shield to the hit, along the axes of its ship, about one long. */
+    public record Hit(int id, float x, float y, float z) {
+        /** @param fromMiddle of any length */
+        public static Hit of(int id, Vec3 fromMiddle) {
+            Vec3 way = fromMiddle.normalize();
+            return new Hit(id, rough(way.x), rough(way.y), rough(way.z));
+        }
+
+        /** As it is after its trip: half a degree is enough. */
+        private static float rough(double part) {
+            return Math.round(part * 127.0) / 127.0f;
+        }
+    }
+
     public static final CustomPacketPayload.Type<NeutronShieldsPayload> TYPE =
         new CustomPacketPayload.Type<>(ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, "shields"));
 
@@ -46,7 +65,7 @@ public record NeutronShieldsPayload(boolean reset, List<Integer> gone, List<Dome
         StreamCodec.of(NeutronShieldsPayload::encode, NeutronShieldsPayload::decode);
 
     public int wireBytes() {
-        return HEADER_BYTES + gone.size() * GONE_BYTES + placed.size() * DOME_BYTES + told.size() * STRENGTH_BYTES;
+        return HEADER_BYTES + gone.size() * GONE_BYTES + placed.size() * DOME_BYTES + told.size() * STRENGTH_BYTES + hits.size() * HIT_BYTES;
     }
 
     @Override
@@ -74,6 +93,13 @@ public record NeutronShieldsPayload(boolean reset, List<Integer> gone, List<Dome
             buf.writeInt(s.id);
             buf.writeByte(s.step);
         }
+        buf.writeByte(payload.hits.size());
+        for (Hit hit : payload.hits) {
+            buf.writeInt(hit.id);
+            buf.writeByte(Math.round(hit.x * 127.0f));
+            buf.writeByte(Math.round(hit.y * 127.0f));
+            buf.writeByte(Math.round(hit.z * 127.0f));
+        }
     }
 
     public static NeutronShieldsPayload decode(FriendlyByteBuf buf) {
@@ -96,7 +122,15 @@ public record NeutronShieldsPayload(boolean reset, List<Integer> gone, List<Dome
         for (int i = 0; i < count; i++) {
             told.add(new Strength(buf.readInt(), soundStep(buf.readUnsignedByte())));
         }
-        return new NeutronShieldsPayload(reset, gone, placed, told);
+        count = buf.readUnsignedByte();
+        if (count > MAX_HITS) {
+            throw new IllegalArgumentException("Hit count out of bounds: " + count);
+        }
+        List<Hit> hits = new ArrayList<>(count);
+        for (int i = 0; i < count; i++) {
+            hits.add(new Hit(buf.readInt(), buf.readByte() / 127.0f, buf.readByte() / 127.0f, buf.readByte() / 127.0f));
+        }
+        return new NeutronShieldsPayload(reset, gone, placed, told, hits);
     }
 
     private static int count(FriendlyByteBuf buf) {

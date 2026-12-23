@@ -575,7 +575,7 @@ public final class NeutronSimManager {
         if (sync.needsShields(dimension) || shields.isStale(dimension)) {
             told.see(shields.domes(dimension, sync::knows));
         }
-        shields.eachNews(dimension, told::changed);
+        shields.eachNews(dimension, told::changed, told::hit);
         NeutronShieldsPayload next = told.next(sync.remainingBytes() * 3 / 4, shields::dome);
         if (next != null) {
             sync.spend(next.wireBytes());

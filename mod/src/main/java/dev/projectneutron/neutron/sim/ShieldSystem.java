@@ -8,6 +8,7 @@ import dev.projectneutron.neutron.mixin.LargeFireballAccessor;
 import dev.projectneutron.neutron.mixin.ProjectileAccessor;
 import dev.projectneutron.neutron.net.NeutronShieldsPayload;
 import dev.projectneutron.neutron.net.NeutronShieldsPayload.Dome;
+import dev.projectneutron.neutron.net.NeutronShieldsPayload.Hit;
 import dev.projectneutron.neutron.net.NeutronSimEventsPayload.AudioCueDto;
 import dev.projectneutron.neutron.net.NeutronSimEventsPayload.VfxCueDto;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
@@ -45,6 +46,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 import java.util.function.LongPredicate;
 import java.util.function.LongSupplier;
@@ -76,6 +78,8 @@ final class ShieldSystem {
     private static final int ROOM = 5;
     /** A shot that comes this close may touch a shield, for all that rounding and the ship's own turn can do. */
     private static final double MARGIN = 0.5;
+    /** So many hits of one shield players see in one tick. */
+    private static final int HITS_SHOWN = 8;
     /** Minecraft gives everybody this much more room when it looks whom a shot hits. */
     private static final float BODY_MARGIN = 0.3f;
     /** So far before a shield a shot is put that waits for it. */
@@ -122,6 +126,8 @@ final class ShieldSystem {
         boolean bounced;
         boolean broke;
         Vec3 hitAt = Vec3.ZERO;
+        /** All hits since the last sync, for the eye. */
+        final List<Hit> hits = new ArrayList<>();
 
         Shield(int id, ShieldProjectorBlockEntity projector, BlockPos block, Space space) {
             this.id = id;
@@ -503,6 +509,9 @@ final class ShieldSystem {
     private void wasHit(Shield shield, Vec3 point, int flags) {
         shield.hit = true;
         shield.hitAt = point;
+        if (shield.hits.size() < HITS_SHOWN) {
+            shield.hits.add(Hit.of(shield.id, point.subtract(shield.center)));
+        }
         shield.bounced = (flags & NativeSimBridge.SHIELD_BOUNCED) != 0;
         if (news.add(shield)) {
             shield.projector.setChanged(); // also if nobody can see it: the wait begins anew
@@ -571,11 +580,12 @@ final class ShieldSystem {
         );
     }
 
-    /** Each shield that looks different since the last sync, once. */
-    void eachNews(ResourceKey<Level> dimension, IntConsumer tell) {
+    /** Each shield that looks different since the last sync, once, and where it was hit. */
+    void eachNews(ResourceKey<Level> dimension, IntConsumer tell, Consumer<Hit> tellHit) {
         for (Shield shield : news) {
             if (shield.space.level.dimension() == dimension) {
                 tell.accept(shield.id);
+                shield.hits.forEach(tellHit);
             }
         }
     }
@@ -607,6 +617,7 @@ final class ShieldSystem {
         for (Shield shield : news) {
             shield.projector.setChanged(); // once more, for all that came after a save within the tick
             shield.hit = false;
+            shield.hits.clear();
             shield.bounced = false;
             shield.broke = false;
         }

@@ -1,6 +1,8 @@
 package dev.projectneutron.neutron.client;
 
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import dev.projectneutron.neutron.net.NeutronShieldsPayload;
+import dev.projectneutron.neutron.net.NeutronShieldsPayload.Dome;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 import org.junit.jupiter.api.Test;
@@ -10,7 +12,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
-class NeutronClientRendererTest {
+class ShieldDomesTest {
     /** At 12.5 million blocks a float steps by whole blocks, so the camera must be subtracted in double. */
     @Test
     void shieldKeepsItsSubBlockOffsetFarFromTheOrigin() {
@@ -18,16 +20,27 @@ class NeutronClientRendererTest {
         Vec3 center = cam.add(1.25, 0.5, -1.25);
         Bounds bounds = new Bounds();
 
-        NeutronClientRenderer.drawHexShieldCage(bounds, new Matrix4f(), center, cam, 7.5f, new float[]{1f, 1f, 1f, 1f});
+        Dome dome = new Dome(1, 0L, 0f, 0f, 0f, 7.5f, 0, NeutronShieldsPayload.STRENGTH_STEPS);
+        ShieldLook look = new ShieldLook(1, dome.step(), false, 0f);
+        // As soon as it bursts every tile is drawn, both sides of it.
+        look.strength(NeutronShieldsPayload.STEP_BROKEN, 1f);
+        ShieldDomes.draw(bounds, new Matrix4f(), look, dome, cam, center, new Vec3(0, 0, 1), new Vec3(0, 1, 0), new Vec3(-1, 0, 0), 1f);
+
+        assertEquals(6 * 10 * 10 * 2 * 6, bounds.vertices.size());
+        assertEquals(15.0, bounds.size(1), 0.2);
 
         assertEquals(1.25, bounds.center(0), 1.0e-3);
         assertEquals(0.5, bounds.center(1), 1.0e-3);
         assertEquals(-1.25, bounds.center(2), 1.0e-3);
     }
 
-    /** Records vertex positions; the cage is symmetric, so its bounds are centred on the shield. */
+    /** Records vertex positions; the ball is symmetric, so its bounds are centred on the shield. */
     private static final class Bounds implements VertexConsumer {
         private final List<float[]> vertices = new ArrayList<>();
+
+        double size(int axis) {
+            return vertices.stream().mapToDouble(v -> v[axis]).max().orElseThrow() - vertices.stream().mapToDouble(v -> v[axis]).min().orElseThrow();
+        }
 
         double center(int axis) {
             double min = vertices.stream().mapToDouble(v -> v[axis]).min().orElseThrow();

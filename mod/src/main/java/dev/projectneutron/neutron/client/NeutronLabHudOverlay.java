@@ -31,7 +31,7 @@ public final class NeutronLabHudOverlay {
         if (mc.level == null || mc.player == null || mc.options.hideGui) {
             return;
         }
-        int shields = NeutronClientRenderer.activeShieldCount();
+        int shields = ShieldDomes.count();
         int drydocks = NeutronClientRenderer.activeDrydockCount();
         int actors = NeutronClientRenderer.activeActorCount();
         if (shields == 0 && drydocks == 0 && actors == 0) {

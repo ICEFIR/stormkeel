@@ -27,8 +27,10 @@ public final class NeutronClientMod {
         });
         NeutronNetworking.registerClientHandler(NeutronClientEventDispatcher::dispatch);
         NeutronNetworking.registerSnapshotHandler(NeutronClientRenderer::applyBattleSnapshot);
-        NeutronNetworking.registerShieldsHandler(NeutronClientRenderer::applyShields);
+        NeutronNetworking.registerShieldsHandler(ShieldDomes::accept);
         NeutronNetworking.registerOpenLabHandler(NeutronLabScreen::openFromPayload);
+        NeoForge.EVENT_BUS.addListener(ShieldDomes::onRenderLevelStage);
+        NeoForge.EVENT_BUS.addListener(ShieldDomes::onClientLoggingOut);
         NeoForge.EVENT_BUS.addListener(NeutronClientRenderer::onRenderLevelStage);
         NeoForge.EVENT_BUS.addListener(NeutronClientRenderer::onClientLoggingOut);
         NeoForge.EVENT_BUS.addListener(NeutronLabHudOverlay::onRenderGuiPost);

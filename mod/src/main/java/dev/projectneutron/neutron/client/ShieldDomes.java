@@ -1,0 +1,144 @@
+package dev.projectneutron.neutron.client;
+
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import dev.projectneutron.neutron.compat.SubLevelAdapter;
+import dev.projectneutron.neutron.net.NeutronShieldsPayload;
+import dev.projectneutron.neutron.net.NeutronShieldsPayload.Dome;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.RenderType;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
+import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
+import org.joml.Matrix4f;
+import org.joml.Vector3f;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+/** The shields this client knows, and where they are drawn. Only the client's main thread uses this. */
+final class ShieldDomes {
+    private static final double SEEN_FROM = 256.0;
+    /** From here on it is drawn with a quarter of the tiles. */
+    private static final double FAR = 96.0;
+    private static final long START = System.nanoTime();
+
+    private static final class Shown {
+        Dome dome;
+        final ShieldLook look;
+
+        Shown(Dome dome, ShieldLook look) {
+            this.dome = dome;
+            this.look = look;
+        }
+    }
+
+    private static final Map<Integer, Shown> SHOWN = new LinkedHashMap<>();
+
+    private ShieldDomes() {}
+
+    private static float now() {
+        return (System.nanoTime() - START) * 1.0e-9f;
+    }
+
+    static int count() {
+        return SHOWN.size();
+    }
+
+    static void accept(NeutronShieldsPayload payload) {
+        float now = now();
+        if (payload.reset()) {
+            SHOWN.clear();
+        }
+        payload.gone().forEach(SHOWN::remove);
+        for (Dome dome : payload.placed()) {
+            Shown shown = SHOWN.get(dome.id());
+            if (shown == null) {
+                SHOWN.put(dome.id(), new Shown(dome, new ShieldLook(dome.id(), dome.step(), !payload.reset(), now)));
+            } else {
+                shown.dome = dome;
+                shown.look.strength(dome.step(), now);
+            }
+        }
+        for (NeutronShieldsPayload.Hit hit : payload.hits()) {
+            Shown shown = SHOWN.get(hit.id());
+            if (shown != null) {
+                shown.look.hit(new Vector3f(hit.x(), hit.y(), hit.z()), now);
+            }
+        }
+        for (NeutronShieldsPayload.Strength told : payload.told()) {
+            Shown shown = SHOWN.get(told.id());
+            if (shown != null) {
+                shown.dome = shown.dome.withStep(told.step());
+                shown.look.strength(told.step(), now);
+            }
+        }
+    }
+
+    static void onClientLoggingOut(ClientPlayerNetworkEvent.LoggingOut event) {
+        SHOWN.clear();
+    }
+
+    static void onRenderLevelStage(RenderLevelStageEvent event) {
+        ClientLevel level = Minecraft.getInstance().level;
+        if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS || SHOWN.isEmpty() || level == null) {
+            return;
+        }
+        Vec3 eye = event.getCamera().getPosition();
+        MultiBufferSource.BufferSource buffers = Minecraft.getInstance().renderBuffers().bufferSource();
+        RenderType light = RenderType.dragonRays(); // adds light and hides nothing behind it
+        VertexConsumer out = buffers.getBuffer(light);
+        float now = now();
+        for (Shown shown : SHOWN.values()) {
+            Dome dome = shown.dome;
+            Vec3 middle = inWorld(level, dome, 0, 0, 0);
+            double reach = 2.2 * dome.radius(); // it bursts as far as this
+            if (middle == null || !middle.closerThan(eye, SEEN_FROM) || !event.getFrustum().isVisible(AABB.ofSize(middle, 2.0 * reach, 2.0 * reach, 2.0 * reach))) {
+                continue;
+            }
+            Vec3 x = inWorld(level, dome, 1, 0, 0);
+            Vec3 y = inWorld(level, dome, 0, 1, 0);
+            Vec3 z = inWorld(level, dome, 0, 0, 1);
+            if (x != null && y != null && z != null) {
+                draw(out, event.getPoseStack().last().pose(), shown.look, dome, eye, middle, x.subtract(middle), y.subtract(middle), z.subtract(middle), now);
+            }
+        }
+        buffers.endBatch(light);
+    }
+
+    private static Vec3 inWorld(ClientLevel level, Dome dome, int x, int y, int z) {
+        return SubLevelAdapter.toWorldPos(level, dome.subLevelId(), new Vec3(dome.x() + x, dome.y() + y, dome.z() + z));
+    }
+
+    /** @param x how the first axis of its ship lies in the world; `y` and `z` the others */
+    static void draw(VertexConsumer out, Matrix4f pose, ShieldLook look, Dome dome, Vec3 eye, Vec3 middle, Vec3 x, Vec3 y, Vec3 z, float now) {
+        // From the camera on: a float cannot hold places far from the origin.
+        Vec3 away = middle.subtract(eye);
+        float radius = dome.radius();
+        Matrix4f toCamera = new Matrix4f(pose).mul(new Matrix4f(
+            (float) x.x * radius, (float) x.y * radius, (float) x.z * radius, 0.0f,
+            (float) y.x * radius, (float) y.y * radius, (float) y.z * radius, 0.0f,
+            (float) z.x * radius, (float) z.y * radius, (float) z.z * radius, 0.0f,
+            (float) away.x, (float) away.y, (float) away.z, 1.0f));
+        Vector3f from = new Vector3f((float) -away.dot(x), (float) -away.dot(y), (float) -away.dot(z)).div(radius);
+        int tiles = Math.max(6, Math.min(24, Math.round(1.3f * radius)));
+        look.draw((a, b, c, d, red, green, blue, alpha) -> {
+            Vector3f[] triangles = {a, b, c, a, c, d};
+            for (Vector3f corner : triangles) {
+                out.addVertex(toCamera, corner.x, corner.y, corner.z).setColor(red, green, blue, alpha);
+            }
+        }, from, away.lengthSqr() > FAR * FAR ? Math.max(5, tiles / 2) : tiles, color(dome.shieldType()), now);
+    }
+
+    private static float[] color(int shieldType) {
+        return switch (shieldType) {
+            case 1 -> new float[]{1.00f, 0.80f, 0.22f};
+            case 2 -> new float[]{0.76f, 0.32f, 1.00f};
+            case 3 -> new float[]{1.00f, 0.54f, 0.16f};
+            case 4 -> new float[]{0.20f, 0.92f, 0.52f};
+            default -> new float[]{0.22f, 0.88f, 1.00f};
+        };
+    }
+}
