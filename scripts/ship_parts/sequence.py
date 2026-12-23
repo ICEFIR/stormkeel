@@ -8,7 +8,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 import json
-from math import isfinite
+from math import degrees, floor
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -20,8 +20,9 @@ from ship_parts.motion import Node, Pose, Travel, world_matrices
 FORMAT = 1
 TICKS = 20          # in a second
 SAME = 1e-6         # two values of a joint that differ less are one
-CLOSE = 0.005       # blocks or degrees by which the straight pieces of `tracks` may leave the curve
-FINEST = 1 / 64     # tick: `tracks` cuts no finer
+CLOSE = 0.005       # blocks by which the straight pieces of `tracks` may leave the curve
+MOST = 1_000_000    # ticks, blocks or degrees: no time and no value lies further from 0
+STEEPEST = 4        # highest power of a curve
 
 
 class Joint(NamedTuple):
@@ -42,23 +43,30 @@ def joints_of_tree(nodes: Iterable[Node], travel: Travel) -> dict[str, Joint]:
     return {n.name: Joint(*travel[n.travel], n.slide is None) for n in nodes if n.travel}
 
 
-def curve(name: str) -> Callable[[float], float]:
-    """How far a move has come, 0 to 1, when `u` of its time is over, 0 to 1."""
+class Curve(NamedTuple):
+    """How far a move has come, 0 to 1, when `u` of its time is over, 0 to 1. On either side of `bend` the slope only grows or only falls."""
+
+    way: Callable[[float], float]
+    slope: Callable[[float], float]
+    bend: float | None = None
+
+
+def curve(name: str) -> Curve:
     kind, _, number = name.partition(" ")
     if name == "even":
-        return lambda u: u
+        return Curve(lambda u: u, lambda u: 1.0)
     if name == "ease":
-        return lambda u: u * u * (3 - 2 * u)
+        return Curve(lambda u: u * u * (3 - 2 * u), lambda u: 6 * u * (1 - u), 0.5)
     if kind in ("power", "heavy"):
         try:
             n = float(number)
         except ValueError:
             n = -1.0
-        if kind == "power" and 1 <= n <= 10:
-            return lambda u: u ** n
-        if kind == "heavy" and 0 < n <= 1:
-            return lambda u: (u * u / (2 * n) if u < n else u - n / 2) / (1 - n / 2)
-    raise ValueError(f'"{name}" is no curve: there are even, ease, power 1 to 10 and heavy above 0 to 1')
+        if kind == "power" and 1 <= n <= STEEPEST:
+            return Curve(lambda u: u ** n, lambda u: n * u ** (n - 1))
+        if kind == "heavy" and 0.01 <= n <= 1:
+            return Curve(lambda u: (u * u / (2 * n) if u < n else u - n / 2) / (1 - n / 2), lambda u: min(u / n, 1.0) / (1 - n / 2))
+    raise ValueError(f'"{name}" is no curve: there are even, ease, power 1 to {STEEPEST} and heavy 0.01 to 1')
 
 
 @dataclass(frozen=True)
@@ -69,7 +77,7 @@ class Move:
     was: float
     to: float
     curve: str
-    shape: Callable[[float], float] = field(compare=False, repr=False)
+    shape: Curve = field(compare=False, repr=False)
 
     @property
     def end(self) -> int:
@@ -77,7 +85,7 @@ class Move:
 
     def at(self, clock: float) -> float:
         u = min(1.0, max(0.0, (clock - self.start) / self.length))
-        return self.was + (self.to - self.was) * self.shape(u)
+        return self.was + (self.to - self.was) * self.shape.way(u)
 
 
 class Mark(NamedTuple):
@@ -107,50 +115,70 @@ class Sequence:
     moves: tuple[Move, ...]
     marks: tuple[Mark, ...]
     carried: Mapping[str, tuple[Ride, ...]]
-    loop: int | None    # tick to which the clock goes back at the end
+    loop: bool          # begins again at its end
     start: Pose         # of every joint, before the first tick
+    turning: frozenset[str]     # the joints that turn; the others slide
 
     def _own(self, clock: float) -> float:
-        """The clock brought between 0 and the end, or round the loop."""
-        if self.loop is not None and clock >= self.length:
-            return self.loop + (clock - self.loop) % (self.length - self.loop)
-        return min(float(self.length), max(0.0, clock))
+        """The clock brought between 0 and the end, or into its round."""
+        return clock % self.length if self.loop else min(float(self.length), max(0.0, clock))
 
-    def pose(self, clock: float) -> Pose:
-        """Every joint's value when the machine's clock stands at `clock` ticks, whole or not."""
-        clock, out = self._own(clock), dict(self.start)
+    def _pose(self, clock: float) -> Pose:
+        out = dict(self.start)
         for m in self.moves:      # in the order of time, and moves of one joint never overlap: the last one begun counts
             if m.start <= clock:
                 out[m.joint] = m.at(clock)
         return out
 
+    def pose(self, clock: float) -> Pose:
+        """Every joint's value when the machine's clock stands at `clock` ticks, whole or not. In a loop the clock runs on over the rounds."""
+        return self._pose(self._own(clock))
+
+    def end(self) -> Pose:
+        """The pose at the very end, in a loop before it begins again."""
+        return self._pose(self.length)
+
     def step(self, clock: float) -> Step | None:
-        """The step that began last."""
+        """The step that began last; of two that begin together, the one further down in the file."""
         clock = self._own(clock)
         return next((s for s in reversed(self.steps) if s.start <= clock), None)
 
     def passed(self, before: float, now: float) -> list[Mark]:
-        """The marks after `before` and up to `now`, both on the first way through. A mark at 0 needs a `before` below 0."""
-        return [m for m in self.marks if before < m.at <= now]
+        """The marks after `before` and up to `now`, in their order; none when the clock went back. In a loop both clocks run on over the
+        rounds. A mark at 0 needs a `before` below 0."""
+        if now <= before:
+            return []
+        if not self.loop:
+            return [m for m in self.marks if before < m.at <= now]
+        rounds = range(max(0, floor(before / self.length) - 1), floor(now / self.length) + 1)
+        return [m for k in rounds for m in self.marks if before < k * self.length + m.at <= now]
 
-    def tracks(self, close: float = CLOSE) -> Tracks:
-        """The moves as corners with straight lines between them, for `check_motion` and `check_held`. Between two corners a joint is
-        at most `close` away from its curve, or two corners lie `FINEST` apart."""
-        out: Tracks = {}
+    def tracks(self, reach: Mapping[str, float] | None = None, close: float = CLOSE) -> Tracks:
+        """Every joint, also one that only stands, as corners with straight lines between them, for `check_motion` and `check_held`.
+
+        No joint by itself takes anything further than `close` blocks from its curve. For a joint that turns this needs `reach`: how far,
+        in blocks, the outermost corner of all that rides on it lies from its axis. Where several joints carry one another, their errors add up.
+        """
+        if not 0 < close < MOST:
+            raise ValueError(f"close: {close!r} is not a distance")
+        out: Tracks = {joint: [(0.0, v)] for joint, v in self.start.items()}
         for m in self.moves:
-            corners = out.setdefault(m.joint, [(0.0, self.start[m.joint])])
-
-            def cut(a: float, b: float) -> None:
-                looks = [a + (b - a) * k / 8 for k in range(1, 8)]
-                if b - a > FINEST and any(abs(m.at(t) - m.at(a) - (m.at(b) - m.at(a)) * (t - a) / (b - a)) > close for t in looks):
-                    cut(a, (a + b) / 2)
-                    cut((a + b) / 2, b)
-                else:
-                    corners.append((b, m.at(b)))
-
+            corners, may = out[m.joint], close
+            if m.joint in self.turning:
+                if not 0 < (far := (reach or {}).get(m.joint, 0)) < MOST:
+                    raise ValueError(f'"{m.joint}" turns: say in `reach` how many blocks its outermost corner lies from its axis')
+                may = degrees(close / far)
             if m.start > corners[-1][0]:
                 corners.append((float(m.start), m.was))
-            cut(float(m.start), float(m.end))
+            ends = [0.0, *([m.shape.bend] if m.shape.bend else []), 1.0]
+            left = list(zip(ends, ends[1:]))[::-1]
+            while left:     # where the slope only grows or only falls, a chord is off by at most a quarter of its length times the change of slope
+                a, b = left.pop()
+                if abs(m.to - m.was) * (b - a) / 4 * abs(m.shape.slope(b) - m.shape.slope(a)) > may:
+                    left += [((a + b) / 2, b), (a, (a + b) / 2)]
+                else:
+                    at = m.start + b * m.length
+                    corners.append((at, m.at(at)))
         for corners in out.values():
             if corners[-1][0] < self.length:
                 corners.append((float(self.length), corners[-1][1]))
@@ -177,6 +205,7 @@ class Need(NamedTuple):
     move: str
     joint: str
     at: float
+    server: bool    # the joint is steered by something else than a sequence: nothing here can look at it, the server must
 
 
 @dataclass(frozen=True)
@@ -195,7 +224,7 @@ MOVE = {"joint", "from", "to", "start", "length", "curve"}
 
 class _Reader:
     def __init__(self, joints: Joints, nodes: Iterable[str]):
-        self.joints, self.nodes, self.faults = joints, {*nodes, *joints}, []
+        self.joints, self.nodes, self.faults = joints, {*nodes, *joints}, list[str]()
 
     def fault(self, where: str, what: str) -> None:
         self.faults.append(f"{where}: {what}")
@@ -222,53 +251,61 @@ class _Reader:
         self.fault(where, "is not a table")
         return {}
 
-    def text(self, where: str, v: Any) -> str:
+    def text(self, where: str, v: Any) -> str | None:
         if isinstance(v, str) and v.strip():
             return v
-        self.fault(where, f"{v!r} is not a name")
-        return "?"
+        self.fault(where, f"{_short(v)} is not a name")
+        return None
 
     def tick(self, where: str, v: Any, least: int = 0) -> int:
-        if isinstance(v, int) and not isinstance(v, bool) and v >= least:
+        if type(v) is int and least <= v <= MOST:
             return v
-        self.fault(where, f"{v!r} is not a whole number of ticks from {least} on")
+        self.fault(where, f"{_short(v)} is not a whole number of ticks from {least} to {MOST}")
         return least
 
-    def value(self, where: str, joint: str, v: Any) -> float:
-        if isinstance(v, bool) or not isinstance(v, (int, float)) or not isfinite(v):
-            self.fault(where, f"{v!r} is not a number")
+    def yes(self, where: str, v: Any) -> bool:
+        if type(v) is not bool:
+            self.fault(where, f"{_short(v)} is not true or false")
+        return v is True
+
+    def value(self, where: str, joint: str | None, v: Any) -> float:
+        if type(v) not in (int, float) or not -MOST <= v <= MOST:      # a comparison with NaN is false
+            self.fault(where, f"{_short(v)} is not a number from -{MOST} to {MOST}")
             return 0.0
         if (j := self.joints.get(joint)) and not j.least - SAME <= v <= j.most + SAME:
             self.fault(where, f'"{joint}" goes to {v:g}, but its way is {j.least:g} to {j.most:g}')
         return float(v)
 
-    def joint(self, where: str, v: Any) -> str:
+    def joint(self, where: str, v: Any) -> str | None:
         name = self.text(where, v)
-        if name != "?" and name not in self.joints:
+        if name is not None and name not in self.joints:
             self.fault(where, f'there is no joint "{name}"')
+            return None
         return name
 
     def node(self, where: str, v: Any) -> str:
         name = self.text(where, v)
-        if name != "?" and name not in self.nodes:
+        if name is not None and name not in self.nodes:
             self.fault(where, f'there is no part "{name}"')
-        return name
+        return name or "?"      # with a fault nothing is handed out
 
     def steps(self, where: str, rows: list[Any], length: int) -> tuple[list[Step], list[Move], list[Mark]]:
-        steps, moves, marks = [], [], []
+        steps: list[Step] = []
+        moves: list[Move] = []
+        marks: list[Mark] = []
         for i, s in enumerate(rows):
             at = f"{where}, step {i + 1}"
             if not self.fields(at, s, STEP, {"wait", "moves", "marks", "repeat"}):
                 continue
-            name = self.text(at, s["name"])
+            name = self.text(at, s["name"]) or "?"
             at = f'{where}, step "{name}"'
             start, long = self.tick(f"{at}, start", s["start"]), self.tick(f"{at}, length", s["length"], 1)
             if start + long > length:
                 self.fault(at, f"ends at tick {start + long}, the sequence at {length}")
-            steps.append(Step(name, start, long, self.text(f"{at}, wait", s["wait"]) if "wait" in s else ""))
+            steps.append(Step(name, start, long, self.text(f"{at}, wait", s["wait"]) or "" if "wait" in s else ""))
             each, every = [None], 0
             if "repeat" in s and self.fields(f"{at}, repeat", s["repeat"], {"each", "every"}):
-                each = [self.text(f"{at}, repeat", str(e) if isinstance(e, int) else e) for e in self.rows(f"{at}, repeat", s["repeat"]["each"])]
+                each = [self.text(f"{at}, repeat", e) for e in self.rows(f"{at}, repeat", s["repeat"]["each"])]
                 every = self.tick(f"{at}, repeat", s["repeat"]["every"])
                 if not each or len(set(each)) < len(each):
                     self.fault(f"{at}, repeat", "needs names that differ")
@@ -276,29 +313,29 @@ class _Reader:
                 put = lambda v: v.replace("#", one) if one is not None and isinstance(v, str) else v
                 for m in self.rows(f"{at}, moves", s.get("moves", [])):
                     if self.fields(f"{at}, move", m, MOVE):
-                        joint = self.joint(f"{at}, move", put(m["joint"]))
-                        self._move(f'{at}, "{joint}"', m, joint, start + k * every, start + long, moves)
+                        if joint := self.joint(f"{at}, move", put(m["joint"])):
+                            self._move(f'{at}, "{joint}"', m, joint, start + k * every, start + long, moves)
                 for m in self.rows(f"{at}, marks", s.get("marks", [])):
                     if self.fields(f"{at}, mark", m, {"name", "at", "node"}, {"server"}):
                         when = start + k * every + self.tick(f"{at}, mark", m["at"])
                         if when > start + long:
-                            self.fault(f"{at}, mark", f'"{m["name"]}" lies after the end of its step')
-                        if not isinstance(m.get("server", False), bool):
-                            self.fault(f"{at}, mark", '"server" is not true or false')
-                        marks.append(Mark(when, self.text(f"{at}, mark", put(m["name"])), self.node(f"{at}, mark", put(m["node"])), m.get("server") is True))
+                            self.fault(f"{at}, mark", f'{_short(m["name"])} lies after the end of its step')
+                        if when == start and "wait" in s:
+                            self.fault(f"{at}, mark", f'{_short(m["name"])} lies at the very tick where the clock waits: nobody could tell on which side')
+                        marks.append(Mark(when, self.text(f"{at}, mark", put(m["name"])) or "?", self.node(f"{at}, mark", put(m["node"])), self.yes(f"{at}, mark", m.get("server", False))))
         names = [s.name for s in steps]
         for n in sorted({n for n in names if names.count(n) > 1}):
             self.fault(where, f'two steps are called "{n}"')
         for n in sorted({m.name for m in marks if m.server and sum(m.name == o.name for o in marks) > 1}):
             self.fault(where, f'the server\'s mark "{n}" is there twice')
-        return sorted(steps, key=lambda s: s.start), sorted(moves, key=lambda m: m.start), sorted(marks)
+        return sorted(steps, key=lambda s: s.start), sorted(moves, key=lambda m: m.start), sorted(marks, key=lambda m: m.at)
 
     def _move(self, where: str, m: dict[str, Any], joint: str, start: int, end: int, moves: list[Move]) -> None:
         begin, long = start + self.tick(where, m["start"]), self.tick(where, m["length"], 1)
         if begin + long > end:
             self.fault(where, "moves on after the end of its step")
         try:
-            shape = curve(self.text(where, m["curve"]))
+            shape = curve(self.text(where, m["curve"]) or "even")
         except ValueError as e:
             self.fault(where, str(e))
             shape = curve("even")
@@ -308,8 +345,6 @@ class _Reader:
         """Each move begins where its joint stands, and nothing is under way where the clock may stop."""
         stands, free = dict(seq.start), dict.fromkeys(seq.start, 0)
         for m in seq.moves:
-            if m.joint not in stands:
-                continue
             if m.start < free[m.joint]:
                 self.fault(where, f'two moves of "{m.joint}" overlap at tick {m.start}')
             elif abs(m.was - stands[m.joint]) > SAME:
@@ -319,19 +354,20 @@ class _Reader:
             for m in seq.moves:
                 if s.wait and m.start < s.start < m.end:
                     self.fault(where, f'"{m.joint}" is under way at tick {s.start}, where the clock waits for "{s.wait}"')
-        if seq.loop is not None:
-            again, end = seq.pose(seq.loop), seq.pose(np.nextafter(seq.length, 0))
-            for k, v in again.items():
-                off = end[k] - v
-                if abs((off + 180) % 360 - 180 if k in self.joints and self.joints[k].turns else off) > 1e-3:
-                    self.fault(where, f'the loop does not close: "{k}" ends at {end[k]:g} and begins at {v:g}')
+        if seq.loop:
+            for k, end in seq.end().items():
+                off = end - seq.start[k]
+                if abs((off + 180) % 360 - 180 if k in seq.turning else off) > SAME:
+                    self.fault(where, f'the loop does not close: "{k}" begins at {seq.start[k]:g} and ends at {end:g}')
+            if any(s.wait for s in seq.steps) or any(m.server for m in seq.marks) or seq.carried:
+                self.fault(where, "a loop cannot wait, carry a thing or have marks for the server")
 
     def needed(self, where: str, seq: Sequence, needs: Iterable[Need]) -> None:
         for n in needs:
             for m in seq.moves:
-                if m.joint != n.move or n.joint not in seq.start:
+                if m.joint != n.move or n.joint not in seq.start:     # `read` has already spoken of a joint that is not there
                     continue
-                off = [t for t in (m.start, m.end) if abs(seq.pose(t)[n.joint] - n.at) > SAME]
+                off = [t for t in (m.start, m.end) if abs(seq._pose(t)[n.joint] - n.at) > SAME]
                 busy = [o.start for o in seq.moves if o.joint == n.joint and o.start < m.end and m.start < o.end]
                 if off or busy:
                     self.fault(where, f'"{m.joint}" moves at tick {max(m.start, min(off + busy))}, but "{n.joint}" is not at {n.at:g} then')
@@ -350,18 +386,37 @@ class _Reader:
 def read(data: Mapping[str, Any] | str | Path, joints: Joints, nodes: Iterable[str] = ()) -> Machine:
     """The machine of a sequence file, or of what is in it. `joints` are what may be driven, `nodes` the other parts that may carry a mark or a thing."""
     if isinstance(data, (str, Path)):
-        data = json.loads(Path(data).read_text(), object_pairs_hook=_once)
+        try:
+            data = json.loads(Path(data).read_text(), object_pairs_hook=_once)
+        except (ValueError, RecursionError) as e:
+            raise ValueError(f"file: cannot be read: {e}") from None
     r = _Reader(joints, nodes)
-    if not r.fields("file", data, {"format", "machine", "rest", "sequences"}, {"needs"}) or data["format"] != FORMAT:
-        raise ValueError("\n".join([*r.faults, *([f"file: this reads format {FORMAT}"] if "format" in data and data["format"] != FORMAT else [])]))
-    name = r.text("machine", data["machine"])
-    rest = {r.joint("rest", k): r.value("rest", k, v) for k, v in r.table("rest", data["rest"]).items()}
-    needs = []
+    if r.fields("file", data, {"format", "machine", "rest", "sequences"}, {"needs"}) and not (type(data["format"]) is int and data["format"] == FORMAT):
+        r.fault("file", f'format is {_short(data["format"])}, but this reads format {FORMAT}')
+    if r.faults:
+        raise ValueError("\n".join(r.faults))
+    name = r.text("machine", data["machine"]) or "?"
+    rest = {k: r.value("rest", k, v) for k, v in r.table("rest", data["rest"]).items() if r.joint("rest", k)}
+    needs: list[Need] = []
     for n in r.rows("needs", data.get("needs", [])):
-        if r.fields("needs", n, {"to move", "joint", "at"}):
-            joint = r.joint("needs", n["joint"])
-            needs.append(Need(r.joint("needs", n["to move"]), joint, r.value("needs", joint, n["at"])))
-    rows = r.table("sequences", data["sequences"])
+        if r.fields("needs", n, {"to move", "joint", "at"}, {"server"}):
+            move, joint, server = r.joint("needs", n["to move"]), r.joint("needs", n["joint"]), r.yes("needs", n.get("server", False))
+            if move is None or joint is None:
+                continue
+            need = Need(move, joint, r.value("needs", joint, n["at"]), server)
+            if move not in rest:
+                r.fault("needs", f'"{move}" is to move, but "rest" does not name it')
+            if server == (joint in rest):
+                r.fault("needs", f'"{joint}" is in "rest", so it is looked at here and not by the server' if server else f'"rest" does not name "{joint}": add it, or "server": true if something else steers it')
+            if move == joint or any(o.move == move and o.joint == joint and abs(o.at - need.at) > SAME for o in needs):
+                r.fault("needs", f'"{move}" asks for "{joint}" at {need.at:g}, which cannot be together with the rest of the file')
+            needs.append(need)
+    rows = {k: v for k, v in r.table("sequences", data["sequences"]).items() if r.text("sequences", k)}
+    hosts: dict[str, list[str]] = {}      # sequences that run while another one waits for them
+    for key, s in rows.items():
+        for step in s["steps"] if isinstance(s, dict) and isinstance(s.get("steps"), list) else []:
+            if isinstance(step, dict) and isinstance(step.get("wait"), str) and step["wait"] in rows:
+                hosts.setdefault(step["wait"], []).append(key)
     done: dict[str, Sequence] = {}
 
     def build(key: str, asked: tuple[str, ...]) -> Sequence | None:
@@ -371,26 +426,27 @@ def read(data: Mapping[str, Any] | str | Path, joints: Joints, nodes: Iterable[s
         if not r.fields(where, s, {"length", "steps"}, {"after", "loop", "carried"}):
             return None
         start = dict(rest)
-        if "after" in s:
-            before = r.text(where, s["after"])
+        before = hosts[key][0] if key in hosts else r.text(where, s["after"]) if "after" in s else None
+        if key in hosts and ("after" in s or "loop" in s or len(hosts[key]) > 1):
+            r.fault(where, "a wait names it, so it begins there: it can have no other place, and no loop")
+        if before is not None:
             if before not in rows or before in (*asked, key):
                 r.fault(where, f'cannot come after "{before}"')
             elif first := build(before, (*asked, key)):
-                start = first.pose(first.length)
+                start = first.pose(next((x.start for x in first.steps if x.wait == key), 0)) if key in hosts else first.end()
         length = r.tick(f"{where}, length", s["length"], 1)
         steps, moves, marks = r.steps(where, r.rows(f"{where}, steps", s["steps"]), length)
-        for k in sorted({m.joint for m in moves if m.joint in joints} - rest.keys()):
+        for k in sorted({m.joint for m in moves} - rest.keys()):
             r.fault(where, f'"{k}" moves, but "rest" does not say where it stands')
-        carried = {thing: r.rides(f'{where}, "{thing}"', v, length) for thing, v in r.table(f"{where}, carried", s.get("carried", {})).items()}
-        loop = None
-        if "loop" in s:
-            loop = next((x.start for x in steps if x.name == s["loop"]), None)
-            if loop is None or loop >= length:
-                r.fault(where, f'there is no step "{s["loop"]}" to go back to')
-                loop = None
-        seq = done[key] = Sequence(key, length, tuple(steps), tuple(moves), tuple(marks), carried, loop, start)
+        carried = {thing: r.rides(f'{where}, "{thing}"', v, length) for thing, v in r.table(f"{where}, carried", s.get("carried", {})).items() if r.text(f"{where}, carried", thing)}
+        seq = Sequence(key, length, tuple(steps), tuple(m for m in moves if m.joint in rest), tuple(marks), carried, r.yes(f"{where}, loop", s.get("loop", False)), start,
+                       frozenset(k for k in rest if joints[k].turns))
+        done[key] = seq
         r.joined(where, seq)
         r.needed(where, seq, needs)
+        for k, v in seq.end().items() if key in hosts else ():
+            if abs(v - start[k]) > SAME:
+                r.fault(where, f'"{hosts[key][0]}" waits for it and goes on from its own pose, but "{k}" ends at {v:g} and began at {start[k]:g}')
         return seq
 
     for key in rows:
@@ -398,6 +454,15 @@ def read(data: Mapping[str, Any] | str | Path, joints: Joints, nodes: Iterable[s
     if r.faults:
         raise ValueError("\n".join(dict.fromkeys(r.faults)))
     return Machine(name, rest, done, tuple(needs))
+
+
+def _short(v: Any) -> str:
+    """A value as a report shows it, however long it is."""
+    try:
+        text = repr(v)
+    except (ValueError, RecursionError):      # Python writes out no whole number of more than 4300 digits
+        text = f"a {type(v).__name__}"
+    return text if len(text) < 60 else text[:56] + " ..."
 
 
 def _once(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
