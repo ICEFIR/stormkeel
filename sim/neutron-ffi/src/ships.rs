@@ -85,8 +85,6 @@ pub const MAX_THREADS: i32 = 64;
 /// might be too many stays whole until there is room.
 pub const MAX_SHIPS: usize = 256;
 pub const MAX_BODIES: usize = 1024;
-/// Most hulls that wait to join a world, in all of them together.
-pub const MAX_HULLS: usize = 1024;
 /// Changes of ships in one tick: batches, and cells in all of them.
 pub const MAX_BATCHES: usize = 64;
 pub const MAX_SETS: usize = 8192;
@@ -496,7 +494,8 @@ impl Writer<'_> {
 
 // ---- What can be asked of a world.
 
-/// Hulls that are built and have not joined a world, by handle. No handle is ever given twice.
+/// Hulls that are built and have not joined a world, by handle. No handle is ever given twice. There is no limit here:
+/// it would be met or not by the speed of the threads that build. Whoever has hulls built keeps to one of its own.
 static HULLS: Mutex<Shelf> = Mutex::new(Shelf {
     last: 0,
     hulls: BTreeMap::new(),
@@ -516,11 +515,6 @@ pub fn build(input: &[u8], out: &mut [u8]) -> Outcome {
     let hull = hull_of(input)?;
     let (count, fingerprint) = (hull.blocks(), hull.fingerprint());
     let mut shelf = lock(&HULLS);
-    if shelf.hulls.len() >= MAX_HULLS {
-        // Freed after the lock is back.
-        drop(shelf);
-        return refuse(Status::TooMany);
-    }
     shelf.last += 1;
     let handle = shelf.last;
     shelf.hulls.insert(handle, hull);

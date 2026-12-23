@@ -52,11 +52,11 @@ class SlipwayTest {
         try (Slipway slipway = new Slipway()) {
             assertEquals(11, slipway.lay(MATERIALS, box(2, 2, 2), 10).due(), "never the same tick");
             assertEquals(12, slipway.lay(MATERIALS, box(120, 40, 48), 10).due(), "230,400 blocks take more than a tick");
-            assertEquals(12, slipway.lay(MATERIALS, box(2, 2, 2), 11).due(), "behind the large one");
+            assertEquals(13, slipway.lay(MATERIALS, box(2, 2, 2), 11).due(), "behind the large one, which has a tick to itself");
             Launch off = slipway.lay(MATERIALS, box(100, 50, 100), 12);
             assertEquals(15, off.due());
             off.callOff();
-            assertEquals(15, slipway.lay(MATERIALS, box(2, 2, 2), 12).due(), "calling off moves nobody");
+            assertEquals(16, slipway.lay(MATERIALS, box(2, 2, 2), 12).due(), "calling off moves nobody");
             assertEquals(1001, slipway.lay(MATERIALS, box(2, 2, 2), 1000).due(), "idle time is not saved up");
         }
     }
@@ -69,6 +69,10 @@ class SlipwayTest {
             List<Long> two = IntStream.range(0, 2).mapToObj(i -> slipway.lay(MATERIALS, box(120, 40, 48), 100).due()).toList();
             assertEquals(List.of(102L, 103L), two);
             List<Long> ten = IntStream.range(0, 10).mapToObj(i -> slipway.lay(MATERIALS, box(120, 40, 48), 200).due()).toList();
+            // Time that was booked for blocks but not used, as small ones took up the ticks, brings no two large ones together.
+            IntStream.range(0, 16).forEach(i -> slipway.lay(MATERIALS, box(1, 1, 1), 300));
+            List<Long> after = IntStream.range(0, 4).mapToObj(i -> slipway.lay(MATERIALS, box(100, 40, 50), 300).due()).toList();
+            assertEquals(List.of(305L, 306L, 307L, 308L), after);
             assertEquals(List.of(202L, 203L, 204L, 205L, 206L, 207L, 209L, 210L, 211L, 212L), ten);
         }
     }
@@ -221,6 +225,59 @@ class SlipwayTest {
             builder.submit(() -> {}).get();
             assertEquals(0, Hull.waiting());
         }
+    }
+
+    /** As many as may be laid down, with a builder that has done all or only a part when the first are taken. */
+    private static List<String> crowd(int builtFirst) throws Exception {
+        ExecutorService builder = Executors.newSingleThreadExecutor();
+        List<String> all = new ArrayList<>();
+        try (Slipway slipway = new Slipway(builder)) {
+            List<Launch> laid = new ArrayList<>();
+            CountDownLatch slow = new CountDownLatch(1);
+            for (int i = 0; i < Slipway.MOST_LAID + 3; i++) {
+                if (i == builtFirst) {
+                    builder.execute(() -> {
+                        try {
+                            slow.await();
+                        } catch (InterruptedException e) {
+                            throw new IllegalStateException(e);
+                        }
+                    });
+                }
+                if (i == Slipway.MOST_LAID) {
+                    if (builtFirst > i) {
+                        builder.submit(() -> {}).get(); // All are built.
+                    }
+                    assertThrows(IllegalArgumentException.class, () -> slipway.lay(MATERIALS, box(1, 1, 1), 1));
+                    // Room comes from what the server does, and at once: built or not does not matter.
+                    laid.removeLast().callOff();
+                    laid.removeFirst().take(2).close();
+                    all.add("first taken");
+                }
+                if (i < Slipway.MOST_LAID + 2) {
+                    laid.add(slipway.lay(MATERIALS, box(1 + i % 3, 1, 1), 1));
+                } else {
+                    assertThrows(IllegalArgumentException.class, () -> slipway.lay(MATERIALS, box(1, 1, 1), 1));
+                }
+            }
+            slow.countDown();
+            // Small ones that are built at once need no place that a waiting one could take from them.
+            Hull.build(MATERIALS, box(1, 1, 1)).close();
+            for (Launch launch : laid) {
+                try (Hull hull = launch.take(launch.due())) {
+                    all.add(launch.due() + ": " + hull.made());
+                }
+            }
+        }
+        return all;
+    }
+
+    @Test
+    void howManyMayWaitDoesNotDependOnTheBuilder() throws Exception {
+        List<String> quick = crowd(Integer.MAX_VALUE);
+        assertEquals(Slipway.MOST_LAID + 1, quick.size());
+        assertEquals(quick, crowd(5));
+        assertEquals(quick, crowd(Slipway.MOST_LAID - 1));
     }
 
     /** As when the server stops: some are ready, one is being built, the rest waits. */

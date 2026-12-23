@@ -19,14 +19,21 @@ import java.util.concurrent.TimeUnit;
  * <p>The tick in which a ship joins is fixed the moment it is laid down. It comes from the sizes of the ships alone, so it
  * is the same on every machine. Should a hull not be ready by then, that tick waits for it, and {@link #waits} counts it.
  *
+ * <p>Whoever lays down ships takes each of them in the tick in which it is due, or calls it off. Those of one world are
+ * taken in the order in which they were laid down.
+ *
  * <p>What changes on the ship between being laid down and joining is the host's to remember: it goes to the engine as
  * {@link EngineWorld#edit} or {@link EngineWorld#damage} in the tick of joining, and so before the ship first moves.
+ * The hull has only room within the box of the blocks it was built from. If a block comes to stand outside of it, or more
+ * changes than fit a tick, the launch has to be called off and begun again.
  */
 public final class Slipway implements AutoCloseable {
     /** Far less than the thread can do, even on a slow and busy machine: ours builds 50,000 blocks in a millisecond. */
     static final int BLOCKS_PER_TICK = 200_000;
     /** Most ships that join in one tick. With as many blocks as fit one, eight took the engine up to 1.3 milliseconds on our busy machine. */
     static final int SHIPS_PER_TICK = 4;
+    /** Most ships that are laid down and neither taken nor called off. As many as fly in two dimensions. */
+    static final int MOST_LAID = 2 * EngineWorld.MAX_SHIPS;
 
     private final ExecutorService builder;
     /** All that are neither taken nor called off. */
@@ -34,8 +41,9 @@ public final class Slipway implements AutoCloseable {
     /** Up to which block the builder is taken, as if it did exactly {@link #BLOCKS_PER_TICK} since tick 0. */
     private long booked;
     private long lastDue;
-    /** How many are due in that tick. */
+    /** How many are due in that tick, and with how many blocks. */
     private int together;
+    private long blocksTogether;
     private long waits;
     private long waitedNanos;
     private boolean closed;
@@ -177,17 +185,24 @@ public final class Slipway implements AutoCloseable {
      * @param table  its materials; blocks name them by their place in it, from 1
      * @param blocks not to be touched any more
      * @param tick   the present one. It never goes back.
+     * @throws IllegalArgumentException if {@link #MOST_LAID} wait already. It depends on nothing but what was laid down,
+     *                                  taken and called off before.
      */
     public Launch lay(List<Material> table, Blocks blocks, long tick) {
         if (closed) {
             throw new IllegalStateException("The slipway is closed");
         }
-        booked = Math.max(booked, tick * BLOCKS_PER_TICK) + Math.max(1, blocks.count());
+        if (laid.size() >= MOST_LAID) {
+            throw new IllegalArgumentException("There are " + MOST_LAID + " ships being launched already");
+        }
+        int count = blocks.count();
+        booked = Math.max(booked, tick * BLOCKS_PER_TICK) + Math.max(1, count);
         long due = Math.max(lastDue, Math.ceilDiv(booked, (long) BLOCKS_PER_TICK));
-        if (due == lastDue && together == SHIPS_PER_TICK) {
+        if (due == lastDue && (together == SHIPS_PER_TICK || blocksTogether + count > BLOCKS_PER_TICK)) {
             due++;
         }
         together = due == lastDue ? together + 1 : 1;
+        blocksTogether = due == lastDue ? blocksTogether + count : count;
         lastDue = due;
         Launch launch = new Launch(due, List.copyOf(table), blocks);
         laid.add(launch);
