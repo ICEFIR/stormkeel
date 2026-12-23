@@ -13,8 +13,8 @@ which mesh, where its hinge lies, and how it turns or slides. The same files ser
 
 Hinges, axes, boxes and points count from the origin of the whole model, everything at rest; there nothing is turned, so a part is
 drawn by moving to its hinge, turning or sliding, and drawing its mesh. A part with `"touch": "none"` has no box. A part without an
-axis stands still on its parent. A link that points at a place on another part has `"aim": {"part", "at"}` instead, and lies in its
-mesh as it does at rest. Turns are in degrees by the right-hand rule, slides in blocks. Axes are the game's: x east, y up, z south,
+axis stands still on its parent. A link that points at a place on another part has `"aim": {"part", "at", "axis"}` instead: it turns
+about that axis alone, and lies in its mesh as it does at rest. Turns are in degrees by the right-hand rule, slides in blocks. Axes are the game's: x east, y up, z south,
 the bow to the north. A geared part takes its value from the one it follows: times a number, or straight between the corners of a
 list, which repeats if it covers a whole turn of the other and ends as it began; nobody else drives it. The file never asks for a
 mirror image: it holds that as a mesh of its own. A thing's mesh counts from its middle, and `at` is where that lies when the thing
@@ -38,6 +38,7 @@ from ship_parts.game_textures import SIDES, Side
 from ship_parts.motion import Node, Travel, world_matrices
 
 GAME = (1, 2, 0)      # a ship's y, z and x are the game's x, y and z: she looks to -x, the game's north is -z
+MOST_THINGS, LONGEST = 64, 64    # what one machine may carry, and letters of a name: the game refuses more
 MOST_FACES = 6000     # of one part
 SLACK = 0.5           # so far the drawn skin may stand out of the boxes that make a part solid
 FOOTING = 0.125       # the same for what one can stand on; with a look at every `LOOK` no gap is wider than half a block, and a player is 0.6 wide
@@ -516,7 +517,8 @@ def part_model(name: str, nodes: Sequence[Node], root: str, meshes: Mapping[str,
         if n.aim:
             if n.aim not in here:
                 raise ValueError(f"{n.name} points at {n.aim}, which is not on {root}")
-            part["aim"] = {"part": _short(carrier(by[n.aim]), root), "at": _numbers(here[n.aim][:3, 3][list(GAME)])}
+            about = way[:, "xyz".index(n.axis or "x")][list(GAME)]
+            part["aim"] = {"part": _short(carrier(by[n.aim]), root), "at": _numbers(here[n.aim][:3, 3][list(GAME)]), "axis": _numbers(about / np.linalg.norm(about))}
         elif n.travel and n.name != root:
             axis = way @ np.array(n.slide, float) if n.slide is not None else way @ np.eye(3)["xyz".index(n.axis)] * np.sign(np.linalg.det(way))
             long = np.linalg.norm(axis)
@@ -533,6 +535,8 @@ def part_model(name: str, nodes: Sequence[Node], root: str, meshes: Mapping[str,
         for s in spans:
             s = s + here[n.name][:3, 3][list(GAME)]
             out.boxes.append({"part": part["name"], "from": _numbers(s.min(0)), "to": _numbers(s.max(0))})
+    if len(loose) > MOST_THINGS or any(not k.strip() or len(k) > LONGEST for k in loose):
+        raise ValueError(f"a machine may carry {MOST_THINGS} things, each with a name of 1 to {LONGEST} letters")
     for k in loose:
         middle = np.concatenate([s.reshape(-1, 3) for s in drawn[THING, k].solids])
         middle = (middle.min(0) + middle.max(0)) / 2

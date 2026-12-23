@@ -212,7 +212,7 @@ class PartModelTest(unittest.TestCase):
         for spans in (None, {"rod": [((-1, -1, 0), (1, 1, 1))]}):
             model = part_model("ship", nodes, "ship", meshes, {}, Plain(), {"go": (0, 90)}, boxes=spans)
             rod = next(p for p in model.parts if p["name"] == "rod")
-            self.assertEqual(rod["aim"], {"part": "boom", "at": [1, 1, 0]})   # the place it points at, not the hinge of what carries it
+            self.assertEqual(rod["aim"], {"part": "boom", "at": [1, 1, 0], "axis": [0, 0, 1]})   # the place it points at, not the hinge of what carries it
             for p in model.parts:
                 boxes = [(np.array(b["from"]), np.array(b["to"])) for b in model.boxes if b["part"] == p["name"]]
                 for f in model.meshes[p["mesh"]]:
@@ -329,6 +329,9 @@ class PartModelTest(unittest.TestCase):
         for mirror in ("", "y"):     # the skin looks outward on either side of the ship
             faces = made(mirror, things={"shell": shell(-9)}).meshes["shell"]
             self.assertAlmostEqual(sum(float(area(f.corners) @ f.corners[0]) for f in faces) / 3, 0.25, places=5)
+        for wrong in ({" ": shell(-9)}, {"x" * 65: shell(-9)}, {f"shell {k}": shell(-9) for k in range(65)}):
+            with self.assertRaisesRegex(ValueError, "may carry 64 things"):
+                made(things=wrong)
         self.assertNotIn('"things"', made().files()["gun.json"])
 
     def test_light_stands_in_the_materials(self) -> None:

@@ -31,8 +31,9 @@ public record Machine(String id, Vector3f foot, List<Part> parts, Map<Integer, F
      * @param aim      index of the part a link points at, or -1
      * @param aimPlace the place on that part, as it lies at rest
      * @param atHinge  whether that place is the other part's own hinge, which stays where it is however that part points
+     * @param aimAxis  the only axis a link turns about; null: it turns whichever way is shortest
      */
-    public record Part(String name, int parent, String mesh, Vector3f hinge, @Nullable Vector3f axis, boolean slides, float least, float most, int aim, @Nullable Vector3f aimPlace, boolean atHinge) {
+    public record Part(String name, int parent, String mesh, Vector3f hinge, @Nullable Vector3f axis, boolean slides, float least, float most, int aim, @Nullable Vector3f aimPlace, boolean atHinge, @Nullable Vector3f aimAxis) {
         public boolean endless() {
             return axis != null && !slides && most - least >= 360;
         }
@@ -216,7 +217,7 @@ public record Machine(String id, Vector3f foot, List<Part> parts, Map<Integer, F
             check(parent < here && parent < 0 == (here == 0), name + " must stand behind the part that carries it, and only the first part has none");
             boolean turns = row.has("turn"), slides = row.has("slide"), aims = row.has("aim");
             check((turns ? 1 : 0) + (slides ? 1 : 0) + (aims ? 1 : 0) <= 1, name + " may turn, slide or point, but only one of them");
-            Vector3f axis = null, place = null;
+            Vector3f axis = null, place = null, about = null;
             float least = 0, most = 0;
             int aim = -1;
             boolean atHinge = false;
@@ -232,9 +233,14 @@ public record Machine(String id, Vector3f foot, List<Part> parts, Map<Integer, F
                 aim = of(index, need(at, "part").getAsString());
                 place = vector(at, "at");
                 check(place.distance(vector(row, "hinge")) > 1e-2, name + " points at its own hinge");
+                if (at.has("axis")) {
+                    about = vector(at, "axis");
+                    check(Math.abs(about.length() - 1) < 1e-3, "the axis of " + name + " is not one block long");
+                    check(new Vector3f(place).sub(vector(row, "hinge")).cross(about).length() > 1e-2, name + " points along the axis it turns about");
+                }
                 atHinge = place.distance(vector(json.getAsJsonArray("parts").get(aim).getAsJsonObject(), "hinge")) < 1e-4;
             }
-            return new Part(name, parent, need(row, "mesh").getAsString(), vector(row, "hinge"), axis, slides, least, most, aim, place, atHinge);
+            return new Part(name, parent, need(row, "mesh").getAsString(), vector(row, "hinge"), axis, slides, least, most, aim, place, atHinge, about);
         }
 
         private Follow follow(String name, JsonArray row, Map<String, Integer> index, List<Part> parts) {

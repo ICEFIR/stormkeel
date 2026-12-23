@@ -3,7 +3,7 @@
   {"name": "base", "parent": null, "mesh": "bed", "faces": 264, "hinge": [0.0, 0.0, 0.0], "touch": "none"},
   {"name": "wheel", "parent": "base", "mesh": "wheel", "faces": 120, "hinge": [0.0, 4.0, 0.0], "axis": [1.0, 0.0, 0.0], "turn": [-180.0, 180.0], "touch": "none"},
   {"name": "head", "parent": "base", "mesh": "head", "faces": 24, "hinge": [0.0, 4.0, -7.0], "axis": [0.0, 0.0, 1.0], "slide": [-6.0, 6.0], "touch": "none"},
-  {"name": "rod", "parent": "head", "mesh": "rod", "faces": 80, "hinge": [1.0, 4.0, -7.0], "aim": {"part": "wheel", "at": [1.0, 4.0, 2.0]}, "touch": "none"},
+  {"name": "rod", "parent": "head", "mesh": "rod", "faces": 80, "hinge": [1.0, 4.0, -7.0], "aim": {"part": "wheel", "at": [2.0, 4.0, 2.0], "axis": [1.0, 0.0, 0.0]}, "touch": "none"},
   {"name": "needle", "parent": "base", "mesh": "needle", "faces": 16, "hinge": [0.0, 2.0, 4.0], "axis": [0.0, 0.0, 1.0], "turn": [-60.0, 60.0], "touch": "none"},
   {"name": "tap", "parent": "base", "mesh": "tap", "faces": 16, "hinge": [2.0, 0.5, -4.0], "axis": [0.0, 1.0, 0.0], "turn": [0.0, 90.0], "touch": "none"}
  ],

@@ -222,13 +222,17 @@ public record MachineMoves(String machine, Map<String, Double> rest, Map<String,
         return new MachineMoves(moves.machine, moves.rest, moves.sequences, moves.needs, Map.copyOf(loads), moves.print);
     }
 
-    /** At each handover a thing stays where it is, and the next part takes it along from there. Joints that something else steers count as 0 here, so none may be held elsewhere. */
+    /**
+     * At each handover a thing stays where it is, and the next part takes it along from there. This is worked out from the file alone, so every
+     * joint that has a say in how the two parts stand to each other must be held by the sequence. One that something else steers counts as 0 here.
+     */
     private static List<Load> loads(Machine machine, MachineMoves moves, Sequence s) {
         for (Need need : MachineClock.conditions(moves, s)) {
             if (need.server && Math.abs(need.at) > SAME) {
                 throw new JsonParseException(machine.id() + ": " + s.name + " carries a thing while " + need.joint + " is held at " + need.at);
             }
         }
+        Set<String> held = held(moves, s);
         List<Load> out = new ArrayList<>();
         s.carried.forEach((name, rides) -> {
             int thing = machine.thing(name);
@@ -239,6 +243,14 @@ public record MachineMoves(String machine, Map<String, Double> rest, Map<String,
             Matrix4f lies = new Matrix4f().translation(machine.things().get(thing).at()), way = null;
             int by = -1;
             for (Ride ride : rides) {
+                if (by >= 0 && ride.by != null) {
+                    for (int joint : between(machine, by, machine.part(ride.by))) {
+                        String free = machine.parts().get(joint).name();
+                        if (!held.contains(free)) {
+                            throw new JsonParseException(machine.id() + ": " + s.name + " hands " + name + " to " + ride.by + ", and nothing holds " + free + " still meanwhile, on which that depends: it has to be among the needs of a joint that moves");
+                        }
+                    }
+                }
                 Matrix4f[] places = MachinePose.of(machine, joints(machine, s.values(ride.at)));
                 if (way != null) {
                     lies = new Matrix4f(places[by]).mul(way);
@@ -250,6 +262,57 @@ public record MachineMoves(String machine, Map<String, Double> rest, Map<String,
             out.add(new Load(thing, List.copyOf(holds)));
         });
         return List.copyOf(out);
+    }
+
+    /** The joints that no goal can move while this sequence runs, those of the ones that wait for it included. */
+    private static Set<String> held(MachineMoves moves, Sequence s) {
+        Set<String> out = new HashSet<>(s.moves.keySet());
+        MachineClock.conditions(moves, s).forEach(need -> out.add(need.joint));
+        moves.sequences.values().stream().filter(host -> host.steps.stream().anyMatch(step -> step.await.equals(s.name))).forEach(host -> out.addAll(held(moves, host)));
+        return out;
+    }
+
+    /** The joints that decide how two parts stand to each other, by the index of their parts: of one that follows, its leader. What carries both does not count. */
+    private static Set<Integer> between(Machine machine, int a, int b) {
+        List<Integer> over = new ArrayList<>();      // the parts that carry both, the nearest first
+        Set<Integer> first = new HashSet<>();
+        for (int up = a; up >= 0; up = machine.parts().get(up).parent()) {
+            first.add(up);
+        }
+        for (int up = b; up >= 0; up = machine.parts().get(up).parent()) {
+            if (first.contains(up)) {
+                over.add(up);
+            }
+        }
+        Set<Integer> out = new HashSet<>(), seen = new HashSet<>();
+        List<Integer> ask = new ArrayList<>(List.of(a, b));
+        int counted = 0;      // of `over`: a link may point at something further up, and then what lies in between counts too
+        while (!ask.isEmpty()) {
+            int part = ask.removeLast();
+            while (part >= 0 && !over.contains(part)) {
+                part = seen.add(part) ? add(machine, part, out, ask) : -1;
+            }
+            for (int reached = over.indexOf(part); counted < reached; counted++) {
+                add(machine, over.get(counted), out, ask);
+            }
+        }
+        return out;
+    }
+
+    /** Returns the part that carries it. */
+    private static int add(Machine machine, int part, Set<Integer> joints, List<Integer> ask) {
+        Machine.Part p = machine.parts().get(part);
+        if (p.axis() != null) {
+            int leader = part;
+            while (machine.geared().containsKey(leader)) {
+                leader = machine.geared().get(leader).leader();
+            }
+            joints.add(leader);
+        }
+        if (p.aim() >= 0) {
+            ask.add(p.aim());
+        }
+        return p.parent();
     }
 
     /** By the index of their parts, for {@link MachinePose}. A joint that the machine does not have, or that follows another, is left out. */
