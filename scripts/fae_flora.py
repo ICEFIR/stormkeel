@@ -147,7 +147,7 @@ def fan(ramp: str, rim: bool = False, warm: float = 0) -> list[list[Pixel]]:
 def small(ramp: str, rim: bool = False) -> list[list[Pixel]]:
     """Four small pictures of 8 by 8: a cup of three petals from outside and inside, an open star, and a blossom five wide."""
     out = Canvas()
-    for left, warm in ((0, 0.0), (8, 5.0)):
+    for left, warm in ((0, 0.0), (8, 2.4)):   # so small a cup glows at its foot only, or pearl turns to cream
         for tip, foot, wide, shade in (((1.6, 0), (3, 7), 2.8, 0), ((6.4, 0), (5, 7), 2.8, 0), ((4, 2.6), (4, 7), 2.4, 1)):
             out.blade(ramp, (left + tip[0], tip[1]), (left + foot[0], foot[1]), wide, shade, rim, warm)
         out.dots("leaf", 2, *((left + x, 7) for x in (2, 3, 4, 5)))
