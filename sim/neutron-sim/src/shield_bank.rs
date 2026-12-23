@@ -339,6 +339,7 @@ impl ShieldBank {
     /// The shield takes this hit, with the damage in its own points. The hit that breaks it is swallowed whole. Call it after
     /// [`Self::finish`], when all changes and shots of the batch have been worked off; the caller learns of it as a fact with
     /// this tag. If nothing was absorbed, the shield is gone or down by now, or there was no damage, and the round flies on.
+    /// The caller takes the hits in the order of the whole flight, stops at the first that absorbs, and sends none twice.
     #[allow(clippy::too_many_arguments)]
     pub fn take(&mut self, id: u32, entry: &ShieldEntry, kind: DamageKind, damage: f32, tag: u32, batch: &mut ShieldBatch) -> Option<ShieldHitResult> {
         let middle = self.get(id)?.volume.local_center;

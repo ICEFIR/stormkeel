@@ -201,6 +201,9 @@ final class ShieldSystem {
     /** Everything shields cost in this tick. */
     private long workNanos;
     private long longestNanos;
+    /** Counted all the time and never set back, see {@link ExplosionMeter.Work}. */
+    private int looks;
+    private int blockLooks;
     /** Only while a test measures. */
     private @Nullable ExplosionMeter meter;
     private int lastBlasts;
@@ -639,7 +642,8 @@ final class ShieldSystem {
 
     /** Measures these explosions and what shields take of them. Both run on the thread that calls this and on no other. */
     ExplosionMeter.Result measure(LongSupplier clock, Runnable explosions) {
-        meter = new ExplosionMeter(clock);
+        NativeSimBridge bridge = manager.bridge();
+        meter = new ExplosionMeter(clock, () -> new ExplosionMeter.Work(looks, bridge.shieldsAsked(), bridge.shieldCalls(), blockLooks));
         try {
             return meter.measure(explosions);
         } finally {
@@ -863,6 +867,7 @@ final class ShieldSystem {
         double wz = to.z - from.z;
         double length = wx * wx + wy * wy + wz * wz;
         for (int i = 0; i < some.size(); i++) {
+            looks++;
             Shield s = some.get(i);
             double x = s.center.x - from.x;
             double y = s.center.y - from.y;
@@ -999,7 +1004,6 @@ final class ShieldSystem {
                 continue;
             }
             findNear(space, local, local, reach + tuning.radius());
-            count(near.size(), 0, 0, 0);
             for (int i = 0; i < near.size(); i++) {
                 Shield shield = near.get(i);
                 if (isDown(bridge, shield) || isDeepInside(shield, local)) {
@@ -1016,7 +1020,6 @@ final class ShieldSystem {
                     open = true;
                 }
                 out.blastAt(shield.id, shield.block, local);
-                count(0, 1, 0, 0);
             }
         }
         if (open) {
@@ -1033,12 +1036,6 @@ final class ShieldSystem {
                     entities.removeIf(entity -> isBehind(places, entity.getX(), entity.getY(), entity.getZ()));
                 }
             }
-        }
-    }
-
-    private void count(int near, int asked, int calls, int blocks) {
-        if (meter != null) {
-            meter.count(near, asked, calls, blocks);
         }
     }
 
@@ -1060,7 +1057,6 @@ final class ShieldSystem {
     private void sendNow() {
         NativeSimBridge bridge = manager.bridge();
         int facts = bridge.sendShieldsNow();
-        count(0, 0, 1, 0);
         for (int i = 0; i < facts; i++) {
             if (bridge.factOpcode(i) == NativeSimBridge.EVT_SHIELD_REFUSED) {
                 refuse(bridge.factTag(i), bridge.factRefusedIsHelper(i), bridge.factShield(i));
@@ -1100,8 +1096,8 @@ final class ShieldSystem {
         }
         int kept = 0;
         int all = blocks.size();
-        count(0, 0, 0, all);
         for (int i = 0; i < all; i++) {
+            blockLooks++;
             BlockPos pos = blocks.get(i);
             int x = pos.getX();
             int y = pos.getY();

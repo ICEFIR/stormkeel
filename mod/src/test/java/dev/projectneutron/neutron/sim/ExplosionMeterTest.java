@@ -9,12 +9,13 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 /** With a clock that only goes on when somebody works. */
 class ExplosionMeterTest {
     private long nanos;
-    private final ExplosionMeter meter = new ExplosionMeter(() -> nanos);
+    private ExplosionMeter.Work done = new ExplosionMeter.Work(7, 7, 7, 7);
+    private final ExplosionMeter meter = new ExplosionMeter(() -> nanos, () -> done);
 
     private void shields(long micros, int asked) {
         long begun = meter.now();
         nanos += micros * 1000L;
-        meter.count(4, asked, 1, 1000);
+        done = new ExplosionMeter.Work(done.looks() + 4, done.asked() + asked, done.calls() + 1, done.blocks() + 1000);
         meter.add(begun);
     }
 

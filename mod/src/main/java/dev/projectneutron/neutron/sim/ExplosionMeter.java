@@ -3,6 +3,7 @@ package dev.projectneutron.neutron.sim;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.function.LongSupplier;
+import java.util.function.Supplier;
 
 /**
  * Measures some explosions, and what shields take of that: with one clock, and nothing from before or after them. It also counts
@@ -23,29 +24,37 @@ public final class ExplosionMeter {
     public record Result(long all, long shields, Work work, Map<Integer, Long> slow) {}
 
     /**
-     * @param near   shields within reach that were looked at
-     * @param asked  those of them that were asked, as they may stop something
+     * Each is counted where it is done, so whatever does it twice is found, also if the outcome is the same.
+     *
+     * @param looks  looks at a shield to see whether it is within reach
+     * @param asked  questions to Rust about one shield and one explosion
      * @param calls  calls into Rust
-     * @param blocks blocks of the explosions that were compared with shields
+     * @param blocks looks at a block of an explosion to see whether it is behind a shield
      */
-    public record Work(int near, int asked, int calls, int blocks) {}
+    public record Work(int looks, int asked, int calls, int blocks) {
+        Work since(Work before) {
+            return new Work(looks - before.looks, asked - before.asked, calls - before.calls, blocks - before.blocks);
+        }
+    }
 
     private final LongSupplier clock;
+    private final Supplier<Work> done;
     private final Map<Integer, Long> slow = new HashMap<>();
     private boolean on;
     private long shields;
-    private int near;
-    private int asked;
-    private int calls;
-    private int blocks;
     private int number;
 
-    /** @param clock nanoseconds */
-    ExplosionMeter(LongSupplier clock) {
+    /**
+     * @param clock nanoseconds
+     * @param done  all that shields have done so far
+     */
+    ExplosionMeter(LongSupplier clock, Supplier<Work> done) {
         this.clock = clock;
+        this.done = done;
     }
 
     Result measure(Runnable explosions) {
+        Work before = done.get();
         on = true;
         long start = clock.getAsLong();
         try {
@@ -53,20 +62,11 @@ public final class ExplosionMeter {
         } finally {
             on = false;
         }
-        return new Result((clock.getAsLong() - start) / 1000L, shields / 1000L, new Work(near, asked, calls, blocks), Map.copyOf(slow));
+        return new Result((clock.getAsLong() - start) / 1000L, shields / 1000L, done.get().since(before), Map.copyOf(slow));
     }
 
     long now() {
         return clock.getAsLong();
-    }
-
-    void count(int near, int asked, int calls, int blocks) {
-        if (on) {
-            this.near += near;
-            this.asked += asked;
-            this.calls += calls;
-            this.blocks += blocks;
-        }
     }
 
     /** Shields are done with one explosion. */

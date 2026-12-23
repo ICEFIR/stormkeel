@@ -203,6 +203,9 @@ public final class NeutronSimManager {
      * Every shield that something could touch which flies straight from one place in the world to another in this tick, on
      * the ground and on ships that move and turn. Whether it does, Rust decides. For use before anything moves in the tick;
      * the visitor may not ask for another way.
+     *
+     * <p>The shields come in no order. Whoever calls sorts the hits along the whole flight, those at the same moment by the
+     * number of the shield, stops at the first shield that absorbs, and never sends the same hit twice: nobody else notices.
      */
     public void shieldsNear(ServerLevel level, Vec3 start, Vec3 end, ShieldVisitor visitor) {
         shields.near(level, start, end, serverTickCounter, visitor);
