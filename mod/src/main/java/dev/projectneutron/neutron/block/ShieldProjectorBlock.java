@@ -45,7 +45,7 @@ public final class ShieldProjectorBlock extends KineticBlock implements IBE<Shie
 
     @Override
     public BlockEntityType<? extends ShieldProjectorBlockEntity> getBlockEntityType() {
-        return NeutronBlocks.SHIELD_PROJECTOR_ENTITY.get();
+        return CombatBlocks.SHIELD_PROJECTOR_ENTITY.get();
     }
 
     @Override

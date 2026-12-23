@@ -1,7 +1,7 @@
 package dev.projectneutron.neutron.block;
 
 import com.simibubi.create.content.kinetics.base.KineticBlockEntity;
-import dev.projectneutron.neutron.item.NeutronItems;
+import dev.projectneutron.neutron.item.CombatItems;
 import dev.projectneutron.neutron.net.NeutronShieldsPayload;
 import dev.projectneutron.neutron.sim.NeutronSimManager;
 import dev.projectneutron.neutron.sim.ShieldTuning;
@@ -39,7 +39,7 @@ public final class ShieldProjectorBlockEntity extends KineticBlockEntity {
     private float brokenSeconds;
 
     public ShieldProjectorBlockEntity(BlockPos pos, BlockState state) {
-        super(NeutronBlocks.SHIELD_PROJECTOR_ENTITY.get(), pos, state);
+        super(CombatBlocks.SHIELD_PROJECTOR_ENTITY.get(), pos, state);
     }
 
     /** A projector raises its shield once it has been tuned. */
@@ -66,14 +66,14 @@ public final class ShieldProjectorBlockEntity extends KineticBlockEntity {
     @Override
     protected void applyImplicitComponents(DataComponentInput item) {
         super.applyImplicitComponents(item);
-        people = item.getOrDefault(NeutronItems.SHIELD_PEOPLE, ShieldPeople.PLAIN);
+        people = item.getOrDefault(CombatItems.SHIELD_PEOPLE, ShieldPeople.PLAIN);
     }
 
     @Override
     protected void collectImplicitComponents(DataComponentMap.Builder item) {
         super.collectImplicitComponents(item);
         if (people != ShieldPeople.PLAIN) { // else it would not stack with a new one
-            item.set(NeutronItems.SHIELD_PEOPLE, people);
+            item.set(CombatItems.SHIELD_PEOPLE, people);
         }
     }
 

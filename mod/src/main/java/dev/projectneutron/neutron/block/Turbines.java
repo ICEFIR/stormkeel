@@ -86,10 +86,6 @@ public final class Turbines {
         changes++;
     }
 
-    public static int count() {
-        return LOADED.size();
-    }
-
     public static int drydocks() {
         return (int) LOADED.keySet().stream().filter(turbine -> turbine.drydockHolo() != null).count();
     }

@@ -67,7 +67,7 @@ public final class DeckGunBlockEntity extends BlockEntity {
     private int kick;
 
     public DeckGunBlockEntity(BlockPos pos, BlockState state) {
-        super(NeutronBlocks.DECK_GUN_ENTITY.get(), pos, state);
+        super(CombatBlocks.DECK_GUN_ENTITY.get(), pos, state);
     }
 
     public boolean isLoaded() {

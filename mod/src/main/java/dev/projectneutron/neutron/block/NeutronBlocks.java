@@ -1,8 +1,6 @@
 package dev.projectneutron.neutron.block;
 
-import com.simibubi.create.api.stress.BlockStressValues;
 import dev.projectneutron.neutron.Neutron;
-import dev.projectneutron.neutron.sim.ShieldTuning;
 import dev.projectneutron.neutron.module.ModuleBodyBlock;
 import dev.projectneutron.neutron.module.ModuleBodyEntity;
 import dev.projectneutron.neutron.module.ModuleFootBlock;
@@ -28,39 +26,29 @@ public final class NeutronBlocks {
     public static final DeferredRegister.Blocks BLOCKS =
         DeferredRegister.createBlocks(Neutron.MOD_ID);
 
-    public static final DeferredBlock<ShieldProjectorBlock> SHIELD_PROJECTOR = BLOCKS.register(
-        "shield_projector",
-        () -> new ShieldProjectorBlock(metalProps(MapColor.COLOR_CYAN, 6.0f, 12.0f).lightLevel(s -> 9))
-    );
-
     public static final DeferredBlock<Block> KINETIC_FLUX_GENERATOR = BLOCKS.register(
         "kinetic_flux_generator",
-        () -> new Block(metalProps(MapColor.GOLD, 5.0f, 10.0f))
+        () -> new Block(CombatBlocks.metalProps(MapColor.GOLD, 5.0f, 10.0f))
     );
 
     public static final DeferredBlock<ViscousTurbineBlock> VISCOUS_TURBINE = BLOCKS.register(
         "viscous_turbine",
-        () -> new ViscousTurbineBlock(metalProps(MapColor.COLOR_ORANGE, 5.0f, 10.0f))
+        () -> new ViscousTurbineBlock(CombatBlocks.metalProps(MapColor.COLOR_ORANGE, 5.0f, 10.0f))
     );
 
     public static final DeferredBlock<EmpTurretBaseBlock> EMP_TURRET_BASE = BLOCKS.register(
         "emp_turret_base",
-        () -> new EmpTurretBaseBlock(metalProps(MapColor.METAL, 6.0f, 14.0f))
-    );
-
-    public static final DeferredBlock<DeckGunBlock> DECK_GUN = BLOCKS.register(
-        "deck_gun",
-        () -> new DeckGunBlock(metalProps(MapColor.METAL, 6.0f, 14.0f))
+        () -> new EmpTurretBaseBlock(CombatBlocks.metalProps(MapColor.METAL, 6.0f, 14.0f))
     );
 
     public static final DeferredBlock<AcceleratorBreechBlock> ACCELERATOR_BREECH = BLOCKS.register(
         "accelerator_breech",
-        () -> new AcceleratorBreechBlock(metalProps(MapColor.DEEPSLATE, 8.0f, 18.0f))
+        () -> new AcceleratorBreechBlock(CombatBlocks.metalProps(MapColor.DEEPSLATE, 8.0f, 18.0f))
     );
 
     public static final DeferredBlock<Block> ACCELERATOR_COIL = BLOCKS.register(
         "accelerator_coil",
-        () -> new Block(metalProps(MapColor.COLOR_ORANGE, 7.0f, 16.0f).lightLevel(s -> 5))
+        () -> new Block(CombatBlocks.metalProps(MapColor.COLOR_ORANGE, 7.0f, 16.0f).lightLevel(s -> 5))
     );
 
     public static final DeferredBlock<Block> NEUTRON_CRYSTAL_BLOCK = BLOCKS.register(
@@ -76,7 +64,7 @@ public final class NeutronBlocks {
     // Modules that players build: a foot, what grows on it, and the invisible body of both.
     public static final DeferredBlock<ModuleFootBlock> FAE_FOOT = BLOCKS.register(
         "fae_foot",
-        () -> new ModuleFootBlock(metalProps(MapColor.GOLD, 4.0f, 10.0f).pushReaction(PushReaction.BLOCK))
+        () -> new ModuleFootBlock(CombatBlocks.metalProps(MapColor.GOLD, 4.0f, 10.0f).pushReaction(PushReaction.BLOCK))
     );
 
     public static final DeferredBlock<ModulePartBlock> FIORWING_ROW = BLOCKS.register(
@@ -97,22 +85,10 @@ public final class NeutronBlocks {
     private static final DeferredRegister<BlockEntityType<?>> BLOCK_ENTITIES =
         DeferredRegister.create(Registries.BLOCK_ENTITY_TYPE, Neutron.MOD_ID);
 
-    public static final Supplier<BlockEntityType<ShieldProjectorBlockEntity>> SHIELD_PROJECTOR_ENTITY =
-        BLOCK_ENTITIES.register(
-            "shield_projector",
-            () -> BlockEntityType.Builder.of(ShieldProjectorBlockEntity::new, SHIELD_PROJECTOR.get()).build(null)
-        );
-
     public static final Supplier<BlockEntityType<ViscousTurbineBlockEntity>> VISCOUS_TURBINE_ENTITY =
         BLOCK_ENTITIES.register(
             "viscous_turbine",
             () -> BlockEntityType.Builder.of(ViscousTurbineBlockEntity::new, VISCOUS_TURBINE.get()).build(null)
-        );
-
-    public static final Supplier<BlockEntityType<DeckGunBlockEntity>> DECK_GUN_ENTITY =
-        BLOCK_ENTITIES.register(
-            "deck_gun",
-            () -> BlockEntityType.Builder.of(DeckGunBlockEntity::new, DECK_GUN.get()).build(null)
         );
 
     public static final Supplier<BlockEntityType<ModuleFootEntity>> MODULE_FOOT_ENTITY =
@@ -135,25 +111,11 @@ public final class NeutronBlocks {
         BLOCK_ENTITIES.register(modEventBus);
     }
 
-    /** What our machines take from a Create shaft, in stress units for each turn per minute. */
-    public static void registerStress() {
-        BlockStressValues.IMPACTS.register(SHIELD_PROJECTOR.get(), ShieldTuning.SHIPPED::stressPerRpm);
-    }
-
     private static BlockBehaviour.Properties ceramicProps() {
         return BlockBehaviour.Properties.of()
             .mapColor(MapColor.TERRACOTTA_WHITE)
             .strength(2.0f, 8.0f)
             .noOcclusion()
             .sound(SoundType.CALCITE);
-    }
-
-    private static BlockBehaviour.Properties metalProps(MapColor color, float destroyTime, float explosionResistance) {
-        return BlockBehaviour.Properties.of()
-            .mapColor(color)
-            .strength(destroyTime, explosionResistance)
-            .requiresCorrectToolForDrops()
-            .noOcclusion()
-            .sound(SoundType.METAL);
     }
 }

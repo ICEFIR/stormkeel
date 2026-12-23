@@ -1,5 +1,6 @@
 package dev.projectneutron.neutron.lab;
 
+import dev.projectneutron.neutron.block.CombatBlocks;
 import dev.projectneutron.neutron.block.NeutronBlocks;
 import dev.projectneutron.neutron.block.ShieldPeople;
 import dev.projectneutron.neutron.block.ShieldProjectorBlockEntity;
@@ -340,7 +341,7 @@ public final class PremadeShipBlueprints {
     }
 
     private static void placeShield(ServerLevel level, BlockPos pos, int shieldType, int empireStyle, int[] stats) {
-        if (place(level, pos, NeutronBlocks.SHIELD_PROJECTOR.get().defaultBlockState(), stats)
+        if (place(level, pos, CombatBlocks.SHIELD_PROJECTOR.get().defaultBlockState(), stats)
             && level.getBlockEntity(pos) instanceof ShieldProjectorBlockEntity projector) {
             projector.setPeople(switch (empireStyle) {
                 case 1 -> ShieldPeople.DWARF;

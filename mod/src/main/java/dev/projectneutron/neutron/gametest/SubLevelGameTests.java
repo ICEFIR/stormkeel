@@ -6,6 +6,7 @@ import dev.projectneutron.neutron.block.Turbines;
 import dev.projectneutron.neutron.Neutron;
 import dev.projectneutron.neutron.block.BuildingBlocks;
 import dev.projectneutron.neutron.block.CrystalWindowBlock;
+import dev.projectneutron.neutron.block.CombatBlocks;
 import dev.projectneutron.neutron.block.NeutronBlocks;
 import dev.projectneutron.neutron.block.PetalGlassVeinBlock;
 import dev.projectneutron.neutron.block.SashWindowBlock;
@@ -290,7 +291,7 @@ public final class SubLevelGameTests {
     public static void shieldsReturnAfterRespawnFromAnotherDimension(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos dock = helper.absolutePos(new BlockPos(0, 40, 0));
-        level.setBlock(dock, NeutronBlocks.SHIELD_PROJECTOR.get().defaultBlockState(), Block.UPDATE_ALL);
+        level.setBlock(dock, CombatBlocks.SHIELD_PROJECTOR.get().defaultBlockState(), Block.UPDATE_ALL);
         use(helper, level, dock);
         ServerPlayer player = joinWithRecordedPackets(level);
         player.setPos(Vec3.atCenterOf(dock));
@@ -402,7 +403,7 @@ public final class SubLevelGameTests {
         SubLevelContainer container = SubLevelContainer.getContainer(level);
         List<BlockState> row = List.of(
             NeutronBlocks.VISCOUS_TURBINE.get().defaultBlockState(),
-            NeutronBlocks.SHIELD_PROJECTOR.get().defaultBlockState()
+            CombatBlocks.SHIELD_PROJECTOR.get().defaultBlockState()
         );
         layRow(level, dock, row);
         for (int i = 0; i < 3; i++) {
@@ -539,7 +540,7 @@ public final class SubLevelGameTests {
         ServerLevel level = helper.getLevel();
         BlockPos dock = helper.absolutePos(new BlockPos(0, 40, 0));
         List<BlockState> row = List.of(
-            NeutronBlocks.SHIELD_PROJECTOR.get().defaultBlockState(),
+            CombatBlocks.SHIELD_PROJECTOR.get().defaultBlockState(),
             NeutronBlocks.EMP_TURRET_BASE.get().defaultBlockState(),
             NeutronBlocks.VISCOUS_TURBINE.get().defaultBlockState()
         );
@@ -631,7 +632,7 @@ public final class SubLevelGameTests {
             NeutronBlocks.ACCELERATOR_BREECH.get().defaultBlockState(),
             NeutronBlocks.ACCELERATOR_COIL.get().defaultBlockState(),
             NeutronBlocks.ACCELERATOR_COIL.get().defaultBlockState(),
-            NeutronBlocks.SHIELD_PROJECTOR.get().defaultBlockState()
+            CombatBlocks.SHIELD_PROJECTOR.get().defaultBlockState()
         );
     }
 

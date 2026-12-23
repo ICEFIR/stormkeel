@@ -11,16 +11,12 @@ import dev.projectneutron.neutron.item.NeutronItems;
 import dev.projectneutron.neutron.module.BodyWork;
 import dev.projectneutron.neutron.module.Plates;
 import dev.projectneutron.neutron.net.NeutronNetworking;
-import dev.projectneutron.neutron.sim.Armour;
 import dev.projectneutron.neutron.sim.NativeSimBridge;
 import dev.projectneutron.neutron.sim.NeutronSimManager;
-import dev.projectneutron.neutron.sound.NeutronSounds;
 import net.minecraft.server.level.ServerLevel;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.Mod;
-import net.neoforged.fml.config.ModConfig;
-import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.level.BlockEvent;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
@@ -33,17 +29,13 @@ public final class NeutronMod {
             NativeSimBridge.ABI_VERSION
         );
 
-        container.registerConfig(ModConfig.Type.SERVER, NeutronConfig.SERVER_SPEC);
-
-        // Mod-lifecycle registrations: machines, building blocks, items + creative tabs, 32 SoundEvents & CustomPacketPayloads.
+        // Mod-lifecycle registrations: gun and shield, machines, building blocks, items + creative tabs & CustomPacketPayloads.
+        Combat.register(modEventBus, container);
         NeutronBlocks.register(modEventBus);
         NeutronItems.register(modEventBus);
-        NeutronSounds.register(modEventBus);
         LineMovement.register();
         OrnamentBlock.registerMovement();
-        modEventBus.addListener(Armour::register);
         modEventBus.addListener(NeutronNetworking::registerPayloads);
-        modEventBus.addListener((FMLCommonSetupEvent event) -> event.enqueueWork(NeutronBlocks::registerStress));
         modEventBus.addListener(NeutronGameTests::registerGameTests);
 
         // Server-authoritative simulation runtime & /neutron command tree.
@@ -52,21 +44,6 @@ public final class NeutronMod {
         SubLevelAdapter.registerShipListener(Turbines::releaseShip);
         simManager.tellPlayersToo(Turbines::tell);
         NeoForge.EVENT_BUS.addListener((ServerStoppedEvent event) -> Turbines.clear());
-        NeoForge.EVENT_BUS.addListener(simManager::onServerAboutToStart);
-        NeoForge.EVENT_BUS.addListener(simManager::onServerStarted);
-        NeoForge.EVENT_BUS.addListener(simManager::onServerTickPre);
-        NeoForge.EVENT_BUS.addListener(simManager::onServerTickPost);
-        NeoForge.EVENT_BUS.addListener(simManager::onEntityJoin);
-        NeoForge.EVENT_BUS.addListener(simManager::onEntityLeave);
-        NeoForge.EVENT_BUS.addListener(simManager::onExplosion);
-        NeoForge.EVENT_BUS.addListener(simManager::onEntityTickPre);
-        NeoForge.EVENT_BUS.addListener(simManager::onEntityTickPost);
-        NeoForge.EVENT_BUS.addListener(simManager::onProjectileImpact);
-        NeoForge.EVENT_BUS.addListener(simManager::onChunkUnload);
-        NeoForge.EVENT_BUS.addListener(simManager::onServerStopping);
-        NeoForge.EVENT_BUS.addListener(simManager::onPlayerLoggedIn);
-        NeoForge.EVENT_BUS.addListener(simManager::onPlayerLoggedOut);
-        NeoForge.EVENT_BUS.addListener(simManager::onServerStopped);
         NeoForge.EVENT_BUS.addListener(NeutronCommands::onRegisterCommands);
         NeoForge.EVENT_BUS.addListener(BodyWork::onLevelTick);
         NeoForge.EVENT_BUS.addListener((BlockEvent.NeighborNotifyEvent event) -> {

@@ -4,8 +4,6 @@ import dev.projectneutron.neutron.Neutron;
 import dev.projectneutron.neutron.block.BuildingBlocks;
 import dev.projectneutron.neutron.block.NeutronBlocks;
 import dev.projectneutron.neutron.module.ModulePartBlock;
-import dev.projectneutron.neutron.block.ShieldPeople;
-import net.minecraft.core.component.DataComponentType;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.BlockItem;
@@ -27,30 +25,13 @@ public final class NeutronItems {
     public static final DeferredRegister<CreativeModeTab> CREATIVE_TABS =
         DeferredRegister.create(Registries.CREATIVE_MODE_TAB, Neutron.MOD_ID);
 
-    public static final DeferredRegister.DataComponents COMPONENTS =
-        DeferredRegister.createDataComponents(Registries.DATA_COMPONENT_TYPE, Neutron.MOD_ID);
-
-    /** Whose craft a shield projector is; its recipe sets it. Without it: plain. */
-    public static final DeferredHolder<DataComponentType<?>, DataComponentType<ShieldPeople>> SHIELD_PEOPLE =
-        COMPONENTS.registerComponentType("shield_people", type -> type.persistent(ShieldPeople.CODEC).networkSynchronized(ShieldPeople.STREAM_CODEC));
-
-    // Block items (8)
-    public static final DeferredItem<BlockItem> SHIELD_PROJECTOR = ITEMS.register("shield_projector",
-        () -> new BlockItem(NeutronBlocks.SHIELD_PROJECTOR.get(), new Item.Properties()) {
-            @Override
-            public String getDescriptionId(ItemStack stack) {
-                ShieldPeople people = stack.getOrDefault(SHIELD_PEOPLE, ShieldPeople.PLAIN);
-                return people == ShieldPeople.PLAIN ? super.getDescriptionId(stack) : super.getDescriptionId(stack) + "." + people.getSerializedName();
-            }
-        });
+    // Block items
     public static final DeferredItem<BlockItem> KINETIC_FLUX_GENERATOR =
         ITEMS.registerSimpleBlockItem(NeutronBlocks.KINETIC_FLUX_GENERATOR);
     public static final DeferredItem<BlockItem> VISCOUS_TURBINE =
         ITEMS.registerSimpleBlockItem(NeutronBlocks.VISCOUS_TURBINE);
     public static final DeferredItem<BlockItem> EMP_TURRET_BASE =
         ITEMS.registerSimpleBlockItem(NeutronBlocks.EMP_TURRET_BASE);
-    public static final DeferredItem<BlockItem> DECK_GUN =
-        ITEMS.registerSimpleBlockItem(NeutronBlocks.DECK_GUN);
     public static final DeferredItem<BlockItem> ACCELERATOR_BREECH =
         ITEMS.registerSimpleBlockItem(NeutronBlocks.ACCELERATOR_BREECH);
     public static final DeferredItem<BlockItem> ACCELERATOR_COIL =
@@ -58,7 +39,7 @@ public final class NeutronItems {
     public static final DeferredItem<BlockItem> NEUTRON_CRYSTAL_BLOCK =
         ITEMS.registerSimpleBlockItem(NeutronBlocks.NEUTRON_CRYSTAL_BLOCK);
 
-    // Modules (3)
+    // Modules
     public static final DeferredItem<BlockItem> FAE_FOOT =
         ITEMS.registerSimpleBlockItem(NeutronBlocks.FAE_FOOT);
     public static final DeferredItem<Item> ARMOR_PLATE = ITEMS.registerSimpleItem("armor_plate");
@@ -67,15 +48,10 @@ public final class NeutronItems {
     public static final DeferredItem<ModulePartBlock.Item> FIORWING_TIP =
         ITEMS.register("fiorwing_tip", () -> new ModulePartBlock.Item(NeutronBlocks.FIORWING_TIP.get(), new Item.Properties()));
 
-    // Standalone items (4)
+    // Standalone items
     public static final DeferredItem<Item> RESONANT_CRYSTAL = ITEMS.register(
         "resonant_crystal",
         () -> new Item(new Item.Properties().stacksTo(64))
-    );
-
-    public static final DeferredItem<Item> ARMOUR_PIERCING_SHELL = ITEMS.register(
-        "armour_piercing_shell",
-        () -> new Item(new Item.Properties().stacksTo(16))
     );
 
     public static final DeferredItem<EmpLauncherItem> EMP_LAUNCHER = ITEMS.register(
@@ -94,18 +70,12 @@ public final class NeutronItems {
             .title(Component.translatable("itemGroup.neutron"))
             .icon(() -> new ItemStack(RESONANT_CRYSTAL.get()))
             .displayItems((params, output) -> {
-                for (ShieldPeople people : ShieldPeople.values()) {
-                    ItemStack projector = new ItemStack(SHIELD_PROJECTOR.get());
-                    if (people != ShieldPeople.PLAIN) {
-                        projector.set(SHIELD_PEOPLE, people);
-                    }
-                    output.accept(projector);
-                }
+                CombatItems.projectors().forEach(output::accept);
                 output.accept(KINETIC_FLUX_GENERATOR.get());
                 output.accept(VISCOUS_TURBINE.get());
                 output.accept(EMP_TURRET_BASE.get());
-                output.accept(DECK_GUN.get());
-                output.accept(ARMOUR_PIERCING_SHELL.get());
+                output.accept(CombatItems.DECK_GUN.get());
+                output.accept(CombatItems.ARMOUR_PIERCING_SHELL.get());
                 output.accept(ACCELERATOR_BREECH.get());
                 output.accept(ACCELERATOR_COIL.get());
                 output.accept(NEUTRON_CRYSTAL_BLOCK.get());
@@ -133,7 +103,6 @@ public final class NeutronItems {
     private NeutronItems() {}
 
     public static void register(IEventBus modEventBus) {
-        COMPONENTS.register(modEventBus);
         ITEMS.register(modEventBus);
         CREATIVE_TABS.register(modEventBus);
     }

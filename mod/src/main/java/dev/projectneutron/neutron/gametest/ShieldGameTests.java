@@ -1,13 +1,13 @@
 package dev.projectneutron.neutron.gametest;
 
 import net.minecraft.world.item.crafting.RecipeType;
-import dev.projectneutron.neutron.item.NeutronItems;
+import dev.projectneutron.neutron.item.CombatItems;
 import dev.projectneutron.neutron.block.ShieldPeople;
 import com.simibubi.create.AllBlocks;
 import com.simibubi.create.content.kinetics.motor.CreativeMotorBlock;
 import com.simibubi.create.content.kinetics.motor.CreativeMotorBlockEntity;
 import dev.projectneutron.neutron.Neutron;
-import dev.projectneutron.neutron.block.NeutronBlocks;
+import dev.projectneutron.neutron.block.CombatBlocks;
 import dev.projectneutron.neutron.block.ShieldProjectorBlockEntity;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import dev.projectneutron.neutron.net.NeutronShieldsPayload;
@@ -81,11 +81,11 @@ public final class ShieldGameTests {
         BlockPos at = helper.absolutePos(new BlockPos(1, 2, 1));
         for (ShieldPeople people : ShieldPeople.values()) {
             level.setBlockAndUpdate(at, Blocks.AIR.defaultBlockState());
-            level.setBlockAndUpdate(at, NeutronBlocks.SHIELD_PROJECTOR.get().defaultBlockState());
+            level.setBlockAndUpdate(at, CombatBlocks.SHIELD_PROJECTOR.get().defaultBlockState());
             ShieldProjectorBlockEntity placed = (ShieldProjectorBlockEntity) level.getBlockEntity(at);
-            ItemStack item = new ItemStack(NeutronItems.SHIELD_PROJECTOR.get());
+            ItemStack item = new ItemStack(CombatItems.SHIELD_PROJECTOR.get());
             if (people != ShieldPeople.PLAIN) {
-                item.set(NeutronItems.SHIELD_PEOPLE, people);
+                item.set(CombatItems.SHIELD_PEOPLE, people);
             }
             placed.applyComponentsFromItemStack(item);
             placed.setShieldType(GOLD);
@@ -97,7 +97,7 @@ public final class ShieldGameTests {
         }
         level.setBlockAndUpdate(at, Blocks.AIR.defaultBlockState());
         long recipes = level.getRecipeManager().getAllRecipesFor(RecipeType.CRAFTING).stream().map(r -> r.value().getResultItem(level.registryAccess()))
-            .filter(made -> made.is(NeutronItems.SHIELD_PROJECTOR.get())).map(made -> made.getOrDefault(NeutronItems.SHIELD_PEOPLE, ShieldPeople.PLAIN)).distinct().count();
+            .filter(made -> made.is(CombatItems.SHIELD_PROJECTOR.get())).map(made -> made.getOrDefault(CombatItems.SHIELD_PEOPLE, ShieldPeople.PLAIN)).distinct().count();
         helper.assertTrue(recipes == ShieldPeople.values().length, "each people needs a recipe, there are " + recipes);
         helper.succeed();
     }
@@ -897,7 +897,7 @@ public final class ShieldGameTests {
     }
 
     static ShieldProjectorBlockEntity projector(ServerLevel level, BlockPos pos, CompoundTag saved) {
-        level.setBlock(pos, NeutronBlocks.SHIELD_PROJECTOR.get().defaultBlockState(), Block.UPDATE_ALL);
+        level.setBlock(pos, CombatBlocks.SHIELD_PROJECTOR.get().defaultBlockState(), Block.UPDATE_ALL);
         ShieldProjectorBlockEntity projector = (ShieldProjectorBlockEntity) level.getBlockEntity(pos);
         projector.loadCustomOnly(saved, level.registryAccess());
         projector.onLoad();

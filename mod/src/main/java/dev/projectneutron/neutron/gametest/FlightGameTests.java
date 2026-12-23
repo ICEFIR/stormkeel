@@ -5,9 +5,9 @@ import dev.projectneutron.neutron.Neutron;
 import dev.projectneutron.neutron.block.DeckGunBlock;
 import dev.projectneutron.neutron.block.DeckGunBlockEntity;
 import dev.projectneutron.neutron.block.GunAim;
-import dev.projectneutron.neutron.block.NeutronBlocks;
+import dev.projectneutron.neutron.block.CombatBlocks;
 import dev.projectneutron.neutron.block.ShieldProjectorBlockEntity;
-import dev.projectneutron.neutron.item.NeutronItems;
+import dev.projectneutron.neutron.item.CombatItems;
 import dev.projectneutron.neutron.net.NeutronFlightsPayload;
 import dev.projectneutron.neutron.sim.GunTuning;
 import dev.projectneutron.neutron.sim.Launch;
@@ -323,10 +323,10 @@ public final class FlightGameTests {
         BlockPos target = at.offset(20, 4, -4);
         Player player = helper.makeMockPlayer(GameType.SURVIVAL);
         Player other = helper.makeMockPlayer(GameType.SURVIVAL);
-        ItemStack shells = new ItemStack(NeutronItems.ARMOUR_PIERCING_SHELL.get(), 3);
+        ItemStack shells = new ItemStack(CombatItems.ARMOUR_PIERCING_SHELL.get(), 3);
         ticking(helper, at).thenExecute(() -> {
             wall.forEach(block -> level.setBlockAndUpdate(block, GLASS));
-            level.setBlockAndUpdate(at, NeutronBlocks.DECK_GUN.get().defaultBlockState().setValue(DeckGunBlock.FACING, Direction.EAST));
+            level.setBlockAndUpdate(at, CombatBlocks.DECK_GUN.get().defaultBlockState().setValue(DeckGunBlock.FACING, Direction.EAST));
             player.setPos(at.getX() - 1.0, at.getY(), at.getZ() + 0.5);
             DeckGunBlockEntity.pullTrigger(player);
             use(level, at, player, shells);
@@ -351,7 +351,7 @@ public final class FlightGameTests {
         }).thenWaitUntil(() -> landed(helper)).thenExecute(() -> {
             List<BlockPos> hit = wall.stream().filter(block -> level.getBlockState(block).isAir()).toList();
             helper.assertTrue(hit.equals(List.of(target)), "it must hit what the player looks at, " + target + ", not " + hit);
-            helper.assertTrue(level.getBlockState(at).is(NeutronBlocks.DECK_GUN.get()), "the gun must stand");
+            helper.assertTrue(level.getBlockState(at).is(CombatBlocks.DECK_GUN.get()), "the gun must stand");
             use(level, at, player, shells);
             helper.assertTrue(!gun(level, at).isLoaded() && shells.getCount() == 2, "it takes its time before it can be loaded again");
         }).thenExecuteAfter(GunTuning.DECK_GUN.reloadTicks(), () -> {
@@ -375,7 +375,7 @@ public final class FlightGameTests {
         Player player = helper.makeMockPlayer(GameType.SURVIVAL);
         int turning = (int) Math.ceil(gun.traverse() / gun.turnPerTick());
         ticking(helper, at).thenExecute(() -> {
-            level.setBlockAndUpdate(at, NeutronBlocks.DECK_GUN.get().defaultBlockState().setValue(DeckGunBlock.FACING, Direction.SOUTH));
+            level.setBlockAndUpdate(at, CombatBlocks.DECK_GUN.get().defaultBlockState().setValue(DeckGunBlock.FACING, Direction.SOUTH));
             player.setPos(at.getX() + 0.5, at.getY() + 1.0, at.getZ() + 0.5);
             use(level, at, player, ItemStack.EMPTY);
             player.setYHeadRot(175.0f);
@@ -436,8 +436,8 @@ public final class FlightGameTests {
             player -> player.setPos(at.getX() + 9.0, at.getY(), at.getZ()), Entity::discard
         );
         GameTestSequence steps = ticking(helper, at).thenExecute(() -> {
-            level.setBlockAndUpdate(at, NeutronBlocks.DECK_GUN.get().defaultBlockState());
-            use(level, at, helper.makeMockPlayer(GameType.SURVIVAL), new ItemStack(NeutronItems.ARMOUR_PIERCING_SHELL.get()));
+            level.setBlockAndUpdate(at, CombatBlocks.DECK_GUN.get().defaultBlockState());
+            use(level, at, helper.makeMockPlayer(GameType.SURVIVAL), new ItemStack(CombatItems.ARMOUR_PIERCING_SHELL.get()));
         });
         for (int i = 0; i < faults.size(); i++) {
             int fault = i;
@@ -465,8 +465,8 @@ public final class FlightGameTests {
         TestPlayer player = new TestPlayer(level);
         player.setPos(at.getX() + 0.5, at.getY() + 1.0, at.getZ() + 0.5);
         Runnable pull = () -> {
-            level.setBlockAndUpdate(at, NeutronBlocks.DECK_GUN.get().defaultBlockState());
-            use(level, at, player, new ItemStack(NeutronItems.ARMOUR_PIERCING_SHELL.get()));
+            level.setBlockAndUpdate(at, CombatBlocks.DECK_GUN.get().defaultBlockState());
+            use(level, at, player, new ItemStack(CombatItems.ARMOUR_PIERCING_SHELL.get()));
             use(level, at, player, ItemStack.EMPTY);
             DeckGunBlockEntity.pullTrigger(player);
         };
@@ -493,10 +493,10 @@ public final class FlightGameTests {
             level.removeBlockEntity(at);
             level.setBlockEntity(BlockEntity.loadStatic(at, level.getBlockState(at), saved, level.registryAccess()));
         }).thenExecuteAfter(GunTuning.DECK_GUN.reloadTicks() / 2, () -> {
-            use(level, at, player, new ItemStack(NeutronItems.ARMOUR_PIERCING_SHELL.get()));
+            use(level, at, player, new ItemStack(CombatItems.ARMOUR_PIERCING_SHELL.get()));
             helper.assertTrue(!gun(level, at).isLoaded(), "it must still be reloading");
         }).thenExecuteAfter(GunTuning.DECK_GUN.reloadTicks() / 2, () -> {
-            use(level, at, player, new ItemStack(NeutronItems.ARMOUR_PIERCING_SHELL.get()));
+            use(level, at, player, new ItemStack(CombatItems.ARMOUR_PIERCING_SHELL.get()));
             helper.assertTrue(gun(level, at).isLoaded(), "no time may be lost by loading the world");
             clear(level, List.of(at));
             level.getEntitiesOfClass(ItemEntity.class, around).forEach(Entity::discard);
@@ -516,10 +516,10 @@ public final class FlightGameTests {
             .filter(away -> level.getChunkSource().getChunkNow((at.getX() >> 4) + away, at.getZ() >> 4) != null).boxed().toList();
         ticking(helper, at).thenExecute(() -> {
             helper.assertTrue(loaded.get().isEmpty(), "nothing may be loaded there yet: " + loaded.get());
-            level.setBlockAndUpdate(at, NeutronBlocks.DECK_GUN.get().defaultBlockState().setValue(DeckGunBlock.FACING, Direction.EAST));
+            level.setBlockAndUpdate(at, CombatBlocks.DECK_GUN.get().defaultBlockState().setValue(DeckGunBlock.FACING, Direction.EAST));
             player.setPos(at.getX() + 0.5, at.getY() + 1.0, at.getZ() + 0.5);
             player.setYHeadRot(-90.0f);
-            use(level, at, player, new ItemStack(NeutronItems.ARMOUR_PIERCING_SHELL.get()));
+            use(level, at, player, new ItemStack(CombatItems.ARMOUR_PIERCING_SHELL.get()));
             use(level, at, player, ItemStack.EMPTY);
         }).thenExecuteAfter(20, () -> {
             helper.assertTrue(gun(level, at).gunner() == player && loaded.get().isEmpty(), "aiming must load nothing: " + loaded.get());
@@ -552,7 +552,7 @@ public final class FlightGameTests {
         }).thenExecuteAfter(1, () -> landed(helper, 2)).thenExecuteAfter(4, () -> {
             helper.assertTrue(level.getBlockState(glass.getFirst()).isAir(), "the other shell must not have waited");
         }).thenWaitUntil(() -> landed(helper)).thenExecute(() -> {
-            helper.assertTrue(projectors.stream().allMatch(at -> level.getBlockState(at).is(NeutronBlocks.SHIELD_PROJECTOR.get())), "every projector must stand");
+            helper.assertTrue(projectors.stream().allMatch(at -> level.getBlockState(at).is(CombatBlocks.SHIELD_PROJECTOR.get())), "every projector must stand");
             clear(level, projectors);
         }).thenSucceed();
     }

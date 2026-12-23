@@ -27,6 +27,7 @@ import net.neoforged.neoforge.common.NeoForge;
 @Mod(value = Neutron.MOD_ID, dist = Dist.CLIENT)
 public final class NeutronClientMod {
     public NeutronClientMod(IEventBus modEventBus) {
+        CombatClient.register(modEventBus);
         JoinedBlocks.register();
         modEventBus.addListener((ModelEvent.RegisterGeometryLoaders event) -> {
             event.register(ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, "line"), LineModel.Loader.INSTANCE);
@@ -36,19 +37,8 @@ public final class NeutronClientMod {
         });
         modEventBus.addListener(KeptFaces::onTextures);
         modEventBus.addListener((EntityRenderersEvent.RegisterRenderers event) -> event.registerBlockEntityRenderer(NeutronBlocks.MODULE_FOOT_ENTITY.get(), context -> new WingRenderer()));
-        NeutronNetworking.registerClientHandler(NeutronClientEventDispatcher::dispatch);
         NeutronNetworking.registerSnapshotHandler(NeutronClientRenderer::applyBattleSnapshot);
-        NeutronNetworking.registerShieldsHandler(ShieldDomes::accept);
         NeutronNetworking.registerOpenLabHandler(NeutronLabScreen::openFromPayload);
-        NeoForge.EVENT_BUS.addListener(ShieldDomes::onRenderLevelStage);
-        NeoForge.EVENT_BUS.addListener(ShieldDomes::onClientLoggingOut);
-        DeckGunRenderer.register(modEventBus);
-        NeoForge.EVENT_BUS.addListener(DeckGunRenderer::onAttackKey);
-        ShellRenderer.register(modEventBus);
-        NeutronNetworking.registerFlightsHandler(ShellRenderer::accept);
-        NeoForge.EVENT_BUS.addListener(ShellRenderer::onTick);
-        NeoForge.EVENT_BUS.addListener(ShellRenderer::onRenderLevelStage);
-        NeoForge.EVENT_BUS.addListener(ShellRenderer::onClientLoggingOut);
         NeoForge.EVENT_BUS.addListener(NeutronClientRenderer::onRenderLevelStage);
         NeoForge.EVENT_BUS.addListener(WingGhost::onRenderLevelStage);
         NeoForge.EVENT_BUS.addListener(WingGhost::onClientLoggingOut);
