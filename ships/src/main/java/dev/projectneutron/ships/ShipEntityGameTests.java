@@ -5,7 +5,6 @@ import java.util.List;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
-import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.ExperienceOrb;
@@ -39,8 +38,12 @@ public final class ShipEntityGameTests {
 
     /** Alone in the sky, out of reach of the ships and drops of other tests. */
     static ServerShip lonelyDeck(GameTestHelper helper, int distance) {
+        return deck(helper, lonely(helper, distance));
+    }
+
+    private static ServerShip lonely(GameTestHelper helper, int distance) {
         Vec3 start = Vec3.atCenterOf(helper.absolutePos(BlockPos.ZERO)).add(0, 60, distance);
-        return deck(helper, FixedPath.launch(helper.getLevel().dimension(), start, DemoDeck.SIZE));
+        return FixedPath.launch(helper.getLevel().dimension(), start, DemoDeck.SIZE);
     }
 
     /** The world does not list what lies in land that is loaded but not active yet, so counting must wait for it. */
@@ -63,9 +66,17 @@ public final class ShipEntityGameTests {
     }
 
     private static ServerShip deck(GameTestHelper helper, ServerShip ship) {
-        ServerLevel world = helper.getLevel();
+        wake(helper, ship);
+        return floor(ship);
+    }
+
+    /** Room for what goes overboard: outside, it would hang still in the air. */
+    private static void wake(GameTestHelper helper, ServerShip ship) {
         BlockPos at = BlockPos.containing(ship.pose().position());
-        Awake.land(helper, at.offset(-16, 0, -32), at.offset(16 * LAND, 0, 48));   // room for what goes overboard: outside, it would hang still in the air
+        Awake.land(helper, at.offset(-16, 0, -32), at.offset(16 * LAND, 0, 48));
+    }
+
+    private static ServerShip floor(ServerShip ship) {
         for (int x = 0; x < 16; x++) {
             for (int z = 0; z < 16; z++) {
                 ship.host.setBlockAndUpdate(ship.at(x, 0, z), Blocks.SMOOTH_STONE.defaultBlockState());
@@ -162,13 +173,15 @@ public final class ShipEntityGameTests {
     /** Around a ship that has just come, chunks are not active yet. What goes overboard there may be late, but not lost. */
     @GameTest(template = "empty", timeoutTicks = 1200)
     public static void aboardNothingIsLostOverboardOfANewShip(GameTestHelper helper) {
-        ServerShip ship = lonelyDeck(helper, 1800);
+        ServerShip ship = floor(lonely(helper, 1800));
         ship.motion = ShipMotion.standing(ship.pose());
         boolean[] hidden = new boolean[1];
         ItemEntity item = new ItemEntity(ship.host, ship.origin.getX() + 8, ship.origin.getY() + 1.2, ship.origin.getZ() + 16.2, new ItemStack(Items.DIAMOND));
         item.setNoGravity(true);
         item.setDeltaMovement(0, 0, 0.1);
         ship.host.addFreshEntity(item);
+        ChunkPos below = new ChunkPos(BlockPos.containing(ship.pose().toWorld(item.position())));
+        helper.assertTrue(!Awake.runs(helper.getLevel(), below), "the land must still sleep, or this tests nothing");
         AABB beside = AABB.ofSize(ship.pose().position(), 60, 60, 60);
         helper.onEachTick(() -> {
             int seen = helper.getLevel().getEntitiesOfClass(ItemEntity.class, beside, found -> found.getItem().is(Items.DIAMOND)).size()
@@ -177,6 +190,8 @@ public final class ShipEntityGameTests {
             hidden[0] |= seen == 0;
         });
         helper.startSequence()
+            .thenWaitUntil(() -> helper.assertTrue(ship.host.getEntitiesOfClass(ItemEntity.class, EntityTraffic.space(ship).inflate(20)).isEmpty() && plotIsActive(ship), "still aboard"))
+            .thenExecute(() -> wake(helper, ship))
             .thenWaitUntil(() -> waitForLand(helper, ship))
             .thenIdle(20)
             .thenExecute(() -> {
