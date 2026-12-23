@@ -10,6 +10,7 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
 import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
@@ -43,8 +44,8 @@ public final class ModuleBodyEntity extends BlockEntity {
     @Override
     public void onLoad() {
         super.onLoad();
-        if (!level.isClientSide) {
-            BodyWork.of(level).lookLater(worldPosition, level.getGameTime());
+        if (level instanceof ServerLevel server) {
+            BodyWork.of(server).lookLater(worldPosition, level.getGameTime());
         }
     }
 
@@ -52,6 +53,12 @@ public final class ModuleBodyEntity extends BlockEntity {
     public List<BodyOwner> owners(boolean solid) {
         LevelSite site = new LevelSite(level);
         return fills.parts().entrySet().stream().filter(e -> !solid || e.getValue().solid() != 0).map(Map.Entry::getKey).map(part -> site.owner(worldPosition, part)).filter(Objects::nonNull).distinct().toList();
+    }
+
+    /** Whose solid cells a click here reaches first. A ghost asks this as well, so that it shows the wing that would change. */
+    public @Nullable BodyOwner struck() {
+        List<BodyOwner> solid = owners(true);
+        return solid.isEmpty() ? null : solid.getFirst();
     }
 
     /** Whether nothing solid is here and nobody keeps it free. */
