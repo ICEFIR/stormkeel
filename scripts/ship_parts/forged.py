@@ -22,7 +22,7 @@ class Joined(NamedTuple):
 
 
 JOINED = {"forged_steel": Joined("steel"), "steel_hoop": Joined("steel hoop", True), "brass_hoop": Joined("brass hoop", True), "cog_crest": Joined("steel"),
-          "forged_brass": Joined("brass"), "forged_bronze": Joined("bronze"), "brass_strake": Joined("strake"), "steel_strake": Joined("steel strake")}
+          "forged_brass": Joined("brass"), "forged_dark_brass": Joined("dark brass"), "brass_strake": Joined("strake"), "steel_strake": Joined("steel strake"), "dark_brass_strake": Joined("dark strake"), "bolted_steel": Joined("steel")}
 
 
 def tile(kind: str, look: str, joined: int) -> Tile:
@@ -96,7 +96,7 @@ def crest_cells(x: int, r: int):
         yield (x + column, half - 1 - row, r - 1), f"cog_crest {n} up"
 
 
-FORGE = {"steel": "forged_steel plain", "plate": "forged_brass", "bright": "forged_brass", "aged": "forged_bronze"}
+FORGE = {"steel": "forged_steel plain", "plate": "forged_brass", "bright": "forged_brass", "aged": "forged_dark_brass", "old_copper": "forged_dark_brass"}
 
 
 def forge(blocks) -> None:
@@ -126,22 +126,38 @@ def uneven(barrel, sections: list) -> None:
             barrel.cells[x, y, z] = b._replace(kind=colour[min(max(x + (0, 1, -1, 2, -2)[3 * plate % 5], reach[x][0]), reach[x][1])])
 
 
-def planks(blocks, long: int = 9, least: int = 3) -> None:
-    """Turns the brass and the steel of a hull into planks that lie level; their ends are staggered from row to row. Brass frames and bosses, which
-    are shorter than `least`, stay as they are."""
-    for old, new in (("plate", "brass_strake"), ("steel", "steel_strake")):
-        whole = {c for c, b in blocks.cells.items() if b.shape == "cube" and b.kind == old}
-        run = dict.fromkeys(whole, 0)
-        for step in ((1, 0, 0), (0, 1, 0)):
-            for start in whole:
-                if _add(start, step, -1) in whole:
-                    continue
-                row = [start]
-                while (after := _add(row[-1], step)) in whole:
-                    row.append(after)
-                for c in row:
-                    run[c] = max(run[c], len(row))
-        for x, y, z in whole:
-            if old == "plate" and run[x, y, z] < least:
+def bolt(blocks, places) -> None:
+    """A bolt head on each of these blocks of steel."""
+    for c in places:
+        if c in blocks.cells and blocks.cells[c].kind.startswith("forged_steel"):
+            blocks.cells[c] = blocks.cells[c]._replace(kind="bolted_steel")
+
+
+def planks(blocks, long: int = 9, level_only: tuple = ()) -> None:
+    """Turns the metal of what stands into planks that join nothing. Each runs the way the metal is longest there, level or upright;
+    their ends are staggered from row to row. `level_only`: planks that never stand upright. Pipes are dark steel with brass collars."""
+    new = {"plate": "brass_strake", "bright": "brass_strake", "steel": "steel_strake", "aged": "dark_brass_strake"}
+    look = {c: new[b.kind] for c, b in blocks.cells.items() if b.shape == "cube" and b.kind in new}
+    for c, b in blocks.cells.items():
+        if b.shape == "cube" and b.kind == "old_copper":
+            above, below = ((c[0], c[1], c[2] + k) in blocks.cells for k in (1, -1))
+            collar = c[0] % 8 == 0 or c[2] % 8 == 7 and above and below
+            look[c] = "brass_strake" if collar else "steel_strake"
+    run = {c: [0, 0, 0] for c in look}
+    for axis, step in enumerate(((1, 0, 0), (0, 1, 0), (0, 0, 1))):
+        for start, kind in look.items():
+            if look.get(_add(start, step, -1)) == kind:
                 continue
-            blocks.cells[x, y, z] = blocks.cells[x, y, z]._replace(kind=f"{new} {'butt' if (x + y + 4 * (z % 5) + 2 * (z // 5)) % long == 0 else 'run'}")
+            row = [start]
+            while look.get(after := _add(row[-1], step)) == kind:
+                row.append(after)
+            for c in row:
+                run[c][axis] = len(row)
+    for (x, y, z), kind in look.items():
+        a, b, up = run[x, y, z]
+        level = max(a, b)
+        if up > 2 * level and kind not in level_only:
+            turn = "up_butt" if up > long and (z + 4 * ((x + y) % 5)) % long == 0 else "up_run"
+        else:
+            turn = "butt" if level >= 6 and (x + y + 4 * (z % 5) + 2 * (z // 5)) % long == 0 else "run"
+        blocks.cells[x, y, z] = blocks.cells[x, y, z]._replace(kind=f"{kind} {turn}")

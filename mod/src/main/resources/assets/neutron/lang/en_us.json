@@ -194,5 +194,8 @@
   "block.neutron.brass_hoop": "Brass Hoop",
   "block.neutron.brass_strake": "Brass Strake",
   "block.neutron.steel_strake": "Steel Strake",
-  "block.neutron.cog_crest": "Cog Crest"
+  "block.neutron.cog_crest": "Cog Crest",
+  "block.neutron.forged_dark_brass": "Forged Dark Brass",
+  "block.neutron.bolted_steel": "Bolted Steel",
+  "block.neutron.dark_brass_strake": "Dark Brass Strake"
 }

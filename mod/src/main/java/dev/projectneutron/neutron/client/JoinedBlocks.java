@@ -48,10 +48,12 @@ final class JoinedBlocks {
         for (String block : List.of("hearth_window", "bronze_trim", "vermilion_inlay")) {
             new Joined(block).register(block);
         }
-        Joined steel = new Alike(List.of(BuildingBlocks.FORGED_STEEL, BuildingBlocks.COG_CREST), Stream.of(BuildingBlocks.Temper.values()).map(t -> "forged_steel_" + t.getSerializedName()).toArray(String[]::new));
+        Joined steel = new Alike(List.of(BuildingBlocks.FORGED_STEEL, BuildingBlocks.COG_CREST, BuildingBlocks.BOLTED_STEEL),
+            Stream.concat(Stream.of("bolted_steel"), Stream.of(BuildingBlocks.Temper.values()).map(t -> "forged_steel_" + t.getSerializedName())).toArray(String[]::new));
         steel.register("forged_steel");
         steel.register("cog_crest");
-        for (String metal : List.of("forged_brass", "forged_bronze")) {
+        steel.register("bolted_steel");
+        for (String metal : List.of("forged_brass", "forged_bronze", "forged_dark_brass")) {
             new Joined(metal).register(metal);
         }
         for (String hoop : List.of("steel_hoop", "brass_hoop")) {
