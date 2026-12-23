@@ -80,6 +80,11 @@ final class ShieldSystem {
     /** So far before a shield a shot is put that waits for it. */
     private static final double BEFORE_SHIELD = 0.02;
 
+    private static final long SLOW_NANOS = 1_000_000L;
+
+    /** An explosion that took long: which one of its tick, counted from 0. */
+    record SlowBlast(int number, long micros) {}
+
     private record Place(ResourceKey<Level> dimension, long shipId) {}
 
     private static final class Space {
@@ -198,13 +203,13 @@ final class ShieldSystem {
     /** Everything shields cost in this tick. */
     private long workNanos;
     private long longestNanos;
-    private int longest;
     /** Explosions of this tick so far, also those that had nothing to ask. */
     private int seen;
     private int lastBlasts;
     private long lastWorkNanos;
     private long lastLongestNanos;
-    private int lastLongest;
+    private final List<SlowBlast> slow = new ArrayList<>();
+    private List<SlowBlast> lastSlow = List.of();
 
     private final ShieldTuning tuning = ShieldTuning.SHIPPED;
     private final NeutronSimManager manager;
@@ -611,8 +616,8 @@ final class ShieldSystem {
         workNanos = 0L;
         lastLongestNanos = longestNanos;
         longestNanos = 0L;
-        lastLongest = longest;
-        longest = 0;
+        lastSlow = List.copyOf(slow);
+        slow.clear();
         seen = 0;
     }
 
@@ -636,9 +641,9 @@ final class ShieldSystem {
         return lastLongestNanos / 1000L;
     }
 
-    /** Which one that was, counted from 0. */
-    int lastLongest() {
-        return lastLongest;
+    /** Every explosion of the last tick that took over a millisecond. */
+    List<SlowBlast> lastSlow() {
+        return lastSlow;
     }
 
     // --- Shots ---
@@ -939,9 +944,9 @@ final class ShieldSystem {
             bridge.end();
             long took = System.nanoTime() - start;
             workNanos += took;
-            if (took > longestNanos) {
-                longestNanos = took;
-                longest = seen;
+            longestNanos = Math.max(longestNanos, took);
+            if (took > SLOW_NANOS) {
+                slow.add(new SlowBlast(seen, took / 1000L));
             }
             seen++;
         }

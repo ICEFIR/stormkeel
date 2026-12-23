@@ -57,6 +57,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.LongPredicate;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 import java.util.zip.ZipException;
 
 /**
@@ -216,9 +217,9 @@ public final class NeutronSimManager {
         return shields.lastLongestMicros();
     }
 
-    /** Which explosion of the tick that was, counted from 0. */
-    public int lastLongestBlast() {
-        return shields.lastLongest();
+    /** Every explosion of the last tick at which shields took over a millisecond: its number in the tick and the microseconds. */
+    public Map<Integer, Long> lastSlowBlasts() {
+        return shields.lastSlow().stream().collect(Collectors.toMap(ShieldSystem.SlowBlast::number, ShieldSystem.SlowBlast::micros));
     }
 
     /** Before anything moves in this tick: changes, then shots, then time. */

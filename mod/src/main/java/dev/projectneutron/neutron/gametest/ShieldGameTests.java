@@ -46,6 +46,8 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
 import java.util.stream.Collectors;
 
 /**
@@ -519,38 +521,38 @@ public final class ShieldGameTests {
     /** For all that shields do in a tick with a thousand explosions, D-062: in the middle of the runs, and in the worst. */
     private static final long MIDDLE_MICROS = 5_000L;
     private static final long WORST_MICROS = 10_000L;
-    /** One explosion takes a tenth of this. */
-    private static final long OUTLIER_MICROS = 1_000L;
     private static final int MOST_EXCLUDED = 3;
 
-    /** All that shields took in a tick, and the slowest explosion alone: how long, and which one in the row. */
-    record Timing(long micros, long slowest, int number) {}
+    /** All that shields took in a tick, and every explosion that alone took over a millisecond, ten times the usual, by its number. */
+    record Timing(long micros, Map<Integer, Long> slow) {}
 
     /**
-     * The runs over the limit that do not count, as excluded single outliers: one explosion alone made them slow, at a place
-     * in the row where no other of all the runs had a slow one. What is slow by our own work is slow there again.
+     * The runs over the limit that do not count, because of single outliers: without its slow explosions the run is within the
+     * limit, and each of them is at a place in the row where none of the other runs had a slow one. What is slow by our own
+     * work is slow there again, and then no other outlier beside it excuses the run.
      */
     static List<Timing> excluded(List<Timing> runs) {
-        return runs.stream().filter(run -> run.micros > WORST_MICROS && run.slowest > OUTLIER_MICROS
-            && runs.stream().filter(other -> other.slowest > OUTLIER_MICROS && other.number == run.number).count() == 1).toList();
+        return runs.stream().filter(run -> run.micros > WORST_MICROS
+            && run.micros - run.slow.values().stream().mapToLong(Long::longValue).sum() <= WORST_MICROS
+            && run.slow.keySet().stream().allMatch(number -> runs.stream().filter(other -> other.slow.containsKey(number)).count() == 1)).toList();
     }
 
     /** What is wrong with these times, or null. */
     static @Nullable String tooSlow(List<Timing> runs) {
         long middle = runs.stream().mapToLong(Timing::micros).sorted().toArray()[runs.size() / 2];
         List<Timing> excluded = excluded(runs);
-        long worst = runs.stream().filter(run -> !excluded.contains(run)).mapToLong(Timing::micros).max().orElseThrow();
+        long worst = runs.stream().filter(run -> !excluded.contains(run)).mapToLong(Timing::micros).max().orElse(0L);
         if (middle > MIDDLE_MICROS) {
             return "the middle is " + middle + " us";
         }
         if (worst > WORST_MICROS) {
             return "the worst that counts is " + worst + " us";
         }
-        return excluded.size() > MOST_EXCLUDED ? excluded.size() + " single outliers are too many to exclude" : null;
+        return excluded.size() > MOST_EXCLUDED ? excluded.size() + " runs with single outliers are too many to exclude" : null;
     }
 
     private static String describe(List<Timing> runs) {
-        return runs.isEmpty() ? "none" : runs.stream().map(run -> run.micros + " (number " + run.number + " alone " + run.slowest + ")").collect(Collectors.joining(", "));
+        return runs.isEmpty() ? "none" : runs.stream().map(run -> run.micros + (run.slow.isEmpty() ? "" : " (slow: " + new TreeMap<>(run.slow) + ")")).collect(Collectors.joining(", "));
     }
 
     /** Where a thousand explosions go off, and how many of them at least and at most ask a shield. */
@@ -591,7 +593,7 @@ public final class ShieldGameTests {
                     asked[0] = manager.lastBlasts();
                     helper.assertTrue(asked[0] >= chain.least && asked[0] <= chain.most, chain.where + ": " + asked[0] + " asked");
                     if (at >= 0) {
-                        runs.add(new Timing(manager.lastShieldMicros(), manager.lastLongestBlastMicros(), manager.lastLongestBlast()));
+                        runs.add(new Timing(manager.lastShieldMicros(), manager.lastSlowBlasts()));
                     }
                     motors.forEach(each -> clear(level, each));
                 });
