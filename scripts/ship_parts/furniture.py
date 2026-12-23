@@ -34,6 +34,8 @@ FURNITURE: dict[str, Piece] = {
     "neutron:rune_plate": Piece({"sign": ("bell", "flame", "gear", "helm", "keep", "mountain", "pickaxe", "shield"), "lit": NO,
                                  "orientation": tuple(f"{side}_up" for side in SIDES)}, CUBE, tile="iron_plate"),
     "neutron:tool_board": FLAT,
+    "minecraft:lever": Piece({"face": ("floor",), "facing": SIDES, "powered": NO}, (((5, 11), (4, 12), (0, 3)), ((7, 9), (7, 9), (3, 10))), "floor", "hoop"),
+    "minecraft:lightning_rod": Piece({"facing": ("up",), "powered": ("false",), "waterlogged": ("false",)}, (((7, 9), (7, 9), ALL), ((6, 10), (6, 10), (12, 16))), tile="hoop"),   # a thin pipe with a mouth
 }
 
 

@@ -79,6 +79,7 @@
   "minecraft:ladder": {"facing": ["east", "north", "south", "west"]},
   "minecraft:lantern": {"hanging": ["false", "true"]},
   "minecraft:lectern": {"facing": ["east", "north", "south", "west"]},
+  "minecraft:lever": {"face": ["ceiling", "floor", "wall"], "facing": ["east", "north", "south", "west"], "powered": ["false", "true"]},
   "minecraft:lightning_rod": {"facing": ["down", "east", "north", "south", "up", "west"], "powered": ["false", "true"]},
   "minecraft:loom": {"facing": ["east", "north", "south", "west"]},
   "minecraft:magma_block": {},
