@@ -471,7 +471,7 @@ def lily(form: str) -> list[Part]:
     if form == "pad":
         return [leaf("pad")]
     if form == "bud":
-        return [leaf("pad_small"), up((7, 9), (0, 7), (7, 9), "stem"), *sheets((8, 5, 8), 3.9, 6, 7, ("leaves", 5, 0), lean=-22.5),
+        return [leaf("pad_small"), up((7, 9), (0, 7), (7, 9), "stem"), *sheets((8, 6, 8), 3.1, 6, 6, ("leaves", 5, 0)), up((5.5, 10.5), (5, 6), (5.5, 10.5), "stem"),
                 *sheets((8, 6, 8), 3, 4, 9, ("petals", 3, 0), lean=-22.5), *sheets((8, 6, 8), 2.4, 4, 7, ("petals", 3, 0), diagonal=True)]
     return [leaf("pad"), *_petals((8, 0.8, 8), 1, 9, lies=True, lean=22.5), *_petals((8, 0.8, 8), 2.4, 9, 12, lean=45), *_petals((8, 0.8, 8), 2.8, 6, 6, diagonal=True), up((7, 9), (0.5, 7), (7, 9), "heart")]
 
