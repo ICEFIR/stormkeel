@@ -58,10 +58,12 @@ record ThinWindow(Function<BlockPos, BlockState> blocks, BlockPos pos) {
     /** A part of the narrow side above or below, in pixels of the block. */
     record Cap(int x0, int z0, int x1, int z1) {}
 
-    /** The narrow sides above or below where the window ends: those of the arms that do not go on there, and the middle unless a pane stands there. */
+    /** The narrow sides above or below where the window ends: those of the arms that do not go on there, and the middle unless a pane stands there; it runs through where a higher pane crosses. */
     List<Cap> caps(Direction height) {
         List<Cap> out = new ArrayList<>();
-        if (!pane(pos.relative(height))) {
+        boolean through = arm(Direction.NORTH) && arm(Direction.SOUTH) && !on(Direction.NORTH, height) && !on(Direction.SOUTH, height)
+            || arm(Direction.EAST) && arm(Direction.WEST) && !on(Direction.EAST, height) && !on(Direction.WEST, height);
+        if (through || !pane(pos.relative(height))) {
             out.add(new Cap(7, 7, 9, 9));
         }
         for (Direction arm : Direction.Plane.HORIZONTAL) {
@@ -111,8 +113,8 @@ record ThinWindow(Function<BlockPos, BlockState> blocks, BlockPos pos) {
     private void side(Direction face, Direction arm, Direction height, List<Strip> out) {
         Direction other = arm.getOpposite();
         int joined = joined(face, arm), from = 0;
-        if (arm(face)) {
-            from = 1;   // an inner corner
+        if (arm(face) && !arm(other)) {
+            from = 1;   // an inner corner; but where both arms go on, the glass runs through behind the third
         } else if (arm(other)) {
             if (turnsIn(other, height)) {   // here the window ends above or below this arm, and at the middle of the next block it goes on up or down with the other
                 from = 1;

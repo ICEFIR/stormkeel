@@ -155,7 +155,7 @@ class ThinWindowTest {
                 for (Direction face : Direction.Plane.HORIZONTAL) {
                     Direction right = JoinedBlocks.Joined.right(face);
                     ThinWindow.Strip[][] shown = shown(window, face, () -> panes + " and " + stones);
-                    boolean before = window.arm(right.getOpposite()), after = window.arm(right), middle = !window.arm(face) && (before || after);
+                    boolean before = window.arm(right.getOpposite()), after = window.arm(right), middle = before && after || !window.arm(face) && (before || after);
                     for (int x = 0; x < 16; x++) {
                         boolean wanted = x < 7 ? before : x < 9 ? middle : after;
                         for (int y = 0; y < 16; y++) {
@@ -177,6 +177,21 @@ class ThinWindowTest {
                 }
             }
         }
+    }
+
+    /** Where a higher window crosses a lower one, the edge of the lower one runs through without a gap. */
+    @Test
+    void anEdgeRunsThroughACrossing() {
+        Set<BlockPos> panes = Set.of(CORNER, CORNER.east(), CORNER.west(), CORNER.north(), CORNER.south(), CORNER.above(), CORNER.north().above(), CORNER.south().above());
+        ThinWindow window = Scene.of(panes, Set.of()).at(CORNER);
+        for (Direction face : List.of(Direction.NORTH, Direction.SOUTH)) {
+            ThinWindow.Strip[][] shown = shown(window, face, () -> "the crossing");
+            for (int x = 0; x < 16; x++) {
+                assertEquals(0, depth(shown[0][x], x, 0), "no edge at " + x);
+            }
+        }
+        assertTrue(window.caps(Direction.UP).contains(new ThinWindow.Cap(7, 7, 9, 9)));
+        assertEquals(ThinWindow.EDGE, depth(shown(window, Direction.EAST, () -> "the higher one")[0][8], 8, 0));
     }
 
     /** Five panes as in the Fae Queen's stern: a corner that steps back and goes on. Round it there is no line, and above and below there is one. */
