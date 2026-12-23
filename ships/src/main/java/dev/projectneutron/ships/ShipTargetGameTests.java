@@ -44,21 +44,21 @@ public final class ShipTargetGameTests {
 
     private ShipTargetGameTests() {}
 
-    private static ServerShip ship(GameTestHelper helper, int lane, Vec3i size) {
+    static ServerShip ship(GameTestHelper helper, int lane, Vec3i size) {
         Vec3 at = Vec3.atCenterOf(helper.absolutePos(BlockPos.ZERO)).add(0, 120, -2200 - 120 * lane);
         return ServerShips.get().create(helper.getLevel().dimension(), at, size);
     }
 
-    private static void fill(ServerShip ship, BlockPos from, BlockPos to, Block block) {
+    static void fill(ServerShip ship, BlockPos from, BlockPos to, Block block) {
         BlockPos.betweenClosed(from, to).forEach(pos -> ship.host.setBlock(ship.origin.offset(pos), block.defaultBlockState(), 2));
     }
 
-    private static void launch(GameTestHelper helper, ServerShip ship, Course course) {
+    static void launch(GameTestHelper helper, ServerShip ship, Course course) {
         String refused = ServerShips.get().launch(ship, course);
         helper.assertTrue(refused == null, "launch: " + refused);
     }
 
-    private static ShipsForWeapons.Ship target(ServerShip ship) {
+    static ShipsForWeapons.Ship target(ServerShip ship) {
         return ServerShips.get().forWeapons().of(ship.host, ship.origin);
     }
 
@@ -68,7 +68,7 @@ public final class ShipTargetGameTests {
         target(ship).shootAway(hit);
     }
 
-    private static Set<BlockPos> hullInLevel(ServerShip ship) {
+    static Set<BlockPos> hullInLevel(ServerShip ship) {
         Set<BlockPos> hull = new HashSet<>();
         for (BlockPos pos : BlockPos.betweenClosed(BlockPos.ZERO, new BlockPos(ship.size).offset(-1, -1, -1))) {
             BlockPos host = ship.origin.offset(pos);
@@ -79,7 +79,7 @@ public final class ShipTargetGameTests {
         return hull;
     }
 
-    private static void agree(GameTestHelper helper, ServerShip ship, int blocks) {
+    static void agree(GameTestHelper helper, ServerShip ship, int blocks) {
         Set<BlockPos> level = hullInLevel(ship);
         Set<BlockPos> engine;
         try {
@@ -91,7 +91,7 @@ public final class ShipTargetGameTests {
         helper.assertTrue(level.size() == blocks, "there must be " + blocks + " blocks of the hull, there are " + level.size());
     }
 
-    private static int lying(ServerShip ship, Item item) {
+    static int lying(ServerShip ship, Item item) {
         return ship.host.getEntitiesOfClass(ItemEntity.class, EntityTraffic.space(ship).inflate(4)).stream()
             .filter(each -> each.getItem().is(item)).mapToInt(each -> each.getItem().getCount()).sum();
     }
@@ -485,7 +485,7 @@ public final class ShipTargetGameTests {
             }
         });
         double[] took = new double[1];
-        helper.onEachTick(() -> took[0] = Math.max(took[0], ServerShips.get().looseMillis));
+        helper.onEachTick(() -> took[0] = Math.max(took[0], ServerShips.get().spent.loose() / 1.0E6));
         helper.startSequence()
             .thenIdle(5)
             .thenExecute(() -> target(ship).shootAway(hit))

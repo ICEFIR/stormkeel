@@ -73,8 +73,10 @@ public final class ServerShips {
     private final Map<ServerPlayer, ShipPlayer> players = new IdentityHashMap<>();
     /** The engine worlds, one per dimension in which a ship has been launched. */
     private final Map<ResourceKey<Level>, ShipFleet> fleets = new LinkedHashMap<>();
-    /** For measurements: what the last tick took to find what was cut off. */
-    double looseMillis;
+    /** For measurements: nanoseconds of the last tick for finding what was cut off, for the engine's step, and for taking crushed blocks out. */
+    record Spent(long loose, long step, long crushed) {}
+
+    Spent spent = new Spent(0, 0, 0);
     private final ShipTargets targets = new ShipTargets(this);
     private final MinecraftServer server;
     private ShipHostLevel host;
@@ -387,9 +389,9 @@ public final class ServerShips {
     private void advance() {
         long start = System.nanoTime();
         dropLoose();
-        looseMillis = (System.nanoTime() - start) / 1.0E6;
+        long loose = System.nanoTime();
         for (ShipFleet fleet : fleets.values()) {
-            String failure = fleet.step();
+            String failure = fleet.step(ships.values(), tick());
             if (failure != null) {
                 server.getPlayerList().getPlayers().stream().filter(player -> server.getPlayerList().isOp(player.getGameProfile()))
                     .forEach(player -> player.sendSystemMessage(Component.literal(failure)));
@@ -398,7 +400,9 @@ public final class ServerShips {
         for (ServerShip ship : ships.values()) {
             advance(ship);
         }
+        long moved = System.nanoTime();
         fleets.values().forEach(this::applyDamage);
+        spent = new Spent(loose - start, moved - loose, System.nanoTime() - moved);
         players.values().removeIf(ShipPlayer::isGone);
         List.copyOf(players.values()).forEach(ShipPlayer::tick);
         EntityTraffic.tick(this);

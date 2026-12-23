@@ -5,6 +5,7 @@ import dev.projectneutron.neutron.ship.EngineFault;
 import dev.projectneutron.neutron.ship.EngineWorld;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.Deque;
@@ -14,6 +15,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import net.minecraft.core.BlockPos;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Quaterniond;
@@ -35,6 +39,12 @@ final class ShipFleet implements AutoCloseable {
     private static final double MAX_TURN = 0.5;
     private static final String FAILED = "The ship engine failed. All ships of this dimension stand still; you can leave them safely.";
 
+    /** Blocks around a ship in which another is woken, besides the way it flies in a second. */
+    private static final double NEAR = 8;
+    /** Slower than this, in metres per second, is standing still. */
+    private static final double STILL = 0.05;
+    private static final int CALM_TICKS = 40;
+
     /** @param point in coordinates of the ship, while the impulse goes along the axes of the world */
     private record Push(Vector3d point, Vec3 impulse) {}
 
@@ -43,7 +53,15 @@ final class ShipFleet implements AutoCloseable {
         private final ServerShip ship;
         private Course course;
         private long ticks;
+        /** Nobody has launched it. It is in the engine only because something may touch it, and holds its place there. */
+        private boolean resting;
+        /** For how many ticks nothing has been near a resting ship and it has not moved. */
+        private int calm;
         private ShipPose pose;
+        /** Of its fastest block, in metres per second, at most. */
+        private double speed;
+        /** From its middle to its furthest corner. */
+        private final double reach;
         /** Cells that are gone from the level and that the engine has not been told of. */
         private final Deque<BlockPos> damage = new ArrayDeque<>();
         private final Deque<Push> pushes = new ArrayDeque<>();
@@ -52,6 +70,7 @@ final class ShipFleet implements AutoCloseable {
             this.ship = ship;
             this.course = course;
             this.pose = ship.pose();
+            this.reach = Vec3.atLowerCornerOf(ship.size).length();
         }
 
         @Override
@@ -72,8 +91,8 @@ final class ShipFleet implements AutoCloseable {
     private int turn;
 
     ShipFleet() {
-        // Only sky for now, and collisions break nothing: both wait for the host to tell the engine what the ground is.
-        engine = EngineWorld.open(1, 0, 0, false);
+        // Only sky for now: no ship meets ground until the host tells the engine what it is. Ships crush each other.
+        engine = EngineWorld.open(1, 0, 0, true);
     }
 
     /** What would stop any launch now, or null. */
@@ -92,12 +111,19 @@ final class ShipFleet implements AutoCloseable {
         if (closed != null) {
             return closed;
         }
-        if (flights.containsKey(ship.id)) {
+        Flight there = flights.get(ship.id);
+        if (there != null && !there.resting) {
             return "it is flying already";
         }
         String impossible = faultOf(course.at(0));
         if (impossible != null) {
             return impossible;
+        }
+        if (there != null) {
+            there.resting = false;
+            there.course = course;
+            there.ticks = 0;
+            return null;
         }
         try {
             insert(ship);
@@ -116,7 +142,7 @@ final class ShipFleet implements AutoCloseable {
     /** False, and nothing changes, if the ship is not flying or nobody could fly that course. */
     boolean steer(ServerShip ship, Course course) {
         Flight flight = carries(ship) ? flights.get(ship.id) : null;
-        if (flight == null || faultOf(course.at(0)) != null) {
+        if (flight == null || flight.resting || faultOf(course.at(0)) != null) {
             return false;
         }
         flight.course = course;
@@ -163,11 +189,21 @@ final class ShipFleet implements AutoCloseable {
         return failed;
     }
 
-    /** At the start of a server tick, before anything reads a pose. Tells what went wrong, or null. */
+    /**
+     * At the start of a server tick, before anything reads a pose. Tells what went wrong, or null.
+     *
+     * @param all every ship there is, also those of other dimensions
+     */
     @Nullable
-    String step() {
+    String step(Collection<ServerShip> all, long tick) {
         if (failed || flights.isEmpty()) {
             return null;
+        }
+        try {
+            wakeNeighbours(all, tick);
+        } catch (EngineFault fault) {
+            standStill(fault);
+            return FAILED;
         }
         for (Flight flight : flights.values()) {
             Course.Wish wish = flight.course.at(flight.ticks++ * TICK_SECONDS);
@@ -189,12 +225,60 @@ final class ShipFleet implements AutoCloseable {
             for (int i = 0; i < moved.count(); i++) {
                 Flight flight = flights.get((int) moved.id(i));
                 flight.pose = poseOf(flight.ship, moved.position(i, corner), moved.attitude(i, attitude));
+                flight.speed = moved.velocity(i, corner).length() + moved.spin(i, corner).length() * flight.reach;
+                flight.calm = flight.speed < STILL ? flight.calm + 1 : 0;
             }
+            List.copyOf(flights.values()).stream().filter(flight -> flight.resting && flight.calm > CALM_TICKS).forEach(flight -> remove(flight.ship));
         } catch (EngineFault fault) {
             standStill(fault);
             return FAILED;
         }
         return null;
+    }
+
+    // --- Parked ships are not in the engine and cost nothing, until something comes that could touch them. ---
+
+    /** Puts ships into the engine that a moving one could reach within a second, and keeps those there. */
+    private void wakeNeighbours(Collection<ServerShip> all, long tick) throws EngineFault {
+        List<AABB> ways = new ArrayList<>();
+        ResourceKey<Level> world = null;
+        for (Flight flight : flights.values()) {
+            world = flight.ship.world;
+            if (!flight.resting || flight.speed >= STILL) {
+                ways.add(ShipTargets.box(flight.ship, flight.pose).inflate(NEAR + flight.speed));
+            }
+        }
+        if (ways.isEmpty()) {
+            return;
+        }
+        for (ServerShip ship : all) {
+            Flight flight = flights.get(ship.id);
+            boolean asleep = flight == null && ship.motion instanceof ShipMotion.Standing && ship.loaded && ship.removal == null
+                && ship.unfitUntil <= tick && flights.size() < EngineWorld.MAX_SHIPS;
+            if (ship.world != world || !asleep && (flight == null || !flight.resting)) {
+                continue;
+            }
+            AABB box = ShipTargets.box(ship, ship.pose());
+            // A resting ship that moves is itself among those that are on their way.
+            if (ways.stream().filter(box::intersects).count() <= (flight != null && flight.speed >= STILL ? 1 : 0)) {
+                continue;
+            }
+            if (flight != null) {
+                flight.calm = 0;
+                continue;
+            }
+            try {
+                insert(ship);
+            } catch (IllegalArgumentException | IllegalStateException refused) {
+                LOGGER.warn("Others will fly through ship {}: {}", ship.id, refused.getMessage());
+                ship.unfitUntil = tick + 1200;
+                continue;
+            }
+            Flight resting = new Flight(ship, Course.fly(Vec3.ZERO, ship.pose().rotation().normalize(new Quaterniond())));
+            resting.resting = true;
+            flights.put(ship.id, resting);
+            ship.motion = resting;
+        }
     }
 
     // --- Damage and pushes. The level has changed already; the engine follows as fast as its limits for one tick allow. ---
@@ -259,8 +343,8 @@ final class ShipFleet implements AutoCloseable {
 
     /**
      * The engine cuts nothing apart by itself, because it gets no names for parts: it does not know the stairs and chests that
-     * hold two pieces together. The level decides that, see {@link ShipTargets}. What the engine tells is the end of a ship
-     * that has hardly a block left.
+     * hold two pieces together. The level decides that, see {@link ShipTargets}. What the engine tells is which blocks a
+     * collision has crushed, and the end of a ship that has hardly a block left.
      */
     private void hearOfDamage(EngineWorld.Ships news) throws EngineFault {
         for (EngineWorld.Refused refused : news.refused()) {
@@ -334,13 +418,14 @@ final class ShipFleet implements AutoCloseable {
     }
 
     private void insert(ServerShip ship) throws EngineFault {
+        long start = System.nanoTime();
         HullBlocks hull = HullBlocks.of(ship);
         ShipPose pose = ship.pose();
         Vec3 corner = pose.toWorld(Vec3.atLowerCornerOf(ship.origin));
         EngineWorld.Inserted inserted = engine.insert(
             ship.id, hull.materials(), hull.blocks(), vector(corner), pose.rotation(), new Vector3d(), new Vector3d()
         );
-        LOGGER.info("Ship {} is in the engine with {} blocks", ship.id, inserted.blocks());
+        LOGGER.info("Ship {} is in the engine with {} blocks, which took {} ms", ship.id, inserted.blocks(), (System.nanoTime() - start) / 1_000_000);
     }
 
     private static Vector3d vector(Vec3 v) {
