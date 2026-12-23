@@ -6,16 +6,14 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.simibubi.create.content.contraptions.StructureTransform;
 import dev.projectneutron.neutron.NeutronMod;
-import dev.projectneutron.neutron.block.line.ConduitBlock;
-import dev.projectneutron.neutron.block.line.LightBandBlock;
-import dev.projectneutron.neutron.block.line.SurfaceLine;
 import dev.projectneutron.neutron.block.BuildingBlocks;
 import dev.projectneutron.neutron.block.ClockFaceBlock;
+import dev.projectneutron.neutron.block.CogCrestBlock;
 import dev.projectneutron.neutron.block.CrystalWindowBlock;
 import dev.projectneutron.neutron.block.FishingNetBlock;
+import dev.projectneutron.neutron.block.Fitting;
 import dev.projectneutron.neutron.block.ForgeLavaBlock;
 import dev.projectneutron.neutron.block.ForgeStreamBlock;
-import dev.projectneutron.neutron.block.Fitting;
 import dev.projectneutron.neutron.block.GalleryWindow;
 import dev.projectneutron.neutron.block.GreatClockBlock;
 import dev.projectneutron.neutron.block.MugsBlock;
@@ -28,8 +26,12 @@ import dev.projectneutron.neutron.block.SlopeBlock;
 import dev.projectneutron.neutron.block.StandingBlock;
 import dev.projectneutron.neutron.block.UprightSlabBlock;
 import dev.projectneutron.neutron.block.WoodCarvingBlock;
+import dev.projectneutron.neutron.block.line.LightBandBlock;
+import dev.projectneutron.neutron.block.line.ConduitBlock;
+import dev.projectneutron.neutron.block.line.SurfaceLine;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.Vec3i;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -41,6 +43,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.item.crafting.CraftingInput;
 import net.minecraft.world.item.crafting.CraftingRecipe;
 import net.minecraft.world.item.crafting.Recipe;
@@ -48,15 +51,14 @@ import net.minecraft.world.item.crafting.RecipeHolder;
 import net.minecraft.world.item.crafting.RecipeInput;
 import net.minecraft.world.item.crafting.SingleRecipeInput;
 import net.minecraft.world.item.crafting.StonecutterRecipe;
-import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.Mirror;
-import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.RotatedPillarBlock;
+import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.SlabBlock;
 import net.minecraft.world.level.block.piston.PistonBaseBlock;
 import net.minecraft.world.level.block.state.BlockState;
@@ -88,6 +90,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
@@ -132,6 +135,58 @@ public final class BuildingBlockGameTests {
                     state + " must drop itself x" + count + ", got " + drops
                 );
             }
+        }
+        helper.succeed();
+    }
+
+    /** Sixteen parts laid as one picture are still one picture after any turn, and after a mirror. */
+    @GameTest(template = "empty")
+    public static void aCogStaysWholeWhenItsShipTurns(GameTestHelper helper) {
+        for (Direction facing : Direction.values()) {
+            for (Rotation rotation : Rotation.values()) {
+                sameCog(helper, facing, rotation + "", rotation::rotate, state -> state.rotate(rotation));
+            }
+            for (Mirror mirror : Mirror.values()) {
+                sameCog(helper, facing, mirror + "", mirror::mirror, state -> state.mirror(mirror));
+            }
+            for (Direction.Axis axis : Direction.Axis.values()) {   // and on a bearing, which turns about any axis
+                for (Rotation rotation : Rotation.values()) {
+                    for (Mirror mirror : Mirror.values()) {
+                        StructureTransform transform = new StructureTransform(BlockPos.ZERO, axis, rotation, mirror);
+                        sameCog(helper, facing, rotation + " about " + axis + " after " + mirror, way -> Direction.getNearest(Vec3.atLowerCornerOf(transform.applyWithoutOffset(new BlockPos(way.getNormal())))), transform::apply);
+                    }
+                }
+            }
+        }
+        helper.succeed();
+    }
+
+    private static void sameCog(GameTestHelper helper, Direction facing, String how, UnaryOperator<Direction> turn, UnaryOperator<BlockState> turned) {
+        BlockState first = BuildingBlocks.COG_CREST.get().defaultBlockState().setValue(CogCrestBlock.FACING, facing);
+        Vec3i middle = Vec3i.ZERO;
+        for (int part : CogCrestBlock.PART.getPossibleValues()) {
+            BlockState now = turned.apply(first.setValue(CogCrestBlock.PART, part));
+            Vec3i at = CogCrestBlock.fromMiddle(facing, part), there = middle;
+            for (Direction.Axis axis : Direction.Axis.values()) {   // where the ship takes the block
+                there = there.relative(turn.apply(Direction.fromAxisAndDirection(axis, Direction.AxisDirection.POSITIVE)), at.get(axis));
+            }
+            Vec3i drawn = CogCrestBlock.fromMiddle(now.getValue(CogCrestBlock.FACING), now.getValue(CogCrestBlock.PART));
+            helper.assertTrue(now.getValue(CogCrestBlock.FACING) == turn.apply(facing) && drawn.equals(there), facing + " " + how + ": part " + part + " goes to " + there + " but shows the picture of " + drawn);
+        }
+    }
+
+    @GameTest(template = "empty")
+    public static void aCogGoesOnBesideItsOtherParts(GameTestHelper helper) {
+        BlockState crest = BuildingBlocks.COG_CREST.get().defaultBlockState().setValue(CogCrestBlock.FACING, Direction.SOUTH);
+        BlockPos at = new BlockPos(1, 2, 1);
+        for (int part : CogCrestBlock.PART.getPossibleValues()) {
+            helper.setBlock(at.west(), crest.setValue(CogCrestBlock.PART, part));
+            helper.setBlock(at.north(), Blocks.STONE);
+            Player player = helper.makeMockPlayer(GameType.CREATIVE);
+            BlockHitResult hit = new BlockHitResult(helper.absoluteVec(at.north().getCenter()), Direction.SOUTH, helper.absolutePos(at.north()), false);
+            BlockState placed = BuildingBlocks.COG_CREST.get().getStateForPlacement(new BlockPlaceContext(player, InteractionHand.MAIN_HAND, new ItemStack(BuildingBlocks.COG_CREST.get()), hit));
+            int wanted = part % CogCrestBlock.SIDE == CogCrestBlock.SIDE - 1 ? 0 : part + 1;
+            helper.assertTrue(placed.getValue(CogCrestBlock.PART) == wanted, "right of part " + part + " comes " + wanted + ", not " + placed.getValue(CogCrestBlock.PART));
         }
         helper.succeed();
     }
