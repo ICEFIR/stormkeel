@@ -58,6 +58,18 @@ class RoomLight(unittest.TestCase):
                     with self.subTest(name, half=half, facing=facing, side=side):
                         self.assertEqual(not shut & {side, opposite}, behind in spread(cells, ((-1, 1),) * 3))
 
+    def test_the_ends_of_slopes_shut_a_way_only_where_the_game_hides_all_of_it(self) -> None:
+        """Eight layers stay a little behind each slant, so two slopes that fill a block between them still leave a slit."""
+        even, steep, shallow = (f"neutron:{name}[facing={{}},half={{}}]" for name in ("dark_iron_slope", "white_ceramic_steep_slope", "white_ceramic_shallow_slope"))
+        low, high = "minecraft:stone_brick_slab[type=bottom]", "minecraft:stone_brick_slab[type=top]"
+        for one, other, shut in ((even.format("north", "bottom"), even.format("south", "top"), False), (even.format("north", "bottom"), even.format("south", "bottom"), False),
+                                 (steep.format("north", "lower"), steep.format("south", "lower"), True), (steep.format("north", "lower"), steep.format("south", "upper"), False),
+                                 (steep.format("north", "lower"), steep.format("north", "upper"), False), (shallow.format("north", "upper"), high, True), (shallow.format("north", "upper"), low, False),
+                                 (shallow.format("north", "lower"), high, False), (even.format("north", "bottom"), high, False)):
+            for pair in ((one, other), (other, one)):
+                with self.subTest(pair):
+                    self.assertEqual(shut, (4, 0, 0) not in spread(corridor(high=1) | {(3, 0, 0): pair[0], (4, 0, 0): pair[1]}, self.ROOM))
+
     def test_two_half_sides_shut_a_way_together(self) -> None:
         cells = corridor(high=1) | {(3, 0, 0): "minecraft:stone_brick_slab[type=bottom]", (4, 0, 0): "minecraft:stone_brick_slab[type=top]"}
         light = spread(cells, self.ROOM)

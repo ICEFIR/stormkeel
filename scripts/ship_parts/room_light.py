@@ -113,19 +113,35 @@ def _family(state: str) -> str:
     return kin if kin in SHAPED else ""
 
 
+def _layers(kin: str, upper: bool) -> list[tuple[Span, Span]]:
+    """What a slope hides, seen from its end: spans from its back and in height. Eight layers that stay behind the slant, as `SlopeBlock` and `EvenSlopeBlock` have them."""
+    layers = [(2 * n, 2 * n + 2) for n in range(8)]
+    if kin == "slope":
+        return [((0, 14 - a), (16 - b, 16 - a) if upper else (a, b)) for a, b in layers]
+    reach = [(16 if (kin == "steep") != upper else 8) - b // 2 for _, b in layers]
+    return [((0, r), layer) if kin == "steep" else (layer, (0, r)) for r, layer in zip(reach, layers)]
+
+
 def _filled(state: str, axis: int, side: int) -> np.ndarray:
-    """What light finds shut on one side of a block. A slope closes it as far as its true outline reaches, not only as far as the steps a body feels."""
-    out, (_, kin, s) = patch(state, axis, side).copy(), read(state)
-    if kin in SLOPES and kin != "diagonal":
-        outline = SLOPES[kin][s["half"] in ("upper", "top")]   # points by their way from the back and their height
-        along, to = WAYS[s["facing"]]   # towards the back
-        if axis == 2:
-            reach = int(16 * max((depth for depth, high in outline if high == side), default=0))
-            np.moveaxis(out, along, 0)[slice(16 - reach, 16) if to > 0 else slice(reach)] = True
-        elif axis == along:
-            heights = [int(16 * high) for depth, high in outline if depth == (0 if (to > 0) == bool(side) else 1)] or [0]
-            out[:, min(heights):max(heights)] = True
-    return out
+    """What light finds shut on one side of a block. For a slope that is not what a body feels: its whole sides reach to the edge, and its ends stay behind the slant."""
+    _, kin, s = read(state)
+    if kin not in SLOPES or kin == "diagonal":
+        return patch(state, axis, side)
+    out, upper, (along, to) = np.zeros((16, 16), bool), s["half"] in ("upper", "top"), WAYS[s["facing"]]   # `along`: towards the back
+    outline = [(int(16 * depth), int(16 * high)) for depth, high in SLOPES[kin][upper]]
+    if axis == 2:
+        spans = [((0, max((depth for depth, high in outline if high == 16 * side), default=0)), (0, 16))]
+    elif axis == along:
+        heights = [high for depth, high in outline if depth == (0 if (to > 0) == bool(side) else 16)] or [0]
+        spans = [((0, 16), (min(heights), max(heights)))]
+    else:
+        spans = _layers(kin, upper)
+    for (a, b), (low, high) in spans:
+        out[a:b, low:high] = True
+    if axis == along:
+        return out
+    from_back = out if to < 0 else out[::-1]   # counted from the back so far
+    return from_back.T if axis == 2 and along == 1 else from_back
 
 
 @lru_cache(maxsize=None)
