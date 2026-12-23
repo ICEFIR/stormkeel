@@ -344,6 +344,22 @@ class BuildingBlocks(unittest.TestCase):
         self.assertEqual(16 * 16 - 8 * 8 + 4 * 4, full)
         self.assertGreater(light(fb.shell_iron().pixels()[8][15]), light(fb.shell_iron().pixels()[8][12]) + 5)
 
+    def test_fae_glass_is_one_window(self) -> None:
+        """Every set of neighbours has its place four times; the edge is only where the window ends, and a glint runs on from block to block and up to the edge."""
+        self.assertEqual(256, len(fb.joined_sheets()["faeglass_joined"]))
+        self.assertEqual({(k, piece) for k in fb.JOINS for piece in range(4)}, set(fb.GLASS_TILES.values()))
+        at = {want: tile for tile, want in fb.GLASS_TILES.items()}
+        edge = {fb.rgba(*ink) for ink in fb.FAE_EDGE}
+        inside = [fb.faeglass(at[255, piece]).pixels() for piece in range(4)]
+        self.assertFalse(edge & {p for tile in inside for row in tile for p in row})
+        for k in (15 - 1, 0):   # open above; alone
+            rim = fb.faeglass(at[k, 0]).pixels()
+            self.assertEqual([fb.rgba(*ink) for ink in fb.FAE_EDGE], [rim[y][8] for y in range(3)])
+        wide = [[inside[{0: 1, 6: 2, 1: 3}.get((x // 16 - (3 - y // 16)) % 7, 0)][y % 16][x % 16] for x in range(7 * 16)] for y in range(4 * 16)]
+        for y in range(1, 4 * 16):
+            self.assertEqual(wide[y][:-1], wide[y - 1][1:], f"row {y}: the glints break")
+        self.assertGreater(len(set(wide[0])), 4)
+
     def test_every_tile_is_used_and_every_used_tile_is_drawn(self) -> None:
         used = {v.removeprefix("neutron:block/") for r in bb.resources().values() for v in r.get("textures", {}).values() if v.startswith("neutron:")}
         self.assertEqual(set(fb.shipped_tiles()) | set(gen.LAVA) | set(gen.WIDE_SIZE), used)
