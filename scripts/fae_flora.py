@@ -61,10 +61,10 @@ RAMPS: dict[str, tuple[str, ...]] = {
     "pale_gold": ("CDAE76", "DEC48E", "EAD6A8", "F3E5C3", "FBF4E0"),
     "crimson": ("6A1423", "851B2B", "9E2232", "B22F3E", "C9474F"),
     "gold": ("9C7634", "BF9647", "D9B25F", "E8C97E", "F6E2A8"),
-    "sky": ("9DB9DC", "B7CFEA", "CFE1F3", "E3EFF9", "F5FAFD"),
+    "sky": ("86ABDD", "9FC2EA", "B8D7F4", "D0E6FA", "EAF5FD"),
     "crystal": ("4FAED0", "6FCBE6", "8EE3F5", "B4F0FB", "E4FCFF"),
     "dull": ("7C9AB8", "90AFCB", "A6C3DB", "BDD5E6", "D6E6F0"),
-    "heart": ("F2B65A", "FBD07A", "FFE09A", "FFF0C2", "FFFBEA"),
+    "heart": ("EFA94A", "F8C262", "FFD67C", "FFE49C", "FFF0C2"),
     "bark": ("B3A9AE", "C9C0C2", "DAD3D1", "E8E3DD", "F3F0EA"),
 }
 
@@ -90,7 +90,7 @@ def _petal(ramp: str, rim: bool) -> Callable[[int, int, int], tuple[str, int]]:
 
 
 def _leaf(d: int, c: int, x: int) -> tuple[str, int]:
-    return "leaf", 3 if c == 0 else 1 if (d + c) % 4 == 3 else 3 if d < 2 else 2
+    return "leaf", 3 if c == 0 or d < 1 else 1 if (d + c) % 5 == 4 and c % 3 else 2
 
 
 def _stem(d: int, c: int, x: int) -> tuple[str, int]:
@@ -262,15 +262,15 @@ def model(boxes: list[Box], low: float = 0, colour: str = "pearl") -> Json:
 
 
 def _small_bloom(x: float, z: float, y: float) -> list[Box]:
-    """A pearl cup five wide, open to the sky."""
-    return [up((x - 2, x + 2), (y, y + 1), (z - 2, z + 2), "petal", y + 6), up((x - 1, x + 1), (y + 1, y + 3), (z - 1, z + 1), "heart"),
-            *(up((x + a, x + a + 2), (y + 1, y + 4), (z + b, z + b + 2), "petal") for a, b in ((-3, -3), (1, -3), (-3, 1), (1, 1)))]
+    """A pearl cup six wide: four petals apart from each other, so the heart shows between them."""
+    petals = [((x - 1, x + 1), (z - 3, z - 2)), ((x - 1, x + 1), (z + 2, z + 3)), ((x - 3, x - 2), (z - 1, z + 1)), ((x + 2, x + 3), (z - 1, z + 1))]
+    return [up((x - 2, x + 2), (y, y + 1), (z - 2, z + 2), "petal", y + 11), up((x - 1, x + 1), (y + 1, y + 3), (z - 1, z + 1), "heart"), *(up(a, (y, y + 4), b, "petal", y + 4) for a, b in petals)]
 
 
 def low() -> list[Box]:
     leaves = ring(flat((6, 10), (0, 1), (2, 6), "north", 0), flat((7, 9), (1, 2), (0, 3), "north", 0))
     corner = ring(flat((2, 6), (0, 1), (2, 6), "west", 0))
-    return [up((6, 10), (0, 1), (6, 10), "leaf", 4), *leaves, *corner, *_small_bloom(4, 10, 2), *_small_bloom(12, 11, 1), *_small_bloom(8, 4, 3), *ring(flat((0, 2), (1, 2), (1, 3), "west", 0)), up((3, 5), (1, 2), (9, 11), "stem"), up((7, 9), (2, 3), (3, 5), "stem")]
+    return [up((6, 10), (0, 1), (6, 10), "leaf", 4), *leaves, *corner, *_small_bloom(4, 11, 2), *_small_bloom(12, 11, 2), *_small_bloom(8, 4, 3), *ring(flat((0, 2), (1, 2), (1, 3), "west", 0)), up((3, 5), (1, 2), (10, 12), "stem"), up((11, 13), (1, 2), (10, 12), "stem"), up((7, 9), (2, 3), (3, 5), "stem")]
 
 
 def _stalk(top: float, leaf_at: float) -> list[Box]:
@@ -340,7 +340,7 @@ def lantern(tip: bool) -> list[Box]:
 def bough(part: str) -> list[Box]:
     """Pieces of a thin trunk: the middle, an arm to the north or up, and the foot on the ground."""
     bark = lambda x, y, z: Box((x[0], y[0], z[0]), (x[1], y[1], z[1]), "bark", 0, "all")
-    return {"core": [bark((5, 11), (5, 11), (5, 11))], "north": [bark((6, 10), (6, 10), (0, 5))], "up": [bark((5, 11), (11, 16), (5, 11))], "down": [bark((5, 11), (0, 5), (5, 11))],
+    return {"core": [bark((5, 11), (5, 11), (5, 11))], "north": [bark((6, 10), (3, 7), (0, 5))], "up": [bark((5, 11), (11, 16), (5, 11))], "down": [bark((5, 11), (0, 5), (5, 11))],
             "foot": [bark((5, 11), (0, 5), (5, 11)), *(b for b in ring(bark((6, 10), (0, 2), (3, 5)), bark((7, 9), (0, 1), (1, 3))))]}[part]
 
 
@@ -353,7 +353,7 @@ def leaves() -> list[Box]:
     """A flat tier of leaves with open blossoms on it and on its rims."""
     bush = lambda x, y, z: Box((x[0], y[0], z[0]), (x[1], y[1], z[1]), "bush", 0, "all")
     rim = [up((3, 7), (4, 6), (-1, 0), "petal", 7), up((4, 6), (3, 4), (-1, 0), "petal", 7), up((4, 6), (6, 7), (-1, 0), "petal", 7), up((4.5, 5.5), (4.5, 5.5), (-1.5, -1), "heart")]
-    return [bush((3, 13), (0, 3), (3, 13)), bush((0, 16), (3, 8), (0, 16)), bush((2, 14), (8, 10), (2, 14)), *_blossom(5, 10, 11), *_blossom(11, 10, 5), *ring(*rim)]
+    return [bush((4, 12), (0, 3), (4, 12)), bush((0, 16), (3, 7), (0, 16)), bush((2, 14), (7, 9), (2, 14)), *_blossom(5, 9, 11), *_blossom(11, 9, 5), *ring(*rim)]
 
 
 def crystal(age: int) -> list[Box]:
