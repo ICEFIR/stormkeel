@@ -318,6 +318,70 @@ public final class ShipRamGameTests {
             .thenSucceed();
     }
 
+    /** The server saves in each of the ticks in which a ship is removed, lands, loses its last block to a gun, or breaks in a ram. */
+    @GameTest(template = "empty", timeoutTicks = 600)
+    public static void shipEndsWhileTheServerSaves(GameTestHelper helper) {
+        ServerShips ships = ServerShips.get();
+        Course hover = Course.fly(Vec3.ZERO, new Quaterniond());
+        ServerShip removed = ShipTargetGameTests.ship(helper, 60, SIZE);
+        ServerShip landed = ShipTargetGameTests.ship(helper, 63, SIZE);
+        ServerShip shot = ShipTargetGameTests.ship(helper, 66, SIZE);
+        Crash crash = new Crash(helper, 44, new Vec3i(4, 4, 4), 4, Blocks.STONE, Blocks.STONE, 0, 10);
+        for (ServerShip ship : List.of(removed, landed, shot)) {
+            fill(ship, BlockPos.ZERO, new BlockPos(7, 3, 7), Blocks.STONE);
+            launch(helper, ship, hover);
+        }
+        crash.start(helper);
+        boolean[] saving = new boolean[1];
+        Runnable save = () -> {
+            ships.host().save(null, false, false);
+            helper.getLevel().save(null, false, false);
+            Set<Integer> known = new HashSet<>();
+            ships.saveAndRead().forEach(saved -> helper.assertTrue(known.add(saved.id()), "ship " + saved.id() + " is saved twice"));
+            helper.assertTrue(ships.all().stream().allMatch(ship -> known.contains(ship.id)), "every ship there is must be saved");
+        };
+        helper.onEachTick(() -> {
+            if (saving[0]) {
+                save.run();
+            }
+        });
+        helper.startSequence()
+            .thenIdle(10)
+            .thenExecute(() -> {
+                saving[0] = true;
+                ships.remove(removed);
+                ships.unload(landed);
+                List<BlockPos> all = new ArrayList<>();
+                BlockPos.betweenClosed(0, 0, 0, 7, 3, 7).forEach(pos -> all.add(shot.origin.offset(pos)));
+                target(shot).shootAway(all);
+                double mass = ships.fleet(crash.rammer.world).stateOf(crash.rammer).mass();
+                helper.assertTrue(target(crash.rammer).push(Vec3.atLowerCornerOf(crash.rammer.origin).add(2, 2, 2), new Vec3(900 * mass, 0, 0)), "push");
+                save.run(); // Once between the hit and the step of the engine that hears of it, then after each step.
+            })
+            .thenIdle(20)
+            .thenExecute(() -> {
+                saving[0] = false;
+                helper.assertTrue(!ships.fleet(landed.world).hasFailed(), "the engine must still run");
+                helper.assertTrue(ships.byId(landed.id) == landed && landed.pose() != null, "the one that landed is still there");
+                helper.assertTrue(shot.removal != null || ships.byId(shot.id) == null, "the one without blocks is on its way out");
+                helper.assertTrue(hullInLevel(crash.rammed).size() < 64, "the ram must have hit");
+                ships.load(landed);
+                launch(helper, landed, hover); // It is whole and flies again.
+            })
+            .thenIdle(5)
+            .thenExecute(() -> {
+                agree(helper, landed, BLOCKS);
+                ships.remove(landed);
+                for (ServerShip ship : List.of(crash.rammer, crash.rammed)) {
+                    if (ship.removal == null) {
+                        ships.remove(ship);
+                    }
+                }
+            })
+            .thenWaitUntil(() -> helper.assertTrue(ships.byId(removed.id) == null && ships.byId(shot.id) == null, "both must be gone in the end"))
+            .thenSucceed();
+    }
+
     /** The damage is there after a restart, and the ship flies on with what is left. */
     @GameTest(template = "empty", timeoutTicks = 600)
     public static void ramIsSaved(GameTestHelper helper) {
