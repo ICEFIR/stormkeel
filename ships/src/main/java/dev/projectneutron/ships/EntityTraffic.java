@@ -9,7 +9,6 @@ import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
 import net.minecraft.core.BlockPos;
-import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
 import net.minecraft.server.level.ChunkMap;
@@ -17,11 +16,9 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.ExperienceOrb;
-import net.minecraft.world.entity.LightningBolt;
 import net.minecraft.world.entity.decoration.HangingEntity;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.level.portal.DimensionTransition;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.CommonHooks;
@@ -86,40 +83,20 @@ final class EntityTraffic {
     // --- World to ship. ---
 
     private static void board(ServerShip ship) {
-        ServerLevel world = ship.worldLevel();
-        for (Entity entity : world.getEntities((Entity) null, worldBox(ship), entity -> mayBoard(entity) && isLanding(entity, ship))) {
-            ShipPose pose = ship.pose();
-            Vec3 hostPos = pose.toHost(entity.position());
-            Vec3 velocity = pose.directionToHost(entity.getDeltaMovement().subtract(ship.velocityAt(hostPos)));
-            List<CompoundTag> before = entity.getSelfAndPassengers().map(EntityTraffic::alone).toList();
-            Entity boarded = entity.changeDimension(new DimensionTransition(
-                ship.host, hostPos, velocity, entity.getYRot() - pose.yawDegrees(), entity.getXRot(), DimensionTransition.DO_NOTHING
-            ));
-            if (boarded != null && !boarded.isRemoved()) {
-                // Vanilla does not look whether the level took them. Whom it refused is in neither now, and goes back.
-                before.stream().filter(each -> each.hasUUID("UUID") && ship.host.getEntity(each.getUUID("UUID")) == null
-                    && world.getEntity(each.getUUID("UUID")) == null).forEach(ship.cargo::put);
-            }
-        }
-    }
-
-    private static CompoundTag alone(Entity entity) {
-        CompoundTag tag = new CompoundTag();
-        entity.saveAsPassenger(tag);
-        tag.remove("Passengers");
-        return tag;
+        ship.worldLevel().getEntities((Entity) null, worldBox(ship), entity -> mayBoard(entity) && isLanding(entity, ship))
+            .forEach(ship.cargo::board);
     }
 
     private static boolean mayBoard(Entity entity) {
         return !entity.isPassenger() && !(entity instanceof Player)
             && !Iterables.any(entity.getIndirectPassengers(), Player.class::isInstance)
-            && !(entity instanceof LightningBolt) && !staysWithBlocks(entity);
+            && CargoLedger.canCross(entity) && !staysWithBlocks(entity);
     }
 
     /** It touches the hull, or will within a tick. Flying past does not count. */
     private static boolean isLanding(Entity entity, ServerShip ship) {
         Vec3 hostPos = ship.pose().toHost(entity.position());
-        if (!space(ship).contains(hostPos) || !ship.host.isPositionEntityTicking(BlockPos.containing(hostPos))) {
+        if (!space(ship).contains(hostPos) || !ship.cargo.mayTryToBoard(entity) || !ship.host.isPositionEntityTicking(BlockPos.containing(hostPos))) {
             return false;
         }
         Vec3 approach = ship.pose().directionToHost(entity.getDeltaMovement().subtract(ship.velocityAt(hostPos)));
@@ -158,7 +135,7 @@ final class EntityTraffic {
                 entity.setPos(hostPos);
                 entity.setDeltaMovement(ship.pose().directionToHost(entity.getDeltaMovement()));
                 if (!ship.host.addFreshEntity(entity) && !entity.isRemoved()) {
-                    ship.cargo.take(entity);
+                    ship.cargo.take(entity, true);
                 }
                 return;
             }
@@ -169,15 +146,9 @@ final class EntityTraffic {
 
     /** If something does not let it go, it stays aboard. */
     private static void disembark(Entity entity, ServerShip ship) {
-        ServerLevel world = ship.worldLevel();
-        if (!CommonHooks.onTravelToDimension(entity, world.dimension()) || ship.cargo.take(entity)) {
-            return;
+        if (!entity.isRemoved() && entity.getSelfAndPassengers().allMatch(each -> CommonHooks.onTravelToDimension(each, ship.world))) {
+            ship.cargo.take(entity, true);
         }
-        ShipPose pose = ship.pose(); // Fishing hooks and the like are never saved, so they cannot be written down.
-        Vec3 velocity = pose.directionToWorld(entity.getDeltaMovement()).add(ship.velocityAt(entity.position()));
-        entity.changeDimension(new DimensionTransition(
-            world, pose.toWorld(entity.position()), velocity, entity.getYRot() + pose.yawDegrees(), entity.getXRot(), DimensionTransition.DO_NOTHING
-        ));
     }
 
     // --- Riders. ---

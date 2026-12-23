@@ -709,6 +709,73 @@ public final class ShipRulesGameTests {
             .thenSucceed();
     }
 
+    /** The spawn is a lake of lava over somebody's chest, and at first nobody may build there. */
+    @GameTest(template = "empty", batch = "spawn", timeoutTicks = 600)
+    public static void nothingIsClearedForTheWayHome(GameTestHelper helper) {
+        ServerLevel home = helper.getLevel().getServer().overworld();
+        ServerLevel end = helper.getLevel().getServer().getLevel(Level.END);
+        BlockPos spawn = home.getSharedSpawnPos();
+        BlockPos lake = helper.absolutePos(BlockPos.ZERO).offset(0, 0, -5000).atY(100);
+        BlockPos.betweenClosed(lake.offset(-19, 0, -19), lake.offset(19, 0, 19)).forEach(pos -> {
+            home.setBlock(pos.below(), Blocks.STONE.defaultBlockState(), 2);
+            home.setBlock(pos, Blocks.LAVA.defaultBlockState(), 2);
+        });
+        BlockPos chest = lake.below();
+        home.setBlock(chest, Blocks.CHEST.defaultBlockState(), 2);
+        ((ChestBlockEntity) home.getBlockEntity(chest)).setItem(0, new ItemStack(Items.DIAMOND, 5));
+        ServerShip ship = ServerShips.get().create(end.dimension(), new Vec3(500, 100, -500), DemoDeck.SIZE);
+        floor(ship, 0);
+        GameProfile profile = new GameProfile(UUID.randomUUID(), "homeless");
+        ServerPlayer[] player = {ShipIsolationGameTests.member(helper, profile)};
+        player[0].setGameMode(GameType.SURVIVAL);
+        player[0].teleportTo(end, 500, 102, -500, 0, 0);
+        ServerShips.get().board(player[0], ship, host(ship, 5.5, 1, 5.5));
+        boolean[] forbidden = {true};
+        java.util.function.Consumer<net.neoforged.neoforge.event.level.BlockEvent.EntityPlaceEvent> claim = event -> {
+            if (forbidden[0] && event.getEntity() != null && event.getEntity().getUUID().equals(profile.getId())) {
+                event.setCanceled(true);
+            }
+        };
+        net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener(net.neoforged.neoforge.event.level.BlockEvent.EntityPlaceEvent.class, claim);
+        Vec3[] stood = new Vec3[1];
+        Runnable stays = () -> {
+            helper.assertTrue(ShipPlayer.of(player[0]).isHeld() && player[0].isNoGravity() && player[0].isAlive(), "must be kept from falling");
+            helper.assertTrue(player[0].level() == end && player[0].position().closerThan(stood[0], 0.2), "must stay at " + stood[0] + ", is at " + player[0].position());
+        };
+        helper.startSequence()
+            .thenIdle(5)
+            .thenExecute(() -> {
+                home.setDefaultSpawnPos(lake, 0);
+                helper.assertTrue(ShipPlayer.of(player[0]).ridden() == ship, "must ride first");
+                ServerShips.get().remove(ship);
+                stood[0] = player[0].position();
+                stays.run();
+            })
+            .thenIdle(45)
+            .thenExecute(() -> {
+                stays.run();
+                ShipIsolationGameTests.leave(player[0]);
+                player[0] = ShipIsolationGameTests.member(helper, profile); // Leaving is no way out, and no way down.
+            })
+            .thenIdle(45)
+            .thenExecute(() -> {
+                stays.run();
+                forbidden[0] = false;
+            })
+            .thenWaitUntil(() -> helper.assertTrue(!ShipPlayer.of(player[0]).isHeld(), "may go home now"))
+            .thenExecute(() -> {
+                helper.assertTrue(player[0].level() == home && onGround(player[0]) && !player[0].isNoGravity(), "must stand on firm ground, is at " + player[0].position());
+                helper.assertTrue(home.getBlockState(player[0].blockPosition().below()).is(Blocks.OBSIDIAN) && player[0].getY() > lake.getY(), "above the lake");
+                BlockPos.betweenClosed(lake.offset(-19, 0, -19), lake.offset(19, 0, 19)).forEach(pos ->
+                    helper.assertTrue(home.getBlockState(pos).is(Blocks.LAVA), "the lake must be untouched at " + pos));
+                helper.assertTrue(((ChestBlockEntity) home.getBlockEntity(chest)).getItem(0).getCount() == 5, "and so must the chest");
+                home.setDefaultSpawnPos(spawn, 0);
+                net.neoforged.neoforge.common.NeoForge.EVENT_BUS.unregister(claim);
+                ShipIsolationGameTests.leave(player[0]);
+            })
+            .thenSucceed();
+    }
+
     /** Nothing but void below: the way home leads to another dimension. */
     @GameTest(template = "empty", timeoutTicks = 600)
     public static void removedShipOverTheVoid(GameTestHelper helper) {

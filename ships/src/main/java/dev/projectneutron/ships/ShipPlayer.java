@@ -41,6 +41,7 @@ public final class ShipPlayer {
     /** A rider in the air for this long without sinking is made to fall. A jump or a stalled connection takes less. */
     private static final int HOVER_TICKS = 40;
     private static final String RIDE_TAG = "neutron_ride";
+    private static final String HELD_TAG = "neutron_ships:held";
     private static final double SAVED_UP = 10;
     /** In ticks. A server that stood still for longer than this will correct people, as vanilla does. */
     private static final double LONGEST_STALL = 100;
@@ -88,6 +89,11 @@ public final class ShipPlayer {
     private double credited;
     private double lastHeight;
     private int hovered;
+    /** Where a player without a ship is kept from falling, because there is no safe place for them yet. */
+    @Nullable
+    private Vec3 heldAt;
+    @Nullable
+    private Level heldIn;
     /** Counts the server's own decisions about where this player is. A request made before the newest one is ignored. */
     private int placement = ++lastPlacement;
     private boolean mustTellClient = true;
@@ -167,6 +173,9 @@ public final class ShipPlayer {
             }
         } else if (hovered > 0) {
             hovered--; // Whoever leaves and boards again goes on hovering where they stopped.
+        }
+        if (heldAt != null) {
+            hold();
         }
         tickMining();
     }
@@ -302,7 +311,7 @@ public final class ShipPlayer {
         if (ridden == ship && !isGone()) { // Who is gone finds out when they come back.
             Vec3 stood = ship.pose().toWorld(feet);
             endRide();
-            ShipReturn.home(player, stood);
+            sendHome(stood);
         }
     }
 
@@ -413,6 +422,11 @@ public final class ShipPlayer {
 
     /** The ship has flown on while the player was away, so the position vanilla saved is somewhere in the sky behind it. */
     static void resumeRide(ServerPlayer player) {
+        if (player.getPersistentData().contains(HELD_TAG)) {
+            player.getPersistentData().remove(HELD_TAG);
+            player.setNoGravity(false);
+            of(player).sendHome(player.position());
+        }
         if (!player.getPersistentData().contains(RIDE_TAG)) {
             return;
         }
@@ -425,9 +439,55 @@ public final class ShipPlayer {
         }
         // Gone, on its way out, or in a dimension that is missing today: all the same for the one who stood on it.
         if (ship == null || !state.canActOn(ship) || !state.placeNear(ship, Vec3.atLowerCornerOf(ship.origin).add(tag.getDouble("X"), tag.getDouble("Y"), tag.getDouble("Z")))) {
-            ShipReturn.home(player, player.position());
+            state.sendHome(player.position());
         }
     }
+
+    // --- Nowhere to go. ---
+
+    private void sendHome(Vec3 from) {
+        boolean home = ShipReturn.home(player, from);
+        if (home) {
+            letGo();
+        } else if (heldAt == null) {
+            heldAt = player.position();
+            heldIn = player.level();
+            player.getPersistentData().putBoolean(HELD_TAG, true); // Saved with the player, who may leave meanwhile.
+            player.setNoGravity(true); // Their client knows this one, so it does not let them fall either.
+            NeutronShips.LOGGER.warn("There is nowhere to set {} down now. They stay at {} until there is", player, heldAt);
+        }
+    }
+
+    /** Keeps the player where their ship was, and looks once a second whether there is a place for them. */
+    private void hold() {
+        if (ridden != null || !player.isAlive() || player.level() != heldIn || !player.position().closerThan(heldAt, 8)) {
+            letGo(); // Something has moved them on: another ship, a command, death.
+            return;
+        }
+        player.setDeltaMovement(Vec3.ZERO);
+        player.resetFallDistance();
+        player.connection.aboveGroundTickCount = 0;
+        if (!player.position().closerThan(heldAt, 0.1)) {
+            player.connection.teleport(heldAt.x, heldAt.y, heldAt.z, player.getYRot(), player.getXRot());
+        }
+        if (serverTicks % 20 == 0) {
+            sendHome(heldAt);
+        }
+    }
+
+    private void letGo() {
+        if (heldAt != null) {
+            heldAt = null;
+            heldIn = null;
+            player.setNoGravity(false);
+            player.getPersistentData().remove(HELD_TAG);
+        }
+    }
+
+    boolean isHeld() {
+        return heldAt != null;
+    }
+
 
     /** At this place, or above it if something is in the way there: someone may have built meanwhile. */
     private boolean placeNear(ServerShip ship, Vec3 spot) {

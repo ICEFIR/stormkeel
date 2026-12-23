@@ -41,11 +41,11 @@ final class ShipRemoval {
             cargo().forEach(pos -> ship.host.destroyBlock(pos, true));
             for (Entity entity : aboard()) {
                 if (!entity.isPassenger()) { // Passengers go with what they ride.
-                    ship.cargo.take(entity);
+                    ship.cargo.take(entity, false);
                 }
             }
         });
-        loose.forEach(ship.cargo::take);
+        loose.forEach(entity -> ship.cargo.take(entity, false));
         emptied = true;
         return true;
     }
