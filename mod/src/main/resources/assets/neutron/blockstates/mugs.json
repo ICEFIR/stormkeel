@@ -1,0 +1,139 @@
+{
+  "variants": {
+    "facing=north,mugs=1,sunk=0": {
+      "model": "neutron:block/mugs_1_0"
+    },
+    "facing=north,mugs=1,sunk=1": {
+      "model": "neutron:block/mugs_1_1"
+    },
+    "facing=north,mugs=1,sunk=2": {
+      "model": "neutron:block/mugs_1_2"
+    },
+    "facing=north,mugs=2,sunk=0": {
+      "model": "neutron:block/mugs_2_0"
+    },
+    "facing=north,mugs=2,sunk=1": {
+      "model": "neutron:block/mugs_2_1"
+    },
+    "facing=north,mugs=2,sunk=2": {
+      "model": "neutron:block/mugs_2_2"
+    },
+    "facing=north,mugs=3,sunk=0": {
+      "model": "neutron:block/mugs_3_0"
+    },
+    "facing=north,mugs=3,sunk=1": {
+      "model": "neutron:block/mugs_3_1"
+    },
+    "facing=north,mugs=3,sunk=2": {
+      "model": "neutron:block/mugs_3_2"
+    },
+    "facing=east,mugs=1,sunk=0": {
+      "model": "neutron:block/mugs_1_0",
+      "y": 90
+    },
+    "facing=east,mugs=1,sunk=1": {
+      "model": "neutron:block/mugs_1_1",
+      "y": 90
+    },
+    "facing=east,mugs=1,sunk=2": {
+      "model": "neutron:block/mugs_1_2",
+      "y": 90
+    },
+    "facing=east,mugs=2,sunk=0": {
+      "model": "neutron:block/mugs_2_0",
+      "y": 90
+    },
+    "facing=east,mugs=2,sunk=1": {
+      "model": "neutron:block/mugs_2_1",
+      "y": 90
+    },
+    "facing=east,mugs=2,sunk=2": {
+      "model": "neutron:block/mugs_2_2",
+      "y": 90
+    },
+    "facing=east,mugs=3,sunk=0": {
+      "model": "neutron:block/mugs_3_0",
+      "y": 90
+    },
+    "facing=east,mugs=3,sunk=1": {
+      "model": "neutron:block/mugs_3_1",
+      "y": 90
+    },
+    "facing=east,mugs=3,sunk=2": {
+      "model": "neutron:block/mugs_3_2",
+      "y": 90
+    },
+    "facing=south,mugs=1,sunk=0": {
+      "model": "neutron:block/mugs_1_0",
+      "y": 180
+    },
+    "facing=south,mugs=1,sunk=1": {
+      "model": "neutron:block/mugs_1_1",
+      "y": 180
+    },
+    "facing=south,mugs=1,sunk=2": {
+      "model": "neutron:block/mugs_1_2",
+      "y": 180
+    },
+    "facing=south,mugs=2,sunk=0": {
+      "model": "neutron:block/mugs_2_0",
+      "y": 180
+    },
+    "facing=south,mugs=2,sunk=1": {
+      "model": "neutron:block/mugs_2_1",
+      "y": 180
+    },
+    "facing=south,mugs=2,sunk=2": {
+      "model": "neutron:block/mugs_2_2",
+      "y": 180
+    },
+    "facing=south,mugs=3,sunk=0": {
+      "model": "neutron:block/mugs_3_0",
+      "y": 180
+    },
+    "facing=south,mugs=3,sunk=1": {
+      "model": "neutron:block/mugs_3_1",
+      "y": 180
+    },
+    "facing=south,mugs=3,sunk=2": {
+      "model": "neutron:block/mugs_3_2",
+      "y": 180
+    },
+    "facing=west,mugs=1,sunk=0": {
+      "model": "neutron:block/mugs_1_0",
+      "y": 270
+    },
+    "facing=west,mugs=1,sunk=1": {
+      "model": "neutron:block/mugs_1_1",
+      "y": 270
+    },
+    "facing=west,mugs=1,sunk=2": {
+      "model": "neutron:block/mugs_1_2",
+      "y": 270
+    },
+    "facing=west,mugs=2,sunk=0": {
+      "model": "neutron:block/mugs_2_0",
+      "y": 270
+    },
+    "facing=west,mugs=2,sunk=1": {
+      "model": "neutron:block/mugs_2_1",
+      "y": 270
+    },
+    "facing=west,mugs=2,sunk=2": {
+      "model": "neutron:block/mugs_2_2",
+      "y": 270
+    },
+    "facing=west,mugs=3,sunk=0": {
+      "model": "neutron:block/mugs_3_0",
+      "y": 270
+    },
+    "facing=west,mugs=3,sunk=1": {
+      "model": "neutron:block/mugs_3_1",
+      "y": 270
+    },
+    "facing=west,mugs=3,sunk=2": {
+      "model": "neutron:block/mugs_3_2",
+      "y": 270
+    }
+  }
+}

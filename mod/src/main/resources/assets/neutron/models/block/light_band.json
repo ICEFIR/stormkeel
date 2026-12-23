@@ -1,0 +1,22 @@
+{
+  "parent": "minecraft:block/block",
+  "loader": "neutron:line",
+  "layers": [
+    {
+      "width": 6,
+      "height": 1,
+      "texture": "rail"
+    },
+    {
+      "width": 4,
+      "height": 2,
+      "texture": "glow",
+      "light": 15
+    }
+  ],
+  "textures": {
+    "rail": "neutron:block/ceramic_plain",
+    "glow": "neutron:block/light_band",
+    "particle": "neutron:block/light_band"
+  }
+}

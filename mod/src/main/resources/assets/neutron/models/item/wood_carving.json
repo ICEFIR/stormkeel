@@ -1,0 +1,7 @@
+{
+  "parent": "minecraft:item/generated",
+  "textures": {
+    "layer0": "neutron:block/wood_carving_ship"
+  },
+  "render_type": "minecraft:translucent"
+}

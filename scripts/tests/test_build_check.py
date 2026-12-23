@@ -64,7 +64,7 @@ class BuildCheck(unittest.TestCase):
         self.assertEqual({"type": "bottom", "waterlogged": "false"}, read(f"{slab}[type=bottom]")[2])
         self.assertEqual("none", read(f"{wall}[east=none]")[2]["east"])
         self.assertEqual(read(slab), read(f"{slab}[waterlogged=false,type=bottom]"))
-        for state in ("minecraft:air", "minecraft:sand", "minecraft:ladder", "minecraft:redstone_wire", "riveted_iron", f"{slab}[type=sideways]", f"{slab}[type=bad,type=top]",
+        for state in ("minecraft:air", "minecraft:sand", "minecraft:scaffolding", "minecraft:redstone_wire", "riveted_iron", f"{slab}[type=sideways]", f"{slab}[type=bad,type=top]",
                       f"{slab}[type=top", f"{slab}[]", f"{slab}[waterlogged=true]", f"{LAVA}[level=3]", f"{IRON}[facing=up]", ""):
             self.one(ship(((0, 0, 1), state)), KNOWN)
         for cell in ((0.75, 0, 1), (0.0, 0, 1), (True, 0, 1)):

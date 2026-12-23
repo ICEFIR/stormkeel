@@ -10,24 +10,34 @@ import dev.projectneutron.neutron.block.ClockFaceBlock;
 import dev.projectneutron.neutron.block.FishingNetBlock;
 import dev.projectneutron.neutron.block.GreatClockBlock;
 import dev.projectneutron.neutron.block.OrnamentBlock;
+import dev.projectneutron.neutron.block.WallSignBlock;
 import dev.ryanhcode.sable.api.SubLevelAssemblyHelper;
 import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
 import dev.ryanhcode.sable.companion.math.BoundingBox3i;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import dev.ryanhcode.sable.sublevel.storage.SubLevelRemovalReason;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Random;
 import java.util.Set;
 import java.util.function.UnaryOperator;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.Vec3i;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestSequence;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.RandomSource;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
@@ -44,6 +54,10 @@ import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.border.WorldBorder;
+import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.chunk.storage.ChunkSerializer;
+import net.minecraft.world.level.levelgen.structure.templatesystem.StructurePlaceSettings;
+import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate;
 import net.minecraft.world.level.material.PushReaction;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
@@ -53,12 +67,14 @@ import net.neoforged.neoforge.common.util.FakePlayerFactory;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
-/** Clocks and nets: the great clock stands whole or not at all and costs one item, and both turn with what carries them. */
+/** Clocks, nets and signs: the great clock stands whole or not at all and costs one item, signs fall with their wall, and all turn with what carries them. */
 @GameTestHolder(NeutronMod.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class OrnamentGameTests {
     private static final int QUIET = Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE | Block.UPDATE_SUPPRESS_DROPS;
     private static final BlockPos MIDDLE = new BlockPos(2, 2, 2);
+    /** What hangs on a wall and falls with it. */
+    private static final List<Block> SIGNS = List.of(BuildingBlocks.CHALK_MARKS.get(), BuildingBlocks.TOOL_BOARD.get(), BuildingBlocks.WOOD_CARVING.get(), BuildingBlocks.CREW_CLOTH.get());
     private static final GreatClockBlock GREAT = BuildingBlocks.GREAT_CLOCK_FACE.get();
 
     private OrnamentGameTests() {}
@@ -350,6 +366,246 @@ public final class OrnamentGameTests {
             }
         }
         helper.succeed();
+    }
+
+    // --- Signs on a wall ---------------------------------------------------------------------------------
+
+    private static BlockState sign(int kind, Direction side) {
+        return SIGNS.get(kind).defaultBlockState().setValue(WallSignBlock.FACING, side);
+    }
+
+    private static int signs(ServerLevel level, BlockPos around) {
+        return SIGNS.stream().mapToInt(sign -> drops(level, around, sign)).sum();
+    }
+
+    /** Whatever is there and cannot be replaced holds a sign; nothing else does, whether a player puts it up or its wall changes. When the wall goes, it drops once. */
+    @GameTest(template = "empty", batch = "signs_fall", timeoutTicks = 200)
+    public static void aSignFallsWithItsWall(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos wall = helper.absolutePos(MIDDLE);
+        List<BlockState> holds = Stream.of(Blocks.STONE, Blocks.OAK_STAIRS, Blocks.STONE_SLAB, Blocks.GLASS, Blocks.GLASS_PANE, Blocks.OAK_FENCE, Blocks.OAK_LEAVES).map(Block::defaultBlockState).toList();
+        GameTestSequence steps = helper.startSequence();
+        for (BlockState behind : holds) {
+            steps.thenExecute(() -> {
+                clear(helper);
+                signs(level, wall);
+                level.setBlock(wall, behind, Block.UPDATE_ALL);
+                for (int kind = 0; kind < 4; kind++) {
+                    Direction side = Direction.from2DDataValue(kind);
+                    ItemStack stack = new ItemStack(SIGNS.get(kind));
+                    stack.useOn(new UseOnContext(builder(level, GameType.SURVIVAL, stack), InteractionHand.MAIN_HAND, new BlockHitResult(Vec3.atCenterOf(wall).add(way(side).scale(0.5)), side, wall, false)));
+                    helper.assertTrue(level.getBlockState(wall.relative(side)).equals(sign(kind, side)) && stack.isEmpty(), SIGNS.get(kind) + " on " + behind + ": " + level.getBlockState(wall.relative(side)));
+                }
+                level.setBlock(wall, Blocks.BRICKS.defaultBlockState(), Block.UPDATE_ALL);   // another wall is a wall
+            }).thenIdle(6).thenExecute(() -> {
+                for (int kind = 0; kind < 4; kind++) {
+                    helper.assertTrue(level.getBlockState(wall.relative(Direction.from2DDataValue(kind))).equals(sign(kind, Direction.from2DDataValue(kind))), SIGNS.get(kind) + " must stay when its wall is replaced");
+                }
+                level.setBlock(wall, behind == holds.getFirst() ? Blocks.WATER.defaultBlockState() : Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
+            }).thenIdle(6).thenExecute(() -> {
+                checkGone(helper, Direction.Plane.HORIZONTAL.stream().map(wall::relative).collect(Collectors.toSet()), "without " + behind);
+                for (Block sign : SIGNS) {
+                    int fell = drops(level, wall, sign);
+                    helper.assertTrue(fell == 1, sign + " dropped " + fell + " times without " + behind);
+                }
+            });
+        }
+        steps.thenExecute(() -> {   // on a floor with no wall about, and on one with a wall in front of the player
+            clear(helper);
+            level.setBlock(wall.below(), Blocks.STONE.defaultBlockState(), Block.UPDATE_ALL);
+            for (boolean walled : new boolean[] {false, true}) {
+                if (walled) {
+                    level.setBlock(wall.north(), Blocks.STONE.defaultBlockState(), Block.UPDATE_ALL);
+                }
+                ItemStack stack = new ItemStack(SIGNS.getFirst());
+                FakePlayer player = builder(level, GameType.SURVIVAL, stack);
+                player.setYRot(180);
+                player.setYHeadRot(180);
+                stack.useOn(new UseOnContext(player, InteractionHand.MAIN_HAND, new BlockHitResult(Vec3.atCenterOf(wall).subtract(0, 0.5, 0), Direction.UP, wall.below(), false)));
+                BlockState got = level.getBlockState(wall);
+                helper.assertTrue(walled ? got.equals(sign(0, Direction.SOUTH)) : got.isAir() && stack.getCount() == 1, "chalk on a floor, a wall ahead " + walled + ": " + got);
+            }
+            clear(helper);
+        }).thenSucceed();
+    }
+
+    /** With its wall in the next chunk nothing changes in the sign's own when that goes; still the look to come must be saved with it, else the sign would hang there for good. */
+    @GameTest(template = "empty", batch = "signs_border", timeoutTicks = 60)
+    public static void aLookAcrossAChunkBorderIsSaved(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos inside = helper.absolutePos(MIDDLE).above(20);
+        GameTestSequence steps = helper.startSequence();
+        for (Direction side : List.of(Direction.EAST, Direction.SOUTH)) {
+            BlockPos at = side == Direction.EAST ? new BlockPos(inside.getX() & ~15, inside.getY(), inside.getZ()) : new BlockPos(inside.getX(), inside.getY(), inside.getZ() & ~15), wall = at.relative(side.getOpposite());
+            steps.thenExecute(() -> {
+                signs(level, at);
+                level.setBlock(wall, Blocks.STONE.defaultBlockState(), QUIET);
+                level.setBlock(at, sign(0, side), QUIET);
+                LevelChunk own = level.getChunkAt(at);
+                helper.assertTrue(own != level.getChunkAt(wall), "both lie in one chunk");
+                own.setUnsaved(false);   // as after the game has been saved
+                level.setBlock(wall, Blocks.STONE_BRICKS.defaultBlockState(), Block.UPDATE_ALL);
+                helper.assertTrue(!own.isUnsaved() && !level.getBlockTicks().hasScheduledTick(at, SIGNS.getFirst()), "another wall is nothing to look at");
+                level.setBlock(wall, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
+                helper.assertTrue(level.getBlockTicks().hasScheduledTick(at, SIGNS.getFirst()) && own.isUnsaved(), "the look to the " + side + " is not saved");
+                ListTag kept = ChunkSerializer.write(level, own).getList("block_ticks", Tag.TAG_COMPOUND);
+                helper.assertTrue(kept.stream().map(CompoundTag.class::cast).anyMatch(t -> new BlockPos(t.getInt("x"), t.getInt("y"), t.getInt("z")).equals(at)), "the saved chunk has no look at " + at + ": " + kept);
+            }).thenIdle(6).thenExecute(() -> {
+                int fell = signs(level, at);
+                helper.assertTrue(level.getBlockState(at).isAir() && fell == 1, "without its wall in the next chunk: " + level.getBlockState(at) + ", dropped " + fell);
+            });
+        }
+        steps.thenSucceed();
+    }
+
+    /** `/fill`, structures and their undoing set blocks in any order and take a wall away for a moment: nothing drops while it comes back in the same tick or the next. */
+    @GameTest(template = "empty", batch = "signs_filled", timeoutTicks = 200)
+    public static void aWallThatComesBackKeepsItsSigns(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos low = helper.absolutePos(new BlockPos(1, 1, 1));
+        Map<BlockPos, BlockState> scene = new LinkedHashMap<>();
+        for (int kind = 0; kind < 4; kind++) {
+            Direction side = Direction.from2DDataValue(kind);
+            scene.put(low.offset(1, kind, 1), Blocks.STONE.defaultBlockState());
+            scene.put(low.offset(1, kind, 1).relative(side), sign(kind, side));
+        }
+        List<BlockPos> order = new ArrayList<>(scene.keySet());
+        GameTestSequence steps = helper.startSequence();
+        steps.thenExecute(() -> {
+            clear(helper);
+            signs(level, low);
+        });
+        for (int round = 0; round < 6; round++) {
+            boolean later = round % 2 == 1;
+            Random random = new Random(round);
+            steps.thenExecute(() -> {   // first signs or first walls, with all updates
+                Collections.shuffle(order, random);
+                order.forEach(at -> level.setBlock(at, scene.get(at), Block.UPDATE_ALL));
+            }).thenIdle(6).thenExecute(() -> {
+                check(helper, scene, "set in any order");
+                scene.keySet().stream().filter(at -> scene.get(at).is(Blocks.STONE)).forEach(at -> level.setBlock(at, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL));
+                if (!later) {
+                    scene.keySet().stream().filter(at -> scene.get(at).is(Blocks.STONE)).forEach(at -> level.setBlock(at, scene.get(at), Block.UPDATE_ALL));
+                }
+            }).thenIdle(1).thenExecute(() -> {
+                scene.keySet().stream().filter(at -> scene.get(at).is(Blocks.STONE)).forEach(at -> level.setBlock(at, scene.get(at), Block.UPDATE_ALL));
+            }).thenIdle(6).thenExecute(() -> {
+                check(helper, scene, "with the walls back " + (later ? "a tick later" : "at once"));
+                int fell = signs(level, low);
+                helper.assertTrue(fell == 0, fell + " signs dropped");
+            });
+        }
+        String[] corners = {low.getX() + " " + low.getY() + " " + low.getZ(), low.getX() + 2 + " " + (low.getY() + 3) + " " + (low.getZ() + 2)};
+        BlockPos copy = low.offset(0, 8, 0);
+        StructureTemplate template = new StructureTemplate();
+        steps.thenExecute(() -> {
+            template.fillFromWorld(level, low, new Vec3i(3, 4, 3), false, Blocks.AIR);
+            template.placeInWorld(level, copy, copy, new StructurePlaceSettings(), RandomSource.create(1), Block.UPDATE_ALL);
+            level.getServer().getCommands().performPrefixedCommand(level.getServer().createCommandSourceStack().withLevel(level).withSuppressedOutput(), "fill " + corners[0] + " " + corners[1] + " minecraft:bricks replace minecraft:stone");
+        }).thenIdle(6).thenExecute(() -> {
+            scene.forEach((at, state) -> {
+                BlockState wanted = state.is(Blocks.STONE) ? Blocks.BRICKS.defaultBlockState() : state;
+                helper.assertTrue(level.getBlockState(at).equals(wanted), "filled: wanted " + wanted + ", got " + level.getBlockState(at));
+                helper.assertTrue(level.getBlockState(at.above(8)).equals(state), "as a structure: wanted " + state + ", got " + level.getBlockState(at.above(8)));
+            });
+            int fell = signs(level, low);
+            helper.assertTrue(fell == 0, fell + " signs dropped by a structure or a fill");
+            scene.keySet().forEach(at -> {
+                level.setBlock(at.above(8), Blocks.AIR.defaultBlockState(), QUIET);
+                level.setBlock(at, Blocks.AIR.defaultBlockState(), QUIET);
+            });
+        }).thenSucceed();
+    }
+
+    /** On a bearing signs ride with their wall, however it is turned; one whose wall stays behind drops once where it is set down. */
+    @GameTest(template = "empty", batch = "signs_ride", timeoutTicks = 200)
+    public static void signsRideOnBearings(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos stone = helper.absolutePos(MIDDLE).above(20);
+        GameTestSequence steps = helper.startSequence();
+        for (Direction.Axis axis : Direction.Axis.values()) {
+            for (int angle = 0; angle < 360; angle += 90) {
+                int turn = angle;
+                String how = angle + " degrees about " + axis;
+                StructureTransform transform = new StructureTransform(stone, axis == Direction.Axis.X ? angle : 0, axis == Direction.Axis.Y ? angle : 0, axis == Direction.Axis.Z ? angle : 0);
+                Map<BlockPos, BlockState> scene = new LinkedHashMap<>();
+                scene.put(stone, Blocks.STONE.defaultBlockState());
+                for (int kind = 0; kind < 4; kind++) {
+                    scene.put(stone.relative(Direction.from2DDataValue(kind)), sign(kind, Direction.from2DDataValue(kind)));
+                }
+                Map<BlockPos, BlockState> wanted = new LinkedHashMap<>();
+                scene.forEach((at, state) -> wanted.put(transform.apply(at.subtract(stone)), transform.apply(state)));
+                steps.thenExecute(() -> {
+                    BlockPos.betweenClosed(stone.offset(-2, -2, -2), stone.offset(2, 2, 2)).forEach(at -> level.setBlock(at, Blocks.AIR.defaultBlockState(), QUIET));
+                    signs(level, stone);
+                    put(level, scene);
+                }).thenIdle(3).thenExecute(() -> {
+                    BearingContraption load = new BearingContraption(false, Direction.UP);
+                    try {
+                        helper.assertTrue(load.assemble(level, stone.below()), how + ": nothing to lift");
+                    } catch (AssemblyException e) {
+                        helper.fail(how + ": " + e.getMessage());
+                    }
+                    helper.assertTrue(load.getBlocks().size() == 5, how + ": took " + load.getBlocks().size() + " of 5 blocks");
+                    load.removeBlocksFromWorld(level, BlockPos.ZERO);
+                    load.getStorage().initialize();
+                    if (turn == 0) {
+                        load.getBlocks().remove(BlockPos.ZERO);   // its wall does not come along
+                    }
+                    load.addBlocksToWorld(level, transform);
+                }).thenIdle(6).thenExecute(() -> {
+                    int fell = signs(level, stone);
+                    if (turn == 0) {
+                        checkGone(helper, scene.keySet(), how + ", without the wall");
+                    } else {
+                        check(helper, wanted, how);
+                    }
+                    helper.assertTrue(fell == (turn == 0 ? 4 : 0), how + ": " + fell + " signs dropped");
+                });
+            }
+        }
+        steps.thenExecute(() -> BlockPos.betweenClosed(stone.offset(-2, -2, -2), stone.offset(2, 2, 2)).forEach(at -> level.setBlock(at, Blocks.AIR.defaultBlockState(), QUIET))).thenSucceed();
+    }
+
+    /** Nothing falls off when a wall with its signs becomes a ship, in whatever order it is taken; aboard a sign falls with its wall as on the ground. */
+    @GameTest(template = "empty", batch = "signs_aboard", timeoutTicks = 60)
+    public static void signsComeAboard(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos dock = helper.absolutePos(new BlockPos(2, 40, 2));
+        List<BlockPos> shifts = new ArrayList<>();
+        List<ServerSubLevel> ships = new ArrayList<>();
+        Map<BlockPos, BlockState> scene = new LinkedHashMap<>();
+        for (int kind = 0; kind < 4; kind++) {
+            scene.put(dock.relative(Direction.from2DDataValue(kind)), sign(kind, Direction.from2DDataValue(kind)));
+            scene.put(dock.relative(Direction.from2DDataValue(kind)).below(), Blocks.STONE.defaultBlockState());   // a keel that stays: a ship without blocks is taken away
+        }
+        scene.put(dock.below(), Blocks.STONE.defaultBlockState());
+        scene.put(dock, Blocks.STONE.defaultBlockState());
+        for (boolean wallFirst : new boolean[] {false, true}) {
+            scene.forEach((at, state) -> level.setBlock(at, state, QUIET));
+            List<BlockPos> blocks = new ArrayList<>(scene.keySet());
+            if (wallFirst) {
+                Collections.reverse(blocks);
+            }
+            ServerSubLevel ship = SubLevelAssemblyHelper.assembleBlocks(level, dock, blocks, new BoundingBox3i(dock.getX() - 1, dock.getY() - 1, dock.getZ() - 1, dock.getX() + 1, dock.getY(), dock.getZ() + 1));
+            ships.add(ship);
+            shifts.add(ship.getPlot().getCenterBlock().subtract(dock));
+        }
+        helper.runAtTickTime(10, () -> {
+            shifts.forEach(shift -> scene.forEach((at, state) -> helper.assertTrue(level.getBlockState(at.offset(shift)).equals(state), "aboard: wanted " + state + ", got " + level.getBlockState(at.offset(shift)))));
+            int fell = signs(level, dock);
+            helper.assertTrue(fell == 0, fell + " signs fell off");
+            shifts.forEach(shift -> level.setBlock(dock.offset(shift), Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL));
+        });
+        helper.runAtTickTime(20, () -> {
+            helper.assertTrue(ships.stream().noneMatch(ServerSubLevel::isRemoved), "the ships must still be there");
+            shifts.forEach(shift -> scene.forEach((at, state) -> {
+                BlockState left = level.getBlockState(at.offset(shift)), wanted = at.getY() < dock.getY() ? state : Blocks.AIR.defaultBlockState();
+                helper.assertTrue(left.equals(wanted), "without its wall aboard: wanted " + wanted + ", got " + left);
+            }));
+            ships.forEach(ship -> SubLevelContainer.getContainer(level).removeSubLevel(ship, SubLevelRemovalReason.REMOVED));
+            helper.succeed();
+        });
     }
 
     private static boolean near(Vec3 a, Vec3 b) {
