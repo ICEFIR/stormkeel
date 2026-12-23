@@ -111,11 +111,7 @@ class PlateTest {
             Plate first = plate(0, c);
             int n = c.length / 3;
             for (int by = 0; by < n; by++) {
-                double[] turned = new double[c.length];
-                for (int i = 0; i < c.length; i++) {
-                    turned[i] = c[(i + 3 * by) % c.length];
-                }
-                Plate again = new Plate(0, at(turned), 0.5, null), beside = plate(9, c[3], c[4], c[5], c[3] + 5, c[4], c[5] - 3, c[6] + 5, c[7], c[8] - 3, c[6], c[7], c[8]);
+                Plate again = plate(0, turned(c, by)), beside = plate(9, c[3], c[4], c[5], c[3] + 5, c[4], c[5] - 3, c[6] + 5, c[7], c[8] - 3, c[6], c[7], c[8]);
                 for (List<Plate> others : List.of(List.<Plate>of(), List.of(beside))) {
                     List<PlateMesh.Face> one = PlateMesh.of(first, List.of(), false), two = PlateMesh.of(again, others, false);
                     int asked = 0;
@@ -136,6 +132,52 @@ class PlateTest {
                 }
             }
         }
+    }
+
+    /** Plates in one plane carry one picture, whatever their shapes, wherever their corners began and in whatever order they were set. */
+    @Test
+    void platesInOnePlaneShareOnePicture() {
+        // two decks of which one ends west and the other further south; a row of different sizes; a triangle beside a rectangle
+        across(new double[] {0, 0, 4, 4, 0, 4, 4, 0, 0, 0, 0, 0}, new double[] {-3, 0, 8, 4, 0, 8, 4, 0, 4, 0, 0, 4}, 0, 0, 4, 4, 0, 4);
+        across(new double[] {0, 0, 5, 3, 0, 5, 3, 0, 0, 0, 0, 0}, new double[] {3, 0, 5, 10, 0, 5, 10, 0, 0, 3, 0, 0}, 3, 0, 0, 3, 0, 5);
+        across(new double[] {3, 0, 5, 10, 0, 5, 10, 0, 0, 3, 0, 0}, new double[] {10, 0, 5, 11.5, 0, 6, 11.5, 0, -1, 10, 0, 0}, 10, 0, 0, 10, 0, 5);
+        across(new double[] {0, 0, 5, 4, 0, 5, 4, 0, 0, 0, 0, 0}, new double[] {4, 0, 5, 9, 0, 0, 4, 0, 0}, 4, 0, 0, 4, 0, 5);
+        across(new double[] {0, 0, 0, 0, 0, 5, 4, 0, 5, 4, 0, 0}, new double[] {4, 0, 0, 4, 0, 5, 9, 0, 0}, 4, 0, 0, 4, 0, 5);   // looking up instead of down
+        for (double rise : new double[] {0.049, 0.051, 0.4, 1, 3}) {   // a little below and above what counts as level, then real slopes, side by side
+            across(new double[] {0, 0, 0, 5, 0, 0, 5, 4 * rise, -4, 0, 4 * rise, -4}, new double[] {5, 0, 0, 8, 0, 0, 5, 4 * rise, -4}, 5, 0, 0, 5, 4 * rise, -4);
+            across(new double[] {0, 0, 0, 4, 0, 3, 4, 5 * rise, -2, 0, 5 * rise, -5}, new double[] {4, 0, 3, 8, 0, 6, 8, 5 * rise, 1, 4, 5 * rise, -2}, 4, 0, 3, 4, 5 * rise, -2);
+        }
+        across(new double[] {0, 0, 0, 5, 0, 0, 5, 6, 0, 0, 6, 0}, new double[] {5, 0, 0, 7, 0, 0, 7, 3, 0, 5, 6, 0}, 5, 0, 0, 5, 6, 0);   // upright
+    }
+
+    private static void across(double[] one, double[] two, double... edge) {
+        Vector3d from = new Vector3d(edge[0], edge[1], edge[2]), to = new Vector3d(edge[3], edge[4], edge[5]);
+        for (int turned = 0; turned < 12; turned++) {
+            Plate a = plate(1, turned(one, turned % 4)), b = plate(2, turned(two, turned % 3));
+            List<PlateMesh.Face> alone = PlateMesh.of(a, List.of(), false);
+            a.meet(List.of(b));
+            b.meet(List.of(a));
+            assertTrue(a.shares(from, to) && b.shares(from, to));
+            for (boolean outside : new boolean[] {true, false}) {
+                Vector3d up = outside ? a.normal(a.faces().getFirst()).mul(0.5) : new Vector3d();
+                for (double t = 0.07; t < 0.95; t += 0.11) {
+                    Vector3d at = new Vector3d(from).lerp(to, t).add(up);
+                    double[] here = spot(PlateMesh.of(a, List.of(b), false), a, a.faces().getFirst(), outside, at), there = spot(PlateMesh.of(b, List.of(a), false), b, b.faces().getFirst(), outside, at), before = spot(alone, a, a.faces().getFirst(), outside, at);
+                    String where = Arrays.toString(one) + " beside " + Arrays.toString(two) + ", turned " + turned + (outside ? ", outside" : ", inside") + " at " + t;
+                    assertTrue(here != null && there != null && before != null, "nothing drawn: " + where);
+                    same(here, there, 0.02, where);
+                    same(here, before, 0.02, "alone or joined, " + where);
+                }
+            }
+        }
+    }
+
+    private static double[] turned(double[] corners, int by) {
+        double[] out = new double[corners.length];
+        for (int i = 0; i < out.length; i++) {
+            out[i] = corners[(i + 3 * by) % out.length];
+        }
+        return out;
     }
 
     private static void same(double[] a, double[] b, double most, String where) {

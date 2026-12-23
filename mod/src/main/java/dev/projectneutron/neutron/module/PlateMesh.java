@@ -14,8 +14,9 @@ import org.joml.Quaterniond;
 import org.joml.Vector3d;
 
 /**
- * The faces of a plate as they are drawn, worked out without the client. Its picture runs along its most level edge, one tile of the block's
- * picture for each block of length and width, so that neighbours match. On a twisted plate it runs on across the fold.
+ * The faces of a plate as they are drawn, worked out without the client, one tile of the block's picture for each block of length and width.
+ * How the picture lies hangs on the plate's plane, not on its edges or on who came first: on a level plate it lies as on the blocks around,
+ * on any other its rows run level and begin at the lowest corner. So plates in one plane match. On a twisted plate it runs on across the fold.
  */
 public final class PlateMesh {
     public enum Skin { FACE, EDGE }
@@ -61,11 +62,26 @@ public final class PlateMesh {
         return new Vector3d(plate.inner[(i + 1) % plate.inner.length]).sub(plate.inner[i]).cross(new Vector3d(plate.outer[i]).sub(plate.inner[i])).normalize();
     }
 
-    /**
-     * The edge along which the picture runs, by its first corner: the most level one, of those the lowest, and of equals the one that begins
-     * furthest west, then north. It hangs on the shape alone, not on the corner somebody clicked first nor on what stands beside it.
-     */
-    private int anchor() {
+    /** Up to this slope, about three degrees, a plate counts as level. */
+    static final double LEVEL = 0.05;
+
+    /** The way the picture's right points on a plane that looks `normal`: east on a level one, else along the level line with up at its head. */
+    static Vector3d right(Vector3d normal) {
+        Vector3d way = Math.hypot(normal.x, normal.z) <= LEVEL ? new Vector3d(1, 0, 0) : new Vector3d(normal.z, 0, -normal.x);   // up x normal
+        return way.sub(new Vector3d(normal).mul(way.dot(normal))).normalize();
+    }
+
+    /** Where in the picture of its plane a corner lies: by the world's own grid, but up a slope by the height above the lowest corner. */
+    private double[] place(Vector3d corner, Vector3d normal, Vector3d u, Vector3d v) {
+        if (Math.hypot(normal.x, normal.z) <= LEVEL) {
+            return new double[] {corner.x, corner.z * Math.signum(v.z)};
+        }
+        double low = Arrays.stream(plate.inner).mapToDouble(c -> c.y).min().orElseThrow();
+        return new double[] {corner.x * u.x + corner.z * u.z, (corner.y - low) / v.y};
+    }
+
+    /** The half of a twisted plate from which its picture starts: the one with the most level rim edge, of those the lowest, then the one furthest west, then north. */
+    private int[] first(List<int[]> faces) {
         int n = plate.inner.length;
         List<Integer> left = IntStream.range(0, n).boxed().toList();
         List<IntToDoubleFunction> rules = List.of(i -> Math.abs(new Vector3d(plate.inner[(i + 1) % n]).sub(plate.inner[i]).normalize().y), i -> plate.inner[i].y, i -> plate.inner[i].x, i -> plate.inner[i].z);
@@ -73,18 +89,18 @@ public final class PlateMesh {
             double least = left.stream().mapToDouble(rule::applyAsDouble).min().orElseThrow();
             left = left.stream().filter(i -> rule.applyAsDouble(i) < least + 1e-3).toList();
         }
-        return left.getFirst();
+        int start = left.getFirst();
+        return faces.stream().filter(face -> Arrays.stream(face).filter(c -> c == start || c == (start + 1) % n).count() == 2).findFirst().orElseThrow();
     }
 
     private void build() {
-        int start = anchor(), after = (start + 1) % plate.inner.length;
         List<int[]> faces = new ArrayList<>(plate.faces());
-        if (Arrays.stream(faces.getFirst()).filter(c -> c == start || c == after).count() < 2) {   // the half with that edge comes first
+        if (faces.size() > 1 && first(faces) != faces.getFirst()) {
             Collections.reverse(faces);
         }
         skin = Skin.FACE;
-        broad(plate.outer, faces, start, after, false);
-        broad(plate.inner, faces, start, after, true);
+        broad(plate.outer, faces, false);
+        broad(plate.inner, faces, true);
         skin = Skin.EDGE;
         for (int[] face : faces) {
             int n = face.length;
@@ -106,18 +122,25 @@ public final class PlateMesh {
     }
 
     /** One broad side with one picture: its second half carries on that of the first, turned about the fold of this very side. */
-    private void broad(Vector3d[] side, List<int[]> faces, int start, int after, boolean back) {
-        Vector3d zero = plate.inner[start], u = null, last = null;
+    private void broad(Vector3d[] side, List<int[]> faces, boolean back) {
+        Vector3d at = null, u = null, last = null;   // a place on this side, and
+        double[] there = null;                     // where in the picture it lies
         double[][] laid = new double[side.length][];   // where in the picture each corner lies
         for (int[] face : faces) {
             Vector3d normal = PlateSolid.normal(Plate.pick(side, face));
             if (last == null) {
-                u = new Vector3d(plate.inner[after]).sub(plate.inner[start]);
+                Vector3d plane = plate.normal(face);
+                u = right(plane);
+                at = side[face[0]];
+                there = place(plate.inner[face[0]], plane, u, new Vector3d(plane).cross(u));
+                Vector3d over = new Vector3d(at).sub(plate.inner[face[0]]);   // a joined corner of the outer side does not lie straight above the inner one
+                there[0] += over.dot(u);
+                there[1] += over.dot(new Vector3d(plane).cross(u));
             } else {
                 Quaterniond turn = new Quaterniond().rotationTo(last, normal);
                 int[] first = faces.getFirst();
                 Vector3d fold = side[Arrays.stream(face).filter(c -> Arrays.stream(first).anyMatch(d -> c == d)).findFirst().orElseThrow()];
-                zero = turn.transform(new Vector3d(zero).sub(fold)).add(fold);
+                at = turn.transform(new Vector3d(at).sub(fold)).add(fold);
                 u = turn.transform(new Vector3d(u));
             }
             u.sub(new Vector3d(normal).mul(u.dot(normal))).normalize();
@@ -128,8 +151,8 @@ public final class PlateMesh {
             for (int i = 0; i < face.length; i++) {
                 corners[i] = corner(side, face[i]);
                 if (laid[face[i]] == null) {   // both halves have the ends of the fold at the very same place
-                    Vector3d from = new Vector3d(corners[i]).sub(zero);
-                    laid[face[i]] = new double[] {from.dot(u), from.dot(v)};
+                    Vector3d from = new Vector3d(corners[i]).sub(at);
+                    laid[face[i]] = new double[] {there[0] + from.dot(u), there[1] + from.dot(v)};
                 }
                 places[i] = laid[face[i]];
             }
