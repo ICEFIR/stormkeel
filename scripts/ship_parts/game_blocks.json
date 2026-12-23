@@ -283,6 +283,7 @@
   "neutron:rune_plate": {"lit": ["false", "true"], "orientation": ["down_east", "down_north", "down_south", "down_west", "east_up", "north_up", "south_up", "up_east", "up_north", "up_south", "up_west", "west_up"], "sign": ["bell", "flame", "gear", "helm", "keep", "mountain", "pickaxe", "shield"]},
   "neutron:steel_hoop": {"axis": ["x", "y", "z"]},
   "neutron:steel_strake": {"butt": ["false", "true"]},
+  "neutron:still_water": {"axis": ["x", "z"], "look": ["bright", "faint", "glimmer", "gold", "plain"]},
   "neutron:teal_canvas": {},
   "neutron:teal_canvas_slab": {"type": ["bottom", "double", "top"]},
   "neutron:teal_canvas_upright_slab": {"side": ["double", "east", "north", "south", "west"]},

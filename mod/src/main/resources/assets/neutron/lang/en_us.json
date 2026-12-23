@@ -325,5 +325,7 @@
   "block.neutron.nireve": "Nireve",
   "block.neutron.elorgarland": "Elorgarland",
   "block.neutron.talenhedge": "Talenhedge",
-  "block.neutron.alorcrown": "Alorcrown"
+  "block.neutron.alorcrown": "Alorcrown",
+  "block.neutron.still_water": "Still Water",
+  "item.neutron.still_water_bucket": "Still Water Bucket"
 }
