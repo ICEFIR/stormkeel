@@ -227,6 +227,26 @@ public final class WindowGlassGameTests {
         side(helper, at.west(2), Direction.SOUTH, Direction.WEST, false, "at the end of a wall");
         side(helper, at, Direction.SOUTH, Direction.UP, false, "along the top of a wall");
         clear(level, scene);
+        for (int y = 0; y < 3; y++) {   // the same three high: still an edge above and below, and none between
+            for (int i = 0; i < 3; i++) {
+                scene.put(at.north(i).above(y), GLASS);
+                scene.put(at.west(i).above(y), GLASS);
+            }
+        }
+        put(level, scene);
+        for (BlockPos of : List.of(at, at.north(), at.west())) {
+            for (int y = 0; y < 3; y++) {
+                for (Direction face : of.equals(at) ? List.of(Direction.SOUTH, Direction.EAST) : of.equals(at.north()) ? List.of(Direction.EAST, Direction.WEST) : List.of(Direction.SOUTH, Direction.NORTH)) {
+                    side(helper, of.above(y), face, Direction.UP, y < 2, "up two walls that meet");
+                    side(helper, of.above(y), face, Direction.DOWN, y > 0, "down two walls that meet");
+                }
+            }
+        }
+        for (int y = 0; y < 3; y++) {
+            side(helper, at.above(y), Direction.SOUTH, Direction.EAST, true, "outside round a high corner");
+            side(helper, at.above(y), Direction.EAST, Direction.SOUTH, true, "outside round a high corner");
+        }
+        clear(level, scene);
         put(level, Map.of(at, GLASS));
         for (Direction face : Direction.values()) {
             for (Direction to : Direction.values()) {
@@ -250,7 +270,7 @@ public final class WindowGlassGameTests {
         ServerLevel level = helper.getLevel();
         BlockPos at = helper.absolutePos(new BlockPos(3, 30, 3));
         BlockState joined = pane(Direction.WEST), apart = pane();
-        helper.assertTrue(joined.getBlock() instanceof IronBarsBlock && GLASS.skipRendering(joined, Direction.EAST) && joined.skipRendering(GLASS, Direction.WEST) && GLASS.skipRendering(GLASS, Direction.UP), "one window");
+        helper.assertTrue(joined.getBlock() instanceof IronBarsBlock && GLASS.skipRendering(joined, Direction.EAST) && !joined.skipRendering(GLASS, Direction.WEST) && GLASS.skipRendering(GLASS, Direction.UP), "one window");
         helper.assertTrue(!GLASS.skipRendering(apart, Direction.EAST) && !GLASS.skipRendering(Blocks.GLASS.defaultBlockState(), Direction.EAST) && !GLASS.skipRendering(BuildingBlocks.CLEARGLASS.get().defaultBlockState(), Direction.EAST), "not one window");
         for (BlockState state : List.of(GLASS, joined, slope("steep", Direction.NORTH, DoubleBlockHalf.LOWER), slope("shallow", Direction.NORTH, DoubleBlockHalf.UPPER), BuiltInRegistries.BLOCK.get(ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, "faeglass_diagonal")).defaultBlockState())) {
             helper.assertTrue(state.propagatesSkylightDown(level, at) && state.getLightBlock(level, at) == 0 && !state.canOcclude() && state.getShadeBrightness(level, at) == 1, state + " takes light away");

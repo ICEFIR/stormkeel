@@ -66,12 +66,13 @@ public interface WindowGlass {
         if (to == Direction.DOWN && Slope.endsUnder(level, pos, own, face)) {
             return true;
         }
-        BlockPos behind = pos.relative(face.getOpposite()), inside = behind.relative(to.getOpposite());
-        if (pane || next.canOcclude() || !same(own, SubLevelAdapter.getNeighborState(level, pos, behind))) {
-            return false;
+        BlockPos behind = pos.relative(face.getOpposite()), beside = pos.relative(to.getOpposite()), inside = behind.relative(to.getOpposite());
+        if (pane || next.canOcclude() || !same(own, SubLevelAdapter.getNeighborState(level, pos, behind)) || !same(own, SubLevelAdapter.getNeighborState(level, pos, beside))) {
+            return false;   // round a corner go two walls, each on from this block
         }
-        return !same(own, SubLevelAdapter.getNeighborState(level, pos, inside)) || Stream.of(Direction.values()).anyMatch(third -> third.getAxis() != face.getAxis() && third.getAxis() != to.getAxis()   // where three walls meet, it is the third
-            && same(own, SubLevelAdapter.getNeighborState(level, pos, pos.relative(third))) && !same(own, SubLevelAdapter.getNeighborState(level, pos, inside.relative(third))));   // else it is a thick block of glass, which has edges
+        return !same(own, SubLevelAdapter.getNeighborState(level, pos, inside)) || Stream.of(Direction.values()).anyMatch(third -> third.getAxis() != face.getAxis() && third.getAxis() != to.getAxis()   // where a third wall meets them, that one fills the place inside
+            && same(own, SubLevelAdapter.getNeighborState(level, pos, pos.relative(third))) && same(own, SubLevelAdapter.getNeighborState(level, pos, behind.relative(third))) && same(own, SubLevelAdapter.getNeighborState(level, pos, beside.relative(third)))
+            && !same(own, SubLevelAdapter.getNeighborState(level, pos, inside.relative(third))));   // else it is a thick block of glass, which has edges
     }
 
     /** The same for the corner between two sides. */
