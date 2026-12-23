@@ -50,7 +50,7 @@ def crosshead(turn: float) -> float:
 
 def engine() -> tuple[list[Node], dict[str, BlockMesh]]:
     head = R - ROD
-    return [Node("bed", None, "bed", at=(3.0, 2.0, 1.0)), Node("bed wheel", "bed", "wheel", at=(0, 0, 4.0), axis="y", travel="wheel"), Node("bed pin", "bed wheel", None, at=(R, 1.0, 0)),
+    return [Node("bed", None, "bed", at=(3.0, 2.0, 1.0)), Node("bed wheel", "bed", "wheel", at=(0, 0, 4.0), axis="y", travel="wheel"), Node("bed pin", "bed wheel", None, at=(R, 2.0, 0)),
             Node("bed head", "bed", "head", at=(head, 0, 4.0), slide=(1.0, 0, 0), travel="head"), Node("bed rod", "bed head", "rod", at=(0, 1.0, 0), axis="y", aim="bed pin"),
             Node("bed needle", "bed", "needle", at=(4.0, 0, 2.0), axis="x", travel="needle"), Node("bed tap", "bed", "tap", at=(-4.0, 2.0, 0.5), axis="z", travel="tap")
             ], {"bed": _box((-9, 9), (-3, 3), (-1, 0)), "wheel": _box((-3, 3), (-0.5, 0.5), (-3, 3)), "head": _box((-1, 1), (-1, 1), (-1, 1)), "rod": _box((-0.2, 0.2), (-0.2, 0.2), (0, ROD)),

@@ -194,10 +194,11 @@ class EngineWorldFieldsTest {
             ).sum();
             sizes.put(named[0], bytes);
         }
-        assertEquals(EngineWorld.INSERT_HEADER, sizes.get("insert"));
+        assertEquals(EngineWorld.HULL_HEADER, sizes.get("hull"));
         assertEquals(EngineWorld.MATERIAL_BYTES, sizes.get("material"));
         assertEquals(EngineWorld.BLOCK_BYTES, sizes.get("block"));
-        assertEquals(EngineWorld.INSERTED_BYTES, sizes.get("inserted"));
+        assertEquals(EngineWorld.BUILT_BYTES, sizes.get("built"));
+        assertEquals(EngineWorld.JOIN_BYTES, sizes.get("join"));
         assertEquals(EngineWorld.TICK_HEADER, sizes.get("tick"));
         assertEquals(EngineWorld.TICKED_HEADER, sizes.get("ticked"));
         assertEquals(EngineWorld.BATCH_BYTES, sizes.get("batch"));

@@ -78,10 +78,11 @@ public final class MachineRun {
         return out;
     }
 
-    /** What the machine carries, by the index of the thing, and who holds it. Nothing once the sequence is over: then the game knows what became of it. */
+    /** What the machine carries, by the index of the thing, and who holds it. Nothing once the sequence is over: then the game knows what became of it.
+     * Nothing either in the moment after a reload in which an older file goes on: its numbers belong to another list of parts and things. */
     public Map<Integer, Hold> carries(@Nullable MachineMoves moves, double tick) {
         MachineMoves file = file(moves);
-        return file == null ? Map.of() : clock.carries(file, tick);
+        return file == null || file != moves ? Map.of() : clock.carries(file, tick);
     }
 
     /** Whether anything has gone on by itself since its last order, and so may stand elsewhere than the world last heard. It stays so after an arrival. */

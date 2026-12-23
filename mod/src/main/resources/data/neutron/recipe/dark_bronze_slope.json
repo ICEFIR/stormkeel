@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "X ",
+    "XX"
+  ],
+  "key": {
+    "X": {
+      "item": "neutron:dark_bronze"
+    }
+  },
+  "result": {
+    "id": "neutron:dark_bronze_slope",
+    "count": 6
+  }
+}

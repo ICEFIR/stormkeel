@@ -275,7 +275,7 @@ fn speed_in(f: &RawEvent) -> Vec3 {
     Vec3::from_array([f.b, f.c, f.d].map(f32::from_bits))
 }
 
-/// It falls as it should, also at the far end of the world, and its speed is that of `cannon.rs`.
+/// It falls as it should, also at the far end of the world, and its speed is that of the table.
 #[test]
 fn a_shell_flies_and_falls() {
     for corner in [0.0, 29_999_000.0] {
@@ -295,6 +295,25 @@ fn a_shell_flies_and_falls() {
         assert!(h.only().pos().distance(should) < 1e-3, "{} {should}", h.only().pos());
         assert!((h.only().vel - (start - Vec3::Y * GRAVITY * t as f32)).length() < 1e-3);
     }
+}
+
+/// Each gun fires as fast as the table says, whatever its caliber and barrel. The great gun pushes harder and goes deeper.
+#[test]
+fn every_gun_has_a_speed_of_its_own() {
+    let mut seen = Vec::new();
+    for gun in Host::new().config.munitions.gun.clone() {
+        let mut h = Host::new();
+        h.put(GROUND, [30, -3, -3], [90, 3, 3], LIGHT);
+        h.launches.push(RawCommand::launch(5, GROUND, [0, 0, 0], gun.id, AP, 1));
+        h.launches.push(RawCommand::launch_from(Vec3::splat(0.5), Vec3::X));
+        let start = h.tick()[0];
+        assert!((speed_in(&start) - Vec3::X * gun.muzzle_speed).length() < 1e-3, "{}", gun.key);
+        let facts = h.run().to_vec();
+        assert_eq!(ends(&facts), [OVER_STOPPED], "{}", gun.key);
+        seen.push((f32::from_bits(start.a), broken(&facts).len()));
+    }
+    println!("push in newton seconds, and light hull it goes through: {seen:?}");
+    assert!(seen[1].0 > 10.0 * seen[0].0 && seen[1].1 > 3 * seen[0].1, "{seen:?}");
 }
 
 /// Two walls of light hull break, the third stops it; steel and what is in no table stop it at once.
