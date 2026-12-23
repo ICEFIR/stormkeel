@@ -102,6 +102,7 @@ public final class BuildingBlocks {
     public static final DeferredBlock<RotatedPillarBlock> GILDED_CERAMIC = add("gilded_ceramic", RotatedPillarBlock::new, BuildingBlocks::ceramic);
     public static final DeferredBlock<RotatedPillarBlock> GOLD_TRIM = add("gold_trim", RotatedPillarBlock::new, BuildingBlocks::gold);
     public static final DeferredBlock<Block> VERMILION_INLAY = block("vermilion_inlay", BuildingBlocks::inlay);
+    public static final DeferredBlock<Block> VERMILION_LACQUER = block("vermilion_lacquer", BuildingBlocks::inlay);
     public static final DeferredBlock<Block> DUSK_RIB = block("dusk_rib", BuildingBlocks::rib);
     public static final DeferredBlock<Block> DUSK_PLATE = block("dusk_plate", BuildingBlocks::dusk);
     public static final DeferredBlock<Block> DUSK_WINDOW = block("dusk_window", () -> dusk().lightLevel(s -> 6));
@@ -164,6 +165,7 @@ public final class BuildingBlocks {
         add("white_ceramic_steep_slope", p -> new SlopeBlock(SlopeBlock.Pitch.STEEP, p), BuildingBlocks::ceramic);
         add("white_ceramic_shallow_slope", p -> new SlopeBlock(SlopeBlock.Pitch.SHALLOW, p), BuildingBlocks::ceramic);
         add("vermilion_inlay_slab", SlabBlock::new, BuildingBlocks::inlay);
+        add("vermilion_lacquer_slab", SlabBlock::new, BuildingBlocks::inlay);
         stairsAndSlab(GOLD_TRIM, BuildingBlocks::gold);
         add("gold_trim_upright_slab", UprightSlabBlock::new, BuildingBlocks::gold);
         stairsAndSlab(DUSK_RIB, BuildingBlocks::rib);

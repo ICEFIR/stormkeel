@@ -9,7 +9,7 @@ use crate::digest::{Digest, Digested, digested};
 use crate::ground::{Piece, Waits};
 use crate::hull::{Hull, MAX_SIDES};
 use crate::mesh::Section;
-use crate::record::Record;
+use crate::record::{Record, Unsettled};
 use crate::world::{FAR, TICK};
 
 /// Largest turn in one step of the rotation, in radians.
@@ -106,6 +106,9 @@ impl Digested for Push {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Motion {
     pub engines: Vec<Engine>,
+    /// The cell of the helm, in host coordinates. If the ship breaks, the piece with this block stays the
+    /// ship, see [`crate::hull::MIN_HELM_PART`]. It goes with its block, and is not stored.
+    pub helm: Option<[i32; 3]>,
     /// World position of the centre of mass.
     pub pos: DVec3,
     pub rot: DQuat,
@@ -119,6 +122,7 @@ pub struct Motion {
 
 digested!(Motion {
     engines,
+    helm,
     pos,
     rot,
     vel,
@@ -204,6 +208,8 @@ pub struct Body {
     pub(crate) id: u64,
     /// Whether it may part at the end of this step.
     pub(crate) parts: bool,
+    /// For how many ticks it has waited to be rid of loose parts, if it may have some.
+    pub(crate) waited: Option<u32>,
     /// Lost blocks since the world last looked whether enough is left.
     pub(crate) worn: bool,
     /// Fastest any point of the ship may move this tick, m/s.
@@ -220,7 +226,7 @@ pub struct Body {
 }
 
 digested!(Body {
-    hull, entered, loads, motion, com, mass, drag, spin_drag, radius, extent, id, worn, sound, repaired,
+    hull, entered, waited, loads, motion, com, mass, drag, spin_drag, radius, extent, id, worn, sound, repaired,
     seen,
 } skip {
     ground: "belongs to the world, which looks at it itself",
@@ -238,8 +244,9 @@ digested!(Body {
 
 impl Body {
     /// Places a hull so that hull space is turned by `rot` and its host origin sits at `origin`.
-    pub fn new(hull: Hull, origin: DVec3, rot: DQuat) -> Self {
+    pub fn new(mut hull: Hull, origin: DVec3, rot: DQuat) -> Self {
         let rot = unit(rot);
+        hull.settle();
         let mut body = Self {
             hull,
             ground: Piece::default(),
@@ -248,6 +255,7 @@ impl Body {
             loads: Vec::new(),
             motion: Motion {
                 engines: Vec::new(),
+                helm: None,
                 pos: origin,
                 rot,
                 vel: DVec3::ZERO,
@@ -269,6 +277,7 @@ impl Body {
             lift_arm: DVec3::ZERO,
             id: 0,
             parts: false,
+            waited: None,
             worn: false,
             limit: 0.0,
             age: 0,
@@ -329,6 +338,7 @@ impl Body {
             (DVec3::NAN, DQuat::NAN)
         };
         self.motion.engines.retain(|e| self.hull.has_block(e.at));
+        self.motion.helm = self.motion.helm.filter(|&at| self.hull.has_block(at));
         self.gather_engines();
     }
 
@@ -366,7 +376,13 @@ impl Body {
 
     /// The ship as the host stores it. If the host has just set a state that cannot be, this is the last
     /// one that can, as it would be after the next step. A ship that was never in a world is told as it is.
-    pub fn record(&self, tick: u64) -> Record {
+    ///
+    /// Refused between a change of its blocks and the next step. Whether they still hang together is only looked
+    /// at then, by the cells that were lost, and a record does not hold those.
+    pub fn record(&self, tick: u64) -> Result<Record, Unsettled> {
+        if self.hull.is_unsettled() {
+            return Err(Unsettled);
+        }
         let motion = &self.motion;
         let (pos, rot, vel, spin) = match self.fit() {
             Some((pos, rot)) => (pos, rot, motion.vel, motion.spin),
@@ -375,7 +391,7 @@ impl Body {
                 (s.pos, s.rot, s.vel, s.spin)
             }
         };
-        Record {
+        Ok(Record {
             id: self.id,
             loads: Record::mark(&self.loads),
             room: self.hull.room(),
@@ -388,7 +404,9 @@ impl Body {
             fingerprint: self.hull.fingerprint(),
             tick,
             entered: self.entered,
-        }
+            doubt: self.hull.doubt(),
+            waited: self.waited,
+        })
     }
 
     /// The centre of mass in host coordinates.

@@ -104,6 +104,8 @@
     "neutron:crystal_spire",
     "neutron:cut_crystal",
     "neutron:ceramic_barrel",
-    "neutron:petal_hinge"
+    "neutron:petal_hinge",
+    "neutron:vermilion_lacquer",
+    "neutron:vermilion_lacquer_slab"
   ]
 }
