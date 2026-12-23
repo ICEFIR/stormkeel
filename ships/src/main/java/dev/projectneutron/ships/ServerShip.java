@@ -26,12 +26,18 @@ public final class ServerShip {
     /** One second: longer than any delay the server is willing to make up for. */
     private static final int POSES_KEPT = 20;
 
+    private static long lastTicket;
+
     public final int id;
+    /** The name under which its plot is kept loaded, never used again. */
+    final long ticket = ++lastTicket;
     public final BlockPos origin;
     public final Vec3i size;
     public final ResourceKey<Level> world;
     public final ShipHostLevel host;
     ShipMotion motion;
+    /** Built by {@link FlightCommand}, which only has room for a few. */
+    boolean trial;
     /** Set for good when the ship is on its way out of the game. Nobody boards it or sees it any more. */
     @Nullable
     ShipRemoval removal;

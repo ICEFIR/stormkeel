@@ -23,8 +23,8 @@ GRADLE = """#!/bin/sh
 echo start >> builds; [ -e fail ] && exit 3; sleep 0.2; echo end >> builds
 B="$PWD/build"; mkdir -p "$B/classes/java/main" "$B/resources/main" "$B/moddev"
 cp source "$B/classes/java/main/Mod.class"
-id=neutron; native="-Dneutron.native.dir=$PWD/../sim/target/release"
-[ "$(basename "$PWD")" = ships ] && id=neutron_ships && native=-Dships=true
+id=neutron; native="-Dneutron.native.dir=$(dirname "$PWD")/sim/target/release"
+[ "$(basename "$PWD")" = ships ] && id=neutron_ships
 for r in gameTestServer server client; do echo "$native" > "$B/moddev/${r}RunVmArgs.txt"; done
 for r in GameTestServer Server Client; do
   l=$(echo "$r" | cut -c1 | tr 'A-Z' 'a-z')$(echo "$r" | cut -c2-)
@@ -161,6 +161,9 @@ class MinecraftCopyTest(unittest.TestCase):
         said = self.said(ships / f"runs/{P[1]}/game", copy)
         self.assertIn(f"-Dfml.modFolders=neutron_ships%%{ships}/runs/{P[1]}/build/classes/java/main", said["args"])
         self.assertEqual((ships / f"runs/{P[1]}/build/classes/java/main/Mod.class").read_text(), "class of the ships")
+        self.assertEqual((ships / f"runs/{P[1]}/build/native/libneutron_ffi.so").read_text(), "native 1")
+        arguments = (ships / f"runs/{P[1]}/build/moddev/serverRunVmArgs.txt").read_text()
+        self.assertEqual(arguments.strip(), f"-Dneutron.native.dir={ships}/runs/{P[1]}/build/native")
         self.assertEqual(sorted(p.name for p in self.mod.iterdir()), ["gradlew", "java", "run", "source", "src"])  # the mod is untouched
         for tests, result in (("2", 1), ("3", 0)):  # counts the tests of the ships, not of the mod
             run = self.start("gameTestServer", "--project", "ships", MINECRAFT_PORT=P[11], TESTS=tests, CODE="0")
