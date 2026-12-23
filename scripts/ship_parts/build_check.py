@@ -14,6 +14,7 @@ import gzip
 from itertools import product
 import re
 import struct
+from typing import NamedTuple
 
 import numpy as np
 
@@ -282,6 +283,15 @@ class Pin:
     turns: bool = False                # whether its joint turns it about that line, in this eye
 
 
+class Still(NamedTuple):
+    """A shape of a mesh file in its place, in the game's axes: from the corner of the block that names it, and turned by a quaternion."""
+
+    file: str
+    shape: str
+    at: tuple[float, float, float]
+    turn: tuple[float, float, float, float]
+
+
 @dataclass
 class Placed:
     name: str
@@ -297,6 +307,7 @@ class Placed:
     planned: int = 0                                                   # floors and walls inside that nobody has placed yet
     cap: int = CAP
     feet: dict[Cell, tuple[str, tuple[float, float, float]]] = field(default_factory=dict)   # which machine a foot carries, and how far it stands off
+    stills: dict[Cell, list[Still]] = field(default_factory=dict)      # still models by the unseen block that names them, as `still_models.place` gives them
 
 
 @dataclass
@@ -698,6 +709,7 @@ def check(ship: Placed) -> Report:
 
 
 FOOT = "neutron:machine_foot"
+STILL = "neutron:still_model"
 
 
 def structure(ship: Placed) -> bytes:
@@ -706,6 +718,10 @@ def structure(ship: Placed) -> bytes:
     if not ship.blocks:
         raise ValueError(f"{ship.name} has no block to stand on")
     at = {(x, z, -y - 1): read(s) for (x, y, z), s in [(c, s) for c, s, _ in ship.blocks] + [b for m in ship.moving for b in m.blocks.items()]}
+    stills = {(x, z, -y - 1): models for (x, y, z), models in ship.stills.items()}
+    if taken := [c for c in stills if c in at]:
+        raise ValueError(f"the block for the still models at {taken[0]} has no room there: {at[taken[0]][0]}")
+    at |= dict.fromkeys(stills, (STILL, STILL, {"facing": "north"}))
     low = [min(c[a] for c in at) for a in range(3)]
     text = lambda s: struct.pack(">H", len(s.encode())) + s.encode()
     named = lambda kind, name, body: bytes([kind]) + text(name) + body
@@ -717,8 +733,11 @@ def structure(ship: Placed) -> bytes:
     if lost := [c for c in feet if c not in at or at[c][0] != FOOT]:
         raise ValueError(f"no foot stands at {lost[0]} to carry {feet[lost[0]][0]}")
     held = lambda machine, shift: named(10, "nbt", named(8, "id", text(FOOT)) + named(8, "machine", text(machine)) + b"".join(named(5, f"shift_{a}", struct.pack(">f", v)) for a, v in zip("xyz", shift)) + b"\0")
+    floats = lambda v: many(5, [struct.pack(">f", i) for i in v])
+    named_still = lambda m: named(8, "file", text(m.file)) + named(8, "shape", text(m.shape)) + named(9, "at", floats(m.at)) + named(9, "turn", floats(m.turn)) + b"\0"
+    body = lambda c: held(*feet[c]) if c in feet else named(10, "nbt", named(8, "id", text(STILL)) + named(9, "models", many(10, [named_still(m) for m in stills[c]])) + b"\0") if c in stills else b""
     palette = {k: i for i, k in enumerate(sorted({key(s) for s in at.values()}))}
-    blocks = [named(9, "pos", ints([c[a] - low[a] for a in range(3)])) + named(3, "state", struct.pack(">i", palette[key(s)])) + (held(*feet[c]) if c in feet else b"") + b"\0" for c, s in sorted(at.items(), key=lambda b: b[0])]
+    blocks = [named(9, "pos", ints([c[a] - low[a] for a in range(3)])) + named(3, "state", struct.pack(">i", palette[key(s)])) + body(c) + b"\0" for c, s in sorted(at.items(), key=lambda b: b[0])]
     root = named(3, "DataVersion", struct.pack(">i", 3955)) + named(9, "size", ints([max(c[a] for c in at) - low[a] + 1 for a in range(3)]))
     root += named(9, "palette", many(10, [entry(*k) for k in palette])) + named(9, "blocks", many(10, blocks)) + named(9, "entities", many(10, []))
     return gzip.compress(named(10, "", root + b"\0"), mtime=0)
