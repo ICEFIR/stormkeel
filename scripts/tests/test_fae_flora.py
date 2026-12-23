@@ -95,6 +95,21 @@ class FaeFloraTest(unittest.TestCase):
             self.assertEqual(shown, {f"neutron:block/{name}" for name in fae_flora.models(plant)}, plant.id)
         self.assertEqual([p.id for p in fae_flora.PLANTS if p.colour == "crimson"], ["alorrose"], "crimson is the Queen's alone")
 
+    def test_dyeing_gains_nothing(self) -> None:
+        """No flower gives more of a dye than went into it."""
+        recipes = {rel: r for rel, r in fae_flora.files().items() if "/recipe/" in rel}
+        made = {r["result"]["id"]: r for r in recipes.values()}
+        back = [r for r in recipes.values() if r["result"]["id"].endswith("_dye")]
+        self.assertGreater(len(back), 20)
+        for r in back:
+            flower, dye = r["ingredients"][0]["item"], r["result"]["id"]
+            cost = sum(i["item"] == dye for i in made[flower]["ingredients"])
+            if cost:
+                self.assertLessEqual(r["result"]["count"] * made[flower]["result"]["count"], cost, flower)
+        for plant in fae_flora.PLANTS:
+            if any(i.endswith("_dye") for i in plant.made_of) and plant.shape in fae_flora.FLOWERS:
+                self.assertEqual([r["result"]["count"] for r in back if r["ingredients"][0]["item"] == f"neutron:{plant.id}"], [1], plant.id)
+
     def test_models_fit_the_game(self) -> None:
         pictures = fae_flora.pictures()
         for rel, data in written_models().items():

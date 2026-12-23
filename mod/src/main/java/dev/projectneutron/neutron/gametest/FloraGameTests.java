@@ -37,9 +37,11 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.DoublePlantBlock;
 import net.minecraft.world.level.block.Rotation;
+import net.minecraft.world.level.block.SimpleWaterloggedBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
+import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
@@ -60,6 +62,10 @@ public final class FloraGameTests {
     /** The first plant of a shape in the table. */
     private static Block of(String shape) {
         return FaeFlora.all().entrySet().stream().filter(e -> e.getKey().shape().equals(shape)).findFirst().orElseThrow().getValue().get();
+    }
+
+    private static List<Block> all(String shape) {
+        return FaeFlora.all().entrySet().stream().filter(e -> e.getKey().shape().equals(shape)).map(e -> e.getValue().get()).toList();
     }
 
     /** Puts a plant down as a player does, by clicking a side of a block that is there. */
@@ -371,6 +377,7 @@ public final class FloraGameTests {
     public static void aNightFlowerOpensSlowly(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         long before = level.getDayTime();
+        level.setDayTime(6000);
         Block flower = of("night");
         BlockPos first = helper.absolutePos(FOOT);
         List<BlockPos> bed = List.of(first, first.east(), first.south(), first.east().south());
@@ -423,6 +430,20 @@ public final class FloraGameTests {
         helper.assertTrue(put(helper, reed, GROUND, Direction.UP), "reed stands in water one block deep");
         is(helper, FOOT, BlockStateProperties.WATERLOGGED, true, "in water");
         is(helper, FOOT.above(), BlockStateProperties.WATERLOGGED, false, "its head");
+        SimpleWaterloggedBlock vessel = (SimpleWaterloggedBlock) reed;
+        BlockPos foot = helper.absolutePos(FOOT);
+        helper.assertTrue(!vessel.canPlaceLiquid(null, helper.getLevel(), foot, helper.getBlockState(FOOT), Fluids.WATER), "a wet foot takes no second bucket");
+        helper.assertTrue(!vessel.canPlaceLiquid(null, helper.getLevel(), foot.above(), helper.getBlockState(FOOT.above()), Fluids.WATER), "its head takes no water");
+        for (int half = 0; half < 2; half++) {   // broken in the water, by either half
+            helper.setBlock(FOOT, Blocks.WATER);
+            dropped(helper, reed);
+            helper.assertTrue(put(helper, reed, GROUND, Direction.UP), "reed stands in the water again");
+            helper.getLevel().destroyBlock(foot.above(half), true);
+            helper.assertBlockPresent(Blocks.AIR, FOOT.above());
+            helper.assertTrue(helper.getBlockState(FOOT).is(Blocks.WATER) && helper.getLevel().getFluidState(foot).isSource(), "the water stays when half " + half + " is broken, got " + helper.getBlockState(FOOT));
+            int got = dropped(helper, reed);
+            helper.assertTrue(got == 1, "one reed from half " + half + ", got " + got);
+        }
         helper.setBlock(FOOT, Blocks.WATER);
         helper.setBlock(FOOT.above(), Blocks.WATER);
         helper.assertTrue(!put(helper, reed, GROUND, Direction.UP), "reed must not stand in deep water");
@@ -434,14 +455,37 @@ public final class FloraGameTests {
     @GameTest(template = "empty", batch = "flora")
     public static void aGarlandHangsOnWallsAndRailings(GameTestHelper helper) {
         Block garland = of("garland");
-        for (Block holder : List.of(BuildingBlocks.PEARL.get(), Blocks.OAK_FENCE)) {
+        for (Block holder : List.of(BuildingBlocks.PEARL.get(), Blocks.OAK_FENCE, Blocks.OAK_SLAB, Blocks.IRON_BARS)) {
             BlockPos behind = FOOT.north();
             helper.setBlock(behind, holder);
             helper.assertTrue(put(helper, garland, behind, Direction.SOUTH), "a garland must hang on " + holder);
-            is(helper, FOOT, GarlandBlock.CLOSE, holder == Blocks.OAK_FENCE, "on " + holder);
+            boolean railing = holder == Blocks.OAK_FENCE || holder == Blocks.IRON_BARS;
+            is(helper, FOOT, GarlandBlock.CLOSE, railing, "on " + holder);
+            helper.setBlock(behind, railing ? Blocks.OAK_SLAB : Blocks.OAK_FENCE);
+            is(helper, FOOT, GarlandBlock.CLOSE, !railing, "after another holder took the place of " + holder);
             helper.setBlock(behind, Blocks.AIR);
             helper.assertBlockPresent(Blocks.AIR, FOOT);
         }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", batch = "flora")
+    public static void coloursOfOneKindGrowTogether(GameTestHelper helper) {
+        List<Block> lanterns = all("lantern"), climbers = all("climber");
+        helper.assertTrue(lanterns.size() == 4 && climbers.size() == 4, "four colours of each");
+        BlockPos ceiling = FOOT.above(2);
+        helper.setBlock(ceiling, BuildingBlocks.PEARL.get());
+        helper.assertTrue(put(helper, lanterns.get(0), ceiling, Direction.DOWN) && put(helper, lanterns.get(1), FOOT.above(), Direction.DOWN), "one colour hangs below another");
+        is(helper, FOOT.above(), HangingLanternBlock.TIP, false, "above another colour");
+        helper.setBlock(FOOT, Blocks.AIR);
+        is(helper, FOOT.above(), HangingLanternBlock.TIP, true, "after the other colour is gone");
+        helper.setBlock(ceiling, Blocks.AIR);
+        for (int i = 0; i < 2; i++) {
+            helper.setBlock(FOOT.north().above(i), BuildingBlocks.PEARL.get());
+            helper.assertTrue(put(helper, climbers.get(i), FOOT.north().above(i), Direction.SOUTH), "a climber of colour " + i);
+        }
+        is(helper, FOOT, ClimbingFlowerBlock.TOP, false, "below another colour");
+        is(helper, FOOT.above(), ClimbingFlowerBlock.TOP, true, "the topmost");
         helper.succeed();
     }
 

@@ -911,8 +911,8 @@ def files() -> dict[str, Json]:
         if p.made_of:
             out[f"data/{NS}/recipe/{p.id}.json"] = _shapeless(p.made_of, f"{NS}:{p.id}", p.makes, "building")
         if p.shape in FLOWERS:
-            dye = COLOURS[p.colour][2]
-            out[f"data/{NS}/recipe/{dye}_dye_from_{p.id}.json"] = _shapeless((f"{NS}:{p.id}",), f"{dye}_dye", FLOWERS[p.shape], "misc") | {"group": f"{dye}_dye"}
+            dye = COLOURS[p.colour][2]   # what was dyed gives no more than the one dye it took
+            out[f"data/{NS}/recipe/{dye}_dye_from_{p.id}.json"] = _shapeless((f"{NS}:{p.id}",), f"{dye}_dye", 1 if any(i.endswith("_dye") for i in p.made_of) else FLOWERS[p.shape], "misc") | {"group": f"{dye}_dye"}
     out |= {f"data/{NS}/tags/block/{tag}.json": {"values": [{"id": b if ":" in b else f"{NS}:{b}", "required": False} for b in blocks]} for tag, blocks in GROUNDS.items()}
     out[DATA] = {"plants": [{"id": p.id, "shape": p.shape, "light": p.light, "stands": p.stands, "grows": p.grows} for p in PLANTS]}
     return out

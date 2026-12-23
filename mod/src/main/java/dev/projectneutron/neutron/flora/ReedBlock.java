@@ -54,10 +54,10 @@ class ReedBlock extends TallFaeFlowerBlock implements SimpleWaterloggedBlock {
         return super.updateShape(state, direction, neighbor, level, pos, neighborPos);
     }
 
-    /** Its head stays above the water. */
+    /** Its head stays above the water, and a foot that already stands in it takes no second bucket. */
     @Override
     public boolean canPlaceLiquid(net.minecraft.world.entity.player.Player player, BlockGetter level, BlockPos pos, BlockState state, Fluid fluid) {
-        return state.getValue(HALF) == DoubleBlockHalf.LOWER && SimpleWaterloggedBlock.super.canPlaceLiquid(player, level, pos, state, fluid);
+        return state.getValue(HALF) == DoubleBlockHalf.LOWER && !state.getValue(WATERLOGGED) && SimpleWaterloggedBlock.super.canPlaceLiquid(player, level, pos, state, fluid);
     }
 
     @Override

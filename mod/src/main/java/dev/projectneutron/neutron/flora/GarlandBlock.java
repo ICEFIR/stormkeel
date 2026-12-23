@@ -40,10 +40,13 @@ public class GarlandBlock extends HorizontalDirectionalBlock {
         builder.add(FACING, CLOSE);
     }
 
+    /** Close to a holder that stands back from its edge, such as a railing; a slab or a stair does not, and would swallow the flowers. */
     private static BlockState hung(BlockState state, LevelReader level, BlockPos pos) {
         Direction out = state.getValue(FACING);
         BlockPos behind = pos.relative(out.getOpposite());
-        return state.setValue(CLOSE, !SubLevelAdapter.getNeighborState(level, pos, behind).isFaceSturdy(level, behind, out));
+        VoxelShape holder = SubLevelAdapter.getNeighborState(level, pos, behind).getShape(level, behind);
+        boolean reachesOut = out.getAxisDirection() == Direction.AxisDirection.POSITIVE ? holder.max(out.getAxis()) > 15 / 16.0 : holder.min(out.getAxis()) < 1 / 16.0;
+        return state.setValue(CLOSE, !reachesOut);
     }
 
     /** On the side that is clicked, else on the one the player looks at most. */
@@ -58,7 +61,7 @@ public class GarlandBlock extends HorizontalDirectionalBlock {
     @Override
     protected boolean canSurvive(BlockState state, LevelReader level, BlockPos pos) {
         BlockState behind = SubLevelAdapter.getNeighborState(level, pos, pos.relative(state.getValue(FACING).getOpposite()));
-        return !behind.isAir() && !behind.canBeReplaced() && !behind.is(this);
+        return !behind.isAir() && !behind.canBeReplaced() && !(behind.getBlock() instanceof GarlandBlock);
     }
 
     @Override
