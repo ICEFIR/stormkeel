@@ -912,6 +912,23 @@ def brass_window() -> Tile:
     return solid(g, "brass", METAL, {"o": rgba((0.84, 0.42, 0.08)), "p": rgba((0.98, 0.64, 0.20)), "q": rgba((1.0, 0.80, 0.42))})
 
 
+def sash_glass(glint: bool) -> Tile:
+    """Clear glass, hardly a tint. A window shows one short glint in its upper left corner, however large it is."""
+    g = Grid("v").dots("w", *(((4, 6), (5, 5), (6, 4), (5, 6), (6, 5)) if glint else ()))
+    return Tile(g.rows(), {"v": (205, 228, 238, 26), "w": (240, 250, 255, 90)})
+
+
+CURTAINS = {"white": (0.93, 0.90, 0.84), "red": (0.66, 0.15, 0.13), "blue": (0.27, 0.42, 0.62)}
+
+
+def curtain(color: str) -> Tile:
+    """Cloth in upright folds two pixels wide with a shaded one between them."""
+    g = Grid("c")
+    for x in range(0, N, 3):
+        g.box((x, x + 1), (0, N), "b")
+    return Tile(g.rows(), {"c": rgba(CURTAINS[color]), "b": rgba(tuple(0.82 * k for k in CURTAINS[color]))})
+
+
 def red_canvas(seam: bool, base: str = "canvas") -> Tile:
     """Plain weave of threads two pixels wide; a seam is a stitched band along the middle, alike from either side."""
     g = Grid()
@@ -1009,6 +1026,7 @@ TILES: dict[str, dict[str, Callable[[], Tile]]] = {
         "crystal_window": lambda: crystal_window(0), "crystal_window_glow": lambda: crystal_window(0, True),
     },
     "solaric": {"brass_plate": brass_plate, "brass_window": brass_window, "red_canvas": lambda: red_canvas(False), **{f"{dye}_canvas": (lambda dye=dye: red_canvas(False, dye)) for dye in ("crimson", "teal", "ochre")}, "red_canvas_seam": lambda: red_canvas(True), "cream_plaster": cream_plaster, "oxblood_panel": oxblood_panel,
+                "sash_paint": lambda: solid(Grid(), "cream"), "sash_brass": lambda: solid(Grid(), "brass"), "sash_glass": lambda: sash_glass(False), "sash_glint": lambda: sash_glass(True), **{f"curtain_{c}": (lambda c=c: curtain(c)) for c in CURTAINS},
                 "clock_dial": clock_dial, "clock_hand": clock_hand, "fishing_net": fishing_net, "fishing_net_heap": fishing_net_heap, "fishing_net_float": fishing_net_float},
 }
 

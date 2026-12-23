@@ -4,6 +4,8 @@ import com.mojang.serialization.MapCodec;
 import com.simibubi.create.content.equipment.wrench.IWrenchable;
 import java.util.List;
 import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.RandomSource;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.ItemInteractionResult;
@@ -95,8 +97,18 @@ public final class ModuleBodyBlock extends BaseEntityBlock implements IWrenchabl
     @Override
     protected void onRemove(BlockState state, Level level, BlockPos pos, BlockState now, boolean moved) {
         List<BodyOwner> owners = now.is(this) || level.isClientSide ? List.of() : owners(level, pos, false);
+        List<BlockPos> orphans = now.is(this) || level.isClientSide || !(level.getBlockEntity(pos) instanceof ModuleBodyEntity body) ? List.of() : body.plates().spaces(pos);
         super.onRemove(state, level, pos, now, moved);
+        orphans.forEach(BodyWork.of(level)::lookSoon);   // the plates that were kept here
         owners.forEach(owner -> owner.bodyLost(pos));
+    }
+
+    /** Looks at the plates that this space keeps. */
+    @Override
+    protected void tick(BlockState state, ServerLevel level, BlockPos pos, RandomSource random) {
+        if (level.getBlockEntity(pos) instanceof ModuleBodyEntity body) {
+            Plates.look(new LevelSite(level), pos, body.plates(), level);
+        }
     }
 
     private static List<BodyOwner> owners(BlockGetter level, BlockPos pos, boolean solid) {
@@ -136,8 +148,15 @@ public final class ModuleBodyBlock extends BaseEntityBlock implements IWrenchabl
         if (owners.isEmpty()) {
             return super.onDestroyedByPlayer(state, level, pos, player, willHarvest, fluid);
         }
-        if (!level.isClientSide) {
-            owners.getFirst().bodyBroken(pos, !player.isCreative());
+        if (level.isClientSide) {
+            return false;
+        }
+        LevelSite site = new LevelSite(level);
+        Part part = Plates.hit(player, pos);   // of several in one space only the one that is looked at; if that is not clear, none
+        if (part != null && part.number() < 0) {
+            Plates.breakOne(player, part);
+        } else if (part != null && site.owner(pos, part) instanceof BodyOwner owner) {
+            owner.bodyBroken(pos, !player.isCreative());
         }
         return false;
     }
