@@ -1,0 +1,10 @@
+{
+  "type": "minecraft:stonecutting",
+  "ingredient": {
+    "item": "neutron:dark_bronze"
+  },
+  "result": {
+    "id": "neutron:dark_bronze_slope",
+    "count": 2
+  }
+}

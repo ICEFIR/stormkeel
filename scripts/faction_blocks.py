@@ -1163,6 +1163,41 @@ def forged_riveted(joined: int, base) -> Tile:
     return _drawn(px)
 
 
+def gun_plate(joined: int, base) -> Tile:
+    """A heavy plate of an old dwarven gun: a worn rim, a groove cut round it, and a bolt in each corner. A plate one block wide has one bolt at
+    each end, in the middle of its width; the slopes between the flat sides of a barrel are such plates."""
+    tone = lambda k: rgba(tuple(k * c for c in base))
+    rows = _forged_field()
+    out = [[tone({"b": 0.94, "d": 1.07}.get(k, 1.0)) for k in row] for row in rows]
+    for y in range(N):
+        for x in range(N):
+            depth, side = _edge(joined, x, y)
+            along = x if side in ("up", "down") else y
+            if depth == 0:
+                out[y][x] = tone({"up": 1.58 if along in (1, 2, 3, 4, 5, 12) else 1.34, "left": 1.58 if along < 11 else 1.12, "right": 0.80, "down": 0.58}[side])
+            elif depth == 1:
+                out[y][x] = tone({"up": 1.12, "left": 1.0, "right": 1.0, "down": 0.80}[side])
+            elif depth < 5:
+                out[y][x] = tone((1.0, 0.65, 1.27)[depth - 2])
+    ends = lambda low, high: [i for i in ((7,) if not joined >> low & 1 and not joined >> high & 1 else (6,) if not joined >> low & 1 else (7,) if not joined >> high & 1 else ())]
+    for x in ends(3, 1):
+        for y in ends(0, 2):
+            for i, k in enumerate((1.69, 1.69, 1.69, 1.69, 1.30, 0.49, 1.45, 0.45, 0.45)):
+                out[y + i // 3][x + i % 3] = tone(k)
+    return _drawn(out)
+
+
+def gun_slope_end(base) -> Tile:
+    """The same plate as a triangle, which closes a slope: its back is on the left, its foot below."""
+    tone = lambda k: rgba(tuple(k * c for c in base))
+    out = [[tone(1.0)] * N for _ in range(N)]
+    for y in range(N):
+        for x in range(N):
+            depth, side = min(((y - x) * 5 // 7, "up"), (x, "left"), (N - 1 - y, "down"))
+            out[y][x] = tone({"up": 1.34, "left": 1.12, "down": 0.58}[side] if depth <= 0 else 0.65 if depth == 3 else 1.0)
+    return _drawn(out)
+
+
 def strake(butt: bool, base) -> Tile:
     """One block of a long plank on a hull or a wall. Nothing is joined: its ends are open, and where a plank ends stands a `butt`."""
     inks = _metal_inks(base, (0.58, 0.86, 1.0, 1.08, 1.34))
@@ -1223,6 +1258,7 @@ def cog_crest(row: int, column: int, temper: str = "blue") -> Tile:
 
 
 HOOP_STEEL = tuple(0.82 * c for c in STEEL)
+GUN_METALS = {"dark_iron": (0.286, 0.267, 0.251), "dark_bronze": (0.416, 0.294, 0.161), "worn_iron": (0.388, 0.365, 0.341), "old_bronze": (0.290, 0.212, 0.149)}
 STRAKES = {"brass_strake": BASE["brass"], "steel_strake": tuple(1.06 * c for c in STEEL)}
 
 
@@ -1275,6 +1311,8 @@ TILES: dict[str, dict[str, Callable[[], Tile]]] = {
         "shell_iron": shell_iron,
         "tool_board": tool_board,
         "umber_bronze": lambda: dark_bronze(smooth("umber_bronze").rows, (0.6, 0.74, 1.0, 1.14, 1.3)),
+        **{name: (lambda base=base: gun_plate(0, base)) for name, base in GUN_METALS.items()},
+        **{f"{name}_slope_end": (lambda base=base: gun_slope_end(base)) for name, base in GUN_METALS.items()},
         **{f"ember_plate_{h}": (lambda h=h: ember_plate(h)) for h in range(4)},
         **{f"chalk_marks_{k}": (lambda k=k: chalk_marks(k)) for k in range(3)},
         **{f"wood_carving_{what}": (lambda what=what: wood_carving(what)) for what in CARVINGS},
@@ -1377,6 +1415,7 @@ JOINED: dict[str, Callable[[int], Tile]] = {
     **{f"petal_glass_{t}{end}": (lambda k, t=t, end=end: petal_glass_joined(t, bool(end), k)) for t in PETAL for end in ("", "_glint")},
     **{f"crystal_panel{end}": (lambda k, end=end: crystal_panel_joined(shipped_tile(f"crystal_panel{end}"), k)) for end in ("", "_off", "_amber", "_gold")},
     **{f"forged_steel_{t}": (lambda k, t=t: forged_steel(k, t)) for t in TEMPER},
+    **{name: (lambda k, base=base: gun_plate(k, base)) for name, base in GUN_METALS.items()},
 }
 
 
