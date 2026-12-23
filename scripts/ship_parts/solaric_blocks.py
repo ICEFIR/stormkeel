@@ -1,4 +1,5 @@
 """Materials of Solaric ships, added to the shared list of block kinds."""
+from ship_parts import forged
 from ship_parts.block_grid import AIR, KINDS, Block, Blocks, Cell, Kind
 from ship_parts.named_blocks import Named
 
@@ -15,6 +16,11 @@ SOLARIC = {
     "enamel": Kind("enamel", "minecraft:red_concrete"),   # painted spokes
     "dial": Kind("dial", "minecraft:smooth_quartz"),
 }
+SOLARIC |= {k: Kind(k, f"neutron:forged_steel[temper={k.split()[1]}]") for k in (f"forged_steel {t}" for t in forged.TEMPER)}
+SOLARIC |= {k: Kind(k, f"neutron:{k}") for k in ("forged_brass", "forged_bronze")}
+SOLARIC |= {k: Kind(k, f"neutron:{k}[axis=?]") for k in ("steel_hoop", "brass_hoop")}
+SOLARIC |= {f"{s} {k}": Kind(f"{s} {k}", f"neutron:{s}[butt={'true' if k == 'butt' else 'false'}]") for s in forged.STRAKES for k in ("run", "butt")}
+SOLARIC |= {k: Kind(k, f"neutron:cog_crest[facing={k.split()[2]},part={k.split()[1]}]") for k in (f"cog_crest {n} {way}" for n in range(forged.CREST ** 2) for way in ("south", "north", "up"))}
 KINDS.update(SOLARIC)
 
 
