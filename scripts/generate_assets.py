@@ -442,6 +442,10 @@ def write_building_blocks(root: Path) -> None:
     record.write_text(json.dumps(now, indent=1) + "\n", encoding="utf-8")
 
 
+LFS_POINTER = "version https://git-lfs"
+FETCH_MODELS = 'git lfs pull --include "mod/src/main/resources/**"'
+
+
 def check_building_blocks(root: Path) -> list[str]:
     """Differences between the list and the files on disk, leftovers included."""
     base, now, fix = root / RESOURCES, owned_by_building_blocks(), "run `just assets-gen`"
@@ -450,7 +454,12 @@ def check_building_blocks(root: Path) -> list[str]:
         return [f"{OWNED} does not match scripts/building_blocks.py; {fix}"]
     errors = [f"{rel} is missing; {fix}" for rel in now["files"] if not (base / rel).is_file()]
     errors += [f"{rel} differs from the list; {fix}" for rel, data in building_blocks.files().items() if (base / rel).is_file() and json.loads((base / rel).read_text(encoding="utf-8")) != data]
-    errors += [f"{rel} differs from the list; {fix}" for rel, text in building_blocks.meshes().items() if (base / rel).is_file() and (base / rel).read_text(encoding="utf-8") != text]
+    for rel, wanted in building_blocks.meshes().items():
+        there = (base / rel).read_text(encoding="utf-8") if (base / rel).is_file() else wanted
+        if there.startswith(LFS_POINTER):
+            errors.append(f"{rel} is not fetched, only its Git LFS pointer is here; run `{FETCH_MODELS}`")
+        elif there != wanted:
+            errors.append(f"{rel} differs from the list; {fix}")
     for rel, members in now["tags"].items():
         there = json.loads((base / rel).read_text(encoding="utf-8")).get("values", []) if (base / rel).is_file() else []
         lost = set(members) - {_member(v) for v in there}
