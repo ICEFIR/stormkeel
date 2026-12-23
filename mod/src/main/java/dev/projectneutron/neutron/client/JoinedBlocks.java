@@ -17,16 +17,21 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
+import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.block.model.BakedQuad;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.Vec3i;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
+import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.BlockAndTintGetter;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.RotatedPillarBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.neoforged.neoforge.client.model.data.ModelData;
+import org.jetbrains.annotations.Nullable;
 
 /**
  * Panes, windows and narrow bands that show one large piece instead of a grid of single ones, drawn with Create's connected textures.
@@ -229,6 +234,25 @@ final class JoinedBlocks {
     static class Slope extends Joined {
         Slope(String texture) {
             super(texture);
+        }
+
+        /**
+         * Create's copy of a joined side always asks for smooth light. The game works that out for a block's six directions only, so on the
+         * slant it comes out as a dark step from one block to the next.
+         */
+        @Override
+        void register(String block) {
+            CreateClient.MODEL_SWAPPER.getCustomBlockModels().register(id(block), model -> new CTModel(model, this) {
+                @Override
+                public List<BakedQuad> getQuads(@Nullable BlockState state, @Nullable Direction side, RandomSource random, ModelData data, @Nullable RenderType layer) {
+                    List<BakedQuad> quads = super.getQuads(state, side, random, data, layer);
+                    return state == null ? quads : quads.stream().map(q -> q.getDirection() == EvenSlopeBlock.slant(state) ? evenlyLit(q) : q).toList();
+                }
+            });
+        }
+
+        static BakedQuad evenlyLit(BakedQuad quad) {
+            return new BakedQuad(quad.getVertices(), quad.getTintIndex(), quad.getDirection(), quad.getSprite(), quad.isShade(), false);
         }
 
         /** Whatever stands before a slant never closes it. */
