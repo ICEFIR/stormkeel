@@ -35,9 +35,6 @@ public final class WingRenderer implements BlockEntityRenderer<ModuleFootEntity>
     private static final float[] PLAIN = {1, 1, 1, 1};
     /** From here on the added light would only shine through the haze. */
     private static final int FAR = 64;
-    static final RenderType SOLID = RenderType.solid();
-    /** Adds light to the panes; shader packs let this layer glow. */
-    static final RenderType SHINING = RenderType.eyes(TextureAtlas.LOCATION_BLOCKS);
     /** By the number of rows, then without and with a tip. */
     private static final WingMesh[][] BLADES = new WingMesh[LONGEST + 1][2];
     private static final WingMesh[][] LAST = new WingMesh[LONGEST + 1][2];
@@ -84,16 +81,25 @@ public final class WingRenderer implements BlockEntityRenderer<ModuleFootEntity>
         return Math.min(1, n.x * n.x * 0.6f + n.y * n.y * (3 + n.y) / 4 + n.z * n.z * 0.8f);
     }
 
-    /** The brightest light in some places around a piece: its own places may lie in shade or in a solid block. */
-    private static int light(ModuleFootEntity foot, Quaternionf turn, Vector3d from, float reach) {
-        int block = 0, sky = 0;
+    /** The places around a piece whose light counts. In doubles, as a ship's blocks lie millions of blocks out. */
+    static List<BlockPos> around(Quaternionf turn, Vector3d from, float reach) {
+        List<BlockPos> places = new ArrayList<>(6);
         for (float along = 1; along <= Math.max(1, reach); along += 3) {
             for (int side = -2; side <= 2; side += 4) {
                 Vector3f at = turn.transform(new Vector3f(0, along, side));
-                int here = LevelRenderer.getLightColor(foot.getLevel(), BlockPos.containing(from.x + at.x, from.y + at.y, from.z + at.z));
-                block = Math.max(block, LightTexture.block(here));
-                sky = Math.max(sky, LightTexture.sky(here));
+                places.add(BlockPos.containing(from.x + at.x, from.y + at.y, from.z + at.z));
             }
+        }
+        return places;
+    }
+
+    /** The brightest of these places: a single one may lie in shade or in a solid block. */
+    private static int light(ModuleFootEntity foot, Quaternionf turn, Vector3d from, float reach) {
+        int block = 0, sky = 0;
+        for (BlockPos at : around(turn, from, reach)) {
+            int here = LevelRenderer.getLightColor(foot.getLevel(), at);
+            block = Math.max(block, LightTexture.block(here));
+            sky = Math.max(sky, LightTexture.sky(here));
         }
         return LightTexture.pack(block, sky);
     }
@@ -124,9 +130,9 @@ public final class WingRenderer implements BlockEntityRenderer<ModuleFootEntity>
         boolean near = pose.last().pose().getTranslation(new Vector3f()).lengthSquared() < FAR * FAR;
         if (foot.wing().moving()) {
             WingAtRest.stirs(foot);
-            faces(pieces, opened, false, pose, buffers.getBuffer(SOLID));
+            faces(pieces, opened, false, pose, buffers.getBuffer(RenderType.solid()));
             if (near) {
-                faces(pieces, opened, true, pose, buffers.getBuffer(SHINING));
+                faces(pieces, opened, true, pose, buffers.getBuffer(shining()));
             }
         } else {
             WingAtRest.draw(foot, pieces.stream().map(Piece::light).toList(), pose, near, (shining, out) -> faces(pieces, opened, shining, new PoseStack(), out));
@@ -135,6 +141,11 @@ public final class WingRenderer implements BlockEntityRenderer<ModuleFootEntity>
             float beat = 0.5f + 0.5f * Mth.sin((foot.getLevel().getGameTime() % 1000 + partial) * 0.6f);
             LevelRenderer.renderLineBox(pose, buffers.getBuffer(RenderType.lines()), new AABB(foot.wing().stuck()).inflate(0.02), 1, 0.25f + 0.5f * beat, 0.1f, 1);
         }
+    }
+
+    /** Adds light to the panes; shader packs let this layer glow. */
+    static RenderType shining() {
+        return RenderType.eyes(TextureAtlas.LOCATION_BLOCKS);
     }
 
     private static void faces(List<Piece> pieces, double opened, boolean shining, PoseStack pose, VertexConsumer out) {

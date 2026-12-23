@@ -48,10 +48,10 @@ public final class WingAtRest {
     /** Draws at once, with the state of the two layers. `faces` writes the solid ones or those that shine, counted from the foot's corner. */
     static void draw(ModuleFootEntity foot, List<Integer> light, PoseStack pose, boolean near, BiConsumer<Boolean, VertexConsumer> faces) {
         Wing wing = foot.wing();
-        Two two = KEPT.of(foot, new Look(wing.heard(), wing.out(), wing.pose(), wing.opened(0), light, format), () -> new Two(make(WingRenderer.SOLID, out -> faces.accept(false, out)), make(WingRenderer.SHINING, out -> faces.accept(true, out))));
-        draw(two.solid, WingRenderer.SOLID, pose);
+        Two two = KEPT.of(foot, new Look(wing.heard(), wing.out(), wing.pose(), wing.opened(0), light, format), () -> new Two(make(RenderType.solid(), out -> faces.accept(false, out)), make(WingRenderer.shining(), out -> faces.accept(true, out))));
+        draw(two.solid, RenderType.solid(), pose);
         if (near) {
-            draw(two.shining, WingRenderer.SHINING, pose);
+            draw(two.shining, WingRenderer.shining(), pose);
         }
     }
 
