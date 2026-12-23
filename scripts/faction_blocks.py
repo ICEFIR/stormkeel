@@ -324,11 +324,11 @@ def quenchglass_end() -> Tile:
 
 
 def shell_iron() -> Tile:
-    """Forged iron with its grain along the shell. The last column is a tone lighter: the model lays it along the outer edge of every step."""
+    """Forged iron with its grain along the shell. The last column is much lighter, so that the outline stays in a dim store: the model lays it along the outer edge of every step."""
     g = Grid()
     for x, y, long, ink in ((0, 2, 5, "b"), (2, 9, 4, "d"), (3, 0, 4, "b"), (4, 12, 4, "b"), (5, 5, 5, "d"), (7, 10, 6, "b"), (8, 1, 5, "d"), (9, 7, 3, "b"), (10, 11, 4, "d"), (11, 3, 5, "b"), (13, 8, 6, "b"), (13, 0, 3, "d")):
         g.box((x, x + 1), (y, y + long), ink)
-    return solid(g.box((15, 16), (0, 16), "e"), "black_iron", (0.7, 0.86, 1.0, 1.16, 1.75))
+    return solid(g.box((15, 16), (0, 16), "e"), "black_iron", (0.7, 0.86, 1.0, 1.16, 2.5))
 
 
 def shell_bronze() -> Tile:
