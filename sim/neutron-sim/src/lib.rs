@@ -71,8 +71,8 @@ use crate::fluid::FluidVessel;
 use crate::lag_comp::PoseHistoryRing;
 use crate::missile::MissileBank;
 use crate::politics::EmpireId;
-use crate::flights::{FlightBank, FlightBatch, ShieldEntry, Shields};
-use crate::shield_bank::{ShieldBank, ShieldBatch, Shot};
+use crate::flights::{FlightBank, FlightBatch, Shields};
+use crate::shield_bank::{ShieldBank, ShieldBatch, ShieldEntry, Shot};
 use crate::ship_graph::{ShipSubsystemGraph, VfxEmission, VfxKind};
 use crate::state_hash::{hashed, must, StateHash};
 use crate::torpedo::{evaluate_torpedo_intercept, TorpedoStatus};
@@ -146,20 +146,24 @@ pub struct WorldSim {
     event_room: usize,
 }
 
-/// Until the bank of shields has calls for our own rounds, they meet none.
-struct NoShields<'a>(&'a mut Vec<RawEvent>);
+/// The bank of shields as our own rounds see it.
+struct ShieldsForRounds<'a, 'b> {
+    bank: &'a mut ShieldBank,
+    batch: &'a mut ShieldBatch<'b>,
+}
 
-impl Shields for NoShields<'_> {
-    fn entry(&self, _id: u32, _from: Vec3, _to: Vec3) -> Option<ShieldEntry> {
-        None
+impl Shields for ShieldsForRounds<'_, '_> {
+    fn entry(&self, id: u32, from: Vec3, to: Vec3) -> Option<ShieldEntry> {
+        self.bank.entry(id, from, to)
     }
 
-    fn take(&mut self, _id: u32, _entry: &ShieldEntry, _kind: armor::DamageKind, _damage: f32, _tag: u32) -> bool {
-        false
+    fn take(&mut self, id: u32, entry: &ShieldEntry, kind: armor::DamageKind, damage: f32, tag: u32) -> bool {
+        // An arrow before it has landed: the bank works it off as soon as a command comes that is not about it.
+        self.bank.take(id, entry, kind, damage, tag, self.batch).is_some_and(|hit| hit.absorbed)
     }
 
     fn facts(&mut self) -> &mut Vec<RawEvent> {
-        self.0
+        self.batch.facts
     }
 }
 
@@ -260,7 +264,8 @@ impl WorldSim {
             if self.shields.command(cmd, &mut shields) {
                 continue;
             }
-            if self.flights.command(cmd, &self.balance, &mut self.flight_batch, &mut NoShields(shields.facts)) {
+            let mut door = ShieldsForRounds { bank: &mut self.shields, batch: &mut shields };
+            if self.flights.command(cmd, &self.balance, &mut self.flight_batch, &mut door) {
                 continue;
             }
             match cmd.opcode {
@@ -1178,7 +1183,7 @@ impl WorldSim {
 
         // Before time passes: what is told is part of the state the hash covers. Facts and everything else go first.
         self.shields.finish(&mut shields);
-        self.flights.finish(&self.balance, &mut self.flight_batch, &mut NoShields(shields.facts));
+        self.flights.finish(&self.balance, &mut self.flight_batch, &mut ShieldsForRounds { bank: &mut self.shields, batch: &mut shields });
         self.held_shot = shields.held;
         nan_sanitized_cmds = nan_sanitized_cmds.saturating_add(shields.refused_numbers).saturating_add(self.flight_batch.refused_numbers);
         if !commands_only {

@@ -700,6 +700,55 @@ class FfiRoundTripTest {
         }
     }
 
+    /** One round, far out and below zero: where it is told, what it is told to have found, and what it does with it. */
+    @Test
+    void aRoundFliesAndBreaksABlockOverJni() {
+        try (NativeSimBridge bridge = new NativeSimBridge(8192, 8192)) {
+            FlightCommands out = new FlightCommands(bridge.shields());
+            Vec3 muzzle = new Vec3(-20_000_000.75, -3.25, 29_999_000.5);
+            out.launch(9, 4, muzzle, new Vec3(-2.0, 0.0, 0.0), 1, 1);
+            out.launch(10, 4, muzzle, new Vec3(-2.0, 0.0, 0.0), 77, 1);
+            assertEquals(1, bridge.stepTick(1L, 0.05f, 0).nanSanitizedCount(), "only the gun that does not exist is refused");
+            NativeSimBridge.SimEvent launched = bridge.readEvent(0);
+            assertEquals(NativeSimBridge.EVT_LAUNCHED, launched.opcode());
+            assertEquals(9, launched.tagOrBloc());
+            assertTrue(launched.posX() > 0.0f, "the gun is pushed");
+            float speed = -launched.posY();
+            assertTrue(speed > 50.0f, "it flies with " + speed);
+            assertEquals(-1, (int) bridge.readEvent(1).primaryU64());
+            NativeSimBridge.SimEvent at = bridge.readEvent(2);
+            NativeSimBridge.SimEvent way = bridge.readEvent(3);
+            assertEquals(NativeSimBridge.EVT_FLIGHT, at.opcode());
+            assertEquals(NativeSimBridge.EVT_FLIGHT_WAY, way.opcode());
+            assertEquals(launched.primaryU64(), at.primaryU64());
+            assertEquals(new BlockPos(-20_000_001, -4, 29_999_000), new BlockPos(at.a(), at.b(), at.c()));
+            assertEquals(0.25f, Float.intBitsToFloat((int) way.primaryU64()));
+            assertEquals(0.75f, Float.intBitsToFloat((int) (way.primaryU64() >>> 32)));
+            assertEquals(0.5f, way.posX());
+            assertEquals(-speed * 0.05f, way.posY(), 0.001f);
+            assertEquals(1 << 16 | 1 << 8 | 1, at.d(), "gun, shell, and that it has not left the gun");
+
+            int slot = (int) at.primaryU64();
+            int generation = (int) (at.primaryU64() >>> 32);
+            BlockPos block = new BlockPos(-20_000_004, -4, 29_999_000);
+            out.look(slot, generation, 1.0, false);
+            out.block(4, block, new Armour(Armour.LIGHT_HULL, Armour.FULL_PLATE), false, new Vec3(1.0, 0.0, 0.0), 0.5);
+            out.block(4, block.west(), new Armour(2, Armour.FULL_PLATE), false, new Vec3(1.0, 0.0, 0.0), 0.625);
+            out.body(31, 0.25);
+            assertEquals(0, bridge.stepTick(2L, 0.05f, 0).nanSanitizedCount());
+            NativeSimBridge.SimEvent body = bridge.readEvent(0);
+            assertEquals(NativeSimBridge.EVT_BODY_HIT, body.opcode());
+            assertEquals(31, body.tagOrBloc());
+            NativeSimBridge.SimEvent broken = bridge.readEvent(1);
+            assertEquals(NativeSimBridge.EVT_BLOCK_BROKEN, broken.opcode());
+            assertEquals(4, broken.tagOrBloc());
+            assertEquals(at.primaryU64(), broken.primaryU64());
+            assertEquals(block, new BlockPos(broken.a(), broken.b(), broken.c()));
+            assertEquals(NativeSimBridge.EVT_FLIGHT_OVER, bridge.readEvent(2).opcode());
+            assertEquals(3, bridge.lastEventCount(), "nothing flies any more");
+        }
+    }
+
     @Test
     void theGameReadsTheNumbersRustHas() {
         ShieldTuning tuning = ShieldTuning.SHIPPED;

@@ -28,6 +28,7 @@ use crate::armor::{ArmorImpactInput, ArmorOutcomeKind, ArmorPlateState, DamageKi
 use crate::balance::{BalanceConfig, GunSpec};
 use crate::cannon::{AmmoKind, CannonKind, ModularCannon};
 use crate::handles::SlotHandle;
+use crate::shield_bank::ShieldEntry;
 use crate::state_hash::{HEALTH, PLACE, SPEED, hashed, must};
 
 pub const TICK_SECONDS: f32 = 0.05;
@@ -88,14 +89,6 @@ pub struct FlightBank {
 }
 
 hashed!(FlightBank { slots } if Self::fits);
-
-/// Where a way comes into a shield: the share of it, the point as seen from the shield's block, and the angle in degrees.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct ShieldEntry {
-    pub share: f32,
-    pub point: Vec3,
-    pub angle: f32,
-}
 
 /// The way to the shields, and to the facts that both share.
 pub trait Shields {
@@ -336,7 +329,7 @@ impl FlightBank {
                     batch.refuse();
                 } else if let Some(entry) = shields.entry(cmd.tag, from, to) {
                     let share = batch.part.0 + (batch.part.1 - batch.part.0) * entry.share;
-                    batch.finds.push(Find { share, what: What::Shield { id: cmd.tag, entry } });
+                    batch.finds.push(Find { share, what: What::Shield { id: cmd.tag, entry: ShieldEntry { share, ..entry } } });
                 }
             }
             _ => batch.refuse(),

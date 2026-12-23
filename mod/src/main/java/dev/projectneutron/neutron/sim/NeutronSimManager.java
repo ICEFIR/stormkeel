@@ -107,6 +107,7 @@ public final class NeutronSimManager {
      * a block stays that ship's until it is removed, whoever takes over its plot.
      */
     private final ShieldSystem shields = new ShieldSystem(this);
+    private final FlightSystem flights = new FlightSystem(this);
     private final Map<ViscousTurbineBlockEntity, SubLevelAdapter.Anchor> turbines = new LinkedHashMap<>();
     /** Dimensions whose snapshot changed since the last tick. */
     private final Set<ResourceKey<Level>> staleSnapshots = new HashSet<>();
@@ -208,6 +209,20 @@ public final class NeutronSimManager {
         shields.near(level, start, end, serverTickCounter, visitor);
     }
 
+    /** Fires a round with the next tick. What becomes of it, {@link Launch#after} is told. */
+    public void launch(Launch launch) {
+        flights.launch(launch);
+    }
+
+    public int roundsInTheAir() {
+        return flights.inTheAir();
+    }
+
+    /** The microseconds that rounds in the air took in the last tick, without the part of Rust. */
+    public long lastFlightMicros() {
+        return flights.lastWorkMicros();
+    }
+
     /** Gives a projector the exact strength and waits of its shield, for a save. */
     public void keepExactShield(ShieldProjectorBlockEntity projector) {
         shields.keepExact(projector);
@@ -263,11 +278,13 @@ public final class NeutronSimManager {
             shields.queueChanges(bridge);
             shields.queueShots(bridge, serverTickCounter);
             shields.addWork(System.nanoTime() - start);
+            flights.queue(bridge, server.tickRateManager().runsNormally());
             stepAndDispatch(server.overworld(), FIXED_TICK_DT, 0);
             shields.endBatch();
         } finally {
             bridge.end();
         }
+        flights.carryOut();
     }
 
     /** More than one slab holds. What is queued goes off without passing time, and the order stays. */
@@ -715,6 +732,7 @@ public final class NeutronSimManager {
                 long start = System.nanoTime();
                 shields.accept(ev);
                 shields.addWork(System.nanoTime() - start);
+                flights.accept(ev);
             }
         }
 
@@ -877,6 +895,7 @@ public final class NeutronSimManager {
         tickVfxStaging.clear();
         lastTickEvents.clear();
         shields.clear();
+        flights.clear();
         turbines.clear();
         staleSnapshots.clear();
         playerLastInteractTick.clear();

@@ -65,7 +65,7 @@ impl Shields for Door {
         let inside = |i: usize| from.lerp(to, i as f32 / steps as f32).length() < ball.radius;
         let first = (0..=steps).find(|&i| inside(i)).filter(|i| *i > 0)?;
         let share = first as f32 / steps as f32;
-        Some(ShieldEntry { share, point: from.lerp(to, share), angle: 0.0 })
+        Some(ShieldEntry { share, point: from.lerp(to, share), angle_deg: 0.0 })
     }
 
     fn take(&mut self, id: u32, _: &ShieldEntry, _: DamageKind, damage: f32, _: u32) -> bool {
@@ -615,6 +615,50 @@ fn a_world_is_stored_with_what_flies() {
         assert_eq!(ways(&a), ways(&b));
         (a, b) = (step(&mut world, &looks(&a)).1, step(&mut twin, &looks(&b)).1);
         assert_eq!(world.state_hash(), twin.state_hash());
+    }
+}
+
+/// The real shields of a world: one stops a round and says whose it was, at the right moment of the tick. An arrow before it
+/// in the same batch comes first, and through the shield it broke the round flies on.
+#[test]
+fn a_real_shield_stops_a_round() {
+    let step = |w: &mut WorldSim, commands: &[RawCommand]| {
+        let header = StepInputHeader { abi_version: ABI_VERSION, _pad0: 0, tick: w.tick + 1, dt_seconds: 0.05, command_count: commands.len() as u32, flags: 0, _reserved: 0 };
+        w.step_with_commands(header, commands);
+        (w.last_facts().to_vec(), w.last_events().to_vec())
+    };
+    for broken_before in [false, true] {
+        let mut w = WorldSim::new();
+        let up = [RawCommand::shield_place(3, GROUND, false, [40, 90, 0], 0), RawCommand::shield_restore(3, 1.0, 0.0, 0.0, false), RawCommand::shield_power(3, 1.0)];
+        step(&mut w, &up);
+        let mut events = step(&mut w, &[RawCommand::launch(1, GROUND, [0, 90, 0], GUN, AP, 4), RawCommand::launch_from(Vec3::splat(0.5), Vec3::X)]).1;
+        let middle = DVec3::new(40.5, 90.5, 0.5);
+        let mut seen = vec![];
+        for _ in 0..8 {
+            let Some(&(round, at, way, _)) = ways(&events).first() else { break };
+            let (from, to) = ((at - middle).as_vec3(), (at + way.as_dvec3() - middle).as_vec3());
+            let half = from.lerp(to, 0.5);
+            let mut commands = vec![];
+            if broken_before {
+                commands.extend([RawCommand::shot(9, 0, 1e6, 0, 1.0), RawCommand::shot_path(3, Vec3::X * -30.0, Vec3::ZERO)]);
+            }
+            commands.extend([RawCommand::look(round, 1.0, false), RawCommand::found_part(0.0, 0.5), RawCommand::found_shield(3, from, half)]);
+            commands.extend([RawCommand::found_part(0.5, 1.0), RawCommand::found_shield(3, half, to)]);
+            // The next look ends this one in the middle of the batch.
+            commands.push(RawCommand::look(SlotHandle::INVALID, 1.0, false));
+            let (facts, next) = step(&mut w, &commands);
+            let radius = w.shields.placed[0].volume.radius;
+            for hit in facts.iter().filter(|f| f.opcode == EVT_SHIELD_HIT && f.primary_u64 >> 35 & 1 == 1) {
+                let entered = (from.lerp(to, f32::from_bits(hit.d))).length();
+                assert!((entered - radius).abs() < 0.05, "it is told where it came in: {entered} of {radius}");
+                assert_eq!(hit.tag_or_bloc, round.index);
+            }
+            seen.extend(facts);
+            events = next;
+        }
+        let ours = seen.iter().filter(|f| f.opcode == EVT_SHIELD_HIT && f.primary_u64 >> 35 & 1 == 1).count();
+        assert_eq!((ours, ends(&seen), w.flights.count()), if broken_before { (0, vec![], 1) } else { (1, vec![OVER_SHIELD], 0) });
+        assert_eq!(w.shields.placed[0].volume.integrity_fraction() > 0.8, !broken_before);
     }
 }
 

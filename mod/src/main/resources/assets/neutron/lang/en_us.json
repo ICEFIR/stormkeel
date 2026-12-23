@@ -2,6 +2,8 @@
   "itemGroup.neutron": "Stormkeel",
   "neutron.shield.no_power": "%s: needs rotation from a shaft below",
   "neutron.shield.no_room": "The server already holds %s shields. This one stays down until another is removed.",
+  "death.attack.neutron.shell": "%1$s was hit by a shell",
+  "death.attack.neutron.shell.player": "%1$s was hit by a shell while fighting %2$s",
   "neutron.world_refused.title": "This world cannot be opened",
   "neutron.world_refused.cut_off": "it is empty or cut off",
   "neutron.world_refused.damaged": "it is damaged or from another version",

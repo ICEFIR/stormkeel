@@ -702,7 +702,7 @@ public final class ShieldGameTests {
     }
 
     /** Arrows and motors stand still where chunks do not tick, and a test's own chunks are few. */
-    private static GameTestSequence ticking(GameTestHelper helper, BlockPos around, int reach) {
+    static GameTestSequence ticking(GameTestHelper helper, BlockPos around, int reach) {
         ServerLevel level = helper.getLevel();
         BlockPos.betweenClosedStream(-reach / 16, 0, -reach / 16, reach / 16, 0, reach / 16)
             .forEach(at -> level.setChunkForced((around.getX() >> 4) + at.getX(), (around.getZ() >> 4) + at.getZ(), true));
@@ -711,7 +711,7 @@ public final class ShieldGameTests {
         ));
     }
 
-    private static ShieldProjectorBlockEntity powered(ServerLevel level, BlockPos motor, int type, float strength, int speed) {
+    static ShieldProjectorBlockEntity powered(ServerLevel level, BlockPos motor, int type, float strength, int speed) {
         motor(level, motor, speed);
         CompoundTag tag = new CompoundTag();
         tag.putInt("shield_type", type);
