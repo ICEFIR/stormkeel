@@ -4,7 +4,7 @@
       "model": "neutron:block/gold_trim_slab"
     },
     "type=double": {
-      "model": "neutron:block/gold_trim_cut"
+      "model": "neutron:block/gold_trim"
     },
     "type=top": {
       "model": "neutron:block/gold_trim_slab_top"

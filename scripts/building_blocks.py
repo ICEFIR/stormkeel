@@ -39,6 +39,8 @@ class Material(NamedTuple):
     tool: str = "pickaxe"      # what mines it fastest
     base: str = ""             # full block of the game or Create that these shapes belong to; its own texture is only pointed at, never copied
     cut_skin: str = ""         # texture of stairs and slabs, where that of the full block would be cut apart
+    pane_face: str = ""        # texture of the pane, where that of the full block has a frame
+    shine: int = 0             # light level at which see-through sides are drawn at least, so that a window glows evenly at night; the world gets only `light`
 
 
 # Look of a block that the server sets: the property, its light level by value, and the value of a new block.
@@ -62,11 +64,14 @@ BLOCKS: tuple[Material, ...] = (
     Material("bronze_trim", "Bronze Trim", (*FAMILY, "upright_slab"), _r(4, "BB", "BB", B=f"{NS}:riveted_bronze"), stone_tool=True),
     Material("blackened_iron", "Blackened Iron", ("block", "slab"), _r(8, "III", "ICI", "III", I=f"{NS}:riveted_iron", C="coal"), stone_tool=True),
     Material("aged_bronze", "Aged Bronze", ("block", "slab"), _r(8, "BBB", "BHB", "BBB", B=f"{NS}:riveted_bronze", H="honeycomb"), stone_tool=True),
+    Material("riveted_umber_bronze", "Riveted Umber Bronze", (*FAMILY, "upright_slab"), _r(8, "BBB", "BDB", "BBB", B=f"{NS}:riveted_bronze", D="brown_dye"), stone_tool=True),
+    Material("umber_bronze", "Umber Bronze", (*FAMILY, "upright_slab"), _r(4, "BB", "BB", B=f"{NS}:riveted_umber_bronze"), stone_tool=True, cut_from="riveted_umber_bronze"),
     Material("holdstone", "Holdstone", ("block",), _r(4, "TD", "DT", T="tuff", D="dripstone_block")),
     Material("holdstone_bricks", "Holdstone Bricks", (*FAMILY, "wall"), _r(4, "HH", "HH", H=f"{NS}:holdstone"), cut_from="holdstone"),
     Material("holdstone_pillar", "Holdstone Pillar", ("block",), _r(2, "H", "H", H=f"{NS}:holdstone"), "column", "holdstone_pillar_end", cut_from="holdstone"),
     Material("honeyglass", "Honeyglass", ("block", "pane"), _r(8, "GCG", "GHG", "GCG", G="glass", C="copper_ingot", H="honey_block"), "column", "honeyglass_end", "bronze_trim", True, light=8),
     Material("quenchglass", "Quenchglass", ("block", "pane"), _r(8, "GCG", "GWG", "GCG", G="glass", C="copper_ingot", W="water_bucket"), "column", "quenchglass_end", "bronze_trim", True, light=5),
+    Material("amberglass", "Amberglass", ("block", "pane"), _r(8, "GGG", "GHG", "GGG", G="glass", H="honeycomb"), pane_edge="amberglass_edge", pane_face="amberglass_pane", clear=True, light=6, shine=15),
     Material("ember_plate", "Ember Plate", ("block",), _r(8, "PMP", "MPM", "PMP", P="polished_blackstone", M="magma_block"), "heat", stone_tool=True),
     Material("forge_lava", "Forge Lava", ("block",), _r(8, "MMM", "MLM", "MMM", M="magma_block", L="lava_bucket"), "crust"),
     Material("forge_lava_stream", "Forge Lava Stream", ("block",), _r(4, "LL", "LL", L=f"{NS}:forge_lava"), "stream", light=15),
@@ -77,8 +82,9 @@ BLOCKS: tuple[Material, ...] = (
     Material("hearth_window", "Hearth Window", ("block", "pane"), _r(8, "NGN", "GSG", "NGN", N="iron_nugget", G="glass", S="shroomlight"), pane_edge="riveted_iron", light=13),
     Material("white_ceramic", "White Ceramic", (*FAMILY, "upright_slab", "wall", "steep_slope", "shallow_slope"), _r(16, "TQT", "QTQ", "TQT", T="white_terracotta", Q="quartz")),
     Material("gilded_ceramic", "Gilded Ceramic", ("block",), _r(8, "CCC", "CGC", "CCC", C=f"{NS}:white_ceramic", G="gold_ingot"), "column", "white_ceramic"),
-    Material("gold_trim", "Gold Trim", (*FAMILY, "upright_slab"), _r(16, "CGC", "CGC", "CGC", C="copper_ingot", G="gold_ingot"), "column", "gold_trim_end", stone_tool=True, cut_skin="gold_trim_cut"),
+    Material("gold_trim", "Gold Trim", (*FAMILY, "upright_slab"), _r(16, "CGC", "CGC", "CGC", C="copper_ingot", G="gold_ingot"), "column", "gold_trim", stone_tool=True),
     Material("vermilion_inlay", "Vermilion Inlay", ("block", "slab"), _r(6, "NNN", "RRR", "NNN", N="gold_nugget", R="red_terracotta")),
+    Material("vermilion_lacquer", "Vermilion Lacquer", ("block", "slab"), _r(8, "TTT", "TRT", "TTT", T="red_terracotta", R="red_dye")),
     Material("dusk_rib", "Dusk Rib", (*FAMILY, "upright_slab", "steep_slope"), _r(8, "DDD", "DLD", "DDD", D="polished_deepslate", L="lapis_lazuli")),
     Material("dusk_plate", "Dusk Plate", (*FAMILY, "upright_slab", "steep_slope"), _r(8, "DDD", "DID", "DDD", D="polished_deepslate", I="iron_ingot"), stone_tool=True),
     Material("dusk_window", "Dusk Window", ("block",), _r(4, "PGP", "GLG", "PGP", P=f"{NS}:dusk_plate", G="glass", L="glowstone_dust"), "lamps", stone_tool=True, light=6),
@@ -289,7 +295,32 @@ def _cube(m: Material) -> tuple[Json, dict[str, Json]]:
         model["render_type"], model["textures"]["glow"] = "minecraft:cutout", _tex(f"{m.id}_glow")
         model["elements"].append({"from": [0, 0, 0], "to": [16, 16, 16], "faces": {"south": {"texture": "#glow", "cullface": "south"}}} | _shining(12))   # the pane is softer than a lamp
         return {"variants": {f"facing={f}": _use(m.id, 0, y) for f, y in (("south", 0), ("west", 90), ("north", 180), ("east", 270))}}, {m.id: model}
+    if m.shine:
+        return {"variants": {"": _use(m.id)}}, {m.id: _lit(m, {"glass": m.id}, (0, 0, 0), (16, 16, 16), {f: ("glass", 0, 16) for f in ("down", "up", *_SIDES)})}
     return {"variants": {"": _use(m.id)}}, {m.id: _model("cube_all", {"all": m.id}, m.clear)}
+
+
+def _lit(m: Material, textures: dict[str, str], low: tuple[int, int, int], high: tuple[int, int, int], faces: dict[str, tuple[str, int, int]]) -> Json:
+    """A see-through box that never looks darker than its own glow. `faces`: texture, and the columns of it, on each side; the ends show a strip as deep as the box."""
+    at = {"north": (2, 0), "south": (2, 16), "west": (0, 0), "east": (0, 16), "down": (1, 0), "up": (1, 16)}
+    out: Json = {}
+    for side, (skin, first, last) in faces.items():
+        axis, edge = at[side]
+        out[side] = {"uv": [first, 0, last, 16] if side in _SIDES else [low[0], low[2], high[0], high[2]], "texture": f"#{skin}"}
+        if (low if side in ("north", "west", "down") else high)[axis] == edge:
+            out[side]["cullface"] = side
+    return {"parent": "minecraft:block/block", "render_type": "minecraft:translucent", "textures": {k: _tex(v) for k, v in textures.items()} | {"particle": _tex(next(iter(textures.values())))},
+            "elements": [{"from": list(low), "to": list(high), "faces": out} | _shining(m.shine)]}
+
+
+def _lit_pane(m: Material, name: str) -> dict[str, Json]:
+    """The five pieces of a pane two pixels thick; both of its sides carry the picture the right way round, as joined panes need it."""
+    skin, ends = {"pane": m.pane_face or m.id, "edge": m.pane_edge}, {"up": ("edge", 0, 0), "down": ("edge", 0, 0)}
+    boxes = {"post": ((7, 0, 7), (9, 16, 9), ends),
+             "side": ((7, 0, 0), (9, 16, 7), ends | {"north": ("edge", 7, 9), "west": ("pane", 0, 7), "east": ("pane", 9, 16)}),
+             "side_alt": ((7, 0, 9), (9, 16, 16), ends | {"south": ("edge", 7, 9), "west": ("pane", 9, 16), "east": ("pane", 0, 7)}),
+             "noside": ((7, 0, 7), (9, 16, 9), {"north": ("pane", 7, 9)}), "noside_alt": ((7, 0, 7), (9, 16, 9), {"east": ("pane", 7, 9)})}
+    return {f"{name}_{k}": _lit(m, skin, *box) for k, box in boxes.items()}
 
 
 def _shining(level: int) -> Json:
@@ -415,8 +446,11 @@ def _pane(m: Material) -> tuple[Json, dict[str, Json]]:
         parts.append({"apply": _use(f"{name}_{model}", 0, y), "when": {side: "true"}})
     for side, model, y in (("north", "noside", 0), ("east", "noside_alt", 0), ("south", "noside_alt", 90), ("west", "noside", 270)):
         parts.append({"apply": _use(f"{name}_{model}", 0, y), "when": {side: "false"}})
-    skin = {"edge": m.pane_edge, "pane": m.id}
-    return {"multipart": parts}, {f"{name}_{k}": _model(f"template_glass_pane_{k}", {"pane": m.id} if k.startswith("noside") else skin, m.clear) for k in ("post", "side", "side_alt", "noside", "noside_alt")}
+    if m.shine:
+        return {"multipart": parts}, _lit_pane(m, name)
+    face = m.pane_face or m.id
+    skin = {"edge": m.pane_edge, "pane": face}
+    return {"multipart": parts}, {f"{name}_{k}": _model(f"template_glass_pane_{k}", {"pane": face} if k.startswith("noside") else skin, m.clear) for k in ("post", "side", "side_alt", "noside", "noside_alt")}
 
 
 def _trapdoor(m: Material) -> tuple[Json, dict[str, Json]]:

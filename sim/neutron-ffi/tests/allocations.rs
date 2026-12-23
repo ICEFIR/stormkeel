@@ -69,13 +69,13 @@ fn a_warm_tick_through_the_bridge_allocates_nothing() {
             &[3.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 5.0, 0.5, 1.0],
         );
     }
-    let mut out = vec![0; TICK_HEADER + MAX_SHIPS * SHIP_BYTES];
+    let mut out = vec![0; RESULT_BYTES];
     for _ in 0..50 {
-        tick(world, &input, &[], &mut out).unwrap();
+        tick(world, &input, &[], &[], &mut out).unwrap();
     }
     let before = COUNT.get();
     for _ in 0..50 {
-        tick(world, &input, &[], &mut out).unwrap();
+        tick(world, &input, &[], &[], &mut out).unwrap();
     }
     assert_eq!(COUNT.get() - before, 0);
     close(world).unwrap();
@@ -111,10 +111,10 @@ impl News {
 fn news_about_the_ground_takes_memory_only_for_new_ground() {
     let world = create(1, 0, 8);
     let input = [&SHIP_ABI.to_le_bytes()[..], &[0; 28]].concat();
-    let mut out = vec![0; TICK_HEADER];
+    let mut out = vec![0; RESULT_BYTES];
     let mut takes = |news: &News| {
         let before = COUNT.get();
-        tick(world, &input, &news.0, &mut out).unwrap();
+        tick(world, &input, &news.0, &[], &mut out).unwrap();
         COUNT.get() - before
     };
     let new = News::default;
@@ -181,7 +181,7 @@ fn news_about_the_ground_takes_memory_only_for_new_ground() {
 fn news_beside_a_ship_at_rest_takes_no_memory() {
     let world = create(1, 0, 1);
     let input = [&SHIP_ABI.to_le_bytes()[..], &[0; 28]].concat();
-    let mut out = vec![0; TICK_HEADER + SHIP_BYTES];
+    let mut out = vec![0; RESULT_BYTES];
     // A floor of four blocks, and the ship on it.
     let mut floor = News::default();
     for at in (-3..3).flat_map(|x| (-3..3).map(move |z| [x, 0, z])) {
@@ -202,17 +202,58 @@ fn news_beside_a_ship_at_rest_takes_no_memory() {
         cell([8, 3, 8], 1),
         floor,
     ];
-    tick(world, &input, &news[4].0, &mut out).unwrap();
+    tick(world, &input, &news[4].0, &[], &mut out).unwrap();
     let mut round = || {
         let before = COUNT.get();
         for news in &news {
-            tick(world, &input, &news.0, &mut out).unwrap();
+            tick(world, &input, &news.0, &[], &mut out).unwrap();
         }
         COUNT.get() - before
     };
     (0..20).for_each(|_| _ = round());
     assert_eq!((0..20).map(|_| round()).sum::<u64>(), 0);
-    let waits = &out[TICK_HEADER + 152..][..4];
+    let waits = &out[TICKED_HEADER + 152..][..4];
     assert_eq!(waits, [0; 4], "it lies on the floor");
+    close(world).unwrap();
+}
+
+/// A plate of 660 blocks that goes and comes takes no memory once that has happened before.
+#[test]
+fn a_petal_that_opens_and_closes_takes_no_memory() {
+    let world = create(1, 0, 0);
+    let deck = (0..60 * 30).map(|i| [i % 60, 0, i / 60]);
+    let petal: Vec<_> = (0..660).map(|i| [10 + i % 33, 1 + i / 33, 15]).collect();
+    let blocks: Vec<_> = deck.chain(petal.iter().copied()).collect();
+    let mut ship = one_block(1, [0.0; 3]);
+    ship.truncate(INSERT_HEADER + MATERIAL_BYTES);
+    ship[INSERT_HEADER - 4..INSERT_HEADER].copy_from_slice(&(blocks.len() as u32).to_le_bytes());
+    let sets = |cells: &[[i32; 3]], material: u32| -> Vec<u8> {
+        let set = |c: &[i32; 3]| [c[0] as u32, c[1] as u32, c[2] as u32, material];
+        cells
+            .iter()
+            .flat_map(set)
+            .flat_map(u32::to_le_bytes)
+            .collect()
+    };
+    ship.extend(sets(&blocks, 1));
+    insert(world, &ship, &mut [0; INSERTED_BYTES]).unwrap();
+    let batch = |material| {
+        let head = [1, 0, BUILD, petal.len() as u32, SAME_HELM, 0, 0, 0];
+        let head = head.into_iter().flat_map(u32::to_le_bytes);
+        head.chain(sets(&petal, material)).collect::<Vec<u8>>()
+    };
+    let (open, closed) = (batch(0), batch(1));
+    let input = [&SHIP_ABI.to_le_bytes()[..], &[0; 28]].concat();
+    let mut out = vec![0; RESULT_BYTES];
+    let mut round = |world| {
+        let before = COUNT.get();
+        for (batch, blocks) in [(&open, 1800u64), (&closed, 2460)] {
+            tick(world, &input, &[], batch, &mut out).unwrap();
+            assert_eq!(out[TICKED_HEADER + 8..][..8], blocks.to_le_bytes());
+        }
+        COUNT.get() - before
+    };
+    (0..5).for_each(|_| _ = round(world));
+    assert_eq!((0..20).map(|_| round(world)).sum::<u64>(), 0);
     close(world).unwrap();
 }
