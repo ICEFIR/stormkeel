@@ -67,8 +67,36 @@ public record RimModel(BlockModel base) implements IUnbakedGeometry<RimModel> {
     private static final ModelProperty<int[][]> TILES = new ModelProperty<>();
     private static final ChunkRenderTypeSet PLAIN = ChunkRenderTypeSet.of(RenderType.solid()), RIMMED = ChunkRenderTypeSet.of(RenderType.cutoutMipped());
 
+    /** What stands around a block, the same if all of it is the same. */
+    private static final class Near {
+        private final Rims[] around;
+        private final int hash;
+
+        Near(Rims[] around) {
+            this.around = around;
+            int hash = 1;
+            for (Rims one : around) {
+                hash = 31 * hash + System.identityHashCode(one);
+            }
+            this.hash = hash;
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            return other instanceof Near near && Arrays.equals(around, near.around);
+        }
+
+        @Override
+        public int hashCode() {
+            return hash;
+        }
+    }
+
     static final class Baked extends BakedModelWrapper<BakedModel> {
         private static final int CORNER = DefaultVertexFormat.BLOCK.getVertexSize() / 4, UV = DefaultVertexFormat.BLOCK.getOffset(VertexFormatElement.UV0) / 4;
+        private static final int[] BESIDE = {4, 22, 10, 16, 12, 14};   // the places of the six neighbours that share a side
+        private static final int[][] NONE = {};
+        private static final int MOST = 4096;
         private static final float INSET = 1 / 1024f;   // keeps the edge of a tile from showing the next one
 
         private final TextureAtlasSprite sheet;
@@ -77,6 +105,7 @@ public record RimModel(BlockModel base) implements IUnbakedGeometry<RimModel> {
         private final Rims rims;
         private final int[][] alone;
         private final Map<Integer, BakedQuad> laid = new ConcurrentHashMap<>();
+        private final Map<Near, int[][]> known = new ConcurrentHashMap<>();   // a hull has few kinds of places, over and over
 
         Baked(BakedModel base, TextureAtlasSprite sheet) {
             super(base);
@@ -89,6 +118,15 @@ public record RimModel(BlockModel base) implements IUnbakedGeometry<RimModel> {
             }
             rims = new Rims(quads.stream().map(quad -> Rims.Side.of(quad.getDirection(), corners(quad))).toList());
             alone = rims.tiles(new Rims[Rims.AROUND]);
+        }
+
+        private static BlockPos put(BlockPos.MutableBlockPos at, BlockPos pos, int place) {
+            return at.setWithOffset(pos, place % 3 - 1, place / 9 - 1, place / 3 % 3 - 1);
+        }
+
+        /** Nothing at all, if no side has a rim. */
+        private static int[][] bare(int[][] tiles) {
+            return Arrays.stream(tiles).allMatch(side -> side.length == 0) ? NONE : tiles;
         }
 
         private static List<Vector3f> corners(BakedQuad quad) {
@@ -104,27 +142,31 @@ public record RimModel(BlockModel base) implements IUnbakedGeometry<RimModel> {
         public ModelData getModelData(BlockAndTintGetter level, BlockPos pos, BlockState state, ModelData data) {
             ModelData below = originalModel.getModelData(level, pos, state, data);
             BlockPos.MutableBlockPos at = new BlockPos.MutableBlockPos();
+            BlockState[] states = new BlockState[Rims.AROUND];
             boolean seen = false;
-            for (Direction side : Direction.values()) {
-                at.setWithOffset(pos, side);
-                seen |= !level.getBlockState(at).isSolidRender(level, at);
+            for (int place : BESIDE) {
+                BlockState other = states[place] = level.getBlockState(put(at, pos, place));
+                seen |= !other.isSolidRender(level, at);
             }
             if (!seen) {   // most blocks of a thick wall
-                return below.derive().with(TILES, new int[0][]).build();
+                return below.derive().with(TILES, NONE).build();
             }
             BlockModelShaper models = Minecraft.getInstance().getBlockRenderer().getBlockModelShaper();
             Rims[] around = new Rims[Rims.AROUND];
             for (int place = 0; place < Rims.AROUND; place++) {
-                BlockState other = place == Rims.SELF ? state : level.getBlockState(at.setWithOffset(pos, place % 3 - 1, place / 9 - 1, place / 3 % 3 - 1));
-                around[place] = !other.isAir() && models.getBlockModel(other) instanceof Baked baked && baked.sheet == sheet ? baked.rims : null;
+                BlockState other = place == Rims.SELF ? state : states[place] != null ? states[place] : level.getBlockState(put(at, pos, place));
+                around[place] = other == state ? rims : !other.isAir() && models.getBlockModel(other) instanceof Baked baked && baked.sheet == sheet ? baked.rims : null;
             }
-            return below.derive().with(TILES, rims.tiles(around)).build();
+            if (known.size() > MOST) {
+                known.clear();
+            }
+            return below.derive().with(TILES, known.computeIfAbsent(new Near(around), near -> bare(rims.tiles(near.around)))).build();
         }
 
         @Override
         public ChunkRenderTypeSet getRenderTypes(BlockState state, RandomSource random, ModelData data) {
             int[][] tiles = data.has(TILES) ? data.get(TILES) : alone;
-            return Arrays.stream(tiles).allMatch(side -> side.length == 0) ? PLAIN : RIMMED;
+            return tiles.length == 0 ? PLAIN : RIMMED;
         }
 
         @Override
@@ -134,8 +176,12 @@ public record RimModel(BlockModel base) implements IUnbakedGeometry<RimModel> {
 
         @Override
         public List<BakedQuad> getQuads(@Nullable BlockState state, @Nullable Direction side, RandomSource random, ModelData data, @Nullable RenderType type) {
-            List<BakedQuad> out = new ArrayList<>(originalModel.getQuads(state, side, random, data, null));
+            List<BakedQuad> plain = originalModel.getQuads(state, side, random, data, null);
             int[][] tiles = data.has(TILES) ? data.get(TILES) : alone;
+            if (tiles.length == 0) {
+                return plain;
+            }
+            List<BakedQuad> out = new ArrayList<>(plain);
             for (int s = 0; s < tiles.length; s++) {
                 if (hiddenBy.get(s) == side) {
                     for (int tile : tiles[s]) {
