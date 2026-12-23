@@ -327,13 +327,16 @@ public final class PlateGameTests {
         BlockPos.betweenClosed(at.offset(0, 3, 0), at.offset(7, 3, 0)).forEach(p -> stone(level, p));
         built(helper, set(level, at(at, 0, 1, 5, 3.5, 1, 5, 3.5, 4, 1, 0, 4, 1)), "one");
         built(helper, set(level, at(at, 3.5, 1, 5, 7, 1, 5, 7, 4, 1, 3.5, 4, 1)), "the other");
-        BlockPos shared = bodies(level, at).stream().filter(b -> b.fills().parts().size() == 2 && b.getBlockPos().getZ() == at.getZ() + 3).findFirst().orElseThrow().getBlockPos();
+        BlockPos shared = at.offset(3, 2, 3), under = shared.below();   // the look below meets the upper one and passes over the other
+        helper.assertTrue(bodies(level, at).stream().filter(b -> b.fills().parts().size() == 2).map(ModuleBodyEntity::getBlockPos).toList().containsAll(List.of(shared, under)), "both plates have cells in " + shared + " and under it");
         Player player = helper.makeMockPlayer(GameType.SURVIVAL);
         player.moveTo(at.getX() + 3.75, at.getY() + 9, at.getZ() + 9);
         player.lookAt(EntityAnchorArgument.Anchor.EYES, new Vec3(at.getX() + 3.75, at.getY() + 30, at.getZ() + 9));
         level.getBlockState(shared).onDestroyedByPlayer(level, shared, player, true, Fluids.EMPTY.defaultFluidState());
         helper.assertTrue(all(level, at).size() == 2, "a look at the sky breaks none");
         player.lookAt(EntityAnchorArgument.Anchor.EYES, new Vec3(shared.getX() + 0.75, at.getY() + 2.5, at.getZ() + 3));
+        level.getBlockState(under).onDestroyedByPlayer(level, under, player, true, Fluids.EMPTY.defaultFluidState());
+        helper.assertTrue(all(level, at).size() == 2, "a space that the look does not meet gives up none");
         level.getBlockState(shared).onDestroyedByPlayer(level, shared, player, true, Fluids.EMPTY.defaultFluidState());
         List<Plates.Kept> left = all(level, at);
         helper.assertTrue(left.size() == 1 && left.getFirst().plate().around().maxX < at.getX() + 4 && dropped(level, at) == 18, left.size() + " left, " + dropped(level, at) + " items");
