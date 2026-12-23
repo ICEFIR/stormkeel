@@ -144,7 +144,7 @@ public final class Wing {
     }
 
     /** Whether it is at rest and only waits for something in the way of its body, if at all. A client knows it from the server. */
-    public boolean calm() {
+    boolean calm() {
         return phase == Phase.REST && (site.looksOnly() ? calm : looked && !body.changing());
     }
 
