@@ -1,6 +1,8 @@
 //! Connected components over x runs. A ship has far fewer runs than blocks, so a full pass is cheap
 //! enough to run inside the tick whenever a break might have cut something loose.
 
+use std::cell::RefCell;
+
 use crate::grid::{BitGrid, face_neighbours};
 
 #[derive(Clone, Copy, Debug)]
@@ -92,12 +94,30 @@ pub fn label(grid: &BitGrid) -> Labels {
 /// More lost cells than this are not looked at one by one.
 pub const MOST_LOST: usize = 2048;
 
+/// Memory for [`still_joined`].
+#[derive(Default)]
+struct Memory {
+    holes: Vec<[[i32; 3]; 2]>,
+    /// Rows that are solid, reached, and around a hole.
+    solid: Vec<u64>,
+    reached: Vec<u64>,
+    around: Vec<u64>,
+}
+
+thread_local! {
+    static MEMORY: RefCell<Memory> = RefCell::default();
+}
+
 /// Whether a grid that was in one piece still is after it lost these cells, as far as that shows close by.
 ///
 /// Lost cells that touch belong to one hole. If all cells around a hole still join up without it, then every
 /// way that led through the hole can go around it. If that holds for every hole, nothing came loose. It is
 /// only looked for in a window around each hole, so `false` means no more than that it did not show.
 pub fn still_joined(grid: &BitGrid, lost: &[[i32; 3]]) -> bool {
+    MEMORY.with_borrow_mut(|memory| look_around(grid, lost, memory))
+}
+
+fn look_around(grid: &BitGrid, lost: &[[i32; 3]], memory: &mut Memory) -> bool {
     /// Cells around a hole in which the ways around it are looked for.
     const MARGIN: i32 = 8;
     const MOST_HOLES: usize = 32;
@@ -116,7 +136,13 @@ pub fn still_joined(grid: &BitGrid, lost: &[[i32; 3]]) -> bool {
         return false;
     }
     // Boxes around the holes. Two that touch become one, so no hole is ever taken for two.
-    let mut holes: Vec<Box> = Vec::new();
+    let Memory {
+        holes,
+        solid,
+        reached,
+        around,
+    } = memory;
+    holes.clear();
     for &c in lost {
         let mut new = [c, c];
         if let Some(last) = holes.last_mut()
@@ -139,7 +165,6 @@ pub fn still_joined(grid: &BitGrid, lost: &[[i32; 3]]) -> bool {
         }
     }
     let mut rows = 0;
-    let (mut solid, mut reached, mut around) = (Vec::new(), Vec::new(), Vec::new());
     holes.iter().all(|hole| {
         let lo = hole[0].map(|v| (v - MARGIN).max(0));
         let hi = [0, 1, 2].map(|a| (hole[1][a] + MARGIN).min(grid.dims[a] - 1));
@@ -189,9 +214,9 @@ pub fn still_joined(grid: &BitGrid, lost: &[[i32; 3]]) -> bool {
                 grown |= new != reached[i];
                 reached[i] = new;
             };
-            (0..ny * nz).for_each(|i| spread(i, &mut reached));
-            (0..ny * nz).rev().for_each(|i| spread(i, &mut reached));
-            if around.iter().zip(&reached).all(|(a, r)| a & !r == 0) {
+            (0..ny * nz).for_each(|i| spread(i, reached));
+            (0..ny * nz).rev().for_each(|i| spread(i, reached));
+            if around.iter().zip(&*reached).all(|(a, r)| a & !r == 0) {
                 return true;
             }
             if !grown {

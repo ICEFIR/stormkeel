@@ -77,6 +77,8 @@ public final class BuildingBlocks {
     public static final DeferredBlock<Block> BRONZE_TRIM = block("bronze_trim", BuildingBlocks::bronze);
     public static final DeferredBlock<Block> BLACKENED_IRON = block("blackened_iron", BuildingBlocks::iron);
     public static final DeferredBlock<Block> AGED_BRONZE = block("aged_bronze", BuildingBlocks::bronze);
+    public static final DeferredBlock<Block> RIVETED_UMBER_BRONZE = block("riveted_umber_bronze", BuildingBlocks::bronze);
+    public static final DeferredBlock<Block> UMBER_BRONZE = block("umber_bronze", BuildingBlocks::bronze);
     public static final DeferredBlock<Block> HOLDSTONE = block("holdstone", BuildingBlocks::holdstone);
     public static final DeferredBlock<Block> HOLDSTONE_BRICKS = block("holdstone_bricks", BuildingBlocks::holdstone);
     public static final DeferredBlock<RotatedPillarBlock> HOLDSTONE_PILLAR = add("holdstone_pillar", RotatedPillarBlock::new, BuildingBlocks::holdstone);
@@ -84,6 +86,7 @@ public final class BuildingBlocks {
         add("honeyglass", HoneyglassBlock::new, () -> glass(MapColor.COLOR_ORANGE).lightLevel(s -> 8));
     public static final DeferredBlock<HoneyglassBlock> QUENCHGLASS =
         add("quenchglass", HoneyglassBlock::new, () -> glass(MapColor.COLOR_CYAN).lightLevel(s -> 5));
+    public static final DeferredBlock<TransparentBlock> AMBERGLASS = add("amberglass", TransparentBlock::new, () -> glass(MapColor.COLOR_ORANGE).lightLevel(s -> 6));
     public static final DeferredBlock<EmberPlateBlock> EMBER_PLATE =
         add("ember_plate", EmberPlateBlock::new, () -> metal(MapColor.COLOR_BLACK, 4, 9).lightLevel(s -> 4 * s.getValue(HEAT)));
     public static final DeferredBlock<ForgeLavaBlock> FORGE_LAVA =
@@ -154,11 +157,16 @@ public final class BuildingBlocks {
         add("riveted_bronze_wall", WallBlock::new, () -> bronze().forceSolidOn());
         add("blackened_iron_slab", SlabBlock::new, BuildingBlocks::iron);
         add("aged_bronze_slab", SlabBlock::new, BuildingBlocks::bronze);
+        stairsAndSlab(RIVETED_UMBER_BRONZE, BuildingBlocks::bronze);
+        add("riveted_umber_bronze_upright_slab", UprightSlabBlock::new, BuildingBlocks::bronze);
+        stairsAndSlab(UMBER_BRONZE, BuildingBlocks::bronze);
+        add("umber_bronze_upright_slab", UprightSlabBlock::new, BuildingBlocks::bronze);
         stairsAndSlab(BRONZE_TRIM, BuildingBlocks::bronze);
         add("bronze_trim_upright_slab", UprightSlabBlock::new, BuildingBlocks::bronze);
         stairsAndSlab(HOLDSTONE_BRICKS, BuildingBlocks::holdstone);
         add("holdstone_brick_wall", WallBlock::new, () -> holdstone().forceSolidOn());
         add("honeyglass_pane", PaneBlock::new, () -> pane(MapColor.COLOR_ORANGE).lightLevel(s -> 8));
+        add("amberglass_pane", PaneBlock::new, () -> pane(MapColor.COLOR_ORANGE).lightLevel(s -> 6));
         add("quenchglass_pane", PaneBlock::new, () -> pane(MapColor.COLOR_CYAN).lightLevel(s -> 5));
         add("hearth_window_pane", PaneBlock::new, () -> pane(MapColor.COLOR_ORANGE).lightLevel(s -> 13));
         stairsAndSlab(WHITE_CERAMIC, BuildingBlocks::ceramic);
