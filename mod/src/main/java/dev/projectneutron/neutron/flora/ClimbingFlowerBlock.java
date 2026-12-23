@@ -40,8 +40,9 @@ public class ClimbingFlowerBlock extends HorizontalDirectionalBlock implements G
         builder.add(FACING, TOP);
     }
 
-    private BlockState ended(BlockState state, BlockState above) {
-        return state.setValue(TOP, !(above.is(this) && above.getValue(FACING) == state.getValue(FACING)));
+    /** Every colour goes with every other. */
+    private static BlockState ended(BlockState state, BlockState above) {
+        return state.setValue(TOP, !(above.getBlock() instanceof ClimbingFlowerBlock && above.getValue(FACING) == state.getValue(FACING)));
     }
 
     /** On the wall that is clicked, else on the one the player looks at most. */

@@ -5,7 +5,7 @@
   "textures": {
     "stem": "neutron:block/fae_flora_stem",
     "gold": "neutron:block/fae_flora_gold",
-    "lamp": "neutron:block/fae_flora_lamp",
+    "lamp": "neutron:block/fae_flora_lamp_blue",
     "particle": "neutron:block/fae_flora_gold"
   },
   "display": {

@@ -12,7 +12,7 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 /** A flower two blocks high; its bloom, and its light, are in the upper one. */
 class TallFaeFlowerBlock extends DoublePlantBlock implements GrowsMore {
     private static final VoxelShape STEM = box(2, 0, 2, 14, 16, 14), BLOOM = box(0, 0, 0, 16, 15, 16);
-    private final FaeFlora.Row row;
+    final FaeFlora.Row row;
 
     TallFaeFlowerBlock(FaeFlora.Row row, Properties properties) {
         super(properties);

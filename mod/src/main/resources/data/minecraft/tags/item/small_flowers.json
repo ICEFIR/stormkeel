@@ -1,6 +1,14 @@
 {
   "replace": false,
   "values": [
-    "neutron:lirabel"
+    "neutron:lirabel",
+    "neutron:lirabel_rose",
+    "neutron:lirabel_blue",
+    "neutron:lirabel_gold",
+    "neutron:veralis",
+    "neutron:veralis_pearl",
+    "neutron:veralis_rose",
+    "neutron:veralis_lilac",
+    "neutron:nireve"
   ]
 }

@@ -2,6 +2,14 @@
   "replace": false,
   "values": [
     "neutron:rosalor",
-    "neutron:alorrose"
+    "neutron:alorrose",
+    "neutron:rosalor_pearl",
+    "neutron:rosalor_blue",
+    "neutron:rosalor_lilac",
+    "neutron:liraspire",
+    "neutron:liraspire_pearl",
+    "neutron:liraspire_blue",
+    "neutron:liraspire_lilac",
+    "neutron:alorcrown"
   ]
 }

@@ -38,17 +38,22 @@ public class HangingLanternBlock extends Block implements GrowsMore {
         builder.add(TIP);
     }
 
+    /** Every colour goes with every other. */
+    private static boolean isStrand(BlockState state) {
+        return state.getBlock() instanceof HangingLanternBlock;
+    }
+
     @Override
     public BlockState getStateForPlacement(BlockPlaceContext context) {
         BlockPos pos = context.getClickedPos();
-        return defaultBlockState().setValue(TIP, !SubLevelAdapter.getNeighborState(context.getLevel(), pos, pos.below()).is(this));
+        return defaultBlockState().setValue(TIP, !isStrand(SubLevelAdapter.getNeighborState(context.getLevel(), pos, pos.below())));
     }
 
     @Override
     protected boolean canSurvive(BlockState state, LevelReader level, BlockPos pos) {
         BlockPos ceiling = pos.above();
         BlockState above = SubLevelAdapter.getNeighborState(level, pos, ceiling);
-        return above.is(this) || above.isFaceSturdy(level, ceiling, Direction.DOWN, SupportType.CENTER);
+        return isStrand(above) || above.isFaceSturdy(level, ceiling, Direction.DOWN, SupportType.CENTER);
     }
 
     @Override
@@ -56,7 +61,7 @@ public class HangingLanternBlock extends Block implements GrowsMore {
         if (direction == Direction.UP && !state.canSurvive(level, pos)) {
             return Blocks.AIR.defaultBlockState();
         }
-        return direction == Direction.DOWN ? state.setValue(TIP, !neighbor.is(this)) : state;
+        return direction == Direction.DOWN ? state.setValue(TIP, !isStrand(neighbor)) : state;
     }
 
     @Override

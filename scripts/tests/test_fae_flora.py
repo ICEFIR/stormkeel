@@ -24,24 +24,24 @@ def written_models() -> dict[str, dict]:
 
 class FaeFloraTest(unittest.TestCase):
     def test_a_new_colouring_is_one_row(self) -> None:
-        row = Plant("rosalor_lilac", "Lilac Rosalor", "tall", "lilac", 5, made_of=("neutron:rosalor", "purple_dye"))
-        with tempfile.TemporaryDirectory() as folder, mock.patch.object(fae_flora, "PLANTS", (*fae_flora.PLANTS, row)):
+        row = Plant("rosalor_amber", "Amber Rosalor", "tall", "amber", 5, made_of=("neutron:rosalor", "orange_dye"))
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(fae_flora, "PLANTS", (*fae_flora.PLANTS, row)), mock.patch.dict(fae_flora.COLOURS, amber=("pale_gold", False, "orange")):
             root = Path(folder)
             (root / "assets-src").mkdir()
             fae_flora.write(root)
             self.assertEqual(fae_flora.check(root), [])
             base = root / fae_flora.RESOURCES
-            upper = json.loads((base / "assets/neutron/models/block/rosalor_lilac_upper.json").read_text())
-            self.assertEqual(upper["textures"]["petals"], "neutron:block/fae_flora_petals_lilac")
-            self.assertTrue((base / "assets/neutron/textures/block/fae_flora_petals_lilac.png").is_file())
-            self.assertTrue((base / "data/neutron/recipe/purple_dye_from_rosalor_lilac.json").is_file())
-            self.assertIn("rosalor_lilac", [p["id"] for p in json.loads((base / fae_flora.DATA).read_text())["plants"]])
-            self.assertIn("neutron:rosalor_lilac", json.loads((base / "data/minecraft/tags/block/tall_flowers.json").read_text())["values"])
+            upper = json.loads((base / "assets/neutron/models/block/rosalor_amber_upper.json").read_text())
+            self.assertEqual(upper["textures"]["petals"], "neutron:block/fae_flora_petals_amber")
+            self.assertTrue((base / "assets/neutron/textures/block/fae_flora_petals_amber.png").is_file())
+            self.assertTrue((base / "data/neutron/recipe/orange_dye_from_rosalor_amber.json").is_file())
+            self.assertIn("rosalor_amber", [p["id"] for p in json.loads((base / fae_flora.DATA).read_text())["plants"]])
+            self.assertIn("neutron:rosalor_amber", json.loads((base / "data/minecraft/tags/block/tall_flowers.json").read_text())["values"])
             with mock.patch.object(fae_flora, "PLANTS", fae_flora.PLANTS[:-1]):   # and gone again without a trace
                 fae_flora.write(root)
                 self.assertEqual(fae_flora.check(root), [])
-            self.assertEqual([str(f) for f in root.rglob("*lilac*")], [])
-            self.assertNotIn("lilac", "".join(f.read_text() for f in root.rglob("*.json")))
+            self.assertEqual([str(f) for f in root.rglob("*amber*")], [])
+            self.assertNotIn("amber", "".join(f.read_text() for f in root.rglob("*.json")))
 
     def test_entries_of_others_stay(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
@@ -64,12 +64,13 @@ class FaeFloraTest(unittest.TestCase):
             tag.parent.mkdir(parents=True)
             tag.write_text(json.dumps({"replace": False, "values": [optional]}))
             (root / "assets-src").mkdir()
+            lirabel = lambda: [v for v in json.loads(tag.read_text())["values"] if v in (optional, optional["id"])]
             fae_flora.write(root)
-            self.assertEqual(json.loads(tag.read_text())["values"], [optional])
+            self.assertEqual(lirabel(), [optional])
             self.assertEqual(fae_flora.check(root), [])
             with mock.patch.object(fae_flora, "PLANTS", fae_flora.PLANTS[1:]):
                 fae_flora.write(root)
-                self.assertEqual(json.loads(tag.read_text())["values"], [optional])
+                self.assertEqual(lirabel(), [optional])
 
     def test_every_arm_holds_on_to_its_trunk(self) -> None:
         """All ways a trunk can bend and reach out: the arm runs into it, and no two faces lie in one plane."""
@@ -93,6 +94,26 @@ class FaeFloraTest(unittest.TestCase):
             shown = {ref for ref in json.dumps(fae_flora.BLOCKSTATES[plant.shape](plant)).split('"') if ref.startswith("neutron:block/")}
             self.assertEqual(shown, {f"neutron:block/{name}" for name in fae_flora.models(plant)}, plant.id)
         self.assertEqual([p.id for p in fae_flora.PLANTS if p.colour == "crimson"], ["alorrose"], "crimson is the Queen's alone")
+
+    def test_dyeing_gains_nothing(self) -> None:
+        """No flower gives more of a dye than went into it."""
+        recipes = {rel: r for rel, r in fae_flora.files().items() if "/recipe/" in rel}
+        made = {r["result"]["id"]: r for r in recipes.values()}
+        back = [r for r in recipes.values() if r["result"]["id"].endswith("_dye")]
+        self.assertGreater(len(back), 20)
+        for r in back:
+            flower, dye = r["ingredients"][0]["item"], r["result"]["id"]
+            cost = sum(i["item"] == dye for i in made[flower]["ingredients"])
+            if cost:
+                self.assertLessEqual(r["result"]["count"] * made[flower]["result"]["count"], cost, flower)
+        for plant in fae_flora.PLANTS:
+            if any(i.endswith("_dye") for i in plant.made_of) and plant.shape in fae_flora.FLOWERS:
+                self.assertEqual([r["result"]["count"] for r in back if r["ingredients"][0]["item"] == f"neutron:{plant.id}"], [1], plant.id)
+
+    def test_a_close_garland_reaches_as_far_as_the_mod_thinks(self) -> None:
+        java = (JAVA.parent / "GarlandBlock.java").read_text(encoding="utf-8")
+        reach = max(c for e in fae_flora.model(fae_flora.garland(True))["elements"] for c in (e["from"][2], e["to"][2])) - 16
+        self.assertIn(f"REACH = {round(reach, 4)} / 16;", java)
 
     def test_models_fit_the_game(self) -> None:
         pictures = fae_flora.pictures()
