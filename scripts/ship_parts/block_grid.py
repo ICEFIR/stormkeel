@@ -38,6 +38,7 @@ class Kind(NamedTuple):
     half: str = ""   # upright slab
     steep: str = ""    # slope two blocks high for one deep, in two pieces
     shallow: str = ""  # slope two blocks long for one high, in two pieces
+    slope: str = ""    # slope of 45 degrees, whole in one block
     diagonal: str = ""  # thin sheet at 45 degrees from edge to edge
 
 
@@ -90,6 +91,8 @@ KINDS: dict[str, Kind] = {
     "iron": Kind("iron_plate", "neutron:riveted_iron", "neutron:riveted_iron_slab", "neutron:riveted_iron_stairs", "neutron:riveted_iron_wall", half="neutron:riveted_iron_upright_slab"),
     "black": Kind("iron_black", "neutron:blackened_iron", "neutron:blackened_iron_slab"),   # the skin of old guns
     "iron_worn": Kind("iron_worn", "neutron:riveted_iron", "neutron:riveted_iron_slab", "neutron:riveted_iron_stairs", half="neutron:riveted_iron_upright_slab"),
+    # Heavy plates of the old guns. Their blocks and their slopes join into long plates, as `forged.py` draws them.
+    **{name: Kind(tile, f"neutron:{name}", slope=f"neutron:{name}_slope") for name, tile in (("dark_iron", "iron_worn"), ("dark_bronze", "umber"), ("worn_iron", "iron_plate"), ("old_bronze", "hoop_dk"))},
     "umber": Kind("umber", "neutron:umber_bronze", "neutron:umber_bronze_slab", "neutron:umber_bronze_stairs", half="neutron:umber_bronze_upright_slab"),   # dark bronze, so that window and fire are brighter than any metal
     "copper": Kind("trim_dk", "neutron:bronze_trim", "neutron:bronze_trim_slab", "neutron:bronze_trim_stairs"),  # pipes: the game's copper turns pink in evening light
     "plank": Kind("plank", "minecraft:spruce_planks", "minecraft:spruce_slab", "minecraft:spruce_stairs"),
@@ -165,7 +168,7 @@ def used_ids() -> set[str]:
 
 class Block(NamedTuple):
     kind: str
-    shape: str = "cube"   # cube, slab, half (upright slab, open towards its facing), stairs, corner, steep, shallow, diagonal, wall, or the kind's own form ("own")
+    shape: str = "cube"   # cube, slab, half (upright slab, open towards its facing), stairs, corner, steep, shallow, slope, diagonal, wall, or the kind's own form ("own")
     facing: int = SOUTH
     top: bool = False     # upper half: raised slab, upside-down stair, hanging lantern, upper door, upper piece of a slope
     flipped: bool = False  # mirrored: what its state calls left is right, and the other way round. Only on blocks that know the difference
@@ -173,7 +176,7 @@ class Block(NamedTuple):
     @property
     def id(self) -> str:
         k = KINDS[self.kind]
-        name = {"cube": k.cube, "slab": k.slab, "half": k.half, "stairs": k.stairs, "corner": k.stairs, "steep": k.steep, "shallow": k.shallow, "diagonal": k.diagonal, "wall": k.wall, "own": k.other}[self.shape]
+        name = {"cube": k.cube, "slab": k.slab, "half": k.half, "stairs": k.stairs, "corner": k.stairs, "steep": k.steep, "shallow": k.shallow, "slope": k.slope, "diagonal": k.diagonal, "wall": k.wall, "own": k.other}[self.shape]
         if not name:
             raise KeyError(f"no {self.shape} of {self.kind}")
         return name
@@ -307,9 +310,9 @@ class Blocks:
             if "facing=down" in b.id or "facing=up" in b.id:
                 raise ValueError(f"{b.id} has no form upside down")
             fitted = b.shape == "own" and b.kind in FITTED
-            if not fitted and b.shape not in ("cube", "half", "slab", "stairs", "corner"):
+            if not fitted and b.shape not in ("cube", "half", "slab", "stairs", "corner", "slope"):
                 raise ValueError(f"a {b.shape} of {b.kind} has no form upside down")
-            g.cells[x, y, -z - 1] = b._replace(top=not b.top) if fitted or b.shape in ("slab", "stairs", "corner") else b
+            g.cells[x, y, -z - 1] = b._replace(top=not b.top) if fitted or b.shape in ("slab", "stairs", "corner", "slope") else b
         return g
 
     def states(self) -> dict[Cell, str]:
@@ -439,7 +442,7 @@ class Blocks:
         if b.shape in ("stairs", "corner"):
             bend = self.links(cell)["shape"]
             return not bend.startswith("outer") and back == 0 or bend == "inner_left" and back == 3 or bend == "inner_right" and back == 1
-        if b.shape == "half":
+        if b.shape in ("half", "slope"):
             return back == 0
         return _whole(b) or b.kind in ("door", "door_dk", "shutter") and back == 0
 
@@ -465,6 +468,8 @@ class Blocks:
             return False
         if b.shape in ("cube", "slab", "stairs", "corner"):
             return _whole(b) or b.shape != "cube" and not b.top
+        if b.shape == "slope":   # the lowest of its four steps ends short of its open side
+            return not b.top and f != b.facing
         if b.shape == "wall" or reaches(b):
             return f is None or COMPASS[f] in self.links(cell)
         return f is None and (b.kind == "chain" or b.kind == "lantern" and not b.top)
@@ -510,6 +515,8 @@ def _state(b: Block, links: dict[str, str]) -> str:
     elif b.shape == "half":
         s["side"] = COMPASS[(b.facing + 2) % 4]
     elif b.shape in ("stairs", "corner"):  # the game names the high side
+        s |= {"facing": COMPASS[(b.facing + 2) % 4], "half": "top" if b.top else "bottom"}
+    elif b.shape == "slope":
         s |= {"facing": COMPASS[(b.facing + 2) % 4], "half": "top" if b.top else "bottom"}
     elif b.shape in SLOPES:  # named by its high side too
         s |= {"facing": COMPASS[(b.facing + 2) % 4]} | ({"half": "upper" if b.top else "lower"} if b.shape != "diagonal" else {})
@@ -571,10 +578,11 @@ def _turned(box: Box, facing: int) -> Box:
     return (x0, x1), (y0, y1), z
 
 
-# Profile of the lower and the upper piece of each slope: how far it reaches from its back, and how high.
+# Profile of the lower and the upper piece of each slope, or of one that stands and one that hangs: how far it reaches from its back, and how high.
 SLOPES = {
     "steep": (((0, 0), (1, 0), (0.5, 1), (0, 1)), ((0, 0), (0.5, 0), (0, 1))),
     "shallow": (((0, 0), (1, 0), (0, 0.5)), ((0, 0), (1, 0), (1, 0.5), (0, 1))),
+    "slope": (((0, 0), (1, 0), (0, 1)), ((0, 0), (1, 1), (0, 1))),
     "diagonal": (((0.95, 0), (1, 0), (0, 1), (0, 0.95)),),   # a single piece
 }
 

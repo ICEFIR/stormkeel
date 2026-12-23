@@ -203,6 +203,10 @@
   "neutron:crystal_panel_upright_slab": {"lit": ["false", "true"], "side": ["double", "east", "north", "south", "west"]},
   "neutron:crystal_spire": {"facing": ["down", "east", "north", "south", "up", "west"], "part": ["base", "shaft", "tip"]},
   "neutron:cut_crystal": {"facing": ["down", "east", "north", "south", "up", "west"]},
+  "neutron:dark_bronze": {},
+  "neutron:dark_bronze_slope": {"facing": ["east", "north", "south", "west"], "half": ["bottom", "top"]},
+  "neutron:dark_iron": {},
+  "neutron:dark_iron_slope": {"facing": ["east", "north", "south", "west"], "half": ["bottom", "top"]},
   "neutron:deepslate_tile_upright_slab": {"side": ["double", "east", "north", "south", "west"]},
   "neutron:dusk_plate": {},
   "neutron:dusk_plate_slab": {"type": ["bottom", "double", "top"]},
@@ -252,6 +256,8 @@
   "neutron:ochre_canvas": {},
   "neutron:ochre_canvas_slab": {"type": ["bottom", "double", "top"]},
   "neutron:ochre_canvas_upright_slab": {"side": ["double", "east", "north", "south", "west"]},
+  "neutron:old_bronze": {},
+  "neutron:old_bronze_slope": {"facing": ["east", "north", "south", "west"], "half": ["bottom", "top"]},
   "neutron:oxblood_panel": {},
   "neutron:petal_hinge": {"axis": ["x", "y", "z"], "part": ["axle", "drum"]},
   "neutron:quenchglass": {"axis": ["x", "y", "z"], "boiling": ["false", "true"]},
@@ -298,5 +304,7 @@
   "neutron:white_ceramic_upright_slab": {"side": ["double", "east", "north", "south", "west"]},
   "neutron:white_ceramic_wall": {"east": ["low", "tall"], "north": ["low", "tall"], "south": ["low", "tall"], "up": ["false", "true"], "west": ["low", "tall"]},
   "neutron:wide_blue_light_band": {"down": ["false", "true"], "east": ["false", "true"], "glow": ["0", "1", "2", "3", "4", "5"], "north": ["false", "true"], "south": ["false", "true"], "up": ["false", "true"], "west": ["false", "true"]},
-  "neutron:wood_carving": {"carving": ["names", "ship", "tally"], "facing": ["down", "east", "north", "south", "up", "west"]}
+  "neutron:wood_carving": {"carving": ["names", "ship", "tally"], "facing": ["down", "east", "north", "south", "up", "west"]},
+  "neutron:worn_iron": {},
+  "neutron:worn_iron_slope": {"facing": ["east", "north", "south", "west"], "half": ["bottom", "top"]}
 }
