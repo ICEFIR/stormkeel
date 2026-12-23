@@ -46,6 +46,7 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
+import java.util.IntSummaryStatistics;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -579,13 +580,19 @@ public final class ShieldGameTests {
     }
 
     /**
-     * Where a thousand explosions go off, how many of them at least and at most ask a shield, and how much shields may take
-     * there for every thousand microseconds of Minecraft's, see {@link #middleShare}: 1.5 times what the busier of two
-     * runs measured on 2026-12-22. The same code took up to twice as much of the processor's time while other jobs kept its
-     * caches busy, so this finds shields that need about three times as long, and not a small loss. That includes reading the
-     * clock twice for each explosion.
+     * So many microseconds shields may take for every thousand of Minecraft's, see {@link #middleShare}: one percent. Measured on
+     * 2026-12-22: 0.7 to 3.2, the most on a machine that was full, where the same code takes up to twice as long. Whether shields
+     * do more than before is not a question of time, but of {@link ExplosionMeter.Work}.
      */
-    private record Chain(String where, Vec3 fromMiddle, boolean four, int least, int most, double share) {}
+    private static final double MOST_SHARE = 10.0;
+
+    /** Where a thousand explosions go off, and what shields do there: exactly that, but for blocks, which Minecraft picks by chance: in 18 runs their number was less than one in a hundred off. */
+    private record Chain(String where, Vec3 fromMiddle, boolean four, ExplosionMeter.Work work) {
+        boolean isAsPlanned(ExplosionMeter.Work done) {
+            return done.near() == work.near() && done.asked() == work.asked() && done.calls() == work.calls()
+                && Math.abs(done.blocks() - work.blocks()) <= work.blocks() * 3 / 100;
+        }
+    }
 
     /**
      * What shields cost at a thousand explosions in one tick, those that had nothing to ask included: beside four shields
@@ -601,13 +608,13 @@ public final class ShieldGameTests {
         GameTestSequence steps = ticking(helper, motor, 32);
         List<String> slow = new ArrayList<>();
         for (Chain chain : List.of(
-            new Chain("beside four", new Vec3(-9.0, 0.0, 0.0), true, 1, 100, 3.1), // measured: 1.10 and 2.04
-            new Chain("in the middle of four", new Vec3(1.5, 1.5, 1.5), true, 0, 0, 2.1), // measured: 0.70 and 1.41
-            new Chain("at the edge of its reach", new Vec3(-7.5 - 7.99, 0.0, 0.0), false, 900, 1000, 4.8), // measured: 2.08 and 3.20
-            new Chain("just near enough to reach behind it", new Vec3(-7.5 - 7.79, 0.0, 0.0), false, 100, 900, 4.7) // measured: 2.25 and 3.14
+            new Chain("beside four", new Vec3(-9.0, 0.0, 0.0), true, new ExplosionMeter.Work(4000, 23, 8, 9040)),
+            new Chain("in the middle of four", new Vec3(1.5, 1.5, 1.5), true, new ExplosionMeter.Work(4000, 0, 0, 0)),
+            new Chain("at the edge of its reach", new Vec3(-7.5 - 7.99, 0.0, 0.0), false, new ExplosionMeter.Work(1000, 1000, 1000, 0)),
+            new Chain("just near enough to reach behind it", new Vec3(-7.5 - 7.79, 0.0, 0.0), false, new ExplosionMeter.Work(1000, 106, 106, 121_000))
         )) {
             List<Timing> runs = new ArrayList<>();
-            int[] asked = new int[1];
+            List<ExplosionMeter.Work> done = new ArrayList<>();
             for (int run = -WARM_UP; run < RUNS; run++) {
                 int at = run;
                 steps.thenExecute(() -> {
@@ -621,8 +628,7 @@ public final class ShieldGameTests {
                             level.explode(null, middle.x, middle.y, middle.z, 4.0f, Level.ExplosionInteraction.NONE);
                         }
                     });
-                    asked[0] = took.asked();
-                    helper.assertTrue(asked[0] >= chain.least && asked[0] <= chain.most, chain.where + ": " + asked[0] + " asked");
+                    done.add(took.work());
                     if (at >= 0) {
                         runs.add(new Timing(took.shields(), took.slow(), took.all() - took.shields()));
                     }
@@ -632,19 +638,23 @@ public final class ShieldGameTests {
             }
             steps.thenExecute(() -> {
                 String all = describe(runs);
-                NeutronMod.LOGGER.info("1000 explosions {}: {} asked; for 1000 us of Minecraft shields took {} us in the middle, of {}; the limit is {}",
-                    chain.where, asked[0], String.format("%.2f", middleShare(runs)), shares(runs), chain.share);
+                NeutronMod.LOGGER.info("1000 explosions {}: {}; for 1000 us of Minecraft shields took {} us in the middle, of {}; the limit is {}",
+                    chain.where, done.getLast(), String.format("%.2f", middleShare(runs)), shares(runs), MOST_SHARE);
                 NeutronMod.LOGGER.info("1000 explosions {}: shields took, in us: {}; excluded single outliers: {}; Minecraft took, in ms: {}",
                     chain.where, all, describe(excluded(runs)), runs.stream().map(run -> run.minecraft / 1000L).sorted().toList());
-                if (middleShare(runs) > chain.share) {
-                    slow.add(chain.where + ": more than " + chain.share + " us for 1000 us of Minecraft: " + shares(runs));
+                IntSummaryStatistics blocks = done.stream().mapToInt(ExplosionMeter.Work::blocks).summaryStatistics();
+                NeutronMod.LOGGER.info("1000 explosions {}: {} to {} blocks compared in {} runs", chain.where, blocks.getMin(), blocks.getMax(), blocks.getCount());
+                done.stream().filter(work -> !chain.isAsPlanned(work)).findFirst().ifPresent(work ->
+                    slow.add(chain.where + ": shields did " + work + ", planned are " + chain.work));
+                if (middleShare(runs) > MOST_SHARE) {
+                    slow.add(chain.where + ": more than " + MOST_SHARE + " us for 1000 us of Minecraft: " + shares(runs));
                 }
                 if (TIMING && tooSlow(runs) instanceof String why) {
                     slow.add(chain.where + ": " + why + ": " + all);
                 }
             });
         }
-        steps.thenExecute(() -> helper.assertTrue(slow.isEmpty(), "shields took too long: " + slow)).thenSucceed();
+        steps.thenExecute(() -> helper.assertTrue(slow.isEmpty(), "shields do too much or take too long: " + slow)).thenSucceed();
     }
 
     @GameTest(template = "empty", batch = "shield_power", timeoutTicks = 300)

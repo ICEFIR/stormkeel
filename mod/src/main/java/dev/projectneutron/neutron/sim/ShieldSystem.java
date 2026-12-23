@@ -935,7 +935,6 @@ final class ShieldSystem {
         }
         ExplosionMeter meter = this.meter;
         long begun = meter == null ? 0L : meter.now();
-        int before = blasts;
         long start = System.nanoTime();
         bridge.begin();
         try {
@@ -946,7 +945,7 @@ final class ShieldSystem {
             workNanos += took;
             longestNanos = Math.max(longestNanos, took);
             if (meter != null) {
-                meter.add(begun, blasts > before);
+                meter.add(begun);
             }
         }
     }
@@ -962,6 +961,7 @@ final class ShieldSystem {
                 continue;
             }
             findNear(space, local, local, reach + tuning.radius());
+            count(near.size(), 0, 0, 0);
             for (int i = 0; i < near.size(); i++) {
                 Shield shield = near.get(i);
                 if (isDown(bridge, shield) || isDeepInside(shield, local)) {
@@ -978,6 +978,7 @@ final class ShieldSystem {
                     open = true;
                 }
                 out.blastAt(shield.id, shield.block, local);
+                count(0, 1, 0, 0);
             }
         }
         if (open) {
@@ -994,6 +995,12 @@ final class ShieldSystem {
                     entities.removeIf(entity -> isBehind(places, entity.getX(), entity.getY(), entity.getZ()));
                 }
             }
+        }
+    }
+
+    private void count(int near, int asked, int calls, int blocks) {
+        if (meter != null) {
+            meter.count(near, asked, calls, blocks);
         }
     }
 
@@ -1015,6 +1022,7 @@ final class ShieldSystem {
     private void sendNow() {
         NativeSimBridge bridge = manager.bridge();
         int facts = bridge.sendShieldsNow();
+        count(0, 0, 1, 0);
         for (int i = 0; i < facts; i++) {
             if (bridge.factOpcode(i) == NativeSimBridge.EVT_SHIELD_REFUSED) {
                 refuse(bridge.factTag(i), bridge.factRefusedIsHelper(i), bridge.factShield(i));
@@ -1054,6 +1062,7 @@ final class ShieldSystem {
         }
         int kept = 0;
         int all = blocks.size();
+        count(0, 0, 0, all);
         for (int i = 0; i < all; i++) {
             BlockPos pos = blocks.get(i);
             int x = pos.getX();
