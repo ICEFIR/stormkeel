@@ -1,6 +1,7 @@
 """The pond: how much light lies on its water, and that the drawings, the game and the ship scripts know the same looks."""
 from __future__ import annotations
 
+from itertools import product
 from pathlib import Path
 import re
 import sys
@@ -11,9 +12,9 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import still_water as water  # noqa: E402
-from ship_parts.block_grid import Blocks  # noqa: E402
+from ship_parts.block_grid import STEP, Blocks  # noqa: E402
 from ship_parts.block_models import Models  # noqa: E402
-from ship_parts.build_check import FAMILIES, FLUID, role  # noqa: E402
+from ship_parts.build_check import FAMILIES, FLUID, misjoined, role  # noqa: E402
 from ship_parts.game_textures import GameFiles  # noqa: E402
 
 BLOCK = Path(__file__).resolve().parents[2] / "mod/src/main/java/dev/projectneutron/neutron/block/StillWaterBlock.java"
@@ -54,6 +55,23 @@ class StillWater(unittest.TestCase):
             self.assertEqual(FLUID, role(state))
             self.assertEqual({(f"neutron:block/still_water_{look}", "", "neutron:still_water"): 1}, {k: len(v[0]) for k, v in models.draw({(0, 0, 0): state}).items()})
         self.assertEqual(5, sum(len(q) for q in b.mesh(True).quads.values()))
+
+    def test_nothing_holds_to_a_pond(self) -> None:
+        """Bars, fences, panes and walls beside it stay without an arm, as the game says, and it bears nothing."""
+        for look, facing, (x, y) in product(water.LOOKS, (0, 1), STEP):
+            for kind, shape in (("bars", "own"), ("fence", "own"), ("faeglass", "own"), ("brick", "wall")):
+                b = Blocks()
+                b.put(0, 0, 0, f"pond_{look}", facing=facing)
+                b.put(x, y, 0, kind, shape)
+                b.put(x, y, 1, f"pond_{look}", facing=facing)   # above a wall it does not make its arms tall
+                self.assertEqual([], misjoined(b.states()), (look, facing, x, y, kind))
+        self.assertFalse(b.solid((0, 0, 0)) or b.bears((0, 0, 0)) or any(b.firm((0, 0, 0), f) for f in range(4)))
+
+    def test_a_pond_has_no_faces_between_its_blocks(self) -> None:
+        b = Blocks()
+        b.put(0, 0, 0, "pond_plain")
+        b.put(1, 0, 0, "pond_bright")
+        self.assertEqual(10, sum(len(q) for quads in b.mesh(True).quads.values() for q in quads))
 
 
 if __name__ == "__main__":

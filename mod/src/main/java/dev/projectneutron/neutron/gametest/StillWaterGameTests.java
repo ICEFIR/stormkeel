@@ -9,12 +9,15 @@ import dev.projectneutron.neutron.item.NeutronItems;
 import dev.ryanhcode.sable.api.SubLevelAssemblyHelper;
 import dev.ryanhcode.sable.companion.math.BoundingBox3i;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
+import java.lang.reflect.Proxy;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import net.minecraft.advancements.critereon.BlockPredicate;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerLevel;
@@ -22,13 +25,18 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.animal.Pig;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.AdventureModePredicate;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.LevelAccessor;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.DispenserBlock;
 import net.minecraft.world.level.block.Rotation;
+import net.minecraft.world.level.block.entity.DispenserBlockEntity;
+import net.minecraft.world.level.border.WorldBorder;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
@@ -125,6 +133,80 @@ public final class StillWaterGameTests {
             helper.assertTrue(helper.getBlockState(at).isAir(), "the pond should be gone");
         }
         helper.succeed();
+    }
+
+    private static Player looks(Player player, Vec3 from, Vec3 to) {
+        Vec3 way = to.subtract(from);
+        player.moveTo(from.x, from.y - player.getEyeHeight(), from.z, (float) Math.toDegrees(Math.atan2(-way.x, way.z)), (float) -Math.toDegrees(Math.atan2(way.y, way.horizontalDistance())));
+        return player;
+    }
+
+    private static boolean pours(GameTestHelper helper, Player player) {
+        return player.getMainHandItem().use(helper.getLevel(), player, InteractionHand.MAIN_HAND).getObject().is(Items.BUCKET);
+    }
+
+    /** Beyond the border of the world nothing is poured, though the block clicked lies inside it. */
+    @GameTest(template = "empty", batch = "still_water_border")
+    public static void aBucketPoursNothingWhereOneMayNotBuild(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos wall = new BlockPos(2, 20, 2), beside = wall.east();
+        helper.setBlock(wall, Blocks.STONE);
+        Player player = looks(player(helper, beside, NeutronItems.STILL_WATER_BUCKET.get(), 0), helper.absoluteVec(Vec3.atCenterOf(beside.east())), helper.absoluteVec(Vec3.atCenterOf(wall)));
+        WorldBorder border = level.getWorldBorder();
+        double x = border.getCenterX(), z = border.getCenterZ(), size = border.getSize();
+        BlockPos at = helper.absolutePos(wall);
+        try {
+            border.setCenter(at.getX() + 1 - 50, at.getZ());
+            border.setSize(100);
+            helper.assertTrue(border.isWithinBounds(at) && !border.isWithinBounds(at.east()), "the border should run between the two");
+            helper.assertFalse(pours(helper, player), "the bucket should stay full beyond the border");
+        } finally {
+            border.setCenter(x, z);
+            border.setSize(size);
+        }
+        helper.assertTrue(helper.getBlockState(beside).isAir(), "beyond the border stands " + helper.getBlockState(beside));
+        helper.assertTrue(pours(helper, player) && helper.getBlockState(beside).getBlock() instanceof StillWaterBlock, "inside the border it should pour");
+        helper.succeed();
+    }
+
+    /** In adventure mode the bucket has to be allowed on the block clicked, also when that is grass the water takes the place of. */
+    @GameTest(template = "empty", batch = "still_water_adventure")
+    public static void anAdventurerPoursOnlyWhereTheBucketIsAllowed(GameTestHelper helper) {
+        BlockPos floor = new BlockPos(2, 20, 2), grass = floor.above(), behind = grass.west();
+        for (Block on : new Block[] {null, Blocks.STONE, Blocks.SHORT_GRASS}) {
+            helper.setBlock(floor, Blocks.GRASS_BLOCK);
+            helper.setBlock(grass, Blocks.SHORT_GRASS);
+            helper.setBlock(behind, Blocks.STONE);
+            Player player = looks(player(helper, grass, NeutronItems.STILL_WATER_BUCKET.get(), 0), helper.absoluteVec(Vec3.atCenterOf(grass).add(2, -0.2, 0)), helper.absoluteVec(Vec3.atCenterOf(grass).add(0, -0.2, 0)));
+            player.getAbilities().mayBuild = false;
+            if (on != null) {
+                player.getMainHandItem().set(DataComponents.CAN_PLACE_ON, new AdventureModePredicate(List.of(BlockPredicate.Builder.block().of(on).build()), true));
+            }
+            boolean may = on == Blocks.SHORT_GRASS;
+            helper.assertTrue(pours(helper, player) == may, "allowed on " + on + ", the bucket " + (may ? "should" : "should not") + " pour");
+            helper.assertTrue(may ? helper.getBlockState(grass).getBlock() instanceof StillWaterBlock : helper.getBlockState(grass).is(Blocks.SHORT_GRASS), "allowed on " + on + ", there stands " + helper.getBlockState(grass));
+        }
+        helper.succeed();
+    }
+
+    /** No bucket is filled by water that stays, whoever asks; a dispenser takes up a pond as a hand does. */
+    @GameTest(template = "empty", batch = "still_water_pickup")
+    public static void onlyWaterThatIsGoneFillsABucket(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos at = new BlockPos(2, 20, 2), dispenser = at.west();
+        BlockState water = pond(Look.GOLD, Direction.Axis.X);
+        helper.setBlock(at, water);
+        LevelAccessor refuses = (LevelAccessor) Proxy.newProxyInstance(StillWaterGameTests.class.getClassLoader(), new Class<?>[] {LevelAccessor.class}, (self, method, args) -> method.getReturnType() == boolean.class ? false : null);
+        helper.assertTrue(((StillWaterBlock) water.getBlock()).pickupBlock(null, refuses, helper.absolutePos(at), water).isEmpty(), "a level that keeps its water should fill no bucket");
+        helper.setBlock(dispenser, Blocks.DISPENSER.defaultBlockState().setValue(DispenserBlock.FACING, Direction.EAST));
+        DispenserBlockEntity store = helper.getBlockEntity(dispenser);
+        store.setItem(0, new ItemStack(Items.BUCKET));
+        helper.setBlock(dispenser.above(), Blocks.REDSTONE_BLOCK);
+        helper.runAfterDelay(10, () -> {
+            helper.assertTrue(store.getItem(0).is(NeutronItems.STILL_WATER_BUCKET.get()), "the dispenser holds " + store.getItem(0));
+            helper.assertTrue(helper.getBlockState(at).isAir(), "the dispenser left " + helper.getBlockState(at));
+            helper.succeed();
+        });
     }
 
     /** Only a sneaking player with an empty hand meets the surface; each click gives the next look, and a hit takes nothing away. */

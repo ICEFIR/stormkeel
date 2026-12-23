@@ -97,8 +97,7 @@ public class StillWaterBlock extends Block implements BucketPickup {
 
     @Override
     public ItemStack pickupBlock(@Nullable Player player, LevelAccessor level, BlockPos pos, BlockState state) {
-        level.setBlock(pos, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL_IMMEDIATE);
-        return new ItemStack(state.getFluidState().getType().getBucket());
+        return level.setBlock(pos, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL_IMMEDIATE) ? new ItemStack(state.getFluidState().getType().getBucket()) : ItemStack.EMPTY;
     }
 
     @Override

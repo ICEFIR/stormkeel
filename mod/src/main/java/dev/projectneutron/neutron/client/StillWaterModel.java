@@ -12,6 +12,8 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
+import java.util.function.Predicate;
+import java.util.function.ToIntFunction;
 import net.minecraft.client.Camera;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.FogRenderer;
@@ -54,6 +56,7 @@ import org.joml.Vector3f;
  */
 public record StillWaterModel(int blocks, int light) implements IUnbakedGeometry<StillWaterModel> {
     static final float HEIGHT = 14 / 16f;
+    private static final int RIM = Math.round(16 - 16 * HEIGHT);   // pixels from the surface to the top of its block
     private static final int STRIP = 2;   // pixels; so broad are the strips in which strokes end at a border
     private static final int DARK = 5, LIT = 8;   // its least light where no light falls on it, and from how much on it has all of it
 
@@ -121,6 +124,38 @@ public record StillWaterModel(int blocks, int light) implements IUnbakedGeometry
         return neighbor.getBlock() instanceof StillWaterBlock && neighbor.getValue(StillWaterBlock.LOOK).compareTo(own) < 0 ? neighbor.getValue(StillWaterBlock.LOOK) : own;
     }
 
+    /** On which sides water that has more on it stands beside a surface, by bits of `Direction`. The game draws no side between two blocks of water, so what rises above that surface is missing there. */
+    static int steps(Predicate<BlockPos> water, BlockPos pos) {
+        int out = 0;
+        if (water.test(pos.above())) {
+            for (Direction side : Direction.Plane.HORIZONTAL) {
+                out |= water.test(pos.relative(side)) && !water.test(pos.relative(side).above()) ? 1 << side.ordinal() : 0;
+            }
+        }
+        return out;
+    }
+
+    /**
+     * The light on the four corners: north-west, north-east, south-west, south-east. Every corner takes the brightest of the spaces around it that hold
+     * water, so blocks that share one agree and no step shows. No other space counts: at the edge of a ship's plot it may belong to another ship, and a section that
+     * is being drawn does not say so.
+     */
+    static int[] falls(ToIntFunction<BlockPos> light, Predicate<BlockPos> water, BlockPos pos) {
+        int[] out = new int[4];
+        for (int x = -1; x <= 1; x++) {
+            for (int z = -1; z <= 1; z++) {
+                BlockPos at = pos.offset(x, 0, z);
+                int there = water.test(at) ? light.applyAsInt(at) : 0;
+                for (int corner = 0; corner < 4; corner++) {
+                    if ((x == 0 || x > 0 == corner % 2 > 0) && (z == 0 || z > 0 == corner / 2 > 0)) {
+                        out[corner] = Math.max(out[corner], there);
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
     /** The way a stroke runs, and the way from one to the next; together the right and the down of the picture. */
     private static Direction right(@Nullable BlockState state) {
         return state == null || state.getValue(StillWaterBlock.AXIS) == Direction.Axis.Z ? Direction.EAST : Direction.SOUTH;
@@ -131,10 +166,9 @@ public record StillWaterModel(int blocks, int light) implements IUnbakedGeometry
     }
 
     /**
-     * Where a block stands, whether more of the pond lies on it, its borders at the two ends of its strokes, and what light falls on its corners:
-     * north-west, north-east, south-west, south-east.
+     * Where a block stands, whether more of the pond lies on it, its `steps`, its borders at the two ends of its strokes, and what light `falls` on its corners.
      */
-    private record Place(BlockPos pos, boolean covered, Look left, Look right, int[] falls) {
+    private record Place(BlockPos pos, boolean covered, int steps, Look left, Look right, int[] falls) {
         int light(float x, float z) {
             float a = Math.clamp(x, 0, 1), b = Math.clamp(z, 0, 1);
             return Math.round((falls[0] * (1 - a) + falls[1] * a) * (1 - b) + (falls[2] * (1 - a) + falls[3] * a) * b);
@@ -143,7 +177,7 @@ public record StillWaterModel(int blocks, int light) implements IUnbakedGeometry
 
     private static final class Baked implements IDynamicBakedModel {
         private static final ModelProperty<Place> PLACE = new ModelProperty<>();
-        private static final Place ALONE = new Place(BlockPos.ZERO, false, Look.PLAIN, Look.PLAIN, new int[] {LIT, LIT, LIT, LIT});
+        private static final Place ALONE = new Place(BlockPos.ZERO, false, 0, Look.PLAIN, Look.PLAIN, new int[] {LIT, LIT, LIT, LIT});
         private static final ChunkRenderTypeSet LAYERS = ChunkRenderTypeSet.of(RenderType.solid());
 
         private final int blocks, light;
@@ -159,24 +193,12 @@ public record StillWaterModel(int blocks, int light) implements IUnbakedGeometry
 
         @Override
         public ModelData getModelData(BlockAndTintGetter level, BlockPos pos, BlockState state, ModelData data) {
-            boolean covered = SubLevelAdapter.getNeighborState(level, pos, pos.above()).getBlock() instanceof StillWaterBlock;
+            Function<BlockPos, BlockState> there = at -> SubLevelAdapter.getNeighborState(level, pos, at);
+            Predicate<BlockPos> water = at -> there.apply(at).getBlock() instanceof StillWaterBlock;
+            int[] falls = falls(at -> Math.max(level.getBrightness(LightLayer.SKY, at), level.getBrightness(LightLayer.BLOCK, at)), water, pos);
             Direction right = right(state);
-            Look own = state.getValue(StillWaterBlock.LOOK), before = border(own, SubLevelAdapter.getNeighborState(level, pos, pos.relative(right.getOpposite()))), after = border(own, SubLevelAdapter.getNeighborState(level, pos, pos.relative(right)));
-            return data.derive().with(PLACE, new Place(pos.immutable(), covered, before, after, falls(level, pos))).build();
-        }
-
-        /** Every corner takes the brightest of the four spaces around it, so blocks that share one agree and no step shows. */
-        private static int[] falls(BlockAndTintGetter level, BlockPos pos) {
-            int[] out = new int[4];
-            for (BlockPos at : BlockPos.betweenClosed(pos.offset(-1, 0, -1), pos.offset(1, 0, 1))) {
-                int light = Math.max(level.getBrightness(LightLayer.SKY, at), level.getBrightness(LightLayer.BLOCK, at)), x = at.getX() - pos.getX(), z = at.getZ() - pos.getZ();
-                for (int corner = 0; corner < 4; corner++) {
-                    if ((x == 0 || x > 0 == corner % 2 > 0) && (z == 0 || z > 0 == corner / 2 > 0)) {
-                        out[corner] = Math.max(out[corner], light);
-                    }
-                }
-            }
-            return out;
+            Look own = state.getValue(StillWaterBlock.LOOK), before = border(own, there.apply(pos.relative(right.getOpposite()))), after = border(own, there.apply(pos.relative(right)));
+            return data.derive().with(PLACE, new Place(pos.immutable(), water.test(pos.above()), steps(water, pos), before, after, falls)).build();
         }
 
         @Override
@@ -210,8 +232,14 @@ public record StillWaterModel(int blocks, int light) implements IUnbakedGeometry
                         out.add(quad(Direction.UP, right, down, looks.get(place.right), place, HEIGHT, false, to, 16, strip, strip + STRIP));
                     }
                 }
-            } else if (face != null && face != Direction.UP) {
-                out.add(quad(face, PictureModel.right(face), PictureModel.down(face), side, place, 1, false, 0, 16, face == Direction.DOWN || place.covered ? 0 : Math.round(16 - 16 * HEIGHT), 16));
+            } else if (face == null) {
+                for (Direction beside : Direction.Plane.HORIZONTAL) {
+                    if ((place.steps & 1 << beside.ordinal()) != 0) {
+                        out.add(quad(beside, PictureModel.right(beside), PictureModel.down(beside), side, place, 1, false, 0, 16, 0, RIM));
+                    }
+                }
+            } else if (face != Direction.UP) {
+                out.add(quad(face, PictureModel.right(face), PictureModel.down(face), side, place, 1, false, 0, 16, face == Direction.DOWN || place.covered ? 0 : RIM, 16));
             }
             return out;
         }
