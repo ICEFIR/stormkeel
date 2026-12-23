@@ -138,10 +138,6 @@
     "neutron:faeglass_shallow_slope",
     "neutron:brass_sash_window",
     "neutron:faeglass_diagonal",
-    "neutron:blue_light_band",
-    "neutron:blue_light_band_half",
-    "neutron:wide_blue_light_band",
-    "neutron:faeglass_pane",
     "neutron:lantern_glass",
     "neutron:forged_steel",
     "neutron:forged_brass",
@@ -150,6 +146,10 @@
     "neutron:brass_hoop",
     "neutron:brass_strake",
     "neutron:steel_strake",
-    "neutron:cog_crest"
+    "neutron:cog_crest",
+    "neutron:blue_light_band",
+    "neutron:blue_light_band_half",
+    "neutron:wide_blue_light_band",
+    "neutron:faeglass_pane"
   ]
 }
