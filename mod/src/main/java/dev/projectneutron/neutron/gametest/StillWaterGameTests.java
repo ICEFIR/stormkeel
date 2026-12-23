@@ -205,7 +205,7 @@ public final class StillWaterGameTests {
         helper.onEachTick(() -> wet[0] |= pig.isInFluidType(NeutronBlocks.STILL_WATER_TYPE.get()));
         helper.startSequence().thenExecuteAfter(LONG, () -> {
             whole.run();
-            Neutron.LOGGER.info("A pig that fell on a pond aboard: in the water {}, health {}", wet[0], pig.getHealth());
+            helper.assertTrue(wet[0] && pig.getHealth() == pig.getMaxHealth(), "a pig should fall into the pond aboard unhurt; in the water " + wet[0] + ", health " + pig.getHealth());
             pig.discard();
             for (BlockPos at : BlockPos.betweenClosed(home.offset(-2, -3, -2), home.offset(6, 3, 2))) {
                 helper.assertTrue(level.getFluidState(at).isEmpty() || ship.containsKey(at.subtract(home)), "the pond ran to " + at.subtract(home));
