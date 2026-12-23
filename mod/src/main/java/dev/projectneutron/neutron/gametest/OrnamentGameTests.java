@@ -577,7 +577,9 @@ public final class OrnamentGameTests {
         Map<BlockPos, BlockState> scene = new LinkedHashMap<>();
         for (int kind = 0; kind < 4; kind++) {
             scene.put(dock.relative(Direction.from2DDataValue(kind)), sign(kind, Direction.from2DDataValue(kind)));
+            scene.put(dock.relative(Direction.from2DDataValue(kind)).below(), Blocks.STONE.defaultBlockState());   // a keel that stays: a ship without blocks is taken away
         }
+        scene.put(dock.below(), Blocks.STONE.defaultBlockState());
         scene.put(dock, Blocks.STONE.defaultBlockState());
         for (boolean wallFirst : new boolean[] {false, true}) {
             scene.forEach((at, state) -> level.setBlock(at, state, QUIET));
@@ -585,7 +587,7 @@ public final class OrnamentGameTests {
             if (wallFirst) {
                 Collections.reverse(blocks);
             }
-            ServerSubLevel ship = SubLevelAssemblyHelper.assembleBlocks(level, dock, blocks, new BoundingBox3i(dock.getX() - 1, dock.getY(), dock.getZ() - 1, dock.getX() + 1, dock.getY(), dock.getZ() + 1));
+            ServerSubLevel ship = SubLevelAssemblyHelper.assembleBlocks(level, dock, blocks, new BoundingBox3i(dock.getX() - 1, dock.getY() - 1, dock.getZ() - 1, dock.getX() + 1, dock.getY(), dock.getZ() + 1));
             ships.add(ship);
             shifts.add(ship.getPlot().getCenterBlock().subtract(dock));
         }
@@ -596,7 +598,11 @@ public final class OrnamentGameTests {
             shifts.forEach(shift -> level.setBlock(dock.offset(shift), Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL));
         });
         helper.runAtTickTime(20, () -> {
-            shifts.forEach(shift -> scene.keySet().forEach(at -> helper.assertTrue(level.getBlockState(at.offset(shift)).isAir(), "without its wall aboard: " + level.getBlockState(at.offset(shift)))));
+            helper.assertTrue(ships.stream().noneMatch(ServerSubLevel::isRemoved), "the ships must still be there");
+            shifts.forEach(shift -> scene.forEach((at, state) -> {
+                BlockState left = level.getBlockState(at.offset(shift)), wanted = at.getY() < dock.getY() ? state : Blocks.AIR.defaultBlockState();
+                helper.assertTrue(left.equals(wanted), "without its wall aboard: wanted " + wanted + ", got " + left);
+            }));
             ships.forEach(ship -> SubLevelContainer.getContainer(level).removeSubLevel(ship, SubLevelRemovalReason.REMOVED));
             helper.succeed();
         });
