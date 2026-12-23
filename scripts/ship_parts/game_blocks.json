@@ -160,6 +160,8 @@
   "neutron:blackened_iron": {},
   "neutron:blackened_iron_slab": {"type": ["bottom", "double", "top"]},
   "neutron:blossom_lamp": {},
+  "neutron:blue_light_band": {"down": ["false", "true"], "east": ["false", "true"], "glow": ["0", "1", "2", "3", "4", "5"], "north": ["false", "true"], "south": ["false", "true"], "up": ["false", "true"], "west": ["false", "true"]},
+  "neutron:blue_light_band_half": {"corner": ["false", "true"], "face": ["down", "east", "north", "south", "up", "west"], "glow": ["0", "1", "2", "3", "4", "5"], "side": ["down", "east", "north", "south", "up", "west"]},
   "neutron:brass_hoop": {"axis": ["x", "y", "z"]},
   "neutron:brass_plate": {},
   "neutron:brass_plate_slab": {"type": ["bottom", "double", "top"]},
@@ -259,5 +261,6 @@
   "neutron:white_ceramic_stairs": {"facing": ["east", "north", "south", "west"], "half": ["bottom", "top"], "shape": ["inner_left", "inner_right", "outer_left", "outer_right", "straight"]},
   "neutron:white_ceramic_steep_slope": {"facing": ["east", "north", "south", "west"], "half": ["lower", "upper"]},
   "neutron:white_ceramic_upright_slab": {"side": ["double", "east", "north", "south", "west"]},
-  "neutron:white_ceramic_wall": {"east": ["low", "tall"], "north": ["low", "tall"], "south": ["low", "tall"], "up": ["false", "true"], "west": ["low", "tall"]}
+  "neutron:white_ceramic_wall": {"east": ["low", "tall"], "north": ["low", "tall"], "south": ["low", "tall"], "up": ["false", "true"], "west": ["low", "tall"]},
+  "neutron:wide_blue_light_band": {"down": ["false", "true"], "east": ["false", "true"], "glow": ["0", "1", "2", "3", "4", "5"], "north": ["false", "true"], "south": ["false", "true"], "up": ["false", "true"], "west": ["false", "true"]}
 }
