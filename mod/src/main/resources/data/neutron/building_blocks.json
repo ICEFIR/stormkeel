@@ -1155,6 +1155,66 @@
       "tool": "pickaxe",
       "stone_tool": false
     },
+    "neutron:blue_light_band": {
+      "default": {
+        "glow": "5",
+        "up": "false",
+        "north": "false",
+        "east": "false",
+        "south": "false",
+        "west": "false",
+        "down": "true"
+      },
+      "light": {
+        "glow=0": 0,
+        "glow=1": 2,
+        "glow=2": 4,
+        "glow=3": 6,
+        "glow=4": 8,
+        "glow=5": 10
+      },
+      "tool": "pickaxe",
+      "stone_tool": false
+    },
+    "neutron:blue_light_band_half": {
+      "default": {
+        "glow": "5",
+        "face": "down",
+        "side": "north",
+        "corner": "false"
+      },
+      "light": {
+        "glow=0": 0,
+        "glow=1": 2,
+        "glow=2": 4,
+        "glow=3": 6,
+        "glow=4": 8,
+        "glow=5": 10
+      },
+      "tool": "pickaxe",
+      "stone_tool": false
+    },
+    "neutron:wide_blue_light_band": {
+      "default": {
+        "glow": "5",
+        "up": "false",
+        "north": "false",
+        "east": "false",
+        "south": "false",
+        "west": "false",
+        "down": "true"
+      },
+      "light": {
+        "glow=0": 0,
+        "glow=1": 2,
+        "glow=2": 4,
+        "glow=3": 6,
+        "glow=4": 8,
+        "glow=5": 10
+      },
+      "tool": "pickaxe",
+      "stone_tool": false
+    },
     "neutron:crystal_spire": {
       "default": {
         "facing": "up",
@@ -1257,6 +1317,93 @@
         "south": "none",
         "west": "none",
         "up": "true"
+      },
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": true
+    },
+    "neutron:forged_steel": {
+      "default": {
+        "temper": "plain"
+      },
+      "light": {
+        "temper=black": 0,
+        "temper=soot": 0,
+        "temper=smoke": 0,
+        "temper=plain": 0,
+        "temper=warm": 0,
+        "temper=straw": 0,
+        "temper=violet": 0,
+        "temper=dusk": 0,
+        "temper=blue": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": true
+    },
+    "neutron:forged_brass": {
+      "default": {},
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": true
+    },
+    "neutron:forged_bronze": {
+      "default": {},
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": true
+    },
+    "neutron:steel_hoop": {
+      "default": {
+        "axis": "y"
+      },
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": true
+    },
+    "neutron:brass_hoop": {
+      "default": {
+        "axis": "y"
+      },
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": true
+    },
+    "neutron:brass_strake": {
+      "default": {
+        "butt": "false"
+      },
+      "light": {
+        "butt=false": 0,
+        "butt=true": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": true
+    },
+    "neutron:steel_strake": {
+      "default": {
+        "butt": "false"
+      },
+      "light": {
+        "butt=false": 0,
+        "butt=true": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": true
+    },
+    "neutron:cog_crest": {
+      "default": {
+        "facing": "north",
+        "part": "0"
       },
       "light": {
         "": 0
@@ -3355,6 +3502,39 @@
       "result": "neutron:light_band_half",
       "count": 2
     },
+    "neutron:blue_light_band": {
+      "width": 3,
+      "grid": [
+        "neutron:white_ceramic_slab",
+        "neutron:white_ceramic_slab",
+        "neutron:white_ceramic_slab",
+        "neutron:resonant_crystal",
+        "minecraft:glowstone_dust",
+        "neutron:resonant_crystal",
+        "neutron:white_ceramic_slab",
+        "neutron:white_ceramic_slab",
+        "neutron:white_ceramic_slab"
+      ],
+      "result": "neutron:blue_light_band",
+      "count": 8
+    },
+    "neutron:blue_light_band_half": {
+      "width": 1,
+      "grid": [
+        "neutron:blue_light_band"
+      ],
+      "result": "neutron:blue_light_band_half",
+      "count": 2
+    },
+    "neutron:wide_blue_light_band": {
+      "width": 1,
+      "grid": [
+        "neutron:blue_light_band",
+        "neutron:blue_light_band"
+      ],
+      "result": "neutron:wide_blue_light_band",
+      "count": 1
+    },
     "neutron:crystal_spire": {
       "width": 1,
       "grid": [
@@ -3515,6 +3695,128 @@
       ],
       "result": "neutron:brass_plate_wall",
       "count": 1
+    },
+    "neutron:forged_steel": {
+      "width": 3,
+      "grid": [
+        "minecraft:iron_ingot",
+        "minecraft:iron_ingot",
+        "minecraft:iron_ingot",
+        "minecraft:iron_ingot",
+        "minecraft:coal",
+        "minecraft:iron_ingot",
+        "minecraft:iron_ingot",
+        "minecraft:iron_ingot",
+        "minecraft:iron_ingot"
+      ],
+      "result": "neutron:forged_steel",
+      "count": 8
+    },
+    "neutron:forged_brass": {
+      "width": 3,
+      "grid": [
+        "neutron:brass_plate",
+        "neutron:brass_plate",
+        "neutron:brass_plate",
+        "neutron:brass_plate",
+        "minecraft:iron_nugget",
+        "neutron:brass_plate",
+        "neutron:brass_plate",
+        "neutron:brass_plate",
+        "neutron:brass_plate"
+      ],
+      "result": "neutron:forged_brass",
+      "count": 8
+    },
+    "neutron:forged_bronze": {
+      "width": 3,
+      "grid": [
+        "neutron:riveted_bronze",
+        "neutron:riveted_bronze",
+        "neutron:riveted_bronze",
+        "neutron:riveted_bronze",
+        "minecraft:iron_nugget",
+        "neutron:riveted_bronze",
+        "neutron:riveted_bronze",
+        "neutron:riveted_bronze",
+        "neutron:riveted_bronze"
+      ],
+      "result": "neutron:forged_bronze",
+      "count": 8
+    },
+    "neutron:steel_hoop": {
+      "width": 3,
+      "grid": [
+        "neutron:forged_steel",
+        "neutron:forged_steel",
+        "neutron:forged_steel",
+        "neutron:forged_steel",
+        "minecraft:iron_nugget",
+        "neutron:forged_steel",
+        "neutron:forged_steel",
+        "neutron:forged_steel",
+        "neutron:forged_steel"
+      ],
+      "result": "neutron:steel_hoop",
+      "count": 8
+    },
+    "neutron:brass_hoop": {
+      "width": 3,
+      "grid": [
+        "neutron:forged_brass",
+        "neutron:forged_brass",
+        "neutron:forged_brass",
+        "neutron:forged_brass",
+        "minecraft:iron_nugget",
+        "neutron:forged_brass",
+        "neutron:forged_brass",
+        "neutron:forged_brass",
+        "neutron:forged_brass"
+      ],
+      "result": "neutron:brass_hoop",
+      "count": 8
+    },
+    "neutron:brass_strake": {
+      "width": 2,
+      "grid": [
+        "neutron:brass_plate",
+        "neutron:brass_plate",
+        "neutron:brass_plate",
+        "neutron:brass_plate",
+        "neutron:brass_plate",
+        "neutron:brass_plate"
+      ],
+      "result": "neutron:brass_strake",
+      "count": 6
+    },
+    "neutron:steel_strake": {
+      "width": 2,
+      "grid": [
+        "neutron:forged_steel",
+        "neutron:forged_steel",
+        "neutron:forged_steel",
+        "neutron:forged_steel",
+        "neutron:forged_steel",
+        "neutron:forged_steel"
+      ],
+      "result": "neutron:steel_strake",
+      "count": 6
+    },
+    "neutron:cog_crest": {
+      "width": 3,
+      "grid": [
+        "neutron:forged_steel",
+        "neutron:forged_brass",
+        "neutron:forged_steel",
+        "neutron:forged_brass",
+        "minecraft:air",
+        "neutron:forged_brass",
+        "neutron:forged_steel",
+        "neutron:forged_brass",
+        "neutron:forged_steel"
+      ],
+      "result": "neutron:cog_crest",
+      "count": 8
     },
     "neutron:brass_window": {
       "width": 3,

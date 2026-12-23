@@ -1,0 +1,31 @@
+{
+  "variants": {
+    "temper=black": {
+      "model": "neutron:block/forged_steel_black"
+    },
+    "temper=soot": {
+      "model": "neutron:block/forged_steel_soot"
+    },
+    "temper=smoke": {
+      "model": "neutron:block/forged_steel_smoke"
+    },
+    "temper=plain": {
+      "model": "neutron:block/forged_steel_plain"
+    },
+    "temper=warm": {
+      "model": "neutron:block/forged_steel_warm"
+    },
+    "temper=straw": {
+      "model": "neutron:block/forged_steel_straw"
+    },
+    "temper=violet": {
+      "model": "neutron:block/forged_steel_violet"
+    },
+    "temper=dusk": {
+      "model": "neutron:block/forged_steel_dusk"
+    },
+    "temper=blue": {
+      "model": "neutron:block/forged_steel_blue"
+    }
+  }
+}
