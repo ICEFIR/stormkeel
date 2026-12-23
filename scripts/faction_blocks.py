@@ -463,8 +463,9 @@ def smooth(base: str, steps: tuple[float, ...] = (0.7, 0.8, 1.0, 1.05, 1.1)) -> 
 
 
 def night_blue() -> Tile:
-    """Deep blue lacquer for walls beside the pearl: short dashes in three close shades, a light line above and a dark one below and right."""
-    shades = {"a": (34, 53, 106), "b": (37, 57, 114), "c": (29, 44, 88), "d": (33, 51, 102), "e": (37, 56, 110), "f": (30, 47, 95), "g": (26, 40, 82), "h": (24, 38, 76), "i": (27, 41, 82), "j": (30, 45, 88), "k": (23, 35, 70)}
+    """Deep blue lacquer for walls beside the pearl: short dashes in three close shades, a light line above and a dark one below and right.
+    Lighter than it needs to be by day, for under lamps a darker blue is black."""
+    shades = {"a": (53, 85, 172), "b": (57, 91, 185), "c": (45, 70, 143), "d": (51, 82, 165), "e": (57, 90, 178), "f": (46, 75, 154), "g": (40, 64, 133), "h": (37, 61, 123), "i": (42, 66, 133), "j": (46, 72, 143), "k": (36, 56, 113)}
     return Tile(["aabbbbbbbbbbbbbc", "ddddddddeedddddc", "ddddeeeeffdddddc", "fffddddddddddddc", "ffddddddeeeedddc", "ffffdddddddddddc", "ffddddddfffdfffc", "ddddffdddddddddc", "ddddddddfffdeeec", "ddddddddddddfffg", "fffdddddfffdffdc", "fffffffdddddfffc", "ddddffffeeeefffg", "ffddffddffffdddc", "dddddddddddddddc", "hhhijjjjiiiiiiik"], {k: (*c, 255) for k, c in shades.items()})
 
 
