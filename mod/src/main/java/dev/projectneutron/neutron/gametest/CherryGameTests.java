@@ -154,14 +154,15 @@ public final class CherryGameTests {
             for (boolean room : new boolean[] {false, true}) {
                 helper.setBlock(POS, trunk.defaultBlockState().setValue(TrunkBlock.FORM, TrunkBlock.Form.LEAN).setValue(TrunkBlock.FACING, Direction.EAST));
                 helper.setBlock(POS.east(), Blocks.AIR);
-                helper.setBlock(POS.above(), Blocks.STONE);
+                Block over = side == Direction.UP ? Blocks.AIR : Blocks.STONE;   // the game asks first whether the clicked side is free
+                helper.setBlock(POS.above(), over);
                 helper.setBlock(POS.above().east(), room ? Blocks.AIR : Blocks.STONE);
                 ItemStack stack = new ItemStack(trunk);
                 player.setItemInHand(InteractionHand.MAIN_HAND, stack);
                 BlockPos at = helper.absolutePos(POS);
                 boolean placed = ((BlockItem) stack.getItem()).place(new BlockPlaceContext(player, InteractionHand.MAIN_HAND, stack, new BlockHitResult(Vec3.atCenterOf(at), side, at, false))).consumesAction();
                 helper.assertTrue(placed == room, "clicked " + side + (room ? " it must be placed" : " it must not be placed"));
-                helper.assertTrue(helper.getBlockState(POS.above()).is(Blocks.STONE), "the stone above must stay");
+                helper.assertTrue(helper.getBlockState(POS.above()).is(over), "what is above must stay as it was: " + over);
                 helper.assertTrue(helper.getBlockState(POS.above().east()).is(room ? trunk : Blocks.STONE), "where it leads there must be " + (room ? "the next piece" : "the stone"));
             }
         }

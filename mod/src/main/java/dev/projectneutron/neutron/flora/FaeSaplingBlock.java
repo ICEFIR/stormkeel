@@ -57,7 +57,7 @@ public class FaeSaplingBlock extends LowFlowerBlock implements BonemealableBlock
 
     private static boolean free(Level level, BlockPos foot, BlockPos at) {
         BlockState there = SubLevelAdapter.getNeighborState(level, foot, at);
-        return !level.isOutsideBuildHeight(at) && (there.isAir() && !there.is(Blocks.VOID_AIR) || there.canBeReplaced() && there.getFluidState().isEmpty());
+        return !level.isOutsideBuildHeight(at) && !there.is(Blocks.VOID_AIR) && (there.isAir() || there.canBeReplaced() && there.getFluidState().isEmpty());
     }
 
     /** The blocks of a tree by place, not yet joined. */
