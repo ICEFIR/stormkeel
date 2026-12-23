@@ -178,7 +178,7 @@ def _runs(look: dict) -> dict:
 def planks(blocks, long: int = 9, least: int = 3, level_only: tuple = ()) -> None:
     """Turns the metal of what stands into planks that join nothing. They lie level, and stand upright only where the metal is more than twice as
     high as it is long; their ends are staggered from row to row. `level_only`: planks that never stand upright. Brass frames and bosses that are
-    shorter than `least` every way stay as they are. Pipes are dark steel with brass collars across them."""
+    shorter than `least` every way become forged brass, which runs on from block to block. Pipes are dark steel with brass collars across them."""
     new = {"plate": "brass_strake", "bright": "brass_strake", "steel": "steel_strake", "aged": "dark_brass_strake"}
     look = {c: new[b.kind] for c, b in blocks.cells.items() if b.shape == "cube" and b.kind in new}
     run = _runs(look)
@@ -189,6 +189,7 @@ def planks(blocks, long: int = 9, least: int = 3, level_only: tuple = ()) -> Non
     run = _runs(look)
     for (x, y, z), kind in look.items():
         if (x, y, z) in small:
+            blocks.cells[x, y, z] = blocks.cells[x, y, z]._replace(kind="forged_brass")
             continue
         a, b, up = run[x, y, z]
         level = max(a, b)

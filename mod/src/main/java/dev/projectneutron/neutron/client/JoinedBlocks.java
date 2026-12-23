@@ -58,7 +58,7 @@ final class JoinedBlocks {
 
     static void register() {
         CTTypeRegistry.register(Neighbors.TYPE);
-        for (String block : List.of("bronze_trim", "vermilion_inlay")) {
+        for (String block : List.of("brass_window", "bronze_trim", "vermilion_inlay")) {
             new Joined(block).register(block);
         }
         new Burning("hearth_window", "lantern_glass", "lantern_side").register("hearth_window").register("lantern_glass");
