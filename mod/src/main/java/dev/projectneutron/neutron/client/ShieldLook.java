@@ -10,7 +10,7 @@ import java.util.Map;
 
 /**
  * What one shield looks like: a calm ball of square tiles that is hardly there at rest. A hit shows where it struck, and a
- * ripple runs out from there. Below a third of its strength it has cracks. It fails from the last hit on, tile by tile, and
+ * ripple runs out from there. Below a third of its strength it has cracks, most where it was hit last. It fails from the last hit on, tile by tile, and
  * comes back from the bottom to the top. It is a machine at work and no magic: nothing flies about.
  *
  * Everything is measured from the middle of the shield along the axes of its ship, in radii. Times are in seconds.
@@ -29,6 +29,7 @@ final class ShieldLook {
     /** Share of its strength below which it shows cracks. */
     static final float WEAK = 1.0f / 3.0f;
     private static final int MOST_HITS = 8;
+    private static final int SORE_PLACES = 4;
     /** How fast a hit runs, in radians a second at first, and how wide the lit band is. */
     private static final float WAVE_SPEED = 3.4f;
     private static final float WAVE_WIDTH = 0.2f;
@@ -44,6 +45,8 @@ final class ShieldLook {
     private float since;
     private float strength;
     private Vector3f failsFrom;
+    /** Where it was hit last, also after the light of the hit is gone: there it cracks. */
+    private final Deque<Vector3f> sore = new ArrayDeque<>();
     private final int seed;
 
     /** @param rises whether players see it come up, or it was there before they came */
@@ -51,6 +54,9 @@ final class ShieldLook {
         this.seed = seed;
         this.since = now;
         this.strength = shareOf(step);
+        for (int i = 0; i < 2; i++) { // who comes later has not seen the hits
+            sore.add(new Vector3f(chance(i, 20) - 0.5f, chance(i, 21) - 0.5f, chance(i, 22) - 0.5f).normalize());
+        }
         this.phase = strength <= 0.0f ? Phase.DOWN : rises ? Phase.RISING : Phase.UP;
     }
 
@@ -92,7 +98,12 @@ final class ShieldLook {
         if (hits.size() >= MOST_HITS) {
             hits.removeFirst();
         }
-        hits.addLast(new Hit(new Vector3f(fromMiddle).normalize(), now));
+        Vector3f towards = new Vector3f(fromMiddle).normalize();
+        hits.addLast(new Hit(towards, now));
+        if (sore.size() >= SORE_PLACES) {
+            sore.removeFirst();
+        }
+        sore.addLast(towards);
     }
 
     /** @param eye where the player looks from, in radii from the middle */
@@ -150,9 +161,19 @@ final class ShieldLook {
             put(canvas, corners, seen > 0.0f, color, white, Math.min(0.9f, alpha));
         }
         float line = left * unrest * (0.35f + 0.4f * weakness);
-        if (weakness > 0.0f && line > NOTHING && size > 0.9f && chance(tile.number, 1) < 0.12f + 0.45f * weakness) {
+        if (weakness > 0.0f && line > NOTHING && size > 0.9f && chance(tile.number, 1) < strain(tile.middle, weakness)) {
             crack(canvas, color, tile, seen > 0.0f, line, corners);
         }
+    }
+
+    /** Share of the tiles around this place that are cracked. */
+    private float strain(Vector3f place, float weakness) {
+        float most = 0.0f;
+        for (Vector3f spot : sore) {
+            float away = (float) Math.acos(Math.max(-1.0f, Math.min(1.0f, spot.dot(place))));
+            most = Math.max(most, 1.0f - away / (0.45f + 0.55f * weakness)); // the weaker, the further they reach
+        }
+        return 0.03f * weakness + (0.35f + 0.65f * weakness) * most;
     }
 
     /** Light of a hit at this place: white where it struck, then a band that runs outwards and gets weaker. */

@@ -62,7 +62,20 @@ class ShieldLookTest {
         assertTrue(see(new ShieldLook(3, FULL / 2, false, 0), OUTSIDE, 1).pieces <= whole);
         int cracked = see(new ShieldLook(3, FULL / 4, false, 0), OUTSIDE, 1).pieces;
         int nearlyBroken = see(new ShieldLook(3, 1, false, 0), OUTSIDE, 1).pieces;
-        assertTrue(whole + 200 < cracked && cracked + 200 < nearlyBroken, whole + " " + cracked + " " + nearlyBroken);
+        assertTrue(whole + 40 < cracked && cracked + 200 < nearlyBroken, whole + " " + cracked + " " + nearlyBroken);
+    }
+
+    @Test
+    void cracksGatherWhereItWasHit() {
+        ShieldLook hit = new ShieldLook(3, 1, false, 0);
+        ShieldLook other = new ShieldLook(3, 1, false, 0);
+        for (int i = 0; i < 4; i++) {
+            hit.hit(new Vector3f(-1, 0.1f * i, 0), 1);
+            other.hit(new Vector3f(1, 0.1f * i, 0), 1);
+        }
+        Seen left = see(hit, OUTSIDE, 3); // the light of the hits is long gone
+        Seen right = see(other, OUTSIDE, 3);
+        assertTrue(left.lightLeft > 0.7 * left.light && right.lightLeft < 0.3 * right.light, left.lightLeft / left.light + " " + right.lightLeft / right.light);
     }
 
     @Test
