@@ -27,6 +27,8 @@ class MachinesTest {
         files.put("blank", " ".repeat(2_000_000) + good);
         files.put("empty", "");
         files.put("number", "7");
+        files.put("bad_letter", "{\"bad\": \"\\uZZZZ\"}");
+        files.put("bad_letter_in_a_name", "{\"\\uZZZZ\": 1}");
         files.put("good", good);
         Map<ResourceLocation, Resource> resources = new LinkedHashMap<>();
         files.forEach((name, text) -> resources.put(id("machines/" + name + ".json"), new Resource(null, () -> new ByteArrayInputStream(text.getBytes(StandardCharsets.UTF_8)))));

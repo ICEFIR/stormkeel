@@ -140,7 +140,7 @@ public final class Machines extends SimplePreparableReloadListener<Map<ResourceL
                     throw new JsonParseException("it goes more than " + DEEPEST + " levels deep");
                 }
             }
-        } catch (IOException e) {
+        } catch (IOException | NumberFormatException e) {   // the second for a broken letter code in a text
             throw new JsonParseException(e.getMessage(), e);
         }
         return JsonParser.parseString(text);
