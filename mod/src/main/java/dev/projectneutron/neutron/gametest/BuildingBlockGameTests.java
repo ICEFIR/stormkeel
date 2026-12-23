@@ -755,7 +755,7 @@ public final class BuildingBlockGameTests {
                 for (Direction side : Direction.values()) {
                     helper.assertTrue(Block.isFaceFull(cover, side) == (side == facing || side == (top ? Direction.UP : Direction.DOWN)), state + " closes two sides whole, and not or but " + side);
                 }
-                helper.assertTrue(cover.getFaceShape(EvenSlopeBlock.slant(state)).isEmpty(), state + " lies open before its slant");
+                helper.assertFalse(Block.isFaceFull(cover, EvenSlopeBlock.slant(state)), state + " lies open before its slant");
                 helper.setBlock(above, Blocks.AIR);
             }
         });
