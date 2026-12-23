@@ -1,6 +1,6 @@
 package dev.projectneutron.neutron.gametest;
 
-import dev.projectneutron.neutron.NeutronMod;
+import dev.projectneutron.neutron.Neutron;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
@@ -26,7 +26,7 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
  * by the button alone, with and without a rider. In the middle of a line the track dips into a pit of four braking slopes, two blocks deep; at an
  * end it climbs two blocks to a buffer.
  */
-@GameTestHolder(NeutronMod.MOD_ID)
+@GameTestHolder(Neutron.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class HaltGameTests {
     private static final int FAR = 24_000, LEVEL = 80, RUN = 60, SET = Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE;
