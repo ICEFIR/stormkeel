@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
+from functools import reduce
 import json
 from math import degrees, floor, inf, isfinite
 from pathlib import Path
@@ -20,6 +21,7 @@ from ship_parts.motion import Node, Pose, Travel, world_matrices
 
 FORMAT = 1
 TICKS = 20          # in a second
+STILL = 2e-3        # blocks, or parts of a turn, by which a thing may lie elsewhere right after a handover, as in the mod
 SAME = 1e-6         # two values of a joint that differ less are one
 LIKE = 1e-4         # the same for a joint that follows another, whose corners are rounded in the part file
 CLOSE = 0.005       # blocks by which the straight pieces of `tracks` may leave the curve
@@ -170,6 +172,14 @@ class Ride(NamedTuple):
     by: str         # node; "" when the thing is gone
 
 
+class Hand(NamedTuple):
+    """A thing lies like this on what carries it, from `at` on: the way from where it lay at first to the carrier's own axes."""
+
+    at: int
+    by: str
+    way: np.ndarray
+
+
 @dataclass(frozen=True)
 class Sequence:
     name: str
@@ -179,9 +189,13 @@ class Sequence:
     marks: tuple[Mark, ...]
     carried: Mapping[str, tuple[Ride, ...]]
     loop: bool          # begins again at its end
-    start: Pose         # of every joint, before the first tick
+    start: Pose         # before the first tick, of every joint in `rest` and of every other one that is held; all poses begin here
     turning: frozenset[str]     # the joints that turn; the others slide
     followers: Mapping[str, Follower]   # leaders first
+    held: frozenset[str] = frozenset()      # joints that no goal can move while it runs: what it moves, what its moves need, and what a sequence that waits for it holds
+    ways: Joints = field(default_factory=dict)                  # of all joints of the machine
+    train: Mapping[str, Follower] = field(default_factory=dict)      # all that follow, also those that follow a joint outside `start`
+    _hands: dict[str, tuple[list[Node], list[Hand]]] = field(default_factory=dict, compare=False, repr=False)
 
     def _own(self, clock: float) -> float:
         """The clock brought between 0 and the end, or into its round."""
@@ -196,12 +210,56 @@ class Sequence:
 
     def _whole(self, pose: Pose) -> Pose:
         """With the joints that follow others."""
-        for k, f in self.followers.items():
-            pose[k] = f.at(pose[f.leader])
+        for k, f in self.train.items():
+            if f.leader in pose:
+                pose[k] = f.at(pose[f.leader])
         return pose
 
+    def _looks(self) -> list[tuple[str, Pose]]:
+        """Places at which to look at the joints that are not held, which goals may move: each alone, then all together. The mod looks at the same ones."""
+        free = {k: j for k, j in self.ways.items() if k not in self.held}
+        at = lambda j, share: j.least + share * (j.most - j.least)
+        out = []
+        for name, j in free.items():
+            places = [at(j, share) for share in (0, 0.21, 0.5, 0.83, 1)]
+            for follower in self.train:
+                chain = [self.train[follower]]
+                while chain[-1].leader in self.train:
+                    chain.append(self.train[chain[-1].leader])
+                if chain[-1].leader == name:
+                    looks = [at(j, k / 256) for k in range(257)] + [c for c, _ in (() if isinstance(chain[-1].how, (int, float)) else chain[-1].how) if j.least <= c <= j.most]
+                    value = lambda v, chain=chain: reduce(lambda led, f: f.at(led), reversed(chain), v)
+                    places += [min(looks, key=value), max(looks, key=value)]
+            out += [(name, {name: v}) for v in places]
+        return out + [(" and ".join(sorted(free)), {k: at(j, share) for k, j in free.items()}) for share in (0.21, 0.83) if free]
+
+    def _handed(self, thing: str, nodes: list[Node]) -> list[Hand]:
+        """How a thing lies on each of its carriers. This is the one place where that is worked out: at a handover it stays where it is, for the pose
+        in which all that is held stands then. A handover at which it would jump if a goal had moved another joint is refused."""
+        if thing in self._hands and self._hands[thing][0] == nodes:
+            return self._hands[thing][1]
+        there = {n.name for n in nodes if n.travel}
+        out: list[Hand] = []
+        lies = np.eye(4)
+        for ride in self.carried[thing]:
+            here = world_matrices(nodes, self.pose(ride.at))
+            last = out[-1] if out else None
+            if last:
+                lies = here[last.by] @ last.way
+            if not ride.by:
+                out.append(Hand(ride.at, "", np.eye(4)))
+                break
+            out.append(Hand(ride.at, ride.by, np.linalg.inv(here[ride.by]) @ lies))
+            for name, free in self._looks() if last else ():
+                now = world_matrices(nodes, self.pose(ride.at) | {k: v for k, v in self._whole(self._pose(ride.at) | free).items() if k in there})
+                if np.abs(now[last.by] @ last.way - now[ride.by] @ out[-1].way).max() > STILL:
+                    raise ValueError(f'sequence "{self.name}" hands "{thing}" to "{ride.by}", but there it would jump: nothing holds {name} still, so a joint that moves must need it at one place')
+        self._hands[thing] = list(nodes), out
+        return out
+
     def pose(self, clock: float) -> Pose:
-        """Every joint's value when the machine's clock stands at `clock` ticks, whole or not. In a loop the clock runs on over the rounds."""
+        """The value of every joint that the file knows or holds, and of those that follow one, when the machine's clock stands at `clock` ticks,
+        whole or not. In a loop the clock runs on over the rounds. A joint that is missing is free: a goal may have put it anywhere."""
         return self._whole(self._pose(self._own(clock)))
 
     def end(self) -> Pose:
@@ -273,18 +331,11 @@ class Sequence:
     def ridden(self, thing: str, nodes: list[Node], clock: float) -> np.ndarray | None:
         """How far a carried thing has been moved and turned from where it lay when it first appeared, as a 4x4 matrix of the ship; None
         while it is not there. At a handover it stays where it is and follows the next one from there."""
-        clock, way, here = self._own(clock), np.eye(4), self.carried[thing]
-        if clock < here[0].at:
+        clock = self._own(clock)
+        hand = next((h for h in reversed(self._handed(thing, nodes)) if h.at <= clock), None)
+        if hand is None or not hand.by:
             return None
-        for ride, after in zip(here, [*here[1:], None]):
-            if not ride.by:
-                return None
-            end = clock if after is None else min(clock, after.at)
-            now, was = (world_matrices(nodes, self.pose(t))[ride.by] for t in (end, ride.at))
-            way = now @ np.linalg.inv(was) @ way
-            if after is None or clock < after.at:
-                break
-        return way
+        return world_matrices(nodes, self.pose(clock))[hand.by] @ hand.way
 
     def loads(self, thing: str, mesh: BlockMesh, nodes: list[Node]) -> tuple[dict[str, BlockMesh], list[Node], Presence]:
         """A carried thing for the contact check: one part for each carrier, that rides on it exactly and is there only for its time. Add the
@@ -294,15 +345,13 @@ class Sequence:
         The check compares no parts without a joint between them. So a thing is never held against the carrier it rides on just then, only
         against the one before and the one after."""
         meshes, parts, there = {}, [], {}
-        here = self.carried[thing]
+        here = self._handed(thing, nodes)
         for i, (ride, after) in enumerate(zip(here, [*here[1:], None])):
             if not ride.by:
                 break
-            name = f"{thing} {i + 1} on {ride.by}"
+            name, local = f"{thing} {i + 1} on {ride.by}", ride.way
             if name in {n.name for n in nodes}:
                 raise ValueError(f'there is a part "{name}" already')
-            way = self.ridden(thing, nodes, ride.at)
-            local = np.linalg.inv(world_matrices(nodes, self.pose(ride.at))[ride.by]) @ way
             step = -1 if np.linalg.det(local[:3, :3]) < 0 else 1      # a mirrored carrier: the faces must look outward in its own space
             meshes[name] = mesh.mapped(lambda g, m=local, step=step: (g @ m[:3, :3].T + m[:3, 3])[..., ::step, :])
             parts.append(Node(name, parent=ride.by, mesh=name))
@@ -562,14 +611,18 @@ def read(data: Mapping[str, Any] | str | Path, joints: Joints, nodes: Iterable[s
             if before not in rows or before in (*asked, key):
                 r.fault(where, f'cannot come after "{before}"')
             elif first := build(before, (*asked, key)):
-                start = first._pose(next((x.start for x in first.steps if x.wait == key), 0) if key in hosts else first.length)
+                start = first._pose(next((x.start for x in first.steps if x.wait == key), 0)) if key in hosts else {k: v for k, v in first._pose(first.length).items() if k in rest}
         length = r.tick(f"{where}, length", s["length"], 1)
         steps, moves, marks = r.steps(where, r.rows(f"{where}, steps", s["steps"]), length)
         for k in sorted({m.joint for m in moves} - rest.keys()):
             r.fault(where, f'"{k}" moves, but "rest" does not say where it stands')
         carried = {thing: r.rides(f'{where}, "{thing}"', v, length) for thing, v in r.table(f"{where}, carried", s.get("carried", {})).items() if r.text(f"{where}, carried", thing)}
+        needed = [n for n in needs if any(m.joint == n.move for m in moves)]
+        start = {n.joint: n.at for n in needed} | start      # what is in `rest` keeps its own value here, and `needed` compares it below
+        held = {m.joint for m in moves} | {n.joint for n in needed} | (done[before].held if key in hosts and before in done else set())
         seq = Sequence(key, length, tuple(steps), tuple(m for m in moves if m.joint in rest), tuple(marks), carried, r.yes(f"{where}, loop", s.get("loop", False)), start,
-                       frozenset(k for k in rest if joints[k].turns), {k: f for k, f in followers.items() if _root(followers, k) in rest})
+                       frozenset(k for k in start if joints[k].turns), {k: f for k, f in followers.items() if _root(followers, k) in start},
+                       frozenset(held), dict(joints), followers)
         done[key] = seq
         r.joined(where, seq)
         r.needed(where, seq, needs)

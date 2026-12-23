@@ -2,6 +2,7 @@ package dev.projectneutron.neutron.client.module;
 
 import com.google.gson.JsonParseException;
 import dev.projectneutron.neutron.module.Machine;
+import dev.projectneutron.neutron.module.MachineMoves;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -13,6 +14,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 
@@ -32,7 +34,7 @@ record MachineFaces(Machine machine, Map<String, List<Face>> meshes, Map<String,
         return meshes.get(machine.parts().get(part).mesh());
     }
 
-    static MachineFaces of(Machine machine, String obj, String mtl) {
+    static MachineFaces of(Machine machine, @Nullable MachineMoves moves, String obj, String mtl) {
         String id = machine.id();
         try {
             Map<String, List<Face>> meshes = meshes(obj, skins(mtl, machine));
@@ -41,9 +43,14 @@ record MachineFaces(Machine machine, Map<String, List<Face>> meshes, Map<String,
                     throw new JsonParseException(id + ": there is no mesh " + part.mesh() + " for " + part.name());
                 }
             }
+            for (Machine.Thing thing : machine.things()) {
+                if (!meshes.containsKey(thing.mesh())) {
+                    throw new JsonParseException(id + ": there is no mesh " + thing.mesh() + " for " + thing.name());
+                }
+            }
             Map<String, Shape> shapes = meshes.entrySet().stream().collect(Collectors.toMap(Map.Entry::getKey, e -> Shape.of(e.getValue())));
             shapes.forEach((mesh, shape) -> check(shape.sides.size() <= SIDES, "looks " + shape.sides.size() + " ways with its mesh " + mesh + ", more than " + SIDES));
-            return new MachineFaces(machine, meshes, shapes, reach(machine, meshes));
+            return new MachineFaces(machine, meshes, shapes, reach(machine, moves, meshes));
         } catch (IllegalArgumentException | IndexOutOfBoundsException | NullPointerException e) {
             throw new JsonParseException(id + ": the mesh cannot be read, " + e.getMessage(), e);
         }
@@ -168,11 +175,15 @@ record MachineFaces(Machine machine, Map<String, List<Face>> meshes, Map<String,
         return shapes.get(machine.parts().get(part).mesh());
     }
 
+    Shape shapeOfThing(int thing) {
+        return shapes.get(machine.things().get(thing).mesh());
+    }
+
     /**
      * How far anything of the machine can come from its origin. A part's hinge goes no further than the one that carries it, the way between the
-     * two, and what it slides; turning leaves it where it is.
+     * two, and what it slides; turning leaves it where it is. What a part carries lies as far from its hinge as when it took it.
      */
-    private static float reach(Machine machine, Map<String, List<Face>> meshes) {
+    private static float reach(Machine machine, @Nullable MachineMoves moves, Map<String, List<Face>> meshes) {
         List<Machine.Part> parts = machine.parts();
         float[] hinge = new float[parts.size()];
         float far = 0;
@@ -180,10 +191,24 @@ record MachineFaces(Machine machine, Map<String, List<Face>> meshes, Map<String,
             Machine.Part part = parts.get(i);
             hinge[i] = (part.parent() < 0 ? part.hinge().length() : hinge[part.parent()] + part.hinge().distance(parts.get(part.parent()).hinge()))
                 + (part.slides() ? Math.max(Math.abs(part.least()), Math.abs(part.most())) : 0);
-            for (Face face : meshes.get(part.mesh())) {
-                for (int k = 0; k < 12; k += 3) {
-                    far = Math.max(far, hinge[i] + Vector3f.length(face.at[k], face.at[k + 1], face.at[k + 2]));
+            far = Math.max(far, hinge[i] + reach(meshes.get(part.mesh()), new Matrix4f()));
+        }
+        for (List<MachineMoves.Load> loads : moves == null ? List.<List<MachineMoves.Load>>of() : moves.loads().values()) {
+            for (MachineMoves.Load load : loads) {
+                for (MachineMoves.Hold hold : load.holds()) {
+                    far = hold.by() < 0 ? far : Math.max(far, hinge[hold.by()] + reach(meshes.get(machine.things().get(load.thing()).mesh()), hold.way()));
                 }
+            }
+        }
+        return far;
+    }
+
+    /** How far the farthest corner lies from the hinge of a part to which `way` leads. */
+    private static float reach(List<Face> mesh, Matrix4f way) {
+        float far = 0;
+        for (Face face : mesh) {
+            for (int k = 0; k < 12; k += 3) {
+                far = Math.max(far, way.transformPosition(new Vector3f(face.at[k], face.at[k + 1], face.at[k + 2])).length());
             }
         }
         return far;
