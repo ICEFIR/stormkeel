@@ -149,6 +149,14 @@ def behind(x: float, z: float) -> list[tuple[int, int]]:
     return out
 
 
+def stand(x: float, z: float) -> tuple[int, int]:
+    """The hidden block of the wall in which the foot of the machine stands, clear of both axles, which end on whole blocks."""
+    clear = lambda i, k: all(max(i - x - p["at"][0], x + p["at"][0] - i - 1, k - z - p["at"][1], z + p["at"][1] - k - 1) >= AXLE * PIXEL for p in places())
+    if not (free := [c for c in behind(x, z) if clear(*c)]):
+        raise ValueError(f"cog bay: with the large wheel at {(x, z)} its bearing hides no block of the wall beside the axle; stand it nearer the middle of a block")
+    return free[0]
+
+
 # --- Drawings ----------------------------------------------------------------------------------------------
 
 def _plane(blocks: int, fine: int) -> tuple[np.ndarray, np.ndarray]:

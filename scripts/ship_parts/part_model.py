@@ -414,7 +414,7 @@ def _followers(geared: Mapping[str, tuple[str, float | Sequence[tuple[float, flo
         if corners is None:
             if not np.isfinite(how):
                 raise ValueError(f"{k} follows {leader} by {how}, which is no number")
-            said = round(float(how) * long[k] / long[leader], 6)
+            said = round(float(how) * long[k] / long[leader], 12)      # over many turns fewer digits add up, and a loop of 9 and 14 teeth would not close
         else:
             if corners.ndim != 2 or corners.shape[1] != 2 or len(corners) < 2 or not np.isfinite(corners).all() or (np.diff(corners[:, 0]) <= 0).any():
                 raise ValueError(f"{k} follows {leader} by a list that is not at least two corners with rising values")
