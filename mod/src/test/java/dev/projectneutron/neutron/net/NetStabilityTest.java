@@ -142,7 +142,6 @@ class NetStabilityTest {
         NeutronBattleSnapshotPayload snap = new NeutronBattleSnapshotPayload(
             888L,
             true,
-            List.of(new NeutronBattleSnapshotPayload.ShieldDomeDto(42L, 10.5f, 120.0f, -5.5f, 7.5f, 2, 0.85f)),
             List.of(new NeutronBattleSnapshotPayload.DrydockHoloDto(42L, 10.5f, 118.0f, -5.5f, 0.60f, 1))
         );
         FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
@@ -151,8 +150,6 @@ class NetStabilityTest {
 
         assertEquals(888L, decoded.serverTick());
         assertTrue(decoded.replaceExisting());
-        assertEquals(1, decoded.shieldDomes().size());
-        assertEquals(2, decoded.shieldDomes().get(0).shieldType());
         assertEquals(1, decoded.drydockHolos().size());
         assertEquals(1, decoded.drydockHolos().get(0).empireStyle());
 

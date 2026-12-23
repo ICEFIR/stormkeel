@@ -18,17 +18,23 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
+import org.joml.AxisAngle4d;
+import org.joml.Quaterniond;
+import org.joml.Vector3d;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -196,6 +202,148 @@ public final class SubLevelAdapter {
         }
         Pose3dc pose = subLevel instanceof ClientSubLevelAccess client ? client.renderPose() : subLevel.logicalPose();
         return pose.transformPosition(toPlotPos(subLevel, localPos));
+    }
+
+    /** Local point of a world position, at the current physics pose. Null when the sub-level is no longer loaded. */
+    public static @Nullable Vec3 toLocalPos(ServerLevel level, long subLevelId, Vec3 worldPos) {
+        if (subLevelId == MAIN_WORLD_SUBLEVEL_ID) {
+            return worldPos;
+        }
+        SubLevel subLevel = resolve(level, subLevelId);
+        return subLevel == null ? null : subLevel.logicalPose().transformPositionInverse(worldPos).subtract(Vec3.atLowerCornerOf(subLevel.getPlot().getCenterBlock()));
+    }
+
+    /**
+     * One ship over the tick that begins: it goes on moving and turning as in the tick before. Its own turning point moves
+     * straight on and everything else turns about it, so a point on the axis is not swung about. Terrain rests.
+     */
+    public static final class Motion {
+        /** So far may a straight piece be from the arc it stands for, in blocks. */
+        private static final double PIECE_ERROR = 0.01;
+        private static final int MAX_PIECES = 64;
+        private static final Motion REST = new Motion(null, null, Vec3.ZERO);
+
+        private final @Nullable Pose3dc now;
+        private final Vec3 plot;
+        private final Vector3d pivot = new Vector3d();
+        private final Vector3d drift = new Vector3d();
+        private final Vector3d axis = new Vector3d(0.0, 1.0, 0.0);
+        private final double angle;
+
+        Motion(@Nullable Pose3dc now, @Nullable Pose3dc before, Vec3 plot) {
+            this.now = now;
+            this.plot = plot;
+            if (now == null) {
+                angle = 0.0;
+                return;
+            }
+            now.transformPosition(now.rotationPoint(), pivot);
+            before.transformPosition(now.rotationPoint(), drift).sub(pivot).negate();
+            AxisAngle4d turn = new AxisAngle4d(now.orientation().mul(before.orientation().invert(new Quaterniond()), new Quaterniond()).normalize());
+            // The short way round.
+            boolean far = turn.angle > Math.PI;
+            angle = far ? 2.0 * Math.PI - turn.angle : turn.angle;
+            axis.set(turn.x, turn.y, turn.z).mul(far ? -1.0 : 1.0);
+        }
+
+        /** Where a point of the ship is in the world, from the beginning of the tick (0) to its end (1). */
+        public Vec3 worldAt(Vec3 local, double time) {
+            if (now == null) {
+                return local;
+            }
+            Vec3 start = now.transformPosition(local.add(plot));
+            Vector3d arm = new Vector3d(start.x, start.y, start.z).sub(pivot);
+            arm.rotateAxis(angle * time, axis.x, axis.y, axis.z).add(pivot).fma(time, drift);
+            return new Vec3(arm.x, arm.y, arm.z);
+        }
+
+        /** Which point of the ship is at this place in the world at that time. */
+        public Vec3 localAt(Vec3 world, double time) {
+            if (now == null) {
+                return world;
+            }
+            Vector3d arm = new Vector3d(world.x, world.y, world.z).sub(pivot).fma(-time, drift);
+            arm.rotateAxis(-angle * time, axis.x, axis.y, axis.z).add(pivot);
+            return now.transformPositionInverse(new Vec3(arm.x, arm.y, arm.z)).subtract(plot);
+        }
+
+        /** Into how many straight pieces the way of this point is cut: one, unless it swings about the axis. */
+        public int pieces(Vec3 local) {
+            if (angle == 0.0) {
+                return 1;
+            }
+            Vec3 start = now.transformPosition(local.add(plot));
+            double arm = new Vector3d(start.x, start.y, start.z).sub(pivot).cross(axis).length();
+            return Math.clamp((int) Math.ceil(angle * Math.sqrt(arm / (8.0 * PIECE_ERROR))), 1, MAX_PIECES);
+        }
+
+        /** So far at most is a straight way in the world from a straight way in the eyes of the ship. */
+        public double bulge(Vec3 start, Vec3 end) {
+            if (angle == 0.0) {
+                return 0.0;
+            }
+            double far = Math.max(pivot.distance(start.x, start.y, start.z), pivot.distance(end.x, end.y, end.z)) + drift.length();
+            return angle * angle / 8.0 * far + angle * start.distanceTo(end) / 2.0;
+        }
+    }
+
+    /** Null if the ship is not loaded. */
+    public static @Nullable Motion motionOf(ServerLevel level, long subLevelId) {
+        if (subLevelId == MAIN_WORLD_SUBLEVEL_ID) {
+            return Motion.REST;
+        }
+        SubLevel subLevel = resolve(level, subLevelId);
+        return subLevel == null ? null : new Motion(subLevel.logicalPose(), subLevel.lastPose(), Vec3.atLowerCornerOf(subLevel.getPlot().getCenterBlock()));
+    }
+
+    /** Where a position in the level is in the world: on a ship if it lies in the ship's plot, else where it says. */
+    public static Vec3 outOfPlot(ServerLevel level, Vec3 levelPos) {
+        return SableCompanion.INSTANCE.projectOutOfSubLevel(level, levelPos);
+    }
+
+    /**
+     * How far something can fly from one place in the world to another before a block stops it: one of the terrain, or of a
+     * ship, whose place Minecraft gives in its plot.
+     */
+    public static double freeWay(ServerLevel level, Entity flying, Vec3 from, Vec3 to) {
+        HitResult hit = level.clip(new ClipContext(from, to, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, flying));
+        return hit.getType() == HitResult.Type.MISS ? from.distanceTo(to) : wayTo(level, from, hit);
+    }
+
+    /** How far from there a block was hit, wherever the block belongs. */
+    public static double wayTo(ServerLevel level, Vec3 from, HitResult block) {
+        return outOfPlot(level, block.getLocation()).distanceTo(outOfPlot(level, from));
+    }
+
+    /**
+     * Where many positions of a level are in the world, such as all blocks of one explosion. Only for use at once, as ships
+     * move: it remembers the ship of the position before, so that a crowd of blocks costs one search and not one each.
+     */
+    public static final class Places {
+        /** Plots lie about 20 million blocks out, so what is this near to a place in the world is in the world too. */
+        private static final double SAME_WORLD = 1024.0;
+
+        private final ServerLevel level;
+        private final Vec3 near;
+        private @Nullable SubLevel last;
+
+        /** @param near a place in the world, not in a plot */
+        public Places(ServerLevel level, Vec3 near) {
+            this.level = level;
+            this.near = near;
+        }
+
+        /** Whether this position is surely not in a plot, so that it is where it says. */
+        public boolean isInWorld(double x, double z) {
+            return Math.abs(x - near.x) < SAME_WORLD && Math.abs(z - near.z) < SAME_WORLD;
+        }
+
+        public Vec3 outOfPlot(Vec3 levelPos) {
+            if (last == null || !last.getPlot().contains(levelPos)) {
+                last = SableCompanion.INSTANCE.getContaining(level, levelPos) instanceof SubLevel subLevel ? subLevel : null;
+            }
+            return last == null ? levelPos : last.logicalPose().transformPosition(levelPos);
+        }
     }
 
     /**
