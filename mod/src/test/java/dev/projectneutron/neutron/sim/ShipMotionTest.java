@@ -59,6 +59,19 @@ final class ShipMotionTest {
         assertTrue(tightest > 0.5, "it says far too much: at best " + tightest);
     }
 
+    /** The shields around the muzzle of a gun must fit into what its shell may look at, however the ship is whirled round. */
+    @Test
+    void aWhirlingShipCostsNoMoreThanItMay() {
+        ShipPose still = new ShipPose(Vec3.ZERO, new Quaterniond(), MIDDLE);
+        ShipMotion whirls = new ShipMotion(still, new ShipPose(Vec3.ZERO, new Quaterniond().rotateY(Math.PI * 0.999), MIDDLE));
+        Vec3 point = MIDDLE.add(120.0, 0.0, 0.0);
+        int pieces = whirls.pieces(point);
+        assertEquals(ShipMotion.MOST_PIECES, pieces);
+        assertTrue(3 * FlightCommands.forShield(pieces + 1) <= 512, "three shields at one place");
+        Vec3 straight = whirls.worldAt(point, 0.0).lerp(whirls.worldAt(point, 1.0 / pieces), 0.5);
+        assertTrue(straight.distanceTo(whirls.worldAt(point, 0.5 / pieces)) < 0.04);
+    }
+
     @Test
     void whatOnlySpinsIsOnePieceAndTheGroundRests() {
         ShipPose still = new ShipPose(Vec3.ZERO, new Quaterniond(), MIDDLE);

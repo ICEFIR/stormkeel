@@ -111,7 +111,7 @@ final class ShieldDomes {
             Dome dome = shown.dome;
             Vec3 middle = inWorld(level, dome, 0, 0, 0);
             double reach = 1.2 * dome.radius(); // its tiles drop when it fails
-            if (middle == null || !middle.closerThan(eye, NeutronShieldsPayload.SEEN_FROM + dome.radius()) || !event.getFrustum().isVisible(AABB.ofSize(middle, 2.0 * reach, 2.0 * reach, 2.0 * reach))) {
+            if (middle == null || !Ships.get().isTrueToSize(level, dome.subLevelId()) || !middle.closerThan(eye, NeutronShieldsPayload.SEEN_FROM + dome.radius()) || !event.getFrustum().isVisible(AABB.ofSize(middle, 2.0 * reach, 2.0 * reach, 2.0 * reach))) {
                 continue;
             }
             Vec3 x = inWorld(level, dome, 1, 0, 0);
@@ -126,7 +126,8 @@ final class ShieldDomes {
 
     /** So many blocks from the middle of the shield, along the axes of its ship. */
     static @Nullable Vec3 inWorld(@Nullable ClientLevel level, Dome dome, int x, int y, int z) {
-        return Ships.get().drawnAt(level, dome.subLevelId(), dome.middle().add(x, y, z));
+        Vec3 aboard = dome.middle().add(x, y, z);
+        return dome.subLevelId() == Ships.GROUND ? aboard : Ships.get().drawnAt(level, dome.subLevelId(), aboard);
     }
 
     /** @param x how the first axis of its ship lies in the world; `y` and `z` the others */

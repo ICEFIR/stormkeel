@@ -18,6 +18,12 @@ final class ShipMotion {
     static final ShipMotion REST = new ShipMotion(STILL, STILL);
     /** So far, in blocks, may the straight pieces of an arc be off it. */
     private static final double OFF_ARC = 0.01;
+    /**
+     * Never more pieces than this. Each costs two commands, and a shell can look at 512 in a tick: with more, a few shields that
+     * swing about one place would already be too many for it. Only a ship that is whirled round gets there. Off the axis by 120
+     * blocks and with half a turn in a tick the pieces are then off the arc by 0.04 blocks.
+     */
+    static final int MOST_PIECES = 64;
 
     private final ShipPose before;
     private final ShipPose now;
@@ -64,7 +70,7 @@ final class ShipMotion {
             return 1;
         }
         double fromAxis = onShip.subtract(now.pivot()).cross(axis).length();
-        return Math.max(1, (int) Math.ceil(angle * Math.sqrt(fromAxis / (8.0 * OFF_ARC))));
+        return Math.clamp((long) Math.ceil(angle * Math.sqrt(fromAxis / (8.0 * OFF_ARC))), 1, MOST_PIECES);
     }
 
     /**

@@ -121,6 +121,14 @@ public abstract class Ships {
 
     // --- Client ---
 
+    /**
+     * Whether a ship is drawn as large as its blocks are, in this frame. One that is not counts as not loaded on the server
+     * and its shields stop nothing, so none may be shown.
+     */
+    public boolean isTrueToSize(Level level, long ship) {
+        return true;
+    }
+
     /** Where a point aboard, counted as in {@link Spot}, is drawn in this frame; null if the ship is not there. */
     public abstract @Nullable Vec3 drawnAt(Level level, long ship, Vec3 aboard);
 
