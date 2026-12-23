@@ -145,15 +145,25 @@ def replace_file(path: Path, text: str) -> None:
 
 # --- worlds ---
 
-def attribute_bases(data: bytes) -> dict[int, tuple[str, float]]:
-    """Every attribute in a saved file (NBT, unpacked): where its base value stands, whose it is, and the value."""
-    found: dict[int, tuple[str, float]] = {}
+def own_gravity(data: bytes, player: tuple[str, ...]) -> tuple[int, float] | None:
+    """Where the base value of a saved player's gravity stands in a file (NBT, unpacked), and the value. `player` is the
+    way to the player from the root. What they ride or carry has attributes too, but lies on another way."""
     sizes = {1: 1, 2: 2, 3: 4, 4: 8, 5: 4, 6: 8}
-    number = lambda kind, at: struct.unpack_from(kind, data, at)[0]
-    text = lambda at: (data[at + 2:(end := at + 2 + number(">H", at))].decode(errors="replace"), end)
+    entry = (*player, "attributes", "[]")
+    found = None
 
-    def skip(kind: int, at: int) -> int:
+    def number(kind: str, at: int) -> float:
+        return struct.unpack_from(kind, data, at)[0]
+
+    def text(at: int) -> tuple[str, int]:
+        end = at + 2 + number(">H", at)
+        return data[at + 2:end].decode(errors="replace"), end
+
+    def skip(kind: int, at: int, way: tuple[str, ...]) -> int:
         """Reads one value and returns where the next begins."""
+        nonlocal found
+        if at > len(data):
+            raise ValueError("the file ends too early")
         if kind in sizes:
             return at + sizes[kind]
         if kind in (7, 11, 12):
@@ -161,12 +171,14 @@ def attribute_bases(data: bytes) -> dict[int, tuple[str, float]]:
         if kind == 8:
             return text(at)[1]
         if kind == 9:
-            inner, count, at = data[at], number(">i", at + 1), at + 5
+            inner, count, at = data[at], max(number(">i", at + 1), 0), at + 5
+            if inner in sizes:
+                return at + count * sizes[inner]
             for _ in range(count):
-                at = skip(inner, at)
+                at = skip(inner, at, (*way, "[]"))
             return at
         if kind != 10:
-            raise ValueError(f"no kind {kind} of value at {at}")
+            raise ValueError(f"no kind {kind} of value")
         name = base = None
         while inner := data[at]:
             key, at = text(at + 1)
@@ -174,29 +186,29 @@ def attribute_bases(data: bytes) -> dict[int, tuple[str, float]]:
                 name = text(at)[0]
             elif (inner, key) == (6, "base"):
                 base = at
-            at = skip(inner, at)
-        if name and base:
-            found[base] = name, number(">d", base)
+            at = skip(inner, at, (*way, key))
+        if way == entry and name == "minecraft:generic.gravity" and base is not None:
+            found = base, number(">d", base)
         return at + 1
 
     if data[:1] == b"\x0a":
-        skip(10, text(1)[1])
+        skip(10, text(1)[1], ())
     return found
 
 
 def restore_gravity(folder: Path) -> None:
-    """A tour that hovers saves its player without gravity, and every later walk in a copy of that world sticks."""
-    for file in sorted([*folder.rglob("level.dat"), *folder.rglob("playerdata/*.dat")]):
+    """A tour that hovers saves its player with gravity 0, and every later walk in a copy of that world sticks."""
+    players = [(file, ("Data", "Player")) for file in folder.rglob("level.dat")] + [(file, ()) for file in folder.rglob("playerdata/*.dat")]
+    for file, player in sorted(players):
         try:
             data = bytearray(gzip.decompress(file.read_bytes()))
-            wrong = {at: value for at, (name, value) in attribute_bases(data).items() if name.endswith("generic.gravity") and value != GRAVITY}
-        except (OSError, EOFError, ValueError, IndexError, struct.error, zlib.error):
+            gravity = own_gravity(data, player)
+        except (OSError, EOFError, ValueError, IndexError, RecursionError, struct.error, zlib.error):
             continue  # the game says better than we could what is wrong with a world
-        for at in wrong:
-            struct.pack_into(">d", data, at, GRAVITY)
-        if wrong:
+        if gravity and gravity[1] == 0:  # any other value was somebody's wish
+            struct.pack_into(">d", data, gravity[0], GRAVITY)
             file.write_bytes(gzip.compress(data))
-            print(f"minecraft-copy: gravity of the saved player was {', '.join(f'{v:g}' for v in wrong.values())}, now {GRAVITY}: {file.relative_to(folder)}", flush=True)
+            print(f"minecraft-copy: gravity of the saved player was 0, now {GRAVITY}: {file.relative_to(folder)}", flush=True)
 
 
 def compile_mod(project: Path, run: str, gradle_args: list[str], lock: int) -> None:

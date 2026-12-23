@@ -302,30 +302,49 @@ class MinecraftCopyTest(unittest.TestCase):
         self.assertEqual(outside.read_text(), "motd=x")
         self.assertEqual(sorted(p.name for p in prepared.iterdir()), ["server.properties", "world"])
 
-    def test_a_saved_player_without_gravity_gets_it_back_in_the_copy_only(self) -> None:
+    def test_only_a_saved_players_own_missing_gravity_is_given_back(self) -> None:
         text = lambda s: struct.pack(">H", len(s)) + s.encode()
-        def world(gravity: float) -> bytes:
-            entry = lambda name, base: b"\x08" + text("id") + text(name) + b"\x0b" + text("modifiers") + struct.pack(">3i", 2, 6, 6) + b"\x06" + text("base") + struct.pack(">d", base) + b"\0"
-            attributes = b"\x09" + text("attributes") + b"\x0a" + struct.pack(">i", 2) + entry("minecraft:generic.movement_speed", 0) + entry("minecraft:generic.gravity", gravity)
-            return b"\x0a" + text("") + b"\x0a" + text("Player") + attributes + b"\x01" + text("OnGround") + b"\1" + b"\0\0"
+        holds = lambda name, *inside: b"\x0a" + text(name) + b"".join(inside) + b"\0"
+        entry = lambda name, base: b"\x08" + text("id") + text(name) + b"\x0b" + text("modifiers") + struct.pack(">3i", 2, 6, 6) + b"\x06" + text("base") + struct.pack(">d", base) + b"\0"
+        attributes = lambda *all_: b"\x09" + text("attributes") + b"\x0a" + struct.pack(">i", len(all_)) + b"".join(entry(*a) for a in all_)
+        own = "minecraft:generic.gravity"
+
+        def player(gravity: float) -> list[bytes]:
+            ridden = holds("RootVehicle", holds("Entity", attributes((own, 0))))
+            return [ridden, attributes(("minecraft:generic.movement_speed", 0), ("custom:generic.gravity", 0), (own, gravity)), b"\x01" + text("OnGround") + b"\1"]
+
+        level = lambda gravity: holds("", holds("Data", b"\x08" + text("LevelName") + text("x"), holds("Player", *player(gravity))))
+        alone = lambda gravity: holds("", *player(gravity))
+        deep = b"\x0a" + text("") + (b"\x0a" + text("a")) * 5000
+        cases = {  # file: as prepared, as it must be in the copy
+            "saves/hovers/level.dat": (level(0), level(0.08)),
+            "saves/hovers/playerdata/one.dat": (alone(0), alone(0.08)),
+            "saves/walks/level.dat": (level(0.08), None),
+            "saves/moon/level.dat": (level(0.02), None),
+            "saves/moon/playerdata/one.dat": (alone(-0.01), None),
+            "saves/nobody/level.dat": (holds("", holds("Data", holds("Other", attributes((own, 0))), attributes((own, 0)))), None),
+            "saves/nobody/playerdata/one.dat": (holds("", holds("Data", holds("Player", attributes((own, 0))))), None),
+            "saves/broken/level.dat": (deep, None),
+            "saves/broken/playerdata/one.dat": (alone(0)[:-40], None),
+            "saves/broken/playerdata/two.dat": (b"\x0a" + text("") + b"\x09" + text("l") + b"\x01" + struct.pack(">i", 2**31 - 1), None),
+        }
         prepared = self.tmp / "prepared"
-        for name, gravity in (("hovers", 0), ("walks", 0.08)):
-            (prepared / f"saves/{name}/playerdata").mkdir(parents=True)
-            for file in ("level.dat", "playerdata/one.dat"):
-                (prepared / f"saves/{name}" / file).write_bytes(gzip.compress(world(gravity), mtime=1))
-        before = {f: f.read_bytes() for f in prepared.rglob("*.dat")}
-        game = subprocess.Popen([sys.executable, self.root / "scripts/minecraft_copy.py", "server", "--from", str(prepared)], env=self.env | {"MINECRAFT_PORT": P[1]}, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        for file, (before, _) in cases.items():
+            (prepared / file).parent.mkdir(parents=True, exist_ok=True)
+            (prepared / file).write_bytes(gzip.compress(before, mtime=1))
+        packed = {file: (prepared / file).read_bytes() for file in cases}
+        game = subprocess.Popen([sys.executable, self.root / "scripts/minecraft_copy.py", "server", "--from", str(prepared)], env=self.env | {"MINECRAFT_PORT": P[1]},
+                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
         self.addCleanup(game.stdout.close)
         self.started.append(game)
         self.said(self.folder(P[1]), game)
-        told = [game.stdout.readline() for _ in range(3)]
-        self.assertEqual(2, sum("gravity of the saved player was 0, now 0.08" in line and "saves/hovers" in line for line in told), told)
-        for file in before:
-            copied = (self.folder(P[1]) / file.relative_to(prepared)).read_bytes()
-            self.assertEqual(world(0.08), gzip.decompress(copied))
-            if "walks" in file.parts:
-                self.assertEqual(before[file], copied)
-        self.assertEqual(before, {f: f.read_bytes() for f in before})
+        changed = {file for file, (_, after) in cases.items() if after}
+        self.assertEqual({f"minecraft-copy: gravity of the saved player was 0, now 0.08: {file}\n" for file in changed}, {game.stdout.readline() for _ in changed})
+        self.assertIn(" on port ", game.stdout.readline())  # and nothing more was said
+        for file, (_, after) in cases.items():
+            copied = (self.folder(P[1]) / file).read_bytes()
+            self.assertEqual(after, gzip.decompress(copied), file) if after else self.assertEqual(packed[file], copied, file)
+            self.assertEqual(packed[file], (prepared / file).read_bytes(), file)
 
     def test_the_lasting_folder_is_kept_used_by_one_and_links_are_not_followed(self) -> None:
         run, outside = self.mod / "run", self.tmp / "outside.txt"
