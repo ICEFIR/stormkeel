@@ -50,9 +50,11 @@ public final class NeutronGameTests {
         event.register(NeutronGameTests.class);
         event.register(SubLevelGameTests.class);
         event.register(BuildingBlockGameTests.class);
+        event.register(StillWaterGameTests.class);
         event.register(ModuleGameTests.class);
         event.register(MachineMovesGameTests.class);
         event.register(PlateGameTests.class);
+        event.register(ShipSaveGameTests.class);
     }
 
     @GameTest(template = "empty")

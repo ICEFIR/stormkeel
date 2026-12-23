@@ -1,0 +1,34 @@
+{
+  "variants": {
+    "axis=x,look=plain": {
+      "model": "neutron:block/still_water_plain"
+    },
+    "axis=z,look=plain": {
+      "model": "neutron:block/still_water_plain"
+    },
+    "axis=x,look=faint": {
+      "model": "neutron:block/still_water_faint"
+    },
+    "axis=z,look=faint": {
+      "model": "neutron:block/still_water_faint"
+    },
+    "axis=x,look=glimmer": {
+      "model": "neutron:block/still_water_glimmer"
+    },
+    "axis=z,look=glimmer": {
+      "model": "neutron:block/still_water_glimmer"
+    },
+    "axis=x,look=bright": {
+      "model": "neutron:block/still_water_bright"
+    },
+    "axis=z,look=bright": {
+      "model": "neutron:block/still_water_bright"
+    },
+    "axis=x,look=gold": {
+      "model": "neutron:block/still_water_gold"
+    },
+    "axis=z,look=gold": {
+      "model": "neutron:block/still_water_gold"
+    }
+  }
+}

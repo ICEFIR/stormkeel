@@ -128,6 +128,7 @@ KINDS: dict[str, Kind] = {
 _WHITE, _DUSK, _GOLD, _CRYSTAL = (f"neutron:{name}" for name in ("white_ceramic", "dusk_plate", "gold_trim", "crystal_panel"))
 _CLEAR = "neutron:faeglass"
 _PANE, _LAMP = Kind("sapphire", _CRYSTAL, f"{_CRYSTAL}_slab", half=f"{_CRYSTAL}_upright_slab"), Kind("lamp", "neutron:blossom_lamp")
+PONDS = {f"pond_{look}": look for look in ("plain", "faint", "glimmer", "bright", "gold")}   # still water, and how much light lies on it: drawn as cubes, but nothing stands on it or holds to it
 ILORA_KINDS: dict[str, Kind] = {  # the fae fleet
     "white": Kind("ivory", _WHITE, f"{_WHITE}_slab", f"{_WHITE}_stairs", f"{_WHITE}_wall", half=f"{_WHITE}_upright_slab", steep=f"{_WHITE}_steep_slope", shallow=f"{_WHITE}_shallow_slope"),
     "quartz": Kind("ivory_hi", "minecraft:smooth_quartz", "minecraft:smooth_quartz_slab", "minecraft:smooth_quartz_stairs"),
@@ -147,6 +148,7 @@ ILORA_KINDS: dict[str, Kind] = {  # the fae fleet
     **{f"blade_{part}{end}": Kind("sapphire_hot", other=f"neutron:crystal_blade[facing=?,part={part},turned={str(bool(end)).lower()}]") for part in BLADE for end in ("", "_turned")},   # leans to its facing, or to an eighth of a turn right of it
     **{f"spire_{part}": Kind("ivory", other=f"neutron:crystal_spire[part={part}]") for part in ("base", "shaft", "tip")},
     **{f"hinge_{part}": Kind("gold", other=f"neutron:petal_hinge[axis=?,part={part}]") for part in ("axle", "drum")},
+    **{name: Kind("sapphire", f"neutron:still_water[axis=?,look={look}]") for name, look in PONDS.items()},
     "collector": _PANE, "collector_lamp": _LAMP,
     "drive": _PANE, "drive_lamp": _LAMP,
 }
@@ -192,6 +194,10 @@ def reaches(b: Block) -> str:
 def _thin(b: Block) -> bool:
     """Whether a block is a thin pane of glass."""
     return b.shape == "own" and b.id.partition("[")[0].endswith("_pane")
+
+
+def _whole(b: Block) -> bool:
+    return b.shape == "cube" and b.kind not in PONDS
 
 
 CLEAR = {"amberglass", "clearglass", "faeglass"}   # whole blocks one sees through: what stands behind them is drawn
@@ -317,8 +323,8 @@ class Blocks:
         return {c: real(_state(b, self.links(c))) for c, b in self.cells.items() if b is not AIR}
 
     def solid(self, cell: Cell) -> bool:
-        """Whether a whole block stands there."""
-        return self.cells.get(cell, AIR).shape == "cube"
+        """Whether a whole block stands there; a pond is none."""
+        return _whole(self.cells.get(cell, AIR))
 
     def bears(self, cell: Cell, below: bool = False) -> bool:
         """Whether a block has a whole face on top, or `below`, on which something can stand or from which it can hang."""
@@ -352,7 +358,7 @@ class Blocks:
                 cubes.setdefault(key, []).append(cell)
                 for step, corners in _FACES:
                     beside = (cell[0] + step[0], cell[1] + step[1], cell[2] + step[2])
-                    if (not self.solid(beside) or states[beside] in clear and states[beside] != states[cell]
+                    if (self._at(beside).shape != "cube" or states[beside] in clear and states[beside] != states[cell]
                             or self.cells[beside].kind in CLEAR and b.kind not in CLEAR):
                         faces.setdefault(key, []).append(corners + cell)
             elif b.kind in FITTED:
@@ -439,12 +445,12 @@ class Blocks:
             return not bend.startswith("outer") and back == 0 or bend == "inner_left" and back == 3 or bend == "inner_right" and back == 1
         if b.shape in ("half", "slope"):
             return back == 0
-        return b.shape == "cube" or b.kind in ("door", "door_dk", "shutter") and back == 0
+        return _whole(b) or b.kind in ("door", "door_dk", "shutter") and back == 0
 
     def firm(self, cell: Cell, f: int) -> bool:
         """Whether something can be fixed to side f of a block: it fills part of that side, joined to its neighbours as it is. Lava holds nothing."""
         b = self._at(cell)
-        if b is AIR or b.kind in LOOKS or b.shape == "diagonal":
+        if b is AIR or b.kind in LOOKS or b.kind in PONDS or b.shape == "diagonal":
             return False
         if b.shape == "cube":
             return True
@@ -462,7 +468,7 @@ class Blocks:
         if b is AIR:
             return False
         if b.shape in ("cube", "slab", "stairs", "corner"):
-            return b.shape == "cube" or not b.top
+            return _whole(b) or b.shape != "cube" and not b.top
         if b.shape == "slope":   # the lowest of its four steps ends short of its open side
             return not b.top and f != b.facing
         if b.shape == "wall" or reaches(b):

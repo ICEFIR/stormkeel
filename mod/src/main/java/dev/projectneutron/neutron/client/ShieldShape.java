@@ -12,13 +12,11 @@ import java.util.Map;
 
 /**
  * What a shield is made of: plates, each a small picture of light in pixels. Places are measured from the middle in radii.
+ * How it looks and moves stands in `ShieldStyle`.
  *
- * @param tile  light of a surface at rest, `rim` more of it where it is seen from the side
- * @param edge  light of a pattern's lines at rest, `rune` of its signs
- * @param plate how much of a hit the whole plate takes on, 0 if only the struck place lights up
- * @param paint the colours of tile, edge and rune; null: the colour of the crystal
+ * @param number always the same for the same pieces
  */
-record ShieldShape(List<Plate> plates, float tile, float rim, float edge, float rune, float plate, float turnsPerSecond, float @Nullable [][] paint) {
+record ShieldShape(int number, List<Plate> plates) {
     enum Kind { TILE, EDGE, RUNE }
 
     /** One flat piece, the corners in order as seen from outside. `out` stands upright on it. */
@@ -39,20 +37,21 @@ record ShieldShape(List<Plate> plates, float tile, float rim, float edge, float 
      * @param far   made of fewer pieces, for one that is small on the screen
      */
     static ShieldShape of(ShieldPeople people, int tiles, boolean far) {
-        return MADE.computeIfAbsent(people.ordinal() << 8 | (people == ShieldPeople.PLAIN ? tiles : far ? 1 : 0), key -> switch (people) {
+        int number = people.ordinal() << 8 | (people == ShieldPeople.PLAIN ? tiles : far ? 0 : 1);
+        return MADE.computeIfAbsent(number, key -> new ShieldShape(key, switch (people) {
             case PLAIN -> plain(tiles);
             case FAE -> petals(far);
             case HUMAN -> rings(far);
             case DWARF -> wall(far);
-        });
+        }));
     }
 
     // --- Plain: the six sides of a cube, blown up, so that the tiles are nearly squares of one size ---
 
-    private static ShieldShape plain(int perSide) {
+    private static List<Plate> plain(int perSide) {
         Builder all = new Builder();
         ball(all, perSide, 1);
-        return new ShieldShape(all.plates, 0.012f, 0.13f, 0, 0, 0, 0, null);
+        return all.plates;
     }
 
     private static void ball(Builder all, int perSide, float radius) {
@@ -86,7 +85,7 @@ record ShieldShape(List<Plate> plates, float tile, float rim, float edge, float 
 
     // --- Fae: eight petals of glass above and eight below, closed like a bud ---
 
-    private static ShieldShape petals(boolean far) {
+    private static List<Plate> petals(boolean far) {
         Builder all = new Builder();
         int wide = 13;
         int tall = 15;
@@ -109,13 +108,12 @@ record ShieldShape(List<Plate> plates, float tile, float rim, float edge, float 
                 return above ? place(lon + side, lat, out) : place(lon - side, -lat, out);
             });
         }
-        return new ShieldShape(all.plates, 0.004f, 0.1f, 0.07f, 0, 0.35f, 0,
-            new float[][] {{1.0f, 0.76f, 0.86f}, {1.0f, 0.95f, 0.94f}, {1.0f, 1.0f, 1.0f}});
+        return all.plates;
     }
 
     // --- Humans: three brass rings of an old astrolabe that turn inside each other. The ball between them shows only where it is hit. ---
 
-    private static ShieldShape rings(boolean far) {
+    private static List<Plate> rings(boolean far) {
         Builder all = new Builder();
         ball(all, far ? 5 : 10, 0.99f);
         int pieces = far ? 24 : 48;
@@ -140,8 +138,7 @@ record ShieldShape(List<Plate> plates, float tile, float rim, float edge, float 
                 }
             }
         }
-        return new ShieldShape(all.plates, 0, 0.035f, 0.075f, 0.16f, 0, 0.02f,
-            new float[][] {{1.0f, 0.86f, 0.6f}, {0.92f, 0.62f, 0.24f}, {1.0f, 0.9f, 0.55f}});
+        return all.plates;
     }
 
     private static Vector3f onRing(Vector3f one, Vector3f two, Vector3f across, double angle, float radius, float beside) {
@@ -150,7 +147,7 @@ record ShieldShape(List<Plate> plates, float tile, float rim, float edge, float 
 
     // --- Dwarves: eight tall shields that overlap, with a lid of six above and below, a rune on each ---
 
-    private static ShieldShape wall(boolean far) {
+    private static List<Plate> wall(boolean far) {
         Builder all = new Builder();
         boolean[][] in = new boolean[18][13];
         for (int y = 0; y < 18; y++) {
@@ -181,8 +178,7 @@ record ShieldShape(List<Plate> plates, float tile, float rim, float edge, float 
                 return place(lon + up * Math.PI / 2, 0, out * 0.52).mul(2 * u - 1).add(place(lon, 0, out)).add(0, up * (0.6f + 0.36f * v), 0);
             });
         }
-        return new ShieldShape(all.plates, 0.006f, 0.06f, 0.07f, 0.07f, 0.6f, 0,
-            new float[][] {{0.85f, 0.42f, 0.14f}, {1.0f, 0.62f, 0.24f}, {1.0f, 0.86f, 0.36f}});
+        return all.plates;
     }
 
     // --- How plates are made ---

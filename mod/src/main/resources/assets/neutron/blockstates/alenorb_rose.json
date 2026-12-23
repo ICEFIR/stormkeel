@@ -1,0 +1,21 @@
+{
+  "variants": {
+    "": [
+      {
+        "model": "neutron:block/alenorb_rose"
+      },
+      {
+        "model": "neutron:block/alenorb_rose",
+        "y": 90
+      },
+      {
+        "model": "neutron:block/alenorb_rose",
+        "y": 180
+      },
+      {
+        "model": "neutron:block/alenorb_rose",
+        "y": 270
+      }
+    ]
+  }
+}

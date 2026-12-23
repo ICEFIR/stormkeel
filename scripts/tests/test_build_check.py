@@ -509,6 +509,10 @@ class BuildCheck(unittest.TestCase):
             self.assertTrue(check(ship(*tub(state), moving=[])).faults[FLUID], state)
         self.one(ship(*[b for b in tub(IRON) if b[0] != (-1, 0, 0)], moving=[]), FLUID)
         self.one(ship(*[b for b in tub(IRON) if b[0] != (-1, 1, 1)], moving=[]), FLUID)
+        pond = [((-1, 0, 1), "neutron:still_water[axis=z,look=bright]"), ((-2, 0, 1), "neutron:still_water[axis=x,look=faint]"), ((-3, 0, 1), IRON), ((-2, -1, 1), IRON), ((-2, 1, 1), IRON), ((-2, -1, 0), IRON), ((-3, 0, 0), IRON)]
+        pool = [b for b in tub(IRON) if b[1] != LAVA and b[0] != (-2, 0, 1)] + pond   # a pond of two looks
+        self.assertTrue(check(ship(*pool, moving=[])).ok, check(ship(*pool, moving=[])).text())
+        self.one(ship(*[b for b in pool if b[0] != (-2, 1, 1)], moving=[]), FLUID)
 
     def test_what_no_block_accounts_for_and_the_limit(self) -> None:
         m = BlockMesh()
@@ -548,7 +552,7 @@ class BuildCheck(unittest.TestCase):
                 for side in (0, 1):
                     end = lambda a: bool((np.abs(a[:, axis, side] - 16 * side) < 1e-6).any())
                     self.assertEqual(end(drawn), end(filled), (state, axis, side))
-        self.assertEqual({"solid", "partial", "needs support"}, set(seen))   # no fluid: our forge lava is a block
+        self.assertEqual({"solid", "partial", "needs support", "fluid"}, set(seen))   # the fluid is the pond: our forge lava is a block
 
     def test_the_structure_file_holds_every_block_with_its_full_state(self) -> None:
         raw = gzip.decompress(structure(ship(((0, 0, 1), "minecraft:spruce_slab"))))

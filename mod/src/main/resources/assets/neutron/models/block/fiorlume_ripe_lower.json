@@ -1,0 +1,26 @@
+{
+  "parent": "minecraft:block/block",
+  "render_type": "minecraft:cutout",
+  "ambientocclusion": false,
+  "textures": {
+    "stem": "neutron:block/fae_flora_stem",
+    "gold": "neutron:block/fae_flora_gold",
+    "calyx": "neutron:block/fae_flora_calyx",
+    "gem": "neutron:block/fae_flora_gem",
+    "particle": "neutron:block/fae_flora_gold"
+  },
+  "elements": [
+    {"from": [4, 0, 4], "to": [12, 1, 12], "faces": {"down": {"uv": [4, 0, 12, 8], "texture": "#stem", "cullface": "down"}, "up": {"uv": [4, 0, 12, 8], "texture": "#stem"}, "north": {"uv": [4, 0, 12, 1], "texture": "#stem"}, "south": {"uv": [4, 0, 12, 1], "texture": "#stem"}, "west": {"uv": [4, 0, 12, 1], "texture": "#stem"}, "east": {"uv": [4, 0, 12, 1], "texture": "#stem"}}},
+    {"from": [6, 1, 6], "to": [10, 4, 10], "faces": {"north": {"uv": [6, 0, 10, 3], "texture": "#stem"}, "south": {"uv": [6, 0, 10, 3], "texture": "#stem"}, "west": {"uv": [6, 0, 10, 3], "texture": "#stem"}, "east": {"uv": [6, 0, 10, 3], "texture": "#stem"}}},
+    {"from": [5, 4, 5], "to": [11, 5, 11], "faces": {"down": {"uv": [5, 0, 11, 6], "texture": "#gold"}, "north": {"uv": [5, 0, 11, 1], "texture": "#gold"}, "south": {"uv": [5, 0, 11, 1], "texture": "#gold"}, "west": {"uv": [5, 0, 11, 1], "texture": "#gold"}, "east": {"uv": [5, 0, 11, 1], "texture": "#gold"}}},
+    {"from": [1.0, 4, 4.4], "to": [15.0, 17, 4.6], "faces": {"north": {"uv": [1, 0, 15, 13], "texture": "#calyx"}, "south": {"uv": [15, 0, 1, 13], "texture": "#calyx"}}, "shade": false, "rotation": {"axis": "x", "angle": -22.5, "origin": [8, 4, 4.5]}},
+    {"from": [11.4, 4, 1.0], "to": [11.6, 17, 15.0], "faces": {"east": {"uv": [1, 0, 15, 13], "texture": "#calyx"}, "west": {"uv": [15, 0, 1, 13], "texture": "#calyx"}}, "shade": false, "rotation": {"axis": "z", "angle": -22.5, "origin": [11.5, 4, 8]}},
+    {"from": [1.0, 4, 11.4], "to": [15.0, 17, 11.6], "faces": {"south": {"uv": [1, 0, 15, 13], "texture": "#calyx"}, "north": {"uv": [15, 0, 1, 13], "texture": "#calyx"}}, "shade": false, "rotation": {"axis": "x", "angle": 22.5, "origin": [8, 4, 11.5]}},
+    {"from": [4.4, 4, 1.0], "to": [4.6, 17, 15.0], "faces": {"west": {"uv": [1, 0, 15, 13], "texture": "#calyx"}, "east": {"uv": [15, 0, 1, 13], "texture": "#calyx"}}, "shade": false, "rotation": {"axis": "z", "angle": 22.5, "origin": [4.5, 4, 8]}},
+    {"from": [2.0, 4.5, 3.5], "to": [14.0, 15.5, 3.7], "faces": {"north": {"uv": [2, 0, 14, 11], "texture": "#calyx"}, "south": {"uv": [14, 0, 2, 11], "texture": "#calyx"}}, "shade": false, "rotation": {"axis": "y", "angle": 45.0, "origin": [8, 4.5, 8]}},
+    {"from": [12.3, 4.5, 2.0], "to": [12.5, 15.5, 14.0], "faces": {"east": {"uv": [2, 0, 14, 11], "texture": "#calyx"}, "west": {"uv": [14, 0, 2, 11], "texture": "#calyx"}}, "shade": false, "rotation": {"axis": "y", "angle": 45.0, "origin": [8, 4.5, 8]}},
+    {"from": [2.0, 4.5, 12.3], "to": [14.0, 15.5, 12.5], "faces": {"south": {"uv": [2, 0, 14, 11], "texture": "#calyx"}, "north": {"uv": [14, 0, 2, 11], "texture": "#calyx"}}, "shade": false, "rotation": {"axis": "y", "angle": 45.0, "origin": [8, 4.5, 8]}},
+    {"from": [3.5, 4.5, 2.0], "to": [3.7, 15.5, 14.0], "faces": {"west": {"uv": [2, 0, 14, 11], "texture": "#calyx"}, "east": {"uv": [14, 0, 2, 11], "texture": "#calyx"}}, "shade": false, "rotation": {"axis": "y", "angle": 45.0, "origin": [8, 4.5, 8]}},
+    {"from": [5, 5, 5], "to": [11, 16, 11], "faces": {"north": {"uv": [5, 5, 11, 16], "texture": "#gem"}, "south": {"uv": [5, 5, 11, 16], "texture": "#gem"}, "west": {"uv": [5, 5, 11, 16], "texture": "#gem"}, "east": {"uv": [5, 5, 11, 16], "texture": "#gem"}}, "shade": false, "neoforge_data": {"block_light": 15, "sky_light": 15, "ambient_occlusion": false}}
+  ]
+}

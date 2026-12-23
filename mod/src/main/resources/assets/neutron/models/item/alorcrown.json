@@ -1,0 +1,136 @@
+{
+  "parent": "minecraft:block/block",
+  "render_type": "minecraft:cutout",
+  "ambientocclusion": false,
+  "textures": {
+    "stem": "neutron:block/fae_flora_stem",
+    "blades": "neutron:block/fae_flora_blades",
+    "leaves": "neutron:block/fae_flora_leaves",
+    "gold": "neutron:block/fae_flora_gold",
+    "petals_blue": "neutron:block/fae_flora_petals_blue",
+    "petals_in_blue": "neutron:block/fae_flora_petals_in_blue",
+    "petals_in_rose": "neutron:block/fae_flora_petals_in_rose",
+    "petals_rose": "neutron:block/fae_flora_petals_rose",
+    "petals_in_pearl": "neutron:block/fae_flora_petals_in_pearl",
+    "petals_pearl": "neutron:block/fae_flora_petals_pearl",
+    "heart": "neutron:block/fae_flora_heart",
+    "particle": "neutron:block/fae_flora_leaves"
+  },
+  "display": {
+    "gui": {
+      "rotation": [
+        25,
+        45,
+        0
+      ],
+      "translation": [
+        0,
+        -3.88,
+        0
+      ],
+      "scale": [
+        0.5,
+        0.5,
+        0.5
+      ]
+    },
+    "ground": {
+      "translation": [
+        0,
+        2,
+        0
+      ],
+      "scale": [
+        0.3,
+        0.3,
+        0.3
+      ]
+    },
+    "fixed": {
+      "translation": [
+        0,
+        -3.88,
+        0
+      ],
+      "scale": [
+        0.5,
+        0.5,
+        0.5
+      ]
+    },
+    "thirdperson_righthand": {
+      "rotation": [
+        75,
+        45,
+        0
+      ],
+      "translation": [
+        0,
+        2.5,
+        0
+      ],
+      "scale": [
+        0.375,
+        0.375,
+        0.375
+      ]
+    },
+    "firstperson_righthand": {
+      "rotation": [
+        0,
+        45,
+        0
+      ],
+      "translation": [
+        0,
+        1,
+        0
+      ],
+      "scale": [
+        0.35,
+        0.35,
+        0.35
+      ]
+    },
+    "firstperson_lefthand": {
+      "rotation": [
+        0,
+        225,
+        0
+      ],
+      "translation": [
+        0,
+        1,
+        0
+      ],
+      "scale": [
+        0.35,
+        0.35,
+        0.35
+      ]
+    }
+  },
+  "elements": [
+    {"from": [6.5, 0, 6.5], "to": [9.5, 18.5, 9.5], "faces": {"down": {"uv": [6, 15, 9.0, 16], "texture": "#stem", "cullface": "down"}, "north": {"uv": [6.0, 0, 9.0, 16], "texture": "#stem"}, "south": {"uv": [6.0, 0, 9.0, 16], "texture": "#stem"}, "west": {"uv": [6.0, 0, 9.0, 16], "texture": "#stem"}, "east": {"uv": [6.0, 0, 9.0, 16], "texture": "#stem"}}},
+    {"from": [0.0, 0, 7.9], "to": [16.0, 16, 8.1], "faces": {"north": {"uv": [0, 0, 16, 16], "texture": "#blades"}, "south": {"uv": [16, 0, 0, 16], "texture": "#blades"}}, "shade": false},
+    {"from": [7.9, 0, 0.0], "to": [8.1, 16, 16.0], "faces": {"east": {"uv": [0, 0, 16, 16], "texture": "#blades"}, "west": {"uv": [16, 0, 0, 16], "texture": "#blades"}}, "shade": false},
+    {"from": [5.0, 0, 5.9], "to": [11.0, 14, 6.1], "faces": {"north": {"uv": [5, 0, 11, 14], "texture": "#leaves"}, "south": {"uv": [11, 0, 5, 14], "texture": "#leaves"}}, "shade": false, "rotation": {"axis": "x", "angle": -22.5, "origin": [8, 0, 6]}},
+    {"from": [9.9, 0, 5.0], "to": [10.1, 14, 11.0], "faces": {"east": {"uv": [5, 0, 11, 14], "texture": "#leaves"}, "west": {"uv": [11, 0, 5, 14], "texture": "#leaves"}}, "shade": false, "rotation": {"axis": "z", "angle": -22.5, "origin": [10, 0, 8]}},
+    {"from": [5.0, 0, 9.9], "to": [11.0, 14, 10.1], "faces": {"south": {"uv": [5, 0, 11, 14], "texture": "#leaves"}, "north": {"uv": [11, 0, 5, 14], "texture": "#leaves"}}, "shade": false, "rotation": {"axis": "x", "angle": 22.5, "origin": [8, 0, 10]}},
+    {"from": [5.9, 0, 5.0], "to": [6.1, 14, 11.0], "faces": {"west": {"uv": [5, 0, 11, 14], "texture": "#leaves"}, "east": {"uv": [11, 0, 5, 14], "texture": "#leaves"}}, "shade": false, "rotation": {"axis": "z", "angle": 22.5, "origin": [6, 0, 8]}},
+    {"from": [5, 18, 5], "to": [11, 19, 11], "faces": {"down": {"uv": [5, 0, 11, 6], "texture": "#gold"}, "up": {"uv": [5, 0, 11, 6], "texture": "#gold"}, "north": {"uv": [5, 0, 11, 1], "texture": "#gold"}, "south": {"uv": [5, 0, 11, 1], "texture": "#gold"}, "west": {"uv": [5, 0, 11, 1], "texture": "#gold"}, "east": {"uv": [5, 0, 11, 1], "texture": "#gold"}}},
+    {"from": [1.0, 18, 4.9], "to": [15.0, 31, 5.1], "faces": {"north": {"uv": [1.0, 0, 15.0, 13], "texture": "#petals_blue"}, "south": {"uv": [15.0, 0, 1.0, 13], "texture": "#petals_in_blue"}}, "shade": false, "rotation": {"axis": "x", "angle": -45, "origin": [8, 18, 5]}},
+    {"from": [10.9, 18, 1.0], "to": [11.1, 31, 15.0], "faces": {"east": {"uv": [1.0, 0, 15.0, 13], "texture": "#petals_blue"}, "west": {"uv": [15.0, 0, 1.0, 13], "texture": "#petals_in_blue"}}, "shade": false, "rotation": {"axis": "z", "angle": -45, "origin": [11, 18, 8]}},
+    {"from": [1.0, 18, 10.9], "to": [15.0, 31, 11.1], "faces": {"south": {"uv": [1.0, 0, 15.0, 13], "texture": "#petals_blue"}, "north": {"uv": [15.0, 0, 1.0, 13], "texture": "#petals_in_blue"}}, "shade": false, "rotation": {"axis": "x", "angle": 45, "origin": [8, 18, 11]}},
+    {"from": [4.9, 18, 1.0], "to": [5.1, 31, 15.0], "faces": {"west": {"uv": [1.0, 0, 15.0, 13], "texture": "#petals_blue"}, "east": {"uv": [15.0, 0, 1.0, 13], "texture": "#petals_in_blue"}}, "shade": false, "rotation": {"axis": "z", "angle": 45, "origin": [5, 18, 8]}},
+    {"from": [1.0, 18.5, 3.9], "to": [15.0, 31.5, 4.1], "faces": {"north": {"uv": [1.0, 0, 15.0, 13], "texture": "#petals_rose"}, "south": {"uv": [15.0, 0, 1.0, 13], "texture": "#petals_in_rose"}}, "shade": false, "rotation": {"axis": "y", "angle": 45.0, "origin": [8, 18.5, 8]}},
+    {"from": [11.9, 18.5, 1.0], "to": [12.1, 31.5, 15.0], "faces": {"east": {"uv": [1.0, 0, 15.0, 13], "texture": "#petals_rose"}, "west": {"uv": [15.0, 0, 1.0, 13], "texture": "#petals_in_rose"}}, "shade": false, "rotation": {"axis": "y", "angle": 45.0, "origin": [8, 18.5, 8]}},
+    {"from": [1.0, 18.5, 11.9], "to": [15.0, 31.5, 12.1], "faces": {"south": {"uv": [1.0, 0, 15.0, 13], "texture": "#petals_rose"}, "north": {"uv": [15.0, 0, 1.0, 13], "texture": "#petals_in_rose"}}, "shade": false, "rotation": {"axis": "y", "angle": 45.0, "origin": [8, 18.5, 8]}},
+    {"from": [3.9, 18.5, 1.0], "to": [4.1, 31.5, 15.0], "faces": {"west": {"uv": [1.0, 0, 15.0, 13], "texture": "#petals_rose"}, "east": {"uv": [15.0, 0, 1.0, 13], "texture": "#petals_in_rose"}}, "shade": false, "rotation": {"axis": "y", "angle": 45.0, "origin": [8, 18.5, 8]}},
+    {"from": [1.0, 18.6, 5.1], "to": [15.0, 30.6, 5.3], "faces": {"north": {"uv": [1.0, 0, 15.0, 12], "texture": "#petals_pearl"}, "south": {"uv": [15.0, 0, 1.0, 12], "texture": "#petals_in_pearl"}}, "shade": false, "rotation": {"axis": "x", "angle": -22.5, "origin": [8, 18.6, 5.2]}},
+    {"from": [10.7, 18.6, 1.0], "to": [10.9, 30.6, 15.0], "faces": {"east": {"uv": [1.0, 0, 15.0, 12], "texture": "#petals_pearl"}, "west": {"uv": [15.0, 0, 1.0, 12], "texture": "#petals_in_pearl"}}, "shade": false, "rotation": {"axis": "z", "angle": -22.5, "origin": [10.8, 18.6, 8]}},
+    {"from": [1.0, 18.6, 10.7], "to": [15.0, 30.6, 10.9], "faces": {"south": {"uv": [1.0, 0, 15.0, 12], "texture": "#petals_pearl"}, "north": {"uv": [15.0, 0, 1.0, 12], "texture": "#petals_in_pearl"}}, "shade": false, "rotation": {"axis": "x", "angle": 22.5, "origin": [8, 18.6, 10.8]}},
+    {"from": [5.1, 18.6, 1.0], "to": [5.3, 30.6, 15.0], "faces": {"west": {"uv": [1.0, 0, 15.0, 12], "texture": "#petals_pearl"}, "east": {"uv": [15.0, 0, 1.0, 12], "texture": "#petals_in_pearl"}}, "shade": false, "rotation": {"axis": "z", "angle": 22.5, "origin": [5.199999999999999, 18.6, 8]}},
+    {"from": [7, 19, 7], "to": [9, 27, 9], "faces": {"up": {"uv": [7, 0, 9, 1], "texture": "#heart"}, "north": {"uv": [7, 0, 9, 8], "texture": "#heart"}, "south": {"uv": [7, 0, 9, 8], "texture": "#heart"}, "west": {"uv": [7, 0, 9, 8], "texture": "#heart"}, "east": {"uv": [7, 0, 9, 8], "texture": "#heart"}}, "shade": false, "neoforge_data": {"block_light": 15, "sky_light": 15, "ambient_occlusion": false}}
+  ]
+}
