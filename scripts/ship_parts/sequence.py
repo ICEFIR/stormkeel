@@ -24,6 +24,8 @@ SAME = 1e-6         # two values of a joint that differ less are one
 LIKE = 1e-4         # the same for a joint that follows another, whose corners are rounded in the part file
 CLOSE = 0.005       # blocks by which the straight pieces of `tracks` may leave the curve
 MOST = 1_000_000    # ticks, blocks or degrees: no time and no value lies further from 0
+LONGEST = 64        # letters of a name: the game saves it with every machine
+HOSTS = 8           # so many sequences may wait for each other, one in the other
 STEEPEST = 4        # highest power of a curve
 
 
@@ -116,16 +118,18 @@ def curve(name: str) -> Curve:
         return Curve(lambda u: u, lambda u: 1.0)
     if name == "ease":
         return Curve(lambda u: u * u * (3 - 2 * u), lambda u: 6 * u * (1 - u), 0.5)
-    if kind in ("power", "heavy"):
+    if kind in ("power", "brake", "heavy"):
         try:
             n = float(number)
         except ValueError:
             n = -1.0
         if kind == "power" and 1 <= n <= STEEPEST:
             return Curve(lambda u: u ** n, lambda u: n * u ** (n - 1))
+        if kind == "brake" and 1 <= n <= STEEPEST:
+            return Curve(lambda u: 1 - (1 - u) ** n, lambda u: n * (1 - u) ** (n - 1))
         if kind == "heavy" and 0.01 <= n <= 1:
             return Curve(lambda u: (u * u / (2 * n) if u < n else u - n / 2) / (1 - n / 2), lambda u: min(u / n, 1.0) / (1 - n / 2))
-    raise ValueError(f'"{name}" is no curve: there are even, ease, power 1 to {STEEPEST} and heavy 0.01 to 1')
+    raise ValueError(f'"{name}" is no curve: there are even, ease, power 1 to {STEEPEST}, brake 1 to {STEEPEST} and heavy 0.01 to 1')
 
 
 @dataclass(frozen=True)
@@ -357,9 +361,9 @@ class _Reader:
         return {}
 
     def text(self, where: str, v: Any) -> str | None:
-        if isinstance(v, str) and v.strip():
+        if isinstance(v, str) and v.strip() and len(v) <= LONGEST:
             return v
-        self.fault(where, f"{_short(v)} is not a name")
+        self.fault(where, f"{_short(v)} is not a name of at most {LONGEST} letters")
         return None
 
     def tick(self, where: str, v: Any, least: int = 0) -> int:
@@ -534,6 +538,14 @@ def read(data: Mapping[str, Any] | str | Path, joints: Joints, nodes: Iterable[s
         for step in s["steps"] if isinstance(s, dict) and isinstance(s.get("steps"), list) else []:
             if isinstance(step, dict) and isinstance(step.get("wait"), str) and step["wait"] in rows:
                 hosts.setdefault(step["wait"], []).append(key)
+    for key in rows:
+        chain, up = [key], key
+        while up in hosts and hosts[up][0] not in chain:     # a ring is refused below
+            up = hosts[up][0]
+            chain.append(up)
+        if len(chain) > HOSTS + 1:
+            r.faults.append(f'sequence "{key}": more than {HOSTS} sequences wait for each other')
+            raise ValueError("\n".join(dict.fromkeys(r.faults)))
     done: dict[str, Sequence] = {}
 
     def build(key: str, asked: tuple[str, ...]) -> Sequence | None:
