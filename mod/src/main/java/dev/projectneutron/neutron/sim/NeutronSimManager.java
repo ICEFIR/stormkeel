@@ -227,7 +227,12 @@ public final class NeutronSimManager {
         return flights.inTheAir();
     }
 
-    /** The microseconds that rounds in the air took in the last tick, without the part of Rust. */
+    /** What the search for bodies in the way of rounds did in the last tick. */
+    public FlightWork lastFlightWork() {
+        return flights.lastWork();
+    }
+
+    /** The microseconds of this thread that rounds in the air took in the last tick, without the part of Rust. */
     public long lastFlightMicros() {
         return flights.lastWorkMicros();
     }

@@ -37,6 +37,7 @@ import net.minecraft.world.entity.projectile.LargeFireball;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.enchantment.Enchantments;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -469,8 +470,23 @@ public final class ShieldGameTests {
      */
     @GameTest(template = "empty", batch = "shield_graze", timeoutTicks = ROOM)
     public static void aPiercingArrowThatGrazesTheShieldIsPaidForToo(GameTestHelper helper) {
+        graze(helper, helper.absolutePos(new BlockPos(0, 60, 0)));
+    }
+
+    /** Where a float cannot tell the halves of a block apart, and where chunks end between the arrow's start, the pigs and the shield. */
+    @GameTest(template = "empty", batch = "shield_graze_far", timeoutTicks = ROOM)
+    public static void aPiercingArrowGrazesAShieldFarFromTheMiddleOfTheWorld(GameTestHelper helper) {
+        graze(helper, new BlockPos(3_423_876, helper.absolutePos(BlockPos.ZERO).getY() + 60, -6_024_294));
+    }
+
+    /** Close to the border of the world. */
+    @GameTest(template = "empty", batch = "shield_graze_edge", timeoutTicks = ROOM)
+    public static void aPiercingArrowGrazesAShieldAtTheEdgeOfTheWorld(GameTestHelper helper) {
+        graze(helper, new BlockPos(-29_900_003, helper.absolutePos(BlockPos.ZERO).getY() + 60, 29_900_009));
+    }
+
+    private static void graze(GameTestHelper helper, BlockPos motor) {
         ServerLevel level = helper.getLevel();
-        BlockPos motor = helper.absolutePos(new BlockPos(0, 60, 0));
         Vec3 graze = Vec3.atCenterOf(motor.above()).add(0.0, 0.0, 7.49);
         ItemStack crossbow = piercing(level);
         ShieldProjectorBlockEntity[] shield = new ShieldProjectorBlockEntity[1];
@@ -820,15 +836,17 @@ public final class ShieldGameTests {
         BlockPos plain = helper.absolutePos(new BlockPos(0, 60, 0));
         BlockPos helped = plain.east(40);
         BlockPos idle = plain.east(80);
-        ShieldProjectorBlockEntity[] shields = {
-            powered(level, plain, BALANCED, 0.3f, FULL_SPEED), powered(level, helped, BALANCED, 0.3f, FULL_SPEED), powered(level, idle, BALANCED, 0.3f, 0)
-        };
-        // Any block may help; this one stands beside the second projector.
+        ShieldProjectorBlockEntity[] shields = new ShieldProjectorBlockEntity[3];
         BlockPos beside = helped.above(2);
-        level.setBlockAndUpdate(beside, Blocks.CHEST.defaultBlockState());
-        NeutronSimManager.getInstance().reportShieldBonus(level.getBlockEntity(beside), 50.0f);
         float[] before = new float[2];
-        ticking(helper, helped, 64).thenExecuteAfter(3, () -> {
+        ticking(helper, helped, 64).thenExecute(() -> { // not before, or one of them may be full before the end
+            shields[0] = powered(level, plain, BALANCED, 0.3f, FULL_SPEED);
+            shields[1] = powered(level, helped, BALANCED, 0.3f, FULL_SPEED);
+            shields[2] = powered(level, idle, BALANCED, 0.3f, 0);
+            // Any block may help; this one stands beside the second projector.
+            level.setBlockAndUpdate(beside, Blocks.CHEST.defaultBlockState());
+            NeutronSimManager.getInstance().reportShieldBonus(level.getBlockEntity(beside), 50.0f);
+        }).thenExecuteAfter(3, () -> {
             before[0] = shields[0].strength();
             before[1] = shields[1].strength();
         }).thenExecuteAfter(200, () -> {
@@ -872,13 +890,17 @@ public final class ShieldGameTests {
     }
 
     /** Arrows and motors stand still where chunks do not tick, and a test's own chunks are few. */
+    /** All of them must tick: a shot stands still in one that does not yet, and each comes when it is loaded. */
     static GameTestSequence ticking(GameTestHelper helper, BlockPos around, int reach) {
         ServerLevel level = helper.getLevel();
-        BlockPos.betweenClosedStream(-reach / 16, 0, -reach / 16, reach / 16, 0, reach / 16)
-            .forEach(at -> level.setChunkForced((around.getX() >> 4) + at.getX(), (around.getZ() >> 4) + at.getZ(), true));
-        return helper.startSequence().thenWaitUntil(() -> helper.assertTrue(
-            level.isPositionEntityTicking(around.offset(-reach + 16, 0, 0)) && level.isPositionEntityTicking(around.offset(reach - 16, 0, 0)), "the chunks around must tick"
-        ));
+        ChunkPos middle = new ChunkPos(around);
+        List<ChunkPos> chunks = ChunkPos.rangeClosed(middle, reach / 16).toList();
+        chunks.forEach(chunk -> level.setChunkForced(chunk.x, chunk.z, true));
+        return helper.startSequence().thenWaitUntil(() -> {
+            for (ChunkPos chunk : chunks) {
+                helper.assertTrue(level.isPositionEntityTicking(chunk.getMiddleBlockPosition(around.getY())), "chunk " + chunk + " must tick");
+            }
+        });
     }
 
     static ShieldProjectorBlockEntity powered(ServerLevel level, BlockPos motor, int type, float strength, int speed) {

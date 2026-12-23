@@ -338,6 +338,7 @@ public final class SubLevelGameTests {
         use(helper, level, dock);
         ServerPlayer player = joinWithRecordedPackets(level);
         player.setPos(Vec3.atCenterOf(dock));
+        player.setRespawnPosition(level.dimension(), dock.east(2), 0.0f, true, false); // else it is the world's spawn, from where nobody sees this shield
         ClientReplay client = new ClientReplay(helper, player);
 
         helper.startSequence().thenExecuteAfter(SETTLE_TICKS, () -> {
@@ -350,6 +351,7 @@ public final class SubLevelGameTests {
             player.connection.player = level.getServer().getPlayerList().respawn(player, false, Entity.RemovalReason.KILLED);
         }).thenExecuteAfter(SETTLE_TICKS, () -> {
             client.replay();
+            helper.assertTrue(player.connection.player.position().closerThan(Vec3.atCenterOf(dock), 8.0), "they must respawn beside it, not at " + player.connection.player.position());
             helper.assertTrue(!client.domes.isEmpty(), "the shield must return after respawning beside it");
             level.getServer().getPlayerList().remove(player.connection.player);
             level.setBlock(dock, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);

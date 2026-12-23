@@ -11,6 +11,7 @@ import dev.projectneutron.neutron.item.CombatItems;
 import dev.projectneutron.neutron.net.NeutronFlightsPayload;
 import dev.projectneutron.neutron.sim.GunTuning;
 import dev.projectneutron.neutron.sim.Launch;
+import dev.projectneutron.neutron.sim.FlightWork;
 import dev.projectneutron.neutron.sim.NeutronSimManager;
 import net.minecraft.commands.arguments.EntityAnchorArgument;
 import net.minecraft.core.BlockPos;
@@ -557,13 +558,17 @@ public final class FlightGameTests {
         }).thenSucceed();
     }
 
-    /** A dense crowd in the way of a full sky of shells: each body is hit once by each, and no tick takes too long. */
+    /**
+     * A dense crowd in the way of a full sky of shells: each body is hit once by each, and no tick takes too long. What makes it
+     * long is a search of the crowd for every shell, so searches and looks are counted; the time is only that of this thread.
+     */
     @GameTest(template = "empty", batch = "flight_crowd", timeoutTicks = 1200)
     public static void aDenseCrowdIsHitWholeAndInTime(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos muzzle = helper.absolutePos(new BlockPos(0, 60, 0));
         List<CountingPig> crowd = new ArrayList<>();
         List<Long> micros = new ArrayList<>();
+        List<FlightWork> work = new ArrayList<>();
         int shells = 256;
         ticking(helper, muzzle).thenExecute(() -> {
             for (int i = 0; i < 200; i++) {
@@ -579,12 +584,16 @@ public final class FlightGameTests {
             }
         }).thenExecuteAfter(1, () -> landed(helper, shells)).thenWaitUntil(() -> {
             micros.add(NeutronSimManager.getInstance().lastFlightMicros());
+            work.add(NeutronSimManager.getInstance().lastFlightWork());
             landed(helper);
         }).thenExecute(() -> {
-            Neutron.LOGGER.info("{} shells through a crowd of {} took, in us for each tick: {}", shells, crowd.size(), micros);
+            Neutron.LOGGER.info("{} shells through a crowd of {} took, in us for each tick: {}, for {}", shells, crowd.size(), micros, work);
             List<String> wrong = crowd.stream().filter(pig -> pig.by.size() != shells || pig.hits != shells).map(pig -> pig.hits + " hits by " + pig.by.size()).toList();
             crowd.forEach(Entity::discard);
             helper.assertTrue(wrong.isEmpty(), "each of the " + shells + " shells must hit each body once, but " + wrong.size() + " bodies had: " + wrong);
+            helper.assertTrue(work.stream().mapToInt(FlightWork::lookedAt).sum() >= shells * crowd.size(), "each shell must have looked at each body: " + work);
+            // Once for each section with a shell in it, of which there are a handful at most. One way may go over the 40,000 looks that all have.
+            helper.assertTrue(work.stream().allMatch(done -> done.asked() <= 8 && done.lookedAt() <= 40_000 + 2 * crowd.size()), "the crowd must not be searched anew for every shell: " + work);
             helper.assertTrue(micros.stream().mapToLong(Long::longValue).max().orElse(0) < 50_000L, "a tick took too long, in us: " + micros);
         }).thenSucceed();
     }

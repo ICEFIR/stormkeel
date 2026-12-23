@@ -24,6 +24,7 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
+import java.lang.management.ManagementFactory;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -130,6 +131,7 @@ final class FlightSystem {
     private NativeSimBridge.SimEvent place;
     private double seenTo;
     private boolean ends;
+    private FlightWork work = new FlightWork(0, 0);
     private long workNanos;
     private long lastWorkNanos;
 
@@ -164,6 +166,15 @@ final class FlightSystem {
         return flying.size();
     }
 
+    FlightWork lastWork() {
+        return work;
+    }
+
+    /** Time of this thread alone: while other programs have its processor it stands still. */
+    private static long clock() {
+        return ManagementFactory.getThreadMXBean().getCurrentThreadCpuTime();
+    }
+
     /** Everything rounds in the air cost the game in the last tick, without what Rust did. */
     long lastWorkMicros() {
         return lastWorkNanos / 1000L;
@@ -173,7 +184,7 @@ final class FlightSystem {
 
     /** @param runs false while the game is frozen; then every round stands still, and nothing is launched */
     void queue(NativeSimBridge bridge, boolean runs) {
-        long start = System.nanoTime();
+        long start = clock();
         allowed.clear();
         broken.clear();
         if (runs) {
@@ -201,8 +212,9 @@ final class FlightSystem {
             }
         }
         ways.clear();
+        work = new FlightWork(bodies.values().stream().mapToInt(NearBodies::asked).sum(), lookedAt());
         bodies.clear();
-        workNanos = System.nanoTime() - start;
+        workNanos = clock() - start;
     }
 
     private int spaceOf(ServerLevel level) {
@@ -463,12 +475,12 @@ final class FlightSystem {
 
     /** Changes the world. Only when no answer of Rust is being read, as an explosion may ask shields. */
     void carryOut() {
-        long start = System.nanoTime();
+        long start = clock();
         List<Runnable> now = new ArrayList<>(answered);
         now.addAll(decided);
         answered.clear();
         decided.clear();
         now.forEach(Runnable::run);
-        lastWorkNanos = workNanos + System.nanoTime() - start;
+        lastWorkNanos = workNanos + clock() - start;
     }
 }
