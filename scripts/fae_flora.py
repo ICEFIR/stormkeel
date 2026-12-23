@@ -702,12 +702,13 @@ def _heap(x: tuple[float, float], h: tuple[float, float], z: tuple[float, float]
 
 
 SHIFT, SHIFTS_ASIDE, SHIFTS_UP = 0.0625, (0, 1, 2, 3, 4, 5, 6, 7), (0, 4, 7, 5, 2, 6, 1, 3)   # pixels, and steps for each class of places; the same in `CrownModel.java`
+SHIFT_ALL = 0.2   # of a step more for all, because the wood in a crown stays on the grid; it keeps boxes and sheets of leaves equally far from it
 
 
 def crown(size: str, place: str = "") -> list[Part]:
     """A cloud of leaves: uneven heaps that lie into each other and reach far over the block, so that neighbouring crowns close into one.
 
-    All upright and level parts lie on a grid of half pixels: the mod draws each crown up to seven steps of `SHIFT` off its place, so that leaves of neighbours never share a plane.
+    All upright and level parts lie on a grid of half pixels: the mod draws the leaves of each crown up to eight steps of `SHIFT` off their place, so that those of neighbours never share a plane.
 
     It hangs in the middle of its block, `raised` half a block higher, or sits on the trunk below it. The game turns each one by its place, so no two neighbours look alike.
     """

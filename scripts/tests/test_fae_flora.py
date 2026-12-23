@@ -205,6 +205,45 @@ class FaeFloraTest(unittest.TestCase):
                 apart = step * (up[a] + way * aside[a] - up[b] - way * aside[b]) % 1
                 self.assertGreater(min(apart, 1 - apart), 0.02, f"leaning leaves in classes {a} and {b}")
 
+    def test_the_mod_shifts_leaves_as_the_script_expects_and_never_wood(self) -> None:
+        java = (Path(__file__).resolve().parents[2] / "mod/src/main/java/dev/projectneutron/neutron/client/CrownModel.java").read_text()
+        self.assertIn("UP = {" + ", ".join(map(str, fae_flora.SHIFTS_UP)) + "}", java)
+        self.assertIn(f"STEP = {fae_flora.SHIFT}f / 16", java)
+        self.assertIn(f"ALL = {fae_flora.SHIFT_ALL}f", java)
+        models = {n: m for n, m in fae_flora.models(next(p for p in fae_flora.PLANTS if p.shape == "tier")).items()}
+        for name, data in models.items():
+            skins = {skin for key, skin in data["textures"].items() if key != "particle"}
+            arm = name.endswith(("_arm", "_arm_high"))
+            self.assertEqual("neutron:block/fae_flora_bark" in skins, arm, name)
+            self.assertTrue(not arm or len(skins) == 1, f"{name} is all wood")
+        self.assertIn('"block/fae_flora_bark"', java)
+
+    def test_leaves_never_share_a_plane_with_the_wood_of_a_crown(self) -> None:
+        """The arm stays on the grid, the leaves of its own crown and of all around it do not."""
+        def placed(data: dict, turns: int, off: tuple, place: int | None) -> list[tuple]:
+            aside, up = (0, 0) if place is None else ((fae_flora.SHIFTS_ASIDE[place] + fae_flora.SHIFT_ALL) * fae_flora.SHIFT, (fae_flora.SHIFTS_UP[place] + fae_flora.SHIFT_ALL) * fae_flora.SHIFT)
+            out = []
+            for e in data["elements"]:
+                for side in e["faces"] if "rotation" not in e else ():
+                    (x0, y0, z0), (x1, y1, z1) = e["from"], e["to"]
+                    for _ in range(turns):
+                        x0, x1, z0, z1, side = 16 - z1, 16 - z0, x0, x1, fae_flora.TURN[side]
+                    axis = {"up": 1, "down": 1, "north": 2, "south": 2, "east": 0, "west": 0}[side]
+                    lo, hi = (x0 + off[0] + aside, y0 + off[1] + up, z0 + off[2] + aside), (x1 + off[0] + aside, y1 + off[1] + up, z1 + off[2] + aside)
+                    out.append((side, (hi if side in ("up", "south", "east") else lo)[axis], lo, hi, axis))
+            return out
+
+        models = fae_flora.models(next(p for p in fae_flora.PLANTS if p.shape == "tier"))
+        for arm in ("alenbark_leaves_arm", "alenbark_leaves_arm_high"):
+            wood = placed(models[arm], 0, (0, 0, 0), None)
+            for (name, data), off, turns, place in itertools.product(models.items(), itertools.product((-16, 0, 16), repeat=3), range(4), range(8)):
+                if "_arm" in name:
+                    continue
+                for side, plane, lo, hi, axis in placed(data, turns, off, place):
+                    for other, plane2, lo2, hi2, _ in wood:
+                        if side == other and abs(plane - plane2) < 0.012:
+                            self.assertFalse(all(min(hi[i], hi2[i]) - max(lo[i], lo2[i]) > 0.05 for i in range(3) if i != axis), f"{arm}, {name} at {off}, turn {turns}, class {place}: {side} {plane}")
+
     def test_a_wet_reed_keeps_its_lights(self) -> None:
         reeds = fae_flora.models(next(p for p in fae_flora.PLANTS if p.shape == "reed"))
         lights = {end: [e["to"][1] for e in reeds[f"calireed_{end}"]["elements"] if any(f["texture"] == "#heart" for f in e["faces"].values())] for end in ("upper", "upper_wet")}

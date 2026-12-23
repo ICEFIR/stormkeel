@@ -33,11 +33,15 @@ class HolderModelTest {
     private static final ModelResourceLocation LEAVES = ModelResourceLocation.standalone(POT.withPath("block/pearl_pot_leaves"));
     private static final RandomSource DICE = RandomSource.create(0);
 
-    /** A model of so many faces. */
-    private record Plain(int faces) implements BakedModel {
+    /** A model of these faces. */
+    record Plain(List<BakedQuad> faces) implements BakedModel {
+        Plain(int faces) {
+            this(IntStream.range(0, faces).mapToObj(i -> new BakedQuad(new int[32], -1, Direction.UP, null, false)).toList());
+        }
+
         @Override
         public List<BakedQuad> getQuads(BlockState state, Direction side, RandomSource random) {
-            return side == null ? IntStream.range(0, faces).mapToObj(i -> new BakedQuad(new int[32], -1, Direction.UP, null, false)).toList() : List.of();
+            return side == null ? faces : List.of();
         }
 
         @Override
