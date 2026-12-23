@@ -119,6 +119,7 @@ public final class BuildingBlockGameTests {
             for (BlockState state : block.getStateDefinition().getPossibleStates()) {
                 int count = block instanceof SlabBlock && state.getValue(SlabBlock.TYPE) == SlabType.DOUBLE || block instanceof UprightSlabBlock && state.getValue(UprightSlabBlock.SIDE) == UprightSlabBlock.Side.DOUBLE ? 2
                     : state.hasProperty(GreatClockBlock.PART) && state.getValue(GreatClockBlock.PART) != GreatClockBlock.MIDDLE ? 0
+                    : state.hasProperty(SurfaceLine.Half.CORNER) && state.getValue(SurfaceLine.Half.CORNER) ? 2
                     : state.hasProperty(BlockStateProperties.DOWN) && state.getBlock() instanceof SurfaceLine ? (int) SurfaceLine.FACES.values().stream().filter(state::getValue).count() : 1;
                 List<ItemStack> drops = Block.getDrops(state, helper.getLevel(), helper.absolutePos(POS), null, null, pickaxe);
                 helper.assertTrue(
@@ -133,7 +134,7 @@ public final class BuildingBlockGameTests {
     /** Each block is mined with the tool its list entry names: metal with stone or better, stone with any pickaxe, glass, lamps and cloth by hand too. */
     @GameTest(template = "empty")
     public static void everyBuildingBlockIsMinedWithItsOwnTool(GameTestHelper helper) {
-        Set<String> byHand = Set.of("blossom_lamp", "crystal_conduit", "crystal_conduit_half", "vermilion_line", "vermilion_border", "gold_line", "gold_border", "amberglass", "amberglass_pane", "honeyglass", "honeyglass_pane", "quenchglass", "quenchglass_pane", "hearth_window_pane", "brass_window_pane", "petal_glass", "petal_glass_panel", "petal_glass_vein",
+        Set<String> byHand = Set.of("blossom_lamp", "crystal_conduit", "crystal_conduit_half", "vermilion_line", "vermilion_border", "gold_line", "gold_border", "light_band", "light_band_half", "amberglass", "amberglass_pane", "honeyglass", "honeyglass_pane", "quenchglass", "quenchglass_pane", "hearth_window_pane", "brass_window_pane", "petal_glass", "petal_glass_panel", "petal_glass_vein",
             "red_canvas", "red_canvas_slab", "red_canvas_upright_slab", "crimson_canvas", "red_canvas_seam", "red_canvas_seam_slab", "red_canvas_seam_upright_slab", "oxblood_panel", "fishing_net", "sash_window", "brass_sash_window");
         ItemStack wood = new ItemStack(Items.WOODEN_PICKAXE);
         ItemStack stone = new ItemStack(Items.STONE_PICKAXE);
@@ -232,6 +233,7 @@ public final class BuildingBlockGameTests {
     public static void everyStateGivesItsOwnLight(GameTestHelper helper) {
         Map<String, Integer> steady = new TreeMap<>(Map.of("amberglass", 6, "amberglass_pane", 6, "quenchglass", 5, "quenchglass_pane", 5, "gallery_window", 6, "gallery_window_steep_slope", 6, "cut_crystal", 6, "forge_lava_stream", 15));
         steady.putAll(Map.of("honeyglass", 8, "honeyglass_pane", 8, "ember_seam", 3, "hearth_window", 13, "hearth_window_pane", 13, "brass_window", 13, "brass_window_pane", 13, "blossom_lamp", 15, "dusk_window", 6, "crystal_window", 7));
+        steady.putAll(Map.of("light_band", 14, "light_band_half", 14));
         Map<BuildingBlocks.Tone, Integer> tones = Map.of(BuildingBlocks.Tone.CALM, 6, BuildingBlocks.Tone.AMBER, 9, BuildingBlocks.Tone.GOLD, 12);
         for (DeferredBlock<? extends Block> block : BuildingBlocks.all()) {
             for (BlockState state : block.get().getStateDefinition().getPossibleStates()) {
@@ -782,11 +784,12 @@ public final class BuildingBlockGameTests {
         for (Block block : List.of(BuildingBlocks.PETAL_GLASS_VEIN.get(), BuildingBlocks.CRYSTAL_WINDOW.get(), BuildingBlocks.RUNE_PLATE.get(), named("white_ceramic_steep_slope"), named("gallery_window_steep_slope"), BuildingBlocks.CRYSTAL_CONDUIT.get(), BuildingBlocks.CRYSTAL_CONDUIT_HALF.get(), BuildingBlocks.GOLD_LINE.get(), BuildingBlocks.GOLD_BORDER.get(), BuildingBlocks.CRYSTAL_SPIRE.get(), BuildingBlocks.CUT_CRYSTAL.get(), BuildingBlocks.CERAMIC_BARREL.get(), BuildingBlocks.PETAL_HINGE.get(), BuildingBlocks.FORGE_LAVA_STREAM.get())) {
             for (BlockState state : block.getStateDefinition().getPossibleStates()) {
                 BlockPos pos = helper.absolutePos(POS);
+                BlockState as = state.hasProperty(SurfaceLine.Half.FACE) ? SurfaceLine.Half.proper(state) : state;
                 BlockState half = state.rotate(helper.getLevel(), pos, Rotation.CLOCKWISE_90).rotate(helper.getLevel(), pos, Rotation.CLOCKWISE_90);
                 helper.assertTrue(half == state.rotate(helper.getLevel(), pos, Rotation.CLOCKWISE_180), state + " after two quarter turns: " + half);
-                helper.assertTrue(half.rotate(helper.getLevel(), pos, Rotation.CLOCKWISE_180) == state, state + " does not come back");
+                helper.assertTrue(half.rotate(helper.getLevel(), pos, Rotation.CLOCKWISE_180) == as, state + " does not come back");
                 for (Mirror mirror : Mirror.values()) {
-                    helper.assertTrue(state.mirror(mirror).mirror(mirror) == state, state + " mirrored twice");
+                    helper.assertTrue(state.mirror(mirror).mirror(mirror) == as, state + " mirrored twice");
                 }
                 helper.assertTrue(state.mirror(Mirror.LEFT_RIGHT).mirror(Mirror.FRONT_BACK) == half, state + ": two mirrors make a half turn");
             }

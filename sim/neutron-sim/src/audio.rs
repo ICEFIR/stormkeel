@@ -247,15 +247,6 @@ pub fn compute_distant_muffle_and_delay(distance_m: f32, occluded_voxels: u32) -
     (muffle, delay_ticks)
 }
 
-/// Map remaining shield integrity fraction (`1.0 -> 0.0`) to rising glass/bell pitch (`0.85 -> 1.45`).
-pub fn shield_strain_pitch(integrity_fraction: f32) -> f32 {
-    if !integrity_fraction.is_finite() {
-        return 1.0;
-    }
-    let f = integrity_fraction.clamp(0.0, 1.0);
-    0.85 + (1.0 - f) * 0.60
-}
-
 /// Pre-allocated per-tick audio coalescer enforcing strict voice budgets with zero heap churn.
 #[derive(Debug)]
 pub struct AudioCoalescer {
@@ -528,8 +519,7 @@ mod tests {
     }
 
     #[test]
-    fn shield_strain_and_distant_thunder_math_behaves_physically() {
-        assert!(shield_strain_pitch(0.1) > shield_strain_pitch(0.9));
+    fn distant_thunder_math_behaves_physically() {
         let (muffle_near, delay_near) = compute_distant_muffle_and_delay(20.0, 0);
         let (muffle_far, delay_far) = compute_distant_muffle_and_delay(343.0, 3);
         assert_eq!(delay_near, 1);
@@ -549,7 +539,6 @@ mod tests {
         // Non-finite pack & math helpers fall back deterministically without NaN.
         let packed = pack_audio_params(f32::NAN, f32::INFINITY, f32::NEG_INFINITY, 0);
         assert_eq!(packed, (128 << 24) | (85 << 16));
-        assert_eq!(shield_strain_pitch(f32::NAN), 1.0);
         let (m_nan, d_nan) = compute_distant_muffle_and_delay(f32::NAN, 2);
         assert!(m_nan.is_finite() && d_nan == 0);
 

@@ -50,6 +50,20 @@ class Lines(unittest.TestCase):
         blocks = pair | {(0, 0, 0): slope % "north", (1, 0, 0): slope % "north"}
         self.assertEqual({(1, 1, 0)}, lines.neighbours(blocks, (0, 1, 0)))
 
+    def test_a_half_lies_on_faces_square_to_its_side_in_every_state(self) -> None:
+        """Also where a command set its side against its own face, or left something out."""
+        for name, face, side, corner in itertools.product(("crystal_conduit_half", "light_band_half", "gold_border", "vermilion_border"), (None, *lines.WAYS), (None, *lines.WAYS), (None, "false", "true")):
+            state = ",".join(f"{k}={v}" for k, v in (("face", face), ("side", side), ("corner", corner)) if v)
+            with self.subTest(name, state=state):
+                found = lines.strands({(0, 0, 0): f"neutron:{name}[{state}]" if state else f"neutron:{name}"}, (0, 0, 0))
+                self.assertEqual(2 if corner == "true" else 1, len(found))
+                self.assertEqual(face or "down", found[0].face)
+                self.assertEqual(1, len({s.side for s in found}))
+                axes = [lines.AXIS[s.face] for s in found] + [lines.AXIS[found[0].side]]
+                self.assertEqual(len(axes), len(set(axes)))
+                if side and face and lines.AXIS[side] != lines.AXIS[face]:
+                    self.assertEqual(side, found[0].side)
+
     def test_halves_back_to_back_join_only_within_their_family(self) -> None:
         kinds = ("gold_border", "vermilion_border", "crystal_conduit_half")
         ground = {(0, 0, 0): "minecraft:stone", (1, 0, 0): "minecraft:stone"}

@@ -125,6 +125,8 @@
     "neutron:pearl_upright_slab",
     "neutron:night_blue",
     "neutron:night_blue_upright_slab",
+    "neutron:light_band",
+    "neutron:light_band_half",
     "neutron:brass_sash_window"
   ]
 }

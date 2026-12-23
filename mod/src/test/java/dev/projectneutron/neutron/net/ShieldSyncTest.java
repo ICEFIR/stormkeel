@@ -1,0 +1,136 @@
+package dev.projectneutron.neutron.net;
+
+import dev.projectneutron.neutron.net.NeutronShieldsPayload.Dome;
+import io.netty.buffer.Unpooled;
+import net.minecraft.network.FriendlyByteBuf;
+import org.junit.jupiter.api.Test;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.IntStream;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class ShieldSyncTest {
+    private static final int BROKEN = NeutronShieldsPayload.STEP_BROKEN;
+
+    private final Map<Integer, Dome> server = new HashMap<>();
+    /** What a client makes of the messages, after a trip through the codec. */
+    private final Map<Integer, Dome> client = new HashMap<>();
+    private final ShieldSync sync = new ShieldSync();
+    private NeutronShieldsPayload last;
+
+    private void shields(int count, int step) {
+        for (int id = 1; id <= count; id++) {
+            server.put(id, new Dome(id, 0L, id, 64.0f, -id, 7.5f, id % 5, step));
+        }
+    }
+
+    private void step(int id, int step) {
+        server.computeIfPresent(id, (i, d) -> d.withStep(step));
+        sync.changed(id);
+    }
+
+    /** One tick with room for so many bytes. */
+    private boolean tick(int bytes) {
+        last = sync.next(bytes, server::get);
+        if (last == null) {
+            return false;
+        }
+        FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
+        NeutronShieldsPayload.encode(buf, last);
+        assertTrue(buf.readableBytes() <= last.wireBytes() && last.wireBytes() <= bytes, last.wireBytes() + " bytes are more than " + bytes);
+        NeutronShieldsPayload got = NeutronShieldsPayload.decode(buf);
+        assertEquals(last, got);
+        if (got.reset()) {
+            client.clear();
+        }
+        got.gone().forEach(client::remove);
+        got.placed().forEach(d -> client.put(d.id(), d));
+        got.told().forEach(s -> client.computeIfPresent(s.id(), (id, d) -> d.withStep(s.step())));
+        return true;
+    }
+
+    @Test
+    void whoJoinsGetsEveryShieldInPiecesWhileTheyChange() {
+        shields(NeutronShieldsPayload.MAX_SHIELDS, 32);
+        sync.see(new ArrayList<>(server.values()));
+        int ticks = 0;
+        while (tick(3072)) {
+            ticks++;
+            int id = ticks * 37 % 4096 + 1;
+            if (ticks < 35) {
+                step(id, ticks % 7 == 0 ? BROKEN : ticks % 32);
+            }
+        }
+        assertEquals(server, client);
+        assertTrue(ticks >= 4096 * 30 / 3072 && ticks < 60, ticks + " ticks");
+    }
+
+    @Test
+    void manyChangesInOneTickAreToldOnceAndBreaksFirst() {
+        shields(2000, 32);
+        sync.see(new ArrayList<>(server.values()));
+        while (tick(1 << 20)) { }
+        for (int round = 0; round < 9; round++) { // nine explosions, each at all of them
+            for (int id = 1; id <= 2000; id++) {
+                step(id, id > 1900 && round == 8 ? BROKEN : 31 - round);
+            }
+        }
+        assertTrue(tick(1000));
+        assertEquals(198, last.told().size());
+        assertEquals(IntStream.rangeClosed(1901, 2000).boxed().toList(), last.told().stream().filter(s -> s.step() == BROKEN).map(NeutronShieldsPayload.Strength::id).toList());
+        assertTrue(last.told().subList(0, 100).stream().allMatch(s -> s.step() == BROKEN), "breaks go first");
+        int ticks = 1;
+        while (tick(1000)) {
+            ticks++;
+        }
+        assertEquals(11, ticks);
+        assertEquals(server, client);
+    }
+
+    @Test
+    void whatComesBackToItsOldStepIsNotWorthAWord() {
+        shields(3, 20);
+        sync.see(new ArrayList<>(server.values()));
+        tick(1000);
+        step(2, 19);
+        step(2, 20);
+        assertNull(sync.next(1000, server::get));
+        assertNull(sync.next(1000, server::get));
+    }
+
+    @Test
+    void shieldsThatGoComeOrChangeTheirCrystalFollow() {
+        shields(5, 20);
+        sync.see(new ArrayList<>(server.values()));
+        tick(1000);
+        server.remove(4);
+        server.put(9, new Dome(9, 7L, 1, 2, 3, 7.5f, 2, 5));
+        server.computeIfPresent(1, (id, d) -> new Dome(1, 0L, d.x(), d.y(), d.z(), 7.5f, 4, 11));
+        sync.see(new ArrayList<>(server.values()));
+        tick(1000);
+        assertEquals(List.of(4), last.gone());
+        assertEquals(server, client);
+
+        sync.forgetAll();
+        server.clear();
+        sync.see(List.of());
+        assertTrue(tick(1000) && last.reset());
+        assertTrue(client.isEmpty());
+        assertNull(sync.next(1000, server::get));
+    }
+
+    @Test
+    void hostileCountsAreRefused() {
+        FriendlyByteBuf hostile = new FriendlyByteBuf(Unpooled.buffer());
+        hostile.writeBoolean(false);
+        hostile.writeVarInt(NeutronShieldsPayload.MAX_SHIELDS + 1);
+        assertThrows(IllegalArgumentException.class, () -> NeutronShieldsPayload.decode(hostile));
+    }
+}
