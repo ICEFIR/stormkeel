@@ -33,6 +33,7 @@ FURNITURE: dict[str, Piece] = {
     "minecraft:white_carpet": Piece({}, ((ALL, ALL, (0, 1)),), "floor", "canvas"),
     "minecraft:rail": Piece({"shape": ("north_south", "east_west", "south_east", "south_west", "north_west", "north_east"), "waterlogged": ("false",)}, ((ALL, ALL, (0, 2)),), "floor", "iron_plate"),
     "minecraft:powered_rail": Piece({"shape": ("north_south", "east_west"), "powered": NO, "waterlogged": ("false",)}, ((ALL, ALL, (0, 2)),), "floor", "gilt"),
+    "minecraft:polished_blackstone_button": Piece({"face": ("floor",), "facing": SIDES, "powered": NO}, (((5, 11), (6, 10), (0, 2)),), "floor", "iron_black"),
     "minecraft:redstone_block": Piece({}, CUBE, tile="banner"),
     "minecraft:black_carpet": Piece({}, ((ALL, ALL, (0, 1)),), "floor", "iron_black"),
     "create:copper_valve_handle": Piece({"facing": (*SIDES, "up", "down"), "waterlogged": ("false",)}, (((1, 15), (11, 16), (1, 15)),), "back", "rust"),
