@@ -148,6 +148,14 @@ public final class BuildingBlockGameTests {
             for (Mirror mirror : Mirror.values()) {
                 sameCog(helper, facing, mirror + "", mirror::mirror, state -> state.mirror(mirror));
             }
+            for (Direction.Axis axis : Direction.Axis.values()) {   // and on a bearing, which turns about any axis
+                for (Rotation rotation : Rotation.values()) {
+                    for (Mirror mirror : Mirror.values()) {
+                        StructureTransform transform = new StructureTransform(BlockPos.ZERO, axis, rotation, mirror);
+                        sameCog(helper, facing, rotation + " about " + axis + " after " + mirror, way -> Direction.getNearest(Vec3.atLowerCornerOf(transform.applyWithoutOffset(new BlockPos(way.getNormal())))), transform::apply);
+                    }
+                }
+            }
         }
         helper.succeed();
     }

@@ -448,6 +448,7 @@ _OPEN = {"facing": lambda b: COMPASS[b.facing], "axis": lambda b: "x" if b.facin
 
 
 _HANDED = re.compile(r"=((?:inner_|outer_)?)(left|right)\b")   # a hinge, a half of a double chest, a corner of stairs
+CREST = 4   # blocks along each side of the cog of a gun
 _PIECE = re.compile(r"\bpart=(\d+)\b")   # a piece of something square, counted row by row from the upper left one
 _OTHER = {"left": "right", "right": "left"}
 
@@ -501,9 +502,19 @@ def _state(b: Block, links: dict[str, str]) -> str:
             s.setdefault("hinge", "left")   # as the game hangs it when nothing is said
         s = {k: _HANDED.sub(lambda m: f"={m[1]}{_OTHER[m[2]]}", f"={v}")[1:] for k, v in s.items()}
         if _PIECE.search(b.id):
-            wide = 4 if plain == "neutron:cog_crest" else 3
+            wide = CREST if plain == "neutron:cog_crest" else 3
             s["part"] = str(int(s["part"]) + wide - 1 - 2 * (int(s["part"]) % wide))   # the same row, the column across from it
+    if plain == "neutron:cog_crest" and s["facing"] == "up":   # its model keeps its head to the north, so with a turn the parts change places
+        row, column = divmod(int(s["part"]), CREST)
+        for _ in range(b.facing):
+            row, column = CREST - 1 - column, row
+        s["part"] = str(row * CREST + column)
     return f"{plain}[{','.join(f'{k}={v}' for k, v in sorted(s.items()))}]" if s else plain
+
+
+def shown(b: Block) -> dict[str, str]:
+    """What the game's state of a block says that stands alone."""
+    return parse(_state(b, {}))[1]
 
 
 def _face(axis: int, side: int) -> tuple[Cell, np.ndarray]:
