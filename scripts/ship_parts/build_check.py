@@ -54,6 +54,7 @@ FAMILIES: dict[str, tuple[str, dict[str, tuple[str, ...]]]] = {
     "ladder": (HELD, _FLAT | _DRY),
     "machine_foot": (PARTIAL, _FLAT),
     "fluid": (FLUID, {"level": ("0",)}),
+    "still_water": (FLUID, {"axis": ("z", "x"), "look": ("plain", "faint", "glimmer", "bright", "gold")}),   # it would not run out, but a pond without a wall looks like jelly
     # Thin lines on a surface fall off it when it goes; small models stand by themselves and carry what stands on them.
     "line": (HELD, {"down": ("true", "false")} | dict.fromkeys(("up", *SIDES), _OFF) | _DRY),
     "half_line": (HELD, {"face": ("down", "up", *SIDES), "side": (*SIDES, "up", "down"), "corner": _OFF} | _DRY),
@@ -107,6 +108,8 @@ def family(plain: str) -> str:
         return "fluid"
     if plain not in listed():
         raise KeyError(f"{plain} is not in the material table: enter it in KINDS or LINES of block_grid.py and run `python3 scripts/ship_parts/game_blocks.py`; {ASK}")
+    if plain == "neutron:still_water":
+        return "still_water"
     if plain in FURNITURE:
         return "cube" if fills_its_cell(plain) else "thing"
     if plain in _FULL:
@@ -600,7 +603,7 @@ def check(ship: Placed) -> Report:
         if role(state) == FLUID:
             for axis, way in ((0, -1), (0, 1), (1, -1), (1, 1), (2, -1)):
                 n = everything.get(beside(cell, axis, way))
-                if n is None or n != state and read(n) != read(state) and not patch(n, axis, int(way < 0)).all():
+                if n is None or read(n)[0] != read(state)[0] and not patch(n, axis, int(way < 0)).all():
                     spill.append(f"{state} of {owner[cell]} runs out, {spot(cell)}")
                     break
     held = {name: Body(bodies[name], parts) for name, parts in fixed.items()}

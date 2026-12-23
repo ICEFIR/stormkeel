@@ -1,0 +1,16 @@
+{
+  "variants": {
+    "axis=y": {
+      "model": "neutron:block/alenbark"
+    },
+    "axis=x": {
+      "model": "neutron:block/alenbark",
+      "x": 90,
+      "y": 90
+    },
+    "axis=z": {
+      "model": "neutron:block/alenbark",
+      "x": 90
+    }
+  }
+}

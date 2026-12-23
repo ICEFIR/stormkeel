@@ -1,0 +1,19 @@
+{
+  "values": [
+    "minecraft:iron_block",
+    "create:brass_block",
+    "create:industrial_iron_block",
+    {
+      "id": "#neutron:plate_materials",
+      "required": false
+    },
+    {
+      "id": "neutron:ember_plate",
+      "required": false
+    },
+    {
+      "id": "neutron:rune_plate",
+      "required": false
+    }
+  ]
+}
