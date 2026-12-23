@@ -94,6 +94,8 @@ KINDS: dict[str, Kind] = {
     "honey": Kind("honey", "neutron:honeyglass"),
     "cyan": Kind("cyan", "neutron:quenchglass[axis=?]"),
     "seam": Kind("seam", "neutron:ember_line[glow=lit]"),
+    "sign": Kind("sign", "neutron:ember_line[glow=dark]"),   # a great rune at rest, and in use
+    "sign_lit": Kind("sign_lit", "neutron:ember_line[glow=lit]"),
     "bars": Kind("iron_dk", other="create:andesite_bars"),
     "joist": Kind("oak_dk", "minecraft:dark_oak_planks", "minecraft:dark_oak_slab", "minecraft:dark_oak_stairs"),
     "fence": Kind("oak_dk", other="minecraft:dark_oak_fence"),
