@@ -2,6 +2,7 @@ package dev.projectneutron.neutron;
 
 import dev.projectneutron.neutron.block.NeutronBlocks;
 import dev.projectneutron.neutron.block.OrnamentBlock;
+import dev.projectneutron.neutron.block.StillWater;
 import dev.projectneutron.neutron.block.Turbines;
 import dev.projectneutron.neutron.block.line.LineMovement;
 import dev.projectneutron.neutron.command.NeutronCommands;
@@ -57,6 +58,7 @@ public final class NeutronMod {
         NeoForge.EVENT_BUS.addListener((ServerStoppedEvent event) -> Turbines.clear());
         NeoForge.EVENT_BUS.addListener(NeutronCommands::onRegisterCommands);
         NeoForge.EVENT_BUS.addListener(BodyWork::onLevelTick);
+        NeoForge.EVENT_BUS.addListener(StillWater::onFall);
         NeoForge.EVENT_BUS.addListener((AddReloadListenerEvent event) -> event.addListener(new Machines()));
         NeoForge.EVENT_BUS.addListener(Machines::onDatapackSync);
         NeoForge.EVENT_BUS.addListener(MachineFeet::onChunkUnload);

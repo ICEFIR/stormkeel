@@ -125,6 +125,10 @@ class Models:
             tex = f"minecraft:block/{name}_still"
             c = _corners(np.zeros(3), np.array([1, 14 * P, 1]), "up")
             return [Face(_blender(c), _up(_flat(c, "up")), tex, "water" if name == "water" else "", "", True)]
+        if name == "still_water":
+            tex = f"neutron:block/still_water_{self.files.resolve(state)[1]['look']}"
+            c = _corners(np.zeros(3), np.array([1, 14 * P, 1]), "up")
+            return [Face(_blender(c), _up(_flat(c, "up")), tex, "", "", True)]
         if self.thin(plain):
             return self.pane(state)
         out = []
@@ -191,7 +195,7 @@ class Models:
     def _full(self, state: str) -> bool:
         """Whether a block hides everything behind it: a whole cube without a hole."""
         name = _split(state.partition("[")[0])[1]
-        if name in ("water", "lava") or "leaves" in name or "glass" in name:
+        if name in ("water", "lava", "still_water") or "leaves" in name or "glass" in name:
             return False
         sides = set()
         for f in self.faces(state):
