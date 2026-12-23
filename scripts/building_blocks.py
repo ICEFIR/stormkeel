@@ -830,16 +830,19 @@ def _ladder(m: Material) -> tuple[Json, dict[str, Json]]:
         return {"from": [x[0], y[0], z[0]], "to": [x[1], y[1], z[1]], "faces": {f: {"texture": "#side", "uv": at} for f, at in uv.items()}}
     if m.id == "pearl_ladder":   # no bars: each rung is a thin bow of its own, let into the wall at both ends
         parts = [box((3, 13), (15 - y, 16 - y), (14, 15), **dict.fromkeys(("north", "south", "up", "down"), [3, y, 13, y + 1]), east=[3, y, 4, y + 1], west=[3, y, 4, y + 1]) for y in range(1, 16, 4)]
-        parts += [box((x, x + 1), (15 - y, 16 - y), (15, 16), **dict.fromkeys(("east", "west", "up", "down"), [x, y, x + 1, y + 1])) for x in (3, 12) for y in range(1, 16, 4)]
+        parts += [box((x, x + 1), (15 - y, 16 - y), (15, 16), **dict.fromkeys(("east", "west", "up", "down", "south"), [x, y, x + 1, y + 1])) for x in (3, 12) for y in range(1, 16, 4)]
         return _hung(m, parts, "pearl")
     parts = [box((x, x + 2), (0, 16), (13, 15), **dict.fromkeys(_SIDES, [x, 0, x + 2, 16]), up=[x, 0, x + 2, 2], down=[x, 14, x + 2, 16]) for x in (1, 13)]
     parts += [box((3, 13), (15 - y - 1, 15 - y + 1), (14, 15), north=[3, y, 13, y + 2], south=[3, y, 13, y + 2], up=[3, y, 13, y + 1], down=[3, y + 1, 13, y + 2]) for y in range(1, 16, 4)]
-    parts += [box((x, x + 2), (y, y + 2), (15, 16), east=[x, 4, x + 1, 6], west=[x, 4, x + 1, 6], up=[x, 4, x + 2, 5], down=[x, 5, x + 2, 6]) for x in (1, 13) for y in (3, 11)]
+    parts += [box((x, x + 2), (y, y + 2), (15, 16), east=[x, 4, x + 1, 6], west=[x, 4, x + 1, 6], up=[x, 4, x + 2, 5], down=[x, 5, x + 2, 6], south=[x, 4, x + 2, 6]) for x in (1, 13) for y in (3, 11)]
     return _hung(m, parts, "blackened_iron")
 
 
 def _hung(m: Material, parts: list[Json], dust: str) -> tuple[Json, dict[str, Json]]:
-    """A model on the wall behind it, turned to each of the four sides."""
+    """A model on the wall behind it, turned to each of the four sides. Its ends at the wall show through glass only."""
+    for part in parts:
+        if part["to"][2] == 16:
+            part["faces"]["south"]["cullface"] = "south"
     model = {"parent": "minecraft:block/block", "textures": {"side": _tex(m.id), "particle": _tex(dust)}, "elements": parts}
     return {"variants": {f"facing={side}": _use(m.id, 0, 90 * i) for i, side in enumerate(_SIDES)}}, {m.id: model}
 

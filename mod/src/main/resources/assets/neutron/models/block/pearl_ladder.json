@@ -324,6 +324,16 @@
             4,
             2
           ]
+        },
+        "south": {
+          "texture": "#side",
+          "uv": [
+            3,
+            1,
+            4,
+            2
+          ],
+          "cullface": "south"
         }
       }
     },
@@ -374,6 +384,16 @@
             4,
             6
           ]
+        },
+        "south": {
+          "texture": "#side",
+          "uv": [
+            3,
+            5,
+            4,
+            6
+          ],
+          "cullface": "south"
         }
       }
     },
@@ -424,6 +444,16 @@
             4,
             10
           ]
+        },
+        "south": {
+          "texture": "#side",
+          "uv": [
+            3,
+            9,
+            4,
+            10
+          ],
+          "cullface": "south"
         }
       }
     },
@@ -474,6 +504,16 @@
             4,
             14
           ]
+        },
+        "south": {
+          "texture": "#side",
+          "uv": [
+            3,
+            13,
+            4,
+            14
+          ],
+          "cullface": "south"
         }
       }
     },
@@ -524,6 +564,16 @@
             13,
             2
           ]
+        },
+        "south": {
+          "texture": "#side",
+          "uv": [
+            12,
+            1,
+            13,
+            2
+          ],
+          "cullface": "south"
         }
       }
     },
@@ -574,6 +624,16 @@
             13,
             6
           ]
+        },
+        "south": {
+          "texture": "#side",
+          "uv": [
+            12,
+            5,
+            13,
+            6
+          ],
+          "cullface": "south"
         }
       }
     },
@@ -624,6 +684,16 @@
             13,
             10
           ]
+        },
+        "south": {
+          "texture": "#side",
+          "uv": [
+            12,
+            9,
+            13,
+            10
+          ],
+          "cullface": "south"
         }
       }
     },
@@ -674,6 +744,16 @@
             13,
             14
           ]
+        },
+        "south": {
+          "texture": "#side",
+          "uv": [
+            12,
+            13,
+            13,
+            14
+          ],
+          "cullface": "south"
         }
       }
     }
