@@ -1,0 +1,6 @@
+{
+  "parent": "minecraft:item/generated",
+  "textures": {
+    "layer0": "neutron:block/fae_flora_petals_2_lunarel"
+  }
+}

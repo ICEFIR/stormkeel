@@ -1,0 +1,17 @@
+{
+  "parent": "minecraft:block/block",
+  "render_type": "minecraft:cutout",
+  "ambientocclusion": false,
+  "textures": {
+    "core_0_lunarel": "neutron:block/fae_flora_core_0_lunarel",
+    "crest_0_lunarel": "neutron:block/fae_flora_crest_0_lunarel",
+    "tuft_0_lunarel": "neutron:block/fae_flora_tuft_0_lunarel",
+    "particle": "neutron:block/fae_flora_core_0_lunarel",
+    "loose_2_lunarel": "neutron:block/fae_flora_loose_2_lunarel"
+  },
+  "elements": [
+    {"from": [0.0, 12.4, 0], "to": [16.0, 12.6, 16], "faces": {"up": {"uv": [0, 0, 16, 16], "texture": "#core_0_lunarel", "rotation": 180}}, "shade": false},
+    {"from": [0.0, 14.3, 0], "to": [16.0, 14.5, 16], "faces": {"up": {"uv": [0, 0, 16, 16], "texture": "#crest_0_lunarel", "rotation": 180}, "down": {"uv": [16, 0, 0, 16], "texture": "#crest_0_lunarel"}}, "shade": false},
+    {"from": [0.0, 14.9, 0], "to": [16.0, 15.1, 16], "faces": {"up": {"uv": [0, 0, 16, 16], "texture": "#loose_2_lunarel", "rotation": 180}, "down": {"uv": [16, 0, 0, 16], "texture": "#loose_2_lunarel"}}, "shade": false, "neoforge_data": {"block_light": 8, "sky_light": 0, "ambient_occlusion": false}}
+  ]
+}

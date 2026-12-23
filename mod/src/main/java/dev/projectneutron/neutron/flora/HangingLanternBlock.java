@@ -29,7 +29,7 @@ public class HangingLanternBlock extends Block implements GrowsMore {
     }
 
     @Override
-    protected MapCodec<HangingLanternBlock> codec() {
+    protected MapCodec<? extends HangingLanternBlock> codec() {
         return CODEC;
     }
 
@@ -38,9 +38,9 @@ public class HangingLanternBlock extends Block implements GrowsMore {
         builder.add(TIP);
     }
 
-    /** Every colour goes with every other. */
-    private static boolean isStrand(BlockState state) {
-        return state.getBlock() instanceof HangingLanternBlock;
+    /** Every colour goes with every other of the same sort. */
+    private boolean isStrand(BlockState state) {
+        return state.getBlock().getClass() == getClass();
     }
 
     @Override
