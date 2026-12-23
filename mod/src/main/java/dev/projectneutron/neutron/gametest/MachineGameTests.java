@@ -2,7 +2,7 @@ package dev.projectneutron.neutron.gametest;
 
 import static dev.projectneutron.neutron.gametest.ModuleGameTests.whenOver;
 
-import dev.projectneutron.neutron.NeutronMod;
+import dev.projectneutron.neutron.Neutron;
 import dev.projectneutron.neutron.block.NeutronBlocks;
 import dev.projectneutron.neutron.module.Machine;
 import dev.projectneutron.neutron.module.MachineFeet;
@@ -25,10 +25,10 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /** People at a machine on the ground, as the server moves them. */
-@GameTestHolder(NeutronMod.MOD_ID)
+@GameTestHolder(Neutron.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class MachineGameTests {
-    private static final ResourceLocation ID = ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, "gametest");
+    private static final ResourceLocation ID = ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, "gametest");
     /** A bar of 6 x 1 x 2 that turns a block above the floor, and beside it a press that comes down from 4 blocks to 1. */
     private static final String JSON = """
         {"foot": [0, 0, 0], "parts": [
@@ -52,7 +52,7 @@ public final class MachineGameTests {
         }
         whenOver(helper, () -> BlockPos.betweenClosed(at.offset(-14, -1, -14), at.offset(14, 14, 14)).forEach(p -> level.setBlockAndUpdate(p, Blocks.AIR.defaultBlockState())));
         BlockPos.betweenClosed(at.offset(-10, -1, -10), at.offset(10, -1, 10)).forEach(p -> level.setBlockAndUpdate(p, Blocks.STONE.defaultBlockState()));
-        Machines.learn(ID, JSON);
+        Machines.learn(ID, JSON, "");
         level.setBlockAndUpdate(at, NeutronBlocks.MACHINE_FOOT.get().defaultBlockState());
         MachineFootEntity foot = (MachineFootEntity) level.getBlockEntity(at);
         CompoundTag tag = foot.saveWithoutMetadata(level.registryAccess());

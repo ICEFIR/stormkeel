@@ -3,6 +3,7 @@ package dev.projectneutron.neutron.module;
 import dev.projectneutron.neutron.block.NeutronBlocks;
 import dev.projectneutron.neutron.module.Wing.Refusal;
 import dev.projectneutron.neutron.module.WingShape.Pose;
+import dev.projectneutron.neutron.block.ShieldPeople;
 import dev.projectneutron.neutron.sim.NeutronSimManager;
 import dev.projectneutron.neutron.sim.ShieldCharge;
 import dev.projectneutron.neutron.sim.ShieldSource;
@@ -88,6 +89,12 @@ public final class ModuleFootEntity extends BlockEntity implements BodyOwner, Wi
     @Override
     public Maker maker() {
         return Maker.FIORWING;
+    }
+
+    /** The Fiorwing is a wing of the fae. */
+    @Override
+    public ShieldPeople people() {
+        return ShieldPeople.FAE;
     }
 
     @Override

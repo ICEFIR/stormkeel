@@ -1,15 +1,17 @@
 package dev.projectneutron.neutron.gametest;
 
 import com.mojang.authlib.GameProfile;
-import dev.projectneutron.neutron.NeutronMod;
+import dev.projectneutron.neutron.Neutron;
 import dev.projectneutron.neutron.block.DeckGunBlock;
 import dev.projectneutron.neutron.block.DeckGunBlockEntity;
 import dev.projectneutron.neutron.block.GunAim;
-import dev.projectneutron.neutron.block.NeutronBlocks;
+import dev.projectneutron.neutron.block.CombatBlocks;
 import dev.projectneutron.neutron.block.ShieldProjectorBlockEntity;
-import dev.projectneutron.neutron.item.NeutronItems;
+import dev.projectneutron.neutron.item.CombatItems;
+import dev.projectneutron.neutron.net.NeutronFlightsPayload;
 import dev.projectneutron.neutron.sim.GunTuning;
 import dev.projectneutron.neutron.sim.Launch;
+import dev.projectneutron.neutron.sim.FlightWork;
 import dev.projectneutron.neutron.sim.NeutronSimManager;
 import net.minecraft.commands.arguments.EntityAnchorArgument;
 import net.minecraft.core.BlockPos;
@@ -46,7 +48,6 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -60,10 +61,12 @@ import java.util.stream.IntStream;
  * Shells in the running game: they are launched without a gun and meet real blocks, bodies and shields. How they fly and
  * what armour does is tested in Rust. Each test has a batch of its own, so all rounds in the air are its own.
  */
-@GameTestHolder(NeutronMod.MOD_ID)
+@GameTestHolder(Neutron.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class FlightGameTests {
     private static final int DECK_GUN = 1;
+    /** So many blocks a way of one tick leads through at most. */
+    private static final int MOST_BLOCKS = 32;
     private static final int ARMOUR_PIERCING = 1;
     private static final BlockState GLASS = Blocks.GLASS.defaultBlockState();
     private static final BlockState IRON = Blocks.IRON_BLOCK.defaultBlockState();
@@ -229,7 +232,10 @@ public final class FlightGameTests {
         }).thenExecuteAfter(1, () -> landed(helper, 1)).thenWaitUntil(() -> landed(helper)).thenSucceed();
     }
 
-    /** As many as there may be, all at a wall at once. Says what they cost; the limit is what still leaves room for a battle. */
+    /**
+     * As many as there may be, all at a wall at once. Each is searched for once in a tick, along its own way and no more. The time
+     * is only told, as that of a busy machine proves nothing.
+     */
     @GameTest(template = "empty", batch = "flight_many", timeoutTicks = 1200)
     public static void aFullSkyOfShells(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
@@ -237,6 +243,7 @@ public final class FlightGameTests {
         List<BlockPos> wall = BlockPos.betweenClosedStream(muzzle.offset(40, -16, -16), muzzle.offset(42, 15, 15)).map(BlockPos::immutable).toList();
         List<Launch.Result> results = new ArrayList<>();
         List<Long> micros = new ArrayList<>();
+        List<FlightWork> work = new ArrayList<>();
         ticking(helper, muzzle).thenExecute(() -> {
             wall.forEach(at -> level.setBlock(at, GLASS, Block.UPDATE_CLIENTS));
             for (int y = -16; y < 16; y++) {
@@ -252,16 +259,74 @@ public final class FlightGameTests {
             helper.assertTrue(results.size() == 1025 && !results.getLast().flew(), "but there is no room for it in the air");
         }).thenWaitUntil(() -> {
             micros.add(NeutronSimManager.getInstance().lastFlightMicros());
+            work.add(NeutronSimManager.getInstance().lastFlightWork());
             landed(helper);
         }).thenExecute(() -> {
             long left = wall.stream().filter(at -> level.getBlockState(at).is(Blocks.GLASS)).count();
-            NeutronMod.LOGGER.info("1024 shells in the air took, in us for each tick: {}; {} blocks of glass are left", micros, left);
+            Neutron.LOGGER.info("1024 shells in the air took, in us for each tick: {}, for {}; {} blocks of glass are left", micros, work, left);
             // A shell falls by half a block on its way, so a few meet a hole that another one made.
             helper.assertTrue(left > 900 && left < 1124, "each must break about two blocks, " + left + " of 3072 are left");
-            long[] sorted = micros.stream().mapToLong(Long::longValue).sorted().toArray();
-            helper.assertTrue(sorted[sorted.length / 2] < 10_000L, "too slow, in us for each tick: " + Arrays.toString(sorted));
+            assertNoWorkTwice(helper, work, 1024);
             wall.forEach(at -> level.setBlock(at, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS));
         }).thenSucceed();
+    }
+
+    /** Also that anything was counted at all: a counter that nobody feeds proves nothing. */
+    private static void assertNoWorkTwice(GameTestHelper helper, List<FlightWork> work, int shells) {
+        int ways = work.stream().mapToInt(FlightWork::ways).sum();
+        helper.assertTrue(ways >= 2 * shells && work.stream().mapToInt(FlightWork::blocks).sum() >= ways && work.stream().mapToInt(FlightWork::asked).sum() > 0, "what " + shells + " shells did must be counted: " + work);
+        helper.assertTrue(work.stream().allMatch(done -> done.ways() <= shells), "each shell must be searched for once in a tick: " + work);
+        helper.assertTrue(work.stream().allMatch(done -> done.blocks() <= MOST_BLOCKS * done.ways()), "each only along its own way: " + work);
+        helper.assertTrue(work.stream().allMatch(done -> done.asked() <= 64), "bodies must be asked for once in each section and not for each shell: " + work);
+    }
+
+    /** Players are told what a shell hit, where, and what it did there. */
+    @GameTest(template = "empty", batch = "flight_told", timeoutTicks = 1200)
+    public static void playersAreToldOfHits(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos muzzle = helper.absolutePos(new BlockPos(0, 60, 0));
+        List<BlockPos> wall = List.of(muzzle.east(10), muzzle.east(11), muzzle.east(12));
+        List<NeutronFlightsPayload.Hit> hits = hitsSeenFrom(helper, muzzle);
+        ticking(helper, muzzle).thenExecute(() -> {
+            level.setBlockAndUpdate(wall.get(0), GLASS);
+            level.setBlockAndUpdate(wall.get(1), Blocks.STONE.defaultBlockState());
+            level.setBlockAndUpdate(wall.get(2), IRON);
+            fire(level, muzzle, new Vec3(1.0, 0.0, 0.0), DECK_GUN, null);
+        }).thenExecuteAfter(1, () -> landed(helper, 1)).thenWaitUntil(() -> landed(helper)).thenExecuteAfter(1, () -> {
+            helper.assertTrue(hits.stream().map(NeutronFlightsPayload.Hit::how).toList().equals(List.of(NeutronFlightsPayload.BROKE, NeutronFlightsPayload.BROKE, NeutronFlightsPayload.STUCK)), "two break and one stops it: " + hits);
+            helper.assertTrue(hits.stream().map(hit -> Block.stateById(hit.block())).toList().equals(List.of(GLASS, Blocks.STONE.defaultBlockState(), IRON)), "each names its block: " + hits);
+            for (int i = 0; i < 3; i++) {
+                double off = hits.get(i).at().x - wall.get(i).getX();
+                helper.assertTrue(Math.abs(off) < 0.02 && hits.get(i).way().x > 0.99, "it is hit on its face, not " + off + " beside it");
+            }
+            clear(level, wall);
+        }).thenSucceed();
+    }
+
+    /** A shell that meets a block right at its corner, on its way to the next one, has hit the first. */
+    @GameTest(template = "empty", batch = "flight_corner", timeoutTicks = 1200)
+    public static void aHitAtACornerNamesTheBlockThatWasHit(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos muzzle = helper.absolutePos(new BlockPos(0, 60, 0));
+        BlockPos iron = muzzle.offset(8, 0, 6);
+        List<NeutronFlightsPayload.Hit> hits = hitsSeenFrom(helper, muzzle);
+        ticking(helper, muzzle).thenExecute(() -> {
+            level.setBlockAndUpdate(iron, IRON);
+            level.setBlockAndUpdate(iron.east(), GLASS);
+            fire(level, muzzle, new Vec3(iron.getX() + 0.98, muzzle.getY() + 0.5, iron.getZ()).subtract(Vec3.atCenterOf(muzzle)), DECK_GUN, null);
+        }).thenExecuteAfter(1, () -> landed(helper, 1)).thenWaitUntil(() -> landed(helper)).thenExecuteAfter(1, () -> {
+            helper.assertTrue(!hits.isEmpty(), "it must hit");
+            Vec3 at = hits.getFirst().at().subtract(Vec3.atLowerCornerOf(iron));
+            helper.assertTrue(Block.stateById(hits.getFirst().block()).equals(IRON) && at.x > 0.95 && at.x < 1.0 && Math.abs(at.z) < 0.01, "the iron is hit, at its corner: " + hits + ", there at " + at);
+            clear(level, List.of(iron, iron.east()));
+        }).thenSucceed();
+    }
+
+    /** Fills up while the test runs. */
+    private static List<NeutronFlightsPayload.Hit> hitsSeenFrom(GameTestHelper helper, BlockPos eye) {
+        List<NeutronFlightsPayload.Hit> hits = new ArrayList<>();
+        helper.onEachTick(() -> hits.addAll(NeutronSimManager.getInstance().flightNews(helper.getLevel().dimension(), Vec3.atCenterOf(eye)).hits()));
+        return hits;
     }
 
     /** The whole way of a player: load, man, look, fire, reload, leave. */
@@ -273,10 +338,10 @@ public final class FlightGameTests {
         BlockPos target = at.offset(20, 4, -4);
         Player player = helper.makeMockPlayer(GameType.SURVIVAL);
         Player other = helper.makeMockPlayer(GameType.SURVIVAL);
-        ItemStack shells = new ItemStack(NeutronItems.ARMOUR_PIERCING_SHELL.get(), 3);
+        ItemStack shells = new ItemStack(CombatItems.ARMOUR_PIERCING_SHELL.get(), 3);
         ticking(helper, at).thenExecute(() -> {
             wall.forEach(block -> level.setBlockAndUpdate(block, GLASS));
-            level.setBlockAndUpdate(at, NeutronBlocks.DECK_GUN.get().defaultBlockState().setValue(DeckGunBlock.FACING, Direction.EAST));
+            level.setBlockAndUpdate(at, CombatBlocks.DECK_GUN.get().defaultBlockState().setValue(DeckGunBlock.FACING, Direction.EAST));
             player.setPos(at.getX() - 1.0, at.getY(), at.getZ() + 0.5);
             DeckGunBlockEntity.pullTrigger(player);
             use(level, at, player, shells);
@@ -301,7 +366,7 @@ public final class FlightGameTests {
         }).thenWaitUntil(() -> landed(helper)).thenExecute(() -> {
             List<BlockPos> hit = wall.stream().filter(block -> level.getBlockState(block).isAir()).toList();
             helper.assertTrue(hit.equals(List.of(target)), "it must hit what the player looks at, " + target + ", not " + hit);
-            helper.assertTrue(level.getBlockState(at).is(NeutronBlocks.DECK_GUN.get()), "the gun must stand");
+            helper.assertTrue(level.getBlockState(at).is(CombatBlocks.DECK_GUN.get()), "the gun must stand");
             use(level, at, player, shells);
             helper.assertTrue(!gun(level, at).isLoaded() && shells.getCount() == 2, "it takes its time before it can be loaded again");
         }).thenExecuteAfter(GunTuning.DECK_GUN.reloadTicks(), () -> {
@@ -325,7 +390,7 @@ public final class FlightGameTests {
         Player player = helper.makeMockPlayer(GameType.SURVIVAL);
         int turning = (int) Math.ceil(gun.traverse() / gun.turnPerTick());
         ticking(helper, at).thenExecute(() -> {
-            level.setBlockAndUpdate(at, NeutronBlocks.DECK_GUN.get().defaultBlockState().setValue(DeckGunBlock.FACING, Direction.SOUTH));
+            level.setBlockAndUpdate(at, CombatBlocks.DECK_GUN.get().defaultBlockState().setValue(DeckGunBlock.FACING, Direction.SOUTH));
             player.setPos(at.getX() + 0.5, at.getY() + 1.0, at.getZ() + 0.5);
             use(level, at, player, ItemStack.EMPTY);
             player.setYHeadRot(175.0f);
@@ -386,8 +451,8 @@ public final class FlightGameTests {
             player -> player.setPos(at.getX() + 9.0, at.getY(), at.getZ()), Entity::discard
         );
         GameTestSequence steps = ticking(helper, at).thenExecute(() -> {
-            level.setBlockAndUpdate(at, NeutronBlocks.DECK_GUN.get().defaultBlockState());
-            use(level, at, helper.makeMockPlayer(GameType.SURVIVAL), new ItemStack(NeutronItems.ARMOUR_PIERCING_SHELL.get()));
+            level.setBlockAndUpdate(at, CombatBlocks.DECK_GUN.get().defaultBlockState());
+            use(level, at, helper.makeMockPlayer(GameType.SURVIVAL), new ItemStack(CombatItems.ARMOUR_PIERCING_SHELL.get()));
         });
         for (int i = 0; i < faults.size(); i++) {
             int fault = i;
@@ -415,8 +480,8 @@ public final class FlightGameTests {
         TestPlayer player = new TestPlayer(level);
         player.setPos(at.getX() + 0.5, at.getY() + 1.0, at.getZ() + 0.5);
         Runnable pull = () -> {
-            level.setBlockAndUpdate(at, NeutronBlocks.DECK_GUN.get().defaultBlockState());
-            use(level, at, player, new ItemStack(NeutronItems.ARMOUR_PIERCING_SHELL.get()));
+            level.setBlockAndUpdate(at, CombatBlocks.DECK_GUN.get().defaultBlockState());
+            use(level, at, player, new ItemStack(CombatItems.ARMOUR_PIERCING_SHELL.get()));
             use(level, at, player, ItemStack.EMPTY);
             DeckGunBlockEntity.pullTrigger(player);
         };
@@ -443,10 +508,10 @@ public final class FlightGameTests {
             level.removeBlockEntity(at);
             level.setBlockEntity(BlockEntity.loadStatic(at, level.getBlockState(at), saved, level.registryAccess()));
         }).thenExecuteAfter(GunTuning.DECK_GUN.reloadTicks() / 2, () -> {
-            use(level, at, player, new ItemStack(NeutronItems.ARMOUR_PIERCING_SHELL.get()));
+            use(level, at, player, new ItemStack(CombatItems.ARMOUR_PIERCING_SHELL.get()));
             helper.assertTrue(!gun(level, at).isLoaded(), "it must still be reloading");
         }).thenExecuteAfter(GunTuning.DECK_GUN.reloadTicks() / 2, () -> {
-            use(level, at, player, new ItemStack(NeutronItems.ARMOUR_PIERCING_SHELL.get()));
+            use(level, at, player, new ItemStack(CombatItems.ARMOUR_PIERCING_SHELL.get()));
             helper.assertTrue(gun(level, at).isLoaded(), "no time may be lost by loading the world");
             clear(level, List.of(at));
             level.getEntitiesOfClass(ItemEntity.class, around).forEach(Entity::discard);
@@ -466,10 +531,10 @@ public final class FlightGameTests {
             .filter(away -> level.getChunkSource().getChunkNow((at.getX() >> 4) + away, at.getZ() >> 4) != null).boxed().toList();
         ticking(helper, at).thenExecute(() -> {
             helper.assertTrue(loaded.get().isEmpty(), "nothing may be loaded there yet: " + loaded.get());
-            level.setBlockAndUpdate(at, NeutronBlocks.DECK_GUN.get().defaultBlockState().setValue(DeckGunBlock.FACING, Direction.EAST));
+            level.setBlockAndUpdate(at, CombatBlocks.DECK_GUN.get().defaultBlockState().setValue(DeckGunBlock.FACING, Direction.EAST));
             player.setPos(at.getX() + 0.5, at.getY() + 1.0, at.getZ() + 0.5);
             player.setYHeadRot(-90.0f);
-            use(level, at, player, new ItemStack(NeutronItems.ARMOUR_PIERCING_SHELL.get()));
+            use(level, at, player, new ItemStack(CombatItems.ARMOUR_PIERCING_SHELL.get()));
             use(level, at, player, ItemStack.EMPTY);
         }).thenExecuteAfter(20, () -> {
             helper.assertTrue(gun(level, at).gunner() == player && loaded.get().isEmpty(), "aiming must load nothing: " + loaded.get());
@@ -502,18 +567,22 @@ public final class FlightGameTests {
         }).thenExecuteAfter(1, () -> landed(helper, 2)).thenExecuteAfter(4, () -> {
             helper.assertTrue(level.getBlockState(glass.getFirst()).isAir(), "the other shell must not have waited");
         }).thenWaitUntil(() -> landed(helper)).thenExecute(() -> {
-            helper.assertTrue(projectors.stream().allMatch(at -> level.getBlockState(at).is(NeutronBlocks.SHIELD_PROJECTOR.get())), "every projector must stand");
+            helper.assertTrue(projectors.stream().allMatch(at -> level.getBlockState(at).is(CombatBlocks.SHIELD_PROJECTOR.get())), "every projector must stand");
             clear(level, projectors);
         }).thenSucceed();
     }
 
-    /** A dense crowd in the way of a full sky of shells: each body is hit once by each, and no tick takes too long. */
+    /**
+     * A dense crowd in the way of a full sky of shells: each body is hit once by each, and no tick takes too long. What makes it
+     * long is a search of the crowd for every shell, so searches and looks are counted. The time is only told, see {@link #aFullSkyOfShells}.
+     */
     @GameTest(template = "empty", batch = "flight_crowd", timeoutTicks = 1200)
     public static void aDenseCrowdIsHitWholeAndInTime(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos muzzle = helper.absolutePos(new BlockPos(0, 60, 0));
         List<CountingPig> crowd = new ArrayList<>();
         List<Long> micros = new ArrayList<>();
+        List<FlightWork> work = new ArrayList<>();
         int shells = 256;
         ticking(helper, muzzle).thenExecute(() -> {
             for (int i = 0; i < 200; i++) {
@@ -529,13 +598,17 @@ public final class FlightGameTests {
             }
         }).thenExecuteAfter(1, () -> landed(helper, shells)).thenWaitUntil(() -> {
             micros.add(NeutronSimManager.getInstance().lastFlightMicros());
+            work.add(NeutronSimManager.getInstance().lastFlightWork());
             landed(helper);
         }).thenExecute(() -> {
-            NeutronMod.LOGGER.info("{} shells through a crowd of {} took, in us for each tick: {}", shells, crowd.size(), micros);
+            Neutron.LOGGER.info("{} shells through a crowd of {} took, in us for each tick: {}, for {}", shells, crowd.size(), micros, work);
             List<String> wrong = crowd.stream().filter(pig -> pig.by.size() != shells || pig.hits != shells).map(pig -> pig.hits + " hits by " + pig.by.size()).toList();
             crowd.forEach(Entity::discard);
             helper.assertTrue(wrong.isEmpty(), "each of the " + shells + " shells must hit each body once, but " + wrong.size() + " bodies had: " + wrong);
-            helper.assertTrue(micros.stream().mapToLong(Long::longValue).max().orElse(0) < 50_000L, "a tick took too long, in us: " + micros);
+            helper.assertTrue(work.stream().mapToInt(FlightWork::lookedAt).sum() >= shells * crowd.size(), "each shell must have looked at each body: " + work);
+            // Once for each section with a shell in it, of which there are a handful at most. One way may go over the 40,000 looks that all have.
+            helper.assertTrue(work.stream().allMatch(done -> done.asked() <= 8 && done.lookedAt() <= 40_000 + 2 * crowd.size()), "the crowd must not be searched anew for every shell: " + work);
+            assertNoWorkTwice(helper, work, shells);
         }).thenSucceed();
     }
 

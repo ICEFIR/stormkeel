@@ -42,7 +42,7 @@ public record Machine(String id, Vector3f foot, List<Part> parts, Map<Integer, F
     public record Box(AABB box, @Nullable Quaternionf tilt) {}
 
     /** What a part does while another one leads: so many times its value, or a list of corners read at its value, straight in between. */
-    public record Follow(int leader, float times, double @Nullable [] at, double @Nullable [] value) {
+    public record Follow(int leader, double times, double @Nullable [] at, double @Nullable [] value) {
         private static final double SAME = 1e-6;
 
         /** Whether the list begins again after its end: it goes once round and ends as it began. `sequence.py` has the same rule. */
@@ -60,6 +60,25 @@ public record Machine(String id, Vector3f foot, List<Part> parts, Map<Integer, F
                 k++;
             }
             return value[k - 1] + (value[k] - value[k - 1]) * (x - at[k - 1]) / (at[k] - at[k - 1]);
+        }
+
+        /** Its least and greatest value while the leader goes from `low` to `high`. */
+        double[] over(double low, double high) {
+            double a = of(low), b = of(high), least = Math.min(a, b), most = Math.max(a, b);
+            if (at != null) {
+                boolean round = round();
+                long first = round ? (long) Math.floor((low - at[0]) / 360) : 0, last = round ? Math.min(first + 1, (long) Math.floor((high - at[0]) / 360)) : 0;   // two rounds show all
+                for (long k = first; k <= last; k++) {
+                    for (int i = 0; i < at.length; i++) {
+                        double corner = at[i] + 360.0 * k;
+                        if (low < corner && corner < high) {
+                            least = Math.min(least, value[i]);
+                            most = Math.max(most, value[i]);
+                        }
+                    }
+                }
+            }
+            return new double[] {least, most};
         }
     }
 
@@ -196,7 +215,7 @@ public record Machine(String id, Vector3f foot, List<Part> parts, Map<Integer, F
             int leader = of(index, row.get(0).getAsString());
             check(parts.get(leader).axis != null, name + " follows " + parts.get(leader).name + ", which does not move");
             if (!row.get(1).isJsonArray()) {
-                return new Follow(leader, number(row.get(1)), null, null);
+                return new Follow(leader, exact(row.get(1)), null, null);
             }
             JsonArray corners = row.get(1).getAsJsonArray();
             check(corners.size() > 1 && corners.size() <= MOST_CORNERS, name + " needs two corners at least, and has " + corners.size());

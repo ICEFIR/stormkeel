@@ -1,13 +1,12 @@
 package dev.projectneutron.neutron.module;
 
 import dev.projectneutron.neutron.block.NeutronBlocks;
+import java.util.List;
 import java.util.Map;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.nbt.ListTag;
-import net.minecraft.nbt.Tag;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
 import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
@@ -28,7 +27,7 @@ public final class MachineFootEntity extends BlockEntity {
     /** Ticks a machine waits for somebody without room, and how long it must have gone on before it waits again. */
     private static final int PATIENCE = 20;
 
-    private final Joints joints = new Joints();
+    private final MachineRun run = new MachineRun();
     private final MachineBody body = new MachineBody(this);
     private int waited, clear;
     private boolean tries;
@@ -44,17 +43,30 @@ public final class MachineFootEntity extends BlockEntity {
     }
 
     public Joints joints() {
-        return joints;
+        return run.joints();
+    }
+
+    public MachineClock clock() {
+        return run.clock();
+    }
+
+    private @Nullable MachineMoves moves() {
+        return level == null ? null : Machines.moves(level, machine);
     }
 
     /** Whether the joint that a click sets going is on its way. */
     public boolean runs() {
-        return joints.first() != null && joints.goes(joints.first(), level.getGameTime());
+        return joints().first() != null && joints().goes(joints().first(), run.time(level.getGameTime()));
     }
 
     /** Where every part of the machine stands at a tick, counted from the corner of this block. Drawing and touching ask the same. */
     public Matrix4f[] placesAt(Machine of, double tick) {
-        return places(of, joints.at(of, tick));
+        return places(of, values(of, tick));
+    }
+
+    /** The value of every joint that leads, whatever moves it. */
+    Map<Integer, Double> values(Machine of, double tick) {
+        return run.at(of, moves(), tick);
     }
 
     /** The same for drawing: between the last tick and this one, as the people on it are drawn. */
@@ -71,28 +83,29 @@ public final class MachineFootEntity extends BlockEntity {
         return places;
     }
 
-    /** Server only: sets the first joint going, or stops it. */
+    /** Server only: sets the first joint going, or stops it. Not while a sequence holds it. */
     public void run(boolean on) {
-        String first = joints.first();
-        if (first != null) {
-            tell(on ? joints.again(first, level.getGameTime()) : joints.stop(first, level.getGameTime()));
+        String first = joints().first();
+        if (first != null && run.free(moves(), first)) {
+            long now = run.time(level.getGameTime());
+            tell(on ? joints().again(first, now) : joints().stop(first, now));
         }
     }
 
-    /** Server only: one joint goes there so fast. False if this machine has no such joint, or another one drives it. */
+    /** Server only: one joint goes there so fast. False if this machine has no such joint, or another one or a sequence drives it. */
     public boolean send(Machine of, String joint, double goal, double pace) {
         int part = of.part(joint);
-        if (part < 0 || !Joints.leads(of, part)) {
+        if (part < 0 || !Joints.leads(of, part) || !run.free(moves(), joint)) {
             return false;
         }
         Machine.Part p = of.parts().get(part);
-        tell(joints.to(joint, p.endless() ? goal : Math.clamp(goal, p.least(), p.most()), pace, level.getGameTime()));
+        tell(run.to(moves(), joint, p.endless() ? goal : Math.clamp(goal, p.least(), p.most()), pace, level.getGameTime()));
         return true;
     }
 
     /** Whether it stands still for somebody who has no room. */
     public boolean waiting() {
-        return joints.waiting();
+        return run.waiting();
     }
 
     MachineBody body() {
@@ -101,8 +114,8 @@ public final class MachineFootEntity extends BlockEntity {
 
     /** Server only: if it waits, it goes on as far as this tick, to see whether there is room by now. {@link #waits} must follow. */
     void tryOn(long tick) {
-        tries = joints.waiting();
-        joints.goOn(tick - 1);
+        tries = run.waiting();
+        run.goOn(tick - 1);
     }
 
     /** Whether it has waited long enough for somebody without room to look for a place where to put them. If there is none it looks again later. */
@@ -113,7 +126,7 @@ public final class MachineFootEntity extends BlockEntity {
     /** Server only: stays where it was a tick before, or goes on. `blocked`: there is somebody without room. */
     void waits(boolean waits, boolean blocked, long tick) {
         if (waits) {
-            joints.waitAt(tick - 1);
+            run.waitAt(tick - 1);
             waited++;
         }
         clear = blocked ? 0 : clear + 1;
@@ -123,11 +136,57 @@ public final class MachineFootEntity extends BlockEntity {
         tell(waits != tries);
     }
 
-    private void tell(boolean changed) {
+    /** Whether the world has to hear once more where it is, see {@link MachineFeet}. */
+    boolean moved() {
+        return run.moved();
+    }
+
+    /** Whether a goal may move this joint now. A gun asks this of its barrel before it fires. */
+    public boolean free(String joint) {
+        return run.free(moves(), joint);
+    }
+
+    /** Server only: runs a sequence of the machine's file, see {@link MachineRun#hinders} for what may keep it from that. */
+    public boolean start(String sequence) {
+        MachineMoves moves = moves();
+        return moves != null && tell(run.start(moves, sequence, level.getGameTime()));
+    }
+
+    /** Server only: 1 forward, 0 stops, -1 back. */
+    public boolean pace(double pace) {
+        MachineMoves moves = moves();
+        return moves != null && tell(run.pace(moves, pace, level.getGameTime()));
+    }
+
+    /** Server only: what the sequence waits for has come. */
+    public boolean release(String condition) {
+        MachineMoves moves = moves();
+        return moves != null && tell(run.release(moves, condition, level.getGameTime()));
+    }
+
+    /** Server only: ends a loop where it stands. */
+    public boolean leave() {
+        MachineMoves moves = moves();
+        return moves != null && tell(run.leave(moves, level.getGameTime()));
+    }
+
+    /** Every tick of the server. The marks that fire are given back; what one of them does comes with the first machine that has any. */
+    List<MachineMoves.Mark> tick() {
+        long now = level.getGameTime();
+        MachineRun.Ticked ticked = run.tick(moves(), now);
+        tell(ticked.told());
+        if (!ticked.fires().isEmpty()) {
+            level.blockEntityChanged(worldPosition);      // written together with what the mark changed
+        }
+        return ticked.fires();
+    }
+
+    private boolean tell(boolean changed) {
         if (changed) {
             setChanged();
             level.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), Block.UPDATE_CLIENTS);
         }
+        return changed;
     }
 
     /** The way from the machine's origin to the corner of this block. */
@@ -141,14 +200,14 @@ public final class MachineFootEntity extends BlockEntity {
 
     @Override
     protected void saveAdditional(CompoundTag tag, HolderLookup.Provider registries) {
-        write(tag, joints.save(level == null ? 0 : level.getGameTime()));
+        write(tag, run.save(moves(), level == null ? 0 : level.getGameTime()));
     }
 
-    private void write(CompoundTag tag, ListTag stand) {
+    private void write(CompoundTag tag, CompoundTag stand) {
         if (machine != null) {
             tag.putString("machine", machine.toString());
         }
-        tag.put("joints", stand);
+        tag.merge(stand);
         tag.putFloat("shift_x", shift.x);
         tag.putFloat("shift_y", shift.y);
         tag.putFloat("shift_z", shift.z);
@@ -157,12 +216,9 @@ public final class MachineFootEntity extends BlockEntity {
     @Override
     protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
         machine = tag.contains("machine") ? ResourceLocation.tryParse(tag.getString("machine")) : null;
-        joints.load(tag.getList("joints", Tag.TAG_COMPOUND));
-        if (tag.contains("waits")) {
-            joints.waitAt(tag.getLong("waits"));
-        }
+        run.load(tag);
         if (level != null) {
-            joints.wake(level.getGameTime());   // written into one that stands already
+            run.wake(level.getGameTime());   // written into one that stands already
         }
         shift.set((float) finite(tag.getFloat("shift_x")), (float) finite(tag.getFloat("shift_y")), (float) finite(tag.getFloat("shift_z")));
     }
@@ -170,7 +226,7 @@ public final class MachineFootEntity extends BlockEntity {
     @Override
     public void onLoad() {
         super.onLoad();
-        joints.wake(level.getGameTime());
+        run.wake(level.getGameTime());
         MachineFeet.add(this);
     }
 
@@ -188,10 +244,7 @@ public final class MachineFootEntity extends BlockEntity {
     @Override
     public CompoundTag getUpdateTag(HolderLookup.Provider registries) {
         CompoundTag tag = new CompoundTag();
-        write(tag, joints.tell());
-        if (joints.waiting()) {
-            tag.putLong("waits", joints.waits());   // the world does not store it: whoever had no room may be gone
-        }
+        write(tag, run.tell(moves(), level == null ? 0 : level.getGameTime()));
         return tag;
     }
 

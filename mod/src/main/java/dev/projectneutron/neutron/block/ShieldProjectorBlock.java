@@ -2,7 +2,7 @@ package dev.projectneutron.neutron.block;
 
 import com.simibubi.create.content.kinetics.base.KineticBlock;
 import com.simibubi.create.foundation.block.IBE;
-import dev.projectneutron.neutron.compat.SubLevelAdapter;
+import dev.projectneutron.neutron.compat.Ships;
 import dev.projectneutron.neutron.net.NeutronShieldsPayload;
 import dev.projectneutron.neutron.sim.NativeSimBridge;
 import dev.projectneutron.neutron.sim.NeutronSimManager;
@@ -45,7 +45,7 @@ public final class ShieldProjectorBlock extends KineticBlock implements IBE<Shie
 
     @Override
     public BlockEntityType<? extends ShieldProjectorBlockEntity> getBlockEntityType() {
-        return NeutronBlocks.SHIELD_PROJECTOR_ENTITY.get();
+        return CombatBlocks.SHIELD_PROJECTOR_ENTITY.get();
     }
 
     @Override
@@ -72,15 +72,18 @@ public final class ShieldProjectorBlock extends KineticBlock implements IBE<Shie
         if (!(level instanceof ServerLevel serverLevel)) {
             return InteractionResult.PASS;
         }
-        SubLevelAdapter.Anchor anchor = SubLevelAdapter.anchorOf(serverLevel, pos);
-        if (!(SubLevelAdapter.getBlockEntity(serverLevel, anchor) instanceof ShieldProjectorBlockEntity projector)) {
+        if (!(level.getBlockEntity(pos) instanceof ShieldProjectorBlockEntity projector)) {
+            return InteractionResult.PASS;
+        }
+        Ships.Spot spot = Ships.get().spotOf(serverLevel, projector);
+        if (spot == null) {
             return InteractionResult.PASS;
         }
         NeutronSimManager mgr = NeutronSimManager.getInstance();
         if (!mgr.allowPlayerInteraction(player.getUUID(), NeutronSimManager.BLOCK_INTERACT_COOLDOWN_TICKS)) {
             return InteractionResult.CONSUME;
         }
-        BlockPos local = anchor.localPos();
+        BlockPos local = spot.block();
         int shieldType = projector.cycleShieldType();
         String name = SHIELD_NAMES[shieldType];
 
@@ -89,11 +92,11 @@ public final class ShieldProjectorBlock extends KineticBlock implements IBE<Shie
             return InteractionResult.CONSUME;
         }
 
-        mgr.executeCommandBatch(serverLevel, anchor, b -> b.queueEmitAudioCue(
+        mgr.executeCommandBatch(serverLevel, spot, b -> b.queueEmitAudioCue(
             NativeSimBridge.SOUND_CRYSTAL_SOCKET,
             NativeSimBridge.AUDIO_PRIORITY_P1_COMBAT,
             2,
-            anchor.subLevelId(),
+            spot.ship(),
             local.getX() + 0.5f, local.getY() + 0.5f, local.getZ() + 0.5f,
             1.0f, 1.0f + shieldType * 0.06f, 0.0f, 0
         ));

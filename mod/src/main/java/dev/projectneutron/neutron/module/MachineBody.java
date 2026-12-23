@@ -110,7 +110,7 @@ final class MachineBody {
         last = now;
         lastJoints = joints;
         if (fresh || to != tick) {
-            joints = foot.joints().at(machine, to);
+            joints = foot.values(machine, to);
             List<Pose> next = at(joints);
             if (!next.equals(now)) {   // most machines stand still most of the time
                 now = next;
@@ -191,7 +191,7 @@ final class MachineBody {
 
     /** From this tick to a later one, if nothing is ordered meanwhile, on a ship that stands still. */
     List<Moving> ahead(Pose ship, int ticks) {
-        return moving(ship, now, ship, at(foot.joints().at(machine, tick + ticks)));
+        return moving(ship, now, ship, at(foot.values(machine, tick + ticks)));
     }
 
     /** What somebody stood on a tick ago; if it is two parts, the one that rides on the other. */

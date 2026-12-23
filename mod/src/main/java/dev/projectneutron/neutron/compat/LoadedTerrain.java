@@ -36,6 +36,7 @@ public final class LoadedTerrain implements BlockGetter {
     private int chunkX;
     private int chunkZ;
     private boolean asked;
+    private int walked;
 
     public LoadedTerrain(ServerLevel level) {
         this.level = level;
@@ -53,6 +54,11 @@ public final class LoadedTerrain implements BlockGetter {
         return chunk;
     }
 
+    /** Through how many blocks all ways have led so far, air included. */
+    public int walked() {
+        return walked;
+    }
+
     /**
      * Looks along a straight way.
      *
@@ -63,6 +69,7 @@ public final class LoadedTerrain implements BlockGetter {
         double[] end = {1.0};
         BlockPos.MutableBlockPos at = new BlockPos.MutableBlockPos();
         VoxelWalk.walk(from, to, (x, y, z, share) -> {
+            walked++;
             LevelChunk here = chunkAt(x, z);
             if (here == null || y < level.getMinBuildHeight()) {
                 end[0] = share;

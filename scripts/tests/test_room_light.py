@@ -74,7 +74,28 @@ class RoomLight(unittest.TestCase):
 
     def test_every_full_block_of_ours_is_known(self) -> None:
         """A new full block must stand in the table or among the names. A new kind of block counts as full only if it is entered here."""
-        full = {"all", "column", "foot", "heat", "lit", "tone", "lamps", "vein", "framed", "seam", "rune", "inlay", "lights", "crust", "tank", "temper", "hoop", "strake", "crest"}
+        full = {
+            "all",
+            "column",
+            "crest",
+            "crust",
+            "foot",
+            "framed",
+            "heat",
+            "hoop",
+            "inlay",
+            "lamps",
+            "lantern",
+            "lights",
+            "lit",
+            "rune",
+            "seam",
+            "strake",
+            "tank",
+            "temper",
+            "tone",
+            "vein",
+        }
         for m in BLOCKS:
             if "block" in m.shapes:
                 self.assertEqual("cube" if m.cube in full and not m.clear else "", _family(f"neutron:{m.id}").replace("line", ""), m.id)

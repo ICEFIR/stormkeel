@@ -2,9 +2,9 @@ package dev.projectneutron.neutron.client;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
-import dev.projectneutron.neutron.NeutronMod;
+import dev.projectneutron.neutron.Neutron;
 import dev.projectneutron.neutron.block.DeckGunBlockEntity;
-import dev.projectneutron.neutron.block.NeutronBlocks;
+import dev.projectneutron.neutron.block.CombatBlocks;
 import dev.projectneutron.neutron.net.NeutronPullTriggerPayload;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.MultiBufferSource;
@@ -29,7 +29,7 @@ final class DeckGunRenderer implements BlockEntityRenderer<DeckGunBlockEntity> {
     private static final float KICK = 0.35f;
 
     private static ModelResourceLocation part(String name) {
-        return ModelResourceLocation.standalone(ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, "block/" + name));
+        return ModelResourceLocation.standalone(ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, "block/" + name));
     }
 
     static void register(IEventBus modEventBus) {
@@ -38,7 +38,7 @@ final class DeckGunRenderer implements BlockEntityRenderer<DeckGunBlockEntity> {
             event.register(BARREL);
         });
         modEventBus.addListener((EntityRenderersEvent.RegisterRenderers event) ->
-            event.registerBlockEntityRenderer(NeutronBlocks.DECK_GUN_ENTITY.get(), context -> new DeckGunRenderer()));
+            event.registerBlockEntityRenderer(CombatBlocks.DECK_GUN_ENTITY.get(), context -> new DeckGunRenderer()));
     }
 
     static void onAttackKey(InputEvent.InteractionKeyMappingTriggered event) {

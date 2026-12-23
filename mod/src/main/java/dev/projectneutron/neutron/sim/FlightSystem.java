@@ -1,6 +1,6 @@
 package dev.projectneutron.neutron.sim;
 
-import dev.projectneutron.neutron.NeutronMod;
+import dev.projectneutron.neutron.Neutron;
 import dev.projectneutron.neutron.compat.LoadedTerrain;
 import dev.projectneutron.neutron.net.NeutronFlightsPayload;
 import dev.projectneutron.neutron.net.ShellFlight;
@@ -17,19 +17,23 @@ import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.damagesource.DamageType;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.PriorityQueue;
+import java.util.Set;
 
 /**
  * The game's side of rounds in the air. Rust flies them and decides what they do ({@code flights.rs}); here somebody looks
@@ -50,7 +54,7 @@ import java.util.PriorityQueue;
  * <p>Rounds are not kept over a restart. Those in a stored simulation are unknown here, and end.
  */
 final class FlightSystem {
-    static final ResourceKey<DamageType> SHELL = ResourceKey.create(Registries.DAMAGE_TYPE, ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, "shell"));
+    static final ResourceKey<DamageType> SHELL = ResourceKey.create(Registries.DAMAGE_TYPE, ResourceLocation.fromNamespaceAndPath(Neutron.MOD_ID, "shell"));
 
     /** More blocks and bodies than this on one way wait for the next tick. Hardly any round gets through so many. */
     private static final int MOST_FINDS = 16;
@@ -69,7 +73,7 @@ final class FlightSystem {
     private static final double SEEN_FROM = 384.0;
     private static final int NOTHING_NEW = -1;
     private static final int NOBODY = -1;
-    private static final NeutronFlightsPayload NO_NEWS = new NeutronFlightsPayload(List.of(), List.of());
+    private static final NeutronFlightsPayload NO_NEWS = new NeutronFlightsPayload(List.of(), List.of(), List.of());
 
     private static final class Round {
         final Launch launch;
@@ -79,8 +83,11 @@ final class FlightSystem {
         final IntSet bodies = new IntOpenHashSet(2);
         /** Why players have to be told of it when its next way is known, or less than 0. */
         int news = NeutronFlightsPayload.LAUNCHED;
-        /** Where its last way began. */
+        /** Its last way: where it began and led to. */
         Vec3 from = Vec3.ZERO;
+        Vec3 to = Vec3.ZERO;
+        /** The blocks that Rust was told of on it. */
+        List<Contact> contacts = List.of();
 
         Round(Launch launch, int space) {
             this.launch = launch;
@@ -91,7 +98,7 @@ final class FlightSystem {
     /** A way as Rust told it. */
     private record Way(int slot, int generation, Vec3 from, Vec3 to, boolean inGun) {}
 
-    private record Find(double share, BlockPos block, Armour armour, boolean own, Vec3 normal, int body) {}
+    private record Find(double share, BlockPos block, BlockState state, Armour armour, boolean own, Vec3 normal, int body) {}
 
     /** As Rust sorts them: at the same moment bodies before blocks, then by number or place. */
     private static final Comparator<Find> IN_TIME = Comparator.comparingDouble(Find::share).thenComparing(find -> find.block != null)
@@ -109,6 +116,8 @@ final class FlightSystem {
     private final List<Runnable> decided = new ArrayList<>();
     /** The blocks that may be broken in this tick, and what they were when that was asked. */
     private final Map<ServerLevel, Map<BlockPos, BlockState>> allowed = new HashMap<>();
+    /** Those of them that Rust has broken by now. */
+    private final Map<ServerLevel, Set<BlockPos>> broken = new HashMap<>();
     /** What players in each dimension have to know of this tick. */
     private final Map<ResourceKey<Level>, NeutronFlightsPayload> news = new HashMap<>();
 
@@ -121,6 +130,9 @@ final class FlightSystem {
     private NativeSimBridge.SimEvent place;
     private double seenTo;
     private boolean ends;
+    private FlightWork work = new FlightWork(0, 0, 0, 0);
+    private int waysSearched;
+    private int blocksWalked;
     private long workNanos;
     private long lastWorkNanos;
 
@@ -137,6 +149,7 @@ final class FlightSystem {
         answered.clear();
         decided.clear();
         allowed.clear();
+        broken.clear();
         news.clear();
     }
 
@@ -154,6 +167,10 @@ final class FlightSystem {
         return flying.size();
     }
 
+    FlightWork lastWork() {
+        return work;
+    }
+
     /** Everything rounds in the air cost the game in the last tick, without what Rust did. */
     long lastWorkMicros() {
         return lastWorkNanos / 1000L;
@@ -165,6 +182,9 @@ final class FlightSystem {
     void queue(NativeSimBridge bridge, boolean runs) {
         long start = System.nanoTime();
         allowed.clear();
+        broken.clear();
+        waysSearched = 0;
+        blocksWalked = 0;
         if (runs) {
             if (!ways.isEmpty() && bridge.shields().room() < NativeSimBridge.MAX_COMMANDS_PER_TICK / 2) {
                 manager.sendFullBatch();
@@ -190,6 +210,7 @@ final class FlightSystem {
             }
         }
         ways.clear();
+        work = new FlightWork(waysSearched, blocksWalked, bodies.values().stream().mapToInt(NearBodies::asked).sum(), lookedAt());
         bodies.clear();
         workNanos = System.nanoTime() - start;
     }
@@ -216,6 +237,7 @@ final class FlightSystem {
             return false; // never more than half of an empty batch, so its turn comes
         }
         out.look(way.slot, way.generation, seenTo, ends);
+        round.contacts = finds.stream().filter(find -> find.block != null && !(find.own && way.inGun)).map(find -> new Contact(find.block, find.state, (float) find.share)).toList();
         for (Find find : finds) {
             if (find.block != null) {
                 out.block(round.space, find.block, find.armour, find.own, find.normal, find.share);
@@ -241,6 +263,8 @@ final class FlightSystem {
         LoadedTerrain terrain = new LoadedTerrain(level);
         double end = terrain.look(way.from, way.to, (pos, state, hit, share) -> findBlock(round, terrain, pos, state, hit, share));
         seenTo = Math.min(seenTo, end);
+        waysSearched++;
+        blocksWalked += terrain.walked();
         findBodies(round, way, level);
         finds.sort(IN_TIME);
         if (finds.size() > MOST_FINDS) {
@@ -273,7 +297,7 @@ final class FlightSystem {
                 armour = Armour.NEVER;
             }
         }
-        finds.add(new Find(share, block, armour, own, Vec3.atLowerCornerOf(hit.getDirection().getNormal()), 0));
+        finds.add(new Find(share, block, state, armour, own, Vec3.atLowerCornerOf(hit.getDirection().getNormal()), 0));
         if (own || armour.isBreakable() && finds.size() < MOST_FINDS) {
             return true;
         }
@@ -289,7 +313,7 @@ final class FlightSystem {
             @Override
             public void meets(int id, double share) {
                 if (goesOn(share) && id != gunner && !round.bodies.contains(id)) {
-                    first.add(new Find(share, null, null, false, null, id));
+                    first.add(new Find(share, null, null, null, false, null, id));
                     if (first.size() > MOST_FINDS) {
                         first.poll();
                     }
@@ -334,6 +358,7 @@ final class FlightSystem {
                 Round round = roundOf(way.slot, way.generation);
                 if (round != null) {
                     round.from = way.from;
+                    round.to = way.to;
                     if (round.news >= 0) {
                         newsOf(round).rounds().add(new NeutronFlightsPayload.Round(
                             NeutronFlightsPayload.id(way.slot, way.generation), round.news, way.from, ShellFlight.speed(way.to.subtract(way.from))
@@ -358,6 +383,8 @@ final class FlightSystem {
                 Round round = roundOf(slot, generation);
                 BlockPos block = new BlockPos(event.a(), event.b(), event.c());
                 if (round != null) {
+                    tellHit(round, NeutronFlightsPayload.BROKE, Contact.with(round.contacts, block), round.to.subtract(round.from));
+                    broken.computeIfAbsent(round.launch.level(), l -> new HashSet<>()).add(block);
                     round.news = NeutronFlightsPayload.FLIES_ON; // where the block stood, players let it wait
                     decided.add(() -> breakBlock(round.launch, block));
                 }
@@ -373,12 +400,16 @@ final class FlightSystem {
                 Round round = roundOf(slot, generation);
                 if (round != null) {
                     round.news = NeutronFlightsPayload.BOUNCED;
+                    tellHit(round, NeutronFlightsPayload.GLANCED, contactAt(round, event), new Vec3(event.posX(), event.posY(), event.posZ()));
                 }
             }
             case NativeSimBridge.EVT_FLIGHT_OVER -> {
                 Round round = roundOf(event.tagOrBloc(), generation);
                 if (round != null) {
                     flying.remove(event.tagOrBloc());
+                    if (slot == NeutronFlightsPayload.STOPPED) {
+                        tellHit(round, NeutronFlightsPayload.STUCK, contactAt(round, event), round.to.subtract(round.from));
+                    }
                     // In this event the lower half is not the slot but the reason.
                     newsOf(round).ends().add(new NeutronFlightsPayload.End(
                         NeutronFlightsPayload.id(event.tagOrBloc(), generation), slot, round.from.add(event.posX(), event.posY(), event.posZ())
@@ -389,15 +420,27 @@ final class FlightSystem {
         }
     }
 
+    /** The block at which a round was stopped or thrown off, if it was one: a round that is spent ends anywhere. */
+    private @Nullable Contact contactAt(Round round, NativeSimBridge.SimEvent event) {
+        return Contact.at(round.contacts, Float.intBitsToFloat(event.d()), broken.getOrDefault(round.launch.level(), Set.of())::contains);
+    }
+
+    private void tellHit(Round round, int how, @Nullable Contact block, Vec3 way) {
+        if (block != null) {
+            newsOf(round).hits().add(new NeutronFlightsPayload.Hit(how, round.from.lerp(round.to, block.share()), way.normalize(), Block.getId(block.state())));
+        }
+    }
+
     private NeutronFlightsPayload newsOf(Round round) {
-        return news.computeIfAbsent(round.launch.level().dimension(), d -> new NeutronFlightsPayload(new ArrayList<>(), new ArrayList<>()));
+        return news.computeIfAbsent(round.launch.level().dimension(), d -> new NeutronFlightsPayload(new ArrayList<>(), new ArrayList<>(), new ArrayList<>()));
     }
 
     /** What happened since {@link #endSync} that somebody at this place can see. */
     NeutronFlightsPayload newsFor(ResourceKey<Level> dimension, Vec3 eye) {
         NeutronFlightsPayload all = news.get(dimension);
         return all == null ? NO_NEWS : new NeutronFlightsPayload(
-            all.rounds().stream().filter(r -> r.at().closerThan(eye, SEEN_FROM)).toList(), all.ends().stream().filter(e -> e.at().closerThan(eye, 2.0 * SEEN_FROM)).toList()
+            all.rounds().stream().filter(r -> r.at().closerThan(eye, SEEN_FROM)).toList(), all.ends().stream().filter(e -> e.at().closerThan(eye, 2.0 * SEEN_FROM)).toList(),
+            all.hits().stream().filter(h -> h.at().closerThan(eye, SEEN_FROM)).toList()
         );
     }
 
