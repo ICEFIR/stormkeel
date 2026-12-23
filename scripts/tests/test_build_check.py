@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import numpy as np
 
 import joins_table
+from block_meshes import blade_parts
 from ship_parts.block_grid import BLADES, FITTED, LINES, Blocks, Kind, _outline, reaches
 from ship_parts.block_mesh import BlockMesh
 from ship_parts.build_check import EFFECTS, PARTIAL, SIDES, SOLID, TABLE, WAYS, Machine, Moving, Pin, Placed, boxes, check, hovering, family, links, read, role, structure, surface
@@ -98,6 +99,23 @@ class BuildCheck(unittest.TestCase):
         fence = lambda *sides: f"minecraft:dark_oak_fence[{','.join(f'{s}=true' for s in sides)}]"
         self.assertTrue(check(Placed("row", [*row, ((0, 0, 1), fence("east"), "row"), ((1, 0, 1), fence("east", "west"), "row"), ((2, 0, 1), fence("west"), "row")])).ok)
         self.one(Placed("row", [*row, ((0, 0, 1), "minecraft:dark_oak_fence", "row"), ((1, 0, 1), fence("west"), "row")]), JOINED, "at x 0")  # one that should reach out and does not
+
+    def test_the_pieces_of_a_blade_are_those_the_game_makes_of_the_stack(self) -> None:
+        def faults(*pieces: tuple[int, str, str, bool]) -> str:
+            cells = [((0, 0, z), f"neutron:crystal_blade[facing={facing},part={part},turned={str(turned).lower()},waterlogged=false]", "blade") for z, part, facing, turned in pieces]
+            return "".join(check(Placed("blade", cells)).faults[JOINED])
+        stack = lambda parts, facing="north", turned=False, low=0: [(low + z, part, facing, turned) for z, part in enumerate(parts)]
+        for high in range(1, 9):
+            self.assertEqual(faults(*stack(blade_parts(high))), "", high)
+        self.assertIn("part=foot", faults(*stack(["bud", "bud"])))
+        self.assertIn("part=tip", faults(*stack(["bud", "bud"])))
+        self.assertIn("part=shaft", faults(*stack(["foot", "shoulder", "shoulder", "tip"])))
+        self.assertIn("part=shoulder", faults(*stack(["foot", "shaft", "tip"])))
+        whole = blade_parts(5)                                    # a gap in the middle leaves two blades, and so does one that leans elsewhere
+        self.assertIn("part=tip", faults(*(p for p in stack(whole) if p[0] != 2)))
+        for other in (("south", False), ("north", True)):
+            self.assertEqual(faults(*stack(blade_parts(2)), *stack(blade_parts(3), *other, low=2)), "")
+            self.assertIn("part=tip", faults(*stack(["foot", "shaft"]), *stack(["shaft", "shoulder", "tip"], *other, low=2)))
 
     def test_every_state_joins_as_the_game_says(self) -> None:
         """`joins_by_the_game.json` holds the game's own answers for a block beside and above; `just joins-table` asks again."""
