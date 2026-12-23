@@ -20,6 +20,13 @@ radius = 7.5
 strength = 600.0
 recharge_per_sec = 20.0
 
+# A Fiorwing keeps this over its own flank while it is closed. The ball just holds the closed wing. As for the projector, its crystal
+# changes these numbers; a wing has the balanced one.
+[fiorwing]
+radius = 9.0
+strength = 400.0
+recharge_per_sec = 16.0
+
 [minecraft]
 # What half a heart of Minecraft damage takes from a shield. A full-draw arrow is about 7 half hearts, TNT up to 57.
 per_half_heart = 4.0

@@ -37,6 +37,7 @@ public final class NeutronClientMod {
             event.register(ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, "line"), LineModel.Loader.INSTANCE);
             event.register(ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, "stream"), StreamModel.Loader.INSTANCE);
             event.register(ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, "picture"), PictureModel.Loader.INSTANCE);
+            event.register(ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, "tank"), TankModel.Loader.INSTANCE);
             event.register(ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, "sash"), SashModel.Loader.INSTANCE);
         });
         modEventBus.addListener(KeptFaces::onTextures);
@@ -47,6 +48,13 @@ public final class NeutronClientMod {
         NeutronNetworking.registerSnapshotHandler(NeutronClientRenderer::applyBattleSnapshot);
         NeutronNetworking.registerShieldsHandler(NeutronClientRenderer::applyShields);
         NeutronNetworking.registerOpenLabHandler(NeutronLabScreen::openFromPayload);
+        DeckGunRenderer.register(modEventBus);
+        NeoForge.EVENT_BUS.addListener(DeckGunRenderer::onAttackKey);
+        ShellRenderer.register(modEventBus);
+        NeutronNetworking.registerFlightsHandler(ShellRenderer::accept);
+        NeoForge.EVENT_BUS.addListener(ShellRenderer::onTick);
+        NeoForge.EVENT_BUS.addListener(ShellRenderer::onRenderLevelStage);
+        NeoForge.EVENT_BUS.addListener(ShellRenderer::onClientLoggingOut);
         NeoForge.EVENT_BUS.addListener(NeutronClientRenderer::onRenderLevelStage);
         NeoForge.EVENT_BUS.addListener(WingGhost::onRenderLevelStage);
         NeoForge.EVENT_BUS.addListener(WingGhost::onClientLoggingOut);

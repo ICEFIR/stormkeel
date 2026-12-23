@@ -1,0 +1,21 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "SBS",
+    "B B",
+    "SBS"
+  ],
+  "key": {
+    "S": {
+      "item": "neutron:forged_steel"
+    },
+    "B": {
+      "item": "neutron:forged_brass"
+    }
+  },
+  "result": {
+    "id": "neutron:cog_crest",
+    "count": 8
+  }
+}

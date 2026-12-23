@@ -10,7 +10,8 @@ starts as a direct child process, not under the Gradle daemon. So a later build 
 stopping this command stops the game.
 
 Each copy gets a fresh folder, mod/runs/<port>, with its own world, config and logs. It is emptied when the next
-copy takes the same port. `--from` fills the fresh folder with a copy of one you prepared. `--keep` plays in the one
+copy takes the same port. `--from` fills the fresh folder with a copy of one you prepared, and
+gives saved players without gravity their weight back: such a player hangs in the air and climbs no step. `--keep` plays in the one
 lasting folder of the checkout, mod/run, instead. Game tests take neither, keep their world in memory and drop it at
 the end: writing it to a busy disk took longer than the tests.
 `--project ships` starts the ship module in ships/ instead of the mod in mod/; its folders and build are its own.
@@ -24,6 +25,7 @@ from __future__ import annotations
 import argparse
 import ctypes
 import fcntl
+import gzip
 import hashlib
 import os
 import re
@@ -32,9 +34,11 @@ import shutil
 import signal
 import socket
 import stat
+import struct
 import subprocess
 import sys
 import tempfile
+import zlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -48,6 +52,7 @@ PASSED = re.compile(r"\[minecraft/GameTestServer\]: All (\d+) required tests pas
 SAFE_GRADLE = re.compile(r"-P\w[\w.-]*=.*")
 SAFE_JVM = re.compile(r"-Xm[sx]\w+|-XX:(?!Flags=|VMOptionsFile=).+|-Dneutron\.(?!native\.)[\w.]+=.*")
 PR_SET_PDEATHSIG = 1
+GRAVITY = 0.08  # of a player, in blocks per tick and tick
 ENDS = {signal.SIGINT, signal.SIGTERM, signal.SIGHUP}
 
 
@@ -137,6 +142,74 @@ def replace_file(path: Path, text: str) -> None:
 
 
 # --- build ---
+
+# --- worlds ---
+
+def own_gravity(data: bytes, player: tuple[str, ...]) -> tuple[int, float] | None:
+    """Where the base value of a saved player's gravity stands in a file (NBT, unpacked), and the value. `player` is the
+    way to the player from the root. What they ride or carry has attributes too, but lies on another way."""
+    sizes = {1: 1, 2: 2, 3: 4, 4: 8, 5: 4, 6: 8}
+    entry = (*player, "attributes", "[]")
+    found = None
+
+    def number(kind: str, at: int) -> float:
+        return struct.unpack_from(kind, data, at)[0]
+
+    def text(at: int) -> tuple[str, int]:
+        end = at + 2 + number(">H", at)
+        return data[at + 2:end].decode(errors="replace"), end
+
+    def skip(kind: int, at: int, way: tuple[str, ...]) -> int:
+        """Reads one value and returns where the next begins."""
+        nonlocal found
+        if at > len(data):
+            raise ValueError("the file ends too early")
+        if kind in sizes:
+            return at + sizes[kind]
+        if kind in (7, 11, 12):
+            return at + 4 + number(">i", at) * {7: 1, 11: 4, 12: 8}[kind]
+        if kind == 8:
+            return text(at)[1]
+        if kind == 9:
+            inner, count, at = data[at], max(number(">i", at + 1), 0), at + 5
+            if inner in sizes:
+                return at + count * sizes[inner]
+            for _ in range(count):
+                at = skip(inner, at, (*way, "[]"))
+            return at
+        if kind != 10:
+            raise ValueError(f"no kind {kind} of value")
+        name = base = None
+        while inner := data[at]:
+            key, at = text(at + 1)
+            if (inner, key) == (8, "id"):
+                name = text(at)[0]
+            elif (inner, key) == (6, "base"):
+                base = at
+            at = skip(inner, at, (*way, key))
+        if way == entry and name == "minecraft:generic.gravity" and base is not None:
+            found = base, number(">d", base)
+        return at + 1
+
+    if data[:1] == b"\x0a":
+        skip(10, text(1)[1], ())
+    return found
+
+
+def restore_gravity(folder: Path) -> None:
+    """A tour that hovers saves its player with gravity 0, and every later walk in a copy of that world sticks."""
+    players = [(file, ("Data", "Player")) for file in folder.rglob("level.dat")] + [(file, ()) for file in folder.rglob("playerdata/*.dat")]
+    for file, player in sorted(players):
+        try:
+            data = bytearray(gzip.decompress(file.read_bytes()))
+            gravity = own_gravity(data, player)
+        except (OSError, EOFError, ValueError, IndexError, RecursionError, struct.error, zlib.error):
+            continue  # the game says better than we could what is wrong with a world
+        if gravity and gravity[1] == 0:  # any other value was somebody's wish
+            struct.pack_into(">d", data, gravity[0], GRAVITY)
+            file.write_bytes(gzip.compress(data))
+            print(f"minecraft-copy: gravity of the saved player was 0, now {GRAVITY}: {file.relative_to(folder)}", flush=True)
+
 
 def compile_mod(project: Path, run: str, gradle_args: list[str], lock: int) -> None:
     task = run[0].upper() + run[1:]
@@ -277,6 +350,7 @@ def main(argv: list[str]) -> None:
     folder = project / "run" if options.keep else copy / "game"
     if source:
         shutil.copytree(source, folder)  # links become real files, so the game never writes outside its folder
+        restore_gravity(folder)
     folder.mkdir(exist_ok=True)
     if folder.resolve() != folder:
         fail(f"{folder} is a link")

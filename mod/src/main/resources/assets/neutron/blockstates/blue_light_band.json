@@ -1,0 +1,22 @@
+{
+  "variants": {
+    "glow=0": {
+      "model": "neutron:block/blue_light_band_0"
+    },
+    "glow=1": {
+      "model": "neutron:block/blue_light_band_1"
+    },
+    "glow=2": {
+      "model": "neutron:block/blue_light_band_2"
+    },
+    "glow=3": {
+      "model": "neutron:block/blue_light_band_3"
+    },
+    "glow=4": {
+      "model": "neutron:block/blue_light_band_4"
+    },
+    "glow=5": {
+      "model": "neutron:block/blue_light_band_5"
+    }
+  }
+}

@@ -1,12 +1,14 @@
 """Minecraft copies of one checkout stay apart. Uses a fake Gradle and a fake Java, so no game starts."""
 import contextlib
 import fcntl
+import gzip
 import hashlib
 import json
 import os
 import shutil
 import signal
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -21,8 +23,8 @@ GRADLE = """#!/bin/sh
 echo start >> builds; [ -e fail ] && exit 3; sleep 0.2; echo end >> builds
 B="$PWD/build"; mkdir -p "$B/classes/java/main" "$B/resources/main" "$B/moddev"
 cp source "$B/classes/java/main/Mod.class"
-id=neutron; native="-Dneutron.native.dir=$PWD/../sim/target/release"
-[ "$(basename "$PWD")" = ships ] && id=neutron_ships && native=-Dships=true
+id=neutron; native="-Dneutron.native.dir=$(dirname "$PWD")/sim/target/release"
+[ "$(basename "$PWD")" = ships ] && id=neutron_ships
 for r in gameTestServer server client; do echo "$native" > "$B/moddev/${r}RunVmArgs.txt"; done
 for r in GameTestServer Server Client; do
   l=$(echo "$r" | cut -c1 | tr 'A-Z' 'a-z')$(echo "$r" | cut -c2-)
@@ -159,6 +161,9 @@ class MinecraftCopyTest(unittest.TestCase):
         said = self.said(ships / f"runs/{P[1]}/game", copy)
         self.assertIn(f"-Dfml.modFolders=neutron_ships%%{ships}/runs/{P[1]}/build/classes/java/main", said["args"])
         self.assertEqual((ships / f"runs/{P[1]}/build/classes/java/main/Mod.class").read_text(), "class of the ships")
+        self.assertEqual((ships / f"runs/{P[1]}/build/native/libneutron_ffi.so").read_text(), "native 1")
+        arguments = (ships / f"runs/{P[1]}/build/moddev/serverRunVmArgs.txt").read_text()
+        self.assertEqual(arguments.strip(), f"-Dneutron.native.dir={ships}/runs/{P[1]}/build/native")
         self.assertEqual(sorted(p.name for p in self.mod.iterdir()), ["gradlew", "java", "run", "source", "src"])  # the mod is untouched
         for tests, result in (("2", 1), ("3", 0)):  # counts the tests of the ships, not of the mod
             run = self.start("gameTestServer", "--project", "ships", MINECRAFT_PORT=P[11], TESTS=tests, CODE="0")
@@ -300,6 +305,50 @@ class MinecraftCopyTest(unittest.TestCase):
                              ["motd=x", f"server-port={port}", f"query.port={port}"])
         self.assertEqual(outside.read_text(), "motd=x")
         self.assertEqual(sorted(p.name for p in prepared.iterdir()), ["server.properties", "world"])
+
+    def test_only_a_saved_players_own_missing_gravity_is_given_back(self) -> None:
+        text = lambda s: struct.pack(">H", len(s)) + s.encode()
+        holds = lambda name, *inside: b"\x0a" + text(name) + b"".join(inside) + b"\0"
+        entry = lambda name, base: b"\x08" + text("id") + text(name) + b"\x0b" + text("modifiers") + struct.pack(">3i", 2, 6, 6) + b"\x06" + text("base") + struct.pack(">d", base) + b"\0"
+        attributes = lambda *all_: b"\x09" + text("attributes") + b"\x0a" + struct.pack(">i", len(all_)) + b"".join(entry(*a) for a in all_)
+        own = "minecraft:generic.gravity"
+
+        def player(gravity: float) -> list[bytes]:
+            ridden = holds("RootVehicle", holds("Entity", attributes((own, 0))))
+            return [ridden, attributes(("minecraft:generic.movement_speed", 0), ("custom:generic.gravity", 0), (own, gravity)), b"\x01" + text("OnGround") + b"\1"]
+
+        level = lambda gravity: holds("", holds("Data", b"\x08" + text("LevelName") + text("x"), holds("Player", *player(gravity))))
+        alone = lambda gravity: holds("", *player(gravity))
+        deep = b"\x0a" + text("") + (b"\x0a" + text("a")) * 5000
+        cases = {  # file: as prepared, as it must be in the copy
+            "saves/hovers/level.dat": (level(0), level(0.08)),
+            "saves/hovers/playerdata/one.dat": (alone(0), alone(0.08)),
+            "saves/walks/level.dat": (level(0.08), None),
+            "saves/moon/level.dat": (level(0.02), None),
+            "saves/moon/playerdata/one.dat": (alone(-0.01), None),
+            "saves/nobody/level.dat": (holds("", holds("Data", holds("Other", attributes((own, 0))), attributes((own, 0)))), None),
+            "saves/nobody/playerdata/one.dat": (holds("", holds("Data", holds("Player", attributes((own, 0))))), None),
+            "saves/broken/level.dat": (deep, None),
+            "saves/broken/playerdata/one.dat": (alone(0)[:-40], None),
+            "saves/broken/playerdata/two.dat": (b"\x0a" + text("") + b"\x09" + text("l") + b"\x01" + struct.pack(">i", 2**31 - 1), None),
+        }
+        prepared = self.tmp / "prepared"
+        for file, (before, _) in cases.items():
+            (prepared / file).parent.mkdir(parents=True, exist_ok=True)
+            (prepared / file).write_bytes(gzip.compress(before, mtime=1))
+        packed = {file: (prepared / file).read_bytes() for file in cases}
+        game = subprocess.Popen([sys.executable, self.root / "scripts/minecraft_copy.py", "server", "--from", str(prepared)], env=self.env | {"MINECRAFT_PORT": P[1]},
+                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        self.addCleanup(game.stdout.close)
+        self.started.append(game)
+        self.said(self.folder(P[1]), game)
+        changed = {file for file, (_, after) in cases.items() if after}
+        self.assertEqual({f"minecraft-copy: gravity of the saved player was 0, now 0.08: {file}\n" for file in changed}, {game.stdout.readline() for _ in changed})
+        self.assertIn(" on port ", game.stdout.readline())  # and nothing more was said
+        for file, (_, after) in cases.items():
+            copied = (self.folder(P[1]) / file).read_bytes()
+            self.assertEqual(after, gzip.decompress(copied), file) if after else self.assertEqual(packed[file], copied, file)
+            self.assertEqual(packed[file], (prepared / file).read_bytes(), file)
 
     def test_the_lasting_folder_is_kept_used_by_one_and_links_are_not_followed(self) -> None:
         run, outside = self.mod / "run", self.tmp / "outside.txt"

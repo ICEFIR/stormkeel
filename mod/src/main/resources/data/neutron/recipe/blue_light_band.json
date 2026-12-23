@@ -1,0 +1,24 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "CCC",
+    "RGR",
+    "CCC"
+  ],
+  "key": {
+    "C": {
+      "item": "neutron:white_ceramic_slab"
+    },
+    "G": {
+      "item": "minecraft:glowstone_dust"
+    },
+    "R": {
+      "item": "neutron:resonant_crystal"
+    }
+  },
+  "result": {
+    "id": "neutron:blue_light_band",
+    "count": 8
+  }
+}

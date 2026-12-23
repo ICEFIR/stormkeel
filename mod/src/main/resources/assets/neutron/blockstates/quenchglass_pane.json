@@ -72,6 +72,46 @@
       "when": {
         "west": "false"
       }
+    },
+    {
+      "apply": {
+        "model": "neutron:block/quenchglass_pane_water_post"
+      }
+    },
+    {
+      "apply": {
+        "model": "neutron:block/quenchglass_pane_water_side"
+      },
+      "when": {
+        "north": "true"
+      }
+    },
+    {
+      "apply": {
+        "model": "neutron:block/quenchglass_pane_water_side",
+        "y": 90
+      },
+      "when": {
+        "east": "true"
+      }
+    },
+    {
+      "apply": {
+        "model": "neutron:block/quenchglass_pane_water_side",
+        "y": 180
+      },
+      "when": {
+        "south": "true"
+      }
+    },
+    {
+      "apply": {
+        "model": "neutron:block/quenchglass_pane_water_side",
+        "y": 270
+      },
+      "when": {
+        "west": "true"
+      }
     }
   ]
 }
