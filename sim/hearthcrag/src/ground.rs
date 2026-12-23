@@ -148,7 +148,7 @@ impl Hash for Key {
 }
 
 #[derive(Clone, Default)]
-struct Quick(u64);
+pub(crate) struct Quick(u64);
 
 impl Hasher for Quick {
     fn write(&mut self, _: &[u8]) {
