@@ -179,7 +179,8 @@ public final class MachineFootEntity extends BlockEntity {
     /** Every tick of the server. A mark that fires may load a gun or let it off, see {@link MachineGuns}. */
     List<MachineClock.Fired> tick() {
         long now = level.getGameTime();
-        follow(MachineDrive.FILES.of(machine).loop());
+        String loop = MachineDrive.FILES.of(machine).loop();
+        tell(run.follow(moves(), loop, loop == null ? 0 : Drives.pace((ServerLevel) level, this), now));
         MachineRun.Ticked ticked = run.tick(moves(), now);
         tell(ticked.told());
         if (!ticked.fires().isEmpty()) {
@@ -187,32 +188,6 @@ public final class MachineFootEntity extends BlockEntity {
             ticked.fires().forEach(this::passed);
         }
         return ticked.fires();
-    }
-
-    /** Keeps the loop that runs with the drive of the ship at its pace. Without a drive the loop stands where it is: it can begin only at its beginning. */
-    private void follow(@Nullable String loop) {
-        MachineMoves moves = moves();
-        if (loop == null || moves == null) {
-            return;
-        }
-        double pace = Drives.pace((ServerLevel) level, this);
-        if (clock().idle() && pace > 0 && !start(loop)) {      // its file has changed under way, or a goal has moved it
-            home(moves.sequences().get(loop));
-        }
-        if (clock().sequence().equals(loop)) {
-            pace(pace);
-        }
-    }
-
-    /** Sends the joints of a sequence to where it begins, within five seconds. */
-    private void home(MachineMoves.Sequence s) {
-        Machine of = Machines.get(level, machine);
-        for (String joint : of == null ? Set.<String>of() : s.moves().keySet()) {
-            double from = joints().at(joint, level.getGameTime()), to = s.start().get(joint);
-            if (joints().has(joint) && !joints().goes(joint, level.getGameTime()) && from != to) {
-                send(of, joint, to, Math.abs(to - from) / 100);
-            }
-        }
     }
 
     private void passed(MachineClock.Fired fired) {

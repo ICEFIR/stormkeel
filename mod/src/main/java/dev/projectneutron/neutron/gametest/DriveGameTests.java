@@ -34,7 +34,8 @@ public final class DriveGameTests {
          "geared": {"small": ["large", -1.555555555556]}}""";
     private static final String MOVES = """
         {"format": 1, "machine": "gametest_cogs", "rest": {"large": 0}, "sequences": {"turn": {"length": 648, "loop": true, "steps": [
-          {"name": "turn", "start": 0, "length": 648, "moves": [{"joint": "large", "from": 0, "to": 3240, "start": 0, "length": 648, "curve": "even"}]}]}}}""";
+          {"name": "turn", "start": 0, "length": 648, "moves": [{"joint": "large", "from": 0, "to": 3240, "start": 0, "length": 648, "curve": "even"}]}]},
+          "slow": {"length": 720, "loop": true, "steps": [{"name": "slow", "start": 0, "length": 720, "moves": [{"joint": "large", "from": 0, "to": 3240, "start": 0, "length": 720, "curve": "even"}]}]}}}""";
     /** Places on a deck of three by three blocks. */
     private static final BlockPos CONTROL = new BlockPos(0, 1, 0), SIGNAL = new BlockPos(1, 1, 0), OTHER = new BlockPos(0, 1, 2), OTHER_SIGNAL = new BlockPos(0, 2, 2), FOOT = new BlockPos(2, 1, 2);
     private static final BlockState FULL = Blocks.REDSTONE_BLOCK.defaultBlockState(), HALF = Blocks.LIGHT_WEIGHTED_PRESSURE_PLATE.defaultBlockState().setValue(WeightedPressurePlateBlock.POWER, 7), NONE = Blocks.AIR.defaultBlockState();
@@ -143,7 +144,9 @@ public final class DriveGameTests {
             Machines.learn(ID, MACHINE, MOVES.replace("648", "1296"));
             MachineDrive.learn(ID, "{\"loop\": \"turn\"}");
         }).thenExecuteAfter(3, () -> helper.assertTrue(foot(level, deck[0]).clock().idle(), "with another file it first goes home"))
-            .thenWaitUntil(() -> turns(helper, deck[0], 1, "with the new file")).thenSucceed();
+            .thenWaitUntil(() -> turns(helper, deck[0], 1, "with the new file")).thenExecute(() -> MachineDrive.learn(ID, "{\"loop\": \"slow\"}"))
+            .thenExecuteAfter(3, () -> helper.assertTrue(!foot(level, deck[0]).clock().sequence().equals("turn"), "the old loop must be left when only the drive's file changes"))
+            .thenWaitUntil(() -> helper.assertTrue(foot(level, deck[0]).clock().sequence().equals("slow") && foot(level, deck[0]).clock().pace() == 1, "the other loop must take over")).thenSucceed();
     }
 
     @GameTest(template = "empty", batch = "drive_land", timeoutTicks = 400)

@@ -52,4 +52,90 @@ class MachineDriveTest {
         }
         assertTrue(assertThrows(JsonParseException.class, () -> MachineDrive.read(machine, null, json("{\"loop\": \"turn\"}"))).getMessage().contains("no loop turn"));
     }
+
+    private static final Machine COGS = Machine.read("m", json("{\"foot\": [0, 0, 0], \"parts\": [{\"name\": \"base\", \"parent\": null, \"mesh\": \"base\", \"hinge\": [0, 0, 0]}, {\"name\": \"wheel\", \"parent\": \"base\", \"mesh\": \"base\", \"hinge\": [0, 0, 0], \"axis\": [1, 0, 0], \"turn\": [-180, 180]}]}"));
+
+    private static String loop(String name, int from, int to, String more) {
+        return "\"" + name + "\": {" + more + "\"length\": 100, \"steps\": [{\"name\": \"s\", \"start\": 0, \"length\": 100, \"moves\": [{\"joint\": \"wheel\", \"from\": " + from + ", \"to\": " + to + ", \"start\": 0, \"length\": 100, \"curve\": \"even\"}]}]}";
+    }
+
+    private static MachineMoves moves(int rest, String... sequences) {
+        return MachineMoves.read(COGS, json("{\"format\": 1, \"machine\": \"m\", \"rest\": {\"wheel\": " + rest + "}, \"sequences\": {" + String.join(", ", sequences) + "}}"));
+    }
+
+    /** A wheel that rests at 30, and two loops, 10.8 degrees a tick and 3.6 the other way. */
+    private final MachineMoves two = moves(30, loop("turn", 30, 1110, "\"loop\": true, "), loop("back", 30, -330, "\"loop\": true, "));
+    private MachineRun run = new MachineRun();
+    private long now = 1000;
+
+    private double wheel() {
+        return run.at(COGS, two, now).getOrDefault(COGS.part("wheel"), Double.NaN);
+    }
+
+    private void until(int ticks, String loop, double pace) {
+        for (int k = 0; k < ticks; k++) {
+            now++;
+            run.follow(two, loop, pace, now);
+            run.tick(two, now);
+        }
+    }
+
+    private void reload() {
+        var saved = run.save(two, now);
+        run = new MachineRun();
+        run.load(saved);
+        run.wake(now);
+    }
+
+    @Test
+    void anotherLoopTakesOverFromWhereTheOldOneStood() {
+        for (double old : new double[] {1, 0}) {      // also one that stands for want of drive
+            run = new MachineRun();
+            until(20, "turn", 1);
+            until(5, "turn", old);
+            double stood = wheel();
+            reload();
+            assertEquals(stood, wheel(), 1e-6);
+            run.follow(two, "back", 1, now);
+            assertTrue(run.clock().idle(), "the old one is left");
+            assertEquals(stood, wheel(), 1e-6, "where it stood");
+            until(110, "back", 1);
+            assertEquals("back", run.clock().sequence());
+            assertEquals(1, run.clock().pace());
+        }
+    }
+
+    @Test
+    void withoutALoopTheOldOneIsLeftAndStands() {
+        until(20, "turn", 1);
+        reload();
+        until(1, null, 0);
+        double stood = wheel();
+        assertTrue(run.clock().idle() && stood > 200, "at " + stood);
+        until(50, null, 0);
+        assertEquals(stood, wheel(), 1e-6);
+    }
+
+    @Test
+    void whatSomebodyElseStartedIsLeftAlone() {
+        assertTrue(run.start(two, "back", now));
+        until(20, null, 0);
+        assertEquals("back", run.clock().sequence());
+        until(20, "turn", 1);
+        assertEquals("back", run.clock().sequence());
+        assertEquals(1, run.clock().pace());
+    }
+
+    @Test
+    void aNewMachineStartsFromWhereItRests() {
+        until(1, "turn", 1);
+        assertEquals("turn", run.clock().sequence());
+        assertEquals(30, wheel(), 1e-6);
+        until(1, "turn", 1);
+        assertTrue(wheel() > 35);
+        MachineMoves later = moves(0, loop("setup", 0, 90, ""), loop("turn", 90, 450, "\"after\": \"setup\", \"loop\": true, "));
+        String said = assertThrows(JsonParseException.class, () -> MachineDrive.read(COGS, later, json("{\"loop\": \"turn\"}"))).getMessage();
+        assertEquals("turn must begin at rest, but wheel rests at 0.0 and the loop begins at 90.0", said);
+        assertEquals("back", MachineDrive.read(COGS, two, json("{\"loop\": \"back\"}")).loop());
+    }
 }
