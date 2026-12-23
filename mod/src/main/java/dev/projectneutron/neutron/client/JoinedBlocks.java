@@ -44,9 +44,9 @@ import org.jetbrains.annotations.Nullable;
  * Panes, windows and narrow bands that show one large piece instead of a grid of single ones, drawn with Create's connected textures.
  *
  * Only the client's picture of a block changes; the world stores nothing about it, so nothing can go wrong when a ship is
- * assembled or turned. A side runs on only into the same block in the same state. The materials whole hulls are made of stay
- * single: joined, they made the client build a chunk section more than twice as long after each broken block, and a ship in
- * battle loses blocks all the time.
+ * assembled or turned. A side runs on only into the same block in the same state. The materials whole hulls are made of never
+ * join this way: it took the client five times as long to build a hull as with plain blocks, and a ship in battle loses blocks
+ * all the time. Such plates lie by the block's place and get their rim from `RimModel`, which takes about twice as long.
  *
  * Create keeps these classes outside its `api` package. After an update of Create, check that this compiles, and look at
  * large panes from all six sides: whether Create still turns `getUpDirection` and `getRightDirection` around as noted there.
