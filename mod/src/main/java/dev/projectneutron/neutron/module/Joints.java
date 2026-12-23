@@ -60,16 +60,16 @@ public final class Joints {
         return finite(pace) && put(joint, new Joint(at(joint, now), Double.NaN, pace, now, true));
     }
 
-    /** Stays where it is now, and keeps its pace for {@link #again}. */
+    /** Stays where it is now, and keeps its goal and its pace for {@link #again}. */
     public boolean stop(String joint, long now) {
         Joint j = all.get(joint);
-        return j != null && j.goes && put(joint, new Joint(j.at(now), Double.NaN, j.pace, now, false));
+        return j != null && j.goes && put(joint, new Joint(j.at(now), j.goal, j.pace, now, false));
     }
 
-    /** Runs on with the pace it had. */
+    /** Goes on to the goal it had, or without end if it had none. No change if it has no pace. */
     public boolean again(String joint, long now) {
         Joint j = all.get(joint);
-        return j != null && !j.goes && put(joint, new Joint(j.value, Double.NaN, j.pace, now, true));
+        return j != null && !j.goes && j.pace != 0 && put(joint, new Joint(j.value, j.goal, j.pace, now, true));
     }
 
     private boolean put(String joint, Joint next) {
