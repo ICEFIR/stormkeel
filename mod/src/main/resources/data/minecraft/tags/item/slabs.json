@@ -18,6 +18,7 @@
     "neutron:aged_bronze_slab",
     "neutron:vermilion_lacquer_slab",
     "neutron:riveted_umber_bronze_slab",
-    "neutron:umber_bronze_slab"
+    "neutron:umber_bronze_slab",
+    "neutron:pearl_slab"
   ]
 }

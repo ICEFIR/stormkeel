@@ -184,5 +184,11 @@
   "block.neutron.gun_shell": "Gun Shell",
   "block.neutron.chalk_marks": "Chalk Marks",
   "block.neutron.kettle": "Kettle",
-  "block.neutron.tool_board": "Tool Board"
+  "block.neutron.tool_board": "Tool Board",
+  "block.neutron.pearl": "Pearl",
+  "block.neutron.pearl_stairs": "Pearl Stairs",
+  "block.neutron.pearl_slab": "Pearl Slab",
+  "block.neutron.pearl_upright_slab": "Pearl Upright Slab",
+  "block.neutron.night_blue": "Night Blue",
+  "block.neutron.night_blue_upright_slab": "Night Blue Upright Slab"
 }

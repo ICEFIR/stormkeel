@@ -1,0 +1,10 @@
+{
+  "type": "minecraft:stonecutting",
+  "ingredient": {
+    "item": "neutron:pearl"
+  },
+  "result": {
+    "id": "neutron:pearl_slab",
+    "count": 2
+  }
+}

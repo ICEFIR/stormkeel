@@ -121,6 +121,12 @@
     "neutron:amberglass_pane",
     "neutron:gun_shell",
     "neutron:chalk_marks",
-    "neutron:kettle"
+    "neutron:kettle",
+    "neutron:pearl",
+    "neutron:pearl_stairs",
+    "neutron:pearl_slab",
+    "neutron:pearl_upright_slab",
+    "neutron:night_blue",
+    "neutron:night_blue_upright_slab"
   ]
 }
