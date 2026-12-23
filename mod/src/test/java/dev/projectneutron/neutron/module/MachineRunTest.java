@@ -41,7 +41,7 @@ class MachineRunTest {
         Map.of("lid a", "\"slide\": [0, 3]", "lid b", "\"slide\": [0, 3]", "lid c", "\"slide\": [0, 3]", "ladle", "\"slide\": [0, 14.4]", "tap", "\"slide\": [0, 5]", "tip", "\"turn\": [0, 90]",
             "wheel", "\"turn\": [-180, 180]", "turret", "\"turn\": [-180, 180]", "hand", "\"turn\": [-180, 180]", "rod", "\"slide\": [0, 2]")
             .forEach((name, way) -> rows.append(", {\"name\": \"" + name + "\", \"parent\": \"base\", \"mesh\": \"base\", \"hinge\": [0, 0, 0], \"axis\": [0, 1, 0], " + way + "}"));
-        JsonObject json = JsonParser.parseString("{\"foot\": [0, 0, 0], \"parts\": [" + rows + "], \"geared\": {\"hand\": [\"wheel\", 2], \"rod\": [\"wheel\", [[0, 0], [90, 2], [360, 0]]]}}").getAsJsonObject();
+        JsonObject json = JsonParser.parseString("{\"foot\": [0, 0, 0], \"parts\": [" + rows + "], \"geared\": {\"hand\": [\"wheel\", 2], \"rod\": [\"wheel\", [[0, 0], [90, 2], [360, 0]]]}, \"things\": [{\"name\": \"shell\", \"mesh\": \"base\", \"at\": [0, 0, 0]}]}").getAsJsonObject();
         change.accept(json);
         return Machine.read("works", json);
     }

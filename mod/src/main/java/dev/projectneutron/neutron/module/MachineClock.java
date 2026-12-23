@@ -1,5 +1,7 @@
 package dev.projectneutron.neutron.module;
 
+import dev.projectneutron.neutron.module.MachineMoves.Hold;
+import dev.projectneutron.neutron.module.MachineMoves.Load;
 import dev.projectneutron.neutron.module.MachineMoves.Mark;
 import dev.projectneutron.neutron.module.MachineMoves.Need;
 import dev.projectneutron.neutron.module.MachineMoves.Sequence;
@@ -82,6 +84,24 @@ public record MachineClock(int run, String sequence, double value, double pace, 
         if (s != null) {
             Map<String, Double> pose = s.pose(at(moves, time));
             s.moves().keySet().forEach(joint -> out.put(joint, pose.get(joint)));
+        }
+        return out;
+    }
+
+    /** By the index of each thing that is there at a game time, who holds it. What a waiting sequence carries stays where it is. */
+    public Map<Integer, Hold> carries(MachineMoves moves, double time) {
+        Map<Integer, Hold> out = under == null ? new HashMap<>() : under.carries(moves, under.since);
+        if (moves.loads().containsKey(sequence)) {
+            double at = at(moves, time);
+            for (Load load : moves.loads().get(sequence)) {
+                load.holds().stream().filter(hold -> hold.at() <= at).reduce((a, b) -> b).ifPresent(hold -> {
+                    if (hold.by() < 0) {
+                        out.remove(load.thing());
+                    } else {
+                        out.put(load.thing(), hold);
+                    }
+                });
+            }
         }
         return out;
     }
