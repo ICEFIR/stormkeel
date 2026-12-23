@@ -1,0 +1,10 @@
+{
+  "variants": {
+    "butt=false": {
+      "model": "neutron:block/steel_strake_run"
+    },
+    "butt=true": {
+      "model": "neutron:block/steel_strake_butt"
+    }
+  }
+}

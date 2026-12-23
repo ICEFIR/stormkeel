@@ -6,9 +6,13 @@ import dev.projectneutron.neutron.block.line.SurfaceLine;
 import dev.projectneutron.neutron.item.NeutronItems;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.sounds.SoundEvents;
 import net.minecraft.util.StringRepresentable;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.DirectionalBlock;
 import net.minecraft.world.level.block.IronBarsBlock;
@@ -31,6 +35,7 @@ import net.minecraft.world.level.block.state.properties.EnumProperty;
 import net.minecraft.world.level.block.state.properties.IntegerProperty;
 import net.minecraft.world.level.material.MapColor;
 import net.minecraft.world.level.material.PushReaction;
+import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import net.neoforged.neoforge.registries.DeferredBlock;
@@ -38,6 +43,7 @@ import net.neoforged.neoforge.registries.DeferredBlock;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
@@ -69,6 +75,20 @@ public final class BuildingBlocks {
             return id;
         }
     }
+
+    /** What heat did to a piece of forged steel: soot at a muzzle, straw, violet and blue about a chamber. */
+    public enum Temper implements StringRepresentable {
+        BLACK, SOOT, SMOKE, PLAIN, WARM, STRAW, VIOLET, DUSK, BLUE;
+
+        @Override
+        public String getSerializedName() {
+            return name().toLowerCase(Locale.ROOT);
+        }
+    }
+
+    public static final EnumProperty<Temper> TEMPER = EnumProperty.create("temper", Temper.class);
+    /** Whether a plank ends in this block. */
+    public static final BooleanProperty BUTT = BooleanProperty.create("butt");
 
     private static final List<DeferredBlock<? extends Block>> ALL = new ArrayList<>();
 
@@ -133,6 +153,14 @@ public final class BuildingBlocks {
         block("blossom_lamp", () -> Properties.of().mapColor(MapColor.COLOR_LIGHT_BLUE).strength(0.8f).sound(SoundType.GLASS).lightLevel(s -> 15));
 
     public static final DeferredBlock<Block> BRASS_PLATE = block("brass_plate", BuildingBlocks::brass);
+    public static final DeferredBlock<ForgedSteelBlock> FORGED_STEEL = add("forged_steel", ForgedSteelBlock::new, BuildingBlocks::iron);
+    public static final DeferredBlock<Block> FORGED_BRASS = block("forged_brass", BuildingBlocks::brass);
+    public static final DeferredBlock<Block> FORGED_BRONZE = block("forged_bronze", BuildingBlocks::bronze);
+    public static final DeferredBlock<RotatedPillarBlock> STEEL_HOOP = add("steel_hoop", RotatedPillarBlock::new, BuildingBlocks::iron);
+    public static final DeferredBlock<RotatedPillarBlock> BRASS_HOOP = add("brass_hoop", RotatedPillarBlock::new, BuildingBlocks::brass);
+    public static final DeferredBlock<StrakeBlock> BRASS_STRAKE = add("brass_strake", StrakeBlock::new, BuildingBlocks::brass);
+    public static final DeferredBlock<StrakeBlock> STEEL_STRAKE = add("steel_strake", StrakeBlock::new, BuildingBlocks::iron);
+    public static final DeferredBlock<CogCrestBlock> COG_CREST = add("cog_crest", CogCrestBlock::new, BuildingBlocks::iron);
     public static final DeferredBlock<Block> BRASS_WINDOW = block("brass_window", BuildingBlocks::hearth);
     public static final DeferredBlock<Block> RED_CANVAS = block("red_canvas", BuildingBlocks::canvas);
     public static final DeferredBlock<Block> CRIMSON_CANVAS = block("crimson_canvas", BuildingBlocks::canvas);
@@ -343,6 +371,42 @@ public final class BuildingBlocks {
         @Override
         protected float getShadeBrightness(BlockState state, BlockGetter level, BlockPos pos) {
             return 1.0f;
+        }
+    }
+
+    /** Steel that joins into long plates; sneak with an empty hand to change its colour. */
+    public static class ForgedSteelBlock extends Block {
+        ForgedSteelBlock(Properties properties) {
+            super(properties);
+            registerDefaultState(defaultBlockState().setValue(TEMPER, Temper.PLAIN));
+        }
+
+        @Override
+        protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
+            builder.add(TEMPER);
+        }
+
+        @Override
+        protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player, BlockHitResult hit) {
+            return ByHand.cycle(state, TEMPER, level, pos, player, SoundEvents.ANVIL_USE, 0.3f, 1.4f);
+        }
+    }
+
+    /** A piece of a level plank on a hull. It joins nothing: a plank ends where a player sets a joint, by sneaking with an empty hand. */
+    public static class StrakeBlock extends Block {
+        StrakeBlock(Properties properties) {
+            super(properties);
+            registerDefaultState(defaultBlockState().setValue(BUTT, false));
+        }
+
+        @Override
+        protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
+            builder.add(BUTT);
+        }
+
+        @Override
+        protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player, BlockHitResult hit) {
+            return ByHand.cycle(state, BUTT, level, pos, player, SoundEvents.CHISELED_BOOKSHELF_INSERT, 1, 0.7f);
         }
     }
 

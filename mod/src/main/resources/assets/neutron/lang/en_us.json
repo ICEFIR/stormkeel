@@ -186,5 +186,13 @@
   "block.neutron.pearl_slab": "Pearl Slab",
   "block.neutron.pearl_upright_slab": "Pearl Upright Slab",
   "block.neutron.night_blue": "Night Blue",
-  "block.neutron.night_blue_upright_slab": "Night Blue Upright Slab"
+  "block.neutron.night_blue_upright_slab": "Night Blue Upright Slab",
+  "block.neutron.forged_steel": "Forged Steel",
+  "block.neutron.forged_brass": "Forged Brass",
+  "block.neutron.forged_bronze": "Forged Bronze",
+  "block.neutron.steel_hoop": "Steel Hoop",
+  "block.neutron.brass_hoop": "Brass Hoop",
+  "block.neutron.brass_strake": "Brass Strake",
+  "block.neutron.steel_strake": "Steel Strake",
+  "block.neutron.cog_crest": "Cog Crest"
 }
