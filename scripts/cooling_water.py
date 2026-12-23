@@ -11,62 +11,61 @@ import numpy as np
 
 SIZE, FRAMES, TICKS = 128, 32, 2     # pixels each way (8 blocks), pictures in a loop, and game ticks for each
 DRIFT = 0.2                          # of the picture's height that the water runs on in one loop: half a block a second
-SHADES = np.array([(13, 33, 50), (18, 45, 66), (23, 59, 84), (31, 76, 102), (43, 95, 121), (61, 118, 141), (90, 148, 164), (128, 178, 189), (178, 208, 214), (226, 238, 240)], np.uint8)   # steel blue, greener in the light; the last three are foam
+SHADES = np.array([(7, 12, 18), (10, 17, 25), (14, 23, 33), (18, 31, 43), (24, 41, 54), (34, 57, 70), (54, 84, 97), (100, 134, 146), (164, 188, 196), (218, 230, 233)], np.uint8)   # steel, with a hint of green in the light; the last three are foam
 KINDS = ("rest", "boiling")
 
 
-def _waves(seed: int, count: int, across: tuple[int, int], along: tuple[int, int], moment: float, x: np.ndarray, y: np.ndarray, fall: float = 1.0, drift: float = DRIFT) -> np.ndarray:
+def _waves(seed: int, count: int, across: tuple[int, int], along: tuple[int, int], moment: float, x: np.ndarray, y: np.ndarray, fall: float = 1.0) -> np.ndarray:
     rng, out = np.random.default_rng(seed), np.zeros_like(x)
     for _ in range(count):
         a, b = int(rng.integers(across[0], across[1] + 1)) * (1 if rng.random() < 0.5 else -1), int(rng.integers(along[0], along[1] + 1))
-        turns = round(b * drift + rng.normal() * 0.4)
+        turns = round(b * DRIFT + rng.normal() * 0.4)
         out += np.cos(2 * np.pi * (a * x / SIZE + b * y / SIZE - turns * moment + rng.random())) / (1 + 0.25 * abs(a) + 0.35 * b) ** fall
     return out / np.sqrt(count)
 
 
 @functools.cache
-def _bubbles() -> tuple[tuple[float, ...], ...]:
-    """A few short strings, each from one place, one bubble after the other: where and when it begins, how long it lives, how far it rises and sways, and its size."""
-    rng, out = np.random.default_rng(21), []
-    for _ in range(9):
-        x, y, begins, sway = rng.uniform(0, SIZE), rng.uniform(0, SIZE), rng.random(), rng.uniform(0.6, 1.6)
-        for k in range(int(rng.integers(3, 7))):
-            out.append((x + rng.normal() * 0.7, y, (begins + 0.075 * k) % 1, 0.55, rng.uniform(30, 38), sway, int(rng.choice(3, p=(0.45, 0.35, 0.2)))))
+def _bubbles(kind: str) -> tuple[tuple[float, ...], ...]:
+    """Where and when each begins, how long it lives, how far it rises and sways, and its size."""
+    rng, boils = np.random.default_rng(5 if kind == "rest" else 9), kind == "boiling"
+    out = []
+    for _ in range(2600 if boils else 22):
+        big = int(rng.choice(4, p=(0.34, 0.33, 0.23, 0.1))) if boils else int(rng.integers(0, 3))
+        out.append((rng.uniform(0, SIZE), rng.uniform(0, SIZE), rng.random(), rng.uniform(0.18, 0.42) if boils else rng.uniform(0.35, 0.6), rng.uniform(16, 52) if boils else rng.uniform(12, 26), rng.uniform(0.6, 2.6), big))
     return tuple(out)
 
 
-DOTS = (((0, 0, 7),), ((0, 0, 8), (0, 1, 6)), ((0, 0, 8), (1, 0, 7), (0, 1, 7), (1, 1, 5)))   # right, down, shade
-
-
-def _even(v: np.ndarray) -> np.ndarray:
-    return (v - v.mean()) / v.std()
+DOTS = (((0, 0, 7),), ((0, 0, 8), (1, 0, 6), (0, 1, 6)), ((0, 0, 8), (1, 0, 7), (0, 1, 7), (1, 1, 5)),
+        ((1, 0, 8), (2, 0, 7), (0, 1, 8), (3, 1, 6), (0, 2, 7), (3, 2, 5), (1, 3, 6), (2, 3, 5), (1, 1, 9), (2, 1, 4), (1, 2, 4), (2, 2, 4)))   # right, down, shade
 
 
 def frame(kind: str, moment: float) -> np.ndarray:
     """Numbers of the shades of one picture, first row on top; `moment` runs from 0 to 1 through the loop."""
+    boils = kind == "boiling"
     y, x = np.mgrid[0:SIZE, 0:SIZE].astype(float)
-    X, Y = (at + 7 * _waves(seed, 14, (1, 3), (1, 3), moment, x, y) for seed, at in ((1, x), (2, y)))
+    bent = [_waves(seed, 14, (1, 3), (1, 3), moment, x, y) * (10 if boils else 7) for seed in (1, 2)]
+    X, Y = x + bent[0], y + bent[1]
 
     def net(seed: int, wide: float) -> np.ndarray:
-        return np.exp(-(_waves(seed, 22, (2, 6), (1, 5), moment, X, Y, 0.7) / wide) ** 2)
+        return np.exp(-(_waves(seed, 26, (3, 9), (2, 7), moment, X, Y, 0.5) / wide) ** 2)
 
-    light = (0.75 * net(6, 0.17) + 0.75 * net(8, 0.17) + 0.7 * net(6, 0.3) * net(8, 0.3)) * np.clip(0.55 + 0.9 * _waves(7, 12, (1, 3), (1, 2), moment, x, y), 0.12, 1)   # broad soft bands, as on the bottom of a pool
-    out = 1.75 + 0.8 * _even(_waves(3, 40, (1, 5), (0, 3), moment, X, Y)) + 0.2 * _even(_waves(4, 40, (5, 15), (1, 5), moment, X, Y, 0.6)) + 2.7 * light
-    if kind == "boiling":
-        up = lambda seed, across, along, rise, fall: _even(_waves(seed, 44, across, along, moment, X, y, fall, -rise))
-        plume = up(12, (2, 5), (0, 1), 0.3, 1) + 0.35 * up(13, (1, 3), (1, 2), 0.5, 1)              # columns that stand for a while and lean
-        cloud = 0.75 * up(14, (4, 10), (3, 8), 0.75, 0.6) + 0.55 * up(15, (12, 28), (9, 24), 0.75, 0.3)   # what rises in them: clouds, and the bubbles they are made of
-        white = plume + 0.75 * cloud
-        out = np.where(white > -0.05, np.maximum(out, 4.8 + 2.7 * np.clip(white + 0.05, 0, 1.6)), out - 0.3 * (white < -0.6))
-        out = np.where((white > 0.55) & (up(16, (18, 34), (14, 30), 0.75, 0.2) < -1.1), 4, out)     # dark gaps between the bubbles
-        return np.clip(np.rint(out), 0, 9).astype(np.uint8)
-    out = np.clip(np.rint(out), 0, 6).astype(np.uint8)
-    for bx, by, begins, life, rise, sway, big in _bubbles():
+    even = lambda v: (v - v.mean()) / v.std()
+    light = (0.6 * net(6, 0.09) + 0.6 * net(8, 0.09) + 0.8 * net(6, 0.2) * net(8, 0.2)) * np.clip(0.26 + 1.15 * _waves(7, 12, (1, 3), (1, 2), moment, x, y), 0.03, 1)
+    depth = 1.5 + 0.8 * even(_waves(3, 40, (1, 6), (0, 3), moment, X, Y)) + 0.3 * even(_waves(4, 40, (5, 15), (1, 5), moment, X, Y, 0.6)) + (1.4 if boils else 2.7) * light
+    out = np.clip(np.rint(depth), 0, 6).astype(np.uint8)
+    foam = even(_waves(12, 18, (2, 5), (0, 2), moment, X, Y)) if boils else None   # plumes of bubbles, with still dark water between them
+    if foam is not None:
+        out = np.clip(out + np.rint(np.clip(foam - 0.5, 0, 1.4) * 1.6), 0, 5).astype(np.uint8)   # milky where they are dense
+    for bx, by, begins, life, rise, sway, big in _bubbles(kind):
         age = ((moment - begins) % 1) / life
-        if age < 1:
-            px, py = int(round(bx + sway * np.sin(5 * np.pi * age))) % SIZE, int(round(by - rise * age)) % SIZE
-            for right, down, shade in DOTS[0 if age > 0.92 else big]:
-                out[(py + down) % SIZE, (px + right) % SIZE] = shade
+        if age >= 1:
+            continue
+        px, py = int(round(bx + sway * np.sin(6 * np.pi * age + bx))) % SIZE, int(round(by - rise * age)) % SIZE
+        if foam is not None and foam[py, px] < 0.9 - 2.2 * (0.5 + 0.5 * np.cos(97 * bx)) ** 2:   # most keep to the plumes, a few go astray
+            continue
+        for right, down, shade in DOTS[max(0, big - 1) if age < 0.2 or age > 0.9 else big]:
+            at = (py + down) % SIZE, (px + right) % SIZE
+            out[at] = max(out[at], shade) if shade > 4 else shade
     return out
 
 
