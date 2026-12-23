@@ -145,7 +145,7 @@ class Sequence:
 
     def passed(self, before: float, now: float) -> list[Mark]:
         """The marks after `before` and up to `now`, in their order; none when the clock went back. In a loop both clocks run on over the
-        rounds. A mark at 0 needs a `before` below 0."""
+        rounds, and at the seam the marks of the ending round come before those of the new one. A mark at 0 needs a `before` below 0."""
         if now <= before:
             return []
         if not self.loop:
@@ -451,6 +451,16 @@ def read(data: Mapping[str, Any] | str | Path, joints: Joints, nodes: Iterable[s
 
     for key in rows:
         build(key, ())
+    for key in done:      # the server holds a steered joint through the whole run, also while a sequence runs for which this one waits
+        held: dict[str, Need] = {}
+        run: str | None = key
+        seen: set[str] = set()
+        while run in done and run not in seen:
+            seen.add(run)
+            for n in needs:
+                if n.server and any(m.joint == n.move for m in done[run].moves) and abs(held.setdefault(n.joint, n).at - n.at) > SAME:
+                    r.fault(f'sequence "{key}"', f'can never start: "{held[n.joint].move}" asks for "{n.joint}" at {held[n.joint].at:g} and "{n.move}" at {n.at:g}')
+            run = hosts[run][0] if run in hosts else None
     if r.faults:
         raise ValueError("\n".join(dict.fromkeys(r.faults)))
     return Machine(name, rest, done, tuple(needs))

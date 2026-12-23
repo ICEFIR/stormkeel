@@ -126,6 +126,15 @@ class PoseTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "a loop cannot wait, carry a thing or have marks for the server"):
             read(data, joints)
 
+    def test_at_the_seam_the_old_round_speaks_first(self) -> None:
+        data = small(loop=True)
+        data["sequences"]["s"]["steps"][0]["marks"] = [{"name": n, "at": at, "node": "ladle"} for n, at in (("start", 0), ("end", 40), ("end too", 40), ("start too", 0))]
+        seq = read(data, JOINTS).sequences["s"]
+        self.assertEqual([m.name for m in seq.passed(39, 40)], ["end", "end too", "start", "start too"])
+        self.assertEqual([m.name for m in seq.passed(-1, 0)], ["start", "start too"])
+        self.assertEqual([m.name for m in seq.passed(79.5, 80.5)], ["end", "end too", "start", "start too"])
+        self.assertEqual(seq.passed(40, 79), [])
+
     def test_the_later_move_counts_at_a_shared_end_and_a_gap_holds(self) -> None:
         seq = read(small(("ladle", 0, 5, 0, 10, "even"), ("ladle", 5, 0, 10, 10, "even"), ("ladle", 0, 8, 30, 10, "power 2")), JOINTS).sequences["s"]
         self.assertEqual([seq.pose(t)["ladle"] for t in (10, 12.5, 20, 25.5, 30, 35)], [5, 3.75, 0, 0, 0, 2])
@@ -314,6 +323,19 @@ class RefusedTests(unittest.TestCase):
         self.refused(data, '"breech" asks for "turret" at 10, which cannot be together', joints)
         data["needs"][1:] = [{"to move": "turret", "joint": "chain", "at": 0}]
         self.refused(data, '"turret" is to move, but "rest" does not name it', joints)
+
+    def test_a_sequence_that_could_never_start(self) -> None:
+        joints = JOINTS | {"turret": Joint(-90, 90, True)}
+        data = press()
+        data["needs"] += [{"to move": m, "joint": "turret", "at": at, "server": True} for m, at in (("chain", 0), ("breech", 10))]
+        self.refused(data, 'sequence "load": can never start: "chain" asks for "turret" at 0 and "breech" at 10', joints)
+        move = lambda joint, was, to, start: {"joint": joint, "from": was, "to": to, "start": start, "length": 5, "curve": "even"}
+        shut = {"length": 10, "steps": [{"name": "shut", "start": 0, "length": 10, "moves": [move("breech", 0, 9, 0), move("breech", 9, 0, 5)]}]}
+        data["sequences"]["load"]["steps"][3]["moves"] = []
+        data["sequences"]["shut"] = shut
+        read(data, joints, NODES)       # in two runs the turret may stand at two places
+        data["sequences"]["load"]["steps"][1]["wait"] = "shut"
+        self.refused(data, 'sequence "shut": can never start: "breech" asks for "turret" at 10 and "chain" at 0', joints)
 
     def test_an_odd_value_anywhere_is_refused_by_name_or_does_no_harm(self) -> None:
         def places(v, path=()):
