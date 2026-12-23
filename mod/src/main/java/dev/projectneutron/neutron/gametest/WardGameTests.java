@@ -11,7 +11,6 @@ import static dev.projectneutron.neutron.gametest.ModuleGameTests.wing;
 import dev.projectneutron.neutron.NeutronMod;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import dev.projectneutron.neutron.module.ModuleFootEntity;
-import dev.projectneutron.neutron.sim.NeutronSimManager;
 import dev.projectneutron.neutron.sim.ShieldSource;
 import dev.projectneutron.neutron.sim.ShieldTuning;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
@@ -25,6 +24,7 @@ import net.minecraft.world.entity.projectile.AbstractArrow;
 import net.minecraft.world.entity.projectile.Arrow;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
@@ -43,17 +43,22 @@ public final class WardGameTests {
         CompoundTag tag = foot.saveWithoutMetadata(foot.getLevel().registryAccess());
         tag.putFloat("shield_strength", share);
         tag.putFloat("shield_full_strength", 1.0f);
-        NeutronSimManager.getInstance().removeShield(foot);
         foot.loadCustomOnly(tag, foot.getLevel().registryAccess());
-        foot.onLoad();
     }
 
-    /** Shoots an arrow past the front of the wing, five blocks before the foot, and says where the foot then was. */
-    private static Vec3 shoot(GameTestHelper helper, ModuleFootEntity foot, Rotation turned, Arrow[] arrow) {
+    /** Changes one word of its data in place, as a command does. */
+    private static void merge(ModuleFootEntity foot, String mode) {
+        CompoundTag tag = foot.saveWithoutMetadata(foot.getLevel().registryAccess());
+        tag.putString("mode", mode);
+        foot.loadCustomOnly(tag, foot.getLevel().registryAccess());
+    }
+
+    /** Shoots an arrow past the front of the wing, so many blocks before the foot, and says where the foot then was. */
+    private static Vec3 shoot(GameTestHelper helper, ModuleFootEntity foot, Rotation turned, int before, Arrow[] arrow) {
         ServerLevel level = helper.getLevel();
         SubLevelAdapter.Anchor anchor = SubLevelAdapter.anchorOf(level, foot.getBlockPos());
         Vec3 middle = SubLevelAdapter.toWorldPos(level, anchor.subLevelId(), Vec3.atCenterOf(anchor.localPos()));
-        Vec3 from = middle.add(Vec3.atLowerCornerOf(new BlockPos(13, 0, 5).rotate(turned)));
+        Vec3 from = middle.add(Vec3.atLowerCornerOf(new BlockPos(13, 0, before).rotate(turned)));
         arrow[0] = new Arrow(level, from.x, from.y, from.z, new ItemStack(Items.ARROW), null);
         arrow[0].pickup = AbstractArrow.Pickup.DISALLOWED;
         arrow[0].setNoGravity(true);
@@ -64,14 +69,14 @@ public final class WardGameTests {
     }
 
     /** One arrow at a shut wing must end at its shield and cost strength; at an open one it must fly on and cost nothing. */
-    private static void shot(GameTestHelper helper, GameTestSequence steps, ModuleFootEntity[] foot, Rotation turned, boolean stops, String when) {
+    private static void shot(GameTestHelper helper, GameTestSequence steps, ModuleFootEntity[] foot, Rotation turned, int ahead, boolean stops, String when) {
         ServerLevel level = helper.getLevel();
         Arrow[] arrow = new Arrow[1];
         Vec3[] middle = new Vec3[1];
         float[] before = new float[1];
         steps.thenExecuteAfter(2, () -> {
             before[0] = foot[0].chargeNow().share();
-            middle[0] = shoot(helper, foot[0], turned, arrow);
+            middle[0] = shoot(helper, foot[0], turned, ahead, arrow);
         }).thenExecuteAfter(12, () -> {
             float now = foot[0].chargeNow().share();
             double gap = arrow[0].position().distanceTo(middle[0]);
@@ -93,21 +98,22 @@ public final class WardGameTests {
             helper.assertTrue(foot[0].isActive() && foot[0].chargeNow().share() < 0.5f, "a new shield must charge first, it has " + foot[0].chargeNow().share());
             charge(foot[0], 0.5f);
         });
-        shot(helper, steps, foot, Rotation.NONE, true, "shut");
+        shot(helper, steps, foot, Rotation.NONE, 5, true, "shut");
+        shot(helper, steps, foot, Rotation.NONE, 8, true, "where only the wider shield of a wing reaches");
         steps.thenExecute(() -> power(level, at, true)).thenWaitUntil(() -> at(helper, foot[0], 1, "open")).thenExecute(() -> {
             kept[0] = foot[0].chargeNow().strength();
             helper.assertTrue(!foot[0].isActive() && kept[0] > 0, "open it must have no shield, but know how strong it was");
         });
-        shot(helper, steps, foot, Rotation.NONE, false, "open");
+        shot(helper, steps, foot, Rotation.NONE, 5, false, "open");
         steps.thenExecuteAfter(100, () -> helper.assertTrue(foot[0].chargeNow().strength() == kept[0], "open it must stand still, not go from " + kept[0] + " to " + foot[0].chargeNow().strength()))
             .thenExecute(() -> power(level, at, false)).thenWaitUntil(() -> helper.assertTrue(foot[0].isActive(), "shut it must be up again")).thenExecuteAfter(2, () -> {
                 float now = foot[0].chargeNow().strength();
                 helper.assertTrue(now >= kept[0] && now < kept[0] + 5, "it must go on from " + kept[0] + ", not from " + now);
             });
-        shot(helper, steps, foot, Rotation.NONE, true, "shut again");
+        shot(helper, steps, foot, Rotation.NONE, 5, true, "shut again");
         steps.thenExecute(() -> {
             level.destroyBlock(at, false);
-            shoot(helper, foot[0], Rotation.NONE, last);
+            shoot(helper, foot[0], Rotation.NONE, 5, last);
         }).thenExecuteAfter(12, () -> {
             helper.assertTrue(!last[0].isRemoved(), "without the foot nothing may stop an arrow");
         }).thenSucceed();
@@ -131,7 +137,7 @@ public final class WardGameTests {
             float now = foot[0].chargeNow().strength();
             helper.assertTrue(foot[0].isActive() && now == kept[0], "the shield must come aboard as it was, " + kept[0] + ", not " + now);
         });
-        shot(helper, steps, foot, Rotation.NONE, true, "aboard");
+        shot(helper, steps, foot, Rotation.NONE, 5, true, "aboard");
         steps.thenExecute(() -> {
             long id = SubLevelAdapter.anchorOf(level, foot[0].getBlockPos()).subLevelId();
             start[0] = SubLevelAdapter.toWorldPos(level, id, Vec3.atCenterOf(ship[0].getPlot().getCenterBlock()));
@@ -154,7 +160,39 @@ public final class WardGameTests {
             foot[0] = (ModuleFootEntity) level.getBlockEntity(at);
             helper.assertTrue(foot[0].isActive() && foot[0].chargeNow().strength() == kept[0], "it must land as it was, " + kept[0] + ", not " + foot[0].chargeNow().strength());
         }).thenWaitUntil(() -> at(helper, foot[0], 0, "landed"));
-        shot(helper, steps, foot, Rotation.CLOCKWISE_90, true, "landed");
+        shot(helper, steps, foot, Rotation.CLOCKWISE_90, 5, true, "landed");
         steps.thenExecute(() -> level.destroyBlock(at, false)).thenSucceed();
+    }
+
+    /** A blast so far off that it reaches 9 blocks from the foot, but not the 7.5 of a projector. */
+    private static void blast(ServerLevel level, BlockPos foot) {
+        level.explode(null, foot.getX() + 0.5, foot.getY() + 0.5, foot.getZ() + 0.5 + 16, 4.0f, Level.ExplosionInteraction.NONE);
+    }
+
+    /** What somebody writes into a foot that stands counts at once: its shield comes, goes and has the strength that is written. */
+    @GameTest(template = "empty", batch = "ward_rewritten", timeoutTicks = 400)
+    public static void shieldFollowsWhatIsWrittenIntoAStandingFoot(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos at = side(helper);
+        ModuleFootEntity foot = wing(helper, at, 8);
+        float[] kept = new float[1];
+        Arrow[] arrow = new Arrow[1];
+        helper.startSequence().thenWaitUntil(() -> at(helper, foot, 0, "grown")).thenExecute(() -> charge(foot, 0.5f)).thenExecuteAfter(2, () -> {
+            helper.assertTrue(Math.abs(foot.chargeNow().share() - 0.5f) < 0.02f, "it must have the strength that was written, not " + foot.chargeNow().share());
+            blast(level, at);
+        }).thenExecuteAfter(2, () -> {
+            helper.assertTrue(foot.chargeNow().share() < 0.49f && foot.chargeNow().quietSeconds() > 0, "a blast at its edge must cost strength and make it wait: " + foot.chargeNow().share() + ", " + foot.chargeNow().quietSeconds());
+            merge(foot, "vent");
+            kept[0] = foot.charge().strength();
+            float quiet = foot.charge().quietSeconds();
+            helper.assertTrue(!foot.isActive() && kept[0] > 0 && quiet > 0, "with another task it has no shield, but knows strength and wait: " + kept[0] + ", " + quiet);
+            shoot(helper, foot, Rotation.NONE, 5, arrow);
+        }).thenExecuteAfter(100, () -> {
+            helper.assertTrue(!arrow[0].isRemoved(), "then nothing may stop an arrow");
+            helper.assertTrue(foot.chargeNow().strength() == kept[0] && foot.chargeNow().quietSeconds() > 0, "and nothing may charge in secret: " + kept[0] + ", then " + foot.chargeNow().strength());
+            merge(foot, "ward");
+            helper.assertTrue(foot.isActive(), "it wards again");
+            shoot(helper, foot, Rotation.NONE, 5, arrow);
+        }).thenExecuteAfter(12, () -> helper.assertTrue(arrow[0].isRemoved() && foot.chargeNow().strength() < kept[0], "and its shield must be there, strength " + foot.chargeNow().strength())).thenSucceed();
     }
 }

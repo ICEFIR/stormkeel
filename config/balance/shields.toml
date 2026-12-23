@@ -20,7 +20,8 @@ radius = 7.5
 strength = 600.0
 recharge_per_sec = 20.0
 
-# A Fiorwing keeps this over its own flank while it is closed. The ball just holds the closed wing.
+# A Fiorwing keeps this over its own flank while it is closed. The ball just holds the closed wing. As for the projector, its crystal
+# changes these numbers; a wing has the balanced one.
 [fiorwing]
 radius = 9.0
 strength = 400.0

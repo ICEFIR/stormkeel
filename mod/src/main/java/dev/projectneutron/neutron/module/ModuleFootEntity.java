@@ -34,6 +34,7 @@ public final class ModuleFootEntity extends BlockEntity implements BodyOwner, Wi
 
     private final Wing wing;
     private final ShieldCharge charge = new ShieldCharge();
+    private boolean stands;   // in the world, from when it is loaded until it goes
 
     public ModuleFootEntity(BlockPos pos, BlockState state) {
         super(NeutronBlocks.MODULE_FOOT_ENTITY.get(), pos, state);
@@ -113,12 +114,14 @@ public final class ModuleFootEntity extends BlockEntity implements BodyOwner, Wi
     @Override
     public void onLoad() {
         super.onLoad();
+        stands = true;
         shield();
     }
 
     @Override
     public void setRemoved() {
         super.setRemoved();
+        stands = false;
         NeutronSimManager.getInstance().removeShield(this);
     }
 
@@ -200,8 +203,14 @@ public final class ModuleFootEntity extends BlockEntity implements BodyOwner, Wi
 
     @Override
     protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
+        if (stands) {   // as a command does to a foot that is there: the old shield must not write its strength over the new one
+            NeutronSimManager.getInstance().removeShield(this);
+        }
         wing.load(tag);
         charge.load(tag);
+        if (stands) {
+            shield();
+        }
     }
 
     @Override
