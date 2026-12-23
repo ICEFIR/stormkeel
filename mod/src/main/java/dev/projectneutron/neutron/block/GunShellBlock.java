@@ -5,6 +5,7 @@ import com.simibubi.create.content.contraptions.StructureTransform;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -99,7 +100,7 @@ public class GunShellBlock extends Fitting implements TransformableBlock {
     private static Set<Direction> outward(Direction facing, int corner) {
         Direction north = facing == Direction.UP ? Direction.NORTH : facing == Direction.DOWN ? Direction.SOUTH : Direction.DOWN;   // where these two go when it is tipped over
         Direction east = facing.getAxis().isVertical() ? Direction.EAST : facing.getClockWise();
-        return Set.of(corner < 2 ? north : north.getOpposite(), corner == 1 || corner == 2 ? east : east.getOpposite());
+        return new LinkedHashSet<>(List.of(corner < 2 ? north : north.getOpposite(), corner == 1 || corner == 2 ? east : east.getOpposite()));   // always in this order, on every computer
     }
 
     private static BlockState at(BlockState state, Direction facing, Set<Direction> outward) {
@@ -208,7 +209,7 @@ public class GunShellBlock extends Fitting implements TransformableBlock {
             }
         }
         if (best != null) {
-            return best;
+            return best.setValue(PART, common(level, pos, best));
         }
         return before != null ? before : alone(context, level, pos, clicked);
     }
@@ -234,7 +235,27 @@ public class GunShellBlock extends Fitting implements TransformableBlock {
         return wanted;
     }
 
-    /** Those of its ring that lay another way turn to it, with all that stands on them. */
+    /**
+     * The one part that all four of a ring get: what most of those that already stand there are. Of as many, one that is no foot, since a first
+     * quarter begins as a foot and becomes another part only by hand or on top of others.
+     */
+    private Part common(Level level, BlockPos pos, BlockState state) {
+        int[] count = new int[Part.values().length];
+        for (Place mate : ring(pos, state)) {
+            BlockState there = SubLevelAdapter.getNeighborState(level, pos, mate.at);
+            if (there.is(this)) {
+                count[there.getValue(PART).ordinal()]++;
+            }
+        }
+        Part most = state.getValue(PART);
+        for (Part part : Part.values()) {
+            int more = count[part.ordinal()] - count[most.ordinal()];
+            most = more > 0 || more == 0 && most == Part.BASE && count[part.ordinal()] > 0 ? part : most;
+        }
+        return most;
+    }
+
+    /** Those of its ring that lay another way turn to it, with all that stands on them; and all four become the same part. */
     @Override
     public void setPlacedBy(Level level, BlockPos pos, BlockState state, @Nullable LivingEntity placer, ItemStack stack) {
         super.setPlacedBy(level, pos, state, placer, stack);
@@ -246,6 +267,12 @@ public class GunShellBlock extends Fitting implements TransformableBlock {
             BlockState there = SubLevelAdapter.getNeighborState(level, pos, mate.at);
             if (there.is(this) && !alike(there, mate.quarter)) {
                 column(level, mate.at, there).forEach(at -> turned.put(at, SubLevelAdapter.getNeighborState(level, pos, at).setValue(CORNER, mate.quarter.getValue(CORNER))));
+            }
+        }
+        for (Place mate : ring(pos, state)) {
+            BlockState there = turned.getOrDefault(mate.at, SubLevelAdapter.getNeighborState(level, pos, mate.at));
+            if (there.is(this) && there.getValue(PART) != state.getValue(PART)) {
+                turned.put(mate.at, there.setValue(PART, state.getValue(PART)));
             }
         }
         turned.forEach((at, quarter) -> level.setBlock(at, quarter, Block.UPDATE_ALL));
@@ -278,7 +305,7 @@ public class GunShellBlock extends Fitting implements TransformableBlock {
             Part part = level.getBlockState(pos).getValue(PART);
             for (Place mate : ring(pos, state)) {
                 BlockState there = SubLevelAdapter.getNeighborState(level, pos, mate.at);
-                if (alike(there, mate.quarter) && there.getValue(PART) == state.getValue(PART)) {
+                if (alike(there, mate.quarter)) {
                     level.setBlock(mate.at, there.setValue(PART, part), Block.UPDATE_ALL);
                 }
             }
