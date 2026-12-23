@@ -8,6 +8,7 @@ import dev.projectneutron.neutron.block.line.Joints.Arm;
 import dev.projectneutron.neutron.block.line.Joints.Piece;
 import dev.projectneutron.neutron.block.line.LineBlock.Strand;
 import dev.projectneutron.neutron.block.line.Surface;
+import dev.projectneutron.neutron.client.Faces;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -193,10 +194,7 @@ public record LineModel(List<Layer> layers) implements IUnbakedGeometry<LineMode
             if (back) {
                 normal.negate();
             }
-            QuadBakingVertexConsumer quad = new QuadBakingVertexConsumer();
-            quad.setSprite(sprite);
-            quad.setDirection(out);
-            quad.setShade(light == 0);
+            QuadBakingVertexConsumer quad = Faces.begin(sprite, out, light);
             for (int i = 0; i < 4; i++) {
                 int k = back ? 3 - i : i;
                 quad.addVertex(at[k].x, at[k].y, at[k].z).setColor(-1)
