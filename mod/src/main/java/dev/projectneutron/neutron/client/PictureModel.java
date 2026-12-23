@@ -137,6 +137,7 @@ public record PictureModel(int blocks, int light, @Nullable BlockModel shape) im
         quad.setSprite(sprite);
         quad.setDirection(side);
         quad.setShade(light == 0);
+        quad.setHasAmbientOcclusion(light == 0);   // off by default, and with it the light would jump from block to block
         Vector3f out = side.step();
         int[][] corners = right.step().cross(down.step()).dot(out) < 0 ? new int[][] {{0, 0}, {0, 1}, {1, 1}, {1, 0}} : new int[][] {{0, 0}, {1, 0}, {1, 1}, {0, 1}};   // counterclockwise from outside
         for (int[] corner : corners) {
