@@ -427,6 +427,7 @@ public final class SubLevelGameTests {
             helper.assertTrue(SubLevelAdapter.anchorOf(level, plotOrigin).subLevelId() == id, "a reloaded ship must keep its id");
             assertSettings(helper, level, id, "after reload");
             container.removeSubLevel(reloaded[0], SubLevelRemovalReason.REMOVED);
+            helper.assertTrue(domesOn(level, id).isEmpty() && holosOn(level, id).isEmpty(), "a ship that is gone for good must leave no shield and no hologram");
         }).thenSucceed();
     }
 

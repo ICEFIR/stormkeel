@@ -40,8 +40,11 @@ public final class NeutronMod {
 
         // Server-authoritative simulation runtime & /neutron command tree.
         NeutronSimManager simManager = NeutronSimManager.getInstance();
-        SubLevelAdapter.registerShipListener(simManager::releaseShip);
-        SubLevelAdapter.registerShipListener(Turbines::releaseShip);
+        // One listener for both: once the first has been told that a ship is gone, its id means nothing to a second one.
+        SubLevelAdapter.registerShipListener(ship -> {
+            simManager.releaseShip(ship);
+            Turbines.releaseShip(ship);
+        });
         simManager.tellPlayersToo(Turbines::tell);
         NeoForge.EVENT_BUS.addListener((ServerStoppedEvent event) -> Turbines.clear());
         NeoForge.EVENT_BUS.addListener(NeutronCommands::onRegisterCommands);
