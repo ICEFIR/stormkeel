@@ -151,8 +151,10 @@ class FactionBlockTiles(unittest.TestCase):
         near = [(0, -1), (1, 0), (0, 1), (-1, 0), (1, -1), (1, 1), (-1, 1), (-1, -1)]
         mask = {(x, y): sum(1 << i for i, (dx, dy) in enumerate(near) if (x + dx, y + dy) in shape) for x, y in shape}
         for name, draw in fb.JOINED.items():
+            if name.endswith("_hoop"):
+                continue    # a ring has no corners: round the barrel it never ends, so only its two rims are drawn
             with self.subTest(name):
-                if name in self.tiles and not name.endswith(("_window", "_hoop")) and not name.startswith("petal"):   # these are framed when alone too, and a ring is never alone
+                if name in self.tiles and not name.endswith("_window") and not name.startswith("petal"):   # these are framed when alone too
                     self.assertEqual(draw(0).pixels(), self.tiles[name].pixels())
                 middle = draw(255).pixels()
                 wall = {(16 * x + i, 16 * y + j): ink for (x, y), k in mask.items() for j, row in enumerate(draw(k).pixels()) for i, ink in enumerate(row)}
