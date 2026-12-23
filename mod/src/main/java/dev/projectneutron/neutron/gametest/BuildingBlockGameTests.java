@@ -118,6 +118,7 @@ public final class BuildingBlockGameTests {
         "crystal_conduit_half",
         "faeglass",
         "faeglass_diagonal",
+        "faeglass_pane",
         "faeglass_shallow_slope",
         "faeglass_steep_slope",
         "fishing_net",

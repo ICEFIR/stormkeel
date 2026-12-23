@@ -137,6 +137,7 @@
 "neutron:ember_seam": 6,
 "neutron:faeglass": 1,
 "neutron:faeglass_diagonal": 4,
+"neutron:faeglass_pane": 16,
 "neutron:faeglass_shallow_slope": 8,
 "neutron:faeglass_steep_slope": 8,
 "neutron:forge_lava": 5,

@@ -149,6 +149,7 @@
     "neutron:cog_crest",
     "neutron:blue_light_band",
     "neutron:blue_light_band_half",
-    "neutron:wide_blue_light_band"
+    "neutron:wide_blue_light_band",
+    "neutron:faeglass_pane"
   ]
 }
