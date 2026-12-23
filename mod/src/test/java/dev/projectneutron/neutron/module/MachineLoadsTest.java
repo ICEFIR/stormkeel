@@ -33,10 +33,15 @@ class MachineLoadsTest {
 
     @Test
     void theEggLiesWhereThePythonReaderHasIt() throws IOException {
+        assertEquals(14, agrees("engine.moves.json", "engine_loads.json"));
+        assertEquals(8, agrees("engine_held.moves.json", "engine_held_loads.json"));
+    }
+
+    private static int agrees(String file, String expected) throws IOException {
         Machine machine = engine();
-        MachineMoves moves = MachineMoves.read(machine, json("engine.moves.json"));
+        MachineMoves moves = MachineMoves.read(machine, json(file));
         int there = 0;
-        for (JsonElement e : JsonParser.parseString(MachineTest.text("engine_loads.json")).getAsJsonArray()) {
+        for (JsonElement e : JsonParser.parseString(MachineTest.text(expected)).getAsJsonArray()) {
             JsonArray row = e.getAsJsonArray();
             MachineClock clock = at(moves, row.get(0).getAsString(), row.get(1).getAsDouble());
             Map<Integer, Hold> carries = clock.carries(moves, 0);
@@ -46,7 +51,7 @@ class MachineLoadsTest {
             }
             there++;
             Hold hold = carries.get(0);
-            Matrix4f lies = MachinePose.of(machine, MachineMoves.joints(machine, clock.moves(moves, 0)))[hold.by()].mul(hold.way());
+            Matrix4f lies = MachinePose.of(machine, MachineMoves.joints(machine, MachineMoves.held(moves, moves.sequences().get(row.get(0).getAsString()), row.get(1).getAsDouble())))[hold.by()].mul(hold.way());
             Matrix4f gone = lies.mul(new Matrix4f().translation(machine.things().getFirst().at()).invertAffine());      // from where it lay at first, as the other reader tells it
             for (int i = 0; i < 3; i++) {
                 for (int k = 0; k < 4; k++) {
@@ -54,7 +59,7 @@ class MachineLoadsTest {
                 }
             }
         }
-        assertEquals(14, there);
+        return there;
     }
 
     @Test
@@ -105,13 +110,6 @@ class MachineLoadsTest {
         JsonElement things = machine.remove("things");
         assertTrue(refused(machine, moves).contains("carries egg, which is not among the things"));
         machine.add("things", things);
-        moves.getAsJsonObject("rest").remove("wheel");
-        moves.getAsJsonObject("sequences").remove("again");
-        moves.getAsJsonObject("sequences").getAsJsonObject("feed").getAsJsonArray("steps").get(0).getAsJsonObject().getAsJsonArray("moves").remove(2);
-        moves.add("needs", JsonParser.parseString("[{\"to move\": \"tap\", \"joint\": \"wheel\", \"at\": 0, \"server\": true}]"));
-        MachineMoves.read(Machine.read("engine", machine), moves);
-        moves.getAsJsonArray("needs").get(0).getAsJsonObject().addProperty("at", 30);
-        assertTrue(refused(machine, moves).contains("carries a thing while wheel is held at 30"));
         things.getAsJsonArray().add(things.getAsJsonArray().get(0));
         assertTrue(assertThrows(JsonParseException.class, () -> Machine.read("engine", machine)).getMessage().contains("no name of its own"));
     }
@@ -140,11 +138,62 @@ class MachineLoadsTest {
         JsonObject machine = json("engine.json"), moves = json("engine.moves.json");
         moves.getAsJsonObject("sequences").remove("again");
         moves.getAsJsonObject("sequences").getAsJsonObject("feed").getAsJsonArray("steps").get(0).getAsJsonObject().getAsJsonArray("moves").remove(2);
-        assertTrue(refused(machine, moves).contains("hands egg to head, and nothing holds wheel still"), "it is at rest, but free");
+        assertTrue(refused(machine, moves).contains("hands egg to head, but there it would jump: nothing holds wheel still"), "it is at rest, but free");
         moves.getAsJsonObject("rest").remove("wheel");
-        assertTrue(refused(machine, moves).contains("hands egg to head, and nothing holds wheel still"), "something else steers it");
+        assertTrue(refused(machine, moves).contains("hands egg to head, but there it would jump: nothing holds wheel still"), "something else steers it");
         moves.getAsJsonObject("sequences").getAsJsonObject("feed").getAsJsonObject("carried").add("egg", JsonParser.parseString("[{\"by\": \"tap\", \"at\": 4}, {\"by\": \"rod\", \"at\": 23}]"));
         assertTrue(refused(machine, moves).contains("nothing holds wheel still"), "the rod points at a pin on the wheel");
+    }
+
+    /** Plays it as the server does and looks right before and right at every tick: nothing that is carried may be elsewhere then. */
+    private static void neverJumps(Machine machine, MachineMoves moves, MachineRun run, int from, int to) {
+        int looked = 0;
+        for (int tick = from; tick <= to; tick++) {
+            var before = run.carries(moves, tick - 1e-7);
+            var after = run.carries(moves, tick);
+            Matrix4f[] was = MachinePose.of(machine, run.at(machine, moves, tick - 1e-7)), is = MachinePose.of(machine, run.at(machine, moves, tick));
+            for (var thing : before.entrySet()) {
+                Hold next = after.get(thing.getKey());
+                if (next != null) {
+                    looked++;
+                    Matrix4f a = was[thing.getValue().by()].mul(thing.getValue().way(), new Matrix4f()), b = is[next.by()].mul(next.way(), new Matrix4f());
+                    assertTrue(a.equals(b, 5e-3f), "it jumps at " + tick + ":\n" + a + b);
+                }
+            }
+            run.tick(moves, tick);
+        }
+        assertTrue(looked > 40, "it was carried for " + looked + " ticks");
+    }
+
+    @Test
+    void aJointThatAWaitingSequenceHoldsCountsWhereItIsHeld() throws IOException {
+        Machine machine = engine();
+        MachineMoves moves = MachineMoves.read(machine, json("engine_held.moves.json"));
+        MachineRun run = new MachineRun();
+        assertTrue(!run.start(moves, "feed", 0) && run.to(moves, "wheel", 90, 9, 0));
+        assertTrue(run.start(moves, "feed", 11));
+        for (int tick = 11; tick <= 22; tick++) {
+            run.tick(moves, tick);
+        }
+        assertTrue(run.start(moves, "take", 22), run.hinders(moves, "take", 22));
+        assertTrue(!run.to(moves, "wheel", 0, 9, 30), "it is held for both");
+        neverJumps(machine, moves, run, 23, 80);
+    }
+
+    /** This file is wrong, since `rest` has the wheel elsewhere, and the Python reader refuses it. A data pack may bring it all the same. */
+    @Test
+    void aJointThatItsOwnMovesNeedElsewhereCountsWhereItIsHeld() throws IOException {
+        Machine machine = engine();
+        JsonObject json = json("engine.moves.json");
+        json.getAsJsonObject("sequences").remove("again");
+        JsonObject step = json.getAsJsonObject("sequences").getAsJsonObject("feed").getAsJsonArray("steps").get(0).getAsJsonObject();
+        step.remove("wait");
+        step.getAsJsonArray("moves").remove(2);
+        json.add("needs", JsonParser.parseString("[{\"to move\": \"tap\", \"joint\": \"wheel\", \"at\": 90}]"));
+        MachineMoves moves = MachineMoves.read(machine, json);
+        MachineRun run = new MachineRun();
+        assertTrue(run.to(moves, "wheel", 90, 9, 0) && run.start(moves, "feed", 11));
+        neverJumps(machine, moves, run, 12, 71);
     }
 
     /** On a turret that turns as somebody aims, a shell goes from tray to barrel as if the turret stood still. */
