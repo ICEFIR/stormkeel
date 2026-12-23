@@ -14,7 +14,9 @@ import org.jetbrains.annotations.Nullable;
  * joints move, and which waits for which, is decided elsewhere.
  */
 public final class Joints {
-    static final int MOST = 64;
+    static final int MOST = 256;   // as many as a machine may have parts
+    /** Of a joint read from the world, until {@link #wake}: no tick is after it, so the joint stands. */
+    private static final long ASLEEP = Long.MAX_VALUE;
 
     /**
      * @param value degrees or blocks at `since`
@@ -96,24 +98,41 @@ public final class Joints {
         return machine.parts().get(part).axis() != null && !machine.geared().containsKey(part);
     }
 
-    ListTag save() {
+    /** For the players: with the tick at which each set off, so one who comes late sees the same. */
+    ListTag tell() {
+        return write(false, 0);
+    }
+
+    /** For the world: where each is now. The way on begins at {@link #wake}, so nothing moves while nobody is there. */
+    ListTag save(long now) {
+        return write(true, now);
+    }
+
+    /** What was read from the world goes on from here. */
+    void wake(long now) {
+        all.replaceAll((name, j) -> j.since == ASLEEP ? new Joint(j.value, j.goal, j.pace, now, j.goes) : j);
+    }
+
+    private ListTag write(boolean world, long now) {
         ListTag out = new ListTag();
         all.forEach((name, joint) -> {
             CompoundTag tag = new CompoundTag();
             tag.putString("name", name);
-            tag.putDouble("value", joint.value);
+            tag.putDouble("value", world ? joint.at(now) : joint.value);
             if (!Double.isNaN(joint.goal)) {
                 tag.putDouble("goal", joint.goal);
             }
             tag.putDouble("pace", joint.pace);
-            tag.putLong("since", joint.since);
+            if (!world) {
+                tag.putLong("since", joint.since);
+            }
             tag.putBoolean("goes", joint.goes);
             out.add(tag);
         });
         return out;
     }
 
-    /** Takes what makes sense; of two entries for a joint the first. */
+    /** Reads both kinds. Takes what makes sense; of two entries for a joint the first. */
     void load(ListTag from) {
         all.clear();
         for (Tag one : from) {
@@ -123,7 +142,8 @@ public final class Joints {
             String name = tag.getString("name");
             double value = tag.getDouble("value"), goal = tag.contains("goal") ? tag.getDouble("goal") : Double.NaN, pace = tag.getDouble("pace");
             if (!name.isEmpty() && finite(value) && finite(pace) && !Double.isInfinite(goal)) {
-                all.putIfAbsent(name, new Joint(value, goal, Double.isNaN(goal) ? pace : Math.abs(pace), tag.getLong("since"), tag.getBoolean("goes")));
+                long since = tag.contains("since") ? tag.getLong("since") : ASLEEP;
+                all.putIfAbsent(name, new Joint(value, goal, Double.isNaN(goal) ? pace : Math.abs(pace), since, tag.getBoolean("goes")));
             }
         }
     }

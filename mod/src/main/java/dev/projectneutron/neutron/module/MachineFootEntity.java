@@ -5,6 +5,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
@@ -88,10 +89,14 @@ public final class MachineFootEntity extends BlockEntity {
 
     @Override
     protected void saveAdditional(CompoundTag tag, HolderLookup.Provider registries) {
+        write(tag, joints.save(level == null ? 0 : level.getGameTime()));
+    }
+
+    private void write(CompoundTag tag, ListTag stand) {
         if (machine != null) {
             tag.putString("machine", machine.toString());
         }
-        tag.put("joints", joints.save());
+        tag.put("joints", stand);
         tag.putFloat("shift_x", shift.x);
         tag.putFloat("shift_y", shift.y);
         tag.putFloat("shift_z", shift.z);
@@ -101,7 +106,16 @@ public final class MachineFootEntity extends BlockEntity {
     protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
         machine = tag.contains("machine") ? ResourceLocation.tryParse(tag.getString("machine")) : null;
         joints.load(tag.getList("joints", Tag.TAG_COMPOUND));
+        if (level != null) {
+            joints.wake(level.getGameTime());   // written into one that stands already
+        }
         shift.set((float) finite(tag.getFloat("shift_x")), (float) finite(tag.getFloat("shift_y")), (float) finite(tag.getFloat("shift_z")));
+    }
+
+    @Override
+    public void onLoad() {
+        super.onLoad();
+        joints.wake(level.getGameTime());
     }
 
     private static double finite(double v) {
@@ -111,7 +125,7 @@ public final class MachineFootEntity extends BlockEntity {
     @Override
     public CompoundTag getUpdateTag(HolderLookup.Provider registries) {
         CompoundTag tag = new CompoundTag();
-        saveAdditional(tag, registries);
+        write(tag, joints.tell());
         return tag;
     }
 

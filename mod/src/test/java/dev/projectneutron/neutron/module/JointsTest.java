@@ -16,7 +16,7 @@ import org.junit.jupiter.api.Test;
 class JointsTest {
     private static Joints copy(Joints of) {
         Joints out = new Joints();
-        out.load(of.save());
+        out.load(of.tell());
         return out;
     }
 
@@ -87,15 +87,38 @@ class JointsTest {
                 double then = now + random.nextDouble() * 60;
                 assertEquals(joints.at("joint" + k, then), late.at("joint" + k, then), "step " + i);
             }
-            assertEquals(joints.save(), late.save());
+            assertEquals(joints.tell(), late.tell());
         }
+    }
+
+    /** Unloaded for a long time, all of them go on from where they stood, with the way they still had. */
+    @Test
+    void whileNobodyIsThereNothingMoves() {
+        Joints joints = new Joints(), back = new Joints();
+        joints.to("yaw", 10, 1, 100);
+        joints.on("wheel", -4, 100);
+        joints.on("fan", 2, 100);
+        joints.stop("fan", 102);
+        back.load(joints.save(104));
+        assertEquals(4, back.at("yaw", 9000), "before it is woken it stands");
+        back.wake(9000);
+        for (int k = 0; k < 20; k++) {
+            for (String name : new String[] {"yaw", "wheel", "fan"}) {
+                assertEquals(joints.at(name, 104 + k), back.at(name, 9000 + k), 1e-12, name);
+                assertEquals(joints.goes(name, 104 + k), back.goes(name, 9000 + k), name);
+            }
+        }
+        assertTrue(back.again("fan", 9000));
+        assertEquals(6, back.at("fan", 9001), 1e-12, "it still knows its pace");
+        back.wake(9010);
+        assertEquals(10, back.at("yaw", 9006), "only the sleeping are woken");
     }
 
     @Test
     void damagedEntriesAreLeftOut() {
         Joints good = new Joints();
         good.to("yaw", 10, 1, 0);
-        ListTag tags = good.save();
+        ListTag tags = good.tell();
         CompoundTag twice = tags.getCompound(0).copy(), odd = twice.copy(), far = twice.copy(), unnamed = twice.copy();
         twice.putDouble("goal", 99);
         odd.putString("name", "odd");
@@ -107,7 +130,7 @@ class JointsTest {
         tags.add(odd);
         tags.add(far);
         tags.add(unnamed);
-        for (int i = 0; i < 200; i++) {
+        for (int i = 0; i < 2 * Joints.MOST; i++) {
             CompoundTag more = tags.getCompound(0).copy();
             more.putString("name", "more" + i);
             tags.add(more);
@@ -116,7 +139,7 @@ class JointsTest {
         joints.load(tags);
         assertEquals(10, joints.at("yaw", 1000), "the first entry of a joint counts");
         assertEquals(0, joints.at("odd", 1000) + joints.at("far", 1000));
-        assertEquals(Joints.MOST, joints.save().size());
+        assertEquals(Joints.MOST, joints.tell().size());
         assertFalse(joints.to("one too many", 1, 1, 0) || joints.to("yaw", Double.NaN, 1, 0) || joints.on("yaw", Double.POSITIVE_INFINITY, 0));
     }
 
