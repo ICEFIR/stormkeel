@@ -99,6 +99,87 @@ import java.util.stream.Stream;
 @GameTestHolder(NeutronMod.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class BuildingBlockGameTests {
+    /** Blocks that drop without a tool. One a line and sorted, so that two patches with new blocks do not clash. */
+    private static final Set<String> BY_HAND = Set.of(
+        "amberglass",
+        "amberglass_pane",
+        "blossom_lamp",
+        "blue_light_band",
+        "blue_light_band_half",
+        "brass_sash_window",
+        "brass_window_pane",
+        "chalk_marks",
+        "clearglass",
+        "crew_cloth",
+        "crimson_canvas",
+        "crimson_canvas_slab",
+        "crimson_canvas_upright_slab",
+        "crystal_conduit",
+        "crystal_conduit_half",
+        "faeglass",
+        "faeglass_diagonal",
+        "faeglass_shallow_slope",
+        "faeglass_steep_slope",
+        "fishing_net",
+        "gold_border",
+        "gold_line",
+        "hearth_window_pane",
+        "honeyglass",
+        "honeyglass_pane",
+        "kettle",
+        "lantern_glass",
+        "light_band",
+        "light_band_half",
+        "mugs",
+        "ochre_canvas",
+        "ochre_canvas_slab",
+        "ochre_canvas_upright_slab",
+        "oxblood_panel",
+        "petal_glass",
+        "petal_glass_panel",
+        "petal_glass_vein",
+        "quenchglass",
+        "quenchglass_pane",
+        "red_canvas",
+        "red_canvas_seam",
+        "red_canvas_seam_slab",
+        "red_canvas_seam_upright_slab",
+        "red_canvas_slab",
+        "red_canvas_upright_slab",
+        "sash_window",
+        "teal_canvas",
+        "teal_canvas_slab",
+        "teal_canvas_upright_slab",
+        "tool_board",
+        "vermilion_border",
+        "vermilion_line",
+        "wide_blue_light_band",
+        "wood_carving"
+    );
+
+    /** Light of the blocks that have the same in every state; all others of that kind have none. */
+    private static final Map<String, Integer> STEADY_LIGHT = Map.ofEntries(
+        Map.entry("amberglass", 6),
+        Map.entry("amberglass_pane", 6),
+        Map.entry("blossom_lamp", 15),
+        Map.entry("brass_window", 13),
+        Map.entry("brass_window_pane", 13),
+        Map.entry("crystal_window", 7),
+        Map.entry("cut_crystal", 6),
+        Map.entry("dusk_window", 6),
+        Map.entry("ember_seam", 3),
+        Map.entry("forge_lava_stream", 15),
+        Map.entry("gallery_window", 6),
+        Map.entry("gallery_window_steep_slope", 6),
+        Map.entry("hearth_window", 13),
+        Map.entry("hearth_window_pane", 13),
+        Map.entry("honeyglass", 8),
+        Map.entry("honeyglass_pane", 8),
+        Map.entry("lantern_glass", 13),
+        Map.entry("light_band", 14),
+        Map.entry("light_band_half", 14)
+    );
+
     private static final BlockPos POS = new BlockPos(1, 1, 1);
 
     private BuildingBlockGameTests() {}
@@ -194,8 +275,6 @@ public final class BuildingBlockGameTests {
     /** Each block is mined with the tool its list entry names: metal with stone or better, stone with any pickaxe, glass, lamps and cloth by hand too. */
     @GameTest(template = "empty")
     public static void everyBuildingBlockIsMinedWithItsOwnTool(GameTestHelper helper) {
-        Set<String> byHand = Set.of("blossom_lamp", "crystal_conduit", "crystal_conduit_half", "vermilion_line", "vermilion_border", "gold_line", "gold_border", "light_band", "light_band_half", "blue_light_band", "blue_light_band_half", "wide_blue_light_band", "amberglass", "amberglass_pane", "honeyglass", "honeyglass_pane", "quenchglass", "quenchglass_pane", "hearth_window_pane", "brass_window_pane", "petal_glass", "petal_glass_panel", "petal_glass_vein",
-            "red_canvas", "red_canvas_slab", "red_canvas_upright_slab", "crimson_canvas", "crimson_canvas_slab", "crimson_canvas_upright_slab", "teal_canvas", "teal_canvas_slab", "teal_canvas_upright_slab", "ochre_canvas", "ochre_canvas_slab", "ochre_canvas_upright_slab", "red_canvas_seam", "red_canvas_seam_slab", "red_canvas_seam_upright_slab", "oxblood_panel", "fishing_net", "chalk_marks", "kettle", "tool_board", "clearglass", "lantern_glass", "faeglass", "faeglass_steep_slope", "faeglass_shallow_slope", "faeglass_diagonal", "sash_window", "brass_sash_window", "mugs", "wood_carving", "crew_cloth");
         ItemStack wood = new ItemStack(Items.WOODEN_PICKAXE);
         ItemStack stone = new ItemStack(Items.STONE_PICKAXE);
         for (DeferredBlock<? extends Block> block : BuildingBlocks.all()) {
@@ -204,7 +283,7 @@ public final class BuildingBlockGameTests {
             boolean hard = listed.get("stone_tool").getAsBoolean();
             BlockState state = block.get().defaultBlockState();
             helper.assertTrue(state.is(BlockTags.MINEABLE_WITH_AXE) == axe && state.is(BlockTags.MINEABLE_WITH_PICKAXE) != axe, state + " must be tagged for its own tool only");
-            helper.assertTrue(state.requiresCorrectToolForDrops() != byHand.contains(block.getId().getPath()), state + ": wrong about harvest by hand");
+            helper.assertTrue(state.requiresCorrectToolForDrops() != BY_HAND.contains(block.getId().getPath()), state + ": wrong about harvest by hand");
             if (state.requiresCorrectToolForDrops()) {
                 helper.assertTrue(stone.isCorrectToolForDrops(state) && wood.isCorrectToolForDrops(state) != hard, state + " needs the wrong pickaxe");
             }
@@ -291,9 +370,6 @@ public final class BuildingBlockGameTests {
     /** The server sets heat, wing tone and crystal light through plain block states; everything else has one fixed level. */
     @GameTest(template = "empty")
     public static void everyStateGivesItsOwnLight(GameTestHelper helper) {
-        Map<String, Integer> steady = new TreeMap<>(Map.of("amberglass", 6, "amberglass_pane", 6, "gallery_window", 6, "gallery_window_steep_slope", 6, "cut_crystal", 6, "forge_lava_stream", 15));
-        steady.putAll(Map.of("honeyglass", 8, "honeyglass_pane", 8, "ember_seam", 3, "hearth_window", 13, "hearth_window_pane", 13, "brass_window", 13, "brass_window_pane", 13, "blossom_lamp", 15, "dusk_window", 6, "crystal_window", 7));
-        steady.putAll(Map.of("lantern_glass", 13, "light_band", 14, "light_band_half", 14));
         Map<BuildingBlocks.Tone, Integer> tones = Map.of(BuildingBlocks.Tone.CALM, 6, BuildingBlocks.Tone.AMBER, 9, BuildingBlocks.Tone.GOLD, 12);
         for (DeferredBlock<? extends Block> block : BuildingBlocks.all()) {
             for (BlockState state : block.get().getStateDefinition().getPossibleStates()) {
@@ -307,7 +383,7 @@ public final class BuildingBlockGameTests {
                     : state.hasProperty(BuildingBlocks.HEAT) ? List.of(0, 4, 8, 12).get(state.getValue(BuildingBlocks.HEAT))
                     : state.hasProperty(BuildingBlocks.LIT) ? (state.getValue(BuildingBlocks.LIT) ? 10 : 0)
                     : state.hasProperty(BuildingBlocks.TONE) ? tones.get(state.getValue(BuildingBlocks.TONE))
-                    : steady.getOrDefault(block.getId().getPath(), 0);
+                    : STEADY_LIGHT.getOrDefault(block.getId().getPath(), 0);
                 helper.assertTrue(state.getLightEmission() == wanted, state + " gives light " + state.getLightEmission() + ", wanted " + wanted);
             }
         }
