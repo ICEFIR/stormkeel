@@ -16,17 +16,10 @@ from ship_parts.clearance import Matter, meets_each
 from ship_parts.crag import Crag, demo_plan
 from ship_parts.dwarven_buildings import SAMPLES
 from ship_parts.game_blocks import installed, listed
-from ship_parts.game_textures import GameFiles, find_jars
+from ship_parts.game_textures import GameFiles, game_is_here
 
 
 REFRESH = "run python3 scripts/ship_parts/game_blocks.py"
-
-
-def game_is_here() -> bool:
-    try:
-        return bool(find_jars())
-    except FileNotFoundError:
-        return False
 
 
 class DwarvenBuildingsTest(unittest.TestCase):

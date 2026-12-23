@@ -246,14 +246,17 @@ public final class StillWaterGameTests {
     public static void aPondPutsOutFireAndBreaksAFall(GameTestHelper helper) {
         BlockPos corner = new BlockPos(1, 20, 1);
         basin(helper, corner);
-        Pig pig = helper.spawn(EntityType.PIG, corner.offset(2, 14, 2)), dry = helper.spawn(EntityType.PIG, corner.offset(9, 13, 2));
+        ServerLevel level = helper.getLevel();
+        BlockPos beside = helper.absolutePos(corner.offset(9, 0, 2));   // often in the next chunk, where nothing falls unless it is held awake; the runner lets go of it after the batch
+        level.setChunkForced(beside.getX() >> 4, beside.getZ() >> 4, true);
+        Pig pig = helper.spawnWithNoFreeWill(EntityType.PIG, corner.offset(2, 14, 2)), dry = helper.spawnWithNoFreeWill(EntityType.PIG, corner.offset(9, 13, 2));
         helper.setBlock(corner.offset(9, 0, 2), Blocks.STONE);
         pig.igniteForSeconds(30);
         helper.startSequence().thenExecuteAfter(LONG, () -> {
             helper.assertTrue(pig.isInFluidType(NeutronBlocks.STILL_WATER_TYPE.get()), "the pig should be in the pond, not at " + helper.relativePos(pig.blockPosition()));
             helper.assertFalse(pig.isOnFire(), "the pond should put out fire");
             helper.assertTrue(pig.isAlive() && pig.getHealth() > pig.getMaxHealth() - 4, "a pond should break a fall of twelve blocks; health is " + pig.getHealth());
-            helper.assertTrue(dry.getHealth() < dry.getMaxHealth(), "the same fall beside the pond should hurt");
+            helper.assertTrue(dry.getHealth() < dry.getMaxHealth(), "the same fall beside the pond should hurt; the pig is at " + helper.relativePos(dry.blockPosition()));
         }).thenSucceed();
     }
 

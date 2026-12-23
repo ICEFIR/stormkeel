@@ -5,6 +5,7 @@ itself on every side and the last frame runs into the first. Rows count upwards;
 """
 from __future__ import annotations
 
+from functools import lru_cache
 from typing import NamedTuple
 
 import numpy as np
@@ -25,15 +26,17 @@ def _waves(x: np.ndarray, y: np.ndarray, t: float, seed: int, turns: tuple[float
 
     Most waves stand still, so the picture changes slowly, as something heavy does."""
     rng = np.random.default_rng(seed)
+    rows, columns = whole = np.broadcast(x, y).shape
+    if (x == x[:, :1]).all() and (y == y[:, :1]).all():  # the same all across: one column says it all
+        x, y = x[:, :1], y[:, :1]
     out = np.zeros(np.broadcast(x, y).shape)
-    rows, columns = out.shape
     for _ in range(count):
         a, k = rng.uniform(0, 2 * np.pi), rng.uniform(*turns)
         u, v = round(k * np.cos(a)), round(k * np.sin(a) / stretch)
         if u == v == 0:
             v = 1
         out += np.cos(2 * np.pi * (u * x / columns + v * y / rows + rng.choice((-1, 0, 1), p=(0.15, 0.70, 0.15)) * t + rng.random()))
-    return out / np.sqrt(count / 2)
+    return np.broadcast_to(out / np.sqrt(count / 2), whole)
 
 
 def _soft(v: np.ndarray, low: float, high: float) -> np.ndarray:
@@ -46,24 +49,37 @@ def _grain(rows: int, columns: int, seed: int) -> np.ndarray:
     return np.random.default_rng(seed).uniform(-1, 1, (rows, columns))
 
 
-def lake(t: float = 0.0, cold: float = 0.0) -> np.ndarray:
-    """Heat from 0 to 1 over the lake. `cold` closes the crust, 0 being the working lake and 1 nearly set."""
+_COARSE = lambda v: np.repeat(np.repeat(v[::2, ::2], 2, 0), 2, 1)  # broad tones in steps of two pixels, only veins are finer
+
+
+@lru_cache(maxsize=48)
+def _lake(t: float) -> tuple[np.ndarray, ...]:
+    """What the lake has at one moment however cold it is: heat of the bed, raft of crust, its splits and its plates."""
     y, x = np.mgrid[0:LAKE, 0:LAKE].astype(float)
     grain = _grain(LAKE, LAKE, 70)
     x, y = x + 2.5 * np.cos(2 * np.pi * t), y + 2.5 * np.sin(2 * np.pi * t)  # the whole surface sways
     x, y = x + 4 * _waves(x, y, t, 1, (1, 4)), y + 4 * _waves(x, y, t, 2, (1, 4))
-    coarse = lambda v: np.repeat(np.repeat(v[::2, ::2], 2, 0), 2, 1)  # broad tones in steps of two pixels, only veins are finer
+    coarse = _COARSE
     deep = coarse(0.49 + 0.07 * _waves(x, y, t, 3, (1, 5)) + 0.012 * _waves(x, y, t, 4, (12, 20)) + 0.022 * grain)
     broad = np.abs(_waves(x, y, t, 5, (2, 5)))
     alive = _soft(_waves(x, y, t, 6, (1, 4)), -0.5, 1.1)
     vein = (0.40 * np.exp(-(broad / 0.09) ** 1.4) + 0.16 * np.exp(-(broad / 0.30) ** 2)) * alive  # a white-hot thread in a warm bed
     heat = deep + vein * (1 + 0.12 * grain)
     raft = coarse(_waves(x, y, 0, 9, (2, 5)) + 0.13 * _waves(x, y, 0, 10, (14, 24)) + 0.10 * grain)  # crust keeps its shape while it sways
+    out = heat, raft, np.exp(-(np.abs(_waves(x, y, 0, 11, (6, 12))) / 0.08) ** 2), coarse(_soft(_waves(x, y, 0, 12, (10, 22)), -0.3, 1.2))
+    for a in out:
+        a.setflags(write=False)
+    return out
+
+
+def lake(t: float = 0.0, cold: float = 0.0) -> np.ndarray:
+    """Heat from 0 to 1 over the lake. `cold` closes the crust, 0 being the working lake and 1 nearly set."""
+    heat, raft, splits, plates = _lake(t)
     edge = 1.45 - 2.1 * cold
     crust = raft > edge
-    split = np.exp(-(np.abs(_waves(x, y, 0, 11, (6, 12))) / 0.08) ** 2) * (0.34 - 0.12 * cold)
-    plate = 0.04 + 0.09 * coarse(_soft(_waves(x, y, 0, 12, (10, 22)), -0.3, 1.2)) + split
-    rim = coarse(np.exp(-((raft - edge + 0.07) / 0.10) ** 2)) * 0.14 * (1 - cold)
+    split = splits * (0.34 - 0.12 * cold)
+    plate = 0.04 + 0.09 * plates + split
+    rim = _COARSE(np.exp(-((raft - edge + 0.07) / 0.10) ** 2)) * 0.14 * (1 - cold)
     return np.clip(np.where(crust, plate, heat * (1 - 0.42 * cold) + rim), 0, 1)
 
 

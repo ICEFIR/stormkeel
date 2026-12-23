@@ -1,0 +1,14 @@
+{
+  "parent": "minecraft:block/block",
+  "render_type": "minecraft:cutout",
+  "ambientocclusion": false,
+  "textures": {
+    "cherry_bark_cerisel": "neutron:block/fae_flora_cherry_bark_cerisel",
+    "particle": "neutron:block/fae_flora_cherry_bark_cerisel",
+    "bark": "neutron:block/fae_flora_cherry_bark_cerisel"
+  },
+  "elements": [
+    {"from": [5.6, 0, 5.6], "to": [10.4, 16, 10.4], "faces": {"down": {"uv": [5.6, 5.6, 10.4, 10.4], "texture": "#cherry_bark_cerisel", "cullface": "down"}, "up": {"uv": [5.6, 5.6, 10.4, 10.4], "texture": "#cherry_bark_cerisel", "cullface": "up"}, "north": {"uv": [5.6, 0, 10.4, 16], "texture": "#cherry_bark_cerisel"}, "south": {"uv": [5.6, 0, 10.4, 16], "texture": "#cherry_bark_cerisel"}, "west": {"uv": [5.6, 0, 10.4, 16], "texture": "#cherry_bark_cerisel"}, "east": {"uv": [5.6, 0, 10.4, 16], "texture": "#cherry_bark_cerisel"}}},
+    {"from": [6.2, 16, 6.2], "to": [9.8, 23, 9.8], "faces": {"up": {"uv": [6.2, 6.2, 9.8, 9.8], "texture": "#cherry_bark_cerisel"}, "north": {"uv": [6.199999999999999, 9, 9.8, 16], "texture": "#cherry_bark_cerisel"}, "south": {"uv": [6.2, 9, 9.8, 16], "texture": "#cherry_bark_cerisel"}, "west": {"uv": [6.2, 9, 9.8, 16], "texture": "#cherry_bark_cerisel"}, "east": {"uv": [6.199999999999999, 9, 9.8, 16], "texture": "#cherry_bark_cerisel"}}}
+  ]
+}

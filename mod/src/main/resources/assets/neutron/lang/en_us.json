@@ -338,5 +338,17 @@
   "block.neutron.old_bronze_slope": "Old Bronze Slope",
   "block.neutron.forged_dark_brass": "Forged Dark Brass",
   "block.neutron.bolted_steel": "Bolted Steel",
-  "block.neutron.dark_brass_strake": "Dark Brass Strake"
+  "block.neutron.dark_brass_strake": "Dark Brass Strake",
+  "block.neutron.lunarel_trunk": "Lunarel Trunk",
+  "block.neutron.lunarel_crown": "Lunarel Crown",
+  "block.neutron.lunarel_sapling": "Lunarel Sapling",
+  "block.neutron.cerisel_trunk": "Cerisel Trunk",
+  "block.neutron.cerisel_crown": "Cerisel Crown",
+  "block.neutron.cerisel_sapling": "Cerisel Sapling",
+  "block.neutron.cerisel_bush": "Cerisel Bush",
+  "block.neutron.cerisel_petals": "Cerisel Petals",
+  "block.neutron.cerisel_branch": "Cerisel Branch",
+  "block.neutron.lunarel_bush": "Lunarel Bush",
+  "block.neutron.lunarel_petals": "Lunarel Petals",
+  "block.neutron.lunarel_branch": "Lunarel Branch"
 }
