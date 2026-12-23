@@ -104,6 +104,8 @@ def strands(blocks: Mapping[Cell, str], at: Cell) -> list[Strand]:
         return []
     if "face" in state or name.endswith(("_half", "_border")):
         faces, side = [state.get("face", "down")], state.get("side", "north")
+        if AXIS[side] == AXIS[faces[0]]:   # no player can build that; the game takes it for this one too
+            side = "north" if AXIS[faces[0]] == AXIS["up"] else "down"
         if state.get("corner") == "true":   # an inner corner: also the next wall about the axis of its side
             faces.append(_clockwise(faces[0], AXIS[side]))
     else:

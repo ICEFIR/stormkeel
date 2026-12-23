@@ -15,6 +15,7 @@ import dev.projectneutron.neutron.block.line.ConduitBlock;
 import dev.projectneutron.neutron.block.line.Joints;
 import dev.projectneutron.neutron.block.line.Joints.Arm;
 import dev.projectneutron.neutron.block.line.LineBlock;
+import dev.projectneutron.neutron.block.line.SurfaceLine;
 import dev.ryanhcode.sable.api.SubLevelAssemblyHelper;
 import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
 import dev.ryanhcode.sable.companion.math.BoundingBox3i;
@@ -28,6 +29,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
@@ -479,7 +481,7 @@ public final class LineGameTests {
     public static void linesTurnWithTheirBlocksAboutEveryAxis(GameTestHelper helper) {
         List<BlockState> states = new ArrayList<>();
         for (Block line : List.of(BuildingBlocks.CRYSTAL_CONDUIT.get(), BuildingBlocks.CRYSTAL_CONDUIT_HALF.get(), BuildingBlocks.GOLD_LINE.get(), BuildingBlocks.GOLD_BORDER.get(), BuildingBlocks.LIGHT_BAND.get(), BuildingBlocks.LIGHT_BAND_HALF.get())) {
-            line.getStateDefinition().getPossibleStates().stream().filter(s -> !s.hasProperty(ConduitBlock.Half.FACE) || s.getValue(ConduitBlock.Half.FACE).getAxis() != s.getValue(ConduitBlock.Half.SIDE).getAxis()).forEach(states::add);
+            line.getStateDefinition().getPossibleStates().forEach(states::add);
         }
         for (Direction.Axis axis : Direction.Axis.values()) {
             for (Rotation rotation : Rotation.values()) {
@@ -492,8 +494,9 @@ public final class LineGameTests {
                             wanted = state.hasProperty(ConduitBlock.Half.FACE) ? wanted : wanted.setValue(ConduitBlock.FACES.get(turn.apply(way)), state.getValue(ConduitBlock.FACES.get(way)));
                         }
                         if (state.hasProperty(ConduitBlock.Half.FACE)) {
-                            Direction face = state.getValue(ConduitBlock.Half.FACE), side = turn.apply(state.getValue(ConduitBlock.Half.SIDE)), one = turn.apply(face);
-                            Direction other = turn.apply(face.getClockWise(state.getValue(ConduitBlock.Half.SIDE).getAxis()));
+                            BlockState proper = SurfaceLine.Half.proper(state);   // one with its side against its own face turns as what it is taken for
+                            Direction face = proper.getValue(ConduitBlock.Half.FACE), side = turn.apply(proper.getValue(ConduitBlock.Half.SIDE)), one = turn.apply(face);
+                            Direction other = turn.apply(face.getClockWise(proper.getValue(ConduitBlock.Half.SIDE).getAxis()));
                             boolean swapped = state.getValue(ConduitBlock.Half.CORNER) && one.getClockWise(side.getAxis()) != other;   // the same two walls, counted from the other one
                             wanted = state.setValue(ConduitBlock.Half.FACE, swapped ? other : one).setValue(ConduitBlock.Half.SIDE, side);
                         }
@@ -528,6 +531,29 @@ public final class LineGameTests {
         click(helper, half, space.north(), Direction.SOUTH, new Vec3(0.5, 0.9, 1));
         BlockState high = half.defaultBlockState().setValue(ConduitBlock.Half.FACE, Direction.NORTH).setValue(ConduitBlock.Half.SIDE, Direction.UP);
         helper.assertTrue(helper.getBlockState(space).equals(high), "high on a wall, got " + helper.getBlockState(space));
+        for (float pitch : new float[] {-40, 40}) {   // right in the middle the look decides, not chance: up or down on a wall
+            helper.setBlock(space, Blocks.AIR);
+            click(helper, half, space.north(), Direction.SOUTH, new Vec3(0.5, 0.5, 1), Direction.NORTH.toYRot(), pitch);
+            Direction toward = pitch < 0 ? Direction.UP : Direction.DOWN;
+            helper.assertTrue(helper.getBlockState(space).equals(high.setValue(ConduitBlock.Half.SIDE, toward)), "in the middle of a wall, looking " + toward + ", got " + helper.getBlockState(space));
+        }
+        for (Direction look : Direction.Plane.HORIZONTAL) {   // and ahead on a floor
+            helper.setBlock(space, Blocks.AIR);
+            click(helper, half, floor, Direction.UP, new Vec3(0.5, 1, 0.5), look.toYRot(), 60);
+            helper.assertTrue(helper.getBlockState(space).equals(half.defaultBlockState().setValue(ConduitBlock.Half.SIDE, look)), "in the middle of the floor, looking " + look + ", got " + helper.getBlockState(space));
+        }
+        for (Direction wall : List.of(Direction.EAST, Direction.WEST)) {   // an old one with its side against its own wall goes round the corner along the floor, where it was drawn, not up to the ceiling
+            helper.setBlock(space, half.defaultBlockState().setValue(ConduitBlock.Half.FACE, Direction.NORTH).setValue(ConduitBlock.Half.SIDE, Direction.NORTH));
+            helper.setBlock(space.relative(wall), Blocks.STONE);
+            helper.setBlock(space.above(), Blocks.STONE);
+            click(helper, half, space.relative(wall), wall.getOpposite(), new Vec3(wall == Direction.EAST ? 0 : 1, 0.5, 0.5));
+            BlockState got = helper.getBlockState(space);
+            Set<Direction> faces = Set.copyOf(((SurfaceLine) half).strands(helper.getLevel(), helper.absolutePos(space), got).stream().map(LineBlock.Strand::face).toList());
+            helper.assertTrue(faces.equals(Set.of(Direction.NORTH, wall)) && got.getValue(ConduitBlock.Half.SIDE) == Direction.DOWN, "an old one round the corner to the " + wall + ", got " + got + " on " + faces);
+            helper.setBlock(space.relative(wall), Blocks.AIR);
+            helper.setBlock(space.above(), Blocks.AIR);
+            drops(helper, half);
+        }
         for (Direction wall : List.of(Direction.EAST, Direction.WEST)) {   // a click on the next wall takes it round the inner corner; it gives both back
             helper.setBlock(space, high);
             helper.setBlock(space.relative(wall), Blocks.STONE);
@@ -541,7 +567,13 @@ public final class LineGameTests {
     }
 
     private static void click(GameTestHelper helper, Block block, BlockPos clicked, Direction face, Vec3 at) {
+        click(helper, block, clicked, face, at, 0, 0);
+    }
+
+    private static void click(GameTestHelper helper, Block block, BlockPos clicked, Direction face, Vec3 at, float yaw, float pitch) {
         Player player = helper.makeMockPlayer(GameType.CREATIVE);
+        player.setYRot(yaw);
+        player.setXRot(pitch);
         ItemStack stack = new ItemStack(block);
         player.setItemInHand(InteractionHand.MAIN_HAND, stack);
         BlockPos pos = helper.absolutePos(clicked);

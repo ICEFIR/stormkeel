@@ -766,11 +766,12 @@ public final class BuildingBlockGameTests {
         for (Block block : List.of(BuildingBlocks.PETAL_GLASS_VEIN.get(), BuildingBlocks.CRYSTAL_WINDOW.get(), BuildingBlocks.RUNE_PLATE.get(), named("white_ceramic_steep_slope"), named("gallery_window_steep_slope"), BuildingBlocks.CRYSTAL_CONDUIT.get(), BuildingBlocks.CRYSTAL_CONDUIT_HALF.get(), BuildingBlocks.GOLD_LINE.get(), BuildingBlocks.GOLD_BORDER.get(), BuildingBlocks.CRYSTAL_SPIRE.get(), BuildingBlocks.CUT_CRYSTAL.get(), BuildingBlocks.CERAMIC_BARREL.get(), BuildingBlocks.PETAL_HINGE.get(), BuildingBlocks.FORGE_LAVA_STREAM.get())) {
             for (BlockState state : block.getStateDefinition().getPossibleStates()) {
                 BlockPos pos = helper.absolutePos(POS);
+                BlockState as = state.hasProperty(SurfaceLine.Half.FACE) ? SurfaceLine.Half.proper(state) : state;
                 BlockState half = state.rotate(helper.getLevel(), pos, Rotation.CLOCKWISE_90).rotate(helper.getLevel(), pos, Rotation.CLOCKWISE_90);
                 helper.assertTrue(half == state.rotate(helper.getLevel(), pos, Rotation.CLOCKWISE_180), state + " after two quarter turns: " + half);
-                helper.assertTrue(half.rotate(helper.getLevel(), pos, Rotation.CLOCKWISE_180) == state, state + " does not come back");
+                helper.assertTrue(half.rotate(helper.getLevel(), pos, Rotation.CLOCKWISE_180) == as, state + " does not come back");
                 for (Mirror mirror : Mirror.values()) {
-                    helper.assertTrue(state.mirror(mirror).mirror(mirror) == state, state + " mirrored twice");
+                    helper.assertTrue(state.mirror(mirror).mirror(mirror) == as, state + " mirrored twice");
                 }
                 helper.assertTrue(state.mirror(Mirror.LEFT_RIGHT).mirror(Mirror.FRONT_BACK) == half, state + ": two mirrors make a half turn");
             }
