@@ -161,6 +161,10 @@
     "neutron:faeglass_pane",
     "neutron:machine_foot",
     "neutron:crystal_blade",
-    "neutron:midnight_plate"
+    "neutron:midnight_plate",
+    "neutron:blackened_iron_upright_slab",
+    "neutron:dark_iron_slab",
+    "neutron:dark_iron_upright_slab",
+    "neutron:worn_iron_slab"
   ]
 }

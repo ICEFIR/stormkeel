@@ -281,5 +281,9 @@
   "block.neutron.faeglass_pane": "Fae Glass Pane",
   "block.neutron.machine_foot": "Machine Bed",
   "block.neutron.crystal_blade": "Crystal Blade",
-  "block.neutron.midnight_plate": "Midnight Plate"
+  "block.neutron.midnight_plate": "Midnight Plate",
+  "block.neutron.blackened_iron_upright_slab": "Blackened Iron Upright Slab",
+  "block.neutron.dark_iron_slab": "Dark Iron Slab",
+  "block.neutron.dark_iron_upright_slab": "Dark Iron Upright Slab",
+  "block.neutron.worn_iron_slab": "Worn Iron Slab"
 }

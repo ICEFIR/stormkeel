@@ -13,6 +13,7 @@ import dev.projectneutron.neutron.Neutron;
 import dev.projectneutron.neutron.block.BuildingBlocks;
 import dev.projectneutron.neutron.block.EvenSlopeBlock;
 import dev.projectneutron.neutron.block.LanternGlassBlock;
+import dev.projectneutron.neutron.block.UprightSlabBlock;
 import dev.projectneutron.neutron.block.WindowGlass;
 import dev.projectneutron.neutron.block.WindowJoins;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
@@ -36,8 +37,11 @@ import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.BlockAndTintGetter;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.RotatedPillarBlock;
+import net.minecraft.world.level.block.SlabBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.SlabType;
 import net.neoforged.neoforge.client.model.data.ModelData;
+import net.neoforged.neoforge.registries.DeferredBlock;
 import org.jetbrains.annotations.Nullable;
 
 /**
@@ -69,7 +73,9 @@ final class JoinedBlocks {
             new Joined(metal).register(metal);
         }
         for (String metal : BuildingBlocks.GUN_METALS) {
-            new Joined(metal).register(metal);
+            List<DeferredBlock<? extends Block>> shapes = BuildingBlocks.all().stream().filter(b -> List.of(metal, metal + "_slab", metal + "_upright_slab").contains(b.getId().getPath())).toList();
+            Plate plate = new Plate(shapes, metal);
+            shapes.forEach(shape -> plate.register(shape.getId().getPath()));
             new Slope(metal).register(metal + "_slope");
         }
         for (String hoop : List.of("steel_hoop", "brass_hoop")) {
@@ -276,6 +282,32 @@ final class JoinedBlocks {
             Direction.Axis axis = state.getValue(RotatedPillarBlock.AXIS);
             BlockPos step = otherPos.subtract(pos);
             return step.distManhattan(BlockPos.ZERO) != Math.abs(step.get(axis)) || other == state;
+        }
+    }
+
+    /**
+     * A plate that also comes in halves. Two halves in one space are a whole block, and whole ones run on into each other whichever way they
+     * were laid. A single half runs on only into halves that lie as it does; its thin sides carry another texture and stay as they are.
+     */
+    static class Plate extends Joined {
+        private final List<? extends Supplier<? extends Block>> shapes;
+
+        /** `shapes`: the full block and those of its halves that there are. */
+        Plate(List<? extends Supplier<? extends Block>> shapes, String... textures) {
+            super(textures);
+            this.shapes = shapes;
+        }
+
+        private static boolean whole(BlockState state) {
+            return state.getOptionalValue(SlabBlock.TYPE).map(t -> t == SlabType.DOUBLE).orElse(true) && state.getOptionalValue(UprightSlabBlock.SIDE).map(s -> s == UprightSlabBlock.Side.DOUBLE).orElse(true);
+        }
+
+        @Override
+        public boolean connectsTo(BlockState state, BlockState other, BlockAndTintGetter level, BlockPos pos, BlockPos otherPos, Direction face) {
+            if (whole(state)) {
+                return whole(other) && shapes.stream().anyMatch(shape -> other.is(shape.get())) && !isBeingBlocked(state, level, pos, otherPos, face);
+            }
+            return other.is(state.getBlock()) && other.getOptionalValue(SlabBlock.TYPE).equals(state.getOptionalValue(SlabBlock.TYPE)) && other.getOptionalValue(UprightSlabBlock.SIDE).equals(state.getOptionalValue(UprightSlabBlock.SIDE));
         }
     }
 
