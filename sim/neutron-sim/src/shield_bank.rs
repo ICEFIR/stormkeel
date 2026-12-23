@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::abi::*;
 use crate::armor::DamageKind;
-use crate::balance::{ShieldRules, ShieldTypeSpec, ShieldsConfig};
+use crate::balance::{ShieldMakerSpec, ShieldRules, ShieldTypeSpec, ShieldsConfig};
 use crate::shield::{ShieldFieldType, ShieldHitResult, ShieldState, ShieldVolume};
 use crate::state_hash::{hashed, must};
 
@@ -37,12 +37,14 @@ pub struct PlacedShield {
     pub id: u32,
     pub block: [i32; 3],
     pub aboard: bool,
+    /// Which of [`ShieldsConfig`] says how large and strong it is.
+    pub maker: u8,
     /// The step the caller knows.
     told: u8,
     pub volume: ShieldVolume,
 }
 
-hashed!(PlacedShield { id, block, aboard, told, volume });
+hashed!(PlacedShield { id, block, aboard, maker, told, volume });
 
 /// A block that makes shields recharge faster.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -161,7 +163,7 @@ impl ShieldBank {
     /// A shield with values of its own, with the next free number.
     pub fn add(&mut self, volume: ShieldVolume) {
         let id = self.placed.last().map_or(1, |s| s.id + 1);
-        self.placed.push(PlacedShield { id, block: [0; 3], aboard: false, told: STEP_UNKNOWN, volume });
+        self.placed.push(PlacedShield { id, block: [0; 3], aboard: false, maker: 0, told: STEP_UNKNOWN, volume });
     }
 
     fn get(&mut self, id: u32) -> Option<&mut PlacedShield> {
@@ -237,15 +239,16 @@ impl ShieldBank {
     /// A new shield is empty and has to charge: taking a projector away and setting it again repairs nothing.
     fn place(&mut self, cmd: &RawCommand, batch: &mut ShieldBatch) {
         let (id, block, aboard) = (cmd.tag, cmd.block(), cmd.p4 >> 8 & 1 != 0);
-        let Some(kind) = type_of(cmd.p4 & 0xFF) else { return batch.refuse_numbers() };
+        let maker = (cmd.p4 >> 16) as u8;
+        let (Some(kind), Some(size)) = (type_of(cmd.p4 & 0xFF), maker_of(maker, batch.config)) else { return batch.refuse_numbers() };
         let Err(at) = self.placed.binary_search_by_key(&id, |s| s.id) else { return };
         if self.placed.len() >= MAX_SHIELDS {
             return batch.facts.push(RawEvent { opcode: EVT_SHIELD_REFUSED, tag_or_bloc: id, primary_u64: MAX_SHIELDS as u64, a: 0, b: 0, c: 0, d: 0 });
         }
-        let mut volume = new_volume(u64::from(cmd.p0), kind, batch.config);
+        let mut volume = new_volume(u64::from(cmd.p0), kind, size, batch.config);
         volume.integrity = 0.0;
         volume.power = 0.0;
-        self.placed.insert(at, PlacedShield { id, block, aboard, told: STEP_UNKNOWN, volume });
+        self.placed.insert(at, PlacedShield { id, block, aboard, maker, told: STEP_UNKNOWN, volume });
         batch.bonuses_changed = true;
     }
 
@@ -265,8 +268,9 @@ impl ShieldBank {
     /// Another crystal keeps the share of strength, the wait and a break, so changing it repairs nothing.
     fn tune(&mut self, cmd: &RawCommand, batch: &mut ShieldBatch) {
         let Some(kind) = type_of(cmd.p0) else { return batch.refuse_numbers() };
-        let Some(PlacedShield { volume, .. }) = self.get(cmd.tag) else { return };
-        let new = new_volume(volume.sub_level_id, kind, batch.config);
+        let Some(PlacedShield { volume, maker, .. }) = self.get(cmd.tag) else { return };
+        let Some(size) = maker_of(*maker, batch.config) else { return batch.refuse_numbers() };
+        let new = new_volume(volume.sub_level_id, kind, size, batch.config);
         *volume = ShieldVolume {
             integrity: rescaled(volume.integrity, volume.max_integrity, new.max_integrity),
             quiet_timer: volume.quiet_timer,
@@ -426,9 +430,16 @@ fn unit(unit: u32, config: &ShieldsConfig) -> f32 {
     if unit == IN_HALF_HEARTS { config.minecraft.per_half_heart } else { 1.0 }
 }
 
-fn new_volume(space: u64, kind: ShieldFieldType, config: &ShieldsConfig) -> ShieldVolume {
-    let p = &config.projector;
-    ShieldVolume::new_typed(space, MIDDLE, p.radius, p.strength, p.recharge_per_sec, spec_of(config, kind), &config.rules)
+fn maker_of(maker: u8, config: &ShieldsConfig) -> Option<&ShieldMakerSpec> {
+    match u32::from(maker) {
+        SHIELD_MAKER_PROJECTOR => Some(&config.projector),
+        SHIELD_MAKER_FIORWING => Some(&config.fiorwing),
+        _ => None,
+    }
+}
+
+fn new_volume(space: u64, kind: ShieldFieldType, size: &ShieldMakerSpec, config: &ShieldsConfig) -> ShieldVolume {
+    ShieldVolume::new_typed(space, MIDDLE, size.radius, size.strength, size.recharge_per_sec, spec_of(config, kind), &config.rules)
 }
 
 /// Full and empty are steps of their own: a shield with a last bit of strength never looks empty.

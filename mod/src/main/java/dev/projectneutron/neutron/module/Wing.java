@@ -138,6 +138,11 @@ public final class Wing {
         return phase != Phase.REST;
     }
 
+    /** Whether it keeps a shield up: it is finished, does nothing else, and is shut or about to open. */
+    public boolean wards() {
+        return mode == Mode.WARD && from == 0 && (phase == Phase.REST || phase == Phase.CLAIM) && finished();
+    }
+
     /** Whether it is at rest and all its body has been found where it should be. */
     public boolean settled() {
         return phase == Phase.REST && looked && body.done();

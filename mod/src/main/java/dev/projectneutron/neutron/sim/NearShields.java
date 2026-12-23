@@ -16,14 +16,12 @@ final class NearShields {
 
     record Near(int id, Vec3[] seen, double from) {}
 
-    private final double radius;
     private final int mostCommands;
     private final List<Near> all = new ArrayList<>();
     private int commands;
     private double seenTo;
 
-    NearShields(double radius, int mostCommands) {
-        this.radius = radius;
+    NearShields(int mostCommands) {
         this.mostCommands = mostCommands;
     }
 
@@ -33,7 +31,7 @@ final class NearShields {
         seenTo = 1.0;
     }
 
-    void add(int id, Vec3[] seen) {
+    void add(int id, double radius, Vec3[] seen) {
         double from = reaches(seen, radius + MARGIN);
         if (from <= 1.0) {
             all.add(new Near(id, seen, from));

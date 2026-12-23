@@ -115,7 +115,7 @@ final class FlightSystem {
     private final List<Find> finds = new ArrayList<>();
     /** The first bodies on a way, the last of them on top. */
     private final PriorityQueue<Find> first = new PriorityQueue<>(MOST_FINDS + 1, IN_TIME.reversed());
-    private final NearShields shields = new NearShields(ShieldTuning.SHIPPED.radius(), MOST_FOR_SHIELDS);
+    private final NearShields shields = new NearShields(MOST_FOR_SHIELDS);
     /** Where bodies are in this tick. */
     private final Map<ServerLevel, NearBodies> bodies = new HashMap<>();
     private NativeSimBridge.SimEvent place;

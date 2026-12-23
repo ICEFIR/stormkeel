@@ -206,9 +206,9 @@ pub struct MinecraftShieldRules {
     pub other_fireball: f32,
 }
 
-/// The shield of one projector before its crystal changes it.
+/// The shield of one maker before its crystal changes it.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ProjectorSpec {
+pub struct ShieldMakerSpec {
     pub radius: f32,
     pub strength: f32,
     pub recharge_per_sec: f32,
@@ -217,7 +217,8 @@ pub struct ProjectorSpec {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ShieldsConfig {
     pub rules: ShieldRules,
-    pub projector: ProjectorSpec,
+    pub projector: ShieldMakerSpec,
+    pub fiorwing: ShieldMakerSpec,
     pub minecraft: MinecraftShieldRules,
     pub shield_type: Vec<ShieldTypeSpec>,
 }
@@ -534,7 +535,7 @@ impl BalanceConfig {
         if self.shields.shield_type.is_empty() {
             return Err("shields.toml must define at least one shield_type".into());
         }
-        let (rules, projector) = (&self.shields.rules, &self.shields.projector);
+        let rules = &self.shields.rules;
         check_f32("shield rules.quiet_seconds", rules.quiet_seconds, 0.0, 60.0)?;
         check_f32("shield rules.break_seconds", rules.break_seconds, 0.0, 120.0)?;
         check_f32("shield rules.fade_share_per_sec", rules.fade_share_per_sec, 0.0, 1.0)?;
@@ -556,9 +557,11 @@ impl BalanceConfig {
         ] {
             check_f32(&format!("shield minecraft.{name}"), value, low, high)?;
         }
-        check_f32("shield projector.radius", projector.radius, 1.0, 64.0)?;
-        check_f32("shield projector.strength", projector.strength, 1.0, 1_000_000.0)?;
-        check_f32("shield projector.recharge_per_sec", projector.recharge_per_sec, 0.0, 100_000.0)?;
+        for (name, maker) in [("projector", &self.shields.projector), ("fiorwing", &self.shields.fiorwing)] {
+            check_f32(&format!("shield {name}.radius"), maker.radius, 1.0, 64.0)?;
+            check_f32(&format!("shield {name}.strength"), maker.strength, 1.0, 1_000_000.0)?;
+            check_f32(&format!("shield {name}.recharge_per_sec"), maker.recharge_per_sec, 0.0, 100_000.0)?;
+        }
         let mut seen_shield_ids = [false; 16];
         let mut seen_shield_keys = std::collections::HashSet::new();
         for sh in &self.shields.shield_type {
