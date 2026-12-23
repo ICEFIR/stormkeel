@@ -3,7 +3,7 @@
 use glam::{DQuat, DVec3};
 use hearthcrag::body::{Body, Engine, Env, Load, Push};
 use hearthcrag::hull::{Block, Hull, block_mark};
-use hearthcrag::record::{Record, Stale};
+use hearthcrag::record::{Record, Stale, Unsettled};
 use hearthcrag::scenery::{self, empty_sky, palette, test_hull};
 use hearthcrag::world::World;
 
@@ -20,7 +20,7 @@ fn dice(seed: u64) -> impl FnMut(usize) -> usize {
 /// has to change, so does the version of the record.
 #[test]
 fn the_mark_of_a_block_is_fixed() {
-    assert_eq!(hearthcrag::record::VERSION, 5);
+    assert_eq!(hearthcrag::record::VERSION, 6);
     for (key, at, mark) in [
         (0, [0, 0, 0], 0x2382_75bc_38fc_be91),
         (1, [1, 0, 0], 0xd515_9b73_432a_2795),
@@ -93,12 +93,14 @@ fn a_list_from_before_is_refused() {
     let bridge = [1, 0, 0];
     let cells = cube(-3).chain(cube(2)).chain([bridge]);
     let before: Vec<Block> = cells.map(|at| Block { at, material: 1 }).collect();
-    let mut world = scenery::world(empty_sky(), Env::default(), 1);
+    let mut world = World::new(empty_sky(), Env::default(), 1);
     let hull = Hull::build(&before, palette()).unwrap();
     let body = Body::new(hull, DVec3::ZERO, DQuat::IDENTITY);
     let h = world.insert(1, Box::new(body)).unwrap();
     assert_eq!(world.hit(h, &[bridge]).removed.len(), 1);
-    let record = world.get(h).unwrap().record(0);
+    // Nobody gave ids for parts, so it stays in pieces.
+    world.step().unwrap();
+    let record = world.get(h).unwrap().record(0).unwrap();
     let load = |blocks: &[Block]| {
         let hull = Hull::build_in(record.room, blocks, palette()).unwrap();
         record.restore(hull, &[]).map(|b| b.hull().in_pieces())
@@ -120,7 +122,7 @@ type Told = Vec<(u64, u64, [DVec3; 3], DQuat, Vec<([i32; 3], u8)>)>;
 
 fn told(world: &World) -> Told {
     let ship = |b: &Body| {
-        let r = b.record(0);
+        let r = b.record(0).unwrap();
         let blocks = b.hull().block_list();
         let blocks = blocks.iter().map(|b| (b.at, b.material)).collect();
         (b.id(), r.fingerprint, [r.pos, r.vel, r.spin], r.rot, blocks)
@@ -138,7 +140,7 @@ struct Saved {
 
 fn save(b: &Body) -> Saved {
     Saved {
-        record: b.record(1).to_bytes().to_vec(),
+        record: b.record(1).unwrap().to_bytes().to_vec(),
         blocks: b.hull().block_list(),
         loads: b.loads().to_vec(),
         engines: b.engines.clone(),
@@ -153,11 +155,11 @@ fn load(world: &mut World, saved: &Saved) {
     world.insert(record.id, body).unwrap();
 }
 
-/// A save may fall between a change of blocks and the next step. The fingerprint is right at once, also
-/// against a sum the host kept by itself, and the ship that comes back parts in its first step exactly as
-/// the one that was never stored.
+/// Between a change of blocks and the next step there is no record. The fingerprint is right at once, also against
+/// a sum the host kept by itself. If the parts then have to wait for ids, the ship that was stored meanwhile and
+/// comes back parts exactly as the one that was never stored.
 #[test]
-fn a_save_between_a_change_and_the_step_changes_nothing() {
+fn a_save_while_parts_wait_changes_nothing() {
     let mut roll = dice(1);
     let (mut splits, mut pieces) = (0, 0);
     let env = Env {
@@ -168,7 +170,7 @@ fn a_save_between_a_change_and_the_step_changes_nothing() {
     let mark = |b: &Block| block_mark(key[b.material as usize], b.at);
     for round in 0..300 {
         let blocks = test_hull(40, 12, 12);
-        let mut world = scenery::world(empty_sky(), env, 1);
+        let mut world = World::new(empty_sky(), env, 1);
         let hull = Hull::build(&blocks, palette()).unwrap();
         let mut body = Body::new(hull, DVec3::Y * 50.0, DQuat::from_rotation_z(0.3));
         body.vel = DVec3::new(3.0, 1.0, 2.0);
@@ -222,10 +224,15 @@ fn a_save_between_a_change_and_the_step_changes_nothing() {
         }
         let b = world.get(h).unwrap();
         assert_eq!(b.hull().fingerprint(), sum, "round {round}");
+        assert_eq!(b.record(1), Err(Unsettled), "round {round}");
+        world.step().unwrap();
+        let b = world.get(h).unwrap();
+        assert_eq!(b.hull().fingerprint(), sum, "round {round}");
         pieces += b.hull().in_pieces() as u32;
-        let mut again = scenery::world(empty_sky(), env, 1);
+        let mut again = World::new(empty_sky(), env, 1);
         load(&mut again, &save(b));
         assert_eq!(told(&world), told(&again), "round {round}");
+        assert!(world.grant(100..200) && again.grant(100..200));
         for w in [&mut world, &mut again] {
             w.step().unwrap();
         }
@@ -321,7 +328,6 @@ fn ships_that_wait_for_ids_wait_after_loading_too() {
         .collect();
     let cut: Vec<[i32; 3]> = (0..16).map(|i| [8, i % 4, i / 4]).collect();
     let mut world = bare(1);
-    assert!(world.grant(100..102));
     for id in [1, 2] {
         let hull = Hull::build(&bar, palette()).unwrap();
         let place = DVec3::X * 300.0 * id as f64;
@@ -333,6 +339,9 @@ fn ships_that_wait_for_ids_wait_after_loading_too() {
     for h in ships {
         assert_eq!(world.hit(h, &cut).removed.len(), cut.len());
     }
+    world.step().unwrap();
+    assert_eq!(world.bodies().count(), 2);
+    assert!(world.grant(100..102));
     let saved: Vec<Saved> = world.bodies().map(|(_, b)| save(b)).collect();
     let mut again: Vec<World> = [(1, false), (8, false), (1, true), (8, true)]
         .into_iter()
@@ -407,16 +416,16 @@ fn the_order_of_debris_when_ships_end() {
     assert_eq!(lists, [should.clone(), should]);
 }
 
-/// Several ships are cut in the same tick and saved before the step. After loading they part into the same
-/// ships under the same ids, on one thread and on many.
+/// Several ships are cut in the same tick and saved while they have no ids for their parts. After loading they
+/// part into the same ships under the same ids, on one thread and on many.
 #[test]
-fn many_ships_saved_between_a_hit_and_the_step_part_alike() {
+fn many_ships_saved_while_they_wait_part_alike() {
     let env = Env {
         gravity: 0.0,
         ..Env::default()
     };
     let blocks = test_hull(60, 14, 14);
-    let mut world = scenery::world(empty_sky(), env, 1);
+    let mut world = World::new(empty_sky(), env, 1);
     let ids = [9, 2, 7, 4, 11];
     for (i, id) in ids.into_iter().enumerate() {
         let hull = Hull::build(&blocks, palette()).unwrap();
@@ -435,15 +444,19 @@ fn many_ships_saved_between_a_hit_and_the_step_part_alike() {
         };
         assert_eq!(world.hit(h, &cut).removed.len(), cut.len());
     }
+    world.step().unwrap();
     let saved: Vec<_> = world
         .bodies()
-        .map(|(_, b)| (b.record(1), b.hull().block_list()))
+        .map(|(_, b)| (b.record(1).unwrap(), b.hull().block_list()))
         .collect();
+    assert_eq!(saved.len(), ids.len());
+    assert!(world.grant(100..200));
     world.step().unwrap();
     let after = told(&world);
     assert_eq!(after.len(), ids.len() + 2 * (ids.len() - 1));
     for threads in [1, 8] {
-        let mut again = scenery::world(empty_sky(), env, threads);
+        let mut again = World::new(empty_sky(), env, threads);
+        assert!(again.grant(100..200));
         for (record, blocks) in saved.iter().rev() {
             let hull = Hull::build_in(record.room, blocks, palette()).unwrap();
             let body = record.restore(hull, &[]).unwrap();

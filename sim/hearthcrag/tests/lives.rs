@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use glam::{DQuat, DVec3};
 use hearthcrag::body::{Body, Engine, Env, Load, Push};
 use hearthcrag::hull::{Block, Hull};
-use hearthcrag::record::{Record, Stale};
+use hearthcrag::record::{Record, Stale, Unsettled};
 use hearthcrag::scenery::{self, PLATE, empty_sky, palette, solid_box};
 use hearthcrag::world::{FAR, World};
 
@@ -24,7 +24,7 @@ fn ship(size: [i32; 3], pos: DVec3) -> Box<Body> {
 }
 
 fn stored(b: &Body) -> Box<Body> {
-    let record = b.record(0);
+    let record = b.record(0).unwrap();
     let hull = Hull::build_in(record.room, &b.hull().block_list(), palette()).unwrap();
     record.restore(hull, b.loads()).unwrap()
 }
@@ -110,7 +110,11 @@ fn a_split_waits_for_ids() {
         let ids: Vec<u64> = w.bodies().map(|(_, b)| b.id()).collect();
         assert_eq!((ids, w.ids_left()), (vec![5, 100], 101));
     }
-    let bytes = |w: &World| -> Vec<_> { w.bodies().map(|(_, b)| b.record(0).to_bytes()).collect() };
+    let bytes = |w: &World| -> Vec<_> {
+        w.bodies()
+            .map(|(_, b)| b.record(0).unwrap().to_bytes())
+            .collect()
+    };
     assert_eq!(bytes(&world), bytes(&again));
 }
 
@@ -126,7 +130,7 @@ fn loads_come_back_whole_or_not_at_all() {
     };
     let all = [load(1, 1e9), load(2, 5.0)];
     assert!(all.iter().all(|&l| b.set_load(l)));
-    let record = b.record(0);
+    let record = b.record(0).unwrap();
     let back = |loads: &[Load]| record.restore(b.hull().clone(), loads).map(|b| b.mass());
     let anyway = |loads: &[Load]| {
         record
@@ -181,7 +185,7 @@ impl Host {
         let away = parked.iter().map(|&id| (world.parked(id).unwrap(), true));
         let ships = live.chain(away).map(|(b, parked)| {
             let stored = Stored {
-                record: b.record(world.tick()).to_bytes(),
+                record: b.record(world.tick()).unwrap().to_bytes(),
                 blocks: b.hull().block_list(),
                 loads: b.loads().to_vec(),
                 engines: b.engines.clone(),
@@ -207,7 +211,12 @@ impl Host {
             body.engines = s.engines.clone();
             let h = world.insert(id, body).unwrap();
             assert_eq!(
-                world.get(h).unwrap().record(record.tick).to_bytes(),
+                world
+                    .get(h)
+                    .unwrap()
+                    .record(record.tick)
+                    .unwrap()
+                    .to_bytes(),
                 s.record
             );
             if s.parked {
@@ -348,8 +357,9 @@ fn names_and_deaths_survive_crashes() {
                 parked.remove(&id);
                 world.unpark(id).unwrap();
             }
-            // Saves happen between any two calls, not only after a step.
-            if roll(6) == 0 {
+            // Saves happen between any two calls, but not while a change of blocks waits for its step.
+            let settled = world.bodies().all(|(_, b)| b.record(0).is_ok());
+            if roll(6) == 0 && settled {
                 host.save(&world, &parked);
             }
             if roll(3) > 0 {
@@ -401,7 +411,7 @@ fn names_and_deaths_survive_crashes() {
 
 /// What is stored about a ship but for its name.
 fn nameless(b: &Body) -> Vec<u8> {
-    let mut bytes = b.record(0).to_bytes().to_vec();
+    let mut bytes = b.record(0).unwrap().to_bytes().to_vec();
     bytes.drain(28..36);
     bytes
 }
@@ -438,9 +448,13 @@ fn a_rounded_attitude_does_not_reach_over_the_edge() {
                     continue;
                 }
                 1 => assert_eq!(world.break_blocks(h, &cut).unwrap().severed.len(), 1),
-                _ => drop(world.hit(h, &cut)),
+                _ => {
+                    world.hit(h, &cut);
+                    assert_eq!(world.get(h).unwrap().record(0), Err(Unsettled));
+                    world.step().unwrap();
+                }
             }
-            // Between two calls and after a step.
+            // As soon as it has split, and after a step.
             for _ in 0..2 {
                 for (_, b) in world.bodies() {
                     assert_eq!(
@@ -526,6 +540,10 @@ fn a_mended_ship_does_not_hold_up_another() {
     world.edit(a, &set(0)).unwrap().unwrap();
     world.edit(a, &set(PLATE)).unwrap().unwrap();
     world.hit(b, &cells);
+    // Without ids for parts both stay, and only one is in pieces.
+    world.step().unwrap();
+    let pieces = |w: &World| -> Vec<bool> { w.bodies().map(|b| b.1.hull().in_pieces()).collect() };
+    assert_eq!(pieces(&world), [false, true]);
     let mut again = World::new(empty_sky(), SPACE, 1);
     for (_, b) in world.bodies() {
         again.insert(b.id(), stored(b)).unwrap();
@@ -542,7 +560,7 @@ fn a_mended_ship_does_not_hold_up_another() {
 #[test]
 fn what_is_left_comes_back_where_it_was() {
     let whole = ship([1264, 4, 4], DVec3::ZERO);
-    let mut record = whole.record(0);
+    let mut record = whole.record(0).unwrap();
     record.rot = DQuat::from_xyzw(0.0, 0.0, 0.99955, 0.0);
     let left = Hull::build_in(record.room, &solid_box([4; 3]), palette()).unwrap();
     let body = record.restore_anyway(left, &[]).unwrap();
@@ -577,7 +595,7 @@ fn origin(r: &Record) -> [DVec3; 2] {
 
 /// Largest difference between two ships in place, motion and attitude, as stored and as they are.
 fn apart(a: &Body, b: &Body) -> f64 {
-    let (x, y) = (a.record(0), b.record(0));
+    let (x, y) = (a.record(0).unwrap(), b.record(0).unwrap());
     let ([p, v], [q, w]) = (origin(&x), origin(&y));
     let turn = 1.0 - x.rot.normalize().dot(y.rot.normalize()).abs();
     let all = [p - q, v - w, x.spin - y.spin, x.centre - y.centre];
@@ -605,10 +623,10 @@ fn a_ship_put_right_keeps_moving_about_its_new_centre() {
         if !first {
             assert!(b.set_load(load));
         }
-        let before = b.body().record(1);
+        let before = b.body().record(1).unwrap();
         world.step().unwrap();
         assert_eq!(world.stats.bad_states, bad as u32);
-        (before, world.get(h).unwrap().record(2))
+        (before, world.get(h).unwrap().record(2).unwrap())
     };
     for first in [false, true] {
         let (good, bad) = (run(false, first), run(true, first));
@@ -767,7 +785,7 @@ fn a_ship_beyond_the_edge_is_refused_either_way() {
     };
     let mut lost = ship([4; 3], DVec3::X * 2.0 * FAR);
     assert!(lost.set_load(load));
-    let record = lost.record(0);
+    let record = lost.record(0).unwrap();
     let hull = Hull::build_in(record.room, &solid_box([4; 3]), palette()).unwrap();
     assert!(matches!(record.restore(hull, &[load]), Err(Stale::Place)));
     let mut world = scenery::world(empty_sky(), Env::default(), 1);

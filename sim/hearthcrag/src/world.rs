@@ -18,7 +18,7 @@ pub use crate::ground::{Bits, Cells, Ground, Terrain, Waits};
 use crate::ground::{Changed, KEPT, Piece};
 pub use crate::group::GROUND;
 use crate::group::{BUDGET, Group, Ledger, NEAR, Pair, PairState};
-use crate::hull::{BIG_PART, Block, Damage, Hull, MAX_PARTS, Refused, SECTION};
+use crate::hull::{Added, BIG_PART, Block, Damage, Hull, MAX_PARTS, Refused, SECTION};
 use crate::solver::FIXED;
 
 /// Seconds per tick.
@@ -37,6 +37,9 @@ const SCRAP: u64 = 512;
 const SCRAP_SPIN: f64 = 60.0;
 /// Severed parts smaller than this become debris.
 pub const MIN_PART: u64 = 64;
+/// Cells in the boxes of ships that are searched for loose parts in one tick, but always one ship. A ship of
+/// 393 x 82 x 162 with 310,000 blocks takes about 10 ms.
+const SPLIT_WORK: u64 = 6 << 20;
 /// Room for debris that is kept from tick to tick.
 const KEPT_DEBRIS: usize = 1 << 14;
 /// A ship crushed down to fewer blocks than this is gone.
@@ -239,6 +242,19 @@ pub struct World {
     /// Memory for moving characters.
     near: Near,
     news: News,
+    changes: Changes,
+    /// Most ships there may be. A ship whose parts might go beyond that waits in pieces.
+    pub most_ships: usize,
+    /// Ships that wait to be searched for loose parts, those first that have waited longest.
+    queue: Vec<(Reverse<u32>, u64, usize)>,
+}
+
+/// Memory for changes of a ship's blocks.
+#[derive(Default)]
+struct Changes {
+    order: Vec<(usize, Block)>,
+    blocks: Vec<Block>,
+    added: Added,
 }
 
 /// Memory for changes of the ground, empty in between.
@@ -334,6 +350,9 @@ impl World {
             reported: 0.0,
             near: Near::default(),
             news: News::default(),
+            changes: Changes::default(),
+            most_ships: usize::MAX,
+            queue: Vec::new(),
             pool: (threads > 1).then(build).and_then(Result::ok),
         }
     }
@@ -386,6 +405,12 @@ impl World {
         self.ids.iter().map(|b| b.end - b.start).sum()
     }
 
+    /// How many parts can still get an id and a place.
+    fn parts_left(&self) -> u64 {
+        let room = self.most_ships.saturating_sub(self.live.len());
+        self.ids_left().min(room as u64)
+    }
+
     /// Most parts that a hull of so many blocks can break into.
     fn most_parts(hull: &Hull) -> u64 {
         hull.blocks / BIG_PART + MAX_PARTS as u64
@@ -397,7 +422,9 @@ impl World {
         self.get(handle)?;
         // What the host set last has to be put right first, as before a step.
         self.check(self.place_of(handle));
-        let body = self.remove(handle)?;
+        let mut body = self.remove(handle)?;
+        // It can be stored from now on, though no step comes.
+        body.hull.settle();
         let id = body.id;
         let at = self.parked.partition_point(|p| p.0 < id);
         self.parked.insert(at, (id, body));
@@ -759,14 +786,15 @@ impl World {
             return Some(Broken::default());
         }
         self.check(self.place_of(handle));
-        let left = self.ids_left();
-        let hull = &mut self.body_mut(handle)?.hull;
+        let left = self.parts_left();
+        let body = self.body_mut(handle)?;
+        let (helm, hull) = (body.helm, &mut body.hull);
         let mut damage = Damage::default();
         for &c in cells {
             damage.removed.extend(hull.crush(hull.to_hull(c)).0);
         }
         if Self::most_parts(hull) <= left {
-            hull.separate(MIN_PART, &mut damage);
+            hull.separate(MIN_PART, helm, &mut damage);
         }
         let removed = std::mem::take(&mut damage.removed);
         let mut broken = Broken {
@@ -793,12 +821,17 @@ impl World {
         if !refused.is_empty() {
             return Some(Err(refused));
         }
-        let mut last: Vec<(usize, Block)> = blocks.iter().copied().enumerate().collect();
+        let mut changes = std::mem::take(&mut self.changes);
+        let last = &mut changes.order;
+        last.clear();
+        last.extend(blocks.iter().copied().enumerate());
+        let hull = &self.get(handle)?.hull;
         last.sort_unstable_by_key(|(i, b)| (b.at, std::cmp::Reverse(*i)));
         last.dedup_by_key(|(_, b)| b.at);
         let more = |b: &Block| (b.material != 0) as i64 - hull.has_block(b.at) as i64;
         let change: i64 = last.iter().map(|(_, b)| more(b)).sum();
         if hull.blocks as i64 + change <= 0 {
+            self.changes = changes;
             return Some(Err(vec![(blocks[0].at, Refused::Empty)]));
         }
         let at = self.place_of(handle);
@@ -806,9 +839,9 @@ impl World {
         let id = self.live[at].0;
         let body = self.body_mut(handle).unwrap();
         let before = body.kinetic_energy();
-        for (_, block) in last {
-            body.hull.set_block(block).expect("checked above");
-        }
+        changes.blocks.clear();
+        changes.blocks.extend(changes.order.iter().map(|o| o.1));
+        body.hull.set_blocks(&changes.blocks, &mut changes.added);
         body.follow_hull();
         // Blocks come and go with the motion of the ship.
         let brought = body.kinetic_energy() - before;
@@ -816,6 +849,7 @@ impl World {
         self.ledger.debris -= brought;
         self.ledger.limited += limited;
         self.refresh_contacts(id, true);
+        self.changes = changes;
         Some(Ok(()))
     }
 
@@ -1002,10 +1036,10 @@ impl World {
             return Err(Fault { ships });
         }
         self.collect(&mut plan);
-        self.split_loose(parallel);
-        self.clear_remnants();
         self.live.append(&mut self.waiting);
         self.live.sort_unstable();
+        self.split_loose(parallel);
+        self.clear_remnants();
         self.tick += 1;
         let mut characters = std::mem::take(&mut self.characters);
         let mut near = std::mem::take(&mut self.near);
@@ -1109,25 +1143,59 @@ impl World {
         }
     }
 
-    /// Separates ships that lost blocks into the parts that still hang together, so that no ship ends a
-    /// step in pieces.
+    /// Separates ships that lost blocks into the parts that still hang together. So no ship ends a step in
+    /// pieces, unless it waits for its turn, for ids or for room.
     fn split_loose(&mut self, parallel: bool) {
-        // Who comes first gets ids first; for whom they do not suffice, that waits.
-        let mut left = self.ids_left();
-        let loose = |&(_, slot): &(u64, usize)| {
-            let hull = &self.slots[slot].body.as_ref()?.hull;
-            hull.loose.then(|| Self::most_parts(hull))
-        };
-        // A mended ship may only seem to be in pieces. If ids are short it must not hold any.
-        let short = self.live.iter().filter_map(loose).sum::<u64>() > left;
-        for &(_, slot) in &self.live {
+        // Most doubts end close to where blocks were lost.
+        self.queue.clear();
+        for &(id, slot) in &self.live {
             let body = self.slots[slot].body.as_deref_mut().unwrap();
-            if short {
-                body.hull.recheck();
+            body.parts = false;
+            if body.hull.settle() {
+                let waited = body.waited.map_or(0, |w| w.saturating_add(1));
+                body.waited = Some(waited);
+                self.queue.push((Reverse(waited), id, slot));
+            } else {
+                body.waited = None;
             }
+        }
+        if self.queue.is_empty() {
+            return;
+        }
+        // The rest take a search through the whole ship, so only some do each tick. Whoever has waited longest is
+        // first. It leaves the queue with the search, whether it breaks or was whole after all, so a ship for
+        // which there is room waits for those before it and for nobody else.
+        self.queue.sort_unstable();
+        let (mut left, mut work, mut first) = (self.parts_left(), SPLIT_WORK, true);
+        for &(_, _, slot) in &self.queue {
+            let body = self.slots[slot].body.as_deref_mut().unwrap();
             let most = Self::most_parts(&body.hull);
-            body.parts = body.hull.loose && most <= left;
-            left -= if body.parts { most } else { 0 };
+            if most > left {
+                continue;
+            }
+            if !first && body.hull.cells() > work {
+                break;
+            }
+            (first, body.parts, body.waited) = (false, true, None);
+            work = work.saturating_sub(body.hull.cells());
+            left -= most;
+        }
+        // Those for which ids or room do not suffice may only seem to be in pieces. That is looked at if there is
+        // work to spare. They keep their place.
+        for &(_, _, slot) in &self.queue {
+            let body = self.slots[slot].body.as_deref_mut().unwrap();
+            if body.parts || body.hull.is_parted() {
+                continue;
+            }
+            if !first && body.hull.cells() > work {
+                break;
+            }
+            first = false;
+            work = work.saturating_sub(body.hull.cells());
+            body.hull.recheck();
+            if !body.hull.loose {
+                body.waited = None;
+            }
         }
         let due = |slot: &Slot| slot.body.as_ref().is_some_and(|b| b.parts);
         if !self.slots.iter().any(due) {
@@ -1139,7 +1207,8 @@ impl World {
             }
             let body = slot.body.as_mut()?;
             let mut damage = Damage::default();
-            body.hull.separate(MIN_PART, &mut damage);
+            let helm = body.helm;
+            body.hull.separate(MIN_PART, helm, &mut damage);
             let whole = damage.severed.is_empty() && damage.debris.is_empty();
             (!whole).then_some((body.id, damage))
         };
@@ -1315,6 +1384,9 @@ impl World {
             waiting: _,
             ids,
             granted,
+            most_ships,
+            // Made anew in every tick.
+            queue: _,
             parked,
             fault,
             // Decided by the above: bodies are hashed by id, slots are only storage.
@@ -1331,6 +1403,7 @@ impl World {
             pool: _,
             near: _,
             news: _,
+            changes: _,
         } = self;
         let d = &mut Digest::default();
         (*tick, terrain).digest(d);
@@ -1340,6 +1413,14 @@ impl World {
         (parked.len(), fault.is_some(), *budget).digest(d);
         parked.iter().for_each(|(_, b)| b.digest(d));
         granted.digest(d);
+        most_ships.digest(d);
+        for body in self
+            .bodies()
+            .map(|b| b.1)
+            .chain(parked.iter().map(|p| &*p.1))
+        {
+            body.hull.trace().digest(d);
+        }
         ids.iter().for_each(|b| (b.start, b.end).digest(d));
         memory.digest(d);
         for c in characters {
@@ -1439,7 +1520,7 @@ mod tests {
         let fault = loop {
             last.clear();
             for (_, b) in world.bodies() {
-                last.push((b.record(world.tick()), b.hull().clone()));
+                last.push((b.record(world.tick()).unwrap(), b.hull().clone()));
             }
             if let Err(fault) = world.step() {
                 break fault;
