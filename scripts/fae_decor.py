@@ -44,7 +44,7 @@ def _china(d: int, c: int, x: int) -> tuple[str, int]:
 
 
 def _soil(d: int, c: int, x: int) -> tuple[str, int]:
-    return "leaf", 1 if (x * 5 + d * 3) % 7 in (0, 3) else 0
+    return "moss", (1, 2, 1, 3, 0, 2, 1)[(x * 5 + d * 3) % 7]
 
 
 def wreath_ring() -> list[list[Pixel]]:
@@ -56,7 +56,7 @@ def wreath_ring() -> list[list[Pixel]]:
             far = (a * a + b * b) ** 0.5
             ragged = (x * 7 + y * 5) % 4 == 0
             if 4.3 - 0.6 * ragged < far < 7.3 + 0.8 * ragged:
-                g[y][x] = _ink("leaf", (3, 2, 1, 2)[(x + 2 * y) % 4])
+                g[y][x] = _ink("leaf", (4, 2, 1, 3)[(x + 2 * y) % 4])
                 if 5.3 < far < 6.4 and (x - y) % 5 == 0:
                     g[y][x] = _ink("gold", 3)
     return g
@@ -115,6 +115,19 @@ def window_box() -> list[Part]:
             china((1.5, 14.5), (1.5, 3), (10.5, 16)), china((3, 13), (0.5, 1.5), (13, 16), "gold")]
 
 
+def spill(holder: str) -> list[Part]:
+    """Leaves over the edge in two or three places, shown as soon as a flower stands in the holder, whichever it is; the rim and the line of gold stay in sight."""
+    look = ("spray", 0, 0)
+    strand = lambda x, half, top, long, first, k=0: turned(Sheet((x, top - long, 8), half, 5, long, ("drape", first, 0), ("drape", first, 0)), k)   # one strand of the picture, where it is wanted
+    if holder == "window_box":   # at both ends and once between, so that the rim and the line of gold stay in sight
+        tufts = [Sheet((x, 9.6, 8), 0.4, wide, 4, ("spray", first, 0), ("spray", first, 0), lean=45) for x, wide, first in ((2.6, 5, 0), (13, 6, 9))]
+        return [strand(2.5, 0.9, 10.9, 9, 4), strand(13.4, 0.9, 10.9, 11, 11), strand(9, 0.9, 10.9, 5, 8), *tufts, Sheet((8, 9.4, 8), -5, 16, 4, look, look)]
+    half, top, long = {"pearl_pot": (6.3, 10.3, 7), "pearl_urn": (6.3, 15.3, 9), "pearl_planter": (8.3, 9.3, 7), "hanging_basket": (5.8, 7.3, 10), "pearl_vase": (2.7, 9.4, 5)}[holder]
+    side = max(0.0, half - 3)
+    tufts = [turned(Sheet((8 + at, top - 1.2, 8), half - 2.4 if half > 3 else 0.6, 5, 4.6, ("spray", first, 0), ("spray", first, 0), lean=45), k) for at, first, k in ((-side, 0, 0), (side, 9, 1), (0, 5, 2))]
+    return [strand(8 - side, half, top, long, 4, 0), strand(8 + side, half, top, long * 1.3, 11, 1), strand(8, half, top, long * 0.8, 8, 2), *tufts]
+
+
 SMALL, LARGE = "fits_small_holders", "fits_large_holders"
 HOLDERS: tuple[Holder, ...] = (
     Holder("pearl_pot", "Pearl Pot", pot, (Slot(8, 9, 8, 0.75),), "floor", SMALL, (f"{NS}:pearl", "flower_pot", "gold_nugget")),
@@ -160,7 +173,7 @@ def close(parts: list[Part]) -> list[Part]:
 
 
 def models() -> dict[str, Json]:
-    out = {h.id: model(h.parts()) for h in HOLDERS}
+    out = {h.id: model(h.parts()) for h in HOLDERS} | {f"{h.id}_leaves": model(spill(h.id)) for h in HOLDERS}
     out |= {"fae_wreath": model(wreath()), "fae_wreath_close": model(close(wreath()))}
     return out | {f"pearl_railing_{part}": model(rail(part)) for part in ("post", "side")}
 

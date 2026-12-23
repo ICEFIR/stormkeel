@@ -1,6 +1,7 @@
 """The table of fae plants: one row makes a whole block, pictures and models fit the game, and nothing flickers."""
 from __future__ import annotations
 
+import colorsys
 import itertools
 import json
 from pathlib import Path
@@ -131,7 +132,17 @@ class FaeFloraTest(unittest.TestCase):
         for plant in fae_flora.PLANTS:
             if plant.shape in fae_flora.FLOWERS:
                 for name, data in fae_flora.models(plant).items():
-                    self.assertLessEqual(len(data["elements"]), 20, name)
+                    self.assertLessEqual(len(data["elements"]), 24, name)
+
+    def test_greens_are_lush_and_white_is_white(self) -> None:
+        hsv = lambda ramp: [colorsys.rgb_to_hsv(*(int(h[i:i + 2], 16) / 255 for i in (0, 2, 4))) for h in fae_flora.RAMPS[ramp]]
+        for ramp in fae_flora.GREENS:
+            hues, strong, bright = zip(*hsv(ramp))
+            self.assertTrue(95 <= hues[2] * 360 <= 140 and all(0.5 <= s <= 0.75 for s in strong), f"{ramp}: {hues} {strong}")
+            self.assertEqual(sorted(bright), list(bright), ramp)
+            self.assertEqual(sorted(hues, reverse=True), list(hues), f"{ramp} must turn from cool to sunlit")
+        for hue, strong, bright in hsv("pearl")[1:]:
+            self.assertTrue(strong < 0.04 and bright > 0.9)
 
     def test_a_wet_reed_keeps_its_lights(self) -> None:
         reeds = fae_flora.models(next(p for p in fae_flora.PLANTS if p.shape == "reed"))
