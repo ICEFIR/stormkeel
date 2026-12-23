@@ -208,10 +208,7 @@ public record SashModel(boolean curtains) implements IUnbakedGeometry<SashModel>
                 at[i].div(16);
             }
             boolean back = new Vector3f(at[1]).sub(at[0]).cross(new Vector3f(at[2]).sub(at[0])).dot(out.step()) < 0;
-            QuadBakingVertexConsumer quad = new QuadBakingVertexConsumer();
-            quad.setSprite(sprite);
-            quad.setDirection(out);
-            quad.setShade(true);
+            QuadBakingVertexConsumer quad = Faces.begin(sprite, out, 0);
             Vector3f normal = out.step();
             for (int i = 0; i < 4; i++) {
                 int k = back ? 3 - i : i;
