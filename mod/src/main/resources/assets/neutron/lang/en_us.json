@@ -281,5 +281,15 @@
   "block.neutron.faeglass_pane": "Fae Glass Pane",
   "block.neutron.machine_foot": "Machine Bed",
   "block.neutron.crystal_blade": "Crystal Blade",
-  "block.neutron.midnight_plate": "Midnight Plate"
+  "block.neutron.midnight_plate": "Midnight Plate",
+  "block.neutron.lirabel": "Lirabel",
+  "block.neutron.rosalor": "Rosalor",
+  "block.neutron.nirelot": "Nirelot",
+  "block.neutron.alorvine": "Alorvine",
+  "block.neutron.sorelume": "Sorelume",
+  "block.neutron.alenbark": "Alenbark",
+  "block.neutron.alenbark_bough": "Alenbark Bough",
+  "block.neutron.alenbark_leaves": "Alenbark Leaves",
+  "block.neutron.fiorlume": "Fiorlume",
+  "block.neutron.alorrose": "Alorrose"
 }

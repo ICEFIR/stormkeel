@@ -1,0 +1,12 @@
+{
+  "parent": "minecraft:block/block",
+  "render_type": "minecraft:cutout",
+  "ambientocclusion": false,
+  "textures": {
+    "bark": "neutron:block/fae_flora_bark",
+    "particle": "neutron:block/fae_flora_bark"
+  },
+  "elements": [
+    {"from": [6.5, 11, 0], "to": [9.5, 14, 6], "faces": {"down": {"uv": [6.5, 10, 9.5, 16], "texture": "#bark"}, "up": {"uv": [6.5, 0, 9.5, 6], "texture": "#bark"}, "north": {"uv": [6.5, 2, 9.5, 5], "texture": "#bark", "cullface": "north"}, "south": {"uv": [6.5, 2, 9.5, 5], "texture": "#bark"}, "west": {"uv": [0, 2, 6, 5], "texture": "#bark"}, "east": {"uv": [10, 2, 16, 5], "texture": "#bark"}}}
+  ]
+}

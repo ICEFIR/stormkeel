@@ -1,0 +1,14 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    {
+      "item": "neutron:alorrose"
+    }
+  ],
+  "result": {
+    "id": "minecraft:red_dye",
+    "count": 2
+  },
+  "group": "red_dye"
+}
