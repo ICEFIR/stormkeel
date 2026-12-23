@@ -13,7 +13,6 @@ import dev.projectneutron.neutron.module.ModuleFootEntity;
 import dev.projectneutron.neutron.module.Wing;
 import dev.projectneutron.neutron.module.WingShape.Pose;
 import java.util.List;
-import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.RenderType;
@@ -24,53 +23,39 @@ import net.neoforged.neoforge.client.event.TextureAtlasStitchedEvent;
 import org.joml.Matrix4f;
 
 /**
- * The faces of each wing at rest, kept on the graphics card. Only the wing's own renderer draws them, in the place of the ones it would
+ * The solid faces of each wing at rest, kept on the graphics card. Only the wing's own renderer draws them, in the place of the ones it would
  * send, so a wing can neither be missing nor be there twice.
  */
 public final class WingAtRest {
     /** All that the finished faces depend on. */
     record Look(int heard, Direction out, Pose pose, double opened, List<Integer> light, VertexFormat format) {}
 
-    private record Two(VertexBuffer solid, VertexBuffer shining) implements AutoCloseable {
-        @Override
-        public void close() {
-            solid.close();
-            shining.close();
-        }
-    }
-
-    private static final Kept<ModuleFootEntity, Look, Two> KEPT = new Kept<>();
+    private static final Kept<ModuleFootEntity, Look, VertexBuffer> KEPT = new Kept<>();
     private static final ByteBufferBuilder MEMORY = new ByteBufferBuilder(1 << 18), LITTLE = new ByteBufferBuilder(256);
     private static VertexFormat format = DefaultVertexFormat.BLOCK;
 
     private WingAtRest() {}
 
-    /** Draws at once, with the state of the two layers. `faces` writes the solid ones or those that shine, counted from the foot's corner. */
-    static void draw(ModuleFootEntity foot, List<Integer> light, PoseStack pose, boolean near, BiConsumer<Boolean, VertexConsumer> faces) {
+    /** Draws at once, with the state of the solid layer. `faces` writes them, counted from the foot's corner. */
+    static void draw(ModuleFootEntity foot, List<Integer> light, PoseStack pose, Consumer<VertexConsumer> faces) {
         Wing wing = foot.wing();
-        Two two = KEPT.of(foot, new Look(wing.heard(), wing.out(), wing.pose(), wing.opened(0), light, format), () -> new Two(make(RenderType.solid(), out -> faces.accept(false, out)), make(WingRenderer.shining(), out -> faces.accept(true, out))));
-        draw(two.solid, RenderType.solid(), pose);
-        if (near) {
-            draw(two.shining, WingRenderer.shining(), pose);
-        }
+        VertexBuffer mesh = KEPT.of(foot, new Look(wing.heard(), wing.out(), wing.pose(), wing.opened(0), light, format), () -> make(faces));
+        RenderType layer = RenderType.solid();
+        layer.setupRenderState();
+        mesh.bind();
+        mesh.drawWithShader(new Matrix4f(RenderSystem.getModelViewMatrix()).mul(pose.last().pose()), RenderSystem.getProjectionMatrix(), RenderSystem.getShader());
+        VertexBuffer.unbind();
+        layer.clearRenderState();
     }
 
-    private static VertexBuffer make(RenderType layer, Consumer<VertexConsumer> faces) {
-        BufferBuilder out = new BufferBuilder(MEMORY, layer.mode(), layer.format());
+    private static VertexBuffer make(Consumer<VertexConsumer> faces) {
+        BufferBuilder out = new BufferBuilder(MEMORY, VertexFormat.Mode.QUADS, DefaultVertexFormat.BLOCK);
         faces.accept(out);
         VertexBuffer made = new VertexBuffer(VertexBuffer.Usage.STATIC);
         made.bind();
         made.upload(out.buildOrThrow());
         VertexBuffer.unbind();
         return made;
-    }
-
-    private static void draw(VertexBuffer mesh, RenderType layer, PoseStack pose) {
-        layer.setupRenderState();
-        mesh.bind();
-        mesh.drawWithShader(new Matrix4f(RenderSystem.getModelViewMatrix()).mul(pose.last().pose()), RenderSystem.getProjectionMatrix(), RenderSystem.getShader());
-        VertexBuffer.unbind();
-        layer.clearRenderState();
     }
 
     /** It stirs, and is sent anew each frame until it rests again. */

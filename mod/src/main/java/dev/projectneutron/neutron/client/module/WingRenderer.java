@@ -131,21 +131,16 @@ public final class WingRenderer implements BlockEntityRenderer<ModuleFootEntity>
         if (foot.wing().moving()) {
             WingAtRest.stirs(foot);
             faces(pieces, opened, false, pose, buffers.getBuffer(RenderType.solid()));
-            if (near) {
-                faces(pieces, opened, true, pose, buffers.getBuffer(shining()));
-            }
         } else {
-            WingAtRest.draw(foot, pieces.stream().map(Piece::light).toList(), pose, near, (shining, out) -> faces(pieces, opened, shining, new PoseStack(), out));
+            WingAtRest.draw(foot, pieces.stream().map(Piece::light).toList(), pose, out -> faces(pieces, opened, false, new PoseStack(), out));
+        }
+        if (near) {   // each frame, also at rest: shader packs show a kept copy of this layer far too bright
+            faces(pieces, opened, true, pose, buffers.getBuffer(RenderType.eyes(TextureAtlas.LOCATION_BLOCKS)));   // adds light; shader packs let this layer glow
         }
         if (foot.wing().stuck() != null) {
             float beat = 0.5f + 0.5f * Mth.sin((foot.getLevel().getGameTime() % 1000 + partial) * 0.6f);
             LevelRenderer.renderLineBox(pose, buffers.getBuffer(RenderType.lines()), new AABB(foot.wing().stuck()).inflate(0.02), 1, 0.25f + 0.5f * beat, 0.1f, 1);
         }
-    }
-
-    /** Adds light to the panes; shader packs let this layer glow. */
-    static RenderType shining() {
-        return RenderType.eyes(TextureAtlas.LOCATION_BLOCKS);
     }
 
     private static void faces(List<Piece> pieces, double opened, boolean shining, PoseStack pose, VertexConsumer out) {
@@ -159,7 +154,7 @@ public final class WingRenderer implements BlockEntityRenderer<ModuleFootEntity>
         }
     }
 
-    /** All faces, or `lit` only those that shine. */
+    /** All faces, or `lit` only those that shine, a little before the pane: in one plane with it they would come and go. */
     static void draw(WingMesh mesh, Quaternionf turn, float glow, int light, PoseStack pose, VertexConsumer out, boolean lit, float[] tint, Function<Stuff, TextureAtlasSprite> sprites) {
         Stuff last = null;
         TextureAtlasSprite sprite = null;
@@ -175,8 +170,9 @@ public final class WingRenderer implements BlockEntityRenderer<ModuleFootEntity>
             }
             float bright = shines ? glow : shade(turn.transform(face.normal(), normal));
             float[] c = face.corners();
+            float before = lit ? 0.01f : 0;
             for (int i = 0; i < 20; i += 5) {
-                out.addVertex(pose.last(), c[i], c[i + 1], c[i + 2]).setColor(bright * tint[0], bright * tint[1], bright * tint[2], tint[3]).setUv(sprite.getU(c[i + 3]), sprite.getV(c[i + 4]))
+                out.addVertex(pose.last(), c[i] + before * face.normal().x, c[i + 1] + before * face.normal().y, c[i + 2] + before * face.normal().z).setColor(bright * tint[0], bright * tint[1], bright * tint[2], tint[3]).setUv(sprite.getU(c[i + 3]), sprite.getV(c[i + 4]))
                     .setOverlay(OverlayTexture.NO_OVERLAY).setLight(shines ? LightTexture.FULL_BRIGHT : light).setNormal(pose.last(), face.normal().x, face.normal().y, face.normal().z);
             }
         }
