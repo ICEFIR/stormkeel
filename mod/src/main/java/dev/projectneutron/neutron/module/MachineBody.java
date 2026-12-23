@@ -186,6 +186,11 @@ final class MachineBody {
         return solid;
     }
 
+    /** The same if the ship is somewhere else. */
+    List<Turned> solid(Pose ship) {
+        return ship.equals(shown) ? solid : moving(ship, now, ship, now).stream().flatMap(part -> part.to().of(part.boxes()).stream()).toList();
+    }
+
     private List<Moving> moving(Pose shipFrom, List<Pose> from, Pose shipTo, List<Pose> to) {
         List<Moving> out = new ArrayList<>(groups.size());
         for (int i = 0; i < groups.size(); i++) {

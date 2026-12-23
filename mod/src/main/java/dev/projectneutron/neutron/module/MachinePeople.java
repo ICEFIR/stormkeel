@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.WeakHashMap;
 import java.util.function.UnaryOperator;
+import java.util.stream.IntStream;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
@@ -125,6 +126,17 @@ public final class MachinePeople {
         return left.from.ship(true).in(one.position()).distanceToSqr(left.at) >= left.from.ship(false).in(one.position()).distanceToSqr(left.at);
     }
 
+    /** The ship as it was when somebody last stood where they are now: that is what they and all parts about them must be counted from. */
+    private static Pose shipOf(MachineBody body, List<MachineBody> about, LivingEntity one) {
+        return body.ship(body.aboard() && !movedAlong(body, about, one));
+    }
+
+    /** Whether a ship moves them later in this tick. While a part pushes them its own answer changes from tick to tick, so its deck is asked as well. */
+    private static boolean onDeck(List<MachineBody> about, LivingEntity one) {
+        AABB person = one.getBoundingBox();
+        return SubLevelAdapter.ridesOnBlocks(one) || one.onGround() && about.stream().anyMatch(body -> body.aboard() && Moved.on(body.shipBlocks(shipOf(body, about, one), person.inflate(0.1)), person));
+    }
+
     private static void take(List<MachineBody> about, LivingEntity one) {
         AABB person = one.getBoundingBox();
         List<Pose> to = new ArrayList<>();
@@ -132,19 +144,19 @@ public final class MachinePeople {
         List<MachineBody> of = new ArrayList<>();   // of each part its machine
         boolean ships = false;
         for (MachineBody body : about) {
-            Pose now = body.ship(false), from = !body.aboard() || movedAlong(body, about, one) ? now : body.ship(true);
+            Pose now = body.ship(false), from = shipOf(body, about, one);
             ships |= !from.equals(now);
             to.add(now);
             add(parts, of, body, body.moving(from, now));
         }
         Moving under = MachineBody.under(parts, person);
-        if (under == null && SubLevelAdapter.ridesOnBlocks(one)) {   // the ship moves them later in this tick; until then all is as it was
+        if (under == null && onDeck(about, one)) {   // the ship moves them later in this tick; until then all is as it was
             ships = false;
             to.clear();
             parts.clear();
             of.clear();
             for (MachineBody body : about) {
-                Pose before = body.ship(body.aboard());
+                Pose before = shipOf(body, about, one);
                 to.add(before);
                 add(parts, of, body, body.moving(before, before));
             }
@@ -217,7 +229,8 @@ public final class MachinePeople {
         }
         AABB person = entity.getBoundingBox(), all = person.expandTowards(way).inflate(0.2);
         List<MachineBody> about = MachineNear.about(entity.level(), all);
-        List<Turned> solid = about.stream().flatMap(body -> body.solid().stream()).filter(box -> box.around().intersects(all)).toList();
+        List<Pose> ships = about.stream().map(body -> shipOf(body, about, one)).toList();
+        List<Turned> solid = IntStream.range(0, about.size()).boxed().flatMap(i -> about.get(i).solid(ships.get(i)).stream()).filter(box -> box.around().intersects(all)).toList();
         if (solid.isEmpty()) {
             return blocks.apply(way);
         }
@@ -225,7 +238,7 @@ public final class MachinePeople {
             return Moved.walk((at, to) -> {
                 entity.setBoundingBox(at);
                 return blocks.apply(to);
-            }, blocks(entity, about, about.stream().map(body -> body.ship(false)).toList()), solid, person, way);   // `blocks` knows no ship's deck when a part pushes
+            }, blocks(entity, about, ships), solid, person, way);   // `blocks` knows no ship's deck when a part pushes
         } finally {
             entity.setBoundingBox(person);
         }

@@ -4,10 +4,12 @@ import static dev.projectneutron.neutron.gametest.ModuleGameTests.whenOver;
 
 import dev.projectneutron.neutron.Neutron;
 import dev.projectneutron.neutron.block.NeutronBlocks;
+import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import dev.projectneutron.neutron.module.Machine;
 import dev.projectneutron.neutron.module.MachineFeet;
 import dev.projectneutron.neutron.module.MachineFootEntity;
 import dev.projectneutron.neutron.module.Machines;
+import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import java.util.function.Consumer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
@@ -29,6 +31,8 @@ import net.neoforged.neoforge.event.level.ChunkEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import org.joml.Matrix4f;
+import org.joml.Quaterniond;
+import org.joml.Vector3d;
 import org.joml.Vector3f;
 
 /** People at a machine on the ground, as the server moves them. */
@@ -437,6 +441,47 @@ public final class MachineGameTests {
             Vec3 is = place(foot, one);
             helper.assertTrue(is.x < -5.2 - 0.22 || is.y < 0.1, "through or in the wall, at " + is);
         }).thenSucceed();
+    }
+
+    /** A ship flies at 19 blocks a second, and a ram pushes somebody along its deck the way it flies. They stay right before the ram, as on a ship at rest. */
+    @GameTest(template = "empty", batch = "machine_fast_ship", timeoutTicks = 200)
+    public static void aFastShipDoesNotAddToAPush(GameTestHelper helper) {
+        MachineFootEntity foot = machine(helper);
+        ServerLevel level = helper.getLevel();
+        ResourceLocation ram = block("ram", "[0.5, 0, -1]", "[1, 3, 1]", 0, 4);
+        write(foot, tag -> tag.putString("machine", ram.toString()));
+        ServerSubLevel ship = ModuleGameTests.launch(helper, foot.getBlockPos());
+        MachineFootEntity aboard = (MachineFootEntity) level.getBlockEntity(ship.getPlot().getCenterBlock());
+        long id = SubLevelAdapter.anchorOf(level, aboard.getBlockPos()).subLevelId();
+        ArmorStand one = someone(helper, foot, new Vec3(1.5, 0.05, 0));
+        double[] most = new double[1];
+        helper.startSequence().thenExecute(() -> {
+            double mass = ship.getMassTracker().getMass();
+            helper.assertTrue(SubLevelAdapter.applyImpulse(level, id, Vec3.ZERO, new Vec3(19 * mass, 5 * mass, 0)), "it must fly");
+        }).thenExecuteAfter(4, () -> {
+            one.setPos(world(aboard, new Vec3(1.5, 0.05, 0)));
+            helper.assertTrue(aboard.send(Machines.get(level, ram), "block", 1.5, 0.1), "it must slide");
+        }).thenExecuteFor(18, () -> {
+            double gap = aboardAt(aboard, one).x - 0.25 - 1 - under(aboard, "block");
+            helper.assertTrue(gap > -0.12, "in the ram by " + -gap);
+            most[0] = gap;
+        }).thenExecute(() -> {
+            helper.assertTrue(under(aboard, "block") > 1.4, "it must have pushed, not stand at " + under(aboard, "block"));
+            helper.assertTrue(most[0] < 0.2, "pushed " + most[0] + " too far, at " + aboardAt(aboard, one));
+        }).thenSucceed();
+    }
+
+    /** From the middle of a foot aboard, as its ship lies. */
+    private static Vec3 aboardAt(MachineFootEntity foot, ArmorStand one) {
+        SubLevelAdapter.Frame ship = SubLevelAdapter.frameOf(foot.getLevel(), foot.getBlockPos(), false);
+        Vector3d at = ship.turn().conjugate(new Quaterniond()).transform(new Vector3d(one.getX() - ship.corner().x, one.getY() - ship.corner().y, one.getZ() - ship.corner().z));
+        return new Vec3(at.x - 0.5, at.y, at.z - 0.5);
+    }
+
+    private static Vec3 world(MachineFootEntity foot, Vec3 at) {
+        SubLevelAdapter.Frame ship = SubLevelAdapter.frameOf(foot.getLevel(), foot.getBlockPos(), false);
+        Vector3d v = ship.turn().transform(new Vector3d(at.x + 0.5, at.y, at.z + 0.5));
+        return ship.corner().add(v.x, v.y, v.z);
     }
 
     /** A gun asks before the shot whether its kick has room for everybody about it. */
