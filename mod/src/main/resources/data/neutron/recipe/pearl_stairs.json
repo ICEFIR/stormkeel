@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "X  ",
+    "XX ",
+    "XXX"
+  ],
+  "key": {
+    "X": {
+      "item": "neutron:pearl"
+    }
+  },
+  "result": {
+    "id": "neutron:pearl_stairs",
+    "count": 4
+  }
+}

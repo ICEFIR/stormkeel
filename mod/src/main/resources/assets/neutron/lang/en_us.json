@@ -182,5 +182,11 @@
   "block.neutron.umber_bronze_slab": "Umber Bronze Slab",
   "block.neutron.umber_bronze_upright_slab": "Umber Bronze Upright Slab",
   "block.neutron.amberglass": "Amberglass",
-  "block.neutron.amberglass_pane": "Amberglass Pane"
+  "block.neutron.amberglass_pane": "Amberglass Pane",
+  "block.neutron.pearl": "Pearl",
+  "block.neutron.pearl_stairs": "Pearl Stairs",
+  "block.neutron.pearl_slab": "Pearl Slab",
+  "block.neutron.pearl_upright_slab": "Pearl Upright Slab",
+  "block.neutron.night_blue": "Night Blue",
+  "block.neutron.night_blue_upright_slab": "Night Blue Upright Slab"
 }
