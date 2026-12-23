@@ -31,6 +31,7 @@ FURNITURE: dict[str, Piece] = {
     "minecraft:chiseled_bookshelf": Piece({"facing": SIDES} | {f"slot_{n}_occupied": NO for n in range(6)}, CUBE),
     "minecraft:white_carpet": Piece({}, ((ALL, ALL, (0, 1)),), "floor", "canvas"),
     "minecraft:potted_fern": POT, "minecraft:potted_red_tulip": POT,
+    "minecraft:dark_oak_trapdoor": Piece({"facing": SIDES, "half": ("bottom",), "open": ("false",), "powered": ("false",), "waterlogged": ("false",)}, ((ALL, ALL, (0, 3)),), tile="oak_dk"),   # shut: a thin board
     "neutron:rune_plate": Piece({"sign": ("bell", "flame", "gear", "helm", "keep", "mountain", "pickaxe", "shield"), "lit": NO,
                                  "orientation": (*(f"{side}_up" for side in SIDES), *(f"up_{side}" for side in SIDES))}, CUBE, tile="iron_plate"),
     "neutron:tool_board": FLAT, "neutron:chalk_marks": FLAT._replace(tile="canvas"),
