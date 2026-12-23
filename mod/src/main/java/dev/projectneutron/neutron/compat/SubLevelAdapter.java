@@ -22,7 +22,6 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.BlockGetter;
-import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
@@ -37,6 +36,7 @@ import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 import org.joml.AxisAngle4d;
 import org.joml.Quaterniond;
+import org.joml.Quaterniondc;
 import org.joml.Vector3d;
 
 import java.util.ArrayList;
@@ -205,6 +205,18 @@ public final class SubLevelAdapter {
         }
         Pose3dc pose = subLevel instanceof ClientSubLevelAccess client ? client.renderPose() : subLevel.logicalPose();
         return pose.transformPosition(toPlotPos(subLevel, localPos));
+    }
+
+    /** Where the block stored at {@code levelPos} is seen in the world: its lower corner, and how its ship is turned. Render thread. */
+    public record View(Vec3 corner, Quaterniondc turn) {}
+
+    public static View viewOf(Level level, BlockPos levelPos) {
+        Vec3 corner = Vec3.atLowerCornerOf(levelPos);
+        if (SableCompanion.INSTANCE.getContaining(level, levelPos) instanceof ClientSubLevelAccess ship) {
+            Pose3dc pose = ship.renderPose();
+            return new View(pose.transformPosition(corner), pose.orientation());
+        }
+        return new View(corner, new Quaterniond());
     }
 
     /** Local point of a world position, at the current physics pose. Null when the sub-level is no longer loaded. */

@@ -85,14 +85,14 @@ public final class WingShape {
     }
 
     /** The part at a place, rows counted down for the lower blade. */
-    static Turned part(BlockPos foot, Direction out, Pose pose, BlockPos place, double opened) {
+    public static Turned part(BlockPos foot, Direction out, Pose pose, BlockPos place, double opened) {
         boolean lower = place.getY() < 0;
         int row = Math.abs(place.getY());
         double half = half(row);
         return Turned.of(new AABB(-half, row - 0.5, -THICK / 2, half, row + 0.5, THICK / 2), turn(out, pose, lower, opened), new Vector3d(), hinge(out, pose, lower).add(middle(foot)));
     }
 
-    static List<Turned> drum(BlockPos foot, Direction out, int roll) {
+    public static List<Turned> drum(BlockPos foot, Direction out, int roll) {
         return DRUM_BOXES.stream().map(box -> Turned.of(box, frame(out, roll), new Vector3d(), middle(foot))).toList();
     }
 
