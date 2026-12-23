@@ -117,10 +117,11 @@ public record MachineMoves(String machine, Map<String, Double> rest, Map<String,
      * @param steps   in the order of time, and of the file where two begin together; so are the marks
      * @param carried by the name of the thing
      * @param loop    begins again at its end
-     * @param start   of every joint, before the first tick
+     * @param start   before the first tick, of every joint in `rest` and of every other one that is held; all poses begin here
+     * @param held    joints that no goal can move while it runs: what it moves, what its moves need, and what a sequence that waits for it holds
      */
-    public record Sequence(String name, int length, boolean loop, List<Step> steps, Map<String, List<Move>> moves, List<Mark> marks, Map<String, List<Ride>> carried, Map<String, Double> start) {
-        /** The value of every joint that the file names, for {@link MachinePose}. In a loop the clock runs on over the rounds. */
+    public record Sequence(String name, int length, boolean loop, List<Step> steps, Map<String, List<Move>> moves, List<Mark> marks, Map<String, List<Ride>> carried, Map<String, Double> start, Set<String> held) {
+        /** The value of every joint that the file knows or holds, for {@link MachinePose}; a joint that is missing is free. In a loop the clock runs on over the rounds. */
         public Map<String, Double> pose(double clock) {
             return values(own(clock));
         }
@@ -240,9 +241,7 @@ public record MachineMoves(String machine, Map<String, Double> rest, Map<String,
             List<Hold> holds = new ArrayList<>();
             Matrix4f lies = new Matrix4f().translation(machine.things().get(thing).at());
             for (Ride ride : rides) {
-                Map<String, Double> held = held(moves, s, ride.at);
-                Map<Integer, Double> pose = joints(machine, s.start);
-                pose.putAll(joints(machine, held));
+                Map<Integer, Double> pose = joints(machine, s.values(ride.at));
                 Matrix4f[] places = MachinePose.of(machine, pose);
                 Hold last = holds.isEmpty() ? null : holds.getLast();
                 if (last != null) {
@@ -250,7 +249,7 @@ public record MachineMoves(String machine, Map<String, Double> rest, Map<String,
                 }
                 Hold next = ride.by == null ? new Hold(ride.at, -1, new Matrix4f()) : new Hold(ride.at, machine.part(ride.by), new Matrix4f(places[machine.part(ride.by)]).invertAffine().mul(lies));
                 if (last != null && next.by >= 0) {
-                    String moved = moves(machine, last, next, pose, held.keySet());
+                    String moved = moves(machine, last, next, pose, s.held);
                     if (moved != null) {
                         throw new JsonParseException(machine.id() + ": " + s.name + " hands " + name + " to " + ride.by + ", but there it would jump: nothing holds " + moved + " still, so a joint that moves must need it at one place");
                     }
@@ -260,18 +259,6 @@ public record MachineMoves(String machine, Map<String, Double> rest, Map<String,
             out.add(new Load(thing, List.copyOf(holds)));
         });
         return List.copyOf(out);
-    }
-
-    /** All that no goal can move at this tick of a sequence, and where it stands: what the sequences that wait for it hold, what its own moves need, and what it moves itself. */
-    static Map<String, Double> held(MachineMoves moves, Sequence s, double clock) {
-        Map<String, Double> out = new HashMap<>();
-        for (Sequence host : moves.sequences.values()) {
-            host.steps.stream().filter(step -> step.await.equals(s.name)).forEach(step -> out.putAll(held(moves, host, step.start)));
-        }
-        MachineClock.conditions(moves, s).forEach(need -> out.put(need.joint, need.at));
-        Map<String, Double> values = s.values(clock);
-        s.moves.keySet().forEach(joint -> out.put(joint, values.get(joint)));
-        return out;
     }
 
     /** Whether a thing lies at the same place just before a handover and just after it, wherever goals may have moved the joints that are not held. Null if it does, else the joint that moves it. */
@@ -379,6 +366,7 @@ public record MachineMoves(String machine, Map<String, Double> rest, Map<String,
         private final Set<String> parts;
         private final Map<String, Double> rest = new HashMap<>();
         private final Map<String, Sequence> done = new HashMap<>();
+        private final List<Need> needs = new ArrayList<>();
         /** By a sequence that runs while another one waits for it: that other one. */
         private final Map<String, String> hosts = new HashMap<>();
 
@@ -409,8 +397,6 @@ public record MachineMoves(String machine, Map<String, Double> rest, Map<String,
                     check(++deep <= MOST_HOSTS, name + ": more than " + MOST_HOSTS + " sequences wait for each other");
                 }
             }
-            rows.keySet().forEach(name -> sequence(name, rows, new HashSet<>()));
-            List<Need> needs = new ArrayList<>();
             for (JsonElement e : list(json, "needs")) {
                 JsonObject row = e.getAsJsonObject();
                 fields("needs", row, Set.of("to move", "joint", "at"), Set.of("server"));
@@ -421,6 +407,7 @@ public record MachineMoves(String machine, Map<String, Double> rest, Map<String,
                 check(!need.move.equals(joint) && needs.stream().noneMatch(o -> against(o, need) && o.move.equals(need.move)), "needs: " + need.move + " asks for " + joint + " at " + need.at + ", which cannot be together with the rest of the file");
                 needs.add(need);
             }
+            rows.keySet().forEach(name -> sequence(name, rows, new HashSet<>()));
             for (Sequence s : done.values()) {      // it can never start if two of its moves, or of those that wait for it, ask for the same joint at two places
                 List<Need> held = new ArrayList<>();
                 for (String run = s.name; run != null; run = hosts.get(run)) {
@@ -464,6 +451,7 @@ public record MachineMoves(String machine, Map<String, Double> rest, Map<String,
             } else if (row.has("after")) {
                 Sequence first = sequence(text(name, row.get("after")), rows, asked);
                 start = first.values(first.length);
+                start.keySet().retainAll(rest.keySet());      // whatever else it held is free again
             }
             List<Step> steps = new ArrayList<>();
             Map<String, List<Move>> moves = new HashMap<>();
@@ -475,6 +463,19 @@ public record MachineMoves(String machine, Map<String, Double> rest, Map<String,
             check(marks.stream().noneMatch(m -> m.server && marks.stream().filter(o -> o.name.equals(m.name)).count() > 1), name + ": a mark for the server is there twice");
             steps.sort(Comparator.comparingInt(Step::start));
             marks.sort(Comparator.comparingInt(Mark::at));
+            start = new HashMap<>(start);
+            Set<String> held = new HashSet<>(moves.keySet());
+            for (Need need : needs) {
+                if (moves.containsKey(need.move)) {
+                    held.add(need.joint);
+                    if (!moves.containsKey(need.joint)) {
+                        start.put(need.joint, need.at);
+                    }
+                }
+            }
+            if (host != null) {
+                held.addAll(done.get(host).held);
+            }
             for (Map.Entry<String, List<Move>> e : moves.entrySet()) {
                 List<Move> list = e.getValue();
                 list.sort(Comparator.comparingInt(Move::start));
@@ -493,7 +494,7 @@ public record MachineMoves(String machine, Map<String, Double> rest, Map<String,
             if (row.has("carried")) {
                 row.getAsJsonObject("carried").entrySet().forEach(e -> carried.put(text(name, new JsonPrimitive(e.getKey())), rides(name + ", " + e.getKey(), e.getValue().getAsJsonArray(), length)));
             }
-            Sequence out = new Sequence(name, length, yes(row, "loop"), List.copyOf(steps), Map.copyOf(moves), List.copyOf(marks), Map.copyOf(carried), Map.copyOf(start));
+            Sequence out = new Sequence(name, length, yes(row, "loop"), List.copyOf(steps), Map.copyOf(moves), List.copyOf(marks), Map.copyOf(carried), Map.copyOf(start), Set.copyOf(held));
             Map<String, Double> end = out.values(length);
             for (String joint : end.keySet()) {
                 check(!out.loop || joints.get(joint).same(start.get(joint), end.get(joint)), name + " does not close: " + joint + " begins at " + start.get(joint) + " and ends at " + end.get(joint));

@@ -117,7 +117,7 @@ class PoseTests(unittest.TestCase):
     def test_a_joint_that_is_held_away_from_rest_counts_where_it_is_held(self) -> None:
         load, nodes = self.handed({"to move": "tray", "joint": "turret", "at": 90, "server": True})
         np.testing.assert_allclose(load.ridden("shell", nodes, 9.999999)[:3, 3], load.ridden("shell", nodes, 10)[:3, 3], atol=1e-5)
-        self.assertEqual(load.tracks()["turret"], [(0, 90), (20, 90)])
+        self.assertEqual(load.tracks()["turret"], [(0, 90), (10, 90), (20, 90)])
 
     def test_a_row_of_equal_joints(self) -> None:
         joints = {f"lid {k}": Joint(0, 3, False) for k in "abc"}
