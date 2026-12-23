@@ -35,6 +35,7 @@ final class WingBody {
     private Deque<Space> todo = new ArrayDeque<>();
     private final Set<Space> missing = new LinkedHashSet<>();   // could not be done yet
     private boolean proven;
+    private boolean again;   // what is to be done was in the way before
     private @Nullable BlockPos blocked;
 
     WingBody(BlockPos foot) {
@@ -69,6 +70,7 @@ final class WingBody {
         missing.clear();
         blocked = null;
         proven = false;
+        again = false;
     }
 
     /** Leaves out what already is as it should be, so that only changes wait for their turn. */
@@ -87,6 +89,11 @@ final class WingBody {
     /** How many spaces are still to be done. */
     int open() {
         return todo.size();
+    }
+
+    /** Whether changes are still to be done that were not tried before. */
+    boolean changing() {
+        return !todo.isEmpty() && !again;
     }
 
     /** Whether everything stands as it should: found so, not assumed. */
@@ -119,6 +126,7 @@ final class WingBody {
     void retry() {
         if (todo.isEmpty() && !missing.isEmpty()) {
             todo.addAll(missing);
+            again = true;
             missing.clear();
             blocked = null;
             proven = false;
