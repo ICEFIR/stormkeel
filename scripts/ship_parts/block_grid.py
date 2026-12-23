@@ -448,7 +448,7 @@ _OPEN = {"facing": lambda b: COMPASS[b.facing], "axis": lambda b: "x" if b.facin
 
 
 _HANDED = re.compile(r"=((?:inner_|outer_)?)(left|right)\b")   # a hinge, a half of a double chest, a corner of stairs
-_NINTH = re.compile(r"\bpart=[0-8]\b")   # a piece of something three wide and three high, counted from the upper left one
+_PIECE = re.compile(r"\bpart=(\d+)\b")   # a piece of something square, counted row by row from the upper left one
 _OTHER = {"left": "right", "right": "left"}
 
 
@@ -459,7 +459,7 @@ def _is_door(name: str) -> bool:
 
 def _handed(name: str) -> bool:
     """Whether a block looks different in a mirror in a way its direction does not tell."""
-    return _is_door(name) or bool(_HANDED.search(name) or _NINTH.search(name))
+    return _is_door(name) or bool(_HANDED.search(name) or _PIECE.search(name))
 
 
 def written(name: str) -> list[str]:
@@ -500,8 +500,9 @@ def _state(b: Block, links: dict[str, str]) -> str:
         if _is_door(plain):
             s.setdefault("hinge", "left")   # as the game hangs it when nothing is said
         s = {k: _HANDED.sub(lambda m: f"={m[1]}{_OTHER[m[2]]}", f"={v}")[1:] for k, v in s.items()}
-        if _NINTH.search(b.id):
-            s["part"] = str(int(s["part"]) + 2 - 2 * (int(s["part"]) % 3))   # the same row, the column across from it
+        if _PIECE.search(b.id):
+            wide = 4 if plain == "neutron:cog_crest" else 3
+            s["part"] = str(int(s["part"]) + wide - 1 - 2 * (int(s["part"]) % wide))   # the same row, the column across from it
     return f"{plain}[{','.join(f'{k}={v}' for k, v in sorted(s.items()))}]" if s else plain
 
 

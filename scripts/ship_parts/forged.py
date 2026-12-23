@@ -12,7 +12,7 @@ import numpy as np
 
 import faction_blocks as fb
 from faction_blocks import CREST, TEMPER, Tile  # noqa: F401  (the ships ask here for them)
-from ship_parts.block_grid import EAST, WEST
+from ship_parts.block_grid import COMPASS, EAST, NORTH, SOUTH, WEST
 from ship_parts.game_textures import SIDES
 
 
@@ -75,7 +75,7 @@ def skin(cells: dict, solid=lambda b: b.shape == "cube"):
             if front is not None and solid(front):
                 continue
             joined = around(cells, at, out, right, down)
-            if name == "cog_crest" and look.endswith(face):
+            if name == "cog_crest" and face == (look.partition(" ")[2] or COMPASS[b.facing]):
                 spec = (name, look.split()[0], 0)
             else:
                 spec = ("forged_steel", "blue", joined) if name == "cog_crest" else (name, look, joined)
@@ -87,13 +87,13 @@ def skin(cells: dict, solid=lambda b: b.shape == "cube"):
 
 
 def crest_cells(x: int, r: int):
-    """The cog on both sides and on the back of a barrel of this radius, drawn about its axis: each place with its kind."""
+    """The cog on both sides and on the back of a barrel of this radius, drawn about its axis: each place with its kind and the way it looks."""
     half = CREST // 2
     for n in range(CREST * CREST):
         row, column = divmod(n, CREST)
-        yield (x + column, -r, half - 1 - row), f"cog_crest {n} south"
-        yield (x + CREST - 1 - column, r - 1, half - 1 - row), f"cog_crest {n} north"
-        yield (x + column, half - 1 - row, r - 1), f"cog_crest {n} up"
+        yield (x + column, -r, half - 1 - row), f"cog_crest {n}", SOUTH
+        yield (x + CREST - 1 - column, r - 1, half - 1 - row), f"cog_crest {n}", NORTH
+        yield (x + column, half - 1 - row, r - 1), f"cog_crest {n} up", None
 
 
 FORGE = {"steel": "forged_steel plain", "plate": "forged_brass", "bright": "forged_brass", "aged": "forged_bronze"}
