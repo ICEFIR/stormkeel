@@ -3,11 +3,10 @@ package dev.projectneutron.neutron.sim;
 import dev.projectneutron.neutron.NeutronConfig;
 import dev.projectneutron.neutron.Neutron;
 import dev.projectneutron.neutron.block.ShieldProjectorBlockEntity;
-import dev.projectneutron.neutron.compat.SubLevelAdapter;
+import dev.projectneutron.neutron.compat.Ships;
 import dev.projectneutron.neutron.net.NetworkBudgetManager;
 import dev.projectneutron.neutron.net.NeutronFlightsPayload;
 import dev.projectneutron.neutron.net.NeutronShieldsPayload;
-import dev.projectneutron.neutron.net.NeutronShipIdsPayload;
 import dev.projectneutron.neutron.net.NeutronSimEventsPayload;
 import dev.projectneutron.neutron.net.PlayerSyncState;
 import dev.projectneutron.neutron.net.ShieldSync;
@@ -236,7 +235,7 @@ public final class NeutronSimManager {
     /** Lets everybody near hear one of our sounds, by its number in {@link NativeSimBridge}, at a place in the world. */
     public void sound(ServerLevel level, int sound, Vec3 at, float gain, float pitch) {
         soundsToPlay.computeIfAbsent(level.dimension(), d -> new ArrayList<>()).add(new NeutronSimEventsPayload.AudioCueDto(
-            sound, NativeSimBridge.AUDIO_PRIORITY_P1_COMBAT, NativeSimBridge.EMPIRE_INDEPENDENT, SubLevelAdapter.MAIN_WORLD_SUBLEVEL_ID,
+            sound, NativeSimBridge.AUDIO_PRIORITY_P1_COMBAT, NativeSimBridge.EMPIRE_INDEPENDENT, Ships.GROUND,
             (float) at.x, (float) at.y, (float) at.z, gain, pitch, 0.0f, 0
         ));
     }
@@ -394,7 +393,7 @@ public final class NeutronSimManager {
             state.tick(), state.ships(), Long.toHexString(state.hash()), NativeSimBridge.ABI_VERSION
         );
         // Register default canonical flagship graph slot 0 for immediate drydock/damage testing.
-        ensureCanonicalShipRegistered(SubLevelAdapter.MAIN_WORLD_SUBLEVEL_ID, 0);
+        ensureCanonicalShipRegistered(Ships.GROUND, 0);
     }
 
     /** Why a server would not start with this world, or `null` if it would. Lets go of a refused world, so that its folder is free. */
@@ -568,7 +567,7 @@ public final class NeutronSimManager {
     private void syncPlayer(ServerPlayer player) {
         PlayerSyncState sync = syncStateOf(player.getUUID());
         sync.beginTick(DEFAULT_PLAYER_BYTES_PER_TICK);
-        sendShipIds(player, sync.syncShips(SubLevelAdapter.shipsTrackedBy(player)));
+        introduce(player, sync.syncShips(Ships.get().seenBy(player)));
 
         ResourceKey<Level> dimension = player.level().dimension();
         alsoTold.forEach(teller -> teller.accept(player, sync));
@@ -602,9 +601,9 @@ public final class NeutronSimManager {
         return shields.domes(dimension, visibleShips, null);
     }
 
-    private static void sendShipIds(ServerPlayer player, NeutronShipIdsPayload payload) {
-        if (!payload.isEmpty()) {
-            PacketDistributor.sendToPlayer(player, payload);
+    private static void introduce(ServerPlayer player, PlayerSyncState.ShipNews news) {
+        if (!news.isEmpty()) {
+            Ships.get().introduce(player, news.more(), news.noLonger());
         }
     }
 
@@ -633,13 +632,13 @@ public final class NeutronSimManager {
      */
     public List<NativeSimBridge.SimEvent> executeCommandBatch(
         ServerLevel targetLevel,
-        SubLevelAdapter.Anchor origin,
+        Ships.Spot origin,
         java.util.function.Consumer<NativeSimBridge> commandWriter
     ) {
         if (bridge == null || targetLevel == null) {
             return List.of();
         }
-        BlockPos at = origin.localPos();
+        BlockPos at = origin.block();
         bridge.begin();
         try {
             return executeCommandBatch(targetLevel, origin, at, commandWriter);
@@ -649,10 +648,10 @@ public final class NeutronSimManager {
     }
 
     private List<NativeSimBridge.SimEvent> executeCommandBatch(
-        ServerLevel targetLevel, SubLevelAdapter.Anchor origin, BlockPos at, java.util.function.Consumer<NativeSimBridge> commandWriter
+        ServerLevel targetLevel, Ships.Spot origin, BlockPos at, java.util.function.Consumer<NativeSimBridge> commandWriter
     ) {
         shields.queueChanges(bridge);
-        bridge.queueSetEffectOrigin(origin.subLevelId(), at.getX() + 0.5f, at.getY() + 0.5f, at.getZ() + 0.5f);
+        bridge.queueSetEffectOrigin(origin.ship(), at.getX() + 0.5f, at.getY() + 0.5f, at.getZ() + 0.5f);
         commandWriter.accept(bridge);
         stepAndDispatch(targetLevel, 0.0f, NativeSimBridge.FLAG_COMMANDS_ONLY);
         return List.copyOf(lastTickEvents);
@@ -733,7 +732,7 @@ public final class NeutronSimManager {
             }
         }
         if (!critical.isEmpty() || !other.isEmpty()) {
-            sendShipIds(player, sync.introduceShips(critical, other, SubLevelAdapter.shipsTrackedBy(player)));
+            introduce(player, sync.introduceShips(critical, other, Ships.get().seenBy(player)));
         }
 
         BudgetedBatch batch = buildBudgetedBatch(

@@ -3,7 +3,7 @@ package dev.projectneutron.neutron.client;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.blaze3d.vertex.VertexFormat;
-import dev.projectneutron.neutron.compat.SubLevelAdapter;
+import dev.projectneutron.neutron.compat.Ships;
 import dev.projectneutron.neutron.net.NeutronShieldsPayload;
 import dev.projectneutron.neutron.net.NeutronShieldsPayload.Dome;
 import net.minecraft.client.Minecraft;
@@ -126,7 +126,7 @@ final class ShieldDomes {
 
     /** So many blocks from the middle of the shield, along the axes of its ship. */
     static @Nullable Vec3 inWorld(@Nullable ClientLevel level, Dome dome, int x, int y, int z) {
-        return SubLevelAdapter.toWorldPos(level, dome.subLevelId(), dome.middle().add(x, y, z));
+        return Ships.get().drawnAt(level, dome.subLevelId(), dome.middle().add(x, y, z));
     }
 
     /** @param x how the first axis of its ship lies in the world; `y` and `z` the others */

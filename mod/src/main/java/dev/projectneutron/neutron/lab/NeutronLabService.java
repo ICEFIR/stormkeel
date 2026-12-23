@@ -1,7 +1,7 @@
 package dev.projectneutron.neutron.lab;
 
 import dev.projectneutron.neutron.block.Turbines;
-import dev.projectneutron.neutron.compat.SubLevelAdapter;
+import dev.projectneutron.neutron.compat.Ships;
 import dev.projectneutron.neutron.net.NeutronLabActionPayload;
 import dev.projectneutron.neutron.net.NeutronOpenLabPayload;
 import dev.projectneutron.neutron.sim.NativeSimBridge;
@@ -157,7 +157,7 @@ public final class NeutronLabService {
         float ay = anchor.getY() + 2.0f;
         float az = anchor.getZ() + 0.5f;
 
-        SubLevelAdapter.Anchor origin = SubLevelAdapter.anchorOf(level, anchor);
+        Ships.Spot origin = Ships.get().spotOf(level, anchor);
 
         return switch (actionId) {
             case NeutronLabActionPayload.ACTION_DEMO_SWARM_SALVO -> {
@@ -165,7 +165,7 @@ public final class NeutronLabService {
                     b.queueEmitAudioCue(
                         NativeSimBridge.SOUND_SWARM_MISSILE_LAUNCH,
                         NativeSimBridge.AUDIO_PRIORITY_P1_COMBAT,
-                        style, SubLevelAdapter.MAIN_WORLD_SUBLEVEL_ID,
+                        style, Ships.GROUND,
                         ax, ay, az, 1.15f, 1.0f, 0.0f, 0
                     );
                     b.queueSolveFireControl(
@@ -174,7 +174,7 @@ public final class NeutronLabService {
                     b.queueEmitAudioCue(
                         NativeSimBridge.SOUND_AA_FLAK_AIRBURST,
                         NativeSimBridge.AUDIO_PRIORITY_P1_COMBAT,
-                        style, SubLevelAdapter.MAIN_WORLD_SUBLEVEL_ID,
+                        style, Ships.GROUND,
                         ax + 12.0f, ay + 6.0f, az + 12.0f, 0.95f, 1.05f, 0.15f, 4
                     );
                 });
@@ -204,7 +204,7 @@ public final class NeutronLabService {
                 );
             }
             case NeutronLabActionPayload.ACTION_DEMO_PIPE_BREACH -> {
-                mgr.ensureCanonicalShipRegistered(SubLevelAdapter.MAIN_WORLD_SUBLEVEL_ID, style);
+                mgr.ensureCanonicalShipRegistered(Ships.GROUND, style);
                 int hitTag = mgr.nextTag();
                 List<NativeSimBridge.SimEvent> events = mgr.executeCommandBatch(level, origin, b ->
                     b.queueShipLocalizedHit(hitTag, 0, 2.0f, 0.0f, 0.0f, 3.0f, 45.0f)
@@ -221,7 +221,7 @@ public final class NeutronLabService {
                 );
             }
             case NeutronLabActionPayload.ACTION_DEMO_ISOLATION_VALVE -> {
-                mgr.ensureCanonicalShipRegistered(SubLevelAdapter.MAIN_WORLD_SUBLEVEL_ID, style);
+                mgr.ensureCanonicalShipRegistered(Ships.GROUND, style);
                 int tag = mgr.nextTag();
                 List<NativeSimBridge.SimEvent> events = mgr.executeCommandBatch(level, origin, b ->
                     b.queueShipToggleValve(tag, 0, 1, true)
@@ -232,7 +232,7 @@ public final class NeutronLabService {
                 );
             }
             case NeutronLabActionPayload.ACTION_DEMO_DRYDOCK_REPAIR -> {
-                mgr.ensureCanonicalShipRegistered(SubLevelAdapter.MAIN_WORLD_SUBLEVEL_ID, style);
+                mgr.ensureCanonicalShipRegistered(Ships.GROUND, style);
                 int tag = mgr.nextTag();
                 List<NativeSimBridge.SimEvent> events = mgr.executeCommandBatch(level, origin, b ->
                     b.queueDrydockRepairStep(tag, 0, 12)

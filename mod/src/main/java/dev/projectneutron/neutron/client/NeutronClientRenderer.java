@@ -84,7 +84,6 @@ public final class NeutronClientRenderer {
             INTERPOLATOR.clear();
             lastFrameNanos = 0L;
         }
-        SubLevelAdapter.clearClientShipIds();
     }
 
     public static void onRenderLevelStage(RenderLevelStageEvent event) {

@@ -1,0 +1,74 @@
+package dev.projectneutron.neutron.sim;
+
+import dev.projectneutron.neutron.compat.ShipPose;
+import net.minecraft.world.phys.Vec3;
+import org.joml.Quaterniond;
+import org.junit.jupiter.api.Test;
+
+import java.util.Random;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+final class ShipMotionTest {
+    /** Blocks of a ship may lie so far out in its level. */
+    private static final Vec3 MIDDLE = new Vec3(20_480_128.5, 64.5, 20_481_152.5);
+
+    private static Vec3 some(Random random, double most) {
+        return new Vec3(random.nextDouble(-most, most), random.nextDouble(-most, most), random.nextDouble(-most, most));
+    }
+
+    private static ShipMotion some(Random random) {
+        Quaterniond before = new Quaterniond().rotateXYZ(random.nextDouble(6.0), random.nextDouble(6.0), random.nextDouble(6.0));
+        Quaterniond turn = new Quaterniond().rotateXYZ(random.nextDouble(-0.4, 0.4), random.nextDouble(-0.4, 0.4), random.nextDouble(-0.4, 0.4));
+        Vec3 at = some(random, 500.0);
+        return new ShipMotion(new ShipPose(at, before, MIDDLE), new ShipPose(at.add(some(random, 4.0)), new Quaterniond(before).mul(turn), MIDDLE));
+    }
+
+    @Test
+    void thePiecesStayCloseToTheArc() {
+        Random random = new Random(7);
+        for (int ship = 0; ship < 200; ship++) {
+            ShipMotion motion = some(random);
+            Vec3 point = MIDDLE.add(some(random, 120.0));
+            int pieces = motion.pieces(point);
+            for (int i = 0; i < pieces; i++) {
+                Vec3 straight = motion.worldAt(point, (double) i / pieces).lerp(motion.worldAt(point, (i + 1.0) / pieces), 0.5);
+                double off = straight.distanceTo(motion.worldAt(point, (i + 0.5) / pieces));
+                assertTrue(off < 0.0101, "piece " + i + " of " + pieces + " is off by " + off);
+            }
+        }
+    }
+
+    @Test
+    void nothingBendsMoreThanItSays() {
+        Random random = new Random(8);
+        double tightest = 0.0;
+        for (int ship = 0; ship < 500; ship++) {
+            ShipMotion motion = some(random);
+            Vec3 start = motion.worldAt(MIDDLE.add(some(random, 100.0)), 0.0);
+            Vec3 end = start.add(some(random, 8.0));
+            double most = motion.bulge(start, end);
+            for (double time = 0.05; time < 1.0; time += 0.05) {
+                Vec3 chord = motion.onShipAt(start, 0.0).lerp(motion.onShipAt(end, 1.0), time);
+                double bend = chord.distanceTo(motion.onShipAt(start.lerp(end, time), time));
+                assertTrue(bend <= most + 1.0e-6, bend + " against " + most);
+                tightest = Math.max(tightest, bend / most);
+            }
+        }
+        assertTrue(tightest > 0.5, "it says far too much: at best " + tightest);
+    }
+
+    @Test
+    void whatOnlySpinsIsOnePieceAndTheGroundRests() {
+        ShipPose still = new ShipPose(Vec3.ZERO, new Quaterniond(), MIDDLE);
+        ShipMotion spins = new ShipMotion(still, new ShipPose(new Vec3(3.0, 0.0, 1.0), new Quaterniond().rotateY(0.3), MIDDLE));
+        assertEquals(1, spins.pieces(MIDDLE.add(0.0, 40.0, 0.0)));
+        assertTrue(spins.pieces(MIDDLE.add(40.0, 0.0, 0.0)) > 5);
+        Vec3 point = new Vec3(5.0, 6.0, 7.0);
+        assertEquals(point, ShipMotion.REST.worldAt(point, 0.4));
+        assertEquals(point, ShipMotion.REST.onShipAt(point, 0.7));
+        assertEquals(1, ShipMotion.REST.pieces(point));
+        assertEquals(0.0, ShipMotion.REST.bulge(Vec3.ZERO, point));
+    }
+}

@@ -1,6 +1,5 @@
 package dev.projectneutron.neutron.sim;
 
-import dev.projectneutron.neutron.compat.SubLevelAdapter.Motion;
 import net.minecraft.world.phys.Vec3;
 
 /**
@@ -11,7 +10,7 @@ final class ShieldWay {
     private ShieldWay() {}
 
     /** Where the shot is, seen from there, at the beginning of the tick, between the pieces, and at the end. */
-    static Vec3[] seen(Motion motion, Vec3 center, Vec3 start, Vec3 end) {
+    static Vec3[] seen(ShipMotion motion, Vec3 center, Vec3 start, Vec3 end) {
         int pieces = motion.pieces(center);
         Vec3[] seen = new Vec3[pieces + 1];
         for (int i = 0; i <= pieces; i++) {

@@ -3,7 +3,7 @@ package dev.projectneutron.neutron.sim;
 import dev.projectneutron.neutron.Neutron;
 import dev.projectneutron.neutron.block.ShieldPeople;
 import dev.projectneutron.neutron.block.ShieldProjectorBlockEntity;
-import dev.projectneutron.neutron.compat.SubLevelAdapter;
+import dev.projectneutron.neutron.compat.Ships;
 import dev.projectneutron.neutron.mixin.AbstractArrowAccessor;
 import dev.projectneutron.neutron.mixin.LargeFireballAccessor;
 import dev.projectneutron.neutron.mixin.ProjectileAccessor;
@@ -20,6 +20,7 @@ import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
+import net.minecraft.core.Vec3i;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
@@ -98,22 +99,30 @@ final class ShieldSystem {
         /** The same shields by the section of 16 blocks their centre is in: the ground of a world may hold thousands. */
         final Long2ObjectMap<List<Shield>> bySection = new Long2ObjectOpenHashMap<>();
         /** How the ship moves in this tick; null if it is not loaded. */
-        @Nullable SubLevelAdapter.Motion motion;
+        @Nullable ShipMotion motion;
+        /** From a place aboard, counted from the ship's corner, to the same in its level. */
+        final Vec3i offset;
 
-        Space(int number, ServerLevel level, long shipId) {
+        Space(int number, ServerLevel level, long shipId, Vec3i offset) {
             this.number = number;
             this.level = level;
             this.shipId = shipId;
+            this.offset = offset;
         }
 
         boolean isShip() {
-            return shipId != SubLevelAdapter.MAIN_WORLD_SUBLEVEL_ID;
+            return shipId != Ships.GROUND;
+        }
+
+        BlockPos aboard(BlockPos inLevel) {
+            return inLevel.subtract(offset);
         }
     }
 
     private static final class Shield {
         final int id;
         final ShieldProjectorBlockEntity projector;
+        /** In the level that the ship's blocks are in, as all places here. */
         final BlockPos block;
         final Vec3 center;
         final Space space;
@@ -160,7 +169,7 @@ final class ShieldSystem {
     private static final class Flight {
         final Projectile shot;
         long sweptAt = -1L;
-        /** In local coordinates, for those spaces with a shield near by. The next sweep starts there, so nothing slips through. */
+        /** In the coordinates of the ship's level, for those spaces with a shield near by. The next sweep starts there, so nothing slips through. */
         final Map<Space, Vec3> seenTo = new IdentityHashMap<>(2);
         /**
          * Somebody is in its way before a shield, and only Minecraft knows whether that stops it: it may pierce or spare
@@ -265,11 +274,12 @@ final class ShieldSystem {
         }
         Shield shield = shields.get(projector);
         if (shield == null) {
-            SubLevelAdapter.Anchor anchor = SubLevelAdapter.anchorOf(level, projector);
-            if (anchor == null) {
+            Ships.Spot spot = Ships.get().spotOf(level, projector);
+            if (spot == null) {
                 return;
             }
-            shield = new Shield(++lastNumber, projector, anchor.localPos(), spaceOf(level, anchor));
+            BlockPos block = projector.getBlockPos();
+            shield = new Shield(++lastNumber, projector, block, spaceOf(level, spot, block));
             shields.put(projector, shield);
             byId.put(shield.id, shield);
             shield.space.shields.add(shield);
@@ -319,11 +329,11 @@ final class ShieldSystem {
         Helper helper = helpers.get(block);
         if (bonus > 0.0f && Float.isFinite(bonus)) {
             if (helper == null) {
-                SubLevelAdapter.Anchor anchor = SubLevelAdapter.anchorOf(level, block);
-                if (anchor == null) {
+                Ships.Spot spot = Ships.get().spotOf(level, block);
+                if (spot == null) {
                     return;
                 }
-                helper = new Helper(++lastNumber, anchor.localPos(), spaceOf(level, anchor));
+                helper = new Helper(++lastNumber, block.getBlockPos(), spaceOf(level, spot, block.getBlockPos()));
                 helpers.put(block, helper);
                 helpersById.put(helper.id, helper);
             }
@@ -357,8 +367,8 @@ final class ShieldSystem {
         }
     }
 
-    private Space spaceOf(ServerLevel level, SubLevelAdapter.Anchor anchor) {
-        return spaces.computeIfAbsent(new Place(level.dimension(), anchor.subLevelId()), p -> new Space(++lastNumber, level, p.shipId));
+    private Space spaceOf(ServerLevel level, Ships.Spot spot, BlockPos inLevel) {
+        return spaces.computeIfAbsent(new Place(level.dimension(), spot.ship()), p -> new Space(++lastNumber, level, p.shipId, inLevel.subtract(spot.block())));
     }
 
     private void dropIfEmpty(Space space) {
@@ -429,7 +439,7 @@ final class ShieldSystem {
             makeRoom(out, send);
             Helper h = changedHelpers.iterator().next();
             changedHelpers.remove(h);
-            out.helper(h.id, h.space.number, h.space.isShip(), h.block, h.bonus);
+            out.helper(h.id, h.space.number, h.space.isShip(), h.space.aboard(h.block), h.bonus);
         }
     }
 
@@ -452,7 +462,7 @@ final class ShieldSystem {
         ShieldProjectorBlockEntity projector = shield.projector;
         int type = projector.shieldType();
         if (!shield.placed) {
-            out.place(shield.id, shield.space.number, shield.space.isShip(), shield.block, type);
+            out.place(shield.id, shield.space.number, shield.space.isShip(), shield.space.aboard(shield.block), type);
             out.restore(shield.id, projector.strengthPoints(), projector.fullStrengthPoints(), projector.quietSeconds(), projector.brokenSeconds(), projector.isBroken());
             shield.placed = true;
             if (shield.refused) { // players near by were told of no shield here
@@ -584,7 +594,7 @@ final class ShieldSystem {
     private @Nullable Dome dome(Shield s) {
         ShieldProjectorBlockEntity p = s.projector;
         return !p.isActive() || waiting.contains(s) ? null : new Dome(
-            s.id, s.space.shipId, s.block, tuning.radius(), p.shieldType(), p.people(), s.placed ? s.step : p.strengthStep()
+            s.id, s.space.shipId, s.space.aboard(s.block), tuning.radius(), p.shieldType(), p.people(), s.placed ? s.step : p.strengthStep()
         );
     }
 
@@ -603,7 +613,8 @@ final class ShieldSystem {
 
     private static @Nullable Vec3 middleInWorld(Shield shield) {
         if (shield.middleInWorld == null) {
-            shield.middleInWorld = SubLevelAdapter.toWorldPos(shield.space.level, shield.space.shipId, shield.center);
+            ShipMotion motion = ShipMotion.of(shield.space.level, shield.space.shipId);
+            shield.middleInWorld = motion == null ? null : motion.worldAt(shield.center, 0.0);
         }
         return shield.middleInWorld;
     }
@@ -614,9 +625,10 @@ final class ShieldSystem {
             if (!s.hit || s.space.level != level) {
                 continue;
             }
-            float x = (float) s.hitAt.x;
-            float y = (float) s.hitAt.y;
-            float z = (float) s.hitAt.z;
+            Vec3 aboard = s.hitAt.subtract(Vec3.atLowerCornerOf(s.space.offset));
+            float x = (float) aboard.x;
+            float y = (float) aboard.y;
+            float z = (float) aboard.z;
             int style = NativeSimBridge.EMPIRE_INDEPENDENT;
             if (s.broke) {
                 sounds.add(new AudioCueDto(NativeSimBridge.SOUND_SHIELD_OVERLOAD_SHATTER, NativeSimBridge.AUDIO_PRIORITY_P0_CRITICAL, style, s.space.shipId, x, y, z, 1.25f, 1.0f, 0.0f, 0));
@@ -700,7 +712,7 @@ final class ShieldSystem {
         if (motionsOf != tick) {
             motionsOf = tick;
             for (Space space : spaces.values()) {
-                space.motion = space.shields.isEmpty() ? null : SubLevelAdapter.motionOf(space.level, space.shipId);
+                space.motion = space.shields.isEmpty() ? null : ShipMotion.of(space.level, space.shipId);
             }
         }
     }
@@ -739,7 +751,7 @@ final class ShieldSystem {
             if (!level.tickRateManager().runsNormally() || !level.isPositionEntityTicking(flight.shot.blockPosition())) {
                 continue; // it stands still in this tick
             }
-            Vec3 at = SubLevelAdapter.outOfPlot(level, flight.shot.position());
+            Vec3 at = Ships.get().inWorld(level, flight.shot.position());
             Vec3 way = flight.shot.getDeltaMovement();
             findPaths(level, flight, at, way);
             boolean atShield = flight.atShield;
@@ -749,7 +761,7 @@ final class ShieldSystem {
             }
             float limit = blockAfter(level, flight.shot, way);
             for (Path path : paths) {
-                flight.seenTo.put(path.shield.space, path.shield.space.motion.localAt(path.start.lerp(path.end, limit), limit));
+                flight.seenTo.put(path.shield.space, path.shield.space.motion.onShipAt(path.start.lerp(path.end, limit), limit));
             }
             double body = atShield ? Double.POSITIVE_INFINITY : bodyAfter(level, flight.shot, way, limit);
             if (body <= limit) {
@@ -777,7 +789,7 @@ final class ShieldSystem {
         }
         Vec3 from = flight.guardedFrom;
         double after = hit instanceof EntityHitResult body ? distanceTo(body.getEntity(), from, from.add(flight.guardedWay))
-            : SubLevelAdapter.wayTo((ServerLevel) shot.level(), from, hit);
+            : Ships.get().inWorld((ServerLevel) shot.level(), hit.getLocation()).distanceTo(from);
         return after > entry * flight.guardedWay.length();
     }
 
@@ -834,10 +846,10 @@ final class ShieldSystem {
         ServerLevel level = (ServerLevel) entity.level();
         for (Space space : spaces.values()) {
             if (space.level == level && !space.shields.isEmpty()) {
-                space.motion = SubLevelAdapter.motionOf(level, space.shipId);
+                space.motion = ShipMotion.of(level, space.shipId);
             }
         }
-        findPaths(level, flight, SubLevelAdapter.outOfPlot(level, entity.position()), entity.getDeltaMovement());
+        findPaths(level, flight, Ships.get().inWorld(level, entity.position()), entity.getDeltaMovement());
         return !paths.isEmpty();
     }
 
@@ -863,7 +875,7 @@ final class ShieldSystem {
 
     /** Fills {@link #near} with the shields that something may touch on this way through the world in this tick. */
     private void findNear(Space space, Vec3 start, Vec3 end) {
-        findNear(space, space.motion.localAt(start, 0.0), space.motion.localAt(end, 1.0), tuning.radius() + MARGIN + space.motion.bulge(start, end));
+        findNear(space, space.motion.onShipAt(start, 0.0), space.motion.onShipAt(end, 1.0), tuning.radius() + MARGIN + space.motion.bulge(start, end));
     }
 
     /** Fills {@link #near} with the shields that have their centre within reach of the line from one point to the other. */
@@ -916,7 +928,7 @@ final class ShieldSystem {
     private static float blockAfter(ServerLevel level, Projectile shot, Vec3 way) {
         double length = way.length();
         Vec3 from = shot.position();
-        return length < 1.0e-6 ? 1.0f : (float) Mth.clamp(SubLevelAdapter.freeWay(level, shot, from, from.add(way)) / length, 0.0, 1.0);
+        return length < 1.0e-6 ? 1.0f : (float) Mth.clamp(Ships.get().freeWay(level, shot, from, from.add(way)) / length, 0.0, 1.0);
     }
 
     /** The share of its way after which it meets the first it may hit, or infinity if nobody is in its way so far. */
@@ -939,19 +951,19 @@ final class ShieldSystem {
 
     /** The place on its ship where a shield was hit at that time of the tick, {@code seen} from its middle. */
     private static Vec3 onShip(Shield shield, Vec3 seen, float time) {
-        SubLevelAdapter.Motion motion = shield.space.motion;
-        return motion == null ? shield.center.add(seen) : motion.localAt(motion.worldAt(shield.center, time).add(seen), time);
+        ShipMotion motion = shield.space.motion;
+        return motion == null ? shield.center.add(seen) : motion.onShipAt(motion.worldAt(shield.center, time).add(seen), time);
     }
 
     /** Stops the shot or lets it bounce. {@code seen} is where, from the middle of the shield. Returns the place on the ship. */
     private Vec3 stop(Flight flight, Shield shield, Vec3 seen, float time, boolean bounced) {
         Projectile shot = flight.shot;
-        SubLevelAdapter.Motion motion = shield.space.motion;
+        ShipMotion motion = shield.space.motion;
         if (motion == null) {
             return shield.center.add(seen);
         }
         Vec3 point = motion.worldAt(shield.center, time).add(seen);
-        Vec3 onShip = motion.localAt(point, time);
+        Vec3 onShip = motion.onShipAt(point, time);
         if (shot.isRemoved()) {
             return onShip;
         }
@@ -1024,15 +1036,16 @@ final class ShieldSystem {
     }
 
     private void shelter(NativeSimBridge bridge, ServerLevel level, Explosion explosion, float reach, List<BlockPos> blocks, List<Entity> entities) {
-        Vec3 middle = SubLevelAdapter.outOfPlot(level, explosion.center());
+        Vec3 middle = Ships.get().inWorld(level, explosion.center());
         ShieldCommands out = bridge.shieldsNow();
         held.clear();
         boolean open = false;
         for (Space space : spaces.values()) {
-            Vec3 local = space.level != level || space.shields.isEmpty() ? null : SubLevelAdapter.toLocalPos(level, space.shipId, middle);
-            if (local == null) {
+            ShipMotion motion = space.level != level || space.shields.isEmpty() ? null : ShipMotion.of(level, space.shipId);
+            if (motion == null) {
                 continue;
             }
+            Vec3 local = motion.onShipAt(middle, 0.0);
             findNear(space, local, local, reach + tuning.radius());
             for (int i = 0; i < near.size(); i++) {
                 Shield shield = near.get(i);
@@ -1059,7 +1072,7 @@ final class ShieldSystem {
                 // An explosion of TNT has a thousand blocks. Most that a shield survives by the hundred are too far off to reach behind it.
                 boolean reaches = reachesBehind(middle, explosion.radius() * BLAST_BLOCK_REACH + HALF_DIAGONAL);
                 if (reaches || !entities.isEmpty()) {
-                    SubLevelAdapter.Places places = new SubLevelAdapter.Places(level, middle);
+                    Ships.Places places = Ships.get().placesNear(level, middle);
                     if (reaches) {
                         spare(blocks, places);
                     }
@@ -1101,11 +1114,10 @@ final class ShieldSystem {
     private record Ball(double x, double y, double z, double radius) {}
 
     private void hold(Shield shield) {
-        SubLevelAdapter.Motion motion = SubLevelAdapter.motionOf(shield.space.level, shield.space.shipId);
+        ShipMotion motion = ShipMotion.of(shield.space.level, shield.space.shipId);
         if (motion != null) {
             Vec3 center = motion.worldAt(shield.center, 0.0);
-            double radius = motion.worldAt(shield.center.add(tuning.radius(), 0.0, 0.0), 0.0).distanceTo(center);
-            held.add(new Ball(center.x, center.y, center.z, radius));
+            held.add(new Ball(center.x, center.y, center.z, tuning.radius()));
         }
     }
 
@@ -1113,7 +1125,7 @@ final class ShieldSystem {
      * Takes the blocks behind the shields out of the list. An explosion has a thousand and there may be a thousand
      * explosions, so most blocks have to be done with after a look at one whole number.
      */
-    private void spare(List<BlockPos> blocks, SubLevelAdapter.Places places) {
+    private void spare(List<BlockPos> blocks, Ships.Places places) {
         int x0 = Integer.MAX_VALUE, y0 = x0, z0 = x0, x1 = Integer.MIN_VALUE, y1 = x1, z1 = x1;
         for (int i = 0; i < held.size(); i++) {
             Ball ball = held.get(i);
@@ -1161,9 +1173,9 @@ final class ShieldSystem {
         return dx * dx + dy * dy + dz * dz <= distance * distance;
     }
 
-    private boolean isBehind(SubLevelAdapter.Places places, double x, double y, double z) {
+    private boolean isBehind(Ships.Places places, double x, double y, double z) {
         if (!places.isInWorld(x, z)) {
-            Vec3 world = places.outOfPlot(new Vec3(x, y, z));
+            Vec3 world = places.inWorld(new Vec3(x, y, z));
             x = world.x;
             y = world.y;
             z = world.z;

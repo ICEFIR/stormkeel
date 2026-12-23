@@ -1,7 +1,7 @@
 package dev.projectneutron.neutron.block;
 
 import dev.projectneutron.neutron.compat.LoadedTerrain;
-import dev.projectneutron.neutron.compat.SubLevelAdapter;
+import dev.projectneutron.neutron.compat.Ships;
 import dev.projectneutron.neutron.sim.GunTuning;
 import dev.projectneutron.neutron.sim.Launch;
 import dev.projectneutron.neutron.sim.NativeSimBridge;
@@ -131,7 +131,7 @@ public final class DeckGunBlockEntity extends BlockEntity {
     }
 
     void man(Player player) {
-        if (SubLevelAdapter.anchorOf((ServerLevel) level, worldPosition).subLevelId() != SubLevelAdapter.MAIN_WORLD_SUBLEVEL_ID) {
+        if (Ships.get().spotOf((ServerLevel) level, worldPosition).ship() != Ships.GROUND) {
             tell(player, "aboard");
         } else if (!mayServe(player)) {
             return;

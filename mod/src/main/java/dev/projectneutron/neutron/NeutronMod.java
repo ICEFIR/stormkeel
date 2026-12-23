@@ -5,6 +5,8 @@ import dev.projectneutron.neutron.block.OrnamentBlock;
 import dev.projectneutron.neutron.block.Turbines;
 import dev.projectneutron.neutron.block.line.LineMovement;
 import dev.projectneutron.neutron.command.NeutronCommands;
+import dev.projectneutron.neutron.compat.SableShips;
+import dev.projectneutron.neutron.compat.Ships;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import dev.projectneutron.neutron.gametest.NeutronGameTests;
 import dev.projectneutron.neutron.item.NeutronItems;
@@ -30,6 +32,7 @@ public final class NeutronMod {
         );
 
         // Mod-lifecycle registrations: gun and shield, machines, building blocks, items + creative tabs & CustomPacketPayloads.
+        Ships.use(new SableShips());
         Combat.register(modEventBus, container);
         NeutronBlocks.register(modEventBus);
         NeutronItems.register(modEventBus);

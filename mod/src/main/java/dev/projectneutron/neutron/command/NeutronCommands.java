@@ -7,7 +7,7 @@ import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import dev.projectneutron.neutron.lab.NeutronLabService;
 import dev.projectneutron.neutron.lab.PremadeShipBlueprints;
-import dev.projectneutron.neutron.compat.SubLevelAdapter;
+import dev.projectneutron.neutron.compat.Ships;
 import dev.projectneutron.neutron.sim.NativeSimBridge;
 import dev.projectneutron.neutron.sim.NeutronSimManager;
 import net.minecraft.commands.CommandSourceStack;
@@ -226,8 +226,8 @@ public final class NeutronCommands {
         return 1;
     }
 
-    private static SubLevelAdapter.Anchor anchorOf(CommandSourceStack src) {
-        return SubLevelAdapter.anchorOf(src.getLevel(), BlockPos.containing(src.getPosition()));
+    private static Ships.Spot anchorOf(CommandSourceStack src) {
+        return Ships.get().spotOf(src.getLevel(), BlockPos.containing(src.getPosition()));
     }
 
     private static int cmdLagCompTest(CommandSourceStack src, int rewindTicks) {

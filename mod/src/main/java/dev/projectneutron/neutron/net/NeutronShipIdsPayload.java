@@ -15,10 +15,6 @@ import java.util.UUID;
  * {@link PlayerSyncState} decides both.
  */
 public record NeutronShipIdsPayload(List<Entry> ships, List<Long> retired) implements CustomPacketPayload {
-    /** Two list lengths of at most three bytes. */
-    public static final int HEADER_BYTES = 6;
-    public static final int ENTRY_BYTES = 24;
-    public static final int RETIRED_BYTES = 8;
     private static final int MAX_LIST = PlayerSyncState.SHIP_ID_BYTES_PER_TICK;
 
     public record Entry(long id, UUID shipUuid) {
@@ -40,14 +36,6 @@ public record NeutronShipIdsPayload(List<Entry> ships, List<Long> retired) imple
         NeutronShipIdsPayload::retired,
         NeutronShipIdsPayload::new
     );
-
-    public boolean isEmpty() {
-        return ships.isEmpty() && retired.isEmpty();
-    }
-
-    public int wireBytes() {
-        return HEADER_BYTES + ships.size() * ENTRY_BYTES + retired.size() * RETIRED_BYTES;
-    }
 
     @Override
     public Type<? extends CustomPacketPayload> type() {
