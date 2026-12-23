@@ -45,8 +45,8 @@ import org.jetbrains.annotations.Nullable;
  *
  * Only the client's picture of a block changes; the world stores nothing about it, so nothing can go wrong when a ship is
  * assembled or turned. A side runs on only into the same block in the same state. The materials whole hulls are made of never
- * join this way: it took the client five times as long to build a hull as with plain blocks, and a ship in battle loses blocks
- * all the time. Such plates lie by the block's place and get their rim from `RimModel`, which takes about twice as long.
+ * join this way: it took the client five times as long to work out the faces of a hull as with plain blocks, and a ship in battle loses
+ * blocks all the time. Such plates lie by the block's place and get their rim from `RimModel`, which takes about twice as long.
  *
  * Create keeps these classes outside its `api` package. After an update of Create, check that this compiles, and look at
  * large panes from all six sides: whether Create still turns `getUpDirection` and `getRightDirection` around as noted there.
