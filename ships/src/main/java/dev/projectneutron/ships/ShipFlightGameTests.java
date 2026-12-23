@@ -174,20 +174,19 @@ public final class ShipFlightGameTests {
     public static void flightRefusedIsHarmless(GameTestHelper helper) {
         Vec3 at = Vec3.atCenterOf(helper.absolutePos(BlockPos.ZERO)).add(0, 180, 2000);
         ServerShip empty = ServerShips.get().create(helper.getLevel().dimension(), at, new Vec3i(8, 8, 8));
-        ServerShip split = ServerShips.get().create(helper.getLevel().dimension(), at.add(20, 0, 0), new Vec3i(8, 8, 8));
-        split.host.setBlockAndUpdate(split.at(1, 1, 1), Blocks.STONE.defaultBlockState());
-        split.host.setBlockAndUpdate(split.at(5, 5, 5), Blocks.STONE.defaultBlockState());
+        ServerShip wrong = gunboat(helper, 24);
+        Vec3 there = wrong.pose().position();
         ServerShip whole = gunboat(helper, 6);
         Course up = Course.fly(new Vec3(0, 2, 0), new Quaterniond());
         helper.startSequence()
             .thenExecute(() -> {
                 helper.assertTrue(ServerShips.get().launch(empty, up) != null, "a ship without blocks cannot fly");
-                helper.assertTrue(ServerShips.get().launch(split, up) != null, "a ship in two pieces cannot fly");
+                helper.assertTrue(ServerShips.get().launch(wrong, Course.fly(new Vec3(1.0E9, 0, 0), new Quaterniond())) != null, "nor can any at that speed");
                 helper.assertTrue(ServerShips.get().launch(whole, up) == null, "a whole one can");
             })
             .thenIdle(60)
             .thenExecute(() -> {
-                helper.assertTrue(empty.pose().position().equals(at) && split.pose().position().equals(at.add(20, 0, 0)), "the refused ones must stand still");
+                helper.assertTrue(empty.pose().position().equals(at) && wrong.pose().position().equals(there), "the refused ones must stand still");
                 helper.assertTrue(whole.pose().position().y > at.y + 1, "the whole one must climb");
             })
             .thenSucceed();
