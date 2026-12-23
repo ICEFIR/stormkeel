@@ -1,0 +1,16 @@
+{
+  "parent": "minecraft:block/block",
+  "render_type": "minecraft:cutout",
+  "ambientocclusion": false,
+  "textures": {
+    "core_0_cerisel": "neutron:block/fae_flora_core_0_cerisel",
+    "crest_0_cerisel": "neutron:block/fae_flora_crest_0_cerisel",
+    "tuft_0_cerisel": "neutron:block/fae_flora_tuft_0_cerisel",
+    "particle": "neutron:block/fae_flora_core_0_cerisel"
+  },
+  "elements": [
+    {"from": [0.0, 12.4, 0], "to": [16.0, 12.6, 16], "faces": {"up": {"uv": [0, 0, 16, 16], "texture": "#core_0_cerisel", "rotation": 180}}, "shade": false},
+    {"from": [0.0, 14.3, 0], "to": [16.0, 14.5, 16], "faces": {"up": {"uv": [0, 0, 16, 16], "texture": "#crest_0_cerisel", "rotation": 180}, "down": {"uv": [16, 0, 0, 16], "texture": "#crest_0_cerisel"}}, "shade": false},
+    {"from": [0.0, 12.5, 8.9], "to": [16.0, 20.5, 9.1], "faces": {"south": {"uv": [0, 8, 16, 16], "texture": "#tuft_0_cerisel"}, "north": {"uv": [16, 8, 0, 16], "texture": "#tuft_0_cerisel"}}, "shade": false}
+  ]
+}

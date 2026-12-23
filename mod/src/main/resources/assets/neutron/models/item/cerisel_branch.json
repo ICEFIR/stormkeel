@@ -1,0 +1,7 @@
+{
+  "parent": "minecraft:item/generated",
+  "textures": {
+    "layer0": "neutron:block/fae_flora_sprigs_tip_cerisel",
+    "layer1": "neutron:block/fae_flora_spray_tip_cerisel"
+  }
+}

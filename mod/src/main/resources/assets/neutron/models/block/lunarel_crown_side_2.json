@@ -1,0 +1,16 @@
+{
+  "parent": "minecraft:block/block",
+  "render_type": "minecraft:cutout",
+  "ambientocclusion": false,
+  "textures": {
+    "core_0_lunarel": "neutron:block/fae_flora_core_0_lunarel",
+    "side_2_lunarel": "neutron:block/fae_flora_side_2_lunarel",
+    "loose_3_lunarel": "neutron:block/fae_flora_loose_3_lunarel",
+    "particle": "neutron:block/fae_flora_core_0_lunarel"
+  },
+  "elements": [
+    {"from": [0.0, 4, 1.7], "to": [16.0, 14.0, 1.9], "faces": {"north": {"uv": [0, 2, 16, 12.0], "texture": "#core_0_lunarel"}}, "shade": false},
+    {"from": [0.0, 1, -0.45], "to": [16.0, 17, -0.25], "faces": {"north": {"uv": [0, 0, 16, 16], "texture": "#side_2_lunarel"}, "south": {"uv": [16, 0, 0, 16], "texture": "#side_2_lunarel"}}, "shade": false},
+    {"from": [0.0, 2, -2.0], "to": [16.0, 18, -1.8], "faces": {"north": {"uv": [0, 0, 16, 16], "texture": "#loose_3_lunarel"}, "south": {"uv": [16, 0, 0, 16], "texture": "#loose_3_lunarel"}}, "shade": false, "neoforge_data": {"block_light": 8, "sky_light": 0, "ambient_occlusion": false}}
+  ]
+}

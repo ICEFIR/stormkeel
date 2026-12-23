@@ -10,6 +10,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import NamedTuple
 
+import fae_cherry
 import fae_flora
 from fae_flora import NORTH, NS, Box, Canvas, Json, Part, Pixel, Sheet, _ink, _picture, model, turned, up
 
@@ -217,7 +218,7 @@ def files() -> dict[str, Json]:
     for name in names_by_id():
         out[f"{data}/loot_table/blocks/{name}.json"] = {"type": "minecraft:block", "pools": [{"rolls": 1.0, "bonus_rolls": 0.0, "entries": [{"type": "minecraft:item", "name": f"{NS}:{name}"}], "conditions": [{"condition": "minecraft:survives_explosion"}]}], "random_sequence": f"{NS}:blocks/{name}"}
     of = lambda *shapes: [f"{NS}:{p.id}" for p in fae_flora.PLANTS if p.shape in shapes]
-    out[f"{data}/tags/block/{SMALL}.json"] = {"values": ["#minecraft:small_flowers", *of("fan")]}
+    out[f"{data}/tags/block/{SMALL}.json"] = {"values": ["#minecraft:small_flowers", *of("fan"), *(f"{NS}:{k.id}_sapling" for k in fae_cherry.KINDS)]}
     out[f"{data}/tags/block/{LARGE}.json"] = {"values": [f"#{NS}:{SMALL}", *of(*SPIRES)]}
     out[DATA] = {"holders": [{"id": h.id, "hangs": h.hangs, "takes": h.takes, "outline": _outline(h.parts()), "slots": [list(s) for s in h.slots]} for h in HOLDERS], "garlands": list(GARLANDS), "railings": list(RAILINGS)}
     return out
