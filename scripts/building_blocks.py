@@ -57,6 +57,7 @@ TEMPERS = ("black", "soot", "smoke", "plain", "warm", "straw", "violet", "dusk",
 PLANKS = ("run", "butt", "up_run", "up_butt")   # a block of a level or an upright plank, and one where such a plank ends
 STATES |= {"temper": ("temper", dict.fromkeys(TEMPERS, 0), "plain"), "strake": ("plank", dict.fromkeys(PLANKS, 0), "run")}
 CREST = 16   # blocks of the cog that is set into a breech, four by four
+BANDS = ("blue", "gold")   # colors of a band of light
 STATES["band"] = STATES["half_band"] = ("glow", {str(n): 2 * n for n in range(6)}, "5")
 
 
@@ -228,6 +229,8 @@ def default_state(m: Material, shape: str) -> dict[str, str]:
     look = {STATES[m.cube][0]: STATES[m.cube][2]} if m.cube in STATES else {"column": {"axis": "y"}, "tank": {"axis": "y", "boiling": "false"}, "hoop": {"axis": "y"}, "crest": {"facing": "north", "part": "0"}, "foot": {"facing": "down"}, "framed": {"facing": "north"}, "lantern": {"facing": "north"}}.get(m.cube, {}) if shape == "block" else {}
     if m.cube == "vein":
         look |= {"axis": "z", "vein": "point_down"}
+    if m.cube in ("band", "half_band"):
+        look |= {"color": "blue"}
     if m.cube in ("line", "band", "trim"):
         look |= dict.fromkeys(("up", *_SIDES), "false") | {"down": "true"}
     if m.cube in ("half_line", "half_band", "half_trim"):
@@ -351,13 +354,13 @@ def _cube(m: Material) -> tuple[Json, dict[str, Json]]:
         return {"variants": {f"crust={c}": _use(f"{m.id}_{c}") for c in shine}}, {f"{m.id}_{c}": {"parent": "minecraft:block/block", "loader": f"{NS}:picture", "blocks": 16} | light | {"textures": {"all": _tex(f"{m.id}_{c}"), "particle": _tex(f"{m.id}_{c}")}} for c, light in shine.items()}
     if m.cube in ("band", "half_band"):   # the same rail, and on it a light whose brightness hangs on its level; unlit it takes the light around it
         levels = STATES[m.cube][1]
-        def band(g: str) -> Json:
+        def band(color: str, g: str) -> Json:
             glow = {"width": 8, "height": 1, "texture": "glow"} if m.id.startswith("wide") else {"width": 4, "height": 2, "texture": "glow"}
             layers = ([] if m.id.startswith("wide") else [{"width": 6, "height": 1, "texture": "rail"}]) + [glow | ({"light": 14} if int(g) else {})]
-            textures = {"glow": _tex(f"blue_light_band_{g}"), "particle": _tex("blue_light_band_5")} | ({} if m.id.startswith("wide") else {"rail": _tex("ceramic_plain")})
+            textures = {"glow": _tex(f"{color}_light_band_{g}"), "particle": _tex(f"{color}_light_band_5")} | ({} if m.id.startswith("wide") else {"rail": _tex("ceramic_plain")})
             return {"parent": "minecraft:block/block", "loader": f"{NS}:line", "layers": layers, "textures": textures}
-        name = m.id.removesuffix("_half")
-        return {"variants": {f"glow={g}": _use(f"{name}_{g}") for g in levels}}, {f"{name}_{g}": band(g) for g in levels} if m.cube == "band" else {}
+        name = {color: m.id.removesuffix("_half").replace("blue", color) for color in BANDS}
+        return {"variants": {f"color={c},glow={g}": _use(f"{name[c]}_{g}") for c in BANDS for g in levels}}, {f"{name[c]}_{g}": band(c, g) for c in BANDS for g in levels} if m.cube == "band" else {}
     if m.id.startswith("light_band"):   # a pale rail, and on it the light, always equally bright
         rail, glow = _tex("ceramic_plain"), _tex("light_band")
         return {"variants": {"": _use("light_band")}}, {} if m.cube == "half_trim" else {"light_band": {"parent": "minecraft:block/block", "loader": f"{NS}:line", "layers": [{"width": 6, "height": 1, "texture": "rail"}, {"width": 4, "height": 2, "texture": "glow", "light": 15}], "textures": {"rail": rail, "glow": glow, "particle": glow}}}

@@ -1269,6 +1269,7 @@
     "neutron:blue_light_band": {
       "default": {
         "glow": "5",
+        "color": "blue",
         "up": "false",
         "north": "false",
         "east": "false",
@@ -1290,6 +1291,7 @@
     "neutron:blue_light_band_half": {
       "default": {
         "glow": "5",
+        "color": "blue",
         "face": "down",
         "side": "north",
         "corner": "false"
@@ -1308,6 +1310,7 @@
     "neutron:wide_blue_light_band": {
       "default": {
         "glow": "5",
+        "color": "blue",
         "up": "false",
         "north": "false",
         "east": "false",
