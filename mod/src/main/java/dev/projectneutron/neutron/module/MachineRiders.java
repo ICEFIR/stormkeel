@@ -33,6 +33,8 @@ public final class MachineRiders {
     /** From here on somebody was put elsewhere and does not glide there. */
     private static final double FAR = 8;
     private static final double SAME = 1e-3;
+    /** Parts and people move between two messages, so somebody may touch what is beside them by so much. */
+    private static final double TOUCH = 0.1;
     /** Of what the server believes of a player's word: what counts as no difference, how far one runs in a tick, and by how many ticks one may be late at most. */
     private static final double TENTHS = 0.3, RUN = 0.3, QUICKEST = 2;
     private static final int LATEST = 10, AHEAD = 3, A_TICK = 50;
@@ -157,14 +159,25 @@ public final class MachineRiders {
         return is.part < parts.size() ? parts.get(is.part) : null;
     }
 
-    /** A player's own computer knows best where they are, and the server hears of it late; but it may lie. So its word counts as far as the delay explains the difference. */
+    /**
+     * A player's own computer knows best where they are, and the server hears of it late; but it may lie. So its word counts only as far as the
+     * delay explains the difference, and only for a place where one can be. Even then it is only what others are shown: where the player really
+     * is, and what hits them, is the server's business alone.
+     */
     private static boolean believes(ServerPlayer player, Place said) {
         if (!(part(player.level(), said) instanceof Moving part)) {
             return false;
         }
         Vec3 there = part.to().out(said.at);
         double carried = Math.min(part.from().out(said.at).distanceTo(there), QUICKEST), most = TENTHS + Math.clamp(player.connection.latency() / A_TICK + AHEAD, 1, LATEST) * (RUN + carried);
-        return there.distanceToSqr(player.position()) <= most * most;
+        return there.distanceToSqr(player.position()) <= most * most && clear(player, there);
+    }
+
+    /** Whether they would be in no block and in no part there. */
+    private static boolean clear(ServerPlayer player, Vec3 there) {
+        AABB person = player.getBoundingBox().move(there.subtract(player.position())).deflate(TOUCH);
+        List<MachineBody> about = MachineNear.about(player.level(), person);
+        return about.stream().noneMatch(body -> Moved.cuts(body.solid(), person) || body.aboard() && Moved.cuts(body.shipBlocks(body.ship(false), person), person)) && player.level().noBlockCollision(player, person);
     }
 
     /** The server tells whoever sees them, a player's computer the server. Only what is new, and small steps every other tick. */

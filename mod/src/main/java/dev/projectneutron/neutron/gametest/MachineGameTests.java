@@ -420,6 +420,9 @@ public final class MachineGameTests {
             MachineRiders.accept(new MachineRiders.Payload(0, foot.getBlockPos(), 0, own[0].add(5, 0, 0)), player);
         }).thenExecuteFor(4, stand).thenExecute(() -> {
             helper.assertTrue(MachineRiders.told(player).distanceTo(stands) < 0.01, "five blocks are a lie, and told is " + MachineRiders.told(player));
+            MachineRiders.accept(new MachineRiders.Payload(0, foot.getBlockPos(), 0, own[0].add(0, -0.6, 0)), player);
+        }).thenExecuteFor(4, stand).thenExecute(() -> {
+            helper.assertTrue(MachineRiders.told(player).distanceTo(stands) < 0.01, "nobody can be inside the part, and told is " + MachineRiders.told(player));
             for (Vec3 bad : new Vec3[] {new Vec3(Double.NaN, 0, 0), new Vec3(1e30, 0, 0), new Vec3(0, Double.POSITIVE_INFINITY, 0)}) {
                 MachineRiders.accept(new MachineRiders.Payload(0, foot.getBlockPos(), 0, bad), player);
                 helper.assertTrue(player.isAlive(), "no number");
