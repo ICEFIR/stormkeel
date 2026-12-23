@@ -43,7 +43,8 @@ FAMILIES: dict[str, tuple[str, dict[str, tuple[str, ...]]]] = {
     "bars": (PARTIAL, _ARMS | _DRY),
     "pane": (PARTIAL, _ARMS | _DRY),
     "trapdoor": (PARTIAL, _FLAT | {"half": ("bottom", "top"), "open": _OFF, "powered": ("false",)} | _DRY),
-    **dict.fromkeys(SLOPES, (PARTIAL, _FLAT | {"half": ("lower", "upper")} | _DRY)),
+    **dict.fromkeys(("steep", "shallow"), (PARTIAL, _FLAT | {"half": ("lower", "upper")} | _DRY)),
+    "diagonal": (PARTIAL, _FLAT | _DRY),
     "sail": (PARTIAL, {"facing": (*SIDES, "up", "down")}),
     "door": (HELD, _FLAT | {"half": ("lower", "upper"), "hinge": ("left", "right"), "open": _OFF, "powered": ("false",)}),
     "lantern": (HELD, {"hanging": _OFF} | _DRY),
@@ -153,6 +154,8 @@ def boxes(state: str) -> list[np.ndarray]:
         out = [(0, (7, 9), (7, 9), flat)] + [(n, (7, 9), (8, 16), flat) for n, _ in arms]
     elif kin == "trapdoor":
         out = [(turns, flat, (0, 3), flat)] if s["open"] == "true" else [(0, flat, flat, (13, 16) if up else (0, 3))]
+    elif kin == "diagonal":
+        out = [(turns, flat, (n, n + 4), (n, n + 4)) for n in range(0, 16, 4)]
     elif kin in SLOPES:  # the four steps that a body feels, as `SlopeBlock` has them: how far each reaches from the back, or up
         steep = kin == "steep"
         reach = [(16 if steep == (s["half"] == "lower") else 8) - (4 * n + 2) // 2 for n in range(4)]
