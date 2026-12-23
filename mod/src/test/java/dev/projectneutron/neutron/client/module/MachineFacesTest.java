@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.google.gson.JsonParseException;
+import dev.projectneutron.neutron.module.Machine;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import org.joml.Vector3f;
@@ -48,6 +49,20 @@ class MachineFacesTest {
         assertTrue(faces.of(faces.machine().part("needle")).stream().allMatch(f -> f.light() == 15 && !f.clear()));
         assertTrue(faces.of(faces.machine().part("tap")).stream().allMatch(MachineFaces.Face::clear));
         assertTrue(faces.of(0).stream().noneMatch(f -> f.clear() || f.light() > 0));
+    }
+
+    /** Turned in any way, all faces of a side are equally bright, so one number is enough for them. */
+    @Test
+    void theSidesOfAPartAreAllItsSolidFacesByTheWayTheyLook() throws IOException {
+        MachineFaces faces = engine();
+        for (Machine.Part part : faces.machine().parts()) {
+            MachineFaces.Shape shape = faces.shape(faces.machine().part(part.name()));
+            assertEquals(shape.solid().size(), shape.sides().stream().mapToInt(side -> side.faces().size()).sum());
+            for (MachineFaces.Side side : shape.sides()) {
+                assertTrue(side.faces().stream().allMatch(f -> f.normal().distance(side.normal()) < 0.03f && f.light() == side.light()));
+            }
+        }
+        assertEquals(6, faces.shape(faces.machine().part("wheel")).sides().size());
     }
 
     @Test

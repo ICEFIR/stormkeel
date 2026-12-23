@@ -6,14 +6,16 @@ import dev.projectneutron.neutron.module.Machine;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import net.minecraft.resources.ResourceLocation;
 import org.joml.Vector3f;
 
 /** A machine with the faces of its parts, as its three files give them. */
-record MachineFaces(Machine machine, Map<String, List<Face>> meshes) {
+record MachineFaces(Machine machine, Map<String, List<Face>> meshes, Map<String, Shape> shapes) {
     /** Four corners against the clock, in blocks from the hinge of the part; a triangle has its last corner twice, because the game draws quads. */
     record Face(ResourceLocation texture, int light, boolean clear, float[] at, float[] uv, Vector3f normal) {}
 
@@ -34,7 +36,7 @@ record MachineFaces(Machine machine, Map<String, List<Face>> meshes) {
                     throw new JsonParseException(id + ": there is no mesh " + part.mesh() + " for " + part.name());
                 }
             }
-            return new MachineFaces(machine, meshes);
+            return new MachineFaces(machine, meshes, meshes.entrySet().stream().collect(Collectors.toMap(Map.Entry::getKey, e -> Shape.of(e.getValue()))));
         } catch (IllegalArgumentException | IndexOutOfBoundsException | NullPointerException e) {
             throw new JsonParseException(id + ": the mesh cannot be read, " + e.getMessage(), e);
         }
@@ -104,6 +106,32 @@ record MachineFaces(Machine machine, Map<String, List<Face>> meshes) {
             }
             mesh.add(new Face(skin.texture, skin.light, skin.clear, corners, tiles, normal));
         }
+    }
+
+    /** The solid faces of a mesh that look the same way and shine alike: however the part turns, one brightness goes for all of them. */
+    record Side(Vector3f normal, int light, List<Face> faces) {}
+
+    /** A mesh made ready to be drawn: its sides, its clear faces, and the middle of the box round it with half that box's size. */
+    record Shape(List<Face> solid, List<Side> sides, List<Face> clear, Vector3f middle, Vector3f half) {
+        private static Shape of(List<Face> faces) {
+            Map<List<Integer>, Side> sides = new LinkedHashMap<>();
+            Vector3f low = new Vector3f(Float.MAX_VALUE), high = new Vector3f(-Float.MAX_VALUE);
+            for (Face f : faces) {
+                for (int i = 0; i < 12; i += 3) {
+                    Vector3f corner = new Vector3f(f.at[i], f.at[i + 1], f.at[i + 2]);
+                    low.min(corner);
+                    high.max(corner);
+                }
+                if (!f.clear) {
+                    sides.computeIfAbsent(List.of(Math.round(64 * f.normal.x), Math.round(64 * f.normal.y), Math.round(64 * f.normal.z), f.light), k -> new Side(f.normal, f.light, new ArrayList<>())).faces.add(f);
+                }
+            }
+            return new Shape(faces.stream().filter(f -> !f.clear).toList(), List.copyOf(sides.values()), faces.stream().filter(Face::clear).toList(), new Vector3f(low).add(high).mul(0.5f), high.sub(low).mul(0.5f));
+        }
+    }
+
+    Shape shape(int part) {
+        return shapes.get(machine.parts().get(part).mesh());
     }
 
     /** The box round everything, however far its parts may turn or slide. */
