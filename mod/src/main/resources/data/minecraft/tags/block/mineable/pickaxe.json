@@ -161,6 +161,9 @@
     "neutron:faeglass_pane",
     "neutron:machine_foot",
     "neutron:crystal_blade",
-    "neutron:midnight_plate"
+    "neutron:midnight_plate",
+    "neutron:pearl_tiles",
+    "neutron:pearl_tiles_stairs",
+    "neutron:pearl_tiles_slab"
   ]
 }

@@ -40,3 +40,22 @@ def picture(white: tuple[float, float, float] = WHITE) -> Any:
     out[15::16] *= JOINT
     out[:, 15::16] *= JOINT
     return (np.clip(out, 0, 1) * 255).round().astype(np.uint8)
+
+
+GREY = (0.62, 0.65, 0.725)   # the tiles of a floor: about two thirds of the white, as cool as it
+
+
+def tiles(size: int = 32) -> Any:
+    """Grey pearl for floors, `size` pixels a block: tiles of 2 by 2 blocks with a thin joint on every even line, and the clouds of the pearl far paler."""
+    import numpy as np
+    wide = size * BLOCKS
+    v, u = (np.mgrid[0:wide, 0:wide] + 0.5) / wide * 2 * np.pi
+    flow = 0.10 * np.sin(5 * u + 3 * v + 0.3) + 0.08 * np.sin(3 * u - 7 * v + 1.9) + 0.05 * np.sin(11 * u + 4 * v + 4.2)
+    tide = 0.75 * np.sin(u + v + 0.4 + flow) + 0.35 * np.sin(2 * u - v + 2.1 + 1.3 * flow)   # above 0 rose, below blue
+    drift = np.round(np.clip(abs(tide) / 1.1, 0, 1) * 5) / 5 * 0.45
+    tint = np.where(tide[..., None] > 0, np.array((1.02, 0.965, 0.985)), np.array((0.95, 0.985, 1.01)))
+    out = np.array(GREY) * (1 + (tint - 1) * drift[..., None])
+    left = 2 - (np.arange(wide) + 0.5) / size % 2   # blocks to the end of the tile
+    line = np.where(left < 1 / 32, 0.915, np.where((left < 1 / 16) & (size > 16), 0.975, 1))
+    out *= np.minimum(line[None, :], line[:, None])[..., None]
+    return (np.clip(out, 0, 1) * 255).round().astype(np.uint8)

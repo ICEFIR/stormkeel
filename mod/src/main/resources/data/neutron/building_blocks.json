@@ -712,6 +712,36 @@
       "tool": "pickaxe",
       "stone_tool": false
     },
+    "neutron:pearl_tiles": {
+      "default": {},
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": false
+    },
+    "neutron:pearl_tiles_stairs": {
+      "default": {
+        "facing": "north",
+        "half": "bottom",
+        "shape": "straight"
+      },
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": false
+    },
+    "neutron:pearl_tiles_slab": {
+      "default": {
+        "type": "bottom"
+      },
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": false
+    },
     "neutron:gilded_ceramic": {
       "default": {
         "axis": "y"
@@ -3027,6 +3057,59 @@
         "neutron:pearl"
       ],
       "result": "neutron:pearl_upright_slab",
+      "count": 2
+    },
+    "neutron:pearl_tiles": {
+      "width": 2,
+      "grid": [
+        "neutron:pearl",
+        "neutron:pearl",
+        "neutron:pearl",
+        "neutron:pearl"
+      ],
+      "result": "neutron:pearl_tiles",
+      "count": 4
+    },
+    "neutron:pearl_tiles_stairs": {
+      "width": 3,
+      "grid": [
+        "neutron:pearl_tiles",
+        "minecraft:air",
+        "minecraft:air",
+        "neutron:pearl_tiles",
+        "neutron:pearl_tiles",
+        "minecraft:air",
+        "neutron:pearl_tiles",
+        "neutron:pearl_tiles",
+        "neutron:pearl_tiles"
+      ],
+      "result": "neutron:pearl_tiles_stairs",
+      "count": 4
+    },
+    "neutron:pearl_tiles_stairs_from_stonecutting": {
+      "width": 0,
+      "grid": [
+        "neutron:pearl_tiles"
+      ],
+      "result": "neutron:pearl_tiles_stairs",
+      "count": 1
+    },
+    "neutron:pearl_tiles_slab": {
+      "width": 3,
+      "grid": [
+        "neutron:pearl_tiles",
+        "neutron:pearl_tiles",
+        "neutron:pearl_tiles"
+      ],
+      "result": "neutron:pearl_tiles_slab",
+      "count": 6
+    },
+    "neutron:pearl_tiles_slab_from_stonecutting": {
+      "width": 0,
+      "grid": [
+        "neutron:pearl_tiles"
+      ],
+      "result": "neutron:pearl_tiles_slab",
       "count": 2
     },
     "neutron:gilded_ceramic": {

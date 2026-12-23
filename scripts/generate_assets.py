@@ -419,7 +419,7 @@ def water_files() -> dict[str, bytes]:
 def wide_pictures() -> dict[str, Any]:
     """Pictures that cover many blocks, of which each block shows its part, by texture name."""
     import pearl_tile
-    return {"pearl": pearl_tile.picture()}
+    return {"pearl": pearl_tile.picture(), "pearl_tiles": pearl_tile.tiles()}
 
 
 WIDE = {m.id: m.wide for m in building_blocks.BLOCKS if m.wide}
