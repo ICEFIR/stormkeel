@@ -103,19 +103,22 @@ def wheel(w: Wheel, front: str, edge: str, iron: str) -> BlockMesh:
         _slab(m, [(u * c - v * s, u * s + v * c) for u, v in ((foot, -TOOTH), (w.tip, -TOOTH), (w.tip, TOOTH), (foot, TOOTH))], (-THICK, 0), both)
     _ring(m, (w.ring, w.root), (-THICK, 0), STEPS * w.teeth, both)
     _ring(m, (AXLE, HUB), (-THICK - PROUD, PROUD), 12, both)
-    half = math.pi / w.holes
-    for n in range(w.holes):   # from the edge of each hole to that of its share of the web
+    half, low, high = math.pi / w.holes, HUB - 3, w.ring + 3   # each hole has its share of the web, which runs on into hub and rim
+    ends = [(r * math.cos(a) - w.middle, r * math.sin(a)) for r in (low, high) for a in (-half, half)]
+    ways = sorted({round(math.atan2(z, x) % (2 * math.pi), 9) for x, z in ends} | {2 * math.pi * q / ROUND for q in range(ROUND)})   # the corners of its share, or a gap would stay there
+    lines = []
+    for t in ways:
+        dx, dz = math.cos(t), math.sin(t)
+        near, far = w.hole, 4 * w.root
+        for _ in range(40):
+            r = (far + near) / 2
+            x, z = w.middle + dx * r, dz * r
+            near, far = (r, far) if low < math.hypot(x, z) < high and abs(math.atan2(z, x)) < half else (near, r)
+        lines.append([(w.middle + dx * r, dz * r) for r in (w.hole, near)])
+    for n in range(w.holes):
         c, s = math.cos(2 * n * half), math.sin(2 * n * half)
-        lines = []
-        for q in range(ROUND + 1):
-            dx, dz = math.cos(2 * math.pi * q / ROUND), math.sin(2 * math.pi * q / ROUND)
-            far, near = 4 * w.root, w.hole
-            for _ in range(40):
-                r = (far + near) / 2
-                x, z = w.middle + dx * r, dz * r
-                near, far = (r, far) if HUB - 1 < math.hypot(x, z) < w.ring + 1 and abs(math.atan2(z, x)) < half else (near, r)
-            lines.append([(x * c - z * s, x * s + z * c) for r in (w.hole, near) for x, z in [(w.middle + dx * r, dz * r)]])
-        for (i0, o0), (i1, o1) in zip(lines, lines[1:]):
+        turned = [[(x * c - z * s, x * s + z * c) for x, z in line] for line in lines]
+        for (i0, o0), (i1, o1) in zip(turned, turned[1:] + turned[:1]):
             _slab(m, [i0, o0, o1, i1], (SUNK - THICK, -SUNK), both)
     m.box((-AXLE, AXLE), (-THICK - PROUD - 4, -THICK - PROUD), (-AXLE, AXLE), iron)
     m.box((-AXLE, AXLE), (PROUD, 16 * w.out), (-AXLE, AXLE), iron)
