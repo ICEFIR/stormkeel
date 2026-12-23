@@ -645,14 +645,18 @@ public final class ShieldGameTests {
      * What shields cost at a thousand explosions in one tick, those that had nothing to ask included: beside four shields
      * that soon break; in the middle of four; so far off that the shield holds and nearly every one asks; and a little
      * nearer, where it lasts longest while every explosion still reaches blocks behind it.
+     *
+     * <p>An explosion looks at every shield that is loaded, and blocks of other tests may be loaded anywhere in the world. So only
+     * looks at the test's own shields count, and one that is none of them stands by all the time.
      */
     @GameTest(template = "empty", batch = "shield_tnt", timeoutTicks = 2600)
     public static void aThousandExplosionsInOneTick(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos motor = helper.absolutePos(new BlockPos(0, 60, 0));
         List<BlockPos> motors = List.of(motor, motor.east(3), motor.south(3), motor.east(3).south(3));
+        BlockPos stranger = motor.east(28);
         NeutronSimManager manager = NeutronSimManager.getInstance();
-        GameTestSequence steps = ticking(helper, motor, 32);
+        GameTestSequence steps = ticking(helper, motor, 32).thenExecute(() -> powered(level, stranger, BALANCED, 1.0f, FULL_SPEED));
         List<String> slow = new ArrayList<>();
         for (Chain chain : List.of(
             new Chain("beside four", new Vec3(-9.0, 0.0, 0.0), true, new ExplosionMeter.Work(4000, 23, 8, 9040)),
@@ -675,13 +679,11 @@ public final class ShieldGameTests {
                             level.explode(null, middle.x, middle.y, middle.z, 4.0f, Level.ExplosionInteraction.NONE);
                         }
                     });
-                    done.add(took.work());
+                    done.add(ownWork(level, motors, middle, took.work()));
                     if (at >= 0) {
                         runs.add(new Timing(took.shields(), took.slow(), took.all() - took.shields()));
                     }
-                }).thenExecuteAfter(1, () -> {
-                    motors.forEach(one -> clear(level, one));
-                });
+                }).thenIdle(1);
             }
             steps.thenExecute(() -> {
                 String all = describe(runs);
@@ -709,17 +711,27 @@ public final class ShieldGameTests {
             "the call into Rust", () -> manager.bridge().sendShieldsNow() // with no question in it
         ));
         faults.forEach((fault, twice) -> steps.thenExecute(() -> powered(level, motor, BALANCED, 1.0f, FULL_SPEED)).thenExecuteAfter(2, () -> {
-            ExplosionMeter.Work done = manager.measureExplosions(() -> {
+            ExplosionMeter.Work done = ownWork(level, motors, there, manager.measureExplosions(() -> {
                 for (int i = 0; i < 1000; i++) {
                     level.explode(null, there.x, there.y, there.z, 4.0f, Level.ExplosionInteraction.NONE);
                     twice.run();
                 }
-            }).work();
+            }).work());
             if (new Chain(fault, EDGE, false, AT_THE_EDGE).isAsPlanned(done) != fault.equals("nothing")) {
                 slow.add("done twice: " + fault + ", and counted: " + done);
             }
-        }).thenExecuteAfter(1, () -> clear(level, motor)));
-        steps.thenExecute(() -> helper.assertTrue(slow.isEmpty(), "shields do too much or take too long: " + slow)).thenSucceed();
+        }).thenIdle(1));
+        steps.thenExecute(() -> clear(level, stranger)).thenExecute(() -> helper.assertTrue(slow.isEmpty(), "shields do too much or take too long: " + slow)).thenSucceed();
+    }
+
+    /**
+     * What a thousand explosions made shields do, without the looks at shields of others. Those are counted in the same tick, after
+     * the test's own are gone, so none can come or go in between.
+     */
+    private static ExplosionMeter.Work ownWork(ServerLevel level, List<BlockPos> own, Vec3 at, ExplosionMeter.Work all) {
+        own.forEach(motor -> clear(level, motor));
+        int others = NeutronSimManager.getInstance().measureExplosions(() -> level.explode(null, at.x, at.y, at.z, 4.0f, Level.ExplosionInteraction.NONE)).work().looks();
+        return new ExplosionMeter.Work(all.looks() - 1000 * others, all.asked(), all.calls(), all.blocks());
     }
 
     @GameTest(template = "empty", batch = "shield_power", timeoutTicks = ROOM)
