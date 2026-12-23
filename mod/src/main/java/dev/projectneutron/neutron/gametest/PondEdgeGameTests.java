@@ -10,12 +10,14 @@ import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.LadderBlock;
+import net.minecraft.world.level.block.SlabBlock;
 import net.minecraft.world.level.block.SnowLayerBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.SlabType;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
-/** Asks the game which edge a player gets onto out of the water. The search for traps, scripts/ship_parts/traps.py, counts on the answers. */
+/** Asks the game which edge a player gets onto out of the water, and through how low a passage. The search for traps, scripts/ship_parts/traps.py, counts on the answers. */
 @GameTestHolder(Neutron.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class PondEdgeGameTests {
@@ -79,6 +81,29 @@ public final class PondEdgeGameTests {
         boolean[] any = {false};
         slowest(helper, STONE, AIR, any);
         helper.assertTrue(!any[0], "a shore of a whole block keeps everybody in");
+        helper.succeed();
+    }
+
+    /** A passage a block and a half high, with a step of a whole block in it. */
+    @GameTest(template = "empty", batch = "low_passage")
+    public static void oneCrouchesThroughABlockAndAHalfAndUpAStep(GameTestHelper helper) {
+        BlockState roof = Blocks.STONE_SLAB.defaultBlockState().setValue(SlabBlock.TYPE, SlabType.TOP);
+        for (BlockPos at : BlockPos.betweenClosed(new BlockPos(4, 2, 0), new BlockPos(6, 5, 9))) {
+            boolean floor = at.getY() == 2 || at.getY() == 3 && at.getZ() >= 5, over = at.getY() == (at.getZ() == 3 ? 4 : 5) && at.getZ() >= 3 && at.getZ() <= 7;
+            helper.getLevel().setBlock(helper.absolutePos(at), floor || at.getX() != 5 ? STONE : over ? roof : AIR, QUIET);
+        }
+        BlockPos start = helper.absolutePos(new BlockPos(5, 3, 1));
+        for (boolean crouches : new boolean[] {false, true}) {
+            Player player = helper.makeMockPlayer(GameType.SURVIVAL);
+            player.moveTo(start.getX() + 0.5, start.getY(), start.getZ() + 0.5, 0, 0);
+            for (int tick = 0; tick < LONG && player.getZ() < start.getZ() + 7.5; tick++) {
+                player.setShiftKeyDown(crouches);
+                player.setJumping(true);
+                player.zza = crouches ? 0.3f : 1;   // as slow as the keys make it
+                player.tick();
+            }
+            helper.assertTrue(crouches == player.getZ() >= start.getZ() + 7.5, "crouching " + crouches + ", one came " + (player.getZ() - start.getZ()) + " blocks far");
+        }
         helper.succeed();
     }
 
