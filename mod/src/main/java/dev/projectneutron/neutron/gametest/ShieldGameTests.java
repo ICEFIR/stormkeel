@@ -889,20 +889,10 @@ public final class ShieldGameTests {
             }).thenSucceed();
     }
 
-    /**
-     * Arrows and motors stand still where chunks do not tick, and a test's own chunks are few. All that are asked for here must
-     * tick before the test goes on, as each comes when it is loaded.
-     */
+    /** A sequence on land that runs. */
     static GameTestSequence ticking(GameTestHelper helper, BlockPos around, int reach) {
-        ServerLevel level = helper.getLevel();
-        ChunkPos middle = new ChunkPos(around);
-        List<ChunkPos> chunks = ChunkPos.rangeClosed(middle, reach / 16).toList();
-        chunks.forEach(chunk -> level.setChunkForced(chunk.x, chunk.z, true));
-        return helper.startSequence().thenWaitUntil(() -> {
-            for (ChunkPos chunk : chunks) {
-                helper.assertTrue(level.isPositionEntityTicking(chunk.getMiddleBlockPosition(around.getY())), "chunk " + chunk + " must tick");
-            }
-        });
+        Awake.land(helper, around, reach);
+        return helper.startSequence();
     }
 
     static ShieldProjectorBlockEntity powered(ServerLevel level, BlockPos motor, int type, float strength, int speed) {

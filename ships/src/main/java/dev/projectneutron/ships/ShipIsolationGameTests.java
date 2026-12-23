@@ -1,6 +1,7 @@
 package dev.projectneutron.ships;
 
 import com.mojang.authlib.GameProfile;
+import dev.projectneutron.neutron.gametest.Awake;
 import io.netty.channel.embedded.EmbeddedChannel;
 import java.lang.reflect.Method;
 import java.util.UUID;
@@ -167,6 +168,7 @@ public final class ShipIsolationGameTests {
     @GameTest(template = "empty", timeoutTicks = 200)
     public static void plotEdgeHoldsWaterAndPistons(GameTestHelper helper) {
         ServerShip ship = CreateShipGameTests.launch(helper);
+        Awake.until(helper, ship.host, ship.chunks());
         DemoDeck deck = DemoDeck.on(ship).build();
         BlockPos water = deck.at(new Vec3i(15, 1, 7));
         BlockPos cargo = deck.at(new Vec3i(15, 1, 13));

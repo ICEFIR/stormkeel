@@ -34,10 +34,11 @@ repositories {
 
 def nativeDir = file('../sim/target/release')
 
-// The loader of the native library is the mod's own, compiled from there and not copied.
+// The loader of the native library and the land for game tests are the mod's own, compiled from there and not copied.
 def sharedSources = tasks.register('sharedSources', Sync) {
     from('../mod/src/main/java') {
         include 'dev/projectneutron/neutron/sim/NativeSimLoader.java'
+        include 'dev/projectneutron/neutron/gametest/Awake.java'
     }
     into layout.buildDirectory.dir('shared-sources')
 }

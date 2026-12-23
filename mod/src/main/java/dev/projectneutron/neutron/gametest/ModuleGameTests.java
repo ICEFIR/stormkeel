@@ -73,11 +73,7 @@ public final class ModuleGameTests {
     static BlockPos side(GameTestHelper helper) {
         BlockPos at = helper.absolutePos(new BlockPos(2, 40, 2));
         ServerLevel level = helper.getLevel();
-        for (int x = -16; x <= 16; x += 16) {
-            for (int z = -16; z <= 16; z += 16) {
-                level.setChunkForced(at.getX() + x >> 4, at.getZ() + z >> 4, true);   // the test's own chunk may end two blocks away, and beyond it nobody would fall
-            }
-        }
+        Awake.land(helper, at, 16);
         clear(level, at, 14);
         whenOver(helper, () -> clear(level, at, 14));
         BlockPos.betweenClosed(at.offset(-4, -2, -12), at.offset(4, 2, -1)).forEach(p -> level.setBlock(p, BuildingBlocks.WHITE_CERAMIC.get().defaultBlockState(), Block.UPDATE_CLIENTS));
@@ -950,11 +946,11 @@ public final class ModuleGameTests {
         int x = at.getX() >> 4, z = at.getZ() >> 4;
         ModuleFootEntity[] foot = new ModuleFootEntity[1];
         Map<BlockPos, Map<Part, Fill>> shut = new HashMap<>();
-        level.setChunkForced(x, z, true);
+        Awake.hold(level, x, z, true);
         whenOver(helper, () -> {
             clear(level, at, 14);
             for (int k = -3; k <= 2; k++) {
-                level.setChunkForced(x, z + k, false);
+                Awake.hold(level, x, z + k, false);
             }
         });
         var steps = helper.startSequence().thenWaitUntil(() -> helper.assertTrue(level.isPositionEntityTicking(at), "its chunk must tick")).thenExecute(() -> foot[0] = wing(helper, at, 8))
@@ -978,15 +974,15 @@ public final class ModuleGameTests {
                     steps.thenWaitUntil(() -> at(helper, foot[0], 1, what + "open")).thenExecute(() -> power(level, at, false));
                 }
                 steps.thenWaitUntil(() -> helper.assertTrue(foot[0].getUpdateTag(level.registryAccess()).getString("phase").equals(phase.replace(" back", "")), what + "waiting for it")).thenExecute(() -> {
-                    level.setChunkForced(x, beyond, !both);
-                    level.setChunkForced(x, z, false);
+                    Awake.hold(level, x, beyond, !both);
+                    Awake.hold(level, x, z, false);
                 }).thenWaitUntil(() -> {
                     helper.assertTrue(level.getChunkSource().getChunkNow(x, goes) == null, what + "one half must go");
                     helper.assertTrue(both ? foot[0].isRemoved() : level.getChunkSource().getChunkNow(x, stays) != null, what + (both ? "and be unloaded for good" : "and the other stay"));
                 }).thenExecuteAfter(40, () -> {
                     helper.assertTrue(level.getChunkSource().getChunkNow(x, goes) == null && (level.getChunkSource().getChunkNow(x, stays) == null) == both, what + "nobody may load it meanwhile");
-                    level.setChunkForced(x, z, true);
-                    level.setChunkForced(x, beyond, false);
+                    Awake.hold(level, x, z, true);
+                    Awake.hold(level, x, beyond, false);
                 }).thenWaitUntil(() -> helper.assertTrue(level.isPositionEntityTicking(at) && level.isLoaded(at.north(16)), what + "all must be back")).thenExecute(() -> {
                     ModuleFootEntity now = (ModuleFootEntity) level.getBlockEntity(at);
                     helper.assertTrue(both == (now != foot[0]), what + "the foot must be " + (both ? "a new one" : "the same"));

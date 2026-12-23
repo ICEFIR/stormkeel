@@ -59,6 +59,7 @@ public final class StillWaterGameTests {
 
     /** A basin of stone with a pond of three by three in it, every block with a look of its own; the pond by place. */
     private static Map<BlockPos, BlockState> basin(GameTestHelper helper, BlockPos corner) {
+        Awake.land(helper, helper.absolutePos(corner), 12);
         Map<BlockPos, BlockState> water = new HashMap<>();
         for (BlockPos at : BlockPos.betweenClosed(corner, corner.offset(4, 1, 4))) {
             BlockPos in = at.subtract(corner);
@@ -260,7 +261,7 @@ public final class StillWaterGameTests {
     @GameTest(template = "empty", batch = "still_water_ship", timeoutTicks = 200)
     public static void aPondStaysAboardAShipWithAHole(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
-        BlockPos dock = helper.absolutePos(new BlockPos(0, 40, 0));
+        BlockPos dock = SubLevelGameTests.dock(helper);
         BlockState stone = Blocks.STONE.defaultBlockState();
         List<BlockState> row = List.of(stone, pond(Look.BRIGHT, Direction.Axis.X), pond(Look.FAINT, Direction.Axis.Z), stone);
         Map<BlockPos, BlockState> ship = new HashMap<>();

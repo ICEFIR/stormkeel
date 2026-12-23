@@ -1,5 +1,6 @@
 package dev.projectneutron.ships;
 
+import dev.projectneutron.neutron.gametest.Awake;
 import java.util.List;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
@@ -64,12 +65,7 @@ public final class ShipEntityGameTests {
     private static ServerShip deck(GameTestHelper helper, ServerShip ship) {
         ServerLevel world = helper.getLevel();
         BlockPos at = BlockPos.containing(ship.pose().position());
-        for (int x = -1; x <= LAND; x++) {
-            for (int z = -2; z <= 3; z++) { // Room for what goes overboard: outside, it would hang still in the air.
-                world.setChunkForced((at.getX() >> 4) + x, (at.getZ() >> 4) + z, true);
-                world.getChunk((at.getX() >> 4) + x, (at.getZ() >> 4) + z);
-            }
-        }
+        Awake.land(helper, at.offset(-16, 0, -32), at.offset(16 * LAND, 0, 48));   // room for what goes overboard: outside, it would hang still in the air
         for (int x = 0; x < 16; x++) {
             for (int z = 0; z < 16; z++) {
                 ship.host.setBlockAndUpdate(ship.at(x, 0, z), Blocks.SMOOTH_STONE.defaultBlockState());
