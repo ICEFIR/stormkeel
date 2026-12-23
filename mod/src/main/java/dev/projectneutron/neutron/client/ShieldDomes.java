@@ -15,6 +15,7 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
+import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 
@@ -23,8 +24,7 @@ import java.util.Map;
 
 /** The shields this client knows, and where they are drawn. Only the client's main thread uses this. */
 final class ShieldDomes {
-    private static final double SEEN_FROM = 256.0;
-    /** From here on it is drawn with a quarter of the tiles. */
+    /** From here on it is drawn with fewer pieces. */
     private static final double FAR = 96.0;
     private static final long START = System.nanoTime();
 
@@ -73,7 +73,6 @@ final class ShieldDomes {
                 SHOWN.put(dome.id(), new Shown(dome, new ShieldLook(dome.id(), dome.step(), !payload.reset(), now)));
             } else {
                 shown.dome = dome;
-                shown.look.strength(dome.step(), now);
             }
         }
         for (NeutronShieldsPayload.Hit hit : payload.hits()) {
@@ -81,6 +80,9 @@ final class ShieldDomes {
             if (shown != null) {
                 shown.look.hit(new Vector3f(hit.x(), hit.y(), hit.z()), now);
             }
+        }
+        for (Dome dome : payload.placed()) { // after the hits, as it fails from the last one on
+            SHOWN.get(dome.id()).look.strength(dome.step(), now);
         }
         for (NeutronShieldsPayload.Strength told : payload.told()) {
             Shown shown = SHOWN.get(told.id());
@@ -109,7 +111,7 @@ final class ShieldDomes {
             Dome dome = shown.dome;
             Vec3 middle = inWorld(level, dome, 0, 0, 0);
             double reach = 1.2 * dome.radius(); // its tiles drop when it fails
-            if (middle == null || !middle.closerThan(eye, SEEN_FROM) || !event.getFrustum().isVisible(AABB.ofSize(middle, 2.0 * reach, 2.0 * reach, 2.0 * reach))) {
+            if (middle == null || !middle.closerThan(eye, NeutronShieldsPayload.SEEN_FROM + dome.radius()) || !event.getFrustum().isVisible(AABB.ofSize(middle, 2.0 * reach, 2.0 * reach, 2.0 * reach))) {
                 continue;
             }
             Vec3 x = inWorld(level, dome, 1, 0, 0);
@@ -122,8 +124,9 @@ final class ShieldDomes {
         buffers.endBatch(Paint.LIGHT);
     }
 
-    private static Vec3 inWorld(ClientLevel level, Dome dome, int x, int y, int z) {
-        return SubLevelAdapter.toWorldPos(level, dome.subLevelId(), new Vec3(dome.x() + x, dome.y() + y, dome.z() + z));
+    /** So many blocks from the middle of the shield, along the axes of its ship. */
+    static @Nullable Vec3 inWorld(@Nullable ClientLevel level, Dome dome, int x, int y, int z) {
+        return SubLevelAdapter.toWorldPos(level, dome.subLevelId(), dome.middle().add(x, y, z));
     }
 
     /** @param x how the first axis of its ship lies in the world; `y` and `z` the others */
@@ -138,12 +141,13 @@ final class ShieldDomes {
             (float) away.x, (float) away.y, (float) away.z, 1.0f));
         Vector3f from = new Vector3f((float) -away.dot(x), (float) -away.dot(y), (float) -away.dot(z)).div(radius);
         int tiles = Math.max(6, Math.min(24, Math.round(1.3f * radius)));
-        int along = away.lengthSqr() > FAR * FAR ? Math.max(5, tiles / 2) : tiles;
+        boolean far = away.lengthSqr() > FAR * FAR;
         look.draw((a, b, c, d, red, green, blue, alpha) -> {
-            for (Vector3f corner : new Vector3f[] {a, b, c, d}) {
-                out.addVertex(toCamera, corner.x, corner.y, corner.z).setColor(red, green, blue, alpha);
-            }
-        }, from, ShieldShape.of(dome.people(), along), rest, color(dome.shieldType()), now);
+            out.addVertex(toCamera, a.x, a.y, a.z).setColor(red, green, blue, alpha);
+            out.addVertex(toCamera, b.x, b.y, b.z).setColor(red, green, blue, alpha);
+            out.addVertex(toCamera, c.x, c.y, c.z).setColor(red, green, blue, alpha);
+            out.addVertex(toCamera, d.x, d.y, d.z).setColor(red, green, blue, alpha);
+        }, from, ShieldShape.of(dome.people(), far ? Math.max(5, tiles / 2) : tiles, far), rest, color(dome.shieldType()), now);
     }
 
     private static float[] color(int shieldType) {

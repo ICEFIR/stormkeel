@@ -598,7 +598,7 @@ public final class SubLevelGameTests {
         helper.assertTrue(domes.size() == 1, "one ship shield must be tracked, got " + domes);
         NeutronShieldsPayload.Dome dome = domes.getFirst();
         assertNear(
-            helper, "shield dome", new Vec3(dome.x(), dome.y(), dome.z()), Vec3.atCenterOf(shield.localPos()), 1.0e-6
+            helper, "shield dome", dome.middle(), Vec3.atCenterOf(shield.localPos()), 1.0e-6
         );
 
         level.setBlock(plotPos, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);

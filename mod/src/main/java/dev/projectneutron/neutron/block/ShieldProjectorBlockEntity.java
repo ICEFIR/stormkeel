@@ -59,6 +59,7 @@ public final class ShieldProjectorBlockEntity extends KineticBlockEntity {
     public void setPeople(ShieldPeople maker) {
         people = maker;
         setChanged();
+        NeutronSimManager.getInstance().updateShield(this);
     }
 
     /** What the item in hand says becomes the block's, and the other way round. */

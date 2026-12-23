@@ -5,6 +5,7 @@ import org.jetbrains.annotations.Nullable;
 import org.joml.Vector3f;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -33,13 +34,16 @@ record ShieldShape(List<Plate> plates, float tile, float rim, float edge, float 
 
     private static final Map<Integer, ShieldShape> MADE = new HashMap<>();
 
-    /** @param tiles how many tiles a plain one has along a quarter of its circle */
-    static ShieldShape of(ShieldPeople people, int tiles) {
-        return MADE.computeIfAbsent(people.ordinal() << 8 | (people == ShieldPeople.PLAIN ? tiles : 0), key -> switch (people) {
+    /**
+     * @param tiles how many tiles a plain one has along a quarter of its circle
+     * @param far   made of fewer pieces, for one that is small on the screen
+     */
+    static ShieldShape of(ShieldPeople people, int tiles, boolean far) {
+        return MADE.computeIfAbsent(people.ordinal() << 8 | (people == ShieldPeople.PLAIN ? tiles : far ? 1 : 0), key -> switch (people) {
             case PLAIN -> plain(tiles);
-            case FAE -> petals();
-            case HUMAN -> rings();
-            case DWARF -> wall();
+            case FAE -> petals(far);
+            case HUMAN -> rings(far);
+            case DWARF -> wall(far);
         });
     }
 
@@ -57,7 +61,7 @@ record ShieldShape(List<Plate> plates, float tile, float rim, float edge, float 
             for (int i = 0; i < perSide; i++) {
                 for (int j = 0; j < perSide; j++) {
                     Vector3f[] c = {onBall(s, i, j, perSide), onBall(s, i + 1, j, perSide), onBall(s, i + 1, j + 1, perSide), onBall(s, i, j + 1, perSide)};
-                    all.plate(new String[] {"."}, 1, (u, v) -> {
+                    all.plate(new String[] {"."}, 1, 1, (u, v) -> {
                         float a = 0.03f + 0.94f * u;
                         return new Vector3f(c[0]).lerp(c[1], a).lerp(new Vector3f(c[3]).lerp(c[2], a), 0.03f + 0.94f * v).mul(radius);
                     });
@@ -82,7 +86,7 @@ record ShieldShape(List<Plate> plates, float tile, float rim, float edge, float 
 
     // --- Fae: eight petals of glass above and eight below, closed like a bud ---
 
-    private static ShieldShape petals() {
+    private static ShieldShape petals(boolean far) {
         Builder all = new Builder();
         int wide = 13;
         int tall = 15;
@@ -99,7 +103,7 @@ record ShieldShape(List<Plate> plates, float tile, float rim, float edge, float 
             boolean above = i < 8;
             double lon = Math.PI / 4 * (i % 8 + (above ? 0 : 0.5));
             double out = i % 2 == 0 ? 1.0 : 0.965; // each second one lies under its neighbours
-            all.plate(rows, 2, (u, v) -> {
+            all.plate(rows, far ? 6 : 2, far ? 2 : 1, (u, v) -> {
                 double side = (u - 0.5) * Math.PI / 4 * 1.08;
                 double lat = Math.toRadians(-3 + 88 * v);
                 return above ? place(lon + side, lat, out) : place(lon - side, -lat, out);
@@ -111,10 +115,10 @@ record ShieldShape(List<Plate> plates, float tile, float rim, float edge, float 
 
     // --- Humans: three brass rings of an old astrolabe that turn inside each other. The ball between them shows only where it is hit. ---
 
-    private static ShieldShape rings() {
+    private static ShieldShape rings(boolean far) {
         Builder all = new Builder();
-        ball(all, 10, 0.99f);
-        int pieces = 48;
+        ball(all, far ? 5 : 10, 0.99f);
+        int pieces = far ? 24 : 48;
         Vector3f[] axes = {new Vector3f(0.12f, 1, 0.05f).normalize(), new Vector3f(1, 0.3f, 0.35f).normalize(), new Vector3f(-0.45f, 0.35f, 1).normalize()};
         for (int ring = 0; ring < axes.length; ring++) {
             // It turns round a line through the ring, so that one sees it turn.
@@ -132,7 +136,7 @@ record ShieldShape(List<Plate> plates, float tile, float rim, float edge, float 
                     (u, v) -> onRing(one, two, across, from + 2 * Math.PI / pieces * u, inner + (outer - inner) * v, half),
                     (u, v) -> onRing(one, two, across, from + 2 * Math.PI / pieces * u, inner + (outer - inner) * v, -half)};
                 for (int side = 0; side < sides.length; side++) {
-                    all.plate(side == 0 && i % 6 == 0 ? new String[] {"#", "R", "#"} : new String[] {"#"}, 1, one, ring == 1 ? -1 : 1, sides[side]);
+                    all.plate(side == 0 && i % (pieces / 8) == 0 ? new String[] {"#", "R", "#"} : new String[] {"#"}, 1, 1, one, ring == 1 ? -1 : 1, sides[side]);
                 }
             }
         }
@@ -146,7 +150,7 @@ record ShieldShape(List<Plate> plates, float tile, float rim, float edge, float 
 
     // --- Dwarves: eight tall shields that overlap, with a lid of six above and below, a rune on each ---
 
-    private static ShieldShape wall() {
+    private static ShieldShape wall(boolean far) {
         Builder all = new Builder();
         boolean[][] in = new boolean[18][13];
         for (int y = 0; y < 18; y++) {
@@ -160,7 +164,7 @@ record ShieldShape(List<Plate> plates, float tile, float rim, float edge, float 
             double lon = Math.PI / 4 * i;
             Vector3f way = place(lon, 0, i % 2 == 0 ? 0.97 : 0.92);
             Vector3f side = place(lon + Math.PI / 2, 0, 0.44);
-            all.plate(rows, 4, (u, v) -> new Vector3f(side).mul(2 * u - 1).add(way).mul(1 - 0.05f * Math.abs(v - 0.6f)).add(0, -0.78f + 1.3f * v, 0));
+            all.plate(rows, far ? 6 : 4, far ? 4 : 1, (u, v) -> new Vector3f(side).mul(2 * u - 1).add(way).mul(1 - 0.05f * Math.abs(v - 0.6f)).add(0, -0.78f + 1.3f * v, 0));
         }
         boolean[][] lid = new boolean[9][11];
         for (int y = 0; y < 9; y++) {
@@ -172,7 +176,7 @@ record ShieldShape(List<Plate> plates, float tile, float rim, float edge, float 
         for (int i = 0; i < 12; i++) {
             int up = i < 6 ? 1 : -1;
             double lon = Math.PI / 3 * (i % 6 + 0.25);
-            all.plate(rows, 4, (u, v) -> {
+            all.plate(rows, far ? 6 : 4, far ? 4 : 1, (u, v) -> {
                 double out = 0.84 - 0.5 * v;
                 return place(lon + up * Math.PI / 2, 0, out * 0.52).mul(2 * u - 1).add(place(lon, 0, out)).add(0, up * (0.6f + 0.36f * v), 0);
             });
@@ -219,25 +223,31 @@ record ShieldShape(List<Plate> plates, float tile, float rim, float edge, float 
         final List<Plate> plates = new ArrayList<>();
         private int patches;
 
-        void plate(String[] rows, int longest, Surface surface) {
-            plate(rows, longest, null, 1, surface);
+        void plate(String[] rows, int longest, int tallest, Surface surface) {
+            plate(rows, longest, tallest, null, 1, surface);
         }
 
-        /** Equal pixels side by side become one piece, up to `longest` of them. */
-        void plate(String[] rows, int longest, @Nullable Vector3f axis, int way, Surface surface) {
+        /** Equal pixels side by side become one piece, up to `longest` of them, and the same piece in the rows below too, up to `tallest` rows. */
+        void plate(String[] rows, int longest, int tallest, @Nullable Vector3f axis, int way, Surface surface) {
             List<Patch> made = new ArrayList<>();
             Vector3f sum = new Vector3f();
+            boolean[][] taken = new boolean[rows.length][rows[0].length()];
             for (int row = 0; row < rows.length; row++) {
                 String line = rows[row];
-                float low = 1 - (row + 1f) / rows.length;
                 float high = 1 - (float) row / rows.length;
                 for (int from = 0; from < line.length(); ) {
                     char what = line.charAt(from);
                     int to = from + 1;
-                    while (to < line.length() && line.charAt(to) == what && to - from < longest) {
+                    while (to < line.length() && line.charAt(to) == what && taken[row][to] == taken[row][from] && to - from < longest) {
                         to++;
                     }
-                    if (what != ' ') {
+                    if (what != ' ' && !taken[row][from]) {
+                        int below = row + 1;
+                        while (below < rows.length && below - row < tallest && isFree(rows[below], taken[below], from, to, what)) {
+                            Arrays.fill(taken[below], from, to, true);
+                            below++;
+                        }
+                        float low = 1 - (float) below / rows.length;
                         float u = (float) from / line.length();
                         float w = (float) to / line.length();
                         Vector3f[] corners = {surface.at(u, low), surface.at(w, low), surface.at(w, high), surface.at(u, high)};
@@ -254,6 +264,15 @@ record ShieldShape(List<Plate> plates, float tile, float rim, float edge, float 
                 }
             }
             plates.add(new Plate(sum.normalize(), axis, way, List.copyOf(made)));
+        }
+
+        private static boolean isFree(String line, boolean[] taken, int from, int to, char what) {
+            for (int x = from; x < to; x++) {
+                if (line.charAt(x) != what || taken[x]) {
+                    return false;
+                }
+            }
+            return true;
         }
     }
 }

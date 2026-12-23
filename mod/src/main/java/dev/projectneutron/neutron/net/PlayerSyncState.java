@@ -2,6 +2,7 @@ package dev.projectneutron.neutron.net;
 
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -20,6 +21,11 @@ public final class PlayerSyncState {
     /** Share of the tick budget for ship ids, so a crowded harbour cannot hold back combat events. */
     public static final int SHIP_ID_BYTES_PER_TICK = 1024;
 
+    /** After so many blocks a player may see other shields. */
+    private static final double SHIELDS_STEP = 8.0;
+    /** Shields on the ground are told so far off that none comes into sight before the next look. */
+    public static final double SHIELDS_TOLD = NeutronShieldsPayload.SEEN_FROM + 4.0 * SHIELDS_STEP;
+
     private final Set<Long> knownShips = new LinkedHashSet<>();
     private int remainingBytes;
     private boolean snapshotStale = true;
@@ -27,6 +33,8 @@ public final class PlayerSyncState {
     private final ShieldSync shields = new ShieldSync();
     private boolean shieldsStale = true;
     private ResourceKey<Level> shieldDimension;
+    /** Where the player was when they were last told which shields are around. */
+    private Vec3 shieldsFrom = Vec3.ZERO;
     private List<NeutronBattleSnapshotPayload.DrydockHoloDto> sentHolos = List.of();
 
     public void beginTick(int budgetBytes) {
@@ -120,9 +128,14 @@ public final class PlayerSyncState {
         return shields;
     }
 
-    /** Whether the player may see other shields than before: other ships, or another dimension. Asks once. */
-    public boolean needsShields(ResourceKey<Level> current) {
-        if (current != shieldDimension) {
+    /** Whether the player may see other shields than before: other ships, another place or dimension. Asks once. */
+    public boolean needsShields(ResourceKey<Level> current, Vec3 from) {
+        double moved = from.distanceToSqr(shieldsFrom);
+        if (moved >= SHIELDS_STEP * SHIELDS_STEP) {
+            shieldsStale = true;
+        }
+        // Whoever comes from far off, as from another dimension, does not see the shields rise that were there before.
+        if (current != shieldDimension || moved > SHIELDS_TOLD * SHIELDS_TOLD) {
             if (shieldDimension != null) {
                 shields.forgetAll();
             }
@@ -131,6 +144,9 @@ public final class PlayerSyncState {
         }
         boolean stale = shieldsStale;
         shieldsStale = false;
+        if (stale) {
+            shieldsFrom = from;
+        }
         return stale;
     }
 

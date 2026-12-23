@@ -566,26 +566,29 @@ public final class NeutronSimManager {
                 PacketDistributor.sendToPlayer(player, snapshot);
             }
         }
-        syncShields(player, sync, dimension);
+        NeutronShieldsPayload shieldNews = shieldNews(sync, dimension, player.getEyePosition());
+        if (shieldNews != null) {
+            sync.spend(shieldNews.wireBytes());
+            PacketDistributor.sendToPlayer(player, shieldNews);
+        }
     }
 
-    /** Breaks first, the rest as far as this tick's bytes go. A quarter stays free for sounds and sparks. */
-    private void syncShields(ServerPlayer player, PlayerSyncState sync, ResourceKey<Level> dimension) {
+    /**
+     * What a player who looks from there has to be told about shields now, or null. Breaks first, the rest as far as this tick's
+     * bytes go. A quarter stays free for sounds and sparks.
+     */
+    public @Nullable NeutronShieldsPayload shieldNews(PlayerSyncState sync, ResourceKey<Level> dimension, Vec3 eye) {
         ShieldSync told = sync.shields();
-        if (sync.needsShields(dimension) || shields.isStale(dimension)) {
-            told.see(shields.domes(dimension, sync::knows));
+        if (sync.needsShields(dimension, eye) || shields.isStale(dimension)) {
+            told.see(shields.domes(dimension, sync::knows, eye));
         }
-        shields.eachNews(dimension, told::changed, told::hit);
-        NeutronShieldsPayload next = told.next(sync.remainingBytes() * 3 / 4, shields::dome);
-        if (next != null) {
-            sync.spend(next.wireBytes());
-            PacketDistributor.sendToPlayer(player, next);
-        }
+        shields.eachNews(dimension, eye, told::changed, told::hit);
+        return told.next(sync.remainingBytes() * 3 / 4, shields::dome);
     }
 
-    /** Raised shields in a dimension, on terrain and on the ships that pass the filter. */
+    /** Raised shields in a dimension, on terrain and on the ships that pass the filter, however far off. */
     public List<NeutronShieldsPayload.Dome> shieldDomes(ResourceKey<Level> dimension, LongPredicate visibleShips) {
-        return shields.domes(dimension, visibleShips);
+        return shields.domes(dimension, visibleShips, null);
     }
 
     private static void sendShipIds(ServerPlayer player, NeutronShipIdsPayload payload) {

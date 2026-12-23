@@ -11,6 +11,7 @@ import dev.projectneutron.neutron.block.NeutronBlocks;
 import dev.projectneutron.neutron.block.ShieldProjectorBlockEntity;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import dev.projectneutron.neutron.net.NeutronShieldsPayload;
+import dev.projectneutron.neutron.net.PlayerSyncState;
 import dev.projectneutron.neutron.sim.ExplosionMeter;
 import dev.projectneutron.neutron.sim.NeutronSimManager;
 import dev.projectneutron.neutron.sim.ShieldTuning;
@@ -99,6 +100,55 @@ public final class ShieldGameTests {
             .filter(made -> made.is(NeutronItems.SHIELD_PROJECTOR.get())).map(made -> made.getOrDefault(NeutronItems.SHIELD_PEOPLE, ShieldPeople.PLAIN)).distinct().count();
         helper.assertTrue(recipes == ShieldPeople.values().length, "each people needs a recipe, there are " + recipes);
         helper.succeed();
+    }
+
+    /** Two players far apart are told of the shield near them only, and of others when they move, though no projector changes. */
+    @GameTest(template = "empty", batch = "shield_told", timeoutTicks = ROOM)
+    public static void playersAreToldOfShieldsAndHitsNearThem(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos west = helper.absolutePos(new BlockPos(0, 60, 0));
+        BlockPos east = west.east(40);
+        NeutronSimManager manager = NeutronSimManager.getInstance();
+        PlayerSyncState one = new PlayerSyncState();
+        PlayerSyncState two = new PlayerSyncState();
+        // One stands so far west that only the western shield is near enough, the other as far east.
+        Vec3 farWest = Vec3.atCenterOf(west.above()).add(-280.0, 0.0, 0.0);
+        Vec3 farEast = Vec3.atCenterOf(east.above()).add(280.0, 0.0, 0.0);
+        Vec3 between = Vec3.atCenterOf(west.above()).add(14.0, 0.0, 0.0);
+        ticking(helper, west, 64).thenExecute(() -> {
+            powered(level, west, BALANCED, 1.0f, FULL_SPEED);
+            powered(level, east, BALANCED, 1.0f, FULL_SPEED);
+        }).thenExecuteAfter(2, () -> {
+            helper.assertTrue(told(manager, one, level, farWest).placed().stream().map(NeutronShieldsPayload.Dome::block).filter(List.of(west.above(), east.above())::contains).toList()
+                .equals(List.of(west.above())), "who stands far west must be told of the western shield only");
+            helper.assertTrue(told(manager, two, level, farEast).placed().stream().map(NeutronShieldsPayload.Dome::block).filter(List.of(west.above(), east.above())::contains).toList()
+                .equals(List.of(east.above())), "who stands far east must be told of the eastern shield only");
+            NeutronShieldsPayload crossed = told(manager, one, level, farEast);
+            helper.assertTrue(crossed.reset() && crossed.placed().stream().anyMatch(dome -> dome.block().equals(east.above())), "who jumps far begins anew: " + crossed);
+            NeutronShieldsPayload entered = told(manager, one, level, farEast.add(-30.0, 0.0, 0.0));
+            helper.assertTrue(!entered.reset() && entered.placed().stream().anyMatch(dome -> dome.block().equals(west.above())), "who comes nearer must be told of the western shield: " + entered);
+            NeutronShieldsPayload left = told(manager, one, level, farEast);
+            helper.assertTrue(left.gone().size() == entered.placed().size(), "who goes away must be told that it is gone: " + left);
+
+            told(manager, one, level, between);
+            told(manager, two, level, between.add(12.0, 0.0, 0.0));
+            // The far one first, so that the order in which they were hit does not help.
+            for (BlockPos hit : List.of(east, west)) {
+                Vec3 at = Vec3.atCenterOf(hit.above()).add(0.0, 0.0, 10.0);
+                level.explode(null, at.x, at.y, at.z, 2.0f, Level.ExplosionInteraction.NONE);
+            }
+            List<Integer> nearWest = told(manager, one, level, between).hits().stream().map(NeutronShieldsPayload.Hit::id).toList();
+            List<Integer> nearEast = told(manager, two, level, between.add(12.0, 0.0, 0.0)).hits().stream().map(NeutronShieldsPayload.Hit::id).toList();
+            helper.assertTrue(nearWest.size() == 2 && nearEast.equals(nearWest.reversed()), "each is told first of the hit near them: " + nearWest + " and " + nearEast);
+            clear(level, west);
+            clear(level, east);
+        }).thenSucceed();
+    }
+
+    private static NeutronShieldsPayload told(NeutronSimManager manager, PlayerSyncState player, ServerLevel level, Vec3 eye) {
+        player.beginTick(1 << 20);
+        NeutronShieldsPayload news = manager.shieldNews(player, level.dimension(), eye);
+        return news == null ? new NeutronShieldsPayload(false, List.of(), List.of(), List.of(), List.of()) : news;
     }
 
     @GameTest(template = "empty", batch = "shield_arrows", timeoutTicks = ROOM)

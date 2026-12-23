@@ -26,6 +26,7 @@ class ShieldLookTest {
     }
 
     private static float daylight = 1;
+    private static boolean far;
 
     private static Seen see(ShieldLook look, Vector3f eye, float now) {
         return see(look, eye, now, ShieldPeople.PLAIN);
@@ -46,7 +47,7 @@ class ShieldLookTest {
             seen.brightest = Math.max(seen.brightest, alpha);
             seen.lightLeft += a.x < 0 ? alpha : 0;
             seen.lightBelow += a.y < 0 ? alpha : 0;
-        }, eye, ShieldShape.of(people, 10), daylight, new float[] {0.2f, 0.9f, 1f}, now);
+        }, eye, ShieldShape.of(people, 10, far), daylight, new float[] {0.2f, 0.9f, 1f}, now);
         return seen;
     }
 
@@ -128,6 +129,32 @@ class ShieldLookTest {
         look.strength(BROKEN, 3); // it is down already
         assertEquals(0, see(look, OUTSIDE, 3.1f).pieces);
         assertFalse(see(new ShieldLook(3, 0, true, 0), OUTSIDE, 1).pieces > 0);
+    }
+
+    /** A hundred far shields may be hit at once, and each piece asks each hit. */
+    @Test
+    void aFarOneHasFewerPiecesAndLooksTheSame() {
+        for (ShieldPeople people : new ShieldPeople[] {ShieldPeople.FAE, ShieldPeople.HUMAN, ShieldPeople.DWARF}) {
+            int near = pieces(ShieldShape.of(people, 10, false));
+            int less = pieces(ShieldShape.of(people, 10, true));
+            assertTrue(less < 0.62 * near && less > 100, people + ": " + less + " of " + near);
+            assertEquals(area(ShieldShape.of(people, 10, false)), area(ShieldShape.of(people, 10, true)), 0.02 * area(ShieldShape.of(people, 10, false)), people + " must have no holes and no piece twice");
+        }
+        far = true;
+        try {
+            everyPeopleIsQuietAtRestAndShowsItsPatternAtAHit();
+        } finally {
+            far = false;
+        }
+    }
+
+    private static double area(ShieldShape shape) {
+        return shape.plates().stream().flatMap(plate -> plate.patches().stream()).map(ShieldShape.Patch::corners)
+            .mapToDouble(c -> 0.5 * new Vector3f(c[2]).sub(c[0]).cross(new Vector3f(c[3]).sub(c[1])).length()).sum();
+    }
+
+    private static int pieces(ShieldShape shape) {
+        return shape.plates().stream().mapToInt(plate -> plate.patches().size()).sum();
     }
 
     /** Loud only where it is hit, whatever it is made of. */

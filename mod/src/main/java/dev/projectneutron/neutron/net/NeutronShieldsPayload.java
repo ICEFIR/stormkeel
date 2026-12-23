@@ -2,6 +2,7 @@ package dev.projectneutron.neutron.net;
 
 import dev.projectneutron.neutron.NeutronMod;
 import dev.projectneutron.neutron.block.ShieldPeople;
+import net.minecraft.core.BlockPos;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
@@ -37,9 +38,17 @@ public record NeutronShieldsPayload(boolean reset, List<Integer> gone, List<Dome
     /** More hits than this in one tick nobody can tell apart. */
     public static final int MAX_HITS = 64;
 
-    public record Dome(int id, long subLevelId, float x, float y, float z, float radius, int shieldType, ShieldPeople people, int step) {
+    /** From farther away nobody sees a shield. */
+    public static final double SEEN_FROM = 256.0;
+
+    /** @param block its projector, along the axes of its ship. In whole numbers, as a float cannot tell halves apart far from the origin. */
+    public record Dome(int id, long subLevelId, BlockPos block, float radius, int shieldType, ShieldPeople people, int step) {
+        public Vec3 middle() {
+            return Vec3.atCenterOf(block);
+        }
+
         public Dome withStep(int newStep) {
-            return new Dome(id, subLevelId, x, y, z, radius, shieldType, people, newStep);
+            return new Dome(id, subLevelId, block, radius, shieldType, people, newStep);
         }
     }
 
@@ -82,9 +91,9 @@ public record NeutronShieldsPayload(boolean reset, List<Integer> gone, List<Dome
         for (Dome d : payload.placed) {
             buf.writeInt(d.id);
             buf.writeLong(d.subLevelId);
-            buf.writeFloat(d.x);
-            buf.writeFloat(d.y);
-            buf.writeFloat(d.z);
+            buf.writeInt(d.block.getX());
+            buf.writeInt(d.block.getY());
+            buf.writeInt(d.block.getZ());
             buf.writeFloat(d.radius);
             buf.writeByte(d.shieldType | d.people.ordinal() << 4);
             buf.writeByte(d.step);
@@ -115,12 +124,10 @@ public record NeutronShieldsPayload(boolean reset, List<Integer> gone, List<Dome
         for (int i = 0; i < count; i++) {
             int id = buf.readInt();
             long subLevelId = buf.readLong();
-            float x = sound(buf.readFloat(), -1e8f, 1e8f);
-            float y = sound(buf.readFloat(), -1e8f, 1e8f);
-            float z = sound(buf.readFloat(), -1e8f, 1e8f);
+            BlockPos block = new BlockPos(buf.readInt(), buf.readInt(), buf.readInt());
             float radius = sound(buf.readFloat(), 1.0f, 64.0f);
             int kind = buf.readUnsignedByte();
-            placed.add(new Dome(id, subLevelId, x, y, z, radius, Math.min(4, kind & 15), ShieldPeople.of(kind >> 4), soundStep(buf.readUnsignedByte())));
+            placed.add(new Dome(id, subLevelId, block, radius, Math.min(4, kind & 15), ShieldPeople.of(kind >> 4), soundStep(buf.readUnsignedByte())));
         }
         count = count(buf);
         List<Strength> told = new ArrayList<>(count);

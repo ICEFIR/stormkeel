@@ -2,6 +2,8 @@ package dev.projectneutron.neutron.net;
 
 import io.netty.buffer.Unpooled;
 import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.Test;
 
 import java.util.HashMap;
@@ -50,6 +52,18 @@ class PlayerSyncStateTest {
             receive(payload);
         }
         throw new AssertionError("client never caught up");
+    }
+
+    @Test
+    void whoMovesIsToldWhichShieldsAreAroundNow() {
+        PlayerSyncState sync = new PlayerSyncState();
+        Vec3 home = new Vec3(20_000_000.5, 70, 0);
+        assertTrue(sync.needsShields(Level.OVERWORLD, home));
+        assertFalse(sync.needsShields(Level.OVERWORLD, home));
+        assertFalse(sync.needsShields(Level.OVERWORLD, home.add(7.9, 0, 0)));
+        assertTrue(sync.needsShields(Level.OVERWORLD, home.add(8, 0, 0)));
+        assertFalse(sync.needsShields(Level.OVERWORLD, home.add(15.9, 0, 0)), "it counts from the last look");
+        assertTrue(sync.needsShields(Level.NETHER, home.add(15.9, 0, 0)));
     }
 
     @Test

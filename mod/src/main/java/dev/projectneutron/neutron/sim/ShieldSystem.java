@@ -1,6 +1,7 @@
 package dev.projectneutron.neutron.sim;
 
 import dev.projectneutron.neutron.NeutronMod;
+import dev.projectneutron.neutron.block.ShieldPeople;
 import dev.projectneutron.neutron.block.ShieldProjectorBlockEntity;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import dev.projectneutron.neutron.mixin.AbstractArrowAccessor;
@@ -9,6 +10,7 @@ import dev.projectneutron.neutron.mixin.ProjectileAccessor;
 import dev.projectneutron.neutron.net.NeutronShieldsPayload;
 import dev.projectneutron.neutron.net.NeutronShieldsPayload.Dome;
 import dev.projectneutron.neutron.net.NeutronShieldsPayload.Hit;
+import dev.projectneutron.neutron.net.PlayerSyncState;
 import dev.projectneutron.neutron.net.NeutronSimEventsPayload.AudioCueDto;
 import dev.projectneutron.neutron.net.NeutronSimEventsPayload.VfxCueDto;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
@@ -46,10 +48,10 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 import java.util.function.LongPredicate;
 import java.util.function.LongSupplier;
+import java.util.function.ObjDoubleConsumer;
 
 /**
  * The game's side of shields: which projectors are loaded, what they are fed, and what flies at them. Rust decides
@@ -118,6 +120,7 @@ final class ShieldSystem {
         /** What Rust knows of it. */
         boolean placed;
         int type = -1;
+        ShieldPeople people = ShieldPeople.PLAIN;
         float power = Float.NaN;
         int step;
         boolean refused;
@@ -128,6 +131,8 @@ final class ShieldSystem {
         Vec3 hitAt = Vec3.ZERO;
         /** All hits since the last sync, for the eye. */
         final List<Hit> hits = new ArrayList<>();
+        /** Where in the world its middle was when somebody first asked since the last sync. */
+        @Nullable Vec3 middleInWorld;
 
         Shield(int id, ShieldProjectorBlockEntity projector, BlockPos block, Space space) {
             this.id = id;
@@ -458,8 +463,9 @@ final class ShieldSystem {
         } else if (shield.type != type) {
             out.tune(shield.id, type);
         }
-        if (shield.type != type) {
+        if (shield.type != type || shield.people != projector.people()) {
             shield.type = type;
+            shield.people = projector.people();
             stale.add(shield.space.level.dimension());
         }
         float power = projector.power();
@@ -558,10 +564,12 @@ final class ShieldSystem {
         return stale.contains(dimension);
     }
 
-    List<Dome> domes(ResourceKey<Level> dimension, LongPredicate visibleShips) {
+    /** @param eye leaves out what is on the ground too far from here; null: takes all. Ships come and go for a player as they track them. */
+    List<Dome> domes(ResourceKey<Level> dimension, LongPredicate visibleShips, @Nullable Vec3 eye) {
         List<Dome> domes = new ArrayList<>();
         for (Shield s : shields.values()) {
-            if (s.space.level.dimension() == dimension && visibleShips.test(s.space.shipId) && dome(s) instanceof Dome dome) {
+            boolean near = eye == null || s.space.isShip() || s.center.closerThan(eye, PlayerSyncState.SHIELDS_TOLD + tuning.radius());
+            if (near && s.space.level.dimension() == dimension && visibleShips.test(s.space.shipId) && dome(s) instanceof Dome dome) {
                 domes.add(dome);
             }
         }
@@ -576,18 +584,28 @@ final class ShieldSystem {
     private @Nullable Dome dome(Shield s) {
         ShieldProjectorBlockEntity p = s.projector;
         return !p.isActive() || waiting.contains(s) ? null : new Dome(
-            s.id, s.space.shipId, (float) s.center.x, (float) s.center.y, (float) s.center.z, tuning.radius(), p.shieldType(), p.people(), s.placed ? s.step : p.strengthStep()
+            s.id, s.space.shipId, s.block, tuning.radius(), p.shieldType(), p.people(), s.placed ? s.step : p.strengthStep()
         );
     }
 
-    /** Each shield that looks different since the last sync, once, and where it was hit. */
-    void eachNews(ResourceKey<Level> dimension, IntConsumer tell, Consumer<Hit> tellHit) {
+    /** Each shield that looks different since the last sync, once, and where it was hit, with how far that shield is from the eye: below 0 inside. */
+    void eachNews(ResourceKey<Level> dimension, Vec3 eye, IntConsumer tell, ObjDoubleConsumer<Hit> tellHit) {
         for (Shield shield : news) {
             if (shield.space.level.dimension() == dimension) {
                 tell.accept(shield.id);
-                shield.hits.forEach(tellHit);
+                if (!shield.hits.isEmpty() && middleInWorld(shield) instanceof Vec3 middle) {
+                    double away = middle.distanceTo(eye) - tuning.radius();
+                    shield.hits.forEach(hit -> tellHit.accept(hit, away));
+                }
             }
         }
+    }
+
+    private static @Nullable Vec3 middleInWorld(Shield shield) {
+        if (shield.middleInWorld == null) {
+            shield.middleInWorld = SubLevelAdapter.toWorldPos(shield.space.level, shield.space.shipId, shield.center);
+        }
+        return shield.middleInWorld;
     }
 
     /** One sound for each shield that was hit since the last sync, and sparks where something bounced. */
@@ -618,6 +636,7 @@ final class ShieldSystem {
             shield.projector.setChanged(); // once more, for all that came after a save within the tick
             shield.hit = false;
             shield.hits.clear();
+            shield.middleInWorld = null;
             shield.bounced = false;
             shield.broke = false;
         }
