@@ -251,7 +251,7 @@ public final class ShipShieldGameTests {
             helper.assertTrue(shut[0] != null, "there must be a shield");
             BlockPos.betweenClosed(there.offset(-12, -12, -12), there.offset(12, 12, 12)).forEach(block -> {
                 if (!level.getBlockState(block).isAir()) {
-                    helper.assertTrue(holds(shut[0], block, there.offset(0, 1, -3)), "shut, all of her must be inside, also " + block.subtract(there) + ": " + shut[0]);
+                    helper.assertTrue(holds(shut[0], block, there.above(3)), "shut, all of her must be inside, also " + block.subtract(there) + ": " + shut[0]);
                 }
             });
             power(level, there, true);

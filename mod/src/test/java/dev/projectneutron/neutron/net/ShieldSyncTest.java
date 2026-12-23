@@ -229,13 +229,13 @@ class ShieldSyncTest {
         assertThrows(IllegalArgumentException.class, () -> NeutronShieldsPayload.decode(hostile));
     }
 
-    /** The body of a ship's shield comes over as it was, and its size counts for how much fits. */
+    /** The body of a ship's shield comes over as it was, also one that looks like a ball, and its size counts for how much fits. */
     @Test
     void everyKindOfBodyArrives() {
         ShieldBody oval = new ShieldBody(new Vec3(12.5, -3.0, 0.5), new Vec3(187.0, 50.5, 99.5));
         ShieldBody other = new ShieldBody(new Vec3(1.0, 2.0, 3.0), new Vec3(86.0, 26.5, 39.0));
         List<Dome> domes = List.of(new Dome(1, 7L, BlockPos.ZERO, oval, 0, ShieldPeople.FAE, 32), new Dome(2, 8L, BlockPos.ZERO, other, 0, ShieldPeople.DWARF, 32), new Dome(3, 0L, BlockPos.ZERO, ShieldBody.ball(7.5), 0, ShieldPeople.PLAIN, 32),
-            new Dome(4, 9L, BlockPos.ZERO, ShieldBody.ball(90.0), 0, ShieldPeople.PLAIN, 32));
+            new Dome(4, 9L, BlockPos.ZERO, new ShieldBody(Vec3.ZERO, new Vec3(9, 9, 9)), 0, ShieldPeople.PLAIN, 32));
         NeutronShieldsPayload payload = new NeutronShieldsPayload(true, List.of(), domes, List.of(), List.of());
         FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
         NeutronShieldsPayload.encode(buf, payload);

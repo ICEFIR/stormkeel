@@ -55,7 +55,7 @@ public record NeutronShieldsPayload(boolean reset, List<Integer> gone, List<Dome
         }
 
         public int wireBytes() {
-            return DOME_BYTES + (isSmallBall(body) ? 4 : 24);
+            return DOME_BYTES + (body.isBall() ? 4 : 24);
         }
 
         public Dome withStep(int newStep) {
@@ -156,13 +156,8 @@ public record NeutronShieldsPayload(boolean reset, List<Integer> gone, List<Dome
         return new NeutronShieldsPayload(reset, gone, placed, told, hits);
     }
 
-    /** That of a block on the ground, which there may be thousands of. */
-    private static boolean isSmallBall(ShieldBody body) {
-        return body.isBall() && body.half().x <= MOST_BALL;
-    }
-
     private static void writeBody(FriendlyByteBuf buf, ShieldBody body) {
-        if (isSmallBall(body)) {
+        if (body.isBall()) { // that of a block on the ground, which there may be thousands of
             buf.writeBoolean(true);
             buf.writeFloat((float) body.half().x);
             return;

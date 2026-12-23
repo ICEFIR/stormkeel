@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Random;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ShieldFitTest {
@@ -71,6 +72,19 @@ class ShieldFitTest {
                 assertEquals(alongZ ? 0.0 : size[0] / 2.0, oval.middle().x, 1.0e-9);
             }
         }
+    }
+
+    /** Round a cube it is as long to every side, but it still belongs to the ship and turns with her. */
+    @Test
+    void theOvalOfACubeIsNoBall() {
+        List<int[]> cube = new ArrayList<>();
+        for (int i = 0; i < 25; i++) {
+            cube.add(new int[] {i / 5, i % 5, 0, 5});
+        }
+        ShieldBody oval = around(cube);
+        assertEquals(oval.half().x, oval.half().y, 1.0e-9);
+        assertEquals(oval.half().x, oval.half().z, 1.0e-9);
+        assertFalse(oval.isBall() || new ShieldBody(Vec3.ZERO, oval.half()).isBall());
     }
 
     /** Chunks come in no order. The same ship always gets the very same oval, also where two sides are equally long. */

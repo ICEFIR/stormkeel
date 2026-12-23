@@ -179,12 +179,15 @@ impl ShieldBank {
         if asked.volume.stands() {
             return Some((asked, Vec3::ZERO));
         }
+        if !asked.aboard {
+            return None;
+        }
         let shift = |other: &PlacedShield| Vec3::from_array(std::array::from_fn(|i| (i64::from(asked.block[i]) - i64::from(other.block[i])) as f32));
         let same = |other: &PlacedShield| {
             other.aboard && other.volume.sub_level_id == asked.volume.sub_level_id && other.volume.half == asked.volume.half
                 && (asked.volume.local_center + shift(other) - other.volume.local_center).length() < 0.01
         };
-        self.placed.iter().filter(|_| asked.aboard).find(|other| other.volume.stands() && same(other)).map(|other| (other, shift(other)))
+        self.placed.iter().find(|other| other.volume.stands() && same(other)).map(|other| (other, shift(other)))
     }
 
     fn get(&mut self, id: u32) -> Option<&mut PlacedShield> {

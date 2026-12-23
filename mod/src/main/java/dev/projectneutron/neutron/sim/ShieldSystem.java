@@ -297,7 +297,6 @@ final class ShieldSystem {
             shields.put(source, shield);
             byId.put(shield.id, shield);
             shield.space.shields.add(shield);
-            shield.space.isMade = false;
             shield.space.bySection.computeIfAbsent(SectionPos.asLong(shield.block), s -> new ArrayList<>()).add(shield);
         }
         if (source.isActive()) {
@@ -449,7 +448,9 @@ final class ShieldSystem {
             makeRoom(out, send);
             Shield shield = changed.iterator().next();
             changed.remove(shield);
-            queue(out, shield);
+            if (!waiting.contains(shield)) { // else all of it is told when it gets a place
+                queue(out, shield);
+            }
         }
         while (!changedHelpers.isEmpty()) {
             makeRoom(out, send);
@@ -533,7 +534,7 @@ final class ShieldSystem {
     }
 
     private static boolean isRoundShip(Shield shield) {
-        return shield.source.maker() == ShieldSource.Maker.PROJECTOR && shield.source.isActive();
+        return shield.space.isShip() && shield.source.maker() == ShieldSource.Maker.PROJECTOR && shield.source.isActive();
     }
 
     private void shape(Space space, Ships.Ship ship) {
@@ -953,7 +954,7 @@ final class ShieldSystem {
         near.clear();
         if (space.isShip()) {
             addNear(space.shields, from, to, reach);
-            if (near.size() > 1) {
+            if (!near.isEmpty()) {
                 Shield front = front(space);
                 near.removeIf(shield -> isRoundShip(shield) && shield != front);
             }
@@ -984,15 +985,21 @@ final class ShieldSystem {
 
     /**
      * All projectors of a ship make one body, so only one of them is asked about: the first that may be up. If Rust finds it down
-     * by then, the next takes its place there. Null if none is up.
+     * by then, the next takes its place there. Null if none is up. One that Rust does not have yet comes last, as it may get no place.
      */
     private @Nullable Shield front(Space space) {
+        NativeSimBridge bridge = manager.bridge();
+        Shield isNew = null;
         for (Shield shield : space.shields) {
-            if (isRoundShip(shield) && !waiting.contains(shield) && !isDown(manager.bridge(), shield)) {
+            if (!isRoundShip(shield) || waiting.contains(shield) || isDown(bridge, shield)) {
+                continue;
+            }
+            if (shield.placed && bridge.mirrorIndex(shield.id) >= 0) {
                 return shield;
             }
+            isNew = isNew == null ? shield : isNew;
         }
-        return null;
+        return isNew;
     }
 
     private void addNear(List<Shield> some, Vec3 from, Vec3 to, double reach) {

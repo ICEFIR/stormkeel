@@ -8,18 +8,19 @@ import net.minecraft.world.phys.Vec3;
  *
  * @param middle from the middle of the block that makes the shield
  * @param half   half its length along each axis
+ * @param isBall a ball round its block, which does not turn with a ship. The oval round a whole ship is none, even if all its lengths are equal.
  */
-public record ShieldBody(Vec3 middle, Vec3 half) {
+public record ShieldBody(Vec3 middle, Vec3 half, boolean isBall) {
     /** What rounds to the surface is outside, as in Rust. */
     private static final double ROUNDED = 1.0e-6;
 
-    public static ShieldBody ball(double radius) {
-        return new ShieldBody(Vec3.ZERO, new Vec3(radius, radius, radius));
+    /** The oval round a whole ship. */
+    public ShieldBody(Vec3 middle, Vec3 half) {
+        this(middle, half, false);
     }
 
-    /** A ball round its block. */
-    public boolean isBall() {
-        return half.x == half.y && half.x == half.z && middle.equals(Vec3.ZERO);
+    public static ShieldBody ball(double radius) {
+        return new ShieldBody(Vec3.ZERO, new Vec3(radius, radius, radius), true);
     }
 
     /** No part of it is farther from its middle. */
@@ -58,7 +59,7 @@ public record ShieldBody(Vec3 middle, Vec3 half) {
 
     /** This much longer to every side. */
     ShieldBody grown(double by) {
-        return new ShieldBody(middle, half.add(by, by, by));
+        return new ShieldBody(middle, half.add(by, by, by), isBall);
     }
 
     /** After which share of a straight way something comes in, or infinity; also if it starts inside. Seen in half lengths it is a ball of size 1. */
