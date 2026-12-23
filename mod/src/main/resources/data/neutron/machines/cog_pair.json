@@ -1,0 +1,10 @@
+{"foot": [0.0, -3.55716, 0.0],
+ "parts": [
+  {"name": "base", "parent": null, "mesh": "cog_bearings", "faces": 355, "hinge": [0.0, 0.0, 0.0], "touch": "none"},
+  {"name": "large_wheel", "parent": "base", "mesh": "large_wheel", "faces": 1404, "hinge": [-5.0, 0.0, 0.0], "axis": [1.0, 0.0, 0.0], "turn": [-180.0, 180.0], "touch": "none"},
+  {"name": "small_wheel", "parent": "base", "mesh": "small_wheel", "faces": 988, "hinge": [-4.5, -2.05716, 10.58317], "axis": [1.0, 0.0, 0.0], "turn": [-180.0, 180.0], "touch": "none"}
+ ],
+ "boxes": [],
+ "points": [],
+ "clear": ["hall_glow_light_15"],
+ "geared": {"small_wheel": ["large_wheel", -1.555556]}}
