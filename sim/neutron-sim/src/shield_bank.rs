@@ -378,7 +378,6 @@ impl ShieldBank {
     /// [`Self::finish`], when all changes and shots of the batch have been worked off; the caller learns of it as a fact with
     /// this tag. If nothing was absorbed, the shield is gone or down by now, or there was no damage, and the round flies on.
     /// The caller takes the hits in the order of the whole flight, stops at the first that absorbs, and sends none twice.
-    #[allow(clippy::too_many_arguments)]
     pub fn take(&mut self, entry: &ShieldEntry, kind: DamageKind, damage: f32, tag: u32, batch: &mut ShieldBatch) -> Option<ShieldHitResult> {
         let facts = batch.facts.len();
         let hit = self.absorb(entry.id, tag, entry.point + MIDDLE, entry.share, kind, entry.angle_deg, damage, batch);
