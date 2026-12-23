@@ -204,9 +204,15 @@
   "neutron:crystal_spire": {"facing": ["down", "east", "north", "south", "up", "west"], "part": ["base", "shaft", "tip"]},
   "neutron:cut_crystal": {"facing": ["down", "east", "north", "south", "up", "west"]},
   "neutron:dark_bronze": {},
+  "neutron:dark_bronze_slab": {"type": ["bottom", "double", "top"]},
   "neutron:dark_bronze_slope": {"facing": ["east", "north", "south", "west"], "half": ["bottom", "top"]},
+  "neutron:dark_bronze_stairs": {"facing": ["east", "north", "south", "west"], "half": ["bottom", "top"], "shape": ["inner_left", "inner_right", "outer_left", "outer_right", "straight"]},
+  "neutron:dark_bronze_upright_slab": {"side": ["double", "east", "north", "south", "west"]},
   "neutron:dark_iron": {},
+  "neutron:dark_iron_slab": {"type": ["bottom", "double", "top"]},
   "neutron:dark_iron_slope": {"facing": ["east", "north", "south", "west"], "half": ["bottom", "top"]},
+  "neutron:dark_iron_stairs": {"facing": ["east", "north", "south", "west"], "half": ["bottom", "top"], "shape": ["inner_left", "inner_right", "outer_left", "outer_right", "straight"]},
+  "neutron:dark_iron_upright_slab": {"side": ["double", "east", "north", "south", "west"]},
   "neutron:deepslate_tile_upright_slab": {"side": ["double", "east", "north", "south", "west"]},
   "neutron:dusk_plate": {},
   "neutron:dusk_plate_slab": {"type": ["bottom", "double", "top"]},
@@ -306,5 +312,6 @@
   "neutron:wide_blue_light_band": {"down": ["false", "true"], "east": ["false", "true"], "glow": ["0", "1", "2", "3", "4", "5"], "north": ["false", "true"], "south": ["false", "true"], "up": ["false", "true"], "west": ["false", "true"]},
   "neutron:wood_carving": {"carving": ["names", "ship", "tally"], "facing": ["down", "east", "north", "south", "up", "west"]},
   "neutron:worn_iron": {},
+  "neutron:worn_iron_slab": {"type": ["bottom", "double", "top"]},
   "neutron:worn_iron_slope": {"facing": ["east", "north", "south", "west"], "half": ["bottom", "top"]}
 }
