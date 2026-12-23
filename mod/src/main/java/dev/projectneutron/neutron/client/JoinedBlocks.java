@@ -236,7 +236,9 @@ final class JoinedBlocks {
                 case 1 -> 3;
                 default -> 0;
             };
-            return piece == 0 ? joined : SPARE[JOINS.length * (piece - 1) + Arrays.binarySearch(JOINS, joined)];
+            int set = Arrays.binarySearch(JOINS, joined);
+            assert set >= 0 : "a joined corner without its sides at " + pos + ": " + joined;
+            return piece == 0 ? joined : SPARE[JOINS.length * (piece - 1) + set];
         }
 
         @Override

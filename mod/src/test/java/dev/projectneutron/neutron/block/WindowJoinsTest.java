@@ -1,22 +1,27 @@
 package dev.projectneutron.neutron.block;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.projectneutron.neutron.block.WindowJoins.Kind;
 import dev.projectneutron.neutron.block.WindowJoins.Piece;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.Set;
 import java.util.stream.IntStream;
+import java.util.stream.Stream;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import org.junit.jupiter.api.Test;
 
 class WindowJoinsTest {
     private static final BlockPos MIDDLE = new BlockPos(8, 8, 8);
+    private static final List<Piece> ANYTHING = Stream.concat(Stream.of(Piece.AIR, Piece.OPAQUE, Piece.WHOLE), slants().stream()).toList();
 
     private static Piece steep(Direction in, boolean upper) {
         return upper ? Piece.slant(in, 1, 0, 2, 2) : Piece.slant(in, 0, 0, 1, 2);
@@ -38,14 +43,16 @@ class WindowJoinsTest {
         return out;
     }
 
-    /** Blocks in the air; it remembers how far from one of them somebody looked. */
+    /** Blocks in the air; it remembers which places further than one block from one of them somebody looked at. */
     private static final class Scene {
         final Map<BlockPos, Piece> blocks = new HashMap<>();
+        final Set<BlockPos> far = new HashSet<>();
         BlockPos from = MIDDLE;
-        int far;
 
         Piece at(BlockPos pos) {
-            far = Math.max(far, Math.max(Math.abs(pos.getX() - from.getX()), Math.max(Math.abs(pos.getY() - from.getY()), Math.abs(pos.getZ() - from.getZ()))));
+            if (Math.max(Math.abs(pos.getX() - from.getX()), Math.max(Math.abs(pos.getY() - from.getY()), Math.abs(pos.getZ() - from.getZ()))) > 1) {
+                far.add(pos.immutable());
+            }
             return blocks.getOrDefault(pos, Piece.AIR);
         }
 
@@ -110,6 +117,11 @@ class WindowJoinsTest {
 
         private static BlockPos moved(BlockPos p, Direction.Axis axis, int at) {
             return new BlockPos(axis == Direction.Axis.X ? at : p.getX(), axis == Direction.Axis.Y ? at : p.getY(), axis == Direction.Axis.Z ? at : p.getZ());
+        }
+
+        /** The axis nearest to where the glass of a slant looks; up and down if two are as near. So the model's sides are sorted. */
+        static Direction.Axis seen(Piece slant) {
+            return slant.headUp() - slant.footUp() > slant.headIn() - slant.footIn() ? slant.in().getAxis() : Direction.Axis.Y;
         }
 
         private static int plane(BlockPos cell, Direction side) {
@@ -249,6 +261,29 @@ class WindowJoinsTest {
         }
     }
 
+    /** Whether a block out of sight decides a corner: with something else in one of the places that were looked at, the window would end there. */
+    private static boolean unknown(Scene scene, Sheet sheet, Direction one, Direction two) {
+        Reference reference = new Reference(scene);
+        scene.far.clear();
+        reference.corner(sheet, one, two);
+        for (BlockPos pos : List.copyOf(scene.far)) {
+            Piece before = scene.blocks.get(pos);
+            for (Piece other : ANYTHING) {
+                scene.blocks.put(pos, other);
+                boolean ends = !reference.corner(sheet, one, two);
+                if (before == null) {
+                    scene.blocks.remove(pos);
+                } else {
+                    scene.blocks.put(pos, before);
+                }
+                if (ends) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     // --- The search ---
 
     private record Found(long groups, long sides, long corners, long guarded) {
@@ -278,14 +313,20 @@ class WindowJoinsTest {
                 scene.blocks.put(cells.get(random.nextInt(cells.size())), pick < share ? Piece.WHOLE : pick < share + 4 ? Piece.OPAQUE : slant);
             }
             Reference reference = new Reference(scene);
-            for (Map.Entry<BlockPos, Piece> each : scene.blocks.entrySet()) {
+            for (Map.Entry<BlockPos, Piece> each : Map.copyOf(scene.blocks).entrySet()) {
                 BlockPos pos = each.getKey();
                 Piece own = each.getValue();
                 if (own.kind() == Kind.OPAQUE) {
                     continue;
                 }
                 WindowJoins rule = new WindowJoins(scene::at, pos);
-                for (Direction face : own.slanted() ? new Direction[] {Direction.UP} : Direction.values()) {
+                for (Direction face : Direction.values()) {
+                    if (own.slanted() && face.getAxis() != Reference.seen(own)) {   // the client asks about this one too
+                        for (Direction to : Direction.values()) {
+                            assertFalse(rule.runs(face, to) || Stream.of(Direction.values()).anyMatch(two -> rule.runs(face, to, two)), own + " has no side " + face + ", in " + scene.blocks);
+                        }
+                        continue;
+                    }
                     if (!own.slanted()) {
                         assertEquals(!reference.drawn(pos, face), WindowJoins.hides(face, scene.at(pos.relative(face))), "whether side " + face + " of " + pos + " is hidden in " + scene.blocks);
                         if (!reference.drawn(pos, face)) {
@@ -294,26 +335,26 @@ class WindowJoinsTest {
                     }
                     Sheet sheet = new Sheet(pos, face);
                     for (Direction to : Direction.values()) {
-                        if (to.getAxis() == (own.slanted() ? Direction.Axis.Y : face.getAxis())) {
-                            continue;   // up and down a slant is asked by its facing
+                        if (to.getAxis() == face.getAxis()) {
+                            continue;
                         }
                         scene.from = pos;
-                        scene.far = 0;
+                        scene.far.clear();
                         boolean got = rule.runs(face, to);
-                        assertTrue(scene.far <= 1, "looked " + scene.far + " away");
+                        assertTrue(scene.far.isEmpty(), "looked too far away, at " + scene.far);
                         assertEquals(reference.open(sheet, to), got, own + " at " + pos + ", face " + face + ", towards " + to + ", in " + scene.blocks);
                         sides++;
                         for (Direction two : Direction.values()) {
-                            if (two.getAxis() == to.getAxis() || two.getAxis() == (own.slanted() ? Direction.Axis.Y : face.getAxis())) {
+                            if (two.getAxis() == to.getAxis() || two.getAxis() == face.getAxis()) {
                                 continue;
                             }
-                            scene.far = 0;
+                            scene.far.clear();
                             boolean corner = rule.runs(face, to, two);
-                            assertTrue(scene.far <= 1, "looked " + scene.far + " away for a corner");
+                            assertTrue(scene.far.isEmpty(), "looked too far away for a corner, at " + scene.far);
                             boolean wanted = reference.corner(sheet, to, two);
                             assertTrue(wanted || !corner, own + " at " + pos + ", face " + face + ", corner " + to + " " + two + ", in " + scene.blocks);
-                            if (wanted && !corner) {   // only where the answer lies two blocks away
-                                assertTrue(scene.far > 1, own + " at " + pos + ", face " + face + ", corner " + to + " " + two + " is drawn for nothing, in " + scene.blocks);
+                            if (wanted && !corner) {   // only where a block two away decides it
+                                assertTrue(unknown(scene, sheet, to, two), own + " at " + pos + ", face " + face + ", corner " + to + " " + two + " is drawn for nothing, in " + scene.blocks);
                                 guarded++;
                             }
                             corners++;
@@ -323,6 +364,40 @@ class WindowJoinsTest {
             }
         }
         return new Found(groups, sides, corners, guarded);
+    }
+
+    /** The Fae Queen's windows: a stepped row of whole blocks one course high, and a steep roof of two courses, both between opaque blocks. */
+    @Test
+    void theFaeQueensWindowsEndOnlyAtTheirBorders() {
+        Scene brow = new Scene();
+        for (BlockPos at : List.of(MIDDLE.west(), MIDDLE, MIDDLE.north(), MIDDLE.north().east(), MIDDLE.north().east(2))) {   // seen from above: along, a step in, along again
+            brow.blocks.put(at, Piece.WHOLE);
+            brow.blocks.put(at.above(), Piece.OPAQUE);
+            brow.blocks.put(at.below(), Piece.OPAQUE);
+        }
+        for (Direction[] side : new Direction[][] {{Direction.SOUTH, Direction.WEST}, {Direction.SOUTH, Direction.EAST}, {Direction.EAST, Direction.NORTH}, {Direction.EAST, Direction.SOUTH}}) {
+            assertTrue(brow.runs(MIDDLE, side[0], side[1]), "the brow has a line on its " + side[0] + " side to the " + side[1]);
+        }
+        assertFalse(brow.runs(MIDDLE, Direction.SOUTH, Direction.UP) || brow.runs(MIDDLE, Direction.SOUTH, Direction.DOWN), "the brow has no edge at the hull");
+        for (Direction in : Direction.Plane.HORIZONTAL) {
+            Scene roof = new Scene();
+            Direction along = in.getClockWise();
+            for (int i = -1; i <= 5; i++) {
+                for (int n = 0; n < 4; n++) {
+                    roof.blocks.put(MIDDLE.relative(along, i).relative(in, n / 2).above(n), i >= 0 && i < 5 ? steep(in, n % 2 == 1) : Piece.OPAQUE);
+                }
+            }
+            for (int i = 0; i < 5; i++) {
+                for (int n = 0; n < 4; n++) {
+                    BlockPos at = MIDDLE.relative(along, i).relative(in, n / 2).above(n);
+                    for (Direction face : List.of(in, in.getOpposite())) {
+                        String where = "a pane of the steep roof at " + i + ", " + n + ", facing " + in;
+                        assertEquals(List.of(n < 3, n > 0, i < 4, i > 0), Stream.of(Direction.UP, Direction.DOWN, along, along.getOpposite()).map(to -> roof.runs(at, face, to)).toList(), where);
+                        assertEquals(n < 3 && i < 4, new WindowJoins(roof::at, at).runs(face, Direction.UP, along), where);
+                    }
+                }
+            }
+        }
     }
 
     /** The rule against the reference. `-PwindowGroups` and `-PwindowThreads` search longer. */

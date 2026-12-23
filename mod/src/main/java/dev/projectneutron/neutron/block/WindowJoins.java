@@ -61,9 +61,15 @@ public record WindowJoins(Function<BlockPos, Piece> blocks, BlockPos middle) {
         return !near(pos) || blocks.apply(pos).kind() == Kind.OPAQUE;
     }
 
-    /** Whether the window goes on from a face of the drawn block to one side. On a slant all faces are the same. */
+    /** Whether the drawn block has glass that looks this way. The client asks about every face, also those that a slant does not have; and a slant is seen as the side of a block that it is nearer to. */
+    private boolean has(Direction face) {
+        Piece own = blocks.apply(middle);
+        return own.kind() == Kind.WHOLE || own.slanted() && face.getAxis() == (own.headUp() - own.footUp() > own.headIn() - own.footIn() ? own.in().getAxis() : Direction.Axis.Y);
+    }
+
+    /** Whether the window goes on from a face of the drawn block to one side; never from a face that it does not have. */
     public boolean runs(Direction face, Direction to) {
-        return runs(middle, face, to);
+        return has(face) && runs(middle, face, to);
     }
 
     /** The same for the corner between two sides: both go on, and what lies beyond each goes on beyond the other too. */

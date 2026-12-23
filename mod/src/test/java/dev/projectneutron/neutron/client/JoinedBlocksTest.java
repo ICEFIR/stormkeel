@@ -3,16 +3,25 @@ package dev.projectneutron.neutron.client;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.simibubi.create.foundation.block.connected.CTModel;
 import com.simibubi.create.foundation.block.connected.ConnectedTextureBehaviour.CTContext;
 import com.simibubi.create.foundation.block.connected.ConnectedTextureBehaviour.ContextRequirement;
+import dev.projectneutron.neutron.NeutronMod;
+import dev.projectneutron.neutron.block.WindowGlass;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Random;
 import java.util.Set;
+import java.util.stream.IntStream;
+import java.util.stream.LongStream;
+import java.util.stream.Stream;
 import net.minecraft.SharedConstants;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.Bootstrap;
 import net.minecraft.world.level.BlockAndTintGetter;
 import net.minecraft.world.level.ColorResolver;
@@ -21,6 +30,7 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.lighting.LevelLightEngine;
 import net.minecraft.world.level.material.FluidState;
+import net.neoforged.neoforge.client.model.data.ModelData;
 import org.jetbrains.annotations.Nullable;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -37,10 +47,11 @@ class JoinedBlocksTest {
     /** A few blocks in empty space. */
     private static final class Space implements BlockAndTintGetter {
         final Set<BlockPos> glass = new HashSet<>();
+        final Map<BlockPos, BlockState> others = new HashMap<>();
 
         @Override
         public BlockState getBlockState(BlockPos pos) {
-            return (glass.contains(pos) ? Blocks.GLASS : Blocks.AIR).defaultBlockState();
+            return others.containsKey(pos) ? others.get(pos) : (glass.contains(pos) ? Blocks.GLASS : Blocks.AIR).defaultBlockState();
         }
 
         @Override
@@ -144,5 +155,54 @@ class JoinedBlocksTest {
         Set<Integer> glass = new HashSet<>(drawn(new JoinedBlocks.Glass(), space, Direction.NORTH).values()), crystal = new HashSet<>(drawn(new JoinedBlocks.Pane(), space, Direction.NORTH).values());
         assertTrue(glass.contains(16) && !glass.contains(32) && !glass.contains(64), "glass: " + glass);
         assertEquals(true, crystal.containsAll(Set.of(16, 32, 64)), "crystal: " + crystal);
+    }
+
+    /**
+     * Random groups of fae glass in every shape and state, asked just as the client asks: Create's own model first, which asks about sides that a
+     * slant does not have, then each of the six sides for its tile. `-PwindowGroups` and `-PwindowThreads` search longer.
+     */
+    @Test
+    void everySideOfFaeGlassHasATile() {
+        int groups = Integer.getInteger("neutron.window.groups", 1000), threads = Integer.getInteger("neutron.window.threads", 1);
+        List<BlockState> pieces = Stream.of("faeglass", "faeglass_steep_slope", "faeglass_shallow_slope", "faeglass_diagonal")
+            .flatMap(name -> BuiltInRegistries.BLOCK.get(ResourceLocation.fromNamespaceAndPath(NeutronMod.MOD_ID, name)).getStateDefinition().getPossibleStates().stream()).toList();
+        assertTrue(pieces.size() > 40 && pieces.stream().allMatch(state -> state.getBlock() instanceof WindowGlass), "fae glass: " + pieces);
+        long[] sides = IntStream.range(0, threads).parallel().mapToObj(n -> tiles(new Random(n), 4 * groups / threads, pieces)).reduce(new long[256], (a, b) -> IntStream.range(0, 256).mapToLong(k -> a[k] + b[k]).toArray());
+        System.out.println("window tiles: " + 4 * groups + " groups, " + LongStream.of(sides).sum() + " sides, " + LongStream.of(sides).filter(n -> n > 0).count() + " tiles seen");
+    }
+
+    /** How often each tile was shown. */
+    private static long[] tiles(Random random, int groups, List<BlockState> pieces) {
+        JoinedBlocks.Window look = new JoinedBlocks.Window();
+        var model = new CTModel(null, look) {
+            @Override
+            public ModelData.Builder gatherModelData(ModelData.Builder data, BlockAndTintGetter level, BlockPos pos, BlockState state, ModelData old) {
+                return super.gatherModelData(data, level, pos, state, old);
+            }
+        };
+        long[] seen = new long[256];
+        for (int i = 0; i < groups; i++) {
+            Space space = new Space();
+            BlockPos corner = new BlockPos(random.nextInt(-40, 40), random.nextInt(-40, 40), random.nextInt(-40, 40));   // the glints go by the place
+            int whole = random.nextInt(90);
+            for (int k = random.nextInt(2, 14); k > 0; k--) {
+                BlockState state = random.nextInt(100) < 5 ? Blocks.STONE.defaultBlockState() : random.nextInt(100) < whole ? pieces.getFirst() : pieces.get(random.nextInt(pieces.size()));
+                space.others.put(corner.offset(random.nextInt(3), random.nextInt(3), random.nextInt(3)), state);
+            }
+            space.others.forEach((pos, state) -> {
+                if (!(state.getBlock() instanceof WindowGlass)) {
+                    return;
+                }
+                try {
+                    model.gatherModelData(ModelData.builder(), space, pos, state, ModelData.EMPTY);
+                    for (Direction face : Direction.values()) {
+                        seen[tile(look, space, pos, face)]++;
+                    }
+                } catch (RuntimeException e) {
+                    throw new AssertionError(state + " at " + pos + " in " + space.others, e);
+                }
+            });
+        }
+        return seen;
     }
 }
