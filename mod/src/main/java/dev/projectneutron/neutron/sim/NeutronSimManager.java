@@ -7,6 +7,7 @@ import dev.projectneutron.neutron.block.ViscousTurbineBlockEntity;
 import dev.projectneutron.neutron.compat.SubLevelAdapter;
 import dev.projectneutron.neutron.net.NetworkBudgetManager;
 import dev.projectneutron.neutron.net.NeutronBattleSnapshotPayload;
+import dev.projectneutron.neutron.net.NeutronFlightsPayload;
 import dev.projectneutron.neutron.net.NeutronShieldsPayload;
 import dev.projectneutron.neutron.net.NeutronShipIdsPayload;
 import dev.projectneutron.neutron.net.NeutronSimEventsPayload;
@@ -107,7 +108,9 @@ public final class NeutronSimManager {
      * a block stays that ship's until it is removed, whoever takes over its plot.
      */
     private final ShieldSystem shields = new ShieldSystem(this);
+    private final FlightSystem flights = new FlightSystem(this);
     private final Map<ViscousTurbineBlockEntity, SubLevelAdapter.Anchor> turbines = new LinkedHashMap<>();
+    private final Map<ResourceKey<Level>, List<NeutronSimEventsPayload.AudioCueDto>> soundsToPlay = new HashMap<>();
     /** Dimensions whose snapshot changed since the last tick. */
     private final Set<ResourceKey<Level>> staleSnapshots = new HashSet<>();
     private final Map<UUID, PlayerSyncState> playerSync = new HashMap<>();
@@ -211,6 +214,36 @@ public final class NeutronSimManager {
         shields.near(level, start, end, serverTickCounter, visitor);
     }
 
+    /**
+     * Fires a round with the next tick. What becomes of it, {@link Launch#after} is told. False if too many wait already;
+     * then nothing comes of it.
+     */
+    public boolean launch(Launch launch) {
+        return isRunning() && flights.launch(launch);
+    }
+
+    /** Takes back a wish to fire that has not been met yet. */
+    public void cancel(Launch launch) {
+        flights.cancel(launch);
+    }
+
+    public int roundsInTheAir() {
+        return flights.inTheAir();
+    }
+
+    /** The microseconds that rounds in the air took in the last tick, without the part of Rust. */
+    public long lastFlightMicros() {
+        return flights.lastWorkMicros();
+    }
+
+    /** Lets everybody near hear one of our sounds, by its number in {@link NativeSimBridge}, at a place in the world. */
+    public void sound(ServerLevel level, int sound, Vec3 at, float gain, float pitch) {
+        soundsToPlay.computeIfAbsent(level.dimension(), d -> new ArrayList<>()).add(new NeutronSimEventsPayload.AudioCueDto(
+            sound, NativeSimBridge.AUDIO_PRIORITY_P1_COMBAT, NativeSimBridge.EMPIRE_INDEPENDENT, SubLevelAdapter.MAIN_WORLD_SUBLEVEL_ID,
+            (float) at.x, (float) at.y, (float) at.z, gain, pitch, 0.0f, 0
+        ));
+    }
+
     /** Gives a projector the exact strength and waits of its shield, for a save. */
     public void keepExactShield(ShieldProjectorBlockEntity projector) {
         shields.keepExact(projector);
@@ -266,11 +299,13 @@ public final class NeutronSimManager {
             shields.queueChanges(bridge);
             shields.queueShots(bridge, serverTickCounter);
             shields.addWork(System.nanoTime() - start);
+            flights.queue(bridge, server.tickRateManager().runsNormally());
             stepAndDispatch(server.overworld(), FIXED_TICK_DT, 0);
             shields.endBatch();
         } finally {
             bridge.end();
         }
+        flights.carryOut();
     }
 
     /** More than one slab holds. What is queued goes off without passing time, and the order stays. */
@@ -526,10 +561,13 @@ public final class NeutronSimManager {
             tickAudioStaging.clear();
             tickVfxStaging.clear();
             shields.sound(level, tickAudioStaging, tickVfxStaging);
+            tickAudioStaging.addAll(soundsToPlay.getOrDefault(level.dimension(), List.of()));
             sendCues(level);
         }
+        soundsToPlay.clear();
         staleSnapshots.clear();
         shields.endSync();
+        flights.endSync();
     }
 
     /** One tick with somebody on the server. The next step moves the living world if an hour is full. */
@@ -567,6 +605,11 @@ public final class NeutronSimManager {
             }
         }
         syncShields(player, sync, dimension);
+        NeutronFlightsPayload flown = flights.newsFor(dimension, player.getEyePosition()).within(sync.remainingBytes() * 3 / 4, player.getEyePosition());
+        if (!flown.isEmpty()) {
+            sync.spend(flown.wireBytes());
+            PacketDistributor.sendToPlayer(player, flown);
+        }
     }
 
     /** Breaks first, the rest as far as this tick's bytes go. A quarter stays free for sounds and sparks. */
@@ -718,6 +761,7 @@ public final class NeutronSimManager {
                 long start = System.nanoTime();
                 shields.accept(ev);
                 shields.addWork(System.nanoTime() - start);
+                flights.accept(ev);
             }
         }
 
@@ -880,6 +924,8 @@ public final class NeutronSimManager {
         tickVfxStaging.clear();
         lastTickEvents.clear();
         shields.clear();
+        flights.clear();
+        soundsToPlay.clear();
         turbines.clear();
         staleSnapshots.clear();
         playerLastInteractTick.clear();
