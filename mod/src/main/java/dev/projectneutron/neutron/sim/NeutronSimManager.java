@@ -227,6 +227,11 @@ public final class NeutronSimManager {
         flights.cancel(launch);
     }
 
+    /** What happened to rounds in the air in this tick that somebody at this place can see. */
+    public NeutronFlightsPayload flightNews(ResourceKey<Level> dimension, Vec3 eye) {
+        return flights.newsFor(dimension, eye);
+    }
+
     public int roundsInTheAir() {
         return flights.inTheAir();
     }
@@ -609,7 +614,7 @@ public final class NeutronSimManager {
             sync.spend(shieldNews.wireBytes());
             PacketDistributor.sendToPlayer(player, shieldNews);
         }
-        NeutronFlightsPayload flown = flights.newsFor(dimension, player.getEyePosition()).within(sync.remainingBytes() * 3 / 4, player.getEyePosition());
+        NeutronFlightsPayload flown = flightNews(dimension, player.getEyePosition()).within(sync.remainingBytes() * 3 / 4, player.getEyePosition());
         if (!flown.isEmpty()) {
             sync.spend(flown.wireBytes());
             PacketDistributor.sendToPlayer(player, flown);

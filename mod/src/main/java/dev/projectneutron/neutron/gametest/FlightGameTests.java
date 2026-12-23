@@ -8,6 +8,7 @@ import dev.projectneutron.neutron.block.GunAim;
 import dev.projectneutron.neutron.block.NeutronBlocks;
 import dev.projectneutron.neutron.block.ShieldProjectorBlockEntity;
 import dev.projectneutron.neutron.item.NeutronItems;
+import dev.projectneutron.neutron.net.NeutronFlightsPayload;
 import dev.projectneutron.neutron.sim.GunTuning;
 import dev.projectneutron.neutron.sim.Launch;
 import dev.projectneutron.neutron.sim.NeutronSimManager;
@@ -262,6 +263,55 @@ public final class FlightGameTests {
             helper.assertTrue(sorted[sorted.length / 2] < 10_000L, "too slow, in us for each tick: " + Arrays.toString(sorted));
             wall.forEach(at -> level.setBlock(at, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS));
         }).thenSucceed();
+    }
+
+    /** Players are told what a shell hit, where, and what it did there. */
+    @GameTest(template = "empty", batch = "flight_told", timeoutTicks = 1200)
+    public static void playersAreToldOfHits(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos muzzle = helper.absolutePos(new BlockPos(0, 60, 0));
+        List<BlockPos> wall = List.of(muzzle.east(10), muzzle.east(11), muzzle.east(12));
+        List<NeutronFlightsPayload.Hit> hits = hitsSeenFrom(helper, muzzle);
+        ticking(helper, muzzle).thenExecute(() -> {
+            level.setBlockAndUpdate(wall.get(0), GLASS);
+            level.setBlockAndUpdate(wall.get(1), Blocks.STONE.defaultBlockState());
+            level.setBlockAndUpdate(wall.get(2), IRON);
+            fire(level, muzzle, new Vec3(1.0, 0.0, 0.0), DECK_GUN, null);
+        }).thenExecuteAfter(1, () -> landed(helper, 1)).thenWaitUntil(() -> landed(helper)).thenExecuteAfter(1, () -> {
+            helper.assertTrue(hits.stream().map(NeutronFlightsPayload.Hit::how).toList().equals(List.of(NeutronFlightsPayload.BROKE, NeutronFlightsPayload.BROKE, NeutronFlightsPayload.STUCK)), "two break and one stops it: " + hits);
+            helper.assertTrue(hits.stream().map(hit -> Block.stateById(hit.block())).toList().equals(List.of(GLASS, Blocks.STONE.defaultBlockState(), IRON)), "each names its block: " + hits);
+            for (int i = 0; i < 3; i++) {
+                double off = hits.get(i).at().x - wall.get(i).getX();
+                helper.assertTrue(Math.abs(off) < 0.02 && hits.get(i).way().x > 0.99, "it is hit on its face, not " + off + " beside it");
+            }
+            clear(level, wall);
+        }).thenSucceed();
+    }
+
+    /** A shell that meets a block right at its corner, on its way to the next one, has hit the first. */
+    @GameTest(template = "empty", batch = "flight_corner", timeoutTicks = 1200)
+    public static void aHitAtACornerNamesTheBlockThatWasHit(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos muzzle = helper.absolutePos(new BlockPos(0, 60, 0));
+        BlockPos iron = muzzle.offset(8, 0, 6);
+        List<NeutronFlightsPayload.Hit> hits = hitsSeenFrom(helper, muzzle);
+        ticking(helper, muzzle).thenExecute(() -> {
+            level.setBlockAndUpdate(iron, IRON);
+            level.setBlockAndUpdate(iron.east(), GLASS);
+            fire(level, muzzle, new Vec3(iron.getX() + 0.98, muzzle.getY() + 0.5, iron.getZ()).subtract(Vec3.atCenterOf(muzzle)), DECK_GUN, null);
+        }).thenExecuteAfter(1, () -> landed(helper, 1)).thenWaitUntil(() -> landed(helper)).thenExecuteAfter(1, () -> {
+            helper.assertTrue(!hits.isEmpty(), "it must hit");
+            Vec3 at = hits.getFirst().at().subtract(Vec3.atLowerCornerOf(iron));
+            helper.assertTrue(Block.stateById(hits.getFirst().block()).equals(IRON) && at.x > 0.95 && at.x < 1.0 && Math.abs(at.z) < 0.01, "the iron is hit, at its corner: " + hits + ", there at " + at);
+            clear(level, List.of(iron, iron.east()));
+        }).thenSucceed();
+    }
+
+    /** Fills up while the test runs. */
+    private static List<NeutronFlightsPayload.Hit> hitsSeenFrom(GameTestHelper helper, BlockPos eye) {
+        List<NeutronFlightsPayload.Hit> hits = new ArrayList<>();
+        helper.onEachTick(() -> hits.addAll(NeutronSimManager.getInstance().flightNews(helper.getLevel().dimension(), Vec3.atCenterOf(eye)).hits()));
+        return hits;
     }
 
     /** The whole way of a player: load, man, look, fire, reload, leave. */
