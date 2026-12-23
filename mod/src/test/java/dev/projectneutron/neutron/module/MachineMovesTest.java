@@ -74,7 +74,7 @@ class MachineMovesTest {
         var load = works.sequences().get("load");
         assertEquals("vent", load.steps().getLast().await());
         assertEquals(List.of(true, true, true, true, false), load.marks().stream().map(MachineMoves.Mark::server).toList());
-        assertEquals(new MachineMoves.Ride(40, "tap"), load.carried().get("shell").get(1));
+        assertEquals(new MachineMoves.Ride(40, "tip"), load.carried().get("shell").get(1));
         assertNull(load.carried().get("shell").get(2).by());
         assertEquals(new MachineMoves.Need("ladle", "turret", 0, true), works.needs().getFirst());
         assertTrue(works.sequences().get("round").loop());

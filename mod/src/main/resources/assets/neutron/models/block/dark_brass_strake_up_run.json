@@ -1,0 +1,6 @@
+{
+  "parent": "minecraft:block/cube_all",
+  "textures": {
+    "all": "neutron:block/dark_brass_strake_up_run"
+  }
+}

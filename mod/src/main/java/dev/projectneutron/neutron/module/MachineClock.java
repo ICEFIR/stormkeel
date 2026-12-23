@@ -1,5 +1,7 @@
 package dev.projectneutron.neutron.module;
 
+import dev.projectneutron.neutron.module.MachineMoves.Hold;
+import dev.projectneutron.neutron.module.MachineMoves.Load;
 import dev.projectneutron.neutron.module.MachineMoves.Mark;
 import dev.projectneutron.neutron.module.MachineMoves.Need;
 import dev.projectneutron.neutron.module.MachineMoves.Sequence;
@@ -10,6 +12,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import net.minecraft.nbt.CompoundTag;
 import org.jetbrains.annotations.Nullable;
 
@@ -28,15 +31,16 @@ import org.jetbrains.annotations.Nullable;
  * @param released how many waits of this run were let go
  * @param fired    how many server marks of this run have fired
  * @param print    of the file it was started from, see {@link MachineMoves#print}
+ * @param who      who started this very run, for what a mark of it does; null if nobody did. Only the server knows, and the world keeps it.
  * @param under    the clock that waits until this sequence has ended
  */
-public record MachineClock(int run, String sequence, double value, double pace, long since, int released, int fired, long print, @Nullable MachineClock under) {
+public record MachineClock(int run, String sequence, double value, double pace, long since, int released, int fired, long print, @Nullable UUID who, @Nullable MachineClock under) {
     /** Ticks after which a client no longer plays a mark that it learns of late. */
     static final int STALE = 10;
     /** Of a clock read from the world, until {@link #wake}: no tick is after it, so it stands. */
     private static final long ASLEEP = Long.MAX_VALUE;
 
-    public static final MachineClock IDLE = new MachineClock(0, "", 0, 0, 0, 0, 0, 0, null);
+    public static final MachineClock IDLE = new MachineClock(0, "", 0, 0, 0, 0, 0, 0, null, null);
 
     public boolean idle() {
         return sequence.isEmpty();
@@ -86,6 +90,24 @@ public record MachineClock(int run, String sequence, double value, double pace, 
         return out;
     }
 
+    /** By the index of each thing that is there at a game time, who holds it. What a waiting sequence carries stays where it is. */
+    public Map<Integer, Hold> carries(MachineMoves moves, double time) {
+        Map<Integer, Hold> out = under == null ? new HashMap<>() : under.carries(moves, under.since);
+        if (moves.loads().containsKey(sequence)) {
+            double at = at(moves, time);
+            for (Load load : moves.loads().get(sequence)) {
+                load.holds().stream().filter(hold -> hold.at() <= at).reduce((a, b) -> b).ifPresent(hold -> {
+                    if (hold.by() < 0) {
+                        out.remove(load.thing());
+                    } else {
+                        out.put(load.thing(), hold);
+                    }
+                });
+            }
+        }
+        return out;
+    }
+
     /** The joints that nothing else may move now: those it moves, and those that must stand still for them. */
     public Set<String> holds(MachineMoves moves) {
         Set<String> out = under == null ? new HashSet<>() : under.holds(moves);
@@ -114,18 +136,18 @@ public record MachineClock(int run, String sequence, double value, double pace, 
         return moves.sequences().containsKey(name) && (idle() ? !moves.hosted(name) : name.equals(awaits(moves, now)));
     }
 
-    MachineClock start(MachineMoves moves, String name, long now) {
-        return new MachineClock(run + 1, name, 0, 1, now, 0, 0, moves.print(), idle() ? null : anchored(moves, now));
+    MachineClock start(MachineMoves moves, String name, @Nullable UUID who, long now) {
+        return new MachineClock(run + 1, name, 0, 1, now, 0, 0, moves.print(), who, idle() ? null : anchored(moves, now));
     }
 
     /** No sequence, but the runs are still counted. */
     MachineClock over(long now) {
-        return new MachineClock(run, "", 0, 0, now, 0, 0, 0, null);
+        return new MachineClock(run, "", 0, 0, now, 0, 0, 0, null, null);
     }
 
     /** The same moment, counted from now on. */
     private MachineClock anchored(MachineMoves moves, long now) {
-        return new MachineClock(run, sequence, at(moves, now), pace, now, released, fired, print, under);
+        return new MachineClock(run, sequence, at(moves, now), pace, now, released, fired, print, who, under);
     }
 
     boolean mayPace(MachineMoves moves, double pace) {
@@ -134,12 +156,12 @@ public record MachineClock(int run, String sequence, double value, double pace, 
     }
 
     MachineClock paced(MachineMoves moves, double pace, long now) {
-        return new MachineClock(run, sequence, at(moves, now), pace, now, released, fired, print, under);
+        return new MachineClock(run, sequence, at(moves, now), pace, now, released, fired, print, who, under);
     }
 
     /** Past the wait at which it stands. */
     MachineClock released(MachineMoves moves, long now) {
-        return new MachineClock(run, sequence, at(moves, now), pace, now, released + 1, fired, print, under);
+        return new MachineClock(run, sequence, at(moves, now), pace, now, released + 1, fired, print, who, under);
     }
 
     boolean loops(MachineMoves moves) {
@@ -148,11 +170,19 @@ public record MachineClock(int run, String sequence, double value, double pace, 
     }
 
     /**
+     * A server mark that the clock has passed. A tick may end after it, at another place of the machine.
+     *
+     * @param at  the joints that the run and those that wait for it move, where they stood at the mark
+     * @param who started the run that the mark belongs to
+     */
+    public record Fired(Mark mark, Map<String, Double> at, @Nullable UUID who) {}
+
+    /**
      * @param fires marks that change the game now, in their order
      * @param gives joints that it no longer moves, and where it leaves them
      * @param told  whether the players have to hear of it; that a mark has fired is only saved
      */
-    public record Ticked(MachineClock clock, List<Mark> fires, Map<String, Double> gives, boolean told) {}
+    public record Ticked(MachineClock clock, List<Fired> fires, Map<String, Double> gives, boolean told) {}
 
     /** To be called every tick of the server. A long tick loses no mark, and none fires twice in one run. At its end, or when it has gone back all the way, a sequence is over. */
     Ticked tick(MachineMoves moves, long now) {
@@ -161,33 +191,40 @@ public record MachineClock(int run, String sequence, double value, double pace, 
             return new Ticked(this, List.of(), Map.of(), false);
         }
         double at = at(moves, now);
-        List<Mark> fires = new ArrayList<>(), marks = serverMarks(s);
+        List<Fired> fires = new ArrayList<>();
+        List<Mark> marks = serverMarks(s);
         MachineClock host = under == null ? null : under.settled(moves, fires);      // what it passed on its last way to the wait
         int passed = Math.max(passed(s), pace > 0 ? upTo(s, at) : 0);
-        fires.addAll(marks.subList(Math.min(fired, passed), passed));
-        MachineClock out = fires.isEmpty() ? this : new MachineClock(run, sequence, value, pace, since, released, passed, print, host);
+        marks.subList(Math.min(fired, passed), passed).forEach(mark -> fires.add(fires(moves, s, mark)));
+        MachineClock out = fires.isEmpty() ? this : new MachineClock(run, sequence, value, pace, since, released, passed, print, who, host);
         // stopped at its end it stands there until it may go on; turned back there it cannot leave any more once a mark at the very end has fired
         boolean done = !s.loop() && at >= s.length() && (pace > 0 || pace < 0 && passed > 0 && marks.get(passed - 1).at() >= s.length()), undone = pace < 0 && at <= 0;
         return done || undone ? out.over(moves, now, done, fires) : new Ticked(out, fires, Map.of(), false);
     }
 
+    private Fired fires(MachineMoves moves, Sequence s, Mark mark) {
+        Map<String, Double> at = under == null ? new HashMap<>() : under.moves(moves, under.since), pose = s.pose(mark.at());
+        s.moves().keySet().forEach(joint -> at.put(joint, pose.get(joint)));
+        return new Fired(mark, at, who);
+    }
+
     /** With all marks fired that lie behind it. */
-    private MachineClock settled(MachineMoves moves, List<Mark> fires) {
+    private MachineClock settled(MachineMoves moves, List<Fired> fires) {
         Sequence s = of(moves);
         MachineClock host = under == null ? null : under.settled(moves, fires);
-        fires.addAll(serverMarks(s).subList(Math.min(fired, passed(s)), passed(s)));
-        return new MachineClock(run, sequence, value, pace, since, released, passed(s), print, host);
+        serverMarks(s).subList(Math.min(fired, passed(s)), passed(s)).forEach(mark -> fires.add(fires(moves, s, mark)));
+        return new MachineClock(run, sequence, value, pace, since, released, passed(s), print, who, host);
     }
 
     /** Ends it here. A loop has no end of its own. */
-    Ticked over(MachineMoves moves, long now, boolean done, List<Mark> fires) {
+    Ticked over(MachineMoves moves, long now, boolean done, List<Fired> fires) {
         Map<String, Double> gives = moves(moves, now);
         if (under == null) {
             return new Ticked(over(now), fires, gives, true);
         }
         under.moves(moves, now).keySet().forEach(gives::remove);
         // it keeps the newer number of the run, so that the next start gets one that nobody has seen; what has fired stays counted
-        return new Ticked(new MachineClock(run, under.sequence, under.value, under.pace, now, under.released + (done ? 1 : 0), under.fired, under.print, under.under), fires, gives, true);
+        return new Ticked(new MachineClock(run, under.sequence, under.value, under.pace, now, under.released + (done ? 1 : 0), under.fired, under.print, under.who, under.under), fires, gives, true);
     }
 
     /** The marks that a client plays between two moments of its own drawing. What it learns of too late, or while the clock goes back, stays silent. */
@@ -220,8 +257,14 @@ public record MachineClock(int run, String sequence, double value, double pace, 
 
     /** For the world: as it stands now. It goes on at {@link #wake}, so the time in between does not count. */
     CompoundTag save(@Nullable MachineMoves moves, long now) {
-        CompoundTag tag = (moves == null || of(moves) == null ? this : anchored(moves, now)).tell();
+        MachineClock stands = moves == null || of(moves) == null ? this : anchored(moves, now);
+        CompoundTag tag = stands.tell();
         tag.remove("since");
+        for (CompoundTag at = tag; stands != null; stands = stands.under, at = at.getCompound("under")) {
+            if (stands.who != null) {
+                at.putUUID("who", stands.who);
+            }
+        }
         return tag;
     }
 
@@ -235,18 +278,18 @@ public record MachineClock(int run, String sequence, double value, double pace, 
         double value = tag.getDouble("value"), pace = tag.getDouble("pace");
         int released = tag.getInt("released"), fired = tag.getInt("fired");
         if (released < 0 || fired < 0 || !Double.isFinite(value) || !(Math.abs(pace) <= 1) || under != null && under.idle()) {
-            return new MachineClock(tag.getInt("run"), "", 0, 0, 0, 0, 0, 0, null);
+            return new MachineClock(tag.getInt("run"), "", 0, 0, 0, 0, 0, 0, null, null);
         }
-        return new MachineClock(tag.getInt("run"), tag.getString("sequence"), value, pace, tag.contains("since") ? tag.getLong("since") : ASLEEP, released, fired, tag.getLong("print"), under);
+        return new MachineClock(tag.getInt("run"), tag.getString("sequence"), value, pace, tag.contains("since") ? tag.getLong("since") : ASLEEP, released, fired, tag.getLong("print"), tag.hasUUID("who") ? tag.getUUID("who") : null, under);
     }
 
     /** The same so many ticks later: the time in between has not been. */
     MachineClock shifted(long ticks) {
-        return new MachineClock(run, sequence, value, pace, since + ticks, released, fired, print, under);
+        return new MachineClock(run, sequence, value, pace, since + ticks, released, fired, print, who, under);
     }
 
     MachineClock wake(long now) {
-        return since == ASLEEP ? new MachineClock(run, sequence, value, pace, now, released, fired, print, under) : this;
+        return since == ASLEEP ? new MachineClock(run, sequence, value, pace, now, released, fired, print, who, under) : this;
     }
 
     /**

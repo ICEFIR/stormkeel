@@ -54,7 +54,8 @@ STATES["vein"] = STATES["tone"]
 STATES |= {"rune": ("lit", {"false": 0, "true": 7}, "false"), "inlay": ("glow", {"dark": 0, "dull": 2, "lit": 7}, "dull"), "line": ("glow", {"0": 0, "1": 3, "2": 6, "3": 10}, "2"), "crust": ("crust", {"lake": 15, "rim": 10, "set": 3, "furnace": 15, "blaze": 15}, "lake"), "lights": ("lights", {"white": 6, "blue": 6, "amber": 6}, "white")}
 STATES["half_line"] = STATES["line"]
 TEMPERS = ("black", "soot", "smoke", "plain", "warm", "straw", "violet", "dusk", "blue")   # what heat did to steel; the tiles are drawn for just these
-STATES |= {"temper": ("temper", dict.fromkeys(TEMPERS, 0), "plain"), "strake": ("butt", {"false": 0, "true": 0}, "false")}
+PLANKS = ("run", "butt", "up_run", "up_butt")   # a block of a level or an upright plank, and one where such a plank ends
+STATES |= {"temper": ("temper", dict.fromkeys(TEMPERS, 0), "plain"), "strake": ("plank", dict.fromkeys(PLANKS, 0), "run")}
 CREST = 16   # blocks of the cog that is set into a breech, four by four
 STATES["band"] = STATES["half_band"] = ("glow", {str(n): 2 * n for n in range(6)}, "5")
 
@@ -130,11 +131,16 @@ BLOCKS: tuple[Material, ...] = (
     Material("forged_steel", "Forged Steel", ("block",), _r(8, "III", "ICI", "III", I="iron_ingot", C="coal"), "temper", stone_tool=True),
     Material("forged_brass", "Forged Brass", ("block",), _r(8, "BBB", "BNB", "BBB", B=f"{NS}:brass_plate", N="iron_nugget"), stone_tool=True),
     Material("forged_bronze", "Forged Bronze", ("block",), _r(8, "BBB", "BNB", "BBB", B=f"{NS}:riveted_bronze", N="iron_nugget"), stone_tool=True),
+    Material("forged_dark_brass", "Forged Dark Brass", ("block",), _r(8, "BBB", "BCB", "BBB", B=f"{NS}:forged_brass", C="coal"), stone_tool=True),
+    Material("bolted_steel", "Bolted Steel", ("block",), _r(4, "SNS", "N N", "SNS", S=f"{NS}:forged_steel", N="iron_nugget"), stone_tool=True),
     Material("steel_hoop", "Steel Hoop", ("block",), _r(8, "SSS", "SNS", "SSS", S=f"{NS}:forged_steel", N="iron_nugget"), "hoop", stone_tool=True),
     Material("brass_hoop", "Brass Hoop", ("block",), _r(8, "BBB", "BNB", "BBB", B=f"{NS}:forged_brass", N="iron_nugget"), "hoop", stone_tool=True),
     Material("brass_strake", "Brass Strake", ("block",), _r(6, "BB", "BB", "BB", B=f"{NS}:brass_plate"), "strake", stone_tool=True),
     Material("steel_strake", "Steel Strake", ("block",), _r(6, "SS", "SS", "SS", S=f"{NS}:forged_steel"), "strake", stone_tool=True),
+    Material("dark_brass_strake", "Dark Brass Strake", ("block",), _r(6, "BB", "BB", "BB", B=f"{NS}:forged_dark_brass"), "strake", stone_tool=True),
     Material("cog_crest", "Cog Crest", ("block",), _r(8, "SBS", "B B", "SBS", S=f"{NS}:forged_steel", B=f"{NS}:forged_brass"), "crest", stone_tool=True),
+    *(Material(name, title, ("block", "slope"), _r(8, "MMM", "MNM", "MMM", M=f"{NS}:{of}", N="iron_nugget"), stone_tool=True) for name, title, of in (
+        ("dark_iron", "Dark Iron", "blackened_iron"), ("dark_bronze", "Dark Bronze", "riveted_umber_bronze"), ("worn_iron", "Worn Iron", "riveted_iron"), ("old_bronze", "Old Bronze", "aged_bronze"))),
     Material("brass_window", "Brass Window", ("block", "pane"), _r(4, "PGP", "GLG", "PGP", P=f"{NS}:brass_plate", G="glass", L="glowstone_dust"), pane_edge="brass_plate", light=13),
     Material("sash_window", "Sash Window", ("block",), _r(6, "PGP", "GGG", "PGP", P="birch_planks", G="glass"), "sash", tool="axe", clear=True),
     Material("brass_sash_window", "Brass Sash Window", ("block",), _r(6, "PGP", "GGG", "PGP", P=f"{NS}:brass_plate", G="glass"), "sash", clear=True),
@@ -153,8 +159,8 @@ BLOCKS: tuple[Material, ...] = (
     Material("great_clock_face", "Great Clock Face", ("block",), _r(1, "CCC", "CGC", "CCC", C=f"{NS}:clock_face", G="glowstone"), "great_clock", light=9),
     Material("fishing_net", "Fishing Net", ("block",), _r(4, "SRS", "SSS", "SSS", S="string", R="red_dye"), "net", tool="axe", clear=True),
 )
-SHAPE_RECIPES = {"diagonal": (("  X", " X ", "X  "), 6), "steep_slope": (("X ", "X ", "XX"), 8), "shallow_slope": (("X  ", "XXX"), 8), "stairs": (("X  ", "XX ", "XXX"), 4), "slab": (("XXX",), 6), "upright_slab": (("X", "X", "X"), 6), "wall": (("XXX", "XXX"), 6), "trapdoor": (("XX", "XX"), 4), "pane": (("XXX", "XXX"), 16), "panel": (("XXX", "XXX"), 16)}
-CUT = {"diagonal": 2, "stairs": 1, "slab": 2, "upright_slab": 2, "wall": 1, "trapdoor": 1, "steep_slope": 2, "shallow_slope": 2}   # shapes a stonecutter also makes
+SHAPE_RECIPES = {"slope": (("X ", "XX"), 6), "diagonal": (("  X", " X ", "X  "), 6), "steep_slope": (("X ", "X ", "XX"), 8), "shallow_slope": (("X  ", "XXX"), 8), "stairs": (("X  ", "XX ", "XXX"), 4), "slab": (("XXX",), 6), "upright_slab": (("X", "X", "X"), 6), "wall": (("XXX", "XXX"), 6), "trapdoor": (("XX", "XX"), 4), "pane": (("XXX", "XXX"), 16), "panel": (("XXX", "XXX"), 16)}
+CUT = {"slope": 2, "diagonal": 2, "stairs": 1, "slab": 2, "upright_slab": 2, "wall": 1, "trapdoor": 1, "steep_slope": 2, "shallow_slope": 2}   # shapes a stonecutter also makes
 TONES = ("calm", "amber", "gold")
 # Pieces of a vein, and each as seen from behind.
 VEINS = {f"{a}_{k}": f"{b}_{k}" for a, b in (("left", "right"), ("right", "left")) for k in range(1, 5)} | {k: k for k in ("point_down", "arms_down", "point_up", "arms_up")}
@@ -199,7 +205,7 @@ FROM_UP = {"up": (0, 0), "down": (180, 0), "north": (90, 0), "east": (90, 90), "
 SHAPE_DEFAULTS: dict[str, dict[str, str]] = {
     "block": {}, "stairs": {"facing": "north", "half": "bottom", "shape": "straight"}, "slab": {"type": "bottom"}, "upright_slab": {"side": "north"}, "wall": dict.fromkeys(_SIDES, "none") | {"up": "true"},
     "pane": dict.fromkeys(_SIDES, "false"), "trapdoor": {"facing": "north", "half": "bottom", "open": "false", "powered": "false"}, "panel": {"facing": "north"},
-    "diagonal": {"facing": "north"}, "steep_slope": {"facing": "north", "half": "lower"}, "shallow_slope": {"facing": "north", "half": "lower"},
+    "diagonal": {"facing": "north"}, "slope": {"facing": "north", "half": "bottom"}, "steep_slope": {"facing": "north", "half": "lower"}, "shallow_slope": {"facing": "north", "half": "lower"},
 }
 
 
@@ -295,7 +301,7 @@ def _cube(m: Material) -> tuple[Json, dict[str, Json]]:
     if m.cube == "temper":
         return {"variants": {f"temper={t}": _use(f"{m.id}_{t}") for t in TEMPERS}}, {f"{m.id}_{t}": _model("cube_all", {"all": f"{m.id}_{t}"}) for t in TEMPERS}
     if m.cube == "strake":   # a plank's ends are open; where one ends stands a block with a joint
-        return {"variants": {"butt=false": _use(f"{m.id}_run"), "butt=true": _use(f"{m.id}_butt")}}, {f"{m.id}_{k}": _model("cube_all", {"all": f"{m.id}_{k}"}) for k in ("run", "butt")}
+        return {"variants": {f"plank={k}": _use(f"{m.id}_{k}") for k in PLANKS}}, {f"{m.id}_{k}": _model("cube_all", {"all": f"{m.id}_{k}"}) for k in PLANKS}
     if m.cube == "hoop":   # never turned: the client joins its sides by the axis it reads from the state
         return {"variants": {f"axis={a}": _use(m.id) for a in "xyz"}}, {m.id: _model("cube_all", {"all": m.id})}
     if m.cube == "crest":   # never turned either, so that its other sides join the steel beside them
@@ -600,8 +606,9 @@ def _panel(m: Material) -> tuple[Json, dict[str, Json]]:
 SLOPES: dict[str, dict[str, tuple[tuple[float, float], ...]]] = {
     "steep_slope": {"lower": ((0, 0), (1, 0), (0.5, 1), (0, 1)), "upper": ((0, 0), (0.5, 0), (0, 1))},
     "shallow_slope": {"lower": ((0, 0), (1, 0), (0, 0.5)), "upper": ((0, 0), (1, 0), (1, 0.5), (0, 1))},
+    "slope": {"bottom": ((0, 0), (1, 0), (0, 1)), "top": ((0, 0), (1, 1), (0, 1))},
 }
-SLOPE_MATERIALS = "".join(f"newmtl {name}\nKa {glow} {glow} {glow}\nKd {shade} {shade} {shade}\nmap_Kd #{'slant' if name == 'steep' else name}\n" for name, glow, shade in (("side", 0, 1), ("slant", 0, 1), ("steep", 0, 0.9), ("lights", 1, 1)))
+SLOPE_MATERIALS = "".join(f"newmtl {name}\nKa {glow} {glow} {glow}\nKd {shade} {shade} {shade}\nmap_Kd #{'slant' if name in ('steep', 'even', 'under') else name}\n" for name, glow, shade in (("side", 0, 1), ("slant", 0, 1), ("steep", 0, 0.9), ("even", 0, 0.82), ("under", 0, 0.92), ("end", 0, 1), ("lights", 1, 1)))
 
 
 SLANTS = {"steep_slope": {"lower": ((1, 0), (0.5, 1)), "upper": ((0.5, 0), (0, 1))}, "shallow_slope": {"lower": ((1, 0), (0, 0.5)), "upper": ((1, 0.5), (0, 1))}, "diagonal": {"": ((1, 0), (0, 1))}}   # the slanted face alone, from its foot to its head: how far south, how high
@@ -610,10 +617,13 @@ SLANTS = {"steep_slope": {"lower": ((1, 0), (0.5, 1)), "upper": ((0.5, 0), (0, 1
 def slope_mesh(shape: str, half: str, lights: bool) -> str:
     """Solid in the OBJ format, which the game needs for a face at this angle; its back is north, and the lights are drawn a second time over the slanted face."""
     outline = SLOPES[shape][half]
-    slant = "steep" if shape == "steep_slope" else "slant"
+    even = shape == "slope"   # 45 degrees: both ends are framed as triangles, by one picture
+    slant = "steep" if shape == "steep_slope" else "under" if half == "top" else "even" if even else "slant"
     faces: list[tuple[str, list[tuple[float, float, float]], list[tuple[float, float]]]] = [
         ("side", [(0, y, z) for z, y in outline], [(z, 1 - y) for z, y in outline]),
         ("side", [(1, y, z) for z, y in reversed(outline)], [(1 - z, 1 - y) for z, y in reversed(outline)])]
+    if even:
+        faces = [("end", corners, [(z, y if half == "top" else 1 - y) for _, y, z in corners]) for _, corners, _ in faces]
     for (z0, y0), (z1, y1) in zip(outline, (*outline[1:], outline[0])):
         corners = [(1, y1, z1), (0, y1, z1), (0, y0, z0), (1, y0, z0)]
         flat = z0 == z1 or y0 == y1
@@ -621,7 +631,7 @@ def slope_mesh(shape: str, half: str, lights: bool) -> str:
             uv = [(1 - x, 1 - y) for x, y, _ in corners]
         elif y0 == y1 == 0:   # underside
             uv = [(x, 1 - z) for x, _, z in corners]
-        elif shape == "steep_slope" and not flat or z0 == z1:
+        elif shape != "shallow_slope" and not flat or z0 == z1:
             uv = [(x, 1 - y) for x, y, _ in corners]
         else:
             uv = [(x, z) for x, _, z in corners]
@@ -629,8 +639,8 @@ def slope_mesh(shape: str, half: str, lights: bool) -> str:
     out, count = ["# Generated by scripts/building_blocks.py", "mtllib slope.mtl"], 0
     for material, corners, uv in faces:
         out += [f"usemtl {material}", *(f"v {x:g} {y:g} {z:g}" for x, y, z in corners), *(f"vt {u:g} {v:g}" for u, v in uv)]
-        lit = material in ("steep", "slant", "lights")   # the game shades by the side a face looks at: this one counts as a floor, dimmed by its material
-        out += ["vn 0 0.8 0.6"] if lit else []
+        lit = material in ("steep", "slant", "even", "under", "lights")   # the game shades by the side a face looks at: this one counts as a floor, dimmed by its material
+        out += ["vn 0 -0.6 0.8" if material == "under" else "vn 0 0.8 0.6"] if lit else []   # and one that hangs over, as a wall
         out.append("f " + " ".join(f"{count + i}/{count + i}" + "/-1" * lit for i in range(1, len(corners) + 1)))
         count += len(corners)
     return "\n".join(out) + "\n"
@@ -665,7 +675,7 @@ def _slope(m: Material, shape: str) -> tuple[Json, dict[str, Json]]:
             kinds = []
             for kind in dict.fromkeys(GALLERY) if look else ("",):
                 model = f"{name}_{half}" + (f"_{look}{kind}" if look else "")
-                skin = {"side": m.end or m.id, "slant": m.id} | ({"slant": f"{m.id}_{look}{kind}", "lights": f"{m.id}_{look}{kind}_lights"} if look else {})
+                skin = {"side": m.end or m.id, "slant": m.id} | ({"end": f"{m.id}_slope_end"} if shape == "slope" else {}) | ({"slant": f"{m.id}_{look}{kind}", "lights": f"{m.id}_{look}{kind}_lights"} if look else {})
                 models[model] = _glass(m, f"{shape}_{half}") if m.clear else {"parent": "minecraft:block/block"} | ({"render_type": "minecraft:cutout"} if look else {}) | {
                     "loader": "neoforge:obj", "model": f"{NS}:models/block/{shape}_{half}{'_lights' if look else ''}.obj", "textures": {k: _tex(v) for k, v in (skin | {"particle": skin["side"]}).items()}}
                 kinds += [model] * GALLERY.count(kind)
@@ -836,7 +846,7 @@ def meshes() -> dict[str, str]:
     return fittings | clocks | glass | {f"{at}/slope.mtl": SLOPE_MATERIALS} | {f"{at}/{shape}_{half}{'_lights' if lit else ''}.obj": slope_mesh(shape, half, lit) for shape, lit in sorted(used) for half in SLOPES[shape]}
 
 
-SHAPES = {"diagonal": _diagonal, "block": _cube, "stairs": _stairs, "slab": _slab, "upright_slab": _upright_slab, "wall": _wall, "pane": _pane, "trapdoor": _trapdoor, "panel": _panel, "steep_slope": lambda m: _slope(m, "steep_slope"), "shallow_slope": lambda m: _slope(m, "shallow_slope")}
+SHAPES = {"diagonal": _diagonal, "block": _cube, "stairs": _stairs, "slab": _slab, "upright_slab": _upright_slab, "wall": _wall, "pane": _pane, "trapdoor": _trapdoor, "panel": _panel, "steep_slope": lambda m: _slope(m, "steep_slope"), "shallow_slope": lambda m: _slope(m, "shallow_slope"), "slope": lambda m: _slope(m, "slope")}
 
 
 def _item(m: Material, shape: str) -> Json:
@@ -853,7 +863,7 @@ def _item(m: Material, shape: str) -> Json:
     if m.cube == "shell":
         return gun_shell.icon()
     look = {"heat": "_2", "tone": "_calm", "lamps": "_0", "vein": "_point_down_calm", "rune": "_flame", "inlay": "_dull", "crust": "_lake", "fitting": {"crystal_spire": "_tip", "crystal_blade": "_bud", "ceramic_barrel": "_muzzle", "petal_hinge": "_drum"}.get(m.id, ""), "line": "_2", "half_line": "_2", "lights": "_white", "temper": "_plain", "strake": "_butt", "crest": "_east_5", "clock": "_whole", "great_clock": "_whole", "net": "_heap", "sash": "_none"}.get(m.cube, "")
-    out: Json = {"parent": _tex((m.id if m.cube != "half_line" else "crystal_conduit") + look)} if m.cube in ("line", "half_line") else {"parent": _tex(block_id(m, shape) + {"wall": "_inventory", "trapdoor": "_bottom", "steep_slope": "_lower", "shallow_slope": "_lower"}.get(shape, "") + (look if shape in ("block", "panel") else ""))}
+    out: Json = {"parent": _tex((m.id if m.cube != "half_line" else "crystal_conduit") + look)} if m.cube in ("line", "half_line") else {"parent": _tex(block_id(m, shape) + {"wall": "_inventory", "trapdoor": "_bottom", "steep_slope": "_lower", "shallow_slope": "_lower", "slope": "_bottom"}.get(shape, "") + (look if shape in ("block", "panel") else ""))}
     if m.id == "light_band_half":
         out["parent"] = _tex("light_band")
     if m.cube in ("band", "half_band"):
@@ -970,5 +980,5 @@ def files() -> dict[str, Json]:
 
 
 def names() -> dict[str, str]:
-    words = {"block": "", "diagonal": " Diagonal", "stairs": " Stairs", "slab": " Slab", "upright_slab": " Upright Slab", "wall": " Wall", "pane": " Pane", "trapdoor": " Trapdoor", "panel": " Panel", "steep_slope": " Steep Slope", "shallow_slope": " Shallow Slope"}
+    words = {"block": "", "diagonal": " Diagonal", "stairs": " Stairs", "slab": " Slab", "upright_slab": " Upright Slab", "wall": " Wall", "pane": " Pane", "trapdoor": " Trapdoor", "panel": " Panel", "steep_slope": " Steep Slope", "shallow_slope": " Shallow Slope", "slope": " Slope"}
     return {f"block.{NS}.{block_id(m, s)}": (_one(m.title) + words[s] if words[s] else m.title) for m in BLOCKS for s in m.shapes} | {f"itemGroup.{NS}.building": "Stormkeel Building Blocks"}

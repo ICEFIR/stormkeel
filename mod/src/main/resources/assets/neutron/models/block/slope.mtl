@@ -10,6 +10,18 @@ newmtl steep
 Ka 0 0 0
 Kd 0.9 0.9 0.9
 map_Kd #slant
+newmtl even
+Ka 0 0 0
+Kd 0.82 0.82 0.82
+map_Kd #slant
+newmtl under
+Ka 0 0 0
+Kd 0.92 0.92 0.92
+map_Kd #slant
+newmtl end
+Ka 0 0 0
+Kd 1 1 1
+map_Kd #end
 newmtl lights
 Ka 1 1 1
 Kd 1 1 1

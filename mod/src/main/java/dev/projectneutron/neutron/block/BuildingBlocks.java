@@ -88,8 +88,17 @@ public final class BuildingBlocks {
     }
 
     public static final EnumProperty<Temper> TEMPER = EnumProperty.create("temper", Temper.class);
-    /** Whether a plank ends in this block. */
-    public static final BooleanProperty BUTT = BooleanProperty.create("butt");
+    /** A block of a level or an upright plank, and one where such a plank ends. */
+    public enum Plank implements StringRepresentable {
+        RUN, BUTT, UP_RUN, UP_BUTT;
+
+        @Override
+        public String getSerializedName() {
+            return name().toLowerCase(Locale.ROOT);
+        }
+    }
+
+    public static final EnumProperty<Plank> PLANK = EnumProperty.create("plank", Plank.class);
 
     private static final List<DeferredBlock<? extends Block>> ALL = new ArrayList<>();
 
@@ -171,13 +180,19 @@ public final class BuildingBlocks {
     public static final DeferredBlock<Block> BLOSSOM_LAMP =
         block("blossom_lamp", () -> Properties.of().mapColor(MapColor.COLOR_LIGHT_BLUE).strength(0.8f).sound(SoundType.GLASS).lightLevel(s -> 15));
 
+    /** Heavy plates of the old dwarven guns: each comes as a block and as a slope. */
+    public static final List<String> GUN_METALS = List.of("dark_iron", "dark_bronze", "worn_iron", "old_bronze");
+
     public static final DeferredBlock<Block> BRASS_PLATE = block("brass_plate", BuildingBlocks::brass);
     public static final DeferredBlock<ForgedSteelBlock> FORGED_STEEL = add("forged_steel", ForgedSteelBlock::new, BuildingBlocks::iron);
     public static final DeferredBlock<Block> FORGED_BRASS = block("forged_brass", BuildingBlocks::brass);
     public static final DeferredBlock<Block> FORGED_BRONZE = block("forged_bronze", BuildingBlocks::bronze);
+    public static final DeferredBlock<Block> FORGED_DARK_BRASS = block("forged_dark_brass", BuildingBlocks::brass);
+    public static final DeferredBlock<Block> BOLTED_STEEL = block("bolted_steel", BuildingBlocks::iron);
     public static final DeferredBlock<RotatedPillarBlock> STEEL_HOOP = add("steel_hoop", RotatedPillarBlock::new, BuildingBlocks::iron);
     public static final DeferredBlock<RotatedPillarBlock> BRASS_HOOP = add("brass_hoop", RotatedPillarBlock::new, BuildingBlocks::brass);
     public static final DeferredBlock<StrakeBlock> BRASS_STRAKE = add("brass_strake", StrakeBlock::new, BuildingBlocks::brass);
+    public static final DeferredBlock<StrakeBlock> DARK_BRASS_STRAKE = add("dark_brass_strake", StrakeBlock::new, BuildingBlocks::brass);
     public static final DeferredBlock<StrakeBlock> STEEL_STRAKE = add("steel_strake", StrakeBlock::new, BuildingBlocks::iron);
     public static final DeferredBlock<CogCrestBlock> COG_CREST = add("cog_crest", CogCrestBlock::new, BuildingBlocks::iron);
     public static final DeferredBlock<Block> BRASS_WINDOW = block("brass_window", BuildingBlocks::hearth);
@@ -199,6 +214,11 @@ public final class BuildingBlocks {
         add("fishing_net", FishingNetBlock::new, () -> Properties.of().mapColor(MapColor.WOOD).strength(0.3f).sound(SoundType.WOOL).noCollission().noOcclusion().ignitedByLava());
 
     static {
+        for (String metal : GUN_METALS) {
+            Supplier<Properties> properties = metal.endsWith("iron") ? BuildingBlocks::iron : BuildingBlocks::bronze;
+            block(metal, properties);
+            add(metal + "_slope", EvenSlopeBlock::new, properties);
+        }
         stairsAndSlab(RIVETED_IRON, BuildingBlocks::iron);
         add("riveted_iron_upright_slab", UprightSlabBlock::new, BuildingBlocks::iron);
         add("riveted_iron_wall", WallBlock::new, () -> iron().forceSolidOn());
@@ -462,17 +482,17 @@ public final class BuildingBlocks {
     public static class StrakeBlock extends Block {
         StrakeBlock(Properties properties) {
             super(properties);
-            registerDefaultState(defaultBlockState().setValue(BUTT, false));
+            registerDefaultState(defaultBlockState().setValue(PLANK, Plank.RUN));
         }
 
         @Override
         protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
-            builder.add(BUTT);
+            builder.add(PLANK);
         }
 
         @Override
         protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player, BlockHitResult hit) {
-            return ByHand.cycle(state, BUTT, level, pos, player, SoundEvents.CHISELED_BOOKSHELF_INSERT, 1, 0.7f);
+            return ByHand.cycle(state, PLANK, level, pos, player, SoundEvents.CHISELED_BOOKSHELF_INSERT, 1, 0.7f);
         }
     }
 

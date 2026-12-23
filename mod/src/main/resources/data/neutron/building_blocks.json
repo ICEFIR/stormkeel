@@ -1435,6 +1435,22 @@
       "tool": "pickaxe",
       "stone_tool": true
     },
+    "neutron:forged_dark_brass": {
+      "default": {},
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": true
+    },
+    "neutron:bolted_steel": {
+      "default": {},
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": true
+    },
     "neutron:steel_hoop": {
       "default": {
         "axis": "y"
@@ -1457,22 +1473,39 @@
     },
     "neutron:brass_strake": {
       "default": {
-        "butt": "false"
+        "plank": "run"
       },
       "light": {
-        "butt=false": 0,
-        "butt=true": 0
+        "plank=run": 0,
+        "plank=butt": 0,
+        "plank=up_run": 0,
+        "plank=up_butt": 0
       },
       "tool": "pickaxe",
       "stone_tool": true
     },
     "neutron:steel_strake": {
       "default": {
-        "butt": "false"
+        "plank": "run"
       },
       "light": {
-        "butt=false": 0,
-        "butt=true": 0
+        "plank=run": 0,
+        "plank=butt": 0,
+        "plank=up_run": 0,
+        "plank=up_butt": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": true
+    },
+    "neutron:dark_brass_strake": {
+      "default": {
+        "plank": "run"
+      },
+      "light": {
+        "plank=run": 0,
+        "plank=butt": 0,
+        "plank=up_run": 0,
+        "plank=up_butt": 0
       },
       "tool": "pickaxe",
       "stone_tool": true
@@ -1481,6 +1514,82 @@
       "default": {
         "facing": "north",
         "part": "0"
+      },
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": true
+    },
+    "neutron:dark_iron": {
+      "default": {},
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": true
+    },
+    "neutron:dark_iron_slope": {
+      "default": {
+        "facing": "north",
+        "half": "bottom"
+      },
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": true
+    },
+    "neutron:dark_bronze": {
+      "default": {},
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": true
+    },
+    "neutron:dark_bronze_slope": {
+      "default": {
+        "facing": "north",
+        "half": "bottom"
+      },
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": true
+    },
+    "neutron:worn_iron": {
+      "default": {},
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": true
+    },
+    "neutron:worn_iron_slope": {
+      "default": {
+        "facing": "north",
+        "half": "bottom"
+      },
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": true
+    },
+    "neutron:old_bronze": {
+      "default": {},
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": true
+    },
+    "neutron:old_bronze_slope": {
+      "default": {
+        "facing": "north",
+        "half": "bottom"
       },
       "light": {
         "": 0
@@ -3952,6 +4061,38 @@
       "result": "neutron:forged_bronze",
       "count": 8
     },
+    "neutron:forged_dark_brass": {
+      "width": 3,
+      "grid": [
+        "neutron:forged_brass",
+        "neutron:forged_brass",
+        "neutron:forged_brass",
+        "neutron:forged_brass",
+        "minecraft:coal",
+        "neutron:forged_brass",
+        "neutron:forged_brass",
+        "neutron:forged_brass",
+        "neutron:forged_brass"
+      ],
+      "result": "neutron:forged_dark_brass",
+      "count": 8
+    },
+    "neutron:bolted_steel": {
+      "width": 3,
+      "grid": [
+        "neutron:forged_steel",
+        "minecraft:iron_nugget",
+        "neutron:forged_steel",
+        "minecraft:iron_nugget",
+        "minecraft:air",
+        "minecraft:iron_nugget",
+        "neutron:forged_steel",
+        "minecraft:iron_nugget",
+        "neutron:forged_steel"
+      ],
+      "result": "neutron:bolted_steel",
+      "count": 4
+    },
     "neutron:steel_hoop": {
       "width": 3,
       "grid": [
@@ -4010,6 +4151,19 @@
       "result": "neutron:steel_strake",
       "count": 6
     },
+    "neutron:dark_brass_strake": {
+      "width": 2,
+      "grid": [
+        "neutron:forged_dark_brass",
+        "neutron:forged_dark_brass",
+        "neutron:forged_dark_brass",
+        "neutron:forged_dark_brass",
+        "neutron:forged_dark_brass",
+        "neutron:forged_dark_brass"
+      ],
+      "result": "neutron:dark_brass_strake",
+      "count": 6
+    },
     "neutron:cog_crest": {
       "width": 3,
       "grid": [
@@ -4025,6 +4179,146 @@
       ],
       "result": "neutron:cog_crest",
       "count": 8
+    },
+    "neutron:dark_iron": {
+      "width": 3,
+      "grid": [
+        "neutron:blackened_iron",
+        "neutron:blackened_iron",
+        "neutron:blackened_iron",
+        "neutron:blackened_iron",
+        "minecraft:iron_nugget",
+        "neutron:blackened_iron",
+        "neutron:blackened_iron",
+        "neutron:blackened_iron",
+        "neutron:blackened_iron"
+      ],
+      "result": "neutron:dark_iron",
+      "count": 8
+    },
+    "neutron:dark_iron_slope": {
+      "width": 2,
+      "grid": [
+        "neutron:dark_iron",
+        "minecraft:air",
+        "neutron:dark_iron",
+        "neutron:dark_iron"
+      ],
+      "result": "neutron:dark_iron_slope",
+      "count": 6
+    },
+    "neutron:dark_iron_slope_from_stonecutting": {
+      "width": 0,
+      "grid": [
+        "neutron:dark_iron"
+      ],
+      "result": "neutron:dark_iron_slope",
+      "count": 2
+    },
+    "neutron:dark_bronze": {
+      "width": 3,
+      "grid": [
+        "neutron:riveted_umber_bronze",
+        "neutron:riveted_umber_bronze",
+        "neutron:riveted_umber_bronze",
+        "neutron:riveted_umber_bronze",
+        "minecraft:iron_nugget",
+        "neutron:riveted_umber_bronze",
+        "neutron:riveted_umber_bronze",
+        "neutron:riveted_umber_bronze",
+        "neutron:riveted_umber_bronze"
+      ],
+      "result": "neutron:dark_bronze",
+      "count": 8
+    },
+    "neutron:dark_bronze_slope": {
+      "width": 2,
+      "grid": [
+        "neutron:dark_bronze",
+        "minecraft:air",
+        "neutron:dark_bronze",
+        "neutron:dark_bronze"
+      ],
+      "result": "neutron:dark_bronze_slope",
+      "count": 6
+    },
+    "neutron:dark_bronze_slope_from_stonecutting": {
+      "width": 0,
+      "grid": [
+        "neutron:dark_bronze"
+      ],
+      "result": "neutron:dark_bronze_slope",
+      "count": 2
+    },
+    "neutron:worn_iron": {
+      "width": 3,
+      "grid": [
+        "neutron:riveted_iron",
+        "neutron:riveted_iron",
+        "neutron:riveted_iron",
+        "neutron:riveted_iron",
+        "minecraft:iron_nugget",
+        "neutron:riveted_iron",
+        "neutron:riveted_iron",
+        "neutron:riveted_iron",
+        "neutron:riveted_iron"
+      ],
+      "result": "neutron:worn_iron",
+      "count": 8
+    },
+    "neutron:worn_iron_slope": {
+      "width": 2,
+      "grid": [
+        "neutron:worn_iron",
+        "minecraft:air",
+        "neutron:worn_iron",
+        "neutron:worn_iron"
+      ],
+      "result": "neutron:worn_iron_slope",
+      "count": 6
+    },
+    "neutron:worn_iron_slope_from_stonecutting": {
+      "width": 0,
+      "grid": [
+        "neutron:worn_iron"
+      ],
+      "result": "neutron:worn_iron_slope",
+      "count": 2
+    },
+    "neutron:old_bronze": {
+      "width": 3,
+      "grid": [
+        "neutron:aged_bronze",
+        "neutron:aged_bronze",
+        "neutron:aged_bronze",
+        "neutron:aged_bronze",
+        "minecraft:iron_nugget",
+        "neutron:aged_bronze",
+        "neutron:aged_bronze",
+        "neutron:aged_bronze",
+        "neutron:aged_bronze"
+      ],
+      "result": "neutron:old_bronze",
+      "count": 8
+    },
+    "neutron:old_bronze_slope": {
+      "width": 2,
+      "grid": [
+        "neutron:old_bronze",
+        "minecraft:air",
+        "neutron:old_bronze",
+        "neutron:old_bronze"
+      ],
+      "result": "neutron:old_bronze_slope",
+      "count": 6
+    },
+    "neutron:old_bronze_slope_from_stonecutting": {
+      "width": 0,
+      "grid": [
+        "neutron:old_bronze"
+      ],
+      "result": "neutron:old_bronze_slope",
+      "count": 2
     },
     "neutron:brass_window": {
       "width": 3,

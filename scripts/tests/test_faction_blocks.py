@@ -178,6 +178,21 @@ class FactionBlockTiles(unittest.TestCase):
                     self.assertTrue(not same or name.endswith("_glow") or name in ("hearth_window", "brass_window") and len(same) < len(rim) / 2, f"the edge has a gap at {same[:3]}")
                 self.assertEqual([], [p for p in wall if self._depth(p, wall, near) > 13 and wall[p] != middle[p[1] % 16][p[0] % 16]][:3], "a mark lies far inside")
 
+    def test_a_plate_of_a_gun_has_one_bolt_in_each_corner_and_a_slope_one_at_each_end(self) -> None:
+        base = fb.GUN_METALS["dark_iron"]
+        glint = fb.rgba(tuple(1.69 * c for c in base))
+        def bolts(wide: int, high: int, bits: int = 15) -> list[tuple[int, int]]:
+            found = []
+            for x in range(wide):
+                for y in range(high):
+                    k = sum(1 << i for i, on in enumerate((y > 0, x < wide - 1, y < high - 1, x > 0)) if on)
+                    px = fb.gun_plate((k & bits) | 0b11110000, base).pixels()
+                    found += [(16 * x + i, 16 * y + j) for j in range(15) for i in range(15) if px[j][i] == px[j][i + 1] == px[j + 1][i] == glint]
+            return found
+        self.assertEqual([(7, 7)], bolts(1, 1))
+        self.assertEqual([(6, 7), (55, 7)], bolts(4, 1))
+        self.assertEqual([(6, 6), (6, 39), (39, 6), (39, 39)], bolts(3, 3))
+
     @staticmethod
     def _depth(p: tuple[int, int], wall: dict[tuple[int, int], object], near: list[tuple[int, int]]) -> int:
         return next(d for d in range(1, 99) if any((p[0] + d * dx, p[1] + d * dy) not in wall for dx, dy in near)) - 1
@@ -227,13 +242,14 @@ class FactionBlockTiles(unittest.TestCase):
         self.assertEqual({160}, loops)
 
     def test_committed_water_matches_the_drawing_and_runs_on_without_a_jump(self) -> None:
-        import cooling_water as water
+        import importlib
         import numpy as np
         from PIL import Image
-        for name, kind in gen.WATER.items():
+        for name, (module, kind) in gen.WATER.items():
+            water = importlib.import_module(module)
             strip = water.strip(kind)
             with Image.open(TEXTURES / f"{name}.png") as im:
-                self.assertEqual(gen.water_size(), im.size)
+                self.assertEqual(gen.water_size(name), im.size)
                 self.assertTrue(np.array_equal(water.SHADES[strip], np.array(im.convert("RGB"))), f"{name}: run `just assets-gen`")
             frames = water.SHADES[strip].astype(float).reshape(water.FRAMES, water.SIZE, water.SIZE, 3)
             steps = [abs(frames[i] - frames[i - 1]).mean() for i in range(water.FRAMES)]
@@ -258,7 +274,7 @@ class BuildingBlocks(unittest.TestCase):
 
     def test_shapes_cost_and_give_what_vanilla_players_expect(self) -> None:
         made = bb.recipes()
-        for shape, cells, count, cut in (("stairs", 6, 4, 1), ("slab", 3, 6, 2), ("upright_slab", 3, 6, 2), ("steep_slope", 4, 8, 2), ("shallow_slope", 4, 8, 2), ("wall", 6, 6, 1), ("pane", 6, 16, 0), ("panel", 6, 16, 0), ("trapdoor", 4, 4, 1)):
+        for shape, cells, count, cut in (("stairs", 6, 4, 1), ("slab", 3, 6, 2), ("upright_slab", 3, 6, 2), ("steep_slope", 4, 8, 2), ("shallow_slope", 4, 8, 2), ("slope", 3, 6, 2), ("wall", 6, 6, 1), ("pane", 6, 16, 0), ("panel", 6, 16, 0), ("trapdoor", 4, 4, 1)):
             for m in (m for m in bb.BLOCKS if shape in m.shapes):
                 r = made[f"neutron:{bb.block_id(m, shape)}"]
                 self.assertEqual((cells, count), (r["grid"].count(bb.full_block(m)), r["count"]), r)
@@ -266,7 +282,7 @@ class BuildingBlocks(unittest.TestCase):
 
     def test_slopes_are_closed_solids_of_the_right_size(self) -> None:
         """Every edge is walked once each way, so no face is missing or inside out, and the volume is that of the outline."""
-        for (shape, half), volume in {("steep_slope", "lower"): 0.75, ("steep_slope", "upper"): 0.25, ("shallow_slope", "lower"): 0.25, ("shallow_slope", "upper"): 0.75}.items():
+        for (shape, half), volume in {("steep_slope", "lower"): 0.75, ("steep_slope", "upper"): 0.25, ("shallow_slope", "lower"): 0.25, ("shallow_slope", "upper"): 0.75, ("slope", "bottom"): 0.5, ("slope", "top"): 0.5}.items():
             with self.subTest(shape=shape, half=half):
                 points: list[tuple[float, ...]] = []
                 edges: dict[tuple[tuple[float, ...], tuple[float, ...]], int] = {}
@@ -425,7 +441,8 @@ class BuildingBlocks(unittest.TestCase):
         used = {v.removeprefix("neutron:block/") for r in bb.resources().values() for m in (r, r.get("shape", {}), *r.get("children", {}).values()) for v in m.get("textures", {}).values() if v.startswith("neutron:")}
         for renderer in (SCRIPTS.parent / "mod/src/main/java").rglob("*Renderer.java"):  # what is drawn by code names its tiles there
             used |= set(re.findall(r'\btexture\("(\w+)"\)', renderer.read_text(encoding="utf-8")))
-        self.assertEqual(set(fb.shipped_tiles()) | set(gen.LAVA) | set(gen.WATER) | set(gen.WIDE_SIZE), used)
+        pond = {name for name, (module, _) in gen.WATER.items() if module == "still_water"}   # a liquid, not a building block: see test_still_water
+        self.assertEqual(set(fb.shipped_tiles()) | set(gen.LAVA) | set(gen.WATER) - pond | set(gen.WIDE_SIZE), used)
 
     def test_a_block_goes_without_smooth_light_only_for_a_reason(self) -> None:
         """Without it the light jumps from block to block. A part may do so if it shines, and a whole model if it is named here."""

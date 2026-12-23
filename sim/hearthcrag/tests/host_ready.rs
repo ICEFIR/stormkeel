@@ -592,3 +592,44 @@ fn many_steps_do_not_cost_many_searches() {
         assert!((b.vel - DVec3::Z * 0.5).length() < 1e-3, "{}", b.vel);
     }
 }
+
+/// Hulls that are built on other threads while the world goes on, and join in ticks fixed beforehand, give the same
+/// world as hulls built on the spot, whatever was ready first and with however many threads the world works.
+#[test]
+fn hulls_built_beside_the_tick_give_the_same_world() {
+    let size = |id: u64| [14 + id as i32, 4, 6];
+    let run = |threads: usize, beside: bool| {
+        let mut world = scenery::world(empty_sky(), Env::default(), threads);
+        std::thread::scope(|scope| {
+            // All start at once, the largest first, so they are ready in any order.
+            let build = |id: u64| Hull::build(&solid_box(size(id)), palette()).unwrap();
+            let mut built = HashMap::new();
+            if beside {
+                (1..=8)
+                    .rev()
+                    .for_each(|id| _ = built.insert(id, scope.spawn(move || build(id))));
+            }
+            let mut hashes = Vec::new();
+            for tick in 0..100u64 {
+                // Two join in every eighth tick, on a course into the others.
+                for id in (1..=8).filter(|id| (id - 1) / 2 * 8 == tick) {
+                    let hull = match built.remove(&id) {
+                        Some(hull) => hull.join().unwrap(),
+                        None => build(id),
+                    };
+                    let at = DVec3::new(id as f64 * 12.0, 3.0 * (id % 3) as f64, 0.0);
+                    let mut body = Body::new(hull, at, DQuat::IDENTITY);
+                    body.vel = DVec3::X * (40.0 - 10.0 * id as f64);
+                    world.insert(id, Box::new(body)).unwrap();
+                }
+                world.step().unwrap();
+                hashes.push(world.state_hash());
+            }
+            hashes
+        })
+    };
+    let here = run(1, false);
+    for threads in [1, 2, 8] {
+        assert_eq!(run(threads, true), here, "{threads} threads");
+    }
+}

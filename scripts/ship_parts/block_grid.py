@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Container
+from functools import lru_cache
 import re
 from typing import NamedTuple
 
@@ -38,6 +39,7 @@ class Kind(NamedTuple):
     half: str = ""   # upright slab
     steep: str = ""    # slope two blocks high for one deep, in two pieces
     shallow: str = ""  # slope two blocks long for one high, in two pieces
+    slope: str = ""    # slope of 45 degrees, whole in one block
     diagonal: str = ""  # thin sheet at 45 degrees from edge to edge
 
 
@@ -90,6 +92,8 @@ KINDS: dict[str, Kind] = {
     "iron": Kind("iron_plate", "neutron:riveted_iron", "neutron:riveted_iron_slab", "neutron:riveted_iron_stairs", "neutron:riveted_iron_wall", half="neutron:riveted_iron_upright_slab"),
     "black": Kind("iron_black", "neutron:blackened_iron", "neutron:blackened_iron_slab"),   # the skin of old guns
     "iron_worn": Kind("iron_worn", "neutron:riveted_iron", "neutron:riveted_iron_slab", "neutron:riveted_iron_stairs", half="neutron:riveted_iron_upright_slab"),
+    # Heavy plates of the old guns. Their blocks and their slopes join into long plates, as `forged.py` draws them.
+    **{name: Kind(tile, f"neutron:{name}", slope=f"neutron:{name}_slope") for name, tile in (("dark_iron", "iron_worn"), ("dark_bronze", "umber"), ("worn_iron", "iron_plate"), ("old_bronze", "hoop_dk"))},
     "umber": Kind("umber", "neutron:umber_bronze", "neutron:umber_bronze_slab", "neutron:umber_bronze_stairs", half="neutron:umber_bronze_upright_slab"),   # dark bronze, so that window and fire are brighter than any metal
     "copper": Kind("trim_dk", "neutron:bronze_trim", "neutron:bronze_trim_slab", "neutron:bronze_trim_stairs"),  # pipes: the game's copper turns pink in evening light
     "plank": Kind("plank", "minecraft:spruce_planks", "minecraft:spruce_slab", "minecraft:spruce_stairs"),
@@ -118,12 +122,14 @@ KINDS: dict[str, Kind] = {
     "lantern": Kind("lamp", other="minecraft:lantern"),
     "chain": Kind("chain", other="minecraft:chain"),
     "ladder": Kind("timber", other="minecraft:ladder[facing=?]"),   # it looks away from the wall it hangs on
+    "rungs": Kind("iron_dk", other="create:andesite_ladder[facing=?]"),   # the same of dark iron
 }
 
 
 _WHITE, _DUSK, _GOLD, _CRYSTAL = (f"neutron:{name}" for name in ("white_ceramic", "dusk_plate", "gold_trim", "crystal_panel"))
 _CLEAR = "neutron:faeglass"
 _PANE, _LAMP = Kind("sapphire", _CRYSTAL, f"{_CRYSTAL}_slab", half=f"{_CRYSTAL}_upright_slab"), Kind("lamp", "neutron:blossom_lamp")
+PONDS = {f"pond_{look}": look for look in ("plain", "faint", "glimmer", "bright", "gold")}   # still water, and how much light lies on it: drawn as cubes, but nothing stands on it or holds to it
 ILORA_KINDS: dict[str, Kind] = {  # the fae fleet
     "white": Kind("ivory", _WHITE, f"{_WHITE}_slab", f"{_WHITE}_stairs", f"{_WHITE}_wall", half=f"{_WHITE}_upright_slab", steep=f"{_WHITE}_steep_slope", shallow=f"{_WHITE}_shallow_slope"),
     "quartz": Kind("ivory_hi", "minecraft:smooth_quartz", "minecraft:smooth_quartz_slab", "minecraft:smooth_quartz_stairs"),
@@ -143,6 +149,7 @@ ILORA_KINDS: dict[str, Kind] = {  # the fae fleet
     **{f"blade_{part}{end}": Kind("sapphire_hot", other=f"neutron:crystal_blade[facing=?,part={part},turned={str(bool(end)).lower()}]") for part in BLADE for end in ("", "_turned")},   # leans to its facing, or to an eighth of a turn right of it
     **{f"spire_{part}": Kind("ivory", other=f"neutron:crystal_spire[part={part}]") for part in ("base", "shaft", "tip")},
     **{f"hinge_{part}": Kind("gold", other=f"neutron:petal_hinge[axis=?,part={part}]") for part in ("axle", "drum")},
+    **{name: Kind("sapphire", f"neutron:still_water[axis=?,look={look}]") for name, look in PONDS.items()},
     "collector": _PANE, "collector_lamp": _LAMP,
     "drive": _PANE, "drive_lamp": _LAMP,
 }
@@ -163,7 +170,7 @@ def used_ids() -> set[str]:
 
 class Block(NamedTuple):
     kind: str
-    shape: str = "cube"   # cube, slab, half (upright slab, open towards its facing), stairs, corner, steep, shallow, diagonal, wall, or the kind's own form ("own")
+    shape: str = "cube"   # cube, slab, half (upright slab, open towards its facing), stairs, corner, steep, shallow, slope, diagonal, wall, or the kind's own form ("own")
     facing: int = SOUTH
     top: bool = False     # upper half: raised slab, upside-down stair, hanging lantern, upper door, upper piece of a slope
     flipped: bool = False  # mirrored: what its state calls left is right, and the other way round. Only on blocks that know the difference
@@ -171,7 +178,7 @@ class Block(NamedTuple):
     @property
     def id(self) -> str:
         k = KINDS[self.kind]
-        name = {"cube": k.cube, "slab": k.slab, "half": k.half, "stairs": k.stairs, "corner": k.stairs, "steep": k.steep, "shallow": k.shallow, "diagonal": k.diagonal, "wall": k.wall, "own": k.other}[self.shape]
+        name = {"cube": k.cube, "slab": k.slab, "half": k.half, "stairs": k.stairs, "corner": k.stairs, "steep": k.steep, "shallow": k.shallow, "slope": k.slope, "diagonal": k.diagonal, "wall": k.wall, "own": k.other}[self.shape]
         if not name:
             raise KeyError(f"no {self.shape} of {self.kind}")
         return name
@@ -188,6 +195,10 @@ def reaches(b: Block) -> str:
 def _thin(b: Block) -> bool:
     """Whether a block is a thin pane of glass."""
     return b.shape == "own" and b.id.partition("[")[0].endswith("_pane")
+
+
+def _whole(b: Block) -> bool:
+    return b.shape == "cube" and b.kind not in PONDS
 
 
 CLEAR = {"amberglass", "clearglass", "faeglass"}   # whole blocks one sees through: what stands behind them is drawn
@@ -214,15 +225,13 @@ def join(parts: dict[str, "Blocks"], over: dict[str, set[str]] | None = None) ->
     g, owner = Blocks(), {}
     for name, part in parts.items():
         allowed = (over or {}).get(name, set())
-        for cell in part.cells:
-            if cell in owner and owner[cell] not in allowed:
-                raise Overlap(f"{name} would take the cell {tuple(map(int, cell))} of {owner[cell]}")
+        if any(owner[cell] not in allowed for cell in owner.keys() & part.cells.keys()):
+            first = next(cell for cell in part.cells if cell in owner and owner[cell] not in allowed)
+            raise Overlap(f"{name} would take the cell {tuple(map(int, first))} of {owner[first]}")
         g.place(part, over=True)
-        for cell, b in part.cells.items():
-            if b is AIR:
-                owner.pop(cell, None)
-            else:
-                owner[cell] = name
+        owner.update(dict.fromkeys(part.cells, name))
+        for cell in [cell for cell, b in part.cells.items() if b is AIR]:
+            del owner[cell]
     return g
 
 
@@ -276,19 +285,32 @@ class Blocks:
         """Add a module, turned `turns` quarters to the left about its own origin.
 
         It is refused where it would take or cut a filled cell, unless it is laid `over` what is there."""
+        (ax, ay, az), cells, turned = at, self.cells, {}
+        turns %= 4
+        if over and not (turns or ax or ay or az) and {b.facing for b in other.cells.values()} <= {0, 1, 2, 3}:
+            cells.update(other.cells)
+            return
         for (x, y, z), b in other.cells.items():
-            for _ in range(turns % 4):
-                x, y = -y - 1, x
-            cell = x + at[0], y + at[1], z + at[2]
-            if not over and self.cells.get(cell, AIR) is not AIR:
-                raise Overlap(f"a {b.kind} block would take the cell {tuple(map(int, cell))} of a {self.cells[cell].kind} block")
-            self.cells[cell] = b if b is AIR else b._replace(facing=(b.facing + turns) % 4)
+            if turns:
+                x, y = (-y - 1, x) if turns == 1 else (-x - 1, -y - 1) if turns == 2 else (y, -x - 1)
+            cell = x + ax, y + ay, z + az
+            if not over and cells.get(cell, AIR) is not AIR:
+                raise Overlap(f"a {b.kind} block would take the cell {tuple(map(int, cell))} of a {cells[cell].kind} block")
+            if b is not AIR and (turns or not 0 <= b.facing < 4):
+                if (new := turned.get(id(b))) is None:  # `other` keeps the block, so its id stays its own
+                    new = turned[id(b)] = b._replace(facing=(b.facing + turns) % 4)
+                b = new
+            cells[cell] = b
 
     def mirrored(self) -> "Blocks":
         """The same build on the other side of the plane y = 0."""
-        g, flip, corner = Blocks(), (NORTH, EAST, SOUTH, WEST), (EAST, SOUTH, WEST, NORTH)  # a corner is low on two sides
+        g, flip, corner, seen = Blocks(), (NORTH, EAST, SOUTH, WEST), (EAST, SOUTH, WEST, NORTH), {}  # a corner is low on two sides
         for (x, y, z), b in self.cells.items():
-            g.cells[x, -y - 1, z] = b if b is AIR else b._replace(facing=(corner if b.shape == "corner" else flip)[b.facing], flipped=b.flipped != _handed(b.id))
+            if b is not AIR:
+                if (new := seen.get(b)) is None:
+                    new = seen[b] = b._replace(facing=(corner if b.shape == "corner" else flip)[b.facing], flipped=b.flipped != _handed(b.id))
+                b = new
+            g.cells[x, -y - 1, z] = b
         return g
 
     def upended(self) -> "Blocks":
@@ -301,9 +323,9 @@ class Blocks:
             if "facing=down" in b.id or "facing=up" in b.id:
                 raise ValueError(f"{b.id} has no form upside down")
             fitted = b.shape == "own" and b.kind in FITTED
-            if not fitted and b.shape not in ("cube", "half", "slab", "stairs", "corner"):
+            if not fitted and b.shape not in ("cube", "half", "slab", "stairs", "corner", "slope"):
                 raise ValueError(f"a {b.shape} of {b.kind} has no form upside down")
-            g.cells[x, y, -z - 1] = b._replace(top=not b.top) if fitted or b.shape in ("slab", "stairs", "corner") else b
+            g.cells[x, y, -z - 1] = b._replace(top=not b.top) if fitted or b.shape in ("slab", "stairs", "corner", "slope") else b
         return g
 
     def states(self) -> dict[Cell, str]:
@@ -313,8 +335,8 @@ class Blocks:
         return {c: real(_state(b, self.links(c))) for c, b in self.cells.items() if b is not AIR}
 
     def solid(self, cell: Cell) -> bool:
-        """Whether a whole block stands there."""
-        return self.cells.get(cell, AIR).shape == "cube"
+        """Whether a whole block stands there; a pond is none."""
+        return _whole(self.cells.get(cell, AIR))
 
     def bears(self, cell: Cell, below: bool = False) -> bool:
         """Whether a block has a whole face on top, or `below`, on which something can stand or from which it can hang."""
@@ -348,7 +370,7 @@ class Blocks:
                 cubes.setdefault(key, []).append(cell)
                 for step, corners in _FACES:
                     beside = (cell[0] + step[0], cell[1] + step[1], cell[2] + step[2])
-                    if (not self.solid(beside) or states[beside] in clear and states[beside] != states[cell]
+                    if (self._at(beside).shape != "cube" or states[beside] in clear and states[beside] != states[cell]
                             or self.cells[beside].kind in CLEAR and b.kind not in CLEAR):
                         faces.setdefault(key, []).append(corners + cell)
             elif b.kind in FITTED:
@@ -433,14 +455,14 @@ class Blocks:
         if b.shape in ("stairs", "corner"):
             bend = self.links(cell)["shape"]
             return not bend.startswith("outer") and back == 0 or bend == "inner_left" and back == 3 or bend == "inner_right" and back == 1
-        if b.shape == "half":
+        if b.shape in ("half", "slope"):
             return back == 0
-        return b.shape == "cube" or b.kind in ("door", "door_dk", "shutter") and back == 0
+        return _whole(b) or b.kind in ("door", "door_dk", "shutter") and back == 0
 
     def firm(self, cell: Cell, f: int) -> bool:
         """Whether something can be fixed to side f of a block: it fills part of that side, joined to its neighbours as it is. Lava holds nothing."""
         b = self._at(cell)
-        if b is AIR or b.kind in LOOKS or b.shape == "diagonal":
+        if b is AIR or b.kind in LOOKS or b.kind in PONDS or b.shape == "diagonal":
             return False
         if b.shape == "cube":
             return True
@@ -458,7 +480,9 @@ class Blocks:
         if b is AIR:
             return False
         if b.shape in ("cube", "slab", "stairs", "corner"):
-            return b.shape == "cube" or not b.top
+            return _whole(b) or b.shape != "cube" and not b.top
+        if b.shape == "slope":   # the lowest of its four steps ends short of its open side
+            return not b.top and f != b.facing
         if b.shape == "wall" or reaches(b):
             return f is None or COMPASS[f] in self.links(cell)
         return f is None and (b.kind == "chain" or b.kind == "lantern" and not b.top)
@@ -483,6 +507,7 @@ def _is_door(name: str) -> bool:
     return name.partition("[")[0].endswith("_door")
 
 
+@lru_cache(maxsize=None)
 def _handed(name: str) -> bool:
     """Whether a block looks different in a mirror in a way its direction does not tell."""
     return _is_door(name) or bool(_HANDED.search(name) or _PIECE.search(name)) or "turned=true" in name
@@ -504,6 +529,8 @@ def _state(b: Block, links: dict[str, str]) -> str:
     elif b.shape == "half":
         s["side"] = COMPASS[(b.facing + 2) % 4]
     elif b.shape in ("stairs", "corner"):  # the game names the high side
+        s |= {"facing": COMPASS[(b.facing + 2) % 4], "half": "top" if b.top else "bottom"}
+    elif b.shape == "slope":
         s |= {"facing": COMPASS[(b.facing + 2) % 4], "half": "top" if b.top else "bottom"}
     elif b.shape in SLOPES:  # named by its high side too
         s |= {"facing": COMPASS[(b.facing + 2) % 4]} | ({"half": "upper" if b.top else "lower"} if b.shape != "diagonal" else {})
@@ -565,10 +592,11 @@ def _turned(box: Box, facing: int) -> Box:
     return (x0, x1), (y0, y1), z
 
 
-# Profile of the lower and the upper piece of each slope: how far it reaches from its back, and how high.
+# Profile of the lower and the upper piece of each slope, or of one that stands and one that hangs: how far it reaches from its back, and how high.
 SLOPES = {
     "steep": (((0, 0), (1, 0), (0.5, 1), (0, 1)), ((0, 0), (0.5, 0), (0, 1))),
     "shallow": (((0, 0), (1, 0), (0, 0.5)), ((0, 0), (1, 0), (1, 0.5), (0, 1))),
+    "slope": (((0, 0), (1, 0), (0, 1)), ((0, 0), (1, 1), (0, 1))),
     "diagonal": (((0.95, 0), (1, 0), (0, 1), (0, 0.95)),),   # a single piece
 }
 
@@ -651,7 +679,7 @@ def _outline(b: Block, links: dict[str, str]) -> list[tuple[Box, str]]:
         parts = [(((6.5 * p, 9.5 * p), (7.5 * p, 8.5 * p), full), tile), (((7.5 * p, 8.5 * p), (6.5 * p, 9.5 * p), full), tile)]
     elif (plain := b.kind.partition("[")[0]) in FURNITURE:
         parts = [(tuple((lo * p, hi * p) for lo, hi in box), FURNITURE[plain].tile) for box in fills(plain, *(b.kind.partition(f"{word}=")[2].partition(",")[0].rstrip("]") for word in ("facing", "axis")))]
-    elif b.kind == "ladder":
+    elif b.kind in ("ladder", "rungs"):
         parts = [((x, (14 * p, 15 * p), full), tile) for x in ((2 * p, 4 * p), (12 * p, 14 * p))] + [(((p, 15 * p), (15 * p, 1), (z * p, (z + 2) * p)), tile) for z in (1, 5, 9, 13)]
     else:
         raise KeyError(f"no outline for {b}")

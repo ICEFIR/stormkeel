@@ -29,7 +29,7 @@ def works() -> dict:
         "sequences": {
             "vent": {"length": 14, "steps": [{"name": "open and shut", "start": 0, "length": 14, "moves": [_move("tap", 0, 5, 1, 6, "ease"), _move("tap", 5, 0, 7, 7, "power 2.6")],
                                               "marks": [{"name": "hiss", "at": 3, "node": "tap"}]}]},
-            "load": {"length": 90, "carried": {"shell": [{"by": "ladle", "at": 0}, {"by": "tap", "at": 40}, {"by": None, "at": 80}]}, "steps": [
+            "load": {"length": 90, "carried": {"shell": [{"by": "ladle", "at": 0}, {"by": "tip", "at": 40}, {"by": None, "at": 80}]}, "steps": [
                 {"name": "ladle rises", "start": 5, "length": 30, "moves": [_move("ladle", 14.4, 0, 0, 30, "heavy .5")]},
                 {"name": "ladle swings", "start": 28, "length": 22, "moves": [_move("tip", 90, 20.5, 0, 9, "power 1.7"), _move("tip", 20.5, 0, 9, 13, "heavy .35")]},
                 {"name": "lids", "start": 28, "length": 20, "repeat": {"each": ["a", "b", "c"], "every": 6}, "moves": [_move("lid #", 0, 3, 1, 7, "ease")],
