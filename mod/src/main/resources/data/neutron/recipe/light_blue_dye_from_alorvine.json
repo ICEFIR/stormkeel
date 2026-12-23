@@ -1,0 +1,14 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    {
+      "item": "neutron:alorvine"
+    }
+  ],
+  "result": {
+    "id": "minecraft:light_blue_dye",
+    "count": 1
+  },
+  "group": "light_blue_dye"
+}

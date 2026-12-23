@@ -1,0 +1,14 @@
+{
+  "parent": "minecraft:block/block",
+  "render_type": "minecraft:cutout",
+  "ambientocclusion": false,
+  "textures": {
+    "hedge_foot": "neutron:block/fae_flora_hedge_foot",
+    "hedge": "neutron:block/fae_flora_hedge",
+    "particle": "neutron:block/fae_flora_hedge_foot"
+  },
+  "elements": [
+    {"from": [0, 0, 0], "to": [16, 2, 16], "faces": {"down": {"uv": [0, 0, 16, 16], "texture": "#hedge_foot", "cullface": "down"}, "north": {"uv": [0, 14, 16, 16], "texture": "#hedge_foot", "cullface": "north"}, "south": {"uv": [0, 14, 16, 16], "texture": "#hedge_foot", "cullface": "south"}, "west": {"uv": [0, 14, 16, 16], "texture": "#hedge_foot", "cullface": "west"}, "east": {"uv": [0, 14, 16, 16], "texture": "#hedge_foot", "cullface": "east"}}},
+    {"from": [0, 2, 0], "to": [16, 16, 16], "faces": {"up": {"uv": [0, 0, 16, 16], "texture": "#hedge", "cullface": "up"}, "north": {"uv": [0, 0, 16, 14], "texture": "#hedge", "cullface": "north"}, "south": {"uv": [0, 0, 16, 14], "texture": "#hedge", "cullface": "south"}, "west": {"uv": [0, 0, 16, 14], "texture": "#hedge", "cullface": "west"}, "east": {"uv": [0, 0, 16, 14], "texture": "#hedge", "cullface": "east"}}}
+  ]
+}

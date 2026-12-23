@@ -1,0 +1,22 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "building",
+  "ingredients": [
+    {
+      "item": "neutron:pearl"
+    },
+    {
+      "item": "neutron:pearl"
+    },
+    {
+      "item": "neutron:pearl"
+    },
+    {
+      "item": "minecraft:gold_nugget"
+    }
+  ],
+  "result": {
+    "id": "neutron:pearl_planter",
+    "count": 1
+  }
+}

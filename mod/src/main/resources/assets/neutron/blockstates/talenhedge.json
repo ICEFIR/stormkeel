@@ -1,0 +1,10 @@
+{
+  "variants": {
+    "foot=false": {
+      "model": "neutron:block/talenhedge"
+    },
+    "foot=true": {
+      "model": "neutron:block/talenhedge_foot"
+    }
+  }
+}

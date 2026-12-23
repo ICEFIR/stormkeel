@@ -78,6 +78,10 @@
     "neutron:dark_bronze_stairs",
     "neutron:dark_bronze_slab",
     "neutron:dark_bronze_upright_slab",
-    "neutron:worn_iron_slab"
+    "neutron:worn_iron_slab",
+    "neutron:forged_dark_brass",
+    "neutron:bolted_steel",
+    "neutron:dark_brass_strake",
+    "neutron:blackened_iron_upright_slab"
   ]
 }

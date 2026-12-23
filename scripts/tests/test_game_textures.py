@@ -38,6 +38,8 @@ FILES = {
     "models/block/fence_post": {"textures": {"texture": "block/planks"}},
     "models/block/cold": {"parent": "block/cube", "textures": {"all": "block/cold"}},
     "models/block/hot": {"parent": "block/cube", "textures": {"all": "block/hot"}},
+    **{f"models/block/{name}": {"elements": [{"from": [0, low, 0], "to": [16, low + 8, 16], "faces": {"up": {"texture": "#top"}, "down": {"texture": "#bottom"}} | {   # the sides show the part of the picture at their height
+        side: {"texture": "#side", "uv": [0, 8 - low, 16, 16 - low]} for side in ("north", "south", "west", "east")}}]} for name, low in (("slab", 0), ("slab_top", 8))},
 }
 
 
