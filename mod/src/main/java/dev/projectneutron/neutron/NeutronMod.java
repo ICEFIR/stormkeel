@@ -71,7 +71,6 @@ public final class NeutronMod {
         NeoForge.EVENT_BUS.addListener(MachinePeople::onEntityTick);
         NeoForge.EVENT_BUS.addListener(MachinePeople::onEntityTicked);
         NeoForge.EVENT_BUS.addListener(MachineRiders::onEntityTicked);
-        NeoForge.EVENT_BUS.addListener(MachineRiders::onEntityTick);
         NeoForge.EVENT_BUS.addListener(MachineRiders::onStartTracking);
         NeoForge.EVENT_BUS.addListener(MachineRiders::onStopTracking);
         NeoForge.EVENT_BUS.addListener(StillWater::onFall);

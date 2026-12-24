@@ -9,7 +9,9 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 import java.util.function.IntFunction;
+import java.util.function.Predicate;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
@@ -21,6 +23,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.tick.EntityTickEvent;
@@ -30,12 +33,14 @@ import org.jetbrains.annotations.Nullable;
 /**
  * How others see somebody who rides on a machine. Everybody hears of a machine and of a person at different times, so a place in the world would
  * show them beside the part or in it. So the server alone decides who rides on which part and where on it, and tells whoever sees them; each
- * computer then has them there, wherever that part is just now. Nothing that a player's computer says is passed on, and the server's own box and
- * all that hits it stay as they are.
+ * computer then draws them there and lets the crosshair find them there, wherever that part is just now. Where the game itself has them is never
+ * touched, on no computer: the difference is only added where somebody asks what to draw or to aim at. Nothing that a player's computer says is
+ * passed on, and all that hits somebody is decided by the server as before.
  */
 public final class MachineRiders {
-    /** Bytes for one player in a tick, and ticks from one small step of somebody to the next. */
-    private static final int SHARE = 512, PAUSE = 2;
+    /** Bytes for one player in a tick. {@link #PAUSE}: ticks from one small step of somebody to the next. */
+    public static final int SHARE = 512;
+    private static final int PAUSE = 2;
     /** Too small a step to tell. */
     private static final double NOTHING = 1e-3;
     /** Ticks in which somebody goes to a new place, as the game does it for everybody. */
@@ -63,7 +68,7 @@ public final class MachineRiders {
     /** Where somebody is now; `place` is null if they ride on nothing any more. */
     public record One(int who, @Nullable Place place) {
         /** The most that it takes on the wire. */
-        int bytes() {
+        public int bytes() {
             return place == null ? 6 : 5 + 5 + 8 + 4 + 12;
         }
     }
@@ -92,19 +97,25 @@ public final class MachineRiders {
 
     /** Where somebody stands on a part whom the server hears of late. */
     static final class Heard {
-        private static final int RESTS = 5;
+        private static final int RESTS = 5, HOLDS = 3;
         private static final double SAME = 0.02;
         private @Nullable Vec3 at;
-        private int rests;
+        private int rests, held;
 
         /** Once a tick. `seen` says where on the part they are if their word took so many ticks, there and back. */
         Vec3 next(IntFunction<Vec3> seen, int late) {
             Vec3 now = seen.apply(late);
-            // One word that comes a tick early or late does not move somebody who stands still.
-            if (at != null && (now.closerThan(at, SAME) || rests >= RESTS && (seen.apply(late + 1).closerThan(at, SAME) || late > 0 && seen.apply(late - 1).closerThan(at, SAME)))) {
+            if (at != null && now.closerThan(at, SAME)) {
                 rests++;
+                held = 0;
                 return at;
             }
+            // One word that comes a tick early or late does not move somebody who stands still. If it goes on so, they have made a step.
+            if (at != null && rests >= RESTS && held < HOLDS && (seen.apply(late + 1).closerThan(at, SAME) || late > 0 && seen.apply(late - 1).closerThan(at, SAME))) {
+                held++;
+                return at;
+            }
+            held = 0;
             rests = 0;
             at = now;
             return now;
@@ -132,7 +143,7 @@ public final class MachineRiders {
     }
 
     /** What a player was last told of somebody they see, and in which of their own ticks. */
-    private static final class Told {
+    static final class Told {
         private @Nullable Place place;
         private int tick;
     }
@@ -143,10 +154,37 @@ public final class MachineRiders {
         private Place on;
         private Vec3 at;
         private int steps;
-        private double share;   // 0: where the game has them, 1: on the part
-        private double pace;
+        private final Glide glide = new Glide();
+    }
+
+    /** From where the game has somebody over to their part, and back again without a jump. It only looks at the game's place and never changes it. */
+    static final class Glide {
+        private double share, pace;   // 0: where the game has them, 1: on the part
         private boolean rode;
-        private Vec3 off = Vec3.ZERO, set = Vec3.ZERO;
+        private Vec3 before = Vec3.ZERO, off = Vec3.ZERO;   // from where the game has them, a tick ago and now
+
+        /** Once a tick. `there` is their spot on the part, null if they ride on none. */
+        void next(@Nullable Vec3 there, Vec3 game) {
+            boolean rides = there != null && there.closerThan(game, FAR);
+            if (rides != rode) {
+                rode = rides;
+                double way = rides ? there.distanceTo(game) * (1 - share) : off.length();
+                pace = 1 / Math.clamp(Math.ceil(way / GLIDE), STEPS, LONGEST);
+            }
+            double was = share;
+            share = Math.clamp(was + (rides ? pace : -pace), 0, 1);
+            before = off;
+            // Who has left the part goes back from where they are, and does not follow the part.
+            off = rides ? there.subtract(game).scale(share) : was > 0 ? off.scale(share / was) : Vec3.ZERO;
+        }
+
+        Vec3 off(float partial) {
+            return before.lerp(off, partial);
+        }
+
+        boolean over() {
+            return share == 0 && before.lengthSqr() == 0;
+        }
     }
 
     // By the very object, see `MachinePeople`.
@@ -156,16 +194,6 @@ public final class MachineRiders {
     private static final Map<Entity, Shown> SHOWN = new MapMaker().weakKeys().makeMap();
 
     private MachineRiders() {}
-
-    /** Until their own tick is over, everybody is where the game has them. */
-    public static void onEntityTick(EntityTickEvent.Pre event) {
-        if (event.getEntity().level().isClientSide && SHOWN.get(event.getEntity()) instanceof Shown shown) {
-            if (!event.getEntity().position().equals(shown.set)) {
-                shown.off = Vec3.ZERO;   // they were put elsewhere since then
-            }
-            shift(event.getEntity(), shown.off.reverse(), shown.off.reverse());
-        }
-    }
 
     /** After {@link MachinePeople#onEntityTicked}. */
     public static void onEntityTicked(EntityTickEvent.Post event) {
@@ -207,28 +235,31 @@ public final class MachineRiders {
         }
     }
 
-    /** The same, and takes it as told: whoever has waited longest comes first. */
-    public static List<One> news(ServerPlayer player, int bytes) {
-        Map<Entity, Told> sees = SEES.getOrDefault(player, Map.of());
-        List<Map.Entry<Entity, Told>> waiting = new ArrayList<>();
-        for (Map.Entry<Entity, Told> entry : sees.entrySet()) {
-            Place now = NOW.get(entry.getKey());
+    /** The same, and takes it as told. */
+    private static List<One> news(ServerPlayer player, int bytes) {
+        return news(SEES.getOrDefault(player, Map.of()), NOW::get, Entity::getId, player.tickCount, bytes);
+    }
+
+    /** Whoever has waited longest comes first, as far as there is room. */
+    static <T> List<One> news(Map<T, Told> sees, Function<T, Place> where, Function<T, Integer> id, int tick, int bytes) {
+        List<Map.Entry<T, Told>> waiting = new ArrayList<>();
+        for (Map.Entry<T, Told> entry : sees.entrySet()) {
+            Place now = where.apply(entry.getKey());
             Told told = entry.getValue();
-            if ((now == null ? told.place != null : !now.same(told.place)) && (now == null || !now.on(told.place) || player.tickCount - told.tick >= PAUSE)) {
+            if ((now == null ? told.place != null : !now.same(told.place)) && (now == null || !now.on(told.place) || tick - told.tick >= PAUSE)) {
                 waiting.add(entry);
             }
         }
         waiting.sort(Comparator.comparingInt(entry -> entry.getValue().tick));
         List<One> news = new ArrayList<>();
-        for (Map.Entry<Entity, Told> entry : waiting) {
-            One one = new One(entry.getKey().getId(), NOW.get(entry.getKey()));
-            bytes -= one.bytes();
-            if (bytes < 0) {
-                break;
+        for (Map.Entry<T, Told> entry : waiting) {
+            One one = new One(id.apply(entry.getKey()), where.apply(entry.getKey()));
+            if (one.bytes() <= bytes) {
+                bytes -= one.bytes();
+                entry.getValue().place = one.place;
+                entry.getValue().tick = tick;
+                news.add(one);
             }
-            entry.getValue().place = one.place;
-            entry.getValue().tick = player.tickCount;
-            news.add(one);
         }
         return news;
     }
@@ -250,8 +281,8 @@ public final class MachineRiders {
                 }
                 if (!one.place.on(shown.on)) {
                     // From one part to another they glide as well.
-                    Moving part = shown.share > 0 ? part(other.level(), one.place) : null;
-                    shown.at = part == null ? one.place.at : part.to().in(other.position());
+                    Moving part = shown.on != null ? part(other.level(), one.place) : null;
+                    shown.at = part == null ? one.place.at : part.to().in(other.position().add(shown.glide.off(1)));
                     shown.on = one.place;
                 }
                 shown.goal = one.place;
@@ -320,41 +351,41 @@ public final class MachineRiders {
         return place.part < parts.size() ? parts.get(place.part) : null;
     }
 
-    /** Their box goes along with the picture, so one hits what one sees. */
     private static void show(LivingEntity one, Shown shown) {
-        Vec3 there = null;
-        if (shown.goal != null) {
-            shown.at = shown.steps > 0 && !shown.at.closerThan(shown.goal.at, FAR) ? shown.goal.at : shown.steps > 0 ? shown.at.lerp(shown.goal.at, 1.0 / shown.steps--) : shown.at;
+        if (shown.goal != null && shown.steps > 0) {
+            shown.at = shown.at.closerThan(shown.goal.at, FAR) ? shown.at.lerp(shown.goal.at, 1.0 / shown.steps--) : shown.goal.at;
         }
-        if (part(one.level(), shown.on) instanceof Moving part) {
-            there = part.to().out(shown.at);
-        }
-        boolean rides = shown.goal != null && there != null && there.closerThan(one.position(), FAR);
-        if (rides != shown.rode) {
-            shown.rode = rides;
-            double way = rides ? there.distanceTo(one.position()) * (1 - shown.share) : shown.off.length();
-            shown.pace = 1 / Math.clamp(Math.ceil(way / GLIDE), STEPS, LONGEST);
-        }
-        double was = shown.share;
-        shown.share = Math.clamp(was + (rides ? shown.pace : -shown.pace), 0, 1);
-        Vec3 before = shown.off;
-        // Who has left the part goes back to the game's own way from where they are, and does not follow the part.
-        shown.off = rides ? there.subtract(one.position()).scale(shown.share) : was > 0 ? shown.off.scale(shown.share / was) : Vec3.ZERO;
-        if (shown.goal == null && shown.share == 0) {
+        shown.glide.next(shown.goal != null && part(one.level(), shown.on) instanceof Moving part ? part.to().out(shown.at) : null, one.position());
+        if (shown.goal == null && shown.glide.over()) {
             SHOWN.remove(one);
         }
-        shift(one, before, shown.off);
-        shown.set = one.position();
     }
 
-    /** Moves them, and where they were a tick ago as well, for from there to here the game draws them and lets their legs run. */
-    private static void shift(Entity one, Vec3 before, Vec3 now) {
-        one.setPos(one.position().add(now));
-        one.xo += before.x;
-        one.yo += before.y;
-        one.zo += before.z;
-        one.xOld += before.x;
-        one.yOld += before.y;
-        one.zOld += before.z;
+    /** On a client: how far from where the game has somebody they are to be seen, between the last tick and this one. */
+    public static Vec3 off(Entity one, float partial) {
+        return SHOWN.get(one) instanceof Shown shown ? shown.glide.off(partial) : Vec3.ZERO;
+    }
+
+    /** Whom the crosshair finds, by the game's own rules. One hits what one sees, so it looks for riders where they are drawn. */
+    public static @Nullable EntityHitResult aimed(Entity looks, Vec3 from, Vec3 to, Predicate<Entity> filter, double most, Finder game) {
+        EntityHitResult best = game.find(one -> !SHOWN.containsKey(one) && filter.test(one), most);
+        double least = best == null ? most : from.distanceToSqr(best.getLocation());
+        for (Entity one : SHOWN.keySet()) {
+            if (one == looks || one.isRemoved() || one.level() != looks.level() || !filter.test(one)) {
+                continue;
+            }
+            AABB box = one.getBoundingBox().inflate(one.getPickRadius()).move(off(one, 1));
+            Vec3 hit = box.contains(from) ? from : box.clip(from, to).orElse(null);
+            if (hit != null && from.distanceToSqr(hit) < least) {
+                least = from.distanceToSqr(hit);
+                best = new EntityHitResult(one, hit);
+            }
+        }
+        return best;
+    }
+
+    /** The game's own search, for some of those that are there and up to a distance, squared. */
+    public interface Finder {
+        @Nullable EntityHitResult find(Predicate<Entity> filter, double most);
     }
 }
