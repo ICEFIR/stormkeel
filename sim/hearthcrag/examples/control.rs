@@ -862,7 +862,7 @@ fn cost() {
         let mut all = Vec::new();
         for g in 0..groups {
             // Groups stand apart, those in one side by side.
-            let (gx, gz) = ((g % 20) as i32 * 6, (g / 20) as i32 * 5 % 30);
+            let (gx, gz) = ((g % 20) as i32 * 6, (g / 20) as i32 * 3);
             let (gx, gz) = if groups <= 10 {
                 (g as i32 * 12, (g as i32 % 2) * 24)
             } else {
