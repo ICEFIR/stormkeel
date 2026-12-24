@@ -247,6 +247,16 @@
       "tool": "pickaxe",
       "stone_tool": true
     },
+    "neutron:dark_iron_chain": {
+      "default": {
+        "axis": "y"
+      },
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": true
+    },
     "neutron:umber_bronze": {
       "default": {},
       "light": {
@@ -440,6 +450,50 @@
         "facing": "up",
         "corner": "0",
         "part": "base"
+      },
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": true
+    },
+    "neutron:heat_glass": {
+      "default": {
+        "axis": "z",
+        "gleam": "0",
+        "left": "false",
+        "right": "false",
+        "up": "false",
+        "down": "false",
+        "turned": "false"
+      },
+      "light": {
+        "": 0
+      },
+      "tool": "pickaxe",
+      "stone_tool": false
+    },
+    "neutron:kindled_heat_glass": {
+      "default": {
+        "axis": "z",
+        "gleam": "0",
+        "left": "false",
+        "right": "false",
+        "up": "false",
+        "down": "false",
+        "turned": "false"
+      },
+      "light": {
+        "": 10
+      },
+      "tool": "pickaxe",
+      "stone_tool": false
+    },
+    "neutron:forge_frame": {
+      "default": {
+        "axis": "z",
+        "opening": "up",
+        "plate": "first"
       },
       "light": {
         "": 0
@@ -2538,6 +2592,16 @@
       "result": "neutron:riveted_umber_bronze_upright_slab",
       "count": 2
     },
+    "neutron:dark_iron_chain": {
+      "width": 1,
+      "grid": [
+        "minecraft:iron_nugget",
+        "neutron:blackened_iron",
+        "minecraft:iron_nugget"
+      ],
+      "result": "neutron:dark_iron_chain",
+      "count": 4
+    },
     "neutron:umber_bronze": {
       "width": 2,
       "grid": [
@@ -2860,6 +2924,54 @@
         "neutron:riveted_bronze"
       ],
       "result": "neutron:gun_shell",
+      "count": 8
+    },
+    "neutron:heat_glass": {
+      "width": 3,
+      "grid": [
+        "neutron:amberglass",
+        "neutron:riveted_bronze",
+        "neutron:amberglass",
+        "neutron:amberglass",
+        "minecraft:magma_block",
+        "neutron:amberglass",
+        "neutron:amberglass",
+        "neutron:riveted_bronze",
+        "neutron:amberglass"
+      ],
+      "result": "neutron:heat_glass",
+      "count": 8
+    },
+    "neutron:kindled_heat_glass": {
+      "width": 3,
+      "grid": [
+        "neutron:heat_glass",
+        "neutron:heat_glass",
+        "neutron:heat_glass",
+        "neutron:heat_glass",
+        "minecraft:glowstone_dust",
+        "neutron:heat_glass",
+        "neutron:heat_glass",
+        "neutron:heat_glass",
+        "neutron:heat_glass"
+      ],
+      "result": "neutron:kindled_heat_glass",
+      "count": 8
+    },
+    "neutron:forge_frame": {
+      "width": 3,
+      "grid": [
+        "neutron:blackened_iron",
+        "neutron:blackened_iron",
+        "neutron:blackened_iron",
+        "neutron:blackened_iron",
+        "neutron:riveted_bronze",
+        "neutron:blackened_iron",
+        "neutron:blackened_iron",
+        "neutron:blackened_iron",
+        "neutron:blackened_iron"
+      ],
+      "result": "neutron:forge_frame",
       "count": 8
     },
     "neutron:chalk_marks": {

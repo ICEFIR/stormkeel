@@ -1,5 +1,6 @@
 package dev.projectneutron.neutron.module;
 
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
@@ -42,6 +43,10 @@ final class ServerFiles<T> extends SimplePreparableReloadListener<Map<ResourceLo
         this.none = none;
     }
 
+    String folder() {
+        return folder;
+    }
+
     T of(@Nullable ResourceLocation machine) {
         return machine == null ? none : all.getOrDefault(machine, none);
     }
@@ -58,8 +63,13 @@ final class ServerFiles<T> extends SimplePreparableReloadListener<Map<ResourceLo
         if (machine == null) {
             throw new JsonParseException("there is no such machine");
         }
+        return read(machine, Machines.movesOfServer(id), JsonParser.parseString(json));
+    }
+
+    /** Whatever is wrong with the file comes out as a {@link JsonParseException}, so that it cannot stop the others. */
+    T read(Machine machine, @Nullable MachineMoves moves, JsonElement json) {
         try {
-            return form.read(machine, Machines.movesOfServer(id), JsonParser.parseString(json).getAsJsonObject());
+            return form.read(machine, moves, json.getAsJsonObject());
         } catch (IllegalStateException | ClassCastException | NumberFormatException | ArithmeticException | UnsupportedOperationException e) {
             throw new JsonParseException(e.getMessage(), e);
         }
